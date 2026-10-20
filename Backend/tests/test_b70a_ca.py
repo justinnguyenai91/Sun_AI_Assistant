@@ -650,10 +650,82 @@ def phan_f():
         dau_hieu_ca.co_khung_gio = real_kg
 
 
+def phan_g():
+    """B70a v3: (1) "ca nào / which shift / 어느 교대" la thuoc tinh truy vet -> khong chan; co so sanh -> van chan.
+    (2) khung gio mot dau co don vi + hai moc kem ngay; khong mo duong duong tinh gia moi."""
+    f = appmod._chan_vi_ca
+    TRUY = ("Con hàng khách trả về hôm 20/08/2026 dùng lô vật tư nào, chạy máy nào, ca nào?",
+            "Con hàng serial SN123 dùng lô vật tư nào, chạy máy nào, ca nào, ai trực?",
+            "lô LOT9 sản xuất ở máy nào, ca nào?", "lo LOT9 san xuat o may nao, ca nao?",
+            "which machine and which shift produced lot LOT9?", "lệnh PO12345 chạy ca nào?",
+            "serial SN-88 làm ở ca nào", "로트 LOT9 어느 설비 어느 교대에서 생산?", "which lot and which shift for S/N 7781")
+    for c in TRUY:
+        check("G1 truy vet 'ca nao' khong chan: %r" % c, f(c, P("san_luong", ["line"]), {}) is None)
+        check("G1 hoi_ca_truy_vet True: %r" % c, dau_hieu_ca.hoi_ca_truy_vet(c) is True)
+    CHAN = ("ca nào cao nhất", "ca nào lỗi nhiều nhất hôm qua", "vì sao OEE tuần trước tụt ở ca nào",
+            "which shift had the most defects yesterday", "lô LOT9 ca nào lỗi nhiều nhất", "lô LOT9 ca nào tệ nhất",
+            "lot LOT9: which shift was worst", "어느 교대가 가장 많아?", "máy nào ca nào sản lượng giảm",
+            # con dau hieu ca khac sau khi bo "ca nào" -> van chan
+            "lô LOT9 chạy ca đêm máy nào, ca nào?", "serial SN1 ca nào, theo ca hôm qua")
+    for c in CHAN:
+        check("G2 van chan: %r" % c, f(c, P("san_luong", ["line"]), {}) == "ca_chua_tach")
+    # "which shift" cung lop "ca nào": co chieu shift -> cho qua; khong -> chan (truoc la ca cu the, luon chan)
+    check("G3 'which shift' = chia theo ca", dau_hieu_ca.loai_ca("which shift had the most output") == dau_hieu_ca.CHIA_THEO_CA)
+    check("G3 'which shift' + chieu shift -> qua", f("which shift had the most output yesterday", P("san_luong", ["shift"]), {}) is None)
+    check("G3 '어느 교대' = chia theo ca", dau_hieu_ca.loai_ca("어느 교대가 가장 많아?") == dau_hieu_ca.CHIA_THEO_CA)
+    check("G3 'night shift' van cu the", dau_hieu_ca.loai_ca("night shift output") == dau_hieu_ca.CA_CU_THE)
+    for x in (None, 5, "", "   ", ["ca nào"]):
+        check("G4 dau vao la %r -> False" % (x,), dau_hieu_ca.hoi_ca_truy_vet(x) is False)
+    # end-to-end: truy vet khong ra cau ca_chua_tach
+    code, body = ask("lô LOT9 sản xuất ở máy nào, ca nào?", P("san_luong"))
+    check("G5 truy vet qua /analyze khong ca_chua_tach (%s)" % _mo_ta(code, body),
+          code == 200 and (body.get("intent") or {}).get("source") != "ca_chua_tach")
+    # dot bien: bo mien truy vet -> cau truy vet bi chan lai (test phai bat duoc)
+    real_tv = dau_hieu_ca.hoi_ca_truy_vet
+    try:
+        dau_hieu_ca.hoi_ca_truy_vet = lambda t: False
+        check("G6 dot bien bo mien truy vet -> chan", f(TRUY[2], P("san_luong", ["line"]), {}) == "ca_chua_tach")
+    finally:
+        dau_hieu_ca.hoi_ca_truy_vet = real_tv
+
+    kg = dau_hieu_ca.co_khung_gio
+    MOT_DAU = ("sản lượng 7:30~9 hôm nay", "output 7-9am today", "7-9h sáng nay", "từ 7 đến 9 giờ sáng nay",
+               "7h - 9 hôm nay", "từ 7h ngày 15/10/2026 đến 9h ngày 16/10/2026", "from 7am on 15/10 to 9am on 16/10",
+               "7:30 ~ 9:15 hôm nay", "Từ 7H Đến 9 Hôm Nay")
+    for s in MOT_DAU:
+        check("G7 khung gio mot dau / co ngay: %r" % s, kg(s) is True)
+    KHONG = ("từ 5g đến 10g trọng lượng", "mất 1h-2h", "kéo dài 1h - 2h", "line 2 - 3h", "ca 1 - 2h", "dừng máy 3h hôm qua - 2 lần",
+             "7h - 9 ngày", "từ 15/10 đến 20/10/2026", "15-20", "lúc 14h ngày 15/10 đến 20/10", "sản lượng 7 - 9 hôm nay",
+             "sau 14h hôm qua", "trước 8h sáng nay")
+    for s in ("7–9h hôm nay", "7—9h", "7−9h", "7‒9h", "7-9H SÁNG NAY", "7-9h\xa0sáng​ nay"):
+        check("G7b gach noi / ky tu la: %r" % s, kg(s) is True)
+    KHONG += ("0.25-8h", "5.30-8h", "2-5kg hôm qua", "1,5-2h")
+    for s in KHONG:
+        check("G8 khong phai khung gio: %r" % s, kg(s) is False)
+    for s in ("lô LOT9\xa0máy nào, ca​ nào?", "LÔ LOT9 MÁY NÀO CA NÀO", "lo LOT9 may nao ca nao\ud800"):
+        check("G4b truy vet ky tu la / hoa / khong dau: %r" % s, dau_hieu_ca.hoi_ca_truy_vet(s) is True)
+    for s in ("7h ngày " * 4000, "7 - " * 8000, "7h" + "1/" * 15000 + "đến 9h", "7h - 5g trong luong " * 1500, "9 " * 15000 + "-"):
+        t0 = time.monotonic()
+        kg(s[:30000])
+        check("G9 30k ky tu < 0,5 s (%r)" % s[:10], time.monotonic() - t0 < 0.5)
+    code, body = ask("sản lượng line MO01 từ 7h ngày 15/10/2026 đến 9h ngày 16/10/2026", P("san_luong"))
+    check("G10 hai moc kem ngay khong goi MES (%s)" % _mo_ta(code, body), code == 200 and not MES)
+    # dot bien: tro lai mau v2 (hai dau deu co don vi, giua khong co chu so) -> mat cac cau tren
+    real_re = dau_hieu_ca._KHUNG_GIO
+    try:
+        g = dau_hieu_ca._GIO
+        dau_hieu_ca._KHUNG_GIO = re.compile(g + r"[^\n\d]{0,30}?" + dau_hieu_ca._NOI + r"[^\n\d]{0,24}?" + g)
+        check("G11 dot bien bo nhan khung mot dau -> mat", not kg("output 7-9am today") and not kg("7:30~9 hôm nay"))
+        code, body = ask("sản lượng line MO01 từ 7h ngày 15/10/2026 đến 9h ngày 16/10/2026", P("san_luong"))
+        check("G11 dot bien -> MES chay (%s)" % _mo_ta(code, body), bool(MES))
+    finally:
+        dau_hieu_ca._KHUNG_GIO = real_re
+
+
 phan_a()
 install()
 try:
-    for fn in (phan_b, phan_c, phan_d, phan_e, phan_f):
+    for fn in (phan_b, phan_c, phan_d, phan_e, phan_f, phan_g):
         fn()
 finally:
     restore()

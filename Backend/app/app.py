@@ -710,6 +710,10 @@ def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     if _co_khung_gio(text):
         return None
     if loai == dau_hieu_ca.CHIA_THEO_CA:
+        # B70a v3: "lô X chạy máy nào, ca nào?" = thuoc tinh truy vet, khong phai chia so theo ca -> de duong truy vet
+        # / chua co du lieu tra loi (chan o day la tra cau "chua tach theo ca" sai chu de)
+        if dau_hieu_ca.hoi_ca_truy_vet(text):
+            return None
         tp = tool_plan if isinstance(tool_plan, dict) else {}
         gb = (tp.get("args") or {}).get("group_by") if isinstance(tp.get("args"), dict) else None
         gb = [gb] if isinstance(gb, str) else (gb if isinstance(gb, list) else [])

@@ -113,8 +113,11 @@ _MA_CO_CACH = re.compile(r"(?:line|máy|may|machine|equipment|thiết bị|thiet
 
 # ---- tieng Anh
 _EN_TRUOC = (r"night|day|morning|afternoon|evening|graveyard|swing|early|late|first|second|third|1st|2nd|3rd|"
-             r"current|previous|prior|last|next|this|that|same|which|whole|full|overtime|a|b|c|one|my|our")
-_EN_THEO = re.compile(r"\b(?:per|by|each|every|all|across|between)\s{1,3}shifts?\b|\bshift[-\s]?wise\b|\bshifts\b")
+             r"current|previous|prior|last|next|this|that|same|whole|full|overtime|a|b|c|one|my|our")
+# B70a v3: "which shift" cung lop voi "ca nào" (so sanh giua cac ca / hoi thuoc tinh) — truoc day nam trong _EN_TRUOC
+# nen luon thanh ca cu the va chan ca cau co chieu shift lan cau truy vet "which machine and which shift produced lot X"
+_EN_THEO = re.compile(r"\b(?:per|by|each|every|all|across|between|which)\s{1,3}shifts?\b|\bshift[-\s]?wise\b"
+                      r"|\bshifts\b")
 _EN_CU_THE = re.compile(
     r"\b(?:" + _EN_TRUOC + r")[-\s]{1,3}shifts?\b|\b(?:night|day)shifts?\b"
     r"|\bshifts?\s{0,2}(?:[1-4]|[abc]|i{1,3})\b")
@@ -127,8 +130,9 @@ _EN_DONG_TU = re.compile(
     r"|\bshift\s{1,3}(?:by|to|from)\s{1,3}(?:\d|next|last|tomorrow|monday|tuesday|wednesday|thursday|friday)")
 
 # ---- tieng Han
-_KO_THEO = re.compile(r"교대\s?(?:별|마다)|조별|근무조\s?별")
-_KO_CU_THE = re.compile(r"야간|야근|교대(?!\s?(?:별|마다))|근무조(?!\s?별)|(?:주간|오전|오후|새벽|심야)\s?조(?![가-힣])")
+_KO_THEO = re.compile(r"교대\s?(?:별|마다)|조별|근무조\s?별|어느\s?(?:교대|근무조)")
+# "어느 교대" = "ca nào" -> lop chia (khong phai mot ca cu the)
+_KO_CU_THE = re.compile(r"야간|야근|(?<!어느)(?<!어느\s)교대(?!\s?(?:별|마다))|(?<!어느)(?<!어느\s)근무조(?!\s?별)|(?:주간|오전|오후|새벽|심야)\s?조(?![가-힣])")
 _KO_TRO = r"(?:에서|에|의|는|은|가|이|별|만|로|와|과|랑|도|부터|까지)"
 _KO_SO_CHU = re.compile(r"(?<![\w.,])([1-4]|[a-d])\s?조")          # 1조 / a조 (cau da chu thuong)
 _KO_TIEN = re.compile(r"\s{0,2}(?:원|달러|억|천억|위안|엔|규모)")      # "1조 원" = nghin ty, khong phai to ca
@@ -206,6 +210,43 @@ def co_neu_ca(text) -> bool:
     return loai_ca(text) is not None
 
 
+# B70a v3: "ca nào" hoi nhu THUOC TINH cua lo / serial / lenh (truy vet: "lô LOT9 chạy máy nào, ca nào?") khong phai
+# chia so theo ca -> app.py khong chan ca_chua_tach, de roi ve duong san co (truy vet / chua co du lieu serial). Chan
+# nham thi cau truy vet (eval D16 / QA-01) nhan cau "chua tach theo ca" sai chu de.
+_CA_NAO = re.compile(_CA + r"\s{1,3}" + _cum("nào") + _E + r"|\bwhich\s{1,3}shifts?\b|어느\s?(?:교대|근무조)",
+                     re.IGNORECASE)
+_TRUY_VET = re.compile(
+    _B + _cum("lô") + r"\s{1,3}(?:" + _nhom(["vật tư", "nào", "hàng"]) + r"|[\w-]{0,20}\d)"
+    + r"|" + _B + _nhom(["dùng lô", "máy nào", "ai trực", "truy vết", "số seri"]) + _E
+    + r"|" + _B + _cum("lệnh") + r"\s{1,3}(?:" + _cum("sản xuất") + r"\s{1,3})?[\w-]{0,20}\d"
+    + r"|\b(?:lots?|po|wo)\s{0,2}[-#:]?\s{0,2}[\w-]{0,20}\d|\b(?:serial|seri)s?\b|\bs/?n\s{0,2}[-#:]?\s{0,2}[\w-]{0,20}\d"
+    + r"|\bwhich\s{1,3}(?:machine|equipment|lot|serial|operator|line)s?\b|\bwork\s{1,3}orders?\b|\btrac(?:e|ing)\b"
+    + r"|로트|시리얼|어느\s?설비",
+    re.IGNORECASE)
+# Co so sanh / xep hang ("ca nào cao nhất", "tụt ở ca nào", "which shift had the most") -> can so tung ca -> van chan.
+# Danh sach rong tay: thua chu so sanh chi lam mat mien (chan = an toan), thieu thi tra so ca ngay.
+_SO_SANH = re.compile(
+    _B + _nhom(["cao", "thấp", "tệ", "tốt", "nhiều", "ít", "lâu", "nhất", "tụt", "giảm", "tăng", "kém", "hơn", "xấu",
+                "so với", "mạnh", "yếu"]) + _E
+    + r"|\b(?:best|worst|most|least|highest|lowest|top|more|less|higher|lower|better|worse|drop\w*|fell|fall\w*"
+    + r"|decreas\w*|increas\w*|declin\w*|compar\w*|vs)\b"
+    + r"|가장|제일|최고|최저|많|적|높|낮|떨어|감소|증가",
+    re.IGNORECASE)
+
+
+def hoi_ca_truy_vet(text) -> bool:
+    """Cau hoi "ca nào / which shift" la thuoc tinh cua doi tuong truy vet (lo / serial / lenh / may nao), KHONG co tu
+    so sanh, va bo cum "ca nào" di thi khong con dau hieu ca nao khac (con "ca đêm" -> van la ca cu the -> chan)."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    goc = _chuan(text)
+    low = goc.lower()
+    if not _CA_NAO.search(low) or not _TRUY_VET.search(low) or _SO_SANH.search(low):
+        return False
+    # Thay bang khoang trang cung do dai: loai_ca dung chi so vi tri tren ban goc (ma line "CA 1")
+    return loai_ca(_CA_NAO.sub(lambda m: " " * len(m.group(0)), goc)) is None
+
+
 # Ca DANG CHAY ma phep du bao cuoi ca (B65-3, lich_ca.py) tu tinh theo lich ca: "cuối ca", "ca này", "end of shift".
 # "cuối ca đêm / cuối ca 2 / hết ca A": ca CO TEN thi khong chac la ca dang chay -> khong khop o day (cau con dau hieu
 # ca sau khi bo cum -> chan). "cuối ca hôm nay" giu: "hôm" khong phai ten ca.
@@ -242,18 +283,43 @@ def chi_ca_hien_tai(text) -> bool:
 # NGAY. Day chi NHAN BIET de chan (khong doc moc): doc that su la viec B70b. Hai moc gio + tu noi khoang, cach nhau
 # toi da vai tu ("hôm qua", "yesterday"). Xet tren chu thuong bo dau.
 _GIO = r"(?<![\w.,/:])\d{1,2}\s{0,2}(?:h(?:\s{0,2}\d{2})?|g|gio(?:\s{0,2}\d{2})?|:\d{2}|시|am|pm)(?![a-z0-9])"
+# B70a v3: moc gio TRAN (0-24, co the :mm da nam trong _GIO) — chi duoc o MOT dau, dau kia phai co don vi: "7-9h",
+# "7:30~9", "7-9am". Hai dau tran ("15-20", "ca 1 - ca 2") khong phai khung gio.
+# So tran ngay sau ten doi tuong ("line 2 - 3h", "ca 1 - 2h") la ma / so thu tu; ngay truoc don vi dem / ky
+# ("3h - 2 lần", "7h - 9 ngày") la so luong -> khong phai moc gio.
+_GIO_TRAN = (r"".join(r"(?<!%s\s)" % w for w in ("line", "ca", "may", "lo", "lot", "thu", "so", "no"))
+             + r"(?<![\w.,/:#])(?:[01]?\d|2[0-4])(?![\w.,/:%])"
+             + r"(?!\s{0,2}(?:ngay|thang|tuan|nam|lan|cai|ca|line|phut|days?|weeks?|months?|times?|pcs)(?![a-z]))")
+# Moi bien the gach noi (en / em dash, figure dash U+2012, dau tru U+2212), khong chi "-"
+_NOI = r"(?:(?<![a-z])(?:den|toi|to|until|till|through|thru)(?![a-z])|[-‒–—−~～]|부터)"
+# Khoang giua moc va tu noi duoc chua chu so (ngay kem moc: "7h ngày 15/10/2026 đến 9h ngày 16/10/2026") — luong tu co
+# can tren, khong long nhau -> khong ReDoS. Gioi han do dai giu cau "8h hôm qua ... đến 10 cái" xa nhau khong khop.
+_GIUA = r"[^\n]{0,30}?"
 _KHUNG_GIO = re.compile(
-    _GIO + r"[^\n\d]{0,30}?(?:(?<![a-z])(?:den|toi|to|until|till|through|thru)(?![a-z])|[-–—~]|부터)"
-    + r"[^\n\d]{0,24}?" + _GIO)
+    _GIO + _GIUA + _NOI + _GIUA + _GIO
+    # Mot dau tran: hai moc phai sat nhau — "dừng 3h hôm qua - 2 lần" (gio + "- so" o xa) khong phai khung
+    + r"|" + _GIO + r"\s{0,3}" + _NOI + r"\s{0,3}" + _GIO_TRAN
+    + r"|" + _GIO_TRAN + r"\s{0,3}" + _NOI + r"\s{0,3}" + _GIO)
+# "từ 5g đến 10g trọng lượng" (g = gram), "mất / kéo dài 1h-2h" (thoi luong) -> khong phai khung gio
+_KHONG_SAU_KHUNG = re.compile(r"\s{0,3}(?:trong\s{1,3}luong|khoi\s{1,3}luong|can\s{1,3}nang|gram|weight)\b")
+_KHONG_TRUOC_KHUNG = re.compile(r"(?:\bmat|\bkeo\s{1,3}dai|\blasted|\btook|\btakes?)\s{0,3}(?:tu\s{1,3}|khoang\s{1,3})?$")
 
 
 def co_khung_gio(text) -> bool:
-    """Cau co khung GIO (hai moc gio + tu noi khoang). Khong phai chuoi -> False."""
+    """Cau co khung GIO (hai moc gio + tu noi khoang, it nhat mot moc co don vi). Khong phai chuoi -> False."""
     if not isinstance(text, str) or not text.strip():
         return False
     # Chi bo dau chu Latin / Viet: NFD tach chu Han thanh jamo -> "시" khong con khop
     t = "".join(_goc(c) if c < "ɐ" or "Ḁ" <= c <= "ỿ" else c for c in _chuan(text).lower())
-    return bool(_KHUNG_GIO.search(t))
+    vt = 0
+    for _ in range(200):          # tran vong: cau rat dai toan khop bi loai -> dung, khong chac thi tinh khong co
+        m = _KHUNG_GIO.search(t, vt)
+        if m is None:
+            return False
+        if not _KHONG_SAU_KHUNG.match(t, m.end()) and not _KHONG_TRUOC_KHUNG.search(t[max(0, m.start() - 16):m.start()]):
+            return True
+        vt = m.start() + 1
+    return False
 
 
 def cau_huong_dan(locale: str = "vi") -> str:
