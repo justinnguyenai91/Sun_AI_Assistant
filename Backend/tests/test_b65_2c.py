@@ -76,6 +76,14 @@ VIET_LAI_BAN = "Sản lượng L1 hôm nay là 9 999 sản phẩm, đạt 77% k�
 HOM_NAY = te.today_vn().isoformat()
 
 
+def bo_khung(ct):
+    """B98+B101 (S1 22/10): chan chi thay CAU CHINH; dong khung do ma gan (chi so · nha may · ky) van dung dau.
+    Test nay kiem cau chinh -> bo doan khung dau (chi khi co " · ")."""
+    ct = ct if isinstance(ct, str) else ""
+    dau, _, sau = ct.partition("\n\n")
+    return sau if sau and " · " in dau else ct
+
+
 def check(name, cond):
     global fails, total
     total += 1
@@ -511,7 +519,7 @@ def phan_b():
             code, b, chan, moi, goi = hoi(Q_DATA, sid, P_DATA, viet_lai=vl)
             check("B data %s: chan = %s (%r)" % (ten, mong, chan), (chan or {}).get("hanh_dong") in mong)
             if ten == "sach":
-                check("B data sach: chat_text = cau viet lai", b.get("chat_text") == VIET_LAI_SACH)
+                check("B data sach: chat_text = cau viet lai", bo_khung(b.get("chat_text")) == VIET_LAI_SACH)
             _kiem_luot("B data " + ten, code, b, moi, Q_DATA)
             check("B data %s: co goi Groq viet lai (chong dat gia)" % ten,
                   any("You correct a factory-data answer" in str(g[1][0].get("content")) for g in goi))
@@ -793,7 +801,7 @@ def phan_d_hong():
         KHO[0] = KhoGia()
         KHO[0].tat = True
         code, b, chan, moi, _g = hoi(Q_DATA, _sid("tat"), P_DATA, viet_lai=VIET_LAI_SACH)
-        check("D DB tat: 200 + chat_text da chan + 0 tin", code == 200 and b.get("chat_text") == VIET_LAI_SACH
+        check("D DB tat: 200 + chat_text da chan + 0 tin", code == 200 and bo_khung(b.get("chat_text")) == VIET_LAI_SACH
               and not KHO[0].msgs and (chan or {}).get("hanh_dong") == "viet_lai")
         KHO[0] = KhoGia()
 
@@ -831,7 +839,7 @@ def phan_d_hong():
         history.record_exchange = _boc(lambda k: setattr(k, "hong_execute", lambda ten, n: True))
         try:
             code, b, chan, moi, _g = hoi(Q_DATA, _sid("hong-han"), P_DATA, viet_lai=VIET_LAI_SACH)
-            check("D DB hong han: 200 + chat_text da chan", code == 200 and b.get("chat_text") == VIET_LAI_SACH)
+            check("D DB hong han: 200 + chat_text da chan", code == 200 and bo_khung(b.get("chat_text")) == VIET_LAI_SACH)
         finally:
             history.record_exchange = REAL["record"]
         # chan_so loi giua chung (sau khi da thay so la) -> cau co dinh, va cau co dinh duoc luu
@@ -846,7 +854,7 @@ def phan_d_hong():
             chan_so.cau_mau = goc
         cd = chan_so._CO_DINH_BANG["vi"]
         check("D chan_so loi: cau_co_dinh (%r)" % chan, (chan or {}).get("hanh_dong") == "cau_co_dinh"
-              and b.get("chat_text") == cd)
+              and bo_khung(b.get("chat_text")) == cd)
         _kiem_luot("D chan_so loi", code, b, moi, Q_DATA)
     finally:
         _dat_co(None)

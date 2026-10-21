@@ -298,7 +298,7 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 
 Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó.
 
-`time_defaulted` chỉ được tách khi câu mặc định thời gian đứng đầu câu trả lời. Nếu đầu câu trả lời là cảnh báo dữ liệu (vd "ℹ️ Đây là số toàn nhà máy…, chưa tách theo … bạn hỏi") thì không có khối này — cả hai câu nằm trong khối `text`, cảnh báo đứng trước.
+`time_defaulted` chỉ được tách khi câu mặc định thời gian đứng đầu câu trả lời. Từ B98/B101, mọi câu trả lời có dữ liệu mở đầu bằng **dòng khung** (chỉ số · nhà máy · kỳ, vd "**OEE** · TMS · hôm qua 20/10/2026"); câu mặc định thời gian đứng **ngay sau** dòng khung (nó giải thích kỳ), nên thường không có khối này — câu nằm trong khối `text` theo thứ tự: khung → câu mặc định kỳ → cảnh báo đổi nghĩa số (vd "ℹ️ Đây là số toàn nhà máy…") → câu trả lời chính → ghi chú ℹ️/⚠️ → 🕒 / "Bộ lọc đã dùng". Cờ `time_note_first` cho biết câu đó có đứng đầu hay không.
 
 ---
 

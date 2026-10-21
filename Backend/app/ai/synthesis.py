@@ -58,8 +58,13 @@ _LUAT_TANG_6_EN = (
     "- A factory code (Factory column) is the name of one of the company's factories, not an acronym: never "
     "expand it into another term.\n"
     "- NEVER ask the user to provide data, send figures or paste tables: Sun reads the MES itself. If the data does "
-    "not answer exactly what was asked, say clearly \"not supported yet: <what was asked>\" and suggest what can be "
-    "shown; never substitute another total.\n"
+    # B98 (b): truoc day ep chep nguyen van chuoi tieng Anh -> nguoi hoi tieng Viet nhan "not supported yet: dung
+    # may tu sang toi gio". Cau "chua ho tro" phai viet bang ngon ngu nguoi hoi, khong chep mau / nhan noi bo.
+    "not answer exactly what was asked, say clearly — in the SAME language the user wrote in (Vietnamese, English "
+    "or Korean) — that Sun does not support what was asked yet, naming it in the user's own words (Vietnamese: "
+    "\"Sun chưa hỗ trợ …\"; Korean: \"Sun은 아직 … 을(를) 지원하지 않습니다\"), and suggest what can be shown; never "
+    "substitute another total. Never copy English template wording or internal labels into a Vietnamese or Korean "
+    "answer.\n"
 )
 
 SYSTEM_PROMPT_VI = (
@@ -367,6 +372,49 @@ def _open_period_note(source: dict | None, is_vi: bool) -> str | None:
     )
 
 
+def nhan_ky(d_from, d_to, is_vi: bool, period: str | None = None, today=None) -> str | None:
+    """B98 (a): nhan ky tinh tu from/to DA CHAY (mot nguon: khung_tra_loi.nhan_ky — cung nhan voi dong khung o dau cau
+    tra loi). from/to hong -> None (ben goi giu dong "Kỳ" cu tu `period`). `period` giu trong chu ky cho ben goi cu."""
+    from app.ai import khung_tra_loi
+    return khung_tra_loi.nhan_ky(d_from, d_to, "vi" if is_vi else "en", today)
+
+
+def _dong_nhan_ky(nhan: str, is_vi: bool) -> str:
+    # B98 + B101: dong khung ky (chi so · nha may · ky) do MA gan o dau cau tra loi -> LLM khong viet lai / danh gia ky
+    # va khong mo dau bang canh bao (ghi chu co dinh dat SAU cau tra loi chinh).
+    if is_vi:
+        return ("Kỳ dữ liệu đang xem (hệ thống đã tính sẵn từ dữ liệu): " + nhan
+                + "\nHệ thống đã gắn sẵn dòng khung (chỉ số · nhà máy · kỳ) ở ĐẦU câu trả lời: KHÔNG viết lại dòng kỳ, "
+                  "KHÔNG tự đánh giá hay bình luận kỳ (không viết 'không phải hôm qua', 'dữ liệu chỉ có ngày…'), không "
+                  "tự so ngày với hôm nay, không đề nghị người dùng cung cấp dữ liệu ngày khác. Cần nhắc kỳ thì dùng "
+                  "ĐÚNG nhãn trên. Mở đầu bằng con số chính trả lời câu hỏi, KHÔNG mở đầu bằng cảnh báo.")
+    return ("Period of this data (computed by the system from the data): " + nhan
+            + "\nThe system already puts a header line (metric · factory · period) at the TOP of the answer: do NOT "
+              "rewrite the period line, do NOT judge or comment on the period (never write 'not yesterday', 'only "
+              "data for …'), do not compare the date with today, never ask the user to provide data for another day. "
+              "If you mention the period, use EXACTLY this label. Start with the main figure that answers the "
+              "question, NEVER start with a warning.")
+
+
+def _khoi_ghi_chu_da_hien(is_vi: bool, locale: str | None) -> str | None:
+    """B98 (c): ghi chu co dinh (data_notes, gan SAU cau tra loi chinh — B101, khong qua LLM) dua vao prompt kem loi dan
+    KHONG lap lai — LLM tung viet them muc "Các chỉ số bất thường cần kiểm tra" lap canh bao OP > 100%."""
+    try:
+        from app.adapters import data_notes
+        ds = data_notes.warnings(is_vi, False, lang=str(locale or "vi"))
+    except Exception:  # noqa: BLE001 — khong doc duoc ghi chu thi bo khoi nay, khong lam hong phan tich
+        return None
+    if not ds:
+        return None
+    if is_vi:
+        return ("GHI CHÚ ĐÃ HIỂN THỊ cho người dùng ngay SAU câu trả lời chính (hệ thống gắn cố định): "
+                "KHÔNG lặp lại các cảnh báo này, KHÔNG lập mục riêng kiểu 'chỉ số bất thường cần kiểm tra' cho cùng "
+                "line / chỉ số; cần thì chỉ nói ngắn 'xem ghi chú bên dưới'.\n" + "\n".join(ds))
+    return ("NOTES ALREADY SHOWN to the user right AFTER the main answer (fixed by the system): do NOT repeat these "
+            "warnings and do NOT add a separate 'anomalies to check' section for the same lines / metrics; if needed "
+            "just say briefly 'see the notes below'.\n" + "\n".join(ds))
+
+
 def _reply_language_rule(locale: str | None) -> str:
     """Nguoi hoi bang tieng Han -> dung loi nhac tieng Anh nhung tra loi tieng Han."""
     if str(locale or "").lower().startswith("ko"):
@@ -406,7 +454,13 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
             "as complete; say figures may be understated.")
     # Bang gom theo line khong co cot ngay -> khong noi ro thi LLM de lai cho
     # trong kieu "[ngay du lieu]" ngay tren dau cau tra loi.
-    if period:
+    # B98 (a): nhan ky tinh SAN tu from/to cua ke hoach da chay (vd "hôm qua (20/10/2026)") — LLM tung tu so ngay
+    # voi hom nay roi viet "20/10/2026 (không phải hôm qua)" khi hom nay la 21/10.
+    _nk = nhan_ky((source or {}).get("from") if isinstance(source, dict) else None,
+                  (source or {}).get("to") if isinstance(source, dict) else None, is_vi, period)
+    if _nk:
+        parts.append(_dong_nhan_ky(_nk, is_vi))
+    elif period:
         parts.append(("Kỳ dữ liệu đang xem: " if is_vi else "Period of this data: ") + str(period))
     # "Nha may chay may line": tung nhan ve ca bai danh gia KPI ma khong co con so.
     import re as _re
@@ -427,6 +481,9 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
              f"({', '.join(map(str, _lines))}), with names. Then at most 2-3 short remarks.")
         )
     parts.extend(_column_notes(rows, is_vi))
+    _gc = _khoi_ghi_chu_da_hien(is_vi, locale)
+    if _gc:
+        parts.append(_gc)
     # B65-1: thay "Muc tieu KPI" + "Phat hien tu he thong" (insights) bang MOT ban nhan dinh do ma tinh.
     # `insights` giu trong chu ky ham cho ben goi cu, khong con dua vao prompt.
     _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source), is_vi)
