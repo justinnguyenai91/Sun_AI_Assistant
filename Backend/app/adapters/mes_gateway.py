@@ -47,6 +47,17 @@ def _sem() -> asyncio.Semaphore:
     return _semaphore
 
 
+def loi_http(status_code: int, url: str | None, method: str = "GET", thong_diep: str | None = None) -> httpx.HTTPStatusError:
+    """B93/B93b: MOT cach dung loi cho MES tra ma khong phai 2xx va khong phai quyen (404/5xx/599...), dung chung cho
+    moi adapter (CachedResponse, mes_api_adapter, oee_service): HTTPStatusError gan ma + URL (bo query) -> app.py
+    _tra_loi_mes_http tra cau "MES chua tra duoc du lieu (loi N)" HTTP 200. Cau loi khong chua URL / token."""
+    req = httpx.Request(method, str(url).split("?", 1)[0]) if url else None
+    return httpx.HTTPStatusError(
+        thong_diep or f"status {status_code}", request=req,  # type: ignore[arg-type]
+        response=httpx.Response(status_code, request=req),
+    )
+
+
 class CachedResponse:
     """Duck-types the parts of httpx.Response the adapters use."""
 
@@ -61,11 +72,7 @@ class CachedResponse:
     def raise_for_status(self) -> None:
         if not (200 <= self.status_code < 300):
             # B93: gan response (va request neu biet URL) -> app.py doc duoc ma HTTP + endpoint, khong phai doan
-            req = httpx.Request("GET", self.url) if self.url else None
-            raise httpx.HTTPStatusError(
-                f"status {self.status_code}", request=req,  # type: ignore[arg-type]
-                response=httpx.Response(self.status_code, request=req),
-            )
+            raise loi_http(self.status_code, self.url)
 
 
 def _auth_fingerprint(headers: Dict[str, str] | None) -> str:

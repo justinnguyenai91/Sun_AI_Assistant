@@ -811,6 +811,10 @@ UNIT = [
     ("B93 tester — gateway gắn request/response, 7 đường × vi/en/ko, lỗi không phải httpx không bị nuốt, 8 đột biến", ["tests/test_b93_tester.py"], ""),
     ("B99: đếm serial nhận khung giải sẵn (bat_dau=dau_ca → đầu ca đầu tiên hôm nay theo lịch MES, không lịch 06:00, chưa vào ca), 3 đột biến", ["tests/test_b99_serial_tu_sang.py"], ""),
     ("B99 tester S1T: đầu ca từ lịch MES — nhiều ca/workDate khác ngày/lịch rỗng-lỗi/chưa vào ca/ISO/khung hỏng/3 ngôn ngữ/ca 1 05:00, 9 đột biến", ["tests/test_b99_tester.py"], ""),
+    # ~40 s, khong Groq/MES/DB: B93b MES 404/5xx/599 o san luong/OEE/dung may/loi -> cau B93; quyen/200 nhu 553c4d3
+    ("B93b — MES lỗi HTTP ở sản lượng/OEE/dừng máy/lỗi → 200 + câu B93 vi/en/ko (không 500, không nuốt thành rỗng); timeout vẫn mes_unreachable; 3 đột biến", ["tests/test_b93b.py"], ""),
+    # ~35 s, khong Groq/MES/DB: gateway that + httpx.MockTransport; trang 2 404, cache, 429, 200 HTML, timeout, quyen, tra_kho, token trong URL
+    ("B93b tester S1T — 404 trang 2, 5xx sau cache, 429, 200 không JSON (như 553c4d3), timeout/ConnectError, 401/601, tra_kho chọn lại, token trong URL; 5 đột biến", ["tests/test_b93b_tester.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),

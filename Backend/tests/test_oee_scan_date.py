@@ -650,8 +650,8 @@ try:
         try:
             asyncio.run(_go7())
             check("V7 500 -> khong duoc tra so", False, "khong nem loi")
-        except httpx.TransportError:
-            pass  # B53c: 5xx -> ConnectError (app.py bao "khong ket noi duoc MES"), truoc la HTTPStatusError
+        except httpx.HTTPStatusError:
+            pass  # B93b: 5xx -> HTTPStatusError co ma (app.py tra cau B93); B53c tung doi thanh ConnectError
     check("V7 500 khong bi cache (lan 2 goi lai MES)", _hits["scan"] == 2, _hits)
 
     import app.adapters.oee_service as _osv

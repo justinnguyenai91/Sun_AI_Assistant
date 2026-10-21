@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 """B53c — OEE: MES tra 5xx/599 -> TransportError (app.py bao "khong ket noi duoc MES", khong HTTP 500);
+B93b (S3, de bai 43 muc 2): 5xx/599 doi thanh HTTPStatusError co ma (app.py tra cau B93 "MES chua tra duoc du lieu
+(loi N)"), "khong ket noi duoc" chi con cho loi mang / timeout that — cac check "TransportError/ConnectError" duoi day
+doi theo, phan con lai (ma trong cau, khong lo bi mat, khong cache loi, khong tra nua bang) giu nguyen.
 OP/OEE > 100% giu nguyen so + mot dong ghi chu co dinh (so ngay lich, phut lich, so ngay quet).
 
 0 luot MES / Groq: mes_gateway.request va _fetch_all deu bi thay. Chay: python tests/test_oee_b53c.py (tu Backend).
@@ -95,8 +98,10 @@ PAGE_OK = {"data": {"content": [{"a": 1}], "totalPages": 1}}
 
 for st in (599, 500, 502, 503, 504):
     _, err, calls, logs = fetch(lambda p, n, st=st: Resp(st), tag="s%d" % st)
-    check("%d trang 0 -> TransportError" % st, isinstance(err, httpx.TransportError), err)
-    check("%d -> ConnectError (app.py bat)" % st, isinstance(err, httpx.ConnectError), type(err))
+    check("%d trang 0 -> HTTPStatusError (B93b)" % st, isinstance(err, httpx.HTTPStatusError), err)
+    check("%d -> ma %d giu trong response, khong phai TransportError (B93b)" % (st, st),
+          getattr(getattr(err, "response", None), "status_code", None) == st
+          and not isinstance(err, httpx.TransportError), type(err))
     msg = str(err)
     check("%d: cau loi co ma" % st, str(st) in msg, msg)
     check("%d: cau loi khong lo bi mat" % st, not any(s in msg for s in SECRETS), msg)
@@ -116,7 +121,7 @@ def two_pages(p, n):
 
 
 items, err, calls, _ = fetch(two_pages, tag="p2")
-check("599 trang 1 -> nem loi", isinstance(err, httpx.TransportError), (items, err))
+check("599 trang 1 -> nem loi (B93b: HTTPStatusError)", isinstance(err, httpx.HTTPStatusError), (items, err))
 check("599 trang 1 -> khong tra nua bang", items is None, items)
 check("599 trang 1 -> da goi 2 trang", len(calls) == 2, len(calls))
 
@@ -136,7 +141,7 @@ check("404 -> HTTPStatusError nhu cu", isinstance(err, httpx.HTTPStatusError), e
 # Loi 5xx khong ghi vao cache: lan sau MES song lai thi phai goi lai va ra du lieu
 svc = OeeService()
 _, err, _, _ = fetch(lambda p, n: Resp(599), svc=svc, tag="cache")
-check("cache: lan 1 loi", isinstance(err, httpx.TransportError), err)
+check("cache: lan 1 loi (B93b: HTTPStatusError)", isinstance(err, httpx.HTTPStatusError), err)
 check("cache: khong co muc nao", not svc._cache, list(svc._cache))
 items, err, calls, _ = fetch(lambda p, n: Resp(200, PAGE_OK), svc=svc, tag="cache")
 check("cache: lan 2 goi lai MES", len(calls) == 1, len(calls))
@@ -146,7 +151,7 @@ check("cache: lan 2 ra du lieu", err is None and items == [{"a": 1}], (items, er
 PLAN = {"filters": {"factoryCode": "FAC01", "from": "2026-08-01", "to": "2026-08-31"},
         "group_by": ["line"], "fixed_params": {"view": "oee"}}
 rows, err, calls, _ = with_gateway(lambda p, n: Resp(599), lambda: OeeService().execute(dict(PLAN)))
-check("execute 599 -> TransportError", isinstance(err, httpx.TransportError), (rows, err))
+check("execute 599 -> HTTPStatusError (B93b)", isinstance(err, httpx.HTTPStatusError), (rows, err))
 check("execute 599 -> khong lo bi mat", not any(s in str(err) for s in SECRETS), str(err))
 
 
@@ -156,7 +161,7 @@ def one_bad(p, n):
 
 
 rows, err, _, _ = with_gateway(one_bad, lambda: OeeService().execute(dict(PLAN)))
-check("execute 1 endpoint 503 -> nem", isinstance(err, httpx.TransportError), (rows, err))
+check("execute 1 endpoint 503 -> nem (B93b: HTTPStatusError)", isinstance(err, httpx.HTTPStatusError), (rows, err))
 rows, err, _, _ = with_gateway(lambda p, n: Resp(200, {"data": []}), lambda: OeeService().execute(dict(PLAN)))
 check("execute toan 200 rong -> khong loi", err is None and rows == [], (rows, err))
 

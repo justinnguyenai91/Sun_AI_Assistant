@@ -301,7 +301,9 @@ for code in (601, 401, 403):
     out, snap, fm2 = run_adapter(code)
     check("12 trang dau %s -> MesAuthError (duoc %s)" % (code, type(out).__name__), isinstance(out, MesAuthError))
 out, snap, fm2 = run_adapter(502)
-check("12 trang dau 502 -> van la loi ket noi (duoc %s)" % type(out).__name__, isinstance(out, httpx.ConnectError))
+# B93b (de bai 43 muc 1): MES 5xx khong phai loi ket noi -> HTTPStatusError co ma (app.py tra cau B93)
+check("12 trang dau 502 -> HTTPStatusError ma 502 (duoc %s)" % type(out).__name__,
+      isinstance(out, httpx.HTTPStatusError) and out.response.status_code == 502)
 check("12 header Authorization tu auth 'Bearer U-tok' (%s)" % fm2.auth[:1], fm2.auth[:1] == ["Bearer U-tok"])
 out, snap, fm2 = run_adapter(200, 601)
 check("12 trang 2 bi 601 -> MesAuthError, khong tra thieu im lang (duoc %s)" % type(out).__name__,

@@ -533,8 +533,9 @@ DOT_BIEN = [
      "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau 5 phút.\""),
     ("gateway_bo_url", "app/adapters/mes_gateway.py", "resp = CachedResponse(r.status_code, r.text, url=url)",
      "resp = CachedResponse(r.status_code, r.text)"),
+    # B93b: dung loi chuyen vao mes_gateway.loi_http (dung chung moi adapter) -> moc theo ma moi (y nghia giu)
     ("gateway_response_None", "app/adapters/mes_gateway.py",
-     "                response=httpx.Response(self.status_code, request=req),", "                response=None,"),
+     "        response=httpx.Response(status_code, request=req),", "        response=None,"),
     ("quyen_thanh_http", "app/adapters/wh_service.py", "            if resp.status_code in (401, 403, 601):",
      "            if resp.status_code in (401, 601):"),
 ]

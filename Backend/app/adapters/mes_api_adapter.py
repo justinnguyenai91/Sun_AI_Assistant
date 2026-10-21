@@ -135,6 +135,14 @@ def _raise_if_auth(resp, url: str) -> None:
         raise MesAuthError(path, str(detail or resp.status_code), status=resp.status_code)
 
 
+def _raise_http(resp, url: str, method: str = "GET") -> None:
+    """B93b: MES tra ma khong phai 200 va khong phai quyen (404/5xx/599...) -> loi chung mes_gateway.loi_http (cung
+    duong B93: app.py tra cau "MES chua tra duoc du lieu (loi N)" HTTP 200). Truoc day RuntimeError (-> HTTP 500), 5xx
+    thanh ConnectError (-> cau "khong ket noi duoc", sai: MES co tra loi), 404 nuot thanh [] (-> "khong co du lieu",
+    sai). MES 200 rong van la khong co du lieu nhu cu."""
+    raise mes_gateway.loi_http(resp.status_code, url, method, "MES tra ma %d" % resp.status_code)
+
+
 class ApiDataAdapter:
     """
     Adapter that calls a test MES HTTP API to fetch report data.
@@ -624,15 +632,9 @@ class ApiDataAdapter:
                     params,
                     safe_headers,
                 )
-                # Phai dung TRUOC nhanh >= 500: 601 la token bi tu choi, khong phai MES mat ket noi
+                # Phai dung TRUOC _raise_http: 601 la token bi tu choi, khong phai MES loi
                 _raise_if_auth(r, url)
-                # MES loi phia may chu (5xx/599) khong phai loi cua nguoi hoi: bao
-                # "khong ket noi duoc MES" nhu khi dut mang, thay vi tra HTTP 500.
-                if r.status_code >= 500:
-                    import httpx as _httpx
-
-                    raise _httpx.ConnectError("MES tra loi %s cho %s" % (r.status_code, url))
-                raise RuntimeError(f"mes_upstream_non_200: status={r.status_code}")
+                _raise_http(r, url, method)
             try:
                 data = r.json()
                 # Paginated endpoints (data.content + totalPages) return only the
@@ -732,11 +734,7 @@ class ApiDataAdapter:
                     safe_headers,
                 )
                 _raise_if_auth(r, url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
-                # Handle 404 gracefully - no data available
-                if r.status_code == 404:
-                    logger.info("MES API returned 404 - no data available for query")
-                    return []
-                raise RuntimeError(f"mes_upstream_non_200: status={r.status_code}")
+                _raise_http(r, url)  # B93b: 404/5xx -> cau B93, khong 500 / khong nuot thanh rong
             try:
                 data = r.json()
             except Exception as e:
@@ -784,11 +782,7 @@ class ApiDataAdapter:
                     safe_headers,
                 )
                 _raise_if_auth(r, self.base_url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
-                # Handle 404 gracefully - no data available
-                if r.status_code == 404:
-                    logger.info("MES API returned 404 - no data available for query")
-                    return []
-                raise RuntimeError(f"mes_upstream_non_200: status={r.status_code}")
+                _raise_http(r, self.base_url, "POST")  # B93b
 
             try:
                 data = r.json()

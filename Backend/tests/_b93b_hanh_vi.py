@@ -1,0 +1,72 @@
+# -*- coding: utf-8 -*-
+"""B93b — probe cua test_b93b.py: dung lai bo MES gia cua _b93_mes_loi_http_hanh_vi.py (monkeypatch
+mes_gateway.request, TestClient /analyze, 0 Groq / MES / DB) nhung voi cau san luong / OEE / dung may / loi chat luong
+(duong mes_api_adapter + oee_service). In 1 dong JSON ket qua.
+
+Doi so 1 = thu muc Backend can chay (cay hien tai hoac ban sao bi dot bien trong mkdtemp), doi so 2 (tuy chon) =
+danh sach ten ca, cach nhau dau phay.
+"""
+import importlib.util
+import os
+import sys
+
+_spec = importlib.util.spec_from_file_location(
+    "_b93_probe", os.path.join(os.path.dirname(os.path.abspath(__file__)), "_b93_mes_loi_http_hanh_vi.py"))
+P = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(P)  # dat env + sys.path theo sys.argv[1] nhu probe B93
+
+# Cau "show ..." cho en: cau tieng Anh khong co dong tu bi effective_locale doan la vi (ngoai pham vi B93b)
+P.CAU = {
+    "sl": {"vi": "sản lượng TMS tháng 9/2026", "en": "show the production output at TMS for September 2026",
+           "ko": "TMS 2026년 9월 생산량 보여줘"},
+    "oee": {"vi": "OEE TMS tháng 9/2026", "en": "show OEE at TMS for September 2026",
+            "ko": "TMS 2026년 9월 OEE 보여줘"},
+    "dung": {"vi": "loss time theo máy TMS tháng 9/2026", "en": "show machine loss time at TMS for September 2026",
+             "ko": "TMS 2026년 9월 설비별 loss time 보여줘"},
+    "loi": {"vi": "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026",
+            "en": "show the defect rate by process at TMS for September 2026",
+            "ko": "TMS 2026년 9월 공정별 불량률 보여줘"},
+}
+LOAI = ("sl", "oee", "dung", "loi")
+
+
+def tat_ca_ca():
+    out = []
+    for loai in LOAI:
+        for loc in ("vi", "en", "ko"):
+            for ten, kieu, gt in P.KIEU:
+                for tok in (True, False):
+                    out.append(("%s_%s_%s_%s" % (loai, loc, ten, "user" if tok else "svc"), loai, loc, kieu, gt, tok))
+    return out
+
+
+P.tat_ca_ca = tat_ca_ca
+
+
+class _CacheMoiCa(dict):
+    """main() cua probe B93 xoa mes_gateway._mem_cache dau moi ca -> xoa luon OeeService (cache rieng cua dich vu),
+    neu khong ca sau dung ket qua ca truoc va khong goi MES."""
+
+    def clear(self):
+        super().clear()
+        from app.adapters import oee_service
+        oee_service._service = None
+
+
+def _gan_cache():
+    from app.adapters import mes_gateway
+    mes_gateway._mem_cache = _CacheMoiCa()
+
+if __name__ == "__main__":
+    import contextlib
+    import io
+    import json
+    import logging
+
+    _chon = set(x for x in (sys.argv[2].split(",") if len(sys.argv) > 2 else []) if x)
+    _log = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_log):
+        logging.basicConfig(stream=_log, level=logging.WARNING, force=True)
+        _gan_cache()
+        out = P.main(_chon)
+    print(json.dumps({"kq": out, "log": _log.getvalue()[-400000:]}, ensure_ascii=False))
