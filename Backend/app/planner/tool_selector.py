@@ -1242,13 +1242,20 @@ def _khoa_cache(user_input: str, ctx: dict, locale: str) -> str:
         (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
          + "|" + locale + "|" + gio_vn.hom_nay().isoformat()
          # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
-         + ("|an_tra_kho" if _an_tra_kho.get() else "")).encode("utf-8")).hexdigest()[:24]
+         + ("|an_tra_kho" if _an_tra_kho.get() else "")
+         # B65-5: ke hoach nho luc co khung bat khong tra cho luc tat va nguoc lai; tat -> khoa giu nguyen tung byte
+         + ("|khung" if che_do_khung() != "tat" else "")).encode("utf-8")).hexdigest()[:24]
+
+
+# "429" chi tinh khi la ma HTTP dung rieng ("HTTP 429", "status 429", "429 Too Many"), khong trong "req_id=a4291b"
+_MA_429 = re.compile(r"(?<![\w.=/-])429(?![\w.-])")
 
 
 def _ma_loi(e: BaseException) -> str:
     """Loi goi Groq -> ma ngan cho khung (khi_khung_hong / L3a): 429 (moi key bi gioi han), timeout, loi_goi."""
     t = "%s %s" % (type(e).__name__, e)
-    if "rate limit" in t or "429" in t or "gioi han" in t:
+    ma = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
+    if ma == 429 or "rate limit" in t.lower() or _MA_429.search(t) or "gioi han" in t:
         return "429"
     if "timeout" in t.lower() or isinstance(e, TimeoutError):
         return "timeout"
@@ -1341,6 +1348,9 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     luot: ket qua goi_tool_select da co cho cau nay (B65-5 L2a) -> dung lai, khong goi LLM lan hai."""
     if not ENABLED:
         return None
+    if not isinstance(luot, dict):
+        # Cau di luat (khong qua goi_tool_select) khong duoc thay khung cua cau truoc trong cung context
+        _khung_luot.set(None)
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
     # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
     # Truy vet co ma cu the thang khi hai luat cung khop (dem_serial_plan da nhuong, day la chot lan nua)

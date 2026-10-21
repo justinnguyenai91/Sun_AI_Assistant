@@ -323,7 +323,8 @@ def a_cau_mau():
         r = k(obj, cau)
         check("cau mau %r -> %s/%s" % (cau, kd, ct), r and r["kind"] == kd and r["chu_the"] == ct and _khong_none(r))
     r = k(ca[1][1], ca[1][0])
-    check("'hôm qua' khop cau khong dau", r.get("cum_ky_nguyen_van") == "hôm qua")
+    # B65-5 sua tester (muc 5): tra doan that trong cau ("hom qua" khong dau), khong phai chu LLM
+    check("'hôm qua' khop cau khong dau", r.get("cum_ky_nguyen_van") == "hom qua")
     r = k(ca[-1][1], ca[-1][0])
     check("hoi sau giu may + chi so", r.get("tool") == "hoi_sau" and r["args"] == {"equipment": "CAS01-110", "chi_so": "loi"})
     r = k(ca[-2][1], ca[-2][0])

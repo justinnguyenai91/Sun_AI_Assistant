@@ -33,6 +33,7 @@ chi can `"x" in kq`.
 
 Chi dung stdlib + module san co. Ham thuan (doc ontology / tools.yaml qua bo nho dem cua module do).
 """
+import contextvars
 import json
 import logging
 import re
@@ -87,23 +88,47 @@ def _bo_dau(s: str) -> str:
     return unicodedata.normalize("NFC", t)
 
 
+# Cum ngan hon nguong nay chi khop tren cau CON DAU: "ca" khong duoc khop "cả", "to" khong khop "tổ" (B65-5 tester).
+# Cum dung 2 ky tu phai la nguyen mot tu ke ca chu Han / Nhat: "산량" khong duoc la manh giua "생산량".
+_CUM_NGAN = 3
+# Cau goc da chuan hoa nhung GIU chu hoa (dat o _kiem / kiem_khung): nguyen_van tra ve la DOAN THAT trong cau theo vi
+# tri khop, khong phai chu cua LLM. Lech (cau khac / do dai khac) -> dung ban chuan (chu thuong).
+_CAU_HOA: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("hieu_cau_cau_hoa", default=None)
+
+
 def _la_chuoi_con(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
-    """Gia tri LLM tra -> chinh no (da strip) neu la chuoi con cua cau; khong -> None."""
+    """Gia tri LLM tra la chuoi con cua cau -> doan that trong cau (theo vi tri khop); khong -> None."""
     if not isinstance(gia_tri, str):
         return None
     g = _chuan(gia_tri)
     if len(g) < _CUM_TOI_THIEU or len(g) > _CUM_TOI_DA:
         return None
-    if _khop_ranh_tu(g, cau_chuan) or _khop_ranh_tu(_bo_dau(g), cau_bo_dau):
-        return gia_tri.strip()
-    return None
+    m = _khop_ranh_tu(g, cau_chuan) or (_khop_ranh_tu(_bo_dau(g), cau_bo_dau) if len(g) >= _CUM_NGAN else None)
+    if not m:
+        return None
+    return _doan_that(m, cau_chuan, cau_bo_dau)
 
 
-def _khop_ranh_tu(g: str, cau: str) -> bool:
-    """g nam trong cau tren ranh tu. Mot regex (chuoi da escape + lookaround) -> tuyen tinh, khong lap find."""
-    trai = "" if _KHONG_CACH.match(g[0]) else r"(?<!\w)"
-    phai = "" if _KHONG_CACH.match(g[-1]) else r"(?!\w)"
-    return re.search(trai + re.escape(g) + phai, cau) is not None
+def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+        return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
+    hoa = _CAU_HOA.get()
+    goc = hoa if isinstance(hoa, str) and len(hoa) == len(cau_chuan) and hoa.lower() == cau_chuan else cau_chuan
+    return goc[m.start():m.end()].strip() or None
+
+
+def _khop_ranh_tu(g: str, cau: str) -> Optional["re.Match"]:
+    """Match cua g trong cau tren ranh tu (None neu khong). Mot regex (chuoi da escape + lookaround) -> tuyen tinh.
+    Cum dung 2 ky tu luon can ranh tu hai dau, ke ca chu khong cach."""
+    hai = len(g) == 2
+    trai = "" if _KHONG_CACH.match(g[0]) and not hai else r"(?<!\w)"
+    phai = "" if _KHONG_CACH.match(g[-1]) and not hai else r"(?!\w)"
+    return re.search(trai + re.escape(g) + phai, cau)
+
+
+def _dat_cau_hoa(cau: Any) -> None:
+    t = unicodedata.normalize("NFC", cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
+    _CAU_HOA.set(_KHOANG.sub(" ", t).strip())
 
 
 def _so_trong_cau(cau_chuan: str) -> Set[float]:
@@ -280,6 +305,7 @@ def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
     out: Dict[str, Any] = {"kind": kind, "chu_the": ct if ct in CHU_THE else "khong_ro"}
 
     cau_s = cau if isinstance(cau, str) else ""
+    _dat_cau_hoa(cau_s)
     cau_chuan = _chuan(cau_s)
     cau_bo_dau = _bo_dau(cau_chuan)
     # B65-5 L2a: top / muc_tieu chi tu so dung canh tu khoa (khong phai moi so trong cau)
@@ -443,6 +469,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     if out is None:
         return None
     dm = _khung_ontology()
+    _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
     cau_bo_dau = _bo_dau(cau_chuan)
     metric_ok, chieu_ok = _khoa_ontology("metrics"), _khoa_ontology("dimensions")
