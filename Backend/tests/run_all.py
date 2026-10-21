@@ -168,6 +168,8 @@ UNIT = [
     ("MUSE-C20 tester: phan_trang + _fetch_all theo lớp", ["tests/test_muse_c20_tester.py"], ""),
     ("MUSE-C20 (B08e4): phan_trang — totalPages/MES_MAX_PAGES lạ không văng, trang đầy không rõ tổng ghi chú", ["tests/test_phan_trang_muse.py"], ""),
     ("MUSE-C22: views_service số/ngày/vỏ qua luật chung (Muse)", ["tests/test_views_so_muse.py"], ""),
+    ("MUSE-C23 tester (S3) — tỷ lệ NG chung trên cùng tập dòng đủ: ví dụ đề, so hàm cũ 400 bộ, rác/NaN/inf/âm/bool/chuỗi, tổng tràn, 100k dòng, đột biến a–d",
+     ["tests/test_c23_tester.py"], ""),
     ("MUSE-C22 tester S3: phá số/ngày/vỏ/nhãn + so gốc 4 view", ["tests/test_muse_c22_tester.py"], ""),
     ("MUSE-C13: chi_ra_top mã/tên an toàn (Muse)", ["tests/test_chi_ra_top_ten_muse.py"], ""),
     ("MUSE-C13 tester S3: so gốc 3000 + oracle 1800", ["tests/test_muse_c13_tester.py"], ""),
@@ -1149,6 +1151,7 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 # Ra soat 20/10: 0 bo Python thuan dung ten container / cong / file khoa co dinh (container: sun_test_<hex>,
 # cong: bind 0, file tam: mkdtemp) — tim lai bang grep khi them bo.
 TUAN_TU = {
+    "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
