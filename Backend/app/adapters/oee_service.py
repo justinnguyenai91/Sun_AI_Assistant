@@ -175,7 +175,11 @@ def _ghi_chu_op_line(rows: List[Dict[str, Any]], factory: Optional[str]) -> None
             "%s: line %s has OP above 100 %% — rare on this line, possibly a system incident that made users scan "
             "results all at once. Figures kept as is." % (fname, dv),
             "%s: 라인 %s OP 100%% 초과 — 이 라인에서는 드문 경우로, 시스템 장애로 사용자가 실적을 한꺼번에 스캔했을 수 "
-            "있습니다. 수치는 그대로 유지합니다." % (fname, dk))
+            "있습니다. 수치는 그대로 유지합니다." % (fname, dk),
+            gop={"vai": "ly_do", "lines": list(sat),  # B98 (c): ly do gop vao dong "Số vô lý" cung line
+                 "vi": "hiếm gặp ở line này, có thể do sự cố hệ thống khiến người dùng dồn quét kết quả vào một lúc",
+                 "en": "rare on this line, possibly a system incident that made users scan results all at once",
+                 "ko": "이 라인에서는 드문 경우로, 시스템 장애로 사용자가 실적을 한꺼번에 스캔했을 수 있습니다"})
     if khac or khac_khong_ro:
         if khac:
             dv, dk = _ds(khac)
@@ -188,7 +192,12 @@ def _ghi_chu_op_line(rows: List[Dict[str, Any]], factory: Optional[str]) -> None
             "%s: %s above 100 %% — output may be time-shifted because labels are printed / results scanned before "
             "or after the actual production time. Figures kept as is." % (fname, le),
             "%s: %s 100%% 초과 — 라벨 출력 / 실적 스캔을 실제 생산 시간 전후에 하여 생산량 시간이 어긋났을 수 "
-            "있습니다. 수치는 그대로 유지합니다." % (fname, lk))
+            "있습니다. 수치는 그대로 유지합니다." % (fname, lk),
+            gop={"vai": "ly_do", "lines": list(khac),  # rong (chi dong khong ro line) -> warnings() khong gop
+                 "vi": "sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật",
+                 "en": "output may be time-shifted because labels are printed / results scanned before or after the "
+                       "actual production time",
+                 "ko": "라벨 출력 / 실적 스캔을 실제 생산 시간 전후에 하여 생산량 시간이 어긋났을 수 있습니다"})
 
 
 def _shift_norm(name: Optional[str]) -> str:
@@ -1080,6 +1089,7 @@ class OeeService:
                    and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
         over_groups: List[Tuple[str, str]] = []  # (vi, en) moi nhom OP/OEE > 100%
+        over_lines: List[Any] = []  # B98: line cua tung muc over_groups (cung thu tu)
         am: List[Tuple[str, str]] = []  # (vi, en) nhom co OA / OQ tinh tu so am
         if scan_cut:
             data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
@@ -1140,6 +1150,8 @@ class OeeService:
                     if v is not None and round(v, 2) > 100.0][:1]
             if over:
                 g = " / ".join(str(v) for v in pk)
+                # B98 (c): line cua nhom (moi nhanh duoi them dung MOT muc over_groups) de warnings() gop ly do B60
+                over_lines.append(pk[po_dims.index("line")] if "line" in po_dims else None)
                 nd, ns = len(days.get(k, ())), len(scan_days.get(pk, ()))
                 mv = ", ".join("%s %s%%" % (n, ("%.2f" % v).replace(".", ",")) for n, v in over)
                 me = ", ".join("%s %.2f%%" % (n, v) for n, v in over)
@@ -1209,7 +1221,13 @@ class OeeService:
             ke = [t for c, t in (("lich", "the work calendar"), ("loss", "the stop-time data"),
                                  ("loi", "the defect data")) if c in nn]
             data_notes.mark_note("Số vô lý: %s; kiểm tra %s." % (tv, " và ".join(kv)),
-                                 "Implausible figure: %s; check %s." % (te, " and ".join(ke)))
+                                 "Implausible figure: %s; check %s." % (te, " and ".join(ke)),
+                                 gop={"vai": "so",
+                                      "muc": [(ln, v, e) for ln, (v, e, _c) in zip(over_lines, over_groups[:5])],
+                                      "them": (" … (+%d nhóm)" % more if more > 0 else "",
+                                               " … (+%d groups)" % more if more > 0 else ""),
+                                      "dau": ("Số vô lý: ", "Implausible figure: "),
+                                      "duoi": ("kiểm tra %s." % " và ".join(kv), "check %s." % " and ".join(ke))})
         _ghi_chu_am(am)
         return rows
 

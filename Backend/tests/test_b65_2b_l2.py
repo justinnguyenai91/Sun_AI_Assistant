@@ -65,6 +65,14 @@ def check(name, cond):
             print("SAI ", name)
 
 
+def bo_khung(ct):
+    """B98+B101: moi cau co du lieu mo dau bang dong KHUNG do ma gan ("**Sản lượng** · TMS · hôm nay …"), roi moi toi
+    cau tra loi chinh. Test nay kiem cau tra loi chinh (cau LLM / cau mau) -> bo doan khung dau (chi khi co " · ")."""
+    ct = ct if isinstance(ct, str) else ""
+    dau, _, sau = ct.partition("\n\n")
+    return sau if sau and " · " in dau else ct
+
+
 class BatLog(logging.Handler):
     dong = []
 
@@ -556,7 +564,7 @@ def phan_d():
         code0, b0, logs0, recs0, _g = _hoi(client, q, "s_l2", tra=SACH)
     finally:
         chan_so.xu_ly = goc_xl
-    check("D goc: 200 + chat_text la cau LLM (%r)" % b0.get("chat_text"), code0 == 200 and b0.get("chat_text") == BIA)
+    check("D goc: 200 + chat_text la cau LLM (%r)" % b0.get("chat_text"), code0 == 200 and bo_khung(b0.get("chat_text")) == BIA)
     for co in (None, "0", "false", "off", "", "rác"):
         _dat_co(co)
         code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra=SACH)
@@ -594,7 +602,7 @@ def phan_d():
         # bat: cau LLM sach -> giu, khong goi
         LLMa.analysis = SACH
         code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra="X 999")
-        check("D bat cau sach: giu, 0 goi", b.get("chat_text") == SACH and ngoi == 0
+        check("D bat cau sach: giu, 0 goi", bo_khung(b.get("chat_text")) == SACH and ngoi == 0
               and (recs[0].get("kiem_so") or {}).get("chan", {}).get("hanh_dong") == "giu")
     finally:
         LLMa.analysis = BIA

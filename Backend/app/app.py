@@ -1992,6 +1992,13 @@ def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
 
 
 def _empty_result_message(execution_plan: dict, locale: str) -> str:
+    """Cau bang rong DAY DU (cau chinh + dong "Bo loc da dung") — giu cho ben goi / test cu. /analyze dung
+    _empty_result_core: dong bo loc do khung_tra_loi.lap dat o CUOI cho moi nhanh (B101)."""
+    plan = execution_plan if isinstance(execution_plan, dict) else {}
+    return _empty_result_core(plan, locale) + _dong_bo_loc(plan, str(locale or "vi").lower().startswith("vi"))
+
+
+def _empty_result_core(execution_plan: dict, locale: str) -> str:
     is_vi = str(locale or "vi").lower().startswith("vi")
     plan = execution_plan if isinstance(execution_plan, dict) else {}
     # Adapter biet ro VI SAO rong (vd: ban nhu cau thang nay chua duyet) thi
@@ -1999,7 +2006,7 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
     _note = plan.get("_empty_note")
     if isinstance(_note, str) and _note.strip():
         # B65-7 (chu SP 16/10, hoi thoai 1861): moi cau rong neu bo loc da dung, ke ca khi adapter biet ly do
-        return _note.strip() + _dong_bo_loc(plan, is_vi)
+        return _note.strip()
     fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     entity = str(plan.get("entity") or "")
     d_from, d_to = str(fs.get("from") or ""), str(fs.get("to") or "")
@@ -2055,7 +2062,7 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
     if narrowing and is_event:
         tail += (f" (Truy vấn đang lọc theo {', '.join(narrowing)}; bỏ bớt điều kiện sẽ thấy phạm vi rộng hơn.)"
                  if is_vi else f" (Filtered by {', '.join(narrowing)}; drop it for a wider view.)")
-    return head + tail + _dong_bo_loc(plan, is_vi)
+    return head + tail
 
 
 # B65-7 (chu SP 16/10, hoi thoai 1861): ky dang mo chi noi SU THAT "chua ket thuc", khong doan ly do rong ("chua nhap
@@ -4341,7 +4348,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khoang thoi gian. Dung bien cuc bo da giu duoc.
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
-            analysis_text = _empty_result_message(_plan_for_msg, locale)
+            analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
             # B65-7 (chu SP 16/10, hoi thoai 1861): ma nguoi dung go khong co trong danh muc nao -> noi ro da tim
             # o danh muc nao, nha may nao. KHONG con cau "co the chua duoc cap quyen": chua kiem duoc thi khong doan.
             _kq_mg = locals().get("_ma_go_kq")
@@ -4524,6 +4531,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 decision["viz"] = "chart"
                 decision["chart_spec"] = _spec
 
+        # B98 + B101 (chu SP 21/10): MOT cho lap cau tra loi — thu cac phan roi goi khung_tra_loi.lap mot lan cho moi
+        # nhanh (LLM, tat dinh, du phong, bang rong). Trinh tu: [cau mac dinh ky] -> KHUNG (chi so · nha may · ky, do
+        # ma dung) -> [ghi chu doi nghia so] -> cau tra loi chinh -> khoi ghi chu ℹ️/⚠️ -> 🕒 + "Bộ lọc đã dùng".
+        from app.ai import khung_tra_loi as _ktl
+        _vi_tl = str(locale or "vi").lower().startswith("vi")
+        _mac_dinh_ky = None
+        _truoc_chinh: list = []
+        _ghi_chu_tl: list = []
+        _cuoi_tl: list = []
+        _khung_tl = None
+
         # Range guardrail note: the user asked for more history than one query may sweep.
         td = planner_response.get("time_defaulted") if isinstance(planner_response, dict) else None
         if td:
@@ -4533,10 +4551,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 f"ℹ️ No period was given, so I used this month ({td['from']} → {td['to']})."
             )
             kiem_so.ghi_nguon(van_ban=note_td)  # B65-2: ghi chu do ma gan -> so co nguon
-            response_content["chat_text"] = (note_td + "\n\n" + (response_content["chat_text"] or "")).strip()
+            _mac_dinh_ky = note_td
             response_content["time_defaulted"] = {"from": td.get("from"), "to": td.get("to")}
             response_content["_time_note"] = note_td
-            response_content["time_note_first"] = True   # canh bao ghep sau (H74, cat trang) se ha co nay xuong
+            response_content["time_note_first"] = True
 
         rc = planner_response.get("range_clamped") if isinstance(planner_response, dict) else None
         if rc:
@@ -4548,15 +4566,44 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 f"instead of {rc['requested_from']}. Ask per-period for older history."
             )
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
-            response_content["chat_text"] = (note + "\n\n" + (response_content["chat_text"] or "")).strip()
+            _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
-        # B55a: ghi chu ho so ("Chuyen cua ban: RA01") di theo canh bao du lieu ben duoi — chi khi CO dong. Bang
-        # rong ("Chua co du lieu ... TMS") cung phai noi Sun da loc theo ho so, khong thi nguoi dung tuong ca nha may.
+        # B55a: ghi chu ho so ("Chuyen cua ban: RA01") — chi khi bang rong ("Chua co du lieu ... TMS") de nguoi dung
+        # biet Sun da loc theo ho so; co dong thi canh bao du lieu ben duoi da du.
         if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
-            _vi_cn = str(locale or "vi").lower().startswith("vi")
-            _ln_cn = ["ℹ️ " + (_v if _vi_cn else _e) for _v, _e in _ho_so["ghi_chu"]]
+            _ln_cn = ["ℹ️ " + (_v if _vi_tl else _e) for _v, _e in _ho_so["ghi_chu"]]
             kiem_so.ghi_nguon(van_ban=_ln_cn)  # B65-2: ghi chu ho so do ma gan
-            response_content["chat_text"] = ("\n".join(_ln_cn) + "\n\n" + (response_content["chat_text"] or "")).strip()
+            _ghi_chu_tl.extend(_ln_cn)
+
+        _ep_tl = locals().get("execution_plan")
+        _plan_tl = _ep_tl if isinstance(_ep_tl, dict) else (decision if isinstance(decision, dict) else {})
+        _fs_tl = _plan_tl.get("filters") if isinstance(_plan_tl.get("filters"), dict) else {}
+        if isinstance(result, list):
+            # Dong KHUNG cho MOI cau tra loi co du lieu (ke ca bang rong): ky = nhan tu from/to da chay, khong LLM
+            try:
+                _ent_tl = str(_plan_tl.get("entity") or "")
+                _lp_tl = _EVENT_ENTITY_LABELS.get(_ent_tl) or _DATA_ENTITY_LABELS.get(_ent_tl)
+                _cs_tl = (_lp_tl[0] if _vi_tl else _lp_tl[1]) if _lp_tl else None
+                if _cs_tl and _cs_tl.startswith("dữ liệu "):
+                    _cs_tl = _cs_tl[len("dữ liệu "):]
+                if _cs_tl and _cs_tl.endswith(" data"):
+                    _cs_tl = _cs_tl[:-len(" data")]
+                _nm_tl = None
+                if _fs_tl.get("factoryCode"):
+                    try:
+                        from app.planner.factory_registry import display_name as _dn_tl
+                        _nm_tl = _dn_tl(str(_fs_tl["factoryCode"]))
+                    except Exception:  # noqa: BLE001
+                        _nm_tl = str(_fs_tl["factoryCode"])
+                _khung_tl = _ktl.dong_khung(_cs_tl, _nm_tl, _fs_tl.get("from"), _fs_tl.get("to"), locale)
+                kiem_so.ghi_nguon(van_ban=_khung_tl)  # B65-2: dong khung do ma gan -> ngay / gio co nguon
+            except Exception as e:  # noqa: BLE001 — khong dung duoc khung thi giu cau tra loi, khong vo
+                logger.warning("[KhungTraLoi] khong dung duoc dong khung: %s", type(e).__name__)
+            # "Bộ lọc đã dùng" giu dung pham vi cu (chi cau bang rong — B09d2d); cau co so da co khoi nguon (source
+            # block: nha may / ky / pham vi) nen khong them dong trung. Co thi luon o CUOI.
+            _bl_tl = _dong_bo_loc(_plan_tl, _vi_tl).strip() if not result else ""
+            if _bl_tl:
+                _cuoi_tl.append(_bl_tl)
 
         # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.
         # Gan co dinh, khong qua LLM, de nguoi dung luon thay.
@@ -4564,14 +4611,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 from app.adapters import data_notes
                 from app.planner import time_expressions as _te_mod
-                _ep_dn = locals().get("execution_plan")
-                _fs_dn = ((_ep_dn or {}).get("filters") or {}) if isinstance(_ep_dn, dict) else {}
-                _open_dn = _te_mod.is_open({"to": str(_fs_dn.get("to") or "")[:10]}) if _fs_dn.get("to") else True
-                _dn = data_notes.warnings(str(locale or "vi").lower().startswith("vi"), _open_dn,
-                                          lang=str(locale or "vi"))
+                _open_dn = _te_mod.is_open({"to": str(_fs_tl.get("to") or "")[:10]}) if _fs_tl.get("to") else True
+                _dnp = data_notes.warnings_phan(_vi_tl, _open_dn, lang=str(locale or "vi"))
+                _dn = _dnp["dau"] + _dnp["canh_bao"] + _dnp["tuoi"] + _dnp["ghi_chu"]
                 if _dn:
                     kiem_so.ghi_nguon(van_ban=_dn)  # B65-2: canh bao du lieu (so trang, gio lay) do ma gan
-                    response_content["chat_text"] = ("\n".join(_dn) + "\n\n" + (response_content["chat_text"] or "")).strip()
+                    _truoc_chinh = _dnp["dau"] + _truoc_chinh   # H74: doi nghia ca con so -> truoc so
+                    _ghi_chu_tl.extend(_dnp["canh_bao"] + _dnp["ghi_chu"])
+                    _cuoi_tl = _dnp["tuoi"] + _cuoi_tl
                     # B54s: bo "path" (URL MES noi bo 172.16.x) — client chi can so trang + ly do.
                     response_content["data_warnings"] = _truncated_public(data_notes.snapshot()["truncated"])
                     logger.info("[CanhBaoDuLieu] %s", " | ".join(_dn))
@@ -4591,11 +4638,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as e:
                 logger.warning("Ghi nguon du lieu that bai: %s", _safe_err(e, request, authorization, context))
 
+        response_content["chat_text"] = _ktl.lap(response_content.get("chat_text") or "", khung=_khung_tl,
+                                                 mac_dinh_ky=_mac_dinh_ky, truoc_chinh=_truoc_chinh,
+                                                 ghi_chu=_ghi_chu_tl, cuoi=_cuoi_tl)
+
         # B65-7c P3 (a): cau mac dinh thoi gian chi con la doan DAU khi khong canh bao nao ghep len truoc no sau do.
         # Co nay la nguon su that cho response_blocks (khong do chuoi from/to trong van ban de doan).
         _tn_dau = response_content.pop("_time_note", None)
         if response_content.get("time_note_first") and not str(response_content.get("chat_text") or "").startswith(_tn_dau or "\0"):
             response_content["time_note_first"] = False
+
 
         # Surface the rewrite so the UI/debug can show how the follow-up was understood
         if effective_input != user_input:

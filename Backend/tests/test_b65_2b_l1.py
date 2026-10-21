@@ -355,6 +355,10 @@ if len(EV) < 50 or SNAP is None:
 else:
     synthesis._groq_call = _gia2
     groq_keys.has_keys = lambda: True
+    # B98: tai dung prompt 5b54a8c (luc cau LLM duoc ghi) — dong nhan ky + loi dan ky cua B98 lam prompt dai hon nen
+    # ngan sach dong giam (73 -> 70/138) va so "73" cua cau ghi lai thanh so la that. Tat dong nhan ky de prompt
+    # dung kich thuoc cu (5b54a8c khong co dong ky nao khi goi khong co `period`).
+    synthesis.nhan_ky = lambda *a, **k: None
     try:
         # 11 A11 ton kho thang 8 (synthesis, bang 138 dong cat con 73)
         r11 = _rows("A11")

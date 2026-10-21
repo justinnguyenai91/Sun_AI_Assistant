@@ -256,7 +256,7 @@ def phan_contextvar():
     # luu y: neu kwargs khong mang cau hoi thi "LLMX" khong xuat hien -> tat ca tat dinh; chi kiem khong ro
     for llm, code, ct in ket2:
         if not llm:
-            check("CTX song song: request tat dinh khong bi thay cau (%r)" % (ct,), code == 200 and ct == BIA)
+            check("CTX song song: request tat dinh khong bi thay cau (%r)" % (ct,), code == 200 and _ns["bo_khung"](ct) == BIA)
 
 
 # ------------------------------------------------------------------ 1/6. co TAT tren nhieu nhanh /analyze + lich su
