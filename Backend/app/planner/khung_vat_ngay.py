@@ -438,7 +438,7 @@ def doc_khung_vat_ngay(cau, today=None, bay_gio=None):
         return _hoi(span, "khoang_khong_hop_le")
     if not den > tu:
         return _hoi(span, "khoang_khong_hop_le")
-    if (den - tu) > timedelta(hours=24):
+    if (den - tu) > timedelta(days=1):
         return _hoi(span, "khoang_khong_hop_le")
     if tu > bay_gio:
         return _hoi(span, "gio_chua_toi")
