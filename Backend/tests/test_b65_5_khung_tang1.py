@@ -106,7 +106,8 @@ r = kk(obj_k({"loai_cau": "data", "pham_vi": PV_OK}, tool="nhap_kho"), CAU_PV)
 check("1 pham_vi hop le giu", r.get("pham_vi") == PV_OK, r.get("pham_vi"))
 for ten, pv, tool in (
         ("nguyen_van bia", {"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua sắm"}}, "nhap_kho"),
-        ("khoa ngoai ontology", {"dang_chay": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}, "nhap_kho"),
+        # B65-5 schema: dang_chay nay LA khoa ontology (lich_san_xuat) -> mau khoa la doi ten
+        ("khoa ngoai ontology", {"trang_thai_bia": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}, "nhap_kho"),
         ("gia tri ngoai danh muc", {"loai_nhap": {"gia_tri": "PURCHASE", "nguyen_van": "mua hàng"}}, "nhap_kho"),
         ("cong cu khong nhan khoa", PV_OK, "xuat_kho"), ("khong co cong cu", PV_OK, None),
         ("gia tri sai kieu", {"loai_nhap": "mua"}, "nhap_kho"), ("pham_vi list", [PV_OK], "nhap_kho"),

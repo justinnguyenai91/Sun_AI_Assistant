@@ -1250,6 +1250,31 @@ UNIT = [
     # ~4,5 phut, tester S1: 258 ca tang 1 + 15 dot bien (LLM gia)
     ("B65-5 L2a phần A tester — cụm 2 ký tự chỉ khớp câu còn dấu (ca/cả, to/tổ), mảnh Hàn, cache theo cờ, đột biến",
      ["tests/test_b65_5_khung_tang1_tester.py"], ""),
+    # Python thuan + cay goc f283844 (git archive vao mkdtemp, subprocess) + 17 dot bien; LLM gia, khong Groq / MES / DB
+    ("B65-5 schema — khung thêm ca, sắp xếp, khai_bao/cua_toi, lenh_nguong, ẩn cột, đang chạy, nguồn tồn, mã lô/nhãn "
+     "toàn số (chuỗi con, danh mục, không số từ LLM); cờ tắt = từng byte f283844",
+     ["tests/test_b65_5_schema.py"], ""),
+    ("B65-5 schema tester (S1t e9da1e9) — ca đúng loại, sắp xếp đúng chiều, cua_toi có dấu, ngưỡng một cụm số, mã gạch",
+     ["tests/test_b65_5_schema_tester.py"], ""),
+    # ~3 phut, tester S1t lan 2 (ae16ce2): 174 ca + co tat == 588e641 + 16 dot bien; LLM gia, khong Groq / MES / DB
+    ("B65-5 schema tester 2 (S1t ae16ce2) — nghĩa trên cả câu: ca 12h, 주간/교대, top + thấp nhất, ngưỡng (mức, nhóm "
+     "nghìn, 2k, -5), mã gạch dài / dd-mm-yyyy",
+     ["tests/test_b65_5_schema_tester2.py"], ""),
+    # ~20 s, tester S1t lan 3 (BAI 40 SUA 2 @ 170dd61): nghia ca cau, sap_xep_khong, cua_toi khong dau, bien + 18 dot
+    # bien trong mkdtemp; LLM gia, khong Groq / MES / DB
+    ("B65-5 schema tester 3 (S1t3) — nv ngắn không đi vòng nghĩa cả câu: ngưỡng cắt cụt số (2 nghìn, 1 500, 80.000, "
+     "line 2), at least / most recent / 높은순, cua_toi không dấu (anh minh, ca toi, line cua toi tuan toi)",
+     ["tests/test_b65_5_schema_tester3.py"], ""),
+    # ~1 phut, tester S1t lan 4 (BAI 40 SUA 3 @ d5f474a, _neo): nv lap so khac, dau/NBSP/zero-width, 만/천/억, 1.5k,
+    # tu so sanh sat ngoai nv, cua_toi cau dai, cau rat dai (tuyen tinh), dot bien cu + 10 dot bien moi trong mkdtemp
+    ("B65-5 schema tester 4 (S1t4) — neo nv vào câu gốc: nv lặp cho số khác, dấu/NBSP/zero-width, 만/천/억, nv chứa "
+     "hai ngưỡng, cua_toi câu dài, câu rất dài không bậc hai, móc đột biến cũ còn nghĩa",
+     ["tests/test_b65_5_schema_tester4.py"], ""),
+    # ~1-2 phut, tester S1t lan 5 (BAI 40 SUA 4 @ 23e92d0): thoi gian tuyen tinh 30k/60k/120k, luat nguong thong
+    # nhat moi nv, bo nho dem khong ro khi doi cau hinh, tro tu tieng Han, 13 dot bien trong mkdtemp
+    ("B65-5 schema tester 5 (S1t5) — câu 30k/60k/120k tuyến tính, cùng câu nv khác nhau cho ngưỡng nhất quán, "
+     "bộ nhớ đệm không rò khi đổi cấu hình, trợ từ Hàn theo ontology (그어제는 bỏ)",
+     ["tests/test_b65_5_schema_tester5.py"], ""),
     # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
     ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
      "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
@@ -1569,6 +1594,9 @@ TUAN_TU = {
     "tests/test_b66_dem_muse.py": "do thoi gian: 100k dong < 1 s, ReDoS < 0,1 s",
     "tests/test_b70a_tester3.py": "do thoi gian: ReDoS < 0,5 s",
     "tests/test_tang1_ss.py": "do thoi gian: do so bo chong nhau bang ngu 1-2 s",
+    "tests/test_b65_5_schema.py": "do thoi gian: cau 60k ky tu < 0,5 s (BAI 40 SUA 4)",
+    "tests/test_b65_5_schema_tester4.py": "do thoi gian: cau 60k ky tu < 2 s",
+    "tests/test_b65_5_schema_tester5.py": "do thoi gian: ty le 120k/30k < 8, 120k < 2 s",
 }
 
 
