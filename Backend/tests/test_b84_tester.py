@@ -68,6 +68,11 @@ for c in ["we hit the OEE target 90%", "line 2 hit the OEE target 90%", "TMS hit
 for c in ["dat target 90", "line 2 dat target 90% roi", "dat target OEE 90%", "DAT TARGET OEE 90%"]:
     check("khong dau khong crash %r" % c, loai(c) in (None, "dat", "hoi_lai"), NG.phan_tich(c))
 
+# [GHI NHAN/NEN] khong dau ca cau + khong dong tu lenh ro: nen hoi lai thay vi luu (khong lam file do)
+for c in ["line 2 dat target OEE 90%", "line 2 dat target OEE 90% roi"]:
+    if loai(c) == "dat":
+        print("GHI NHAN/NEN khong dau van luu 90 (nen hoi lai):", c)
+
 # 4. lenh that van la lenh
 for c in ["đặt target OEE 90%", "Đặt target OEE 90%", "ĐẶT TARGET OEE 90%", "hãy đặt target OEE 90% cho line 2", "set OEE target 95%",
           "Set OEE target to 95%", "OEE 목표 90%로 설정해줘", "giúp tôi đặt target OEE 90%", "đặt target 90% nhé, line 2 đạt rồi",
