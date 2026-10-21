@@ -17,6 +17,7 @@ So chi do ham `dem` (thuan) tinh; chat_text chi in lai so do.
 import logging
 import math
 import re
+import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -184,19 +185,85 @@ def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetim
 
 
 # ----------------------------------------------------------------------------- dem (ham thuan)
+# Ngay + gio bat buoc, mot regex neo ^...$ (so [0-9] ASCII, khong lap long nhau);
+# khong phu thuoc fromisoformat de quyet dinh dang.
+_GIO_RE2 = re.compile(
+    r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]"
+    r"([0-9]{2}):([0-9]{2})(:[0-9]{2})?(\.[0-9]+)?"
+    r"(Z|[+-]([0-9]{2}):?([0-9]{2}))?$"
+)
+
+
 def _gio_vn(v: Any) -> Optional[datetime]:
     """productionTime MES (UTC, '...Z') -> gio VN. Khong mui gio coi la UTC (MES ghi UTC)."""
-    if not isinstance(v, str) or not v.strip():
+    if not isinstance(v, str):
         return None
-    s = v.strip().replace("Z", "+00:00")
-    s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+    s = v.strip()
+    if not s:
+        return None
+    m = _GIO_RE2.match(s)
+    if not m:
+        return None
+    y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    hh, mi = int(m.group(4)), int(m.group(5))
+    sss = m.group(6)
+    ss = int(sss[1:]) if sss else 0
+    frac = m.group(7)
+    if sss is None and frac is not None:
+        return None
+    fdig = frac[1:] if frac else ""
+    if not (1 <= mo <= 12 and 1 <= d <= 31 and hh <= 23 and mi <= 59 and ss <= 59):
+        return None
     try:
-        d = datetime.fromisoformat(s)
+        # ngay that (29/02 ...) hay khong: de datetime quyet dinh
+        datetime(y, mo, d)
     except ValueError:
         return None
-    if d.tzinfo is None:
-        d = d.replace(tzinfo=timezone.utc)
-    return d.astimezone(VN)
+    us = int((fdig[:6] + "000000")[:6]) if fdig else 0
+    tz: Optional[timezone]
+    z = m.group(8)
+    if z is None:
+        tz = timezone.utc
+    elif z == "Z":
+        tz = timezone.utc
+    else:
+        oh, om = int(m.group(9)), int(m.group(10))
+        if oh > 23 or om > 59:
+            return None
+        off = timedelta(minutes=oh * 60 + om)
+        if z[0] == "-":
+            off = -off
+        tz = timezone(off)
+    try:
+        dd = datetime(y, mo, d, hh, mi, ss, us, tzinfo=tz)
+    except ValueError:
+        return None
+    try:
+        return dd.astimezone(VN)
+    except (OverflowError, ValueError):
+        # nam 0001 / 9999 + lech mui gio tran khoi datetime: coi nhu gio khong doc duoc (vao bo_dong), khong lam sap dem
+        return None
+
+
+def _nhan(v: Any) -> str:
+    """Nhan serial chuan hoa ('' = khong co nhan)."""
+    if isinstance(v, bool) or v is None:
+        return ""
+    if isinstance(v, int):
+        try:
+            return str(v)
+        except ValueError:
+            return ""  # so nguyen > 4300 chu so: khong phai nhan
+    if isinstance(v, float):
+        if not math.isfinite(v):
+            return ""
+        if v.is_integer():
+            return str(int(v))
+        return str(v)
+    if isinstance(v, str):
+        t = "".join(c for c in v if unicodedata.category(c) not in ("Cc", "Cf"))
+        return t.strip()
+    return ""
 
 
 def _so(v: Any) -> Optional[float]:
@@ -217,15 +284,23 @@ def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str) -> Dict[str, Any]:
         if not isinstance(r, dict):
             continue
         t = _gio_vn(r.get("productionTime"))
-        q = _so(r.get("serialQty"))
-        if t is None or q is None or q <= 0:
+        if t is None:
             bo += 1
             continue
         if not (t0 <= t < t1):
             continue
+        q = _so(r.get("serialQty"))
+        if q is None or q <= 0:
+            bo += 1
+            continue
         if q == 1:
             so_luot += 1
-            ma = next((str(r[k]).strip() for k in TRUONG_NHAN if r.get(k) not in (None, "") and str(r[k]).strip()), "")
+            ma = ""
+            for k in TRUONG_NHAN:
+                t2 = _nhan(r.get(k))
+                if t2:
+                    ma = t2
+                    break
             if ma:
                 nhan.add(ma)
             else:
