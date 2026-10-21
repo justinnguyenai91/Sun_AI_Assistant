@@ -798,6 +798,7 @@ UNIT = [
     ("B93 — MES lỗi HTTP 404/5xx/599 + timeout ở nhập/xuất kho → 200, câu có mã lỗi vi/en/ko, không lộ token; 401/403/601 và MES 200 y hệt 02cfdfa", ["tests/test_b93_mes_loi_http.py"], ""),
     ("B93 tester — gateway gắn request/response, 7 đường × vi/en/ko, lỗi không phải httpx không bị nuốt, 8 đột biến", ["tests/test_b93_tester.py"], ""),
     ("B99: đếm serial nhận khung giải sẵn (bat_dau=dau_ca → đầu ca đầu tiên hôm nay theo lịch MES, không lịch 06:00, chưa vào ca), 3 đột biến", ["tests/test_b99_serial_tu_sang.py"], ""),
+    ("B99 tester S1T: đầu ca từ lịch MES — nhiều ca/workDate khác ngày/lịch rỗng-lỗi/chưa vào ca/ISO/khung hỏng/3 ngôn ngữ/ca 1 05:00, 9 đột biến", ["tests/test_b99_tester.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),
