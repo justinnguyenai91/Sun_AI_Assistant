@@ -8,6 +8,8 @@ chi ghi log). Bat:
   3. Cau LLM viet: viet lai DUNG MOT lan (synthesis._groq_chat, co tran thoi gian), kiem lai. Sach -> dung cau
      viet lai. Con so la / them so moi / Groq loi / het gio / rong -> cau mau dung tu so lieu co cau truc
      cua nhan dinh theo vi/en/ko (moi dong 0 so la, khong ky hieu noi bo), khong co -> cau co dinh khong co so.
+B87: nhan ky trong cau lech ky da chay (kiem_so.kiem_ky, from/to doc tu payload["decision"]) chan cung duong voi so
+la: viet lai co noi ky da chay -> kiem lai ca so lan ky -> cau mau.
 Khong chac -> cau mau (an toan ve so). Log chi ghi so luong + hanh dong, khong ghi van ban (khong lo token).
 Luat H57 = a: so LLM dem / cong khop dem / tong theo nhan da nam trong tap cua kiem_so -> duoc giu; hieu / ty le
 / nguong LLM tu tinh khong nam trong tap -> chan.
@@ -246,7 +248,8 @@ def _du_lieu_prompt(payload: dict, nguon: Dict[str, Any], is_vi: bool) -> str:
     return "\n\n".join(p for p in phan if p)
 
 
-def _messages(text: str, so_la: List[dict], cau_hoi: str, du_lieu: str, lang: str) -> list:
+def _messages(text: str, so_la: List[dict], cau_hoi: str, du_lieu: str, lang: str,
+              ky_lech: Optional[List[dict]] = None, ky: Optional[list] = None) -> list:
     so = ", ".join(json.dumps(str(x.get("gia_tri")), ensure_ascii=False) for x in so_la[:MAX_SO_LA_PROMPT])
     ngon_ngu = {"vi": "tiếng Việt", "en": "English", "ko": "Korean (한국어)"}[lang]
     system = (
@@ -256,6 +259,13 @@ def _messages(text: str, so_la: List[dict], cau_hoi: str, du_lieu: str, lang: st
         "Keep markdown. Reply only with the corrected answer, in %s." % ngon_ngu)
     user = ("QUESTION:\n%s\n\nANSWER TO CORRECT:\n%s\n\nNUMBERS NOT IN THE DATA: %s\n\nDATA:\n%s"
             % (cau_hoi[:500], text, so, du_lieu or "(none)"))
+    if ky_lech:
+        # B87: nhan ky lech -> noi ky DA CHAY (tu ke hoach), khong de LLM tu doan ky
+        system += (" Some period labels or dates do not match the period that was actually queried: replace or "
+                   "remove them; use only the QUERIED PERIOD below.")
+        user += ("\n\nWRONG PERIOD LABELS: %s\n\nQUERIED PERIOD: %s" % (
+            ", ".join(json.dumps(str(x.get("gia_tri")), ensure_ascii=False) for x in ky_lech[:MAX_SO_LA_PROMPT]),
+            "; ".join("%s .. %s" % (a.isoformat(), b.isoformat()) for a, b in (ky or []))))
     return [{"role": "system", "content": system}, {"role": "user", "content": user}]
 
 
@@ -294,33 +304,47 @@ async def xu_ly(payload: Any, question: Any, locale: Any) -> Optional[Dict[str, 
         n = kiem_so.nguon_payload(payload)
         so_la = kiem_so.kiem(text, q, n)["so_la"]
         rec["so_la_truoc"] = len(so_la)
-        if not so_la:
+        # B87: nhan ky lech ky da chay chan nhu so la (ban ghi chi them khoa khi co lech)
+        ky = kiem_so.ky_chay(payload)
+        ky_lech = kiem_so.kiem_ky(text, ky, q, n)
+        if ky_lech:
+            rec["ky_lech_truoc"] = len(ky_lech)
+        if not so_la and not ky_lech:
             return rec
         if not kiem_so.llm_viet():
             rec["hanh_dong"] = "chi_log"
-            logger.info("[KiemSo] chan: cau tat dinh co %d so la -> chi ghi log", len(so_la))
+            logger.info("[KiemSo] chan: cau tat dinh co %d so la, %d nhan ky lech -> chi ghi log", len(so_la),
+                        len(ky_lech))
             return rec
         lang = _lang(locale)
-        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, lang == "vi"), lang))
+        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, lang == "vi"), lang,
+                                               ky_lech, ky))
         if moi is not None:
             con = kiem_so.kiem(moi, q, n)["so_la"]
             rec["so_la_sau"] = len(con)
+            # Tester B87: LUON kiem ky ban viet lai — cau goc chi co so la van co the bi viet them nhan ky lech
+            con_ky = kiem_so.kiem_ky(moi, ky, q, n)
+            if ky_lech or con_ky:
+                rec["ky_lech_sau"] = len(con_ky)
+            con = con + con_ky
             if not con:
                 payload["chat_text"] = moi
                 rec["hanh_dong"] = "viet_lai"
-                logger.info("[KiemSo] chan: viet lai sach (%d so la truoc)", len(so_la))
+                logger.info("[KiemSo] chan: viet lai sach (%d so la, %d nhan ky lech truoc)", len(so_la),
+                            len(ky_lech))
                 return rec
             ly_do = "van_con_so_la"
         cau, loai = cau_mau(n, q, locale, _co_bang(payload, n))
         payload["chat_text"] = cau
         rec["hanh_dong"] = loai
         rec["ly_do"] = ly_do
-        logger.info("[KiemSo] chan: %s (%s, %d so la truoc)", loai, ly_do, len(so_la))
+        logger.info("[KiemSo] chan: %s (%s, %d so la, %d nhan ky lech truoc)", loai, ly_do, len(so_la),
+                    len(ky_lech))
         return rec
     except Exception as e:  # noqa: BLE001 — loi giua chung: cau dang co so la -> thay cau co dinh cho an toan
         logger.warning("[KiemSo] chan loi: %s", type(e).__name__)
         try:
-            if isinstance(payload, dict) and rec.get("so_la_truoc"):
+            if isinstance(payload, dict) and (rec.get("so_la_truoc") or rec.get("ky_lech_truoc")):
                 payload["chat_text"] = _CO_DINH_BANG[_lang(locale)]
                 rec["hanh_dong"] = "cau_co_dinh"
         except Exception:  # noqa: BLE001

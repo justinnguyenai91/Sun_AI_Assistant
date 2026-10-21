@@ -604,6 +604,185 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
     return out
 
 
+# ------------------------------------------------------------------ B87: nhan ky
+# #1874: lan chay tuan 19..25/10 nhung LLM viet "(kỳ 25/10/2026, chưa kết thúc)" — kiem() che moi ngay nen khong ai
+# so nhan ky voi from/to da chay. Cum thoi gian trong CAU TRA LOI doc bang hieu_thoi_gian (trung tam B64-0, khong
+# regex thoi gian rieng); ky da chay doc tu payload (decision / plan), KHONG tu cau hoi.
+#   - nhan ky (cum dung sau "kỳ / giai đoạn / period / 기간"): trung mot ky da chay (hoac ky do cat toi hom nay), hoac
+#     ky con NAM TRONG ky da chay ma da bat dau (khong sau hom nay) va khong noi "chưa kết thúc" khi ky con da qua.
+#   - ngay / ky nhac thuong ("tính đến 21/10", "kết thúc vào 25/10"): phai nam TRONG mot ky da chay, hoac la hom nay
+#     (moc "tính đến"), ngay SX ke tiep (06:00 hom sau), hay ngay / ky co trong nguon (o bang, ghi chu, cau hoi).
+#   - noi "kỳ chưa kết thúc / still open / 진행 중" ma moi ky da chay deu da qua -> lech.
+# Khong co ky da chay (chat, hoi lai) -> khong kiem. Khong chac -> khong gan co.
+_KY_NHAN_TRUOC = re.compile(r"(?:(?<![a-z])ky|giai\s*doan|khoang\s*thoi\s*gian|(?<![a-z])period|기간)[\s*:(]*"
+                            r"(?:(?:tu|from)\s+)?[\s*]*$")
+_KY_NHAN_SAU = re.compile(r"[\s*)]*기간")
+_KY_NOI = {"-", "~", "->", "→", "to", "den", "toi", "until", "부터"}
+_KY_MO_CAU = re.compile(r"chua\s*ket\s*thuc|still\s*(?:open|running|in\s*progress)|not\s*(?:yet\s*)?"
+                        r"(?:over|finished|closed)|진행\s*중|끝나지\s*않")
+# "chưa kết thúc" chi tinh la noi KY khi trong 40 ky tu truoc co "kỳ / period / 기간" hoac mot cum moc (hieu_thoi_gian)
+# ("PO chưa kết thúc" khong tinh). Ten don vi thoi gian (tuan / thang...) KHONG viet o day — luat B64-0.
+_KY_TU = re.compile(r"(?<![a-z])(?:ky|period)(?![a-z])|기간")
+# Mot so 1-2 chu so dung rieng ngay sau cum moc (khong phai "25/10", "25.10", "25:00")
+_SO_NGAY_SAU = re.compile(r"[ \t]{1,2}\d{1,2}(?![\d/.\-:,]?\d)")
+_ISO_NGAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
+MAX_KY_CHAY = 20
+
+
+def _ngay(v: Any):
+    from datetime import date as _date
+    try:
+        m = _ISO_NGAY.match(str(v or ""))
+        return _date.fromisoformat(m.group(1)) if m else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ky_chay(payload: Any) -> List[Tuple[Any, Any]]:
+    """Cac ky (from, to) DA CHAY: moi dict co ca from va to (hoac time_range) trong payload["decision"], sau <= 4.
+    from > to / khong phai ngay -> bo."""
+    out: List[Tuple[Any, Any]] = []
+
+    def _duyet_ky(o: Any, sau: int) -> None:
+        if sau > 4 or len(out) >= MAX_KY_CHAY:
+            return
+        if isinstance(o, dict):
+            a, b = _ngay(o.get("from")), _ngay(o.get("to"))
+            if a and b and a <= b and (a, b) not in out:
+                out.append((a, b))
+            for v in list(o.values())[:MAX_O_DONG]:
+                if isinstance(v, (dict, list)):
+                    _duyet_ky(v, sau + 1)
+        elif isinstance(o, list):
+            for v in o[:MAX_O_DONG]:
+                _duyet_ky(v, sau + 1)
+
+    try:
+        p = payload if isinstance(payload, dict) else {}
+        _duyet_ky(p.get("decision"), 0)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[KiemSo] ky_chay loi: %s", type(e).__name__)
+    return out
+
+
+def _doc_moc(text: str, moc) -> Dict[Tuple[int, int], Tuple[Any, Any]]:
+    from app.planner.time_expressions import hieu_thoi_gian
+    out: Dict[Tuple[int, int], Tuple[Any, Any]] = {}
+    for x in hieu_thoi_gian(text, moc):
+        a, b = _ngay(x.get("from")), _ngay(x.get("to"))
+        if x.get("loai") != "moc" or x.get("key") == "now" or not (a and b) or a > b:
+            continue
+        s, e = (x.get("span") or (0, 0))[:2]
+        out[(s, e)] = (a, b)
+    return out
+
+
+def _cum_ky(text: str, today, moc_ky=None) -> List[Dict[str, Any]]:
+    """Cum moc trong text, gop "A – B" / "A to B" / "A부터 B까지" thanh mot khoang.
+
+    moc_ky (ngay cuoi ky da chay, khac hom nay): ngay khong nam ("25/10", "10월 25일", "October 25") doc theo hom nay
+    roi lech NAM so voi ky (ky sau hom nay -> nam truoc; ky nam truoc -> nam nay; tester B87 v1, v2). Doc them mot lan voi moc moc_ky; cum nao hai lan doc CHI lech nam -> lay ban
+    moc_ky. Cum tuong doi ("hôm qua", "tuần này") lech ngay chu khong chi lech nam -> giu ban hom nay."""
+    doc = _doc_moc(text, today)
+    if moc_ky and moc_ky != today:
+        for k, (a2, b2) in _doc_moc(text, moc_ky).items():
+            a, b = doc.get(k, (None, None))
+            if a and (a, b) != (a2, b2) and _chi_lech_nam(a, a2) and _chi_lech_nam(b, b2):
+                doc[k] = (a2, b2)
+    ds = [{"a": a, "b": b, "s": s, "e": e} for (s, e), (a, b) in sorted(doc.items())]
+    out: List[Dict[str, Any]] = []
+    for x in ds:
+        if out:
+            noi = "".join(_gap_ky_tu(c) for c in text[out[-1]["e"]:x["s"]]).replace("*", "").strip()
+            if noi in _KY_NOI and out[-1]["a"] <= x["b"]:
+                out[-1] = {"a": out[-1]["a"], "b": x["b"], "s": out[-1]["s"], "e": x["e"]}
+                continue
+        out.append(dict(x))
+    return out
+
+
+def _chi_lech_nam(x, y) -> bool:
+    return x.month == y.month and x.day == y.day
+
+
+def _ky_nguon(nguon: Any, cau_hoi: Any, today) -> Tuple[set, List[Tuple[Any, Any]]]:
+    """(ngay co trong o bang, khoang co trong ghi chu) — duoc nhac du nam ngoai ky da chay.
+    Tester B87: KHONG doc ky tu cau hoi (cau hoi "tháng 9" khong duoc lam giay phep cho nhan thang 9 khi plan da chay
+    thang 10) — ky chi lay tu plan. cau_hoi giu trong chu ky de noi goi khong doi."""
+    ngay: set = set()
+    khoang: List[Tuple[Any, Any]] = []
+    n = nguon if isinstance(nguon, dict) else {}
+    for rows in n.get("rows") or []:
+        for r in (rows if isinstance(rows, list) else [])[:MAX_DONG_CHI_TIET]:
+            for v in (list(r.values())[:MAX_O_DONG] if isinstance(r, dict) else []):
+                d = _ngay(v) if isinstance(v, str) else None
+                if d:
+                    ngay.add(d)
+    for s in list(n.get("van_ban") or [])[:50]:
+        try:
+            khoang.extend((x["a"], x["b"]) for x in _cum_ky(_lam_sach(s)[:2000], today))
+        except Exception:  # noqa: BLE001
+            pass
+    return ngay, khoang
+
+
+def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=None) -> List[Dict[str, Any]]:
+    """[{gia_tri, loai, doan}] cac nhan / moc ky lech voi ky da chay (loai: nhan_ky | ngoai_ky | ky_mo_sai).
+    ky rong -> []. Khong bao gio nem loi (loi -> [])."""
+    try:
+        from datetime import timedelta
+        ds = [(a, b) for a, b in (ky or []) if a and b and a <= b][:MAX_KY_CHAY]
+        if not ds or not isinstance(text, str) or not text.strip():
+            return []
+        if today is None:
+            from app.planner.time_expressions import today_vn
+            today = today_vn()
+        goc = _lam_sach(text)[:MAX_VAN_BAN]
+        gap = "".join(_gap_ky_tu(c) for c in goc)
+        ngay_nguon, khoang_nguon = _ky_nguon(nguon, cau_hoi, today)
+        dung = set(ds) | {(a, today) for a, b in ds if a <= today <= b}
+        out: List[Dict[str, Any]] = []
+
+        def _them_lech(x: Dict[str, Any], loai: str) -> None:
+            tu = max(0, x["s"] - 12)
+            out.append({"gia_tri": goc[x["s"]:x["e"]].strip()[:40], "loai": loai,
+                        "doan": goc[tu:x["e"] + 18].replace("\n", " ")})
+
+        cum = _cum_ky(goc, today, max(b for _a, b in ds))
+        for x in cum:
+            a, b = x["a"], x["b"]
+            if a < b and _SO_NGAY_SAU.match(gap, x["e"]):
+                # "October 25": bo doc chi hieu "October" (ca thang), con so ngay ngay sau chua doc -> khong chac
+                # cum noi ngay nao -> khong gan co
+                continue
+            if _KY_NHAN_TRUOC.search(gap[max(0, x["s"] - 30):x["s"]]) or _KY_NHAN_SAU.match(gap, x["e"]):
+                # Quyet S1 21/10: nhan ky CON nam trong ky da chay hop le (tuan 01/10-07/10 trong ky thang 10; #1874
+                # "kỳ 25/10/2026, chưa kết thúc" khi chay 19-25/10). Lech khi ra ngoai, hoac ky con da qua ma ngay sau
+                # nhan noi "chưa kết thúc".
+                if (a, b) in dung or (a, b) in khoang_nguon:
+                    continue
+                trong = any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon)
+                if not trong:
+                    _them_lech(x, "nhan_ky")
+                elif b < today and _KY_MO_CAU.search(gap[x["e"]:x["e"] + 25]):
+                    _them_lech(x, "ky_mo_sai")
+                continue
+            if any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon):
+                continue
+            if a == b and (a == today or a in ngay_nguon or any(a == rb + timedelta(days=1) for _ra, rb in ds)):
+                continue
+            _them_lech(x, "ngoai_ky")
+        m = next((m for m in _KY_MO_CAU.finditer(gap) if _KY_TU.search(gap[max(0, m.start() - 40):m.start()])
+                  or any(m.start() - 40 <= x["e"] <= m.start() for x in cum)), None)
+        if m and all(b < today for _a, b in ds):
+            out.append({"gia_tri": goc[m.start():m.end()][:40], "loai": "ky_mo_sai",
+                        "doan": goc[max(0, m.start() - 12):m.end() + 18].replace("\n", " ")})
+        return out[:MAX_SO_LA_LOG]
+    except Exception as e:  # noqa: BLE001 — khong chac -> khong gan co
+        logger.warning("[KiemSo] kiem_ky loi: %s", type(e).__name__)
+        return []
+
+
 # ------------------------------------------------------------------ ghi log
 def nguon_payload(payload: Any) -> Dict[str, Any]:
     """Nguon da ghi + planner_result.data + data_notes — chung cho ban_ghi (log) va chan_so (chan) de hai noi
@@ -644,6 +823,9 @@ def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any
                "cau_hoi": _lam_sach(q)[:CAU_HOI_LOG], "so_cau": kq["so_cau"],
                "so_la_tong": len(kq["so_la"]), "so_la": kq["so_la"][:MAX_SO_LA_LOG],
                "loai_tru": kq["loai_tru"], "ky_thuat": kiem_ky_thuat(text, n)}
+        lech = kiem_ky(text, ky_chay(p), q, n)
+        if lech:  # B87: chi co khi lech -> log / response_json cu giu nguyen
+            rec["ky_lech"] = lech
         if chan is not None:  # B65-2b L2: chi co khi bat co -> log / response_json cu giu nguyen khi tat
             rec["chan"] = chan
         import json as _json

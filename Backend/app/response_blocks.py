@@ -49,6 +49,8 @@ _LABELS_VI = {
     "overtime_minutes_avg": "Tăng ca TB (phút) / ngày có lịch", "shifts": "Ca",
     "staffed_days": "Ngày có người trực", "headcount_avg": "Người trực TB / ngày có trực",
     "staffing_coverage": "Độ phủ người trực (0–1)", "output_qty": "Sản lượng",
+    # B89: bang nhap/xuat kho gom theo doi tac
+    "partner": "Mã đối tác", "partner_name": "Tên đối tác",
 }
 
 # Nhan tieng Anh (nguoi hoi bang tieng Anh / Han). Thieu thi dung chinh khoa.
@@ -78,6 +80,7 @@ _LABELS_EN = {
     "overtime_minutes_avg": "Avg overtime min / calendar day", "shifts": "Shifts",
     "staffed_days": "Staffed days", "headcount_avg": "Avg headcount / staffed day",
     "staffing_coverage": "Staffing coverage (0–1)", "output_qty": "Output",
+    "partner": "Partner code", "partner_name": "Partner name",
 }
 
 
