@@ -1464,6 +1464,9 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     _bo_ma_quy(cfg, out)
     _moc_cut(t, lead, out, phu, bat_dau)
     _nam_co_duoi(t, lead, out, bat_dau)
+    # cum chia nhom ("theo ngày") chua tach o buoc nay: chay thu tren BAN CHEP phu / bat_dau (khong chiem cho)
+    _since_month_duoi(t, lead, out, bat_dau,
+                      lambda: _chia_nhom(t, lead, cfg.get("groups") or {}, bytearray(phu), dict(bat_dau)))
     _tach_liet_ke(t, lead, out, bat_dau)
     _gop_ky_rieng(t, lead, out, phu, bat_dau)
     _ky_nam_tuong_doi(t, lead, out, phu, bat_dau)
@@ -1592,6 +1595,111 @@ _GAN_NAM = 12
 # thang truoc), tuan so, nam khac: mau thuan hoac khong chac -> hoi lai.
 _LAM_RO_NAM = frozenset({"month", "month_year", "month_span", "quarter", "quarter_year",
                          "day_month", "day_text", "day_full", "date_range"})
+
+
+# B79 v4 (MUSE-C26): sau cum "tu dau thang N" / "N월 초부터" / "since (early) <Month>" chi giu ky 01/N..hom nay khi PHAN SAU
+# la DUOI VO HAI theo DANH SACH TRANG (khong liet ke duoi cam — ba lan truoc liet ke/nhan chung chung deu lot lop moi):
+#   1. het cau / dau cau;  2. cum "toi nay / den gio / hien tai / tro lai day / vua roi / 지금(까지) / 현재(까지) / to date /
+#   so far" (CO Y khong co "until now / till today / up to now": chu SP quyet hoi lai);  3. toan tu dem / hoi / noi / ten chi so /
+#   ten nha may, va MA THUC THE chi hop le NGAY SAU danh tu thuc the ("line 2", "line A3", "model G5592-RA0-CW").
+# Moi thu con lai (gio, 7d, FY25, H1, Q3, thu, ca + gio, ngay le, den/toi khac, tru/except, so tran, chu HOA la, ma dung mot
+# minh) -> HOI LAI. Chu HOA khong co nhanh rieng: chi ten trong _DUOI_DEM (TMS, DJVN, OEE...) moi qua.
+_GAN_SINCE = 200
+_TOI_NAY_DUOI = re.compile(
+    r"\s*(?:[,;:]\s*)?(?:(?:(?:cho\s+)?(?:t[oớ]i|[dđ][eế]n)\s+)(?:nay|gi[oờ]|b[aâ]y\s*gi[oờ]|hi[eệ]n\s*t[aạ]i|h[oô]m\s*nay)"
+    r"|tr[oở]\s*l[aạ]i\s*[dđ][aâ]y|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ]|v[uừ]a\s*r[oồ]i"
+    r"|(?:지금|현재)\s*까지|지금|현재"
+    r"|to\s+date|so\s+far)"
+    r"(?![^\W\d_])", re.IGNORECASE)
+_KO_HET_NAY = re.compile(r"(?:지금|현재)\s*$")
+_TU_DUOI = re.compile(r"[^\W_]+(?:[-./][^\W_]+)*")
+_DUOI_DEM = frozenset((
+    # vi: tu dem / hoi / noi
+    "nhé", "nhe", "nha", "ạ", "à", "ơi", "vậy", "vay", "thế", "đi", "nhỉ", "nhi", "hả", "là", "la", "bao", "nhiêu",
+    "nhieu", "nào", "nao", "ra", "sao", "gì", "gi", "được", "duoc", "rồi", "roi", "không", "khong", "chưa", "chua", "của",
+    "cua", "cho", "ở", "o", "tại", "tai", "theo", "và", "va", "với", "voi", "em", "anh", "chị", "mình", "minh",
+    "tôi", "toi", "xem", "giúp", "giup", "xin", "tổng", "tong", "toàn", "bộ", "các", "cac", "những", "nhung",
+    # vi: thuc the / chi so
+    "line", "máy", "may", "model", "mã", "ma", "sản", "san", "lượng", "luong", "lỗi", "loi", "oee", "tồn", "ton", "kho",
+    "ca", "tổ", "xưởng", "xuong", "nhà", "nha", "công", "cong", "đoạn", "doan", "hàng", "hang", "kế", "ke", "hoạch",
+    "hoach", "tỷ", "ty", "tỉ", "lệ", "le", "đạt", "dat", "po", "lot", "nhập", "nhap", "xuất", "xuat", "vật", "vat", "tư",
+    "phẩm", "pham", "số", "so", "liệu", "lieu", "dữ", "du", "báo", "cáo", "cao", "bảng", "bang", "ng", "ok", "kpi",
+    # ten nha may (chi ten da biet moi la chu HOA hop le)
+    "tms", "djvn", "fac01", "djvn1",
+    # en
+    "please", "pls", "thanks", "thank", "you", "for", "on", "of", "at", "the", "a", "an", "and", "what", "how", "much",
+    "many", "is", "are", "was", "were", "show", "me", "total", "output", "defect", "defects", "line", "lines", "machine",
+    "machines", "shift", "factory", "plant", "production", "rate", "yield", "inventory", "stock", "plan", "report",
+    # ko (bo tro tu cuoi tu truoc khi so)
+    "라인", "생산량", "생산", "불량", "불량률", "얼마", "몇", "개", "알려", "알려줘", "보여", "보여줘", "줘", "주세요", "요",
+    "공장", "설비", "모델", "재고", "계획", "달성률",
+))
+# danh tu thuc the: ma / so chi hop le NGAY SAU no ("line 2", "ca 3", "máy 5"); "cho tới 20", "at 5", "for 2025" -> hoi lai
+_DUOI_TRUOC_SO = frozenset(("line", "lines", "máy", "may", "ca", "tổ", "xưởng", "xuong", "model", "po", "lot",
+                            "shift", "machine", "mã", "ma", "라인", "설비", "모델"))
+# ma dang thoi gian (khong phai thuc the): thu tu 5th, T7, Q3, H1, W42, FY25, CN, 10/2026
+_MA_THOI_GIAN = re.compile(r"\d+(?:st|nd|rd|th)|[tqhwf]\d|fy\d|w\d{1,2}|cn|\d+(?:[-./]\d+)+", re.IGNORECASE)
+# ten ca sau "ca": "ca sáng / chiều / tối / đêm / ngày" (ten ca, khong kem gio -> khong doi ky)
+_SAU_CA = frozenset(("sáng", "sang", "chiều", "chieu", "tối", "toi", "đêm", "dem", "ngày", "ngay", "trưa", "trua", "day", "night"))
+_KO_TRO_TU = re.compile(r"(?:은|는|이|가|을|를|의|도|만|요|에서|에)$")
+
+
+def _ma_thuc_the(wl: str, truoc: str) -> bool:
+    """wl la ma/so thuc the hop le: ngay sau danh tu thuc the, hoac ten nha may (nhom _DUOI_DEM da xu ly)."""
+    if truoc not in _DUOI_TRUOC_SO:
+        return False
+    if wl.isdigit():
+        return not (len(wl) == 4 and wl[:2] in ("19", "20"))       # "line 2026" la nam, khong phai line
+    # ma co chu lan so phai BAT DAU bang chu (G5592, HE01, L01, A3); "8h", "7d", "3w", "30days" bat dau bang so = thoi gian
+    return bool(re.search(r"\d", wl)) and wl[0].isalpha() and not _MA_THOI_GIAN.fullmatch(wl)
+
+
+def _duoi_since_hop_le(t: str, s: int, e: int, nhom: List[tuple]) -> Optional[int]:
+    """None = duoi la (hoi lai); so = vi tri tuyet doi het cum toi-nay (moc nam trong cum do la CHINH no, khong tinh la duoi)."""
+    # cum chia nhom sau do ("theo ngày", "by week") la xin chia, khong doi ky -> bo khoi duoi truoc khi xet
+    # (cat theo noi dung that, khong theo do dai tho: 20.000 khoang trang roi "x" khong duoc lot)
+    duoi = list(t[e:])
+    for a, b in nhom:
+        for i in range(max(a, e), b):
+            duoi[i - e] = " "
+    duoi = "".join(duoi)
+    if len(duoi.strip()) > _GAN_SINCE:
+        return None
+    het = 0
+    if _KO_HET_NAY.search(t[s:e]) and re.match(r"\s*까지(?![가-힣])", duoi):
+        het = re.match(r"\s*까지", duoi).end()
+    m = _TOI_NAY_DUOI.match(duoi, het)
+    if m:
+        het = m.end()
+    duoi = duoi[het:]
+    truoc = ""
+    for w in _TU_DUOI.findall(duoi):
+        wl = w.lower()
+        k = _KO_TRO_TU.sub("", wl) if re.search(r"[가-힣]", wl) else wl
+        if wl in _DUOI_DEM or (k and k in _DUOI_DEM) or (truoc == "ca" and wl in _SAU_CA) or _ma_thuc_the(wl, truoc):
+            truoc = wl
+        else:
+            return None
+    return e + het
+
+
+def _since_month_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int, tuple], thu_nhom: Any = None) -> None:
+    if not any(x["key"] == "since_month" and x["loai"] == "moc" for x in out):
+        return
+    sau = sorted((y["span"][0] - lead) for y in out if y["loai"] in ("moc", "hoi_lai"))
+    try:
+        nhom = [(y["span"][0] - lead, y["span"][1] - lead) for y in (thu_nhom() if thu_nhom else [])
+                if y["loai"] == "chia_nhom"]
+    except Exception:  # noqa: BLE001 — chay thu hong thi coi nhu khong co cum chia nhom (huong hoi lai)
+        nhom = []
+    for x in out:
+        if x["key"] != "since_month" or x["loai"] != "moc":
+            continue
+        s, e = x["span"][0] - lead, x["span"][1] - lead
+        het = _duoi_since_hop_le(t, s, e, nhom)
+        if het is None or any(het <= i for i in sau):
+            x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
+            bat_dau[s] = (x["key"], "hoi_lai")
 
 
 def _nam_co_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int, tuple]) -> None:

@@ -75,10 +75,14 @@ def main():
     check("dau thang 11 giong 'tu thang 11 toi nay'", kq("từ đầu tháng 11 tới nay")[:2] == kq("từ tháng 11 tới nay")[:2])
     # khong doc: thang 13, giua/cuoi, khong 'toi nay', khoang dong
     for q in ("từ đầu tháng 13", "từ đầu tháng 13 tới nay", "từ đầu tháng 0 tới nay", "từ giữa tháng 9 tới nay",
-              "từ cuối tháng 9 tới nay", "đầu tháng 9", "từ đầu tháng 9", "từ đầu tháng 9 ca sáng",
+              "từ cuối tháng 9 tới nay", "đầu tháng 9",
               "từ đầu tháng 9 đến cuối tháng 9", "since late September", "since mid September",
-              "from early September to end of September", "9월초부터", "9월 말부터 지금", "since early Sep"):
+              "from early September to end of September", "9월 말부터 지금", "since early Sep"):
         check("khong doc %r" % q, kq(q) is None, kq(q))
+    # B79 (QUYET S1 21/10): "tu DAU thang N" / "N월초부터" khong "toi nay/지금" = 01/N -> hom nay (truoc: khong doc)
+    for q in ("từ đầu tháng 9", "từ đầu tháng 9 ca sáng", "9월초부터"):
+        r = kq(q)
+        check("B79 doc %r = 01/09 -> hom nay" % q, r is not None and r[:3] == ("2026-09-01", "2026-10-20", "since_month"), r)
     # (2) ngay tran + khung gio
     for q, e in {
         "31/12 8.30-9.30": ("2025-12-31", "08:30", "09:30"),

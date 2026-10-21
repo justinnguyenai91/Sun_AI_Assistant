@@ -372,7 +372,8 @@ def _b65_8bb_doi_co_chu_dich(s, d, a, b):
     chu khac: 이번 주요 / 지난 주문 : cu this_week/last_week -> moi None."""
     a_key = a.get("key") if isinstance(a, dict) else None
     if b is None:
-        if a_key == "month_to_date" and re.search(r"t[uừ]\s*[dđ][aầ]u\s*th[aá]ng\s*(?:0+|1[3-9]|[2-9]\d)\b", s, re.I):
+        # B79 v2: + so thang 3+ chu so ("tu dau thang 100", cau trong test_b79_tester) — cung lop thang khong hop le
+        if a_key == "month_to_date" and re.search(r"t[uừ]\s*[dđ][aầ]u\s*th[aá]ng\s*(?:0+|1[3-9]|[2-9]\d|\d{3,})\b", s, re.I):
             return True
         if a_key in ("this_week", "last_week") and re.search(r"(?:이번|지난|저번)\s*주(?:요|문)", s):
             return True
@@ -388,7 +389,11 @@ def _b65_8bb_doi_co_chu_dich(s, d, a, b):
     me = re.search(r"\b(?:since|from)\s+(?:early|the\s+(?:beginning|start)\s+of)\s+(" + "|".join(_THANG_EN) + r")\b", s, re.I)
     if me and a_key in ("month", "month_year"):
         m = _THANG_EN.index(me.group(1).lower()) + 1
-    mk = re.search(r"(1[0-2]|0?[1-9])\s*월\s*초\s*부터\s*(?:지금|현재)", s) if a_key in ("month", "month_year") else None
+    # B79 (QUYET S1 21/10): "N월 초부터" KHONG "지금" cung = tu ngay 1 thang N toi hom nay (cu: CA thang N, ke ca ngay
+    # chua toi) — cung luat hep o tren (since_month, from ngay 1, to hom nay, dung thang).
+    # cu co the doc "9월초부터" (dinh lien) thanh month_to_date "월초부터" (bo so thang) -> cung tha nhu nhanh vi
+    mk = (re.search(r"(1[0-2]|0?[1-9])\s*월\s*초\s*부터(?:\s*(?:지금|현재))?", s)
+          if a_key in ("month", "month_year", "month_to_date") else None)
     if mk:
         m = int(mk.group(1))
     return m is not None and int(b["from"][5:7]) == m

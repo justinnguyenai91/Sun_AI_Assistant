@@ -76,8 +76,12 @@ def t_thang():
     ky("month to date", "2026-10-01", "2026-10-20")
     ky("이번 달 초부터", "2026-10-01", "2026-10-20")
     for c in ("từ cuối tháng 9 tới nay", "từ giữa tháng 9 đến nay", "since mid September", "since late September",
-              "cuối tháng 13", "9월초부터", "từ đầu tháng 9"):
+              "cuối tháng 13"):
         hoi_lai(c)
+    # B79 (QUYET S1 21/10, hoi quy test_b65_7_luot2): "tu DAU thang N" / "N월초부터" KHONG "toi nay/지금" = 01/N -> hom
+    # nay (cung lop "tu dau thang N toi nay"); truoc B79 ca nay ky vong hoi lai.
+    ky("từ đầu tháng 9", "2026-09-01", "2026-10-20")
+    ky("9월초부터", "2026-09-01", "2026-10-20")
     khong_doc("từ đầu tháng 13 tới nay")
 
 
