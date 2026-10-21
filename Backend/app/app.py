@@ -2108,6 +2108,44 @@ def _dong_bo_loc(plan: dict, is_vi: bool) -> str:
     return ("\n\nBộ lọc đã dùng: " if is_vi else "\n\nFilters used: ") + " · ".join(phan) + "."
 
 
+# Thuc the cua cong cu dac biet (tra som, khong qua planner) — chi dung cho dong khung
+_KHUNG_NHAN_RIENG = {
+    "serial_count": ("số serial", "serial count"),
+    "trace": ("truy vết", "trace"),
+}
+
+
+def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
+    """B98+B101: dong KHUNG (chi so · nha may · ky) tu ke hoach / decision DA CHAY — entity + filters factoryCode /
+    from / to, khong tu cau hoi, khong LLM. Moi duong co du lieu dung chung ham nay; ngay / gio trong khung ghi vao
+    nguon kiem_so. Loi -> None (giu cau tra loi, khong vo)."""
+    from app.ai import khung_tra_loi as _ktl
+    try:
+        plan = plan if isinstance(plan, dict) else {}
+        fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+        vi = str(locale or "vi").lower().startswith("vi")
+        ent = str(plan.get("entity") or "")
+        lp = _EVENT_ENTITY_LABELS.get(ent) or _DATA_ENTITY_LABELS.get(ent) or _KHUNG_NHAN_RIENG.get(ent)
+        cs = (lp[0] if vi else lp[1]) if lp else None
+        if cs and cs.startswith("dữ liệu "):
+            cs = cs[len("dữ liệu "):]
+        if cs and cs.endswith(" data"):
+            cs = cs[:-len(" data")]
+        nm = None
+        if fs.get("factoryCode"):
+            try:
+                from app.planner.factory_registry import display_name as _dn
+                nm = _dn(str(fs["factoryCode"]))
+            except Exception:  # noqa: BLE001
+                nm = str(fs["factoryCode"])
+        k = _ktl.dong_khung(cs, nm, fs.get("from"), fs.get("to"), locale)
+        kiem_so.ghi_nguon(van_ban=k)  # B65-2: dong khung do ma gan -> ngay / gio co nguon
+        return k
+    except Exception as e:  # noqa: BLE001
+        logger.warning("[KhungTraLoi] khong dung duoc dong khung: %s", type(e).__name__)
+        return None
+
+
 
 # Cum chi thoi gian trong cau (dung chung cho viec kiem tra cau goc va cau viet lai): doc span cua
 # time_expressions.hieu_thoi_gian, khong con regex rieng (B65-4b).
@@ -2917,18 +2955,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     kiem_so.ghi_nguon(rows=_nguon_kiem_ng.get("rows"), nhan_dinh=_nguon_kiem_ng.get("nhan_dinh"),
                                       van_ban=_tra_ng)
                     await _persist_exchange(_tra_ng)
+                    _dec_ng = {"mode": "clarify" if _loai_ng in ("hoi_lai", "khong_cham") else "chat",
+                               "viz": None, "target": None,
+                               "filters": _bo_loc_quyet_dinh(_ctx_ng.get("factory_code"),
+                                                             _ctx_ng.get("last_time_from"),
+                                                             _ctx_ng.get("last_time_to"))}
+                    # B98+B101: dem tren BANG VUA XEM co ky -> khung (chi so + ky cua bang), lap o lap_payload
+                    _ent_ng = _ctx_ng.get("last_entity") if isinstance(_ctx_ng.get("last_entity"), str) else None
+                    _phan_ng = ({"_phan_tl": {"khung": _khung_tu_ke_hoach(dict(_dec_ng, entity=_ent_ng), locale)}}
+                                if _nguon_kiem_ng.get("rows") and _ctx_ng.get("last_time_from")
+                                and _ctx_ng.get("last_time_to") else {})
                     return JSONResponse(content={
                         "user_input": user_input,
                         "intent": {"intent": "clarify" if _loai_ng in ("hoi_lai", "khong_cham") else "chat",
                                    "source": "nguong_gia_dinh"},
-                        "decision": {"mode": "clarify" if _loai_ng in ("hoi_lai", "khong_cham") else "chat",
-                                     "viz": None, "target": None,
-                                     "filters": _bo_loc_quyet_dinh(_ctx_ng.get("factory_code"),
-                                                                   _ctx_ng.get("last_time_from"),
-                                                                   _ctx_ng.get("last_time_to"))},
+                        "decision": _dec_ng,
                         "planner_result": {"data": [], "count": 0},
                         "chat_text": _tra_ng,
                         "session_id": session_id,
+                        **_phan_ng,
                     })
             except Exception as _e:  # noqa: BLE001
                 logger.warning("[NguongGiaDinh] xu ly lenh loi, di tiep nhu cu: %s", type(_e).__name__)
@@ -3596,6 +3641,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         qa_answer = qa_answer + "\n\n" + _vb_nd
                 except Exception as _e:
                     logger.warning("[NhanDinh] du phong bang cu loi (bo qua): %s", type(_e).__name__)
+            # B98+B101 (S1 22/10): tra loi tren BANG VUA XEM co ky -> cung khung / trinh tu voi duong du lieu (lap_payload):
+            # khung (ky cua bang) -> ghi chu duong du phong (doi nghia: tra tu bang cu) -> cau chinh. Khong bang / khong
+            # ky (tro chuyen) -> giu nhu cu, khong khung.
+            _qa_chinh = qa_answer
             if ghi_chu:
                 qa_answer = (ghi_chu + ("\n\n" + qa_answer if qa_answer else "")).strip()
 
@@ -3608,6 +3657,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                            "filters": _bo_loc_quyet_dinh(_s.get("factory"), _s.get("from"), _s.get("to"))}
                 if isinstance(_s.get("entity"), str) and _s["entity"].strip():
                     _dec_qa["entity"] = _s["entity"].strip()
+                _phan_qa = {}
+                if last_rows and _s.get("from") and _s.get("to"):
+                    _phan_qa = {"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_qa, locale),
+                                             "truoc_chinh": [ghi_chu] if ghi_chu else []}}
                 return JSONResponse(
                     content={
                         "user_input": user_input,
@@ -3617,8 +3670,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                        **({"gop_y": True} if _dt.get("gop_y") and not ghi_chu else {})),
                         "decision": _dec_qa,
                         "planner_result": {"data": [], "count": 0},
-                        "chat_text": qa_answer,
+                        "chat_text": (_qa_chinh or "") if _phan_qa else qa_answer,
                         "session_id": session_id,
+                        **_phan_qa,
                     }
                 )
             return None
@@ -3711,14 +3765,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 })
             await context_manager.save_message(session_id=session_id, role="assistant",
                                                content=_kq_tv["chat_text"][:4000])
+            _dec_tv = {"mode": "table", "viz": "table", "target": None, "entity": "trace",
+                       "filters": {"factoryCode": _fc_tv}}
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": "query", "source": "truy_vet"},
-                "decision": {"mode": "table", "viz": "table", "target": None, "entity": "trace",
-                             "filters": {"factoryCode": _fc_tv}},
+                "decision": _dec_tv,
                 "planner_result": {"data": _kq_tv["rows"], "count": len(_kq_tv["rows"])},
                 "chat_text": _kq_tv["chat_text"],
                 "session_id": session_id,
+                # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại, tính đến HH:MM") lap o lap_payload
+                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
             })
 
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
@@ -3745,14 +3802,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
+            _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
+                       "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
+            # B98+B101: ngay da dem (dong ket qua) = ky cua cau tra loi -> khung (lap o lap_payload); decision giu nguyen
+            _ngay_ds = str((_ds_rows[0] if _ds_rows and isinstance(_ds_rows[0], dict) else {}).get("ngay") or "")[:10]
+            _ke_ds = dict(_dec_ds, filters=dict(_dec_ds["filters"], **({"from": _ngay_ds, "to": _ngay_ds}
+                                                                         if _ngay_ds else {})))
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
-                "decision": {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
-                             "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}},
+                "decision": _dec_ds,
                 "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
                 "chat_text": _ds_txt,
                 "session_id": session_id,
+                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_ds, locale)}} if _ds_rows else {}),
             })
 
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
@@ -4531,9 +4594,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 decision["viz"] = "chart"
                 decision["chart_spec"] = _spec
 
-        # B98 + B101 (chu SP 21/10): MOT cho lap cau tra loi — thu cac phan roi goi khung_tra_loi.lap mot lan cho moi
-        # nhanh (LLM, tat dinh, du phong, bang rong). Trinh tu: [cau mac dinh ky] -> KHUNG (chi so · nha may · ky, do
-        # ma dung) -> [ghi chu doi nghia so] -> cau tra loi chinh -> khoi ghi chu ℹ️/⚠️ -> 🕒 + "Bộ lọc đã dùng".
+        # B98 + B101 (chu SP 21/10): thu cac phan cua cau tra loi cho moi nhanh (LLM, tat dinh, du phong, bang rong);
+        # khung_tra_loi.lap_payload lap MOT cho (xem _analyze_chinh). Trinh tu: KHUNG (chi so · nha may · ky, do ma
+        # dung) -> [cau mac dinh ky] -> [ghi chu doi nghia so] -> cau tra loi chinh -> khoi ghi chu ℹ️/⚠️ -> 🕒 + bo loc.
         from app.ai import khung_tra_loi as _ktl
         _vi_tl = str(locale or "vi").lower().startswith("vi")
         _mac_dinh_ky = None
@@ -4580,25 +4643,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _fs_tl = _plan_tl.get("filters") if isinstance(_plan_tl.get("filters"), dict) else {}
         if isinstance(result, list):
             # Dong KHUNG cho MOI cau tra loi co du lieu (ke ca bang rong): ky = nhan tu from/to da chay, khong LLM
-            try:
-                _ent_tl = str(_plan_tl.get("entity") or "")
-                _lp_tl = _EVENT_ENTITY_LABELS.get(_ent_tl) or _DATA_ENTITY_LABELS.get(_ent_tl)
-                _cs_tl = (_lp_tl[0] if _vi_tl else _lp_tl[1]) if _lp_tl else None
-                if _cs_tl and _cs_tl.startswith("dữ liệu "):
-                    _cs_tl = _cs_tl[len("dữ liệu "):]
-                if _cs_tl and _cs_tl.endswith(" data"):
-                    _cs_tl = _cs_tl[:-len(" data")]
-                _nm_tl = None
-                if _fs_tl.get("factoryCode"):
-                    try:
-                        from app.planner.factory_registry import display_name as _dn_tl
-                        _nm_tl = _dn_tl(str(_fs_tl["factoryCode"]))
-                    except Exception:  # noqa: BLE001
-                        _nm_tl = str(_fs_tl["factoryCode"])
-                _khung_tl = _ktl.dong_khung(_cs_tl, _nm_tl, _fs_tl.get("from"), _fs_tl.get("to"), locale)
-                kiem_so.ghi_nguon(van_ban=_khung_tl)  # B65-2: dong khung do ma gan -> ngay / gio co nguon
-            except Exception as e:  # noqa: BLE001 — khong dung duoc khung thi giu cau tra loi, khong vo
-                logger.warning("[KhungTraLoi] khong dung duoc dong khung: %s", type(e).__name__)
+            _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
             # "Bộ lọc đã dùng" giu dung pham vi cu (chi cau bang rong — B09d2d); cau co so da co khoi nguon (source
             # block: nha may / ky / pham vi) nen khong them dong trung. Co thi luon o CUOI.
             _bl_tl = _dong_bo_loc(_plan_tl, _vi_tl).strip() if not result else ""
@@ -4638,16 +4683,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as e:
                 logger.warning("Ghi nguon du lieu that bai: %s", _safe_err(e, request, authorization, context))
 
-        response_content["chat_text"] = _ktl.lap(response_content.get("chat_text") or "", khung=_khung_tl,
-                                                 mac_dinh_ky=_mac_dinh_ky, truoc_chinh=_truoc_chinh,
-                                                 ghi_chu=_ghi_chu_tl, cuoi=_cuoi_tl)
-
-        # B65-7c P3 (a): cau mac dinh thoi gian chi con la doan DAU khi khong canh bao nao ghep len truoc no sau do.
-        # Co nay la nguon su that cho response_blocks (khong do chuoi from/to trong van ban de doan).
-        _tn_dau = response_content.pop("_time_note", None)
-        if response_content.get("time_note_first") and not str(response_content.get("chat_text") or "").startswith(_tn_dau or "\0"):
-            response_content["time_note_first"] = False
-
+        # Cau chinh giu trong chat_text; cac phan khac lap o MOT cho (khung_tra_loi.lap_payload trong _analyze_chinh,
+        # SAU tang chan so — chan / viet lai chi ap len cau chinh, khung + ghi chu khong bao gio bi thay mat).
+        response_content[_ktl.KHOA_PHAN] = {"khung": _khung_tl, "mac_dinh_ky": _mac_dinh_ky,
+                                            "truoc_chinh": _truoc_chinh, "ghi_chu": _ghi_chu_tl, "cuoi": _cuoi_tl}
 
         # Surface the rewrite so the UI/debug can show how the follow-up was understood
         if effective_input != user_input:
@@ -4975,6 +5014,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
     # B65-2b L2: co KIEM_SO_CHAN bat -> cau LLM viet co so la duoc viet lai / thay cau mau TRUOC khi dung blocks
     # (blocks + lich su mang cau da chan). Co tat -> None, payload khong dung toi.
+    # B98+B101 (S1 22/10): luc nay chat_text = CAU CHINH (duong co du lieu dat khung / ghi chu vao payload["_phan_tl"])
+    # -> chan / viet lai / cau mau chi thay cau chinh; khung + ghi chu + bo loc lap SAU, o MOT cho (lap_payload).
     _chan = None
     if status < 400:
         try:
@@ -4983,6 +5024,13 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         except Exception as e:  # noqa: BLE001 — chan hong khong duoc lam vo cau tra loi
             logger.warning("[KiemSo] chan bo qua: %s", type(e).__name__)
             _chan = None
+    try:
+        from app.ai import khung_tra_loi as _ktl_lap
+        _ktl_lap.lap_payload(payload)  # luon bo khoa noi bo, ke ca loi >= 400
+    except Exception as e:  # noqa: BLE001 — lap hong: bo khoa noi bo, giu cau chinh
+        logger.warning("[KhungTraLoi] lap bo qua: %s", type(e).__name__)
+        payload.pop("_phan_tl", None)
+        payload.pop("_time_note", None)
 
     if status < 400:
         try:

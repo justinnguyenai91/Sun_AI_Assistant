@@ -3,14 +3,16 @@
 Chu SP: "hoi san luong thi phai tra loi san luong theo ky nao TRUOC roi moi nhan xet" — truoc day cau tra loi mo dau
 bang "ℹ️ Số vô lý…" / "ℹ️ TMS: line … OP vượt 100%…", nhan ky do LLM tu viet (thieu moc dau, "(không phải hôm qua)").
 
-MOT ham lap (`lap`) cho moi nhanh (LLM, tat dinh, du phong, bang rong):
-  0) cau mac dinh ky (time_defaulted, neu co) — response_blocks tach thanh khoi notice rieng, giu nhu cu
+MOT ham lap (`lap`), goi tu MOT cho (`lap_payload`, trong app._analyze_chinh SAU tang chan so chan_so — chan / viet
+lai chi ap len CAU CHINH) cho moi duong /analyze co du lieu (LLM, tat dinh, du phong, bang rong, hoi tiep ve bang,
+truy vet, dem serial, nguong gia dinh). Duong do dat cac phan vao payload["_phan_tl"], chat_text = cau chinh:
   1) dong KHUNG do ma dung (khong LLM): chi so · nha may · ky = nhan tinh tu from/to da chay (+ "tinh den HH:MM — ky
      dang mo")
-  2) cau tra loi chinh (so) — truoc no chi co ghi chu doi NGHIA con so (notes_dau H74, pham vi bi gioi han)
-  3) khoi ghi chu ℹ️ / ⚠️ (so vo ly, ghi chu line da gop — data_notes.warnings_phan)
-  4) 🕒 do tuoi MES + "Bộ lọc đã dùng"
-Ham thuan (khong I/O) — app.py thu cac phan roi goi `lap` mot lan.
+  2) cau mac dinh ky (time_defaulted, neu co) — giai thich ky nen dung ngay sau khung
+  3) ghi chu doi NGHIA con so (notes_dau H74, pham vi bi gioi han, duong du phong ve bang cu)
+  4) cau tra loi chinh (so)
+  5) khoi ghi chu ℹ️ / ⚠️ (so vo ly, ghi chu line da gop — data_notes.warnings_phan)
+  6) 🕒 do tuoi MES + "Bộ lọc đã dùng"
 """
 from __future__ import annotations
 
@@ -115,10 +117,11 @@ def lap(chinh: Any, khung: Optional[str] = None, mac_dinh_ky: Optional[str] = No
     """Lap cau tra loi theo trinh tu co dinh (xem docstring module). Phan rong bi bo; khoi ghi chu / cuoi moi dong mot
     muc, cac phan cach nhau mot dong trong. Khong doi chu nao trong tung phan (so giu nguyen)."""
     khoi = []
-    if isinstance(mac_dinh_ky, str) and mac_dinh_ky.strip():
-        khoi.append(mac_dinh_ky.strip())
     if isinstance(khung, str) and khung.strip():
         khoi.append(khung.strip())
+    # S1 22/10: cau mac dinh ky giai thich KY -> dung NGAY SAU dong khung (khong co khung thi dung dau nhu cu)
+    if isinstance(mac_dinh_ky, str) and mac_dinh_ky.strip():
+        khoi.append(mac_dinh_ky.strip())
     tc = _sach(truoc_chinh)
     if tc:
         khoi.append("\n".join(tc))
@@ -131,3 +134,24 @@ def lap(chinh: Any, khung: Optional[str] = None, mac_dinh_ky: Optional[str] = No
     if cu:
         khoi.append("\n".join(cu))
     return "\n\n".join(khoi)
+
+
+KHOA_PHAN = "_phan_tl"   # khoa noi bo trong payload /analyze (lap_payload pop truoc khi tra / luu)
+_TRUONG = ("khung", "mac_dinh_ky", "truoc_chinh", "ghi_chu", "cuoi")
+
+
+def lap_payload(payload: Any) -> bool:
+    """Lap chat_text cua payload /analyze tu payload[KHOA_PHAN] (+ chat_text = cau chinh). Luon bo khoa noi bo
+    (KHOA_PHAN, "_time_note"). time_note_first (co cho response_blocks tach notice) = cau mac dinh ky con dung dau van
+    ban hay khong — co dong khung thi khong (khoi text giu dung thu tu khung -> cau mac dinh ky). Tra True neu da lap."""
+    if not isinstance(payload, dict):
+        return False
+    phan = payload.pop(KHOA_PHAN, None)
+    tn = payload.pop("_time_note", None)
+    if not isinstance(phan, dict):
+        return False
+    txt = lap(payload.get("chat_text") or "", **{k: phan.get(k) for k in _TRUONG if phan.get(k) is not None})
+    payload["chat_text"] = txt
+    if "time_note_first" in payload:
+        payload["time_note_first"] = bool(isinstance(tn, str) and tn and txt.startswith(tn))
+    return True

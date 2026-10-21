@@ -14,11 +14,18 @@ F. (d)(e) qua /analyze (Groq / planner / Redis / MES gia — khung test_dinh_tuy
    du phong (LLM chet), bang rong: thu tu [khung] < [cau chinh] < [ghi chu ℹ️] < [Bộ lọc đã dùng]; khung co ky day du;
    so khong doi, canh bao khong mat.
 G. Dot bien: ghi chu len dau -> F phai HONG; bo dong khung -> F phai HONG.
+H. (S1 22/10 muc 1) KIEM_SO_CHAN=1: cau LLM co so la -> viet lai sach / cau mau CHI thay cau chinh; khung + ghi chu
+   con nguyen, thu tu dung; so la khong lot. Dot bien "lap truoc chan" (thu tu cu) -> H phai HONG.
+I. (muc 4) time_defaulted: cau mac dinh ky dung NGAY SAU khung; time_note_first False (khoi text giu thu tu).
+J. (muc 3) duong tra som co du lieu qua lap_payload: dem serial (ky = ngay da dem), truy vet, hoi ve bang cu co ky;
+   hoi ve bang cu khong ky -> khong khung. _khung_tu_ke_hoach / lap_payload don vi. Ghi chu DW (_dw_oee_after) gop
+   cung co che gop.
 
 Chay: python tests/test_b98_synthesis.py (tu Backend). Khong goi Groq / MES / Redis / DB that.
 """
 import asyncio
 import io
+import json
 import logging
 import os
 import re
@@ -308,11 +315,37 @@ def phan_d():
 def phan_e():
     t = K.lap("CHINH 900", khung="KHUNG", mac_dinh_ky="ℹ️ MDK", truoc_chinh=["ℹ️ H74"],
               ghi_chu=["ℹ️ Số vô lý: 150,00", "⚠️ cat"], cuoi=["🕒 lay luc", "Bộ lọc đã dùng: x."])
-    check("E thu tu 6 phan", t == "ℹ️ MDK\n\nKHUNG\n\nℹ️ H74\n\nCHINH 900\n\nℹ️ Số vô lý: 150,00\n⚠️ cat\n\n"
+    # S1 22/10: cau mac dinh ky giai thich ky -> NGAY SAU khung (khung luon dau)
+    check("E thu tu 6 phan", t == "KHUNG\n\nℹ️ MDK\n\nℹ️ H74\n\nCHINH 900\n\nℹ️ Số vô lý: 150,00\n⚠️ cat\n\n"
                                 "🕒 lay luc\nBộ lọc đã dùng: x.", t)
     check("E phan rong bi bo", K.lap("  X  ", khung="", ghi_chu=[None, "", "  "], cuoi=[]) == "X")
     check("E chi khung", K.lap("", khung="K") == "K")
     check("E rac khong vo", K.lap(None, khung=None, ghi_chu=None, cuoi=None) == "")
+
+
+def phan_e2():
+    # lap_payload: MOT cho lap, luon bo khoa noi bo
+    p = {"chat_text": "CHINH", K.KHOA_PHAN: {"khung": "KH", "mac_dinh_ky": "ℹ️ MDK", "ghi_chu": ["ℹ️ n"]},
+         "_time_note": "ℹ️ MDK", "time_note_first": True}
+    check("E2 lap_payload lap", K.lap_payload(p) is True and p["chat_text"] == "KH\n\nℹ️ MDK\n\nCHINH\n\nℹ️ n", p)
+    check("E2 lap_payload bo khoa noi bo", K.KHOA_PHAN not in p and "_time_note" not in p, p)
+    check("E2 co khung -> time_note_first False", p["time_note_first"] is False)
+    p = {"chat_text": "CHINH", K.KHOA_PHAN: {"mac_dinh_ky": "ℹ️ MDK"}, "_time_note": "ℹ️ MDK", "time_note_first": True}
+    K.lap_payload(p)
+    check("E2 khong khung + MDK dau -> time_note_first True", p["time_note_first"] is True
+          and p["chat_text"].startswith("ℹ️ MDK"), p)
+    p = {"chat_text": "X", "_time_note": "t"}
+    check("E2 khong co phan -> khong doi chu, van bo khoa", K.lap_payload(p) is False and p == {"chat_text": "X"}, p)
+    check("E2 rac khong vo", K.lap_payload(None) is False and K.lap_payload({K.KHOA_PHAN: "x"}) is False)
+    # _khung_tu_ke_hoach: chung cho moi duong co du lieu
+    kh = appmod._khung_tu_ke_hoach({"entity": "oee", "filters": {"factoryCode": "TMS", "from": iso(T - timedelta(days=1)),
+                                                                  "to": iso(T - timedelta(days=1))}}, "vi")
+    check("E2 khung tu ke hoach: chi so + nha may + ky", kh.startswith("**OEE** · ") and
+          ("hôm qua %s" % d(T - timedelta(days=1))) in kh, kh)
+    kh = appmod._khung_tu_ke_hoach({"entity": "serial_count", "filters": {"factoryCode": "TMS"}}, "en")
+    check("E2 khung khong ky -> hien tai, tinh den", kh.startswith("**Serial count** · ") and "current, as of" in kh,
+          kh)
+    check("E2 khung ke hoach rac khong vo", isinstance(appmod._khung_tu_ke_hoach("x", "vi"), str))
 
 
 # ------------------------------------------------------------------ F. qua /analyze
@@ -322,6 +355,7 @@ HQ = T - timedelta(days=1)
 class Ra:
     kieu = "oee"     # "oee" | "rong"
     bat = []
+    td = False       # planner bao time_defaulted (cau khong neu ky)
 
 
 async def planner_gia(request):
@@ -350,7 +384,10 @@ async def planner_gia(request):
                              "them": ("", ""), "dau": ("Số vô lý: ", "Implausible figure: "),
                              "duoi": ("kiểm tra lịch làm việc.", "check the work calendar.")})
     osv._ghi_chu_op_line(rows, "FAC01")
-    return {"data": rows, "count": len(rows), "_execution_plan": dec, "_semantic_plan": None}
+    out = {"data": rows, "count": len(rows), "_execution_plan": dec, "_semantic_plan": None}
+    if Ra.td:
+        out["time_defaulted"] = {"from": iso(HQ), "to": iso(HQ)}
+    return out
 
 
 LLM_TRA = {"vi": "OEE cao nhất là RA01 với **133,65%**.", "en": "Highest OEE is RA01 at **133.65%**.",
@@ -360,10 +397,14 @@ LLM_TRA = {"vi": "OEE cao nhất là RA01 với **133,65%**.", "en": "Highest OE
 class Llm:
     song = True
     loc = "vi"
+    cau = None       # thay cau LLM (H: cau co so la)
 
 
 async def analysis_gia(**kw):
-    return LLM_TRA[Llm.loc] if Llm.song else None
+    if Llm.song:
+        from app.ai import kiem_so
+        kiem_so.danh_dau_llm()      # nhu synthesis._groq_call tra chu that
+    return (Llm.cau or LLM_TRA[Llm.loc]) if Llm.song else None
 
 
 def hoi(client, text, locale, sid):
@@ -441,6 +482,185 @@ def phan_f(nhan=""):
     return fails - truoc
 
 
+# ------------------------------------------------------------------ H. KIEM_SO_CHAN=1 (chan chi tren cau chinh)
+BIA_H = {"vi": "OEE cao nhất là RA01 với **777%**.", "en": "Highest OEE is RA01 at **777%**.",
+         "ko": "최고 OEE는 RA01 **777%**입니다."}
+SACH_H = {"vi": "OEE cao nhất là RA01.", "en": "Highest OEE is RA01.", "ko": "최고 OEE는 RA01입니다."}
+
+
+class GiaViet:
+    tra = None
+    goi = 0
+
+    @staticmethod
+    async def chat(messages, max_tokens=None):
+        GiaViet.goi += 1
+        return GiaViet.tra
+
+
+def phan_h(nhan=""):
+    global fails
+    truoc = fails
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    goc = (Planner.execute, synthesis.generate_analysis, synthesis._groq_chat, os.environ.get("KIEM_SO_CHAN"))
+    Planner.execute = staticmethod(planner_gia)
+    synthesis.generate_analysis = analysis_gia
+    synthesis._groq_chat = GiaViet.chat
+    os.environ["KIEM_SO_CHAN"] = "1"
+    Ra.kieu, Llm.song = "oee", True
+    try:
+        for loc in ("vi", "en", "ko"):
+            Llm.loc, Llm.cau = loc, BIA_H[loc]
+            for hd, tra in (("viet_lai", SACH_H[loc]), ("cau_mau", BIA_H[loc])):
+                GiaViet.tra, GiaViet.goi = tra, 0
+                code, b = hoi(client, CAU[loc], loc, "b98h-%s-%s%s" % (loc, hd, nhan))
+                txt = str(b.get("chat_text") or "")
+                ten = "H%s %s/%s" % (nhan, loc, hd)
+                doan = txt.split("\n\n")
+                check(ten + " 200, da goi viet lai 1 lan", code == 200 and GiaViet.goi == 1, (code, GiaViet.goi))
+                check(ten + " so la 777 khong lot", "777" not in txt and "777" not in json.dumps(b.get("blocks"),
+                                                                                                 ensure_ascii=False),
+                      txt)
+                check(ten + " khung van la doan DAU, ky day du", KHUNG_KY[loc] in doan[0] and " · " in doan[0], txt)
+                i_n = txt.find("ℹ️")
+                if hd == "viet_lai":
+                    i_c = txt.find(SACH_H[loc])
+                    check(ten + " cau viet lai mot lan", txt.count(SACH_H[loc]) == 1, txt)
+                else:
+                    from app.ai import chan_so
+                    i_c = max(txt.find(chan_so._DAU_MAU[loc]), txt.find(chan_so._CO_DINH_BANG[loc]))
+                    check(ten + " cau mau / co dinh thay cau chinh", i_c > 0, txt)
+                check(ten + " thu tu khung < chinh < ghi chu", 0 < i_c < i_n, (i_c, i_n, txt))
+                so = "OP 150,00%" if loc == "vi" else "OP 150.00%"
+                check(ten + " ghi chu con nguyen (so dung, moi line mot lan)", txt.count(so) == 1
+                      and txt[i_n:].count("RA01") == 1 and txt[i_n:].count("BA00") == 1, txt[i_n:])
+    finally:
+        Planner.execute, synthesis.generate_analysis, synthesis._groq_chat = goc[:3]
+        Llm.cau = None
+        if goc[3] is None:
+            os.environ.pop("KIEM_SO_CHAN", None)
+        else:
+            os.environ["KIEM_SO_CHAN"] = goc[3]
+    return fails - truoc
+
+
+# ------------------------------------------------------------------ I. time_defaulted ngay sau khung
+def phan_i():
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    goc = (Planner.execute, synthesis.generate_analysis)
+    Planner.execute = staticmethod(planner_gia)
+    synthesis.generate_analysis = analysis_gia
+    Ra.kieu, Ra.td, Llm.song, Llm.loc = "oee", True, True, "vi"
+    try:
+        # planner gia bao time_defaulted (cau nao duoc mac dinh ky la viec cua planner — o day chi kiem cach lap)
+        code, b = hoi(client, CAU["vi"], "vi", "b98-td")
+        txt = str(b.get("chat_text") or "")
+        doan = txt.split("\n\n")
+        check("I 200", code == 200, code)
+        check("I khung la doan dau", KHUNG_KY["vi"] in doan[0], txt[:300])
+        check("I cau mac dinh ky NGAY SAU khung", len(doan) > 1 and doan[1].startswith("ℹ️ Câu hỏi không nêu mốc"),
+              txt[:400])
+        check("I time_note_first False (khung dung dau)", b.get("time_note_first") is False, b.get("time_note_first"))
+        check("I khong lo khoa noi bo", "_phan_tl" not in b and "_time_note" not in b, sorted(b))
+        blk = json.dumps(b.get("blocks"), ensure_ascii=False)
+        i_k, i_td = blk.find(KHUNG_KY["vi"]), blk.find("Câu hỏi không nêu mốc")
+        check("I blocks: khung truoc cau mac dinh ky", 0 <= i_k < i_td, blk[:400])
+    finally:
+        Planner.execute, synthesis.generate_analysis = goc
+        Ra.td = False
+
+
+# ------------------------------------------------------------------ J. duong tra som co du lieu
+def phan_j(nhan=""):
+    global fails
+    truoc = fails
+    from app.adapters import dem_serial_service as dss, truy_vet_service as tvs
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    goc = (dss.chay, tvs.chay)
+
+    async def ds_gia(plan):
+        return {"chat_text": "Máy M1 có **12** serial.", "rows": [{"may": "M1", "ngay": iso(T), "gio_tu": "08:00",
+                                                                     "gio_den": "09:00", "so_serial": 12}]}
+
+    async def tv_gia(plan):
+        return {"chat_text": "Mã ABC123 qua **2** công đoạn.", "rows": [{"cong_doan": "A"}, {"cong_doan": "B"}],
+                "factory": "FAC01", "snapshot": None}
+    dss.chay, tvs.chay = ds_gia, tv_gia
+    try:
+        Groq.plan = None
+        for ten, plan, mo, chinh in (
+                ("dem serial", {"kind": "data", "tool": "dem_serial", "args": {"machine": "M1"}},
+                 ("**Số serial** · ", "hôm nay %s" % d(T)), "Máy M1 có **12** serial."),
+                ("truy vet", {"kind": "data", "tool": "truy_vet", "args": {"ma": "ABC123"}},
+                 ("**Truy vết** · ", "hiện tại, tính đến"), "Mã ABC123 qua **2** công đoạn.")):
+            for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
+                FC.store.pop(k, None)
+            NS["Groq"].plan = plan
+            Ctx.saved = {}
+            r = client.post("/analyze", json={"input": "đếm serial máy M1 hôm nay" if ten == "dem serial" else
+                                              "truy vết nhãn ABC123", "context": {"locale": "vi",
+                                                                                "session_id": "b98j-" + ten + nhan,
+                                                                                "factoryCode": "TMS"}},
+                            headers={"Authorization": "Bearer " + API_KEY})
+            b = r.json() if r.status_code == 200 else {}
+            txt = str(b.get("chat_text") or "")
+            doan = txt.split("\n\n")
+            check("J%s %s: khung dau (%s)" % (nhan, ten, mo[0]), doan[0].startswith(mo[0]) and mo[1] in doan[0],
+                  (r.status_code, (b.get("intent") or {}), txt[:300]))
+            check("J%s %s: cau chinh nguyen van sau khung" % (nhan, ten), len(doan) > 1 and doan[1] == chinh, txt)
+            check("J%s %s: khong lo khoa noi bo" % (nhan, ten), "_phan_tl" not in b, sorted(b))
+        # Hoi ve bang vua xem: co ky -> khung; khong ky -> giu nhu cu
+        bang = [{"lineCode": "L1", "qty": 100}, {"lineCode": "L2", "qty": 80}]
+        for co_ky in (True, False):
+            sid = "b98j-ab-%s%s" % (co_ky, nhan)
+            for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
+                FC.store.pop(k, None)
+            FC.store["session:%s:last_result" % sid] = list(bang)
+            Ctx.saved = {"factory_code": "TMS", "last_entity": "production"}
+            if co_ky:
+                Ctx.saved.update({"last_time_from": iso(HQ), "last_time_to": iso(HQ)})
+            NS["Groq"].plan = {"kind": "about_result"}
+            r = client.post("/analyze", json={"input": "trong bảng vừa rồi line nào cao nhất",
+                                              "context": {"locale": "vi", "session_id": sid, "factoryCode": "TMS"}},
+                            headers={"Authorization": "Bearer " + API_KEY})
+            b = r.json() if r.status_code == 200 else {}
+            txt = str(b.get("chat_text") or "")
+            doan = txt.split("\n\n")
+            if co_ky:
+                check("J%s bang cu co ky: khung dau" % nhan, doan[0].startswith("**Sản lượng** · ")
+                      and ("hôm qua %s" % d(HQ)) in doan[0], (r.status_code, txt[:300]))
+                check("J%s bang cu co ky: cau tra loi sau khung" % nhan, doan[-1] == "tra loi bang cu gia", txt)
+            else:
+                check("J%s bang cu khong ky: khong khung, giu nhu cu" % nhan, txt == "tra loi bang cu gia", txt)
+            check("J%s bang cu: khong lo khoa noi bo" % nhan, "_phan_tl" not in b, sorted(b))
+    finally:
+        dss.chay, tvs.chay = goc
+    return fails - truoc
+
+
+def phan_k():
+    """Ghi chu DW (_dw_oee_after) gop cung co che gop: line co dong "Số vô lý" -> ly do noi vao dong do, khong dong rieng."""
+    data_notes.begin()
+    data_notes.mark_note("Số vô lý: RA01 OP 150,00%; kiểm tra lịch làm việc.", "Implausible figure: RA01 OP 150.00%; "
+                         "check the work calendar.",
+                         gop={"vai": "so", "muc": [("RA01", "RA01 OP 150,00%", "RA01 OP 150.00%")], "them": ("", ""),
+                              "dau": ("Số vô lý: ", "Implausible figure: "),
+                              "duoi": ("kiểm tra lịch làm việc.", "check the work calendar.")})
+    osv._ghi_chu_op_line([{"line": "RA01", "op_pct": 150.0}], "FAC01")
+    rows = [{"line": "RA01", "op_pct": 150.0, "plan_qty": 5}]
+    OeeService._dw_oee_after(rows, "TMS")
+    w = data_notes.warnings(True, False)
+    j = "\n".join(w)
+    check("K DW gop: mot dong OP cho RA01", sum(1 for x in w if "RA01" in x) == 1, w)
+    check("K DW gop: so 150,00% con, ly do DW co mat", "150,00%" in j and "tact × sản lượng" in j, w)
+    check("K DW gop: plan_qty None nhu cu", rows[0]["plan_qty"] is None)
+    # Khong co dong "Số vô lý" -> ghi chu DW nguyen van nhu cu (kem so)
+    data_notes.begin()
+    OeeService._dw_oee_after([{"line": "RA01", "op_pct": 150.0}], "TMS")
+    w = data_notes.warnings(True, False)
+    check("K DW khong gop: nguyen van", len(w) == 1 and "RA01 OP 150,00%" in w[0] and "tact × sản lượng" in w[0], w)
+
+
 # ------------------------------------------------------------------ G. dot bien
 def phan_g():
     global fails, total
@@ -460,6 +680,37 @@ def phan_g():
             K.lap, K.dong_khung = goc_lap, goc_khung
         fails, total = f0, t0           # loi cua ban dot bien khong tinh vao ket qua that
         check("G dot bien '%s' -> F phai HONG (%d loi)" % (ten, loi), loi > 0)
+    # Thu tu cu (lap TRUOC chan: chan thay ca van ban da lap) -> H phai HONG
+    from app.ai import chan_so
+    goc_xl = chan_so.xu_ly
+
+    async def xu_ly_sau_lap(payload, question, locale):
+        K.lap_payload(payload)
+        return await goc_xl(payload, question, locale)
+    f0, t0 = fails, total
+    chan_so.xu_ly = xu_ly_sau_lap
+    try:
+        loi = phan_h("-dotbien")
+    finally:
+        chan_so.xu_ly = goc_xl
+    fails, total = f0, t0
+    check("G dot bien 'lap truoc chan' -> H phai HONG (%d loi)" % loi, loi > 0)
+    # Duong tra som khong qua lap_payload (bo khoa) -> J phai HONG
+    goc_lp = K.lap_payload
+
+    def lp_bo(payload):
+        if isinstance(payload, dict):
+            payload.pop(K.KHOA_PHAN, None)
+            payload.pop("_time_note", None)
+        return False
+    f0, t0 = fails, total
+    K.lap_payload = lp_bo
+    try:
+        loi = phan_j("-dotbien")
+    finally:
+        K.lap_payload = goc_lp
+    fails, total = f0, t0
+    check("G dot bien 'tra som khong lap' -> J phai HONG (%d loi)" % loi, loi > 0)
 
 
 logging.disable(logging.CRITICAL)
@@ -470,7 +721,12 @@ try:
     phan_c()
     phan_d()
     phan_e()
+    phan_e2()
     loi_f = phan_f()
+    loi_f += phan_h()
+    phan_i()
+    loi_f += phan_j()
+    phan_k()
     if loi_f == 0:
         _in = sys.stdout
         sys.stdout = io.StringIO()      # SAI cua ban dot bien khong in ra (run_all doc dong SAI)

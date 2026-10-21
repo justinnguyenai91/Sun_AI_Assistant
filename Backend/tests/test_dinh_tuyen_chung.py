@@ -426,7 +426,9 @@ def phan_d():
     code, b = ask(client, TIN_2, {"kind": "about_result"}, "d3", saved=NC_SX, bang=bang)
     check("D3 tin 2 chon about_result -> bang cu, 0 planner (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.about == 1 and _intent(b).get("tuyen") == "about_result"
-          and b.get("chat_text") == "tra loi bang cu gia")
+          # B98+B101 (S1 22/10): bang cu co ky -> dong khung do ma gan (chi so · nha may · ky) dung truoc cau tra loi
+          and str(b.get("chat_text") or "").split("\n\n")[-1] == "tra loi bang cu gia"
+          and " · " in str(b.get("chat_text") or "").split("\n\n")[0])
     check("D4 tin 2 -> log [GopY]", any(m.startswith("[GopY]") for m in BatLog.dong))
     # about_result khong bang cu -> giu hanh vi cu: tra loi hoi thoai, khong planner
     code, b = ask(client, TIN_2, {"kind": "about_result"}, "d5", saved=NC_SX)

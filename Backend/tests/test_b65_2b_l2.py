@@ -580,13 +580,15 @@ def phan_d():
         code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra=SACH)
         blk = json.dumps(b.get("blocks"), ensure_ascii=False)
         check("D bat viet lai: chat_text + blocks = cau moi (%r)" % b.get("chat_text"),
-              code == 200 and b.get("chat_text") == SACH and SACH in blk and "chênh 23" not in blk)
+              # B98+B101 (S1 22/10): chan chi thay CAU CHINH; dong khung do ma gan van dung dau
+              code == 200 and bo_khung(b.get("chat_text")) == SACH and b.get("chat_text") != SACH
+              and SACH in blk and "chênh 23" not in blk)
         check("D bat viet lai: 1 lan goi", ngoi == 1)
         rk = recs[0].get("kiem_so") if recs else {}
         check("D bat viet lai: ban ghi kiem_so co chan viet_lai + so_la 0 tren cau moi (%r)" % rk,
               (rk or {}).get("chan", {}).get("hanh_dong") == "viet_lai" and rk.get("so_la_tong") == 0
               and len(logs) == 1 and logs[0].get("chan", {}).get("hanh_dong") == "viet_lai")
-        check("D bat viet lai: lich su luu cau moi", recs and recs[0]["payload"].get("chat_text") == SACH)
+        check("D bat viet lai: lich su luu cau moi", recs and bo_khung(recs[0]["payload"].get("chat_text")) == SACH)
         check("D bat: body khong co kiem_so / chan", '"kiem_so"' not in json.dumps(b) and "chan" not in b)
         # bat: viet lai van sai -> cau mau (app.py ghi nhan dinh cua bang planner) , 0 so la tren nguon that
         code, b, logs, recs, ngoi = _hoi(client, q, "s_l2", tra="Chênh 23 sản phẩm.")

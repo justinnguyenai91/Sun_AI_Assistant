@@ -204,9 +204,14 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
     for _k, x in ly_do:
         for ln in x["lines"]:
             key = str(ln).strip().upper()
-            if key and key not in cau:
+            if not key:
+                continue
+            if key not in cau:
                 cau[key] = _ly(x)
                 thu_tu.append((key, str(ln).strip()))
+            elif _ly(x) not in cau[key]:
+                # Nhieu nguon ly do cho CUNG line (B60 + kho DW): noi trong mot ngoac, line van chi neu mot lan
+                cau[key] += "; " + _ly(x)
     muc = list(g.get("muc") or [])
     cuoi: Dict[str, int] = {}
     for j, m in enumerate(muc):

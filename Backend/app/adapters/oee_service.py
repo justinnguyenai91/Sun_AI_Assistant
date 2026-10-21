@@ -934,11 +934,24 @@ class OeeService:
             more = len(over) - len(shown)
             tv = "; ".join("%s OP %s%%" % (g, ("%.2f" % v).replace(".", ",")) for g, v in shown)
             te = "; ".join("%s OP %.2f%%" % (g, v) for g, v in shown)
+            # B98 (c): cung co che gop voi "Số vô lý" / B60 — ly do theo line (so da nam trong dong "Số vô lý" cung
+            # line; khong co dong do thi ghi chu nay hien nguyen van nhu cu, kem so)
+            lines_dw: List[str] = []
+            for r in rows:
+                op = r.get("op_pct")
+                ln = str(r.get("line") or "").strip()
+                if op is not None and op > 100.0 and ln and ln not in lines_dw:
+                    lines_dw.append(ln)
             data_notes.mark_note(
                 "%s: %s%s — số giữ nguyên, bất thường theo số liệu (tact × sản lượng > thời gian vận hành); tact "
                 "time MES tính bằng giây, không tự đổi đơn vị." % (fname, tv, " … (+%d nhóm)" % more if more else ""),
                 "%s: %s%s — figure kept as is, abnormal per the data (tact × output > operating time); MES tact "
-                "time is in seconds, units are not changed." % (fname, te, " … (+%d groups)" % more if more else ""))
+                "time is in seconds, units are not changed." % (fname, te, " … (+%d groups)" % more if more else ""),
+                gop={"vai": "ly_do", "lines": lines_dw,
+                     "vi": "bất thường theo số liệu: tact × sản lượng > thời gian vận hành; tact time MES tính bằng "
+                           "giây, không tự đổi đơn vị",
+                     "en": "abnormal per the data: tact × output > operating time; MES tact time is in seconds, "
+                           "units are not changed"})
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
