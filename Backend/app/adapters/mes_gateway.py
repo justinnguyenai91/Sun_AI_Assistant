@@ -47,15 +47,73 @@ def _sem() -> asyncio.Semaphore:
     return _semaphore
 
 
+def _bo_query(url: Any) -> str:
+    """URL MES bo query + fragment (token co the nam trong query). MOT cho cho loi MES va log MES."""
+    return str(url).split("?", 1)[0].split("#", 1)[0]
+
+
+def _request_khong_query(url: str | None, method: str) -> httpx.Request | None:
+    """Request gan vao loi MES (loi_http / loi_khong_doc_duoc): URL bo query."""
+    return httpx.Request(method, _bo_query(url)) if url else None
+
+
 def loi_http(status_code: int, url: str | None, method: str = "GET", thong_diep: str | None = None) -> httpx.HTTPStatusError:
     """B93/B93b: MOT cach dung loi cho MES tra ma khong phai 2xx va khong phai quyen (404/5xx/599...), dung chung cho
     moi adapter (CachedResponse, mes_api_adapter, oee_service): HTTPStatusError gan ma + URL (bo query) -> app.py
     _tra_loi_mes_http tra cau "MES chua tra duoc du lieu (loi N)" HTTP 200. Cau loi khong chua URL / token."""
-    req = httpx.Request(method, str(url).split("?", 1)[0]) if url else None
+    req = _request_khong_query(url, method)
     return httpx.HTTPStatusError(
         thong_diep or f"status {status_code}", request=req,  # type: ignore[arg-type]
         response=httpx.Response(status_code, request=req),
     )
+
+
+class MesKhongDocDuoc(httpx.HTTPStatusError):
+    """B93c: MES CO tra loi (2xx) nhung than khong doc duoc thanh JSON (trang HTML cua proxy, JSON cut ngang, rong).
+    Khac "khong co du lieu" (MES tra JSON rong) va khac "MES loi N" (4xx/5xx). La HTTPStatusError de di CUNG duong B93
+    voi loi_http (moi cho da bat HTTPStatusError -> app.py _tra_loi_mes_http), cau tra loi rieng theo lop nay."""
+
+
+def loi_khong_doc_duoc(url: str | None, method: str = "GET", status_code: int = 200) -> MesKhongDocDuoc:
+    """B93c: MOT cach dung loi "MES tra du lieu khong doc duoc", canh loi_http (URL bo query, khong token)."""
+    req = _request_khong_query(url, method)
+    return MesKhongDocDuoc(
+        "MES tra ma %d nhung du lieu khong doc duoc" % status_code, request=req,  # type: ignore[arg-type]
+        response=httpx.Response(status_code, request=req),
+    )
+
+
+def doc_json(resp: Any, url: str | None = None, method: str = "GET") -> Any:
+    """B93c: MOT cho doc JSON tu tra loi MES (CachedResponse hay httpx.Response cua duong goi thang). Than khong phai
+    JSON -> MesKhongDocDuoc (truoc day: OEE/dung may JSONDecodeError -> HTTP 500; san luong/loi nuot thanh [] ->
+    "chua co du lieu", sai vi MES co tra loi)."""
+    try:
+        return json.loads(resp.text)
+    except ValueError:
+        raise loi_khong_doc_duoc(url or getattr(resp, "url", None), method,
+                                 getattr(resp, "status_code", 200)) from None
+
+
+def _la_json(body: str) -> bool:
+    try:
+        json.loads(body)
+        return True
+    except ValueError:
+        return False
+
+
+def log_an_toan(url: Any = None, body: Any = None, params: Any = None) -> str:
+    """B93c: MOT cach ghi URL / than / tham so cua MES vao log, dung cho MOI dong log MES. URL bo query + fragment
+    (token co the nam trong query), than chi ghi do dai (MES/proxy co the lap lai token, du lieu khach), tham so /
+    payload chi ghi TEN khoa (gia tri co the la token)."""
+    phan = []
+    if url is not None:
+        phan.append("url=%s" % _bo_query(url))
+    if body is not None:
+        phan.append("than=%d ky tu" % len(body if isinstance(body, (str, bytes)) else str(body)))
+    if params is not None:
+        phan.append("tham_so=%s" % (sorted(str(k) for k in params) if isinstance(params, dict) else type(params).__name__))
+    return " | ".join(phan)
 
 
 class CachedResponse:
@@ -67,7 +125,7 @@ class CachedResponse:
         self.url = url  # B93: URL (khong query) de app.py ghi endpoint khi MES tra loi HTTP
 
     def json(self) -> Any:
-        return json.loads(self.text)
+        return doc_json(self, self.url)
 
     def raise_for_status(self) -> None:
         if not (200 <= self.status_code < 300):
@@ -199,12 +257,14 @@ async def request(
                 # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
                 if cacheable:
                     data_notes.mark_origin(data_notes.ORIGIN_API)
-                if use_cache and r.status_code == 200:
+                # B93c: than 200 khong doc duoc (HTML proxy...) khong cache — neu khong, loi bi giu toi 24h (thang da dong)
+                if use_cache and r.status_code == 200 and _la_json(r.text):
                     await _cache_set(key, r.text, _ttl_for(params))
                 return resp
             except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
                 last_exc = e
-                logger.warning("MES %s attempt %d failed: %s", method, attempt + 1, e)
+                logger.warning("MES %s attempt %d failed: %s | %s", method, attempt + 1, type(e).__name__,
+                               log_an_toan(url))
                 if attempt + 1 < retries:
                     await asyncio.sleep(2 ** attempt)
         assert last_exc is not None

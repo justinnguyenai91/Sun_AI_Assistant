@@ -329,7 +329,7 @@ class ApiDataAdapter:
         max_pages = int(os.getenv("MES_MAX_PAGES", "40"))
         last = min(total_pages, max_pages)
         if total_pages > max_pages:
-            logger.warning("MES pagination capped at %d of %d pages for %s", max_pages, total_pages, url)
+            logger.warning("MES pagination capped at %d of %d pages for %s", max_pages, total_pages, mes_gateway.log_an_toan(url))
             data_notes.mark_truncated(url, max_pages, total_pages)
 
         content = list(inner["content"])
@@ -349,7 +349,7 @@ class ApiDataAdapter:
                 # Token bi tu choi giua chung -> loi quyen; ma khac -> giu cac trang da doc nhung danh dau bi cat.
                 _raise_if_auth(resp, url)
                 logger.warning("MES pagination stopped at page %d of %d (status %s) for %s",
-                               page, total_pages, resp.status_code, url)
+                               page, total_pages, resp.status_code, mes_gateway.log_an_toan(url))
                 data_notes.mark_truncated(url, page, total_pages, data_notes.REASON_ERROR)
                 break
             try:
@@ -359,7 +359,7 @@ class ApiDataAdapter:
                 # B10f vong 3: trang sau 200 nhung than la HTML / khong phai JSON object. Truoc day loi nay noi len
                 # except cua execute -> mat CA trang 1 thanh [] im lang. Giu cac trang da doc, noi ro bi cat.
                 logger.warning("MES pagination: trang %d of %d khong doc duoc (%s) for %s",
-                               page, total_pages, type(e).__name__, url)
+                               page, total_pages, type(e).__name__, mes_gateway.log_an_toan(url))
                 data_notes.mark_truncated(url, page, total_pages, data_notes.REASON_UNREADABLE)
                 break
             rows2 = inner2.get("content") if isinstance(inner2, dict) else None
@@ -605,13 +605,13 @@ class ApiDataAdapter:
                 # Moi loi truyen tai (ReadError khi tunnel dut, timeout, connect...)
                 # phai NOI ra: tra ve [] se hien thi thanh "khong co du lieu" —
                 # nguoi dung khong the phan biet mat ket noi voi thuc su trong.
-                logger.exception("MES %s transport error: %s", method, e)
+                logger.exception("MES %s transport error: %s | %s", method, type(e).__name__, mes_gateway.log_an_toan(url))
                 raise
             except Exception as e:
-                logger.exception("MES %s unexpected error: %s", method, e)
+                logger.exception("MES %s unexpected error: %s | %s", method, type(e).__name__, mes_gateway.log_an_toan(url))
                 return []
 
-            logger.debug("MES response status=%s text=%s", r.status_code, (r.text[:1000] + '...' if len(r.text) > 1000 else r.text))
+            logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if url.endswith("/report"):
                 # Khong template nao khop -> roi ve dia chi mac dinh, MES tra 404
                 # va nguoi dung nhan bang rong ma khong hieu vi sao.
@@ -624,14 +624,9 @@ class ApiDataAdapter:
                     k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                     for k, v in headers.items()
                 }
-                logger.warning(
-                    "MES returned non-200: %s %s | url=%s | params=%s | headers=%s",
-                    r.status_code,
-                    r.text,
-                    url,
-                    params,
-                    safe_headers,
-                )
+                # B93c: khong ghi nguyen than / URL / gia tri tham so (token co the nam trong query hoac bi lap lai)
+                logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
+                               mes_gateway.log_an_toan(url, r.text, params), sorted(safe_headers))
                 # Phai dung TRUOC _raise_http: 601 la token bi tu choi, khong phai MES loi
                 _raise_if_auth(r, url)
                 _raise_http(r, url, method)
@@ -644,8 +639,9 @@ class ApiDataAdapter:
                     data, method, url, params,
                     (payload if method == "POST" else None), headers, retries,
                 )
-            except (MesAuthError, httpx.TransportError):
-                # Trang sau bi tu choi / dut mang: phai noi ra, khong duoc nuot thanh "khong co du lieu"
+            except (MesAuthError, httpx.TransportError, mes_gateway.MesKhongDocDuoc):
+                # Trang sau bi tu choi / dut mang / trang 1 MES tra 200 ma than khong doc duoc (B93c): phai noi ra,
+                # khong duoc nuot thanh "khong co du lieu"
                 raise
             except Exception as e:
                 logger.warning("MES response not JSON: %s", e)
@@ -701,7 +697,7 @@ class ApiDataAdapter:
                 k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                 for k, v in headers.items()
             }
-            logger.debug("MES GET %s params=%s headers=%s", url, params, safe_headers)
+            logger.debug("MES GET %s headers=%s", mes_gateway.log_an_toan(url, params=params), sorted(safe_headers))
             async with httpx.AsyncClient(timeout=self.timeout) as client:
                 r = None
                 for attempt in range(retries):
@@ -709,37 +705,27 @@ class ApiDataAdapter:
                         r = await client.get(url, params=params, headers=headers)
                         break
                     except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                        logger.warning("MES GET attempt %d failed: %s", attempt + 1, e)
+                        logger.warning("MES GET attempt %d failed: %s | %s", attempt + 1, type(e).__name__, mes_gateway.log_an_toan(url))
                         if attempt + 1 < retries:
                             await asyncio.sleep(2 ** attempt)
                             continue
-                        logger.exception("MES GET failed after retries: %s", e)
+                        logger.exception("MES GET failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
                         raise
                     except Exception as e:
-                        logger.exception("MES GET unexpected error: %s", e)
+                        logger.exception("MES GET unexpected error: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
                         return []
 
-            logger.debug("MES response status=%s text=%s", r.status_code, (r.text[:1000] + '...' if len(r.text) > 1000 else r.text))
+            logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
                 safe_headers = {
                     k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                     for k, v in headers.items()
                 }
-                logger.warning(
-                    "MES returned non-200: %s %s | url=%s | params=%s | headers=%s",
-                    r.status_code,
-                    r.text,
-                    url,
-                    params,
-                    safe_headers,
-                )
+                logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
+                               mes_gateway.log_an_toan(url, r.text, params), sorted(safe_headers))
                 _raise_if_auth(r, url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
                 _raise_http(r, url)  # B93b: 404/5xx -> cau B93, khong 500 / khong nuot thanh rong
-            try:
-                data = r.json()
-            except Exception as e:
-                logger.warning("MES response not JSON: %s", e)
-                return []
+            data = mes_gateway.doc_json(r, url, "GET")  # B93c: than khong doc duoc -> cau B93, khong nuot thanh []
 
         else:
             async with httpx.AsyncClient(timeout=self.timeout, verify=self.verify_tls) as client:
@@ -754,41 +740,32 @@ class ApiDataAdapter:
                             k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                             for k, v in headers.items()
                         }
-                        logger.debug("MES request to %s headers=%s payload=%s", self.base_url, safe_headers, payload)
+                        logger.debug("MES request to %s headers=%s", mes_gateway.log_an_toan(self.base_url, params=payload), sorted(safe_headers))
                         r = await client.post(self.base_url, json=payload, headers=headers)
                         break
                     except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                        logger.warning("MES POST attempt %d failed: %s", attempt + 1, e)
+                        logger.warning("MES POST attempt %d failed: %s | %s", attempt + 1, type(e).__name__, mes_gateway.log_an_toan(self.base_url))
                         if attempt + 1 < retries:
                             await asyncio.sleep(2 ** attempt)
                             continue
-                        logger.exception("MES POST failed after retries: %s", e)
+                        logger.exception("MES POST failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
                         raise
                     except Exception as e:
-                        logger.exception("MES request failed: %s", e)
+                        logger.exception("MES request failed: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
                         return []
 
-            logger.debug("MES response status=%s text=%s", r.status_code, (r.text[:1000] + '...' if len(r.text) > 1000 else r.text))
+            logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
                 safe_headers = {
                     k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                     for k, v in headers.items()
                 }
-                logger.warning(
-                    "MES returned non-200: %s %s | url=%s | headers=%s",
-                    r.status_code,
-                    r.text,
-                    self.base_url,
-                    safe_headers,
-                )
+                logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
+                               mes_gateway.log_an_toan(self.base_url, r.text), sorted(safe_headers))
                 _raise_if_auth(r, self.base_url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
                 _raise_http(r, self.base_url, "POST")  # B93b
 
-            try:
-                data = r.json()
-            except Exception as e:
-                logger.warning("MES response not JSON: %s", e)
-                return []
+            data = mes_gateway.doc_json(r, self.base_url, "POST")  # B93c
         # If the API returns a wrapper, try to normalize to a list of rows.
         # Some MES endpoints return: { data: [...] }
         # Others return: { data: { content: [...], pageable: {...}, ... } }
@@ -1264,14 +1241,14 @@ class ApiDataAdapter:
         
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                logger.debug(f"Fetching PO data from {po_url} with params={po_params}")
+                logger.debug("Fetching PO data %s", mes_gateway.log_an_toan(po_url, params=po_params))
                 r = await client.get(po_url, params=po_params, headers=headers)
                 
                 if r.status_code != 200:
                     logger.warning(f"PO API returned {r.status_code}, cannot enrich defect data")
                     return
                 
-                po_data = r.json()
+                po_data = mes_gateway.doc_json(r, po_url)  # B93c: mot cho doc JSON; loi -> except duoi (lam giau tuy chon)
                 
                 # Extract PO rows from response
                 po_rows = []
