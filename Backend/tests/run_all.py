@@ -1230,6 +1230,13 @@ UNIT = [
     # ~1 s, offline: B84 v2 tester — cau ghep ket qua + lenh (noi bang roi/thi/nen/va), ten rieng, ReDoS
     ("B84 v2 tester — ghép kết quả + lệnh không lưu số kết quả; tên riêng kể lại",
      ["tests/test_b84v2_tester.py"], ""),
+    # ~1 s, offline: B84 v3 tester — cau ket qua + lenh (ca co dau va khong dau), 49 ca
+    ("B84 v3 tester — câu kết quả + lệnh chỉ lưu số lệnh; không dấu mơ hồ không lưu",
+     ["tests/test_b84v3_tester.py"], ""),
+    ("B84b tester (S3) — câu ghép không dấu 'da dat <số> … lệnh … <số>': lưới chủ thể × từ nối × lệnh (không dấu / trộn dấu), câu đơn 'da dat target', hoa/ZWSP/toàn khổ/khoảng trắng, ReDoS",
+     ["tests/test_b84b_tester.py"], ""),
+    ("B84b v2 tester (S1) — 'da dat' không dấu: trộn dấu, khoảng trắng, câu đơn, 'đa dat' / 'da đat'; 'đat' một mình vẫn lưu",
+     ["tests/test_b84b_v2_tester.py"], ""),
     # ~1 s, offline: B83 v2 tester — "anh bao dat ..." luu, "anh Bao chot ..." (ten rieng) khong luu, hoi quy B81/B83
     ("B83 v2 tester — 'anh bảo đặt' lưu, 'anh Bảo chốt' (tên riêng) không lưu, hồi quy kể lại",
      ["tests/test_b83v2_tester.py"], ""),
@@ -1321,6 +1328,8 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 # Ra soat 20/10: 0 bo Python thuan dung ten container / cong / file khoa co dinh (container: sun_test_<hex>,
 # cong: bind 0, file tam: mkdtemp) — tim lai bang grep khi them bo.
 TUAN_TU = {
+    "tests/test_b84b_v2_tester.py": "do thoi gian: ReDoS nguong giay",
+    "tests/test_b84b_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b66_dem_muse_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c18v2_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c25_tester.py": "do thoi gian: 100k muc < 1 s",
@@ -1333,6 +1342,7 @@ TUAN_TU = {
     "tests/test_b84_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84v3_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_c16v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_muse_c16_tester.py": "do thoi gian: moi goi < 30 ms, ReDoS < 0.5 s",
     "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
