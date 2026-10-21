@@ -69,6 +69,7 @@ luot:
     ten: ky_chua_doc
     cum: từ lúc 19h04 đến 20h04
     hanh_vi: de xuat 'hom nay 15/10 19:04 -> 20:04?' de xac nhan (Q4 can duyet)
+    ghi_chu: ky_vong du_lieu = neu chu SP chot Q4 'hieu la hom nay' thi trang thai 0; neu chot hoi lai thi 3
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -260,6 +261,7 @@ luot:
     ten: doi_tuong_chua_ro
     cum: g5592-ra0-cw
     hanh_vi: 'tra moi danh muc: 1 khop (model?) -> lam + neu da hieu la model; 0 khop -> noi khong thay + goi y (Q2)'
+    ghi_chu: ky_vong du_lieu = khi ma phan giai 1 khop (model, Q2) thi trang thai 0; khong khop thi 2
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2254,6 +2256,7 @@ luot:
     ten: y_dinh_mo_ho
     cum: mua hàng và nhập hàng
     hanh_vi: 'hoi: chi phieu nhap mua hay tat ca phieu nhap? (Q3 can duyet; neu chu SP chot mot nghia -> 0)'
+    ghi_chu: ky_vong du_lieu = neu chu SP chot mot nghia (Q3) thi trang thai 0; chua chot thi 4
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
