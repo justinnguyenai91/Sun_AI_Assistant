@@ -691,6 +691,10 @@ UNIT = [
     ("B62x tester (S1t e74261e) — token hỏng không chạm cache khoá \"-\", khoá từ token đã chuẩn hoá, dem_serial "
      "TokenHong, 401/403 không thử token khác",
      ["tests/test_b62x_tester.py"], ""),
+    # ~1-2 phut, tester 2 (BAI 41 SUA eced9f4): ~22 900 ca, 3 cache ghi am, 8 dot bien
+    ("B62x tester 2 (BÀI 41 SỬA) — 28 dạng token hỏng × 7 cửa × 4 hướng: TokenHong, 0 lần chạm cache (oee/gateway/"
+     "_token_cache), không khoá \"-\"; hai token tốt không chung cache",
+     ["tests/test_b62x_tester2.py"], ""),
     ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
      ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
