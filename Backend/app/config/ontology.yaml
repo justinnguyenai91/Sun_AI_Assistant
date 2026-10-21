@@ -1005,3 +1005,17 @@ chua_co_cong_cu:
       - '\bmachine\s+param(?:eter)?s?\b'
     loai_tru:
       - '\bthong\s+so\s+ky\s+thuat\b'
+
+# B65-5 L2a (khung hieu cau trong luot tool_select): danh muc cho hieu_cau.kiem_khung. LLM chi dien KHOA o day;
+# gia tri ngoai danh muc bi bo. Gia tri pham_vi khop dung bo loc cua adapter (wh_service: type PURCHASE/PRODUCTION
+# ~385-390, partner_type VENDOR/CUSTOMER/INTERNAL ~395-401; qc_type IQC/PQC/OQC _norm_inspection). "dang chay" khong
+# phai bo loc o adapter nao -> khong co trong pham_vi. chi_so_them: chi so khung duoc noi toi nhung KHONG phai metric
+# (khong them vao metrics: parse_metrics cu se doi ket qua).
+khung:
+  doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material}
+  pham_vi:
+    loai_nhap:     {cong_cu: [nhap_kho], gia_tri: {mua: PURCHASE, san_xuat: PRODUCTION}}
+    loai_doi_tac:  {cong_cu: [xuat_kho], gia_tri: {nha_cung_cap: VENDOR, khach_hang: CUSTOMER, noi_bo: INTERNAL}}
+    loai_kiem_tra: {cong_cu: [kiem_tra], gia_tri: {iqc: IQC, pqc: PQC, oqc: OQC}}
+  hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie]}
+  chi_so_them: [so_serial, so_luot_quet]

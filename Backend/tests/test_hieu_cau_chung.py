@@ -137,7 +137,8 @@ def a_nguyen_van():
         check("ranh tu %r trong 'san luong thang nay a' -> %s" % (g, "giu" if giu else "bo"),
               ("cum_ky_nguyen_van" in r) == giu and ("nha_may_nguyen_van" in r) == giu)
     for cau, g, giu in (("이번 달 생산량", "이번 달", True), ("이번 달생산량", "이번 달", True),
-                        ("지난달의 생산량", "지난달", True), ("8월 생산량", "8월", False),
+                        # B65-5 L2a: _CUM_TOI_THIEU 3 -> 2 (ke hoach muc 3 A2) -> "8월" (2 ky tu) nay giu
+                        ("지난달의 생산량", "지난달", True), ("8월 생산량", "8월", True), ("8월 생산량", "월", False),
                         ("2026년 8월 생산량", "2026년 8월", True), ("ytms 8월", "tms", False),
                         ("tms 8월", "tms", True), ("output 8월", "put", False)):
         r = k({"kind": "data", "cum_ky_nguyen_van": g}, cau)
