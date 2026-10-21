@@ -960,6 +960,30 @@ async def _ngu_canh_ghi(key, cache, nc) -> None:
         logger.warning("[NguCanh] khong luu duoc: %s", _safe_err(e))
 
 
+# B88 (chu SP H6): chat LLM nhan lich su hoi thoai — toi da 6 luot (12 tin), moi tin cat 600 ky tu.
+CHAT_LICH_SU_LUOT = 6
+CHAT_LICH_SU_KY_TU = 600
+
+
+def _chat_lich_su(rows, cau_hien_tai=()) -> list:
+    """Tin cu cua phien -> messages cho LLM (cu -> moi). Chi role user/assistant, noi dung chuoi khong rong, cat dai.
+    Tin cuoi la cau nguoi dung TRUNG cau hien tai (luot nay da luu truoc khi goi chat) -> bo, khong gui hai lan.
+    Dau vao hong (None / khong phai list / dong la) -> bo qua dong do, khong loi."""
+    out = []
+    for m in rows if isinstance(rows, (list, tuple)) else []:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant"):
+            continue
+        c = m.get("content")
+        if not isinstance(c, str) or not c.strip():
+            continue
+        out.append((m["role"], c.strip()))
+    hien_tai = {c.strip() for c in cau_hien_tai if isinstance(c, str)}
+    if out and out[-1][0] == "user" and out[-1][1] in hien_tai:
+        out.pop()
+    return [{"role": r, "content": c if len(c) <= CHAT_LICH_SU_KY_TU else c[:CHAT_LICH_SU_KY_TU] + "…"}
+            for r, c in out[-2 * CHAT_LICH_SU_LUOT:]]
+
+
 def _top_hop_le(top) -> dict | None:
     """Top doc tu Redis la du lieu ngoai: chi nhan dung dang {loai, ma[, line, nha_may]} voi ma dang ma MES."""
     from app.ai.chi_ra_top import ma_doi_tuong_hop_le
@@ -2583,8 +2607,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "Never introduce yourself as ChatGPT/GPT/Claude/Gemini or name the model vendor; "
                 "if asked who you are, say you are Sun, an assistant for the MES system. "
                 "You are a helpful AI assistant for a Manufacturing Execution System (MES). "
-                "Answer naturally and concisely. If the user asks about MES concepts, explain them. "
+                "Answer naturally and concisely. You may explain general manufacturing concepts (what OEE, "
+                "a defect rate or a production plan means) in general terms only. "
                 "If the user asks general questions (e.g., 'who are you?'), answer normally.\n"
+                # B86 (chu SP H3b): Sun khong co danh muc man hinh MES -> moi mo ta man hinh / menu / nut / buoc thao tac
+                # deu la bia. Tu choi bang cau co dinh, dung ngon ngu nguoi dung.
+                "Never describe MES screens, menus, buttons, fields or step-by-step operating instructions "
+                "(how to open, click, enter, register or approve something in the MES) — you have no catalogue "
+                "of MES screens, so any such description would be invented. For such a request reply only: "
+                "Vietnamese: \"Sun không hướng dẫn thao tác màn hình MES; vui lòng xem tài liệu hướng dẫn hoặc "
+                "hỏi quản trị MES.\" / English: \"Sun does not give instructions for MES screens; please see the "
+                "user guide or ask your MES administrator.\" / Korean: \"Sun은 MES 화면 조작 방법을 안내하지 "
+                "않습니다. 사용 설명서를 참고하거나 MES 관리자에게 문의해 주세요.\"\n"
                 # B58: so chi tu du lieu (luat 5) — LLM tung tu noi "du lieu cap nhat den thang 6/2024".
                 "Never state dates, data coverage/freshness or any numbers; for figures or data freshness, "
                 "ask the user to ask a data question (factory TMS/DJVN and period).\n"
@@ -2594,10 +2628,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "ALWAYS finish your final sentence — "
                 "prefer fewer points fully written out over many points cut short."
             )
-            messages = [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": text},
-            ]
+            # B88 (chu SP H6): kem lich su gan nhat cua phien. So trong lich su khong thanh so moi: guard_chat_reply
+            # ben duoi van thay moi cau tra loi co so / ngay. Loi doc lich su -> chat nhu cu (khong ngu canh).
+            try:
+                from app.usage import meter as _meter_ls
+                _rid_ls = (_meter_ls.current_request() or {}).get("request_id")
+                _rows_ls = await context_manager.recent_messages(
+                    session_id, limit=2 * CHAT_LICH_SU_LUOT + 1, exclude_request_id=_rid_ls)
+                lich_su = _chat_lich_su(_rows_ls, (text, _cau_goc_luot))
+            except Exception as e:  # noqa: BLE001
+                logger.info("[B88] khong doc duoc lich su chat: %s", type(e).__name__)
+                lich_su = []
+            messages = [{"role": "system", "content": system_prompt}] + lich_su + [{"role": "user", "content": text}]
             # Khi Groq het quota, route_llm roi ve model local chay CPU: mot cau
             # chao hoi tung mat gan 100 giay. Cat ngan va tra loi mac dinh.
             import asyncio as _aio

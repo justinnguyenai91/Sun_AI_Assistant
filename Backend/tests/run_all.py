@@ -956,6 +956,9 @@ UNIT = [
     # ~3 s, POST /analyze qua TestClient (Groq gia; khong Groq / MES / Redis that)
     ("B58 tester vòng 2 — mốc tương lai bịa chưa lọc, câu trả lời thật từ bảng không mất, mọi lối gọi route_llm qua guard",
      ["tests/test_b58_tester2.py"], ""),
+    # ~5 s, POST /analyze qua TestClient (LLM gia bat payload; khong Groq / MES / DB / Redis that)
+    ("Chat LLM: không hướng dẫn thao tác màn hình MES (vi/en/ko) + lịch sử hội thoại ≤ 6 lượt, hỏng không lỗi (B86 + B88)",
+     ["tests/test_b86_b88.py"], ""),
     # ~5 s, POST /analyze qua TestClient (Groq / Redis gia; khong Groq / MES / Redis that)
     ("Ngữ cảnh hội thoại tất định — line từ câu, chiều tháng, câu chờ kỳ, decision.filters (B53b1)",
      ["tests/test_b53b1_ngu_canh.py"], ""),
