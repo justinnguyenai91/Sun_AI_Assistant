@@ -81,8 +81,10 @@ ins_raw = [{"qty": vq(), "ngQty": vq(), "sampleQty": vq(), "goodReceiptPlan": {"
             "planDate": "2026-09-%02d" % (1 + i % 28), "goodReceiptPlanType": "PURCHASE"}} for i in range(320)]
 if WH0:
     n_gr, o_gr = WH.WhService._norm_gr(gr_raw, "PURCHASE"), WH0.WhService._norm_gr(gr_raw, "PURCHASE")
-    ck("norm_gr y goc (320 dong)", n_gr == o_gr)
-    ck("norm_gi y goc (320 dong)", WH.WhService._norm_gi(gi_raw) == WH0.WhService._norm_gi(gi_raw))
+    # B89: _norm_gr/_norm_gi them partner_name (ten doi tac); moi khoa khac y goc
+    bo_ten = lambda ds: [{k: v for k, v in r.items() if k != "partner_name"} for r in ds]  # noqa: E731
+    ck("norm_gr y goc (320 dong)", bo_ten(n_gr) == o_gr)
+    ck("norm_gi y goc (320 dong)", bo_ten(WH.WhService._norm_gi(gi_raw)) == WH0.WhService._norm_gi(gi_raw))
     n_in, o_in = WH.WhService._norm_inspection(ins_raw), WH0.WhService._norm_inspection(ins_raw)
     ck("norm_inspection y goc (320 dong)", n_in == o_in)
     w, w0 = WH.WhService.__new__(WH.WhService), WH0.WhService.__new__(WH0.WhService)

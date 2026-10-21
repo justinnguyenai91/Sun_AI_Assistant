@@ -195,8 +195,10 @@ if ok_goc:
                  "goodReceiptPlan": {"material": {"code": "M%d" % (i % 3)}, "planDate": "2026-12-31",
                                      "goodReceiptPlanType": "PURCHASE"}} for i in range(400)]
     n1, o1 = W._norm_gr(rows, "X"), m.WhService._norm_gr(rows, "X")
-    ck("goc: norm_gr 400 dong y het", n1 == o1)
-    ck("goc: norm_gi 400 dong y het", W._norm_gi(rows) == m.WhService._norm_gi(rows))
+    # B89: _norm_gr/_norm_gi them partner_name (ten doi tac); moi khoa khac y het goc
+    bo_ten = lambda ds: [{k: v for k, v in r.items() if k != "partner_name"} for r in ds]  # noqa: E731
+    ck("goc: norm_gr 400 dong y het", bo_ten(n1) == o1)
+    ck("goc: norm_gi 400 dong y het", bo_ten(W._norm_gi(rows)) == m.WhService._norm_gi(rows))
     n2, o2 = W._norm_inspection(ins_rows), m.WhService._norm_inspection(ins_rows)
     ck("goc: norm_inspection 400 dong y het", n2 == o2)
     mg = m.WhService.__new__(m.WhService)
