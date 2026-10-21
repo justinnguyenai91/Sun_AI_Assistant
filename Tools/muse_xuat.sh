@@ -14,7 +14,8 @@ MA="${1:?Can ma viec}"; LUONG="${2:?Can M1 hoac M2}"; DEBAI="${3:?Can file noi d
 case "$LUONG" in M1|M2) ;; *) echo "Luong phai la M1 hoac M2" >&2; exit 2;; esac
 [[ "$MA" =~ ^[A-Za-z0-9_-]{2,40}$ ]] || { echo "Ma viec khong hop le" >&2; exit 2; }
 JOB=/home/sun_agent/sun/.claude/worktrees/job
-REF=sun/job
+# MUSE_REF: gốc khác sun/job HEAD (vd làm lại một bài đã gộp, cần gốc trước lần gộp đó — chủ SP 21/10 Laguna)
+REF=${MUSE_REF:-sun/job}
 INBOX=/srv/muse/inbox
 GOC=$(git -C "$JOB" rev-parse --short "$REF")
 sg muse_share -c "test ! -e '$INBOX/$MA'" || { echo "Da co $INBOX/$MA — goi vong moi bang Tools/muse_nhan.sh $MA --vong <file>" >&2; exit 2; }
