@@ -187,7 +187,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     line khong ro -> HoiSauTraLoi."""
     from app.planner.factory_registry import is_production
 
-    from . import dw_reader, mes_token
+    from . import auth_plan, dw_reader, mes_token
     from .supply_service import get_supply_service
 
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
@@ -228,8 +228,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
             "shorter period." % (_dd(d0), _dd(d1), so_ngay, KY_TOI_DA_NGAY), "ky_qua_dai")
 
     # Ly do cu the cho ghi chu (cung dieu kien _dw_checked; _dw_checked van la cong quyet dinh)
-    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token"))
+    # B62x: mot cua lay token (auth / token kieu la -> None, khong van)
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)
     if not dw_reader.enabled():
         raise HoiSauVeDuongCu("Phân tích nguyên nhân cần kho dữ liệu, kho đang tắt.",
                               "Root-cause analysis needs the data warehouse, which is turned off.", "kho_tat")

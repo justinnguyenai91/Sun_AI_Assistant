@@ -146,7 +146,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     from app.planner.factory_registry import api_code, is_production
     from app.planner.tool_selector import tra_kho_chat_bat
 
-    from . import dw_reader, mes_token, tra_kho_guard as guard, tra_kho_llm
+    from . import auth_plan, dw_reader, mes_token, tra_kho_guard as guard, tra_kho_llm
     from .supply_service import get_supply_service
 
     if not tra_kho_chat_bat():
@@ -180,8 +180,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         raise _tu_choi("kho_tat", "Tra cứu kho cần kho dữ liệu, kho đang tắt.",
                        "Warehouse lookup needs the data warehouse, which is turned off.")
     # 4. quyen theo token nguoi hoi
-    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token"))
+    # B62x: mot cua lay token (auth / token kieu la -> None, khong van)
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)
     if not token:
         raise _tu_choi("khong_token",
                        "Tra cứu kho cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",

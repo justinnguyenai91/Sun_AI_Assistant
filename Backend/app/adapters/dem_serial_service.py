@@ -602,19 +602,22 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
     from app.planner.factory_registry import api_code
 
-    from . import mes_token
+    from . import auth_plan, mes_token
     from .oee_service import SCAN_PATH, get_oee_service
 
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
-    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
     locale, text = plan.get("locale"), plan.get("text") or ""
     routing = str(f.get("factoryCode") or "").strip().upper()
     if not routing:
         raise HoiLai("Bạn muốn xem nhà máy nào?", "Which factory?", "어느 공장인가요?", "thieu_nha_may")
     # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
     kiem_ngay_args(args)
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or None
+    # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
+    # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)  # B62x: mot cua lay token (giu dang token cu)
+    if token is None and auth_plan.co_token_hong(plan, mes_token.clean):
+        raise mes_token.TokenHong()
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
     if co_khung_giai_san(args):

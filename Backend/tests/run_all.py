@@ -683,6 +683,18 @@ UNIT = [
      ["tests/test_b89_ten_doi_tac_muse.py"], ""),
     ("Kho: tester B89 — tên kiểu lạ/strip/vi-ko, nhiều tên cùng mã, không cột khi không gom partner, 600 bộ so bản 727b16a",
      ["tests/test_b89l_tester.py"], ""),
+    ("B62x — auth_plan.token_tu_plan / khoa_token một cửa cho 8 adapter, auth/token kiểu lạ không văng, token hỏng vẫn TokenHong",
+     ["tests/test_auth_plan_muse.py"], ""),
+    ("B62x tester (C28 S2) — 8 adapter × auth lạ, token hợp lệ + khoá cache oee y hệt bản 81c166c",
+     ["tests/test_c28_tester.py"], ""),
+    # ~1 phut, tester S1t (e74261e): 888 ca, cache oee khong khoa "-" cho token hong, dem_serial TokenHong, 7 dot bien
+    ("B62x tester (S1t e74261e) — token hỏng không chạm cache khoá \"-\", khoá từ token đã chuẩn hoá, dem_serial "
+     "TokenHong, 401/403 không thử token khác",
+     ["tests/test_b62x_tester.py"], ""),
+    # ~1-2 phut, tester 2 (BAI 41 SUA eced9f4): ~22 900 ca, 3 cache ghi am, 8 dot bien
+    ("B62x tester 2 (BÀI 41 SỬA) — 28 dạng token hỏng × 7 cửa × 4 hướng: TokenHong, 0 lần chạm cache (oee/gateway/"
+     "_token_cache), không khoá \"-\"; hai token tốt không chung cache",
+     ["tests/test_b62x_tester2.py"], ""),
     ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
      ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
@@ -1387,6 +1399,8 @@ TUAN_TU = {
     "tests/test_b84b_v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b84b_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b87.py": "do thoi gian: A 20k ky tu < 2 s",
+    "tests/test_auth_plan_muse.py": "do thoi gian: A 100000 lan < 1 s",
+    "tests/test_c28_tester.py": "do thoi gian: A 100000 lan < 1 s",
     "tests/test_b66_dem_muse_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c18v2_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c25_tester.py": "do thoi gian: 100k muc < 1 s",

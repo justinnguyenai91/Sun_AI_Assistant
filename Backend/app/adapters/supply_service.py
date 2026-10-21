@@ -37,7 +37,7 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.adapters import data_notes, mes_gateway, mes_token, phan_trang
+from app.adapters import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from app.adapters.errors import MesAuthError
 from app.planner import chi_so as _cs  # B71b: doc so cung luat voi views_service
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
@@ -627,10 +627,8 @@ class SupplyService:
         from app.adapters import dw_reader
         from app.planner.factory_registry import api_code, is_production
 
-        auth = plan.get("auth") or {}
         # B10f: cung ham lam sach voi header -> token kiem quyen la token gui MES ("Bearer x" -> "x", rong -> khong)
-        token = ((mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or "")
-                 if isinstance(auth, dict) else "")
+        token = auth_plan.token_tu_plan(plan, mes_token.clean) or ""  # B62x: mot cua lay token
         if not dw_reader.enabled() or not token or not is_production(factory):
             return None
         # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key
@@ -881,9 +879,12 @@ class SupplyService:
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # auth khong phai dict (vd chuoi tu goi noi bo) = khong co token nguoi hoi -> token dich vu nhu cu,
         # khong duoc AttributeError lam hong ca cau tra loi (B09c2b3)
-        auth = plan.get("auth")
-        auth = auth if isinstance(auth, dict) else {}
-        _REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
+        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
+        # dich vu
+        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        if hong:
+            raise mes_token.TokenHong()
+        _REQ_TOKEN.set(tok)
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc
