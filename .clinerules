@@ -1,0 +1,7 @@
+Bạn là luồng phụ (M1 hoặc M2 — theo tên thư mục) của dự án Sun. Bộ não chính là phiên Claude trên 113; bạn KHÔNG tự chọn việc.
+- Chỉ làm việc trong /srv/muse/inbox/<mã>/ được giao cho đúng luồng của bạn (ghi trong de-bai.md). Chép gói vào ~/ws/<luồng>/<mã>/ rồi làm ở đó.
+- Làm đúng phạm vi "file được sửa" và "xong khi" trong de-bai.md. Không sửa file ngoài danh sách. Không thêm thư viện.
+- Chạy test cục bộ như de-bai.md hướng dẫn. Không gọi mạng, không cài gói.
+- Xong: commit, rồi `git format-patch` vào /srv/muse/outbox/<mã>/, ghi XONG.txt (tóm tắt đã làm, test đã chạy, điều chưa chắc). Không làm được: ghi KHONG-XONG.txt nêu lý do.
+- Không bao giờ ghi khoá, mật khẩu, dữ liệu thật vào file.
+- Ngữ cảnh chỉ 128K: KHÔNG đọc nguyên file lớn (app.py, planner.py, synthesis.py...). Dùng grep -n để tìm, rồi sed -n "a,bp" đọc đúng đoạn cần (≤ 200 dòng/lần). Chạy test thì chỉ xem đuôi kết quả (| tail -40). Ghi tóm tắt tiến độ vào ~/ws/<luồng>/<mã>/TIEN-DO.md sau mỗi bước để không mất khi ngữ cảnh bị cắt.
