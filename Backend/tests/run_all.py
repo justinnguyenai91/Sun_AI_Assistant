@@ -695,6 +695,10 @@ UNIT = [
     ("B62x tester 2 (BÀI 41 SỬA) — 28 dạng token hỏng × 7 cửa × 4 hướng: TokenHong, 0 lần chạm cache (oee/gateway/"
      "_token_cache), không khoá \"-\"; hai token tốt không chung cache",
      ["tests/test_b62x_tester2.py"], ""),
+    # BAI 45 (B62y): ma tran dang token x 13 cua, tro tu Han mot nguon, NEN tu dem dai, tai hien 16eff9e, 17 dot bien
+    ("B62y (BÀI 45) — một luật token người hỏi mọi cửa (mép Unicode, Bearer lặp, nhiều khoá), trợ từ Hàn một nguồn "
+     "ở 3 nơi, cạnh từ so sánh qua chuỗi từ đệm dài",
+     ["tests/test_b62y.py"], ""),
     ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
      ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
