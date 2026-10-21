@@ -181,8 +181,73 @@ def _tim_tay(l):
     return l.get("ket_qua_that")
 
 
+# Mau cau hoi lai CHUNG cua Sun (tien to co dinh, lay tu ma):
+#   - app/app.py:3912            "Bạn muốn xem số liệu của khoảng thời gian nào?" (menu moc thoi gian chung)
+#   - app/services/data_freshness.py:280-281  _FIXED["vi"], cau tu choi co dinh; noi 2 dong ma nguon:
+#       "... bạn hỏi kèm " + "nhà máy (TMS/DJVN), loại số liệu và mốc thời gian giúp mình nhé ..."
+# So khop sau khi gop khoang trang, khong phan biet hoa thuong.
+MENU_CHUNG_MAU = (
+    "bạn muốn xem số liệu của khoảng thời gian nào",
+    "bạn hỏi kèm nhà máy (tms/djvn), loại số liệu và mốc thời gian",
+)
+
+
+def _chuan_khoang_trang(s):
+    return " ".join(str(s or "").split()).lower()
+
+
+def la_menu_chung(tra_loi):
+    s = _chuan_khoang_trang(tra_loi)
+    return any(m in s for m in MENU_CHUNG_MAU)
+
+
+def la_luot_dung(l):
+    return l.get("nguon") == "dung"
+
+
+def tra_so_khi_khung_chua_chac(luot):
+    """Id cac luot THAT (co `that`) co trang_thai_ky_vong.ma 1-4 ma Sun van chay cong cu du lieu (that.loai du_lieu)."""
+    out = []
+    for l in luot:
+        if not isinstance(l.get("that"), dict):
+            continue
+        ma = (l.get("trang_thai_ky_vong") or {}).get("ma")
+        loai = l["that"].get("loai")
+        if ma in (1, 2, 3, 4) and loai == "du_lieu":
+            out.append(l["id"])
+    return out
+
+
+def menu_chung(luot):
+    """(ids co cau hoi lai chung trong that.tra_loi, so luot khong dem duoc vi khong con tra_loi)."""
+    ids, khong_dem = [], 0
+    for l in luot:
+        th = l.get("that")
+        if not isinstance(th, dict):
+            continue
+        if th.get("tra_loi") is None:
+            khong_dem += 1
+            continue
+        if la_menu_chung(th["tra_loi"]):
+            ids.append(l["id"])
+    return ids, khong_dem
+
+
+def khong_chay_cong_cu(l, ket_qua):
+    """--chay: trang thai 1-4 thi ket qua khong duoc la du_lieu. Tra (dat, ly_do)."""
+    ma = (l.get("trang_thai_ky_vong") or {}).get("ma")
+    if ma in (1, 2, 3, 4) and (ket_qua or {}).get("loai") == "du_lieu":
+        return False, "khong_chay_cong_cu: trang thai %s ma Sun chay cong cu du lieu" % ma
+    return True, ""
+
+
 def bao_cao_that(luot, ra=print):
-    """Cham `that` da luu; in bang + tong. Tra dict so lieu (de test)."""
+    """Cham `that` da luu; in bang + tong. Tra dict so lieu (de test). Luot `nguon: dung` (ca dung, khong co that)
+    khong vao baseline: chi in so luong rieng."""
+    tat_ca = list(luot)
+    ca_dung = [l for l in tat_ca if la_luot_dung(l)]
+    luot = [l for l in tat_ca if not la_luot_dung(l)]
+    ra("Bo qua %d ca dung (nguon: dung) khoi baseline" % len(ca_dung))
     dong, tong = [], {}
     for l in luot:
         dat, ld = cham(l["ky_vong"], l["that"])
@@ -227,9 +292,46 @@ def bao_cao_that(luot, ra=print):
             if (dat and l.get("ket_qua_that") == "SAI") or ((not dat) and l.get("ket_qua_that") == "DUNG")]
     ra("lech tu dong <-> tay: %d luot (de nguoi doc xem, khong phai loi)" % len(lech))
     cd = sum(1 for l in luot if l.get("dap_an") == "can_duyet")
-    if cd:
-        ra("BASELINE TAM (con %d dap an chua duyet)" % cd)
-    tong.update(n=n, dat=sum(1 for r in dong if r[1]), tay_dung=d, chua_ro=cr, lech=len(lech), can_duyet=cd)
+
+    # --- phan bo trang_thai_ky_vong ---
+    def ma_cua(l):
+        return (l.get("trang_thai_ky_vong") or {}).get("ma")
+
+    def phan_bo(xs):
+        c = {}
+        for l in xs:
+            c[ma_cua(l)] = c.get(ma_cua(l), 0) + 1
+        return ", ".join("%s:%d" % (k, c[k]) for k in sorted(c, key=lambda x: (x is None, x)))
+
+    ra("")
+    ra("trang_thai_ky_vong, tat ca (%d luot gom ca dung): %s" % (len(tat_ca), phan_bo(tat_ca)))
+    ra("trang_thai_ky_vong, chi chat that (%d luot)     : %s" % (len(luot), phan_bo(luot)))
+    ra("ty le Sun xu ly DUNG theo cham tay, tung trang thai (chi chat that):")
+    ty_le_ma = {}
+    for ma in (1, 2, 3, 4, 5):
+        xs = [l for l in luot if ma_cua(l) == ma]
+        dd = sum(1 for l in xs if _tim_tay(l) == "DUNG")
+        ty_le_ma[ma] = (dd, len(xs))
+        ra("  ma %d: %s" % (ma, pc(dd, len(xs))))
+
+    # --- 2 chi so tren cau tra loi THAT da luu ---
+    ts_ids = tra_so_khi_khung_chua_chac(luot)
+    mc_ids, mc_khong_dem = menu_chung(luot)
+    ra("tra_so_khi_khung_chua_chac = %d (muc tieu 0): %s" % (len(ts_ids), ", ".join(ts_ids) or "-"))
+    ra("menu_chung = %d (muc tieu 0): %s ; %d luot khong dem duoc (khong con tra_loi, chi co answer_kind)" % (
+        len(mc_ids), ", ".join(mc_ids) or "-", mc_khong_dem))
+
+    # --- khoi BASELINE gon, cuoi cung ---
+    ra("")
+    ra("BASELINE")
+    ra("  dung_tay (tong, bo CHUA_RO)  : " + pc(d, n - cr))
+    ra("  tu_dong (tong, day_du)       : " + pc(*tl([r for r in dong if r[0]["cham"] == "day_du"], lambda r: r[1])))
+    ra("  tra_so_khi_khung_chua_chac = %d" % len(ts_ids))
+    ra("  menu_chung = %d" % len(mc_ids))
+    ra("  dap_an can_duyet = %d%s" % (cd, " -> TAM" if cd else ""))
+    ra("  (ca dung bo qua: %d)" % len(ca_dung))
+    tong.update(n=n, dat=sum(1 for r in dong if r[1]), tay_dung=d, chua_ro=cr, lech=len(lech), can_duyet=cd,
+                ca_dung=len(ca_dung), tra_so=ts_ids, menu_chung=mc_ids, menu_khong_dem=mc_khong_dem, ty_le_ma=ty_le_ma)
     return tong
 
 
@@ -279,7 +381,7 @@ def chay(gioi_han=None):
     if not url:
         print("Thieu HOI_QUY_URL (vd http://127.0.0.1:19100). --chay TON GROQ, chi chay khi duoc phep.")
         return 2
-    luot = sorted(doc_fixture(), key=lambda l: l["thoi_diem_vn"])
+    luot = sorted(doc_fixture(), key=lambda l: l.get("thoi_diem_vn", ""))  # ca dung (nguon: dung) van duoc gui
     if gioi_han:
         luot = luot[:gioi_han]
     hom_nay = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
@@ -294,9 +396,16 @@ def chay(gioi_han=None):
             print("LOI goi %s: %s" % (l["id"], type(e).__name__))
         kq.append(dict(l, that=that))
     # cham nhu --that nhung bo so from/to khi ngay chay != ngay goc cua luot
+    khong_cc = 0
     for l in kq:
-        dat, ld = cham(l["ky_vong"], l["that"], so_ngay=_ngay_vn(l["thoi_diem_vn"]) == hom_nay)
+        dat, ld = cham(l["ky_vong"], l["that"], so_ngay=_ngay_vn(l.get("thoi_diem_vn", "")) == hom_nay)
+        ok_cc, ly = khong_chay_cong_cu(l, l["that"])  # trang thai 1-4 khong duoc chay cong cu du lieu
+        if not ok_cc:
+            dat = False
+            khong_cc += 1
+            ld.append(ly)
         print("%-16s %-50s %s %s" % (l["id"], str(l["cau"])[:50], "DAT" if dat else "KHONG", "; ".join(ld)))
+    print("khong chay cong cu khi trang thai 1-4: %d luot vi pham (muc tieu 0)" % khong_cc)
     bao_cao_that(kq)
     return 0
 

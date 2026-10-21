@@ -41,15 +41,40 @@ RE_NGAY = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$")
 ok(len(luot) >= 60, "so luot %d < 60" % len(luot))
 ids = [l.get("id") for l in luot]
 ok(len(ids) == len(set(ids)), "id trung")
+TEN_TT = {1: "thieu_tham_so", 2: "doi_tuong_chua_ro", 3: "ky_chua_doc", 4: "y_dinh_mo_ho", 5: "chua_co_cong_cu"}
+BAT_BUOC_DUNG = ("id", "nguon", "nha_may_phien", "cau", "ky_vong", "cham", "dap_an")
+canh_bao = []
+dem_tt = {}
 for l in luot:
     i = l.get("id")
-    for k in BAT_BUOC:
+    la_dung = l.get("nguon") == "dung"
+    for k in (BAT_BUOC_DUNG if la_dung else BAT_BUOC):
         ok(l.get(k) not in (None, ""), "%s thieu truong %s" % (i, k))
     kv, th = l.get("ky_vong") or {}, l.get("that") or {}
     ok(kv.get("loai") in LOAI, "%s ky_vong.loai %r" % (i, kv.get("loai")))
-    ok(th.get("loai") in LOAI, "%s that.loai %r" % (i, th.get("loai")))
-    ok(l.get("ket_qua_that") in KQ, "%s ket_qua_that" % i)
-    ok(l.get("cham") in CHAM, "%s cham" % i)
+    if la_dung:
+        ok("that" not in l, "%s ca dung khong duoc co khoa that" % i)
+        ok(l.get("ket_qua_that") == "KHONG_AP_DUNG", "%s ca dung: ket_qua_that phai KHONG_AP_DUNG" % i)
+        ok(l.get("cham") == "dung", "%s ca dung: cham phai 'dung'" % i)
+        ok(l.get("dap_an") in DAP_AN, "%s dap_an" % i)
+    else:
+        ok(th.get("loai") in LOAI, "%s that.loai %r" % (i, th.get("loai")))
+        ok(l.get("ket_qua_that") in KQ, "%s ket_qua_that" % i)
+        ok(l.get("cham") in CHAM, "%s cham" % i)
+    # trang_thai_ky_vong: co o moi luot
+    tt = l.get("trang_thai_ky_vong")
+    ok(isinstance(tt, dict) and tt.get("ma") in (0, 1, 2, 3, 4, 5) and not isinstance(tt.get("ma"), bool),
+       "%s trang_thai_ky_vong.ma ngoai 0..5: %r" % (i, tt))
+    if isinstance(tt, dict) and tt.get("ma") in (1, 2, 3, 4, 5):
+        ma = tt["ma"]
+        dem_tt[ma] = dem_tt.get(ma, 0) + 1
+        ok(tt.get("ten") == TEN_TT[ma], "%s trang_thai ten %r != %r" % (i, tt.get("ten"), TEN_TT[ma]))
+        ok(bool(tt.get("cum")), "%s trang_thai thieu cum" % i)
+        ok(bool(tt.get("hanh_vi")), "%s trang_thai thieu hanh_vi" % i)
+        if ma in (1, 2, 3, 4) and kv.get("loai") == "du_lieu":
+            co_ngoai_le = any(str(k).startswith("chap_nhan") for k in kv) or bool(tt.get("ghi_chu")) or bool(kv.get("ghi_chu"))
+            if not co_ngoai_le:
+                canh_bao.append("%s (trang thai %d ma ky_vong.loai=du_lieu, khong co chap_nhan/ghi_chu)" % (i, ma))
     ok(l.get("dap_an") in DAP_AN, "%s dap_an" % i)
     if kv.get("cong_cu") is not None:
         ok(kv["cong_cu"] in tools, "%s cong_cu %r khong co trong tools.yaml" % (i, kv["cong_cu"]))
@@ -69,6 +94,11 @@ for l in luot:
     tl = th.get("tra_loi")
     if tl is not None:
         ok(len(str(tl)) <= 700, "%s tra_loi dai %d > 700" % (i, len(str(tl))))
+
+for ma in (1, 2, 3, 4, 5):
+    ok(dem_tt.get(ma, 0) >= 3, "trang thai %d chi co %d ca (< 3)" % (ma, dem_tt.get(ma, 0)))
+for c in canh_bao:  # canh bao, khong do: fixture khong duoc sua o day
+    print("CANH BAO fixture: " + c)
 
 # Khong email / khoa / token
 ok(re.search(r"[\w.+-]+@[\w-]+\.[\w.-]+", raw) is None, "fixture co dia chi email")
@@ -149,10 +179,49 @@ ca_kc = dict(KV, tra_loi_khong_chua=["OK"])
 ok(m_b(ca_kc, KQ_DUNG)[0] is True, "dot bien (b): bo luat khong_chua thi ca phai LOT => test do")
 ok(not dat(ca_kc, KQ_DUNG), "nguyen ban: ca 'khong_chua' phai do")
 
+# ------------------------------------------------------------------ 2 chi so moi: ca tu dung + dot bien
+def luot_gia(i, ma, loai, tra_loi="x"):
+    return {"id": i, "trang_thai_ky_vong": {"ma": ma}, "that": {"loai": loai, "tra_loi": tra_loi}}
+
+
+MENU1 = "Bạn muốn xem số liệu của khoảng thời gian nào?\n• **Hôm nay** · **Hôm qua**"
+MENU2 = ("Mình là Sun. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), "
+         "loại số liệu và mốc thời gian giúp mình nhé.")
+CA = [luot_gia("a", 3, "du_lieu"), luot_gia("b", 1, "hoi_lai", MENU1), luot_gia("c", 0, "du_lieu"),
+      luot_gia("d", 5, "du_lieu"), luot_gia("e", 4, "chat", MENU2), luot_gia("f", 2, "du_lieu"),
+      luot_gia("g", 0, "chat", "Chào bạn"),
+      {"id": "h", "trang_thai_ky_vong": {"ma": 1}, "that": {"loai": "hoi_lai", "answer_kind": "clarify"}},
+      {"id": "dung1", "nguon": "dung", "trang_thai_ky_vong": {"ma": 2}}]
+ok(H.tra_so_khi_khung_chua_chac(CA) == ["a", "f"], "tra_so_khi_khung_chua_chac phai la [a, f]: %s" % H.tra_so_khi_khung_chua_chac(CA))
+ok(H.menu_chung(CA) == (["b", "e"], 1), "menu_chung phai la ([b, e], 1): %s" % (H.menu_chung(CA),))
+ok(H.la_menu_chung("Bạn muốn xem số liệu của khoảng\nthời gian nào?"), "menu_chung chiu xuong dong/khoang trang")
+ok(not H.la_menu_chung("Bạn muốn xem tháng nào của TMS?"), "cau hoi dung cum khong phai menu chung")
+
+
+def mutant_ns(cu, moi):
+    with open(H.__file__, encoding="utf-8") as f:
+        src = f.read()
+    ok(src.count(cu) == 1, "dot bien: mau '%s' phai xuat hien dung 1 lan trong bo cham" % cu)
+    ns = {"__name__": "mutant", "__file__": H.__file__}
+    exec(compile(src.replace(cu, moi), "mutant", "exec"), ns)
+    return ns
+
+
+m_c = mutant_ns("return any(m in s for m in MENU_CHUNG_MAU)", "return False")
+ok(m_c["menu_chung"](CA)[0] != ["b", "e"], "dot bien (c): bo luat dem menu_chung thi ca dung phai DO")
+m_d = mutant_ns('if ma in (1, 2, 3, 4) and loai == "du_lieu":', 'if loai == "du_lieu":')
+ok(m_d["tra_so_khi_khung_chua_chac"](CA) != ["a", "f"], "dot bien (d): bo dieu kien ma 1-4 thi ca dung phai DO")
+ok(H.khong_chay_cong_cu(CA[0], CA[0]["that"])[0] is False and H.khong_chay_cong_cu(CA[2], CA[2]["that"])[0],
+   "khong_chay_cong_cu: ma 3 + du_lieu KHONG dat; ma 0 + du_lieu dat")
+
 # ------------------------------------------------------------------ --that chay duoc
 dong = []
 tong = H.bao_cao_that(luot, ra=dong.append)
-ok(tong["n"] == len(luot) and 0 < tong["dat"] <= tong["n"], "bao_cao_that so lieu vo ly: %s" % tong)
+n_dung = sum(1 for l in luot if l.get("nguon") == "dung")
+ok(tong["n"] == len(luot) - n_dung and tong["ca_dung"] == n_dung and 0 < tong["dat"] <= tong["n"],
+   "bao_cao_that so lieu vo ly (ca dung phai bi bo khoi baseline): %s" % tong)
+ok(tong["tra_so"] == H.tra_so_khi_khung_chua_chac(luot) and tong["menu_chung"] == H.menu_chung(luot)[0],
+   "bao_cao_that phai chua 2 chi so moi")
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, n))
 sys.exit(1 if fails else 0)
