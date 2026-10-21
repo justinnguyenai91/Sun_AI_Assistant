@@ -48,9 +48,12 @@ for c in ["anh Bảo chốt target 90%", "anh Bảo chốt target OEE 90%", "ch�
 # hoi quy ke lai B81/B83
 for c in ["sếp chốt target OEE 90%", "sếp bảo target OEE 90%", "anh Nam chốt target OEE 90%", "my boss said target OEE 90%",
           "đồn là target OEE 90%", "the boss set OEE target to 90%", "theo sếp thì target OEE 90%", "per the boss, OEE target 90%",
-          "사장님이 OEE 목표 90%라고 했어", "OEE 목표 90%래", "anh ấy chốt target OEE 90%", "sếp đặt target OEE 90%",
-          "giám đốc bảo đặt target OEE 90%", "anh Bảo bảo đặt target OEE 90%"]:
+          "사장님이 OEE 목표 90%라고 했어", "OEE 목표 90%래", "anh ấy chốt target OEE 90%", "sếp đặt target OEE 90%"]:
     check("ke lai van chan: %r" % c, not luu(c), NG.phan_tich(c))
+# S1 21/10: giu B81 — chu the ngoi 3 + bao + DAT = nguoi dung chuyen loi yeu cau dat toi Sun (cung cau truc
+# "sep bao dat ..." da gop o B81) -> LUU. Truoc day ca nay o nhom "ke lai van chan" la oracle sai.
+for c in ["giám đốc bảo đặt target OEE 90%", "anh Bảo bảo đặt target OEE 90%"]:
+    check("chuyen loi dat toi Sun van luu (S1 21/10): %r" % c, luu(c), NG.phan_tich(c))
 for c in ["đặt target OEE 90%", "Ok chốt target OEE 90%", "anh ơi đặt target OEE 90%", "set OEE target 90%",
           "sếp đã chốt target OEE 90%, đặt giúp tôi", "đặt target OEE 90% theo yêu cầu của sếp"]:
     check("lenh that van luu: %r" % c, luu(c), NG.phan_tich(c))
