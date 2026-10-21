@@ -275,7 +275,8 @@ expressions:
     rule: month_span
     patterns:
       vi:
-        - '(?:t[uừ]\s*)?th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?!\d)@NAM_DAU@(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)@NAM_SAU@@NAM_CUOI@'
+        # B79 v2: "thang 9 toi 1/10" — ve sau la NGAY d/m (1/10), khong phai thang 1 -> khong doc thanh T9..T1 (nuot "/10")
+        - '(?:t[uừ]\s*)?th[aá]ng\s*(?P<m1>1[0-2]|0?[1-9])(?!\d)@NAM_DAU@(?:\s*@NOI_THANG@\s*(?:th[aá]ng\s*)?|\s+th[aá]ng\s*)(?P<m2>1[0-2]|0?[1-9])(?!\d)@NAM_SAU@@NAM_CUOI@(?!\s*[/.\-]\s*\d)'
         # So tran "08/2026 den 09/2026": chi nhan khi CA HAI dau co nam 4 so; thieu nam
         # thi "08 den 09/2026" lan voi ngay/thang -> khong khop, de Sun hoi lai.
         - '(?<![\d/])(?:t[uừ]\s*)?(?P<m1>1[0-2]|0?[1-9])\s*/\s*(?P<y1>\d{4})(?!\d)\s*@NOI_THANG@\s*(?P<m2>1[0-2]|0?[1-9])\s*/\s*(?P<y2>\d{4})(?![\d/])'
@@ -329,11 +330,20 @@ expressions:
     patterns:
       # B65-8b-b: "tu DAU thang 9 toi nay" / "since early September" / "9월 초부터 지금" = tu ngay 1 thang do (truoc: mau
       # month_to_date o duoi bo so thang -> ra 01/10). Chi "dau" (ngay 1) moi dong nghia voi tu-thang; "cuoi/giua" van hoi lai.
-      vi: ['t[uừ]\s*(?:[dđ][aầ]u\s*)?th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])']
+      vi:
+        - 't[uừ]\s*(?:[dđ][aầ]u\s*)?th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|hi[eệ]n\s*t[aạ]i|b[aâ]y\s*gi[oờ])'
+        # B79: "tu DAU thang 10" KHONG kem "toi nay" cung la tu ngay 1 toi hom nay (hoi quy 6b45e9f: roi vao mot_phan_ky
+        # -> hoi lai). Bat buoc "tu" + "dau"; khong nuot khoang "tu dau thang 9 den cuoi thang 10" / "... - 15/10" /
+        # "tu dau thang 9/10" (ngay/thang). "dau thang 10" khong "tu" van mot_phan_ky (hoi lai).
+        # Duoi sau cum do _since_month_duoi (danh sach trang) quyet: duoi la -> hoi lai.
+        - 't[uừ]\s*[dđ][aầ]u\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:/|-|n[aă]m)\s*(?P<year>\d{4}))?(?!\d)(?!\s*[/.\-]\s*\d)(?!\s*(?:[dđ][eế]n|t[oớ]i|[-–—~→]))'
       en:
         - '\bsince\s+(?:(?:early|the\s+(?:beginning|start)\s+of)\s+)?(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*(?:,\s*)?(?P<year>\d{4}))?'
         - '\bfrom\s+(?:early|the\s+(?:beginning|start)\s+of)\s+(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december)(?:\s*(?:,\s*)?(?P<year>\d{4}))?\s+(?:to|until|till)\s+(?:now|today|date)\b'
-      ko: ['(?:(?P<year>\d{4})\s*년\s*)?(?P<month>1[0-2]|0?[1-9])\s*월\s*(?:초\s*)?부터\s*(?:지금|현재)']
+      ko:
+        - '(?:(?P<year>\d{4})\s*년\s*)?(?P<month>1[0-2]|0?[1-9])\s*월\s*(?:초\s*)?부터\s*(?:지금|현재)'
+        # B79: "10월 초부터" khong "지금" = tu ngay 1 (bat buoc 초 nhu "dau" ben vi); khong nuot "10월 초부터 11월 말까지"
+        - '(?:(?P<year>\d{4})\s*년\s*)?(?<!\d)(?P<month>1[0-2]|0?[1-9])\s*월\s*초\s*부터(?!\s*(?:(?:\d{4}\s*년\s*)?\d|지금|현재))'
 
   # --------------------------------------------------- tu dau ky den hom nay
   - key: year_to_date
