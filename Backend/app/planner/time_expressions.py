@@ -1638,7 +1638,7 @@ _DUOI_DEM = frozenset((
 _DUOI_TRUOC_SO = frozenset(("line", "lines", "máy", "may", "ca", "tổ", "xưởng", "xuong", "model", "po", "lot",
                             "shift", "machine", "mã", "ma", "라인", "설비", "모델"))
 # ma dang thoi gian (khong phai thuc the): thu tu 5th, T7, Q3, H1, W42, FY25, CN, 10/2026
-_MA_THOI_GIAN = re.compile(r"\d+(?:st|nd|rd|th)|[tqhwf]\d|fy\d|w\d{1,2}|cn|\d+(?:[-./]\d+)+", re.IGNORECASE)
+_MA_THOI_GIAN = re.compile(r"\d+(?:st|nd|rd|th)|[tqhwf]\d|fy\d{1,4}|w\d{1,2}|cn|\d+(?:[-./]\d+)+", re.IGNORECASE)
 # ten ca sau "ca": "ca sáng / chiều / tối / đêm / ngày" (ten ca, khong kem gio -> khong doi ky)
 _SAU_CA = frozenset(("sáng", "sang", "chiều", "chieu", "tối", "toi", "đêm", "dem", "ngày", "ngay", "trưa", "trua", "day", "night"))
 _KO_TRO_TU = re.compile(r"(?:은|는|이|가|을|를|의|도|만|요|에서|에)$")
@@ -1683,6 +1683,42 @@ def _duoi_since_hop_le(t: str, s: int, e: int, nhom: List[tuple]) -> Optional[in
     return e + het
 
 
+# B79b: PHAN DAU cau (truoc cum since_month) cung theo DANH SACH TRANG cua duoi: chi so / nha may / thuc the + ma / tu hoi /
+# tu dem -> giu 01/N..hom nay; con bat ky gio, ky khac, loai tru ("trừ CN", "excluding weekends", "8h", "FY26", "tuần 42",
+# "hôm qua", "Q4", "주말 제외") -> HOI LAI. Them cho dau cau: tu hoi / dong tu xem va ten chi so hay dung o dau cau hoi.
+_DAU_DEM = frozenset((
+    "hãy", "hay", "tính", "tinh", "thống", "thong", "kê", "hiệu", "hieu", "suất", "suat", "dừng", "dung", "chạy", "chay",
+    "tình", "trạng", "trang", "kiểm", "kiem", "tra", "trung", "bình", "binh", "cao", "nhất", "nhat", "thấp", "thap",
+    "bao", "nhiêu", "downtime", "uptime", "list", "give", "tell", "get", "count", "sum", "average", "avg", "top",
+    "best", "worst", "highest", "lowest", "oa", "op", "qa", "fpy", "ppm", "efficiency", "availability", "utilization",
+    "생산성", "가동률", "합계", "평균", "총",
+))
+
+
+def _dau_since_hop_le(t: str, s: int, nhom: List[tuple]) -> bool:
+    dau = list(t[:s])
+    for a, b in nhom:
+        for i in range(max(a, 0), min(b, s)):
+            dau[i] = " "
+    dau = "".join(dau)
+    if len(dau.strip()) > _GAN_SINCE:
+        return False
+    truoc = ""
+    for w in _TU_DUOI.findall(dau):
+        wl = w.lower()
+        k = _KO_TRO_TU.sub("", wl) if re.search(r"[가-힣]", wl) else wl
+        hop_le = (wl in _DUOI_DEM or wl in _DAU_DEM or (k and (k in _DUOI_DEM or k in _DAU_DEM))
+                  or (truoc == "ca" and wl in _SAU_CA) or _ma_thuc_the(wl, truoc)
+                  # ma thuc the dung mot minh o dau cau ("tổng sản lượng g5592-ra0-cw"): bat dau bang chu, co so, khong la ma
+                  # thoi gian (FY26, Q4, T7, W42, H1, 5th)
+                  or (re.search(r"\d", wl) and wl[0].isalpha() and not _MA_THOI_GIAN.fullmatch(wl)
+                      and not re.fullmatch(r"[a-z]\d{1,2}", wl)))
+        if not hop_le:
+            return False
+        truoc = wl
+    return True
+
+
 def _since_month_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dict[int, tuple], thu_nhom: Any = None) -> None:
     if not any(x["key"] == "since_month" and x["loai"] == "moc" for x in out):
         return
@@ -1697,7 +1733,7 @@ def _since_month_duoi(t: str, lead: int, out: List[Dict[str, Any]], bat_dau: Dic
             continue
         s, e = x["span"][0] - lead, x["span"][1] - lead
         het = _duoi_since_hop_le(t, s, e, nhom)
-        if het is None or any(het <= i for i in sau):
+        if het is None or any(het <= i for i in sau) or not _dau_since_hop_le(t, s, nhom):
             x.update({"loai": "hoi_lai", "from": None, "to": None, "do_chi_tiet": None})
             bat_dau[s] = (x["key"], "hoi_lai")
 
