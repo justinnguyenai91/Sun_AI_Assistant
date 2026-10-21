@@ -271,7 +271,7 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     du_lieu = cau co ky / nha may rieng -> planner truy van moi; khong -> tra tren bang vua xem.
     """
     try:
-        if isinstance(cau, str) and _MO_HO_KHONG_DAU_RE.search(unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()):
+        if isinstance(cau, str) and _mo_ho_khong_dau(cau):
             return None  # B84 s3: ghep khong dau, "dat" mo ho -> khong chac thi khong luu
         ghep = _bo_menh_ket_qua(cau) if isinstance(cau, str) else None
         if ghep:
@@ -326,8 +326,21 @@ _MENH_TACH_RE = re.compile(r"[,;]|(?=(?<![^\W\d_])(?:set|please|pls|hãy|giờ|n
                            r"|(?<=으니)\s|(?<=니까)\s|(?<=지만)\s|(?<=는데)\s|(?<=고)\s|(?<=서)\s")
 # go khong dau ca cau, hai menh "dat <so>" noi bang tu noi: "dat" la ket qua hay lenh khong phan biet duoc -> khong luu
 # Theo LOP: "da dat <so>" roi mot dong tu lenh khong dau (khong bi , ; ngan) la du, bat ke tu noi o giua; cua so gioi han (ReDoS)
+# B84b v2: so tren ban DA BO DAU + gop khoang trang (_mo_ho_khong_dau) -> menh lenh co dau ("sau đó tăng / đổi ...") va
+# khoang trang thua cung mot lop; chi xet khi nguoi dung GO "da dat" khong dau (cau co dau "đã đạt" giu luong B84 s2).
 _LENH_KHONG_DAU = r"dat|chot|tang|giam|nang|ha|set|doi|chinh"
 _MO_HO_KHONG_DAU_RE = re.compile(r"(?<![a-z])da dat\b[^,;]{0,60}?\d[^,;]{0,60}?(?<![a-z])(?:" + _LENH_KHONG_DAU + r")\b[^,;]{0,60}\d")
+# cau don "da dat <tu nguong> ... <so>" go khong dau: "đã đạt" (ket qua) hay "đã đặt" (da lam truoc do) — khong phai lenh moi
+_DA_DAT_NGUONG_RE = re.compile(r"(?<![a-z])da dat (?:" + _KW + r")\b[^,;]{0,60}?\d")
+_DA_DAT_GO_KHONG_DAU_RE = re.compile(r"(?<![^\W\d_])da\s+dat(?![^\W\d_])")
+
+
+def _mo_ho_khong_dau(cau: str) -> bool:
+    a = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()
+    if not _DA_DAT_GO_KHONG_DAU_RE.search(a):
+        return False
+    s = re.sub(r"\s+", " ", _chuan(cau))
+    return bool(_MO_HO_KHONG_DAU_RE.search(s) or _DA_DAT_NGUONG_RE.search(s))
 _SO_DON_VI_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%?")
 _SO_PCT_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 
