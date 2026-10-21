@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.dw import gio_vn
 
-from .errors import MesAuthError
+from .errors import MesAuthError, la_loi_token
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +83,48 @@ def _ngay(s: Any) -> Optional[date]:
         return None
 
 
+def _hoi_ngay_khung_chua_toi(text: Any) -> Optional[HoiLai]:
+    """Co khung gio nhung bo doc chung danh dau ly do khong dung duoc -> hoi lai DUNG ly do (khong "thieu khung gio";
+    khong doan ngay). B74 chua_toi: gio dau HOM NAY chua toi -> hoi NGAY. B76 tuong_lai: khung o ngay chua toi
+    ("ngay mai") -> hoi ngay da qua. B76 qua_nua_dem: "22:00-02:00" -> tach hai khung trong mot ngay.
+    Khung da qua -> find ra hom nay nhu cu, khong vao day."""
+    try:
+        from app.planner import time_expressions
+        ks = [x for x in time_expressions.hieu_thoi_gian(str(text or ""), gio_vn.hom_nay())
+              if x.get("key") == "time_window"
+              and (x.get("chua_toi") or x.get("tuong_lai") or x.get("qua_nua_dem") or x.get("dao"))]
+    except Exception as e:  # noqa: BLE001
+        logger.info("[DemSerial] hieu_thoi_gian loi %s", type(e).__name__)
+        return None
+    if not ks:
+        return None
+    x = ks[0]
+    k = "%s–%s" % (x.get("gio_tu"), x.get("gio_den"))
+    if x.get("dao"):
+        return HoiLai("Giờ kết thúc phải sau giờ bắt đầu trong cùng một ngày. Bạn cho lại khung giờ nhé.",
+                      "The end time must be after the start time within the same day. Please give the window again.",
+                      "종료 시각은 같은 날 시작 시각보다 늦어야 합니다. 시간대를 다시 알려 주세요.", "khung_dao")
+    if x.get("qua_nua_dem"):
+        return HoiLai("Khung *%s* vắt qua nửa đêm; mình chỉ đếm trong một ngày. Bạn tách thành hai khung, ví dụ "
+                      "*%s–23:59* và *00:00–%s*, kèm ngày nhé." % (k, x.get("gio_tu"), x.get("gio_den")),
+                      "The window *%s* crosses midnight; I can only count within one day. Please split it, e.g. "
+                      "*%s–23:59* and *00:00–%s*, with the day." % (k, x.get("gio_tu"), x.get("gio_den")),
+                      "*%s* 시간대는 자정을 넘습니다. 하루 안에서만 집계할 수 있으니 *%s–23:59*, *00:00–%s*처럼 날짜와 함께 "
+                      "나눠 주세요." % (k, x.get("gio_tu"), x.get("gio_den")), "khung_qua_nua_dem")
+    if x.get("tuong_lai"):
+        return HoiLai("Khung *%s* ở ngày chưa tới nên chưa có số. Bạn muốn đếm ngày nào đã qua? Ví dụ *hôm qua* hoặc "
+                      "*15/10*." % k,
+                      "The window *%s* is on a day that has not come yet, so there is no data. Which past day should "
+                      "I count? E.g. *yesterday* or *15/10*." % k,
+                      "*%s* 시간대는 아직 오지 않은 날입니다. 지난 날짜 중 어느 날로 집계할까요? 예: *어제* 또는 *15/10*." % k,
+                      "khung_tuong_lai")
+    return HoiLai("Khung *%s* hôm nay chưa tới nên chưa có số. Bạn muốn đếm ngày nào? Ví dụ *hôm qua* hoặc *15/10*." % k,
+                  "The window *%s* has not happened yet today, so there is no data. Which day should I count? "
+                  "E.g. *yesterday* or *15/10*." % k,
+                  "오늘 *%s* 시간대는 아직 오지 않았습니다. 어느 날짜로 집계할까요? 예: *어제* 또는 *15/10*." % k,
+                  "hoi_ngay")
+
+
 def _hoi_khung() -> HoiLai:
     return HoiLai("Cho mình khung giờ cần đếm, ví dụ *từ 19h04 đến 20h04* (trong cùng một ngày).",
                   "Please give the time window to count, e.g. *from 19:04 to 20:04* (within one day).",
@@ -117,7 +159,7 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
             logger.info("[DemSerial] find loi %s", type(e).__name__)
             f = None
         if not isinstance(f, dict) or f.get("key") != "time_window":
-            raise _hoi_khung()
+            raise _hoi_ngay_khung_chua_toi(text) or _hoi_khung()  # bo doc chung (B64-0) khong ra khung -> hoi lai
         tu, den = _chuan_gio(f.get("gio_tu")), _chuan_gio(f.get("gio_den"))
         d1, d2 = _ngay(f.get("from")), _ngay(f.get("to"))
         if not (tu and den and d1 and d2):
@@ -461,7 +503,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
            "ko": "MES에서 데이터를 가져오지 못해 시리얼 수를 제공하지 않습니다."}
     try:
         items = await svc._fetch_all(routing, SCAN_PATH, params, token)
-    except MesAuthError:
+    except MesAuthError as e:
+        if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
+            raise
         return {"chat_text": _ngon(locale, "Tài khoản hiện tại chưa có quyền xem kết quả sản xuất (MES từ chối) nên mình không đếm được serial, không đưa số.",
                                    "Your account has no permission to view production results (MES refused), so no serial count is given.",
                                    "현재 계정에는 생산 실적 조회 권한이 없어(MES 거부) 시리얼 수를 제공하지 않습니다."), "rows": []}
