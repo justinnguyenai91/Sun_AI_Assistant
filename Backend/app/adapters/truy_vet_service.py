@@ -53,6 +53,26 @@ class TruyVetTraLoi(Exception):
         super().__init__(ly_do or vi)
 
 
+# B10b-2d: ly do ve duong cu khi CONG KHO hong (kho tat / loi ket noi / DwUnavailable / snapshot thieu / ket qua la).
+# Khac cac ly do con lai (thieu nha may, tham so, token...) la loi cua cau hoi: o day khong co du lieu nao de
+# hoi-dap tren bang cu, nen app.py in cau co dinh nay, KHONG goi LLM (LLM de bia chuoi truy vet).
+LY_DO_KHO_HONG = frozenset({"kho_tat", "kho_loi", "ket_qua_la"})
+GHI_CHU_KHO_HONG = {
+    "vi": "Không đọc được kho dữ liệu lúc này nên chưa truy vết được. Mình không đoán chuỗi truy vết khi chưa có dữ liệu; "
+          "bạn thử lại sau nhé.",
+    "en": "The trace cannot be run right now because the data warehouse is unreadable. I will not guess a trace "
+          "chain without data; please try again later.",
+    "ko": "데이터 웨어하우스를 읽을 수 없어 지금은 추적할 수 없습니다. 데이터 없이 추적 경로를 추측하지 않습니다. "
+          "잠시 후 다시 시도해 주세요.",
+}
+
+
+def ghi_chu_kho_hong(locale: Any) -> str:
+    """Cau co dinh (vi/en/ko) khi cong kho hong; locale la -> en (nhu cac cau co dinh khac)."""
+    loc = str(locale or "vi").lower()
+    return GHI_CHU_KHO_HONG["vi" if loc.startswith("vi") else "ko" if loc.startswith("ko") else "en"]
+
+
 # ----------------------------------------------------------------------------- tien ich
 def _vi(locale: Any) -> bool:
     return not str(locale or "vi").lower().startswith(("en", "ko"))

@@ -93,6 +93,12 @@ UNIT = [
     ("MUSE-Q1: 364 câu Muse đã chấm (fixtures/muse_q1.csv, hôm nay 15/10/2026 10:30) — câu Sun đúng không được lùi, "
      "câu chờ B65-8/B65-8b bất ngờ đúng → XPASS nhắc cập nhật CSV, câu eval chỉ đếm",
      ["tests/test_muse_q1.py"], ""),
+    ("MUSE-C16 v2 tester S2: khung vắt ngày 24h/12am/đêm/cuối tháng-năm-nhuận/cùng giờ/ReDoS 20k/fuzz 6000 (120 ca)",
+     ["tests/test_c16v2_tester.py"], ""),
+    ("MUSE-C16 tester vòng 1 (B70b): khung vắt ngày — giờ không hợp lệ, buổi tối, cache, ReDoS (215 ca)",
+     ["tests/test_muse_c16_tester.py"], ""),
+    ("MUSE-C16 (Beam, B70b): khung giờ vắt ngày 'từ 22h hôm qua đến 6h sáng nay' → hai ngày (160 ca)",
+     ["tests/test_b70b_vat_ngay_muse.py"], ""),
     ("B64-5: tuần ISO / khoảng tuần (vắt năm, W53, tuần không tồn tại → hỏi lại), kỳ hiện tại/ngoái/vừa rồi, 2025-Q1, "
      "khoảng tháng ISO, trước/sau ngày X và 'tuần 3' trần → hỏi lại, câu tần suất không chia",
      ["tests/test_b64_5_tuan_ky.py"], ""),
@@ -153,6 +159,8 @@ UNIT = [
     ("MUSE-C18 (B66): dem serial — ngoai khung khong tinh bo_dong, gio chat, nhan chuan, cuc tri nam", ["tests/test_b66_dem_muse.py"], ""),
     ("MUSE-C18 tester (B66): ca pha dem serial", ["tests/test_b66_dem_muse_tester.py"], ""),
     ("MUSE-C18 v2 tester S1: gio/khung/nhan dem serial (76 ca)", ["tests/test_c18v2_tester.py"], ""),
+    ("MUSE-C25 tester: cat danh sach dai nhieu line (_cau_hoi, ghi_chu_khong_dong)", ["tests/test_c25_tester.py"], ""),
+    ("MUSE-C25 v2 tester: 3 loi vong 1 + ca pha theo lop", ["tests/test_c25v2_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
     ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
     ("B65-7c: bản sao danh mục line, dòng ngoài danh mục, nhãn loại vi/en/ko: test_b65_7c", ["tests/test_b65_7c.py"], ""),
@@ -185,6 +193,9 @@ UNIT = [
     ("B72b tester: 3 service × vị trí × 14 kiểu vỏ × chuỗi totalPages, trang cuối rỗng thật không cắt, cache OEE, 330 bộ trang hợp lệ y hệt gốc 05d7e8a",
      ["tests/test_b72b_tester.py"], ""),
     ("MUSE-C22: views_service số/ngày/vỏ qua luật chung (Muse)", ["tests/test_views_so_muse.py"], ""),
+    ("MUSE-C23 tester (S3) — tỷ lệ NG chung trên cùng tập dòng đủ: ví dụ đề, so hàm cũ 400 bộ, rác/NaN/inf/âm/bool/chuỗi, tổng tràn, 100k dòng, đột biến a–d",
+     ["tests/test_c23_tester.py"], ""),
+    ("MUSE-C23 vòng 2 (S1): lớp số bịa — tràn SL lô/NG, inf/NaN trộn dòng tốt, SL lô 0, 1e-300, chuỗi VN/EN", ["tests/test_c23v2_tester.py"], ""),
     ("MUSE-C22 tester S3: phá số/ngày/vỏ/nhãn + so gốc 4 view", ["tests/test_muse_c22_tester.py"], ""),
     ("MUSE-C13: chi_ra_top mã/tên an toàn (Muse)", ["tests/test_chi_ra_top_ten_muse.py"], ""),
     ("MUSE-C13 tester S3: so gốc 3000 + oracle 1800", ["tests/test_muse_c13_tester.py"], ""),
@@ -1066,6 +1077,11 @@ UNIT = [
      ["tests/test_truy_vet_tieu_de_muse.py"], ""),
     ("MUSE-C5 tester — so cũ/mới _truy_vet_tables + ca phá tiêu đề bảng nhãn VT",
      ["tests/test_truy_vet_tieu_de_muse_tester.py"], ""),
+    ("B10b-2d — truy vết: cổng kho hỏng (kho tắt / DwUnavailable / lỗi kết nối / snapshot / kết quả lạ) → câu cố định vi/en/ko, "
+     "0 lượt LLM, không số; tiêu đề bảng nhãn VT chỉ 'có thể đã dùng' cho cạnh suy qua PO; đột biến đỏ",
+     ["tests/test_b10b_2d.py"], ""),
+    ("B10b-2d tester (S3) — cổng kho hỏng ở câu truy vết: 16 kiểu hỏng × chiều × ngôn ngữ → câu cố định, 0 LLM, không số; locale lạ; cổng do câu hỏi giữ đường cũ; đột biến",
+     ["tests/test_b10b_2d_tester.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "
@@ -1313,6 +1329,7 @@ TUAN_TU = {
     "tests/test_b84b_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b66_dem_muse_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c18v2_tester.py": "do thoi gian: 100k dong < 1 s",
+    "tests/test_c25_tester.py": "do thoi gian: 100k muc < 1 s",
     "tests/test_b65_7c3.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
@@ -1323,6 +1340,10 @@ TUAN_TU = {
     "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84v3_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_c16v2_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_muse_c16_tester.py": "do thoi gian: moi goi < 30 ms, ReDoS < 0.5 s",
+    "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
+    "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
