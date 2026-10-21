@@ -111,6 +111,6 @@ for i, s in enumerate(("sản lượng " * 2000, "a" * 20000 + " từ đầu th�
     check("redos %d < 1 s (%.2fs)" % (i, dtm), dtm < 1.0, dtm)
 
 if fails:
-    print("HONG — %d loi / %d ca" % (fails, total))
+    print("CO LOI — %d loi / %d ca" % (fails, total))
     sys.exit(1)
 print("DAT — 0 loi / %d ca" % total)
