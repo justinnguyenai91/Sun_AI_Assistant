@@ -110,7 +110,5 @@ for i, s in enumerate(("sản lượng " * 2000, "a" * 20000 + " từ đầu th�
     dtm = time.perf_counter() - t0
     check("redos %d < 1 s (%.2fs)" % (i, dtm), dtm < 1.0, dtm)
 
-if fails:
-    print("CO LOI — %d loi / %d ca" % (fails, total))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % total)
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "CO LOI — %d loi / %d ca" % (fails, total))
+sys.exit(1 if fails else 0)
