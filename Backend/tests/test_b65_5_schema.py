@@ -277,6 +277,60 @@ check("S17 manh '24100' cua '24100-00012' -> bo; ca ma giu",
 check("S18 manh '12345' cua '12345-A' -> bo", dt([{"nguyen_van": "12345", "loai": "lo"}], "lô 12345-A") == [])
 check("S19 'lô ngày 2024-10-21' -> bo", dt([{"nguyen_van": "2024-10-21", "loai": "lo"}], "lô ngày 2024-10-21") == [])
 
+# ================================================================ T. BAI 40 SUA 2 (tester2 ae16ce2): nghia tren CA CAU
+# 2. ca: cau noi 12h, nv ngan "ca 2" -> khong thanh ca 8h; "đến 12h" la moc gio
+for nv, cau in (("ca 2", "sản lượng ca 2 12h hôm qua"), ("shift 2", "shift 2 12-hour output yesterday"),
+                ("2조", "2조 12시간 생산량")):
+    check("T1 %r noi 12h, nv %r -> ca_2 bo" % (cau, nv), pv("ca", "ca_2", nv, cau) is None, pv("ca", "ca_2", nv, cau))
+for nv, cau in (("ca 1", "sản lượng ca 1 đến 12h"), ("ca 1", "sản lượng ca 1 hôm nay 8h-12h"),
+                ("ca 2", "sản lượng ca 2 hôm qua")):
+    check("T2 %r (12h la moc gio / khong 12h) -> ca giu" % cau, pv("ca", nv.replace(" ", "_"), nv, cau) is not None,
+          pv("ca", nv.replace(" ", "_"), nv, cau))
+# 3. "주간" = hang tuan, "2교대" = che do ca
+check("T3 '이번 주간 생산량' + ca_ngay '주간' -> bo", pv("ca", "ca_ngay", "주간", "이번 주간 생산량") is None)
+check("T4 '주간조 생산량' -> ca_ngay giu", pv("ca", "ca_ngay", "주간조", "주간조 생산량") is not None)
+check("T5 '2교대' / '3교대' -> bo", pv("ca", "ca_2", "2교대", "2교대 생산량") is None
+      and pv("ca", "ca_3", "3교대", "3교대 근무 생산량") is None)
+check("T6 '2조' van -> ca_2", pv("ca", "ca_2", "2조", "어제 2조 생산량") is not None)
+# 4. sap_xep: nv trung tinh "top" khong di nguoc cau; "at least" / "most recent" / "không cao nhất" khong la huong
+for c, nv, cau, giu in (("giam", "top", "top 3 line thấp nhất", False), ("giam", "top", "top 5 lowest lines", False),
+                        ("tang", "thấp nhất", "top 3 line thấp nhất", True), ("giam", "Top", "Top 5 model", True),
+                        ("tang", "least", "line with at least 100 defects", False),
+                        ("giam", "most", "most recent output", False),
+                        ("giam", "cao nhất", "line OEE không cao nhất", False),
+                        ("giam", "높은순", "OEE 높은순 라인", True), ("tang", "적은순", "불량 적은순", True),
+                        # nv phai tu noi huong (cau dung huong chua du) / nv co cum chieu nguoc (ke ca cum yeu "top")
+                        ("giam", "line", "3 line cao nhất", False), ("tang", "top 3 thấp nhất", "top 3 thấp nhất", False)):
+    r = sx({"chieu": c, "nguyen_van": nv}, cau)
+    check("T7 sap_xep %s %r trong %r -> %s" % (c, nv, cau, "giu" if giu else "bo"), bool(r) == giu, r)
+# 5-7. lenh_nguong
+for cau, nv, mong in (("báo khi OEE line 2 dưới mức 80%", "OEE line 2 dưới mức 80%", [80.0]),
+                      ("báo khi OEE line 2 thấp hơn ngưỡng 80%", "OEE line 2 thấp hơn ngưỡng 80%", [80.0]),
+                      ("alert if OEE of line 2 below the 80% target", "line 2 below the 80% target", [80.0]),
+                      ("bao khi OEE line 2 qua muc 80%", "line 2 qua muc 80%", [80.0]),
+                      ("báo khi OEE line 3 100% trở xuống", "line 3 100%", []),
+                      ("báo khi line 1 100 cái trở xuống", "line 1 100 cái", []),
+                      ("báo khi sản lượng dưới 1 500", "1 500", [1500.0]),
+                      ("생산량 1 500 미만", "1 500", [1500.0]),
+                      ("báo khi sản lượng dưới 2k", "2k", []), ("báo khi sản lượng dưới 1.5k", "1.5k", []),
+                      ("báo khi sản lượng dưới 2 nghìn", "2 nghìn", []), ("báo khi tồn dưới 1 triệu", "1 triệu", []),
+                      ("alert when output under 2 million", "2 million", []), ("생산량 1천 미만이면", "1천", []),
+                      ("báo khi nhiệt độ dưới -5", "-5", []), ("báo khi dưới 1500 cái", "dưới 1500 cái", [1500.0]),
+                      ("báo khi OEE dưới 80 %", "dưới 80 %", [80.0])):
+    check("T8 nguong %r nv %r -> %s" % (cau, nv, mong), gtn(cau, nv) == mong, gtn(cau, nv))
+# 8. ma toan so: gach dai / "/" / ":" la ranh; dd-mm-yyyy la ngay
+for nv, cau, giu in (("12345", "truy vết lô 12345–6", False), ("12345", "truy vết lô 12345—A", False),
+                     ("12345", "truy vết lô 12345/6", False), ("12345", "truy vết lô 12345:6", False),
+                     ("21-10-2024", "truy vết lô ngày 21-10-2024", False), ("32-10-2024", "lô 32-10-2024", True),
+                     ("12345", "truy vết lô 12345", True)):
+    r = dt([{"nguyen_van": nv, "loai": "lo"}], cau)
+    check("T9 lo %r trong %r -> %s" % (nv, cau, "giu" if giu else "bo"), bool(r) == giu, r)
+# NEN: cua_toi cau khong dau
+for nv, cau, giu in (("minh", "line cua anh minh", False), ("toi", "san luong ca toi", False),
+                     ("toi", "line cua toi", True), ("line cua minh", "line cua minh hom qua", True)):
+    r = kk({"loai_cau": "khai_bao", "doi_tuong": [{"loai": "cua_toi", "nguyen_van": nv}]}, cau).get("doi_tuong")
+    check("T10 cua_toi %r trong %r -> %s" % (nv, cau, "giu" if giu else "bo"), bool(r) == giu, r)
+
 # ================================================================ I. co tat = goc (tung byte) / co bat = prompt moi
 CAU_SO = ["sản lượng ca 2 hôm qua line CAS01", "3 line thấp nhất tháng 9", "tôi phụ trách line CAS01",
           "báo khi OEE dưới 80%", "PO đang chạy hôm qua", "tồn trên line tháng 9", "truy vết lô 2410150001"]
@@ -393,6 +447,25 @@ if not DOT_BIEN_CON:
         "co tat: prompt doi": (T, 'if khung else "")', 'if khung else " ")'),
         "ontology: ghi chu sai con": ("app/config/ontology.yaml", "\"dang chay\" LA bo loc o adapter",
                                       "\"dang chay\" khong phai bo loc o adapter"),
+        # BAI 40 SUA 2
+        "ca: bo kiem 12h tren ca cau": (H, "and _cau_noi_12h(cau_chuan, ca_cfg):", "and False:"),
+        "ca: 'đến 12h' cung la 12h": (H, "if not any(tu == w or (not w[:1].isalnum() and truoc.endswith(w)) for w in moc):",
+                                      "if True:"),
+        "ca: '주간' tron la ca ngay": ("app/config/ontology.yaml", '"주간조", "주간 근무"', '"주간", "주간 근무"'),
+        "ca: '교대' la chu ca": ("app/config/ontology.yaml", 'tu_ca: [ca, shift, "조"]', 'tu_ca: [ca, shift, "조", "교대"]'),
+        "sap_xep: bo kiem huong ca cau": (H, "if nv and not _cau_dung_huong(", "if False and not _cau_dung_huong("),
+        "sap_xep: 'top' la cum ro": ("app/config/ontology.yaml", "sap_xep_yeu: [top]", "sap_xep_yeu: []"),
+        "sap_xep: khong bo 'at least'": (H, "            n = n[:i] + \" | \" + n[i + len(_chuan(p)):]", "            pass"),
+        "nguong: tu so sanh tieng Viet dung sau so": (H, "if not _hau_to(p)\n                                     else",
+                                                      "if True\n                                     else"),
+        "nguong: bo tu dem": (H, "        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)",
+                              "        w = None"),
+        "nguong: luon ghep nhom nghin": (H, "if any(\" \" in m.group(1) and not _nhom_nghin_ro(", "if False and any(\" \" in m.group(1) and not _nhom_nghin_ro("),
+        "nguong: bo kiem don vi nhan / dau am": (H, "if len(cum) == 1 and not _so_tron(cum[0], n, cfg):", "if False:"),
+        "ma so: gach dai khong la ranh": (H, '_RANH_MA = frozenset("–—/:")', '_RANH_MA = frozenset()'),
+        "ma so: bo ngay dd-mm-yyyy": (H, '        datetime.strptime(nv, "%d-%m-%Y")\n        return True',
+                                      '        return False'),
+        "cua_toi: bo kiem ten / moc": (H, "and cau_chuan == cau_bo_dau and _ten_hay_moc(", "and False and _ten_hay_moc("),
     }
     for ten, (f, a, b) in DOT_BIEN.items():
         d = tempfile.mkdtemp(prefix="sun_b655s_db_")

@@ -38,6 +38,7 @@ import json
 import logging
 import re
 import unicodedata
+from datetime import datetime
 from typing import Any, Dict, List, Optional, Set
 
 from app.planner import chi_so as _cs
@@ -361,6 +362,10 @@ _MA_SO = re.compile(r"\d+(?:-\d+)*")
 _SO_MO_HO = re.compile(r"\d{1,3}[.,]\d{3}")
 # Mot cum so cua nguong: "80", "95,5", "1.234.567", "1 500" (nhom nghin bang khoang trang: dung 3 chu so), kem "%"
 _CUM_NGUONG = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)*(?: \d{3}(?![\d.,]))*)(?![\w.,]*\d)(?:\s?%)?")
+# BAI 40 SUA 2: cung cum do nhung KHONG ghep nhom nghin bang khoang trang ("line 3 100%" la "3" va "100%", khong 3100)
+_CUM_DON = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)*)(?![\w.,]*\d)(?:\s?%)?")
+# Ranh ma toan so ngoai "-": gach dai, "/", ":" ("12345–6", "12345/6" -> "12345" la manh)
+_RANH_MA = frozenset("–—/:")
 
 
 def _khung_ontology() -> dict:
@@ -392,7 +397,9 @@ def _ma_toan_so(nv: str, loai: str, cfg: Any, cau_chuan: str) -> bool:
     for m in re.finditer(r"(?<![\w.,])" + re.escape(nv) + r"(?!\w|[.,]\d)", cau_chuan):
         # BAI 40 SUA: "-" cung la ranh — "24100" / "00012" la manh cua "24100-00012", "12345" la manh cua "12345-A"
         if cau_chuan[m.start() - 1:m.start()] != "-" and cau_chuan[m.end():m.end() + 1] != "-":
-            return not _la_ngay(nv)
+            # BAI 40 SUA 2: gach dai / "/" / ":" cung la ranh
+            if cau_chuan[m.start() - 1:m.start()] not in _RANH_MA and cau_chuan[m.end():m.end() + 1] not in _RANH_MA:
+                return not _la_ngay(nv)
     return False
 
 
@@ -401,9 +408,16 @@ def _la_ngay(nv: str) -> bool:
     try:
         from app.dw.gio_vn import hom_nay
         from app.planner.time_expressions import hieu_thoi_gian
-        return any(x.get("loai") == "moc" and tuple((x.get("span") or (0, 0))[:2]) == (0, len(nv))
-                   for x in hieu_thoi_gian(nv, hom_nay()))
+        if any(x.get("loai") == "moc" and tuple((x.get("span") or (0, 0))[:2]) == (0, len(nv))
+               for x in hieu_thoi_gian(nv, hom_nay())):
+            return True
     except Exception:  # noqa: BLE001 — khong doc duoc thi khong chan
+        pass
+    # BAI 40 SUA 2: bo doc thoi gian chung chua doc "21-10-2024" (dd-mm-yyyy) — ngay that (thang <= 12) thi khong la lo
+    try:
+        datetime.strptime(nv, "%d-%m-%Y")
+        return True
+    except ValueError:
         return False
 
 
@@ -420,6 +434,21 @@ def _co_tu_toi(nv: str, toi: List[str], cau_co_dau: bool = False) -> bool:
             return True
         b = _bo_dau(t)
         if not cau_co_dau and b != t and len(b) > 2 and _khop_ranh_tu2(b, c):
+            return True
+    return False
+
+
+def _ten_hay_moc(nv: str, toi: List[str], cau_bo_dau: str) -> bool:
+    """BAI 40 SUA 2: cau khong dau, tu xung ho chi khop ban bo dau ma TRONG CAU dung sau danh xung / tu moc
+    (ontology.khung.tham_chieu_toi_khong_truoc): "anh minh" la ten, "ca toi" la "ca tới" -> khong la "cua toi"."""
+    truoc = [_chuan(str(w)) for w in _chuoi_list(_khung_ontology().get("tham_chieu_toi_khong_truoc")) if str(w).strip()]
+    if not truoc:
+        return False
+    c = _chuan(nv)
+    for t in toi:
+        b = _bo_dau(_chuan(t))
+        if len(b) > 2 and _khop_ranh_tu2(b, c) and re.search(
+                r"(?<!\w)(?:" + "|".join(map(re.escape, truoc)) + r")\s+" + re.escape(b) + r"(?!\w)", cau_bo_dau):
             return True
     return False
 
@@ -445,6 +474,8 @@ def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_
         elif not nv or loai not in loai_ok or _TOAN_SO.match(nv) or not any(c.isalpha() for c in nv):
             continue
         if loai == "cua_toi" and not _co_tu_toi(nv, toi or [], cau_chuan != cau_bo_dau):
+            continue
+        if loai == "cua_toi" and cau_chuan == cau_bo_dau and _ten_hay_moc(nv, toi or [], cau_bo_dau):
             continue
         if all(d["nguyen_van"].lower() != nv.lower() for d in out):
             out.append({"nguyen_van": nv, "loai": loai})
@@ -476,6 +507,9 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if nv and not _so_khop(g, nv, muc.get("gia_tri")):
             continue
         if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):
+            continue
+        # BAI 40 SUA 2: kiem tren CA CAU — "ca 2 12h hôm qua" + nv "ca 2" khong duoc thanh ca_2 (8h)
+        if nv and khoa == "ca" and _ca_so_8h(g, ca_cfg) and _cau_noi_12h(cau_chuan, ca_cfg):
             continue
         if nv:
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
@@ -521,6 +555,36 @@ def _ca_khop(g: str, nv: str, cfg: Any) -> bool:
     return g.endswith("_12h") == noi_12h
 
 
+def _ca_so_8h(g: str, cfg: Any) -> bool:
+    rieng = cfg.get("rieng") if isinstance(cfg, dict) and isinstance(cfg.get("rieng"), dict) else {}
+    return g not in rieng and not g.endswith("_12h")
+
+
+def _vi_tri_cum(p: Any, c: str) -> List[int]:
+    """Vi tri bat dau moi lan cum p xuat hien trong c (cung luat _co_cum)."""
+    p = _chuan(str(p)) if p is not None else ""
+    if not p:
+        return []
+    if all(ch.isascii() for ch in p) and any(ch.isalnum() for ch in p):
+        return [m.start() for m in re.finditer(r"(?<!\w)" + re.escape(p) + r"(?!\w)", c)]
+    return [m.start() for m in re.finditer(re.escape(p), c)]
+
+
+def _cau_noi_12h(cau: str, cfg: Any) -> bool:
+    """Cau co cum 12 gio (tu_12h) khong phai moc gio: "ca 1 đến 12h" / "8h-12h" la gio, khong la ca 12 tieng
+    (ontology.khung.ca_dau_hieu.moc_gio_truoc)."""
+    if not isinstance(cfg, dict):
+        return False
+    moc = [_chuan(str(w)) for w in _chuoi_list(cfg.get("moc_gio_truoc")) if str(w).strip()]
+    for p in _chuoi_list(cfg.get("tu_12h")):
+        for i in _vi_tri_cum(p, cau):
+            truoc = cau[:i]
+            tu = truoc.rstrip().rsplit(" ", 1)[-1]
+            if not any(tu == w or (not w[:1].isalnum() and truoc.endswith(w)) for w in moc):
+                return True
+    return False
+
+
 def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
     """Huong sap xep (tang = thap -> cao / bottom, giam = cao -> thap / top): chieu trong danh muc VA nguyen_van chuoi
     con cua cau. BAI 40 SUA: nguyen_van phai chua cum chi huong DUNG chieu (ontology.khung.sap_xep_tu) va khong chua
@@ -532,15 +596,40 @@ def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str
     nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
     if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):
         return {}
+    # BAI 40 SUA 2: nv trung tinh ("top") khong duoc di nguoc cum huong ro cua CA CAU ("top 3 line thấp nhất")
+    if nv and not _cau_dung_huong(c, cau_chuan, _khung_ontology()):
+        return {}
     if c not in _chuoi_list(danh_muc) or not nv:
         return {}
     return {"chieu": c, "nguyen_van": nv}
 
 
+def _bo_cum_khong_huong(n: str) -> str:
+    """Bo cum co tu huong ma khong noi sap xep ("at least", "most recent", "không cao nhất") — ontology
+    khung.sap_xep_khong."""
+    for p in sorted(_chuoi_list(_khung_ontology().get("sap_xep_khong")), key=len, reverse=True):
+        for i in reversed(_vi_tri_cum(p, n)):
+            n = n[:i] + " | " + n[i + len(_chuan(p)):]
+    return n
+
+
+def _cau_dung_huong(c: str, cau: str, kh: dict) -> bool:
+    """Chieu c khop moi cum huong RO trong ca cau (bo cum yeu ontology.khung.sap_xep_yeu: "top"). Cau co cum ro cua
+    chieu khac -> False; khong cum ro nao -> chi can cau con cum cua c sau khi bo cum khong noi huong ("at least")."""
+    tu = kh.get("sap_xep_tu")
+    if not isinstance(tu, dict):
+        return False
+    yeu = {_chuan(str(p)) for p in _chuoi_list(kh.get("sap_xep_yeu"))}
+    n = _bo_cum_khong_huong(cau)
+    co = {k for k in tu for p in _chuoi_list(tu.get(k)) if _co_cum(p, n)}
+    ro = {k for k in tu for p in _chuoi_list(tu.get(k)) if _chuan(p) not in yeu and _co_cum(p, n)}
+    return c in co and (not ro or ro == {c})
+
+
 def _dung_huong(c: str, nv: str, tu: Any) -> bool:
     if not isinstance(tu, dict):
         return False
-    n = _chuan(nv)
+    n = _bo_cum_khong_huong(_chuan(nv))
     if not any(_co_cum(p, n) for p in _chuoi_list(tu.get(c))):
         return False
     return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))
@@ -560,7 +649,7 @@ def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict
     nguong: List[dict] = []
     for x in v.get("nguong")[:10] if isinstance(v.get("nguong"), list) else []:
         n = _la_chuoi_con(x.get("nguyen_van") if isinstance(x, dict) else None, cau_chuan, cau_bo_dau)
-        t = _mot_cum_nguong(_chuan(n), danh_muc.get("so_sanh")) if n else ""
+        t = _mot_cum_nguong(_chuan(n), danh_muc.get("so_sanh"), danh_muc, cau_chuan) if n else ""
         # "1.500" / "1,500": nghin VN (1500) hay thap phan EN (1,5)? khong chac -> bo, khong doan (chi_so.so doc kieu EN)
         so = _cs.so(t) if t and not _SO_MO_HO.fullmatch(t) else None
         if so is not None and all(d["nguyen_van"] != n for d in nguong):
@@ -570,16 +659,68 @@ def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict
     return out
 
 
-def _mot_cum_nguong(n: str, so_sanh: Any) -> str:
+def _mot_cum_nguong(n: str, so_sanh: Any, cfg: Any = None, cau: str = "") -> str:
     """BAI 40 SUA: nguyen_van mot nguong phai cho DUNG MOT cum so. Nhieu cum ("line 2 OEE dưới 80%") -> chi giu cum
-    ngay sau tu so sanh (vi/en: "dưới 80%") hoac ngay truoc (ko: "80% 미만"); van khong dung mot -> "" (bo). "80 90"
-    la hai cum, khong ghep thanh 8090."""
+    ngay sau tu so sanh (vi/en: "dưới 80%", cho phep tu dem "dưới mức 80%") hoac ngay truoc tu so sanh tieng Han
+    ("80% 미만"); van khong dung mot -> "" (bo). "80 90" la hai cum, khong ghep thanh 8090.
+    BAI 40 SUA 2: nhom nghin bang khoang trang ("1 500") chi khi cum dung ngay sau / truoc tu so sanh trong CA CAU;
+    so kem don vi nhan ("2k", "2 nghìn", "1천") hay dau am ("-5") -> "" (bo, khong ra so sai)."""
+    cfg = cfg if isinstance(cfg, dict) else {}
+    ss = [_chuan(str(p)) for p in _chuoi_list(so_sanh) if str(p).strip()]
+    dem = [_chuan(str(p)) for p in _chuoi_list(cfg.get("tu_dem")) if str(p).strip()]
     cum = list(_CUM_NGUONG.finditer(n))
+    if any(" " in m.group(1) and not _nhom_nghin_ro(m.group(1), ss, dem, cau) for m in cum):
+        cum = list(_CUM_DON.finditer(n))
     if len(cum) > 1:
-        ss = [_chuan(str(p)) for p in _chuoi_list(so_sanh) if str(p).strip()]
-        cum = [m for m in cum if any(n[:m.start()].rstrip().endswith(p) and _ranh_truoc(n[:m.start()].rstrip(), p)
-                                     or n[m.end():].lstrip().startswith(p) for p in ss)]
+        cum = [m for m in cum if any(_sau_so_sanh(n[:m.start()], p, dem) if not _hau_to(p)
+                                     else n[m.end():].lstrip().startswith(p) for p in ss)]
+    if len(cum) == 1 and not _so_tron(cum[0], n, cfg):
+        return ""
     return cum[0].group(1) if len(cum) == 1 else ""
+
+
+def _hau_to(p: str) -> bool:
+    # Tu so sanh tieng Han dung SAU so ("80% 미만"); vi / en / ky hieu dung truoc
+    return any("\uac00" <= ch <= "\ud7a3" for ch in p)
+
+
+def _bo_tu_dem(truoc: str, dem: List[str]) -> str:
+    truoc = truoc.rstrip()
+    while True:
+        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)
+        if not w:
+            return truoc
+        truoc = truoc[:-len(w)].rstrip()
+
+
+def _sau_so_sanh(truoc: str, p: str, dem: List[str]) -> bool:
+    t = _bo_tu_dem(truoc, dem)
+    return t.endswith(p) and _ranh_truoc(t, p)
+
+
+def _nhom_nghin_ro(g: str, ss: List[str], dem: List[str], cau: str) -> bool:
+    """ "1 500" la MOT so chi khi trong cau no dung ngay sau tu so sanh (vi/en) hoac ngay truoc tu so sanh tieng Han."""
+    for m in re.finditer(r"(?<![\w.,])" + re.escape(g) + r"(?![\w.,]*\d)", cau):
+        if any(_sau_so_sanh(cau[:m.start()], p, dem) if not _hau_to(p)
+               else re.match(r"\s?%?\s*" + re.escape(p), cau[m.end():]) for p in ss):
+            return True
+    return False
+
+
+def _so_tron(m: Any, n: str, cfg: dict) -> bool:
+    """Cum so khong kem don vi nhan ngay sau ("2k", "1.5k", "2 nghìn", "1천" — ontology lenh_nguong.don_vi_nhan) va
+    khong mang dau am ("-5")."""
+    if n[:m.start()].endswith(("-", "−")):
+        return False
+    sau = n[m.end():]
+    if "%" not in m.group(0) and sau[:1].isalpha():
+        return False
+    sau = sau.lstrip()
+    for d in _chuoi_list(cfg.get("don_vi_nhan")):
+        d = _chuan(d)
+        if d and (sau.startswith(d) if _hau_to(d) else re.match(re.escape(d) + r"(?!\w)", sau)):
+            return False
+    return True
 
 
 def _ranh_truoc(truoc: str, p: str) -> bool:

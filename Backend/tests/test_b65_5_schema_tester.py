@@ -538,5 +538,5 @@ if not CON:
 
 if CON:
     print("SAI_TEN " + json.dumps(SAI_TEN, ensure_ascii=False))
-print("%s %d/%d" % ("DAT" if fails == 0 else "HONG", total - fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))  # BAI 40 SUA 2: dang _SCORE_RES
 sys.exit(0 if fails == 0 else 1)

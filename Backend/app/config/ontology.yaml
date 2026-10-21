@@ -1039,25 +1039,42 @@ khung:
                    nhan: null, lo: null, serial: null, cua_toi: null}
   doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
   tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]
+  # BAI 40 SUA 2: cau khong dau — ban bo dau ("minh", "toi") ngay sau cac tu nay la ten / moc ("anh minh", "ca toi")
+  tham_chieu_toi_khong_truoc: [anh, chi, ong, ba, chu, co, bac, ban, thay, di, ca, tuan, thang, ngay, nam, lan, dot,
+                               buoi, sang, chieu, toi]
   loai_cau_them: [khai_bao, lenh_nguong]
   lenh_nguong:
     che_do: [ke_lai, ra_lenh]
     so_sanh: [dưới, duoi, trên, tren, vượt, vuot, quá, qua, thấp hơn, thap hon, cao hơn, cao hon, nhỏ hơn, nho hon,
               lớn hơn, lon hon, ít hơn, it hon, nhiều hơn, nhieu hon, below, above, under, over, less than, more than,
               exceeds, "<", ">", "<=", ">=", "미만", "이하", "이상", "초과"]
+    # BAI 40 SUA 2: tu dem giua tu so sanh va so ("dưới mức 80%", "below the 80% target")
+    tu_dem: [mức, muc, ngưỡng, nguong, the, a, of, là, la]
+    # BAI 40 SUA 2: don vi nhan ngay sau so -> bo nguong (khong doi "2k" thanh 2000, khong ra 2)
+    don_vi_nhan: [k, m, b, nghìn, nghin, ngàn, ngan, triệu, trieu, tỷ, tỉ, ty, ti, trăm, tram, thousand, million,
+                  billion, hundred, "백", "천", "만", "억"]
   sap_xep: [tang, giam]
   sap_xep_tu:
     giam: [giảm dần, giam dan, cao nhất, cao nhat, nhiều nhất, nhieu nhat, lớn nhất, lon nhat, top, highest, most,
-           largest, descending, "가장 높은", "높은 순", "많은 순", "상위"]
+           largest, descending, "가장 높은", "높은순", "많은순", "높은 순", "많은 순", "상위"]
     tang: [tăng dần, tang dan, thấp nhất, thap nhat, ít nhất, it nhat, nhỏ nhất, nho nhat, bottom, lowest, least,
-           smallest, ascending, "가장 낮은", "낮은 순", "적은 순", "하위"]
+           smallest, ascending, "가장 낮은", "낮은순", "적은순", "낮은 순", "적은 순", "하위"]
+  # BAI 40 SUA 2: cum yeu (khong tu noi chieu khi cau co cum ro: "top 3 line thấp nhất" la tang) va cum co tu huong
+  # nhung khong noi sap xep (bi bo truoc khi so)
+  sap_xep_yeu: [top]
+  sap_xep_khong: [at least, at most, most recent, không cao nhất, khong cao nhat, không thấp nhất, khong thap nhat,
+                  chưa cao nhất, chua cao nhat]
   ca_dau_hieu:
-    tu_ca: [ca, shift, "조", "교대"]
+    # BAI 40 SUA 2: bo "교대" — "2교대" / "3교대" la CHE DO 2 / 3 ca, khong phai ca so 2 / 3
+    tu_ca: [ca, shift, "조"]
     tu_12h: [12h, 12 h, 12 giờ, 12 gio, 12 tiếng, 12 tieng, 12-hour, 12 hour, 12 hours, "12시간"]
     rieng:
       tang_ca: [tăng ca, tang ca, overtime, "잔업", "특근"]
-      ca_ngay: [ca ngày, ca ngay, day shift, "주간"]
+      # BAI 40 SUA 2: "주간" tron la "hang tuan" (이번 주간 = tuan nay) -> chi nhan "주간조" / "주간 근무"
+      ca_ngay: [ca ngày, ca ngay, day shift, "주간조", "주간 근무", "주간근무"]
       ca_dem: [ca đêm, ca dem, night shift, "야간"]
+    # BAI 40 SUA 2: cum 12h ngay sau cac tu nay la MOC GIO ("ca 1 đến 12h", "8h-12h"), khong la ca 12 tieng
+    moc_gio_truoc: [đến, den, tới, toi, lúc, luc, từ, tu, to, until, at, from, by, "-", "~"]
   pham_vi:
     loai_nhap:     {cong_cu: [nhap_kho], gia_tri: {mua: PURCHASE, san_xuat: PRODUCTION}}
     loai_doi_tac:  {cong_cu: [xuat_kho], gia_tri: {nha_cung_cap: VENDOR, khach_hang: CUSTOMER, noi_bo: INTERNAL}}
