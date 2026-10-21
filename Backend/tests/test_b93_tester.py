@@ -252,13 +252,10 @@ def chay_probe(backend, chon=None):
         return {"kq": {}, "log": ""}
 
 
-def bo_khung(s):
-    """B98+B101 (sau 02cfdfa, co chu y): moi cau co du lieu mo dau bang dong KHUNG do ma gan (chi so · nha may · ky,
-    co gio "tính đến HH:MM") -> so voi 02cfdfa thi bo doan khung dau (mot dong, co " · "); phan con lai phai y het."""
-    dau, sep, sau = s.partition("\n\n")
-    if " · " in dau and "\n" not in dau and not dau.startswith(("ℹ️", "⚠️", "Bộ lọc", "Filters")):
-        return sau
-    return s
+# B98+B101 (sau 02cfdfa, co chu y): moi cau co du lieu mo dau bang dong KHUNG -> so voi 02cfdfa thi bo doan khung
+# dau; phan con lai phai y het. Dung chung voi test_b93_mes_loi_http (tests/_khung_chung.py).
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _khung_chung import bo_khung  # noqa: E402
 
 
 def chuan(raw):
