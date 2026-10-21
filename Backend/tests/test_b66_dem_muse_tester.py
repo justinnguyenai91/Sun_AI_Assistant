@@ -172,5 +172,5 @@ check("nhan 100k Cf < 0.1s", time.time() - t < 0.1, time.time() - t)
 
 for g in ghi:
     print("GHI  " + g)
-print(("DAT" if not fails else "HONG") + " - %d loi / %d ca" % (fails, total))
+print(("DAT" if not fails else "HONG") + " — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
