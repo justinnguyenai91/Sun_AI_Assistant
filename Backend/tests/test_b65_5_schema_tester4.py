@@ -253,13 +253,20 @@ def kk(khung, cau, tool):
 dt = kk({"loai_cau": "data", "doi_tuong": [{"loai": "line", "nguyen_van": "line bịa"}]}, "sản lượng line 3", "truy_vet")
 ck = hc.kiem_yeu_cau({"kind": "data", "tool": "san_luong", "args": {}, "cum_ky_nguyen_van": "thang truoc"},
                      "san luong thang nay")
-print(json.dumps({"doi_tuong_bia": bool(dt.get("doi_tuong")), "cum_ky_bia": "cum_ky_nguyen_van" in (ck or {})}))
+# tester5 22/10: them cua_toi bia (cua_toi goi thang _neo, cung cong voi doi_tuong / cum_ky)
+ct = kk({"loai_cau": "data", "doi_tuong": [{"loai": "cua_toi", "nguyen_van": "line của tôi"}]}, "sản lượng line 3",
+        "san_luong")
+print(json.dumps({"doi_tuong_bia": bool(dt.get("doi_tuong")), "cum_ky_bia": "cum_ky_nguyen_van" in (ck or {}),
+                  "cua_toi_bia": bool(ct.get("doi_tuong"))}))
 '''
 # (ten, cu, moi, truong ma ban 02cbba0 voi dot bien cu se nhan bia)
 DOT_CU = [
-    ("bo_chuoi_con (moc S3 trong _la_chuoi_con)",
-     "    neo = _neo(gia_tri, cau_chuan, cau_bo_dau)\n    return neo.nv if neo else None",
-     "    return gia_tri.strip() if isinstance(gia_tri, str) else None", ("doi_tuong_bia", "cum_ky_bia")),
+    # tester5 22/10: dời móc theo một cổng _neo — moi kiem chuoi con (cum_ky qua _la_chuoi_con, doi_tuong / cua_toi /
+    # nguong goi thang _neo) di qua nhanh KHONG KHOP cua _neo; dot bien o day phai lo bia o CA BA noi
+    ("bo_chuoi_con (moc mot cong: nhanh khong khop cua _neo)",
+     "    if not ms:\n        return None\n    nv = _doan_that(ms[0], cau_chuan, cau_bo_dau)",
+     "    if not ms:\n        return _Neo(g, ())\n    nv = _doan_that(ms[0], cau_chuan, cau_bo_dau)",
+     ("doi_tuong_bia", "cum_ky_bia", "cua_toi_bia")),
     ("T14 (moc S3 trong _doi_tuong)",
      "        nv = neo.nv if neo else None\n        # Toan so",
      '        nv = x.get("nguyen_van") if isinstance(x.get("nguyen_van"), str) else None\n        # Toan so',
@@ -278,7 +285,8 @@ def chay_probe(d):
 tmp = tempfile.mkdtemp(prefix="sun_b655s1t4_cu_")
 try:
     goc = chay_probe(BACKEND)
-    check("O ban goc tu choi doi_tuong / cum_ky bia", goc == {"doi_tuong_bia": False, "cum_ky_bia": False}, goc)
+    check("O ban goc tu choi doi_tuong / cum_ky / cua_toi bia",
+          goc == {"doi_tuong_bia": False, "cum_ky_bia": False, "cua_toi_bia": False}, goc)
     for ten, cu, moi, truong in DOT_CU:
         d = os.path.join(tmp, "c")
         if os.path.exists(d):
@@ -296,9 +304,7 @@ try:
         for t in truong:
             # dot bien cu (02cbba0) bo kiem chuoi con o MOI noi goi _la_chuoi_con, ke ca doi_tuong; moc moi phai giu
             # dung pham vi do, khong chi con mot nhanh
-            check("O %sdot bien cu '%s' tren ma moi van bo kiem chuoi con o %s" % (
-                "PHAI SUA " if ten.startswith("bo_chuoi_con") and t == "doi_tuong_bia" else "", ten, t),
-                r.get(t) is True, r)
+            check("O dot bien '%s' tren ma moi van bo kiem chuoi con o %s" % (ten, t), r.get(t) is True, r)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
