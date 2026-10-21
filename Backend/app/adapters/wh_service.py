@@ -89,6 +89,18 @@ def _safe_name(v: Any) -> str:
     return ""
 
 
+def _ten_doi_tac(sup: Any) -> str:
+    """B89 (eval 21/10): supplier MES that KHONG co khoa name, chi co englishName / nationalName
+    -> lay ten khac rong dau tien theo thu tu name, englishName, nationalName."""
+    if not isinstance(sup, dict):
+        return ""
+    for key in ("name", "englishName", "nationalName"):
+        ten = _safe_name(sup.get(key))
+        if ten:
+            return ten
+    return ""
+
+
 class WhService:
     def __init__(self) -> None:
         try:
@@ -200,7 +212,7 @@ class WhService:
                 "material": mat.get("code") or "",
                 "material_name": mat.get("name") or "",
                 "partner": sup.get("code") or "",
-                "partner_name": _safe_name(sup.get("name")),
+                "partner_name": _ten_doi_tac(sup),
                 "partner_type": _code_name((sup.get("type") or {})),
                 "plan_date": str(r.get("planDate") or ""),
                 "plan_qty": _so(r.get("planQty")),
@@ -221,7 +233,7 @@ class WhService:
                 "material": mat.get("code") or "",
                 "material_name": mat.get("name") or "",
                 "partner": sup.get("code") or "",
-                "partner_name": _safe_name(sup.get("name")),
+                "partner_name": _ten_doi_tac(sup),
                 "partner_type": _code_name((sup.get("type") or {})) or "?",
                 "plan_date": str(r.get("planDate") or ""),
                 "plan_qty": _so(r.get("planQty")),
