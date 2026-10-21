@@ -1770,11 +1770,52 @@ _KE_LAI_KO_RE = re.compile(r"라고\s*(?:\S{0,12}\s*){0,3}(?:했|하더라|하�
                            r"라는데|라네|랍니다|" + _KO_CHU + r"[^,.;:!?]{0,40}?(?:말씀|말로는|말에 따르면|원하|원해|요구|지시|얘기|이야기|"
                            r"했어|했다|했습니다|했대|하셨)")
 _LENH_KO_RE = re.compile(r"(?:설정|저장|적용|변경|지정|입력|바꿔|등록)\s*(?:하라고|해\s*줘|해\s*주세요|하세요|해라|하라)")
+# B83: cau MO DAU bang dong tu lenh gui Sun ("đặt / hãy đặt / set ... theo yeu cau cua sep / vi sep bao / boss said so")
+# = lenh cua chinh nguoi hoi, duoi trich dan chi la ly do -> luu. vi xet tren chuoi CON DAU: sau _chuan "đặt" (lenh) va
+# "đạt" (dat duoc) cung la "dat"; khong dau ("dat target ... theo sep") khong phan biet duoc -> giu chan (huong an toan).
+_LENH_DAU_VI_RE = re.compile(r"^[\s*_~.,!•-]*(?:(?:sun|em|anh|chị|bạn)\s+ơi\s*[,!:.]?\s*)?"
+                             r"(?:(?:hãy|nhớ|làm ơn|vui lòng|xin)\s+)?(?:(?:giúp|hộ|cho)\s+(?:tôi|mình|em|anh|tui)\s+)?"
+                             r"(?:hãy\s+)?(?:đặt|lưu|chọn|đổi|cập nhật|áp dụng|set)(?![^\W\d_])(?!\s*[:\-–—])")
+_LENH_DAU_EN_RE = re.compile(r"^[\s*_~.,!•-]*(?:(?:hey|hi)\s+)?(?:sun\s*[,!:]?\s*)?(?:(?:please|pls|kindly)\s+)?"
+                             r"(?:set|apply|save|change|update|configure|store)\b(?!\s*[:\-–—])")
+# kenh ke lai bo sung (B83): "per / as per the boss", "đồn là / tin đồn", "sếp chốt / quyết / chỉ thị", ko 그러더라 / "...90%래"
+_KE_LAI_PER_RE = re.compile(r"(?:^|[\s,;(])(?:as\s+)?per\s+(?:(?:my|our|the|his|her|their)\s+)?" + _CHU_EN_NGOAI + r"\b")
+_KE_LAI_DON_RE = re.compile(r"\b(?:don (?:la|rang)|tin don|loi don|(?:nguoi ta|ho|thien ha) don)\b")
+# vai cu the (sep / giam doc / anh Nam ...) + "(da) chot / quyet / chi thi / ra lenh / dat (ra)" = nguoi khac dat, nguoi hoi ke lai.
+# Chi vai + ten co danh xung (khong BAT KY tu): "Ok chốt target 90%", "target đặt 90%" la loi cua chinh nguoi hoi.
+_KE_LAI_VI2_RE = re.compile(r"\b(?:" + _VAI_VI + r"|(?:anh|chi|ong|ba|co)\s+(?!(?:oi|hay|giup|nho|cu|lam|se|da|vui|muon|can|phai|thu|co|duoc|nen|tu|cung|van|dang|"
+                            r"vua|moi|xin|lai|cho|ho|di|toi|minh|em|chi|dinh|tinh|gio|nay|ay|kia|thi|va|voi|de|ma|la|"
+                            r"luon|chac|hoi|nhe|nha|cu|that|qua)\b)[a-z]+)\s+(?:(?:da|vua|moi)\s+)?(?:chot|quyet|quyet dinh|chi thi|ra lenh|an dinh|dat)\b")
+# en: "the boss / my manager / he set (the) OEE target ..." (qua khu, chu the ngoai)
+_KE_LAI_EN2_RE = re.compile(r"\b" + _CHU_EN_NGOAI + r"\s+(?:(?:has|had|already|just)\s+)*(?:set|decided|fixed|chose|picked)\b")
+# 래 (rut gon 라고 해) dung ngay sau danh tu / so: "목표 90%래", "90이래"; loai tu thuong ket thuc bang 래
+# (미래 tuong lai, 원래, 그래, 저래, 요래, 노래, 아래 duoi, 오래, 거래 giao dich, 내래).
+_KE_LAI_KO2_RE = re.compile(r"그러(?:더라|던데|시더라|셨|더군)|그랬(?:어|대|다|습니다)|(?<![미원그저요노아오거내])래(?![가-힣])")
+
+
+def _lenh_dau_cau(cau: Any, c: str) -> bool:
+    raw = "".join(ch for ch in unicodedata.normalize("NFKC", str(cau or "")[:400]).lower()
+                  if unicodedata.category(ch) != "Cf")
+    return bool(_LENH_DAU_VI_RE.match(raw) or _LENH_DAU_EN_RE.match(c))
 
 
 def _la_loi_ke_lai(cau: Any, chuan: Any) -> bool:
     try:
         c = chuan(str(cau or "")[:400])
+        if _lenh_dau_cau(cau, c):
+            return False
+        if _KE_LAI_KO2_RE.search(c):
+            return _LENH_KO_RE.search(c) is None
+        if _KE_LAI_PER_RE.search(c):
+            return _CMD_EN_RE.search(c) is None
+        if _KE_LAI_DON_RE.search(c):
+            return True
+        m = _KE_LAI_VI2_RE.search(c)
+        if m:
+            return _LENH_RE.search(c[m.end():]) is None
+        m = _KE_LAI_EN2_RE.search(c)
+        if m:
+            return _LENH_EN_RE.search(c[m.end():]) is None
         if _KE_LAI_KO_RE.search(c):
             return _LENH_KO_RE.search(c) is None
         if _KE_LAI_NGHE_RE.search(c):
