@@ -1278,6 +1278,9 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 # Ra soat 20/10: 0 bo Python thuan dung ten container / cong / file khoa co dinh (container: sun_test_<hex>,
 # cong: bind 0, file tam: mkdtemp) — tim lai bang grep khi them bo.
 TUAN_TU = {
+    "tests/test_b65_7c3.py": "do thoi gian: ReDoS nguong giay",
+    "tests/test_b81_tester.py": "do thoi gian: ReDoS nguong giay",
+    "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
