@@ -81,5 +81,5 @@ goi = re.findall(r"context_manager\.recent_messages\(\s*([^)]*)\)", src)
 check("app.py co goi recent_messages", bool(goi), goi)
 check("moi loi goi trong app.py truyen user_id", goi and all(re.match(r"session_id,\s*user_id\b", g) for g in goi), goi)
 
-print("test_b88_quyen: %d DAT, %d HONG" % (len(DAT), len(HONG)))
+print("%s — %d loi / %d ca" % ("HONG" if HONG else "DAT", len(HONG), len(DAT) + len(HONG)))
 sys.exit(1 if HONG else 0)
