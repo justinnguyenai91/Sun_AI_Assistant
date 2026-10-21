@@ -48,7 +48,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import httpx
 
-from . import data_notes, mes_gateway, mes_token, phan_trang
+from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, la_loi_cau_hinh, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
@@ -344,9 +344,8 @@ class OeeService:
 
     async def _fetch_all(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
         # Token khac nhau = pham vi quyen khac nhau -> khong duoc dung chung cache.
-        import hashlib as _h
         _eff = token or _REQ_TOKEN.get()
-        _tok = _h.sha256((_eff or "").encode("utf-8")).hexdigest()[:12] if _eff else "-"
+        _tok = auth_plan.khoa_token(_eff)  # B62x: token so / dict / surrogate le -> "-", khong van
         key = (factory, path, json.dumps(params, sort_keys=True), _tok)
         now = time.time()
         hit = self._cache.get(key)
@@ -1215,8 +1214,12 @@ class OeeService:
 
     # ------------------------------------------------------------------ entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        _REQ_TOKEN.set(((plan.get("auth") or {}) or {}).get("mes_token")
-                       or ((plan.get("auth") or {}) or {}).get("token"))
+        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
+        # dich vu
+        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        if hong:
+            raise mes_token.TokenHong()
+        _REQ_TOKEN.set(tok)
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc

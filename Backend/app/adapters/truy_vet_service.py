@@ -282,7 +282,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     from app.dw import truy_vet as tv
     from app.planner.factory_registry import is_production
 
-    from . import dw_reader, mes_token
+    from . import auth_plan, dw_reader, mes_token
     from .supply_service import get_supply_service
 
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
@@ -307,8 +307,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                             "characters). Please retype the label / lot code." % tv.MA_DAI_TOI_DA, "ma_hong") from None
     vi_ma = ("lô '%s'" if ten == "lot_no" else "nhãn '%s'") % ma
 
-    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token"))
+    # B62x: mot cua lay token (auth / token kieu la -> None, khong van)
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)
     if not dw_reader.enabled():
         raise TruyVetVeDuongCu("Truy vết nhãn / lô cần kho dữ liệu, kho đang tắt.",
                                "Label / lot tracing needs the data warehouse, which is turned off.", "kho_tat")

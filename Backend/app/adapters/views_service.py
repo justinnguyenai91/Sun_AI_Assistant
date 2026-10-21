@@ -317,8 +317,13 @@ class ViewsService:
 
     # ----------------------------------------------------------------- entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        auth = plan.get("auth") or {}
-        _sup._REQ_TOKEN.set(auth.get("mes_token") or auth.get("token"))
+        from app.adapters import auth_plan, mes_token
+        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
+        # dich vu
+        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        if hong:
+            raise mes_token.TokenHong()
+        _sup._REQ_TOKEN.set(tok)
         f = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc

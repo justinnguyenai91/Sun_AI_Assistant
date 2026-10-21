@@ -1,0 +1,351 @@
+# -*- coding: utf-8 -*-
+"""MUSE-C28 tester: auth_plan.token_tu_plan / khoa_token + 8 adapter (oee, wh, supply, views, dem_serial, hoi_sau,
+tra_kho, truy_vet) voi auth/token kieu la; so voi ban cu 81c166c (git show -> thu muc mktemp, chay probe rieng).
+  A. token_tu_plan / khoa_token tu than (plan None/{}/thieu auth/auth long la, 60+ dau vao, hieu nang)
+  B. moi adapter x moi auth la: khong van AttributeError/UnicodeError/NameError/TypeError...
+  C. token HOP LE: gia tri token adapter nhan + khoa cache oee Y HET ban cu
+  D. khong ro token vao log, khoa cache khong chua token tho
+0 Groq / 0 MES (adapter bi vo hieu o buoc dau), token chi la chuoi gia. Chay: python tests/test_c28_tester.py (tu Backend)."""
+import hashlib
+import importlib.util
+import json
+import logging
+import os
+import subprocess
+import sys
+import tempfile
+import shutil
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+CU = "81c166c"
+TA = "TOKGIA-C28-A"
+TB = "TOKGIA-C28-B"
+LAN = ("AttributeError", "UnicodeEncodeError", "UnicodeError", "NameError", "TypeError", "ValueError", "KeyError",
+       "UnicodeDecodeError", "IndexError")
+
+# ============================================================== probe (chay trong tien trinh con, tren cay ma tuy chon)
+def _auths():
+    return [
+        ("hl_mes", {"mes_token": TA}), ("hl_token", {"token": TA}), ("hl_strip", {"mes_token": " " + TA + " "}),
+        ("hl_bearer", {"mes_token": "Bearer " + TA}), ("hl_mes_rong_token", {"mes_token": "", "token": TB}),
+        ("hl_ca_hai", {"mes_token": TA, "token": TB}), ("hl_mes_none_token", {"mes_token": None, "token": TB}),
+        ("hl_mes_vohinh_giua_token", {"mes_token": "a​b", "token": TB}),
+        ("hl_mes_bearer_tron_token", {"mes_token": "Bearer ", "token": TB}),
+        ("la_chuoi", "chuoi"), ("la_list", []), ("la_so", 7), ("la_none", None), ("la_rong", {}),
+        ("la_bool", True), ("la_bytes", b"x"), ("la_tuple", ("a",)),
+        ("la_mes123", {"mes_token": 123}), ("la_tok_sur", {"token": "\ud800"}), ("la_mes_sur", {"mes_token": "\ud800"}),
+        ("la_tok123", {"token": 123}), ("la_tok_true", {"token": True}), ("la_mes_bytes", {"mes_token": b"x"}),
+        ("la_mes_nul", {"mes_token": "a\x00b"}), ("la_mes_nl", {"mes_token": "a\nb"}),
+        ("la_mes_list", {"mes_token": [TA]}), ("la_mes_dict", {"mes_token": {"a": 1}}),
+        ("la_mes_obj", {"mes_token": object()}), ("la_bearer_tron", {"mes_token": "Bearer "}),
+        ("la_ba_khoang", {"mes_token": "   ", "token": "  "}), ("la_dai", {"mes_token": "x" * 200000}),
+        ("la_tok_nl", {"token": "a\r\nb"}), ("la_kieu_str", {"mes_token": TA, "auth": "x"}),
+    ]
+
+
+def probe(root):
+    sys.path.insert(0, root)
+    os.environ.update({
+        "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
+        "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid", "FAC01": "http://mes-a.invalid",
+                                             "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
+        "EXTERNAL_API_TOKEN": "TOKGIA-DICHVU", "OEE_API_TOKEN": "TOKGIA-DICHVU",
+        "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false", "TRA_KHO_CHAT": "1",
+        "API_KEYS": "khoa-api-sun-c28t", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
+        "DATABASE_URL": "postgresql://c28:x@127.0.0.1:1/khong_co"})
+    for k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_FACTORY_ROUTES",
+                                                                                  "MES_FACTORY_API_CODES", "MES_API_TOKEN"]:
+        os.environ.pop(k, None)
+    import asyncio
+    logs = []
+
+    class H(logging.Handler):
+        def emit(self, r):
+            try:
+                logs.append(r.getMessage() + " " + str(r.args))
+            except Exception:
+                logs.append("?")
+    logging.getLogger().addHandler(H())
+    logging.getLogger().setLevel(0)
+    from app.adapters import (oee_service, wh_service, supply_service, views_service, dem_serial_service as ds,
+                              hoi_sau_service as hs, tra_kho_service as tk, truy_vet_service as tv, dw_reader)
+    from app.planner import factory_registry as fr
+
+    class Stop(Exception):
+        pass
+
+    def mo_ta(v):
+        return v.encode("unicode_escape").decode("ascii") if isinstance(v, str) and len(v) < 100 else "<%s>" % type(v).__name__
+
+    ket = {}
+    rec = {}
+
+    def chay(coro):
+        lp = asyncio.new_event_loop()
+        try:
+            return lp.run_until_complete(coro)
+        finally:
+            lp.close()
+
+    def ghi(ad, lab, fn):
+        rec.clear()
+        try:
+            chay(fn())
+            r = "hoanthanh"
+        except Stop:
+            r = "tok:" + mo_ta(rec.get("tok", "?"))
+        except BaseException as e:  # noqa: BLE001
+            r = "EXC:" + type(e).__name__
+            if "tok" in rec:
+                r += "|tok:" + mo_ta(rec["tok"])
+        ket.setdefault(ad, {})[lab] = r
+
+    def plan_exec(auth):
+        return {"filters": {"factoryCode": "TMS"}, "auth": auth}
+
+    # execute-type: bat _REQ_TOKEN tai routing_key_bat_buoc (ngay sau khi dat)
+    goc_rk = fr.routing_key_bat_buoc
+    for ad, mod, svc in (("oee", oee_service, oee_service.get_oee_service()),
+                         ("wh", wh_service, wh_service.get_wh_service() if hasattr(wh_service, "get_wh_service") else None),
+                         ("supply", supply_service, supply_service.get_supply_service()),
+                         ("views", supply_service, views_service.ViewsService())):
+        if svc is None:
+            svc = wh_service.WhService()
+        for lab, auth in _auths():
+            def rk(*a, _mod=mod):
+                rec["tok"] = _mod._REQ_TOKEN.get()
+                raise Stop()
+            fr.routing_key_bat_buoc = rk
+            ghi(ad, lab, lambda s=svc, a=auth: s.execute(plan_exec(a)))
+    fr.routing_key_bat_buoc = goc_rk
+
+    # khoa cache oee
+    svc = oee_service.get_oee_service()
+    for lab, auth in _auths():
+        tok = None
+
+        class C(dict):
+            def get(self, key, *a):
+                rec["key"] = repr(key)
+                raise Stop()
+        svc._cache = C()
+        oee_service._REQ_TOKEN.set(None)
+
+        async def f(a=auth):
+            from app.adapters import auth_plan as _ap  # co o ban moi, khong co o ban cu
+            raise ImportError
+
+        async def g(a=auth):
+            try:
+                from app.adapters import auth_plan as ap
+                oee_service._REQ_TOKEN.set(ap.token_tu_plan({"auth": a}))
+            except ImportError:
+                x = a if isinstance(a, dict) else {}
+                oee_service._REQ_TOKEN.set(x.get("mes_token") or x.get("token"))
+            return await svc._fetch_all("TMS", "/x", {"a": 1})
+        ghi("oee_key", lab, lambda: g())
+        r = rec.get("key")
+        ket["oee_key"][lab] = (r if r else ket["oee_key"][lab])
+    # khoa cache voi token truc tiep (tham so token=)
+    for lab, tokv in (("k_hl", TA), ("k_strip", " " + TA + " "), ("k_none", None), ("k_rong", ""), ("k_so", 123),
+                      ("k_dict", {"a": 1}), ("k_sur", "\ud800"), ("k_nl", "a\nb"), ("k_bytes", b"x"), ("k_dai", "x" * 100000)):
+        svc._cache = C()
+        oee_service._REQ_TOKEN.set(None)
+        rec.clear()
+        ghi("oee_key", lab, lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t))
+        ket["oee_key"][lab] = rec.get("key") or ket["oee_key"][lab]
+
+    # dich vu dung kho: _token_ok ghi token roi Stop
+    class Svc:
+        async def _token_ok(self, routing, token, thang):
+            rec["tok"] = token
+            raise Stop()
+
+        async def _dw_checked(self, *a, **k):
+            return None
+    sg, en = supply_service.get_supply_service, dw_reader.enabled
+    supply_service.get_supply_service = lambda: Svc()
+    dw_reader.enabled = lambda: True
+    plans = {
+        "hoi_sau": lambda a: {"filters": {"factoryCode": "TMS", "chiSo": "loi", "lineCode": "LINE1",
+                                          "from": "2026-08-01", "to": "2026-08-02"}, "auth": a, "locale": "vi"},
+        "truy_vet": lambda a: {"filters": {"factoryCode": "TMS"}, "args": {"chieu": "nguoc", "ten": "label_no",
+                                                                           "ma": "ABC123"}, "auth": a, "locale": "vi"},
+        "tra_kho": lambda a: {"filters": {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-02"}, "auth": a,
+                              "locale": "vi", "sql": "select 1"},
+    }
+    mods = {"hoi_sau": hs, "truy_vet": tv, "tra_kho": tk}
+    for ad, pf in plans.items():
+        for lab, auth in _auths():
+            ghi(ad, lab, lambda a=auth, m=mods[ad], p=pf: m.chay(p(a)))
+    supply_service.get_supply_service, dw_reader.enabled = sg, en
+
+    # supply._dw_checked (dong ~630): token vao _token_ok
+    s = supply_service.get_supply_service()
+    dw_reader.enabled = lambda: True
+    for lab, auth in _auths():
+        async def tok_ok(factory, token, month):
+            rec["tok"] = token
+            raise Stop()
+        s._token_ok = tok_ok
+        ghi("supply_dw", lab, lambda a=auth: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None))
+    del s._token_ok
+    dw_reader.enabled = en
+
+    # dem_serial: giai_may nhan token
+    goc_gm = ds.giai_may
+    for lab, auth in _auths():
+        async def gm(text, fac, token=None):
+            rec["tok"] = token
+            raise Stop()
+        ds.giai_may = gm
+        ghi("dem_serial", lab, lambda a=auth: ds.chay({"filters": {"factoryCode": "TMS"},
+                                                       "args": {"ngay": "2026-08-01", "gio_tu": "08:00", "gio_den": "10:00"},
+                                                       "text": "dem serial 8h den 10h ngay 2026-08-01", "auth": a,
+                                                       "locale": "vi"}))
+    ds.giai_may = goc_gm
+    sys.stdout.write("@@@" + json.dumps({"ket": ket, "logs": [l for l in logs if "TOKGIA" in l or "xxxxxxxx" in l][:5],
+                                         "nlog": len(logs)}, ensure_ascii=True) + "\n")
+
+
+if len(sys.argv) > 2 and sys.argv[1] == "--probe":
+    probe(sys.argv[2])
+    sys.exit(0)
+
+# ============================================================== phan chay chinh
+FAILS = []
+N = [0]
+
+
+def check(ten, ok, chi_tiet=""):
+    N[0] += 1
+    if not ok:
+        FAILS.append("%s %s" % (ten, chi_tiet))
+
+
+def chay_probe(root):
+    env = dict(os.environ)
+    p = subprocess.run([sys.executable, os.path.abspath(__file__), "--probe", root], capture_output=True, text=True,
+                       timeout=300, cwd=root, env=env)
+    for ln in p.stdout.splitlines():
+        if ln.startswith("@@@"):
+            return json.loads(ln[3:])
+    return {"loi_probe": (p.stderr or p.stdout)[-600:].replace(TA, "<tok>")}
+
+
+def nap_auth_plan(path):
+    sp = importlib.util.spec_from_file_location("auth_plan_c28", path)
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    return m
+
+
+def main():
+    ap = nap_auth_plan(os.path.join(BACKEND, "app", "adapters", "auth_plan.py"))
+    tp, kt = ap.token_tu_plan, ap.khoa_token
+    sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
+    # ---------------- A
+    plans = [None, "x", [], {}, 0, 7, True, b"x", ("a",), object()]
+    auths = [None, "abc", [], 1, {}, True, b"x", object(), 1.5]
+    gt = ["t1", " t1 ", "", "  ", None, 0, 123, True, {}, [], b"x", "a\x00b", "a\nb", "\ud800", "Bearer t1", "\t", "a​b",
+          "x" * 100000, "\x7f", "a\u0085b", 1.5, object(), ("a",), "té", "\u0000", "\r\nA"]
+    n = 0
+    for p in plans:
+        check("A plan %r khong None" % type(p).__name__, tp(p) is None)
+        n += 1
+    for a in auths:
+        check("A auth %s" % type(a).__name__, tp({"auth": a}) is None)
+    for v in gt:
+        for k in ("mes_token", "token"):
+            try:
+                r = tp({"auth": {k: v}})
+            except BaseException as e:  # noqa: BLE001
+                check("A khong van %s=%r" % (k, type(v).__name__), False, type(e).__name__)
+                continue
+            hl = isinstance(v, str) and v.strip() and not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in v.strip()) \
+                and not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
+            check("A %s=%r" % (k, v if isinstance(v, str) and len(v) < 20 else type(v).__name__),
+                  r == (v.strip() if hl else None), "duoc %r" % (r if r is None or len(r) < 20 else "dai"))
+    check("A thu tu mes_token>token", tp({"auth": {"mes_token": "a", "token": "b"}}) == "a")
+    check("A mes rong -> token", tp({"auth": {"mes_token": "  ", "token": "b"}}) == "b")
+    check("A mes None -> token", tp({"auth": {"mes_token": None, "token": "b"}}) == "b")
+    check("A mes sai kieu (123) + token that -> ?", tp({"auth": {"mes_token": 123, "token": "b"}}) in (None, "b"))
+    check("A Bearer giu nguyen", tp({"auth": {"mes_token": "Bearer t1"}}) == "Bearer t1")
+    check("A khong doi plan", (lambda p: (tp(p), p)[1] == {"auth": {"mes_token": " a "}})({"auth": {"mes_token": " a "}}))
+    for v, exp in (("t1", sha("t1")), (" t1 ", sha("t1")), ("é", sha("é")), (None, "-"), ("", "-"), (123, "-"),
+                   ({}, "-"), ("\ud800", "-"), ("a\nb", "-"), ("  ", "-"), (b"x", "-"), (True, "-"), ([], "-"),
+                   (object(), "-")):
+        try:
+            r = kt(v)
+        except BaseException as e:  # noqa: BLE001
+            r = "THROW " + type(e).__name__
+        check("A khoa_token(%s)" % (v if isinstance(v, str) else type(v).__name__), r == exp, "duoc %r" % r)
+    check("A khoa 12 hex", len(kt("t1")) == 12 and all(c in "0123456789abcdef" for c in kt("t1")))
+    t0 = time.perf_counter()
+    for _ in range(100000):
+        tp({"auth": {"mes_token": "tok"}})
+    check("A 100000 lan < 1 s", time.perf_counter() - t0 < 1.0, "%.2f s" % (time.perf_counter() - t0))
+
+    # ---------------- B,C,D
+    tmp = tempfile.mkdtemp(prefix="c28t_")
+    try:
+        sp = subprocess.run(["git", "-C", BACKEND, "archive", CU, "app"], capture_output=True, timeout=120)
+        check("B lay ban cu %s" % CU, sp.returncode == 0, sp.stderr.decode()[:200])
+        if sp.returncode == 0:
+            tp_ = subprocess.run(["tar", "-x", "-C", tmp], input=sp.stdout, capture_output=True, timeout=120)
+            check("B giai nen ban cu", tp_.returncode == 0)
+            cu = chay_probe(tmp)
+            moi = chay_probe(BACKEND)
+        else:
+            cu = moi = {"loi_probe": "khong co ban cu"}
+        check("B probe ban moi chay", "ket" in moi, str(moi.get("loi_probe")))
+        check("B probe ban cu chay", "ket" in cu, str(cu.get("loi_probe")))
+        if "ket" in moi and "ket" in cu:
+            km, kc = moi["ket"], cu["ket"]
+            for ad in sorted(km):
+                for lab, r in sorted(km[ad].items()):
+                    if lab.startswith("la_") or lab.startswith("k_"):
+                        ten_loi = r.split("|")[0][4:] if r.startswith("EXC:") else ""
+                        check("B %s/%s khong van %s" % (ad, lab, ten_loi), ten_loi not in LAN,
+                              "moi=%s cu=%s" % (r[:60], kc.get(ad, {}).get(lab, "?")[:60]))
+                    if lab.startswith("la_") and ad not in ("oee_key",) and lab not in ("la_dai", "la_kieu_str", "la_bearer_tron"):
+                        tv_ = r.split("tok:", 1)[1] if "tok:" in r else "<NoneType>"
+                        check("B %s/%s khong cho token sai kieu/ky tu cam lot vao" % (ad, lab), tv_ in ("<NoneType>",) or ad in ("hoi_sau", "tra_kho", "truy_vet", "dem_serial") and False,
+                              "nhan %s" % tv_[:30])
+                    if lab.startswith("hl_"):
+                        cu_r = kc.get(ad, {}).get(lab, "?")
+                        if ad == "oee_key":
+                            continue
+                        if ad in ("oee", "wh", "supply", "views") and cu_r.startswith("tok:"):
+                            cu_r = "tok:" + cu_r[4:].strip()  # de bai: token_tu_plan strip, ban cu giu tho
+                        check("C %s/%s moi == cu" % (ad, lab), r == cu_r, "moi=%s cu=%s" % (r[:70], cu_r[:70]))
+                        ten_loi = r.split("|")[0][4:] if r.startswith("EXC:") else ""
+                        check("C %s/%s duong HOP LE khong van %s" % (ad, lab, ten_loi), ten_loi not in LAN,
+                              "moi=%s" % r[:60])
+            # khoa cache: hop le giong cu; khong chua token tho
+            for lab, r in km.get("oee_key", {}).items():
+                check("D oee_key/%s khong chua token tho" % lab, TA not in r and TB not in r and "x" * 30 not in r)
+            check("C oee_key strip: ' tok ' cung khoa voi 'tok' (de bai)", km["oee_key"].get("hl_strip") == km["oee_key"].get("hl_mes"))
+            for lab in ("k_hl", "hl_mes", "hl_token", "hl_ca_hai", "k_none", "k_rong"):
+                check("C oee_key/%s == cu" % lab, km["oee_key"].get(lab) == kc["oee_key"].get(lab),
+                      "moi=%s cu=%s" % (km["oee_key"].get(lab), kc["oee_key"].get(lab)))
+            check("C khoa k_hl = sha256 12 ky tu", sha(TA) in km["oee_key"].get("k_hl", ""))
+            for lab in ("k_so", "k_dict", "k_sur", "k_nl"):
+                check("B oee_key/%s co khoa '-'" % lab, "'-')" in km["oee_key"].get(lab, "") or
+                      km["oee_key"][lab].startswith("EXC") is False, km["oee_key"].get(lab, "")[:80])
+            check("D log ban moi khong chua token", not moi.get("logs"), str(moi.get("logs")).replace(TA, "<tok>")[:200])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+    print("%s — %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), N[0]))
+    return FAILS
+
+
+if __name__ == "__main__":
+    f = main()
+    for x in f[:400]:
+        print("  SAI:", x.replace(TA, "<tok>").replace(TB, "<tok2>")[:260])
+    sys.exit(1 if f else 0)

@@ -470,12 +470,11 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
     from app.planner.factory_registry import api_code
 
-    from . import mes_token
+    from . import auth_plan, mes_token
     from .oee_service import SCAN_PATH, get_oee_service
 
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
-    auth = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}
     locale, text = plan.get("locale"), plan.get("text") or ""
     routing = str(f.get("factoryCode") or "").strip().upper()
     if not routing:
@@ -489,7 +488,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise KhongThay("Khung giờ %s–%s ngày %s chưa tới nên chưa có dữ liệu." % (gio_tu, gio_den, ngay.strftime("%d/%m/%Y")),
                         "The window %s-%s on %s has not started yet, so there is no data." % (gio_tu, gio_den, ngay.isoformat()),
                         "%s %s~%s 시간대는 아직 시작되지 않아 데이터가 없습니다." % (ngay.isoformat(), gio_tu, gio_den), "tuong_lai")
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or None
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)  # B62x: mot cua lay token
     may = await giai_may(text, routing, token)
     fac_api = api_code(routing)
     svc = get_oee_service()
