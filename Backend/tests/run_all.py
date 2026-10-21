@@ -1209,6 +1209,11 @@ UNIT = [
     ("B65-5 schema tester 2 (S1t ae16ce2) — nghĩa trên cả câu: ca 12h, 주간/교대, top + thấp nhất, ngưỡng (mức, nhóm "
      "nghìn, 2k, -5), mã gạch dài / dd-mm-yyyy",
      ["tests/test_b65_5_schema_tester2.py"], ""),
+    # ~20 s, tester S1t lan 3 (BAI 40 SUA 2 @ 170dd61): nghia ca cau, sap_xep_khong, cua_toi khong dau, bien + 18 dot
+    # bien trong mkdtemp; LLM gia, khong Groq / MES / DB
+    ("B65-5 schema tester 3 (S1t3) — nv ngắn không đi vòng nghĩa cả câu: ngưỡng cắt cụt số (2 nghìn, 1 500, 80.000, "
+     "line 2), at least / most recent / 높은순, cua_toi không dấu (anh minh, ca toi, line cua toi tuan toi)",
+     ["tests/test_b65_5_schema_tester3.py"], ""),
     # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
     ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
      "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
