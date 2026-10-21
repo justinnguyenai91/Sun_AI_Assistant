@@ -1193,6 +1193,10 @@ UNIT = [
     # ~2 s, offline: B81 v2 tester — bien the 4 lop, lenh that, ReDoS 30000, lop 6
     ("B81 v2 tester — biến thể kể lại, lệnh thật, ReDoS, ngưỡng giả định",
      ["tests/test_b81v2_tester.py"], ""),
+    # ~3 s, offline: B83 — ke lai con lot (per / đồn / sep chot-dat / 그러더라 / ...래 / boss set) khong luu; lenh dau cau
+    # gui Sun co duoi trich dan van luu; dot bien tung lop
+    ("Ngưỡng giả định: kể lại theo lớp + lệnh đầu câu có đuôi trích dẫn vẫn lưu (B83)",
+     ["tests/test_b83.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
@@ -1281,6 +1285,7 @@ TUAN_TU = {
     "tests/test_b65_7c3.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
+    "tests/test_b83.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",

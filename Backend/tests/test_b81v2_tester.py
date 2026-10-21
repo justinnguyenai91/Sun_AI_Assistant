@@ -77,13 +77,12 @@ for c in gia_dinh:
 src_app = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
 check("app luu nguong 'dat' qua update_context", '"nguong_gia_dinh": _gd_moi' in src_app)
 
-# 5. GHI CHU (khong tinh loi): ke lai con lot / lenh that bi chan — NEN SUA SAU
+# 5. B83: cac GHI CHU cu (ke lai con lot / lenh that bi chan) thanh ca kiem
 for c in ["per the boss, OEE target 90%", "đồn là target OEE 90%", "그러더라 OEE 목표 90%", "팀장님이 OEE 목표 90%래", "sếp chốt target OEE 90%"]:
-    if luu(c):
-        print("GHI CHU lot luoi (ke lai van luu):", c)
-for c in ["Hãy đặt target OEE 90% theo yêu cầu của sếp", "đặt target OEE 90% như sếp nói", "set OEE target 90%, boss said so"]:
-    if not luu(c):
-        print("GHI CHU lenh that bi chan (khong luu):", c)
+    check("B83 ke lai %r khong luu" % c, not luu(c))
+for c in ["Hãy đặt target OEE 90% theo yêu cầu của sếp", "đặt target OEE 90% như sếp nói", "set OEE target 90%, boss said so",
+          "đặt ngưỡng OEE 90% vì sếp bảo"]:
+    check("B83 lenh dau cau %r van luu" % c, luu(c))
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)
