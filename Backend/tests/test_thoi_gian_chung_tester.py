@@ -246,7 +246,12 @@ def _b64_5c_doi_co_chu_dich(a, b):
     # B64-5c vong 3: "3/9/2026 - 20/9/2026" khong "tu" — cu chi lay ngay dau (day_full); "nam 2026 quy 3 den
     # quy 4" — cu ra ca nam / mot quy
     if k == "date_range" and re.fullmatch(r"\d{1,2}/\d{1,2}/\d{4}\s*\S{1,3}\s*\d{1,2}/\d{1,2}/\d{4}", t):
-        return a is None or (a["key"] == "day_full" and a["from"] == a["to"] == b["from"])
+        # S1 21/10 (lo ra khi test_b87 them cau co HAI ky "Thang 9/2026 ...; ky 01/10/2026 – 07/10/2026"): chinh
+        # 7587483 (vong 3 nay) them mau khoang D/M/Y, mau nay dung truoc month_year trong YAML nen cau co ca hai
+        # thi moi lay khoang, cu lay thang (bisect 335e823 -> 7587483). Co chu dich cua vong 3, khong phai hoi quy;
+        # cau nhieu ky thuoc khung tang 1 (B102), find() chi tra mot ky.
+        return a is None or (a["key"] == "day_full" and a["from"] == a["to"] == b["from"]) or (
+            a["key"] == "month_year" and a["text"] not in b["text"])
     # vong 4 (reviewer): moi dang khoang quy co nam ("Q3 den Q4 nam 2026", "Q3 2025 den Q4 2026") — cu mot quy / ca nam
     # vong 5: them dang Han "2026년 3분기 ~ 4분기" (cu chi ra 3분기) — dung hai dau 분기
     if k == "month_span" and (len(re.findall(r"(?:qu[yý]|(?<![a-z0-9])q)\s*(?:[1-4]|iv|i{1,3})\b", t, re.I)) == 2
