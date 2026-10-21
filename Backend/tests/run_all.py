@@ -683,6 +683,8 @@ UNIT = [
      ["tests/test_b89_ten_doi_tac_muse.py"], ""),
     ("Kho: tester B89 — tên kiểu lạ/strip/vi-ko, nhiều tên cùng mã, không cột khi không gom partner, 600 bộ so bản 727b16a",
      ["tests/test_b89l_tester.py"], ""),
+    ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
+     ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
      ["tests/test_b09c2b1_pha.py"], ""),
     ("Nhập/xuất/tồn — ca phá độc lập B09c2b3 (nxt đứng riêng, ontology trên câu eval, trùng mã, Infinity, NFC, auth)",
