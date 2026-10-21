@@ -121,7 +121,10 @@ try:
     muts = {
      # B65-5 sua tester: _la_chuoi_con tra doan that theo vi tri khop -> moc dot bien theo ma moi (y nghia giu: bo kiem chuoi con)
      # BAI 40 SUA 3: _la_chuoi_con doc doan that tu _neo (neo nv vao cau goc) -> moc theo ma moi (y nghia giu)
-     "bo_chuoi_con": ("    neo = _neo(gia_tri, cau_chuan, cau_bo_dau)\n    return neo.nv if neo else None", "    return gia_tri.strip() if isinstance(gia_tri, str) else None"),
+     # BAI 40 SUA 4 (S1 23:50 21/10): moc dat o nhanh KHONG KHOP cua _neo (cong neo dung chung) -> dot bien bo kiem
+     # chuoi con o moi noi: cum_ky (_la_chuoi_con), doi_tuong va cua_toi (_neo truc tiep)
+     "bo_chuoi_con": ("    if not ms:\n        return None\n    nv = _doan_that(ms[0], cau_chuan, cau_bo_dau)",
+                      "    if not ms:\n        return _Neo(g, ())\n    nv = _doan_that(ms[0], cau_chuan, cau_bo_dau)"),
      "bo_loc_ontology": ("k = thap.get(x.strip().lower())", "k = x.strip()"),
      "nhan_so_args": ("top = _co_so(v.get(\"top\"), so_cau)", "top = _cs.so(v.get(\"top\"))"),
      "muc_tieu": ("_co_so(spec[\"muc_tieu\"], so_cau) is None", "False"),
@@ -140,7 +143,15 @@ try:
         kk = ns["kiem_yeu_cau"]
         bat = False
         if name == "bo_chuoi_con":
-            bat = "cum_ky_nguyen_van" in kk(base(cum_ky_nguyen_van="thang truoc"), "san luong thang nay")
+            kh = ns["kiem_khung"]
+            dt_bia = kh({"kind": "data", "tool": "truy_vet", "args": {},
+                         "khung": {"loai_cau": "data", "doi_tuong": [{"loai": "line", "nguyen_van": "line bịa"}]}},
+                        "sản lượng line 3", {}) or {}
+            ct_bia = kh({"kind": "data", "tool": "san_luong", "args": {},
+                         "khung": {"loai_cau": "data", "doi_tuong": [{"loai": "cua_toi", "nguyen_van": "line của tôi"}]}},
+                        "sản lượng line 3", {}) or {}
+            bat = ("cum_ky_nguyen_van" in kk(base(cum_ky_nguyen_van="thang truoc"), "san luong thang nay")
+                   and bool(dt_bia.get("doi_tuong")) and bool(ct_bia.get("doi_tuong")))
         elif name == "bo_loc_ontology":
             bat = "../etc" in (kk(base(chi_so=["../etc"]), "x") or {}).get("chi_so", [])
         elif name == "nhan_so_args":

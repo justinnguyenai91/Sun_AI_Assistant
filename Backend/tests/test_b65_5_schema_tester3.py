@@ -333,9 +333,11 @@ DOT_BIEN = [
     ("tra lai '교대'", ONT, 'tu_ca: [ca, shift, "조"]', 'tu_ca: [ca, shift, "조", "교대"]'),
     ("tu_dem rong", ONT, "    tu_dem: [mức,", "    tu_dem: []\n    tu_dem_x: [mức,"),
     ("don_vi_nhan rong", ONT, "    don_vi_nhan: [k,", "    don_vi_nhan: []\n    don_vi_nhan_x: [k,"),
-    ("bo kiem dau am", HC, 'if n[:m.start()].endswith(("-", "−")):', "if False:"),
+    # BAI 40 SUA 4 (S3): moc theo ma moi, y nghia dot bien giu nguyen
+    ("bo kiem dau am", HC, "if _GACH_TRUOC.search(n, max(0, m.start() - _CUA_SO), m.start()):", "if False:"),
     ("bo luoi _CUM_DON", HC, "        cum = list(_CUM_DON.finditer(n))", "        pass"),
-    ("_RANH_MA rong", HC, '_RANH_MA = frozenset("–—/:")', '_RANH_MA = frozenset("")'),
+    # BAI 40 SUA 4 (S3): moc theo ma moi, y nghia dot bien giu nguyen
+    ("_RANH_MA rong", HC, '_RANH_MA = frozenset(_DAU_RANH_MA)', '_RANH_MA = frozenset("")'),
     ("bo strptime dd-mm-yyyy", HC, 'datetime.strptime(nv, "%d-%m-%Y")', 'datetime.strptime(nv, "%d-%m-%Y#")'),
 ]
 GOC = set(DAT_TEN)

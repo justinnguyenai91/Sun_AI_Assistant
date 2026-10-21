@@ -1530,6 +1530,8 @@ TUAN_TU = {
     "tests/test_b66_dem_muse.py": "do thoi gian: 100k dong < 1 s, ReDoS < 0,1 s",
     "tests/test_b70a_tester3.py": "do thoi gian: ReDoS < 0,5 s",
     "tests/test_tang1_ss.py": "do thoi gian: do so bo chong nhau bang ngu 1-2 s",
+    "tests/test_b65_5_schema.py": "do thoi gian: cau 60k ky tu < 0,5 s (BAI 40 SUA 4)",
+    "tests/test_b65_5_schema_tester4.py": "do thoi gian: cau 60k ky tu < 2 s",
 }
 
 

@@ -362,6 +362,75 @@ for nv, cau in (("24100", "lô 24100 - 00012"), ("00012", "lô 24100 - 00012"), 
 check("U7 '24100' tron cum, lap hai lan -> giu", len(dt([{"nguyen_van": "24100", "loai": "lo"}],
                                                         "lô 24100 đi đâu, lô 24100 nữa")) == 1)
 
+# ================================================================ V. BAI 40 SUA 4 (tester4 d193451)
+# C: MOT luat tu so sanh, xet tai vi tri tung cum tren cau — nv co hai cum canh tu so sanh (trong hay ngoai nv) -> bo
+for cau, nv in (("OEE dưới 80% hoặc trên 95%", "80% hoặc trên 95%"), ("line 2 dưới 80%, line 3 dưới 70%", "80%, line 3 dưới 70%"),
+                ("OEE 80% 미만 또는 95% 초과", "80% 미만 또는 95%"), ("OEE 80 90", "80 90"), ("dưới 80 90", "80 90")):
+    check("V1 %r nv %r -> bo" % (cau, nv), gtn(cau, nv) == [], gtn(cau, nv))
+for cau, nv, v in (("dưới 80% line 2", "80% line 2", 80.0), ("OEE 80% 미만 또는 95% 초과", "80% 미만", 80.0),
+                   ("OEE dưới 80% hoặc trên 95%", "trên 95%", 95.0)):
+    check("V2 %r nv %r -> %s" % (cau, nv, v), gtn(cau, nv) == [v], gtn(cau, nv))
+# L: nv lap, cac vi tri khac don vi (80 / 80%) -> bo; cung don vi -> giu
+check("V3 'dưới 80' khop 'dưới 80' va 'dưới 80%' -> bo", gtn("dưới 80 line 1 rồi dưới 80% line 2", "dưới 80") == [],
+      gtn("dưới 80 line 1 rồi dưới 80% line 2", "dưới 80"))
+check("V3b 'dưới 80%' lap hai lan -> 80", gtn("dưới 80% line 1 rồi dưới 80% line 2", "dưới 80%") == [80.0],
+      gtn("dưới 80% line 1 rồi dưới 80% line 2", "dưới 80%"))
+# H: "tr" / "tr." = triệu (S1 chot)
+for cau, nv in (("dưới 2.5 tr cái", "dưới 2.5"), ("dưới 2,5tr", "dưới 2,5"), ("dưới 3 tr. cái", "dưới 3")):
+    check("V4 %r nv %r -> bo (don vi nhan)" % (cau, nv), gtn(cau, nv) == [], gtn(cau, nv))
+check("V4b 'trên 3 trạm' khong la don vi -> 3", gtn("báo khi trên 3 trạm dừng", "trên 3") == [3.0],
+      gtn("báo khi trên 3 trạm dừng", "trên 3"))
+# Dau ngan cach: mot dinh nghia (_GACH / _RANH_MA) cho ma va nguong
+for cau, nv in (("dưới 80 90", "dưới 80"), ("OEE 80 90 미만", "90 미만"), ("dưới 80% 90%", "dưới 80%")):
+    check("V1b %r nv %r: cum canh sat cum so khac -> mo ho -> bo" % (cau, nv), gtn(cau, nv) == [], gtn(cau, nv))
+check("V1c 'line 2 dưới 80%' (2 khong sat 80) -> 80", gtn("line 2 dưới 80%", "line 2 dưới 80%") == [80.0],
+      gtn("line 2 dưới 80%", "line 2 dưới 80%"))
+check("V5 'OEE: 80%' (':' khong la dau am) -> 80", gtn("OEE: 80%", "80%") == [80.0], gtn("OEE: 80%", "80%"))
+for nv, cau in (("24100", "lô 24100−00012"), ("24100", "lô 24100 − 00012")):
+    check("V6 manh %r trong %r (dau tru unicode) -> bo" % (nv, cau), dt([{"nguyen_van": nv, "loai": "lo"}], cau) == [],
+          dt([{"nguyen_van": nv, "loai": "lo"}], cau))
+# W (BAI 40 SUA 4 bo sung): cum 2 am tiet tieng Han khop dau eojeol, duoi la chuoi tro tu (ontology.khung.tro_tu_han)
+
+
+def ck(cum, cau):
+    return (hc.kiem_yeu_cau({"kind": "data", "cum_ky_nguyen_van": cum}, cau, {}) or {}).get("cum_ky_nguyen_van")
+
+
+for cum, cau, kv in (
+        ("어제", "어제는 생산량 알려줘", "어제"), ("오늘", "오늘은 불량 몇 개?", "오늘"), ("지난주", "지난주에 OEE", "지난주"),
+        ("어제", "어제부터는 불량", "어제"), ("오늘", "오늘의 OEE", "오늘"), ("어제", "어제 생산량", "어제"),
+        ("생산", "생산량 알려줘", None), ("산량", "생산량 알려줘", None), ("라인", "라인별 생산량", None),
+        ("어제", "그어제는 생산량", None), ("어제", "어제는요", "어제"), ("어제", "어제는x 생산량", None),
+        ("hôm qua", "sản lượng hôm qua", "hôm qua"), ("t9", "sản lượng t9 nhé", "t9"), ("t9", "sản lượng t9x", None),
+        ("q3", "output Q3 please", "Q3"), ("q3", "output Q3x please", None), ("ca", "sản lượng cả ngày", None)):
+    check("W %r trong %r -> %r" % (cum, cau, kv), ck(cum, cau) == kv, ck(cum, cau))
+# R: tuyen tinh — cau 60k ky tu < 0,5 s (bo nay trong TUAN_TU cua run_all); bo qua khi chay ban dot bien
+if not DOT_BIEN_CON:
+    import time  # noqa: E402
+
+    def gtn_l(cau, n):
+        # lenh_nguong.nguyen_van ngan (ca cau > _CUM_TOI_DA thi ca lenh bi bo)
+        r = ln({"che_do": "ra_lenh", "nguyen_van": n, "nguong": [{"nguyen_van": n}]}, cau)
+        return [x.get("gia_tri") for x in (r.get("lenh_nguong") or {}).get("nguong") or []]
+
+    def _tg(f):
+        f()  # lan dau nap module (time_expressions, ontology) khong tinh
+        t = time.perf_counter()
+        r = f()
+        return time.perf_counter() - t, r
+
+    for ten, f, kv in (
+            ("cua_toi 'toi' lap 4000 (36k)", lambda: dt([{"nguyen_van": "toi", "loai": "cua_toi"}],
+                                                       "toi minh " * 4000 + "line cua toi", "san_luong"), None),
+            ("lo '24100' lap 10000 (60k)", lambda: dt([{"nguyen_van": "24100", "loai": "lo"}], "24100 " * 10000), None),
+            ("lo '24100 - ' lap 7500 (60k)", lambda: dt([{"nguyen_van": "24100", "loai": "lo"}], "24100 - " * 7500), []),
+            ("nguong 'dưới 80%' + 20000 so (60k)", lambda: gtn_l("1, " * 20000 + "báo khi dưới 80%", "dưới 80%"), [80.0]),
+            ("nguong 'dưới 80' lap 7500 (60k)", lambda: gtn_l("dưới 80 " * 7500, "dưới 80"), [80.0]),
+            ("nguong 'dưới mức ' lap 7500 + 80% (60k)", lambda: gtn_l("dưới mức " * 7000 + "80%", "80%"), [80.0]),
+    ):
+        s, r = _tg(f)
+        check("V7 %s < 0,5 s (%.3f s)" % (ten, s), s < 0.5 and (kv is None or r == kv), (round(s, 3), r))
+
 # ================================================================ I. co tat = goc (tung byte) / co bat = prompt moi
 CAU_SO = ["sản lượng ca 2 hôm qua line CAS01", "3 line thấp nhất tháng 9", "tôi phụ trách line CAS01",
           "báo khi OEE dưới 80%", "PO đang chạy hôm qua", "tồn trên line tháng 9", "truy vết lô 2410150001"]
@@ -443,8 +512,7 @@ if not DOT_BIEN_CON:
         "lo: bo ranh cum so": (H, "re.finditer(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan)",
                                "re.finditer(re.escape(nv), cau_chuan)"),
         # BAI 40 SUA
-        "lo: gach khong la ranh": (H, 'if cau_chuan[m.start() - 1:m.start()] != "-" and cau_chuan[m.end():m.end() + 1] != "-":',
-                                   "if True:"),
+        "lo: gach khong la ranh": (H, '_GACH = "-−–—"', '_GACH = "−–—"'),
         "lo: nhan ngay ISO": (H, "\n    return not _la_ngay(nv)\n", "\n    return True\n"),
         "ca: bo _ca_khop": (H, '        if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):', "        if False:"),
         "ca: bo dieu kien 12h": (H, '    return g.endswith("_12h") == noi_12h', "    return True"),
@@ -452,8 +520,8 @@ if not DOT_BIEN_CON:
                                    "    if False:"),
         "sap_xep: bo kiem chieu nguoc": (H, "    return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))",
                                          "    return True"),
-        "nguong: ghep moi cum (khong can mot cum)": (H, '    return cum[0].group(1) if len(cum) == 1 else ""',
-                                                      '    return cum[0].group(1) if cum else ""'),
+        "nguong: ghep moi cum (khong can mot cum)": (H, '    return _so_cum(cum[0]) if len(cum) == 1 else ""',
+                                                      '    return _so_cum(cum[0]) if cum else ""'),
         "nguong: '1,500' khong mo ho": (H, '_SO_MO_HO = re.compile(r"\\d{1,3}[.,]\\d{3}")',
                                         '_SO_MO_HO = re.compile(r"\\d{1,3}\\.\\d{3}")'),
         "lo: bo so_toi_thieu": (H, "sum(c.isdigit() for c in nv) < toi_thieu", "False"),
@@ -487,26 +555,38 @@ if not DOT_BIEN_CON:
         "sap_xep: bo kiem huong ca cau": (H, "if nv and not _cau_dung_huong(", "if False and not _cau_dung_huong("),
         "sap_xep: 'top' la cum ro": ("app/config/ontology.yaml", "sap_xep_yeu: [top]", "sap_xep_yeu: []"),
         "sap_xep: khong bo 'at least'": (H, "            n = n[:i] + \" | \" + n[i + len(_chuan(p)):]", "            pass"),
-        "nguong: tu so sanh tieng Viet dung sau so": (H, "if not _hau_to(p)\n               else",
-                                                      "if True\n               else"),
+        "nguong: tu so sanh tieng Han dung truoc so": (H, "    ss_truoc = tuple(p for p in ss if not _hau_to(p))\n    ss_sau = tuple(p for p in ss if _hau_to(p))",
+                                                    "    ss_truoc = tuple(ss)\n    ss_sau = ()"),
         "nguong: bo tu dem": (H, "        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)",
                               "        w = None"),
         "nguong: luon ghep nhom nghin": (H, "if any(\" \" in m.group(1) and not _canh_so_sanh(", "if False and any(\" \" in m.group(1) and not _canh_so_sanh("),
         # BAI 40 SUA 3
         "neo: bo kiem cat cut": (H, "        return \"\"  # nv cat cut", "        pass  # nv cat cut"),
-        "neo: bo loc cum canh tu so sanh": (H, "        cum = [m for m in cum if m.span() in canh]", "        pass"),
-        "neo: nhieu cum lay tu so sanh ngoai nv": (H, "_canh_so_sanh(m, n, ss, dem, dau, cuoi)]",
-                                                   "_canh_so_sanh(m, n, ss, dem)]"),
-        "neo: tach moi nhom nghin": (H, "        cum = sorted(gop + [", "        cum = sorted([] + ["),
+        "neo: bo loc cum canh tu so sanh": (H, "    if canh or cc.co_canh:\n        chon = canh", "    if False:\n        chon = canh"),
+        # BAI 40 SUA 4: luat "tu so sanh trong nv" bo co chu y (MOT luat tai vi tri cum); dot bien C = chon mot trong hai
+        "C: hai cum canh chon cum dau": (H, "canh = [i for i in chon if cc.canh[i]]", "canh = [i for i in chon if cc.canh[i]][:1]"),
+        "neo: tach moi nhom nghin": (H, "        gop = [m for m in cum if \" \" in m.group(1) and _canh_so_sanh(m, n, ss_truoc, ss_sau, dem)]",
+                                       "        gop = []"),
         "neo: chi lay vi tri dau": (H, "for vt in neo.vi_tri} if neo else", "for vt in neo.vi_tri[:1]} if neo else"),
         "neo: ten_hay_moc khap cau": (H, "for m in re.finditer(r\"(?<!\\w)\" + re.escape(b) + r\"(?!\\w)\", cau_bo_dau[dau:cuoi])]",
                                       "for m in re.finditer(r\"(?<!\\w)\" + re.escape(b) + r\"(?!\\w)\", cau_bo_dau)]"),
         "neo: ma so bo ranh co khoang trang": (H, "if not _RANH_MA_CACH_SAU.match(", "if True or not _RANH_MA_CACH_SAU.match("),
         "neo: ma so chi xet vi tri dau": (H, "for m in (tron[vt] for vt in neo.vi_tri):",
                                          "for m in (tron[vt] for vt in neo.vi_tri[:1]):"),
-        "nguong: bo gach tach": (H, "    if _GACH_TACH.search(n[:m.start()]):", "    if False:"),
+        "nguong: bo gach tach / dau am": (H, "    if _GACH_TRUOC.search(n, max(0, m.start() - _CUA_SO), m.start()):", "    if False:"),
         "nguong: bo kiem don vi nhan / dau am": (H, "if len(cum) == 1 and not _so_tron(cum[0], n, cfg):", "if False:"),
-        "ma so: gach dai khong la ranh": (H, '_RANH_MA = frozenset("–—/:")', '_RANH_MA = frozenset()'),
+        "ma so: gach dai khong la ranh": (H, '_RANH_MA = frozenset(_DAU_RANH_MA)', '_RANH_MA = frozenset()'),
+        "ma so: dau tru unicode khong la ranh": (H, '_DAU_RANH_MA = _GACH + "/:"', '_DAU_RANH_MA = _GACH.replace("−", "") + "/:"'),
+        "C: bo kiem cum sat cum so khac": (H, "    if len(chon) == 1 and cc.mo_ho[chon[0]]:", "    if False:"),
+        "L: bo don vi khi doi chieu vi tri": (H, '    return m.group(1) + ("%" if m.group(0).endswith("%") else "")',
+                                              "    return m.group(1)"),
+        "H: bo 'tr' khoi don_vi_nhan": ("app/config/ontology.yaml", "trieu, tr, tr., tỷ", "trieu, tỷ"),
+        # BAI 40 SUA 4 bo sung: tro tu tieng Han
+        "W: bo ranh tro tu": (H, '        phai = r"(?=%s(?!\\w))" % tro if tro else phai', "        pass"),
+        "W: tro tu khong can het eojeol": (H, '        phai = r"(?=%s(?!\\w))" % tro if tro else phai',
+                                           '        phai = r"(?=%s)" % tro if tro else phai'),
+        "W: tro tu khong ghep": (H, '    return "(?:%s)*" % "|".join(', '    return "(?:%s)?" % "|".join('),
+        "W: bo '는' khoi tro_tu_han": ("app/config/ontology.yaml", "tro_tu_han: [은, 는, 이,", "tro_tu_han: [은, 이,"),
         "ma so: bo ngay dd-mm-yyyy": (H, '        datetime.strptime(nv, "%d-%m-%Y")\n        return True',
                                       '        return False'),
         "cua_toi: bo kiem ten / moc": (H, "and cau_chuan == cau_bo_dau and _ten_hay_moc(", "and False and _ten_hay_moc("),
