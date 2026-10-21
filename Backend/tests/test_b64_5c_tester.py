@@ -313,8 +313,12 @@ def case_hop_dong():
         # chua tu chi thoi gian (thoi gian chi doc o thoi_gian / hieu_thoi_gian)
         them = [ln[1:] for ln in r2.stdout.splitlines() if ln.startswith("+") and not ln.startswith("+++")]
         rx = [ln for ln in them if re.search(r"""re\.(compile|search|match|fullmatch|findall|finditer|sub)\(|^\s*r["']""", ln)]
-        tg = re.compile(r"th\[?[aá]|n\[?[aă]m|tu\[?[aầ]n|ng\[?[aà]y|qu\[?[yý]|h\[?[oô]m|\\d\{4\}|month|year|week|"
-                        r"월|년|주")
+        # t1fix 21/10: ban cu bat tien to tran ("th[a" khop 'doi thanh'/'that', "quy" khop 'quyet', "주" khop
+        # '해 주세요' = "lam giup") -> regex dinh tuyen lenh cua B81-B84 bi bao nham. Gio doi ca TU tron
+        # (thang/nam/tuan/ngay/quy/hom, viet thuong hoac lop ky tu [aá]), van bat thoi gian that.
+        tg = re.compile(r"th\[?[aá]+\]?ng|\bn\[?[aă]+\]?m\b|tu\[?[aầ]+\]?n\b|ng\[?[aà]+\]?y|\bqu\[?[yý]+\]?(?![a-z])|"
+                        r"h\[?[oô]+\]?m\b|\\d\{4\}|month|year|week|"
+                        r"월|년|주(?!세요|십시오)")
         check("app.py khong them regex thoi gian so voi b3bcafb", not [ln for ln in rx if tg.search(ln)],
               [ln for ln in rx if tg.search(ln)])
 

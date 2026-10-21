@@ -403,6 +403,10 @@ def _chay_chinh():
                 oee._fetch_all = sv
             moi = nhat_ky.getvalue()[n0:]
             nhan_log = "(token)" if la_tok else "(quyen)"
+            # B82 (4000e2a) doi hop dong co chu y: 601 thieu FeatureCode la loi cau hinh Sun -> lich ca ghi "(mes)",
+            # khong phai token het han (test_b82 / test_b77_tester da theo); cac cho khac van nem lai nhu token
+            if nhan == "601 featureCode":
+                nhan_log = "(mes)"
             check("C11 lich ca %s -> None + log %s (duoc %r)" % (nhan, nhan_log, str(r)[:40]),
                   r is None and "[LichCa] TMS: MES tu choi %s" % nhan_log in moi, "C11")
         # 12 nha_may_co_quyen
