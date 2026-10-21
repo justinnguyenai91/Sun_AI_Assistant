@@ -332,7 +332,8 @@ _LENH_KHONG_DAU = r"dat|chot|tang|giam|nang|ha|set|doi|chinh"
 _MO_HO_KHONG_DAU_RE = re.compile(r"(?<![a-z])da dat\b[^,;]{0,60}?\d[^,;]{0,60}?(?<![a-z])(?:" + _LENH_KHONG_DAU + r")\b[^,;]{0,60}\d")
 # cau don "da dat <tu nguong> ... <so>" go khong dau: "đã đạt" (ket qua) hay "đã đặt" (da lam truoc do) — khong phai lenh moi
 _DA_DAT_NGUONG_RE = re.compile(r"(?<![a-z])da dat (?:" + _KW + r")\b[^,;]{0,60}?\d")
-_DA_DAT_GO_KHONG_DAU_RE = re.compile(r"(?<![^\W\d_])da\s+dat(?![^\W\d_])")
+# B84b v3: "đa dat" / "da đat" (chi go dau chu đ) van la go khong dau; "đat" dung mot minh khong tinh
+_DA_DAT_GO_KHONG_DAU_RE = re.compile(r"(?<![^\W\d_])[dđ]a\s+[dđ]at(?![^\W\d_])")
 
 
 def _mo_ho_khong_dau(cau: str) -> bool:
