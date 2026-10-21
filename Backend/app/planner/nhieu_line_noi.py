@@ -56,12 +56,17 @@ async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
 def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
     dong: List[str] = []
     seen = set()
-    for h in (hoi_lai or []):
+    for h in (hoi_lai if isinstance(hoi_lai, (list, tuple)) else []):
         if not isinstance(h, dict):
             continue
-        ma = str((h.get("ma_go") if h.get("ma_go") is not None else h.get("ma")) or "")[:40]
+        ma_go = h.get("ma_go")
+        ma = str((ma_go if ma_go else h.get("ma")) or "")[:40]
         ly = h.get("ly_do")
-        key = (ma, ly)
+        try:
+            hash(ly)
+            key = (ma, ly)
+        except TypeError:
+            key = (ma, repr(ly))
         if key in seen:
             continue
         seen.add(key)
