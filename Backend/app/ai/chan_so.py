@@ -322,10 +322,11 @@ async def xu_ly(payload: Any, question: Any, locale: Any) -> Optional[Dict[str, 
         if moi is not None:
             con = kiem_so.kiem(moi, q, n)["so_la"]
             rec["so_la_sau"] = len(con)
-            if ky_lech:
-                con_ky = kiem_so.kiem_ky(moi, ky, q, n)
+            # Tester B87: LUON kiem ky ban viet lai — cau goc chi co so la van co the bi viet them nhan ky lech
+            con_ky = kiem_so.kiem_ky(moi, ky, q, n)
+            if ky_lech or con_ky:
                 rec["ky_lech_sau"] = len(con_ky)
-                con = con + con_ky
+            con = con + con_ky
             if not con:
                 payload["chat_text"] = moi
                 rec["hanh_dong"] = "viet_lai"

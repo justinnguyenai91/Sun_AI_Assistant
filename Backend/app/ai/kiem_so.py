@@ -623,6 +623,8 @@ _KY_MO_CAU = re.compile(r"chua\s*ket\s*thuc|still\s*(?:open|running|in\s*progres
 # "chưa kết thúc" chi tinh la noi KY khi trong 40 ky tu truoc co "kỳ / period / 기간" hoac mot cum moc (hieu_thoi_gian)
 # ("PO chưa kết thúc" khong tinh). Ten don vi thoi gian (tuan / thang...) KHONG viet o day — luat B64-0.
 _KY_TU = re.compile(r"(?<![a-z])(?:ky|period)(?![a-z])|기간")
+# Mot so 1-2 chu so dung rieng ngay sau cum moc (khong phai "25/10", "25.10", "25:00")
+_SO_NGAY_SAU = re.compile(r"[ \t]{1,2}\d{1,2}(?![\d/.\-:,]?\d)")
 _ISO_NGAY = re.compile(r"^(\d{4}-\d{2}-\d{2})")
 MAX_KY_CHAY = 20
 
@@ -663,16 +665,31 @@ def ky_chay(payload: Any) -> List[Tuple[Any, Any]]:
     return out
 
 
-def _cum_ky(text: str, today) -> List[Dict[str, Any]]:
-    """Cum moc trong text, gop "A – B" / "A to B" / "A부터 B까지" thanh mot khoang."""
+def _doc_moc(text: str, moc) -> Dict[Tuple[int, int], Tuple[Any, Any]]:
     from app.planner.time_expressions import hieu_thoi_gian
-    ds = []
-    for x in hieu_thoi_gian(text, today):
+    out: Dict[Tuple[int, int], Tuple[Any, Any]] = {}
+    for x in hieu_thoi_gian(text, moc):
         a, b = _ngay(x.get("from")), _ngay(x.get("to"))
         if x.get("loai") != "moc" or x.get("key") == "now" or not (a and b) or a > b:
             continue
         s, e = (x.get("span") or (0, 0))[:2]
-        ds.append({"a": a, "b": b, "s": s, "e": e})
+        out[(s, e)] = (a, b)
+    return out
+
+
+def _cum_ky(text: str, today, moc_ky=None) -> List[Dict[str, Any]]:
+    """Cum moc trong text, gop "A – B" / "A to B" / "A부터 B까지" thanh mot khoang.
+
+    moc_ky (ngay cuoi ky da chay, sau hom nay): ngay khong nam ("25/10", "10월 25일", "October 25") doc theo hom nay
+    roi vao NAM TRUOC (tester B87). Doc them mot lan voi moc moc_ky; cum nao hai lan doc CHI lech nam -> lay ban
+    moc_ky. Cum tuong doi ("hôm qua", "tuần này") lech ngay chu khong chi lech nam -> giu ban hom nay."""
+    doc = _doc_moc(text, today)
+    if moc_ky and moc_ky > today:
+        for k, (a2, b2) in _doc_moc(text, moc_ky).items():
+            a, b = doc.get(k, (None, None))
+            if a and (a, b) != (a2, b2) and _chi_lech_nam(a, a2) and _chi_lech_nam(b, b2):
+                doc[k] = (a2, b2)
+    ds = [{"a": a, "b": b, "s": s, "e": e} for (s, e), (a, b) in sorted(doc.items())]
     out: List[Dict[str, Any]] = []
     for x in ds:
         if out:
@@ -684,8 +701,14 @@ def _cum_ky(text: str, today) -> List[Dict[str, Any]]:
     return out
 
 
+def _chi_lech_nam(x, y) -> bool:
+    return x.month == y.month and x.day == y.day
+
+
 def _ky_nguon(nguon: Any, cau_hoi: Any, today) -> Tuple[set, List[Tuple[Any, Any]]]:
-    """(ngay co trong o bang, khoang co trong ghi chu / cau hoi) — duoc nhac du nam ngoai ky da chay."""
+    """(ngay co trong o bang, khoang co trong ghi chu) — duoc nhac du nam ngoai ky da chay.
+    Tester B87: KHONG doc ky tu cau hoi (cau hoi "tháng 9" khong duoc lam giay phep cho nhan thang 9 khi plan da chay
+    thang 10) — ky chi lay tu plan. cau_hoi giu trong chu ky de noi goi khong doi."""
     ngay: set = set()
     khoang: List[Tuple[Any, Any]] = []
     n = nguon if isinstance(nguon, dict) else {}
@@ -695,7 +718,7 @@ def _ky_nguon(nguon: Any, cau_hoi: Any, today) -> Tuple[set, List[Tuple[Any, Any
                 d = _ngay(v) if isinstance(v, str) else None
                 if d:
                     ngay.add(d)
-    for s in list(n.get("van_ban") or [])[:50] + ([cau_hoi] if cau_hoi else []):
+    for s in list(n.get("van_ban") or [])[:50]:
         try:
             khoang.extend((x["a"], x["b"]) for x in _cum_ky(_lam_sach(s)[:2000], today))
         except Exception:  # noqa: BLE001
@@ -725,17 +748,21 @@ def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=No
             out.append({"gia_tri": goc[x["s"]:x["e"]].strip()[:40], "loai": loai,
                         "doan": goc[tu:x["e"] + 18].replace("\n", " ")})
 
-        cum = _cum_ky(goc, today)
+        cum = _cum_ky(goc, today, max(b for _a, b in ds))
         for x in cum:
             a, b = x["a"], x["b"]
+            if a < b and _SO_NGAY_SAU.match(gap, x["e"]):
+                # "October 25": bo doc chi hieu "October" (ca thang), con so ngay ngay sau chua doc -> khong chac
+                # cum noi ngay nao -> khong gan co
+                continue
             if _KY_NHAN_TRUOC.search(gap[max(0, x["s"] - 30):x["s"]]) or _KY_NHAN_SAU.match(gap, x["e"]):
-                # Quyet S1 21/10: nhan ky CON nam trong ky da chay hop le (tuan 01/10-07/10 trong ky thang 10). Lech khi
-                # ra ngoai, hoac ky con CHUA BAT DAU (#1874: "kỳ 25/10/2026" khi hom nay 21/10), hoac ky con da qua ma
-                # ngay sau nhan noi "chưa kết thúc".
+                # Quyet S1 21/10: nhan ky CON nam trong ky da chay hop le (tuan 01/10-07/10 trong ky thang 10; #1874
+                # "kỳ 25/10/2026, chưa kết thúc" khi chay 19-25/10). Lech khi ra ngoai, hoac ky con da qua ma ngay sau
+                # nhan noi "chưa kết thúc".
                 if (a, b) in dung or (a, b) in khoang_nguon:
                     continue
                 trong = any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon)
-                if not trong or a > today:
+                if not trong:
                     _them_lech(x, "nhan_ky")
                 elif b < today and _KY_MO_CAU.search(gap[x["e"]:x["e"] + 25]):
                     _them_lech(x, "ky_mo_sai")

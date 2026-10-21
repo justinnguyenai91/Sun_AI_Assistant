@@ -965,6 +965,9 @@ UNIT = [
     # ~3 s, Python thuan + chan_so voi LLM gia (khong Groq / MES / DB / Redis)
     ("Tầng 7 so nhãn kỳ trong câu trả lời với from/to đã chạy, lệch → chặn như số lạ (vi/en/ko, #1874) (B87)",
      ["tests/test_b87.py"], ""),
+    # tester S1t 96aec72: 138 ca + 9 dot bien (LLM gia, 0 Groq / MES / DB)
+    ("B87 tester — nhãn kỳ con trong kỳ hợp lệ, ngày không năm theo năm kỳ, câu hỏi không cho qua, viết lại luôn kiểm kỳ",
+     ["tests/test_b87_tester.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
