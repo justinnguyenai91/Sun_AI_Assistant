@@ -1320,6 +1320,9 @@ UNIT = [
     ("TANG1-SS — Python thuần song song (≤ N), nhóm TUAN_TU chạy sau một mình, log từng bộ không trộn, "
      "Ctrl-C/QUA GIO trong bể song song, SUN_RUN_ALL_JOBS/--song-song-thuan",
      ["tests/test_tang1_ss.py"], ""),
+    ("B65-5-L0: fixture hồi quy 69 lượt chat thật đúng định dạng (id, tập cho phép, không email/khoá/anchor) "
+     "+ bộ chấm cham() + đột biến bỏ luật entity / khong_chua",
+     ["tests/test_hoi_quy_chat_that_dinh_dang.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

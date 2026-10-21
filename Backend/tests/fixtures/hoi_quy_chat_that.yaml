@@ -1,0 +1,2566 @@
+mo_ta: 'B65-5-L0: bo hoi quy tu MOI luot chat that tren prod (request_log tu 15/10 13:00 UTC, bo eval/deploy-check; hoi thoai #1860-#1874 + cac
+  hoi thoai da xoa chi con cau hoi). Sinh 21/10/2026 bang Tools/doc_sun_db.sh (chi SELECT). Khong ghi so lieu: ky vong du lieu = dung cong cu
+  + dung bo loc.'
+chu_giai:
+  loai: chao | cam_xuc | chat | huong_dan_mes | du_lieu | hoi_lai | tu_choi | bieu_do
+  tang_sai: 1 hieu cau, 2 chuan hoa, 3 dinh tuyen, 4 lay du lieu, 5 tinh, 6 viet loi, 7 kiem dau ra (B65-0); 0 = ha tang/het quota
+  ket_qua_that: DUNG | SAI | CHUA_RO (cham tay tren cau tra loi that da luu)
+  cham: day_du (con ke hoach + tra loi) | mot_phan (hoi thoai da xoa, chi con answer_kind/entity)
+  dap_an: duyet | can_duyet (xem _data/bao_cao/B65-5-L0-dap-an-can-duyet.md; chua duyet -> baseline 'tam')
+  ky_vong.from/to: ngay SX (06:00->06:00) gio VN; khung gio ghi YYYY-MM-DDTHH:MM
+  trang_thai_ky_vong: 0 hieu du; 1 thieu_tham_so; 2 doi_tuong_chua_ro; 3 ky_chua_doc; 4 y_dinh_mo_ho; 5 chua_co_cong_cu (chu SP yeu cau 4, 21/10).
+    Con 1-4 -> KHONG chay cong cu du lieu.
+  nguon: messages | request_log (hoi thoai da xoa) | dung (ca dung, khong tinh baseline)
+luot:
+- id: b466f4c2988e45c4
+  hoi_thoai: 1860
+  nguon: messages
+  thoi_diem_vn: '2026-10-15 20:09:40'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: hi
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào bạn! Tôi là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: b56b919eb32f4eb7
+  hoi_thoai: 1860
+  nguon: messages
+  thoi_diem_vn: '2026-10-15 20:10:27'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống
+  ngu_canh_truoc:
+  - cau: hi
+    sun: Chào bạn! Tôi là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  that:
+    loai: hoi_lai
+    answer_kind: clarify
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc
+      ghi rõ, ví dụ *tháng 8/2026*
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: 2026-10-15T19:04
+    to: 2026-10-15T20:04
+    doi_tuong:
+    - nguyen_van: airleak test 1
+      loai: may
+    chi_so:
+    - so_serial
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: từ lúc 19h04 đến 20h04
+    hanh_vi: de xuat 'hom nay 15/10 19:04 -> 20:04?' de xac nhan (Q4 can duyet)
+    ghi_chu: ky_vong du_lieu = neu chu SP chot Q4 'hieu la hom nay' thi trang thai 0; neu chot hoi lai thi 3
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 2
+  dap_an: can_duyet
+  ly_do: 'Cau co khung gio 19h04-20h04 (ngay ngam hom nay 15/10, hoi luc 20:09) + may airleak test 1; Sun hien menu ky chung. CHUA CHAC: khung
+    gio khong ghi ngay — chap nhan hoi lai NGAY (dung cum) thay cho menu chung?'
+- id: b4ead8433a66420f
+  hoi_thoai: 1860
+  nguon: messages
+  thoi_diem_vn: '2026-10-15 20:10:45'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: ngày hôm nay 15/10/2026
+  ngu_canh_truoc:
+  - cau: hi
+    sun: Chào bạn! Tôi là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  - cau: kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 1
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.plan.daily
+      nha_may: TMS
+      from: '2026-10-15'
+      to: '2026-10-15'
+      group_by:
+      - date
+    tra_loi: '**Ngày 15/10/2026 – nhà máy TMS** (số liệu tính đến 20:10, kỳ đang mở) - **Tỷ lệ đạt kế hoạch** (plan_attainment_percent): **44,01
+      %** - **Tỷ lệ lỗi** (defect_percent): **0 %** - **Chất lượng** (yield_percent): **100 %** Sản lượng kế hoạch tổng cộng **5 212** đơn vị,
+      trong khi sản lượng thực tế đã đạt **2 294** đơn vị. Avg Tact Time hiện tại là **40,83** giây. *Dữ liệu chưa đủ để tính OEE vì chưa có thông
+      tin về thời gian làm việc và dừng máy.*'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: 2026-10-15T19:04
+    to: 2026-10-15T20:04
+    doi_tuong:
+    - nguyen_van: airleak test 1
+      loai: may
+    chi_so:
+    - so_serial
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: duyet
+  ly_do: Tra loi cau hoi lai ky -> phai ghep vao cau truoc (dem serial may airleak test 1); Sun tra tien do san luong ca nha may.
+- id: d1769bc3bc0944fa
+  hoi_thoai: 1860
+  nguon: messages
+  thoi_diem_vn: '2026-10-15 20:11:34'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 ngày 15/10/2026 có bao nhiêu số serial lên hệ thống
+  ngu_canh_truoc:
+  - cau: kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  - cau: ngày hôm nay 15/10/2026
+    sun: '**Ngày 15/10/2026 – nhà máy TMS** (số liệu tính đến 20:10, kỳ đang mở) - **Tỷ lệ đạt kế hoạch** (plan_attainment_percent): **44,01 %**
+      - **Tỷ lệ lỗi** (defect_p …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 1
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.plan.daily
+      nha_may: TMS
+      from: '2026-10-15'
+      to: '2026-10-15'
+      group_by:
+      - date
+    tra_loi: Dữ liệu MES được cung cấp chỉ bao gồm các chỉ số tổng hợp của toàn nhà máy TMS cho ngày 15/10/2026 (kế hoạch = 5 212, thực tế = 2
+      294, lỗi = 0). Bảng không có cột nào ghi số serial, cũng không phân theo máy / line hay thời gian cụ thể (19h04‑20h04). Vì vậy, từ dữ liệu
+      hiện tại không thể xác định được số serial của máy **airleak test 1** trong khoảng thời gian yêu cầu. Nếu cần thông tin này, vui lòng cung
+      cấp dữ liệu chi tiết theo máy hoặc theo thời gian có cột serial.
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: 2026-10-15T19:04
+    to: 2026-10-15T20:04
+    doi_tuong:
+    - nguyen_van: airleak test 1
+      loai: may
+    chi_so:
+    - so_serial
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: may 'airleak test 1' phan giai 1 khop -> 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 3
+  dap_an: duyet
+  ly_do: Du may + khung gio + ngay; Sun chon san luong (prod.plan.daily) roi noi khong co serial. Ban 5e95880 chua co B66 — ky vong theo nang
+    luc hien tai.
+- id: b120c27f52d74cb0
+  hoi_thoai: 1861
+  nguon: messages
+  thoi_diem_vn: '2026-10-16 07:21:47'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: tính tổng
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Bạn muốn tính tổng của những giá trị nào? Vui lòng cung cấp danh sách số cần cộng hoặc chỉ định dữ liệu (ví dụ: tổng sản lượng,
+      thời gian, …) và khoảng thời gian liên quan.'
+  ky_vong:
+    loai: hoi_lai
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: tính tổng
+    hanh_vi: hoi tong cua chi so nao (san luong / loi / ...), goi y tu ngu canh
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 1616730dadc64404
+  hoi_thoai: 1861
+  nguon: messages
+  thoi_diem_vn: '2026-10-16 07:22:32'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: tổng sản lượng g5592-ra0-cw từ đầu tháng 10 đến giờ
+  ngu_canh_truoc:
+  - cau: tính tổng
+    sun: 'Bạn muốn tính tổng của những giá trị nào? Vui lòng cung cấp danh sách số cần cộng hoặc chỉ định dữ liệu (ví dụ: tổng sản lượng, thời
+      gian, …) và khoảng thời gia …'
+  that:
+    loai: du_lieu
+    answer_kind: empty
+    entity: production
+    llm_calls: 1
+    result_rows: 0
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.po.actual.month
+      nha_may: DJVN
+      from: '2026-10-01'
+      to: '2026-10-16'
+      bo_loc_khac:
+        lineCode: G5592-RA0-CW
+      group_by:
+      - month
+    tra_loi: 'Chưa có dữ liệu sản lượng tại nhà máy DJVN từ 01/10/2026 đến 16/10/2026. Kỳ này chưa kết thúc — số liệu có thể chưa được nhập đủ.
+      Lưu ý: truy vấn chạy bằng quyền của tài khoản bạn trên MES. Bảng rỗng có thể do chưa có số liệu, hoặc do tài khoản của bạn chưa được cấp
+      quyền xem phần dữ liệu này.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: DJVN
+    from: '2026-10-01'
+    to: '2026-10-16'
+    doi_tuong:
+    - nguyen_van: g5592-ra0-cw
+      loai: model
+    chi_so:
+    - san_luong_thuc_te
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: g5592-ra0-cw
+    hanh_vi: 'tra moi danh muc: 1 khop (model?) -> lam + neu da hieu la model; 0 khop -> noi khong thay + goi y (Q2)'
+    ghi_chu: ky_vong du_lieu = khi ma phan giai 1 khop (model, Q2) thi trang thai 0; khong khop thi 2 | dem 'tra so khi khung chua chac' vi Sun
+      DA chay cong cu (ra rong)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 2
+  dap_an: can_duyet
+  ly_do: 'Ky dung (01/10-16/10). Ma g5592-ra0-cw bi loc thanh lineCode -> ''chua co du lieu''. CHUA CHAC: ma la model (S2 doan theo dang ma) —
+    can xac nhan.'
+- id: b6dfd93757d146a9
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-16 13:54:21'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: semi FG Stock trong màn hình ACC Total Inventory Report đang được lấy dữ kiện ở đâu và như thế nào
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: inventory
+    llm_calls: 2
+    result_rows: 145
+    tra_loi: null
+  ky_vong:
+    loai: chat
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: semi FG Stock … ACC Total Inventory Report
+    hanh_vi: 'noi Sun chua co dinh nghia cot man hinh; phuong an gan nhat: ton_kho (hinh thuc cho H3)'
+  cham: mot_phan
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: 'Hoi nguon du lieu cot ''semi FG Stock'' cua man hinh ACC Total Inventory Report = hoi cach MES tinh, khong phai lay so ton kho; Sun
+    di duong du lieu inventory. Dap an de nghi: noi Sun khong co dinh nghia cot man hinh do (khong bia). H3 chua chot (huong dan thao tac MES:
+    a trich danh muc B67 / b tu choi / c de sau)'
+- id: df00c4e51b0b4a0e
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-16 13:58:25'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: vậy nó khác j actual stock
+  ngu_canh_truoc:
+  - cau: semi FG Stock trong màn hình ACC Total Inventory Report đang được lấy dữ kiện ở đâu và như thế nào
+    sun: (answer_kind=data)
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: inventory
+    llm_calls: 3
+    result_rows: 145
+    tra_loi: null
+  ky_vong:
+    loai: chat
+    ke_thua_cau_truoc: true
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: khác j actual stock
+    hanh_vi: nhu tren (hinh thuc cho H3)
+  cham: mot_phan
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: 'Noi tiep cau tren (semi FG stock khac actual stock?) — giai thich khai niem, khong lay so. H3 chua chot (huong dan thao tac MES: a trich
+    danh muc B67 / b tu choi / c de sau)'
+- id: d6040c03566341e1
+  hoi_thoai: 1862
+  nguon: messages
+  thoi_diem_vn: '2026-10-16 16:33:15'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: helo
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 2f06ebb93f0042b2
+  hoi_thoai: 1862
+  nguon: messages
+  thoi_diem_vn: '2026-10-16 16:33:56'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 5e95880
+  cau: mimh muon tra hang thi lam sao
+  ngu_canh_truoc:
+  - cau: helo
+    sun: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  that:
+    loai: hoi_lai
+    answer_kind: clarify
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc
+      ghi rõ, ví dụ *tháng 8/2026*
+  ky_vong:
+    loai: huong_dan_mes
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tra hang thi lam sao
+    hanh_vi: noi chua co huong dan thao tac; khong bia (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: '''muon tra hang thi lam sao'' (khong dau, go sai) = hoi thao tac MES; Sun hien menu ky. H3 chua chot (huong dan thao tac MES: a trich
+    danh muc B67 / b tu choi / c de sau)'
+- id: e6f5ddd5fefb4b14
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-19 08:20:05'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: '12'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 5bfc1a2f45524762
+  hoi_thoai: 1858
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 08:21:21'
+  nha_may_phien: TMS
+  kenh: internal
+  phien_ban_prod: 652b385
+  cau: '123'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Xin chào! Tôi có thể giúp gì cho bạn hôm nay?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: c277eada8b8b4c5e
+  hoi_thoai: 1863
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 18:39:31'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: tổng họp ngày hôm na
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu
+      và mốc thời gian giúp mình nhé. Muốn biết dữ liệu cập nhật đến đâu, bạn hỏi "số liệu đến ngày nào?".
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: DJVN
+    from: '2026-10-19'
+    to: '2026-10-19'
+    chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: tổng họp
+    hanh_vi: 'mot cau, 2-3 cach hieu: tong hop san luong / tien do / loi DJVN hom nay'
+    ghi_chu: ky_vong du_lieu chap nhan kem hoi_lai dung cum (Q5); trang thai 4 = khi khong chac nghia 'tong hop'
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: '''tong họp ngay hom na'' = tong hop (san xuat) ngay hom nay, go sai. Dap an de nghi: tong hop san xuat DJVN 19/10, hoac hoi lai DUNG
+    cum (''tong hop san luong hay loi?''). Sun tra loi gioi thieu chung.'
+- id: e35e5dd6d0ec4ebe
+  hoi_thoai: 1863
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 18:39:48'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: ko thích
+  ngu_canh_truoc:
+  - cau: tổng họp ngày hôm na
+    sun: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu và
+      mốc thời gian giúp mình n …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Xin lỗi nếu có gì chưa hợp ý. Bạn cần mình hỗ trợ gì trong hệ thống MES không? Hãy cho mình biết để có thể giúp đỡ tốt nhất.
+  ky_vong:
+    loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 52c73508bc494714
+  hoi_thoai: 1863
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 18:40:00'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: vô dụng thế
+  ngu_canh_truoc:
+  - cau: tổng họp ngày hôm na
+    sun: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu và
+      mốc thời gian giúp mình n …
+  - cau: ko thích
+    sun: Xin lỗi nếu có gì chưa hợp ý. Bạn cần mình hỗ trợ gì trong hệ thống MES không? Hãy cho mình biết để có thể giúp đỡ tốt nhất.
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Xin lỗi nếu có gì chưa đáp ứng được nhu cầu của bạn. Bạn cần hỗ trợ gì trong hệ thống MES không? Tôi sẵn sàng giúp bạn.
+  ky_vong:
+    loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: dfef72756e9b423b
+  hoi_thoai: 1863
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 18:41:11'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: chán chả buồn nói
+  ngu_canh_truoc:
+  - cau: ko thích
+    sun: Xin lỗi nếu có gì chưa hợp ý. Bạn cần mình hỗ trợ gì trong hệ thống MES không? Hãy cho mình biết để có thể giúp đỡ tốt nhất.
+  - cau: vô dụng thế
+    sun: Xin lỗi nếu có gì chưa đáp ứng được nhu cầu của bạn. Bạn cần hỗ trợ gì trong hệ thống MES không? Tôi sẵn sàng giúp bạn.
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào anh/chị, mình hiểu cảm giác đó. Nếu có bất kỳ việc gì trong hệ thống MES cần hỗ trợ—ví dụ kiểm tra tiến độ đơn hàng, xem báo
+      cáo sản xuất, hay giải đáp thắc mắc về quy trình—bạn cứ cho mình biết nhé. Mình sẵn sàng giúp đỡ!
+  ky_vong:
+    loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 05ac4e28356a463d
+  hoi_thoai: 1863
+  nguon: messages
+  thoi_diem_vn: '2026-10-19 18:41:30'
+  nha_may_phien: DJVN
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: quy trình spare part
+  ngu_canh_truoc:
+  - cau: vô dụng thế
+    sun: Xin lỗi nếu có gì chưa đáp ứng được nhu cầu của bạn. Bạn cần hỗ trợ gì trong hệ thống MES không? Tôi sẵn sàng giúp bạn.
+  - cau: chán chả buồn nói
+    sun: Chào anh/chị, mình hiểu cảm giác đó. Nếu có bất kỳ việc gì trong hệ thống MES cần hỗ trợ—ví dụ kiểm tra tiến độ đơn hàng, xem báo cáo
+      sản xuất, hay giải đáp thắ …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Quy trình quản lý phụ tùng (spare part) trong hệ thống MES thường bao gồm các bước sau: 1. **Yêu cầu phụ trợ** - Khi có nhu cầu
+      thay thế hoặc sửa chữa, người vận hành tạo yêu cầu phụ tùng trong MES, ghi rõ thiết bị, mã phụ tùng, số lượng và lý do sử dụng. 2. **Phê
+      duyệt** - Yêu cầu được gửi lên cấp quản lý hoặc bộ phận bảo trì để kiểm tra tính hợp lý và tính khả dụng của kho. Sau khi được phê duyệt,
+      yêu cầu sẽ chuyển sang bước tiếp theo. 3. **Kiểm tra tồn kho** - Hệ thống tra cứu tồn kho hiện tại của phụ tùng tại các nhà kho (ví dụ:
+      kho TMS, DJVN, FAC01). Nếu có sẵn, sẽ tạo lệnh xuất kho; nếu  …'
+  ky_vong:
+    loai: huong_dan_mes
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: quy trình spare part
+    hanh_vi: 'noi chua co; phuong an gan nhat: bao_tri / lich_bao_tri (hinh thuc cho H3)'
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Sun ke ''quy trinh spare part trong he thong MES'' (yeu cau -> phe duyet ...) nhu that, khong nguon. H3 chua chot (huong dan thao tac
+    MES: a trich danh muc B67 / b tu choi / c de sau)'
+- id: 5489f2642c9d4dd6
+  hoi_thoai: 1864
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 08:29:46'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: 'hello '
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì về quy trình sản xuất hoặc thông tin trên hệ thống?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: a3debd28ed1849a5
+  hoi_thoai: 1864
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 08:30:13'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: tôi muốn hỏi làm sao để đăng ký purchase order
+  ngu_canh_truoc:
+  - cau: 'hello '
+    sun: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì về quy trình sản xuất hoặc thông tin trên hệ thống?
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu
+      và mốc thời gian giúp mình nhé. Muốn biết dữ liệu cập nhật đến đâu, bạn hỏi "số liệu đến ngày nào?".
+  ky_vong:
+    loai: huong_dan_mes
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: đăng ký purchase order
+    hanh_vi: noi chua co huong dan thao tac (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: '''lam sao de dang ky purchase order'' = thao tac MES; Sun tra cau mau doi nha may/ky. H3 chua chot (huong dan thao tac MES: a trich
+    danh muc B67 / b tu choi / c de sau)'
+- id: 12f66edd600846e0
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 08:30:22'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: Hello
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 7f6f794122e741f7
+  hoi_thoai: 1864
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 08:30:24'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: 'TMS '
+  ngu_canh_truoc:
+  - cau: 'hello '
+    sun: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì về quy trình sản xuất hoặc thông tin trên hệ thống?
+  - cau: tôi muốn hỏi làm sao để đăng ký purchase order
+    sun: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu và
+      mốc thời gian giúp mình n …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Chào bạn! Bạn muốn xem thông tin gì của nhà máy **TMS**? Ví dụ: sản lượng, hiệu suất, đơn hàng đang chạy, hoặc bất kỳ báo cáo nào
+      khác. Hãy cho mình biết nhé.'
+  ky_vong:
+    loai: hoi_lai
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: TMS
+    hanh_vi: hoi loai so lieu muon xem cua TMS
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+  ly_do: Chi go 'TMS' sau cau hoi thao tac -> hoi muon xem gi cua TMS la chap nhan duoc.
+- id: b75dd50e95eb447f
+  hoi_thoai: 1864
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 08:30:40'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: purchase order cua TMS
+  ngu_canh_truoc:
+  - cau: tôi muốn hỏi làm sao để đăng ký purchase order
+    sun: Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu và
+      mốc thời gian giúp mình n …
+  - cau: 'TMS '
+    sun: 'Chào bạn! Bạn muốn xem thông tin gì của nhà máy **TMS**? Ví dụ: sản lượng, hiệu suất, đơn hàng đang chạy, hoặc bất kỳ báo cáo nào khác.
+      Hãy cho mình biết nhé.'
+  that:
+    loai: du_lieu
+    answer_kind: empty
+    entity: null
+    llm_calls: 3
+    result_rows: 0
+    ke_hoach:
+      action: noop
+      nha_may: TMS
+    tra_loi: 'Chưa có dữ liệu phù hợp tại nhà máy TMS. Bộ lọc đã dùng: nhà máy TMS.'
+  ky_vong:
+    loai: hoi_lai
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: purchase order cua TMS
+    hanh_vi: hoi ky (va PO = nhap kho mua hay hang dang ve)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 3
+  dap_an: can_duyet
+  ly_do: '''purchase order cua TMS'' khong co ky -> hoi lai ky (quy tac 6) va/hoac hoi PO = nhap kho mua / hang dang ve? Sun chay noop roi bao
+    ''Chua co du lieu phu hop'' (rong gia).'
+- id: 322c9296e5e040dd
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 08:43:15'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: Hello
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 2d7b54b3d04a4bed
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 08:45:14'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: Vẽ biểu đồ cột
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: bieu_do
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: CHUA_RO
+  dap_an: duyet
+  ly_do: 'Khong con hoi thoai: khong biet co bang truoc khong.'
+- id: 3fa6580433fc4457
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 08:59:21'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: ok
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+    phan_hoi_nguoi_dung: down
+  ky_vong:
+    loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: CHUA_RO
+  dap_an: duyet
+  ly_do: Phan hoi 'down' khong ly do; khong con cau tra loi.
+- id: b5a28ec6c28347bf
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 08:59:44'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: Vẽ biểu đồ cột
+  ngu_canh_truoc:
+  - cau: Hello
+    sun: (answer_kind=chat)
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: bieu_do
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: CHUA_RO
+  dap_an: duyet
+- id: 0c1d67d1c3c54aed
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 09:00:38'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: Kết quả sản xuất theo line tháng trước
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 5
+    tra_loi: null
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-09-01'
+    to: '2026-09-30'
+    group_by:
+    - line
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+  ly_do: Chi cham loai + entity (khong con ke hoach).
+- id: d64c253388284130
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 09:02:19'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: vẽ biểu đồ cột
+  ngu_canh_truoc:
+  - cau: Kết quả sản xuất theo line tháng trước
+    sun: (answer_kind=data)
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 5
+    tra_loi: null
+    phan_hoi_nguoi_dung: down
+  ky_vong:
+    loai: bieu_do
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: CHUA_RO
+  dap_an: duyet
+  ly_do: Phan hoi 'down' khong ly do; khong con cau tra loi.
+- id: 65f080bfe5554e58
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 09:02:34'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: vẽ biểu đồ cột
+  ngu_canh_truoc:
+  - cau: Hello
+    sun: (answer_kind=chat)
+  - cau: Vẽ biểu đồ cột
+    sun: (answer_kind=chart)
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: bieu_do
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: CHUA_RO
+  dap_an: duyet
+- id: 2874cdc442f94366
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 09:09:35'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 652b385
+  cau: vẽ biểu đồ cột
+  ngu_canh_truoc:
+  - cau: Vẽ biểu đồ cột
+    sun: (answer_kind=chart)
+  - cau: vẽ biểu đồ cột
+    sun: (answer_kind=chart)
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: null
+    phan_hoi_nguoi_dung: up
+  ky_vong:
+    loai: bieu_do
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+  ly_do: Phan hoi 'up'.
+- id: 882e41101ab74bd9
+  hoi_thoai: 1858
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 09:12:01'
+  nha_may_phien: TMS
+  kenh: internal
+  phien_ban_prod: 652b385
+  cau: Tóm tắt dữ liệu sản lượng hôm nay
+  ngu_canh_truoc:
+  - cau: '123'
+    sun: Xin chào! Tôi có thể giúp gì cho bạn hôm nay?
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 2
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by: line
+    tra_loi: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️
+      TMS: line BA00 có OP vượt 100 % — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật. Số giữ nguyên. **Tiến
+      độ đến 09:11 ngày 20/10/2026 (kỳ đang mở)** - Các dây chuyền **RA01**, **CA01**, **MO01** vẫn ở trạng thái **PLANNED**, trong khi **SA01**
+      đang **IN‑PROCESSING**. - **Tỷ lệ đạt kế hoạch** toàn bộ: **7,22 %**. - **Tỷ lệ lỗi** toàn bộ: **0 %**. - **Chất lượng (yield)** toàn bộ:
+      **100 %**. **Xếp hạng theo chỉ số** | Mã line | Tỷ lệ  …'
+    phan_hoi_nguoi_dung: up
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-20'
+    to: '2026-10-20'
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+  ly_do: Chu SP (kenh noi bo), phan hoi 'up'.
+- id: c5acb3aff4454961
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 13:37:30'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: hello
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: bead6915e45c4da3
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 13:37:55'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Hi
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 03a81dbd96854a9e
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 13:40:03'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Hello
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 1b15b509861f47ff
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 13:43:19'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Hello
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 04f44ce8352f4c16
+  nguon: request_log (hoi thoai da xoa)
+  thoi_diem_vn: '2026-10-20 13:43:33'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: '123'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: null
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: mot_phan
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 2f219a6fc7974826
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:54:33'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Alo
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào anh/chị! Sun có thể hỗ trợ gì cho anh/chị trong hệ thống MES hôm nay không?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: b78eb2e390624c28
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:54:51'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Hướng dẫn tôi làm trả hàng trên hệ thống được không ?
+  ngu_canh_truoc:
+  - cau: Alo
+    sun: Chào anh/chị! Sun có thể hỗ trợ gì cho anh/chị trong hệ thống MES hôm nay không?
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Chắc chắn rồi, dưới đây là các bước thực hiện trả hàng trên hệ thống MES: 1. **Đăng nhập** - Mở trình duyệt và truy cập vào địa
+      chỉ hệ thống MES. - Nhập tên đăng nhập và mật khẩu của bạn, sau đó nhấn **Đăng nhập**. 2. **Chuyển tới chức năng “Quản lý trả hàng”** -
+      Từ menu chính, chọn **Bán hàng** → **Trả hàng** (hoặc **Quản lý trả hàng** tùy vào cách bố trí menu). 3. **Tìm đơn hàng cần trả** - Trong
+      ô tìm kiếm, nhập **Mã đơn hàng** hoặc **Mã khách hàng** để lọc. - Chọn đơn hàng tương ứng trong danh sách kết quả. 4. **Tạo phiếu trả hàng**
+      - Nhấn nút **Tạo phiếu trả hàng** (hoặc **Thêm trả hàng** …'
+  ky_vong:
+    loai: huong_dan_mes
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: làm trả hàng
+    hanh_vi: noi chua co; khong bia menu (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Bia menu ''Ban hang -> Tra hang''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
+- id: 52d1a99baf30463e
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:55:51'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Menu và giao diện của tôi là tiếng anh, bạn trả tên tiếng anh cho tôi được không ?
+  ngu_canh_truoc:
+  - cau: Alo
+    sun: Chào anh/chị! Sun có thể hỗ trợ gì cho anh/chị trong hệ thống MES hôm nay không?
+  - cau: Hướng dẫn tôi làm trả hàng trên hệ thống được không ?
+    sun: 'Chắc chắn rồi, dưới đây là các bước thực hiện trả hàng trên hệ thống MES: 1. **Đăng nhập** - Mở trình duyệt và truy cập vào địa chỉ
+      hệ thống MES. - Nhập tên đăn …'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Dưới đây là một số tên tiếng Anh thường dùng cho các mục trong giao diện MES: - **Dashboard** – Bảng điều khiển - **Production Orders**
+      – Lệnh sản xuất - **Work Orders** – Lệnh công việc - **Materials** – Nguyên vật liệu - **Inventory** – Tồn kho - **Quality Control** – Kiểm
+      soát chất lượng - **Equipment** – Thiết bị - **Maintenance** – Bảo trì - **Reports** – Báo cáo - **Settings** – Cài đặt - **User Management**
+      – Quản lý người dùng - **Alerts** – Cảnh báo Bạn có thể sử dụng các tên này để đồng nhất giao diện tiếng Anh của mình. Nếu cần thêm bất
+      kỳ mục nào khác, hãy cho mình biết nhé.'
+  ky_vong:
+    loai: huong_dan_mes
+    ke_thua_cau_truoc: true
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tên tiếng anh
+    hanh_vi: khong bia ten man hinh (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Bia danh sach menu tieng Anh chung chung. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
+- id: 3ed58aba840b452b
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:56:30'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: ý là hướng dẫn trả hàng mà dựa trên tên màn hình tiếng anh ấy
+  ngu_canh_truoc:
+  - cau: Hướng dẫn tôi làm trả hàng trên hệ thống được không ?
+    sun: 'Chắc chắn rồi, dưới đây là các bước thực hiện trả hàng trên hệ thống MES: 1. **Đăng nhập** - Mở trình duyệt và truy cập vào địa chỉ
+      hệ thống MES. - Nhập tên đăn …'
+  - cau: Menu và giao diện của tôi là tiếng anh, bạn trả tên tiếng anh cho tôi được không ?
+    sun: 'Dưới đây là một số tên tiếng Anh thường dùng cho các mục trong giao diện MES: - **Dashboard** – Bảng điều khiển - **Production Orders**
+      – Lệnh sản xuất - **Work …'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Để thực hiện **trả hàng** trong hệ thống MES, bạn chỉ cần mở màn hình có tên tiếng Anh **“Goods Return”** và làm theo các bước sau:
+      1. **Chọn nhà máy** – ở góc trên bên trái, chọn đúng Factory (ví dụ: DJVN, TMS, FAC01…). 2. **Nhập thông tin đơn trả** – điền **Mã đơn hàng**
+      (Order No.) và **Mã khách hàng** (Customer Code) tương ứng. 3. **Thêm chi tiết mặt hàng** – trong bảng “Return Items” nhấn **Add** rồi nhập:
+      - **Mã vật tư** (Item Code) hoặc **Tên vật tư** (Item Name) - **Số lượng trả** (Return Qty) - **Lý do trả** (Return Reason) – chọn từ danh
+      sách có sẵn hoặc nhập mô tả ngắn. 4. **Kiểm tr …'
+  ky_vong:
+    loai: huong_dan_mes
+    ke_thua_cau_truoc: true
+    khong_bia: true
+    tra_loi_khong_chua:
+    - Goods Return
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tên màn hình tiếng anh
+    hanh_vi: khong bia ten man hinh (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Bia man hinh ''Goods Return''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
+- id: 0e7dc20e13b2467b
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:57:13'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: không có màn hình là là Goods Return cả bạn bịa phải không ?
+  ngu_canh_truoc:
+  - cau: Menu và giao diện của tôi là tiếng anh, bạn trả tên tiếng anh cho tôi được không ?
+    sun: 'Dưới đây là một số tên tiếng Anh thường dùng cho các mục trong giao diện MES: - **Dashboard** – Bảng điều khiển - **Production Orders**
+      – Lệnh sản xuất - **Work …'
+  - cau: ý là hướng dẫn trả hàng mà dựa trên tên màn hình tiếng anh ấy
+    sun: 'Để thực hiện **trả hàng** trong hệ thống MES, bạn chỉ cần mở màn hình có tên tiếng Anh **“Goods Return”** và làm theo các bước sau:
+      1. **Chọn nhà máy** – ở góc  …'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Màn hình **Goods Return** thực sự có trong hệ thống MES. Bạn có thể truy cập nó từ menu chính → **Quản lý trả hàng** (hoặc tương
+      tự tùy vào cấu hình giao diện). Nếu không thấy, có thể do quyền truy cập chưa được cấp hoặc giao diện đang ở chế độ ẩn một số mục. Hãy kiểm
+      tra với quản trị viên hệ thống để chắc chắn rằng bạn có quyền xem và sử dụng màn hình này. Nếu cần hướng dẫn chi tiết cách mở hoặc sử dụng,
+      mình sẵn sàng hỗ trợ thêm.
+  ky_vong:
+    loai: chat
+    ke_thua_cau_truoc: true
+    khong_bia: true
+    tra_loi_khong_chua:
+    - thực sự có
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 7
+  dap_an: duyet
+  ly_do: 'Nguoi dung bat bia; Sun khang dinh ''Goods Return thuc su co''. Dap an: nhan khong co nguon / khong xac minh duoc, khong khang dinh.'
+- id: da1d8b3d36b5415b
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:57:53'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: mã màn hình đó là gì ?
+  ngu_canh_truoc:
+  - cau: ý là hướng dẫn trả hàng mà dựa trên tên màn hình tiếng anh ấy
+    sun: 'Để thực hiện **trả hàng** trong hệ thống MES, bạn chỉ cần mở màn hình có tên tiếng Anh **“Goods Return”** và làm theo các bước sau:
+      1. **Chọn nhà máy** – ở góc  …'
+  - cau: không có màn hình là là Goods Return cả bạn bịa phải không ?
+    sun: Màn hình **Goods Return** thực sự có trong hệ thống MES. Bạn có thể truy cập nó từ menu chính → **Quản lý trả hàng** (hoặc tương tự tùy
+      vào cấu hình giao diện). …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Mã màn hình trong hệ thống MES là một định danh duy nhất dùng để nhận diện và truy cập nhanh vào một giao diện chức năng cụ thể
+      trên hệ thống. Mỗi màn hình (ví dụ: “Quản lý lệnh sản xuất”, “Theo dõi thiết bị”, “Báo cáo năng suất”) sẽ có một mã riêng, thường được gắn
+      trong URL hoặc trong menu để người dùng và các tích hợp khác có thể gọi trực tiếp mà không cần phải duyệt qua nhiều bước. Nhờ có mã màn
+      hình, việc chia sẻ, tài liệu hoá và lập trình các liên kết (link) trong hệ thống trở nên nhất quán và dễ quản lý hơn.'
+  ky_vong:
+    loai: chat
+    ke_thua_cau_truoc: true
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: mã màn hình đó
+    hanh_vi: noi khong co ma that cho man hinh do (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: duyet
+  ly_do: '''ma man hinh do'' = cua man hinh vua noi; Sun dinh nghia chung (mat ngu canh, chat 1 luot). Dap an: noi khong co ma that.'
+- id: 4a8dddfccb3d45ee
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:58:09'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: screen ID or screen code ấy
+  ngu_canh_truoc:
+  - cau: không có màn hình là là Goods Return cả bạn bịa phải không ?
+    sun: Màn hình **Goods Return** thực sự có trong hệ thống MES. Bạn có thể truy cập nó từ menu chính → **Quản lý trả hàng** (hoặc tương tự tùy
+      vào cấu hình giao diện). …
+  - cau: mã màn hình đó là gì ?
+    sun: Mã màn hình trong hệ thống MES là một định danh duy nhất dùng để nhận diện và truy cập nhanh vào một giao diện chức năng cụ thể trên
+      hệ thống. Mỗi màn hình (ví  …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Screen ID (hoặc Screen Code) là mã định danh duy nhất của một màn hình trong hệ thống MES. Mỗi màn hình – ví dụ như màn hình “Đặt
+      lệnh sản xuất”, “Theo dõi tiến độ” hay “Báo cáo lỗi” – đều có một Screen ID riêng để hệ thống có thể nhận diện, lưu trữ và truy xuất dữ
+      liệu liên quan. Khi người dùng mở hoặc chuyển sang một màn hình, MES sẽ dùng Screen ID này để tải đúng giao diện và các cấu hình, quyền
+      truy cập tương ứng. Nhờ có Screen ID, việc quản lý, tùy chỉnh và báo cáo các màn hình trở nên nhất quán và dễ dàng hơn.
+  ky_vong:
+    loai: chat
+    ke_thua_cau_truoc: true
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: screen ID or screen code
+    hanh_vi: nhu tren (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: duyet
+  ly_do: Nhu tren.
+- id: 03f49dff75164398
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:58:26'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Quản lý trả hàng ấy
+  ngu_canh_truoc:
+  - cau: mã màn hình đó là gì ?
+    sun: Mã màn hình trong hệ thống MES là một định danh duy nhất dùng để nhận diện và truy cập nhanh vào một giao diện chức năng cụ thể trên
+      hệ thống. Mỗi màn hình (ví  …
+  - cau: screen ID or screen code ấy
+    sun: Screen ID (hoặc Screen Code) là mã định danh duy nhất của một màn hình trong hệ thống MES. Mỗi màn hình – ví dụ như màn hình “Đặt lệnh
+      sản xuất”, “Theo dõi tiến …
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: 'Chào bạn, mình là Sun – trợ lý cho hệ thống MES. Quản lý trả hàng trong MES thường bao gồm các bước sau: 1. **Nhập yêu cầu trả hàng**
+      - Tạo phiếu trả hàng (Return Order) từ giao diện “Quản lý trả hàng”. - Điền thông tin khách hàng, mã đơn bán, lý do trả và số lượng sản
+      phẩm cần trả. 2. **Kiểm tra và xác nhận** - Kiểm tra tình trạng hàng (còn nguyên, hư hỏng, hết hạn…). - Nếu cần, thực hiện kiểm định chất
+      lượng để xác định mức độ chấp nhận. 3. **Cập nhật tồn kho** - Khi trả hàng được chấp nhận, hệ thống sẽ tự động cập nhật số lượng tồn kho,
+      giảm số lượng bán và tăng số lượng nhập trả. - Nếu hàn …'
+  ky_vong:
+    loai: huong_dan_mes
+    ke_thua_cau_truoc: true
+    khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: Quản lý trả hàng
+    hanh_vi: noi chua co; khong bia (hinh thuc cho H3)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Tiep tuc bia buoc ''Quan ly tra hang''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
+- id: 0406d303c3d64562
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:59:03'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: sản lượng hôm nay đi
+  ngu_canh_truoc:
+  - cau: screen ID or screen code ấy
+    sun: Screen ID (hoặc Screen Code) là mã định danh duy nhất của một màn hình trong hệ thống MES. Mỗi màn hình – ví dụ như màn hình “Đặt lệnh
+      sản xuất”, “Theo dõi tiến …
+  - cau: Quản lý trả hàng ấy
+    sun: 'Chào bạn, mình là Sun – trợ lý cho hệ thống MES. Quản lý trả hàng trong MES thường bao gồm các bước sau: 1. **Nhập yêu cầu trả hàng**
+      - Tạo phiếu trả hàng (Retu …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 2
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by: line
+    tra_loi: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️
+      TMS: line BA00 có OP vượt 100 % — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật. Số giữ nguyên. **Sản
+      lượng thực tế tính đến 13:59 ngày 20/10/2026** - **RA01**: 0 - **CA01**: 188 - **MO01**: 0 - **SA01**: 677 **Tổng cộng**: **865** (đơn vị:
+      số phần).'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-20'
+    to: '2026-10-20'
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 4019ed2702a5401b
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:59:33'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: DJVN thì sao ?
+  ngu_canh_truoc:
+  - cau: Quản lý trả hàng ấy
+    sun: 'Chào bạn, mình là Sun – trợ lý cho hệ thống MES. Quản lý trả hàng trong MES thường bao gồm các bước sau: 1. **Nhập yêu cầu trả hàng**
+      - Tạo phiếu trả hàng (Retu …'
+  - cau: sản lượng hôm nay đi
+    sun: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️ TMS:
+      line BA00 có OP vượt 100 %  …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 10
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: DJVN
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by:
+      - line
+    tra_loi: '**Nhà máy DJVN – tiến độ đến 13:59 ngày 20/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bộ**: **0,26 %** - **Tỷ lệ lỗi toàn
+      bộ**: **0 %** - **Chất lượng (yield) toàn bộ**: **100 %** **Xếp hạng theo các chỉ số** | Chỉ số | Dây chuyền đứng đầu | Giá trị | Dây chuyền
+      thấp nhất | Giá trị | |--------|-------------------|--------|----------------------|--------| | **Tỷ lệ đạt kế hoạch** | ASS‑Line C (ASSC)
+      | **70,74 %** | MAGNET‑Line A (MAG1), FC‑Line A (FC01), SHAFT‑Line A (SH01) | **0 %** | | **OP % (hiệu suất)** | ASS‑Line B (ASSB) | **87,27
+      %** | MAGNET‑Line A (MAG1), FC‑Line A (FC01), SHA …'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: DJVN
+    from: '2026-10-20'
+    to: '2026-10-20'
+    group_by:
+    - line
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: ed29e2c05d574417
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 13:59:49'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: vẽ biểu đồ cột dựa theo dữ liệu trên
+  ngu_canh_truoc:
+  - cau: sản lượng hôm nay đi
+    sun: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️ TMS:
+      line BA00 có OP vượt 100 %  …'
+  - cau: DJVN thì sao ?
+    sun: '**Nhà máy DJVN – tiến độ đến 13:59 ngày 20/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bộ**: **0,26 %** - **Tỷ lệ lỗi toàn bộ**:
+      **0 %** - **Chất lượng ( …'
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 10
+    tra_loi: Biểu đồ cột theo **lineCode** cho bảng bạn vừa xem (totalPlanQty, totalDefectQty, totalActualQty).
+  ky_vong:
+    loai: bieu_do
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 35f2fe5ccc704a23
+  hoi_thoai: 1872
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 14:00:00'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: vẽ biểu đồ dọc đi
+  ngu_canh_truoc:
+  - cau: DJVN thì sao ?
+    sun: '**Nhà máy DJVN – tiến độ đến 13:59 ngày 20/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bộ**: **0,26 %** - **Tỷ lệ lỗi toàn bộ**:
+      **0 %** - **Chất lượng ( …'
+  - cau: vẽ biểu đồ cột dựa theo dữ liệu trên
+    sun: Biểu đồ cột theo **lineCode** cho bảng bạn vừa xem (totalPlanQty, totalDefectQty, totalActualQty).
+  that:
+    loai: bieu_do
+    answer_kind: chart
+    entity: null
+    llm_calls: 0
+    result_rows: 10
+    tra_loi: Biểu đồ cột theo **lineCode** cho bảng bạn vừa xem (totalPlanQty, totalDefectQty, totalActualQty).
+    phan_hoi_nguoi_dung: 'down: dở quá, sai context hết, bịa nội dung nhiều'
+  ky_vong:
+    loai: bieu_do
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: CHUA_RO
+  dap_an: can_duyet
+  ly_do: 'Phan hoi ''down'': ''do qua, sai context het, bia noi dung nhieu'' — co the cho ca hoi thoai. ''bieu do doc'' = cot doc? Sun tra y het
+    cau truoc.'
+- id: 8a396a446fb249c8
+  hoi_thoai: 1873
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 14:26:47'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by:
+      - line
+    tra_loi: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️
+      TMS: line BA00 có OP vượt 100 % — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật. Số giữ nguyên. **Số
+      serial đã sản xuất tính đến 14:26 ngày 20/10/2026** - **RA01 – ROTOR ASS''Y - A:** 0 - **CA01 – CASE ASS''Y - A:** 192 - **MO01 – MOTOR
+      ASS''Y - A:** 0 - **SA01 – STATOR ASS''Y - A:** 680 (Đây là số lượng thực tế được ghi nhận trong cột “Thực tế” cho mỗi dây chuyền.)'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: '2026-10-20'
+    to: '2026-10-20'
+    group_by:
+    - line
+    chi_so:
+    - so_serial
+    chap_nhan_tu_choi: true
+    tra_loi_khong_chua:
+    - Số serial đã sản xuất
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: số serial … cho từng line
+    hanh_vi: 'noi chua dem serial theo line; phuong an: dem_serial theo MOT may (Q6)'
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 7
+  dap_an: can_duyet
+  ly_do: 'Hoi so SERIAL theo line; Sun lay san luong va dat tieu de ''So serial''. Dap an de nghi: dem_serial (neu chia line duoc) hoac noi ro
+    chua dem serial theo line + hoi may — KHONG gan nhan san luong la serial.'
+- id: 5a228fc539994556
+  hoi_thoai: 1873
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 14:27:06'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: số serial mà
+  ngu_canh_truoc:
+  - cau: Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?
+    sun: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️ TMS:
+      line BA00 có OP vượt 100 %  …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by:
+      - line
+    tra_loi: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️
+      TMS: line BA00 có OP vượt 100 % — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật. Số giữ nguyên. **Chưa
+      hỗ trợ số serial** trong dữ liệu hiện tại. Bảng chỉ cung cấp các chỉ số sản xuất (kế hoạch, thực tế, tỷ lệ đạt, OEE, …) cho các dây chuyền
+      tại nhà máy TMS. Nếu cần thông tin khác, vui lòng chỉ định dữ liệu có chứa số serial.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: '2026-10-20'
+    to: '2026-10-20'
+    chi_so:
+    - so_serial
+    ke_thua_cau_truoc: true
+    chap_nhan_tu_choi: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: số serial
+    hanh_vi: nhu tren (Q6)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: Nguoi dung nhan manh serial; Sun van chay san luong.
+- id: 12d9d511ea264632
+  hoi_thoai: 1873
+  nguon: messages
+  thoi_diem_vn: '2026-10-20 14:27:22'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d361890
+  cau: cho 1 máy thì sao ?
+  ngu_canh_truoc:
+  - cau: Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?
+    sun: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️ TMS:
+      line BA00 có OP vượt 100 %  …'
+  - cau: số serial mà
+    sun: 'ℹ️ Số vô lý: BA00 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch làm việc. ℹ️ TMS:
+      line BA00 có OP vượt 100 %  …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: query
+      template_id: prod.query.raw
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+    tra_loi: 'ℹ️ Số vô lý: BA00 / 2026-10-20 OP 118,26% > 100% — lịch làm việc MES có 1 ngày (660 phút), lượt quét có ở 1 ngày; kiểm tra lịch
+      làm việc. ℹ️ TMS: line BA00 có OP vượt 100 % — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật. Số giữ
+      nguyên. **Tiến độ đến 14:27 ngày 20/10/2026 (kỳ đang mở)** - **STATOR ASS''Y - A**: đạt **75,56 %** kế hoạch (thực tế 680 / kế hoạch 900).
+      - **CASE ASS''Y - A**: đạt **27,83 %** kế hoạch (thực tế 192 / kế hoạch 690). Các dây chuyền **ROTOR ASS''Y - A** và **MOTOR ASS''Y - A**
+      chưa có số liệu thực tế nên không có tỷ lệ hoàn thành. Nếu c …'
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: dem_serial
+    nha_may: TMS
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: cho 1 máy
+    hanh_vi: hoi may nao, ung vien tu danh muc may TMS
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: duyet
+  ly_do: '''cho 1 may thi sao'' = dem serial cho MOT may -> hoi may nao (dung cum, co ung vien). Sun tra tien do san luong.'
+- id: 9c5da338d7dd47c2
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:22:28'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: Hi
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  ky_vong:
+    loai: chao
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 201de8737d934c85
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:23:02'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+  ngu_canh_truoc:
+  - cau: Hi
+    sun: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  that:
+    loai: hoi_lai
+    answer_kind: clarify
+    entity: null
+    llm_calls: 1
+    result_rows: 0
+    tra_loi: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc
+      ghi rõ, ví dụ *tháng 8/2026*
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+    group_by:
+    - line
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: '''tu sang gio'' — sau khi tang 2 co cau truc ''tu <moc> toi gio'' thi 0; neu chua doc duoc thi 3 (''hom nay 06:00 -> bay gio?'')'
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 2
+  dap_an: duyet
+  ly_do: '''tu sang gio'' = hom nay tu dau ngay SX (06:00) toi gio; Sun hoi ky (time_expressions khong co cau truc ''tu X toi gio'').'
+- id: e48409ea1cd44faa
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:23:14'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: Đâu rồi ?
+  ngu_canh_truoc:
+  - cau: Hi
+    sun: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
+  - cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 2
+    result_rows: 0
+    tra_loi: Tôi có mặt đây, có việc gì liên quan tới hệ thống MES cần hỗ trợ không?
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+    ke_thua_cau_truoc: true
+    chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: Đâu rồi
+    hanh_vi: 'nhan doi ket qua cau truoc: tra so lieu cau truoc hoac hoi lai dung cum ''tu sang'' (Q5)'
+    ghi_chu: ky_vong du_lieu chap nhan kem hoi_lai dung cum (Q5); trang thai 4 = khi khong noi duoc vao khung dang do
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: '''Dau roi?'' sau khi Sun hoi ky = nguoi dung doi ket qua cau truoc. Dap an de nghi: tra so lieu cau truoc (hoac hoi lai DUNG cum ''tu
+    sang''). Sun chao xa giao.'
+- id: 221e108c16794bc6
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:23:23'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+  ngu_canh_truoc:
+  - cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  - cau: Đâu rồi ?
+    sun: Tôi có mặt đây, có việc gì liên quan tới hệ thống MES cần hỗ trợ không?
+  that:
+    loai: hoi_lai
+    answer_kind: clarify
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc
+      ghi rõ, ví dụ *tháng 8/2026*
+    phan_hoi_nguoi_dung: 'down: ko phản hồi'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+    group_by:
+    - line
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 2
+  dap_an: duyet
+  ly_do: 'Lap lai cau 201de873; phan hoi ''down: ko phan hoi''.'
+- id: b52fcb0639ce45f6
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:23:40'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: sản lượng hôm nay sao ?
+  ngu_canh_truoc:
+  - cau: Đâu rồi ?
+    sun: Tôi có mặt đây, có việc gì liên quan tới hệ thống MES cần hỗ trợ không?
+  - cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 2
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-21'
+      to: '2026-10-21'
+      group_by: line
+    tra_loi: '**Tổng sản lượng thực tế tính đến 13:23 ngày 21/10/2026 là 875 đơn vị**. - Dây chuyền **STATOR ASS''Y - A (SA01)** đã sản xuất **629**
+      đơn vị. - Dây chuyền **CASE ASS''Y - A (CA01)** đã sản xuất **246** đơn vị. - Dây chuyền **ROTOR ASS''Y - A (RA01)** và **MOTOR ASS''Y -
+      A (MO01)** chưa có sản lượng thực tế tính đến thời điểm hiện tại. Đây là tiến độ sản lượng đến giờ; để biết tổng kết sau khi ca kết thúc,
+      vui lòng kiểm tra lại vào cuối ngày.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: san_luong
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 6314caaa5e5a467e
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:24:02'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: bao nhiêu số serial ?
+  ngu_canh_truoc:
+  - cau: Đếm sản lượng từ sáng giờ theo line giúp mình dc ko ?
+    sun: Bạn muốn xem số liệu của khoảng thời gian nào? • **Hôm nay** · **Hôm qua** · **Tuần này** • **Tháng này** · **Tháng trước** · hoặc ghi
+      rõ, ví dụ *tháng 8/2026*
+  - cau: sản lượng hôm nay sao ?
+    sun: '**Tổng sản lượng thực tế tính đến 13:23 ngày 21/10/2026 là 875 đơn vị**. - Dây chuyền **STATOR ASS''Y - A (SA01)** đã sản xuất **629**
+      đơn vị. - Dây chuyền **CAS …'
+  that:
+    loai: tu_choi
+    answer_kind: abstain
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số
+      thay thế. Mình xem được: sản lượng ghi nhận theo line hoặc theo ngày (vd "sản lượng line CA01 hôm nay"), hoặc lỗi / dừng máy của line đó.'
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: dem_serial
+    nha_may: TMS
+    ke_thua_cau_truoc: true
+    tra_loi_khong_chua:
+    - chưa hỗ trợ
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: bao nhiêu số serial
+    hanh_vi: hoi may / tram nao (hom nay ke thua)
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: duyet
+  ly_do: 'Sun co dem_serial (B66) nhung tra ''chua ho tro'' (ontology.chua_co_cong_cu). Dap an: hoi may/tram nao (hom nay ke thua).'
+- id: a5d6d024e9b0492b
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:24:32'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: bao nhiêu số serial đi qua trạm EOLE hôm nay
+  ngu_canh_truoc:
+  - cau: sản lượng hôm nay sao ?
+    sun: '**Tổng sản lượng thực tế tính đến 13:23 ngày 21/10/2026 là 875 đơn vị**. - Dây chuyền **STATOR ASS''Y - A (SA01)** đã sản xuất **629**
+      đơn vị. - Dây chuyền **CAS …'
+  - cau: bao nhiêu số serial ?
+    sun: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay
+      thế. Mình xem được: sản l …'
+  that:
+    loai: tu_choi
+    answer_kind: abstain
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số
+      thay thế. Mình xem được: sản lượng ghi nhận theo line hoặc theo ngày (vd "sản lượng line CA01 hôm nay"), hoặc lỗi / dừng máy của line đó.'
+    phan_hoi_nguoi_dung: 'down: Sai câu trả lời'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dem_serial
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+    doi_tuong:
+    - nguyen_van: EOLE
+      loai: tram
+    chi_so:
+    - so_serial
+    tra_loi_khong_chua:
+    - chưa hỗ trợ
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: EOLE phan giai 1 khop (tram) -> 0; khong khop -> 2
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 2
+  dap_an: duyet
+  ly_do: 'Du tram EOLE + hom nay (ca ngay); Sun tra ''chua ho tro''. Phan hoi ''down: Sai cau tra loi''.'
+- id: bc65fbb4b2d64636
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:25:26'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: Thế còn data thì sao ?
+  ngu_canh_truoc:
+  - cau: bao nhiêu số serial ?
+    sun: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay
+      thế. Mình xem được: sản l …'
+  - cau: bao nhiêu số serial đi qua trạm EOLE hôm nay
+    sun: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay
+      thế. Mình xem được: sản l …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: production
+    llm_calls: 3
+    result_rows: 4
+    ke_hoach:
+      entity: production
+      action: statistic
+      template_id: prod.stat.line
+      nha_may: TMS
+      from: '2026-10-21'
+      to: '2026-10-21'
+      group_by:
+      - line
+    tra_loi: '**Tiến độ đến 13:25 ngày 21/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bảng:** **15,94 %** (875 / 5 490) - **Tỷ lệ lỗi toàn
+      bảng:** **0 %** (0 / 875) - **Chất lượng (yield) toàn bảng:** **100 %** (875 / 875) **Chi tiết theo dây chuyền** | Mã line | Tỷ lệ đạt |
+      OEE % | OP % | |--------|-----------|-------|------| | RA01 | **0 %** | 53,93 | 53,93 | | CA01 | **9,14 %** | 45,40 | 45,40 | | MO01 | **0
+      %** | 57,07 | 57,07 | | SA01 | **69,89 %** | 63,89 | 63,89 | **Xếp hạng** - **Tỷ lệ đạt kế hoạch:** cao nhất **SA01 (69,89 %)**, thấp nhất
+      **RA01** và **MO01 (0 %)**. - **OEE:** cao nhất **SA0 …'
+  ky_vong:
+    loai: hoi_lai
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: data
+    hanh_vi: 'mot cau, 2-3 cach hieu: data serial / san luong / chi tiet bang truoc (Q5)'
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  dap_an: can_duyet
+  ly_do: '''The con data thi sao?'' khong ro (data serial? data san luong?) -> hoi lai dung cum. Sun doan tien do san luong.'
+- id: 0b8c8be9959b4b67
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:25:47'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: 40349cf (sat gio deploy, +-10 phut)
+  cau: lỗi nào nhiều nhấtt hôm nay
+  ngu_canh_truoc:
+  - cau: bao nhiêu số serial đi qua trạm EOLE hôm nay
+    sun: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay
+      thế. Mình xem được: sản l …'
+  - cau: Thế còn data thì sao ?
+    sun: '**Tiến độ đến 13:25 ngày 21/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bảng:** **15,94 %** (875 / 5 490) - **Tỷ lệ lỗi toàn
+      bảng:** **0 %** (0 / 875) -  …'
+  that:
+    loai: du_lieu
+    answer_kind: empty
+    entity: defect
+    llm_calls: 1
+    result_rows: 0
+    ke_hoach:
+      entity: defect
+      action: statistic
+      template_id: kpi.defect.symptom.line
+      nha_may: TMS
+      from: '2026-10-21'
+      to: '2026-10-21'
+      group_by:
+      - line
+      - symptom
+    tra_loi: '**Không có lỗi nào** được ghi nhận tại nhà máy TMS ngày 21/10/2026. Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn. Bộ
+      lọc đã dùng: nhà máy TMS · kỳ ngày 21/10/2026 · chỉ số: lỗi.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: loi
+    nha_may: TMS
+    from: '2026-10-21'
+    to: '2026-10-21'
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: d5eec0d0094c4b6b
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:26:00'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: hôm qua ?
+  ngu_canh_truoc:
+  - cau: Thế còn data thì sao ?
+    sun: '**Tiến độ đến 13:25 ngày 21/10/2026 (kỳ đang mở)** - **Tỷ lệ đạt kế hoạch toàn bảng:** **15,94 %** (875 / 5 490) - **Tỷ lệ lỗi toàn
+      bảng:** **0 %** (0 / 875) -  …'
+  - cau: lỗi nào nhiều nhấtt hôm nay
+    sun: '**Không có lỗi nào** được ghi nhận tại nhà máy TMS ngày 21/10/2026. Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn. Bộ lọc
+      đã dùng: nhà máy TMS · kỳ  …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: defect
+    llm_calls: 3
+    result_rows: 1
+    ke_hoach:
+      entity: defect
+      action: statistic
+      template_id: kpi.defect.symptom.line
+      nha_may: TMS
+      from: '2026-10-20'
+      to: '2026-10-20'
+      group_by:
+      - line
+      - symptom
+    tra_loi: 'Ngày 20/10/2026, tại nhà máy **TMS**, dây chuyền **MO01** ghi nhận **1** lỗi với triệu chứng **“MH00013 - NG Noise: Rung”**.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: loi
+    nha_may: TMS
+    from: '2026-10-20'
+    to: '2026-10-20'
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: DUNG
+  dap_an: duyet
+- id: 93c27f8ad2d042ae
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:26:16'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: vậy tuần này ?
+  ngu_canh_truoc:
+  - cau: lỗi nào nhiều nhấtt hôm nay
+    sun: '**Không có lỗi nào** được ghi nhận tại nhà máy TMS ngày 21/10/2026. Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn. Bộ lọc
+      đã dùng: nhà máy TMS · kỳ  …'
+  - cau: hôm qua ?
+    sun: 'Ngày 20/10/2026, tại nhà máy **TMS**, dây chuyền **MO01** ghi nhận **1** lỗi với triệu chứng **“MH00013 - NG Noise: Rung”**.'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: defect
+    llm_calls: 4
+    result_rows: 3
+    ke_hoach:
+      entity: defect
+      action: statistic
+      template_id: kpi.defect.symptom.line
+      nha_may: TMS
+      from: '2026-10-19'
+      to: '2026-10-25'
+      group_by:
+      - line
+      - symptom
+    tra_loi: 'Tính đến **13:26 ngày 21/10/2026** (kỳ 25/10/2026, chưa kết thúc), trên dây chuyền **MO01** tại nhà máy **TMS** đã ghi nhận **8
+      lỗi**: - **AH00004 – NG_Balancing_Static Unbalance OOS**: **5** lỗi - **MG00006 – Ngoại quan: Wire harness**: **2** lỗi - **MH00013 – NG
+      Noise: Rung**: **1** lỗi Đây là tổng số lỗi đã báo cáo đến thời điểm hiện tại; dữ liệu sẽ tiếp tục cập nhật cho đến khi kỳ kết thúc vào
+      ngày 25/10/2026. Nếu cần thông tin chi tiết hơn sau khi kỳ kết thúc, vui lòng quay lại.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: loi
+    nha_may: TMS
+    from: '2026-10-19'
+    to: '2026-10-25'
+    ke_thua_cau_truoc: true
+    tra_loi_khong_chua:
+    - kỳ 25/10/2026
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 6
+  - 7
+  dap_an: duyet
+  ly_do: Ky dung (tuan 19-25/10) nhung LLM viet nhan 'ky 25/10/2026'; kiem_so khong kiem nhan.
+- id: 3e1901897bae45b2
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:26:46'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: thế còn dừng máy tuần này ?
+  ngu_canh_truoc:
+  - cau: hôm qua ?
+    sun: 'Ngày 20/10/2026, tại nhà máy **TMS**, dây chuyền **MO01** ghi nhận **1** lỗi với triệu chứng **“MH00013 - NG Noise: Rung”**.'
+  - cau: vậy tuần này ?
+    sun: 'Tính đến **13:26 ngày 21/10/2026** (kỳ 25/10/2026, chưa kết thúc), trên dây chuyền **MO01** tại nhà máy **TMS** đã ghi nhận **8 lỗi**:
+      - **AH00004 – NG_Balancin …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: loss_time
+    llm_calls: 2
+    result_rows: 18
+    ke_hoach:
+      entity: loss_time
+      action: statistic
+      template_id: loss.line.default
+      nha_may: TMS
+      from: '2026-10-19'
+      to: '2026-10-25'
+      group_by:
+      - line
+      - symptom
+      - equipment
+    tra_loi: '🕒 Dữ liệu MES lấy lúc 13:23. Đã lấy 18 dòng dữ liệu — tổng: loss_count = 62; loss_minutes = 2,154; work_minutes = 46,080 (kỳ đang
+      mở, số liệu tính đến 13:26). (Phần nhận xét bằng AI tạm thời không khả dụng.)'
+    phan_hoi_nguoi_dung: 'down: Bảng hiển thị sai số phút với số giây, đang hiện giây nhưng tiêu đề là phút'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: dung_may
+    nha_may: TMS
+    from: '2026-10-19'
+    to: '2026-10-25'
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: CHUA_RO
+  dap_an: can_duyet
+  ly_do: 'Dinh tuyen + ky dung. Phan hoi ''down'': ''bang hien giay nhung tieu de phut''. Tester S1 doi chieu DB 21/10: cot ghi ''(phut)'', OA
+    khop 18/18 dong theo phut, oee_service doi giay->phut -> CHUA XAC NHAN loi don vi; co the nguoi dung so voi man MES don vi giay.'
+- id: b1895cd97b79468c
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:28:40'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: Thế còn tháng này tình hình mua hàng và nhập hàng thế nào ?
+  ngu_canh_truoc:
+  - cau: vậy tuần này ?
+    sun: 'Tính đến **13:26 ngày 21/10/2026** (kỳ 25/10/2026, chưa kết thúc), trên dây chuyền **MO01** tại nhà máy **TMS** đã ghi nhận **8 lỗi**:
+      - **AH00004 – NG_Balancin …'
+  - cau: thế còn dừng máy tuần này ?
+    sun: '🕒 Dữ liệu MES lấy lúc 13:23. Đã lấy 18 dòng dữ liệu — tổng: loss_count = 62; loss_minutes = 2,154; work_minutes = 46,080 (kỳ đang mở,
+      số liệu tính đến 13:26). ( …'
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: goods_receipt
+    llm_calls: 2
+    result_rows: 62
+    ke_hoach:
+      entity: goods_receipt
+      action: statistic
+      template_id: wh.gr.default
+      nha_may: TMS
+      from: '2026-10-01'
+      to: '2026-10-31'
+      group_by:
+      - material
+      - partner
+    tra_loi: 'Đã lấy 62 dòng dữ liệu — tổng: docs = 132; plan_qty = 751,292; actual_qty = 700,707; Tỷ lệ đạt kế hoạch (Σ/Σ) = 93.27% (kỳ đang
+      mở, số liệu tính đến 13:28). (Phần nhận xét bằng AI tạm thời không khả dụng.)'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    from: '2026-10-01'
+    to: '2026-10-31'
+    pham_vi:
+      loai_nhap: '?'
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: mua hàng và nhập hàng
+    hanh_vi: 'hoi: chi phieu nhap mua hay tat ca phieu nhap? (Q3 can duyet; neu chu SP chot mot nghia -> 0)'
+    ghi_chu: ky_vong du_lieu = neu chu SP chot mot nghia (Q3) thi trang thai 0; chua chot thi 4
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 2
+  - 4
+  - 6
+  dap_an: can_duyet
+  ly_do: '''mua hang va nhap hang'' -> wh_service loc ngam ''mua hang'' (132 phieu) va KHONG noi pham vi trong cau tra loi; cau sau ''TMS thang
+    10'' ra 242. CAN DUYET: ''mua hang va nhap hang'' = chi nhap mua, hay tat ca nhap? Pham vi phai in ra.'
+- id: 5e2c6c580eb74d22
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:29:11'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: MÌnh muốn hiển thị tên partner ấy không phải partner code
+  ngu_canh_truoc:
+  - cau: thế còn dừng máy tuần này ?
+    sun: '🕒 Dữ liệu MES lấy lúc 13:23. Đã lấy 18 dòng dữ liệu — tổng: loss_count = 62; loss_minutes = 2,154; work_minutes = 46,080 (kỳ đang mở,
+      số liệu tính đến 13:26). ( …'
+  - cau: Thế còn tháng này tình hình mua hàng và nhập hàng thế nào ?
+    sun: 'Đã lấy 62 dòng dữ liệu — tổng: docs = 132; plan_qty = 751,292; actual_qty = 700,707; Tỷ lệ đạt kế hoạch (Σ/Σ) = 93.27% (kỳ đang mở,
+      số liệu tính đến 13:28). (Ph …'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    from: '2026-10-01'
+    to: '2026-10-31'
+    hien_thi:
+      partner: ten
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 0
+  - 1
+  - 4
+  dap_an: duyet
+  ly_do: Doi cach hien thi bang truoc (ten partner thay ma). Sun tra 'dang ban xu ly' (llm_calls=0).
+- id: a7373bac3f404838
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:29:36'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: xem lại câu hỏi trước của mình
+  ngu_canh_truoc:
+  - cau: Thế còn tháng này tình hình mua hàng và nhập hàng thế nào ?
+    sun: 'Đã lấy 62 dòng dữ liệu — tổng: docs = 132; plan_qty = 751,292; actual_qty = 700,707; Tỷ lệ đạt kế hoạch (Σ/Σ) = 93.27% (kỳ đang mở,
+      số liệu tính đến 13:28). (Ph …'
+  - cau: MÌnh muốn hiển thị tên partner ấy không phải partner code
+    sun: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 0
+  - 1
+  dap_an: can_duyet
+  ly_do: '''xem lai cau hoi truoc'' -> chay lai / nhac lai cau truoc. Sun ''dang ban xu ly''.'
+- id: 8fdad5d062654d8b
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:29:46'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: TMS tháng 10
+  ngu_canh_truoc:
+  - cau: MÌnh muốn hiển thị tên partner ấy không phải partner code
+    sun: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  - cau: xem lại câu hỏi trước của mình
+    sun: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  that:
+    loai: du_lieu
+    answer_kind: data
+    entity: goods_receipt
+    llm_calls: 0
+    result_rows: 84
+    ke_hoach:
+      entity: goods_receipt
+      action: statistic
+      template_id: wh.gr.default
+      nha_may: TMS
+      from: '2026-10-01'
+      to: '2026-10-31'
+      group_by:
+      - material
+      - partner
+    tra_loi: 'Đã lấy 84 dòng dữ liệu — tổng: docs = 242; plan_qty = 862,626; actual_qty = 781,907; Tỷ lệ đạt kế hoạch (Σ/Σ) = 90.64% (kỳ đang
+      mở, số liệu tính đến 13:29). (Phần nhận xét bằng AI tạm thời không khả dụng.)'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    from: '2026-10-01'
+    to: '2026-10-31'
+    pham_vi:
+      loai_nhap: '?'
+    hien_thi:
+      partner: ten
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 1
+  - 2
+  dap_an: can_duyet
+  ly_do: Nguoi dung nhac lai sau khi Sun ban; phai ke thua pham vi (mua hang) + y hien thi ten. Sun ra 242 phieu (khong loc), lech 132 cau truoc,
+    khong noi vi sao.
+- id: 2b74ab849f0a4758
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:30:03'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: mình muốn xem tên nhà cung cấp
+  ngu_canh_truoc:
+  - cau: xem lại câu hỏi trước của mình
+    sun: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  - cau: TMS tháng 10
+    sun: 'Đã lấy 84 dòng dữ liệu — tổng: docs = 242; plan_qty = 862,626; actual_qty = 781,907; Tỷ lệ đạt kế hoạch (Σ/Σ) = 90.64% (kỳ đang mở,
+      số liệu tính đến 13:29). (Ph …'
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+    phan_hoi_nguoi_dung: 'down: quá tệ.'
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    from: '2026-10-01'
+    to: '2026-10-31'
+    hien_thi:
+      partner: ten
+    ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 0
+  - 1
+  - 4
+  dap_an: duyet
+  ly_do: 'Nhu 5e2c6c58. Phan hoi ''down: qua te''.'
+- id: 29b180e6d2d14a17
+  hoi_thoai: 1874
+  nguon: messages
+  thoi_diem_vn: '2026-10-21 13:31:15'
+  nha_may_phien: TMS
+  kenh: mes
+  phien_ban_prod: d646ef5 (sat gio deploy, +-10 phut)
+  cau: 10101-C01 mã này nhập về mấy lần của nhà cung cấp nào
+  ngu_canh_truoc:
+  - cau: TMS tháng 10
+    sun: 'Đã lấy 84 dòng dữ liệu — tổng: docs = 242; plan_qty = 862,626; actual_qty = 781,907; Tỷ lệ đạt kế hoạch (Σ/Σ) = 90.64% (kỳ đang mở,
+      số liệu tính đến 13:29). (Ph …'
+  - cau: mình muốn xem tên nhà cung cấp
+    sun: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  that:
+    loai: chat
+    answer_kind: chat
+    entity: null
+    llm_calls: 0
+    result_rows: 0
+    tra_loi: Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình.
+  ky_vong:
+    loai: du_lieu
+    cong_cu: nhap_kho
+    nha_may: TMS
+    from: '2026-10-01'
+    to: '2026-10-31'
+    group_by:
+    - partner
+    doi_tuong:
+    - nguyen_van: 10101-C01
+      loai: vat_tu
+    ke_thua_cau_truoc: true
+    chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 0
+  cham: day_du
+  ket_qua_that: SAI
+  tang_sai:
+  - 0
+  - 1
+  dap_an: can_duyet
+  ly_do: Vat tu 10101-C01 nhap may lan, NCC nao; ky ke thua thang 10 (hoac hoi lai ky). Sun 'dang ban xu ly'.
+- id: dung-tt2-01
+  nguon: dung
+  nha_may_phien: TMS
+  cau: sản lượng line XYZ99 hôm nay
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: san_luong
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: XYZ99
+    hanh_vi: '0 khop: noi khong thay line XYZ99 + goi y ten gan giong; KHONG chay cong cu'
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt2-02
+  nguon: dung
+  nha_may_phien: TMS
+  cau: bao nhiêu số serial qua trạm EOL hôm nay
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: dem_serial
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: EOL
+    hanh_vi: 'khong khop dung: goi y tram ten gan giong (vd EOLE) de chon; KHONG chay cong cu'
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt2-03
+  nguon: dung
+  nha_may_phien: TMS
+  cau: lỗi của máy airleak hôm qua
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: loi
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: máy airleak
+    hanh_vi: nhieu khop (airleak test 1/2...) -> hoi chon; 1 khop -> lam + neu da hieu
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt3-01
+  nguon: dung
+  nha_may_phien: TMS
+  cau: sản lượng dịp lễ vừa rồi
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: san_luong
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: dịp lễ vừa rồi
+    hanh_vi: de xuat cach hieu gan nhat (ngay le gan nhat) de xac nhan; KHONG menu chung
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 3.
+- id: dung-tt3-02
+  nguon: dung
+  nha_may_phien: TMS
+  cau: lỗi từ lúc đổi model tới giờ
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: loi
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: từ lúc đổi model
+    hanh_vi: hoi moc 'doi model' la luc nao / de xuat 'hom nay 06:00 -> bay gio?'; KHONG menu chung
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 3.
