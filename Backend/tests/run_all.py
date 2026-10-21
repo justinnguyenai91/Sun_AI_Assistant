@@ -1145,6 +1145,8 @@ UNIT = [
      ["tests/test_b79v4.py"], ""),
     ("B79 v4 tester — đuôi giờ/ca/tuần/loại trừ/HOA lạ/ZWSP × 4 tiền tố (443 ca) + ReDoS 20k",
      ["tests/test_b79v4_tester.py"], ""),
+    ("B79b — phần ĐẦU câu trước since_month theo danh sách trắng: loại trừ / giờ / kỳ khác (vi, không dấu, en, ko) → hỏi lại; chỉ số / nhà máy / thực thể + mã / từ hỏi giữ 01/N → hôm nay",
+     ["tests/test_b79b.py"], ""),
     # <1 s, khong Groq/MES: tester S3 cua B65-8e (ca 'nen sua sau' con HONG co chu y -> S1 quyet)
     ("B65-8e tester S3 — buổi + hai vế trần + đơn vị ngày/tháng (오후 7-9월) không thành khung giờ; night 9-11 không giờ sai",
      ["tests/test_b65_8e_tester.py"], ""),
@@ -1474,6 +1476,7 @@ TUAN_TU = {
     "tests/test_b79v3_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b79v4.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b79v4_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b79b.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b65_8c_tester.py": "do thoi gian: ReDoS < 0,5 s",
     "tests/test_b65_8d.py": "do thoi gian: find khong cham < 1 s",
     "tests/test_b65_8e_tester.py": "do thoi gian: ReDoS < 1 s",
