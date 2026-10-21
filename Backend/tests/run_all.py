@@ -1202,6 +1202,9 @@ UNIT = [
      ["tests/test_b83.py"], ""),
     ("Ngưỡng giả định: tester B83 (kể lại đầu/giữa/cuối, câu ghép, ReDoS)",
      ["tests/test_b83_tester.py"], ""),
+    # ~1 s, offline: B84 — "đạt" (con dau) la dong tu ket qua: "line 2 đạt target OEE 90%" khong la lenh dat nguong
+    ("Ngưỡng giả định: 'đạt / met / 달성' kể kết quả không phải lệnh đặt; câu đếm / lệnh rõ giữ nguyên (B84)",
+     ["tests/test_b84.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
@@ -1292,6 +1295,7 @@ TUAN_TU = {
     "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b83.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b83_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
