@@ -50,17 +50,21 @@ def _sem() -> asyncio.Semaphore:
 class CachedResponse:
     """Duck-types the parts of httpx.Response the adapters use."""
 
-    def __init__(self, status_code: int, body: str):
+    def __init__(self, status_code: int, body: str, url: str | None = None):
         self.status_code = status_code
         self.text = body
+        self.url = url  # B93: URL (khong query) de app.py ghi endpoint khi MES tra loi HTTP
 
     def json(self) -> Any:
         return json.loads(self.text)
 
     def raise_for_status(self) -> None:
         if not (200 <= self.status_code < 300):
+            # B93: gan response (va request neu biet URL) -> app.py doc duoc ma HTTP + endpoint, khong phai doan
+            req = httpx.Request("GET", self.url) if self.url else None
             raise httpx.HTTPStatusError(
-                f"status {self.status_code}", request=None, response=None  # type: ignore[arg-type]
+                f"status {self.status_code}", request=req,  # type: ignore[arg-type]
+                response=httpx.Response(self.status_code, request=req),
             )
 
 
@@ -183,7 +187,7 @@ async def request(
                             r = await client.post(url, params=params, json=json_body, headers=headers)
                         else:
                             r = await client.get(url, params=params, headers=headers)
-                resp = CachedResponse(r.status_code, r.text)
+                resp = CachedResponse(r.status_code, r.text, url=url)
                 data_notes.mark_fetch(time.time())
                 # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
                 if cacheable:

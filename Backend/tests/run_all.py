@@ -794,6 +794,8 @@ UNIT = [
     ("B73 — 'chi tiết là lỗi gì', 'what defects', '어떤 불량' sau câu lỗi theo line → chia line × symptom, không liệt kê từng dòng; tỷ lệ lỗi theo line vẫn join defect_percent; raw data vẫn liệt kê", ["tests/test_b73.py"], ""),
     ("B73 tester — bien the hoi loai loi, sau bang san luong/OEE/kho, dau phien, ty le loi, raw data, ReDoS, yaml H1859/H1860", ["tests/test_b73_tester.py"], ""),
     ("B62e tester — la_loi_cau_hinh == inline cu, _ma_http biên, subprocess hành vi độc lập cwd", ["tests/test_b62e_tester.py"], ""),
+    # ~15 s, khong Groq/MES/DB: B93 MES 404/5xx/599/timeout tren nhap/xuat kho -> 200 + cau than thien; quyen/200 nhu 02cfdfa
+    ("B93 — MES lỗi HTTP 404/5xx/599 + timeout ở nhập/xuất kho → 200, câu có mã lỗi vi/en/ko, không lộ token; 401/403/601 và MES 200 y hệt 02cfdfa", ["tests/test_b93_mes_loi_http.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),

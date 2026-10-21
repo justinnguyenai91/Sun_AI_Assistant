@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""B93 — MES tra loi HTTP khong phai quyen (404/500/502/503/504/599) hay loi mang (ConnectTimeout/ReadTimeout) tren
+duong nhap kho / xuat kho: /analyze tra HTTP 200 + cau than thien (co ma HTTP, theo vi/en/ko), khong traceback, khong
+lo token, luu tin assistant. 401/403/601 va MES 200 giu y het ban 02cfdfa (chay cung bo gia tren ban 02cfdfa giai nen
+vao thu muc tam). Them: mes_gateway.request that (httpx.MockTransport) gan ma + URL cho HTTPStatusError.
+
+0 Groq, 0 MES, 0 DB. Chay: python tests/test_b93_mes_loi_http.py (tu Backend).
+GHI CHU: ban so sanh mac dinh 02cfdfa (doi bang bien B93_GOC). Sau nay co y doi dau ra duong kho / nhanh quyen thi
+cap nhat B93_GOC cho dung.
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import io
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+PROBE = os.path.join(HERE, "_b93_mes_loi_http_hanh_vi.py")
+GOC = os.environ.get("B93_GOC", "02cfdfa")
+SVC = "TOK-OK-b93-dich-vu-hop-le"
+TOK = "TOK-GIA-b93-nguoi-hoi-bi-mat"
+
+fails = total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def chay_probe(backend, chon=None):
+    args = [sys.executable, PROBE, backend] + ([",".join(chon)] if chon else [])
+    r = subprocess.run(args, cwd=BACKEND, capture_output=True, text=True, timeout=900)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1]), r
+    except Exception:  # noqa: BLE001
+        print("GHI CHU probe %s loi: %s" % (backend, (r.stderr or "")[-2000:]))
+        return {"kq": {}, "log": ""}, r
+
+
+def chuan(raw):
+    """Bo truong doi theo lan chay (session_id, request_id) truoc khi so voi ban cu."""
+    try:
+        d = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return raw
+
+    def _bo(x):
+        if isinstance(x, dict):
+            return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
+        if isinstance(x, list):
+            return [_bo(v) for v in x]
+        return x
+    return _bo(d)
+
+
+# ---------------------------------------------------------------- 1. hanh vi tren cay hien tai
+out, _r = chay_probe(BACKEND)
+kq, log = out.get("kq") or {}, out.get("log") or ""
+sys.path.insert(0, HERE)
+import _b93_mes_loi_http_hanh_vi as P  # noqa: E402  (chi doc danh sach ca; env cua probe khong anh huong test nay)
+
+CA = P.tat_ca_ca()
+check("probe tra du %d ca (duoc %d)" % (len(CA), len(kq)), len(kq) == len(CA))
+
+NHAN = {("nhap", "vi"): "nhập kho mua hàng", ("nhap", "en"): "purchase goods receipt",
+        ("nhap", "ko"): "purchase goods receipt",
+        ("xuat", "vi"): "xuất kho", ("xuat", "en"): "goods issue", ("xuat", "ko"): "goods issue"}
+DAU = {"vi": "MES chưa trả được dữ liệu", "en": "The MES did not return", "ko": "잠시 후 다시 시도해 주세요"}
+PATH = {"nhap": "/gr/", "xuat": "/gi/shipping/search"}
+
+for ten, loai, loc, kieu, gt, tok in CA:
+    v = kq.get(ten) or {}
+    raw, txt = v.get("raw") or "", v.get("chat_text") or ""
+    check("%s: HTTP 200 (duoc %s)" % (ten, v.get("http")), v.get("http") == 200)
+    check("%s: khong Traceback" % ten, "Traceback" not in raw and "traceback" not in raw.lower())
+    check("%s: khong lo token" % ten, TOK not in raw and SVC not in raw)
+    check("%s: co goi MES duong kho %s" % (ten, PATH[loai]), any(PATH[loai] in g for g in v.get("goi") or []))
+    if kieu == "http":
+        check("%s: error mes_http_error (duoc %s)" % (ten, v.get("error")), v.get("error") == "mes_http_error")
+        check("%s: cau co ma %d" % (ten, gt), str(gt) in txt)
+        check("%s: cau dung locale %s" % (ten, loc), DAU[loc] in txt)
+        check("%s: cau co ten nghiep vu" % ten, NHAN[(loai, loc)] in txt)
+        check("%s: khong lo URL/duong dan API" % ten, "invalid" not in txt and "/api/rest" not in txt)
+        luu = v.get("luu") or []
+        check("%s: luu tin assistant = chat_text" % ten, len(luu) == 1 and luu[0].get("content") == txt)
+        check("%s: khong co so ngoai ma HTTP" % ten, set(re.findall(r"\d+", txt)) == {str(gt)})
+    elif kieu == "loi":
+        check("%s: timeout -> mes_unreachable (duoc %s)" % (ten, v.get("error")), v.get("error") == "mes_unreachable")
+        check("%s: timeout luu tin assistant" % ten, len(v.get("luu") or []) == 1)
+
+for code in (404, 500, 502, 503, 504, 599):
+    check("log co 'MES tra loi HTTP %d tai /gr/purchase/search'" % code,
+          "MES tra loi HTTP %d tai /gr/purchase/search" % code in log)
+    check("log co 'MES tra loi HTTP %d tai /gi/shipping/search'" % code,
+          "MES tra loi HTTP %d tai /gi/shipping/search" % code in log)
+check("log khong lo token", TOK not in log and SVC not in log)
+check("log khong Traceback", "Traceback" not in log)
+
+# ---------------------------------------------------------------- 2. 401/403/601 + MES 200: y het ban goc
+chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok")]
+tmp = tempfile.mkdtemp(prefix="b93_goc_")
+try:
+    g = subprocess.run(["git", "-C", os.path.dirname(BACKEND), "archive", GOC, "Backend"], capture_output=True, timeout=120)
+    ok_goc = g.returncode == 0 and g.stdout
+    check("tao duoc ban %s de so (git archive)" % GOC, bool(ok_goc))
+    if ok_goc:
+        with tarfile.open(fileobj=io.BytesIO(g.stdout)) as tf:
+            tf.extractall(tmp, filter="data")
+        out_cu, _ = chay_probe(os.path.join(tmp, "Backend"), chon_cu)
+        kq_cu = out_cu.get("kq") or {}
+        check("ban %s tra du %d ca (duoc %d)" % (GOC, len(chon_cu), len(kq_cu)), len(kq_cu) == len(chon_cu))
+        for ten in chon_cu:
+            moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
+            check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
+            check("%s: chat_text nhu %s" % (ten, GOC), moi.get("chat_text") == cu.get("chat_text"))
+            check("%s: body (bo session_id/request_id) nhu %s" % (ten, GOC),
+                  chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
+            check("%s: tin luu nhu %s" % (ten, GOC), moi.get("luu") == cu.get("luu"))
+        # ban goc that su 500 o ca 599 (tai hien B93)
+        out_599, _ = chay_probe(os.path.join(tmp, "Backend"), ["xuat_vi_h599_user"])
+        check("ban %s: MES 599 -> 500 (tai hien loi)" % GOC,
+              ((out_599.get("kq") or {}).get("xuat_vi_h599_user") or {}).get("http") == 500)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+for ten in chon_cu:
+    v = kq.get(ten) or {}
+    if "_ok_" in ten:
+        check("%s: MES 200 khong co error" % ten, v.get("error") is None)
+    else:
+        check("%s: quyen di nhanh cu (khong mes_http_error)" % ten,
+              v.get("error") in ("no_permission", "mes_unauthorized"))
+
+# ---------------------------------------------------------------- 3. mes_gateway.request that gan ma + URL
+os.environ["REDIS_ENABLED"] = "false"
+sys.path.insert(0, BACKEND)
+import httpx  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+
+_goc_client = httpx.AsyncClient
+
+
+def _client_gia(*a, **kw):
+    kw.pop("transport", None)
+    return _goc_client(*a, transport=httpx.MockTransport(
+        lambda req: httpx.Response(int(req.url.params.get("ma", "200")), text='{"statusCode":"x"}')), **kw)
+
+
+httpx.AsyncClient = _client_gia
+try:
+    for ma in (404, 502, 599):
+        mes_gateway._mem_cache.clear()
+        resp = asyncio.run(mes_gateway.request("GET", "http://mes.invalid/api/rest/v1/gi/shipping/search",
+                                               params={"ma": ma, "token": TOK}, headers={"Authorization": "Bearer " + TOK}))
+        try:
+            resp.raise_for_status()
+            check("gateway %d: raise_for_status nem loi" % ma, False)
+        except httpx.HTTPStatusError as e:
+            check("gateway %d: response.status_code" % ma, e.response is not None and e.response.status_code == ma)
+            check("gateway %d: request.url.path" % ma, e.request.url.path == "/api/rest/v1/gi/shipping/search")
+            check("gateway %d: URL khong co query/token" % ma, TOK not in str(e.request.url) and "?" not in str(e.request.url))
+            check("gateway %d: thong diep giu 'status N'" % ma, str(e) == "status %d" % ma)
+    ok = asyncio.run(mes_gateway.request("GET", "http://mes.invalid/x", params={"ma": 200}))
+    try:
+        ok.raise_for_status()
+        check("gateway 200: khong nem", True)
+    except httpx.HTTPStatusError:
+        check("gateway 200: khong nem", False)
+    # CachedResponse goi kieu cu (2 tham so, khong URL) van nem HTTPStatusError co ma
+    try:
+        mes_gateway.CachedResponse(503, "{}").raise_for_status()
+        check("CachedResponse cu 503 nem", False)
+    except httpx.HTTPStatusError as e:
+        check("CachedResponse cu 503: status_code", e.response.status_code == 503)
+finally:
+    httpx.AsyncClient = _goc_client
+
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)

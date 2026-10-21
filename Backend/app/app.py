@@ -3427,6 +3427,36 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "no_permission" if _mes_user_token else "mes_unauthorized"),
                     **({"error_ly_do": _ly} if _ly else {})}
 
+        async def _tra_loi_mes_http(e):
+            """B93: MES tra ma HTTP khong phai quyen (404/5xx/599...) -> resp.raise_for_status() nem HTTPStatusError
+            (401/403/601 da thanh MesAuthError o adapter). Cau co dinh, ma HTTP lay tu response (khong co thi bo, khong
+            doan); log chi ghi path + ma, da che. Tra HTTP 200 + luu tin assistant nhu _tra_loi_mes_auth."""
+            _resp = getattr(e, "response", None)
+            _ma = getattr(_resp, "status_code", None)
+            _ma = _ma if isinstance(_ma, int) else None
+            try:
+                _path = str(e.request.url.path or "")
+            except RuntimeError:  # HTTPStatusError khong gan request (gia lap cu) -> httpx nem RuntimeError
+                _path = ""
+            _ep = next((k for k in _ENDPOINT_LABELS if _path.endswith(k)), "")
+            _loc = str(locale or "vi").lower()[:2]
+            _nhan = _endpoint_label(_ep, _loc) if _ep else ""
+            if _loc == "vi":
+                msg = "MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút." % (
+                    (" " + _nhan) if _nhan else "", (" (lỗi %d)" % _ma) if _ma else "")
+            elif _loc == "ko":
+                msg = "MES에서 %s데이터를 받지 못했습니다%s. 잠시 후 다시 시도해 주세요." % (
+                    (_nhan + " ") if _nhan else "", (" (오류 %d)" % _ma) if _ma else "")
+            else:
+                msg = "The MES did not return the%s data%s; please try again in a few minutes." % (
+                    (" " + _nhan) if _nhan else "", " (error %d)" % _ma if _ma else "")
+            logger.warning("MES tra loi HTTP %s tai %s", _ma if _ma else "?",
+                           _scrub_log_text(_ep or _path or "?", request, authorization, context))
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "rewritten_input": effective_input if effective_input != user_input else None,
+                    "error": "mes_http_error", **({"mes_status": _ma} if _ma else {})}
+
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
             B11b2: hoi sau khong doc duoc kho cung ve day, `ghi_chu` (mot cau) dat dau cau tra loi va luon co cau
@@ -4177,7 +4207,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             }
         except MesAuthError as e:
             return await _tra_loi_mes_auth(e)
-        latency_ms = int((time.time() - start_time) * 1000)
+        except httpx.HTTPStatusError as e:
+            # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
+            return await _tra_loi_mes_http(e)
+        latency_ms =int((time.time() - start_time) * 1000)
         
         decision = planner_response
         result = planner_response.get("data", [])
