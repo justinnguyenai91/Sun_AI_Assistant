@@ -1,0 +1,368 @@
+# -*- coding: utf-8 -*-
+"""B99 (chu SP chot 21:58 21/10) — dem serial "tu sang toi gio": "tu sang" = gio bat dau ca DAU TIEN hom nay theo lich
+lam viec MES cua nha may (/work-calendar/search -> oee_service.lich_hom_nay -> lich_ca.doan_tu_api); khong co lich ->
+06:00; moc cuoi = bay gio.
+
+Kiem:
+  A. lich gia co ca 1 08:00 -> khung 08:00 -> bay gio, so dung bien, cau noi ro khung + nguon lich MES.
+  B. nhieu ca / nhieu line -> lay ca SOM NHAT hom nay (khong lay ca muon, khong lay ca ngay khac).
+  C. khong co lich -> 06:00 "mac dinh, khong co lich MES hom nay"; lich loi -> 06:00 ghi "khong lay duoc".
+  D. bay gio truoc dau ca (05:30) -> noi ro chua vao ca, KHONG goi quet MES, KHONG co so dem.
+  E. hop dong args khung tang 1 (bat_dau="dau_ca" | datetime, ket_thuc="bay_gio" | datetime | trong) voi cau vi / en /
+     ko -> cau tra loi neu khung dung ngon ngu; khung hong / nhieu ngay / dao -> hoi lai 0 luot MES; gio so cu giu
+     nguyen (khong goi lich); KHONG args -> hoi khung nhu cu (dich vu khong nhan dien cum, khong regex); cau khong phai
+     dem serial khong bi anh huong.
+  F. dot bien trong mkdtemp (ban sao Backend): bo fallback 06:00 / lay ca muon nhat / 00:00 -> ca ba phai HONG.
+
+0 Groq / 0 MES / 0 DB: _fetch_all, danh muc may, cong doan, gio hien tai deu bi thay bang du lieu gia.
+Chay: python tests/test_b99_serial_tu_sang.py (tu Backend). Bien B99_BACKEND=<duong dan> -> kiem ban sao (dot bien).
+"""
+import asyncio
+import contextlib
+import io
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND_GOC = os.path.abspath(os.path.join(HERE, ".."))
+BACKEND = os.environ.get("B99_BACKEND") or BACKEND_GOC
+LA_BAN_SAO = bool(os.environ.get("B99_BACKEND"))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+import logging  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+
+from app.adapters import dem_serial_service as D  # noqa: E402
+from app.adapters.oee_service import SCAN_PATH, _Rows, get_oee_service  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+from app.planner import thuc_the, tool_selector  # noqa: E402
+
+fails = 0
+total = 0
+
+
+def check(name, cond, got=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+VN = timezone(timedelta(hours=7))
+HOM_NAY = date(2026, 10, 21)
+BAY_GIO = datetime(2026, 10, 21, 21, 37, 20, tzinfo=VN)
+LICH_PATH = "/work-calendar/search"
+DM = [{"equipment_code": "TMS-050-0001", "equipment_name": "EOLE 1", "equipment_class_name": "EOL Tester",
+       "line_id": 1, "state": "RUNNING"},
+      {"equipment_code": "TMS-051-0001", "equipment_name": "EOLE 2", "equipment_class_name": "EOL Tester",
+       "line_id": 1, "state": "RUNNING"}]
+CONG_DOAN = {"TMS-050-0001": {"process_id": 90, "so_may": 1}, "TMS-051-0001": {"process_id": 91, "so_may": 1}}
+PROC_THEO_PK = {"FAC01-90": "EOLE1", "FAC01-91": "EOLE2"}
+
+
+def _utc(ngay, hhmm):
+    h, m = int(hhmm[:2]), int(hhmm[3:5])
+    return datetime(ngay.year, ngay.month, ngay.day, h, m, tzinfo=VN).astimezone(timezone.utc)
+
+
+def seg(line, ca_ma, ca_ten, tu, den, ngay=HOM_NAY, work_date=None, final="Y"):
+    """Mot doan lich API gia (gio VN -> UTC nhu MES). den < tu -> sang ngay hom sau."""
+    a = _utc(ngay, tu)
+    b = _utc(ngay, den)
+    if b <= a:
+        b += timedelta(days=1)
+    return {"workDate": (work_date or ngay).isoformat(), "state": "RUNNING",
+            "process": {"code": "P-" + line, "finalYn": final, "line": {"code": line}},
+            "shift": {"code": ca_ma, "name": ca_ten},
+            "startDateTime": a.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "endDateTime": b.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "startTime": a.strftime("%H:%M:%S"), "endTime": b.strftime("%H:%M:%S"),
+            "workTime": (b - a).total_seconds() / 60}
+
+
+LICH_8H = [seg("CA01", "D001001", "SHIFT 1", "08:00", "17:00"), seg("CA01", "D001002", "SHIFT 2", "20:00", "05:00")]
+LICH_NHIEU = [seg("CA01", "D001001", "SHIFT 1", "08:00", "17:00"),
+              seg("CA02", "D001001", "SHIFT 1", "07:30", "16:30"),
+              seg("CA01", "D001002", "SHIFT 2", "20:00", "05:00"),
+              seg("CA03", "D001001", "SHIFT 1", "06:40", "15:00", ngay=HOM_NAY - timedelta(days=1))]  # ngay khac
+
+
+def row(vn_hhmm, qty=1, serial=None, proc="EOLE1", ngay=HOM_NAY, giay=0):
+    t = _utc(ngay, vn_hhmm) + timedelta(seconds=giay)
+    r = {"factoryCode": "FAC01", "process": proc, "serialQty": qty, "productionTime": t.strftime("%Y-%m-%dT%H:%M:%SZ"),
+         "actualDate": ngay.isoformat()}
+    if serial is not None:
+        r["serialNo"] = serial
+    return r
+
+
+# 06:00..21:37: 05:59 ngoai; 06:00, 07:00, 07:45 trong khung mac dinh; 08:00, 12:00, 21:36 trong ca 1; 21:37 ngoai
+DATA = [row("05:59"), row("06:00"), row("07:00"), row("07:45"), row("08:00"), row("12:00"), row("21:36", giay=59),
+        row("21:37", giay=10), row("12:00", proc="EOLE2")]
+
+
+DC = {"bat_dau": "dau_ca"}  # ky hieu khung tang 1: dau ca dau tien hom nay -> bay gio
+
+
+class Env:
+    def __init__(self, lich=LICH_8H, data=DATA, now=BAY_GIO, lich_loi=None):
+        self.lich, self.data, self.now, self.lich_loi = lich, data, now, lich_loi
+        self.calls = []
+
+    async def fetch(self, factory, path, params, token=None):
+        self.calls.append((path, dict(params)))
+        if path == LICH_PATH:
+            if self.lich_loi:
+                raise self.lich_loi
+            out = _Rows(s for s in self.lich if params["from"] <= s["workDate"] <= params["to"])
+            out.truncated = 0
+            return out
+        proc = PROC_THEO_PK.get(params.get("processPks"))
+        out = _Rows(r for r in self.data
+                    if (proc is None or r["process"] == proc) and params["from"] <= r["actualDate"] <= params["to"])
+        out.truncated = 0
+        return out
+
+    async def cong_doan(self, fac, ma):
+        return CONG_DOAN.get(ma)
+
+    async def nap(self, fac):
+        return [dict(x, factory="FAC01") for x in DM]
+
+    async def co_quyen(self, token, fac, args=None):
+        return []
+
+    def paths(self):
+        return [c[0] for c in self.calls]
+
+    def run(self, text, locale="vi", args=None, fac="TMS"):
+        args = dict(DC) if args is None else args
+        svc = get_oee_service()
+        sv = (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen, gio_vn.bay_gio)
+        svc._fetch_all, D._cong_doan = self.fetch, self.cong_doan
+        thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen = self.nap, self.co_quyen
+        goc = sv[4]
+        gio_vn.bay_gio = lambda now=None: self.now if now is None else goc(now)
+        # cache _fetch_all that bi thay nen khong can xoa; cache cua svc._cache khong dung toi
+        try:
+            plan = {"filters": {"factoryCode": fac}, "args": args, "text": text, "locale": locale,
+                    "auth": {"mes_token": "tok-gia"}}
+            try:
+                return asyncio.run(D.chay(plan))
+            except D._CauCoDinh as e:
+                return {"loi": e, "chat_text": e.text(locale), "rows": []}
+        finally:
+            (svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen, gio_vn.bay_gio) = sv
+
+
+def so(r):
+    return r["rows"][0]["so_serial"] if r.get("rows") else None
+
+
+CAU = "Đếm số serial đi qua máy EOLE 1 từ sáng tới giờ đi"
+
+# ---------------------------------------------------------------- A. lich co ca 1 08:00
+e = Env(LICH_8H)
+r = e.run(CAU)
+check("A khong hoi lai", "loi" not in r, r.get("chat_text"))
+check("A khung 08:00 -> 21:37", r["rows"] and r["rows"][0]["gio_tu"] == "08:00" and r["rows"][0]["gio_den"] == "21:37",
+      r["rows"])
+check("A so = 3 (08:00, 12:00, 21:36:59; 07:45 / 21:37:10 / may khac ngoai)", so(r) == 3, r["rows"])
+check("A goi lich MES truoc, roi quet", e.paths() == [LICH_PATH, SCAN_PATH], e.paths())
+check("A lich hoi dung ngay hom nay", e.calls[0][1].get("from") == e.calls[0][1].get("to") == "2026-10-21", e.calls[0][1])
+check("A cau noi ro khung + nguon lich MES",
+      "từ 08:00 (đầu ca đầu tiên hôm nay — SHIFT 1 theo lịch MES) đến 21:37" in r["chat_text"], r["chat_text"])
+check("A khong noi mac dinh", "mặc định" not in r["chat_text"], r["chat_text"])
+check("A so trong cau == so dem", "**3** serial" in r["chat_text"], r["chat_text"])
+check("A cau KHONG con doi khung 19h04", "19h04" not in r["chat_text"], r["chat_text"])
+
+# ---------------------------------------------------------------- B. nhieu ca -> som nhat hom nay
+e = Env(LICH_NHIEU)
+r = e.run(CAU)
+check("B lay ca som nhat hom nay 07:30 (khong 08:00, khong 20:00, khong ca ngay khac 06:40)",
+      r["rows"] and r["rows"][0]["gio_tu"] == "07:30", r.get("rows") or r.get("chat_text"))
+check("B so = 4 (07:45 them vao)", so(r) == 4, r["rows"])
+check("B cau co 07:30 + lich MES", "từ 07:30 (đầu ca đầu tiên hôm nay" in r["chat_text"], r["chat_text"])
+m = D.moc_tu_sang({"doan": [{"bat_dau": _utc(HOM_NAY, "14:00"), "ten_ca": "S2"},
+                            {"bat_dau": _utc(HOM_NAY, "09:15"), "ten_ca": "S1"},
+                            {"bat_dau": _utc(HOM_NAY, "22:00"), "ten_ca": "S3"}]}, HOM_NAY, BAY_GIO)
+check("B ham thuan: thu tu dau vao khong anh huong, lay 09:15", m["gio_tu"] == "09:15" and m["ten_ca"] == "S1", m)
+
+# ---------------------------------------------------------------- C. khong lich -> 06:00
+e = Env([])
+r = e.run(CAU)
+check("C khong lich -> 06:00", r["rows"] and r["rows"][0]["gio_tu"] == "06:00", r.get("rows") or r.get("chat_text"))
+check("C so = 6 (06:00..21:36:59)", so(r) == 6, r["rows"])
+check("C cau noi mac dinh, khong co lich", "từ 06:00 (mặc định, không có lịch MES hôm nay) đến 21:37" in r["chat_text"],
+      r["chat_text"])
+e = Env([seg("CA09", "D001001", "SHIFT 1", "08:00", "17:00", final="N")])
+r = e.run(CAU)
+check("C lich chi co process khong cuoi -> coi nhu khong lich (06:00)", r["rows"] and r["rows"][0]["gio_tu"] == "06:00",
+      r.get("rows"))
+e = Env(LICH_8H, lich_loi=RuntimeError("mes 503"))
+r = e.run(CAU)
+check("C lich MES loi -> 06:00, ghi khong lay duoc lich",
+      r["rows"] and r["rows"][0]["gio_tu"] == "06:00" and "không lấy được lịch MES" in r["chat_text"], r["chat_text"])
+check("C ham thuan None -> 06:00", D.moc_tu_sang(None, HOM_NAY, BAY_GIO)["gio_tu"] == "06:00")
+check("C ham thuan {'doan': []} -> 06:00 mac_dinh",
+      D.moc_tu_sang({"doan": []}, HOM_NAY, BAY_GIO) == {"gio_tu": "06:00", "gio_den": "21:37", "nguon": "mac_dinh",
+                                                         "ten_ca": "", "chua_vao_ca": False})
+
+# ---------------------------------------------------------------- D. truoc dau ca
+SANG_SOM = datetime(2026, 10, 21, 5, 30, tzinfo=VN)
+e = Env(LICH_8H, now=SANG_SOM)
+r = e.run(CAU)
+check("D 05:30, ca 08:00 -> chua vao ca", isinstance(r.get("loi"), D.KhongThay) and r["loi"].ly_do == "chua_vao_ca",
+      r.get("chat_text"))
+check("D cau noi ro chua vao ca + 08:00 + 05:30",
+      "chưa vào ca" in r["chat_text"] and "08:00" in r["chat_text"] and "05:30" in r["chat_text"], r["chat_text"])
+check("D khong goi quet MES (khong bia so)", SCAN_PATH not in e.paths() and not r["rows"], e.paths())
+e = Env([], now=SANG_SOM)
+r = e.run(CAU, locale="en")
+check("D 05:30, khong lich (06:00) -> chua vao ca, EN",
+      isinstance(r.get("loi"), D.KhongThay) and "has not started" in r["chat_text"] and "06:00" in r["chat_text"],
+      r["chat_text"])
+e = Env(LICH_8H, now=datetime(2026, 10, 21, 8, 0, 30, tzinfo=VN))
+r = e.run(CAU, locale="ko")
+check("D dung 08:00 -> chua co khung, KO", isinstance(r.get("loi"), D.KhongThay) and "교대" in r["chat_text"],
+      r["chat_text"])
+
+# ---------------------------------------------------------------- E. hop dong args (khung tang 1 giai san), 3 ngon ngu
+# Nhan dien cum "tu sang toi gio" / "since this morning" / "오늘 아침부터" la viec cua khung tang 1 (S2), KHONG regex o day:
+# o day chi kiem dich vu nhan dung args da giai.
+CAU_LC = {"vi": ["Đếm số serial đi qua máy EOLE 1 từ sáng tới giờ đi", "đếm số serial máy EOLE 1 từ sáng tới giơ",
+                 "dem so serial may EOLE 1 tu sang toi gio", "máy EOLE 1 từ đầu ca tới giờ có bao nhiêu serial"],
+          "en": ["how many serials on machine EOLE 1 since this morning"],
+          "ko": ["설비 EOLE 1 오늘 아침부터 지금까지 시리얼 몇 개"]}
+MONG = {"vi": "từ 08:00 (đầu ca đầu tiên hôm nay — SHIFT 1 theo lịch MES) đến 21:37",
+        "en": "from 08:00 (start of today's first shift — SHIFT 1 per the MES work calendar) to 21:37",
+        "ko": "08:00(MES 근무 달력 기준 오늘 첫 교대 — SHIFT 1 시작)부터 21:37까지"}
+for lc, ds in CAU_LC.items():
+    for c in ds:
+        for a in ({"bat_dau": "dau_ca"}, {"bat_dau": "DAU_CA", "ket_thuc": "bay_gio"}, {"bat_dau": "dau_ca", "ket_thuc": ""}):
+            e = Env(LICH_8H)
+            r = e.run(c, locale=lc, args=a)
+            check("E dau_ca 08:00-21:37 [%s] %s %s" % (lc, a, c),
+                  r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("08:00", "21:37") and so(r) == 3,
+                  r.get("rows") or r.get("chat_text"))
+            check("E cau neu khung dung ngon ngu [%s] %s" % (lc, c), MONG[lc] in r["chat_text"], r["chat_text"])
+r = Env([]).run(CAU_LC["en"][0], locale="en")
+check("E EN mac dinh", "from 06:00 (default; no MES work calendar for today) to 21:37" in r["chat_text"], r["chat_text"])
+r = Env([]).run(CAU_LC["ko"][0], locale="ko")
+check("E KO mac dinh", "06:00(기본값, 오늘 MES 근무 달력 없음)부터 21:37까지" in r["chat_text"], r["chat_text"])
+
+# dau_ca + ket_thuc datetime cu the
+e = Env(LICH_8H)
+r = e.run(CAU, args={"bat_dau": "dau_ca", "ket_thuc": "2026-10-21T12:00"})
+check("E dau_ca -> 12:00: khung 08:00-12:00, so = 1", r.get("rows") and r["rows"][0]["gio_den"] == "12:00" and so(r) == 1,
+      r.get("rows") or r.get("chat_text"))
+check("E dau_ca -> 12:00: cau noi den 12:00", "đến 12:00." in r["chat_text"], r["chat_text"])
+r = Env(LICH_8H).run(CAU, args={"bat_dau": "dau_ca", "ket_thuc": "2026-10-21T07:00"})
+check("E dau_ca -> 07:00 (truoc dau ca) -> khung_dao", isinstance(r.get("loi"), D.HoiLai) and r["loi"].ly_do == "khung_dao",
+      r.get("chat_text"))
+
+# khung datetime giai san: khong goi lich, so dung
+for a, tu, den, n in (({"bat_dau": "2026-10-21T19:04", "ket_thuc": "2026-10-21T20:04"}, "19:04", "20:04", 0),
+                      ({"bat_dau": "2026-10-21T06:00:00+07:00", "ket_thuc": "2026-10-21T08:00:00+07:00"}, "06:00", "08:00", 3),
+                      ({"bat_dau": "2026-10-20T23:00:00Z", "ket_thuc": "2026-10-21T05:00:00Z"}, "06:00", "12:00", 4),
+                      ({"bat_dau": "2026-10-21T07:00"}, "07:00", "21:37", 5),
+                      ({"bat_dau": datetime(2026, 10, 21, 7, 0, tzinfo=VN), "ket_thuc": "bay_gio"}, "07:00", "21:37", 5)):
+    e = Env(LICH_NHIEU)
+    r = e.run(CAU, args=a)
+    check("E khung giai san %s" % (a,), r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == (tu, den)
+          and so(r) == n, r.get("rows") or r.get("chat_text"))
+    check("E khung giai san khong goi lich %s" % (a,), LICH_PATH not in e.paths(), e.paths())
+    check("E khung giai san khong co dong 'Khung đã dùng' %s" % (a,), "Khung đã dùng" not in r["chat_text"], r["chat_text"])
+# khung hong -> hoi lai, 0 luot MES
+for a, ly in (({"bat_dau": "sang"}, "khung_hong"), ({"bat_dau": "2026-10-21T25:00"}, "khung_hong"),
+              ({"bat_dau": "dau_ca", "ket_thuc": "chieu"}, "khung_hong"),
+              ({"bat_dau": "2026-10-20T08:00", "ket_thuc": "2026-10-21T09:00"}, "khung_nhieu_ngay"),
+              ({"bat_dau": "2026-10-20T08:00"}, "khung_nhieu_ngay"),
+              ({"bat_dau": "2026-10-21T10:00", "ket_thuc": "2026-10-21T09:00"}, "khung_dao")):
+    e = Env(LICH_8H)
+    r = e.run(CAU, args=a)
+    check("E khung hong %s -> %s" % (a, ly), isinstance(r.get("loi"), D.HoiLai) and r["loi"].ly_do == ly and not e.calls,
+          (r.get("chat_text"), e.paths()))
+
+# gio so cu: y nhu truoc, khong goi lich
+for c, tu, den in (("đếm số serial máy EOLE 1 từ 19h04 đến 20h04", "19:04", "20:04"),
+                   ("máy EOLE 1 sáng nay từ 8h đến 9h có bao nhiêu serial", "08:00", "09:00"),
+                   ("how many serials on machine EOLE 1 from 07:00 to 08:30", "07:00", "08:30")):
+    e = Env(LICH_NHIEU)
+    r = e.run(c, args={})
+    check("E gio so giu cach cu: %s" % c, r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == (tu, den),
+          r.get("rows") or r.get("chat_text"))
+    check("E gio so khong goi lich: %s" % c, LICH_PATH not in e.paths(), e.paths())
+e = Env(LICH_8H)
+r = e.run(CAU, args={"gio_tu": "10:00", "gio_den": "11:00", "bat_dau": "dau_ca"})
+check("E args gio_tu/gio_den uu tien hon bat_dau", r.get("rows") and r["rows"][0]["gio_tu"] == "10:00"
+      and LICH_PATH not in e.paths(), r.get("rows"))
+# khong args + "tu sang toi gio" -> cach cu (hoi khung): dich vu KHONG tu nhan dien cum (viec cua tang 1)
+e = Env(LICH_8H)
+r = e.run(CAU, args={})
+check("E khong args -> hoi khung nhu cu, 0 luot MES", isinstance(r.get("loi"), D.HoiLai) and r["loi"].ly_do == "thieu_khung"
+      and not e.calls, r.get("chat_text"))
+check("E co_khung_giai_san", D.co_khung_giai_san({"bat_dau": "dau_ca"}) and not D.co_khung_giai_san({})
+      and not D.co_khung_giai_san({"bat_dau": "dau_ca", "gio_tu": "10:00"}) and not D.co_khung_giai_san(None))
+
+# cau khong phai dem serial: dinh tuyen khong doi, plan dem serial van args rong (khong chen bat_dau)
+check("E plan dem serial args rong", tool_selector.dem_serial_plan(CAU, {}) ==
+      {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": {}})
+for c in ("sản lượng line CA01 từ sáng tới giờ", "OEE máy EOLE 1 sáng nay", "lỗi máy EOLE 1 từ sáng tới giờ có bao nhiêu",
+          "since this morning how many defects on line CA01", "오늘 아침부터 지금까지 생산량"):
+    check("E khong phai dem serial -> dem_serial_plan None: %s" % c, tool_selector.dem_serial_plan(c, {}) is None)
+
+# ---------------------------------------------------------------- F. dot bien trong mkdtemp
+F = "app/adapters/dem_serial_service.py"
+DOT_BIEN = [
+    ("bo_fallback_0600", [("    else:\n        gio_tu, nguon, ten = GIO_SANG_MAC_DINH,",
+                           "    else:\n        raise _hoi_khung()\n        gio_tu, nguon, ten = GIO_SANG_MAC_DINH,")]),
+    ("ca_muon_nhat", [("v, ten = min(ung, key=lambda z: z[0])", "v, ten = max(ung, key=lambda z: z[0])")]),
+    ("moc_0000", [('GIO_SANG_MAC_DINH = "06:00"', 'GIO_SANG_MAC_DINH = "00:00"'),
+                  ('gio_tu, nguon = v.strftime("%H:%M"), "lich"', 'gio_tu, nguon = "00:00", "lich"')]),
+]
+
+
+def phan_f():
+    tmp = tempfile.mkdtemp(prefix="b99_dotbien_")
+    try:
+        for ten, sua in DOT_BIEN:
+            d = os.path.join(tmp, ten)
+            shutil.copytree(BACKEND_GOC, d, ignore=shutil.ignore_patterns("tests", "__pycache__", "*.pyc", "docs",
+                                                                          ".env*", "groq_keys.txt"))
+            p = os.path.join(d, F)
+            with open(p, encoding="utf-8") as fh:
+                src = fh.read()
+            ok = True
+            for cu, moi in sua:
+                if src.count(cu) != 1:
+                    check("F %s: cho sua xuat hien dung 1 lan" % ten, False, src.count(cu))
+                    ok = False
+                    break
+                src = src.replace(cu, moi)
+            if not ok:
+                continue
+            with open(p, "w", encoding="utf-8") as fh:
+                fh.write(src)
+            env = dict(os.environ, B99_BACKEND=d)
+            kq = subprocess.run([sys.executable, os.path.abspath(__file__)], capture_output=True, text=True,
+                                timeout=300, env=env, cwd=d)
+            dong = (kq.stdout.strip().splitlines() or [""])[-1]
+            hong = kq.returncode != 0 and not dong.startswith("DAT")
+            check("F dot bien %s phai HONG" % ten, hong, dong)
+            print("%s F dot bien %s -> %s" % ("ok  " if hong else "SAI ", ten, dong))
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if not LA_BAN_SAO:
+    phan_f()
+
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)

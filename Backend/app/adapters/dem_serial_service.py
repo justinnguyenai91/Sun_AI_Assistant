@@ -178,6 +178,107 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
     return ngay, tu, den
 
 
+# ----------------------------------------------------------------------------- B99: khung giai san + "dau ca"
+# Chu SP chot 21:58 21/10: "tu sang" = gio bat dau ca DAU TIEN hom nay theo lich lam viec MES cua nha may
+# (/work-calendar/search qua oee_service.lich_hom_nay); khong co lich -> 06:00. Moc cuoi = bay gio.
+# Phan NHAN DIEN cum tu ("tu sang toi gio", "sang nay", "since this morning", "오늘 아침부터"...) KHONG o day (S1 chot
+# 22:10: khong va regex) — khung hieu cau tang 1 dien args:
+#   bat_dau : "dau_ca" (ky hieu: dau ca dau tien hom nay) | datetime ISO ("2026-10-21T08:00", thieu mui gio = gio VN)
+#   ket_thuc: "bay_gio" | datetime ISO | bo trong (= bay gio)
+# args.gio_tu / gio_den (cach cu) van uu tien khi co.
+GIO_SANG_MAC_DINH = "06:00"
+BAT_DAU_DAU_CA = "dau_ca"
+KET_THUC_BAY_GIO = "bay_gio"
+_DT_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?"
+                    r"(Z|[+-][0-9]{2}:?[0-9]{2})?$")
+
+
+def _doc_dt_vn(v: Any) -> Optional[datetime]:
+    """Datetime ISO (str) hoac datetime -> gio VN. Thieu mui gio = gio VN (khung tang 1 noi theo gio nha may)."""
+    if isinstance(v, datetime):
+        return v.astimezone(VN) if v.tzinfo is not None else v.replace(tzinfo=VN)
+    s = str(v or "").strip()
+    if not _DT_RE.match(s):
+        return None
+    try:
+        d = datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+    except ValueError:
+        return None
+    return d.astimezone(VN) if d.tzinfo is not None else d.replace(tzinfo=VN)
+
+
+def co_khung_giai_san(args: Any) -> bool:
+    """args co bat_dau (khung tang 1) va KHONG co gio_tu / gio_den (cach cu uu tien)."""
+    a = args if isinstance(args, dict) else {}
+    return bool(a.get("bat_dau")) and not (a.get("gio_tu") or a.get("gio_den"))
+
+
+def _hoi_khung_hong(v: Any) -> HoiLai:
+    x = str(v)[:40]
+    return HoiLai("Mình không đọc được mốc thời gian *%s*. Bạn cho lại khung giờ, ví dụ *từ 19h04 đến 20h04* nhé." % x,
+                  "I could not read the time *%s*. Please give the window again, e.g. *from 19:04 to 20:04*." % x,
+                  "시각 *%s*를 읽을 수 없습니다. 시간대를 다시 알려 주세요. 예: *19:04부터 20:04까지*." % x, "khung_hong")
+
+
+def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
+    """Ham thuan. lich = ket qua lich_ca.doan_tu_api (hoac None / {"_loi": ...}). Tra {gio_tu 'HH:MM', gio_den 'HH:MM',
+    nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca}. Ca dau tien = doan co gio bat dau (gio VN) SOM NHAT
+    trong NGAY LICH `ngay`; khong co doan nao -> 06:00. chua_vao_ca = bay gio chua qua moc dau (khong co khung de dem)."""
+    doan = lich.get("doan") if isinstance(lich, dict) else None
+    loi = isinstance(lich, dict) and bool(lich.get("_loi"))
+    ung = []
+    for x in doan if isinstance(doan, list) else []:
+        bd = x.get("bat_dau") if isinstance(x, dict) else None
+        if isinstance(bd, datetime) and bd.tzinfo is not None:
+            v = bd.astimezone(VN)
+            if v.date() == ngay:
+                ung.append((v, str(x.get("ten_ca") or x.get("ca") or "")))
+    if ung:
+        v, ten = min(ung, key=lambda z: z[0])
+        gio_tu, nguon = v.strftime("%H:%M"), "lich"
+    else:
+        gio_tu, nguon, ten = GIO_SANG_MAC_DINH, ("loi_lich" if loi or lich is None else "mac_dinh"), ""
+    bg = bay_gio.astimezone(VN)
+    gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
+    return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": ten,
+            "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu}
+
+
+def mo_ta_khung_sang(m: Dict[str, Any], locale: Any = "vi") -> str:
+    """Cau noi ro khung da dung, theo ngon ngu nguoi hoi."""
+    ten = m.get("ten_ca") or ""
+    if m.get("nguon") == "lich":
+        return _ngon(locale,
+                     "Khung đã dùng: từ %s (đầu ca đầu tiên hôm nay%s theo lịch MES) đến %s." % (
+                         m["gio_tu"], " — %s" % ten if ten else "", m["gio_den"]),
+                     "Window used: from %s (start of today's first shift%s per the MES work calendar) to %s." % (
+                         m["gio_tu"], " — %s" % ten if ten else "", m["gio_den"]),
+                     "사용한 시간대: %s(MES 근무 달력 기준 오늘 첫 교대%s 시작)부터 %s까지." % (
+                         m["gio_tu"], " — %s" % ten if ten else "", m["gio_den"]))
+    if m.get("nguon") == "loi_lich":
+        return _ngon(locale,
+                     "Khung đã dùng: từ %s (mặc định, không lấy được lịch MES hôm nay) đến %s." % (m["gio_tu"], m["gio_den"]),
+                     "Window used: from %s (default; today's MES work calendar could not be read) to %s." % (
+                         m["gio_tu"], m["gio_den"]),
+                     "사용한 시간대: %s(기본값, 오늘 MES 근무 달력을 읽지 못함)부터 %s까지." % (m["gio_tu"], m["gio_den"]))
+    return _ngon(locale,
+                 "Khung đã dùng: từ %s (mặc định, không có lịch MES hôm nay) đến %s." % (m["gio_tu"], m["gio_den"]),
+                 "Window used: from %s (default; no MES work calendar for today) to %s." % (m["gio_tu"], m["gio_den"]),
+                 "사용한 시간대: %s(기본값, 오늘 MES 근무 달력 없음)부터 %s까지." % (m["gio_tu"], m["gio_den"]))
+
+
+def chua_vao_ca(m: Dict[str, Any]) -> KhongThay:
+    nguon_vi = "đầu ca đầu tiên theo lịch MES" if m.get("nguon") == "lich" else "mốc mặc định"
+    nguon_en = "start of the first shift per the MES calendar" if m.get("nguon") == "lich" else "default start"
+    nguon_ko = "MES 근무 달력의 첫 교대 시작" if m.get("nguon") == "lich" else "기본 시작 시각"
+    return KhongThay("Bây giờ mới %s, chưa vào ca hôm nay (%s là %s) nên chưa có số serial để đếm." % (
+                         m["gio_den"], nguon_vi, m["gio_tu"]),
+                     "It is only %s; today's shift has not started yet (%s is %s), so there are no serials to count." % (
+                         m["gio_den"], nguon_en, m["gio_tu"]),
+                     "지금은 %s로 아직 오늘 교대가 시작되지 않았습니다(%s: %s). 집계할 시리얼이 없습니다." % (
+                         m["gio_den"], nguon_ko, m["gio_tu"]), "chua_vao_ca")
+
+
 def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
     def _dt(g: str) -> datetime:
         return datetime(ngay.year, ngay.month, ngay.day, int(g[:2]), int(g[3:5]), tzinfo=VN)
@@ -482,17 +583,57 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise HoiLai("Bạn muốn xem nhà máy nào?", "Which factory?", "어느 공장인가요?", "thieu_nha_may")
     # Khung gio TRUOC may / MES: thieu khung thi khong ton luot kho nao
     kiem_ngay_args(args)
-    ngay, gio_tu, gio_den = doc_khung_gio(text, args)
+    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or None
+    svc = get_oee_service()
+    khung_sang: Optional[Dict[str, Any]] = None
+    if co_khung_giai_san(args):
+        # B99: khung tang 1 da giai san (bat_dau / ket_thuc); bat_dau="dau_ca" -> dau ca dau tien hom nay theo lich MES
+        bay_gio = gio_vn.bay_gio()
+        bd, kt = args.get("bat_dau"), args.get("ket_thuc")
+        if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
+            t_den = bay_gio.astimezone(VN)
+        else:
+            t_den = _doc_dt_vn(kt)
+            if t_den is None:
+                raise _hoi_khung_hong(kt)
+        if str(bd).strip().lower() == BAT_DAU_DAU_CA:
+            ngay = bay_gio.astimezone(VN).date()
+            try:
+                lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            except Exception as e:  # noqa: BLE001 — lich la phan phu: loi -> 06:00 kem ghi ro
+                logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
+                lich = {"_loi": "mes"}
+            khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+            logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+            if khung_sang["chua_vao_ca"]:
+                raise chua_vao_ca(khung_sang)
+            gio_tu = khung_sang["gio_tu"]
+        else:
+            t_tu = _doc_dt_vn(bd)
+            if t_tu is None:
+                raise _hoi_khung_hong(bd)
+            ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
+        if t_den.date() != ngay:
+            raise HoiLai("Mình chỉ đếm trong một ngày. Bạn chọn một ngày và khung giờ nhé.",
+                         "I can only count within a single day. Please pick one day and a time window.",
+                         "하루 안에서만 집계할 수 있습니다. 날짜 하나와 시간대를 알려 주세요.", "khung_nhieu_ngay")
+        gio_den = t_den.strftime("%H:%M")
+        if khung_sang:
+            khung_sang["gio_den"] = gio_den
+        if gio_den <= gio_tu:
+            raise HoiLai("Giờ kết thúc phải sau giờ bắt đầu trong cùng một ngày. Bạn cho lại khung giờ nhé.",
+                         "The end time must be after the start time within the same day. Please give the window again.",
+                         "종료 시각은 같은 날 시작 시각보다 늦어야 합니다. 시간대를 다시 알려 주세요.", "khung_dao")
+    else:
+        ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
     bay_gio = gio_vn.bay_gio()
     if t0 >= bay_gio:
         raise KhongThay("Khung giờ %s–%s ngày %s chưa tới nên chưa có dữ liệu." % (gio_tu, gio_den, ngay.strftime("%d/%m/%Y")),
                         "The window %s-%s on %s has not started yet, so there is no data." % (gio_tu, gio_den, ngay.isoformat()),
                         "%s %s~%s 시간대는 아직 시작되지 않아 데이터가 없습니다." % (ngay.isoformat(), gio_tu, gio_den), "tuong_lai")
-    token = mes_token.clean(auth.get("mes_token")) or mes_token.clean(auth.get("token")) or None
     may = await giai_may(text, routing, token)
     fac_api = api_code(routing)
-    svc = get_oee_service()
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
     d_from = ngay - timedelta(days=1) if int(gio_tu[:2]) < MOC_NGAY_SX_GIO else ngay
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
@@ -521,7 +662,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kq.update(may_ma=may["ma"], may_ten=may["ten"], so_may=may["so_may"], ngay=ngay, gio_tu=gio_tu, gio_den=gio_den,
               bi_cat=bool(getattr(items, "truncated", 0)), rong=not items, chua_het_khung=t1 > bay_gio,
               lay_luc=bay_gio.strftime("%H:%M"))
-    return {"chat_text": soan_tra_loi(kq, locale),
+    chat = soan_tra_loi(kq, locale)
+    if khung_sang:
+        chat = mo_ta_khung_sang(khung_sang, locale) + "\n" + chat
+    return {"chat_text": chat,
             "rows": [{"may": may["ma"], "ngay": ngay.isoformat(), "gio_tu": gio_tu, "gio_den": gio_den,
                       "so_serial": kq["so_serial"], "so_luot": kq["so_luot"], "manual_dong": kq["manual_dong"],
                       "manual_qty": kq["manual_qty"]}]}
