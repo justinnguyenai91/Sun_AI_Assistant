@@ -153,6 +153,7 @@ UNIT = [
     ("MUSE-C18 (B66): dem serial — ngoai khung khong tinh bo_dong, gio chat, nhan chuan, cuc tri nam", ["tests/test_b66_dem_muse.py"], ""),
     ("MUSE-C18 tester (B66): ca pha dem serial", ["tests/test_b66_dem_muse_tester.py"], ""),
     ("MUSE-C18 v2 tester S1: gio/khung/nhan dem serial (76 ca)", ["tests/test_c18v2_tester.py"], ""),
+    ("MUSE-C25 tester: cat danh sach dai nhieu line (_cau_hoi, ghi_chu_khong_dong)", ["tests/test_c25_tester.py"], ""),
     ("MUSE-C15 (B65-7b) nhieu_line: test_b65_7b_nhieu_line_muse", ["tests/test_b65_7b_nhieu_line_muse.py"], ""),
     ("B65-7b phần nối (P1) nhiều line: test_b65_7b_noi", ["tests/test_b65_7b_noi.py"], ""),
     ("B65-7c: bản sao danh mục line, dòng ngoài danh mục, nhãn loại vi/en/ko: test_b65_7c", ["tests/test_b65_7c.py"], ""),
@@ -1292,6 +1293,7 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 TUAN_TU = {
     "tests/test_b66_dem_muse_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c18v2_tester.py": "do thoi gian: 100k dong < 1 s",
+    "tests/test_c25_tester.py": "do thoi gian: 100k muc < 1 s",
     "tests/test_b65_7c3.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
