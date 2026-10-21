@@ -120,7 +120,8 @@ try:
         os.makedirs(os.path.join(tmp, name, "app", "planner"), exist_ok=True)
     muts = {
      # B65-5 sua tester: _la_chuoi_con tra doan that theo vi tri khop -> moc dot bien theo ma moi (y nghia giu: bo kiem chuoi con)
-     "bo_chuoi_con": ("    if not m:\n        return None\n    return _doan_that(m, cau_chuan, cau_bo_dau)", "    return gia_tri.strip()"),
+     # BAI 40 SUA 3: _la_chuoi_con doc doan that tu _neo (neo nv vao cau goc) -> moc theo ma moi (y nghia giu)
+     "bo_chuoi_con": ("    neo = _neo(gia_tri, cau_chuan, cau_bo_dau)\n    return neo.nv if neo else None", "    return gia_tri.strip() if isinstance(gia_tri, str) else None"),
      "bo_loc_ontology": ("k = thap.get(x.strip().lower())", "k = x.strip()"),
      "nhan_so_args": ("top = _co_so(v.get(\"top\"), so_cau)", "top = _cs.so(v.get(\"top\"))"),
      "muc_tieu": ("_co_so(spec[\"muc_tieu\"], so_cau) is None", "False"),

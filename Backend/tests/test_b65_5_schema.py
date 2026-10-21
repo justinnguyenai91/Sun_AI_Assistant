@@ -331,6 +331,37 @@ for nv, cau, giu in (("minh", "line cua anh minh", False), ("toi", "san luong ca
     r = kk({"loai_cau": "khai_bao", "doi_tuong": [{"loai": "cua_toi", "nguyen_van": nv}]}, cau).get("doi_tuong")
     check("T10 cua_toi %r trong %r -> %s" % (nv, cau, "giu" if giu else "bo"), bool(r) == giu, r)
 
+# ================================================================ U. BAI 40 SUA 3 (tester3 02cbba0): nv NEO vao cau goc
+# nguong: cum so tach tren CA CAU; nv cat cut -> bo; nv khong canh tu so sanh khi cau co cum canh tu so sanh -> bo
+for cau, nv in (("dưới 2 nghìn cái", "dưới 2"), ("below 2 thousand units", "below 2"), ("dưới 2,5 triệu", "dưới 2,5"),
+                ("sản lượng dưới 1 500 cái", "dưới 1"), ("1 500 미만", "500 미만"), ("dưới 80.000 cái", "dưới 80"),
+                ("OEE line 2 dưới 80%", "line 2"), ("alert when line 2 is below 80%", "line 2"),
+                ("OEE ca 3 dưới 80%", "ca 3"), ("dưới – 5", "dưới – 5")):
+    check("U1 %r nv %r -> bo" % (cau, nv), gtn(cau, nv) == [], gtn(cau, nv))
+for cau, nv, v in (("OEE line 2 dưới 80%", "80%", 80.0), ("sản lượng dưới 1 500 cái", "dưới 1 500", 1500.0),
+                   ("line 3 dưới 100%", "line 3 dưới 100%", 100.0), ("line 2 OEE<80%", "OEE<80%", 80.0),
+                   ("báo khi dưới 80% và trên 90%", "trên 90%", 90.0),
+                   ("sản lượng line 2 500 cái, báo khi dưới 1 500", "dưới 1 500", 1500.0),
+                   ("hôm qua sếp đặt ngưỡng 1500 cái", "1500", 1500.0)):
+    check("U2 %r nv %r -> %s" % (cau, nv, v), gtn(cau, nv) == [v], gtn(cau, nv))
+# nv lap lai trong cau: moi vi tri phai cho cung mot so
+check("U3 nv 'dưới 2' lap ('dưới 2% ... dưới 2 nghìn') -> bo", gtn("dưới 2% hoặc dưới 2 nghìn cái", "dưới 2") == [],
+      gtn("dưới 2% hoặc dưới 2 nghìn cái", "dưới 2"))
+# cua_toi: ten / moc xet tai vi tri tu xung ho trong nv, khong khap cau
+for nv, cau in (("line cua toi", "san luong line cua toi tuan toi"), ("line cua toi", "ke hoach line cua toi thang toi"),
+                ("line cua minh", "san luong line cua minh, anh minh hoi")):
+    check("U4 %r trong %r -> giu" % (nv, cau), len(dt([{"nguyen_van": nv, "loai": "cua_toi"}], cau, "san_luong")) == 1,
+          dt([{"nguyen_van": nv, "loai": "cua_toi"}], cau, "san_luong"))
+check("U5 'toi' sau 'tuan' van bo", dt([{"nguyen_van": "toi", "loai": "cua_toi"}], "san luong tuan toi",
+                                         "san_luong") == [])
+# ma toan so: gach co khoang trang van la ranh; moi vi tri cua nv phai tron cum
+for nv, cau in (("24100", "lô 24100 - 00012"), ("00012", "lô 24100 - 00012"), ("24100", "lô 24100 /00012"),
+                ("24100", "lô 24100 đi đâu, lô 24100-7 nữa")):
+    check("U6 manh %r trong %r -> bo" % (nv, cau), dt([{"nguyen_van": nv, "loai": "lo"}], cau) == [],
+          dt([{"nguyen_van": nv, "loai": "lo"}], cau))
+check("U7 '24100' tron cum, lap hai lan -> giu", len(dt([{"nguyen_van": "24100", "loai": "lo"}],
+                                                        "lô 24100 đi đâu, lô 24100 nữa")) == 1)
+
 # ================================================================ I. co tat = goc (tung byte) / co bat = prompt moi
 CAU_SO = ["sản lượng ca 2 hôm qua line CAS01", "3 line thấp nhất tháng 9", "tôi phụ trách line CAS01",
           "báo khi OEE dưới 80%", "PO đang chạy hôm qua", "tồn trên line tháng 9", "truy vết lô 2410150001"]
@@ -409,12 +440,12 @@ if not DOT_BIEN_CON:
     H, T = "app/planner/hieu_cau.py", "app/planner/tool_selector.py"
     DOT_BIEN = {
         "ca: bo kiem so ca": (H, "        if nv and not _so_khop(g, nv, muc.get(\"gia_tri\")):\n            continue\n", ""),
-        "lo: bo ranh cum so": (H, "    for m in re.finditer(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan):",
-                               "    for m in re.finditer(re.escape(nv), cau_chuan):"),
+        "lo: bo ranh cum so": (H, "re.finditer(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan)",
+                               "re.finditer(re.escape(nv), cau_chuan)"),
         # BAI 40 SUA
         "lo: gach khong la ranh": (H, 'if cau_chuan[m.start() - 1:m.start()] != "-" and cau_chuan[m.end():m.end() + 1] != "-":',
                                    "if True:"),
-        "lo: nhan ngay ISO": (H, "            return not _la_ngay(nv)", "            return True"),
+        "lo: nhan ngay ISO": (H, "\n    return not _la_ngay(nv)\n", "\n    return True\n"),
         "ca: bo _ca_khop": (H, '        if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):', "        if False:"),
         "ca: bo dieu kien 12h": (H, '    return g.endswith("_12h") == noi_12h', "    return True"),
         "sap_xep: bo kiem huong": (H, '    if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):',
@@ -456,11 +487,24 @@ if not DOT_BIEN_CON:
         "sap_xep: bo kiem huong ca cau": (H, "if nv and not _cau_dung_huong(", "if False and not _cau_dung_huong("),
         "sap_xep: 'top' la cum ro": ("app/config/ontology.yaml", "sap_xep_yeu: [top]", "sap_xep_yeu: []"),
         "sap_xep: khong bo 'at least'": (H, "            n = n[:i] + \" | \" + n[i + len(_chuan(p)):]", "            pass"),
-        "nguong: tu so sanh tieng Viet dung sau so": (H, "if not _hau_to(p)\n                                     else",
-                                                      "if True\n                                     else"),
+        "nguong: tu so sanh tieng Viet dung sau so": (H, "if not _hau_to(p)\n               else",
+                                                      "if True\n               else"),
         "nguong: bo tu dem": (H, "        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)",
                               "        w = None"),
-        "nguong: luon ghep nhom nghin": (H, "if any(\" \" in m.group(1) and not _nhom_nghin_ro(", "if False and any(\" \" in m.group(1) and not _nhom_nghin_ro("),
+        "nguong: luon ghep nhom nghin": (H, "if any(\" \" in m.group(1) and not _canh_so_sanh(", "if False and any(\" \" in m.group(1) and not _canh_so_sanh("),
+        # BAI 40 SUA 3
+        "neo: bo kiem cat cut": (H, "        return \"\"  # nv cat cut", "        pass  # nv cat cut"),
+        "neo: bo loc cum canh tu so sanh": (H, "        cum = [m for m in cum if m.span() in canh]", "        pass"),
+        "neo: nhieu cum lay tu so sanh ngoai nv": (H, "_canh_so_sanh(m, n, ss, dem, dau, cuoi)]",
+                                                   "_canh_so_sanh(m, n, ss, dem)]"),
+        "neo: tach moi nhom nghin": (H, "        cum = sorted(gop + [", "        cum = sorted([] + ["),
+        "neo: chi lay vi tri dau": (H, "for vt in neo.vi_tri} if neo else", "for vt in neo.vi_tri[:1]} if neo else"),
+        "neo: ten_hay_moc khap cau": (H, "for m in re.finditer(r\"(?<!\\w)\" + re.escape(b) + r\"(?!\\w)\", cau_bo_dau[dau:cuoi])]",
+                                      "for m in re.finditer(r\"(?<!\\w)\" + re.escape(b) + r\"(?!\\w)\", cau_bo_dau)]"),
+        "neo: ma so bo ranh co khoang trang": (H, "if not _RANH_MA_CACH_SAU.match(", "if True or not _RANH_MA_CACH_SAU.match("),
+        "neo: ma so chi xet vi tri dau": (H, "for m in (tron[vt] for vt in neo.vi_tri):",
+                                         "for m in (tron[vt] for vt in neo.vi_tri[:1]):"),
+        "nguong: bo gach tach": (H, "    if _GACH_TACH.search(n[:m.start()]):", "    if False:"),
         "nguong: bo kiem don vi nhan / dau am": (H, "if len(cum) == 1 and not _so_tron(cum[0], n, cfg):", "if False:"),
         "ma so: gach dai khong la ranh": (H, '_RANH_MA = frozenset("–—/:")', '_RANH_MA = frozenset()'),
         "ma so: bo ngay dd-mm-yyyy": (H, '        datetime.strptime(nv, "%d-%m-%Y")\n        return True',

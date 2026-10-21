@@ -644,7 +644,8 @@ if not os.environ.get("TESTER_B655_CAY"):
         "T12 doi_tuong nhan toan so": (HC, " or _TOAN_SO.match(nv) or not any(c.isalpha() for c in nv):", ":"),
         "T13 gia_tri pham_vi khong kiem danh muc": (HC, ' not in {str(x) for x in (muc.get("gia_tri") or {})}:',
                                                     " is None:"),
-        "T14 bo kiem chuoi con doi_tuong": (HC, '        nv = _la_chuoi_con(x.get("nguyen_van"), cau_chuan, cau_bo_dau)\n'
+        # BAI 40 SUA 3: doi_tuong neo nv vao cau qua _neo -> moc theo ma moi (y nghia giu: nv khong can la chuoi con)
+        "T14 bo kiem chuoi con doi_tuong": (HC, '        nv = neo.nv if neo else None\n'
                                                 '        # Toan so',
                                             '        nv = x.get("nguyen_van") if isinstance(x.get("nguyen_van"), str) '
                                             'else None\n        # Toan so'),
