@@ -187,19 +187,32 @@ def khung_luot() -> Optional[dict]:
 
 _RULES_KHUNG = (
     "Them truong \"khung\" (object) mo ta cach ban HIEU cau, cac truong tren giu nguyen:\n"
-    "\"khung\":{\"loai_cau\":\"data|about_result|gop_y|chat\","
+    "\"khung\":{\"loai_cau\":\"data|about_result|gop_y|chat|khai_bao|lenh_nguong\","
     "\"chu_the\":\"san_xuat|he_thong|xa_giao|cach_dung|khong_ro\",\"chi_so\":[\"<khoa chi so>\"],"
     "\"chieu\":[\"<khoa chieu>\"],\"cum_ky_nguyen_van\":\"<chuoi con cua cau>\","
     "\"nha_may_nguyen_van\":\"<chuoi con>\",\"tham_chieu_cau_truoc\":true|false,"
     "\"doi_tuong\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"<loai>\"}],"
     "\"pham_vi\":{\"<khoa>\":{\"gia_tri\":\"<gia tri>\",\"nguyen_van\":\"<chuoi con>\"}},"
-    "\"hien_thi\":{\"ten_ma\":\"ten|ma|ca_hai\",\"bieu_do\":\"bar|line|pie\",\"cot\":[\"<khoa>\"]},"
+    "\"hien_thi\":{\"ten_ma\":\"ten|ma|ca_hai\",\"bieu_do\":\"bar|line|pie\",\"cot\":[\"<khoa>\"],"
+    "\"an_cot\":[\"<khoa>\"]},"
+    "\"sap_xep\":{\"chieu\":\"tang|giam\",\"nguyen_van\":\"<chuoi con>\"},"
+    "\"lenh_nguong\":{\"che_do\":\"ke_lai|ra_lenh\",\"nguyen_van\":\"<chuoi con>\","
+    "\"nguong\":[{\"nguyen_van\":\"<so chep tu cau>\"}]},"
     "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"ky|doi_tuong|pham_vi|khac\"}]}\n"
     "- Moi truong \"nguyen_van\" / \"cum_ky_nguyen_van\" / \"nha_may_nguyen_van\" CHEP DUNG chu trong cau, khong doi,"
     " khong dich. Khong co thi bo truong.\n"
     "- KHONG dien so nao ngoai chu chep tu cau; khong doan ngay.\n"
     "- chu_the=cach_dung: hoi cach dung / thao tac (vd 'huong dan tra hang').\n"
     "- Phan nao khong hieu (ky la, ten doi tuong khong ro) -> ghi vao chua_hieu, khong doan.\n"
+    "- loai_cau=khai_bao: nguoi dung khai ho so cua minh (vd 'tôi phụ trách line CAS01'); doi_tuong loai cua_toi ="
+    " cum 'của tôi / my / 내' chep nguyen van.\n"
+    "- loai_cau=lenh_nguong: cau dat nguong canh bao. che_do=ra_lenh khi nguoi dung YEU CAU dat / bao theo nguong"
+    " ('báo khi OEE dưới 80%'), ke_lai khi chi KE nguong da co / gia dinh. nguong chi chep cum so trong cau.\n"
+    "- sap_xep: tang = thap nhat truoc (bottom, ít nhất), giam = cao nhat truoc (top, nhiều nhất); nguyen_van chep cum"
+    " noi huong. hien_thi.an_cot: cot nguoi dung bao bo / an.\n"
+    "- pham_vi.ca: so ca chep dung tu cau ('ca 2' -> ca_2); 'ca đêm' / 'ca ngày' khong noi 8h / 12h -> ca_dem /"
+    " ca_ngay, khong doan ma.\n"
+    "- doi_tuong loai nhan / lo / serial: ma chep NGUYEN VAN tu cau (ma toan so cung chep dung tung chu so).\n"
 )
 
 
@@ -210,12 +223,13 @@ def _khung_danh_muc() -> str:
 
         k = (getattr(get_registry(), "_doc", None) or {}).get("khung") or {}
         pv = k.get("pham_vi") or {}
-        return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s\n" % (
+        return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s | loai_cau them: %s\n" % (
             ", ".join(str(x) for x in (k.get("doi_tuong_loai") or {})),
             "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
                                                 ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])))
                       for kk, vv in pv.items() if isinstance(vv, dict)),
-            ", ".join(str(x) for x in (k.get("chi_so_them") or []))))
+            ", ".join(str(x) for x in (k.get("chi_so_them") or [])),
+            ", ".join(str(x) for x in (k.get("loai_cau_them") or []))))
     except Exception:
         logger.exception("[Khung] khong doc duoc ontology.khung cho prompt")
         return ""

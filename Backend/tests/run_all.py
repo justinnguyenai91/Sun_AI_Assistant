@@ -1199,6 +1199,10 @@ UNIT = [
     # ~4,5 phut, tester S1: 258 ca tang 1 + 15 dot bien (LLM gia)
     ("B65-5 L2a phần A tester — cụm 2 ký tự chỉ khớp câu còn dấu (ca/cả, to/tổ), mảnh Hàn, cache theo cờ, đột biến",
      ["tests/test_b65_5_khung_tang1_tester.py"], ""),
+    # Python thuan + cay goc f283844 (git archive vao mkdtemp, subprocess) + 17 dot bien; LLM gia, khong Groq / MES / DB
+    ("B65-5 schema — khung thêm ca, sắp xếp, khai_bao/cua_toi, lenh_nguong, ẩn cột, đang chạy, nguồn tồn, mã lô/nhãn "
+     "toàn số (chuỗi con, danh mục, không số từ LLM); cờ tắt = từng byte f283844",
+     ["tests/test_b65_5_schema.py"], ""),
     # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
     ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
      "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "

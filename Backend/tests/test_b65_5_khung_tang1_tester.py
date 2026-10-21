@@ -375,7 +375,9 @@ vs = open(os.path.join(CAY, "app", "adapters", "views_service.py"), encoding="ut
 ty = open(os.path.join(CAY, "app", "config", "tools.yaml"), encoding="utf-8").read()
 ten_tool = set(re.findall(r"^\s*-\s*name:\s*(\w+)", ty, re.M))
 pv = dm.get("pham_vi") or {}
-check("F pham_vi dung 3 khoa", set(pv) == {"loai_nhap", "loai_doi_tac", "loai_kiem_tra"}, list(pv))
+# B65-5 schema (BAI 40, S1 giao): them ca / dang_chay / nguon_ton / nguon_nhu_cau
+check("F pham_vi dung 7 khoa", set(pv) == {"loai_nhap", "loai_doi_tac", "loai_kiem_tra", "ca", "dang_chay", "nguon_ton",
+                                          "nguon_nhu_cau"}, list(pv))
 for khoa, cot in (("loai_nhap", "type"), ("loai_doi_tac", "partner_type")):
     for g, ma in ((pv.get(khoa) or {}).get("gia_tri") or {}).items():
         check("F %s.%s=%s co bo loc r[%r] == %r o wh_service" % (khoa, g, ma, cot, ma),
@@ -398,7 +400,8 @@ mets = set((get_registry()._doc or {}).get("metrics") or {})
 for loai, chieu in (dm.get("doi_tuong_loai") or {}).items():
     check("F doi_tuong_loai %s -> %r la chieu ontology hoac null" % (loai, chieu), chieu is None or chieu in dims, chieu)
 check("F chi_so_them KHONG nam trong metrics", not (set(dm.get("chi_so_them") or []) & mets), dm.get("chi_so_them"))
-check("F 'dang chay' khong la pham_vi", not any("chay" in k for k in pv))
+# B65-5 schema: "dang chay" LA bo loc o views_service._schedule (_RUNNING_RE) -> pham_vi chi cho lich_san_xuat
+check("F 'dang chay' la pham_vi chi cua lich_san_xuat", (pv.get("dang_chay") or {}).get("cong_cu") == ["lich_san_xuat"])
 
 # ================================================================ C. goi_tool_select (trong tien trinh)
 MEM, KEYS = {}, []

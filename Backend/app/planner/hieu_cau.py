@@ -347,6 +347,17 @@ def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
 # khoi `khung:` cua ontology.yaml. Truong sai -> bo DUNG truong do (khong bo ca khung), tru loai_cau sai -> None.
 _DOI_TUONG_TOI_DA = 5
 _LOAI_CHUA_HIEU = ("ky", "doi_tuong", "pham_vi", "khac")
+# B65-5 schema: loai cau chi khung co -> kind dua vao hop dong cu (_kiem) de kiem tool / args / phep_tinh, roi tra
+# lai loai_cau that. Ten phai co ca o day (cach kiem) LAN trong ontology.khung.loai_cau_them (danh muc).
+_KIND_THAY = {"khai_bao": "chat", "lenh_nguong": "data"}
+# So ca dung tron trong khoa danh muc ("ca_2", "ca_2_12h" -> 2; "12h" khong tinh) va trong nguyen_van ("ca 2", "2조";
+# "12h" / "8 tiếng" khong tinh)
+_SO_KHOA = re.compile(r"(?<![a-z0-9])([1-9])(?![0-9h])")
+_SO_LE = re.compile(r"(?<![\d.,])([1-9])(?![\d.,]?\d|\s*(?:h|gio|giờ|tieng|tiếng|시간)(?!\w))")
+# Ma nhan / lo / serial toan so: chu so, co the noi bang gach ("2410-0001"); khong dau cham / phay (do la so luong)
+_MA_SO = re.compile(r"\d+(?:-\d+)*")
+# Nguong "1.500": mot dau cham + dung 3 chu so — nghin VN hay thap phan EN, khong chac
+_SO_MO_HO = re.compile(r"\d{1,3}\.\d{3}")
 
 
 def _khung_ontology() -> dict:
@@ -365,7 +376,37 @@ def _chuoi_list(v: Any) -> List[str]:
     return [str(x) for x in v] if isinstance(v, list) else []
 
 
-def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str) -> List[dict]:
+def _ma_toan_so(nv: str, loai: str, cfg: Any, cau_chuan: str) -> bool:
+    """Ma nhan / lo / serial toan so: chi khi loai nam trong cfg.loai, >= cfg.so_toi_thieu chu so va nv la TRON mot cum
+    so trong cau (khong la manh cua "1.234.567" / "50153"). Thieu cfg -> False (luat cu: bo moi ma toan so)."""
+    if not isinstance(cfg, dict) or loai not in _chuoi_list(cfg.get("loai")):
+        return False
+    toi_thieu = cfg.get("so_toi_thieu")
+    if isinstance(toi_thieu, bool) or not isinstance(toi_thieu, int) or toi_thieu < 1:
+        return False
+    if not _MA_SO.fullmatch(nv) or sum(c.isdigit() for c in nv) < toi_thieu:
+        return False
+    return re.search(r"(?<![\w.,])" + re.escape(nv) + r"(?!\w|[.,]\d)", cau_chuan) is not None
+
+
+def _co_tu_toi(nv: str, toi: List[str]) -> bool:
+    """nguyen_van "cua toi" chua mot tu xung ho ngoi thu nhat (ontology.khung.tham_chieu_toi), nguyen tu. Ban bo dau
+    cua TU XUNG HO so tren nguyen_van GIU dau: go khong dau ("line cua toi") khop, "tới" thi khong thanh "toi"."""
+    c = _chuan(nv)
+    for t in toi:
+        t = _chuan(t)
+        if t and (_khop_ranh_tu2(t, c) or _khop_ranh_tu2(_bo_dau(t), c)):
+            return True
+    return False
+
+
+def _khop_ranh_tu2(t: str, c: str) -> bool:
+    # Ranh tu ca hai dau KE CA chu Han: "제" khong duoc khop trong "제품"
+    return re.search(r"(?<!\w)" + re.escape(t) + r"(?!\w)", c) is not None
+
+
+def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_so: Any = None,
+               toi: Optional[List[str]] = None) -> List[dict]:
     out: List[dict] = []
     for x in v[:20] if isinstance(v, list) else []:
         if not isinstance(x, dict):
@@ -373,8 +414,13 @@ def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str) -> Li
         loai = x.get("loai")
         loai = loai.strip().lower() if isinstance(loai, str) else ""
         nv = _la_chuoi_con(x.get("nguyen_van"), cau_chuan, cau_bo_dau)
-        # Toan so ("50153") = con so LLM chen, khong phai ten / ma doi tuong (luat "khong nhan so nao tu LLM")
-        if not nv or loai not in loai_ok or _TOAN_SO.match(nv) or not any(c.isalpha() for c in nv):
+        # Toan so ("50153") = con so LLM chen, khong phai ten / ma doi tuong (luat "khong nhan so nao tu LLM").
+        # B65-5 schema: tru ma nhan / lo / serial toan so la tron mot cum so nguoi dung go (_ma_toan_so)
+        if nv and loai in loai_ok and _ma_toan_so(nv, loai, toan_so, cau_chuan):
+            pass
+        elif not nv or loai not in loai_ok or _TOAN_SO.match(nv) or not any(c.isalpha() for c in nv):
+            continue
+        if loai == "cua_toi" and not _co_tu_toi(nv, toi or []):
             continue
         if all(d["nguyen_van"].lower() != nv.lower() for d in out):
             out.append({"nguyen_van": nv, "loai": loai})
@@ -403,10 +449,58 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             continue
         g = g.strip().lower()
         nv = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
+        if nv and not _so_khop(g, nv, muc.get("gia_tri")):
+            continue
         if nv:
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
             out[khoa] = {"gia_tri": g}
+    return out
+
+
+def _so_khop(g: str, nv: str, gia_tri: Any) -> bool:
+    """Danh muc danh so (pham_vi.ca: ca_1, ca_2_12h...): so trong khoa phai DUNG la so le trong nguyen_van — LLM khong
+    duoc doi "ca 2" thanh ca_3, khong duoc gan "ca đêm" (khong so) cho ca_2. Danh muc khong khoa nao co so -> khong xet."""
+    if not any(_SO_KHOA.search(str(x)) for x in (gia_tri or {})):
+        return True
+    return set(_SO_KHOA.findall(g)) == set(_SO_LE.findall(_chuan(nv)))
+
+
+def _sap_xep(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
+    """Huong sap xep (tang = thap -> cao / bottom, giam = cao -> thap / top): chieu trong danh muc VA nguyen_van chuoi
+    con cua cau ("thấp nhất", "bottom", "cao nhất") — khong co chu trong cau thi khong biet huong, bo."""
+    if not isinstance(v, dict):
+        return {}
+    c = v.get("chieu")
+    c = c.strip().lower() if isinstance(c, str) else ""
+    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
+    if c not in _chuoi_list(danh_muc) or not nv:
+        return {}
+    return {"chieu": c, "nguyen_van": nv}
+
+
+def _lenh_nguong(v: Any, danh_muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
+    """Co ke lai / ra lenh cua cau lenh_nguong. Nguong: moi phan tu la nguyen_van chuoi con CO chu so; gia tri doc tu
+    DOAN THAT trong cau (khong doc so LLM dien, ke ca truong gia_tri LLM gui kem)."""
+    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+        return {}
+    cd = v.get("che_do")
+    cd = cd.strip().lower() if isinstance(cd, str) else ""
+    nv = _la_chuoi_con(v.get("nguyen_van"), cau_chuan, cau_bo_dau)
+    if cd not in _chuoi_list(danh_muc.get("che_do")) or not nv:
+        return {}
+    out: Dict[str, Any] = {"che_do": cd, "nguyen_van": nv}
+    nguong: List[dict] = []
+    for x in v.get("nguong")[:10] if isinstance(v.get("nguong"), list) else []:
+        n = _la_chuoi_con(x.get("nguyen_van") if isinstance(x, dict) else None, cau_chuan, cau_bo_dau)
+        m = _CUM_SO.search(_chuan(n)) if n else None
+        t = m.group(0).strip(" .,%") if m else ""
+        # "1.500": nghin VN (1500) hay thap phan EN (1,5)? khong chac -> bo, khong doan (chi_so.so doc kieu EN)
+        so = _cs.so(t) if t and not _SO_MO_HO.fullmatch(t) else None
+        if so is not None and all(d["nguyen_van"] != n for d in nguong):
+            nguong.append({"nguyen_van": n, "gia_tri": so})
+    if nguong:
+        out["nguong"] = nguong[:_DOI_TUONG_TOI_DA]
     return out
 
 
@@ -421,6 +515,10 @@ def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:
     cot = _loc_danh_sach(v.get("cot"), cot_ok)
     if cot:
         out["cot"] = cot
+    # B65-5 schema: cot can AN (cung danh muc voi cot); vua hien vua an = LLM tu mau thuan -> bo phan tu do o an_cot
+    an = [x for x in _loc_danh_sach(v.get("an_cot"), cot_ok) or [] if x not in (cot or [])]
+    if an:
+        out["an_cot"] = an
     return out
 
 
@@ -442,7 +540,9 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
 def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Optional[dict] = None
                ) -> Optional[Dict[str, Any]]:
     """JSON tool_select CO object con "khung" -> khung da lam sach (dang ket qua kiem_yeu_cau + doi_tuong, pham_vi,
-    hien_thi, chua_hieu), hoac None (khong co khung / loai_cau sai / JSON hong). Khong bao gio nem loi.
+    hien_thi, chua_hieu, sap_xep, lenh_nguong), hoac None (khong co khung / loai_cau sai / JSON hong). Khong bao gio
+    nem loi. loai_cau con nhan khai_bao / lenh_nguong (ontology.khung.loai_cau_them) — chi o khung, kiem_yeu_cau
+    van tu choi.
 
     khung_truoc: khung da kiem cua cau truoc (pham_vi khong nguyen van chi giu khi khung_truoc co dung no)."""
     try:
@@ -461,14 +561,20 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     if not isinstance(obj, dict) or not isinstance(obj.get("khung"), dict):
         return None
     k = obj["khung"]
-    gop = {"kind": k.get("loai_cau"), "chu_the": k.get("chu_the"), "tool": obj.get("tool"), "args": obj.get("args"),
+    dm = _khung_ontology()
+    lc = k.get("loai_cau")
+    lc = lc.strip().lower() if isinstance(lc, str) else None
+    them = lc if lc in _KIND_THAY and lc in _chuoi_list(dm.get("loai_cau_them")) else None
+    gop = {"kind": _KIND_THAY[them] if them else k.get("loai_cau"), "chu_the": k.get("chu_the"), "tool": obj.get("tool"),
+           "args": obj.get("args"),
            "chieu": k.get("chieu"), "cum_ky_nguyen_van": k.get("cum_ky_nguyen_van"),
            "nha_may_nguyen_van": k.get("nha_may_nguyen_van"), "phep_tinh": obj.get("phep_tinh"),
            "tham_chieu_cau_truoc": k.get("tham_chieu_cau_truoc")}
     out = _kiem(gop, cau, ctx)
     if out is None:
         return None
-    dm = _khung_ontology()
+    if them:
+        out["kind"] = them
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
     cau_bo_dau = _bo_dau(cau_chuan)
@@ -478,11 +584,15 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
         out["chi_so"] = cs
     loai_dt = dm.get("doi_tuong_loai")
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
-                                  cau_chuan, cau_bo_dau)
+                                  cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau)
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok)
     out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
-    for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu"):
+    out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
+    # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
+    out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
+                          if out["kind"] == "lenh_nguong" else {})
+    for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT
     return out

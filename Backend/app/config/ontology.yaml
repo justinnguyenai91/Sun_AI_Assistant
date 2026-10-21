@@ -1008,14 +1008,41 @@ chua_co_cong_cu:
 
 # B65-5 L2a (khung hieu cau trong luot tool_select): danh muc cho hieu_cau.kiem_khung. LLM chi dien KHOA o day;
 # gia tri ngoai danh muc bi bo. Gia tri pham_vi khop dung bo loc cua adapter (wh_service: type PURCHASE/PRODUCTION
-# ~385-390, partner_type VENDOR/CUSTOMER/INTERNAL ~395-401; qc_type IQC/PQC/OQC _norm_inspection). "dang chay" khong
-# phai bo loc o adapter nao -> khong co trong pham_vi. chi_so_them: chi so khung duoc noi toi nhung KHONG phai metric
-# (khong them vao metrics: parse_metrics cu se doi ket qua).
+# ~385-390, partner_type VENDOR/CUSTOMER/INTERNAL ~395-401; qc_type IQC/PQC/OQC _norm_inspection). chi_so_them: chi so
+# khung duoc noi toi nhung KHONG phai metric (khong them vao metrics: parse_metrics cu se doi ket qua).
+# B65-5 schema (bang go cong muc "cho schema khung chua co truong"):
+#   - "dang chay" LA bo loc o adapter: views_service._schedule (~182, _RUNNING_RE) chi giu lenh co "Bat dau thuc te"
+#     (lenh DA BAT DAU chay trong ky, ke ca da xong sau do) -> pham_vi.dang_chay. (Ghi chu cu "khong phai bo loc o
+#     adapter nao" la sai.)
+#   - ton kho: supply_service.execute view stock (~899-925): NXT = stock-closing-report (_stock_inout), tren line =
+#     line-stock-report searchType line, NCC = supplier-stock-report (_stock_only); "giao hang / khach hang" doi
+#     nguon nhu cau sang /shipping/search-v2 (use_shipping) cho can_doi_vat_tu / nhu_cau.
+#   - ca: ma ca MES (t_md_shift_info, kho-du-lieu-MES.md muc fact_work_calendar / fact_line_workforce): luot quet ghi
+#     ca 8 gio D001001-D001003, nguoi truc ghi ca 12 gio D001004 (SHIFT 1 12h) / D001005 (SHIFT 2 12h), tang ca
+#     D001008. "ca dem" / "ca ngay" khong noi 8h hay 12h -> null (chua quy ra ma, noi dung phai hoi lai, khong doan).
+#     Chua co adapter nao loc theo ca (B70 phan 2) — khung chi ghi y.
+#   - doi_tuong nhan / lo / serial (null: ontology khong co chieu lo / nhan / serial): ma toan so CHI nhan khi la chuoi con nguyen van cua cau, >= so_toi_thieu chu so,
+#     dung tron mot cum so (khong la manh cua so khac) — hieu_cau._ma_toan_so. Loai khac van bo ma toan so.
+#   - cua_toi: tham chieu "cua toi" (ho so ca nhan, app.ca_nhan) — nguyen_van phai chua mot tu trong tham_chieu_toi.
+#   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
 khung:
-  doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material}
+  doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material,
+                   nhan: null, lo: null, serial: null, cua_toi: null}
+  doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
+  tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]
+  loai_cau_them: [khai_bao, lenh_nguong]
+  lenh_nguong: {che_do: [ke_lai, ra_lenh]}
+  sap_xep: [tang, giam]
   pham_vi:
     loai_nhap:     {cong_cu: [nhap_kho], gia_tri: {mua: PURCHASE, san_xuat: PRODUCTION}}
     loai_doi_tac:  {cong_cu: [xuat_kho], gia_tri: {nha_cung_cap: VENDOR, khach_hang: CUSTOMER, noi_bo: INTERNAL}}
     loai_kiem_tra: {cong_cu: [kiem_tra], gia_tri: {iqc: IQC, pqc: PQC, oqc: OQC}}
+    ca:            {cong_cu: [san_luong, loi, oee, dung_may],
+                    gia_tri: {ca_1: D001001, ca_2: D001002, ca_3: D001003, ca_1_12h: D001004, ca_2_12h: D001005,
+                              tang_ca: D001008, ca_ngay: null, ca_dem: null}}
+    dang_chay:     {cong_cu: [lich_san_xuat], gia_tri: {da_bat_dau: actualStartTime}}
+    nguon_ton:     {cong_cu: [ton_kho], gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
+                                                  nxt: stock-closing-report}}
+    nguon_nhu_cau: {cong_cu: [can_doi_vat_tu, nhu_cau], gia_tri: {giao_hang: shipping}}
   hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie]}
   chi_so_them: [so_serial, so_luot_quet]

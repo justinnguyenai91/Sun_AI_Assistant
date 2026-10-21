@@ -1,0 +1,354 @@
+# -*- coding: utf-8 -*-
+"""B65-5 schema (tang 1) — cac truong khung con thieu theo _data/bao_cao/B65-5-bang-go-cong.md muc "Cho schema khung
+chua co truong", moi truong mot hop dong (chuoi con, danh muc ontology.khung, khong so tu LLM):
+A. pham_vi.ca theo ma ca MES (so ca phai dung so trong cau; "ca dem" khong so -> ca_dem, khong ca_2).
+B. sap_xep tang / giam (chieu trong danh muc + nguyen_van chuoi con).
+C. loai_cau khai_bao + doi_tuong cua_toi (co tu xung ho ngoi thu nhat, nguyen tu, khong lan "tới" thanh "toi").
+D. loai_cau lenh_nguong + co ke_lai / ra_lenh; nguong doc tu DOAN THAT trong cau, khong doc so LLM.
+E. hien_thi.an_cot (danh muc cot; vua hien vua an -> bo khoi an_cot).
+F. pham_vi.dang_chay (lich_san_xuat; doi chieu views_service _RUNNING_RE + "Bắt đầu thực tế"; ghi chu ontology sai da sua).
+G. pham_vi.nguon_ton / nguon_nhu_cau (doi chieu supply_service: line / supplier / closing report, shipping).
+H. doi_tuong nhan / lo / serial: ma toan so chi khi tron mot cum so nguoi dung go, >= so_toi_thieu chu so.
+I. Co HIEU_CAU_KHUNG thieu / tat -> payload giong TUNG BYTE ban goc f283844 (sha, git archive vao mkdtemp, tien trinh
+   con) + plan y het; co bat -> prompt co truong moi.
+J. Dot bien (ban sao mkdtemp) -> moi cai lam do it nhat mot ca.
+LLM gia, 0 Groq / MES / DB. Chay: python tests/test_b65_5_schema.py (tu Backend)."""
+import asyncio
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+CAY = os.environ.get("B65_5_CAY") or BACKEND
+ROOT = os.environ.get("B65_5_ROOT") or os.path.abspath(os.path.join(BACKEND, ".."))
+DOT_BIEN_CON = bool(os.environ.get("B65_5_CAY"))
+GOC = "f283844"
+sys.path.insert(0, CAY)
+os.environ.update({"TOOL_SCHEMA_ENABLED": "true", "REDIS_ENABLED": "false", "DATABASE_ENABLED": "false",
+                   "TRA_KHO_CHAT": ""})
+os.environ.pop("HIEU_CAU_KHUNG", None)
+import logging  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+from app.planner import hieu_cau as hc  # noqa: E402
+
+fails = total = 0
+
+
+def check(name, cond, got=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, "->", repr(got)[:300])
+
+
+def kk(khung, cau, tool="san_luong", args=None, **them):
+    obj = {"kind": "data", "tool": tool, "args": args or {}, "khung": khung}
+    obj.update(them)
+    return hc.kiem_khung(obj, cau, {}) or {}
+
+
+def pv(khoa, gia_tri, nv, cau, tool="san_luong"):
+    return kk({"loai_cau": "data", "pham_vi": {khoa: {"gia_tri": gia_tri, "nguyen_van": nv}}}, cau, tool).get(
+        "pham_vi", {}).get(khoa)
+
+
+def dt(ds, cau, tool="truy_vet"):
+    return kk({"loai_cau": "data", "doi_tuong": ds}, cau, tool).get("doi_tuong", [])
+
+
+# ================================================================ A. ca
+C = "sản lượng ca 2 hôm qua"
+check("A1 ca_2 'ca 2' -> giu", pv("ca", "ca_2", "ca 2", C) == {"gia_tri": "ca_2", "nguyen_van": "ca 2"}, pv("ca", "ca_2", "ca 2", C))
+check("A2 LLM doi ca 2 thanh ca_3 -> bo", pv("ca", "ca_3", "ca 2", C) is None, pv("ca", "ca_3", "ca 2", C))
+check("A3 'ca đêm' gan ca_2 (so khong co trong cau) -> bo",
+      pv("ca", "ca_2", "ca đêm", "sản lượng ca đêm hôm qua") is None)
+check("A4 'ca đêm' -> ca_dem (chua quy ra ma) giu", (pv("ca", "ca_dem", "ca đêm", "sản lượng ca đêm hôm qua") or {}).get(
+    "gia_tri") == "ca_dem")
+check("A5 'ca 2 12h' -> ca_2_12h giu, ca_1_12h bo",
+      pv("ca", "ca_2_12h", "ca 2 12h", "oee ca 2 12h hôm qua", "oee") is not None
+      and pv("ca", "ca_1_12h", "ca 2 12h", "oee ca 2 12h hôm qua", "oee") is None)
+check("A6 '2조' (ko) -> ca_2 giu", pv("ca", "ca_2", "2조", "어제 2조 생산량") is not None)
+check("A7 cong cu khong co trong cong_cu cua ca (tra_kho) -> bo", pv("ca", "ca_2", "ca 2", C, "tra_kho") is None)
+check("A8 gia_tri la ma MES (D001002) thay khoa danh muc -> bo", pv("ca", "D001002", "ca 2", C) is None)
+check("A9 nguyen_van khong phai chuoi con -> bo", pv("ca", "ca_3", "ca 3", C) is None)
+check("A10 nguyen_van keo so khac vao ('tháng 9 ca 2') -> bo (khong chac)",
+      pv("ca", "ca_2", "tháng 9 ca 2", "sản lượng tháng 9 ca 2") is None)
+check("A11 'tăng ca' -> tang_ca giu; 'ca 3' gan tang_ca -> bo",
+      pv("ca", "tang_ca", "tăng ca", "sản lượng tăng ca hôm qua") is not None
+      and pv("ca", "tang_ca", "ca 3", "sản lượng ca 3 hôm qua") is None)
+check("A12 ca 8h khong so ('ca 2' khong thanh 'ca 12h' -> ca_1_12h)",
+      pv("ca", "ca_1_12h", "ca 12h", "sản lượng ca 12h") is None)
+
+# ================================================================ B. sap_xep
+def sx(v, cau):
+    return kk({"loai_cau": "data", "sap_xep": v}, cau).get("sap_xep")
+
+
+check("B1 tang + 'thấp nhất' -> giu", sx({"chieu": "tang", "nguyen_van": "thấp nhất"}, "3 line thấp nhất tháng 9")
+      == {"chieu": "tang", "nguyen_van": "thấp nhất"})
+check("B2 giam + 'cao nhất' -> giu, GIAM chu hoa -> giam",
+      (sx({"chieu": " GIAM ", "nguyen_van": "cao nhất"}, "top 3 line cao nhất") or {}).get("chieu") == "giam")
+check("B3 chieu ngoai danh muc (asc) -> bo", sx({"chieu": "asc", "nguyen_van": "thấp nhất"}, "3 line thấp nhất") is None)
+check("B4 thieu nguyen_van -> bo", sx({"chieu": "tang"}, "3 line thấp nhất") is None)
+check("B5 nguyen_van khong co trong cau -> bo", sx({"chieu": "tang", "nguyen_van": "ít nhất"}, "3 line thấp nhất") is None)
+check("B6 kieu sai (list / so) -> bo, khong nem loi", sx(["tang"], "x thấp nhất") is None
+      and sx({"chieu": 1, "nguyen_van": "thấp nhất"}, "x thấp nhất") is None)
+check("B7 'bottom 5' -> tang giu", sx({"chieu": "tang", "nguyen_van": "bottom"}, "bottom 5 lines by output") is not None)
+
+# ================================================================ C. khai_bao + cua_toi
+r = kk({"loai_cau": "khai_bao", "doi_tuong": [{"nguyen_van": "line của tôi", "loai": "cua_toi"}]},
+       "line của tôi là CAS01")
+check("C1 loai_cau khai_bao -> kind khai_bao + doi_tuong cua_toi",
+      r.get("kind") == "khai_bao" and r.get("doi_tuong") == [{"nguyen_van": "line của tôi", "loai": "cua_toi"}], r)
+check("C2 kiem_yeu_cau (duong cu) van tu choi khai_bao / lenh_nguong",
+      hc.kiem_yeu_cau({"kind": "khai_bao"}, "x") is None and hc.kiem_yeu_cau({"kind": "lenh_nguong"}, "x") is None)
+check("C3 'KHAI_BAO ' chu hoa / cach -> khai_bao", kk({"loai_cau": "KHAI_BAO "}, "tôi phụ trách line 3").get("kind") == "khai_bao")
+check("C4 loai_cau la khac -> None", hc.kiem_khung({"kind": "data", "khung": {"loai_cau": "dat_lich"}}, "x", {}) is None)
+check("C5 cua_toi khong co tu xung ho ('line của anh') -> bo",
+      dt([{"nguyen_van": "line của anh", "loai": "cua_toi"}], "line của anh là gì") == [])
+check("C6 cau khong dau 'line cua toi' -> giu",
+      len(dt([{"nguyen_van": "line cua toi", "loai": "cua_toi"}], "line cua toi la CAS01")) == 1)
+check("C7 'tới' co dau khong thanh 'toi' -> bo",
+      dt([{"nguyen_van": "line tới", "loai": "cua_toi"}], "line tới hạn bảo trì") == [])
+check("C8 '내 라인' giu; '제품' (제 dinh chu) -> bo",
+      len(dt([{"nguyen_van": "내 라인", "loai": "cua_toi"}], "내 라인 생산량")) == 1
+      and dt([{"nguyen_van": "제품", "loai": "cua_toi"}], "제품 생산량") == [])
+r = kk({"loai_cau": "khai_bao"}, "tôi theo dõi mục tiêu 95% thì còn thiếu bao nhiêu",
+       phep_tinh={"loai": "con_thieu_ke_hoach", "muc_tieu": 95})
+r2 = kk({"loai_cau": "data"}, "tôi theo dõi mục tiêu 95% thì còn thiếu bao nhiêu",
+        phep_tinh={"loai": "con_thieu_ke_hoach", "muc_tieu": 95})
+check("C9 khai_bao kiem nhu chat: khong mang phep_tinh (cung JSON loai_cau data thi giu)",
+      r.get("kind") == "khai_bao" and "phep_tinh" not in r and "phep_tinh" in r2, (r, r2))
+_goc_onto = hc._khung_ontology
+try:
+    hc._khung_ontology = lambda: {k: v for k, v in _goc_onto().items() if k != "loai_cau_them"}
+    check("C10 ontology khong liet ke loai_cau_them -> khai_bao bi tu choi (danh muc la ontology)",
+          hc.kiem_khung({"kind": "data", "khung": {"loai_cau": "khai_bao"}}, "tôi phụ trách line 3", {}) is None)
+    hc._khung_ontology = lambda: {k: v for k, v in _goc_onto().items() if k != "doi_tuong_toan_so"}
+    check("C11 ontology khong co doi_tuong_toan_so -> ma lo toan so bo (luat cu)",
+          dt([{"nguyen_van": "2410150001", "loai": "lo"}], "truy vết lô 2410150001") == [])
+finally:
+    hc._khung_ontology = _goc_onto
+
+# ================================================================ D. lenh_nguong
+CN = "báo khi OEE dưới 80%"
+
+
+def ln(v, cau=CN, loai="lenh_nguong"):
+    return kk({"loai_cau": loai, "lenh_nguong": v}, cau, "oee")
+
+
+r = ln({"che_do": "ra_lenh", "nguyen_van": "báo khi", "nguong": [{"nguyen_van": "80%", "gia_tri": 99}]})
+check("D1 ra_lenh + nguong '80%' -> gia_tri 80 tu cau (bo 99 cua LLM)",
+      r.get("kind") == "lenh_nguong" and r.get("lenh_nguong") == {
+          "che_do": "ra_lenh", "nguyen_van": "báo khi", "nguong": [{"nguyen_van": "80%", "gia_tri": 80.0}]}, r)
+r = ln({"che_do": "ra_lenh", "nguyen_van": "báo khi", "nguong": [{"nguyen_van": "90%"}, {"nguyen_van": "dưới"},
+                                                                  "80", {"gia_tri": 80}]})
+check("D2 nguong khong co trong cau / khong so / sai kieu -> bo phan tu, giu co",
+      r.get("lenh_nguong") == {"che_do": "ra_lenh", "nguyen_van": "báo khi"}, r)
+check("D3 che_do ngoai danh muc -> bo ca truong",
+      "lenh_nguong" not in ln({"che_do": "dat", "nguyen_van": "báo khi"}))
+check("D4 thieu nguyen_van co -> bo", "lenh_nguong" not in ln({"che_do": "ra_lenh"}))
+check("D5 loai_cau data mang lenh_nguong -> bo (co chi cho cau lenh_nguong)",
+      "lenh_nguong" not in ln({"che_do": "ra_lenh", "nguyen_van": "báo khi"}, loai="data"))
+r = ln({"che_do": "ke_lai", "nguyen_van": "sếp đặt ngưỡng", "nguong": [{"nguyen_van": "1.500"}]},
+       "hôm qua sếp đặt ngưỡng 1.500 cái mỗi ca")
+check("D6 ke_lai giu; nguong '1.500' (nghin VN hay 1,5 EN?) khong chac -> bo phan tu",
+      r.get("lenh_nguong") == {"che_do": "ke_lai", "nguyen_van": "sếp đặt ngưỡng"}, r)
+r = ln({"che_do": "ke_lai", "nguyen_van": "sếp đặt ngưỡng", "nguong": [{"nguyen_van": "1500"}, {"nguyen_van": "95,5%"}]},
+       "hôm qua sếp đặt ngưỡng 1500 cái và 95,5% mỗi ca")
+check("D6b '1500' -> 1500, '95,5%' -> 95.5", (r.get("lenh_nguong") or {}).get("nguong") == [
+    {"nguyen_van": "1500", "gia_tri": 1500.0}, {"nguyen_van": "95,5%", "gia_tri": 95.5}], r)
+r = kk({"loai_cau": "lenh_nguong"}, CN, "oee", phep_tinh={"loai": "so_muc_tieu", "chi_so": "oee", "muc_tieu": 85})
+check("D7 lenh_nguong: phep_tinh.muc_tieu khong co trong cau van bo (hop dong cu)", "phep_tinh" not in r, r)
+
+# ================================================================ E. an_cot
+def ht(v, cau="sản lượng theo line bỏ cột model"):
+    return kk({"loai_cau": "data", "hien_thi": v}, cau).get("hien_thi", {})
+
+
+check("E1 an_cot model giu", ht({"an_cot": ["model"]}) == {"an_cot": ["model"]}, ht({"an_cot": ["model"]}))
+check("E2 vua cot vua an_cot -> bo khoi an_cot", ht({"cot": ["line"], "an_cot": ["model", "line"]})
+      == {"cot": ["line"], "an_cot": ["model"]}, ht({"cot": ["line"], "an_cot": ["model", "line"]}))
+check("E3 khoa la / sai kieu -> bo", ht({"an_cot": ["cot_bia", 5]}) == {} and ht({"an_cot": "model"}) == {})
+
+# ================================================================ F. dang_chay
+CD = "PO đang chạy hôm qua"
+check("F1 lich_san_xuat + 'đang chạy' -> da_bat_dau",
+      pv("dang_chay", "da_bat_dau", "đang chạy", CD, "lich_san_xuat") == {"gia_tri": "da_bat_dau", "nguyen_van": "đang chạy"})
+check("F2 cong cu khac (san_luong) -> bo", pv("dang_chay", "da_bat_dau", "đang chạy", CD, "san_luong") is None)
+check("F3 gia_tri la (in_process) -> bo", pv("dang_chay", "in_process", "đang chạy", CD, "lich_san_xuat") is None)
+check("F4 cau khong dau 'dang chay' -> giu", pv("dang_chay", "da_bat_dau", "dang chay", "po dang chay", "lich_san_xuat") is not None)
+onto = open(os.path.join(CAY, "app", "config", "ontology.yaml"), encoding="utf-8").read()
+vs = open(os.path.join(CAY, "app", "adapters", "views_service.py"), encoding="utf-8").read()
+check("F5 ontology bo ghi chu sai 'dang chay khong phai bo loc o adapter nao -> khong co trong pham_vi'",
+      "phai bo loc o adapter nao -> khong co trong pham_vi" not in onto and "\"dang chay\" LA bo loc o adapter" in onto)
+check("F6 doi chieu views_service: _RUNNING_RE loc 'Bắt đầu thực tế' (gia tri da_bat_dau = actualStartTime)",
+      "if _RUNNING_RE.search(raw_query or \"\"):\n            rows = [x for x in rows if x[\"Bắt đầu thực tế\"]]" in vs
+      and "_local_ts(r.get(\"actualStartTime\"))" in vs)
+
+# ================================================================ G. ton kho
+check("G1 ton_kho tren_line / ncc / nxt giu",
+      all(pv("nguon_ton", g, n, c, "ton_kho") for g, n, c in (
+          ("tren_line", "trên line", "tồn trên line tháng 9"), ("ncc", "nhà cung cấp", "tồn ở nhà cung cấp tháng 9"),
+          ("nxt", "nhập xuất tồn", "nhập xuất tồn tháng 9"))))
+check("G2 ton_kho + giao_hang (khoa nguon_nhu_cau) / cong cu sai -> bo",
+      pv("nguon_ton", "giao_hang", "giao hàng", "tồn giao hàng", "ton_kho") is None
+      and pv("nguon_ton", "tren_line", "trên line", "tồn trên line", "can_doi_vat_tu") is None)
+check("G3 can_doi_vat_tu / nhu_cau + giao_hang giu; ton_kho -> bo",
+      pv("nguon_nhu_cau", "giao_hang", "giao cho khách", "đủ hàng giao cho khách không", "can_doi_vat_tu")
+      and pv("nguon_nhu_cau", "giao_hang", "giao hàng", "nhu cầu giao hàng tháng 10", "nhu_cau")
+      and pv("nguon_nhu_cau", "giao_hang", "giao hàng", "tồn giao hàng", "ton_kho") is None)
+ss = open(os.path.join(CAY, "app", "adapters", "supply_service.py"), encoding="utf-8").read()
+check("G4 doi chieu supply_service: line-stock-report searchType line, supplier-stock-report, stock-closing-report, shipping",
+      all(x in ss for x in ('"/line-stock-report/search", {**common, "month": month, "searchType": "line"}',
+                            '"/supplier-stock-report/search"', '"/stock-closing-report/search"',
+                            '"/shipping/search-v2"', "if self._stock_inout(raw):")))
+
+# ================================================================ H. nhan / lo / serial
+CL = "truy vết lô 2410150001 máy 50153"
+check("H1 lo toan so 10 chu so la tron cum trong cau -> giu; may toan so van bo",
+      dt([{"nguyen_van": "2410150001", "loai": "lo"}, {"nguyen_van": "50153", "loai": "may"}], CL)
+      == [{"nguyen_van": "2410150001", "loai": "lo"}], dt([{"nguyen_van": "2410150001", "loai": "lo"}], CL))
+check("H2 lo 4 chu so (< so_toi_thieu) -> bo", dt([{"nguyen_van": "1234", "loai": "lo"}], "lô 1234 đi đâu") == [])
+check("H3 lo khong co trong cau (so bia) -> bo", dt([{"nguyen_van": "2410150009", "loai": "lo"}], CL) == [])
+check("H4 lo la manh cua so co dau cham ('234567' trong '1.234567') -> bo",
+      dt([{"nguyen_van": "234567", "loai": "lo"}], "nhập 1.234567 cái lô") == [])
+check("H5 lo co gach '2410-0001' giu; '1,234,567' (so luong) bo",
+      len(dt([{"nguyen_van": "2410-0001", "loai": "lo"}], "lô 2410-0001 ở đâu")) == 1
+      and dt([{"nguyen_van": "1,234,567", "loai": "lo"}], "lô 1,234,567") == [])
+check("H6 serial chu+so (SN12345) giu nhu ma thuong; nhan toan so 6 chu so giu",
+      len(dt([{"nguyen_van": "SN12345", "loai": "serial"}], "serial SN12345")) == 1
+      and len(dt([{"nguyen_van": "100245", "loai": "nhan"}], "nhãn 100245 quét ở trạm nào")) == 1)
+check("H7 manh cuoi cua so dai ('0153' trong '50153') -> bo", dt([{"nguyen_van": "10153", "loai": "lo"}],
+                                                                  "lô 410153 xuất chưa") == [])
+check("H8 lo toan so trong cum so lien dau cach ('50 153' -> '153 00' khong tron cum) -> bo",
+      dt([{"nguyen_van": "15300", "loai": "lo"}], "lô 15300.5") == [])
+
+# ================================================================ I. co tat = goc (tung byte) / co bat = prompt moi
+CAU_SO = ["sản lượng ca 2 hôm qua line CAS01", "3 line thấp nhất tháng 9", "tôi phụ trách line CAS01",
+          "báo khi OEE dưới 80%", "PO đang chạy hôm qua", "tồn trên line tháng 9", "truy vết lô 2410150001"]
+LLM_JSON = [{"kind": "data", "tool": "san_luong", "args": {"line": "CAS01"},
+             "khung": {"loai_cau": "data", "pham_vi": {"ca": {"gia_tri": "ca_2", "nguyen_van": "ca 2"}}}},
+            {"kind": "data", "tool": "san_luong", "args": {"group_by": "line", "top": 3},
+             "khung": {"loai_cau": "data", "sap_xep": {"chieu": "tang", "nguyen_van": "thấp nhất"}}},
+            {"kind": "chat", "khung": {"loai_cau": "khai_bao"}},
+            {"kind": "data", "tool": "oee", "args": {}, "khung": {"loai_cau": "lenh_nguong"}},
+            {"kind": "data", "tool": "lich_san_xuat", "args": {}},
+            {"kind": "data", "tool": "ton_kho", "args": {}},
+            {"kind": "data", "tool": "truy_vet", "args": {}}] * 2
+PROBE = r'''
+import asyncio, hashlib, json, os, sys, logging
+logging.disable(logging.CRITICAL)
+sys.path.insert(0, os.getcwd())
+from app.ai import groq_keys
+from app.planner import tool_selector as ts
+inp = json.load(sys.stdin)
+PAY = []
+async def fake(payload, timeout=None):
+    PAY.append(payload)
+    return {"choices": [{"message": {"content": json.dumps(inp["llm"][len(PAY) - 1], ensure_ascii=False)},
+                         "finish_reason": "stop"}]}
+groq_keys.chat_async = fake
+groq_keys.has_keys = lambda: True
+ctx = {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-01"}
+plans = [asyncio.run(ts.select(c, dict(ctx), "vi")) for c in inp["cau"]]
+s = json.dumps(PAY, ensure_ascii=False, sort_keys=True)
+print(json.dumps({"sha": hashlib.sha256(s.encode("utf-8")).hexdigest(), "n": len(PAY),
+                  "max_tokens": sorted({p.get("max_tokens") for p in PAY}),
+                  "sys0": PAY[0]["messages"][0]["content"] if PAY else "", "plans": plans}, ensure_ascii=False, default=str))
+'''
+
+
+def chay(cay, khung=None):
+    env = dict(os.environ)
+    env.pop("HIEU_CAU_KHUNG", None)
+    if khung is not None:
+        env["HIEU_CAU_KHUNG"] = khung
+    r = subprocess.run([sys.executable, "-c", PROBE], cwd=cay, input=json.dumps({"cau": CAU_SO, "llm": LLM_JSON}),
+                       capture_output=True, text=True, timeout=300, env=env)
+    if r.returncode != 0 or not r.stdout.strip():
+        print("probe loi (%s, %s): %s" % (cay, khung, r.stderr[-600:]))
+        return {}
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+tmp = tempfile.mkdtemp(prefix="sun_b655s_")
+try:
+    arc = subprocess.run(["git", "archive", "--format=tar", GOC, "Backend/app"], cwd=ROOT, capture_output=True).stdout
+    with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
+        tf.extractall(tmp)
+    goc = chay(os.path.join(tmp, "Backend"))
+    check("I1 probe ban goc chay", bool(goc) and goc.get("n", 0) > 0, goc.get("n"))
+    for che_do in (None, "tat"):
+        moi = chay(CAY, che_do)
+        check("I2 co %r: payload giong tung byte ban goc %s (sha)" % (che_do, GOC), moi.get("sha") == goc.get("sha"),
+              (moi.get("sha"), goc.get("sha")))
+        check("I3 co %r: plan y het ban goc" % (che_do,), moi.get("plans") == goc.get("plans"),
+              [(a, b) for a, b in zip(moi.get("plans") or [], goc.get("plans") or []) if a != b][:2])
+        check("I4 co %r: prompt khong co truong moi" % (che_do,), "lenh_nguong" not in (moi.get("sys0") or ""))
+    moi = chay(CAY, "bat")
+    s0 = moi.get("sys0") or ""
+    check("I5 co bat: plan nhu ban goc (khung chua doi hanh vi)", moi.get("plans") == goc.get("plans"),
+          [(a, b) for a, b in zip(moi.get("plans") or [], goc.get("plans") or []) if a != b][:2])
+    check("I6 co bat: prompt co loai_cau khai_bao / lenh_nguong, sap_xep, an_cot, danh muc ca / dang_chay / nguon_ton",
+          all(x in s0 for x in ("khai_bao|lenh_nguong", "\"sap_xep\"", "\"an_cot\"", "ke_lai|ra_lenh",
+                                "ca=ca_1/ca_2/ca_3", "dang_chay=da_bat_dau", "nguon_ton=tren_line/ncc/nxt",
+                                "loai_cau them: khai_bao, lenh_nguong", "nhan, lo, serial")), s0[-600:])
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# ================================================================ J. dot bien
+if not DOT_BIEN_CON:
+    H, T = "app/planner/hieu_cau.py", "app/planner/tool_selector.py"
+    DOT_BIEN = {
+        "ca: bo kiem so ca": (H, "        if nv and not _so_khop(g, nv, muc.get(\"gia_tri\")):\n            continue\n", ""),
+        "lo: bo ranh cum so": (H, "    return re.search(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan) is not None",
+                               "    return True"),
+        "lo: bo so_toi_thieu": (H, "sum(c.isdigit() for c in nv) < toi_thieu", "False"),
+        "lo: moi loai nhan toan so": (H, "if not isinstance(cfg, dict) or loai not in _chuoi_list(cfg.get(\"loai\")):",
+                                      "if not isinstance(cfg, dict):"),
+        "nguong: doc so LLM": (H, "so = _cs.so(t) if t and not _SO_MO_HO.fullmatch(t) else None",
+                               "so = _cs.so(x.get(\"gia_tri\")) if isinstance(x, dict) else None"),
+        "nguong: doan 1.500": (H, "if t and not _SO_MO_HO.fullmatch(t) else None", "if t else None"),
+        "sap_xep: khong can nguyen_van": (H, "if c not in _chuoi_list(danh_muc) or not nv:", "if c not in _chuoi_list(danh_muc):"),
+        "cua_toi: bo kiem tu xung ho": (H, "        if loai == \"cua_toi\" and not _co_tu_toi(nv, toi or []):\n            continue\n", ""),
+        "cua_toi: so ca ban bo dau cua nguyen_van": (H, "_khop_ranh_tu2(_bo_dau(t), c))", "_khop_ranh_tu2(_bo_dau(t), _bo_dau(c)))"),
+        "kiem_yeu_cau nhan khai_bao": (H, 'KIND = ("data", "about_result", "gop_y", "chat")',
+                                       'KIND = ("data", "about_result", "gop_y", "chat", "khai_bao", "lenh_nguong")'),
+        "loai_cau_them khong doc ontology": (H, " and lc in _chuoi_list(dm.get(\"loai_cau_them\"))", ""),
+        "khai_bao kiem nhu data": (H, '_KIND_THAY = {"khai_bao": "chat"', '_KIND_THAY = {"khai_bao": "data"'),
+        "lenh_nguong moi loai cau": (H, 'if out["kind"] == "lenh_nguong" else {})', 'if True else {})'),
+        "an_cot: khong bo mau thuan": (H, " if x not in (cot or [])]", "]"),
+        "co tat: prompt doi": (T, 'if khung else "")', 'if khung else " ")'),
+        "ontology: ghi chu sai con": ("app/config/ontology.yaml", "\"dang chay\" LA bo loc o adapter",
+                                      "\"dang chay\" khong phai bo loc o adapter"),
+    }
+    for ten, (f, a, b) in DOT_BIEN.items():
+        d = tempfile.mkdtemp(prefix="sun_b655s_db_")
+        try:
+            shutil.copytree(os.path.join(BACKEND, "app"), os.path.join(d, "app"))
+            p = os.path.join(d, f)
+            src = open(p, encoding="utf-8").read()
+            if src.count(a) != 1:
+                check("J dot bien %s: chuoi goc co dung 1 lan" % ten, False, src.count(a))
+                continue
+            open(p, "w", encoding="utf-8").write(src.replace(a, b))
+            env = dict(os.environ, B65_5_CAY=d, B65_5_ROOT=ROOT)
+            r = subprocess.run([sys.executable, os.path.abspath(__file__)], cwd=d, env=env, capture_output=True,
+                               text=True, timeout=600)
+            check("J dot bien %s -> test do" % ten, r.returncode != 0 and "SAI " in r.stdout,
+                  (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
