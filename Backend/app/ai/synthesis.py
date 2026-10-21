@@ -10,6 +10,7 @@ Fail-soft by design: any error returns None and the response ships without analy
 import os
 import json
 import logging
+import math
 import re
 
 from app.ai import groq_keys
@@ -620,15 +621,43 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             _parts.append((f"{len(rows)} dòng = {len(rows)} file biên bản, thuộc {_n_gr} phiếu nhập khác nhau") if is_vi
                           else f"{len(rows)} report files across {_n_gr} distinct receipts")
         if "Tỷ lệ NG %" in cols:
-            _lot = sum(_num(_r.get("SL lô")) or 0 for _r in rows if isinstance(_r, dict))
-            _ng = sum(_num(_r.get("NG")) or 0 for _r in rows if isinstance(_r, dict))
-            # B65-1: chia qua chi_so.ty_le; SL lo = 0 thi noi "chua tinh duoc", khong in 0% (so bia)
-            _tl = chi_so.ty_le(_ng, _lot)
-            _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung "
-                           + (f"{_tl:.3f}%" if _tl is not None else "chưa tính được (tổng SL lô = 0)"))
+            # MUSE-C23: tu va mau phai tren CUNG tap dong du (ca SL lo va NG doc duoc,
+            # huu han, >= 0). B65-1: chia qua chi_so.ty_le; SL lo = 0 thi noi "chua tinh duoc", khong in 0% (so bia)
+            _lot = 0.0
+            _ng = 0.0
+            _n_ok = 0
+            _n_skip = 0
+            for _r in rows if isinstance(rows, list) else []:
+                if not isinstance(_r, dict):
+                    continue
+                _v_lot = _num(_r.get("SL lô"))
+                _v_ng = _num(_r.get("NG"))
+                if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)
+                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):
+                    _n_skip += 1
+                    continue
+                _n_ok += 1
+                _lot += _v_lot
+                _ng += _v_ng
+            if not math.isfinite(_lot):
+                _lot = 0.0
+            if not math.isfinite(_ng):
+                _ng = 0.0
+            _tl = chi_so.ty_le(_ng, _lot) if _lot > 0 else None
+            if _tl is not None:
+                _rate_vi = f"{_tl:.3f}%"
+                _rate_en = f"{_tl:.3f}%"
+            elif _n_ok == 0:
+                _rate_vi = "chưa tính được (không dòng nào đủ SL lô và NG)"
+                _rate_en = "not computable (no row has both lot qty and NG)"
+            else:
+                _rate_vi = "chưa tính được (tổng SL lô = 0)"
+                _rate_en = "not computable (total lot qty = 0)"
+            _skip_vi = f" (bỏ {_n_skip} dòng thiếu/không đọc được SL lô hoặc NG)" if _n_skip > 0 else ""
+            _skip_en = f" ({_n_skip} rows skipped: lot qty or NG missing/unreadable)" if _n_skip > 0 else ""
+            _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung {_rate_vi}" + _skip_vi)
                           if is_vi else
-                          f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate "
-                          + (f"{_tl:.3f}%" if _tl is not None else "not computable (total lot qty = 0)"))
+                          (f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate {_rate_en}" + _skip_en))
         notes.append(("SỐ ĐẾM CHÍNH XÁC (dùng đúng các số này, không tự đếm lại): " if is_vi
                       else "EXACT COUNTS (use these, do not recount): ") + "; ".join(_parts) + ".")
         if "Biên bản" in cols:
