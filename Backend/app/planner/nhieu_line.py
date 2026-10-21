@@ -375,7 +375,8 @@ def ghi_chu_khong_dong(khong_dong: Any, locale: Any) -> str:
         return ""
     loc = str(locale).lower() if isinstance(locale, str) else ""
     mas: List[str] = []
-    for m in khong_dong:
+    seen = set()
+    for m in (khong_dong if isinstance(khong_dong, (list, tuple)) else []):
         if not isinstance(m, str) or not m.strip():
             continue
         try:
@@ -384,11 +385,22 @@ def ghi_chu_khong_dong(khong_dong: Any, locale: Any) -> str:
             t = m
         t = "".join(c for c in t if unicodedata.category(c) not in ("Cc", "Cf"))
         t = t.strip()[:40]
-        if t:
+        if t and t not in seen:
+            seen.add(t)
             mas.append(t)
     if not mas:
         return ""
-    s = ", ".join(mas)
+    if len(mas) > 8:
+        mcount = len(mas) - 8
+        if loc.startswith("ko"):
+            tail = "외 %d개" % mcount
+        elif loc.startswith("en"):
+            tail = "and %d more" % mcount
+        else:
+            tail = "và %d line khác" % mcount
+        s = ", ".join(mas[:8] + [tail])
+    else:
+        s = ", ".join(mas)
     if loc.startswith("ko"):
         return "라인 %s: 결과에 데이터가 없습니다 (수치 없음)." % s
     if loc.startswith("en"):
