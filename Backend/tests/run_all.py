@@ -1201,6 +1201,13 @@ UNIT = [
     ("B65-5 lượt 1 tester — hieu_cau: số LLM chèn (args lồng, top/muc_tieu bịa, chữ số Ả Rập/full-width) không lọt, "
      "factory/from-to bịa bị bỏ, cụm 't'/'ang nay' không nhận, lồng sâu 3000 không RecursionError, 4 đột biến bị bắt",
      ["tests/test_hieu_cau_tester.py"], ""),
+    # ~60 s, Python thuan + cay goc f283844 (git archive vao mkdtemp, subprocess); LLM gia, khong Groq / MES / DB
+    ("B65-5 L2a phần A — khung hiểu câu trong lượt tool_select: cờ HIEU_CAU_KHUNG tắt = prompt/payload giống từng byte "
+     "f283844, kiem_khung theo ontology, lỗi 429/timeout/json, cache, ContextVar, 6 đột biến",
+     ["tests/test_b65_5_khung_tang1.py"], ""),
+    # ~4,5 phut, tester S1: 258 ca tang 1 + 15 dot bien (LLM gia)
+    ("B65-5 L2a phần A tester — cụm 2 ký tự chỉ khớp câu còn dấu (ca/cả, to/tổ), mảnh Hàn, cache theo cờ, đột biến",
+     ["tests/test_b65_5_khung_tang1_tester.py"], ""),
     # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
     ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
      "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
@@ -1457,6 +1464,8 @@ TUAN_TU = {
     "tests/test_dw_reader_token.py": "do thoi gian: 7 s <= tong < 8 s, cache < 1 s",
     "tests/test_dw_reader_token_pha.py": "do thoi gian: cong dong -> False < 1,5 s",
     "tests/test_fill_thang_b09d2d.py": "do thoi gian: regex khoa dai < 0,5 s",
+    "tests/test_b65_5_khung_tang1.py": "do thoi gian: cau 20.000 ky tu < 1 s",
+    "tests/test_b65_5_khung_tang1_tester.py": "do thoi gian: khung rat lon + cau 30.000 ky tu < 1 s",
     "tests/test_hieu_cau_chung.py": "do thoi gian: cau 20.000 ky tu < 1 s",
     "tests/test_hieu_cau_tester.py": "do thoi gian: ReDoS < 2 s",
     "tests/test_hoi_sau_chat.py": "do thoi gian: ReDoS < 0,5 s",

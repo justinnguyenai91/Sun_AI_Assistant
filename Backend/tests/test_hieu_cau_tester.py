@@ -59,7 +59,8 @@ for cum in ["t", "a", " ", "th", "e", "1"]:
 r = k(base(cum_ky_nguyen_van="ang nay"), "san luong thang nay"); print("INFO cum nua tu 'ang nay':", r.get("cum_ky_nguyen_van"))
 check("cum nua tu khong phai cum tu", "cum_ky_nguyen_van" not in r)
 r = k(base(cum_ky_nguyen_van="thang truoc"), "san luong thang nay"); check("cum bia", "cum_ky_nguyen_van" not in r)
-r = k(base(cum_ky_nguyen_van="Tháng Này"), "sản lượng tháng này"); check("cum hop le", r.get("cum_ky_nguyen_van") == "Tháng Này")
+# B65-5 sua tester (muc 5): tra DOAN THAT trong cau theo vi tri khop, khong phai chu LLM
+r = k(base(cum_ky_nguyen_van="Tháng Này"), "sản lượng tháng này"); check("cum hop le", r.get("cum_ky_nguyen_van") == "tháng này")
 r = k(base(cum_ky_nguyen_van="thang nay"), "sản lượng tháng này"); check("cum khong dau vs co dau", "cum_ky_nguyen_van" in r)
 r = k(base(cum_ky_nguyen_van="이번 달"), "이번 달 생산량"); check("ko", "cum_ky_nguyen_van" in r)
 r = k(base(cum_ky_nguyen_van="this month"), "output this month"); check("nbsp", "cum_ky_nguyen_van" in r)
@@ -118,7 +119,8 @@ try:
         assert a in src, name
         os.makedirs(os.path.join(tmp, name, "app", "planner"), exist_ok=True)
     muts = {
-     "bo_chuoi_con": ("    if _khop_ranh_tu(g, cau_chuan) or _khop_ranh_tu(_bo_dau(g), cau_bo_dau):\n        return gia_tri.strip()\n    return None", "    return gia_tri.strip()"),
+     # B65-5 sua tester: _la_chuoi_con tra doan that theo vi tri khop -> moc dot bien theo ma moi (y nghia giu: bo kiem chuoi con)
+     "bo_chuoi_con": ("    if not m:\n        return None\n    return _doan_that(m, cau_chuan, cau_bo_dau)", "    return gia_tri.strip()"),
      "bo_loc_ontology": ("k = thap.get(x.strip().lower())", "k = x.strip()"),
      "nhan_so_args": ("top = _co_so(v.get(\"top\"), so_cau)", "top = _cs.so(v.get(\"top\"))"),
      "muc_tieu": ("_co_so(spec[\"muc_tieu\"], so_cau) is None", "False"),

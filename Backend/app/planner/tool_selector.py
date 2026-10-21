@@ -165,7 +165,63 @@ _RULES = (
 )
 
 
-def _build_messages(user_input: str, ctx: dict, locale: str) -> list:
+# B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Chi noi vao prompt khi HIEU_CAU_KHUNG = bong | bat; thieu /
+# tat / gia tri la -> prompt + payload giong tung byte ban cu. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
+# khong doc "khung" (truong moi nam trong object con). Danh muc gia tri lay tu khoi `khung:` cua ontology.yaml.
+def che_do_khung() -> str:
+    """Doc moi lan goi (nhu tra_kho_chat_bat): tat bang env la tat ngay."""
+    v = str(os.getenv("HIEU_CAU_KHUNG") or "").strip().lower()
+    return v if v in ("bong", "bat") else "tat"
+
+
+KHUNG_CACHE_PREFIX = "khung:"
+# Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
+DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
+# Khung da kiem cua luot tool_select gan nhat trong context request nay (ContextVar: request song song khong lan)
+_khung_luot: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_khung_luot", default=None)
+
+
+def khung_luot() -> Optional[dict]:
+    return _khung_luot.get()
+
+
+_RULES_KHUNG = (
+    "Them truong \"khung\" (object) mo ta cach ban HIEU cau, cac truong tren giu nguyen:\n"
+    "\"khung\":{\"loai_cau\":\"data|about_result|gop_y|chat\","
+    "\"chu_the\":\"san_xuat|he_thong|xa_giao|cach_dung|khong_ro\",\"chi_so\":[\"<khoa chi so>\"],"
+    "\"chieu\":[\"<khoa chieu>\"],\"cum_ky_nguyen_van\":\"<chuoi con cua cau>\","
+    "\"nha_may_nguyen_van\":\"<chuoi con>\",\"tham_chieu_cau_truoc\":true|false,"
+    "\"doi_tuong\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"<loai>\"}],"
+    "\"pham_vi\":{\"<khoa>\":{\"gia_tri\":\"<gia tri>\",\"nguyen_van\":\"<chuoi con>\"}},"
+    "\"hien_thi\":{\"ten_ma\":\"ten|ma|ca_hai\",\"bieu_do\":\"bar|line|pie\",\"cot\":[\"<khoa>\"]},"
+    "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"ky|doi_tuong|pham_vi|khac\"}]}\n"
+    "- Moi truong \"nguyen_van\" / \"cum_ky_nguyen_van\" / \"nha_may_nguyen_van\" CHEP DUNG chu trong cau, khong doi,"
+    " khong dich. Khong co thi bo truong.\n"
+    "- KHONG dien so nao ngoai chu chep tu cau; khong doan ngay.\n"
+    "- chu_the=cach_dung: hoi cach dung / thao tac (vd 'huong dan tra hang').\n"
+    "- Phan nao khong hieu (ky la, ten doi tuong khong ro) -> ghi vao chua_hieu, khong doan.\n"
+)
+
+
+def _khung_danh_muc() -> str:
+    """Danh muc khoa cho prompt khung tu ontology.khung (doc moi lan; loi -> chuoi rong, prompt van hop le)."""
+    try:
+        from .domain_registry import get_registry
+
+        k = (getattr(get_registry(), "_doc", None) or {}).get("khung") or {}
+        pv = k.get("pham_vi") or {}
+        return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s\n" % (
+            ", ".join(str(x) for x in (k.get("doi_tuong_loai") or {})),
+            "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
+                                                ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])))
+                      for kk, vv in pv.items() if isinstance(vv, dict)),
+            ", ".join(str(x) for x in (k.get("chi_so_them") or []))))
+    except Exception:
+        logger.exception("[Khung] khong doc duoc ontology.khung cho prompt")
+        return ""
+
+
+def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False) -> list:
     ctx_line = json.dumps({k: v for k, v in {
         "factory": ctx.get("factory_code"),
         "tool_truoc": ctx.get("last_tool"),
@@ -175,7 +231,7 @@ def _build_messages(user_input: str, ctx: dict, locale: str) -> list:
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
     }.items() if v}, ensure_ascii=False)
-    sys = _RULES + "CONG CU:\n" + _tool_lines()
+    sys = _RULES + ((_RULES_KHUNG + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
 
@@ -1180,10 +1236,121 @@ def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dic
     return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": {}}
 
 
-async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Optional[dict]:
-    """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc."""
+# ------------------------------------------------- B65-5 L2a: luot goi LLM tool_select (tach khoi select)
+def _khoa_cache(user_input: str, ctx: dict, locale: str) -> str:
+    return __import__("hashlib").sha1(
+        (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
+         + "|" + locale + "|" + gio_vn.hom_nay().isoformat()
+         # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
+         + ("|an_tra_kho" if _an_tra_kho.get() else "")
+         # B65-5: ke hoach nho luc co khung bat khong tra cho luc tat va nguoc lai; tat -> khoa giu nguyen tung byte
+         + ("|khung" if che_do_khung() != "tat" else "")).encode("utf-8")).hexdigest()[:24]
+
+
+# "429" chi tinh khi la ma HTTP dung rieng ("HTTP 429", "status 429", "429 Too Many"), khong trong "req_id=a4291b"
+_MA_429 = re.compile(r"(?<![\w.=/-])429(?![\w.-])")
+
+
+def _ma_loi(e: BaseException) -> str:
+    """Loi goi Groq -> ma ngan cho khung (khi_khung_hong / L3a): 429 (moi key bi gioi han), timeout, loi_goi."""
+    t = "%s %s" % (type(e).__name__, e)
+    ma = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
+    if ma == 429 or "rate limit" in t.lower() or _MA_429.search(t) or "gioi han" in t:
+        return "429"
+    if "timeout" in t.lower() or isinstance(e, TimeoutError):
+        return "timeout"
+    return "loi_goi"
+
+
+async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dict[str, Any]:
+    """MOT luot LLM tool_select (co cache). Tra {obj, loi, tu_cache, cache_key[, plan_cache][, khung]}:
+    obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong;
+    plan_cache = ke hoach da nho (select tra thang). Khong nem loi. Dat ContextVar khung_luot (None khi khong co)."""
+    from ..ai import groq_keys
+
+    _khung_luot.set(None)
+    ctx = ctx if isinstance(ctx, dict) else {}
+    out: Dict[str, Any] = {"obj": None, "loi": None, "tu_cache": False, "cache_key": None}
+    if not groq_keys.has_keys():
+        out["loi"] = "khong_key"
+        return out
+
+    h = _khoa_cache(user_input, ctx, locale)
+    cache_key = out["cache_key"] = "toolsel:" + h
+    che_do = che_do_khung()
+    try:
+        from ..cache.redis_cache import cache as rc
+
+        hit = await rc.get(cache_key)
+        if isinstance(hit, dict) and hit.get("kind") and not (
+                _an_tra_kho.get() and str(hit.get("tool") or "").strip().lower() == TRA_KHO_TOOL):
+            logger.info("[Schema] dung lai ket qua da nho")
+            out["tu_cache"], out["plan_cache"] = True, hit
+            if che_do != "tat":
+                kh = await rc.get(KHUNG_CACHE_PREFIX + h)
+                if isinstance(kh, dict):
+                    out["khung"] = kh
+                    _khung_luot.set(kh)
+            return out
+    except Exception:
+        pass
+
+    payload = {
+        "model": MODEL,
+        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat"),
+        "temperature": 0,
+        "max_tokens": 1024 if che_do != "tat" else 512,
+        "reasoning_effort": "low",
+        "response_format": {"type": "json_object"},
+    }
+    try:
+        from ..usage import meter
+
+        with meter.purpose("tool_select"):
+            data = await groq_keys.chat_async(payload, timeout=TIMEOUT)
+    except Exception as e:
+        logger.warning("[Schema] khong goi duoc LLM: %s -> dung luong cu", e)
+        out["loi"] = _ma_loi(e)
+        return out
+
+    choice = ((data or {}).get("choices") or [{}])[0]
+    if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
+        # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
+        DEM_KHUNG["length"] += 1
+        logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
+    obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
+    if not obj:
+        logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
+        out["loi"] = "json_hong"
+        return out
+    out["obj"] = obj
+    if che_do != "tat":
+        from .hieu_cau import kiem_khung
+
+        kh = kiem_khung(obj, user_input, ctx)
+        DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
+        if kh:
+            out["khung"] = kh
+            _khung_luot.set(kh)
+            try:
+                from ..cache.redis_cache import cache as rc3
+
+                await rc3.set(KHUNG_CACHE_PREFIX + h, kh, ttl=CACHE_TTL)
+            except Exception:
+                pass
+    return out
+
+
+async def select(user_input: str, saved_context: dict, locale: str = "vi",
+                 luot: Optional[dict] = None) -> Optional[dict]:
+    """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc.
+
+    luot: ket qua goi_tool_select da co cho cau nay (B65-5 L2a) -> dung lai, khong goi LLM lan hai."""
     if not ENABLED:
         return None
+    if not isinstance(luot, dict):
+        # Cau di luat (khong qua goi_tool_select) khong duoc thay khung cua cau truoc trong cung context
+        _khung_luot.set(None)
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
     # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
     # Truy vet co ma cu the thang khi hai luat cung khop (dem_serial_plan da nhuong, day la chot lan nua)
@@ -1208,48 +1375,13 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
     if _ctx0.get("last_entity") and _ABOUT_RESULT_RE.search(str(user_input or "")):
         logger.info("[Schema] cau hoi ve bang vua xem (nhan bang luat, khong goi LLM)")
         return {"kind": "about_result"}
-    from ..ai import groq_keys
-
-    if not groq_keys.has_keys():
-        return None
-
     ctx = saved_context if isinstance(saved_context, dict) else {}
-    cache_key = "toolsel:" + __import__("hashlib").sha1(
-        (str(user_input) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
-         + "|" + locale + "|" + gio_vn.hom_nay().isoformat()
-         # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
-         + ("|an_tra_kho" if _an_tra_kho.get() else "")).encode("utf-8")).hexdigest()[:24]
-    try:
-        from ..cache.redis_cache import cache as rc
-
-        hit = await rc.get(cache_key)
-        if isinstance(hit, dict) and hit.get("kind") and not (
-                _an_tra_kho.get() and str(hit.get("tool") or "").strip().lower() == TRA_KHO_TOOL):
-            logger.info("[Schema] dung lai ket qua da nho")
-            return hit
-    except Exception:
-        pass
-
-    payload = {
-        "model": MODEL,
-        "messages": _build_messages(user_input, ctx, locale),
-        "temperature": 0,
-        "max_tokens": 512,
-        "reasoning_effort": "low",
-        "response_format": {"type": "json_object"},
-    }
-    try:
-        from ..usage import meter
-
-        with meter.purpose("tool_select"):
-            data = await groq_keys.chat_async(payload, timeout=TIMEOUT)
-    except Exception as e:
-        logger.warning("[Schema] khong goi duoc LLM: %s -> dung luong cu", e)
-        return None
-
-    obj = _extract_json((((data or {}).get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+    # B65-5 L2a: luot = ket qua goi_tool_select da goi truoc (L3a goi truoc 8 cong) -> KHONG goi LLM lan hai
+    kq = luot if isinstance(luot, dict) else await goi_tool_select(user_input, ctx, locale)
+    if isinstance(kq.get("plan_cache"), dict):
+        return kq["plan_cache"]
+    obj = kq.get("obj")
     if not obj:
-        logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
         return None
     plan = _validate(obj, ctx)
     if not plan:
@@ -1271,7 +1403,8 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi") -> Op
     try:
         from ..cache.redis_cache import cache as rc2
 
-        await rc2.set(cache_key, plan, ttl=CACHE_TTL)
+        if kq.get("cache_key"):
+            await rc2.set(kq["cache_key"], plan, ttl=CACHE_TTL)
     except Exception:
         pass
     return plan
