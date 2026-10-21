@@ -608,7 +608,8 @@ def kiem(text: Any, cau_hoi: Any = None, nguon: Any = None) -> Dict[str, Any]:
 # #1874: lan chay tuan 19..25/10 nhung LLM viet "(kỳ 25/10/2026, chưa kết thúc)" — kiem() che moi ngay nen khong ai
 # so nhan ky voi from/to da chay. Cum thoi gian trong CAU TRA LOI doc bang hieu_thoi_gian (trung tam B64-0, khong
 # regex thoi gian rieng); ky da chay doc tu payload (decision / plan), KHONG tu cau hoi.
-#   - nhan ky (cum dung sau "kỳ / giai đoạn / period / 기간"): phai TRUNG mot ky da chay (hoac ky do cat toi hom nay).
+#   - nhan ky (cum dung sau "kỳ / giai đoạn / period / 기간"): trung mot ky da chay (hoac ky do cat toi hom nay), hoac
+#     ky con NAM TRONG ky da chay ma da bat dau (khong sau hom nay) va khong noi "chưa kết thúc" khi ky con da qua.
 #   - ngay / ky nhac thuong ("tính đến 21/10", "kết thúc vào 25/10"): phai nam TRONG mot ky da chay, hoac la hom nay
 #     (moc "tính đến"), ngay SX ke tiep (06:00 hom sau), hay ngay / ky co trong nguon (o bang, ghi chu, cau hoi).
 #   - noi "kỳ chưa kết thúc / still open / 진행 중" ma moi ky da chay deu da qua -> lech.
@@ -728,8 +729,16 @@ def kiem_ky(text: Any, ky: Any, cau_hoi: Any = None, nguon: Any = None, today=No
         for x in cum:
             a, b = x["a"], x["b"]
             if _KY_NHAN_TRUOC.search(gap[max(0, x["s"] - 30):x["s"]]) or _KY_NHAN_SAU.match(gap, x["e"]):
-                if (a, b) not in dung and (a, b) not in khoang_nguon:
+                # Quyet S1 21/10: nhan ky CON nam trong ky da chay hop le (tuan 01/10-07/10 trong ky thang 10). Lech khi
+                # ra ngoai, hoac ky con CHUA BAT DAU (#1874: "kỳ 25/10/2026" khi hom nay 21/10), hoac ky con da qua ma
+                # ngay sau nhan noi "chưa kết thúc".
+                if (a, b) in dung or (a, b) in khoang_nguon:
+                    continue
+                trong = any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon)
+                if not trong or a > today:
                     _them_lech(x, "nhan_ky")
+                elif b < today and _KY_MO_CAU.search(gap[x["e"]:x["e"] + 25]):
+                    _them_lech(x, "ky_mo_sai")
                 continue
             if any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon):
                 continue

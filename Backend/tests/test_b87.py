@@ -77,8 +77,17 @@ DUNG = [
     ("en as of today", "As of October 21, 2026 there were 8 defects this week.", TUAN),
     ("ko khoang ~", "기간: 2026-10-19 ~ 2026-10-25, 불량 8건", TUAN),
     ("ko 부터", "2026-10-19부터 2026-10-25까지 기간 불량 8건", TUAN),
+    ("ko khoang ~ roi 기간", "2026-10-19 ~ 2026-10-25 기간 불량 8건", TUAN),
     ("ko 이번 주", "이번 주 불량은 8건입니다 (기간 진행 중).", TUAN),
     ("vi thang dong", "Tháng 9/2026 (kỳ 01/09/2026 – 30/09/2026) có 8 lỗi.", THANG9),
+    # Quyet S1 21/10: nhan ky con nam trong ky da chay, da bat dau -> hop le
+    ("vi ky con mot ngay da qua", "Kỳ 19/10/2026 có 8 lỗi.", TUAN),
+    ("vi ky con tuan trong thang", "Kỳ 01/10/2026 – 07/10/2026: 5 lỗi; kỳ 08/10/2026 – 14/10/2026: 3 lỗi.",
+     [(date(2026, 10, 1), date(2026, 10, 31))]),
+    ("vi ky con dang mo chua ket thuc", "Kỳ 15/10/2026 – 21/10/2026, chưa kết thúc: 8 lỗi.",
+     [(date(2026, 10, 1), date(2026, 10, 31))]),
+    ("en sub-period", "Period 2026-10-08 to 2026-10-14: 3 defects.", [(date(2026, 10, 1), date(2026, 10, 31))]),
+    ("ko 하위 기간", "기간: 2026-10-08 ~ 2026-10-14, 불량 3건", [(date(2026, 10, 1), date(2026, 10, 31))]),
     ("khong nhan ky", "Có 8 lỗi trên MO01, nhiều nhất là AH00004.", TUAN),
     ("ngay co trong nguon", "PO giao ngày 30/10/2026 còn thiếu 8 cái.", TUAN),
     ("khoang co trong ghi chu", "Không nêu mốc nên lấy tháng này (01/10/2026 – 21/10/2026): 8 lỗi.", TUAN),
@@ -88,7 +97,12 @@ LECH = [
     # (ten, text, ky, loai mong doi co trong ket qua)
     ("#1874", CA_1874, TUAN, "nhan_ky"),
     ("vi ky thang thay vi tuan", "Kỳ tháng 10/2026: 8 lỗi.", TUAN, "nhan_ky"),
-    ("vi ky mot ngay le", "Kỳ 19/10/2026 có 8 lỗi.", TUAN, "nhan_ky"),
+    ("vi ky con chua bat dau", "Kỳ 23/10/2026 – 25/10/2026 có 8 lỗi.", TUAN, "nhan_ky"),
+    ("vi ky con ngoai thang", "Kỳ tháng 10 (tuần 29/09/2026 – 05/10/2026): 8 lỗi.",
+     [(date(2026, 10, 1), date(2026, 10, 21))], "nhan_ky"),
+    ("vi ky con da qua noi chua ket thuc", "Kỳ 01/10/2026 – 07/10/2026, chưa kết thúc: 8 lỗi.",
+     [(date(2026, 10, 1), date(2026, 10, 31))], "ky_mo_sai"),
+    ("vi ca thang khi chay tuan", "Cả tháng 10/2026 có 8 lỗi.", TUAN, "ngoai_ky"),
     ("vi ky ngay khac", "Giai đoạn 22/10/2026 có 8 lỗi.", HOM_NAY_KY, "nhan_ky"),
     ("vi moc ngoai ky", "Tháng 9/2026 có 8 lỗi.", TUAN, "ngoai_ky"),
     ("vi hom qua khi chay hom nay", "Hôm qua có 8 lỗi.", HOM_NAY_KY, "ngoai_ky"),
@@ -126,7 +140,7 @@ def phan_a():
     check("A nhieu ky: hai nhan dung",
           _loai("Kỳ 19/10/2026 – 25/10/2026: 8 lỗi; kỳ 12/10/2026 – 18/10/2026: 5 lỗi.", hai) == [])
     check("A nhieu ky: ky thu ba lech",
-          _loai("Kỳ 19/10/2026 – 25/10/2026: 8 lỗi; kỳ 05/10/2026 – 11/10/2026: 5 lỗi.", hai) == ["nhan_ky"])
+          _loai("Kỳ 19/10/2026 – 25/10/2026: 8 lỗi; kỳ 28/09/2026 – 04/10/2026: 5 lỗi.", hai) == ["nhan_ky"])
     check("A nhieu ky: tuan truoc la mot ky da chay", _loai("Tuần trước có 5 lỗi, tuần này 8.", hai) == [])
     check("A ghi chu noi thang nay -> nhan thang 10 co nguon",
           kiem_so.kiem_ky("Kỳ tháng 10/2026: 8 lỗi.", TUAN, None, NGUON, today=HOM_NAY) == [])
