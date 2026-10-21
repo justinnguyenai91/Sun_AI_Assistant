@@ -325,7 +325,9 @@ _TU_NOI = r"rồi|roi|thì|thi|nên|nen|vậy|vay|và|va|nhưng|nhung|and|so|the
 _MENH_TACH_RE = re.compile(r"[,;]|(?=(?<![^\W\d_])(?:set|please|pls|hãy|giờ|now|đặt|nâng|hạ|" + _TU_NOI + r")(?![^\W\d_]))"
                            r"|(?<=으니)\s|(?<=니까)\s|(?<=지만)\s|(?<=는데)\s|(?<=고)\s|(?<=서)\s")
 # go khong dau ca cau, hai menh "dat <so>" noi bang tu noi: "dat" la ket qua hay lenh khong phan biet duoc -> khong luu
-_MO_HO_KHONG_DAU_RE = re.compile(r"(?<![a-z])da dat\b[^,;]*\d[^,;]*?(?<![a-z])(?:" + _TU_NOI + r")\s+dat\b[^,;]*\d")
+# Theo LOP: "da dat <so>" roi mot dong tu lenh khong dau (khong bi , ; ngan) la du, bat ke tu noi o giua; cua so gioi han (ReDoS)
+_LENH_KHONG_DAU = r"dat|chot|tang|giam|nang|ha|set|doi|chinh"
+_MO_HO_KHONG_DAU_RE = re.compile(r"(?<![a-z])da dat\b[^,;]{0,60}?\d[^,;]{0,60}?(?<![a-z])(?:" + _LENH_KHONG_DAU + r")\b[^,;]{0,60}\d")
 _SO_DON_VI_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%?")
 _SO_PCT_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 
