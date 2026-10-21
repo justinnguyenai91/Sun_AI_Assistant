@@ -1381,6 +1381,7 @@ ENV_SONG_SONG_THUAN = "SUN_RUN_ALL_JOBS"
 TUAN_TU = {
     "tests/test_b84b_v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b84b_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b87.py": "do thoi gian: A 20k ky tu < 2 s",
     "tests/test_b66_dem_muse_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c18v2_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_c25_tester.py": "do thoi gian: 100k muc < 1 s",
