@@ -55,22 +55,52 @@ async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
 
 def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
     dong: List[str] = []
-    for h in hoi_lai:
-        ma = str(h.get("ma_go") or h.get("ma") or "")[:40]
+    seen = set()
+    for h in (hoi_lai or []):
+        if not isinstance(h, dict):
+            continue
+        ma = str((h.get("ma_go") if h.get("ma_go") is not None else h.get("ma")) or "")[:40]
         ly = h.get("ly_do")
+        key = (ma, ly)
+        if key in seen:
+            continue
+        seen.add(key)
         if ly == "ghep_gach":
             dong.append(("“%s” trông như hai line viết liền bằng dấu gạch — bạn ghi từng line, cách nhau bằng “và” giúp mình."
                          % ma) if vi else
                         ("“%s” looks like two lines joined by a dash — please write each line, separated by “and”." % ma))
         elif ly == "nhieu_pk":
-            ids = ", ".join(str(i) for i in h.get("ids") or [])
-            dong.append(("Line “%s” ứng với nhiều mã nội bộ ở nhà máy %s (id %s) — bạn muốn id nào?" % (ma, nm, ids)) if vi else
-                        ("Line “%s” has several internal ids at factory %s (id %s) — which one do you mean?" % (ma, nm, ids)))
+            ids_raw = h.get("ids")
+            ids_list = list(ids_raw) if isinstance(ids_raw, (list, tuple)) else ([] if ids_raw is None else [ids_raw])
+            flat = []
+            for x in ids_list:
+                if isinstance(x, (list, tuple)):
+                    flat.extend(x)
+                else:
+                    flat.append(x)
+            seen_ids = set()
+            ids = []
+            for i in flat:
+                if i is None:
+                    continue
+                s = str(i).strip()
+                if not s or s in seen_ids:
+                    continue
+                seen_ids.add(s)
+                ids.append(s)
+            if len(ids) > 8:
+                m = len(ids) - 8
+                tail = ("và %d id khác" % m) if vi else ("and %d more" % m)
+                ids_str = ", ".join(ids[:8] + [tail])
+            else:
+                ids_str = ", ".join(ids)
+            dong.append(("Line “%s” ứng với nhiều mã nội bộ ở nhà máy %s (id %s) — bạn muốn id nào?" % (ma, nm, ids_str)) if vi else
+                        ("Line “%s” has several internal ids at factory %s (id %s) — which one do you mean?" % (ma, nm, ids_str)))
         else:
             dong.append(("Mình không tìm thấy line “%s” trong danh mục line của nhà máy %s — bạn kiểm lại mã giúp mình."
                          % (ma, nm)) if vi else
                         ("I could not find line “%s” in the line list of factory %s — please check the code." % (ma, nm)))
-    return "\n".join(dong)
+    return ten_goi_map.rut_gon_dong(dong, "vi" if vi else "en")
 
 
 async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: bool) -> Dict[str, Any]:
