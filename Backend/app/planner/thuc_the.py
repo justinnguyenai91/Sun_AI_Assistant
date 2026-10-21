@@ -1133,7 +1133,8 @@ def ten_loai(loai: str, vi: Any = True) -> str:
     """Nhan loai theo ngon ngu. vi: True/False (cu: vi / en) hoac chuoi locale ("vi", "en", "ko", "ko-KR")."""
     if isinstance(vi, str):
         lg = vi.strip().lower()
-        ngon = "ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en")
+        # B82: locale rong ("" / khoang trang) = mac dinh app "vi" (nhu ten_goi_map.nhan_loai); locale co gia tri khong doi
+        ngon = "vi" if not lg else ("ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en"))
     else:
         ngon = "vi" if vi else "en"
     k = _LOAI_VI_VE_KHOA.get(loai, loai) if isinstance(loai, str) else loai

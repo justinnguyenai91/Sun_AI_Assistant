@@ -47,7 +47,9 @@ E = lambda st, d="x": MesAuthError("/work-calendar/search", d, status=st)  # noq
 # 1. nhãn: biên status, chuỗi, khoảng trắng, bool, float, lỗi cấu hình 601, ngày rác / nhà máy rỗng
 for ten, loi, ky in (("' 601 '", E(" 601 "), "token"), ("402", E(402), "quyen"), ("404 chuoi", E("404"), "quyen"),
                      ("True", E(True), "quyen"), ("0", E(0), "quyen"), ("500 chuoi", E("500"), "quyen"),
-                     ("601+featureCode", E(601, "missing feature_code"), "token"),
+                     # B82 (S1 21/10): 601 do FeatureCode/cau hinh Sun (la_loi_cau_hinh) KHONG phai token het han ->
+                     # "mes" (ghi chu "MES loi"); truoc B82 la "token" -> ghi chu "phien dang nhap het han" sai ly do
+                     ("601+featureCode", E(601, "missing feature_code"), "mes"),
                      ("TokenHong subclass-kieu", TokenHong("het han"), "token"),
                      ("TimeoutError", TimeoutError("t"), "mes"), ("OSError", OSError("x"), "mes"),
                      ("KeyError", KeyError("k"), "mes")):
