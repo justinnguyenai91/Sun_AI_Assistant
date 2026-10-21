@@ -233,6 +233,50 @@ check("H7 manh cuoi cua so dai ('0153' trong '50153') -> bo", dt([{"nguyen_van":
 check("H8 lo toan so trong cum so lien dau cach ('50 153' -> '153 00' khong tron cum) -> bo",
       dt([{"nguyen_van": "15300", "loai": "lo"}], "lô 15300.5") == [])
 
+# ================================================================ S. BAI 40 SUA (tester e9da1e9)
+# 1. ca: loai ca dung voi cach noi
+check("S1 'ca 2' (khong noi 12h) gan ca_2_12h -> bo", pv("ca", "ca_2_12h", "ca 2", C) is None)
+check("S2 'ca 2 12h' gan ca_2 (8h) -> bo", pv("ca", "ca_2", "ca 2 12h", "sản lượng ca 2 12h hôm qua") is None)
+check("S3 'ca đêm' gan tang_ca / ca_ngay -> bo", pv("ca", "tang_ca", "ca đêm", "sản lượng ca đêm hôm qua") is None
+      and pv("ca", "ca_ngay", "ca đêm", "sản lượng ca đêm hôm qua") is None)
+check("S4 nguyen_van khong co chu ca ('line 3') gan ca_3 -> bo", pv("ca", "ca_3", "line 3", "sản lượng ca 2 line 3") is None)
+check("S5 'shift 1 12h' -> ca_1_12h giu", pv("ca", "ca_1_12h", "shift 1 12h", "output shift 1 12h yesterday") is not None)
+# 2. sap_xep: cum chi huong dung chieu
+check("S6 giam + 'line' (khong chi huong) -> bo", sx({"chieu": "giam", "nguyen_van": "line"}, "5 line sản lượng") is None)
+check("S7 tang + 'cao nhất' (nguoc huong) -> bo", sx({"chieu": "tang", "nguyen_van": "cao nhất"}, "3 line cao nhất") is None)
+check("S8 giam + 'top cao nhất' giu; 'top thấp nhất' (hai chieu) -> bo",
+      sx({"chieu": "giam", "nguyen_van": "top 3 cao nhất"}, "top 3 cao nhất tháng 9") is not None
+      and sx({"chieu": "giam", "nguyen_van": "top 3 thấp nhất"}, "top 3 thấp nhất tháng 9") is None)
+check("S9 '가장 높은' (ko) -> giam giu", sx({"chieu": "giam", "nguyen_van": "가장 높은"}, "가장 높은 라인 3개") is not None)
+# 3. cua_toi
+check("S10 'to' (en, cau khong dau) khong la 'tớ'", dt([{"nguyen_van": "to CAS01", "loai": "cua_toi"}],
+                                                    "send report to CAS01") == [])
+check("S11 'Minh' trong cau co dau khong la 'mình'", dt([{"nguyen_van": "của anh Minh", "loai": "cua_toi"}],
+                                                       "báo cáo line của anh Minh") == [])
+check("S12 cau khong dau 'line cua minh' -> giu", len(dt([{"nguyen_van": "line cua minh", "loai": "cua_toi"}],
+                                                          "line cua minh hom qua")) == 1)
+# 4. lenh_nguong: dung mot cum so
+def gtn(cau, n):
+    r = ln({"che_do": "ra_lenh", "nguyen_van": cau, "nguong": [{"nguyen_van": n}]}, cau)
+    return [x.get("gia_tri") for x in (r.get("lenh_nguong") or {}).get("nguong") or []]
+
+
+check("S13 'line 2 OEE dưới 80%' -> 80", gtn("báo khi line 2 OEE dưới 80%", "line 2 OEE dưới 80%") == [80.0],
+      gtn("báo khi line 2 OEE dưới 80%", "line 2 OEE dưới 80%"))
+check("S14 '80 90' -> bo", gtn("báo khi OEE dưới 80 90", "80 90") == [], gtn("báo khi OEE dưới 80 90", "80 90"))
+check("S14b hai cum deu sau tu so sanh ('dưới 80 hoặc dưới 90') -> bo",
+      gtn("báo khi dưới 80 hoặc dưới 90", "dưới 80 hoặc dưới 90") == [])
+check("S15 '1,500' mo ho -> bo; '1 500' -> 1500", gtn("báo khi dưới 1,500 cái", "1,500") == []
+      and gtn("báo khi dưới 1 500 cái", "1 500") == [1500.0])
+check("S16 ko '80% 미만' (tu so sanh sau) -> 80", gtn("라인 2 OEE 80% 미만이면 알려줘", "라인 2 OEE 80% 미만") == [80.0],
+      gtn("라인 2 OEE 80% 미만이면 알려줘", "라인 2 OEE 80% 미만"))
+# 5. ma toan so: gach la ranh, ngay khong la ma
+check("S17 manh '24100' cua '24100-00012' -> bo; ca ma giu",
+      dt([{"nguyen_van": "24100", "loai": "lo"}], "lô 24100-00012") == []
+      and len(dt([{"nguyen_van": "24100-00012", "loai": "lo"}], "lô 24100-00012")) == 1)
+check("S18 manh '12345' cua '12345-A' -> bo", dt([{"nguyen_van": "12345", "loai": "lo"}], "lô 12345-A") == [])
+check("S19 'lô ngày 2024-10-21' -> bo", dt([{"nguyen_van": "2024-10-21", "loai": "lo"}], "lô ngày 2024-10-21") == [])
+
 # ================================================================ I. co tat = goc (tung byte) / co bat = prompt moi
 CAU_SO = ["sản lượng ca 2 hôm qua line CAS01", "3 line thấp nhất tháng 9", "tôi phụ trách line CAS01",
           "báo khi OEE dưới 80%", "PO đang chạy hôm qua", "tồn trên line tháng 9", "truy vết lô 2410150001"]
@@ -311,8 +355,22 @@ if not DOT_BIEN_CON:
     H, T = "app/planner/hieu_cau.py", "app/planner/tool_selector.py"
     DOT_BIEN = {
         "ca: bo kiem so ca": (H, "        if nv and not _so_khop(g, nv, muc.get(\"gia_tri\")):\n            continue\n", ""),
-        "lo: bo ranh cum so": (H, "    return re.search(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan) is not None",
-                               "    return True"),
+        "lo: bo ranh cum so": (H, "    for m in re.finditer(r\"(?<![\\w.,])\" + re.escape(nv) + r\"(?!\\w|[.,]\\d)\", cau_chuan):",
+                               "    for m in re.finditer(re.escape(nv), cau_chuan):"),
+        # BAI 40 SUA
+        "lo: gach khong la ranh": (H, 'if cau_chuan[m.start() - 1:m.start()] != "-" and cau_chuan[m.end():m.end() + 1] != "-":',
+                                   "if True:"),
+        "lo: nhan ngay ISO": (H, "            return not _la_ngay(nv)", "            return True"),
+        "ca: bo _ca_khop": (H, '        if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):', "        if False:"),
+        "ca: bo dieu kien 12h": (H, '    return g.endswith("_12h") == noi_12h', "    return True"),
+        "sap_xep: bo kiem huong": (H, '    if nv and not _dung_huong(c, nv, _khung_ontology().get("sap_xep_tu")):',
+                                   "    if False:"),
+        "sap_xep: bo kiem chieu nguoc": (H, "    return not any(_co_cum(p, n) for k in tu if k != c for p in _chuoi_list(tu.get(k)))",
+                                         "    return True"),
+        "nguong: ghep moi cum (khong can mot cum)": (H, '    return cum[0].group(1) if len(cum) == 1 else ""',
+                                                      '    return cum[0].group(1) if cum else ""'),
+        "nguong: '1,500' khong mo ho": (H, '_SO_MO_HO = re.compile(r"\\d{1,3}[.,]\\d{3}")',
+                                        '_SO_MO_HO = re.compile(r"\\d{1,3}\\.\\d{3}")'),
         "lo: bo so_toi_thieu": (H, "sum(c.isdigit() for c in nv) < toi_thieu", "False"),
         "lo: moi loai nhan toan so": (H, "if not isinstance(cfg, dict) or loai not in _chuoi_list(cfg.get(\"loai\")):",
                                       "if not isinstance(cfg, dict):"),
@@ -320,8 +378,12 @@ if not DOT_BIEN_CON:
                                "so = _cs.so(x.get(\"gia_tri\")) if isinstance(x, dict) else None"),
         "nguong: doan 1.500": (H, "if t and not _SO_MO_HO.fullmatch(t) else None", "if t else None"),
         "sap_xep: khong can nguyen_van": (H, "if c not in _chuoi_list(danh_muc) or not nv:", "if c not in _chuoi_list(danh_muc):"),
-        "cua_toi: bo kiem tu xung ho": (H, "        if loai == \"cua_toi\" and not _co_tu_toi(nv, toi or []):\n            continue\n", ""),
-        "cua_toi: so ca ban bo dau cua nguyen_van": (H, "_khop_ranh_tu2(_bo_dau(t), c))", "_khop_ranh_tu2(_bo_dau(t), _bo_dau(c)))"),
+        "cua_toi: bo kiem tu xung ho": (H, "        if loai == \"cua_toi\" and not _co_tu_toi(nv, toi or [], cau_chuan != cau_bo_dau):\n            continue\n", ""),
+        # (BAI 40 SUA: bo dot bien "so ca ban bo dau cua nguyen_van" — gio chi so ban bo dau khi cau KHONG dau, nen
+        # nguyen_van = ban bo dau cua no: dot bien tuong duong)
+        # BAI 40 SUA
+        "cua_toi: cau co dau van so ban bo dau": (H, "if not cau_co_dau and b != t", "if b != t"),
+        "cua_toi: nhan ban bo dau 2 ky tu": (H, "and len(b) > 2 and", "and"),
         "kiem_yeu_cau nhan khai_bao": (H, 'KIND = ("data", "about_result", "gop_y", "chat")',
                                        'KIND = ("data", "about_result", "gop_y", "chat", "khai_bao", "lenh_nguong")'),
         "loai_cau_them khong doc ontology": (H, " and lc in _chuoi_list(dm.get(\"loai_cau_them\"))", ""),
