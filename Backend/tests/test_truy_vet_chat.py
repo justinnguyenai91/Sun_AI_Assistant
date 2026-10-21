@@ -600,7 +600,7 @@ def chat_part():
     try:
         code, body = ask("truy vết nhãn SP1")
         check("DW tat: duong cu, 0 SQL kho", src(body) == "truy_vet_ve_duong_cu" and not Kho.calls
-              and "kho đang tắt" in text_of(body))
+              and "Không đọc được kho" in text_of(body) and Dem.groq == 0)  # B10b-2d: cau co dinh, 0 LLM
     finally:
         os.environ["DW_READ_ENABLED"] = "true"
     # Kho loi giua chung

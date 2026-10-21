@@ -3579,6 +3579,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_tv = await _tvs.chay(_plan_tv)
             except _tvs.TruyVetVeDuongCu as e:
                 logger.info("[TruyVet] ve duong cu: %s", e.ly_do)
+                if e.ly_do in _tvs.LY_DO_KHO_HONG:
+                    # B10b-2d: cong kho hong -> cau co dinh, 0 LLM (khong co bang cu nao dung duoc cho truy vet)
+                    msg = _tvs.ghi_chu_kho_hong(locale)
+                    kiem_so.ghi_nguon(van_ban=msg)
+                    await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                    return JSONResponse(content={
+                        "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                        "intent": {"intent": "chat", "source": "truy_vet_ve_duong_cu"},
+                        "decision": {"mode": "chat", "viz": None, "target": None},
+                        "planner_result": {"data": [], "count": 0},
+                        "chat_text": msg,
+                        "session_id": session_id,
+                    })
                 return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="truy_vet_ve_duong_cu")
             except MesAuthError as e:
                 # B62d: truy vet chay NGOAI try cua planner.execute -> khong bat o day thi MesAuthError thanh 500

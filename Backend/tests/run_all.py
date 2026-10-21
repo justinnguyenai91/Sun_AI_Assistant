@@ -1066,6 +1066,9 @@ UNIT = [
      ["tests/test_truy_vet_tieu_de_muse.py"], ""),
     ("MUSE-C5 tester — so cũ/mới _truy_vet_tables + ca phá tiêu đề bảng nhãn VT",
      ["tests/test_truy_vet_tieu_de_muse_tester.py"], ""),
+    ("B10b-2d — truy vết: cổng kho hỏng (kho tắt / DwUnavailable / lỗi kết nối / snapshot / kết quả lạ) → câu cố định vi/en/ko, "
+     "0 lượt LLM, không số; tiêu đề bảng nhãn VT chỉ 'có thể đã dùng' cho cạnh suy qua PO; đột biến đỏ",
+     ["tests/test_b10b_2d.py"], ""),
     # <1 s, run gia mo phong tung cau SQL (khong DB / Groq / MES)
     ("B10b-3a — lan nghi phạm (thuần): đầu vào xấu trước SQL (nhà máy / po_ids / nhãn NBSP, zero-width / cụm / "
      "buoc-nhanh-tran biên), cụm lỗi luật core_35, hub chặn động + bi_cat, ranh nhánh N/N+1, vòng, trần, id trùng "
