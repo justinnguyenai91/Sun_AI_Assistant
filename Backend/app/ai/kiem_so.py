@@ -680,11 +680,11 @@ def _doc_moc(text: str, moc) -> Dict[Tuple[int, int], Tuple[Any, Any]]:
 def _cum_ky(text: str, today, moc_ky=None) -> List[Dict[str, Any]]:
     """Cum moc trong text, gop "A – B" / "A to B" / "A부터 B까지" thanh mot khoang.
 
-    moc_ky (ngay cuoi ky da chay, sau hom nay): ngay khong nam ("25/10", "10월 25일", "October 25") doc theo hom nay
-    roi vao NAM TRUOC (tester B87). Doc them mot lan voi moc moc_ky; cum nao hai lan doc CHI lech nam -> lay ban
+    moc_ky (ngay cuoi ky da chay, khac hom nay): ngay khong nam ("25/10", "10월 25일", "October 25") doc theo hom nay
+    roi lech NAM so voi ky (ky sau hom nay -> nam truoc; ky nam truoc -> nam nay; tester B87 v1, v2). Doc them mot lan voi moc moc_ky; cum nao hai lan doc CHI lech nam -> lay ban
     moc_ky. Cum tuong doi ("hôm qua", "tuần này") lech ngay chu khong chi lech nam -> giu ban hom nay."""
     doc = _doc_moc(text, today)
-    if moc_ky and moc_ky > today:
+    if moc_ky and moc_ky != today:
         for k, (a2, b2) in _doc_moc(text, moc_ky).items():
             a, b = doc.get(k, (None, None))
             if a and (a, b) != (a2, b2) and _chi_lech_nam(a, a2) and _chi_lech_nam(b, b2):

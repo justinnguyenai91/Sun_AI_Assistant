@@ -306,7 +306,7 @@ def phan_j():
 
 # ============================================================================ K. dot bien
 DOT_BIEN = [
-    ("kiem_so", "1 bo doc nam theo ky", "    if moc_ky and moc_ky > today:\n", "    if False:\n"),
+    ("kiem_so", "1 bo doc nam theo ky", "    if moc_ky and moc_ky != today:\n", "    if False:\n"),
     ("kiem_so", "2 nhan con trong ky bi coi la lech",
      "                trong = any(ra <= a and b <= rb for ra, rb in ds + khoang_nguon)\n",
      "                trong = False\n"),

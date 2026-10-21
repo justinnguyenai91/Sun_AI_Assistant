@@ -968,6 +968,9 @@ UNIT = [
     # tester S1t 96aec72: 138 ca + 9 dot bien (LLM gia, 0 Groq / MES / DB)
     ("B87 tester — nhãn kỳ con trong kỳ hợp lệ, ngày không năm theo năm kỳ, câu hỏi không cho qua, viết lại luôn kiểm kỳ",
      ["tests/test_b87_tester.py"], ""),
+    # tester S1t2 7d5060a: 214 ca + 8 dot bien — vat nam, bien, ky tuong lai, 2 ky, ngay khong nam khi ky nam truoc
+    ("B87 tester 2 — kỳ vắt năm/biên/tương lai một phần/so 2 kỳ, ngày không năm khi kỳ năm trước, viết lại vẫn lệch → câu mẫu",
+     ["tests/test_b87_tester2.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
