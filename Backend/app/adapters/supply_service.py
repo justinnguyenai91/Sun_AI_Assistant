@@ -628,7 +628,7 @@ class SupplyService:
         from app.planner.factory_registry import api_code, is_production
 
         # B10f: cung ham lam sach voi header -> token kiem quyen la token gui MES ("Bearer x" -> "x", rong -> khong)
-        token = auth_plan.token_tu_plan(plan, mes_token.clean) or ""  # B62x: mot cua lay token
+        token = auth_plan.token_tu_plan(plan) or ""  # B62x: mot cua lay token
         if not dw_reader.enabled() or not token or not is_production(factory):
             return None
         # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key
@@ -881,7 +881,7 @@ class SupplyService:
         # khong duoc AttributeError lam hong ca cau tra loi (B09c2b3)
         # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
         # dich vu
-        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        tok, hong = auth_plan.token_va_hong(plan)
         if hong:
             raise mes_token.TokenHong()
         _REQ_TOKEN.set(tok)

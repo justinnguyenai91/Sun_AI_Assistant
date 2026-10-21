@@ -320,7 +320,7 @@ class ViewsService:
         from app.adapters import auth_plan, mes_token
         # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
         # dich vu
-        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        tok, hong = auth_plan.token_va_hong(plan)
         if hong:
             raise mes_token.TokenHong()
         _sup._REQ_TOKEN.set(tok)

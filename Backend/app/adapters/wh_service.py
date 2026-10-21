@@ -387,7 +387,7 @@ class WhService:
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
         # dich vu
-        tok, hong = auth_plan.token_va_hong(plan, mes_token.clean)
+        tok, hong = auth_plan.token_va_hong(plan)
         if hong:
             raise mes_token.TokenHong()
         _REQ_TOKEN.set(tok)
