@@ -212,7 +212,8 @@ check("C lich MES loi -> 06:00, ghi khong lay duoc lich",
 check("C ham thuan None -> 06:00", D.moc_tu_sang(None, HOM_NAY, BAY_GIO)["gio_tu"] == "06:00")
 check("C ham thuan {'doan': []} -> 06:00 mac_dinh",
       D.moc_tu_sang({"doan": []}, HOM_NAY, BAY_GIO) == {"gio_tu": "06:00", "gio_den": "21:37", "nguon": "mac_dinh",
-                                                         "ten_ca": "", "chua_vao_ca": False})
+                                                         "ten_ca": "", "chua_vao_ca": False, "ngay": HOM_NAY,
+                                                         "rang_sang": False})
 
 # ---------------------------------------------------------------- D. truoc dau ca
 SANG_SOM = datetime(2026, 10, 21, 5, 30, tzinfo=VN)
@@ -318,12 +319,70 @@ for c in ("sản lượng line CA01 từ sáng tới giờ", "OEE máy EOLE 1 s�
           "since this morning how many defects on line CA01", "오늘 아침부터 지금까지 생산량"):
     check("E khong phai dem serial -> dem_serial_plan None: %s" % c, tool_selector.dem_serial_plan(c, {}) is None)
 
+# ---------------------------------------------------------------- G. ngay LICH (khong cua so ngay SX 06:00) — tai hien
+from app.ai import lich_ca  # noqa: E402
+
+# G1 ca 1 bat dau 05:00 VN (truoc 06:00): doan_tu_api bo doan nay (cua so ngay SX) -> dau_ca_ngay_lich phai giu
+L05 = [seg("CA01", "D001001", "SHIFT 1", "05:00", "13:00"), seg("CA01", "D001002", "SHIFT 2", "13:00", "21:00"),
+       seg("CA01", "D001003", "SHIFT 3", "21:00", "05:00")]
+l05 = lich_ca.doan_tu_api(L05, HOM_NAY)
+check("G1 doan_tu_api giu hanh vi cu: 'doan' khong co SHIFT 1 05:00 (cua so ngay SX)",
+      [x["ten_ca"] for x in l05["doan"]] == ["SHIFT 2", "SHIFT 3"], [x["ten_ca"] for x in l05["doan"]])
+check("G1 dau_ca_ngay_lich co SHIFT 1 05:00",
+      sorted((x["ten_ca"], x["bat_dau"].astimezone(VN).strftime("%H:%M")) for x in l05["dau_ca_ngay_lich"])
+      == [("SHIFT 1", "05:00"), ("SHIFT 2", "13:00"), ("SHIFT 3", "21:00")], l05["dau_ca_ngay_lich"])
+m = D.moc_tu_sang(l05, HOM_NAY, datetime(2026, 10, 21, 10, 0, tzinfo=VN))
+check("G1 moc_tu_sang -> 05:00 SHIFT 1, khong 'chua vao ca'", (m["gio_tu"], m["ten_ca"], m["chua_vao_ca"])
+      == ("05:00", "SHIFT 1", False), m)
+e = Env(L05, now=datetime(2026, 10, 21, 5, 30, tzinfo=VN))
+r = e.run(CAU)
+check("G1 05:30 (da vao ca 05:00) -> khung 05:00-05:30, so = 0 (05:59 chua toi)",
+      r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("05:00", "05:30"), r.get("chat_text"))
+check("G1 05:30 cau ghi ro ngay lich", "Hôm nay tính theo ngày lịch 21/10/2026" in r["chat_text"], r["chat_text"])
+r = Env(LICH_8H, now=datetime(2026, 10, 21, 2, 0, tzinfo=VN)).run(CAU, locale="en")
+check("G1 02:00, ca 08:00 -> chua vao ca + ghi ngay lich (EN)", isinstance(r.get("loi"), D.KhongThay)
+      and "calendar day 21/10/2026" in r["chat_text"], r["chat_text"])
+r = Env(LICH_8H).run(CAU)
+check("G1 21:37 khong ghi ngay lich (chi 00:00-05:59)", "ngày lịch" not in r["chat_text"], r["chat_text"])
+
+# G2 loi du lieu that (snapshot TMS 09/2026, workDate 09-09 SHIFT 2): doan SAU 00:00 cua ca dem co ngay lui mot ngay
+# -> startDateTime doc thang = 02:30 VN HOM NAY, som hon ca 1 06:00. Phai bo (doan noi tiep), giu 06:00.
+def seg_tho(line, ca_ma, ten, a_utc, b_utc, wd=HOM_NAY):
+    return {"workDate": wd.isoformat(), "state": "RUNNING",
+            "process": {"code": "P-" + line, "finalYn": "Y", "line": {"code": line}},
+            "shift": {"code": ca_ma, "name": ten}, "startDateTime": a_utc, "endDateTime": b_utc,
+            "startTime": a_utc[11:19], "endTime": b_utc[11:19], "workTime": 0}
+
+
+DEM_LOI = [seg_tho("CA01", "D001001", "SHIFT 1", "2026-10-20T23:00:00Z", "2026-10-21T03:30:00Z"),
+           seg_tho("CA01", "D001001", "SHIFT 1", "2026-10-21T03:30:00Z", "2026-10-21T11:00:00Z"),
+           seg_tho("CA01", "D001002", "SHIFT 2", "2026-10-21T11:00:00Z", "2026-10-21T15:30:00Z"),
+           seg_tho("CA01", "D001002", "SHIFT 2", "2026-10-21T15:30:00Z", "2026-10-20T19:30:00Z"),   # ngay lui
+           seg_tho("CA01", "D001002", "SHIFT 2", "2026-10-20T19:30:00Z", "2026-10-20T23:00:00Z")]   # = 02:30 VN 21/10
+ld = lich_ca.dau_ca_ngay_lich(DEM_LOI, HOM_NAY)
+check("G2 chi giu doan MO DAU ca: SHIFT 1 06:00, SHIFT 2 18:00",
+      sorted((x["ten_ca"], x["bat_dau"].astimezone(VN).strftime("%H:%M")) for x in ld["ca"])
+      == [("SHIFT 1", "06:00"), ("SHIFT 2", "18:00")], (ld["ca"], ld["ghi_chu"]))
+e = Env(DEM_LOI)
+r = e.run(CAU)
+check("G2 dich vu -> 06:00 (khong 02:30)", r.get("rows") and r["rows"][0]["gio_tu"] == "06:00"
+      and "đầu ca đầu tiên hôm nay — SHIFT 1" in r["chat_text"], r.get("chat_text"))
+VONG = [seg_tho("CA01", "D001001", "SHIFT 1", "2026-10-20T23:00:00Z", "2026-10-21T11:00:00Z"),
+        seg_tho("CA01", "D001001", "SHIFT 1", "2026-10-21T11:00:00Z", "2026-10-21T23:00:00Z")]
+ld = lich_ca.dau_ca_ngay_lich(VONG, HOM_NAY)
+check("G2 ca khong co doan mo dau (vong 24 h) -> bo, ghi chu, khong doan", not ld["ca"] and any("mở đầu" in g for g in ld["ghi_chu"]),
+      ld)
+
+
 # ---------------------------------------------------------------- F. dot bien trong mkdtemp
 F = "app/adapters/dem_serial_service.py"
 DOT_BIEN = [
     ("bo_fallback_0600", [("    else:\n        gio_tu, nguon, ten = GIO_SANG_MAC_DINH,",
                            "    else:\n        raise _hoi_khung()\n        gio_tu, nguon, ten = GIO_SANG_MAC_DINH,")]),
     ("ca_muon_nhat", [("v, ten = min(ung, key=lambda z: z[0])", "v, ten = max(ung, key=lambda z: z[0])")]),
+    ("bo_loc_doan_noi_tiep", [("x[1] not in ket}", "True}")], "app/ai/lich_ca.py"),
+    ("dung_doan_ngay_sx", [('    if isinstance(lich, dict) and isinstance(lich.get("dau_ca_ngay_lich"), list):',
+                            '    if False:')]),
     ("moc_0000", [('GIO_SANG_MAC_DINH = "06:00"', 'GIO_SANG_MAC_DINH = "00:00"'),
                   ('gio_tu, nguon = v.strftime("%H:%M"), "lich"', 'gio_tu, nguon = "00:00", "lich"')]),
 ]
@@ -332,11 +391,11 @@ DOT_BIEN = [
 def phan_f():
     tmp = tempfile.mkdtemp(prefix="b99_dotbien_")
     try:
-        for ten, sua in DOT_BIEN:
+        for ten, sua, *tep in DOT_BIEN:
             d = os.path.join(tmp, ten)
             shutil.copytree(BACKEND_GOC, d, ignore=shutil.ignore_patterns("tests", "__pycache__", "*.pyc", "docs",
                                                                           ".env*", "groq_keys.txt"))
-            p = os.path.join(d, F)
+            p = os.path.join(d, tep[0] if tep else F)
             with open(p, encoding="utf-8") as fh:
                 src = fh.read()
             ok = True

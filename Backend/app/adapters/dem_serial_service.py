@@ -213,6 +213,12 @@ def co_khung_giai_san(args: Any) -> bool:
     return bool(a.get("bat_dau")) and not (a.get("gio_tu") or a.get("gio_den"))
 
 
+def _hoi_nhieu_ngay() -> HoiLai:
+    return HoiLai("Mình chỉ đếm trong một ngày. Bạn chọn một ngày và khung giờ nhé.",
+                  "I can only count within a single day. Please pick one day and a time window.",
+                  "하루 안에서만 집계할 수 있습니다. 날짜 하나와 시간대를 알려 주세요.", "khung_nhieu_ngay")
+
+
 def _hoi_khung_hong(v: Any) -> HoiLai:
     x = str(v)[:40]
     return HoiLai("Mình không đọc được mốc thời gian *%s*. Bạn cho lại khung giờ, ví dụ *từ 19h04 đến 20h04* nhé." % x,
@@ -222,9 +228,15 @@ def _hoi_khung_hong(v: Any) -> HoiLai:
 
 def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     """Ham thuan. lich = ket qua lich_ca.doan_tu_api (hoac None / {"_loi": ...}). Tra {gio_tu 'HH:MM', gio_den 'HH:MM',
-    nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca}. Ca dau tien = doan co gio bat dau (gio VN) SOM NHAT
-    trong NGAY LICH `ngay`; khong co doan nao -> 06:00. chua_vao_ca = bay gio chua qua moc dau (khong co khung de dem)."""
-    doan = lich.get("doan") if isinstance(lich, dict) else None
+    nguon 'lich' | 'mac_dinh' | 'loi_lich', ten_ca, chua_vao_ca, ngay, rang_sang}. Ca dau tien = ca co gio bat dau
+    (gio VN) SOM NHAT trong NGAY LICH `ngay`; khong co ca nao -> 06:00. chua_vao_ca = bay gio chua qua moc dau.
+    Nguon ca: khoa "dau_ca_ngay_lich" (lich_ca.dau_ca_ngay_lich — theo ngay LICH, khong cat cua so ngay SX 06:00, nen
+    ca 1 bat dau 05:00 van giu); khong co khoa do (dict tu dung tay) -> "doan". rang_sang = bay gio 00:00-05:59: van
+    la ngay lich hom nay (S1 chot), cau khung ghi ro."""
+    if isinstance(lich, dict) and isinstance(lich.get("dau_ca_ngay_lich"), list):
+        doan = lich.get("dau_ca_ngay_lich")
+    else:
+        doan = lich.get("doan") if isinstance(lich, dict) else None
     loi = isinstance(lich, dict) and bool(lich.get("_loi"))
     ung = []
     for x in doan if isinstance(doan, list) else []:
@@ -241,11 +253,26 @@ def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     bg = bay_gio.astimezone(VN)
     gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
     return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": ten,
-            "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu}
+            "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu,
+            "ngay": ngay, "rang_sang": bg.date() == ngay and bg.hour < MOC_NGAY_SX_GIO}
+
+
+def _ghi_ngay_lich(m: Dict[str, Any], locale: Any) -> str:
+    """00:00-05:59: noi ro "hom nay" la ngay LICH (khong lui ve ngay SX hom truoc)."""
+    if not m.get("rang_sang") or not isinstance(m.get("ngay"), date):
+        return ""
+    d = m["ngay"].strftime("%d/%m/%Y")
+    return _ngon(locale, " Hôm nay tính theo ngày lịch %s (00:00–05:59 không lùi về hôm trước)." % d,
+                 " Today means calendar day %s (00:00–05:59 is not counted as the previous day)." % d,
+                 " 오늘은 달력 날짜 %s 기준입니다(00:00–05:59도 전날로 보지 않음)." % d)
 
 
 def mo_ta_khung_sang(m: Dict[str, Any], locale: Any = "vi") -> str:
-    """Cau noi ro khung da dung, theo ngon ngu nguoi hoi."""
+    """Cau noi ro khung da dung, theo ngon ngu nguoi hoi (+ ghi ngay lich khi 00:00-05:59)."""
+    return _mo_ta_khung(m, locale) + _ghi_ngay_lich(m, locale)
+
+
+def _mo_ta_khung(m: Dict[str, Any], locale: Any) -> str:
     ten = m.get("ten_ca") or ""
     if m.get("nguon") == "lich":
         return _ngon(locale,
@@ -271,12 +298,16 @@ def chua_vao_ca(m: Dict[str, Any]) -> KhongThay:
     nguon_vi = "đầu ca đầu tiên theo lịch MES" if m.get("nguon") == "lich" else "mốc mặc định"
     nguon_en = "start of the first shift per the MES calendar" if m.get("nguon") == "lich" else "default start"
     nguon_ko = "MES 근무 달력의 첫 교대 시작" if m.get("nguon") == "lich" else "기본 시작 시각"
-    return KhongThay("Bây giờ mới %s, chưa vào ca hôm nay (%s là %s) nên chưa có số serial để đếm." % (
+    e = KhongThay("Bây giờ mới %s, chưa vào ca hôm nay (%s là %s) nên chưa có số serial để đếm." % (
                          m["gio_den"], nguon_vi, m["gio_tu"]),
                      "It is only %s; today's shift has not started yet (%s is %s), so there are no serials to count." % (
                          m["gio_den"], nguon_en, m["gio_tu"]),
                      "지금은 %s로 아직 오늘 교대가 시작되지 않았습니다(%s: %s). 집계할 시리얼이 없습니다." % (
                          m["gio_den"], nguon_ko, m["gio_tu"]), "chua_vao_ca")
+    e.vi += _ghi_ngay_lich(m, "vi")
+    e.en += _ghi_ngay_lich(m, "en")
+    e.ko += _ghi_ngay_lich(m, "ko")
+    return e
 
 
 def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
@@ -598,6 +629,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 raise _hoi_khung_hong(kt)
         if str(bd).strip().lower() == BAT_DAU_DAU_CA:
             ngay = bay_gio.astimezone(VN).date()
+            # ket_thuc ISO khac ngay hom nay -> hoi lai TRUOC luot /work-calendar/search (khong ton luot MES)
+            if ngay != t_den.date():
+                raise _hoi_nhieu_ngay()
             try:
                 lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
             except Exception as e:  # noqa: BLE001 — lich la phan phu: loi -> 06:00 kem ghi ro
@@ -614,9 +648,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 raise _hoi_khung_hong(bd)
             ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
         if t_den.date() != ngay:
-            raise HoiLai("Mình chỉ đếm trong một ngày. Bạn chọn một ngày và khung giờ nhé.",
-                         "I can only count within a single day. Please pick one day and a time window.",
-                         "하루 안에서만 집계할 수 있습니다. 날짜 하나와 시간대를 알려 주세요.", "khung_nhieu_ngay")
+            raise _hoi_nhieu_ngay()
         gio_den = t_den.strftime("%H:%M")
         if khung_sang:
             khung_sang["gio_den"] = gio_den
