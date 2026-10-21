@@ -1406,8 +1406,6 @@ TUAN_TU = {
     "tests/test_b76_tester.py": "do thoi gian: ReDoS 5 chuoi ~50k < 20 s",
     "tests/test_b65_8_l2.py": "do thoi gian: ReDoS < 2 s",
     "tests/test_b65_8b.py": "do thoi gian: ReDoS find/hieu < 1 s",
-    "tests/test_b65_8b_b.py": "do thoi gian: ReDoS < 1 s",
-    "tests/test_b65_8b_b_tester.py": "do thoi gian: ReDoS < 3 s",
     "tests/test_b65_8c_tester.py": "do thoi gian: ReDoS < 0,5 s",
     "tests/test_b65_8d.py": "do thoi gian: find khong cham < 1 s",
     "tests/test_b65_8e_tester.py": "do thoi gian: ReDoS < 1 s",
