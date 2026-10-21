@@ -629,7 +629,7 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
     if KET_QUA_500:
         print("GHI CHU (NEN, khong do B93): ma HTTP van ra 5xx y het 02cfdfa o: %s" % ", ".join(sorted(KET_QUA_500)))
-    print("%s: %d/%d kiem dat" % ("DAT" if fails == 0 else "HONG", total - fails, total))
+    print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     sys.exit(1 if fails else 0)
 
 
