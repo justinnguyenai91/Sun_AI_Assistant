@@ -85,7 +85,16 @@ def _load_moi():
     _CACHE.update(stamp=stamp, noi=noi, ngay_buoi=nb)
     return _CACHE
 
+_MAU_GIO_CACHE = {"stamp": None, "out": []}
+
 def _mau_gio_le():
+    try:
+        st = _CONFIG.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return []
+    if _MAU_GIO_CACHE["stamp"] == stamp:
+        return _MAU_GIO_CACHE["out"]
     try:
         doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
     except OSError:
@@ -98,6 +107,8 @@ def _mau_gio_le():
                 out.append((lang, re.compile(_thay(str(p), macros), re.IGNORECASE)))
             except re.error:
                 pass
+    _MAU_GIO_CACHE["stamp"] = stamp
+    _MAU_GIO_CACHE["out"] = out
     return out
 
 _RE_AP = re.compile(r"^\s*(오전|오후)\s*(.*)$")
@@ -248,7 +259,7 @@ def _ap_dung(gio, phut, base, ap="", b_trong=""):
             co = (ap or "").lower().replace(".", "")[:1] or {"오후": "p", "오전": "a"}.get(b_trong or "", "")
             if co == "a":
                 return None
-            return (gio, phut)
+            return (gio + 12 if 1 <= gio <= 11 else gio, phut)
         if base == "pm":
             return None if not 1 <= gio <= 12 else te._theo_buoi((gio, phut), "p")
         return te._theo_buoi((gio, phut), "p")
@@ -257,7 +268,7 @@ def _ap_dung(gio, phut, base, ap="", b_trong=""):
             co = (ap or "").lower().replace(".", "")[:1] or {"오후": "p", "오전": "a"}.get(b_trong or "", "")
             if co == "a":
                 return None
-            return (gio, phut)
+            return (gio + 12 if 1 <= gio <= 11 else gio, phut)
         return te._theo_buoi((gio, phut), "t")
     if base == "trua":
         if ap or b_trong:
@@ -416,8 +427,11 @@ def doc_khung_vat_ngay(cau, today=None, bay_gio=None):
         ngay2 = date(y2, m2, dd2)
     except (TypeError, ValueError):
         return _hoi(span, "thieu_ngay")
-    tu = datetime(ngay1.year, ngay1.month, ngay1.day, r1[0], r1[1], tzinfo=gio_vn.VN)
-    den = datetime(ngay2.year, ngay2.month, ngay2.day, r2[0], r2[1], tzinfo=gio_vn.VN)
+    try:
+        tu = datetime(ngay1.year, ngay1.month, ngay1.day, r1[0], r1[1], tzinfo=gio_vn.VN)
+        den = datetime(ngay2.year, ngay2.month, ngay2.day, r2[0], r2[1], tzinfo=gio_vn.VN)
+    except ValueError:
+        return _hoi(span, "khoang_khong_hop_le")
     if ngay1 == ngay2:
         return None
     if ngay2 != ngay1 + timedelta(days=1):
