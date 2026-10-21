@@ -639,12 +639,15 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                 _n_ok += 1
                 _lot += _v_lot
                 _ng += _v_ng
-            if not math.isfinite(_lot):
-                _lot = 0.0
-            if not math.isfinite(_ng):
-                _ng = 0.0
-            _tl = chi_so.ty_le(_ng, _lot) if _lot > 0 else None
-            if _tl is not None:
+            if not math.isfinite(_lot) or not math.isfinite(_ng):
+                _overflow = True
+            else:
+                _overflow = False
+            _tl = chi_so.ty_le(_ng, _lot) if (not _overflow and _lot > 0) else None
+            if _overflow:
+                _rate_vi = "chưa tính được (tổng vượt giới hạn số)"
+                _rate_en = "cannot compute (sum overflow)"
+            elif _tl is not None:
                 _rate_vi = f"{_tl:.3f}%"
                 _rate_en = f"{_tl:.3f}%"
             elif _n_ok == 0:
@@ -655,9 +658,14 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                 _rate_en = "not computable (total lot qty = 0)"
             _skip_vi = f" (bỏ {_n_skip} dòng thiếu/không đọc được SL lô hoặc NG)" if _n_skip > 0 else ""
             _skip_en = f" ({_n_skip} rows skipped: lot qty or NG missing/unreadable)" if _n_skip > 0 else ""
-            _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung {_rate_vi}" + _skip_vi)
-                          if is_vi else
-                          (f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate {_rate_en}" + _skip_en))
+            if _overflow:
+                _parts.append((f"tỷ lệ NG chung {_rate_vi}" + _skip_vi)
+                              if is_vi else
+                              (f"overall NG rate {_rate_en}" + _skip_en))
+            else:
+                _parts.append((f"tổng SL lô {_lot:,.0f}, tổng NG {_ng:,.0f}, tỷ lệ NG chung {_rate_vi}" + _skip_vi)
+                              if is_vi else
+                              (f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate {_rate_en}" + _skip_en))
         notes.append(("SỐ ĐẾM CHÍNH XÁC (dùng đúng các số này, không tự đếm lại): " if is_vi
                       else "EXACT COUNTS (use these, do not recount): ") + "; ".join(_parts) + ".")
         if "Biên bản" in cols:
