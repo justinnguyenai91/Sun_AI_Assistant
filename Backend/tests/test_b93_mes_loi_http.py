@@ -47,14 +47,20 @@ def chay_probe(backend, chon=None):
         return {"kq": {}, "log": ""}, r
 
 
+sys.path.insert(0, HERE)
+from _khung_chung import bo_khung, co_khung  # noqa: E402  B98+B101: dong khung moi, dung chung voi test_b93_tester
+
+
 def chuan(raw):
-    """Bo truong doi theo lan chay (session_id, request_id) truoc khi so voi ban cu."""
+    """Bo truong doi theo lan chay (session_id, request_id) va dong khung B98 truoc khi so voi ban cu."""
     try:
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
 
     def _bo(x):
+        if isinstance(x, str):
+            return bo_khung(x)
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):
@@ -108,6 +114,7 @@ check("log khong Traceback", "Traceback" not in log)
 
 # ---------------------------------------------------------------- 2. 401/403/601 + MES 200: y het ban goc
 chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok")]
+chon_ok = {c[0] for c in CA if c[3] == "ok"}
 tmp = tempfile.mkdtemp(prefix="b93_goc_")
 try:
     g = subprocess.run(["git", "-C", os.path.dirname(BACKEND), "archive", GOC, "Backend"], capture_output=True, timeout=120)
@@ -122,10 +129,15 @@ try:
         for ten in chon_cu:
             moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
             check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
-            check("%s: chat_text nhu %s" % (ten, GOC), moi.get("chat_text") == cu.get("chat_text"))
-            check("%s: body (bo session_id/request_id) nhu %s" % (ten, GOC),
+            # B98+B101 (co chu y): MES 200 co du lieu -> mo dau bang dong khung; bo khung roi so y het ban goc
+            if ten in chon_ok:
+                check("%s: co dong khung (B98)" % ten, co_khung(moi.get("chat_text")))
+            check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
+            check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
                   chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
-            check("%s: tin luu nhu %s" % (ten, GOC), moi.get("luu") == cu.get("luu"))
+            check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
+                  [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x
+                   for x in (moi.get("luu") or [])] == cu.get("luu"))
         # ban goc that su 500 o ca 599 (tai hien B93)
         out_599, _ = chay_probe(os.path.join(tmp, "Backend"), ["xuat_vi_h599_user"])
         check("ban %s: MES 599 -> 500 (tai hien loi)" % GOC,
