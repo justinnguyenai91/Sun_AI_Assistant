@@ -337,7 +337,7 @@ for nd_, ky_ in ((nd_l, KY_DONG), (N.nhan_dinh([dict(r) for r in LINE], "product
     check("C _tom_tat_du_phong %s: 3 dong, Σ/Σ 68.00%%, khong cong cot %%" % ky_[1],
           t.startswith("Đã lấy 3 dòng") and "Tỷ lệ đạt kế hoạch (Σ/Σ) = 68.00%" in t
           and "plan_attainment_percent" not in t and "defect_percent" not in t
-          and "totalActualQty = 1,020" in t, t)
+          and "Thực tế = 1,020" in t and "totalActualQty" not in t, t)  # B95: nhan cot, khong khoa tho
     if ky_ is KY_MO:
         check("C _tom_tat_du_phong ky mo: 'tính đến 10:15'", "tính đến 10:15" in t, t)
 t = appmod._tom_tat_du_phong([dict(r) for r in LINE], None, "en")

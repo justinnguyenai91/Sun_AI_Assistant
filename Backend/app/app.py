@@ -1971,7 +1971,9 @@ def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
                 if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)]
         tot = sum(v for v in vals if v is not None)  # sum (khong fsum): tran ra inf, fsum nem OverflowError
         if math.isfinite(tot):
-            bits.append(f"{c} = {tot:,.0f}")
+            # B95 (chat chu SP 21/10 #7546): nhan cot theo ngon ngu, khong in khoa tho totalPlanQty
+            from app.response_blocks import column_label as _nhan_cot
+            bits.append(f"{_nhan_cot(str(c), 'vi' if vi else 'en')} = {tot:,.0f}")
     from app.ai import nhan_dinh as _nd_mod
     ten = _nd_mod._TEN_VI if vi else _nd_mod._TEN_EN
     tong = nd.get("tong") if isinstance(nd, dict) and isinstance(nd.get("tong"), dict) else {}
