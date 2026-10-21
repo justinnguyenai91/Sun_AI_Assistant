@@ -209,7 +209,7 @@ def mutant_ns(cu, moi):
 
 m_c = mutant_ns("return any(m in s for m in MENU_CHUNG_MAU)", "return False")
 ok(m_c["menu_chung"](CA)[0] != ["b", "e"], "dot bien (c): bo luat dem menu_chung thi ca dung phai DO")
-m_d = mutant_ns('if ma in (1, 2, 3, 4) and loai == "du_lieu":', 'if loai == "du_lieu":')
+m_d = mutant_ns("if ma in (1, 2, 3, 4) and loai in LOAI_CHAY_CONG_CU:", "if loai in LOAI_CHAY_CONG_CU:")
 ok(m_d["tra_so_khi_khung_chua_chac"](CA) != ["a", "f"], "dot bien (d): bo dieu kien ma 1-4 thi ca dung phai DO")
 ok(H.khong_chay_cong_cu(CA[0], CA[0]["that"])[0] is False and H.khong_chay_cong_cu(CA[2], CA[2]["that"])[0],
    "khong_chay_cong_cu: ma 3 + du_lieu KHONG dat; ma 0 + du_lieu dat")

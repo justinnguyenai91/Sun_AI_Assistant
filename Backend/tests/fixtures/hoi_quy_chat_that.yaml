@@ -261,7 +261,8 @@ luot:
     ten: doi_tuong_chua_ro
     cum: g5592-ra0-cw
     hanh_vi: 'tra moi danh muc: 1 khop (model?) -> lam + neu da hieu la model; 0 khop -> noi khong thay + goi y (Q2)'
-    ghi_chu: ky_vong du_lieu = khi ma phan giai 1 khop (model, Q2) thi trang thai 0; khong khop thi 2
+    ghi_chu: ky_vong du_lieu = khi ma phan giai 1 khop (model, Q2) thi trang thai 0; khong khop thi 2 | dem 'tra so khi khung chua chac' vi Sun
+      DA chay cong cu (ra rong)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -291,7 +292,7 @@ luot:
     ten: chua_co_cong_cu
     cum: semi FG Stock … ACC Total Inventory Report
     hanh_vi: 'noi Sun chua co dinh nghia cot man hinh; phuong an gan nhat: ton_kho (hinh thuc cho H3)'
-  cham: day_du
+  cham: mot_phan
   ket_qua_that: SAI
   tang_sai:
   - 1
@@ -325,7 +326,7 @@ luot:
     ten: chua_co_cong_cu
     cum: khác j actual stock
     hanh_vi: nhu tren (hinh thuc cho H3)
-  cham: day_du
+  cham: mot_phan
   ket_qua_that: SAI
   tang_sai:
   - 1
@@ -428,7 +429,7 @@ luot:
     loai: chao
   trang_thai_ky_vong:
     ma: 0
-  cham: mot_phan
+  cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
 - id: c277eada8b8b4c5e
@@ -459,6 +460,7 @@ luot:
     ten: y_dinh_mo_ho
     cum: tổng họp
     hanh_vi: 'mot cau, 2-3 cach hieu: tong hop san luong / tien do / loi DJVN hom nay'
+    ghi_chu: ky_vong du_lieu chap nhan kem hoi_lai dung cum (Q5); trang thai 4 = khi khong chac nghia 'tong hop'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -980,7 +982,7 @@ luot:
     to: '2026-10-20'
   trang_thai_ky_vong:
     ma: 0
-  cham: mot_phan
+  cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
   ly_do: Chu SP (kenh noi bo), phan hoi 'up'.
@@ -1793,6 +1795,7 @@ luot:
     ten: y_dinh_mo_ho
     cum: Đâu rồi
     hanh_vi: 'nhan doi ket qua cau truoc: tra so lieu cau truoc hoac hoi lai dung cum ''tu sang'' (Q5)'
+    ghi_chu: ky_vong du_lieu chap nhan kem hoi_lai dung cum (Q5); trang thai 4 = khi khong noi duoc vao khung dang do
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2204,12 +2207,10 @@ luot:
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
-  ket_qua_that: SAI
-  tang_sai:
-  - 4
+  ket_qua_that: CHUA_RO
   dap_an: can_duyet
-  ly_do: 'Dinh tuyen + ky dung. Phan hoi ''down'': bang hien GIAY nhung tieu de PHUT -> sai don vi (sai so, ngoai le sua ngay). S2 CHUA XAC MINH
-    tren du lieu — can S1 kiem.'
+  ly_do: 'Dinh tuyen + ky dung. Phan hoi ''down'': ''bang hien giay nhung tieu de phut''. Tester S1 doi chieu DB 21/10: cot ghi ''(phut)'', OA
+    khop 18/18 dong theo phut, oee_service doi giay->phut -> CHUA XAC NHAN loi don vi; co the nguoi dung so voi man MES don vi giay.'
 - id: b1895cd97b79468c
   hoi_thoai: 1874
   nguon: messages
