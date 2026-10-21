@@ -1205,6 +1205,21 @@ UNIT = [
      ["tests/test_b83.py"], ""),
     ("Ngưỡng giả định: tester B83 (kể lại đầu/giữa/cuối, câu ghép, ReDoS)",
      ["tests/test_b83_tester.py"], ""),
+    # ~1 s, offline: B84 — "đạt" (con dau) la dong tu ket qua: "line 2 đạt target OEE 90%" khong la lenh dat nguong
+    ("Ngưỡng giả định: 'đạt / met / 달성' kể kết quả không phải lệnh đặt; câu đếm / lệnh rõ giữ nguyên (B84)",
+     ["tests/test_b84.py"], ""),
+    # ~1 s, offline: B84 tester — cau ghep "da dat 90, gio dat 95" khong luu 90, en/ko, HOA, ky tu vo hinh, ReDoS
+    ("B84 tester — câu kể kết quả không lưu số kết quả (ghép, en/ko, HOA, vô hình, ReDoS)",
+     ["tests/test_b84_tester.py"], ""),
+    # ~1 s, offline: B84 v2 tester — cau ghep ket qua + lenh (noi bang roi/thi/nen/va), ten rieng, ReDoS
+    ("B84 v2 tester — ghép kết quả + lệnh không lưu số kết quả; tên riêng kể lại",
+     ["tests/test_b84v2_tester.py"], ""),
+    # ~1 s, offline: B83 v2 tester — "anh bao dat ..." luu, "anh Bao chot ..." (ten rieng) khong luu, hoi quy B81/B83
+    ("B83 v2 tester — 'anh bảo đặt' lưu, 'anh Bảo chốt' (tên riêng) không lưu, hồi quy kể lại",
+     ["tests/test_b83v2_tester.py"], ""),
+    # ~1 s, offline: B84 s2 — cau ghep ket qua + lenh chi luu so sau lenh; "anh Bảo chốt" (ten rieng) khong luu
+    ("B84 s2 — câu ghép kết quả + lệnh chỉ lưu số lệnh; 'anh Bảo chốt' (tên riêng) không lưu",
+     ["tests/test_b84_s2.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
@@ -1297,6 +1312,10 @@ TUAN_TU = {
     "tests/test_b81v2_tester.py": "do thoi gian: ReDoS nguong giay",
     "tests/test_b83.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b83_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",

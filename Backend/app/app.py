@@ -1785,7 +1785,7 @@ _KE_LAI_DON_RE = re.compile(r"\b(?:don (?:la|rang)|tin don|loi don|(?:nguoi ta|h
 # Chi vai + ten co danh xung (khong BAT KY tu): "Ok chốt target 90%", "target đặt 90%" la loi cua chinh nguoi hoi.
 _KE_LAI_VI2_RE = re.compile(r"\b(?:" + _VAI_VI + r"|(?:anh|chi|ong|ba|co)\s+(?!(?:oi|hay|giup|nho|cu|lam|se|da|vui|muon|can|phai|thu|co|duoc|nen|tu|cung|van|dang|"
                             r"vua|moi|xin|lai|cho|ho|di|toi|minh|em|chi|dinh|tinh|gio|nay|ay|kia|thi|va|voi|de|ma|la|"
-                            r"luon|chac|hoi|nhe|nha|cu|that|qua)\b)[a-z]+)\s+(?:(?:da|vua|moi)\s+)?(?:chot|quyet|quyet dinh|chi thi|ra lenh|an dinh|dat)\b")
+                            r"luon|chac|hoi|nhe|nha|cu|that|qua|bao|noi|keu|yeu|dan|nhac|bieu|nghi|thay|tinh|ra|bat|kiem)\b)[a-z]+)\s+(?:(?:da|vua|moi)\s+)?(?:chot|quyet|quyet dinh|chi thi|ra lenh|an dinh|dat)\b")
 # en: "the boss / my manager / he set (the) OEE target ..." (qua khu, chu the ngoai)
 _KE_LAI_EN2_RE = re.compile(r"\b" + _CHU_EN_NGOAI + r"\s+(?:(?:has|had|already|just)\s+)*(?:set|decided|fixed|chose|picked)\b")
 # 래 (rut gon 라고 해) dung ngay sau danh tu / so: "목표 90%래", "90이래"; loai tu thuong ket thuc bang 래
@@ -1799,11 +1799,31 @@ def _lenh_dau_cau(cau: Any, c: str) -> bool:
     return bool(_LENH_DAU_VI_RE.match(raw) or _LENH_DAU_EN_RE.match(c))
 
 
+# B84 s2: "anh Bảo chốt target 90%" — "Bảo" VIET HOA sau danh xung = TEN rieng (khong phai dong tu "bao"), nhung _chuan bo dau +
+# chu hoa nen "Bảo" == "bảo" va VI2 phai loai "bao" khoi ten. Nhan ten tren chuoi GOC theo LOP (danh xung + tu ke viet hoa dang
+# "Xxx", khong gom "BẢO" ca hoa), roi coi nhu nguoi thu ba: "(da) chot / quyet / ra lenh / dat" ngay sau ten = nguoi khac dat.
+# Ten + dong tu ke + lenh ("anh Bảo bảo đặt ...") cung hinh thu voi "anh Nam nói đặt ..." (B81: LUU) nen KHONG xu o day.
+_TEN_DONG_TU_RE = re.compile(r"(?<![^\W\d_])(?:[Aa]nh|[Cc]hị|[Ee]m|[Ôô]ng|[Bb]à|[Cc]ô|[Bb]ạn)\s+(?:Bảo|Nói|Kêu|Dặn|Nhắc)(?![^\W\d_])")
+_SAU_TEN_RE = re.compile(r"\s*(?:(?:da|vua|moi)\s+)?(?:chot|quyet dinh|quyet|chi thi|ra lenh|an dinh|dat)\b")
+
+
+def _ten_rieng_ke_lai(cau: Any, chuan: Any) -> bool:
+    raw = unicodedata.normalize("NFKC", str(cau or "")[:400])
+    m = _TEN_DONG_TU_RE.search(raw)
+    if not m:
+        return False
+    sau = chuan(raw[m.end():])
+    m2 = _SAU_TEN_RE.match(sau)
+    return bool(m2) and _LENH_RE.search(sau[m2.end():]) is None
+
+
 def _la_loi_ke_lai(cau: Any, chuan: Any) -> bool:
     try:
         c = chuan(str(cau or "")[:400])
         if _lenh_dau_cau(cau, c):
             return False
+        if _ten_rieng_ke_lai(cau, chuan):
+            return True
         if _KE_LAI_KO2_RE.search(c):
             return _LENH_KO_RE.search(c) is None
         if _KE_LAI_PER_RE.search(c):
