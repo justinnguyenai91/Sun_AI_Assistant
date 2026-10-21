@@ -271,6 +271,8 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
     du_lieu = cau co ky / nha may rieng -> planner truy van moi; khong -> tra tren bang vua xem.
     """
     try:
+        if isinstance(cau, str) and _MO_HO_KHONG_DAU_RE.search(unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()):
+            return None  # B84 s3: ghep khong dau, "dat" mo ho -> khong chac thi khong luu
         ghep = _bo_menh_ket_qua(cau) if isinstance(cau, str) else None
         if ghep:
             cau = ghep  # B84 s2: cau ghep -> chi phan lenh, so ket qua khong bao gio luu (lenh da tach, khong xet "ket qua" nua)
@@ -297,7 +299,9 @@ def _xin_y_kien(cau: str) -> bool:
 # ("không đạt target OEE 95% có mấy line", "theo ngưỡng OEE 90% thì line nào đạt") — lop H53 / 7383, van la "dat".
 _DAT_KET_QUA_RE = re.compile(r"(?<![^\W\d_])(?<!tỷ lệ )(?<!tỉ lệ )(?<!ty le )đạt(?![^\W\d_])(?!\s*(?:được\s+)?(?:kế hoạch|kh)(?![^\W\d_]))"
                              # cung lop en / ko: "line 2 achieved / met / reached the OEE target 90%", "OEE 목표 90% 달성"
-                             r"|(?<![^\W\d_])(?:achieved|achieves|met|meets|reached|reaches|exceeded|exceeds|missed|hit|hits|surpassed|surpasses|beat|beats)(?![^\W\d_])|달성(?!률)")
+                             r"|(?<![^\W\d_])(?:achieved|achieves|met|meets|reached|reaches|exceeded|exceeds|missed|hit|hits|surpassed|surpasses|beat|beats)(?![^\W\d_])|달성(?!률)"
+                             # B84 s3: "vuot" / 초과 cung la dong tu ket qua (gom tap dong tu ket qua o day, mot cho)
+                             r"|(?<![^\W\d_])vượt(?![^\W\d_])|초과")
 _CHAM_NHIEU_RE = re.compile(r"(?<![^\W\d_])(?:mấy|bao nhiêu|nào|những|liệt kê|đếm|nếu|giả sử|thì|how many|which|list|"
                             r"count|if)(?![^\W\d_])|몇|어느")
 
@@ -314,7 +318,14 @@ def _cau_ket_qua(cau: str) -> bool:
 # Menh = tach theo , ; | truoc "set / please / hay / gio / now" | sau lien tu ko (-으니 / -니까 / -지만 ...).
 # Khong co so o menh lenh ("đã đạt 90% rồi, chốt target 95%": "chốt / nâng" khong phai dong tu lenh ro) -> khong ap dung
 # (van la cau ke -> None, khong luu). [NEN] hoi lai thay vi im lang: duong hoi lai chua co cho cau ke, de sau.
-_MENH_TACH_RE = re.compile(r"[,;]|(?=(?<![^\W\d_])(?:set|please|pls|hãy|giờ|now)(?![^\W\d_]))|(?<=으니)\s|(?<=니까)\s|(?<=지만)\s|(?<=는데)\s")
+# B84 s3: tap dong tu LENH (mot cho): dong tu ro + nang / ha. Menh ket qua KET THUC o dong tu lenh dau tien, bat ke co dau
+# cau / tu noi hay khong ("da dat OEE 90% roi dat target 95%", "da vuot OEE 90% nang target len 95%").
+_LENH_RE = re.compile(r"(?<![^\W\d_])(?:nâng|hạ)(?![^\W\d_])")
+_TU_NOI = r"rồi|roi|thì|thi|nên|nen|vậy|vay|và|va|nhưng|nhung|and|so|then|but"
+_MENH_TACH_RE = re.compile(r"[,;]|(?=(?<![^\W\d_])(?:set|please|pls|hãy|giờ|now|đặt|nâng|hạ|" + _TU_NOI + r")(?![^\W\d_]))"
+                           r"|(?<=으니)\s|(?<=니까)\s|(?<=지만)\s|(?<=는데)\s|(?<=고)\s|(?<=서)\s")
+# go khong dau ca cau, hai menh "dat <so>" noi bang tu noi: "dat" la ket qua hay lenh khong phan biet duoc -> khong luu
+_MO_HO_KHONG_DAU_RE = re.compile(r"(?<![a-z])da dat\b[^,;]*\d[^,;]*?(?<![a-z])(?:" + _TU_NOI + r")\s+dat\b[^,;]*\d")
 _SO_DON_VI_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%?")
 _SO_PCT_RE = re.compile(r"\d+(?:[.,]\d+)?\s*%")
 
@@ -325,8 +336,9 @@ def _bo_menh_ket_qua(cau: str) -> Optional[str]:
     if not _DAT_KET_QUA_RE.search(a):
         return None
     menh = [m.strip() for m in _MENH_TACH_RE.split(a) if m and m.strip()]
-    kq = [m for m in menh if _DAT_KET_QUA_RE.search(m) and not (_DONG_TU_RO_RE.search(m) or _MENH_LENH_RE.search(m))]
-    lenh = [m for m in menh if m not in kq and (_DONG_TU_RO_RE.search(m) or _MENH_LENH_RE.search(m)) and _SO_DON_VI_RE.search(m)]
+    la_lenh = lambda m: bool(_DONG_TU_RO_RE.search(m) or _MENH_LENH_RE.search(m) or _LENH_RE.search(m))  # noqa: E731
+    kq = [m for m in menh if _DAT_KET_QUA_RE.search(m) and not la_lenh(m)]
+    lenh = [m for m in menh if m not in kq and la_lenh(m) and _SO_DON_VI_RE.search(m)]
     if not kq or not lenh:
         return None
     lt = " ".join(lenh)
