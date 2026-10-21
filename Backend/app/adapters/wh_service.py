@@ -82,6 +82,13 @@ def _code_name(obj: Any) -> str:
     return str(obj or "")
 
 
+def _safe_name(v: Any) -> str:
+    """B89: ten doi tac (chuoi, strip hai dau); so/dict/None/... -> ''."""
+    if isinstance(v, str):
+        return v.strip()
+    return ""
+
+
 class WhService:
     def __init__(self) -> None:
         try:
@@ -193,6 +200,7 @@ class WhService:
                 "material": mat.get("code") or "",
                 "material_name": mat.get("name") or "",
                 "partner": sup.get("code") or "",
+                "partner_name": _safe_name(sup.get("name")),
                 "partner_type": _code_name((sup.get("type") or {})),
                 "plan_date": str(r.get("planDate") or ""),
                 "plan_qty": _so(r.get("planQty")),
@@ -213,6 +221,7 @@ class WhService:
                 "material": mat.get("code") or "",
                 "material_name": mat.get("name") or "",
                 "partner": sup.get("code") or "",
+                "partner_name": _safe_name(sup.get("name")),
                 "partner_type": _code_name((sup.get("type") or {})) or "?",
                 "plan_date": str(r.get("planDate") or ""),
                 "plan_qty": _so(r.get("planQty")),
@@ -303,8 +312,23 @@ class WhService:
                 "actual_qty": None if act is None else round(act, 1),
                 "fulfillment_pct": round(ba / bp * 100, 2) if bp else None,
             })
+            if "partner" in dims:
+                row["partner_name"] = self._most_frequent_name(g)
             out.append(row)
         return out
+
+    @staticmethod
+    def _most_frequent_name(rows: List[dict]) -> str:
+        """B89: chon ten khac rong nhieu nhat trong nhom; ho ngau -> thu tu chu cai."""
+        counts: Dict[str, int] = {}
+        for r in rows:
+            name = r.get("partner_name", "")
+            if name:
+                counts[name] = counts.get(name, 0) + 1
+        if not counts:
+            return ""
+        return sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+
 
     def _view_inspection(self, rows: List[dict], dims: List[str]) -> List[dict]:
         allowed = ["qc_type", "month", "date", "model", "material", "result"]
