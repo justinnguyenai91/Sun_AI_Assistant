@@ -1208,6 +1208,9 @@ UNIT = [
     # ~1 s, offline: B84 tester — cau ghep "da dat 90, gio dat 95" khong luu 90, en/ko, HOA, ky tu vo hinh, ReDoS
     ("B84 tester — câu kể kết quả không lưu số kết quả (ghép, en/ko, HOA, vô hình, ReDoS)",
      ["tests/test_b84_tester.py"], ""),
+    # ~1 s, offline: B84 v2 tester — cau ghep ket qua + lenh (noi bang roi/thi/nen/va), ten rieng, ReDoS
+    ("B84 v2 tester — ghép kết quả + lệnh không lưu số kết quả; tên riêng kể lại",
+     ["tests/test_b84v2_tester.py"], ""),
     # ~1 s, offline: B83 v2 tester — "anh bao dat ..." luu, "anh Bao chot ..." (ten rieng) khong luu, hoi quy B81/B83
     ("B83 v2 tester — 'anh bảo đặt' lưu, 'anh Bảo chốt' (tên riêng) không lưu, hồi quy kể lại",
      ["tests/test_b83v2_tester.py"], ""),
@@ -1307,6 +1310,7 @@ TUAN_TU = {
     "tests/test_b84.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b84_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_b83v2_tester.py": "do thoi gian: ReDoS < 1 s",
+    "tests/test_b84v2_tester.py": "do thoi gian: ReDoS < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
