@@ -86,7 +86,8 @@ def lenh_that():
             "giúp tôi đặt target OEE 90%", "đặt target OEE 90%", "target OEE 90%", "Ok chốt target OEE 90%",
             "chốt target OEE 90% cho line 2", "anh ơi đặt target OEE 90%", "set OEE target 90%", "I want OEE target 90%",
             "OEE 목표 90%로 설정해줘", "sếp đã chốt target OEE 90%, đặt giúp tôi", "the boss set OEE target 90%, please save it",
-            "ngưỡng OEE 90% per line", "OEE 목표 90% 아래 line", "đặt ngưỡng OEE 90% theo line HE01"]
+            "ngưỡng OEE 90% per line", "OEE 목표 90% 아래 line", "đặt ngưỡng OEE 90% theo line HE01",
+            "anh bảo đặt target OEE 90%", "tôi bảo đặt target OEE 90%", "em nói đặt target OEE 90%", "anh kêu đặt target OEE 90%"]
 
 
 def an_toan():
