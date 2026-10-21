@@ -187,6 +187,68 @@ def _cac_doan_tho(items: Any) -> List[dict]:
     return out
 
 
+def dau_ca_ngay_lich(items: Any, ngay: Any) -> Dict[str, Any]:
+    """B99 — GIO BAT DAU tung ca cua workDate = `ngay` theo NGAY LICH (KHONG cat theo cua so ngay SX 06:00 -> 06:00:
+    ca 1 bat dau 05:00 VN van giu). Chu SP 21/10: "tu sang" = dau ca dau tien hom nay theo lich MES.
+
+    Cung bo loc voi doan_tu_api: bo DELETED, chi process cuoi (finalYn = Y), bo line thieu ma / line co >= 2 process cuoi.
+    Loi du lieu that (snapshot TMS 09/2026): doan SAU 00:00 cua ca dem co ngay trong startDateTime lui mot ngay
+    (workDate 09-09, SHIFT 2: 11:00Z->15:30Z, 15:30Z->"09-08T19:30Z", "09-08T19:30Z"->"09-08T23:00Z") -> doc thang
+    startDateTime cua MOI doan se ra 02:30 VN 09-09 = "ca som nhat" SAI. Vi vay chi lay doan MO DAU ca: doan ma gio
+    bat dau (trong ngay, UTC) KHONG trung gio ket thuc cua doan khac cung (line, process, ma ca) — doan noi tiep bi bo.
+    Ca khong co / co >= 2 doan mo dau -> bo ca do kem ghi chu, khong doan.
+
+    Tra {"ngay": date|None, "ca": [{line, process, ca, ten_ca, bat_dau (datetime UTC)}], "ghi_chu": [...]}."""
+    ghi_chu: List[str] = []
+    d = doc_ngay(ngay)
+    kq: Dict[str, Any] = {"ngay": d, "ca": [], "ghi_chu": ghi_chu}
+    if d is None:
+        ghi_chu.append("ngày không đọc được (%r)" % (ngay,))
+        return kq
+    ngay_txt = d.isoformat()
+    nhom: Dict[Tuple[str, str, str], List[Tuple[Optional[datetime], Optional[int], Optional[int], str]]] = {}
+    proc_cuoi: Dict[str, set] = {}
+    for s in _cac_doan_tho(items):
+        if _chuoi(s.get("workDate")) != ngay_txt or _chuoi(s.get("state")).upper() == "DELETED":
+            continue
+        p = s.get("process") if isinstance(s.get("process"), dict) else {}
+        line = _chuoi((p.get("line") or {}).get("code") if isinstance(p.get("line"), dict) else None)
+        if not line or _chuoi(p.get("finalYn")).upper() != "Y":
+            continue
+        pc = _chuoi(p.get("code"))
+        proc_cuoi.setdefault(line, set()).add(pc)
+        ca = s.get("shift") if isinstance(s.get("shift"), dict) else {}
+        ma_ca = _chuoi(ca.get("code"))
+        ten_ca = _chuoi(ca.get("name")) or ma_ca or "?"
+        bd = _doc_dt(s.get("startDateTime"))
+        kt = _doc_dt(s.get("endDateTime"))
+        g_bd = _phut_trong_ngay(s.get("startTime"))
+        g_kt = _phut_trong_ngay(s.get("endTime"))
+        if g_bd is None and bd is not None:
+            g_bd = bd.hour * 60 + bd.minute + bd.second / 60
+        if g_kt is None and kt is not None:
+            g_kt = kt.hour * 60 + kt.minute + kt.second / 60
+        nhom.setdefault((line, pc, ma_ca), []).append(
+            (bd, None if g_bd is None else int(round(g_bd)) % PHUT_NGAY,
+             None if g_kt is None else int(round(g_kt)) % PHUT_NGAY, ten_ca))
+    bo_line = {ln for ln, ps in proc_cuoi.items() if len(ps) >= 2}
+    for ln in sorted(bo_line):
+        ghi_chu.append("line %s có %d process cuối — bỏ, không đoán" % (ln, len(proc_cuoi[ln])))
+    for (line, pc, ma_ca), ds in sorted(nhom.items()):
+        if line in bo_line:
+            continue
+        ket = {x[2] for x in ds if x[2] is not None}
+        mo = {(x[0], x[3]) for x in ds if x[0] is not None and x[1] is not None and x[1] not in ket}
+        if len(mo) != 1:
+            ghi_chu.append("line %s ca %s: %d đoạn mở đầu ca — bỏ ca, không đoán" % (line, ds[0][3], len(mo)))
+            continue
+        bd, ten = mo.pop()
+        kq["ca"].append({"line": line, "process": pc, "ca": ma_ca, "ten_ca": ten, "bat_dau": bd})
+    if not kq["ca"]:
+        ghi_chu.append("không có ca của process cuối trong ngày lịch %s" % ngay_txt)
+    return kq
+
+
 def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
     """Doan lam viec cua process cuoi moi line trong ngay SX `ngay_sx`.
 
@@ -202,6 +264,9 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
         ghi_chu.append("ngày SX không đọc được (%r) — không dựng lịch" % (ngay_sx,))
         return kq
     tho = _cac_doan_tho(items)
+    # B99: kem dau ca theo NGAY LICH (khoa rieng, khong dung toi "doan" / "ghi_chu" cua ngay SX) de mot luot
+    # /work-calendar/search (oee_service.lich_hom_nay) du cho dem serial "tu dau ca"; noi goi khac khong doc khoa nay.
+    kq["dau_ca_ngay_lich"] = dau_ca_ngay_lich(tho, d)["ca"]
     if not tho:
         ghi_chu.append("không có bản ghi lịch ca")
         return kq
