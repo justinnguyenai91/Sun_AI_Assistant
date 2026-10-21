@@ -8,6 +8,8 @@
   T4 bo treo trong be song song -> QUA GIO, bo khac van OK, khong doi het 600 s.
   T5 main: mac dinh 8, SUN_RUN_ALL_JOBS, --song-song-thuan, --tuan-tu -> 1, gia tri hong -> argparse ma 2.
   T6 Ctrl-C giua be song song: ma 130, bang TONG HOP, bo dang chay nhan SIGINT (finally chay), bo cho khong chay.
+  T1b luat xep nhom (TANG1-SS-b): file nhan "" ma (i) dung phep do thoi gian co nguong (perf_counter/monotonic/
+     time.time() roi so sanh < > voi so giay) hoac (ii) tu `docker run/exec` -> phai nam TUAN_TU (i) / nhan "docker" (ii).
   T7 dong tong ket giu dinh dang cu (TAT CA DAT / n tang HONG).
 
 Chay:  python tests/test_tang1_ss.py      (tu thu muc Backend). Python thuan: bo gia trong mkdtemp, khong Docker,
@@ -79,6 +81,63 @@ check("T1 DEFAULT_SONG_SONG_THUAN = 8, DEFAULT_SONG_SONG giu 8",
 check("T1 nhom TUAN_TU khong rong, nhom song song van con bo",
       0 < sum(1 for _t, _c, _k in ra.UNIT if not _k and ra.la_tuan_tu(_c))
       < sum(1 for _t, _c, _k in ra.UNIT if not _k))
+
+# ---------------------------------------------------------------------------- T1b luat xep nhom
+# (i) Chay song song 8 tien trinh lam CPU tranh nhau -> phep do "< 0,5 s" hong gia. Chi in thoi gian ra
+# (khong so sanh voi so giay) thi KHONG tinh: khong co nguong thi khong the hong gia.
+_DONG_HO = re.compile(r"perf_counter|monotonic|time\.time\(\)")
+_SO_SANH = re.compile(r"(?<![<>=!-])(<=?|>=?)\s*\(?\d+(?:[.,]\d+)?\s*\)?\s*(?:#|:|,|\)|$|\*|and|or|else|if)")
+# chi dang danh sach lenh ["docker", "run", ...]; chuoi 'docker exec ...' nhet vao bien moi truong (ca hong cu phap) khong tinh
+_DOCKER = re.compile(r"[\"']docker[\"']\s*,\s*[\"'](?:run|exec)[\"']")
+
+
+def co_nguong_thoi_gian(src):
+    """True neu file doc dong ho roi so sanh ket qua (hoac chinh bieu thuc dong ho) voi mot so."""
+    if not _DONG_HO.search(src):
+        return False
+    dong = src.splitlines()
+    ten = set()
+    for ln in dong:
+        m = re.match(r"\s*(\w+)\s*=\s*(.*)", ln)
+        # chi bien la HIEU dong ho (d = time.time() - t0); moc (now = time.time()) khong tinh
+        if m and _DONG_HO.search(m.group(2)) and "-" in m.group(2):
+            ten.add(m.group(1))
+    for ln in dong:
+        if ln.lstrip().startswith("#") or not _SO_SANH.search(ln):
+            continue
+        if _DONG_HO.search(ln) or any(re.search(r"\b%s\b" % n, ln) for n in ten):
+            return True
+    return False
+
+
+def dung_docker_tu_chay(src):
+    return bool(_DOCKER.search("\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))))
+
+
+# tu kiem bo do: ca duong nguong lan ca duong chi-in-gio khong bao dung
+check("T1b co_nguong: perf_counter + < 0.5 -> True",
+      co_nguong_thoi_gian("t0 = time.perf_counter()\nd = time.perf_counter() - t0\ncheck('x', d < 0.5)\n"))
+check("T1b co_nguong: time.time() - t0 < 3 tren mot dong -> True",
+      co_nguong_thoi_gian("t0 = time.time()\ncheck('x', time.time() - t0 < 3, 1)\n"))
+check("T1b co_nguong: chi in thoi gian -> False",
+      not co_nguong_thoi_gian("t0 = time.perf_counter()\nprint('mat %.2f s' % (time.perf_counter() - t0))\n"))
+check("T1b co_nguong: khong dung dong ho, chi so sanh so -> False",
+      not co_nguong_thoi_gian("x = 3\nif x < 5:\n    pass\n"))
+check("T1b co_nguong: dong ho nam trong chu thich -> False",
+      not co_nguong_thoi_gian("# do perf_counter\nx = 1\nif x < 5:\n    pass\n"))
+check("T1b dung_docker: docker run -> True, chi docker rm -> False",
+      dung_docker_tu_chay('subprocess.run(["docker", "run", "-d"])') and not dung_docker_tu_chay('["docker", "rm", "-fv"]'))
+
+_nhom_thuan = {f for f, g in groups.items() if g == {""}}
+for f in sorted(_nhom_thuan):
+    _p = os.path.join(BACKEND, f)
+    if not os.path.isfile(_p):
+        continue
+    _src = open(_p, encoding="utf-8", errors="replace").read()
+    if f not in ra.TUAN_TU:
+        check("T1b %s: nhan \"\" co phep do thoi gian co nguong -> phai vao TUAN_TU" % f, not co_nguong_thoi_gian(_src))
+        check("T1b %s: nhan \"\" tu docker run/exec -> phai nhan \"docker\" (hoac TUAN_TU neu doc kho that)" % f,
+              not dung_docker_tu_chay(_src))
 
 t = tempfile.mkdtemp(prefix="sun_tang1_ss_")
 try:
