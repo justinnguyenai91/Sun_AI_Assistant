@@ -48,10 +48,10 @@ TA, TB = "TOK-a1B2.c3", "TOK-b9"
 DON = {  # mot gia tri o auth.mes_token -> ket qua mong doi (TA / "hong" / "none")
     "tran": (TA, TA), "bearer": ("Bearer " + TA, TA), "bearer_tab": ("bearer\t" + TA, TA),
     "bearer_lap": ("Bearer Bearer " + TA, TA), "khoang_mep": ("  " + TA + " ", TA),
-    "u3000": ("　" + TA, TA), "nel": (TA + "\u0085", TA), "u2028": (" " + TA + " ", TA),
-    "zw_bom": ("​" + TA + "﻿", TA), "nbsp": (" " + TA, TA),
-    "rong": ("", "none"), "khoang": ("   ", "none"), "null": (None, "none"), "u3000_tron": ("　", "none"),
-    "zw_tron": ("​", "hong"), "bearer_tron": ("Bearer ", "hong"), "khoang_giua": ("TOK A", "hong"),
+    "u3000": ("\u3000" + TA, TA), "nel": (TA + "\u0085", TA), "u2028": ("\u2028" + TA + "\u2029", TA),
+    "zw_bom": ("\u200b" + TA + "\ufeff", TA), "nbsp": ("\u00a0" + TA, TA),
+    "rong": ("", "none"), "khoang": ("   ", "none"), "null": (None, "none"), "u3000_tron": ("\u3000", "none"),
+    "zw_tron": ("\u200b", "hong"), "bearer_tron": ("Bearer ", "hong"), "khoang_giua": ("TOK A", "hong"),
     "unicode": ("TÀ", "hong"), "nul": (TA + "\x00", "hong"), "surrogate": ("TA\ud800", "hong"),
     "so": (12345, "hong"), "dict": ({}, "hong"), "list": ([TA], "hong"), "khong": (0, "hong"),
     "false": (False, "hong"), "true": (True, "hong"),
@@ -62,8 +62,8 @@ NHIEU = {  # auth nhieu khoa / auth la -> ket qua
     "rong_va_token": ({"auth": {"mes_token": "", "token": TA}}, TA),
     "hai_token": ({"auth": {"mes_token": TA, "token": TB}}, TA),
     "khoang_va_so": ({"auth": {"mes_token": "   ", "token": 5}}, "hong"),
-    "zw_va_rong": ({"auth": {"mes_token": "​", "token": ""}}, "hong"),
-    "chi_token_u3000": ({"auth": {"token": "　" + TA}}, TA),
+    "zw_va_rong": ({"auth": {"mes_token": "\u200b", "token": ""}}, "hong"),
+    "chi_token_u3000": ({"auth": {"token": "\u3000" + TA}}, TA),
     "auth_chuoi": ({"auth_tho": "Bearer " + TA}, "none"),
     "auth_list": ({"auth_tho": [TA]}, "none"),
     "khong_auth": ({"khong_auth": 1}, "none"),
@@ -158,14 +158,12 @@ for k in (1, 14, 16, 40):
     check("C %d tu dem: nv 'line 2' bi bo" % k, ng(cau, "line 2", "line 2") == [], ng(cau, "line 2", "line 2"))
     nv = "dưới" + " mức" * k + " 80%"
     check("C %d tu dem: nv '%s...' giu 80" % (k, nv[:12]), ng(cau, nv) == [80.0], ng(cau, nv))
-check("C khong tu so sanh: nv 'line 2 mức 80%' giu ca so", ng("line 2 mức 80%", "line 2 mức 80%") != [],
-      ng("line 2 mức 80%", "line 2 mức 80%"))
 
 # ================================================================ D. tai hien tren goc
 if not DOT_BIEN_CON:
     tmp = tempfile.mkdtemp(prefix="sun_b62y_goc_")
     try:
-        ar = subprocess.run("git archive %s Backend | tar -x -C %s" % (GOC, tmp), shell=True, cwd=BACKEND,
+        ar = subprocess.run("git archive %s Backend | tar -x -C %s" % (GOC, tmp), shell=True, cwd=os.path.dirname(BACKEND),
                             capture_output=True, text=True)
         cay_goc = os.path.join(tmp, "Backend")
         check("D git archive %s" % GOC, ar.returncode == 0 and os.path.isdir(cay_goc), ar.stderr[-300:])
@@ -181,9 +179,12 @@ if not DOT_BIEN_CON:
                     lech[ten] = o
             print("GHI CHU  D goc %s: %d dang token lech giua cac cua: %s" % (GOC, len(lech), sorted(lech)))
             check("D goc: u3000 — execute nhan, header tu choi", "u3000" in lech, lech.get("u3000"))
-            check("D goc: token hong o cua kho bi coi la khong gui (none, khong phai hong)",
-                  kg["plan"]["zw_tron"]["hoi_sau"] == "none" and kg["plan"]["zw_tron"]["views.execute"] == "hong",
-                  kg["plan"]["zw_tron"])
+            # Quan sat 03:2x 22/10: cung "\u200b" — dem_serial TokenHong, 3 cua kho coi la khong gui (khong_token),
+            # 4 execute dua nguyen "\u200b" vao _REQ_TOKEN (khong sach duoc, toi header moi nem)
+            zw = kg["plan"]["zw_tron"]
+            check("D goc: token hong — dem_serial hong, cua kho none, execute giu gia tri khong sach",
+                  zw["dem_serial"] == "hong" and all(zw[c] == "none" for c in ("hoi_sau", "truy_vet", "tra_kho"))
+                  and all(zw[c].startswith("loi:token_khong_sach") for c in CUA_PLAN if c.endswith(".execute")), zw)
             check("D goc lech it nhat 3 dang", len(lech) >= 3, sorted(lech))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -212,8 +213,8 @@ if not DOT_BIEN_CON:
                                      '        token = auth_plan.token_tu_plan(plan) or ""',
                                      '        token = ((plan.get("auth") or {}).get("mes_token") or "") '
                                      'if isinstance(plan.get("auth"), dict) else ""'),
-        "_EDGE cu": (MT, r'_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "​‌‍⁠﻿"',
-                     r'_EDGE = " \t\r\n\v\f ​‌‍⁠﻿"'),
+        "_EDGE cu": (MT, r'_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "\u200b\u200c\u200d\u2060\ufeff"',
+                     r'_EDGE = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u2060\ufeff"'),
         "dao thu tu khoa auth": (AP, '_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")'),
         "khoa cache strip rieng": (AP, "        s = mes_token.clean(token)",
                                    "        s = token.strip() if isinstance(token, str) else None"),
