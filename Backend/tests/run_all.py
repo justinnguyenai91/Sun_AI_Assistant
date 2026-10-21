@@ -1214,6 +1214,11 @@ UNIT = [
     ("B65-5 schema tester 3 (S1t3) — nv ngắn không đi vòng nghĩa cả câu: ngưỡng cắt cụt số (2 nghìn, 1 500, 80.000, "
      "line 2), at least / most recent / 높은순, cua_toi không dấu (anh minh, ca toi, line cua toi tuan toi)",
      ["tests/test_b65_5_schema_tester3.py"], ""),
+    # ~1 phut, tester S1t lan 4 (BAI 40 SUA 3 @ d5f474a, _neo): nv lap so khac, dau/NBSP/zero-width, 만/천/억, 1.5k,
+    # tu so sanh sat ngoai nv, cua_toi cau dai, cau rat dai (tuyen tinh), dot bien cu + 10 dot bien moi trong mkdtemp
+    ("B65-5 schema tester 4 (S1t4) — neo nv vào câu gốc: nv lặp cho số khác, dấu/NBSP/zero-width, 만/천/억, nv chứa "
+     "hai ngưỡng, cua_toi câu dài, câu rất dài không bậc hai, móc đột biến cũ còn nghĩa",
+     ["tests/test_b65_5_schema_tester4.py"], ""),
     # ~25 s, Python thuan: moc noi tai (ngang hang / ke hoach / nhip) + lich_ca.nhip_ngay, dot bien trong mkdtemp
     ("B65-3c lượt 1 — mốc nội tại: nhịp theo dấu chênh (TMS, ngày SX đang chạy, ca đêm lùi ngày, DJVN/kỳ nhiều ngày "
      "bỏ + ghi chú), kế hoạch Σ/Σ, ngang hàng theo chiều (chưa rõ chiều không nói tốt/kém), mọi số ∈ kiem_so, không "
