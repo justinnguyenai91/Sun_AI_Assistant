@@ -449,7 +449,9 @@ DOT_BIEN = [
      'return _so_cum(cum[0]) if cum else ""'),
     ("nguong: bo tu so sanh 'dưới'", ONT, "so_sanh: [dưới, duoi,", "so_sanh: [duoi,"),
     # BAI 40 SUA 4 (S3): moc theo ma moi, y nghia dot bien giu nguyen
-    ("ma so: '-' khong la ranh", HC, '_GACH = "-−–—"', '_GACH = "−–—"'),
+    # BAI 45 NEN (S1 01:10 22/10): moc chi cham ranh MA; bo "-" khoi _GACH cung tat luon dau am ("-5") -> khong
+    # biet dot bien bi bat vi ranh ma hay vi so am
+    ("ma so: '-' khong la ranh", HC, '_DAU_RANH_MA = _GACH + "/:"', '_DAU_RANH_MA = _GACH.replace("-", "") + "/:"'),
     ("ma so: bo kiem ngay", HC, "return not _la_ngay(nv)", "return True"),
     ("ontology: bo '12 tiếng' khoi tu_12h", ONT, "12 tiếng, ", ""),
     ("ontology: bo '하위' khoi sap_xep_tu.tang", ONT, '"적은 순", "하위"]', '"적은 순"]'),

@@ -19,7 +19,8 @@ Nguyen tac: KHONG CHAC thi tinh la ca (hoi lai thua an toan hon so sai). Ngoai l
   - Ma line / may: chu HOA dinh so ("CA01", "CA3", "CAS01-110") la ma, khong phai ca. "ca3" chu thuong = ca 3.
   - "shift" dong tu ("shift the plan to next week", "shift by 2 days") khong tinh; "shift" danh tu con lai tinh.
   - "주간" = ban ngay HOAC hang tuan: chi bo khi chac la tuan ("2주간", "주간 보고", "주간 평균"...).
-Chi dung stdlib. Dau vao khong phai chuoi -> None, khong nem loi.
+Chi dung stdlib (+ tro tu Han tu ontology.khung.tro_tu_han qua hieu_cau, BAI 45). Dau vao khong phai chuoi -> None,
+khong nem loi.
 """
 import re
 import unicodedata
@@ -133,7 +134,6 @@ _EN_DONG_TU = re.compile(
 _KO_THEO = re.compile(r"교대\s?(?:별|마다)|조별|근무조\s?별|어느\s?(?:교대|근무조)")
 # "어느 교대" = "ca nào" -> lop chia (khong phai mot ca cu the)
 _KO_CU_THE = re.compile(r"야간|야근|(?<!어느)(?<!어느\s)교대(?!\s?(?:별|마다))|(?<!어느)(?<!어느\s)근무조(?!\s?별)|(?:주간|오전|오후|새벽|심야)\s?조(?![가-힣])")
-_KO_TRO = r"(?:에서|에|의|는|은|가|이|별|만|로|와|과|랑|도|부터|까지)"
 _KO_SO_CHU = re.compile(r"(?<![\w.,])([1-4]|[a-d])\s?조")          # 1조 / a조 (cau da chu thuong)
 _KO_TIEN = re.compile(r"\s{0,2}(?:원|달러|억|천억|위안|엔|규모)")      # "1조 원" = nghin ty, khong phai to ca
 _KO_JUGAN = re.compile(r"주간")
@@ -148,6 +148,13 @@ def _chuan(text: str) -> str:
     return re.sub(r"\s", " ", t)
 
 
+def _ko_tro() -> str:
+    """Duoi hop le sau "1조": chuoi tro tu (BAI 45: MOT nguon ontology.khung.tro_tu_han, truoc day danh sach rieng o
+    day) + hau to "별" ("1조별" = theo to 1; la hau to, khong phai tro tu nen khong nam trong tro_tu_han)."""
+    from app.planner.hieu_cau import tro_tu_han_nhom
+    return r"(?:별)?" + tro_tu_han_nhom()
+
+
 def _ko_so_chu(low: str) -> bool:
     for m in _KO_SO_CHU.finditer(low):
         sau = low[m.end():m.end() + 6]
@@ -155,7 +162,7 @@ def _ko_so_chu(low: str) -> bool:
             continue
         if not sau or not ("가" <= sau[0] <= "힣"):
             return True
-        tro = re.match(_KO_TRO + r"(?![가-힣])", sau)
+        tro = re.match(_ko_tro() + r"(?![가-힣])", sau)
         if tro:
             return True
     return False

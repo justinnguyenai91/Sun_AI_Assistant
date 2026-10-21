@@ -1641,7 +1641,16 @@ _DUOI_TRUOC_SO = frozenset(("line", "lines", "máy", "may", "ca", "tổ", "xư�
 _MA_THOI_GIAN = re.compile(r"\d+(?:st|nd|rd|th)|[tqhwf]\d|fy\d{1,4}|w\d{1,2}|cn|\d+(?:[-./]\d+)+", re.IGNORECASE)
 # ten ca sau "ca": "ca sáng / chiều / tối / đêm / ngày" (ten ca, khong kem gio -> khong doi ky)
 _SAU_CA = frozenset(("sáng", "sang", "chiều", "chieu", "tối", "toi", "đêm", "dem", "ngày", "ngay", "trưa", "trua", "day", "night"))
-_KO_TRO_TU = re.compile(r"(?:은|는|이|가|을|를|의|도|만|요|에서|에)$")
+
+
+def _bo_tro_ko(wl: str) -> str:
+    """Bo chuoi tro tu Han o cuoi tu ("라인은" -> "라인"). BAI 45: MOT nguon ontology.khung.tro_tu_han (qua
+    hieu_cau), truoc day danh sach rieng o day. Tu khong co Hangul giu nguyen."""
+    if not re.search(r"[가-힣]", wl):
+        return wl
+    from app.planner.hieu_cau import tro_tu_han_nhom
+    g = tro_tu_han_nhom()
+    return re.sub(g + "$", "", wl, count=1) if g else wl
 
 
 def _ma_thuc_the(wl: str, truoc: str) -> bool:
@@ -1675,7 +1684,7 @@ def _duoi_since_hop_le(t: str, s: int, e: int, nhom: List[tuple]) -> Optional[in
     truoc = ""
     for w in _TU_DUOI.findall(duoi):
         wl = w.lower()
-        k = _KO_TRO_TU.sub("", wl) if re.search(r"[가-힣]", wl) else wl
+        k = _bo_tro_ko(wl)
         if wl in _DUOI_DEM or (k and k in _DUOI_DEM) or (truoc == "ca" and wl in _SAU_CA) or _ma_thuc_the(wl, truoc):
             truoc = wl
         else:
@@ -1706,7 +1715,7 @@ def _dau_since_hop_le(t: str, s: int, nhom: List[tuple]) -> bool:
     truoc = ""
     for w in _TU_DUOI.findall(dau):
         wl = w.lower()
-        k = _KO_TRO_TU.sub("", wl) if re.search(r"[가-힣]", wl) else wl
+        k = _bo_tro_ko(wl)
         hop_le = (wl in _DUOI_DEM or wl in _DAU_DEM or (k and (k in _DUOI_DEM or k in _DAU_DEM))
                   or (truoc == "ca" and wl in _SAU_CA) or _ma_thuc_the(wl, truoc)
                   # ma thuc the dung mot minh o dau cau ("tổng sản lượng g5592-ra0-cw"): bat dau bang chu, co so, khong la ma
