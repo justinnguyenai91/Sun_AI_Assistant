@@ -962,6 +962,9 @@ UNIT = [
     # ~5 s, POST /analyze qua TestClient + DB gia bat SQL (khong Groq / MES / DB / Redis that)
     ("Chat LLM B86 + B88 tester — injection/role lạ trong lịch sử, tin dài, unicode, rid trùng, DB lỗi, quyền phiên",
      ["tests/test_b86_b88_tester.py"], ""),
+    # ~3 s, Python thuan + chan_so voi LLM gia (khong Groq / MES / DB / Redis)
+    ("Tầng 7 so nhãn kỳ trong câu trả lời với from/to đã chạy, lệch → chặn như số lạ (vi/en/ko, #1874) (B87)",
+     ["tests/test_b87.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
