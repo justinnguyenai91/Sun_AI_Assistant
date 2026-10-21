@@ -68,5 +68,5 @@ for s in ["đặt " * 5000, "per the " * 2500, "sếp " * 5000, "그러 " * 5000
     A._la_loi_ke_lai(s, NG._chuan)
 dt = time.time() - t
 chk("redos < 1s (%.3fs)" % dt, dt < 1.0, dt)
-print(("DAT" if not fails else "HONG") + " — %d loi / %d ca" % (fails, n))
+print("DAT — 0 loi / %d ca" % n if not fails else "HONG — %d loi / %d ca" % (fails, n))
 sys.exit(1 if fails else 0)
