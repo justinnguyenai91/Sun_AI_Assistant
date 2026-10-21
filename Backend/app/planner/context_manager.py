@@ -147,6 +147,30 @@ class ContextManager:
         except Exception as e:
             logger.error("Error saving message: %s", type(e).__name__)
     
+    async def recent_messages(self, session_id: str, user_id: Optional[str] = None, limit: int = 12,
+                              exclude_request_id: Optional[str] = None) -> list:
+        """B88: `limit` tin gan nhat cua phien (cu -> moi) dang [{"role", "content"}], bo tin cua luot dang chay
+        (exclude_request_id). DB tat / loi -> [] (chat van chay, chi thieu ngu canh).
+
+        Chi lay hoi thoai CUA user_id (khop chinh xac nhu history.phien_hop_le, ke ca an danh = None): session_id
+        khong UNIQUE, hai nguoi tao cung sid gan nhu cung luc khong duoc tron lich su (tester B88)."""
+        chu = Conversation.user_id.is_(None) if user_id is None else Conversation.user_id == user_id
+        try:
+            async with get_db_session() as db:
+                if db is None:
+                    return []
+                q = (select(Message.role, Message.content, Message.request_id)
+                     .join(Conversation, Message.conversation_id == Conversation.id)
+                     .where(Conversation.session_id == session_id, chu)
+                     .order_by(Message.id.desc()).limit(int(limit) + 4))
+                rows = (await db.execute(q)).all()
+        except Exception as e:
+            logger.error("Error reading messages: %s", type(e).__name__)
+            return []
+        out = [{"role": r[0], "content": r[1]} for r in rows
+               if not (exclude_request_id and r[2] == exclude_request_id)]
+        return list(reversed(out[:int(limit)]))
+
     async def get_context(self, session_id: str) -> Dict[str, Any]:
         """Get session context (from cache first, then DB).
 
