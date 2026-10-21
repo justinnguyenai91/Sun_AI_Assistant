@@ -399,7 +399,7 @@ def phan_i():
             setattr(kiem_so, k, goc[k])
     # app/: B87 chi doi kiem_so.py + chan_so.py (khong vá hieu cau / planner / time_expressions)
     try:
-        r = subprocess.run(["git", "-C", BACKEND, "diff", "--name-only", "727b16a", "c6d6163", "--", "app"],
+        r = subprocess.run(["git", "-C", BACKEND, "diff", "--name-only", "727b16a", "e3772e5", "--", "app"],
                            capture_output=True, text=True, timeout=30)
         doi = sorted(x for x in r.stdout.split() if x)
         if r.returncode == 0 and doi:
@@ -428,7 +428,8 @@ DOT_BIEN = [
     ("kiem_so", "5 ky_chay doc sai khoa", '_duyet_ky(p.get("decision"), 0)', '_duyet_ky(p.get("khong_co"), 0)'),
     ("kiem_so", "6 ky_chay chap nhan from > to", "if a and b and a <= b and (a, b) not in out:",
      "if a and b and (a, b) not in out:"),
-    # S3 sua theo muc 4 cua tester: kiem lai ky sau viet lai gio LUON chay -> moc doi theo ma moi (y nghia giu)
+    # s1t2: moc cu ("if ky_lech: con_ky") het ton tai vi S3 (e3772e5) gio LUON kiem ky sau viet lai -> doi moc,
+    # y nghia giu (bo kiem lai ky ban viet lai)
     ("chan_so", "7 bo kiem lai ky sau viet lai", "            con_ky = kiem_so.kiem_ky(moi, ky, q, n)\n",
      "            con_ky = []\n"),
     ("chan_so", "8 chi chan khi co so la", "if not so_la and not ky_lech:", "if not so_la:"),
