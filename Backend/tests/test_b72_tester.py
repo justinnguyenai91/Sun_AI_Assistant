@@ -209,7 +209,9 @@ for kind in SVC:
         check("%s %d giua chung -> nem (khong im lang)" % (kind, code), r["err"] is not None and r["calls"] == [0, 1, 2], (r["err"], r["calls"]))
         check("%s %d khong lo token" % (kind, code), TOKEN not in str(r["err"]) and not any(TOKEN in m for m in r["logs"]))
         if kind == "oee":
-            check("oee %d -> ConnectError nhu cu" % code, isinstance(r["err"], httpx.ConnectError), type(r["err"]))
+            # B93b (de bai 43 muc 2): OEE 5xx -> HTTPStatusError co ma (cau B93), khong con ConnectError
+            check("oee %d -> HTTPStatusError ma %d (B93b)" % (code, code), isinstance(r["err"], httpx.HTTPStatusError)
+                  and r["err"].response.status_code == code, type(r["err"]))
 
 # ---- 5. lop thuan phan_trang ----
 for pg_, tp_, n_, want in [(0, 5, 0, "khong_ro"), (3, 5, 0, "khong_ro"), (4, 5, 0, "het"), (7, 5, 0, "het"),

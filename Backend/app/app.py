@@ -4133,8 +4133,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     except TraKhoVeDuongCu:
                         logger.info("[TraKho] lan 2 van ve duong cu -> ghi chu, khong lap")
                         raise e1
-                    except (httpx.TransportError, HoiSauVeDuongCu, HoiSauTraLoi, TraKhoTraLoi, ThieuNhaMay,
-                            MesAuthError):
+                    except (httpx.TransportError, httpx.HTTPStatusError, HoiSauVeDuongCu, HoiSauTraLoi, TraKhoTraLoi,
+                            ThieuNhaMay, MesAuthError):  # B93b: MES 404/5xx o lan 2 -> cau B93, khong duong cu
                         raise
                     except Exception as _e:  # noqa: BLE001 — loi la o lan 2 -> duong cu + ghi chu, khong 500
                         logger.warning("[TraKho] lan 2 loi %s -> duong cu", type(_e).__name__)

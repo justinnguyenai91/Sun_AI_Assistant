@@ -75,7 +75,7 @@ def fetch(responder, factory="FAC01"):
 
 # ---- QA1: factory la nha may khong co trong MES_FACTORY_BASE_URLS -> van khong lo URL/token khi 5xx
 _, err, calls = fetch(lambda p, n: Resp(599), factory="XXXX")
-check("QA1 factory la -> van ConnectError", isinstance(err, httpx.ConnectError), err)
+check("QA1 factory la -> van HTTPStatusError (B93b, truoc la ConnectError)", isinstance(err, httpx.HTTPStatusError), err)
 check("QA1 factory la -> cau loi khong lo bi mat", not any(s in str(err) for s in SECRETS), str(err))
 
 # ---- QA2: bien so ngay vua duoi nguong 500 (499) -> KHONG duoc coi la mat ket noi (hanh vi cu giu nguyen,
@@ -83,9 +83,10 @@ check("QA1 factory la -> cau loi khong lo bi mat", not any(s in str(err) for s i
 _, err, calls = fetch(lambda p, n: Resp(499))
 check("QA2 499 -> khong phai ConnectError (chua duoc sua, biet truoc)", not isinstance(err, httpx.ConnectError), err)
 
-# ---- QA3: dung chinh xac 500 -> ConnectError (bien duoi)
+# ---- QA3: dung chinh xac 500 -> HTTPStatusError ma 500 (B93b: truoc la ConnectError)
 _, err, calls = fetch(lambda p, n: Resp(500))
-check("QA3 500 (bien duoi cua >=500) -> ConnectError", isinstance(err, httpx.ConnectError), err)
+check("QA3 500 -> HTTPStatusError ma 500 (B93b)", isinstance(err, httpx.HTTPStatusError)
+      and err.response.status_code == 500, err)
 
 
 def cal(line, proc, day, shift, minutes):

@@ -46,7 +46,6 @@ import asyncio
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-import httpx
 
 from . import data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, la_loi_cau_hinh, la_loi_token
@@ -374,13 +373,12 @@ class OeeService:
                 except Exception:
                     detail = resp.text[:120]
                 raise MesAuthError(path, str(detail), status=resp.status_code)
-            if resp.status_code >= 500:
-                # B53a2: MES/may B loi (5xx, 599 = gateway het han) -> app.py bat TransportError tra
-                # "khong ket noi duoc MES" thay vi HTTP 500. Cau loi chi co path + ma, khong URL/token
-                # vi app.py ghi nguyen cau vao log. Trang sau loi cung nem: khong tra nua bang.
+            if not 200 <= resp.status_code < 300:
+                # B93b: MES/may B tra 404/5xx/599 -> HTTPStatusError co ma + URL (bo query) -> app.py tra cau B93
+                # "MES chua tra duoc du lieu (loi N)" (truoc day 5xx thanh ConnectError -> cau "khong ket noi duoc",
+                # giu cau do cho loi mang / timeout that). Trang sau loi cung nem: khong tra nua bang.
                 logger.warning("[OEE] %s factory=%s trang %d: MES tra %d", path, factory, page, resp.status_code)
-                raise httpx.ConnectError("MES %s tra ma %d" % (path, resp.status_code))
-            resp.raise_for_status()
+                raise mes_gateway.loi_http(resp.status_code, url, "GET", "MES %s tra ma %d" % (path, resp.status_code))
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:
                 # B72b: body vo ngoai cung o trang giua ma cac trang truoc da bao con trang sau -> cat + ghi chu
