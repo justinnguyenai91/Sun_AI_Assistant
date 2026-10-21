@@ -274,6 +274,8 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
         r = _phan_tich(cau)
         if r and r.get("loai") in ("dat", "bo") and _xin_y_kien(cau):
             return None  # hoi y kien, khong ra lenh -> planner / chat tra loi, KHONG ghi ngu canh
+        if r and r.get("loai") in ("dat", "hoi_lai") and _cau_ket_qua(cau):
+            return None  # B84: "line 2 đạt target OEE 90%" = ke ket qua, khong phai lenh dat nguong
         return r
     except Exception as e:  # noqa: BLE001 — nhan dien lenh hong thi coi nhu khong phai lenh
         logger.warning("nguong_gia_dinh.phan_tich loi (%s)", type(e).__name__)
@@ -283,6 +285,25 @@ def phan_tich(cau: Any) -> Optional[Dict[str, Any]]:
 def _xin_y_kien(cau: str) -> bool:
     a = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower().strip()
     return bool(_HOI_RE.search(a)) and not _DIEU_KIEN_RE.search(a) and not _MENH_LENH_RE.search(a)
+
+
+# B84: "đạt" (CON DAU) la dong tu KET QUA ("line 2 đạt / đã đạt / chưa đạt / không đạt target OEE 90%", "... đạt target 90%
+# không?") -> cau ke / hoi ket qua, KHONG phai lenh dat nguong. Sau _chuan "đạt" = "đặt" = "dat" nen chi xet chuoi con dau;
+# cau go khong dau ca cau ("line 2 dat target 90%") khong phan biet duoc -> giu hanh vi cu. Tru: ten chi so "đạt kế hoạch" /
+# "tỷ lệ đạt"; cau co dong tu lenh ro (đặt / set / hãy / giúp ...); cau hoi DEM / LIET KE / DIEU KIEN dung nguong de cham
+# ("không đạt target OEE 95% có mấy line", "theo ngưỡng OEE 90% thì line nào đạt") — lop H53 / 7383, van la "dat".
+_DAT_KET_QUA_RE = re.compile(r"(?<![^\W\d_])(?<!tỷ lệ )(?<!tỉ lệ )(?<!ty le )đạt(?![^\W\d_])(?!\s*(?:được\s+)?(?:kế hoạch|kh)(?![^\W\d_]))"
+                             # cung lop en / ko: "line 2 achieved / met / reached the OEE target 90%", "OEE 목표 90% 달성"
+                             r"|(?<![^\W\d_])(?:achieved|achieves|met|meets|reached|reaches|exceeded|exceeds|missed)(?![^\W\d_])|달성(?!률)")
+_CHAM_NHIEU_RE = re.compile(r"(?<![^\W\d_])(?:mấy|bao nhiêu|nào|những|liệt kê|đếm|nếu|giả sử|thì|how many|which|list|"
+                            r"count|if)(?![^\W\d_])|몇|어느")
+
+
+def _cau_ket_qua(cau: str) -> bool:
+    a = unicodedata.normalize("NFKC", cau).translate(_KHONG_RONG).lower()
+    if not _DAT_KET_QUA_RE.search(a):
+        return False
+    return not (_DONG_TU_RO_RE.search(a) or _MENH_LENH_RE.search(a) or _CHAM_NHIEU_RE.search(a))
 
 
 def _co_ky(cau: str) -> bool:
