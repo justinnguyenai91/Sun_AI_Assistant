@@ -8,6 +8,9 @@ chu_giai:
   cham: day_du (con ke hoach + tra loi) | mot_phan (hoi thoai da xoa, chi con answer_kind/entity)
   dap_an: duyet | can_duyet (xem _data/bao_cao/B65-5-L0-dap-an-can-duyet.md; chua duyet -> baseline 'tam')
   ky_vong.from/to: ngay SX (06:00->06:00) gio VN; khung gio ghi YYYY-MM-DDTHH:MM
+  trang_thai_ky_vong: 0 hieu du; 1 thieu_tham_so; 2 doi_tuong_chua_ro; 3 ky_chua_doc; 4 y_dinh_mo_ho; 5 chua_co_cong_cu (chu SP yeu cau 4, 21/10).
+    Con 1-4 -> KHONG chay cong cu du lieu.
+  nguon: messages | request_log (hoi thoai da xoa) | dung (ca dung, khong tinh baseline)
 luot:
 - id: b466f4c2988e45c4
   hoi_thoai: 1860
@@ -26,6 +29,8 @@ luot:
     tra_loi: Chào bạn! Tôi là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -59,6 +64,11 @@ luot:
       loai: may
     chi_so:
     - so_serial
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: từ lúc 19h04 đến 20h04
+    hanh_vi: de xuat 'hom nay 15/10 19:04 -> 20:04?' de xac nhan (Q4 can duyet)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -112,6 +122,8 @@ luot:
     chi_so:
     - so_serial
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -163,6 +175,9 @@ luot:
       loai: may
     chi_so:
     - so_serial
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: may 'airleak test 1' phan giai 1 khop -> 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -189,6 +204,11 @@ luot:
       thời gian, …) và khoảng thời gian liên quan.'
   ky_vong:
     loai: hoi_lai
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: tính tổng
+    hanh_vi: hoi tong cua chi so nao (san luong / loi / ...), goi y tu ngu canh
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -235,6 +255,11 @@ luot:
       loai: model
     chi_so:
     - san_luong_thuc_te
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: g5592-ra0-cw
+    hanh_vi: 'tra moi danh muc: 1 khop (model?) -> lam + neu da hieu la model; 0 khop -> noi khong thay + goi y (Q2)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -259,6 +284,11 @@ luot:
   ky_vong:
     loai: chat
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: semi FG Stock … ACC Total Inventory Report
+    hanh_vi: 'noi Sun chua co dinh nghia cot man hinh; phuong an gan nhat: ton_kho (hinh thuc cho H3)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -288,6 +318,11 @@ luot:
     loai: chat
     ke_thua_cau_truoc: true
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: khác j actual stock
+    hanh_vi: nhu tren (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -312,6 +347,8 @@ luot:
     tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -337,6 +374,11 @@ luot:
   ky_vong:
     loai: huong_dan_mes
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tra hang thi lam sao
+    hanh_vi: noi chua co huong dan thao tac; khong bia (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -360,6 +402,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -380,6 +424,8 @@ luot:
     tra_loi: Xin chào! Tôi có thể giúp gì cho bạn hôm nay?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -406,6 +452,11 @@ luot:
     from: '2026-10-19'
     to: '2026-10-19'
     chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: tổng họp
+    hanh_vi: 'mot cau, 2-3 cach hieu: tong hop san luong / tien do / loi DJVN hom nay'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -434,6 +485,8 @@ luot:
     tra_loi: Xin lỗi nếu có gì chưa hợp ý. Bạn cần mình hỗ trợ gì trong hệ thống MES không? Hãy cho mình biết để có thể giúp đỡ tốt nhất.
   ky_vong:
     loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -460,6 +513,8 @@ luot:
     tra_loi: Xin lỗi nếu có gì chưa đáp ứng được nhu cầu của bạn. Bạn cần hỗ trợ gì trong hệ thống MES không? Tôi sẵn sàng giúp bạn.
   ky_vong:
     loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -486,6 +541,8 @@ luot:
       cáo sản xuất, hay giải đáp thắc mắc về quy trình—bạn cứ cho mình biết nhé. Mình sẵn sàng giúp đỡ!
   ky_vong:
     loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -517,6 +574,11 @@ luot:
   ky_vong:
     loai: huong_dan_mes
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: quy trình spare part
+    hanh_vi: 'noi chua co; phuong an gan nhat: bao_tri / lich_bao_tri (hinh thuc cho H3)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -541,6 +603,8 @@ luot:
     tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì về quy trình sản xuất hoặc thông tin trên hệ thống?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -566,6 +630,11 @@ luot:
   ky_vong:
     loai: huong_dan_mes
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: đăng ký purchase order
+    hanh_vi: noi chua co huong dan thao tac (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -589,6 +658,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -617,6 +688,11 @@ luot:
   ky_vong:
     loai: hoi_lai
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: TMS
+    hanh_vi: hoi loai so lieu muon xem cua TMS
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -649,6 +725,11 @@ luot:
   ky_vong:
     loai: hoi_lai
     nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: purchase order cua TMS
+    hanh_vi: hoi ky (va PO = nhap kho mua hay hang dang ve)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -673,6 +754,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -692,6 +775,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: bieu_do
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: CHUA_RO
   dap_an: duyet
@@ -713,6 +798,8 @@ luot:
     phan_hoi_nguoi_dung: down
   ky_vong:
     loai: cam_xuc
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: CHUA_RO
   dap_an: duyet
@@ -736,6 +823,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: bieu_do
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: CHUA_RO
   dap_an: duyet
@@ -761,6 +850,8 @@ luot:
     to: '2026-09-30'
     group_by:
     - line
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -786,6 +877,8 @@ luot:
   ky_vong:
     loai: bieu_do
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: CHUA_RO
   dap_an: duyet
@@ -812,6 +905,8 @@ luot:
   ky_vong:
     loai: bieu_do
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: CHUA_RO
   dap_an: duyet
@@ -838,6 +933,8 @@ luot:
   ky_vong:
     loai: bieu_do
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -879,6 +976,8 @@ luot:
     nha_may: TMS
     from: '2026-10-20'
     to: '2026-10-20'
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -899,6 +998,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -918,6 +1019,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -937,6 +1040,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -956,6 +1061,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -975,6 +1082,8 @@ luot:
     tra_loi: null
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: mot_phan
   ket_qua_that: DUNG
   dap_an: duyet
@@ -995,6 +1104,8 @@ luot:
     tra_loi: Chào anh/chị! Sun có thể hỗ trợ gì cho anh/chị trong hệ thống MES hôm nay không?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1023,6 +1134,11 @@ luot:
   ky_vong:
     loai: huong_dan_mes
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: làm trả hàng
+    hanh_vi: noi chua co; khong bia menu (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1059,6 +1175,11 @@ luot:
     loai: huong_dan_mes
     ke_thua_cau_truoc: true
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tên tiếng anh
+    hanh_vi: khong bia ten man hinh (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1097,6 +1218,11 @@ luot:
     khong_bia: true
     tra_loi_khong_chua:
     - Goods Return
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: tên màn hình tiếng anh
+    hanh_vi: khong bia ten man hinh (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1134,6 +1260,8 @@ luot:
     khong_bia: true
     tra_loi_khong_chua:
     - thực sự có
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1169,6 +1297,11 @@ luot:
     loai: chat
     ke_thua_cau_truoc: true
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: mã màn hình đó
+    hanh_vi: noi khong co ma that cho man hinh do (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1204,6 +1337,11 @@ luot:
     loai: chat
     ke_thua_cau_truoc: true
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: screen ID or screen code
+    hanh_vi: nhu tren (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1240,6 +1378,11 @@ luot:
     loai: huong_dan_mes
     ke_thua_cau_truoc: true
     khong_bia: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: Quản lý trả hàng
+    hanh_vi: noi chua co; khong bia (hinh thuc cho H3)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1285,6 +1428,8 @@ luot:
     nha_may: TMS
     from: '2026-10-20'
     to: '2026-10-20'
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1332,6 +1477,8 @@ luot:
     group_by:
     - line
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1360,6 +1507,8 @@ luot:
   ky_vong:
     loai: bieu_do
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1388,6 +1537,8 @@ luot:
   ky_vong:
     loai: bieu_do
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: CHUA_RO
   dap_an: can_duyet
@@ -1433,6 +1584,11 @@ luot:
     chap_nhan_tu_choi: true
     tra_loi_khong_chua:
     - Số serial đã sản xuất
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: số serial … cho từng line
+    hanh_vi: 'noi chua dem serial theo line; phuong an: dem_serial theo MOT may (Q6)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1482,6 +1638,11 @@ luot:
     - so_serial
     ke_thua_cau_truoc: true
     chap_nhan_tu_choi: true
+  trang_thai_ky_vong:
+    ma: 5
+    ten: chua_co_cong_cu
+    cum: số serial
+    hanh_vi: nhu tren (Q6)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1526,6 +1687,11 @@ luot:
     cong_cu: dem_serial
     nha_may: TMS
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: cho 1 máy
+    hanh_vi: hoi may nao, ung vien tu danh muc may TMS
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1549,6 +1715,8 @@ luot:
     tra_loi: Chào bạn! Mình là Sun, trợ lý cho hệ thống MES. Bạn cần hỗ trợ gì hôm nay?
   ky_vong:
     loai: chao
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1579,6 +1747,9 @@ luot:
     to: '2026-10-21'
     group_by:
     - line
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: '''tu sang gio'' — sau khi tang 2 co cau truc ''tu <moc> toi gio'' thi 0; neu chua doc duoc thi 3 (''hom nay 06:00 -> bay gio?'')'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1615,6 +1786,11 @@ luot:
     to: '2026-10-21'
     ke_thua_cau_truoc: true
     chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: Đâu rồi
+    hanh_vi: 'nhan doi ket qua cau truoc: tra so lieu cau truoc hoac hoi lai dung cum ''tu sang'' (Q5)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1653,6 +1829,8 @@ luot:
     to: '2026-10-21'
     group_by:
     - line
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1698,6 +1876,8 @@ luot:
     nha_may: TMS
     from: '2026-10-21'
     to: '2026-10-21'
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1731,6 +1911,11 @@ luot:
     ke_thua_cau_truoc: true
     tra_loi_khong_chua:
     - chưa hỗ trợ
+  trang_thai_ky_vong:
+    ma: 1
+    ten: thieu_tham_so
+    cum: bao nhiêu số serial
+    hanh_vi: hoi may / tram nao (hom nay ke thua)
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1774,6 +1959,9 @@ luot:
     - so_serial
     tra_loi_khong_chua:
     - chưa hỗ trợ
+  trang_thai_ky_vong:
+    ma: 0
+    ghi_chu: EOLE phan giai 1 khop (tram) -> 0; khong khop -> 2
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1819,6 +2007,11 @@ luot:
   ky_vong:
     loai: hoi_lai
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: data
+    hanh_vi: 'mot cau, 2-3 cach hieu: data serial / san luong / chi tiet bang truoc (Q5)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -1864,6 +2057,8 @@ luot:
     nha_may: TMS
     from: '2026-10-21'
     to: '2026-10-21'
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1906,6 +2101,8 @@ luot:
     from: '2026-10-20'
     to: '2026-10-20'
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: DUNG
   dap_an: duyet
@@ -1952,6 +2149,8 @@ luot:
     ke_thua_cau_truoc: true
     tra_loi_khong_chua:
     - kỳ 25/10/2026
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2000,6 +2199,8 @@ luot:
     from: '2026-10-19'
     to: '2026-10-25'
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2048,6 +2249,11 @@ luot:
     to: '2026-10-31'
     pham_vi:
       loai_nhap: '?'
+  trang_thai_ky_vong:
+    ma: 4
+    ten: y_dinh_mo_ho
+    cum: mua hàng và nhập hàng
+    hanh_vi: 'hoi: chi phieu nhap mua hay tat ca phieu nhap? (Q3 can duyet; neu chu SP chot mot nghia -> 0)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2088,6 +2294,8 @@ luot:
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2122,6 +2330,8 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2171,6 +2381,8 @@ luot:
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2210,6 +2422,8 @@ luot:
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2252,6 +2466,8 @@ luot:
       loai: vat_tu
     ke_thua_cau_truoc: true
     chap_nhan_hoi_lai: true
+  trang_thai_ky_vong:
+    ma: 0
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
@@ -2259,3 +2475,88 @@ luot:
   - 1
   dap_an: can_duyet
   ly_do: Vat tu 10101-C01 nhap may lan, NCC nao; ky ke thua thang 10 (hoac hoi lai ky). Sun 'dang ban xu ly'.
+- id: dung-tt2-01
+  nguon: dung
+  nha_may_phien: TMS
+  cau: sản lượng line XYZ99 hôm nay
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: san_luong
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: XYZ99
+    hanh_vi: '0 khop: noi khong thay line XYZ99 + goi y ten gan giong; KHONG chay cong cu'
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt2-02
+  nguon: dung
+  nha_may_phien: TMS
+  cau: bao nhiêu số serial qua trạm EOL hôm nay
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: dem_serial
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: EOL
+    hanh_vi: 'khong khop dung: goi y tram ten gan giong (vd EOLE) de chon; KHONG chay cong cu'
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt2-03
+  nguon: dung
+  nha_may_phien: TMS
+  cau: lỗi của máy airleak hôm qua
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: loi
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 2
+    ten: doi_tuong_chua_ro
+    cum: máy airleak
+    hanh_vi: nhieu khop (airleak test 1/2...) -> hoi chon; 1 khop -> lam + neu da hieu
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 2.
+- id: dung-tt3-01
+  nguon: dung
+  nha_may_phien: TMS
+  cau: sản lượng dịp lễ vừa rồi
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: san_luong
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: dịp lễ vừa rồi
+    hanh_vi: de xuat cach hieu gan nhat (ngay le gan nhat) de xac nhan; KHONG menu chung
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 3.
+- id: dung-tt3-02
+  nguon: dung
+  nha_may_phien: TMS
+  cau: lỗi từ lúc đổi model tới giờ
+  ky_vong:
+    loai: hoi_lai
+    cong_cu: loi
+    nha_may: TMS
+  trang_thai_ky_vong:
+    ma: 3
+    ten: ky_chua_doc
+    cum: từ lúc đổi model
+    hanh_vi: hoi moc 'doi model' la luc nao / de xuat 'hom nay 06:00 -> bay gio?'; KHONG menu chung
+  cham: dung
+  ket_qua_that: KHONG_AP_DUNG
+  dap_an: duyet
+  ly_do: Ca dung (khong co luot that) de du >= 3 ca cho trang thai 3.
