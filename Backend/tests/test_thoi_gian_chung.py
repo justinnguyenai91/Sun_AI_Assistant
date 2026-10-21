@@ -360,7 +360,7 @@ CHO_PHEP = {
     "app/adapters/dw_reader.py": 1,
     "app/adapters/tra_kho_llm.py": 3,
     "app/ai/chi_ra_top.py": 1,
-    "app/app.py": 4,                            # B65-4b: gac thoi gian doc span trung tam (22 -> 5 -> 4)
+    "app/app.py": 5,                            # B65-4b: gac thoi gian doc span trung tam (22 -> 5 -> 4); +1 B81 _LENH_KO_RE: "해 줘" (lam giup) bi dem nham la 해 (nam)
     # B69: chi tra CO/KHONG co tu chi ky (khong tinh ky) — cum viet tat "hqua"/"tuần trc" ma bo doc khong nhan;
     # tach rieng vi time_expressions dang co viec khac sua (B65-8)
     # B69 v2 (4 -> 8): lop cau truc "N đơn vị trước / ago / 전", "last|this + đơn vị" thay cho danh sach cum co dinh
