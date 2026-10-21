@@ -1211,6 +1211,9 @@ UNIT = [
     # ~1 s, offline: B83 v2 tester — "anh bao dat ..." luu, "anh Bao chot ..." (ten rieng) khong luu, hoi quy B81/B83
     ("B83 v2 tester — 'anh bảo đặt' lưu, 'anh Bảo chốt' (tên riêng) không lưu, hồi quy kể lại",
      ["tests/test_b83v2_tester.py"], ""),
+    # ~1 s, offline: B84 s2 — cau ghep ket qua + lenh chi luu so sau lenh; "anh Bảo chốt" (ten rieng) khong luu
+    ("B84 s2 — câu ghép kết quả + lệnh chỉ lưu số lệnh; 'anh Bảo chốt' (tên riêng) không lưu",
+     ["tests/test_b84_s2.py"], ""),
     # ~1 s, offline: goi_y_nguong chiu rac tung phan tu, khong log canh bao, 28 ca pha cua tester
     ("Gợi ý ngưỡng — kiểm kiểu (Muse C2)",
      ["tests/test_goi_y_nguong_muse.py"], ""),
