@@ -67,6 +67,14 @@ fails = 0
 total = 0
 
 
+def bo_khung(ct):
+    """B98+B101 (S1 22/10): chan chi thay CAU CHINH; dong khung do ma gan (chi so · nha may · ky) van dung dau.
+    Test nay kiem cau chinh -> bo doan khung dau (chi khi co " · ")."""
+    ct = ct if isinstance(ct, str) else ""
+    dau, _, sau = ct.partition("\n\n")
+    return sau if sau and " · " in dau else ct
+
+
 def check(name, cond):
     global fails, total
     total += 1
@@ -417,7 +425,7 @@ def phan_d():
         code, b = ask2(client, "bảng vừa rồi nói lên điều gì?", {"kind": "about_result"}, "pt8", saved=nc, bang=SX,
                        cat=False)
         check("D9 khong phep tinh -> chu ky cu answer_about_result van dung (%s %r)" % (code, b.get("chat_text")),
-              code == 200 and b.get("chat_text") == "tra loi chu ky cu")
+              code == 200 and bo_khung(b.get("chat_text")) == "tra loi chu ky cu")
     finally:
         chi_ra_top.nhan_dien = goc_nd
         NS["RC"].set = goc_set

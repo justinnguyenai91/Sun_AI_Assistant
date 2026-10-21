@@ -252,6 +252,15 @@ def chay_probe(backend, chon=None):
         return {"kq": {}, "log": ""}
 
 
+def bo_khung(s):
+    """B98+B101 (sau 02cfdfa, co chu y): moi cau co du lieu mo dau bang dong KHUNG do ma gan (chi so · nha may · ky,
+    co gio "tính đến HH:MM") -> so voi 02cfdfa thi bo doan khung dau (mot dong, co " · "); phan con lai phai y het."""
+    dau, sep, sau = s.partition("\n\n")
+    if " · " in dau and "\n" not in dau and not dau.startswith(("ℹ️", "⚠️", "Bộ lọc", "Filters")):
+        return sau
+    return s
+
+
 def chuan(raw):
     try:
         d = json.loads(raw)
@@ -259,6 +268,8 @@ def chuan(raw):
         return raw
 
     def _bo(x):
+        if isinstance(x, str):
+            return bo_khung(x)
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):
@@ -466,7 +477,8 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s khong 500 khi 02cfdfa da 200" % (nhan, ten), not (g["http"] == 200 and m["http"] != 200))
         else:
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
-                  (m["http"], chuan(m["raw"]), m["luu"], m["ctx_upd"], m["setlr"]) ==
+                  (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                   m["ctx_upd"], m["setlr"]) ==
                   (g["http"], chuan(g["raw"]), g["luu"], g["ctx_upd"], g["setlr"]),
                   (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
             if kieu == "exc":

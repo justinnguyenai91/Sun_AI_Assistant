@@ -982,6 +982,9 @@ UNIT = [
     # tester S1t2 7d5060a: 214 ca + 8 dot bien — vat nam, bien, ky tuong lai, 2 ky, ngay khong nam khi ky nam truoc
     ("B87 tester 2 — kỳ vắt năm/biên/tương lai một phần/so 2 kỳ, ngày không năm khi kỳ năm trước, viết lại vẫn lệch → câu mẫu",
      ["tests/test_b87_tester2.py"], ""),
+    # ~10 s, synthesis LLM gia + POST /analyze qua TestClient (Groq / planner / Redis / MES gia) + 2 dot bien
+    ("Tầng 6 khung kỳ do mã dựng + thứ tự cố định khung→trả lời→ghi chú→bộ lọc, gộp cảnh báo OP, 'chưa hỗ trợ' theo ngôn ngữ (B98+B101)",
+     ["tests/test_b98_synthesis.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
