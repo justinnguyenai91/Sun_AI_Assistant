@@ -1785,7 +1785,7 @@ _KE_LAI_DON_RE = re.compile(r"\b(?:don (?:la|rang)|tin don|loi don|(?:nguoi ta|h
 # Chi vai + ten co danh xung (khong BAT KY tu): "Ok chốt target 90%", "target đặt 90%" la loi cua chinh nguoi hoi.
 _KE_LAI_VI2_RE = re.compile(r"\b(?:" + _VAI_VI + r"|(?:anh|chi|ong|ba|co)\s+(?!(?:oi|hay|giup|nho|cu|lam|se|da|vui|muon|can|phai|thu|co|duoc|nen|tu|cung|van|dang|"
                             r"vua|moi|xin|lai|cho|ho|di|toi|minh|em|chi|dinh|tinh|gio|nay|ay|kia|thi|va|voi|de|ma|la|"
-                            r"luon|chac|hoi|nhe|nha|cu|that|qua)\b)[a-z]+)\s+(?:(?:da|vua|moi)\s+)?(?:chot|quyet|quyet dinh|chi thi|ra lenh|an dinh|dat)\b")
+                            r"luon|chac|hoi|nhe|nha|cu|that|qua|bao|noi|keu|yeu|dan|nhac|bieu|nghi|thay|tinh|ra|bat|kiem)\b)[a-z]+)\s+(?:(?:da|vua|moi)\s+)?(?:chot|quyet|quyet dinh|chi thi|ra lenh|an dinh|dat)\b")
 # en: "the boss / my manager / he set (the) OEE target ..." (qua khu, chu the ngoai)
 _KE_LAI_EN2_RE = re.compile(r"\b" + _CHU_EN_NGOAI + r"\s+(?:(?:has|had|already|just)\s+)*(?:set|decided|fixed|chose|picked)\b")
 # 래 (rut gon 라고 해) dung ngay sau danh tu / so: "목표 90%래", "90이래"; loai tu thuong ket thuc bang 래
