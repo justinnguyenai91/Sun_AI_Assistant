@@ -178,8 +178,16 @@ check("5 _loi quyen khac mes (khong gop chung)", gc(o) != gc(M.nhip(ds, {"_loi":
 # tinh_moc end-to-end: chi khi nhan_dinh da co tham so nhip_line (nhanh L2 sun/B65-3d2-s2); ban chua gop -> bo qua
 import inspect  # noqa: E402
 if "nhip_line" in inspect.signature(N.nhan_dinh).parameters:
-    nd = N.nhan_dinh(ds, "production", ky=ky, nguon={"factory": "FAC01", "from": ky[0], "to": ky[1]},
-                     nhip_line={"_loi": "quyen"})
+    # ky co dinh 20/10 -> giu dong ho o 14:00 20/10 VN de ky con mo (khong hong khi qua ngay)
+    import datetime as _dt  # noqa: E402
+    from app.dw import gio_vn as _G  # noqa: E402
+    _goc = _G.bay_gio
+    _G.bay_gio = lambda now=None: _goc(now) if now is not None else _dt.datetime(2026, 10, 20, 14, 0, tzinfo=_G.VN)
+    try:
+        nd = N.nhan_dinh(ds, "production", ky=ky, nguon={"factory": "FAC01", "from": ky[0], "to": ky[1]},
+                         nhip_line={"_loi": "quyen"})
+    finally:
+        _G.bay_gio = _goc
     nh = ((nd.get("moc") or {}).get("nhip")) or {}
     check("5 nhan_dinh(nhip_line={'_loi':'quyen'}) -> moc.nhip.ghi_chu co 'thiếu quyền' (%s)" % nh.get("ghi_chu"),
           any("thiếu quyền" in g for g in nh.get("ghi_chu") or []), nh)
