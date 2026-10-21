@@ -488,7 +488,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise KhongThay("Khung giờ %s–%s ngày %s chưa tới nên chưa có dữ liệu." % (gio_tu, gio_den, ngay.strftime("%d/%m/%Y")),
                         "The window %s-%s on %s has not started yet, so there is no data." % (gio_tu, gio_den, ngay.isoformat()),
                         "%s %s~%s 시간대는 아직 시작되지 않아 데이터가 없습니다." % (ngay.isoformat(), gio_tu, gio_den), "tuong_lai")
-    token = auth_plan.token_tu_plan(plan, mes_token.clean)  # B62x: mot cua lay token
+    # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu
+    token = auth_plan.token_tu_plan(plan, mes_token.clean)  # B62x: mot cua lay token (giu dang token cu)
+    if token is None and auth_plan.co_token_hong(plan, mes_token.clean):
+        raise mes_token.TokenHong()
     may = await giai_may(text, routing, token)
     fac_api = api_code(routing)
     svc = get_oee_service()

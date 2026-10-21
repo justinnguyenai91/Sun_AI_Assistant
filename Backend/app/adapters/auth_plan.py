@@ -49,12 +49,14 @@ def token_tu_plan(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> Opt
         return None
 
 
-def co_token_hong(plan: Any) -> bool:
+def co_token_hong(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> bool:
     """True khi plan["auth"] CO gui token (khac rong) ma khong co gia tri hop le nao (so, dict, ky tu dieu khien...).
 
     B62 (chu SP 19/10): token hong phai bi tu choi (TokenHong), KHONG duoc xuong token dich vu. token_tu_plan tra None
     cho ca "khong gui" lan "gui hong" -> adapter dat _REQ_TOKEN goi ham nay de phan biet. Gia tri falsy (None, "",
-    0, {}) va chuoi chi khoang trang = khong gui (nhu `mes_token or token` cu). Khong nem loi."""
+    0, {}) va chuoi chi khoang trang = khong gui (nhu `mes_token or token` cu). Khong nem loi.
+    sach (vd mes_token.clean): ung vien chi hop le khi qua sach — dung cung luat voi token_tu_plan(plan, sach)
+    ("Bearer " tron, ky tu vo hinh -> hong). auth khong phai dict = khong gui (test_b62_token_gia muc 2, giu)."""
     try:
         if not isinstance(plan, dict):
             return False
@@ -66,7 +68,7 @@ def co_token_hong(plan: Any) -> bool:
             v = auth.get(k)
             if not v or (isinstance(v, str) and not v.strip()):
                 continue
-            if _hop_le(v):
+            if _hop_le(v) if sach is None else (isinstance(v, str) and _hop_le(sach(v))):
                 return False
             hong = True
         return hong

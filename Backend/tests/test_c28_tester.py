@@ -333,9 +333,11 @@ def main():
                 check("C oee_key/%s == cu" % lab, km["oee_key"].get(lab) == kc["oee_key"].get(lab),
                       "moi=%s cu=%s" % (km["oee_key"].get(lab), kc["oee_key"].get(lab)))
             check("C khoa k_hl = sha256 12 ky tu", sha(TA) in km["oee_key"].get("k_hl", ""))
+            # BAI 41 SUA (S1 chot 21/10, tester e74261e S5): token CO gui ma hong -> TokenHong, KHONG BAO GIO doc / ghi
+            # cache khoa "-" (khoa "-" chi cua token dich vu khi nguoi hoi khong gui) — thay ca cu "co khoa '-'"
             for lab in ("k_so", "k_dict", "k_sur", "k_nl"):
-                check("B oee_key/%s co khoa '-'" % lab, "'-')" in km["oee_key"].get(lab, "") or
-                      km["oee_key"][lab].startswith("EXC") is False, km["oee_key"].get(lab, "")[:80])
+                check("B oee_key/%s TokenHong, khong cham cache" % lab,
+                      km["oee_key"].get(lab, "").startswith("EXC:TokenHong"), km["oee_key"].get(lab, "")[:80])
             check("D log ban moi khong chua token", not moi.get("logs"), str(moi.get("logs")).replace(TA, "<tok>")[:200])
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

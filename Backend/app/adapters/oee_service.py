@@ -344,7 +344,12 @@ class OeeService:
 
     async def _fetch_all(self, factory: str, path: str, params: Dict[str, Any], token: Optional[str] = None) -> List[dict]:
         # Token khac nhau = pham vi quyen khac nhau -> khong duoc dung chung cache.
-        _eff = token or _REQ_TOKEN.get()
+        # BAI 41 SUA: dung header TRUOC khi tra cache — token nguoi hoi co gui ma hong -> TokenHong, KHONG bao gio doc /
+        # ghi cache khoa "-" (khoa "-" chi cua token dich vu khi nguoi hoi khong gui token). Khoa tinh tu token DA chuan
+        # hoa ma header dung ("Bearer\tTOK-A" -> khoa cua TOK-A), cung thu tu ung vien voi mes_token.bearer.
+        headers = self._headers(path, token)
+        _eff = token if not mes_token.rong(token) else _REQ_TOKEN.get()
+        _eff = mes_token.clean(_eff) if isinstance(_eff, str) else None  # hong da nem TokenHong o _headers
         _tok = auth_plan.khoa_token(_eff)  # B62x: token so / dict / surrogate le -> "-", khong van
         key = (factory, path, json.dumps(params, sort_keys=True), _tok)
         now = time.time()
@@ -366,7 +371,7 @@ class OeeService:
         tong = None  # B72b: totalPages lon nhat da doc o cac trang truoc
         while True:
             q = {**params, "page": page, "size": PAGE_SIZE}
-            resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
+            resp = await mes_gateway.request("GET", url, params=q, headers=headers, timeout=120)
             if resp.status_code in (401, 403, 601):
                 try:
                     detail = (resp.json() or {}).get("statusCode") or resp.text[:120]

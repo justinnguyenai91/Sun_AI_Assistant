@@ -687,6 +687,10 @@ UNIT = [
      ["tests/test_auth_plan_muse.py"], ""),
     ("B62x tester (C28 S2) — 8 adapter × auth lạ, token hợp lệ + khoá cache oee y hệt bản 81c166c",
      ["tests/test_c28_tester.py"], ""),
+    # ~1 phut, tester S1t (e74261e): 888 ca, cache oee khong khoa "-" cho token hong, dem_serial TokenHong, 7 dot bien
+    ("B62x tester (S1t e74261e) — token hỏng không chạm cache khoá \"-\", khoá từ token đã chuẩn hoá, dem_serial "
+     "TokenHong, 401/403 không thử token khác",
+     ["tests/test_b62x_tester.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
      ["tests/test_b09c2b1_pha.py"], ""),
     ("Nhập/xuất/tồn — ca phá độc lập B09c2b3 (nxt đứng riêng, ontology trên câu eval, trùng mã, Infinity, NFC, auth)",

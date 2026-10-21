@@ -202,13 +202,19 @@ def phan_bc():
             raise Stop()
     try:
         for lab, tokv, mong in (("hl", TOK, sha12(TOK)), ("strip", " " + TOK + " ", sha12(TOK)), ("none", None, "-"),
-                                ("rong", "", "-"), ("so", 123, "-"), ("dict", {"a": 1}, "-"), ("sur", "\ud800", "-"),
-                                ("nl", "a\nb", "-")):
+                                ("rong", "", "-"), ("bearer_tab", "Bearer\t" + TOK, sha12(TOK)),
+                                # BAI 41 SUA (S1 chot): token CO gui ma hong -> TokenHong, KHONG doc cache khoa "-"
+                                ("so", 123, None), ("dict", {"a": 1}, None), ("sur", "\ud800", None),
+                                ("nl", "a\nb", None), ("bearer_tron", "Bearer ", None)):
             svc._cache = C()
             oee_service._REQ_TOKEN.set(None)
             rec.clear()
             kq = thu(lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t), rec)
             key = rec.get("key")
+            if mong is None:
+                check("B oee_key/%s -> TokenHong" % lab, kq[0] == "EXC" and kq[1] == "TokenHong", str(kq))
+                check("C oee_key/%s khong cham cache" % lab, key is None, str(key)[:80])
+                continue
             check("B oee_key/%s khong van" % lab, kq[0] != "EXC", str(kq))
             check("C oee_key/%s khoa == %s" % (lab, mong), bool(key) and key[-1] == mong, str(key)[:80])
         # token tu _REQ_TOKEN (dat qua token_tu_plan) -> cung khoa voi ban cu sha256(tok)[:12]
@@ -293,9 +299,12 @@ DOT_BIEN = [
      "        if not isinstance(auth, dict):\n            return None\n", ""),
     ("b bo strip", "app/adapters/auth_plan.py", "    s = v.strip()\n", "    s = v\n"),
     ("c dao mes_token/token", "app/adapters/auth_plan.py", '_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")'),
-    ("d giu sha256 cu o oee._fetch_all", "app/adapters/oee_service.py",
-     "        _tok = auth_plan.khoa_token(_eff)",
-     '        import hashlib as _h\n        _tok = _h.sha256((_eff or "").encode("utf-8")).hexdigest()[:12] if _eff else "-"'),
+    # BAI 41 SUA: dot bien d cu (sha256 tho) thanh tuong duong khi header kiem token TRUOC -> thay bang khoa tu token tho
+    ("d khoa cache tu token tho (khong chuan hoa nhu header)", "app/adapters/oee_service.py",
+     "        _eff = mes_token.clean(_eff) if isinstance(_eff, str) else None",
+     "        _eff = _eff if isinstance(_eff, str) else None"),
+    ("f tra cache truoc khi dung header", "app/adapters/oee_service.py",
+     "        headers = self._headers(path, token)\n", ""),
     ("e bo tu choi token hong", "app/adapters/auth_plan.py", "    return tok, tok is None and co_token_hong(plan)\n",
      "    return tok, False\n"),
 ]
