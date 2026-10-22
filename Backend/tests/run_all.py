@@ -831,6 +831,8 @@ UNIT = [
     ("B93b tester S1T — 404 trang 2, 5xx sau cache, 429, 200 không JSON (như 553c4d3), timeout/ConnectError, 401/601, tra_kho chọn lại, token trong URL; 5 đột biến", ["tests/test_b93b_tester.py"], ""),
     # ~2 phut, khong Groq/MES/DB: B102 (BAI 47 G2) luot MES loi sau khi chot ke hoach van luu ngu canh; cau tiep ke thua
     ("B102 — MES 599/404/500/timeout/401 sau khi chốt kế hoạch vẫn lưu ngữ cảnh (kỳ, nhà máy, chủ đề); câu tiếp H1859/H7383 + vi/en/ko kế thừa đúng lượt lỗi; đánh dấu 'chưa có số' (bảng cũ không vẽ/đọc như số kỳ mới); 16eff9e tái hiện; 7 đột biến", ["tests/test_b102.py"], ""),
+    # ~2 phut, khong Groq/MES/DB: B102b ngu canh phien luu o MOT diem (finally quanh planner) cho moi cach ket thuc luot
+    ("B102b — ngữ cảnh lưu ở một điểm: MES lỗi httpx/quyền, rỗng, hỏng, lỗi lạ thoát planner (500) × vi/en/ko, đổi kỳ 'còn tuần trước?'; chủ phiên + dấu 'chưa có số'; 04530792 tái hiện; 5 đột biến", ["tests/test_b102b.py"], ""),
     # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
     ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
     # ~1 s, Python thuan (khong Groq/MES/DB): build_blocks + notice chong gui dup + lich su cu, dot bien trong mkdtemp

@@ -620,6 +620,10 @@ class Planner:
                     errors.append(f"{fc}: {str(e)}")
                     continue
 
+            # B102b: ngu canh luot = ke hoach cua phan DAU (nhu truoc: phan hoi tra ve mang ke hoach nay), khong phai
+            # phan cuoi ma vong lap vua chot sau cung
+            if first_response is not None:
+                _ghi_ke_hoach_luot(first_response.get("_semantic_plan"), first_response.get("_execution_plan"))
             out = first_response or {"data": [], "count": 0}
             out["data"] = merged_rows
             out["count"] = len(merged_rows)

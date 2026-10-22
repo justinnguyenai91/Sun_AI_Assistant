@@ -378,8 +378,9 @@ def ca_hanh_vi(kq):
         e1, o1 = _l(kq, ten, 1), _l(kq, ten + "_ok", 1)
         ca["H %s: ngu canh luot loi == luot OK" % ten] = bool((o0.get("ctx") or {}).get("last_time_from")) and \
             e0.get("ctx") == o0.get("ctx")
-        ca["H %s: luot loi danh dau, luot OK khong" % ten] = isinstance(e0.get("chua_co_so"), dict) and \
-            o0.get("chua_co_so") is None
+        # B102b: dau theo "luot co ghi bang moi khong", khong theo "luot co loi khong" (luot OK rong cung danh dau)
+        ca["H %s: luot loi danh dau, luot OK khong (tru khi rong)" % ten] = isinstance(e0.get("chua_co_so"), dict) and \
+            (o0.get("chua_co_so") is None) == bool(o0.get("bang"))
         ca["H %s: cau tiep goi MES y het ban OK" % ten] = bool(o1.get("goi")) and e1.get("goi") == o1.get("goi")
         ca["H %s: cau tiep ngu canh y het ban OK" % ten] = e1.get("ctx") == o1.get("ctx")
         # bang moi (ban OK co bang) -> het dau; khong co bang moi (OEE / dung may rong) -> dau con, bang van an
@@ -396,8 +397,10 @@ def ca_hanh_vi(kq):
     ca["E e_rong: ve bieu do khong ve bang thang 7 cu"] = e3.get("http") == 200 and e3.get("chart") is False
     # G. thanh cong khong co luot loi: khong dau, co bang, ve duoc
     ca["G g_ok_en: ve bieu do tren bang moi"] = _l(kq, "g_ok_en", 1).get("chart") is True
+    # B102b: luot co bang moi thi khong dau; luot thanh cong RONG (g_rong.1) tu danh dau vi khong ghi bang
     ca["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"] = all(
-        x.get("chua_co_so") is None for t in ("g_ok_en", "g_ok_ko", "g_rong") for x in kq.get(t) or [{"chua_co_so": 1}])
+        x.get("chua_co_so") is None for t in ("g_ok_en", "g_ok_ko") for x in kq.get(t) or [{"chua_co_so": 1}]) and \
+        _l(kq, "g_rong", 0).get("chua_co_so") is None and isinstance(_l(kq, "g_rong", 1).get("chua_co_so"), dict)
     # C. song song
     par = kq.get("c_song_song") or {}
     ca["C song song: du 4 phien"] = len(par) == 4
@@ -497,7 +500,7 @@ async def _ttl():
           r.han.get(k, 10 ** 9) <= 100 + RC.SESSION_TTL)
     check("TTL: con dau -> bang an", await c.get_last_result("t") is None)
     r.gio[0] = 100 + RC.SESSION_TTL
-    check("TTL: het han -> dau tu mat", await c.get_chua_co_so("t") is None and not await r.exists(k))
+    check("TTL: het han -> dau tu mat", await c.get(k) is None and not await r.exists(k))
     # bang cu cung het han truoc/dong thoi dau -> khong bao gio lo bang cu sau khi dau het
     check("TTL: dau het han thi bang cu cung da het (khong lo bang cu)", await c.get_last_result("t") is None)
     # xoa phien (khoa_phien) xoa ca dau
@@ -506,7 +509,7 @@ async def _ttl():
     await c.danh_dau_chua_co_so("u", {"x": 1})
     for kk in RC.khoa_phien("u"):
         await r2.delete(kk)
-    check("khoa_phien: xoa phien xoa ca dau", await c.get_chua_co_so("u") is None)
+    check("khoa_phien: xoa phien xoa ca dau", await c.get(RC.khoa_chua_co_so("u")) is None)
     # dau phien u khong anh huong phien v
     await c.set_last_result("v", [{"b": 1}])
     await c.danh_dau_chua_co_so("u", {"x": 1})
@@ -589,24 +592,31 @@ try:
         for ten in CHUOI_SO_OK:
             for i, a in enumerate(kq.get(ten) or []):
                 b = _l(kq_cu, ten, i)
-                for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
-                    va, vb = a.get(k), b.get(k) if b else None
-                    if k == "chat_text" and ten == "g_ok_ko" and isinstance(va, str) and isinstance(vb, str):
-                        # BAI56 vong 3 (ghi chu du lieu cho nguoi dung ko phai bang tieng Han, truoc do roi ve tieng Anh).
-                        # Vong 4 (tester): KHONG bo dong "ℹ️" khoi phep so sanh nua. Phan khong phai ghi chu y het ban cu;
-                        # moi dong "ℹ️" duoc SO TUNG DONG: cung so dong, cung day so (khong doi con so), ban moi co chu Han.
-                        import re as _re
-                        _num = lambda t: _re.findall(r"\d+(?:[.,]\d+)?", t)
-                        _la = [x for x in va.split("\n") if x.startswith("ℹ️")]
-                        _lb = [x for x in vb.split("\n") if x.startswith("ℹ️")]
-                        check("G %s.%d: ghi chu ℹ️ cung so dong va cung con so nhu %s" % (ten, i, GOC),
-                              len(_la) == len(_lb) and all(_num(x) == _num(y) for x, y in zip(_la, _lb)))
-                        check("G %s.%d: moi dong ghi chu ℹ️ bang tieng Han" % (ten, i),
-                              all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
-                        va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
-                        vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
-                    check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and va == vb)
-                check("G %s.%d: khong co dau chua co so" % (ten, i), a.get("chua_co_so") is None)
+                if ten == "g_rong" and i == 2:
+                    # B102b: GOC (16eff9e) ve bieu do tren bang thang 7 CU sau luot thang 5 rong = chinh loi "bang cu doc nhu
+                    # so ky moi". Gio luot rong tu danh dau chua co so -> khong ve; khac biet co chu y
+                    check("G g_rong.2: sau luot rong khong ve bieu do tren bang cu (khac %s co chu y)" % GOC,
+                          a.get("chart") is False and a.get("http") == 200)
+                else:
+                    for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
+                        va, vb = a.get(k), b.get(k) if b else None
+                        if k == "chat_text" and ten == "g_ok_ko" and isinstance(va, str) and isinstance(vb, str):
+                            # BAI56 vong 3 (ghi chu du lieu cho nguoi dung ko phai bang tieng Han, truoc do roi ve tieng Anh).
+                            # Vong 4 (tester): KHONG bo dong "ℹ️" khoi phep so sanh nua. Phan khong phai ghi chu y het ban cu;
+                            # moi dong "ℹ️" duoc SO TUNG DONG: cung so dong, cung day so (khong doi con so), ban moi co chu Han.
+                            import re as _re
+                            _num = lambda t: _re.findall(r"\d+(?:[.,]\d+)?", t)
+                            _la = [x for x in va.split("\n") if x.startswith("ℹ️")]
+                            _lb = [x for x in vb.split("\n") if x.startswith("ℹ️")]
+                            check("G %s.%d: ghi chu ℹ️ cung so dong va cung con so nhu %s" % (ten, i, GOC),
+                                  len(_la) == len(_lb) and all(_num(x) == _num(y) for x, y in zip(_la, _lb)))
+                            check("G %s.%d: moi dong ghi chu ℹ️ bang tieng Han" % (ten, i),
+                                  all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
+                            va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
+                            vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
+                        check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and va == vb)
+                check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),
+                      isinstance(a.get("chua_co_so"), dict) == (not a.get("bang") or (ten == "g_rong" and i >= 1)))
         # Khac biet DA GHI RO: luot loi sau chot nay luu ngu canh (ban cu khong) -> cau tiep khac
         check("ban %s: luot loi KHONG luu ngu canh (khac biet da ghi ro)" % GOC,
               _l(kq_cu, "h_vi_oee", 0).get("ctx", {}).get("last_time_from") is None)
@@ -626,21 +636,21 @@ DOT_BIEN = {
          ("app/planner/planner.py", "def mo_ke_hoach_luot()", "_CHO_MODULE_B102T = [None]\n\n\ndef mo_ke_hoach_luot()")],
         ["ContextVar gather"]),  # /analyze: khong co await giua mo va ghi -> chi lo o muc ham (phan tinh)
     "nhanh loi luu ke hoach thieu (execution_plan rong)": (
-        [("app/app.py", "extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)",
-          "extract_and_save_context(session_id, _kh_loi[0], {}, chua_co_so=True)")],
-        ["B b_nhom_vi: ngu canh luot 502 == luot OK cung cau"]),
+        [("app/app.py", "extract_and_save_context(sid, *ke_hoach)",
+          "extract_and_save_context(sid, ke_hoach[0], {})")],
+        ["H h_vi_oee: ngu canh luot loi == luot OK"]),
     "danh dau ca o duong thanh cong": (
-        [("app/planner/context_manager.py", "            if chua_co_so:\n", "            if True:\n")],
+        [("app/cache/redis_cache.py", "        await self.delete(khoa_chua_co_so(session_id))\n", "")],
         ["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"]),
     "dau khong co TTL dung (gap 1000 lan)": (
         [("app/cache/redis_cache.py", "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL)",
           "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL * 1000)")],
         ["TTL"]),
     "luot thanh cong rong cung xoa dau": (
-        [("app/app.py", "        _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()\n",
-          "        _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()\n"
-          "        try:\n            from app.cache.redis_cache import cache as _rc_db, khoa_chua_co_so as _k_db\n"
-          "            await _rc_db.delete(_k_db(session_id))\n        except Exception:\n            pass\n")],
+        [("app/app.py", "                await context_manager.extract_and_save_context(sid, *ke_hoach)\n",
+          "                await context_manager.extract_and_save_context(sid, *ke_hoach)\n"
+          "                from app.cache.redis_cache import khoa_chua_co_so as _k_db\n"
+          "                await _rc_nc.delete(_k_db(sid))\n")],
         ["E e_rong: luot thanh cong rong khong xoa dau"]),
     "doc bang vong qua redis truc tiep o export": (
         [("app/app.py", "rows = await _rc.get_last_result(session_id) or []",

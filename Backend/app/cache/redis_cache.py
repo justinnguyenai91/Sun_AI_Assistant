@@ -173,11 +173,6 @@ class RedisCache:
         ky truoc. Het khi set_last_result ghi bang moi."""
         await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL)
 
-    async def get_chua_co_so(self, session_id: str) -> Optional[dict]:
-        """B102: ngu canh ghi o luot MES loi (dict ky / nha may / chu de) neu ngu canh hien tai chua co so; None = co."""
-        v = await self.get(khoa_chua_co_so(session_id))
-        return v if isinstance(v, dict) else None
-
     async def set_chu_phien(self, session_id: str, user_id: Optional[str], ttl: int = SESSION_TTL):
         """B68: chu cua du lieu Redis theo sid (None = an danh). Ghi TRUOC bang: ghi chu loi thi bang
         thanh mo coi -> phien_hop_le coi la khong ro chu -> cap phien moi (an toan)."""
