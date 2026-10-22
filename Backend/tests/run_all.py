@@ -1451,6 +1451,11 @@ UNIT = [
      "nhập kho) → URL / body / header khác / log / response không token, header đúng token; so nền e470fff từng "
      "lượt; gateway gửi đúng từng byte body hợp lệ (mọi template); bearer == luật oee; 13 đột biến + D0",
      ["tests/test_bai53_tester.py"], ""),
+    ("BÀI 54: lượt MES phụ (ghép cột OEE) mang token người hỏi qua ngữ cảnh auth_plan; 401/403 bỏ cột + ghi chú",
+     ["tests/test_bai54.py"], ""),
+    ("BÀI 54 tester: câu truy vết / hỏi sau / tiếng Hàn / DJVN qua /analyze, mọi lượt MES mang token người hỏi; "
+     "ngữ cảnh song song + create_task",
+     ["tests/test_bai54_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
