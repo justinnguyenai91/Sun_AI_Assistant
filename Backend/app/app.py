@@ -333,53 +333,7 @@ def _keep_user_factory(original: str, rewritten: str) -> str:
     return f"{rewritten}, nhà máy {orig_fc}"
 
 
-# Loai du lieu Sun THAT SU tra cuu duoc (khop entities trong ontology.yaml).
-# Tra loi cau "ban cung cap duoc gi" tu danh sach nay, khong de LLM tu ke:
-# LLM tung bia "MES co 10 module".
-_CAPABILITIES = [
-    ("production", "Sản lượng & kế hoạch sản xuất",
-     "kế hoạch, thực tế, tỷ lệ đạt, tact time, lệnh sản xuất", "sản lượng TMS tháng này theo line"),
-    ("production_schedule", "Lịch sản xuất (Gantt)", "các lệnh theo line, giờ bắt đầu / kết thúc, lệnh trễ",
-     "lịch sản xuất tuần này của TMS"),
-    ("defect", "Chất lượng — lỗi sản phẩm",
-     "số lỗi, tỷ lệ lỗi %, ppm, top dạng lỗi", "top 5 lỗi của DJVN tháng trước"),
-    ("oee", "OEE",
-     "OA, OP, OQ, OEE, thời gian làm việc / vận hành / dừng", "OEE theo line tháng 8 của TMS"),
-    ("loss_time", "Thời gian dừng máy (loss time)",
-     "phút dừng, số lần dừng, theo máy / line / ca", "loss time từng máy theo ca tháng 3 bên TMS"),
-    ("inspection", "Kiểm tra chất lượng IQC / PQC / OQC",
-     "số lô kiểm, đạt / không đạt", "kết quả IQC từ tháng 4 đến tháng 8 của TMS"),
-    ("inspection_report", "Biên bản kiểm tra (PDF)", "tải file biên bản IQC / OQC đính kèm",
-     "biên bản kiểm tra IQC tháng 6 của TMS"),
-    ("inventory", "Tồn kho", "tồn trong kho, trên line, ở nhà cung cấp theo vật tư", "tồn kho tháng 9 của TMS"),
-    ("material_coverage", "Cân đối vật tư", "với tồn + hàng đang về có đủ cho nhu cầu không, mã nào thiếu",
-     "với lượng hàng còn lại tháng 9 có đủ không, nhà máy TMS"),
-    ("inbound_delivery", "Hàng đang về", "lô hàng đang trên đường, ETA, quá hạn — xem dạng dòng thời gian",
-     "hàng đang về của TMS"),
-    ("goods_receipt", "Nhập kho", "số lượng nhập theo ngày / tháng / vật tư", "nhập kho tháng 8 của TMS"),
-    ("goods_issue", "Xuất kho", "số lượng xuất theo đối tác / loại đối tác", "xuất kho tháng 8 theo loại đối tác"),
-    ("maintenance", "Bảo trì",
-     "kế hoạch bảo trì, đã làm, tỷ lệ đúng hạn", "tỷ lệ bảo trì đúng hạn tháng 7 và 8 của TMS"),
-    ("maintenance_schedule", "Lịch bảo trì", "từng máy: ngày kế hoạch, ngày làm, quá hạn chưa làm",
-     "lịch bảo trì tháng 7 của TMS"),
-]
-_CAPABILITIES_EN = {
-    "production": ("Production & plan", "plan, actual, attainment, tact time, production orders"),
-    "defect": ("Quality - defects", "defect count, defect %, ppm, top defect types"),
-    "oee": ("OEE", "OA, OP, OQ, OEE, working / operating / down time"),
-    "loss_time": ("Machine downtime (loss time)", "minutes, stop count, by machine / line / shift"),
-    "inspection": ("IQC / PQC / OQC inspection", "lots inspected, pass / fail"),
-    "inventory": ("Inventory", "stock in warehouse, on line and at suppliers by material"),
-    "material_coverage": ("Material coverage", "whether stock + inbound covers demand, which items are short"),
-    "goods_receipt": ("Goods receipt", "received qty by day / month / material"),
-    "goods_issue": ("Goods issue", "issued qty by partner / partner type"),
-    "maintenance": ("Maintenance", "planned, done, on-time rate"),
-    "production_schedule": ("Production schedule (Gantt)", "orders per line, start / end time, late orders"),
-    "inbound_delivery": ("Inbound deliveries", "shipments in transit, ETA, overdue — as a timeline"),
-    "maintenance_schedule": ("Maintenance schedule", "per machine: plan date, done date, overdue"),
-    "inspection_report": ("Inspection reports (PDF)", "download attached IQC / OQC report files"),
-}
-
+# Danh muc loai du lieu Sun tra cuu duoc: khung_tra_loi._KHA_NANG (BAI56: mot noi, vi/en/ko).
 _CAPABILITY_RE = re.compile(
     r"("
     r"(b\u1ea1n|sun|em|h\u1ec7 th\u1ed1ng|chatbot|tr\u1ee3 l\u00fd)\s*(c\u00f2n\s*)?(c\u00f3 th\u1ec3|c\u00f3|\u0111\u01b0\u1ee3c|l\u00e0m \u0111\u01b0\u1ee3c|bi\u1ebft)\s*.{0,30}?"
@@ -414,7 +368,6 @@ def _is_capability_question(text: str) -> bool:
 
 def _capability_answer(text: str, locale: str) -> str:
     """Liet ke loai du lieu that; loai nguoi dung noi 'ngoai ... ra' thi dua xuong cuoi."""
-    is_vi = str(locale or "vi").lower().startswith("vi")
     low = str(text or "").lower()
     seen = set()
     m_out = re.search(r"ngo\u00e0i\s(.{1,80}?)(\sra\b|\sc\u00f2n\b|$|\?)", low)
@@ -430,28 +383,7 @@ def _capability_answer(text: str, locale: str) -> str:
             pass
         if re.search(r"ch\u1ea5t\s*l\u01b0\u1ee3ng|l\u1ed7i", m_out.group(1)):
             seen.add("defect")
-    ordered = [c for c in _CAPABILITIES if c[0] not in seen] + [c for c in _CAPABILITIES if c[0] in seen]
-    if is_vi:
-        head = ("Ngoài những gì bạn đã xem, Sun tra cứu được các loại dữ liệu sau từ MES:"
-                if seen else "Sun tra cứu được các loại dữ liệu sau từ MES:")
-        lines = [head, ""]
-        for key, name, what, example in ordered:
-            tag = " _(bạn đã xem)_" if key in seen else ""
-            lines.append(f"- **{name}**{tag} — {what}. Ví dụ: _\u201c{example}\u201d_")
-        lines += [
-            "",
-            "Mỗi loại đều xem được theo **nhà máy** (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), "
-            "theo **ngày / tuần / tháng / khoảng thời gian**, và nhóm theo **line, model, ca, máy** khi dữ liệu có chiều đó. "
-            "Sau khi có bảng, bạn có thể hỏi tiếp: vì sao thấp, nên làm gì, cần bao nhiêu mỗi ngày để đạt kế hoạch.",
-        ]
-        return "\n".join(lines)
-    lines = ["Sun can look up these kinds of MES data:", ""]
-    for key, _name, _what, _ex in ordered:
-        n, w = _CAPABILITIES_EN[key]
-        lines.append(f"- **{n}** — {w}.")
-    lines += ["", "Each is available per factory (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), by day / week / month / range, "
-              "grouped by line, model, shift or machine where the data has that dimension."]
-    return "\n".join(lines)
+    return ktl.cau_kha_nang(seen, locale)
 
 
 from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
@@ -3723,8 +3655,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _ho_so.get("ghi_chu"):
             from app.adapters import data_notes as _dn_cn
 
-            for _vi_cn, _en_cn in _ho_so["ghi_chu"]:
-                _dn_cn.mark_note(_vi_cn, _en_cn)
+            for _g_cn in _ho_so["ghi_chu"]:
+                _dn_cn.mark_note(*_g_cn)
 
         # -----------------------
         # 1.9️⃣ Factory guard
@@ -4453,7 +4385,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B55a: ghi chu ho so ("Chuyen cua ban: RA01") — chi khi bang rong ("Chua co du lieu ... TMS") de nguoi dung
         # biet Sun da loc theo ho so; co dong thi canh bao du lieu ben duoi da du.
         if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
-            _ln_cn = ["ℹ️ " + ktl.chon_cap(_v, _e, locale) for _v, _e in _ho_so["ghi_chu"]]
+            _ln_cn = ["ℹ️ " + _g_cn[ktl.ngon_ngu(locale)] for _g_cn in _ho_so["ghi_chu"]]
             kiem_so.ghi_nguon(van_ban=_ln_cn)  # B65-2: ghi chu ho so do ma gan
             _ghi_chu_tl.extend(_ln_cn)
 

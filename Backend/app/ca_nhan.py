@@ -24,6 +24,8 @@ import unicodedata
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
+
 logger = logging.getLogger(__name__)
 
 LOAI = ("line", "model", "factory")
@@ -37,7 +39,10 @@ _X_MAX = 40
 _API_VE_KHOA = {"FAC01": "TMS", "DJVN1": "DJVN"}
 DB_TIMEOUT_S = 5.0
 
-_TEN_LOAI = {"line": ("chuyền", "line"), "model": ("model", "model"), "factory": ("nhà máy", "factory")}
+
+def _ghi_chu(ma: str, **tham_so: Any) -> Tuple[str, str, str]:
+    """Ghi chu ho so ba ngon ngu (vi, en, ko) — noi nhan ghi chu dung lai de moi lop duoi chon dung ngon ngu."""
+    return tuple(ktl.cau(ma, lg, **tham_so) for lg in ("vi", "en", "ko"))  # type: ignore[return-value]
 
 
 # --------------------------------------------------------------------------------------------- chuan hoa cau
@@ -400,32 +405,22 @@ def gop_ho_so(cu: Optional[Dict[str, Any]], loai: str, ma: Optional[str], factor
 
 
 # --------------------------------------------------------------------------------------------- cau tra loi
-def _vi(locale: Any) -> bool:
-    return str(locale or "vi").lower().startswith("vi")
+def _ten(loai: str, locale: Any) -> str:
+    """Ten loai (chuyen / line / 라인...) theo ngon ngu — MOT bang o khung_tra_loi (cn_ten_<loai>)."""
+    return ktl.cau("cn_ten_" + loai, locale)
 
 
 def mo_ta_ho_so(hs: Optional[Dict[str, Any]], locale: Any) -> str:
     from app.planner.factory_registry import display_name
 
     hs = hs or {}
-    vi = _vi(locale)
-    chua = "(chưa khai)" if vi else "(not set)"
+    chua = ktl.cau("cn_chua_khai", locale)
     fac = display_name(hs.get("factory_code")) if hs.get("factory_code") else chua
-    if vi:
-        return "nhà máy **%s** · chuyền **%s** · model **%s**" % (fac, hs.get("line_code") or chua,
-                                                                  hs.get("model_code") or chua)
-    return "factory **%s** · line **%s** · model **%s**" % (fac, hs.get("line_code") or chua,
-                                                           hs.get("model_code") or chua)
+    return ktl.cau("cn_ho_so", locale, fac=fac, line=hs.get("line_code") or chua, model=hs.get("model_code") or chua)
 
 
 def _vi_du_khai(loai: str, locale: Any) -> str:
-    if _vi(locale):
-        return {"line": "“chuyền của tôi là line rotor a” (hoặc mã, ví dụ “chuyền của tôi là RA01 ở TMS”)",
-                "model": "“model của tôi là ROTOR BELL” (hoặc mã, ví dụ “model của tôi là 10101-R01 ở TMS”)",
-                "factory": "“nhà máy của tôi là TMS”"}[loai]
-    return {"line": "\"my line is line rotor a\" (or a code, e.g. \"my line is RA01 at TMS\")",
-            "model": "\"my model is ROTOR BELL\" (or a code, e.g. \"my model is 10101-R01 at TMS\")",
-            "factory": "\"my factory is TMS\""}[loai]
+    return ktl.cau("cn_vd_" + loai, locale)
 
 
 async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optional[str], locale: Any,
@@ -439,52 +434,34 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
     request/phien > nha may ho so > tim ca hai nha may."""
     from app.planner.factory_registry import display_name
 
-    vi = _vi(locale)
     uid = hop_le_user_id(user_id)
     if not uid:
-        return {"clarify": False, "text": (
-            "Sun chưa biết bạn là ai (thiếu userId) nên chưa lưu/đọc được hồ sơ cá nhân. Bạn cứ ghi rõ mã line / "
-            "model / nhà máy ngay trong câu hỏi nhé." if vi else
-            "Sun does not know who you are (no userId), so it cannot save or read your profile. Please name the "
-            "line / model / factory in your question.")}
+        return {"clarify": False, "text": ktl.cau("cn_khong_user", locale)}
     ok, cu = await doc(uid)
     if not ok:
-        return {"clarify": False, "text": (
-            "Sun chưa đọc/ghi được hồ sơ cá nhân lúc này. Bạn thử lại sau, hoặc ghi rõ mã line / model / nhà máy "
-            "ngay trong câu hỏi." if vi else
-            "Sun cannot read or save your profile right now. Try again later, or name the line / model / factory "
-            "in your question.")}
+        return {"clarify": False, "text": ktl.cau("cn_khong_doc_ghi", locale)}
     hd, loai = kb.get("hanh_dong"), kb.get("loai")
     if hd == "xem":
-        return {"clarify": False, "text": ("Hồ sơ của bạn: " if vi else "Your profile: ") + mo_ta_ho_so(cu, locale)}
+        return {"clarify": False, "text": ktl.cau("cn_xem", locale, mo=mo_ta_ho_so(cu, locale))}
     if hd == "quen":
         if loai is None:
             if not await xoa(uid):
-                return {"clarify": False, "text": "Sun chưa xoá được hồ sơ lúc này, bạn thử lại sau." if vi else
-                        "Sun could not delete your profile right now; try again later."}
-            return {"clarify": False, "text": "Đã xoá hồ sơ cá nhân của bạn." if vi else "Your profile was deleted."}
+                return {"clarify": False, "text": ktl.cau("cn_khong_xoa", locale)}
+            return {"clarify": False, "text": ktl.cau("cn_da_xoa", locale)}
         hs, bo = gop_ho_so(cu, loai, None, None)
         if not await ghi(uid, hs):
-            return {"clarify": False, "text": "Sun chưa lưu được lúc này, bạn thử lại sau." if vi else
-                    "Sun could not save right now; try again later."}
-        ten = _TEN_LOAI[loai][0 if vi else 1]
-        msg = ("Đã quên %s của bạn." % ten) if vi else ("Forgot your %s." % ten)
+            return {"clarify": False, "text": ktl.cau("cn_khong_luu", locale)}
+        msg = ktl.cau("cn_da_quen", locale, ten=_ten(loai, locale))
         if bo:
-            msg += (" Bỏ luôn %s vì thuộc nhà máy cũ." % ", ".join(_TEN_LOAI[b][0] for b in bo) if vi else
-                    " Also cleared %s (it belonged to that factory)." % ", ".join(_TEN_LOAI[b][1] for b in bo))
-        return {"clarify": False, "text": msg + ("\nHồ sơ hiện tại: " if vi else "\nCurrent profile: ")
-                + mo_ta_ho_so(hs, locale)}
+            msg += ktl.cau("cn_bo_luon", locale, ds=", ".join(_ten(b, locale) for b in bo))
+        return {"clarify": False, "text": msg + ktl.cau("cn_ho_so_hien_tai", locale, mo=mo_ta_ho_so(hs, locale))}
 
     # khai
     x = kb.get("x") or ""
     if loai == "factory":
         fac = kb.get("nha_may")
         if not fac:
-            return {"clarify": True, "text": (
-                "Mình không biết nhà máy “%s”. Sun đọc được TMS và DJVN (và FAC01_CLOUD, DJVN1_CLOUD). "
-                "Bạn khai lại, ví dụ %s." % (x, _vi_du_khai("factory", locale)) if vi else
-                "Unknown factory \"%s\". Sun covers TMS and DJVN (plus FAC01_CLOUD, DJVN1_CLOUD). Try %s."
-                % (x, _vi_du_khai("factory", locale)))}
+            return {"clarify": True, "text": ktl.cau("cn_nm_la", locale, x=x, vd=_vi_du_khai("factory", locale))}
         hs, bo = gop_ho_so(cu, "factory", fac, None)
         ma = fac
     else:
@@ -509,27 +486,19 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
                     r = dict(r, nhieu_nha_may=con)
             elif _api(str(r.get("factory") or "")) not in duoc:
                 r = {}
-        ten = _TEN_LOAI[loai][0 if vi else 1]
+        ten = _ten(loai, locale)
         if r.get("mo_ho"):
             lst = "\n".join("• **%s** — %s" % (m, t) for m, t in r["mo_ho"])
-            return {"clarify": True, "text": (
-                "“%s” ứng với %d mã ở %s — bạn khai lại bằng đúng mã, ví dụ “%s của tôi là %s”:\n%s"
-                % (x, len(r["mo_ho"]), display_name(r["factory"]), ten, r["mo_ho"][0][0], lst) if vi else
-                "\"%s\" matches %d codes at %s — declare the exact code, e.g. \"my %s is %s\":\n%s"
-                % (x, len(r["mo_ho"]), display_name(r["factory"]), ten, r["mo_ho"][0][0], lst))}
+            return {"clarify": True, "text": ktl.cau("cn_mo_ho", locale, x=x, n=len(r["mo_ho"]),
+                                                     nm=display_name(r["factory"]), ten=ten, ma=r["mo_ho"][0][0], lst=lst)}
         if r.get("nhieu_nha_may"):
-            nm = " / ".join(r["nhieu_nha_may"])
-            return {"clarify": True, "text": (
-                "“%s” có ở cả %s — bạn khai kèm nhà máy, ví dụ “%s của tôi là %s ở %s”." % (
-                    x, nm, ten, x, r["nhieu_nha_may"][0]) if vi else
-                "\"%s\" exists at %s — add the factory, e.g. \"my %s is %s at %s\"." % (
-                    x, nm, ten, x, r["nhieu_nha_may"][0]))}
+            return {"clarify": True, "text": ktl.cau("cn_nhieu_nm", locale, x=x, nm=" / ".join(r["nhieu_nha_may"]),
+                                                     ten=ten, f1=r["nhieu_nha_may"][0])}
         if not r.get("ma"):
-            o_dau = (" ở %s" % display_name(fac_goi_y)) if (vi and fac_goi_y) else (
-                (" at %s" % display_name(fac_goi_y)) if fac_goi_y else "")
-            msg = ("Sun không tìm thấy %s “%s”%s trong danh mục tên gọi đã duyệt nên chưa lưu." % (ten, x, o_dau)
-                   if vi else "Sun cannot find %s \"%s\"%s in the approved name list, so nothing was saved."
-                   % (ten, x, o_dau))
+            if fac_goi_y:
+                msg = ktl.cau("cn_khong_thay_nm", locale, ten=ten, x=x, nm=display_name(fac_goi_y))
+            else:
+                msg = ktl.cau("cn_khong_thay", locale, ten=ten, x=x)
             khac = []
             if r.get("nha_may_khac"):
                 # Luat chu SP 16/10: chi neu nha may khac khi nguoi hoi CO QUYEN o do (cung co che voi
@@ -541,27 +510,19 @@ async def xu_ly_khai_bao(kb: Dict[str, Any], user_id: Any, nha_may_biet: Optiona
                 khac = [k for k in r["nha_may_khac"] if _api(k) in duoc]
             if khac:
                 r = dict(r, nha_may_khac=khac)
-                msg += (" Tên này có ở %s — nếu bạn thuộc nhà máy đó, thêm “ở %s” vào câu khai." % (
-                    " / ".join(r["nha_may_khac"]), r["nha_may_khac"][0]) if vi else
-                    " It exists at %s — if that is your factory, add \"at %s\"." % (
-                    " / ".join(r["nha_may_khac"]), r["nha_may_khac"][0]))
+                msg += ktl.cau("cn_co_o_khac", locale, ds=" / ".join(r["nha_may_khac"]), f1=r["nha_may_khac"][0])
             return {"clarify": True, "text": msg}
         ma = r["ma"]
         hs, bo = gop_ho_so(cu, loai, ma, r["factory"])
     if not await ghi(uid, hs):
-        return {"clarify": False, "text": "Sun chưa lưu được lúc này, bạn thử lại sau." if vi else
-                "Sun could not save right now; try again later."}
-    ten = _TEN_LOAI[loai][0 if vi else 1]
-    msg = ("Đã lưu %s của bạn: **%s**." % (ten, display_name(ma) if loai == "factory" else ma) if vi else
-           "Saved your %s: **%s**." % (ten, display_name(ma) if loai == "factory" else ma))
+        return {"clarify": False, "text": ktl.cau("cn_khong_luu", locale)}
+    ten = _ten(loai, locale)
+    msg = ktl.cau("cn_da_luu", locale, ten=ten, ma=display_name(ma) if loai == "factory" else ma)
     if bo:
-        msg += (" Bỏ %s cũ vì thuộc nhà máy khác." % ", ".join(_TEN_LOAI[b][0] for b in bo) if vi else
-                " Cleared the old %s (other factory)." % ", ".join(_TEN_LOAI[b][1] for b in bo))
-    msg += ("\nHồ sơ: " if vi else "\nProfile: ") + mo_ta_ho_so(hs, locale)
+        msg += ktl.cau("cn_bo_cu", locale, ds=", ".join(_ten(b, locale) for b in bo))
+    msg += ktl.cau("cn_ho_so_dong", locale, mo=mo_ta_ho_so(hs, locale))
     if loai != "factory":
-        msg += ("\nTừ giờ hỏi “sản lượng %s tôi tháng 8/2026” là Sun lọc theo %s. Câu nêu rõ mã khác thì Sun dùng mã "
-                "trong câu." % (ten, ma) if vi else
-                "\nNow \"my %s output in August 2026\" filters by %s. A code named in the question wins." % (ten, ma))
+        msg += ktl.cau("cn_tu_gio", locale, ten=ten, ma=ma)
     return {"clarify": False, "text": msg}
 
 
@@ -570,30 +531,17 @@ def _hoi_lai(loai: str, ly_do: str, locale: Any, hs: Optional[Dict[str, Any]] = 
              fac_cau: Optional[str] = None) -> Dict[str, Any]:
     from app.planner.factory_registry import display_name
 
-    vi = _vi(locale)
-    ten = _TEN_LOAI[loai][0 if vi else 1]
-    vd = {"line": ("line RA01", "line RA01"), "model": ("model 10101-R01", "model 10101-R01"),
-          "factory": ("TMS", "TMS")}[loai][0 if vi else 1]
+    ten = _ten(loai, locale)
+    vd = {"line": "line RA01", "model": "model 10101-R01", "factory": "TMS"}[loai]
     if ly_do == "khong_user":
-        t = ("Sun chưa biết bạn là ai (thiếu userId) nên chưa hiểu “%s của tôi”. Bạn ghi rõ trong câu, ví dụ "
-             "“sản lượng %s tháng 8/2026”." % (ten, vd) if vi else
-             "Sun does not know who you are (no userId), so \"my %s\" is unknown. Name it, e.g. \"output of %s "
-             "in August 2026\"." % (ten, vd))
+        t = ktl.cau("cn_hl_khong_user", locale, ten=ten, vd=vd)
     elif ly_do == "db":
-        t = ("Sun chưa đọc được hồ sơ cá nhân lúc này nên chưa biết %s của bạn. Bạn ghi rõ trong câu, ví dụ "
-             "“sản lượng %s tháng 8/2026”." % (ten, vd) if vi else
-             "Sun cannot read your profile right now, so \"my %s\" is unknown. Name it, e.g. \"output of %s in "
-             "August 2026\"." % (ten, vd))
+        t = ktl.cau("cn_hl_db", locale, ten=ten, vd=vd)
     elif ly_do == "lech":
-        t = ("%s của bạn (%s) thuộc nhà máy %s, còn câu đang hỏi %s. Bạn ghi rõ %s hoặc nhà máy giúp mình." % (
-            ten.capitalize(), (hs or {}).get(COT[loai]), display_name((hs or {}).get("factory_code")),
-            display_name(fac_cau), ten) if vi else
-             "Your %s (%s) belongs to %s but the question is about %s. Please name the %s or the factory." % (
-            ten, (hs or {}).get(COT[loai]), display_name((hs or {}).get("factory_code")), display_name(fac_cau), ten))
+        t = ktl.cau("cn_hl_lech", locale, Ten=ten.capitalize(), ten=ten, v=(hs or {}).get(COT[loai]),
+                    nm=display_name((hs or {}).get("factory_code")), nm2=display_name(fac_cau))
     else:
-        t = ("Sun chưa biết %s của bạn. Bạn khai một lần bằng câu %s, rồi hỏi lại." % (ten, _vi_du_khai(loai, locale))
-             if vi else "Sun does not know your %s yet. Declare it once with %s, then ask again."
-             % (ten, _vi_du_khai(loai, locale)))
+        t = ktl.cau("cn_hl_chua_khai", locale, ten=ten, vd=_vi_du_khai(loai, locale))
     return {"hoi_lai": t, "truong": loai}
 
 
@@ -612,7 +560,7 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
     """Ho so cho MOT cau hoi so lieu.
 
     {} = khong lien quan (giu nguyen hanh vi cu) | {"hoi_lai", "truong"} = hoi lai, khong goi MES |
-    {"factory": F (dat vao context) hoac None, "loc": {khoa: ma}, "ghi_chu": [(vi, en)]}.
+    {"factory": F (dat vao context) hoac None, "loc": {khoa: ma}, "ghi_chu": [(vi, en, ko)]}.
     Doc DB CHI khi cau co cum ca nhan hoac khong co nha may nao (nha may mac dinh)."""
     from app.planner.factory_registry import api_code, display_name
 
@@ -626,9 +574,7 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
     if not loai_cau:
         if hs.get("factory_code"):
             f = hs["factory_code"]
-            return {"factory": f, "loc": {}, "ghi_chu": [(
-                "Câu không nêu nhà máy — Sun dùng nhà máy mặc định trong hồ sơ của bạn: %s." % display_name(f),
-                "No factory in the question — Sun used the default factory from your profile: %s." % display_name(f))]}
+            return {"factory": f, "loc": {}, "ghi_chu": [_ghi_chu("cn_gc_nm_mac_dinh", nm=display_name(f))]}
         return {}
     ly_do = "khong_user" if not uid else ("db" if not ok else "chua_khai")
     out: Dict[str, Any] = {"factory": None, "loc": {}, "ghi_chu": []}
@@ -636,14 +582,11 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
         if not hs.get("factory_code"):
             return _hoi_lai("factory", ly_do, locale)
         fac = out["factory"] = hs["factory_code"]
-        out["ghi_chu"].append(("Nhà máy của bạn: %s (theo hồ sơ cá nhân)." % display_name(fac),
-                               "Your factory: %s (from your profile)." % display_name(fac)))
+        out["ghi_chu"].append(_ghi_chu("cn_gc_nm_cua_ban", nm=display_name(fac)))
     if not fac and hs.get("factory_code"):
         # Ca khi cau neu ma line thang ("line CA01 thay cho chuyen toi"): khong nha may nao -> mac dinh ho so
         fac = out["factory"] = hs["factory_code"]
-        out["ghi_chu"].append((
-            "Câu không nêu nhà máy — Sun dùng nhà máy mặc định trong hồ sơ của bạn: %s." % display_name(fac),
-            "No factory in the question — Sun used the default factory from your profile: %s." % display_name(fac)))
+        out["ghi_chu"].append(_ghi_chu("cn_gc_nm_mac_dinh", nm=display_name(fac)))
     for loai in ("line", "model"):
         if loai not in loai_cau:
             continue
@@ -652,11 +595,11 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
         if go:
             # Ma neu ro thang ho so. Van dua ma ho so xuong (cung nha may) de planner setdefault: ma trong cau giu.
             if v and go != [v]:
-                out["ghi_chu"].append((
-                    "Câu nêu %s %s — Sun dùng mã này, không dùng %s trong hồ sơ (%s)." % (
-                        _TEN_LOAI[loai][1], ", ".join(go), _TEN_LOAI[loai][0], v),
-                    "The question names %s %s — Sun used it instead of your profile %s (%s)." % (
-                        _TEN_LOAI[loai][1], ", ".join(go), _TEN_LOAI[loai][1], v)))
+                # vi cu viet ten loai tieng Anh o cho dau ("Câu nêu model ...") va ten tieng Viet o cho sau; en / ko
+                # dung cung mot ten
+                out["ghi_chu"].append(tuple(ktl.cau(
+                    "cn_gc_dung_ma_cau", lg, ten_a=_ten(loai, "en" if lg == "vi" else lg), ten_b=_ten(loai, lg),
+                    go=", ".join(go), v=v) for lg in ("vi", "en", "ko")))
             if v and (not fac or api_code(fac) == api_code(hs.get("factory_code"))):
                 out["loc"][khoa] = v
             continue
@@ -667,6 +610,6 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
         if not fac:
             fac = out["factory"] = hs.get("factory_code")
         out["loc"][khoa] = v
-        out["ghi_chu"].append(("%s của bạn: %s (theo hồ sơ cá nhân)." % (_TEN_LOAI[loai][0].capitalize(), v),
-                               "Your %s: %s (from your profile)." % (_TEN_LOAI[loai][1], v)))
+        out["ghi_chu"].append(tuple(ktl.cau("cn_gc_cua_ban", lg, Ten=_ten(loai, lg).capitalize(), ten=_ten(loai, lg), v=v)
+                                    for lg in ("vi", "en", "ko")))
     return out

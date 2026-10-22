@@ -1010,6 +1010,116 @@ _CAU: Dict[str, tuple] = {
     "mi_thap": ("Tỷ lệ đạt thấp nhất: %(ds)s", "Lowest attainment: %(ds)s", "달성률 최저: %(ds)s"),
     "mi_tong": ("%(nhan)s toàn bảng (Σthực tế ÷ Σkế hoạch): %(v)s%%", "%(nhan)s, whole table (Σactual ÷ Σplan): %(v)s%%",
                 "%(nhan)s, 표 전체 (Σ실적 ÷ Σ계획): %(v)s%%"),
+    # --- BAI56 vong 2: ca_nhan (ho so ca nhan: khai / quen / xem / hoi lai / ghi chu) ---
+    "cn_ten_line": ("chuyền", "line", "라인"),
+    "cn_ten_model": ("model", "model", "모델"),
+    "cn_ten_factory": ("nhà máy", "factory", "공장"),
+    "cn_chua_khai": ("(chưa khai)", "(not set)", "(미설정)"),
+    "cn_vd_line": ("“chuyền của tôi là line rotor a” (hoặc mã, ví dụ “chuyền của tôi là RA01 ở TMS”)",
+                   "\"my line is line rotor a\" (or a code, e.g. \"my line is RA01 at TMS\")",
+                   "“내 라인은 line rotor a입니다” (또는 코드, 예: “내 라인은 TMS의 RA01입니다”)"),
+    "cn_vd_model": ("“model của tôi là ROTOR BELL” (hoặc mã, ví dụ “model của tôi là 10101-R01 ở TMS”)",
+                    "\"my model is ROTOR BELL\" (or a code, e.g. \"my model is 10101-R01 at TMS\")",
+                    "“내 모델은 ROTOR BELL입니다” (또는 코드, 예: “내 모델은 TMS의 10101-R01입니다”)"),
+    "cn_vd_factory": ("“nhà máy của tôi là TMS”", "\"my factory is TMS\"", "“내 공장은 TMS입니다”"),
+    "cn_ho_so": ("nhà máy **%(fac)s** · chuyền **%(line)s** · model **%(model)s**",
+                 "factory **%(fac)s** · line **%(line)s** · model **%(model)s**",
+                 "공장 **%(fac)s** · 라인 **%(line)s** · 모델 **%(model)s**"),
+    "cn_khong_user": ("Sun chưa biết bạn là ai (thiếu userId) nên chưa lưu/đọc được hồ sơ cá nhân. Bạn cứ ghi rõ mã line / "
+                      "model / nhà máy ngay trong câu hỏi nhé.",
+                      "Sun does not know who you are (no userId), so it cannot save or read your profile. Please name the "
+                      "line / model / factory in your question.",
+                      "Sun이 사용자를 알 수 없어(userId 없음) 개인 프로필을 저장/읽을 수 없습니다. 질문에 line / 모델 / 공장 "
+                      "코드를 직접 적어 주세요."),
+    "cn_khong_doc_ghi": ("Sun chưa đọc/ghi được hồ sơ cá nhân lúc này. Bạn thử lại sau, hoặc ghi rõ mã line / model / nhà máy "
+                         "ngay trong câu hỏi.",
+                         "Sun cannot read or save your profile right now. Try again later, or name the line / model / factory "
+                         "in your question.",
+                         "지금은 Sun이 개인 프로필을 읽거나 저장할 수 없습니다. 나중에 다시 시도하거나 질문에 line / 모델 / 공장 "
+                         "코드를 직접 적어 주세요."),
+    "cn_xem": ("Hồ sơ của bạn: %(mo)s", "Your profile: %(mo)s", "내 프로필: %(mo)s"),
+    "cn_khong_xoa": ("Sun chưa xoá được hồ sơ lúc này, bạn thử lại sau.",
+                     "Sun could not delete your profile right now; try again later.",
+                     "지금은 프로필을 삭제할 수 없습니다. 나중에 다시 시도해 주세요."),
+    "cn_da_xoa": ("Đã xoá hồ sơ cá nhân của bạn.", "Your profile was deleted.", "개인 프로필을 삭제했습니다."),
+    "cn_khong_luu": ("Sun chưa lưu được lúc này, bạn thử lại sau.", "Sun could not save right now; try again later.",
+                     "지금은 저장할 수 없습니다. 나중에 다시 시도해 주세요."),
+    "cn_da_quen": ("Đã quên %(ten)s của bạn.", "Forgot your %(ten)s.", "내 %(ten)s을(를) 삭제했습니다."),
+    "cn_bo_luon": (" Bỏ luôn %(ds)s vì thuộc nhà máy cũ.", " Also cleared %(ds)s (it belonged to that factory).",
+                   " 이전 공장에 속하므로 %(ds)s도 함께 삭제했습니다."),
+    "cn_ho_so_hien_tai": ("\nHồ sơ hiện tại: %(mo)s", "\nCurrent profile: %(mo)s", "\n현재 프로필: %(mo)s"),
+    "cn_nm_la": ("Mình không biết nhà máy “%(x)s”. Sun đọc được TMS và DJVN (và FAC01_CLOUD, DJVN1_CLOUD). Bạn khai lại, ví dụ %(vd)s.",
+                 "Unknown factory \"%(x)s\". Sun covers TMS and DJVN (plus FAC01_CLOUD, DJVN1_CLOUD). Try %(vd)s.",
+                 "“%(x)s”은(는) 알 수 없는 공장입니다. Sun은 TMS와 DJVN(및 FAC01_CLOUD, DJVN1_CLOUD)을 읽을 수 있습니다. "
+                 "다시 등록해 주세요. 예: %(vd)s."),
+    "cn_mo_ho": ("“%(x)s” ứng với %(n)d mã ở %(nm)s — bạn khai lại bằng đúng mã, ví dụ “%(ten)s của tôi là %(ma)s”:\n%(lst)s",
+                 "\"%(x)s\" matches %(n)d codes at %(nm)s — declare the exact code, e.g. \"my %(ten)s is %(ma)s\":\n%(lst)s",
+                 "“%(x)s”은(는) %(nm)s에서 %(n)d개의 코드에 해당합니다 — 정확한 코드로 다시 등록해 주세요. "
+                 "예: “내 %(ten)s은(는) %(ma)s입니다”:\n%(lst)s"),
+    "cn_nhieu_nm": ("“%(x)s” có ở cả %(nm)s — bạn khai kèm nhà máy, ví dụ “%(ten)s của tôi là %(x)s ở %(f1)s”.",
+                    "\"%(x)s\" exists at %(nm)s — add the factory, e.g. \"my %(ten)s is %(x)s at %(f1)s\".",
+                    "“%(x)s”은(는) %(nm)s 모두에 있습니다 — 공장을 함께 적어 주세요. 예: “내 %(ten)s은(는) %(f1)s의 %(x)s입니다”."),
+    "cn_khong_thay": ("Sun không tìm thấy %(ten)s “%(x)s” trong danh mục tên gọi đã duyệt nên chưa lưu.",
+                      "Sun cannot find %(ten)s \"%(x)s\" in the approved name list, so nothing was saved.",
+                      "Sun이 승인된 이름 목록에서 %(ten)s “%(x)s”을(를) 찾지 못해 저장하지 않았습니다."),
+    "cn_khong_thay_nm": ("Sun không tìm thấy %(ten)s “%(x)s” ở %(nm)s trong danh mục tên gọi đã duyệt nên chưa lưu.",
+                         "Sun cannot find %(ten)s \"%(x)s\" at %(nm)s in the approved name list, so nothing was saved.",
+                         "Sun이 승인된 이름 목록의 %(nm)s에서 %(ten)s “%(x)s”을(를) 찾지 못해 저장하지 않았습니다."),
+    "cn_co_o_khac": (" Tên này có ở %(ds)s — nếu bạn thuộc nhà máy đó, thêm “ở %(f1)s” vào câu khai.",
+                     " It exists at %(ds)s — if that is your factory, add \"at %(f1)s\".",
+                     " 이 이름은 %(ds)s에 있습니다 — 해당 공장 소속이라면 등록 문장에 “%(f1)s의”를 추가해 주세요."),
+    "cn_da_luu": ("Đã lưu %(ten)s của bạn: **%(ma)s**.", "Saved your %(ten)s: **%(ma)s**.", "내 %(ten)s을(를) 저장했습니다: **%(ma)s**."),
+    "cn_bo_cu": (" Bỏ %(ds)s cũ vì thuộc nhà máy khác.", " Cleared the old %(ds)s (other factory).",
+                 " 다른 공장에 속하므로 이전 %(ds)s을(를) 삭제했습니다."),
+    "cn_ho_so_dong": ("\nHồ sơ: %(mo)s", "\nProfile: %(mo)s", "\n프로필: %(mo)s"),
+    "cn_tu_gio": ("\nTừ giờ hỏi “sản lượng %(ten)s tôi tháng 8/2026” là Sun lọc theo %(ma)s. Câu nêu rõ mã khác thì Sun dùng mã "
+                  "trong câu.",
+                  "\nNow \"my %(ten)s output in August 2026\" filters by %(ma)s. A code named in the question wins.",
+                  "\n이제 “내 %(ten)s 2026년 8월 생산량”을 물으면 Sun이 %(ma)s 기준으로 필터링합니다. 질문에 다른 코드를 명시하면 "
+                  "그 코드를 사용합니다."),
+    "cn_hl_khong_user": ("Sun chưa biết bạn là ai (thiếu userId) nên chưa hiểu “%(ten)s của tôi”. Bạn ghi rõ trong câu, ví dụ "
+                         "“sản lượng %(vd)s tháng 8/2026”.",
+                         "Sun does not know who you are (no userId), so \"my %(ten)s\" is unknown. Name it, e.g. \"output of %(vd)s "
+                         "in August 2026\".",
+                         "Sun이 사용자를 알 수 없어(userId 없음) “내 %(ten)s”을(를) 이해할 수 없습니다. 질문에 직접 적어 주세요. "
+                         "예: “%(vd)s 2026년 8월 생산량”."),
+    "cn_hl_db": ("Sun chưa đọc được hồ sơ cá nhân lúc này nên chưa biết %(ten)s của bạn. Bạn ghi rõ trong câu, ví dụ "
+                 "“sản lượng %(vd)s tháng 8/2026”.",
+                 "Sun cannot read your profile right now, so \"my %(ten)s\" is unknown. Name it, e.g. \"output of %(vd)s in "
+                 "August 2026\".",
+                 "지금은 Sun이 개인 프로필을 읽을 수 없어 내 %(ten)s을(를) 알 수 없습니다. 질문에 직접 적어 주세요. "
+                 "예: “%(vd)s 2026년 8월 생산량”."),
+    "cn_hl_lech": ("%(Ten)s của bạn (%(v)s) thuộc nhà máy %(nm)s, còn câu đang hỏi %(nm2)s. Bạn ghi rõ %(ten)s hoặc nhà máy giúp mình.",
+                   "Your %(ten)s (%(v)s) belongs to %(nm)s but the question is about %(nm2)s. Please name the %(ten)s or the factory.",
+                   "내 %(ten)s(%(v)s)은(는) %(nm)s 소속인데 질문은 %(nm2)s에 관한 것입니다. %(ten)s 또는 공장을 직접 적어 주세요."),
+    "cn_hl_chua_khai": ("Sun chưa biết %(ten)s của bạn. Bạn khai một lần bằng câu %(vd)s, rồi hỏi lại.",
+                        "Sun does not know your %(ten)s yet. Declare it once with %(vd)s, then ask again.",
+                        "Sun은 아직 내 %(ten)s을(를) 모릅니다. %(vd)s 문장으로 한 번 등록한 후 다시 질문해 주세요."),
+    "cn_gc_nm_mac_dinh": ("Câu không nêu nhà máy — Sun dùng nhà máy mặc định trong hồ sơ của bạn: %(nm)s.",
+                          "No factory in the question — Sun used the default factory from your profile: %(nm)s.",
+                          "질문에 공장이 없어 Sun이 프로필의 기본 공장을 사용했습니다: %(nm)s."),
+    "cn_gc_nm_cua_ban": ("Nhà máy của bạn: %(nm)s (theo hồ sơ cá nhân).", "Your factory: %(nm)s (from your profile).",
+                         "내 공장: %(nm)s (개인 프로필 기준)."),
+    "cn_gc_dung_ma_cau": ("Câu nêu %(ten_a)s %(go)s — Sun dùng mã này, không dùng %(ten_b)s trong hồ sơ (%(v)s).",
+                          "The question names %(ten_a)s %(go)s — Sun used it instead of your profile %(ten_b)s (%(v)s).",
+                          "질문에 %(ten_a)s %(go)s이(가) 명시되어 있어 이 코드를 사용하며, 프로필의 %(ten_b)s(%(v)s)은(는) "
+                          "사용하지 않습니다."),
+    "cn_gc_cua_ban": ("%(Ten)s của bạn: %(v)s (theo hồ sơ cá nhân).", "Your %(ten)s: %(v)s (from your profile).",
+                      "내 %(ten)s: %(v)s (개인 프로필 기준)."),
+    # --- BAI56 vong 2: cau tra loi "Sun lam duoc gi" (danh muc kha nang) ---
+    "cap_dau": ("Sun tra cứu được các loại dữ liệu sau từ MES:", "Sun can look up these kinds of MES data:",
+                "Sun은 MES에서 다음 종류의 데이터를 조회할 수 있습니다:"),
+    "cap_dau_ngoai": ("Ngoài những gì bạn đã xem, Sun tra cứu được các loại dữ liệu sau từ MES:",
+                      "Sun can look up these kinds of MES data:",
+                      "Sun은 MES에서 다음 종류의 데이터를 조회할 수 있습니다:"),
+    "cap_dong": ("- **%(ten)s**%(tag)s — %(gi)s. Ví dụ: _“%(vd)s”_", "- **%(ten)s** — %(gi)s.", "- **%(ten)s** — %(gi)s."),
+    "cap_duoi": ("Mỗi loại đều xem được theo **nhà máy** (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), "
+                 "theo **ngày / tuần / tháng / khoảng thời gian**, và nhóm theo **line, model, ca, máy** khi dữ liệu có chiều đó. "
+                 "Sau khi có bảng, bạn có thể hỏi tiếp: vì sao thấp, nên làm gì, cần bao nhiêu mỗi ngày để đạt kế hoạch.",
+                 "Each is available per factory (TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD), by day / week / month / range, "
+                 "grouped by line, model, shift or machine where the data has that dimension.",
+                 "각 항목은 공장(TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD)별, 일 / 주 / 월 / 기간별로 조회할 수 있으며, "
+                 "데이터에 해당 차원이 있으면 line, 모델, 교대, 설비별로 묶어 볼 수 있습니다."),
 }
 
 
@@ -1017,6 +1127,71 @@ def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
     """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
     mau = _CAU[ma][ngon_ngu(locale)]
     return (mau % tham_so) if tham_so else mau
+
+
+# Loai du lieu Sun THAT SU tra cuu duoc (khop entities trong ontology.yaml): (khoa, ten, mo ta) moi cai (vi, en, ko) va
+# vi du cau hoi (chi ban vi hien). Tra loi cau "ban cung cap duoc gi" tu bang nay, khong de LLM tu ke (LLM tung bia
+# "MES co 10 module").
+_KHA_NANG = [
+    ("production", ("Sản lượng & kế hoạch sản xuất", "Production & plan", "생산량 및 생산 계획"),
+     ("kế hoạch, thực tế, tỷ lệ đạt, tact time, lệnh sản xuất", "plan, actual, attainment, tact time, production orders",
+      "계획, 실적, 달성률, tact time, 생산 오더"), "sản lượng TMS tháng này theo line"),
+    ("production_schedule", ("Lịch sản xuất (Gantt)", "Production schedule (Gantt)", "생산 일정 (Gantt)"),
+     ("các lệnh theo line, giờ bắt đầu / kết thúc, lệnh trễ", "orders per line, start / end time, late orders",
+      "line별 오더, 시작 / 종료 시간, 지연 오더"), "lịch sản xuất tuần này của TMS"),
+    ("defect", ("Chất lượng — lỗi sản phẩm", "Quality - defects", "품질 — 제품 불량"),
+     ("số lỗi, tỷ lệ lỗi %, ppm, top dạng lỗi", "defect count, defect %, ppm, top defect types",
+      "불량 수, 불량률 %, ppm, 상위 불량 유형"), "top 5 lỗi của DJVN tháng trước"),
+    ("oee", ("OEE", "OEE", "OEE"),
+     ("OA, OP, OQ, OEE, thời gian làm việc / vận hành / dừng", "OA, OP, OQ, OEE, working / operating / down time",
+      "OA, OP, OQ, OEE, 작업 / 가동 / 정지 시간"), "OEE theo line tháng 8 của TMS"),
+    ("loss_time", ("Thời gian dừng máy (loss time)", "Machine downtime (loss time)", "설비 정지 시간 (loss time)"),
+     ("phút dừng, số lần dừng, theo máy / line / ca", "minutes, stop count, by machine / line / shift",
+      "정지 시간(분), 정지 횟수, 설비 / line / 교대별"), "loss time từng máy theo ca tháng 3 bên TMS"),
+    ("inspection", ("Kiểm tra chất lượng IQC / PQC / OQC", "IQC / PQC / OQC inspection", "IQC / PQC / OQC 품질 검사"),
+     ("số lô kiểm, đạt / không đạt", "lots inspected, pass / fail", "검사 로트 수, 합격 / 불합격"),
+     "kết quả IQC từ tháng 4 đến tháng 8 của TMS"),
+    ("inspection_report", ("Biên bản kiểm tra (PDF)", "Inspection reports (PDF)", "검사 성적서 (PDF)"),
+     ("tải file biên bản IQC / OQC đính kèm", "download attached IQC / OQC report files",
+      "첨부된 IQC / OQC 성적서 파일 다운로드"), "biên bản kiểm tra IQC tháng 6 của TMS"),
+    ("inventory", ("Tồn kho", "Inventory", "재고"),
+     ("tồn trong kho, trên line, ở nhà cung cấp theo vật tư", "stock in warehouse, on line and at suppliers by material",
+      "창고, line, 공급사별 자재 재고"), "tồn kho tháng 9 của TMS"),
+    ("material_coverage", ("Cân đối vật tư", "Material coverage", "자재 수급 균형"),
+     ("với tồn + hàng đang về có đủ cho nhu cầu không, mã nào thiếu",
+      "whether stock + inbound covers demand, which items are short", "재고 + 입고 예정으로 수요를 충족하는지, 부족한 품목"),
+     "với lượng hàng còn lại tháng 9 có đủ không, nhà máy TMS"),
+    ("inbound_delivery", ("Hàng đang về", "Inbound deliveries", "입고 예정"),
+     ("lô hàng đang trên đường, ETA, quá hạn — xem dạng dòng thời gian",
+      "shipments in transit, ETA, overdue — as a timeline", "운송 중인 로트, ETA, 지연 — 타임라인으로 표시"),
+     "hàng đang về của TMS"),
+    ("goods_receipt", ("Nhập kho", "Goods receipt", "입고"),
+     ("số lượng nhập theo ngày / tháng / vật tư", "received qty by day / month / material", "일 / 월 / 자재별 입고 수량"),
+     "nhập kho tháng 8 của TMS"),
+    ("goods_issue", ("Xuất kho", "Goods issue", "출고"),
+     ("số lượng xuất theo đối tác / loại đối tác", "issued qty by partner / partner type", "거래처 / 거래처 유형별 출고 수량"),
+     "xuất kho tháng 8 theo loại đối tác"),
+    ("maintenance", ("Bảo trì", "Maintenance", "정비"),
+     ("kế hoạch bảo trì, đã làm, tỷ lệ đúng hạn", "planned, done, on-time rate", "정비 계획, 실시, 기한 준수율"),
+     "tỷ lệ bảo trì đúng hạn tháng 7 và 8 của TMS"),
+    ("maintenance_schedule", ("Lịch bảo trì", "Maintenance schedule", "정비 일정"),
+     ("từng máy: ngày kế hoạch, ngày làm, quá hạn chưa làm", "per machine: plan date, done date, overdue",
+      "설비별: 계획일, 실시일, 지연 미실시"), "lịch bảo trì tháng 7 của TMS"),
+]
+
+
+def cau_kha_nang(seen: Iterable[str], locale: Any) -> str:
+    """Cau liet ke loai du lieu Sun tra cuu duoc. `seen`: khoa nguoi dung vua noi 'ngoai ... ra' -> dua xuong cuoi
+    (vi them dau 'ban da xem'; en / ko khong co dau do, giu y het hanh vi cu)."""
+    seen = set(seen or ())
+    ng = ngon_ngu(locale)
+    ordered = [c for c in _KHA_NANG if c[0] not in seen] + [c for c in _KHA_NANG if c[0] in seen]
+    dong = [cau("cap_dau_ngoai" if seen else "cap_dau", locale), ""]
+    for khoa, ten, gi, vd in ordered:
+        dong.append(cau("cap_dong", locale, ten=ten[ng], gi=gi[ng], vd=vd,
+                        tag=" _(bạn đã xem)_" if (ng == 0 and khoa in seen) else ""))
+    dong += ["", cau("cap_duoi", locale)]
+    return "\n".join(dong)
 
 
 def dv_hang(don_vi: str, locale: Any, so: int = 0) -> str:

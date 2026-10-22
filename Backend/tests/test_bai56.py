@@ -60,7 +60,6 @@ NGOAI_LE = {
     ("app/ai/synthesis.py", "_rows_for_prompt"): (3, _PROMPT),
     ("app/ai/synthesis.py", "_source_note"): (2, _PROMPT),
     ("app/app.py", "_chat_via_llm"): (1, "lang_rule: cau dan LLM tra loi bang ngon ngu nao (prompt), khong hien cho nguoi dung"),
-    ("app/app.py", "_capability_answer"): (1, "danh muc kha nang chi vi/en; de-xuat-xu-ly-sau"),
     ("app/ai/phep_tinh.py", "_kiem_spec"): (8, "ly do loi spec phep tinh (log/LLM), khong hien cho nguoi dung"),
     ("app/ai/phep_tinh.py", "_trung_binh"): (1, "nhan ket qua phep tinh vi/en (khoi dua vao prompt)"),
     ("app/ai/nhan_dinh.py", "_can_them"): (1, "manh nhan dinh vi/en dua vao prompt LLM; dong hien cho nguoi dung dung khung_tra_loi"),
@@ -69,12 +68,8 @@ NGOAI_LE = {
     ("app/ai/nhan_dinh.py", "_van_ban"): (16, "ban nhan dinh dua vao prompt LLM (khung_tra_loi.dong_nhan_dinh la ban hien thi)"),
     ("app/adapters/hoi_sau_service.py", "_dong_nghi_pham"): (1, _THAP),
     ("app/adapters/tra_kho_llm.py", "_kiem_bang_luat"): (1, _PROMPT),
-    ("app/ai/moc_noi_tai.py", "_dong_lich_su"): (3, _THAP),
-    ("app/ai/moc_noi_tai.py", "_van_ban_moc"): (13, _THAP),
-    ("app/ca_nhan.py", "_hoi_lai"): (4, _THAP),
-    ("app/ca_nhan.py", "_vi_du_khai"): (1, _THAP),
-    ("app/ca_nhan.py", "mo_ta_ho_so"): (1, _THAP),
-    ("app/ca_nhan.py", "xu_ly_khai_bao"): (18, _THAP),
+    ("app/ai/moc_noi_tai.py", "_dong_lich_su"): (3, "van ban MOC NOI TAI chi dua vao prompt LLM (nhan_dinh._van_ban_moc_dong); khong hien cho nguoi dung"),
+    ("app/ai/moc_noi_tai.py", "_van_ban_moc"): (13, "van ban MOC NOI TAI chi dua vao prompt LLM (nhan_dinh._van_ban_moc_dong); khong hien cho nguoi dung"),
 }
 
 
@@ -143,8 +138,8 @@ check("A3 moi ngoai le co ly do", all(v[1] for v in NGOAI_LE.values()))
 # cac file BAI 56 da dua het ve khung_tra_loi: 0 cho
 for f in ("app/ai/nguong_gia_dinh.py", "app/ai/chan_so.py", "app/response_blocks.py"):
     check("A4 %s khong dung cau theo ngon ngu" % f, not [k for k in thuc if k[0] == f])
-check("A5 app.py chi con 2 ngoai le (prompt + danh muc kha nang)",
-      sorted(k[1] for k in thuc if k[0] == "app/app.py") == ["_capability_answer", "_chat_via_llm"])
+check("A5 app.py chi con 1 ngoai le (prompt gui LLM: lang_rule)",
+      sorted(k[1] for k in thuc if k[0] == "app/app.py") == ["_chat_via_llm"])
 
 # ============================================================================ B. danh muc cau
 from app.adapters import errors  # noqa: E402

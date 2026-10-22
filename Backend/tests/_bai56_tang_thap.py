@@ -12,7 +12,7 @@ BACKEND = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else \
 CHON = sys.argv[2].split(",") if len(sys.argv) > 2 and sys.argv[2] else None
 os.environ.update({"DW_READ_ENABLED": "0", "REDIS_ENABLED": "false", "DATABASE_ENABLED": "false",
                    "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid", "EXTERNAL_API_TOKEN": "x", "OEE_API_TOKEN": "x",
-                   "API_KEYS": "k", "BACKEND": "groq", "TOOL_SCHEMA_ENABLED": "false"})
+                   "API_KEYS": "k", "BACKEND": "groq", "TOOL_SCHEMA_ENABLED": "false", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost", "PORT": "8000"})
 sys.path.insert(0, BACKEND)
 
 # (nhan, is_vi, locale) — vi, en, ko, va locale la (fr, ja) phai = en
@@ -264,7 +264,102 @@ def p_insights():
             ghi("cccc_%s_%s" % (q[:6].replace(" ", "_"), nh), lambda q=q, loc=loc: ts.tra_loi_chua_co_cong_cu(q, loc))
 
 
-MODULES = {"insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
+# ------------------------------------------------------------------ ca_nhan (ho so ca nhan)
+def p_ca_nhan():
+    import asyncio
+    from app import ca_nhan as cn
+    from app.planner import thuc_the as tt0
+    HS = {"factory_code": "FAC01", "line_code": "RA01", "model_code": "10101-R01"}
+    st = {"doc": (True, HS), "ghi": True, "xoa": True, "km": {}, "quyen": ["FAC01", "DJVN1"]}
+
+    async def _doc(uid):
+        return st["doc"]
+
+    async def _ghi(uid, hs):
+        return st["ghi"]
+
+    async def _xoa(uid):
+        return st["xoa"]
+
+    async def _quyen(token, fac):
+        return st["quyen"]
+    cn.doc, cn.ghi, cn.xoa = _doc, _ghi, _xoa
+    cn.kiem_ma = lambda loai, x, fac=None: st["km"]
+    cn.ma_go_thang = lambda text, loai, fac: st.get("go", [])
+    tt0.nha_may_co_quyen = _quyen
+
+    def khai(kb, loc, nmb="TMS"):
+        return asyncio.run(cn.xu_ly_khai_bao(kb, "u1", nmb, loc, token="t"))
+    for nh, _v, loc in NGON + [("none", True, None), ("vi-VN", True, "vi-VN")]:
+        k = nh.replace("-", "").lower()
+        ghi("cn_mt_%s" % k, lambda loc=loc: [cn.mo_ta_ho_so(HS, loc), cn.mo_ta_ho_so(None, loc), cn.mo_ta_ho_so({"factory_code": "DJVN1"}, loc)])
+        ghi("cn_vd_%s" % k, lambda loc=loc: [cn._vi_du_khai(x, loc) for x in ("line", "model", "factory")])
+        for ld in ("khong_user", "db", "lech", "chua_khai"):
+            for lo in ("line", "model", "factory"):
+                ghi("cn_hl_%s_%s_%s" % (ld, lo, k), lambda ld=ld, lo=lo, loc=loc: cn._hoi_lai(lo, ld, loc, hs=HS, fac_cau="DJVN1"))
+
+        def run(cas, kb, loc=loc):
+            st.update({"doc": (True, HS), "ghi": True, "xoa": True, "km": {}, "quyen": ["FAC01", "DJVN1"]})
+            st.update(cas)
+            return khai(kb, loc, cas.get("nmb", "TMS"))
+        cs = {
+            "xem": ({}, {"hanh_dong": "xem"}),
+            "quen_het": ({}, {"hanh_dong": "quen", "loai": None}),
+            "quen_het_loi": ({"xoa": False}, {"hanh_dong": "quen", "loai": None}),
+            "quen_line": ({}, {"hanh_dong": "quen", "loai": "line"}),
+            "quen_nm": ({}, {"hanh_dong": "quen", "loai": "factory"}),
+            "quen_loi": ({"ghi": False}, {"hanh_dong": "quen", "loai": "line"}),
+            "doc_loi": ({"doc": (False, None)}, {"hanh_dong": "xem"}),
+            "nm_la": ({}, {"hanh_dong": "khai", "loai": "factory", "x": "XYZ", "nha_may": None}),
+            "nm_ok": ({}, {"hanh_dong": "khai", "loai": "factory", "x": "DJVN", "nha_may": "DJVN1"}),
+            "nm_luu_loi": ({"ghi": False}, {"hanh_dong": "khai", "loai": "factory", "x": "DJVN", "nha_may": "DJVN1"}),
+            "mo_ho": ({"km": {"mo_ho": [("RA01", "Rotor A"), ("RA02", "Rotor B")], "factory": "FAC01"}},
+                      {"hanh_dong": "khai", "loai": "line", "x": "rotor", "nha_may": "FAC01"}),
+            "nhieu_nm": ({"km": {"nhieu_nha_may": ["TMS", "DJVN"]}, "nmb": None},
+                         {"hanh_dong": "khai", "loai": "model", "x": "m1", "nha_may": None}),
+            "khong_thay": ({"km": {}}, {"hanh_dong": "khai", "loai": "line", "x": "zz", "nha_may": "FAC01"}),
+            "khong_thay_khac": ({"km": {"nha_may_khac": ["DJVN", "TMS"]}}, {"hanh_dong": "khai", "loai": "line", "x": "zz", "nha_may": "FAC01"}),
+            "luu_line": ({"km": {"ma": "RA01", "factory": "FAC01"}}, {"hanh_dong": "khai", "loai": "line", "x": "ra01", "nha_may": "FAC01"}),
+            "luu_model_bo": ({"km": {"ma": "M9", "factory": "DJVN1"}}, {"hanh_dong": "khai", "loai": "model", "x": "m9", "nha_may": "DJVN1"}),
+            "luu_loi": ({"km": {"ma": "RA01", "factory": "FAC01"}, "ghi": False}, {"hanh_dong": "khai", "loai": "line", "x": "ra01", "nha_may": "FAC01"}),
+        }
+        for c, (cas, kb) in cs.items():
+            ghi("cn_kb_%s_%s" % (c, k), lambda cas=cas, kb=kb, run=run: run(cas, kb))
+
+        def ap(cas, text, fcc, fcn, loc=loc):
+            st.update({"doc": (True, HS)})
+            st.update(cas)
+            r = asyncio.run(cn.ap_dung(text, "u1", fcc, fcn, loc))
+            # cay moi them ban ko vao moi ghi chu (cap 3 phan tu): vi/en so voi cay cu, ko dua vao khoa rieng
+            if isinstance(r, dict) and r.get("ghi_chu"):
+                day_du = r["ghi_chu"]
+                r = dict(r, ghi_chu=[list(g[:2]) for g in day_du])
+                if loc == "ko":
+                    r["ghi_chu_ko"] = [list(g[2:]) for g in day_du]
+            return r
+        for c, (cas, text, fcc, fcn) in {
+                "mac_dinh": ({}, "san luong thang 8", None, None),
+                "chuyen_toi": ({}, "san luong chuyen toi thang 8", None, None),
+                "nm_toi": ({}, "nha may cua toi san luong", None, None),
+                "go_khac": ({"go": ["RA09"]}, "san luong chuyen toi thang 8", "FAC01", None),
+                "lech": ({}, "san luong chuyen toi", "DJVN1", None),
+                "khong_user": ({"doc": (True, None)}, "san luong chuyen toi", None, None),
+                "db": ({"doc": (False, None)}, "san luong chuyen toi", None, None),
+                "model_toi": ({}, "model toi thang 8", "FAC01", None)}.items():
+            ghi("cn_ap_%s_%s" % (c, k), lambda cas=cas, text=text, fcc=fcc, fcn=fcn, ap=ap: ap(cas, text, fcc, fcn))
+
+
+# ------------------------------------------------------------------ _capability_answer
+def p_cap():
+    from app import app as A
+    for nh, _v, loc in NGON + [("none", True, None), ("vi-VN", True, "vi-VN")]:
+        k = nh.replace("-", "").lower()
+        for c, t in (("thuong", "ban cung cap duoc gi"), ("ngoai", "ngoài sản lượng và oee ra còn gì"),
+                     ("loi", "ngoài chất lượng ra bạn làm được gì"), ("rong", "")):
+            ghi("cap_%s_%s" % (c, k), lambda t=t, loc=loc: A._capability_answer(t, loc))
+
+
+MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:
