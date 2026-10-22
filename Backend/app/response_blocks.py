@@ -634,13 +634,17 @@ def export_url_for(session_id: Optional[str], user_id: Optional[str]) -> Optiona
 _KHOI_MANG_CHU = ("clarify", "notice")
 
 
+_NGON = ("vi", "en", "ko")
+
+
 def _ngon(locale: Any) -> str:
     """vi / en / ko theo locale (cung cach chan_so._lang; locale khac -> en)."""
     lg = str(locale or "vi").strip().lower()
     return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")
 
 
-# Cau hoi lai mac dinh (chi khi nhanh hoi lai khong co chat_text) theo field cua khoi clarify.
+# Cau hoi lai theo field cua khoi clarify — MOT nguon (B106 sua 3): dong dau cau hoi lai cua app._hoi_nha_may /
+# app._hoi_ky lay tu day (cau_hoi_mac_dinh), khoi clarify khong co chat_text cung lay tu day.
 _CAU_HOI_MAC_DINH = {
     "factoryCode": {"vi": "Bạn muốn xem dữ liệu nhà máy nào?", "en": "Which factory should I query?",
                     "ko": "어느 공장의 데이터를 볼까요?"},
@@ -661,6 +665,40 @@ _KY_LUA_CHON = (
     ("tháng trước", {"vi": "Tháng trước", "en": "Last month", "ko": "지난달"}),
 )
 
+# Nha may hoi lai: (ma, nhom) — MOT nguon cho nut clarify factoryCode va cau app._hoi_nha_may.
+NHA_MAY_LUA_CHON = (("TMS", "production"), ("DJVN", "production"), ("FAC01_CLOUD", "test"), ("DJVN1_CLOUD", "test"))
+
+
+# Dong dau cua cau hoi lai DAY DU (menu co lua chon) cua app khac cau mac dinh cua khoi clarify o dung mot cho: ky
+# tieng Viet co "số liệu của". Giu ca hai nguyen van (menu: fixture hoi quy chat that; mac dinh: noi dung tin luu /
+# ngu canh cu) — ca hai nam o day, khong noi nao khac viet lai.
+_CAU_HOI_MENU = {"period": {"vi": "Bạn muốn xem số liệu của khoảng thời gian nào?"}}
+
+
+def cau_hoi_mac_dinh(field: str, locale: Any = "vi", menu: bool = False) -> str:
+    """Dong cau hoi lai cua field (factoryCode / period / ten_goi / profile) theo ngon ngu. menu=True: dong dau cau hoi
+    lai day du cua app (_hoi_ky / _hoi_nha_may)."""
+    ngon = _ngon(locale)
+    return (_CAU_HOI_MENU.get(field) or {}).get(ngon) if menu and (_CAU_HOI_MENU.get(field) or {}).get(ngon) \
+        else _CAU_HOI_MAC_DINH[field][ngon]
+
+
+def nhan_ky(locale: Any = "vi") -> List[str]:
+    """Nhan 5 lua chon ky theo ngon ngu (cung nhan tren nut clarify period)."""
+    ngon = _ngon(locale)
+    return [nhan[ngon] for _, nhan in _KY_LUA_CHON]
+
+
+def nhom_nha_may() -> List[Any]:
+    """[(nhom, [ma...])] theo thu tu NHA_MAY_LUA_CHON."""
+    out: List[Any] = []
+    for ma, nhom in NHA_MAY_LUA_CHON:
+        if out and out[-1][0] == nhom:
+            out[-1][1].append(ma)
+        else:
+            out.append((nhom, [ma]))
+    return out
+
 # ui_command khong ve gi -> phan hoi chi co lenh (chat_text rong) thi mo ta lenh thanh chu (khong noi "da lam":
 # FE chua ho tro lenh thi bang khong doi).
 _MO_TA_UI = {
@@ -677,14 +715,44 @@ def _cau_hoi(text: str, field: str, ngon: str, ca_cau: bool = False) -> str:
     return _CAU_HOI_MAC_DINH[field][ngon]
 
 
+def _co_nguyen_tu(ten: Any, chu: str) -> bool:
+    """`ten` co mat NGUYEN TU trong `chu` (hai ben khong dinh chu / so / '_' / '-'): "DJVN" khong nam trong
+    "DJVN1_CLOUD", "BA1" khong nam trong "BA10". Khong phan biet hoa thuong."""
+    ten = str(ten or "").strip()
+    return bool(ten) and re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(ten), chu, re.IGNORECASE) is not None
+
+
+def _du_lua_chon(cau: str, b: Dict[str, Any], ngon: str) -> str:
+    """BAT BIEN clarify (B106 sua 3): chu cua khoi doc duoc MOI lua chon, theo luat B65-7c P3(d) — tu 8 lua chon tro
+    xuong thi du ca; nhieu hon thi 8 dau + "va M muc khac". Cau cua tang hoi lai (chat_text / content cu) giu NGUYEN
+    VAN; lua chon chua co mat (khop nguyen tu nhan hoac ma) them MOT dong cuoi, moi lua chon mot lan. Cau da du thi
+    khong doi (goi lai khong doi)."""
+    from app.planner.ten_goi_map import HOI_LAI_TOI_DA, cau_muc_khac
+
+    opts = [o for o in (b.get("options") or []) if isinstance(o, dict) and (o.get("label") or o.get("value"))]
+    # Mot lua chon "co mat" khi cau goi no bang nhan, ma, hoac ten cung lua chon o ngon ngu khac cua nguon nhan ky
+    # (_KY_LUA_CHON) — cau cua tang hoi lai da noi "Today" thi khong noi them "Hôm nay".
+    ky = dict(_KY_LUA_CHON)
+    thieu = ["**%s**" % str(o.get("label") or o.get("value")) for o in opts[:HOI_LAI_TOI_DA]
+             if not any(_co_nguyen_tu(x, cau) for x in
+                        [o.get("label"), o.get("value")] + list((ky.get(str(o.get("value") or "")) or {}).values()))]
+    duoi = cau_muc_khac(len(opts) - HOI_LAI_TOI_DA, ngon) if len(opts) > HOI_LAI_TOI_DA else ""
+    if duoi and any(cau_muc_khac(len(opts) - HOI_LAI_TOI_DA, x) in cau for x in _NGON):
+        duoi = ""
+    them = " · ".join(thieu + ([duoi] if duoi else []))
+    if not them:
+        return cau
+    return cau + "\n" + ("• " + them if thieu else them)
+
+
 def _chu_cua_khoi(b: Dict[str, Any], chat_text: str, ngon: str) -> str:
     """Chu nguoi dung phai doc cua mot khoi mang chu. clarify: chat_text cua nhanh hoi lai (cau hoi + lua chon do
-    noi tao cau viet, da theo ngon ngu va luat cat danh sach dai cua ten_goi_map) — rong thi ghep cau hoi + nhan
-    lua chon cua khoi theo cung luat cat. notice: message."""
+    noi tao cau viet, da theo ngon ngu va luat cat danh sach dai cua ten_goi_map) + lua chon con thieu
+    (_du_lua_chon) — rong thi ghep cau hoi + nhan lua chon cua khoi theo cung luat cat. notice: message."""
     t = b.get("type")
     if t == "clarify":
         if chat_text:
-            return chat_text
+            return _du_lua_chon(chat_text, b, ngon)
         q = str(b.get("question") or "").strip()
         dong = ["• **%s**" % str(o.get("label") or o.get("value")) for o in (b.get("options") or [])
                 if isinstance(o, dict) and (o.get("label") or o.get("value"))]
@@ -769,10 +837,51 @@ PUBLIC_ERROR_DETAIL = {
 }
 
 
-def notice_loi_noi_bo() -> Dict[str, Any]:
-    """Khoi notice cua phan hoi loi noi bo (cau co dinh, chi ban vi — chua co ban dich duyet san)."""
+# Cau theo MA loi x ngon ngu — MOT nguon (B106 sua 3). Ban vi cua internal_error / llm_unavailable / upstream_timeout
+# CHINH LA PUBLIC_ERROR_DETAIL (detail 5xx, tai lieu FE muc 6). Dung khi khoi notice co `code` ma thieu `message`
+# (giu ma goc, khong doi thanh internal_error) va cho notice internal_error cua bao_dam_co_chu theo ngon ngu nguoi hoi.
+CAU_THEO_MA = {
+    "internal_error": {"vi": PUBLIC_ERROR_DETAIL["internal_error"],
+                       "en": "Something went wrong while processing your question. Send the request_id to support "
+                             "if this keeps happening.",
+                       "ko": "질문을 처리하는 중 오류가 발생했습니다. 계속 발생하면 request_id를 지원 담당자에게 보내 주세요."},
+    "llm_unavailable": {"vi": PUBLIC_ERROR_DETAIL["llm_unavailable"],
+                        "en": "The AI service is temporarily unavailable; please try again in a few seconds.",
+                        "ko": "AI 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."},
+    "upstream_timeout": {"vi": PUBLIC_ERROR_DETAIL["upstream_timeout"],
+                         "en": "The source system is responding too slowly; please try again.",
+                         "ko": "원본 시스템의 응답이 너무 느립니다. 다시 시도해 주세요."},
+    "no_permission": {"vi": "Tài khoản của bạn không có quyền xem dữ liệu này trên MES.",
+                      "en": "Your account does not have permission to view this data in MES.",
+                      "ko": "회원님의 계정에는 MES에서 이 데이터를 볼 권한이 없습니다."},
+    "mes_unauthorized": {"vi": "MES từ chối token tích hợp của Sun — cần quản trị cấp lại token.",
+                         "en": "MES rejected Sun's integration token — an administrator needs to renew it.",
+                         "ko": "MES가 Sun의 연동 토큰을 거부했습니다 — 관리자가 토큰을 다시 발급해야 합니다."},
+    "mes_unreachable": {"vi": "Sun chưa kết nối được máy chủ MES, bạn thử lại sau ít phút.",
+                        "en": "Sun cannot reach the MES server right now; please try again in a few minutes.",
+                        "ko": "Sun이 지금 MES 서버에 연결할 수 없습니다. 몇 분 후 다시 시도해 주세요."},
+    "mes_http_error": {"vi": "MES chưa trả được dữ liệu, bạn thử lại sau ít phút.",
+                       "en": "The MES did not return the data; please try again in a few minutes.",
+                       "ko": "MES에서 데이터를 받지 못했습니다. 몇 분 후 다시 시도해 주세요."},
+}
+# Ma chua co cau rieng: van giu ma, noi ro ma (khong doan nghia).
+_CAU_MA_KHAC = {"vi": "Sun không trả lời được câu hỏi này (mã: %s).",
+                "en": "Sun could not answer this question (code: %s).",
+                "ko": "Sun이 이 질문에 답하지 못했습니다 (코드: %s)."}
+
+
+def cau_theo_ma(code: Any, locale: Any = "vi") -> str:
+    ngon = _ngon(locale)
+    m = CAU_THEO_MA.get(str(code or ""))
+    return m[ngon] if m else _CAU_MA_KHAC[ngon] % str(code or "?")
+
+
+def notice_loi_noi_bo(locale: Any = "vi") -> Dict[str, Any]:
+    """Khoi notice cua phan hoi loi noi bo, cau theo ngon ngu (CAU_THEO_MA). Mac dinh vi = PUBLIC_ERROR_DETAIL: duong
+    loi co `error` + `detail` (app._blocks_loi_noi_bo: che bi mat hong / build_blocks nem loi) giu cau vi cua detail
+    (tai lieu FE muc 4.5 + 6)."""
     return {"type": "notice", "level": "error", "code": "internal_error",
-            "message": PUBLIC_ERROR_DETAIL["internal_error"]}
+            "message": cau_theo_ma("internal_error", locale)}
 
 
 def co_khoi_text_co_chu(blocks: Any) -> bool:
@@ -780,15 +889,59 @@ def co_khoi_text_co_chu(blocks: Any) -> bool:
                for b in (blocks or []))
 
 
+# Cau toi thieu SINH TU DU LIEU khi phan hoi co khoi du lieu ma khong co chu (tom tat / LLM tra rong). Khong noi
+# "da lam" voi ui_command (mo ta lenh theo locale do bao_dam_khoi_text lo), khong dung cho luot chat (luot chat khong
+# co khoi du lieu nao).
+_CAU_TOI_THIEU = {
+    "dong": {"vi": "Đã lấy %d dòng dữ liệu.", "en": "Fetched %d rows of data.", "ko": "데이터 %d행을 가져왔습니다."},
+    "khong_dong": {"vi": "Không có dòng dữ liệu nào cho câu hỏi này.", "en": "No data rows for this question.",
+                   "ko": "이 질문에 해당하는 데이터 행이 없습니다."},
+}
+# Khoi mang noi dung cua mot luot du lieu (bang, bieu do, the so, nut tai, nguon, mo tren MES, goi y). Khoi link chi
+# co o luot du lieu (decision.mode khong la chat / ui) -> khong co bang = khong co dong nao.
+_KHOI_DU_LIEU = ("table", "chart", "kpi", "heatmap", "gantt", "timeline", "file", "source", "link", "suggestions")
+
+
+def _co_du_lieu(b: Dict[str, Any]) -> bool:
+    """Khoi co noi dung du lieu: bang can co cot hoac dong (bang khong cot khong dong = khong mang gi)."""
+    if b.get("type") == "table":
+        return bool(b.get("rows") or b.get("columns"))
+    return b.get("type") in _KHOI_DU_LIEU
+
+
+def _cau_toi_thieu(blocks: List[Dict[str, Any]], ngon: str) -> str:
+    if not any(_co_du_lieu(b) for b in blocks):
+        return ""
+    n = sum(len(b.get("rows") or []) for b in blocks if b.get("type") == "table")
+    return (_CAU_TOI_THIEU["dong"][ngon] % n) if n else _CAU_TOI_THIEU["khong_dong"][ngon]
+
+
 def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: str = "vi") -> List[Dict[str, Any]]:
     """Quy tac 5 cua tai lieu FE (>= 1 khoi text co chu) DUOC BAO DAM — MOT ham cho /analyze (_analyze_chinh, ngay sau
-    build_blocks) va /history (tin luu + last_message_preview). bao_dam_khoi_text truoc; van khong co chu (LLM tra
-    content rong, tin loi luu truoc B106: blocks [] / khoi text rong + content rong) -> phan hoi loi noi bo (notice
-    internal_error + khoi text cau co dinh), giong nhanh build_blocks hong khong chat_text. Khong bia cau."""
-    out = bao_dam_khoi_text(blocks, chat_text, locale)
+    build_blocks) va /history (tin luu + last_message_preview). THIEU CHU KHONG PHAI LOI (B106 sua 3): moi khoi du lieu
+    giu nguyen (so lieu khong giau), chi them chu.
+      1. Khoi text rong bo di (khong mang gi); notice co `code` ma thieu `message` -> message theo ma + ngon ngu
+         (giu ma goc).
+      2. bao_dam_khoi_text (chu cua khoi mang chu / mo ta ui_command / chat_text).
+      3. Van khong co chu ma con khoi du lieu -> MOT cau toi thieu sinh tu du lieu dung dau ("Đã lấy N dòng dữ liệu.").
+      4. CHI khi khong con khoi nao co noi dung -> notice internal_error + khoi text, cau theo ngon ngu nguoi hoi."""
+    ngon = _ngon(locale)
+    vao: List[Dict[str, Any]] = []
+    for b in blocks or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and not str(b.get("content") or "").strip():
+            continue
+        if b.get("type") == "notice" and b.get("code") and not str(b.get("message") or "").strip():
+            b = dict(b, message=cau_theo_ma(b.get("code"), ngon))
+        vao.append(b)
+    out = bao_dam_khoi_text(vao, chat_text, locale)
     if co_khoi_text_co_chu(out):
         return out
-    return bao_dam_khoi_text([notice_loi_noi_bo()], "", locale)
+    cau = _cau_toi_thieu(out, ngon)
+    if cau:
+        return [{"type": "text", "format": "markdown", "content": cau}] + out
+    return bao_dam_khoi_text([notice_loi_noi_bo(ngon)], "", locale)
 
 
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
@@ -816,12 +969,7 @@ def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
             "type": "clarify",
             "field": "factoryCode",
             "question": _cau_hoi(text, "factoryCode", ngon),
-            "options": [
-                {"label": "TMS", "value": "TMS", "group": "production"},
-                {"label": "DJVN", "value": "DJVN", "group": "production"},
-                {"label": "FAC01_CLOUD", "value": "FAC01_CLOUD", "group": "test"},
-                {"label": "DJVN1_CLOUD", "value": "DJVN1_CLOUD", "group": "test"},
-            ],
+            "options": [{"label": ma, "value": ma, "group": nhom} for ma, nhom in NHA_MAY_LUA_CHON],
         })
         return blocks
     # Thieu moc thoi gian -> hoi lai kem cac lua chon san.

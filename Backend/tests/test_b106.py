@@ -247,13 +247,15 @@ def kiem(rb, ghi=None):
                                   "[Lệnh giao diện: hide_column Tên line]", loc)
         ck("B ui_command lich su cu (%s): mo ta lenh thang nhan noi bo" % loc,
            UI[loc] in chu(ui) and "[Lệnh giao diện" not in chu(ui), ui)
-    # B106 sua 2: bao_dam_co_chu — quy tac 5 duoc BAO DAM (khong chi log): khong co chu -> loi noi bo cau co dinh
-    loi_nb = rb.PUBLIC_ERROR_DETAIL["internal_error"]
+    # B106 sua 2: bao_dam_co_chu — quy tac 5 duoc BAO DAM (khong chi log). B106 sua 3: CHI khi khong con khoi nao co
+    # noi dung -> loi noi bo, cau theo ngon ngu nguoi hoi (mot nguon CAU_THEO_MA; vi = PUBLIC_ERROR_DETAIL).
     for loc in LOCALES:
+        loi_nb = LOI_NGON[loc]
         for ten, vao, ct in (("blocks [] + chat_text rong", [], ""),
                              ("khoi text rong + chat_text rong", [{"type": "text", "format": "markdown", "content": ""}],
                               ""),
-                             ("chi bang, khong chu", [{"type": "table", "columns": [], "rows": []}], "   ")):
+                             ("chi bang khong cot khong dong, khong chu", [{"type": "table", "columns": [], "rows": []}],
+                              "   ")):
             ra = rb.bao_dam_co_chu(vao, ct, loc)
             ck("B bao_dam_co_chu %s (%s): notice internal_error + text cau co dinh" % (ten, loc),
                [b.get("type") for b in ra] == ["text", "notice"] and ra[0].get("content") == loi_nb
@@ -267,7 +269,98 @@ def kiem(rb, ghi=None):
             bl = rb.build_blocks(resp, loc)
             ck("B bao_dam_co_chu %s (%s): da co chu -> khong doi" % (ten, loc),
                rb.bao_dam_co_chu(bl, resp.get("chat_text"), loc) == bl)
+    kiem_sua3(rb, ck)
     return loi[0]
+
+
+def kiem_sua3(rb, ck):
+    """B106 sua 3 — ba diem cung goc o bao_dam_co_chu / khoi clarify. Ky vong lay tu bang co dinh trong test (va
+    RB THAT), khong tu module dang kiem -> dot bien bang cau cung bi bat."""
+    for loc in LOCALES:
+        # (1) Thieu chu KHONG phai loi: khoi du lieu giu nguyen, them MOT cau toi thieu sinh tu du lieu
+        bang = {"type": "table", "id": "t1", "columns": [{"key": "lineCode", "label": "Line"}],
+                "rows": [{"lineCode": "BA01"}, {"lineCode": "BA02"}, {"lineCode": "BA03"}]}
+        bd = {"type": "chart", "id": "c1", "data_ref": "t1", "chart_type": "bar", "x": "lineCode", "y": []}
+        lk = {"type": "link", "items": [{"label": "Mở trên MES", "url": "http://mes/x"}]}
+        for ten, vao, ct in (("bang + bieu do + link, text rong", [{"type": "text", "content": ""}, bang, bd, lk], ""),
+                             ("tin cu chi bang, content rong", [bang], "")):
+            ra = rb.bao_dam_co_chu(vao, ct, loc)
+            ck("S3-1 %s (%s): giu moi khoi du lieu" % (ten, loc),
+               [b for b in ra if b.get("type") != "text"] == [b for b in vao if b.get("type") != "text"], ra)
+            ck("S3-1 %s (%s): MOT khoi text = cau toi thieu tu du lieu (3 dong)" % (ten, loc),
+               [b.get("content") for b in ra if b.get("type") == "text"] == [TOI_THIEU[loc] % 3], ra)
+            ck("S3-1 %s (%s): khong bien thanh loi" % (ten, loc),
+               all(b.get("code") != "internal_error" for b in ra), ra)
+            ck("S3-1 %s (%s): goi lai khong doi" % (ten, loc), rb.bao_dam_co_chu(ra, "", loc) == ra)
+        ra = rb.bao_dam_co_chu([{"type": "table", "id": "t1", "columns": [{"key": "a", "label": "A"}], "rows": []}, lk],
+                               "", loc)
+        ck("S3-1 luot du lieu 0 dong, khong chu (%s): cau 'khong co dong' + giu bang / link" % loc,
+           [b.get("type") for b in ra] == ["text", "table", "link"] and ra[0].get("content") == KHONG_DONG[loc], ra)
+        # notice co code ma thieu message -> giu code, cau theo code + ngon ngu
+        for code in ("no_permission", "mes_unreachable", "ma_la_xyz"):
+            ra = rb.bao_dam_co_chu([{"type": "notice", "level": "error", "code": code, "message": ""}], "", loc)
+            nt = [b for b in ra if b.get("type") == "notice"]
+            ck("S3-1 notice %s thieu message (%s): giu ma goc" % (code, loc),
+               len(nt) == 1 and nt[0].get("code") == code and nt[0].get("level") == "error", ra)
+            ck("S3-1 notice %s thieu message (%s): message + text = cau theo ma, ngon ngu" % (code, loc),
+               nt and nt[0].get("message") == RB.cau_theo_ma(code, loc) and chu(ra) == RB.cau_theo_ma(code, loc)
+               and (code != "ma_la_xyz" or code in chu(ra)), ra)
+            ck("S3-1 notice %s thieu message (%s): goi lai khong doi" % (code, loc), rb.bao_dam_co_chu(ra, "", loc) == ra)
+        # (3) cau loi theo ngon ngu: en / ko khong phai cau vi
+        ck("S3-3 cau internal_error (%s) dung ngon ngu" % loc,
+           (LOI_NGON[loc] == LOI_VI) == (loc == "vi") and RB.cau_theo_ma("no_permission", loc) == QUYEN[loc])
+        # (2) clarify: chu doc duoc MOI lua chon, khop nguyen tu
+        o4 = [{"label": m, "value": m} for m in ("TMS", "DJVN", "FAC01_CLOUD", "DJVN1_CLOUD")]
+        cl = {"type": "clarify", "field": "factoryCode", "question": "Q", "options": o4}
+        ra = rb.bao_dam_khoi_text([cl], "Nhà máy nào?\n• **TMS** · **DJVN1_CLOUD** · **FAC01_CLOUD**", loc)
+        ck("S3-2 bay DJVN / DJVN1_CLOUD (%s): DJVN duoc them dung MOT dong" % loc,
+           chu(ra) == "Nhà máy nào?\n• **TMS** · **DJVN1_CLOUD** · **FAC01_CLOUD**\n• **DJVN**", ra)
+        ck("S3-2 bay DJVN (%s): goi lai khong doi" % loc,
+           rb.bao_dam_khoi_text(ra, "Nhà máy nào?\n• **TMS** · **DJVN1_CLOUD** · **FAC01_CLOUD**", loc) == ra)
+        ob = [{"label": m, "value": m} for m in ("BA1", "BA10", "BA11")]
+        ra = rb.bao_dam_khoi_text([dict(cl, field="ten_goi", options=ob)], "Mã nào?\n• **BA10**\n• **BA11**", loc)
+        ck("S3-2 bay BA1 / BA10 (%s): BA1 duoc them" % loc, chu(ra) == "Mã nào?\n• **BA10**\n• **BA11**\n• **BA1**", ra)
+        ra = rb.bao_dam_khoi_text([dict(cl, options=o4)], "TMS, DJVN, FAC01_CLOUD hay DJVN1_CLOUD?", loc)
+        ck("S3-2 da du lua chon (%s): chu = nguyen van" % loc, chu(ra) == "TMS, DJVN, FAC01_CLOUD hay DJVN1_CLOUD?", ra)
+        # cau da goi lua chon ky bang ten o ngon ngu khac (cung nguon nhan ky) -> khong them nhan lan nua
+        hk = _cau_hoi_ky(loc)
+        ra = rb.bao_dam_khoi_text([{"type": "clarify", "field": "period", "question": "Q", "options": [
+            {"label": n, "value": v} for n, v in zip(KY["vi"], ["hôm nay", "hôm qua", "tuần này", "tháng này",
+                                                             "tháng trước"])]}], hk, loc)
+        ck("S3-2 hoi ky da ke nhan theo ngon ngu (%s): chu = nguyen van cau hoi ky" % loc, chu(ra) == hk, ra)
+        # tin cu: content chi la dong cau hoi
+        ra = rb.bao_dam_khoi_text([dict(cl, options=o4)], "Bạn muốn xem dữ liệu nhà máy nào?", loc)
+        ck("S3-2 tin cu content = dong cau hoi (%s): du 4 nha may" % loc,
+           chu(ra) == "Bạn muốn xem dữ liệu nhà máy nào?\n• **TMS** · **DJVN** · **FAC01_CLOUD** · **DJVN1_CLOUD**", ra)
+        # > 8 lua chon: 8 dau + "va M muc khac"
+        o10 = [{"label": "M%02d — MAIN BOX" % i, "value": "M%02d" % i} for i in range(10)]
+        ra = rb.bao_dam_khoi_text([dict(cl, field="ten_goi", options=o10)], "“main box” → 10", loc)
+        ck("S3-2 10 lua chon, chat_text khong ke (%s): 8 dau + con lai 2" % loc,
+           chu(ra) == "“main box” → 10\n• " + " · ".join("**M%02d — MAIN BOX**" % i for i in range(8))
+           + " · " + CON_LAI_2[loc], ra)
+        ra = rb.bao_dam_khoi_text([dict(cl, field="ten_goi", options=o10)],
+                                  "“main box” → 10\n" + "\n".join("• **M%02d**" % i for i in range(8)) + "\n"
+                                  + CON_LAI_2[loc], loc)
+        ra2 = rb.bao_dam_khoi_text([dict(cl, field="ten_goi", options=o10)],
+                                   "\n".join("• **M%02d**" % i for i in range(8)) + "\nvà 2 mục khác", loc)
+        ck("S3-2 10 lua chon, duoi da co o ngon ngu khac (%s): khong them duoi thu hai" % loc,
+           chu(ra2) == "\n".join("• **M%02d**" % i for i in range(8)) + "\nvà 2 mục khác", ra2)
+        ck("S3-2 10 lua chon da ke 8 + con lai (%s): khong them" % loc, CON_LAI_2[loc] in chu(ra)
+           and chu(ra).count(CON_LAI_2[loc]) == 1 and "\n• **M" in chu(ra) and chu(ra).count("M00") == 1, ra)
+
+
+LOI_VI = RB.PUBLIC_ERROR_DETAIL["internal_error"]
+LOI_NGON = {"vi": LOI_VI,
+            "en": "Something went wrong while processing your question. Send the request_id to support if this keeps "
+                  "happening.",
+            "ko": "질문을 처리하는 중 오류가 발생했습니다. 계속 발생하면 request_id를 지원 담당자에게 보내 주세요."}
+QUYEN = {"vi": "Tài khoản của bạn không có quyền xem dữ liệu này trên MES.",
+         "en": "Your account does not have permission to view this data in MES.",
+         "ko": "회원님의 계정에는 MES에서 이 데이터를 볼 권한이 없습니다."}
+TOI_THIEU = {"vi": "Đã lấy %d dòng dữ liệu.", "en": "Fetched %d rows of data.", "ko": "데이터 %d행을 가져왔습니다."}
+KHONG_DONG = {"vi": "Không có dòng dữ liệu nào cho câu hỏi này.", "en": "No data rows for this question.",
+              "ko": "이 질문에 해당하는 데이터 행이 없습니다."}
+CON_LAI_2 = {"vi": "và 2 mục khác", "en": "and 2 more", "ko": "외 2개"}
 
 
 # ------------------------------------------------------------------ A + B tren module that
@@ -303,9 +396,6 @@ check("C lich su cu content rong: van co cau hoi + lua chon bang chu",
 
 from app import history as HIS  # noqa: E402
 
-LOI_NB = RB.PUBLIC_ERROR_DETAIL["internal_error"]
-
-
 def kiem_his(his, ghi=None):
     """/history: _blocks_hien_thi (messages) va _chu_hien_thi (last_message_preview) — MOT nguon, cung luat
     bao_dam_co_chu voi luc tra loi. Tra so loi."""
@@ -330,10 +420,21 @@ def kiem_his(his, ghi=None):
                                   {"response_version": 2, "blocks": [{"type": "text", "content": ""}]}),
                                  ("legacy content rong", "", None)):
             bl = his._blocks_hien_thi(content, rj, loc)
-            ck("H %s (%s): notice internal_error + text cau co dinh" % (ten, loc),
-               [b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == LOI_NB
+            ck("H %s (%s): notice internal_error + text cau co dinh theo ngon ngu" % (ten, loc),
+               [b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == LOI_NGON[loc]
                and bl[1].get("code") == "internal_error", bl)
-            ck("H %s (%s): preview = cau co dinh" % (ten, loc), his._chu_hien_thi(content, rj, loc) == LOI_NB)
+            ck("H %s (%s): preview = cau co dinh theo ngon ngu" % (ten, loc),
+               his._chu_hien_thi(content, rj, loc) == LOI_NGON[loc])
+        # B106 sua 3: tin cu CHI bang (content rong) -> giu bang + cau toi thieu, khong bien thanh loi
+        bang = {"type": "table", "id": "t1", "columns": [{"key": "a", "label": "A"}], "rows": [{"a": 1}, {"a": 2}]}
+        bl = his._blocks_hien_thi("", {"response_version": 2, "blocks": [bang]}, loc)
+        ck("H tin cu chi bang (%s): giu bang + cau toi thieu" % loc,
+           bl == [{"type": "text", "format": "markdown", "content": TOI_THIEU[loc] % 2}, bang], bl)
+        ck("H preview tin cu chi bang (%s)" % loc,
+           his._chu_hien_thi("", {"response_version": 2, "blocks": [bang]}, loc) == TOI_THIEU[loc] % 2)
+        # B106 sua 3: tin cu clarify content = dong cau hoi -> du lua chon
+        bl = his._blocks_hien_thi(q.split("\n")[0], cu_clarify, loc)
+        ck("H tin cu clarify content dong dau (%s): co lua chon" % loc, "**Hôm nay**" in chu(bl), bl)
         bl = his._blocks_hien_thi("Chữ cũ.", None, loc)
         ck("H legacy co chu (%s): giu nguyen 1 khoi text" % loc,
            bl == [{"type": "text", "format": "markdown", "content": "Chữ cũ."}], bl)
@@ -432,7 +533,7 @@ def _che_hong(*a, **k):
 
 
 THAT = {"impl": APP._analyze_impl, "record": HIS.record_exchange, "bb": RB.build_blocks, "che": MT.scrub_secrets}
-CAU = {"vi": "sản lượng hôm nay", "en": "output today", "ko": "오늘 생산량"}
+CAU = {"vi": "sản lượng hôm nay", "en": "show me the output for today", "ko": "오늘 생산량"}
 
 
 def goi(loc, tra, hong_bb=False, hong_che=False):
@@ -453,19 +554,22 @@ def goi(loc, tra, hong_bb=False, hong_che=False):
     return r
 
 
-def _la_loi_noi_bo(bl):
-    return ([b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == LOI
-            and bl[1].get("code") == "internal_error" and bl[1].get("message") == LOI
+def _la_loi_noi_bo(bl, cau=LOI):
+    return ([b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == cau
+            and bl[1].get("code") == "internal_error" and bl[1].get("message") == cau
             and bl[1].get("text_ref") == bl[0].get("id") is not None)
 
 
 for loc in LOCALES:
     # B106 sua 2: LLM tra content rong (gpt-oss het max_tokens) -> build_blocks KHONG hong nhung khong co chu
+    # B106 sua 3: cau theo ngon ngu cua luot (effective_locale cua cau hoi) — mot nguon CAU_THEO_MA
+    cau_ngon = LOI_NGON[APP._effective_locale(CAU[loc], loc)[:2]]
     r = goi(loc, {"chat_text": "", "decision": {"mode": "chat"}})
     bl = (r.json() or {}).get("blocks") or []
-    check("F LLM tra rong (%s): 200, notice internal_error + text cau co dinh (khong blocks [])" % loc,
-          r.status_code == 200 and _la_loi_noi_bo(bl), (r.status_code, bl))
-    check("F LLM tra rong (%s): lich su content = cau co dinh" % loc, len(GHI) == 1 and GHI[0]["content"] == LOI, GHI)
+    check("F LLM tra rong (%s): 200, notice internal_error + text cau co dinh theo ngon ngu (khong blocks [])" % loc,
+          r.status_code == 200 and _la_loi_noi_bo(bl, cau_ngon), (r.status_code, bl))
+    check("F LLM tra rong (%s): lich su content = cau co dinh theo ngon ngu" % loc,
+          len(GHI) == 1 and GHI[0]["content"] == cau_ngon, GHI)
     r = goi(loc, {"chat_text": "", "decision": {"mode": "chat"}}, hong_bb=True)
     bl = (r.json() or {}).get("blocks") or []
     check("F build_blocks hong + chat_text rong (%s): 200, notice internal_error + text cau co dinh" % loc,
@@ -505,7 +609,7 @@ DOT_BIEN = {
     "notice khong con la khoi mang chu": [('_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("clarify",)')],
     "dat text_ref nhung khong chen khoi text": [("                    san = _khoi_text(chu)\n                    out.append(san)\n",
                                                  "                    san = _khoi_text(chu)\n")],
-    "clarify bo chat_text, chi ghep cau hoi": [("        if chat_text:\n            return chat_text\n",
+    "clarify bo chat_text, chi ghep cau hoi": [("        if chat_text:\n            return _du_lua_chon(chat_text, b, ngon)\n",
                                                 "        if False:\n            return chat_text\n")],
     "ko roi ve vi": [('    return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")',
                       '    return "vi" if lg.startswith("vi") else "en"')],
@@ -519,6 +623,29 @@ DOT_BIEN = {
         "if m), \"\")")],
     "bao_dam_co_chu chi ghi log, khong du phong": [("    if co_khoi_text_co_chu(out):\n        return out\n",
                                                     "    return out\n")],
+    # B106 sua 3 — (1) thieu chu khong phai loi
+    "thieu chu = loi (bo cau toi thieu, mat bang)": [("    if cau:\n        return [{\"type\": \"text\"",
+                                                     "    if False:\n        return [{\"type\": \"text\"")],
+    "notice thieu message khong dien theo ma": [("            b = dict(b, message=cau_theo_ma(b.get(\"code\"), ngon))\n",
+                                                 "            pass\n")],
+    "dem dong sai (moi bang tinh 1)": [("    n = sum(len(b.get(\"rows\") or []) for b in blocks if b.get(\"type\") == \"table\")",
+                                        "    n = sum(1 for b in blocks if b.get(\"type\") == \"table\")")],
+    # (2) clarify du lua chon, nguyen tu, P3(d)
+    "clarify tin chat_text, khong bu lua chon": [("            return _du_lua_chon(chat_text, b, ngon)\n",
+                                                  "            return chat_text\n")],
+    "khop chuoi con thay nguyen tu": [(
+        "    return bool(ten) and re.search(r\"(?<![\\w-])%s(?![\\w-])\" % re.escape(ten), chu, re.IGNORECASE) is not None",
+        "    return bool(ten) and ten.lower() in chu.lower()")],
+    "bo ten lua chon ky o ngon ngu khac": [(" + list((ky.get(str(o.get(\"value\") or \"\")) or {}).values())", "")],
+    ">8 khong them con lai": [("    duoi = cau_muc_khac(len(opts) - HOI_LAI_TOI_DA, ngon) if len(opts) > HOI_LAI_TOI_DA else \"\"",
+                               "    duoi = \"\"")],
+    "bu het lua chon, khong cat 8": [("for o in opts[:HOI_LAI_TOI_DA]", "for o in opts")],
+    # (3) cau loi theo ngon ngu
+    "internal_error cua bao_dam_co_chu chi tieng Viet": [(
+        "    return bao_dam_khoi_text([notice_loi_noi_bo(ngon)], \"\", locale)",
+        "    return bao_dam_khoi_text([notice_loi_noi_bo()], \"\", locale)")],
+    "cau theo ma luon ban vi": [("    return m[ngon] if m else _CAU_MA_KHAC[ngon] % str(code or \"?\")",
+                                 "    return m[\"vi\"] if m else _CAU_MA_KHAC[\"vi\"] % str(code or \"?\")")],
 }
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b106_db_")

@@ -206,8 +206,9 @@ resp = {"needs_name": True, "chat_text": "“main box” ứng với 2 mã khác
                          "khong-phai-dict", {"value": "B2", "label": None, "group": None}]}
 bl = build_blocks(resp)
 # B106: khoi text (chat_text nguyen van) dung truoc, clarify tro lai bang text_ref
+# B106 sua 3: chat_text nguyen van dung dau, lua chon chat_text chua neu duoc viet them MOT dong
 check("needs_name -> text + 1 khoi clarify", [b["type"] for b in bl] == ["text", "clarify"]
-      and bl[0]["content"] == resp["chat_text"] and bl[1]["text_ref"] == bl[0]["id"])
+      and bl[0]["content"] == resp["chat_text"] + "\n• **A1 — X** · **B2**" and bl[1]["text_ref"] == bl[0]["id"])
 bl = bl[1:]
 check("needs_name -> dung 1 khoi clarify", len(bl) == 1 and bl[0]["type"] == "clarify" and bl[0]["field"] == "ten_goi")
 check("question = dong dau", bl[0]["question"].startswith("“main box”") and "\n" not in bl[0]["question"])

@@ -111,10 +111,14 @@ def rut_gon_dong(dong: Any, locale: Any = "vi", toi_da: int = HOI_LAI_TOI_DA) ->
     ds = [str(d) for d in (dong or [])]
     if len(ds) <= toi_da:
         return "\n".join(ds)
-    m = len(ds) - toi_da
+    return "\n".join(ds[:toi_da] + [cau_muc_khac(len(ds) - toi_da, locale)])
+
+
+def cau_muc_khac(m: int, locale: Any = "vi") -> str:
+    """Duoi danh sach bi cat (luat B65-7c P3(d)): "và M mục khác" / "and M more" / "외 M개". MOT nguon cho rut_gon_dong
+    va bat bien clarify cua response_blocks (B106)."""
     lg = str(locale or "vi").lower()
-    tail = ("외 %d개" % m) if lg.startswith("ko") else (("and %d more" % m) if lg.startswith("en") else ("và %d mục khác" % m))
-    return "\n".join(ds[:toi_da] + [tail])
+    return ("외 %d개" % m) if lg.startswith("ko") else (("and %d more" % m) if lg.startswith("en") else ("và %d mục khác" % m))
 
 
 def chuan(s: Any) -> str:

@@ -498,8 +498,10 @@ resp = {"needs_name": True, "chat_text": "“main box” ứng với 5 mã khác
         "name_options": [{"value": o["ma"], "label": tm.nhan_lua_chon(o), "group": o["loai"]} for o in opts]}
 bl = build_blocks(resp)
 # B106: text (chat_text) + clarify (text_ref)
+# B106 sua 3: chat_text nguyen van dung dau, lua chon chat_text chua neu duoc viet them MOT dong
 check("text + mot khoi clarify", [b["type"] for b in bl] == ["text", "clarify"]
-      and bl[0]["content"] == resp["chat_text"] and bl[1]["text_ref"] == bl[0]["id"])
+      and bl[0]["content"].startswith(resp["chat_text"] + "\n• ")
+      and all("**%s**" % o["label"] in bl[0]["content"] for o in bl[1]["options"]) and bl[1]["text_ref"] == bl[0]["id"])
 bl = bl[1:]
 check("chi mot khoi clarify", len(bl) == 1 and bl[0]["type"] == "clarify")
 check("field ten_goi", bl[0]["field"] == "ten_goi")

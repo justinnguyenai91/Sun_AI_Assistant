@@ -1498,36 +1498,38 @@ _ENDPOINT_LABELS = {
 
 def _hoi_nha_may(locale: str) -> str:
     """Cau hoi lai nha may — dung chung cho Factory guard va ThieuNhaMay tu dich vu (B10g), cung mot cau chu.
-    vi / ko / en theo locale (cung cach response_blocks._ngon; dong dau = _CAU_HOI_MAC_DINH["factoryCode"])."""
+    vi / ko / en theo locale. Cau hoi va ma nha may lay tu MOT nguon o response_blocks (cau_hoi_mac_dinh,
+    NHA_MAY_LUA_CHON — cung nguon voi nut clarify); o day chi co tu noi + mo ta nhom theo ngon ngu."""
+    from app.response_blocks import cau_hoi_mac_dinh, nhom_nha_may
+
     lg = str(locale or "vi").strip().lower()
     if lg.startswith("vi"):
-        return ("Bạn muốn xem dữ liệu nhà máy nào?\n"
-                "• **TMS** hoặc **DJVN** — hệ thống production\n"
-                "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud")
-    if lg.startswith("ko"):
-        return ("어느 공장의 데이터를 볼까요?\n"
-                "• **TMS** 또는 **DJVN** — production 시스템\n"
-                "• **FAC01_CLOUD** 또는 **DJVN1_CLOUD** — 클라우드 test 시스템")
-    return ("Which factory should I query?\n"
-            "• **TMS** or **DJVN** — production\n"
-            "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test")
+        ngon, hoac, mo_ta = "vi", "hoặc", {"production": "hệ thống production", "test": "hệ thống test trên cloud"}
+    elif lg.startswith("ko"):
+        ngon, hoac, mo_ta = "ko", "또는", {"production": "production 시스템", "test": "클라우드 test 시스템"}
+    else:
+        ngon, hoac, mo_ta = "en", "or", {"production": "production", "test": "cloud test"}
+    dong = [cau_hoi_mac_dinh("factoryCode", ngon, menu=True)]
+    for nhom, ds in nhom_nha_may():
+        dong.append("• %s — %s" % ((" %s " % hoac).join("**%s**" % m for m in ds), mo_ta[nhom]))
+    return "\n".join(dong)
 
 
 def _hoi_ky(locale: str) -> str:
-    """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale; dong dau =
-    _CAU_HOI_MAC_DINH["period"] (en / ko), nhan ky = _KY_LUA_CHON cua response_blocks."""
+    """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale. Cau hoi va 5 nhan ky lay tu MOT nguon
+    o response_blocks (cau_hoi_mac_dinh, nhan_ky — cung nhan tren nut clarify period); o day chi co goi y ghi ro ky
+    (vi du doc duoc boi time_expressions)."""
+    from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
+
     lg = str(locale or "vi").strip().lower()
     if lg.startswith("vi"):
-        return ("Bạn muốn xem số liệu của khoảng thời gian nào?\n"
-                "• **Hôm nay** · **Hôm qua** · **Tuần này**\n"
-                "• **Tháng này** · **Tháng trước** · hoặc ghi rõ, ví dụ *tháng 8/2026*")
-    if lg.startswith("ko"):
-        return ("어느 기간의 데이터를 볼까요?\n"
-                "• **오늘** · **어제** · **이번 주**\n"
-                "• **이번 달** · **지난달** · 또는 직접 적어 주세요, 예: *2026년 8월*")
-    return ("Which period should I look at?\n"
-            "• **Today** · **Yesterday** · **This week**\n"
-            "• **This month** · **Last month** · or name it, e.g. *August 2026*")
+        ngon, goi_y = "vi", "hoặc ghi rõ, ví dụ *tháng 8/2026*"
+    elif lg.startswith("ko"):
+        ngon, goi_y = "ko", "또는 직접 적어 주세요, 예: *2026년 8월*"
+    else:
+        ngon, goi_y = "en", "or name it, e.g. *August 2026*"
+    n = ["**%s**" % x for x in nhan_ky(ngon)]
+    return "%s\n• %s\n• %s · %s" % (cau_hoi_mac_dinh("period", ngon, menu=True), " · ".join(n[:3]), " · ".join(n[3:]), goi_y)
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
