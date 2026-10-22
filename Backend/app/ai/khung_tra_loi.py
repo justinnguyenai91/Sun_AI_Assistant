@@ -45,6 +45,14 @@ def ngon_ngu(locale: Any) -> int:
     return 0 if loc.startswith("vi") else (2 if loc.startswith("ko") else 1)
 
 
+def ngon_tu(is_vi: Any, lang: Any = None) -> str:
+    """Tang duoi con mang co is_vi (+ locale goc `lang`): is_vi -> "vi"; khong thi locale goc neu la ko, con lai "en"
+    (luat C24L qua ngon_ngu; "vi..." ma is_vi sai van ra en nhu cu). MOT cho doi (is_vi, lang) -> ma ngon ngu."""
+    if is_vi:
+        return "vi"
+    return "ko" if ngon_ngu(lang) == 2 else "en"
+
+
 def _ngay(v: Any) -> Optional[date]:
     try:
         return date.fromisoformat(str(v or "")[:10])
@@ -586,6 +594,25 @@ _CAU: Dict[str, tuple] = {
                       "Line %(ds)s: no rows in the result (no figures).",
                       "라인 %(ds)s: 결과에 데이터가 없습니다 (수치 없음)."),
     "nl_khong_dong_them": ("và %(n)d line khác", "and %(n)d more", "외 %(n)d개"),
+    "dn_cat_trang": (
+        "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %(pages)s%(of)s trang nên số liệu "
+        "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ.",
+        "⚠️ Incomplete data: the MES returned too many pages; only %(pages)s%(of)s were read, so figures below "
+        "may be understated. Narrow the period or pick a factory / line for complete numbers.",
+        "⚠️ 데이터가 불완전합니다: MES가 너무 많은 페이지를 반환하여 %(pages)s%(of)s 페이지만 읽었으므로 아래 수치가 "
+        "실제보다 낮을 수 있습니다. 기간을 좁히거나 공장 / line을 선택하면 전체 수치를 볼 수 있습니다."),
+    "dn_why_loi": ("MES lỗi giữa chừng", "the MES failed mid-way", "MES가 도중에 오류를 냈습니다"),
+    "dn_why_khong_doc": ("MES trả dữ liệu không đọc được", "the MES returned unreadable data",
+                         "MES가 읽을 수 없는 데이터를 반환했습니다"),
+    "dn_dut_giua": (
+        "⚠️ Dữ liệu chưa đầy đủ: %(why)s, mình mới đọc %(pages)s%(of)s trang nên số liệu bên dưới có thể thấp hơn "
+        "thực tế. Bạn thử hỏi lại sau ít phút.",
+        "⚠️ Incomplete data: %(why)s; only %(pages)s%(of)s pages were read, so figures below may be understated. "
+        "Please retry in a few minutes.",
+        "⚠️ 데이터가 불완전합니다: %(why)s. %(pages)s%(of)s 페이지만 읽었으므로 아래 수치가 실제보다 낮을 수 있습니다. "
+        "몇 분 후 다시 질문해 주세요."),
+    "dn_tuoi": ("🕒 Dữ liệu MES lấy lúc %(hhmm)s.", "🕒 MES data as of %(hhmm)s.", "🕒 MES 데이터 조회 시각 %(hhmm)s."),
+    "dn_so_giu_nguyen": (" Số giữ nguyên.", " Figures kept as is.", " 수치는 그대로입니다."),
     "ten_loc_line": ("line", "line", "line"), "ten_loc_lines": ("line", "lines", "line"),
     "ten_loc_line_name": ("tên line", "line name", "line 이름"),
     "ten_loc_model": ("model", "model", "model"), "ten_loc_models": ("model", "models", "model"),
@@ -732,7 +759,7 @@ _CAU: Dict[str, tuple] = {
 }
 
 
-def cau(ma: str, locale: Any, **tham_so: Any) -> str:
+def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
     """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
     mau = _CAU[ma][ngon_ngu(locale)]
     return (mau % tham_so) if tham_so else mau

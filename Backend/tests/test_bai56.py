@@ -67,8 +67,6 @@ NGOAI_LE = {
     ("app/ai/nhan_dinh.py", "_dong_ky_mo"): (5, "ban nhan dinh dua vao prompt LLM"),
     ("app/ai/nhan_dinh.py", "_nhan_nguong"): (2, "manh nhan dinh vi/en dua vao prompt LLM"),
     ("app/ai/nhan_dinh.py", "_van_ban"): (16, "ban nhan dinh dua vao prompt LLM (khung_tra_loi.dong_nhan_dinh la ban hien thi)"),
-    ("app/adapters/data_notes.py", "_gop_op_vuot"): (1, _THAP),
-    ("app/adapters/data_notes.py", "warnings_phan"): (3, _THAP),
     ("app/adapters/hoi_sau_service.py", "_dong_nghi_pham"): (1, _THAP),
     ("app/adapters/tra_kho_llm.py", "_kiem_bang_luat"): (1, _PROMPT),
     ("app/adapters/truy_vet_service.py", "_cat"): (1, _THAP),
@@ -380,6 +378,10 @@ for _l in (None, "", "   ", "vi", "vi-VN", " VI "):
 for _l in ("ko", "ko-KR", " KO "):
     check("F6 ngon_ngu(%r) = ko" % (_l,), ktl.ngon_ngu(_l) == 2 and _HAN.search(_nl.ghi_chu_khong_dong(["L1"], _l)) is not None)
 check("F7 ghi_chu_khong_dong vi / 9 line", _nl.ghi_chu_khong_dong(["L%d" % i for i in range(10)], "vi").endswith("và 2 line khác: không có dòng dữ liệu nào trong kết quả (không có số)."))
+# F8: tham so ten "ma" / "locale" khong dung voi doi so vi tri cua cau() (loi that: ma_nhieu_danh_muc dung ma=...)
+ktl._CAU["_thu_ma"] = ("m=%(ma)s l=%(locale)s", "m=%(ma)s l=%(locale)s", "m=%(ma)s l=%(locale)s")
+check("F8 cau() nhan tham so ten ma / locale", ktl.cau("_thu_ma", "vi", ma="A1", locale="x") == "m=A1 l=x")
+del ktl._CAU["_thu_ma"]
 
 # ============================================================================ E. dot bien
 # E1: them mot cho dung cau theo ngon ngu vao app.py -> A phai bat

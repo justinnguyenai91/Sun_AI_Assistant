@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.dw import gio_vn
+from app.ai import khung_tra_loi as ktl
 
 _state: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("sun_data_notes", default=None)
 _TZ = gio_vn.VN
@@ -126,7 +127,8 @@ def warnings_phan(is_vi: bool, period_open: bool, now: Optional[float] = None,
     """B101: canh bao tach theo VAI de khung_tra_loi.lap dat dung cho — "dau" (ghi chu doi nghia con so, H74: truoc
     cau tra loi chinh), "canh_bao" (⚠️ bang bi cat) + "ghi_chu" (ℹ️, khoi SAU cau tra loi chinh), "tuoi" (🕒, cuoi)."""
     snap = snapshot()
-    is_ko = (not is_vi) and str(lang or "").strip().lower().startswith("ko")
+    loc = ktl.ngon_tu(is_vi, lang)  # ngon ngu cua cau do module nay dung (vi / en / ko)
+    is_ko = ktl.ngon_ngu(loc) == 2
     ko_map = (_state.get() or {}).get("notes_ko") or {}
     dau = list((_state.get() or {}).get("notes_dau") or [])
     p: Dict[str, List[str]] = {"dau": [], "canh_bao": [], "tuoi": [], "ghi_chu": []}
@@ -139,28 +141,16 @@ def warnings_phan(is_vi: bool, period_open: bool, now: Optional[float] = None,
         of = (" / %d" % t["total_pages"]) if t.get("total_pages") else ""
         reason = t.get("reason") or REASON_CAP
         if reason == REASON_CAP:
-            out.append(
-                "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %d%s trang nên số liệu "
-                "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ."
-                % (t["pages"], of)
-                if is_vi else
-                "⚠️ Incomplete data: the MES returned too many pages; only %d%s were read, so figures below "
-                "may be understated. Narrow the period or pick a factory / line for complete numbers." % (t["pages"], of))
+            out.append(ktl.cau("dn_cat_trang", loc, pages=t["pages"], of=of))
         else:
             # Dut giua chung khong phai do cau hoi qua rong -> khong khuyen thu hep ky, khuyen hoi lai
-            why_vi = "MES lỗi giữa chừng" if reason == REASON_ERROR else "MES trả dữ liệu không đọc được"
-            why_en = "the MES failed mid-way" if reason == REASON_ERROR else "the MES returned unreadable data"
-            out.append(
-                "⚠️ Dữ liệu chưa đầy đủ: %s, mình mới đọc %d%s trang nên số liệu bên dưới có thể thấp hơn "
-                "thực tế. Bạn thử hỏi lại sau ít phút." % (why_vi, t["pages"], of)
-                if is_vi else
-                "⚠️ Incomplete data: %s; only %d%s pages were read, so figures below may be understated. "
-                "Please retry in a few minutes." % (why_en, t["pages"], of))
+            why = ktl.cau("dn_why_loi" if reason == REASON_ERROR else "dn_why_khong_doc", loc)
+            out.append(ktl.cau("dn_dut_giua", loc, why=why, pages=t["pages"], of=of))
     fetched = snap["oldest_fetch"]
     fresh = int(os.getenv("MES_FRESH_SECONDS", "120"))
     if period_open and fetched and (now or time.time()) - fetched > fresh:
         hhmm = datetime.fromtimestamp(fetched, _TZ).strftime("%H:%M")
-        p["tuoi"].append("🕒 Dữ liệu MES lấy lúc %s." % hhmm if is_vi else "🕒 MES data as of %s." % hhmm)
+        p["tuoi"].append(ktl.cau("dn_tuoi", loc, hhmm=hhmm))
     gop_map = dict((_state.get() or {}).get("gop") or {})
     try:
         gop_txt, gop_bo = _gop_op_vuot(snap["notes"], gop_map, is_vi, is_ko)
@@ -234,5 +224,5 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
         txt += "; line %s (%s)" % (", ".join(ds), ly)
     duoi = str((g.get("duoi") or ("", ""))[i])
     txt = str((g.get("dau") or ("", ""))[i]) + txt + ("; " + duoi if duoi else "") + \
-        (" Số giữ nguyên." if is_vi else " Figures kept as is.")
+        ktl.cau("dn_so_giu_nguyen", ktl.ngon_tu(is_vi, "ko" if is_ko else None))
     return {so_key: txt}, {k for k, _x in ly_do}
