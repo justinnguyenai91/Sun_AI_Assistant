@@ -366,7 +366,7 @@ def con():
 # ================================================================ T: tinh (chay o tien trinh chinh, tren cay CAY)
 # Cho DUOC PHEP doc khoa ten mes_token / token (khong phai doc token nguoi hoi tu plan de goi MES):
 TRANG = [
-    ("app/planner/planner.py", 'auth["mes_token"] = tok'),            # ghi (sau pick_user_token)
+    # BAI 54: planner.py khong con ghi auth["mes_token"] (token di theo ngu canh yeu cau) -> bo khoi danh sach
     ("app/planner/semantic_resolver.py", 'auth["mes_token"] = token'),  # ghi (sau pick_user_token)
     ("app/app.py", 'body_ctx.get("token")'),                            # gom bi mat de che, khong goi MES
     ("app/dw/load_raw.py", '_HELD["token"]'),                           # token khoa giu kho, khong phai plan

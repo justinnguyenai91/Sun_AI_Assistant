@@ -314,30 +314,20 @@ try:
     code, rows = ask("TMS", "mesToken", tok="   ")
     check("(d) mesToken khoang trang: 0 kiem token, 0 doc kho", not MES.checks and not Kho.asked)
 
-    # (e) dot bien: _semantic_phase ve ban truoc B10f -> (a) phai hong
-    cls = planner_mod.Planner
-    real_fn = cls.__dict__["_semantic_phase"]
-    src = textwrap.dedent(inspect.getsource(real_fn))
-    new = "tok = pick_user_token(ctx)\n        if tok:\n            auth[\"mes_token\"] = tok"
-    start = src.find(new)
-    end = start + len(new)
-    check("(e) ma nguon con dung mot cho de dot bien", start > 0 and src.count(new) == 1)
-    if start > 0:
-        # ban cu dat o cung muc thut le (8 cot sau dedent)
-        old = "for k in (\"mes_token\", \"token\"):\n            if ctx.get(k):\n                auth[k] = ctx[k]"
-        mut = src[:start] + old + src[end:]
-        ns = {}
-        exec(compile(mut, "planner_dot_bien", "exec"), planner_mod.__dict__, ns)
-        cls._semantic_phase = ns["_semantic_phase"]
-        f0, t0 = fails, total
-        QUIET = True
-        try:
-            main_cases("[dot bien] ")
-            caught = fails > f0
-        finally:
-            cls._semantic_phase = real_fn
-            fails, total, QUIET = f0, t0, False
-        check("(e) dot bien 'chi chep mes_token/token' bi bat", caught)
+    # (e) dot bien: cua vao yeu cau (app._analyze_chinh) khong gan ngu canh nguoi hoi -> (a) phai hong
+    # (BAI 54: token nguoi hoi khong con chep vao plan o _semantic_phase; mot nguon la context yeu cau)
+    from app.adapters import auth_plan as _ap
+    real_gan = _ap.gan_nguoi_hoi
+    _ap.gan_nguoi_hoi = lambda ctx: _ap._NGUOI_HOI.set(None)
+    f0, t0 = fails, total
+    QUIET = True
+    try:
+        main_cases("[dot bien] ")
+        caught = fails > f0
+    finally:
+        _ap.gan_nguoi_hoi = real_gan
+        fails, total, QUIET = f0, t0, False
+    check("(e) dot bien 'cua vao khong gan ngu canh nguoi hoi' bi bat", caught)
 finally:
     restore()
 

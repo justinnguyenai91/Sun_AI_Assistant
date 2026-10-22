@@ -1125,20 +1125,13 @@ class Planner:
         if isinstance(tp, dict) and tp.get("entity"):
             from . import tool_selector
 
-            from ..adapters.mes_token import pick_user_token
-
-            auth = {}
             ctx = request.get("context") or {}
             if not isinstance(ctx, dict):
                 ctx = {}  # Planner co the bi goi thang (khong qua app.py) voi context hong
-            # B10f: frontend MES gui `mesToken` (camelCase). Truoc day duong schema chi doc `mes_token`/`token`
-            # -> auth rong: supply_service roi ve token dich vu va _stock_from_dw khong bao gio doc kho.
-            # Chon token qua cung mot ham voi semantic_resolver va app.py de moi duong mang token nhu nhau.
-            tok = pick_user_token(ctx)
-            if tok:
-                auth["mes_token"] = tok
+            # BAI 54: token nguoi hoi KHONG chep vao plan o day; moi luot MES lay no tu auth_plan.token_nguoi_hoi
+            # (ngu canh gan tu context cua yeu cau tai cua vao app._analyze_chinh).
             plan = tool_selector.to_semantic_plan(tp, str(request.get("original_input")
-                                                          or request.get("user_input") or ""), auth or None)
+                                                          or request.get("user_input") or ""), None)
             # Nha may co the den tu context cua trang MES chu khong tu cau hoi.
             if not (plan["params"].get("factoryCode")):
                 fc = ctx.get("factoryCode") or ctx.get("factory")

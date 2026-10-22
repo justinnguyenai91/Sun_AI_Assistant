@@ -477,7 +477,7 @@ DOT_BIEN = [
     ("M8 gan ngu canh ke thua yeu cau ngoai khi context khong co token",
      [(AD + "auth_plan.py", "    return _NGUOI_HOI.set(tok)", "    return _NGUOI_HOI.set(tok or _NGUOI_HOI.get())")]),
     ("M9 chep tay auth sang plan con trong planner (cach cu) -> AST bat",
-     [(PL, "            auth = {}\n            ctx = request.get", "            auth = {}\n            request['auth'] = auth\n            ctx = request.get")]),
+     [(PL, "            ctx = request.get(\"context\") or {}\n            if not isinstance(ctx, dict):\n                ctx = {}  # Planner co the bi goi thang", "            ctx = request.get(\"context\") or {}\n            request['auth'] = ctx\n            if not isinstance(ctx, dict):\n                ctx = {}  # Planner co the bi goi thang")]),
     ("M10 decision_engine noop mat token: adapter bo ngu canh (token_nguoi_hoi chi doc plan)",
      [(AD + "auth_plan.py", "    return _NGUOI_HOI.set(tok)", "    return _NGUOI_HOI.set(None)")]),
 ]

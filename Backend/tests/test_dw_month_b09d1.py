@@ -319,7 +319,13 @@ def case_planner():
                                      "filters": {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"},
                                      "auth": {"mes_token": TOKEN}})
         pl = Planner(None, None, maa.ApiDataAdapter())
-        data = await pl._data_phase(plan)
+        # BAI 54: token nguoi hoi di theo ngu canh yeu cau (cua vao app._analyze_chinh), khong chep vao plan con
+        from app.adapters import auth_plan
+        _t = auth_plan.gan_nguoi_hoi({"mesToken": TOKEN})
+        try:
+            data = await pl._data_phase(plan)
+        finally:
+            auth_plan.ha_nguoi_hoi(_t)
         return plan, pl._response_phase(data, plan)
 
     plan, resp = asyncio.run(go(["line", "symptom"]))
