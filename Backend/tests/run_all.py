@@ -699,6 +699,11 @@ UNIT = [
     ("B62y (BÀI 45) — một luật token người hỏi mọi cửa (mép Unicode, Bearer lặp, nhiều khoá), trợ từ Hàn một nguồn "
      "ở 3 nơi, cạnh từ so sánh qua chuỗi từ đệm dài",
      ["tests/test_b62y.py"], ""),
+    # BAI 45 (B62y) tester S1t: oracle viet tay x 16 cua (ca ApiDataAdapter san luong/loi), log/payload khong lo token,
+    # ontology tam (ban chep) -> 3 noi tro tu doi theo, NEN tu dem dai + do thoi gian (TUAN_TU), 16 dot bien
+    ("B62y tester (BÀI 45) — oracle luật token × 16 cửa (kể cả sản lượng/lỗi), hỏng → TokenHong 0 MES 0 cache, không lộ "
+     "token trong log; trợ từ Hàn theo ontology tạm ở 3 nơi; từ đệm dài tuyến tính; 16 đột biến",
+     ["tests/test_b62y_tester.py"], ""),
     ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
      ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
@@ -1601,6 +1606,7 @@ TUAN_TU = {
     "tests/test_b65_5_schema.py": "do thoi gian: cau 60k ky tu < 0,5 s (BAI 40 SUA 4)",
     "tests/test_b65_5_schema_tester4.py": "do thoi gian: cau 60k ky tu < 2 s",
     "tests/test_b65_5_schema_tester5.py": "do thoi gian: ty le 120k/30k < 8, 120k < 2 s",
+    "tests/test_b62y_tester.py": "do thoi gian: tu dem dai ty le 120k/30k < 8, 120k < 2 s",
 }
 
 
