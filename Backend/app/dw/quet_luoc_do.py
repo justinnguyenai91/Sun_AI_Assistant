@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""Mo hinh mien (chu SP 22/10) — quet LUOC DO cac bang danh muc t_md_* cua MES tu file backup, CHI DOC.
+
+  python -m app.dw.quet_luoc_do [--backup TMS=<file> --backup DJVN=<file>] [--manifest <load_manifest.json>]
+                                [--khong-dem] [--ra <file.md>]
+
+Nguon: file backup pg_dump dang custom (PGDMP) ma job dem da tai ve (drive_fetch.default_dest(): <NM>_backup_*.sql). Doc bang
+`pg_restore -s -f -` (chi luoc do) va `pg_restore -a -t <bang> -f -` (dem dong) — KHONG noi DB nao (MES hay kho).
+
+Moi bang t_md_* = mot CAP. Quan he cha–con lay tu:
+  1) rang buoc FOREIGN KEY khai trong luoc do (nguon chinh, ghi "fk");
+  2) cot i_<x>_id / <x>_id ma KHONG co FK nhung co bang t_md_<x> (ghi "ten" — suy theo ten, can xac nhan).
+Cot ma nha may (*factory_code) di kem trong FK ghep thi bo khi hien thi (moi bang deu co).
+In ra: cac cay (goc = bang khong co cha t_md_*), bang le, khac biet luoc do TMS/DJVN, FK ra ngoai t_md_*.
+"""
+import argparse
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+
+from app.dw.drive_fetch import default_dest
+
+TIEN_TO = "t_md_"
+HAU_TO_LICH_SU = "_history"
+
+_CREATE_RE = re.compile(r"^CREATE TABLE public\.(\w+) \(\n(.*?)\n\);", re.S | re.M)
+_FK_RE = re.compile(r"ALTER TABLE ONLY public\.(\w+)\s+ADD CONSTRAINT (\w+) FOREIGN KEY \(([^)]*)\) "
+                    r"REFERENCES public\.(\w+)\(([^)]*)\)")
+_COT_ID_RE = re.compile(r"^(?:i_)?(\w+?)_id$")
+
+
+def _la_cot_nha_may(cot):
+    return cot.endswith("factory_code")
+
+
+def doc_luoc_do(file_backup):
+    """-> (bang: {ten: [cot]}, fk: [(con, [cot], cha, [cot_cha], ten_rang_buoc)])"""
+    p = subprocess.run(["pg_restore", "-s", "-f", "-", file_backup], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=600, check=True)
+    sql = p.stdout.decode("utf-8", "replace")
+    bang = {}
+    for m in _CREATE_RE.finditer(sql):
+        cot = []
+        for dong in m.group(2).split("\n"):
+            dong = dong.strip()
+            if dong and not dong.upper().startswith(("CONSTRAINT", "PRIMARY", "UNIQUE", "CHECK")):
+                cot.append(dong.split()[0].strip('"'))
+        bang[m.group(1)] = cot
+    fk = [(m.group(1), [c.strip().strip('"') for c in m.group(3).split(",")], m.group(4),
+           [c.strip().strip('"') for c in m.group(5).split(",")], m.group(2)) for m in _FK_RE.finditer(sql)]
+    return bang, fk
+
+
+def dem_dong(file_backup, ten_bang):
+    p = subprocess.run(["pg_restore", "-a", "-t", ten_bang, "-f", "-", file_backup], stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, timeout=600)
+    if p.returncode != 0:
+        return None
+    n, trong_copy = 0, False
+    for dong in p.stdout.split(b"\n"):
+        if dong.startswith(b"COPY "):
+            trong_copy = True
+        elif dong == b"\\.":
+            trong_copy = False
+        elif trong_copy:
+            n += 1
+    return n
+
+
+def canh_cha_con(bang, fk):
+    """Canh con -> cha giua hai bang t_md_*: {(con, cha): {"cot": [...], "nguon": "fk"|"ten"}}. Tu tro rieng."""
+    canh, tu_tro, ra_ngoai = {}, defaultdict(list), defaultdict(set)
+    for con, cot, cha, _cot_cha, _ten in fk:
+        if not con.startswith(TIEN_TO):
+            continue
+        cot_hien = [c for c in cot if not _la_cot_nha_may(c)] or cot
+        if not cha.startswith(TIEN_TO):
+            ra_ngoai[con].add("%s(%s)" % (cha, ",".join(cot_hien)))
+        elif cha == con:
+            tu_tro[con].append(",".join(cot_hien))
+        else:
+            canh.setdefault((con, cha), {"cot": set(), "nguon": "fk"})["cot"].update(cot_hien)
+    co_fk = {(con, c) for con, cot, _cha, _cc, _t in fk for c in cot}
+    for con, cot in bang.items():
+        if not con.startswith(TIEN_TO):
+            continue
+        for c in cot:
+            m = _COT_ID_RE.match(c)
+            if not m or (con, c) in co_fk:
+                continue
+            cha = TIEN_TO + m.group(1)
+            if cha in bang and cha != con and (con, cha) not in canh:
+                canh[(con, cha)] = {"cot": {c}, "nguon": "ten"}
+    return canh, tu_tro, ra_ngoai
+
+
+def rut_gon_bac_cau(canh):
+    """MES khai khoa toi MOI to tien (vd t_md_equipment_id tro plant/team/.../work_station) -> giu canh con->cha chi khi
+    cha KHONG la to tien cua mot cha khac cua con (rut gon bac cau). Tra (canh giu, canh bo)."""
+    cha_cua = defaultdict(set)
+    for (con, cha) in canh:
+        cha_cua[con].add(cha)
+    nho = {}
+
+    def to_tien(b, dang=frozenset()):
+        if b in nho:
+            return nho[b]
+        kq = set()
+        for c in cha_cua[b]:
+            if c in dang:  # vong (hiem) -> khong lan tiep
+                continue
+            kq.add(c)
+            kq |= to_tien(c, dang | {b})
+        if not dang:
+            nho[b] = kq
+        return kq
+    giu, bo = {}, {}
+    for (con, cha), v in canh.items():
+        thua = any(cha in to_tien(q) for q in cha_cua[con] if q != cha)
+        (bo if thua else giu)[(con, cha)] = v
+    return giu, bo
+
+
+def _cac_cay(bang_md, canh):
+    cha_cua, con_cua = defaultdict(set), defaultdict(set)
+    for (con, cha) in canh:
+        cha_cua[con].add(cha)
+        con_cua[cha].add(con)
+    goc = sorted(b for b in bang_md if not cha_cua[b] and con_cua[b])
+    le = sorted(b for b in bang_md if not cha_cua[b] and not con_cua[b])
+    return goc, le, cha_cua, con_cua
+
+
+def ve_markdown(ket_qua, nap_kho):
+    nm_list = list(ket_qua)
+    goc_nm = nm_list[0]
+    bang, canh_du, tu_tro, ra_ngoai, dong = (ket_qua[goc_nm][k] for k in ("bang", "canh", "tu_tro", "ra_ngoai", "dong"))
+    tat_ca_md = sorted(b for b in bang if b.startswith(TIEN_TO))
+    # Bang lich su (*_history) la ban sao kiem toan cua bang goc, khong phai cap -> ra khoi cay, chi dem
+    lich_su = [b for b in tat_ca_md if b.endswith(HAU_TO_LICH_SU)]
+    bang_md = [b for b in tat_ca_md if not b.endswith(HAU_TO_LICH_SU)]
+    canh, canh_bo = rut_gon_bac_cau({k: v for k, v in canh_du.items()
+                                     if not k[0].endswith(HAU_TO_LICH_SU) and not k[1].endswith(HAU_TO_LICH_SU)})
+    goc, le, cha_cua, con_cua = _cac_cay(bang_md, canh)
+
+    def so_dong(b):
+        return " / ".join("%s %s" % (nm, "?" if ket_qua[nm]["dong"].get(b) is None else ket_qua[nm]["dong"][b])
+                          for nm in nm_list if b in ket_qua[nm]["bang"]) if any(ket_qua[nm]["dong"] for nm in nm_list) \
+            else ""
+
+    ra = ["## Phụ lục A — Lược đồ cây danh mục MES (sinh bằng `app.dw.quet_luoc_do`, KHÔNG viết tay)", "",
+          "Nguồn: %s. Bảng `t_md_*` (%s): %d, trong đó %d bảng lịch sử `*_history` (bản sao kiểm toán, không phải cấp, "
+          "để ngoài cây) → %d bảng xét. Cạnh cha–con trực tiếp: %d (fk %d, suy theo tên %d); bỏ %d cạnh trỏ thẳng tới tổ "
+          "tiên xa (MES khai khoá tới mọi cấp trên — rút gọn bắc cầu). Gốc cây: %d. Bảng lẻ: %d." % (
+              ", ".join("%s `%s`" % (nm, os.path.basename(ket_qua[nm]["file"])) for nm in nm_list), goc_nm,
+              len(tat_ca_md), len(lich_su), len(bang_md), len(canh),
+              sum(1 for v in canh.values() if v["nguon"] == "fk"),
+              sum(1 for v in canh.values() if v["nguon"] == "ten"), len(canh_bo), len(goc), len(le)),
+          "Ký hiệu: `[kho]` = đã nạp vào mes_raw (load_manifest); `(ten)` = quan hệ suy theo tên cột, chưa có FK; "
+          "`↺` = bảng tự trỏ (cây trong một bảng); `⇈` = có nhiều cha (đồ thị, không phải cây thuần).", ""]
+
+    da_qua = set()
+
+    def ve(b, sau, cot, nguon):
+        nhan = "%s%s" % (b, " [kho]" if b in nap_kho else "")
+        phu = []
+        if cot:
+            phu.append("cha qua `%s`%s" % (",".join(sorted(cot)), " (ten)" if nguon == "ten" else ""))
+        if tu_tro.get(b):
+            phu.append("↺ `%s`" % ";".join(tu_tro[b]))
+        if len(cha_cua[b]) > 1:
+            phu.append("⇈ cha: %s" % ", ".join(sorted(cha_cua[b])))
+        sd = so_dong(b)
+        if sd:
+            phu.append(sd)
+        ra.append("%s- **%s**%s" % ("  " * sau, nhan, (" — " + "; ".join(phu)) if phu else ""))
+        if b in da_qua:
+            ra[-1] += " — *(nhánh con đã liệt kê ở trên)*" if con_cua[b] else ""
+            return
+        da_qua.add(b)
+        for c in sorted(con_cua[b]):
+            v = canh[(c, b)]
+            ve(c, sau + 1, v["cot"], v["nguon"])
+
+    ra += ["### A.1 Các cây (gốc → lá)", ""]
+    for g in goc:
+        ve(g, 0, None, None)
+    ra += ["", "### A.2 Bảng `t_md_*` không nằm trong cây nào (không cha, không con trong t_md_*)", ""]
+    for b in le:
+        extra = []
+        if tu_tro.get(b):
+            extra.append("↺ `%s`" % ";".join(tu_tro[b]))
+        if ra_ngoai.get(b):
+            extra.append("trỏ ra: %s" % ", ".join(sorted(ra_ngoai[b])))
+        sd = so_dong(b)
+        if sd:
+            extra.append(sd)
+        ra.append("- %s%s%s" % (b, " [kho]" if b in nap_kho else "", (" — " + "; ".join(extra)) if extra else ""))
+    ra += ["", "### A.3 Khoá ra ngoài `t_md_*` (mã chung, đối tác…) của các bảng trong cây", ""]
+    for b in sorted(set(ra_ngoai) - set(le) - set(lich_su)):
+        ra.append("- %s → %s" % (b, ", ".join(sorted(ra_ngoai[b]))))
+    if len(nm_list) > 1:
+        ra += ["", "### A.4 Khác biệt lược đồ giữa các nhà máy (chỉ `t_md_*`)", ""]
+        khac = False
+        for nm in nm_list[1:]:
+            b2 = {b for b in ket_qua[nm]["bang"] if b.startswith(TIEN_TO) and not b.endswith(HAU_TO_LICH_SU)}
+            c2 = set(rut_gon_bac_cau({k: v for k, v in ket_qua[nm]["canh"].items()
+                                      if not k[0].endswith(HAU_TO_LICH_SU) and not k[1].endswith(HAU_TO_LICH_SU)})[0])
+            for ten, tap in (("bảng chỉ có ở %s" % goc_nm, set(bang_md) - b2), ("bảng chỉ có ở %s" % nm, b2 - set(bang_md)),
+                             ("cạnh chỉ có ở %s" % goc_nm, set(canh) - c2), ("cạnh chỉ có ở %s" % nm, c2 - set(canh))):
+                if tap:
+                    khac = True
+                    ra.append("- %s: %s" % (ten, ", ".join(sorted("%s→%s" % x if isinstance(x, tuple) else x
+                                                                  for x in tap))))
+        if not khac:
+            ra.append("- Không khác (cùng bảng, cùng cạnh cha–con).")
+    return "\n".join(ra) + "\n"
+
+
+def _backup_moi_nhat(nm):
+    ds = sorted(glob.glob(os.path.join(default_dest(), "%s_backup_*.sql" % nm)))
+    return ds[-1] if ds else None
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Quet luoc do cay danh muc t_md_* tu file backup MES (chi doc)")
+    ap.add_argument("--backup", action="append", default=[], help="NM=<file>, lap lai cho tung nha may")
+    ap.add_argument("--manifest", default=None, help="mac dinh: <thu muc backup cua job dem>/load_manifest.json")
+    ap.add_argument("--khong-dem", action="store_true", help="khong dem so dong")
+    ap.add_argument("--ra", default=None)
+    a = ap.parse_args(argv)
+    nguon = dict(x.split("=", 1) for x in a.backup) or {nm: _backup_moi_nhat(nm) for nm in ("TMS", "DJVN")}
+    nguon = {nm: f for nm, f in nguon.items() if f}
+    if not nguon:
+        print("khong co file backup", file=sys.stderr)
+        return 2
+    nap_kho = set()
+    try:
+        with open(a.manifest or os.path.join(default_dest(), "load_manifest.json"), encoding="utf-8") as f:
+            for db in (json.load(f).get("dbs") or {}).values():
+                nap_kho.update(db.get("toc_tables") or [])
+    except (OSError, ValueError):
+        pass
+    ket_qua = {}
+    for nm, file_bk in nguon.items():
+        bang, fk = doc_luoc_do(file_bk)
+        canh, tu_tro, ra_ngoai = canh_cha_con(bang, fk)
+        dong = {} if a.khong_dem else {b: dem_dong(file_bk, b) for b in bang if b.startswith(TIEN_TO)}
+        ket_qua[nm] = {"file": file_bk, "bang": bang, "canh": canh, "tu_tro": tu_tro, "ra_ngoai": ra_ngoai,
+                       "dong": dong}
+    md = ve_markdown(ket_qua, nap_kho)
+    if a.ra:
+        with open(a.ra, "w", encoding="utf-8") as f:
+            f.write(md)
+    else:
+        sys.stdout.write(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
