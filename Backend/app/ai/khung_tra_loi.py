@@ -1201,19 +1201,19 @@ _CAU: Dict[str, tuple] = {
                        "창고 %(code)s의 마감된 기간을 알 수 없어 %(d0)s–%(d1)s 기간은 창고를 조회하지 않았습니다."),
     "tk_tach_ky": (" Muốn số phần đã đóng sổ từ kho thì bạn hỏi tách: tới hết tháng %(hm)s/%(hy)s, và phần sau hỏi riêng.",
                    " For the closed part from the warehouse, ask separately: up to the end of %(hm)s/%(hy)s, then the rest on its own.",
-                   " 마감된 부분의 수치를 창고에서 보려면 %(hm)s/%(hy)s월 말까지와 그 이후를 나누어 질문해 주세요."),
+                   " 마감된 부분의 수치를 창고에서 보려면 %(hy)s년 %(hm)s월 말까지와 그 이후를 나누어 질문해 주세요."),
     "tk_ky_mo": ("Kỳ %(d0)s–%(d1)s chưa đóng sổ trong kho %(code)s (kho mới có số tới hết tháng %(hm)s/%(hy)s) nên không tra kho; số kỳ "
                  "đang chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...).%(tach)s",
                  "The period %(d0)s–%(d1)s is not closed in the %(code)s warehouse (closed through %(hm)s/%(hy)s), so the warehouse was "
                  "not used; open-period figures come straight from the MES — ask for a specific metric (output, defects, downtime, "
                  "stock...).%(tach)s",
-                 "기간 %(d0)s–%(d1)s은(는) 창고 %(code)s에서 아직 마감되지 않아(%(hm)s/%(hy)s월까지만 있음) 창고를 조회하지 않았습니다. "
+                 "기간 %(d0)s–%(d1)s은(는) 창고 %(code)s에서 아직 마감되지 않아(%(hy)s년 %(hm)s월까지만 있음) 창고를 조회하지 않았습니다. "
                  "진행 중인 기간의 수치는 MES에서 직접 가져옵니다 — 구체적인 지표(생산량, 불량, 설비 정지, 재고...)로 질문해 주세요.%(tach)s"),
     "tk_sql_vuot_ky": ("Câu hỏi chạm tới kỳ chưa đóng sổ trong kho %(code)s (kho mới có số tới hết tháng %(hm)s/%(hy)s) nên không tra "
                        "kho; số kỳ đang chạy lấy trực tiếp từ MES.",
                        "The question reaches a period not yet closed in the %(code)s warehouse (closed through %(hm)s/%(hy)s), so the "
                        "warehouse was not used; open-period figures come straight from the MES.",
-                       "질문이 창고 %(code)s에서 아직 마감되지 않은 기간(%(hm)s/%(hy)s월까지만 있음)에 해당하여 창고를 조회하지 않았습니다. "
+                       "질문이 창고 %(code)s에서 아직 마감되지 않은 기간(%(hy)s년 %(hm)s월까지만 있음)에 해당하여 창고를 조회하지 않았습니다. "
                        "진행 중인 기간의 수치는 MES에서 직접 가져옵니다."),
     "tk_ky_lech": ("Mình hiểu kỳ bạn hỏi là từ %(d0)s đến %(d1)s nhưng chưa viết được truy vấn kho khớp đúng kỳ này nên chưa trả số. "
                    "Bạn ghi rõ lại kỳ (từ ngày … đến ngày …, hoặc tháng …) giúp mình.",
@@ -1290,6 +1290,44 @@ _CAU: Dict[str, tuple] = {
     "sf_khong_dong": ("Không có dòng nào mang mã %(k)s %(code)s trong dữ liệu trả về — kiểm lại mã, hoặc kỳ này không phát sinh.",
                       "No row carries %(k)s code %(code)s in the returned data — check the code, or nothing happened in this period.",
                       "반환된 데이터에 %(k)s 코드 %(code)s의 행이 없습니다 — 코드를 확인하거나 이 기간에 발생한 내역이 없는지 확인해 주세요."),
+    # --- BAI56 vong 2: ghi chu mes_api_adapter + supply_service (ton kho / loi thanh pham / lenh SX)
+    "mes_ngay_khong_ro": ("không rõ ngày", "unknown date", "날짜 불명"),
+    "mes_loi_tp_chua_khai": ("%(nm)s: chưa khai báo lỗi thành phẩm (process defect) trên MES nên kết quả rỗng/0 này KHÔNG có nghĩa là không có lỗi; lỗi linh kiện của %(nm)s thì có dữ liệu.",
+                             "%(nm)s: finished-product defects (process defect) are not declared on the MES, so this empty/0 result does NOT mean there were no defects; part defects of %(nm)s do have data.",
+                             "%(nm)s: MES에 완제품 불량(process defect)이 등록되어 있지 않아 이 빈 결과/0은 불량이 없다는 뜻이 아닙니다. %(nm)s의 부품 불량은 데이터가 있습니다."),
+    "mes_loi_kho": ("Lỗi thành phẩm từ %(d0)s đến %(d1)s (ngày lịch, các tháng đã đóng), chỉ lỗi nhập tay (MANUAL) như màn hình MES. Nguồn: kho bản sao %(snap)s (%(code)s, MES production).",
+                    "Finished-product defects from %(d0)s to %(d1)s (calendar days, closed months), manual entries (MANUAL) only, as on the MES screen. Source: data warehouse copy of %(snap)s (%(code)s, MES production).",
+                    "%(d0)s부터 %(d1)s까지의 완제품 불량 (달력 기준 일, 마감된 월), MES 화면과 같이 수기 입력(MANUAL) 불량만 포함합니다. 출처: %(snap)s 데이터 웨어하우스 사본(%(code)s, MES production)."),
+    "mes_lenh_kho": ("Lệnh sản xuất có ngày kế hoạch từ %(d0)s đến %(d1)s (ngày lịch, các tháng đã đóng), mọi trạng thái. Nguồn: kho bản sao %(snap)s (%(code)s, MES production) — chỉ có mã line/model. Tact TB = tổng tact time / số lệnh có tact time (lệnh không có tact không tính); nhóm không lệnh nào có tact: để trống.",
+                     "Production orders with plan date from %(d0)s to %(d1)s (calendar days, closed months), all statuses. Source: data warehouse copy of %(snap)s (%(code)s, MES production) — line/model codes only. Avg tact = total tact time / orders that have a tact time (orders without tact excluded); blank when no order in the group has one.",
+                     "계획일이 %(d0)s부터 %(d1)s까지인 생산 오더 (달력 기준 일, 마감된 월), 모든 상태. 출처: %(snap)s 데이터 웨어하우스 사본(%(code)s, MES production) — line/model 코드만 있음. 평균 tact = tact time 합계 / tact time이 있는 오더 수 (tact가 없는 오더는 제외), tact가 있는 오더가 없는 그룹은 공란."),
+    "sup_gap": (" Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất (MES ghi như vậy).",
+                " Difference = closing stock − stock computed from in/out (as recorded by MES).",
+                " 차이 열 = 마감 재고 − 입고/출고로 계산한 재고 (MES 기록 기준)."),
+    "sup_ton_chot": ("Tồn kho tháng %(m)s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %(s)s đến %(e)s (giờ VN); tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho %(code)s (MES production), bản sao %(snap)s.",
+                     "Stock for %(m)s is the period-closing figure (closing_qty) of the closed inventory period, %(s)s to %(e)s (Vietnam time); split by unit, warehouse / line / supplier not added together. Source: data warehouse %(code)s (MES production), copy of %(snap)s.",
+                     "%(m)s 재고는 마감된 재고 기간 %(s)s부터 %(e)s까지(베트남 시간)의 기간 마감 수치(closing_qty)입니다. 단위별로 나누며 창고 / line / 공급업체 간에는 합산하지 않습니다. 출처: 데이터 웨어하우스 %(code)s (MES production), %(snap)s 사본."),
+    "sup_nxt_kho": ("Nhập/xuất/tồn tháng %(m)s theo kỳ kho đã đóng, từ %(s)s đến %(e)s (giờ VN); Tồn cuối kỳ là tồn chốt (closingQty), gộp theo vật tư.%(gap)s Nguồn: kho %(code)s (MES production), bản sao %(snap)s.",
+                    "Stock in/out for %(m)s by the closed inventory period, %(s)s to %(e)s (Vietnam time); ending stock is the closing figure (closingQty), grouped by material.%(gap)s Source: data warehouse %(code)s (MES production), copy of %(snap)s.",
+                    "%(m)s 입고/출고/재고를 마감된 재고 기간 %(s)s부터 %(e)s까지(베트남 시간) 기준으로 표시합니다. 기말 재고는 마감 수치(closingQty)이며 자재별로 합산했습니다.%(gap)s 출처: 데이터 웨어하우스 %(code)s (MES production), %(snap)s 사본."),
+    "sup_nxt_ton_dau0": ("Kỳ %(m)s không có tồn đầu kỳ trong kho (không có tồn chốt tháng trước) cho %(n)d vật tư: cột Tồn đầu kỳ ghi 0, số trên MES có thể khác.",
+                         "Period %(m)s has no opening stock in the data warehouse (no closing stock of the previous month) for %(n)d materials: opening stock shows 0, MES may differ.",
+                         "%(m)s 기간에는 자재 %(n)d개의 기초 재고가 웨어하우스에 없습니다 (전월 마감 재고 없음): 기초 재고 열은 0으로 표시되며 MES의 수치는 다를 수 있습니다."),
+    "sup_nxt_ky_trung": ("Kho có %(n)d vật tư ghi ở hai kỳ cùng thời điểm đóng (dữ liệu kỳ trùng, đã cộng): số của các vật tư này là tổng hai kỳ, nên đối chiếu với MES.",
+                         "%(n)d materials appear in two periods with the same closing time (duplicate period data, summed): their figures are the total of both periods, check against MES.",
+                         "웨어하우스에서 자재 %(n)d개가 마감 시각이 같은 두 기간에 기록되어 있습니다 (기간 데이터 중복, 합산함): 이 자재의 수치는 두 기간의 합계이므로 MES와 대조해 주세요."),
+    "sup_nxt_api_hien_tai": ("Kỳ %(m)s chưa chốt: Tồn cuối kỳ là tồn hiện tại (currentQty = tồn đầu kỳ + nhập − xuất), chưa phải số chốt. Nguồn: API MES, gộp theo vật tư.",
+                             "Period %(m)s is not closed yet: ending stock is the current stock (currentQty = opening + in − out), not the closing figure. Source: MES API, grouped by material.",
+                             "%(m)s 기간은 아직 마감되지 않았습니다: 기말 재고는 현재 재고(currentQty = 기초 + 입고 − 출고)이며 마감 수치가 아닙니다. 출처: MES API, 자재별 합산."),
+    "sup_nxt_api_chua_chot": ("Kỳ %(m)s chưa chốt: số còn thay đổi tới khi đóng kỳ. Nguồn: API MES, gộp theo vật tư.",
+                              "Period %(m)s is not closed yet: figures may change until the period closes. Source: MES API, grouped by material.",
+                              "%(m)s 기간은 아직 마감되지 않았습니다: 기간이 마감될 때까지 수치가 바뀔 수 있습니다. 출처: MES API, 자재별 합산."),
+    "sup_nxt_api_mot_phan": ("Kỳ %(m)s MES mới chốt tồn một phần: %(n)d vật tư chưa có tồn chốt. Tồn cuối kỳ 0 ở dòng chưa chốt = MES chưa chốt, không phải hết hàng.",
+                             "Period %(m)s is only partly closed in MES: %(n)d materials have no closing stock yet. Ending stock 0 on those rows = not closed in MES yet, not out of stock.",
+                             "%(m)s 기간은 MES에서 재고가 일부만 마감되었습니다: 자재 %(n)d개는 아직 마감 재고가 없습니다. 마감되지 않은 행의 기말 재고 0은 MES에서 아직 마감하지 않았다는 뜻이며 재고 소진이 아닙니다."),
+    "sup_nxt_api": ("Nhập/xuất/tồn tháng %(m)s từ API MES (báo cáo chốt tồn kho), gộp theo vật tư; Tồn cuối kỳ là tồn chốt (closingQty).%(gap)s",
+                    "Stock in/out for %(m)s from the MES API (stock closing report), grouped by material; ending stock is the closing figure (closingQty).%(gap)s",
+                    "%(m)s 입고/출고/재고는 MES API(재고 마감 보고서) 기준이며 자재별로 합산했습니다. 기말 재고는 마감 수치(closingQty)입니다.%(gap)s"),
 }
 
 

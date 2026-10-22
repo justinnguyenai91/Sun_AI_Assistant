@@ -14,6 +14,7 @@ E. Dot bien: moi dot bien lam it nhat mot ca SAI.
 Chay: python tests/test_bai56.py (tu Backend). In 'DAT — 0 loi' neu dat.
 """
 import ast
+import glob
 import io
 import json
 import os
@@ -46,8 +47,6 @@ def check(name, cond):
 LANG = {"locale", "is_vi", "_vi", "vi", "_loc", "lang", "ngon_ngu", "_loc_th", "_vi_tl", "_vi_ng", "lg", "loc", "ngon"}
 
 _PROMPT = "prompt/ghi chu gui cho LLM, khong phai cau hien cho nguoi dung"
-_THAP = "tang duoi chi co ban vi/en (ko dung en qua khung_tra_loi.chon_cap o noi goi); con cho de-xuat-xu-ly-sau"
-_NHAN = "bang nhan thuc the/endpoint chi co vi/en; ko dung nhan en"
 # (file, ham) -> (so cho, ly do). Them cho moi -> SAI; bot cho ma khong sua danh sach -> SAI (ngoai le het han).
 NGOAI_LE = {
     ("app/ai/synthesis.py", "_build_user_message"): (7, _PROMPT),
@@ -396,6 +395,42 @@ _ng_goc = ktl.ngon_ngu
 ktl.ngon_ngu = lambda l: 0 if not str(l).lower().startswith(("ko", "en")) else _ng_goc(l)
 check("E9 locale la -> vi bi bat", not ktl.ngon_ngu("fr") == 1)
 ktl.ngon_ngu = _ng_goc
+
+
+# ============================================================================ G. ghi chu mark_note phai co ban ko
+# mark_note(vi, en) khong ko => nguoi dung Han doc cau tieng Anh (hoac cau tieng Viet viet tay ngoai khung_tra_loi).
+# Moi ghi chu moi phai di qua data_notes.ghi_cau(ma, ...) (catalog vi/en/ko). No cu con lai (oee_service: ghi chu
+# co gop "so vo ly" gop={...}) liet ke o day voi SO LUONG; so khop chinh xac de no het han khi chuyen xong.
+NO_MARK_NOTE_THIEU_KO = {
+    "app/adapters/oee_service.py": 14,
+    "app/adapters/hoi_sau_service.py": 1,  # mark_note(str(g), str(g)): ghi chu ky thuat cua app/dw/hoi_sau, khong phai cau Sun
+}
+
+
+def dem_mark_note_thieu_ko(nguon: str) -> int:
+    n = 0
+    for nd in ast.walk(ast.parse(nguon)):
+        if isinstance(nd, ast.Call) and getattr(nd.func, "attr", getattr(nd.func, "id", "")) == "mark_note":
+            co_ko = len(nd.args) >= 3 or any(k.arg == "ko" for k in nd.keywords) \
+                or any(isinstance(a, ast.Starred) for a in nd.args)
+            if not co_ko:
+                n += 1
+    return n
+
+
+_thuc_g = {}
+for _f in sorted(glob.glob(os.path.join(BACKEND, "app", "**", "*.py"), recursive=True)):
+    _rel = os.path.relpath(_f, BACKEND).replace(os.sep, "/")
+    if _rel == "app/adapters/data_notes.py":
+        continue  # dinh nghia mark_note + ghi_cau (goi mark_note du 3 ngon ngu)
+    _n = dem_mark_note_thieu_ko(open(_f, encoding="utf-8").read())
+    if _n:
+        _thuc_g[_rel] = _n
+_no_g = {k: v for k, v in NO_MARK_NOTE_THIEU_KO.items() if v}
+check("G1 moi mark_note ngoai no da liet ke deu co ban ko (thuc te %s)" % _thuc_g, _thuc_g == _no_g)
+check("G2 phat hien mark_note(vi, en) moi", dem_mark_note_thieu_ko('data_notes.mark_note("a b c", "d e f")') == 1)
+check("G3 mark_note(vi, en, ko) va mark_note(*bo ba) khong bi dem",
+      dem_mark_note_thieu_ko('mark_note("a", "b", "c")\nmark_note(*t)\nmark_note("a", "b", ko="c")') == 0)
 
 print("DAT — 0 loi (%d ca)" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

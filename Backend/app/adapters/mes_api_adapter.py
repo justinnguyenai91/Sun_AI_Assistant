@@ -2,6 +2,7 @@ import os
 import json
 import re
 import httpx
+from app.ai import khung_tra_loi as ktl
 
 from . import auth_plan, data_notes, mes_gateway, mes_token
 from .errors import MesAuthError, la_loi_token
@@ -927,11 +928,7 @@ class ApiDataAdapter:
         if not isinstance(span, dict) or span.get("count") != 0:
             return
         name = display_name(routing)
-        data_notes.mark_note(
-            "%s: chưa khai báo lỗi thành phẩm (process defect) trên MES nên kết quả rỗng/0 này KHÔNG có nghĩa là "
-            "không có lỗi; lỗi linh kiện của %s thì có dữ liệu." % (name, name),
-            "%s: finished-product defects (process defect) are not declared on the MES, so this empty/0 result "
-            "does NOT mean there were no defects; part defects of %s do have data." % (name, name))
+        data_notes.ghi_cau("mes_loi_tp_chua_khai", nm=name)
 
     async def _defect_from_dw(self, execution_plan: Dict[str, Any],
                               effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
@@ -1027,12 +1024,8 @@ class ApiDataAdapter:
         snap = got.get("snapshot") or rng.get("snapshot") or ""
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
-        data_notes.mark_note(
-            "Lỗi thành phẩm từ %s đến %s (ngày lịch, các tháng đã đóng), chỉ lỗi nhập tay (MANUAL) như màn hình MES. "
-            "Nguồn: kho bản sao %s (%s, MES production)." % (frm_s, to_s, snap or "không rõ ngày", code),
-            "Finished-product defects from %s to %s (calendar days, closed months), manual entries (MANUAL) only, "
-            "as on the MES screen. Source: data warehouse copy of %s (%s, MES production)."
-            % (frm_s, to_s, snap or "unknown date", code))
+        data_notes.ghi_cau("mes_loi_kho", d0=frm_s, d1=to_s, code=code,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg))
         logger.info("[DW] loi %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to, len(recs),
                     snap or "?")
         return recs
@@ -1132,15 +1125,8 @@ class ApiDataAdapter:
         snap = got.get("snapshot") or rng.get("snapshot") or ""
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
-        data_notes.mark_note(
-            "Lệnh sản xuất có ngày kế hoạch từ %s đến %s (ngày lịch, các tháng đã đóng), mọi trạng thái. "
-            "Nguồn: kho bản sao %s (%s, MES production) — chỉ có mã line/model. Tact TB = tổng tact time / số lệnh "
-            "có tact time (lệnh không có tact không tính); nhóm không lệnh nào có tact: để trống."
-            % (frm_s, to_s, snap or "không rõ ngày", code),
-            "Production orders with plan date from %s to %s (calendar days, closed months), all statuses. "
-            "Source: data warehouse copy of %s (%s, MES production) — line/model codes only. Avg tact = total tact "
-            "time / orders that have a tact time (orders without tact excluded); blank when no order in the group "
-            "has one." % (frm_s, to_s, snap or "unknown date", code))
+        data_notes.ghi_cau("mes_lenh_kho", d0=frm_s, d1=to_s, code=code,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg))
         logger.info("[DW] lenh SX %s %s (%s) %s..%s: %d nhom (ban sao %s)", tid, code, routing, d_from, d_to,
                     len(recs), snap or "?")
         return recs

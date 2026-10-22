@@ -40,6 +40,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from app.adapters import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from app.adapters.errors import MesAuthError
 from app.planner import chi_so as _cs  # B71b: doc so cung luat voi views_service
+from app.ai import khung_tra_loi as ktl
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
@@ -666,13 +667,8 @@ class SupplyService:
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
-        data_notes.mark_note(
-            "Tồn kho tháng %s là số chốt kỳ (closing_qty) của kỳ kho đã đóng, từ %s đến %s (giờ VN); "
-            "tách theo đơn vị, không cộng giữa kho / line / NCC. Nguồn: kho %s (MES production), bản sao %s."
-            % (month, start, end, code, snap or "không rõ ngày"),
-            "Stock for %s is the period-closing figure (closing_qty) of the closed inventory period, %s to %s "
-            "(Vietnam time); split by unit, warehouse / line / supplier not added together. Source: data "
-            "warehouse %s (MES production), copy of %s." % (month, start, end, code, snap or "unknown date"))
+        data_notes.ghi_cau("sup_ton_chot", m=month, s=start, e=end, code=code,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg))
         logger.info("[DW] ton chot ky %s (%s) %s: %d dong (ban sao %s)", code, factory, month, len(rows), snap or "?")
         return rows
 
@@ -770,28 +766,14 @@ class SupplyService:
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
         snap = got["snapshot"]
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
-        gap_vi = " Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất (MES ghi như vậy)." if show_gap else ""
-        gap_en = " Difference = closing stock − stock computed from in/out (as recorded by MES)." if show_gap else ""
-        data_notes.mark_note(
-            "Nhập/xuất/tồn tháng %s theo kỳ kho đã đóng, từ %s đến %s (giờ VN); Tồn cuối kỳ là tồn chốt "
-            "(closingQty), gộp theo vật tư.%s Nguồn: kho %s (MES production), bản sao %s."
-            % (month, start, end, gap_vi, code, snap or "không rõ ngày"),
-            "Stock in/out for %s by the closed inventory period, %s to %s (Vietnam time); ending stock is the closing "
-            "figure (closingQty), grouped by material.%s Source: data warehouse %s (MES production), copy of %s."
-            % (month, start, end, gap_en, code, snap or "unknown date"))
+        gap = (lambda lg: ktl.cau("sup_gap", lg)) if show_gap else ""
+        data_notes.ghi_cau("sup_nxt_kho", m=month, s=start, e=end, gap=gap, code=code,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg))
         if unknown:
             # Ky dau cua kho: khong co ton chot thang truoc -> Ton dau ky = 0 o kho, tren MES co the khac (muc 5b)
-            data_notes.mark_note(
-                "Kỳ %s không có tồn đầu kỳ trong kho (không có tồn chốt tháng trước) cho %d vật tư: cột Tồn đầu kỳ "
-                "ghi 0, số trên MES có thể khác." % (month, unknown),
-                "Period %s has no opening stock in the data warehouse (no closing stock of the previous month) for "
-                "%d materials: opening stock shows 0, MES may differ." % (month, unknown))
+            data_notes.ghi_cau("sup_nxt_ton_dau0", m=month, n=unknown)
         if dups:
-            data_notes.mark_note(
-                "Kho có %d vật tư ghi ở hai kỳ cùng thời điểm đóng (dữ liệu kỳ trùng, đã cộng): số của các vật tư "
-                "này là tổng hai kỳ, nên đối chiếu với MES." % dups,
-                "%d materials appear in two periods with the same closing time (duplicate period data, summed): "
-                "their figures are the total of both periods, check against MES." % dups)
+            data_notes.ghi_cau("sup_nxt_ky_trung", n=dups)
         logger.info("[DW] nhap/xuat/ton %s (%s) %s: %d vat tu (ban sao %s)", code, factory, month, len(rows),
                     snap or "?")
         return rows
@@ -823,31 +805,15 @@ class SupplyService:
         part_open = 0 if no_closing else sum(1 for v in agg.values()
                                              if abs(v["closingQty"] or 0.0) < 1e-9 and abs(v["currentQty"] or 0.0) > 1e-9)
         if no_closing:
-            data_notes.mark_note(
-                "Kỳ %s chưa chốt: Tồn cuối kỳ là tồn hiện tại (currentQty = tồn đầu kỳ + nhập − xuất), chưa phải "
-                "số chốt. Nguồn: API MES, gộp theo vật tư." % month,
-                "Period %s is not closed yet: ending stock is the current stock (currentQty = opening + in − out), not "
-                "the closing figure. Source: MES API, grouped by material." % month)
+            data_notes.ghi_cau("sup_nxt_api_hien_tai", m=month)
         elif is_open:
-            data_notes.mark_note(
-                "Kỳ %s chưa chốt: số còn thay đổi tới khi đóng kỳ. Nguồn: API MES, gộp theo vật tư." % month,
-                "Period %s is not closed yet: figures may change until the period closes. Source: MES API, grouped "
-                "by material." % month)
+            data_notes.ghi_cau("sup_nxt_api_chua_chot", m=month)
             if part_open:
-                data_notes.mark_note(
-                    "Kỳ %s MES mới chốt tồn một phần: %d vật tư chưa có tồn chốt. Tồn cuối kỳ 0 ở dòng chưa chốt = "
-                    "MES chưa chốt, không phải hết hàng." % (month, part_open),
-                    "Period %s is only partly closed in MES: %d materials have no closing stock yet. Ending stock 0 "
-                    "on those rows = not closed in MES yet, not out of stock." % (month, part_open))
+                data_notes.ghi_cau("sup_nxt_api_mot_phan", m=month, n=part_open)
         else:
             # Cung cau giai thich cot Chenh lech nhu duong kho: cot nay chi hien khi co o khac 0
-            gap_vi = " Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất (MES ghi như vậy)." if show_gap else ""
-            gap_en = " Difference = closing stock − stock computed from in/out (as recorded by MES)." if show_gap else ""
-            data_notes.mark_note(
-                "Nhập/xuất/tồn tháng %s từ API MES (báo cáo chốt tồn kho), gộp theo vật tư; Tồn cuối kỳ là tồn chốt "
-                "(closingQty).%s" % (month, gap_vi),
-                "Stock in/out for %s from the MES API (stock closing report), grouped by material; ending stock is "
-                "the closing figure (closingQty).%s" % (month, gap_en))
+            gap = (lambda lg: ktl.cau("sup_gap", lg)) if show_gap else ""
+            data_notes.ghi_cau("sup_nxt_api", m=month, gap=gap)
         logger.info("[SUPPLY] nhap/xuat/ton %s %s qua API: %d vat tu (ky %s)", factory, month, len(rows),
                     "mo" if is_open else "dong")
         return rows
