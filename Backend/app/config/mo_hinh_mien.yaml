@@ -106,19 +106,17 @@ gop_len_cha:
   so_dem: cong
   ti_le: tinh_lai_tu_tu_mau
 
-# 2.4 Luat nghiep vu (chep tu tai lieu da DUYET, KHONG them luat). `cap` = loai cap luat nhac toi; `cay` = goc cua cay
-# (canh 'chua') ma luat noi toi: moi `cap` phai nam trong cay do (loader kiem theo A + vai_tro_canh).
+# 2.4 Luat nghiep vu (chep tu tai lieu da DUYET, KHONG them luat). `cap` = loai cap luat nhac toi; moi `cap` phai nam trong mot cay
+# 'chua' (goc cay = loai khong co cha 'chua', loader tu suy tu vai_tro_canh; KHONG khai tay).
 luat:
   - ma: L1
     cap: [work_station, process, equipment_id, line]
-    cay: [factory]
     noi_dung: >-
       Loại trạm: trạm máy = có máy (t_md_equipment_id.i_equipment_workstation_id); trạm người = không có máy và có lượt
       quét MANUAL; không có gì = không có máy và không có lượt quét. "Trạm final" là trạm thuộc process final_yn=Y của
       line, và không có máy.
   - ma: L2
     cap: [line, process, work_station, equipment_id]
-    cay: [factory]
     noi_dung: >-
       Lượt quét có 2 nguồn: (i) sản lượng, (ii) equipment raw data. Đếm DISTINCT serial, ở mọi cấp line / process /
       trạm / máy. Nút không có máy thì chỉ có nguồn (i), và câu trả lời nói rõ điều đó. Luôn nêu cả hai số và mức lệch,
@@ -131,7 +129,6 @@ luat:
       đã đóng. Kỳ ≤ T dùng kho; > T dùng API; cắt ngang T thì ghép hai phần và nêu ranh giới.
   - ma: L4
     cap: [shift_info]
-    cay: [work_form]
     truc:
       san_xuat:   # ngay san xuat 06:00 -> 06:00 hom sau
         chi_so: [san_luong, luot_quet_nguon_1_san_luong, luot_quet_nguon_2_equipment_raw_data, loi, dung_may_dung_line, oee]
@@ -139,6 +136,7 @@ luat:
       lich:       # ngay lich 00:00 -> 24:00
         chi_so: [ton_kho]
         nhom_khac: [mua_hang]
+      khong_gan: [bao_tri, nhan_luc]   # chua co trong tai lieu ngay nao: khai ro la KHONG gan truc
     noi_dung: >-
       Trục ngày. Chỉ số sản xuất (sản lượng, lỗi, dừng máy, OEE, lượt quét) dùng ngày sản xuất 06:00 → 06:00 hôm sau;
       giờ bắt đầu lấy từ Factory Configuration (t_md_factory_configuration), không đặt cứng trong code. Kho, mua hàng
@@ -150,19 +148,17 @@ luat:
     noi_dung: "HQ: mục 4."
   - ma: L6
     cap: [line, work_station, equipment_id, stock, bin]
-    cay: [factory, stock]
     noi_dung: >-
       Phần tử mới trong ngày. KG chỉ dựng mỗi đêm, nên một line / trạm / máy / kho / bin tạo trong ngày chưa có trong
       KG. Tầng 2 không thấy nút trong KG thì tra danh mục qua API MES (đúng loại cấp, theo mã / tên); API có thì dùng và
       ghi nguồn "danh mục MES (API)"; API cũng không có thì trả lời "chưa có trong danh mục tới tối qua" kèm mốc dựng
       KG. Không đoán, không thay bằng nút gần giống.
 
-# Muc 4: HQ la nut AO cua Sun (MES khong co cap HQ). = gom TMS (FAC01) + DJVN (DJVN1), bo cac ma *_CLOUD.
+# Muc 4: HQ la nut AO cua Sun (MES khong co cap HQ). Nha may = load_raw.LIVE tru ma khop bo_ma_nha_may (KHONG khai danh sach o day).
 # Chi so dem thi cong; ti le tinh lai tu tu / mau cua hai nha may; luon kem so rieng tung nha may.
 # Ten goi: chu SP chot 22/10 (tai lieu muc 4, muc 8 cau 1).
 hq:
   ma: HQ
-  nha_may: {TMS: FAC01, DJVN: DJVN1}
   bo_ma_nha_may: ["*_CLOUD"]
   ten_vi: [toàn công ty]
   ten_en: [company-wide]

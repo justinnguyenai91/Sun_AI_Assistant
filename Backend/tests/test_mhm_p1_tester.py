@@ -162,8 +162,11 @@ try:
         hq = b.get("hq", {})
         if hq.get("ma") != "HQ":
             e.append("4 hq.ma")
-        if sorted(hq.get("nha_may", {}).values()) != sorted(live.values()):
-            e.append("4 hq.nha_may %s != lr.LIVE %s" % (hq.get("nha_may"), live))
+        # DOI VI (vong 3, 1 nguon su that): B khong khai danh sach nha may HQ; nha may HQ = LIVE tru quy tac loai tru
+        if "nha_may" in hq:
+            e.append("4 hq.nha_may khong duoc khai trong B (lay tu lr.LIVE): %s" % hq.get("nha_may"))
+        elif sorted(mhm.nha_may_hq(b).values()) != sorted(live.values()):
+            e.append("4 nha_may_hq %s != lr.LIVE %s" % (mhm.nha_may_hq(b), live))
         if hq.get("bo_ma_nha_may") != ["*_CLOUD"]:
             e.append("4 hq bo *_CLOUD")
         if "toàn công ty" not in (hq.get("ten_vi") or []):
@@ -234,6 +237,15 @@ try:
             t = mod.sinh_kg_tree(bb, bc.KG_NODE_SOURCE)
             if repr(t) != repr(cu.KG_TREE):
                 sai.append("goc: KG_TREE sinh != cu")
+            # vong 3: nha may HQ phai di theo lr.LIVE (1 nguon), khong chep trong loader/B
+            gia = dict(lr.LIVE, ZZ="FAC77")
+            cu_live, lr.LIVE = lr.LIVE, gia
+            try:
+                if sorted(mod.nha_may_hq(bb).values()) != ["DJVN1", "FAC01", "FAC77"] or \
+                        sorted(mod.sinh_kg_them(bb)["hq"]["nha_may"]) != ["DJVN1", "FAC01", "FAC77"]:
+                    sai.append("nha_may_hq / sinh_kg_them khong theo lr.LIVE")
+            finally:
+                lr.LIVE = cu_live
         except Exception as e:  # noqa: BLE001
             sai.append("goc: ban sao khong sua nap loi: %s" % e)
 
@@ -294,12 +306,15 @@ try:
         mong_loi("B thieu muc luat", lambda d: d.pop("luat"), tu_khoa="luat")
         mong_loi("chi_so khong khai cap_thap_nhat", lambda d: d["chi_so"]["oee"].update(cap_thap_nhat=[]), tu_khoa="oee")
         mong_loi("hq thieu DJVN1 (lech lr.LIVE)", lambda d: d["hq"].update(nha_may={"TMS": "FAC01"}), tu_khoa="hq.nha_may")
-        mong_loi("hq co ma *_CLOUD", lambda d: d["hq"]["nha_may"].update(C="FAC01_CLOUD"), tu_khoa="hq.nha_may")
+        mong_loi("hq co ma *_CLOUD", lambda d: d["hq"].update(nha_may={"TMS": "FAC01", "DJVN": "DJVN1", "C": "FAC01_CLOUD"}),
+                 tu_khoa="hq.nha_may")
         for k in ("equipment_group", "equipment_code", "shift_info", "work_form", "detail_time", "material_group",
                   "material_master"):
             mong_loi("bo ten_loai.%s" % k, lambda d, k=k: d["ten_loai"].pop(k, None), tu_khoa=k)
-        mong_loi("L4 cap [line] sai cay", lambda d: [x.update(cap=["line"]) for x in d["luat"] if x["ma"] == "L4"],
-                 tu_khoa="L4")
+        # vong 3: bo "L4 cap [line] sai cay" khoi loader — khoa `cay` tu dat da bo, cap=line la hop le theo cay; doi chieu tai lieu
+        # (kiem_b / LUAT_CAP_DOC) van bat L4 cap [line] o muc 2 + dot_du_lieu.
+        mong_loi("L1 cap them material_master (khong thuoc cay chua nao)",
+                 lambda d: d["luat"][0].update(cap=d["luat"][0]["cap"] + ["material_master"]), tu_khoa="material_master")
         mong_loi("canh vua chua vua tham_chieu",
                  lambda d: d["vai_tro_canh"]["chua"].append({"cha": "stock", "con": "line"}), tu_khoa="stock -> line")
         mong_loi("hq.nha_may rong", lambda d: d["hq"].update(nha_may={}), tu_khoa="hq")
@@ -336,10 +351,9 @@ try:
     check("nap_b PHAI bao khi hq.nha_may != lr.LIVE (thieu DJVN1)",
           nap_loi(lambda d: d["hq"].update(nha_may={"TMS": "FAC01"})) is not None)
     check("nap_b PHAI bao khi hq.nha_may chua ma *_CLOUD",
-          nap_loi(lambda d: d["hq"]["nha_may"].update(CLOUD="FAC01_CLOUD")) is not None)
-    # (b) `cap:` gan sai nghia: VONG 2 — nap_b nay kiem `cap` nam trong `cay` (canh chua theo A + B) -> phai bao.
-    check("nap_b PHAI bao `cap:` gan sai nghia (L4 cap [shift_info]->[line])",
-          nap_loi(lambda d: [x.update(cap=["line"]) for x in d["luat"] if x["ma"] == "L4"]) is not None)
+          nap_loi(lambda d: d["hq"].update(nha_may={"TMS": "FAC01", "DJVN": "DJVN1", "CLOUD": "FAC01_CLOUD"})) is not None)
+    # (b) `cap:` gan sai nghia: vong 3 — loader suy goc cay tu canh 'chua' (khong con khoa `cay` tu dat) nen cap=[line] cua L4 hop le theo
+    #     cay va loader khong quyet duoc; chi doi chieu tai lieu bat duoc (dong ke tiep).
     check("kiem_b (doi chieu tai lieu) cung bat L4 cap [line]",
           bool(kiem_b(dict(b_that, luat=[dict(x, cap=["line"]) if x["ma"] == "L4" else x for x in b_that["luat"]]), lr.LIVE)))
     check("nap_b PHAI bao canh vua chua vua tham_chieu (stock->line)",
@@ -351,19 +365,21 @@ try:
     src = open(os.path.join(BACKEND, "app", "dw", "mo_hinh_mien.py"), encoding="utf-8").read()
     DOT_BIEN_MA = [
         ("M1 bo ten_ko khoi NGON_NGU", 'NGON_NGU = ("ten_vi", "ten_en", "ten_ko")', 'NGON_NGU = ("ten_vi", "ten_en")'),
-        ("M2 loai_ok khong bao loi", "            if ten not in tap:", "            if False and ten not in tap:"),
+        ("M2 loai khong bao loi", "                if v not in tap:", "                if False and v not in tap:"),
         ("M3 canh_ok khong bao loi", "            if (cha, con) not in tap:", "            if False and (cha, con) not in tap:"),
         ("M4 bo kiem fk lech giua nha may",
          'any(canh[nm][(e["cha"], e["con"])] != cot for nm in canh)', "False"),
         ("M5 sinh_kg_tree nham cot id cha", 'bang(p), ns[p][2]))', 'bang(p), ns[p][1]))'),
-        ("M6 bo kiem loai_tram", 'if set(_can(kg, "loai_tram", dict)) != {"may", "nguoi", "khong"}:', "if False:"),
+        ("M6 loai_tram schema bo khoa 'khong'", '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM, "khong": _LOAI_TRAM}),',
+         '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM}),'),
         # VONG 2: dong kiem ten_loai khoa la doi tu loai_ok thanh co_trong_a (khong ghi vao `dung`); dot bien theo ten moi.
-        ("M7 ten_loai khoa la khong kiem", '        co_trong_a(k, "ten_loai")\n', "        pass\n"),
-        ("M8 bo kiem thieu ten cua MOI loai B dung", "for k in sorted(dung - set(ten), key=str):", "for k in []:"),
-        ("M10 bo kiem hq == lr.LIVE", 'elif hq["nha_may"] != load_raw.LIVE:', "elif False:"),
-        ("M11 bo kiem cap nam trong cay", "                if ngoai:", "                if False and ngoai:"),
+        ("M7 ten_loai thua (khoa la) khong kiem", "for k in sorted(set(ten) - kiem.dung, key=str):", "for k in []:"),
+        ("M8 bo kiem thieu ten cua MOI loai B dung", "for k in sorted(kiem.dung - set(ten), key=str):", "for k in []:"),
+        ("M10 schema cho phep B khai hq.nha_may (chep danh sach)", 'for ng in NGON_NGU}}),   # KHONG co `nha_may`', 'for ng in NGON_NGU}}, {"nha_may": DICT(STR_NE, STR_NE)}),   # KHONG co `nha_may`'),
+        ("M10b nha_may_hq khong theo lr.LIVE", "for k, v in load_raw.LIVE.items() if not any", 'for k, v in {"TMS": "FAC01"}.items() if not any'),
+        ("M11 bo kiem cap nam trong cay", '        for x in lu["cap"]:\n            if x not in cay_cua:', '        for x in lu["cap"]:\n            if False and x not in cay_cua:'),
         ("M12 bo kiem canh hai vai tro", "            if k in da_khai:", "            if False and k in da_khai:"),
-        ("M13 ten chi bat buoc cho loai o canh chua", "        dung.add(ten)\n", "        pass\n"),
+        ("M13 khong tu gom loai B dung", "            self.dung.add(v)\n", "            pass\n"),
         ("M9 so fk chi voi chinh nha may dau (bo so TMS/DJVN)", "for nm in canh)", "for nm in ['DJVN'])"),
     ]
     for ten, cu_s, moi_s in DOT_BIEN_MA:
