@@ -157,8 +157,9 @@ for cau in CAU:
               % (cau[:30], ten), code == 200 and nhanh_report and rep,
               (code, b.get("error"), NHANH, [(c["method"], c["path"]) for c in CAP]))
         if mong == USER:
-            check("E %s | %s: plan toi adapter CO auth (token nguoi hoi di theo plan)" % (cau[:30], ten),
-                  any(n["co_auth"] for n in nhanh_report), nhanh_report)
+            # BAI 54 vong 2: token di theo CONTEXT yeu cau, khong chep vao plan -> kiem o header cua tung luot MES
+            check("E %s | %s: moi luot POST /report mang Bearer <token nguoi hoi>" % (cau[:30], ten),
+                  bool(rep) and all(c["auth"] == "Bearer " + USER for c in rep), [c["auth"] for c in rep])
         check("E %s | %s: body / URL gui MES KHONG chua token" % (cau[:30], ten),
               rep and not any(t in c["body"] + c["url"] for c in CAP for t in (USER, SVC)),
               [c["body"][:200] for c in rep])

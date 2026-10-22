@@ -240,17 +240,29 @@ for ma in (403, 401):
         check(nhan + ": ghi chu / response KHONG chua token", USER not in txt and SVC not in txt)
 KICH["tu_choi_ghep"] = None
 
-# ================================================================ C. don vi auth_plan
+# ================================================================ A3. ke hoach "noop" (truy vet serial / lot) -> POST /report
+CAU_NOOP = [("truy vết serial ABC123 TMS", "vi"), ("lot ABC123 đi qua công đoạn nào TMS", "vi")]
+for cau, loc in CAU_NOOP:
+    for ten, ctx, mong in NGU_CANH:
+        nhan = "A3 %s | %s" % (cau[:24], ten)
+        KICH["tu_choi_ghep"] = None
+        code, b = hoi(cau, loc, ctx)
+        cap = list(CAP)
+        check(nhan + ": /analyze 200 + co luot MES", code == 200 and bool(cap), (code, tom(cap)))
+        check(nhan + ": MOI luot MES mang Bearer <dung token>", cap and all(
+            c["auth"] == "Bearer " + mong for c in cap), tom(cap))
+
+# ================================================================ C. auth_plan: nguon = context cua YEU CAU
 auth_plan._NGUOI_HOI.set(None)
 check("C1 ngoai yeu cau: plan khong auth -> None (token dich vu)", auth_plan.token_nguoi_hoi({"filters": {}}) is None)
-tk = auth_plan.gan_nguoi_hoi({"auth": {"mes_token": "Bearer " + USER}})
-check("C2 gan ngu canh: plan KHONG auth -> token nguoi hoi (da bo 'Bearer ')",
+tk = auth_plan.gan_nguoi_hoi({"mes_token": "Bearer " + USER})
+check("C2 gan tu CONTEXT yeu cau: plan KHONG auth -> token nguoi hoi (da bo 'Bearer ')",
       auth_plan.token_nguoi_hoi({"filters": {}}) == USER, auth_plan.token_nguoi_hoi({"filters": {}}))
-check("C2b plan auth rong {} cung ke thua", auth_plan.token_nguoi_hoi({"auth": {}}) == USER)
+check("C2b plan auth rong {} cung lay tu ngu canh", auth_plan.token_nguoi_hoi({"auth": {}}) == USER)
 check("C2c token_va_hong / token_tu_plan dung cung luat",
       auth_plan.token_va_hong({}) == (USER, False) and auth_plan.token_tu_plan({"auth": "la"}) == USER)
-check("C3 plan co token RIENG thang ngu canh", auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-1234"}})
-      == "KHAC-gia-1234")
+check("C3 plan co token RIENG (hop dong plan) thang ngu canh",
+      auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-1234"}}) == "KHAC-gia-1234")
 try:
     auth_plan.token_nguoi_hoi({"auth": {"mes_token": 12345}})
     loi = None
@@ -259,23 +271,28 @@ except mes_token.TokenHong as e:
 check("C4 plan gui token HONG -> TokenHong, KHONG xuong token cua ngu canh", loi is not None)
 auth_plan.ha_nguoi_hoi(tk)
 check("C5 ha_nguoi_hoi: het yeu cau thi sach", auth_plan.token_nguoi_hoi({"filters": {}}) is None)
-tk = auth_plan.gan_nguoi_hoi({"auth": "khong-phai-dict"})
-check("C6 plan.auth khong phai dict -> ngu canh rong (khong ke thua yeu cau ngoai)",
-      auth_plan.token_nguoi_hoi({}) is None)
-auth_plan.ha_nguoi_hoi(tk)
-tk = auth_plan.gan_nguoi_hoi({"auth": {"mes_token": USER}})
-tk2 = auth_plan.gan_nguoi_hoi({"filters": {}})
+for ten, ctx in (("khong phai dict", "la"), ("None", None), ("rong", {}), ("token rong", {"mesToken": "  "}),
+                 ("token HONG (so)", {"mesToken": 12345}), ("token HONG (ky tu la)", {"mesToken": "ab\u200bcd"})):
+    tk = auth_plan.gan_nguoi_hoi(ctx)
+    check("C6 context %s -> ngu canh rong (che do dich vu, khong nem loi)" % ten,
+          auth_plan.token_nguoi_hoi({}) is None)
+    auth_plan.ha_nguoi_hoi(tk)
+tk = auth_plan.gan_nguoi_hoi({"mesToken": USER})
+tk2 = auth_plan.gan_nguoi_hoi({})
 check("C6b yeu cau long (che do dich vu) khong thua huong token cua yeu cau ngoai",
       auth_plan.token_nguoi_hoi({}) is None)
 auth_plan.ha_nguoi_hoi(tk2)
+auth_plan.ha_nguoi_hoi(tk)
+tk = auth_plan.gan_nguoi_hoi({"externalApiToken": "X-" + USER, "mesToken": USER})
+check("C6c thu tu khoa theo pick_user_token (mesToken truoc externalApiToken)", auth_plan.token_nguoi_hoi({}) == USER)
 auth_plan.ha_nguoi_hoi(tk)
 
 
 async def _song_song():
     ra = {}
 
-    async def mot(ten, auth):
-        t = auth_plan.gan_nguoi_hoi({"auth": auth})
+    async def mot(ten, ctx):
+        t = auth_plan.gan_nguoi_hoi(ctx)
         try:
             await asyncio.sleep(0.01)
             ra[ten] = auth_plan.token_nguoi_hoi({})
@@ -285,7 +302,7 @@ async def _song_song():
         finally:
             auth_plan.ha_nguoi_hoi(t)
 
-    await asyncio.gather(mot("a", {"mes_token": "AAAA-gia-12345"}), mot("b", {"mes_token": "BBBB-gia-12345"}),
+    await asyncio.gather(mot("a", {"mesToken": "AAAA-gia-12345"}), mot("b", {"mes_token": "BBBB-gia-12345"}),
                          mot("dv", {}))
     ra["sau"] = auth_plan.token_nguoi_hoi({})
     return ra
@@ -297,32 +314,132 @@ check("C7 3 yeu cau song song (2 co token + 1 dich vu) khong lan, tac vu con thu
              "dv": None, "dv_con": None, "sau": None}, ra)
 
 
-async def _ra_vao_planner(loi):
-    P = _planner_mod.Planner(None, None, None)
-    thay = {}
-    P._semantic_phase = lambda req: {}
-    P._decision_phase = lambda sp: {"entity": "production", "auth": {"mes_token": USER}}
-    P._maybe_build_dynamic_computed_plan = lambda ep: ep
+class _FakeReq:
+    def __init__(self, body):
+        self._b = body
 
-    async def _giua(request, sp, ep):
-        thay["trong"] = auth_plan.token_nguoi_hoi({})
-        if loi:
+    async def json(self):
+        return self._b
+
+
+async def _cua_vao(loi, ctx):
+    """Chay app._analyze_chinh that (cua vao yeu cau) voi _analyze_impl gia: do token trong yeu cau, token sau khi ra."""
+    thay = {}
+    goc = appmod._analyze_impl
+
+    async def _impl(request, authorization):
+        thay["trong"] = auth_plan.token_nguoi_hoi({"filters": {}})  # plan KHONG auth
+        if loi == "http":
+            raise appmod.HTTPException(400, "gia")
+        if loi == "khac":
             raise RuntimeError("gia")
-        return {}
-    P._chay_sau_ke_hoach = _giua
+        return {"chat_text": "x"}
+    appmod._analyze_impl = _impl
     try:
-        await P._execute_single({})
-    except RuntimeError:
-        pass
+        try:
+            await appmod._analyze_chinh(_FakeReq({"input": "x", "context": ctx}), None)
+        except (appmod.HTTPException, RuntimeError):
+            pass
+        except Exception:  # noqa: BLE001 — hau xu ly payload gia co the loi: ta chi do ngu canh
+            pass
+    finally:
+        appmod._analyze_impl = goc
     return thay.get("trong"), auth_plan.token_nguoi_hoi({})
 
 
-for loi in (False, True):
-    trong, sau = asyncio.run(_ra_vao_planner(loi))
-    check("C9 Planner._execute_single (%s): trong yeu cau = token nguoi hoi, ra khoi thi sach (khong ro sang tac vu sau)"
-          % ("co loi" if loi else "binh thuong"), trong == USER and sau is None, (trong, sau))
-check("C8 Sau 6 yeu cau dau-cuoi + 4 yeu cau 403/401: ngu canh cua tien trinh test van sach",
+for loi in ("khong", "http", "khac"):
+    for ten, ctx, mong in (("mesToken", {"mesToken": USER}, USER), ("mes_token Bearer", {"mes_token": "Bearer " + USER}, USER),
+                           ("dich vu", {}, None)):
+        trong, sau = asyncio.run(_cua_vao(loi, ctx))
+        check("C9 cua vao app._analyze_chinh (%s, %s): trong yeu cau lay token tu context, ra khoi (ke ca loi) thi sach"
+              % (loi, ten), trong == mong and sau is None, (trong, sau))
+check("C8 Sau cac yeu cau dau-cuoi + 401/403: ngu canh cua tien trinh test van sach",
       auth_plan._NGUOI_HOI.get() is None)
+
+# ================================================================ E. MOI nhanh cua decision_engine, plan KHONG auth
+# Nguon la context yeu cau chu khong phai plan: ke hoach noop (khong entity) va moi action/entity deu phai ra token
+# nguoi hoi o luot MES, du plan khong mang auth. Doi chung: ngoai yeu cau (ngu canh rong) -> token dich vu.
+from app.adapters import mes_api_adapter  # noqa: E402
+from app.planner.decision_engine import DecisionEngine  # noqa: E402
+
+SEM = [
+    ("noop (khong entity)", {"raw_query": "truy vet serial ABC123", "params": {"factoryCode": "TMS"}}),
+    ("noop rong", {"raw_query": "", "params": {"factoryCode": "TMS", "from": "2026-10-21", "to": "2026-10-21"}}),
+    ("san luong theo line", {"raw_query": "sản lượng theo line TMS hôm qua", "entity": "production",
+                             "params": {"factoryCode": "TMS", "from": "2026-10-21", "to": "2026-10-21",
+                                        "group_by": ["line"]}}),
+    ("loi theo line", {"raw_query": "lỗi theo line TMS hôm qua", "entity": "defect",
+                       "params": {"factoryCode": "TMS", "from": "2026-10-21", "to": "2026-10-21", "group_by": ["line"]}}),
+    ("loi theo cong doan", {"raw_query": "lỗi công đoạn theo ngày TMS", "entity": "defect",
+                            "params": {"factoryCode": "TMS", "from": "2026-10-14", "to": "2026-10-21",
+                                       "group_by": ["date"]}}),
+    ("metrics defect_percent", {"raw_query": "tỷ lệ lỗi theo line TMS", "entity": "defect",
+                                "params": {"factoryCode": "TMS", "from": "2026-10-21", "to": "2026-10-21",
+                                           "group_by": ["line"], "metrics": ["defect_percent"]}}),
+]
+DE = DecisionEngine()
+adapter = mes_api_adapter.ApiDataAdapter()
+for ten, sp in SEM:
+    plan = DE.decide(dict(sp))
+    check("E %s: decision_engine ra plan KHONG auth (nguon token khong nam o plan)" % ten, "auth" not in plan, plan.get("action"))
+    for dung_ctx in (True, False):
+        reset_gw()
+        CAP.clear()
+        tk = auth_plan.gan_nguoi_hoi({"mesToken": USER} if dung_ctx else {})
+        try:
+            try:
+                asyncio.run(adapter.execute(dict(plan)))
+            except Exception as e:  # noqa: BLE001 — chi do header cua luot MES da phat
+                pass
+        finally:
+            auth_plan.ha_nguoi_hoi(tk)
+        mong = USER if dung_ctx else SVC
+        check("E %s (%s): co luot MES, MOI luot Bearer <dung token>" % (ten, "ngu canh co token" if dung_ctx
+                                                                         else "che do dich vu"),
+              CAP and all(c["auth"] == "Bearer " + mong for c in CAP), tom(CAP))
+
+# ================================================================ F. AST: khong chep auth sang plan con trong app/planner
+import ast  # noqa: E402
+
+# Chi cac NHA SAN XUAT plan GOC duoc ghi khoa "auth": moi cho dung auth tu CHINH context yeu cau (pick_user_token) cho
+# plan goc (hop dong cua plan khi goi adapter truc tiep va khi plan di qua tool_selector -> resolver -> decision). KHONG
+# cho nao chep auth tu plan nay sang plan con - viec do thuoc ve auth_plan.token_nguoi_hoi + ngu canh yeu cau.
+CHO_PHEP = {"semantic_resolver.py", "tool_selector.py", "decision_engine.py"}
+vi_pham = []
+pl_dir = os.path.join(CAY, "app", "planner")
+for fn in sorted(os.listdir(pl_dir)):
+    if not fn.endswith(".py"):
+        continue
+    with open(os.path.join(pl_dir, fn), encoding="utf-8") as fh:
+        cay_ast = ast.parse(fh.read())
+    for nut in ast.walk(cay_ast):
+        goi = None
+        if isinstance(nut, ast.Subscript) and isinstance(nut.ctx, ast.Store) and isinstance(nut.slice, ast.Constant) \
+                and nut.slice.value == "auth":
+            goi = "[\"auth\"] = ..."
+        elif isinstance(nut, ast.Dict) and any(isinstance(k, ast.Constant) and k.value == "auth" for k in nut.keys):
+            goi = "{\"auth\": ...}"
+        elif isinstance(nut, ast.Call) and isinstance(nut.func, ast.Attribute) and nut.func.attr in (
+                "setdefault", "update") and any(isinstance(a, ast.Constant) and a.value == "auth" for a in nut.args):
+            goi = ".%s(\"auth\", ...)" % nut.func.attr
+        elif isinstance(nut, ast.keyword) and nut.arg == "auth":
+            goi = "auth=..."
+        if goi and fn not in CHO_PHEP:
+            vi_pham.append("%s:%d %s" % (fn, nut.lineno, goi))
+check("F1 app/planner: khong file nao ngoai nha san xuat plan goc (%s) ghi khoa 'auth' vao plan" % sorted(CHO_PHEP),
+      not vi_pham, vi_pham)
+with open(os.path.join(pl_dir, "planner.py"), encoding="utf-8") as fh:
+    _pl_src = fh.read()
+check("F2 planner.py: khong con doc execution_plan.get('auth') / plan.get('auth') de chuyen token",
+      "execution_plan.get(\"auth\")" not in _pl_src and "plan.get(\"auth\")" not in _pl_src)
+with open(os.path.join(CAY, "app", "app.py"), encoding="utf-8") as fh:
+    _app_src = fh.read()
+check("F3 app._analyze_chinh gan ngu canh tu context (cua vao duy nhat) va ha trong finally",
+      _app_src.count("auth_plan as _auth_plan_nh") == 1 and "_auth_plan_nh.gan_nguoi_hoi(_ctx_nh)" in _app_src
+      and "_auth_plan_nh.ha_nguoi_hoi(_tok_nh)" in _app_src)
+check("F4 chi MOT noi goi gan_nguoi_hoi trong app/ (khong cua vao thu hai)", sum(
+    open(os.path.join(dp, f), encoding="utf-8").read().count("gan_nguoi_hoi(") for dp, _, fs in os.walk(os.path.join(CAY, "app"))
+    for f in fs if f.endswith(".py") and f != "auth_plan.py") == 1)
 
 print()
 print("%s: %d/%d check HONG" % ("DAT" if fails == 0 else "KHONG DAT", fails, total))
@@ -331,17 +448,16 @@ print("%s: %d/%d check HONG" % ("DAT" if fails == 0 else "KHONG DAT", fails, tot
 # ================================================================ D. dot bien (chi tien trinh me)
 AD = "app/adapters/"
 PL = "app/planner/planner.py"
+APP = "app/app.py"
 DOT_BIEN = [
-    ("M1 Planner khong gan ngu canh nguoi hoi (gan_nguoi_hoi tra None)",
-     [(PL, "_tok_nh = auth_plan.gan_nguoi_hoi(execution_plan)", "_tok_nh = auth_plan._NGUOI_HOI.set(None)")]),
-    ("M2 token_nguoi_hoi bo xuong ngu canh",
-     [(AD + "auth_plan.py", "tok = mes_token.chon_token(_ung_vien({\"auth\": _NGUOI_HOI.get()}))",
-       "tok = None")]),
-    ("M3 Planner khong ha ngu canh (ro sang yeu cau sau)",
-     [(PL, "auth_plan.ha_nguoi_hoi(_tok_nh)", "pass")]),
-    ("M4 ngu canh chi doc khoa 'token' (mat mes_token)",
-     [(AD + "auth_plan.py", "tok = mes_token.chon_token(_ung_vien({\"auth\": _NGUOI_HOI.get()}))",
-       "tok = mes_token.chon_token([(_NGUOI_HOI.get() or {}).get(\"token\")])")]),
+    ("M1 cua vao _analyze_chinh khong gan ngu canh",
+     [(APP, "_tok_nh = _auth_plan_nh.gan_nguoi_hoi(_ctx_nh)", "_tok_nh = _auth_plan_nh._NGUOI_HOI.set(None)")]),
+    ("M2 cua vao gan tu NGUON SAI (auth cua plan thay vi context yeu cau)",
+     [(APP, "_tok_nh = _auth_plan_nh.gan_nguoi_hoi(_ctx_nh)", "_tok_nh = _auth_plan_nh.gan_nguoi_hoi({})")]),
+    ("M3 cua vao khong ha ngu canh (ro sang yeu cau sau)",
+     [(APP, "_auth_plan_nh.ha_nguoi_hoi(_tok_nh)", "pass")]),
+    ("M4 token_nguoi_hoi bo xuong ngu canh",
+     [(AD + "auth_plan.py", "        tok = _NGUOI_HOI.get()\n", "        tok = None\n")]),
     ("M5 OeeService._headers bo ngu canh _REQ_TOKEN va token tham so (luon token dich vu)",
      [(AD + "oee_service.py", "mes_token.bearer(token, _REQ_TOKEN.get(), self._token)",
        "mes_token.bearer(self._token)")]),
@@ -349,17 +465,21 @@ DOT_BIEN = [
      [(PL, "if _llch(e):\n                    pass", "if True:\n                    pass")]),
     ("M7 ghep OEE bi tu choi: lui ve token dich vu (thu lai luot phu voi ngu canh rong)",
      [(PL, "                if not _llch(e):\n                    return response\n",
-       "                _t0 = auth_plan.gan_nguoi_hoi({})\n"
+       "                from app.adapters import auth_plan as _ap7\n"
+       "                _t0 = _ap7.gan_nguoi_hoi({})\n"
        "                try:\n"
        "                    await get_oee_service().execute({\"filters\": {\"factoryCode\": factory, \"from\": date_from, "
        "\"to\": date_to}, \"group_by\": dims, \"fixed_params\": {\"view\": \"oee\"}})\n"
        "                except Exception:\n"
        "                    pass\n"
-       "                auth_plan.ha_nguoi_hoi(_t0)\n"
+       "                _ap7.ha_nguoi_hoi(_t0)\n"
        "                return response\n")]),
-    ("M8 gan ngu canh ke thua yeu cau ngoai khi plan khong co auth dict",
-     [(AD + "auth_plan.py", "return _NGUOI_HOI.set(auth if isinstance(auth, dict) else None)",
-       "return _NGUOI_HOI.set(auth if isinstance(auth, dict) else _NGUOI_HOI.get())")]),
+    ("M8 gan ngu canh ke thua yeu cau ngoai khi context khong co token",
+     [(AD + "auth_plan.py", "    return _NGUOI_HOI.set(tok)", "    return _NGUOI_HOI.set(tok or _NGUOI_HOI.get())")]),
+    ("M9 chep tay auth sang plan con trong planner (cach cu) -> AST bat",
+     [(PL, "            auth = {}\n            ctx = request.get", "            auth = {}\n            request['auth'] = auth\n            ctx = request.get")]),
+    ("M10 decision_engine noop mat token: adapter bo ngu canh (token_nguoi_hoi chi doc plan)",
+     [(AD + "auth_plan.py", "    return _NGUOI_HOI.set(tok)", "    return _NGUOI_HOI.set(None)")]),
 ]
 
 

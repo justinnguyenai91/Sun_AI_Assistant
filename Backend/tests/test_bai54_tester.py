@@ -218,7 +218,7 @@ async def _song_song():
     ra = {}
 
     async def mot(ten, tok):
-        t = auth_plan.gan_nguoi_hoi({"auth": {"mes_token": tok}})
+        t = auth_plan.gan_nguoi_hoi({"mesToken": tok})
         try:
             await asyncio.sleep(0.01 * (3 if ten == "a" else 1))
             ra[ten] = auth_plan.token_nguoi_hoi({"filters": {}})
@@ -230,7 +230,7 @@ ra, sau = asyncio.run(_song_song())
 check("G song song: a/b khong lan, sau cung sach", ra == {"a": "TOKEN-A-giaaaaaaaaaaaa", "b": "TOKEN-B-giaaaaaaaaaaaa"}
       and sau is None, (ra, sau))
 async def _task_sau_ha():
-    t = auth_plan.gan_nguoi_hoi({"auth": {"mes_token": "TOKEN-A-giaaaaaaaaaaaa"}})
+    t = auth_plan.gan_nguoi_hoi({"mesToken": "TOKEN-A-giaaaaaaaaaaaa"})
     async def con():
         await asyncio.sleep(0.05)
         return auth_plan.token_nguoi_hoi({})

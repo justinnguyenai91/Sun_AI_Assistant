@@ -333,9 +333,12 @@ for cau, loc, can in CAU:
             check(nhan + ": body /report == plan adapter nhan, CHI bo khoa auth (khong mat / doi khoa nao khac)",
                   mong_body == gui_body, (mong_body[:1], gui_body[:1]))
             if mong == USER:
-                check(nhan + ": plan toi nhanh /report CO auth (token di theo plan) va KHONG bi sua sau luot MES",
-                      pr and all(isinstance(p["truoc"].get("auth"), dict) and p["truoc"] == p["sau"] for p in pr),
-                      [(p["truoc"].get("auth") is not None, p["truoc"] == p.get("sau")) for p in pr])
+                # BAI 54 vong 2: token di theo CONTEXT cua yeu cau (auth_plan.token_nguoi_hoi), khong chep vao plan con;
+                # plan khong bi sua sau luot MES va MOI luot /report mang dung Bearer <token nguoi hoi>.
+                check(nhan + ": plan toi nhanh /report KHONG bi sua sau luot MES va moi luot /report mang token nguoi hoi",
+                      pr and all(p["truoc"] == p["sau"] for p in pr)
+                      and all(c["auth"] == "Bearer " + USER for c in rep),
+                      [(p["truoc"] == p.get("sau")) for p in pr])
 print("   (phan A: %.0f s)" % (time.time() - t0))
 if GHI:
     with open(GHI, "w", encoding="utf-8") as f:

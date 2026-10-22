@@ -24,19 +24,27 @@ def _ung_vien(plan: Any) -> list:
         return []
 
 
-# BAI 54: NGU CANH NGUOI HOI cua MOT yeu cau (auth cua ke hoach goc). Truoc day moi cho dung ke hoach con (ghep cot OEE,
-# ghep line, buoc tinh KPI...) phai tu chep plan["auth"]; cho nao quen (Planner._attach_real_oee) thi luot MES phu chay
-# bang token DICH VU = nguoi khong co quyen OEE van thay cot OEE. Nay Planner gan auth goc o day mot lan cho ca yeu cau
-# (gan_nguoi_hoi); token_nguoi_hoi - cua chung cua moi adapter - xuong day khi ke hoach con khong mang token. ContextVar
-# nen yeu cau song song khong lan, va tac vu con (asyncio.create_task) thua huong ban chup luc tao.
+# BAI 54: NGU CANH NGUOI HOI cua MOT yeu cau /analyze. NGUON = context cua CHINH yeu cau (mesToken / mes_token...), chon
+# bang mes_token.pick_user_token - cung ham voi app._analyze_impl; KHONG lay tu semantic / decision / execution plan
+# (vong 1 lay tu execution_plan["auth"]: ke hoach "noop" cua decision_engine khong mang auth nen ngu canh rong, /report
+# truy vet chay bang token DICH VU). Gan MOT lan o cua vao yeu cau (app._analyze_chinh), truoc moi giai doan; moi luot MES
+# (chinh + phu) di qua token_nguoi_hoi - cua chung cua moi adapter - va xuong day khi plan khong tu mang token. Nhờ vậy
+# KHONG con cho nao phai nho chep plan["auth"] sang plan con. ContextVar: yeu cau song song khong lan, tac vu con
+# (asyncio.create_task) thua huong ban chup luc tao.
 _NGUOI_HOI: contextvars.ContextVar = contextvars.ContextVar("sun_auth_nguoi_hoi", default=None)
 
 
-def gan_nguoi_hoi(plan: Any) -> contextvars.Token:
-    """Gan plan["auth"] (dict) lam ngu canh nguoi hoi cua yeu cau hien tai; tra Token de ha_nguoi_hoi. plan khong co
-    auth dict -> ngu canh rong (khong ke thua gia tri cua yeu cau ngoai). Khong nem loi."""
-    auth = plan.get("auth") if isinstance(plan, dict) else None
-    return _NGUOI_HOI.set(auth if isinstance(auth, dict) else None)
+def gan_nguoi_hoi(context: Any) -> contextvars.Token:
+    """Gan token nguoi hoi (da lam sach, khong 'Bearer ') cua context yeu cau lam ngu canh; tra Token de ha_nguoi_hoi.
+    Khong co token / context khong phai dict -> ngu canh rong (che do dich vu; khong ke thua yeu cau ngoai). Token
+    HONG -> ngu canh rong: cua vao yeu cau (app._analyze_impl) da tu choi no_permission truoc moi luot MES, plan nao
+    tu mang token hong van nem TokenHong o token_nguoi_hoi. Khong nem loi."""
+    from app.adapters import mes_token
+    try:
+        tok = mes_token.pick_user_token(context)
+    except mes_token.TokenHong:
+        tok = None
+    return _NGUOI_HOI.set(tok)
 
 
 def ha_nguoi_hoi(token: contextvars.Token) -> None:
@@ -59,7 +67,7 @@ def token_nguoi_hoi(plan: Any) -> Optional[str]:
     if tok is None:
         # BAI 54: ke hoach nay khong mang token -> lay token nguoi hoi cua CA YEU CAU (neu co). Che do dich vu: ngu
         # canh rong -> None -> token dich vu nhu cu. Plan co token (ke ca hong) van thang ngu canh.
-        tok = mes_token.chon_token(_ung_vien({"auth": _NGUOI_HOI.get()}))
+        tok = _NGUOI_HOI.get()
     return tok
 
 

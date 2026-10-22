@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Tuple
 from . import lookup
 from . import chi_so as _chi_so  # B65-1: doc so khi xep hang cung mot nguon voi cac chi so
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
-from app.adapters import auth_plan  # BAI 54: ngu canh nguoi hoi cua yeu cau
 from .scope_filters import apply_scope_filters
 
 
@@ -653,18 +652,6 @@ class Planner:
             execution_plan["_nhieu_line"] = request["_nhieu_line"]
         _ghi_ke_hoach_luot(semantic_plan, execution_plan)
 
-        # BAI 54: MOT cho gan ngu canh nguoi hoi cho CA yeu cau (auth cua ke hoach goc). Moi luot MES phu ve sau
-        # (ghep cot OEE, buoc tinh KPI, ghep line, hoc ten line...) di qua cua token chung auth_plan.token_nguoi_hoi,
-        # cua nay xuong ngu canh khi ke hoach con khong tu mang token -> khong con cho nao phai nho chep auth.
-        _tok_nh = auth_plan.gan_nguoi_hoi(execution_plan)
-        try:
-            return await self._chay_sau_ke_hoach(request, semantic_plan, execution_plan)
-        finally:
-            auth_plan.ha_nguoi_hoi(_tok_nh)
-
-    async def _chay_sau_ke_hoach(self, request: Dict[str, Any], semantic_plan: Dict[str, Any],
-                                 execution_plan: Dict[str, Any]) -> Dict[str, Any]:
-        """Phan con lai cua _execute_single (du lieu -> tra loi) chay trong ngu canh nguoi hoi da gan."""
         # 3. Data access phase
         data = await self._data_phase(execution_plan)
 
@@ -828,8 +815,8 @@ class Planner:
             from app.adapters.errors import MesAuthError as _MAE, la_loi_token as _llt
             if isinstance(e, _MAE):
                 logger.info("[OEE] ghep OEE that: MES tu choi (%s)", "oee_token" if _llt(e) else "oee_quyen")
-                # BAI 54: MES tu choi token NGUOI HOI cho luot phu -> bo cot, KHONG lui ve token dich vu (token_nguoi_hoi
-                # luon la token nguoi hoi trong yeu cau co token). Ghi chu dung ly do, khong noi "MES loi" (B93).
+                # BAI 54: MES tu choi token NGUOI HOI cho luot phu -> bo cot, KHONG lui ve token dich vu (token lay qua
+                # auth_plan.token_nguoi_hoi: yeu cau co token thi luot nao cung la token do). Ghi chu dung ly do (B93).
                 from app.adapters import data_notes as _dn
                 from app.adapters.errors import la_loi_cau_hinh as _llch
                 if _llch(e):
@@ -1111,10 +1098,6 @@ class Planner:
         # The response phase can infer variables mapping from depends_on if not supplied.
         formula_specs = [{"metric": cm} for cm in computed_metrics]
 
-        auth = execution_plan.get("auth")
-        if not isinstance(auth, dict) or not auth:
-            auth = None
-
         out = {
             "type": "computed",
             "entity": execution_plan.get("entity"),
@@ -1127,9 +1110,6 @@ class Planner:
             "formula": formula_specs,
             "viz": execution_plan.get("viz") or "table",
         }
-
-        if auth:
-            out["auth"] = auth
 
         return out
 
@@ -1374,9 +1354,6 @@ class Planner:
                         "filters": dict(execution_plan.get("filters") or {}),
                         "metrics": [str(step_metric)],
                     }
-                    auth = execution_plan.get("auth")
-                    if isinstance(auth, dict) and auth:
-                        subplan["auth"] = auth
                     try:
                         from .query_builder import QueryBuilder
 
@@ -1417,9 +1394,6 @@ class Planner:
                     "metrics": None,
                     "template_id": tid,
                 }
-                auth = execution_plan.get("auth")
-                if isinstance(auth, dict) and auth:
-                    subplan["auth"] = auth
                 # Let QueryBuilder enrich method/endpoint/query mapping
                 try:
                     from .query_builder import QueryBuilder
@@ -1472,8 +1446,6 @@ class Planner:
                 "filters": {k: f.get(k) for k in ("factoryCode", "from", "to") if f.get(k)},
                 "metrics": None, "template_id": "prod.stat.line",
             })
-            if isinstance(plan.get("auth"), dict):
-                probe["auth"] = plan["auth"]
             learn_line_names(await self.data_adapter.execute(probe), f.get("factoryCode"))
             logger.info("Hoc ten line cho %s de loc %r: %s", f.get("factoryCode"), word,
                         resolve_line_name(word, f.get("factoryCode")))
