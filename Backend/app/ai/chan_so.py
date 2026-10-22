@@ -21,11 +21,15 @@ import json
 import logging
 import math
 import os
-import re
-import unicodedata
 from typing import Any, Dict, List, Optional
 
 from app.ai import kiem_so
+# BAI 49 (G4): cac dong cau mau do MOT bo dung (khung_tra_loi.dong_nhan_dinh) — cung bo app dung khi LLM chet
+# (khung_tra_loi.cau_du_phong). chan_so chi giu phan cua tang nay: dau cau, loc dong noi bo / so la, cau co dinh.
+# Ten cu (_dong_mau, _ten, _sach_ten...) giu de noi goi / test cu tro dung bo do, khong phai ban thu hai.
+from app.ai.khung_tra_loi import _DON_VI, _MAU, _TEN_KO, _gia_tri, _sach_ten, _ten  # noqa: F401
+from app.ai.khung_tra_loi import _lang, dong_nhan_dinh
+from app.ai.khung_tra_loi import dong_nhan_dinh as _dong_mau  # noqa: F401
 
 logger = logging.getLogger(__name__)
 
@@ -72,11 +76,6 @@ _CO_DINH_KHONG_BANG = {
 }
 
 
-def _lang(locale: Any) -> str:
-    l_ = str(locale or "vi").strip().lower()
-    return "ko" if l_.startswith("ko") else ("en" if l_.startswith("en") else "vi")
-
-
 def _tim_nhan_dinh(obj: Any, sau: int = 0) -> Optional[dict]:
     """nguon["nhan_dinh"] la list cac muc ghi_nguon: dict nhan dinh, [nd, insights], [nd, so_note]... -> dict dau tien
     co "tong" / "trang_thai" (dang nhan_dinh.nhan_dinh tra)."""
@@ -98,110 +97,8 @@ def _co_bang(payload: dict, nguon: Dict[str, Any]) -> bool:
     return bool(isinstance(data, list) and data) or any(nguon.get("rows") or [])
 
 
-# Cau mau dung tu SO LIEU CO CAU TRUC cua nhan dinh theo tung ngon ngu — khong tai dung nhan_dinh.van_ban (van ban
-# do la loi dan cho LLM: co "Σ ÷", "chi neu so, khong ket luan", va chi co vi/en).
-_TEN_KO = {"plan_attainment": "계획 달성률", "defect": "불량률", "yield": "수율", "oee": "OEE", "oa": "OA",
-           "op": "OP(성능)", "oq": "OQ", "defect_ppm": "불량 ppm", "tien_do_po": "생산지시 진척률",
-           "fulfillment": "충족률", "ng_iqc": "IQC 불량률", "pass_rate": "IQC 합격률", "pm_hoan_thanh": "PM 완료율",
-           "pm_dung_han": "PM 적기 완료율", "phut_dung": "정지 시간", "so_lan_dung": "정지 횟수",
-           "gio_dung": "정지 시간(시간)", "giay_dung": "정지 시간(초)", "scrap": "폐기품", "san_luong": "생산량",
-           "so_loi": "불량 수", "nang_suat": "생산성", "cycle": "Cycle time", "tact": "Tact time",
-           "chenh_ke_hoach": "계획 대비 차이", "ton_kho": "재고", "thieu_vat_tu": "부족 수량", "cham_po": "PO 지연"}
-_DON_VI = {"en": {"phút": "min", "lần": "times", "giờ": "h", "giây": "s", "ngày": "days", "pcs/giờ": "pcs/h"},
-           "ko": {"phút": "분", "lần": "회", "giờ": "시간", "giây": "초", "ngày": "일", "pcs/giờ": "pcs/시간"}}
-_MAU = {
-    "vi": {"tong": "- %s toàn bảng: %s.", "dat": "- %s theo ngưỡng: %d dòng đạt, %d dòng không đạt.",
-           "xh": "- %s cao nhất: %s; thấp nhất: %s.", "ky_mo": "- Kỳ đang mở: số liệu là tiến độ tính đến hiện tại."},
-    "en": {"tong": "- %s, whole table: %s.", "dat": "- %s against the threshold: %d rows meet it, %d rows do not.",
-           "xh": "- %s highest: %s; lowest: %s.", "ky_mo": "- Period still running: figures are progress so far."},
-    "ko": {"tong": "- %s (전체): %s.", "dat": "- %s 기준 대비: 달성 %d행, 미달 %d행.",
-           "xh": "- %s 최고: %s; 최저: %s.", "ky_mo": "- 기간 진행 중: 현재까지의 진행 수치입니다."},
-}
 # Dong nao con dau hieu noi bo (ky hieu cong thuc, khoa du lieu, JSON) -> bo; khong chac -> bo
 _NOI_BO = ("Σ", "÷", "{", "}", "[", "]", "`", "_", "null", "None")
-
-# Ten lay tu du lieu (ten line/may/model/chi so) ghep thang vao cau mau: bo ky tu vo hinh
-# (loai Cf/Cs, vd ZWSP/RLO/surrogate le), thay moi khoang trang/ky tu dieu khien bang mot
-# dau cach, gop, bo dau cuoi, cat 40 ky tu roi bo khoang trang cuoi lan nua.
-_RE_SACH_TEN = re.compile(r"[\s\x00-\x1f\x7f]+")
-
-
-def _sach_ten(v: Any) -> str:
-    if v is None:
-        return ""
-    if not isinstance(v, str):
-        v = str(v)
-    v = "".join(c for c in v if unicodedata.category(c) not in ("Cf", "Cs"))
-    return _RE_SACH_TEN.sub(" ", v).strip()[:40].strip()
-
-
-def _ten(t: str, lang: str) -> Optional[str]:
-    from app.planner import chi_so
-    m = chi_so.SO.get(t) or {}
-    if lang == "ko":
-        v = _TEN_KO.get(t)
-    else:
-        v = m.get("ten_vi" if lang == "vi" else "ten_en")
-    if not (isinstance(v, str) and v.strip()):
-        return None
-    return _sach_ten(v) or None
-
-
-def _gia_tri(v: Any, t: str, lang: str) -> Optional[str]:
-    from app.ai import nhan_dinh as _nd
-    from app.planner import chi_so
-    x = chi_so.so(v)
-    if x is None or x != x or x in (float("inf"), float("-inf")):
-        return None
-    s = _nd._fmt(x, lang == "vi")
-    dv = (chi_so.SO.get(t) or {}).get("don_vi", "") or ""
-    if dv == "%":
-        return s + "%"
-    dv = _DON_VI.get(lang, {}).get(dv, dv)
-    return (s + " " + dv) if dv else s
-
-
-def _dong_mau(nd: dict, lang: str) -> List[str]:
-    from app.ai import nhan_dinh as _nd
-    m = _MAU[lang]
-    out: List[str] = []
-    if nd.get("ky_mo"):
-        out.append(m["ky_mo"])
-    for t, g in (nd.get("tong") or {}).items() if isinstance(nd.get("tong"), dict) else []:
-        if not (isinstance(g, dict) and g.get("gop")):
-            continue
-        ten, gt = _ten(str(t), lang), _gia_tri(g.get("gia_tri"), str(t), lang)
-        if ten and gt:
-            out.append(m["tong"] % (ten, gt))
-    if not nd.get("ky_mo") and nd.get("co_nguong"):
-        dem: Dict[str, List[int]] = {}
-        for x in nd.get("trang_thai") or []:
-            if isinstance(x, dict) and x.get("trang_thai") in (_nd.TT_DAT, _nd.TT_KHONG_DAT):
-                d = dem.setdefault(str(x.get("chi_so")), [0, 0])
-                d[0 if x["trang_thai"] == _nd.TT_DAT else 1] += 1
-        for t, (a, b) in dem.items():
-            ten = _ten(t, lang)
-            if ten:
-                out.append(m["dat"] % (ten, a, b))
-    for x in (nd.get("xep_hang") or [])[:3]:
-        if not isinstance(x, dict):
-            continue
-        t = str(x.get("chi_so"))
-        ten = _ten(t, lang)
-
-        def _ds(ds):
-            ps = []
-            for it in (ds or [])[:3]:
-                if isinstance(it, (list, tuple)) and len(it) == 2:
-                    gt = _gia_tri(it[1], t, lang)
-                    nm = _sach_ten(it[0])
-                    if gt and nm:
-                        ps.append("%s (%s)" % (nm, gt))
-            return ", ".join(ps)
-        cao, thap = _ds(x.get("cao_nhat")), _ds(x.get("thap_nhat"))
-        if ten and cao and thap:
-            out.append(m["xh"] % (ten, cao, thap))
-    return out
 
 
 def cau_mau(nguon: Dict[str, Any], cau_hoi: Any, locale: Any, co_bang: bool) -> tuple:
@@ -211,7 +108,7 @@ def cau_mau(nguon: Dict[str, Any], cau_hoi: Any, locale: Any, co_bang: bool) -> 
     try:
         nd = _tim_nhan_dinh(nguon.get("nhan_dinh") or [])
         dong: List[str] = []
-        for d in (_dong_mau(nd, lang) if nd is not None else []):
+        for d in dong_nhan_dinh(nd, lang):
             if any(k in d for k in _NOI_BO):
                 continue
             if not kiem_so.kiem(d, cau_hoi, nguon)["so_la"]:

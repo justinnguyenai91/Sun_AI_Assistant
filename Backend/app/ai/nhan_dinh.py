@@ -39,7 +39,7 @@ VAN_BAN_TOI_DA = 1500
 # chep ra bien rieng) de chi co mot ban.
 _LY_DO_EN = {"âm": "negative", "> 100": "> 100", "mẫu âm": "negative denominator"}
 
-# app.py (_tom_tat_du_phong) doc hai ten nay — sinh tu so luc nap module
+# Ten chi so vi / en theo so chi so — sinh tu so luc nap module
 _TEN_VI = {k: m["ten_vi"] for k, m in chi_so.SO.items()}
 _TEN_EN = {k: m["ten_en"] for k, m in chi_so.SO.items()}
 
