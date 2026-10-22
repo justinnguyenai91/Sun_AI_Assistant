@@ -9,7 +9,8 @@ Ca kiem:
   1. 404 o trang 2 khi phan trang (san luong: giu trang 1 + ghi chu "chua day du"; OEE: cau B93 loi 404);
   2. 5xx sau khi da co cache (tra so tu cache, khong goi MES, khong loi); 5xx truoc -> khong ghi cache;
   3. 429 tu MES -> cau B93 (loi 429) vi/en/ko, HTTP 200;
-  4. 200 nhung body khong phai JSON -> khong 500, khong traceback, khong mes_http_error gia (so sanh voi ban goc);
+  4. 200 nhung body khong phai JSON -> (BAI 46 / B93c) HTTP 200 + error mes_du_lieu_hong + cau "khong doc duoc";
+     ban goc 553c4d3 van phai cho thay loi cu (500 / "chua co du lieu") = tai hien;
   5. ConnectTimeout / ConnectError -> mes_unreachable;
   6. 401 / 601 -> nhanh quyen (no_permission voi token nguoi hoi, mes_unauthorized voi token dich vu);
   7. tra_kho chon lai (ky_mo -> lan 2 loi MES) -> HTTPStatusError = cau B93, ConnectError = mes_unreachable, 401 = quyen;
@@ -357,9 +358,9 @@ def kiem(kq, log, goc_kq=None, ds=None):
             continue
         for i, v in enumerate(lk):
             raw = v.get("raw") or ""
-            if not ten.startswith("html200_"):  # html200: loi cu ngoai pham vi B93b, kiem rieng ben duoi
-                check("%s#%d: khong HTTP 500 (duoc %s)" % (ten, i, v.get("http")), v.get("http") == 200, raw[:200])
-                check("%s#%d: khong Traceback trong body" % (ten, i), "traceback" not in raw.lower())
+            # html200: tu BAI 46 (B93c) cung phai HTTP 200, khong traceback nhu moi ca khac
+            check("%s#%d: khong HTTP 500 (duoc %s)" % (ten, i, v.get("http")), v.get("http") == 200, raw[:200])
+            check("%s#%d: khong Traceback trong body" % (ten, i), "traceback" not in raw.lower())
             check("%s#%d: khong lo token" % (ten, i), TOK not in raw and SVC not in raw and QTOK not in raw
                   and not any(QTOK in x or TOK in x for x in v.get("luu") or []))
         v = lk[-1]
@@ -406,21 +407,23 @@ def kiem(kq, log, goc_kq=None, ds=None):
             check("%s: 429 -> cau B93 (loi 429) dung %s (duoc %s / %s)" % (ten, loc, v["error"], v["chat_text"][:150]),
                   la_cau_b93(v, loc, 429))
         elif ten.startswith("html200_"):
-            check("%s: 200 HTML khong phai mes_http_error gia (duoc %s)" % (ten, v["error"]),
-                  v["error"] != "mes_http_error")
-            check("%s: 200 HTML khong phai mes_unreachable (MES co tra loi)" % ten, v["error"] != "mes_unreachable")
-            if v["http"] != 200 or v["error"] is None:
-                # Biet truoc, KHONG phai B93b (de chi 404/5xx), y het ban goc: OEE/dung may resp.json() nem
-                # JSONDecodeError -> HTTP 500; san luong/loi -> "except Exception: return []" -> "chua co du lieu".
-                print("BIET TRUOC (ngoai pham vi B93b, nhu %s) %s: http %s error %s — %s" % (
-                    GOC, ten, v["http"], v["error"], (v["chat_text"] or "")[:50].replace("\n", " ")))
+            # S1T 22/10 (BAI 46 / B93c): truoc day ca nay GHIM hanh vi loi cu cua 553c4d3 (OEE/dung may HTTP 500,
+            # san luong/loi "chua co du lieu") vi B93b chi lo 404/5xx. BAI 46 sua dung loi do: MES tra 200 nhung than
+            # khong doc duoc -> mes_gateway.MesKhongDocDuoc -> duong B93 -> HTTP 200 + error mes_du_lieu_hong + cau
+            # "MES da tra loi nhung du lieu ... khong doc duoc" (khong so, khong "loi 200", khong "chua co du lieu").
+            # Ghim hanh vi MOI; ban goc chi con dung de tai hien loi cu.
+            t = v["chat_text"]
+            check("%s: 200 HTML -> HTTP 200 + error mes_du_lieu_hong (duoc %s / %s)" % (ten, v["http"], v["error"]),
+                  v["http"] == 200 and v["error"] == "mes_du_lieu_hong", t[:150])
+            check("%s: 200 HTML -> cau 'khong doc duoc', khong so, khong 'chua co du lieu'" % ten,
+                  t.startswith("MES đã trả lời nhưng dữ liệu") and "không đọc được" in t and not re.search(r"\d", t)
+                  and "Chưa có dữ liệu" not in t and "Không có lỗi" not in t, t[:150])
+            check("%s: 200 HTML -> luu tin assistant = cau tra loi" % ten, v.get("luu") == [t], v.get("luu"))
             if goc_kq is not None:
                 g = (goc_kq.get(ten) or [{}])[-1]
-                check("%s: 200 HTML: http/error/chat_text y het ban %s (khong doi ngoai pham vi)" % (ten, GOC),
-                      # B98+B101 (gop S1 22/10): bo dong khung moi roi so y het ban goc
-                      (v["http"], v["error"], bo_khung(v["chat_text"])) == (g.get("http"), g.get("error"), g.get("chat_text")),
-                      ((v["http"], v["error"], v["chat_text"][:150]), (g.get("http"), g.get("error"),
-                                                                      (g.get("chat_text") or "")[:150])))
+                check("%s: ban %s tai hien loi cu (HTTP 500 hoac khong error, 'chua co du lieu') (duoc %s / %s)" % (
+                    ten, GOC, g.get("http"), g.get("error")),
+                    g.get("http") == 500 or (g.get("http") == 200 and g.get("error") is None), (g.get("chat_text") or "")[:120])
         elif ten.startswith(("ct_", "ce_")):
             check("%s: loi mang that -> mes_unreachable (duoc %s)" % (ten, v["error"]), v["error"] == "mes_unreachable")
             check("%s: khong cau B93" % ten, DAU[loc] not in v["chat_text"])
