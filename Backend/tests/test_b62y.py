@@ -64,13 +64,16 @@ NHIEU = {  # auth nhieu khoa / auth la -> ket qua
     "khoang_va_so": ({"auth": {"mes_token": "   ", "token": 5}}, "hong"),
     "zw_va_rong": ({"auth": {"mes_token": "\u200b", "token": ""}}, "hong"),
     "chi_token_u3000": ({"auth": {"token": "\u3000" + TA}}, TA),
+    # B62y SUA (S1 08:57): vi du cua tester fb63103 — mes_token chi U+3000 (rong) thi xet token
+    "u3000_tron_va_token": ({"auth": {"mes_token": "\u3000", "token": TB}}, TB),
+    "bearer_rong_va_tb": ({"auth": {"mes_token": "Bearer ", "token": TB}}, TB),
     "auth_chuoi": ({"auth_tho": "Bearer " + TA}, "none"),
     "auth_list": ({"auth_tho": [TA]}, "none"),
     "khong_auth": ({"khong_auth": 1}, "none"),
 }
 KY = {k: v[1] for k, v in DON.items()}
 KY.update({k: v[1] for k, v in NHIEU.items()})
-CUA_PLAN = ("views.execute", "oee.execute", "wh.execute", "supply.execute", "supply._dw_checked", "hoi_sau",
+CUA_PLAN = ("mes_api._execute_api", "views.execute", "oee.execute", "wh.execute", "supply.execute", "supply._dw_checked", "hoi_sau",
             "truy_vet", "tra_kho", "dem_serial")
 
 
@@ -186,6 +189,13 @@ if not DOT_BIEN_CON:
                   zw["dem_serial"] == "hong" and all(zw[c] == "none" for c in ("hoi_sau", "truy_vet", "tra_kho"))
                   and all(zw[c].startswith("loi:token_khong_sach") for c in CUA_PLAN if c.endswith(".execute")), zw)
             check("D goc lech it nhat 3 dang", len(lech) >= 3, sorted(lech))
+            # B62y SUA: cua san luong / loi (_execute_api) tren goc tu doc `mes_token or token` -> 0 / False / [] / {}
+            # xuong token dich vu ("none") thay vi TokenHong; "\u3000" + TB bo TB
+            # ("list" = [TA] khac rong -> goc da TokenHong; ca [] cua tester trung "{}" o day: falsy -> dich vu)
+            ea = {t: kg["plan"][t]["mes_api._execute_api"] for t in ("khong", "false", "dict", "u3000_tron_va_token")}
+            check("D goc: _execute_api 0/False/{} xuong token dich vu, U+3000 + TB bo TB",
+                  all(ea[t] == "none" for t in ("khong", "false", "dict"))
+                  and ea["u3000_tron_va_token"] != "tok:" + TB, ea)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -195,7 +205,13 @@ if not DOT_BIEN_CON:
     TOK_CU = ('        tok = (plan.get("auth") or {}).get("mes_token") if isinstance(plan.get("auth"), dict) else None\n'
               '        hong = False')
     TOK_MOI = "        tok, hong = auth_plan.token_va_hong(plan)"
+    EA_MOI = "        bearer = auth_plan.token_nguoi_hoi(execution_plan)\n"
+    EA_CU = ('        bearer = None\n        auth = execution_plan.get("auth") if isinstance(execution_plan, dict) else None\n'
+             '        if isinstance(auth, dict):\n            bearer = auth.get("mes_token") or auth.get("token")\n')
     DOT_BIEN = {
+        "_execute_api tu luat rieng": ("app/adapters/mes_api_adapter.py", EA_MOI, EA_CU),
+        "_execute_api nuot token hong": ("app/adapters/mes_api_adapter.py", EA_MOI,
+                                         "        bearer = auth_plan.token_tu_plan(execution_plan)\n"),
         "views tu luat rieng": ("app/adapters/views_service.py", TOK_MOI, TOK_CU),
         "oee tu luat rieng": ("app/adapters/oee_service.py", TOK_MOI, TOK_CU),
         "wh tu luat rieng": ("app/adapters/wh_service.py", TOK_MOI, TOK_CU),

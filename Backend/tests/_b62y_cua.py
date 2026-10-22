@@ -3,6 +3,7 @@
 
 Doi so 1 = thu muc Backend can chay (cay hien tai, ban 16eff9e giai nen, hay ban sao dot bien trong mkdtemp).
 Moi cua chay that toi cho dau tien dung token roi dung bang moc (khong MES / kho / Groq / DB):
+  - mes_api._execute_api (san luong / loi): mes_gateway.request moc doc header Authorization that gui;
   - 4 execute (views / oee / wh / supply): plan khong nha may -> ThieuNhaMay SAU khi dat _REQ_TOKEN -> doc _REQ_TOKEN;
   - supply._dw_checked: _token_ok gia ghi token (khong goi -> khong co token);
   - hoi_sau / truy_vet / tra_kho: get_supply_service gia, _token_ok nem _Moc(token);
@@ -141,7 +142,24 @@ def main(dang):
         p = dict(plan, filters={"factoryCode": "TMS"}, args={}, text="đếm serial máy M1", locale="vi")
         return chay_cua(lambda: dem_serial_service.chay(p))
 
+    # B62y SUA (tester fb63103): cua san luong / loi ApiDataAdapter._execute_api — bao cao BAI 45 sot cua nay. Token
+    # dich vu gia DICH_VU tren adapter: header gui DICH_VU = "none" (khong token nguoi hoi, che do dich vu).
+    from app.adapters import mes_api_adapter, mes_gateway
+    DICH_VU = "TOKGIA-B62Y-DICHVU"
+
+    async def _req_moc(method, url, *, headers=None, **k):
+        h = str((headers or {}).get("Authorization") or "")
+        raise _Moc(None if h == "Bearer " + DICH_VU else (h[len("Bearer "):] if h.startswith("Bearer ") else h))
+    mes_gateway.request = _req_moc
+
+    def execute_api(plan):
+        a = mes_api_adapter.ApiDataAdapter()
+        a.bearer = DICH_VU
+        p = dict(plan, method="GET", endpoint="/b62y-gia", filters={"factoryCode": "TMS"})
+        return chay_cua(lambda: a._execute_api(p))
+
     CUA_PLAN = {
+        "mes_api._execute_api": execute_api,
         "views.execute": execute(views_service.get_views_service, supply_service),
         "oee.execute": execute(oee_service.get_oee_service, oee_service),
         "wh.execute": execute(wh_service.get_wh_service, wh_service),
