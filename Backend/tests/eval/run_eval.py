@@ -590,11 +590,21 @@ def _missing_size() -> int:
         return 0
 
 
-def _missing_since(offset: int) -> list:
-    """Dong missing.log ghi them tu `offset` (luot chay noi tiep nhau -> dung la cua luot nay), chi giu duong
-    API MES (/api/rest/...): proxy phat lai mo cong ra ngoai, may quet goi /pools/default/buckets cung bi ghi."""
+CHAN_LOG = os.path.join(HERE, "snapshots", "chan.log")
+
+
+def _chan_size() -> int:
     try:
-        with open(MISSING_LOG, "rb") as f:
+        return os.path.getsize(CHAN_LOG)
+    except OSError:
+        return 0
+
+
+def _missing_since(offset: int, path: str | None = None) -> list:
+    """Dong missing.log (hoac `path`, vd chan.log) ghi them tu `offset` (luot chay noi tiep nhau -> dung la cua luot
+    nay), chi giu duong API MES (/api/rest/...): proxy phat lai mo cong ra ngoai, may quet goi /pools/... cung bi ghi."""
+    try:
+        with open(path or MISSING_LOG, "rb") as f:
             f.seek(offset)
             new = f.read().decode("utf-8", "replace").splitlines()
     except OSError:
@@ -605,6 +615,36 @@ def _missing_since(offset: int) -> list:
         if len(parts) == 3 and parts[2].startswith("/api/"):
             out.append(ln.strip())
     return out
+
+
+# Ma `error` Sun tra khi MES khong tra duoc du lieu (app.py: _tra_loi_mes_http, nhanh TransportError)
+MES_LOI = frozenset({"mes_http_error", "mes_unreachable"})
+# Ma proxy phat lai (mes_recorder.py) tra khi KHONG phuc vu duoc request: thieu ban ghi, chan, loi upstream luc ghi
+MA_PROXY_KHONG_PHUC_VU = 599
+
+
+def loi_mes(resp: dict) -> dict | None:
+    """B104: luot loi MES doc tu truong CO CAU TRUC cua payload Sun: `error` (mes_http_error / mes_unreachable) va
+    ma HTTP `mes_status` (chi co khi MES tra ma, B93). Khong do chuoi trong chat_text. None = khong phai loi MES."""
+    err = (resp or {}).get("error")
+    if err not in MES_LOI:
+        return None
+    ma = (resp or {}).get("mes_status")
+    return {"error": err, "mes_status": ma if isinstance(ma, int) else None}
+
+
+def phan_loai_thieu(resp: dict, miss_paths: list, chan_paths: list) -> dict:
+    """B104: gan co cho luot loi moi truong phat lai.
+    - `missing` (thieu ban ghi): proxy them dong missing.log trong luot; HOAC Sun bao loi MES ma 599 (ma rieng cua
+      proxy) ma proxy KHONG ghi dong chan nao — truong hop proxy chay noi khac, khong doc duoc log cua no.
+    - `proxy_chan`: proxy chan request (chan.log, vd POST /api/rest/v1/report ngoai danh sach POST doc). Day KHONG
+      phai thieu ban ghi: Sun goi mot duong ma ghi them ban ghi cung khong chua duoc -> dem rieng, khong che loi Sun.
+    Truoc B104: `"599" in resp.error` — tu B93 error la "mes_http_error", so 599 chi con trong chat_text -> khong bao
+    gio dung."""
+    lm = loi_mes(resp)
+    chan = bool(chan_paths)
+    ma_proxy = bool(lm) and lm["error"] == "mes_http_error" and lm["mes_status"] == MA_PROXY_KHONG_PHUC_VU
+    return {"missing": bool(miss_paths) or (ma_proxy and not chan), "proxy_chan": chan, "mes_loi": lm}
 
 
 def _is_429(e: Exception | None, resp: dict) -> bool:
@@ -620,7 +660,7 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
     va 429: hai loai nay la loi moi truong do, khong phai Sun tra loi sai -> bao cao phai dem rieng."""
     t0 = time.time()
     errs, resp, exc = [], {}, None
-    miss0 = _missing_size()
+    miss0, chan0 = _missing_size(), _chan_size()
     try:
         resp = ask(base, key, case, timeout, session_id=session_id, context_extra=context_extra)
     except Exception as e:
@@ -630,7 +670,9 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
         errs.extend(score_resp(case, resp))
     dt = time.time() - t0
     miss_paths = _missing_since(miss0)
-    missing = bool(miss_paths) or "599" in str((resp or {}).get("error") or "")
+    chan_paths = _missing_since(chan0, CHAN_LOG)
+    pl = phan_loai_thieu(resp, miss_paths, chan_paths)
+    missing = pl["missing"]
     unscored = exc is None and is_unscored({"ok": not errs, "errors": errs})
     tm = _tuyen_muon(case)
     return {"id": case["id"], "question": case["question"], "file": case.get("_file"),
@@ -641,6 +683,8 @@ def run_one(base: str, key: str, case: dict, timeout: float, session_id: str | N
             # bi 599); luot chua cham + thieu ban ghi khong tinh chan (khong biet dung sai), van dem trong 'missing'
             "missing": missing, "missing_blocking": missing and bool(errs) and not unscored,
             "missing_paths": miss_paths[:10],
+            # B104: proxy chan (khong phai thieu ban ghi) + loi MES doc tu payload co cau truc
+            "proxy_chan": pl["proxy_chan"], "chan_paths": chan_paths[:10], "mes_loi": pl["mes_loi"],
             "rate_limited": _is_429(exc, resp), "auth_error": _is_auth(exc),
             "entity": (resp.get("decision") or {}).get("entity"),
             "rows": len((resp.get("planner_result") or {}).get("data") or []),
@@ -671,7 +715,7 @@ def _raw(resp: dict) -> dict:
     """Phan can de cham lai offline (--rescore) khi sua bo cham, khong phai hoi lai Sun / Groq."""
     resp = resp or {}
     return {k: resp.get(k) for k in ("decision", "intent", "planner_result", "blocks", "chat_text", "error",
-                                     "needs_name", "name_options", "needs_factory") if k in resp}
+                                     "mes_status", "needs_name", "name_options", "needs_factory") if k in resp}
 
 
 def _is_auth(e: Exception | None) -> bool:
@@ -726,6 +770,7 @@ def score_chains(chain_results: list) -> dict:
             "missing_blocking": sum(1 for t in turns if t.get("missing") and not t.get("ok")),
             "missing_minor": sum(1 for t in turns if t.get("missing") and t.get("ok")),
             "missing_unscored": sum(1 for t in all_turns if t.get("missing") and is_unscored(t)),
+            "proxy_chan": sum(1 for t in all_turns if t.get("proxy_chan")),
             "rate_limited": sum(1 for t in all_turns if t.get("rate_limited"))}
 
 
@@ -745,7 +790,7 @@ def score_tuyen(results: list, chain_results: list) -> tuple:
 def _print_result(r: dict) -> None:
     tag = "OK  " if r["ok"] else ("CHUA" if is_unscored(r) else "SAI ")
     note = ((" [thieu ban ghi%s]" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
-        + (" [429]" if r.get("rate_limited") else "")
+        + (" [proxy chan]" if r.get("proxy_chan") else "") + (" [429]" if r.get("rate_limited") else "")
     print("%s %-8s %-56s %4.1fs%s%s" % (tag, r["id"], r["question"][:56], r["seconds"], note,
                                        "" if r["ok"] else "\n      - " + "\n      - ".join(r["errors"])))
 
@@ -873,10 +918,10 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
               % (sc["turns_passed"], sc["turns_total"], sc["turn_score"], sc["later_passed"], sc["later_total"],
                  sc["later_score"], sc["chains_passed"], sc["chains_total"], sc["chain_score"],
                  sc["unscored"], sc["chains_unscored"]))
-        print("  luot thieu ban ghi (599/missing.log): %d (chan: sai + thieu %d · phu: van dat %d · chua cham %d)"
-              " · luot loi 429: %d"
+        print("  luot thieu ban ghi (missing.log / mes_status 599): %d (chan: sai + thieu %d · phu: van dat %d · "
+              "chua cham %d) · luot proxy chan request: %d · luot loi 429: %d"
               % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
-                 sc["rate_limited"]))
+                 sc.get("proxy_chan", 0), sc["rate_limited"]))
 
     rep = {"time": stamp, "base_url": base_url, "score": score, "passed": passed,
            "total": len(scored), "unscored": unscored, "tokens": tok, "results": results}
@@ -909,7 +954,7 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
     lines += ["| Cau | Hoi | Ket qua | Loi |", "|---|---|---|---|"]
     for r in results:
         flag = ((" (thieu ban ghi%s)" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
-            + (" (429)" if r.get("rate_limited") else "")
+            + (" (proxy chan)" if r.get("proxy_chan") else "") + (" (429)" if r.get("rate_limited") else "")
         kq = "dat" if r["ok"] else ("chua cham" if is_unscored(r) else "**sai**")
         lines.append("| %s | %s | %s%s | %s |" % (r["id"], r["question"][:60], kq, flag,
                                                   "<br>".join(r["errors"])[:300]))

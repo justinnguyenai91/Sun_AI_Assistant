@@ -42,6 +42,7 @@ def check(name, cond):
 
 TMP = tempfile.mkdtemp(prefix="b53a_")
 run_eval.MISSING_LOG = os.path.join(TMP, "missing.log")
+run_eval.CHAN_LOG = os.path.join(TMP, "chan.log")
 run_eval.REPORT_DIR = os.path.join(TMP, "reports")
 
 
@@ -244,12 +245,12 @@ SCRIPT["q1"] = _q1_missing
 SCRIPT["q2"] = lambda b: _Resp({}, status=429)
 SCRIPT["q3"] = lambda b: resp(entity="loss_time")
 SCRIPT["q4"] = lambda b: {"decision": {"entity": "production"}, "planner_result": {"data": []},
-                          "blocks": [], "chat_text": "x", "error": "mes_http_599"}
+                          "blocks": [], "chat_text": "x", "error": "mes_http_error", "mes_status": 599}
 rc = run_eval.run_chain("http://gia", "k", mini[0], 5)
 m = [t["missing"] for t in rc["turns"]]
 rl = [t["rate_limited"] for t in rc["turns"]]
 check("luot them dong missing.log -> thieu ban ghi", m[0] is True)
-check("luot error chua 599 -> thieu ban ghi", m[3] is True)
+check("luot error mes_http_error + mes_status 599 -> thieu ban ghi", m[3] is True)
 check("luot binh thuong khong thieu ban ghi", m[1] is False and m[2] is False)
 check("HTTP 429 tu Sun -> rate_limited, luot sai", rl == [False, True, False, False] and rc["turns"][1]["ok"] is False)
 check("429 van chay tiep luot sau", rc["turns"][2]["ok"] is True)

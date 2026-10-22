@@ -965,6 +965,9 @@ UNIT = [
     # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
     ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
     ("Eval lớp H + nạp thiếu — kiểm thử độc lập (B53a5)", ["tests/test_b53a5_tester.py"], ""),
+    # ~1 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, thu muc tam)
+    ("Eval — cờ thiếu bản ghi / proxy chặn từ trường có cấu trúc, chan.log (B104)",
+     ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
     ("Lệnh SX gửi factoryPk theo nhà máy — TMS/DJVN, không nhà máy, env hỏng, cổng kho, đột biến (B53b3)",
      ["tests/test_b53b3_factorypk.py"], ""),
