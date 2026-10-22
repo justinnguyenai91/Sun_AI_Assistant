@@ -22,6 +22,7 @@ D. >= 8 dot bien ma + du lieu tren ban sao Backend trong mkdtemp: tester (P2A_CO
 Chay tu Backend: python tests/test_mhm_p2a_tester.py. Can pg_restore + backup 2026-10-21_2200 (khong co -> R/J ghi chu).
 """
 import ast
+import atexit
 import copy
 import json
 import os
@@ -65,6 +66,7 @@ def nap_loi(**kw):
 
 
 TAM = tempfile.mkdtemp(prefix="sun_p2a_t_")
+atexit.register(shutil.rmtree, TAM, True)  # ca khi bo chet giua chung (A hong lam import no)
 A = json.load(open(os.path.join(BACKEND, "app", "config", "luoc_do_mes.json"), encoding="utf-8"))
 DUONG_B = os.path.join(BACKEND, "app", "config", "mo_hinh_mien.yaml")
 B_GOC = yaml.safe_load(open(DUONG_B, encoding="utf-8"))
