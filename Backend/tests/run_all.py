@@ -1021,6 +1021,9 @@ UNIT = [
     # ~2-3 phut: bo dung + /analyze (LLM gia chet / so la) + 7 dot bien chay ban sao Backend trong mkdtemp
     ("BÀI 49: MỘT bộ dựng câu không qua LLM (khung_tra_loi) cho dự phòng LLM chết và câu mẫu chặn số — nguồn ngưỡng (anh đặt / đã duyệt), xếp hạng, kỳ mở, vi/en/ko, 7 đột biến",
      ["tests/test_b49.py"], ""),
+    # ~3-4 phut: AST toan app + bo dung + /analyze (429 / KIEM_SO_CHAN / ky mo / bang cu) + 11 dot bien trong mkdtemp
+    ("BÀI 49 tester S1T: đúng MỘT nơi dựng dòng nhận định (AST toàn app, kể cả đường bảng cũ), nguồn + giá trị ngưỡng, đếm độc lập, vi/en/ko, kỳ mở, bất biến số, /analyze 429 + KIEM_SO_CHAN, 11 đột biến",
+     ["tests/test_b49_tester.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
@@ -1430,7 +1433,9 @@ TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # B98 tester: ~126 s rieng (7 dot bien, moi ban sao chay lai ca bo) -> may tai cao de QUA GIO gia
               "tests/test_b98_tester.py": 10 * 60,
               # BAI 49: 7 dot bien, moi ban sao chay lai A-C
-              "tests/test_b49.py": 10 * 60}
+              "tests/test_b49.py": 10 * 60,
+              # BAI 49 tester S1T: 11 dot bien, moi ban sao chay lai G-A
+              "tests/test_b49_tester.py": 15 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
