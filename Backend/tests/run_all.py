@@ -1447,6 +1447,10 @@ UNIT = [
     ("BÀI 53 đầu-cuối: câu chat thật (hàng phế / tổng lượng mất / takt time / total loss) → /analyze → planner + "
      "ApiDataAdapter thật → nhánh POST /report → body / URL gửi MES không chứa token, token ở header",
      ["tests/test_bai53_e2e.py"], ""),
+    ("BÀI 53 tester S1: 8 câu chat × 3 ngữ cảnh qua /analyze (/report, template POST/GET, ghép line PO, OEE, kho, "
+     "nhập kho) → URL / body / header khác / log / response không token, header đúng token; so nền e470fff từng "
+     "lượt; gateway gửi đúng từng byte body hợp lệ (mọi template); bearer == luật oee; 13 đột biến + D0",
+     ["tests/test_bai53_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

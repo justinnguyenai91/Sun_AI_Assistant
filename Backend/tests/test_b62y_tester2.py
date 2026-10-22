@@ -425,9 +425,12 @@ DOT_BIEN = [
     ("_execute_api: dao thu tu token > mes_token", MA,
      [(EA, '        _a = execution_plan.get("auth") if isinstance(execution_plan.get("auth"), dict) else {}\n'
            '        bearer = mes_token.chon_token([_a.get("token"), _a.get("mes_token")])\n')]),
+    # BAI 53 (8e6c3a79): nhanh POST /report bo httpx thang, di qua mes_gateway.request -> moc cu
+    # "r = await client.post(self.base_url, json=payload, headers=headers)" khong con. Hanh vi duoc ghim KHONG doi
+    # (header Authorization cua nhanh /report == oracle) -> chi doi moc sang dong goi gateway cua chinh nhanh nay.
     ("POST base /report: header token dich vu rieng", MA,
-     [("r = await client.post(self.base_url, json=payload, headers=headers)",
-       "r = await client.post(self.base_url, json=payload, headers=%s)" % DV_HDR)]),
+     [('"POST", self.base_url, json_body=payload, headers=headers, timeout=self.timeout,',
+       '"POST", self.base_url, json_body=payload, headers=%s, timeout=self.timeout,' % DV_HDR)]),
     ("production_order_search: header token dich vu rieng", MA,
      [("r = await client.get(url, params=params, headers=headers)",
        "r = await client.get(url, params=params, headers=%s)" % DV_HDR)]),
