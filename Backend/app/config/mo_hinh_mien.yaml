@@ -159,24 +159,30 @@ luat:
 # Ten goi: chu SP chot 22/10 (tai lieu muc 4, muc 8 cau 1).
 hq:
   ma: HQ
+  # GIU, khong xoa: hien load_raw.LIVE chi co FAC01/DJVN1 nen mau "*_CLOUD" chua loai ma nao (khong tac dung hom nay). Day la quy tac
+  # muc 4 cua tai lieu (ma nha may dam may khong phai nha may that) — de khi LIVE them ma *_CLOUD thi HQ tu dong khong goi no la nha may.
   bo_ma_nha_may: ["*_CLOUD"]
   ten_vi: [toàn công ty]
   ten_en: [company-wide]
   ten_ko: [전사]
 
 # Cau truc dung KG ma A CHUA giu (A khong ghi cot): cot ma nha may cua CHA trong bang CON, ten LOAI trong KG khi khac
-# ten bang, cot co final_yn, loai tram. Thu tu `cay_to_chuc` = thu tu KG_TREE (cha truoc con).
+# ten bang, cot co final_yn, loai tram.
 kg:
   ten_loai_kg: {equipment_id: equipment}   # con lai: ten loai KG = ten bang
-  cay_to_chuc:
-    - {cha: factory, con: plant, cot_nha_may_cha: factory_i_factory_code}
-    - {cha: plant, con: team, cot_nha_may_cha: plant_i_factory_code}
-    - {cha: team, con: group, cot_nha_may_cha: team_i_factory_code}
-    - {cha: group, con: part, cot_nha_may_cha: group_i_factory_code}
-    - {cha: part, con: line, cot_nha_may_cha: part_i_factory_code}
-    - {cha: line, con: process, cot_nha_may_cha: line_i_factory_code}
-    - {cha: process, con: work_station, cot_nha_may_cha: pr_i_factory_code}
-    - {cha: work_station, con: equipment_id, cot_nha_may_cha: workstation_i_factory_code}
+  # Cay to chuc KG: cac canh SUY RA tu vai_tro_canh.chua duoi `goc` (khong khai lai). Chi khai cot ma nha may cua CHA (A khong giu;
+  # ten khong theo mot quy tac nen khong suy duoc).
+  to_chuc:
+    goc: factory
+    cot_nha_may_cha:
+      factory: factory_i_factory_code
+      plant: plant_i_factory_code
+      team: team_i_factory_code
+      group: group_i_factory_code
+      part: part_i_factory_code
+      line: line_i_factory_code
+      process: pr_i_factory_code
+      work_station: workstation_i_factory_code
   # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql). Tram final = thuoc process
   # co co nay VA khong co may (luat L1).
   la_cuoi:

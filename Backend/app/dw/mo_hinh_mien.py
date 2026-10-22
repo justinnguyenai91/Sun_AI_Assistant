@@ -15,14 +15,20 @@ THIET KE (mot cho cho moi viec — tester vong 2 chi ra benh "quen mot cho"):
   * Moi loai B dung phai co ten vi / en / ko (kiem mot lan tren tap gom do).
   * Danh sach nha may cua HQ KHONG nam trong B: lay tu load_raw.LIVE roi tru quy tac `hq.bo_ma_nha_may`.
   * Goc cua cay 'chua' KHONG khai tay: la loai khong co cha 'chua'. `cap` cua luat phai thuoc mot cay do.
+  * Cay to chuc cua KG (KG_TREE) KHONG khai lai cac canh: B chi khai goc + cot ma nha may cua tung cha; canh suy ra tu cac
+    canh 'chua' (duyet sau tu goc), nen khong the lech vai_tro_canh.
+  * YAML nap qua app/yaml_chat.nap_chat: khoa trung (moi do sau) la loi, khong "khoa sau thang".
+  * RANH GIOI: bat bien "`cap` cua luat DUNG NGHIA tai lieu" (vd L2 khong co bin, L4 cap = shift_info) KHONG thuoc schema/loader
+    (A va B khong noi duoc cay nao dung cho luat nao): thuoc lop test DOI CHIEU TAI LIEU (LUAT_CAP_DOC trong
+    tests/test_mhm_p1_tester.py, chay tier 1). Loader chi bao dam cap nam trong MOT cay 'chua' co that.
 """
 import fnmatch
 import json
 import os
-
-import yaml
+import unicodedata
 
 from app.dw import load_raw
+from app.yaml_chat import YamlTrungKhoa, nap_chat
 
 TIEN_TO = "t_md_"
 CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
@@ -80,7 +86,7 @@ SCHEMA = OBJ({
     "hq": OBJ({"ma": ENUM("HQ"), "bo_ma_nha_may": LIST(STR_NE, True), **{ng: LIST(STR_NE, True) for ng in NGON_NGU}}),   # KHONG co `nha_may`: lay tu load_raw.LIVE tru bo_ma_nha_may
     "kg": OBJ({
         "ten_loai_kg": DICT(LOAI, STR_NE),
-        "cay_to_chuc": LIST(OBJ({"cha": LOAI, "con": LOAI, "cot_nha_may_cha": STR_NE}), True),
+        "to_chuc": OBJ({"goc": LOAI, "cot_nha_may_cha": DICT(LOAI, STR_NE, True)}),
         "la_cuoi": DICT(LOAI, OBJ({}, {"cot": STR_NE, "gia_tri": STR_NE, "tu_cap_cha": LOAI, "va_khong_co": LIST(LOAI)})),
         "loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM, "khong": _LOAI_TRAM}),
     }),
@@ -100,6 +106,31 @@ def _loai_a(a):
         canh[nm] = {(e["cha"][len(TIEN_TO):], e["con"][len(TIEN_TO):]): e["cot"] for e in d["canh"]
                     if e["cha"].startswith(TIEN_TO) and e["con"].startswith(TIEN_TO)}
     return loai, canh
+
+
+def ten_chuan(x):
+    """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu do rong/tuong thich) + bo khoang trang dau cuoi + casefold
+    (khong phan biet hoa thuong, ss/ß...). MOT ham cho moi phep so sanh ten trong B. (Khong dung ra_soat.chuan_hoa vi no con
+    bo dau cau -> se gop nham hai ten khac nhau.)"""
+    return unicodedata.normalize("NFKC", x).strip().casefold()
+
+
+def canh_to_chuc(b):
+    """Cac canh cua cay to chuc KG = canh 'chua' duoi `kg.to_chuc.goc`, duyet sau tu goc (cha truoc con; anh em theo thu tu khai).
+    -> list {cha, con, cot_nha_may_cha}. Thu tu khong phu thuoc thu tu khai cua `chua` giua cac nhanh khac nhau."""
+    con_cua = {}
+    for e in b["vai_tro_canh"]["chua"]:
+        con_cua.setdefault(e["cha"], []).append(e["con"])
+    tc, kq, cho, da = b["kg"]["to_chuc"], [], [b["kg"]["to_chuc"]["goc"]], set()
+    while cho:
+        x = cho.pop()
+        if x in da:
+            continue
+        da.add(x)
+        for c in con_cua.get(x, ()):
+            kq.append({"cha": x, "con": c, "cot_nha_may_cha": tc["cot_nha_may_cha"].get(x)})
+        cho.extend(reversed(con_cua.get(x, ())))
+    return kq
 
 
 def nha_may_hq(b):
@@ -204,7 +235,10 @@ def nap_b(duong_b=None, duong_a=None):
     """Nap B, kiem hinh dang theo SCHEMA va moi tham chieu loai cap / canh voi A cua TUNG nha may.
     Loi -> MoHinhMienLoi (liet ke het trong mot pha)."""
     with open(duong_b or DUONG_B, encoding="utf-8") as f:
-        b = yaml.safe_load(f)
+        try:
+            b = nap_chat(f)
+        except YamlTrungKhoa as e:
+            raise MoHinhMienLoi("mo_hinh_mien.yaml trung khoa: %s" % e)
     if not isinstance(b, dict):
         raise MoHinhMienLoi("B rong hoac khong phai dict")
     a = nap_a(duong_a)
@@ -281,7 +315,7 @@ def nap_b(duong_b=None, duong_a=None):
         dem = {}
         for k, v in b["ten_loai"].items():
             for x in v[ng]:
-                dem.setdefault(x.strip().lower(), set()).add(k)
+                dem.setdefault(ten_chuan(x), set()).add(k)
         for x, ks in sorted(dem.items()):
             if len(ks) > 1:
                 loi.append("ten_loai: %s %r trung giua cac loai %s" % (ng, x, sorted(ks)))
@@ -290,29 +324,26 @@ def nap_b(duong_b=None, duong_a=None):
     if not nha_may_hq(b):
         loi.append("hq.bo_ma_nha_may %r loai het nha may LIVE %r" % (b["hq"]["bo_ma_nha_may"], load_raw.LIVE))
 
-    # kg
-    kg = b["kg"]
-    cay = kg["cay_to_chuc"]
-    cay_canh = [(e["cha"], e["con"]) for e in cay]
-    for e in cay:
-        canh_ok(e["cha"], e["con"], "kg.cay_to_chuc")
-        if (e["cha"], e["con"]) not in chua:
-            loi.append("kg.cay_to_chuc: %s -> %s khong phai canh 'chua' trong vai_tro_canh" % (e["cha"], e["con"]))
-    for c in sorted({x for x in cay_canh if cay_canh.count(x) > 1}):
-        loi.append("kg.cay_to_chuc: canh %s -> %s khai hai lan" % c)
-    goc_cay = {cay_cua[x[0]] for x in cay_canh if x in chua}
-    if len(goc_cay) != 1:
-        loi.append("kg.cay_to_chuc: cac canh nam o %d cay 'chua' (goc %s); chi duoc dung mot cay" % (len(goc_cay), sorted(map(str, goc_cay))))
+    # kg.to_chuc: goc phai la goc cay 'chua'; cot ma nha may khai dung cho MOI loai la cha cua cay (khong thieu, khong thua)
+    tc = b["kg"]["to_chuc"]
+    if tc["goc"] not in goc:
+        loi.append("kg.to_chuc.goc %r khong phai goc cay 'chua' (goc: %s)" % (tc["goc"], goc))
     else:
-        du_canh = {c for c in chua if cay_cua.get(c[0]) in goc_cay}
-        for c in sorted(du_canh - set(cay_canh)):
-            loi.append("kg.cay_to_chuc thieu canh %s -> %s (cay 'chua' goc %s co canh nay)" % (c[0], c[1], sorted(goc_cay)))
+        cay = canh_to_chuc(b)
+        if not cay:
+            loi.append("kg.to_chuc.goc %r khong co canh 'chua' nao" % tc["goc"])
+        cha_cay = {e["cha"] for e in cay}
+        for x in sorted(cha_cay - set(tc["cot_nha_may_cha"])):
+            loi.append("kg.to_chuc.cot_nha_may_cha thieu cot cua cha %s (canh %s)" % (
+                x, ", ".join("%s -> %s" % (e["cha"], e["con"]) for e in cay if e["cha"] == x)))
+        for x in sorted(set(tc["cot_nha_may_cha"]) - cha_cay):
+            loi.append("kg.to_chuc.cot_nha_may_cha co %s khong la cha cua canh 'chua' nao trong cay goc %s" % (x, tc["goc"]))
     if loi:
         raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A / schema:\n  " + "\n  ".join(loi))
 
     # A cua moi nha may: khoa fk cua canh chua phai la MOT cot (de dung lam cot cha trong KG_TREE)
     b["_cot_fk"] = {}
-    for e in cay:
+    for e in canh_to_chuc(b):
         cot = canh[sorted(canh)[0]][(e["cha"], e["con"])]
         if len(cot) != 1 or any(canh[nm][(e["cha"], e["con"])] != cot for nm in canh):
             raise MoHinhMienLoi("canh %s -> %s: cot fk khong duy nhat / khac giua nha may: %r"
@@ -331,7 +362,7 @@ def sinh_kg_tree(b, node_source):
     cot ma nha may cua cha lay tu B (A khong giu)."""
     ns = {x[0]: x for x in node_source}
     kq = []
-    for e in b["kg"]["cay_to_chuc"]:
+    for e in canh_to_chuc(b):
         c, p = ten_kg(b, e["con"]), ten_kg(b, e["cha"])
         for t in (c, p):
             if t not in ns:

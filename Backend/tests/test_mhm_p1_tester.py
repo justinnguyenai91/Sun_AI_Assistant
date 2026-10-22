@@ -268,8 +268,8 @@ try:
         mong_loi("A chi DJVN mat loai zone", sua_a=a_bo_djvn, tu_khoa="DJVN")
         mong_loi("B canh khong co trong A (line->plant)",
                  lambda d: d["vai_tro_canh"]["chua"].append({"cha": "line", "con": "plant"}), tu_khoa="line -> plant")
-        mong_loi("B canh cay_to_chuc khong co trong A (plant->line)",
-                 lambda d: d["kg"]["cay_to_chuc"].append({"cha": "plant", "con": "line", "cot_nha_may_cha": "x"}),
+        mong_loi("B canh chua (goc cay to chuc) khong co trong A (plant->line)",
+                 lambda d: d["vai_tro_canh"]["chua"].append({"cha": "plant", "con": "line"}),
                  tu_khoa="plant -> line")
 
         def a_mat_canh_tms(d):
@@ -299,7 +299,7 @@ try:
         mong_loi("fk 2 cot (ca hai nha may)", sua_a=a_fk_hai_cot, tu_khoa="team")
         mong_loi("loai_tram thieu 'khong'", lambda d: d["kg"]["loai_tram"].pop("khong"), tu_khoa="loai_tram")
         mong_loi("loai_tram thua khoa", lambda d: d["kg"]["loai_tram"].update(them={}), tu_khoa="loai_tram")
-        mong_loi("cay_to_chuc thieu cot_nha_may_cha", lambda d: d["kg"]["cay_to_chuc"][2].pop("cot_nha_may_cha"),
+        mong_loi("to_chuc thieu cot_nha_may_cha cua team", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("team"),
                  tu_khoa="cot_nha_may_cha")
         mong_loi("cay_to_chuc canh khong thuoc 'chua'",
                  lambda d: d["vai_tro_canh"]["chua"].pop(1), tu_khoa="chua")
@@ -320,7 +320,7 @@ try:
         mong_loi("hq.nha_may rong", lambda d: d["hq"].update(nha_may={}), tu_khoa="hq")
 
         # sinh_kg_tree: doi cot ma nha may cha -> KG_TREE khac cu (nap duoc, phai khac)
-        jb2, ja2 = ban_sao(thu_muc, lambda d: d["kg"]["cay_to_chuc"][6].update(cot_nha_may_cha="process_i_factory_code"))
+        jb2, ja2 = ban_sao(thu_muc, lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].update(process="process_i_factory_code"))
         try:
             t2 = mod.sinh_kg_tree(mod.nap_b(jb2, ja2), bc.KG_NODE_SOURCE)
             if repr(t2) == repr(cu.KG_TREE):
@@ -416,8 +416,8 @@ try:
     dot_du_lieu("stock->line chuyen sang chua", lambda b: b["vai_tro_canh"]["chua"].append({"cha": "stock", "con": "line"}))
 
     # dot bien B anh huong KG_TREE (so voi cu): doi cot nha may / bo canh cay
-    for ten, sua in (("doi cot_nha_may_cha work_station", lambda d: d["kg"]["cay_to_chuc"][6].update(cot_nha_may_cha="zz")),
-                     ("bo canh cay plant->team", lambda d: d["kg"]["cay_to_chuc"].pop(1)),
+    for ten, sua in (("doi cot_nha_may_cha work_station", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].update(work_station="zz")),
+                     ("bo cot cha plant (canh plant->team)", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("plant")),
                      ("doi ten_loai_kg equipment_id->equipment_id", lambda d: d["kg"].update(ten_loai_kg={}))):
         jb, ja = ban_sao(tmp, sua)
         try:

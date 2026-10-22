@@ -160,7 +160,7 @@ try:
 
     # doi cot nha may -> nap duoc nhung KG_TREE phai KHAC cu (test so sanh cu bat)
     def b_doi_cot(d):
-        d["kg"]["cay_to_chuc"][6]["cot_nha_may_cha"] = "process_i_factory_code"
+        d["kg"]["to_chuc"]["cot_nha_may_cha"]["process"] = "process_i_factory_code"
     jb, ja = ban_sao("doi cot", sua_b=b_doi_cot)
     t = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
     check("dot bien doi cot_nha_may_cha: KG_TREE khac cu", t != KG_TREE_CU and any(so_voi_cu(t)))
@@ -168,7 +168,7 @@ try:
     # bo mot canh cay -> vong 3: nap_b tu choi (cay_to_chuc phai du moi canh 'chua'); truoc day nap duoc va KG_TREE thieu canh
     # (doi ky vong vi tai lieu/yeu cau vong 3 doi: bo canh la loi nap, khong con la "thieu canh cu" am tham)
     def b_bo_canh(d):
-        del d["kg"]["cay_to_chuc"][1]
+        del d["kg"]["to_chuc"]["cot_nha_may_cha"]["plant"]
     jb, ja = ban_sao("bo canh", sua_b=b_bo_canh)
     try:
         mhm.nap_b(jb, ja)
@@ -227,8 +227,7 @@ try:
             s |= set(v["cap_thap_nhat"]) | set(v["cap_loc_api"])
         for lu in d["luat"]:
             s |= set(lu.get("cap") or [])
-        for e in d["kg"]["cay_to_chuc"]:
-            s |= {e["cha"], e["con"]}
+        s |= {d["kg"]["to_chuc"]["goc"]} | set(d["kg"]["to_chuc"]["cot_nha_may_cha"])
         s |= set(d["kg"]["ten_loai_kg"])
         for k, v in d["kg"]["la_cuoi"].items():
             s |= {k, v.get("tu_cap_cha")} | set(v.get("va_khong_co") or [])
@@ -307,7 +306,7 @@ try:
         return d
 
     KHOA_LA = [("luat", 0), ("chi_so", "oee"), ("hq",), ("kg",), ("vai_tro_canh",), ("vai_tro_canh", "chua", 0),
-               ("ten_loai", "plant"), ("kg", "cay_to_chuc", 0), ("kg", "la_cuoi", "process"), ("kg", "loai_tram", "may"),
+               ("ten_loai", "plant"), ("kg", "to_chuc"), ("kg", "la_cuoi", "process"), ("kg", "loai_tram", "may"),
                ("gop_len_cha",), ("luat", 3, "truc"), ("luat", 3, "truc", "san_xuat"), ("luat", 3, "truc", "lich")]
     for duong in KHOA_LA:
         phai_loi("khoa la o %s" % ".".join(map(str, duong)), lambda d, duong=duong: sec(d, *duong).update(khoa_la_zz=1),
@@ -317,7 +316,7 @@ try:
     KIEU_SAI = [("luat", 0, "cap", "x"), ("luat", 0, "cap", [["x"]]), ("luat", 0, "ma", ["L1"]), ("luat", 0, "noi_dung", 5),
                 ("chi_so", "oee", None), ("chi_so", "oee", "cap_thap_nhat", "line"), ("chi_so", "oee", "cap_loc_api", [5]),
                 ("chi_so", "oee", "can_kiem", "co"), ("hq", "ma", 5), ("hq", "bo_ma_nha_may", "*_CLOUD"),
-                ("hq", "ten_vi", "x"), ("kg", "ten_loai_kg", []), ("kg", "cay_to_chuc", {}), ("kg", "la_cuoi", "x"),
+                ("hq", "ten_vi", "x"), ("kg", "ten_loai_kg", []), ("kg", "to_chuc", []), ("kg", "la_cuoi", "x"),
                 ("kg", "loai_tram", []), ("kg", "loai_tram", "may", "dieu_kien", 3), ("vai_tro_canh", "chua", ["plant"]),
                 ("vai_tro_canh", "chua", 0, "con", ["plant"]), ("vai_tro_canh", "chua", 0, "cha", None),
                 ("vai_tro_canh", "chua", 0, "con", 5), ("vai_tro_canh", "chua", "x"), ("vai_tro_canh", [1]),
@@ -350,9 +349,9 @@ try:
     phai_loi("L3 cap = [loai khong co trong A] khi cap khac rong", lambda d: d["luat"][2].update(cap=["ten_la_zz"]), mong="ten_la_zz")
 
     # 6.4 NEN: lo kiem tester vong 2
-    phai_loi("kg.cay_to_chuc bo process->work_station (khong phu het canh chua cua cay)",
-             lambda d: d["kg"]["cay_to_chuc"].pop(6), mong="cay_to_chuc")
-    phai_loi("kg.cay_to_chuc rong", lambda d: d["kg"].update(cay_to_chuc=[]), mong="cay_to_chuc")
+    phai_loi("kg.to_chuc bo cot cua process (cha cua canh process->work_station)",
+             lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("process"), mong="process")
+    phai_loi("kg.to_chuc.cot_nha_may_cha rong", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}), mong="cot_nha_may_cha")
     phai_loi("equipment_id co hai cha 'chua'",
              lambda d: (d["vai_tro_canh"]["phan_loai"].remove({"cha": "equipment_code", "con": "equipment_id"}),
                         d["vai_tro_canh"]["chua"].append({"cha": "equipment_code", "con": "equipment_id"})), mong="equipment_id")
@@ -375,6 +374,74 @@ try:
              lambda d: d["ten_loai"].update({thua: {"ten_vi": ["x"], "ten_en": ["x"], "ten_ko": ["x"]}}), mong=thua)
     ok_nap("L4 truc khong khai khong_gan nhung moi chi so da co truc", lambda d: [d["chi_so"].pop(x) for x in ("bao_tri", "nhan_luc")] and
            d["luat"][3]["truc"].pop("khong_gan"))
+    # ---- 7. vong 4 (tester vong 3: NUA): YAML trung khoa, chuan hoa ten, cay to chuc suy tu canh chua ----------------------
+    def nap_van_ban(ten, sua_text):
+        """Sua THANG van ban yaml (ban sao) roi nap_b -> thong bao loi hoac None (safe_dump khong the tao khoa trung)."""
+        thu = tempfile.mkdtemp(dir=tmp)
+        jb, ja = os.path.join(thu, "b.yaml"), os.path.join(thu, "a.json")
+        t = open(mhm.DUONG_B, encoding="utf-8").read()
+        t2 = sua_text(t)
+        check("vong4 %s: van ban yaml da doi" % ten, t2 != t)
+        open(jb, "w", encoding="utf-8").write(t2)
+        shutil.copy(mhm.DUONG_A, ja)
+        try:
+            mhm.nap_b(jb, ja)
+        except mhm.MoHinhMienLoi as e:
+            return str(e)
+        return None
+
+    def phai_loi_text(ten, sua_text, mong):
+        e = nap_van_ban(ten, sua_text)
+        check("vong4 %s: nap_b PHAI bao loi" % ten, e is not None and mong in e, e)
+
+    # 7.1 khoa trung (khoa sau thang -> nuot im): moi do sau, trong list-of-dict, goc, luat, kg
+    phai_loi_text("khoa trung o goc B (hq: hai lan)", lambda t: t + "\nhq:\n  ma: HQ\n", "hq")
+    phai_loi_text("khoa trung long sau (chi_so.ton_kho.cap_thap_nhat hai lan)",
+                  lambda t: t.replace("  ton_kho:\n", "  ton_kho:\n    cap_thap_nhat: [stock]\n", 1), "cap_thap_nhat")
+    phai_loi_text("khoa trung trong list-of-dict (mot canh chua co cha hai lan)",
+                  lambda t: t.replace("    - {cha: factory, con: plant}", "    - {cha: factory, cha: stock, con: plant}", 1), "cha")
+    phai_loi_text("khoa trung trong luat (luat L1 co hai `cap`)",
+                  lambda t: t.replace("  - ma: L1\n", "  - ma: L1\n    cap: [line]\n", 1), "cap")
+    phai_loi_text("khoa trung o truc (lich.chi_so hai lan)",
+                  lambda t: t.replace("      lich:       # ngay lich 00:00 -> 24:00\n", "      lich:       # ngay lich 00:00 -> 24:00\n        chi_so: [ton_kho]\n", 1), "chi_so")
+    phai_loi_text("khoa trung o ten_loai (plant hai lan)", lambda t: t.replace("\nten_loai:\n", "\nten_loai:\n  plant: {ten_vi: [x], ten_en: [x], ten_ko: [x]}\n", 1), "plant")
+    ok_nap("khoa khac nhau khong bi coi la trung", None)
+
+    # 7.2 ten trung sau chuan hoa Unicode (NFC/NFD/NFKC, hoa thuong, khoang trang, tieng Han)
+    import unicodedata as _u
+    for ten, gt in [("NFD cua 'nhà máy'", _u.normalize("NFD", "nhà máy")), ("NFC hoa 'NHÀ MÁY'", "NHÀ MÁY"),
+                    ("NFD + hoa + khoang trang", "  " + _u.normalize("NFD", "NHÀ MÁY") + " "),
+                    ("NFKC: ky tu do rong 'ｆａｃｔｏｒｙ' vs en", None)]:
+        if gt is None:
+            phai_loi("ten_en plant = 'ｆａｃｔｏｒｙ' trung factory (NFKC)",
+                     lambda d: d["ten_loai"]["plant"].update(ten_en=["ｆａｃｔｏｒｙ"]), mong="ten_en")
+        else:
+            phai_loi("ten_vi plant trung factory dang %s" % ten, lambda d, gt=gt: d["ten_loai"]["plant"].update(ten_vi=[gt]), mong="ten_vi")
+    phai_loi("ten_ko plant trung factory dang NFD (Han)",
+             lambda d: d["ten_loai"]["plant"].update(ten_ko=[_u.normalize("NFD", d["ten_loai"]["factory"]["ten_ko"][0])]), mong="ten_ko")
+    phai_loi("ten_en 'Straße' trung 'STRASSE' (casefold)",
+             lambda d: (d["ten_loai"]["plant"].update(ten_en=["Straße"]), d["ten_loai"]["team"].update(ten_en=["STRASSE"])), mong="ten_en")
+
+    # 7.3 cay to chuc SUY RA tu canh chua: B chi khai goc + cot nha may cua cha; thu tu KG_TREE khong phu thuoc thu tu khai
+    check("B that: kg.to_chuc co goc factory", b_that["kg"].get("to_chuc", {}).get("goc") == "factory" and "cay_to_chuc" not in b_that["kg"])
+    phai_loi("kg.cay_to_chuc (khai tay lap canh chua) bi cam", lambda d: d["kg"].update(cay_to_chuc=[]), mong="cay_to_chuc")
+    t_cu = KG_TREE_CU
+    for ten, sua in [("dao thu tu vai_tro_canh.chua", lambda d: d["vai_tro_canh"]["chua"].reverse()),
+                     ("xao thu tu: cay Ca len dau", lambda d: d["vai_tro_canh"]["chua"].sort(key=lambda e: e["cha"])),
+                     ("dao thu tu khoa cot_nha_may_cha", lambda d: d["kg"]["to_chuc"].update(
+                         cot_nha_may_cha=dict(reversed(list(d["kg"]["to_chuc"]["cot_nha_may_cha"].items())))))]:
+        jb, ja = ban_sao("v4", sua_b=sua)
+        try:
+            tt = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
+            check("vong4 %s: KG_TREE == cu (khong doi thu tu)" % ten, repr(tt) == repr(t_cu))
+        except Exception as e:  # noqa: BLE001
+            check("vong4 %s: nap duoc" % ten, False, repr(e)[:200])
+    phai_loi("to_chuc.goc khong phai goc cay chua (plant)", lambda d: d["kg"]["to_chuc"].update(goc="plant"), mong="goc")
+    phai_loi("to_chuc.goc la loai la", lambda d: d["kg"]["to_chuc"].update(goc="zzz_la"), mong="zzz_la")
+    phai_loi("to_chuc thieu cot cua cha work_station", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("work_station"), mong="work_station")
+    phai_loi("to_chuc cot cua loai khong la cha (equipment_id)",
+             lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].update(equipment_id="x"), mong="equipment_id")
+
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

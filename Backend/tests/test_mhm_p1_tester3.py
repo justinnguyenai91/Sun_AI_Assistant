@@ -147,12 +147,12 @@ try:
     ts = open(os.path.join(HERE, "test_mhm_p1_tester.py"), encoding="utf-8").read()
     check("LUAT_CAP_DOC (doi chieu tai lieu) con trong tier 1",
           "LUAT_CAP_DOC" in ts and '"L2": {"line", "process", "work_station", "equipment_id"}' in ts)
-    kq, b = thu(sua_b=lambda d: d["kg"]["cay_to_chuc"].reverse())
+    kq, b = thu(sua_b=lambda d: d["vai_tro_canh"]["chua"].reverse())
     if kq == "ok":
-        print("INFO nap_b CHAP NHAN cay_to_chuc dao thu tu (KG_TREE doi thu tu: %s)" %
+        print("INFO nap_b CHAP NHAN vai_tro_canh.chua dao thu tu (KG_TREE doi thu tu: %s)" %
               ("khac" if repr(mhm.sinh_kg_tree(b, bc.KG_NODE_SOURCE)) != repr(bc.KG_TREE) else "khong khac"))
     else:
-        print("INFO nap_b bao loi cay_to_chuc dao thu tu")
+        print("INFO nap_b bao loi vai_tro_canh.chua dao thu tu")
 
     # ---- 3. KG_TREE / KG_RELS == b10e6904 ----
     cu_root = tempfile.mkdtemp(dir=tmp)
