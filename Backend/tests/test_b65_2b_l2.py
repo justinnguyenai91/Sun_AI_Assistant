@@ -372,7 +372,8 @@ def phan_c_mau():
             if str(loc or "").startswith("ko"):
                 check("CM %s: moi dong than tieng Han (%r)" % (ten, body),
                       body and all(re.search(r"[가-힣]", d) for d in body.split("\n")))
-            elif loc == "en":
+            elif loc in ("en", "fr"):
+                # BAI56 (luat C24L, yeu cau dieu phoi): locale la ("fr", "ja"...) -> tieng Anh, chi rong / None -> tieng Viet
                 check("CM %s: khong tieng Viet" % ten, not re.search(r"[ăâêôơưđáàảãạệịọụ]", cau))
             else:
                 check("CM %s: locale la/rong -> tieng Viet (%r)" % (ten, cau[:30]), cau.startswith("Tóm tắt"))

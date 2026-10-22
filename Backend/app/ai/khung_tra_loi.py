@@ -41,7 +41,9 @@ def ngon_ngu(locale: Any) -> int:
     (response_blocks, chan_so, nhieu_line, ...) di qua day."""
     if isinstance(locale, bool):  # tang duoi (nguong_gia_dinh ...) con truyen co is_vi: True = vi, False = en
         return 0 if locale else 1
-    loc = (str(locale) if locale else "").strip().lower() or "vi"
+    if locale is not None and not isinstance(locale, str):  # khong phai chuoi locale (so, doi tuong...) -> mac dinh vi
+        return 0
+    loc = (locale or "").strip().lower() or "vi"
     return 0 if loc.startswith("vi") else (2 if loc.startswith("ko") else 1)
 
 
