@@ -241,7 +241,30 @@ def p_nhieu_line():
         ghi("nlc_ghi_%s" % nh, lambda kk=kk: [nln._ghi_chu_khong_ma(5)[kk], nln._ghi_chu_ngoai_danh_muc(3)[kk]])
 
 
-MODULES = {"nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
+# ------------------------------------------------------------------ metrics_insights / tool_selector
+def p_insights():
+    from app.planner import metrics_insights as mi, tool_selector as ts
+    g = mi.InsightsGenerator.tu_nhan_dinh
+    nds = {
+        "xt": {"xu_huong": {"chi_so": "plan_attainment", "huong": "tăng", "dau": 80, "cuoi": 91.26}},
+        "xg": {"xu_huong": {"chi_so": "plan_attainment", "huong": "giảm", "dau": 90, "cuoi": 70}},
+        "xn": {"xu_huong": {"chi_so": "plan_attainment", "huong": "đi ngang", "dau": 90, "cuoi": 90}},
+        "xl": {"xu_huong": {"chi_so": "plan_attainment", "huong": "la", "dau": None, "cuoi": "x"}},
+        "lech": {"lech": [{"ten": "L1", "z": 3.2, "gia_tri": 55.55}, {"ten": "L2", "z": -2, "gia_tri": 10}, {"ten": "L3", "z": 1, "gia_tri": 1}]},
+        "rank": {"xep_hang": [{"chi_so": "plan_attainment", "cao_nhat": [("A", 99), ("B", 98)], "thap_nhat": [("C", 1), ("D", 2)]}]},
+        "tong": {"tong": {"plan_attainment": {"gop": True, "gia_tri": 87.456}}},
+        "hong": {"xu_huong": 5, "lech": 5, "xep_hang": [1], "tong": 3},
+    }
+    for nh, _v, loc in NGON:
+        for k, nd in nds.items():
+            ghi("mi_%s_%s" % (k, nh), lambda nd=nd, loc=loc: g(nd, loc))
+        ghi("mi_none_%s" % nh, lambda loc=loc: g(None, loc))
+    for nh, _v, loc in NGON + [("none", True, None), ("blank", True, " ")]:
+        for q in ("bao nhieu so serial tu 19h04 den 20h04", "can nang tung chiec", "san luong hom nay"):
+            ghi("cccc_%s_%s" % (q[:6].replace(" ", "_"), nh), lambda q=q, loc=loc: ts.tra_loi_chua_co_cong_cu(q, loc))
+
+
+MODULES = {"insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

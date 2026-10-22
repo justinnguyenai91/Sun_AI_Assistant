@@ -70,7 +70,8 @@ def hop_le():
 kh = 0
 for i in range(700):
     nd = hop_le()
-    for loc in ("vi", "en", None, "ko", "VI-vn"):
+    # BAI56 vong 2 ("ban dich ko day du"): ko khong con = en cua ban cu -> khong so voi ban cu; ko duoc kiem rieng o test_bai56
+    for loc in ("vi", "en", None, "VI-vn"):
         try:
             a = TN_OLD(nd, loc)
         except Exception:  # noqa: BLE001
@@ -79,7 +80,7 @@ for i in range(700):
         if str(a) != str(b):
             kh += 1
             check("rand %d loc=%r khac: %r\n  cu=%r\n  moi=%r" % (i, loc, nd, a, b), False)
-check("so sanh 700 x 5 locale 0 khac", kh == 0)
+check("so sanh 700 x 4 locale 0 khac", kh == 0)
 
 # rac: khong van, khong crash
 GARB = [None, 0, 1, "s", [], {}, [None], [[]], [1, 2], {"a": 1}, ("x",), True, float("nan"), [[1]], [["a", "b", "c"]],

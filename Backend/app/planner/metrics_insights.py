@@ -5,6 +5,7 @@ import logging
 import unicodedata
 from typing import List, Dict, Any, Optional
 
+from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 from app.planner import chi_so
 
 logger = logging.getLogger(__name__)
@@ -122,7 +123,6 @@ class InsightsGenerator:
         nhu cu. Khong chac muc co hop le khong -> bo muc do. `lech` chi xet 2 phan tu DAU danh sach:
         phan tu hong trong 2 cai do bi bo, KHONG keo phan tu thu 3 len thay.
         """
-        vi = str(locale or "vi").lower().startswith("vi")
         insights: List[Dict[str, Any]] = []
         if not isinstance(nd, dict):
             return {"insights": insights, "suggestions": []}
@@ -135,7 +135,7 @@ class InsightsGenerator:
             x = chi_so.so(v)
             return "?" if x is None else ("%.1f" % x)
 
-        ten = {"plan_attainment": ("Tỷ lệ đạt kế hoạch", "Plan attainment")}
+        nhan_pa = ktl.cau("mi_nhan_pa", locale)
         xh = nd.get("xu_huong")
         if isinstance(xh, dict):
             if xh.get("chi_so") == "plan_attainment":
@@ -143,10 +143,11 @@ class InsightsGenerator:
                 if (not isinstance(huong, str) or "dau" not in xh or "cuoi" not in xh):
                     dem("xu_huong")
                 else:
-                    en = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}.get(huong, huong)
-                    insights.append({"type": "trend", "sentiment": "neutral", "message": (
-                            "Tỷ lệ đạt kế hoạch %s: %s%% → %s%%" % (huong, f(xh["dau"]), f(xh["cuoi"])) if vi else
-                            "Plan attainment %s: %s%% → %s%%" % (en, f(xh["dau"]), f(xh["cuoi"])))})
+                    # huong goc la tieng Viet (nhan_dinh); doi sang ngon ngu cau, huong la thi giu nguyen
+                    h = {"tăng": "mi_huong_tang", "giảm": "mi_huong_giam", "đi ngang": "mi_huong_ngang"}.get(huong)
+                    insights.append({"type": "trend", "sentiment": "neutral", "message": ktl.cau(
+                        "mi_xu_huong", locale, nhan=nhan_pa, h=ktl.cau(h, locale) if h else huong,
+                        a=f(xh["dau"]), b=f(xh["cuoi"]))})
         elif xh is not None:
             dem("xu_huong")
         lech = nd.get("lech")
@@ -157,9 +158,8 @@ class InsightsGenerator:
                     dem("lech")
                     continue
                 ten_sach = _sach_ten(l_["ten"])
-                insights.append({"type": "anomaly", "sentiment": "warning", "message": (
-                    "%s: Tỷ lệ đạt lệch bất thường (z=%s, %s%%)" % (ten_sach, l_["z"], f(l_["gia_tri"])) if vi else
-                    "%s: Plan attainment deviates unusually (z=%s, %s%%)" % (ten_sach, l_["z"], f(l_["gia_tri"])))})
+                insights.append({"type": "anomaly", "sentiment": "warning", "message": ktl.cau(
+                    "mi_lech", locale, ten=ten_sach, z=l_["z"], v=f(l_["gia_tri"]))})
         elif lech is not None:
             dem("lech")
         xh_list = nd.get("xep_hang")
@@ -180,9 +180,9 @@ class InsightsGenerator:
                 cao = ", ".join(_sach_ten(n) for n, _ in cao_ds[:2])
                 thap = ", ".join(_sach_ten(n) for n, _ in thap_ds[:2])
                 insights.append({"type": "ranking", "sentiment": "neutral",
-                                 "message": ("Tỷ lệ đạt cao nhất: %s" % cao) if vi else ("Highest attainment: %s" % cao)})
+                                 "message": ktl.cau("mi_cao", locale, ds=cao)})
                 insights.append({"type": "ranking", "sentiment": "neutral",
-                                 "message": ("Tỷ lệ đạt thấp nhất: %s" % thap) if vi else ("Lowest attainment: %s" % thap)})
+                                 "message": ktl.cau("mi_thap", locale, ds=thap)})
         elif xh_list is not None:
             dem("xep_hang")
         tong = nd.get("tong")
@@ -191,10 +191,8 @@ class InsightsGenerator:
             if isinstance(g, dict):
                 if g.get("gop"):
                     if "gia_tri" in g:
-                        nhan = ten["plan_attainment"][0 if vi else 1]
-                        insights.append({"type": "summary", "sentiment": "neutral", "message": (
-                            "%s toàn bảng (Σthực tế ÷ Σkế hoạch): %s%%" % (nhan, f(g["gia_tri"])) if vi else
-                            "%s, whole table (Σactual ÷ Σplan): %s%%" % (nhan, f(g["gia_tri"])))})
+                        insights.append({"type": "summary", "sentiment": "neutral", "message": ktl.cau(
+                            "mi_tong", locale, nhan=nhan_pa, v=f(g["gia_tri"]))})
                     else:
                         dem("tong")
             elif g is not None:

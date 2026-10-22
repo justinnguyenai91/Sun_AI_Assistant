@@ -991,6 +991,25 @@ _CAU: Dict[str, tuple] = {
                 "cannot split by %(t)s yet; figures cover %(pv)s, not each %(t)s.",
                 "이 수치는 %(pv)s 기준이며, 질문하신 %(ma)s별로 나누지 않았습니다. 질문에 %(t)s %(n)d개(%(ma)s)가 있지만 Sun은 아직 "
                 "%(t)s별로 나누지 못합니다."),
+    "cccc": ("Sun chưa hỗ trợ %(ten)s — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay thế. "
+             "Mình xem được: %(goi_y)s.",
+             "Sun does not support %(ten)s yet — there is no tool that reads this from the MES, so no substitute "
+             "figure is given. I can show: %(goi_y)s.",
+             "Sun은 아직 %(ten)s을(를) 지원하지 않습니다 — MES에서 이 항목을 읽는 도구가 아직 없어 대체 수치를 제공하지 않습니다. "
+             "확인 가능한 항목: %(goi_y)s."),
+    "mi_nhan_pa": ("Tỷ lệ đạt kế hoạch", "Plan attainment", "계획 달성률"),
+    "mi_huong_tang": ("tăng", "up", "증가"),
+    "mi_huong_giam": ("giảm", "down", "감소"),
+    "mi_huong_ngang": ("đi ngang", "flat", "보합"),
+    "mi_xu_huong": ("%(nhan)s %(h)s: %(a)s%% → %(b)s%%", "%(nhan)s %(h)s: %(a)s%% → %(b)s%%",
+                    "%(nhan)s %(h)s: %(a)s%% → %(b)s%%"),
+    "mi_lech": ("%(ten)s: Tỷ lệ đạt lệch bất thường (z=%(z)s, %(v)s%%)",
+                "%(ten)s: Plan attainment deviates unusually (z=%(z)s, %(v)s%%)",
+                "%(ten)s: 계획 달성률이 비정상적으로 벗어남 (z=%(z)s, %(v)s%%)"),
+    "mi_cao": ("Tỷ lệ đạt cao nhất: %(ds)s", "Highest attainment: %(ds)s", "달성률 최고: %(ds)s"),
+    "mi_thap": ("Tỷ lệ đạt thấp nhất: %(ds)s", "Lowest attainment: %(ds)s", "달성률 최저: %(ds)s"),
+    "mi_tong": ("%(nhan)s toàn bảng (Σthực tế ÷ Σkế hoạch): %(v)s%%", "%(nhan)s, whole table (Σactual ÷ Σplan): %(v)s%%",
+                "%(nhan)s, 표 전체 (Σ실적 ÷ Σ계획): %(v)s%%"),
 }
 
 
