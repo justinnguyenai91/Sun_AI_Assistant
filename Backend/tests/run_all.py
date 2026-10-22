@@ -1421,6 +1421,10 @@ UNIT = [
     # MHM-P1 (22/10): B khai tay + KG_TREE sinh tu A + B giong het ban viet tay cu; HQ ao / la_cuoi / loai tram; dot bien
     ("MHM-P1 — mo_hinh_mien.yaml (B) nạp lỗi khi tham chiếu loại không có trong A; KG_TREE sinh == bản cũ + HQ/la_cuoi/loại trạm; đột biến",
      ["tests/test_mo_hinh_mien.py"], ""),
+    # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
+    # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay)
+    ("MHM-P2a — câu chat hỏi sâu qua /analyze → hoi_sau → SQL KG giống hệt trước P2a; SQL cạnh cây KG giống hệt",
+     ["tests/test_mhm_p2a_chat.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

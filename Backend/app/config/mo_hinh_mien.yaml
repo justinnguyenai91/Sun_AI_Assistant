@@ -134,21 +134,22 @@ hq:
   ten_en: [company-wide]
   ten_ko: [전사]
 
-# Cau truc dung KG ma A CHUA giu (A khong ghi cot): cot ma nha may cua CHA trong bang CON, ten LOAI trong KG khi khac
-# ten bang, cot co final_yn, loai tram. Thu tu `cay_to_chuc` = thu tu KG_TREE (cha truoc con).
+# Cau truc dung KG: canh nao vao cay to chuc, ten LOAI trong KG khi khac ten bang, co la cuoi, loai tram. Thu tu
+# `cay_to_chuc` = thu tu KG_TREE (cha truoc con). Cot fk va cot ma nha may cua cha trong bang con KHONG khai o day — lay
+# tu A (canh.cot / canh.cot_nha_may, MHM-P2a); khai lai `cot_nha_may_cha` thi loader bao loi.
 kg:
   ten_loai_kg: {equipment_id: equipment}   # con lai: ten loai KG = ten bang
   cay_to_chuc:
-    - {cha: factory, con: plant, cot_nha_may_cha: factory_i_factory_code}
-    - {cha: plant, con: team, cot_nha_may_cha: plant_i_factory_code}
-    - {cha: team, con: group, cot_nha_may_cha: team_i_factory_code}
-    - {cha: group, con: part, cot_nha_may_cha: group_i_factory_code}
-    - {cha: part, con: line, cot_nha_may_cha: part_i_factory_code}
-    - {cha: line, con: process, cot_nha_may_cha: line_i_factory_code}
-    - {cha: process, con: work_station, cot_nha_may_cha: pr_i_factory_code}
-    - {cha: work_station, con: equipment_id, cot_nha_may_cha: workstation_i_factory_code}
-  # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql). Tram final = thuoc process
-  # co co nay VA khong co may (luat L1).
+    - {cha: factory, con: plant}
+    - {cha: plant, con: team}
+    - {cha: team, con: group}
+    - {cha: group, con: part}
+    - {cha: part, con: line}
+    - {cha: line, con: process}
+    - {cha: process, con: work_station}
+    - {cha: work_station, con: equipment_id}
+  # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql); loader kiem cot co trong A
+  # (loai_cap.t_md_process.cot) o moi nha may. Tram final = thuoc process co co nay VA khong co may (luat L1).
   la_cuoi:
     process: {cot: final_yn, gia_tri: "Y"}
     work_station: {tu_cap_cha: process, va_khong_co: [equipment_id]}

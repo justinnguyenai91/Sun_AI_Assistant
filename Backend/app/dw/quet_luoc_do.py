@@ -10,7 +10,10 @@ Nguon: file backup pg_dump dang custom (PGDMP) ma job dem da tai ve (drive_fetch
 Moi bang t_md_* = mot CAP. Quan he cha–con lay tu:
   1) rang buoc FOREIGN KEY khai trong luoc do (nguon chinh, ghi "fk");
   2) cot i_<x>_id / <x>_id ma KHONG co FK nhung co bang t_md_<x> (ghi "ten" — suy theo ten, can xac nhan).
-Cot ma nha may (*factory_code) di kem trong FK ghep thi bo khi hien thi (moi bang deu co).
+Cot ma nha may di kem trong FK ghep (cot con tro toi cot *factory_code cua cha, vd pr_i_factory_code ->
+t_md_process.i_factory_code) tach khoi cot khoa: hien thi chi cot khoa, ban JSON giu rieng `cot_nha_may` cua canh (MHM-P2a:
+noi dung KG can no de noi con voi dung dong cha). Ban JSON giu ca danh sach cot cua moi loai cap (B tham chieu cot co
+nhu final_yn cua process).
 In ra: cac cay (goc = bang khong co cha t_md_*), bang le, khac biet luoc do TMS/DJVN, FK ra ngoai t_md_*.
 """
 import argparse
@@ -35,6 +38,14 @@ _COT_ID_RE = re.compile(r"^(?:i_)?(\w+?)_id$")
 
 def _la_cot_nha_may(cot):
     return cot.endswith("factory_code")
+
+
+def tach_cot_nha_may(cot, cot_cha):
+    """FK ghep (cot con ghep voi cot cha theo vi tri) -> (cot khoa, cot nha may cua cha): cot con nao tro toi cot ma nha
+    may cua cha (*factory_code o phia CHA) la cot nha may. FK chi gom cot nha may (khong ghep) -> chinh no la khoa."""
+    nha_may = [c for c, p in zip(cot, cot_cha) if _la_cot_nha_may(p)]
+    khoa = [c for c in cot if c not in nha_may]
+    return (khoa, nha_may) if khoa else (list(cot), [])
 
 
 def doc_luoc_do(file_backup):
@@ -72,18 +83,21 @@ def dem_dong(file_backup, ten_bang):
 
 
 def canh_cha_con(bang, fk):
-    """Canh con -> cha giua hai bang t_md_*: {(con, cha): {"cot": [...], "nguon": "fk"|"ten"}}. Tu tro rieng."""
+    """Canh con -> cha giua hai bang t_md_*: {(con, cha): {"cot": {khoa}, "cot_nha_may": {cot nha may cua cha},
+    "nguon": "fk"|"ten"}} (canh "ten" khong co FK -> cot_nha_may rong). Tu tro rieng."""
     canh, tu_tro, ra_ngoai = {}, defaultdict(list), defaultdict(set)
-    for con, cot, cha, _cot_cha, _ten in fk:
+    for con, cot, cha, cot_cha, _ten in fk:
         if not con.startswith(TIEN_TO):
             continue
-        cot_hien = [c for c in cot if not _la_cot_nha_may(c)] or cot
+        cot_hien, cot_nm = tach_cot_nha_may(cot, cot_cha)
         if not cha.startswith(TIEN_TO):
             ra_ngoai[con].add("%s(%s)" % (cha, ",".join(cot_hien)))
         elif cha == con:
             tu_tro[con].append(",".join(cot_hien))
         else:
-            canh.setdefault((con, cha), {"cot": set(), "nguon": "fk"})["cot"].update(cot_hien)
+            v = canh.setdefault((con, cha), {"cot": set(), "cot_nha_may": set(), "nguon": "fk"})
+            v["cot"].update(cot_hien)
+            v["cot_nha_may"].update(cot_nm)
     co_fk = {(con, c) for con, cot, _cha, _cc, _t in fk for c in cot}
     for con, cot in bang.items():
         if not con.startswith(TIEN_TO):
@@ -94,7 +108,7 @@ def canh_cha_con(bang, fk):
                 continue
             cha = TIEN_TO + m.group(1)
             if cha in bang and cha != con and (con, cha) not in canh:
-                canh[(con, cha)] = {"cot": {c}, "nguon": "ten"}
+                canh[(con, cha)] = {"cot": {c}, "cot_nha_may": set(), "nguon": "ten"}
     return canh, tu_tro, ra_ngoai
 
 
@@ -148,15 +162,16 @@ def _cay_cua(bang, canh_du):
     return tat_ca_md, lich_su, bang_md, canh, canh_bo, goc, le, cha_cua, con_cua
 
 
-PHIEN_BAN_JSON = 1
+# 2 (MHM-P2a): them `cot` cua moi loai cap va `cot_nha_may` cua moi canh
+PHIEN_BAN_JSON = 2
 EXIT_DOI = 6  # luoc do khac ban truoc (job dem bao)
 LUOC_DO_REPO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "luoc_do_mes.json")
 
 
 def ve_json(ket_qua, nap_kho):
-    """Ban may doc (dict, ghi bang json.dump): theo tung nha may, loai cap = bang t_md_* (khong *_history), canh
-    cha–con da rut gon bac cau (nguon fk | ten), so dong. KHONG co dau thoi gian — ban chay lai tren cung backup ra
-    cung noi dung (so dong doi theo backup)."""
+    """Ban may doc (dict, ghi bang json.dump): theo tung nha may, loai cap = bang t_md_* (khong *_history) kem danh
+    sach cot, canh cha–con da rut gon bac cau (nguon fk | ten; cot khoa + cot ma nha may cua cha), so dong. KHONG co dau
+    thoi gian — ban chay lai tren cung backup ra cung noi dung (so dong doi theo backup)."""
     nm_list = list(ket_qua)
     nha_may = {}
     for nm in nm_list:
@@ -165,9 +180,9 @@ def ve_json(ket_qua, nap_kho):
         nha_may[nm] = {
             "file": os.path.basename(k["file"]),
             "loai_cap": {b: {"so_dong": k["dong"].get(b) if k["dong"] else None, "kho": b in nap_kho,
-                             "goc": b in goc, "le": b in le} for b in bang_md},
-            "canh": [{"con": con, "cha": cha, "cot": sorted(v["cot"]), "nguon": v["nguon"]}
-                     for (con, cha), v in sorted(canh.items())],
+                             "goc": b in goc, "le": b in le, "cot": sorted(k["bang"][b])} for b in bang_md},
+            "canh": [{"con": con, "cha": cha, "cot": sorted(v["cot"]), "cot_nha_may": sorted(v["cot_nha_may"]),
+                      "nguon": v["nguon"]} for (con, cha), v in sorted(canh.items())],
             "bo_bac_cau": len(canh_bo),
             "tu_tro": {b: sorted(v) for b, v in sorted(k["tu_tro"].items()) if b in bang_md},
             "ra_ngoai": {b: sorted(v) for b, v in sorted(k["ra_ngoai"].items()) if b in bang_md},
@@ -183,8 +198,12 @@ def tap_loai_cap(j):
 
 
 def so_sanh(cu, moi):
-    """Khac biet LUOC DO (loai cap + canh cha–con + nguon canh) giua hai ban JSON; bo qua so dong/file. [] = giong."""
+    """Khac biet LUOC DO (loai cap + cot cua loai cap + canh cha–con + nguon canh + cot khoa / cot nha may cua canh)
+    giua hai ban JSON; bo qua so dong/file. Truong ban cu chua co (phien ban truoc) thi bao doi phien ban, khong so
+    truong do. [] = giong."""
     kq = []
+    if cu.get("phien_ban") != moi.get("phien_ban"):
+        kq.append("phien ban JSON %s -> %s" % (cu.get("phien_ban"), moi.get("phien_ban")))
     for nm in sorted(set(cu["nha_may"]) | set(moi["nha_may"])):
         a, b = cu["nha_may"].get(nm), moi["nha_may"].get(nm)
         if a is None or b is None:
@@ -193,8 +212,22 @@ def so_sanh(cu, moi):
         ba, bb = set(a["loai_cap"]), set(b["loai_cap"])
         ca = {(c["con"], c["cha"], c["nguon"]) for c in a["canh"]}
         cb = {(c["con"], c["cha"], c["nguon"]) for c in b["canh"]}
+        cot_a, cot_b = set(), set()
+        for t in ba & bb:
+            if "cot" in a["loai_cap"][t] and "cot" in b["loai_cap"][t]:
+                cot_a.update("%s.%s" % (t, c) for c in a["loai_cap"][t]["cot"])
+                cot_b.update("%s.%s" % (t, c) for c in b["loai_cap"][t]["cot"])
+        khoa_a = {(c["con"], c["cha"]): c for c in a["canh"]}
+        doi_cot = set()
+        for c in b["canh"]:
+            x = khoa_a.get((c["con"], c["cha"]))
+            for truong in ("cot", "cot_nha_may"):
+                if x is not None and truong in x and truong in c and sorted(x[truong]) != sorted(c[truong]):
+                    doi_cot.add("%s>%s %s [%s] -> [%s]" % (c["con"], c["cha"], truong, ",".join(sorted(x[truong])),
+                                                          ",".join(sorted(c[truong]))))
         for ten, tap in (("them bang", bb - ba), ("mat bang", ba - bb),
-                         ("them canh", {"%s>%s(%s)" % x for x in cb - ca}), ("mat canh", {"%s>%s(%s)" % x for x in ca - cb})):
+                         ("them canh", {"%s>%s(%s)" % x for x in cb - ca}), ("mat canh", {"%s>%s(%s)" % x for x in ca - cb}),
+                         ("them cot", cot_b - cot_a), ("mat cot", cot_a - cot_b), ("doi cot canh", doi_cot)):
             if tap:
                 kq.append("%s: %s %s" % (nm, ten, ", ".join(sorted(tap))))
     return kq

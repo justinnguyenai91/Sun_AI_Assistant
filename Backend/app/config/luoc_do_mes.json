@@ -11,6 +11,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -18,6 +21,9 @@
      "con": "t_md_bin",
      "cot": [
       "i_zone_id"
+     ],
+     "cot_nha_may": [
+      "zone_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -28,6 +34,10 @@
       "material_child_code_id",
       "material_parent_code_id"
      ],
+     "cot_nha_may": [
+      "child_factory_code",
+      "parent_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -37,6 +47,10 @@
       "i_camera_id",
       "i_equipment_id_id"
      ],
+     "cot_nha_may": [
+      "camera_i_factory_code",
+      "equipment_id_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -44,6 +58,9 @@
      "con": "t_md_contribution_rate",
      "cot": [
       "i_contribution_class_id"
+     ],
+     "cot_nha_may": [
+      "i_contribution_class_factory_code"
      ],
      "nguon": "fk"
     },
@@ -53,6 +70,9 @@
      "cot": [
       "i_contribution_rate_id"
      ],
+     "cot_nha_may": [
+      "i_contribution_rate_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -61,6 +81,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -69,14 +92,19 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_employee_info",
      "con": "t_md_daily_workforce_info",
      "cot": [
-      "i_employee_info_code",
       "i_employee_info_id"
+     ],
+     "cot_nha_may": [
+      "i_employee_info_code"
      ],
      "nguon": "fk"
     },
@@ -86,6 +114,7 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -93,6 +122,9 @@
      "con": "t_md_defect_cause_detail",
      "cot": [
       "cause_class_id"
+     ],
+     "cot_nha_may": [
+      "cause_factory_code"
      ],
      "nguon": "fk"
     },
@@ -102,6 +134,9 @@
      "cot": [
       "symptom_class_id"
      ],
+     "cot_nha_may": [
+      "symptom_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -110,14 +145,19 @@
      "cot": [
       "i_shift_info_id"
      ],
+     "cot_nha_may": [
+      "shift_info_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_document_master_data",
      "con": "t_md_document_version",
      "cot": [
-      "i_document_master_data_code",
       "i_document_master_data_id"
+     ],
+     "cot_nha_may": [
+      "i_document_master_data_code"
      ],
      "nguon": "fk"
     },
@@ -125,8 +165,10 @@
      "cha": "t_md_material_master",
      "con": "t_md_document_version",
      "cot": [
-      "i_material_code",
       "i_material_id"
+     ],
+     "cot_nha_may": [
+      "i_material_code"
      ],
      "nguon": "fk"
     },
@@ -136,6 +178,9 @@
      "cot": [
       "ecn_id"
      ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -143,6 +188,9 @@
      "con": "t_md_ecn_equipment_changes",
      "cot": [
       "ecn_id"
+     ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -152,6 +200,9 @@
      "cot": [
       "equipment_id"
      ],
+     "cot_nha_may": [
+      "equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -159,6 +210,9 @@
      "con": "t_md_ecn_inventory_info",
      "cot": [
       "ecn_id"
+     ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -168,6 +222,9 @@
      "cot": [
       "bom_id"
      ],
+     "cot_nha_may": [
+      "bom_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -175,6 +232,9 @@
      "con": "t_md_engineering_change_notice",
      "cot": [
       "i_engineering_change_request_id"
+     ],
+     "cot_nha_may": [
+      "engineering_change_request_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -184,6 +244,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -191,6 +254,9 @@
      "con": "t_md_engineering_change_request_item",
      "cot": [
       "ecr_id"
+     ],
+     "cot_nha_may": [
+      "ecr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -200,6 +266,9 @@
      "cot": [
       "environment_parameters_class_id"
      ],
+     "cot_nha_may": [
+      "environment_parameters_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -207,6 +276,9 @@
      "con": "t_md_equipment_bom",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -216,6 +288,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -223,6 +298,9 @@
      "con": "t_md_equipment_code",
      "cot": [
       "i_equipment_group_id"
+     ],
+     "cot_nha_may": [
+      "group_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -232,6 +310,9 @@
      "cot": [
       "i_unit"
      ],
+     "cot_nha_may": [
+      "unit_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -239,6 +320,9 @@
      "con": "t_md_equipment_id",
      "cot": [
       "i_equipment_code_id"
+     ],
+     "cot_nha_may": [
+      "code_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -248,6 +332,9 @@
      "cot": [
       "i_equipment_workstation_id"
      ],
+     "cot_nha_may": [
+      "workstation_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -255,6 +342,9 @@
      "con": "t_md_equipment_location",
      "cot": [
       "i_bin_id"
+     ],
+     "cot_nha_may": [
+      "i_bin_factory_code"
      ],
      "nguon": "fk"
     },
@@ -265,6 +355,10 @@
       "i_equipment_id",
       "i_equipment_target_id"
      ],
+     "cot_nha_may": [
+      "equipment_id_factory_code",
+      "equipment_target_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -272,6 +366,9 @@
      "con": "t_md_factory_defect_cause_class",
      "cot": [
       "defect_cause_id"
+     ],
+     "cot_nha_may": [
+      "cause_detail_factory_code"
      ],
      "nguon": "fk"
     },
@@ -281,6 +378,9 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "process_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -288,6 +388,9 @@
      "con": "t_md_factory_defect_symptom",
      "cot": [
       "factory_detail_id"
+     ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -297,6 +400,9 @@
      "cot": [
       "factory_process_id"
      ],
+     "cot_nha_may": [
+      "factory_process_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -305,6 +411,9 @@
      "cot": [
       "factory_detail_id"
      ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -312,6 +421,9 @@
      "con": "t_md_factory_environment_parameters",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -321,14 +433,19 @@
      "cot": [
       "i_equipment_id"
      ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_inspection_item_detail",
      "con": "t_md_factory_inspection_item",
      "cot": [
-      "factory_inspection_item",
       "inspection_item_id"
+     ],
+     "cot_nha_may": [
+      "factory_inspection_item"
      ],
      "nguon": "fk"
     },
@@ -338,6 +455,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -345,6 +465,9 @@
      "con": "t_md_factory_maintenance_item",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -354,6 +477,9 @@
      "cot": [
       "factory_detail_id"
      ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -362,6 +488,7 @@
      "cot": [
       "i_bom_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -369,6 +496,9 @@
      "con": "t_md_good_issue_plan",
      "cot": [
       "material_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -378,6 +508,9 @@
      "cot": [
       "material_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -385,6 +518,9 @@
      "con": "t_md_good_receipt_slip_no",
      "cot": [
       "i_good_receipt_plan_id"
+     ],
+     "cot_nha_may": [
+      "good_receipt_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -394,6 +530,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -401,6 +540,9 @@
      "con": "t_md_gr_planning",
      "cot": [
       "i_purchase_gr_plan_id"
+     ],
+     "cot_nha_may": [
+      "i_purchase_gr_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -410,6 +552,9 @@
      "cot": [
       "team_id"
      ],
+     "cot_nha_may": [
+      "team_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -417,6 +562,9 @@
      "con": "t_md_inspection_item_detail",
      "cot": [
       "class_id"
+     ],
+     "cot_nha_may": [
+      "class_factory_code"
      ],
      "nguon": "fk"
     },
@@ -426,6 +574,9 @@
      "cot": [
       "part_id"
      ],
+     "cot_nha_may": [
+      "part_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -433,6 +584,9 @@
      "con": "t_md_line",
      "cot": [
       "i_stock_id"
+     ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -442,6 +596,9 @@
      "cot": [
       "i_maintenance_stock_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_stock_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -449,6 +606,9 @@
      "con": "t_md_maintenance_gr",
      "cot": [
       "i_bin_id"
+     ],
+     "cot_nha_may": [
+      "i_bin_factory_code"
      ],
      "nguon": "fk"
     },
@@ -458,6 +618,9 @@
      "cot": [
       "i_material_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -465,6 +628,9 @@
      "con": "t_md_maintenance_gr",
      "cot": [
       "i_purchase_order_id"
+     ],
+     "cot_nha_may": [
+      "i_purchase_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -474,6 +640,9 @@
      "cot": [
       "i_maintenance_items_class_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_items_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -481,6 +650,9 @@
      "con": "t_md_maintenance_request_equipment",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_id_factory_code"
      ],
      "nguon": "fk"
     },
@@ -490,6 +662,9 @@
      "cot": [
       "i_maintenance_request_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_request_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -497,6 +672,9 @@
      "con": "t_md_maintenance_stock",
      "cot": [
       "i_exchange_rate_id"
+     ],
+     "cot_nha_may": [
+      "i_exchange_rate_factory_code"
      ],
      "nguon": "fk"
     },
@@ -506,6 +684,9 @@
      "cot": [
       "i_maintenance_gr_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_gr_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -514,6 +695,7 @@
      "cot": [
       "i_maintenance_stock_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -521,6 +703,9 @@
      "con": "t_md_material_master",
      "cot": [
       "i_material_group_id"
+     ],
+     "cot_nha_may": [
+      "mg_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -530,6 +715,9 @@
      "cot": [
       "i_mrp_controller"
      ],
+     "cot_nha_may": [
+      "mrp_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -538,6 +726,9 @@
      "cot": [
       "i_stock_id"
      ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -545,6 +736,9 @@
      "con": "t_md_material_master",
      "cot": [
       "i_unit_id_id"
+     ],
+     "cot_nha_may": [
+      "unit_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -556,6 +750,11 @@
       "i_main_unit",
       "i_purchase_unit"
      ],
+     "cot_nha_may": [
+      "convert_i_factory_code",
+      "i_purchase_unit_factory_code",
+      "main_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -563,6 +762,9 @@
      "con": "t_md_mold_model_mapping",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -573,6 +775,10 @@
       "i_model1_id",
       "i_model2_id"
      ],
+     "cot_nha_may": [
+      "model1_factory_code",
+      "model2_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -580,6 +786,9 @@
      "con": "t_md_part",
      "cot": [
       "group_id"
+     ],
+     "cot_nha_may": [
+      "group_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -589,6 +798,9 @@
      "cot": [
       "factory_id"
      ],
+     "cot_nha_may": [
+      "factory_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -596,6 +808,9 @@
      "con": "t_md_process",
      "cot": [
       "line_id"
+     ],
+     "cot_nha_may": [
+      "line_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -605,6 +820,9 @@
      "cot": [
       "i_gi_plan_id"
      ],
+     "cot_nha_may": [
+      "i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -612,6 +830,9 @@
      "con": "t_md_production_gi_plan",
      "cot": [
       "i_prod_order_id"
+     ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -621,6 +842,9 @@
      "cot": [
       "i_prod_order_id"
      ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -629,6 +853,9 @@
      "cot": [
       "i_gr_plan_id"
      ],
+     "cot_nha_may": [
+      "i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -636,6 +863,9 @@
      "con": "t_md_production_gr_plan",
      "cot": [
       "prod_order_id"
+     ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -646,6 +876,10 @@
       "model_id",
       "top_model_id"
      ],
+     "cot_nha_may": [
+      "model_id_factory_code",
+      "top_model_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -653,6 +887,9 @@
      "con": "t_md_production_order",
      "cot": [
       "line_id"
+     ],
+     "cot_nha_may": [
+      "line_factory_code"
      ],
      "nguon": "fk"
     },
@@ -662,6 +899,9 @@
      "cot": [
       "i_gr_planning_id"
      ],
+     "cot_nha_may": [
+      "i_gr_planning_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -670,6 +910,9 @@
      "cot": [
       "i_purchase_order_detail_id"
      ],
+     "cot_nha_may": [
+      "purchase_order_detail_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -677,6 +920,9 @@
      "con": "t_md_purchase_order_detail",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -686,6 +932,9 @@
      "cot": [
       "i_purchase_order_id"
      ],
+     "cot_nha_may": [
+      "purchase_order_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -693,6 +942,9 @@
      "con": "t_md_quotation_record",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -702,6 +954,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -709,6 +964,9 @@
      "con": "t_md_shift_info",
      "cot": [
       "i_work_form_id"
+     ],
+     "cot_nha_may": [
+      "work_form_factory_code"
      ],
      "nguon": "fk"
     },
@@ -718,6 +976,9 @@
      "cot": [
       "model_id"
      ],
+     "cot_nha_may": [
+      "model_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -725,6 +986,9 @@
      "con": "t_md_shipping_gi_plan",
      "cot": [
       "i_gi_plan_id"
+     ],
+     "cot_nha_may": [
+      "i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -734,6 +998,9 @@
      "cot": [
       "i_purchase_order_detail_id"
      ],
+     "cot_nha_may": [
+      "i_purchase_order_detail_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -741,6 +1008,9 @@
      "con": "t_md_shipping_gi_plan_slip",
      "cot": [
       "i_gi_plan_id"
+     ],
+     "cot_nha_may": [
+      "gi_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -750,6 +1020,9 @@
      "cot": [
       "i_equipment_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -757,6 +1030,9 @@
      "con": "t_md_simulation_detail_parameters",
      "cot": [
       "i_parameter_general_id"
+     ],
+     "cot_nha_may": [
+      "parameter_general_factory_code"
      ],
      "nguon": "fk"
     },
@@ -766,6 +1042,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -773,6 +1052,9 @@
      "con": "t_md_supplier_self_management",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "i_material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -782,6 +1064,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -789,6 +1074,9 @@
      "con": "t_md_tact_time",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -798,6 +1086,9 @@
      "cot": [
       "i_tact_time_id"
      ],
+     "cot_nha_may": [
+      "i_tact_time_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -805,6 +1096,9 @@
      "con": "t_md_team",
      "cot": [
       "plant_id"
+     ],
+     "cot_nha_may": [
+      "plant_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -814,6 +1108,9 @@
      "cot": [
       "i_equipment_id_id"
      ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -821,6 +1118,9 @@
      "con": "t_md_tooling_amortization",
      "cot": [
       "material_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -830,6 +1130,9 @@
      "cot": [
       "material_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -837,6 +1140,9 @@
      "con": "t_md_work_calendar",
      "cot": [
       "process_id"
+     ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -846,6 +1152,9 @@
      "cot": [
       "work_form_id"
      ],
+     "cot_nha_may": [
+      "work_form_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -853,6 +1162,9 @@
      "con": "t_md_work_calendar_detail_time",
      "cot": [
       "i_shift_info_id"
+     ],
+     "cot_nha_may": [
+      "shift_info_factory_code"
      ],
      "nguon": "fk"
     },
@@ -862,6 +1174,9 @@
      "cot": [
       "i_work_calendar_id"
      ],
+     "cot_nha_may": [
+      "work_calendar_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -869,6 +1184,9 @@
      "con": "t_md_work_calendar_summary",
      "cot": [
       "process_id"
+     ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -878,6 +1196,9 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -886,636 +1207,2848 @@
      "cot": [
       "i_stock_id"
      ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
+     ],
      "nguon": "fk"
     }
    ],
    "file": "DJVN_backup_2026-10-21_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
+     "cot": [
+      "i_assign_group_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_group_code",
+      "i_line_id",
+      "i_shift_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_type_code",
+      "line_i_factory_code",
+      "work_date"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 615
     },
     "t_md_bin": {
+     "cot": [
+      "i_bin_id",
+      "i_capa_litmit",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_zone_id",
+      "zone_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 545
     },
     "t_md_bom": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "child_factory_code",
+      "i_bom_id",
+      "i_bom_version",
+      "i_bom_version_parent",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_stand_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_version",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "parent_factory_code",
+      "supplier"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8598
     },
     "t_md_camera_area_layout": {
+     "cot": [
+      "attached_file_pks",
+      "i_camera_area_layout_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_layout_code",
+      "i_layout_name",
+      "i_list_points",
+      "i_refresh_time",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 8
     },
     "t_md_camera_point_mapping": {
+     "cot": [
+      "camera_i_factory_code",
+      "equipment_id_i_factory_code",
+      "i_camera_id",
+      "i_camera_point_mapping_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_position",
+      "i_preset_link",
+      "i_rtsp_link",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_workstation_id",
+      "workstation_i_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 40
     },
     "t_md_contribution_class": {
+     "cot": [
+      "i_code",
+      "i_contribution_class_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_contribution_rate": {
+     "cot": [
+      "i_code",
+      "i_contribution_class_factory_code",
+      "i_contribution_class_id",
+      "i_contribution_rate_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_rate",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_contribution_rate_detail": {
+     "cot": [
+      "i_contribution_rate_detail_id",
+      "i_contribution_rate_factory_code",
+      "i_contribution_rate_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_hr_department_factory_code",
+      "i_hr_department_id",
+      "i_rate",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_cpk_report_config": {
+     "cot": [
+      "cpk_report_config_id",
+      "d2",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "lower_r",
+      "quantity",
+      "upper_r",
+      "xbar"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 10
     },
     "t_md_cycle_time": {
+     "cot": [
+      "i_apply_end_date",
+      "i_apply_start_date",
+      "i_cycle_time_id",
+      "i_cycle_time_num",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "pr_i_factory_code",
+      "process_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 81
     },
     "t_md_daily_workforce_info": {
+     "cot": [
+      "i_daily_workforce_info_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_employee_info_code",
+      "i_employee_info_id",
+      "i_factory_code",
+      "i_hr_department_factory_code",
+      "i_hr_department_id",
+      "i_hr_employee_factory_code",
+      "i_hr_employee_id",
+      "i_job",
+      "i_line_code",
+      "i_line_id",
+      "i_process_id_factory_code",
+      "i_shift",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_date",
+      "i_workstation_factory_code",
+      "process_id",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 2767
     },
     "t_md_defect_cause_class": {
+     "cot": [
+      "defect_cause_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 8
     },
     "t_md_defect_cause_detail": {
+     "cot": [
+      "cause_class_id",
+      "cause_detail_id",
+      "cause_factory_code",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 57
     },
     "t_md_defect_symptom_class": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_symptom_class_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 119
     },
     "t_md_defect_symptom_detail": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_symptom_detail_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order",
+      "symptom_class_factory_code",
+      "symptom_class_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 892
     },
     "t_md_detail_time": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_detail_time_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "shift_info_factory_code",
+      "start_time"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 27
     },
     "t_md_document_master_data": {
+     "cot": [
+      "i_approval_submit",
+      "i_code",
+      "i_date",
+      "i_department_code",
+      "i_department_id",
+      "i_description",
+      "i_document_master_data_id",
+      "i_document_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_project_document_sequence",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 29
     },
     "t_md_document_version": {
+     "cot": [
+      "approval_factory_code",
+      "attached_file_pks",
+      "document_code",
+      "document_content",
+      "document_description",
+      "document_name",
+      "document_revision",
+      "document_version",
+      "i_approval_id",
+      "i_approval_status",
+      "i_date",
+      "i_document_master_data_code",
+      "i_document_master_data_id",
+      "i_document_no",
+      "i_document_version_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_code",
+      "i_material_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 9
     },
     "t_md_ecn_document_changes": {
+     "cot": [
+      "department_i_factory_code",
+      "department_id",
+      "ecn_i_factory_code",
+      "ecn_id",
+      "i_document_update",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_document_changes_id",
+      "i_effective_date",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_new_version",
+      "i_old_version",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecn_ecr_change_list": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "content_info",
+      "hr_department_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ec_date",
+      "i_ec_site",
+      "i_ec_type",
+      "i_ecn_ecr_change_list",
+      "i_ecn_no",
+      "i_ecr_no",
+      "i_effective_date",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_hr_department_id",
+      "i_partner_code_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_pks",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 1
     },
     "t_md_ecn_equipment_changes": {
+     "cot": [
+      "department_i_factory_code",
+      "department_id",
+      "ecn_i_factory_code",
+      "ecn_id",
+      "equipment_factory_code",
+      "equipment_id",
+      "i_cost",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_equipment_changes_id",
+      "i_factory_code",
+      "i_finish_date",
+      "i_remake",
+      "i_state",
+      "i_type_of_changes_euipment",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecn_inventory_info": {
+     "cot": [
+      "ecn_i_factory_code",
+      "ecn_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_inventory_info_id",
+      "i_expected_stock_out_date",
+      "i_factory_code",
+      "i_handling",
+      "i_inventory_status",
+      "i_material_master_id",
+      "i_quantity",
+      "i_requester_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "requester_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecr": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "bom_factory_code",
+      "bom_id",
+      "child_factory_code",
+      "i_action",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ec_no",
+      "i_ec_type",
+      "i_ec_version",
+      "i_ec_version_parent",
+      "i_ecr_id",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_stand_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_valid_to",
+      "i_version",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "parent_factory_code",
+      "reflect",
+      "supplier"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3365
     },
     "t_md_employee_info": {
+     "cot": [
+      "employee_info_id",
+      "employee_name",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_employee_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_notice": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "department_i_factory_code",
+      "department_id",
+      "engineering_change_request_i_factory_code",
+      "i_after_change",
+      "i_approval_status",
+      "i_before_change",
+      "i_changed_purpose",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecr_number",
+      "i_effective_date",
+      "i_engineering_change_notice_id",
+      "i_engineering_change_request_id",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_issued_date",
+      "i_material_master_id",
+      "i_partner_code_id",
+      "i_state",
+      "i_type_of_change",
+      "i_type_of_customer",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_request": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "department_i_factory_code",
+      "department_id",
+      "i_after_change",
+      "i_appearance_evaluation",
+      "i_before_change",
+      "i_change_type",
+      "i_changed_purpose",
+      "i_dimension_evaluation",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecr_number",
+      "i_engineering_change_request_id",
+      "i_factory_code",
+      "i_function_evaluation",
+      "i_material_master_id",
+      "i_other",
+      "i_other_evaluation",
+      "i_partner_code_id",
+      "i_ppap_level",
+      "i_request_date",
+      "i_requester_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "partner_code_factory_code",
+      "requester_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_request_item": {
+     "cot": [
+      "ecr_i_factory_code",
+      "ecr_id",
+      "group_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "item_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_environment_parameters": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_environment_parameters_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 2
     },
     "t_md_environment_parameters_detail": {
+     "cot": [
+      "environment_parameters_class_factory_code",
+      "environment_parameters_class_id",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_environment_parameters_detail_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3
     },
     "t_md_equipment_bom": {
+     "cot": [
+      "code_i_factory_code",
+      "general_code",
+      "group_i_factory_code",
+      "i_change_cycle",
+      "i_change_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_bom_id",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_required_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_equipment_code": {
+     "cot": [
+      "attached_file_pks",
+      "group_i_factory_code",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_group_id",
+      "i_equipment_spec",
+      "i_equipment_type",
+      "i_factory_code",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_unit",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "maker_code_id",
+      "maker_factory_code",
+      "unit_i_factory_code",
+      "vendor_code_id",
+      "vendor_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 281
     },
     "t_md_equipment_group": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_group_id",
+      "i_factory_code",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 63
     },
     "t_md_equipment_id": {
+     "cot": [
+      "attached_file_pks",
+      "code_i_factory_code",
+      "group_i_factory_code",
+      "i_cavity",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_asset",
+      "i_equipment_code_id",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_equipment_line_id",
+      "i_equipment_model",
+      "i_equipment_part_id",
+      "i_equipment_plant_id",
+      "i_equipment_process_id",
+      "i_equipment_seq_by_equip",
+      "i_equipment_seq_by_line",
+      "i_equipment_serial",
+      "i_equipment_spec",
+      "i_equipment_status",
+      "i_equipment_team_id",
+      "i_equipment_workstation_id",
+      "i_factory_code",
+      "i_loss_mngt",
+      "i_mch_mngt",
+      "i_name",
+      "i_remark",
+      "i_rfid_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "part_i_factory_code",
+      "plant_i_factory_code",
+      "process_i_factory_code",
+      "team_i_factory_code",
+      "workstation_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 274
     },
     "t_md_equipment_location": {
+     "cot": [
+      "equipment_id_factory_code",
+      "equipment_target_id_factory_code",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id",
+      "i_equipment_location_id",
+      "i_equipment_target_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "work_station_factory_code",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_exchange_rate": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_amount_convert",
+      "i_apply_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_id",
+      "i_factory_code",
+      "i_from_currency",
+      "i_state",
+      "i_status",
+      "i_to_currency",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 7
     },
     "t_md_factory": {
+     "cot": [
+      "factory_id",
+      "i_address",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_email",
+      "i_factory_code",
+      "i_fax",
+      "i_full_name",
+      "i_name",
+      "i_phone",
+      "i_rank",
+      "i_state",
+      "i_tax_address",
+      "i_tax_code",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 3
     },
     "t_md_factory_configuration": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_factory_configuration_id",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_value",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 63
     },
     "t_md_factory_defect_cause_class": {
+     "cot": [
+      "cause_detail_factory_code",
+      "defect_cause_id",
+      "factory_defect_cause_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "process_factory_code",
+      "process_id",
+      "process_type_code",
+      "product_group",
+      "rank"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_factory_defect_symptom": {
+     "cot": [
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "factory_process_i_factory_code",
+      "factory_process_id",
+      "factory_symptom_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "level",
+      "process_type_code",
+      "product_group",
+      "rank"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 113
     },
     "t_md_factory_environment_parameters": {
+     "cot": [
+      "code_i_factory_code",
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "factory_environment_parameters_id",
+      "fixed_number",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "level",
+      "lower_value",
+      "standard_value",
+      "uom_i_factory_code",
+      "upper_value"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 7
     },
     "t_md_factory_inspection_item": {
+     "cot": [
+      "attached_file_pks",
+      "factory_inspection_id",
+      "factory_inspection_item",
+      "fixed_number",
+      "frequency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_factory_code",
+      "i_equipment_id",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_spec_description",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_type",
+      "inspection_item_id",
+      "line_factory_code",
+      "line_id",
+      "lower_value",
+      "mandatory",
+      "material_master_i_factory_code",
+      "measurement_equipment",
+      "process_factory_code",
+      "process_id",
+      "product_group",
+      "sample_size",
+      "special_check",
+      "standard_value",
+      "uom_i_factory_code",
+      "upper_value"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 8013
     },
     "t_md_factory_maintenance_item": {
+     "cot": [
+      "code_i_factory_code",
+      "detail_spec",
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_factory_maintenance_item_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "sort_order"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 495
     },
     "t_md_flatting_bom": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "child_factory_code",
+      "i_bom_id",
+      "i_bom_version",
+      "i_bom_version_parent",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_version",
+      "level",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "material_top_model_code_id",
+      "parent_factory_code",
+      "supplier",
+      "top_model_factory_code",
+      "total_qty"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 11634
     },
     "t_md_good_issue_plan": {
+     "cot": [
+      "actual_qty",
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gi_no",
+      "gi_status",
+      "gi_type",
+      "html_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "order_no",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "teco",
+      "teco_remark"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 71346
     },
     "t_md_good_receipt_plan": {
+     "cot": [
+      "actual_qty",
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gr_no",
+      "gr_status",
+      "gr_type",
+      "html_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "order_no",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "teco",
+      "teco_remark"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 20320
     },
     "t_md_good_receipt_slip_no": {
+     "cot": [
+      "good_receipt_plan_factory_code",
+      "i_actual_gr_qty",
+      "i_date",
+      "i_document_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_good_receipt_plan_id",
+      "i_good_receipt_slip_no_id",
+      "i_line_id",
+      "i_material_id",
+      "i_partner_code_id_id",
+      "i_plan_gr_qty",
+      "i_reason",
+      "i_slip_no",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_id_factory_code",
+      "material_id_factory_code",
+      "partner_code_id_factory_code",
+      "stock_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 5701
     },
     "t_md_gr_planning": {
+     "cot": [
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gr_status",
+      "gr_type",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_gr_planning_id",
+      "i_plan_id_line_no",
+      "i_purchase_gr_plan_factory_code",
+      "i_purchase_gr_plan_id",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "i_receipt_date",
+      "i_receipt_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8691
     },
     "t_md_group": {
+     "cot": [
+      "group_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "team_i_factory_code",
+      "team_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8
     },
     "t_md_inspection_item_class": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "inspection_item_id",
+      "inspection_type"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 707
     },
     "t_md_inspection_item_detail": {
+     "cot": [
+      "class_factory_code",
+      "class_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "inspection_item_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 8226
     },
     "t_md_line": {
+     "cot": [
+      "fmb_yn",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_id",
+      "part_i_factory_code",
+      "part_id",
+      "process_type",
+      "prod_group",
+      "stock_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 47
     },
     "t_md_loss_master": {
+     "cot": [
+      "classification",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "loss_cls",
+      "loss_item",
+      "loss_master_id",
+      "loss_type"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 13
     },
     "t_md_maintenance_gi": {
+     "cot": [
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_date",
+      "i_gi_no",
+      "i_issued_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gi_id",
+      "i_maintenance_stock_factory_code",
+      "i_maintenance_stock_id",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_pm_result_factory_code",
+      "i_pm_result_id",
+      "i_pm_schedule_factory_code",
+      "i_pm_schedule_id",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 82
     },
     "t_md_maintenance_gr": {
+     "cot": [
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gr_amount",
+      "i_gr_date",
+      "i_grtype",
+      "i_lot_no",
+      "i_maintenance_gr_no",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_md_maintenance_gr_id",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_purchase_order_factory_code",
+      "i_purchase_order_id",
+      "i_qty",
+      "i_state",
+      "i_unit_amount",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 234
     },
     "t_md_maintenance_items_class": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_maintenance_items_class_id",
+      "i_name",
+      "i_sort_order",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 8
     },
     "t_md_maintenance_items_detail": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_maintenance_items_class_factory_code",
+      "i_maintenance_items_class_id",
+      "i_maintenance_items_detail_id",
+      "i_name",
+      "i_sort_order",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 100
     },
     "t_md_maintenance_request": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "i_app_status",
+      "i_close_reason",
+      "i_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_evaluate_remark",
+      "i_evaluate_value",
+      "i_factory_code",
+      "i_maintenance_request_id",
+      "i_pm_request_id",
+      "i_pmtype",
+      "i_priority",
+      "i_request_comp_date",
+      "i_request_date",
+      "i_request_status",
+      "i_state",
+      "i_user_factory_code",
+      "i_user_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 7
     },
     "t_md_maintenance_request_equipment": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_app_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id_factory_code",
+      "i_equipment_id_id",
+      "i_evaluate_remark",
+      "i_evaluate_value",
+      "i_factory_code",
+      "i_maintenance_request_equipment_id",
+      "i_maintenance_request_factory_code",
+      "i_maintenance_request_id",
+      "i_request_status",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 9
     },
     "t_md_maintenance_stock": {
+     "cot": [
+      "i_amount",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_factory_code",
+      "i_exchange_rate_id",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gi_qty",
+      "i_gr_date",
+      "i_gr_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gr_factory_code",
+      "i_maintenance_gr_id",
+      "i_maintenance_stock_id",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_nat_amount",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_stock_qty",
+      "i_unit_price",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 234
     },
     "t_md_maintenance_stock_daily_closing": {
+     "cot": [
+      "i_amount",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_closing_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_factory_code",
+      "i_exchange_rate_id",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gi_qty",
+      "i_gr_date",
+      "i_gr_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gr_factory_code",
+      "i_maintenance_gr_id",
+      "i_maintenance_stock_id",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_nat_amount",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_stock_qty",
+      "i_unit_price",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_material_group": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_group_id",
+      "i_name",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 43
     },
     "t_md_material_master": {
+     "cot": [
+      "attached_file_pks",
+      "convert_i_factory_code",
+      "i_account_code",
+      "i_additional_code",
+      "i_change_cycle",
+      "i_code",
+      "i_convert_purchase_unit",
+      "i_convert_rate",
+      "i_convert_unit",
+      "i_description",
+      "i_detail_proc",
+      "i_dom_exp",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expire_day",
+      "i_factory_code",
+      "i_gi_unit",
+      "i_main_unit",
+      "i_material_group_id",
+      "i_material_id",
+      "i_material_master_id",
+      "i_material_spec",
+      "i_material_type",
+      "i_max_capa_stock",
+      "i_model_code",
+      "i_moq",
+      "i_mrp_controller",
+      "i_mrp_type",
+      "i_name",
+      "i_packing_size",
+      "i_price_control",
+      "i_prod_type",
+      "i_product_group",
+      "i_product_type",
+      "i_purchase_unit",
+      "i_purchase_unit_factory_code",
+      "i_purchaser",
+      "i_qc_size",
+      "i_qc_status",
+      "i_rank",
+      "i_remark",
+      "i_safety_stock",
+      "i_spare_part_type",
+      "i_state",
+      "i_status",
+      "i_stock_id",
+      "i_tax_rate_factory_code",
+      "i_tax_rate_id",
+      "i_transit_time",
+      "i_unit_id_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "main_i_factory_code",
+      "mg_i_factory_code",
+      "mrp_i_factory_code",
+      "stock_i_factory_code",
+      "unit_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 7588
     },
     "t_md_mold_model_mapping": {
+     "cot": [
+      "code_i_factory_code",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_model1_id",
+      "i_model2_id",
+      "i_mold_model_mapping_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "mapping_type",
+      "model1_factory_code",
+      "model2_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_mrp_controller": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_mrp_id",
+      "i_name",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 12
     },
     "t_md_part": {
+     "cot": [
+      "group_i_factory_code",
+      "group_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "part_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 19
     },
     "t_md_period_closing": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_item",
+      "i_period_closing_item_id",
+      "i_rank",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 8
     },
     "t_md_plant": {
+     "cot": [
+      "factory_i_factory_code",
+      "factory_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "plant_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 6
     },
     "t_md_process": {
+     "cot": [
+      "barcode_yn",
+      "description",
+      "final_yn",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_yn",
+      "line_i_factory_code",
+      "line_id",
+      "name",
+      "process_id",
+      "prod_plan",
+      "tack_time_yn"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 305
     },
     "t_md_production_gi_plan": {
+     "cot": [
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_prod_order_id",
+      "line_factory_code",
+      "line_id",
+      "prod_order_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 65545
     },
     "t_md_production_gi_plan_slip": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_prod_order_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "print_date",
+      "prod_order_factory_code",
+      "sheet_no",
+      "user_factory_code",
+      "user_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3369
     },
     "t_md_production_gr_plan": {
+     "cot": [
+      "i_factory_code",
+      "i_gr_plan_id",
+      "line_factory_code",
+      "line_id",
+      "prod_order_factory_code",
+      "prod_order_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 10302
     },
     "t_md_production_order": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "html_content",
+      "i_actual_end_time",
+      "i_actual_qty",
+      "i_actual_start_time",
+      "i_apr_status",
+      "i_bal_qty",
+      "i_defect_qty",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_manpower",
+      "i_operatioin",
+      "i_plan_date",
+      "i_plan_end_time",
+      "i_plan_id",
+      "i_plan_qty",
+      "i_plan_start_time",
+      "i_po_type",
+      "i_process",
+      "i_prod_order_id",
+      "i_prod_order_no",
+      "i_prod_order_operation_status_factory_code",
+      "i_prod_order_operation_status_id",
+      "i_prod_status",
+      "i_shipping_forecast_factory_code",
+      "i_shipping_forecast_id",
+      "i_state",
+      "i_tact_time",
+      "i_target_qty",
+      "i_teco",
+      "i_teco_remark",
+      "i_top_po",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_factory_code",
+      "line_id",
+      "model_id",
+      "model_id_factory_code",
+      "plant_factory_code",
+      "plant_id",
+      "remark",
+      "top_model_id",
+      "top_model_id_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8706
     },
     "t_md_purchase_gr_plan": {
+     "cot": [
+      "i_currency",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_gr_planning_factory_code",
+      "i_gr_planning_id",
+      "i_nat_currency",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "pur_order_no",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 9963
     },
     "t_md_purchase_order": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "html_content",
+      "i_apr_status",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_edi_status",
+      "i_factory_code",
+      "i_incoterm",
+      "i_payment",
+      "i_purchase_order_class",
+      "i_purchase_order_date",
+      "i_purchase_order_id",
+      "i_purchase_order_no",
+      "i_purchase_order_status",
+      "i_purchase_order_type",
+      "i_purchaser_id",
+      "i_request_delivery_date",
+      "i_requester_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_vendor_id",
+      "i_version",
+      "purchaser_factory_code",
+      "requester_factory_code",
+      "vendor_factory_code"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 2456
     },
     "t_md_purchase_order_convert": {
+     "cot": [
+      "i_bom_version",
+      "i_convert_unit_qty",
+      "i_currency",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_nat_currency",
+      "i_national_amount",
+      "i_number",
+      "i_payment",
+      "i_purchase_order_class",
+      "i_purchase_order_convert_id",
+      "i_purchase_order_date",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_type",
+      "i_purchaser_id",
+      "i_qty_by_purchase_unit",
+      "i_quantity",
+      "i_remark",
+      "i_request_amount",
+      "i_request_delivery_date",
+      "i_requester_id",
+      "i_state",
+      "i_tax_amount",
+      "i_tax_rate_id",
+      "i_total",
+      "i_unit_price",
+      "i_uom",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_vendor_id",
+      "i_version",
+      "material_factory_code",
+      "purchase_order_detail_factory_code",
+      "purchaser_factory_code",
+      "requester_factory_code",
+      "tax_rate_factory_code",
+      "vendor_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 5840
     },
     "t_md_purchase_order_detail": {
+     "cot": [
+      "i_convert_unit_qty",
+      "i_currency",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_nat_currency",
+      "i_national_amount",
+      "i_number",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_id",
+      "i_qty_by_purchase_unit",
+      "i_quantity",
+      "i_remark",
+      "i_request_amount",
+      "i_requester_id",
+      "i_state",
+      "i_tax_amount",
+      "i_tax_rate_id",
+      "i_total",
+      "i_unit_price",
+      "i_uom",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "purchase_order_factory_code",
+      "requester_factory_code",
+      "tax_rate_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 5885
     },
     "t_md_quotation_record": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_apply_start_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_min_order_qty",
+      "i_partner_code_id",
+      "i_price_or_unit",
+      "i_quotation_record_id",
+      "i_quotation_type",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3232
     },
     "t_md_sales_price": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_apply_start_date",
+      "i_currency",
+      "i_distribution_channel",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_partner_code_id",
+      "i_price_or_unit",
+      "i_sales_area",
+      "i_sales_order_type",
+      "i_sales_price_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 12
     },
     "t_md_shift_info": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_id",
+      "start_time",
+      "work_form_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 12
     },
     "t_md_shipping_data_input": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_period",
+      "i_period_type",
+      "i_shipping_data_input_id",
+      "i_shipping_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "model_id",
+      "model_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 44
     },
     "t_md_shipping_gi_plan": {
+     "cot": [
+      "biz_object_type",
+      "currency",
+      "exchangerate",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_id",
+      "i_shipping_forecast_id",
+      "i_unit_price",
+      "purchase_order_factory_code",
+      "shipping_forecast_factory_code",
+      "so_no",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 5801
     },
     "t_md_shipping_gi_plan_slip": {
+     "cot": [
+      "container_no",
+      "etd_date",
+      "gi_plan_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "invoice_no",
+      "pallet",
+      "remark",
+      "seal_no",
+      "shipping_no",
+      "user_factory_code",
+      "user_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4021
     },
     "t_md_simulation_detail_parameters": {
+     "cot": [
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_line_id",
+      "i_factory_code",
+      "i_parameter_general_id",
+      "i_parameter_value",
+      "i_simulation_detail_parameters_id",
+      "i_simulation_object",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "parameter_general_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_simulation_general_parameters": {
+     "cot": [
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_parameter_key",
+      "i_parameter_value",
+      "i_simulation_general_parameters_id",
+      "i_simulation_object",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_value_type",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_stock": {
+     "cot": [
+      "i_aging_day",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_over_aging_day",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_stock_id",
+      "i_stock_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_warehouse_type",
+      "layout"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 36
     },
     "t_md_supplier": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_supplier_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 0
     },
     "t_md_supplier_claim_cost": {
+     "cot": [
+      "attached_file_pks",
+      "i_amount",
+      "i_claim_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_incident_no",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_national_total_claim_cost",
+      "i_ng_qty",
+      "i_partner_code_id",
+      "i_sorted_reworked_cost_per_hour",
+      "i_sorted_reworked_timeperpart_hour",
+      "i_sortedreworked_quantity_pcs",
+      "i_state",
+      "i_status",
+      "i_supplier_claim_cost",
+      "i_total_claim_cost",
+      "i_total_sorted_reworked_cost",
+      "i_total_sorted_reworked_time_hour",
+      "i_unit_price",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_supplier_quality_certificate": {
+     "cot": [
+      "attached_file_pks",
+      "i_address",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expired_date",
+      "i_factory_code",
+      "i_iso_certificate",
+      "i_partner_code_id",
+      "i_phone_number",
+      "i_scope",
+      "i_state",
+      "i_supplier_quality_certificate",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 0
     },
     "t_md_supplier_self_management": {
+     "cot": [
+      "closing_qty",
+      "current_qty",
+      "gap_qty",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_state",
+      "i_supplier_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_qty",
+      "loss_qty",
+      "month",
+      "month_start_qty",
+      "ng_test_qty",
+      "prod_qty",
+      "rd_qty",
+      "shipping_qty",
+      "supplier_factory_code",
+      "supplier_self_id",
+      "used_qty_by_bom"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_tact_time": {
+     "cot": [
+      "i_apply_end_date",
+      "i_apply_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_line_id",
+      "i_material_master_id",
+      "i_state",
+      "i_tact_time",
+      "i_tact_time_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "material_i_factory_code",
+      "shift"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 1141
     },
     "t_md_tact_time_variant": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_tact_time_factory_code",
+      "i_tact_time_id",
+      "i_tact_time_variant_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_variant",
+      "i_variant_tact_time",
+      "i_variant_value",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_team": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "plant_i_factory_code",
+      "plant_id",
+      "team_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8
     },
     "t_md_time_period": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date",
+      "i_factory_code",
+      "i_month",
+      "i_rank",
+      "i_start_date",
+      "i_state",
+      "i_time_period_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_week",
+      "i_year"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 608
     },
     "t_md_tooling_amortization": {
+     "cot": [
+      "i_amortization_type",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date",
+      "i_equipment_factory_code",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_partner_code_id",
+      "i_partner_factory_code",
+      "i_start_date",
+      "i_state",
+      "i_tooling_cost",
+      "i_tooling_quantity",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "t_md_tooling_amortization_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_unit_id": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_fp",
+      "i_name",
+      "i_state",
+      "i_sum",
+      "i_unit_id_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 32
     },
     "t_md_uom": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_global_standard_code",
+      "i_name",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 129
     },
     "t_md_variable_registration": {
+     "cot": [
+      "data_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_variable_registration_id",
+      "i_version",
+      "length",
+      "material_factory_code",
+      "material_id",
+      "pre_print",
+      "sequence",
+      "value",
+      "variable_description"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 45
     },
     "t_md_work_calendar": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_id",
+      "pr_i_factory_code",
+      "process_id",
+      "work_date",
+      "work_form_factory_code",
+      "work_form_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 10335
     },
     "t_md_work_calendar_detail_time": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_detail_time_id",
+      "shift_info_factory_code",
+      "start_time"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 32371
     },
     "t_md_work_calendar_shift_info": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_id",
+      "i_work_calendar_shift_info_id",
+      "start_time",
+      "work_calendar_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 10650
     },
     "t_md_work_calendar_summary": {
+     "cot": [
+      "end_time",
+      "endresttime",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date_time",
+      "i_end_rest_date_time",
+      "i_end_shift_date_time",
+      "i_factory_code",
+      "i_group_code",
+      "i_shift_code",
+      "i_start_date_time",
+      "i_start_rest_date_time",
+      "i_start_shift_date_time",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_summary_id",
+      "over_time",
+      "over_type_type",
+      "pr_i_factory_code",
+      "process_id",
+      "rest_time",
+      "start_time",
+      "startresttime",
+      "work_date",
+      "work_time"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 31562
     },
     "t_md_work_form": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_id",
+      "work_form_name",
+      "work_form_no"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 32
     },
     "t_md_work_form_summary": {
+     "cot": [
+      "end_rest_time",
+      "finish_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_rest_date_time",
+      "i_factory_code",
+      "i_finnish_date_time",
+      "i_start_date_time",
+      "i_start_rest_date_time",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_summary_id",
+      "over_time",
+      "over_time_type",
+      "rest_time",
+      "start_rest_time",
+      "start_time",
+      "work_form_name",
+      "work_form_no",
+      "working_time"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 107
     },
     "t_md_work_station": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "loss_calculation",
+      "pr_i_factory_code",
+      "process_id",
+      "reflect",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 305
     },
     "t_md_zone": {
+     "cot": [
+      "i_capa_litmit",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_zone_id",
+      "stock_i_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
@@ -1544,7 +4077,7 @@
      "t_common_code(i_code)"
     ],
     "t_md_document_master_data": [
-     "department(i_department_id,i_department_code)"
+     "department(i_department_id)"
     ],
     "t_md_document_version": [
      "document_request(i_approval_id)",
@@ -1834,6 +4367,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1841,6 +4377,9 @@
      "con": "t_md_bin",
      "cot": [
       "i_zone_id"
+     ],
+     "cot_nha_may": [
+      "zone_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -1851,6 +4390,10 @@
       "material_child_code_id",
       "material_parent_code_id"
      ],
+     "cot_nha_may": [
+      "child_factory_code",
+      "parent_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1860,6 +4403,10 @@
       "i_camera_id",
       "i_equipment_id_id"
      ],
+     "cot_nha_may": [
+      "camera_i_factory_code",
+      "equipment_id_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1867,6 +4414,9 @@
      "con": "t_md_contribution_rate",
      "cot": [
       "i_contribution_class_id"
+     ],
+     "cot_nha_may": [
+      "i_contribution_class_factory_code"
      ],
      "nguon": "fk"
     },
@@ -1876,6 +4426,9 @@
      "cot": [
       "i_contribution_rate_id"
      ],
+     "cot_nha_may": [
+      "i_contribution_rate_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1884,6 +4437,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1892,14 +4448,19 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_employee_info",
      "con": "t_md_daily_workforce_info",
      "cot": [
-      "i_employee_info_code",
       "i_employee_info_id"
+     ],
+     "cot_nha_may": [
+      "i_employee_info_code"
      ],
      "nguon": "fk"
     },
@@ -1909,6 +4470,7 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -1916,6 +4478,9 @@
      "con": "t_md_defect_cause_detail",
      "cot": [
       "cause_class_id"
+     ],
+     "cot_nha_may": [
+      "cause_factory_code"
      ],
      "nguon": "fk"
     },
@@ -1925,6 +4490,9 @@
      "cot": [
       "symptom_class_id"
      ],
+     "cot_nha_may": [
+      "symptom_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1933,14 +4501,19 @@
      "cot": [
       "i_shift_info_id"
      ],
+     "cot_nha_may": [
+      "shift_info_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_document_master_data",
      "con": "t_md_document_version",
      "cot": [
-      "i_document_master_data_code",
       "i_document_master_data_id"
+     ],
+     "cot_nha_may": [
+      "i_document_master_data_code"
      ],
      "nguon": "fk"
     },
@@ -1948,8 +4521,10 @@
      "cha": "t_md_material_master",
      "con": "t_md_document_version",
      "cot": [
-      "i_material_code",
       "i_material_id"
+     ],
+     "cot_nha_may": [
+      "i_material_code"
      ],
      "nguon": "fk"
     },
@@ -1959,6 +4534,9 @@
      "cot": [
       "ecn_id"
      ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1966,6 +4544,9 @@
      "con": "t_md_ecn_equipment_changes",
      "cot": [
       "ecn_id"
+     ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -1975,6 +4556,9 @@
      "cot": [
       "equipment_id"
      ],
+     "cot_nha_may": [
+      "equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1982,6 +4566,9 @@
      "con": "t_md_ecn_inventory_info",
      "cot": [
       "ecn_id"
+     ],
+     "cot_nha_may": [
+      "ecn_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -1991,6 +4578,9 @@
      "cot": [
       "bom_id"
      ],
+     "cot_nha_may": [
+      "bom_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -1998,6 +4588,9 @@
      "con": "t_md_engineering_change_notice",
      "cot": [
       "i_engineering_change_request_id"
+     ],
+     "cot_nha_may": [
+      "engineering_change_request_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2007,6 +4600,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2014,6 +4610,9 @@
      "con": "t_md_engineering_change_request_item",
      "cot": [
       "ecr_id"
+     ],
+     "cot_nha_may": [
+      "ecr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2023,6 +4622,9 @@
      "cot": [
       "environment_parameters_class_id"
      ],
+     "cot_nha_may": [
+      "environment_parameters_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2030,6 +4632,9 @@
      "con": "t_md_equipment_bom",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2039,6 +4644,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2046,6 +4654,9 @@
      "con": "t_md_equipment_code",
      "cot": [
       "i_equipment_group_id"
+     ],
+     "cot_nha_may": [
+      "group_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2055,6 +4666,9 @@
      "cot": [
       "i_unit"
      ],
+     "cot_nha_may": [
+      "unit_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2062,6 +4676,9 @@
      "con": "t_md_equipment_id",
      "cot": [
       "i_equipment_code_id"
+     ],
+     "cot_nha_may": [
+      "code_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2071,6 +4688,9 @@
      "cot": [
       "i_equipment_workstation_id"
      ],
+     "cot_nha_may": [
+      "workstation_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2078,6 +4698,9 @@
      "con": "t_md_equipment_location",
      "cot": [
       "i_bin_id"
+     ],
+     "cot_nha_may": [
+      "i_bin_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2088,6 +4711,10 @@
       "i_equipment_id",
       "i_equipment_target_id"
      ],
+     "cot_nha_may": [
+      "equipment_id_factory_code",
+      "equipment_target_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2095,6 +4722,9 @@
      "con": "t_md_factory_defect_cause_class",
      "cot": [
       "defect_cause_id"
+     ],
+     "cot_nha_may": [
+      "cause_detail_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2104,6 +4734,9 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "process_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2111,6 +4744,9 @@
      "con": "t_md_factory_defect_symptom",
      "cot": [
       "factory_detail_id"
+     ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2120,6 +4756,9 @@
      "cot": [
       "factory_process_id"
      ],
+     "cot_nha_may": [
+      "factory_process_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2128,6 +4767,9 @@
      "cot": [
       "factory_detail_id"
      ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2135,6 +4777,9 @@
      "con": "t_md_factory_environment_parameters",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2144,14 +4789,19 @@
      "cot": [
       "i_equipment_id"
      ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
      "cha": "t_md_inspection_item_detail",
      "con": "t_md_factory_inspection_item",
      "cot": [
-      "factory_inspection_item",
       "inspection_item_id"
+     ],
+     "cot_nha_may": [
+      "factory_inspection_item"
      ],
      "nguon": "fk"
     },
@@ -2161,6 +4811,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_master_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2168,6 +4821,9 @@
      "con": "t_md_factory_maintenance_item",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2177,6 +4833,9 @@
      "cot": [
       "factory_detail_id"
      ],
+     "cot_nha_may": [
+      "factory_detail_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2185,6 +4844,7 @@
      "cot": [
       "i_bom_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -2192,6 +4852,9 @@
      "con": "t_md_good_issue_plan",
      "cot": [
       "material_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2201,6 +4864,9 @@
      "cot": [
       "material_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2208,6 +4874,9 @@
      "con": "t_md_good_receipt_slip_no",
      "cot": [
       "i_good_receipt_plan_id"
+     ],
+     "cot_nha_may": [
+      "good_receipt_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2217,6 +4886,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2224,6 +4896,9 @@
      "con": "t_md_gr_planning",
      "cot": [
       "i_purchase_gr_plan_id"
+     ],
+     "cot_nha_may": [
+      "i_purchase_gr_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2233,6 +4908,9 @@
      "cot": [
       "team_id"
      ],
+     "cot_nha_may": [
+      "team_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2240,6 +4918,9 @@
      "con": "t_md_inspection_item_detail",
      "cot": [
       "class_id"
+     ],
+     "cot_nha_may": [
+      "class_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2249,6 +4930,9 @@
      "cot": [
       "part_id"
      ],
+     "cot_nha_may": [
+      "part_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2256,6 +4940,9 @@
      "con": "t_md_line",
      "cot": [
       "i_stock_id"
+     ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2265,6 +4952,9 @@
      "cot": [
       "i_maintenance_stock_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_stock_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2272,6 +4962,9 @@
      "con": "t_md_maintenance_gr",
      "cot": [
       "i_bin_id"
+     ],
+     "cot_nha_may": [
+      "i_bin_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2281,6 +4974,9 @@
      "cot": [
       "i_material_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2288,6 +4984,9 @@
      "con": "t_md_maintenance_gr",
      "cot": [
       "i_purchase_order_id"
+     ],
+     "cot_nha_may": [
+      "i_purchase_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2297,6 +4996,9 @@
      "cot": [
       "i_maintenance_items_class_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_items_class_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2304,6 +5006,9 @@
      "con": "t_md_maintenance_request_equipment",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_id_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2313,6 +5018,9 @@
      "cot": [
       "i_maintenance_request_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_request_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2320,6 +5028,9 @@
      "con": "t_md_maintenance_stock",
      "cot": [
       "i_exchange_rate_id"
+     ],
+     "cot_nha_may": [
+      "i_exchange_rate_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2329,6 +5040,9 @@
      "cot": [
       "i_maintenance_gr_id"
      ],
+     "cot_nha_may": [
+      "i_maintenance_gr_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2337,6 +5051,7 @@
      "cot": [
       "i_maintenance_stock_id"
      ],
+     "cot_nha_may": [],
      "nguon": "ten"
     },
     {
@@ -2344,6 +5059,9 @@
      "con": "t_md_material_master",
      "cot": [
       "i_material_group_id"
+     ],
+     "cot_nha_may": [
+      "mg_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2353,6 +5071,9 @@
      "cot": [
       "i_mrp_controller"
      ],
+     "cot_nha_may": [
+      "mrp_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2361,6 +5082,9 @@
      "cot": [
       "i_stock_id"
      ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2368,6 +5092,9 @@
      "con": "t_md_material_master",
      "cot": [
       "i_unit_id_id"
+     ],
+     "cot_nha_may": [
+      "unit_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2379,6 +5106,11 @@
       "i_main_unit",
       "i_purchase_unit"
      ],
+     "cot_nha_may": [
+      "convert_i_factory_code",
+      "i_purchase_unit_factory_code",
+      "main_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2386,6 +5118,9 @@
      "con": "t_md_mold_model_mapping",
      "cot": [
       "i_equipment_id_id"
+     ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2396,6 +5131,10 @@
       "i_model1_id",
       "i_model2_id"
      ],
+     "cot_nha_may": [
+      "model1_factory_code",
+      "model2_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2403,6 +5142,9 @@
      "con": "t_md_part",
      "cot": [
       "group_id"
+     ],
+     "cot_nha_may": [
+      "group_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2412,6 +5154,9 @@
      "cot": [
       "factory_id"
      ],
+     "cot_nha_may": [
+      "factory_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2419,6 +5164,9 @@
      "con": "t_md_process",
      "cot": [
       "line_id"
+     ],
+     "cot_nha_may": [
+      "line_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2428,6 +5176,9 @@
      "cot": [
       "i_gi_plan_id"
      ],
+     "cot_nha_may": [
+      "i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2435,6 +5186,9 @@
      "con": "t_md_production_gi_plan",
      "cot": [
       "i_prod_order_id"
+     ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2444,6 +5198,9 @@
      "cot": [
       "i_prod_order_id"
      ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2452,6 +5209,9 @@
      "cot": [
       "i_gr_plan_id"
      ],
+     "cot_nha_may": [
+      "i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2459,6 +5219,9 @@
      "con": "t_md_production_gr_plan",
      "cot": [
       "prod_order_id"
+     ],
+     "cot_nha_may": [
+      "prod_order_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2469,6 +5232,10 @@
       "model_id",
       "top_model_id"
      ],
+     "cot_nha_may": [
+      "model_id_factory_code",
+      "top_model_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2476,6 +5243,9 @@
      "con": "t_md_production_order",
      "cot": [
       "line_id"
+     ],
+     "cot_nha_may": [
+      "line_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2485,6 +5255,9 @@
      "cot": [
       "i_gr_planning_id"
      ],
+     "cot_nha_may": [
+      "i_gr_planning_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2493,6 +5266,9 @@
      "cot": [
       "i_purchase_order_detail_id"
      ],
+     "cot_nha_may": [
+      "purchase_order_detail_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2500,6 +5276,9 @@
      "con": "t_md_purchase_order_detail",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2509,6 +5288,9 @@
      "cot": [
       "i_purchase_order_id"
      ],
+     "cot_nha_may": [
+      "purchase_order_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2516,6 +5298,9 @@
      "con": "t_md_quotation_record",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2525,6 +5310,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2532,6 +5320,9 @@
      "con": "t_md_shift_info",
      "cot": [
       "i_work_form_id"
+     ],
+     "cot_nha_may": [
+      "work_form_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2541,6 +5332,9 @@
      "cot": [
       "model_id"
      ],
+     "cot_nha_may": [
+      "model_id_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2548,6 +5342,9 @@
      "con": "t_md_shipping_gi_plan",
      "cot": [
       "i_gi_plan_id"
+     ],
+     "cot_nha_may": [
+      "i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2557,6 +5354,9 @@
      "cot": [
       "i_purchase_order_detail_id"
      ],
+     "cot_nha_may": [
+      "i_purchase_order_detail_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2564,6 +5364,9 @@
      "con": "t_md_shipping_gi_plan_slip",
      "cot": [
       "i_gi_plan_id"
+     ],
+     "cot_nha_may": [
+      "gi_plan_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2573,6 +5376,9 @@
      "cot": [
       "i_equipment_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2580,6 +5386,9 @@
      "con": "t_md_simulation_detail_parameters",
      "cot": [
       "i_parameter_general_id"
+     ],
+     "cot_nha_may": [
+      "parameter_general_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2589,6 +5398,9 @@
      "cot": [
       "i_material_master_id"
      ],
+     "cot_nha_may": [
+      "i_material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2596,6 +5408,9 @@
      "con": "t_md_supplier_self_management",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "i_material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2605,6 +5420,9 @@
      "cot": [
       "i_line_id"
      ],
+     "cot_nha_may": [
+      "line_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2612,6 +5430,9 @@
      "con": "t_md_tact_time",
      "cot": [
       "i_material_master_id"
+     ],
+     "cot_nha_may": [
+      "material_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2621,6 +5442,9 @@
      "cot": [
       "i_tact_time_id"
      ],
+     "cot_nha_may": [
+      "i_tact_time_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2628,6 +5452,9 @@
      "con": "t_md_team",
      "cot": [
       "plant_id"
+     ],
+     "cot_nha_may": [
+      "plant_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2637,6 +5464,9 @@
      "cot": [
       "i_equipment_id_id"
      ],
+     "cot_nha_may": [
+      "i_equipment_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2644,6 +5474,9 @@
      "con": "t_md_tooling_amortization",
      "cot": [
       "material_id"
+     ],
+     "cot_nha_may": [
+      "material_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2653,6 +5486,9 @@
      "cot": [
       "material_id"
      ],
+     "cot_nha_may": [
+      "material_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2660,6 +5496,9 @@
      "con": "t_md_work_calendar",
      "cot": [
       "process_id"
+     ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2669,6 +5508,9 @@
      "cot": [
       "work_form_id"
      ],
+     "cot_nha_may": [
+      "work_form_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2676,6 +5518,9 @@
      "con": "t_md_work_calendar_detail_time",
      "cot": [
       "i_shift_info_id"
+     ],
+     "cot_nha_may": [
+      "shift_info_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2685,6 +5530,9 @@
      "cot": [
       "i_work_calendar_id"
      ],
+     "cot_nha_may": [
+      "work_calendar_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2692,6 +5540,9 @@
      "con": "t_md_work_calendar_summary",
      "cot": [
       "process_id"
+     ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
      ],
      "nguon": "fk"
     },
@@ -2701,6 +5552,9 @@
      "cot": [
       "process_id"
      ],
+     "cot_nha_may": [
+      "pr_i_factory_code"
+     ],
      "nguon": "fk"
     },
     {
@@ -2709,636 +5563,2848 @@
      "cot": [
       "i_stock_id"
      ],
+     "cot_nha_may": [
+      "stock_i_factory_code"
+     ],
      "nguon": "fk"
     }
    ],
    "file": "TMS_backup_2026-10-21_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
+     "cot": [
+      "i_assign_group_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_group_code",
+      "i_line_id",
+      "i_shift_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_type_code",
+      "line_i_factory_code",
+      "work_date"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 615
     },
     "t_md_bin": {
+     "cot": [
+      "i_bin_id",
+      "i_capa_litmit",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_zone_id",
+      "zone_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 169
     },
     "t_md_bom": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "child_factory_code",
+      "i_bom_id",
+      "i_bom_version",
+      "i_bom_version_parent",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_stand_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_version",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "parent_factory_code",
+      "supplier"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 697
     },
     "t_md_camera_area_layout": {
+     "cot": [
+      "attached_file_pks",
+      "i_camera_area_layout_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_layout_code",
+      "i_layout_name",
+      "i_list_points",
+      "i_refresh_time",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 6
     },
     "t_md_camera_point_mapping": {
+     "cot": [
+      "camera_i_factory_code",
+      "equipment_id_i_factory_code",
+      "i_camera_id",
+      "i_camera_point_mapping_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_position",
+      "i_preset_link",
+      "i_rtsp_link",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_workstation_id",
+      "workstation_i_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 39
     },
     "t_md_contribution_class": {
+     "cot": [
+      "i_code",
+      "i_contribution_class_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_contribution_rate": {
+     "cot": [
+      "i_code",
+      "i_contribution_class_factory_code",
+      "i_contribution_class_id",
+      "i_contribution_rate_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_rate",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_contribution_rate_detail": {
+     "cot": [
+      "i_contribution_rate_detail_id",
+      "i_contribution_rate_factory_code",
+      "i_contribution_rate_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_hr_department_factory_code",
+      "i_hr_department_id",
+      "i_rate",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_cpk_report_config": {
+     "cot": [
+      "cpk_report_config_id",
+      "d2",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "lower_r",
+      "quantity",
+      "upper_r",
+      "xbar"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 10
     },
     "t_md_cycle_time": {
+     "cot": [
+      "i_apply_end_date",
+      "i_apply_start_date",
+      "i_cycle_time_id",
+      "i_cycle_time_num",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "pr_i_factory_code",
+      "process_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 57
     },
     "t_md_daily_workforce_info": {
+     "cot": [
+      "i_daily_workforce_info_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_employee_info_code",
+      "i_employee_info_id",
+      "i_factory_code",
+      "i_hr_department_factory_code",
+      "i_hr_department_id",
+      "i_hr_employee_factory_code",
+      "i_hr_employee_id",
+      "i_job",
+      "i_line_code",
+      "i_line_id",
+      "i_process_id_factory_code",
+      "i_shift",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_date",
+      "i_workstation_factory_code",
+      "process_id",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 5917
     },
     "t_md_defect_cause_class": {
+     "cot": [
+      "defect_cause_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 7
     },
     "t_md_defect_cause_detail": {
+     "cot": [
+      "cause_class_id",
+      "cause_detail_id",
+      "cause_factory_code",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 56
     },
     "t_md_defect_symptom_class": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_symptom_class_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 57
     },
     "t_md_defect_symptom_detail": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_symptom_detail_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order",
+      "symptom_class_factory_code",
+      "symptom_class_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 378
     },
     "t_md_detail_time": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_detail_time_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "shift_info_factory_code",
+      "start_time"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 38
     },
     "t_md_document_master_data": {
+     "cot": [
+      "i_approval_submit",
+      "i_code",
+      "i_date",
+      "i_department_code",
+      "i_department_id",
+      "i_description",
+      "i_document_master_data_id",
+      "i_document_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_project_document_sequence",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 29
     },
     "t_md_document_version": {
+     "cot": [
+      "approval_factory_code",
+      "attached_file_pks",
+      "document_code",
+      "document_content",
+      "document_description",
+      "document_name",
+      "document_revision",
+      "document_version",
+      "i_approval_id",
+      "i_approval_status",
+      "i_date",
+      "i_document_master_data_code",
+      "i_document_master_data_id",
+      "i_document_no",
+      "i_document_version_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_code",
+      "i_material_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 9
     },
     "t_md_ecn_document_changes": {
+     "cot": [
+      "department_i_factory_code",
+      "department_id",
+      "ecn_i_factory_code",
+      "ecn_id",
+      "i_document_update",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_document_changes_id",
+      "i_effective_date",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_new_version",
+      "i_old_version",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecn_ecr_change_list": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "content_info",
+      "hr_department_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ec_date",
+      "i_ec_site",
+      "i_ec_type",
+      "i_ecn_ecr_change_list",
+      "i_ecn_no",
+      "i_ecr_no",
+      "i_effective_date",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_hr_department_id",
+      "i_partner_code_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_pks",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 3
     },
     "t_md_ecn_equipment_changes": {
+     "cot": [
+      "department_i_factory_code",
+      "department_id",
+      "ecn_i_factory_code",
+      "ecn_id",
+      "equipment_factory_code",
+      "equipment_id",
+      "i_cost",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_equipment_changes_id",
+      "i_factory_code",
+      "i_finish_date",
+      "i_remake",
+      "i_state",
+      "i_type_of_changes_euipment",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecn_inventory_info": {
+     "cot": [
+      "ecn_i_factory_code",
+      "ecn_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecn_inventory_info_id",
+      "i_expected_stock_out_date",
+      "i_factory_code",
+      "i_handling",
+      "i_inventory_status",
+      "i_material_master_id",
+      "i_quantity",
+      "i_requester_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "requester_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_ecr": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "bom_factory_code",
+      "bom_id",
+      "child_factory_code",
+      "i_action",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ec_no",
+      "i_ec_type",
+      "i_ec_version",
+      "i_ec_version_parent",
+      "i_ecr_id",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_stand_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_valid_to",
+      "i_version",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "parent_factory_code",
+      "reflect",
+      "supplier"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1538
     },
     "t_md_employee_info": {
+     "cot": [
+      "employee_info_id",
+      "employee_name",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_employee_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_notice": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "department_i_factory_code",
+      "department_id",
+      "engineering_change_request_i_factory_code",
+      "i_after_change",
+      "i_approval_status",
+      "i_before_change",
+      "i_changed_purpose",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecr_number",
+      "i_effective_date",
+      "i_engineering_change_notice_id",
+      "i_engineering_change_request_id",
+      "i_expiry_date",
+      "i_factory_code",
+      "i_issued_date",
+      "i_material_master_id",
+      "i_partner_code_id",
+      "i_state",
+      "i_type_of_change",
+      "i_type_of_customer",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_request": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "department_i_factory_code",
+      "department_id",
+      "i_after_change",
+      "i_appearance_evaluation",
+      "i_before_change",
+      "i_change_type",
+      "i_changed_purpose",
+      "i_dimension_evaluation",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_ecr_number",
+      "i_engineering_change_request_id",
+      "i_factory_code",
+      "i_function_evaluation",
+      "i_material_master_id",
+      "i_other",
+      "i_other_evaluation",
+      "i_partner_code_id",
+      "i_ppap_level",
+      "i_request_date",
+      "i_requester_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_master_i_factory_code",
+      "partner_code_factory_code",
+      "requester_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_engineering_change_request_item": {
+     "cot": [
+      "ecr_i_factory_code",
+      "ecr_id",
+      "group_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "item_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_environment_parameters": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_environment_parameters_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 2
     },
     "t_md_environment_parameters_detail": {
+     "cot": [
+      "environment_parameters_class_factory_code",
+      "environment_parameters_class_id",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_environment_parameters_detail_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "name",
+      "sort_order"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3
     },
     "t_md_equipment_bom": {
+     "cot": [
+      "code_i_factory_code",
+      "general_code",
+      "group_i_factory_code",
+      "i_change_cycle",
+      "i_change_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_bom_id",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_required_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_equipment_code": {
+     "cot": [
+      "attached_file_pks",
+      "group_i_factory_code",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_group_id",
+      "i_equipment_spec",
+      "i_equipment_type",
+      "i_factory_code",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_unit",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "maker_code_id",
+      "maker_factory_code",
+      "unit_i_factory_code",
+      "vendor_code_id",
+      "vendor_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 285
     },
     "t_md_equipment_group": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_group_id",
+      "i_factory_code",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 59
     },
     "t_md_equipment_id": {
+     "cot": [
+      "attached_file_pks",
+      "code_i_factory_code",
+      "group_i_factory_code",
+      "i_cavity",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_asset",
+      "i_equipment_code_id",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_equipment_line_id",
+      "i_equipment_model",
+      "i_equipment_part_id",
+      "i_equipment_plant_id",
+      "i_equipment_process_id",
+      "i_equipment_seq_by_equip",
+      "i_equipment_seq_by_line",
+      "i_equipment_serial",
+      "i_equipment_spec",
+      "i_equipment_status",
+      "i_equipment_team_id",
+      "i_equipment_workstation_id",
+      "i_factory_code",
+      "i_loss_mngt",
+      "i_mch_mngt",
+      "i_name",
+      "i_remark",
+      "i_rfid_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "part_i_factory_code",
+      "plant_i_factory_code",
+      "process_i_factory_code",
+      "team_i_factory_code",
+      "workstation_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 223
     },
     "t_md_equipment_location": {
+     "cot": [
+      "equipment_id_factory_code",
+      "equipment_target_id_factory_code",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id",
+      "i_equipment_location_id",
+      "i_equipment_target_id",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "work_station_factory_code",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_exchange_rate": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_amount_convert",
+      "i_apply_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_id",
+      "i_factory_code",
+      "i_from_currency",
+      "i_state",
+      "i_status",
+      "i_to_currency",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 7
     },
     "t_md_factory": {
+     "cot": [
+      "factory_id",
+      "i_address",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_email",
+      "i_factory_code",
+      "i_fax",
+      "i_full_name",
+      "i_name",
+      "i_phone",
+      "i_rank",
+      "i_state",
+      "i_tax_address",
+      "i_tax_code",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 4
     },
     "t_md_factory_configuration": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_factory_configuration_id",
+      "i_name",
+      "i_remark",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_value",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 65
     },
     "t_md_factory_defect_cause_class": {
+     "cot": [
+      "cause_detail_factory_code",
+      "defect_cause_id",
+      "factory_defect_cause_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "process_factory_code",
+      "process_id",
+      "process_type_code",
+      "product_group",
+      "rank"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_factory_defect_symptom": {
+     "cot": [
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "factory_process_i_factory_code",
+      "factory_process_id",
+      "factory_symptom_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "level",
+      "process_type_code",
+      "product_group",
+      "rank"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 106
     },
     "t_md_factory_environment_parameters": {
+     "cot": [
+      "code_i_factory_code",
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "factory_environment_parameters_id",
+      "fixed_number",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "level",
+      "lower_value",
+      "standard_value",
+      "uom_i_factory_code",
+      "upper_value"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 7
     },
     "t_md_factory_inspection_item": {
+     "cot": [
+      "attached_file_pks",
+      "factory_inspection_id",
+      "factory_inspection_item",
+      "fixed_number",
+      "frequency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_factory_code",
+      "i_equipment_id",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_spec_description",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_type",
+      "inspection_item_id",
+      "line_factory_code",
+      "line_id",
+      "lower_value",
+      "mandatory",
+      "material_master_i_factory_code",
+      "measurement_equipment",
+      "process_factory_code",
+      "process_id",
+      "product_group",
+      "sample_size",
+      "special_check",
+      "standard_value",
+      "uom_i_factory_code",
+      "upper_value"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 5463
     },
     "t_md_factory_maintenance_item": {
+     "cot": [
+      "code_i_factory_code",
+      "detail_spec",
+      "factory_detail_i_factory_code",
+      "factory_detail_id",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_factory_maintenance_item_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "sort_order"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 563
     },
     "t_md_flatting_bom": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "child_factory_code",
+      "i_bom_id",
+      "i_bom_version",
+      "i_bom_version_parent",
+      "i_cal_type",
+      "i_dev_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_loss",
+      "i_remark",
+      "i_revision_drawing",
+      "i_scrap_qty",
+      "i_state",
+      "i_state_parent",
+      "i_status",
+      "i_test_qty",
+      "i_test_qty_parent",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_valid_from",
+      "i_version",
+      "level",
+      "material_child_code_id",
+      "material_parent_code_id",
+      "material_top_model_code_id",
+      "parent_factory_code",
+      "supplier",
+      "top_model_factory_code",
+      "total_qty"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 994
     },
     "t_md_good_issue_plan": {
+     "cot": [
+      "actual_qty",
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gi_no",
+      "gi_status",
+      "gi_type",
+      "html_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "order_no",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "teco",
+      "teco_remark"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 27750
     },
     "t_md_good_receipt_plan": {
+     "cot": [
+      "actual_qty",
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gr_no",
+      "gr_status",
+      "gr_type",
+      "html_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "order_no",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "teco",
+      "teco_remark"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 7806
     },
     "t_md_good_receipt_slip_no": {
+     "cot": [
+      "good_receipt_plan_factory_code",
+      "i_actual_gr_qty",
+      "i_date",
+      "i_document_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_good_receipt_plan_id",
+      "i_good_receipt_slip_no_id",
+      "i_line_id",
+      "i_material_id",
+      "i_partner_code_id_id",
+      "i_plan_gr_qty",
+      "i_reason",
+      "i_slip_no",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_id_factory_code",
+      "material_id_factory_code",
+      "partner_code_id_factory_code",
+      "stock_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1912
     },
     "t_md_gr_planning": {
+     "cot": [
+      "app_status",
+      "approval_factory_code",
+      "approval_id",
+      "gr_status",
+      "gr_type",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_gr_planning_id",
+      "i_plan_id_line_no",
+      "i_purchase_gr_plan_factory_code",
+      "i_purchase_gr_plan_id",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "i_receipt_date",
+      "i_receipt_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "plan_date",
+      "plan_id",
+      "plan_qty",
+      "remark",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 3037
     },
     "t_md_group": {
+     "cot": [
+      "group_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "team_i_factory_code",
+      "team_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8
     },
     "t_md_inspection_item_class": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "inspection_item_id",
+      "inspection_type"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 649
     },
     "t_md_inspection_item_detail": {
+     "cot": [
+      "class_factory_code",
+      "class_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "inspection_item_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 6577
     },
     "t_md_line": {
+     "cot": [
+      "fmb_yn",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_id",
+      "part_i_factory_code",
+      "part_id",
+      "process_type",
+      "prod_group",
+      "stock_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 47
     },
     "t_md_loss_master": {
+     "cot": [
+      "classification",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "loss_cls",
+      "loss_item",
+      "loss_master_id",
+      "loss_type"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 51
     },
     "t_md_maintenance_gi": {
+     "cot": [
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_date",
+      "i_gi_no",
+      "i_issued_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gi_id",
+      "i_maintenance_stock_factory_code",
+      "i_maintenance_stock_id",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_pm_result_factory_code",
+      "i_pm_result_id",
+      "i_pm_schedule_factory_code",
+      "i_pm_schedule_id",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 33
     },
     "t_md_maintenance_gr": {
+     "cot": [
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gr_amount",
+      "i_gr_date",
+      "i_grtype",
+      "i_lot_no",
+      "i_maintenance_gr_no",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_md_maintenance_gr_id",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_purchase_order_factory_code",
+      "i_purchase_order_id",
+      "i_qty",
+      "i_state",
+      "i_unit_amount",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 56
     },
     "t_md_maintenance_items_class": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_maintenance_items_class_id",
+      "i_name",
+      "i_sort_order",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 28
     },
     "t_md_maintenance_items_detail": {
+     "cot": [
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_maintenance_items_class_factory_code",
+      "i_maintenance_items_class_id",
+      "i_maintenance_items_detail_id",
+      "i_name",
+      "i_sort_order",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 237
     },
     "t_md_maintenance_request": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "attached_file_pks",
+      "i_app_status",
+      "i_close_reason",
+      "i_content",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_evaluate_remark",
+      "i_evaluate_value",
+      "i_factory_code",
+      "i_maintenance_request_id",
+      "i_pm_request_id",
+      "i_pmtype",
+      "i_priority",
+      "i_request_comp_date",
+      "i_request_date",
+      "i_request_status",
+      "i_state",
+      "i_user_factory_code",
+      "i_user_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 11
     },
     "t_md_maintenance_request_equipment": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_app_status",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_id_factory_code",
+      "i_equipment_id_id",
+      "i_evaluate_remark",
+      "i_evaluate_value",
+      "i_factory_code",
+      "i_maintenance_request_equipment_id",
+      "i_maintenance_request_factory_code",
+      "i_maintenance_request_id",
+      "i_request_status",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 13
     },
     "t_md_maintenance_stock": {
+     "cot": [
+      "i_amount",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_factory_code",
+      "i_exchange_rate_id",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gi_qty",
+      "i_gr_date",
+      "i_gr_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gr_factory_code",
+      "i_maintenance_gr_id",
+      "i_maintenance_stock_id",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_nat_amount",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_stock_qty",
+      "i_unit_price",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 56
     },
     "t_md_maintenance_stock_daily_closing": {
+     "cot": [
+      "i_amount",
+      "i_bin_factory_code",
+      "i_bin_id",
+      "i_closing_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate_factory_code",
+      "i_exchange_rate_id",
+      "i_expired_date",
+      "i_factory_code",
+      "i_gi_qty",
+      "i_gr_date",
+      "i_gr_qty",
+      "i_label_id",
+      "i_label_id_factory_code",
+      "i_loss_qty",
+      "i_lot_no",
+      "i_maintenance_gr_factory_code",
+      "i_maintenance_gr_id",
+      "i_maintenance_stock_id",
+      "i_manufacturing_date",
+      "i_material_factory_code",
+      "i_material_id",
+      "i_nat_amount",
+      "i_partner_code_factory_code",
+      "i_partner_code_id",
+      "i_po_no",
+      "i_return_qty",
+      "i_scrap_qty",
+      "i_state",
+      "i_stock_qty",
+      "i_unit_price",
+      "i_used_qty",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_material_group": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_group_id",
+      "i_name",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 40
     },
     "t_md_material_master": {
+     "cot": [
+      "attached_file_pks",
+      "convert_i_factory_code",
+      "i_account_code",
+      "i_additional_code",
+      "i_change_cycle",
+      "i_code",
+      "i_convert_purchase_unit",
+      "i_convert_rate",
+      "i_convert_unit",
+      "i_description",
+      "i_detail_proc",
+      "i_dom_exp",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expire_day",
+      "i_factory_code",
+      "i_gi_unit",
+      "i_main_unit",
+      "i_material_group_id",
+      "i_material_id",
+      "i_material_master_id",
+      "i_material_spec",
+      "i_material_type",
+      "i_max_capa_stock",
+      "i_model_code",
+      "i_moq",
+      "i_mrp_controller",
+      "i_mrp_type",
+      "i_name",
+      "i_packing_size",
+      "i_price_control",
+      "i_prod_type",
+      "i_product_group",
+      "i_product_type",
+      "i_purchase_unit",
+      "i_purchase_unit_factory_code",
+      "i_purchaser",
+      "i_qc_size",
+      "i_qc_status",
+      "i_rank",
+      "i_remark",
+      "i_safety_stock",
+      "i_spare_part_type",
+      "i_state",
+      "i_status",
+      "i_stock_id",
+      "i_tax_rate_factory_code",
+      "i_tax_rate_id",
+      "i_transit_time",
+      "i_unit_id_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "main_i_factory_code",
+      "mg_i_factory_code",
+      "mrp_i_factory_code",
+      "stock_i_factory_code",
+      "unit_i_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 5261
     },
     "t_md_mold_model_mapping": {
+     "cot": [
+      "code_i_factory_code",
+      "group_i_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_code_id",
+      "i_equipment_factory_code",
+      "i_equipment_group_id",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_model1_id",
+      "i_model2_id",
+      "i_mold_model_mapping_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "mapping_type",
+      "model1_factory_code",
+      "model2_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_mrp_controller": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_mrp_id",
+      "i_name",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 12
     },
     "t_md_part": {
+     "cot": [
+      "group_i_factory_code",
+      "group_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "part_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 19
     },
     "t_md_period_closing": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_item",
+      "i_period_closing_item_id",
+      "i_rank",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 4
     },
     "t_md_plant": {
+     "cot": [
+      "factory_i_factory_code",
+      "factory_id",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "plant_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 6
     },
     "t_md_process": {
+     "cot": [
+      "barcode_yn",
+      "description",
+      "final_yn",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_yn",
+      "line_i_factory_code",
+      "line_id",
+      "name",
+      "process_id",
+      "prod_plan",
+      "tack_time_yn"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 263
     },
     "t_md_production_gi_plan": {
+     "cot": [
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_prod_order_id",
+      "line_factory_code",
+      "line_id",
+      "prod_order_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 23525
     },
     "t_md_production_gi_plan_slip": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_prod_order_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "print_date",
+      "prod_order_factory_code",
+      "sheet_no",
+      "user_factory_code",
+      "user_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3645
     },
     "t_md_production_gr_plan": {
+     "cot": [
+      "i_factory_code",
+      "i_gr_plan_id",
+      "line_factory_code",
+      "line_id",
+      "prod_order_factory_code",
+      "prod_order_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 3888
     },
     "t_md_production_order": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "html_content",
+      "i_actual_end_time",
+      "i_actual_qty",
+      "i_actual_start_time",
+      "i_apr_status",
+      "i_bal_qty",
+      "i_defect_qty",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_manpower",
+      "i_operatioin",
+      "i_plan_date",
+      "i_plan_end_time",
+      "i_plan_id",
+      "i_plan_qty",
+      "i_plan_start_time",
+      "i_po_type",
+      "i_process",
+      "i_prod_order_id",
+      "i_prod_order_no",
+      "i_prod_order_operation_status_factory_code",
+      "i_prod_order_operation_status_id",
+      "i_prod_status",
+      "i_shipping_forecast_factory_code",
+      "i_shipping_forecast_id",
+      "i_state",
+      "i_tact_time",
+      "i_target_qty",
+      "i_teco",
+      "i_teco_remark",
+      "i_top_po",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_factory_code",
+      "line_id",
+      "model_id",
+      "model_id_factory_code",
+      "plant_factory_code",
+      "plant_id",
+      "remark",
+      "top_model_id",
+      "top_model_id_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 3440
     },
     "t_md_purchase_gr_plan": {
+     "cot": [
+      "i_currency",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_gr_plan_id",
+      "i_gr_planning_factory_code",
+      "i_gr_planning_id",
+      "i_nat_currency",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "pur_order_no",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 3863
     },
     "t_md_purchase_order": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "html_content",
+      "i_apr_status",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_edi_status",
+      "i_factory_code",
+      "i_incoterm",
+      "i_payment",
+      "i_purchase_order_class",
+      "i_purchase_order_date",
+      "i_purchase_order_id",
+      "i_purchase_order_no",
+      "i_purchase_order_status",
+      "i_purchase_order_type",
+      "i_purchaser_id",
+      "i_request_delivery_date",
+      "i_requester_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_vendor_id",
+      "i_version",
+      "purchaser_factory_code",
+      "requester_factory_code",
+      "vendor_factory_code"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 1156
     },
     "t_md_purchase_order_convert": {
+     "cot": [
+      "i_bom_version",
+      "i_convert_unit_qty",
+      "i_currency",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_nat_currency",
+      "i_national_amount",
+      "i_number",
+      "i_payment",
+      "i_purchase_order_class",
+      "i_purchase_order_convert_id",
+      "i_purchase_order_date",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_type",
+      "i_purchaser_id",
+      "i_qty_by_purchase_unit",
+      "i_quantity",
+      "i_remark",
+      "i_request_amount",
+      "i_request_delivery_date",
+      "i_requester_id",
+      "i_state",
+      "i_tax_amount",
+      "i_tax_rate_id",
+      "i_total",
+      "i_unit_price",
+      "i_uom",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_vendor_id",
+      "i_version",
+      "material_factory_code",
+      "purchase_order_detail_factory_code",
+      "purchaser_factory_code",
+      "requester_factory_code",
+      "tax_rate_factory_code",
+      "vendor_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 7646
     },
     "t_md_purchase_order_detail": {
+     "cot": [
+      "i_convert_unit_qty",
+      "i_currency",
+      "i_department_factory_code",
+      "i_department_id",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_material_master_id",
+      "i_nat_currency",
+      "i_national_amount",
+      "i_number",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_id",
+      "i_qty_by_purchase_unit",
+      "i_quantity",
+      "i_remark",
+      "i_request_amount",
+      "i_requester_id",
+      "i_state",
+      "i_tax_amount",
+      "i_tax_rate_id",
+      "i_total",
+      "i_unit_price",
+      "i_uom",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "purchase_order_factory_code",
+      "requester_factory_code",
+      "tax_rate_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 2794
     },
     "t_md_quotation_record": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_apply_start_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_min_order_qty",
+      "i_partner_code_id",
+      "i_price_or_unit",
+      "i_quotation_record_id",
+      "i_quotation_type",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1233
     },
     "t_md_sales_price": {
+     "cot": [
+      "approval_factory_code",
+      "approval_id",
+      "i_apply_start_date",
+      "i_currency",
+      "i_distribution_channel",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_incoterm",
+      "i_material_master_id",
+      "i_partner_code_id",
+      "i_price_or_unit",
+      "i_sales_area",
+      "i_sales_order_type",
+      "i_sales_price_id",
+      "i_state",
+      "i_status",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 5
     },
     "t_md_shift_info": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_id",
+      "start_time",
+      "work_form_factory_code"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 27
     },
     "t_md_shipping_data_input": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_period",
+      "i_period_type",
+      "i_shipping_data_input_id",
+      "i_shipping_qty",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "model_id",
+      "model_id_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 53
     },
     "t_md_shipping_gi_plan": {
+     "cot": [
+      "biz_object_type",
+      "currency",
+      "exchangerate",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_purchase_order_detail_factory_code",
+      "i_purchase_order_detail_id",
+      "i_purchase_order_id",
+      "i_shipping_forecast_id",
+      "i_unit_price",
+      "purchase_order_factory_code",
+      "shipping_forecast_factory_code",
+      "so_no",
+      "supplier_factory_code",
+      "supplier_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 4225
     },
     "t_md_shipping_gi_plan_slip": {
+     "cot": [
+      "container_no",
+      "etd_date",
+      "gi_plan_factory_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_gi_plan_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "id",
+      "invoice_no",
+      "pallet",
+      "remark",
+      "seal_no",
+      "shipping_no",
+      "user_factory_code",
+      "user_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 3236
     },
     "t_md_simulation_detail_parameters": {
+     "cot": [
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_equipment_line_id",
+      "i_factory_code",
+      "i_parameter_general_id",
+      "i_parameter_value",
+      "i_simulation_detail_parameters_id",
+      "i_simulation_object",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "parameter_general_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_simulation_general_parameters": {
+     "cot": [
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_parameter_key",
+      "i_parameter_value",
+      "i_simulation_general_parameters_id",
+      "i_simulation_object",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_value_type",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 4
     },
     "t_md_stock": {
+     "cot": [
+      "i_aging_day",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_over_aging_day",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_stock_id",
+      "i_stock_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_warehouse_type",
+      "layout"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 27
     },
     "t_md_supplier": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_supplier_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": false,
      "kho": true,
      "le": true,
      "so_dong": 0
     },
     "t_md_supplier_claim_cost": {
+     "cot": [
+      "attached_file_pks",
+      "i_amount",
+      "i_claim_date",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_exchange_rate",
+      "i_factory_code",
+      "i_incident_no",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_national_total_claim_cost",
+      "i_ng_qty",
+      "i_partner_code_id",
+      "i_sorted_reworked_cost_per_hour",
+      "i_sorted_reworked_timeperpart_hour",
+      "i_sortedreworked_quantity_pcs",
+      "i_state",
+      "i_status",
+      "i_supplier_claim_cost",
+      "i_total_claim_cost",
+      "i_total_sorted_reworked_cost",
+      "i_total_sorted_reworked_time_hour",
+      "i_unit_price",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 1
     },
     "t_md_supplier_quality_certificate": {
+     "cot": [
+      "attached_file_pks",
+      "i_address",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_expired_date",
+      "i_factory_code",
+      "i_iso_certificate",
+      "i_partner_code_id",
+      "i_phone_number",
+      "i_scope",
+      "i_state",
+      "i_supplier_quality_certificate",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "partner_code_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 1
     },
     "t_md_supplier_self_management": {
+     "cot": [
+      "closing_qty",
+      "current_qty",
+      "gap_qty",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_material_factory_code",
+      "i_material_master_id",
+      "i_state",
+      "i_supplier_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "input_qty",
+      "loss_qty",
+      "month",
+      "month_start_qty",
+      "ng_test_qty",
+      "prod_qty",
+      "rd_qty",
+      "shipping_qty",
+      "supplier_factory_code",
+      "supplier_self_id",
+      "used_qty_by_bom"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_tact_time": {
+     "cot": [
+      "i_apply_end_date",
+      "i_apply_start_date",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_line_id",
+      "i_material_master_id",
+      "i_state",
+      "i_tact_time",
+      "i_tact_time_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "line_i_factory_code",
+      "material_i_factory_code",
+      "shift"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 301
     },
     "t_md_tact_time_variant": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_tact_time_factory_code",
+      "i_tact_time_id",
+      "i_tact_time_variant_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_variant",
+      "i_variant_tact_time",
+      "i_variant_value",
+      "i_version"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 53
     },
     "t_md_team": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "plant_i_factory_code",
+      "plant_id",
+      "team_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 8
     },
     "t_md_time_period": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date",
+      "i_factory_code",
+      "i_month",
+      "i_rank",
+      "i_start_date",
+      "i_state",
+      "i_time_period_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_week",
+      "i_year"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 608
     },
     "t_md_tooling_amortization": {
+     "cot": [
+      "i_amortization_type",
+      "i_currency",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date",
+      "i_equipment_factory_code",
+      "i_equipment_id_id",
+      "i_factory_code",
+      "i_partner_code_id",
+      "i_partner_factory_code",
+      "i_start_date",
+      "i_state",
+      "i_tooling_cost",
+      "i_tooling_quantity",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "material_factory_code",
+      "material_id",
+      "t_md_tooling_amortization_id"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 0
     },
     "t_md_unit_id": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_fp",
+      "i_name",
+      "i_state",
+      "i_sum",
+      "i_unit_id_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 31
     },
     "t_md_uom": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_global_standard_code",
+      "i_name",
+      "i_state",
+      "i_uom_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version"
+     ],
      "goc": true,
      "kho": true,
      "le": false,
      "so_dong": 113
     },
     "t_md_variable_registration": {
+     "cot": [
+      "data_type",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_variable_registration_id",
+      "i_version",
+      "length",
+      "material_factory_code",
+      "material_id",
+      "pre_print",
+      "sequence",
+      "value",
+      "variable_description"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 50
     },
     "t_md_work_calendar": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_id",
+      "pr_i_factory_code",
+      "process_id",
+      "work_date",
+      "work_form_factory_code",
+      "work_form_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 30452
     },
     "t_md_work_calendar_detail_time": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_shift_info_id",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_detail_time_id",
+      "shift_info_factory_code",
+      "start_time"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 195330
     },
     "t_md_work_calendar_shift_info": {
+     "cot": [
+      "end_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_id",
+      "i_work_calendar_shift_info_id",
+      "start_time",
+      "work_calendar_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
      "so_dong": 31416
     },
     "t_md_work_calendar_summary": {
+     "cot": [
+      "end_time",
+      "endresttime",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_date_time",
+      "i_end_rest_date_time",
+      "i_end_shift_date_time",
+      "i_factory_code",
+      "i_group_code",
+      "i_shift_code",
+      "i_start_date_time",
+      "i_start_rest_date_time",
+      "i_start_shift_date_time",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_calendar_summary_id",
+      "over_time",
+      "over_type_type",
+      "pr_i_factory_code",
+      "process_id",
+      "rest_time",
+      "start_time",
+      "startresttime",
+      "work_date",
+      "work_time"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 80815
     },
     "t_md_work_form": {
+     "cot": [
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_id",
+      "work_form_name",
+      "work_form_no"
+     ],
      "goc": true,
      "kho": false,
      "le": false,
      "so_dong": 32
     },
     "t_md_work_form_summary": {
+     "cot": [
+      "end_rest_time",
+      "finish_time",
+      "i_code",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_end_rest_date_time",
+      "i_factory_code",
+      "i_finnish_date_time",
+      "i_start_date_time",
+      "i_start_rest_date_time",
+      "i_state",
+      "i_type",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_work_form_summary_id",
+      "over_time",
+      "over_time_type",
+      "rest_time",
+      "start_rest_time",
+      "start_time",
+      "work_form_name",
+      "work_form_no",
+      "working_time"
+     ],
      "goc": false,
      "kho": false,
      "le": true,
      "so_dong": 71
     },
     "t_md_work_station": {
+     "cot": [
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_rank",
+      "i_state",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "loss_calculation",
+      "pr_i_factory_code",
+      "process_id",
+      "reflect",
+      "workstation_id"
+     ],
      "goc": false,
      "kho": true,
      "le": false,
      "so_dong": 255
     },
     "t_md_zone": {
+     "cot": [
+      "i_capa_litmit",
+      "i_code",
+      "i_description",
+      "i_dte_log_i",
+      "i_dte_log_u",
+      "i_factory_code",
+      "i_name",
+      "i_person_in_charge",
+      "i_rank",
+      "i_remark",
+      "i_state",
+      "i_stock_id",
+      "i_usr_log_i",
+      "i_usr_log_u",
+      "i_version",
+      "i_zone_id",
+      "stock_i_factory_code"
+     ],
      "goc": false,
      "kho": false,
      "le": false,
@@ -3367,7 +8433,7 @@
      "t_common_code(i_code)"
     ],
     "t_md_document_master_data": [
-     "department(i_department_id,i_department_code)"
+     "department(i_department_id)"
     ],
     "t_md_document_version": [
      "document_request(i_approval_id)",
@@ -3657,5 +8723,5 @@
    "tu_tro": {}
   }
  },
- "phien_ban": 1
+ "phien_ban": 2
 }

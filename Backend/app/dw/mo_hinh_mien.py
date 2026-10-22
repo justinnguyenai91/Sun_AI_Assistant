@@ -30,13 +30,29 @@ def nap_a(duong_a=None):
 
 
 def _loai_a(a):
-    """{nha_may: {loai (bo t_md_)}} va {nha_may: {(cha, con): [cot]}}."""
+    """{nha_may: {loai (bo t_md_): [cot] | None}} va {nha_may: {(cha, con): canh A}}. Cot None = A khong giu (ban
+    quet_luoc_do truoc MHM-P2a)."""
     loai, canh = {}, {}
     for nm, d in a["nha_may"].items():
-        loai[nm] = {t[len(TIEN_TO):] for t in d["loai_cap"] if t.startswith(TIEN_TO)}
-        canh[nm] = {(e["cha"][len(TIEN_TO):], e["con"][len(TIEN_TO):]): e["cot"] for e in d["canh"]
+        loai[nm] = {t[len(TIEN_TO):]: v.get("cot") for t, v in d["loai_cap"].items() if t.startswith(TIEN_TO)}
+        canh[nm] = {(e["cha"][len(TIEN_TO):], e["con"][len(TIEN_TO):]): e for e in d["canh"]
                     if e["cha"].startswith(TIEN_TO) and e["con"].startswith(TIEN_TO)}
     return loai, canh
+
+
+def _cot_canh_a(canh, cha, con, truong):
+    """Cot `truong` ('cot' khoa fk | 'cot_nha_may' cua cha) cua canh cha -> con trong A: phai la MOT cot va giong nhau
+    o moi nha may (KG_TREE mot ban cho ca hai). -> (cot, loi | None)."""
+    theo_nm = {nm: canh[nm][(cha, con)].get(truong) for nm in sorted(canh)}
+    thieu = [nm for nm, v in theo_nm.items() if v is None]
+    if thieu:
+        return None, ("canh %s -> %s: A (%s) khong giu %s — sinh lai A bang python -m app.dw.quet_luoc_do --json"
+                      % (cha, con, ", ".join(thieu), truong))
+    ds = list(theo_nm.values())
+    if len(ds[0]) != 1 or any(v != ds[0] for v in ds):
+        return None, ("canh %s -> %s: %s trong A khong duy nhat / khac giua nha may: %s"
+                      % (cha, con, truong, ", ".join("%s %r" % kv for kv in theo_nm.items())))
+    return ds[0][0], None
 
 
 def _can(b, khoa, kieu):
@@ -117,24 +133,37 @@ def nap_b(duong_b=None, duong_a=None):
         canh_ok(e.get("cha"), e.get("con"), "kg.cay_to_chuc")
         if (e.get("cha"), e.get("con")) not in chua:
             loi.append("kg.cay_to_chuc: %s -> %s khong phai canh 'chua' trong vai_tro_canh" % (e.get("cha"), e.get("con")))
-        if not e.get("cot_nha_may_cha"):
-            loi.append("kg.cay_to_chuc: %s -> %s thieu cot_nha_may_cha" % (e.get("cha"), e.get("con")))
+        # MHM-P2a: cot ma nha may cua cha la luoc do -> chi lay tu A; B khai lai la hai nguon cho mot su that
+        if "cot_nha_may_cha" in e:
+            loi.append("kg.cay_to_chuc: %s -> %s khai tay cot_nha_may_cha — bo di, cot nay lay tu A (canh.cot_nha_may)"
+                       % (e.get("cha"), e.get("con")))
     for k, v in _can(kg, "la_cuoi", dict).items():
         loai_ok(k, "kg.la_cuoi")
         for x in ([v.get("tu_cap_cha")] if v.get("tu_cap_cha") else []) + list(v.get("va_khong_co") or []):
             loai_ok(x, "kg.la_cuoi.%s" % k)
+        if v.get("cot") is not None:
+            for nm, tap in loai.items():
+                if k not in tap:
+                    continue
+                if tap[k] is None:
+                    loi.append("kg.la_cuoi.%s: A (%s) khong giu cot cua loai %s — sinh lai A" % (k, nm, k))
+                elif v["cot"] not in tap[k]:
+                    loi.append("kg.la_cuoi.%s: cot %r khong co trong A (%s)" % (k, v["cot"], nm))
     if set(_can(kg, "loai_tram", dict)) != {"may", "nguoi", "khong"}:
         loi.append("kg.loai_tram phai co dung may / nguoi / khong")
+    if not loi:
+        # Cot fk (cot cha trong bang con) va cot ma nha may cua cha: tu A, MOT cot, giong nhau o moi nha may
+        b["_cot_fk"], b["_cot_nha_may_cha"] = {}, {}
+        for e in cay:
+            k = (e["cha"], e["con"])
+            for truong, dich in (("cot", "_cot_fk"), ("cot_nha_may", "_cot_nha_may_cha")):
+                cot, l = _cot_canh_a(canh, e["cha"], e["con"], truong)
+                if l:
+                    loi.append("kg.cay_to_chuc: " + l)
+                else:
+                    b[dich][k] = cot
     if loi:
         raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A:\n  " + "\n  ".join(loi))
-    # A cua moi nha may: khoa fk cua canh chua phai la MOT cot (de dung lam cot cha trong KG_TREE)
-    b["_cot_fk"] = {}
-    for e in cay:
-        cot = canh[sorted(canh)[0]][(e["cha"], e["con"])]
-        if len(cot) != 1 or any(canh[nm][(e["cha"], e["con"])] != cot for nm in canh):
-            raise MoHinhMienLoi("canh %s -> %s: cot fk khong duy nhat / khac giua nha may: %r"
-                                % (e["cha"], e["con"], [canh[nm][(e["cha"], e["con"])] for nm in sorted(canh)]))
-        b["_cot_fk"][(e["cha"], e["con"])] = cot[0]
     return b
 
 
@@ -144,8 +173,8 @@ def ten_kg(b, loai):
 
 def sinh_kg_tree(b, node_source):
     """KG_TREE = (loai con, bang con, cot id con, cot fk cha trong con, cot nha may cha, loai cha, bang cha, cot id cha).
-    Loai/bang/cot id lay tu `node_source` (build_core.KG_NODE_SOURCE: 1 cho khai id cua moi nut); cot fk lay tu A;
-    cot ma nha may cua cha lay tu B (A khong giu)."""
+    Loai/bang/cot id lay tu `node_source` (build_core.KG_NODE_SOURCE: 1 cho khai id cua moi nut); cot fk va cot ma nha
+    may cua cha lay tu A (MHM-P2a; B chi chon canh nao vao cay)."""
     ns = {x[0]: x for x in node_source}
     kq = []
     for e in b["kg"]["cay_to_chuc"]:
@@ -154,7 +183,8 @@ def sinh_kg_tree(b, node_source):
             if t not in ns:
                 raise MoHinhMienLoi("loai KG %r khong co trong KG_NODE_SOURCE" % t)
         bang = lambda t: ns[t][1].split(".", 1)[-1]  # noqa: E731
-        kq.append((c, bang(c), ns[c][2], b["_cot_fk"][(e["cha"], e["con"])], e["cot_nha_may_cha"], p, bang(p), ns[p][2]))
+        k = (e["cha"], e["con"])
+        kq.append((c, bang(c), ns[c][2], b["_cot_fk"][k], b["_cot_nha_may_cha"][k], p, bang(p), ns[p][2]))
     return tuple(kq)
 
 
