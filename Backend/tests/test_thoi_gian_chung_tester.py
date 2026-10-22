@@ -12,6 +12,7 @@ Khong goi Groq / MES. Chay:  python tests/test_thoi_gian_chung_tester.py   (tu t
 """
 import ast
 import io
+import json
 import os
 import re
 import shutil
@@ -143,7 +144,23 @@ def _chuoi_tu_cay(obj, out):
             _chuoi_tu_cay(v, out)
 
 
+KHO_CAU_FILE = os.path.join(BACKEND, "tests", "fixtures", "kho_cau_thoi_gian_16eff9e.json")
+
+
 def kho_cau():
+    """Kho cau CO DINH (HOA-e470fff). Truoc: moi chuoi 3..300 ky tu trong tests/*.py + yaml -> kho DOI moi khi ai them
+    test (8afa3d8 them 'TOKDV-SVC-T2-0000' -> find cu 7c7fb58 nem ValueError nam 0, find moi/prod tra None: khong phai
+    loi san pham). Nay doc tu file du lieu: chinh tap chuoi do doan cu sinh tai 16eff9e (ban chay DAT cuoi cung cua bo
+    nay). File thieu / hong -> loi to (khong im lang roi xuong kho rong). Them cau moi vao `them` o case_find_cu_moi,
+    hoac sinh file moi CO CHU Y: python tests/test_thoi_gian_chung_tester.py --tao-kho <duong_dan.json>."""
+    with open(KHO_CAU_FILE, encoding="utf-8") as fh:
+        kho = json.load(fh)
+    assert isinstance(kho, list) and all(isinstance(x, str) for x in kho), "kho cau hong"
+    return kho
+
+
+def _quet_kho_tu_tests():
+    """Dung CHI de sinh file kho cau (--tao-kho): quet tests/ nhu ban cu."""
     import yaml
     out = set()
     td = os.path.join(BACKEND, "tests")
@@ -458,6 +475,7 @@ def case_find_cu_moi():
         cu = nap_find_cu(tmp)
         kho = kho_cau()
         check("(2) kho cau du lon (>=300 chuoi)", len(kho) >= 300, len(kho))
+        check("(2) kho cau CO DINH (71132 chuoi, khong doi khi tests/ doi)", len(kho) == 71132, len(kho))
         if cu is None:
             print("BO QUA (2): khong doc duoc 7c7fb58 bang git show")
             return
@@ -736,4 +754,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--tao-kho":
+        with open(sys.argv[2], "w", encoding="utf-8") as fh:
+            json.dump(_quet_kho_tu_tests(), fh, ensure_ascii=True, indent=0)
+        sys.exit(0)
     sys.exit(main())
