@@ -184,7 +184,7 @@ class WhService:
                 page += 1
                 continue
             if b == "tran":
-                logger.warning(f"[WH] {path}: page cap {max_pages} hit, result truncated")
+                logger.warning("[WH] %s: page cap %d hit, result truncated", path, max_pages)
                 data_notes.mark_truncated(path, max_pages, tp)
                 break
             logger.warning("[WH] %s factory=%s: khong doc duoc totalPages, trang day (%d dong) -> cat",

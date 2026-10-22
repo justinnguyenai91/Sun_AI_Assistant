@@ -256,10 +256,11 @@ class ApiDataAdapter:
             fc_upper = fc.strip().upper()
             base = self._factory_base_urls.get(fc_upper)
             if base:
-                logger.info(f"[MES] Resolved base URL for factory {fc_upper}: {base}")
+                logger.info("[MES] Resolved base URL for factory %s: %s", fc_upper, mes_gateway.log_an_toan(base))
                 return base
             else:
-                logger.warning(f"[MES] No base URL configured for factory {fc_upper}, available: {list(self._factory_base_urls.keys())}")
+                logger.warning("[MES] No base URL configured for factory %s, available: %s", fc_upper,
+                               sorted(self._factory_base_urls))
         else:
             # B10g: khong co ma nha may -> hoi lai; lui ve EXTERNAL_API_BASE_URL = tra du lieu MES TEST am tham.
             # Ma co nhung chua cau hinh base van lui nhu cu (viec B10e).
@@ -267,7 +268,7 @@ class ApiDataAdapter:
             raise ThieuNhaMay("mes_api_adapter._resolve_base_url")
         # fallback to global base
         fallback = os.getenv("EXTERNAL_API_BASE_URL")
-        logger.info(f"[MES] Using fallback base URL: {fallback} (factoryCode={fc})")
+        logger.info("[MES] Using fallback base URL: %s (factoryCode=%s)", mes_gateway.log_an_toan(fallback), fc)
         return fallback
 
     def _resolve_factory_defaults(self, execution_plan: Dict[str, Any]) -> Dict[str, Any]:
@@ -365,7 +366,7 @@ class ApiDataAdapter:
             content.extend(rows2)
 
         inner["content"] = content
-        logger.info("MES pagination: %d rows over %d page(s) for %s", len(content), last, url.rsplit("/", 1)[-1])
+        logger.info("MES pagination: %d rows over %d page(s) for %s", len(content), last, mes_gateway.log_an_toan(url))
         return data
 
     async def execute(self, execution_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -577,14 +578,9 @@ class ApiDataAdapter:
                 k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
                 for k, v in headers.items()
             }
-            logger.debug(
-                "MES %s %s params=%s headers=%s payload=%s",
-                method,
-                url,
-                params,
-                safe_headers,
-                (payload if method == "POST" else None),
-            )
+            # B93d: URL / tham so / payload chi qua log_an_toan (bo query, chi ten khoa), header chi ten
+            logger.debug("MES %s %s headers=%s payload=%s", method, mes_gateway.log_an_toan(url, params=params),
+                         sorted(safe_headers), mes_gateway.log_an_toan(params=payload) if method == "POST" else None)
             # All MES traffic goes through the shared gateway: concurrency cap,
             # single-flight, and a Redis response cache (long TTL for closed months).
             try:
@@ -641,7 +637,7 @@ class ApiDataAdapter:
                 # khong duoc nuot thanh "khong co du lieu"
                 raise
             except Exception as e:
-                logger.warning("MES response not JSON: %s", e)
+                logger.warning("MES response not JSON: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
                 return []
 
         elif action == "production_order_search":
@@ -1337,7 +1333,7 @@ class ApiDataAdapter:
                 logger.info(f"Enriched {enriched_count}/{len(defect_rows)} defect rows with line info")
                 
         except Exception as e:
-            logger.warning(f"Failed to enrich defect data with line info: {e}", exc_info=True)
+            logger.warning("Failed to enrich defect data with line info: %s", type(e).__name__, exc_info=True)
             # Don't fail the whole query if enrichment fails
             return
     

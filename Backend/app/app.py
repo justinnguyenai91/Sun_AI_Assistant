@@ -40,6 +40,9 @@ from app.planner.metrics_insights import insights_generator
 from app.intent.intent_pipeline import intent_parser
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+# B93d: httpx ghi moi request o muc INFO kem NGUYEN URL (base URL MES co the mang ?access_token=, query mang tham so)
+# -> nam ngoai log_an_toan. Log MES da co dong rieng qua mes_gateway.log_an_toan; httpx chi con canh bao tro len.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 

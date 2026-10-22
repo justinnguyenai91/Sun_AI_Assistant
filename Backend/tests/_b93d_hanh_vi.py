@@ -22,13 +22,16 @@ SVC = "TOK-SVC-b93d-dich-vu-bi-mat"
 TOK = "TOK-USER-b93d-nguoi-hoi-bi-mat"
 PROXY = "PROXYSESS-b93d-khong-ai-biet"
 URLTOK = "URLTOK-b93d-trong-query"
+QTOK = "QTOK-b93d-base-url-access-token"
 
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + [
         "MES_FACTORY_ROUTES", "MES_FACTORY_API_CODES", "MES_API_TOKEN", "HIEU_CAU_KHUNG"]:
     os.environ.pop(_k, None)
 os.environ.update({
     "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
-    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid", "FAC01": "http://mes-a.invalid"}),
+    # base URL nha may mang ?access_token= (kieu gateway / proxy) -> moi log / loi phai bo query
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid/gw?access_token=%s&x=" % QTOK,
+                                         "FAC01": "http://mes-a.invalid/gw?access_token=%s&x=" % QTOK}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b93d", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
@@ -296,7 +299,8 @@ if __name__ == "__main__":
     _log = io.StringIO()
     with contextlib.redirect_stdout(_log), contextlib.redirect_stderr(_log):
         logging.basicConfig(stream=_log, level=logging.DEBUG, force=True)
-        for _n in ("httpx", "httpcore", "asyncio", "multipart"):
+        # httpx KHONG tat o day: muc log cua httpx do app.py dat (B93d), probe kiem dung cau hinh that
+        for _n in ("httpcore", "asyncio", "multipart"):
             logging.getLogger(_n).setLevel(logging.WARNING)
         kq, dv = main()
     print("KQ=" + json.dumps({"kq": kq, "dv": dv, "log": _log.getvalue()}, ensure_ascii=False))

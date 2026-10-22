@@ -112,7 +112,8 @@ def _doc_line_tin_cay() -> Dict[str, frozenset]:
                 out[fac.strip().upper()] = frozenset(
                     x.strip().upper() for x in lines if isinstance(x, str) and x.strip())
         except Exception as e:
-            logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio", e)
+            logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio",
+                           type(e).__name__)
             out = {}
         _LINE_TIN_CAY = out
     return _LINE_TIN_CAY
@@ -449,7 +450,7 @@ class OeeService:
                 page += 1
                 continue
             if b == "tran":
-                logger.warning(f"[OEE] {path}: page cap {max_pages} hit, result truncated")
+                logger.warning("[OEE] %s: page cap %d hit, result truncated", path, max_pages)
                 truncated = max_pages
                 reason = data_notes.REASON_CAP
                 data_notes.mark_truncated(path, max_pages, tp)

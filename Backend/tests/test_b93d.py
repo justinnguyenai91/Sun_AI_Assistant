@@ -35,7 +35,7 @@ PY = sys.executable
 GOC = "e032142"
 PROBE = os.path.join(BACKEND, "tests", "_b93d_hanh_vi.py")
 BI_MAT = ("TOK-SVC-b93d-dich-vu-bi-mat", "TOK-USER-b93d-nguoi-hoi-bi-mat", "PROXYSESS-b93d-khong-ai-biet",
-          "URLTOK-b93d-trong-query")
+          "URLTOK-b93d-trong-query", "QTOK-b93d-base-url-access-token")
 
 fails = 0
 total = 0
@@ -170,6 +170,42 @@ if kq:
             check("B dv %s: MesAuthError, phan loai FeatureCode giu" % ten,
                   d.get("lop") == "MesAuthError" and d.get("cau_hinh") == kieu.startswith("fc"), (d.get("lop"), d.get("cau_hinh")))
 
+# ================================================================ F. quet cau hinh: moi logger.* trong module MES
+import _quet_log_mes as Q  # noqa: E402
+
+for m in Q.MODULES:
+    vp = Q.vi_pham(os.path.join(CAY, m))
+    check("F %s: khong lenh log nao dua url / params / payload / than / str(e) tho vao log" % m, not vp, vp[:5])
+# Bo quet phai bat duoc dung kieu loi (mau tu e032142 va tu tester BAI 46), tren ma nguon gia
+_MAU = {
+    "base URL f-string": 'def f(self):\n    base = self._factory_base_urls.get("TMS")\n    logger.info(f"base {base}")\n',
+    "url + params + payload": 'def f(url, params, payload):\n    logger.debug("MES %s %s %s", url, params, payload)\n',
+    "resp.text": 'async def f(u):\n    r = await mes_gateway.request("GET", u)\n    logger.warning("x %s", r.text)\n',
+    "str(e)": 'def f():\n    try:\n        g()\n    except Exception as e:\n        logger.warning("x %s", e)\n',
+    "f-string e": 'def f():\n    try:\n        g()\n    except Exception as e:\n        logger.warning(f"x {e}")\n',
+    "env URL": 'def f():\n    u = os.getenv("EXTERNAL_API_BASE_URL")\n    logger.info("u=%s", u)\n',
+    "url.rsplit": 'def f(url):\n    logger.info("x %s", url.rsplit("/", 1)[-1])\n',
+    "closure": 'def f(url):\n    def g():\n        logger.info("x %s", url)\n    return g\n',
+    "headers": 'def f(headers):\n    logger.debug("h=%s", headers)\n',
+}
+_SACH = {
+    "log_an_toan": 'def f(url, params):\n    logger.debug("x %s", mes_gateway.log_an_toan(url, params=params))\n',
+    "type(e)": 'def f():\n    try:\n        g()\n    except Exception as e:\n        logger.warning("x %s", type(e).__name__)\n',
+    "%d tu than": 'async def f(u):\n    r = await mes_gateway.request("GET", u)\n    logger.info("n=%d", r.json()["n"])\n',
+    "status_code": 'async def f(u):\n    r = await mes_gateway.request("GET", u)\n    logger.info("st=%s", r.status_code)\n',
+    "ten khoa": 'def f(params):\n    logger.info("k=%s", sorted(params))\n',
+}
+_tmpq = tempfile.mkdtemp(prefix="sun_b93d_quet_")
+try:
+    for ds, mong in ((_MAU, True), (_SACH, False)):
+        for ten, src in ds.items():
+            fp = os.path.join(_tmpq, "m.py")
+            open(fp, "w", encoding="utf-8").write(src)
+            check("F bo quet: mau '%s' -> %s" % (ten, "bat" if mong else "khong bat"), bool(Q.vi_pham(fp)) == mong,
+                  Q.vi_pham(fp))
+finally:
+    shutil.rmtree(_tmpq, ignore_errors=True)
+
 # ================================================================ C/D. so voi + tai hien tren e032142
 if not DOT_BIEN_CON and kq:
     tmp = tempfile.mkdtemp(prefix="sun_b93d_goc_")
@@ -229,6 +265,13 @@ if not DOT_BIEN_CON and kq:
             check("D %s: phien proxy lot vao lich su (tai hien)" % GOC, BI_MAT[2] in ls_g)
             check("D %s: token dich vu + token query lot vao thong diep loi adapter (tai hien)" % GOC,
                   BI_MAT[0] in dv_g and BI_MAT[3] in dv_g)
+            vp_goc = {m: Q.vi_pham(os.path.join(cay_goc, m)) for m in Q.MODULES}
+            dong_goc = json.dumps(vp_goc, ensure_ascii=False)
+            check("D %s: bo quet bat log base URL / params / payload tho (tai hien, cho tester BAI 46 chi)" % GOC,
+                  "Resolved base URL" in dong_goc and "payload if method" in dong_goc and "Using fallback" in dong_goc,
+                  dong_goc[:300])
+            check("D %s: httpx INFO in nguyen URL co access_token (tai hien)" % GOC,
+                  any("httpx" in x and BI_MAT[4] in x for x in GL.splitlines()))
             for dvn in ("wh", "oee", "supply", "ad"):
                 check("D %s: adapter %s mang than vao MesAuthError (tai hien)" % (GOC, dvn),
                       any(k.startswith(dvn + "_") and co_bi_mat(d.get("str", "")) for k, d in g["dv"].items()))
@@ -245,11 +288,17 @@ if not DOT_BIEN_CON:
         "statusCode tu do khong loc dang ma": (GW, "    if isinstance(sc, str) and _la_ma(sc.strip()):", "    if isinstance(sc, str):"),
         "bo phan loai FeatureCode o gateway": (GW, "cau_hinh=la_ma_cau_hinh(phan_loai))", "cau_hinh=None)"),
         "la_loi_cau_hinh bo qua cau_hinh": (ER, "    if c is not None:\n        return bool(c)\n", ""),
-        "endpoint adapter giu query": (AD, "        goc = mes_gateway._bo_query(url)", "        goc = url"),
+        "mes_api_adapter tu dung loi tu than": (AD, '        raise mes_gateway.loi_quyen(resp, goc.rsplit("/api/rest/v1", 1)[-1] or goc)',
+                                                '        raise MesAuthError(goc, resp.text[:120], status=resp.status_code)'),
         "wh tu dung loi tu than": (WH, DONG_DV, "raise MesAuthError(path, resp.text[:120], status=resp.status_code)"),
         "oee tu dung loi tu than": (OE, DONG_DV, "raise MesAuthError(path, resp.text[:120], status=resp.status_code)"),
         "supply tu dung loi tu than": (SU, DONG_DV, "raise MesAuthError(path, resp.text[:120], status=resp.status_code)"),
         "loi_quyen endpoint khong bo query": (GW, "    return MesAuthError(_bo_query(endpoint),", "    return MesAuthError(str(endpoint),"),
+        "log base URL tho": (AD, 'fc_upper, mes_gateway.log_an_toan(base))', "fc_upper, base)"),
+        "log params / payload tho": (AD, 'method, mes_gateway.log_an_toan(url, params=params),',
+                                     'method, mes_gateway.log_an_toan(url, params=params), params, payload,'),
+        "log str(e) khi khong JSON": (AD, '"MES response not JSON: %s | %s", type(e).__name__,', '"MES response not JSON: %s | %s", e,'),
+        "httpx INFO lai": ("app/app.py", 'logging.getLogger("httpx").setLevel(logging.WARNING)\n', ""),
     }
     for ten, (f, a, b) in DOT_BIEN.items():
         d = tempfile.mkdtemp(prefix="sun_b93d_db_")
