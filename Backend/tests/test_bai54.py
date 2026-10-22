@@ -198,6 +198,23 @@ for cau, loc in CAU:
             check(nhan + ": KHONG co luot nao mang token dich vu", not any(SVC in (c["auth"] or "") for c in cap),
                   tom(cap))
 
+# ================================================================ A2. cau khac (luot MES phu khac loai): token di dung
+CAU_KHAC = [("lỗi theo line TMS hôm qua", "vi", "ghep line PO (GET /productionOrder/search)", "/productionOrder/search"),
+            ("tồn kho TMS hôm nay", "vi", "kho", "/line-stock-report/search"),
+            ("nhập kho TMS hôm qua", "vi", "nhap kho", "/gr/purchase/search"),
+            ("dừng máy theo line TMS hôm qua", "vi", "dung may (loss-time)", "/loss-time/"),
+            ("OEE theo line TMS hôm qua", "vi", "OEE", "/production/search-v2")]
+for cau, loc, mota, duong in CAU_KHAC:
+    for ten, ctx, mong in NGU_CANH:
+        nhan = "A2 %s | %s" % (cau[:24], ten)
+        KICH["tu_choi_ghep"] = None
+        code, b = hoi(cau, loc, ctx)
+        cap = list(CAP)
+        check(nhan + ": /analyze 200 + toi luot %s" % mota, code == 200 and any(duong in c["path"] for c in cap),
+              (code, tom(cap)))
+        check(nhan + ": MOI luot MES mang Bearer <dung token>" + (" va KHONG token dich vu" if mong == USER else ""),
+              cap and all(c["auth"] == "Bearer " + mong for c in cap), tom(cap))
+
 # ================================================================ B. MES tu choi luot phu
 for ma in (403, 401):
     for ten, ctx, mong in NGU_CANH[:2]:
