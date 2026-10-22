@@ -452,11 +452,13 @@ def kiem(kq, goc_kq=None, ds=None):
                 check("%s: khong im lang (loi B93 hoac so kem ghi chu)" % ten,
                       v["error"] in ("mes_du_lieu_hong", "mes_http_error") or ((v["count"] or 0) > 0 and co_ghi_chu),
                       (v["error"], v["count"], v["chat_text"][:200]))
-            elif not co_ghi_chu and v["error"] is None:
-                # loi: trang 1 co 3 dong nhung khong khop schema process-defect (0 dong hop le) + trang 2 HTML ->
-                # adapter da mark_truncated nhung cau "khong co loi" khong kem canh bao. Ghi lai, khong chot.
-                print("NHAN XET %s: trang 2 hong da danh dau cat nhung cau 0 dong khong kem canh bao: %s" % (
-                    ten, v["chat_text"][:120].replace("\n", " ")))
+            else:
+                # Cua LOI, trang 2 hong (S1 22/10: CHI GHI NHAN, KHONG ep do — CAN CHU SP CHOT CHINH SACH):
+                # trang 1 co 3 dong nhung khong khop schema process-defect (0 dong hop le) + trang 2 HTML -> adapter
+                # da mark_truncated (log "trang 1 of 2 khong doc duoc") nhung cau tra loi la "Khong co loi nao" khong
+                # kem canh bao cat. San luong giu trang 1 + canh bao; OEE/dung may/kho bo ca, tra mes_du_lieu_hong.
+                print("GHI NHAN (can chu SP chot chinh sach trang 2 hong) %s: error %s count %s canh_bao_cat %s — %s" % (
+                    ten, v["error"], v["count"], co_ghi_chu, v["chat_text"][:120].replace("\n", " ")))
             kiem_log(ten, v["log"])
 
 
