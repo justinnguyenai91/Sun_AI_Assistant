@@ -1002,6 +1002,7 @@ UNIT = [
      ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
     ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
+    ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
     ("Lệnh SX gửi factoryPk theo nhà máy — TMS/DJVN, không nhà máy, env hỏng, cổng kho, đột biến (B53b3)",
      ["tests/test_b53b3_factorypk.py"], ""),
