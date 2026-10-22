@@ -466,7 +466,9 @@ def phan_f(nhan=""):
                     i_c = txt.find(LLM_TRA[loc])
                     check(ten + " cau LLM nguyen van mot lan", txt.count(LLM_TRA[loc]) == 1, txt)
                 else:
-                    i_c = max(txt.find("Đã lấy 2 dòng"), txt.find("Fetched 2 rows"))
+                    # BAI 49: du phong ko bang tieng Han (mot bo dung voi chan_so.cau_mau), khong roi ve en
+                    i_c = max(txt.find("Đã lấy 2 dòng"), txt.find("Fetched 2 rows"), txt.find("데이터 2행을 가져왔습니다"))
+                    check(ten + " du phong khong roi ve en", loc != "ko" or "Fetched" not in txt, txt)
                     check(ten + " tom tat du phong co mat", i_c >= 0, txt)
                 i_n = txt.find("ℹ️")
                 check(ten + " thu tu khung < chinh < ghi chu < bo loc", 0 <= i_k < i_c < i_n < i_bl,

@@ -1518,12 +1518,6 @@ def _endpoint_label(endpoint: str, locale: str) -> str:
     return pair[0] if is_vi else pair[1]
 
 
-def _la_cot_ty_le(c: Any) -> bool:
-    c = str(c)
-    return ("%" in c or c.endswith("_pct") or c.endswith("_percent") or c.lower().startswith("avg")
-            or "Tact" in c)
-
-
 def _gio_hien_tai():
     """Gio hien tai co mui gio (test thay ham nay de dung moc ca)."""
     return gio_vn.bay_gio()
@@ -1950,50 +1944,6 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
     except Exception as e:  # noqa: BLE001 — lich su la phan them
         logger.warning("[Moc] lich su bo qua: %s", type(e).__name__)
         return None
-
-
-def _tom_tat_du_phong(result: Any, nd: Any, locale: Any) -> str:
-    """Cau tom tat khi LLM chet (Groq 429/quota): so dong, tong cot SO LUONG va ty le gop tu ban nhan dinh.
-
-    B65-1: truoc day cong ca cot % (vd plan_attainment_percent cua 30 dong cong thanh 2.700) -> so vo nghia.
-    Cot ty le khong bao gio cong; ty le toan bang chi lay tu nd["tong"] (Σtu ÷ Σmau).
-    """
-    from app.planner import chi_so as _chi_so
-    vi = str(locale or "vi").lower().startswith("vi")
-    rows = [r for r in (result if isinstance(result, list) else []) if isinstance(r, dict)]
-    cols: list = []
-    for r in rows:
-        for c in r.keys():
-            if c not in cols:
-                cols.append(c)
-    num_cols = [c for c in cols
-                if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
-                and str(c).lower() not in ('version', 'ordercount') and not _la_cot_ty_le(c)]
-    bits = []
-    for c in num_cols[:3]:
-        # chi_so.so: int qua lon (10**400) / NaN / inf -> None (float() tran se nem OverflowError, vo ca cau)
-        vals = [_chi_so.so(r.get(c)) for r in rows
-                if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)]
-        tot = sum(v for v in vals if v is not None)  # sum (khong fsum): tran ra inf, fsum nem OverflowError
-        if math.isfinite(tot):
-            # B95 (chat chu SP 21/10 #7546): nhan cot theo ngon ngu, khong in khoa tho totalPlanQty
-            from app.response_blocks import column_label as _nhan_cot
-            bits.append(f"{_nhan_cot(str(c), 'vi' if vi else 'en')} = {tot:,.0f}")
-    from app.ai import nhan_dinh as _nd_mod
-    ten = _nd_mod._TEN_VI if vi else _nd_mod._TEN_EN
-    tong = nd.get("tong") if isinstance(nd, dict) and isinstance(nd.get("tong"), dict) else {}
-    for t, g in tong.items():
-        if isinstance(g, dict) and g.get("gop") and g.get("gia_tri") is not None:
-            bits.append(f"{ten.get(t, t)} (Σ/Σ) = {g['gia_tri']:.2f}%")
-    summary = (f"Đã lấy {len(rows)} dòng dữ liệu" if vi else f"Fetched {len(rows)} rows")
-    if bits:
-        summary += (" — tổng: " if vi else " — totals: ") + "; ".join(bits)
-    if isinstance(nd, dict) and nd.get("ky_mo"):
-        summary += (f" (kỳ đang mở, số liệu tính đến {nd.get('tinh_den')})" if vi
-                    else f" (period still running, figures up to {nd.get('tinh_den')})")
-    summary += (". (Phần nhận xét bằng AI tạm thời không khả dụng.)" if vi
-                else ". (AI commentary temporarily unavailable.)")
-    return summary
 
 
 def _empty_result_message(execution_plan: dict, locale: str) -> str:
@@ -3643,18 +3593,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
                     "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
                 )
-                # B65-4b: van con bang -> noi them ban nhan dinh do MA tinh (B65-1: tong Σ/Σ, trang thai),
-                # khong qua LLM. Bang khong co chi so nao -> van_ban tra "" -> giu nguyen cau tren.
+                # B65-4b: van con bang -> noi them cac dong nhan dinh do MA tinh (ty le toan bang, dat / khong dat,
+                # xep hang), khong qua LLM. BAI 49 SUA: dong do MOT bo dung (khung_tra_loi.dong_nhan_dinh — cung bo
+                # voi cau_du_phong / chan_so); nhan_dinh.van_ban la loi dan cho LLM, khong in ra nguoi dung.
+                # Bang khong co chi so nao -> [] -> giu nguyen cau tren.
                 try:
                     from app.ai import nhan_dinh as _nd_mod
+                    from app.ai.khung_tra_loi import dong_nhan_dinh
                     _s_nd = _src or {}
                     _ent_nd = _s_nd.get("entity") if isinstance(_s_nd.get("entity"), str) and _s_nd.get("entity") else "production"
-                    _vb_nd = _nd_mod.van_ban(
+                    _vb_nd = "\n".join(dong_nhan_dinh(
                         _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), nguon=_src),
-                        str(locale).startswith("vi"))
-                    # Dong dau cua van_ban la loi dan cho PROMPT ("BAN NHAN DINH ... chi dien dat lai...") —
-                    # nguoi dung khong can doc; giu cac dong so do ma tinh. van_ban khong co tham so bo dong nay.
-                    _vb_nd = _vb_nd.split("\n", 1)[1].strip() if "\n" in _vb_nd else ""
+                        locale))
                     if _vb_nd:
                         qa_answer = qa_answer + "\n\n" + _vb_nd
                 except Exception as _e:
@@ -4530,10 +4480,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception as _e:
             logger.warning("[NguCanh] khong cap nhat duoc top: %s", type(_e).__name__)
         # LLM co the chet (Groq 429/quota): bang co so lieu ma khong mot chu
-        # nao la trai nghiem toi. Tom tat bang cong thuc, khong can LLM.
+        # nao la trai nghiem toi. BAI 49: cau do MOT bo dung (khung_tra_loi.cau_du_phong — cung cac dong voi
+        # chan_so.cau_mau): so dong + tong, ty le toan bang, dat / khong dat theo nguon nguong, xep hang.
         if isinstance(result, list) and result and not (analysis_text or '').strip():
             try:
-                analysis_text = _tom_tat_du_phong(result, _nd, locale)
+                from app.ai.khung_tra_loi import cau_du_phong
+                analysis_text = cau_du_phong(result, _nd, locale)
                 logger.info('Synthesis khong kha dung -> dung tom tat co ban')
             except Exception as e:
                 logger.warning('Fallback summary that bai: %s', _safe_err(e, request, authorization, context))

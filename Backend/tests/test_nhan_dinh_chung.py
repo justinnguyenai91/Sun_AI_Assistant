@@ -7,7 +7,7 @@
      bat thuong > ky dang mo > khong co nguong > dat / khong dat; xep hang chi khi >= 2 line, moi line 1 dong.
   B. van_ban <= 1500 ky tu ca voi bang 500 dong toan bat thuong; co so tong Σ/Σ; ky mo -> "tinh den", khong "uoc tinh".
   C. Nam duong ra CUNG so: generate_analysis (gia has_keys + _groq_call, bat messages), answer_about_result,
-     chi_ra_top.tra_loi, app._tom_tat_du_phong, generate_insights. Prompt khong "Muc tieu KPI", "khuyen nghi", "8D",
+     chi_ra_top.tra_loi, khung_tra_loi.cau_du_phong (BAI 49), generate_insights. Prompt khong "Muc tieu KPI", "khuyen nghi", "8D",
      "tinh toan khi can"; co tong Σ/Σ.
   D. Grep gac: 0 DEFAULT_KPI_TARGETS / KPI_TARGETS_JSON / get_kpi_targets trong app/.
 
@@ -328,34 +328,36 @@ for order, (ln, v) in (("desc", xh["cao_nhat"][0]), ("asc", xh["thap_nhat"][0]))
     pct = CRT._fmt(v, True, 2) + "%"
     check("C chi_ra_top %s = nhan_dinh %s %s" % (order, ln, pct), ra == [ln] and txt and pct in txt, (txt, ra))
 
-# _tom_tat_du_phong: so dong + tong cot so luong + Σ/Σ tu nd, KHONG cong cot %
+# cau_du_phong (BAI 49: MOT bo dung voi chan_so.cau_mau): so dong + tong cot so luong + ty le toan bang tu nd, KHONG cong cot %
 os.environ.setdefault("BACKEND", "groq")
 from app import app as appmod  # noqa: E402
+from app.ai.khung_tra_loi import cau_du_phong  # noqa: E402
 
 for nd_, ky_ in ((nd_l, KY_DONG), (N.nhan_dinh([dict(r) for r in LINE], "production", ky=KY_MO), KY_MO)):
-    t = appmod._tom_tat_du_phong([dict(r) for r in LINE], nd_, "vi")
-    check("C _tom_tat_du_phong %s: 3 dong, Σ/Σ 68.00%%, khong cong cot %%" % ky_[1],
-          t.startswith("Đã lấy 3 dòng") and "Tỷ lệ đạt kế hoạch (Σ/Σ) = 68.00%" in t
+    t = cau_du_phong([dict(r) for r in LINE], nd_, "vi")
+    check("C cau_du_phong %s: 3 dong, toan bang 68%%, khong cong cot %%" % ky_[1],
+          t.startswith("Đã lấy 3 dòng") and "Tỷ lệ đạt kế hoạch toàn bảng: 68%" in t
           and "plan_attainment_percent" not in t and "defect_percent" not in t
-          and "Thực tế = 1,020" in t and "totalActualQty" not in t, t)  # B95: nhan cot, khong khoa tho
+          and "Thực tế = 1.020" in t and "totalActualQty" not in t, t)  # B95: nhan cot, khong khoa tho
     if ky_ is KY_MO:
-        check("C _tom_tat_du_phong ky mo: 'tính đến 10:15'", "tính đến 10:15" in t, t)
-t = appmod._tom_tat_du_phong([dict(r) for r in LINE], None, "en")
-check("C _tom_tat_du_phong nd None: khong nem loi, en", t.startswith("Fetched 3 rows") and "68" not in t, t)
-t = appmod._tom_tat_du_phong([{"qty": 10 ** 400}, {"qty": 5}, {"qty": float("inf")}, {"big": 1e308}, {"big": 1e308}],
-                             None, "vi")
-check("C _tom_tat_du_phong int 10**400 / inf / tran tong: khong nem loi, qty = 5, khong in tong tran",
+        check("C cau_du_phong ky mo: 'tính đến 10:15'", "tính đến 10:15" in t, t)
+t = cau_du_phong([dict(r) for r in LINE], None, "en")
+check("C cau_du_phong nd None: khong nem loi, en", t.startswith("Fetched 3 rows") and "68" not in t, t)
+t = cau_du_phong([{"qty": 10 ** 400}, {"qty": 5}, {"qty": float("inf")}, {"big": 1e308}, {"big": 1e308}],
+                 None, "vi")
+check("C cau_du_phong int 10**400 / inf / tran tong: khong nem loi, qty = 5, khong in tong tran",
       "qty = 5" in t and "big" not in t, t)
 for rac in (None, [], [None], [{"a": True, "b": float("nan")}], "x"):
     try:
-        appmod._tom_tat_du_phong(rac, {"tong": "rac"}, None)
+        cau_du_phong(rac, {"tong": "rac"}, None)
         ok = True
     except Exception as e:  # noqa: BLE001
         ok = "LOI %r" % e
-    check("C _tom_tat_du_phong rac %r" % (rac,), ok is True, ok)
+    check("C cau_du_phong rac %r" % (rac,), ok is True, ok)
 src_app = open(appmod.__file__, encoding="utf-8").read()
 check("C app.py truyen nhan_dinh=_nd vao generate_analysis", "nhan_dinh=_nd," in src_app)
-check("C app.py du phong goi _tom_tat_du_phong", "_tom_tat_du_phong(result, _nd, locale)" in src_app)
+check("C app.py du phong goi cau_du_phong", "cau_du_phong(result, _nd, locale)" in src_app
+      and "_tom_tat_du_phong" not in src_app)
 
 # generate_insights: vo goi nhan_dinh — khong suggestions, khong TB, nhan cao nhat / thap nhat
 ins = InsightsGenerator.generate_insights([dict(r) for r in LINE], locale="vi")

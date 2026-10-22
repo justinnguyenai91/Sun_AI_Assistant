@@ -207,7 +207,7 @@ UNIT = [
      "B53c2 (so trên số tròn, OEE > 100 do loss âm), H40 hiệu suất = OP, grep gác phép chia ngoài chi_so",
      ["tests/test_chi_so_chung.py"], ""),
     ("B65-1: bản nhận định chung — trạng thái bất thường > kỳ mở > không ngưỡng > đạt, xếp hạng ≥ 2 line, "
-     "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/_tom_tat_du_phong/generate_insights) "
+     "≤ 1500 ký tự; 5 đường (generate_analysis/answer_about_result/chi_ra_top/cau_du_phong/generate_insights) "
      "cùng số; 0 DEFAULT_KPI_TARGETS",
      ["tests/test_nhan_dinh_chung.py"], ""),
     # <1 s, chi stdlib; tester so ban cu 8a61f62 (git show vao mkdtemp)
@@ -1032,6 +1032,12 @@ UNIT = [
     # ~2 phut: /analyze (LLM gia o groq_keys, MES gia, dong ho co dinh) + 7 dot bien chay ban sao Backend trong mkdtemp
     ("B98+B101 tester S1T: trình tự 4 phần mọi nhánh (LLM/dự phòng/rỗng/dừng máy/serial/truy vết/bảng cũ/ngưỡng), kỳ đúng, gộp cảnh báo, chặn số giữ khung, không lộ khoá nội bộ, 7 đột biến",
      ["tests/test_b98_tester.py"], ""),
+    # ~2-3 phut: bo dung + /analyze (LLM gia chet / so la) + 7 dot bien chay ban sao Backend trong mkdtemp
+    ("BÀI 49: MỘT bộ dựng câu không qua LLM (khung_tra_loi) cho dự phòng LLM chết và câu mẫu chặn số — nguồn ngưỡng (anh đặt / đã duyệt), xếp hạng, kỳ mở, vi/en/ko, 7 đột biến",
+     ["tests/test_b49.py"], ""),
+    # ~7-8 phut: AST toan app + bo dung + /analyze (429 / KIEM_SO_CHAN / ky mo / bang cu) + 14 dot bien trong mkdtemp
+    ("BÀI 49 tester S1T: đúng MỘT nơi dựng dòng nhận định (AST toàn app, kể cả đường bảng cũ), nguồn + giá trị ngưỡng, đếm độc lập, vi/en/ko, kỳ mở, bất biến số, /analyze 429 + KIEM_SO_CHAN + bảng cũ LLM rỗng, 14 đột biến",
+     ["tests/test_b49_tester.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",
      ["tests/test_b88_quyen.py"], ""),
@@ -1439,7 +1445,11 @@ TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # rieng 236 s, sat tran 300 s cua nhom "" -> may tai cao la QUA GIO gia. Chi nang tran, khong doi ca.
 TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # B98 tester: ~126 s rieng (7 dot bien, moi ban sao chay lai ca bo) -> may tai cao de QUA GIO gia
-              "tests/test_b98_tester.py": 10 * 60}
+              "tests/test_b98_tester.py": 10 * 60,
+              # BAI 49: 7 dot bien, moi ban sao chay lai A-C
+              "tests/test_b49.py": 10 * 60,
+              # BAI 49 tester S1T: 11 dot bien, moi ban sao chay lai G-A
+              "tests/test_b49_tester.py": 15 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.

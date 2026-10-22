@@ -16,8 +16,11 @@ truy vet, dem serial, nguong gia dinh). Duong do dat cac phan vao payload["_phan
 """
 from __future__ import annotations
 
+import math
+import re
+import unicodedata
 from datetime import date
-from typing import Any, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 _REL = {
     "hom_nay": ("hôm nay", "today", "오늘"),
@@ -155,3 +158,195 @@ def lap_payload(payload: Any) -> bool:
     if "time_note_first" in payload:
         payload["time_note_first"] = bool(isinstance(tn, str) and tn and txt.startswith(tn))
     return True
+
+
+# ---------------------------------------------------------------- BAI 49 (G4): MOT bo dung cau khong qua LLM
+# Hai noi can cau tra loi khong qua LLM cho CUNG mot ban nhan dinh: app (LLM chet — Groq 429 / quota) va chan_so (cau
+# LLM co so la, viet lai khong sach). Truoc day moi noi tu dung cau rieng va lech nhau: app chi in tong (bo trang thai
+# nguong + xep hang, H7383.3), chan_so khong phan biet "nguong anh dat" / "nguong da duyet" (H53). Ca hai goi bo nay;
+# moi dong dung tu so lieu co cau truc cua nhan_dinh (khong tai dung nhan_dinh.van_ban: do la loi dan cho LLM, co
+# "Σ ÷", "chi neu so, khong ket luan", va chi co vi/en).
+_TEN_KO = {"plan_attainment": "계획 달성률", "defect": "불량률", "yield": "수율", "oee": "OEE", "oa": "OA",
+           "op": "OP(성능)", "oq": "OQ", "defect_ppm": "불량 ppm", "tien_do_po": "생산지시 진척률",
+           "fulfillment": "충족률", "ng_iqc": "IQC 불량률", "pass_rate": "IQC 합격률", "pm_hoan_thanh": "PM 완료율",
+           "pm_dung_han": "PM 적기 완료율", "phut_dung": "정지 시간", "so_lan_dung": "정지 횟수",
+           "gio_dung": "정지 시간(시간)", "giay_dung": "정지 시간(초)", "scrap": "폐기품", "san_luong": "생산량",
+           "so_loi": "불량 수", "nang_suat": "생산성", "cycle": "Cycle time", "tact": "Tact time",
+           "chenh_ke_hoach": "계획 대비 차이", "ton_kho": "재고", "thieu_vat_tu": "부족 수량", "cham_po": "PO 지연"}
+_DON_VI = {"en": {"phút": "min", "lần": "times", "giờ": "h", "giây": "s", "ngày": "days", "pcs/giờ": "pcs/h"},
+           "ko": {"phút": "분", "lần": "회", "giờ": "시간", "giây": "초", "ngày": "일", "pcs/giờ": "pcs/시간"}}
+_MAU = {
+    "vi": {"tong": "- %s toàn bảng: %s.", "dat": "- %s theo %s: %d dòng đạt, %d dòng không đạt.",
+           "xh": "- %s cao nhất: %s; thấp nhất: %s.", "ky_mo": "- Kỳ đang mở: số liệu là tiến độ tính đến hiện tại.",
+           "ky_mo_den": "- Kỳ đang mở: số liệu là tiến độ tính đến %s.",
+           "bang": "Đã lấy %d dòng dữ liệu", "bang_tong": " — tổng: ",
+           "khong_ai": "(Phần nhận xét bằng AI tạm thời không khả dụng.)"},
+    "en": {"tong": "- %s, whole table: %s.", "dat": "- %s against %s: %d rows meet it, %d rows do not.",
+           "xh": "- %s highest: %s; lowest: %s.", "ky_mo": "- Period still running: figures are progress so far.",
+           "ky_mo_den": "- Period still running: figures are progress up to %s.",
+           "bang": "Fetched %d rows", "bang_tong": " — totals: ",
+           "khong_ai": "(AI commentary temporarily unavailable.)"},
+    "ko": {"tong": "- %s (전체): %s.", "dat": "- %s %s 대비: 달성 %d행, 미달 %d행.",
+           "xh": "- %s 최고: %s; 최저: %s.", "ky_mo": "- 기간 진행 중: 현재까지의 진행 수치입니다.",
+           "ky_mo_den": "- 기간 진행 중: %s까지의 진행 수치입니다.",
+           "bang": "데이터 %d행을 가져왔습니다", "bang_tong": " — 합계: ",
+           "khong_ai": "(AI 해설을 일시적으로 사용할 수 없습니다.)"},
+}
+# Nguon nguong doc tu nhan_dinh (muc trang_thai["nguong"]["nguon"]): (nguoi dung dat, da duyet) — H53
+_NHAN_NGUON = {"vi": ("ngưỡng anh đặt", "ngưỡng đã duyệt"), "en": ("the threshold you set", "the approved threshold"),
+               "ko": ("설정하신 기준", "승인된 기준")}
+
+# Ten lay tu du lieu (ten line/may/model/chi so) ghep thang vao cau: bo ky tu vo hinh (loai Cf/Cs, vd ZWSP/RLO/
+# surrogate le), thay moi khoang trang/ky tu dieu khien bang mot dau cach, gop, bo dau cuoi, cat 40 ky tu roi bo
+# khoang trang cuoi lan nua.
+_RE_SACH_TEN = re.compile(r"[\s\x00-\x1f\x7f]+")
+
+
+def _lang(locale: Any) -> str:
+    """vi / en / ko; locale la / rong -> vi (mac dinh cua app)."""
+    l_ = str(locale or "vi").strip().lower()
+    return "ko" if l_.startswith("ko") else ("en" if l_.startswith("en") else "vi")
+
+
+def _sach_ten(v: Any) -> str:
+    if v is None:
+        return ""
+    if not isinstance(v, str):
+        v = str(v)
+    v = "".join(c for c in v if unicodedata.category(c) not in ("Cf", "Cs"))
+    return _RE_SACH_TEN.sub(" ", v).strip()[:40].strip()
+
+
+def _ten(t: str, lang: str) -> Optional[str]:
+    from app.planner import chi_so
+    m = chi_so.SO.get(t) or {}
+    if lang == "ko":
+        v = _TEN_KO.get(t)
+    else:
+        v = m.get("ten_vi" if lang == "vi" else "ten_en")
+    if not (isinstance(v, str) and v.strip()):
+        return None
+    return _sach_ten(v) or None
+
+
+def _gia_tri(v: Any, t: str, lang: str) -> Optional[str]:
+    from app.ai import nhan_dinh as _nd
+    from app.planner import chi_so
+    x = chi_so.so(v)
+    if x is None or x != x or x in (float("inf"), float("-inf")):
+        return None
+    s = _nd._fmt(x, lang == "vi")
+    dv = (chi_so.SO.get(t) or {}).get("don_vi", "") or ""
+    if dv == "%":
+        return s + "%"
+    dv = _DON_VI.get(lang, {}).get(dv, dv)
+    return (s + " " + dv) if dv else s
+
+
+def _nhan_nguong(n: Any, t: str, lang: str) -> str:
+    """'ngưỡng anh đặt (≥ 95%)' / 'the approved threshold (≤ 2%)' / '승인된 기준(80%..90%)'. Gia tri nguong la ->
+    chi nhan nguon."""
+    from app.ai import nhan_dinh as _nd
+    n = n if isinstance(n, dict) else {}
+    nhan = _NHAN_NGUON[lang][0 if n.get("nguon") == _nd.NGUON_GIA_DINH else 1]
+    lo, hi = (_gia_tri(n["min"], t, lang) if "min" in n else None), (_gia_tri(n["max"], t, lang) if "max" in n else None)
+    txt = ("%s..%s" % (lo, hi)) if lo and hi else (("≥ " + lo) if lo and "max" not in n else
+                                                   (("≤ " + hi) if hi and "min" not in n else ""))
+    if not txt:
+        return nhan
+    return (nhan + "(%s)" if lang == "ko" else nhan + " (%s)") % txt
+
+
+def dong_nhan_dinh(nd: Any, locale: Any) -> List[str]:
+    """Cac dong cau tu ban nhan dinh, theo trinh tu: ky mo, ty le toan bang (Σ/Σ), dat / khong dat theo NGUON nguong
+    (ky dong), xep hang cao / thap nhat. nd khong phai dict -> []. Moi dong mot dong that (ten da sach)."""
+    if not isinstance(nd, dict):
+        return []
+    from app.ai import nhan_dinh as _nd
+    lang = _lang(locale)
+    m = _MAU[lang]
+    out: List[str] = []
+    if nd.get("ky_mo"):
+        den = _sach_ten(nd.get("tinh_den")) if nd.get("tinh_den") is not None else ""
+        out.append(m["ky_mo_den"] % den if den else m["ky_mo"])
+    for t, g in (nd.get("tong") or {}).items() if isinstance(nd.get("tong"), dict) else []:
+        if not (isinstance(g, dict) and g.get("gop")):
+            continue
+        ten, gt = _ten(str(t), lang), _gia_tri(g.get("gia_tri"), str(t), lang)
+        if ten and gt:
+            out.append(m["tong"] % (ten, gt))
+    if not nd.get("ky_mo") and nd.get("co_nguong"):
+        # dem theo (chi so, nguong): hai nguon / hai muc nguong cua cung chi so la hai dong, khong gop
+        dem: Dict[tuple, List[int]] = {}
+        for x in nd.get("trang_thai") or []:
+            if isinstance(x, dict) and x.get("trang_thai") in (_nd.TT_DAT, _nd.TT_KHONG_DAT):
+                t = str(x.get("chi_so"))
+                d = dem.setdefault((t, _nhan_nguong(x.get("nguong"), t, lang)), [0, 0])
+                d[0 if x["trang_thai"] == _nd.TT_DAT else 1] += 1
+        for (t, nhan), (a, b) in dem.items():
+            ten = _ten(t, lang)
+            if ten:
+                out.append(m["dat"] % (ten, nhan, a, b))
+    for x in (nd.get("xep_hang") or [])[:3]:
+        if not isinstance(x, dict):
+            continue
+        t = str(x.get("chi_so"))
+        ten = _ten(t, lang)
+
+        def _ds(ds):
+            ps = []
+            for it in (ds or [])[:3]:
+                if isinstance(it, (list, tuple)) and len(it) == 2:
+                    gt = _gia_tri(it[1], t, lang)
+                    nm = _sach_ten(it[0])
+                    if gt and nm:
+                        ps.append("%s (%s)" % (nm, gt))
+            return ", ".join(ps)
+        cao, thap = _ds(x.get("cao_nhat")), _ds(x.get("thap_nhat"))
+        if ten and cao and thap:
+            out.append(m["xh"] % (ten, cao, thap))
+    return out
+
+
+def la_cot_ty_le(c: Any) -> bool:
+    """Cot ty le / trung binh: khong bao gio cong (B65-1: 30 dong plan_attainment_percent cong thanh 2.700)."""
+    c = str(c)
+    return ("%" in c or c.endswith("_pct") or c.endswith("_percent") or c.lower().startswith("avg")
+            or "Tact" in c)
+
+
+def _dong_bang(rows: List[dict], lang: str) -> str:
+    """'Đã lấy N dòng dữ liệu — tổng: <cot so luong> = X; ...' — tong 3 cot SO LUONG dau tien (cot ty le khong cong;
+    ty le toan bang lay tu nhan dinh, dong_nhan_dinh)."""
+    from app.ai import nhan_dinh as _nd
+    from app.planner import chi_so as _chi_so
+    from app.response_blocks import column_label
+    cols: List[Any] = []
+    for r in rows:
+        for c in r.keys():
+            if c not in cols:
+                cols.append(c)
+    so = [c for c in cols
+          if any(isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool) for r in rows)
+          and str(c).lower() not in ("version", "ordercount") and not la_cot_ty_le(c)]
+    bits = []
+    for c in so[:3]:
+        # chi_so.so: int qua lon (10**400) / NaN / inf -> None (float() tran se nem OverflowError, vo ca cau)
+        vals = [_chi_so.so(r.get(c)) for r in rows
+                if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)]
+        tot = sum(v for v in vals if v is not None)  # sum (khong fsum): tran ra inf, fsum nem OverflowError
+        if math.isfinite(tot):
+            # B95: nhan cot theo ngon ngu (ko chua co nhan rieng -> en), khong in khoa tho totalPlanQty. So cung dinh
+            # dang voi cac dong nhan dinh ben duoi (vi "1.500", en "1,500") — truoc day luon "1,500", doc nhu 1,5
+            bits.append("%s = %s" % (column_label(str(c), "vi" if lang == "vi" else "en"),
+                                     _nd._fmt(float(round(tot)), lang == "vi")))
+    m = _MAU[lang]
+    return (m["bang"] % len(rows)) + ((m["bang_tong"] + "; ".join(bits)) if bits else "") + "."
+
+
+def cau_du_phong(rows: Any, nd: Any, locale: Any) -> str:
+    """Cau tra loi khi LLM chet (Groq 429 / quota) ma bang co so: dong bang (so dong + tong cot so luong), cac dong
+    cua ban nhan dinh (dong_nhan_dinh — cung bo dung voi chan_so.cau_mau), dong 'nhan xet AI tam khong kha dung'."""
+    lang = _lang(locale)
+    ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
+    return "\n".join([_dong_bang(ds, lang)] + dong_nhan_dinh(nd, lang) + [_MAU[lang]["khong_ai"]])

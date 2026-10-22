@@ -219,7 +219,11 @@ def plan_data(entity="oee", f=None, t=None):
 KY_HQ = {"vi": "hôm qua %s" % d(HQ), "en": "yesterday %s" % d(HQ), "ko": "어제 %s" % d(HQ)}
 BO_LOC = ("Bộ lọc đã dùng", "Filters used")
 _RE_NGAY = re.compile(r"\d{2}/\d{2}/\d{4}")
-_RE_GIO = re.compile(r"\b\d{2}:\d{2}\b")
+# BAI 49 (S1T): \b khong co giua so va chu Han ("14:37까지": Hangul la \w) -> gio cua dong ho bi dem la so la o ko.
+# Ranh gioi theo CHU SO (khong phai \w) dung cho moi ngon ngu.
+_RE_GIO = re.compile(r"(?<!\d)\d{2}:\d{2}(?!\d)")
+# Cau du phong (LLM chet) theo ngon ngu nguoi hoi — truoc BAI 49 ko roi ve en ("Fetched 2 rows") la LOI, khong ghim
+DU_PHONG_2 = {"vi": "Đã lấy 2 dòng", "en": "Fetched 2 rows", "ko": "데이터 2행을 가져왔습니다"}
 _RE_SO = re.compile(r"\d+(?:[.,]\d+)*")
 _RE_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
 
@@ -346,7 +350,7 @@ def phan_t1(client, nhan=""):
                         check(ten + " prompt khong co 'not supported yet'", "not supported yet" not in (he + u).lower())
                 check(ten + " co goi LLM tong hop", bool(LLM.prompts))
             else:
-                chinh = "Đã lấy 2 dòng" if loc == "vi" else "Fetched 2 rows"
+                chinh = DU_PHONG_2[loc]
             kiem_thu_tu(ten, txt, chinh, ghi_chu=so)
             # T3: canh bao OP > 100 % mot lan / line, khong dong B60 rieng, so nguyen van
             i_n = txt.find("ℹ️")
@@ -404,7 +408,7 @@ def phan_t1b(client, nhan=""):
                                 tuoi=tuoi if tuoi in txt else None, bo_loc=bl)
                     check(ten + " Bộ lọc la doan CUOI", doan(txt)[-1].startswith(bl), txt)
                     continue
-                chinh = LOSS_LLM[loc] if nhanh == "llm" else ("Đã lấy 2 dòng" if loc == "vi" else "Fetched 2 rows")
+                chinh = LOSS_LLM[loc] if nhanh == "llm" else DU_PHONG_2[loc]
                 kiem_thu_tu(ten, txt, chinh, tuoi=tuoi)
                 check(ten + " 🕒 nam o doan CUOI", doan(txt)[-1].startswith(tuoi), txt)
                 kiem_so_nguon(ten + " T7", txt, tap_so(ROWS_LOSS, len(ROWS_LOSS), tong_cot(ROWS_LOSS)))
