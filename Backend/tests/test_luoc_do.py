@@ -215,8 +215,23 @@ check("A: co ca hai nha may TMS / DJVN, >= 50 loai cap, co line / process / work
       set(A_JSON["nha_may"]) >= {"TMS", "DJVN"} and len(A_LOAI) >= 50
       and {"line", "process", "work_station", "equipment_id"} <= A_LOAI)
 check("A: khong co bang *_history lam loai cap", not [b for b in A_LOAI if b.endswith("_history")])
+LOI_DA_BIET_SAI = {"processtype", "equipment", "shift", "tram", "cong_doan", "may"}
+
+
+def ngoai_cay_sai(tap, a_loai):
+    """Ten trong NGOAI_CAY khong duoc la chieu da biet sai (5.4) hay ten loai cap trong A (khong nong test cho xanh)."""
+    chuan_tap = {chuan(x) for x in tap} | {str(x).lower() for x in tap}
+    return sorted((chuan_tap & LOI_DA_BIET_SAI) | (chuan_tap & set(a_loai)))
+
+
+check("NGOAI_CAY khong chua chieu da biet sai / ten loai cap trong A (%s)" % ngoai_cay_sai(NGOAI_CAY, A_LOAI),
+      not ngoai_cay_sai(NGOAI_CAY, A_LOAI))
+check("NGOAI_CAY dot bien: them equipment -> bi bat", ngoai_cay_sai(NGOAI_CAY | {"equipment"}, A_LOAI) == ["equipment"])
+check("NGOAI_CAY dot bien: them processType -> bi bat", "processtype" in ngoai_cay_sai(NGOAI_CAY | {"processType"}, A_LOAI))
+check("NGOAI_CAY dot bien: them shift -> bi bat", "shift" in ngoai_cay_sai(NGOAI_CAY | {"shift"}, A_LOAI))
+check("NGOAI_CAY dot bien: them ten loai cap trong A (line) -> bi bat", "line" in ngoai_cay_sai(NGOAI_CAY | {"line"}, A_LOAI))
 CFG = doc_yaml(CONFIG)
-LOI = kiem(CFG, A_JSON, A_LOAI)
+LOI =kiem(CFG, A_JSON, A_LOAI)
 print("--- Loi da biet (muc 5.4) + loi phat hien them: %d ---" % len(LOI))
 for l in LOI:
     check(l, False)
