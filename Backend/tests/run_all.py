@@ -1418,6 +1418,9 @@ UNIT = [
     # run_all KHONG co co "da biet HONG": bo nay lam bang TONG HOP bao 1 tang HONG cho den khi P5 sua; KHONG noi test.
     ("MHM-P0 — test_luoc_do: ontology/tools/templates tham chiếu lược đồ A (JSON) + B; 3 ngôn ngữ; đột biến (HỎNG có chủ ý tới P5)",
      ["tests/test_luoc_do.py"], ""),
+    # MHM-P1 (22/10): B khai tay + KG_TREE sinh tu A + B giong het ban viet tay cu; HQ ao / la_cuoi / loai tram; dot bien
+    ("MHM-P1 — mo_hinh_mien.yaml (B) nạp lỗi khi tham chiếu loại không có trong A; KG_TREE sinh == bản cũ + HQ/la_cuoi/loại trạm; đột biến",
+     ["tests/test_mo_hinh_mien.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
