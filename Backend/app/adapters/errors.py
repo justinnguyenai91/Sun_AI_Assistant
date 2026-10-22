@@ -4,6 +4,13 @@ MES_HTTP_ERROR = "mes_http_error"          # MES tra ma HTTP loi
 MES_UNREACHABLE = "mes_unreachable"        # khong ket noi duoc MES
 MES_DU_LIEU_HONG = "mes_du_lieu_hong"      # B93c: MES tra 200 nhung du lieu khong doc duoc
 MA_MES_KHONG_TRA_DU_LIEU = frozenset({MES_HTTP_ERROR, MES_UNREACHABLE, MES_DU_LIEU_HONG})
+# BAI 56: cac ma `error` con lai cua payload /analyze / notice, cung MOT cho khai. Cau tra loi theo ma nam o
+# khung_tra_loi.CAU_THEO_MA (khoa bang cac hang nay, khong bang chuoi tran).
+NO_PERMISSION = "no_permission"            # MES tu choi token RIENG cua nguoi hoi (quyen)
+MES_UNAUTHORIZED = "mes_unauthorized"      # MES tu choi token tich hop cua Sun / loi cau hinh FeatureCode
+INTERNAL_ERROR = "internal_error"
+LLM_UNAVAILABLE = "llm_unavailable"
+UPSTREAM_TIMEOUT = "upstream_timeout"
 
 
 class MesAuthError(Exception):

@@ -37,6 +37,8 @@ _MOC = (("hom_nay", "today"), ("hom_qua", "yesterday"), ("tuan_nay", "this_week"
 
 def ngon_ngu(locale: Any) -> int:
     """0 = vi, 1 = en, 2 = ko (dung chung cho moi chuoi trong module)."""
+    if isinstance(locale, bool):  # tang duoi (nguong_gia_dinh ...) con truyen co is_vi: True = vi, False = en
+        return 0 if locale else 1
     loc = str(locale or "vi").strip().lower()
     return 0 if loc.startswith("vi") else (2 if loc.startswith("ko") else 1)
 
@@ -362,3 +364,522 @@ def cau_toi_thieu(so_dong: Any, locale: Any) -> str:
     khung_tra_loi (nhap dau file); khung_tra_loi chi nhap response_blocks tre (trong ham, _dong_bang) nen khong vong."""
     m = _MAU[_lang(locale)]
     return (m["toi_thieu"] % so_dong) if so_dong else m["khong_dong"]
+
+
+# ---------------------------------------------------------------- BAI 56: MOT noi dung cau cho nguoi dung, du vi/en/ko
+# BAI 49 moi gom cau tra loi KHONG qua LLM ve hai noi; con lai app.py / chan_so / response_blocks / nguong_gia_dinh
+# van tu chon cau theo `is_vi` (ko lui im lang ve tieng Anh) va cau loi MES viet tay trung CAU_THEO_MA. Tu nay:
+#  - moi cau co mau (vi, en, ko) o day, goi bang cau(ma, locale, **tham_so); ko khong con lui ve en;
+#  - cau theo MA LOI khoa bang hang cua app.adapters.errors (khong bang chuoi tran);
+#  - tests/test_bai56.py (AST) quet app/ va that bai neu mot cho moi chon cau-theo-ngon-ngu ngoai file nay, tru
+#    danh sach ngoai le co ly do.
+# Mau dung %(ten)s; ky tu % that viet %%. Mau khong tham so duoc dung nguyen (khong qua toan tu %).
+from app.adapters import errors  # noqa: E402  — errors khong import gi -> khong vong
+
+
+def chon_cap(vi: Any, en: Any, locale: Any) -> Any:
+    """Cap (vi, en) do tang duoi (adapter / ngoai le mang theo e.vi, e.en) dang dung: ko lui ve en — MOT cho duy nhat
+    cho chuyen lui nay (tang duoi chua co ban ko)."""
+    return vi if ngon_ngu(locale) == 0 else en
+
+
+_LOAI_BIEU_DO = {"bar": ("cột", "bar", "막대"), "line": ("đường", "line", "선"), "pie": ("tròn", "pie", "원형")}
+
+
+def ten_loai_bieu_do(loai: Any, locale: Any) -> str:
+    """Ten loai bieu do theo ngon ngu; loai la thi tra nguyen van."""
+    b = _LOAI_BIEU_DO.get(str(loai))
+    return b[ngon_ngu(locale)] if b else str(loai)
+
+
+_CAU: Dict[str, tuple] = {
+    # ---- tra loi khong qua LLM trong app.py
+    "xep_hang_thap": ("**%(ten)s** có **%(chi_so)s = %(gt)s** — thấp nhất trong %(n)d dòng của bảng vừa xem.",
+                      "**%(ten)s** has **%(chi_so)s = %(gt)s** — lowest of %(n)d rows in the table above.",
+                      "**%(ten)s**의 **%(chi_so)s = %(gt)s** — 방금 본 표의 %(n)d개 행 중 가장 낮습니다."),
+    "xep_hang_cao": ("**%(ten)s** có **%(chi_so)s = %(gt)s** — cao nhất trong %(n)d dòng của bảng vừa xem.",
+                     "**%(ten)s** has **%(chi_so)s = %(gt)s** — highest of %(n)d rows in the table above.",
+                     "**%(ten)s**의 **%(chi_so)s = %(gt)s** — 방금 본 표의 %(n)d개 행 중 가장 높습니다."),
+    "ke_tiep": ("Kế tiếp:", "Next:", "다음:"),
+    "bo_dong_dien": ("Không xếp hạng %(n)d dòng toàn 0 / trống (tháng %(ds)s — có thể là tháng không có dữ liệu).",
+                     "%(n)d all-zero / empty row(s) not ranked (month %(ds)s — likely no data).",
+                     "값이 모두 0이거나 비어 있는 %(n)d개 행은 순위에서 제외했습니다 (월 %(ds)s — 데이터가 없는 달일 수 있음)."),
+    "tinh_tu_bang": ("_(Trả lời tính trực tiếp từ bảng; phần bình luận bằng AI đang tạm bận.)_",
+                     "_(Computed directly from the table; AI commentary is busy.)_",
+                     "_(표에서 직접 계산한 답변입니다. AI 해설은 현재 사용할 수 없습니다.)_"),
+    "bang_gan_nhat_ai_ban": (
+        "Bảng gần nhất có %(n)d dòng với các cột: %(cot)s. Hiện phần phân tích bằng AI đang bận nên mình chưa diễn giải "
+        "được — bạn thử lại sau ít phút, hoặc hỏi kèm chiều cần xem (ví dụ 'theo line').",
+        "The last table has %(n)d rows with columns: %(cot)s. AI analysis is busy right now — retry shortly, or ask "
+        "with a dimension (e.g. 'by line').",
+        "가장 최근 표에는 %(n)d개 행과 다음 열이 있습니다: %(cot)s. 지금은 AI 분석이 바빠 해석해 드리지 못했습니다 — "
+        "잠시 후 다시 시도하시거나 보고 싶은 기준(예: 'line별')을 함께 질문해 주세요."),
+    "chat_ban": (
+        "Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian "
+        "giúp mình.",
+        "I'm busy at the moment — please try again. For data, tell me the factory (TMS/DJVN) and the period.",
+        "지금 처리 중이라 바쁩니다. 다시 질문해 주세요. 데이터가 필요하시면 공장(TMS/DJVN)과 기간을 알려 주세요."),
+    "token_hong": (
+        "Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. Bạn đăng nhập lại MES rồi hỏi lại.",
+        "The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. Please sign in "
+        "to the MES again and retry.",
+        "함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
+        "MES에 다시 로그인한 후 다시 질문해 주세요."),
+    "ve_bieu_do": ("Biểu đồ %(loai)s theo **%(x)s** cho bảng bạn vừa xem (%(y)s).",
+                   "%(loai)s chart by **%(x)s** for the table you just viewed (%(y)s).",
+                   "방금 보신 표를 **%(x)s** 기준 %(loai)s 차트로 그렸습니다 (%(y)s)."),
+    "ve_bieu_do_duoc": ("Được. ", "Yes. ", "네. "),
+    "ve_bieu_do_chua_co_bang": (
+        "Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo "
+        "line”), rồi bảo “vẽ biểu đồ cột” là mình dựng ngay trên bảng đó.",
+        "I can draw bar / line / pie charts from a data table. Ask for the data first (e.g. \"production today by "
+        "line\"), then say \"draw a bar chart\".",
+        "데이터 표로 막대 / 선 / 원형 차트를 그릴 수 있습니다. 먼저 데이터를 질문해 주세요 (예: “오늘 line별 생산량”). "
+        "그런 다음 “막대 차트 그려줘”라고 하시면 바로 그려 드립니다."),
+    "ngoai_pham_vi_duoi": (
+        "\n\nMình trả lời được: sản lượng, kế hoạch vs thực tế, OEE, lỗi, dừng máy, nhập/xuất kho, tồn kho, cân đối vật "
+        "tư, kiểm tra chất lượng, bảo trì, lịch sản xuất và hàng đang về.",
+        "\n\nI can answer: output, plan vs actual, OEE, defects, downtime, goods receipt/issue, inventory, material "
+        "coverage, quality inspection, maintenance, production schedule and inbound deliveries.",
+        "\n\n답변 가능한 항목: 생산량, 계획 대비 실적, OEE, 불량, 설비 정지, 입고/출고, 재고, 자재 충족, 품질 검사, "
+        "보전, 생산 일정, 입고 예정."),
+    "nha_may_la": (
+        "Mình không biết nhà máy \"%(ten)s\". Hiện Sun đọc được dữ liệu của TMS và DJVN (và hai môi trường thử "
+        "FAC01_CLOUD, DJVN1_CLOUD). Bạn muốn xem nhà máy nào?",
+        "I do not know factory \"%(ten)s\". Sun covers TMS and DJVN (plus test environments FAC01_CLOUD and "
+        "DJVN1_CLOUD). Which factory do you mean?",
+        "\"%(ten)s\" 공장은 알 수 없습니다. 현재 Sun은 TMS와 DJVN(그리고 테스트 환경 FAC01_CLOUD, DJVN1_CLOUD)의 "
+        "데이터를 조회할 수 있습니다. 어느 공장을 보시겠습니까?"),
+    "cdk_co_tat": (
+        "Số lượt quét chỉ có trong kho bản sao (kỳ đã đóng sổ); MES API không có chỉ số này và Sun chưa mở tra kho trong "
+        "chat.",
+        "Scan counts only exist in the warehouse copy (closed periods); the MES API has no such metric and Sun has not "
+        "enabled warehouse lookup in chat yet.",
+        "스캔 횟수는 사본 창고(마감된 기간)에만 있으며 MES API에는 이 지표가 없고, Sun은 아직 채팅에서 창고 조회를 "
+        "열지 않았습니다."),
+    "truy_vet_nhieu_ma": ("Bạn muốn truy vết mã nào? Mỗi lần mình truy một mã:",
+                          "Which code should I trace? I trace one code at a time:",
+                          "어느 코드를 추적하시겠습니까? 한 번에 하나의 코드만 추적합니다:"),
+    "truy_vet_ma_loi": (
+        "Mã cần truy vết không hợp lệ (quá 100 ký tự, có ký tự điều khiển / vô hình hoặc là danh sách). Bạn gõ lại đúng "
+        "một mã nhé, ví dụ *truy vết nhãn ABC123*.",
+        "The code to trace is invalid (over 100 characters, contains control / invisible characters or is a list). "
+        "Please retype one code, e.g. *trace label ABC123*.",
+        "추적할 코드가 올바르지 않습니다 (100자 초과, 제어 / 보이지 않는 문자 포함 또는 목록). 코드 하나만 다시 "
+        "입력해 주세요. 예: *라벨 ABC123 추적*."),
+    "truy_vet_thieu_ma": (
+        "Bạn muốn truy vết mã nào? Ghi rõ mã, ví dụ *truy vết nhãn ABC123* (nhãn sản phẩm → PO → lô vật tư → NCC) hoặc "
+        "*lô L123 đã dùng cho sản phẩm nào*.",
+        "Which code should I trace? Name it, e.g. *trace label ABC123* (product label → PO → material lots → supplier) "
+        "or *which products used lot L123*.",
+        "어느 코드를 추적하시겠습니까? 코드를 명확히 적어 주세요. 예: *라벨 ABC123 추적* (제품 라벨 → PO → 자재 로트 → "
+        "공급사) 또는 *로트 L123을 사용한 제품은?*"),
+    "ten_goi_mo_ho": ("“%(ten)s” ứng với %(n)d mã khác nhau — bạn muốn xem mã nào?\n",
+                      "“%(ten)s” matches %(n)d different codes — which one do you mean?\n",
+                      "“%(ten)s”에 해당하는 코드가 %(n)d개 있습니다 — 어느 코드를 보시겠습니까?\n"),
+    "hoi_sau_thieu_line": (
+        "Bạn muốn tìm nguyên nhân cho line nào? Ghi rõ mã line, ví dụ *vì sao lỗi line FC01 tháng 9/2026 tăng*.",
+        "Which line should I analyse? Name the line code, e.g. *why did defects rise on line FC01 in September 2026*.",
+        "어느 line의 원인을 찾아볼까요? line 코드를 명확히 적어 주세요. 예: *line FC01의 2026년 9월 불량이 늘어난 이유*."),
+    "ky_tuong_lai": (
+        "Kỳ %(ky)s chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem một kỳ đã qua (ví dụ *năm nay*, *tháng trước*) "
+        "hoặc hỏi **kế hoạch** cho kỳ này.",
+        "The period %(ky)s has not started yet, so there is no actual data. You can look at a past period (e.g. *this "
+        "year*, *last month*) or ask for the **plan** for this period.",
+        "%(ky)s은(는) 아직 오지 않아 실제 데이터가 없습니다. 지난 기간(예: 올해, 지난달)을 보시거나, "
+        "이 기간의 계획을 물어보세요."),
+    "mac_dinh_ky": ("ℹ️ Câu hỏi không nêu mốc thời gian nên mình lấy tháng này (%(tu)s → %(den)s).",
+                    "ℹ️ No period was given, so I used this month (%(tu)s → %(den)s).",
+                    "ℹ️ 기간이 지정되지 않아 이번 달(%(tu)s → %(den)s)을 사용했습니다."),
+    "cat_pham_vi": (
+        "⚠️ Phạm vi truy vấn tối đa %(thang)s tháng/lần — mình lấy dữ liệu từ %(tu)s đến nay thay vì %(yeu_cau)s. Cần xa "
+        "hơn, bạn hỏi theo từng giai đoạn nhé.",
+        "⚠️ Query window capped at %(thang)s months — data starts %(tu)s instead of %(yeu_cau)s. Ask per-period for "
+        "older history.",
+        "⚠️ 조회 범위는 한 번에 최대 %(thang)s개월입니다 — %(yeu_cau)s 대신 %(tu)s부터 현재까지의 데이터를 가져왔습니다. "
+        "더 이전 기록은 기간별로 질문해 주세요."),
+    "ngay_lich": ("số ngày còn lại tính theo ngày lịch (gồm hôm nay), chưa trừ ngày nghỉ",
+                  "days left are calendar days (incl. today), holidays not excluded",
+                  "남은 일수는 달력 기준(오늘 포함)이며 휴일은 제외하지 않았습니다"),
+    # ---- bang rong (app._empty_result_core) + dong bo loc
+    "rong_chua_den": ("Kỳ %(ky)s chưa đến nên chưa thể có %(nhan)s%(noi)s.",
+                      "The period %(ky)s is in the future, so there is no %(nhan)s%(noi)s yet.",
+                      "%(ky)s 기간은 아직 오지 않아 %(nhan)s%(noi)s 기록이 아직 없습니다."),
+    "rong_su_kien": ("**Không có %(nhan)s nào** được ghi nhận%(noi)s%(luc)s.",
+                     "**No %(nhan)s** were recorded%(noi)s%(luc)s.",
+                     "**%(nhan)s 기록이 없습니다**%(noi)s%(luc)s."),
+    "rong_du_lieu": ("Chưa có %(nhan)s%(noi)s%(luc)s.", "No %(nhan)s%(noi)s%(luc)s.",
+                     "%(nhan)s%(noi)s%(luc)s 데이터가 아직 없습니다."),
+    "rong_noi": (" tại nhà máy %(ten)s", " at %(ten)s", " (%(ten)s 공장)"),
+    "rong_luc": (" %(ky)s", " %(ky)s", " (%(ky)s)"),
+    "ky_mo_rong": (" Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn.",
+                   " This period is still open; figures are as of the query time.",
+                   " 이 기간은 아직 끝나지 않았으며, 수치는 조회 시점 기준입니다."),
+    "rong_loc_theo": (" (Truy vấn đang lọc theo %(ds)s; bỏ bớt điều kiện sẽ thấy phạm vi rộng hơn.)",
+                      " (Filtered by %(ds)s; drop it for a wider view.)",
+                      " (%(ds)s(으)로 필터링된 조회입니다. 조건을 줄이면 더 넓은 범위를 볼 수 있습니다.)"),
+    "rong_nhan_mac_dinh": ("dữ liệu phù hợp", "matching data", "해당 데이터"),
+    "ky_ngay": ("ngày %(d)s", "on %(d)s", "%(d)s"),
+    "ky_thang": ("tháng %(m)d/%(y)d", "in %(m02)s/%(y)d", "%(y)d년 %(m)d월"),
+    "ky_nam": ("năm %(y)d", "in %(y)d", "%(y)d년"),
+    "ky_tu_thang": ("từ tháng %(m1)d/%(y1)d đến tháng %(m2)d/%(y2)d", "from %(m1_02)s/%(y1)d to %(m2_02)s/%(y2)d",
+                    "%(y1)d년 %(m1)d월 ~ %(y2)d년 %(m2)d월"),
+    "ky_tu_ngay": ("từ %(d1)s đến %(d2)s", "from %(d1)s to %(d2)s", "%(d1)s ~ %(d2)s"),
+    "loc_nha_may": ("nhà máy %(v)s", "factory %(v)s", "%(v)s 공장"),
+    "loc_ky": ("kỳ %(v)s", "period %(v)s", "기간 %(v)s"),
+    "loc_chi_so": ("chỉ số: %(v)s", "metric: %(v)s", "지표: %(v)s"),
+    "loc_dong": ("\n\nBộ lọc đã dùng: %(ds)s.", "\n\nFilters used: %(ds)s.", "\n\n사용한 필터: %(ds)s."),
+    # ---- hoi lai ma / ten may (app._kiem_ma_go) + cau hoi lai nha may / ky (app._hoi_nha_may, app._hoi_ky)
+    "ma_nhieu_danh_muc": (
+        "Mã “%(ma)s” có trong nhiều danh mục của nhà máy %(nm)s (%(ds)s) — bạn muốn xem theo loại nào?",
+        "Code “%(ma)s” is in several lists of factory %(nm)s (%(ds)s) — which one do you mean?",
+        "코드 “%(ma)s”은(는) %(nm)s 공장의 여러 목록에 있습니다 (%(ds)s) — 어느 항목으로 보시겠습니까?"),
+    "may_mo_ho": ("Tên máy này ứng với %(n)d máy ở nhà máy %(nm)s — bạn muốn xem máy nào?",
+                  "This machine name matches %(n)d machines at factory %(nm)s — which one?",
+                  "이 설비 이름은 %(nm)s 공장의 설비 %(n)d대와 일치합니다 — 어느 설비를 보시겠습니까?"),
+    "may_khong_thay": ("Mình không tìm thấy máy đó trong danh mục máy của nhà máy %(nm)s.",
+                       "I could not find that machine in the machine list of factory %(nm)s.",
+                       "%(nm)s 공장의 설비 목록에서 해당 설비를 찾을 수 없습니다."),
+    "may_khong_thay_goi_y": (
+        " Có máy trùng tên ở nhà máy %(ds)s — bạn muốn xem nhà máy đó không? (Mình không tự đổi nhà máy.)",
+        " A machine with that name exists at %(ds)s — do you want that factory? (I will not switch on my own.)",
+        " 같은 이름의 설비가 %(ds)s 공장에 있습니다 — 해당 공장을 보시겠습니까? (공장은 임의로 바꾸지 않습니다.)"),
+    "may_khong_thay_hoi": (" Bạn ghi rõ tên hoặc mã máy giúp mình.", " Please give the exact machine name or code.",
+                           " 설비 이름이나 코드를 정확히 적어 주세요."),
+    "ten_nhieu_loai": ("“%(ten)s” vừa là %(loai)s, vừa trùng tên máy ở nhà máy %(nm)s — bạn muốn xem theo cái nào?",
+                       "“%(ten)s” is both a %(loai)s and a machine name at factory %(nm)s — which one do you mean?",
+                       "“%(ten)s”은(는) %(loai)s이면서 %(nm)s 공장의 설비 이름이기도 합니다 — 어느 쪽으로 보시겠습니까?"),
+    "may_chua_ho_tro": (
+        "Sun đã nhận ra máy %(ten)s, nhưng công cụ dữ liệu cho câu này chưa hỗ trợ lọc theo máy — mình không đưa số tổng "
+        "nhà máy thay thế.",
+        "Sun recognised machine %(ten)s, but the data tool for this question cannot filter by machine yet — no "
+        "factory-wide figure is given instead.",
+        "Sun이 설비 %(ten)s을(를) 인식했지만, 이 질문의 데이터 도구는 아직 설비별 필터링을 지원하지 않습니다 — "
+        "대신 공장 전체 수치를 제공하지 않습니다."),
+    "may_duoc_theo_may": (" Theo máy mình xem được: %(ds)s.", " Per machine I can show: %(ds)s.",
+                          " 설비별로 볼 수 있는 항목: %(ds)s."),
+    "hoac": ("hoặc", "or", "또는"),
+    "nhom_production": ("hệ thống production", "production", "production 시스템"),
+    "nhom_test": ("hệ thống test trên cloud", "cloud test", "클라우드 test 시스템"),
+    "goi_y_ky": ("hoặc ghi rõ, ví dụ *tháng 8/2026*", "or name it, e.g. *August 2026*", "또는 직접 적어 주세요, 예: *2026년 8월*"),
+    # ---- ngoai pham vi (app._OUT_OF_SCOPE_RULES khoa theo ma luat)
+    "oos_hr_data": ("Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
+                    "Sun has no HR data (salary, attendance, leave); the MES does not expose it.",
+                    "Sun에는 인사 데이터(급여, 근태, 휴가)가 없습니다 — MES가 이 부분을 제공하지 않습니다."),
+    "oos_forecast": ("Sun chỉ trả số liệu đã ghi nhận trong MES, chưa dự báo. Phần mô phỏng và dự báo nằm ở giai đoạn sau.",
+                     "Sun only reports figures already recorded in the MES; forecasting is planned for a later version.",
+                     "Sun은 MES에 기록된 수치만 제공하며 아직 예측은 하지 않습니다. 시뮬레이션과 예측은 이후 단계에서 "
+                     "제공될 예정입니다."),
+    "oos_write_action": ("Sun chỉ đọc dữ liệu MES, không tạo hay sửa bất cứ thứ gì. Thao tác này cần làm trên màn hình MES.",
+                         "Sun is read-only: it never creates or edits MES data. Please do this on the MES screen.",
+                         "Sun은 읽기 전용이라 MES 데이터를 생성하거나 수정하지 않습니다. 이 작업은 MES 화면에서 "
+                         "진행해 주세요."),
+    "oos_sop": ("Sun chưa đọc tài liệu quy trình / thông số kỹ thuật, chỉ trả lời từ số liệu MES.",
+                "Sun does not read SOP or technical documents; it answers from MES data only.",
+                "Sun은 절차 / 기술 사양 문서를 읽지 않으며 MES 데이터로만 답변합니다."),
+    "oos_cost": ("Sun chưa có dữ liệu giá và chi phí — phần này nằm ở hệ thống kế toán, không phải MES.",
+                 "Sun has no pricing or cost data; that lives in the accounting system, not the MES.",
+                 "Sun에는 가격 및 비용 데이터가 없습니다 — 이 부분은 MES가 아니라 회계 시스템에 있습니다."),
+    # ---- chan so (kiem soat so la)
+    "ten_loc_line": ("line", "line", "line"), "ten_loc_lines": ("line", "lines", "line"),
+    "ten_loc_line_name": ("tên line", "line name", "line 이름"),
+    "ten_loc_model": ("model", "model", "model"), "ten_loc_models": ("model", "models", "model"),
+    "ten_loc_may": ("máy", "machine", "설비"), "ten_loc_cong_doan": ("công đoạn", "process", "공정"),
+    "ten_loc_vat_tu": ("vật tư", "material", "자재"), "ten_loc_ncc": ("nhà cung cấp", "supplier", "공급사"),
+    # ---- ngưỡng giả định (nguong_gia_dinh)
+    "ng_chua_luu_dat": (
+        "Chưa lưu được ngưỡng vào hội thoại (lỗi lưu trữ) — ngưỡng anh đặt chỉ áp dụng cho câu này: %(ds)s.",
+        "Could not save the threshold to this conversation (storage error) — the threshold you set applies to this "
+        "question only: %(ds)s.",
+        "대화에 기준을 저장하지 못했습니다(저장소 오류) — 설정하신 기준은 이번 질문에만 적용됩니다: %(ds)s."),
+    "ng_chua_bo": (
+        "Chưa bỏ được ngưỡng đã lưu (lỗi lưu trữ) — ngưỡng chỉ không dùng cho câu này; câu sau có thể vẫn dùng ngưỡng cũ.",
+        "Could not remove the saved threshold (storage error) — it is skipped for this question only; later questions "
+        "may still use the old threshold.",
+        "저장된 기준을 삭제하지 못했습니다(저장소 오류) — 이번 질문에서만 사용하지 않으며, 이후 질문에는 이전 기준이 "
+        "계속 쓰일 수 있습니다."),
+    "ng_doi_tu": ("%(ten)s từ %(cu)s thành %(moi)s", "%(ten)s from %(cu)s to %(moi)s", "%(ten)s: %(cu)s → %(moi)s"),
+    "ng_hanh_doi": ("đổi", "Changed", "변경했습니다"), "ng_hanh_luu": ("lưu", "Saved", "저장했습니다"),
+    "ng_da_luu": (
+        "Đã %(hanh)s ngưỡng anh đặt cho hội thoại này: %(bits)s (áp cho mọi nhà máy, chỉ trong hội thoại này; nói “bỏ "
+        "ngưỡng” để bỏ).",
+        "%(hanh)s the threshold you set for this conversation: %(bits)s (applies to every factory, this conversation "
+        "only; say “remove threshold” to drop it).",
+        "이 대화에 설정하신 기준을 %(hanh)s: %(bits)s (모든 공장에 적용, 이 대화에서만 유효하며, “기준 삭제”라고 "
+        "말씀하시면 해제됩니다)."),
+    "ng_khong_co": ("Hội thoại này chưa có ngưỡng anh đặt%(cho)s.",
+                    "There is no threshold you set in this conversation%(cho)s.",
+                    "이 대화에는 설정하신 기준이 없습니다%(cho)s."),
+    "ng_cho": (" cho %(ds)s", " for %(ds)s", " (%(ds)s)"),
+    "ng_con_giu": (" Còn giữ: %(ds)s.", " Still kept: %(ds)s.", " 유지 중: %(ds)s."),
+    "ng_da_bo": (
+        "Đã bỏ ngưỡng anh đặt: %(bo)s. Chỉ số không còn ngưỡng thì Sun chỉ nêu số (hoặc theo ngưỡng đã duyệt nếu "
+        "có).%(con)s",
+        "Removed the threshold you set: %(bo)s. Metrics without a threshold are only reported as figures (or scored "
+        "against an approved threshold, if any).%(con)s",
+        "설정하신 기준을 삭제했습니다: %(bo)s. 기준이 없는 지표는 수치만 안내합니다(승인된 기준이 있으면 그 기준으로 "
+        "평가합니다).%(con)s"),
+    "ng_xem_trong": (
+        "Hội thoại này chưa có ngưỡng anh đặt. Anh có thể nói, ví dụ, “đặt target OEE 95%”; nói “bỏ ngưỡng” để bỏ.",
+        "No threshold set in this conversation. You can say e.g. “set OEE target 95%”; say “remove threshold” to drop "
+        "it.",
+        "이 대화에는 설정하신 기준이 없습니다. 예를 들어 “OEE 목표 95% 설정”이라고 말씀해 보세요. “기준 삭제”라고 "
+        "하시면 해제됩니다."),
+    "ng_xem": ("Ngưỡng anh đặt trong hội thoại này (áp cho mọi nhà máy): %(ds)s. Nói “bỏ ngưỡng” để bỏ.",
+               "Thresholds you set in this conversation (all factories): %(ds)s. Say “remove threshold” to drop them.",
+               "이 대화에서 설정하신 기준(모든 공장 적용): %(ds)s. “기준 삭제”라고 말씀하시면 해제됩니다."),
+    "ng_khong_cham": (
+        "%(ten)s không chấm đạt/không đạt (tồn kho chỉ mô tả, tact là chuẩn, chênh kế hoạch chưa có chiều được duyệt) "
+        "nên Sun không lưu ngưỡng này. Anh muốn đặt ngưỡng cho chỉ số khác không?",
+        "%(ten)s is not scored (stock is only described, tact is a standard, plan variance has no approved "
+        "direction), so this threshold is not saved. Would you like a threshold for another metric?",
+        "%(ten)s은(는) 달성/미달 평가 대상이 아니므로(재고는 설명만, tact는 표준값, 계획 대비 차이는 승인된 방향이 "
+        "없음) 이 기준은 저장하지 않았습니다. 다른 지표에 기준을 설정하시겠습니까?"),
+    "ng_hl_chi_so": (
+        "Anh muốn đặt ngưỡng cho chỉ số nào? Ví dụ: “đặt target OEE 95%”, “target tỷ lệ lỗi 1,5%”.",
+        "Which metric is the threshold for? E.g. “set OEE target 95%”, “defect rate target 1.5%”.",
+        "어떤 지표의 기준을 설정하시겠습니까? 예: “OEE 목표 95% 설정”, “불량률 목표 1.5%”."),
+    "ng_hl_gia_tri": ("Anh muốn đặt ngưỡng %(ten)s là bao nhiêu%(dv)s?",
+                      "What value should the %(ten)s threshold be%(dv)s?",
+                      "%(ten)s 기준을 얼마로 설정하시겠습니까%(dv)s?"),
+    "ng_don_vi_loi": (
+        "“lỗi %(vs)s” là tỷ lệ lỗi %(vs)s%% hay số lỗi %(vs)s pcs? Anh ghi rõ giúp em, ví dụ “target tỷ lệ lỗi %(vs)s%%” "
+        "hoặc “target số lỗi %(vs)s pcs”.",
+        "Is “defect %(vs)s” a defect rate of %(vs)s%% or %(vs)s defects (pcs)? Please say e.g. “defect rate target "
+        "%(vs)s%%” or “defect count target %(vs)s pcs”.",
+        "“불량 %(vs)s”은(는) 불량률 %(vs)s%%입니까, 아니면 불량 수 %(vs)s pcs입니까? 예를 들어 “불량률 목표 %(vs)s%%” "
+        "또는 “불량 수 목표 %(vs)s pcs”처럼 명확히 말씀해 주세요."),
+    "ng_don_vi_lech": (
+        "%(ten)s tính bằng %(dv)s, không khớp đơn vị anh ghi (%(ghi)s). Anh muốn ngưỡng bao nhiêu %(dv)s?",
+        "%(ten)s is measured in %(dv)s, not %(ghi)s. What threshold in %(dv)s?",
+        "%(ten)s의 단위는 %(dv)s이며, 말씀하신 단위(%(ghi)s)와 맞지 않습니다. 기준을 %(dv)s 단위로 얼마로 "
+        "설정하시겠습니까?"),
+    "ng_phan_so": (
+        "Ngưỡng %(ten)s anh ghi %(vs)s, không có dấu %% — ý anh là %(vs)s%% hay một mức %% khác? Anh ghi lại kèm dấu %% "
+        "giúp em.",
+        "The %(ten)s threshold you wrote is %(vs)s without a %% sign — do you mean %(vs)s%% or another percentage? "
+        "Please write it again with the %% sign.",
+        "%(ten)s 기준을 %(vs)s(으)로 쓰셨는데 %% 기호가 없습니다 — %(vs)s%%를 의미하시나요, 아니면 다른 비율인가요? "
+        "%% 기호를 붙여 다시 입력해 주세요."),
+    "ng_am": ("Ngưỡng %(ten)s không thể âm (%(vs)s). Anh muốn đặt bao nhiêu?",
+              "The %(ten)s threshold cannot be negative (%(vs)s). What value?",
+              "%(ten)s 기준은 음수일 수 없습니다 (%(vs)s). 얼마로 설정하시겠습니까?"),
+    "ng_bang_0": ("Ngưỡng %(ten)s ≥ 0 thì dòng nào cũng đạt. Anh muốn đặt bao nhiêu?",
+                  "A %(ten)s threshold of ≥ 0 is met by every row. What value?",
+                  "%(ten)s 기준이 ≥ 0이면 모든 행이 달성으로 판정됩니다. 얼마로 설정하시겠습니까?"),
+    "ng_tren_100": ("%(ten)s không thể vượt 100%% (anh ghi %(vs)s%%). Anh muốn đặt bao nhiêu (≤ 100%%)?",
+                    "%(ten)s cannot exceed 100%% (you wrote %(vs)s%%). What value (≤ 100%%)?",
+                    "%(ten)s은(는) 100%%를 초과할 수 없습니다 (입력: %(vs)s%%). 얼마로 설정하시겠습니까 (≤ 100%%)?"),
+    "ng_hai_so": ("Câu có hai mức ngưỡng khác nhau cho %(ten)s — anh chọn một mức giúp em.",
+                  "There are two different %(ten)s thresholds in the question — please pick one.",
+                  "질문에 %(ten)s에 대한 서로 다른 기준이 두 개 있습니다 — 하나를 선택해 주세요."),
+    "ng_khong_ro": ("Em chưa rõ ngưỡng anh muốn đặt. Anh ghi rõ chỉ số và số, ví dụ “đặt target OEE 95%”.",
+                    "I could not read the threshold. Please name the metric and value, e.g. “set OEE target 95%”.",
+                    "설정하려는 기준을 이해하지 못했습니다. 지표와 수치를 명확히 적어 주세요. 예: “OEE 목표 95% 설정”."),
+    "ng_den_gio": ("đến giờ", "so far", "현재까지"),
+    "ng_bang_vua_xem": ("bảng vừa xem", "in the table just shown", "방금 본 표에서"),
+    "ng_moc_duoi": ("dưới %(g)s", "below %(g)s", "%(g)s 미만"),
+    "ng_moc_tren": ("trên %(g)s", "above %(g)s", "%(g)s 초과"),
+    "ng_dong_mo": (
+        "%(dau)s: %(den)s có %(n)d %(dv_n)s %(moc)s%(ds)s; %(dat)d %(dv_d)s đang ở mức ngưỡng trở lên.",
+        "%(dau)s: %(den)s %(n)d %(dv_n)s %(moc)s%(ds)s; %(dat)d %(dv_d)s at or past the threshold.",
+        "%(dau)s: %(den)s %(moc)s %(dv_n)s %(n)d개%(ds)s; 기준 이상 %(dv_d)s %(dat)d개."),
+    "ng_dong_mo_ky_mo": ("Kỳ đang mở nên chưa chấm, chỉ là tiến độ đến giờ.",
+                         "The period is still running, so this is progress so far, not a final score.",
+                         "기간이 진행 중이므로 평가하지 않았으며, 현재까지의 진행 상황입니다."),
+    "ng_dong_mo_ky_la": ("Chưa rõ kỳ của bảng nên chỉ nêu số so với ngưỡng, chưa chấm.",
+                         "The table's period is unknown, so this only compares figures with the threshold.",
+                         "표의 기간을 알 수 없어 기준과의 수치 비교만 보여 드리며 평가하지 않았습니다."),
+    "ng_dong_chot": ("%(dau)s: %(n)d %(dv_n)s không đạt%(ds)s; %(dat)d %(dv_d)s đạt.",
+                     "%(dau)s: %(n)d %(dv_n)s fail%(ds)s; %(dat)d %(dv_d)s pass.",
+                     "%(dau)s: 미달 %(dv_n)s %(n)d개%(ds)s; 달성 %(dv_d)s %(dat)d개."),
+    "ng_dau_dong": ("%(ten)s theo %(nhan)s (%(nguong)s)", "%(ten)s against %(nhan)s (%(nguong)s)",
+                    "%(ten)s, %(nhan)s(%(nguong)s) 기준"),
+    "ng_bat_thuong": ("bất thường, cần kiểm tra dữ liệu — ", "anomalous, data needs checking — ",
+                      "이상치, 데이터 확인 필요 — "),
+    "ng_khong_sl": ("không có sản lượng — ", "no output — ", "생산량 없음 — "),
+    "ng_khong_so": ("không có số %(ten)s — ", "no %(ten)s figure — ", "%(ten)s 수치 없음 — "),
+    "ng_rieng": ("Nêu riêng, không đếm vào số trên: ", "Listed separately, not counted above: ",
+                 "별도 표기, 위 집계에는 포함하지 않음: "),
+    "ng_ky_mo": ("Kỳ đang mở — số liệu tính đến %(den)s ngày %(ngay)s%(nm)s.",
+                 "Period still running — figures up to %(den)s on %(ngay)s%(nm)s.",
+                 "진행 중인 기간 — %(ngay)s %(den)s 기준 수치%(nm)s."),
+    "ng_bang": ("Bảng: %(nm)s%(f)s..%(t)s.", "Table: %(nm)s%(f)s..%(t)s.", "표: %(nm)s%(f)s..%(t)s."),
+    "ng_vuot_dau": ("Vượt kế hoạch: ", "Above plan: ", "계획 초과: "),
+    "ng_vuot_muc": ("%(ten)s %(gt)s — vượt kế hoạch %(vuot)s%%%(dat)s", "%(ten)s %(gt)s — %(vuot)s%% above plan%(dat)s",
+                    "%(ten)s %(gt)s — 계획 대비 %(vuot)s%% 초과%(dat)s"),
+    "ng_van_dat": (" (vẫn tính là đạt)", " (still counted as met)", " (달성으로 계산)"),
+    "ng_thieu_so": ("Bảng vừa xem không có số %(ds)s để so với ngưỡng.",
+                    "The table has no %(ds)s figures to compare with the threshold.",
+                    "방금 본 표에는 기준과 비교할 %(ds)s 수치가 없습니다."),
+    "ng_bang_cat": ("Lưu ý: bảng vừa xem đã bị cắt bớt, số trên chỉ tính trên %(n)d dòng đang có.",
+                    "Note: the table was truncated; the counts cover only the %(n)d rows shown.",
+                    "참고: 방금 본 표는 일부가 잘렸으며, 위 수치는 현재 있는 %(n)d개 행만 기준으로 합니다."),
+    "ng_goi_y": ("%(co_bang)sAnh muốn xem %(ten)s của nhà máy nào, kỳ nào để em so với ngưỡng?",
+                 "%(co_bang)sWhich factory and period should I compare against the threshold?",
+                 "%(co_bang)s%(ten)s을(를) 어느 공장, 어느 기간으로 기준과 비교할까요?"),
+    "ng_can_tang": ("cần thêm %(so)s", "needs + %(so)s", "%(so)s 더 필요"),
+    "ng_can_giam": ("cần giảm %(so)s", "needs − %(so)s", "%(so)s 감소 필요"),
+    "ng_diem": (" điểm %", " pct points", "%p"),
+    "ng_them_pcs": (" (thêm %(n)s pcs)", " (+%(n)s pcs)", " (+%(n)s pcs 추가)"),
+    "ng_goi_y_bang": ("Bảng vừa xem không có số %(ten)s. ", "The table just shown has no %(ten)s figures. ",
+                      "방금 본 표에는 %(ten)s 수치가 없습니다. "),
+}
+
+
+def cau(ma: str, locale: Any, **tham_so: Any) -> str:
+    """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
+    mau = _CAU[ma][ngon_ngu(locale)]
+    return (mau % tham_so) if tham_so else mau
+
+
+def dv_hang(don_vi: str, locale: Any, so: int = 0) -> str:
+    """Don vi dem dong cua cau ngưỡng: vi giu nguyen ("dòng" / "line"), en "row(s)" / "line(s)" theo so luong, ko
+    "행" / "line". Mot cho cho viec chia so it / nhieu cua en."""
+    ng = ngon_ngu(locale)
+    if ng == 0:
+        return don_vi
+    if ng == 2:
+        return "line" if don_vi == "line" else "행"
+    goc = "line" if don_vi == "line" else "row"
+    return goc + ("" if so == 1 else "s")
+
+
+def khoi_phep_tinh_nhan(locale: Any) -> Dict[str, str]:
+    """Nhan khung cua khoi KET QUA PHEP TINH (tieu de / chua tinh duoc / cach tinh / ghi chu) theo ngon ngu."""
+    return {"tieu_de": ("KẾT QUẢ PHÉP TÍNH (%s):", "CALCULATION RESULT (%s):", "계산 결과 (%s):")[ngon_ngu(locale)],
+            "khong_tinh": ("- chưa tính được: %s", "- not computed: %s", "- 계산할 수 없음: %s")[ngon_ngu(locale)],
+            "cong_thuc": ("- cách tính: %s", "- method: %s", "- 계산 방법: %s")[ngon_ngu(locale)],
+            "ghi_chu": ("- ghi chú: %s", "- note: %s", "- 비고: %s")[ngon_ngu(locale)]}
+
+
+# ---- cau theo MA LOI (khoa bang hang cua errors.*)
+def cau_loi_mes(ma: str, locale: Any, nhan: str = "", ma_http: Optional[int] = None) -> str:
+    """errors.MES_HTTP_ERROR / errors.MES_DU_LIEU_HONG. `nhan` = ten nghiep vu cua endpoint (rong = bo), `ma_http` =
+    ma HTTP that (None = bo, khong doan). Khong nhan, khong ma -> cau chung cua CAU_THEO_MA."""
+    ng = ngon_ngu(locale)
+    if ma == errors.MES_DU_LIEU_HONG:
+        return ("MES đã trả lời nhưng dữ liệu%s không đọc được, bạn thử lại sau ít phút." % ((" " + nhan) if nhan else ""),
+                "The MES responded but the%s data could not be read; please try again in a few minutes."
+                % ((" " + nhan) if nhan else ""),
+                "MES가 응답했지만 %s데이터를 읽을 수 없습니다. 잠시 후 다시 시도해 주세요." % ((nhan + " ") if nhan else ""))[ng]
+    if ma == errors.MES_HTTP_ERROR:
+        return ("MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút."
+                % ((" " + nhan) if nhan else "", (" (lỗi %d)" % ma_http) if ma_http else ""),
+                "The MES did not return the%s data%s; please try again in a few minutes."
+                % ((" " + nhan) if nhan else "", " (error %d)" % ma_http if ma_http else ""),
+                "MES에서 %s데이터를 받지 못했습니다%s. 잠시 후 다시 시도해 주세요."
+                % ((nhan + " ") if nhan else "", (" (오류 %d)" % ma_http) if ma_http else ""))[ng]
+    raise KeyError(ma)
+
+
+def cau_loi_mes_unreachable(locale: Any, nha_may: Optional[str] = None) -> str:
+    """errors.MES_UNREACHABLE. nha_may None = cau chung (CAU_THEO_MA); chuoi (ke ca rong) = cau day du cua app ke
+    ma nha may dang hoi + huong dan kenh production."""
+    ng = ngon_ngu(locale)
+    if nha_may is None:
+        return ("Sun chưa kết nối được máy chủ MES, bạn thử lại sau ít phút.",
+                "Sun cannot reach the MES server right now; please try again in a few minutes.",
+                "Sun이 지금 MES 서버에 연결할 수 없습니다. 몇 분 후 다시 시도해 주세요.")[ng]
+    fc = (" " + nha_may) if nha_may else ""
+    return ("Không kết nối được tới hệ thống MES%s lúc này. "
+            "Nếu đây là nhà máy production (TMS/DJVN) thì kênh kết nối tới máy chủ nhà máy có thể đang tắt — "
+            "bạn kiểm tra giúp, hoặc thử lại với FAC01_CLOUD/DJVN1_CLOUD." % fc,
+            "Cannot reach the MES%s right now. "
+            "For production (TMS/DJVN) the link to the factory server may be down; "
+            "check it or try FAC01_CLOUD/DJVN1_CLOUD." % fc,
+            "지금 MES%s에 연결할 수 없습니다. production 공장(TMS/DJVN)이라면 공장 서버로 가는 연결 채널이 꺼져 있을 수 "
+            "있습니다 — 확인해 주시거나 FAC01_CLOUD/DJVN1_CLOUD로 다시 시도해 주세요." % fc)[ng]
+
+
+def cau_loi_quyen(kieu: str, locale: Any, nhan: str = "", endpoint: str = "", chi_tiet: str = "") -> str:
+    """Cau khi MES tu choi (MesAuthError). kieu: "cau_hinh" (601 FeatureCode — loi cua Sun, ma mes_unauthorized),
+    "user" (token RIENG cua nguoi hoi bi tu choi — errors.NO_PERMISSION), "token" (token tich hop — errors.
+    MES_UNAUTHORIZED). `nhan` = ten nghiep vu endpoint; endpoint / chi_tiet chi dung cho kieu "token"."""
+    ng = ngon_ngu(locale)
+    if kieu == "cau_hinh":
+        return (f"Sun đang gọi MES sai cấu hình FeatureCode ({nhan}), "
+                f"không phải do quyền của bạn. Đã ghi nhận để quản trị Sun sửa; bạn thử lại sau.",
+                f"Sun called the MES with a wrong FeatureCode configuration "
+                f"({nhan}); this is not about your permissions. "
+                "It has been logged for the Sun administrator; please retry later.",
+                f"Sun이 잘못된 FeatureCode 설정으로 MES를 호출했습니다 ({nhan}). 사용자 권한 문제가 아닙니다. "
+                "Sun 관리자가 수정할 수 있도록 기록해 두었으니 나중에 다시 시도해 주세요.")[ng]
+    if kieu == "user":
+        return (f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
+                f"({nhan}). Nếu cần, đề nghị quản trị MES "
+                f"cấp thêm quyền rồi thử lại.",
+                f"Your MES account is not allowed to view this data "
+                f"({nhan}). Ask your MES administrator for access.",
+                f"회원님의 계정에는 MES에서 이 데이터를 볼 권한이 없습니다 ({nhan}). "
+                "필요하시면 MES 관리자에게 권한을 요청한 후 다시 시도해 주세요.")[ng]
+    if kieu == "token":
+        return (f"Không truy cập được MES ({endpoint}): token tích hợp bị từ chối "
+                f"({chi_tiet}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại.",
+                f"MES rejected the integration token for {endpoint} ({chi_tiet}). "
+                "Please renew OEE_API_TOKEN and retry.",
+                f"MES에 접근할 수 없습니다 ({endpoint}): 연동 토큰이 거부되었습니다 ({chi_tiet}). "
+                "토큰(OEE_API_TOKEN)을 다시 발급한 후 다시 시도해 주세요.")[ng]
+    raise KeyError(kieu)
+
+
+# Cau theo ma: MOT bang, khoa bang hang errors.* (BAI 56). Ban vi cua internal_error / llm_unavailable /
+# upstream_timeout CHINH LA detail 5xx (response_blocks.PUBLIC_ERROR_DETAIL lay lai tu day, tai lieu FE muc 6).
+def _ba(vi: str, en: str, ko: str) -> Dict[str, str]:
+    return {"vi": vi, "en": en, "ko": ko}
+
+
+CAU_THEO_MA: Dict[str, Dict[str, str]] = {
+    errors.INTERNAL_ERROR: _ba(
+        "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
+        "Something went wrong while processing your question. Send the request_id to support if this keeps happening.",
+        "질문을 처리하는 중 오류가 발생했습니다. 계속 발생하면 request_id를 지원 담당자에게 보내 주세요."),
+    errors.LLM_UNAVAILABLE: _ba(
+        "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
+        "The AI service is temporarily unavailable; please try again in a few seconds.",
+        "AI 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."),
+    errors.UPSTREAM_TIMEOUT: _ba(
+        "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
+        "The source system is responding too slowly; please try again.",
+        "원본 시스템의 응답이 너무 느립니다. 다시 시도해 주세요."),
+    errors.NO_PERMISSION: _ba(
+        "Tài khoản của bạn không có quyền xem dữ liệu này trên MES.",
+        "Your account does not have permission to view this data in MES.",
+        "회원님의 계정에는 MES에서 이 데이터를 볼 권한이 없습니다."),
+    errors.MES_UNAUTHORIZED: _ba(
+        "MES từ chối token tích hợp của Sun — cần quản trị cấp lại token.",
+        "MES rejected Sun's integration token — an administrator needs to renew it.",
+        "MES가 Sun의 연동 토큰을 거부했습니다 — 관리자가 토큰을 다시 발급해야 합니다."),
+    errors.MES_UNREACHABLE: _ba(*(cau_loi_mes_unreachable(l) for l in ("vi", "en", "ko"))),
+    errors.MES_HTTP_ERROR: _ba(*(cau_loi_mes(errors.MES_HTTP_ERROR, l) for l in ("vi", "en", "ko"))),
+    errors.MES_DU_LIEU_HONG: _ba(*(cau_loi_mes(errors.MES_DU_LIEU_HONG, l) for l in ("vi", "en", "ko"))),
+}
+# Ma chua co cau rieng: van giu ma, noi ro ma (khong doan nghia).
+CAU_MA_KHAC = _ba("Sun không trả lời được câu hỏi này (mã: %s).", "Sun could not answer this question (code: %s).",
+                  "Sun이 이 질문에 답하지 못했습니다 (코드: %s).")
+
+
+def cau_theo_ma(code: Any, locale: Any = "vi") -> str:
+    lg = ("vi", "en", "ko")[ngon_ngu(locale)]
+    m = CAU_THEO_MA.get(str(code or ""))
+    return m[lg] if m else CAU_MA_KHAC[lg] % str(code or "?")
+
+
+# ---- cau chan so (kiem soat so la): chan_so giu ten cu (_DAU_MAU ...) tro ve cac dict nay
+DAU_MAU = {
+    "vi": "Tóm tắt từ dữ liệu (hệ thống tự tính; xem bảng để biết chi tiết):",
+    "en": "Summary from the data (computed by the system; see the table for details):",
+    "ko": "데이터 요약 (시스템이 직접 계산함, 자세한 내용은 표를 확인하세요):",
+}
+CO_DINH_BANG = {
+    "vi": "Phần diễn giải tự động có số chưa khớp dữ liệu nên Sun không hiển thị; bạn xem số liệu trong bảng bên dưới.",
+    "en": "The automatic write-up had figures that did not match the data, so Sun is not showing it; please see the "
+          "figures in the table below.",
+    "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 아래 표의 수치를 확인해 주세요.",
+}
+CO_DINH_KHONG_BANG = {
+    "vi": "Phần diễn giải tự động có số chưa khớp dữ liệu nên Sun không hiển thị; bạn hỏi lại cụ thể hơn giúp Sun nhé.",
+    "en": "The automatic write-up had figures that did not match the data, so Sun is not showing it; please ask again "
+          "more specifically.",
+    "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 좀 더 구체적으로 다시 질문해 주세요.",
+}

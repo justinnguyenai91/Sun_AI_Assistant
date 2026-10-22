@@ -1017,22 +1017,26 @@ def _van_ban_nhan(text: Any, lang: str) -> Any:
     return ra
 
 
-def khoi_van_ban(kq: Any, lang: Optional[str] = None) -> str:
-    """Khoi KET QUA PHEP TINH dua vao prompt QA (LLM chi chep lai, khong tinh). Toi da GIOI_HAN_KHOI ky tu (413)."""
+def khoi_van_ban(kq: Any, lang: Optional[str] = None, nhan_khung: Optional[Dict[str, str]] = None) -> str:
+    """Khoi KET QUA PHEP TINH dua vao prompt QA (LLM chi chep lai, khong tinh). Toi da GIOI_HAN_KHOI ky tu (413).
+    `nhan_khung` (BAI 56): 4 dong khung (tieu_de / khong_tinh / cong_thuc / ghi_chu) do khung_tra_loi cap theo
+    vi/en/ko; khong truyen -> giu hai ban vi/en cu. Nhan cua tung dong ket qua van theo `lang` (vi/en)."""
     if not isinstance(kq, dict):
         return ""
     lang = lang or kq.get("lang") or "vi"
+    nk = nhan_khung or {}
     ten = (_TEN_LOAI_EN if lang == "en" else _TEN_LOAI_VI).get(kq.get("loai"), str(kq.get("loai")))
-    dong = [_t(lang, "KẾT QUẢ PHÉP TÍNH (%s):" % ten, "CALCULATION RESULT (%s):" % ten)]
+    dong = [(nk["tieu_de"] % ten) if nk else _t(lang, "KẾT QUẢ PHÉP TÍNH (%s):" % ten, "CALCULATION RESULT (%s):" % ten)]
     if kq.get("khong_tinh_duoc"):
-        dong.append(_t(lang, "- chưa tính được: %s", "- not computed: %s") % _van_ban_nhan(kq["khong_tinh_duoc"], lang))
+        dong.append(nk.get("khong_tinh") or _t(lang, "- chưa tính được: %s", "- not computed: %s"))
+        dong[-1] = dong[-1] % _van_ban_nhan(kq["khong_tinh_duoc"], lang)
     for k in kq.get("ket_qua") or []:
         dv = (" " + k["don_vi"]) if k.get("don_vi") and k["don_vi"] not in ("%",) else (k.get("don_vi") or "")
         dong.append("- %s: %s%s" % (_van_ban_nhan(k.get("nhan"), lang), _fmt(k.get("gia_tri")), dv))
     if kq.get("cong_thuc"):
-        dong.append(_t(lang, "- cách tính: %s", "- method: %s") % _van_ban_nhan(kq["cong_thuc"], lang))
+        dong.append((nk.get("cong_thuc") or _t(lang, "- cách tính: %s", "- method: %s")) % _van_ban_nhan(kq["cong_thuc"], lang))
     for g in kq.get("ghi_chu") or []:
-        dong.append(_t(lang, "- ghi chú: %s", "- note: %s") % _van_ban_nhan(g, lang))
+        dong.append((nk.get("ghi_chu") or _t(lang, "- ghi chú: %s", "- note: %s")) % _van_ban_nhan(g, lang))
     txt = "\n".join(dong)
     if len(txt) > GIOI_HAN_KHOI:
         txt = txt[:GIOI_HAN_KHOI - 1].rstrip() + "…"

@@ -21,6 +21,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
+from app.adapters import errors
 from app.ai import khung_tra_loi
 
 logger = logging.getLogger(__name__)
@@ -832,50 +833,16 @@ def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale:
 
 # Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day. B106 sua 2:
 # chuyen nguyen van tu app.py (app.py import lai dung ten _PUBLIC_ERROR_DETAIL) — /history can cau nay de ep bat bien.
-PUBLIC_ERROR_DETAIL = {
-    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
-    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
-    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
-}
-
-
-# Cau theo MA loi x ngon ngu — MOT nguon (B106 sua 3). Ban vi cua internal_error / llm_unavailable / upstream_timeout
-# CHINH LA PUBLIC_ERROR_DETAIL (detail 5xx, tai lieu FE muc 6). Dung khi khoi notice co `code` ma thieu `message`
-# (giu ma goc, khong doi thanh internal_error) va cho notice internal_error cua bao_dam_co_chu theo ngon ngu nguoi hoi.
-CAU_THEO_MA = {
-    "internal_error": {"vi": PUBLIC_ERROR_DETAIL["internal_error"],
-                       "en": "Something went wrong while processing your question. Send the request_id to support "
-                             "if this keeps happening.",
-                       "ko": "질문을 처리하는 중 오류가 발생했습니다. 계속 발생하면 request_id를 지원 담당자에게 보내 주세요."},
-    "llm_unavailable": {"vi": PUBLIC_ERROR_DETAIL["llm_unavailable"],
-                        "en": "The AI service is temporarily unavailable; please try again in a few seconds.",
-                        "ko": "AI 서비스를 일시적으로 사용할 수 없습니다. 잠시 후 다시 시도해 주세요."},
-    "upstream_timeout": {"vi": PUBLIC_ERROR_DETAIL["upstream_timeout"],
-                         "en": "The source system is responding too slowly; please try again.",
-                         "ko": "원본 시스템의 응답이 너무 느립니다. 다시 시도해 주세요."},
-    "no_permission": {"vi": "Tài khoản của bạn không có quyền xem dữ liệu này trên MES.",
-                      "en": "Your account does not have permission to view this data in MES.",
-                      "ko": "회원님의 계정에는 MES에서 이 데이터를 볼 권한이 없습니다."},
-    "mes_unauthorized": {"vi": "MES từ chối token tích hợp của Sun — cần quản trị cấp lại token.",
-                         "en": "MES rejected Sun's integration token — an administrator needs to renew it.",
-                         "ko": "MES가 Sun의 연동 토큰을 거부했습니다 — 관리자가 토큰을 다시 발급해야 합니다."},
-    "mes_unreachable": {"vi": "Sun chưa kết nối được máy chủ MES, bạn thử lại sau ít phút.",
-                        "en": "Sun cannot reach the MES server right now; please try again in a few minutes.",
-                        "ko": "Sun이 지금 MES 서버에 연결할 수 없습니다. 몇 분 후 다시 시도해 주세요."},
-    "mes_http_error": {"vi": "MES chưa trả được dữ liệu, bạn thử lại sau ít phút.",
-                       "en": "The MES did not return the data; please try again in a few minutes.",
-                       "ko": "MES에서 데이터를 받지 못했습니다. 몇 분 후 다시 시도해 주세요."},
-}
-# Ma chua co cau rieng: van giu ma, noi ro ma (khong doan nghia).
-_CAU_MA_KHAC = {"vi": "Sun không trả lời được câu hỏi này (mã: %s).",
-                "en": "Sun could not answer this question (code: %s).",
-                "ko": "Sun이 이 질문에 답하지 못했습니다 (코드: %s)."}
+# BAI 56: cau theo MA loi nam o khung_tra_loi.CAU_THEO_MA (khoa bang hang errors.*, du vi/en/ko); o day chi giu lai
+# ten cu cho noi goi / tai lieu FE. PUBLIC_ERROR_DETAIL = ban vi cua 3 ma 5xx (detail, tai lieu FE muc 6).
+CAU_THEO_MA = khung_tra_loi.CAU_THEO_MA
+_CAU_MA_KHAC = khung_tra_loi.CAU_MA_KHAC
+PUBLIC_ERROR_DETAIL = {m: CAU_THEO_MA[m]["vi"]
+                       for m in (errors.LLM_UNAVAILABLE, errors.UPSTREAM_TIMEOUT, errors.INTERNAL_ERROR)}
 
 
 def cau_theo_ma(code: Any, locale: Any = "vi") -> str:
-    ngon = _ngon(locale)
-    m = CAU_THEO_MA.get(str(code or ""))
-    return m[ngon] if m else _CAU_MA_KHAC[ngon] % str(code or "?")
+    return khung_tra_loi.cau_theo_ma(code, _ngon(locale))
 
 
 def notice_loi_noi_bo(locale: Any = "vi") -> Dict[str, Any]:

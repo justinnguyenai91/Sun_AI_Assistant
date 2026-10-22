@@ -862,13 +862,18 @@ _LUAT_PHEP_TINH_EN = (
 )
 
 
-def khoi_phep_tinh(kq: dict | None, is_vi: bool) -> str:
-    """Khoi KET QUA PHEP TINH cho prompt / tra loi du phong. Ten cot ky thuat -> ten hien thi (B65-4d tang 6)."""
+def khoi_phep_tinh(kq: dict | None, locale) -> str:
+    """Khoi KET QUA PHEP TINH cho prompt / tra loi du phong. Ten cot ky thuat -> ten hien thi (B65-4d tang 6).
+    BAI 56: `locale` la chuoi ngon ngu (vi/en/ko) hoac co is_vi cu (True = vi); bon dong khung theo khung_tra_loi
+    (ko co that), nhan tung dong ket qua do tang phep_tinh chi co vi/en -> ko dung nhan en."""
     if not isinstance(kq, dict):
         return ""
+    from app.ai import khung_tra_loi as _ktl
     from app.ai import phep_tinh as _pt
 
-    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if is_vi else "en"), is_vi, bo_khong_nhan=True)
+    vi = _ktl.ngon_ngu(locale) == 0
+    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if vi else "en", _ktl.khoi_phep_tinh_nhan(locale)), vi,
+                             bo_khong_nhan=True)
 
 
 QA_SYSTEM_PROMPT_VI = (

@@ -28,6 +28,7 @@ from app.ai import kiem_so
 # (khung_tra_loi.cau_du_phong). chan_so chi giu phan cua tang nay: dau cau, loc dong noi bo / so la, cau co dinh.
 # Ten cu (_dong_mau, _ten, _sach_ten...) giu de noi goi / test cu tro dung bo do, khong phai ban thu hai.
 from app.ai.khung_tra_loi import _DON_VI, _MAU, _TEN_KO, _gia_tri, _sach_ten, _ten  # noqa: F401
+from app.ai import khung_tra_loi
 from app.ai.khung_tra_loi import _lang, dong_nhan_dinh
 from app.ai.khung_tra_loi import dong_nhan_dinh as _dong_mau  # noqa: F401
 
@@ -57,23 +58,10 @@ MAX_TOKEN_VIET_LAI = 1500
 MAX_KY_TU_DU_LIEU = 3000
 MAX_SO_LA_PROMPT = 15
 
-_DAU_MAU = {
-    "vi": "Tóm tắt từ dữ liệu (hệ thống tự tính; xem bảng để biết chi tiết):",
-    "en": "Summary from the data (computed by the system; see the table for details):",
-    "ko": "데이터 요약 (시스템이 직접 계산함, 자세한 내용은 표를 확인하세요):",
-}
-_CO_DINH_BANG = {
-    "vi": "Phần diễn giải tự động có số chưa khớp dữ liệu nên Sun không hiển thị; bạn xem số liệu trong bảng bên dưới.",
-    "en": "The automatic write-up had figures that did not match the data, so Sun is not showing it; please see the "
-          "figures in the table below.",
-    "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 아래 표의 수치를 확인해 주세요.",
-}
-_CO_DINH_KHONG_BANG = {
-    "vi": "Phần diễn giải tự động có số chưa khớp dữ liệu nên Sun không hiển thị; bạn hỏi lại cụ thể hơn giúp Sun nhé.",
-    "en": "The automatic write-up had figures that did not match the data, so Sun is not showing it; please ask again "
-          "more specifically.",
-    "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 좀 더 구체적으로 다시 질문해 주세요.",
-}
+# BAI 56: cau co dinh cua chan so nam o khung_tra_loi (MOT noi dung cau cho nguoi dung); ten cu giu cho noi goi / test.
+_DAU_MAU = khung_tra_loi.DAU_MAU
+_CO_DINH_BANG = khung_tra_loi.CO_DINH_BANG
+_CO_DINH_KHONG_BANG = khung_tra_loi.CO_DINH_KHONG_BANG
 
 
 def _tim_nhan_dinh(obj: Any, sau: int = 0) -> Optional[dict]:

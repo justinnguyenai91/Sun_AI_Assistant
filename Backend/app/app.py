@@ -22,6 +22,7 @@ from app.adapters.errors import MesAuthError, ThieuNhaMay, la_loi_cau_hinh, la_l
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
+from app.ai import khung_tra_loi as ktl  # BAI 56: MOT noi dung cau cho nguoi dung (vi/en/ko)
 from app.planner import planner
 from app.planner.chi_so import so as _so_chung
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
@@ -230,7 +231,6 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
     if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
         return None
     q = str(question or "").lower()
-    is_vi = str(locale or "vi").lower().startswith("vi")
 
     worst = any(w in q for w in ("tệ nhất", "kém nhất", "thấp nhất", "xấu nhất", "worst", "lowest", "min"))
     best = any(w in q for w in ("tốt nhất", "cao nhất", "nhiều nhất", "best", "highest", "max", "top"))
@@ -271,27 +271,21 @@ def _answer_from_rows_offline(question: str, rows: list, locale: str = "vi") -> 
 
     label = str(pick[0].get(label_col))
     val = pick[1]
-    head = (f"**{label}** có **{metric_col} = {val:,.2f}** — {'thấp nhất' if worst else 'cao nhất'} "
-            f"trong {len(scored)} dòng của bảng vừa xem."
-            if is_vi else
-            f"**{label}** has **{metric_col} = {val:,.2f}** — {'lowest' if worst else 'highest'} "
-            f"of {len(scored)} rows in the table above.")
+    head = ktl.cau("xep_hang_thap" if worst else "xep_hang_cao", locale, ten=label, chi_so=metric_col,
+                   gt="{:,.2f}".format(val), n=len(scored))
     lines = [head, ""]
     if others:
-        lines.append("Kế tiếp:" if is_vi else "Next:")
+        lines.append(ktl.cau("ke_tiep", locale))
         for r, v in others:
             lines.append(f"- {r.get(label_col)}: {v:,.2f}")
     if dien:
         ds = ", ".join(str(r.get("month"))[:7] for r in dien)
-        _ghi_dien = (f"Không xếp hạng {len(dien)} dòng toàn 0 / trống (tháng {ds} — có thể là tháng không có dữ liệu)."
-                     if is_vi else
-                     f"{len(dien)} all-zero / empty row(s) not ranked (month {ds} — likely no data).")
+        _ghi_dien = ktl.cau("bo_dong_dien", locale, n=len(dien), ds=ds)
         kiem_so.ghi_nguon(van_ban=_ghi_dien)  # B65-2: so dong / thang do ma dem -> co nguon
         lines.append("")
         lines.append(_ghi_dien)
     lines.append("")
-    lines.append("_(Trả lời tính trực tiếp từ bảng; phần bình luận bằng AI đang tạm bận.)_"
-                 if is_vi else "_(Computed directly from the table; AI commentary is busy.)_")
+    lines.append(ktl.cau("tinh_tu_bang", locale))
     return "\n".join(lines)
 
 
@@ -572,29 +566,19 @@ def _build_chart_spec(rows: list, text: str) -> dict | None:
 _OUT_OF_SCOPE_RULES = [
     ("hr_data",
      r"(l\u01b0\u01a1ng|ti\u1ec1n\s*c\u00f4ng|thu\s*nh\u1eadp|th\u01b0\u1edfng|nh\u00e2n\s*s\u1ef1|ch\u1ea5m\s*c\u00f4ng|ngh\u1ec9\s*ph\u00e9p|"
-     r"b\u1ea3o\s*hi\u1ec3m|salary|payroll|headcount)",
-     "Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
-     "Sun has no HR data (salary, attendance, leave); the MES does not expose it."),
+     r"b\u1ea3o\s*hi\u1ec3m|salary|payroll|headcount)",),
     ("forecast",
-     r"(d\u1ef1\s*b\u00e1o|d\u1ef1\s*\u0111o\u00e1n|\u01b0\u1edbc\s*t\u00ednh\s*s\u1ea3n\s*l\u01b0\u1ee3ng|forecast|predict|projection)",
-     "Sun chỉ trả số liệu đã ghi nhận trong MES, chưa dự báo. Phần mô phỏng và dự báo nằm ở giai đoạn sau.",
-     "Sun only reports figures already recorded in the MES; forecasting is planned for a later version."),
+     r"(d\u1ef1\s*b\u00e1o|d\u1ef1\s*\u0111o\u00e1n|\u01b0\u1edbc\s*t\u00ednh\s*s\u1ea3n\s*l\u01b0\u1ee3ng|forecast|predict|projection)",),
     ("write_action",
      r"((t\u1ea1o|th\u00eam|s\u1eeda|xo\u00e1|x\u00f3a|c\u1eadp\s*nh\u1eadt|duy\u1ec7t|hu\u1ef7|h\u1ee7y|\u0111\u00f3ng)\s+"
      # cho phep vai chu dem giua dong tu va danh tu: "tao giup minh lenh san xuat"
      r"(?:[\w\u00c0-\u1ef9]+\s+){0,3}?(l\u1ec7nh|\u0111\u01a1n|phi\u1ebfu|k\u1ebf\s*ho\u1ea1ch|b\u1ea3n\s*ghi|d\u1eef\s*li\u1ec7u)"
-     r"|\b(create|update|delete|approve|cancel)\s+(a\s+)?(order|plan|record|entry))",
-     "Sun chỉ đọc dữ liệu MES, không tạo hay sửa bất cứ thứ gì. Thao tác này cần làm trên màn hình MES.",
-     "Sun is read-only: it never creates or edits MES data. Please do this on the MES screen."),
+     r"|\b(create|update|delete|approve|cancel)\s+(a\s+)?(order|plan|record|entry))",),
     ("sop",
      r"(quy\s*tr\u00ecnh\s*(an\s*to\u00e0n|v\u1eadn\s*h\u00e0nh|x\u1eed\s*l\u00fd)|h\u01b0\u1edbng\s*d\u1eabn\s*s\u1eed\s*d\u1ee5ng|"
-     r"t\u00e0i\s*li\u1ec7u\s*k\u1ef9\s*thu\u1eadt|th\u00f4ng\s*s\u1ed1\s*k\u1ef9\s*thu\u1eadt|\bsop\b)",
-     "Sun chưa đọc tài liệu quy trình / thông số kỹ thuật, chỉ trả lời từ số liệu MES.",
-     "Sun does not read SOP or technical documents; it answers from MES data only."),
+     r"t\u00e0i\s*li\u1ec7u\s*k\u1ef9\s*thu\u1eadt|th\u00f4ng\s*s\u1ed1\s*k\u1ef9\s*thu\u1eadt|\bsop\b)",),
     ("cost",
-     r"(gi\u00e1\s*v\u1ed1n|gi\u00e1\s*th\u00e0nh|chi\s*ph\u00ed\s*s\u1ea3n\s*xu\u1ea5t|\u0111\u01a1n\s*gi\u00e1\s*b\u00e1n|doanh\s*thu|l\u1ee3i\s*nhu\u1eadn|cost\s*of\s*goods)",
-     "Sun chưa có dữ liệu giá và chi phí — phần này nằm ở hệ thống kế toán, không phải MES.",
-     "Sun has no pricing or cost data; that lives in the accounting system, not the MES."),
+     r"(gi\u00e1\s*v\u1ed1n|gi\u00e1\s*th\u00e0nh|chi\s*ph\u00ed\s*s\u1ea3n\s*xu\u1ea5t|\u0111\u01a1n\s*gi\u00e1\s*b\u00e1n|doanh\s*thu|l\u1ee3i\s*nhu\u1eadn|cost\s*of\s*goods)",),
 ]
 
 
@@ -609,13 +593,13 @@ def _du_bao_ca_trong_pham_vi(text: str) -> bool:
 
 
 def _out_of_scope(text: str):
-    """(ma, cau tra loi) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
+    """Ma luat (khoa khung_tra_loi: oos_<ma>) neu cau hoi nam ngoai pham vi Sun; nguoc lai None."""
     t = str(text or "").lower()
-    for code, patt, msg_vi, msg_en in _OUT_OF_SCOPE_RULES:
+    for code, patt in _OUT_OF_SCOPE_RULES:
         if re.search(patt, t, re.IGNORECASE):
             if code == "forecast" and _du_bao_ca_trong_pham_vi(text):
                 continue
-            return code, msg_vi, msg_en
+            return code
     return None
 
 
@@ -1137,7 +1121,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     # Danh muc la ban sao trong kho: cau hinh tat doc kho thi khong doc (hanh vi cu), khong mo ket noi moi cau hoi
     if not fc or not dw_reader.enabled():
         return out
-    vi = str(locale or "vi").lower().startswith("vi")
+    vi = ktl.ngon_ngu(locale) == 0  # chi cho tang duoi (tt.cau_ma_nha_may_khac / nl_noi) con nhan co is_vi
     nm = tt.ten_hien_thi(tt.api_code(fc))
     fac_api = tt.api_code(fc)
     _quyen: list = []
@@ -1172,10 +1156,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 mh = kq["mo_ho"][0]
                 _lg_mh = str(locale or "vi")
                 ten_l = ", ".join(tt.ten_loai(u["loai"], _lg_mh) for u in mh["lua_chon"])
-                cau = (("Mã “%s” có trong nhiều danh mục của nhà máy %s (%s) — bạn muốn xem theo loại nào?"
-                        % (mh["ma_go"], nm, ten_l)) if vi else
-                       ("Code “%s” is in several lists of factory %s (%s) — which one do you mean?"
-                        % (mh["ma_go"], nm, ten_l)))
+                cau = ktl.cau("ma_nhieu_danh_muc", locale, ma=mh["ma_go"], nm=nm, ds=ten_l)
                 cau += "\n" + _tgm_rg(["• **%s** (%s)" % (u["ma"], tt.ten_loai(u["loai"], _lg_mh)) for u in mh["lua_chon"]], _lg_mh)
                 opts = [{"value": "%s=%s" % (u["khoa"], u["ma"]), "label": "%s (%s)" % (u["ma"], tt.ten_loai(u["loai"], _lg_mh)),
                          "group": tt.ten_loai(u["loai"], True)} for u in mh["lua_chon"]]
@@ -1219,25 +1200,16 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             if len(dm_all) > len(dm):
                 r = tt.tim_may(user_input, fc, dm_all, chon, duoc)
         if r["mo_ho"]:
-            cau = ("Tên máy này ứng với %d máy ở nhà máy %s — bạn muốn xem máy nào?" % (len(r["mo_ho"]), nm)
-                   if vi else "This machine name matches %d machines at factory %s — which one?" % (len(r["mo_ho"]), nm))
-            cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in r["mo_ho"]], "vi" if vi else "en")
+            cau = ktl.cau("may_mo_ho", locale, n=len(r["mo_ho"]), nm=nm)
+            cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in r["mo_ho"]], locale)
             opts = [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": "máy"} for o in r["mo_ho"]]
             out["hoi"] = ("may_mo_ho", cau, opts)
             return out
         if r["khong_thay"]:
             goi_y = r.get("goi_y_nha_may") or []
-            if vi:
-                cau = "Mình không tìm thấy máy đó trong danh mục máy của nhà máy %s." % nm
-                if goi_y:
-                    cau += " Có máy trùng tên ở nhà máy %s — bạn muốn xem nhà máy đó không? (Mình không tự đổi nhà máy.)" \
-                           % ", ".join(goi_y)
-                else:
-                    cau += " Bạn ghi rõ tên hoặc mã máy giúp mình."
-            else:
-                cau = "I could not find that machine in the machine list of factory %s." % nm
-                cau += (" A machine with that name exists at %s — do you want that factory? (I will not switch on my "
-                        "own.)" % ", ".join(goi_y)) if goi_y else " Please give the exact machine name or code."
+            cau = ktl.cau("may_khong_thay", locale, nm=nm)
+            cau += (ktl.cau("may_khong_thay_goi_y", locale, ds=", ".join(goi_y)) if goi_y
+                    else ktl.cau("may_khong_thay_hoi", locale))
             out["hoi"] = ("may_khong_thay", cau, None)
             return out
         for o in ([r["chon"]] if r["chon"] else []) + list(r["nhieu"] or []):
@@ -1256,10 +1228,9 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         elif tr.get("hoi") and not may:
             from app.planner.ten_goi_map import _TEN_KHOA
             o0 = tr["hoi"][0]
-            l0 = _TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[0 if vi else 1]
-            cau = ("“%s” vừa là %s, vừa trùng tên máy ở nhà máy %s — bạn muốn xem theo cái nào?" % (o0["ten_goi"], l0, nm)
-                   if vi else "“%s” is both a %s and a machine name at factory %s — which one do you mean?" % (o0["ten_goi"], l0, nm))
-            cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], "vi" if vi else "en")
+            l0 = ktl.chon_cap(*_TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[:2], locale)
+            cau = ktl.cau("ten_nhieu_loai", locale, ten=o0["ten_goi"], loai=l0, nm=nm)
+            cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], locale)
             out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
             return out
     if may:
@@ -1277,14 +1248,11 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             for t in _tools_m():
                 if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
                     lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
-                    if lp and lp[0 if vi else 1] not in duoc:
-                        duoc.append(lp[0 if vi else 1])
-            cau = (("Sun đã nhận ra máy %s, nhưng công cụ dữ liệu cho câu này chưa hỗ trợ lọc theo máy — mình không "
-                    "đưa số tổng nhà máy thay thế." % ten_m) if vi else
-                   ("Sun recognised machine %s, but the data tool for this question cannot filter by machine yet — "
-                    "no factory-wide figure is given instead." % ten_m))
+                    if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
+                        duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
+            cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
             if duoc:
-                cau += (" Theo máy mình xem được: %s." if vi else " Per machine I can show: %s.") % ", ".join(duoc)
+                cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
             out["hoi"] = ("may_chua_ho_tro", cau, None)
             return out
         if len(may) == 1:
@@ -1448,8 +1416,9 @@ _DATA_ENTITY_LABELS = {
 }
 
 
-def _period_phrase(d_from: str, d_to: str, is_vi: bool) -> str:
-    """Doc khoang thoi gian theo cach nguoi dung noi, khong doc ISO."""
+def _period_phrase(d_from: str, d_to: str, locale) -> str:
+    """Doc khoang thoi gian theo cach nguoi dung noi, khong doc ISO. Cau cua tung ngon ngu nam o khung_tra_loi
+    (ky_*); `locale` nhan ca co is_vi cu (True = vi, False = en)."""
     from datetime import date as _date
     import calendar as _cal
     try:
@@ -1458,19 +1427,18 @@ def _period_phrase(d_from: str, d_to: str, is_vi: bool) -> str:
     except (TypeError, ValueError):
         return ""
     if f == t:
-        return (f"ngày {f.strftime('%d/%m/%Y')}" if is_vi else f"on {f.strftime('%d/%m/%Y')}")
+        return ktl.cau("ky_ngay", locale, d=f.strftime('%d/%m/%Y'))
     whole_months = f.day == 1 and t.day == _cal.monthrange(t.year, t.month)[1]
     if whole_months and (f.year, f.month) == (t.year, t.month):
-        return (f"tháng {f.month}/{f.year}" if is_vi else f"in {f.strftime('%m/%Y')}")
+        return ktl.cau("ky_thang", locale, m=f.month, y=f.year, m02=f.strftime('%m'))
     if whole_months and f.year == t.year and f.month == 1 and t.month == 12:
-        return (f"năm {f.year}" if is_vi else f"in {f.year}")
+        return ktl.cau("ky_nam", locale, y=f.year)
     if whole_months:
         # "tu thang 1/2026 den thang 3/2026" — dung cach nguoi dung hoi, thay vi
         # doc lai thanh "01/01/2026 den 31/03/2026".
-        return (f"từ tháng {f.month}/{f.year} đến tháng {t.month}/{t.year}" if is_vi
-                else f"from {f.strftime('%m/%Y')} to {t.strftime('%m/%Y')}")
-    return (f"từ {f.strftime('%d/%m/%Y')} đến {t.strftime('%d/%m/%Y')}" if is_vi
-            else f"from {f.strftime('%d/%m/%Y')} to {t.strftime('%d/%m/%Y')}")
+        return ktl.cau("ky_tu_thang", locale, m1=f.month, y1=f.year, m2=t.month, y2=t.year,
+                       m1_02=f.strftime('%m'), m2_02=t.strftime('%m'))
+    return ktl.cau("ky_tu_ngay", locale, d1=f.strftime('%d/%m/%Y'), d2=t.strftime('%d/%m/%Y'))
 
 
 _ENDPOINT_LABELS = {
@@ -1503,13 +1471,9 @@ def _hoi_nha_may(locale: str) -> str:
     NHA_MAY_LUA_CHON — cung nguon voi nut clarify); o day chi co tu noi + mo ta nhom theo ngon ngu."""
     from app.response_blocks import cau_hoi_mac_dinh, nhom_nha_may
 
-    lg = str(locale or "vi").strip().lower()
-    if lg.startswith("vi"):
-        ngon, hoac, mo_ta = "vi", "hoặc", {"production": "hệ thống production", "test": "hệ thống test trên cloud"}
-    elif lg.startswith("ko"):
-        ngon, hoac, mo_ta = "ko", "또는", {"production": "production 시스템", "test": "클라우드 test 시스템"}
-    else:
-        ngon, hoac, mo_ta = "en", "or", {"production": "production", "test": "cloud test"}
+    ngon = ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
+    hoac = ktl.cau("hoac", locale)
+    mo_ta = {"production": ktl.cau("nhom_production", locale), "test": ktl.cau("nhom_test", locale)}
     dong = [cau_hoi_mac_dinh("factoryCode", ngon, menu=True)]
     for nhom, ds in nhom_nha_may():
         dong.append("• %s — %s" % ((" %s " % hoac).join("**%s**" % m for m in ds), mo_ta[nhom]))
@@ -1522,24 +1486,18 @@ def _hoi_ky(locale: str) -> str:
     (vi du doc duoc boi time_expressions)."""
     from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
 
-    lg = str(locale or "vi").strip().lower()
-    if lg.startswith("vi"):
-        ngon, goi_y = "vi", "hoặc ghi rõ, ví dụ *tháng 8/2026*"
-    elif lg.startswith("ko"):
-        ngon, goi_y = "ko", "또는 직접 적어 주세요, 예: *2026년 8월*"
-    else:
-        ngon, goi_y = "en", "or name it, e.g. *August 2026*"
+    ngon = ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
+    goi_y = ktl.cau("goi_y_ky", locale)
     n = ["**%s**" % x for x in nhan_ky(ngon)]
     return "%s\n• %s\n• %s · %s" % (cau_hoi_mac_dinh("period", ngon, menu=True), " · ".join(n[:3]), " · ".join(n[3:]), goi_y)
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
-    """Ten nghiep vu cua endpoint: nguoi dung khong can biet duong dan API."""
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    """Ten nghiep vu cua endpoint: nguoi dung khong can biet duong dan API. Bang nhan chi co vi/en -> ko dung nhan en."""
     pair = _ENDPOINT_LABELS.get(str(endpoint or "").strip())
     if not pair:
         return str(endpoint or "")
-    return pair[0] if is_vi else pair[1]
+    return ktl.chon_cap(pair[0], pair[1], locale)
 
 
 def _gio_hien_tai():
@@ -1621,7 +1579,7 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
             nha_may = api_code(fac) if fac else ""
         except Exception:  # noqa: BLE001
             nha_may = fac
-        lang = "vi" if str(locale or "vi").lower().startswith("vi") else "en"
+        lang = "vi" if ktl.ngon_ngu(locale) == 0 else "en"  # phep_tinh (tang tinh toan) chi co ban vi/en
         lich = None
         ghi_them = []
         if (spec.get("loai") == "du_bao_cuoi_ca" and ky_dang_chay
@@ -1649,9 +1607,7 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
         kq["ghi_chu"].extend(ghi_them)
         if so_ngay is not None and not kq.get("khong_tinh_duoc"):
             # Chua co lich lam viec cac ngay toi (B65-3c) -> noi ro la ngay lich, khong tu tru ngay nghi
-            kq["ghi_chu"].append("số ngày còn lại tính theo ngày lịch (gồm hôm nay), chưa trừ ngày nghỉ"
-                                 if lang == "vi" else
-                                 "days left are calendar days (incl. today), holidays not excluded")
+            kq["ghi_chu"].append(ktl.cau("ngay_lich", locale))
         kiem_so.ghi_nguon(nhan_dinh=kq, van_ban=_pt.khoi_van_ban(kq, lang))
         logger.info("[PhepTinh] %s -> %s", kq.get("loai"), "khong tinh" if kq.get("khong_tinh_duoc") else "co so")
         return kq
@@ -1974,11 +1930,10 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
     """Cau bang rong DAY DU (cau chinh + dong "Bo loc da dung") — giu cho ben goi / test cu. /analyze dung
     _empty_result_core: dong bo loc do khung_tra_loi.lap dat o CUOI cho moi nhanh (B101)."""
     plan = execution_plan if isinstance(execution_plan, dict) else {}
-    return _empty_result_core(plan, locale) + _dong_bo_loc(plan, str(locale or "vi").lower().startswith("vi"))
+    return _empty_result_core(plan, locale) + _dong_bo_loc(plan, locale)
 
 
 def _empty_result_core(execution_plan: dict, locale: str) -> str:
-    is_vi = str(locale or "vi").lower().startswith("vi")
     plan = execution_plan if isinstance(execution_plan, dict) else {}
     # Adapter biet ro VI SAO rong (vd: ban nhu cau thang nay chua duyet) thi
     # noi dung ly do do, dung cau chung chung "chua co du lieu".
@@ -1989,7 +1944,7 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
     fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     entity = str(plan.get("entity") or "")
     d_from, d_to = str(fs.get("from") or ""), str(fs.get("to") or "")
-    period = _period_phrase(d_from, d_to, is_vi)
+    period = _period_phrase(d_from, d_to, locale)
 
     factory = ""
     if fs.get("factoryCode"):
@@ -2002,11 +1957,11 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
     label_pair = _EVENT_ENTITY_LABELS.get(entity)
     is_event = label_pair is not None
     if not label_pair:
-        label_pair = _DATA_ENTITY_LABELS.get(entity, ("dữ liệu phù hợp", "matching data"))
-    label = label_pair[0] if is_vi else label_pair[1]
+        label_pair = _DATA_ENTITY_LABELS.get(entity)
+    label = ktl.chon_cap(*label_pair[:2], locale) if label_pair else ktl.cau("rong_nhan_mac_dinh", locale)
 
-    where = (f" tại nhà máy {factory}" if is_vi else f" at {factory}") if factory else ""
-    when = f" {period}" if period else ""
+    where = ktl.cau("rong_noi", locale, ten=factory) if factory else ""
+    when = ktl.cau("rong_luc", locale, ky=period) if period else ""
 
     from datetime import date as _date
     try:
@@ -2023,41 +1978,33 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
     if in_future:
         # Noi "khong co loi nao duoc ghi nhan" cho mot ky CHUA DEN la ket luan
         # sai ve thuc te — chi la ky do chua xay ra.
-        head = (f"Kỳ {period} chưa đến nên chưa thể có {label}{where}."
-                if is_vi else f"The period {period} is in the future, so there is no {label}{where} yet.")
+        head = ktl.cau("rong_chua_den", locale, ky=period, nhan=label, noi=where)
     elif is_event:
-        head = (f"**Không có {label} nào** được ghi nhận{where}{when}."
-                if is_vi else f"**No {label}** were recorded{where}{when}.")
+        head = ktl.cau("rong_su_kien", locale, nhan=label, noi=where, luc=when)
         if still_open:
-            tail = _KY_MO_RONG[0] if is_vi else _KY_MO_RONG[1]
+            tail = ktl.cau("ky_mo_rong", locale)
     else:
-        head = (f"Chưa có {label}{where}{when}."
-                if is_vi else f"No {label}{where}{when}.")
+        head = ktl.cau("rong_du_lieu", locale, nhan=label, noi=where, luc=when)
         if still_open:
-            tail = _KY_MO_RONG[0] if is_vi else _KY_MO_RONG[1]
+            tail = ktl.cau("ky_mo_rong", locale)
 
     # Chi goi y noi dieu kien khi that su co dieu kien de noi.
     narrowing = [k for k in ("lineCode", "equipmentCode", "processCode", "modelId") if fs.get(k)]
     if narrowing and is_event:
-        tail += (f" (Truy vấn đang lọc theo {', '.join(narrowing)}; bỏ bớt điều kiện sẽ thấy phạm vi rộng hơn.)"
-                 if is_vi else f" (Filtered by {', '.join(narrowing)}; drop it for a wider view.)")
+        tail += ktl.cau("rong_loc_theo", locale, ds=", ".join(narrowing))
     return head + tail
 
 
-# B65-7 (chu SP 16/10, hoi thoai 1861): ky dang mo chi noi SU THAT "chua ket thuc", khong doan ly do rong ("chua nhap
-# du" / "chua duoc cap quyen") khi chua kiem duoc ly do do.
-_KY_MO_RONG = (" Kỳ này chưa kết thúc, số liệu tính đến thời điểm truy vấn.",
-               " This period is still open; figures are as of the query time.")
-# Khoa bo loc -> (ten vi, ten en), thu tu hien thi
+# Khoa bo loc -> ma ten (khung_tra_loi.ten_loc_*), thu tu hien thi
 _BO_LOC_TEN = (
-    ("lineCode", "line", "line"), ("lineCodes", "line", "lines"), ("lineName", "tên line", "line name"),
-    ("modelCode", "model", "model"), ("modelCodes", "model", "models"), ("equipmentCode", "máy", "machine"),
-    ("processCode", "công đoạn", "process"), ("materialCode", "vật tư", "material"),
-    ("partnerCode", "nhà cung cấp", "supplier"),
+    ("lineCode", "ten_loc_line"), ("lineCodes", "ten_loc_lines"), ("lineName", "ten_loc_line_name"),
+    ("modelCode", "ten_loc_model"), ("modelCodes", "ten_loc_models"), ("equipmentCode", "ten_loc_may"),
+    ("processCode", "ten_loc_cong_doan"), ("materialCode", "ten_loc_vat_tu"),
+    ("partnerCode", "ten_loc_ncc"),
 )
 
 
-def _dong_bo_loc(plan: dict, is_vi: bool) -> str:
+def _dong_bo_loc(plan: dict, locale) -> str:
     """Dong "Bo loc da dung: nha may · ky · line/model/may · chi so" — doc tu ke hoach DA CHAY, khong tu cau hoi."""
     plan = plan if isinstance(plan, dict) else {}
     fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
@@ -2068,23 +2015,23 @@ def _dong_bo_loc(plan: dict, is_vi: bool) -> str:
             nm = display_name(str(fs["factoryCode"]))
         except Exception:  # noqa: BLE001
             nm = str(fs["factoryCode"])
-        phan.append(("nhà máy %s" if is_vi else "factory %s") % nm)
-    ky = _period_phrase(str(fs.get("from") or ""), str(fs.get("to") or ""), is_vi)
+        phan.append(ktl.cau("loc_nha_may", locale, v=nm))
+    ky = _period_phrase(str(fs.get("from") or ""), str(fs.get("to") or ""), locale)
     if ky:
-        phan.append(("kỳ %s" if is_vi else "period %s") % ky)
-    for k, vi, en in _BO_LOC_TEN:
+        phan.append(ktl.cau("loc_ky", locale, v=ky))
+    for k, ma_ten in _BO_LOC_TEN:
         v = fs.get(k)
         if isinstance(v, (list, tuple)):
             v = ", ".join(str(x) for x in v if x not in (None, ""))
         if v not in (None, "") and str(v).strip():
-            phan.append("%s %s" % (vi if is_vi else en, str(v).strip()))
+            phan.append("%s %s" % (ktl.cau(ma_ten, locale), str(v).strip()))
     entity = str(plan.get("entity") or "")
     lp = _EVENT_ENTITY_LABELS.get(entity) or _DATA_ENTITY_LABELS.get(entity)
     if lp:
-        phan.append(("chỉ số: %s" if is_vi else "metric: %s") % (lp[0] if is_vi else lp[1]))
+        phan.append(ktl.cau("loc_chi_so", locale, v=ktl.chon_cap(lp[0], lp[1], locale)))
     if not phan:
         return ""
-    return ("\n\nBộ lọc đã dùng: " if is_vi else "\n\nFilters used: ") + " · ".join(phan) + "."
+    return ktl.cau("loc_dong", locale, ds=" · ".join(phan))
 
 
 # Thuc the cua cong cu dac biet (tra som, khong qua planner) — chi dung cho dong khung
@@ -2102,10 +2049,9 @@ def _khung_tu_ke_hoach(plan: dict, locale: str) -> str | None:
     try:
         plan = plan if isinstance(plan, dict) else {}
         fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
-        vi = str(locale or "vi").lower().startswith("vi")
         ent = str(plan.get("entity") or "")
         lp = _EVENT_ENTITY_LABELS.get(ent) or _DATA_ENTITY_LABELS.get(ent) or _KHUNG_NHAN_RIENG.get(ent)
-        cs = (lp[0] if vi else lp[1]) if lp else None
+        cs = ktl.chon_cap(lp[0], lp[1], locale) if lp else None
         if cs and cs.startswith("dữ liệu "):
             cs = cs[len("dữ liệu "):]
         if cs and cs.endswith(" data"):
@@ -2225,16 +2171,8 @@ def _cau_ky_tuong_lai(text: str, locale=None, today=None) -> str | None:
         ngon_ngu = "ko" if (loc.startswith("ko") or re.search("[가-힣]", t)) else "vi" if loc.startswith("vi") else "en"
         # vi giu chu nguoi dung go (vd "năm sau"); en/ko dung nhan dich tu from/to
         nhan = (str(f.get("text") or "").strip() if ngon_ngu == "vi" else "") or _nhan_ky(f["from"], f["to"], ngon_ngu)
-        if ngon_ngu == "ko":
-            ky = "%s(%s)" % (nhan, khoang) if nhan and nhan != khoang else khoang
-            return ("%s은(는) 아직 오지 않아 실제 데이터가 없습니다. 지난 기간(예: 올해, 지난달)을 보시거나, "
-                    "이 기간의 계획을 물어보세요." % ky)
-        ky = "%s (%s)" % (nhan, khoang) if nhan and nhan != khoang else khoang
-        if ngon_ngu == "vi":
-            return ("Kỳ %s chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem một kỳ đã qua (ví dụ *năm nay*, "
-                    "*tháng trước*) hoặc hỏi **kế hoạch** cho kỳ này." % ky)
-        return ("The period %s has not started yet, so there is no actual data. You can look at a past period "
-                "(e.g. *this year*, *last month*) or ask for the **plan** for this period." % ky)
+        ky = ("%s(%s)" if ngon_ngu == "ko" else "%s (%s)") % (nhan, khoang) if nhan and nhan != khoang else khoang
+        return ktl.cau("ky_tuong_lai", ngon_ngu, ky=ky)
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
         logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)
         return None
@@ -2690,12 +2628,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return _fresh_g.guard_chat_reply(_raw, locale)
             except Exception as e:
                 logger.warning("Chat LLM khong phan hoi (%s): tra loi mac dinh", type(e).__name__)
-                return (
-                    "Mình đang bận xử lý, bạn hỏi lại giúp mình nhé. "
-                    "Nếu cần số liệu, bạn nêu rõ nhà máy (TMS/DJVN) và mốc thời gian giúp mình."
-                    if str(context.get("locale", "vi")).startswith("vi") else
-                    "I'm busy at the moment — please try again. For data, tell me the factory (TMS/DJVN) and the period."
-                )
+                return ktl.cau("chat_ban", context.get("locale", "vi"))
 
         # Session identity must exist before ANY early return: chit-chat replies
         # used to skip persistence entirely, so they vanished from history and
@@ -2751,16 +2684,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
             # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
             logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
-            _loc_th = str(locale)
-            if _loc_th == "ko":
-                msg = ("함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
-                       "MES에 다시 로그인한 후 다시 질문해 주세요.")
-            elif _loc_th == "vi":
-                msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
-                       "Bạn đăng nhập lại MES rồi hỏi lại.")
-            else:
-                msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
-                       "Please sign in to the MES again and retry.")
+            msg = ktl.cau("token_hong", locale)
             # B62b: luot nay tra som truoc buoc luu lich su -> luu cap hoi/dap o day (cau goc, khong qua rewrite),
             # neu khong cuoc tro chuyen mat dau vet luot bi tu choi. Loi luu khong duoc lam hong cau tra loi.
             try:
@@ -2775,7 +2699,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.warning("Persist luot token hong that bai: %s", _err_kind(e))
             # error_ly_do: khoa noi bo, chi de meter ghi error_code "no_permission:token_hong"; bi pop truoc khi tra body
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "error": "no_permission", "error_ly_do": "token_hong", "rewritten_input": None}
+                    "error": errors.NO_PERMISSION, "error_ly_do": "token_hong", "rewritten_input": None}
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -2878,7 +2802,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _lenh_ng = None
         if _lenh_ng:
             try:
-                _vi_ng = str(locale or "vi").lower().startswith("vi")
+                _vi_ng = locale  # cac ham _ngd.* nhan locale (hoac co is_vi cu); cau theo ngon ngu o khung_tra_loi
                 _loai_ng = _lenh_ng.get("loai")
                 _tra_ng = None
                 _nguon_kiem_ng: dict = {}
@@ -2976,27 +2900,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as _e:
                 logger.warning("Khong doc duoc bang gan nhat de ve bieu do: %s", _e)
             _spec = _build_chart_spec(_rows or [], user_input)
-            _vi = str(locale or "vi").lower().startswith("vi")
             if _spec:
-                _kind = {"bar": "cột", "line": "đường", "pie": "tròn"}.get(_spec["type"], _spec["type"])
                 # Cau hoi dang "ve chart duoc khong?" phai duoc TRA LOI truoc,
                 # roi moi ve — khong thi doc nhu the da ve san tu bao gio.
                 _asked = bool(re.search(r"(được\s*không|duoc\s*khong|có\s*thể|can\s+you)",
                                         user_input, re.IGNORECASE))
-                _msg = ((("Được. " if _asked else "") +
-                         f"Biểu đồ {_kind} theo **{_spec['x']}** cho bảng bạn vừa xem "
-                         f"({', '.join(_spec['y'])}).")
-                        if _vi else
-                        (("Yes. " if _asked else "") +
-                         f"{_spec['type']} chart by **{_spec['x']}** for the table you just viewed "
-                         f"({', '.join(_spec['y'])})."))
+                _msg = ((ktl.cau("ve_bieu_do_duoc", locale) if _asked else "") +
+                        ktl.cau("ve_bieu_do", locale, loai=ktl.ten_loai_bieu_do(_spec["type"], locale),
+                                x=_spec["x"], y=", ".join(_spec["y"])))
             else:
-                _msg = ("Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. "
-                        "Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo line”), "
-                        "rồi bảo “vẽ biểu đồ cột” là mình dựng ngay trên bảng đó."
-                        if _vi else
-                        "I can draw bar / line / pie charts from a data table. Ask for the data first "
-                        "(e.g. \"production today by line\"), then say \"draw a bar chart\".")
+                _msg = ktl.cau("ve_bieu_do_chua_co_bang", locale)
             await _persist_exchange(_msg)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -3046,21 +2959,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _unknown_fac = None if _oos else _unknown_factory_in_text(user_input)
         if _oos or _unknown_fac:
             if _oos:
-                _code, _vi, _en = _oos
-                _msg = (_vi if str(locale or "vi").lower().startswith("vi") else _en) + (
-                    "\n\nMình trả lời được: sản lượng, kế hoạch vs thực tế, OEE, lỗi, dừng máy, "
-                    "nhập/xuất kho, tồn kho, cân đối vật tư, kiểm tra chất lượng, bảo trì, "
-                    "lịch sản xuất và hàng đang về."
-                    if str(locale or "vi").lower().startswith("vi") else
-                    "\n\nI can answer: output, plan vs actual, OEE, defects, downtime, goods receipt/issue, "
-                    "inventory, material coverage, quality inspection, maintenance, production schedule and inbound deliveries.")
+                _code = _oos
+                _msg = ktl.cau("oos_" + _code, locale) + ktl.cau("ngoai_pham_vi_duoi", locale)
             else:
                 _code = "unknown_factory"
-                _msg = ("Mình không biết nhà máy \"%s\". Hiện Sun đọc được dữ liệu của TMS và DJVN "
-                        "(và hai môi trường thử FAC01_CLOUD, DJVN1_CLOUD). Bạn muốn xem nhà máy nào?" % _unknown_fac
-                        if str(locale or "vi").lower().startswith("vi") else
-                        "I do not know factory \"%s\". Sun covers TMS and DJVN (plus test environments "
-                        "FAC01_CLOUD and DJVN1_CLOUD). Which factory do you mean?" % _unknown_fac)
+                _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
             logger.info("[NgoaiPhamVi] %s | %s", _code, str(user_input)[:200])
             await _persist_exchange(_msg)
             return JSONResponse(content={
@@ -3425,39 +3328,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 elif la_loi_token(e):
                     _ly = "token_het_han"
             if _cfg_err:
-                msg = (
-                    f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
-                    f"không phải do quyền của bạn. Đã ghi nhận để quản trị Sun sửa; bạn thử lại sau."
-                    if locale == "vi" else
-                    f"Sun called the MES with a wrong FeatureCode configuration "
-                    f"({_endpoint_label(e.endpoint, locale)}); this is not about your permissions. "
-                    "It has been logged for the Sun administrator; please retry later."
-                )
+                msg = ktl.cau_loi_quyen("cau_hinh", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             elif _user_token:
-                msg = (
-                    f"Tài khoản của bạn không có quyền xem dữ liệu này trên MES "
-                    f"({_endpoint_label(e.endpoint, locale)}). Nếu cần, đề nghị quản trị MES "
-                    f"cấp thêm quyền rồi thử lại."
-                    if locale == "vi" else
-                    f"Your MES account is not allowed to view this data "
-                    f"({_endpoint_label(e.endpoint, locale)}). Ask your MES administrator for access."
-                )
+                msg = ktl.cau_loi_quyen("user", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             else:
-                msg = (
-                    f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
-                    f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
-                    if locale == "vi" else
-                    f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
-                    "Please renew OEE_API_TOKEN and retry."
-                )
+                msg = ktl.cau_loi_quyen("token", locale, endpoint=e.endpoint, chi_tiet=e.detail)
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
-                    "error": "mes_unauthorized" if _cfg_err else (
-                        "no_permission" if _mes_user_token else "mes_unauthorized"),
+                    "error": errors.MES_UNAUTHORIZED if _cfg_err else (
+                        errors.NO_PERMISSION if _mes_user_token else errors.MES_UNAUTHORIZED),
                     **({"error_ly_do": _ly} if _ly else {})}
 
         async def _tra_loi_mes_http(e):
@@ -3472,36 +3355,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except RuntimeError:  # HTTPStatusError khong gan request (gia lap cu) -> httpx nem RuntimeError
                 _path = ""
             _ep = next((k for k in _ENDPOINT_LABELS if _path.endswith(k)), "")
-            _loc = str(locale or "vi").lower()[:2]
-            _nhan = _endpoint_label(_ep, _loc) if _ep else ""
+            _nhan = _endpoint_label(_ep, locale) if _ep else ""
             # B93c: MES tra 200 nhung than khong doc duoc -> cau rieng (khong "loi 200", khong "chua co du lieu")
             _hong = isinstance(e, mes_gateway.MesKhongDocDuoc)
             if _hong:
                 _ma = None
-                if _loc == "vi":
-                    msg = "MES đã trả lời nhưng dữ liệu%s không đọc được, bạn thử lại sau ít phút." % (
-                        (" " + _nhan) if _nhan else "")
-                elif _loc == "ko":
-                    msg = "MES가 응답했지만 %s데이터를 읽을 수 없습니다. 잠시 후 다시 시도해 주세요." % (
-                        (_nhan + " ") if _nhan else "")
-                else:
-                    msg = "The MES responded but the%s data could not be read; please try again in a few minutes." % (
-                        (" " + _nhan) if _nhan else "")
-            elif _loc == "vi":
-                msg = "MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút." % (
-                    (" " + _nhan) if _nhan else "", (" (lỗi %d)" % _ma) if _ma else "")
-            elif _loc == "ko":
-                msg = "MES에서 %s데이터를 받지 못했습니다%s. 잠시 후 다시 시도해 주세요." % (
-                    (_nhan + " ") if _nhan else "", (" (오류 %d)" % _ma) if _ma else "")
-            else:
-                msg = "The MES did not return the%s data%s; please try again in a few minutes." % (
-                    (" " + _nhan) if _nhan else "", " (error %d)" % _ma if _ma else "")
+            _ma_loi = errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR
+            msg = ktl.cau_loi_mes(_ma_loi, locale, nhan=_nhan, ma_http=_ma)
             logger.warning("MES tra loi HTTP %s tai %s", "du lieu khong doc duoc" if _hong else (_ma if _ma else "?"),
                            _scrub_log_text(_ep or _path or "?", request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, **({"mes_status": _ma} if _ma else {})}
+                    "error": _ma_loi, **({"mes_status": _ma} if _ma else {})}
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
@@ -3595,7 +3461,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _kq_pt:
                     # LLM ban: so cua phep tinh van do ma tinh -> dua thang khoi ket qua (khong de mat)
                     from app.ai.synthesis import khoi_phep_tinh
-                    _pt_txt = khoi_phep_tinh(_kq_pt, str(locale).startswith("vi"))
+                    _pt_txt = khoi_phep_tinh(_kq_pt, locale)
                     if _pt_txt:
                         qa_answer = _pt_txt + ("\n\n" + qa_answer if qa_answer else "")
 
@@ -3609,14 +3475,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not qa_answer and last_rows:
                 # Lop cuoi: LLM khong tra loi duoc (429/timeout) nhung BANG VAN CON.
                 # Noi dung su that thay vi de trong hoac bao "khong thay bang nao".
-                qa_answer = (
-                    f"Bảng gần nhất có {len(last_rows)} dòng với các cột: {_cols_avail}. "
-                    "Hiện phần phân tích bằng AI đang bận nên mình chưa diễn giải được — "
-                    "bạn thử lại sau ít phút, hoặc hỏi kèm chiều cần xem (ví dụ 'theo line')."
-                    if str(locale).startswith("vi") else
-                    f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
-                    "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
-                )
+                qa_answer = ktl.cau("bang_gan_nhat_ai_ban", locale, n=len(last_rows), cot=_cols_avail)
                 # B65-4b: van con bang -> noi them cac dong nhan dinh do MA tinh (ty le toan bang, dat / khong dat,
                 # xep hang), khong qua LLM. BAI 49 SUA: dong do MOT bo dung (khung_tra_loi.dong_nhan_dinh — cung bo
                 # voi cau_du_phong / chan_so); nhan_dinh.van_ban la loi dan cho LLM, khong in ra nguoi dung.
@@ -3676,7 +3535,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             from app.adapters import truy_vet_service as _tvs
             from app.planner import tool_selector as _ts_tv
 
-            _vi = str(locale or "vi").lower().startswith("vi")
             _tv_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
             if not _tv_args.get("ma"):
                 # LLM chon truy_vet (luat khong bat) -> doc lai bang luat; luat khong ra ma thi hoi lai
@@ -3688,19 +3546,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _tv_args.get("ma"):
                 _loi_tv = tool_plan.get("ma_loi")
                 if _loi_tv == "nhieu_ma":
-                    ask_tv = ("Bạn muốn truy vết mã nào? Mỗi lần mình truy một mã:" if _vi else
-                              "Which code should I trace? I trace one code at a time:")
+                    ask_tv = ktl.cau("truy_vet_nhieu_ma", locale)
                     ask_tv += "\n• " + "\n• ".join("**%s**" % x for x in (tool_plan.get("ma_options") or []))
                 elif _loi_tv:
-                    ask_tv = ("Mã cần truy vết không hợp lệ (quá 100 ký tự, có ký tự điều khiển / vô hình hoặc là "
-                              "danh sách). Bạn gõ lại đúng một mã nhé, ví dụ *truy vết nhãn ABC123*." if _vi else
-                              "The code to trace is invalid (over 100 characters, contains control / invisible "
-                              "characters or is a list). Please retype one code, e.g. *trace label ABC123*.")
+                    ask_tv = ktl.cau("truy_vet_ma_loi", locale)
                 else:
-                    ask_tv = ("Bạn muốn truy vết mã nào? Ghi rõ mã, ví dụ *truy vết nhãn ABC123* (nhãn sản phẩm → "
-                              "PO → lô vật tư → NCC) hoặc *lô L123 đã dùng cho sản phẩm nào*." if _vi else
-                              "Which code should I trace? Name it, e.g. *trace label ABC123* (product label → PO → "
-                              "material lots → supplier) or *which products used lot L123*.")
+                    ask_tv = ktl.cau("truy_vet_thieu_ma", locale)
                 logger.info("[HoiLai] truy vet thieu ma (%s)", _loi_tv or "khong_ma")
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask_tv)
                 return JSONResponse(content={
@@ -3739,13 +3590,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "chat_text": msg,
                         "session_id": session_id,
                     })
-                return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="truy_vet_ve_duong_cu")
+                return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale), nguon="truy_vet_ve_duong_cu")
             except MesAuthError as e:
                 # B62d: truy vet chay NGOAI try cua planner.execute -> khong bat o day thi MesAuthError thanh 500
                 return await _tra_loi_mes_auth(e)
             except _tvs.TruyVetTraLoi as e:
                 logger.info("[TruyVet] tra loi co dinh: %s", e.ly_do)
-                msg = e.vi if _vi else e.en
+                msg = ktl.chon_cap(e.vi, e.en, locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
                 return JSONResponse(content={
                     "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
@@ -3966,12 +3817,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
             _tg = None
         if _tg and _tg.get("mo_ho") or (_tg and isinstance(_tg.get("sai_loai"), dict)):
-            _vi = str(locale or "vi").lower().startswith("vi")
             if _tg.get("mo_ho"):
                 _opts = _tg["mo_ho"]
                 _ten = _opts[0].get("ten_goi") or ""
-                ask_n = (("“%s” ứng với %d mã khác nhau — bạn muốn xem mã nào?\n" % (_ten, len(_opts)))
-                         if _vi else ("“%s” matches %d different codes — which one do you mean?\n" % (_ten, len(_opts))))
+                ask_n = ktl.cau("ten_goi_mo_ho", locale, ten=_ten, n=len(_opts))
                 ask_n += _tgm.rut_gon_dong(["• **%s** (%s)" % (_tgm.nhan_lua_chon(o), _tgm.nhan_loai(o.get("loai"), locale)) for o in _opts], locale)
                 logger.info("[HoiLai] ten goi mo ho '%s': %s", _ten, [o.get("ma") for o in _opts])
             else:
@@ -4074,14 +3923,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _hs_args.get("line") and isinstance(_tg_line, str) and _tg_line.strip():
                 _hs_args["line"] = _tg_line.strip().upper()
             if not _hs_args.get("line"):
-                _vi = str(locale or "vi").lower().startswith("vi")
                 _opts_l = [str(x) for x in (tool_plan.get("line_options") or [])]
-                ask_l = ("Bạn muốn tìm nguyên nhân cho line nào? Ghi rõ mã line, ví dụ *vì sao lỗi line FC01 "
-                         "tháng 9/2026 tăng*." if _vi else
-                         "Which line should I analyse? Name the line code, e.g. *why did defects rise on line FC01 "
-                         "in September 2026*.")
+                ask_l = ktl.cau("hoi_sau_thieu_line", locale)
                 if _opts_l:
-                    ask_l += ("\n• " if _vi else "\n• ") + "\n• ".join("**%s**" % x for x in _opts_l)
+                    ask_l += "\n• " + "\n• ".join("**%s**" % x for x in _opts_l)
                 logger.info("[HoiLai] hoi sau thieu line: %s", str(user_input)[:120])
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask_l)
                 return JSONResponse(content={
@@ -4136,11 +3981,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 else:
                     # Co tat va co bat ma tools.yaml khong co muc tra_kho phai ra CUNG mot cau (test_tra_kho_chat:
                     # co tat = cong cu khong ton tai)
-                    _vi = str(locale or "vi").lower().startswith("vi")
-                    msg_cdk = ("Số lượt quét chỉ có trong kho bản sao (kỳ đã đóng sổ); MES API không có chỉ số này "
-                               "và Sun chưa mở tra kho trong chat." if _vi else
-                               "Scan counts only exist in the warehouse copy (closed periods); the MES API has no "
-                               "such metric and Sun has not enabled warehouse lookup in chat yet.")
+                    msg_cdk = ktl.cau("cdk_co_tat", locale)
                     logger.info("[ChuDeKho] co tat -> cau co dinh: %s", str(user_input)[:120])
                     await context_manager.save_message(session_id=session_id, role="assistant", content=msg_cdk)
                     return {"session_id": session_id, "chat_text": msg_cdk,
@@ -4221,15 +4062,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except httpx.TransportError as e:
             # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
             fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
-            msg = (
-                f"Không kết nối được tới hệ thống MES{(' ' + fc_show) if fc_show else ''} lúc này. "
-                "Nếu đây là nhà máy production (TMS/DJVN) thì kênh kết nối tới máy chủ nhà máy có thể đang tắt — "
-                "bạn kiểm tra giúp, hoặc thử lại với FAC01_CLOUD/DJVN1_CLOUD."
-                if locale == "vi" else
-                f"Cannot reach the MES{(' ' + fc_show) if fc_show else ''} right now. "
-                "For production (TMS/DJVN) the link to the factory server may be down; "
-                "check it or try FAC01_CLOUD/DJVN1_CLOUD."
-            )
+            msg = ktl.cau_loi_mes_unreachable(locale, fc_show)
             logger.warning("MES unreachable for %s: %s", fc_show or "?", _safe_err(e, request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg,
@@ -4238,12 +4071,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
             # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
             logger.info("[HoiSau] ve duong cu: %s", e.ly_do)
-            _vi = str(locale or "vi").lower().startswith("vi")
-            return await _tra_loi_bang_cu(e.vi if _vi else e.en)
+            return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale))
         except HoiSauTraLoi as e:
             # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
             logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
-            msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            msg = ktl.chon_cap(e.vi, e.en, locale)
             # B65-2: cau co dinh do ma dung tu kho (ngay ban sao, so dong...) -> so trong do co nguon
             kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
@@ -4253,13 +4085,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B10s2b2a: ky hoi chua dong trong kho / lich kho khong doc duoc / SQL vuot thang dong -> khong doc kho,
             # ve duong cu nhu hoi_sau (luat "ky mo di MES API, khong ghep kho voi API") + mot cau ghi chu.
             logger.info("[TraKho] ve duong cu: %s", e.ly_do)
-            _vi = str(locale or "vi").lower().startswith("vi")
-            return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="tra_kho_ve_duong_cu")
+            return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale), nguon="tra_kho_ve_duong_cu")
         except TraKhoTraLoi as e:
             # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
             # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
             logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
-            msg = e.vi if str(locale or "vi").lower().startswith("vi") else e.en
+            msg = ktl.chon_cap(e.vi, e.en, locale)
             # B65-2: ghi chu tra kho do ma dung (ky, gioi han dong...) -> so trong do co nguon
             kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
@@ -4416,7 +4247,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _kq_mg = locals().get("_ma_go_kq")
             if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay"):
                 from app.planner import thuc_the as _tt_r
-                _ct = _tt_r.cau_khong_thay_ma(_kq_mg, str(locale or "vi").lower().startswith("vi"))
+                _ct = _tt_r.cau_khong_thay_ma(_kq_mg, ktl.ngon_ngu(locale) == 0)  # thuc_the chi co vi/en (ko dung en)
                 if _ct:
                     analysis_text += "\n\n" + _ct
             kiem_so.ghi_nguon(van_ban=analysis_text)  # B65-2: cau co dinh tu ke hoach (ky, nha may)
@@ -4436,8 +4267,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _plan_fc = str(_fs.get("factoryCode") or "").upper()
                 if effective_input != user_input and (not _rw_fcs or _rw_fcs == {_plan_fc}):
                     synthesis_question = f"{user_input}\n(Dữ liệu được truy vấn theo: {effective_input})"
-                _period = _period_phrase(_fs.get("from") or "", _fs.get("to") or "",
-                                         str(locale or "vi").lower().startswith("vi"))
+                _period = _period_phrase(_fs.get("from") or "", _fs.get("to") or "", locale)
                 # Nguon THAT lay tu ke hoach da chay, khong tu cau da viet lai:
                 # rewriter tung bien "TMS" thanh "may TMS, nha may DJVN" va nhan xet
                 # ghi sai ten nha may tren bang cua TMS.
@@ -4510,7 +4340,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B65-3: cau tra loi khong qua LLM (tat dinh / du phong) -> khoi du bao do ma tinh dat thang vao, khong mat
             try:
                 from app.ai.synthesis import khoi_phep_tinh
-                _pt_txt = khoi_phep_tinh(_kq_pt, str(locale).startswith("vi"))
+                _pt_txt = khoi_phep_tinh(_kq_pt, locale)
                 if _pt_txt:
                     analysis_text = ((analysis_text or "").rstrip() + "\n\n" + _pt_txt).strip()
             except Exception as e:  # noqa: BLE001
@@ -4523,7 +4353,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _txt_ng2 = ""
                 if isinstance(result, list) and result and isinstance(_nd, dict):
                     _txt_ng2 = _ngd2.tra_loi_bang(result, _nd, [x["chi_so"] for x in _lenh_ng.get("muc") or []],
-                                                  str(locale or "vi").lower().startswith("vi"),
+                                                  locale,
                                                   bool(locals().get("_bi_cat", False)))
                 analysis_text = "\n\n".join(p for p in (_xn_ng, _txt_ng2, (analysis_text or "").strip()) if p)
                 kiem_so.ghi_nguon(van_ban=_xn_ng)
@@ -4599,7 +4429,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # khung_tra_loi.lap_payload lap MOT cho (xem _analyze_chinh). Trinh tu: KHUNG (chi so · nha may · ky, do ma
         # dung) -> [cau mac dinh ky] -> [ghi chu doi nghia so] -> cau tra loi chinh -> khoi ghi chu ℹ️/⚠️ -> 🕒 + bo loc.
         from app.ai import khung_tra_loi as _ktl
-        _vi_tl = str(locale or "vi").lower().startswith("vi")
+        _vi_tl = ktl.ngon_ngu(locale) == 0  # chi cho data_notes (vi/en)
         _mac_dinh_ky = None
         _truoc_chinh: list = []
         _ghi_chu_tl: list = []
@@ -4609,11 +4439,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Range guardrail note: the user asked for more history than one query may sweep.
         td = planner_response.get("time_defaulted") if isinstance(planner_response, dict) else None
         if td:
-            note_td = (
-                f"ℹ️ Câu hỏi không nêu mốc thời gian nên mình lấy tháng này ({td['from']} → {td['to']})."
-                if locale == "vi" else
-                f"ℹ️ No period was given, so I used this month ({td['from']} → {td['to']})."
-            )
+            note_td = ktl.cau("mac_dinh_ky", locale, tu=td["from"], den=td["to"])
             kiem_so.ghi_nguon(van_ban=note_td)  # B65-2: ghi chu do ma gan -> so co nguon
             _mac_dinh_ky = note_td
             response_content["time_defaulted"] = {"from": td.get("from"), "to": td.get("to")}
@@ -4622,20 +4448,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         rc = planner_response.get("range_clamped") if isinstance(planner_response, dict) else None
         if rc:
-            note = (
-                f"⚠️ Phạm vi truy vấn tối đa {rc['months']} tháng/lần — mình lấy dữ liệu từ {rc['applied_from']} "
-                f"đến nay thay vì {rc['requested_from']}. Cần xa hơn, bạn hỏi theo từng giai đoạn nhé."
-                if locale == "vi" else
-                f"⚠️ Query window capped at {rc['months']} months — data starts {rc['applied_from']} "
-                f"instead of {rc['requested_from']}. Ask per-period for older history."
-            )
+            note = ktl.cau("cat_pham_vi", locale, thang=rc["months"], tu=rc["applied_from"], yeu_cau=rc["requested_from"])
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
         # B55a: ghi chu ho so ("Chuyen cua ban: RA01") — chi khi bang rong ("Chua co du lieu ... TMS") de nguoi dung
         # biet Sun da loc theo ho so; co dong thi canh bao du lieu ben duoi da du.
         if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
-            _ln_cn = ["ℹ️ " + (_v if _vi_tl else _e) for _v, _e in _ho_so["ghi_chu"]]
+            _ln_cn = ["ℹ️ " + ktl.chon_cap(_v, _e, locale) for _v, _e in _ho_so["ghi_chu"]]
             kiem_so.ghi_nguon(van_ban=_ln_cn)  # B65-2: ghi chu ho so do ma gan
             _ghi_chu_tl.extend(_ln_cn)
 
@@ -4647,7 +4467,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
             # "Bộ lọc đã dùng" giu dung pham vi cu (chi cau bang rong — B09d2d); cau co so da co khoi nguon (source
             # block: nha may / ky / pham vi) nen khong them dong trung. Co thi luon o CUOI.
-            _bl_tl = _dong_bo_loc(_plan_tl, _vi_tl).strip() if not result else ""
+            _bl_tl = _dong_bo_loc(_plan_tl, locale).strip() if not result else ""
             if _bl_tl:
                 _cuoi_tl.append(_bl_tl)
 
@@ -5218,7 +5038,7 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     if r.status_code in (401, 403, 601):  # 601 = MES tu choi token (giong cac adapter)
         # B62c: dau vet van hanh (khong in token / duong dan); HTTP + body giu nguyen
         logger.info("[FILES] mes_403 ly_do=%s status=%s",
-                    "token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)
+                    "token_het_han" if (_user_tok and r.status_code in (401, 601)) else errors.NO_PERMISSION, r.status_code)
         raise HTTPException(403, "T\u00e0i kho\u1ea3n kh\u00f4ng c\u00f3 quy\u1ec1n t\u1ea3i file n\u00e0y tr\u00ean MES.")
     if r.status_code == 404 or (r.status_code == 200 and not r.content):
         raise HTTPException(404, "Kh\u00f4ng t\u00ecm th\u1ea5y file tr\u00ean MES.")

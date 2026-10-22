@@ -1,0 +1,394 @@
+# -*- coding: utf-8 -*-
+"""BAI 56 — MOT noi dung cau tra loi cho nguoi dung, day du vi/en/ko (khung_tra_loi.py).
+
+A. AST: khong con cho nao DUNG cau theo ngon ngu (If/IfExp co dieu kien tren bien ngon ngu va nhanh la chuoi cau)
+   ngoai danh sach NGOAI LE co ly do (prompt gui LLM, tang duoi chi co vi/en...). Ngoai le moi / ngoai le het han -> SAI.
+B. Danh muc cau: moi ma co du vi/en/ko, cung bo tham so %(ten)s; CAU_THEO_MA khoa bang hang errors.* va du 3 ma MES +
+   no_permission (co ko); ko la chu Han.
+C. Hanh vi giu nguyen vi/en: cau nguong gia dinh / ky / ... bang chuoi dong bang tu ban 552ba3f3.
+D. E2E (TestClient, MES gia qua MockTransport, 0 Groq/MES/DB): cau chat -> /analyze -> nhanh tra loi, 4 loai cau hoi x
+   3 ngon ngu x {mes_http_error, mes_unreachable, mes_du_lieu_hong, mes_unauthorized, no_permission} + chan so.
+   Ban 552ba3f3 (git archive vao thu muc tam): vi/en y het, ko roi ve tieng Anh -> DO (chung minh test do tren ban cu).
+E. Dot bien: moi dot bien lam it nhat mot ca SAI.
+
+Chay: python tests/test_bai56.py (tu Backend). In 'DAT — 0 loi' neu dat.
+"""
+import ast
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+PROBE = os.path.join(HERE, "_bai56_hanh_vi.py")
+PY = sys.executable
+GOC = os.environ.get("BAI56_GOC", "552ba3f3")
+
+fails = total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+# ============================================================================ A. AST
+LANG = {"locale", "is_vi", "_vi", "vi", "_loc", "lang", "ngon_ngu", "_loc_th", "_vi_tl", "_vi_ng", "lg", "loc", "ngon"}
+
+_PROMPT = "prompt/ghi chu gui cho LLM, khong phai cau hien cho nguoi dung"
+_THAP = "tang duoi chi co ban vi/en (ko dung en qua khung_tra_loi.chon_cap o noi goi); con cho de-xuat-xu-ly-sau"
+_NHAN = "bang nhan thuc the/endpoint chi co vi/en; ko dung nhan en"
+# (file, ham) -> (so cho, ly do). Them cho moi -> SAI; bot cho ma khong sua danh sach -> SAI (ngoai le het han).
+NGOAI_LE = {
+    ("app/ai/synthesis.py", "_build_user_message"): (7, _PROMPT),
+    ("app/ai/synthesis.py", "_column_notes"): (20, _PROMPT),
+    ("app/ai/synthesis.py", "_dong_nhan_ky"): (1, _PROMPT),
+    ("app/ai/synthesis.py", "_khoi_ghi_chu_da_hien"): (1, _PROMPT),
+    ("app/ai/synthesis.py", "_open_period_note"): (1, _PROMPT),
+    ("app/ai/synthesis.py", "_qa_user_message"): (2, _PROMPT),
+    ("app/ai/synthesis.py", "_reply_language_rule"): (1, _PROMPT),
+    ("app/ai/synthesis.py", "_rows_for_prompt"): (3, _PROMPT),
+    ("app/ai/synthesis.py", "_source_note"): (2, _PROMPT),
+    ("app/app.py", "_chat_via_llm"): (1, "lang_rule: cau dan LLM tra loi bang ngon ngu nao (prompt), khong hien cho nguoi dung"),
+    ("app/app.py", "_capability_answer"): (1, "danh muc kha nang chi vi/en; de-xuat-xu-ly-sau"),
+    ("app/ai/phep_tinh.py", "_kiem_spec"): (8, "ly do loi spec phep tinh (log/LLM), khong hien cho nguoi dung"),
+    ("app/ai/phep_tinh.py", "_trung_binh"): (1, "nhan ket qua phep tinh vi/en (khoi dua vao prompt)"),
+    ("app/ai/nhan_dinh.py", "_can_them"): (1, "manh nhan dinh vi/en dua vao prompt LLM; dong hien cho nguoi dung dung khung_tra_loi"),
+    ("app/ai/nhan_dinh.py", "_dong_ky_mo"): (5, "ban nhan dinh dua vao prompt LLM"),
+    ("app/ai/nhan_dinh.py", "_nhan_nguong"): (2, "manh nhan dinh vi/en dua vao prompt LLM"),
+    ("app/ai/nhan_dinh.py", "_van_ban"): (16, "ban nhan dinh dua vao prompt LLM (khung_tra_loi.dong_nhan_dinh la ban hien thi)"),
+    ("app/adapters/data_notes.py", "_gop_op_vuot"): (1, _THAP),
+    ("app/adapters/data_notes.py", "warnings_phan"): (3, _THAP),
+    ("app/adapters/hoi_sau_service.py", "_dong_nghi_pham"): (1, _THAP),
+    ("app/adapters/tra_kho_llm.py", "_kiem_bang_luat"): (1, _PROMPT),
+    ("app/adapters/truy_vet_service.py", "_cat"): (1, _THAP),
+    ("app/adapters/truy_vet_service.py", "_dd"): (1, _THAP),
+    ("app/adapters/truy_vet_service.py", "_liet_ke"): (1, _THAP),
+    ("app/adapters/truy_vet_service.py", "cau_tra_loi"): (14, _THAP),
+    ("app/ai/chi_ra_top.py", "_bo_qua"): (1, _THAP),
+    ("app/ai/chi_ra_top.py", "_cau_chi_so"): (1, _THAP),
+    ("app/ai/chi_ra_top.py", "_tra_loi_chi_so"): (3, _THAP),
+    ("app/ai/chi_ra_top.py", "_tra_loi_giam"): (5, _THAP),
+    ("app/ai/chi_ra_top.py", "_tra_loi_tong"): (1, _THAP),
+    ("app/ai/chi_ra_top.py", "mo_ta"): (2, _THAP),
+    ("app/ai/moc_noi_tai.py", "_dong_lich_su"): (3, _THAP),
+    ("app/ai/moc_noi_tai.py", "_van_ban_moc"): (13, _THAP),
+    ("app/ca_nhan.py", "_hoi_lai"): (4, _THAP),
+    ("app/ca_nhan.py", "_vi_du_khai"): (1, _THAP),
+    ("app/ca_nhan.py", "mo_ta_ho_so"): (1, _THAP),
+    ("app/ca_nhan.py", "xu_ly_khai_bao"): (18, _THAP),
+    ("app/planner/metrics_insights.py", "tu_nhan_dinh"): (5, _THAP),
+    ("app/planner/nhieu_line.py", "ghi_chu_khong_dong"): (2, _THAP),
+    ("app/planner/nhieu_line_noi.py", "_cau_hoi"): (4, _THAP),
+    ("app/planner/ten_goi_map.py", "cau_hoi_sai_loai"): (2, _THAP),
+    ("app/planner/thuc_the.py", "cau_khong_thay_ma"): (1, _THAP),
+    ("app/planner/thuc_the.py", "cau_ma_nha_may_khac"): (2, _THAP),
+    ("app/planner/tool_selector.py", "tra_loi_chua_co_cong_cu"): (1, _THAP),
+}
+
+
+def _co_ngon_ngu(n):
+    return any(isinstance(x, ast.Name) and x.id in LANG for x in ast.walk(n))
+
+
+def _co_cau(nodes):
+    for n in nodes:
+        for x in ast.walk(n):
+            if isinstance(x, ast.Constant) and isinstance(x.value, str) and len(x.value.strip()) >= 12 \
+                    and any(c.isalpha() for c in x.value):
+                return True
+            if isinstance(x, ast.JoinedStr):
+                return True
+    return False
+
+
+def quet_nguon(nguon: str, ten: str) -> dict:
+    """{(file, ham): so cho} — If/IfExp co dieu kien tren bien ngon ngu va nhanh chinh la cau (>= 12 ky tu chu)."""
+    t = ast.parse(nguon)
+    cha = {}
+    for n in ast.walk(t):
+        for c in ast.iter_child_nodes(n):
+            cha[c] = n
+    kq: dict = {}
+    for f in ast.walk(t):
+        if isinstance(f, (ast.IfExp, ast.If)) and _co_ngon_ngu(f.test) and \
+                _co_cau([f.body] if isinstance(f, ast.IfExp) else f.body):
+            q, fn = f, "<module>"
+            while q in cha:
+                q = cha[q]
+                if isinstance(q, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    fn = q.name
+                    break
+            kq[(ten, fn)] = kq.get((ten, fn), 0) + 1
+    return kq
+
+
+def quet_app() -> dict:
+    kq: dict = {}
+    goc = os.path.join(BACKEND, "app")
+    for dp, _dn, fns in os.walk(goc):
+        for fn in sorted(fns):
+            if fn.endswith(".py"):
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, BACKEND).replace(os.sep, "/")
+                if rel == "app/ai/khung_tra_loi.py":
+                    continue  # noi duy nhat duoc dung cau
+                with open(p, encoding="utf-8") as fh:
+                    kq.update(quet_nguon(fh.read(), rel))
+    return kq
+
+
+def so_ngoai_le(thuc: dict, ngoai_le: dict):
+    moi = sorted(k for k in thuc if k not in ngoai_le)
+    lech = sorted(k for k in ngoai_le if thuc.get(k, 0) != ngoai_le[k][0])
+    return moi, lech
+
+
+thuc = quet_app()
+moi, lech = so_ngoai_le(thuc, NGOAI_LE)
+check("A1 khong co cho dung cau theo ngon ngu ngoai danh sach ngoai le (moi: %s)" % moi[:5], not moi)
+check("A2 danh sach ngoai le khong het han / dung so cho (lech: %s)" % lech[:5], not lech)
+check("A3 moi ngoai le co ly do", all(v[1] for v in NGOAI_LE.values()))
+# cac file BAI 56 da dua het ve khung_tra_loi: 0 cho
+for f in ("app/ai/nguong_gia_dinh.py", "app/ai/chan_so.py", "app/response_blocks.py"):
+    check("A4 %s khong dung cau theo ngon ngu" % f, not [k for k in thuc if k[0] == f])
+check("A5 app.py chi con 2 ngoai le (prompt + danh muc kha nang)",
+      sorted(k[1] for k in thuc if k[0] == "app/app.py") == ["_capability_answer", "_chat_via_llm"])
+
+# ============================================================================ B. danh muc cau
+from app.adapters import errors  # noqa: E402
+from app.ai import khung_tra_loi as ktl  # noqa: E402
+from app import response_blocks as rb  # noqa: E402
+
+_THAM_SO = re.compile(r"%\((\w+)\)[sd]")
+_HAN = re.compile("[가-힣]")
+
+
+# ban ko chi gom ky hieu / so / thuat ngu Latin (khong co chu thuong de dich): line, model, "%p", ngay dd/mm/yyyy ...
+KO_LATIN = {"ky_ngay", "ky_tu_ngay", "rong_luc", "ten_loc_lines", "ten_loc_models", "ng_doi_tu", "ng_cho", "ng_diem", "ten_loc_model"}
+
+
+def kiem_danh_muc(cat: dict) -> list:
+    loi = []
+    for ma, bo in cat.items():
+        if not (isinstance(bo, tuple) and len(bo) == 3 and all(isinstance(x, str) and x.strip() for x in bo)):
+            loi.append("%s: thieu ban vi/en/ko" % ma)
+            continue
+        ts = [set(_THAM_SO.findall(x)) for x in bo]
+        # ban ko chi duoc dung tham so da co o ban vi hoac en (en co the dung m02 thay m; ko khong duoc them ten la)
+        if not ts[2] <= (ts[0] | ts[1]):
+            loi.append("%s: tham so lech %s" % (ma, ts))
+        if not _HAN.search(bo[2]) and bo[2] != bo[1] and ma not in KO_LATIN:
+            loi.append("%s: ban ko khong co chu Han" % ma)
+    return loi
+
+
+check("B1 danh muc _CAU (%d ma) day du vi/en/ko, cung tham so" % len(ktl._CAU), not kiem_danh_muc(ktl._CAU))
+def _dinh_dang_het():
+    sai = []
+    for ma, bo in ktl._CAU.items():
+        for i, mau in enumerate(bo):
+            ts = {t: 1 for t in _THAM_SO.findall(mau)}
+            try:
+                if ts:
+                    mau % ts  # dau % tran trong mau co tham so phai viet %% (loi 'ng_tren_100' kieu cu)
+            except (TypeError, ValueError, KeyError) as e:
+                sai.append((ma, i, type(e).__name__))
+    return sai
+
+
+check("B16 moi mau cau dinh dang duoc voi dung tham so cua no (dau %% khong vo): %s" % _dinh_dang_het()[:3],
+      not _dinh_dang_het())
+check("B2 danh muc > 100 ma", len(ktl._CAU) >= 100)
+MA_LOI = {errors.INTERNAL_ERROR, errors.LLM_UNAVAILABLE, errors.UPSTREAM_TIMEOUT, errors.NO_PERMISSION,
+          errors.MES_UNAUTHORIZED, errors.MES_UNREACHABLE, errors.MES_HTTP_ERROR, errors.MES_DU_LIEU_HONG}
+check("B3 CAU_THEO_MA khoa bang hang errors.* (du 8 ma)", set(ktl.CAU_THEO_MA) == MA_LOI)
+check("B4 CAU_THEO_MA phu ca 3 ma MES khong tra du lieu", errors.MA_MES_KHONG_TRA_DU_LIEU <= set(ktl.CAU_THEO_MA))
+for ma in MA_LOI:
+    bo = ktl.CAU_THEO_MA[ma]
+    check("B5 %s co du vi/en/ko" % ma, set(bo) == {"vi", "en", "ko"} and all(bo[k].strip() for k in bo))
+    check("B6 %s ban ko co chu Han, khac en" % ma, bool(_HAN.search(bo["ko"])) and bo["ko"] != bo["en"])
+    check("B7 %s vi co dau tieng Viet" % ma, bool(re.search("[ăâđêôơưáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵ]", bo["vi"])))
+check("B8 no_permission co ko (cau_theo_ma)", _HAN.search(rb.cau_theo_ma(errors.NO_PERMISSION, "ko")) is not None)
+check("B9 CAU_THEO_MA cua response_blocks la cung doi tuong voi khung_tra_loi", rb.CAU_THEO_MA is ktl.CAU_THEO_MA)
+check("B10 mes_du_lieu_hong khong roi vao cau ma khac",
+      rb.cau_theo_ma(errors.MES_DU_LIEU_HONG, "vi") != rb.cau_theo_ma("ma_la_xyz", "vi"))
+check("B11 PUBLIC_ERROR_DETAIL giu 3 ma goc (detail 5xx) + khong doi chu",
+      list(rb.PUBLIC_ERROR_DETAIL) == [errors.LLM_UNAVAILABLE, errors.UPSTREAM_TIMEOUT, errors.INTERNAL_ERROR]
+      and all(rb.PUBLIC_ERROR_DETAIL[m] == ktl.CAU_THEO_MA[m]["vi"] for m in rb.PUBLIC_ERROR_DETAIL)
+      and rb.PUBLIC_ERROR_DETAIL[errors.INTERNAL_ERROR] ==
+      "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.")
+for loc, mong in (("vi", 0), ("vi-VN", 0), ("en", 1), ("en-US", 1), ("ko", 2), ("ko-KR", 2), (None, 0), ("fr", 1),
+                  (True, 0), (False, 1)):
+    check("B12 ngon_ngu(%r) = %d" % (loc, mong), ktl.ngon_ngu(loc) == mong)
+# cau_loi_mes: ca ba ma, ba ngon ngu, co / khong nhan va ma HTTP
+for ma in (errors.MES_HTTP_ERROR, errors.MES_DU_LIEU_HONG):
+    for loc in ("vi", "en", "ko"):
+        c1 = ktl.cau_loi_mes(ma, loc, "work calendar", 503)
+        c0 = ktl.cau_loi_mes(ma, loc)
+        check("B13 %s %s co nhan" % (ma, loc), "work calendar" in c1 and c1 != c0)
+        check("B13 %s %s ko co ma HTTP khi khong co" % (ma, loc), "503" not in c0)
+        check("B13 %s %s ngon ngu dung" % (ma, loc), bool(_HAN.search(c1)) == (loc == "ko"))
+for loc in ("vi", "en", "ko"):
+    check("B14 unreachable %s" % loc, "TMS" in ktl.cau_loi_mes_unreachable(loc, "TMS")
+          and bool(_HAN.search(ktl.cau_loi_mes_unreachable(loc, "TMS"))) == (loc == "ko"))
+    for kieu in ("cau_hinh", "user", "token"):
+        c = ktl.cau_loi_quyen(kieu, loc, nhan="X", endpoint="/e", chi_tiet="d")
+        check("B15 quyen %s %s ngon ngu dung" % (kieu, loc), bool(c) and bool(_HAN.search(c)) == (loc == "ko"))
+
+# ============================================================================ C. vi/en giu nguyen (dong bang tu 552ba3f3)
+from app.ai import nguong_gia_dinh as G  # noqa: E402
+
+check("C1 xem vi", G.xem({"oee": {"min": 95.0}}, True) ==
+      'Ngưỡng anh đặt trong hội thoại này (áp cho mọi nhà máy): OEE ≥ 95%. Nói “bỏ ngưỡng” để bỏ.')
+check("C2 xem en", G.xem({"oee": {"min": 95.0}}, False) ==
+      'Thresholds you set in this conversation (all factories): OEE ≥ 95%. Say “remove threshold” to drop them.')
+check("C3 goi_y vi", G.goi_y_hoi_so(["oee"], True, False) ==
+      "Anh muốn xem OEE của nhà máy nào, kỳ nào để em so với ngưỡng?")
+check("C4 goi_y en", G.goi_y_hoi_so(["oee", "ty_le_loi"], False, True) ==
+      "The table just shown has no OEE, ty_le_loi figures. Which factory and period should I compare against the "
+      "threshold?")
+check("C5 hoi lai vi", G.cau_hoi_lai({"ly_do": "am", "chi_so": "oee", "gia_tri": 1.5}, True) ==
+      "Ngưỡng OEE không thể âm (1,5). Anh muốn đặt bao nhiêu?")
+check("C6 locale 'vi' va True cho cung ket qua", G.xem({"oee": {"min": 95.0}}, "vi") == G.xem({"oee": {"min": 95.0}}, True))
+check("C7 locale 'ko' ra chu Han", bool(_HAN.search(G.xem({"oee": {"min": 95.0}}, "ko"))))
+_kk = {"nguong": {"min": 95.0, "nguon": "gia_dinh"}, "duoi": [{"ten": "L1", "gia_tri": 80.0, "khoang_cach": 15.0,
+                                                           "them_pcs": 10}], "so_dat": 3, "don_vi_dem": "line"}
+check("C9 dong vi (chot ky)", "\n".join(G._dong("oee", _kk, True, False, True)) ==
+      "OEE theo ngưỡng anh đặt (≥ 95%): 1 line không đạt — L1 80% (cần thêm 15 điểm % (thêm 10 pcs)); 3 line đạt.")
+check("C10 dong en (chot ky)", "\n".join(G._dong("oee", _kk, False, False, True)) ==
+      "OEE against the threshold you set (≥ 95%): 1 line fail — L1 80% (needs + 15 pct points (+10 pcs)); 3 lines pass.")
+check("C11 dong ko (chot ky) co chu Han va khong tron tieng Anh 'needs'",
+      "needs" not in "\n".join(G._dong("oee", _kk, "ko", False, True)))
+
+# ============================================================================ D. E2E
+def chay_probe(backend, chon=None):
+    cmd = [PY, "-I", PROBE, backend] + ([",".join(chon)] if chon else [])
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", cwd=backend, timeout=900)
+    out = p.stdout
+    i = out.find("KQ=")
+    if i < 0:
+        print("probe loi:", p.stderr[-800:], out[-400:])
+        return {}, ""
+    d = json.loads(out[i + 3:].splitlines()[0])
+    return d["kq"], d["log"]
+
+
+kq, log = chay_probe(BACKEND)
+check("D0 probe chay du ca (%d)" % len(kq), len(kq) >= 140)
+MONG = {"html": ("mes_du_lieu_hong", None), "h500": ("mes_http_error", None), "conn": ("mes_unreachable", None),
+        "q403": ("no_permission", "mes_unauthorized"), "q401": ("no_permission", "mes_unauthorized"),
+        "q601": ("no_permission", "mes_unauthorized")}
+TOK = "TOK-GIA-bai56-nguoi-hoi-bi-mat"
+SVC = "TOK-OK-bai56-dich-vu-hop-le"
+for ten, v in sorted(kq.items()):
+    if ten.startswith("chanso_"):
+        continue
+    loai, loc, k, tok = ten.split("_")
+    mong = MONG[k]
+    if k in ("q403", "q401"):
+        ma_mong = "no_permission" if tok == "user" else "mes_unauthorized"
+    elif k == "q601":
+        ma_mong = "mes_unauthorized"  # 601 = MES tu choi token (khong phai thieu quyen): cung ma voi ban goc
+    else:
+        ma_mong = mong[0]
+    ct = v["chat_text"]
+    check("D1 %s: HTTP 200 + error=%s (co %s/%s)" % (ten, ma_mong, v["http"], v["error"]),
+          v["http"] == 200 and v["error"] == ma_mong)
+    check("D2 %s: co cau tra loi" % ten, len(ct.strip()) > 20)
+    check("D3 %s: dung ngon ngu (ko = chu Han; vi/en khong co)" % ten, bool(_HAN.search(ct)) == (loc == "ko"))
+    check("D4 %s: vi co dau, en khong co dau tieng Viet" % ten,
+          (bool(re.search("[ăâđêôơưáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵ]", ct)) == (loc == "vi")) or loc == "ko")
+    check("D5 %s: khong lo token" % ten, TOK not in v["raw"] and SVC not in v["raw"])
+    check("D6 %s: da luu dung cau assistant" % ten, v["luu"] and v["luu"][-1] == ct)
+    check("D7 %s: khong traceback" % ten, "Traceback" not in v["raw"])
+for loc in ("vi", "en", "ko"):
+    v = kq.get("chanso_" + loc, {})
+    ct = v.get("chat_text", "")
+    check("D8 chan so %s: HTTP 200, cau co dinh dung ngon ngu, khong con so la 987654" % loc,
+          v.get("http") == 200 and "987654" not in ct and bool(_HAN.search(ct)) == (loc == "ko") and len(ct) > 20)
+    check("D9 chan so %s: dung dong 'AI tam khong kha dung' cua khung_tra_loi" % loc,
+          ktl._MAU[("vi", "en", "ko")[ktl.ngon_ngu(loc)]]["khong_ai"] in ct)
+check("D10 ca 3 ma MES xuat hien o ba ngon ngu",
+      all(any(v["error"] == m and ("_%s_" % loc) in n for n, v in kq.items())
+          for m in ("mes_http_error", "mes_unreachable", "mes_du_lieu_hong", "no_permission", "mes_unauthorized")
+          for loc in ("vi", "en", "ko")))
+
+# --- ban goc 552ba3f3: vi/en y het, ko roi ve tieng Anh (DO tren ban cu)
+def giai_nen_goc():
+    tmp = tempfile.mkdtemp(prefix="bai56_goc_")
+    repo = os.path.abspath(os.path.join(BACKEND, ".."))
+    try:
+        ar = subprocess.run(["git", "-C", repo, "archive", GOC, "Backend"], capture_output=True, timeout=120)
+        if ar.returncode != 0 or not ar.stdout:
+            return tmp, False
+        subprocess.run(["tar", "-x", "-C", tmp], input=ar.stdout, check=True, timeout=120)
+        return tmp, True
+    except Exception:  # noqa: BLE001
+        return tmp, False
+
+
+tmp_goc, ok_goc = giai_nen_goc()
+try:
+    if ok_goc:
+        kq_cu, _ = chay_probe(os.path.join(tmp_goc, "Backend"))
+        check("D11 ban goc %s chay du ca" % GOC, len(kq_cu) == len(kq))
+        khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_ko")
+                and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
+        check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)
+        ko_cu = [n for n in kq_cu if "_ko_" in n and not n.startswith("chanso") and _HAN.search(kq_cu[n]["chat_text"])]
+        ko_moi = [n for n in kq if "_ko_" in n and not n.startswith("chanso") and _HAN.search(kq[n]["chat_text"])]
+        n_ko = len([n for n in kq if "_ko_" in n and not n.startswith("chanso")])
+        check("D13 DO tren ban cu: ko %d/%d ca co chu Han (ban cu); ban moi %d/%d" % (len(ko_cu), n_ko, len(ko_moi), n_ko),
+              len(ko_moi) == n_ko and len(ko_cu) < n_ko)
+    else:
+        print("BO QUA D11-D13 (khong giai nen duoc %s qua git archive)" % GOC)
+finally:
+    if tmp_goc.startswith(tempfile.gettempdir()) and os.path.basename(tmp_goc).startswith("bai56_goc_"):
+        shutil.rmtree(tmp_goc, ignore_errors=True)  # chi thu muc tam do chinh test tao
+
+# ============================================================================ E. dot bien
+# E1: them mot cho dung cau theo ngon ngu vao app.py -> A phai bat
+with open(os.path.join(BACKEND, "app/app.py"), encoding="utf-8") as fh:
+    _src = fh.read()
+_mut = _src + '\n\ndef _dot_bien(locale):\n    return "Xin chao ban, day la mot cau tra loi moi" if locale == "vi" else "Hello there, a brand new answer"\n'
+_m1, _ = so_ngoai_le({**quet_app(), **quet_nguon(_mut, "app/app.py")}, NGOAI_LE)
+check("E1 them cau theo ngon ngu vao app.py bi bat", ("app/app.py", "_dot_bien") in _m1)
+# E2: cau 3 nhanh `locale == "ko"` cung bi bat
+_mut2 = _src + '\n\ndef _dot_bien2(locale):\n    if locale == "ko":\n        return "한국어 새 답변입니다 정말로"\n    return "Brand new english answer here"\n'
+check("E2 If(locale == 'ko') voi cau bi bat", ("app/app.py", "_dot_bien2") in quet_nguon(_mut2, "app/app.py"))
+# E3: xoa mot ngoai le -> A2 phai SAI (ngoai le het han)
+_nl = dict(NGOAI_LE)
+_nl[("app/ai/chi_ra_top.py", "ham_khong_ton_tai")] = (1, "gia")
+check("E3 ngoai le het han bi bat", ("app/ai/chi_ra_top.py", "ham_khong_ton_tai") in so_ngoai_le(quet_app(), _nl)[1])
+# E4: bo ban ko / lech tham so / ko giong en -> B phai SAI
+_cat = dict(ktl._CAU)
+_cat["x"] = ("a %(n)s", "b %(n)s", "")
+check("E4 thieu ban ko bi bat", kiem_danh_muc(_cat))
+_cat = dict(ktl._CAU)
+_cat["x"] = ("a %(n)s", "b %(n)s", "가 %(m)s")
+check("E5 lech tham so bi bat", kiem_danh_muc(_cat))
+_cat = dict(ktl._CAU)
+_cat["x"] = ("Xin chào bạn", "Hello you", "Hello you again")
+check("E6 ban ko khong phai tieng Han bi bat", kiem_danh_muc(_cat))
+# E7: doi ban ko cua ma MES thanh en trong CAU_THEO_MA -> B6 phai SAI
+_goc = ktl.CAU_THEO_MA[errors.MES_HTTP_ERROR]["ko"]
+ktl.CAU_THEO_MA[errors.MES_HTTP_ERROR]["ko"] = ktl.CAU_THEO_MA[errors.MES_HTTP_ERROR]["en"]
+check("E7 ko = en o ma MES bi bat", not (_HAN.search(rb.cau_theo_ma(errors.MES_HTTP_ERROR, "ko")) is not None))
+ktl.CAU_THEO_MA[errors.MES_HTTP_ERROR]["ko"] = _goc
+# E8: doi khoa MES_DU_LIEU_HONG thanh chuoi ten khac -> B3 phai SAI
+_tap = set(ktl.CAU_THEO_MA) - {errors.MES_DU_LIEU_HONG} | {"mes_du_lieu_hong_x"}
+check("E8 khoa sai bi bat", _tap != MA_LOI)
+
+print("DAT — 0 loi" if not fails else "HONG — %d/%d loi" % (fails, total))
+sys.exit(1 if fails else 0)
