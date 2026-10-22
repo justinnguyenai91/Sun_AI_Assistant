@@ -1,0 +1,3661 @@
+{
+ "nguon": "app.dw.quet_luoc_do (sinh tu file backup, KHONG viet tay)",
+ "nha_may": {
+  "DJVN": {
+   "bang_lich_su": 104,
+   "bo_bac_cau": 44,
+   "canh": [
+    {
+     "cha": "t_md_line",
+     "con": "t_md_assign_group",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_zone",
+     "con": "t_md_bin",
+     "cot": [
+      "i_zone_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_bom",
+     "cot": [
+      "material_child_code_id",
+      "material_parent_code_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_camera_point_mapping",
+     "cot": [
+      "i_camera_id",
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_contribution_class",
+     "con": "t_md_contribution_rate",
+     "cot": [
+      "i_contribution_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_contribution_rate",
+     "con": "t_md_contribution_rate_detail",
+     "cot": [
+      "i_contribution_rate_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_cycle_time",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_cycle_time",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_employee_info",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "i_employee_info_code",
+      "i_employee_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_defect_cause_class",
+     "con": "t_md_defect_cause_detail",
+     "cot": [
+      "cause_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_symptom_class",
+     "con": "t_md_defect_symptom_detail",
+     "cot": [
+      "symptom_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_shift_info",
+     "con": "t_md_detail_time",
+     "cot": [
+      "i_shift_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_document_master_data",
+     "con": "t_md_document_version",
+     "cot": [
+      "i_document_master_data_code",
+      "i_document_master_data_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_document_version",
+     "cot": [
+      "i_material_code",
+      "i_material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_document_changes",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_equipment_changes",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_ecn_equipment_changes",
+     "cot": [
+      "equipment_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_inventory_info",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_ecr",
+     "cot": [
+      "bom_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_request",
+     "con": "t_md_engineering_change_notice",
+     "cot": [
+      "i_engineering_change_request_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_engineering_change_request",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_request",
+     "con": "t_md_engineering_change_request_item",
+     "cot": [
+      "ecr_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_environment_parameters",
+     "con": "t_md_environment_parameters_detail",
+     "cot": [
+      "environment_parameters_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_equipment_bom",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_equipment_bom",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_group",
+     "con": "t_md_equipment_code",
+     "cot": [
+      "i_equipment_group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_uom",
+     "con": "t_md_equipment_code",
+     "cot": [
+      "i_unit"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_code",
+     "con": "t_md_equipment_id",
+     "cot": [
+      "i_equipment_code_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_station",
+     "con": "t_md_equipment_id",
+     "cot": [
+      "i_equipment_workstation_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bin",
+     "con": "t_md_equipment_location",
+     "cot": [
+      "i_bin_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_equipment_location",
+     "cot": [
+      "i_equipment_id",
+      "i_equipment_target_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_cause_detail",
+     "con": "t_md_factory_defect_cause_class",
+     "cot": [
+      "defect_cause_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_factory_defect_cause_class",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_symptom_detail",
+     "con": "t_md_factory_defect_symptom",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_factory_defect_symptom",
+     "cot": [
+      "factory_process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_environment_parameters_detail",
+     "con": "t_md_factory_environment_parameters",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_environment_parameters",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "i_equipment_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_inspection_item_detail",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "factory_inspection_item",
+      "inspection_item_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_maintenance_item",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_items_detail",
+     "con": "t_md_factory_maintenance_item",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_flatting_bom",
+     "cot": [
+      "i_bom_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_good_issue_plan",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_good_receipt_plan",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_receipt_plan",
+     "con": "t_md_good_receipt_slip_no",
+     "cot": [
+      "i_good_receipt_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_good_receipt_slip_no",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_gr_plan",
+     "con": "t_md_gr_planning",
+     "cot": [
+      "i_purchase_gr_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_team",
+     "con": "t_md_group",
+     "cot": [
+      "team_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_inspection_item_class",
+     "con": "t_md_inspection_item_detail",
+     "cot": [
+      "class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_part",
+     "con": "t_md_line",
+     "cot": [
+      "part_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_line",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_stock",
+     "con": "t_md_maintenance_gi",
+     "cot": [
+      "i_maintenance_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bin",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_bin_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_purchase_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_items_class",
+     "con": "t_md_maintenance_items_detail",
+     "cot": [
+      "i_maintenance_items_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_maintenance_request_equipment",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_request",
+     "con": "t_md_maintenance_request_equipment",
+     "cot": [
+      "i_maintenance_request_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_exchange_rate",
+     "con": "t_md_maintenance_stock",
+     "cot": [
+      "i_exchange_rate_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_gr",
+     "con": "t_md_maintenance_stock",
+     "cot": [
+      "i_maintenance_gr_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_stock",
+     "con": "t_md_maintenance_stock_daily_closing",
+     "cot": [
+      "i_maintenance_stock_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_material_group",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_material_group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_mrp_controller",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_mrp_controller"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_unit_id",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_unit_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_uom",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_convert_unit",
+      "i_main_unit",
+      "i_purchase_unit"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_mold_model_mapping",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_mold_model_mapping",
+     "cot": [
+      "i_model1_id",
+      "i_model2_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_group",
+     "con": "t_md_part",
+     "cot": [
+      "group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_factory",
+     "con": "t_md_plant",
+     "cot": [
+      "factory_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_process",
+     "cot": [
+      "line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_issue_plan",
+     "con": "t_md_production_gi_plan",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gi_plan",
+     "cot": [
+      "i_prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gi_plan_slip",
+     "cot": [
+      "i_prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_receipt_plan",
+     "con": "t_md_production_gr_plan",
+     "cot": [
+      "i_gr_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gr_plan",
+     "cot": [
+      "prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_production_order",
+     "cot": [
+      "model_id",
+      "top_model_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_production_order",
+     "cot": [
+      "line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_gr_planning",
+     "con": "t_md_purchase_gr_plan",
+     "cot": [
+      "i_gr_planning_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order_detail",
+     "con": "t_md_purchase_order_convert",
+     "cot": [
+      "i_purchase_order_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_purchase_order_detail",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order",
+     "con": "t_md_purchase_order_detail",
+     "cot": [
+      "i_purchase_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_quotation_record",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_sales_price",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_form",
+     "con": "t_md_shift_info",
+     "cot": [
+      "i_work_form_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_shipping_data_input",
+     "cot": [
+      "model_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_issue_plan",
+     "con": "t_md_shipping_gi_plan",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order_detail",
+     "con": "t_md_shipping_gi_plan",
+     "cot": [
+      "i_purchase_order_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_shipping_gi_plan",
+     "con": "t_md_shipping_gi_plan_slip",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_simulation_detail_parameters",
+     "cot": [
+      "i_equipment_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_simulation_general_parameters",
+     "con": "t_md_simulation_detail_parameters",
+     "cot": [
+      "i_parameter_general_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_supplier_claim_cost",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_supplier_self_management",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_tact_time",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_tact_time",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_tact_time",
+     "con": "t_md_tact_time_variant",
+     "cot": [
+      "i_tact_time_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_plant",
+     "con": "t_md_team",
+     "cot": [
+      "plant_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_tooling_amortization",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_tooling_amortization",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_variable_registration",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_calendar",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_form",
+     "con": "t_md_work_calendar",
+     "cot": [
+      "work_form_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_calendar_shift_info",
+     "con": "t_md_work_calendar_detail_time",
+     "cot": [
+      "i_shift_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_calendar",
+     "con": "t_md_work_calendar_shift_info",
+     "cot": [
+      "i_work_calendar_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_calendar_summary",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_station",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_zone",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    }
+   ],
+   "file": "DJVN_backup_2026-10-21_2200.sql",
+   "loai_cap": {
+    "t_md_assign_group": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 615
+    },
+    "t_md_bin": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 545
+    },
+    "t_md_bom": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8598
+    },
+    "t_md_camera_area_layout": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 8
+    },
+    "t_md_camera_point_mapping": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 40
+    },
+    "t_md_contribution_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_contribution_rate": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_contribution_rate_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_cpk_report_config": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 10
+    },
+    "t_md_cycle_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 81
+    },
+    "t_md_daily_workforce_info": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 2767
+    },
+    "t_md_defect_cause_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_defect_cause_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 57
+    },
+    "t_md_defect_symptom_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 119
+    },
+    "t_md_defect_symptom_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 892
+    },
+    "t_md_detail_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 27
+    },
+    "t_md_document_master_data": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 29
+    },
+    "t_md_document_version": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 9
+    },
+    "t_md_ecn_document_changes": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecn_ecr_change_list": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 1
+    },
+    "t_md_ecn_equipment_changes": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecn_inventory_info": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecr": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3365
+    },
+    "t_md_employee_info": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_notice": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_request": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_request_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_environment_parameters": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 2
+    },
+    "t_md_environment_parameters_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3
+    },
+    "t_md_equipment_bom": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_equipment_code": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 281
+    },
+    "t_md_equipment_group": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 63
+    },
+    "t_md_equipment_id": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 274
+    },
+    "t_md_equipment_location": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_exchange_rate": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_factory": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 3
+    },
+    "t_md_factory_configuration": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 63
+    },
+    "t_md_factory_defect_cause_class": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_factory_defect_symptom": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 113
+    },
+    "t_md_factory_environment_parameters": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_factory_inspection_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 8013
+    },
+    "t_md_factory_maintenance_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 495
+    },
+    "t_md_flatting_bom": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 11634
+    },
+    "t_md_good_issue_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 71346
+    },
+    "t_md_good_receipt_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 20320
+    },
+    "t_md_good_receipt_slip_no": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 5701
+    },
+    "t_md_gr_planning": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8691
+    },
+    "t_md_group": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_inspection_item_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 707
+    },
+    "t_md_inspection_item_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 8226
+    },
+    "t_md_line": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 47
+    },
+    "t_md_loss_master": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 13
+    },
+    "t_md_maintenance_gi": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 82
+    },
+    "t_md_maintenance_gr": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 234
+    },
+    "t_md_maintenance_items_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_maintenance_items_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 100
+    },
+    "t_md_maintenance_request": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_maintenance_request_equipment": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 9
+    },
+    "t_md_maintenance_stock": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 234
+    },
+    "t_md_maintenance_stock_daily_closing": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_material_group": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 43
+    },
+    "t_md_material_master": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 7588
+    },
+    "t_md_mold_model_mapping": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_mrp_controller": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 12
+    },
+    "t_md_part": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 19
+    },
+    "t_md_period_closing": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 8
+    },
+    "t_md_plant": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 6
+    },
+    "t_md_process": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 305
+    },
+    "t_md_production_gi_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 65545
+    },
+    "t_md_production_gi_plan_slip": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3369
+    },
+    "t_md_production_gr_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 10302
+    },
+    "t_md_production_order": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8706
+    },
+    "t_md_purchase_gr_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 9963
+    },
+    "t_md_purchase_order": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 2456
+    },
+    "t_md_purchase_order_convert": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 5840
+    },
+    "t_md_purchase_order_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 5885
+    },
+    "t_md_quotation_record": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3232
+    },
+    "t_md_sales_price": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 12
+    },
+    "t_md_shift_info": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 12
+    },
+    "t_md_shipping_data_input": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 44
+    },
+    "t_md_shipping_gi_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 5801
+    },
+    "t_md_shipping_gi_plan_slip": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4021
+    },
+    "t_md_simulation_detail_parameters": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_simulation_general_parameters": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_stock": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 36
+    },
+    "t_md_supplier": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 0
+    },
+    "t_md_supplier_claim_cost": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_supplier_quality_certificate": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 0
+    },
+    "t_md_supplier_self_management": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_tact_time": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 1141
+    },
+    "t_md_tact_time_variant": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_team": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_time_period": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 608
+    },
+    "t_md_tooling_amortization": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_unit_id": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 32
+    },
+    "t_md_uom": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 129
+    },
+    "t_md_variable_registration": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 45
+    },
+    "t_md_work_calendar": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 10335
+    },
+    "t_md_work_calendar_detail_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 32371
+    },
+    "t_md_work_calendar_shift_info": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 10650
+    },
+    "t_md_work_calendar_summary": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 31562
+    },
+    "t_md_work_form": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 32
+    },
+    "t_md_work_form_summary": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 107
+    },
+    "t_md_work_station": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 305
+    },
+    "t_md_zone": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 62
+    }
+   },
+   "ra_ngoai": {
+    "t_md_assign_group": [
+     "t_common_code(i_group_code)",
+     "t_common_code(i_shift_code)",
+     "t_common_code(i_work_type_code)"
+    ],
+    "t_md_bom": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_contribution_rate_detail": [
+     "t_hr_department(i_hr_department_id)"
+    ],
+    "t_md_daily_workforce_info": [
+     "t_common_code(i_shift)",
+     "t_hr_department(i_hr_department_id)",
+     "t_hr_employee(i_hr_employee_id)"
+    ],
+    "t_md_detail_time": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_document_master_data": [
+     "department(i_department_id,i_department_code)"
+    ],
+    "t_md_document_version": [
+     "document_request(i_approval_id)",
+     "t_common_code(i_approval_status)"
+    ],
+    "t_md_ecn_document_changes": [
+     "department(department_id)",
+     "t_common_code(i_document_update)"
+    ],
+    "t_md_ecn_ecr_change_list": [
+     "document_request(approval_id)",
+     "t_common_code(i_ec_type)",
+     "t_hr_department(i_hr_department_id)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_ecn_equipment_changes": [
+     "department(department_id)",
+     "t_common_code(i_type_of_changes_euipment)"
+    ],
+    "t_md_ecn_inventory_info": [
+     "t_common_code(i_handling)",
+     "t_common_code(i_inventory_status)",
+     "user_table(i_requester_id)"
+    ],
+    "t_md_ecr": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_engineering_change_notice": [
+     "department(department_id)",
+     "document_request(approval_id)",
+     "t_common_code(i_approval_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_engineering_change_request": [
+     "department(department_id)",
+     "document_request(approval_id)",
+     "t_common_code(i_change_type)",
+     "t_common_code(i_ppap_level)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)",
+     "user_table(i_requester_id)"
+    ],
+    "t_md_equipment_bom": [
+     "t_common_code(general_code)"
+    ],
+    "t_md_equipment_code": [
+     "t_common_code(i_equipment_type)",
+     "t_partner_code(maker_code_id)",
+     "t_partner_code(vendor_code_id)"
+    ],
+    "t_md_equipment_id": [
+     "t_common_code(i_equipment_status)"
+    ],
+    "t_md_exchange_rate": [
+     "document_request(approval_id)",
+     "t_common_code(i_from_currency)",
+     "t_common_code(i_status)",
+     "t_common_code(i_to_currency)"
+    ],
+    "t_md_factory_defect_cause_class": [
+     "t_common_code(process_type_code)",
+     "t_common_code(product_group)"
+    ],
+    "t_md_factory_defect_symptom": [
+     "t_common_code(level)",
+     "t_common_code(process_type_code)",
+     "t_common_code(product_group)"
+    ],
+    "t_md_factory_environment_parameters": [
+     "t_common_code(level)"
+    ],
+    "t_md_factory_inspection_item": [
+     "t_common_code(input_type)",
+     "t_common_code(product_group)",
+     "t_common_code(special_check)"
+    ],
+    "t_md_flatting_bom": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_good_issue_plan": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gi_status)",
+     "t_common_code(gi_type)",
+     "t_common_code(teco)"
+    ],
+    "t_md_good_receipt_plan": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gr_status)",
+     "t_common_code(gr_type)",
+     "t_common_code(teco)"
+    ],
+    "t_md_good_receipt_slip_no": [
+     "t_partner_code(i_partner_code_id_id)"
+    ],
+    "t_md_gr_planning": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gr_status)",
+     "t_common_code(gr_type)",
+     "t_partner_code(supplier_id)"
+    ],
+    "t_md_inspection_item_class": [
+     "t_common_code(inspection_type)"
+    ],
+    "t_md_line": [
+     "t_common_code(process_type)",
+     "t_common_code(prod_group)"
+    ],
+    "t_md_loss_master": [
+     "t_common_code(classification)",
+     "t_common_code(loss_cls)",
+     "t_common_code(loss_type)"
+    ],
+    "t_md_maintenance_gi": [
+     "t_label(i_label_id)",
+     "t_partner_code(i_partner_code_id)",
+     "t_pm_result(i_pm_result_id)",
+     "t_pm_schedule(i_pm_schedule_id)"
+    ],
+    "t_md_maintenance_gr": [
+     "t_common_code(i_currency)",
+     "t_common_code(i_grtype)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_maintenance_request": [
+     "document_request(approval_id)",
+     "t_common_code(i_app_status)",
+     "t_common_code(i_evaluate_value)",
+     "t_common_code(i_pmtype)",
+     "t_common_code(i_priority)",
+     "t_common_code(i_request_status)"
+    ],
+    "t_md_maintenance_request_equipment": [
+     "document_request(approval_id)",
+     "t_common_code(i_app_status)",
+     "t_common_code(i_evaluate_value)",
+     "t_common_code(i_request_status)"
+    ],
+    "t_md_maintenance_stock": [
+     "t_common_code(i_currency)",
+     "t_label(i_label_id)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_material_master": [
+     "t_common_code(i_detail_proc)",
+     "t_common_code(i_dom_exp)",
+     "t_common_code(i_gi_unit)",
+     "t_common_code(i_material_type)",
+     "t_common_code(i_model_code)",
+     "t_common_code(i_mrp_type)",
+     "t_common_code(i_price_control)",
+     "t_common_code(i_prod_type)",
+     "t_common_code(i_qc_size)",
+     "t_common_code(i_status)",
+     "t_tax_rate(i_tax_rate_id)"
+    ],
+    "t_md_mold_model_mapping": [
+     "t_common_code(mapping_type)"
+    ],
+    "t_md_process": [
+     "t_common_code(name)"
+    ],
+    "t_md_production_order": [
+     "document_request(approval_id)",
+     "t_common_code(i_apr_status)",
+     "t_common_code(i_po_type)",
+     "t_common_code(i_process)",
+     "t_common_code(i_prod_status)",
+     "t_common_code(i_teco)",
+     "t_production_order_operation_status(i_prod_order_operation_status_id)"
+    ],
+    "t_md_purchase_gr_plan": [
+     "t_partner_code(supplier_id)"
+    ],
+    "t_md_purchase_order": [
+     "document_request(approval_id)",
+     "t_common_code(i_apr_status)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_payment)",
+     "t_common_code(i_purchase_order_class)",
+     "t_common_code(i_purchase_order_status)",
+     "t_common_code(i_purchase_order_type)",
+     "t_hr_employee(i_requester_id)",
+     "t_partner_code(i_vendor_id)"
+    ],
+    "t_md_purchase_order_convert": [
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_payment)",
+     "t_common_code(i_purchase_order_class)",
+     "t_common_code(i_purchase_order_type)",
+     "t_hr_employee(i_requester_id)",
+     "t_partner_code(i_vendor_id)",
+     "t_tax_rate(i_tax_rate_id)"
+    ],
+    "t_md_purchase_order_detail": [
+     "t_tax_rate(i_tax_rate_id)"
+    ],
+    "t_md_quotation_record": [
+     "document_request(approval_id)",
+     "t_common_code(i_currency)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_quotation_type)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_sales_price": [
+     "document_request(approval_id)",
+     "t_common_code(i_currency)",
+     "t_common_code(i_distribution_channel)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_sales_area)",
+     "t_common_code(i_sales_order_type)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_shift_info": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_shipping_gi_plan": [
+     "t_common_code(biz_object_type)",
+     "t_common_code(currency)",
+     "t_partner_code(supplier_id)",
+     "t_shipping_forecast(i_shipping_forecast_id)"
+    ],
+    "t_md_simulation_detail_parameters": [
+     "t_common_code(i_simulation_object)"
+    ],
+    "t_md_simulation_general_parameters": [
+     "t_common_code(i_simulation_object)"
+    ],
+    "t_md_stock": [
+     "t_common_code(i_stock_type)",
+     "t_common_code(i_warehouse_type)"
+    ],
+    "t_md_supplier_claim_cost": [
+     "t_common_code(i_currency)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_supplier_quality_certificate": [
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_supplier_self_management": [
+     "t_partner_code(i_supplier_id)"
+    ],
+    "t_md_tact_time": [
+     "t_common_code(shift)"
+    ],
+    "t_md_tooling_amortization": [
+     "t_common_code(i_amortization_type)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_variable_registration": [
+     "t_common_code(data_type)"
+    ],
+    "t_md_work_calendar_detail_time": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_work_calendar_shift_info": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_work_calendar_summary": [
+     "t_common_code(i_group_code)",
+     "t_common_code(i_shift_code)",
+     "t_common_code(i_type)"
+    ],
+    "t_md_work_form_summary": [
+     "t_common_code(i_code)",
+     "t_common_code(i_type)"
+    ],
+    "t_md_work_station": [
+     "t_common_code(loss_calculation)"
+    ]
+   },
+   "tu_tro": {}
+  },
+  "TMS": {
+   "bang_lich_su": 104,
+   "bo_bac_cau": 44,
+   "canh": [
+    {
+     "cha": "t_md_line",
+     "con": "t_md_assign_group",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_zone",
+     "con": "t_md_bin",
+     "cot": [
+      "i_zone_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_bom",
+     "cot": [
+      "material_child_code_id",
+      "material_parent_code_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_camera_point_mapping",
+     "cot": [
+      "i_camera_id",
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_contribution_class",
+     "con": "t_md_contribution_rate",
+     "cot": [
+      "i_contribution_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_contribution_rate",
+     "con": "t_md_contribution_rate_detail",
+     "cot": [
+      "i_contribution_rate_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_cycle_time",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_cycle_time",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_employee_info",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "i_employee_info_code",
+      "i_employee_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_defect_cause_class",
+     "con": "t_md_defect_cause_detail",
+     "cot": [
+      "cause_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_symptom_class",
+     "con": "t_md_defect_symptom_detail",
+     "cot": [
+      "symptom_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_shift_info",
+     "con": "t_md_detail_time",
+     "cot": [
+      "i_shift_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_document_master_data",
+     "con": "t_md_document_version",
+     "cot": [
+      "i_document_master_data_code",
+      "i_document_master_data_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_document_version",
+     "cot": [
+      "i_material_code",
+      "i_material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_document_changes",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_equipment_changes",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_ecn_equipment_changes",
+     "cot": [
+      "equipment_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_notice",
+     "con": "t_md_ecn_inventory_info",
+     "cot": [
+      "ecn_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_ecr",
+     "cot": [
+      "bom_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_request",
+     "con": "t_md_engineering_change_notice",
+     "cot": [
+      "i_engineering_change_request_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_engineering_change_request",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_engineering_change_request",
+     "con": "t_md_engineering_change_request_item",
+     "cot": [
+      "ecr_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_environment_parameters",
+     "con": "t_md_environment_parameters_detail",
+     "cot": [
+      "environment_parameters_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_equipment_bom",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_equipment_bom",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_group",
+     "con": "t_md_equipment_code",
+     "cot": [
+      "i_equipment_group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_uom",
+     "con": "t_md_equipment_code",
+     "cot": [
+      "i_unit"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_code",
+     "con": "t_md_equipment_id",
+     "cot": [
+      "i_equipment_code_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_station",
+     "con": "t_md_equipment_id",
+     "cot": [
+      "i_equipment_workstation_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bin",
+     "con": "t_md_equipment_location",
+     "cot": [
+      "i_bin_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_equipment_location",
+     "cot": [
+      "i_equipment_id",
+      "i_equipment_target_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_cause_detail",
+     "con": "t_md_factory_defect_cause_class",
+     "cot": [
+      "defect_cause_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_factory_defect_cause_class",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_defect_symptom_detail",
+     "con": "t_md_factory_defect_symptom",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_factory_defect_symptom",
+     "cot": [
+      "factory_process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_environment_parameters_detail",
+     "con": "t_md_factory_environment_parameters",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_environment_parameters",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "i_equipment_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_inspection_item_detail",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "factory_inspection_item",
+      "inspection_item_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_factory_inspection_item",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_factory_maintenance_item",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_items_detail",
+     "con": "t_md_factory_maintenance_item",
+     "cot": [
+      "factory_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_flatting_bom",
+     "cot": [
+      "i_bom_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_good_issue_plan",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_good_receipt_plan",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_receipt_plan",
+     "con": "t_md_good_receipt_slip_no",
+     "cot": [
+      "i_good_receipt_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_good_receipt_slip_no",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_gr_plan",
+     "con": "t_md_gr_planning",
+     "cot": [
+      "i_purchase_gr_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_team",
+     "con": "t_md_group",
+     "cot": [
+      "team_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_inspection_item_class",
+     "con": "t_md_inspection_item_detail",
+     "cot": [
+      "class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_part",
+     "con": "t_md_line",
+     "cot": [
+      "part_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_line",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_stock",
+     "con": "t_md_maintenance_gi",
+     "cot": [
+      "i_maintenance_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bin",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_bin_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order",
+     "con": "t_md_maintenance_gr",
+     "cot": [
+      "i_purchase_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_items_class",
+     "con": "t_md_maintenance_items_detail",
+     "cot": [
+      "i_maintenance_items_class_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_maintenance_request_equipment",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_request",
+     "con": "t_md_maintenance_request_equipment",
+     "cot": [
+      "i_maintenance_request_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_exchange_rate",
+     "con": "t_md_maintenance_stock",
+     "cot": [
+      "i_exchange_rate_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_gr",
+     "con": "t_md_maintenance_stock",
+     "cot": [
+      "i_maintenance_gr_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_maintenance_stock",
+     "con": "t_md_maintenance_stock_daily_closing",
+     "cot": [
+      "i_maintenance_stock_id"
+     ],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_material_group",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_material_group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_mrp_controller",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_mrp_controller"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_unit_id",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_unit_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_uom",
+     "con": "t_md_material_master",
+     "cot": [
+      "i_convert_unit",
+      "i_main_unit",
+      "i_purchase_unit"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_mold_model_mapping",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_mold_model_mapping",
+     "cot": [
+      "i_model1_id",
+      "i_model2_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_group",
+     "con": "t_md_part",
+     "cot": [
+      "group_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_factory",
+     "con": "t_md_plant",
+     "cot": [
+      "factory_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_process",
+     "cot": [
+      "line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_issue_plan",
+     "con": "t_md_production_gi_plan",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gi_plan",
+     "cot": [
+      "i_prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gi_plan_slip",
+     "cot": [
+      "i_prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_receipt_plan",
+     "con": "t_md_production_gr_plan",
+     "cot": [
+      "i_gr_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_production_order",
+     "con": "t_md_production_gr_plan",
+     "cot": [
+      "prod_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_production_order",
+     "cot": [
+      "model_id",
+      "top_model_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_production_order",
+     "cot": [
+      "line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_gr_planning",
+     "con": "t_md_purchase_gr_plan",
+     "cot": [
+      "i_gr_planning_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order_detail",
+     "con": "t_md_purchase_order_convert",
+     "cot": [
+      "i_purchase_order_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_purchase_order_detail",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order",
+     "con": "t_md_purchase_order_detail",
+     "cot": [
+      "i_purchase_order_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_quotation_record",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_sales_price",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_form",
+     "con": "t_md_shift_info",
+     "cot": [
+      "i_work_form_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_bom",
+     "con": "t_md_shipping_data_input",
+     "cot": [
+      "model_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_good_issue_plan",
+     "con": "t_md_shipping_gi_plan",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_purchase_order_detail",
+     "con": "t_md_shipping_gi_plan",
+     "cot": [
+      "i_purchase_order_detail_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_shipping_gi_plan",
+     "con": "t_md_shipping_gi_plan_slip",
+     "cot": [
+      "i_gi_plan_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_simulation_detail_parameters",
+     "cot": [
+      "i_equipment_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_simulation_general_parameters",
+     "con": "t_md_simulation_detail_parameters",
+     "cot": [
+      "i_parameter_general_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_supplier_claim_cost",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_supplier_self_management",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_line",
+     "con": "t_md_tact_time",
+     "cot": [
+      "i_line_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_tact_time",
+     "cot": [
+      "i_material_master_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_tact_time",
+     "con": "t_md_tact_time_variant",
+     "cot": [
+      "i_tact_time_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_plant",
+     "con": "t_md_team",
+     "cot": [
+      "plant_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_equipment_id",
+     "con": "t_md_tooling_amortization",
+     "cot": [
+      "i_equipment_id_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_tooling_amortization",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_material_master",
+     "con": "t_md_variable_registration",
+     "cot": [
+      "material_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_calendar",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_form",
+     "con": "t_md_work_calendar",
+     "cot": [
+      "work_form_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_calendar_shift_info",
+     "con": "t_md_work_calendar_detail_time",
+     "cot": [
+      "i_shift_info_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_work_calendar",
+     "con": "t_md_work_calendar_shift_info",
+     "cot": [
+      "i_work_calendar_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_calendar_summary",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_process",
+     "con": "t_md_work_station",
+     "cot": [
+      "process_id"
+     ],
+     "nguon": "fk"
+    },
+    {
+     "cha": "t_md_stock",
+     "con": "t_md_zone",
+     "cot": [
+      "i_stock_id"
+     ],
+     "nguon": "fk"
+    }
+   ],
+   "file": "TMS_backup_2026-10-21_2200.sql",
+   "loai_cap": {
+    "t_md_assign_group": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 615
+    },
+    "t_md_bin": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 169
+    },
+    "t_md_bom": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 697
+    },
+    "t_md_camera_area_layout": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 6
+    },
+    "t_md_camera_point_mapping": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 39
+    },
+    "t_md_contribution_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_contribution_rate": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_contribution_rate_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_cpk_report_config": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 10
+    },
+    "t_md_cycle_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 57
+    },
+    "t_md_daily_workforce_info": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 5917
+    },
+    "t_md_defect_cause_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_defect_cause_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 56
+    },
+    "t_md_defect_symptom_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 57
+    },
+    "t_md_defect_symptom_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 378
+    },
+    "t_md_detail_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 38
+    },
+    "t_md_document_master_data": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 29
+    },
+    "t_md_document_version": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 9
+    },
+    "t_md_ecn_document_changes": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecn_ecr_change_list": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 3
+    },
+    "t_md_ecn_equipment_changes": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecn_inventory_info": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_ecr": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1538
+    },
+    "t_md_employee_info": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_notice": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_request": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_engineering_change_request_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_environment_parameters": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 2
+    },
+    "t_md_environment_parameters_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3
+    },
+    "t_md_equipment_bom": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_equipment_code": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 285
+    },
+    "t_md_equipment_group": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 59
+    },
+    "t_md_equipment_id": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 223
+    },
+    "t_md_equipment_location": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_exchange_rate": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_factory": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_factory_configuration": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 65
+    },
+    "t_md_factory_defect_cause_class": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_factory_defect_symptom": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 106
+    },
+    "t_md_factory_environment_parameters": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 7
+    },
+    "t_md_factory_inspection_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 5463
+    },
+    "t_md_factory_maintenance_item": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 563
+    },
+    "t_md_flatting_bom": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 994
+    },
+    "t_md_good_issue_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 27750
+    },
+    "t_md_good_receipt_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 7806
+    },
+    "t_md_good_receipt_slip_no": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1912
+    },
+    "t_md_gr_planning": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 3037
+    },
+    "t_md_group": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_inspection_item_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 649
+    },
+    "t_md_inspection_item_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 6577
+    },
+    "t_md_line": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 47
+    },
+    "t_md_loss_master": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 51
+    },
+    "t_md_maintenance_gi": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 33
+    },
+    "t_md_maintenance_gr": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 56
+    },
+    "t_md_maintenance_items_class": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 28
+    },
+    "t_md_maintenance_items_detail": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 237
+    },
+    "t_md_maintenance_request": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 11
+    },
+    "t_md_maintenance_request_equipment": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 13
+    },
+    "t_md_maintenance_stock": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 56
+    },
+    "t_md_maintenance_stock_daily_closing": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_material_group": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 40
+    },
+    "t_md_material_master": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 5261
+    },
+    "t_md_mold_model_mapping": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_mrp_controller": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 12
+    },
+    "t_md_part": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 19
+    },
+    "t_md_period_closing": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 4
+    },
+    "t_md_plant": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 6
+    },
+    "t_md_process": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 263
+    },
+    "t_md_production_gi_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 23525
+    },
+    "t_md_production_gi_plan_slip": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3645
+    },
+    "t_md_production_gr_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 3888
+    },
+    "t_md_production_order": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 3440
+    },
+    "t_md_purchase_gr_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 3863
+    },
+    "t_md_purchase_order": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 1156
+    },
+    "t_md_purchase_order_convert": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 7646
+    },
+    "t_md_purchase_order_detail": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 2794
+    },
+    "t_md_quotation_record": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1233
+    },
+    "t_md_sales_price": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 5
+    },
+    "t_md_shift_info": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 27
+    },
+    "t_md_shipping_data_input": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 53
+    },
+    "t_md_shipping_gi_plan": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 4225
+    },
+    "t_md_shipping_gi_plan_slip": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 3236
+    },
+    "t_md_simulation_detail_parameters": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_simulation_general_parameters": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 4
+    },
+    "t_md_stock": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 27
+    },
+    "t_md_supplier": {
+     "goc": false,
+     "kho": true,
+     "le": true,
+     "so_dong": 0
+    },
+    "t_md_supplier_claim_cost": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 1
+    },
+    "t_md_supplier_quality_certificate": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 1
+    },
+    "t_md_supplier_self_management": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_tact_time": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 301
+    },
+    "t_md_tact_time_variant": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 53
+    },
+    "t_md_team": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 8
+    },
+    "t_md_time_period": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 608
+    },
+    "t_md_tooling_amortization": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 0
+    },
+    "t_md_unit_id": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 31
+    },
+    "t_md_uom": {
+     "goc": true,
+     "kho": true,
+     "le": false,
+     "so_dong": 113
+    },
+    "t_md_variable_registration": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 50
+    },
+    "t_md_work_calendar": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 30452
+    },
+    "t_md_work_calendar_detail_time": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 195330
+    },
+    "t_md_work_calendar_shift_info": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 31416
+    },
+    "t_md_work_calendar_summary": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 80815
+    },
+    "t_md_work_form": {
+     "goc": true,
+     "kho": false,
+     "le": false,
+     "so_dong": 32
+    },
+    "t_md_work_form_summary": {
+     "goc": false,
+     "kho": false,
+     "le": true,
+     "so_dong": 71
+    },
+    "t_md_work_station": {
+     "goc": false,
+     "kho": true,
+     "le": false,
+     "so_dong": 255
+    },
+    "t_md_zone": {
+     "goc": false,
+     "kho": false,
+     "le": false,
+     "so_dong": 33
+    }
+   },
+   "ra_ngoai": {
+    "t_md_assign_group": [
+     "t_common_code(i_group_code)",
+     "t_common_code(i_shift_code)",
+     "t_common_code(i_work_type_code)"
+    ],
+    "t_md_bom": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_contribution_rate_detail": [
+     "t_hr_department(i_hr_department_id)"
+    ],
+    "t_md_daily_workforce_info": [
+     "t_common_code(i_shift)",
+     "t_hr_department(i_hr_department_id)",
+     "t_hr_employee(i_hr_employee_id)"
+    ],
+    "t_md_detail_time": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_document_master_data": [
+     "department(i_department_id,i_department_code)"
+    ],
+    "t_md_document_version": [
+     "document_request(i_approval_id)",
+     "t_common_code(i_approval_status)"
+    ],
+    "t_md_ecn_document_changes": [
+     "department(department_id)",
+     "t_common_code(i_document_update)"
+    ],
+    "t_md_ecn_ecr_change_list": [
+     "document_request(approval_id)",
+     "t_common_code(i_ec_type)",
+     "t_hr_department(i_hr_department_id)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_ecn_equipment_changes": [
+     "department(department_id)",
+     "t_common_code(i_type_of_changes_euipment)"
+    ],
+    "t_md_ecn_inventory_info": [
+     "t_common_code(i_handling)",
+     "t_common_code(i_inventory_status)",
+     "user_table(i_requester_id)"
+    ],
+    "t_md_ecr": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_engineering_change_notice": [
+     "department(department_id)",
+     "document_request(approval_id)",
+     "t_common_code(i_approval_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_engineering_change_request": [
+     "department(department_id)",
+     "document_request(approval_id)",
+     "t_common_code(i_change_type)",
+     "t_common_code(i_ppap_level)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)",
+     "user_table(i_requester_id)"
+    ],
+    "t_md_equipment_bom": [
+     "t_common_code(general_code)"
+    ],
+    "t_md_equipment_code": [
+     "t_common_code(i_equipment_type)",
+     "t_partner_code(maker_code_id)",
+     "t_partner_code(vendor_code_id)"
+    ],
+    "t_md_equipment_id": [
+     "t_common_code(i_equipment_status)"
+    ],
+    "t_md_exchange_rate": [
+     "document_request(approval_id)",
+     "t_common_code(i_from_currency)",
+     "t_common_code(i_status)",
+     "t_common_code(i_to_currency)"
+    ],
+    "t_md_factory_defect_cause_class": [
+     "t_common_code(process_type_code)",
+     "t_common_code(product_group)"
+    ],
+    "t_md_factory_defect_symptom": [
+     "t_common_code(level)",
+     "t_common_code(process_type_code)",
+     "t_common_code(product_group)"
+    ],
+    "t_md_factory_environment_parameters": [
+     "t_common_code(level)"
+    ],
+    "t_md_factory_inspection_item": [
+     "t_common_code(input_type)",
+     "t_common_code(product_group)",
+     "t_common_code(special_check)"
+    ],
+    "t_md_flatting_bom": [
+     "document_request(approval_id)",
+     "t_common_code(i_dev_status)"
+    ],
+    "t_md_good_issue_plan": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gi_status)",
+     "t_common_code(gi_type)",
+     "t_common_code(teco)"
+    ],
+    "t_md_good_receipt_plan": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gr_status)",
+     "t_common_code(gr_type)",
+     "t_common_code(teco)"
+    ],
+    "t_md_good_receipt_slip_no": [
+     "t_partner_code(i_partner_code_id_id)"
+    ],
+    "t_md_gr_planning": [
+     "document_request(approval_id)",
+     "t_common_code(app_status)",
+     "t_common_code(gr_status)",
+     "t_common_code(gr_type)",
+     "t_partner_code(supplier_id)"
+    ],
+    "t_md_inspection_item_class": [
+     "t_common_code(inspection_type)"
+    ],
+    "t_md_line": [
+     "t_common_code(process_type)",
+     "t_common_code(prod_group)"
+    ],
+    "t_md_loss_master": [
+     "t_common_code(classification)",
+     "t_common_code(loss_cls)",
+     "t_common_code(loss_type)"
+    ],
+    "t_md_maintenance_gi": [
+     "t_label(i_label_id)",
+     "t_partner_code(i_partner_code_id)",
+     "t_pm_result(i_pm_result_id)",
+     "t_pm_schedule(i_pm_schedule_id)"
+    ],
+    "t_md_maintenance_gr": [
+     "t_common_code(i_currency)",
+     "t_common_code(i_grtype)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_maintenance_request": [
+     "document_request(approval_id)",
+     "t_common_code(i_app_status)",
+     "t_common_code(i_evaluate_value)",
+     "t_common_code(i_pmtype)",
+     "t_common_code(i_priority)",
+     "t_common_code(i_request_status)",
+     "user_table(i_user_id)"
+    ],
+    "t_md_maintenance_request_equipment": [
+     "document_request(approval_id)",
+     "t_common_code(i_app_status)",
+     "t_common_code(i_evaluate_value)",
+     "t_common_code(i_request_status)"
+    ],
+    "t_md_maintenance_stock": [
+     "t_common_code(i_currency)",
+     "t_label(i_label_id)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_material_master": [
+     "t_common_code(i_detail_proc)",
+     "t_common_code(i_dom_exp)",
+     "t_common_code(i_gi_unit)",
+     "t_common_code(i_material_type)",
+     "t_common_code(i_model_code)",
+     "t_common_code(i_mrp_type)",
+     "t_common_code(i_price_control)",
+     "t_common_code(i_prod_type)",
+     "t_common_code(i_qc_size)",
+     "t_common_code(i_status)",
+     "t_tax_rate(i_tax_rate_id)"
+    ],
+    "t_md_mold_model_mapping": [
+     "t_common_code(mapping_type)"
+    ],
+    "t_md_process": [
+     "t_common_code(name)"
+    ],
+    "t_md_production_gi_plan_slip": [
+     "user_table(user_id)"
+    ],
+    "t_md_production_order": [
+     "document_request(approval_id)",
+     "t_common_code(i_apr_status)",
+     "t_common_code(i_po_type)",
+     "t_common_code(i_process)",
+     "t_common_code(i_prod_status)",
+     "t_common_code(i_teco)",
+     "t_production_order_operation_status(i_prod_order_operation_status_id)"
+    ],
+    "t_md_purchase_gr_plan": [
+     "t_partner_code(supplier_id)"
+    ],
+    "t_md_purchase_order": [
+     "document_request(approval_id)",
+     "t_common_code(i_apr_status)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_payment)",
+     "t_common_code(i_purchase_order_class)",
+     "t_common_code(i_purchase_order_status)",
+     "t_common_code(i_purchase_order_type)",
+     "t_hr_employee(i_requester_id)",
+     "t_partner_code(i_vendor_id)",
+     "user_table(i_purchaser_id)"
+    ],
+    "t_md_purchase_order_convert": [
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_payment)",
+     "t_common_code(i_purchase_order_class)",
+     "t_common_code(i_purchase_order_type)",
+     "t_hr_employee(i_requester_id)",
+     "t_partner_code(i_vendor_id)",
+     "t_tax_rate(i_tax_rate_id)",
+     "user_table(i_purchaser_id)"
+    ],
+    "t_md_purchase_order_detail": [
+     "t_tax_rate(i_tax_rate_id)"
+    ],
+    "t_md_quotation_record": [
+     "document_request(approval_id)",
+     "t_common_code(i_currency)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_quotation_type)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_sales_price": [
+     "document_request(approval_id)",
+     "t_common_code(i_currency)",
+     "t_common_code(i_distribution_channel)",
+     "t_common_code(i_incoterm)",
+     "t_common_code(i_sales_area)",
+     "t_common_code(i_sales_order_type)",
+     "t_common_code(i_status)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_shift_info": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_shipping_gi_plan": [
+     "t_common_code(biz_object_type)",
+     "t_common_code(currency)",
+     "t_partner_code(supplier_id)",
+     "t_shipping_forecast(i_shipping_forecast_id)"
+    ],
+    "t_md_shipping_gi_plan_slip": [
+     "user_table(user_id)"
+    ],
+    "t_md_simulation_detail_parameters": [
+     "t_common_code(i_simulation_object)"
+    ],
+    "t_md_simulation_general_parameters": [
+     "t_common_code(i_simulation_object)"
+    ],
+    "t_md_stock": [
+     "t_common_code(i_stock_type)",
+     "t_common_code(i_warehouse_type)"
+    ],
+    "t_md_supplier_claim_cost": [
+     "t_common_code(i_currency)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_supplier_quality_certificate": [
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_supplier_self_management": [
+     "t_partner_code(i_supplier_id)"
+    ],
+    "t_md_tact_time": [
+     "t_common_code(shift)"
+    ],
+    "t_md_tooling_amortization": [
+     "t_common_code(i_amortization_type)",
+     "t_partner_code(i_partner_code_id)"
+    ],
+    "t_md_variable_registration": [
+     "t_common_code(data_type)"
+    ],
+    "t_md_work_calendar_detail_time": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_work_calendar_shift_info": [
+     "t_common_code(i_code)"
+    ],
+    "t_md_work_calendar_summary": [
+     "t_common_code(i_group_code)",
+     "t_common_code(i_shift_code)",
+     "t_common_code(i_type)"
+    ],
+    "t_md_work_form_summary": [
+     "t_common_code(i_code)",
+     "t_common_code(i_type)"
+    ],
+    "t_md_work_station": [
+     "t_common_code(loss_calculation)"
+    ]
+   },
+   "tu_tro": {}
+  }
+ },
+ "phien_ban": 1
+}

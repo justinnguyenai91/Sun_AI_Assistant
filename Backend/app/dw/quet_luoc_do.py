@@ -135,10 +135,9 @@ def _cac_cay(bang_md, canh):
     return goc, le, cha_cua, con_cua
 
 
-def ve_markdown(ket_qua, nap_kho):
-    nm_list = list(ket_qua)
-    goc_nm = nm_list[0]
-    bang, canh_du, tu_tro, ra_ngoai, dong = (ket_qua[goc_nm][k] for k in ("bang", "canh", "tu_tro", "ra_ngoai", "dong"))
+def _cay_cua(bang, canh_du):
+    """Mot nha may: (tat_ca_md, lich_su, bang_md, canh da rut gon, canh bo, goc, le, cha_cua, con_cua).
+    Dung chung cho Markdown va JSON de hai ban ra tu CUNG mot phep tinh."""
     tat_ca_md = sorted(b for b in bang if b.startswith(TIEN_TO))
     # Bang lich su (*_history) la ban sao kiem toan cua bang goc, khong phai cap -> ra khoi cay, chi dem
     lich_su = [b for b in tat_ca_md if b.endswith(HAU_TO_LICH_SU)]
@@ -146,6 +145,66 @@ def ve_markdown(ket_qua, nap_kho):
     canh, canh_bo = rut_gon_bac_cau({k: v for k, v in canh_du.items()
                                      if not k[0].endswith(HAU_TO_LICH_SU) and not k[1].endswith(HAU_TO_LICH_SU)})
     goc, le, cha_cua, con_cua = _cac_cay(bang_md, canh)
+    return tat_ca_md, lich_su, bang_md, canh, canh_bo, goc, le, cha_cua, con_cua
+
+
+PHIEN_BAN_JSON = 1
+EXIT_DOI = 6  # luoc do khac ban truoc (job dem bao)
+LUOC_DO_REPO = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "luoc_do_mes.json")
+
+
+def ve_json(ket_qua, nap_kho):
+    """Ban may doc (dict, ghi bang json.dump): theo tung nha may, loai cap = bang t_md_* (khong *_history), canh
+    cha–con da rut gon bac cau (nguon fk | ten), so dong. KHONG co dau thoi gian — ban chay lai tren cung backup ra
+    cung noi dung (so dong doi theo backup)."""
+    nm_list = list(ket_qua)
+    nha_may = {}
+    for nm in nm_list:
+        k = ket_qua[nm]
+        _tat, lich_su, bang_md, canh, canh_bo, goc, le, cha_cua, con_cua = _cay_cua(k["bang"], k["canh"])
+        nha_may[nm] = {
+            "file": os.path.basename(k["file"]),
+            "loai_cap": {b: {"so_dong": k["dong"].get(b) if k["dong"] else None, "kho": b in nap_kho,
+                             "goc": b in goc, "le": b in le} for b in bang_md},
+            "canh": [{"con": con, "cha": cha, "cot": sorted(v["cot"]), "nguon": v["nguon"]}
+                     for (con, cha), v in sorted(canh.items())],
+            "bo_bac_cau": len(canh_bo),
+            "tu_tro": {b: sorted(v) for b, v in sorted(k["tu_tro"].items()) if b in bang_md},
+            "ra_ngoai": {b: sorted(v) for b, v in sorted(k["ra_ngoai"].items()) if b in bang_md},
+            "bang_lich_su": len(lich_su),
+        }
+    return {"phien_ban": PHIEN_BAN_JSON, "nguon": "app.dw.quet_luoc_do (sinh tu file backup, KHONG viet tay)",
+            "nha_may": nha_may}
+
+
+def tap_loai_cap(j):
+    """Hop cac loai cap (ten bang t_md_*) cua moi nha may trong ban JSON."""
+    return {b for v in j["nha_may"].values() for b in v["loai_cap"]}
+
+
+def so_sanh(cu, moi):
+    """Khac biet LUOC DO (loai cap + canh cha–con + nguon canh) giua hai ban JSON; bo qua so dong/file. [] = giong."""
+    kq = []
+    for nm in sorted(set(cu["nha_may"]) | set(moi["nha_may"])):
+        a, b = cu["nha_may"].get(nm), moi["nha_may"].get(nm)
+        if a is None or b is None:
+            kq.append("%s: %s nha may" % (nm, "them" if a is None else "mat"))
+            continue
+        ba, bb = set(a["loai_cap"]), set(b["loai_cap"])
+        ca = {(c["con"], c["cha"], c["nguon"]) for c in a["canh"]}
+        cb = {(c["con"], c["cha"], c["nguon"]) for c in b["canh"]}
+        for ten, tap in (("them bang", bb - ba), ("mat bang", ba - bb),
+                         ("them canh", {"%s>%s(%s)" % x for x in cb - ca}), ("mat canh", {"%s>%s(%s)" % x for x in ca - cb})):
+            if tap:
+                kq.append("%s: %s %s" % (nm, ten, ", ".join(sorted(tap))))
+    return kq
+
+
+def ve_markdown(ket_qua, nap_kho):
+    nm_list = list(ket_qua)
+    goc_nm = nm_list[0]
+    bang, canh_du, tu_tro, ra_ngoai, dong = (ket_qua[goc_nm][k] for k in ("bang", "canh", "tu_tro", "ra_ngoai", "dong"))
+    tat_ca_md, lich_su, bang_md, canh, canh_bo, goc, le, cha_cua, con_cua = _cay_cua(bang, canh_du)
 
     def so_dong(b):
         return " / ".join("%s %s" % (nm, "?" if ket_qua[nm]["dong"].get(b) is None else ket_qua[nm]["dong"][b])
@@ -231,7 +290,10 @@ def main(argv=None):
     ap.add_argument("--backup", action="append", default=[], help="NM=<file>, lap lai cho tung nha may")
     ap.add_argument("--manifest", default=None, help="mac dinh: <thu muc backup cua job dem>/load_manifest.json")
     ap.add_argument("--khong-dem", action="store_true", help="khong dem so dong")
-    ap.add_argument("--ra", default=None)
+    ap.add_argument("--ra", default=None, help="ghi Markdown (Phu luc A)")
+    ap.add_argument("--json", default=None, help="ghi ban may doc (JSON) tu CUNG ket qua quet")
+    ap.add_argument("--so-sanh", action="store_true",
+                    help="voi --json: so voi noi dung cu cua file do (chua co: voi ban trong repo); doi -> ma %d" % 6)
     a = ap.parse_args(argv)
     nguon = dict(x.split("=", 1) for x in a.backup) or {nm: _backup_moi_nhat(nm) for nm in ("TMS", "DJVN")}
     nguon = {nm: f for nm, f in nguon.items() if f}
@@ -252,13 +314,34 @@ def main(argv=None):
         dong = {} if a.khong_dem else {b: dem_dong(file_bk, b) for b in bang if b.startswith(TIEN_TO)}
         ket_qua[nm] = {"file": file_bk, "bang": bang, "canh": canh, "tu_tro": tu_tro, "ra_ngoai": ra_ngoai,
                        "dong": dong}
-    md = ve_markdown(ket_qua, nap_kho)
+    j = ve_json(ket_qua, nap_kho)
     if a.ra:
         with open(a.ra, "w", encoding="utf-8") as f:
-            f.write(md)
-    else:
-        sys.stdout.write(md)
-    return 0
+            f.write(ve_markdown(ket_qua, nap_kho))
+    elif not a.json:
+        sys.stdout.write(ve_markdown(ket_qua, nap_kho))
+    khac = []
+    if a.json:
+        cu = None
+        if a.so_sanh:  # ban truoc = noi dung cu cua chinh file --json; chua co thi so voi ban luu trong repo
+            for p in (a.json, LUOC_DO_REPO):
+                try:
+                    with open(p, encoding="utf-8") as f:
+                        cu = json.load(f)
+                    break
+                except (OSError, ValueError):
+                    continue
+        if cu is not None:
+            khac = so_sanh(cu, j)
+        tmp = a.json + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(j, f, ensure_ascii=False, indent=1, sort_keys=True)
+            f.write("\n")
+        os.replace(tmp, a.json)
+        if a.so_sanh:
+            print("KET QUA: %s" % ("LUOC DO DOI — " + "; ".join(khac) if khac else
+                                   ("luoc do khong doi" if cu is not None else "chua co ban truoc de so")))
+    return EXIT_DOI if khac else 0
 
 
 if __name__ == "__main__":

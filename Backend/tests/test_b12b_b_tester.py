@@ -322,8 +322,9 @@ if d:
           and all("13" in l or "bat_thuong" in l or "ALL" in l or "STEPS" in l or "," in l for l in removed))
     check("test cu: khong bo assert (khong dong 'check(' bi xoa ma khong them lai)",
           len([l for l in removed if "check(" in l]) <= len([l for l in added if "check(" in l]))
-check("jd.STEPS 14 buoc, bat_thuong ngay truoc don_dep, sau load_eq --check",
-      len(jd.STEPS) == 14 and [s.name for s in jd.STEPS][-3:] == ["load_eq --check", "bat_thuong --canh-bao", "don_dep"])
+check("jd.STEPS 15 buoc (MHM-P0: + quet_luoc_do), bat_thuong sau load_eq --check, quet_luoc_do roi don_dep cuoi",
+      len(jd.STEPS) == 15 and [s.name for s in jd.STEPS][-4:] == ["load_eq --check", "bat_thuong --canh-bao",
+                                                                   "quet_luoc_do", "don_dep"])
 # B65-1: so dung duong dan app/columns.py — chuoi con "columns.py" bat nham tests/test_columns.py (B65-1 sua muc 10)
 # B65-2 luot 2: viec sau DUOC sua columns.py (mot bo doc so) -> "khong nam trong diff" thanh sai voi moi viec sau.
 # Y goc cua ca: B12b-B khong dung cau hinh cot -> kiem khong commit B12b nao tu fef591a cham app/columns.py.
