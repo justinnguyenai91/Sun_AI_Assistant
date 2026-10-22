@@ -1213,7 +1213,7 @@
      "nguon": "fk"
     }
    ],
-   "file": "DJVN_backup_2026-10-21_2200.sql",
+   "file": "DJVN_backup_2026-10-22_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
      "cot": [
@@ -1234,6 +1234,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_assign_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 615
     },
@@ -1259,6 +1265,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bin_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 545
     },
@@ -1296,6 +1308,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8598
     },
@@ -1317,6 +1335,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_camera_area_layout_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 8
     },
@@ -1342,6 +1366,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_camera_point_mapping_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 40
     },
@@ -1362,6 +1392,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_contribution_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1385,6 +1421,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_contribution_rate_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1406,6 +1448,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_contribution_rate_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1427,6 +1475,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "cpk_report_config_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 10
     },
@@ -1450,6 +1504,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_cycle_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 81
     },
@@ -1481,8 +1541,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_daily_workforce_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 2767
+     "so_dong": 2823
     },
     "t_md_defect_cause_class": {
      "cot": [
@@ -1501,6 +1567,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "defect_cause_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -1523,6 +1595,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "cause_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 57
     },
@@ -1542,6 +1620,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_symptom_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 119
     },
@@ -1563,6 +1647,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_symptom_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 892
     },
@@ -1584,6 +1674,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_detail_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 27
     },
@@ -1608,6 +1704,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_document_master_data_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 29
     },
@@ -1640,6 +1742,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_document_version_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 9
     },
@@ -1665,6 +1773,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_document_changes_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1698,6 +1812,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_ecr_change_list"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 1
     },
@@ -1724,6 +1844,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_equipment_changes_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1750,6 +1876,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_inventory_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1794,6 +1926,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecr_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 3365
     },
@@ -1812,6 +1950,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "employee_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1849,6 +1993,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_engineering_change_notice_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1889,6 +2039,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_engineering_change_request_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1909,6 +2065,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -1928,6 +2090,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_environment_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 2
     },
@@ -1949,6 +2117,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_environment_parameters_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 3
     },
@@ -1977,6 +2151,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_equipment_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -2008,6 +2188,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_equipment_code_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 281
     },
@@ -2028,6 +2214,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_equipment_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 63
     },
@@ -2075,6 +2267,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_equipment_id_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 274
     },
@@ -2099,6 +2297,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_equipment_location_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -2122,6 +2326,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_exchange_rate_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -2147,6 +2357,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "factory_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 3
     },
@@ -2168,6 +2384,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_factory_configuration_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 63
     },
@@ -2191,6 +2413,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_defect_cause_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -2215,6 +2443,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_symptom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 113
     },
@@ -2246,6 +2480,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_environment_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -2287,8 +2527,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_inspection_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 8013
+     "so_dong": 8145
     },
     "t_md_factory_maintenance_item": {
      "cot": [
@@ -2313,6 +2559,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_factory_maintenance_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 495
     },
@@ -2353,6 +2605,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 11634
     },
@@ -2386,8 +2644,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 71346
+     "so_dong": 71616
     },
     "t_md_good_receipt_plan": {
      "cot": [
@@ -2419,8 +2683,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 20320
+     "so_dong": 20417
     },
     "t_md_good_receipt_slip_no": {
      "cot": [
@@ -2451,8 +2721,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_good_receipt_slip_no_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 5701
+     "so_dong": 5745
     },
     "t_md_gr_planning": {
      "cot": [
@@ -2490,8 +2766,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_planning_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 8691
+     "so_dong": 8720
     },
     "t_md_group": {
      "cot": [
@@ -2512,6 +2794,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -2533,8 +2821,14 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "inspection_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 707
+     "so_dong": 708
     },
     "t_md_inspection_item_detail": {
      "cot": [
@@ -2555,8 +2849,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "inspection_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 8226
+     "so_dong": 8229
     },
     "t_md_line": {
      "cot": [
@@ -2582,6 +2882,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "line_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 47
     },
@@ -2602,6 +2908,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "loss_master_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 13
     },
@@ -2640,6 +2952,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_gi_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 82
     },
@@ -2675,6 +2993,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_md_maintenance_gr_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 234
     },
@@ -2694,6 +3018,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_maintenance_items_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -2715,6 +3045,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_items_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 100
     },
@@ -2747,6 +3083,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_maintenance_request_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -2773,6 +3115,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_request_equipment_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 9
     },
@@ -2817,6 +3165,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 234
     },
@@ -2862,6 +3216,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -2881,6 +3241,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_material_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 43
     },
@@ -2947,8 +3313,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_material_master_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 7588
+     "so_dong": 7589
     },
     "t_md_mold_model_mapping": {
      "cot": [
@@ -2974,6 +3346,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_mold_model_mapping_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -2993,6 +3371,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_mrp_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 12
     },
@@ -3015,6 +3399,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "part_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 19
     },
@@ -3034,6 +3424,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_period_closing_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 8
     },
@@ -3056,6 +3452,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "plant_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 6
     },
@@ -3083,6 +3485,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "process_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 305
     },
@@ -3097,8 +3505,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 65545
+     "so_dong": 65800
     },
     "t_md_production_gi_plan_slip": {
      "cot": [
@@ -3119,8 +3533,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3369
+     "so_dong": 3381
     },
     "t_md_production_gr_plan": {
      "cot": [
@@ -3133,8 +3553,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 10302
+     "so_dong": 10356
     },
     "t_md_production_order": {
      "cot": [
@@ -3187,8 +3613,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_prod_order_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 8706
+     "so_dong": 8755
     },
     "t_md_purchase_gr_plan": {
      "cot": [
@@ -3207,8 +3639,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 9963
+     "so_dong": 10006
     },
     "t_md_purchase_order": {
      "cot": [
@@ -3245,8 +3683,14 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_purchase_order_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 2456
+     "so_dong": 2460
     },
     "t_md_purchase_order_convert": {
      "cot": [
@@ -3297,6 +3741,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_purchase_order_convert_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 5840
     },
@@ -3337,8 +3787,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_purchase_order_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 5885
+     "so_dong": 5891
     },
     "t_md_quotation_record": {
      "cot": [
@@ -3366,8 +3822,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_quotation_record_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3232
+     "so_dong": 3236
     },
     "t_md_sales_price": {
      "cot": [
@@ -3396,6 +3858,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_sales_price_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 12
     },
@@ -3417,6 +3885,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_shift_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 12
     },
@@ -3438,6 +3912,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_shipping_data_input_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 44
     },
@@ -3461,8 +3941,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 5801
+     "so_dong": 5816
     },
     "t_md_shipping_gi_plan_slip": {
      "cot": [
@@ -3488,8 +3974,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 4021
+     "so_dong": 4022
     },
     "t_md_simulation_detail_parameters": {
      "cot": [
@@ -3511,6 +4003,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_simulation_detail_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -3532,6 +4030,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_simulation_general_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -3559,6 +4063,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 36
     },
@@ -3579,6 +4089,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_supplier_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 0
     },
@@ -3615,6 +4131,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_supplier_claim_cost"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -3639,6 +4161,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_supplier_quality_certificate"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 0
     },
@@ -3671,6 +4199,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "supplier_self_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -3695,6 +4229,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_tact_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1141
     },
@@ -3716,6 +4256,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_tact_time_variant_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -3738,6 +4284,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "team_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -3760,6 +4312,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_time_period_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 608
     },
@@ -3788,6 +4346,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "t_md_tooling_amortization_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -3809,6 +4373,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_unit_id_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 32
     },
@@ -3829,6 +4399,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_uom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 129
     },
@@ -3853,6 +4429,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_variable_registration_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 45
     },
@@ -3874,8 +4456,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_work_calendar_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 10335
+     "so_dong": 10402
     },
     "t_md_work_calendar_detail_time": {
      "cot": [
@@ -3895,8 +4483,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_calendar_detail_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 32371
+     "so_dong": 32576
     },
     "t_md_work_calendar_shift_info": {
      "cot": [
@@ -3916,8 +4510,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_calendar_shift_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 10650
+     "so_dong": 10719
     },
     "t_md_work_calendar_summary": {
      "cot": [
@@ -3952,8 +4552,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_work_calendar_summary_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 31562
+     "so_dong": 31765
     },
     "t_md_work_form": {
      "cot": [
@@ -3970,6 +4576,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_work_form_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 32
     },
@@ -4002,6 +4614,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_form_summary_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 107
     },
@@ -4026,6 +4644,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "workstation_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 305
     },
@@ -4051,6 +4675,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_zone_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 62
     }
@@ -5569,7 +6199,7 @@
      "nguon": "fk"
     }
    ],
-   "file": "TMS_backup_2026-10-21_2200.sql",
+   "file": "TMS_backup_2026-10-22_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
      "cot": [
@@ -5590,6 +6220,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_assign_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 615
     },
@@ -5615,6 +6251,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bin_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 169
     },
@@ -5652,6 +6294,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 697
     },
@@ -5673,6 +6321,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_camera_area_layout_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 6
     },
@@ -5698,6 +6352,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_camera_point_mapping_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 39
     },
@@ -5718,6 +6378,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_contribution_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -5741,6 +6407,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_contribution_rate_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -5762,6 +6434,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_contribution_rate_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -5783,6 +6461,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "cpk_report_config_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 10
     },
@@ -5806,6 +6490,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_cycle_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 57
     },
@@ -5837,8 +6527,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_daily_workforce_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 5917
+     "so_dong": 5949
     },
     "t_md_defect_cause_class": {
      "cot": [
@@ -5857,6 +6553,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "defect_cause_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -5879,6 +6581,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "cause_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 56
     },
@@ -5898,6 +6606,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_symptom_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 57
     },
@@ -5919,6 +6633,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_symptom_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 378
     },
@@ -5940,6 +6660,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_detail_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 38
     },
@@ -5964,6 +6690,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_document_master_data_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 29
     },
@@ -5996,6 +6728,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_document_version_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 9
     },
@@ -6021,6 +6759,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_document_changes_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6054,6 +6798,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_ecr_change_list"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 3
     },
@@ -6080,6 +6830,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_equipment_changes_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6106,6 +6862,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecn_inventory_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6150,6 +6912,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_ecr_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1538
     },
@@ -6168,6 +6936,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "employee_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6205,6 +6979,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_engineering_change_notice_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6245,6 +7025,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_engineering_change_request_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6265,6 +7051,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6284,6 +7076,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_environment_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 2
     },
@@ -6305,6 +7103,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_environment_parameters_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 3
     },
@@ -6333,6 +7137,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_equipment_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -6364,6 +7174,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_equipment_code_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 285
     },
@@ -6384,6 +7200,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_equipment_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 59
     },
@@ -6431,6 +7253,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_equipment_id_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 223
     },
@@ -6455,6 +7283,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_equipment_location_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -6478,6 +7312,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_exchange_rate_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -6503,6 +7343,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "factory_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -6524,6 +7370,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_factory_configuration_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 65
     },
@@ -6547,6 +7399,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_defect_cause_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -6571,6 +7429,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_symptom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 106
     },
@@ -6602,6 +7466,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_environment_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 7
     },
@@ -6643,6 +7513,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "factory_inspection_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 5463
     },
@@ -6669,6 +7545,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_factory_maintenance_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 563
     },
@@ -6709,6 +7591,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_bom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 994
     },
@@ -6742,8 +7630,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 27750
+     "so_dong": 27786
     },
     "t_md_good_receipt_plan": {
      "cot": [
@@ -6775,8 +7669,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 7806
+     "so_dong": 7820
     },
     "t_md_good_receipt_slip_no": {
      "cot": [
@@ -6807,8 +7707,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_good_receipt_slip_no_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 1912
+     "so_dong": 1929
     },
     "t_md_gr_planning": {
      "cot": [
@@ -6846,8 +7752,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_planning_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3037
+     "so_dong": 3050
     },
     "t_md_group": {
      "cot": [
@@ -6868,6 +7780,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -6889,6 +7807,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "inspection_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 649
     },
@@ -6911,6 +7835,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "inspection_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 6577
     },
@@ -6938,6 +7868,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "line_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 47
     },
@@ -6958,6 +7894,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "loss_master_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 51
     },
@@ -6996,6 +7938,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_gi_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 33
     },
@@ -7031,6 +7979,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_md_maintenance_gr_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 56
     },
@@ -7050,6 +8004,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_maintenance_items_class_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 28
     },
@@ -7071,6 +8031,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_items_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 237
     },
@@ -7103,6 +8069,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_maintenance_request_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 11
     },
@@ -7129,6 +8101,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_request_equipment_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 13
     },
@@ -7173,6 +8151,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 56
     },
@@ -7218,6 +8202,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_maintenance_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -7237,6 +8227,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_material_group_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 40
     },
@@ -7303,6 +8299,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_material_master_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 5261
     },
@@ -7330,6 +8332,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_mold_model_mapping_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -7349,6 +8357,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_mrp_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 12
     },
@@ -7371,6 +8385,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "part_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 19
     },
@@ -7390,6 +8410,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_period_closing_item_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 4
     },
@@ -7412,6 +8438,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "plant_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 6
     },
@@ -7439,6 +8471,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "process_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 263
     },
@@ -7453,8 +8491,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 23525
+     "so_dong": 23552
     },
     "t_md_production_gi_plan_slip": {
      "cot": [
@@ -7475,8 +8519,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3645
+     "so_dong": 3650
     },
     "t_md_production_gr_plan": {
      "cot": [
@@ -7489,8 +8539,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3888
+     "so_dong": 3893
     },
     "t_md_production_order": {
      "cot": [
@@ -7543,8 +8599,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_prod_order_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3440
+     "so_dong": 3445
     },
     "t_md_purchase_gr_plan": {
      "cot": [
@@ -7563,8 +8625,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gr_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3863
+     "so_dong": 3872
     },
     "t_md_purchase_order": {
      "cot": [
@@ -7601,8 +8669,14 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_purchase_order_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 1156
+     "so_dong": 1158
     },
     "t_md_purchase_order_convert": {
      "cot": [
@@ -7653,8 +8727,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_purchase_order_convert_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 7646
+     "so_dong": 7706
     },
     "t_md_purchase_order_detail": {
      "cot": [
@@ -7693,8 +8773,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_purchase_order_detail_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 2794
+     "so_dong": 2804
     },
     "t_md_quotation_record": {
      "cot": [
@@ -7722,8 +8808,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_quotation_record_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 1233
+     "so_dong": 1234
     },
     "t_md_sales_price": {
      "cot": [
@@ -7752,6 +8844,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_sales_price_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 5
     },
@@ -7773,6 +8871,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_shift_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 27
     },
@@ -7794,6 +8898,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_shipping_data_input_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 53
     },
@@ -7817,8 +8927,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_gi_plan_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 4225
+     "so_dong": 4234
     },
     "t_md_shipping_gi_plan_slip": {
      "cot": [
@@ -7844,8 +8960,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 3236
+     "so_dong": 3237
     },
     "t_md_simulation_detail_parameters": {
      "cot": [
@@ -7867,6 +8989,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_simulation_detail_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -7888,6 +9016,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_simulation_general_parameters_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 4
     },
@@ -7915,6 +9049,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_stock_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 27
     },
@@ -7935,6 +9075,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_supplier_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 0
     },
@@ -7971,6 +9117,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_supplier_claim_cost"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 1
     },
@@ -7995,6 +9147,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_supplier_quality_certificate"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 1
     },
@@ -8027,6 +9185,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "supplier_self_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -8051,6 +9215,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_tact_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 301
     },
@@ -8072,6 +9242,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_tact_time_variant_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 53
     },
@@ -8094,6 +9270,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "team_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 8
     },
@@ -8116,6 +9298,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_time_period_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 608
     },
@@ -8144,6 +9332,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "t_md_tooling_amortization_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 0
     },
@@ -8165,6 +9359,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_unit_id_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 31
     },
@@ -8185,6 +9385,12 @@
      ],
      "goc": true,
      "kho": true,
+     "khoa": [
+      "i_uom_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 113
     },
@@ -8209,6 +9415,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_variable_registration_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 50
     },
@@ -8230,8 +9442,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_work_calendar_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 30452
+     "so_dong": 30493
     },
     "t_md_work_calendar_detail_time": {
      "cot": [
@@ -8251,8 +9469,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_calendar_detail_time_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 195330
+     "so_dong": 195453
     },
     "t_md_work_calendar_shift_info": {
      "cot": [
@@ -8272,8 +9496,14 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_calendar_shift_info_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 31416
+     "so_dong": 31457
     },
     "t_md_work_calendar_summary": {
      "cot": [
@@ -8308,8 +9538,14 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "i_work_calendar_summary_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
-     "so_dong": 80815
+     "so_dong": 80938
     },
     "t_md_work_form": {
      "cot": [
@@ -8326,6 +9562,12 @@
      ],
      "goc": true,
      "kho": false,
+     "khoa": [
+      "i_work_form_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 32
     },
@@ -8358,6 +9600,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_work_form_summary_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": true,
      "so_dong": 71
     },
@@ -8382,6 +9630,12 @@
      ],
      "goc": false,
      "kho": true,
+     "khoa": [
+      "workstation_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 255
     },
@@ -8407,6 +9661,12 @@
      ],
      "goc": false,
      "kho": false,
+     "khoa": [
+      "i_zone_id"
+     ],
+     "khoa_nha_may": [
+      "i_factory_code"
+     ],
      "le": false,
      "so_dong": 33
     }

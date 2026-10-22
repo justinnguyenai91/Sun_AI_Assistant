@@ -1429,6 +1429,10 @@ UNIT = [
     # cot CHA; nap_b loi khi A thieu/sai/cu; job dem ma 6 dung mot lan (fixture); luat H; 14 dot bien ma + du lieu
     ("MHM-P2a tester S3 — A khớp DDL backup + cạnh chép tay; tách cột nhà máy theo cột CHA; nap_b lỗi khi A sai/cũ; job đêm mã 6 đúng một lần; đột biến",
      ["tests/test_mhm_p2a_tester.py"], ""),
+    # MHM-P2a vong 2 (S3-5, 23/10): phia CHA cua FK = PK trong A (khoa/khoa_nha_may, FK lech PK -> ma 3); cot id nut KG,
+    # CATALOG_UNIQUE, cot nha may cha trong SQL canh cay deu tu A; cot phai co trong A; e2e chat tren A doi ten cot PK
+    ("MHM-P2a vòng 2 — phía cha FK = PK trong A; id nút KG / CATALOG_UNIQUE / cột nhà máy cha SQL cây từ A; e2e chat",
+     ["tests/test_mhm_p2a_v2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

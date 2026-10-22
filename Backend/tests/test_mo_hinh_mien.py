@@ -179,6 +179,9 @@ try:
     def a_doi_cot(d):
         for nm in d["nha_may"]:
             canh_a(d, nm, "t_md_work_station", "t_md_process")["cot_nha_may"] = ["process_i_factory_code"]
+            # MES doi ten cot thi bang con cung mang ten moi (MHM-P2a vong 2: cot canh phai nam trong cot cua A)
+            cot = d["nha_may"][nm]["loai_cap"]["t_md_work_station"]["cot"]
+            cot[cot.index("pr_i_factory_code")] = "process_i_factory_code"
     jb, ja = ban_sao("doi cot", sua_a=a_doi_cot)
     t = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
     check("dot bien doi ten cot nha may cua cha trong A: KG_TREE khac cu", t != KG_TREE_CU and any(so_voi_cu(t)))

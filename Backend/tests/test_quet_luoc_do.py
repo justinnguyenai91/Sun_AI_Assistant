@@ -34,6 +34,11 @@ def fk_line_plant():
     return ("t_md_line", ["plant_id", COT_NM["plant"]], "t_md_plant", ["plant_id", "i_factory_code"], "fk2")
 
 
+# MHM-P2a vong 2: PK cua bang (FK t_md -> t_md phai tro dung PK cha; line chua co bang con -> PK ghep nhu MES that)
+KHOA = {"t_md_factory": ["factory_code"], "t_md_plant": ["plant_id", "i_factory_code"],
+        "t_md_line": ["line_id", "i_factory_code"]}
+
+
 def kq(bang_them=()):
     bang = {"t_md_factory": ["factory_code"], "t_md_plant": ["plant_id", "factory_code", "i_factory_code"],
             "t_md_line": ["line_id", "plant_id", COT_NM["plant"], "final_yn"], "t_md_x_history": ["a"], "other": ["a"]}
@@ -44,7 +49,8 @@ def kq(bang_them=()):
           ("t_md_line", ["factory_code"], "t_md_factory", ["factory_code"], "fk3")]  # bac cau -> bi bo
     canh, tu_tro, ra_ngoai = q.canh_cha_con(bang, fk)
     dong = {b: 3 for b in bang if b.startswith("t_md_")}
-    r = {"file": "/x/TMS_backup.sql", "bang": bang, "canh": canh, "tu_tro": tu_tro, "ra_ngoai": ra_ngoai, "dong": dong}
+    r = {"file": "/x/TMS_backup.sql", "bang": bang, "canh": canh, "tu_tro": tu_tro, "ra_ngoai": ra_ngoai, "dong": dong,
+         "khoa": KHOA}
     return {"TMS": r, "DJVN": copy.deepcopy(r)}
 
 
@@ -58,8 +64,8 @@ check("canh rut gon bac cau: chi line>plant, plant>factory (%s)" % nm["canh"],
                                                                   ("t_md_plant", "t_md_factory", "fk")]
       and nm["bo_bac_cau"] == 1)
 check("so dong + co kho + goc + cot (sap xep)", nm["loai_cap"]["t_md_line"] == {
-    "so_dong": 3, "kho": True, "goc": False, "le": False,
-    "cot": ["final_yn", "line_id", "plant_i_factory_code", "plant_id"]}
+    "so_dong": 3, "kho": True, "goc": False, "le": False, "khoa": ["line_id"], "khoa_nha_may": ["i_factory_code"],
+    "cot":["final_yn", "line_id", "plant_i_factory_code", "plant_id"]}
       and nm["loai_cap"]["t_md_factory"]["goc"] is True, nm["loai_cap"]["t_md_line"])
 # MHM-P2a: cot ma nha may cua cha tach rieng (khong mat), cot khoa giu nhu cu
 check("tach_cot_nha_may: FK ghep -> (khoa, cot nha may cua cha)",
@@ -123,7 +129,7 @@ try:
     def gia_doc(_f):
         r = kq(state["them"])["TMS"]
         fk = [("t_md_plant", ["factory_code"], "t_md_factory", ["factory_code"], "fk1"), fk_line_plant()]
-        return r["bang"], fk
+        return r["bang"], fk, r["khoa"]
     q.doc_luoc_do, q.dem_dong = gia_doc, lambda f, b: 3
     q.LUOC_DO_REPO = os.path.join(tmp, "khong_co.json")
     out = os.path.join(tmp, "luoc.json")
