@@ -131,6 +131,18 @@ def _log_missing(line: str) -> None:
         f.write(line + "\n")
 
 
+def _log_chan(line: str) -> None:
+    """B104: request proxy CHAN (tra 599, khong goi upstream) ghi rieng vao chan.log, cung dinh dang missing.log.
+    Truoc day chi in ra man hinh -> Sun nhan 599 giong het 'thieu ban ghi' ma run_eval khong co dau vet nao de phan
+    biet (BAI 47 G1: 4 luot POST /api/rest/v1/report bi chan). Chan KHONG phai thieu ban ghi: ghi them ban ghi cung
+    khong chua duoc, nen khong ghi vao missing.log (nap_thieu.py doc missing.log)."""
+    # Chan xay ra truoc moi viec (ke ca khi chua co ban ghi nao) -> thu muc co the chua co; ghi log khong duoc
+    # lam do request (Sun phai van nhan 599 nhu cu).
+    os.makedirs(SNAP_DIR, exist_ok=True)
+    with open(os.path.join(SNAP_DIR, "chan.log"), "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
 def duong_an_toan(path: str):
     """Tra duong da kiem (gui nguyen cho upstream) hoac None neu phai chan.
 
@@ -193,6 +205,7 @@ class Handler(BaseHTTPRequestHandler):
         if duong is None:
             # Chan truoc moi viec: khong goi upstream, khong tru tran, khong ghi ban ghi.
             print("  CHAN %s %s (doan . / .. / ky tu ma hoa trong duong dan)" % (self.factory, method))
+            _log_chan("%s %s %s" % (self.factory, method, self.path))
             self.send_response(599)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -201,6 +214,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == "POST" and not post_duoc_phep(duong):
             # Cung muc chan voi duong xau: khong goi upstream, khong tru tran, khong ghi.
             print("  CHAN %s POST %s (ngoai danh sach POST doc)" % (self.factory, duong))
+            _log_chan("%s %s %s?%s" % (self.factory, method, duong, u.query))
             self.send_response(599)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
@@ -219,6 +233,7 @@ class Handler(BaseHTTPRequestHandler):
                     _DA_GHI["n"] += 1
             if not cho_phep:
                 print("  CHAN %s %s %s (ngoai /api/ hoac het tran %d)" % (self.factory, method, duong, GHI_TOI_DA))
+                _log_chan("%s %s %s?%s" % (self.factory, method, duong, u.query))
                 self.send_response(599)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
