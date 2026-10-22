@@ -3,7 +3,7 @@ import json
 import re
 import httpx
 
-from . import auth_plan, data_notes, mes_gateway, mes_token
+from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, MesChuaCoApi, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
@@ -151,6 +151,29 @@ def _chua_co_api(execution_plan: Dict[str, Any]) -> MesChuaCoApi:
     logger.warning("Chua co API MES cho ke hoach nay (entity=%s, metrics=%s, action=%s) -> khong goi MES",
                    plan.get("entity"), plan.get("metrics"), plan.get("action"))
     return MesChuaCoApi(plan.get("entity"), plan.get("metrics"))
+
+
+def _hang_tu_than(than: Any, url: Any, method: str) -> List[Dict[str, Any]]:
+    """BAI 55: MOT luat lay dong tu than MES 200, dung chung _execute_api + lam giau PO (truoc day hai ban chep tay:
+    _execute_api 4 cho `return []`, lam giau PO bo qua moi dang la -> du lieu khong doc duoc thanh "khong co du lieu").
+    [..] / {data: [..]} / {[data:] {content|rows: [..]}} -> dong (cung doi tuong list, lam giau sua tai cho);
+    null / vo trang (phan_trang.la_vo_trang, cung luat B72) -> rong; dang khac -> B93c (loi_khong_doc_duoc)."""
+    if isinstance(than, list):
+        return than
+    if isinstance(than, dict) and "data" in than:
+        than = than.get("data")
+        if isinstance(than, list):
+            return than
+    if isinstance(than, dict):
+        for k in ("content", "rows"):
+            if isinstance(than.get(k), list):
+                return than[k]
+        if phan_trang.la_vo_trang(than):
+            return []
+    if than is None:
+        return []
+    logger.warning("MES tra than sai dang (%s) | %s", type(than).__name__, mes_gateway.log_an_toan(url))
+    raise mes_gateway.loi_khong_doc_duoc(url, method or "GET")
 
 
 class ApiDataAdapter:
@@ -715,104 +738,16 @@ class ApiDataAdapter:
             # /report: prod 3/3 tra 404 {"path":"/api/rest/v1/report"}, eval 49x 404 + 23x 599, chua lan nao 200 ->
             # khong co hop dong body nao de giu. Chu SP chot (qua S2): khong goi MES, noi ro "chua co API".
             raise _chua_co_api(execution_plan)
-        # If the API returns a wrapper, try to normalize to a list of rows.
-        # Some MES endpoints return: { data: [...] }
-        # Others return: { data: { content: [...], pageable: {...}, ... } }
-        if isinstance(data, dict) and "data" in data:
-            inner = data.get("data")
-            if isinstance(inner, list):
-                logger.debug("MES returned data list rows count=%d", len(inner))
-                if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                    logger.info(
-                        "MES.rows",
-                        extra={
-                            "endpoint": endpoint,
-                            "method": method,
-                            "row_count": len(inner),
-                        },
-                    )
-                return inner
-            if isinstance(inner, dict):
-                if isinstance(inner.get("content"), list):
-                    rows = inner.get("content")
-                    logger.debug("MES returned data.content rows count=%d", len(rows))
-                    if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                        logger.info(
-                            "MES.rows",
-                            extra={
-                                "endpoint": endpoint,
-                                "method": method,
-                                "row_count": len(rows),
-                            },
-                        )
-                    return rows
-                if isinstance(inner.get("rows"), list):
-                    rows = inner.get("rows")
-                    logger.debug("MES returned data.rows rows count=%d", len(rows))
-                    if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                        logger.info(
-                            "MES.rows",
-                            extra={
-                                "endpoint": endpoint,
-                                "method": method,
-                                "row_count": len(rows),
-                            },
-                        )
-                    return rows
-            logger.warning("MES returned unexpected 'data' wrapper type: %s", type(inner))
-            return []
-
-        # Spring Data pageable wrapper at top level
-        if isinstance(data, dict) and "content" in data:
-            rows = data.get("content")
-            logger.debug("MES returned content rows count=%d", len(rows) if isinstance(rows, list) else 0)
-            if isinstance(rows, list) and str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                logger.info(
-                    "MES.rows",
-                    extra={
-                        "endpoint": endpoint,
-                        "method": method,
-                        "row_count": len(rows),
-                    },
-                )
-            return rows if isinstance(rows, list) else []
-
-        if isinstance(data, dict) and "rows" in data:
-            rows = data.get("rows")
-            logger.debug("MES returned rows count=%d", len(rows) if isinstance(rows, list) else 0)
-            if isinstance(rows, list) and str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                logger.info(
-                    "MES.rows",
-                    extra={
-                        "endpoint": endpoint,
-                        "method": method,
-                        "row_count": len(rows),
-                    },
-                )
-            return rows if isinstance(rows, list) else []
+        # BAI 55: MOT luat lay dong tu than (_hang_tu_than, dung chung voi lam giau PO).
+        rows = _hang_tu_than(data, url, method)
+        logger.debug("MES rows count=%d", len(rows))
+        if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
+            logger.info("MES.rows", extra={"endpoint": endpoint, "method": method, "row_count": len(rows)})
         if isinstance(data, list):
-            logger.debug("MES returned list rows count=%d", len(data))
-            if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
-                logger.info(
-                    "MES.rows",
-                    extra={
-                        "endpoint": endpoint,
-                        "method": method,
-                        "row_count": len(data),
-                    },
-                )
-            
-            # ============================================================
-            # POST-PROCESSING: Enrich defect data with line info from PO
-            # ============================================================
-            # If this is a defect query that needs line grouping, but defect API
-            # doesn't return line info, join with production order data via PO number.
+            # Defect query can need line grouping but the defect API has no line info -> join with production
+            # orders by PO number (giu hanh vi cu: chi khi MES tra danh sach tran; xem bao cao BAI 55).
             await self._enrich_defect_with_line_info(execution_plan, data, headers)
-            
-            return data
-
-        logger.warning("MES returned unexpected JSON structure: %s", type(data))
-        return []
+        return rows
 
     def _defect_rows_all_zero(self, execution_plan: Dict[str, Any], rows: Any) -> bool:
         """B57: True khi rows rong hoac moi qty doc duoc va deu = 0 (thieu qty coi la 0). Mot qty khong doc duoc /
@@ -1200,18 +1135,7 @@ class ApiDataAdapter:
             _raise_http(r, po_url)
         po_data = mes_gateway.doc_json(r, po_url)  # B93c
 
-        # Extract PO rows from response
-        po_rows = []
-        if isinstance(po_data, dict) and "data" in po_data:
-            inner = po_data.get("data")
-            if isinstance(inner, list):
-                po_rows = inner
-            elif isinstance(inner, dict):
-                po_rows = inner.get("content") or inner.get("rows") or []
-        elif isinstance(po_data, dict) and "content" in po_data:
-            po_rows = po_data.get("content", [])
-        elif isinstance(po_data, list):
-            po_rows = po_data
+        po_rows = _hang_tu_than(po_data, po_url, "GET")  # BAI 55: cung luat voi _execute_api
         
         if not po_rows:
             logger.warning("No PO data returned from production order API")

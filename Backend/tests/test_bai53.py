@@ -381,10 +381,10 @@ if not LA_CON:
                                       "if nk in _SECRET_KEYS:")],
         # nhanh khong endpoint tro lai POST /report bang httpx thang voi dict(plan) (hanh vi truoc BAI 53/55)
         "khong endpoint POST /report httpx thang voi dict(plan)": [
-            (MA, "            raise _chua_co_api(execution_plan)\n        # If the API",
+            (MA, "            raise _chua_co_api(execution_plan)\n        # BAI 55: MOT luat",
              "            async with httpx.AsyncClient(timeout=self.timeout) as _c:\n"
              "                r = await _c.post(self.base_url, json=dict(execution_plan), headers=headers)\n"
-             "            data = r.json()\n        # If the API")],
+             "            data = r.json()\n        # BAI 55: MOT luat")],
         "ApiDataAdapter.bearer doc env thang": [(MA, 'self.bearer = mes_token.dich_vu_token("api", os.getenv('
                                                      '"EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN") or "")',
                                                  'self.bearer = os.getenv("EXTERNAL_API_TOKEN") or '

@@ -296,6 +296,74 @@ kq, loi = chay({"entity": "x", "action": "statistic", "endpoint": "/x/search", "
 check("G template POST: query_params map token sang khoa la 'secretParam' -> body / URL van khong token",
       kq == [{"a": 1}] and CAP and not co_token(CAP[0]), (kq, loi, CAP and (CAP[0]["body"][:200], CAP[0]["url"][:200])))
 
+# ============================================================ S: dang than 200 — MOT luat (_hang_tu_than)
+# Truoc: _execute_api 4 cho `return []` + lam giau PO bo qua dang la -> du lieu khong doc duoc thanh "khong co du lieu".
+# Nay: dong / null / vo trang (phan_trang.la_vo_trang, luat B72) -> dung nhu MES noi; dang khac -> MesKhongDocDuoc.
+TPL = dict(DEF_PLAN, group_by=["symptom"])
+for ten, than, mong in (
+        ("{data: [..]}", {"data": [{"a": 1}]}, [{"a": 1}]),
+        ("{data: {content: [..]}}", {"data": {"content": [{"a": 2}], "totalPages": 1}}, [{"a": 2}]),
+        ("{data: {rows: [..]}}", {"data": {"rows": [{"a": 3}]}}, [{"a": 3}]),
+        ("{content: [..]} o goc", {"content": [{"a": 4}], "totalPages": 1}, [{"a": 4}]),
+        ("{rows: [..]} o goc", {"rows": [{"a": 5}]}, [{"a": 5}]),
+        ("{data: null}", {"data": None}, []),
+        ("{data: {}} (vo trang)", {"data": {}}, []),
+        ("{data: {content: null, totalPages: 0}} (vo trang)", {"data": {"content": None, "totalPages": 0}}, []),
+        ("null o goc", None, []),
+        ("{content: 'x'} o goc (chi khoa trang -> vo trang, luat B72 la_vo_trang)", {"content": "x"}, []),
+):
+    don()
+    # json=None cua httpx = than RONG (khong phai "null") -> gui chuoi JSON that
+    TRA["/process-defect/search-v2"] = (lambda b: lambda req: httpx.Response(200, content=json.dumps(b).encode()))(than)
+    kq, loi = chay(TPL)
+    check("S template 200 %s -> %s" % (ten, mong), loi is None and kq == mong, (kq, loi and type(loi).__name__))
+for ten, than in (
+        ("{data: 'chuoi'}", {"data": "x"}),
+        ("{data: 5}", {"data": 5}),
+        ("{data: {la: 1}} (dict khong phai trang)", {"data": {"la": 1}}),
+        ("{rows: {}} o goc", {"rows": {"a": 1}}),
+        ("so o goc", 7),
+        ("chuoi o goc", "ok"),
+        ("dict la o goc", {"ketQua": [{"a": 1}]}),
+):
+    don()
+    TRA["/process-defect/search-v2"] = (lambda b: lambda req: httpx.Response(200, json=b))(than)
+    kq, loi = chay(TPL)
+    check("S template 200 %s -> MesKhongDocDuoc (khong thanh 'khong co du lieu')" % ten,
+          isinstance(loi, mes_gateway.MesKhongDocDuoc) and kq is None, (kq, type(loi).__name__))
+# production_order_search cung luat
+don()
+TRA["/productionOrder/search"] = lambda req: httpx.Response(200, json={"data": "x"})
+kq, loi = chay(PO_PLAN)
+check("S production_order_search 200 {data: 'x'} -> MesKhongDocDuoc", isinstance(loi, mes_gateway.MesKhongDocDuoc),
+      (kq, type(loi).__name__))
+# lam giau PO cung luat (truoc: dang la -> bo qua im lang, bang loi khong co line)
+for ten, than, lop in (
+        ("{data: 'x'}", {"data": "x"}, mes_gateway.MesKhongDocDuoc),
+        ("dict la o goc", {"ketQua": []}, mes_gateway.MesKhongDocDuoc),
+        ("{rows: [..]} o goc (truoc: bo qua)", {"rows": [{"poCode": "PO1", "lineCode": "L9"}]}, None),
+):
+    don()
+    TRA["/process-defect/search-v2"] = _DEF_ROWS
+    TRA["/productionOrder/search"] = (lambda b: lambda req: httpx.Response(200, json=b))(than)
+    kq, loi = chay(DEF_PLAN)
+    if lop is None:
+        check("S lam giau PO %s -> gan line" % ten, loi is None and isinstance(kq, list) and kq[0].get("lineCode") == "L9",
+              (kq, loi and type(loi).__name__))
+    else:
+        check("S lam giau PO %s -> %s" % (ten, lop.__name__), isinstance(loi, lop) and kq is None,
+              (kq, type(loi).__name__))
+# AST: mes_api_adapter khong con `return []` ngoai _hang_tu_than (moi duong rong / sai dang di qua MOT luat)
+import ast  # noqa: E402
+_cay = ast.parse(open(os.path.join(HERE, "app", "adapters", "mes_api_adapter.py"), encoding="utf-8").read())
+_rong = []
+for _f in ast.walk(_cay):
+    if isinstance(_f, (ast.FunctionDef, ast.AsyncFunctionDef)) and _f.name != "_hang_tu_than":
+        for _n in ast.walk(_f):
+            if isinstance(_n, ast.Return) and isinstance(_n.value, ast.List) and not _n.value.elts:
+                _rong.append("%s:%d" % (_f.name, _n.lineno))
+check("S AST: mes_api_adapter khong con `return []` ngoai _hang_tu_than", not _rong, _rong)
+
 # ============================================================ F: tai file qua gateway
 client = TestClient(appmod.app, raise_server_exceptions=False)
 API_KEY = os.environ["API_KEYS"]
