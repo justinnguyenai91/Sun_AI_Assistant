@@ -127,12 +127,9 @@ def _raise_if_auth(resp, url: str) -> None:
     Truoc day 601 (>= 500) bi doi thanh ConnectError -> nguoi dung thay "khong ket noi duoc MES", con 401/403 thanh
     RuntimeError -> loi 500 chung chung. Tu B10f duong schema goi MES bang token nguoi hoi nen ca nay gap thuong."""
     if resp.status_code in AUTH_STATUSES:
-        try:
-            detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
-        except Exception:
-            detail = (resp.text or "")[:120]
-        path = url.split("?", 1)[0].rsplit("/api/rest/v1", 1)[-1] or url
-        raise MesAuthError(path, str(detail or resp.status_code), status=resp.status_code)
+        # B93d: MOT cach dung loi quyen (mes_gateway.loi_quyen): khong mang than / query vao thong diep
+        goc = mes_gateway._bo_query(url)
+        raise mes_gateway.loi_quyen(resp, goc.rsplit("/api/rest/v1", 1)[-1] or goc)
 
 
 def _raise_http(resp, url: str, method: str = "GET") -> None:

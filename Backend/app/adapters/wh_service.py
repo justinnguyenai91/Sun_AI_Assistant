@@ -34,7 +34,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
-from .errors import MesAuthError
+from .errors import MesAuthError  # noqa: F401 (B93d: loi quyen dung o mes_gateway.loi_quyen)
 from app.planner import chi_so as _cs  # B71b
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
@@ -133,11 +133,7 @@ class WhService:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=self._headers(path, token), timeout=120)
             if resp.status_code in (401, 403, 601):
-                try:
-                    detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
-                except Exception:
-                    detail = resp.text[:120]
-                raise MesAuthError(path, str(detail), status=resp.status_code)
+                raise mes_gateway.loi_quyen(resp, path)  # B93d: khong mang than MES vao thong diep loi
             resp.raise_for_status()
             d = resp.json()
             if isinstance(d, dict) and "data" not in d and "content" not in d:

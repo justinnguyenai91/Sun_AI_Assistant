@@ -201,10 +201,11 @@ def _chay_chinh():
         check("c ca3 403 -> no_permission tron (duoc %s)" % _codes(),
               _codes() == ["no_permission"] and b.get("error") == "no_permission", "c")
         # d: status None -> tron (adapter ne status)
-        _ms = [mes_api_adapter, oee_service, wh_service, supply_service]
+        # B93d: loi quyen tu tra loi MES dung o MOT cho (mes_gateway.loi_quyen) -> ve gia o do + cac adapter con lai
+        _ms = [mes_gateway, mes_api_adapter, oee_service, wh_service, supply_service]
         _cu = [m.MesAuthError for m in _ms]
         for m in _ms:
-            m.MesAuthError = lambda ep, d="", status=None: errors.MesAuthError(ep, d)
+            m.MesAuthError = lambda ep, d="", status=None, **_kw: errors.MesAuthError(ep, d)
         try:
             b = _hoi(TOK_OK, 401)
         finally:
@@ -326,8 +327,8 @@ def _chay_chinh():
 
 
 MUT = {
-    "m1 bo status o mes_api_adapter": (
-        [("app/adapters/mes_api_adapter.py", ", status=resp.status_code)", ")")], "a"),
+    "m1 bo status o mes_gateway.loi_quyen (B93d: cho dung loi quyen chung)": (
+        [("app/adapters/mes_gateway.py", "str(status), status=status,", "str(status),")], "a"),
     "m2 bo dieu kien _user_token": ([("app/app.py", "if _user_token and not _cfg_err:", "if True and not _cfg_err:")], "e"),
     "m3 coi 403 la het_han": ([("app/adapters/errors.py", "in (401, 601)", "in (401, 403, 601)")], "c"),
     "m4 bo pop": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',

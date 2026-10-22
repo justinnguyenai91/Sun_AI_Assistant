@@ -381,11 +381,7 @@ class OeeService:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=headers, timeout=120)
             if resp.status_code in (401, 403, 601):
-                try:
-                    detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
-                except Exception:
-                    detail = resp.text[:120]
-                raise MesAuthError(path, str(detail), status=resp.status_code)
+                raise mes_gateway.loi_quyen(resp, path)  # B93d: khong mang than MES vao thong diep loi
             if not 200 <= resp.status_code < 300:
                 # B93b: MES/may B tra 404/5xx/599 -> HTTPStatusError co ma + URL (bo query) -> app.py tra cau B93
                 # "MES chua tra duoc du lieu (loi N)" (truoc day 5xx thanh ConnectError -> cau "khong ket noi duoc",
