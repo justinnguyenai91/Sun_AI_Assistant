@@ -118,14 +118,34 @@ check("B errors.MA_MES_KHONG_TRA_DU_LIEU = {http_error, unreachable, du_lieu_hon
       TAP == frozenset({"mes_http_error", "mes_unreachable", "mes_du_lieu_hong"}), TAP)
 check("B run_eval.MES_LOI la CHINH tap cua app (mot nguon)", RE.MES_LOI == TAP and TAP is not None, RE.MES_LOI)
 check("B loi_mes: mes_du_lieu_hong (MES 200 nhung du lieu hong) la loi moi truong",
-      RE.loi_mes({"error": "mes_du_lieu_hong"}) == {"error": "mes_du_lieu_hong", "mes_status": None},
-      RE.loi_mes({"error": "mes_du_lieu_hong"}))
+      RE.loi_mes({"error": ERR.MES_DU_LIEU_HONG}) == {"error": ERR.MES_DU_LIEU_HONG, "mes_status": None},
+      RE.loi_mes({"error": ERR.MES_DU_LIEU_HONG}))
 check("B loi_mes: no_permission / mes_unauthorized KHONG la loi moi truong (token / quyen)",
       RE.loi_mes({"error": "no_permission"}) is None and RE.loi_mes({"error": "mes_unauthorized"}) is None)
 # luot loi MES hong du lieu khong nam trong diem: phan_loai_thieu co gan co, khong nham thanh 599 cua proxy
-pl = RE.phan_loai_thieu({"error": "mes_du_lieu_hong", "chat_text": "x"}, [], [])
+pl = RE.phan_loai_thieu({"error": ERR.MES_DU_LIEU_HONG, "chat_text": "x"}, [], [])
 check("B phan_loai_thieu(mes_du_lieu_hong) khong bao missing/proxy_chan (khong phai 599)",
       isinstance(pl, dict) and not pl.get("missing") and not pl.get("proxy_chan"), pl)
+
+# BO CHAM + CONG CU: moi cho SO / KHAI ma loi MES phai dung hang errors.X, khong chuoi tho (doi gia tri hang o errors.py
+# thi cho viet tay im lang ngung khop: vd run_eval.phan_loai_thieu van so "mes_http_error" -> khong nhan 599 cua proxy).
+# Quet AST (chuoi BANG ma, bo qua docstring/comment): tests/eval/*.py va Tools/*.py. Test hop dong gia tri hang (dong
+# `TAP == frozenset({...})` o tren) la cho DUY NHAT duoc viet chuoi tho, vi no kiem chinh GIA TRI cua hang.
+def _tho_ma_mes(duong_dan):
+    ra = []
+    for f in sorted(duong_dan):
+        for n in ast.walk(ast.parse(open(f, encoding="utf-8").read())):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in ERR.MA_MES_KHONG_TRA_DU_LIEU:
+                ra.append("%s:%d" % (os.path.relpath(f, BACKEND), n.lineno))
+    return ra
+
+
+import glob  # noqa: E402
+_QUET = glob.glob(os.path.join(BACKEND, "tests", "eval", "*.py")) + glob.glob(os.path.join(BACKEND, "..", "Tools", "*.py"))
+check("B bo cham (tests/eval) + Tools khong viet chuoi tho ma loi MES (dung errors.X)", len(_QUET) >= 3 and not _tho_ma_mes(_QUET),
+      _tho_ma_mes(_QUET))
+_B104 = glob.glob(os.path.join(BACKEND, "tests", "test_b104*.py"))
+check("B test_b104* khong viet chuoi tho ma loi MES (dung errors.X)", len(_B104) >= 2 and not _tho_ma_mes(_B104), _tho_ma_mes(_B104))
 
 # app.py: moi noi tra ma loi MES "khong tra duoc du lieu" di qua hang cua errors (khong chuoi tho)
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
@@ -172,6 +192,10 @@ DOT_BIEN = [
      "return khung_tra_loi.cau_toi_thieu(n, ngon)", 'return ("Đã lấy %d dòng dữ liệu." % n) if n else "x"'),
     ("MES_LOI tu khai lai (thieu du_lieu_hong)", "tests/eval/run_eval.py",
      "MES_LOI = ERR.MA_MES_KHONG_TRA_DU_LIEU", 'MES_LOI = frozenset({"mes_http_error", "mes_unreachable"})'),
+    ("phan_loai_thieu so chuoi tho thay vi errors.MES_HTTP_ERROR", "tests/eval/run_eval.py",
+     "lm[\"error\"] == ERR.MES_HTTP_ERROR", "lm[\"error\"] == \"mes_http_error\""),
+    ("doi gia tri hang MES_HTTP_ERROR (hop dong gia tri)", "app/adapters/errors.py",
+     'MES_HTTP_ERROR = "mes_http_error"', 'MES_HTTP_ERROR = "mes_http_loi"'),
     ("errors bo mes_du_lieu_hong khoi tap", "app/adapters/errors.py",
      "MES_DU_LIEU_HONG})", "})"),
     ("app.py tra chuoi tho", "app/app.py",
