@@ -84,7 +84,8 @@ def probe(cay):
 
 
 CAU_HONG = {"vi": "MES đã trả lời nhưng dữ liệu", "en": "The MES responded but the", "ko": "MES가 응답했지만"}
-KHONG_DL = ("Chưa có dữ liệu", "No production data", "No OEE data", "Không có", "No defects", "No downtime")
+KHONG_DL = ("Chưa có dữ liệu", "No production data", "No OEE data", "Không có", "No defects", "No downtime",
+            "데이터가 아직 없습니다", "기록이 없습니다")  # BAI56: ko day du (truoc: ko ra cau tieng Anh)
 kq = probe(CAY)
 check("B probe chay duoc", kq is not None)
 if kq:

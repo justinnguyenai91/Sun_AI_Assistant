@@ -555,11 +555,20 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (chuan), roi kiem rieng phan do co mat va dung
             check("%s%s khoi text B106 ton tai, text_ref dung, cau = message" % (nhan, ten),
                   not loi_khoi_text_b106(m["raw"]), loi_khoi_text_b106(m["raw"]))
-            check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
-                  (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
-                   m["setlr"]) ==
-                  (g["http"], chuan(g["raw"]), g["luu"], g["setlr"]),
-                  (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+            if "_ko_" in ten:
+                # BAI56 (yeu cau "day du vi/en/ko", gom no_permission ko): 02cfdfa tra cau ko bang TIENG ANH (khuyet
+                # ban dich); nay ra tieng Han. vi/en van y het 02cfdfa. Ca ko: http / bang cuoi y het, cau la tieng Han,
+                # luu 1 tin = chat_text, body cung khoa.
+                _han = re.search("[\uac00-\ud7a3]", m["chat_text"]) is not None
+                check("%s%s ko: cau tieng Han, luu = chat_text, http / bang nhu 02cfdfa (BAI56)" % (nhan, ten),
+                      _han and m["luu"] == [m["chat_text"]] and m["http"] == g["http"] and m["setlr"] == g["setlr"],
+                      (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+            else:
+                check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
+                      (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                       m["setlr"]) ==
+                      (g["http"], chuan(g["raw"]), g["luu"], g["setlr"]),
+                      (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
             # mes_unauthorized (token dich vu / featureCode) va no_permission (token nguoi dung bi tu choi) deu la
             # MesAuthError nem ra o data phase (sau khi chot) -> B102 luu ngu canh
             if m["error"] in ("mes_unauthorized", "no_permission"):
@@ -627,7 +636,8 @@ DOT_BIEN = [
      "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
     ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR",
      "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
-    ("them_so_la", "app/app.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
+    # BAI56: cau them_so_la nay nam o khung_tra_loi (mot noi dung cau), khong con trong app.py.
+    ("them_so_la", "app/ai/khung_tra_loi.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
      "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau 5 phút.\""),
     ("gateway_bo_url", "app/adapters/mes_gateway.py", "resp = CachedResponse(r.status_code, r.text, url=url)",
      "resp = CachedResponse(r.status_code, r.text)"),

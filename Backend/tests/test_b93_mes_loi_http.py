@@ -134,16 +134,28 @@ try:
             # B98+B101 (co chu y): MES 200 co du lieu -> mo dau bang dong khung; bo khung roi so y het ban goc
             if ten in chon_ok:
                 check("%s: co dong khung (B98)" % ten, co_khung(moi.get("chat_text")))
-            check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
-            check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
-                  chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
+            # BAI56 (yeu cau: "day du vi/en/ko"): ban goc tra cau ko bang TIENG ANH (khuyet ban dich). Nay nhanh quyen/loi
+            # o ko phai ra tieng Han; vi/en van y het ban goc. Ca ko chi con kiem: co Hangul, khong lo token, hinh dang body.
+            if "_ko_" in ten and ten not in chon_ok:
+                check("%s: ko -> cau tieng Han (BAI56, ban goc tra tieng Anh)" % ten,
+                      bool(re.search("[\uac00-\ud7a3]", moi.get("chat_text") or "")))
+                check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
+                      sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(cu.get("raw") or "{}")).keys()))
+            else:
+                check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
+                check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
+                      chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
             # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
             if ten not in chon_ok:
                 check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,
                       not loi_khoi_text_b106(moi.get("raw") or ""))
-            check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
-                  [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x
-                   for x in (moi.get("luu") or [])] == cu.get("luu"))
+            if "_ko_" in ten and ten not in chon_ok:
+                check("%s: ko tin luu = chat_text (BAI56)" % ten,
+                      [bo_khung(x.get("content")) for x in (moi.get("luu") or [])] == [bo_khung(moi.get("chat_text"))])
+            else:
+                check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
+                      [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x
+                       for x in (moi.get("luu") or [])] == cu.get("luu"))
         # ban goc that su 500 o ca 599 (tai hien B93)
         out_599, _ = chay_probe(os.path.join(tmp, "Backend"), ["xuat_vi_h599_user"])
         check("ban %s: MES 599 -> 500 (tai hien loi)" % GOC,

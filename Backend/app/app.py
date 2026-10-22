@@ -3360,14 +3360,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _hong = isinstance(e, mes_gateway.MesKhongDocDuoc)
             if _hong:
                 _ma = None
-            _ma_loi = errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR
-            msg = ktl.cau_loi_mes(_ma_loi, locale, nhan=_nhan, ma_http=_ma)
+            msg = ktl.cau_loi_mes(errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, locale, nhan=_nhan, ma_http=_ma)
             logger.warning("MES tra loi HTTP %s tai %s", "du lieu khong doc duoc" if _hong else (_ma if _ma else "?"),
                            _scrub_log_text(_ep or _path or "?", request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": _ma_loi, **({"mes_status": _ma} if _ma else {})}
+                    "error": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, **({"mes_status": _ma} if _ma else {})}
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.

@@ -463,7 +463,8 @@ try:
     check("F en: 'Saved the threshold', 'so far 1 line below 95%'",
           "Saved the threshold you set" in txt and "so far 1 line below 95%" in txt, txt)
     code, b = ask("OEE 기준 95%면 몇 라인이 미달?", SV_MO, R7384, locale="ko")
-    check("F ko: dem do ma", "1 line below 95%" in (b.get("chat_text") or "")
+    # BAI56 (yeu cau "day du vi/en/ko"): cau dem do ma o ko nay la tieng Han (truoc: tieng Anh).
+    check("F ko: dem do ma", "95% 미만 line 1개" in (b.get("chat_text") or "")
           and Ctx.saved.get("nguong_gia_dinh") == {"oee": {"min": 95.0}}, b.get("chat_text"))
     code, b = ask("đặt target OEE 95%", dict(SV_DONG, last_entity="production"), LINE)
     txt = b.get("chat_text") or ""

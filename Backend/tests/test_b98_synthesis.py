@@ -424,7 +424,7 @@ def hoi(client, text, locale, sid):
 
 
 KHUNG_KY = {"vi": "hôm qua %s" % d(HQ), "en": "yesterday %s" % d(HQ), "ko": "어제 %s" % d(HQ)}
-BO_LOC = {"vi": "Bộ lọc đã dùng", "en": "Filters used", "ko": "Filters used"}  # chi bang rong
+BO_LOC = {"vi": "Bộ lọc đã dùng", "en": "Filters used", "ko": "사용한 필터"}  # chi bang rong; BAI56: ko day du (truoc: tieng Anh)
 CAU = {"vi": "OEE hôm qua TMS theo line", "en": "OEE yesterday TMS by line", "ko": "어제 TMS 라인별 OEE"}
 
 
@@ -459,7 +459,7 @@ def phan_f(nhan=""):
                     check(ten + " khong them dong Bộ lọc (giu pham vi cu)", i_bl < 0, txt[-200:])
                     i_bl = len(txt)
                 if nhanh == "rong":
-                    i_c = max(txt.find("Chưa có"), txt.find("No "))
+                    i_c = max(txt.find("Chưa có"), txt.find("No "), txt.find("데이터가 아직 없습니다"), txt.find("기록이 없습니다"))  # BAI56: ko day du
                     check(ten + " cau rong sau khung, truoc bo loc", i_k < i_c < i_bl, txt)
                     continue
                 if nhanh == "llm":
