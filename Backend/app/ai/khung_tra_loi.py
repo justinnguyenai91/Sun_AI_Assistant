@@ -594,6 +594,125 @@ _CAU: Dict[str, tuple] = {
                       "Line %(ds)s: no rows in the result (no figures).",
                       "라인 %(ds)s: 결과에 데이터가 없습니다 (수치 없음)."),
     "nl_khong_dong_them": ("và %(n)d line khác", "and %(n)d more", "외 %(n)d개"),
+    # ---- truy vet nhan / lo (adapters/truy_vet_service) — vong 2 BAI56
+    "tv_kho_hong": (
+        "Không đọc được kho dữ liệu lúc này nên chưa truy vết được. Mình không đoán chuỗi truy vết khi chưa có dữ liệu; "
+        "bạn thử lại sau nhé.",
+        "The trace cannot be run right now because the data warehouse is unreadable. I will not guess a trace "
+        "chain without data; please try again later.",
+        "데이터 웨어하우스를 읽을 수 없어 지금은 추적할 수 없습니다. 데이터 없이 추적 경로를 추측하지 않습니다. "
+        "잠시 후 다시 시도해 주세요."),
+    "tv_dc_thang": ("chắc chắn (nối thẳng)", "certain (direct link)", "확실함 (직접 연결)"),
+    "tv_dc_qua_po": (
+        "có thể đã dùng (đã xuất cho PO, không chắc lắp vào đúng sản phẩm)",
+        "may have been used (issued to the PO, not proven to be in this exact product)",
+        "사용되었을 수 있음 (PO에 출고됨, 이 제품에 정확히 들어갔는지는 확인되지 않음)"),
+    "tv_dc_theo_vat_tu": (
+        "NCC giao vật tư này, không biết lô nào",
+        "the supplier delivers this material; which lot is unknown",
+        "이 자재를 공급하는 업체이며, 어느 로트인지는 알 수 없음"),
+    "tv_ngay_khong_ro": ("ngày không rõ", "unknown date", "날짜 불명"),
+    "tv_them_muc": (" … và %(n)d mục khác (xem bảng)", " … and %(n)d more (see table)", " … 외 %(n)d개 항목 (표 참조)"),
+    "tv_cat": (
+        " — **đã cắt**: chỉ lấy %(n)d mục đầu, kho có nhiều hơn",
+        " — **truncated**: only the first %(n)d items, the warehouse has more",
+        " — **잘림**: 처음 %(n)d개 항목만 가져왔으며 웨어하우스에는 더 있습니다"),
+    "tv_nguon": (
+        "_Nguồn: kho bản sao %(ngay)s (%(code)s), có thể lệch MES nếu dữ liệu được sửa sau ngày đó._",
+        "_Source: warehouse copy of %(ngay)s (%(code)s); may differ from the MES if data was edited after that date._",
+        "_출처: %(ngay)s 웨어하우스 사본 (%(code)s); 그 날짜 이후 데이터가 수정되었다면 MES와 다를 수 있습니다._"),
+    "tv_nguoc_tieu_de": (
+        "**Truy vết ngược nhãn sản phẩm `%(ma)s` (%(code)s):**",
+        "**Backward trace of product label `%(ma)s` (%(code)s):**",
+        "**제품 라벨 `%(ma)s` 역추적 (%(code)s):**"),
+    "tv_nguoc_nhan_sp": ("- Nhãn SP: %(n)d nút%(cat)s", "- Product label: %(n)d node(s)%(cat)s",
+                         "- 제품 라벨: 노드 %(n)d개%(cat)s"),
+    "tv_nguoc_po": ("- PO: %(ds)s — %(dc)s%(cat)s", "- PO: %(ds)s — %(dc)s%(cat)s", "- PO: %(ds)s — %(dc)s%(cat)s"),
+    "tv_nguoc_vt": (
+        "- Nhãn vật tư / lô đã xuất cho PO: %(n)d nhãn, %(nlo)d lô (%(ds)s) — **%(dc)s**%(cat)s",
+        "- Material labels / lots issued to the PO: %(n)d label(s), %(nlo)d lot(s) (%(ds)s) — **%(dc)s**%(cat)s",
+        "- PO에 출고된 자재 라벨 / 로트: 라벨 %(n)d개, 로트 %(nlo)d개 (%(ds)s) — **%(dc)s**%(cat)s"),
+    "tv_nguoc_vt_khong": ("- Nhãn vật tư / lô: không có trong kho", "- Material labels / lots: none in warehouse",
+                          "- 자재 라벨 / 로트: 웨어하우스에 없음"),
+    "tv_nguoc_vat_tu": ("- Vật tư: %(n)d mã (%(ds)s)%(cat)s", "- Materials: %(n)d code(s) (%(ds)s)%(cat)s",
+                        "- 자재: 코드 %(n)d개 (%(ds)s)%(cat)s"),
+    "tv_nguoc_ncc": ("- NCC: %(n)d (%(ds)s) — %(dc)s%(cat)s", "- Suppliers: %(n)d (%(ds)s) — %(dc)s%(cat)s",
+                     "- 공급업체: %(n)d (%(ds)s) — %(dc)s%(cat)s"),
+    "tv_nguoc_ncc_khong": (
+        "- NCC: kho không có nhập mua cho các vật tư này",
+        "- Suppliers: no purchase receipts for these materials in the warehouse",
+        "- 공급업체: 웨어하우스에 이 자재의 구매 입고 내역이 없음"),
+    "tv_loai_lo": ("lô", "lot", "로트"),
+    "tv_loai_nhan_vt": ("nhãn vật tư", "material label", "자재 라벨"),
+    "tv_xuoi_tieu_de": (
+        "**Truy vết xuôi %(loai)s `%(ma)s` (%(code)s):**",
+        "**Forward trace of %(loai)s `%(ma)s` (%(code)s):**",
+        "**%(loai)s `%(ma)s` 순추적 (%(code)s):**"),
+    "tv_xuoi_nhan_vt": ("- Nhãn vật tư khớp: %(n)d (%(ds)s)%(cat)s", "- Matching material labels: %(n)d (%(ds)s)%(cat)s",
+                        "- 일치하는 자재 라벨: %(n)d (%(ds)s)%(cat)s"),
+    "tv_xuoi_po": ("- PO đã nhận xuất: %(ds)s — **%(dc)s**%(cat)s", "- POs it was issued to: %(ds)s — **%(dc)s**%(cat)s",
+                   "- 출고된 PO: %(ds)s — **%(dc)s**%(cat)s"),
+    "tv_xuoi_nhan_sp": (
+        "- Nhãn SP của các PO đó: %(n)d nhãn (%(ds)s) — mọi nhãn SP của PO, **%(dc)s**%(cat)s",
+        "- Product labels of those POs: %(n)d label(s) (%(ds)s) — every product label of the PO, **%(dc)s**%(cat)s",
+        "- 해당 PO의 제품 라벨: %(n)d개 (%(ds)s) — PO의 모든 제품 라벨, **%(dc)s**%(cat)s"),
+    "tv_ghi_chu": ("_Ghi chú: %(g)s_", "_Note: %(g)s_", "_참고: %(g)s_"),
+    "tv_vi_ma_lo": ("lô '%(ma)s'", "lot '%(ma)s'", "로트 '%(ma)s'"),
+    "tv_vi_ma_nhan": ("nhãn '%(ma)s'", "label '%(ma)s'", "라벨 '%(ma)s'"),
+    "tv_khong_tim_thay": (
+        "Không truy vết được %(loai)s: %(ly)s.",
+        "Could not trace %(loai)s (warehouse reason): %(ly)s.",
+        "%(loai)s 을(를) 추적할 수 없습니다 (웨어하우스 사유): %(ly)s."),
+    "tv_khong_noi_duoc": (
+        "Không nối được chuỗi truy vết cho %(loai)s: %(ly)s.",
+        "Could not link the trace chain for %(loai)s (warehouse reason): %(ly)s.",
+        "%(loai)s 의 추적 경로를 연결할 수 없습니다 (웨어하우스 사유): %(ly)s."),
+    "tv_goi_y_xuoi": (
+        " Bạn có thể hỏi: *nhãn VT %(ma)s dùng vào đâu*.",
+        " You can ask: *where was material label %(ma)s used*.",
+        " 다음과 같이 질문할 수 있습니다: *자재 라벨 %(ma)s 은(는) 어디에 사용되었나*."),
+    "tv_goi_y_nguoc": (
+        " Bạn có thể hỏi: *truy vết nhãn SP %(ma)s*.",
+        " You can ask: *trace product label %(ma)s*.",
+        " 다음과 같이 질문할 수 있습니다: *제품 라벨 %(ma)s 추적*."),
+    "tv_thieu_nha_may": (
+        "Chưa rõ nhà máy nên chưa truy vết trên kho.",
+        "The factory is unknown, so the trace was not run.",
+        "공장을 알 수 없어 웨어하우스 추적을 실행하지 않았습니다."),
+    "tv_tham_so": (
+        "Câu truy vết thiếu chiều / loại mã hợp lệ nên chưa đọc kho.",
+        "The trace request lacks a valid direction / code type.",
+        "추적 요청에 유효한 방향 / 코드 유형이 없어 웨어하우스를 읽지 않았습니다."),
+    "tv_ma_hong": (
+        "Mã cần truy vết không hợp lệ (rỗng, quá %(n)d ký tự hoặc có ký tự điều khiển). Bạn gõ lại đúng mã nhãn / lô nhé.",
+        "The code to trace is invalid (empty, over %(n)d characters or containing control characters). "
+        "Please retype the label / lot code.",
+        "추적할 코드가 올바르지 않습니다 (비어 있거나 %(n)d자를 초과하거나 제어 문자가 포함됨). "
+        "라벨 / 로트 코드를 다시 입력해 주세요."),
+    "tv_kho_tat": (
+        "Truy vết nhãn / lô cần kho dữ liệu, kho đang tắt.",
+        "Label / lot tracing needs the data warehouse, which is turned off.",
+        "라벨 / 로트 추적에는 데이터 웨어하우스가 필요하지만 꺼져 있습니다."),
+    "tv_routing_test": (
+        "Truy vết chỉ chạy trên kho bản sao MES production (TMS / DJVN), không chạy cho %(routing)s.",
+        "Tracing only runs on the MES production copy (TMS / DJVN), not %(routing)s.",
+        "추적은 MES 운영 사본 (TMS / DJVN)에서만 실행되며 %(routing)s 에서는 실행되지 않습니다."),
+    "tv_khong_token": (
+        "Truy vết cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
+        "Tracing needs the asker's MES token to confirm access.",
+        "추적하려면 질문한 사용자의 MES 토큰으로 데이터 열람 권한을 확인해야 합니다."),
+    "tv_token_tu_choi": (
+        "MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để truy vết.",
+        "The MES did not confirm this token's access, so the warehouse was not read.",
+        "MES가 이 토큰의 데이터 열람 권한을 확인하지 않아 추적을 위해 웨어하우스를 읽지 않았습니다."),
+    "tv_kho_loi": (
+        "Không đọc được kho dữ liệu lúc này nên chưa truy vết được.",
+        "The data warehouse could not be read right now, so no trace.",
+        "지금은 데이터 웨어하우스를 읽을 수 없어 추적하지 못했습니다."),
+    "tv_ket_qua_la": (
+        "Kết quả truy vết từ kho không đọc được.",
+        "The warehouse trace result was unreadable.",
+        "웨어하우스의 추적 결과를 읽을 수 없습니다."),
     "dn_cat_trang": (
         "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %(pages)s%(of)s trang nên số liệu "
         "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ.",

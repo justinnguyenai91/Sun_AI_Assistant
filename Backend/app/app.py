@@ -3589,13 +3589,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "chat_text": msg,
                         "session_id": session_id,
                     })
-                return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale), nguon="truy_vet_ve_duong_cu")
+                return await _tra_loi_bang_cu(e.cau(locale), nguon="truy_vet_ve_duong_cu")
             except MesAuthError as e:
                 # B62d: truy vet chay NGOAI try cua planner.execute -> khong bat o day thi MesAuthError thanh 500
                 return await _tra_loi_mes_auth(e)
             except _tvs.TruyVetTraLoi as e:
                 logger.info("[TruyVet] tra loi co dinh: %s", e.ly_do)
-                msg = ktl.chon_cap(e.vi, e.en, locale)
+                msg = e.cau(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
                 return JSONResponse(content={
                     "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),

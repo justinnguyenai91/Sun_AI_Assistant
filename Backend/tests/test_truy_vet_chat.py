@@ -295,11 +295,11 @@ def service_part():
     check("liet ke 13 -> 10 + 'và 3 mục khác'", s.endswith("và 3 mục khác (xem bảng)") and s.count(",") == 9)
     # Loi -> ly_do nguyen van
     out = tv.nguoc("FAC01", "VT1", kho.run)
-    e = tvs._tra_loi_loi(out, "nhãn 'VT1'")
+    e = tvs._tra_loi_loi(out, ("label_no", "VT1"))
     check("khong_tim_thay: ly_do nguyen van + goi y xuoi", out["ly_do"] in e.vi and "dùng vào đâu" in e.vi
           and e.ly_do == "khong_tim_thay")
     out = tv.nguoc("FAC01", "SP2", kho.run)
-    e = tvs._tra_loi_loi(out, "nhãn 'SP2'")
+    e = tvs._tra_loi_loi(out, ("label_no", "SP2"))
     check("khong_noi_duoc: ly_do LY_DO_KHONG_PO nguyen van", tv.LY_DO_KHONG_PO in e.vi and e.ly_do == "khong_noi_duoc")
     # bang khoi hien thi
     blocks = rb.build_blocks({"decision": {"mode": "table", "entity": "trace", "filters": {"factoryCode": "TMS"}},
