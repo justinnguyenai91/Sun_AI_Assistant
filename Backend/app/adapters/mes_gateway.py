@@ -30,6 +30,7 @@ from typing import Any, Dict, Optional
 import httpx
 
 from . import data_notes
+from .errors import MesAuthError, la_ma_cau_hinh
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
@@ -114,6 +115,50 @@ def log_an_toan(url: Any = None, body: Any = None, params: Any = None) -> str:
     if params is not None:
         phan.append("tham_so=%s" % (sorted(str(k) for k in params) if isinstance(params, dict) else type(params).__name__))
     return " | ".join(phan)
+
+
+_MA_LOI_TOI_DA = 64
+
+
+def _la_ma(s: str) -> bool:
+    """Ma loi co cau truc: 1..64 ky tu ASCII chu / so / '_' / '-' (vd unauthorized_invalid_token, FORBIDDEN). Khong
+    nhan chuoi co khoang trang, dau cham, '<' ... (cau van, HTML, JWT): do la than tu do, khong phai ma."""
+    return 0 < len(s) <= _MA_LOI_TOI_DA and all(c.isascii() and (c.isalnum() or c in "_-") for c in s)
+
+
+def _than_loi(resp: Any) -> tuple[str, Any]:
+    """(chuoi phan loai, statusCode) tu than tra loi quyen cua MES. Chuoi phan loai = dung chuoi detail cu (statusCode,
+    khong co thi 120 ky tu dau cua than) — CHI de phan loai FeatureCode, khong bao gio vao thong diep / log."""
+    text = getattr(resp, "text", "") or ""
+    try:
+        d = json.loads(text)
+    except ValueError:
+        return text[:120], None
+    sc = d.get("statusCode") if isinstance(d, dict) else None
+    return str(sc or text[:120]), sc
+
+
+def ma_loi_mes(resp: Any) -> Optional[str]:
+    """B93d: MOT cach doc ma loi co cau truc cua MES: truong `statusCode` cua than JSON, chi khi la so nguyen hoac
+    dung dang ma (_la_ma). Khong JSON / khong co / dang tu do -> None (khong bao gio lay nguyen than)."""
+    sc = _than_loi(resp)[1]
+    if isinstance(sc, int) and not isinstance(sc, bool):
+        return str(sc)
+    if isinstance(sc, str) and _la_ma(sc.strip()):
+        return sc.strip()
+    return None
+
+
+def loi_quyen(resp: Any, endpoint: str) -> MesAuthError:
+    """B93d: MOT cach dung MesAuthError khi MES tra 401/403/601, cho moi adapter (mes_api_adapter, wh, oee, supply).
+    Truoc day moi adapter tu dung detail = statusCode HOAC 120 ky tu dau cua than -> proxy / MES lap lai token trong
+    than thi token vao thong diep loi -> log, chat_text (nhanh token tich hop), tin luu DB, warnings da nha may.
+    Nay: endpoint bo query; detail = ma MES co cau truc (ma_loi_mes) hoac ma HTTP; phan loai FeatureCode (la_ma_cau_hinh)
+    tinh tu than ngay tai day roi bo than -> nhanh no_permission / mes_unauthorized giu nguyen."""
+    status = getattr(resp, "status_code", None)
+    phan_loai, _ = _than_loi(resp)
+    return MesAuthError(_bo_query(endpoint), ma_loi_mes(resp) or str(status), status=status,
+                        cau_hinh=la_ma_cau_hinh(phan_loai))
 
 
 class CachedResponse:
