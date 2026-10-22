@@ -26,6 +26,7 @@ from app.planner.chi_so import so as _so_chung
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
 from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
 from app.planner.planner import Planner as PlannerClass
+from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
 from app.adapters.mes_api_adapter import ApiDataAdapter
@@ -4217,8 +4218,22 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                  "(not from the warehouse).")
                 return _kq_tk
 
+        _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()
         try:
-            planner_response = await _execute_tra_kho_chon_lai(planner_request)
+            try:
+                planner_response = await _execute_tra_kho_chon_lai(planner_request)
+            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError):
+                # B102 (BAI 47 G2): MES loi SAU khi planner da chot ke hoach -> van luu ngu canh da hieu (ky, nha
+                # may, chu de, chieu nhom) bang CUNG ham voi duong thanh cong; cau tiep ("thế còn DJVN?") ke thua
+                # dung luot nay thay vi luot thanh cong cu / hoi lai ky. Chua chot (loi truoc quyet dinh) -> khong ghi.
+                # Ngu canh nay danh dau CHUA CO SO: bang vua xem con la so ky truoc, khong doc nhu so cua ky nay.
+                _kh_loi = _planner_mod.ke_hoach_luot(_cho_ke_hoach)
+                if _kh_loi is not None:
+                    try:
+                        await context_manager.extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)
+                    except Exception as _e_kh:  # noqa: BLE001 — luu ngu canh la phan them, khong che loi MES
+                        logger.warning("Failed to save context after MES error: %s", _err_kind(_e_kh))
+                raise
         except httpx.TransportError as e:
             # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
             fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")

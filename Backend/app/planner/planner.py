@@ -3,6 +3,7 @@ import logging
 import re
 import os
 import math
+import contextvars
 import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Tuple
@@ -154,6 +155,33 @@ def _resolve_metric_dependencies(requested: list[str], metrics_cfg: Dict[str, An
 
 logger = logging.getLogger(__name__)
 
+# B102 (BAI 47 G2): ke hoach planner DA CHOT cua luot (semantic_plan, execution_plan), ghi TRUOC khi doc du lieu. Loi
+# MES (599/404/401/mat ket noi) nem ra sau buoc chot -> app.py van luu ngu canh da hieu (ky, nha may, chu de, chieu
+# nhom) tu chinh ke hoach nay qua context_manager.extract_and_save_context, cung ham duong thanh cong dung. Truoc day
+# ngu canh chi luu khi MES tra loi -> cau tiep "thế còn DJVN?" mat "hôm nay", hoi lai ky / ke thua luot cu.
+# Gia tri la dict giu cho (mo_ke_hoach_luot dat moi luot): Task con (asyncio) chep context nhung chung dict.
+_ke_hoach_luot: contextvars.ContextVar[Dict[str, Any] | None] = contextvars.ContextVar("sun_ke_hoach_luot", default=None)
+
+
+def mo_ke_hoach_luot() -> Dict[str, Any]:
+    """Mo cho ghi ke hoach cho MOT lan goi planner (app.py goi ngay truoc planner.execute). Moi lan mo la cho moi:
+    phan 2..N cua cau nhieu phan / luot sau khong doc nham ke hoach cua lan truoc."""
+    cho: Dict[str, Any] = {}
+    _ke_hoach_luot.set(cho)
+    return cho
+
+
+def _ghi_ke_hoach_luot(semantic_plan: Any, execution_plan: Any) -> None:
+    cho = _ke_hoach_luot.get()
+    if isinstance(cho, dict) and isinstance(semantic_plan, dict) and isinstance(execution_plan, dict):
+        # Ke hoach cuoi cung da chot (tra_kho chon lai API -> lan 2 la ke hoach dang chay khi MES loi)
+        cho["ke_hoach"] = (semantic_plan, execution_plan)
+
+
+def ke_hoach_luot(cho: Any) -> Tuple[Dict[str, Any], Dict[str, Any]] | None:
+    """(semantic_plan, execution_plan) da chot trong cho `cho`; chua chot (loi truoc buoc quyet dinh) -> None."""
+    kh = cho.get("ke_hoach") if isinstance(cho, dict) else None
+    return kh if isinstance(kh, tuple) and len(kh) == 2 else None
 
 
 def _iso_sang_ngay_vn(s: str) -> str | None:
@@ -622,6 +650,7 @@ class Planner:
         # B65-7b (P1): ghi nho cau nhieu line de _data_phase chia dong theo tung line (sau khi ke hoach da chot)
         if isinstance(execution_plan, dict) and isinstance(request.get("_nhieu_line"), dict):
             execution_plan["_nhieu_line"] = request["_nhieu_line"]
+        _ghi_ke_hoach_luot(semantic_plan, execution_plan)
 
         # 3. Data access phase
         data = await self._data_phase(execution_plan)
