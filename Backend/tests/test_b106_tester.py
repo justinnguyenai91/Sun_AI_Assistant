@@ -79,10 +79,7 @@ _has_period = ham_app("_has_period")
 _first_factory_code = ham_app("_first_factory_code")
 
 
-def cau_hoi_ky(loc):
-    i = APP_SRC.index("ask_p = (")
-    j = APP_SRC.index(")\n", i)
-    return eval(APP_SRC[i + len("ask_p = "):j + 1], {"_vi": str(loc).lower().startswith("vi")})  # noqa: S307
+cau_hoi_ky = ham_app("_hoi_ky")  # B106 sua: ask_p tach thanh ham _hoi_ky (them ko)
 
 
 LOCS = ("vi", "en", "ko", "ko-KR", "en-US")

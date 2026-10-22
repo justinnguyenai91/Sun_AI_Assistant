@@ -290,6 +290,7 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 ```
 
 `message` của `notice` luôn có trong khối `text` mà `text_ref` trỏ tới (B106, quy tắc 6): FE vẽ `notice` thì bỏ khối text đó; FE chưa vẽ `notice` vẫn hiện được thông điệp.
+Hai khối `notice` cùng `message` trỏ chung **một** khối `text` (cùng `text_ref`), không có hai khối text trùng.
 
 | `level` | Màu gợi ý |
 |---|---|
@@ -303,6 +304,7 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 | `no_permission` | **Tài khoản người dùng** không có quyền xem dữ liệu này trên MES | Hiện thông báo; **không** gợi ý thử lại |
 | `mes_unauthorized` | Token **tích hợp** của Sun bị MES từ chối — lỗi hệ thống, không phải lỗi người dùng | Hiện thông báo; báo quản trị |
 | `mes_unreachable` | Sun không kết nối được máy chủ MES | Cho nút "Thử lại" |
+| `internal_error` | Sun gặp lỗi khi dựng phản hồi (HTTP vẫn `200`, kèm `"error": "internal_error"`); `message` là câu cố định (tiếng Việt, như `detail` ở mục 6), có khối `text` + `text_ref` như mọi `notice` | Hiện thông báo kèm `request_id` |
 
 Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó cùng khối `text` mang chữ của nó. Notice `dang_xu_ly` (gửi trùng câu đang chạy) cũng theo cùng bất biến.
 

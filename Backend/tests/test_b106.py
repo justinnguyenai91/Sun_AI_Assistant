@@ -14,10 +14,14 @@ Kiem:
      sua danh sach vao, cau hoi lai that cua app.py (_hoi_nha_may, cau hoi ky) giu nguyen van trong khoi text.
   C. Notice dang_xu_ly (chong gui dup) va tin lich su cu (chi co clarify) cung theo bat bien; history goi ham.
   D. >= 4 dot bien tren ban sao response_blocks.py trong tempfile.mkdtemp() phai bi bat.
+  E. (B106 sua) cau hoi nha may / ky cua app.py co ban ko; nhan ky ko doc ra cung khoang voi gia tri vi.
+  F. (B106 sua) duong loi cua /analyze: dung khoi hong / che bi mat hong van qua bat bien (notice internal_error +
+     cau co dinh _PUBLIC_ERROR_DETAIL), lich su luu content khong rong.
 0 Groq / MES / DB. Chay: python tests/test_b106.py (tu Backend).
 """
 import ast
 import importlib.util
+import json
 import os
 import shutil
 import sys
@@ -26,6 +30,17 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, BACKEND)
+
+# Phan F nap app.app (TestClient): cau hinh gia TRUOC moi import app.* — khong Redis / DB / MES that.
+API_KEY = "khoa-thu-b106"
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "DW_READ_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b106:x@127.0.0.1:1/khong_co",
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://khong-duoc-dung:2"}),
+}
+os.environ.update(ENV)
 
 from app import response_blocks as RB  # noqa: E402
 
@@ -57,13 +72,7 @@ def _ham_app(ten):
 _hoi_nha_may = _ham_app("_hoi_nha_may")
 
 
-def _cau_hoi_ky(locale):
-    """Cau hoi ky cua app.py (nhanh _needs_period_question) — doc tu ma nguon de khong lech."""
-    src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
-    i = src.index("ask_p = (")
-    j = src.index(")\n", i)
-    _vi = str(locale or "vi").lower().startswith("vi")
-    return eval(src[i + len("ask_p = "):j + 1], {"_vi": _vi})  # noqa: S307 — chi la bieu thuc chuoi cua app.py
+_cau_hoi_ky = _ham_app("_hoi_ky")  # cau hoi ky THAT cua app.py (nhanh _needs_period_question)
 
 
 MAC_DINH = {
@@ -221,6 +230,23 @@ def kiem(rb, ghi=None):
     ck("B id moi khong trung id san co",
        rb.bao_dam_khoi_text([{"type": "table", "id": "txt1"}, {"type": "notice", "message": "m"}], "", "vi")[1]
        .get("id") not in (None, "txt1"))
+    # B106 sua (ria): hai notice cung message -> MOT khoi text, ca hai tro toi no (dung lai khoi vua chen)
+    hai = rb.bao_dam_khoi_text([{"type": "notice", "level": "warning", "message": "Thiếu số kỳ trước."},
+                                {"type": "notice", "level": "info", "message": "Thiếu số kỳ trước."}], "", "vi")
+    ck("B hai notice cung message -> 1 khoi text, 2 text_ref cung id",
+       [b.get("type") for b in hai] == ["text", "notice", "notice"]
+       and hai[1].get("text_ref") == hai[2].get("text_ref") == hai[0].get("id") is not None, hai)
+    ck("B hai notice cung message: goi lai khong doi", rb.bao_dam_khoi_text(hai, "", "vi") == hai)
+    khac = rb.bao_dam_khoi_text([{"type": "notice", "message": "A"}, {"type": "notice", "message": "B"}], "", "vi")
+    ck("B hai notice khac message -> 2 khoi text rieng",
+       [b.get("type") for b in khac] == ["text", "notice", "text", "notice"]
+       and khac[1]["text_ref"] != khac[3]["text_ref"], khac)
+    # B106 sua: tin ui_command cu luu content = nhan noi bo -> /history (chat_text = content) van ra mo ta lenh
+    for loc in LOCALES:
+        ui = rb.bao_dam_khoi_text([{"type": "ui_command", "command": {"type": "hide_column", "column": "Tên line"}}],
+                                  "[Lệnh giao diện: hide_column Tên line]", loc)
+        ck("B ui_command lich su cu (%s): mo ta lenh thang nhan noi bo" % loc,
+           UI[loc] in chu(ui) and "[Lệnh giao diện" not in chu(ui), ui)
     return loi[0]
 
 
@@ -269,10 +295,121 @@ for loc in LOCALES:
     pay2 = {"blocks": RB.build_blocks({"needs_factory": True, "chat_text": q}, loc)}
     check("C _assistant_text (%s) khong chat_text -> cau hoi clarify nhu truoc" % loc,
           HIS._assistant_text(pay2) == q.split("\n")[0], HIS._assistant_text(pay2))
-pay3 = {"chat_text": "", "blocks": RB.build_blocks(
-    {"chat_text": "", "decision": {"mode": "ui", "ui_command": {"type": "hide_column", "column": "X"}}})}
-check("C _assistant_text lenh giao dien giu nhan cu", HIS._assistant_text(pay3) == "[Lệnh giao diện: hide_column X]",
-      HIS._assistant_text(pay3))
+    # Message.content cua tin ui_command van la nhan noi bo (ngu canh luot sau khong doi); /history dua blocks qua
+    # bao_dam_khoi_text nen FE thay mo ta lenh theo locale, khong thay nhan nay.
+    pay3 = {"chat_text": "", "blocks": RB.build_blocks(
+        {"chat_text": "", "decision": {"mode": "ui", "ui_command": {"type": "hide_column", "column": "Tên line"}}},
+        loc)}
+    nhan = HIS._assistant_text(pay3)
+    check("C _assistant_text lenh giao dien (%s) giu nhan cu" % loc, nhan == "[Lệnh giao diện: hide_column Tên line]",
+          nhan)
+    lai = RB.bao_dam_khoi_text(pay3["blocks"], nhan, loc)
+    check("C /history tin ui_command (%s): blocks luu + content nhan noi bo -> FE thay mo ta lenh" % loc,
+          lai == pay3["blocks"] and UI[loc] in chu(lai) and "[Lệnh giao diện" not in chu(lai), lai)
+
+# ------------------------------------------------------------------ E. cau hoi lai cua app.py co ban ko
+from app.planner import time_expressions as TE  # noqa: E402
+
+for loc in LOCALES:
+    hn, hk = _hoi_nha_may(loc), _cau_hoi_ky(loc)
+    check("E _hoi_nha_may (%s) dong dau = cau mac dinh factoryCode" % loc,
+          loc == "vi" or hn.split("\n")[0] == RB._CAU_HOI_MAC_DINH["factoryCode"][loc], hn)
+    check("E _hoi_ky (%s) dong dau = cau mac dinh period" % loc,
+          loc == "vi" or hk.split("\n")[0] == RB._CAU_HOI_MAC_DINH["period"][loc], hk)
+    check("E _hoi_nha_may (%s) du 4 ma nha may" % loc, all(m in hn for m in ("TMS", "DJVN", "FAC01_CLOUD", "DJVN1_CLOUD")))
+    check("E _hoi_ky (%s) du 5 nhan ky theo ngon ngu" % loc, all("**%s**" % n in hk for n in KY[loc]), hk)
+for loc, mong in (("ko", "어느"), ("ko-KR", "어느"), ("en", "Which"), ("vi", "Bạn muốn")):
+    check("E locale %s -> dung ngon ngu" % loc, _hoi_nha_may(loc).startswith(mong) and _cau_hoi_ky(loc).startswith(mong))
+for (v, nhan) in zip(["hôm nay", "hôm qua", "tuần này", "tháng này", "tháng trước"], KY["ko"]):
+    a, b = TE.find(v), TE.find(nhan)
+    check("E nhan ky ko %r doc ra cung khoang voi %r" % (nhan, v),
+          a and b and (a["from"], a["to"]) == (b["from"], b["to"]), (a, b))
+_vd = TE.find("2026년 8월")
+check("E vi du ko '2026년 8월' doc duoc", _vd and (_vd["from"], _vd["to"]) == ("2026-08-01", "2026-08-31"), _vd)
+
+# ------------------------------------------------------------------ F. duong loi cua /analyze qua bat bien
+import asyncio  # noqa: E402
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as APP  # noqa: E402
+from app.adapters import mes_token as MT  # noqa: E402
+
+LOI = APP._PUBLIC_ERROR_DETAIL["internal_error"]
+GHI = []
+TRA = {}
+
+
+async def _impl_gia(request, authorization):
+    return dict(TRA)
+
+
+async def _record_gia(**kw):
+    GHI.append({"payload": kw.get("payload"), "content": HIS._assistant_text(kw.get("payload") or {})})
+
+
+def _bb_hong(*a, **k):
+    raise RuntimeError("build_blocks hong")
+
+
+def _che_hong(*a, **k):
+    raise RuntimeError("che hong")
+
+
+THAT = {"impl": APP._analyze_impl, "record": HIS.record_exchange, "bb": RB.build_blocks, "che": MT.scrub_secrets}
+CAU = {"vi": "sản lượng hôm nay", "en": "output today", "ko": "오늘 생산량"}
+
+
+def goi(loc, tra, hong_bb=False, hong_che=False):
+    TRA.clear()
+    TRA.update(tra, session_id="s-b106-%s" % loc)
+    GHI.clear()
+    APP._analyze_impl, HIS.record_exchange = _impl_gia, _record_gia
+    RB.build_blocks = _bb_hong if hong_bb else THAT["bb"]
+    MT.scrub_secrets = _che_hong if hong_che else THAT["che"]
+    try:
+        r = TestClient(APP.app, raise_server_exceptions=False).post(
+            "/analyze", json={"input": CAU[loc], "context": {"locale": loc, "session_id": "s-b106-%s" % loc,
+                                                              "userId": "u@b106"}},
+            headers={"Authorization": "Bearer " + API_KEY})
+    finally:
+        APP._analyze_impl, HIS.record_exchange = THAT["impl"], THAT["record"]
+        RB.build_blocks, MT.scrub_secrets = THAT["bb"], THAT["che"]
+    return r
+
+
+def _la_loi_noi_bo(bl):
+    return ([b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == LOI
+            and bl[1].get("code") == "internal_error" and bl[1].get("message") == LOI
+            and bl[1].get("text_ref") == bl[0].get("id") is not None)
+
+
+for loc in LOCALES:
+    r = goi(loc, {"chat_text": "", "decision": {"mode": "chat"}}, hong_bb=True)
+    bl = (r.json() or {}).get("blocks") or []
+    check("F build_blocks hong + chat_text rong (%s): 200, notice internal_error + text cau co dinh" % loc,
+          r.status_code == 200 and _la_loi_noi_bo(bl), (r.status_code, bl))
+    check("F build_blocks hong + chat_text rong (%s): lich su content = cau co dinh" % loc,
+          len(GHI) == 1 and GHI[0]["content"] == LOI, GHI)
+    r = goi(loc, {"chat_text": "Sản lượng TMS hôm nay: 90.", "decision": {"mode": "chat"}}, hong_bb=True)
+    bl = (r.json() or {}).get("blocks") or []
+    check("F build_blocks hong + co chat_text (%s): khoi text = chat_text, khong bao loi gia" % loc,
+          r.status_code == 200 and [b.get("type") for b in bl] == ["text"]
+          and bl[0].get("content") == "Sản lượng TMS hôm nay: 90.", bl)
+    check("F build_blocks hong + co chat_text (%s): lich su content = chat_text" % loc,
+          len(GHI) == 1 and GHI[0]["content"] == "Sản lượng TMS hôm nay: 90.", GHI)
+    r = goi(loc, {"chat_text": "Bí mật tokXYZ", "decision": {"mode": "chat"}}, hong_che=True)
+    j = r.json() or {}
+    check("F che bi mat hong (%s): 200, error internal_error, blocks qua bat bien" % loc,
+          r.status_code == 200 and j.get("error") == "internal_error" and _la_loi_noi_bo(j.get("blocks") or []),
+          (r.status_code, j))
+    check("F che bi mat hong (%s): khong lot noi dung goc" % loc, "tokXYZ" not in json.dumps(j, ensure_ascii=False))
+    check("F che bi mat hong (%s): lich su luu content khong rong (cau co dinh)" % loc,
+          len(GHI) == 1 and GHI[0]["content"] == LOI and "tokXYZ" not in json.dumps(GHI, ensure_ascii=False), GHI)
+r = goi("vi", {"chat_text": "Xin chào.", "decision": {"mode": "chat"}})
+check("F duong thuong khong doi: 1 khoi text = chat_text",
+      r.status_code == 200 and [b.get("type") for b in r.json().get("blocks") or []] == ["text"]
+      and GHI and GHI[0]["content"] == "Xin chào.", r.json())
 
 # ------------------------------------------------------------------ D. dot bien (ban sao trong mkdtemp)
 GOC = os.path.join(BACKEND, "app", "response_blocks.py")
@@ -292,6 +429,13 @@ DOT_BIEN = {
     "ko roi ve vi": [('    return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")',
                       '    return "vi" if lg.startswith("vi") else "en"')],
     "khong mo ta ui_command": [("    return (mau[ngon] % col) if mau and col else \"\"", "    return \"\"")],
+    "khong dung lai khoi text vua chen": [("for x in out + src if x.get(\"type\") == \"text\"",
+                                           "for x in src if x.get(\"type\") == \"text\"")],
+    "chat_text thang mo ta ui_command": [(
+        "        chu = next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get(\"type\") == \"ui_command\") if m), \"\") "
+        "or chinh",
+        "        chu = chinh or next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get(\"type\") == \"ui_command\") "
+        "if m), \"\")")],
 }
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b106_db_")

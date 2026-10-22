@@ -651,7 +651,8 @@ _CAU_HOI_MAC_DINH = {
                 "ko": "Sun은 아직 회원님의 프로필을 모릅니다."},
 }
 
-# Lua chon ky: value la cum tieng Viet Sun doc lai (context.period), label theo ngon ngu nguoi hoi.
+# Lua chon ky: value la cum tieng Viet (time_expressions doc duoc), label theo ngon ngu nguoi hoi. Luu y (22/10): tai
+# lieu FE dan gui lai context.period = value nhung app CHUA doc context.period — chi cum ky go thanh cau moi (cho_ky).
 _KY_LUA_CHON = (
     ("hôm nay", {"vi": "Hôm nay", "en": "Today", "ko": "오늘"}),
     ("hôm qua", {"vi": "Hôm qua", "en": "Yesterday", "ko": "어제"}),
@@ -710,7 +711,7 @@ def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale:
 
     1. Moi khoi mang chu (_KHOI_MANG_CHU) co chu ma chua co khoi text tro toi -> khoi text {id, content} ngay truoc
        no (hoac khoi text san co dung y het noi dung do), khoi mang chu nhan text_ref = id do.
-    2. Van khong co khoi text nao co chu -> chat_text; khong co -> mo ta ui_command. Khong co gi de noi thi KHONG
+    2. Van khong co khoi text nao co chu -> mo ta ui_command (theo locale); khong co -> chat_text. Khong co gi de noi thi KHONG
        bia chu: ghi log (noi tao phan hoi khong dua noi dung)."""
     ngon = _ngon(locale)
     chinh = str(chat_text or "").strip()
@@ -736,7 +737,9 @@ def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale:
             co_ref = ref is not None and any(x.get("type") == "text" and x.get("id") == ref for x in src)
             chu = "" if co_ref else _chu_cua_khoi(b, chinh, ngon)
             if chu:
-                san = next((x for x in src if x.get("type") == "text"
+                # out truoc: khoi text vua chen cho khoi mang chu truoc (hai notice cung message) dung lai, khong
+                # sinh khoi text trung; src sau: khoi text san co dung sau khoi mang chu.
+                san = next((x for x in out + src if x.get("type") == "text"
                             and str(x.get("content") or "").strip() == chu), None)
                 if san is None:
                     san = _khoi_text(chu)
@@ -747,7 +750,9 @@ def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale:
         out.append(b)
 
     if not any(x.get("type") == "text" and str(x.get("content") or "").strip() for x in out):
-        chu = chinh or next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get("type") == "ui_command") if m), "")
+        # Mo ta lenh (theo locale, tu chinh khoi ui_command) truoc chat_text: phan hoi chi co lenh thi chat_text rong
+        # (luot moi) hoac la nhan noi bo history._assistant_text (tin cu "[Lệnh giao diện: ...]").
+        chu = next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get("type") == "ui_command") if m), "") or chinh
         if chu:
             out.insert(0, _khoi_text(chu))
         else:
