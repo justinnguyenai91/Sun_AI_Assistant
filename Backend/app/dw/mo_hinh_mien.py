@@ -12,6 +12,8 @@ import os
 
 import yaml
 
+from app.dw import load_raw
+
 TIEN_TO = "t_md_"
 CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
 DUONG_A = os.path.join(CONFIG, "luoc_do_mes.json")
@@ -46,6 +48,30 @@ def _can(b, khoa, kieu):
     return v
 
 
+def _kiem_truc(lu, chi_so, loai, loi):
+    """Luat L4: hai truc ngay (san_xuat 06:00, lich 00:00); chi so thuoc dung mot truc va co trong chi_so cua B."""
+    ma = lu.get("ma")
+    truc = lu.get("truc")
+    if not isinstance(truc, dict) or set(truc) != {"san_xuat", "lich"}:
+        loi.append("luat.%s phai khai `truc` voi dung hai truc san_xuat / lich" % ma)
+        return
+    thay = {}
+    for t, v in truc.items():
+        cs = v.get("chi_so") if isinstance(v, dict) else None
+        if not isinstance(cs, list) or not cs:
+            loi.append("luat.%s.truc.%s thieu danh sach chi_so" % (ma, t))
+            continue
+        for x in cs:
+            if x not in chi_so:
+                loi.append("luat.%s.truc.%s: chi so %r khong co trong chi_so cua B" % (ma, t, x))
+            if x in thay and thay[x] != t:
+                loi.append("luat.%s.truc: chi so %s o ca hai truc" % (ma, x))
+            thay.setdefault(x, t)
+    nguon = truc["san_xuat"].get("gio_bat_dau_tu") if isinstance(truc["san_xuat"], dict) else None
+    if not nguon or any(not nguon.startswith(TIEN_TO) or nguon[len(TIEN_TO):] not in tap for tap in loai.values()):
+        loi.append("luat.%s.truc.san_xuat.gio_bat_dau_tu %r khong phai bang t_md_* co trong A" % (ma, nguon))
+
+
 def nap_b(duong_b=None, duong_a=None):
     """Nap B va kiem moi tham chieu loai cap / canh voi A cua TUNG nha may. Loi -> MoHinhMienLoi (liet ke het)."""
     with open(duong_b or DUONG_B, encoding="utf-8") as f:
@@ -57,11 +83,16 @@ def nap_b(duong_b=None, duong_a=None):
     if not loai:
         raise MoHinhMienLoi("A khong co nha may nao")
     loi = []
+    dung = set()   # MOI loai cap ma B nhac toi o bat ky dau (chi qua loai_ok) -> bat buoc co ten vi/en/ko
 
-    def loai_ok(ten, noi):
+    def co_trong_a(ten, noi):
         for nm, tap in loai.items():
             if ten not in tap:
                 loi.append("%s: loai %r khong co trong A (%s)" % (noi, ten, nm))
+
+    def loai_ok(ten, noi):
+        dung.add(ten)
+        co_trong_a(ten, noi)
 
     def canh_ok(cha, con, noi):
         loai_ok(cha, noi)
@@ -75,18 +106,34 @@ def nap_b(duong_b=None, duong_a=None):
         for e in _can(vt, vai, list):
             canh_ok(e.get("cha"), e.get("con"), "vai_tro_canh.%s" % vai)
     chua = {(e["cha"], e["con"]) for e in vt["chua"]}
-    chua_loai = {x for e in chua for x in e}
+    da_khai = {}
+    for vai in VAI_TRO:
+        for e in vt[vai]:
+            k = (e.get("cha"), e.get("con"))
+            if k in da_khai:
+                loi.append("vai_tro_canh: canh %s -> %s khai hai lan (%s va %s); moi canh chi mot vai tro"
+                           % (k[0], k[1], da_khai[k], vai))
+            da_khai.setdefault(k, vai)
+    con_cua = {}   # cay 'chua': cha -> {con}
+    for cha, con in chua:
+        con_cua.setdefault(cha, set()).add(con)
+
+    def trong_cay(goc):
+        thay, cho = set(), list(goc)
+        while cho:
+            x = cho.pop()
+            if x not in thay:
+                thay.add(x)
+                cho.extend(con_cua.get(x, ()))
+        return thay
 
     ten = _can(b, "ten_loai", dict)
     for k, v in ten.items():
-        loai_ok(k, "ten_loai")
+        co_trong_a(k, "ten_loai")
         for ng in NGON_NGU:
             if not (isinstance(v, dict) and isinstance(v.get(ng), list) and v[ng]
                     and all(str(x).strip() for x in v[ng])):
                 loi.append("ten_loai.%s thieu %s" % (k, ng))
-    for k in sorted(chua_loai - set(ten)):
-        loi.append("ten_loai thieu loai cua canh chua: %s" % k)
-
     for cs, v in _can(b, "chi_so", dict).items():
         for khoa in ("cap_thap_nhat", "cap_loc_api"):
             if not isinstance(v.get(khoa), list):
@@ -96,9 +143,24 @@ def nap_b(duong_b=None, duong_a=None):
                 loai_ok(x, "chi_so.%s.%s" % (cs, khoa))
         if not v.get("cap_thap_nhat"):
             loi.append("chi_so.%s khong khai cap thap nhat" % cs)
-    for lu in _can(b, "luat", list):
-        for x in lu.get("cap") or []:
-            loai_ok(x, "luat.%s" % lu.get("ma"))
+    luat = _can(b, "luat", list)
+    for lu in luat:
+        ma = lu.get("ma")
+        cap = lu.get("cap") or []
+        for x in cap:
+            loai_ok(x, "luat.%s" % ma)
+        if cap:   # `cap` dung nghia: luat khai cay no noi toi, moi cap nam trong cay do (canh 'chua')
+            goc = lu.get("cay")
+            if not isinstance(goc, list) or not goc:
+                loi.append("luat.%s co cap nhung thieu `cay` (goc cay 'chua' luat noi toi)" % ma)
+            else:
+                for x in goc:
+                    loai_ok(x, "luat.%s.cay" % ma)
+                ngoai = [x for x in cap if x not in trong_cay(goc)]
+                if ngoai:
+                    loi.append("luat.%s: cap %s khong nam trong cay %s (canh 'chua')" % (ma, ngoai, goc))
+        if "truc" in lu or ma == "L4":
+            _kiem_truc(lu, b.get("chi_so") or {}, loai, loi)
 
     hq = _can(b, "hq", dict)
     for ng in NGON_NGU:
@@ -106,6 +168,9 @@ def nap_b(duong_b=None, duong_a=None):
             loi.append("hq thieu %s" % ng)
     if not isinstance(hq.get("nha_may"), dict) or not hq["nha_may"]:
         loi.append("hq.nha_may rong")
+    elif hq["nha_may"] != load_raw.LIVE:   # tai lieu muc 4: HQ = FAC01 + DJVN1, bo *_CLOUD = tap nha may LIVE cua load_raw
+        loi.append("hq.nha_may %r khac nha may LIVE cua load_raw %r (HQ = FAC01 + DJVN1, bo *_CLOUD)"
+                   % (hq["nha_may"], load_raw.LIVE))
 
     kg = _can(b, "kg", dict)
     for k, v in _can(kg, "ten_loai_kg", dict).items():
@@ -125,6 +190,8 @@ def nap_b(duong_b=None, duong_a=None):
             loai_ok(x, "kg.la_cuoi.%s" % k)
     if set(_can(kg, "loai_tram", dict)) != {"may", "nguoi", "khong"}:
         loi.append("kg.loai_tram phai co dung may / nguoi / khong")
+    for k in sorted(dung - set(ten), key=str):
+        loi.append("ten_loai thieu loai B dung: %s" % k)
     if loi:
         raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A:\n  " + "\n  ".join(loi))
     # A cua moi nha may: khoa fk cua canh chua phai la MOT cot (de dung lam cot cha trong KG_TREE)

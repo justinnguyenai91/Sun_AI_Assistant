@@ -100,10 +100,17 @@ try:
         "equipment_code": (["loại máy"], ["type"], ["설비코드"]),
         "stock": (["kho"], ["storage"], ["창고"]), "zone": (["khu"], ["zone"], ["구역"]),
         "bin": (["ô", "bin"], ["bin"], ["빈"]), "shift_info": (["ca"], ["shift"], ["근무조", "교대"]),
+        # VONG SUA 2 — tai lieu KHONG co ten cho 4 loai nay (chi nhac ten loai trong cay Ca / vat tu). Loader nay bat buoc
+        # ten cho MOI loai B dung -> ten do coder dat tam, CHO CHU SP CHOT. Test chi giu cho khong tu y doi.
+        "work_form": (["hình thức làm việc"], ["work form"], ["근무형태"]),
+        "detail_time": (["khung giờ chi tiết"], ["detail time"], ["상세시간"]),
+        "material_group": (["nhóm vật tư"], ["material group"], ["자재그룹"]),
+        "material_master": (["vật tư"], ["material"], ["자재"]),
     }
     CHUA_DOC = {("factory", "plant"), ("plant", "team"), ("team", "group"), ("group", "part"), ("part", "line"),
                 ("line", "process"), ("process", "work_station"), ("work_station", "equipment_id"),
-                ("stock", "zone"), ("zone", "bin")}
+                ("stock", "zone"), ("zone", "bin"),
+                ("work_form", "shift_info"), ("shift_info", "detail_time")}  # VONG 2: cay Ca (tai lieu duyet 22/10)
     PHAN_LOAI_DOC = {("equipment_group", "equipment_code"), ("equipment_code", "equipment_id"),
                      ("material_group", "material_master")}
     THAM_CHIEU_DOC = {("stock", "line"), ("stock", "material_master")}
@@ -117,7 +124,8 @@ try:
     }
     LUAT_CAP_DOC = {"L1": {"work_station", "process", "equipment_id", "line"},
                     "L2": {"line", "process", "work_station", "equipment_id"}, "L3": set(), "L4": {"shift_info"},
-                    "L5": set()}
+                    "L5": set(),  # VONG 2: tai lieu duyet 22/10 them luat 6 (phan tu moi trong ngay)
+                    "L6": {"line", "work_station", "equipment_id", "stock", "bin"}}
 
     def kiem_b(b, live):
         """Danh sach loi cua mot dict B so voi tai lieu. Rong = khop."""
@@ -285,6 +293,15 @@ try:
                  lambda d: d["vai_tro_canh"]["chua"].pop(1), tu_khoa="chua")
         mong_loi("B thieu muc luat", lambda d: d.pop("luat"), tu_khoa="luat")
         mong_loi("chi_so khong khai cap_thap_nhat", lambda d: d["chi_so"]["oee"].update(cap_thap_nhat=[]), tu_khoa="oee")
+        mong_loi("hq thieu DJVN1 (lech lr.LIVE)", lambda d: d["hq"].update(nha_may={"TMS": "FAC01"}), tu_khoa="hq.nha_may")
+        mong_loi("hq co ma *_CLOUD", lambda d: d["hq"]["nha_may"].update(C="FAC01_CLOUD"), tu_khoa="hq.nha_may")
+        for k in ("equipment_group", "equipment_code", "shift_info", "work_form", "detail_time", "material_group",
+                  "material_master"):
+            mong_loi("bo ten_loai.%s" % k, lambda d, k=k: d["ten_loai"].pop(k, None), tu_khoa=k)
+        mong_loi("L4 cap [line] sai cay", lambda d: [x.update(cap=["line"]) for x in d["luat"] if x["ma"] == "L4"],
+                 tu_khoa="L4")
+        mong_loi("canh vua chua vua tham_chieu",
+                 lambda d: d["vai_tro_canh"]["chua"].append({"cha": "stock", "con": "line"}), tu_khoa="stock -> line")
         mong_loi("hq.nha_may rong", lambda d: d["hq"].update(nha_may={}), tu_khoa="hq")
 
         # sinh_kg_tree: doi cot ma nha may cha -> KG_TREE khac cu (nap duoc, phai khac)
@@ -320,12 +337,13 @@ try:
           nap_loi(lambda d: d["hq"].update(nha_may={"TMS": "FAC01"})) is not None)
     check("nap_b PHAI bao khi hq.nha_may chua ma *_CLOUD",
           nap_loi(lambda d: d["hq"]["nha_may"].update(CLOUD="FAC01_CLOUD")) is not None)
-    # (b) `cap:` gan sai nghia: loader CHI kiem 'ton tai trong A' (A khong biet luat noi gi) -> nap_b KHONG bat duoc
-    #     (L4 cap=[line] van la loai hop le). Chi bat duoc bang doi chieu tai lieu (kiem_b). In INFO.
-    sai_nghia = nap_loi(lambda d: [x.update(cap=["line"]) for x in d["luat"] if x["ma"] == "L4"])
-    print("INFO nap_b %s bat `cap:` gan sai nghia (L4 cap [shift_info]->[line]); kiem_b (doi chieu tai lieu) bat: %s"
-          % ("CO" if sai_nghia else "KHONG", bool(kiem_b(dict(b_that, luat=[dict(x, cap=["line"]) if x["ma"] == "L4" else x
-                                                                         for x in b_that["luat"]]), lr.LIVE))))
+    # (b) `cap:` gan sai nghia: VONG 2 — nap_b nay kiem `cap` nam trong `cay` (canh chua theo A + B) -> phai bao.
+    check("nap_b PHAI bao `cap:` gan sai nghia (L4 cap [shift_info]->[line])",
+          nap_loi(lambda d: [x.update(cap=["line"]) for x in d["luat"] if x["ma"] == "L4"]) is not None)
+    check("kiem_b (doi chieu tai lieu) cung bat L4 cap [line]",
+          bool(kiem_b(dict(b_that, luat=[dict(x, cap=["line"]) if x["ma"] == "L4" else x for x in b_that["luat"]]), lr.LIVE)))
+    check("nap_b PHAI bao canh vua chua vua tham_chieu (stock->line)",
+          nap_loi(lambda d: d["vai_tro_canh"]["chua"].append({"cha": "stock", "con": "line"})) is not None)
     # (d) cot_nha_may_cha / la_cuoi.cot khong co trong A (A khong ghi cot) -> khong the kiem; chi so voi cu
     print("INFO cot_nha_may_cha / la_cuoi.cot khong kiem duoc voi A (A khong ghi cot); chi gian tiep qua KG_TREE == cu")
 
@@ -339,8 +357,13 @@ try:
          'any(canh[nm][(e["cha"], e["con"])] != cot for nm in canh)', "False"),
         ("M5 sinh_kg_tree nham cot id cha", 'bang(p), ns[p][2]))', 'bang(p), ns[p][1]))'),
         ("M6 bo kiem loai_tram", 'if set(_can(kg, "loai_tram", dict)) != {"may", "nguoi", "khong"}:', "if False:"),
-        ("M7 ten_loai khoa la khong kiem", '        loai_ok(k, "ten_loai")\n', "        pass\n"),
-        ("M8 bo kiem thieu ten loai cua canh chua", "for k in sorted(chua_loai - set(ten)):", "for k in []:"),
+        # VONG 2: dong kiem ten_loai khoa la doi tu loai_ok thanh co_trong_a (khong ghi vao `dung`); dot bien theo ten moi.
+        ("M7 ten_loai khoa la khong kiem", '        co_trong_a(k, "ten_loai")\n', "        pass\n"),
+        ("M8 bo kiem thieu ten cua MOI loai B dung", "for k in sorted(dung - set(ten), key=str):", "for k in []:"),
+        ("M10 bo kiem hq == lr.LIVE", 'elif hq["nha_may"] != load_raw.LIVE:', "elif False:"),
+        ("M11 bo kiem cap nam trong cay", "                if ngoai:", "                if False and ngoai:"),
+        ("M12 bo kiem canh hai vai tro", "            if k in da_khai:", "            if False and k in da_khai:"),
+        ("M13 ten chi bat buoc cho loai o canh chua", "        dung.add(ten)\n", "        pass\n"),
         ("M9 so fk chi voi chinh nha may dau (bo so TMS/DJVN)", "for nm in canh)", "for nm in ['DJVN'])"),
     ]
     for ten, cu_s, moi_s in DOT_BIEN_MA:
@@ -368,9 +391,11 @@ try:
     dot_du_lieu("hoan ten_vi plant <-> team", lambda b: (b["ten_loai"]["plant"].update(ten_vi=["tổ", "team"]),
                                                        b["ten_loai"]["team"].update(ten_vi=["xưởng"])))
     dot_du_lieu("oee cap_thap_nhat -> process", lambda b: b["chi_so"]["oee"].update(cap_thap_nhat=["process"]))
-    dot_du_lieu("bo canh chua zone->bin", lambda b: b["vai_tro_canh"]["chua"].pop())
+    # VONG 2: canh cuoi cua chua nay la shift_info->detail_time; zone->bin la phan tu thu 10
+    dot_du_lieu("bo canh chua zone->bin", lambda b: b["vai_tro_canh"]["chua"].remove({"cha": "zone", "con": "bin"}))
     dot_du_lieu("them chi so la", lambda b: b["chi_so"].update(doanh_thu={"cap_thap_nhat": ["line"], "cap_loc_api": []}))
-    dot_du_lieu("them luat L6 bia", lambda b: b["luat"].append({"ma": "L6", "cap": [], "noi_dung": "bia"}))
+    # VONG 2: L6 nay la luat that (tai lieu duyet) -> luat bia doi thanh L7
+    dot_du_lieu("them luat L7 bia", lambda b: b["luat"].append({"ma": "L7", "cap": [], "noi_dung": "bia"}))
     dot_du_lieu("gop_len_cha so_dem -> trung_binh", lambda b: b["gop_len_cha"].update(so_dem="trung_binh"))
     dot_du_lieu("stock->line chuyen sang chua", lambda b: b["vai_tro_canh"]["chua"].append({"cha": "stock", "con": "line"}))
 
