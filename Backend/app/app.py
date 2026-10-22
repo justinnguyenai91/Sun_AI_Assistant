@@ -3593,18 +3593,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     f"The last table has {len(last_rows)} rows with columns: {_cols_avail}. "
                     "AI analysis is busy right now — retry shortly, or ask with a dimension (e.g. 'by line')."
                 )
-                # B65-4b: van con bang -> noi them ban nhan dinh do MA tinh (B65-1: tong Σ/Σ, trang thai),
-                # khong qua LLM. Bang khong co chi so nao -> van_ban tra "" -> giu nguyen cau tren.
+                # B65-4b: van con bang -> noi them cac dong nhan dinh do MA tinh (ty le toan bang, dat / khong dat,
+                # xep hang), khong qua LLM. BAI 49 SUA: dong do MOT bo dung (khung_tra_loi.dong_nhan_dinh — cung bo
+                # voi cau_du_phong / chan_so); nhan_dinh.van_ban la loi dan cho LLM, khong in ra nguoi dung.
+                # Bang khong co chi so nao -> [] -> giu nguyen cau tren.
                 try:
                     from app.ai import nhan_dinh as _nd_mod
+                    from app.ai.khung_tra_loi import dong_nhan_dinh
                     _s_nd = _src or {}
                     _ent_nd = _s_nd.get("entity") if isinstance(_s_nd.get("entity"), str) and _s_nd.get("entity") else "production"
-                    _vb_nd = _nd_mod.van_ban(
+                    _vb_nd = "\n".join(dong_nhan_dinh(
                         _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), nguon=_src),
-                        str(locale).startswith("vi"))
-                    # Dong dau cua van_ban la loi dan cho PROMPT ("BAN NHAN DINH ... chi dien dat lai...") —
-                    # nguoi dung khong can doc; giu cac dong so do ma tinh. van_ban khong co tham so bo dong nay.
-                    _vb_nd = _vb_nd.split("\n", 1)[1].strip() if "\n" in _vb_nd else ""
+                        locale))
                     if _vb_nd:
                         qa_answer = qa_answer + "\n\n" + _vb_nd
                 except Exception as _e:
