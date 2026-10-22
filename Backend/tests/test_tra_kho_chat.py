@@ -377,7 +377,7 @@ def service_cases(M, out=None):
                           ("list", {"mes_token": [USER_TOK]}), ("ZWSP", {"mes_token": "\u200b"})):
             k, e, _ = chay_sv(M, auth=auth)
             check("token %s (gui ma hong) -> nem TokenHong, khong phai khong_token (%s)" % (ten, k),
-                  k == "nem:TokenHong", (k, e))
+                  k == "nem:TokenHong", out)
             check("token %s -> 0 kiem token 0 sinh (%s)" % (ten, SU_KIEN), "token" not in SU_KIEN
                   and "sinh" not in SU_KIEN, out)
         k, e, _ = chay_sv(M, auth="khong phai dict")
