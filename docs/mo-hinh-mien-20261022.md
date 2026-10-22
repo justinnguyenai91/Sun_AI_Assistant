@@ -1,4 +1,13 @@
-# Mô hình miền của Sun — 22/10/2026 (bản nháp S1, CHỜ CHỦ SP DUYỆT, chưa code ngoài script quét)
+# Mô hình miền của Sun — 22/10/2026 (S1; **CHỦ SP ĐÃ DUYỆT 22/10**, quyết định ở mục 8)
+
+**Cây tổ chức chủ SP xác nhận:** HQ (nút ảo Sun) → factory → plant → team → group → part → line → process → workstation (trạm) → máy | người | không có gì.
+Các cây khác khai theo lược đồ quét từ dữ liệu:
+- equipment_group → equipment_code → máy (máy có 2 cha: loại máy + trạm);
+- stock → zone → bin;
+- work_form → shift_info → detail_time (cây Ca);
+- material_group → vật tư.
+
+Bước đầu sau duyệt: **P0** (mục 7).
 
 **Mục tiêu.** Tầng 1 không đoán theo danh sách từ. Mọi câu hiểu thành ba tham chiếu: **nút** (trong một cây danh mục) × **chỉ số** × **khoảng thời gian**. Ba nguồn, mỗi nguồn một chủ:
 
@@ -65,7 +74,9 @@ Cạnh không khai thì mặc định là tham chiếu.
 | stock / zone / bin | kho / khu / ô (bin) | storage / zone / bin | 창고 / 구역 / 빈 |
 | shift_info | ca | shift | 근무조, 교대 |
 
-**Chủ SP sửa và duyệt bảng này** (Q3). Từ "xưởng" cho plant và "bộ phận" cho part là S1 đề xuất.
+| HQ (nút ảo) | toàn công ty | company-wide | 전사 |
+
+**Chủ SP duyệt bảng này 22/10** (plant = xưởng, part = bộ phận). Chủ SP sẽ sửa sau nếu cần.
 
 ### 2.3 Chỉ số × cấp × nguồn
 Mỗi chỉ số khai các thông tin sau:
@@ -89,14 +100,29 @@ Câu "chưa hỗ trợ" sinh ra từ bảng này (bước đầu: B105 `chan_doa
 | Tồn kho | bin? (**cần kiểm** — kho Sun có `core_70/90` stock/onhand) | | |
 
 ### 2.4 Luật nghiệp vụ (dữ liệu không nói)
-1. Một trạm có thể có máy, có người, hoặc **không có gì**. "Trạm final" là trạm thuộc process `final_yn=Y` của line, và không có máy.
-2. **Lượt quét có 2 nguồn**: (i) sản lượng, (ii) equipment raw data. Đếm DISTINCT serial, ở mọi cấp line / process / trạm / máy.
+1. **Loại trạm (chủ SP 22/10):**
+   - trạm **máy** = có máy (`t_md_equipment_id.i_equipment_workstation_id`);
+   - trạm **người** = không có máy **và** có lượt quét MANUAL;
+   - **không có gì** = không có máy và không có lượt quét.
+   - "Trạm final" là trạm thuộc process `final_yn=Y` của line, và không có máy.
+2. **Lượt quét có 2 nguồn**: (i) sản lượng, (ii) equipment raw data. Đếm DISTINCT serial ở mọi cấp: line / process / trạm / máy.
    - Nút không có máy thì chỉ có nguồn (i), và câu trả lời nói rõ điều đó.
-   - Trả cả hai số; lệch thì nêu cả hai và mức lệch.
+   - **Luôn nêu cả hai số và mức lệch** (chủ SP 22/10), ở mọi mức lệch.
+   - **Không phán đạt / không đạt khi chưa có ngưỡng.**
    - **Không bao giờ** trả lượt quét bằng lỗi / OEE / dừng máy.
-3. **Chọn kho hay API theo kỳ.** Mỗi nguồn khai "có dữ liệu tới T": raw data trong kho ≈ 22:00 hôm qua; fact là kỳ đã đóng. Kỳ ≤ T dùng kho; > T dùng API; cắt ngang T thì ghép hai phần và nêu ranh giới.
-4. Ngày sản xuất là 06:00 → 06:00 (`lich_ca`). Đầu ca lấy theo lịch MES (cây Ca ở mục 1).
-5. HQ: mục 4.
+3. **Chọn kho hay API theo kỳ.** Mỗi nguồn khai mốc "có dữ liệu tới T": raw data trong kho tới khoảng 22:00 hôm qua; fact là kỳ đã đóng.
+   - Kỳ ≤ T thì dùng kho; kỳ > T thì dùng API.
+   - Kỳ cắt ngang T thì ghép hai phần và nêu ranh giới.
+4. **Trục ngày (chủ SP 22/10; nền là H59 trong `docs/kho-du-lieu-MES.md` mục "Ca, ngày làm việc…"):**
+   - **Chỉ số sản xuất** (sản lượng, lỗi, dừng máy, OEE, lượt quét) dùng **ngày sản xuất 06:00 → 06:00 hôm sau**. Giờ bắt đầu lấy từ **Factory Configuration** (`t_md_factory_configuration`, hiện là `0600` ở cả TMS và DJVN), không đặt cứng trong code.
+   - **Kho, mua hàng** dùng ngày lịch 00:00 → 24:00.
+   - Câu trả lời **ghi rõ đang dùng trục ngày nào**.
+   - Ca: khung ca lấy từ lịch đăng ký ca của line ngày đó (H59: `fact_work_calendar` / `t_md_shift_info`; cây Ca ở mục 1). Line không có lịch ngày đó thì nói rõ là không có lịch ca, không trả số cả ngày thay cho ca.
+5. **HQ** (chủ SP 22/10): xem mục 4.
+6. **Phần tử mới trong ngày** (chủ SP 22/10): KG chỉ dựng mỗi đêm, nên một line / trạm / máy / kho / bin tạo trong ngày chưa có trong KG.
+   - Tầng 2 không thấy nút trong KG thì **tra danh mục qua API MES** (đúng loại cấp, theo mã / tên).
+   - API có thì dùng, và ghi nguồn là "danh mục MES (API)".
+   - API cũng không có thì trả lời: **"chưa có trong danh mục tới tối qua"**, kèm mốc dựng KG. Không đoán, không thay bằng nút gần giống.
 
 ## 3. KG: đã có gì, chưa có gì, thứ tự đưa vào
 
@@ -117,12 +143,14 @@ Câu "chưa hỗ trợ" sinh ra từ bảng này (bước đầu: B105 `chan_doa
 | 4 | material_group | "nhóm vật tư Y nhập bao nhiêu" | |
 | 5 | defect / cause class; bảo trì; kiểm tra | khi có câu hỏi thật | |
 
-Thứ tự 1–3 dựa trên loại câu đã gặp. S2/S1 sẽ đếm lại trên chat thật (DB Sun) trước khi chốt.
+**Chủ SP duyệt thứ tự 22/10: Ca → Thiết bị → Kho.**
 
 **Điều kiện nạp kho** (kiểm theo `load_manifest.json`, ký hiệu `[kho]` trong phụ lục A):
 - **Chưa nạp vào mes_raw:** `t_md_work_form` (TMS 32 / DJVN 32), `t_md_detail_time` (38 / 27), `t_md_stock` (27 / 36), `t_md_zone` (33 / 62).
 - **Đã nạp:** `shift_info`, `work_calendar`, `bin`, `equipment_group`, `equipment_code`.
-- Muốn đưa cây Ca và cây Kho vào KG thì trước hết phải thêm 4 bảng trên vào danh sách nạp đêm. Đây là bước đầu của P2.
+- **Chủ SP DUYỆT nạp 4 bảng này (22/10).** Đã thêm vào `CORE_TABLES` (`load_raw.py`, nhánh sun/MHM). Manifest có `tables_sig` nên lần nạp đêm sau khi deploy sẽ tự nạp lại. Đây là bước đầu của P2.
+
+**Phần tử mới trong ngày:** xem luật 6 ở mục 2.4.
 
 ## 4. Cấp HQ
 
@@ -134,12 +162,12 @@ Thứ tự 1–3 dựa trên loại câu đã gặp. S2/S1 sẽ đếm lại tr�
 
 → **MES không có cấp HQ.**
 
-**Đề xuất cho chủ SP chốt:**
-- HQ là nút ảo của Sun, = gom **TMS (FAC01) + DJVN (DJVN1)**. Không gồm các mã `*_CLOUD` (môi trường thử).
-- Chỉ số đếm thì cộng. Chỉ số tỉ lệ thì tính lại từ tử / mẫu của hai nhà máy. Luôn kèm số riêng từng nhà máy.
+**Chủ SP chốt 22/10:**
+- HQ là nút ảo của Sun, = gom **TMS (FAC01) + DJVN (DJVN1)**. **Bỏ** các mã `*_CLOUD`.
+- Tên gọi: **"toàn công ty" / "company-wide" / "전사"**.
+- **Luôn kèm số từng nhà máy.**
+- Chỉ số đếm thì cộng. Chỉ số tỉ lệ thì **tính lại từ tử / mẫu**, không lấy trung bình các tỉ lệ.
 - Truy vấn chạy riêng từng nhà máy (khác API, khác schema kho) rồi gộp.
-
-Cần chốt: tên gọi (ví dụ "toàn công ty", "Dongjin", "HQ", "본사"), và có tính các nhà máy khác trong `t_md_factory` không. Số dòng factory của từng backup có trong phụ lục A.
 
 ## 5. Kiểm ontology.yaml và tools.yaml theo lược đồ
 
@@ -167,26 +195,40 @@ Cần chốt: tên gọi (ví dụ "toàn công ty", "Dongjin", "HQ", "본사"),
 - 82 luật dùng làm bộ đối chiếu khi chạy bóng, rồi gỡ.
 - Dùng cho **mọi** chỉ số.
 
-## 7. Thứ tự làm (sau khi chủ SP duyệt)
+## 7. Thứ tự làm và ước lượng (chủ SP đã duyệt hướng 22/10)
 
-| Bước | Nội dung |
-|---|---|
-| P0 | `quet_luoc_do` xuất JSON + chạy trong job đêm. Viết test_luoc_do (mục 5), để ở trạng thái HONG có danh sách lỗi |
-| P1 | Tệp khai tay B (vai trò cạnh, tên loại vi/en/ko, chỉ số × cấp × nguồn, luật). `KG_TREE` sinh từ A + B. Thêm cờ `la_cuoi` (final_yn) cho process / trạm |
-| P2 | KG thêm cây theo thứ tự mục 3 (Ca → Thiết bị → Kho). Tầng 2 phân giải nút bằng KG |
-| P3 | Lượt quét 2 nguồn (kho + API, mọi cấp) |
-| P4 | Bộ tính thời gian ghép (neo ca = cây Ca) + bảng đối chiếu 82 luật |
-| P5 | Khung tầng 1 tham chiếu A + B. Sửa ontology / tools cho test_luoc_do xanh. **Chạy bóng L2b trên prod 1–2 ngày** |
-| P6 | L3a bật + eval A/B. Gỡ đường cũ theo lô, có ngày xoá |
+Ước lượng tính theo ngày làm việc của một luồng bộ não (S2), đã gồm vòng coder → tester → sửa → gộp. Một số bước có thể song song với S3.
 
-## 8. Câu hỏi cho chủ SP
+| Bước | Nội dung | Ước lượng | Xong khi |
+|---|---|---|---|
+| **P0** | `quet_luoc_do` xuất JSON (loại cấp, cạnh, nguồn fk / tên, số dòng) và chạy trong job đêm; lược đồ đổi thì job báo. Viết test_luoc_do (mục 5), đăng ký run_all ở trạng thái **HONG có danh sách lỗi**, kèm đột biến | 0,5–1 ngày | JSON sinh lại được; test_luoc_do liệt kê đúng các chỗ sai đã biết (mục 5.4) |
+| P1 | Tệp khai tay B (YAML: vai trò cạnh, tên loại vi/en/ko, chỉ số × cấp × nguồn, luật 2.4). `KG_TREE` sinh từ A + B. Cờ `la_cuoi` (final_yn), loại trạm máy / người / không, nút HQ ảo | 1–1,5 ngày | KG dựng lại ra cùng cây tổ chức như hiện nay, cộng plant, HQ, loại trạm |
+| P2 | Nạp 4 bảng mới (đã thêm vào CORE_TABLES, nạp đêm sau khi deploy). KG thêm cây Ca → Thiết bị → Kho. Tầng 2 phân giải nút bằng KG; phần tử mới trong ngày thì tra API danh mục (luật 6) | 2 ngày | Câu "các máy air leak", "ca 1", "bin X" phân giải được nút mà không dùng danh sách từ |
+| P3 | Lượt quét 2 nguồn (kho + API, mọi cấp, luôn nêu cả hai số và mức lệch) | 1,5 ngày | Lượt quét theo line / process / trạm / máy ra cả hai số; nút không máy nói rõ |
+| P4 | Bộ tính thời gian ghép (neo ca = cây Ca, trục ngày theo luật 4) + bảng đối chiếu 82 luật. **Gỡ G66 (B99 `dau_ca`)** | 2–2,5 ngày | Đối chiếu khớp 82 luật hoặc có danh sách lệch được chủ SP duyệt; dem_serial dùng bộ tính chung |
+| P5 | Khung tầng 1 tham chiếu A + B. Sửa ontology / tools cho test_luoc_do xanh. **Làm lại L3a lô 1–3 theo khung mới** (các nhánh cũ để nguyên, không gộp). Chạy bóng L2b trên prod 1–2 ngày | 2 ngày + 1–2 ngày bóng | test_luoc_do DAT; báo cáo bóng không có lệch nghiêm trọng |
+| P6 | L3a bật + eval A/B. Gỡ đường cũ theo lô, có ngày xoá | 2–3 ngày | Eval A/B không hồi quy; bảng gỡ cổng hết dòng mở |
 
-1. Định nghĩa HQ (mục 4): gom TMS + DJVN, bỏ `*_CLOUD`? Tên gọi?
-2. Trạm "người" nhận biết bằng dữ liệu nào? Đề xuất: trạm không có máy nhưng có lượt quét MANUAL.
-3. Duyệt bảng tên gọi loại cấp vi / en / ko (2.2).
-4. Hai nguồn lượt quét lệch nhau: nêu ở mọi mức lệch, hay chỉ khi vượt một ngưỡng?
-5. "Hôm nay" theo ngày sản xuất 06:00 → 06:00 cho mọi chỉ số?
-6. Thứ tự đưa cây vào KG (mục 3): Ca → Thiết bị → Kho, đúng ưu tiên chưa?
+**Tổng: khoảng 11–15 ngày làm việc** (đã gồm 1–2 ngày chạy bóng). Đây là ước lượng; sau mỗi bước sẽ cập nhật lại theo thực tế.
+
+**Các nhánh L3a lô 1–3 của S2** (VIỆC 50): để nguyên, **không gộp**. Ở P5 làm lại theo khung tham chiếu A + B.
+
+## 8. Quyết định của chủ SP (22/10)
+
+| # | Câu hỏi | Quyết định |
+|---|---|---|
+| 1 | HQ | Nút ảo gom TMS + DJVN, bỏ `*_CLOUD`. Tên "toàn công ty" / "company-wide" / "전사". Luôn kèm số từng nhà máy. Tỉ lệ tính lại từ tử / mẫu |
+| 2 | Trạm người | Không có máy + có lượt quét MANUAL. Không máy + không quét = "không có gì" |
+| 3 | Tên loại cấp | Đồng ý bảng 2.2 (plant = xưởng, part = bộ phận); chủ SP sửa sau nếu cần |
+| 4 | Lượt quét 2 nguồn | Luôn nêu cả hai số + mức lệch. Không phán đạt / không đạt khi chưa có ngưỡng |
+| 5 | Trục ngày | Ngày sản xuất 06:00 → 06:00 chỉ cho chỉ số sản xuất (sản lượng, lỗi, dừng máy, OEE, lượt quét). Kho / mua hàng theo ngày lịch. Câu trả lời ghi rõ trục ngày. **Nền đã có từ H59 (18/10)**, lẽ ra S1 phải đọc lại trước khi hỏi |
+| 6 | Thứ tự KG | Ca → Thiết bị → Kho |
+| a | Nạp bảng | DUYỆT nạp `t_md_work_form`, `t_md_detail_time`, `t_md_stock`, `t_md_zone` |
+| b | Phần tử mới trong ngày | Tra danh mục qua API MES; không có thì báo "chưa có trong danh mục tới tối qua" (luật 6) |
+| c | L3a lô 1–3 | Để nguyên, làm lại theo khung ở P5, không gộp |
+| d | B99 `dau_ca` (đã deploy 16eff9e) | Thay bằng mô hình thời gian ghép ở P4; đã ghi dòng G66 trong bảng gỡ cổng (`_data/bao_cao/B65-5-bang-go-cong.md`) |
+
+**Luật làm việc:** trước khi hỏi chủ SP, luôn đọc lại các quyết định đã chốt trong BACKLOG và `docs/kho-du-lieu-MES.md`.
 
 ---
 ## Phụ lục A — Lược đồ cây danh mục MES (sinh bằng `app.dw.quet_luoc_do`, KHÔNG viết tay)
