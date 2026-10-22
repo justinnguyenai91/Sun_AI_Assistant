@@ -1,18 +1,31 @@
 class MesAuthError(Exception):
     """MES rejected our credentials (401/601 unauthorized_invalid_token)."""
 
-    def __init__(self, endpoint: str, detail: str = "", status=None):
+    def __init__(self, endpoint: str, detail: str = "", status=None, cau_hinh=None):
         self.endpoint = endpoint
         # B62c: ma HTTP that (401/403/601) de app phan biet token het han voi khong du quyen
         self.status = status
+        # B93d: detail di vao log / chat_text / tin luu -> chi ma co cau truc (statusCode MES) hoac ma HTTP. Loi dung tu
+        # tra loi MES phai qua mes_gateway.loi_quyen (khong bao gio than tra loi tho).
         self.detail = detail or "unauthorized"
+        # B93d: phan loai loi cau hinh FeatureCode da tinh SAN o mes_gateway.loi_quyen (tu than MES, than khong giu lai);
+        # None = chua tinh -> la_loi_cau_hinh tinh tu detail nhu cu
+        self.cau_hinh = cau_hinh
         super().__init__(f"{endpoint}: {self.detail}")
+
+
+def la_ma_cau_hinh(s) -> bool:
+    """MOT luat nhan "thieu/sai FeatureCode" tren mot chuoi ma loi MES (dung cho detail va cho than MES o gateway)."""
+    d = str(s or "").lower()
+    return "feature_code" in d or "featurecode" in d
 
 
 def la_loi_cau_hinh(e) -> bool:
     """601 thieu/sai FeatureCode = loi CAU HINH cua Sun (khong phai token, khong phai quyen nguoi dung)."""
-    d = str(getattr(e, "detail", "") or "").lower()
-    return "feature_code" in d or "featurecode" in d
+    c = getattr(e, "cau_hinh", None)
+    if c is not None:
+        return bool(c)
+    return la_ma_cau_hinh(getattr(e, "detail", "") or "")
 
 
 def la_loi_token(e) -> bool:
