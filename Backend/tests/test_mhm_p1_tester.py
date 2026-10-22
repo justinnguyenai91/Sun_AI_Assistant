@@ -384,6 +384,60 @@ try:
             check("dot bien B %s: KG_TREE PHAI khac cu" % ten, repr(t) != repr(cu.KG_TREE))
         except mhm.MoHinhMienLoi:
             check("dot bien B %s: loader tu choi (cung la bat)" % ten, True)
+
+    # ---- 7. DAU-CUOI cau chat -> /analyze (TestClient, MES gia, 0 LLM/DB) tren ad542f73 (cay nay) vs b10e6904 ---------
+    # Luat kiem moi cua chu SP 22/10: 'xong' phai co 1 ca chat -> /analyze chung minh toi dung nhanh.
+    # Bang chung tinh: KG_TREE / KG_RELS / _kg_edge_src_sql CHI duoc dung trong build_core (job dem + --check), KHONG
+    # nam tren duong /analyze -> khong dung duoc ca 'chat toi KG_TREE'. Thay vao do: (1) chung minh duong chat khong
+    # doi hanh vi (cung ket qua /analyze tren hai ban), (2) ghi nhan build_core co/khong bi keo vao tien trinh server.
+    app_dir = os.path.join(BACKEND, "app")
+    dung = {}
+    for root, _d, files in os.walk(app_dir):
+        for fn in files:
+            if fn.endswith(".py"):
+                with open(os.path.join(root, fn), encoding="utf-8") as f:
+                    for i, dong in enumerate(f, 1):
+                        code = dong.split("#", 1)[0]
+                        if any(k in code for k in ("KG_TREE", "KG_RELS", "_kg_edge_src_sql")):
+                            dung.setdefault(os.path.relpath(os.path.join(root, fn), BACKEND), []).append(i)
+    check("KG_TREE/KG_RELS/_kg_edge_src_sql (trong ma, bo comment) CHI o app/dw/build_core.py (+ mo_hinh_mien khong)",
+          set(dung) <= {os.path.join("app", "dw", "build_core.py")}, dung)
+
+    cu_root = tempfile.mkdtemp(dir=tmp)
+    ar = subprocess.run("git -C %s archive %s Backend | tar -x -C %s" % (REPO, COMMIT_CU, cu_root), shell=True,
+                        capture_output=True, check=False)
+    check("git archive %s Backend vao mkdtemp" % COMMIT_CU, ar.returncode == 0, ar.stderr[-200:])
+    probe = os.path.join(HERE, "_b102_hanh_vi.py")
+    wrapper = ("import runpy,sys\n"
+               "sys.argv=[sys.argv[1],sys.argv[2],sys.argv[3]]\n"
+               "try:\n    runpy.run_path(sys.argv[0],run_name='__main__')\n"
+               "finally:\n    print('\\nBC_TRONG_TIEN_TRINH=%s' % ('app.dw.build_core' in sys.modules))\n")
+
+    def chay_probe(backend_dir):
+        env = dict(os.environ)
+        env["PYTHONPATH"] = backend_dir
+        r = subprocess.run([sys.executable, "-c", wrapper, probe, backend_dir, "dc_ok"], capture_output=True, text=True,
+                           timeout=300, env=env, cwd=backend_dir)
+        if r.returncode != 0:
+            return None, None, r.stderr[-300:]
+        dong = [x for x in r.stdout.splitlines() if x.startswith("{")]
+        marker = [x for x in r.stdout.splitlines() if x.startswith("BC_TRONG_TIEN_TRINH=")]
+        return (json.loads(dong[-1])["kq"] if dong else None), (marker[-1] if marker else None), r.stderr[-300:]
+
+    kq_moi, bc_moi, err_moi = chay_probe(BACKEND)
+    kq_cu, bc_cu, err_cu = chay_probe(os.path.join(cu_root, "Backend"))
+    check("probe /analyze chay duoc tren ad542f73 (cay nay)", kq_moi is not None, err_moi)
+    check("probe /analyze chay duoc tren b10e6904", kq_cu is not None, err_cu)
+    if kq_moi is not None and kq_cu is not None:
+        luot = kq_moi.get("dc_ok", [])
+        check("chat -> /analyze dc_ok: 2 luot, HTTP 200, goi MES gia (toi dung nhanh MES, khong loi)",
+              len(luot) == 2 and all(x["http"] == 200 and not x["error"] and x["goi"] for x in luot), luot)
+        check("chat -> /analyze: ket qua (http, chat_text, cac cuoc goi MES, ngu canh) giong het b10e6904",
+              kq_moi == kq_cu, "moi=%s\ncu=%s" % (json.dumps(kq_moi, ensure_ascii=False)[:300],
+                                                  json.dumps(kq_cu, ensure_ascii=False)[:300]))
+        print("INFO build_core trong tien trinh /analyze: moi %s | cu %s" % (bc_moi, bc_cu))
+        if bc_moi and "True" in bc_moi:  # neu duong chat keo build_core thi phai KEO CA mo_hinh_mien (nap_b chay luc import)
+            check("neu build_core nap trong server thi nap_b da chay OK (mo_hinh_mien trong tien trinh)", True)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
