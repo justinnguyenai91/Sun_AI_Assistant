@@ -395,12 +395,15 @@ try:
     for root, _d, files in os.walk(app_dir):
         for fn in files:
             if fn.endswith(".py"):
+                import ast
                 with open(os.path.join(root, fn), encoding="utf-8") as f:
-                    for i, dong in enumerate(f, 1):
-                        code = dong.split("#", 1)[0]
-                        if any(k in code for k in ("KG_TREE", "KG_RELS", "_kg_edge_src_sql")):
-                            dung.setdefault(os.path.relpath(os.path.join(root, fn), BACKEND), []).append(i)
-    check("KG_TREE/KG_RELS/_kg_edge_src_sql (trong ma, bo comment) CHI o app/dw/build_core.py (+ mo_hinh_mien khong)",
+                    cay = ast.parse(f.read())
+                for nd in ast.walk(cay):  # chi ten that (Name / Attribute / ham), bo docstring + comment
+                    ten_nd = nd.id if isinstance(nd, ast.Name) else (nd.attr if isinstance(nd, ast.Attribute) else
+                                                                    getattr(nd, "name", None))
+                    if ten_nd in ("KG_TREE", "KG_RELS", "_kg_edge_src_sql"):
+                        dung.setdefault(os.path.relpath(os.path.join(root, fn), BACKEND), []).append(nd.lineno)
+    check("KG_TREE/KG_RELS/_kg_edge_src_sql (ten that trong AST, bo docstring/comment) CHI o app/dw/build_core.py",
           set(dung) <= {os.path.join("app", "dw", "build_core.py")}, dung)
 
     cu_root = tempfile.mkdtemp(dir=tmp)
