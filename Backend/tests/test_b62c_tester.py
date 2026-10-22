@@ -208,10 +208,12 @@ def _chay_chinh():
         for nhan, st, mong in (("chuoi '401'", "401", ["no_permission:token_het_han"]), ("0", 0, ["no_permission"]),
                                ("403 int", 403, ["no_permission"]), ("600", 600, ["no_permission"]),
                                ("601 int", 601, ["no_permission:token_het_han"])):
-            _ms = [mes_api_adapter, oee_service, wh_service, supply_service]
+            # B93d: loi quyen nay dung o MOT cho (mes_gateway.loi_quyen, ten MesAuthError cua mes_gateway, them kw
+            # cau_hinh) -> moc phai thay ca o mes_gateway va nhan **kw; giu 4 adapter cho duong cu (vd supply token check).
+            _ms = [mes_gateway, mes_api_adapter, oee_service, wh_service, supply_service]
             _cu = [m.MesAuthError for m in _ms]
             for m in _ms:
-                m.MesAuthError = (lambda s: (lambda ep, d="", status=None: errors.MesAuthError(ep, d, s)))(st)
+                m.MesAuthError = (lambda s: (lambda ep, d="", status=None, **kw: errors.MesAuthError(ep, d, s, **kw)))(st)
             try:
                 b = _hoi(TOK_OK, 401)
             finally:
