@@ -4015,14 +4015,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B10s2b2a: ky hoi chua dong trong kho / lich kho khong doc duoc / SQL vuot thang dong -> khong doc kho,
             # ve duong cu nhu hoi_sau (luat "ky mo di MES API, khong ghep kho voi API") + mot cau ghi chu.
             logger.info("[TraKho] ve duong cu: %s", e.ly_do)
-            return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale), nguon="tra_kho_ve_duong_cu")
+            return await _tra_loi_bang_cu(e.cau(locale), nguon="tra_kho_ve_duong_cu")
         except TraKhoTraLoi as e:
             # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
             # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
             logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
-            msg = ktl.chon_cap(e.vi, e.en, locale)
+            msg = e.cau(locale)
             # B65-2: ghi chu tra kho do ma dung (ky, gioi han dong...) -> so trong do co nguon
-            kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
+            kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "tra_kho"}}

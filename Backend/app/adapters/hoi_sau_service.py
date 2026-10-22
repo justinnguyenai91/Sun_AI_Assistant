@@ -87,15 +87,6 @@ def _vi(plan: Dict[str, Any]) -> str:
     return str(plan.get("locale") or "vi")
 
 
-def _ghi(ma: str, **kw: Any) -> None:
-    """Ghi chu ba ngon ngu tu catalog; gia tri tham so la ham(lg) thi tinh theo tung ngon ngu."""
-    def tp(lg: str) -> Dict[str, Any]:
-        return {k: (v(lg) if callable(v) else v) for k, v in kw.items()}
-
-    data_notes.mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")),
-                         ktl.cau(ma, "ko", **tp("ko")))
-
-
 # ----------------------------------------------------------------------------- ky (H7=a)
 def cat_ky(d0: date, d1: date, snap: Optional[date]) -> Dict[str, Any]:
     """{'tu_choi': 'khong_ro_ban_sao' | 'sau_ban_sao'} hoac {'d1': ngay cuoi da cat, 'cat': bool}. Thuan de test."""
@@ -281,18 +272,18 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     d1_that = st.get("d1") or d1
     rows = phang_hoa(got, vi)
-    _ghi("hs_nguon", snap=_ddmm(snap), code=code, d0=_dd(d0), d1=_dd(d1_that))
+    data_notes.ghi_cau("hs_nguon", snap=_ddmm(snap), code=code, d0=_dd(d0), d1=_dd(d1_that))
     if st.get("cat"):
-        _ghi("hs_cat_ky", d1=_dd(d1), snap=_dd(snap), that=_dd(d1_that))
+        data_notes.ghi_cau("hs_cat_ky", d1=_dd(d1), snap=_dd(snap), that=_dd(d1_that))
     if chi_so == "loi":
-        _ghi("hs_hai_bang")
+        data_notes.ghi_cau("hs_hai_bang")
     trong = [(SECTION_LOI_SP, "hs_ten_loi")] if chi_so == "loi" else [(SECTION_DUNG, "hs_ten_dung")]
     if chi_so == "loi":
         trong.append((SECTION_LINH_KIEN, "hs_ten_linh_kien"))
     for sec, ma_ten in trong:
         if not any(r.get("section") == sec for r in rows):
             # Bang rong noi ro, khong in "0" (0 dong != 0 su kien da kiem)
-            _ghi("hs_khong_nghi_pham", ten=lambda lg: ktl.cau(ma_ten, lg), line=line)
+            data_notes.ghi_cau("hs_khong_nghi_pham", ten=lambda lg: ktl.cau(ma_ten, lg), line=line)
     for g in (got.get("ghi_chu") or [])[1:]:
         # ghi_chu[0] la ghi chu ky thuat ve khoa line (luon co); cac muc sau (loc model, walk bi cat, model khong
         # co nut song) thay doi cach doc bang -> hien

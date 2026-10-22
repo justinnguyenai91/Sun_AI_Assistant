@@ -1195,6 +1195,72 @@ _CAU: Dict[str, tuple] = {
     "hs_ten_loi": ("lỗi sản phẩm", "product defect", "제품 불량"),
     "hs_ten_dung": ("dừng máy", "downtime", "설비 정지"),
     "hs_ten_linh_kien": ("linh kiện", "part", "부품"),
+    "tk_co_tat": ("Tra cứu kho tự do đang tắt.", "Free-form warehouse lookup is turned off.", "자유 형식 창고 조회가 꺼져 있습니다."),
+    "tk_ky_khong_ro": ("Chưa xác định được kỳ đã đóng sổ trong kho %(code)s nên không tra kho cho kỳ %(d0)s–%(d1)s.",
+                       "The closed periods of the %(code)s warehouse are unknown, so the warehouse was not used for %(d0)s–%(d1)s.",
+                       "창고 %(code)s의 마감된 기간을 알 수 없어 %(d0)s–%(d1)s 기간은 창고를 조회하지 않았습니다."),
+    "tk_tach_ky": (" Muốn số phần đã đóng sổ từ kho thì bạn hỏi tách: tới hết tháng %(hm)s/%(hy)s, và phần sau hỏi riêng.",
+                   " For the closed part from the warehouse, ask separately: up to the end of %(hm)s/%(hy)s, then the rest on its own.",
+                   " 마감된 부분의 수치를 창고에서 보려면 %(hm)s/%(hy)s월 말까지와 그 이후를 나누어 질문해 주세요."),
+    "tk_ky_mo": ("Kỳ %(d0)s–%(d1)s chưa đóng sổ trong kho %(code)s (kho mới có số tới hết tháng %(hm)s/%(hy)s) nên không tra kho; số kỳ "
+                 "đang chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...).%(tach)s",
+                 "The period %(d0)s–%(d1)s is not closed in the %(code)s warehouse (closed through %(hm)s/%(hy)s), so the warehouse was "
+                 "not used; open-period figures come straight from the MES — ask for a specific metric (output, defects, downtime, "
+                 "stock...).%(tach)s",
+                 "기간 %(d0)s–%(d1)s은(는) 창고 %(code)s에서 아직 마감되지 않아(%(hm)s/%(hy)s월까지만 있음) 창고를 조회하지 않았습니다. "
+                 "진행 중인 기간의 수치는 MES에서 직접 가져옵니다 — 구체적인 지표(생산량, 불량, 설비 정지, 재고...)로 질문해 주세요.%(tach)s"),
+    "tk_sql_vuot_ky": ("Câu hỏi chạm tới kỳ chưa đóng sổ trong kho %(code)s (kho mới có số tới hết tháng %(hm)s/%(hy)s) nên không tra "
+                       "kho; số kỳ đang chạy lấy trực tiếp từ MES.",
+                       "The question reaches a period not yet closed in the %(code)s warehouse (closed through %(hm)s/%(hy)s), so the "
+                       "warehouse was not used; open-period figures come straight from the MES.",
+                       "질문이 창고 %(code)s에서 아직 마감되지 않은 기간(%(hm)s/%(hy)s월까지만 있음)에 해당하여 창고를 조회하지 않았습니다. "
+                       "진행 중인 기간의 수치는 MES에서 직접 가져옵니다."),
+    "tk_ky_lech": ("Mình hiểu kỳ bạn hỏi là từ %(d0)s đến %(d1)s nhưng chưa viết được truy vấn kho khớp đúng kỳ này nên chưa trả số. "
+                   "Bạn ghi rõ lại kỳ (từ ngày … đến ngày …, hoặc tháng …) giúp mình.",
+                   "I understood the period as %(d0)s to %(d1)s but could not write a warehouse query matching exactly that period, so "
+                   "no figures are shown. Please restate the period (from … to …, or a month).",
+                   "질문하신 기간을 %(d0)s부터 %(d1)s까지로 이해했지만 정확히 그 기간에 맞는 창고 쿼리를 작성하지 못해 수치를 표시하지 "
+                   "않았습니다. 기간(○일부터 ○일까지, 또는 ○월)을 다시 명확히 알려 주세요."),
+    "tk_khong_ra_so": ("Chưa tra được kho cho câu này (không viết được truy vấn hợp lệ hoặc kho không đọc được). Bạn thử hỏi rõ hơn: số "
+                       "liệu gì, kỳ nào.",
+                       "Could not look this up in the warehouse (no valid query, or the warehouse could not be read). Please ask more "
+                       "precisely: which figure, which period.",
+                       "이 질문은 창고에서 조회하지 못했습니다 (유효한 쿼리를 만들 수 없거나 창고를 읽을 수 없음). 어떤 수치인지, 어느 "
+                       "기간인지 더 구체적으로 질문해 주세요."),
+    "tk_dong_sai_dang": ("Kết quả kho có dạng không đọc được nên không hiển thị (không đoán số).",
+                         "The warehouse result had an unreadable shape, so nothing is shown (no guessing).",
+                         "창고 결과의 형식을 읽을 수 없어 표시하지 않습니다 (수치를 추측하지 않음)."),
+    "tk_0_dong": ("Kho %(code)s (%(nm)s) không có dòng nào khớp câu hỏi. Bản sao kho có thể lệch MES nếu dữ liệu được sửa sau ngày chụp.",
+                  "The %(code)s warehouse (%(nm)s) has no rows matching the question. The warehouse copy may differ from the MES if data "
+                  "was edited later.",
+                  "창고 %(code)s(%(nm)s)에 질문과 일치하는 행이 없습니다. 촬영일 이후 데이터가 수정되면 창고 사본이 MES와 다를 수 있습니다."),
+    "tk_nguon": ("Nguồn: kho bản sao MES %(code)s (%(nm)s); truy vấn do Sun viết từ câu hỏi, mọi số lấy nguyên từ kho. Có thể lệch MES nếu "
+                 "dữ liệu được sửa sau ngày chụp.",
+                 "Source: MES warehouse copy %(code)s (%(nm)s); the query was written by Sun from the question and every figure comes "
+                 "straight from the warehouse. May differ from the MES if data was edited later.",
+                 "출처: MES 창고 사본 %(code)s(%(nm)s). 쿼리는 Sun이 질문으로부터 작성했으며 모든 수치는 창고에서 그대로 가져왔습니다. "
+                 "촬영일 이후 데이터가 수정되면 MES와 다를 수 있습니다."),
+    "tk_bi_cat": ("Kết quả có thể bị cắt ở %(n)d dòng đầu.", "The result may be truncated to the first %(n)d rows.",
+                  "결과가 처음 %(n)d행까지만 표시될 수 있습니다."),
+    "tk_cach_tinh": ("Cách tính: %(gt)s", "Method: %(gt)s", "계산 방법: %(gt)s"),
+    "tk_theo_thang": ("Số tồn kho theo tháng (cả tháng), không tách theo ngày: kỳ %(d0)s–%(d1)s không trọn tháng.",
+                      "Stock figures are per whole month, not per day: the period %(d0)s–%(d1)s is not whole months.",
+                      "재고 수치는 일별이 아닌 월 전체 기준입니다: 기간 %(d0)s–%(d1)s은(는) 월 전체가 아닙니다."),
+    "tk_thieu_ky": ("Bạn muốn tra kho cho kỳ nào? Ghi rõ tháng hoặc khoảng ngày đã đóng sổ, ví dụ *tháng 8/2026*.",
+                    "Which period should I look up in the warehouse? Name a closed month or date range, e.g. *August 2026*.",
+                    "창고에서 어느 기간을 조회할까요? 마감된 월 또는 날짜 범위를 알려 주세요. 예: *2026년 8월*"),
+    "tk_routing_test": ("Tra cứu kho chỉ chạy trên bản sao MES production (TMS / DJVN), không chạy cho %(nm)s.",
+                        "Warehouse lookup only runs on the MES production copy (TMS / DJVN), not %(nm)s.",
+                        "창고 조회는 MES production 사본(TMS / DJVN)에서만 실행되며 %(nm)s에서는 실행되지 않습니다."),
+    "tk_kho_tat": ("Tra cứu kho cần kho dữ liệu, kho đang tắt.",
+                   "Warehouse lookup needs the data warehouse, which is turned off.",
+                   "창고 조회에는 데이터 웨어하우스가 필요하지만 현재 꺼져 있습니다."),
+    "tk_khong_token": ("Tra cứu kho cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
+                       "Warehouse lookup needs the asker's MES token to confirm access.",
+                       "창고 조회에는 데이터 열람 권한을 확인하기 위해 질문자의 MES 토큰이 필요합니다."),
+    "tk_token_tu_choi": ("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho.",
+                         "The MES did not confirm this token's access, so the warehouse was not read.",
+                         "MES가 이 토큰의 열람 권한을 확인하지 않아 창고를 읽지 않았습니다."),
 }
 
 
@@ -1431,7 +1497,10 @@ class CauLoi(Exception):
 
     @classmethod
     def tu_ma(cls, ma: str, ly_do: str = "", **tham_so: Any) -> "CauLoi":
-        return cls(cau(ma, "vi", **tham_so), cau(ma, "en", **tham_so), ly_do, cau(ma, "ko", **tham_so))
+        def tp(lg: str) -> Dict[str, Any]:  # gia tri la ham(lg) -> tinh theo tung ngon ngu
+            return {k: (v(lg) if callable(v) else v) for k, v in tham_so.items()}
+
+        return cls(cau(ma, "vi", **tp("vi")), cau(ma, "en", **tp("en")), ly_do, cau(ma, "ko", **tp("ko")))
 
     def cau(self, locale: Any) -> str:
         if ngon_ngu(locale) == 2 and self.ko:

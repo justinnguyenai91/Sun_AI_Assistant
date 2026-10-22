@@ -461,7 +461,83 @@ def p_hoi_sau():
         dw_reader.hoi_sau = hoi_f
 
 
-MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau}
+# ------------------------------------------------------------------ tra_kho_service
+def p_tra_kho():
+    import asyncio
+    from datetime import date, datetime
+    from app.adapters import tra_kho_service as tk, dw_reader, data_notes as dn, tra_kho_llm
+    from app.adapters.supply_service import get_supply_service
+    from app.dw import gio_vn
+    svc = get_supply_service()
+    luu = (dw_reader.enabled, dw_reader.snapshot_date, tra_kho_llm.sinh_va_chay, type(svc)._token_ok, gio_vn.bay_gio,
+           os.environ.get("TRA_KHO_CHAT"))
+
+    def plan(loc="vi", **flt):
+        f = {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"}
+        f.update(flt)
+        f = {k: v for k, v in f.items() if v is not None}
+        return {"filters": f, "locale": loc, "auth": {"mes_token": "tok"}, "raw_query": "ton kho thang 8"}
+
+    def ket(e):
+        return {nh: _chon(e, loc) for nh, _v, loc in NGON} | {"ly_do": e.ly_do}
+    ok_r = {"ok": True, "cot": ["a", "b"], "dong": [[1, 2], [3, 4]], "giai_thich": "tong theo thang"}
+    ca = {"co_tat": (plan(), {"bat": False}),
+          "thieu_ky": (plan(**{"from": None}), {}),
+          "routing_test": (plan(factoryCode="TESTX"), {}),
+          "kho_tat": (plan(), {"enabled": False}),
+          "khong_token": ({**plan(), "auth": {}}, {}),
+          "token_tu_choi": (plan(), {"ok": None}),
+          "token_chua": (plan(), {"ok": False}),
+          "ky_khong_ro": (plan(), {"snap": None}),
+          "ky_mo_tach": (plan(**{"from": "2026-08-01", "to": "2026-10-20"}), {}),
+          "ky_mo_khong_tach": (plan(**{"from": "2026-10-01", "to": "2026-10-20"}), {}),
+          "sql_vuot_ky": (plan(), {"r": {"ok": False, "vuot_ky": True}}),
+          "ky_lech": (plan(), {"r": {"ok": False, "ky_lech": True}}),
+          "hoi_lai": (plan(), {"r": {"ok": False, "hoi_lai": "Ban muon xem chi so nao?"}}),
+          "hoi_lai_so": (plan(), {"r": {"ok": False, "hoi_lai": "Ban muon xem 2 chi so nao?"}}),
+          "khong_ra_so": (plan(), {"r": {"ok": False, "ly_do": "x"}}),
+          "dong_sai_dang": (plan(), {"r": {"ok": True, "cot": "x", "dong": []}}),
+          "0_dong": (plan(), {"r": {"ok": True, "cot": ["a"], "dong": []}}),
+          "ok": (plan(), {"r": ok_r}),
+          "ok_cat": (plan(), {"r": {**ok_r, "co_the_bi_cat": True, "theo_thang": True}}),
+          "ok_gt_so": (plan(), {"r": {**ok_r, "giai_thich": "tong 12"}})}
+    try:
+        for ten, (pl, c) in ca.items():
+            def run(pl=pl, c=c):
+                os.environ["TRA_KHO_CHAT"] = "1" if c.get("bat", True) else "0"
+                dw_reader.enabled = lambda: c.get("enabled", True)
+
+                async def tok(self, f, t, m):
+                    return c.get("ok", True)
+
+                async def snap(code):
+                    return c["snap"] if "snap" in c else date(2026, 10, 10)
+
+                async def sinh(*a, **k):
+                    return c.get("r", ok_r)
+                type(svc)._token_ok = tok
+                dw_reader.snapshot_date = snap
+                tra_kho_llm.sinh_va_chay = sinh
+                gio_vn.bay_gio = lambda now=None: datetime(2026, 10, 20, 9, 0, tzinfo=gio_vn.VN)
+                dn.begin()
+                try:
+                    rows = asyncio.run(tk.chay(pl))
+                except Exception as e:  # noqa: BLE001
+                    if not hasattr(e, "ly_do"):
+                        return "EXC:" + type(e).__name__
+                    return ket(e)
+                KQ["tk_ghichu_%s" % ten] = {nh: dn.warnings(_v, False, lang=loc) for nh, _v, loc in NGON}
+                return {"rows": rows}
+            ghi("tk_chay_%s" % ten, run)
+    finally:
+        dw_reader.enabled, dw_reader.snapshot_date, tra_kho_llm.sinh_va_chay, type(svc)._token_ok, gio_vn.bay_gio = luu[:5]
+        if luu[5] is None:
+            os.environ.pop("TRA_KHO_CHAT", None)
+        else:
+            os.environ["TRA_KHO_CHAT"] = luu[5]
+
+
+MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau, "tra_kho": p_tra_kho}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

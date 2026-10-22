@@ -73,6 +73,15 @@ def mark_note(vi: str, en: str, ko: Optional[str] = None, dau: bool = False,
             st.setdefault("gop", {}).setdefault((vi, en), gop)
 
 
+def ghi_cau(ma: str, **tham_so: Any) -> None:
+    """mark_note ba ngon ngu cho cau trong catalog khung_tra_loi (vi, en, ko). Gia tri tham so la ham(lg) thi duoc tinh
+    theo tung ngon ngu (vd ten loai nghi pham); con lai dung nguyen."""
+    def tp(lg: str) -> Dict[str, Any]:
+        return {k: (v(lg) if callable(v) else v) for k, v in tham_so.items()}
+
+    mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")), ktl.cau(ma, "ko", **tp("ko")))
+
+
 # Ly do bang bi cat (B10f vong 3). Mac dinh "cap" = cham tran MES_MAX_PAGES nhu truoc.
 REASON_CAP = "cap"
 REASON_ERROR = "error"            # MES loi giua chung (trang sau tra ma khac 200)
