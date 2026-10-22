@@ -112,7 +112,8 @@ def _doc_line_tin_cay() -> Dict[str, frozenset]:
                 out[fac.strip().upper()] = frozenset(
                     x.strip().upper() for x in lines if isinstance(x, str) and x.strip())
         except Exception as e:
-            logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio", e)
+            logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio",
+                           type(e).__name__)
             out = {}
         _LINE_TIN_CAY = out
     return _LINE_TIN_CAY
@@ -381,11 +382,7 @@ class OeeService:
             q = {**params, "page": page, "size": PAGE_SIZE}
             resp = await mes_gateway.request("GET", url, params=q, headers=headers, timeout=120)
             if resp.status_code in (401, 403, 601):
-                try:
-                    detail = (resp.json() or {}).get("statusCode") or resp.text[:120]
-                except Exception:
-                    detail = resp.text[:120]
-                raise MesAuthError(path, str(detail), status=resp.status_code)
+                raise mes_gateway.loi_quyen(resp, path)  # B93d: khong mang than MES vao thong diep loi
             if not 200 <= resp.status_code < 300:
                 # B93b: MES/may B tra 404/5xx/599 -> HTTPStatusError co ma + URL (bo query) -> app.py tra cau B93
                 # "MES chua tra duoc du lieu (loi N)" (truoc day 5xx thanh ConnectError -> cau "khong ket noi duoc",
@@ -453,7 +450,7 @@ class OeeService:
                 page += 1
                 continue
             if b == "tran":
-                logger.warning(f"[OEE] {path}: page cap {max_pages} hit, result truncated")
+                logger.warning("[OEE] %s: page cap %d hit, result truncated", path, max_pages)
                 truncated = max_pages
                 reason = data_notes.REASON_CAP
                 data_notes.mark_truncated(path, max_pages, tp)

@@ -369,9 +369,10 @@ try:
     r1 = httpx.get(U + "/api/rest/v1/a/..;/st500?factoryPks=FAC01-6", timeout=10)
     r2 = httpx.post(U + "/api/rest/v1/production/save", content=b"{}", timeout=10)
     r3 = httpx.get(U + "/pools/default", timeout=10)
-    check("T6.4 bat: ..; / POST ghi / ngoai /api/ -> 599, 0 lan upstream, 0 file moi ngoai missing.log",
+    # B104: request bi chan ghi vao chan.log (log, khong phai ban ghi) -> loai khoi "file moi" nhu missing.log
+    check("T6.4 bat: ..; / POST ghi / ngoai /api/ -> 599, 0 lan upstream, 0 file moi ngoai missing.log / chan.log",
           (r1.status_code, r2.status_code, r3.status_code) == (599, 599, 599) and len(seen) == n0
-          and [f for f in files() if f not in f0 and f != "missing.log"] == [])
+          and [f for f in files() if f not in f0 and f not in ("missing.log", "chan.log")] == [])
     # tran van tinh cho phan hoi khong luu (khong goi MES vo han khi MES tra loi)
     mr.GHI_TOI_DA = 2
     mr._DA_GHI["n"] = 0

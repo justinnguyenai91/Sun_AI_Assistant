@@ -30,6 +30,7 @@ from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua lu
 from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
 from app.adapters.mes_api_adapter import ApiDataAdapter
+from app.adapters import mes_gateway
 from app.planner.context_manager import context_manager
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner.metrics_insights import insights_generator
@@ -40,6 +41,9 @@ from app.planner.metrics_insights import insights_generator
 from app.intent.intent_pipeline import intent_parser
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+# B93d: httpx ghi moi request o muc INFO kem NGUYEN URL (base URL MES co the mang ?access_token=, query mang tham so)
+# -> nam ngoai log_an_toan. Log MES da co dong rieng qua mes_gateway.log_an_toan; httpx chi con canh bao tro len.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
@@ -3496,7 +3500,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ep = next((k for k in _ENDPOINT_LABELS if _path.endswith(k)), "")
             _loc = str(locale or "vi").lower()[:2]
             _nhan = _endpoint_label(_ep, _loc) if _ep else ""
-            if _loc == "vi":
+            # B93c: MES tra 200 nhung than khong doc duoc -> cau rieng (khong "loi 200", khong "chua co du lieu")
+            _hong = isinstance(e, mes_gateway.MesKhongDocDuoc)
+            if _hong:
+                _ma = None
+                if _loc == "vi":
+                    msg = "MES đã trả lời nhưng dữ liệu%s không đọc được, bạn thử lại sau ít phút." % (
+                        (" " + _nhan) if _nhan else "")
+                elif _loc == "ko":
+                    msg = "MES가 응답했지만 %s데이터를 읽을 수 없습니다. 잠시 후 다시 시도해 주세요." % (
+                        (_nhan + " ") if _nhan else "")
+                else:
+                    msg = "The MES responded but the%s data could not be read; please try again in a few minutes." % (
+                        (" " + _nhan) if _nhan else "")
+            elif _loc == "vi":
                 msg = "MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút." % (
                     (" " + _nhan) if _nhan else "", (" (lỗi %d)" % _ma) if _ma else "")
             elif _loc == "ko":
@@ -3505,12 +3522,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             else:
                 msg = "The MES did not return the%s data%s; please try again in a few minutes." % (
                     (" " + _nhan) if _nhan else "", " (error %d)" % _ma if _ma else "")
-            logger.warning("MES tra loi HTTP %s tai %s", _ma if _ma else "?",
+            logger.warning("MES tra loi HTTP %s tai %s", "du lieu khong doc duoc" if _hong else (_ma if _ma else "?"),
                            _scrub_log_text(_ep or _path or "?", request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": "mes_http_error", **({"mes_status": _ma} if _ma else {})}
+                    "error": "mes_du_lieu_hong" if _hong else "mes_http_error", **({"mes_status": _ma} if _ma else {})}
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.

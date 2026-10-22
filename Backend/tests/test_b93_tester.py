@@ -9,6 +9,7 @@ Phan B (subprocess, cay hien tai + 02cfdfa giai nen vao mkdtemp): /analyze that 
 (monkeypatch mes_gateway.request) tren 7 duong planner (nhap kho, IQC, bao tri, hang ve, ton, OEE, san luong) x ma
 HTTP / quyen / 200 / loi khong phai httpx x vi/en/ko x token nguoi dung/dich vu. So voi 02cfdfa: nhanh quyen, 200,
 KeyError/ValueError phai Y HET; nhanh ma HTTP: hoac 200 + cau than thien, hoac y het 02cfdfa (khong lam xau di).
+MES 200 + than HTML (jsonhong, tu BAI 46 / B93c): 200 + mes_du_lieu_hong + cau "khong doc duoc"; 02cfdfa chi tai hien.
 Phan C: dot bien trong mkdtemp (ban sao Backend) -> bo kiem phai bat.
 
 0 Groq, 0 MES, 0 DB. Chay tu Backend: ../.venv/bin/python tests/test_b93_tester.py
@@ -50,7 +51,9 @@ MODES = [("h%d" % m, "http", m) for m in MA_HTTP] + [
     ("q401", "quyen", (401, "unauthorized_invalid_token")), ("q403", "quyen", (403, "forbidden")),
     ("q601", "quyen", (601, "unauthorized_missing_feature_code")),
     ("ok", "ok", None), ("keyerr", "exc", "KeyError"), ("valerr", "exc", "ValueError"),
-    ("jsonhong", "rac", None)]
+    ("jsonhong", "rac", None),
+    # S1T 22/10 (BAI 47 G2 / B102): loi MES nem ra TRUOC khi planner chot ke hoach (decision phase) -> khong luu gi
+    ("truocchot", "truoc", 599)]
 
 
 def tat_ca_ca():
@@ -58,7 +61,7 @@ def tat_ca_ca():
     for dg, qs in Q.items():
         for loc in qs:
             for mten, kieu, gt in MODES:
-                if loc != "vi" and kieu not in ("http", "quyen"):
+                if loc != "vi" and kieu not in ("http", "quyen", "truoc"):
                     continue
                 for tok in (True, False):
                     out.append(("%s_%s_%s_%s" % (dg, loc, mten, "u" if tok else "s"), dg, loc, kieu, gt, tok))
@@ -126,9 +129,22 @@ def probe(backend, chon):
 
     mes_gateway.request = _req
 
+    # S1T 22/10 (B102): kieu "truoc" = MES loi ngay o decision phase (truoc khi chot ke hoach)
+    from app.planner import planner as _pl
+    _goc_dec = _pl.Planner._decision_phase
+
+    def _dec(self, sp):
+        if MODE[0][0] == "truoc":
+            _rq = httpx.Request("GET", "http://%s/truoc-chot" % HOST)
+            raise httpx.HTTPStatusError("b93t truoc chot", request=_rq,
+                                        response=httpx.Response(MODE[0][1], request=_rq))
+        return _goc_dec(self, sp)
+
+    _pl.Planner._decision_phase = _dec
+
     class _Ctx:
         def __init__(self):
-            self.luu, self.ctx_upd = [], []
+            self.luu, self.ctx_upd, self.ctx_luu = [], [], None
 
         async def get_or_create_conversation(self, **kw):
             return None
@@ -145,8 +161,23 @@ def probe(backend, chon):
         async def merge_context_with_request(self, s, r):
             return r
 
-        async def extract_and_save_context(self, *a, **kw):
-            self.ctx_upd.append("extract")
+        async def extract_and_save_context(self, sid, sp, ep, *a, **kw):
+            # S1T 22/10 (B102): ghi them co chua_co_so + ngu canh THAT ma ContextManager rut tu ke hoach (ky, nha may,
+            # chu de) de kiem luot loi sau khi chot luu dung ngu canh; duong thanh cong van la "extract" nhu cu.
+            self.ctx_upd.append("extract+chua_co_so" if kw.get("chua_co_so") else "extract")
+            cap = {}
+            try:
+                from app.planner import context_manager as _cm
+
+                class _Cap(_cm.ContextManager):
+                    async def update_context(self2, s2, u):
+                        cap.update(dict(u or {}))
+                        return True
+                await _cm.ContextManager.extract_and_save_context(_Cap(), sid, sp, ep)
+            except Exception as _e:  # noqa: BLE001
+                cap = {"_loi": type(_e).__name__}
+            self.ctx_luu = {k: cap.get(k) for k in ("factory_code", "last_time_from", "last_time_to", "last_entity",
+                                                    "_loi")}
 
         async def recent_messages(self, *a, **kw):
             return []
@@ -191,10 +222,20 @@ def probe(backend, chon):
             supply_service._token_cache.clear()
         except Exception:  # noqa: BLE001
             pass
+        if kieu == "rac":
+            # S1T 22/10 (BAI 46): OeeService giu cache rieng (dong da doc o ca "ok" truoc) -> ca than hong cua OEE
+            # khong goi MES ma tra lai ket qua cu (hanh vi cache dung, nhung khong do duoc than hong). Chi ca "rac"
+            # xoa cache OEE de MES that su tra than hong; cac ca khac giu nguyen nhu truoc (so voi 02cfdfa).
+            try:
+                from app.adapters import oee_service as _oee
+                _oee._service = None
+            except Exception:  # noqa: BLE001
+                pass
         GOI.clear()
         SETLR.clear()
         ctxm.luu.clear()
         ctxm.ctx_upd.clear()
+        ctxm.ctx_luu = None
         MODE[0] = (kieu, gt)
         ctx = {"locale": loc, "factoryCode": "TMS"}
         if tok:
@@ -211,7 +252,7 @@ def probe(backend, chon):
         kq[ten] = {"http": r.status_code, "raw": r.text, "error": b.get("error") if isinstance(b, dict) else None,
                    "chat_text": (b.get("chat_text") if isinstance(b, dict) else "") or "",
                    "goi": sorted(set(GOI)), "luu": [x["content"] for x in ctxm.luu if x["role"] == "assistant"],
-                   "ctx_upd": list(ctxm.ctx_upd), "setlr": list(SETLR)}
+                   "ctx_upd": list(ctxm.ctx_upd), "setlr": list(SETLR), "ctx_luu": ctxm.ctx_luu}
     return kq
 
 
@@ -448,6 +489,17 @@ def giai_nen_goc(tmp):
 KET_QUA_500 = []
 
 
+def kiem_b102(ten, m):
+    """S1T 22/10 (B102): luot MES loi SAU khi chot ke hoach: extract dung 1 lan voi chua_co_so=True, ngu canh rut ra
+    dung ky thang 9/2026 + nha may TMS + co chu de; KHONG ghi bang. (Cau hoi o day deu 'TMS thang 9/2026'.)"""
+    c = m.get("ctx_luu") or {}
+    check("%s B102: extract 1 lan, co dau chua co so; khong ghi bang" % ten,
+          m["ctx_upd"] == ["extract+chua_co_so"] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+    check("%s B102: ngu canh luot loi dung ky / nha may / chu de" % ten,
+          c.get("factory_code") == "TMS" and c.get("last_time_from") == "2026-09-01"
+          and c.get("last_time_to") == "2026-09-30" and bool(c.get("last_entity")) and not c.get("_loi"), c)
+
+
 def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
     """Tra so ca da kiem. nhan = tien to ten (dot bien)."""
     for ten, dg, loc, kieu, gt, tok in tat_ca_ca():
@@ -460,8 +512,10 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                 check("%s%s cau than thien (chi ma %d)" % (nhan, ten, gt), la_than_thien(m, loc, gt), m["chat_text"])
                 kiem_lo(nhan + ten, m["raw"])
                 check("%s%s luu 1 tin assistant = chat_text" % (nhan, ten), m["luu"] == [m["chat_text"]], m["luu"])
-                check("%s%s khong luu ngu canh / bang (luot sau khong dung lam du lieu)" % (nhan, ten),
-                      m["ctx_upd"] == [] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+                # S1T 22/10: ghim cu "khong luu ngu canh" (ctx_upd == []) doi theo B102 (BAI 47 G2, S1 duyet): loi MES
+                # SAU khi chot ke hoach -> luu ngu canh da hieu (ky / nha may / chu de) MOT lan voi dau "chua co so";
+                # bang (set_last_result) van KHONG ghi -> luot sau khong dung bang cu lam so cua ky nay.
+                kiem_b102(nhan + ten, m)
                 check("%s%s planner_result rong" % (nhan, ten), '"planner_result":{"data":[],"count":0}' in
                       m["raw"].replace(" ", ""))
             else:
@@ -472,6 +526,42 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                 if in_500 and m["http"] >= 500:
                     KET_QUA_500.append(ten)
             check("%s%s khong 500 khi 02cfdfa da 200" % (nhan, ten), not (g["http"] == 200 and m["http"] != 200))
+        elif kieu == "rac":
+            # S1T 22/10 (BAI 46 / B93c): MES 200 + than HTML truoc day ghim "y het 02cfdfa" (500 / nuot thanh rong).
+            # BAI 46 sua dung loi do -> ghim hanh vi MOI; 02cfdfa chi con de tai hien loi cu.
+            t = m["chat_text"]
+            check("%s%s 200 + mes_du_lieu_hong (duoc %s / %s)" % (nhan, ten, m["http"], m["error"]),
+                  m["http"] == 200 and m["error"] == "mes_du_lieu_hong", t[:200])
+            check("%s%s cau 'khong doc duoc', khong so" % (nhan, ten),
+                  t.startswith("MES đã trả lời nhưng dữ liệu") and "không đọc được" in t and not SO.findall(t), t[:200])
+            kiem_lo(nhan + ten, m["raw"])
+            check("%s%s luu 1 tin assistant = chat_text" % (nhan, ten), m["luu"] == [t], m["luu"])
+            check("%s%s planner_result rong" % (nhan, ten), '"planner_result":{"data":[],"count":0}' in
+                  m["raw"].replace(" ", ""))
+            check("%s%s ban %s tai hien loi cu (khong co mes_du_lieu_hong)" % (nhan, ten, GOC),
+                  "mes_du_lieu_hong" not in g["raw"], g["raw"][:200])
+        elif kieu == "truoc":
+            # S1T 22/10 (B102): loi TRUOC khi chot ke hoach -> khong co ke hoach nao de luu: ngu canh / bang rong
+            check("%s%s 200 + mes_http_error (duoc %s / %s)" % (nhan, ten, m["http"], m["error"]),
+                  m["http"] == 200 and m["error"] == "mes_http_error", m["raw"][:200])
+            check("%s%s loi truoc khi chot: khong luu ngu canh / bang" % (nhan, ten),
+                  m["ctx_upd"] == [] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+            kiem_lo(nhan + ten, m["raw"])
+        elif kieu == "quyen":
+            # S1T 22/10 (B102): quyen 401/403/601 la MesAuthError SAU khi chot ke hoach -> cau tra loi / tin luu / bang
+            # Y HET 02cfdfa; rieng ngu canh nay luu theo B102 (truoc: ghim ctx_upd y het 02cfdfa = rong).
+            check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
+                  (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                   m["setlr"]) ==
+                  (g["http"], chuan(g["raw"]), g["luu"], g["setlr"]),
+                  (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+            # mes_unauthorized (token dich vu / featureCode) va no_permission (token nguoi dung bi tu choi) deu la
+            # MesAuthError nem ra o data phase (sau khi chot) -> B102 luu ngu canh
+            if m["error"] in ("mes_unauthorized", "no_permission"):
+                kiem_b102(nhan + ten, m)
+            else:
+                check("%s%s ngu canh y het 02cfdfa (khong vao nhanh quyen)" % (nhan, ten),
+                      m["ctx_upd"] == g["ctx_upd"], (m["ctx_upd"], g["ctx_upd"]))
         else:
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
@@ -525,17 +615,24 @@ DOT_BIEN = [
      ""),
     ("bat_rong_Exception", "app/app.py", "        except httpx.HTTPStatusError as e:\n            # B93",
      "        except Exception as e:\n            # B93"),
-    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_http_error\"",
-     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_http_error\""),
-    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_http_error\"",
-     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_http_error\""),
+    # S1T 22/10 (BAI 46 / B93c): app.py nay tra "error": "mes_du_lieu_hong" if _hong else "mes_http_error" -> moc cu
+    # ("error": "mes_http_error" lien sau save_message) khong con. Doi moc theo ma moi, y nghia dot bien giu nguyen;
+    # Phan C van tu kiem moi dot bien lam do ca hanh vi (bat > 0).
+    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
+     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
+    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
+     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
     ("them_so_la", "app/app.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
      "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau 5 phút.\""),
     ("gateway_bo_url", "app/adapters/mes_gateway.py", "resp = CachedResponse(r.status_code, r.text, url=url)",
      "resp = CachedResponse(r.status_code, r.text)"),
     # B93b: dung loi chuyen vao mes_gateway.loi_http (dung chung moi adapter) -> moc theo ma moi (y nghia giu)
+    # S1T 22/10 (BAI 46 / B93c): loi_khong_doc_duoc cung co dong "response=httpx.Response(status_code, request=req),"
+    # -> moc cu xuat hien 2 lan. Moc kem dong thong_diep cua loi_http (duy nhat) de van danh vao loi_http (A2: 503).
     ("gateway_response_None", "app/adapters/mes_gateway.py",
-     "        response=httpx.Response(status_code, request=req),", "        response=None,"),
+     "        thong_diep or f\"status {status_code}\", request=req,  # type: ignore[arg-type]\n"
+     "        response=httpx.Response(status_code, request=req),",
+     "        thong_diep or f\"status {status_code}\", request=req,  # type: ignore[arg-type]\n        response=None,"),
     ("quyen_thanh_http", "app/adapters/wh_service.py", "            if resp.status_code in (401, 403, 601):",
      "            if resp.status_code in (401, 601):"),
 ]
@@ -550,7 +647,8 @@ def phan_c(kg):
     # Dot bien gateway_bo_url chi lo ra khi di qua mes_gateway.request THAT -> kiem bang Phan A2 tren ban sao
     chon = ["nhap_vi_h503_u", "nhap_vi_h404_s", "nhap_en_h404_s", "nhap_ko_h599_u", "iqc_vi_h500_u",
             "baotri_vi_h503_u", "hangve_vi_h503_u", "ton_vi_h503_u", "nhap_vi_keyerr_u", "nhap_vi_valerr_s",
-            "nhap_vi_q403_u", "nhap_vi_q401_s", "nhap_vi_ok_u", "nhap_ko_q403_u"]
+            "nhap_vi_q403_u", "nhap_vi_q401_s", "nhap_vi_ok_u", "nhap_ko_q403_u",
+            "nhap_vi_jsonhong_u", "sl_vi_jsonhong_s"]  # S1T 22/10: them ca than hong (BAI 46)
     tmp = tempfile.mkdtemp(prefix="b93t_dotbien_")
     try:
         for ten_db, f, cu, moi in DOT_BIEN:

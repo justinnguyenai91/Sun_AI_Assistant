@@ -819,7 +819,12 @@ UNIT = [
     ("B102 — MES 599/404/500/timeout/401 sau khi chốt kế hoạch vẫn lưu ngữ cảnh (kỳ, nhà máy, chủ đề); câu tiếp H1859/H7383 + vi/en/ko kế thừa đúng lượt lỗi; đánh dấu 'chưa có số' (bảng cũ không vẽ/đọc như số kỳ mới); 16eff9e tái hiện; 7 đột biến", ["tests/test_b102.py"], ""),
     # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
     ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
-    ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
+    ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
+    # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
+    ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
+    # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
+    ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
+    ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message",["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),
     ("B62c tester S1T: chu ký MesAuthError, status lạ, token rỗng/hỏng, locale, /files/mes, rò rỉ token", ["tests/test_b62c_tester.py"], ""),
@@ -969,6 +974,11 @@ UNIT = [
     # ~2 s, Python thuan (Sun gia, upstream MES gia 127.0.0.1, thu muc tam)
     ("Eval lớp H — lượt chưa chấm ra khỏi mẫu số, nạp bản ghi thiếu (B53a5)", ["tests/test_b53a5_chua_cham.py"], ""),
     ("Eval lớp H + nạp thiếu — kiểm thử độc lập (B53a5)", ["tests/test_b53a5_tester.py"], ""),
+    # ~1 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, thu muc tam)
+    ("Eval — cờ thiếu bản ghi / proxy chặn từ trường có cấu trúc, chan.log (B104)",
+     ["tests/test_b104_co_thieu.py"], ""),
+    # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
+    ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
     ("Lệnh SX gửi factoryPk theo nhà máy — TMS/DJVN, không nhà máy, env hỏng, cổng kho, đột biến (B53b3)",
      ["tests/test_b53b3_factorypk.py"], ""),
