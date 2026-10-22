@@ -30,7 +30,11 @@ def khoa_phien(session_id: str) -> list:
     """B68: MOI khoa Redis gan voi mot sid, liet ke mot cho. Them khoa theo sid moi -> them vao day,
     neu khong xoa phien se bo sot va nguoi dung lai sid doc duoc du lieu cu."""
     return [f"session:{session_id}", f"session:{session_id}:last_result",
-            f"session:{session_id}:last_result_cat", khoa_chu_phien(session_id)]
+            f"session:{session_id}:last_result_cat", khoa_chua_co_so(session_id), khoa_chu_phien(session_id)]
+
+
+def khoa_chua_co_so(session_id: str) -> str:
+    return f"session:{session_id}:chua_co_so"
 
 
 class RedisCache:
@@ -144,12 +148,35 @@ class RedisCache:
         await self.set(key, context, ttl=SESSION_TTL)
     
     async def get_last_result(self, session_id: str) -> Optional[list]:
-        """Get the previous query's result rows (for follow-up Q&A about the result)."""
+        """Get the previous query's result rows (for follow-up Q&A about the result).
+
+        B102: ngu canh hien tai "chua co so" (luot MES loi da ghi ky / nha may moi, bang con giu la so cua ky CU)
+        -> None: moi cho doc bang vua xem (hoi tren bang, ve bieu do, tai CSV) coi nhu chua co bang, khong tra so
+        cu nhu the la so cua ky dang hoi. Dau chua co so doc loi -> cung coi la chua co so (an toan)."""
+        try:
+            if self.enabled and self.redis_client and await self.redis_client.exists(khoa_chua_co_so(session_id)):
+                return None
+        except Exception as e:
+            logger.warning(f"Cache chua_co_so check error: {e}")
+            return None
         return await self.get(f"session:{session_id}:last_result")
 
     async def set_last_result(self, session_id: str, rows: list):
         """Cache the latest result rows so follow-up questions can be answered without re-querying MES."""
         await self.set(f"session:{session_id}:last_result", rows, ttl=SESSION_TTL)
+        # B102: bang moi la so cua ngu canh hien tai -> bo dau "chua co so" (SAU khi ghi bang: xoa loi thi bang
+        # moi bi an, khong bao gio lo bang cu)
+        await self.delete(khoa_chua_co_so(session_id))
+
+    async def danh_dau_chua_co_so(self, session_id: str, ky: dict):
+        """B102: ngu canh vua ghi o nhanh MES loi (ky, nha may, chu de trong `ky`) CHUA CO SO; bang dang giu la cua
+        ky truoc. Het khi set_last_result ghi bang moi."""
+        await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL)
+
+    async def get_chua_co_so(self, session_id: str) -> Optional[dict]:
+        """B102: ngu canh ghi o luot MES loi (dict ky / nha may / chu de) neu ngu canh hien tai chua co so; None = co."""
+        v = await self.get(khoa_chua_co_so(session_id))
+        return v if isinstance(v, dict) else None
 
     async def set_chu_phien(self, session_id: str, user_id: Optional[str], ttl: int = SESSION_TTL):
         """B68: chu cua du lieu Redis theo sid (None = an danh). Ghi TRUOC bang: ghi chu loi thi bang

@@ -1,0 +1,265 @@
+# -*- coding: utf-8 -*-
+"""B102 (BAI 47 G2) — probe cua test_b102.py: chay /analyze that (TestClient) NHIEU LUOT trong cung mot phien, MES gia
+qua monkeypatch mes_gateway.request (theo luot: 599/404/500/ConnectTimeout/401 hay 200), ContextManager THAT
+(extract_and_save_context / merge_context_with_request / _drop_if_stale) chi thay kho luu bang dict trong bo nho.
+0 Groq / MES / DB. In 1 dong JSON: moi chuoi -> moi luot {http, error, chat_text, goi:[(host, path, from, to)], ctx}.
+
+Doi so 1 = thu muc Backend can chay (cay hien tai, ban goc giai nen, ban dot bien trong mkdtemp); doi so 2 (tuy chon)
+= ten chuoi, cach nhau dau phay.
+"""
+import contextlib
+import io
+import json
+import os
+import sys
+
+BACKEND = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else \
+    os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+SVC = "TOK-OK-b102-dich-vu-hop-le"
+
+for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_FACTORY_ROUTES",
+                                                                              "MES_FACTORY_API_CODES",
+                                                                              "MES_API_TOKEN"]:
+    os.environ.pop(_k, None)
+os.environ.update({
+    "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid", "FAC01": "http://mes-a.invalid",
+                                         "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
+    "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
+    "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
+    "API_KEYS": "khoa-api-sun-b102-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b102:x@127.0.0.1:1/khong_co",
+})
+sys.path.insert(0, BACKEND)
+
+# MES tung luot: ("ok", None) | ("http", ma) | ("loi", ten lop httpx) | ("quyen", (ma, statusCode))
+OK, H599, H404, H500 = ("ok", None), ("http", 599), ("http", 404), ("http", 500)
+CT, Q401 = ("loi", "ConnectTimeout"), ("quyen", (401, "unauthorized_invalid_token"))
+
+# Chuoi: (ten, locale, [(cau, mes)]). Cau eval goc (H1859 / H7383) + bien the vi/en/ko KHONG co trong eval.
+CHUOI = [
+    # --- eval goc H1859.1 -> .3 / .5 (lan nay luot 1 MES 599, luot sau MES tra loi)
+    ("h1859_dj", "vi", [("Bạn thấy sản lượng TMS nay thế nào ?", H599), ("Thế còn DJVN thì sao ?", OK)]),
+    ("h1859_tl", "vi", [("Bạn thấy sản lượng TMS nay thế nào ?", H599),
+                        ("Tốt lắm thế còn tỉ lệ defect theo từng line thì sao ?", OK)]),
+    # --- eval goc H1859.9 -> .10 (sau mot luot thanh cong ky khac)
+    ("h1859_hq", "vi", [("tỷ lệ lỗi theo line TMS tháng 8/2026", OK), ("thế hôm qua ?", H599),
+                        ("chi tiết là lỗi gì thế ?", OK)]),
+    # --- eval goc H7383.5: OEE DJVN hom nay loi sau luot T7 thanh cong
+    ("h7383", "vi", [("OEE theo line của DJVN tháng 7/2026", OK), ("OEE theo line của DJVN hôm nay", H599),
+                     ("sản lượng theo line thì sao?", OK)]),
+    # --- bien the (khong co trong eval): ma loi khac, ky khac, ngon ngu khac
+    ("vi_404_tuan", "vi", [("sản lượng TMS tuần này", H404), ("còn DJVN?", OK)]),
+    ("vi_500_t9", "vi", [("tổng sản lượng tháng 9/2026 của TMS", H500), ("chia theo line thì sao?", OK)]),
+    ("vi_ct_homqua", "vi", [("thời gian dừng máy TMS hôm qua", CT), ("còn DJVN thì sao?", OK)]),
+    ("vi_401_t8", "vi", [("sản lượng DJVN tháng 8/2026", Q401), ("theo line thì sao?", OK)]),
+    ("en_599", "en", [("show the production output at TMS for September 2026", H599),
+                      ("what about DJVN?", OK)]),
+    ("ko_599", "ko", [("TMS 2026년 9월 생산량 보여줘", H599), ("DJVN은요?", OK)]),
+    # --- doi chung: luot 1 thanh cong (hanh vi cu phai giu)
+    ("dc_ok", "vi", [("sản lượng TMS tháng 9/2026", OK), ("còn DJVN thì sao?", OK)]),
+    # --- luot loi tu ke thua ky luot truoc: ngu canh giu nguyen (khong xoa, khong ghi rac)
+    ("loi_ke_thua", "vi", [("sản lượng TMS tháng 9/2026", OK), ("sản lượng", H599)]),
+    # --- "chua co so" (S1 07:58): sau luot loi, bang vua xem con la so ky CU -> cau hoi tren bang khong duoc tra so cu
+    ("so_cu_vi", "vi", [("sản lượng theo line DJVN tháng 7/2026", OK), ("sản lượng theo line DJVN hôm nay", H599),
+                        ("line nào cao nhất?", OK)]),
+    ("so_cu_bd_en", "en", [("production by line at DJVN for July 2026", OK), ("production by line at DJVN today", H599),
+                        ("draw a bar chart", OK)]),
+    ("so_cu_ko", "ko", [("DJVN 2026년 7월 라인별 생산량", OK), ("DJVN 오늘 라인별 생산량", H599),
+                        ("어느 라인이 가장 높아?", OK)]),
+    ("so_cu_bd", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", H599),
+                        ("vẽ biểu đồ cột", OK)]),
+    # --- bang moi sau luot loi -> het dau "chua co so", hoi tren bang moi nhu thuong
+    ("so_moi", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", H599),
+                      ("sản lượng theo line TMS tháng 8/2026", OK), ("vẽ biểu đồ cột", OK)]),
+]
+
+
+def main(chon):
+    import httpx
+    from fastapi.testclient import TestClient
+
+    from app.adapters import mes_gateway, supply_service
+    from app import app as appmod
+    from app import history
+    from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import context_manager as cm_mod
+
+    MODE = [OK]
+    GOI = []
+
+    def _body_ok(url):
+        rows = [{"lineCode": "L%d" % i, "planQty": 100, "actualQty": 90 + i, "defectQty": i,
+                 "date": "2026-09-0%d" % (i + 1), "workDate": "2026-09-0%d" % (i + 1)} for i in range(3)]
+        return json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": len(rows)}})
+
+    def _resp(code, body, url):
+        try:
+            return mes_gateway.CachedResponse(code, body, url=url)
+        except TypeError:
+            return mes_gateway.CachedResponse(code, body)
+
+    async def _req_gia(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True,
+                       retries=3, cacheable=True):
+        u = str(url)
+        host = "TMS" if "mes-a" in u else ("DJVN" if "mes-b" in u else "?")
+        p = dict(params or {}) if isinstance(params, dict) else {}
+        if isinstance(json_body, dict):
+            p.update({k: v for k, v in json_body.items() if isinstance(v, (str, int))})
+        GOI.append([host, u.split("?", 1)[0].split(".invalid", 1)[-1], str(p.get("from") or p.get("startDate") or ""),
+                    str(p.get("to") or p.get("endDate") or "")])
+        kieu, gt = MODE[0]
+        if kieu == "http":
+            return _resp(gt, json.dumps({"statusCode": "loi_gia_%d" % gt}), url)
+        if kieu == "loi":
+            raise getattr(httpx, gt)("b102 gia lap %s" % gt)
+        if kieu == "quyen":
+            return _resp(gt[0], json.dumps({"statusCode": gt[1]}), url)
+        return _resp(200, _body_ok(url), url)
+
+    mes_gateway.request = _req_gia
+
+    class _RedisGia:
+        """Redis trong bo nho (get/setex/set nx/delete/exists/expire) — bang vua xem + dau "chua co so" song qua luot."""
+
+        def __init__(self):
+            self.d = {}
+
+        async def get(self, k):
+            return self.d.get(k)
+
+        async def setex(self, k, ttl, v):
+            self.d[k] = v
+
+        async def set(self, k, v, nx=False, ex=None):
+            if nx and k in self.d:
+                return False
+            self.d[k] = v
+            return True
+
+        async def delete(self, k):
+            self.d.pop(k, None)
+
+        async def exists(self, k):
+            return int(k in self.d)
+
+        async def expire(self, k, t):
+            return True
+
+    from app.cache import redis_cache as rc_mod
+    RG = _RedisGia()
+    rc_mod.cache.enabled = True
+    rc_mod.cache.redis_client = RG
+
+    KHO = {}
+
+    class _CtxBoNho(cm_mod.ContextManager):
+        """ContextManager THAT (extract_and_save_context, merge_context_with_request), kho luu = dict."""
+
+        def __init__(self):
+            super().__init__()
+            self.luu = []
+
+        async def get_or_create_conversation(self, **kw):
+            return None
+
+        async def save_message(self, **kw):
+            self.luu.append({"role": kw.get("role"), "content": kw.get("content")})
+            return None
+
+        async def recent_messages(self, *a, **kw):
+            return []
+
+        async def get_context(self, session_id):
+            return dict(KHO.get(session_id) or {})
+
+        async def update_context(self, session_id, updates):
+            KHO.setdefault(session_id, {}).update(dict(updates or {}))
+            return True
+
+    async def _cam(*a, **k):
+        raise RuntimeError("b102: khong duoc goi Groq")
+
+    async def _intent(query):
+        return {"intent": "statistic", "source": "b102"}
+
+    async def _rong(**kw):
+        return None
+
+    async def _pt(**kw):
+        return "nhan xet gia"
+
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = _cam
+    appmod.intent_parser.parse = _intent
+    synthesis.generate_analysis = _pt
+    ctxm = _CtxBoNho()
+    appmod.context_manager = ctxm
+    cm_mod.context_manager = ctxm
+    history.record_exchange = _rong
+
+    async def _chu_phien(*a, **k):
+        return True
+
+    history.phien_hop_le = _chu_phien
+    llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
+
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    key = os.environ["API_KEYS"]
+    kq = {}
+    for ten, loc, luot in CHUOI:
+        if chon and ten not in chon:
+            continue
+        sid = "b102-" + ten
+        KHO.pop(sid, None)
+        for _k in [k for k in RG.d if k.startswith("session:%s" % sid)]:
+            RG.d.pop(_k, None)
+        kq[ten] = []
+        for cau, mes in luot:
+            mes_gateway._mem_cache.clear()
+            mes_gateway._flight_locks.clear()
+            mes_gateway._semaphore = None
+            try:
+                supply_service._token_cache.clear()
+            except Exception:
+                pass
+            try:
+                from app.adapters import oee_service
+                oee_service._service = None
+            except Exception:
+                pass
+            for _k in [k for k in RG.d if not k.startswith("session:")]:
+                RG.d.pop(_k, None)  # cache du lieu MES / LLM: moi luot goi MES gia that
+            GOI.clear()
+            MODE[0] = mes
+            try:
+                r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+                                                                     "session_id": sid}},
+                                headers={"Authorization": "Bearer " + key})
+            finally:
+                MODE[0] = OK
+            try:
+                b = r.json()
+            except Exception:
+                b = {}
+            c = KHO.get(sid) or {}
+            kq[ten].append({"cau": cau, "http": r.status_code, "error": b.get("error"),
+                            "chat_text": (b.get("chat_text") or "")[:400],
+                            "goi": [list(x) for x in dict.fromkeys(tuple(g) for g in GOI)],
+                            "bang": "session:%s:last_result" % sid in RG.d,
+                            "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null"),
+                            "chart": bool((b.get("decision") or {}).get("chart_spec")) if isinstance(b.get("decision"), dict) else False,
+                            "ctx": {k: c.get(k) for k in ("factory_code", "last_time_from", "last_time_to",
+                                                          "last_entity", "last_group_by")}})
+    return kq
+
+
+if __name__ == "__main__":
+    _chon = set(x for x in (sys.argv[2].split(",") if len(sys.argv) > 2 else []) if x)
+    _log = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_log):
+        import logging
+        logging.basicConfig(stream=_log, level=logging.WARNING, force=True)
+        out = main(_chon)
+    print(json.dumps({"kq": out, "log": _log.getvalue()[-100000:]}, ensure_ascii=False))

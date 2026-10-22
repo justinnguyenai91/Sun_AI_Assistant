@@ -815,6 +815,10 @@ UNIT = [
     ("B93b — MES lỗi HTTP ở sản lượng/OEE/dừng máy/lỗi → 200 + câu B93 vi/en/ko (không 500, không nuốt thành rỗng); timeout vẫn mes_unreachable; 3 đột biến", ["tests/test_b93b.py"], ""),
     # ~35 s, khong Groq/MES/DB: gateway that + httpx.MockTransport; trang 2 404, cache, 429, 200 HTML, timeout, quyen, tra_kho, token trong URL
     ("B93b tester S1T — 404 trang 2, 5xx sau cache, 429, 200 không JSON (như 553c4d3), timeout/ConnectError, 401/601, tra_kho chọn lại, token trong URL; 5 đột biến", ["tests/test_b93b_tester.py"], ""),
+    # ~2 phut, khong Groq/MES/DB: B102 (BAI 47 G2) luot MES loi sau khi chot ke hoach van luu ngu canh; cau tiep ke thua
+    ("B102 — MES 599/404/500/timeout/401 sau khi chốt kế hoạch vẫn lưu ngữ cảnh (kỳ, nhà máy, chủ đề); câu tiếp H1859/H7383 + vi/en/ko kế thừa đúng lượt lỗi; đánh dấu 'chưa có số' (bảng cũ không vẽ/đọc như số kỳ mới); 16eff9e tái hiện; 7 đột biến", ["tests/test_b102.py"], ""),
+    # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
+    ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
     ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
     # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),

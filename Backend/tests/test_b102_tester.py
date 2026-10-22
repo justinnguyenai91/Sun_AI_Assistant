@@ -1,0 +1,663 @@
+# -*- coding: utf-8 -*-
+"""B102 tester S1T (BAI 47 G2, nhanh sun/B102-s3 d9586c7) — kiem doc lap voi test_b102.py cua S3.
+
+Kiem:
+  A. Loi TRUOC khi chot ke hoach (decision phase nem httpx loi): KHONG ghi ngu canh rac, KHONG danh dau.
+  B. Luot loi khong ghi de ngu canh tot bang ke hoach thieu: chieu nhom / chu de / ky cua luot truoc con nguyen;
+     ngu canh luot loi == ngu canh khi CUNG cau do thanh cong (doi chung) — khong bia khoa nao.
+  C. Hai phien song song (asyncio.gather qua ASGI, MES cham): ContextVar khong lan ke hoach giua phien;
+     + kiem truc tiep mo_ke_hoach_luot / ke_hoach_luot trong gather.
+  D. Moi cho doc bang cu deu qua get_last_result (grep app/: khoa last_result, redis_client truc tiep).
+  E. Dau "chua co so": TTL <= SESSION_TTL va het han theo dong ho gia; xoa khi bang moi; KHONG xoa khi luot thanh
+     cong ma rong (bang cu van an); khoa_phien xoa ca dau.
+  F. Cau tra loi loi (http/error/chat_text) y het 16eff9e (git archive) o moi ma loi.
+  G. Luot thanh cong y het 16eff9e (chat_text, error, goi MES, bang, chart) khi khong co luot loi phia truoc.
+  H. Bien the vi/en/ko khac test S3 (OEE tuan truoc, dung may hom qua, ty le loi thang 6, ...).
+  I. >= 5 dot bien (mkdtemp) moi cai lam do mot ca hanh vi.
+0 Groq / MES / DB. Chay: python tests/test_b102_tester.py (tu Backend).
+"""
+import asyncio
+import contextlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+GOC = os.environ.get("B102_GOC", "16eff9e")
+SVC = "TOK-OK-b102t-dich-vu"
+
+OK, RONG = ("ok", None), ("rong", None)
+H599, H404, H502 = ("http", 599), ("http", 404), ("http", 502)
+CT, CE, Q401 = ("loi", "ConnectTimeout"), ("loi", "ConnectError"), ("quyen", (401, "unauthorized_invalid_token"))
+TRUOC = ("truoc_chot", None)  # loi nem ra o decision phase (truoc khi chot ke hoach)
+
+# (ten, locale, [(cau, mes)]) — cau KHONG trung test_b102.py
+CHUOI = [
+    # A. loi truoc khi chot
+    ("a_truoc_vi", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("OEE DJVN tuần trước", TRUOC)]),
+    ("a_truoc_en", "en", [("output by line at TMS for September 2026", OK), ("downtime at DJVN yesterday", TRUOC)]),
+    ("a_truoc_moi", "vi", [("OEE DJVN tuần trước", TRUOC)]),
+    # B. khong ghi de ngu canh tot (luot loi ke thua, chi doi nha may)
+    ("b_nhom_vi", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("còn DJVN thì sao?", H502)]),
+    ("b_nhom_ok", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("còn DJVN thì sao?", OK)]),
+    # H. bien the: moi chuoi loi co ban doi chung OK cung cau
+    ("h_vi_oee", "vi", [("OEE DJVN tuần trước", H599), ("còn TMS?", OK)]),
+    ("h_vi_oee_ok", "vi", [("OEE DJVN tuần trước", OK), ("còn TMS?", OK)]),
+    ("h_en_dt", "en", [("downtime at DJVN yesterday", CE), ("and TMS?", OK)]),
+    ("h_en_dt_ok", "en", [("downtime at DJVN yesterday", OK), ("and TMS?", OK)]),
+    ("h_ko_def", "ko", [("TMS 2026년 6월 불량률", H404), ("DJVN은 어때?", OK)]),
+    ("h_ko_def_ok", "ko", [("TMS 2026년 6월 불량률", OK), ("DJVN은 어때?", OK)]),
+    ("h_vi_401", "vi", [("tỷ lệ lỗi TMS tháng 6/2026", Q401), ("theo line thì sao?", OK)]),
+    ("h_vi_401_ok", "vi", [("tỷ lệ lỗi TMS tháng 6/2026", OK), ("theo line thì sao?", OK)]),
+    ("h_vi_ct", "vi", [("sản lượng DJVN hôm qua", CT)]),
+    # E. dau khong bi xoa boi luot thanh cong ma rong; G. 16eff9e: thanh cong rong roi ve bieu do
+    ("e_rong", "vi", [("sản lượng theo line TMS tháng 7/2026", OK), ("sản lượng theo line TMS tháng 6/2026", H599),
+                      ("sản lượng theo line TMS tháng 5/2026", RONG), ("vẽ biểu đồ cột", OK)]),
+    ("g_rong", "vi", [("sản lượng theo line TMS tháng 7/2026", OK), ("sản lượng theo line TMS tháng 5/2026", RONG),
+                      ("vẽ biểu đồ cột", OK)]),
+    ("g_ok_en", "en", [("production by line at TMS for June 2026", OK), ("draw a bar chart", OK)]),
+    ("g_ok_ko", "ko", [("TMS 2026년 6월 라인별 생산량", OK), ("어느 라인이 가장 높아?", OK)]),
+]
+TEN_CHUOI = [c[0] for c in CHUOI]
+CTX_KHOA = ("factory_code", "last_time_from", "last_time_to", "last_entity", "last_group_by", "last_metrics",
+            "line_codes", "model_codes", "process_types")
+
+
+# ============================================================== PROBE (chay trong tien trinh con)
+def _probe(backend, chon):
+    for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + [
+            "MES_FACTORY_ROUTES", "MES_FACTORY_API_CODES", "MES_API_TOKEN"]:
+        os.environ.pop(_k, None)
+    os.environ.update({
+        "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
+        "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid", "FAC01": "http://mes-a.invalid",
+                                             "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
+        "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
+        "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
+        "API_KEYS": "khoa-api-b102t", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "DATABASE_URL": "postgresql://b102t:x@127.0.0.1:1/khong_co",
+    })
+    sys.path.insert(0, backend)
+    import httpx
+    from fastapi.testclient import TestClient
+    from app.adapters import mes_gateway, supply_service
+    from app import app as appmod
+    from app import history
+    from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import context_manager as cm_mod
+    from app.planner import planner as pl_mod
+    from app.cache import redis_cache as rc_mod
+
+    MODE = [OK]
+    GOI = []
+    CHAM = [0.0]
+
+    def _rows():
+        return [{"lineCode": "L%d" % i, "planQty": 100, "actualQty": 90 + i, "defectQty": i,
+                 "date": "2026-06-0%d" % (i + 1), "workDate": "2026-06-0%d" % (i + 1)} for i in range(3)]
+
+    def _resp(code, body, url):
+        try:
+            return mes_gateway.CachedResponse(code, body, url=url)
+        except TypeError:
+            return mes_gateway.CachedResponse(code, body)
+
+    async def _req_gia(method, url, *, params=None, json_body=None, headers=None, timeout=60, verify=True,
+                       retries=3, cacheable=True):
+        u = str(url)
+        host = "TMS" if "mes-a" in u else ("DJVN" if "mes-b" in u else "?")
+        p = dict(params or {}) if isinstance(params, dict) else {}
+        if isinstance(json_body, dict):
+            p.update({k: v for k, v in json_body.items() if isinstance(v, (str, int))})
+        GOI.append([host, u.split("?", 1)[0].split(".invalid", 1)[-1], str(p.get("from") or p.get("startDate") or ""),
+                    str(p.get("to") or p.get("endDate") or "")])
+        if CHAM[0]:
+            await asyncio.sleep(CHAM[0])
+        kieu, gt = MODE[0]
+        if kieu == "http":
+            return _resp(gt, json.dumps({"statusCode": "loi_gia_%d" % gt}), url)
+        if kieu == "loi":
+            raise getattr(httpx, gt)("b102t gia lap %s" % gt)
+        if kieu == "quyen":
+            return _resp(gt[0], json.dumps({"statusCode": gt[1]}), url)
+        rows = [] if kieu == "rong" else _rows()
+        return _resp(200, json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": len(rows)}}), url)
+
+    mes_gateway.request = _req_gia
+
+    _goc_decision = pl_mod.Planner._decision_phase
+
+    def _decision(self, sp):
+        if MODE[0][0] == "truoc_chot":
+            raise httpx.ConnectTimeout("b102t loi truoc khi chot ke hoach")
+        return _goc_decision(self, sp)
+
+    pl_mod.Planner._decision_phase = _decision
+
+    class _RedisGia:
+        def __init__(self):
+            self.d = {}
+
+        async def get(self, k):
+            return self.d.get(k)
+
+        async def setex(self, k, ttl, v):
+            self.d[k] = v
+
+        async def set(self, k, v, nx=False, ex=None):
+            if nx and k in self.d:
+                return False
+            self.d[k] = v
+            return True
+
+        async def delete(self, k):
+            self.d.pop(k, None)
+
+        async def exists(self, k):
+            return int(k in self.d)
+
+        async def expire(self, k, t):
+            return True
+
+    RG = _RedisGia()
+    rc_mod.cache.enabled = True
+    rc_mod.cache.redis_client = RG
+    KHO = {}
+
+    class _Ctx(cm_mod.ContextManager):
+        async def get_or_create_conversation(self, **kw):
+            return None
+
+        async def save_message(self, **kw):
+            return None
+
+        async def recent_messages(self, *a, **kw):
+            return []
+
+        async def get_context(self, session_id):
+            return dict(KHO.get(session_id) or {})
+
+        async def update_context(self, session_id, updates):
+            KHO.setdefault(session_id, {}).update(dict(updates or {}))
+            return True
+
+    async def _cam(*a, **k):
+        raise RuntimeError("b102t: khong duoc goi Groq")
+
+    async def _intent(query):
+        return {"intent": "statistic", "source": "b102t"}
+
+    async def _rong(**kw):
+        return None
+
+    async def _pt(**kw):
+        return "nhan xet gia"
+
+    async def _chu(*a, **k):
+        return True
+
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = _cam
+    appmod.intent_parser.parse = _intent
+    synthesis.generate_analysis = _pt
+    ctxm = _Ctx()
+    appmod.context_manager = ctxm
+    cm_mod.context_manager = ctxm
+    history.record_exchange = _rong
+    history.phien_hop_le = _chu
+    llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
+
+    def _don_luot():
+        mes_gateway._mem_cache.clear()
+        mes_gateway._flight_locks.clear()
+        mes_gateway._semaphore = None
+        try:
+            supply_service._token_cache.clear()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            from app.adapters import oee_service
+            oee_service._service = None
+        except Exception:  # noqa: BLE001
+            pass
+        for _k in [k for k in RG.d if not k.startswith("session:")]:
+            RG.d.pop(_k, None)
+
+    def _anh(sid, r):
+        try:
+            b = r.json()
+        except Exception:  # noqa: BLE001
+            b = {}
+        c = KHO.get(sid) or {}
+        return {"http": r.status_code, "error": b.get("error"), "chat_text": b.get("chat_text") or "",
+                "goi": [list(x) for x in dict.fromkeys(tuple(g) for g in GOI)],
+                "bang": "session:%s:last_result" % sid in RG.d,
+                "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null"),
+                "chart": bool((b.get("decision") or {}).get("chart_spec")) if isinstance(b.get("decision"), dict)
+                else False,
+                "ctx": {k: c.get(k) for k in CTX_KHOA}}
+
+    client = TestClient(appmod.app, raise_server_exceptions=False)
+    key = os.environ["API_KEYS"]
+    kq = {}
+    for ten, loc, luot in CHUOI:
+        if chon and ten not in chon:
+            continue
+        sid = "b102t-" + ten
+        KHO.pop(sid, None)
+        kq[ten] = []
+        for cau, mes in luot:
+            _don_luot()
+            GOI.clear()
+            MODE[0] = mes
+            try:
+                r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+                                                                             "session_id": sid}},
+                                headers={"Authorization": "Bearer " + key})
+            finally:
+                MODE[0] = OK
+            kq[ten].append(_anh(sid, r))
+
+    # C. hai phien song song: ca hai MES 599, MES cham de hai luot dan xen sau buoc chot ke hoach
+    if not chon or "c_song_song" in chon:
+        PAR = [("b102t-par-1", "vi", "sản lượng theo line DJVN tháng 6/2026"),
+               ("b102t-par-2", "vi", "OEE TMS tuần trước"),
+               ("b102t-par-3", "en", "downtime at DJVN yesterday"),
+               ("b102t-par-4", "ko", "TMS 2026년 5월 불량률")]
+        anh_par = {}
+
+        async def _mot(sid, loc, cau, ac):
+            r = await ac.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+                                                                           "session_id": sid}},
+                              headers={"Authorization": "Bearer " + key})
+            return sid, r
+
+        async def _song_song():
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=appmod.app),
+                                         base_url="http://t") as ac:
+                return await asyncio.gather(*[_mot(s, l, c, ac) for s, l, c in PAR])
+
+        # tung phien chay rieng truoc (doi chung) -> ngu canh mong doi cua chinh cau do
+        rieng = {}
+        for s, l, c in PAR:
+            KHO.pop(s, None)
+            _don_luot()
+            MODE[0] = H599
+            r = client.post("/analyze", json={"input": c, "context": {"locale": l, "factoryCode": "TMS",
+                                                                     "session_id": s}},
+                            headers={"Authorization": "Bearer " + key})
+            rieng[s] = (KHO.get(s) or {}).copy()
+            KHO.pop(s, None)
+            for _k in [k for k in RG.d if k.startswith("session:%s" % s)]:
+                RG.d.pop(_k, None)
+        _don_luot()
+        MODE[0] = H599
+        CHAM[0] = 0.05
+        try:
+            res = asyncio.run(_song_song())
+        finally:
+            MODE[0], CHAM[0] = OK, 0.0
+        for sid, r in res:
+            anh_par[sid] = {"http": r.status_code, "rieng": {k: rieng[sid].get(k) for k in CTX_KHOA},
+                            "song_song": {k: (KHO.get(sid) or {}).get(k) for k in CTX_KHOA},
+                            "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null")}
+        kq["c_song_song"] = anh_par
+    return kq
+
+
+if len(sys.argv) > 1 and sys.argv[1] == "--probe":
+    _chon = set(x for x in (sys.argv[3].split(",") if len(sys.argv) > 3 else []) if x)
+    _log = io.StringIO()
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_log):
+        import logging
+        logging.basicConfig(stream=_log, level=logging.WARNING, force=True)
+        _out = _probe(os.path.abspath(sys.argv[2]), _chon)
+    print(json.dumps({"kq": _out, "log": _log.getvalue()[-50000:]}, ensure_ascii=False))
+    sys.exit(0)
+
+# ============================================================== KIEM
+fails = total = 0
+
+
+def check(name, cond):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name)
+
+
+def chay_probe(backend, chon=None):
+    args = [sys.executable, os.path.abspath(__file__), "--probe", backend] + ([",".join(chon)] if chon else [])
+    r = subprocess.run(args, cwd=BACKEND, capture_output=True, text=True, timeout=1800)
+    try:
+        return json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:  # noqa: BLE001
+        print("GHI CHU probe %s loi: %s" % (backend, (r.stderr or "")[-2000:]))
+        return {"kq": {}, "log": ""}
+
+
+def _l(kq, ten, i):
+    ls = kq.get(ten) or []
+    return ls[i] if i < len(ls) else {}
+
+
+def ca_hanh_vi(kq):
+    """{ten ca: bool} — moi ca hanh vi tren ket qua probe."""
+    ca = {}
+    # A. loi truoc khi chot: ngu canh y het luot thanh cong truoc, khong dau, khong bang moi
+    for ten in ("a_truoc_vi", "a_truoc_en"):
+        t0, t1 = _l(kq, ten, 0), _l(kq, ten, 1)
+        ca["A %s: ngu canh khong doi" % ten] = bool(t0.get("ctx", {}).get("last_time_from")) and \
+            t1.get("ctx") == t0.get("ctx")
+        ca["A %s: khong danh dau chua co so" % ten] = t1.get("chua_co_so") is None and t1.get("http") == 200
+        ca["A %s: bao loi MES (mes_unreachable)" % ten] = t1.get("error") == "mes_unreachable"
+    t = _l(kq, "a_truoc_moi", 0)
+    ca["A a_truoc_moi: phien moi khong co ngu canh rac"] = t.get("http") == 200 and \
+        all(v is None for v in (t.get("ctx") or {"x": 1}).values()) and t.get("chua_co_so") is None
+    # B. luot loi khong ghi de: ngu canh luot loi == ngu canh khi cung cau thanh cong; chieu nhom giu
+    e, o = _l(kq, "b_nhom_vi", 1), _l(kq, "b_nhom_ok", 1)
+    ca["B b_nhom_vi: ngu canh luot 502 == luot OK cung cau"] = bool(o.get("ctx")) and e.get("ctx") == o.get("ctx")
+    ca["B b_nhom_vi: giu chieu nhom line + ky thang 9 + nha may DJVN"] = \
+        (e.get("ctx") or {}).get("last_group_by") == (_l(kq, "b_nhom_vi", 0).get("ctx") or {}).get("last_group_by") \
+        and bool((e.get("ctx") or {}).get("last_group_by")) and (e.get("ctx") or {}).get("last_time_from") == \
+        "2026-09-01" and (e.get("ctx") or {}).get("factory_code") == "DJVN"
+    ca["B b_nhom_vi: dau chua co so mang ky thang 9 DJVN"] = (e.get("chua_co_so") or {}).get("factory_code") == \
+        "DJVN" and (e.get("chua_co_so") or {}).get("last_time_from") == "2026-09-01"
+    # H. bien the: luot loi luu ngu canh == ban OK; cau tiep goi MES y het ban OK
+    for ten in ("h_vi_oee", "h_en_dt", "h_ko_def", "h_vi_401"):
+        e0, o0 = _l(kq, ten, 0), _l(kq, ten + "_ok", 0)
+        e1, o1 = _l(kq, ten, 1), _l(kq, ten + "_ok", 1)
+        ca["H %s: ngu canh luot loi == luot OK" % ten] = bool((o0.get("ctx") or {}).get("last_time_from")) and \
+            e0.get("ctx") == o0.get("ctx")
+        ca["H %s: luot loi danh dau, luot OK khong" % ten] = isinstance(e0.get("chua_co_so"), dict) and \
+            o0.get("chua_co_so") is None
+        ca["H %s: cau tiep goi MES y het ban OK" % ten] = bool(o1.get("goi")) and e1.get("goi") == o1.get("goi")
+        ca["H %s: cau tiep ngu canh y het ban OK" % ten] = e1.get("ctx") == o1.get("ctx")
+        # bang moi (ban OK co bang) -> het dau; khong co bang moi (OEE / dung may rong) -> dau con, bang van an
+        ca["H %s: cau tiep het dau neu va chi neu co bang moi" % ten] = e1.get("bang") == o1.get("bang") and \
+            (e1.get("chua_co_so") is None) == bool(o1.get("bang"))
+    t = _l(kq, "h_vi_ct", 0)
+    ca["H h_vi_ct: ConnectTimeout luu ky hom qua + DJVN"] = (t.get("ctx") or {}).get("factory_code") == "DJVN" and \
+        bool((t.get("ctx") or {}).get("last_time_from")) and t.get("error") == "mes_unreachable"
+    # E. luot thanh cong RONG khong xoa dau; bang cu thang 7 khong ve
+    e1, e2, e3 = _l(kq, "e_rong", 1), _l(kq, "e_rong", 2), _l(kq, "e_rong", 3)
+    ca["E e_rong: luot loi danh dau thang 6"] = (e1.get("chua_co_so") or {}).get("last_time_from") == "2026-06-01"
+    ca["E e_rong: luot thanh cong rong khong xoa dau"] = isinstance(e2.get("chua_co_so"), dict) and \
+        e2.get("error") is None and (e2.get("ctx") or {}).get("last_time_from") == "2026-05-01"
+    ca["E e_rong: ve bieu do khong ve bang thang 7 cu"] = e3.get("http") == 200 and e3.get("chart") is False
+    # G. thanh cong khong co luot loi: khong dau, co bang, ve duoc
+    ca["G g_ok_en: ve bieu do tren bang moi"] = _l(kq, "g_ok_en", 1).get("chart") is True
+    ca["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"] = all(
+        x.get("chua_co_so") is None for t in ("g_ok_en", "g_ok_ko", "g_rong") for x in kq.get(t) or [{"chua_co_so": 1}])
+    # C. song song
+    par = kq.get("c_song_song") or {}
+    ca["C song song: du 4 phien"] = len(par) == 4
+    for sid, v in sorted(par.items()):
+        ca["C %s: http 200" % sid] = v.get("http") == 200
+        ca["C %s: ngu canh song song == chay rieng" % sid] = bool((v.get("rieng") or {}).get("last_time_from")) \
+            and v.get("song_song") == v.get("rieng")
+        ca["C %s: dau mang ky cua chinh phien" % sid] = (v.get("chua_co_so") or {}).get("last_time_from") == \
+            (v.get("rieng") or {}).get("last_time_from") and (v.get("chua_co_so") or {}).get("factory_code") == \
+            (v.get("rieng") or {}).get("factory_code")
+    _bo = set(json.dumps(v.get("song_song"), sort_keys=True) for v in par.values())
+    ca["C song song: 4 phien 4 ngu canh khac nhau (de phat hien lan)"] = len(_bo) == 4 and all(
+        v.get("song_song") == v.get("rieng") for v in par.values())
+    return ca
+
+
+TINH = len(sys.argv) > 1 and sys.argv[1] == "--tinh"  # chi phan tinh (TTL / grep / ContextVar) — dung cho dot bien
+# ---------------------------------------------------------------- 1. hanh vi tren cay hien tai
+kq = {}
+if not TINH:
+    out = chay_probe(BACKEND)
+    kq, log = out.get("kq") or {}, out.get("log") or ""
+    check("probe tra du chuoi (duoc %d / %d)" % (len(kq), len(CHUOI) + 1),
+          set(kq) == set(TEN_CHUOI) | {"c_song_song"})
+    CA = ca_hanh_vi(kq)
+    for _n, _d in CA.items():
+        check(_n, _d)
+    check("log khong co 'Failed to save context after MES error'",
+          "Failed to save context after MES error" not in log)
+
+# ---------------------------------------------------------------- C2. ContextVar truc tiep (gather)
+sys.path.insert(0, BACKEND)
+os.environ.setdefault("DATABASE_ENABLED", "false")
+from app.planner import planner as PL  # noqa: E402
+from app.cache import redis_cache as RC  # noqa: E402
+
+
+async def _cv():
+    async def phien(i):
+        cho = PL.mo_ke_hoach_luot()
+        await asyncio.sleep(0.01 * (4 - i))
+        PL._ghi_ke_hoach_luot({"s": i}, {"e": i})
+        await asyncio.sleep(0.01 * i)
+        return i, PL.ke_hoach_luot(cho)
+
+    r = await asyncio.gather(*[phien(i) for i in range(4)])
+    check("ContextVar gather: moi phien doc dung ke hoach cua minh", all(kh == ({"s": i}, {"e": i}) for i, kh in r))
+    cho = PL.mo_ke_hoach_luot()
+    check("ContextVar: cho moi chua chot -> None", PL.ke_hoach_luot(cho) is None)
+    PL._ghi_ke_hoach_luot({"s": 1}, {"e": 1})
+    cho2 = PL.mo_ke_hoach_luot()
+    check("ContextVar: mo lai -> khong doc ke hoach lan truoc", PL.ke_hoach_luot(cho2) is None)
+    check("ContextVar: ke hoach khong phai dict -> khong ghi",
+          (PL._ghi_ke_hoach_luot(None, {"e": 1}) or PL.ke_hoach_luot(cho2)) is None)
+
+
+asyncio.run(_cv())
+
+
+# ---------------------------------------------------------------- E2. TTL dau theo dong ho gia
+class _RTTL:
+    def __init__(self):
+        self.d, self.han, self.gio, self.ttl = {}, {}, [0], {}
+
+    def _song(self, k):
+        if k in self.han and self.gio[0] >= self.han[k]:
+            self.d.pop(k, None)
+            self.han.pop(k, None)
+        return k in self.d
+
+    async def get(self, k):
+        return self.d.get(k) if self._song(k) else None
+
+    async def setex(self, k, ttl, v):
+        self.d[k], self.han[k], self.ttl[k] = v, self.gio[0] + int(ttl), ttl
+
+    async def delete(self, *ks):
+        for k in ks:
+            self.d.pop(k, None)
+            self.han.pop(k, None)
+
+    async def exists(self, k):
+        return int(self._song(k))
+
+
+async def _ttl():
+    c = RC.RedisCache()
+    r = _RTTL()
+    c.enabled, c.redis_client = True, r
+    k = RC.khoa_chua_co_so("t")
+    await c.set_last_result("t", [{"a": 1}])
+    r.gio[0] = 100
+    await c.danh_dau_chua_co_so("t", {"last_time_from": "2026-06-01"})
+    check("TTL: dau co TTL > 0 va <= SESSION_TTL (%s)" % r.ttl.get(k),
+          isinstance(r.ttl.get(k), int) and 0 < r.ttl[k] <= RC.SESSION_TTL)
+    check("TTL: dau het han khong muon hon bang cu + SESSION_TTL",
+          r.han.get(k, 10 ** 9) <= 100 + RC.SESSION_TTL)
+    check("TTL: con dau -> bang an", await c.get_last_result("t") is None)
+    r.gio[0] = 100 + RC.SESSION_TTL
+    check("TTL: het han -> dau tu mat", await c.get_chua_co_so("t") is None and not await r.exists(k))
+    # bang cu cung het han truoc/dong thoi dau -> khong bao gio lo bang cu sau khi dau het
+    check("TTL: dau het han thi bang cu cung da het (khong lo bang cu)", await c.get_last_result("t") is None)
+    # xoa phien (khoa_phien) xoa ca dau
+    r2 = _RTTL()
+    c.redis_client = r2
+    await c.danh_dau_chua_co_so("u", {"x": 1})
+    for kk in RC.khoa_phien("u"):
+        await r2.delete(kk)
+    check("khoa_phien: xoa phien xoa ca dau", await c.get_chua_co_so("u") is None)
+    # dau phien u khong anh huong phien v
+    await c.set_last_result("v", [{"b": 1}])
+    await c.danh_dau_chua_co_so("u", {"x": 1})
+    check("dau theo phien: phien khac doc bang binh thuong", await c.get_last_result("v") == [{"b": 1}])
+    # Redis tat: khong loi
+    c.enabled = False
+    check("Redis tat: get_last_result None, danh_dau khong nem", await c.get_last_result("v") is None and
+          (await c.danh_dau_chua_co_so("v", {}) is None))
+
+
+asyncio.run(_ttl())
+
+# ---------------------------------------------------------------- D. moi cho doc bang cu qua get_last_result
+APP = os.path.join(BACKEND, "app")
+doc_truc_tiep, rc_truc_tiep, goi_glr = [], [], []
+for goc, _d, fs in os.walk(APP):
+    for f in fs:
+        if not f.endswith(".py"):
+            continue
+        p = os.path.join(goc, f)
+        rel = os.path.relpath(p, BACKEND)
+        for so, dong in enumerate(open(p, encoding="utf-8"), 1):
+            code = dong.split("#", 1)[0]
+            if rel == os.path.join("app", "cache", "redis_cache.py"):
+                continue
+            if re.search(r"""[:"']last_result["'}]""", code):
+                doc_truc_tiep.append("%s:%d" % (rel, so))
+            if re.search(r"redis_client\.(get|mget|getex|exists|keys|scan)\b", code) and "session" in code:
+                rc_truc_tiep.append("%s:%d" % (rel, so))
+            if "get_last_result(" in code:
+                goi_glr.append(rel)
+check("D: khong file app nao doc khoa 'session:*:last_result' truc tiep (%s)" % doc_truc_tiep, not doc_truc_tiep)
+check("D: khong file app nao doc khoa phien qua redis_client truc tiep (%s)" % rc_truc_tiep, not rc_truc_tiep)
+_rc_src = open(os.path.join(APP, "cache", "redis_cache.py"), encoding="utf-8").read()
+check("D: redis_cache chi doc ':last_result' trong get_last_result",
+      len(re.findall(r'self\.get\(f"session:\{session_id\}:last_result"\)', _rc_src)) == 1 and
+      re.search(r"def get_last_result.*?return await self\.get\(f\"session:\{session_id\}:last_result\"\)", _rc_src,
+                re.S) is not None and _rc_src.count(':last_result"') == 3)
+_cat = []
+for goc, _d, fs in os.walk(APP):
+    for f in fs:
+        if f.endswith(".py"):
+            s = open(os.path.join(goc, f), encoding="utf-8").read().splitlines()
+            for i, dong in enumerate(s):
+                if "last_result_cat\")" in dong and ".get(" in dong:
+                    # co "bi cat" chi doc SAU khi get_last_result tra bang (trong 30 dong truoc)
+                    _cat.append(any("get_last_result(" in x for x in s[max(0, i - 30):i]))
+check("D: moi cho doc co last_result_cat deu sau get_last_result (%s)" % _cat, bool(_cat) and all(_cat))
+check("D: get_last_result duoc dung o app.py va export (%s)" % sorted(set(goi_glr)),
+      os.path.join("app", "app.py") in goi_glr)
+
+# ---------------------------------------------------------------- F/G. so voi 16eff9e (git archive)
+CHUOI_SO_LOI = ["h_vi_oee", "h_en_dt", "h_ko_def", "h_vi_401", "h_vi_ct", "b_nhom_vi", "a_truoc_vi", "a_truoc_en"]
+CHUOI_SO_OK = ["g_rong", "g_ok_en", "g_ok_ko", "h_vi_oee_ok", "h_en_dt_ok", "h_ko_def_ok", "h_vi_401_ok", "b_nhom_ok"]
+tmp = tempfile.mkdtemp(prefix="b102t_goc_")
+try:
+    g = subprocess.run(["true"]) if TINH else subprocess.run(["git", "-C", os.path.dirname(BACKEND), "archive", GOC, "Backend"], capture_output=True,
+                       timeout=120)
+    if not TINH:
+        check("tao duoc ban %s (git archive)" % GOC, g.returncode == 0 and bool(g.stdout))
+    if not TINH and g.returncode == 0 and g.stdout:
+        with tarfile.open(fileobj=io.BytesIO(g.stdout)) as tf:
+            tf.extractall(tmp, filter="data")
+        kq_cu = chay_probe(os.path.join(tmp, "Backend"), CHUOI_SO_LOI + CHUOI_SO_OK).get("kq") or {}
+        check("ban %s tra du chuoi" % GOC, set(kq_cu) == set(CHUOI_SO_LOI + CHUOI_SO_OK))
+        # F. luot loi (luot dau tien gap loi trong chuoi): http/error/chat_text y het
+        for ten in CHUOI_SO_LOI:
+            luot = [x for x in CHUOI if x[0] == ten][0][2]
+            for i, (_c, mes) in enumerate(luot):
+                if mes in (OK, RONG):
+                    continue
+                a, b = _l(kq, ten, i), _l(kq_cu, ten, i)
+                check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
+                    ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
+                    (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
+                      bool(b) and (a.get("http"), a.get("error"), a.get("chat_text")) ==
+                      (b.get("http"), b.get("error"), b.get("chat_text")))
+                check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
+        # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
+        for ten in CHUOI_SO_OK:
+            for i, a in enumerate(kq.get(ten) or []):
+                b = _l(kq_cu, ten, i)
+                for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
+                    check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and a.get(k) == b.get(k))
+                check("G %s.%d: khong co dau chua co so" % (ten, i), a.get("chua_co_so") is None)
+        # Khac biet DA GHI RO: luot loi sau chot nay luu ngu canh (ban cu khong) -> cau tiep khac
+        check("ban %s: luot loi KHONG luu ngu canh (khac biet da ghi ro)" % GOC,
+              _l(kq_cu, "h_vi_oee", 0).get("ctx", {}).get("last_time_from") is None)
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+# ---------------------------------------------------------------- I. dot bien
+DOT_BIEN = {
+    # cho giu ke hoach dung chung giua luot / phien (khong tao moi)
+    "cho ke hoach dung chung (khong mo moi moi luot)": (
+        [("app/planner/planner.py", "    cho: Dict[str, Any] = {}\n",
+          "    cho = globals().setdefault('_cho_chung_b102t', {})\n")],
+        ["A a_truoc_vi: khong danh dau chua co so"]),
+    "ContextVar thay bang bien module (lan phien)": (
+        [("app/planner/planner.py", "    cho = _ke_hoach_luot.get()\n", "    cho = _CHO_MODULE_B102T[0]\n"),
+         ("app/planner/planner.py", "    _ke_hoach_luot.set(cho)\n", "    _CHO_MODULE_B102T[0] = cho\n"),
+         ("app/planner/planner.py", "def mo_ke_hoach_luot()", "_CHO_MODULE_B102T = [None]\n\n\ndef mo_ke_hoach_luot()")],
+        ["ContextVar gather"]),  # /analyze: khong co await giua mo va ghi -> chi lo o muc ham (phan tinh)
+    "nhanh loi luu ke hoach thieu (execution_plan rong)": (
+        [("app/app.py", "extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)",
+          "extract_and_save_context(session_id, _kh_loi[0], {}, chua_co_so=True)")],
+        ["B b_nhom_vi: ngu canh luot 502 == luot OK cung cau"]),
+    "danh dau ca o duong thanh cong": (
+        [("app/planner/context_manager.py", "            if chua_co_so:\n", "            if True:\n")],
+        ["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"]),
+    "dau khong co TTL dung (gap 1000 lan)": (
+        [("app/cache/redis_cache.py", "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL)",
+          "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL * 1000)")],
+        ["TTL"]),
+    "luot thanh cong rong cung xoa dau": (
+        [("app/app.py", "        _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()\n",
+          "        _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()\n"
+          "        try:\n            from app.cache.redis_cache import cache as _rc_db, khoa_chua_co_so as _k_db\n"
+          "            await _rc_db.delete(_k_db(session_id))\n        except Exception:\n            pass\n")],
+        ["E e_rong: luot thanh cong rong khong xoa dau"]),
+    "doc bang vong qua redis truc tiep o export": (
+        [("app/app.py", "rows = await _rc.get_last_result(session_id) or []",
+          "rows = await _rc.get(f\"session:{session_id}:last_result\") or []")],
+        ["D"]),
+}
+CHON_DB = ["a_truoc_vi", "b_nhom_vi", "b_nhom_ok", "e_rong", "g_ok_en", "g_ok_ko", "g_rong", "c_song_song"]
+for ten_db, (sua, ca_do) in ([] if TINH else DOT_BIEN.items()):
+    d = tempfile.mkdtemp(prefix="b102t_db_")
+    try:
+        ban = os.path.join(d, "Backend")
+        shutil.copytree(BACKEND, ban, ignore=shutil.ignore_patterns(".env*", "__pycache__", "*.pyc"))
+        ok = True
+        for f, a, b in sua:
+            p = os.path.join(ban, f)
+            s = open(p, encoding="utf-8").read()
+            ok = ok and s.count(a) == 1
+            open(p, "w", encoding="utf-8").write(s.replace(a, b))
+        check("dot bien %r: chuoi goc co dung 1 lan" % ten_db, ok)
+        if ca_do[0] in ("TTL", "D", "ContextVar gather"):
+            # ca tinh (TTL / grep) chay lai phan kiem tren ban dot bien
+            r = subprocess.run([sys.executable, os.path.join(ban, "tests", "test_b102_tester.py"), "--tinh"],
+                               cwd=ban, capture_output=True, text=True, timeout=600)
+            check("dot bien %r bi bat (ca %s do)" % (ten_db, ca_do[0]),
+                  r.returncode != 0 and ("SAI  %s" % ca_do[0]) in r.stdout)
+            continue
+        kq_db = chay_probe(ban, CHON_DB).get("kq") or {}
+        ca = ca_hanh_vi(kq_db)
+        check("dot bien %r bi bat (ca %r do)" % (ten_db, ca_do[0]),
+              len(kq_db) == len(CHON_DB) and all(ca.get(x) is False for x in ca_do))
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)
