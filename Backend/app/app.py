@@ -17,7 +17,7 @@ from app.settings import settings
 from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
-from app.adapters.errors import MesAuthError, ThieuNhaMay, la_loi_cau_hinh, la_loi_token
+from app.adapters.errors import MesAuthError, MesChuaCoApi, ThieuNhaMay, la_loi_cau_hinh, la_loi_token
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
@@ -4188,7 +4188,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         logger.info("[TraKho] lan 2 van ve duong cu -> ghi chu, khong lap")
                         raise e1
                     except (httpx.TransportError, httpx.HTTPStatusError, HoiSauVeDuongCu, HoiSauTraLoi, TraKhoTraLoi,
-                            ThieuNhaMay, MesAuthError):  # B93b: MES 404/5xx o lan 2 -> cau B93, khong duong cu
+                            ThieuNhaMay, MesAuthError, MesChuaCoApi):  # B93b: MES 404/5xx o lan 2 -> cau B93, khong duong cu
                         raise
                     except Exception as _e:  # noqa: BLE001 — loi la o lan 2 -> duong cu + ghi chu, khong 500
                         logger.warning("[TraKho] lan 2 loi %s -> duong cu", type(_e).__name__)
@@ -4205,7 +4205,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         try:
             try:
                 planner_response = await _execute_tra_kho_chon_lai(planner_request)
-            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError):
+            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError, MesChuaCoApi):
                 # B102 (BAI 47 G2): MES loi SAU khi planner da chot ke hoach -> van luu ngu canh da hieu (ky, nha
                 # may, chu de, chieu nhom) bang CUNG ham voi duong thanh cong; cau tiep ("thế còn DJVN?") ke thua
                 # dung luot nay thay vi luot thanh cong cu / hoi lai ky. Chua chot (loi truoc quyet dinh) -> khong ghi.
@@ -4277,6 +4277,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             }
         except MesAuthError as e:
             return await _tra_loi_mes_auth(e)
+        except MesChuaCoApi:
+            # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
+            from app.response_blocks import cau_theo_ma
+            msg = cau_theo_ma("mes_chua_co_api", locale)
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                    "rewritten_input": effective_input if effective_input != user_input else None,
+                    "error": "mes_chua_co_api"}
         except httpx.HTTPStatusError as e:
             # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
             return await _tra_loi_mes_http(e)
@@ -4802,8 +4810,7 @@ def _request_secrets(request: Request | None, authorization: str | None, body_ct
         pass
     if isinstance(body_ctx, dict):
         cands += [body_ctx.get(k) for k in _mt.USER_TOKEN_KEYS] + [body_ctx.get("token")]
-    for name in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN", "GROQ_API_KEY",
-                 "DW_READER_PASSWORD", "ADMIN_API_KEY"):
+    for name in _mt.DICH_VU_TOKEN_ENV + ("GROQ_API_KEY", "DW_READER_PASSWORD", "ADMIN_API_KEY"):
         cands.append(os.getenv(name))
     cands += [k for k in (os.getenv("GROQ_API_KEYS") or "").split(",")]
     # Moi API key hop le (khong chi key cua request nay): loi co the in key khac lay tu settings/env.
@@ -5207,10 +5214,11 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
         logger.error("Tai file MES: token dich vu hong (OEE_API_TOKEN/EXTERNAL_API_TOKEN)")
         raise HTTPException(502, "Sun chưa cấu hình đúng token MES.")
     url = f"{base}{prefix}/file-storage/static/download"
+    # BAI 55: qua mes_gateway nhu moi luot MES (gioi han dong thoi, thu lai, bo loc bi mat tham so); bytes khong cache
     try:
-        async with httpx.AsyncClient(timeout=60) as client:
-            r = await client.get(url, params={"filePath": rel},
-                                 headers={"Authorization": _auth} if _auth != "Bearer " else {})
+        r = await mes_gateway.request("GET", url, params={"filePath": rel},
+                              headers={"Authorization": _auth} if _auth != "Bearer " else {},
+                              timeout=60, cacheable=False, nhi_phan=True)
     except httpx.HTTPError as e:
         logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")

@@ -164,10 +164,14 @@ def loi_quyen(resp: Any, endpoint: str) -> MesAuthError:
 class CachedResponse:
     """Duck-types the parts of httpx.Response the adapters use."""
 
-    def __init__(self, status_code: int, body: str, url: str | None = None):
+    def __init__(self, status_code: int, body: str, url: str | None = None,
+                 content: bytes | None = None, headers: Dict[str, str] | None = None):
         self.status_code = status_code
         self.text = body
         self.url = url  # B93: URL (khong query) de app.py ghi endpoint khi MES tra loi HTTP
+        # BAI 55: chi co khi request(nhi_phan=True) (tai file MES): bytes nguyen + header tra loi (content-type)
+        self.content = content
+        self.headers = headers or {}
 
     def json(self) -> Any:
         return doc_json(self, self.url)
@@ -277,16 +281,21 @@ async def request(
     verify: bool = True,
     retries: int = 3,
     cacheable: bool = True,
+    nhi_phan: bool = False,
 ) -> CachedResponse:
     method = method.upper()
     # BAI 53: token MES chi di trong header Authorization. Body / tham so URL qua CUNG bo loc bi mat voi response
     # (mes_token.scrub_secrets, B54s): ban sao bo khoa ten bi mat / "auth" la dict, che chuoi dang token. Plan mang
     # auth.mes_token cua nguoi hoi -> khong bao gio vao body / URL du ben goi dung payload tu plan.
+    # BAI 55: che THEM theo gia tri bi mat cua luot (token trong header + token dich vu): token duoi khoa la
+    # ({"x": tok}, {"filters": {"maBaoMat": tok}}) truoc day di nguyen vi scrub chi biet ten khoa + dang Bearer/JWT.
+    bi_mat = mes_token.bi_mat_luot(headers)
     if json_body is not None:
-        json_body = mes_token.scrub_secrets(json_body)
+        json_body = mes_token.scrub_secrets(json_body, bi_mat)
     if params:
-        params = mes_token.scrub_secrets(params)
-    use_cache = cacheable and method == "GET"
+        params = mes_token.scrub_secrets(params, bi_mat)
+    # nhi_phan (tai file): bytes khong cache (cache chi giu than chu JSON)
+    use_cache = cacheable and method == "GET" and not nhi_phan
     key = _cache_key(method, url, params, headers) if use_cache else ""
 
     if use_cache:
@@ -304,7 +313,10 @@ async def request(
                             r = await client.post(url, params=params, json=json_body, headers=headers)
                         else:
                             r = await client.get(url, params=params, headers=headers)
-                resp = CachedResponse(r.status_code, r.text, url=url)
+                if nhi_phan:
+                    resp = CachedResponse(r.status_code, "", url=url, content=r.content, headers=dict(r.headers))
+                else:
+                    resp = CachedResponse(r.status_code, r.text, url=url)
                 data_notes.mark_fetch(time.time())
                 # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
                 if cacheable:

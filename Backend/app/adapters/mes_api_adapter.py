@@ -4,7 +4,7 @@ import re
 import httpx
 
 from . import auth_plan, data_notes, mes_gateway, mes_token
-from .errors import MesAuthError, la_loi_token
+from .errors import MesAuthError, MesChuaCoApi, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
 import math
@@ -138,6 +138,19 @@ def _raise_http(resp, url: str, method: str = "GET") -> None:
     thanh ConnectError (-> cau "khong ket noi duoc", sai: MES co tra loi), 404 nuot thanh [] (-> "khong co du lieu",
     sai). MES 200 rong van la khong co du lieu nhu cu."""
     raise mes_gateway.loi_http(resp.status_code, url, method, "MES tra ma %d" % resp.status_code)
+
+
+def _la_report(url: Any) -> bool:
+    """BAI 55: URL la dia chi mac dinh `/report` (MES khong co endpoint nay)."""
+    return mes_gateway._bo_query(url).rstrip("/").endswith("/report")
+
+
+def _chua_co_api(execution_plan: Dict[str, Any]) -> MesChuaCoApi:
+    """BAI 55: MOT cach dung loi "chua co API MES cho ke hoach nay" (khong goi MES); log chi entity / metrics."""
+    plan = execution_plan or {}
+    logger.warning("Chua co API MES cho ke hoach nay (entity=%s, metrics=%s, action=%s) -> khong goi MES",
+                   plan.get("entity"), plan.get("metrics"), plan.get("action"))
+    return MesChuaCoApi(plan.get("entity"), plan.get("metrics"))
 
 
 class ApiDataAdapter:
@@ -580,8 +593,12 @@ class ApiDataAdapter:
             # B93d: URL / tham so / payload chi qua log_an_toan (bo query, chi ten khoa), header chi ten
             logger.debug("MES %s %s headers=%s payload=%s", method, mes_gateway.log_an_toan(url, params=params),
                          sorted(safe_headers), mes_gateway.log_an_toan(params=payload) if method == "POST" else None)
+            if _la_report(url):
+                # BAI 55: template tro ve dia chi mac dinh /report (MES khong co) -> cung luat nhanh khong endpoint
+                raise _chua_co_api(execution_plan)
             # All MES traffic goes through the shared gateway: concurrency cap,
             # single-flight, and a Redis response cache (long TTL for closed months).
+            # BAI 55: moi loi (truyen tai, loi khong luong truoc) NOI ra — tra [] = "khong co du lieu" la noi doi.
             try:
                 r = await mes_gateway.request(
                     method,
@@ -593,24 +610,11 @@ class ApiDataAdapter:
                     verify=self.verify_tls,
                     retries=retries,
                 )
-            except httpx.TransportError as e:
-                # Moi loi truyen tai (ReadError khi tunnel dut, timeout, connect...)
-                # phai NOI ra: tra ve [] se hien thi thanh "khong co du lieu" —
-                # nguoi dung khong the phan biet mat ket noi voi thuc su trong.
-                logger.exception("MES %s transport error: %s | %s", method, type(e).__name__, mes_gateway.log_an_toan(url))
-                raise
             except Exception as e:
-                logger.exception("MES %s unexpected error: %s | %s", method, type(e).__name__, mes_gateway.log_an_toan(url))
-                return []
+                logger.warning("MES %s loi: %s | %s", method, type(e).__name__, mes_gateway.log_an_toan(url))
+                raise
 
             logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
-            if url.endswith("/report"):
-                # Khong template nao khop -> roi ve dia chi mac dinh, MES tra 404
-                # va nguoi dung nhan bang rong ma khong hieu vi sao.
-                logger.warning(
-                    "Khong co template phu hop cho ke hoach nay (entity=%s, metrics=%s) "
-                    "-> goi nham endpoint mac dinh /report",
-                    execution_plan.get("entity"), execution_plan.get("metrics"))
             if r.status_code != 200:
                 safe_headers = {
                     k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
@@ -622,22 +626,16 @@ class ApiDataAdapter:
                 # Phai dung TRUOC _raise_http: 601 la token bi tu choi, khong phai MES loi
                 _raise_if_auth(r, url)
                 _raise_http(r, url, method)
-            try:
-                data = r.json()
-                # Paginated endpoints (data.content + totalPages) return only the
-                # first page here; without this the result is silently truncated
-                # (defect stats were undercounted at the 1000-row page size).
-                data = await self._fetch_remaining_pages(
-                    data, method, url, params,
-                    (payload if method == "POST" else None), headers, retries,
-                )
-            except (MesAuthError, httpx.TransportError, mes_gateway.MesKhongDocDuoc):
-                # Trang sau bi tu choi / dut mang / trang 1 MES tra 200 ma than khong doc duoc (B93c): phai noi ra,
-                # khong duoc nuot thanh "khong co du lieu"
-                raise
-            except Exception as e:
-                logger.warning("MES response not JSON: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
-                return []
+            # Trang 1 khong doc duoc -> MesKhongDocDuoc (B93c); trang sau bi tu choi / dut mang -> noi ra. BAI 55: bo
+            # `except Exception: return []` — moi loi con lai cung khong duoc thanh "khong co du lieu".
+            data = r.json()
+            # Paginated endpoints (data.content + totalPages) return only the
+            # first page here; without this the result is silently truncated
+            # (defect stats were undercounted at the 1000-row page size).
+            data = await self._fetch_remaining_pages(
+                data, method, url, params,
+                (payload if method == "POST" else None), headers, retries,
+            )
 
         elif action == "production_order_search":
             # build URL from EXTERNAL_API_BASE_URL + prefix + /productionOrder/search
@@ -690,22 +688,14 @@ class ApiDataAdapter:
                 for k, v in headers.items()
             }
             logger.debug("MES GET %s headers=%s", mes_gateway.log_an_toan(url, params=params), sorted(safe_headers))
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                r = None
-                for attempt in range(retries):
-                    try:
-                        r = await client.get(url, params=params, headers=headers)
-                        break
-                    except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                        logger.warning("MES GET attempt %d failed: %s | %s", attempt + 1, type(e).__name__, mes_gateway.log_an_toan(url))
-                        if attempt + 1 < retries:
-                            await asyncio.sleep(2 ** attempt)
-                            continue
-                        logger.exception("MES GET failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
-                        raise
-                    except Exception as e:
-                        logger.exception("MES GET unexpected error: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
-                        return []
+            # BAI 55: qua mes_gateway nhu moi luot MES (truoc day httpx thang: khong gioi han dong thoi, khong cache, khong
+            # bo loc bi mat; loi la -> [] = "khong co du lieu"). Thu lai / loi truyen tai do gateway lo, loi nao cung noi ra.
+            try:
+                r = await mes_gateway.request("GET", url, params=params, headers=headers, timeout=self.timeout,
+                                              verify=self.verify_tls, retries=retries)
+            except Exception as e:
+                logger.warning("MES GET loi: %s | %s", type(e).__name__, mes_gateway.log_an_toan(url))
+                raise
 
             logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
@@ -720,42 +710,11 @@ class ApiDataAdapter:
             data = mes_gateway.doc_json(r, url, "GET")  # B93c: than khong doc duoc -> cau B93, khong nuot thanh []
 
         else:
-            # BAI 53: duong POST /report cu cung qua mes_gateway nhu moi luot MES khac (MOT cua: body / tham so qua bo
-            # loc bi mat, gioi han dong thoi, thu lai). Truoc day goi httpx thang voi dict(plan) -> auth.mes_token cua
-            # nguoi hoi di nguyen trong body.
-            payload = dict(execution_plan or {})
-            # Some MES gateways expect featureCode in body.
-            if feature_code:
-                payload.setdefault("featureCode", feature_code)
-            safe_headers = {
-                k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                for k, v in headers.items()
-            }
-            logger.debug("MES request to %s headers=%s", mes_gateway.log_an_toan(self.base_url, params=payload), sorted(safe_headers))
-            try:
-                r = await mes_gateway.request(
-                    "POST", self.base_url, json_body=payload, headers=headers, timeout=self.timeout,
-                    verify=self.verify_tls, retries=retries,
-                )
-            except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                logger.exception("MES POST failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
-                raise
-            except Exception as e:
-                logger.exception("MES request failed: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
-                return []
-
-            logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
-            if r.status_code != 200:
-                safe_headers = {
-                    k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                    for k, v in headers.items()
-                }
-                logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
-                               mes_gateway.log_an_toan(self.base_url, r.text), sorted(safe_headers))
-                _raise_if_auth(r, self.base_url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
-                _raise_http(r, self.base_url, "POST")  # B93b
-
-            data = mes_gateway.doc_json(r, self.base_url, "POST")  # B93c
+            # BAI 55 (goc BAI 53): ke hoach khong khop template API nao. Truoc day POST /report voi body = nguyen plan
+            # (auth, filters, metrics... — danh sach khoa duoc gui la "moi thu trong plan", khong ai khai). MES khong co
+            # /report: prod 3/3 tra 404 {"path":"/api/rest/v1/report"}, eval 49x 404 + 23x 599, chua lan nao 200 ->
+            # khong co hop dong body nao de giu. Chu SP chot (qua S2): khong goi MES, noi ro "chua co API".
+            raise _chua_co_api(execution_plan)
         # If the API returns a wrapper, try to normalize to a list of rows.
         # Some MES endpoints return: { data: [...] }
         # Others return: { data: { content: [...], pageable: {...}, ... } }
@@ -1229,110 +1188,107 @@ class ApiDataAdapter:
         po_list = ",".join(sorted(po_numbers)[:100])  # Limit to first 100 POs to avoid URL length issues
         po_params["poCodes"] = po_list
         
-        try:
-            async with httpx.AsyncClient(timeout=self.timeout) as client:
-                logger.debug("Fetching PO data %s", mes_gateway.log_an_toan(po_url, params=po_params))
-                r = await client.get(po_url, params=po_params, headers=headers)
-                
-                if r.status_code != 200:
-                    logger.warning(f"PO API returned {r.status_code}, cannot enrich defect data")
-                    return
-                
-                po_data = mes_gateway.doc_json(r, po_url)  # B93c: mot cho doc JSON; loi -> except duoi (lam giau tuy chon)
-                
-                # Extract PO rows from response
-                po_rows = []
-                if isinstance(po_data, dict) and "data" in po_data:
-                    inner = po_data.get("data")
-                    if isinstance(inner, list):
-                        po_rows = inner
-                    elif isinstance(inner, dict):
-                        po_rows = inner.get("content") or inner.get("rows") or []
-                elif isinstance(po_data, dict) and "content" in po_data:
-                    po_rows = po_data.get("content", [])
-                elif isinstance(po_data, list):
-                    po_rows = po_data
-                
-                if not po_rows:
-                    logger.warning("No PO data returned from production order API")
-                    return
-                
-                # Build PO number -> line info mapping
-                po_to_line_map = {}
-                for po_row in po_rows:
-                    po_code = (
-                        po_row.get("poCode") or 
-                        po_row.get("po_code") or 
-                        po_row.get("code") or
-                        po_row.get("productionOrderCode")
-                    )
-                    if not po_code:
-                        continue
-                    
-                    # Extract line info from PO row
-                    line_info = {
-                        "lineCode": (
-                            self._get_nested_value(po_row, "line.code") or
-                            po_row.get("lineCode") or
-                            po_row.get("line_code")
-                        ),
-                        "lineName": (
-                            self._get_nested_value(po_row, "line.name") or
-                            po_row.get("lineName") or
-                            po_row.get("line_name")
-                        ),
-                        "modelCode": (
-                            self._get_nested_value(po_row, "model.code") or
-                            po_row.get("modelCode") or
-                            po_row.get("model_code")
-                        ),
-                        "modelName": (
-                            self._get_nested_value(po_row, "model.name") or
-                            po_row.get("modelName") or
-                            po_row.get("model_name")
-                        ),
-                        "processTypeCode": (
-                            self._get_nested_value(po_row, "process.code") or
-                            po_row.get("processTypeCode") or
-                            po_row.get("process_code")
-                        ),
-                        "processTypeName": (
-                            self._get_nested_value(po_row, "process.name") or
-                            po_row.get("processTypeName") or
-                            po_row.get("process_name")
-                        )
-                    }
-                    po_to_line_map[po_code] = line_info
-                
-                logger.info(f"Built PO -> line mapping with {len(po_to_line_map)} entries")
-                
-                # Enrich defect rows with line info
-                enriched_count = 0
-                for row in defect_rows:
-                    # Find PO code in defect row
-                    po_code = None
-                    for field in po_field_candidates:
-                        val = self._get_nested_value(row, field)
-                        if val and isinstance(val, str):
-                            po_code = val
-                            break
-                    
-                    if not po_code or po_code not in po_to_line_map:
-                        continue
-                    
-                    # Merge line info into defect row
-                    line_info = po_to_line_map[po_code]
-                    for key, value in line_info.items():
-                        if value and key not in row:
-                            row[key] = value
-                    enriched_count += 1
-                
-                logger.info(f"Enriched {enriched_count}/{len(defect_rows)} defect rows with line info")
-                
-        except Exception as e:
-            logger.warning("Failed to enrich defect data with line info: %s", type(e).__name__, exc_info=True)
-            # Don't fail the whole query if enrichment fails
+        # BAI 55: qua mes_gateway nhu moi luot MES (truoc day httpx thang: khong gioi han dong thoi, khong cache, khong
+        # bo loc bi mat). Loi KHONG con nuot: nguoi hoi chia theo line ma lam giau hong thi bang ra sai (dong thieu
+        # line gom vao 'khong ro') ma khong ai biet -> MES tu choi / loi HTTP / dut mang / than hong deu noi ra (B93).
+        logger.debug("Fetching PO data %s", mes_gateway.log_an_toan(po_url, params=po_params))
+        r = await mes_gateway.request("GET", po_url, params=po_params, headers=headers, timeout=self.timeout,
+                                      verify=self.verify_tls, retries=int(os.getenv("EXTERNAL_API_RETRIES", "3")))
+        if r.status_code != 200:
+            logger.warning("PO API returned %s | %s", r.status_code, mes_gateway.log_an_toan(po_url, r.text, po_params))
+            _raise_if_auth(r, po_url)
+            _raise_http(r, po_url)
+        po_data = mes_gateway.doc_json(r, po_url)  # B93c
+
+        # Extract PO rows from response
+        po_rows = []
+        if isinstance(po_data, dict) and "data" in po_data:
+            inner = po_data.get("data")
+            if isinstance(inner, list):
+                po_rows = inner
+            elif isinstance(inner, dict):
+                po_rows = inner.get("content") or inner.get("rows") or []
+        elif isinstance(po_data, dict) and "content" in po_data:
+            po_rows = po_data.get("content", [])
+        elif isinstance(po_data, list):
+            po_rows = po_data
+        
+        if not po_rows:
+            logger.warning("No PO data returned from production order API")
             return
+        
+        # Build PO number -> line info mapping
+        po_to_line_map = {}
+        for po_row in po_rows:
+            po_code = (
+                po_row.get("poCode") or 
+                po_row.get("po_code") or 
+                po_row.get("code") or
+                po_row.get("productionOrderCode")
+            )
+            if not po_code:
+                continue
+            
+            # Extract line info from PO row
+            line_info = {
+                "lineCode": (
+                    self._get_nested_value(po_row, "line.code") or
+                    po_row.get("lineCode") or
+                    po_row.get("line_code")
+                ),
+                "lineName": (
+                    self._get_nested_value(po_row, "line.name") or
+                    po_row.get("lineName") or
+                    po_row.get("line_name")
+                ),
+                "modelCode": (
+                    self._get_nested_value(po_row, "model.code") or
+                    po_row.get("modelCode") or
+                    po_row.get("model_code")
+                ),
+                "modelName": (
+                    self._get_nested_value(po_row, "model.name") or
+                    po_row.get("modelName") or
+                    po_row.get("model_name")
+                ),
+                "processTypeCode": (
+                    self._get_nested_value(po_row, "process.code") or
+                    po_row.get("processTypeCode") or
+                    po_row.get("process_code")
+                ),
+                "processTypeName": (
+                    self._get_nested_value(po_row, "process.name") or
+                    po_row.get("processTypeName") or
+                    po_row.get("process_name")
+                )
+            }
+            po_to_line_map[po_code] = line_info
+        
+        logger.info(f"Built PO -> line mapping with {len(po_to_line_map)} entries")
+        
+        # Enrich defect rows with line info
+        enriched_count = 0
+        for row in defect_rows:
+            # Find PO code in defect row
+            po_code = None
+            for field in po_field_candidates:
+                val = self._get_nested_value(row, field)
+                if val and isinstance(val, str):
+                    po_code = val
+                    break
+            
+            if not po_code or po_code not in po_to_line_map:
+                continue
+            
+            # Merge line info into defect row
+            line_info = po_to_line_map[po_code]
+            for key, value in line_info.items():
+                if value and key not in row:
+                    row[key] = value
+            enriched_count += 1
+        
+        logger.info(f"Enriched {enriched_count}/{len(defect_rows)} defect rows with line info")
+        
     
     def _build_po_search_url(self, execution_plan: Dict[str, Any]) -> str:
         """Build production order search URL based on base URL configuration."""

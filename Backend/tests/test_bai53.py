@@ -13,8 +13,9 @@ Bat bien (sau BAI 53):
     response B54s) -> token chi o header Authorization.
   - Moi lan doc env token dich vu trong app/adapters nam trong doi so cua mes_token.dich_vu_token (AST).
 
-A. /report cu: token nguoi hoi (auth.mes_token / auth.token / "Bearer x" / khoa la trong plan) khong vao body, van o
-   header; body giu phan khong bi mat (entity, filters, featureCode); che do dich vu; log khong chua token.
+A0. (BAI 55) plan khong endpoint: MES khong co /report -> MesChuaCoApi, 0 luot HTTP, plan goc khong bi sua.
+A. template POST: token nguoi hoi (auth.mes_token / auth.token / "Bearer x" / khoa la trong plan / gia tri duoi khoa
+   la) khong vao body / URL, van o header; body giu phan khong bi mat; che do dich vu; log khong chua token.
 B. mes_gateway.request: body + params long nhau bi loc, gia tri thuong giu, dict goc khong bi sua; duong endpoint
    POST / GET cua template.
 C. Token dich vu: env hong -> "" + log [CAU HINH] (khong ghi gia tri); "Bearer  x" / MES_API_TOKEN dung duoc;
@@ -125,19 +126,58 @@ def plan_report(**them):
     return p
 
 
-# ================================================================ A. POST /report cu (plan khong endpoint / action)
+def plan_tpl(**them):
+    """BAI 55: plan template POST (duong body gui MES con lai sau khi bo /report); query_params anh xa ca khoa la
+    mang token -> chi bo loc gateway giu token khoi body / URL."""
+    p = {"entity": "production", "template_id": "bai53", "viz": "table", "endpoint": "/bao-cao/bai53",
+         "method": "POST", "query_params": {"factoryCode": "factoryPk", "lineCode": "lineCode", "token": "token",
+                                            "mesToken": "mesToken", "maTra": "maTra", "ghiChu": "ghiChu"},
+         "filters": {"factoryCode": "FAC01", "lineCode": "L1", "from": "2026-10-01", "to": "2026-10-02"}}
+    p.update(them)
+    return p
+
+
+# ================================================================ A0. plan khong endpoint (duong POST /report cu)
+# BAI 55: MES khong co /report -> khong goi MES, nem MesChuaCoApi; 0 luot HTTP nen khong body nao mang token.
 AD = mes_api_adapter.ApiDataAdapter()
+ChuaCoApi = getattr(__import__("app.adapters.errors", fromlist=["x"]), "MesChuaCoApi", None) or type("_Khong", (Exception,), {})
+for ten, plan in [("auth.mes_token", plan_report(auth={"mes_token": USER})),
+                  ("khoa la trong plan", plan_report(auth={"mes_token": USER}, mesToken=USER2)),
+                  ("che do dich vu", plan_report())]:
+    CAP.clear()
+    goc = json.dumps(plan, sort_keys=True)
+    try:
+        chay(AD._execute_api(plan))
+        loi = None
+    except Exception as e:  # noqa: BLE001
+        loi = e
+    check("A0 %s: khong endpoint -> MesChuaCoApi, 0 luot HTTP" % ten, isinstance(loi, ChuaCoApi) and not CAP,
+          (type(loi).__name__, CAP))
+    check("A0 %s: thong diep loi khong chua token" % ten,
+          not any(t in str(loi) for t in (USER, USER2, SVC)), str(loi)[:120])
+    check("A0 %s: plan goc khong bi sua" % ten, json.dumps(plan, sort_keys=True) == goc)
+
+# ================================================================ A. template POST: body / URL gui MES
 CA_A = [
-    ("auth.mes_token", plan_report(auth={"mes_token": USER}), USER),
-    ("auth.token", plan_report(auth={"token": USER}), USER),
-    ("auth.mes_token 'Bearer x'", plan_report(auth={"mes_token": "Bearer " + USER}), USER),
-    ("auth + khoa la mesToken / authorization trong plan va filters",
-     plan_report(auth={"mes_token": USER}, mesToken=USER2, authorization="Bearer " + USER2,
-                 filters={"factoryCode": "FAC01", "from": "2026-10-01", "to": "2026-10-02", "token": USER2}), USER),
-    ("che do dich vu (khong auth)", plan_report(), SVC),
+    ("auth.mes_token", plan_tpl(auth={"mes_token": USER}), USER),
+    ("auth.token", plan_tpl(auth={"token": USER}), USER),
+    ("auth.mes_token 'Bearer x'", plan_tpl(auth={"mes_token": "Bearer " + USER}), USER),
+    ("auth + khoa la mesToken / authorization / token trong plan va filters",
+     plan_tpl(auth={"mes_token": USER}, mesToken=USER2, authorization="Bearer " + USER2,
+              filters={"factoryCode": "FAC01", "lineCode": "L1", "from": "2026-10-01", "to": "2026-10-02",
+                       "token": USER2, "mesToken": USER2, "ghiChu": "Bearer " + USER2}), USER),
+    # BAI 55: token nguoi hoi duoi khoa la KHONG ten bi mat, khong dang Bearer -> chi che theo gia tri moi bat
+    ("token nguoi hoi duoi khoa la (maTra)",
+     plan_tpl(auth={"mes_token": USER}, filters={"factoryCode": "FAC01", "lineCode": "L1", "from": "2026-10-01",
+                                                 "to": "2026-10-02", "maTra": USER}), USER),
+    ("token dich vu duoi khoa la (maTra)",
+     plan_tpl(filters={"factoryCode": "FAC01", "lineCode": "L1", "from": "2026-10-01", "to": "2026-10-02",
+                       "maTra": SVC}), SVC),
+    ("che do dich vu (khong auth)", plan_tpl(), SVC),
 ]
 for ten, plan, mong in CA_A:
     CAP.clear()
+    mes_gateway._mem_cache.clear()
     goc = json.dumps(plan, sort_keys=True)
     try:
         rows = chay(AD._execute_api(plan))
@@ -149,8 +189,8 @@ for ten, plan, mong in CA_A:
         than = json.loads(r.get("body") or "null")
     except ValueError:
         than = None
-    check("A %s: 1 luot POST /report, tra dung dong" % ten,
-          loi is None and len(CAP) == 1 and r.get("method") == "POST" and r.get("path", "").endswith("/report")
+    check("A %s: 1 luot POST template, tra dung dong" % ten,
+          loi is None and len(CAP) == 1 and r.get("method") == "POST" and r.get("path", "").endswith("/bao-cao/bai53")
           and rows == [{"lineCode": "L1", "qty": 5}], (loi, CAP, rows))
     check("A %s: token (nguoi hoi + dich vu) KHONG co trong body / URL" % ten,
           bool(r) and not any(t in (r.get("body", "") + r.get("url", "")) for t in (USER, USER2, SVC)),
@@ -158,10 +198,9 @@ for ten, plan, mong in CA_A:
     check("A %s: body khong con khoa bi mat / auth o moi do sau" % ten,
           isinstance(than, dict) and not khoa_bi_mat(than), khoa_bi_mat(than))
     check("A %s: token van o header Authorization" % ten, r.get("auth") == "Bearer " + mong, r.get("auth"))
-    check("A %s: body giu phan khong bi mat (entity, filters, featureCode)" % ten,
-          isinstance(than, dict) and than.get("entity") == "production" and than.get("featureCode") == FEAT
-          and (than.get("filters") or {}).get("factoryCode") == "FAC01"
-          and (than.get("filters") or {}).get("from") == "2026-10-01", than)
+    check("A %s: body giu phan khong bi mat (factoryPk, lineCode, from, featureCode)" % ten,
+          isinstance(than, dict) and than.get("featureCode") == FEAT and than.get("factoryPk") == "FAC01"
+          and than.get("lineCode") == "L1" and than.get("from") == "2026-10-01", than)
     check("A %s: plan goc khong bi sua" % ten, json.dumps(plan, sort_keys=True) == goc)
 
 # ================================================================ B. mes_gateway.request: mot cua loc body / tham so
@@ -187,6 +226,8 @@ check("B gateway POST: token khong co trong body / URL (khoa long nhau, chuoi 'B
 check("B gateway POST: gia tri thuong giu nguyen",
       isinstance(tb, dict) and tb.get("x") == 1 and tb.get("ten") == "Line A" and tb.get("lop") == [{"giu": "L1"}]
       and "lineCode=L1" in rb.get("url", "") and "page=0" in rb.get("url", ""), (tb, rb.get("url")))
+check("B gateway POST: body khong con khoa bi mat / auth o moi do sau (khong chi che gia tri)",
+      isinstance(tb, dict) and not khoa_bi_mat(tb), khoa_bi_mat(tb))
 check("B gateway POST: header Authorization giu nguyen", rb.get("auth") == "Bearer " + USER, rb.get("auth"))
 check("B gateway: dict goc cua ben goi khong bi sua", json.dumps([than_vao, tham_vao], sort_keys=True) == goc_b)
 
@@ -246,7 +287,7 @@ check("C env token hong -> log [CAU HINH] ten adapter, KHONG ghi gia tri",
       "[CAU HINH]" in log_hong and HONG not in log_hong and "DICHVU" not in log_hong, log_hong[-300:])
 CAP.clear()
 try:
-    chay(a_hong._execute_api(plan_report()))
+    chay(a_hong._execute_api(plan_tpl()))
     loi_c = None
 except Exception as e:  # noqa: BLE001
     loi_c = str(e)
@@ -254,7 +295,7 @@ check("C env token hong + khong token nguoi hoi -> mes_missing_access_token, 0 l
       loi_c is not None and "mes_missing_access_token" in loi_c and not CAP, (loi_c, CAP))
 CAP.clear()
 try:
-    chay(a_hong._execute_api(plan_report(auth={"mes_token": USER})))
+    chay(a_hong._execute_api(plan_tpl(auth={"mes_token": USER})))
 except Exception:  # noqa: BLE001
     pass
 check("C env token hong + token nguoi hoi -> goi bang token nguoi hoi",
@@ -263,14 +304,14 @@ check("C env token hong + token nguoi hoi -> goi bang token nguoi hoi",
 a_b = ad_moi({"EXTERNAL_API_TOKEN": "  Bearer  " + SVC + "  "})
 CAP.clear()
 try:
-    chay(a_b._execute_api(plan_report()))
+    chay(a_b._execute_api(plan_tpl()))
 except Exception:  # noqa: BLE001
     pass
 check("C env 'Bearer  x' co khoang trang -> header 'Bearer x'", len(CAP) == 1 and CAP[0]["auth"] == "Bearer " + SVC, CAP)
 a_m = ad_moi({"MES_API_TOKEN": SVC})
 CAP.clear()
 try:
-    chay(a_m._execute_api(plan_report()))
+    chay(a_m._execute_api(plan_tpl()))
 except Exception:  # noqa: BLE001
     pass
 check("C chi MES_API_TOKEN -> van dung (thu tu env cu cua ApiDataAdapter)",
@@ -331,17 +372,19 @@ if not LA_CON:
 
     DOT_BIEN = {
         "D0 TAI HIEN: adapters cua e470fff (truoc BAI 53)": [(f, None, cu_cua(f)) for f in (MA, GW)],
-        "gateway khong loc body": [(GW, "        json_body = mes_token.scrub_secrets(json_body)\n", "        pass\n")],
-        "gateway khong loc tham so": [(GW, "        params = mes_token.scrub_secrets(params)\n", "        pass\n")],
+        "gateway khong loc body": [(GW, "        json_body = mes_token.scrub_secrets(json_body, bi_mat)\n",
+                                    "        pass\n")],
+        "gateway khong loc tham so": [(GW, "        params = mes_token.scrub_secrets(params, bi_mat)\n", "        pass\n")],
+        "gateway khong che theo gia tri (BAI 55)": [(GW, "    bi_mat = mes_token.bi_mat_luot(headers)\n",
+                                                     "    bi_mat = []\n")],
         "loc bo luat auth la dict": [(MT, 'if nk in _SECRET_KEYS or (nk == "auth" and isinstance(v, dict)):',
                                       "if nk in _SECRET_KEYS:")],
-        "/report goi httpx thang voi dict(plan)": [(MA, "                r = await mes_gateway.request(\n"
-                                                        '                    "POST", self.base_url,',
-                                                    "                async with httpx.AsyncClient(timeout=self.timeout) "
-                                                    "as _c:\n                    r = await _c.post(self.base_url, "
-                                                    "json=payload, headers=headers)\n                r = r if True else "
-                                                    "await mes_gateway.request(\n"
-                                                    '                    "POST", self.base_url,')],
+        # nhanh khong endpoint tro lai POST /report bang httpx thang voi dict(plan) (hanh vi truoc BAI 53/55)
+        "khong endpoint POST /report httpx thang voi dict(plan)": [
+            (MA, "            raise _chua_co_api(execution_plan)\n        # If the API",
+             "            async with httpx.AsyncClient(timeout=self.timeout) as _c:\n"
+             "                r = await _c.post(self.base_url, json=dict(execution_plan), headers=headers)\n"
+             "            data = r.json()\n        # If the API")],
         "ApiDataAdapter.bearer doc env thang": [(MA, 'self.bearer = mes_token.dich_vu_token("api", os.getenv('
                                                      '"EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN") or "")',
                                                  'self.bearer = os.getenv("EXTERNAL_API_TOKEN") or '
@@ -352,8 +395,8 @@ if not LA_CON:
                                'os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or ""')],
     }
     # dot bien cham duong body gui MES -> chay ca test dau-cuoi (test_bai53_e2e.py)
-    DO_E2E = {k for k in DOT_BIEN if k.startswith("D0") or k in ("gateway khong loc body", "loc bo luat auth la dict",
-                                                                 "/report goi httpx thang voi dict(plan)")}
+    # (BAI 55: dau-cuoi khong con luot HTTP nao o nhanh khong endpoint -> chi dot bien mo lai luot do moi lam do)
+    DO_E2E = {k for k in DOT_BIEN if k.startswith("D0") or k == "khong endpoint POST /report httpx thang voi dict(plan)"}
     for ten, sua in DOT_BIEN.items():
         d = tempfile.mkdtemp(prefix="sun_bai53_db_")
         try:
