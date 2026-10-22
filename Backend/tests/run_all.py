@@ -704,6 +704,11 @@ UNIT = [
     ("B62y tester (BÀI 45) — oracle luật token × 16 cửa (kể cả sản lượng/lỗi), hỏng → TokenHong 0 MES 0 cache, không lộ "
      "token trong log; trợ từ Hàn theo ontology tạm ở 3 nơi; từ đệm dài tuyến tính; 16 đột biến",
      ["tests/test_b62y_tester.py"], ""),
+    # ~1-2 phut, BAI 45 SUA (b996acd) tester 2: 8 duong ra MES trong ApiDataAdapter (GET/POST/POST base/PO action/
+    # phan trang/ghep line/kho loi/kho PO) + 4 nhanh adapter x 279 dang auth, token dich vu bien, quet tinh, 14 dot bien
+    ("B62y tester 2 (BÀI 45 SỬA) — mọi đường ra MES của cửa sản lượng/lỗi (GET/POST/phân trang/ghép line/kho) "
+     "cùng một luật token người hỏi, hỏng → TokenHong 0 MES; không còn chỗ tự đọc mes_token/token; 14 đột biến",
+     ["tests/test_b62y_tester2.py"], ""),
     ("Kho: B89 sửa — tên đối tác từ englishName/nationalName (MES thật không có name), nhãn cột partner",
      ["tests/test_b89_s1fix.py"], ""),
     ("Nhập/xuất/tồn kỳ X — ca phá B09c2b1 (gating token/routing test, regex, gap, số âm, làm tròn, DwUnavailable)",
