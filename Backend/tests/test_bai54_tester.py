@@ -188,6 +188,10 @@ CAU_T = [
     ("TMS 어제 라인별 생산량", "ko", "tieng Han + ghep OEE"),
     ("OEE by line DJVN yesterday", "en", "tieng Anh DJVN + OEE"),
     ("sản lượng theo line DJVN hôm qua", "vi", "DJVN ghep OEE"),
+    ("TMS 시리얼 ABC123 추적", "ko", "VONG 2: truy vet tieng Han"),
+    ("truy vết serial ABC123 DJVN", "vi", "VONG 2: truy vet DJVN"),
+    ("đếm serial DJVN hôm qua", "vi", "VONG 2: dem serial"),
+    ("TMS 시리얼 몇 개 어제", "ko", "VONG 2: dem serial tieng Han"),
 ]
 for cau, loc, mota in CAU_T:
     for ten, ctx, mong in NGU_CANH:
@@ -196,6 +200,8 @@ for cau, loc, mota in CAU_T:
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
         check(nhan + ": /analyze 200 (%s)" % mota, code == 200, code)
+        if "dem serial" not in mota:  # dem serial can Groq chon cong cu -> khong co luot MES khi khong Groq
+            check(nhan + ": CO it nhat 1 luot MES (khong rong gia tao)", len(cap) >= 1, tom(cap))
         check(nhan + ": MOI luot MES (%d luot) mang Bearer <dung token>" % len(cap), all(
             c["auth"] == "Bearer " + mong for c in cap), tom(cap))
         if mong == USER:
@@ -212,6 +218,15 @@ for cau, loc in [("TMS 어제 라인별 생산량", "ko"), ("sản lượng theo
         check("F %s | %d: 200, khong lo token, khong token dich vu" % (cau[:20], st),
               code == 200 and USER not in s and SVC not in s and not any(SVC in (c["auth"] or "") for c in CAP),
               (code, tom(CAP)))
+
+# F2. VONG 2: token hong -> 0 luot MES; roi cau che do dich vu ngay sau khong thua huong token nguoi truoc
+for cau in ("truy vết serial ABC123 TMS", "sản lượng theo line TMS hôm qua"):
+    code, b = hoi(cau, "vi", {"mesToken": "hong\u200btoken"})
+    check("F2 token hong | %s: 0 luot MES, khong token dich vu" % cau[:20], not CAP, tom(CAP))
+    code, b = hoi(cau, "vi", {"mesToken": USER})
+    code, b = hoi(cau, "vi", {})
+    check("F2 sau yeu cau co token, yeu cau dich vu | %s: toan token dich vu, khong USER" % cau[:20],
+          CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), tom(CAP))
 
 # G. ngu canh: yeu cau song song khong lan; het yeu cau sach; loi giua chung van ha
 async def _song_song():
