@@ -17,6 +17,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.ai import khung_tra_loi as ktl
 from app.planner import chi_so as _chi_so
 
 # Cau hoi dai gan nhu chac co them y khac ("... va tai sao"), khong con la cau top-1 don
@@ -228,11 +229,11 @@ def _nhan(ma: str, ten: Dict[str, str]) -> str:
     return "%s (%s)" % (ma, t) if t and t != ma else ma
 
 
-def _bo_qua(n: int, vi: bool, ly_do_vi: str, ly_do_en: str) -> str:
+def _bo_qua(n: int, loc: Any, ly_do: str) -> str:
+    """Ghi chu "bo qua n dong"; ly_do = MA cau ly do o khung_tra_loi (cr_ly_*). loc = locale (cau do ktl chon)."""
     if not n:
         return ""
-    return (" (Bỏ qua %d dòng: %s.)" % (n, ly_do_vi)) if vi else (
-        " (Skipped %d row%s: %s.)" % (n, "" if n == 1 else "s", ly_do_en))
+    return ktl.cau("cr_bo_qua", loc, n=n, s="" if n == 1 else "s", ly=ktl.cau(ly_do, loc))
 
 
 def _chon(gia_tri: Dict[str, float], order: str, le: int) -> List[str]:
@@ -276,10 +277,7 @@ def _tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Opti
     order, metric = spec.get("order"), spec.get("metric")
     if order not in ("asc", "desc") or metric not in ("dat_ke_hoach", "giam", "san_luong"):
         return None
-    loc = str(locale or "vi").lower()
-    if not (loc.startswith("vi") or loc.startswith("en")):
-        return None
-    vi = loc.startswith("vi")
+    # Ngon ngu do ktl.ngon_ngu quyet (C24L: la -> en); moi locale deu co cau, khong con roi ve LLM vi locale
     if not isinstance(rows, list):
         return None
     real = [r for r in rows if isinstance(r, dict)]
@@ -291,12 +289,13 @@ def _tra_loi(spec: Any, rows: Any, locale: Any = "vi", ky: Any = None, _ra: Opti
         if ma and t:
             ten.setdefault(ma, t)
     if metric == "giam":
-        return _tra_loi_giam(real, order, vi, ky, ten, _ra)
-    return _tra_loi_tong(real, order, metric, vi, ten, _ra)
+        return _tra_loi_giam(real, order, locale, ky, ten, _ra)
+    return _tra_loi_tong(real, order, metric, locale, ten, _ra)
 
 
-def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict[str, str],
+def _tra_loi_tong(real: List[dict], order: str, metric: str, loc: Any, ten: Dict[str, str],
                   _ra: Optional[list] = None) -> Optional[str]:
+    vi = ktl.ngon_ngu(loc) == 0  # chi de dinh dang so (dau cham / phay); cau do ktl dung
     can_kh = metric == "dat_ke_hoach"
     if not any(_lay(r, _COT_TT) is not None for r in real) or (can_kh and not any(
             _lay(r, _COT_KH) is not None for r in real)):
@@ -336,33 +335,23 @@ def _tra_loi_tong(real: List[dict], order: str, metric: str, vi: bool, ten: Dict
         return None
     if _ra is not None:
         _ra.extend(top)
-    if can_kh:
-        ly_vi, ly_en = "kế hoạch ≤ 0 hoặc số không hợp lệ", "plan ≤ 0 or invalid numbers"
-    else:
-        ly_vi, ly_en = "số không hợp lệ", "invalid numbers"
-    du = _bo_qua(bo, vi, ly_vi, ly_en)
+    du = _bo_qua(bo, loc, "cr_ly_kh" if can_kh else "cr_ly_so")
 
     def mo_ta(m: str) -> str:
         if can_kh:
             pct = _fmt(round(gia_tri[m], 2), vi, 2) + "%"
-            return ("%s: thực tế %s / kế hoạch %s = %s" if vi else "%s: actual %s / plan %s = %s") % (
-                _nhan(m, ten), _fmt(tt[m], vi), _fmt(kh[m], vi), pct)
+            return ktl.cau("cr_mo_ta_kh", loc, nhan=_nhan(m, ten), tt=_fmt(tt[m], vi), kh=_fmt(kh[m], vi), pct=pct)
         return "%s: %s" % (_nhan(m, ten), _fmt(tt[m], vi))
 
-    if vi:
-        chi_so = ("đạt kế hoạch " if can_kh else "có sản lượng thực tế ") + ("thấp nhất" if order == "asc" else "cao nhất")
-        if len(top) == 1:
-            return "Line %s là %s.%s" % (chi_so, mo_ta(top[0]), du)
-        return "Có %d line cùng %s: %s.%s" % (len(top), chi_so, "; ".join(mo_ta(m) for m in top), du)
-    chi_so = ("the lowest" if order == "asc" else "the highest") + (
-        " plan achievement" if can_kh else " actual output")
+    cs = ktl.cau("cr_tong_" + ("kh" if can_kh else "sl") + "_" + order, loc)
     if len(top) == 1:
-        return "The line with %s is %s.%s" % (chi_so, mo_ta(top[0]), du)
-    return "%d lines tie for %s: %s.%s" % (len(top), chi_so, "; ".join(mo_ta(m) for m in top), du)
+        return ktl.cau("cr_tong_mot", loc, cs=cs, mt=mo_ta(top[0]), du=du)
+    return ktl.cau("cr_tong_nhieu", loc, n=len(top), cs=cs, ds="; ".join(mo_ta(m) for m in top), du=du)
 
 
-def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str, str],
+def _tra_loi_giam(real: List[dict], order: str, loc: Any, ky: Any, ten: Dict[str, str],
                   _ra: Optional[list] = None) -> Optional[str]:
+    vi = ktl.ngon_ngu(loc) == 0
     co_thang = [m for m in (_thang(r) for r in real) if m]
     if not co_thang:
         # Bang khong tach theo thang -> khong co gi de so; de LLM / luong khac lo
@@ -373,18 +362,11 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
     kt = _ky_thang(ky)
     m1, m2 = kt if kt else (hien[0], hien[-1])
     if m1 == m2:
-        if vi:
-            return ("Kỳ đang xem chỉ có tháng %s nên chưa so được mức giảm giữa hai tháng; "
-                    "hãy nêu hai tháng cần so (ví dụ tháng 7 và tháng 8/2026)." % _ten_thang(m1, vi))
-        return ("The period only covers %s, so there is no month-to-month drop to compare; "
-                "please name the two months to compare." % _ten_thang(m1, vi))
+        return ktl.cau("cr_giam_mot_thang", loc, m=_ten_thang(m1, vi))
     thieu = [m for m in (m1, m2) if m not in hien]
     if thieu:
         # Ca thang vang mat trong bang = thieu du lieu, khong phai moi line giam ve 0: noi ro, khong doan
-        ds = ", ".join(_ten_thang(m, vi) for m in thieu)
-        if vi:
-            return "Dữ liệu không có số của tháng %s nên chưa tính được line nào giảm nhiều nhất." % ds
-        return "There is no data for %s, so the line with the largest drop cannot be computed." % ds
+        return ktl.cau("cr_giam_thieu_thang", loc, ds=", ".join(_ten_thang(m, vi) for m in thieu))
     dau: Dict[str, float] = {}
     cuoi: Dict[str, float] = {}
     bo = 0
@@ -399,44 +381,31 @@ def _tra_loi_giam(real: List[dict], order: str, vi: bool, ky: Any, ten: Dict[str
         cuoi.setdefault(ma, 0.0)
         # Line khong chay thang cuoi = giam het (cung cach tinh voi dap an eval prod_drop_by_line)
         (dau if m == m1 else cuoi)[ma] += a
-    du = _bo_qua(bo, vi, "số không hợp lệ", "invalid numbers")
+    du = _bo_qua(bo, loc, "cr_ly_so")
     tu, den = _ten_thang(m1, vi), _ten_thang(m2, vi)
     # Ca thang bang 0 o moi line: buoc dien ky thieu (B09d2c) chen dong 0 cho thang khong co du lieu ->
     # khong phan biet duoc "khong san xuat" voi "thieu so" -> noi ro, khong tuyen bo line nao giam het.
     rong = [m for m, d in ((m1, dau), (m2, cuoi)) if not any(v > 0 for v in d.values())]
     if rong:
-        ds = ", ".join(_ten_thang(m, vi) for m in rong)
-        if vi:
-            return ("Tháng %s không có sản lượng thực tế nào (toàn 0 hoặc thiếu số) nên chưa so được "
-                    "line nào giảm nhiều nhất.%s" % (ds, du))
-        return "%s has no actual output at all (all zero or missing), so the drop cannot be compared.%s" % (ds, du)
+        return ktl.cau("cr_giam_rong", loc, ds=", ".join(_ten_thang(m, vi) for m in rong), du=du)
     giam = {k: dau[k] - cuoi[k] for k in dau}
     for k in [k for k, v in giam.items() if not math.isfinite(v)]:
         giam.pop(k)
     giam_duong = {k: v for k, v in giam.items() if v > 0}
     if not giam_duong:
-        if vi:
-            return "Không có line nào giảm sản lượng thực tế từ %s sang %s.%s" % (tu, den, du)
-        return "No line's actual output dropped from %s to %s.%s" % (tu, den, du)
+        return ktl.cau("cr_giam_khong", loc, tu=tu, den=den, du=du)
     top = _chon(giam_duong, order, 0)
     if _ra is not None:
         _ra.extend(top)
 
     def mo_ta(m: str) -> str:
-        return ("%s: %s → %s, giảm %s" if vi else "%s: %s → %s, down %s") % (
-            _nhan(m, ten), _fmt(dau[m], vi), _fmt(cuoi[m], vi), _fmt(giam[m], vi))
+        return ktl.cau("cr_giam_mo_ta", loc, nhan=_nhan(m, ten), dau=_fmt(dau[m], vi), cuoi=_fmt(cuoi[m], vi),
+                       giam=_fmt(giam[m], vi))
 
-    if vi:
-        chi_so = "giảm " + ("ít nhất" if order == "asc" else "nhiều nhất")
-        if len(top) == 1:
-            return "Line %s từ %s sang %s là %s.%s" % (chi_so, tu, den, mo_ta(top[0]), du)
-        return "Có %d line cùng %s từ %s sang %s: %s.%s" % (
-            len(top), chi_so, tu, den, "; ".join(mo_ta(m) for m in top), du)
-    chi_so = "the " + ("smallest" if order == "asc" else "largest") + " drop"
+    cs = ktl.cau("cr_giam_" + order, loc)
     if len(top) == 1:
-        return "The line with %s from %s to %s is %s.%s" % (chi_so, tu, den, mo_ta(top[0]), du)
-    return "%d lines tie for %s from %s to %s: %s.%s" % (
-        len(top), chi_so, tu, den, "; ".join(mo_ta(m) for m in top), du)
+        return ktl.cau("cr_giam_mot", loc, cs=cs, tu=tu, den=den, mt=mo_ta(top[0]), du=du)
+    return ktl.cau("cr_giam_nhieu", loc, n=len(top), cs=cs, tu=tu, den=den, ds="; ".join(mo_ta(m) for m in top), du=du)
 
 
 # ================================================================================================ B53e1
@@ -497,12 +466,12 @@ _CS_PHUT = re.compile(r"\b(?:lau|dai|thoi\s+gian|phut|gio|minutes?|hours?|durati
 _COT_THIET_BI = ("equipment",)
 _COT_TEN_THIET_BI = ("equipment_name", "equipmentName")
 _COT_NHA_MAY = ("factoryCode", "factory")
-# (cot, so le hien thi, don vi vi, don vi en)
+# (cot, so le hien thi); don vi hien thi lay o khung_tra_loi (cr_dv_<chi so>)
 _CHI_SO = {
-    "loss_minutes": (("loss_minutes", "lossMinutes"), 1, "phút", "min"),
-    "loss_count": (("loss_count", "lossCount"), 0, "lần", "stops"),
-    "defect_count": (("defect_count", "defectCount"), 0, "lỗi", "defects"),
-    "oee_pct": (("oee_pct",), 2, "%", "%"),
+    "loss_minutes": (("loss_minutes", "lossMinutes"), 1),
+    "loss_count": (("loss_count", "lossCount"), 0),
+    "defect_count": (("defect_count", "defectCount"), 0),
+    "oee_pct": (("oee_pct",), 2),
 }
 
 
@@ -563,19 +532,15 @@ def _lay_chuoi(r: dict, cots: Tuple[str, ...]) -> Optional[str]:
     return _ma_cot(r, cots)
 
 
-def _cau_chi_so(spec: Dict[str, str], vi: bool) -> Tuple[str, str]:
-    """(doi tuong, cum chi so) — 'Máy', 'dừng lâu nhất' / 'machine', 'the longest downtime'."""
+def _cau_chi_so(spec: Dict[str, str], loc: Any, nhieu: bool = False) -> Tuple[str, str]:
+    """(doi tuong, cum chi so) — 'Máy', 'dừng lâu nhất' / 'machine', 'the longest downtime'. nhieu: cum cho cau hoa
+    (vi bo chu "có" o dau cum OEE)."""
     kind, order, metric = spec["kind"], spec["order"], spec["metric"]
-    if vi:
-        dt = "Máy" if kind == "equipment" else "Line"
-        cum = {"loss_minutes": "dừng lâu nhất", "loss_count": "dừng nhiều lần nhất",
-               "defect_count": "bị lỗi nhiều nhất"}.get(metric) or (
-            "có OEE thấp nhất" if order == "asc" else "có OEE cao nhất")
-        return dt, cum
-    dt = "machine" if kind == "equipment" else "line"
-    cum = {"loss_minutes": "the longest downtime", "loss_count": "the most stops",
-           "defect_count": "the most defects"}.get(metric) or (
-        "the lowest OEE" if order == "asc" else "the highest OEE")
+    dt = ktl.cau("cr_dt_equipment" if kind == "equipment" else "cr_dt_line", loc)
+    if metric == "oee_pct":
+        cum = ktl.cau("cr_cum_oee_" + order + ("_n" if nhieu else ""), loc)
+    else:
+        cum = ktl.cau("cr_cum_" + metric, loc)
     return dt, cum
 
 
@@ -588,19 +553,15 @@ def _tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list
     if not isinstance(spec, dict) or spec.get("metric") not in _CHI_SO or spec.get("kind") not in (
             "equipment", "line") or spec.get("order") not in ("asc", "desc"):
         return None
-    loc = str(locale or "vi").lower()
-    if not (loc.startswith("vi") or loc.startswith("en")):
-        return None
-    vi = loc.startswith("vi")
+    loc = locale  # ngon ngu do ktl.ngon_ngu quyet (C24L: la -> en)
+    vi = ktl.ngon_ngu(loc) == 0  # chi de dinh dang so
     if not isinstance(rows, list):
         return None
-    dt, cum = _cau_chi_so(spec, vi)
+    dt, cum = _cau_chi_so(spec, loc)
     real = [r for r in rows if isinstance(r, dict)]
     if not real:
-        if vi:
-            return "Không có dữ liệu để xác định %s %s." % (dt.lower(), cum)
-        return "There is no data to determine the %s with %s." % (dt, cum)
-    cots, le, dv_vi, dv_en = _CHI_SO[spec["metric"]]
+        return ktl.cau("cr_cs_khong_du_lieu", loc, dt=dt, dt_l=dt.lower(), cum=cum)
+    cots, le = _CHI_SO[spec["metric"]]
     co_tb = any(_lay(r, _COT_THIET_BI) is not None for r in real)
     if spec["kind"] == "equipment":
         if not co_tb:
@@ -640,11 +601,9 @@ def _tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list
     for k in [k for k, v in gia_tri.items() if not math.isfinite(v)]:
         bo += so_dong[k]
         gia_tri.pop(k)
-    du = _bo_qua(bo, vi, "thiếu số hoặc số không hợp lệ", "missing or invalid numbers")
+    du = _bo_qua(bo, loc, "cr_ly_thieu")
     if not gia_tri:
-        if vi:
-            return "Chưa xác định được %s %s: không dòng nào có số hợp lệ.%s" % (dt.lower(), cum, du)
-        return "Cannot determine the %s with %s: no row has a valid number.%s" % (dt, cum, du)
+        return ktl.cau("cr_cs_khong_so", loc, dt=dt, dt_l=dt.lower(), cum=cum, du=du)
     lam = {k: round(v, le) for k, v in gia_tri.items()}
     dinh = min(lam.values()) if spec["order"] == "asc" else max(lam.values())
     top = sorted((k for k, v in lam.items() if v == dinh), key=lambda k: (str(k[0]), k[1]))
@@ -661,16 +620,13 @@ def _tra_loi_chi_so(spec: Any, rows: Any, locale: Any = "vi", _ra: Optional[list
         if spec["metric"] == "oee_pct":
             return "OEE %s%%" % _fmt(round(x, 2), vi, 2)
         txt = _fmt(round(x, le), vi, 0 if abs(round(x, le) - round(x)) < 1e-9 else le)
-        return "%s %s" % (txt, dv_vi if vi else dv_en)
+        return "%s %s" % (txt, ktl.cau("cr_dv_" + spec["metric"], loc))
 
-    if vi:
-        if len(top) == 1:
-            return "%s %s là %s: %s.%s" % (dt, cum, nhan(top[0]), so(top[0]), du)
-        return "Có %d %s cùng %s: %s.%s" % (len(top), dt.lower(), cum.replace("có ", "", 1),
-                                           "; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du)
     if len(top) == 1:
-        return "The %s with %s is %s: %s.%s" % (dt, cum, nhan(top[0]), so(top[0]), du)
-    return "%d %ss tie for %s: %s.%s" % (len(top), dt, cum, "; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du)
+        return ktl.cau("cr_cs_mot", loc, dt=dt, cum=cum, nhan=nhan(top[0]), so=so(top[0]), du=du)
+    cum_n = _cau_chi_so(spec, loc, nhieu=True)[1]
+    return ktl.cau("cr_cs_nhieu", loc, n=len(top), dt=dt, dt_l=dt.lower(), cum=cum_n,
+                   ds="; ".join("%s: %s" % (nhan(k), so(k)) for k in top), du=du)
 
 
 # ================================================================================================ B53e2

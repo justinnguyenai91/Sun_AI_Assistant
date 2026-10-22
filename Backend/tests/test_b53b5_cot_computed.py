@@ -248,9 +248,11 @@ def phan_d():
                 "line nào có tỷ lệ lỗi thấp nhất?", "line nào chưa đạt kế hoạch nhiều nhất?",
                 "which line missed the plan the most?", "which line has the lowest oee?"):
         check("D1 nhan_dien None: %s" % cau, crt.nhan_dien(cau) is None)
+    # BAI56 vong 2: moi cau o khung_tra_loi (vi/en/ko); locale la -> en (C24L). Khong con None theo locale.
     for loc in ("ko", "ko-KR", "ja"):
-        t = hoi("line nào đạt kế hoạch thấp nhất?", H05, loc)
-        check("D2 locale %s -> None (%s)" % (loc, t), t is None)
+        t = hoi("line nào đạt kế hoạch thấp nhất?", H05, loc) or ""
+        check("D2 locale %s -> cau dung ngon ngu (%s)" % (loc, t),
+              (any("\uac00" <= c <= "\ud7a3" for c in t)) == loc.startswith("ko") and "82.24%" in t)
     rows = [{"lineCode": r["lineCode"], "plan_attainment_percent": r["plan_attainment_percent"]} for r in H05]
     t = hoi("line nào đạt kế hoạch thấp nhất?", rows)
     check("D3 chi co cot %% san (khong tu / mau) -> None (%s)" % t, t is None)

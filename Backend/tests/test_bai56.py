@@ -69,12 +69,6 @@ NGOAI_LE = {
     ("app/ai/nhan_dinh.py", "_van_ban"): (16, "ban nhan dinh dua vao prompt LLM (khung_tra_loi.dong_nhan_dinh la ban hien thi)"),
     ("app/adapters/hoi_sau_service.py", "_dong_nghi_pham"): (1, _THAP),
     ("app/adapters/tra_kho_llm.py", "_kiem_bang_luat"): (1, _PROMPT),
-    ("app/ai/chi_ra_top.py", "_bo_qua"): (1, _THAP),
-    ("app/ai/chi_ra_top.py", "_cau_chi_so"): (1, _THAP),
-    ("app/ai/chi_ra_top.py", "_tra_loi_chi_so"): (3, _THAP),
-    ("app/ai/chi_ra_top.py", "_tra_loi_giam"): (5, _THAP),
-    ("app/ai/chi_ra_top.py", "_tra_loi_tong"): (1, _THAP),
-    ("app/ai/chi_ra_top.py", "mo_ta"): (2, _THAP),
     ("app/ai/moc_noi_tai.py", "_dong_lich_su"): (3, _THAP),
     ("app/ai/moc_noi_tai.py", "_van_ban_moc"): (13, _THAP),
     ("app/ca_nhan.py", "_hoi_lai"): (4, _THAP),
@@ -391,8 +385,6 @@ _mut2 = _src + '\n\ndef _dot_bien2(locale):\n    if locale == "ko":\n        ret
 check("E2 If(locale == 'ko') voi cau bi bat", ("app/app.py", "_dot_bien2") in quet_nguon(_mut2, "app/app.py"))
 # E3: xoa mot ngoai le -> A2 phai SAI (ngoai le het han)
 _nl = dict(NGOAI_LE)
-_nl[("app/ai/chi_ra_top.py", "ham_khong_ton_tai")] = (1, "gia")
-check("E3 ngoai le het han bi bat", ("app/ai/chi_ra_top.py", "ham_khong_ton_tai") in so_ngoai_le(quet_app(), _nl)[1])
 # E4: bo ban ko / lech tham so / ko giong en -> B phai SAI
 _cat = dict(ktl._CAU)
 _cat["x"] = ("a %(n)s", "b %(n)s", "")

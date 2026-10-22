@@ -134,8 +134,74 @@ def p_truy_vet():
         ghi("tv_chay_%s" % k, run)
     ghi("tv_kho_hong", lambda: {nh: tvs.ghi_chu_kho_hong(loc) for nh, _v, loc in NGON})
 
+# ------------------------------------------------------------------ chi_ra_top
+def p_chi_ra_top():
+    from app.ai import chi_ra_top as crt
+    NG = NGON + [("EN-us", False, "EN-us"), ("none", True, None)]
 
-MODULES = {"data_notes": p_data_notes, "truy_vet": p_truy_vet}
+    def L(code, tt, kh=None, thang=None, ten=None):
+        r = {"lineCode": code, "totalActualQty": tt}
+        if kh is not None:
+            r["totalPlanQty"] = kh
+        if thang:
+            r["month"] = thang
+        if ten:
+            r["lineName"] = ten
+        return r
+    kh_rows = [L("A1", 80, 100, ten="Line A"), L("B2", 50, 100), L("C3", -5, 10), L("D4", 5, 0)]
+    kh_hoa = [L("A1", 50, 100), L("B2", 50, 100)]
+    sl_rows = [L("A1", 1234.5), L("B2", 99), L("C3", 1234.5), L("D4", None)]
+    sl_1 = [L("A1", 10), L("B2", 20)]
+    gi = [L("A1", 100, thang="2026-08"), L("A1", 40, thang="2026-09"), L("B2", 50, thang="2026-08"),
+          L("B2", 30, thang="2026-09"), L("C3", -1, thang="2026-09")]
+    gi_hoa = [L("A1", 100, thang="2026-08"), L("A1", 50, thang="2026-09"), L("B2", 100, thang="2026-08"),
+              L("B2", 50, thang="2026-09")]
+    gi_khong = [L("A1", 10, thang="2026-08"), L("A1", 40, thang="2026-09")]
+    gi_rong = [L("A1", 0, thang="2026-08"), L("A1", 0, thang="2026-09")]
+    gi_1thang = [L("A1", 10, thang="2026-08")]
+    gi_ky = [L("A1", 10, thang="2026-08"), L("A1", 5, thang="2026-09")]
+    ky = ("2026-08-01", "2026-09-30")
+    ca = {
+        "kh_asc": ({"kind": "line", "order": "asc", "metric": "dat_ke_hoach"}, kh_rows, None),
+        "kh_desc": ({"kind": "line", "order": "desc", "metric": "dat_ke_hoach"}, kh_rows, None),
+        "kh_hoa": ({"kind": "line", "order": "desc", "metric": "dat_ke_hoach"}, kh_hoa, None),
+        "sl_desc": ({"kind": "line", "order": "desc", "metric": "san_luong"}, sl_rows, None),
+        "sl_asc": ({"kind": "line", "order": "asc", "metric": "san_luong"}, sl_1, None),
+        "giam_desc": ({"kind": "line", "order": "desc", "metric": "giam"}, gi, ky),
+        "giam_asc": ({"kind": "line", "order": "asc", "metric": "giam"}, gi, None),
+        "giam_hoa": ({"kind": "line", "order": "desc", "metric": "giam"}, gi_hoa, None),
+        "giam_khong": ({"kind": "line", "order": "desc", "metric": "giam"}, gi_khong, None),
+        "giam_rong": ({"kind": "line", "order": "desc", "metric": "giam"}, gi_rong, None),
+        "giam_1thang": ({"kind": "line", "order": "desc", "metric": "giam"}, gi_1thang, None),
+        "giam_ky_thieu": ({"kind": "line", "order": "desc", "metric": "giam"}, gi_ky, ("2026-07-01", "2026-09-30")),
+    }
+    for k, (spec, rows, kyy) in ca.items():
+        for nh, _v, loc in NG:
+            ghi("cr_%s_%s" % (k, nh.replace("-", "").lower()), lambda spec=spec, rows=rows, kyy=kyy, loc=loc: crt.tra_loi(spec, rows, loc, kyy))
+    mrows = [{"equipment": "M1", "equipment_name": "May 1", "loss_minutes": 12.5, "factoryCode": "F1"},
+             {"equipment": "M2", "loss_minutes": 12.5, "factoryCode": "F1"}, {"equipment": "M3", "loss_minutes": 1}]
+    m1 = [{"equipment": "M1", "loss_minutes": 12.5}, {"equipment": "M2", "loss_minutes": 3}]
+    m2 = [{"equipment": "M1", "loss_count": 4}, {"equipment": "M2", "loss_count": 1}]
+    d1 = [{"line": "L1", "defect_count": 7, "factoryCode": "A"}, {"line": "L1", "defect_count": 2, "factoryCode": "B"}]
+    o1 = [{"line": "L1", "oee_pct": 91.234}, {"line": "L2", "oee_pct": 80}]
+    o2 = [{"line": "L1", "oee_pct": 80}, {"line": "L2", "oee_pct": 80}]
+    bad = [{"equipment": "M1", "loss_minutes": "x"}]
+    sp = lambda kind, order, metric: {"kind": kind, "order": order, "metric": metric}
+    cs = {
+        "may_phut": (sp("equipment", "desc", "loss_minutes"), m1), "may_phut_hoa": (sp("equipment", "desc", "loss_minutes"), mrows[:2]),
+        "may_lan": (sp("equipment", "desc", "loss_count"), m2), "loi": (sp("line", "desc", "defect_count"), d1),
+        "oee_thap": (sp("line", "asc", "oee_pct"), o1), "oee_cao": (sp("line", "desc", "oee_pct"), o1),
+        "oee_hoa": (sp("line", "asc", "oee_pct"), o2), "oee_hoa2": (sp("line", "desc", "oee_pct"), o2),
+        "rong": (sp("equipment", "desc", "loss_minutes"), []), "hong": (sp("equipment", "desc", "loss_minutes"), bad),
+        "trong_line": (sp("line", "desc", "defect_count"), [{"line": "L1", "defect_count": "n"}]),
+    }
+    for k, (spec, rows) in cs.items():
+        for nh, _v, loc in NG:
+            ghi("cs_%s_%s" % (k, nh.replace("-", "").lower()), lambda spec=spec, rows=rows, loc=loc: crt.tra_loi_chi_so(spec, rows, loc))
+    ghi("cr_fmt", lambda: [crt._fmt(1234.5, True, 1), crt._fmt(1234.5, False, 1), crt._fmt(3, True)])
+
+
+MODULES = {"data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:
