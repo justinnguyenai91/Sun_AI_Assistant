@@ -1425,6 +1425,10 @@ UNIT = [
     # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay)
     ("MHM-P2a — câu chat hỏi sâu qua /analyze → hoi_sau → SQL KG giống hệt trước P2a; SQL cạnh cây KG giống hệt",
      ["tests/test_mhm_p2a_chat.py"], ""),
+    # MHM-P2a tester S3 (22/10): goc re A doi chieu DDL backup (pg_restore -s) + 13 canh chep tay; tach_cot_nha_may theo
+    # cot CHA; nap_b loi khi A thieu/sai/cu; job dem ma 6 dung mot lan (fixture); luat H; 14 dot bien ma + du lieu
+    ("MHM-P2a tester S3 — A khớp DDL backup + cạnh chép tay; tách cột nhà máy theo cột CHA; nap_b lỗi khi A sai/cũ; job đêm mã 6 đúng một lần; đột biến",
+     ["tests/test_mhm_p2a_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
@@ -1439,7 +1443,9 @@ TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # rieng 236 s, sat tran 300 s cua nhom "" -> may tai cao la QUA GIO gia. Chi nang tran, khong doi ca.
 TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # B98 tester: ~126 s rieng (7 dot bien, moi ban sao chay lai ca bo) -> may tai cao de QUA GIO gia
-              "tests/test_b98_tester.py": 10 * 60}
+              "tests/test_b98_tester.py": 10 * 60,
+              # MHM-P2a tester S3: 14 dot bien x ban sao chay lai ca bo (~7 s/lan) + luat H chay test_mhm_p2a_chat
+              "tests/test_mhm_p2a_tester.py": 10 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
