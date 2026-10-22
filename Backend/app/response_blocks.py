@@ -760,6 +760,37 @@ def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale:
     return out
 
 
+# Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day. B106 sua 2:
+# chuyen nguyen van tu app.py (app.py import lai dung ten _PUBLIC_ERROR_DETAIL) — /history can cau nay de ep bat bien.
+PUBLIC_ERROR_DETAIL = {
+    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
+    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
+    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
+}
+
+
+def notice_loi_noi_bo() -> Dict[str, Any]:
+    """Khoi notice cua phan hoi loi noi bo (cau co dinh, chi ban vi — chua co ban dich duyet san)."""
+    return {"type": "notice", "level": "error", "code": "internal_error",
+            "message": PUBLIC_ERROR_DETAIL["internal_error"]}
+
+
+def co_khoi_text_co_chu(blocks: Any) -> bool:
+    return any(isinstance(b, dict) and b.get("type") == "text" and str(b.get("content") or "").strip()
+               for b in (blocks or []))
+
+
+def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: str = "vi") -> List[Dict[str, Any]]:
+    """Quy tac 5 cua tai lieu FE (>= 1 khoi text co chu) DUOC BAO DAM — MOT ham cho /analyze (_analyze_chinh, ngay sau
+    build_blocks) va /history (tin luu + last_message_preview). bao_dam_khoi_text truoc; van khong co chu (LLM tra
+    content rong, tin loi luu truoc B106: blocks [] / khoi text rong + content rong) -> phan hoi loi noi bo (notice
+    internal_error + khoi text cau co dinh), giong nhanh build_blocks hong khong chat_text. Khong bia cau."""
+    out = bao_dam_khoi_text(blocks, chat_text, locale)
+    if co_khoi_text_co_chu(out):
+        return out
+    return bao_dam_khoi_text([notice_loi_noi_bo()], "", locale)
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
                  user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Khoi hien thi cua mot phan hoi /analyze. Moi nhanh di qua bao_dam_khoi_text (B106) — khong nhanh nao tu them

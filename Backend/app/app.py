@@ -4783,22 +4783,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
 
 # Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day.
-_PUBLIC_ERROR_DETAIL = {
-    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
-    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
-    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
-}
+# B106 sua 2: bang cau nam o response_blocks (tang hop dong khoi) de /history dung CUNG cau khi ep bat bien ma khong
+# import app.app; ten _PUBLIC_ERROR_DETAIL o day giu nguyen.
+from app.response_blocks import PUBLIC_ERROR_DETAIL as _PUBLIC_ERROR_DETAIL  # noqa: E402
 
 
 def _blocks_loi_noi_bo(locale: str) -> list:
     """B106: khoi cua phan hoi loi noi bo (che bi mat hong, dung khoi hong) — notice internal_error + khoi text mang
     cau co dinh, qua cung bat bien bao_dam_khoi_text nhu moi phan hoi. Cau lay tu _PUBLIC_ERROR_DETAIL (chi co ban
-    vi; en / ko chua co ban dich duyet san nen dung chung cau vi, khong tu dich)."""
-    from app.response_blocks import bao_dam_khoi_text
+    vi; en / ko chua co ban dich duyet san nen dung chung cau vi, khong tu dich). Cung khoi voi nhanh du phong cua
+    response_blocks.bao_dam_co_chu (cung notice_loi_noi_bo)."""
+    from app.response_blocks import bao_dam_khoi_text, notice_loi_noi_bo
 
-    msg = _PUBLIC_ERROR_DETAIL["internal_error"]
-    return bao_dam_khoi_text([{"type": "notice", "level": "error", "code": "internal_error", "message": msg}],
-                             msg, locale)
+    return bao_dam_khoi_text([notice_loi_noi_bo()], "", locale)
 
 
 def _ctx_user_id(ctx) -> str | None:
@@ -5027,7 +5024,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
-    from app.response_blocks import RESPONSE_VERSION, answer_kind, bao_dam_khoi_text, build_blocks
+    from app.response_blocks import RESPONSE_VERSION, answer_kind, bao_dam_co_chu, bao_dam_khoi_text, build_blocks
 
     from datetime import datetime as _dt
     _started_at = _dt.utcnow()
@@ -5094,8 +5091,11 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
     if status < 400:
         try:
-            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
-                                             user_id=_ctx_user_id(body_ctx))
+            # B106 sua 2: quy tac 5 DUOC BAO DAM o day (khong chi ghi log): sau build_blocks van khong co khoi text co
+            # chu (LLM tra content rong — gpt-oss het max_tokens) -> nhu nhanh build_blocks hong khong chat_text.
+            payload["blocks"] = bao_dam_co_chu(build_blocks(payload, locale=locale, session_id=session_id,
+                                                            user_id=_ctx_user_id(body_ctx)),
+                                               payload.get("chat_text"), locale)
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
             logger.warning("Khong dung duoc blocks: %s", _safe_err(e, request, authorization, body_ctx))
             # B106: van qua bat bien — con chat_text thi no la cau tra loi (mat bang / bieu do, khong mat y); rong thi

@@ -247,6 +247,26 @@ def kiem(rb, ghi=None):
                                   "[Lệnh giao diện: hide_column Tên line]", loc)
         ck("B ui_command lich su cu (%s): mo ta lenh thang nhan noi bo" % loc,
            UI[loc] in chu(ui) and "[Lệnh giao diện" not in chu(ui), ui)
+    # B106 sua 2: bao_dam_co_chu — quy tac 5 duoc BAO DAM (khong chi log): khong co chu -> loi noi bo cau co dinh
+    loi_nb = rb.PUBLIC_ERROR_DETAIL["internal_error"]
+    for loc in LOCALES:
+        for ten, vao, ct in (("blocks [] + chat_text rong", [], ""),
+                             ("khoi text rong + chat_text rong", [{"type": "text", "format": "markdown", "content": ""}],
+                              ""),
+                             ("chi bang, khong chu", [{"type": "table", "columns": [], "rows": []}], "   ")):
+            ra = rb.bao_dam_co_chu(vao, ct, loc)
+            ck("B bao_dam_co_chu %s (%s): notice internal_error + text cau co dinh" % (ten, loc),
+               [b.get("type") for b in ra] == ["text", "notice"] and ra[0].get("content") == loi_nb
+               and ra[1].get("code") == "internal_error" and ra[1].get("level") == "error"
+               and ra[1].get("message") == loi_nb and ra[1].get("text_ref") == ra[0].get("id") is not None, ra)
+            ck("B bao_dam_co_chu %s (%s): goi lai khong doi" % (ten, loc), rb.bao_dam_co_chu(ra, "", loc) == ra)
+        for ten, resp in (("hoi ky", {"needs_period": True, "chat_text": _cau_hoi_ky(loc)}),
+                          ("chat", {"chat_text": "Xin chào.", "decision": {"mode": "chat"}}),
+                          ("ui", {"chat_text": "", "decision": {"mode": "ui", "ui_command": {
+                              "type": "hide_column", "column": "Tên line"}}})):
+            bl = rb.build_blocks(resp, loc)
+            ck("B bao_dam_co_chu %s (%s): da co chu -> khong doi" % (ten, loc),
+               rb.bao_dam_co_chu(bl, resp.get("chat_text"), loc) == bl)
     return loi[0]
 
 
@@ -281,12 +301,67 @@ cu_rong = RB.bao_dam_khoi_text(cu, "", "vi")
 check("C lich su cu content rong: van co cau hoi + lua chon bang chu",
       "khoảng thời gian nào" in chu(cu_rong) and "Hôm nay" in chu(cu_rong), cu_rong)
 
+from app import history as HIS  # noqa: E402
+
+LOI_NB = RB.PUBLIC_ERROR_DETAIL["internal_error"]
+
+
+def kiem_his(his, ghi=None):
+    """/history: _blocks_hien_thi (messages) va _chu_hien_thi (last_message_preview) — MOT nguon, cung luat
+    bao_dam_co_chu voi luc tra loi. Tra so loi."""
+    loi = [0]
+
+    def ck(name, cond, info=None):
+        if not cond:
+            loi[0] += 1
+        if ghi:
+            ghi(name, cond, info)
+
+    q = _cau_hoi_ky("vi")
+    cu_clarify = {"blocks": [{"type": "clarify", "field": "period", "question": q.split("\n")[0],
+                              "options": [{"label": "Hôm nay", "value": "hôm nay"}]}]}
+    ui_cu = {"blocks": [{"type": "ui_command", "command": {"type": "hide_column", "column": "Tên line"}}]}
+    for loc in LOCALES:
+        bl = his._blocks_hien_thi(q, cu_clarify, loc)
+        ck("H tin cu chi clarify (%s): text = content + clarify" % loc,
+           [b.get("type") for b in bl] == ["text", "clarify"] and bl[0].get("content") == q.strip(), bl)
+        for ten, content, rj in (("che hong cu (blocks [], content rong)", "", {"response_version": 2, "blocks": []}),
+                                 ("build_blocks hong cu (text rong, content rong)", "",
+                                  {"response_version": 2, "blocks": [{"type": "text", "content": ""}]}),
+                                 ("legacy content rong", "", None)):
+            bl = his._blocks_hien_thi(content, rj, loc)
+            ck("H %s (%s): notice internal_error + text cau co dinh" % (ten, loc),
+               [b.get("type") for b in bl] == ["text", "notice"] and bl[0].get("content") == LOI_NB
+               and bl[1].get("code") == "internal_error", bl)
+            ck("H %s (%s): preview = cau co dinh" % (ten, loc), his._chu_hien_thi(content, rj, loc) == LOI_NB)
+        bl = his._blocks_hien_thi("Chữ cũ.", None, loc)
+        ck("H legacy co chu (%s): giu nguyen 1 khoi text" % loc,
+           bl == [{"type": "text", "format": "markdown", "content": "Chữ cũ."}], bl)
+        nhan = "[Lệnh giao diện: hide_column Tên line]"
+        bl = his._blocks_hien_thi(nhan, ui_cu, loc)
+        ck("H ui_command cu (%s): mo ta lenh, khong nhan noi bo" % loc,
+           UI[loc] in chu(bl) and "[Lệnh giao diện" not in json.dumps(bl, ensure_ascii=False), bl)
+        pv = his._chu_hien_thi(nhan, ui_cu, loc)
+        ck("H preview ui_command cu (%s): mo ta lenh" % loc, UI[loc] in pv and "[Lệnh giao diện" not in pv, pv)
+        moi = {"blocks": RB.build_blocks({"chat_text": "", "decision": {"mode": "ui", "ui_command": {
+            "type": "hide_column", "column": "Tên line"}}}, loc)}
+        pv = his._chu_hien_thi(nhan, moi, loc)
+        ck("H preview ui_command moi (%s): mo ta lenh (content van la nhan noi bo)" % loc,
+           UI[loc] in pv and "[Lệnh giao diện" not in pv, pv)
+        ck("H tin moi (%s): blocks = luc tra loi" % loc, his._blocks_hien_thi(nhan, moi, loc) == moi["blocks"])
+        ck("H preview tra loi thuong (%s) = chat_text" % loc,
+           his._chu_hien_thi("Xin chào.", {"blocks": RB.build_blocks({"chat_text": "Xin chào."}, loc)}, loc)
+           == "Xin chào.")
+    return loi[0]
+
+
+kiem_his(HIS, ghi=check)
 hsrc = open(os.path.join(BACKEND, "app", "history.py"), encoding="utf-8").read()
-check("C /history dua blocks luu qua bao_dam_khoi_text",
-      'bao_dam_khoi_text(resp["blocks"], m.content, conv.locale)' in hsrc)
+check("C /history messages + preview cung dung _blocks_hien_thi / _chu_hien_thi",
+      'item["response"]["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)' in hsrc
+      and "_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)" in hsrc)
 
 # _assistant_text (luu tin assistant / ngu canh luot sau) khong doi: chat_text truoc, khong co thi cau hoi clarify
-from app import history as HIS  # noqa: E402
 
 for loc in LOCALES:
     q = _hoi_nha_may(loc)
@@ -385,6 +460,12 @@ def _la_loi_noi_bo(bl):
 
 
 for loc in LOCALES:
+    # B106 sua 2: LLM tra content rong (gpt-oss het max_tokens) -> build_blocks KHONG hong nhung khong co chu
+    r = goi(loc, {"chat_text": "", "decision": {"mode": "chat"}})
+    bl = (r.json() or {}).get("blocks") or []
+    check("F LLM tra rong (%s): 200, notice internal_error + text cau co dinh (khong blocks [])" % loc,
+          r.status_code == 200 and _la_loi_noi_bo(bl), (r.status_code, bl))
+    check("F LLM tra rong (%s): lich su content = cau co dinh" % loc, len(GHI) == 1 and GHI[0]["content"] == LOI, GHI)
     r = goi(loc, {"chat_text": "", "decision": {"mode": "chat"}}, hong_bb=True)
     bl = (r.json() or {}).get("blocks") or []
     check("F build_blocks hong + chat_text rong (%s): 200, notice internal_error + text cau co dinh" % loc,
@@ -436,6 +517,8 @@ DOT_BIEN = {
         "or chinh",
         "        chu = chinh or next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get(\"type\") == \"ui_command\") "
         "if m), \"\")")],
+    "bao_dam_co_chu chi ghi log, khong du phong": [("    if co_khoi_text_co_chu(out):\n        return out\n",
+                                                    "    return out\n")],
 }
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b106_db_")
@@ -453,6 +536,35 @@ for ten_db, sua in DOT_BIEN.items():
         spec.loader.exec_module(mod)
         so_loi = kiem(mod)
         check("dot bien %r bi bat (%d loi)" % (ten_db, so_loi), so_loi > 0)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+# Dot bien history.py (ban sao trong mkdtemp, nap bang importlib; ham goi response_blocks THAT)
+GOC_H = os.path.join(BACKEND, "app", "history.py")
+DOT_BIEN_H = {
+    "/history bo luat (tra blocks luu nguyen)": [("        return bao_dam_co_chu(resp[\"blocks\"], content, locale)",
+                                                  "        return list(resp[\"blocks\"])")],
+    "/history tin legacy rong khong qua luat": [(
+        "    return bao_dam_co_chu([{\"type\": \"text\", \"format\": \"markdown\", \"content\": content or \"\"}], \"\", locale)",
+        "    return [{\"type\": \"text\", \"format\": \"markdown\", \"content\": content or \"\"}]")],
+    "preview lay Message.content": [("    return \"\\n\\n\".join(", "    return str(content or \"\") or \"\\n\\n\".join(")],
+}
+for ten_db, sua in DOT_BIEN_H.items():
+    d = tempfile.mkdtemp(prefix="b106_dbh_")
+    try:
+        p = os.path.join(d, "history_db.py")
+        shutil.copyfile(GOC_H, p)
+        s = open(p, encoding="utf-8").read()
+        ok = all(s.count(a) == 1 for a, _ in sua)
+        for a, b in sua:
+            s = s.replace(a, b)
+        open(p, "w", encoding="utf-8").write(s)
+        check("dot bien history %r: chuoi goc co dung 1 lan" % ten_db, ok)
+        spec = importlib.util.spec_from_file_location("his_db_%d" % abs(hash(ten_db)), p)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        so_loi = kiem_his(mod)
+        check("dot bien history %r bi bat (%d loi)" % (ten_db, so_loi), so_loi > 0)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

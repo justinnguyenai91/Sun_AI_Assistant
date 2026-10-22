@@ -117,7 +117,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 2. Gặp `type` **chưa biết** → **bỏ qua**, không báo lỗi. Sun sẽ thêm loại khối mới theo thời gian.
 3. Một phản hồi có thể có **nhiều** khối cùng loại.
 4. Không tự suy luận thêm từ trường cũ khi đã có `blocks`.
-5. **Bất biến (B106): chỉ đọc các khối `text` là đủ ý câu trả lời.** Mọi phản hồi có ít nhất một khối `text` có chữ; các khối khác (nút, bảng, biểu đồ, thẻ số, màu…) chỉ **tăng cường**. Vì vậy FE chưa vẽ được một loại khối thì bỏ qua nó (quy tắc 2) mà người dùng vẫn đọc được đủ ý — kể cả câu hỏi lại, câu báo lỗi. FE tối thiểu chỉ vẽ `text` vẫn dùng được.
+5. **Bất biến (B106): chỉ đọc các khối `text` là đủ ý câu trả lời.** Mọi phản hồi có ít nhất một khối `text` có chữ; các khối khác (nút, bảng, biểu đồ, thẻ số, màu…) chỉ **tăng cường**. Vì vậy FE chưa vẽ được một loại khối thì bỏ qua nó (quy tắc 2) mà người dùng vẫn đọc được đủ ý — kể cả câu hỏi lại, câu báo lỗi. FE tối thiểu chỉ vẽ `text` vẫn dùng được. Sun **bảo đảm** điều này ở cả `/analyze` lẫn `/history`: không còn chữ nào để nói thì trả `notice` `internal_error` cùng khối `text` mang câu cố định (mục 4.5); `last_message_preview` ở `/history/conversations` cũng lấy từ chính các khối `text` này.
 6. **`text_ref` — khối thay cho một khối text.** Khối mang chữ (`clarify`, `notice`) luôn đi kèm một khối `text` đứng **ngay trước** chứa cùng nội dung bằng chữ (với `clarify`: câu hỏi + các lựa chọn viết thành chữ). Khối đó có `id`, khối `clarify` / `notice` trỏ lại bằng `text_ref`. FE **vẽ được** khối có `text_ref` thì **không vẽ** khối `text` có `id` đó (tránh hiện hai lần); FE chưa vẽ được thì bỏ khối đó, khối `text` hiện đủ ý.
 7. Các khối hình ảnh hóa (`chart`, `gantt`, `timeline`, `heatmap`) **không mang dữ liệu riêng**: trường `data_ref` trỏ tới `id` của một khối `table` trong **cùng phản hồi**. Tra bảng theo `id` trên toàn mảng `blocks`, đừng giả định bảng đứng ngay trước.
 
@@ -304,7 +304,7 @@ Hai khối `notice` cùng `message` trỏ chung **một** khối `text` (cùng `
 | `no_permission` | **Tài khoản người dùng** không có quyền xem dữ liệu này trên MES | Hiện thông báo; **không** gợi ý thử lại |
 | `mes_unauthorized` | Token **tích hợp** của Sun bị MES từ chối — lỗi hệ thống, không phải lỗi người dùng | Hiện thông báo; báo quản trị |
 | `mes_unreachable` | Sun không kết nối được máy chủ MES | Cho nút "Thử lại" |
-| `internal_error` | Sun gặp lỗi khi dựng phản hồi (HTTP vẫn `200`, kèm `"error": "internal_error"`); `message` là câu cố định (tiếng Việt, như `detail` ở mục 6), có khối `text` + `text_ref` như mọi `notice` | Hiện thông báo kèm `request_id` |
+| `internal_error` | Sun gặp lỗi khi dựng phản hồi, hoặc không có chữ nào để trả lời (vd mô hình AI trả rỗng) — HTTP vẫn `200` (lỗi dựng phản hồi kèm `"error": "internal_error"`); `message` là câu cố định (tiếng Việt, như `detail` ở mục 6), có khối `text` + `text_ref` như mọi `notice` | Hiện thông báo kèm `request_id` |
 
 Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó cùng khối `text` mang chữ của nó. Notice `dang_xu_ly` (gửi trùng câu đang chạy) cũng theo cùng bất biến.
 
