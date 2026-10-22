@@ -246,8 +246,10 @@ DOT_BIEN = [
      "tro = globals().setdefault(\"_TT_T5\", _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get(\"tro_tu_han\")))))"),
     ("bo lru_cache _cum_cau (moi vi tri neo tach lai ca cau)", HC,
      "@functools.lru_cache(maxsize=32)\ndef _cum_cau(", "def _cum_cau("),
-    ("canh tu so sanh doc ca tien to cau", HC, "t = _bo_tu_dem(n[max(0, m.start() - _CUA_SO):m.start()], dem)",
-     "t = _bo_tu_dem(n[:m.start()], dem)"),
+    # BAI 45 NEN (S1t 22/10): _bo_tu_dem + cua so _CUA_SO da bo, thay bang _lui_tu_dem lui tai cho tren cau. Dot bien
+    # tuong duong "doc ca tien to cau": moi buoc lui tach lai CA tien to n[:j] (bac hai) -> R phai do.
+    ("canh tu so sanh doc ca tien to cau", HC, "        while j > 0 and n[j - 1].isspace():",
+     "        while j > 0 and n[j - 1].isspace() and n[:j].split() is not None:"),
     ("_CUA_SO = 4", HC, "_CUA_SO = 64", "_CUA_SO = 4"),
     ("nguong: chi xet canh trong nv (bo co_canh ca cau)", HC, "    if canh or cc.co_canh:", "    if canh:"),
     ("nguong: bo mo ho cum sat nhau", HC, "    if len(chon) == 1 and cc.mo_ho[chon[0]]:", "    if False:"),

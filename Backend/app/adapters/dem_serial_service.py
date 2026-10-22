@@ -615,9 +615,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kiem_ngay_args(args)
     # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
     # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
-    token = auth_plan.token_tu_plan(plan, mes_token.clean)  # B62x: mot cua lay token (giu dang token cu)
-    if token is None and auth_plan.co_token_hong(plan, mes_token.clean):
-        raise mes_token.TokenHong()
+    token = auth_plan.token_nguoi_hoi(plan)  # B62y: mot luat token moi cua (hong -> TokenHong)
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
     if co_khung_giai_san(args):

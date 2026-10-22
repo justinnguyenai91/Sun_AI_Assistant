@@ -21,9 +21,13 @@ USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken", "external_api_to
 # (\s+|$): "Bearer   " sau strip con "Bearer" -> phai thanh rong, khong duoc gui "Bearer Bearer"
 _BEARER_RE = re.compile(r"^bearer(\s+|$)", re.IGNORECASE)
 
-# Cat o dau/cuoi: khoang trang ASCII + ky tu vo hinh hay dinh khi dan tu clipboard (zero-width, BOM, NBSP).
-# str.strip() mac dinh khong cat zero-width space (khong phai whitespace).
-_EDGE = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u2060\ufeff"
+# Cat o dau/cuoi: MOI khoang trang Unicode (dung tap str.strip(): ASCII, NBSP, NEL U+0085, U+2028/2029, U+3000 cua
+# bo go CJK...) + ky tu vo hinh hay dinh khi dan tu clipboard (zero-width, word joiner, BOM — str.strip() khong cat).
+# B62y: MOT luat mep cho moi cua (truoc day auth_plan dung str.strip() con day khong cat NEL/U+2028/U+3000 -> cung mot
+# token, 4 execute coi la tot ma _fetch_all / dem_serial ra TokenHong). Chon luat RONG: token that chi gom ASCII in
+# duoc (clean kiem 33..126), nen cat khoang trang / vo hinh o mep khong bao gio lam doi mot token dung; con giu lai
+# thi token dan kem U+3000 bi tu choi oan.
+_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "\u200b\u200c\u200d\u2060\ufeff"
 
 
 def clean(value: Any) -> Optional[str]:

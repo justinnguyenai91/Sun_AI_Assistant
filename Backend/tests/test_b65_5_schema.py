@@ -557,7 +557,7 @@ if not DOT_BIEN_CON:
         "sap_xep: khong bo 'at least'": (H, "            n = n[:i] + \" | \" + n[i + len(_chuan(p)):]", "            pass"),
         "nguong: tu so sanh tieng Han dung truoc so": (H, "    ss_truoc = tuple(p for p in ss if not _hau_to(p))\n    ss_sau = tuple(p for p in ss if _hau_to(p))",
                                                     "    ss_truoc = tuple(ss)\n    ss_sau = ()"),
-        "nguong: bo tu dem": (H, "        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)",
+        "nguong: bo tu dem": (H, "        w = next((d for d in dem if n.endswith(d, 0, j) and _ranh_truoc_vt(n, j - len(d), d)), None)",
                               "        w = None"),
         "nguong: luon ghep nhom nghin": (H, "if any(\" \" in m.group(1) and not _canh_so_sanh(", "if False and any(\" \" in m.group(1) and not _canh_so_sanh("),
         # BAI 40 SUA 3

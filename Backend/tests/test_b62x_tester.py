@@ -462,8 +462,11 @@ DOT_BIEN = [
      "_sup._REQ_TOKEN.set(tok)", '_sup._REQ_TOKEN.set(tok or "%s")' % TA),
     ("supply token dich vu dung truoc", "app/adapters/supply_service.py",
      "mes_token.bearer(token, _REQ_TOKEN.get(), self._token)", "mes_token.bearer(self._token, token, _REQ_TOKEN.get())"),
+    # BAI 45 (B62y, S1t 22/10): tra_kho gio lay token qua auth_plan.token_nguoi_hoi (mot luat moi cua, hong ->
+    # TokenHong); moc cu `token_tu_plan(plan, mes_token.clean)` khong con. Y nghia dot bien giu nguyen: thieu token
+    # nguoi hoi thi lay token nguoi khac (TB) -> S7 phai do.
     ("tra_kho bo kiem token", "app/adapters/tra_kho_service.py",
-     "token = auth_plan.token_tu_plan(plan, mes_token.clean)", 'token = auth_plan.token_tu_plan(plan, mes_token.clean) or "%s"' % TB),
+     "token = auth_plan.token_nguoi_hoi(plan)", 'token = auth_plan.token_nguoi_hoi(plan) or "%s"' % TB),
 ]
 
 

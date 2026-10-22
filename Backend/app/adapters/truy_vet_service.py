@@ -307,8 +307,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                             "characters). Please retype the label / lot code." % tv.MA_DAI_TOI_DA, "ma_hong") from None
     vi_ma = ("lô '%s'" if ten == "lot_no" else "nhãn '%s'") % ma
 
-    # B62x: mot cua lay token (auth / token kieu la -> None, khong van)
-    token = auth_plan.token_tu_plan(plan, mes_token.clean)
+    # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
+    token = auth_plan.token_nguoi_hoi(plan)
     if not dw_reader.enabled():
         raise TruyVetVeDuongCu("Truy vết nhãn / lô cần kho dữ liệu, kho đang tắt.",
                                "Label / lot tracing needs the data warehouse, which is turned off.", "kho_tat")

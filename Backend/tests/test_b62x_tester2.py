@@ -448,9 +448,11 @@ DOT_BIEN = [
      [("            return \"Bearer \" + t\n        raise TokenHong()", "            return \"Bearer \" + t\n        continue")]),
     ("bo TokenHong o oee.execute", "app/adapters/oee_service.py",
      [("        if hong:\n            raise mes_token.TokenHong()\n        _REQ_TOKEN.set(tok)", "        _REQ_TOKEN.set(tok)")]),
+    # BAI 45 (B62y, S1t 22/10): dem_serial gio goi auth_plan.token_nguoi_hoi (tu nem TokenHong); khoi
+    # `if token is None and co_token_hong(...): raise` cu khong con. Dot bien tuong duong "bo TokenHong": doi sang
+    # token_tu_plan (cung luat nhung nuot hong thanh None -> xuong token dich vu).
     ("bo TokenHong o dem_serial", "app/adapters/dem_serial_service.py",
-     [("    if token is None and auth_plan.co_token_hong(plan, mes_token.clean):\n        raise mes_token.TokenHong()\n",
-       "")]),
+     [("    token = auth_plan.token_nguoi_hoi(plan)", "    token = auth_plan.token_tu_plan(plan)")]),
     ("bo TokenHong o views.execute", "app/adapters/views_service.py",
      [("        if hong:\n            raise mes_token.TokenHong()\n        _sup._REQ_TOKEN.set(tok)", "        _sup._REQ_TOKEN.set(tok)")]),
     ("khoa cache oee luon '-'", "app/adapters/oee_service.py",

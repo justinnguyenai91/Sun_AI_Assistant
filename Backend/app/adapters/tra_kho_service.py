@@ -180,8 +180,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         raise _tu_choi("kho_tat", "Tra cứu kho cần kho dữ liệu, kho đang tắt.",
                        "Warehouse lookup needs the data warehouse, which is turned off.")
     # 4. quyen theo token nguoi hoi
-    # B62x: mot cua lay token (auth / token kieu la -> None, khong van)
-    token = auth_plan.token_tu_plan(plan, mes_token.clean)
+    # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
+    token = auth_plan.token_nguoi_hoi(plan)
     if not token:
         raise _tu_choi("khong_token",
                        "Tra cứu kho cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",

@@ -153,6 +153,12 @@ def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
     return list(re.finditer(trai + re.escape(g) + phai, cau))
 
 
+def tro_tu_han_nhom() -> str:
+    """BAI 45: MOT nguon tro tu Han cho moi noi (ranh tu o day, dau_hieu_ca "1조는", time_expressions "라인은"):
+    nhom regex chuoi tro tu doc tu ontology.khung.tro_tu_han (bo nho dem theo noi dung danh sach)."""
+    return _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
+
+
 @functools.lru_cache(maxsize=8)
 def _tro_tu_han(tu: Tuple[str, ...]) -> str:
     """tro_tu_han -> MOT nhom regex "khong co / mot chuoi tro tu" (ghep duoc: "에서는", "까지도"); rong -> ""."""
@@ -815,10 +821,11 @@ def _cum_cau(n: str, ss: Tuple[str, ...], dem: Tuple[str, ...]) -> _CumCau:
 def _canh_so_sanh(m: "re.Match", n: str, ss_truoc: Tuple[str, ...], ss_sau: Tuple[str, ...],
                   dem: Tuple[str, ...]) -> bool:
     """Cum so m (tren cau n) dung ngay sau tu so sanh vi/en (ss_truoc, bo tu dem) hoac ngay truoc tu so sanh tieng Han
-    (ss_sau). Chi doc cua so _CUA_SO ky tu hai ben cum (BAI 40 SUA 4), khong cat ca tien to / hau to cau; tu dem bo
-    MOT lan moi cum."""
-    t = _bo_tu_dem(n[max(0, m.start() - _CUA_SO):m.start()], dem)
-    if t.endswith(ss_truoc) and any(t.endswith(p) and _ranh_truoc(t, p) for p in ss_truoc):
+    (ss_sau). Phia truoc: lui qua DUNG chuoi tu dem tren chinh cau (BAI 45 NEN; truoc day cua so _CUA_SO ky tu cat mat
+    tu so sanh khi chuoi tu dem dai hon cua so: "line 2 dưới" + 16 tu dem + " 80%" ra [2.0]), khong cat chuoi con.
+    Phia sau van doc cua so _CUA_SO (tu so sanh tieng Han dung sat sau so)."""
+    j = _lui_tu_dem(n, m.start(), dem)
+    if any(n.endswith(p, 0, j) and _ranh_truoc_vt(n, j - len(p), p) for p in ss_truoc):
         return True
     return n[m.end():m.end() + _CUA_SO].lstrip().startswith(ss_sau)
 
@@ -828,14 +835,17 @@ def _hau_to(p: str) -> bool:
     return bool(_HANGUL.search(p))
 
 
-def _bo_tu_dem(truoc: str, dem: Tuple[str, ...]) -> str:
-    truoc = truoc.rstrip()
-    while truoc.endswith(dem):
-        w = next((d for d in dem if truoc.endswith(d) and _ranh_truoc(truoc, d)), None)
+def _lui_tu_dem(n: str, j: int, dem: Tuple[str, ...]) -> int:
+    """Vi tri j sau khi lui qua khoang trang + chuoi tu dem dung truoc n[j] (doc tai cho, khong cat chuoi con). Moi
+    buoc lui MOT tu dem va dung o tu / cum dau tien khong phai tu dem, nen tren ca cau moi doan tu dem chi bi lui MOT
+    lan (doan giua hai cum so) -> tong tuyen tinh theo do dai cau, khong phu thuoc cua so co dinh."""
+    while True:
+        while j > 0 and n[j - 1].isspace():
+            j -= 1
+        w = next((d for d in dem if n.endswith(d, 0, j) and _ranh_truoc_vt(n, j - len(d), d)), None)
         if not w:
-            return truoc
-        truoc = truoc[:-len(w)].rstrip()
-    return truoc
+            return j
+        j -= len(w)
 
 
 def _so_tron(m: Any, n: str, cfg: dict) -> bool:
@@ -860,10 +870,9 @@ def _don_vi_nhan(tu: Tuple[str, ...]) -> Tuple[Tuple[str, ...], Optional["re.Pat
     return tuple(d for d in cac if _hau_to(d)), rx
 
 
-def _ranh_truoc(truoc: str, p: str) -> bool:
-    # "dưới" o cuoi doan truoc, khong la duoi cua tu khac ("tren" trong "kiemtren")
-    i = len(truoc) - len(p)
-    return i <= 0 or not (truoc[i - 1].isalnum() and p[:1].isalnum())
+def _ranh_truoc_vt(n: str, i: int, p: str) -> bool:
+    # p dat tai n[i:]: khong la duoi cua tu khac ("tren" trong "kiemtren"); i <= 0 = dau cau
+    return i <= 0 or not (n[i - 1].isalnum() and p[:1].isalnum())
 
 
 def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:

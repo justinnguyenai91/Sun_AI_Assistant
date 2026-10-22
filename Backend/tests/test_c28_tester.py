@@ -236,8 +236,19 @@ def chay_probe(root):
     return {"loi_probe": (p.stderr or p.stdout)[-600:].replace(TA, "<tok>")}
 
 
+# B62y SUA (S1 08:57 22/10): ky vong theo luat token da chot (mes_token.clean + chon_token). Chuoi khong co trong
+# bang -> None (rong / hong). Viet tay, khong goi clean (khong tu chung minh bang chinh ma dang kiem).
+MONG_A = {"t1": "t1", " t1 ": "t1", "Bearer t1": "t1", "\r\nA": "A", "x" * 100000: "x" * 100000}
+# Gia tri token 4 execute nhan (C): "Bearer <tok>" -> token tran; ung vien hong dung truoc + token that -> token that
+MONG_C = {"hl_bearer": "tok:" + TA, "hl_mes_bearer_tron_token": "tok:" + TB, "hl_mes_vohinh_giua_token": "tok:" + TB}
+
+
 def nap_auth_plan(path):
-    sp = importlib.util.spec_from_file_location("auth_plan_c28", path)
+    # B62y SUA: auth_plan (B62y) import tre app.adapters.mes_token -> can BACKEND tren sys.path (truoc day loi
+    # "No module named 'app'" khi chay tu Backend)
+    if BACKEND not in sys.path:
+        sys.path.insert(0, BACKEND)
+    sp =importlib.util.spec_from_file_location("auth_plan_c28", path)
     m = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(m)
     return m
@@ -265,17 +276,24 @@ def main():
             except BaseException as e:  # noqa: BLE001
                 check("A khong van %s=%r" % (k, type(v).__name__), False, type(e).__name__)
                 continue
-            hl = isinstance(v, str) and v.strip() and not any(ord(c) < 32 or 127 <= ord(c) < 160 for c in v.strip()) \
-                and not any(0xD800 <= ord(c) <= 0xDFFF for c in v)
+            # B62y SUA (S1 08:57 22/10, luat da chot): token TRAN — bo mep + tien to "Bearer ", chi ASCII in duoc
+            # (33..126); ky tu vo hinh / unicode o giua = hong -> None (truoc: ghim luat cu giu "Bearer t1", "té", "a\u200bb")
+            mong = MONG_A.get(v) if isinstance(v, str) else None
             check("A %s=%r" % (k, v if isinstance(v, str) and len(v) < 20 else type(v).__name__),
-                  r == (v.strip() if hl else None), "duoc %r" % (r if r is None or len(r) < 20 else "dai"))
+                  r == mong, "duoc %r" % (r if r is None or len(r) < 20 else "dai"))
     check("A thu tu mes_token>token", tp({"auth": {"mes_token": "a", "token": "b"}}) == "a")
     check("A mes rong -> token", tp({"auth": {"mes_token": "  ", "token": "b"}}) == "b")
     check("A mes None -> token", tp({"auth": {"mes_token": None, "token": "b"}}) == "b")
     check("A mes sai kieu (123) + token that -> ?", tp({"auth": {"mes_token": 123, "token": "b"}}) in (None, "b"))
-    check("A Bearer giu nguyen", tp({"auth": {"mes_token": "Bearer t1"}}) == "Bearer t1")
+    check("A Bearer bo tien to (B62y)", tp({"auth": {"mes_token": "Bearer t1"}}) == "t1")
+    # B62y SUA: vi du cua S1 — ung vien sach thang ung vien hong dung truoc; chi co ung vien hong -> khong co token
+    check("A mes U+3000 + token that -> token", tp({"auth": {"mes_token": "\u3000", "token": "b"}}) == "b")
+    check("A mes 'Bearer ' tron + token that -> token", tp({"auth": {"mes_token": "Bearer ", "token": "b"}}) == "b")
+    for v in (0, False, [], {}):
+        check("A mes=%r -> khong token (hong)" % (v,), tp({"auth": {"mes_token": v}}) is None)
+        check("A co_token_hong mes=%r" % (v,), ap.co_token_hong({"auth": {"mes_token": v}}) is True)
     check("A khong doi plan", (lambda p: (tp(p), p)[1] == {"auth": {"mes_token": " a "}})({"auth": {"mes_token": " a "}}))
-    for v, exp in (("t1", sha("t1")), (" t1 ", sha("t1")), ("é", sha("é")), (None, "-"), ("", "-"), (123, "-"),
+    for v, exp in (("t1", sha("t1")), (" t1 ", sha("t1")), ("é", "-"), ("Bearer t1", sha("t1")), (None, "-"), ("", "-"), (123, "-"),
                    ({}, "-"), ("\ud800", "-"), ("a\nb", "-"), ("  ", "-"), (b"x", "-"), (True, "-"), ([], "-"),
                    (object(), "-")):
         try:
@@ -321,6 +339,8 @@ def main():
                             continue
                         if ad in ("oee", "wh", "supply", "views") and cu_r.startswith("tok:"):
                             cu_r = "tok:" + cu_r[4:].strip()  # de bai: token_tu_plan strip, ban cu giu tho
+                        if ad in ("oee", "wh", "supply", "views") and lab in MONG_C:
+                            cu_r = MONG_C[lab]  # B62y SUA: luat moi da chot, ban cu 81c166c giu luat cu
                         check("C %s/%s moi == cu" % (ad, lab), r == cu_r, "moi=%s cu=%s" % (r[:70], cu_r[:70]))
                         ten_loi = r.split("|")[0][4:] if r.startswith("EXC:") else ""
                         check("C %s/%s duong HOP LE khong van %s" % (ad, lab, ten_loi), ten_loi not in LAN,

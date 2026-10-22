@@ -3,7 +3,7 @@ import json
 import re
 import httpx
 
-from . import data_notes, mes_gateway, mes_token
+from . import auth_plan, data_notes, mes_gateway, mes_token
 from .errors import MesAuthError, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
@@ -405,13 +405,12 @@ class ApiDataAdapter:
         headers = {"Accept": "application/json"}
 
         # Per-request token override (service mode): MES calls chatbox and supplies a token.
-        bearer = None
-        auth = execution_plan.get("auth") if isinstance(execution_plan, dict) else None
-        if isinstance(auth, dict):
-            bearer = auth.get("mes_token") or auth.get("token")
+        # B62y SUA: MOT luat token nguoi hoi nhu 15 cua con lai (auth_plan.token_nguoi_hoi). Truoc day cua nay tu doc
+        # `mes_token or token`: {"mes_token": 0} xuong token dich vu, {"mes_token": "\u3000", "token": TB} bo TB.
+        # Gui token ma hong -> TokenHong o day, khong bao gio xuong token dich vu (B62).
+        bearer = auth_plan.token_nguoi_hoi(execution_plan)
         # B10f: cung ham lam sach voi oee/wh/supply ("Bearer x" hay "x" deu ra "Bearer x")
-        # B62: token co ma hong cung vao nhanh nay de bearer() nem TokenHong — truoc day bi bo qua va goi MES khong token
-        if not mes_token.rong(bearer) or mes_token.clean(self.bearer):
+        if bearer or mes_token.clean(self.bearer):
             headers["Authorization"] = mes_token.bearer(bearer, self.bearer)
 
         # If no token is available, fail fast so callers don't mistake it for "no data".
