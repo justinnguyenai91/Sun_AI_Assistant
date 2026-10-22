@@ -399,6 +399,7 @@ async def get_conversation(
     _require_key(authorization)
     from app.models.conversation import Conversation, Message
     from app.models.database import get_db_session
+    from app.response_blocks import bao_dam_khoi_text
 
     async with get_db_session() as db:
         if db is None:
@@ -421,6 +422,9 @@ async def get_conversation(
             if resp and resp.get("blocks"):
                 # kiem_so chi danh cho ra soat noi bo (so la / doan trich) — khong lo ra FE
                 item["response"] = {k: v for k, v in resp.items() if k != KHOA_KIEM_SO}
+                # B106: tin luu truoc bat bien (hoi lai / loi chi co clarify / notice) -> mo lai lich su van bong
+                # bong trang; dua qua cung bat bien voi luc tra loi (content = chat_text luc do). Tin moi: khong doi.
+                item["response"]["blocks"] = bao_dam_khoi_text(resp["blocks"], m.content, conv.locale)
             else:
                 # Tin nhan cu (truoc khi co luu blocks): chi con chu.
                 item["response"] = {"response_version": 2, "legacy": True,

@@ -205,13 +205,17 @@ resp = {"needs_name": True, "chat_text": "“main box” ứng với 2 mã khác
         "name_options": [{"value": "A1", "label": "A1 — X", "group": "vật tư"}, {"value": "", "label": "rong"},
                          "khong-phai-dict", {"value": "B2", "label": None, "group": None}]}
 bl = build_blocks(resp)
+# B106: khoi text (chat_text nguyen van) dung truoc, clarify tro lai bang text_ref
+check("needs_name -> text + 1 khoi clarify", [b["type"] for b in bl] == ["text", "clarify"]
+      and bl[0]["content"] == resp["chat_text"] and bl[1]["text_ref"] == bl[0]["id"])
+bl = bl[1:]
 check("needs_name -> dung 1 khoi clarify", len(bl) == 1 and bl[0]["type"] == "clarify" and bl[0]["field"] == "ten_goi")
 check("question = dong dau", bl[0]["question"].startswith("“main box”") and "\n" not in bl[0]["question"])
 check("bo lua chon rong / khong dict, label rong -> dung value",
       [(o["value"], o["label"]) for o in bl[0]["options"]] == [("A1", "A1 — X"), ("B2", "B2")])
 check("moi option co dung khoa label/value/group", all(set(o) == {"label", "value", "group"} for o in bl[0]["options"]))
 check("answer_kind needs_name -> clarify", answer_kind(resp) == "clarify")
-bl = build_blocks({"needs_name": True, "chat_text": "", "name_options": None})
+bl = [b for b in build_blocks({"needs_name": True, "chat_text": "", "name_options": None}) if b["type"] == "clarify"]
 check("needs_name khong chu, khong lua chon -> khong vo", bl[0]["field"] == "ten_goi" and bl[0]["options"] == [])
 
 # ============================================================ 7. scope_filters ghi chu
@@ -297,7 +301,8 @@ if isinstance(ex, dict):
     opts = tim("main box", "TMS")["mo_ho"]
     real = build_blocks({"needs_name": True, "chat_text": "“main box” ứng với %d mã khác nhau — bạn muốn xem mã nào?\nx"
                          % len(opts), "name_options": [{"value": o["ma"], "label": tm.nhan_lua_chon(o),
-                                                        "group": o["loai"]} for o in opts]})[0]
+                                                        "group": o["loai"]} for o in opts]})
+    real = next(b for b in real if b["type"] == "clarify")  # B106: khoi text dung truoc
     check("docs: cung bo khoa khoi", set(ex) == set(real))
     check("docs: cung bo khoa option", all(set(o) == set(real["options"][0]) for o in ex["options"]))
     check("docs: cau hoi trung dang that", ex["question"] == real["question"])

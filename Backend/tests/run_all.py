@@ -819,6 +819,8 @@ UNIT = [
     ("B102 — MES 599/404/500/timeout/401 sau khi chốt kế hoạch vẫn lưu ngữ cảnh (kỳ, nhà máy, chủ đề); câu tiếp H1859/H7383 + vi/en/ko kế thừa đúng lượt lỗi; đánh dấu 'chưa có số' (bảng cũ không vẽ/đọc như số kỳ mới); 16eff9e tái hiện; 7 đột biến", ["tests/test_b102.py"], ""),
     # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
     ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
+    # ~1 s, Python thuan (khong Groq/MES/DB): build_blocks + notice chong gui dup + lich su cu, dot bien trong mkdtemp
+    ("B106 — bất biến 'đọc riêng khối text là đủ ý': hỏi lại (nhà máy/kỳ/tên gọi/hồ sơ), lỗi, notice kỳ mặc định, ui_command, mọi loại trả lời × vi/en/ko; clarify/notice có text_ref; 7 đột biến", ["tests/test_b106.py"], ""),
     ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
     # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),

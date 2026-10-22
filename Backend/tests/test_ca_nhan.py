@@ -203,6 +203,11 @@ def part_a():
     # A6 khoi clarify
     resp = {"needs_profile": True, "profile_field": "line", "chat_text": "Sun chưa biết chuyền của bạn."}
     bl = build_blocks(resp)
+    # B106: text (cau hoi) + clarify tro lai bang text_ref
+    check("A6 needs_profile -> text = cau hoi, clarify text_ref (%s)" % bl,
+          [b["type"] for b in bl] == ["text", "clarify"] and bl[0]["content"] == resp["chat_text"]
+          and bl[1]["text_ref"] == bl[0]["id"])
+    bl = bl[1:]
     check("A6 needs_profile -> 1 khoi clarify field profile (%s)" % bl,
           len(bl) == 1 and bl[0]["type"] == "clarify" and bl[0]["field"] == "profile"
           and bl[0]["profile_field"] == "line" and bl[0]["question"] == resp["chat_text"] and bl[0]["options"] == [])

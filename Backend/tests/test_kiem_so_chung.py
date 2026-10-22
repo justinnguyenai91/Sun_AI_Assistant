@@ -792,7 +792,8 @@ def phan_f():
         check("F2 khong kiem_so -> response_json khong co khoa", len(tl) == 1 and "kiem_so" not in tl[0].response_json)
 
         async def own(db, sid, uid):
-            return FakeMsg(id=1, session_id=sid, factory_code="TMS", created_at=None, updated_at=None)
+            # locale: cot that cua Conversation (B106: /history dua blocks luu qua bat bien text theo locale cuoc)
+            return FakeMsg(id=1, session_id=sid, factory_code="TMS", locale="vi", created_at=None, updated_at=None)
 
         async def votes(db, uid, rids):
             return {}

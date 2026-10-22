@@ -7,17 +7,21 @@ tung hien sai (hoi ve bieu do thi nhan huong dan Excel).
 
 Nay moi response kem `blocks`: danh sach co thu tu, moi khoi mot `type` ro rang.
 Client chi can duyet tu tren xuong va ve theo `type`; gap `type` chua biet thi
-bo qua (tuong thich ve sau khi Sun them loai khoi moi).
+bo qua (tuong thich ve sau khi Sun them loai khoi moi). Vi vay (B106) y nghia cau tra loi luon doc duoc tu RIENG
+cac khoi `text`; khoi khac chi tang cuong — xem bao_dam_khoi_text.
 
 Cac truong cu (chat_text, planner_result, decision...) van giu nguyen.
 """
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
+
+logger = logging.getLogger(__name__)
 
 RESPONSE_VERSION = 2
 
@@ -620,8 +624,146 @@ def export_url_for(session_id: Optional[str], user_id: Optional[str]) -> Optiona
     return "/export/last-result.csv?" + urlencode({"session_id": session_id, "user_id": user_id})
 
 
+# ---------------------------------------------------------------- B106: bat bien "y nghia nam o khoi text"
+# Hop dong v2 (tai lieu FE muc 4): FE gap loai khoi chua ve duoc thi BO QUA, va khong doc chat_text khi da co blocks.
+# Vay y nghia cau tra loi phai doc duoc tu RIENG cac khoi text; moi khoi khac chi TANG CUONG (nut, mau, bang, bieu
+# do...). Truoc B106 nhanh hoi lai / loi tra MOT khoi clarify / notice -> MES (chua ve clarify) hien bong bong trang.
+# Khoi MANG CHU (cau nguoi dung phai doc): clarify (cau hoi + lua chon), notice (thong diep). Chu cua no dat vao mot
+# khoi text dung NGAY TRUOC; khoi do tro lai bang text_ref = id khoi text: FE ve duoc khoi nay thi bo khoi text do
+# (khong hien hai lan), FE chua ve duoc thi bo khoi nay, khoi text van du y.
+_KHOI_MANG_CHU = ("clarify", "notice")
+
+
+def _ngon(locale: Any) -> str:
+    """vi / en / ko theo locale (cung cach chan_so._lang; locale khac -> en)."""
+    lg = str(locale or "vi").strip().lower()
+    return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")
+
+
+# Cau hoi lai mac dinh (chi khi nhanh hoi lai khong co chat_text) theo field cua khoi clarify.
+_CAU_HOI_MAC_DINH = {
+    "factoryCode": {"vi": "Bạn muốn xem dữ liệu nhà máy nào?", "en": "Which factory should I query?",
+                    "ko": "어느 공장의 데이터를 볼까요?"},
+    "period": {"vi": "Bạn muốn xem khoảng thời gian nào?", "en": "Which period should I look at?",
+               "ko": "어느 기간의 데이터를 볼까요?"},
+    "ten_goi": {"vi": "Bạn muốn xem mã nào?", "en": "Which code do you mean?", "ko": "어느 코드를 말씀하시나요?"},
+    "profile": {"vi": "Sun chưa biết hồ sơ cá nhân của bạn.", "en": "Sun does not know your profile yet.",
+                "ko": "Sun은 아직 회원님의 프로필을 모릅니다."},
+}
+
+# Lua chon ky: value la cum tieng Viet Sun doc lai (context.period), label theo ngon ngu nguoi hoi.
+_KY_LUA_CHON = (
+    ("hôm nay", {"vi": "Hôm nay", "en": "Today", "ko": "오늘"}),
+    ("hôm qua", {"vi": "Hôm qua", "en": "Yesterday", "ko": "어제"}),
+    ("tuần này", {"vi": "Tuần này", "en": "This week", "ko": "이번 주"}),
+    ("tháng này", {"vi": "Tháng này", "en": "This month", "ko": "이번 달"}),
+    ("tháng trước", {"vi": "Tháng trước", "en": "Last month", "ko": "지난달"}),
+)
+
+# ui_command khong ve gi -> phan hoi chi co lenh (chat_text rong) thi mo ta lenh thanh chu (khong noi "da lam":
+# FE chua ho tro lenh thi bang khong doi).
+_MO_TA_UI = {
+    "hide_column": {"vi": "Ẩn cột “%s” trong bảng gần nhất.", "en": "Hide column “%s” in the latest table.",
+                    "ko": "최근 표에서 “%s” 열 숨기기."},
+    "show_column": {"vi": "Hiện cột “%s” trong bảng gần nhất.", "en": "Show column “%s” in the latest table.",
+                    "ko": "최근 표에서 “%s” 열 표시."},
+}
+
+
+def _cau_hoi(text: str, field: str, ngon: str, ca_cau: bool = False) -> str:
+    if text:
+        return text if ca_cau else text.split("\n")[0]
+    return _CAU_HOI_MAC_DINH[field][ngon]
+
+
+def _chu_cua_khoi(b: Dict[str, Any], chat_text: str, ngon: str) -> str:
+    """Chu nguoi dung phai doc cua mot khoi mang chu. clarify: chat_text cua nhanh hoi lai (cau hoi + lua chon do
+    noi tao cau viet, da theo ngon ngu va luat cat danh sach dai cua ten_goi_map) — rong thi ghep cau hoi + nhan
+    lua chon cua khoi theo cung luat cat. notice: message."""
+    t = b.get("type")
+    if t == "clarify":
+        if chat_text:
+            return chat_text
+        q = str(b.get("question") or "").strip()
+        dong = ["• **%s**" % str(o.get("label") or o.get("value")) for o in (b.get("options") or [])
+                if isinstance(o, dict) and (o.get("label") or o.get("value"))]
+        if dong:
+            from app.planner.ten_goi_map import rut_gon_dong
+            return (q + "\n" if q else "") + rut_gon_dong(dong, ngon)
+        return q
+    if t == "notice":
+        return str(b.get("message") or "").strip()
+    return ""
+
+
+def _mo_ta_ui(b: Dict[str, Any], ngon: str) -> str:
+    cmd = b.get("command") if isinstance(b.get("command"), dict) else {}
+    mau = _MO_TA_UI.get(str(cmd.get("type") or ""))
+    col = str(cmd.get("column") or "").strip()
+    return (mau[ngon] % col) if mau and col else ""
+
+
+def bao_dam_khoi_text(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: str = "vi") -> List[Dict[str, Any]]:
+    """BAT BIEN cua hop dong v2 — MOT cho cho moi noi dung blocks tra FE (build_blocks, notice chong gui dup, lich su
+    cu): doc rieng cac khoi text la du y. Khong sua danh sach vao (tra danh sach moi); goi lai tren ket qua khong
+    doi gi (khoi da co text_ref tro toi khoi text co that thi bo qua).
+
+    1. Moi khoi mang chu (_KHOI_MANG_CHU) co chu ma chua co khoi text tro toi -> khoi text {id, content} ngay truoc
+       no (hoac khoi text san co dung y het noi dung do), khoi mang chu nhan text_ref = id do.
+    2. Van khong co khoi text nao co chu -> chat_text; khong co -> mo ta ui_command. Khong co gi de noi thi KHONG
+       bia chu: ghi log (noi tao phan hoi khong dua noi dung)."""
+    ngon = _ngon(locale)
+    chinh = str(chat_text or "").strip()
+    src = [dict(b) for b in (blocks or []) if isinstance(b, dict)]
+    ids = {str(b.get("id")) for b in src if b.get("id") is not None}
+    dem = [0]
+
+    def _id_moi() -> str:
+        while True:
+            dem[0] += 1
+            k = "txt%d" % dem[0]
+            if k not in ids:
+                ids.add(k)
+                return k
+
+    def _khoi_text(noi_dung: str) -> Dict[str, Any]:
+        return {"type": "text", "format": "markdown", "id": _id_moi(), "content": noi_dung}
+
+    out: List[Dict[str, Any]] = []
+    for b in src:
+        if b.get("type") in _KHOI_MANG_CHU:
+            ref = b.get("text_ref")
+            co_ref = ref is not None and any(x.get("type") == "text" and x.get("id") == ref for x in src)
+            chu = "" if co_ref else _chu_cua_khoi(b, chinh, ngon)
+            if chu:
+                san = next((x for x in src if x.get("type") == "text"
+                            and str(x.get("content") or "").strip() == chu), None)
+                if san is None:
+                    san = _khoi_text(chu)
+                    out.append(san)
+                elif san.get("id") is None:
+                    san["id"] = _id_moi()
+                b["text_ref"] = san["id"]
+        out.append(b)
+
+    if not any(x.get("type") == "text" and str(x.get("content") or "").strip() for x in out):
+        chu = chinh or next((m for m in (_mo_ta_ui(x, ngon) for x in out if x.get("type") == "ui_command") if m), "")
+        if chu:
+            out.insert(0, _khoi_text(chu))
+        else:
+            logger.warning("[B106] phan hoi khong co khoi text co chu: %s", [x.get("type") for x in out])
+    return out
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
                  user_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Khoi hien thi cua mot phan hoi /analyze. Moi nhanh di qua bao_dam_khoi_text (B106) — khong nhanh nao tu them
+    khoi text cho rieng minh."""
+    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get("chat_text"), locale)
+
+
+def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
+               user_id: Optional[str]) -> List[Dict[str, Any]]:
     blocks: List[Dict[str, Any]] = []
     export_url = export_url_for(session_id, user_id)
     decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
@@ -629,13 +771,15 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
     rows = [r for r in (pr.get("data") or []) if isinstance(r, dict)]
     text = str(resp.get("chat_text") or "").strip()
     error = str(resp.get("error") or "")
+    ngon = _ngon(locale)
 
-    # 1) Loi / can hoi lai: la noi dung chinh, khong lap lai o khoi text.
+    # 1) Loi / can hoi lai: khoi clarify / notice la noi dung chinh. Chu cua no (chat_text) do bao_dam_khoi_text dat
+    # vao khoi text ngay truoc — khong them o day.
     if resp.get("needs_factory"):
         blocks.append({
             "type": "clarify",
             "field": "factoryCode",
-            "question": text.split("\n")[0] if text else "Bạn muốn xem dữ liệu nhà máy nào?",
+            "question": _cau_hoi(text, "factoryCode", ngon),
             "options": [
                 {"label": "TMS", "value": "TMS", "group": "production"},
                 {"label": "DJVN", "value": "DJVN", "group": "production"},
@@ -649,14 +793,8 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
         blocks.append({
             "type": "clarify",
             "field": "period",
-            "question": text.split("\n")[0] if text else "Bạn muốn xem khoảng thời gian nào?",
-            "options": [
-                {"label": "Hôm nay", "value": "hôm nay"},
-                {"label": "Hôm qua", "value": "hôm qua"},
-                {"label": "Tuần này", "value": "tuần này"},
-                {"label": "Tháng này", "value": "tháng này"},
-                {"label": "Tháng trước", "value": "tháng trước"},
-            ],
+            "question": _cau_hoi(text, "period", ngon),
+            "options": [{"label": nhan[ngon], "value": v} for v, nhan in _KY_LUA_CHON],
         })
         return blocks
     # B07b: ten goi tro nhieu ma -> moi ma mot nut "ma — ten danh muc"; cung dang khoi clarify, field moi.
@@ -664,7 +802,7 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
         blocks.append({
             "type": "clarify",
             "field": "ten_goi",
-            "question": text.split("\n")[0] if text else "Bạn muốn xem mã nào?",
+            "question": _cau_hoi(text, "ten_goi", ngon),
             "options": [{"label": str(o.get("label") or o.get("value")), "value": str(o.get("value")),
                          "group": o.get("group")}
                         for o in (resp.get("name_options") or []) if isinstance(o, dict) and o.get("value")],
@@ -676,7 +814,7 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
             "type": "clarify",
             "field": "profile",
             "profile_field": resp.get("profile_field"),
-            "question": text or "Sun chưa biết hồ sơ cá nhân của bạn.",
+            "question": _cau_hoi(text, "profile", ngon, ca_cau=True),
             "options": [],
         })
         return blocks

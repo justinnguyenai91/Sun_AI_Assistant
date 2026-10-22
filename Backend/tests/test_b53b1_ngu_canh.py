@@ -418,7 +418,8 @@ def phan_d():
     check("D8 filters TMS + T8 (%s)" % dec.get("filters"),
           dec.get("filters") == {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"})
     check("D8 entity loss_time (%s)" % dec.get("entity"), dec.get("entity") == "loss_time")
-    check("D8 khoi clarify khong them link/goi y", [x.get("type") for x in body.get("blocks") or []] == ["clarify"])
+    check("D8 khoi clarify khong them link/goi y (B106: kem khoi text cua no)",
+          [x.get("type") for x in body.get("blocks") or []] == ["text", "clarify"])
     # D9. cung cau nhung LLM khong dung duoc (tool_plan None) -> ky van tu cau (bo doc tat dinh)
     code, body = ask("thời gian dừng máy STA01-040 tháng 8/2026", None)
     dec = body.get("decision") or {}
