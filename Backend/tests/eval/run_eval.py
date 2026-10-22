@@ -648,7 +648,7 @@ def phan_loai_thieu(resp: dict, miss_paths: list, chan_paths: list) -> dict:
     gio dung."""
     lm = loi_mes(resp)
     chan = bool(chan_paths)
-    ma_proxy = bool(lm) and lm["error"] == "mes_http_error" and lm["mes_status"] == MA_PROXY_KHONG_PHUC_VU
+    ma_proxy = bool(lm) and lm["error"] == ERR.MES_HTTP_ERROR and lm["mes_status"] == MA_PROXY_KHONG_PHUC_VU
     return {"missing": bool(miss_paths) or (ma_proxy and not chan), "proxy_chan": chan, "mes_loi": lm}
 
 
