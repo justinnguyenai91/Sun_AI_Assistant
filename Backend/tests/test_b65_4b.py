@@ -200,15 +200,23 @@ def phan_c():
         code, b = ask(c, TIN_2, {"kind": "about_result"}, "c6", saved=NC_SX, bang=bang)
         txt = str(b.get("chat_text") or "")
         from app.ai import nhan_dinh as _nd
-        mong = _nd.van_ban(_nd.nhan_dinh(bang, "production", ky=(NC_SX["last_time_from"], NC_SX["last_time_to"]),
-                                         nguon={"factory": "TMS", "from": NC_SX["last_time_from"],
-                                                "to": NC_SX["last_time_to"], "entity": "production"}), True)
-        # luot 2: dong dau cua van_ban la loi dan cho PROMPT -> khong hien cho nguoi dung, cac dong so giu nguyen
-        mong_nd = mong.split("\n", 1)[1].strip() if "\n" in mong else ""
-        check("C6 Groq ban + con bang -> 200, chat_text co cau 'Bang gan nhat' + cac dong so cua ban nhan dinh (%s)"
+        nd = _nd.nhan_dinh(bang, "production", ky=(NC_SX["last_time_from"], NC_SX["last_time_to"]),
+                           nguon={"factory": "TMS", "from": NC_SX["last_time_from"],
+                                  "to": NC_SX["last_time_to"], "entity": "production"})
+        # HOA-e470fff: cau mong doi lay tu khung_tra_loi.dong_nhan_dinh (MOT bo dung dong nhan dinh cho nguoi dung),
+        # khong tu nhan_dinh.van_ban. Yeu cau moi lam bang chung: docs/phien/S3-viec.md "BAI 49 SUA" (e2fa59c3 +
+        # 5fd31dc0): app KHONG in van_ban (loi dan cho LLM: lo "Σ", "MOC NOI TAI", work_minutes) ra nguoi dung; nhanh
+        # bang cu + LLM rong dung khung_tra_loi.dong_nhan_dinh. Giu suc bat: van phai co CAC DONG nhan dinh (khong rong).
+        from app.ai import khung_tra_loi as _ktl
+        mong_dong = _ktl.dong_nhan_dinh(nd, "vi")
+        check("C6 oracle: dong_nhan_dinh co dong (bang co chi so)", len(mong_dong) >= 1)
+        check("C6 Groq ban + con bang -> 200, chat_text co cau 'Bang gan nhat' + cac dong cua dong_nhan_dinh (%s)"
               % code,
-              code == 200 and "Bảng gần nhất có 2 dòng" in txt and mong_nd and mong_nd in txt
-              and "190" in txt and "300" in txt and "63,33%" in txt and not Planner.requests)
+              code == 200 and "Bảng gần nhất có 2 dòng" in txt and mong_dong and all(d in txt for d in mong_dong)
+              and "63,33%" in txt and "L1 (90%)" in txt and "L2 (50%)" in txt
+              and "Σ" not in txt and not Planner.requests)
+        # "190" / "300" (tong thuc te / ke hoach) la so cua dong Σ trong van_ban (loi dan LLM): BAI 49 bo khoi cau
+        # tra loi nguoi dung — giu ty le toan bang + cao nhat / thap nhat
         check("C6b khong lo dong dan prompt cho nguoi dung: %r" % txt[-160:],
               "BẢN NHẬN ĐỊNH" not in txt and "chỉ diễn đạt lại" not in txt and "ASSESSMENT SHEET" not in txt)
         bang2 = [{"lineCode": "L1", "qty": 100}]

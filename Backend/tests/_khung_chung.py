@@ -23,3 +23,62 @@ def bo_khung(s):
 def co_khung(s):
     """True neu chuoi mo dau bang dong khung."""
     return isinstance(s, str) and _tach(s)[0]
+
+
+# ---------------------------------------------------------------- B106 (HOA-e470fff): khoi text do bao_dam_khoi_text them
+# Yeu cau moi lam bang chung: docs/huong-dan-FE-tich-hop-Sun.md quy tac 6 (dong 121, 292): "message cua notice luon co
+# trong khoi text ma text_ref tro toi" + BACKLOG B106 (P0, "doc rieng khoi text la du y"). Hai bo so voi ban TRUOC B106
+# (vd B93 so voi 02cfdfa) chi duoc bo DUNG phan B106 them: khoi text co `id` ma mot khoi khac (notice / clarify) tro toi
+# bang `text_ref`, va khoa `text_ref` tren khoi tro toi. Khong bo truong nao khac -> doi ma / cau / level cua notice,
+# them khoi la, deu van lech.
+def bo_khoi_text_b106(payload):
+    """-> (payload sao chep da bo phan B106 them, [(khoi_text, khoi_tro_toi)...])."""
+    import copy
+    d = copy.deepcopy(payload)
+    da_bo = []
+    if not isinstance(d, dict) or not isinstance(d.get("blocks"), list):
+        return d, da_bo
+    bl = d["blocks"]
+    tro = {b.get("text_ref"): b for b in bl if isinstance(b, dict) and b.get("type") != "text"
+           and b.get("text_ref") is not None}
+    moi = []
+    for b in bl:
+        if isinstance(b, dict) and b.get("type") == "text" and b.get("id") is not None and b.get("id") in tro:
+            da_bo.append((b, tro[b["id"]]))
+            continue
+        moi.append(b)
+    for b in moi:
+        if isinstance(b, dict) and b.get("type") != "text":
+            b.pop("text_ref", None)
+    d["blocks"] = moi
+    return d, da_bo
+
+
+def loi_khoi_text_b106(raw, can_co=True):
+    """Danh sach loi cua phan B106 them trong body JSON `raw`: moi khoi tro (text_ref) phai tro toi khoi text DUNG TRUOC
+    no, chu = message (notice) / question (clarify); can_co=True: phai co >= 1 cap neu body co notice."""
+    import json
+    try:
+        d = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return ["body khong phai JSON"]
+    bl = d.get("blocks") if isinstance(d, dict) else None
+    if not isinstance(bl, list):
+        return ["khong co blocks"]
+    loi = []
+    cap = 0
+    for i, b in enumerate(bl):
+        if not isinstance(b, dict) or b.get("text_ref") is None:
+            continue
+        j = next((k for k, x in enumerate(bl) if isinstance(x, dict) and x.get("type") == "text"
+                  and x.get("id") == b["text_ref"]), None)
+        chu = b.get("message") if b.get("type") == "notice" else b.get("question")
+        if j is None or j >= i:
+            loi.append("text_ref %r khong tro toi khoi text dung truoc" % b["text_ref"])
+        elif str(bl[j].get("content") or "").strip() != str(chu or "").strip():
+            loi.append("chu khoi text != %s" % ("message" if b.get("type") == "notice" else "question"))
+        else:
+            cap += 1
+    if can_co and any(isinstance(b, dict) and b.get("type") == "notice" for b in bl) and cap < 1:
+        loi.append("notice khong co khoi text (text_ref)")
+    return loi

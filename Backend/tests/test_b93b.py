@@ -47,7 +47,7 @@ def chay_probe(backend, chon=None):
 
 
 sys.path.insert(0, HERE)
-from _khung_chung import bo_khung, co_khung  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
+from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
 
 
 def chuan(raw):
@@ -56,6 +56,8 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
+    # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
+    d, _ = bo_khoi_text_b106(d)
 
     def _bo(x):
         if isinstance(x, str):
@@ -140,6 +142,10 @@ try:
             check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
             check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
                   chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
+            # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
+            if ten not in chon_ok:
+                check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,
+                      not loi_khoi_text_b106(moi.get("raw") or ""))
             check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
                   [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x
                    for x in (moi.get("luu") or [])] == cu.get("luu"))

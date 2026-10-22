@@ -296,7 +296,7 @@ def chay_probe(backend, chon=None):
 # B98+B101 (sau 02cfdfa, co chu y): moi cau co du lieu mo dau bang dong KHUNG -> so voi 02cfdfa thi bo doan khung
 # dau; phan con lai phai y het. Dung chung voi test_b93_mes_loi_http (tests/_khung_chung.py).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _khung_chung import bo_khung  # noqa: E402
+from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung  # noqa: E402
 
 
 def chuan(raw):
@@ -304,6 +304,8 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
+    # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
+    d, _ = bo_khoi_text_b106(d)
 
     def _bo(x):
         if isinstance(x, str):
@@ -550,6 +552,9 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
         elif kieu == "quyen":
             # S1T 22/10 (B102): quyen 401/403/601 la MesAuthError SAU khi chot ke hoach -> cau tra loi / tin luu / bang
             # Y HET 02cfdfa; rieng ngu canh nay luu theo B102 (truoc: ghim ctx_upd y het 02cfdfa = rong).
+            # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (chuan), roi kiem rieng phan do co mat va dung
+            check("%s%s khoi text B106 ton tai, text_ref dung, cau = message" % (nhan, ten),
+                  not loi_khoi_text_b106(m["raw"]), loi_khoi_text_b106(m["raw"]))
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                    m["setlr"]) ==
@@ -618,10 +623,10 @@ DOT_BIEN = [
     # S1T 22/10 (BAI 46 / B93c): app.py nay tra "error": "mes_du_lieu_hong" if _hong else "mes_http_error" -> moc cu
     # ("error": "mes_http_error" lien sau save_message) khong con. Doi moc theo ma moi, y nghia dot bien giu nguyen;
     # Phan C van tu kiem moi dot bien lam do ca hanh vi (bat > 0).
-    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
-     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
-    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
-     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
+    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR",
+     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
+    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR",
+     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
     ("them_so_la", "app/app.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
      "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau 5 phút.\""),
     ("gateway_bo_url", "app/adapters/mes_gateway.py", "resp = CachedResponse(r.status_code, r.text, url=url)",
