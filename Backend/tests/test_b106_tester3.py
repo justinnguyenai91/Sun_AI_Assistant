@@ -799,6 +799,201 @@ def phan_g():
         check(tag + ": bang con du dong", so_dong_bang(bl) == 3)
 
 
+# ================================================================== H. vong 4 (cham efde73c): 3 diem sua
+# Cau "khong co dong" / "da lay N dong" — chi duoc o luot DU LIEU (yeu cau d cua dieu phoi), khong bao gio o luot chat.
+KHONG_DONG = ("Không có dòng dữ liệu nào cho câu hỏi này.", "No data rows for this question.",
+              "이 질문에 해당하는 데이터 행이 없습니다.")
+DA_LAY = ("Đã lấy", "Fetched", "행을 가져왔습니다")
+
+
+def co_cau_du_lieu(t):
+    return any(x in t for x in KHONG_DONG + DA_LAY)
+
+
+def _hoi_nha_may_goc(locale):
+    """Ban CHEP NGUYEN VAN app._hoi_nha_may o 3ce173c7 (truoc sua 3) — oracle cho yeu cau (e) 'giong tung byte'."""
+    lg = str(locale or "vi").strip().lower()
+    if lg.startswith("vi"):
+        return ("Bạn muốn xem dữ liệu nhà máy nào?\n"
+                "• **TMS** hoặc **DJVN** — hệ thống production\n"
+                "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud")
+    if lg.startswith("ko"):
+        return ("어느 공장의 데이터를 볼까요?\n"
+                "• **TMS** 또는 **DJVN** — production 시스템\n"
+                "• **FAC01_CLOUD** 또는 **DJVN1_CLOUD** — 클라우드 test 시스템")
+    return ("Which factory should I query?\n"
+            "• **TMS** or **DJVN** — production\n"
+            "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test")
+
+
+def _hoi_ky_goc(locale):
+    """Ban CHEP NGUYEN VAN app._hoi_ky o 3ce173c7."""
+    lg = str(locale or "vi").strip().lower()
+    if lg.startswith("vi"):
+        return ("Bạn muốn xem số liệu của khoảng thời gian nào?\n"
+                "• **Hôm nay** · **Hôm qua** · **Tuần này**\n"
+                "• **Tháng này** · **Tháng trước** · hoặc ghi rõ, ví dụ *tháng 8/2026*")
+    if lg.startswith("ko"):
+        return ("어느 기간의 데이터를 볼까요?\n"
+                "• **오늘** · **어제** · **이번 주**\n"
+                "• **이번 달** · **지난달** · 또는 직접 적어 주세요, 예: *2026년 8월*")
+    return ("Which period should I look at?\n"
+            "• **Today** · **Yesterday** · **This week**\n"
+            "• **This month** · **Last month** · or name it, e.g. *August 2026*")
+
+
+def nguyen_tu(n, t):
+    import re
+    return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(str(n)), t, re.IGNORECASE) is not None
+
+
+def bb(resp, loc):
+    """Duong /analyze: build_blocks roi bao_dam_co_chu (nhu _analyze_chinh)."""
+    return RB.bao_dam_co_chu(RB.build_blocks(copy.deepcopy(resp), locale=loc, session_id="s", user_id="u"),
+                             resp.get("chat_text") or "", loc)
+
+
+def phan_h():
+    # ---- (e) _hoi_ky / _hoi_nha_may giong tung byte ban 3ce173c7
+    for loc in ("vi", "en", "ko", "ko-KR", "fr", None, "", "VI", " vi ", "vi-VN", "en-US", "KO", "ja", 0):
+        check("H (e) _hoi_nha_may(%r) giong tung byte 3ce173c7" % (loc,), A._hoi_nha_may(loc) == _hoi_nha_may_goc(loc),
+              (A._hoi_nha_may(loc), _hoi_nha_may_goc(loc)))
+        check("H (e) _hoi_ky(%r) giong tung byte 3ce173c7" % (loc,), A._hoi_ky(loc) == _hoi_ky_goc(loc),
+              (A._hoi_ky(loc), _hoi_ky_goc(loc)))
+
+    for loc in LOCS:
+        # ---- (d) qua /analyze THAT: luot chat / ui khong bao gio co cau 'khong co dong' / 'da lay N dong'
+        for ten, cau, kw in (("chat LLM rong", CAU_CHAT[loc], {"plan": {"kind": "chat"}, "llm": ""}),
+                             ("chat LLM tra loi", CAU_CHAT[loc], {"plan": {"kind": "chat"}}),
+                             ("chat LLM 429", CAU_CHAT[loc], {"plan": {"kind": "chat"}, "llm": Qua429("429")}),
+                             ("ui_command", CAU_UI[loc], {"plan": {"kind": "chat"}})):
+            ma, j, sid, u = hoi(cau, loc, **kw)
+            tag = "H (d) %s [%s]" % (ten, loc)
+            if ma != 200:
+                continue  # 5xx: hop dong rieng, da kiem o A
+            t = fe_chi_text(j.get("blocks"))
+            check(tag + ": khong co cau du lieu (khong co dong / da lay N dong)", not co_cau_du_lieu(t), t)
+            _, bh = lich_su(sid, u)
+            check(tag + " /history: khong co cau du lieu", not co_cau_du_lieu(fe_chi_text(bh)), fe_chi_text(bh))
+        # luot du lieu: tom tat hong -> neu co cau 'da lay' thi so dong = bang; khong 'khong co dong' khi bang co dong
+        ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL, tom_tat_hong=True, llm="")
+        tag = "H (d) du lieu 3 dong + tom tat hong + LLM rong [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        t = fe_chi_text(bl)
+        check(tag + ": khong noi 'khong co dong' khi bang co dong", not any(x in t for x in KHONG_DONG), t)
+        check(tag + ": bang du 3 dong", so_dong_bang(bl) == 3)
+
+        # ---- (1) thieu chu khong phai loi: bang / bieu do / 0 dong + link (don vi, duong /analyze)
+        DEC = {"entity": "production", "viz": "table", "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}}
+        for ten, rows, dec in (("bang 3 dong", ROWS_MAC_DINH, DEC),
+                               ("bieu do 3 dong", ROWS_MAC_DINH, dict(DEC, viz="chart", chart_spec={
+                                   "type": "bar", "x": "lineCode", "y": ["totalActualQty"]})),
+                               ("bang 1 dong", ROWS_MAC_DINH[:1], DEC)):
+            bl = bb({"chat_text": "", "decision": dec, "planner_result": {"data": rows}}, loc)
+            tag = "H (1) %s khong chu [%s]" % (ten, loc)
+            kiem_hop_dong(tag, bl)
+            t = fe_chi_text(bl)
+            check(tag + ": bang giu du dong", so_dong_bang(bl) == len(rows), [b.get("type") for b in bl])
+            check(tag + ": khong notice loi", not any(b.get("type") == "notice" for b in bl), bl)
+            # so dung rieng (khong la mot phan so khac); tieng Han dinh lien don vi ("3행") -> chi chan chu so hai ben
+            check(tag + ": chu neu dung so dong (sinh tu du lieu)",
+                  __import__("re").search(r"(?<![\d.,])%d(?![\d.,]\d)" % len(rows), t) is not None, t)
+            check(tag + ": chu dung ngon ngu", dung_ngon_ngu(t, loc), t)
+            check(tag + ": dung MOT khoi text, dung dau", [b.get("type") for b in bl].count("text") == 1
+                  and bl[0].get("type") == "text", [b.get("type") for b in bl])
+            check(tag + ": goi lai bat bien khong doi", RB.bao_dam_co_chu(copy.deepcopy(bl), "", loc) == bl)
+            if "bieu do" in ten:
+                check(tag + ": bieu do con", any(b.get("type") == "chart" for b in bl))
+        bl = bb({"chat_text": "", "decision": dict(DEC, mode="data"), "planner_result": {"data": []}}, loc)
+        tag = "H (1) du lieu 0 dong + link khong chu [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        check(tag + ": giu link", any(b.get("type") == "link" for b in bl), bl)
+        check(tag + ": khong notice loi", not any(b.get("type") == "notice" for b in bl), bl)
+        check(tag + ": noi 'khong co dong' dung ngon ngu", any(x in fe_chi_text(bl) for x in KHONG_DONG)
+              and dung_ngon_ngu(fe_chi_text(bl), loc), fe_chi_text(bl))
+        # khong con gi -> internal_error theo ngon ngu nguoi hoi
+        for ten, vao in (("blocks []", []), ("text rong", [{"type": "text", "content": "  "}]),
+                         ("bang khong cot khong dong", [{"type": "table", "id": "t1", "columns": [], "rows": []}])):
+            bl = RB.bao_dam_co_chu(vao, "", loc)
+            tag = "H (3) %s -> internal_error [%s]" % (ten, loc)
+            kiem_hop_dong(tag, bl)
+            check(tag + ": notice internal_error", any(b.get("code") == "internal_error" for b in bl), bl)
+            check(tag + ": chu dung ngon ngu", dung_ngon_ngu(fe_chi_text(bl), loc), fe_chi_text(bl))
+
+        # ---- (1) notice co code thieu message: giu MA goc, cau theo ma + ngon ngu
+        for code in ("no_permission", "mes_unauthorized", "mes_unreachable", "mes_http_error", "llm_unavailable",
+                     "upstream_timeout", "ma_moi_chua_co_cau"):
+            bl = bb({"chat_text": "", "error": code}, loc)
+            tag = "H (1) error %s khong message [%s]" % (code, loc)
+            kiem_hop_dong(tag, bl)
+            no = [b for b in bl if b.get("type") == "notice"]
+            check(tag + ": giu ma goc (khong doi thanh internal_error)", [b.get("code") for b in no] == [code], bl)
+            check(tag + ": message khong rong + co trong chu", no and str(no[0].get("message") or "").strip()
+                  and str(no[0].get("message")).strip() in fe_chi_text(bl), bl)
+            check(tag + ": chu dung ngon ngu", dung_ngon_ngu(fe_chi_text(bl), loc), fe_chi_text(bl))
+            if code == "ma_moi_chua_co_cau":
+                check(tag + ": ma la -> chu neu ro ma (khong doan nghia)", code in fe_chi_text(bl), fe_chi_text(bl))
+        # tin cu /history: notice no_permission message rong, content rong
+        _SO[0] += 1
+        sid, u = "b106t3-h-%d" % _SO[0], "h%d@b106t3" % _SO[0]
+        luu_tin_cu(sid, u, loc, "", {"blocks": [{"type": "notice", "level": "error", "code": "no_permission",
+                                                 "message": ""}]})
+        _, bh = lich_su(sid, u)
+        tag = "H (1) tin cu notice no_permission message rong [conv %s]" % loc
+        kiem_hop_dong(tag, bh)
+        check(tag + ": giu ma no_permission", any(b.get("code") == "no_permission" for b in bh or []), bh)
+        check(tag + ": khong internal_error", not any(b.get("code") == "internal_error" for b in bh or []), bh)
+
+        # ---- (2) hoi lai: lua chon nguyen tu, luat P3(d)
+        ct = "Chọn: **TMS**, **FAC01_CLOUD**, **DJVN1_CLOUD**"
+        bl = bb({"needs_factory": True, "chat_text": ct}, loc)
+        tag = "H (2) bay chuoi con DJVN / DJVN1_CLOUD [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        t = fe_chi_text(bl)
+        check(tag + ": giu nguyen cau goc dung dau", t.startswith(ct), t)
+        check(tag + ": DJVN duoc viet them (nguyen tu)", nguyen_tu("DJVN", t[len(ct):]), t)
+        check(tag + ": lua chon da co khong viet lai", all(t.count("**%s**" % n) == 1 for n in NHA_MAY), t)
+        check(tag + ": them dung MOT dong", t[len(ct):].strip("\n").count("\n") == 0, t)
+        # BA1 an sau BA10..BA16 (8 lua chon, <= 8 -> phai du)
+        bay = [{"value": "BA1%d" % i, "label": "BA1%d" % i} for i in range(7)] + [{"value": "BA1", "label": "BA1"}]
+        ct = "“line” ứng với 8 mã:\n" + "\n".join("• **%s**" % o["value"] for o in bay[:7])
+        bl = bb({"needs_name": True, "chat_text": ct, "name_options": bay}, loc)
+        t = fe_chi_text(bl)
+        tag = "H (2) bay chuoi con BA1 / BA10 (8 lua chon) [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        check(tag + ": BA1 duoc viet them", nguyen_tu("BA1", t[len(ct):]), t)
+        check(tag + ": giu nguyen cau goc", t.startswith(ct), t)
+        # 9 lua chon, cau da theo P3(d) (8 + 'va 1 muc khac') -> khong doi, khong duoi thu hai
+        bay9 = [{"value": "BA1%d" % i, "label": "BA1%d" % i} for i in range(8)] + [{"value": "BA1", "label": "BA1"}]
+        ct = "“line” ứng với 9 mã:\n" + "\n".join("• **%s**" % o["value"] for o in bay9[:8]) + "\nvà 1 mục khác"
+        bl = bb({"needs_name": True, "chat_text": ct, "name_options": bay9}, loc)
+        tag = "H (2) 9 lua chon, cau da dung P3(d) [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        check(tag + ": cau da du -> khong doi", fe_chi_text(bl) == ct, fe_chi_text(bl))
+        # 12 lua chon, cau chi co dong hoi -> 8 dau + 'M muc khac', KHONG do muc 9..12
+        ct = "Mã nào?"
+        bl = bb({"needs_name": True, "chat_text": ct, "name_options": NAME_OPTS_12}, loc)
+        t = fe_chi_text(bl)
+        tag = "H (2) 12 lua chon, cau chi dong hoi [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        lua_chon_trong_chu(tag, bl)
+        check(tag + ": khong do muc 9..12 (P3(d))", not any(nguyen_tu(o["label"], t) for o in NAME_OPTS_12[8:]), t)
+        check(tag + ": duoi 'M muc khac' dung 1 lan", sum(t.count(x) for x in ("và 4 mục khác", "and 4 more", "외 4개")) == 1,
+              t)
+        check(tag + ": goi lai bat bien khong doi", RB.bao_dam_co_chu(copy.deepcopy(bl), ct, loc) == bl)
+        # cau da du ca 4 nha may -> khong them dong
+        bl = bb({"needs_factory": True, "chat_text": HOI_CU}, loc)
+        check("H (2) cau nha may da du -> khong doi [%s]" % loc, fe_chi_text(bl) == HOI_CU, fe_chi_text(bl))
+
+    # ---- (d) tiem an o tang bat bien: luot CHAT (decision.mode chat, entity production -> khoi suggestions) khong chu
+    for loc in LOCS:
+        bl = bb({"chat_text": "", "decision": {"mode": "chat", "entity": "production"},
+                 "planner_result": {"data": []}}, loc)
+        if co_cau_du_lieu(fe_chi_text(bl)):
+            print("   GHI CHU (tiem an, khong tai hien qua /analyze) H (d) luot chat entity production chu rong [%s]: %r"
+                  % (loc, fe_chi_text(bl)))
+
+
 phan_a()
 phan_b()
 phan_c()
@@ -806,6 +1001,7 @@ phan_d()
 phan_e()
 phan_f()
 phan_g()
+phan_h()
 check("0 Groq ngoai chon cong cu (moi goi deu nem 429 gia)", True)
 
 
@@ -841,6 +1037,28 @@ DOT_BIEN = [
     ("notice khong dat chu vao text", "app/response_blocks.py", [(
         "    if t == \"notice\":\n        return str(b.get(\"message\") or \"\").strip()",
         "    if t == \"notice\":\n        return \"\"")]),
+    # ---- vong 4 (efde73c): 3 diem sua
+    ("S3-1 thieu chu -> lai thay bang internal_error", "app/response_blocks.py", [(
+        "    cau = _cau_toi_thieu(out, ngon)", "    cau = \"\"")]),
+    ("S3-1 notice co code thieu message -> khong dien cau theo ma", "app/response_blocks.py", [(
+        "b = dict(b, message=cau_theo_ma(b.get(\"code\"), ngon))", "b = dict(b)")]),
+    ("S3-1 cau toi thieu khong dem dong", "app/response_blocks.py", [(
+        "n = sum(len(b.get(\"rows\") or []) for b in blocks if b.get(\"type\") == \"table\")", "n = 0")]),
+    ("S3-1 cau toi thieu luon tieng Viet", "app/response_blocks.py", [(
+        "(_CAU_TOI_THIEU[\"dong\"][ngon] % n) if n else _CAU_TOI_THIEU[\"khong_dong\"][ngon]",
+        "(_CAU_TOI_THIEU[\"dong\"][\"vi\"] % n) if n else _CAU_TOI_THIEU[\"khong_dong\"][\"vi\"]")]),
+    ("S3-2 khop lua chon bang chuoi con", "app/response_blocks.py", [(
+        "return bool(ten) and re.search(r\"(?<![\\w-])%s(?![\\w-])\" % re.escape(ten), chu, re.IGNORECASE) is not None",
+        "return bool(ten) and ten.lower() in chu.lower()")]),
+    ("S3-2 khong cat 8 (do het lua chon)", "app/response_blocks.py", [(
+        "for o in opts[:HOI_LAI_TOI_DA]", "for o in opts")]),
+    ("S3-2 bo _du_lua_chon (chat_text nguyen van)", "app/response_blocks.py", [(
+        "            return _du_lua_chon(chat_text, b, ngon)", "            return chat_text")]),
+    ("S3-3 internal_error luon tieng Viet", "app/response_blocks.py", [(
+        "\"message\": cau_theo_ma(\"internal_error\", locale)}",
+        "\"message\": PUBLIC_ERROR_DETAIL[\"internal_error\"]}")]),
+    ("S3 (e) _hoi_ky doi cach chia dong", "app/app.py", [(
+        "\" · \".join(n[:3]), \" · \".join(n[3:])", "\" · \".join(n[:2]), \" · \".join(n[2:])")]),
 ]
 
 
