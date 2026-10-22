@@ -3,6 +3,7 @@
 Truoc day moi adapter tu doc plan["auth"] mot kieu -> auth la chuoi/list/so, hoac token la so/dict/surrogate le, lam
 van AttributeError / UnicodeEncodeError ca cau tra loi (goi noi bo / thu nghiem). Ham o day thuan, chi stdlib, KHONG
 BAO GIO nem loi, va khong ghi log gia tri token."""
+import contextvars
 import hashlib
 from typing import Any, Callable, Optional, Tuple
 
@@ -23,6 +24,25 @@ def _ung_vien(plan: Any) -> list:
         return []
 
 
+# BAI 54: NGU CANH NGUOI HOI cua MOT yeu cau (auth cua ke hoach goc). Truoc day moi cho dung ke hoach con (ghep cot OEE,
+# ghep line, buoc tinh KPI...) phai tu chep plan["auth"]; cho nao quen (Planner._attach_real_oee) thi luot MES phu chay
+# bang token DICH VU = nguoi khong co quyen OEE van thay cot OEE. Nay Planner gan auth goc o day mot lan cho ca yeu cau
+# (gan_nguoi_hoi); token_nguoi_hoi - cua chung cua moi adapter - xuong day khi ke hoach con khong mang token. ContextVar
+# nen yeu cau song song khong lan, va tac vu con (asyncio.create_task) thua huong ban chup luc tao.
+_NGUOI_HOI: contextvars.ContextVar = contextvars.ContextVar("sun_auth_nguoi_hoi", default=None)
+
+
+def gan_nguoi_hoi(plan: Any) -> contextvars.Token:
+    """Gan plan["auth"] (dict) lam ngu canh nguoi hoi cua yeu cau hien tai; tra Token de ha_nguoi_hoi. plan khong co
+    auth dict -> ngu canh rong (khong ke thua gia tri cua yeu cau ngoai). Khong nem loi."""
+    auth = plan.get("auth") if isinstance(plan, dict) else None
+    return _NGUOI_HOI.set(auth if isinstance(auth, dict) else None)
+
+
+def ha_nguoi_hoi(token: contextvars.Token) -> None:
+    _NGUOI_HOI.reset(token)
+
+
 def token_nguoi_hoi(plan: Any) -> Optional[str]:
     """B62y: MOT luat token nguoi hoi cho MOI cua (4 execute, dem_serial, hoi_sau, tra_kho, truy_vet).
 
@@ -35,7 +55,12 @@ def token_nguoi_hoi(plan: Any) -> Optional[str]:
       - khong gui gi -> None.
     Tra token TRAN (khong "Bearer "): mes_token.bearer ghep lai khi goi MES."""
     from app.adapters import mes_token
-    return mes_token.chon_token(_ung_vien(plan))
+    tok = mes_token.chon_token(_ung_vien(plan))
+    if tok is None:
+        # BAI 54: ke hoach nay khong mang token -> lay token nguoi hoi cua CA YEU CAU (neu co). Che do dich vu: ngu
+        # canh rong -> None -> token dich vu nhu cu. Plan co token (ke ca hong) van thang ngu canh.
+        tok = mes_token.chon_token(_ung_vien({"auth": _NGUOI_HOI.get()}))
+    return tok
 
 
 def token_va_hong(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> Tuple[Optional[str], bool]:

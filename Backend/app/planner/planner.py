@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Tuple
 from . import lookup
 from . import chi_so as _chi_so  # B65-1: doc so khi xep hang cung mot nguon voi cac chi so
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.adapters import auth_plan  # BAI 54: ngu canh nguoi hoi cua yeu cau
 from .scope_filters import apply_scope_filters
 
 
@@ -652,6 +653,18 @@ class Planner:
             execution_plan["_nhieu_line"] = request["_nhieu_line"]
         _ghi_ke_hoach_luot(semantic_plan, execution_plan)
 
+        # BAI 54: MOT cho gan ngu canh nguoi hoi cho CA yeu cau (auth cua ke hoach goc). Moi luot MES phu ve sau
+        # (ghep cot OEE, buoc tinh KPI, ghep line, hoc ten line...) di qua cua token chung auth_plan.token_nguoi_hoi,
+        # cua nay xuong ngu canh khi ke hoach con khong tu mang token -> khong con cho nao phai nho chep auth.
+        _tok_nh = auth_plan.gan_nguoi_hoi(execution_plan)
+        try:
+            return await self._chay_sau_ke_hoach(request, semantic_plan, execution_plan)
+        finally:
+            auth_plan.ha_nguoi_hoi(_tok_nh)
+
+    async def _chay_sau_ke_hoach(self, request: Dict[str, Any], semantic_plan: Dict[str, Any],
+                                 execution_plan: Dict[str, Any]) -> Dict[str, Any]:
+        """Phan con lai cua _execute_single (du lieu -> tra loi) chay trong ngu canh nguoi hoi da gan."""
         # 3. Data access phase
         data = await self._data_phase(execution_plan)
 
@@ -815,6 +828,22 @@ class Planner:
             from app.adapters.errors import MesAuthError as _MAE, la_loi_token as _llt
             if isinstance(e, _MAE):
                 logger.info("[OEE] ghep OEE that: MES tu choi (%s)", "oee_token" if _llt(e) else "oee_quyen")
+                # BAI 54: MES tu choi token NGUOI HOI cho luot phu -> bo cot, KHONG lui ve token dich vu (token_nguoi_hoi
+                # luon la token nguoi hoi trong yeu cau co token). Ghi chu dung ly do, khong noi "MES loi" (B93).
+                from app.adapters import data_notes as _dn
+                from app.adapters.errors import la_loi_cau_hinh as _llch
+                if _llch(e):
+                    pass  # B82: 601 do cau hinh Sun, khong phai quyen / token cua nguoi hoi -> ghi chu "MES loi" chung o duoi
+                elif _llt(e):
+                    _dn.mark_note("Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
+                                  "Could not attach OEE: your MES token expired or is invalid; the table shows output only.")
+                else:
+                    _dn.mark_note("Không ghép được OEE: tài khoản của bạn không có quyền xem dữ liệu OEE / dừng máy trên MES; "
+                                  "bảng chỉ có sản lượng.",
+                                  "Could not attach OEE: your account has no permission to view OEE / downtime data in MES; "
+                                  "the table shows output only.")
+                if not _llch(e):
+                    return response
             # Bang thieu cot OEE ma khong noi gi thi nguoi doc tuong nha may khong co OEE; chi tiet loi
             # (URL, token...) chi o log, khong dua ra man hinh
             from app.adapters import data_notes

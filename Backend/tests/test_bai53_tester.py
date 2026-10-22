@@ -312,16 +312,12 @@ for cau, loc, can in CAU:
               [(c["path"], c["url"][-80:], c["body"][:160]) for c in cap if co_token(c["url"]) or co_token(c["body"])])
         check(nhan + ": header khac Authorization KHONG chua token", not any(
             co_token(json.dumps(c["headers"])) for c in cap))
-        # che do dich vu: ca ghep OEE cung phai la token dich vu -> check thuong; co token nguoi hoi: ghep OEE la BIET
-        chinh = [c for c in cap if mong == SVC or not c["ghep_oee"]]
-        check(nhan + ": MOI luot MES (tru ghep OEE khi co token nguoi hoi) mang Authorization == Bearer <dung token>", chinh and all(
+        # BAI 54: ghep cot OEE da di theo token nguoi hoi (ngu canh auth_plan) -> BIET cu thanh check thuong:
+        # MOI luot MES, ke ca ghep OEE, mang Authorization == Bearer <dung token>
+        chinh = list(cap)
+        check(nhan + ": MOI luot MES (ke ca ghep OEE) mang Authorization == Bearer <dung token>", chinh and all(
             c["auth"] == "Bearer " + mong for c in chinh),
               sorted(set((c["path"], (c["auth"] or "")[:14]) for c in chinh if c["auth"] != "Bearer " + mong)))
-        ghep = [c for c in cap if c["ghep_oee"] and mong == USER]
-        if ghep:
-            biet(nhan + ": ghep cot OEE (planner._attach_real_oee: oee_plan KHONG mang auth) goi MES bang token "
-                 "dich vu thay token nguoi hoi", all(c["auth"] == "Bearer " + mong for c in ghep),
-                 sorted(set((c["path"], (c["auth"] or "")[:14]) for c in ghep)))
         check(nhan + ": log (moi muc, moi logger) KHONG chua token", not any(co_token(x) for x in LOG),
               [x[:200] for x in LOG if co_token(x)][:3])
         check(nhan + ": response /analyze KHONG echo token", not co_token(json.dumps(b, ensure_ascii=False)))
