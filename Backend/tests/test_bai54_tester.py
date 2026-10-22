@@ -240,5 +240,5 @@ async def _task_sau_ha():
 tsk, ngoai = asyncio.run(_task_sau_ha())
 check("G task tao khi con ngu canh thua huong ban chup (khong doi theo luc ha)", tsk == "TOKEN-A-giaaaaaaaaaaaa" and ngoai is None, (tsk, ngoai))
 
-print("\nTong: %d check, %d SAI" % (total, fails))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

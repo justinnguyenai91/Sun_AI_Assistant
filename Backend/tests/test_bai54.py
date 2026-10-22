@@ -408,4 +408,5 @@ if not CON and not os.environ.get("BAI54_KHONG_DOT_BIEN"):
             shutil.rmtree(tmp, ignore_errors=True)
     print()
     print("TONG (ke ca dot bien): %s, %d/%d check HONG" % ("DAT" if fails == 0 else "KHONG DAT", fails, total))
+    print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
