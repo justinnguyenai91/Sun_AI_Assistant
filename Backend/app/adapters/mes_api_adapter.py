@@ -174,8 +174,8 @@ class ApiDataAdapter:
         v = str(os.getenv("EXTERNAL_API_VERIFY_TLS", "true")).strip().lower()
         self.verify_tls = not (v in ("0", "false", "no", "off"))
 
-        # optional bearer token
-        self.bearer = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
+        # optional bearer token. BAI 53: qua mes_token.dich_vu_token nhu oee / wh / supply (lam sach / ghi loi cau hinh)
+        self.bearer = mes_token.dich_vu_token("api", os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN") or "")
         # optional feature code header
         # NOTE: do NOT set a default here. If MES requires a feature code,
         # it must be explicitly provided via EXTERNAL_API_FEATURE_CODE.
@@ -720,31 +720,29 @@ class ApiDataAdapter:
             data = mes_gateway.doc_json(r, url, "GET")  # B93c: than khong doc duoc -> cau B93, khong nuot thanh []
 
         else:
-            async with httpx.AsyncClient(timeout=self.timeout, verify=self.verify_tls) as client:
-                r = None
-                payload = dict(execution_plan or {})
-                # Some MES gateways expect featureCode in body.
-                if feature_code:
-                    payload.setdefault("featureCode", feature_code)
-                for attempt in range(retries):
-                    try:
-                        safe_headers = {
-                            k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                            for k, v in headers.items()
-                        }
-                        logger.debug("MES request to %s headers=%s", mes_gateway.log_an_toan(self.base_url, params=payload), sorted(safe_headers))
-                        r = await client.post(self.base_url, json=payload, headers=headers)
-                        break
-                    except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
-                        logger.warning("MES POST attempt %d failed: %s | %s", attempt + 1, type(e).__name__, mes_gateway.log_an_toan(self.base_url))
-                        if attempt + 1 < retries:
-                            await asyncio.sleep(2 ** attempt)
-                            continue
-                        logger.exception("MES POST failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
-                        raise
-                    except Exception as e:
-                        logger.exception("MES request failed: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
-                        return []
+            # BAI 53: duong POST /report cu cung qua mes_gateway nhu moi luot MES khac (MOT cua: body / tham so qua bo
+            # loc bi mat, gioi han dong thoi, thu lai). Truoc day goi httpx thang voi dict(plan) -> auth.mes_token cua
+            # nguoi hoi di nguyen trong body.
+            payload = dict(execution_plan or {})
+            # Some MES gateways expect featureCode in body.
+            if feature_code:
+                payload.setdefault("featureCode", feature_code)
+            safe_headers = {
+                k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
+                for k, v in headers.items()
+            }
+            logger.debug("MES request to %s headers=%s", mes_gateway.log_an_toan(self.base_url, params=payload), sorted(safe_headers))
+            try:
+                r = await mes_gateway.request(
+                    "POST", self.base_url, json_body=payload, headers=headers, timeout=self.timeout,
+                    verify=self.verify_tls, retries=retries,
+                )
+            except (httpx.RemoteProtocolError, httpx.ReadTimeout, httpx.ConnectError) as e:
+                logger.exception("MES POST failed after retries: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
+                raise
+            except Exception as e:
+                logger.exception("MES request failed: %s | %s", type(e).__name__, mes_gateway.log_an_toan(self.base_url))
+                return []
 
             logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
