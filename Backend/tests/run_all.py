@@ -1424,6 +1424,9 @@ UNIT = [
     # MHM-P1 tester doc lap: KG_TREE/KG_RELS/SQL == b10e6904 tung byte; B doi chieu tai lieu; nap_b bao loi; dot bien ma + du lieu
     ("MHM-P1 tester — KG == b10e6904 từng byte; B khớp tài liệu 2.1–2.4/4; nap_b báo lỗi; đột biến mã + dữ liệu",
      ["tests/test_mhm_p1_tester.py"], ""),
+    # MHM-P1 vong 2 tester doc lap lan 2: HQ vs LIVE, ten cho MOI loai, B parse tu doc DUYET, _kiem_truc/cay/cap/canh trung, dau-cuoi /analyze, 21 dot bien
+    ("MHM-P1 tester 2 — HQ==LIVE, tên mọi loại, B==tài liệu DUYỆT (parse .md), _kiem_truc/cay/cap, đầu-cuối /analyze, đột biến loader",
+     ["tests/test_mhm_p1_tester2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
