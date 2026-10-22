@@ -232,12 +232,8 @@ _TXT = {
 
 
 def _lang(locale: Any) -> str:
-    loc = str(locale or "vi").lower()
-    if loc.startswith("ko"):
-        return "ko"
-    if loc.startswith("vi"):
-        return "vi"
-    return "en"
+    from app.ai.khung_tra_loi import ngon_ngu  # C24L: mot cho chuan hoa locale (la -> en)
+    return ("vi", "en", "ko")[ngon_ngu(locale)]
 
 
 async def answer(factories: List[str], locale: Any, now_vn: datetime, unknown: Optional[str] = None) -> str:

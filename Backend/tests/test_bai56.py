@@ -88,7 +88,6 @@ NGOAI_LE = {
     ("app/ca_nhan.py", "mo_ta_ho_so"): (1, _THAP),
     ("app/ca_nhan.py", "xu_ly_khai_bao"): (18, _THAP),
     ("app/planner/metrics_insights.py", "tu_nhan_dinh"): (5, _THAP),
-    ("app/planner/nhieu_line.py", "ghi_chu_khong_dong"): (2, _THAP),
     ("app/planner/nhieu_line_noi.py", "_cau_hoi"): (4, _THAP),
     ("app/planner/ten_goi_map.py", "cau_hoi_sai_loai"): (2, _THAP),
     ("app/planner/thuc_the.py", "cau_khong_thay_ma"): (1, _THAP),
@@ -306,13 +305,15 @@ for ten, v in sorted(kq.items()):
     check("D1 %s: HTTP 200 + error=%s (co %s/%s)" % (ten, ma_mong, v["http"], v["error"]),
           v["http"] == 200 and v["error"] == ma_mong)
     check("D2 %s: co cau tra loi" % ten, len(ct.strip()) > 20)
-    check("D3 %s: dung ngon ngu (ko = chu Han; vi/en khong co)" % ten, bool(_HAN.search(ct)) == (loc == "ko"))
+    check("D3 %s: dung ngon ngu (ko = chu Han; vi/en/fr/ja khong co)" % ten, bool(_HAN.search(ct)) == (loc == "ko"))
     check("D4 %s: vi co dau, en khong co dau tieng Viet" % ten,
           (bool(re.search("[ăâđêôơưáàảãạéèẻẽẹíìỉĩịóòỏõọúùủũụýỳỷỹỵ]", ct)) == (loc == "vi")) or loc == "ko")
+    if loc in ("fr", "ja"):  # C24L: locale la -> en, y het cau cua en (cung cau hoi, cung kieu loi)
+        check("D4b %s: locale la = y het cau en" % ten, ct == kq["sl_en_%s_%s" % (k, tok)]["chat_text"] and v["error"] == kq["sl_en_%s_%s" % (k, tok)]["error"])
     check("D5 %s: khong lo token" % ten, TOK not in v["raw"] and SVC not in v["raw"])
     check("D6 %s: da luu dung cau assistant" % ten, v["luu"] and v["luu"][-1] == ct)
     check("D7 %s: khong traceback" % ten, "Traceback" not in v["raw"])
-for loc in ("vi", "en", "ko"):
+for loc in ("vi", "en", "ko", "fr", "ja"):
     v = kq.get("chanso_" + loc, {})
     ct = v.get("chat_text", "")
     check("D8 chan so %s: HTTP 200, cau co dinh dung ngon ngu, khong con so la 987654" % loc,
@@ -323,6 +324,8 @@ check("D10 ca 3 ma MES xuat hien o ba ngon ngu",
       all(any(v["error"] == m and ("_%s_" % loc) in n for n, v in kq.items())
           for m in ("mes_http_error", "mes_unreachable", "mes_du_lieu_hong", "no_permission", "mes_unauthorized")
           for loc in ("vi", "en", "ko")))
+
+check("D8b chan so fr/ja = y het cau en", all(kq["chanso_" + l]["chat_text"] == kq["chanso_en"]["chat_text"] for l in ("fr", "ja")))
 
 # --- ban goc 552ba3f3: vi/en y het, ko roi ve tieng Anh (DO tren ban cu)
 def giai_nen_goc():
@@ -343,7 +346,8 @@ try:
     if ok_goc:
         kq_cu, _ = chay_probe(os.path.join(tmp_goc, "Backend"))
         check("D11 ban goc %s chay du ca" % GOC, len(kq_cu) == len(kq))
-        khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_ko")
+        khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_ko") and "_fr_" not in n
+                and "_ja_" not in n and not n.endswith(("_fr", "_ja"))
                 and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
         check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)
         ko_cu = [n for n in kq_cu if "_ko_" in n and not n.startswith("chanso") and _HAN.search(kq_cu[n]["chat_text"])]
@@ -351,11 +355,31 @@ try:
         n_ko = len([n for n in kq if "_ko_" in n and not n.startswith("chanso")])
         check("D13 DO tren ban cu: ko %d/%d ca co chu Han (ban cu); ban moi %d/%d" % (len(ko_cu), n_ko, len(ko_moi), n_ko),
               len(ko_moi) == n_ko and len(ko_cu) < n_ko)
+        la_cu = [n for n in kq_cu if (n.split("_")[1] in ("fr", "ja")) and not n.startswith("chanso")
+                 and kq_cu[n]["chat_text"] != kq_cu["sl_en_" + "_".join(n.split("_")[2:])]["chat_text"]]
+        print("GHI CHU D14 ban cu: %d/%d ca locale la khac cau en (luat C24L: phai = en)" % (len(la_cu), 12))
     else:
         print("BO QUA D11-D13 (khong giai nen duoc %s qua git archive)" % GOC)
 finally:
     if tmp_goc.startswith(tempfile.gettempdir()) and os.path.basename(tmp_goc).startswith("bai56_goc_"):
         shutil.rmtree(tmp_goc, ignore_errors=True)  # chi thu muc tam do chinh test tao
+
+# ============================================================================ F. locale la -> en (C24L), MOT cho chuan hoa
+from app.planner import nhieu_line as _nl  # noqa: E402
+from app.adapters import dem_serial_service as _dss  # noqa: E402
+from app.services import data_freshness as _df  # noqa: E402
+for _l in ("fr", "ja", "FR-ca", "de", "zh-CN", "xx", "  en  "):
+    check("F1 ngon_ngu(%r) = en" % _l, ktl.ngon_ngu(_l) == 1)
+    check("F2 _lang / response_blocks._ngon / dem_serial._lang / data_freshness._lang(%r) = en" % _l,
+          {ktl._lang(_l), rb._ngon(_l), _dss._lang(_l), _df._lang(_l)} == {"en"})
+    check("F3 cau(%r) = cau en" % _l, ktl.cau("nl_khong_dong", _l, ds="A") == ktl.cau("nl_khong_dong", "en", ds="A"))
+    check("F4 ghi_chu_khong_dong(%r) = cau en, khong co tieng Viet / Han" % _l,
+          _nl.ghi_chu_khong_dong(["L1", "L2"], _l) == "Line L1, L2: no rows in the result (no figures).")
+for _l in (None, "", "   ", "vi", "vi-VN", " VI "):
+    check("F5 ngon_ngu(%r) = vi" % (_l,), ktl.ngon_ngu(_l) == 0 and ktl._lang(_l) == "vi")
+for _l in ("ko", "ko-KR", " KO "):
+    check("F6 ngon_ngu(%r) = ko" % (_l,), ktl.ngon_ngu(_l) == 2 and _HAN.search(_nl.ghi_chu_khong_dong(["L1"], _l)) is not None)
+check("F7 ghi_chu_khong_dong vi / 9 line", _nl.ghi_chu_khong_dong(["L%d" % i for i in range(10)], "vi").endswith("và 2 line khác: không có dòng dữ liệu nào trong kết quả (không có số)."))
 
 # ============================================================================ E. dot bien
 # E1: them mot cho dung cau theo ngon ngu vao app.py -> A phai bat
@@ -389,6 +413,11 @@ ktl.CAU_THEO_MA[errors.MES_HTTP_ERROR]["ko"] = _goc
 # E8: doi khoa MES_DU_LIEU_HONG thanh chuoi ten khac -> B3 phai SAI
 _tap = set(ktl.CAU_THEO_MA) - {errors.MES_DU_LIEU_HONG} | {"mes_du_lieu_hong_x"}
 check("E8 khoa sai bi bat", _tap != MA_LOI)
+# E9: ngon_ngu cu (locale la -> vi) phai bi F1 bat
+_ng_goc = ktl.ngon_ngu
+ktl.ngon_ngu = lambda l: 0 if not str(l).lower().startswith(("ko", "en")) else _ng_goc(l)
+check("E9 locale la -> vi bi bat", not ktl.ngon_ngu("fr") == 1)
+ktl.ngon_ngu = _ng_goc
 
 print("DAT — 0 loi (%d ca)" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

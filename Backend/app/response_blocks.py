@@ -642,8 +642,7 @@ _NGON = ("vi", "en", "ko")
 
 def _ngon(locale: Any) -> str:
     """vi / en / ko theo locale (cung cach chan_so._lang; locale khac -> en)."""
-    lg = str(locale or "vi").strip().lower()
-    return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")
+    return _NGON[khung_tra_loi.ngon_ngu(locale)]
 
 
 # Cau hoi lai theo field cua khoi clarify — MOT nguon (B106 sua 3): dong dau cau hoi lai cua app._hoi_nha_may /

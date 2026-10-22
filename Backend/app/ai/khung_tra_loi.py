@@ -36,10 +36,12 @@ _MOC = (("hom_nay", "today"), ("hom_qua", "yesterday"), ("tuan_nay", "this_week"
 
 
 def ngon_ngu(locale: Any) -> int:
-    """0 = vi, 1 = en, 2 = ko (dung chung cho moi chuoi trong module)."""
+    """0 = vi, 1 = en, 2 = ko. MOT cho duy nhat chuan hoa locale (luat C24L): rong / None / khoang trang -> vi (mac dinh
+    cua app); tien to vi -> vi, ko -> ko; MOI locale khac ("fr", "ja", ...) -> en. Moi noi trong module va moi noi goi
+    (response_blocks, chan_so, nhieu_line, ...) di qua day."""
     if isinstance(locale, bool):  # tang duoi (nguong_gia_dinh ...) con truyen co is_vi: True = vi, False = en
         return 0 if locale else 1
-    loc = str(locale or "vi").strip().lower()
+    loc = (str(locale) if locale else "").strip().lower() or "vi"
     return 0 if loc.startswith("vi") else (2 if loc.startswith("ko") else 1)
 
 
@@ -208,9 +210,8 @@ _RE_SACH_TEN = re.compile(r"[\s\x00-\x1f\x7f]+")
 
 
 def _lang(locale: Any) -> str:
-    """vi / en / ko; locale la / rong -> vi (mac dinh cua app)."""
-    l_ = str(locale or "vi").strip().lower()
-    return "ko" if l_.startswith("ko") else ("en" if l_.startswith("en") else "vi")
+    """vi / en / ko theo ngon_ngu (C24L: locale la -> en; rong -> vi)."""
+    return ("vi", "en", "ko")[ngon_ngu(locale)]
 
 
 def _sach_ten(v: Any) -> str:
@@ -581,6 +582,10 @@ _CAU: Dict[str, tuple] = {
                  "Sun has no pricing or cost data; that lives in the accounting system, not the MES.",
                  "Sun에는 가격 및 비용 데이터가 없습니다 — 이 부분은 MES가 아니라 회계 시스템에 있습니다."),
     # ---- chan so (kiem soat so la)
+    "nl_khong_dong": ("Line %(ds)s: không có dòng dữ liệu nào trong kết quả (không có số).",
+                      "Line %(ds)s: no rows in the result (no figures).",
+                      "라인 %(ds)s: 결과에 데이터가 없습니다 (수치 없음)."),
+    "nl_khong_dong_them": ("và %(n)d line khác", "and %(n)d more", "외 %(n)d개"),
     "ten_loc_line": ("line", "line", "line"), "ten_loc_lines": ("line", "lines", "line"),
     "ten_loc_line_name": ("tên line", "line name", "line 이름"),
     "ten_loc_model": ("model", "model", "model"), "ten_loc_models": ("model", "models", "model"),

@@ -57,7 +57,11 @@ def tat_ca_ca():
             for k in KIEU:
                 for tok in (True, False):
                     out.append(("%s_%s_%s_%s" % (loai, loc, k, "user" if tok else "svc"), loai, loc, k, tok))
-    for loc in ("vi", "en", "ko"):
+    # locale la (fr / ja) -> luat C24L: ra tieng Anh nhu "en"; di qua ca duong MES loi lan chan so
+    for loc in ("fr", "ja"):
+        for k in KIEU:
+            out.append(("sl_%s_%s_user" % (loc, k), "sl", loc, k, True))
+    for loc in ("vi", "en", "ko", "fr", "ja"):
         out.append(("chanso_%s" % loc, "nhap", loc, "ok", True))
     return out
 
@@ -173,7 +177,7 @@ def main(chon):
         if tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": CAU[loai][loc], "context": ctx, "session_id": "bai56-" + ten},
+            r = client.post("/analyze", json={"input": CAU[loai].get(loc) or CAU[loai]["en"], "context": ctx, "session_id": "bai56-" + ten},
                             headers={"Authorization": "Bearer " + key})
         finally:
             MODE[0] = "ok"

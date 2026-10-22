@@ -61,13 +61,13 @@ class KhongThay(_CauCoDinh):
 
 
 def _ngon(locale: Any, vi: str, en: str, ko: str) -> str:
-    s = str(locale or "vi").lower()
-    return en if s.startswith("en") else (ko or en) if s.startswith("ko") else vi
+    from app.ai.khung_tra_loi import ngon_ngu  # C24L: mot cho chuan hoa locale (la -> en)
+    return (vi, en, ko or en)[ngon_ngu(locale)]
 
 
 def _lang(locale: Any) -> str:
-    s = str(locale or "vi").lower()
-    return "en" if s.startswith("en") else "ko" if s.startswith("ko") else "vi"
+    from app.ai.khung_tra_loi import ngon_ngu  # C24L: mot cho chuan hoa locale (la -> en)
+    return ("vi", "en", "ko")[ngon_ngu(locale)]
 
 
 # ----------------------------------------------------------------------------- khung gio
