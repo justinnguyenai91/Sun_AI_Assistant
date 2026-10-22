@@ -945,6 +945,52 @@ _CAU: Dict[str, tuple] = {
     "ng_them_pcs": (" (thêm %(n)s pcs)", " (+%(n)s pcs)", " (+%(n)s pcs 추가)"),
     "ng_goi_y_bang": ("Bảng vừa xem không có số %(ten)s. ", "The table just shown has no %(ten)s figures. ",
                       "방금 본 표에는 %(ten)s 수치가 없습니다. "),
+    # --- BAI56 vong 2: nhieu_line_noi / ten_goi_map / thuc_the (cau hoi lai, ghi chu) ---
+    "muc_khac": ("và %(n)d mục khác", "and %(n)d more", "외 %(n)d개"),
+    "tsl_khong_tim": ("Mình không tìm thấy %(l)s “%(ten)s” ở nhà máy %(nm)s. Bạn ghi rõ tên hoặc mã giúp mình.",
+                      "I could not find %(l)s “%(ten)s” at factory %(nm)s. Please give the exact name or code.",
+                      "%(nm)s 공장에서 %(l)s “%(ten)s”을(를) 찾지 못했습니다. 정확한 이름이나 코드를 알려 주세요."),
+    "tsl_mot": ("Không có %(l)s “%(ten)s” ở nhà máy %(nm)s; “%(ten)s” là %(c)s %(ma)s — ý bạn là %(c)s này?",
+                "There is no %(l)s “%(ten)s” at factory %(nm)s; “%(ten)s” is %(c)s %(ma)s — did you mean this %(c)s?",
+                "%(nm)s 공장에 %(l)s “%(ten)s”이(가) 없습니다. “%(ten)s”은(는) %(c)s %(ma)s입니다 — 이것을 말씀하신 건가요?"),
+    "tsl_nhieu": ("Không có %(l)s “%(ten)s” ở nhà máy %(nm)s; “%(ten)s” ứng với %(n)d %(c)s khác nhau — ý bạn là mã nào?",
+                  "There is no %(l)s “%(ten)s” at factory %(nm)s; “%(ten)s” matches %(n)d different %(c)s — which one do you mean?",
+                  "%(nm)s 공장에 %(l)s “%(ten)s”이(가) 없습니다. “%(ten)s”은(는) 서로 다른 %(c)s %(n)d개에 해당합니다 — 어느 것을 말씀하시나요?"),
+    "nlc_ghep_gach": ("“%(ma)s” trông như hai line viết liền bằng dấu gạch — bạn ghi từng line, cách nhau bằng “và” giúp mình.",
+                      "“%(ma)s” looks like two lines joined by a dash — please write each line, separated by “and”.",
+                      "“%(ma)s”은(는) 대시로 이어 쓴 두 개의 line으로 보입니다 — 각 line을 “및”으로 구분하여 적어 주세요."),
+    "nlc_nhieu_pk": ("Line “%(ma)s” ứng với nhiều mã nội bộ ở nhà máy %(nm)s (id %(ids)s) — bạn muốn id nào?",
+                     "Line “%(ma)s” has several internal ids at factory %(nm)s (id %(ids)s) — which one do you mean?",
+                     "%(nm)s 공장에서 line “%(ma)s”에는 내부 코드가 여러 개 있습니다 (id %(ids)s) — 어느 id를 원하시나요?"),
+    "nlc_khong_thay": ("Mình không tìm thấy line “%(ma)s” trong danh mục line của nhà máy %(nm)s — bạn kiểm lại mã giúp mình.",
+                       "I could not find line “%(ma)s” in the line list of factory %(nm)s — please check the code.",
+                       "%(nm)s 공장의 line 목록에서 line “%(ma)s”을(를) 찾지 못했습니다 — 코드를 다시 확인해 주세요."),
+    "nlc_id_khac": ("và %(n)d id khác", "and %(n)d more", "외 id %(n)d개"),
+    "nlc_khong_ma": ("Có %(n)d dòng trong kết quả không ghi rõ line nên không xếp vào line nào (không đưa vào số từng line).",
+                     "%(n)d rows in the result do not state a line, so they are not assigned to any line (left out of the per-line figures).",
+                     "결과의 %(n)d개 행에는 라인 정보가 없어 어느 라인에도 넣지 않았습니다 (라인별 수치에서 제외)."),
+    "nlc_ngoai_dm": ("Có %(n)d dòng mã line không có trong danh mục, chưa tính.",
+                     "%(n)d rows have a line code that is not in the line list, so they are not counted.",
+                     "라인 코드가 목록에 없는 행이 %(n)d개 있어 집계에 포함하지 않았습니다."),
+    "tt_khong_thay_ma": ("Mã %(xs)s không có trong danh mục %(ds)s của nhà máy %(nm)s (danh mục lấy từ kho dữ liệu).",
+                         "Code %(xs)s is not in the %(ds)s lists of factory %(nm)s (lists taken from the data warehouse).",
+                         "코드 %(xs)s은(는) %(nm)s 공장의 %(ds)s 목록에 없습니다 (목록은 데이터 웨어하우스에서 가져옴)."),
+    "tt_nmk_phan": ("**%(ma)s** là %(loai)s của nhà máy **%(nm)s**", "**%(ma)s** is a %(loai)s of factory **%(nm)s**",
+                    "**%(ma)s**은(는) **%(nm)s** 공장의 %(loai)s입니다"),
+    "tt_ma_nha_may_khac": ("Không thấy %(xs)s trong danh mục của nhà máy %(nm)s; %(phan)s. Bạn muốn xem nhà máy đó không? "
+                           "(Mình không tự đổi nhà máy.)",
+                           "%(xs)s not found in the lists of factory %(nm)s; %(phan)s. Do you want that factory instead? "
+                           "(I will not switch factories on my own.)",
+                           "%(xs)s은(는) %(nm)s 공장의 목록에서 찾을 수 없습니다. %(phan)s. 해당 공장을 보시겠습니까? "
+                           "(공장을 임의로 바꾸지 않습니다.)"),
+    "nhm_pv_line": ("toàn line %(ds)s", "the whole line %(ds)s", "라인 %(ds)s 전체"),
+    "nhm_pv_nm": ("toàn nhà máy %(ds)s", "the whole factory %(ds)s", "공장 %(ds)s 전체"),
+    "nhm_ghi": ("Đây là số %(pv)s, chưa tách theo %(ma)s bạn hỏi. Câu có %(n)d %(tp)s (%(ma)s) — Sun chưa tách được theo từng "
+                "%(t)s, số là %(pv)s, không riêng %(t)s nào.",
+                "These figures are for %(pv)s, not split by %(ma)s as you asked. The question names %(n)d %(tp)s (%(ma)s) — Sun "
+                "cannot split by %(t)s yet; figures cover %(pv)s, not each %(t)s.",
+                "이 수치는 %(pv)s 기준이며, 질문하신 %(ma)s별로 나누지 않았습니다. 질문에 %(t)s %(n)d개(%(ma)s)가 있지만 Sun은 아직 "
+                "%(t)s별로 나누지 못합니다."),
 }
 
 

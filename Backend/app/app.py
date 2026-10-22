@@ -1121,7 +1121,6 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     # Danh muc la ban sao trong kho: cau hinh tat doc kho thi khong doc (hanh vi cu), khong mo ket noi moi cau hoi
     if not fc or not dw_reader.enabled():
         return out
-    vi = ktl.ngon_ngu(locale) == 0  # chi cho tang duoi (tt.cau_ma_nha_may_khac / nl_noi) con nhan co is_vi
     nm = tt.ten_hien_thi(tt.api_code(fc))
     fac_api = tt.api_code(fc)
     _quyen: list = []
@@ -1163,7 +1162,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 out["hoi"] = ("ma_go_mo_ho", cau, opts)
                 return out
             if kq["nha_may_khac"]:
-                out["hoi"] = ("ma_go_nha_may_khac", tt.cau_ma_nha_may_khac(kq, vi), None)
+                out["hoi"] = ("ma_go_nha_may_khac", tt.cau_ma_nha_may_khac(kq, locale), None)
                 return out
             # B65-7b (P1): cau neu >= 2 line o cong cu co chieu line -> tung line mot. Hoi lai thi tra truoc planner
             # (khong goi MES); cong cu khac giu ghi chu (a) cu.
@@ -1172,7 +1171,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 from app.planner.tool_selector import tool_by_name
                 _t = tool_by_name(str(_tn)) or {}
                 if "line" in [str(x) for x in (_t.get("group_by") or [])]:
-                    nlr = await nl_noi.chuan_bi(user_input, fc, cm, khac, vi)
+                    nlr = await nl_noi.chuan_bi(user_input, fc, cm, khac, locale)
                     if nlr.get("hoi"):
                         out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
                         return out
@@ -4246,7 +4245,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _kq_mg = locals().get("_ma_go_kq")
             if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay"):
                 from app.planner import thuc_the as _tt_r
-                _ct = _tt_r.cau_khong_thay_ma(_kq_mg, ktl.ngon_ngu(locale) == 0)  # thuc_the chi co vi/en (ko dung en)
+                _ct = _tt_r.cau_khong_thay_ma(_kq_mg, locale)
                 if _ct:
                     analysis_text += "\n\n" + _ct
             kiem_so.ghi_nguon(van_ban=analysis_text)  # B65-2: cau co dinh tu ke hoach (ky, nha may)

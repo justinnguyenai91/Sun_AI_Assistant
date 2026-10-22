@@ -201,7 +201,47 @@ def p_chi_ra_top():
     ghi("cr_fmt", lambda: [crt._fmt(1234.5, True, 1), crt._fmt(1234.5, False, 1), crt._fmt(3, True)])
 
 
-MODULES = {"data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
+# ------------------------------------------------------------------ nhieu_line_noi / ten_goi_map / thuc_the
+def p_nhieu_line():
+    from app.planner import nhieu_line_noi as nln, ten_goi_map as tgm, thuc_the as tt
+    # vi/en: cay cu nhan bool is_vi, cay moi nhan locale; ko/fr/ja chi co o cay moi (so voi cay cu: bo qua)
+    ARG = [("vi", True, "vi"), ("en", False, "en"), ("ko", False, "ko"), ("fr", False, "fr"), ("ja", False, "ja")]
+    for nh, v, loc in ARG:
+        a = v if nh in ("vi", "en") else loc
+        for m in (0, 1, 9):
+            ghi("mk_%s_%d" % (nh, m), lambda m=m, loc=loc: tgm.cau_muc_khac(m, loc))
+        hoi = [{"ma": "A-B", "ly_do": "ghep_gach"}, {"ma_go": "ASSB", "ma": "x", "ly_do": "nhieu_pk", "ids": ["1", "2", "3"]},
+               {"ma": "ZZ9", "ly_do": "khong_thay"}, {"ma": "A-B", "ly_do": "ghep_gach"}]
+        ghi("nlc_hoi_%s" % nh, lambda a=a: nln._cau_hoi(hoi, "TMS", a))
+        many = [{"ma": "L%d" % i, "ly_do": "khong_thay"} for i in range(11)]
+        ghi("nlc_cat_%s" % nh, lambda a=a: nln._cau_hoi(many, "TMS", a))
+        ids = [{"ma": "L1", "ly_do": "nhieu_pk", "ids": [str(i) for i in range(12)]}]
+        ghi("nlc_ids_%s" % nh, lambda a=a: nln._cau_hoi(ids, "TMS", a))
+        ghi("nlc_rong_%s" % nh, lambda a=a: nln._cau_hoi([], "TMS", a))
+        ghi("nlc_rac_%s" % nh, lambda a=a: nln._cau_hoi([None, 5, {"ma": None, "ly_do": ["x"]}], "TMS", a))
+        sl1 = {"ten_goi": "rotor a", "khoa": "lineCode", "lua_chon": []}
+        o1 = {"ma": "A1", "khoa": "lineCode", "loai": "line", "ten_danh_muc": "Dong A", "ten_goi": "rotor a"}
+        o2 = {"ma": "A2", "khoa": "lineCode", "loai": "line", "ten_danh_muc": "", "ten_goi": "rotor a"}
+        o3 = {"ma": "M1", "khoa": "modelCode", "loai": "model", "ten_danh_muc": "Mo", "ten_goi": "rotor a"}
+        for k, sl in (("0", sl1), ("1", dict(sl1, lua_chon=[o1])), ("2", dict(sl1, lua_chon=[o1, o2])),
+                      ("3", dict(sl1, lua_chon=[o1, o3])), ("9", dict(sl1, khoa="zzz", lua_chon=[dict(o1, ma="A%d" % i) for i in range(11)]))):
+            ghi("sai_%s_%s" % (k, nh), lambda sl=sl, loc=loc: tgm.cau_hoi_sai_loai(sl, "TMS", loc))
+        kq = {"khong_thay": ["X1", "X2"], "da_tim": ["line", "vat_tu", "zzz"], "factory": "FAC01"}
+        ghi("tt_kt_%s" % nh, lambda a=a: tt.cau_khong_thay_ma(kq, a))
+        ghi("tt_kt_rong_%s" % nh, lambda a=a: tt.cau_khong_thay_ma({"khong_thay": []}, a))
+        kq2 = {"nha_may_khac": [{"ma_go": "A1", "loai": "line", "nha_may": "DJVN"}, {"ma_go": "B2", "loai": "vat_tu", "nha_may": "TMS"}],
+               "factory": "FAC01"}
+        ghi("tt_nmk_%s" % nh, lambda a=a: tt.cau_ma_nha_may_khac(kq2, a))
+        ghi("tt_nmk_rong_%s" % nh, lambda a=a: tt.cau_ma_nha_may_khac({}, a))
+    bo = {"lineCode": ["A1", "A2"], "equipmentCode": ["E1", "E2", "E3"], "zzz": ["Q", "R"]}
+    for k, f in (("line", {"lineCodes": ["A1", "A2"], "factoryCode": "FAC01"}), ("nm", {}), ("name", {"lineName": "Rotor"})):
+        ghi("nhm_%s" % k, lambda f=f: [list(x[:2]) for x in tgm.ghi_chu_nhieu_ma(bo, f, "FAC01")])
+        ghi("nhm_ko_%s" % k, lambda f=f: [list(x) for x in tgm.ghi_chu_nhieu_ma(bo, f, "FAC01", True)])
+    for nh, kk in (("vi", 0), ("en", 1)):
+        ghi("nlc_ghi_%s" % nh, lambda kk=kk: [nln._ghi_chu_khong_ma(5)[kk], nln._ghi_chu_ngoai_danh_muc(3)[kk]])
+
+
+MODULES = {"nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

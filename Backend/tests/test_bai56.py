@@ -76,10 +76,6 @@ NGOAI_LE = {
     ("app/ca_nhan.py", "mo_ta_ho_so"): (1, _THAP),
     ("app/ca_nhan.py", "xu_ly_khai_bao"): (18, _THAP),
     ("app/planner/metrics_insights.py", "tu_nhan_dinh"): (5, _THAP),
-    ("app/planner/nhieu_line_noi.py", "_cau_hoi"): (4, _THAP),
-    ("app/planner/ten_goi_map.py", "cau_hoi_sai_loai"): (2, _THAP),
-    ("app/planner/thuc_the.py", "cau_khong_thay_ma"): (1, _THAP),
-    ("app/planner/thuc_the.py", "cau_ma_nha_may_khac"): (2, _THAP),
     ("app/planner/tool_selector.py", "tra_loi_chua_co_cong_cu"): (1, _THAP),
 }
 
