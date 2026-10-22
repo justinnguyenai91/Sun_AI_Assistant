@@ -569,6 +569,54 @@ if DDL is not None:
     check("J A dem DJVN doi ten -> nap_b MoHinhMienLoi (khong dung KG sai im lang)",
           b is None and l and "process -> work_station" in l, (l or "")[:300])
 
+# ================================================================================== K. cham giai phap (S2 19:13)
+# KG_TREE = (con, bang con, id con, fk cha trong con, nha may cha trong con, cha, bang cha, id cha). P2a lay o 4, 5 tu A;
+# o 3, 8 (va cot nha may CUA CHA, chu "i_factory_code" trong _kg_edge_src_sql) van tu KG_NODE_SOURCE / chu viet tay.
+# FK trong DDL noi ca hai phia -> doi chieu DDL; A khong giu phia cha -> bo cot do khoi A thi nap_b phai bao.
+# Chi ban goc: ban con (P2A_CON) bo qua de dot bien D khong do "san" vi K.
+if not LA_CON:
+    for nm in NM:
+        _b, fk = doc_ddl(DDL[nm])
+        for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in bc.KG_TREE:
+            khop = [(cc, pc) for con, cc, cha, pc in fk
+                    if con == c_tab and cha == p_tab and sorted(cc) == sorted([c_pid, c_pfc])]
+            phia_cha = dict(zip(*khop[0])) if khop else {}
+            check("K %s KG_TREE %s>%s: FK DDL (%s, %s) -> %s(%s, i_factory_code)" % (nm, c_t, p_t, c_pid, c_pfc, p_tab, p_id),
+                  phia_cha.get(c_pid) == p_id and phia_cha.get(c_pfc) == "i_factory_code", khop)
+            check("K %s cot id con %s.%s co trong A" % (nm, c_tab, c_id),
+                  c_id in (A["nha_may"][nm]["loai_cap"][c_tab].get("cot") or []))
+
+    def bo_cot_a(bang, cot):
+        def sua(a):
+            for n in NM:
+                a["nha_may"][n]["loai_cap"][bang]["cot"].remove(cot)
+        return sua
+
+    for ten, sua, chu in (
+            ("A mat cot id CHA t_md_process.process_id (FK work_station tro toi)", bo_cot_a(PR, "process_id"),
+             "process_id"),
+            ("A mat cot id nut t_md_work_station.workstation_id", bo_cot_a(WS, "workstation_id"), "workstation_id")):
+        b, l = bien_a(re.sub(r"\W+", "_", ten), sua)
+        kt = mhm.sinh_kg_tree(b, bc.KG_NODE_SOURCE) if b is not None else None
+        check("K PHAI SUA: %s -> MoHinhMienLoi (nhac '%s')" % (ten, chu), b is None and l and chu in l,
+              "nap_b KHONG loi; KG_TREE van dung cot da mat: %s" % [x for x in (kt or ()) if chu in x])
+
+    # Khai quat (dau vao khac ca S1 viet): canh vai_tro ngoai cay KG — cot fk + cot nha may lay tu A, mot cot, khop DDL
+    _l, canh_tat = mhm._loai_a(A)
+    ngoai = [(vai, e["cha"], e["con"]) for vai in ("chua", "phan_loai", "tham_chieu") for e in B_GOC["vai_tro_canh"][vai]
+             if {"cha": e["cha"], "con": e["con"]} not in [{"cha": x["cha"], "con": x["con"]} for x in B_GOC["kg"]["cay_to_chuc"]]]
+    check("K khai quat: >= 3 canh vai tro ngoai cay KG", len(ngoai) >= 3, ngoai)
+    for vai, cha, con in ngoai:
+        r = [mhm._cot_canh_a(canh_tat, cha, con, t) for t in ("cot", "cot_nha_may")]
+        ok_ddl = True
+        for nm in NM:
+            _b, fk = doc_ddl(DDL[nm])
+            ok_ddl &= any(cc_ == "t_md_" + con and ch == "t_md_" + cha and r[0][0] in cc and r[1][0] in cc
+                          and dict(zip(cc, pc)).get(r[1][0], "").endswith("factory_code")
+                          for cc_, cc, ch, pc in fk) if not (r[0][1] or r[1][1]) else False
+        check("K khai quat %s %s>%s: cot %s / nha may %s tu A, khop FK DDL" % (vai, cha, con, r[0][0], r[1][0]),
+              not (r[0][1] or r[1][1]) and ok_ddl, [x[1] for x in r])
+
 # ================================================================================== H + D (chi ban goc)
 DOT = {
     # --- ma
