@@ -523,8 +523,10 @@ DOT_BIEN = [
     ("mo ta ui_command luon tieng Viet", "response_blocks.py", [(
         "    return (mau[ngon] % col) if mau and col else \"\"", "    return (mau[\"vi\"] % col) if mau and col else \"\"")]),
     ("/history bo bat bien cho tin cu", "history.py", [(
-        '                item["response"]["blocks"] = bao_dam_khoi_text(resp["blocks"], m.content, conv.locale)',
-        '                item["response"]["blocks"] = list(resp["blocks"])')]),
+        # S1T3 (chấm 3ce173c): bất biến /history dời vào history._blocks_hien_thi (một nguồn cho messages +
+        # preview). Cùng ý đột biến: nhánh tin CÓ blocks lưu trả nguyên blocks lưu, không qua bất biến.
+        '        return bao_dam_co_chu(resp["blocks"], content, locale)',
+        '        return list(resp["blocks"])')]),
     ("notice dang_xu_ly bo bat bien", "chong_gui_dup.py", [(
         '        "blocks": bao_dam_khoi_text([{"type": "notice", "level": "info", "code": "dang_xu_ly", "message": msg}],',
         '        "blocks": (lambda b, *_: b)([{"type": "notice", "level": "info", "code": "dang_xu_ly", "message": msg}],')]),

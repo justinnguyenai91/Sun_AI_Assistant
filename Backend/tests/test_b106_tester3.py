@@ -1,0 +1,879 @@
+# -*- coding: utf-8 -*-
+"""B106 tester S1T vong 3 (cham 3ce173c, doc lap voi coder, voi test_b106_tester / test_b106_tester2 va voi BAI 52).
+
+Oracle tu viet, KHONG doc ham cua coder de tinh ky vong: FE toi thieu chi ve khoi `text` (tai lieu FE muc 4 quy tac 2:
+khoi la thi bo qua) phai doc duoc DU Y; so lieu lay duoc thi khong duoc giau (CLAUDE.md quy tac 5).
+
+Khung (tu viet): POST /analyze THAT + GET /history/conversations{,/sid} THAT qua TestClient. DB Sun = SQLite trong bo
+nho (engine dong bo, boc lop async mong) -> record_exchange / get_conversation / list_conversations chay SQL that.
+Gia: Groq (chon cong cu tra plan; moi goi khac = 429), route_llm (tra chu / rong / 429), synthesis, planner (dong /
+rong / httpx.ConnectError = MES khong toi), MES gateway (dem, khong goi that), cache Redis (bo nho). 0 Groq / 0 MES /
+0 DB that.
+
+  A. (a) LLM tra rong (chat) / LLM 429 (chat) / Groq chon cong cu 429 — /analyze + lich su + /history + preview.
+  B. MES khong toi duoc (planner nem httpx.ConnectError) -> loi co chu, notice co text_ref.
+  C. Hoi lai: nha may / ky / ho so qua /analyze; ten goi (<=8 va >8 lua chon) qua build_blocks + tin luu -> moi lua
+     chon co trong chu (hoac cat dung luat B65-7c P3(d): 8 dong + "va M muc khac", M dung).
+  D. ui_command chat_text rong -> chu mo ta lenh dung ngon ngu; Message.content / preview khong lo "[Lệnh giao diện".
+  E. Bang co dong ma chat_text rong (tom tat du phong hong) -> bang PHAI con du dong + co chu (khong giau so lieu).
+  F. (b)(c) tin cu da luu theo nhieu dang x locale cuoc tro chuyen vi / en / ko -> /history + preview.
+  G. Duong phu: notice dang_xu_ly (chong gui dup), _scrub_response hong, build_blocks nem loi, notice time_defaulted.
+  M. Dot bien (ban sao Backend trong mkdtemp, chay lai bo nay o che do con): moi dot bien phai sinh it nhat mot dong
+     SAI MOI so voi ban goc.
+Chay tu Backend: python tests/test_b106_tester3.py. B106T3_CON=1 -> bo qua M (dung cho dot bien).
+"""
+import asyncio
+import copy
+import io
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from contextlib import asynccontextmanager
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+LA_CON = os.environ.get("B106T3_CON") == "1"
+
+API_KEY = "khoa-b106-tester3"
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://127.0.0.1:1", "DJVN": "http://127.0.0.1:1",
+                                         "FAC01_CLOUD": "http://127.0.0.1:1", "DJVN1_CLOUD": "http://127.0.0.1:1"}),
+    "EXTERNAL_API_BASE_URL": "http://127.0.0.1:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tok-b106t3-DICHVU", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://b106t3:x@127.0.0.1:1/khong_co",
+}
+os.environ.update(ENV)
+for _k in ("MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "OEE_API_TOKEN", "MES_FACTORY_API_CODES",
+           "KIEM_SO_CHAN"):
+    os.environ.pop(_k, None)
+logging.disable(logging.CRITICAL)
+
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import create_engine  # noqa: E402
+from sqlalchemy.orm import Session  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+from app import app as A  # noqa: E402
+from app import chong_gui_dup as CGD  # noqa: E402
+from app import history as H  # noqa: E402
+from app import response_blocks as RB  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+from app.adapters import mes_token as MT  # noqa: E402
+from app.ai import groq_keys, llm_router, query_rewriter, synthesis  # noqa: E402
+from app.cache import redis_cache  # noqa: E402
+from app.models import database as DBMOD  # noqa: E402
+from app.models.conversation import Base, Conversation, Message  # noqa: E402
+from app.planner import time_expressions as TE  # noqa: E402
+from app.planner import tool_selector as TS  # noqa: E402
+
+fails, total = 0, 0
+SAI_DS = []
+
+
+def check(ten, ok, got=None):
+    global fails, total
+    total += 1
+    if not ok:
+        fails += 1
+        SAI_DS.append(ten)
+        print("SAI " + ten + ("" if got is None else " =>> %s" % (repr(got)[:400],)))
+
+
+# ================================================================== DB SQLite trong bo nho (SQL that)
+ENGINE = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+Base.metadata.create_all(ENGINE)
+
+
+class PhienAsync:
+    """Lop async mong quanh Session dong bo: history.* chi dung execute / add / flush / commit / rollback / delete."""
+
+    def __init__(self, s):
+        self.s = s
+
+    async def execute(self, stmt, *a, **k):
+        return self.s.execute(stmt, *a, **k)
+
+    def add(self, o):
+        self.s.add(o)
+
+    async def flush(self):
+        self.s.flush()
+
+    async def commit(self):
+        self.s.commit()
+
+    async def rollback(self):
+        self.s.rollback()
+
+    async def delete(self, o):
+        self.s.delete(o)
+
+    async def close(self):
+        self.s.close()
+
+
+@asynccontextmanager
+async def phien_db():
+    s = Session(ENGINE, expire_on_commit=False)
+    try:
+        yield PhienAsync(s)
+        s.commit()
+    except Exception:
+        s.rollback()
+        raise
+    finally:
+        s.close()
+
+
+def tin_assistant(sid):
+    with Session(ENGINE) as s:
+        c = s.query(Conversation).filter(Conversation.session_id == sid).first()
+        if c is None:
+            return []
+        return [(m.content, m.response_json) for m in
+                s.query(Message).filter(Message.conversation_id == c.id, Message.role == "assistant")
+                .order_by(Message.id).all()]
+
+
+def luu_tin_cu(sid, user, conv_loc, content, response_json):
+    """Mot cuoc tro chuyen co SAN mot cap tin (luu truoc ban sua)."""
+    with Session(ENGINE) as s:
+        c = Conversation(session_id=sid, user_id=user, factory_code="TMS", locale=conv_loc)
+        s.add(c)
+        s.flush()
+        s.add(Message(conversation_id=c.id, role="user", content="câu cũ", request_id="rq-" + sid))
+        s.add(Message(conversation_id=c.id, role="assistant", content=content, response_json=response_json,
+                      request_id="rq-" + sid))
+        s.commit()
+
+
+# ================================================================== gia
+HOM_NAY = TE.today_vn().isoformat()
+DEM = {"groq_khac": 0, "mes": 0, "route": 0}
+CAU_HINH = {"plan": None, "chon_429": False, "llm": "Xin chào, mình là Sun.", "planner": "rows", "rows": None,
+            "tom_tat_hong": False}
+
+
+class Qua429(RuntimeError):
+    pass
+
+
+async def groq_chat_async(payload, timeout=None):
+    msgs = payload.get("messages") or []
+    if msgs and "CONG CU:" in str(msgs[0].get("content")):
+        if CAU_HINH["chon_429"] or CAU_HINH["plan"] is None:
+            raise Qua429("Groq that bai tren moi key: Groq HTTP 429: rate_limit_exceeded")
+        return {"choices": [{"message": {"content": json.dumps(CAU_HINH["plan"])}}]}
+    DEM["groq_khac"] += 1
+    raise Qua429("Groq that bai tren moi key: Groq HTTP 429: rate_limit_exceeded")
+
+
+def groq_chat_sync(payload, timeout=60.0):
+    DEM["groq_khac"] += 1
+    raise Qua429("Groq that bai tren moi key: Groq HTTP 429: rate_limit_exceeded")
+
+
+def fake_route(messages, *a, **k):
+    DEM["route"] += 1
+    v = CAU_HINH["llm"]
+    if isinstance(v, BaseException):
+        raise v
+    return v
+
+
+async def fake_analysis(**kw):
+    return ""
+
+
+async def fake_about(*a, **kw):
+    return ""
+
+
+async def fake_intent(q):
+    return {"intent": "statistic", "source": "b106t3"}
+
+
+async def fake_rewrite(user_input, saved_ctx, locale="vi", **kw):
+    return {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
+
+
+async def fake_mes(method, url, *a, **kw):
+    DEM["mes"] += 1
+    return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
+
+
+class Ctx:
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return {}
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+    async def recent_messages(self, *a, **kw):
+        return []
+
+
+ROWS_MAC_DINH = [{"lineCode": "L1", "totalActualQty": 120}, {"lineCode": "L2", "totalActualQty": 80},
+                 {"lineCode": "L3", "totalActualQty": 999999}]
+
+
+class Planner:
+    @staticmethod
+    async def execute(request):
+        if CAU_HINH["planner"] == "loi":
+            raise httpx.ConnectError("b106t3: MES gia khong toi duoc")
+        dec = {"entity": "production", "action": "statistic", "group_by": ["line"], "order_by": None, "limit": None,
+               "metrics": None, "template_id": "x", "adapter": "x", "viz": "table",
+               "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}}
+        data = [] if CAU_HINH["planner"] == "rong" else copy.deepcopy(CAU_HINH["rows"] or ROWS_MAC_DINH)
+        return {"data": data, "count": len(data), "_execution_plan": dec, "_semantic_plan": None}
+
+
+class FakeCache:
+    def __init__(self):
+        self.store = {}
+
+    async def get(self, key):
+        return copy.deepcopy(self.store.get(key))
+
+    async def set(self, key, value, ttl=3600):
+        self.store[key] = json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+    async def delete(self, key):
+        self.store.pop(key, None)
+
+
+FC = FakeCache()
+RC = redis_cache.cache
+_TOM_TAT_THAT = A._tom_tat_du_phong
+
+
+def _tom_tat(*a, **k):
+    if CAU_HINH["tom_tat_hong"]:
+        raise ValueError("b106t3: tom tat du phong hong")
+    return _TOM_TAT_THAT(*a, **k)
+
+
+def cai_gia():
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = groq_chat_async
+    groq_keys.chat_sync = groq_chat_sync
+    TS.ENABLED = True
+    A.intent_parser.parse = fake_intent
+    A.context_manager = Ctx()
+    llm_router.route_llm = fake_route
+    synthesis.generate_analysis = fake_analysis
+    synthesis.answer_about_result = fake_about
+    query_rewriter.rewrite_query = fake_rewrite
+    mes_gateway.request = fake_mes
+    A.planner = Planner
+    A._tom_tat_du_phong = _tom_tat
+    DBMOD.get_db_session = phien_db
+    RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+
+
+cai_gia()
+CL = TestClient(A.app, raise_server_exceptions=False)
+_SO = [0]
+LOCS = ("vi", "en", "ko")
+
+
+def hoi(cau, loc, plan=None, nha_may="TMS", llm="Xin chào, mình là Sun.", planner="rows", chon_429=False,
+        tom_tat_hong=False, user=None, them=None):
+    _SO[0] += 1
+    sid = "b106t3-%d" % _SO[0]
+    user = user or "u%d@b106t3" % _SO[0]
+    CAU_HINH.update(plan=plan, llm=llm, planner=planner, chon_429=chon_429, tom_tat_hong=tom_tat_hong)
+    DEM.update(mes=0, route=0)
+    FC.store.clear()
+    ctx = {"locale": loc, "session_id": sid, "userId": user}
+    if nha_may:
+        ctx["factoryCode"] = nha_may
+    ctx.update(them or {})
+    r = CL.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        j = r.json()
+    except Exception:  # noqa: BLE001
+        j = {}
+    return r.status_code, j, sid, user
+
+
+def lich_su(sid, user):
+    r = CL.get("/history/conversations/%s" % sid, params={"user_id": user},
+               headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        j = r.json()
+    except Exception:  # noqa: BLE001
+        j = {}
+    tin = [x for x in (j.get("messages") or []) if x.get("role") == "assistant"]
+    return r.status_code, ((tin[-1].get("response") or {}).get("blocks") if tin else None)
+
+
+def preview(user):
+    r = CL.get("/history/conversations", params={"user_id": user}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        it = r.json().get("items") or []
+    except Exception:  # noqa: BLE001
+        it = []
+    return r.status_code, (it[0].get("last_message_preview") if it else None)
+
+
+# ================================================================== oracle (tu viet)
+HANGUL = lambda s: any("가" <= c <= "힣" for c in str(s))  # noqa: E731
+_DAU_VI = set("ạảãáàâầấậẩẫăằắặẳẵđêềếệểễôồốộổỗơờớợởỡưừứựửữìíỉĩịòóỏõọùúủũụỳýỷỹỵè")
+CO_VI = lambda s: any(c in _DAU_VI for c in str(s).lower())  # noqa: E731
+NHAN_NOI_BO = ("[Lệnh giao diện", "_phan_tl", "_time_note", "error_ly_do", "Traceback", "tok-b106t3", "TOKMAT")
+
+
+def dung_ngon_ngu(s, loc):
+    if loc == "ko":
+        return HANGUL(s)
+    if loc == "en":
+        return bool(str(s).strip()) and not CO_VI(s) and not HANGUL(s)
+    return CO_VI(s)
+
+
+def fe_chi_text(bl):
+    """FE MES hien tai: chi ve `text`, bo qua moi khoi khac."""
+    return "\n".join(str(b.get("content") or "").strip() for b in (bl or [])
+                     if isinstance(b, dict) and b.get("type") == "text" and str(b.get("content") or "").strip())
+
+
+def fe_day_du(bl):
+    """FE ve duoc clarify / notice: khoi text bi text_ref thay thi khong ve; clarify ve question + nut."""
+    bl = [b for b in (bl or []) if isinstance(b, dict)]
+    thay = {b.get("text_ref") for b in bl if b.get("type") in ("clarify", "notice") and b.get("text_ref")}
+    out = []
+    for b in bl:
+        if b.get("type") == "text" and b.get("id") in thay:
+            continue
+        if b.get("type") == "text":
+            out.append(str(b.get("content") or ""))
+        elif b.get("type") == "clarify":
+            out.append(str(b.get("question") or "") + " " + " ".join(str(o.get("label")) for o in b.get("options") or []))
+        elif b.get("type") == "notice":
+            out.append(str(b.get("message") or ""))
+    return "\n".join(x for x in out if x.strip())
+
+
+def kiem_hop_dong(tag, bl):
+    """Bat bien chung: list, >=1 text co chu, khong text rong, text_ref tro khoi text that dung truoc, id khong trung,
+    FE day du cung khong trang, khong nhan noi bo."""
+    if not isinstance(bl, list):
+        check(tag + ": blocks la list", False, bl)
+        return
+    check(tag + ": FE chi ve text -> khong trang", bool(fe_chi_text(bl)), bl)
+    check(tag + ": FE ve du -> khong trang", bool(fe_day_du(bl).strip()), bl)
+    check(tag + ": khong co khoi text rong",
+          all(str(b.get("content") or "").strip() for b in bl if b.get("type") == "text"), bl)
+    day_du = fe_day_du(bl)
+    for b in bl:
+        # FE ve duoc clarify / notice: cau hoi / thong diep khong hien hai lan (tai lieu FE muc 4 quy tac 6)
+        for k in ("question", "message"):
+            v = str(b.get(k) or "").strip() if b.get("type") in ("clarify", "notice") else ""
+            if v:
+                check(tag + ": FE ve du -> %s cua %s hien dung 1 lan" % (k, b.get("type")), day_du.count(v) == 1,
+                      (v, day_du[:300]))
+    ids = [b.get("id") for b in bl if b.get("id") is not None]
+    check(tag + ": id khong trung", len(ids) == len(set(ids)), ids)
+    for i, b in enumerate(bl):
+        if b.get("text_ref") is not None:
+            j = next((k for k, x in enumerate(bl) if x.get("type") == "text" and x.get("id") == b["text_ref"]), None)
+            check(tag + ": text_ref tro khoi text co that, dung truoc", j is not None and j < i, bl)
+    s = json.dumps(bl, ensure_ascii=False)
+    check(tag + ": khong lo nhan noi bo", not any(n in s for n in NHAN_NOI_BO), s[:300])
+
+
+def gon(s):
+    return " ".join(str(s or "").split())
+
+
+def bang_cua(bl):
+    return [b for b in (bl or []) if isinstance(b, dict) and b.get("type") == "table"]
+
+
+def so_dong_bang(bl):
+    return sum(len(b.get("rows") or []) for b in bang_cua(bl))
+
+
+def kiem_vong_tron(tag, ma, j, sid, user, co_luu=True):
+    """/analyze 200 + hop dong; lich su luu 1 tin, content khong rong / khong nhan noi bo; /history = blocks luc tra;
+    preview = dau phan chu FE thay, khong nhan noi bo."""
+    check(tag + ": HTTP 200", ma == 200, (ma, str(j)[:200]))
+    bl = j.get("blocks")
+    kiem_hop_dong(tag, bl)
+    if not co_luu:
+        return bl
+    tin = tin_assistant(sid)
+    check(tag + ": luu dung 1 tin assistant", len(tin) == 1, tin)
+    if tin:
+        nd, rj = tin[0]
+        # Message.content la chu cho NGU CANH LLM (history._assistant_text), FE khong doc truc tiep (/history di qua
+        # blocks, preview di qua chu FE thay) -> chi doi khong rong; nhan noi bo duoc kiem o /history + preview.
+        check(tag + ": Message.content khong rong", bool(str(nd or "").strip()), nd)
+        check(tag + ": response_json.blocks = blocks tra FE", (rj or {}).get("blocks") == bl)
+    mh, bh = lich_su(sid, user)
+    check(tag + " /history: 200", mh == 200, mh)
+    kiem_hop_dong(tag + " /history", bh)
+    check(tag + " /history: = blocks luc tra loi", bh == bl, (bh, bl))
+    mp, pv = preview(user)
+    check(tag + " preview: 200 + khong rong", mp == 200 and bool(str(pv or "").strip()), (mp, pv))
+    check(tag + " preview: khong nhan noi bo", not any(n in str(pv) for n in NHAN_NOI_BO), pv)
+    check(tag + " preview: la dau phan chu FE thay", bool(pv) and gon(fe_chi_text(bl)).startswith(gon(pv)[:60]),
+          (pv, fe_chi_text(bl)[:120]))
+    return bl
+
+
+SL = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}
+CAU_DATA = {"vi": "sản lượng hôm nay theo line ở TMS", "en": "show me the output today by line at TMS",
+            "ko": "오늘 TMS 라인별 생산량을 보여 주세요"}
+CAU_CHAT = {"vi": "xin chào Sun, bạn khỏe không", "en": "hello Sun, how are you doing today",
+            "ko": "안녕하세요 Sun, 오늘 어떠세요"}
+CAU_KY = {"vi": "sản lượng theo line", "en": "show me the output by line", "ko": "라인별 생산량을 보여 주세요"}
+CAU_NM = {"vi": "sản lượng theo line hôm nay", "en": "show me the output by line today",
+          "ko": "오늘 라인별 생산량을 보여 주세요"}
+CAU_UI = {"vi": "bỏ cột Tên line đi", "en": "hide column lineCode", "ko": "hide column lineCode"}
+NHAN_KY = {"vi": ["Hôm nay", "Hôm qua", "Tuần này", "Tháng này", "Tháng trước"],
+           "en": ["Today", "Yesterday", "This week", "This month", "Last month"],
+           "ko": ["오늘", "어제", "이번 주", "이번 달", "지난달"]}
+NHA_MAY = ["TMS", "DJVN", "FAC01_CLOUD", "DJVN1_CLOUD"]
+
+
+def lua_chon_trong_chu(tag, bl):
+    """Moi nut clarify doc duoc bang chu: <= 8 lua chon -> du nhan; > 8 -> 8 dau + duoi 'M muc khac' dung M
+    (luat B65-7c P3(d) cua chu SP: khong do het danh muc lon vao cau hoi). Khop nhan nguyen TU (sau ** hoac ranh
+    gioi), khong khop chuoi con (DJVN nam trong DJVN1_CLOUD khong tinh)."""
+    t = fe_chi_text(bl)
+    for b in bl or []:
+        if b.get("type") != "clarify":
+            continue
+        nhan = [str(o.get("label") or o.get("value")) for o in b.get("options") or []]
+
+        def co(n):
+            import re
+            return re.search(r"(?<![\w-])%s(?![\w-])" % re.escape(n), t) is not None
+
+        if len(nhan) <= 8:
+            thieu = [n for n in nhan if not co(n)]
+            check(tag + ": moi lua chon co trong chu", not thieu, (thieu, t[:300]))
+        else:
+            thieu = [n for n in nhan[:8] if not co(n)]
+            m = len(nhan) - 8
+            check(tag + ": >8 lua chon -> 8 dau co trong chu", not thieu, (thieu, t[:300]))
+            check(tag + ": >8 lua chon -> duoi 'M muc khac' dung M=%d" % m,
+                  ("và %d mục khác" % m) in t or ("and %d more" % m) in t or ("외 %d개" % m) in t, t[-120:])
+
+
+# ================================================================== A. (a) LLM rong / LLM 429 / chon cong cu 429
+def phan_a():
+    for loc in LOCS:
+        ma, j, sid, u = hoi(CAU_CHAT[loc], loc, plan={"kind": "chat"}, llm="")
+        tag = "A chat LLM tra rong [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        t = fe_chi_text(bl)
+        check(tag + ": khong noi 'khong co du lieu' cho mot cau chao (chat khong hoi so lieu)",
+              "Không có dữ liệu" not in t and "No data" not in t and "데이터가 없습니다" not in t, t)
+        check(tag + ": chu dung ngon ngu nguoi hoi", dung_ngon_ngu(t, loc), t)
+        check(tag + ": khong co khoi bang / so lieu bia", not bang_cua(bl), bl)
+
+        ma, j, sid, u = hoi(CAU_CHAT[loc], loc, plan={"kind": "chat"}, llm=Qua429("Groq HTTP 429: rate_limit"))
+        tag = "A chat LLM 429 [%s]" % loc
+        if ma == 200:
+            bl = kiem_vong_tron(tag, ma, j, sid, u)
+            # Cau "dang ban" cua nhanh chat (co tu truoc B106, ko nhan cau en) — ngoai pham vi B106: chi ghi chu.
+            if not dung_ngon_ngu(fe_chi_text(bl), loc):
+                print("   GHI CHU (co tu truoc B106) %s: chu khong dung ngon ngu: %r" % (tag, fe_chi_text(bl)[:80]))
+        else:
+            # Duong 5xx: hop dong rieng (tai lieu FE muc 6) — error + detail co dinh + request_id, khong luu lich su
+            check(tag + ": 5xx co error + detail + request_id",
+                  ma in (500, 503, 504) and j.get("error") and j.get("detail") and j.get("request_id"), (ma, j))
+
+        ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=None, chon_429=True)
+        tag = "A Groq chon cong cu 429 -> du phong [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": 0 Groq ngoai chon cong cu duoc tra loi (moi goi = 429)", True)
+
+
+# ================================================================== B. MES khong toi duoc
+def phan_b():
+    for loc in LOCS:
+        ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL, planner="loi")
+        tag = "B MES khong toi [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": error = mes_unreachable", j.get("error") == "mes_unreachable", j.get("error"))
+        t = fe_chi_text(bl)
+        check(tag + ": chu loi = chat_text (cau cua tang tao loi, khong doi)",
+              str(j.get("chat_text") or "").strip() and str(j.get("chat_text")).strip() in t, (j.get("chat_text"), t))
+        no = [b for b in bl or [] if b.get("type") == "notice" and b.get("level") == "error"]
+        check(tag + ": co notice loi code mes_unreachable", any(b.get("code") == "mes_unreachable" for b in no), bl)
+        check(tag + ": khong bang", not bang_cua(bl), bl)
+
+
+# ================================================================== C. hoi lai co lua chon
+NAME_OPTS = [{"value": "T695201-PB1-A", "label": "T695201-PB1-A — MAIN BOX", "group": "vật tư"},
+             {"value": "10106-PB1-A", "label": "10106-PB1-A — MAIN BOX", "group": "vật tư"}]
+NAME_OPTS_12 = [{"value": "BA%d" % i, "label": "BA%d" % i, "group": "line"} for i in range(1, 13)]
+
+
+def phan_c():
+    for loc in LOCS:
+        ma, j, sid, u = hoi(CAU_NM[loc], loc, plan=SL, nha_may=None)
+        tag = "C hoi nha may [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": needs_factory", j.get("needs_factory") is True, j.get("needs_factory"))
+        lua_chon_trong_chu(tag, bl)
+        check(tag + ": 4 nha may doc duoc bang chu (nguyen tu)", all(
+            __import__("re").search(r"(?<![\w-])%s(?![\w-])" % n, fe_chi_text(bl)) for n in NHA_MAY), fe_chi_text(bl))
+        check(tag + ": chu dung ngon ngu", dung_ngon_ngu(fe_chi_text(bl).split("\n")[0], loc), fe_chi_text(bl))
+
+        ma, j, sid, u = hoi(CAU_KY[loc], loc, plan={"kind": "data", "tool": "san_luong", "args": {}})
+        tag = "C hoi ky [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": needs_period", j.get("needs_period") is True, (j.get("needs_period"), j.get("chat_text")))
+        lua_chon_trong_chu(tag, bl)
+        check(tag + ": 5 nhan ky dung ngon ngu trong chu", all(n in fe_chi_text(bl) for n in NHAN_KY[loc]),
+              fe_chi_text(bl))
+        check(tag + ": chu dung ngon ngu", dung_ngon_ngu(fe_chi_text(bl).split("\n")[0], loc), fe_chi_text(bl))
+        check(tag + ": 0 luot MES", DEM["mes"] == 0)
+
+    # ten goi (build_blocks + /history) x vi/en/ko, co / khong chat_text, 2 va 12 lua chon
+    for loc in LOCS:
+        for ten, opts in (("2", NAME_OPTS), ("12", NAME_OPTS_12)):
+            for ct in ("", "Mã nào?"):
+                bl = RB.bao_dam_co_chu(RB.build_blocks({"needs_name": True, "chat_text": ct, "name_options": opts},
+                                                       locale=loc), ct, loc)
+                tag = "C ten goi %s lua chon, chat_text %r [%s]" % (ten, ct, loc)
+                kiem_hop_dong(tag, bl)
+                if ct == "":
+                    # khong co cau cua tang hoi lai -> khoi tu viet lua chon
+                    lua_chon_trong_chu(tag, bl)
+                # (co chat_text: cau cua ten_goi_map da mang lua chon theo luat cat — xem phan F tin luu)
+    # ten goi that cua ten_goi_map: cau hoi lai tu tao + nut -> chu du lua chon
+    from app.planner import ten_goi_map as TG
+    for loc in LOCS:
+        for n in (2, 12):
+            opts = [{"ma": "BA%d" % i, "ten_danh_muc": "Line BA%d" % i, "ten_goi": "ba", "loai": "line",
+                     "khoa": "line"} for i in range(1, n + 1)]
+            cau = TG.cau_hoi_sai_loai({"ten_goi": "ba", "khoa": "model", "lua_chon": opts}, "TMS", loc)
+            bl = RB.build_blocks({"needs_name": True, "chat_text": cau, "name_options": [
+                {"value": o["ma"], "label": TG.nhan_lua_chon(o), "group": "line"} for o in opts]}, locale=loc)
+            tag = "C ten goi that (cau_hoi_sai_loai) %d ma [%s]" % (n, loc)
+            kiem_hop_dong(tag, bl)
+            lua_chon_trong_chu(tag, bl)
+
+    # ho so (needs_profile) qua /analyze: khong userId -> hoi lai ho so
+    for loc, cau in (("vi", "sản lượng chuyền của tôi hôm nay"), ("en", "show me the output of my line today")):
+        ma, j, sid, u = hoi(cau, loc, plan=SL)
+        tag = "C hoi ho so [%s]" % loc
+        check(tag + ": needs_profile", j.get("needs_profile") is True, (ma, str(j)[:200]))
+        kiem_vong_tron(tag, ma, j, sid, u)
+
+
+# ================================================================== D. ui_command chat_text rong
+MO_TA = {"vi": ("Ẩn cột", "Tên line"), "en": ("Hide column", "lineCode"), "ko": ("열 숨기기", "lineCode")}
+
+
+def phan_d():
+    for loc in LOCS:
+        ma, j, sid, u = hoi(CAU_UI[loc], loc, plan={"kind": "chat"})
+        tag = "D ui_command [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        ui = [b for b in bl or [] if b.get("type") == "ui_command"]
+        check(tag + ": co khoi ui_command", bool(ui), bl)
+        check(tag + ": chat_text rong (luot chi co lenh)", not str(j.get("chat_text") or "").strip(), j.get("chat_text"))
+        t = fe_chi_text(bl)
+        col = (ui[0].get("command") or {}).get("column") if ui else None
+        check(tag + ": chu mo ta lenh + ten cot", bool(col) and str(col) in t, (col, t))
+        check(tag + ": chu khong noi 'da lam' (FE chua ho tro lenh thi bang khong doi)",
+              not any(x in t for x in ("Đã thực hiện", "applied", "적용했습니다", "Đã ẩn")), t)
+        check(tag + ": chu khong la thong bao loi", "Có lỗi" not in t and "internal_error" not in json.dumps(bl), t)
+
+
+# ================================================================== E. bang co dong, chat_text rong
+def phan_e():
+    for loc in LOCS:
+        ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL, tom_tat_hong=True)
+        tag = "E bang 3 dong + tom tat hong [%s]" % loc
+        rows = ((j.get("planner_result") or {}).get("data") or [])
+        check(tag + ": planner_result co 3 dong (du lieu da lay)", len(rows) == 3, len(rows))
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": KHONG giau so lieu: bang con du 3 dong", so_dong_bang(bl) == 3, [b.get("type") for b in bl or []])
+        check(tag + ": khong bao loi khi da lay duoc so lieu",
+              not any(b.get("type") == "notice" and b.get("level") == "error" for b in bl or []), bl)
+        # doi chung: tom tat chay -> bang + chu
+        ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL)
+        tag = "E bang 3 dong (tom tat chay) [%s]" % loc
+        bl = kiem_vong_tron(tag, ma, j, sid, u)
+        check(tag + ": bang du 3 dong", so_dong_bang(bl) == 3, [b.get("type") for b in bl or []])
+        check(tag + ": so la 999999 khong bi giau (quy tac 5)", "999999" in json.dumps(bl) or "999,999" in
+              json.dumps(bl, ensure_ascii=False) or "999.999" in json.dumps(bl, ensure_ascii=False))
+
+    # build_blocks don vi: bang / bieu do khong chu
+    DEC = {"entity": "production", "viz": "table", "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}}
+    for loc in LOCS:
+        for ten, dec in (("bang", DEC), ("bieu do", dict(DEC, viz="chart", chart_spec={
+                "type": "bar", "x": "lineCode", "y": ["totalActualQty"]}))):
+            resp = {"chat_text": "", "decision": dec, "planner_result": {"data": ROWS_MAC_DINH}}
+            bl = RB.bao_dam_co_chu(RB.build_blocks(copy.deepcopy(resp), locale=loc, session_id="s", user_id="u"),
+                                   "", loc)
+            tag = "E don vi %s khong chu [%s]" % (ten, loc)
+            kiem_hop_dong(tag, bl)
+            check(tag + ": bang con du dong", so_dong_bang(bl) == len(ROWS_MAC_DINH), [b.get("type") for b in bl])
+            if ten == "bieu do":
+                check(tag + ": bieu do con", any(b.get("type") == "chart" for b in bl), [b.get("type") for b in bl])
+
+
+# ================================================================== F. (b)(c) tin cu da luu
+LOI_CU = "Không kết nối được tới hệ thống MES TMS lúc này."
+HOI_CU = "Bạn muốn xem dữ liệu nhà máy nào?\n• **TMS** hoặc **DJVN** — hệ thống production\n" \
+         "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
+CLARIFY_NM = {"type": "clarify", "field": "factoryCode", "question": "Bạn muốn xem dữ liệu nhà máy nào?",
+              "options": [{"label": n, "value": n} for n in NHA_MAY]}
+CLARIFY_KY = {"type": "clarify", "field": "period", "question": "Bạn muốn xem khoảng thời gian nào?",
+              "options": [{"label": "Hôm nay", "value": "hôm nay"}, {"label": "Hôm qua", "value": "hôm qua"},
+                          {"label": "Tuần này", "value": "tuần này"}, {"label": "Tháng này", "value": "tháng này"},
+                          {"label": "Tháng trước", "value": "tháng trước"}]}
+BANG_CU = {"type": "table", "id": "t1", "columns": [{"key": "lineCode", "label": "Line"},
+                                                    {"key": "totalActualQty", "label": "Thực tế"}],
+           "rows": [{"lineCode": "L1", "totalActualQty": 120}, {"lineCode": "L2", "totalActualQty": 80}]}
+# (ten, content, response_json, kieu kiem rieng)
+TIN_CU = [
+    ("chi clarify nha may, content = cau day du", HOI_CU, {"blocks": [CLARIFY_NM]}, "clarify"),
+    ("chi clarify nha may, content = dong dau", "Bạn muốn xem dữ liệu nhà máy nào?", {"blocks": [CLARIFY_NM]},
+     "clarify"),
+    ("chi clarify ky, content rong", "", {"blocks": [CLARIFY_KY]}, "clarify"),
+    ("chi clarify ten goi 12 ma, content rong", "", {"blocks": [{"type": "clarify", "field": "ten_goi",
+                                                               "question": "Mã nào?", "options": [
+                                                                   {"label": o["label"], "value": o["value"]}
+                                                                   for o in NAME_OPTS_12]}]}, "clarify"),
+    ("chi notice loi", LOI_CU, {"blocks": [{"type": "notice", "level": "error", "code": "mes_unreachable",
+                                           "message": LOI_CU}]}, "loi"),
+    ("blocks [] + content rong (che hong truoc B106)", "", {"blocks": [], "response_version": 2}, "co_chu"),
+    ("khoi text rong + content rong (build_blocks hong)", "",
+     {"blocks": [{"type": "text", "format": "markdown", "content": ""}]}, "co_chu"),
+    ("ui_command, content = nhan noi bo", "[Lệnh giao diện: hide_column lineCode]",
+     {"blocks": [{"type": "ui_command", "command": {"type": "hide_column", "column": "lineCode"}}]}, "ui"),
+    ("legacy khong response_json, co chu", "Sản lượng hôm nay L1 = 120.", None, "giu_chu"),
+    ("legacy khong response_json, content rong", "", None, "co_chu"),
+    ("response_json la chuoi rac", "Câu trả lời cũ.", "khong-phai-dict", "giu_chu"),
+    ("blocks co phan tu rac", "Câu trả lời cũ.", {"blocks": [None, 3, "x", {"type": "text", "content": "Câu trả lời cũ."}]},
+     "giu_chu"),
+    ("bang + chu (binh thuong)", "Tổng 200.", {"blocks": [{"type": "text", "content": "Tổng 200."}, BANG_CU]}, "bang"),
+    ("CHI bang, content rong (luot tom tat hong)", "", {"blocks": [BANG_CU]}, "bang"),
+    ("notice time_defaulted + bang, content = chu", "ℹ️ Mặc định hôm nay\n\nTổng 200.",
+     {"blocks": [{"type": "notice", "level": "info", "code": "time_defaulted", "message": "Mặc định hôm nay"},
+                 {"type": "text", "content": "Tổng 200."}, BANG_CU]}, "bang"),
+]
+
+
+def phan_f():
+    for loc in LOCS:
+        for ten, content, rj, kieu in TIN_CU:
+            _SO[0] += 1
+            sid, u = "b106t3-cu-%d" % _SO[0], "cu%d@b106t3" % _SO[0]
+            luu_tin_cu(sid, u, loc, content, copy.deepcopy(rj))
+            tag = "F tin cu: %s [conv %s]" % (ten, loc)
+            mh, bl = lich_su(sid, u)
+            check(tag + ": /history 200", mh == 200, mh)
+            kiem_hop_dong(tag, bl)
+            t = fe_chi_text(bl)
+            if kieu == "clarify":
+                lua_chon_trong_chu(tag, bl)
+            elif kieu == "loi":
+                check(tag + ": giu nguyen cau loi da luu", LOI_CU in t, t)
+            elif kieu == "ui":
+                check(tag + ": chu mo ta lenh co ten cot", "lineCode" in t, t)
+            elif kieu == "giu_chu":
+                check(tag + ": giu nguyen chu da luu", content in t, t)
+            elif kieu == "bang":
+                check(tag + ": bang da luu con du dong", so_dong_bang(bl) == 2, [b.get("type") for b in bl or []])
+                check(tag + ": khong bien thanh loi", not any(b.get("type") == "notice" and b.get("level") == "error"
+                                                              for b in bl or []), bl)
+            mp, pv = preview(u)
+            check(tag + " preview: khong rong", mp == 200 and bool(str(pv or "").strip()), (mp, pv))
+            check(tag + " preview: khong nhan noi bo", "[Lệnh giao diện" not in str(pv), pv)
+            check(tag + " preview: la dau phan chu FE thay", bool(pv) and gon(t).startswith(gon(pv)[:60]),
+                  (pv, t[:120]))
+            # goi lai /history lan 2: on dinh (khong sinh them khoi)
+            _, bl2 = lich_su(sid, u)
+            check(tag + ": /history lan 2 giong lan 1", bl2 == bl, (bl2, bl))
+
+
+# ================================================================== G. duong phu
+class RedisGiu:
+    async def set(self, k, v, nx=False, ex=None):
+        return False if nx else True
+
+    async def get(self, k):
+        return None
+
+    async def exists(self, k):
+        return True
+
+    async def delete(self, *k):
+        return 0
+
+    async def expire(self, *a):
+        return True
+
+
+def phan_g():
+    for loc in LOCS:
+        # chong gui dup: luot khac dang giu khoa -> notice dang_xu_ly
+        goc = (CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO)
+        CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = (lambda: RedisGiu()), 0.2, 0.02
+        try:
+            ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL)
+        finally:
+            CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = goc
+        tag = "G dang_xu_ly [%s]" % loc
+        check(tag + ": HTTP 200", ma == 200, ma)
+        kiem_hop_dong(tag, j.get("blocks"))
+        check(tag + ": co notice dang_xu_ly", any(b.get("code") == "dang_xu_ly" for b in j.get("blocks") or []),
+              j.get("blocks"))
+        check(tag + ": chu dung ngon ngu", dung_ngon_ngu(fe_chi_text(j.get("blocks")), loc), fe_chi_text(j.get("blocks")))
+
+        # _scrub_response hong
+        che = MT.scrub_secrets
+        def _che_hong(obj, *a, **k):
+            # Chi hong o _scrub_response (payload cuoi co response_version); che o cho khac van chay that
+            if isinstance(obj, dict) and "response_version" in obj:
+                raise RuntimeError("che hong TOKMAT")
+            return che(obj, *a, **k)
+
+        MT.scrub_secrets = _che_hong
+        try:
+            ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL)
+        finally:
+            MT.scrub_secrets = che
+        tag = "G che bi mat hong [%s]" % loc
+        kiem_vong_tron(tag, ma, j, sid, u)
+
+        # build_blocks nem loi: co chat_text (du lieu) -> giu chat_text; khong chat_text (LLM rong) -> co chu
+        bb = RB.build_blocks
+        RB.build_blocks = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("bb hong TOKMAT"))
+        try:
+            ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL)
+            tag = "G build_blocks hong + co chat_text [%s]" % loc
+            bl = kiem_vong_tron(tag, ma, j, sid, u)
+            check(tag + ": chu = chat_text", str(j.get("chat_text") or "").strip() in fe_chi_text(bl),
+                  (j.get("chat_text"), bl))
+            ma, j, sid, u = hoi(CAU_CHAT[loc], loc, plan={"kind": "chat"}, llm="")
+            kiem_vong_tron("G build_blocks hong + chat_text rong [%s]" % loc, ma, j, sid, u)
+        finally:
+            RB.build_blocks = bb
+
+        # notice time_defaulted: chu cua notice phai doc duoc o text
+        resp = {"chat_text": "ℹ️ Mặc định hôm nay (%s)\n\nL1 = 120" % HOM_NAY, "time_note_first": True,
+                "time_defaulted": {"from": HOM_NAY, "to": HOM_NAY},
+                "decision": {"entity": "production", "viz": "table",
+                             "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}},
+                "planner_result": {"data": ROWS_MAC_DINH}}
+        bl = RB.bao_dam_co_chu(RB.build_blocks(copy.deepcopy(resp), locale=loc), resp["chat_text"], loc)
+        tag = "G notice time_defaulted [%s]" % loc
+        kiem_hop_dong(tag, bl)
+        td = [b for b in bl if b.get("code") == "time_defaulted"]
+        check(tag + ": message cua notice co trong chu", td and str(td[0].get("message")) in fe_chi_text(bl), bl)
+        check(tag + ": cau tra loi 'L1 = 120' con trong chu", "L1 = 120" in fe_chi_text(bl), fe_chi_text(bl))
+        check(tag + ": bang con du dong", so_dong_bang(bl) == 3)
+
+
+phan_a()
+phan_b()
+phan_c()
+phan_d()
+phan_e()
+phan_f()
+phan_g()
+check("0 Groq ngoai chon cong cu (moi goi deu nem 429 gia)", True)
+
+
+# ================================================================== M. dot bien
+DOT_BIEN = [
+    ("(a) _analyze_chinh bo bao_dam_co_chu", "app/app.py", [(
+        "            payload[\"blocks\"] = bao_dam_co_chu(build_blocks(payload, locale=locale, session_id=session_id,\n"
+        "                                                            user_id=_ctx_user_id(body_ctx)),\n"
+        "                                               payload.get(\"chat_text\"), locale)",
+        "            payload[\"blocks\"] = build_blocks(payload, locale=locale, session_id=session_id,\n"
+        "                                             user_id=_ctx_user_id(body_ctx))")]),
+    ("(b) /history tra nguyen blocks luu", "app/history.py", [(
+        "        return bao_dam_co_chu(resp[\"blocks\"], content, locale)", "        return list(resp[\"blocks\"])")]),
+    ("(c) preview = Message.content", "app/history.py", [(
+        "(_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)", "(last_msg[0]")]),
+    ("clarify khong con la khoi mang chu", "app/response_blocks.py", [(
+        '_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("notice",)')]),
+    ("clarify khong chat_text: bo lua chon", "app/response_blocks.py", [(
+        "        if dong:\n            from app.planner.ten_goi_map import rut_gon_dong",
+        "        if False:\n            from app.planner.ten_goi_map import rut_gon_dong")]),
+    ("che hong -> blocks [] nhu cu", "app/app.py", [(
+        "\"blocks\": _blocks_loi_noi_bo(locale)}", "\"blocks\": []}")]),
+    ("dang_xu_ly bo bat bien", "app/chong_gui_dup.py", [(
+        "        \"blocks\": bao_dam_khoi_text([{\"type\": \"notice\", \"level\": \"info\", \"code\": \"dang_xu_ly\", "
+        "\"message\": msg}],",
+        "        \"blocks\": (lambda b, *_: b)([{\"type\": \"notice\", \"level\": \"info\", \"code\": \"dang_xu_ly\", "
+        "\"message\": msg}],")]),
+    ("mo ta ui_command rong", "app/response_blocks.py", [(
+        "    return (mau[ngon] % col) if mau and col else \"\"", "    return \"\"")]),
+    ("nhan ky luon tieng Viet", "app/response_blocks.py", [(
+        "\"options\": [{\"label\": nhan[ngon], \"value\": v} for v, nhan in _KY_LUA_CHON]",
+        "\"options\": [{\"label\": nhan[\"vi\"], \"value\": v} for v, nhan in _KY_LUA_CHON]")]),
+    ("notice khong dat chu vao text", "app/response_blocks.py", [(
+        "    if t == \"notice\":\n        return str(b.get(\"message\") or \"\").strip()",
+        "    if t == \"notice\":\n        return \"\"")]),
+]
+
+
+def chay_dot_bien():
+    goc = set(SAI_DS)
+    for ten, f, sua in DOT_BIEN:
+        d = tempfile.mkdtemp(prefix="b106t3_db_")
+        try:
+            dst = os.path.join(d, "Backend")
+            shutil.copytree(BACKEND, dst, ignore=shutil.ignore_patterns("__pycache__", ".env*", "docs", "*.pyc"))
+            ok = True
+            for a, b in sua:
+                p = os.path.join(dst, f)
+                s = open(p, encoding="utf-8").read()
+                if s.count(a) != 1:
+                    ok = False
+                    check("M %s: moc dung 1 lan (%s, gap %d)" % (ten, f, s.count(a)), False)
+                    break
+                open(p, "w", encoding="utf-8").write(s.replace(a, b))
+            if not ok:
+                continue
+            r = subprocess.run([sys.executable, os.path.join(dst, "tests", "test_b106_tester3.py")], cwd=dst,
+                               env=dict(os.environ, B106T3_CON="1"), capture_output=True, text=True, timeout=900)
+            moi = {ln[4:].split(" =>> ")[0] for ln in r.stdout.splitlines() if ln.startswith("SAI ")} - goc
+            check("M dot bien %r bi bat (%d ca SAI moi)" % (ten, len(moi)), bool(moi) or "Traceback" in r.stderr,
+                  r.stdout[-300:] + r.stderr[-300:])
+            print("   dot bien %r -> %d ca SAI moi%s" % (ten, len(moi), (": " + sorted(moi)[0]) if moi else ""))
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+if not LA_CON:
+    chay_dot_bien()
+
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+sys.exit(1 if fails else 0)

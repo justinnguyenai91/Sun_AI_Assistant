@@ -825,6 +825,9 @@ UNIT = [
     ("B106 tester S1T — mọi loại trả lời × vi/en/ko/ko-KR/en-US: chỉ đọc text đủ ý + đúng ngôn ngữ, FE vẽ đủ không hiện hai lần, text_ref có thật/ngay trước, không sửa đầu vào, gọi lại không đổi; value nút đọc lại qua _has_period/_first_factory_code thật; /history tin cũ; Message.content = 1bf3ef3; 10 đột biến", ["tests/test_b106_tester.py"], ""),
     # ~30 s, khong Groq/MES/DB: tester S1T vong 2 cham 317fe98 — /analyze + /history THAT (DB trong bo nho)
     ("B106 tester S1T vòng 2 — /analyze + /history thật × vi/en/ko: 5 điểm a3a1289, đường lỗi (build_blocks/che hỏng ± chat_text), bất biến ≥1 khối text có chữ trên mọi đường (cả LLM trả rỗng, tin lỗi cũ), preview không nhãn nội bộ, hợp đồng cột FE rộng; 13 đột biến", ["tests/test_b106_tester2.py"], ""),
+    # ~70 s (gom 10 dot bien, moi dot bien chep Backend vao mkdtemp), khong Groq/MES/DB: tester S1T vong 3 cham 3ce173c
+    # — /analyze + /history + preview THAT tren SQLite trong bo nho
+    ("B106 tester S1T vòng 3 — /analyze + /history + preview thật (SQLite bộ nhớ) × vi/en/ko: (a) LLM rỗng / 429 / chọn công cụ 429, MES không tới, hỏi lại có lựa chọn bằng chữ (nguyên tử, >8 cắt đúng M), ui_command chữ rỗng, bảng/biểu đồ thiếu chữ KHÔNG mất số liệu, 15 dạng tin cũ (b)(c), dang_xu_ly / che hỏng / build_blocks hỏng / time_defaulted; 10 đột biến", ["tests/test_b106_tester3.py"], ""),
     ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
     # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
