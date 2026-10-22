@@ -816,6 +816,8 @@ UNIT = [
     # ~35 s, khong Groq/MES/DB: gateway that + httpx.MockTransport; trang 2 404, cache, 429, 200 HTML, timeout, quyen, tra_kho, token trong URL
     ("B93b tester S1T — 404 trang 2, 5xx sau cache, 429, 200 không JSON (như 553c4d3), timeout/ConnectError, 401/601, tra_kho chọn lại, token trong URL; 5 đột biến", ["tests/test_b93b_tester.py"], ""),
     ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
+    # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
+    ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message", ["tests/test_b62b_s3_tester.py"], ""),
     ("B62d nhãn token ở 10 chỗ nuốt MesAuthError (401/601/TokenHong raise, 403 giữ), closure truy_vet/dem_serial, log nhãn chỗ phụ; 12 đột biến", ["tests/test_b62d_nhan_token.py"], ""),
     ("B62d tester S1T: 10 chỗ × 8 biến thể lỗi (401/601/featureCode/TokenHong/403/status chuỗi/None/500), /analyze truy_vet+dem_serial × token người dùng/dịch vụ × vi/en, đường thật sản lượng/OEE, chỗ phụ, không lộ token", ["tests/test_b62d_tester.py"], ""),
