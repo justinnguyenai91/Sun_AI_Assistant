@@ -29,7 +29,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from . import data_notes
+from . import data_notes, mes_token
 from .errors import MesAuthError, la_ma_cau_hinh
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
@@ -279,6 +279,13 @@ async def request(
     cacheable: bool = True,
 ) -> CachedResponse:
     method = method.upper()
+    # BAI 53: token MES chi di trong header Authorization. Body / tham so URL qua CUNG bo loc bi mat voi response
+    # (mes_token.scrub_secrets, B54s): ban sao bo khoa ten bi mat / "auth" la dict, che chuoi dang token. Plan mang
+    # auth.mes_token cua nguoi hoi -> khong bao gio vao body / URL du ben goi dung payload tu plan.
+    if json_body is not None:
+        json_body = mes_token.scrub_secrets(json_body)
+    if params:
+        params = mes_token.scrub_secrets(params)
     use_cache = cacheable and method == "GET"
     key = _cache_key(method, url, params, headers) if use_cache else ""
 
