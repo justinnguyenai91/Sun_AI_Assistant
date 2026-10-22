@@ -9,6 +9,7 @@ T5 bao cao hoi thoai dem proxy_chan rieng (score_chains, stdout, file .md).
 T6 dot bien (ban sao trong mkdtemp) — moi dot bien phai lam do it nhat mot ca.
 Khong goi Sun / Groq / MES. Chay: python tests/test_b104_tester.py (tu thu muc Backend).
 """
+import ast
 import contextlib
 import importlib.util
 import io
@@ -175,12 +176,43 @@ def bao(ten, ok):
 
 
 # T1.0 doi chieu dang payload voi nguon app.py (khong co dang nao ngoai danh sach tren)
+# HOA-e470fff: B93c (5fcc948c) them ma `mes_du_lieu_hong` (MES tra 200 nhung du lieu hong) o cung cau lenh tra
+# mes_http_error; tap ma "MES khong tra duoc du lieu" nay gio khai MOT cho (app/adapters/errors.py) va app.py tra bang
+# hang do. Yeu cau moi lam bang chung: BACKLOG B93c + B104 (diem khong tinh luot loi MES) — luot gap MES hong du lieu
+# cung la loi moi truong. T1.0 doc cac ma `error` app.py tra (chuoi tho HOAC hang errors.X) va doi chieu voi tap do.
+sys.path.insert(0, BACKEND)
+from app.adapters import errors as _ERR  # noqa: E402
+
+
+def _ma_error_app():
+    """Moi gia tri co dang mes_* cua khoa "error" trong app.py: chuoi tho + hang errors.X (resolve qua errors.py)."""
+    ma = set()
+    for n in ast.walk(ast.parse(APP_SRC)):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value == "error":
+                    for x in ast.walk(v):
+                        if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.startswith("mes_"):
+                            ma.add(x.value)
+                        elif (isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors"
+                              and str(getattr(_ERR, x.attr, "")).startswith("mes_")):
+                            ma.add(getattr(_ERR, x.attr))
+    return ma
+
+
+_MA_APP = _ma_error_app()
 bao("T1.0 app.py tra mes_http_error + mes_status khi co ma",
-    '"error": "mes_http_error", **({"mes_status": _ma} if _ma else {})' in APP_SRC)
-bao("T1.0 app.py tra mes_unreachable", '"error": "mes_unreachable"' in APP_SRC)
+    "errors.MES_HTTP_ERROR, **({\"mes_status\": _ma} if _ma else {})" in APP_SRC
+    and "mes_http_error" in _MA_APP)
+bao("T1.0 app.py tra mes_du_lieu_hong (B93c) cung cau lenh", "errors.MES_DU_LIEU_HONG if _hong else" in APP_SRC
+    and "mes_du_lieu_hong" in _MA_APP)
+bao("T1.0 app.py tra mes_unreachable", "mes_unreachable" in _MA_APP)
 bao("T1.0 app.py khong con dang error khac chua mes_",
-    set(re.findall(r'"error": "(mes_[a-z_]+)"', APP_SRC)) <= {"mes_http_error", "mes_unreachable", "mes_unauthorized",
-                                                                  "mes_missing_access_token"})
+    _MA_APP <= {"mes_http_error", "mes_unreachable", "mes_du_lieu_hong", "mes_unauthorized",
+                "mes_missing_access_token"})
+bao("T1.0 moi ma 'MES khong tra duoc du lieu' app.py tra deu nam trong MES_LOI cua bo cham (khong hut ma nao)",
+    {"mes_http_error", "mes_unreachable", "mes_du_lieu_hong"} <= _MA_APP and _ERR.MA_MES_KHONG_TRA_DU_LIEU
+    == {"mes_http_error", "mes_unreachable", "mes_du_lieu_hong"})
 
 ROOT = tempfile.mkdtemp(prefix="b104t_")
 try:

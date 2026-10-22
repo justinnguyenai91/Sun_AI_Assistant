@@ -31,6 +31,10 @@ from datetime import datetime
 import httpx
 import yaml
 
+# errors.py khong nhap gi (khong keo settings / app): nap duoc tu bo cham chay ngoai container
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
+from app.adapters import errors as ERR  # noqa: E402
+
 import expected as exp
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -617,8 +621,9 @@ def _missing_since(offset: int, path: str | None = None) -> list:
     return out
 
 
-# Ma `error` Sun tra khi MES khong tra duoc du lieu (app.py: _tra_loi_mes_http, nhanh TransportError)
-MES_LOI = frozenset({"mes_http_error", "mes_unreachable"})
+# Ma `error` Sun tra khi MES khong tra duoc du lieu: MOT tap, khai o app/adapters/errors.py (app.py tra bang cac hang
+# do; HOA-e470fff: truoc day tap nay khai lai o day va thieu mes_du_lieu_hong cua B93c)
+MES_LOI = ERR.MA_MES_KHONG_TRA_DU_LIEU
 # Ma proxy phat lai (mes_recorder.py) tra khi KHONG phuc vu duoc request: thieu ban ghi, chan, loi upstream luc ghi
 MA_PROXY_KHONG_PHUC_VU = 599
 

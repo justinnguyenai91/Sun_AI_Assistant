@@ -21,6 +21,8 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
+from app.ai import khung_tra_loi
+
 logger = logging.getLogger(__name__)
 
 RESPONSE_VERSION = 2
@@ -889,14 +891,9 @@ def co_khoi_text_co_chu(blocks: Any) -> bool:
                for b in (blocks or []))
 
 
-# Cau toi thieu SINH TU DU LIEU khi phan hoi co khoi du lieu ma khong co chu (tom tat / LLM tra rong). Khong noi
-# "da lam" voi ui_command (mo ta lenh theo locale do bao_dam_khoi_text lo), khong dung cho luot chat (luot chat khong
-# co khoi du lieu nao).
-_CAU_TOI_THIEU = {
-    "dong": {"vi": "Đã lấy %d dòng dữ liệu.", "en": "Fetched %d rows of data.", "ko": "데이터 %d행을 가져왔습니다."},
-    "khong_dong": {"vi": "Không có dòng dữ liệu nào cho câu hỏi này.", "en": "No data rows for this question.",
-                   "ko": "이 질문에 해당하는 데이터 행이 없습니다."},
-}
+# Cau toi thieu SINH TU DU LIEU khi phan hoi co khoi du lieu ma khong co chu (tom tat / LLM tra rong): cau do
+# khung_tra_loi.cau_toi_thieu dung (BAI 49: cau tra loi chi dung o khung_tra_loi). Khong noi "da lam" voi ui_command
+# (mo ta lenh theo locale do bao_dam_khoi_text lo), khong dung cho luot chat (luot chat khong co khoi du lieu nao).
 # Khoi mang noi dung cua mot luot du lieu (bang, bieu do, the so, nut tai, nguon, mo tren MES, goi y). Khoi link chi
 # co o luot du lieu (decision.mode khong la chat / ui) -> khong co bang = khong co dong nao.
 _KHOI_DU_LIEU = ("table", "chart", "kpi", "heatmap", "gantt", "timeline", "file", "source", "link", "suggestions")
@@ -913,7 +910,7 @@ def _cau_toi_thieu(blocks: List[Dict[str, Any]], ngon: str) -> str:
     if not any(_co_du_lieu(b) for b in blocks):
         return ""
     n = sum(len(b.get("rows") or []) for b in blocks if b.get("type") == "table")
-    return (_CAU_TOI_THIEU["dong"][ngon] % n) if n else _CAU_TOI_THIEU["khong_dong"][ngon]
+    return khung_tra_loi.cau_toi_thieu(n, ngon)
 
 
 def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: str = "vi") -> List[Dict[str, Any]]:
@@ -923,7 +920,7 @@ def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: st
       1. Khoi text rong bo di (khong mang gi); notice co `code` ma thieu `message` -> message theo ma + ngon ngu
          (giu ma goc).
       2. bao_dam_khoi_text (chu cua khoi mang chu / mo ta ui_command / chat_text).
-      3. Van khong co chu ma con khoi du lieu -> MOT cau toi thieu sinh tu du lieu dung dau ("Đã lấy N dòng dữ liệu.").
+      3. Van khong co chu ma con khoi du lieu -> MOT cau toi thieu sinh tu du lieu (khung_tra_loi.cau_toi_thieu) dung dau.
       4. CHI khi khong con khoi nao co noi dung -> notice internal_error + khoi text, cau theo ngon ngu nguoi hoi."""
     ngon = _ngon(locale)
     vao: List[Dict[str, Any]] = []
