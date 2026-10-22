@@ -265,9 +265,10 @@ MUTANTS = (
     ("_order_desc so bang 'asc'",
      "return not str(ob.get(\"direction\") or \"desc\").strip(_EDGE).lower().startswith(\"asc\")",
      "return str(ob.get(\"direction\") or \"desc\").strip(_EDGE).lower() != \"asc\"", (case_direction,)),
+    # BAI56 (cau nguoi dung chi o khung_tra_loi): ghi chu di qua data_notes.ghi_cau(ma, ...) thay vi mark_note(vi, en)
     ("bo ghi chu thang dien",
-     "data_notes.mark_note(_vi_thieu, _en_thieu)",
-     "(lambda *a: None)(_vi_thieu, _en_thieu)", (case_note,)),
+     "data_notes.ghi_cau(\"pl_thang_trong_pad\", ds=_ds)",
+     "(lambda *a, **k: None)(\"pl_thang_trong_pad\", ds=_ds)", (case_note,)),
     ("adapter bo sap/cat",
      "            rows = _sap_roi_cat(rows, execution_plan.get(\"order_by\"), execution_plan.get(\"limit\"))\n",
      "            pass\n", (case_oee, case_adapters)),

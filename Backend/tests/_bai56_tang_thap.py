@@ -537,7 +537,32 @@ def p_tra_kho():
             os.environ["TRA_KHO_CHAT"] = luu[5]
 
 
-MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau, "tra_kho": p_tra_kho}
+# ------------------------------------------------------------------ scope_filters (ghi chu bo loc khong ap duoc)
+def p_scope():
+    from app.adapters import data_notes as dn
+    from app.planner import scope_filters as sf
+    rows_khong = [{"a": 1}, {"a": 2}]
+    rows_co = [{"lineCode": "L1", "materialCode": "M1", "a": 1}, {"lineCode": "L2", "materialCode": "M2", "a": 2}]
+    ca = {
+        "khong_cot_line": (rows_khong, {"factoryCode": "TMS", "lineCodes": ["L1", "L2"], "materialCode": "m1"}),
+        "khong_cot_nm": (rows_khong, {"factoryCode": "TMS", "equipmentCode": "e1"}),
+        "khong_cot_bang": (rows_khong, {"processCode": "p1"}),
+        "khong_cot_partner": (rows_khong, {"partnerCode": "n1", "modelCode": "x"}),
+        "khong_dong": (rows_co, {"materialCode": "zz"}),
+        "khong_dong_model": ([{"modelCode": "A"}], {"modelCode": "zz"}),
+    }
+    for ten, (rows, flt) in ca.items():
+        def run(rows=rows, flt=flt):
+            dn.begin()
+            try:
+                sf.apply_scope_filters(list(rows), dict(flt))
+            except Exception as e:  # noqa: BLE001
+                return "EXC:" + type(e).__name__
+            return {nh: dn.warnings(_v, False, lang=loc) for nh, _v, loc in NGON}
+        ghi("sf_%s" % ten, run)
+
+
+MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau, "tra_kho": p_tra_kho, "scope": p_scope}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

@@ -3968,9 +3968,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 finally:
                     _ts_tk.bo_an_tra_kho(_tok_tk)
                 from app.adapters import data_notes as _dn_tk
-                _dn_tk.mark_note("Kỳ hỏi chưa đóng sổ trong kho nên số lấy trực tiếp từ MES (không lấy từ kho).",
-                                 "The period is not closed in the warehouse, so figures come straight from the MES "
-                                 "(not from the warehouse).")
+                _dn_tk.ghi_cau("tk_ky_mo_ghi")
                 return _kq_tk
 
         _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()
