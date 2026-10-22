@@ -452,7 +452,9 @@ for n in ast.walk(ast.parse(src)):
                     if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors":
                         ma_app.add(getattr(ERR, x.attr))
 khong_thuoc = ma_app - ERR.MA_MES_KHONG_TRA_DU_LIEU
-check("T6 ma mes_* app.py tra ngoai tap chung chi la ma TOKEN / CAU HINH", khong_thuoc <= {"mes_unauthorized", "mes_missing_access_token"}, khong_thuoc)
+check("T6 ma mes_* app.py tra ngoai tap chung chi la ma TOKEN / CAU HINH", khong_thuoc <= {"mes_unauthorized", "mes_missing_access_token", ERR.NO_PERMISSION}, khong_thuoc)
+# BAI 56: app.py dung hang errors.NO_PERMISSION (truoc la chuoi "no_permission" khong co tien to mes_ nen khong lot vao quet) —
+# de bai: "CAU_THEO_MA / cau loi khoa bang cac hang errors.*" -> ma khong quyen cung la hang, van chi la ma quyen/token
 
 # ---- T7 cham eval khong con danh sach ma lieu viet tay: moi dau hieu "mes_*" trong run_eval.py chi o chu thich / docstring
 sr = open(os.path.join(HERE, "eval", "run_eval.py"), encoding="utf-8").read()
