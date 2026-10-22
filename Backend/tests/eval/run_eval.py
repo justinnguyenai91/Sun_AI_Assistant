@@ -897,6 +897,15 @@ def rescore(path: str, cases: list, chains: list) -> int:
     return 0
 
 
+def dong_moi_truong(sc: dict) -> str:
+    """B104: MOT cho dung dong dem luot loi moi truong (thieu ban ghi / proxy chan / 429) tu score_chains, dung chung
+    cho stdout va file .md (JSON luu nguyen `sc`) -> ba noi doc cung mot nguon, khong le nhau khi them loai co."""
+    return ("luot thieu ban ghi (missing.log / mes_status 599): %d (chan: sai + thieu %d · phu: van dat %d · "
+            "chua cham %d) · luot proxy chan request: %d · luot loi 429: %d"
+            % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
+               sc.get("proxy_chan", 0), sc["rate_limited"]))
+
+
 def _report(stamp: str, base_url: str, results: list, chain_results: list) -> float:
     # B53a5: DIEM (va --min-score) tinh tren mau da tru luot chua cham; khong con luot da cham -> 0, khong chia 0
     scored = [r for r in results if not is_unscored(r)]
@@ -918,10 +927,7 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
               % (sc["turns_passed"], sc["turns_total"], sc["turn_score"], sc["later_passed"], sc["later_total"],
                  sc["later_score"], sc["chains_passed"], sc["chains_total"], sc["chain_score"],
                  sc["unscored"], sc["chains_unscored"]))
-        print("  luot thieu ban ghi (missing.log / mes_status 599): %d (chan: sai + thieu %d · phu: van dat %d · "
-              "chua cham %d) · luot proxy chan request: %d · luot loi 429: %d"
-              % (sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
-                 sc.get("proxy_chan", 0), sc["rate_limited"]))
+        print("  " + dong_moi_truong(sc))
 
     rep = {"time": stamp, "base_url": base_url, "score": score, "passed": passed,
            "total": len(scored), "unscored": unscored, "tokens": tok, "results": results}
@@ -934,13 +940,12 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
              "**Diem: %.1f%%** (%d/%d) · chua cham %d · token %d" % (score, passed, len(scored), unscored, tok), ""]
     if sc:
         lines += ["**Hoi thoai:** luot %.1f%% (%d/%d) · luot 2-4 %.1f%% (%d/%d) · chuoi %.1f%% (%d/%d) · "
-                  "chua cham %d luot, %d chuoi · thieu ban ghi %d (chan %d · phu %d · chua cham %d) · 429 %d"
+                  "chua cham %d luot, %d chuoi · %s"
                   % (sc["turn_score"], sc["turns_passed"], sc["turns_total"],
                      sc["later_score"], sc["later_passed"], sc["later_total"],
                      sc["chain_score"], sc["chains_passed"], sc["chains_total"],
                      sc["unscored"], sc["chains_unscored"],
-                     sc["missing"], sc["missing_blocking"], sc["missing_minor"], sc["missing_unscored"],
-                     sc["rate_limited"]), "",
+                     dong_moi_truong(sc)), "",
                   "| Chuoi | Chu de | Ket qua |", "|---|---|---|"]
         for c in chain_results:
             n_un = sum(1 for t in c["turns"] if is_unscored(t))
