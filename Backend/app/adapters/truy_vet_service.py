@@ -36,22 +36,7 @@ DO_CHAC_VI = {k: ktl.cau("tv_dc_" + k, "vi") for k in ("thang", "qua_po", "theo_
 DO_CHAC_EN = {k: ktl.cau("tv_dc_" + k, "en") for k in ("thang", "qua_po", "theo_vat_tu")}
 
 
-class _CauLoi(Exception):
-    """Loi mang cau nguoi dung: cau lay tu khung_tra_loi theo MA (tu_ma) — hoac cap (vi, en[, ko]) viet san (test).
-    cau(locale) chon dung ngon ngu qua MOT ham ktl; cau ko chua co (cap viet san) lui ve en nhu cu."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = "", ko: Optional[str] = None):
-        self.vi, self.en, self.ko, self.ly_do = vi, en, ko, ly_do
-        super().__init__(ly_do or vi)
-
-    @classmethod
-    def tu_ma(cls, ma: str, ly_do: str = "", **tham_so: Any) -> "_CauLoi":
-        return cls(ktl.cau(ma, "vi", **tham_so), ktl.cau(ma, "en", **tham_so), ly_do, ktl.cau(ma, "ko", **tham_so))
-
-    def cau(self, locale: Any) -> str:
-        if ktl.ngon_ngu(locale) == 2 and self.ko:
-            return self.ko
-        return ktl.chon_cap(self.vi, self.en, locale)
+_CauLoi = ktl.CauLoi
 
 
 class TruyVetVeDuongCu(_CauLoi):

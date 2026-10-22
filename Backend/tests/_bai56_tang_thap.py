@@ -359,7 +359,109 @@ def p_cap():
             ghi("cap_%s_%s" % (c, k), lambda t=t, loc=loc: A._capability_answer(t, loc))
 
 
-MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top}
+# ------------------------------------------------------------------ hoi_sau_service
+def p_hoi_sau():
+    import asyncio
+    from datetime import date
+    from app.adapters import hoi_sau_service as hs, dw_reader, data_notes as dn
+    from app.adapters.supply_service import get_supply_service
+    svc = get_supply_service()
+    ngh = [{"loai": "symptom", "ma": "S1", "chenh_lech": 1.5, "ty_le_ky": 0.2, "ty_le_nen": 0.1, "he_so": 2.0, "so_ky": 5,
+            "so_nen": 3, "du_mau": True, "bang_chung": {"walk": [{"toi_tu_nut_dau": True, "canh": [1, 2]}]}},
+           {"loai": "part_material", "ma": None, "bang_chung": {"walk": []}}, {"loai": "equipment", "ma": "E1"},
+           {"loai": "work_station", "ma": "W1"}, {"loai": "la", "ma": "X"}]
+    lich = {"ky": {"so_ngay": 7, "ngay_co_lich": 5, "ngay_khong_lich": ["a"], "cac_ca": ["1", "2"]}, "nen": {}}
+    for nh, is_vi, loc in NGON:
+        arg = is_vi if loc in ("vi", "en") else loc
+        for cs in ("loi", "dung"):
+            out = {"chi_so": cs, "line_code": "L1", "model_code": "M1", "nghi_pham": ngh, "nghi_pham_linh_kien": ngh[:2],
+                   "lich_nhan_luc": lich, "ky": [date(2026, 9, 1), date(2026, 9, 7)], "nen": [date(2026, 8, 4), date(2026, 8, 31)]}
+            ghi("hs_phang_%s_%s" % (cs, nh), lambda out=out, arg=arg: hs.phang_hoa(out, arg))
+
+    def plan(loc="vi", **flt):
+        f = {"factoryCode": "TMS", "chiSo": "loi", "lineCode": "L1", "from": "2026-09-01", "to": "2026-09-07"}
+        f.update(flt)
+        f = {k: v for k, v in f.items() if v is not None}
+        return {"filters": f, "locale": loc, "auth": {"mes_token": "tok"}, "raw_query": "vi sao loi"}
+
+    def ket(e):
+        return {nh: _chon(e, loc) for nh, _v, loc in NGON} | {"ly_do": e.ly_do}
+    ghi_dw = dw_reader.enabled
+    tok_ok = type(svc)._token_ok
+    dwc = type(svc)._dw_checked
+    snap_f = dw_reader.snapshot_date
+    hoi_f = dw_reader.hoi_sau
+    try:
+        kich = {}
+        kich["thieu_nm"] = (plan(factoryCode=None), {})
+        kich["tham_so"] = (plan(lineCode="!!"), {})
+        kich["qua_dai"] = (plan(**{"from": "2026-01-01"}), {})
+        kich["kho_tat"] = (plan(), {"enabled": False})
+        kich["routing_test"] = (plan(factoryCode="TESTX"), {"enabled": True})
+        kich["khong_token"] = ({**plan(), "auth": {}}, {"enabled": True})
+        kich["token_tu_choi"] = (plan(), {"enabled": True, "ok": False})
+        kich["token_none"] = (plan(), {"enabled": True, "ok": None})
+        kich["kho_loi"] = (plan(), {"enabled": True, "ok": True, "dw": "none"})
+        kich["khong_ro_ban_sao"] = (plan(), {"enabled": True, "ok": True, "dw": "ok", "snap": None})
+        kich["sau_ban_sao"] = (plan(), {"enabled": True, "ok": True, "dw": "ok", "snap": date(2026, 8, 30)})
+        kich["line_0"] = (plan(), {"enabled": True, "ok": True, "dw": "ok", "snap": date(2026, 9, 20), "hoi": "l0"})
+        kich["line_nhieu"] = (plan(), {"enabled": True, "ok": True, "dw": "ok", "snap": date(2026, 9, 20), "hoi": "ln"})
+        for loai in ("loi", "dung"):
+            for snap in (date(2026, 9, 20), date(2026, 9, 5)):
+                for md in (None, "M1"):
+                    for rong in (False, True):
+                        kich["ok_%s_%s_%s_%s" % (loai, snap.day, md, rong)] = (
+                            plan(chiSo=loai, modelCode=md), {"enabled": True, "ok": True, "dw": "ok", "snap": snap,
+                                                             "hoi": "ok", "rong": rong, "loai": loai})
+        for ten, (pl, c) in kich.items():
+            def run(pl=pl, c=c):
+                dw_reader.enabled = lambda: c.get("enabled", False)
+
+                async def tok(self, f, t, m):
+                    return c.get("ok", True)
+
+                async def snap(code):
+                    return c.get("snap")
+
+                async def hoi(code, cs, line, model, d0, d1):
+                    if c.get("hoi") == "l0":
+                        raise dw_reader.DwLineKhongRo(code, line, [])
+                    if c.get("hoi") == "ln":
+                        raise dw_reader.DwLineKhongRo(code, line, [3, 4])
+                    return {"chi_so": cs, "line_code": line, "model_code": model,
+                            "nghi_pham": [] if c.get("rong") else ngh[:1], "nghi_pham_linh_kien": [],
+                            "lich_nhan_luc": lich, "ky": [d0, d1], "nen": [d0, d1],
+                            "ghi_chu": ["khoa line", "ghi chu them"]}
+
+                async def dwchk(self, plan_, routing, thang, read, period):
+                    if c.get("dw") == "none":
+                        return None
+                    code = "DW1"
+                    rng = await period(code, thang)
+                    return code, rng, await read(code, thang)
+                type(svc)._token_ok = tok
+                type(svc)._dw_checked = dwchk
+                dw_reader.snapshot_date = snap
+                dw_reader.hoi_sau = hoi
+                dn.begin()
+                try:
+                    rows = asyncio.run(hs.chay(pl))
+                except Exception as e:  # noqa: BLE001
+                    if not hasattr(e, "ly_do"):
+                        return "EXC:" + type(e).__name__
+                    return ket(e)
+                KQ["hs_ghichu_%s" % ten] = {nh: dn.warnings(_v, False, lang=loc) for nh, _v, loc in NGON}
+                return {"rows": rows}
+            ghi("hs_chay_%s" % ten, run)
+    finally:
+        dw_reader.enabled = ghi_dw
+        type(svc)._token_ok = tok_ok
+        type(svc)._dw_checked = dwc
+        dw_reader.snapshot_date = snap_f
+        dw_reader.hoi_sau = hoi_f
+
+
+MODULES = {"cap": p_cap, "ca_nhan": p_ca_nhan, "insights": p_insights, "nhieu_line": p_nhieu_line, "data_notes": p_data_notes, "truy_vet": p_truy_vet, "chi_ra_top": p_chi_ra_top, "hoi_sau": p_hoi_sau}
 
 for ten, f in MODULES.items():
     if CHON is None or ten in CHON:

@@ -1120,6 +1120,81 @@ _CAU: Dict[str, tuple] = {
                  "grouped by line, model, shift or machine where the data has that dimension.",
                  "각 항목은 공장(TMS, DJVN, FAC01_CLOUD, DJVN1_CLOUD)별, 일 / 주 / 월 / 기간별로 조회할 수 있으며, "
                  "데이터에 해당 차원이 있으면 line, 모델, 교대, 설비별로 묶어 볼 수 있습니다."),
+    # --- BAI56 vong 2: hoi_sau_service + tra_kho_service (loi mang cau, nhan bang, ghi chu) ---
+    "hs_loai_symptom": ("Lỗi sản phẩm", "Product defect", "제품 불량"),
+    "hs_loai_part_material": ("Linh kiện", "Part / material", "부품 / 자재"),
+    "hs_loai_equipment": ("Máy", "Machine", "설비"),
+    "hs_loai_work_station": ("Trạm", "Work station", "작업장"),
+    "hs_dv_symptom": ("sp lỗi / sp", "defective pcs / pcs", "불량품 / 생산품"),
+    "hs_dv_part_material": ("lượng vật tư (m/kg/cái) / sp", "material qty (m/kg/pcs) / pcs", "자재량 (m/kg/개) / 생산품"),
+    "hs_dv_equipment": ("phút dừng / phút KH", "stop min / planned min", "정지 시간(분) / 계획 시간(분)"),
+    "hs_dv_work_station": ("phút dừng / phút KH", "stop min / planned min", "정지 시간(분) / 계획 시간(분)"),
+    "hs_khong_ma": ("(không ghi mã)", "(no code)", "(코드 없음)"),
+    "hs_ky_xet": ("Kỳ xét", "Period", "검토 기간"),
+    "hs_nen28": ("Nền 28 ngày", "28-day baseline", "28일 기준"),
+    "hs_thieu_nm": ("Chưa rõ nhà máy nên chưa phân tích nguyên nhân trên kho.",
+                    "The factory is unknown, so the root-cause analysis was not run.",
+                    "공장을 알 수 없어 창고에서 원인 분석을 하지 않았습니다."),
+    "hs_tham_so": ("Câu hỏi nguyên nhân thiếu chỉ số, line hoặc kỳ hợp lệ nên chưa phân tích trên kho.",
+                   "The root-cause question lacks a valid metric, line or period.",
+                   "원인 질문에 유효한 지표, line 또는 기간이 없어 창고에서 분석하지 않았습니다."),
+    "hs_ky_qua_dai": ("Kỳ hỏi %(d0)s–%(d1)s dài %(n)d ngày, quá dài để phân tích nguyên nhân (tối đa %(max)d ngày). "
+                      "Bạn hỏi kỳ ngắn hơn nhé.",
+                      "The period %(d0)s–%(d1)s is %(n)d days, too long for root-cause analysis (maximum %(max)d days). "
+                      "Please ask for a shorter period.",
+                      "조회 기간 %(d0)s–%(d1)s은(는) %(n)d일로 원인 분석에는 너무 깁니다 (최대 %(max)d일). 더 짧은 기간으로 질문해 주세요."),
+    "hs_kho_tat": ("Phân tích nguyên nhân cần kho dữ liệu, kho đang tắt.",
+                   "Root-cause analysis needs the data warehouse, which is turned off.",
+                   "원인 분석에는 데이터 웨어하우스가 필요하지만 현재 꺼져 있습니다."),
+    "hs_routing_test": ("Phân tích nguyên nhân chỉ chạy trên kho bản sao MES production (TMS / DJVN), không chạy cho %(nm)s.",
+                        "Root-cause analysis only runs on the MES production copy (TMS / DJVN), not %(nm)s.",
+                        "원인 분석은 MES production 사본(TMS / DJVN)에서만 실행되며 %(nm)s에서는 실행되지 않습니다."),
+    "hs_khong_token": ("Phân tích nguyên nhân cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
+                       "Root-cause analysis needs the asker's MES token to confirm access.",
+                       "원인 분석에는 데이터 열람 권한을 확인하기 위해 질문자의 MES 토큰이 필요합니다."),
+    "hs_token_tu_choi": ("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để phân tích nguyên nhân.",
+                         "The MES did not confirm this token's access, so the warehouse was not read.",
+                         "MES가 이 토큰의 열람 권한을 확인하지 않아 원인 분석을 위해 창고를 읽지 않았습니다."),
+    "hs_kho_loi": ("Không đọc được kho dữ liệu lúc này nên chưa phân tích được nguyên nhân.",
+                   "The data warehouse could not be read right now, so no root-cause analysis.",
+                   "지금은 데이터 웨어하우스를 읽을 수 없어 원인 분석을 하지 못했습니다."),
+    "hs_khong_ro_ban_sao": ("Không xác định được ngày bản sao kho %(code)s nên chưa cắt được kỳ hỏi.",
+                            "The warehouse copy date of %(code)s is unknown, so the period cannot be checked.",
+                            "창고 %(code)s의 사본 날짜를 알 수 없어 조회 기간을 확인할 수 없습니다."),
+    "hs_sau_ban_sao": ("Kỳ hỏi %(d0)s–%(d1)s nằm sau ngày bản sao kho %(code)s (%(nm)s, chụp ngày %(snap)s): kho chỉ có số tới hết "
+                       "%(han)s. Bạn hỏi kỳ kết thúc trước hoặc bằng %(han)s nhé.",
+                       "The period %(d0)s–%(d1)s is after the warehouse copy date of %(code)s (%(nm)s, taken %(snap)s): data only "
+                       "runs through %(han)s. Please ask for a period ending on or before %(han)s.",
+                       "조회 기간 %(d0)s–%(d1)s은(는) 창고 %(code)s의 사본 날짜(%(nm)s, %(snap)s 촬영) 이후입니다. 창고에는 %(han)s까지의 "
+                       "수치만 있습니다. %(han)s 이전 또는 같은 날에 끝나는 기간으로 질문해 주세요."),
+    "hs_line_0_nut": ("Không tìm thấy line %(line)s (đang dùng) trong đồ thị kho %(code)s — kiểm tra lại mã line.",
+                      "Line %(line)s (active) was not found in the %(code)s warehouse graph — please check the line code.",
+                      "창고 %(code)s의 그래프에서 line %(line)s(사용 중)을(를) 찾지 못했습니다 — line 코드를 확인해 주세요."),
+    "hs_line_nhieu_nut": ("Line %(line)s ứng với %(n)d nút line đang dùng trong kho %(code)s: %(ids)s — chưa chọn được nút nào, "
+                          "không đoán. Báo quản trị Sun kiểm tra mã trùng.",
+                          "Line %(line)s matches %(n)d active line nodes in the %(code)s warehouse: %(ids)s — not guessing. Please "
+                          "ask the Sun administrator to check the duplicate code.",
+                          "line %(line)s이(가) 창고 %(code)s에서 사용 중인 line 노드 %(n)d개와 일치합니다: %(ids)s — 추측하지 않고 "
+                          "선택하지 않았습니다. Sun 관리자에게 중복 코드 확인을 요청해 주세요."),
+    "hs_nguon": ("Nguồn: kho bản sao %(snap)s (%(code)s), có thể lệch MES nếu dữ liệu được sửa sau ngày đó. Kỳ xét %(d0)s–%(d1)s so "
+                 "với nền 28 ngày liền trước.",
+                 "Source: warehouse copy of %(snap)s (%(code)s); may differ from the MES if data was edited after that date. Period "
+                 "%(d0)s–%(d1)s vs the preceding 28-day baseline.",
+                 "출처: %(snap)s 창고 사본(%(code)s). 그 날짜 이후 데이터가 수정되면 MES와 다를 수 있습니다. 검토 기간 %(d0)s–%(d1)s을 "
+                 "직전 28일 기준과 비교했습니다."),
+    "hs_cat_ky": ("Kỳ hỏi tới %(d1)s vượt ngày bản sao kho %(snap)s → chỉ tính tới %(that)s (ngày bản sao − 1).",
+                  "The period runs to %(d1)s, past the warehouse copy date %(snap)s → computed only through %(that)s (copy date − 1).",
+                  "조회 기간이 %(d1)s까지로 창고 사본 날짜 %(snap)s을(를) 넘어 %(that)s(사본 날짜 − 1)까지만 계산했습니다."),
+    "hs_hai_bang": ("Lỗi sản phẩm (số sp lỗi) và linh kiện (lượng vật tư m/kg/cái) khác đơn vị → hai bảng xếp hạng riêng, không cộng chung.",
+                    "Product defects (defective pcs) and parts (material qty m/kg/pcs) use different units → two separate "
+                    "rankings, never added together.",
+                    "제품 불량(불량품 수)과 부품(자재량 m/kg/개)은 단위가 달라 두 개의 순위표로 나누며 합산하지 않습니다."),
+    "hs_khong_nghi_pham": ("Không có nghi phạm %(ten)s nào trong kỳ (kho không có dòng %(ten)s cho line %(line)s).",
+                           "No %(ten)s suspects in the period (no %(ten)s rows in the warehouse for line %(line)s).",
+                           "해당 기간에 %(ten)s 용의 항목이 없습니다 (창고에 line %(line)s의 %(ten)s 행이 없음)."),
+    "hs_ten_loi": ("lỗi sản phẩm", "product defect", "제품 불량"),
+    "hs_ten_dung": ("dừng máy", "downtime", "설비 정지"),
+    "hs_ten_linh_kien": ("linh kiện", "part", "부품"),
 }
 
 
@@ -1344,3 +1419,21 @@ CO_DINH_KHONG_BANG = {
           "more specifically.",
     "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 좀 더 구체적으로 다시 질문해 주세요.",
 }
+
+
+class CauLoi(Exception):
+    """Loi mang cau nguoi dung: cau lay tu catalog theo MA (tu_ma) — hoac cap (vi, en[, ko]) viet san (test).
+    cau(locale) chon dung ngon ngu qua MOT ham; cau ko chua co (cap viet san) lui ve en nhu cu."""
+
+    def __init__(self, vi: str, en: str, ly_do: str = "", ko: Optional[str] = None):
+        self.vi, self.en, self.ko, self.ly_do = vi, en, ko, ly_do
+        super().__init__(ly_do or vi)
+
+    @classmethod
+    def tu_ma(cls, ma: str, ly_do: str = "", **tham_so: Any) -> "CauLoi":
+        return cls(cau(ma, "vi", **tham_so), cau(ma, "en", **tham_so), ly_do, cau(ma, "ko", **tham_so))
+
+    def cau(self, locale: Any) -> str:
+        if ngon_ngu(locale) == 2 and self.ko:
+            return self.ko
+        return chon_cap(self.vi, self.en, locale)

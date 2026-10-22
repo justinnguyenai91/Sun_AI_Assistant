@@ -66,7 +66,6 @@ NGOAI_LE = {
     ("app/ai/nhan_dinh.py", "_dong_ky_mo"): (5, "ban nhan dinh dua vao prompt LLM"),
     ("app/ai/nhan_dinh.py", "_nhan_nguong"): (2, "manh nhan dinh vi/en dua vao prompt LLM"),
     ("app/ai/nhan_dinh.py", "_van_ban"): (16, "ban nhan dinh dua vao prompt LLM (khung_tra_loi.dong_nhan_dinh la ban hien thi)"),
-    ("app/adapters/hoi_sau_service.py", "_dong_nghi_pham"): (1, _THAP),
     ("app/adapters/tra_kho_llm.py", "_kiem_bang_luat"): (1, _PROMPT),
     ("app/ai/moc_noi_tai.py", "_dong_lich_su"): (3, "van ban MOC NOI TAI chi dua vao prompt LLM (nhan_dinh._van_ban_moc_dong); khong hien cho nguoi dung"),
     ("app/ai/moc_noi_tai.py", "_van_ban_moc"): (13, "van ban MOC NOI TAI chi dua vao prompt LLM (nhan_dinh._van_ban_moc_dong); khong hien cho nguoi dung"),

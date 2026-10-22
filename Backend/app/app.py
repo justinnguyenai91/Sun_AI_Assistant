@@ -4001,13 +4001,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
             # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
             logger.info("[HoiSau] ve duong cu: %s", e.ly_do)
-            return await _tra_loi_bang_cu(ktl.chon_cap(e.vi, e.en, locale))
+            return await _tra_loi_bang_cu(e.cau(locale))
         except HoiSauTraLoi as e:
             # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
             logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
-            msg = ktl.chon_cap(e.vi, e.en, locale)
+            msg = e.cau(locale)
             # B65-2: cau co dinh do ma dung tu kho (ngay ban sao, so dong...) -> so trong do co nguon
-            kiem_so.ghi_nguon(van_ban=[e.vi, e.en])
+            kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "intent": {"intent": "chat", "source": "hoi_sau"}}

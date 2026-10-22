@@ -21,6 +21,8 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Any, Dict, List, Optional
 
+from app.ai import khung_tra_loi as ktl
+
 from . import data_notes
 from .errors import MesAuthError, la_loi_token
 
@@ -30,33 +32,17 @@ LINE_DAI_TOI_DA = 40
 _NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-class HoiSauVeDuongCu(Exception):
-    """Khong doc kho duoc -> app.py tra loi theo duong about_result cu, them ghi chu (vi, en)."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
+class HoiSauVeDuongCu(ktl.CauLoi):
+    """Khong doc kho duoc -> app.py tra loi theo duong about_result cu, them ghi chu (vi, en, ko)."""
 
 
-class HoiSauTraLoi(Exception):
+class HoiSauTraLoi(ktl.CauLoi):
     """Cau tra loi co dinh khong qua LLM (tu choi ky sau ban sao, line khong ro): app.py in nguyen van."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
 
 
 # ----------------------------------------------------------------------------- nhan
-LOAI_VI = {"symptom": "Lỗi sản phẩm", "part_material": "Linh kiện", "equipment": "Máy",
-           "work_station": "Trạm"}
-LOAI_EN = {"symptom": "Product defect", "part_material": "Part / material", "equipment": "Machine",
-           "work_station": "Work station"}
-# Don vi cua tu so / ty le: loi linh kien la LUONG VAT TU (met / kg / cai tuy vat tu) chia san luong, khac han "so sp
-# loi" -> hai bang, khong cong / xep chung (B11b1)
-DON_VI = {"symptom": ("sp lỗi / sp", "defective pcs / pcs"),
-          "part_material": ("lượng vật tư (m/kg/cái) / sp", "material qty (m/kg/pcs) / pcs"),
-          "equipment": ("phút dừng / phút KH", "stop min / planned min"),
-          "work_station": ("phút dừng / phút KH", "stop min / planned min")}
+# Nhan loai nghi pham + don vi: cau nam trong khung_tra_loi (hs_loai_*, hs_dv_*)
+_LOAI = ("symptom", "part_material", "equipment", "work_station")
 SECTION_LOI_SP, SECTION_LINH_KIEN, SECTION_DUNG, SECTION_LICH = (
     "nghi_pham_loi", "nghi_pham_linh_kien", "nghi_pham_dung", "lich_nhan_luc")
 
@@ -96,8 +82,18 @@ def _ngay(v: Any) -> Optional[date]:
         return None
 
 
-def _vi(plan: Dict[str, Any]) -> bool:
-    return not str(plan.get("locale") or "vi").lower().startswith(("en", "ko"))
+def _vi(plan: Dict[str, Any]) -> str:
+    """Locale cua cau hoi (chuoi); ngon ngu do MOT ham ktl.ngon_ngu quyet dinh."""
+    return str(plan.get("locale") or "vi")
+
+
+def _ghi(ma: str, **kw: Any) -> None:
+    """Ghi chu ba ngon ngu tu catalog; gia tri tham so la ham(lg) thi tinh theo tung ngon ngu."""
+    def tp(lg: str) -> Dict[str, Any]:
+        return {k: (v(lg) if callable(v) else v) for k, v in kw.items()}
+
+    data_notes.mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")),
+                         ktl.cau(ma, "ko", **tp("ko")))
 
 
 # ----------------------------------------------------------------------------- ky (H7=a)
@@ -124,16 +120,16 @@ def _dong_nghi_pham(ds: List[dict], section: str, chi_so: str, line: str, model:
             r["modelCode"] = model
         r.update({
             "rank": i + 1,
-            "suspect_type": (LOAI_VI if vi else LOAI_EN).get(loai, loai),
+            "suspect_type": ktl.cau("hs_loai_" + loai, vi) if loai in _LOAI else loai,
             # Ma NULL = dong fact khong ghi ma (khong phai ma rong that) -> noi ro thay vi o trong
-            "code": x.get("ma") if x.get("ma") is not None else ("(không ghi mã)" if vi else "(no code)"),
+            "code": x.get("ma") if x.get("ma") is not None else ktl.cau("hs_khong_ma", vi),
             "score": _f(x.get("chenh_lech")),
             "period_rate": _f(x.get("ty_le_ky")),
             "baseline_rate": _f(x.get("ty_le_nen")),
             "ratio": _f(x.get("he_so")),
             "period_qty": _f(x.get("so_ky")),
             "baseline_qty": _f(x.get("so_nen")),
-            "unit": DON_VI.get(loai, ("", ""))[0 if vi else 1],
+            "unit": ktl.cau("hs_dv_" + loai, vi) if loai in _LOAI else "",
             "enough_sample": bool(x.get("du_mau")),
             # Khong co nut graph -> None (khong biet), khong phai False (khong noi)
             "reached_from_line": (any(t is True for t in toi) if toi else None),
@@ -145,8 +141,7 @@ def _dong_nghi_pham(ds: List[dict], section: str, chi_so: str, line: str, model:
 
 def _dong_lich(lich: Dict[str, Any], ky: List[date], nen: List[date], line: str, vi: bool) -> List[Dict[str, Any]]:
     out = []
-    for nhan, k, (a, b) in (("Kỳ xét" if vi else "Period", "ky", ky), ("Nền 28 ngày" if vi else "28-day baseline",
-                                                                       "nen", nen)):
+    for nhan, k, (a, b) in ((ktl.cau("hs_ky_xet", vi), "ky", ky), (ktl.cau("hs_nen28", vi), "nen", nen)):
         t = lich.get(k) or {}
         out.append({
             "section": SECTION_LICH, "lineCode": line,
@@ -195,8 +190,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     routing = f.get("factoryCode")
     # Thieu nha may -> KHONG lui ve FAC01 / EXTERNAL_API_BASE_URL (so test tra cho cau hoi production)
     if not isinstance(routing, str) or not routing.strip():
-        raise HoiSauVeDuongCu("Chưa rõ nhà máy nên chưa phân tích nguyên nhân trên kho.",
-                              "The factory is unknown, so the root-cause analysis was not run.", "thieu_nha_may")
+        raise HoiSauVeDuongCu.tu_ma("hs_thieu_nm", "thieu_nha_may")
     routing = routing.strip().upper()
     chi_so = str(f.get("chiSo") or "").strip().lower()
     if chi_so not in ("loi", "dung"):
@@ -213,34 +207,24 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     if chi_so not in ("loi", "dung") or not ma_hop_le(line) or (model is not None and not ma_hop_le(model)) \
             or d0 is None or d1 is None or d0 > d1:
         # app.py da hoi lai thieu line / ky truoc khi toi day; con lot la tham so hong -> duong cu, khong 500
-        raise HoiSauVeDuongCu("Câu hỏi nguyên nhân thiếu chỉ số, line hoặc kỳ hợp lệ nên chưa phân tích trên kho.",
-                              "The root-cause question lacks a valid metric, line or period.", "tham_so")
+        raise HoiSauVeDuongCu.tu_ma("hs_tham_so", "tham_so")
     from app.dw.hoi_sau import KY_TOI_DA_NGAY
 
     so_ngay = (d1 - d0).days + 1
     if so_ngay > KY_TOI_DA_NGAY:
         # Chan truoc kiem token / SQL: de lot xuong hs.kiem thi loi bi doi thanh DwUnavailable -> ghi chu "kho loi"
         # (sai ly do, nguoi hoi tuong kho hong)
-        raise HoiSauTraLoi(
-            "Kỳ hỏi %s–%s dài %d ngày, quá dài để phân tích nguyên nhân (tối đa %d ngày). Bạn hỏi kỳ ngắn hơn nhé."
-            % (_dd(d0), _dd(d1), so_ngay, KY_TOI_DA_NGAY),
-            "The period %s–%s is %d days, too long for root-cause analysis (maximum %d days). Please ask for a "
-            "shorter period." % (_dd(d0), _dd(d1), so_ngay, KY_TOI_DA_NGAY), "ky_qua_dai")
+        raise HoiSauTraLoi.tu_ma("hs_ky_qua_dai", "ky_qua_dai", d0=_dd(d0), d1=_dd(d1), n=so_ngay, max=KY_TOI_DA_NGAY)
 
     # Ly do cu the cho ghi chu (cung dieu kien _dw_checked; _dw_checked van la cong quyet dinh)
     # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
     token = auth_plan.token_nguoi_hoi(plan)
     if not dw_reader.enabled():
-        raise HoiSauVeDuongCu("Phân tích nguyên nhân cần kho dữ liệu, kho đang tắt.",
-                              "Root-cause analysis needs the data warehouse, which is turned off.", "kho_tat")
+        raise HoiSauVeDuongCu.tu_ma("hs_kho_tat", "kho_tat")
     if not is_production(routing):
-        raise HoiSauVeDuongCu("Phân tích nguyên nhân chỉ chạy trên kho bản sao MES production (TMS / DJVN), "
-                              "không chạy cho %s." % routing,
-                              "Root-cause analysis only runs on the MES production copy (TMS / DJVN), not %s."
-                              % routing, "routing_test")
+        raise HoiSauVeDuongCu.tu_ma("hs_routing_test", "routing_test", nm=routing)
     if not token:
-        raise HoiSauVeDuongCu("Phân tích nguyên nhân cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
-                              "Root-cause analysis needs the asker's MES token to confirm access.", "khong_token")
+        raise HoiSauVeDuongCu.tu_ma("hs_khong_token", "khong_token")
     svc = get_supply_service()
     thang = d1.strftime("%Y-%m")
     # Kiem token TRUOC khi doc kho (khong song song nhu _dw_checked): token bi tu choi thi 0 cau SQL kho. Lan kiem
@@ -252,9 +236,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
             raise
         ok = None
     if not ok:
-        raise HoiSauVeDuongCu("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để phân tích "
-                              "nguyên nhân.", "The MES did not confirm this token's access, so the warehouse was "
-                              "not read.", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
+        raise HoiSauVeDuongCu.tu_ma("hs_token_tu_choi", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
 
     st: Dict[str, Any] = {}
 
@@ -281,68 +263,36 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
             raise
         res = None
     if res is None:
-        raise HoiSauVeDuongCu("Không đọc được kho dữ liệu lúc này nên chưa phân tích được nguyên nhân.",
-                              "The data warehouse could not be read right now, so no root-cause analysis.",
-                              "kho_loi")
+        raise HoiSauVeDuongCu.tu_ma("hs_kho_loi", "kho_loi")
     code, _rng, got = res
     snap = st.get("snap")
     if not isinstance(got, dict) or got.get("tu_choi") == "khong_ro_ban_sao":
-        raise HoiSauVeDuongCu("Không xác định được ngày bản sao kho %s nên chưa cắt được kỳ hỏi." % code,
-                              "The warehouse copy date of %s is unknown, so the period cannot be checked." % code,
-                              "khong_ro_ban_sao")
+        raise HoiSauVeDuongCu.tu_ma("hs_khong_ro_ban_sao", "khong_ro_ban_sao", code=code)
     if got.get("tu_choi") == "sau_ban_sao":
         han = st.get("han")
-        raise HoiSauTraLoi(
-            "Kỳ hỏi %s–%s nằm sau ngày bản sao kho %s (%s, chụp ngày %s): kho chỉ có số tới hết %s. "
-            "Bạn hỏi kỳ kết thúc trước hoặc bằng %s nhé." % (_dd(d0), _dd(d1), code, routing, _dd(snap), _dd(han),
-                                                              _dd(han)),
-            "The period %s–%s is after the warehouse copy date of %s (%s, taken %s): data only runs through %s. "
-            "Please ask for a period ending on or before %s." % (_dd(d0), _dd(d1), code, routing, _dd(snap),
-                                                                _dd(han), _dd(han)), "sau_ban_sao")
+        raise HoiSauTraLoi.tu_ma("hs_sau_ban_sao", "sau_ban_sao", d0=_dd(d0), d1=_dd(d1), code=code, nm=routing,
+                                     snap=_dd(snap), han=_dd(han))
     if "line_khong_ro" in got:
         ids = got["line_khong_ro"]
         if not ids:
-            raise HoiSauTraLoi(
-                "Không tìm thấy line %s (đang dùng) trong đồ thị kho %s — kiểm tra lại mã line." % (line, code),
-                "Line %s (active) was not found in the %s warehouse graph — please check the line code."
-                % (line, code), "line_0_nut")
-        raise HoiSauTraLoi(
-            "Line %s ứng với %d nút line đang dùng trong kho %s: %s — chưa chọn được nút nào, không đoán. "
-            "Báo quản trị Sun kiểm tra mã trùng." % (line, len(ids), code, ", ".join(str(i) for i in ids)),
-            "Line %s matches %d active line nodes in the %s warehouse: %s — not guessing. Please ask the Sun "
-            "administrator to check the duplicate code." % (line, len(ids), code, ", ".join(str(i) for i in ids)),
-            "line_nhieu_nut")
+            raise HoiSauTraLoi.tu_ma("hs_line_0_nut", "line_0_nut", line=line, code=code)
+        raise HoiSauTraLoi.tu_ma("hs_line_nhieu_nut", "line_nhieu_nut", line=line, n=len(ids), code=code,
+                                     ids=", ".join(str(i) for i in ids))
 
     d1_that = st.get("d1") or d1
     rows = phang_hoa(got, vi)
-    data_notes.mark_note(
-        "Nguồn: kho bản sao %s (%s), có thể lệch MES nếu dữ liệu được sửa sau ngày đó. Kỳ xét %s–%s so với nền "
-        "28 ngày liền trước." % (_ddmm(snap), code, _dd(d0), _dd(d1_that)),
-        "Source: warehouse copy of %s (%s); may differ from the MES if data was edited after that date. Period "
-        "%s–%s vs the preceding 28-day baseline." % (_ddmm(snap), code, _dd(d0), _dd(d1_that)))
+    _ghi("hs_nguon", snap=_ddmm(snap), code=code, d0=_dd(d0), d1=_dd(d1_that))
     if st.get("cat"):
-        data_notes.mark_note(
-            "Kỳ hỏi tới %s vượt ngày bản sao kho %s → chỉ tính tới %s (ngày bản sao − 1)."
-            % (_dd(d1), _dd(snap), _dd(d1_that)),
-            "The period runs to %s, past the warehouse copy date %s → computed only through %s (copy date − 1)."
-            % (_dd(d1), _dd(snap), _dd(d1_that)))
+        _ghi("hs_cat_ky", d1=_dd(d1), snap=_dd(snap), that=_dd(d1_that))
     if chi_so == "loi":
-        data_notes.mark_note(
-            "Lỗi sản phẩm (số sp lỗi) và linh kiện (lượng vật tư m/kg/cái) khác đơn vị → hai bảng xếp hạng riêng, "
-            "không cộng chung.",
-            "Product defects (defective pcs) and parts (material qty m/kg/pcs) use different units → two separate "
-            "rankings, never added together.")
-    trong = [(SECTION_LOI_SP, "lỗi sản phẩm", "product defect")] if chi_so == "loi" else \
-        [(SECTION_DUNG, "dừng máy", "downtime")]
+        _ghi("hs_hai_bang")
+    trong = [(SECTION_LOI_SP, "hs_ten_loi")] if chi_so == "loi" else [(SECTION_DUNG, "hs_ten_dung")]
     if chi_so == "loi":
-        trong.append((SECTION_LINH_KIEN, "linh kiện", "part"))
-    for sec, ten_vi, ten_en in trong:
+        trong.append((SECTION_LINH_KIEN, "hs_ten_linh_kien"))
+    for sec, ma_ten in trong:
         if not any(r.get("section") == sec for r in rows):
             # Bang rong noi ro, khong in "0" (0 dong != 0 su kien da kiem)
-            data_notes.mark_note("Không có nghi phạm %s nào trong kỳ (kho không có dòng %s cho line %s)."
-                                 % (ten_vi, ten_vi, line),
-                                 "No %s suspects in the period (no %s rows in the warehouse for line %s)."
-                                 % (ten_en, ten_en, line))
+            _ghi("hs_khong_nghi_pham", ten=lambda lg: ktl.cau(ma_ten, lg), line=line)
     for g in (got.get("ghi_chu") or [])[1:]:
         # ghi_chu[0] la ghi chu ky thuat ve khoa line (luon co); cac muc sau (loc model, walk bi cat, model khong
         # co nut song) thay doi cach doc bang -> hien
