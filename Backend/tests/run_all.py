@@ -1021,8 +1021,8 @@ UNIT = [
     # ~2-3 phut: bo dung + /analyze (LLM gia chet / so la) + 7 dot bien chay ban sao Backend trong mkdtemp
     ("BÀI 49: MỘT bộ dựng câu không qua LLM (khung_tra_loi) cho dự phòng LLM chết và câu mẫu chặn số — nguồn ngưỡng (anh đặt / đã duyệt), xếp hạng, kỳ mở, vi/en/ko, 7 đột biến",
      ["tests/test_b49.py"], ""),
-    # ~3-4 phut: AST toan app + bo dung + /analyze (429 / KIEM_SO_CHAN / ky mo / bang cu) + 11 dot bien trong mkdtemp
-    ("BÀI 49 tester S1T: đúng MỘT nơi dựng dòng nhận định (AST toàn app, kể cả đường bảng cũ), nguồn + giá trị ngưỡng, đếm độc lập, vi/en/ko, kỳ mở, bất biến số, /analyze 429 + KIEM_SO_CHAN, 11 đột biến",
+    # ~7-8 phut: AST toan app + bo dung + /analyze (429 / KIEM_SO_CHAN / ky mo / bang cu) + 14 dot bien trong mkdtemp
+    ("BÀI 49 tester S1T: đúng MỘT nơi dựng dòng nhận định (AST toàn app, kể cả đường bảng cũ), nguồn + giá trị ngưỡng, đếm độc lập, vi/en/ko, kỳ mở, bất biến số, /analyze 429 + KIEM_SO_CHAN + bảng cũ LLM rỗng, 14 đột biến",
      ["tests/test_b49_tester.py"], ""),
     # <1 s, DB gia bat SQL
     ("Lịch sử chat chỉ lấy hội thoại của người hỏi (lọc user_id, ẩn danh = IS NULL) (B88 quyền)",

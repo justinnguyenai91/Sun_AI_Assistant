@@ -660,6 +660,28 @@ if not LA_CON:
             (APP, "analysis_text = cau_du_phong(result, _nd, locale)", 'analysis_text = cau_du_phong(result, _nd, "en")'),
         "M11 cau_mau dung dong en cho moi ngon ngu":
             (CS, "for d in dong_nhan_dinh(nd, lang):", 'for d in dong_nhan_dinh(nd, "en"):'),
+        # --- BAI 49 SUA (5fd31dc): nhanh about_result + LLM rong ---
+        "M12 app goi lai van_ban (loi dan LLM) de in ra nguoi dung o nhanh bang cu":
+            (APP, '                    _vb_nd = "\\n".join(dong_nhan_dinh(\n'
+                  '                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), '
+                  'nguon=_src),\n'
+                  '                        locale))\n',
+             '                    _vb_nd = _nd_mod.van_ban(\n'
+             '                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), '
+             'nguon=_src),\n'
+             '                        str(locale).startswith("vi"))\n'
+             '                    _vb_nd = _vb_nd.split("\\n", 1)[1].strip() if "\\n" in _vb_nd else ""\n'),
+        "M13 nhanh bang cu + LLM rong bo dong nhan dinh":
+            (APP, "                    if _vb_nd:\n", "                    if False:\n"),
+        "M14 nhanh bang cu + LLM rong dung locale co dinh en":
+            (APP, '                    _vb_nd = "\\n".join(dong_nhan_dinh(\n'
+                  '                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), '
+                  'nguon=_src),\n'
+                  '                        locale))\n',
+             '                    _vb_nd = "\\n".join(dong_nhan_dinh(\n'
+             '                        _nd_mod.nhan_dinh(last_rows, _ent_nd, ky=(_s_nd.get("from"), _s_nd.get("to")), '
+             'nguon=_src),\n'
+             '                        "en"))\n'),
     }
     RE_SAI = re.compile(r"^SAI  (.*?)(?: -> .*)?$", re.M)
     for ten_db, (f, a, b) in DOT_BIEN.items():
