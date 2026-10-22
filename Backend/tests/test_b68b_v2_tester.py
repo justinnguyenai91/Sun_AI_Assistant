@@ -156,7 +156,11 @@ def ca_notice():
     for loc, mong in [("vi", "đang xử lý"), ("en", "still working"), ("ko", "처리 중"), ("EN-us", "still working"),
                       ("zh", "đang xử lý"), (None, "đang xử lý"), (123, "đang xử lý"), ("", "đang xử lý")]:
         p = CD._notice_payload(loc, "rid-cu", "sid1")
-        b = (p.get("blocks") or [{}])[0]
+        # B106: khoi text (chu cua notice) dung truoc, notice tro lai bang text_ref
+        b = next((x for x in p.get("blocks") or [] if x.get("type") == "notice"), {})
+        check("notice %r: text truoc notice, text_ref" % (loc,), [x.get("type") for x in p.get("blocks") or []]
+              == ["text", "notice"] and p["blocks"][0].get("id") == b.get("text_ref")
+              and p["blocks"][0].get("content") == b.get("message"), p)
         check("notice %r v2 + khoi" % (loc,), p.get("response_version") == 2 and b.get("type") == "notice"
               and b.get("code") == "dang_xu_ly" and b.get("level") == "info" and mong in b.get("message", "")
               and p.get("chat_text") == b.get("message") and p.get("session_id") == "sid1"
@@ -232,7 +236,8 @@ def ca_dong_thoi():
                 return t2
             r = asyncio.run(qua_han())
             d = json.loads(r.body)
-            check("qua han -> notice v2", d.get("response_version") == 2 and d["blocks"][0]["code"] == "dang_xu_ly", d)
+            check("qua han -> notice v2", d.get("response_version") == 2
+                  and [b.get("code") for b in d["blocks"] if b.get("type") == "notice"] == ["dang_xu_ly"], d)
         finally:
             CD.CHO_TOI_DA = real_cho
     finally:

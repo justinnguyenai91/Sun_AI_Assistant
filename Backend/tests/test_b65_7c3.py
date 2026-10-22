@@ -28,7 +28,10 @@ def notices(resp, loc="vi"):
 
 
 def txt(resp, loc="vi"):
-    return " ".join(b.get("content", "") for b in rb.build_blocks(resp, locale=loc) if b.get("type") == "text")
+    """Than tra loi: khoi text tru khoi la chu cua mot notice / clarify (text_ref, B106)."""
+    bl = rb.build_blocks(resp, locale=loc)
+    refs = {b.get("text_ref") for b in bl if b.get("text_ref")}
+    return " ".join(b.get("content", "") for b in bl if b.get("type") == "text" and b.get("id") not in refs)
 
 
 def phan_a():

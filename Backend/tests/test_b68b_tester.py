@@ -281,7 +281,7 @@ def chay(pg, rd):
             (s1, b1), (s2, b2) = song_song((0, post, c, "what is the production output today", U1, sid, None, "en"),
                                            (0.2, post, c, "what is the production output today", U1, sid, None, "en"))
             chong_gui_dup.CHO_TOI_DA = real_cho
-            bl = b2.get("blocks") or [{}]
+            bl = [x for x in b2.get("blocks") or [] if x.get("type") == "notice"] or [{}]  # B106: text dung truoc
             check("T7 notice dang_xu_ly, tieng Anh", s2 == 200 and bl[0].get("code") == "dang_xu_ly"
                   and "working" in str(bl[0].get("message")), (s2, b2))
             check("T7 notice co response_version 2 (FE kiem === 2, thieu thi ve chat_text rong)",

@@ -497,6 +497,12 @@ opts = tim("sản lượng main box tháng 8/2026 TMS", "TMS")["mo_ho"]
 resp = {"needs_name": True, "chat_text": "“main box” ứng với 5 mã khác nhau — bạn muốn xem mã nào?\n• ...",
         "name_options": [{"value": o["ma"], "label": tm.nhan_lua_chon(o), "group": o["loai"]} for o in opts]}
 bl = build_blocks(resp)
+# B106: text (chat_text) + clarify (text_ref)
+# B106 sua 3: chat_text nguyen van dung dau, lua chon chat_text chua neu duoc viet them MOT dong
+check("text + mot khoi clarify", [b["type"] for b in bl] == ["text", "clarify"]
+      and bl[0]["content"].startswith(resp["chat_text"] + "\n• ")
+      and all("**%s**" % o["label"] in bl[0]["content"] for o in bl[1]["options"]) and bl[1]["text_ref"] == bl[0]["id"])
+bl = bl[1:]
 check("chi mot khoi clarify", len(bl) == 1 and bl[0]["type"] == "clarify")
 check("field ten_goi", bl[0]["field"] == "ten_goi")
 check("question dong dau", bl[0]["question"].startswith("“main box”") and "\n" not in bl[0]["question"])
@@ -505,7 +511,8 @@ check("5 lua chon ma — ten", len(bl[0]["options"]) == 5
 check("dang khoi giong factoryCode (label/value/group)",
       all(set(o) == {"label", "value", "group"} for o in bl[0]["options"]))
 check("answer_kind clarify", answer_kind(resp) == "clarify")
-f_bl = build_blocks({"needs_factory": True, "chat_text": "Bạn muốn xem dữ liệu nhà máy nào?"})
+f_bl = [b for b in build_blocks({"needs_factory": True, "chat_text": "Bạn muốn xem dữ liệu nhà máy nào?"})
+        if b["type"] == "clarify"]
 check("khoi factoryCode khong doi", f_bl[0]["field"] == "factoryCode" and len(f_bl[0]["options"]) == 4)
 
 # ------------------------------------------------------------------ 12. --sinh-alias: on dinh, kiem truoc khi ghi

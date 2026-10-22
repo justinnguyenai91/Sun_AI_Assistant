@@ -1497,16 +1497,39 @@ _ENDPOINT_LABELS = {
 
 
 def _hoi_nha_may(locale: str) -> str:
-    """Cau hoi lai nha may — dung chung cho Factory guard va ThieuNhaMay tu dich vu (B10g), cung mot cau chu."""
-    return (
-        "Bạn muốn xem dữ liệu nhà máy nào?\n"
-        "• **TMS** hoặc **DJVN** — hệ thống production\n"
-        "• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud"
-        if locale == "vi" else
-        "Which factory should I query?\n"
-        "• **TMS** or **DJVN** — production\n"
-        "• **FAC01_CLOUD** or **DJVN1_CLOUD** — cloud test"
-    )
+    """Cau hoi lai nha may — dung chung cho Factory guard va ThieuNhaMay tu dich vu (B10g), cung mot cau chu.
+    vi / ko / en theo locale. Cau hoi va ma nha may lay tu MOT nguon o response_blocks (cau_hoi_mac_dinh,
+    NHA_MAY_LUA_CHON — cung nguon voi nut clarify); o day chi co tu noi + mo ta nhom theo ngon ngu."""
+    from app.response_blocks import cau_hoi_mac_dinh, nhom_nha_may
+
+    lg = str(locale or "vi").strip().lower()
+    if lg.startswith("vi"):
+        ngon, hoac, mo_ta = "vi", "hoặc", {"production": "hệ thống production", "test": "hệ thống test trên cloud"}
+    elif lg.startswith("ko"):
+        ngon, hoac, mo_ta = "ko", "또는", {"production": "production 시스템", "test": "클라우드 test 시스템"}
+    else:
+        ngon, hoac, mo_ta = "en", "or", {"production": "production", "test": "cloud test"}
+    dong = [cau_hoi_mac_dinh("factoryCode", ngon, menu=True)]
+    for nhom, ds in nhom_nha_may():
+        dong.append("• %s — %s" % ((" %s " % hoac).join("**%s**" % m for m in ds), mo_ta[nhom]))
+    return "\n".join(dong)
+
+
+def _hoi_ky(locale: str) -> str:
+    """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale. Cau hoi va 5 nhan ky lay tu MOT nguon
+    o response_blocks (cau_hoi_mac_dinh, nhan_ky — cung nhan tren nut clarify period); o day chi co goi y ghi ro ky
+    (vi du doc duoc boi time_expressions)."""
+    from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
+
+    lg = str(locale or "vi").strip().lower()
+    if lg.startswith("vi"):
+        ngon, goi_y = "vi", "hoặc ghi rõ, ví dụ *tháng 8/2026*"
+    elif lg.startswith("ko"):
+        ngon, goi_y = "ko", "또는 직접 적어 주세요, 예: *2026년 8월*"
+    else:
+        ngon, goi_y = "en", "or name it, e.g. *August 2026*"
+    n = ["**%s**" % x for x in nhan_ky(ngon)]
+    return "%s\n• %s\n• %s · %s" % (cau_hoi_mac_dinh("period", ngon, menu=True), " · ".join(n[:3]), " · ".join(n[3:]), goi_y)
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
@@ -4020,14 +4043,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):
-            _vi = str(locale or "vi").lower().startswith("vi")
-            ask_p = ("Bạn muốn xem số liệu của khoảng thời gian nào?\n"
-                     "• **Hôm nay** · **Hôm qua** · **Tuần này**\n"
-                     "• **Tháng này** · **Tháng trước** · hoặc ghi rõ, ví dụ *tháng 8/2026*"
-                     if _vi else
-                     "Which period should I look at?\n"
-                     "• **Today** · **Yesterday** · **This week**\n"
-                     "• **This month** · **Last month** · or name it, e.g. *August 2026*")
+            ask_p = _hoi_ky(locale)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
             # Cau cho bo cum hoi_lai ("tuan 3"): khong thi luot sau ghep "loi tuan 3 thang 8/2026" van hoi_lai
             # va Sun hoi ky mai khong dut.
@@ -4721,11 +4737,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
 
 # Cau co dinh tra client cho tung loai loi (giu khoa "detail" cho FE cu). Khong ghep str(e) vao day.
-_PUBLIC_ERROR_DETAIL = {
-    "llm_unavailable": "Dịch vụ AI tạm thời không sẵn sàng, vui lòng thử lại sau ít giây.",
-    "upstream_timeout": "Hệ thống nguồn phản hồi quá chậm, vui lòng thử lại.",
-    "internal_error": "Có lỗi khi xử lý câu hỏi. Gửi mã request_id cho bộ phận hỗ trợ nếu lỗi lặp lại.",
-}
+# B106 sua 2: bang cau nam o response_blocks (tang hop dong khoi) de /history dung CUNG cau khi ep bat bien ma khong
+# import app.app; ten _PUBLIC_ERROR_DETAIL o day giu nguyen.
+from app.response_blocks import PUBLIC_ERROR_DETAIL as _PUBLIC_ERROR_DETAIL  # noqa: E402
+
+
+def _blocks_loi_noi_bo(locale: str) -> list:
+    """B106: khoi cua phan hoi loi noi bo (che bi mat hong, dung khoi hong) — notice internal_error + khoi text mang
+    cau co dinh, qua cung bat bien bao_dam_khoi_text nhu moi phan hoi. Cau lay tu _PUBLIC_ERROR_DETAIL (chi co ban
+    vi; en / ko chua co ban dich duyet san nen dung chung cau vi, khong tu dich). Cung khoi voi nhanh du phong cua
+    response_blocks.bao_dam_co_chu (cung notice_loi_noi_bo)."""
+    from app.response_blocks import bao_dam_khoi_text, notice_loi_noi_bo
+
+    return bao_dam_khoi_text([notice_loi_noi_bo()], "", locale)
 
 
 def _ctx_user_id(ctx) -> str | None:
@@ -4907,15 +4931,18 @@ def _log_scrubbed_exception(label: str, e: BaseException, request: Request | Non
         logger.error("%s: %s (khong che duoc thong diep, bo qua chi tiet)", head, e.__class__.__name__)
 
 
-def _scrub_response(payload: dict, request: Request | None, authorization: str | None, body_ctx: dict | None) -> dict:
+def _scrub_response(payload: dict, request: Request | None, authorization: str | None, body_ctx: dict | None,
+                    locale: str = "vi") -> dict:
     from app.adapters import mes_token as _mt
     try:
         return _mt.scrub_secrets(payload, _request_secrets(request, authorization, body_ctx))
     except Exception as e:
-        # Che hong thi KHONG tra payload goc (co the mang token): tra ban toi thieu, FE van hien duoc loi.
+        # Che hong thi KHONG tra payload goc (co the mang token): tra ban toi thieu chi gom cau co dinh. B106: blocks
+        # qua bat bien (notice + khoi text) — truoc day blocks [] -> bong bong trang + lich su luu content rong.
         logger.warning("Che bi mat response that bai: %s", e.__class__.__name__)
-        return {"error": "internal_error", "request_id": payload.get("request_id"),
-                "response_version": payload.get("response_version"), "blocks": []}
+        return {"error": "internal_error", "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
+                "request_id": payload.get("request_id"),
+                "response_version": payload.get("response_version"), "blocks": _blocks_loi_noi_bo(locale)}
 
 
 @app.post("/analyze")
@@ -4951,7 +4978,7 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
 async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
-    from app.response_blocks import RESPONSE_VERSION, answer_kind, build_blocks
+    from app.response_blocks import RESPONSE_VERSION, answer_kind, bao_dam_co_chu, bao_dam_khoi_text, build_blocks
 
     from datetime import datetime as _dt
     _started_at = _dt.utcnow()
@@ -5018,11 +5045,17 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
     if status < 400:
         try:
-            payload["blocks"] = build_blocks(payload, locale=locale, session_id=session_id,
-                                             user_id=_ctx_user_id(body_ctx))
+            # B106 sua 2: quy tac 5 DUOC BAO DAM o day (khong chi ghi log): sau build_blocks van khong co khoi text co
+            # chu (LLM tra content rong — gpt-oss het max_tokens) -> nhu nhanh build_blocks hong khong chat_text.
+            payload["blocks"] = bao_dam_co_chu(build_blocks(payload, locale=locale, session_id=session_id,
+                                                            user_id=_ctx_user_id(body_ctx)),
+                                               payload.get("chat_text"), locale)
         except Exception as e:  # khoi hien thi hong thi van tra cac truong cu
             logger.warning("Khong dung duoc blocks: %s", _safe_err(e, request, authorization, body_ctx))
-            payload["blocks"] = [{"type": "text", "format": "markdown", "content": payload.get("chat_text") or ""}]
+            # B106: van qua bat bien — con chat_text thi no la cau tra loi (mat bang / bieu do, khong mat y); rong thi
+            # notice internal_error + cau co dinh, khong de khoi text rong.
+            _ct = str(payload.get("chat_text") or "").strip()
+            payload["blocks"] = bao_dam_khoi_text([], _ct, locale) if _ct else _blocks_loi_noi_bo(locale)
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
     # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup
@@ -5049,7 +5082,7 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
-    payload = _scrub_response(payload, request, authorization, body_ctx)
+    payload = _scrub_response(payload, request, authorization, body_ctx, locale)
 
     # B65-2 tang 7 (CHI GHI LOG): kiem so cua chat_text — SAU khi che bi mat de doan trich / cau hoi cat 80 ky tu
     # khong mang nua token; khong sua payload / chat_text / ma HTTP. Ket qua chi vao log + response_json (lich su).

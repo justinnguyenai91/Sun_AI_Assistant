@@ -226,11 +226,37 @@ check("log loi chi in ten loai", any("RuntimeError" in m for m in h.ds), h.ds)
 
 # ---- hop dong: ten cot chuan khong doi, tai lieu FE con khop
 # columns.py: da kiem bang AST o tren (chi than _num duoc doi, B65-2); o day giu nguyen tai lieu FE
-# B68 them 2 dong (session_id moi khi sid cua nguoi khac) -> chi cho THEM dong, khong sua / xoa dong hop dong cu
-p = subprocess.run(["git", "diff", "--numstat", "55c7489", "HEAD", "--", "../docs/huong-dan-FE-tich-hop-Sun.md"],
-                   cwd=BACKEND, capture_output=True, text=True)
-_xoa = [ln.split("\t")[1] for ln in p.stdout.splitlines() if ln.count("\t") >= 2]
-check("hop dong cot / huong dan FE khong doi (chi them dong)", p.returncode != 0 or all(x == "0" for x in _xoa), p.stdout)
+# B68 them 2 dong (session_id moi khi sid cua nguoi khac) -> chi cho THEM dong, khong sua / xoa dong hop dong cu.
+# B106 (22/10) doi hop dong KHOI co chu dich (moi clarify/notice co khoi text + text_ref; muc 4.5/4.6/9.2/10 bi sua
+# dong) -> ghim ca file khong con dung y. Bo nay bao ve hop dong COT, nen thu hep ve dung hai muc mo ta cot:
+# "### 4.2 `table`" (ten / kieu / format cot) va "### 9.3 Dinh dang o bang" (formatCell). Trong hai muc do luat
+# giu nguyen: moi dong cua ban 55c7489 phai con, dung thu tu (chi THEM dong).
+import difflib
+
+
+def _muc_tai_lieu(src, dau):
+    out, trong = [], False
+    for ln in src.splitlines():
+        if ln.startswith("#"):
+            if trong:
+                break
+            trong = ln.startswith(dau)
+        if trong:
+            out.append(ln)
+    return out
+
+
+_tl_goc = subprocess.run(["git", "show", "55c7489:docs/huong-dan-FE-tich-hop-Sun.md"],
+                         cwd=BACKEND, capture_output=True, text=True)
+if _tl_goc.returncode == 0:
+    with open(os.path.join(BACKEND, "..", "docs", "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8") as _fh:
+        _tl_nay = _fh.read()
+    for _dau in ("### 4.2 `table`", "### 9.3 "):
+        _a, _b = _muc_tai_lieu(_tl_goc.stdout, _dau), _muc_tai_lieu(_tl_nay, _dau)
+        _sua = [op for op in difflib.SequenceMatcher(None, _a, _b, autojunk=False).get_opcodes()
+                if op[0] in ("replace", "delete")]
+        check("hop dong cot / huong dan FE muc %s chi them dong" % _dau.strip("# "),
+              len(_a) > 5 and len(_b) >= len(_a) and not _sua, (_dau, len(_a), len(_b), _sua[:3]))
 if _goc.returncode == 0:
     check("hop dong cot: ALIASES va ham khac cua columns.py khong doi", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
 

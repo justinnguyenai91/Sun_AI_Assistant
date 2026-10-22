@@ -168,6 +168,9 @@ def phan_5_cau_hoi():
     resp = {"needs_name": True, "chat_text": vi, "intent": {"intent": "clarify", "source": "ten_goi"},
             "name_options": [{"value": o["ma"], "label": tgm.nhan_lua_chon(o), "group": o.get("loai")} for o in opts]}
     bl = rb.build_blocks(resp)
+    check("5 B106 text (chat_text) truoc clarify", [b["type"] for b in bl] == ["text", "clarify"]
+          and bl[0]["content"] == vi.strip() and bl[1]["text_ref"] == bl[0]["id"])
+    bl = bl[1:]
     check("5 khoi clarify ten_goi 6 nut", len(bl) == 1 and bl[0]["field"] == "ten_goi" and len(bl[0]["options"]) == 6
           and bl[0]["question"].startswith("Không có model"))
     src = open(os.path.join(os.path.dirname(tgm.__file__), "..", "app.py"), encoding="utf-8").read()
@@ -216,7 +219,9 @@ def phan_7_blocks():
                 bl = rb.build_blocks(resp, lang)
                 tag = "7 %s td=%s h74=%s" % (lang, co_td, co_h)
                 notices = [b for b in bl if b.get("type") == "notice"]
-                texts = [b["content"] for b in bl if b.get("type") == "text"]
+                # B106: khoi text cua notice (text_ref) la chu cua notice, khong phai than tra loi
+                refs = {b.get("text_ref") for b in notices}
+                texts = [b["content"] for b in bl if b.get("type") == "text" and b.get("id") not in refs]
                 if co_h:
                     check(tag + ": khoi dau la text bat dau bang H74 (%s)" % str(bl[0])[:80],
                           bl[0].get("type") == "text" and bl[0]["content"].startswith(h74))
@@ -229,7 +234,8 @@ def phan_7_blocks():
                     check(tag + ": notice time_defaulted dung cau + period (%s)" % notices,
                           len(notices) == 1 and notices[0]["code"] == "time_defaulted"
                           and notices[0]["message"] == note.replace("ℹ️", "").strip()
-                          and notices[0]["period"] == td and bl[0] is notices[0])
+                          and notices[0]["period"] == td and bl[1] is notices[0]
+                          and bl[0].get("id") == notices[0].get("text_ref") and bl[0]["content"] == notices[0]["message"])
                     check(tag + ": text chi con than", texts == [body])
                 else:
                     check(tag + ": chi text", not notices and texts == [body])

@@ -160,7 +160,8 @@ def ca_notice():
     for loc, chu in (("en", "working"), ("ko", "처리"), ("vi", "đang xử lý"), ("en-US", "working"),
                      ("fr", "đang xử lý"), (None, "đang xử lý")):
         p = CD._notice_payload(loc, "rid-cu", "sid-1")
-        bl = p.get("blocks") or [{}]
+        # B106: [text (chu cua notice), notice] -> lay notice theo loai
+        bl = [x for x in p.get("blocks") or [] if x.get("type") == "notice"] or [{}]
         check("notice %s: response_version 2" % loc, p.get("response_version") == 2, sorted(p))
         check("notice %s: chat_text = message" % loc, p.get("chat_text") and p.get("chat_text") == bl[0].get("message")
               and chu in p["chat_text"], p.get("chat_text"))
@@ -226,7 +227,7 @@ def ca_api(c):
                                  (0.2, dict(c=c, q="what is output today", sid=s, loc="en")))
     finally:
         CD.CHO_TOI_DA = real
-    bl = b2.get("blocks") or [{}]
+    bl = [x for x in b2.get("blocks") or [] if x.get("type") == "notice"] or [{}]
     check("API notice: v2 + chat_text + request_id moi", s2 == 200 and bl[0].get("code") == "dang_xu_ly"
           and b2.get("response_version") == 2 and "working" in str(b2.get("chat_text"))
           and b2.get("request_id") and b2.get("request_id") != b1.get("request_id"), b2)

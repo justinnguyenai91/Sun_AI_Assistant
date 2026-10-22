@@ -93,12 +93,16 @@ def _notice_payload(locale: str, request_id: Optional[str], session_id: Optional
     response_version === 2, khac thi ve chat_text — thieu mot trong hai la bong bong rong.
     request_id SINH MOI: day khong phai cau tra loi cua luot dang chay, khong muon request_id cua luot do."""
     from uuid import uuid4
+
+    from app.response_blocks import bao_dam_khoi_text
     msg = _NOTICE[_loc2(locale)]
     return {
         "response_version": 2,
         "request_id": uuid4().hex[:16],
         "session_id": session_id,
-        "blocks": [{"type": "notice", "level": "info", "code": "dang_xu_ly", "message": msg}],
+        # B106: cung bat bien voi build_blocks — FE chua ve notice van doc duoc thong diep o khoi text
+        "blocks": bao_dam_khoi_text([{"type": "notice", "level": "info", "code": "dang_xu_ly", "message": msg}],
+                                    msg, _loc2(locale)),
         "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "llm_calls": 0},
         "chat_text": msg,
     }

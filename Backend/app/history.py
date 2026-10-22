@@ -54,6 +54,26 @@ def _assistant_text(payload: Dict[str, Any]) -> str:
     return ""
 
 
+def _blocks_hien_thi(content: Any, response_json: Any, locale: Any) -> list:
+    """Blocks FE thay khi mo lai mot tin assistant — MOT nguon cho /history/conversations/{sid} (messages) va
+    /history/conversations (last_message_preview). Qua response_blocks.bao_dam_co_chu, cung luat voi luc tra loi:
+    tin luu truoc bat bien (chi clarify / notice) duoc them khoi text (content = chat_text luc do); tin ui_command cu
+    (content = nhan noi bo "[Lenh giao dien: ...]") ra mo ta lenh theo locale; tin loi luu truoc B106 sua (blocks [] /
+    khoi text rong, content rong) ra notice internal_error + cau co dinh. Tin cu khong luu blocks: chi con chu."""
+    from app.response_blocks import bao_dam_co_chu
+
+    resp = response_json if isinstance(response_json, dict) else None
+    if resp and resp.get("blocks"):
+        return bao_dam_co_chu(resp["blocks"], content, locale)
+    return bao_dam_co_chu([{"type": "text", "format": "markdown", "content": content or ""}], "", locale)
+
+
+def _chu_hien_thi(content: Any, response_json: Any, locale: Any) -> str:
+    """Phan chu FE thay cua mot tin assistant (cac khoi text cua _blocks_hien_thi)."""
+    return "\n\n".join(str(b.get("content") or "").strip() for b in _blocks_hien_thi(content, response_json, locale)
+                       if b.get("type") == "text" and str(b.get("content") or "").strip())
+
+
 def _loc_luot(request_id: Optional[str], started_at: datetime):
     """B68b: tin cua MOT luot hoi. Co request_id -> chon theo request_id (+ tin cu khong co request_id va moi hon
     started_at, de khong mat tin luu bang duong khong co contextvar). Khong co -> theo gio nhu truoc.
@@ -371,7 +391,7 @@ async def list_conversations(
                 select(Message.content).where(Message.conversation_id == cv.id, Message.role == "user")
                 .order_by(Message.id.asc()).limit(1))).scalar()
             last_msg = (await db.execute(
-                select(Message.content, Message.role).where(Message.conversation_id == cv.id)
+                select(Message.content, Message.role, Message.response_json).where(Message.conversation_id == cv.id)
                 .order_by(Message.id.desc()).limit(1))).first()
             count = int((await db.execute(
                 select(func.count(Message.id)).where(Message.conversation_id == cv.id))).scalar() or 0)
@@ -385,7 +405,11 @@ async def list_conversations(
                 "created_at": _iso(cv.created_at),
                 "updated_at": _iso(cv.updated_at),
                 "message_count": count,
-                "last_message_preview": ((last_msg[0] or "")[:120] if last_msg else ""),
+                # B106 sua 2: tin assistant -> chu FE thay (khoi text / mo ta lenh theo locale), khong phai
+                # Message.content (co the la nhan noi bo cua ui_command; _assistant_text giu nguyen cho ngu canh).
+                "last_message_preview": (((_chu_hien_thi(last_msg[0], last_msg[2], cv.locale)
+                                           if last_msg[1] == "assistant" else last_msg[0]) or "")[:120]
+                                         if last_msg else ""),
             })
     return {"user_id": user_id, "total": total, "limit": limit, "offset": offset, "items": items}
 
@@ -423,8 +447,8 @@ async def get_conversation(
                 item["response"] = {k: v for k, v in resp.items() if k != KHOA_KIEM_SO}
             else:
                 # Tin nhan cu (truoc khi co luu blocks): chi con chu.
-                item["response"] = {"response_version": 2, "legacy": True,
-                                    "blocks": [{"type": "text", "format": "markdown", "content": m.content or ""}]}
+                item["response"] = {"response_version": 2, "legacy": True}
+            item["response"]["blocks"] = _blocks_hien_thi(m.content, m.response_json, conv.locale)
         out.append(item)
     return {"session_id": conv.session_id, "factory_code": conv.factory_code,
             "created_at": _iso(conv.created_at), "updated_at": _iso(conv.updated_at), "messages": out}

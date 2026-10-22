@@ -117,13 +117,15 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 2. Gặp `type` **chưa biết** → **bỏ qua**, không báo lỗi. Sun sẽ thêm loại khối mới theo thời gian.
 3. Một phản hồi có thể có **nhiều** khối cùng loại.
 4. Không tự suy luận thêm từ trường cũ khi đã có `blocks`.
-5. Các khối hình ảnh hóa (`chart`, `gantt`, `timeline`, `heatmap`) **không mang dữ liệu riêng**: trường `data_ref` trỏ tới `id` của một khối `table` trong **cùng phản hồi**. Tra bảng theo `id` trên toàn mảng `blocks`, đừng giả định bảng đứng ngay trước.
+5. **Bất biến (B106): chỉ đọc các khối `text` là đủ ý câu trả lời.** Mọi phản hồi có ít nhất một khối `text` có chữ; các khối khác (nút, bảng, biểu đồ, thẻ số, màu…) chỉ **tăng cường**. Vì vậy FE chưa vẽ được một loại khối thì bỏ qua nó (quy tắc 2) mà người dùng vẫn đọc được đủ ý — kể cả câu hỏi lại, câu báo lỗi. FE tối thiểu chỉ vẽ `text` vẫn dùng được. Sun **bảo đảm** điều này ở cả `/analyze` lẫn `/history`, và thiếu chữ **không** bị coi là lỗi (B106 sửa 3): còn khối dữ liệu (bảng, biểu đồ, link…) thì giữ nguyên chúng và thêm **một** khối `text` câu tối thiểu sinh từ dữ liệu theo vi/en/ko (vd "Đã lấy 3 dòng dữ liệu."); `notice` có `code` mà thiếu `message` thì giữ nguyên `code`, câu lấy theo mã + ngôn ngữ; **chỉ khi** không còn khối nào có nội dung mới trả `notice` `internal_error` cùng khối `text` mang câu cố định theo ngôn ngữ người hỏi (mục 4.5); `last_message_preview` ở `/history/conversations` cũng lấy từ chính các khối `text` này.
+6. **`text_ref` — khối thay cho một khối text.** Khối mang chữ (`clarify`, `notice`) luôn đi kèm một khối `text` đứng **ngay trước** chứa cùng nội dung bằng chữ (với `clarify`: câu hỏi + các lựa chọn viết thành chữ — mọi lựa chọn khi có ≤ 8, 8 lựa chọn đầu + "và M mục khác" khi nhiều hơn; lựa chọn nào câu hỏi chưa nêu được viết thêm một dòng). Khối đó có `id`, khối `clarify` / `notice` trỏ lại bằng `text_ref`. FE **vẽ được** khối có `text_ref` thì **không vẽ** khối `text` có `id` đó (tránh hiện hai lần); FE chưa vẽ được thì bỏ khối đó, khối `text` hiện đủ ý.
+7. Các khối hình ảnh hóa (`chart`, `gantt`, `timeline`, `heatmap`) **không mang dữ liệu riêng**: trường `data_ref` trỏ tới `id` của một khối `table` trong **cùng phản hồi**. Tra bảng theo `id` trên toàn mảng `blocks`, đừng giả định bảng đứng ngay trước.
 
 ### Bảng tóm tắt
 
 | `type` | Hiển thị | Khi nào xuất hiện |
 |---|---|---|
-| `text` | Đoạn chữ Markdown | Gần như mọi câu trả lời |
+| `text` | Đoạn chữ Markdown | **Mọi** câu trả lời (bất biến, quy tắc 5) |
 | `table` | Bảng dữ liệu | Câu hỏi số liệu có kết quả |
 | `chart` | Biểu đồ | Người dùng yêu cầu vẽ biểu đồ |
 | `kpi` | Các thẻ số liệu lớn | Bảng cân đối vật tư (đủ/thiếu) |
@@ -150,6 +152,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 - React: `react-markdown` + `remark-gfm`. Bảng Markdown cần CSS có viền và cuộn ngang.
 - **Không** bật HTML thô (`rehype-raw`) — nội dung do AI viết, bật HTML là mở lỗ XSS.
 - Không cắt ngắn `content`: câu phân tích có thể dài 2.000–3.000 ký tự.
+- Có thể có `id` (`txt1`, `txt2`…): khối này là chữ của một khối `clarify` / `notice` có `text_ref` trỏ tới. FE vẽ được khối đó thì bỏ khối text này (quy tắc 6); không thì vẽ như mọi khối text.
 
 ---
 
@@ -280,8 +283,14 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 ### 4.5 `notice` — thông báo
 
 ```json
-{ "type": "notice", "level": "error", "code": "mes_unreachable", "message": "Không kết nối được tới hệ thống MES lúc này..." }
+[
+  { "type": "text", "format": "markdown", "id": "txt1", "content": "Không kết nối được tới hệ thống MES lúc này..." },
+  { "type": "notice", "level": "error", "code": "mes_unreachable", "message": "Không kết nối được tới hệ thống MES lúc này...", "text_ref": "txt1" }
+]
 ```
+
+`message` của `notice` luôn có trong khối `text` mà `text_ref` trỏ tới (B106, quy tắc 6): FE vẽ `notice` thì bỏ khối text đó; FE chưa vẽ `notice` vẫn hiện được thông điệp.
+Hai khối `notice` cùng `message` trỏ chung **một** khối `text` (cùng `text_ref`), không có hai khối text trùng.
 
 | `level` | Màu gợi ý |
 |---|---|
@@ -295,8 +304,9 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 | `no_permission` | **Tài khoản người dùng** không có quyền xem dữ liệu này trên MES | Hiện thông báo; **không** gợi ý thử lại |
 | `mes_unauthorized` | Token **tích hợp** của Sun bị MES từ chối — lỗi hệ thống, không phải lỗi người dùng | Hiện thông báo; báo quản trị |
 | `mes_unreachable` | Sun không kết nối được máy chủ MES | Cho nút "Thử lại" |
+| `internal_error` | Sun gặp lỗi khi dựng phản hồi, hoặc không có chữ nào để trả lời (vd mô hình AI trả rỗng) — HTTP vẫn `200` (lỗi dựng phản hồi kèm `"error": "internal_error"`); `message` là câu cố định (tiếng Việt, như `detail` ở mục 6) khi đi cùng `"error": "internal_error"`; khi chỉ vì không còn khối nào có nội dung thì câu theo ngôn ngữ người hỏi (vi/en/ko), có khối `text` + `text_ref` như mọi `notice` | Hiện thông báo kèm `request_id` |
 
-Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó.
+Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó cùng khối `text` mang chữ của nó. Notice `dang_xu_ly` (gửi trùng câu đang chạy) cũng theo cùng bất biến.
 
 `time_defaulted` chỉ được tách khi câu mặc định thời gian đứng đầu câu trả lời. Từ B98/B101, mọi câu trả lời có dữ liệu mở đầu bằng **dòng khung** (chỉ số · nhà máy · kỳ, vd "**OEE** · TMS · hôm qua 20/10/2026"); câu mặc định thời gian đứng **ngay sau** dòng khung (nó giải thích kỳ), nên thường không có khối này — câu nằm trong khối `text` theo thứ tự: khung → câu mặc định kỳ → cảnh báo đổi nghĩa số (vd "ℹ️ Đây là số toàn nhà máy…") → câu trả lời chính → ghi chú ℹ️/⚠️ → 🕒 / "Bộ lọc đã dùng". Cờ `time_note_first` cho biết câu đó có đứng đầu hay không.
 
@@ -304,21 +314,30 @@ Khi có `notice` mức `error`, phản hồi **thường chỉ có** khối đó
 
 ### 4.6 `clarify` — Sun hỏi lại
 
+Phản hồi hỏi lại luôn có **hai khối**: khối `text` (câu hỏi + các lựa chọn viết thành chữ, đúng ngôn ngữ người hỏi) rồi khối `clarify` (nút bấm) trỏ lại bằng `text_ref`:
+
 ```json
-{
-  "type": "clarify",
-  "field": "factoryCode",
-  "question": "Bạn muốn xem dữ liệu nhà máy nào?",
-  "options": [
-    { "label": "TMS",         "value": "TMS",         "group": "production" },
-    { "label": "DJVN",        "value": "DJVN",        "group": "production" },
-    { "label": "FAC01_CLOUD", "value": "FAC01_CLOUD", "group": "test" },
-    { "label": "DJVN1_CLOUD", "value": "DJVN1_CLOUD", "group": "test" }
-  ]
-}
+[
+  { "type": "text", "format": "markdown", "id": "txt1",
+    "content": "Bạn muốn xem dữ liệu nhà máy nào?\n• **TMS** hoặc **DJVN** — hệ thống production\n• **FAC01_CLOUD** hoặc **DJVN1_CLOUD** — hệ thống test trên cloud" },
+  {
+    "type": "clarify",
+    "field": "factoryCode",
+    "question": "Bạn muốn xem dữ liệu nhà máy nào?",
+    "options": [
+      { "label": "TMS",         "value": "TMS",         "group": "production" },
+      { "label": "DJVN",        "value": "DJVN",        "group": "production" },
+      { "label": "FAC01_CLOUD", "value": "FAC01_CLOUD", "group": "test" },
+      { "label": "DJVN1_CLOUD", "value": "DJVN1_CLOUD", "group": "test" }
+    ],
+    "text_ref": "txt1"
+  }
+]
 ```
 
-- Hiện `question` và **mỗi `option` là một nút**, có thể nhóm theo `group`.
+- **FE chưa vẽ `clarify`**: bỏ khối `clarify` (quy tắc 2) → khối `text` vẫn hiện câu hỏi và các lựa chọn bằng chữ. Không còn bong bóng trắng (B106).
+- **FE vẽ `clarify`**: **không vẽ** khối `text` có `id` = `text_ref` (nút đã thay cho danh sách chữ), hiện `question` và **mỗi `option` là một nút**, có thể nhóm theo `group`. Không bỏ khối text thì câu hỏi hiện hai lần.
+- Danh sách chữ trong khối text có thể ngắn hơn số nút: tên gọi ứng với nhiều mã chỉ liệt kê 8 dòng đầu + "và M mục khác"; nút thì đủ.
 - Người dùng bấm → **gửi lại đúng câu hỏi trước đó** (FE tự giữ), đặt `context[field] = option.value`:
 
 ```js
@@ -336,7 +355,7 @@ Các giá trị `field` hiện có — FE xử lý giống nhau (gửi lại câ
 | `period` | Câu hỏi dữ liệu không có mốc thời gian | Cụm thời gian (`hôm nay`, `tháng này`, ...) |
 | `ten_goi` | Tên gọi trong câu ứng với **nhiều mã** (vd. "main box" TMS = 5 mã vật tư, "SHAFT" TMS = model hoặc công đoạn) | Mã đã chọn (`T695201-PB1-A`, `06S1`, ...) — **ngoại lệ:** FE **nối** vào danh sách, không ghi đè (xem dưới) |
 
-Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `group` là loại (`line`, `máy`, `model`, `vật tư`, `công đoạn`, `NCC`):
+Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `group` là loại (`line`, `máy`, `model`, `vật tư`, `công đoạn`, `NCC`); như mọi khối `clarify`, đứng ngay sau khối `text` `txt1` mang câu hỏi + danh sách mã bằng chữ:
 
 ```json
 {
@@ -346,7 +365,8 @@ Khối `ten_goi` (B07b) — mỗi nút hiển thị `mã — tên danh mục`, `
   "options": [
     { "label": "T695201-PB1-A — MAIN BOX", "value": "T695201-PB1-A", "group": "vật tư" },
     { "label": "10106-PB1-A — MAIN BOX",   "value": "10106-PB1-A",   "group": "vật tư" }
-  ]
+  ],
+  "text_ref": "txt1"
 }
 ```
 
@@ -458,7 +478,7 @@ Response `/analyze` **không** còn trả `decision.auth` (token MES của ngư�
 | `hide_column` | Ẩn cột có `label` hoặc `key` khớp `column` ở **bảng gần nhất** trong khung chat |
 | `show_column` | Hiện lại cột đó |
 
-Không vẽ gì. Khớp tên cột **không phân biệt hoa thường**; không khớp thì bỏ qua.
+Không vẽ gì. Khớp tên cột **không phân biệt hoa thường**; không khớp thì bỏ qua. Lệnh không kèm câu trả lời nào khác thì Sun thêm khối `text` mô tả lệnh (vd "Ẩn cột “Mã công đoạn” trong bảng gần nhất.") — không có `text_ref`, FE luôn vẽ khối text này (bất biến, quy tắc 5).
 
 ---
 
@@ -842,9 +862,15 @@ export function SunMessage({ payload, isLatest, onSend, onResendWith }) {
   const tables = Object.fromEntries(
     payload.blocks.filter((b) => b.type === "table").map((b) => [b.id, b])
   );
+  // Quy tắc 6: khối text mà một khối FE vẽ được đã thay (text_ref) thì không vẽ lại.
+  // Chỉ ghi vào VE_DUOC loại khối FE này thực sự vẽ — chưa vẽ clarify thì bỏ "clarify" khỏi đây.
+  const VE_DUOC = new Set(["clarify", "notice"]);
+  const thay = new Set(
+    payload.blocks.filter((b) => b.text_ref && VE_DUOC.has(b.type)).map((b) => b.text_ref)
+  );
   return payload.blocks.map((b, i) => {
     switch (b.type) {
-      case "text":        return <ReactMarkdown key={i} remarkPlugins={[remarkGfm]}>{b.content}</ReactMarkdown>;
+      case "text":        return b.id && thay.has(b.id) ? null : <ReactMarkdown key={i} remarkPlugins={[remarkGfm]}>{b.content}</ReactMarkdown>;
       case "table":       return <SunTable key={i} block={b} />;
       case "chart":       return tables[b.data_ref] ? <SunChart key={i} block={b} table={tables[b.data_ref]} /> : null;
       case "kpi":         return <SunKpi key={i} items={b.items} />;
@@ -896,6 +922,7 @@ export function formatCell(value, col) {
 - [ ] Gửi đủ `session_id`, `locale`, `factoryCode`, `userId` (email), `userName`
 - [ ] `session_id` giữ nguyên trong một cuộc trò chuyện, đổi khi bấm "cuộc trò chuyện mới"
 - [ ] Vẽ theo `blocks`, bỏ qua `type` chưa biết
+- [ ] Khối `text` có `id` mà khối `clarify` / `notice` FE vẽ được trỏ tới (`text_ref`) thì không vẽ lại; chỉ vẽ `text` vẫn đủ ý (B106)
 - [ ] Markdown có bảng, không bật HTML thô
 - [ ] Bảng: định dạng đủ 10 kiểu cột (thêm `datetime`, `file`), ẩn cột `hidden`, cuộn ngang, phân trang/cuộn ảo khi >50 dòng
 - [ ] Biểu đồ lấy dữ liệu từ `data_ref`, trục theo `value_type`, vẫn hiện bảng
@@ -919,11 +946,11 @@ export function formatCell(value, col) {
 | *(tiếp)* `vẽ biểu đồ cột dựa theo dữ liệu trên` | có `chart` (`value_type: number`) |
 | *(tiếp)* `vẽ biểu đồ tỷ lệ đạt theo line` | có `chart` (`value_type: percent`) |
 | `với lượng hàng còn lại thì tháng 9 có đủ hay không` | `kpi` + `text` + `table` có cột `status` |
-| `sản lượng hôm nay` (**không** gửi `factoryCode`) | `clarify` với 4 nút nhà máy |
-| `bỏ cột Tên line đi` | `ui_command` |
+| `sản lượng hôm nay` (**không** gửi `factoryCode`) | `text` (câu hỏi + 4 nhà máy bằng chữ) + `clarify` với 4 nút, `text_ref` trỏ khối text |
+| `bỏ cột Tên line đi` | `text` mô tả lệnh + `ui_command` |
 | `ngoài sản lượng bạn còn cung cấp được gì` | `text` liệt kê các loại dữ liệu |
 | `tồn kho tháng 9` | `text` + `table` (tồn kho / trên line / ở NCC theo vật tư) |
-| gửi `mesToken` sai + hỏi `tồn kho tháng 9` | chỉ `notice` với `code: no_permission` |
+| gửi `mesToken` sai + hỏi `tồn kho tháng 9` | `text` + `notice` với `code: no_permission` (`text_ref`) |
 | `lịch sản xuất tuần này` | `table` (cột `datetime`, `status`) + `gantt` + `link` → `PP01010101` |
 | `hàng đang về` | `table` + `timeline` (theo `ETA`) + `link` → `MM01010601` |
 | `lịch bảo trì tháng 7` | `table` + `timeline` (theo `Ngày kế hoạch`) + `link` → `PP04040102` |
