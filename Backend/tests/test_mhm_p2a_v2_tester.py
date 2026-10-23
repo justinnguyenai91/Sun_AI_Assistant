@@ -427,5 +427,5 @@ if not LA_CON:
     check("E ... va khong in 'DAT' (khong tra loi bang KG sai)", "\nDAT" not in "\n" + out, out[-200:])
 
 shutil.rmtree(TAM, ignore_errors=True)
-print("%s - %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

@@ -86,8 +86,21 @@ def thu_muc_backup():
     ds.append(os.path.join(os.path.dirname(BACKEND), "_data", "backups"))
     for d in ds:
         if d and all(os.path.isfile(os.path.join(d, A["nha_may"][nm]["file"])) for nm in NM):
-            return d
-    return None
+            return d, {nm: A["nha_may"][nm]["file"] for nm in NM}
+    # MHM-P2a-v3: backup tren 113 xoay vong hang ngay -> tep A ghi (dem quet) mat sau mot ngay va R/J/K + 5 dot bien D
+    # chi R bat duoc bi bo qua IM LANG o tang 1. Khong thay tep dung ten thi doi chieu A voi DDL cua backup MOI NHAT cung
+    # nha may (luoc do -s; A phai khop luoc do MES hien tai — lech thi do, dung y "A cu -> sinh lai").
+    for d in ds:
+        if not (d and os.path.isdir(d)):
+            continue
+        moi = {nm: sorted(f for f in os.listdir(d) if re.fullmatch(r"%s_backup_\d{4}-\d{2}-\d{2}_\d{4}\.sql" % nm, f))
+               for nm in NM}
+        if all(moi.values()):
+            tep = {nm: v[-1] for nm, v in moi.items()}
+            print("GHI-CHU (khong tinh HONG): khong thay %s -> doi chieu voi backup moi nhat %s"
+                  % ([A["nha_may"][nm]["file"] for nm in NM], sorted(tep.values())))
+            return d, tep
+    return None, None
 
 
 def chuan_bi_ddl():
@@ -95,13 +108,13 @@ def chuan_bi_ddl():
     d = os.environ.get("P2A_DDL")
     if d:
         return {nm: open(os.path.join(d, nm + ".sql"), encoding="utf-8").read() for nm in NM}
-    bk = thu_muc_backup()
+    bk, tep = thu_muc_backup()
     if not bk:
         return None
     out = {}
     for nm in NM:
         f = os.path.join(TAM, nm + ".sql")
-        subprocess.run(["pg_restore", "-s", "-f", f, os.path.join(bk, A["nha_may"][nm]["file"])], check=True,
+        subprocess.run(["pg_restore", "-s", "-f", f, os.path.join(bk, tep[nm])], check=True,
                        timeout=600, capture_output=True)
         out[nm] = open(f, encoding="utf-8").read()
     os.environ["P2A_DDL"] = TAM
@@ -407,7 +420,9 @@ if b0 is not None:
     check("N sinh_kg_tree(A+B) == KG_TREE viet tay cu (tung o)", mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE) == KG_TREE_CU,
           mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE))
 check("N build_core.KG_TREE == KG_TREE viet tay cu", bc.KG_TREE == KG_TREE_CU)
-check("N B (repo) khong khai cot_nha_may_cha", all("cot_nha_may_cha" not in e for e in B_GOC["kg"]["cay_to_chuc"]))
+# MHM-P2a-v3 (dang B cua P1 cuoi: kg.to_chuc.goc, canh suy tu 'chua'): to_chuc CHI co goc, canh cay khong mang cot
+check("N B (repo) khong khai cot_nha_may_cha", set(B_GOC["kg"]["to_chuc"]) == {"goc"}
+      and all(set(e) == {"cha", "con"} for e in mhm.canh_to_chuc(B_GOC)), B_GOC["kg"]["to_chuc"])
 
 
 def ghi_a(a, ten):
@@ -457,10 +472,13 @@ if V1 is not None:
     b, l = nap_loi(duong_a=ghi_a(V1, "v1"))
     check("N A ban cu v1 (ad542f73) -> MoHinhMienLoi kem lenh sinh lai", b is None and l and "sinh lai" in l, (l or "")[:200])
 for ten, sua, chu in (
-        ("B khai lai cot_nha_may_cha (dung gia tri A)", lambda b: b["kg"]["cay_to_chuc"][6].update(
-            cot_nha_may_cha="pr_i_factory_code"), "cot_nha_may_cha"),
+        ("B khai lai cot_nha_may_cha (dung gia tri A)", lambda b: b["kg"]["to_chuc"].update(
+            cot_nha_may_cha={"process": "pr_i_factory_code"}), "cot_nha_may_cha"),
+        ("B khai lai cot_nha_may_cha trong canh 'chua' (dung gia tri A)",
+         lambda b: [e.update(cot_nha_may_cha="pr_i_factory_code") for e in b["vai_tro_canh"]["chua"]
+                    if (e["cha"], e["con"]) == ("process", "work_station")], "cot_nha_may_cha"),
         ("B la_cuoi.process.cot la", lambda b: b["kg"]["la_cuoi"]["process"].update(cot="final_yn_x"), "final_yn_x"),
-        ("B cay_to_chuc canh khong co trong A", lambda b: b["kg"]["cay_to_chuc"].append({"cha": "line", "con": "plant"}),
+        ("B cay_to_chuc canh khong co trong A", lambda b: b["vai_tro_canh"]["chua"].append({"cha": "line", "con": "plant"}),
          "plant")):
     bb = copy.deepcopy(B_GOC)
     sua(bb)
@@ -574,8 +592,12 @@ if DDL is not None:
 # o 3, 8 (va cot nha may CUA CHA, chu "i_factory_code" trong _kg_edge_src_sql) van tu KG_NODE_SOURCE / chu viet tay.
 # FK trong DDL noi ca hai phia -> doi chieu DDL; A khong giu phia cha -> bo cot do khoi A thi nap_b phai bao.
 # Chi ban goc: ban con (P2A_CON) bo qua de dot bien D khong do "san" vi K.
+# MHM-P2a-v3: phan doi chieu DDL cua K di cung duong "khong co backup -> bo qua" nhu R/J (truoc: DDL None -> TypeError,
+# ca bo sap); co backup thi kiem y nhu cu.
+if not LA_CON and DDL is None:
+    print("GHI-CHU (khong tinh HONG): khong thay backup -> bo qua phan doi chieu DDL cua K (FK DDL, khai quat khop FK DDL)")
 if not LA_CON:
-    for nm in NM:
+    for nm in (NM if DDL is not None else ()):
         _b, fk = doc_ddl(DDL[nm])
         for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in bc.KG_TREE:
             khop = [(cc, pc) for con, cc, cha, pc in fk
@@ -604,12 +626,12 @@ if not LA_CON:
     # Khai quat (dau vao khac ca S1 viet): canh vai_tro ngoai cay KG — cot fk + cot nha may lay tu A, mot cot, khop DDL
     _l, canh_tat = mhm._loai_a(A)
     ngoai = [(vai, e["cha"], e["con"]) for vai in ("chua", "phan_loai", "tham_chieu") for e in B_GOC["vai_tro_canh"][vai]
-             if {"cha": e["cha"], "con": e["con"]} not in [{"cha": x["cha"], "con": x["con"]} for x in B_GOC["kg"]["cay_to_chuc"]]]
+             if {"cha": e["cha"], "con": e["con"]} not in [{"cha": x["cha"], "con": x["con"]} for x in mhm.canh_to_chuc(B_GOC)]]
     check("K khai quat: >= 3 canh vai tro ngoai cay KG", len(ngoai) >= 3, ngoai)
     for vai, cha, con in ngoai:
         r = [mhm._cot_canh_a(canh_tat, cha, con, t) for t in ("cot", "cot_nha_may")]
         ok_ddl = True
-        for nm in NM:
+        for nm in (NM if DDL is not None else ()):
             _b, fk = doc_ddl(DDL[nm])
             ok_ddl &= any(cc_ == "t_md_" + con and ch == "t_md_" + cha and r[0][0] in cc and r[1][0] in cc
                           and dict(zip(cc, pc)).get(r[1][0], "").endswith("factory_code")
@@ -631,7 +653,9 @@ DOT = {
                                  "")],
     "so_sanh khong bao doi phien ban": [("app/dw/quet_luoc_do.py", 'if cu.get("phien_ban") != moi.get("phien_ban"):',
                                          "if False:")],
-    "nap_b khong chan cot_nha_may_cha": [("app/dw/mo_hinh_mien.py", 'if "cot_nha_may_cha" in e:', "if False:")],
+    # MHM-P2a-v3: B chan cot_nha_may_cha bang SCHEMA (khoa la) -> dot bien = SCHEMA cho phep khai lai
+    "nap_b khong chan cot_nha_may_cha": [("app/dw/mo_hinh_mien.py", '"to_chuc": OBJ({"goc": LOAI}),',
+                                          '"to_chuc": OBJ({"goc": LOAI}, {"cot_nha_may_cha": DICT(STR_NE, STR_NE)}),')],
     "nap_b khong so giua nha may": [("app/dw/mo_hinh_mien.py", "if len(ds[0]) != 1 or any(v != ds[0] for v in ds):",
                                      "if len(ds[0]) != 1:")],
     "nap_b khong kiem la_cuoi.cot": [("app/dw/mo_hinh_mien.py", 'elif v["cot"] not in tap[k]:', "elif False:")],
@@ -639,9 +663,9 @@ DOT = {
     "A: 4 canh S1 quay ve khoa cu": "A4",
     "A: DJVN process mat final_yn": "AF",
     "A: line mat 1 cot (lech DDL)": "AL",
-    "B: khai lai cot_nha_may_cha": [("app/config/mo_hinh_mien.yaml", "    - {cha: process, con: work_station}\n    - {cha: work_station, con: equipment_id}\n  # Co la cuoi",
-                                     "    - {cha: process, con: work_station, cot_nha_may_cha: pr_i_factory_code}\n"
-                                     "    - {cha: work_station, con: equipment_id}\n  # Co la cuoi")],
+    # MHM-P2a-v3: dang B P1 cuoi (to_chuc.goc) -> khai lai cot_nha_may_cha duoi to_chuc (dung gia tri A)
+    "B: khai lai cot_nha_may_cha": [("app/config/mo_hinh_mien.yaml", "  to_chuc:\n    goc: factory\n",
+                                     "  to_chuc:\n    goc: factory\n    cot_nha_may_cha: {process: pr_i_factory_code}\n")],
 }
 
 

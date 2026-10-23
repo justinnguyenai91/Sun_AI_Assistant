@@ -258,10 +258,23 @@ check("3b: bo canh work_station>process -> 'mat canh' dung nha may (%s)" % r,
 b = copy.deepcopy(A)
 b["nha_may"]["DJVN"]["canh"][0]["nguon"] = "ten"
 check("3b: doi nguon fk->ten bi bat (them canh + mat canh)", len(q.so_sanh(A, b)) == 2)
+# MHM-P2a-v3 (S2 chot (a) 24/10): A la nguon cot cay KG (MHM-P2a) -> doi COT khoa cua canh PHAI bao (P2a chat hon P0:
+# truoc "khong bao" vi A chua giu cot). So dong van khong bao (dem dong troi theo ngay, khong phai luoc do).
 b = copy.deepcopy(A)
 b["nha_may"]["TMS"]["canh"][0]["cot"] = ["cot_khac"]
 b["nha_may"]["TMS"]["loai_cap"]["t_md_line"]["so_dong"] = 99999
-check("3b: doi ten COT khoa / so dong khong bi bao (hanh vi da dinh: chi loai cap + canh + nguon)", q.so_sanh(A, b) == [])
+r = q.so_sanh(A, b)
+e0 = A["nha_may"]["TMS"]["canh"][0]
+check("3b: doi ten COT khoa canh -> bao DUNG 1 dong 'doi cot canh' dung nha may/canh; so dong khong bi bao (%s)" % r,
+      len(r) == 1 and r[0].startswith("TMS: doi cot canh %s>%s cot " % (e0["con"], e0["cha"])) and "cot_khac" in r[0])
+b = copy.deepcopy(A)
+b["nha_may"]["DJVN"]["canh"][0]["cot_nha_may"] = ["cot_khac"]
+r = q.so_sanh(A, b)
+check("3b: doi COT nha may cha cua canh -> bao DUNG 1 dong cho DJVN (%s)" % r,
+      len(r) == 1 and r[0].startswith("DJVN: doi cot canh") and "cot_nha_may" in r[0])
+b = copy.deepcopy(A)
+b["nha_may"]["TMS"]["loai_cap"]["t_md_line"]["so_dong"] = 99999
+check("3b: chi doi so dong -> khong bi bao", q.so_sanh(A, b) == [])
 
 # ---------------------------------------------------------------- 4. job_dem
 from app.dw import job_dem as jd  # noqa: E402

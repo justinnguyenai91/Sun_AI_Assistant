@@ -122,6 +122,12 @@ check("A co canh chua khai trong B va co dau nut khong ten", len(CANH_MOI) >= 3,
 CA_PHAI_LOI = []
 
 
+def a_canh(a, cha, con, nms=None):
+    """MHM-P2a-v3: canh cha -> con (ten loai) trong A `a`, o moi nha may hoac `nms`."""
+    return [e for nm, x in a["nha_may"].items() if nms is None or nm in nms for e in x["canh"]
+            if e["cha"] == "t_md_" + cha and e["con"] == "t_md_" + con]
+
+
 def pl(ten, sua_b=None, sua_a=None):
     CA_PHAI_LOI.append((ten, sua_b, sua_a))
 
@@ -164,8 +170,11 @@ for i, (cha, con) in enumerate(CANH_MOI[:3]):
     for vai in mhm.VAI_TRO:
         pl("canh moi %s->%s o %s (dau nut khong ten)" % (cha, con, vai),
            lambda d, cha=cha, con=con, vai=vai: VT(d)[vai].append({"cha": cha, "con": con}))
-    pl("loai dau nut khong ten %s o kg.to_chuc.cot_nha_may_cha (khong la cha cua canh nao trong cay)" % (con if con in KHONG_TEN else cha),
-       lambda d, cha=cha, con=con: d["kg"]["to_chuc"]["cot_nha_may_cha"].update({(con if con in KHONG_TEN else cha): "x"}))
+    # MHM-P2a-v3: B khong giu cot (cot tu A) -> B khai lai cot_nha_may_cha = khoa la; loai khong ten o kg.to_chuc chi con o `goc`
+    pl("loai dau nut khong ten %s o kg.to_chuc.cot_nha_may_cha (B khai lai: khoa la, cot lay tu A)" % (con if con in KHONG_TEN else cha),
+       lambda d, cha=cha, con=con: d["kg"]["to_chuc"].update(cot_nha_may_cha={(con if con in KHONG_TEN else cha): "x"}))
+    pl("loai dau nut khong ten %s o kg.to_chuc.goc" % (con if con in KHONG_TEN else cha),
+       lambda d, cha=cha, con=con: d["kg"]["to_chuc"].update(goc=(con if con in KHONG_TEN else cha)))
 # ---- (3) _kiem_truc (L4) -----------------------------------------------------------------------------------------------
 pl("L4 bo truc", lambda d: L4(d).pop("truc"))
 pl("L4 truc = None", lambda d: L4(d).update(truc=None))
@@ -222,9 +231,11 @@ pl("A TMS mat canh work_form->shift_info", sua_a=lambda a: a["nha_may"]["TMS"].u
 pl("A DJVN mat canh stock->line", sua_a=lambda a: a["nha_may"]["DJVN"].update(
     canh=[e for e in a["nha_may"]["DJVN"]["canh"] if not (e["cha"] == "t_md_stock" and e["con"] == "t_md_line")]))
 pl("kg.loai_tram thieu 'khong'", lambda d: d["kg"]["loai_tram"].pop("khong"))
-pl("kg.to_chuc thieu cot_nha_may_cha cua factory", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("factory"))
-pl("kg.to_chuc co cot cho cha khong thuoc cay (equipment_group)",
-   lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].update(equipment_group="x"))
+# MHM-P2a-v3: cot nha may cha cua factory nam o A (canh factory->plant `cot_nha_may`); B khai cot = khoa la
+pl("kg.to_chuc thieu cot_nha_may_cha cua factory (A TMS: canh factory->plant mat cot_nha_may)",
+   sua_a=lambda a: [e.pop("cot_nha_may") for e in a_canh(a, "factory", "plant", ["TMS"])])
+pl("kg.to_chuc co cot cho cha khong thuoc cay (equipment_group) (B khai lai: khoa la)",
+   lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={"equipment_group": "x"}))
 pl("thieu muc chi_so", lambda d: d.pop("chi_so"))
 pl("chi_so.oee khong co cap thap nhat", lambda d: d["chi_so"]["oee"].update(cap_thap_nhat=[]))
 pl("chi_so.oee cap_loc_api khong phai list", lambda d: d["chi_so"]["oee"].update(cap_loc_api="line"))
@@ -236,8 +247,15 @@ pl("A DJVN mat bang factory_configuration", sua_a=lambda a: a["nha_may"]["DJVN"]
 pl("A TMS mat bang factory_configuration", sua_a=lambda a: a["nha_may"]["TMS"]["loai_cap"].pop("t_md_factory_configuration"))
 pl("luat.cay (khoa tu dat) co ten LA", lambda d: lu(d, "L3").update(cay=["ten_la"]))
 pl("luat.cay (khoa tu dat) co loai-chua-co-ten", lambda d: lu(d, "L3").update(cay=[X1]))
-pl("to_chuc.cot_nha_may_cha rong", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}))
-pl("to_chuc bo cot cua process (process->work_station)", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("process"))
+pl("to_chuc.cot_nha_may_cha rong (B khai lai: khoa la)", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}))
+pl("to_chuc bo cot cua process (process->work_station) (A DJVN: canh mat cot_nha_may)",
+   sua_a=lambda a: [e.pop("cot_nha_may") for e in a_canh(a, "process", "work_station", ["DJVN"])])
+pl("to_chuc cot cua process (A) khac giua TMS/DJVN (DJVN = cot co that cua work_station)",
+   sua_a=lambda a: [e.update(cot_nha_may=["i_factory_code"]) for e in a_canh(a, "process", "work_station", ["DJVN"])])
+pl("to_chuc cot fk process->work_station (A) khong co trong bang con",
+   sua_a=lambda a: [e.update(cot=["zz_khong_co"]) for e in a_canh(a, "process", "work_station")])
+pl("to_chuc PK cua line (A) khac giua TMS/DJVN",
+   sua_a=lambda a: a["nha_may"]["DJVN"]["loai_cap"]["t_md_line"].update(khoa=["i_code"]))
 pl("equipment_id co 2 cha 'chua'",
    lambda d: (VT(d)["phan_loai"].remove({"cha": "equipment_code", "con": "equipment_id"}),
               VT(d)["chua"].append({"cha": "equipment_code", "con": "equipment_id"})))
@@ -262,10 +280,13 @@ pl("khoa la o kg.to_chuc", lambda d: d["kg"]["to_chuc"].update(khoa_la=1))
 pl("khoa la o ten_loai.plant", lambda d: d["ten_loai"]["plant"].update(ten_zh=["x"]))
 pl("ten_loai co ten cho loai B khong dung", lambda d: d["ten_loai"].update({X1: {"ten_vi": ["x"], "ten_en": ["x"], "ten_ko": ["x"]}}))
 pl("kg.to_chuc.goc khong phai goc cay chua (plant)", lambda d: d["kg"]["to_chuc"].update(goc="plant"))
-pl("kg.to_chuc.goc = plant va bo luon cot cua factory (cay con lai van 'hop le' nhung goc khong phai goc cay chua)",
-   lambda d: (d["kg"]["to_chuc"].update(goc="plant"), d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("factory")))
-pl("kg.to_chuc.goc = work_station va chi giu cot cua work_station", lambda d: (d["kg"]["to_chuc"].update(
-    goc="work_station", cot_nha_may_cha={"work_station": "workstation_i_factory_code"})))
+# MHM-P2a-v3: "bo cot cua factory" lam tren A (cot o A); goc sai van PHAI bao du A mat cot cua factory
+pl("kg.to_chuc.goc = plant va A bo luon cot cua factory (cay con lai van 'hop le' nhung goc khong phai goc cay chua)",
+   lambda d: d["kg"]["to_chuc"].update(goc="plant"),
+   lambda a: [e.pop("cot_nha_may") for e in a_canh(a, "factory", "plant")])
+pl("kg.to_chuc.goc = work_station (cot cua work_station tu A)", lambda d: d["kg"]["to_chuc"].update(goc="work_station"))
+pl("kg.to_chuc.goc = work_station va B khai lai cot cua work_station", lambda d: d["kg"]["to_chuc"].update(
+    goc="work_station", cot_nha_may_cha={"work_station": "workstation_i_factory_code"}))
 
 # ---- (8) vong 4: ten trung sau KHI CHUAN HOA (NFD/NFC, hoa-thuong, rong, NFKC) — cung mot ham chuan hoa -------------------------
 import unicodedata as _ud  # noqa: E402
@@ -318,9 +339,9 @@ def bo_kiem(mod, som=False):
     try:
         gia_b = {"vai_tro_canh": {"chua": [{"cha": "A", "con": "B"}, {"cha": "A", "con": "C"}, {"cha": "C", "con": "D"},
                                            {"cha": "B", "con": "E"}, {"cha": "Z", "con": "Y"}]},
-                 "kg": {"to_chuc": {"goc": "A", "cot_nha_may_cha": {"A": "a", "B": "b", "C": "c"}}}}
-        if [(e["cha"], e["con"], e["cot_nha_may_cha"]) for e in mod.canh_to_chuc(gia_b)] != \
-                [("A", "B", "a"), ("A", "C", "a"), ("B", "E", "b"), ("C", "D", "c")]:
+                 "kg": {"to_chuc": {"goc": "A"}}}  # MHM-P2a-v3: B khong giu cot -> canh chi {cha, con}
+        if [tuple(sorted(e.items())) for e in mod.canh_to_chuc(gia_b)] != \
+                [(("cha", x), ("con", y)) for x, y in (("A", "B"), ("A", "C"), ("B", "E"), ("C", "D"))]:
             sai.append("canh_to_chuc: thu tu/pham vi canh khong dung (duyet sau tu goc, bo cay khac)")
     except Exception as e:  # noqa: BLE001
         sai.append("canh_to_chuc nem %s" % type(e).__name__)
@@ -672,7 +693,7 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
          "            for nm, tap in list(self.loai_a.items())[:1]:\n                if v not in tap:"),
         ("D18 canh chi kiem nha may dau", "        for nm, tap in canh.items():\n            if (cha, con) not in tap:",
          "        for nm, tap in list(canh.items())[:1]:\n            if (cha, con) not in tap:"),
-        ("D19 kg.to_chuc.goc khong phai goc cay chua khong bi bao (vong 4: truoc la 'canh khong thuoc chua')", '    if tc["goc"] not in goc:', "    if False:"),
+        ("D19 kg.to_chuc.goc khong phai goc cay chua khong bi bao (vong 4: truoc la 'canh khong thuoc chua'; MHM-P2a-v3: neo theo bien goc_tc)", '    if goc_tc not in goc:', "    if False:"),
         ("D20 loai_tram schema bo khoa 'khong'", '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM, "khong": _LOAI_TRAM}),',
          '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM}),'),
         ("D21 tien to t_md_ doi", 'TIEN_TO = "t_md_"', 'TIEN_TO = "t_mx_"'),
@@ -680,14 +701,18 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
         ("D23b khoa la khong bi bao", "            if kk not in bat_buoc and kk not in tuy_chon:", "            if False:"),
         ("D24 kieu list khong kiem (nem ngoai le tran)", '            if not isinstance(v, list):\n                return self.loi.append("%s phai la danh sach" % duong)',
          "            if False:\n                pass"),
-        ("D25 to_chuc thieu cot cua cha khong bi bao (vong 4: truoc la 'cay_to_chuc khong du canh chua')", "        for x in sorted(cha_cay - set(tc[\"cot_nha_may_cha\"])):", "        for x in []:"),
-        ("D32 to_chuc co cot thua cho loai khong la cha khong bi bao", "        for x in sorted(set(tc[\"cot_nha_may_cha\"]) - cha_cay):", "        for x in []:"),
+        # MHM-P2a-v3: D25/D32/D36 tro lai doan P2a tuong duong (cot tu A o pha 3; B khai cot = khoa la o SCHEMA)
+        ("D25 to_chuc thieu cot cua cha khong bi bao (P2a: canh A thieu cot o pha 3 khong bao)",
+         '            if l:\n                loi.append("kg.to_chuc: " + l)\n            else:\n                b[dich][k] = cot',
+         '            if False:\n                pass\n            else:\n                b[dich][k] = cot'),
+        ("D32 to_chuc co cot thua cho loai khong la cha khong bi bao (P2a: SCHEMA cho B khai lai cot_nha_may_cha)",
+         '"to_chuc": OBJ({"goc": LOAI}),', '"to_chuc": OBJ({"goc": LOAI}, {"cot_nha_may_cha": DICT(STR_NE, STR_NE)}),'),
         ("D33 YAML khoa trung lai bi nuot (loader thuong)", "            b = nap_chat(f)", "            b = __import__('yaml').safe_load(f)"),
         # vong 5 (coder): ten_chuan them bo ky tu rong 0 + gop khoang trang -> chi doi CHUOI NEO (dong return moi); dot bien giu nguyen
         # vong 5c (S2): thu tu bo vo hinh -> NFKC -> casefold -> NFKC -> lai chi doi CHUOI NEO; dot bien giu nguyen
         ("D34 ten trung chi so voi strip().lower() (khong NFKC)", 'return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())', "return x.strip().lower()"),
         ("D35 ten trung chi NFC (khong NFKC/casefold)", 'return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())', 'return unicodedata.normalize("NFC", x).strip()'),
-        ("D36 canh to chuc khong theo goc (lay moi canh chua)", '    tc, kq, cho, da = b["kg"]["to_chuc"], [], [b["kg"]["to_chuc"]["goc"]], set()', '    tc, kq, cho, da = b["kg"]["to_chuc"], [], [e["cha"] for e in b["vai_tro_canh"]["chua"]], set()'),
+        ("D36 canh to chuc khong theo goc (lay moi canh chua)", '    kq, cho, da = [], [b["kg"]["to_chuc"]["goc"]], set()', '    kq, cho, da = [], [e["cha"] for e in b["vai_tro_canh"]["chua"]], set()'),
         ("D37 canh to chuc theo thu tu khai (khong duyet sau): bo reversed", "cho.extend(reversed(con_cua.get(x, ())))", "cho.extend(con_cua.get(x, ()))"),
         ("D26 A.nha_may khong can == lr.LIVE", 'if set(a["nha_may"]) != set(load_raw.LIVE):', "if False:"),
         ("D27 khong tu gom loai B dung", "            self.dung.add(v)\n", "            pass\n"),
@@ -715,12 +740,13 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
     print("INFO dot bien ma loader: %d/%d bi bat; song: %s" % (sum(1 for _, n in kq_dot if n), len(kq_dot),
                                                               [t for t, n in kq_dot if not n]))
     # sinh_kg_tree: dot bien nho -> KG_TREE khac
-    cu_ = "kq.append((c, bang(c), ns[c][2], b[\"_cot_fk\"][(e[\"cha\"], e[\"con\"])], e[\"cot_nha_may_cha\"], p, bang(p), ns[p][2]))"
+    # MHM-P2a-v3: neo D23 tro lai dong sinh_kg_tree P2a (cot tu A); dot bien giu nguyen: doi loai con <-> cha
+    cu_ = 'kq.append((c, TIEN_TO + e["con"], b["_id"][e["con"]], b["_cot_fk"][k], b["_cot_nha_may_cha"][k], p,'
     check("D23 chuoi sinh_kg_tree ton tai", goc.count(cu_) == 1)
     thu_muc = tempfile.mkdtemp(dir=tmp)
     duong = os.path.join(thu_muc, "mhm_d23.py")
     with open(duong, "w", encoding="utf-8") as f:
-        f.write(goc.replace(cu_, cu_.replace("(c, bang(c), ns[c][2],", "(p, bang(c), ns[c][2],")))
+        f.write(goc.replace(cu_, cu_.replace("((c, TIEN_TO", "((p, TIEN_TO")))
     m = nap_mod(duong, "mhm_d23")
     kq, b = thu(m)
     check("D23 sinh_kg_tree doi loai con <-> cha -> KG_TREE != hien hanh (bi bat)",
@@ -733,8 +759,9 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
         ("A mat nha may DJVN (A khong con khoa == lr.LIVE)", None, lambda a: a["nha_may"].pop("DJVN")),
         ("luat.cay co ten LA khi cap rong (L3.cay=['ten_la'])", lambda d: lu(d, "L3").update(cay=["ten_la"]), None),
         ("luat.cay co loai-chua-co-ten khi cap rong", lambda d: lu(d, "L3").update(cay=[X1]), None),
-        ("to_chuc.cot_nha_may_cha rong", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}), None),
-        ("to_chuc bo cot cua process (process->work_station)", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("process"), None),
+        ("to_chuc.cot_nha_may_cha rong (B khai lai)", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}), None),
+        ("to_chuc bo cot cua process (A: canh process->work_station mat cot_nha_may)", None,
+         lambda a: [e.pop("cot_nha_may") for e in a_canh(a, "process", "work_station")]),
         ("equipment_id co 2 cha 'chua' (them equipment_code->equipment_id vao chua)",
          lambda d: (VT(d)["phan_loai"].remove({"cha": "equipment_code", "con": "equipment_id"}),
                     VT(d)["chua"].append({"cha": "equipment_code", "con": "equipment_id"})), None),
