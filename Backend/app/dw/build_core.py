@@ -30,6 +30,7 @@ import time
 
 from app.dw import drive_fetch
 from app.dw import load_raw as lr
+from app.dw import mo_hinh_mien as mhm
 
 log = logging.getLogger("build_core")
 
@@ -686,18 +687,16 @@ KG_NODE_SOURCE = (
 KG_NODE_TYPES = tuple(x[0] for x in KG_NODE_SOURCE)
 # Cay to chuc cho phep tinh lai doc lap: (loai con, bang con, cot id con, cot id cha, cot nha may cua cha, loai cha,
 # bang cha, cot id cha trong bang cha). Canh = con co (id cha, nha may cha) nam trong bang cha.
-KG_TREE = (
-    ("plant", "t_md_plant", "plant_id", "factory_id", "factory_i_factory_code", "factory", "t_md_factory", "factory_id"),
-    ("team", "t_md_team", "team_id", "plant_id", "plant_i_factory_code", "plant", "t_md_plant", "plant_id"),
-    ("group", "t_md_group", "group_id", "team_id", "team_i_factory_code", "team", "t_md_team", "team_id"),
-    ("part", "t_md_part", "part_id", "group_id", "group_i_factory_code", "group", "t_md_group", "group_id"),
-    ("line", "t_md_line", "line_id", "part_id", "part_i_factory_code", "part", "t_md_part", "part_id"),
-    ("process", "t_md_process", "process_id", "line_id", "line_i_factory_code", "line", "t_md_line", "line_id"),
-    ("work_station", "t_md_work_station", "workstation_id", "process_id", "pr_i_factory_code", "process",
-     "t_md_process", "process_id"),
-    ("equipment", "t_md_equipment_id", "i_equipment_id_id", "i_equipment_workstation_id", "workstation_i_factory_code",
-     "work_station", "t_md_work_station", "workstation_id"),
-)
+# MHM-P1 (22/10): SINH tu luoc do A (cha-con, cot fk) + tep khai tay B (vai tro canh 'chua', cot ma nha may cua cha),
+# thay ban viet tay; B tham chieu loai khong co trong A thi import loi (app/dw/mo_hinh_mien.py). Test tai hien ban cu:
+# tests/test_mo_hinh_mien.py.
+MO_HINH_MIEN = mhm.nap_b()
+KG_TREE = mhm.sinh_kg_tree(MO_HINH_MIEN, KG_NODE_SOURCE)
+# Phan them o P1 (chua noi vao SQL KG): nut HQ ao, co la_cuoi (final_yn), loai tram may / nguoi / khong.
+KG_THEM = mhm.sinh_kg_them(MO_HINH_MIEN)
+KG_HQ = KG_THEM["hq"]
+KG_LA_CUOI = KG_THEM["la_cuoi"]
+KG_LOAI_TRAM = KG_THEM["loai_tram"]
 KG_TREE_REL = "chua"
 # Moi quan he (loai nguon, rel, loai dich) hop le. Canh khac (rel la / sai chieu) -> --check SAI.
 KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (

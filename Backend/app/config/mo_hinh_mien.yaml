@@ -1,0 +1,196 @@
+# Mo hinh mien (chu SP 22/10) — phan KHAI TAY (B). Tai lieu: docs/mo-hinh-mien-20261022.md muc 2, 4, 8.
+# CHI chua cai du lieu khong noi. Moi ten LOAI cap (khoa `cha`, `con`, `loai`, `cap`...) la ten bang trong luoc do A
+# (app/config/luoc_do_mes.json) bo tien to t_md_ (work_station, equipment_id, stock...). Loader
+# (app/dw/mo_hinh_mien.py) nap LOI neu mot ten khong co trong A (ca TMS lan DJVN) hoac mot canh khong co trong A.
+# TRANG THAI: chu SP DUYET 22/10 (tai lieu muc 8). Rieng ten vi/en/ko cua 4 loai work_form, detail_time, material_group,
+# material_master KHONG co trong bang 2.2 cua tai lieu: coder dat tam de loader bat buoc ten cho MOI loai B dung -> cho
+# S2 / chu SP chot (xem ghi chu tai ten_loai).
+
+# 2.1 Vai tro cua canh (cha -> con theo A). Canh khong khai = tham chieu (khong cong don). Moi canh CHI MOT vai tro.
+vai_tro_canh:
+  chua:   # cong don duoc len cha: factory->...->work_station->may; stock->zone->bin
+    - {cha: factory, con: plant}
+    - {cha: plant, con: team}
+    - {cha: team, con: group}
+    - {cha: group, con: part}
+    - {cha: part, con: line}
+    - {cha: line, con: process}
+    - {cha: process, con: work_station}
+    - {cha: work_station, con: equipment_id}
+    - {cha: stock, con: zone}
+    - {cha: zone, con: bin}
+    - {cha: work_form, con: shift_info}   # cay Ca (tai lieu dau trang + muc 2.4 luat 4): work_form -> shift_info -> detail_time
+    - {cha: shift_info, con: detail_time}
+  phan_loai:   # equipment_group->code->may; material_group->vat tu
+    - {cha: equipment_group, con: equipment_code}
+    - {cha: equipment_code, con: equipment_id}
+    - {cha: material_group, con: material_master}
+  tham_chieu:   # khong cong don: line->stock, vat tu->stock (stock la cha trong A)
+    - {cha: stock, con: line}
+    - {cha: stock, con: material_master}
+
+# 2.2 Ten vi / en / ko cua tung LOAI cap (khong phai ten phan tu). Moi o la danh sach cac cach goi.
+ten_loai:
+  factory: {ten_vi: [nhà máy], ten_en: [factory], ten_ko: [공장]}
+  plant: {ten_vi: [xưởng], ten_en: [plant], ten_ko: [플랜트]}
+  team: {ten_vi: [tổ, team], ten_en: [team], ten_ko: [팀]}
+  group: {ten_vi: [nhóm], ten_en: [group], ten_ko: [그룹]}
+  part: {ten_vi: [bộ phận], ten_en: [part], ten_ko: [파트]}
+  line: {ten_vi: [line, dây chuyền], ten_en: [line], ten_ko: [라인]}
+  process: {ten_vi: [công đoạn], ten_en: [process], ten_ko: [공정]}
+  work_station: {ten_vi: [trạm], ten_en: [workstation, station], ten_ko: [작업장, 스테이션]}
+  equipment_id: {ten_vi: [máy, thiết bị], ten_en: [machine, equipment], ten_ko: [설비, 장비]}
+  equipment_group: {ten_vi: [nhóm máy], ten_en: [equipment group], ten_ko: [설비그룹]}
+  equipment_code: {ten_vi: [loại máy], ten_en: [type], ten_ko: [설비코드]}
+  stock: {ten_vi: [kho], ten_en: [storage], ten_ko: [창고]}
+  zone: {ten_vi: [khu], ten_en: [zone], ten_ko: [구역]}
+  bin: {ten_vi: [ô, bin], ten_en: [bin], ten_ko: [빈]}
+  shift_info: {ten_vi: [ca], ten_en: [shift], ten_ko: [근무조, 교대]}
+  # 4 loai duoi KHONG co trong bang 2.2: ten do coder dat tam (loader bat buoc ten cho moi loai B dung) -> CHO CHOT.
+  work_form: {ten_vi: [hình thức làm việc], ten_en: [work form], ten_ko: [근무형태]}
+  detail_time: {ten_vi: [khung giờ chi tiết], ten_en: [detail time], ten_ko: [상세시간]}
+  material_group: {ten_vi: [nhóm vật tư], ten_en: [material group], ten_ko: [자재그룹]}
+  material_master: {ten_vi: [vật tư], ten_en: [material], ten_ko: [자재]}
+
+# 2.3 Chi so x cap x nguon. `cap_thap_nhat` / `cap_loc_api` = danh sach loai cap (rong = khong co / "—").
+# `nguon` va `ghi_chu` chep nguyen van tu bang cua tai lieu.
+chi_so:
+  san_luong:
+    cap_thap_nhat: [work_station]
+    cap_loc_api: [process]
+    nguon: "fact_production_scan / productionOrder, production-result"
+    ghi_chu: "trạm (`fact_production_scan`); API: process (`production-result`, mỗi dòng có trạm)"
+  luot_quet_nguon_1_san_luong:
+    cap_thap_nhat: [work_station]
+    cap_loc_api: [process]
+    nguon: "kho hiện chỉ giữ lượt quét final (`final_yn='Y'`) → cần bổ sung lượt quét mọi công đoạn"
+    ghi_chu: "process, rồi Sun lọc trạm"
+  luot_quet_nguon_2_equipment_raw_data:
+    cap_thap_nhat: [equipment_id]
+    cap_loc_api: [equipment_id]
+    nguon: "chưa có đường nào dùng"
+    ghi_chu: "máy × serial (`eq.thong_so`); API: máy (`equipment-raw-data/search-v2` PP04070202)"
+  loi:
+    cap_thap_nhat: [work_station]
+    cap_loc_api: [process]
+    nguon: "fact_defect / API"
+    ghi_chu: "API: process (`process-defect`)"
+  dung_may_dung_line:
+    cap_thap_nhat: [equipment_id, work_station]
+    cap_loc_api: [equipment_id, process]
+    nguon: "fact_loss_time / API"
+    ghi_chu: "máy / trạm; API: máy (equipCode) / process"
+  oee:
+    cap_thap_nhat: [line]
+    cap_loc_api: []
+    nguon: "facts_daily_line_oee / oee_service"
+    ghi_chu: "line × ngày; Sun tự tính từ 6 API"
+  bao_tri:
+    cap_thap_nhat: [equipment_id]
+    cap_loc_api: []
+    nguon: "fact_maintenance"
+    ghi_chu: ""
+  nhan_luc:
+    cap_thap_nhat: [line]
+    cap_loc_api: []
+    nguon: "fact_line_workforce"
+    ghi_chu: "line (nguồn có process)"
+  ton_kho:
+    cap_thap_nhat: [bin]
+    cap_loc_api: []
+    nguon: ""
+    ghi_chu: "bin? (cần kiểm — kho Sun có `core_70/90` stock/onhand)"
+    can_kiem: true
+# Cach gop len cha (tai lieu 2.3): so dem thi cong; ti le thi tinh lai tu tu / mau.
+gop_len_cha:
+  so_dem: cong
+  ti_le: tinh_lai_tu_tu_mau
+
+# 2.4 Luat nghiep vu (chep tu tai lieu da DUYET, KHONG them luat). `cap` = loai cap luat nhac toi; moi `cap` phai nam trong mot cay
+# 'chua' (goc cay = loai khong co cha 'chua', loader tu suy tu vai_tro_canh; KHONG khai tay).
+luat:
+  - ma: L1
+    cap: [work_station, process, equipment_id, line]
+    noi_dung: >-
+      Loại trạm: trạm máy = có máy (t_md_equipment_id.i_equipment_workstation_id); trạm người = không có máy và có lượt
+      quét MANUAL; không có gì = không có máy và không có lượt quét. "Trạm final" là trạm thuộc process final_yn=Y của
+      line, và không có máy.
+  - ma: L2
+    cap: [line, process, work_station, equipment_id]
+    noi_dung: >-
+      Lượt quét có 2 nguồn: (i) sản lượng, (ii) equipment raw data. Đếm DISTINCT serial, ở mọi cấp line / process /
+      trạm / máy. Nút không có máy thì chỉ có nguồn (i), và câu trả lời nói rõ điều đó. Luôn nêu cả hai số và mức lệch,
+      ở mọi mức lệch. Không phán đạt / không đạt khi chưa có ngưỡng. Không bao giờ trả lượt quét bằng lỗi / OEE /
+      dừng máy.
+  - ma: L3
+    cap: []
+    noi_dung: >-
+      Chọn kho hay API theo kỳ. Mỗi nguồn khai "có dữ liệu tới T": raw data trong kho ≈ 22:00 hôm qua; fact là kỳ
+      đã đóng. Kỳ ≤ T dùng kho; > T dùng API; cắt ngang T thì ghép hai phần và nêu ranh giới.
+  - ma: L4
+    cap: [shift_info]
+    truc:
+      san_xuat:   # ngay san xuat 06:00 -> 06:00 hom sau
+        chi_so: [san_luong, luot_quet_nguon_1_san_luong, luot_quet_nguon_2_equipment_raw_data, loi, dung_may_dung_line, oee]
+        gio_bat_dau_tu: t_md_factory_configuration   # KHONG dat cung gio trong code
+      lich:       # ngay lich 00:00 -> 24:00
+        chi_so: [ton_kho]
+        nhom_khac: [mua_hang]
+      khong_gan: [bao_tri, nhan_luc]   # chua co trong tai lieu ngay nao: khai ro la KHONG gan truc
+    noi_dung: >-
+      Trục ngày. Chỉ số sản xuất (sản lượng, lỗi, dừng máy, OEE, lượt quét) dùng ngày sản xuất 06:00 → 06:00 hôm sau;
+      giờ bắt đầu lấy từ Factory Configuration (t_md_factory_configuration), không đặt cứng trong code. Kho, mua hàng
+      dùng ngày lịch 00:00 → 24:00. Câu trả lời ghi rõ đang dùng trục ngày nào. Ca: khung ca lấy từ lịch đăng ký ca của
+      line ngày đó (cây Ca work_form → shift_info → detail_time). Line không có lịch ngày đó thì nói rõ là không có lịch
+      ca, không trả số cả ngày thay cho ca.
+  - ma: L5
+    cap: []
+    noi_dung: "HQ: mục 4."
+  - ma: L6
+    cap: [line, work_station, equipment_id, stock, bin]
+    noi_dung: >-
+      Phần tử mới trong ngày. KG chỉ dựng mỗi đêm, nên một line / trạm / máy / kho / bin tạo trong ngày chưa có trong
+      KG. Tầng 2 không thấy nút trong KG thì tra danh mục qua API MES (đúng loại cấp, theo mã / tên); API có thì dùng và
+      ghi nguồn "danh mục MES (API)"; API cũng không có thì trả lời "chưa có trong danh mục tới tối qua" kèm mốc dựng
+      KG. Không đoán, không thay bằng nút gần giống.
+
+# Muc 4: HQ la nut AO cua Sun (MES khong co cap HQ). Nha may = load_raw.LIVE tru ma khop bo_ma_nha_may (KHONG khai danh sach o day).
+# Chi so dem thi cong; ti le tinh lai tu tu / mau cua hai nha may; luon kem so rieng tung nha may.
+# Ten goi: chu SP chot 22/10 (tai lieu muc 4, muc 8 cau 1).
+hq:
+  ma: HQ
+  # GIU, khong xoa: hien load_raw.LIVE chi co FAC01/DJVN1 nen mau "*_CLOUD" chua loai ma nao (khong tac dung hom nay). Day la quy tac
+  # muc 4 cua tai lieu (ma nha may dam may khong phai nha may that) — de khi LIVE them ma *_CLOUD thi HQ tu dong khong goi no la nha may.
+  bo_ma_nha_may: ["*_CLOUD"]
+  ten_vi: [toàn công ty]
+  ten_en: [company-wide]
+  ten_ko: [전사]
+
+# Cau truc dung KG ma A CHUA giu (A khong ghi cot): cot ma nha may cua CHA trong bang CON, ten LOAI trong KG khi khac
+# ten bang, cot co final_yn, loai tram.
+kg:
+  ten_loai_kg: {equipment_id: equipment}   # con lai: ten loai KG = ten bang
+  # Cay to chuc KG: cac canh SUY RA tu vai_tro_canh.chua duoi `goc` (khong khai lai). Chi khai cot ma nha may cua CHA (A khong giu;
+  # ten khong theo mot quy tac nen khong suy duoc).
+  to_chuc:
+    goc: factory
+    cot_nha_may_cha:
+      factory: factory_i_factory_code
+      plant: plant_i_factory_code
+      team: team_i_factory_code
+      group: group_i_factory_code
+      part: part_i_factory_code
+      line: line_i_factory_code
+      process: pr_i_factory_code
+      work_station: workstation_i_factory_code
+  # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql). Tram final = thuoc process
+  # co co nay VA khong co may (luat L1).
+  la_cuoi:
+    process: {cot: final_yn, gia_tri: "Y"}
+    work_station: {tu_cap_cha: process, va_khong_co: [equipment_id]}
+  # Loai tram (L1, chu SP chot 22/10): may / nguoi / khong. `may` xac dinh duoc tu A (canh chua work_station->equipment_id).
+  # `nguoi` can dem luot quet MANUAL — A khong chua du lieu do: viec tinh cho P2.
+  loai_tram:
+    may: {dieu_kien: "có con equipment_id qua cạnh chứa work_station→equipment_id"}
+    nguoi: {dieu_kien: "không có máy và có lượt quét MANUAL", trang_thai: "cho_P2"}
+    khong: {dieu_kien: "không có máy và không có người", trang_thai: "cho_P2"}

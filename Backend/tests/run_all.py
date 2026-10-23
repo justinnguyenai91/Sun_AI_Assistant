@@ -1418,6 +1418,33 @@ UNIT = [
     # run_all KHONG co co "da biet HONG": bo nay lam bang TONG HOP bao 1 tang HONG cho den khi P5 sua; KHONG noi test.
     ("MHM-P0 — test_luoc_do: ontology/tools/templates tham chiếu lược đồ A (JSON) + B; 3 ngôn ngữ; đột biến (HỎNG có chủ ý tới P5)",
      ["tests/test_luoc_do.py"], ""),
+    # MHM-P1 (22/10): B khai tay + KG_TREE sinh tu A + B giong het ban viet tay cu; HQ ao / la_cuoi / loai tram; dot bien
+    ("MHM-P1 — mo_hinh_mien.yaml (B) nạp lỗi khi tham chiếu loại không có trong A; KG_TREE sinh == bản cũ + HQ/la_cuoi/loại trạm; đột biến",
+     ["tests/test_mo_hinh_mien.py"], ""),
+    # MHM-P1 tester doc lap: KG_TREE/KG_RELS/SQL == b10e6904 tung byte; B doi chieu tai lieu; nap_b bao loi; dot bien ma + du lieu
+    ("MHM-P1 tester — KG == b10e6904 từng byte; B khớp tài liệu 2.1–2.4/4; nap_b báo lỗi; đột biến mã + dữ liệu",
+     ["tests/test_mhm_p1_tester.py"], ""),
+    # MHM-P1 vong 2 tester doc lap lan 2: HQ vs LIVE, ten cho MOI loai, B parse tu doc DUYET, _kiem_truc/cay/cap/canh trung, dau-cuoi /analyze, 21 dot bien
+    ("MHM-P1 tester 2 — HQ==LIVE, tên mọi loại, B==tài liệu DUYỆT (parse .md), _kiem_truc/cay/cap, đầu-cuối /analyze, đột biến loader",
+     ["tests/test_mhm_p1_tester2.py"], ""),
+    # MHM-P1 vong 3 tester: dau vao B hong cung lop (khoa lai long sau, list rong, chuoi thay list, NFC/NFD, YAML trung khoa, LIVE moi), KG==b10e6904, dau-cuoi /analyze
+    ("MHM-P1 tester 3 — B hỏng cùng lớp (khóa lạ sâu, list rỗng, chuỗi/list, NFC/NFD, YAML trùng khóa, LIVE mới), KG==b10e6904, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_tester3.py"], ""),
+    # MHM-P1 vong 4 tester: khoa YAML trung nhieu do sau, ten_chuan Unicode, canh chua thieu/vong/tu tro, mot cho, dot bien, dau-cuoi
+    ("MHM-P1 v4 tester — khóa YAML trùng nhiều độ sâu, ten_chuan Unicode, cạnh chua thiếu/vòng/tự trỏ, một chỗ, đột biến, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v4_tester.py"], ""),
+    # MHM-P1 vong 5 coder: yaml_chat dem trung tren value GOC (merge key hop le), mot lop loi YamlChatLoi, ten_chuan gop khoang trang/ZW
+    ("MHM-P1 v5 — merge key không bị báo trùng, mọi lỗi YAML là YamlChatLoi→MoHinhMienLoi (tên tệp+dòng), ten_chuan khoảng trắng/ZWSP, đột biến, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v5.py"], ""),
+    # MHM-P1 vong 5 tester: merge/nguon merge/hai << /file khong UTF-8, ten_chuan bo MOI ky tu vo hinh (loai Cf), dot bien, dau-cuoi
+    ("MHM-P1 v5 tester — nguồn merge trùng khoá, hai <<, BOM/không UTF-8, ten_chuan bỏ mọi ký tự vô hình (Cf), đột biến, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v5_tester.py"], ""),
+    # MHM-P1 vong 5b tester: ten_chuan bo vo hinh TRUOC NFKC (Cf chen giua chu va dau ket hop / jamo), luy dang, dot bien
+    ("MHM-P1 v5b tester — ky tu vo hinh chen giua chu và dấu/jamo vẫn ra MỘT tên, ten_chuan lũy đẳng, đột biến thứ tự, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v5b_tester.py"], ""),
+    # MHM-P1 vong 5c tester: ten_chuan luy dang tren 6000 chuoi ngau nhien, casefold-khong-dong, Cf moi vi tri, dot bien thu tu
+    ("MHM-P1 v5c tester — ten_chuan lũy đẳng (chuỗi ngẫu nhiên, casefold không đóng NFKC), Cf mọi vị trí, nap_b báo trùng, đột biến",
+     ["tests/test_mhm_p1_v5c_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
