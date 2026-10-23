@@ -1430,6 +1430,9 @@ UNIT = [
     # MHM-P1 vong 3 tester: dau vao B hong cung lop (khoa lai long sau, list rong, chuoi thay list, NFC/NFD, YAML trung khoa, LIVE moi), KG==b10e6904, dau-cuoi /analyze
     ("MHM-P1 tester 3 — B hỏng cùng lớp (khóa lạ sâu, list rỗng, chuỗi/list, NFC/NFD, YAML trùng khóa, LIVE mới), KG==b10e6904, đầu-cuối /analyze",
      ["tests/test_mhm_p1_tester3.py"], ""),
+    # MHM-P1 vong 4 tester: khoa YAML trung nhieu do sau, ten_chuan Unicode, canh chua thieu/vong/tu tro, mot cho, dot bien, dau-cuoi
+    ("MHM-P1 v4 tester — khóa YAML trùng nhiều độ sâu, ten_chuan Unicode, cạnh chua thiếu/vòng/tự trỏ, một chỗ, đột biến, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v4_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
