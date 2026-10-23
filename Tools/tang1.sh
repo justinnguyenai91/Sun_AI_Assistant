@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Chạy tầng 1 đầy đủ với tối đa N lượt song song (chủ SP 18/10/2026: 2–3 bản cùng lúc).
 # Dùng: Tools/tang1.sh <thư mục Backend của worktree> [file log]
-#   SUN_TANG1_SLOTS=2 (mặc định, tối đa 3). Slot 1 = /tmp/sun_run_all.lock (khoá cũ, prompt cũ vẫn tính),
+#   SUN_TANG1_SLOTS=2 (mặc định, TỐI ĐA 2 TOÀN MÁY — chủ SP 23/10 sau OOM; đặt lớn hơn vẫn chỉ 2). Slot 1 = /tmp/sun_run_all.lock (khoá cũ, prompt cũ vẫn tính),
 #   slot k>1 = /tmp/sun_run_all.lock<k>. Hết slot thì chờ (tối đa 6 giờ).
 # Container tạm trong test đã đặt tên ngẫu nhiên sun_test_<hex>, nên các lượt không đè nhau.
 set -u
@@ -9,7 +9,7 @@ BE="${1:?Can thu muc Backend cua worktree}"
 LOG="${2:-$(mktemp -d)/run_all.log}"
 N="${SUN_TANG1_SLOTS:-2}"
 [ "$N" -ge 1 ] 2>/dev/null || N=2
-[ "$N" -gt 3 ] && N=3
+[ "$N" -gt 2 ] && N=2
 PY=/home/sun_agent/sun/.venv/bin/python
 cd "$BE" || exit 2
 het=$(( $(date +%s) + 21600 ))
