@@ -315,13 +315,21 @@ P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}
 KEY = "cho_ky:" + SID
 
 
+def _cau_cho(raw):
+    """B102b v2: khoa cho_ky luu JSON {cau, thieu}; khoa dang cu la chuoi tron."""
+    try:
+        return json.loads(raw)["cau"] if isinstance(raw, str) and raw.startswith("{") else (raw or "")
+    except Exception:
+        return ""
+
+
 def phan_c():
     # C1. H13.1 hoi lai ky -> luu cau cho, TTL = CONTEXT_STALE_HOURS
     FC.store.clear()
     cm_mod.CONTEXT_STALE_HOURS = 8.0
     code, body = ask("sản lượng theo line", P_SL_LINE)
     check("C1 needs_period (%s %s)" % (code, body.get("needs_period")), code == 200 and body.get("needs_period") is True)
-    check("C1 luu cau cho (%s)" % FC.store.get(KEY), FC.store.get(KEY) == "sản lượng theo line")
+    check("C1 luu cau cho (%s)" % FC.store.get(KEY), _cau_cho(FC.store.get(KEY)) == "sản lượng theo line")
     check("C1 TTL 8 gio (%s)" % FC.ttl.get(KEY), FC.ttl.get(KEY) == 8 * 3600)
     # C2. H13.2 "thang 8/2026" -> ghep, xoa khoa, lich su giu cau goc
     code, body = ask("tháng 8/2026", P_SL_LINE)
@@ -388,7 +396,7 @@ def phan_c_don_vi():
             r = loop.run_until_complete(appmod._cho_ky_ghep(SID, "tháng 8/2026", FC))
             check("C12 gia tri hong %r -> None, xoa khoa" % (bad,), r is None and KEY not in FC.store)
         loop.run_until_complete(appmod._cho_ky_luu(SID, "a" * 5000, FC))
-        check("C13 cau cho cat 2000 ky tu", len(FC.store.get(KEY) or "") == 2000)
+        check("C13 cau cho cat 2000 ky tu", len(_cau_cho(FC.store.get(KEY))) == 2000)
         FC.store.clear()
         loop.run_until_complete(appmod._cho_ky_luu(SID, "  ", FC))
         check("C14 cau rong khong luu", KEY not in FC.store)

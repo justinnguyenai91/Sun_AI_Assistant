@@ -631,7 +631,7 @@ DOT_BIEN = {
           "    cho = globals().setdefault('_cho_chung_b102t', {})\n")],
         ["A a_truoc_vi: khong danh dau chua co so"]),
     "ContextVar thay bang bien module (lan phien)": (
-        [("app/planner/planner.py", "    cho = _ke_hoach_luot.get()\n", "    cho = _CHO_MODULE_B102T[0]\n"),
+        [("app/planner/planner.py", "    return _ke_hoach_luot.get()\n", "    return _CHO_MODULE_B102T[0]\n"),
          ("app/planner/planner.py", "    _ke_hoach_luot.set(cho)\n", "    _CHO_MODULE_B102T[0] = cho\n"),
          ("app/planner/planner.py", "def mo_ke_hoach_luot()", "_CHO_MODULE_B102T = [None]\n\n\ndef mo_ke_hoach_luot()")],
         ["ContextVar gather"]),  # /analyze: khong co await giua mo va ghi -> chi lo o muc ham (phan tinh)

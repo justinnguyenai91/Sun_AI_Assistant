@@ -809,39 +809,89 @@ def _chi_co_moc_thoi_gian(text) -> dict | None:
     return p
 
 
-async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
+def _chi_co_nha_may(text) -> dict | None:
+    """Cau CHI gom ten nha may (kem tu noi "nha may", "nhe"...) -> {"text": cac ma, cach nhau khoang trang}; khong thi None.
+    Cung vai tro voi _chi_co_moc_thoi_gian, cho o thieu "nha_may"."""
+    t = unicodedata.normalize("NFC", str(text or "")).strip()
+    if not t or len(t) > _CHO_KY_CAU_TOI_DA:
+        return None
+    try:
+        from app.planner import thuc_the as _tt
+        from app.planner.scope_filters import is_factory_code as _isfc
+
+        ten = [c for c in _tt.ten_nha_may_go(t) if _isfc(c)]
+    except Exception:
+        return None
+    if not ten:
+        return None
+    du = t
+    for c in set(ten):
+        du = re.sub(r"(?<![\w])%s(?![\w])" % re.escape(c), " ", du, flags=re.IGNORECASE)
+    du = re.sub(r"(?<![\w])(nh[\u00e0a]\s*m[\u00e1a]y|factory|plant|c[\u1ee7u]a|cho|th[\u00ecj]|nh[\u00e9e]|[\u1ea1a]|[\u0111d]i|v[\u00e0a]|and)(?![\w])",
+                " ", du, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[\W_]*", du):
+        return None
+    return {"text": " ".join(dict.fromkeys(ten))}
+
+
+# B102b v2: MOT co che "cho lam ro" cho MOI cong hoi lai truoc planner. Cong chi KHAI BAO o con thieu (ky / nha_may /
+# ...); phan da hieu nam NGUYEN trong cau da luu (ky, nha may, chi so, line...). Luot sau, tra loi chi gom dung o thieu
+# do thi ghep vao cau da luu. Muon them o thieu moi: them mot bo doc vao _O_CHO_LAM_RO, khong viet them logic o cong.
+_O_CHO_LAM_RO = {"ky": _chi_co_moc_thoi_gian, "nha_may": _chi_co_nha_may}
+
+
+async def _cho_lam_ro_luu(session_id, cau, cache, user_id=None, thieu=("ky",)) -> None:
     key = _cho_ky_key(session_id, user_id)
     cau = str(cau or "").strip()[:_CHO_KY_LUU_TOI_DA]
     if not key or not cau or cache is None:
         return
     try:
-        await cache.set(key, cau, ttl=_cho_ky_ttl())
+        # Thieu moi ky = dinh dang cu cua cho_ky (chuoi tron): cac noi doc khoa cu / container cu van dung duoc
+        gt = cau if tuple(thieu) == ("ky",) else json.dumps({"cau": cau, "thieu": [str(x) for x in thieu]}, ensure_ascii=False)
+        await cache.set(key, gt, ttl=_cho_ky_ttl())
     except Exception as e:
-        logger.warning("[ChoKy] khong luu duoc cau cho: %s",_safe_err(e))
+        logger.warning("[ChoLamRo] khong luu duoc cau cho: %s", _safe_err(e))
 
 
-async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
-    """Cau cho + ky khi luot nay chi co ky; None = giu nguyen cau. Co cau cho thi luon xoa khoa: luot doi chu de
-    roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
+async def _cho_lam_ro_ghep(session_id, text, cache, user_id=None) -> str | None:
+    """Cau cho + phan tra loi khi luot nay CHI tra loi o con thieu; None = giu nguyen cau. Co cau cho thi luon xoa
+    khoa: luot doi chu de roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
     key = _cho_ky_key(session_id, user_id)
     if not key or cache is None:
         return None
     try:
-        cau = await cache.get(key)
+        raw = await cache.get(key)
     except Exception:
         return None
-    if not cau:
+    if not raw:
         return None
     try:
         await cache.delete(key)
     except Exception as e:
-        logger.warning("[ChoKy] khong xoa duoc khoa: %s",_safe_err(e))
+        logger.warning("[ChoLamRo] khong xoa duoc khoa: %s", _safe_err(e))
+    cau, thieu = raw, ["ky"]  # khoa dang cu (B53b1): chuoi tron = cau cho thieu ky
+    if isinstance(raw, str) and raw.startswith("{"):
+        try:
+            d = json.loads(raw)
+            cau, thieu = d.get("cau"), list(d.get("thieu") or [])
+        except Exception:
+            return None
     if not isinstance(cau, str) or not cau.strip():
         return None
-    p = _chi_co_moc_thoi_gian(text)
-    if not p:
-        return None
-    return cau.strip() + " " + p["text"]
+    for o in thieu:
+        doc = _O_CHO_LAM_RO.get(o)
+        p = doc(text) if doc else None
+        if p:
+            return cau.strip() + " " + p["text"]
+    return None
+
+
+async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
+    await _cho_lam_ro_luu(session_id, cau, cache, user_id, ("ky",))
+
+
+async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
+    return await _cho_lam_ro_ghep(session_id, text, cache, user_id)
 
 
 # B53e234: ngu canh hoi thoai giua cac luot, MOT khoa Redis moi phien (+ user, cung cach ma hoa voi cho_ky):
@@ -3500,6 +3550,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                       or (saved_ctx or {}).get("factory_code"))
             if not _fc_tv or not _is_fc(_fc_tv):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -3562,6 +3613,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_ds = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
             if not _fc_ds or not _is_fc(_fc_ds):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -3678,6 +3730,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 resolved_fc = _first_factory_code(effective_input)
             if not resolved_fc or not is_factory_code(resolved_fc):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,
@@ -3835,7 +3888,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.planner import time_expressions as _te_ck
 
                 _cau_cho = _te_ck.bo_cum_thoi_gian(user_input)
-            await _cho_ky_luu(session_id, _cau_cho, _rc_ck, user_id)
+            await _cho_lam_ro_luu(session_id, _cau_cho, _rc_ck, user_id, ("ky",))
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -4038,6 +4091,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
                 logger.info("[B10g] thieu ma nha may tai %s -> hoi lai", e.noi)
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,

@@ -171,11 +171,41 @@ def mo_ke_hoach_luot() -> Dict[str, Any]:
     return cho
 
 
+# Khoa trong execution_plan: danh sach nha may cua CA yeu cau (chi do planner dat khi cau nhieu nha may). Khong dung
+# filters.factoryCodes vi bo loc co the mang factoryCodes thua ke tu ngu canh o cau mot nha may.
+PHAM_VI_NHA_MAY = "_pham_vi_nha_may"
+
+
+def _cho_luot() -> Any:
+    return _ke_hoach_luot.get()
+
+
 def _ghi_ke_hoach_luot(semantic_plan: Any, execution_plan: Any) -> None:
-    cho = _ke_hoach_luot.get()
+    cho = _cho_luot()
     if isinstance(cho, dict) and isinstance(semantic_plan, dict) and isinstance(execution_plan, dict):
         # Ke hoach cuoi cung da chot (tra_kho chon lai API -> lan 2 la ke hoach dang chay khi MES loi)
         cho["ke_hoach"] = (semantic_plan, execution_plan)
+        # B102b v2: nho ke hoach TUNG nha may (ghi de cung nha may: tra_kho chon lai API) cho cau nhieu nha may
+        fc = str(((execution_plan.get("filters") or {}).get("factoryCode")) or "").strip().upper()
+        if fc:
+            cho.setdefault("theo_nm", {})[fc] = (semantic_plan, execution_plan)
+
+
+def _chot_ke_hoach_nhieu_nha_may(codes: list) -> None:
+    """Cau nhieu nha may: ke hoach luot = ke hoach cua nha may DAU (nhu truoc) kem DANH SACH nha may cua CA yeu cau
+    (khoa PHAM_VI_NHA_MAY cua ke hoach thuc thi) de ngu canh nho dung pham vi cau, khong chi nha may vong lap chot sau cung."""
+    cho = _cho_luot()
+    if not isinstance(cho, dict):
+        return
+    theo = cho.get("theo_nm") or {}
+    ds = [str(c).strip().upper() for c in codes if str(c).strip()]
+    co = [theo[c] for c in ds if c in theo]
+    if not co:
+        return
+    sem, exe = co[0]
+    exe2 = dict(exe)
+    exe2[PHAM_VI_NHA_MAY] = ds
+    cho["ke_hoach"] = (sem, exe2)
 
 
 def ke_hoach_luot(cho: Any) -> Tuple[Dict[str, Any], Dict[str, Any]] | None:
@@ -620,10 +650,8 @@ class Planner:
                     errors.append(f"{fc}: {str(e)}")
                     continue
 
-            # B102b: ngu canh luot = ke hoach cua phan DAU (nhu truoc: phan hoi tra ve mang ke hoach nay), khong phai
-            # phan cuoi ma vong lap vua chot sau cung
-            if first_response is not None:
-                _ghi_ke_hoach_luot(first_response.get("_semantic_plan"), first_response.get("_execution_plan"))
+            # B102b v2: ngu canh luot = ke hoach cua CA yeu cau (moi nha may), khong phai nha may vong lap chot sau cung
+            _chot_ke_hoach_nhieu_nha_may(codes)
             out = first_response or {"data": [], "count": 0}
             out["data"] = merged_rows
             out["count"] = len(merged_rows)

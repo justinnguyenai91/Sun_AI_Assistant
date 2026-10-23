@@ -292,7 +292,7 @@ def main(chon):
                             "hop_le": _hop_le(sid),
                             "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null"),
                             "chart": bool((b.get("decision") or {}).get("chart_spec")) if isinstance(b.get("decision"), dict) else False,
-                            "ctx": {k: c.get(k) for k in ("factory_code", "last_time_from", "last_time_to",
+                            "ctx": {k: c.get(k) for k in ("factory_code", "factory_codes", "last_time_from", "last_time_to",
                                                           "last_entity", "last_group_by")}})
     if (not chon) or ("par" in chon):
         import asyncio

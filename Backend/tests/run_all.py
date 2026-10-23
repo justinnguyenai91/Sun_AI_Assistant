@@ -835,6 +835,8 @@ UNIT = [
     ("B102b — ngữ cảnh lưu ở một điểm: MES lỗi httpx/quyền, rỗng, hỏng, lỗi lạ thoát planner (500) × vi/en/ko, đổi kỳ 'còn tuần trước?'; chủ phiên + dấu 'chưa có số'; 04530792 tái hiện; 5 đột biến", ["tests/test_b102b.py"], ""),
     # ~1 phut, khong Groq/MES/DB: sun-tester doc lap — cong hoi lai ky/nha may, nhieu nha may loi, 401 cung phien, 4 phien song song, luot rong
     ("B102b tester — E2E /analyze: cổng hỏi lại kỳ, nhiều nhà máy lỗi, 401 cùng phiên, 4 phiên song song, lượt rỗng rồi vẽ biểu đồ; 04530792 tái hiện", ["tests/test_b102b_tester.py"], ""),
+    # ~2 phut, khong Groq/MES/DB: B102b vong 2 — mot co che cho-lam-ro cho moi cong hoi lai + ngu canh cau nhieu nha may; 61f4bd48 do; 5 dot bien
+    ("B102b v2 — cổng hỏi lại giữ phần đã hiểu (kỳ / nhà máy / cả hai), ngữ cảnh lưu cả yêu cầu nhiều nhà máy; E2E /analyze; 61f4bd48 tái hiện; 5 đột biến", ["tests/test_b102b_v2.py"], ""),
     # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
     ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
     # ~1 s, Python thuan (khong Groq/MES/DB): build_blocks + notice chong gui dup + lich su cu, dot bien trong mkdtemp
