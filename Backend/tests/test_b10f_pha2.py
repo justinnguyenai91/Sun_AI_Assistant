@@ -147,6 +147,16 @@ def _chay_dich_vu(coro):
         return asyncio.run(coro)
 
 
+def _chay_khai(auth, coro):
+    """BAI 54 v4: plan khong con la nguon token -> test khai nguoi hoi tu auth cu (tests/_khai_auth.py); khong auth thi
+    van khai dich vu tuong minh."""
+    if auth is None:
+        return _chay_dich_vu(coro)
+    from _khai_auth import khai_auth
+    with khai_auth(auth):
+        return asyncio.run(coro)
+
+
 def run(codes, auth=None, body=None, total_pages=2, env=None):
     fm = FakeMes(codes, body, total_pages)
     mes_gateway.request = fm.request
@@ -165,7 +175,7 @@ def run(codes, auth=None, body=None, total_pages=2, env=None):
             out = e
         return out, data_notes.snapshot(), data_notes.warnings(True, False)
     try:
-        out, snap, warns = _chay_dich_vu(go())
+        out, snap, warns = _chay_khai(auth, go())
     finally:
         mes_gateway.request = real_req
         for k, v in old.items():
@@ -222,7 +232,7 @@ for body in ([], "", None):
         except BaseException as e:  # noqa: BLE001
             return e
     try:
-        o = _chay_dich_vu(_go())
+        o = _chay_khai({"mes_token": "U"}, _go())
     finally:
         mes_gateway.request = real_req
     check("2d 601 body=%r -> MesAuthError (duoc %s)" % (body, type(o).__name__), isinstance(o, MesAuthError))

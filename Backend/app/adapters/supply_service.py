@@ -44,10 +44,8 @@ from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
-# Token RIENG cua user do MES truyen sang (che do per-request). Dung ContextVar
-# vi service la singleton dung chung cho moi request dang chay song song.
-from contextvars import ContextVar
-_REQ_TOKEN: ContextVar = ContextVar("mes_user_token", default=None)
+# BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
+# auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
 PAGE_SIZE = 500
 
@@ -131,7 +129,7 @@ class SupplyService:
         screen, feature = SCREEN_IDS.get(path, ("PP01010101", "user.get"))
         return {
             # mes_token.bearer: "Bearer xyz" tu client khong thanh "Bearer Bearer xyz"; rong thi xuong ung vien sau
-            "Authorization": mes_token.bearer(token, _REQ_TOKEN.get(), self._token),
+            "Authorization": auth_plan.authorization(self._token, token),  # BAI 54 v4: MOT ham dung header
             "FeatureCode": feature,
             "ScreenId": screen,
             "Accept": "application/json, text/plain, */*",
@@ -178,7 +176,11 @@ class SupplyService:
             logger.warning("[DW] kiem token MES %s khong co base production trong MES_FACTORY_BASE_URLS -> duong API",
                            factory)
             return False
-        key =(hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
+        # BAI 54 v4: dung header TRUOC cache va try (nhu _fetch_all BAI 41): chua khai / token tham so khac khai bao /
+        # hong noi len; khong tra "hop le" tu cache cho luot chua khai, khong bi `except Exception` doi thanh "chua
+        # chung minh duoc quyen".
+        hdr = self._headers(TOKEN_CHECK_PATH, token)
+        key = (hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
         hit = _token_cache.get(key)
         now = time.monotonic()
         if hit is not None and now - hit < TOKEN_CHECK_S:
@@ -188,7 +190,7 @@ class SupplyService:
             # retries=1: thu lai se vuot tran; cacheable=False: cache gateway khoa theo header -> nho token
             resp = await asyncio.wait_for(
                 mes_gateway.request("GET", self._url(factory, TOKEN_CHECK_PATH), params=q,
-                                    headers=self._headers(TOKEN_CHECK_PATH, token), timeout=TOKEN_CHECK_TIMEOUT_S,
+                                    headers=hdr, timeout=TOKEN_CHECK_TIMEOUT_S,
                                     retries=1, cacheable=False),
                 TOKEN_CHECK_TIMEOUT_S)
         except (asyncio.TimeoutError, TimeoutError):
@@ -624,7 +626,7 @@ class SupplyService:
         from app.planner.factory_registry import api_code, is_production
 
         # B10f: cung ham lam sach voi header -> token kiem quyen la token gui MES ("Bearer x" -> "x", rong -> khong)
-        token = auth_plan.token_tu_plan(plan) or ""  # B62x: mot cua lay token
+        token = auth_plan.token_tu_plan() or ""  # BAI 54 v4: token = khai bao nguoi hoi
         if not dw_reader.enabled() or not token or not is_production(factory):
             return None
         # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key
@@ -873,14 +875,9 @@ class SupplyService:
 
     # ----------------------------------------------------------------- entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        # auth khong phai dict (vd chuoi tu goi noi bo) = khong co token nguoi hoi -> token dich vu nhu cu,
-        # khong duoc AttributeError lam hong ca cau tra loi (B09c2b3)
-        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
-        # dich vu
-        tok, hong = auth_plan.token_va_hong(plan)
-        if hong:
-            raise mes_token.TokenHong()
-        _REQ_TOKEN.set(tok)
+        # BAI 54 v4: plan khong con la nguon token; header moi luot MES dung o auth_plan.authorization (bao dam). Doc
+        # khai bao o DAU cua chi de bao som: chua khai / hong noi TRUOC loi tham so (ThieuNhaMay...), khong chep di dau.
+        auth_plan.token_nguoi_hoi()
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc

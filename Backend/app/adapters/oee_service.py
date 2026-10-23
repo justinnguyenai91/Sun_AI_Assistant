@@ -54,10 +54,8 @@ from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi du
 
 logger = logging.getLogger(__name__)
 
-# Token RIENG cua user do MES truyen sang (che do per-request). Dung ContextVar
-# vi service la singleton dung chung cho moi request dang chay song song.
-from contextvars import ContextVar
-_REQ_TOKEN: ContextVar = ContextVar("mes_user_token", default=None)
+# BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
+# auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
 CACHE_TTL = int(os.getenv("OEE_CACHE_TTL", "600"))
 PAGE_SIZE = 500
@@ -342,7 +340,7 @@ class OeeService:
     # ------------------------------------------------------------------ HTTP
     def _headers(self, path: str, token: Optional[str] = None) -> Dict[str, str]:
         return {
-            "Authorization": mes_token.bearer(token, _REQ_TOKEN.get(), self._token),  # B10f: khong "Bearer Bearer"
+            "Authorization": auth_plan.authorization(self._token, token),  # BAI 54 v4: MOT ham dung header
             "FeatureCode": self._feature_code,
             "Feature-Code": self._feature_code,
             "ScreenId": SCREEN_IDS.get(path, "PP01010101"),
@@ -355,11 +353,10 @@ class OeeService:
         # Token khac nhau = pham vi quyen khac nhau -> khong duoc dung chung cache.
         # BAI 41 SUA: dung header TRUOC khi tra cache — token nguoi hoi co gui ma hong -> TokenHong, KHONG bao gio doc /
         # ghi cache khoa "-" (khoa "-" chi cua token dich vu khi nguoi hoi khong gui token). Khoa tinh tu token DA chuan
-        # hoa ma header dung ("Bearer\tTOK-A" -> khoa cua TOK-A), cung thu tu ung vien voi mes_token.bearer.
+        # hoa ma header dung ("Bearer\tTOK-A" -> khoa cua TOK-A).
+        # BAI 54 v4: khoa tu CUNG nguon voi header (token_nguoi_hoi = khai bao); chua khai / hong da nem o _headers.
         headers = self._headers(path, token)
-        _eff = token if not mes_token.rong(token) else _REQ_TOKEN.get()
-        _eff = mes_token.clean(_eff) if isinstance(_eff, str) else None  # hong da nem TokenHong o _headers
-        _tok = auth_plan.khoa_token(_eff)  # B62x: token so / dict / surrogate le -> "-", khong van
+        _tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())  # None (dich vu) -> "-"
         key = (factory, path, json.dumps(params, sort_keys=True), _tok)
         now = time.time()
         hit = self._cache.get(key)
@@ -492,6 +489,8 @@ class OeeService:
             _ld = "mes" if la_loi_cau_hinh(e) else ("token" if la_loi_token(e) else "quyen")
             logger.info("[LichCa] %s: MES tu choi (%s)", factory, _ld)
             return {"_loi": _ld} if bao_loi else None
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v4: chua khai / tron quyen la loi cua MA, khong phai "MES loi" -> noi len
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
             logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
             return {"_loi": "mes"} if bao_loi else None
@@ -1245,12 +1244,9 @@ class OeeService:
 
     # ------------------------------------------------------------------ entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
-        # dich vu
-        tok, hong = auth_plan.token_va_hong(plan)
-        if hong:
-            raise mes_token.TokenHong()
-        _REQ_TOKEN.set(tok)
+        # BAI 54 v4: plan khong con la nguon token; header moi luot MES dung o auth_plan.authorization (bao dam). Doc
+        # khai bao o DAU cua chi de bao som: chua khai / hong noi TRUOC loi tham so (ThieuNhaMay...), khong chep di dau.
+        auth_plan.token_nguoi_hoi()
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc

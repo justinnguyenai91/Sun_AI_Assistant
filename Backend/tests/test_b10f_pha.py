@@ -61,14 +61,26 @@ P = Planner(SemanticResolver(), None, None)
 APP_KEYS = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
 
 
+# BAI 54 v4 (S2 cho doi DUNG cho ghim plan["auth"]["mes_token"]): plan khong con mang token; ky vong moi = token toi MES
+# la token cua nguoi hoi LAY QUA KHAI BAO (auth_plan.nguoi_hoi(ctx) -> token_nguoi_hoi), cung luat chon / lam sach cu.
+PLAN_CO_AUTH = []
+
+
+def _tok_qua_khai(ctx, lap_plan):
+    from app.adapters import auth_plan as _ap
+    with _ap.nguoi_hoi(ctx):
+        plan = lap_plan()
+        PLAN_CO_AUTH.append("auth" in plan)
+        return {"mes_token": _ap.token_nguoi_hoi()}
+
+
 def schema_auth(ctx):
-    plan = P._semantic_phase({"_tool_plan": TP, "context": ctx, "user_input": "tồn kho tháng 8/2026"})
-    return plan.get("auth") or {}
+    return _tok_qua_khai(ctx, lambda: P._semantic_phase({"_tool_plan": TP, "context": ctx,
+                                                          "user_input": "tồn kho tháng 8/2026"}))
 
 
 def resolver_auth(ctx):
-    plan = SemanticResolver().resolve({"context": ctx, "user_input": "tồn kho tháng 8/2026"})
-    return plan.get("auth") or {}
+    return _tok_qua_khai(ctx, lambda: SemanticResolver().resolve({"context": ctx, "user_input": "tồn kho tháng 8/2026"}))
 
 
 def app_user_token(context):
@@ -81,9 +93,12 @@ def app_user_token(context):
 _APP_SRC = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
 check("0 app._mes_user_token = pick_user_token(context)", "_mes_user_token = _pick_user_token(context)" in _APP_SRC)
 check("0 app: kiem thieu token dung lai _mes_user_token", "token_ctx = _mes_user_token" in _APP_SRC)
+# BAI 54 v4: planner / resolver KHONG con tu chon token (ban chep vao plan); mot ham chon = auth_plan.gan_nguoi_hoi
 for _f in ("planner.py", "semantic_resolver.py"):
     _s = open(os.path.join(os.path.dirname(__file__), "..", "app", "planner", _f), encoding="utf-8").read()
-    check("0 %s dung pick_user_token" % _f, "pick_user_token(ctx)" in _s)
+    check("0 %s khong tu chon token (khong pick_user_token)" % _f, "pick_user_token(" not in _s)
+_s = open(os.path.join(os.path.dirname(__file__), "..", "app", "adapters", "auth_plan.py"), encoding="utf-8").read()
+check("0 auth_plan.gan_nguoi_hoi dung pick_user_token(context)", "pick_user_token(context)" in _s)
 
 
 def eff(auth):
@@ -154,27 +169,26 @@ check("7 'Bearer   ' (chi co tien to) = khong token -> lay mes_token",
       eff(schema_auth({"mesToken": "Bearer   ", "mes_token": "real-tok"})) == "real-tok")
 
 
-async def headers_of(mod_req, make, val):
-    tok = mod_req.set(val)
-    try:
+async def headers_of(_mod_req_cu, make, val):
+    # BAI 54 v4: khong con _REQ_TOKEN cua service -> khai nguoi hoi bang token val (nhu cua vao that)
+    from _khai_auth import khai_token
+    with khai_token(val):
         return make()
-    finally:
-        mod_req.reset(tok)
 
 
 # Header cung phai lam sach: token goi noi bo / token dich vu khong di qua pick_user_token
 for val in ("Bearer xyz", a7, " bearer xyz\n"):
-    h_sup = _chay_dich_vu(headers_of(ss._REQ_TOKEN,
+    h_sup = asyncio.run(headers_of(None,
                                    lambda: ss.SupplyService()._headers("/stock-closing-report/search"), val))
-    h_wh = _chay_dich_vu(headers_of(wh._REQ_TOKEN, lambda: wh.WhService()._headers("/stock-closing-report/search"), val))
-    h_oee = _chay_dich_vu(headers_of(oee._REQ_TOKEN, lambda: oee.OeeService()._headers("/x"), val))
+    h_wh = asyncio.run(headers_of(None, lambda: wh.WhService()._headers("/stock-closing-report/search"), val))
+    h_oee = asyncio.run(headers_of(None, lambda: oee.OeeService()._headers("/x"), val))
     for name, h in (("supply", h_sup), ("wh", h_wh), ("oee", h_oee)):
         check("7 %s %r: 'Bearer xyz' khong thanh 'Bearer Bearer xyz' (%r)" % (name, val, h.get("Authorization")),
               h.get("Authorization") == "Bearer xyz")
 # _REQ_TOKEN rong / khoang trang -> roi xuong token dich vu, khong gui "Bearer    "
 _svc = ss.SupplyService()
 _svc._token = "Bearer svc-tok"
-h = _chay_dich_vu(headers_of(ss._REQ_TOKEN, lambda: _svc._headers("/x"), "   "))
+h = asyncio.run(headers_of(None, lambda: _svc._headers("/x"), "   "))
 check("7 supply token request rong -> token dich vu da lam sach (%r)" % h.get("Authorization"),
       h.get("Authorization") == "Bearer svc-tok")
 
@@ -209,22 +223,17 @@ try:
     svc = oee.OeeService()
 
     async def run9():
-        t = oee._REQ_TOKEN.set("A")
-        try:
+        from _khai_auth import khai_token  # BAI 54 v4: khai nguoi hoi thay _REQ_TOKEN
+        with khai_token("A"):
             got_a = await svc._fetch_all("TMS", "/x", {"m": 1})
-        finally:
-            oee._REQ_TOKEN.reset(t)
-        t = oee._REQ_TOKEN.set("B")
-        try:
+        with khai_token("B"):
             try:
                 got_b = await svc._fetch_all("TMS", "/x", {"m": 1})
             except Exception as e:  # noqa: BLE001
                 got_b = type(e).__name__
-        finally:
-            oee._REQ_TOKEN.reset(t)
         return got_a, got_b
 
-    ga, gb = _chay_dich_vu(run9())
+    ga, gb = asyncio.run(run9())
     check("9 oee: A lay duoc 1 dong", len(ga) == 1)
     check("9 oee: B khong nhan cache cua A (%r)" % (gb,), gb == "MesAuthError")
     check("9 oee: B thuc su goi MES (%s)" % fm.calls, fm.calls == ["Bearer A", "Bearer B"])
@@ -265,7 +274,12 @@ try:
 
         svc._token_ok = _tok_ok
         svc._read_dw = _read
-        _chay_dich_vu(svc._stock_from_dw({"auth": {"mes_token": raw}}, "TMS", "2026-08", ""))
+        from _khai_auth import khai_auth  # BAI 54 v4: token = khai bao, khong doc plan
+        with khai_auth({"mes_token": raw}):
+            try:
+                asyncio.run(svc._stock_from_dw({}, "TMS", "2026-08", ""))
+            except TokenHong:
+                pass  # 12345: khai hong -> khong kiem token (seen rong), luot MES sau se TokenHong
         check("11 _stock_from_dw mes_token=%r -> kiem token bang %r (duoc %r)" % (raw, want, seen),
               seen == ([want] if want else []))
 finally:
@@ -310,7 +324,9 @@ def run_adapter(first, second=200):
             out = e
         return out, data_notes.snapshot()
     try:
-        out, snap = _chay_dich_vu(go())
+        from _khai_auth import khai_auth  # BAI 54 v4: token = khai bao
+        with khai_auth(plan.pop("auth")):
+            out, snap = asyncio.run(go())
     finally:
         mes_gateway.request = real_req
     return out, snap, fm2
@@ -337,5 +353,7 @@ check("12 du 2 trang -> khong danh dau cat (%s)" % snap.get("truncated"), not sn
 
 if KNOWN:
     print("Loi da biet (khong tinh): %d" % len(KNOWN))
+check("BAI54v4 plan schema / resolver khong mang 'auth' (%d plan)" % len(PLAN_CO_AUTH),
+      PLAN_CO_AUTH and not any(PLAN_CO_AUTH))
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)

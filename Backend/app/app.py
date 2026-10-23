@@ -3719,8 +3719,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
             _fc_tv = str(_fc_tv).strip().upper()
-            _plan_tv = {"filters": {"factoryCode": _fc_tv}, "args": dict(_tv_args), "locale": locale,
-                        "auth": {"mes_token": _mes_user_token} if _mes_user_token else {}}
+            # BAI 54 v4: khong chep token vao plan; truy_vet lay token nguoi hoi tu khai bao (_analyze_chinh)
+            _plan_tv = {"filters": {"factoryCode": _fc_tv}, "args": dict(_tv_args), "locale": locale}
             try:
                 _kq_tv = await _tvs.chay(_plan_tv)
             except _tvs.TruyVetVeDuongCu as e:
@@ -3783,8 +3783,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_ds = str(_fc_ds).strip().upper()
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
-                                          "text": user_input, "locale": locale,
-                                          "auth": {"mes_token": _mes_user_token} if _mes_user_token else {}})
+                                          "text": user_input, "locale": locale})  # BAI 54 v4: token = khai bao
                 _ds_txt, _ds_rows, _ds_int = _kq_ds["chat_text"], _kq_ds["rows"], "query"
             except MesAuthError as e:
                 # B62d: dem_serial cung chay ngoai try cua planner.execute (xem truy_vet o tren)

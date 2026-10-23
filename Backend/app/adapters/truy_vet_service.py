@@ -275,7 +275,7 @@ def _tra_loi_loi(out: Dict[str, Any], vi_ma: str) -> TruyVetTraLoi:
 
 # ----------------------------------------------------------------------------- chay
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """plan {'filters': {'factoryCode': routing}, 'auth': {...}, 'locale', 'args': {chieu, ten, ma}} ->
+    """plan {'filters': {'factoryCode': routing}, 'locale', 'args': {chieu, ten, ma}} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows', 'factory' (ma goc), 'snapshot'}. Khong doc duoc kho -> TruyVetVeDuongCu; khong tim thay /
     khong noi duoc / ma hong -> TruyVetTraLoi."""
     from app.dw import gio_vn
@@ -308,7 +308,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     vi_ma = ("lô '%s'" if ten == "lot_no" else "nhãn '%s'") % ma
 
     # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
-    token = auth_plan.token_nguoi_hoi(plan)
+    token = auth_plan.token_nguoi_hoi()
     if not dw_reader.enabled():
         raise TruyVetVeDuongCu("Truy vết nhãn / lô cần kho dữ liệu, kho đang tắt.",
                                "Label / lot tracing needs the data warehouse, which is turned off.", "kho_tat")

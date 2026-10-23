@@ -177,7 +177,10 @@ try:
         svc._base_urls = {"TMS": "http://mes-prod.invalid"}
         ss._token_cache.clear()
         try:
-            await svc._token_ok("TMS", "tok", "2026-09")
+            # BAI 54 v4: _token_ok kiem token cua nguoi hoi DA KHAI (khai bao la nguon duy nhat cua header)
+            from _khai_auth import khai_token
+            with khai_token("tok"):
+                await svc._token_ok("TMS", "tok", "2026-09")
         except MesAuthError as e:
             return e
         return "khong nem"

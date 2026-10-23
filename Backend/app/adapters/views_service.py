@@ -317,13 +317,10 @@ class ViewsService:
 
     # ----------------------------------------------------------------- entry
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
-        from app.adapters import auth_plan, mes_token
-        # B62x: auth / token kieu la -> None, khong van. Gui token ma hong -> tu choi nhu cu (B62), khong xuong token
-        # dich vu
-        tok, hong = auth_plan.token_va_hong(plan)
-        if hong:
-            raise mes_token.TokenHong()
-        _sup._REQ_TOKEN.set(tok)
+        # BAI 54 v4: khong chep token nguoi hoi vao _REQ_TOKEN cua supply nua; header MES dung o auth_plan.authorization
+        # (bao dam). Doc khai bao o dau cua chi de bao som (chua khai / hong truoc loi tham so).
+        from app.adapters import auth_plan
+        auth_plan.token_nguoi_hoi()
         f = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
         from app.planner.factory_registry import routing_key_bat_buoc

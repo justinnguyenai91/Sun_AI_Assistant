@@ -63,6 +63,34 @@ def _chay_dich_vu(coro):
         return asyncio.run(coro)
 
 
+_KHONG = object()
+
+
+def _ctx_tu_auth(a):
+    """BAI 54 v4: auth kieu cu cua plan -> context yeu cau tuong ung: {"mes_token": x, "token": y} ->
+    {"mes_token": x, "externalApiToken": y} (cung thu tu ung vien cu); auth khong phai dict -> {} (luat cu:
+    coi nhu khong gui -> che do dich vu cua yeu cau)."""
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    return ctx
+
+
+def _khai(a):
+    """BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT (plan["auth"] khong con thang) -> goi thang adapter voi
+    auth a = KHAI nguoi hoi tu context tuong ung. Cay cu (a7b9c56) chua co auth_plan -> khong khai, plan["auth"]
+    (van gan trong ke hoach) la nguon nhu cu."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return contextlib.nullcontext()
+    f = getattr(_ap, "nguoi_hoi", None)
+    return f(_ctx_tu_auth(a)) if f else contextlib.nullcontext()
+
+
 def _env():
     os.environ.update({
         "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
@@ -158,18 +186,19 @@ def probe(root):
                                      "fixed_params": {"view": "inbound"}, "raw_query": "hang ve", "auth": a},
     }
 
-    def run(coro):
+    def run(coro, a=_KHONG):
+        # BAI 54 v4: co auth -> khai nguoi hoi tu auth; khong -> coroutine tu khai ben trong (S2 / S5)
         lp = asyncio.new_event_loop()
         try:
-            with _dich_vu("test_b62x_tester: goi thang adapter"):
+            with (contextlib.nullcontext() if a is _KHONG else _khai(a)):
                 return lp.run_until_complete(coro)
         finally:
             lp.close()
 
-    def kq(fn):
+    def kq(fn, a=_KHONG):
         """(ket qua json | EXC:Ten, thong diep loi)"""
         try:
-            r = run(fn())
+            r = run(fn(), a)
             return json.dumps(r, sort_keys=True, default=str, ensure_ascii=True), ""
         except BaseException as e:  # noqa: BLE001
             return "EXC:" + type(e).__name__, str(e)
@@ -184,7 +213,7 @@ def probe(root):
                 clear()
                 del reqs[:]
                 s = svcs()[ad][0]
-                r, msg = kq(lambda: s.execute(PLAN[ad](a)))
+                r, msg = kq(lambda: s.execute(PLAN[ad](a)), a)
                 out["msgs"].append(msg)
                 out[nhom]["%s|%s" % (ad, lab)] = {"kq": r, "reqs": [(x["url"], x["params"], x["auth"]) for x in reqs]}
 
@@ -193,7 +222,8 @@ def probe(root):
         AI.set(ai)
         s = svcs()[ad][0]
         try:
-            r = await s.execute(PLAN[ad]({"mes_token": a} if a else {}, f))
+            with _khai({"mes_token": a} if a else {}):  # BAI 54 v4: moi request khai nguoi hoi cua minh
+                r = await s.execute(PLAN[ad]({"mes_token": a} if a else {}, f))
             return json.dumps(r, default=str, ensure_ascii=True)
         except BaseException as e:  # noqa: BLE001
             return "EXC:" + type(e).__name__
@@ -219,8 +249,12 @@ def probe(root):
     # cache oee dong thoi, cung tham so: A va B phai moi nguoi mot luot MES, nhan du lieu cua minh
     async def fa(tok, ai):
         AI.set(ai)
-        oee_service._REQ_TOKEN.set(tok)
-        r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
+        if hasattr(oee_service, "_REQ_TOKEN"):  # cay cu: ContextVar rieng cua oee
+            oee_service._REQ_TOKEN.set(tok)
+            r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
+        else:  # BAI 54 v4: khai bao nguoi hoi
+            with _khai({"mes_token": tok} if tok else {}):
+                r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
         return json.dumps(r, default=str)
     clear()
     del reqs[:]
@@ -233,8 +267,13 @@ def probe(root):
     so = oee_service.get_oee_service()
 
     async def f5(tok=None, req=None):
-        oee_service._REQ_TOKEN.set(req)
-        return await so._fetch_all("TMS", "/p/s5", {"k": 5}, tok)
+        if hasattr(oee_service, "_REQ_TOKEN"):  # cay cu: tham so token truoc, roi ContextVar rieng cua oee
+            oee_service._REQ_TOKEN.set(req)
+            return await so._fetch_all("TMS", "/p/s5", {"k": 5}, tok)
+        # BAI 54 v4: khai bao la nguon; token nguoi hoi = cung thu tu cu (tham so roi req), tham so van truyen
+        src = tok or req
+        with _khai({"mes_token": src} if src is not None else {}):
+            return await so._fetch_all("TMS", "/p/s5", {"k": 5}, tok)
     for lab, truoc, sau in (
             ("dv_roi_nul", {}, {"tok": "a\x00b"}),
             ("dv_roi_bearer_tab", {}, {"tok": "Bearer\t" + TA}),
@@ -275,7 +314,7 @@ def probe(root):
     for ad, (m, pf) in P7.items():
         for lab, a in HOP_LE + HONG:
             rec.clear()
-            r = kq(lambda: m.chay(pf(a)))[0]
+            r = kq(lambda: m.chay(pf(a)), a)[0]
             out["S7"]["%s|%s" % (ad, lab)] = {"tok": rec.get("tok", "<khong toi>"), "kq": r[:60]}
     supply_service.get_supply_service = sg
     s = supply_service.get_supply_service()
@@ -286,7 +325,7 @@ def probe(root):
             rec["tok"] = token
             raise Stop()
         s._token_ok = tok_ok
-        kq(lambda: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None))
+        kq(lambda: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None), a)
         out["S7"]["supply_dw|%s" % lab] = {"tok": rec.get("tok", "<khong toi>")}
     del s._token_ok
     dw_reader.enabled = en
@@ -303,7 +342,7 @@ def probe(root):
         del reqs[:]
         r = kq(lambda: ds.chay({"filters": {"factoryCode": "TMS"},
                                 "args": {"ngay": "2026-08-01", "gio_tu": "08:00", "gio_den": "10:00"},
-                                "text": "dem serial may 01 8h den 10h ngay 2026-08-01", "auth": a, "locale": "vi"}))[0]
+                                "text": "dem serial may 01 8h den 10h ngay 2026-08-01", "auth": a, "locale": "vi"}), a)[0]
         out["S7"]["dem_serial|%s" % lab] = {"tok": rec.get("tok", "<khong toi>"), "reqs": [x["auth"] for x in reqs]}
     ds.giai_may = goc
 
@@ -454,9 +493,11 @@ def grep_mot_cua():
         src = open(os.path.join(ad, fn), encoding="utf-8").read()
         for i, ln in enumerate(src.splitlines(), 1):
             s = ln.split("#")[0]
+            # BAI 54 v4: header MES dung o MOT ham auth_plan.authorization (no goi mes_token.bearer) -> luat doi tu
+            # "qua mes_token.bearer" sang "qua auth_plan.authorization"; trong auth_plan chinh no thi qua bearer.
             if re.search(r"[\"']Authorization[\"']\s*[\]:]", s) and "Authorization\"]" not in s.replace(" ", "") \
-                    and "bearer(" not in s and fn not in ("mes_gateway.py",):
-                check("S8 %s:%d Authorization khong qua mes_token.bearer" % (fn, i), False, s.strip()[:100])
+                    and "auth_plan.authorization(" not in s and fn not in ("mes_gateway.py",):
+                check("S8 %s:%d Authorization khong qua auth_plan.authorization" % (fn, i), False, s.strip()[:100])
             if re.search(r"httpx\.(Async)?Client\(|httpx\.(get|post|request)\(", s):
                 check("S8 %s:%d httpx ngoai cua mes_gateway" % (fn, i),
                       fn in ("mes_gateway.py", "llama_client.py", "ollama_client.py", "mes_api_adapter.py"),
@@ -469,24 +510,28 @@ def grep_mot_cua():
 
 
 DOT_BIEN = [
-    ("bo tu choi token hong o oee.execute", "app/adapters/oee_service.py",
-     "        if hong:\n            raise mes_token.TokenHong()\n        _REQ_TOKEN.set(tok)",
-     "        _REQ_TOKEN.set(tok)"),
-    ("dao thu tu mes_token/token", "app/adapters/auth_plan.py",
-     '_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")'),
-    ("wh khong dat token nguoi hoi", "app/adapters/wh_service.py",
-     "        _REQ_TOKEN.set(tok)\n", "        _REQ_TOKEN.set(None)\n"),
+    # BAI 54 v4: _REQ_TOKEN / _KHOA / bearer rieng tung dich vu da bo -> neo doi sang MOT cho chung (khai bao +
+    # auth_plan.authorization); y nghia moi dot bien giu nguyen.
+    ("bo tu choi token hong (token_nguoi_hoi)", "app/adapters/auth_plan.py",
+     "    if k.hong:\n        raise mes_token.TokenHong()\n    return k.token",
+     "    return k.token"),
+    ("dao thu tu mes_token/token", "app/adapters/mes_token.py",
+     'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
+     'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),
+    ("wh khong dat token nguoi hoi (tu dung header)", "app/adapters/wh_service.py",
+     "auth_plan.authorization(self._token, token)", "mes_token.bearer(self._token)"),
     ("khoa cache oee bo token", "app/adapters/oee_service.py",
-     "_tok = auth_plan.khoa_token(_eff)", '_tok = "-"'),
+     "_tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())", '_tok = "-"'),
     ("views thieu token lay token nguoi khac", "app/adapters/views_service.py",
-     "_sup._REQ_TOKEN.set(tok)", '_sup._REQ_TOKEN.set(tok or "%s")' % TA),
+     "        auth_plan.token_nguoi_hoi()\n",
+     '        auth_plan._NGUOI_HOI.set(auth_plan._Khai(auth_plan.token_nguoi_hoi() or "%s", False, "yeu_cau"))\n' % TA),
     ("supply token dich vu dung truoc", "app/adapters/supply_service.py",
-     "mes_token.bearer(token, _REQ_TOKEN.get(), self._token)", "mes_token.bearer(self._token, token, _REQ_TOKEN.get())"),
+     "auth_plan.authorization(self._token, token)", "mes_token.bearer(self._token, auth_plan.token_nguoi_hoi())"),
     # BAI 45 (B62y, S1t 22/10): tra_kho gio lay token qua auth_plan.token_nguoi_hoi (mot luat moi cua, hong ->
     # TokenHong); moc cu `token_tu_plan(plan, mes_token.clean)` khong con. Y nghia dot bien giu nguyen: thieu token
     # nguoi hoi thi lay token nguoi khac (TB) -> S7 phai do.
     ("tra_kho bo kiem token", "app/adapters/tra_kho_service.py",
-     "token = auth_plan.token_nguoi_hoi(plan)", 'token = auth_plan.token_nguoi_hoi(plan) or "%s"' % TB),
+     "token = auth_plan.token_nguoi_hoi()", 'token = auth_plan.token_nguoi_hoi() or "%s"' % TB),
 ]
 
 

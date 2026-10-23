@@ -176,10 +176,8 @@ class DecisionEngine:
             "raw_query": raw_query,
         }
 
-        # Auth is not a filter; keep it separate to avoid leaking to query params/logging.
-        auth = semantic_plan.get("auth")
-        if isinstance(auth, dict) and auth:
-            plan["auth"] = auth
+        # BAI 54 v4: KHONG chep semantic_plan["auth"] sang execution plan: token nguoi hoi chi lay tu khai bao
+        # (auth_plan.nguoi_hoi), plan khong con la nguon.
 
         qb = QueryBuilder()
         plan = qb.build(plan)

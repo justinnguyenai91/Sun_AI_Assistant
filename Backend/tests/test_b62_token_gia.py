@@ -175,10 +175,28 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_tu_auth(auth):
+    """BAI 54 v4: khai bao nguoi hoi la nguon DUY NHAT (plan["auth"] khong con thang). Goi thang adapter voi token
+    nguoi hoi = KHAI nguoi hoi tu context tuong ung voi auth cu: {"mes_token": a, "token": b} ->
+    {"mes_token": a, "externalApiToken": b}; auth khong phai dict -> khai "khong token" (luat cu: che do dich vu);
+    khong auth -> khai dich vu nhu v3. (Viet lai tai cho vi test_b62_tester chi chep file nay vao ban sao.)"""
+    from app.adapters import auth_plan as _ap
+    if auth is KHONG:
+        return _dich_vu("test_b62_token_gia: goi thang adapter")
+    ctx = {}
+    if isinstance(auth, dict):
+        if "mes_token" in auth:
+            ctx["mes_token"] = auth.get("mes_token")
+        if "token" in auth:
+            ctx["externalApiToken"] = auth.get("token")
+    return _ap.nguoi_hoi(ctx)
+
+
 async def _truc_tiep(tool, ent, fc, auth=KHONG):
     try:
-        # BAI 54 v3: goi thang adapter = cong cu noi bo -> khai dich vu; plan co auth van thang (hop dong plan)
-        with _dich_vu("test_b62_token_gia: goi thang adapter"):
+        # BAI 54 v4: goi thang adapter -> KHAI nguoi hoi (token) hoac dich vu (khong auth); plan["auth"] van gan
+        # (nhu loi goi noi bo cu) de chung minh plan KHONG con la nguon token.
+        with _khai_tu_auth(auth):
             await ADAPTER.execute(_plan_truc_tiep(tool, ent, fc, auth))
         return None
     except Exception as e:  # noqa: BLE001
@@ -377,8 +395,8 @@ for tool, ent, duong in DUONG:
               bool(truoc) and all(c["auth"] == "Bearer GIA-truoc" for c in truoc))
         _kiem_mot("4 %s [khong token ngay sau co token]" % loi, duong, err2, sau, DV)
 
-# Goi _headers() (khong qua execute) sau mot execute co token trong CUNG task: ContextVar con giu token cu.
-# Ca 3 dich vu dat lai _REQ_TOKEN o dau moi execute nen duong that khong dinh; o day chi ghi nhan hanh vi.
+# Goi _headers() (khong qua execute) sau mot execute co token trong CUNG khai bao: BAI 54 v4 bo _REQ_TOKEN, header
+# doc khai bao nguoi hoi -> van la token nguoi hoi trong khai bao; o day chi ghi nhan hanh vi.
 
 
 async def _headers_sau_execute():
@@ -387,10 +405,10 @@ async def _headers_sau_execute():
 
 
 _xoa_cache()
-with _dich_vu("test_b62_token_gia: 4b goi thang adapter"):  # BAI 54 v3: goi thang ADAPTER.execute
+with _khai_tu_auth({"mes_token": "GIA-truoc"}):  # BAI 54 v4: khai nguoi hoi thay cho plan["auth"]
     _h = asyncio.run(_headers_sau_execute())
-print("GHI NHAN 4b oee._headers() sau execute co token, cung task -> %r (ContextVar khong reset sau execute;"
-      " execute ke tiep dat lai)" % ("Bearer GIA-truoc" if _h == "Bearer GIA-truoc" else "khac"))
+print("GHI NHAN 4b oee._headers() sau execute co token, cung khai bao -> %r (header doc khai bao nguoi hoi)"
+      % ("Bearer GIA-truoc" if _h == "Bearer GIA-truoc" else "khac"))
 
 
 # ---------------------------------------------------------------- 5. dot bien: bo test phai do khi ma sai
@@ -409,22 +427,25 @@ finally:
 
 
 # 5b. Thay ContextVar bang bien chung toan module -> phan 3 phai bat ro token giua hai request
+# BAI 54 v4: _REQ_TOKEN cua tung dich vu da bo; nguon duy nhat la khai bao auth_plan._NGUOI_HOI -> dot bien no.
 class _BienChung:
     def __init__(self):
         self.v = None
 
     def set(self, v):
-        self.v = v
+        cu, self.v = self.v, v
+        return ("tok", cu)
 
     def get(self):
         return self.v
 
-    def reset(self, _t):
-        pass
+    def reset(self, t):
+        self.v = t[1]
 
 
-_REQ_GOC = (oee_service._REQ_TOKEN, wh_service._REQ_TOKEN, supply_service._REQ_TOKEN)
-oee_service._REQ_TOKEN, wh_service._REQ_TOKEN, supply_service._REQ_TOKEN = _BienChung(), _BienChung(), _BienChung()
+from app.adapters import auth_plan as _ap_5b  # noqa: E402
+_REQ_GOC = _ap_5b._NGUOI_HOI
+_ap_5b._NGUOI_HOI = _BienChung()
 try:
     for tool, ent, duong in DUONG[1:]:
         async def _hai(tool=tool, ent=ent):
@@ -436,7 +457,7 @@ try:
               or (c["host"] == HOST_B and c["auth"] != "Bearer GIA-B")]
         check("5b dot bien 'bien chung' bi phat hien (%s, %d luot lac)" % (duong, len(ro)), len(ro) > 0)
 finally:
-    oee_service._REQ_TOKEN, wh_service._REQ_TOKEN, supply_service._REQ_TOKEN = _REQ_GOC
+    _ap_5b._NGUOI_HOI = _REQ_GOC
 
 
 # ---------------------------------------------------------------- 7. B62 H72=b: thieu/rong -> DV; co ma hong -> tu choi

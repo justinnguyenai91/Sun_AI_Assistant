@@ -180,7 +180,9 @@ class _Svc(S):
     seen = []
 
     def _common(self, factory):  # dung ngay sau khi dat token: khong toi MES
-        _Svc.seen.append(ss._REQ_TOKEN.get(None))
+        # BAI 54 v4: token nguoi hoi CHI con o khai bao (token_nguoi_hoi), khong con _REQ_TOKEN / plan["auth"]
+        from app.adapters import auth_plan as _ap
+        _Svc.seen.append(_ap.token_nguoi_hoi())
         raise _Stop()
 
 
@@ -219,8 +221,11 @@ for tag, auth in (("None", None), ("chuoi rong", ""), ("dict rong", {}), ("mes_t
 _Svc.seen = []
 try:
     # B10g: thieu factoryCode nay la ThieuNhaMay (hoi lai) -> ca nay chi xet token nen gui nha may ro
-    _chay_dich_vu(_Svc().execute({"filters": {"factoryCode": "TMS"}, "auth": {"token": "t2"},
-                                "fixed_params": {"view": "stock"}}))
+    # BAI 54 v4: token nguoi hoi phai KHAI (cua vao that), khong con doc tu plan["auth"]
+    from app.adapters import auth_plan as _ap
+    with _ap.nguoi_hoi({"externalApiToken": "t2"}):
+        asyncio.run(_Svc().execute({"filters": {"factoryCode": "TMS"}, "auth": {"token": "t2"},
+                                    "fixed_params": {"view": "stock"}}))
 except _Stop:
     pass
 check("(H) auth {'token': 't2'} van dung token (%r)" % _Svc.seen, _Svc.seen == ["t2"])

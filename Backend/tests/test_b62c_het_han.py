@@ -255,14 +255,17 @@ def _chay_chinh():
             "wh": lambda: wh._fetch("TMS", "/x", {}, TOK_OK),
             "supply_fetch": lambda: sup._fetch("TMS", "/x", {}, TOK_OK),
         }
+        from app.adapters import auth_plan as _ap  # BAI 54 v4: token nguoi hoi qua KHAI bao (nguon duy nhat)
         for ten, f in goi.items():
-            kq = asyncio.run(_adapter(f))
+            with _ap.nguoi_hoi({"mes_token": TOK_OK}):
+                kq = asyncio.run(_adapter(f))
             check("h %s mang status 401/403/601 (%s)" % (ten, kq), kq == {401: 401, 403: 403, 601: 601}, "h")
 
         async def _tok():
             supply_service._token_cache.clear()
             return await sup._token_ok("TMS", TOK_OK, "2026-10")
-        kq = asyncio.run(_adapter(_tok))
+        with _ap.nguoi_hoi({"mes_token": TOK_OK}):
+            kq = asyncio.run(_adapter(_tok))
         check("h supply_token_ok mang status (%s)" % kq, kq == {401: 401, 403: 403, 601: 601}, "h")
 
         async def _api():

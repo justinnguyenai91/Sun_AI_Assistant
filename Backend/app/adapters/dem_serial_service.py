@@ -598,7 +598,7 @@ async def giai_may(text: Any, fac: str, token: Any = None) -> Dict[str, Any]:
 
 # ----------------------------------------------------------------------------- chay
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale', 'auth': {'mes_token'}} ->
+    """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
     from app.planner.factory_registry import api_code
 
@@ -615,7 +615,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     kiem_ngay_args(args)
     # BAI 41 SUA: nhu 4 execute — co gui token ma hong -> TokenHong, khong xuong token dich vu.
     # Gop voi B99 (S1 21/10): dat TRUOC luot lich ca vi lich_hom_nay da dung token.
-    token = auth_plan.token_nguoi_hoi(plan)  # B62y: mot luat token moi cua (hong -> TokenHong)
+    token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
     if co_khung_giai_san(args):

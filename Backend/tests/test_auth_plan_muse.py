@@ -4,8 +4,10 @@
   B. moi adapter x auth la: khong AttributeError / UnicodeEncodeError, token nguoi hoi = None
   C. auth hop le {"mes_token": "tok-A"}: _REQ_TOKEN / token adapter nhan == "tok-A", khoa cache oee == sha256 cu
   D. khong co token trong log
-  E. dot bien (a) bo isinstance(auth, dict) (b) bo strip (c) dao mes_token/token (d) giu dong sha256 cu o oee
-     (e) bo tu choi token hong o execute (B62: token gui ma hong -> TokenHong, KHONG xuong token dich vu)
+  E. dot bien (a) token_nguoi_hoi doc lai plan (b) bo strip (c) dao mes_token/token (d) khoa cache oee tu tham so
+     (e) bo tu choi token hong (B62: token gui ma hong -> TokenHong, KHONG xuong token dich vu) (f) bo header truoc cache
+BAI 54 v4: plan["auth"] KHONG con la nguon token; test KHAI nguoi hoi (auth_plan.nguoi_hoi) tu auth kieu cu cua tung ca
+(_ctx_tu_auth) nhu cua vao that, plan van mang auth de chung minh plan bi bo qua.
 0 Groq / 0 MES / 0 mang (adapter dung o ham gia ngay sau khi lay token). Chay: python tests/test_auth_plan_muse.py
 (tu Backend). B62X_ROOT=<thu muc co app/> -> kiem cay do (dung cho dot bien)."""
 import contextlib
@@ -85,39 +87,73 @@ AUTH_HL = [("mes", {"mes_token": TOK}), ("token", {"token": TOK}), ("strip", {"m
            ("bearer_tab", {"mes_token": "bearer\t" + TOK}), ("mes_hong_token", {"mes_token": 123, "token": TOK})]
 
 
+def _ctx_tu_auth(auth):
+    """BAI 54 v4: auth kieu cu cua ca -> context yeu cau ({"mes_token": a, "token": b} -> mes_token / externalApiToken,
+    cung thu tu ung vien cu). Khong phai dict / khong token -> {} = khai "khong token" (che do dich vu cua yeu cau)."""
+    if not isinstance(auth, dict):
+        return {}
+    ctx = {}
+    if "mes_token" in auth:
+        ctx["mes_token"] = auth.get("mes_token")
+    if "token" in auth:
+        ctx["externalApiToken"] = auth.get("token")
+    return ctx
+
+
+def _khai(auth):
+    """Khai nguoi hoi nhu cua vao that (inline: dot bien chi chep file nay)."""
+    from app.adapters import auth_plan as _ap
+    return _ap.nguoi_hoi(_ctx_tu_auth(auth))
+
+
 def phan_a():
     from app.adapters import auth_plan as ap
-    tp, kt = ap.token_tu_plan, ap.khoa_token
-    from app.adapters import mes_token as mt
-    for v, exp in (({"mes_token": TOK}, (TOK, False)), ({"mes_token": "Bearer " + TOK}, ("Bearer " + TOK, False)),
+    kt = ap.khoa_token
+
+    def tva(auth, plan=None):
+        with _khai(auth):
+            return ap.token_va_hong(plan)
+
+    def tp(auth, plan=None):
+        with _khai(auth):
+            return ap.token_tu_plan(plan)
+    # BAI 54 v4 (doi ky vong): luat lam sach = mes_token.clean / pick_user_token (B62y, cung ham voi /analyze):
+    # "Bearer X" -> X; so 0 la gia tri GUI ma hong (khong phai rong) -> hong. Ban cu ky vong "Bearer X" giu nguyen /
+    # 0 = khong gui (nen da HONG truoc v4).
+    for v, exp in (({"mes_token": TOK}, (TOK, False)), ({"mes_token": "Bearer " + TOK}, (TOK, False)),
                    ({"mes_token": "bearer\t" + TOK}, (TOK, False)), ({"mes_token": 123}, (None, True)),
                    ({"token": "\ud800"}, (None, True)), ({"mes_token": "   "}, (None, False)), ({}, (None, False)),
-                   ("chuoi", (None, False)), ({"mes_token": 0}, (None, False)), ({"mes_token": 1, "token": TOK}, (TOK, False))):
-        check("A token_va_hong(%r)" % (v,), ap.token_va_hong({"auth": v}, mt.clean) == exp,
-              str(ap.token_va_hong({"auth": v}, mt.clean)).replace(TOK, "<tok>"))
+                   ("chuoi", (None, False)), ({"mes_token": 0}, (None, True)), ({"mes_token": 1, "token": TOK}, (TOK, False))):
+        check("A token_va_hong(%r)" % (v,), tva(v) == exp, str(tva(v)).replace(TOK, "<tok>"))
     n0 = N[0]
-    for p in (None, "x", [], {}, 0, True, ("a",), {"khac": 1}):
-        check("A plan %r -> None" % (p,), tp(p) is None)
+    # plan KHONG con la nguon: khai khong token -> None du plan mang gi; khai TOK -> TOK du plan mang token khac / hong
+    for p in (None, "x", [], {}, 0, True, ("a",), {"khac": 1}, {"auth": {"mes_token": "tok-B"}},
+              {"auth": {"token": "tok-B"}}):
+        check("A plan %r + khai khong token -> None" % (p,), tp({}, p) is None)
+    for p in ({"auth": {"mes_token": "tok-B"}}, {"auth": {"mes_token": 123}}, {"auth": "x"}, None):
+        check("A plan %r + khai TOK -> TOK" % (p,), tp({"mes_token": TOK}, p) == TOK)
     for a in (None, "abc", [], 1, {}, True, b"x", GiaGet(), ("mes_token", TOK)):
-        check("A auth %s -> None" % type(a).__name__, tp({"auth": a}) is None)
+        check("A auth %s -> None" % type(a).__name__, tp(a) is None)
+    # BAI 54 v4 (doi ky vong): "Bearer t1" -> "t1" (clean bo tien to), "té" -> khong phai ASCII in duoc -> hong (None)
     bang = [("t1", "t1"), (" t1 ", "t1"), ("", None), ("  ", None), (None, None), (0, None), (123, None),
             (True, None), ({}, None), ([], None), (b"x", None), ("a\x00b", None), ("a\nb", None), ("\ud800", None),
-            ("Bearer t1", "Bearer t1"), ("\t t1\n", "t1"), ("a\x7fb", None), ("a\u0085b", None), (1.5, None),
-            ("té", "té")]
+            ("Bearer t1", "t1"), ("\t t1\n", "t1"), ("a\x7fb", None), ("a\u0085b", None), (1.5, None),
+            ("té", None)]
     for v, exp in bang:
         for k in ("mes_token", "token"):
             try:
-                r = tp({"auth": {k: v}})
+                r = tp({k: v})
             except BaseException as e:  # noqa: BLE001
                 r = "NEM " + type(e).__name__
             check("A %s=%r" % (k, v), r == exp, "duoc %r" % (r,))
-    check("A mes_token rong + token -> token", tp({"auth": {"mes_token": "", "token": "b"}}) == "b")
-    check("A mes_token None + token -> token", tp({"auth": {"mes_token": None, "token": "b"}}) == "b")
-    check("A ca hai -> mes_token", tp({"auth": {"mes_token": "a", "token": "b"}}) == "a")
-    check("A ca hai (strip) -> mes_token", tp({"auth": {"mes_token": " a ", "token": "b"}}) == "a")
-    p = {"auth": {"mes_token": " a "}}
-    tp(p)
-    check("A khong doi plan", p == {"auth": {"mes_token": " a "}})
+    check("A mes_token rong + token -> token", tp({"mes_token": "", "token": "b"}) == "b")
+    check("A mes_token None + token -> token", tp({"mes_token": None, "token": "b"}) == "b")
+    check("A ca hai -> mes_token", tp({"mes_token": "a", "token": "b"}) == "a")
+    check("A ca hai (strip) -> mes_token", tp({"mes_token": " a ", "token": "b"}) == "a")
+    c = {"mes_token": " a "}
+    with ap.nguoi_hoi(c):
+        ap.token_tu_plan()
+    check("A khong doi context", c == {"mes_token": " a "})
     print("  A token_tu_plan: %d dau vao" % (N[0] - n0))
     for v, exp in (("t1", sha12("t1")), (TOK, sha12(TOK)), (None, "-"), ("", "-"), (123, "-"), ({}, "-"),
                    ("\ud800", "-"), ("a\nb", "-"), ([], "-")):
@@ -128,8 +164,9 @@ def phan_a():
         check("A khoa_token(%r)" % (v,), r == exp, "duoc %r" % r)
     check("A khoa_token 12 hex", len(kt("t1")) == 12 and all(c in "0123456789abcdef" for c in kt("t1")))
     t0 = time.perf_counter()
-    for _ in range(100000):
-        tp({"auth": {"mes_token": "tok"}})
+    with ap.nguoi_hoi({"mes_token": "tok"}):
+        for _ in range(100000):
+            ap.token_tu_plan({"auth": {"mes_token": "tok"}})
     dt = time.perf_counter() - t0
     check("A 100000 lan < 1 s", dt < 1.0, "%.2f s" % dt)
 
@@ -152,20 +189,21 @@ def _chay_dich_vu(coro):
         return asyncio.run(coro)
 
 
-def chay(coro):
+def chay(coro, auth):
+    """BAI 54 v4: khai nguoi hoi tu auth cua ca (khong con dich_vu + token trong plan)."""
     lp = asyncio.new_event_loop()
     try:
-        with _dich_vu("test_auth_plan_muse: goi thang adapter"):
+        with _khai(auth):
             return lp.run_until_complete(coro)
     finally:
         lp.close()
 
 
-def thu(fn, rec):
+def thu(fn, rec, auth):
     """-> ("tok", gia tri bat duoc) | ("EXC", ten loi) | ("xong", None)"""
     rec.clear()
     try:
-        chay(fn())
+        chay(fn(), auth)
         return ("xong", None)
     except Stop:
         return ("tok", rec.get("tok"))
@@ -191,7 +229,8 @@ def phan_bc():
     rec = {}
     tat_ca = [(lab, a, None) for lab, a in AUTH_LA] + [(lab, a, TOK) for lab, a in AUTH_HL]
 
-    # execute: bat _REQ_TOKEN o routing_key_bat_buoc (goi ngay sau khi dat token)
+    from app.adapters import auth_plan as ap
+    # execute: bat token nguoi hoi (cua chung token_nguoi_hoi ma header dung) o routing_key_bat_buoc
     goc_rk = fr.routing_key_bat_buoc
     wh = wh_service.get_wh_service() if hasattr(wh_service, "get_wh_service") else wh_service.WhService()
     try:
@@ -199,11 +238,11 @@ def phan_bc():
                              ("supply", supply_service, supply_service.get_supply_service()),
                              ("views", supply_service, views_service.ViewsService())):
             def rk(*a, _m=mod):
-                rec["tok"] = _m._REQ_TOKEN.get()
+                rec["tok"] = ap.token_nguoi_hoi()
                 raise Stop()
             fr.routing_key_bat_buoc = rk
             for lab, auth, mong in tat_ca:
-                kq = thu(lambda s=svc, a=auth: s.execute({"filters": {"factoryCode": "TMS"}, "auth": a}), rec)
+                kq = thu(lambda s=svc, a=auth: s.execute({"filters": {"factoryCode": "TMS"}, "auth": a}), rec, auth)
                 danh_gia(ad, lab, kq, mong)
                 if lab in HONG:
                     check("B %s/%s token hong -> TokenHong" % (ad, lab), kq == ("EXC", "TokenHong"), str(kq)[:60])
@@ -227,9 +266,8 @@ def phan_bc():
                                 ("so", 123, None), ("dict", {"a": 1}, None), ("sur", "\ud800", None),
                                 ("nl", "a\nb", None), ("bearer_tron", "Bearer ", None)):
             svc._cache = C()
-            oee_service._REQ_TOKEN.set(None)
             rec.clear()
-            kq = thu(lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t), rec)
+            kq = thu(lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t), rec, {"mes_token": tokv})
             key = rec.get("key")
             if mong is None:
                 check("B oee_key/%s -> TokenHong" % lab, kq[0] == "EXC" and kq[1] == "TokenHong", str(kq))
@@ -237,16 +275,19 @@ def phan_bc():
                 continue
             check("B oee_key/%s khong van" % lab, kq[0] != "EXC", str(kq))
             check("C oee_key/%s khoa == %s" % (lab, mong), bool(key) and key[-1] == mong, str(key)[:80])
-        # token tu _REQ_TOKEN (dat qua token_tu_plan) -> cung khoa voi ban cu sha256(tok)[:12]
-        from app.adapters import auth_plan as ap
+        # BAI 54 v4: token CHI tu khai bao (khong tham so) -> cung khoa voi ban cu sha256(tok)[:12]
         svc._cache = C()
-        oee_service._REQ_TOKEN.set(ap.token_tu_plan({"auth": {"mes_token": TOK}}))
         rec.clear()
-        thu(lambda: svc._fetch_all("TMS", "/x", {"a": 1}), rec)
-        check("C oee_key qua _REQ_TOKEN == sha256 cu", (rec.get("key") or ("",))[-1] == sha12(TOK), str(rec.get("key")))
+        thu(lambda: svc._fetch_all("TMS", "/x", {"a": 1}), rec, {"mes_token": TOK})
+        check("C oee_key qua khai bao == sha256 cu", (rec.get("key") or ("",))[-1] == sha12(TOK), str(rec.get("key")))
+        # tham so token khac khai bao -> TronNguoiHoi, khong cham cache (header dung TRUOC cache)
+        svc._cache = C()
+        rec.clear()
+        kq = thu(lambda: svc._fetch_all("TMS", "/x", {"a": 1}, "tok-B"), rec, {"mes_token": TOK})
+        check("B oee_key tham so khac khai bao -> TronNguoiHoi", kq == ("EXC", "TronNguoiHoi"), str(kq))
+        check("C oee_key tham so khac khai bao khong cham cache", rec.get("key") is None, str(rec.get("key"))[:80])
     finally:
         svc._cache = goc_cache
-        oee_service._REQ_TOKEN.set(None)
 
     # dich vu doc kho: token kiem quyen vao _token_ok
     class Svc:
@@ -271,7 +312,7 @@ def phan_bc():
         }
         for ad, (m, pf) in plans.items():
             for lab, auth, mong in tat_ca:
-                danh_gia(ad, lab, thu(lambda a=auth, m=m, p=pf: m.chay(p(a)), rec), mong)
+                danh_gia(ad, lab, thu(lambda a=auth, m=m, p=pf: m.chay(p(a)), rec, auth), mong)
     finally:
         supply_service.get_supply_service, dw_reader.enabled = sg, en
 
@@ -284,7 +325,7 @@ def phan_bc():
             raise Stop()
         s._token_ok = tok_ok
         for lab, auth, mong in tat_ca:
-            kq = thu(lambda a=auth: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None), rec)
+            kq = thu(lambda a=auth: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None), rec, auth)
             if mong is None and kq == ("xong", None):
                 kq = ("tok", None)  # khong co token -> khong doc kho, khong goi _token_ok
             danh_gia("supply_dw", lab, kq, mong)
@@ -303,7 +344,7 @@ def phan_bc():
             kq = thu(lambda a=auth: ds.chay({"filters": {"factoryCode": "TMS"},
                                              "args": {"ngay": "2026-08-01", "gio_tu": "08:00", "gio_den": "10:00"},
                                              "text": "dem serial 8h den 10h ngay 2026-08-01", "auth": a,
-                                             "locale": "vi"}), rec)
+                                             "locale": "vi"}), rec, auth)
             danh_gia("dem_serial", lab, kq, mong)
     finally:
         ds.giai_may = goc_gm
@@ -314,19 +355,27 @@ def phan_d():
     check("D khong co token trong log (%d dong log)" % len(LOGS), not lo, str(lo[:2]).replace(TOK, "<tok>"))
 
 
+# BAI 54 v4: moc cu (_KHOA / _ung_vien / isinstance(auth) / strip trong auth_plan / _eff o oee) da bo cung duong doc
+# plan -> doi sang diem tuong ung cua MOT nguon (khai bao) giu y dot bien. (a) cu "bo isinstance(auth, dict)" thanh
+# tuong duong (khong con doc auth) -> thay bang "token_nguoi_hoi doc lai plan" = dung loi goc vong 3.
 DOT_BIEN = [
-    ("a bo isinstance(auth, dict)", "app/adapters/auth_plan.py",
-     "        if not isinstance(auth, dict):\n            return None\n", ""),
-    ("b bo strip", "app/adapters/auth_plan.py", "    s = v.strip()\n", "    s = v\n"),
-    ("c dao mes_token/token", "app/adapters/auth_plan.py", '_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")'),
-    # BAI 41 SUA: dot bien d cu (sha256 tho) thanh tuong duong khi header kiem token TRUOC -> thay bang khoa tu token tho
-    ("d khoa cache tu token tho (khong chuan hoa nhu header)", "app/adapters/oee_service.py",
-     "        _eff = mes_token.clean(_eff) if isinstance(_eff, str) else None",
-     "        _eff = _eff if isinstance(_eff, str) else None"),
+    ("a token_nguoi_hoi doc lai plan[auth]", "app/adapters/auth_plan.py", "    return k.token\n",
+     "    _a = plan.get(\"auth\") if isinstance(plan, dict) else None\n"
+     "    _t = mes_token.clean(_a.get(\"mes_token\")) if isinstance(_a, dict) else None\n"
+     "    return _t or k.token\n"),
+    # b: bo MOT dong strip la tuong duong (vong Bearer cung strip(_EDGE)) -> bo khoang trang khoi tap ky tu cat mep
+    ("b bo strip", "app/adapters/mes_token.py", "for i in range(0x3001) if chr(i).isspace())",
+     "for i in range(0x3001) if chr(i).isspace() and False)"),
+    ("c dao mes_token/token", "app/adapters/mes_token.py",
+     'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
+     'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),
+    ("d khoa cache tu tham so token (khong tu khai bao nhu header)", "app/adapters/oee_service.py",
+     "        _tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())",
+     "        _tok = auth_plan.khoa_token(token)"),
     ("f tra cache truoc khi dung header", "app/adapters/oee_service.py",
      "        headers = self._headers(path, token)\n", ""),
-    ("e bo tu choi token hong", "app/adapters/auth_plan.py", "    return tok, tok is None and co_token_hong(plan)\n",
-     "    return tok, False\n"),
+    ("e bo tu choi token hong", "app/adapters/auth_plan.py", "    if k.hong:\n        raise mes_token.TokenHong()\n",
+     ""),
 ]
 
 
@@ -352,11 +401,9 @@ def phan_e():
 
 
 def main():
-    # phan A, B/C: don vi token_va_hong / token_tu_plan / oee _fetch_all NGOAI yeu cau -> khai dich vu
-    # (khong token = None; token trong plan van thang)
-    with _dich_vu("test_auth_plan_muse: don vi auth_plan ngoai yeu cau"):
-        phan_a()
-        phan_bc()
+    # BAI 54 v4: moi ca tu KHAI nguoi hoi (_khai) nhu cua vao that; khong boc dich_vu ngoai (token long dich vu = tron)
+    phan_a()
+    phan_bc()
     phan_d()
     if not os.environ.get("B62X_KHONG_DOT_BIEN"):
         phan_e()

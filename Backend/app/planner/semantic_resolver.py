@@ -39,7 +39,6 @@ class SemanticResolver:
         registry = get_registry()
 
         params: Dict[str, Any] = {}
-        auth: Dict[str, Any] = {}
 
         # ------------------------------------------------------------
         # KPI/metric selection (config-driven)
@@ -90,14 +89,7 @@ class SemanticResolver:
                     # do not override values extracted from text
                     params.setdefault(k, ctx.get(k))
 
-            # Per-request MES token support (service mode).
-            # Keep this out of params/filters to avoid leaking to logs or query params.
-            # B10f: chuoi `or` cu lay mesToken="   " (hoac so) roi bo qua mes_token that -> mat token.
-            from app.adapters.mes_token import pick_user_token
-
-            token = pick_user_token(ctx)
-            if token:
-                auth["mes_token"] = token
+            # BAI 54 v4: token MES nguoi hoi KHONG chep vao plan nua (nguon duy nhat: auth_plan.nguoi_hoi).
 
         # Nha may neu THANG trong cau phai thang ngu canh cu: "how about DJVN?" giua
         # phien dang xem TMS phai doi nha may, khong duoc giu factoryCode da merge.
@@ -668,6 +660,4 @@ class SemanticResolver:
         if (_prio and out["entity"] == _prio) or (_locked_entity and out["entity"] == _locked_entity):
             # DecisionEngine tu doan lai entity tu cau DA VIET LAI -> phai khoa lai.
             out["entity_locked"] = True
-        if auth:
-            out["auth"] = auth
         return out

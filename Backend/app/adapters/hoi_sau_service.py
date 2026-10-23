@@ -229,7 +229,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     # Ly do cu the cho ghi chu (cung dieu kien _dw_checked; _dw_checked van la cong quyet dinh)
     # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
-    token = auth_plan.token_nguoi_hoi(plan)
+    token = auth_plan.token_nguoi_hoi()
     if not dw_reader.enabled():
         raise HoiSauVeDuongCu("Phân tích nguyên nhân cần kho dữ liệu, kho đang tắt.",
                               "Root-cause analysis needs the data warehouse, which is turned off.", "kho_tat")

@@ -1548,8 +1548,10 @@ def _top_order_by(plan: dict, user_input: str) -> Optional[Dict[str, str]]:
 
 
 # ------------------------------------------------- doi sang ke hoach cua planner
-def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -> Dict[str, Any]:
-    """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi)."""
+def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
+    """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi).
+
+    BAI 54 v4: khong chep auth (token nguoi hoi) vao plan nua: nguon duy nhat la khai bao auth_plan.nguoi_hoi."""
     args = plan.get("args") or {}
     params: Dict[str, Any] = {}
     if args.get("factory"):
@@ -1598,8 +1600,6 @@ def to_semantic_plan(plan: dict, user_input: str, auth: Optional[dict] = None) -
         "entity_locked": True,
         "_from_schema": True,
     }
-    if auth:
-        out["auth"] = auth
     return out
 
 

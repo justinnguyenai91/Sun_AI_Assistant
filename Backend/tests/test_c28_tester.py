@@ -46,6 +46,19 @@ def _auths():
     ]
 
 
+def _ctx_tu_auth(auth):
+    """BAI 54 v4: auth kieu cu -> context yeu cau ({"mes_token": a, "token": b} -> mes_token / externalApiToken, cung thu
+    tu ung vien cu); khong phai dict -> {} = khai "khong token"."""
+    if not isinstance(auth, dict):
+        return {}
+    ctx = {}
+    if "mes_token" in auth:
+        ctx["mes_token"] = auth.get("mes_token")
+    if "token" in auth:
+        ctx["externalApiToken"] = auth.get("token")
+    return ctx
+
+
 def probe(root):
     sys.path.insert(0, root)
     os.environ.update({
@@ -84,24 +97,31 @@ def probe(root):
     ket = {}
     rec = {}
 
-    def chay(coro):
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        _ap = None
+    # BAI 54 v4: token nguoi hoi CHI tu khai bao (plan["auth"] khong con la nguon) -> probe khai nguoi hoi tu auth cua
+    # ca nhu cua vao that; cay cu (81c166c) van doc plan / _REQ_TOKEN nhu truoc
+    V4 = hasattr(_ap, "authorization")
+
+    def chay(coro, auth=None):
         lp = asyncio.new_event_loop()
         try:
+            if V4:
+                with _ap.nguoi_hoi(_ctx_tu_auth(auth)):
+                    return lp.run_until_complete(coro)
             # BAI 54 v3: probe goi thang adapter (ngoai /analyze) -> khai dich vu; cay cu khong co -> khong khai
-            try:
-                from app.adapters import auth_plan as _ap
-            except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-                _ap = None
             _dv = getattr(_ap, "dich_vu", None)
             with _dv("test_c28_tester probe: goi thang adapter") if _dv else contextlib.nullcontext():
                 return lp.run_until_complete(coro)
         finally:
             lp.close()
 
-    def ghi(ad, lab, fn):
+    def ghi(ad, lab, fn, auth=None):
         rec.clear()
         try:
-            chay(fn())
+            chay(fn(), auth)
             r = "hoanthanh"
         except Stop:
             r = "tok:" + mo_ta(rec.get("tok", "?"))
@@ -124,10 +144,10 @@ def probe(root):
             svc = wh_service.WhService()
         for lab, auth in _auths():
             def rk(*a, _mod=mod):
-                rec["tok"] = _mod._REQ_TOKEN.get()
+                rec["tok"] = _ap.token_nguoi_hoi() if V4 else _mod._REQ_TOKEN.get()
                 raise Stop()
             fr.routing_key_bat_buoc = rk
-            ghi(ad, lab, lambda s=svc, a=auth: s.execute(plan_exec(a)))
+            ghi(ad, lab, lambda s=svc, a=auth: s.execute(plan_exec(a)), auth)
     fr.routing_key_bat_buoc = goc_rk
 
     # khoa cache oee
@@ -140,13 +160,16 @@ def probe(root):
                 rec["key"] = repr(key)
                 raise Stop()
         svc._cache = C()
-        oee_service._REQ_TOKEN.set(None)
+        if not V4:
+            oee_service._REQ_TOKEN.set(None)
 
         async def f(a=auth):
             from app.adapters import auth_plan as _ap  # co o ban moi, khong co o ban cu
             raise ImportError
 
         async def g(a=auth):
+            if V4:  # token tu khai bao (chay() khai tu auth), khong tham so
+                return await svc._fetch_all("TMS", "/x", {"a": 1})
             try:
                 from app.adapters import auth_plan as ap
                 oee_service._REQ_TOKEN.set(ap.token_tu_plan({"auth": a}))
@@ -154,16 +177,18 @@ def probe(root):
                 x = a if isinstance(a, dict) else {}
                 oee_service._REQ_TOKEN.set(x.get("mes_token") or x.get("token"))
             return await svc._fetch_all("TMS", "/x", {"a": 1})
-        ghi("oee_key", lab, lambda: g())
+        ghi("oee_key", lab, lambda: g(), auth)
         r = rec.get("key")
         ket["oee_key"][lab] = (r if r else ket["oee_key"][lab])
     # khoa cache voi token truc tiep (tham so token=)
     for lab, tokv in (("k_hl", TA), ("k_strip", " " + TA + " "), ("k_none", None), ("k_rong", ""), ("k_so", 123),
                       ("k_dict", {"a": 1}), ("k_sur", "\ud800"), ("k_nl", "a\nb"), ("k_bytes", b"x"), ("k_dai", "x" * 100000)):
         svc._cache = C()
-        oee_service._REQ_TOKEN.set(None)
+        if not V4:
+            oee_service._REQ_TOKEN.set(None)
         rec.clear()
-        ghi("oee_key", lab, lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t))
+        # v4: tham so token phai trung khai bao -> khai cung gia tri
+        ghi("oee_key", lab, lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t), {"mes_token": tokv})
         ket["oee_key"][lab] = rec.get("key") or ket["oee_key"][lab]
 
     # dich vu dung kho: _token_ok ghi token roi Stop
@@ -188,7 +213,7 @@ def probe(root):
     mods = {"hoi_sau": hs, "truy_vet": tv, "tra_kho": tk}
     for ad, pf in plans.items():
         for lab, auth in _auths():
-            ghi(ad, lab, lambda a=auth, m=mods[ad], p=pf: m.chay(p(a)))
+            ghi(ad, lab, lambda a=auth, m=mods[ad], p=pf: m.chay(p(a)), auth)
     supply_service.get_supply_service, dw_reader.enabled = sg, en
 
     # supply._dw_checked (dong ~630): token vao _token_ok
@@ -199,7 +224,7 @@ def probe(root):
             rec["tok"] = token
             raise Stop()
         s._token_ok = tok_ok
-        ghi("supply_dw", lab, lambda a=auth: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None))
+        ghi("supply_dw", lab, lambda a=auth: s._dw_checked({"auth": a}, "TMS", "2026-08", lambda *x: None, None), auth)
     del s._token_ok
     dw_reader.enabled = en
 
@@ -213,7 +238,7 @@ def probe(root):
         ghi("dem_serial", lab, lambda a=auth: ds.chay({"filters": {"factoryCode": "TMS"},
                                                        "args": {"ngay": "2026-08-01", "gio_tu": "08:00", "gio_den": "10:00"},
                                                        "text": "dem serial 8h den 10h ngay 2026-08-01", "auth": a,
-                                                       "locale": "vi"}))
+                                                       "locale": "vi"}), auth)
     ds.giai_may = goc_gm
     sys.stdout.write("@@@" + json.dumps({"ket": ket, "logs": [l for l in logs if "TOKGIA" in l or "xxxxxxxx" in l][:5],
                                          "nlog": len(logs)}, ensure_ascii=True) + "\n")
@@ -264,12 +289,31 @@ def nap_auth_plan(path):
 
 def main():
     ap = nap_auth_plan(os.path.join(BACKEND, "app", "adapters", "auth_plan.py"))
-    tp, kt = ap.token_tu_plan, ap.khoa_token
-    # BAI 54 v3: phan A goi thang luat token (ap nap tu file) NGOAI cua vao -> khai dich vu cua chinh module do
-    # (plan khong token = None). Cay cu chua co dich_vu -> khong khai.
-    _dv = getattr(ap, "dich_vu", None)
-    _khai = _dv("test_c28_tester: don vi auth_plan ngoai yeu cau") if _dv else contextlib.nullcontext()
-    _khai.__enter__()
+    kt = ap.khoa_token
+    # BAI 54 v4: plan KHONG con la nguon token -> phan A khai nguoi hoi tu auth cua plan (nhu context yeu cau) roi doc
+    # qua token_tu_plan; luat lam sach / thu tu ung vien giu nguyen ky vong. Khong boc dich_vu ngoai (token long dich vu
+    # = TronNguoiHoi).
+    V4 = hasattr(ap, "authorization")
+
+    def _ctx_plan(p):
+        return _ctx_tu_auth(p.get("auth") if isinstance(p, dict) else None)
+
+    def tp(p):
+        if not V4:
+            return ap.token_tu_plan(p)
+        with ap.nguoi_hoi(_ctx_plan(p)):
+            return ap.token_tu_plan(p)
+
+    def co_hong(p):
+        if not V4:
+            return ap.co_token_hong(p)
+        with ap.nguoi_hoi(_ctx_plan(p)):
+            return ap.co_token_hong(p)
+    if not V4:
+        # BAI 54 v3: phan A goi thang luat token NGOAI cua vao -> khai dich vu cua chinh module do
+        _dv = getattr(ap, "dich_vu", None)
+        _khai = _dv("test_c28_tester: don vi auth_plan ngoai yeu cau") if _dv else contextlib.nullcontext()
+        _khai.__enter__()
     sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
     # ---------------- A
     plans = [None, "x", [], {}, 0, 7, True, b"x", ("a",), object()]
@@ -304,7 +348,7 @@ def main():
     check("A mes 'Bearer ' tron + token that -> token", tp({"auth": {"mes_token": "Bearer ", "token": "b"}}) == "b")
     for v in (0, False, [], {}):
         check("A mes=%r -> khong token (hong)" % (v,), tp({"auth": {"mes_token": v}}) is None)
-        check("A co_token_hong mes=%r" % (v,), ap.co_token_hong({"auth": {"mes_token": v}}) is True)
+        check("A co_token_hong mes=%r" % (v,), co_hong({"auth": {"mes_token": v}}) is True)
     check("A khong doi plan", (lambda p: (tp(p), p)[1] == {"auth": {"mes_token": " a "}})({"auth": {"mes_token": " a "}}))
     for v, exp in (("t1", sha("t1")), (" t1 ", sha("t1")), ("é", "-"), ("Bearer t1", sha("t1")), (None, "-"), ("", "-"), (123, "-"),
                    ({}, "-"), ("\ud800", "-"), ("a\nb", "-"), ("  ", "-"), (b"x", "-"), (True, "-"), ([], "-"),
@@ -316,8 +360,9 @@ def main():
         check("A khoa_token(%s)" % (v if isinstance(v, str) else type(v).__name__), r == exp, "duoc %r" % r)
     check("A khoa 12 hex", len(kt("t1")) == 12 and all(c in "0123456789abcdef" for c in kt("t1")))
     t0 = time.perf_counter()
-    for _ in range(100000):
-        tp({"auth": {"mes_token": "tok"}})
+    with (ap.nguoi_hoi({"mes_token": "tok"}) if V4 else contextlib.nullcontext()):
+        for _ in range(100000):
+            ap.token_tu_plan({"auth": {"mes_token": "tok"}})
     check("A 100000 lan < 1 s", time.perf_counter() - t0 < 1.0, "%.2f s" % (time.perf_counter() - t0))
 
     # ---------------- B,C,D

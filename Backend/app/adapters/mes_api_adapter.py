@@ -444,10 +444,11 @@ class ApiDataAdapter:
         # B62y SUA: MOT luat token nguoi hoi nhu 15 cua con lai (auth_plan.token_nguoi_hoi). Truoc day cua nay tu doc
         # `mes_token or token`: {"mes_token": 0} xuong token dich vu, {"mes_token": "\u3000", "token": TB} bo TB.
         # Gui token ma hong -> TokenHong o day, khong bao gio xuong token dich vu (B62).
-        bearer = auth_plan.token_nguoi_hoi(execution_plan)
-        # B10f: cung ham lam sach voi oee/wh/supply ("Bearer x" hay "x" deu ra "Bearer x")
-        if bearer or mes_token.clean(self.bearer):
-            headers["Authorization"] = mes_token.bearer(bearer, self.bearer)
+        # BAI 54 v4: header dung o MOT ham (auth_plan.authorization, nguon = khai bao nguoi hoi; plan khong con la nguon).
+        # "Bearer " = nguoi hoi khong token VA khong co token dich vu -> fail fast duoi day.
+        headers["Authorization"] = auth_plan.authorization(self.bearer)
+        if headers["Authorization"] == "Bearer ":
+            del headers["Authorization"]
 
         # If no token is available, fail fast so callers don't mistake it for "no data".
         if "Authorization" not in headers:

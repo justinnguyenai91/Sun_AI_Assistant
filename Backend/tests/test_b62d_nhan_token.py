@@ -123,13 +123,10 @@ def _chay_chinh():
     def _chay(coro):
         lp = asyncio.new_event_loop()
         try:
-            # BAI 54 v3: phan A goi thang tung cho nhan loi token (ngoai /analyze) -> khai dich vu (token trong plan van thang); cay cu khong co -> khong khai
-            try:
-                from app.adapters import auth_plan as _ap
-            except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-                _ap = None
-            _dv = getattr(_ap, "dich_vu", None)
-            with _dv("test_b62d_nhan_token: goi thang adapter") if _dv else contextlib.nullcontext():
+            # BAI 54 v4: khai bao la nguon token DUY NHAT (plan["auth"] khong con thang) -> goi thang tung cho nhan loi
+            # token = KHAI nguoi hoi TOK_OK (moi ke hoach o day deu mang TOK_OK nhu yeu cau co token)
+            from app.adapters import auth_plan as _ap
+            with _ap.nguoi_hoi({"mes_token": TOK_OK}):
                 return lp.run_until_complete(coro)
         finally:
             lp.close()

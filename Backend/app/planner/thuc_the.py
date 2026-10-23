@@ -796,6 +796,7 @@ async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[s
     danh sach quyen."""
     import hashlib
 
+    from app.adapters import auth_plan as _ap
     from app.adapters import mes_token as _mt
     from app.adapters.errors import MesAuthError, la_loi_token
     from app.adapters.supply_service import get_supply_service
@@ -825,6 +826,8 @@ async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[s
             logger.info("thuc_the: kiem quyen nha may %s: MES tu choi (%s)", routing,
                         "token" if la_loi_token(e) else "quyen")
             ok = False
+        except _ap.LOI_KHAI_BAO:
+            raise  # BAI 54 v4: chua khai / token tham so khac khai bao = loi cua MA, khong phai "khong quyen"
         except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
             logger.warning("thuc_the: kiem quyen nha may %s loi %s", routing, type(e).__name__)
             ok = False

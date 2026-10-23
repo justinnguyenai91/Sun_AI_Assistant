@@ -59,6 +59,16 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _ctx_tu_auth(auth):
+    ctx = {}
+    if isinstance(auth, dict):
+        if "mes_token" in auth:
+            ctx["mes_token"] = auth.get("mes_token")
+        if "token" in auth:
+            ctx["externalApiToken"] = auth.get("token")
+    return ctx
+
+
 def _chay_dich_vu(coro):
     """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
     with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
@@ -291,7 +301,12 @@ def con():
         dw_reader.enabled = (lambda: True) if cua in CUA_KHO else dw_goc
         exc = None
         try:
-            _chay_dich_vu(a.execute(p))
+            # BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT -> khai tu auth cua ca ({"mes_token": a, "token":
+            # b} -> {"mes_token": a, "externalApiToken": b}; khong phai dict / "__KHONG__" -> khong token); plan["auth"]
+            # van gan de chung minh plan khong con la nguon
+            from app.adapters import auth_plan
+            with auth_plan.nguoi_hoi(_ctx_tu_auth(auth)):
+                asyncio.run(a.execute(p))
         except BaseException as e:  # noqa: BLE001
             exc = e
         finally:
@@ -395,8 +410,8 @@ def con():
 # ================================================================ T: tinh (chay o tien trinh chinh, tren cay CAY)
 # Cho DUOC PHEP doc khoa ten mes_token / token (khong phai doc token nguoi hoi tu plan de goi MES):
 TRANG = [
-    ("app/planner/planner.py", 'auth["mes_token"] = tok'),            # ghi (sau pick_user_token)
-    ("app/planner/semantic_resolver.py", 'auth["mes_token"] = token'),  # ghi (sau pick_user_token)
+    # BAI 54 v4: planner.py `auth["mes_token"] = tok` / semantic_resolver.py `auth["mes_token"] = token` (ban chep token
+    # vao plan) da BO — khai bao la nguon duy nhat -> bo khoi danh sach trang (khong con dong do de mien tru).
     ("app/app.py", 'body_ctx.get("token")'),                            # gom bi mat de che, khong goi MES
     ("app/dw/load_raw.py", '_HELD["token"]'),                           # token khoa giu kho, khong phai plan
     # BAI 55 (co chu y): app/data/mes_source.py (nguon du lieu cu, khong ai goi) da xoa -> bo khoi danh sach
@@ -430,30 +445,30 @@ def quet_tinh(cay):
 # ================================================================ phan chinh
 AD = "app/adapters/"
 MA = AD + "mes_api_adapter.py"
-EA = "        bearer = auth_plan.token_nguoi_hoi(execution_plan)\n"
+# BAI 54 v4: _execute_api khong con tu lay token (token_nguoi_hoi(plan)); header dung o MOT ham auth_plan.authorization
+# (nguon = khai bao). Neo doi sang dong header moi; y nghia moi dot bien giu nguyen (cua tu doc plan / nuot hong / dao
+# thu tu / dich vu truoc).
+EA = '        headers["Authorization"] = auth_plan.authorization(self.bearer)\n'
+_A = '        _a = execution_plan.get("auth") if isinstance(execution_plan.get("auth"), dict) else {}\n'
 DV_HDR = '{**headers, "Authorization": "Bearer " + str(self.bearer)}'
 DOT_BIEN = [
     # (ten, file, [(cu, moi)]) — moi chuoi cu phai xuat hien DUNG 1 lan
     ("_execute_api: tra lai `mes_token or token` (ban fb63103)", MA,
-     [(EA, '        bearer = None\n        auth = execution_plan.get("auth") if isinstance(execution_plan, dict) '
-           'else None\n        if isinstance(auth, dict):\n            bearer = auth.get("mes_token") or '
-           'auth.get("token")\n'),
-      ("        if bearer or mes_token.clean(self.bearer):",
-       "        if not mes_token.rong(bearer) or mes_token.clean(self.bearer):")]),
+     [(EA, _A + '        headers["Authorization"] = mes_token.bearer(_a.get("mes_token") or _a.get("token"), '
+                'self.bearer)\n')]),
     ("_execute_api: token_tu_plan (nuot token hong -> token dich vu)", MA,
-     [(EA, "        bearer = auth_plan.token_tu_plan(execution_plan)\n")]),
+     [(EA, '        headers["Authorization"] = mes_token.bearer(auth_plan.token_tu_plan(), self.bearer)\n')]),
     ("_execute_api: bat TokenHong -> None", MA,
-     [(EA, "        try:\n            bearer = auth_plan.token_nguoi_hoi(execution_plan)\n"
-           "        except mes_token.TokenHong:\n            bearer = None\n")]),
+     [(EA, "        try:\n    " + EA + "        except mes_token.TokenHong:\n"
+           '            headers["Authorization"] = mes_token.bearer(None, self.bearer)\n')]),
     ("_execute_api: token dich vu dung truoc token nguoi hoi", MA,
-     [('headers["Authorization"] = mes_token.bearer(bearer, self.bearer)',
-       'headers["Authorization"] = mes_token.bearer(self.bearer, bearer)')]),
+     [(EA, '        headers["Authorization"] = mes_token.bearer(self.bearer, auth_plan.token_nguoi_hoi())\n')]),
     ("_execute_api: chi doc mes_token (bo khoa token)", MA,
-     [(EA, '        _a = execution_plan.get("auth") if isinstance(execution_plan.get("auth"), dict) else {}\n'
-           '        bearer = mes_token.chon_token([_a.get("mes_token")])\n')]),
+     [(EA, _A + '        headers["Authorization"] = mes_token.bearer(mes_token.chon_token([_a.get("mes_token")]), '
+                'self.bearer)\n')]),
     ("_execute_api: dao thu tu token > mes_token", MA,
-     [(EA, '        _a = execution_plan.get("auth") if isinstance(execution_plan.get("auth"), dict) else {}\n'
-           '        bearer = mes_token.chon_token([_a.get("token"), _a.get("mes_token")])\n')]),
+     [(EA, _A + '        headers["Authorization"] = mes_token.bearer(mes_token.chon_token([_a.get("token"), '
+                '_a.get("mes_token")]), self.bearer)\n')]),
     # BAI 53 (8e6c3a79): nhanh POST /report bo httpx thang, di qua mes_gateway.request -> moc cu
     # "r = await client.post(self.base_url, json=payload, headers=headers)" khong con. Hanh vi duoc ghim KHONG doi
     # (header Authorization cua nhanh /report == oracle) -> chi doi moc sang dong goi gateway cua chinh nhanh nay.
@@ -472,17 +487,22 @@ DOT_BIEN = [
      [("await self._enrich_defect_with_line_info(execution_plan, data, headers)",
        "await self._enrich_defect_with_line_info(execution_plan, data, %s)" % DV_HDR)]),
     ("supply._dw_checked: tu doc mes_token", AD + "supply_service.py",
-     [('        token = auth_plan.token_tu_plan(plan) or ""',
+     [('        token = auth_plan.token_tu_plan() or ""',
        '        _a = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}\n'
        '        token = mes_token.clean(_a.get("mes_token")) or ""')]),
-    ("oee.execute: token_tu_plan (nuot hong)", AD + "oee_service.py",
-     [("tok, hong = auth_plan.token_va_hong(plan)", "tok, hong = auth_plan.token_tu_plan(plan), False")]),
-    ("views.execute: tu doc mes_token tho", AD + "views_service.py",
-     [("tok, hong = auth_plan.token_va_hong(plan)",
-       'tok, hong = ((plan.get("auth") or {}).get("mes_token") if isinstance(plan.get("auth"), dict) else None), '
-       'False')]),
-    ("auth_plan: dao thu tu khoa (token truoc mes_token)", AD + "auth_plan.py",
-     [('_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")')]),
+    # BAI 54 v4: oee khong con MOT cho lay token rieng — execute (bao som), khoa cache va header deu doc khai bao qua
+    # token_nguoi_hoi; nuot hong o MOT cho la dot bien tuong duong (cho khac van nem). "oee nuot hong" = ca ba cho.
+    ("oee: token_tu_plan (nuot hong) o execute + khoa cache + header", AD + "oee_service.py",
+     [("        auth_plan.token_nguoi_hoi()\n", "        auth_plan.token_tu_plan()\n"),
+      ("_tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())", "_tok = auth_plan.khoa_token(auth_plan.token_tu_plan())"),
+      ("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_tu_plan(), self._token)")]),
+    ("views.execute: tu doc mes_token tho (de khai bao)", AD + "views_service.py",
+     [("        auth_plan.token_nguoi_hoi()\n        f = plan.get(\"filters\") or {}\n",
+       '        auth_plan._NGUOI_HOI.set(auth_plan._Khai((plan.get("auth") or {}).get("mes_token") '
+       'if isinstance(plan.get("auth"), dict) else None, False, "yeu_cau"))\n        f = plan.get("filters") or {}\n')]),
+    ("dao thu tu khoa (token truoc mes_token)", AD + "mes_token.py",
+     [('USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
+       'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"')]),
 ]
 
 

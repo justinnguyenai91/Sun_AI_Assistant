@@ -165,6 +165,18 @@ def check(name, cond, got=None):
         LOI.append("%s -> %s" % (name, repr(got)[:240]))
 
 
+def _ctx_tu_auth(auth):
+    """BAI 54 v4: auth kieu cu -> context yeu cau tuong ung {"mes_token": a, "token": b} -> {"mes_token": a,
+    "externalApiToken": b} (cung thu tu ung vien oracle); khong phai dict / "__KHONG__" -> {} (khong gui)."""
+    ctx = {}
+    if isinstance(auth, dict):
+        if "mes_token" in auth:
+            ctx["mes_token"] = auth.get("mes_token")
+        if "token" in auth:
+            ctx["externalApiToken"] = auth.get("token")
+    return ctx
+
+
 def _env():
     os.environ.update({
         "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
@@ -332,13 +344,15 @@ def con_token():
             return await ds.chay(p)
         return await {"hoi_sau": hs, "tra_kho": tk, "truy_vet": tv}[cua].chay(p)
 
-    def chay(coro_fn):
+    def chay(coro_fn, ctx):
+        """BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT -> moi luot goi thang cua KHAI nguoi hoi tu ctx
+        (plan["auth"] van gan trong ke hoach de chung minh plan khong con la nguon)."""
         xoa()
         n_ops, n_http, n_log = len(OPS), len(HTTP), len(LOG)
         lp = asyncio.new_event_loop()
         exc, kq = None, None
         try:
-            with _dich_vu("test_b62y_tester: goi thang cua"):
+            with auth_plan.nguoi_hoi(ctx):
                 kq = lp.run_until_complete(coro_fn())
         except BaseException as e:  # noqa: BLE001
             exc = e
@@ -384,7 +398,7 @@ def con_token():
         mong = oracle(ung)
         for cua in CUA_PLAN:
             dw_reader.enabled = (lambda: True) if cua in CUA_KHO else dw_goc
-            r = chay(lambda: _goi_plan(cua, auth))
+            r = chay(lambda: _goi_plan(cua, auth), _ctx_tu_auth(auth))
             got = ket_qua(cua, r)
             o = "%s|%s" % (cua, ten)
             if cua == "dw_checked" and mong == "hong":
@@ -400,7 +414,8 @@ def con_token():
     def headers_cua(ten_svc, v):
         svc = {"oee": so, "wh": wh_service.get_wh_service(), "supply": sup}[ten_svc]
         try:
-            h = svc._headers("/x", v)["Authorization"]
+            with auth_plan.nguoi_hoi({"mes_token": v}):  # BAI 54 v4: header doc khai bao; v chi la khang dinh
+                h = svc._headers("/x", v)["Authorization"]
         except mes_token.TokenHong:
             return "hong"
         if h == "Bearer " + TDV:
@@ -443,7 +458,7 @@ def con_token():
 
         async def _fa():
             return await so._fetch_all("TMS", "/p/b62yt", {"k": 1}, v)
-        r = chay(_fa)
+        r = chay(_fa, {"mes_token": v})
         got = ket_qua("oee._fetch_all", r)
         check("A oee._fetch_all(token)|%s == oracle %s" % (ten, mong), got == mong, got)
         kiem_chung("oee._fetch_all|" + ten, r, mong)
@@ -600,20 +615,20 @@ def con_main():
 AD = "app/adapters/"
 DOT_BIEN = [
     # (ten, file, [(cu, moi)]) — moi chuoi cu phai xuat hien DUNG 1 lan
+    # BAI 54 v4: token_nguoi_hoi(plan) / token_va_hong(plan) / _REQ_TOKEN da bo (khai bao la nguon duy nhat, header
+    # MES o MOT ham auth_plan.authorization) -> neo doi sang code moi; y nghia moi dot bien giu nguyen.
     ("hoi_sau dung luat rieng (token hong -> khong_token)", AD + "hoi_sau_service.py",
-     [("token = auth_plan.token_nguoi_hoi(plan)", "token = auth_plan.token_tu_plan(plan)")]),
+     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_tu_plan()")]),
     ("truy_vet dung luat rieng (token hong -> khong_token)", AD + "truy_vet_service.py",
-     [("token = auth_plan.token_nguoi_hoi(plan)", "token = auth_plan.token_tu_plan(plan)")]),
+     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_tu_plan()")]),
     ("dem_serial tu lam sach (clean(mes_token) or clean(token), kieu cu)", AD + "dem_serial_service.py",
-     [("token = auth_plan.token_nguoi_hoi(plan)",
+     [("token = auth_plan.token_nguoi_hoi()",
        "token = mes_token.clean((plan.get(\"auth\") or {}).get(\"mes_token\")) or "
        "mes_token.clean((plan.get(\"auth\") or {}).get(\"token\"))")]),
-    ("wh.execute chi doc mes_token", AD + "wh_service.py",
-     [("tok, hong = auth_plan.token_va_hong(plan)",
-       "tok, hong = auth_plan.token_va_hong({\"auth\": {\"mes_token\": (plan.get(\"auth\") or {}).get(\"mes_token\")}})")]),
-    ("supply.execute bo TokenHong (xuong token dich vu)", AD + "supply_service.py",
-     [("        if hong:\n            raise mes_token.TokenHong()\n        _REQ_TOKEN.set(tok)",
-       "        _REQ_TOKEN.set(tok)")]),
+    ("wh tu dung header (bo khai bao, luat rieng)", AD + "wh_service.py",
+     [("auth_plan.authorization(self._token, token)", "mes_token.bearer(token, self._token)")]),
+    ("supply bo TokenHong (xuong token dich vu)", AD + "supply_service.py",
+     [("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_tu_plan(), self._token)")]),
     ("mep: _EDGE ve ban cu (khong cat NEL / U+2028 / U+3000)", AD + "mes_token.py",
      [("_EDGE = \"\".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + \"\\u200b\\u200c\\u200d\\u2060\\ufeff\"",
        "_EDGE = \" \\t\\r\\n\\v\\f\\u00a0\\u200b\\u200c\\u200d\\u2060\\ufeff\"")]),

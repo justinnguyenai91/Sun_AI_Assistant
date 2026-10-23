@@ -88,6 +88,20 @@ def _chay_dich_vu(coro):
         return asyncio.run(coro)
 
 
+def _khai(auth):
+    """BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT (plan["auth"] / _REQ_TOKEN khong con) -> goi thang cua
+    voi auth = KHAI nguoi hoi tu context tuong ung {"mes_token": a, "token": b} -> {"mes_token": a,
+    "externalApiToken": b} (cung thu tu ung vien cu); {} -> khai "khong token" (che do dich vu cua yeu cau)."""
+    from app.adapters import auth_plan as _ap
+    ctx = {}
+    if isinstance(auth, dict):
+        if "mes_token" in auth:
+            ctx["mes_token"] = auth.get("mes_token")
+        if "token" in auth:
+            ctx["externalApiToken"] = auth.get("token")
+    return _ap.nguoi_hoi(ctx)
+
+
 def _env():
     os.environ.update({
         "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
@@ -238,12 +252,15 @@ def probe(root):
     async def _goi(cua, tok, vi_tri):
         """tok: gia tri token tho (None = khong gui). vi_tri: ham boc thanh auth dict."""
         auth = vi_tri(tok) if tok is not None else {}
-        if cua == "oee_thamso":
-            oee_service._REQ_TOKEN.set(None)
-            return await so._fetch_all("TMS", "/p/b62x2", {"k": 1}, tok)
-        if cua == "oee_ctx":
-            oee_service._REQ_TOKEN.set(tok)
-            return await so._fetch_all("TMS", "/p/b62x2", {"k": 1}, None)
+        # BAI 54 v4: moi cua khai nguoi hoi (token tho) — tham so token cua _fetch_all chi con la khang dinh
+        # (phai trung khai bao), khong phai nguon
+        if cua in ("oee_thamso", "oee_ctx"):
+            with _khai({"mes_token": tok} if tok is not None else {}):
+                return await so._fetch_all("TMS", "/p/b62x2", {"k": 1}, tok if cua == "oee_thamso" else None)
+        with _khai(auth):
+            return await _goi_cua(cua, auth)
+
+    async def _goi_cua(cua, auth):
         if cua == "oee":
             return await so.execute(plan(cua, auth))
         if cua == "wh":
@@ -262,8 +279,7 @@ def probe(root):
         n_ops, n_http = len(OPS), len(HTTP)
         lp = asyncio.new_event_loop()
         try:
-            with _dich_vu("test_b62x_tester2: goi thang cua"):
-                r = lp.run_until_complete(_goi(cua, tok, vi_tri))
+            r = lp.run_until_complete(_goi(cua, tok, vi_tri))  # BAI 54 v4: _goi tu khai nguoi hoi
             kq = json.dumps(r, sort_keys=True, default=str, ensure_ascii=True)
         except BaseException as e:  # noqa: BLE001
             kq = "EXC:%s:%s" % (type(e).__name__, str(e)[:40] if type(e).__name__ == "Stop" else "")
@@ -460,23 +476,22 @@ def danh_gia(moi, nhan=""):
 
 
 DOT_BIEN = [
-    ("tra cache oee TRUOC khi dung header", "app/adapters/oee_service.py",
-     [("        headers = self._headers(path, token)\n        _eff = token if", "        _eff = token if"),
+    # BAI 54 v4: _REQ_TOKEN / kiem hong rieng tung execute da bo; nguon duy nhat = khai bao (token_nguoi_hoi) +
+    # MOT ham header (auth_plan.authorization) -> neo doi sang cho chung; y nghia moi dot bien giu nguyen.
+    ("tra cache oee TRUOC khi kiem token", "app/adapters/oee_service.py",
+     [("        headers = self._headers(path, token)\n        _tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())",
+       "        _k = auth_plan._NGUOI_HOI.get()\n        _tok = auth_plan.khoa_token(_k.token if _k else None)"),
       ("        items: List[dict] = _Rows()\n",
        "        headers = self._headers(path, token)\n        items: List[dict] = _Rows()\n")]),
-    ("bo TokenHong o mes_token.bearer (xuong ung vien sau)", "app/adapters/mes_token.py",
-     [("            return \"Bearer \" + t\n        raise TokenHong()", "            return \"Bearer \" + t\n        continue")]),
-    ("bo TokenHong o oee.execute", "app/adapters/oee_service.py",
-     [("        if hong:\n            raise mes_token.TokenHong()\n        _REQ_TOKEN.set(tok)", "        _REQ_TOKEN.set(tok)")]),
-    # BAI 45 (B62y, S1t 22/10): dem_serial gio goi auth_plan.token_nguoi_hoi (tu nem TokenHong); khoi
-    # `if token is None and co_token_hong(...): raise` cu khong con. Dot bien tuong duong "bo TokenHong": doi sang
-    # token_tu_plan (cung luat nhung nuot hong thanh None -> xuong token dich vu).
-    ("bo TokenHong o dem_serial", "app/adapters/dem_serial_service.py",
-     [("    token = auth_plan.token_nguoi_hoi(plan)", "    token = auth_plan.token_tu_plan(plan)")]),
-    ("bo TokenHong o views.execute", "app/adapters/views_service.py",
-     [("        if hong:\n            raise mes_token.TokenHong()\n        _sup._REQ_TOKEN.set(tok)", "        _sup._REQ_TOKEN.set(tok)")]),
+    # BAI 54 v4: bo dot bien "bo TokenHong o mes_token.bearer": tren duong MES bearer chi con nhan token DA lam sach tu
+    # khai bao (hong da nem o token_nguoi_hoi) va token dich vu da qua dich_vu_token -> dot bien TUONG DUONG o probe
+    # nay (0 loi). Hop dong bearer(ma hong) -> TokenHong van kiem truc tiep o test_b62b_s3_tester muc A.
+    ("bo TokenHong o token_nguoi_hoi (mot cho chung)", "app/adapters/auth_plan.py",
+     [("    if k.hong:\n        raise mes_token.TokenHong()\n    return k.token", "    return k.token")]),
+    ("bo TokenHong khi khai (gan_nguoi_hoi nuot hong)", "app/adapters/auth_plan.py",
+     [("    except mes_token.TokenHong:\n        tok, hong = None, True", "    except mes_token.TokenHong:\n        tok, hong = None, False")]),
     ("khoa cache oee luon '-'", "app/adapters/oee_service.py",
-     [("_tok = auth_plan.khoa_token(_eff)", '_tok = "-"')]),
+     [("_tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())", '_tok = "-"')]),
     ("auth_plan.khoa_token luon '-'", "app/adapters/auth_plan.py",
      [('return hashlib.sha256(s.encode("utf-8")).hexdigest()[:12] if s else "-"', 'return "-"')]),
     ("van tay gateway luon '-'", "app/adapters/mes_gateway.py",

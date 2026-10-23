@@ -168,7 +168,17 @@ def run(p, **fake):
     MES_CALLS.clear()
     CAP.msgs.clear()
     data_notes.begin()
-    rows = _chay_dich_vu(ss.SupplyService().execute(p))
+    # BAI 54 v4: token nguoi hoi CHI tu khai bao -> khai tu auth cua plan nhu cua vao that (plan["auth"] bi bo qua)
+    from app.adapters import auth_plan as _ap
+    a = p.get("auth")
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    with _ap.nguoi_hoi(ctx):
+        rows = asyncio.run(ss.SupplyService().execute(p))
     return rows, len(MES_CALLS), data_notes.warnings(True, False)
 
 

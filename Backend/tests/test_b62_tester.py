@@ -36,18 +36,19 @@ def check(name, cond):
 
 # ------------------------------------------------------------------ Phan A: dot bien trong ban sao
 SERVICES = ["app/adapters/oee_service.py", "app/adapters/wh_service.py", "app/adapters/supply_service.py"]
-OLD = "mes_token.bearer(token, _REQ_TOKEN.get(), self._token)"
+# BAI 54 v4: MOT ham dung header MES (auth_plan.authorization) + khai bao nguoi hoi la nguon duy nhat
+# -> neo dot bien doi sang ham chung; y dinh moi dot bien giu nguyen.
+OLD = "auth_plan.authorization(self._token, token)"
+AP = "app/adapters/auth_plan.py"
 MUT = {
-    "A1 dich vu truoc token nguoi dung": [(s, OLD, "mes_token.bearer(self._token, token, _REQ_TOKEN.get())")
-                                          for s in SERVICES]
-    + [("app/adapters/mes_api_adapter.py", "mes_token.bearer(bearer, self.bearer)",
-        "mes_token.bearer(self.bearer, bearer)")],
-    "A2 bo ContextVar": [(s, OLD, "mes_token.bearer(token, None, self._token)") for s in SERVICES],
-    "A3 bo header Authorization": [(s, '"Authorization": mes_token.bearer(token, _REQ_TOKEN.get(), self._token)',
-                                    '"X-Khong-Auth": mes_token.bearer(token, _REQ_TOKEN.get(), self._token)')
-                                   for s in SERVICES]
-    + [("app/adapters/mes_api_adapter.py", 'headers["Authorization"] = mes_token.bearer(bearer, self.bearer)',
-        'headers["X-Khong-Auth"] = mes_token.bearer(bearer, self.bearer)')],
+    "A1 dich vu truoc token nguoi dung": [(AP, "return mes_token.bearer(tok, mes_token.clean(token_dich_vu))",
+                                           "return mes_token.bearer(mes_token.clean(token_dich_vu), tok)")],
+    "A2 bo ContextVar": [(AP, "    return k.token\n", "    return None\n")],
+    "A3 bo header Authorization": [(s, '"Authorization": ' + OLD, '"X-Khong-Auth": ' + OLD) for s in SERVICES]
+    + [("app/adapters/mes_api_adapter.py",
+        'headers["Authorization"] = auth_plan.authorization(self.bearer)\n'
+        '        if headers["Authorization"] == "Bearer ":\n            del headers["Authorization"]',
+        'headers["X-Khong-Auth"] = auth_plan.authorization(self.bearer)')],
     # B62 H72=b: token co ma hong khong duoc roi ve token dich vu
     "A4 bearer() dat token dich vu len dau": [("app/adapters/mes_token.py", "    for c in candidates:\n        if rong(c):",
                                                "    candidates = tuple(candidates[-1:]) + tuple(candidates[:-1])\n"

@@ -12,6 +12,10 @@ Moi cua chay that toi cho dau tien dung token roi dung bang moc (khong MES / kho
     khoa cache: auth_plan.khoa_token(v).
 Ket qua moi o: "tok:<token MES that se gui>" | "hong" (TokenHong) | "none" (khong token nguoi hoi) | "loi:<ten>".
 "tok:" la token SAU mes_token.clean (cai header that gui): ban cu giu "Bearer x" o _REQ_TOKEN, bearer() lam sach sau.
+BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT (plan["auth"] / _REQ_TOKEN khong con) -> tren cay v4 moi cua
+chay trong KHAI nguoi hoi tu context tuong ung voi auth cua dang ({"mes_token": a, "token": b} -> {"mes_token": a,
+"externalApiToken": b}; auth khong phai dict / khong auth -> {}), va 4 execute doc HEADER that dung sau ThieuNhaMay
+(oee / wh / supply _headers; views qua supply) thay cho _REQ_TOKEN. Cay cu (goc 16eff9e) chay nhu truoc.
 """
 import asyncio
 import io
@@ -70,7 +74,18 @@ def main(dang):
             return "none"
         return "loi:%s:%s" % (type(e).__name__, ly)
 
-    def chay_cua(coro_fn):
+    V4 = hasattr(auth_plan, "authorization")  # BAI 54 v4: MOT ham header + khai bao la nguon duy nhat
+
+    def ctx_tu_auth(a):
+        ctx = {}
+        if isinstance(a, dict):
+            if "mes_token" in a:
+                ctx["mes_token"] = a.get("mes_token")
+            if "token" in a:
+                ctx["externalApiToken"] = a.get("token")
+        return ctx
+
+    def chay_cua(coro_fn, plan=None):
         async def _c():
             try:
                 return await coro_fn()
@@ -80,11 +95,21 @@ def main(dang):
                 return _ket(e)
         # BAI 54 v3: probe goi thang tung cua (ngoai /analyze) -> khai dich vu; ca 'khong gui token' ky vong token
         # dich vu. Cay cu chua co auth_plan.dich_vu -> khong khai.
+        if V4:  # khai nguoi hoi tu auth cua dang (nhu cua vao yeu cau khai tu context)
+            with auth_plan.nguoi_hoi(ctx_tu_auth((plan or {}).get("auth"))):
+                return asyncio.run(_c())
         _dv = getattr(auth_plan, "dich_vu", None)
         if _dv is None:
             return asyncio.run(_c())
         with _dv("_b62y_cua: goi thang cua"):
             return asyncio.run(_c())
+
+    def header_that(mod_req):
+        """Token header MES that gui (sau mes_token.clean) — v4: _headers cua dich vu (views qua supply)."""
+        svc = {oee_service: oee_service.OeeService, wh_service: wh_service.WhService,
+               supply_service: supply_service.SupplyService}[mod_req]()
+        h = svc._headers("/x")["Authorization"]
+        return chuan(h[len("Bearer "):]) if h.startswith("Bearer ") else "loi:header:%r" % h
 
     def execute(getter, mod_req):
         def _f(plan):
@@ -100,8 +125,13 @@ def main(dang):
                 except Exception as e:  # noqa: BLE001 — ThieuNhaMay sau khi dat _REQ_TOKEN
                     if type(e).__name__ != "ThieuNhaMay":
                         return "loi:%s" % type(e).__name__
+                    if V4:
+                        try:
+                            return header_that(mod_req)
+                        except mes_token.TokenHong:
+                            return "hong"
                     return chuan(mod_req._REQ_TOKEN.get())
-            return chay_cua(_c)
+            return chay_cua(_c, plan)
         return _f
 
     def dw_checked(plan):
@@ -120,7 +150,7 @@ def main(dang):
             async def _c():
                 await supply_service.SupplyService()._dw_checked(plan, "TMS", "2026-08")
                 return chuan(ghi[0]) if ghi else "none"
-            return chay_cua(_c)
+            return chay_cua(_c, plan)
         finally:
             S._token_ok, S._read_dw = cu
 
@@ -129,15 +159,15 @@ def main(dang):
     def hoi_sau(plan):
         p = dict(plan, filters={"factoryCode": "TMS", "chiSo": "loi", "lineCode": "L01", "from": "2026-08-03",
                                 "to": "2026-08-05"})
-        return chay_cua(lambda: hoi_sau_service.chay(p))
+        return chay_cua(lambda: hoi_sau_service.chay(p), p)
 
     def truy_vet(plan):
         p = dict(plan, filters={"factoryCode": "TMS"}, args={"chieu": "nguoc", "ten": "label_no", "ma": "ABC123"})
-        return chay_cua(lambda: truy_vet_service.chay(p))
+        return chay_cua(lambda: truy_vet_service.chay(p), p)
 
     def tra_kho(plan):
         p = dict(plan, filters={"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-31"})
-        return chay_cua(lambda: tra_kho_service.chay(p))
+        return chay_cua(lambda: tra_kho_service.chay(p), p)
 
     def dem_serial(plan):
         dem_serial_service.doc_khung_gio = lambda text, args=None: (hq, "08:00", "09:00")
@@ -146,7 +176,7 @@ def main(dang):
             raise _Moc(token)
         dem_serial_service.giai_may = _gm
         p = dict(plan, filters={"factoryCode": "TMS"}, args={}, text="đếm serial máy M1", locale="vi")
-        return chay_cua(lambda: dem_serial_service.chay(p))
+        return chay_cua(lambda: dem_serial_service.chay(p), p)
 
     # B62y SUA (tester fb63103): cua san luong / loi ApiDataAdapter._execute_api — bao cao BAI 45 sot cua nay. Token
     # dich vu gia DICH_VU tren adapter: header gui DICH_VU = "none" (khong token nguoi hoi, che do dich vu).
@@ -162,7 +192,7 @@ def main(dang):
         a = mes_api_adapter.ApiDataAdapter()
         a.bearer = DICH_VU
         p = dict(plan, method="GET", endpoint="/b62y-gia", filters={"factoryCode": "TMS"})
-        return chay_cua(lambda: a._execute_api(p))
+        return chay_cua(lambda: a._execute_api(p), p)
 
     CUA_PLAN = {
         "mes_api._execute_api": execute_api,
@@ -182,7 +212,11 @@ def main(dang):
 
     def header(v):
         try:
-            h = oee_service.OeeService()._headers("/x", v)["Authorization"]
+            if V4:  # header doc khai bao: khai nguoi hoi v, tham so v chi la khang dinh
+                with auth_plan.nguoi_hoi({"mesToken": v}):
+                    h = oee_service.OeeService()._headers("/x", v)["Authorization"]
+            else:
+                h = oee_service.OeeService()._headers("/x", v)["Authorization"]
         except mes_token.TokenHong:
             return "hong"
         return chuan(h[len("Bearer "):]) if h.startswith("Bearer ") else "loi:header:%r" % h

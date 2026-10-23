@@ -130,10 +130,12 @@ check("A2b chua khai + plan token hong -> ChuaKhaiNguoiHoi (loi cua ma truoc loi
       CK is not None and isinstance(e, CK), repr(e))
 if getattr(auth_plan, "dich_vu", None):
     with auth_plan.dich_vu("test A2c"):
-        check("A2c da khai (dich vu) + plan CO token -> token cua plan",
-              loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "Bearer " + USER}})[0] == USER)
+        # BAI 54 v4 (S2 16:20 23/10, F-T4 cua test_bai54_v3_tester): khai bao la nguon DUY NHAT, plan khong thang ->
+        # doi ky vong A2c/A2d: khai dich vu thi token nguoi hoi = None (token dich vu) bat ke plan mang gi.
+        check("A2c da khai (dich vu) + plan CO token -> van dich vu (None), plan khong thang (v4)",
+              loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "Bearer " + USER}}) == (None, None))
         _, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": 12345}})
-        check("A2d da khai (dich vu) + plan token hong -> TokenHong", isinstance(e, mes_token.TokenHong), repr(e))
+        check("A2d da khai (dich vu) + plan token hong -> van dich vu, khong TokenHong (v4)", e is None, repr(e))
 else:
     check("A2c/A2d can auth_plan.dich_vu", False)
 
@@ -150,8 +152,8 @@ else:
         with NH({"mesToken": "KHAC-gia-1234567"}):
             check("A3c long nguoi_hoi(token khac) -> cua ngoai (yeu cau) thang", auth_plan.token_nguoi_hoi({}) == USER)
         check("A3d ra khoi cua trong: van token ngoai", auth_plan.token_nguoi_hoi({}) == USER)
-        check("A3e plan co token rieng thang ngu canh",
-              auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-7654321"}}) == "KHAC-gia-7654321")
+        check("A3e plan co token rieng KHONG thang khai bao (v4: khai bao la nguon duy nhat)",
+              auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-7654321"}}) == USER)
         try:
             with DV("job lan"):
                 lot = True
@@ -170,8 +172,10 @@ else:
             _, e = loi(auth_plan.token_nguoi_hoi, {})
             check("A5 nguoi_hoi(token hong %s) -> moi luot TokenHong" % ten, isinstance(e, mes_token.TokenHong), repr(e))
             check("A5b token hong %s: token_va_hong -> (None, True)" % ten, auth_plan.token_va_hong({}) == (None, True))
-            check("A5c token hong %s: plan co token dung van thang" % ten,
-                  auth_plan.token_nguoi_hoi({"auth": {"mes_token": USER}}) == USER)
+            # BAI 54 v4 (F-T4 bien the 2 cua test_bai54_v3_tester): khai hong + plan sach -> van TokenHong
+            _, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": USER}})
+            check("A5c token hong %s: plan co token dung KHONG cuu khai hong -> TokenHong (v4)" % ten,
+                  isinstance(e, mes_token.TokenHong), repr(e))
     try:
         with NH({"mesToken": USER}):
             raise KeyError("loi giua chung")

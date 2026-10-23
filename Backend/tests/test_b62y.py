@@ -202,36 +202,44 @@ if not DOT_BIEN_CON:
 # ================================================================ E. dot bien
 if not DOT_BIEN_CON:
     AP, MT = "app/adapters/auth_plan.py", "app/adapters/mes_token.py"
-    TOK_CU = ('        tok = (plan.get("auth") or {}).get("mes_token") if isinstance(plan.get("auth"), dict) else None\n'
-              '        hong = False')
-    TOK_MOI = "        tok, hong = auth_plan.token_va_hong(plan)"
-    EA_MOI = "        bearer = auth_plan.token_nguoi_hoi(execution_plan)\n"
-    EA_CU = ('        bearer = None\n        auth = execution_plan.get("auth") if isinstance(execution_plan, dict) else None\n'
-             '        if isinstance(auth, dict):\n            bearer = auth.get("mes_token") or auth.get("token")\n')
+    # BAI 54 v4: token_va_hong(plan) / token_nguoi_hoi(plan) / _KHOA da bo — khai bao la nguon duy nhat, header MES
+    # dung o MOT ham auth_plan.authorization. Neo doi sang code moi; y nghia moi dot bien giu nguyen ("cua tu luat
+    # rieng" = cua tu dung header / tu doc auth cua plan; "nuot token hong" = token_tu_plan nuot hong thanh None).
+    HDR_MOI = "auth_plan.authorization(self._token, token)"
+    HDR_RIENG = "mes_token.bearer(token, self._token)"
+    EA_MOI = "auth_plan.authorization(self.bearer)"
+    EA_CU = ('mes_token.bearer(((execution_plan.get("auth") or {}).get("mes_token") or '
+             '(execution_plan.get("auth") or {}).get("token")) if isinstance(execution_plan.get("auth"), dict) '
+             'else None, self.bearer)')
+    VIEWS_MOI = "        auth_plan.token_nguoi_hoi()\n        f = plan.get(\"filters\") or {}\n"
+    VIEWS_CU = ('        auth_plan._NGUOI_HOI.set(auth_plan._Khai((plan.get("auth") or {}).get("mes_token") '
+                'if isinstance(plan.get("auth"), dict) else None, False, "yeu_cau"))\n'
+                '        f = plan.get("filters") or {}\n')
     DOT_BIEN = {
         "_execute_api tu luat rieng": ("app/adapters/mes_api_adapter.py", EA_MOI, EA_CU),
         "_execute_api nuot token hong": ("app/adapters/mes_api_adapter.py", EA_MOI,
-                                         "        bearer = auth_plan.token_tu_plan(execution_plan)\n"),
-        "views tu luat rieng": ("app/adapters/views_service.py", TOK_MOI, TOK_CU),
-        "oee tu luat rieng": ("app/adapters/oee_service.py", TOK_MOI, TOK_CU),
-        "wh tu luat rieng": ("app/adapters/wh_service.py", TOK_MOI, TOK_CU),
-        "supply tu luat rieng": ("app/adapters/supply_service.py", TOK_MOI, TOK_CU),
-        "hoi_sau nuot token hong": ("app/adapters/hoi_sau_service.py", "    token = auth_plan.token_nguoi_hoi(plan)",
-                                    "    token = auth_plan.token_tu_plan(plan)"),
-        "truy_vet nuot token hong": ("app/adapters/truy_vet_service.py", "    token = auth_plan.token_nguoi_hoi(plan)",
-                                     "    token = auth_plan.token_tu_plan(plan)"),
-        "tra_kho nuot token hong": ("app/adapters/tra_kho_service.py", "    token = auth_plan.token_nguoi_hoi(plan)",
-                                    "    token = auth_plan.token_tu_plan(plan)"),
+                                         "mes_token.bearer(auth_plan.token_tu_plan(), self.bearer)"),
+        "views tu luat rieng": ("app/adapters/views_service.py", VIEWS_MOI, VIEWS_CU),
+        "oee tu luat rieng": ("app/adapters/oee_service.py", HDR_MOI, HDR_RIENG),
+        "wh tu luat rieng": ("app/adapters/wh_service.py", HDR_MOI, HDR_RIENG),
+        "supply tu luat rieng": ("app/adapters/supply_service.py", HDR_MOI, HDR_RIENG),
+        "hoi_sau nuot token hong": ("app/adapters/hoi_sau_service.py", "    token = auth_plan.token_nguoi_hoi()",
+                                    "    token = auth_plan.token_tu_plan()"),
+        "truy_vet nuot token hong": ("app/adapters/truy_vet_service.py", "    token = auth_plan.token_nguoi_hoi()",
+                                     "    token = auth_plan.token_tu_plan()"),
+        "tra_kho nuot token hong": ("app/adapters/tra_kho_service.py", "    token = auth_plan.token_nguoi_hoi()",
+                                    "    token = auth_plan.token_tu_plan()"),
         "dem_serial nuot token hong": ("app/adapters/dem_serial_service.py",
-                                       "    token = auth_plan.token_nguoi_hoi(plan)",
-                                       "    token = auth_plan.token_tu_plan(plan)"),
+                                       "    token = auth_plan.token_nguoi_hoi()",
+                                       "    token = auth_plan.token_tu_plan()"),
         "_dw_checked doc auth tho": ("app/adapters/supply_service.py",
-                                     '        token = auth_plan.token_tu_plan(plan) or ""',
+                                     '        token = auth_plan.token_tu_plan() or ""',
                                      '        token = ((plan.get("auth") or {}).get("mes_token") or "") '
                                      'if isinstance(plan.get("auth"), dict) else ""'),
         "_EDGE cu": (MT, r'_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "\u200b\u200c\u200d\u2060\ufeff"',
                      r'_EDGE = " \t\r\n\v\f\u00a0\u200b\u200c\u200d\u2060\ufeff"'),
-        "dao thu tu khoa auth": (AP, '_KHOA = ("mes_token", "token")', '_KHOA = ("token", "mes_token")'),
+        "dao thu tu khoa auth": (MT, 'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
+                                 'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),
         "khoa cache strip rieng": (AP, "        s = mes_token.clean(token)",
                                    "        s = token.strip() if isinstance(token, str) else None"),
         "context chi doc mesToken": (MT, "    return chon_token([ctx.get(k) for k in USER_TOKEN_KEYS])",

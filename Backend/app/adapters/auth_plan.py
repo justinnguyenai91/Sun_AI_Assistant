@@ -1,8 +1,9 @@
-"""B62x/B62y: mot cua lay token MES cua nguoi hoi tu plan cho moi adapter (luat: mes_token.chon_token + clean).
+"""B62x/B62y/BAI 54: mot cua lay token MES cua nguoi hoi cho moi adapter. BAI 54 v4: nguon duy nhat = khai bao nguoi
+hoi cua yeu cau (nguoi_hoi / dich_vu), header Authorization MES dung o MOT ham (authorization).
 
 Truoc day moi adapter tu doc plan["auth"] mot kieu -> auth la chuoi/list/so, hoac token la so/dict/surrogate le, lam
-van AttributeError / UnicodeEncodeError ca cau tra loi (goi noi bo / thu nghiem). Ham o day thuan, chi stdlib, KHONG
-BAO GIO nem loi, va khong ghi log gia tri token."""
+van AttributeError / UnicodeEncodeError ca cau tra loi (goi noi bo / thu nghiem). Chi stdlib; loi chi la ChuaKhaiNguoiHoi /
+TokenHong / ValueError (tron quyen), khong ghi log gia tri token."""
 import contextlib
 import contextvars
 import hashlib
@@ -10,23 +11,6 @@ import logging
 from typing import Any, Callable, Iterator, NamedTuple, Optional, Tuple
 
 logger = logging.getLogger(__name__)
-
-_KHOA = ("mes_token", "token")  # dung thu tu cu: mes_token rong / hong -> token
-
-
-def _ung_vien(plan: Any) -> list:
-    """Gia tri token nguoi hoi trong plan["auth"] theo _KHOA; plan / auth khong phai dict = khong gui (test_b62_token_gia
-    muc 2). Khong nem loi."""
-    try:
-        if not isinstance(plan, dict):
-            return []
-        auth = plan.get("auth")
-        if not isinstance(auth, dict):
-            return []
-        return [auth.get(k) for k in _KHOA]
-    except Exception:  # noqa: BLE001 — dict con co get la: coi nhu khong gui
-        return []
-
 
 # BAI 54: NGU CANH NGUOI HOI cua MOT yeu cau /analyze. NGUON = context cua CHINH yeu cau (mesToken / mes_token...), chon
 # bang mes_token.pick_user_token - cung ham voi app._analyze_impl; KHONG lay tu semantic / decision / execution plan
@@ -62,6 +46,16 @@ class ChuaKhaiNguoiHoi(RuntimeError):
                          "hoac auth_plan.dich_vu(ly_do)")
 
 
+class TronNguoiHoi(ValueError):
+    """Hai quyen trong mot luot (token nguoi hoi long dich vu, dich vu long yeu cau, token tham so khac khai bao). Loi cua
+    MA; ke thua ValueError (chu ky cu cua nguoi_hoi / dich_vu)."""
+
+
+# BAI 54 v4: loi KHAI BAO (loi cua ma, khong phai loi MES / quyen). Luong phu (lich ca, ghep OEE, kiem token doc kho)
+# bat `except Exception` de bo qua loi MES; hai loi nay phai noi len, khong doi thanh "MES loi" / "khong quyen".
+LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi)
+
+
 def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
     """Khai nguoi hoi tu context cua yeu cau (token da lam sach, khong 'Bearer '); tra Token cho ha_nguoi_hoi.
 
@@ -81,7 +75,7 @@ def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
     cur = _NGUOI_HOI.get()
     if cur is not None:
         if cur.nguon != "yeu_cau" and (tok is not None or hong):
-            raise ValueError("nguoi_hoi co token long trong %s" % cur.nguon)
+            raise TronNguoiHoi("nguoi_hoi co token long trong %s" % cur.nguon)
         return None
     return _NGUOI_HOI.set(_Khai(tok, hong, "yeu_cau"))
 
@@ -110,7 +104,7 @@ def dich_vu(ly_do: str) -> Iterator[None]:
         raise ValueError("dich_vu can ly do")
     cur = _NGUOI_HOI.get()
     if cur is not None and cur.nguon == "yeu_cau":
-        raise ValueError("dich_vu long trong yeu cau cua nguoi hoi")
+        raise TronNguoiHoi("dich_vu long trong yeu cau cua nguoi hoi")
     t = _NGUOI_HOI.set(_Khai(None, False, "dich_vu:" + ly_do.strip()))
     try:
         yield
@@ -118,35 +112,48 @@ def dich_vu(ly_do: str) -> Iterator[None]:
         _NGUOI_HOI.reset(t)
 
 
-def token_nguoi_hoi(plan: Any) -> Optional[str]:
-    """B62y: MOT luat token nguoi hoi cho MOI cua (4 execute, dem_serial, hoi_sau, tra_kho, truy_vet).
+def token_nguoi_hoi(plan: Any = None) -> Optional[str]:
+    """MOT luat token nguoi hoi cho MOI cua (execute, dem_serial, hoi_sau, tra_kho, truy_vet, header MES).
 
-    Luat = mes_token.chon_token (cung luat context /analyze, pick_user_token), lam sach = mes_token.clean:
-      - ung vien None / "" / chi khoang trang = khong gui, xet ung vien sau;
-      - ung vien sach duoc (bo mep, bo "Bearer " lap, ASCII in duoc) -> token tran, THANG ung vien hong dung truoc
-        ({"mes_token": "Bearer ", "token": TA} -> TA, nhu FE cu gui mesToken rac + mes_token that);
-      - co >= 1 ung vien gui ma khong cai nao sach (so, dict, 0, False, "Bearer " tron, ky tu dieu khien...) ->
-        TokenHong (B62: khong bao gio xuong token dich vu);
-      - khong gui gi -> theo nguoi hoi da KHAI (BAI 54 v3): token / None (token dich vu) / TokenHong;
-      - CHUA KHAI -> ChuaKhaiNguoiHoi TRUOC moi luat tren, ke ca plan co token (khong bao gio lui im lang ve token
-        dich vu; ban chep token trong plan khong thay duoc cua vao da khai).
-    Tra token TRAN (khong "Bearer "): mes_token.bearer ghep lai khi goi MES."""
+    BAI 54 v4: NGUON DUY NHAT = nguoi hoi da KHAI (nguoi_hoi(context) / dich_vu(ly_do)). `plan` KHONG con la nguon:
+    vong 3 de token chep trong plan["auth"] thang khai bao (khai B ma plan mang A -> A; khai hong ma plan sach -> token
+    plan; khai "khong token" ma plan co token -> token plan) = hai duong cho mot su that. Ban chep auth trong plan
+    builder (tool_selector / semantic_resolver / decision_engine / app truy_vet, dem_serial) da bo; tham so giu cho chu
+    ky cu cua cac cua goi, gia tri bi bo qua.
+      - CHUA KHAI -> ChuaKhaiNguoiHoi (khong bao gio lui im lang ve token dich vu);
+      - khai token hong -> TokenHong (moi luot MES);
+      - khai token -> token TRAN (da lam sach o gan_nguoi_hoi, khong "Bearer ");
+      - khai khong token (che do dich vu cua yeu cau) / dich_vu -> None = token dich vu."""
     from app.adapters import mes_token
     k = _NGUOI_HOI.get()
     if k is None:
-        # Kiem TRUOC token cua plan: plan mang token (plan builder chep tu context) khong thay duoc cua vao da khai
-        # -> cua vao quen khai van chay "dung" nho ban chep, loi giau toi luot khong token (test_dw_reader_b10f (e)).
         logger.error("[MES] luot MES khi chua khai nguoi hoi -> tu choi, khong goi MES")
         raise ChuaKhaiNguoiHoi()
-    tok = mes_token.chon_token(_ung_vien(plan))
-    if tok is not None:
-        return tok  # plan co token (ke ca hong -> da nem) thang ngu canh
     if k.hong:
         raise mes_token.TokenHong()
     return k.token
 
 
-def token_va_hong(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> Tuple[Optional[str], bool]:
+def authorization(token_dich_vu: Any, token: Any = None) -> str:
+    """BAI 54 v4: MOT ham dung gia tri header Authorization cho MOI luot MES cua app/adapters (ApiDataAdapter, OEE,
+    kho, cung ung, kiem token doc kho). Truoc day oee/wh/supply tu dung header bang
+    mes_token.bearer(token, _REQ_TOKEN, dich_vu) -> cua phu (lich_hom_nay, _fetch_all, _token_ok) goi MES bang token
+    DICH VU khi chua khai / khai hong / khai USER ma goi token=None. Nay ai dang hoi CHI lay tu token_nguoi_hoi.
+
+    `token_dich_vu`: token dich vu (env) cua adapter, chi dung khi nguoi hoi da khai "khong token" / dich_vu(...).
+    `token`: tham so cu cua cac cua (lich_hom_nay, _token_ok...), KHONG phai nguon: rong -> bo qua; co gia tri thi phai
+    trung token da khai, khac -> TronNguoiHoi (loi cua MA: hai nguoi hoi trong mot luot), khong goi MES.
+    Token dich vu hong (cau hinh sai) = KHONG co token dich vu (luat dich_vu_token): khong bao gio nem TokenHong vi day
+    la loi cau hinh cua Sun, khong phai token cua nguoi hoi (truoc v4 ApiDataAdapter tu chan bang clean(self.bearer)).
+    Ratchet: test_bai54_v4 (AST) cam dung header Authorization MES ngoai ham nay."""
+    from app.adapters import mes_token
+    tok = token_nguoi_hoi()
+    if not mes_token.rong(token) and mes_token.clean(token) != tok:
+        raise TronNguoiHoi("token tham so khac nguoi hoi da khai")
+    return mes_token.bearer(tok, mes_token.clean(token_dich_vu))
+
+
+def token_va_hong(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> Tuple[Optional[str], bool]:
     """(token, co gui token ma hong) theo token_nguoi_hoi, khong nem loi. `sach` giu chu ky cu, KHONG dung: luat lam
     sach chi con mes_token.clean (B62y)."""
     from app.adapters import mes_token
@@ -156,12 +163,12 @@ def token_va_hong(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> Tup
         return None, True
 
 
-def token_tu_plan(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> Optional[str]:
+def token_tu_plan(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> Optional[str]:
     """Token theo token_nguoi_hoi; hong -> None (khong nem). Xem token_va_hong ve `sach`."""
     return token_va_hong(plan)[0]
 
 
-def co_token_hong(plan: Any, sach: Optional[Callable[[str], Any]] = None) -> bool:
+def co_token_hong(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> bool:
     """True khi plan co gui token ma hong theo token_nguoi_hoi. Xem token_va_hong ve `sach`."""
     return token_va_hong(plan)[1]
 

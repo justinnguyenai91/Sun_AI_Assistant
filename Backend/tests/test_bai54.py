@@ -281,14 +281,17 @@ check("C2 gan tu CONTEXT yeu cau: plan KHONG auth -> token nguoi hoi (da bo 'Bea
 check("C2b plan auth rong {} cung lay tu ngu canh", auth_plan.token_nguoi_hoi({"auth": {}}) == USER)
 check("C2c token_va_hong / token_tu_plan dung cung luat",
       auth_plan.token_va_hong({}) == (USER, False) and auth_plan.token_tu_plan({"auth": "la"}) == USER)
-check("C3 plan co token RIENG (hop dong plan) thang ngu canh",
-      auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-1234"}}) == "KHAC-gia-1234")
+# BAI 54 v4 (S2 16:20 23/10, F-T4 cua test_bai54_v3_tester): khai bao la nguon DUY NHAT -> "hop dong plan" (token
+# trong plan thang khai bao) da BO. Doi ky vong C3/C4: plan mang token khac / hong KHONG doi token nguoi hoi.
+check("C3 plan co token RIENG KHONG thang khai bao (v4: khai bao la nguon duy nhat)",
+      auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-1234"}}) == USER)
 try:
-    auth_plan.token_nguoi_hoi({"auth": {"mes_token": 12345}})
+    _c4 = auth_plan.token_nguoi_hoi({"auth": {"mes_token": 12345}})
     loi = None
 except mes_token.TokenHong as e:
-    loi = e
-check("C4 plan gui token HONG -> TokenHong, KHONG xuong token cua ngu canh", loi is not None)
+    _c4, loi = None, e
+check("C4 plan mang token HONG khong doi khai bao (v4): van token nguoi hoi, khong TokenHong",
+      loi is None and _c4 == USER, (_c4, loi))
 auth_plan.ha_nguoi_hoi(tk)
 check("C5 ha_nguoi_hoi: het yeu cau thi het khai", _chua_khai())
 for ten, ctx in (("khong phai dict", "la"), ("None", None), ("rong", {}), ("token rong", {"mesToken": "  "})):
@@ -495,7 +498,7 @@ DOT_BIEN = [
     ("M4 token_nguoi_hoi bo xuong ngu canh",
      [(AD + "auth_plan.py", "    return k.token\n", "    return None\n")]),
     ("M5 OeeService._headers bo ngu canh _REQ_TOKEN va token tham so (luon token dich vu)",
-     [(AD + "oee_service.py", "mes_token.bearer(token, _REQ_TOKEN.get(), self._token)",
+     [(AD + "oee_service.py", "auth_plan.authorization(self._token, token)",  # BAI 54 v4: neo = MOT ham header
        "mes_token.bearer(self._token)")]),
     ("M6 ghep OEE bi tu choi: bo ghi chu quyen / token",
      [(PL, "if _llch(e):\n                    pass", "if True:\n                    pass")]),
