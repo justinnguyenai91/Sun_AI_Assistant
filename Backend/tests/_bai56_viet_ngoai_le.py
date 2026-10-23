@@ -408,7 +408,6 @@ VIET_NGOAI_LE = {
     ('app/response_blocks.py', '_suggestions'): (7, 'NO'),
     ('app/response_blocks.py', '_table_block'): (1, 'NO'),
     ('app/response_blocks.py', '_timeline_block'): (5, 'NO'),
-    ('app/services/data_freshness.py', '<module>'): (22, 'NO'),
     ('app/settings.py', '_require'): (1, 'LOG'),
     ('app/settings.py', 'validate_backend'): (2, 'LOG'),
 }
