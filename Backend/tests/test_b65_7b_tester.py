@@ -78,7 +78,7 @@ def phan_a():
     for tp_ in (None, {}, {"kind": "chat"}, {"kind": "data"}, {"kind": "data", "tool": "khong_co", "args": {}},
                 {"kind": "data", "tool": "san_luong", "args": None}, {"kind": "data", "tool": "san_luong"}):
         try:
-            r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", tp_, None, "vi", token="tok"))
+            r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", tp_, None, "vi"))
             ok = True
         except Exception as e:  # noqa: BLE001
             ok, r = False, repr(e)
@@ -88,7 +88,7 @@ def phan_a():
         plan = base.tp("san_luong")
         plan["args"]["group_by"] = gb
         try:
-            r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", plan, None, "vi", token="tok"))
+            r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", plan, None, "vi"))
             g = plan["args"]["group_by"]
             check("A8 group_by=%r -> line dung dau, <=2" % (gb,), isinstance(g, list) and g[:1] == ["line"] and len(g) <= 2, g)
         except Exception as e:  # noqa: BLE001
@@ -96,7 +96,7 @@ def phan_a():
     # nha may la / rong -> khong van
     for fac in ("XYZ", "", None, "FAC99"):
         try:
-            asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", fac, base.tp(), None, "vi", token="tok"))
+            asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", fac, base.tp(), None, "vi"))
             check("A9 nha may %r" % (fac,), True)
         except Exception as e:  # noqa: BLE001
             check("A9 nha may %r khong van" % (fac,), False, repr(e))

@@ -31,50 +31,7 @@ fails = 0
 total = 0
 
 
-# BAI 54 v3 — ly do khai o file nay: run()/ca kho goi thang SupplyService().execute va dw_reader, plan khong token = che do dich vu
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def check(name, cond):
@@ -159,6 +116,7 @@ REAL_CONNECT = dw_reader.asyncpg.connect
 dw_reader.asyncpg.connect = FAKE.connect
 
 MES_CALLS = []
+REAL_FETCH, REAL_TOKEN_OK = ss.SupplyService._fetch, ss.SupplyService._token_ok  # BAI 54 v5: tra lai cho hai ca v5
 
 
 async def fake_fetch(self, factory, path, params, token=None):
@@ -200,7 +158,7 @@ def run(p, **fake):
     FAKE.reset(**fake)
     MES_CALLS.clear()
     data_notes.begin()
-    rows = _chay_dich_vu(ss.SupplyService().execute(p))
+    rows = chay_khai(ss.SupplyService().execute(p), ctx=ctx_tu_auth(p.get("auth")))
     return rows, len(MES_CALLS), data_notes.warnings(True, False)
 
 
@@ -318,18 +276,18 @@ def pure():
     # (d) cache ky 10 phut: lan hai khong hoi lai dim_period
     dw_reader._period_cache.clear()
     FAKE.reset()
-    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
-    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+    chay_khai(dw_reader.closed_period("FAC01", "2026-07"))
+    chay_khai(dw_reader.closed_period("FAC01", "2026-07"))
     check("(d) cache ky: 1 ket noi cho 2 lan hoi (%d)" % FAKE.connects, FAKE.connects == 1)
     dw_reader._period_cache[("FAC01", "2026-07")] = (dw_reader._period_cache[("FAC01", "2026-07")][0] - 601,
                                                      None)
-    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+    chay_khai(dw_reader.closed_period("FAC01", "2026-07"))
     check("(d) cache het han sau 10 phut -> hoi lai", FAKE.connects == 2)
 
 
 def _raises(coro):
     try:
-        _chay_dich_vu(coro)
+        chay_khai(coro)
     except dw_reader.DwUnavailable:
         return True
     return False
@@ -389,15 +347,15 @@ def docker_part():
         env(dsn="postgresql://sun_reader@%s:5432/%s" % (ip, DB), pw=pw, timeout="10")
         dw_reader._period_cache.clear()
         try:
-            per = _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+            per = chay_khai(dw_reader.closed_period("FAC01", "2026-07"))
         except dw_reader.DwUnavailable as e:
             check("[docker] sun_reader doc core.dim_period qua TCP: %s" % e, False)
             return
         check("[docker] ky 2026-07: gio VN = UTC + 7 %s" % per,
               per and per["start_vn"] == datetime(2026, 6, 30, 16, 11, 1)
               and per["end_vn"] == datetime(2026, 7, 31, 16, 3, 54))
-        check("[docker] ky mo 2026-08 -> None", _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-08")) is None)
-        got = _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
+        check("[docker] ky mo 2026-08 -> None", chay_khai(dw_reader.closed_period("FAC01", "2026-08")) is None)
+        got = chay_khai(dw_reader.stock_month("FAC01", "2026-07"))
         rs = sorted((r["material_code"], r["scope"], r["unit"], r["closing_qty"]) for r in got["rows"])
         check("[docker] ton gom theo (vat tu, scope, don vi): %s" % rs,
               rs == [("M1", "line", "EA", 3.0), ("M1", "warehouse", "EA", 15.0), ("M1", "warehouse", "KG", 2.5),
@@ -407,7 +365,7 @@ def docker_part():
         CAP.msgs.clear()
         dw_reader._period_cache.clear()
         try:
-            _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+            chay_khai(dw_reader.closed_period("FAC01", "2026-07"))
             check("[docker] sai mat khau phai loi", False)
         except dw_reader.DwUnavailable as e:
             check("[docker] sai mat khau -> DwUnavailable khong chua mat khau: %s" % e, pw not in str(e))
@@ -429,6 +387,11 @@ def main():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    # BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron).
+    # Tra _fetch / _token_ok that truoc: bo nay thay ca hai bang gia o muc lop -> hai ca phai chay tren ham san pham.
+    ss.SupplyService._fetch, ss.SupplyService._token_ok = REAL_FETCH, REAL_TOKEN_OK
+    for _t, _ok, _info in hai_ca_v5('supply'):
+        check(_t, _ok)
     print("%d/%d ca dung" % (total - fails, total))
     print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
     sys.exit(1 if fails else 0)

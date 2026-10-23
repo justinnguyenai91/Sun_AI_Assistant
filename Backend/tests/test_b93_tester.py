@@ -56,50 +56,7 @@ MODES = [("h%d" % m, "http", m) for m in MA_HTTP] + [
     ("truocchot", "truoc", 599)]
 
 
-# BAI 54 v3 — ly do khai o file nay: A4 goi thang dem_serial_service.chay(plan) (token trong plan), khong qua /analyze; ca /analyze KHONG khai (di cua vao that)
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan")
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def tat_ca_ca():
@@ -488,7 +445,7 @@ def phan_a():
         mes_gateway.request = _rq
         supply_service._token_cache.clear()
         try:
-            kq = _chay_dich_vu(svc._token_ok("TMS", TOK, "2026-09"))  # BAI 54 v4: khai nguoi hoi TOK
+            kq = chay_khai(svc._token_ok("TMS", TOK, "2026-09"), token=TOK)  # BAI 54 v4: khai nguoi hoi TOK
             check("A3 token_ok %d -> False" % ma, ma != 401 and kq is False, kq)
         except MesAuthError:
             check("A3 token_ok 401 -> MesAuthError", ma == 401)
@@ -514,8 +471,8 @@ def phan_a():
             return mes_gateway.CachedResponse(_k, "{}", url=u)
         mes_gateway.request = _rq
         try:
-            out = _chay_dich_vu(dss.chay({"filters": {"factoryCode": "TMS"}, "args": {}, "text": "x", "locale": "vi",
-                                        "auth": {"mes_token": TOK}}))
+            out = chay_khai(dss.chay({"filters": {"factoryCode": "TMS"}, "args": {}, "text": "x", "locale": "vi",
+                                        "auth": {"mes_token": TOK}}), token=TOK)
             check("A4 dem_serial %s -> cau co dinh khong so" % kieu,
                   out["rows"] == [] and "Không lấy được dữ liệu từ MES" in out["chat_text"]
                   and not SO.search(out["chat_text"]), out)
@@ -797,6 +754,9 @@ def main():
         shutil.rmtree(tmp, ignore_errors=True)
     if KET_QUA_500:
         print("GHI CHU (NEN, khong do B93): ma HTTP van ra 5xx y het 02cfdfa o: %s" % ", ".join(sorted(KET_QUA_500)))
+    # BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+    for _t, _ok, _info in hai_ca_v5('supply', 'oee'):
+        check(_t, _ok)
     print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     sys.exit(1 if fails else 0)
 

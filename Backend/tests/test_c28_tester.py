@@ -59,6 +59,16 @@ def _ctx_tu_auth(auth):
     return ctx
 
 
+def _ai_hoi_v5():
+    """BAI 54 v5: dem_serial.giai_may bo tham so token (ai hoi = khai bao) -> gia ghi token nguoi hoi DA KHAI thay cho
+    tham so. Cay cu (con tham so) van ghi tham so; chua khai / hong / cay chua co auth_plan -> None."""
+    try:
+        from app.adapters import auth_plan as _a
+        return _a.token_nguoi_hoi()
+    except Exception:  # noqa: BLE001 — ca chi can biet token nao giai_may se dung, khong phai loai loi
+        return None
+
+
 def probe(root):
     sys.path.insert(0, root)
     os.environ.update({
@@ -172,7 +182,7 @@ def probe(root):
                 return await svc._fetch_all("TMS", "/x", {"a": 1})
             try:
                 from app.adapters import auth_plan as ap
-                oee_service._REQ_TOKEN.set(ap.token_tu_plan({"auth": a}))
+                oee_service._REQ_TOKEN.set(ap.token_tu_plan({"auth": a}))  # cay truoc v4 (con token_tu_plan)
             except ImportError:
                 x = a if isinstance(a, dict) else {}
                 oee_service._REQ_TOKEN.set(x.get("mes_token") or x.get("token"))
@@ -232,7 +242,7 @@ def probe(root):
     goc_gm = ds.giai_may
     for lab, auth in _auths():
         async def gm(text, fac, token=None):
-            rec["tok"] = token
+            rec["tok"] = token if token is not None else _ai_hoi_v5()
             raise Stop()
         ds.giai_may = gm
         ghi("dem_serial", lab, lambda a=auth: ds.chay({"filters": {"factoryCode": "TMS"},
@@ -298,17 +308,19 @@ def main():
     def _ctx_plan(p):
         return _ctx_tu_auth(p.get("auth") if isinstance(p, dict) else None)
 
+    # BAI 54 v5: token_tu_plan / co_token_hong da xoa (khong con cho goi trong app/; token_tu_plan nuot TokenHong ->
+    # lui im lang ve API). Cung luat (hong -> None / co gui ma hong) doc qua token_va_hong() -> giu nguyen ky vong.
     def tp(p):
         if not V4:
             return ap.token_tu_plan(p)
         with ap.nguoi_hoi(_ctx_plan(p)):
-            return ap.token_tu_plan(p)
+            return ap.token_va_hong()[0]
 
     def co_hong(p):
         if not V4:
             return ap.co_token_hong(p)
         with ap.nguoi_hoi(_ctx_plan(p)):
-            return ap.co_token_hong(p)
+            return ap.token_va_hong()[1]
     if not V4:
         # BAI 54 v3: phan A goi thang luat token NGOAI cua vao -> khai dich vu cua chinh module do
         _dv = getattr(ap, "dich_vu", None)
@@ -362,7 +374,7 @@ def main():
     t0 = time.perf_counter()
     with (ap.nguoi_hoi({"mes_token": "tok"}) if V4 else contextlib.nullcontext()):
         for _ in range(100000):
-            ap.token_tu_plan({"auth": {"mes_token": "tok"}})
+            ap.token_va_hong()[0]
     check("A 100000 lan < 1 s", time.perf_counter() - t0 < 1.0, "%.2f s" % (time.perf_counter() - t0))
 
     # ---------------- B,C,D

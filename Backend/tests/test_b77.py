@@ -43,7 +43,9 @@ def check(name, cond, got=None):
 LOI = (("401", MesAuthError("/work-calendar/search", "unauthorized_invalid_token", status=401), "token"),
        ("601", MesAuthError("/work-calendar/search", "token expired", status=601), "token"),
        ("'401' chuoi", MesAuthError("/work-calendar/search", "u", status="401"), "token"),
-       ("TokenHong", TokenHong(), "token"),
+       # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu KHAI BAO (MES that khong nem) va thuoc
+       # LOI_KHAI_BAO -> noi len o moi cua, khong doi thanh {"_loi": "token"}.
+       ("TokenHong", TokenHong(), "noi"),
        ("403", MesAuthError("/work-calendar/search", "forbidden", status=403), "quyen"),
        ("status None", MesAuthError("/work-calendar/search", "khong ro"), "quyen"),
        ("ConnectError", ConnectionError("mat mang"), "mes"),
@@ -60,7 +62,19 @@ def lich_that(loi, bao_loi):
 
 
 # 1. lich_hom_nay: bao_loi=True phan dung ly do; bao_loi=False giu None
+def _hoac_loi(f, *a):
+    try:
+        return f(*a)
+    except Exception as e:  # noqa: BLE001
+        return e
+
+
 for ten, loi, ky in LOI:
+    if ky == "noi":
+        for bl in (True, False):
+            r = _hoac_loi(lich_that, loi, bl)
+            check("1 bao_loi=%s %s -> noi len (LOI_KHAI_BAO) (%r)" % (bl, ten, r), isinstance(r, TokenHong), r)
+        continue
     r = lich_that(loi, True)
     check("1 bao_loi %s -> {'_loi': %r} (%s)" % (ten, ky, r), r == {"_loi": ky}, r)
     r = lich_that(loi, False)
@@ -82,9 +96,12 @@ try:
         goc = OS.get_oee_service
         OS.get_oee_service = lambda sv=sv: sv
         try:
-            r = asyncio.run(A._nhip_cho_bang(rows, nguon, token="TOK-GIA-b77"))
+            r = _hoac_loi(asyncio.run, A._nhip_cho_bang(rows, nguon))
         finally:
             OS.get_oee_service = goc
+        if ky == "noi":
+            check("2 _nhip_cho_bang %s -> noi len (LOI_KHAI_BAO) (%r)" % (ten, r), isinstance(r, TokenHong), r)
+            continue
         check("2 _nhip_cho_bang %s -> {'_loi': %r} (%s)" % (ten, ky, r), r == {"_loi": ky}, r)
 finally:
     gio_vn.bay_gio = _ORIG

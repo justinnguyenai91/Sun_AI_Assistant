@@ -43,7 +43,11 @@ def lich(loi, bao_loi):
     async def _f(factory, path, params, token=None):
         raise loi
     sv._fetch_all = _f
-    return asyncio.run(sv.lich_hom_nay("FAC01", "2026-09-10", token="TOK-GIA-b82", bao_loi=bao_loi))
+    try:
+        return asyncio.run(sv.lich_hom_nay("FAC01", "2026-09-10", token="TOK-GIA-b82", bao_loi=bao_loi))
+    except TokenHong:
+        # BAI 54 v5 (S2 muc 1): TokenHong chi sinh tu khai bao hong -> loi khai bao noi len, khong doi thanh _loi token
+        return "noi"
 
 
 E = lambda st, d="x": MesAuthError("/work-calendar/search", d, status=st)  # noqa: E731
@@ -53,9 +57,13 @@ for ten, loi, ky in (("601 missing feature_code", E(601, "unauthorized_missing_f
                      ("401 featureCode", E(401, "featureCode sai"), "mes"),
                      ("601 token het han", E(601, "unauthorized_invalid_token"), "token"),
                      ("401 token", E(401, "unauthorized"), "token"),
-                     ("TokenHong", TokenHong(), "token"),
+                     ("TokenHong", TokenHong(), "noi"),
                      ("403", E(403, "forbidden"), "quyen"),
                      ("ValueError", ValueError("x"), "mes")):
+    if ky == "noi":  # BAI 54 v5: TokenHong noi len ca hai che do bao_loi
+        check("1 %s noi len (bao_loi True/False)" % ten, lich(loi, True) == "noi" and lich(loi, False) == "noi",
+              (lich(loi, True), lich(loi, False)))
+        continue
     check("1 bao_loi %s -> %r" % (ten, ky), lich(loi, True) == {"_loi": ky}, lich(loi, True))
     check("1 bao_loi=False %s -> None" % ten, lich(loi, False) is None, lich(loi, False))
 # ghi chu theo ly do: cau hinh -> "MES lỗi", khong "hết hạn"

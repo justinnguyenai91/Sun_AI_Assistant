@@ -50,9 +50,18 @@ for ten, loi, ky in (("' 601 '", E(" 601 "), "token"), ("402", E(402), "quyen"),
                      # B82 (S1 21/10): 601 do FeatureCode/cau hinh Sun (la_loi_cau_hinh) KHONG phai token het han ->
                      # "mes" (ghi chu "MES loi"); truoc B82 la "token" -> ghi chu "phien dang nhap het han" sai ly do
                      ("601+featureCode", E(601, "missing feature_code"), "mes"),
-                     ("TokenHong subclass-kieu", TokenHong("het han"), "token"),
+                     # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi tu KHAI BAO, thuoc LOI_KHAI_BAO -> noi len
+                     ("TokenHong subclass-kieu", TokenHong("het han"), "noi"),
                      ("TimeoutError", TimeoutError("t"), "mes"), ("OSError", OSError("x"), "mes"),
                      ("KeyError", KeyError("k"), "mes")):
+    if ky == "noi":
+        for bl in (True, False):
+            try:
+                r = lich(loi, bl)
+            except TokenHong as e:
+                r = e
+            check("1 %s bao_loi=%s -> noi len" % (ten, bl), isinstance(r, TokenHong), r)
+        continue
     check("1 %s" % ten, lich(loi, True) == {"_loi": ky}, lich(loi, True))
     check("1 %s bao_loi=False -> None" % ten, lich(loi, False) is None)
 check("1 ngay rac + bao_loi -> None (khong goi MES)", lich(E(401), True, ngay="rac") is None)
@@ -86,10 +95,17 @@ try:
                 A._LICH_LUOT.set(None)
                 nguon = {"factory": fac, "from": "2026-09-10", "to": "2026-09-10", "entity": ent}
                 async def _chay():
-                    return (await A._nhip_cho_bang(rows, nguon, token="T")), A._LICH_LUOT.get()
-                r, l = asyncio.run(_chay())
+                    return (await A._nhip_cho_bang(rows, nguon)), A._LICH_LUOT.get()
+                try:
+                    r, l = asyncio.run(_chay())
+                except TokenHong as e:
+                    r, l = e, None
             finally:
                 OS.get_oee_service = goc
+            if ten == "TokenHong":
+                # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong (chi tu khai bao) noi len, khong thanh _loi token
+                check("2 %s %s -> TokenHong noi len" % (fac, ten), isinstance(r, TokenHong) or (fac == "DJVN1" and r is None), r)
+                continue
             mong = {"_loi": "quyen" if ten == "403" else "token"}
             if fac == "DJVN1" and r is None:
                 check("2 %s %s: nha may ngoai du bao -> None, khong goi lich" % (fac, ten), l is None, l)
@@ -102,7 +118,7 @@ try:
                    (rows, {"factory": "FAC01", "from": "2026-09-01", "to": "2026-09-10", "entity": "production"}),
                    (rows, {})):
         try:
-            r = asyncio.run(A._nhip_cho_bang(rr, ng, token="T"))
+            r = asyncio.run(A._nhip_cho_bang(rr, ng))
             check("2 bien (rong/nhieu ngay/khong nguon) khong _loi token", not (isinstance(r, dict) and r.get("_loi") == "token"), r)
         except Exception as e:  # noqa: BLE001
             check("2 bien khong nem %s" % type(e).__name__, False)

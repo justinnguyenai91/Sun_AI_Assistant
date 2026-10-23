@@ -25,50 +25,7 @@ bad = 0
 n_ca = 0
 
 
-# BAI 54 v3 — ly do khai o file nay: goi thang tra_kho_service.chay / sinh_va_chay, token rong = che do dich vu (tra_kho tu choi khong_token)
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def check(ten, ok, ct=""):
@@ -157,7 +114,7 @@ def mk_cache(sql):
 
 for han in (None, "", "2026-13", 5):
     chay_calls.clear()
-    r = _chay_dich_vu(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
+    r = chay_khai(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B han_thang %r -> khong ok, 0 chay kho" % (han,), not r.get("ok") and not chay_calls and r.get("so_lan_goi_llm") == 0, r)
 for ten, sql, phai_chay in (
         ("cache SQL ky mo", ST + "month='2026-09'", False),
@@ -166,7 +123,7 @@ for ten, sql, phai_chay in (
         ("cache SQL dung", ST + "month='2026-08'", True)):
     chay_calls.clear()
     L._cache_get = mk_cache(sql)
-    r = _chay_dich_vu(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
+    r = chay_khai(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B %s -> chay kho=%s" % (ten, phai_chay), bool(chay_calls) == phai_chay, (r.get("ly_do"), chay_calls))
 
 # ---------- C. tra_kho_service.chay: ky / lich kho / thu tu token
@@ -223,7 +180,7 @@ def run(frm, to, tok="tokOK", fac="TMS", snap=date(2026, 10, 1), now=None, extra
     plan = {"adapter": "tra_kho", "raw_query": "x", "filters": f, "auth": {"mes_token": tok}}
     data_notes.begin()
     try:
-        _chay_dich_vu(tks.chay(plan))
+        chay_khai(tks.chay(plan), ctx=ctx_tu_auth(plan.get("auth")))
         return "rows"
     except ThieuNhaMay:
         return "hoi_nha_may"
@@ -355,5 +312,8 @@ check("D co bat: giu tat ca template", len(mau_bat) >= len(mau_tat))
 os.environ.pop("TRA_KHO_CHAT", None)
 
 print("%d ca, %d hong" % (n_ca, bad))
+# BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+for _t, _ok, _info in hai_ca_v5('supply'):
+    check(_t, _ok)
 print("%s — %d loi" % ("DAT" if not bad else "CO LOI", bad))
 sys.exit(1 if bad else 0)

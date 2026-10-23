@@ -88,7 +88,7 @@ class Env:
     async def nap(self, fac):
         return [dict(x, factory="FAC01") for x in self.dm]
 
-    async def co_quyen(self, token, fac, args=None):
+    async def co_quyen(self, fac, args=None):
         return list(self.quyen)
 
     def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia"):

@@ -32,50 +32,7 @@ fails = 0
 total = 0
 
 
-# BAI 54 v3 — ly do khai o file nay: goi thang tool_selector.select / tra_kho_service.chay / tra_kho_llm, khong qua /analyze
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def check(name, cond):
@@ -142,7 +99,7 @@ def song_song_cases():
                 ts.bo_an_tra_kho(tok)
             await truoc
             ket["sau2"] = "tra_kho" in K.ten_cong_cu()
-        _chay_dich_vu(chay())
+        chay_khai(chay())
         check("ngoai le giua chung: A an, B xen van thay, ngoai le tra ve (%s)" % ket,
               ket.get("a_thay") is False and ket.get("b_thay") is True and ket["r"] == ["ValueError", "NoneType"])
         check("task khac dang an khong lam context goc mat tra_kho (%s)" % ket, ket.get("giua_huy") is True)
@@ -183,7 +140,7 @@ def cache_key_cases():
         for flag in ("1", None):
             co(flag)
             K.Groq.reset()
-            _chay_dich_vu(ts.select(q, ctx, "vi"))
+            chay_khai(ts.select(q, ctx, "vi"))
             cu = "toolsel:" + hashlib.sha1((str(q) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)},
                                            ensure_ascii=False, default=str) + "|vi|" + gio_vn.hom_nay().isoformat())
                                            .encode("utf-8")).hexdigest()[:24]
@@ -193,7 +150,7 @@ def cache_key_cases():
         co(None)
         tok = ts.an_tra_kho(True)
         try:
-            _chay_dich_vu(ts.select(q, ctx, "vi"))
+            chay_khai(ts.select(q, ctx, "vi"))
             k_an = cache.get_keys[-1]
         finally:
             ts.bo_an_tra_kho(tok)
@@ -222,7 +179,7 @@ def ranh_gioi_cases():
         plan = {"filters": {"factoryCode": fac, "from": d0, "to": d1}, "auth": {"mes_token": K.USER_TOK},
                 "raw_query": "q"}
         try:
-            _chay_dich_vu(tks.chay(plan))
+            chay_khai(tks.chay(plan), token='tokB10s2b2b-Nguoi-Hoi-77cd')
         except TraKhoVeDuongCu as e:
             return e
         except Exception as ex:  # noqa: BLE001
@@ -268,7 +225,7 @@ def prompt_cases():
         check("prompt han la %r -> khong goi y, khong no (%s)" % (han, u[-40:] if isinstance(u, str) else u), ok)
     # han la qua sinh_va_chay -> vuot_ky, khong goi LLM
     for han in ("2026-00", " 2026-09", "2026-09 ", "２０２６-０９"):
-        r = _chay_dich_vu(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
+        r = chay_khai(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
         check("sinh_va_chay han %r -> vuot_ky, 0 LLM (%s)" % (han, r),
               not r.get("ok") and r.get("vuot_ky") is True and r.get("so_lan_goi_llm") == 0)
 
@@ -346,6 +303,9 @@ def main():
     ranh_gioi_cases()
     prompt_cases()
     app_cases()
+    # BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+    for _t, _ok, _info in hai_ca_v5('supply'):
+        check(_t, _ok)
     print("%d/%d ca dung" % (total - fails, total))
     if fails:
         print("CO LOI — %d loi" % fails)

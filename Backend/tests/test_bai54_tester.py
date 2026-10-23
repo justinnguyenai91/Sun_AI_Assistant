@@ -242,7 +242,7 @@ for cau in ("truy vết serial ABC123 TMS", "sản lượng theo line TMS hôm q
 # (v2 tra None = lui im lang ve token dich vu). "Sach" doc qua _ngoai(): "CHUA_KHAI" khi nem, gia tri khi khong.
 def _ngoai(plan):
     try:
-        return auth_plan.token_nguoi_hoi(plan)
+        return auth_plan.token_nguoi_hoi()
     except auth_plan.ChuaKhaiNguoiHoi:
         return "CHUA_KHAI"
 
@@ -254,7 +254,7 @@ async def _song_song():
         t = auth_plan.gan_nguoi_hoi({"mesToken": tok})
         try:
             await asyncio.sleep(0.01 * (3 if ten == "a" else 1))
-            ra[ten] = auth_plan.token_nguoi_hoi({"filters": {}})
+            ra[ten] = auth_plan.token_nguoi_hoi()
         finally:
             auth_plan.ha_nguoi_hoi(t)
     await asyncio.gather(mot("a", "TOKEN-A-giaaaaaaaaaaaa"), mot("b", "TOKEN-B-giaaaaaaaaaaaa"))
@@ -266,7 +266,7 @@ async def _task_sau_ha():
     t = auth_plan.gan_nguoi_hoi({"mesToken": "TOKEN-A-giaaaaaaaaaaaa"})
     async def con():
         await asyncio.sleep(0.05)
-        return auth_plan.token_nguoi_hoi({})
+        return auth_plan.token_nguoi_hoi()
     task = asyncio.create_task(con())
     auth_plan.ha_nguoi_hoi(t)
     return await task, _ngoai({})

@@ -154,6 +154,7 @@ finally:
 
 # 6. _kiem_ma_go: tat DW -> hanh vi cu; bat -> 1861
 from app import app as appmod  # noqa: E402
+from _khai_auth import chay_khai  # noqa: E402 — BAI 54 v5: _kiem_ma_go doc ai hoi tu khai bao; ca khong token = dich vu
 
 
 async def nap_ma(fac):
@@ -171,34 +172,34 @@ try:
     q = "tổng sản lượng g5592-ra0-cw từ đầu tháng 10"
     for off in ("false", "", "0", "no"):
         os.environ["DW_READ_ENABLED"] = off
-        check("DW tat (%r) -> {}" % off, asyncio.run(appmod._kiem_ma_go(q, "TMS", None, None, "vi")) == {})
+        check("DW tat (%r) -> {}" % off, chay_khai(appmod._kiem_ma_go(q, "TMS", None, None, "vi")) == {})
     os.environ.pop("DW_READ_ENABLED", None)
-    check("DW khong dat bien -> {}", asyncio.run(appmod._kiem_ma_go(q, "TMS", None, None, "vi")) == {})
+    check("DW khong dat bien -> {}", chay_khai(appmod._kiem_ma_go(q, "TMS", None, None, "vi")) == {})
     os.environ["DW_READ_ENABLED"] = "true"
-    r = asyncio.run(appmod._kiem_ma_go(q, "TMS", None, None, "vi"))
+    r = chay_khai(appmod._kiem_ma_go(q, "TMS", None, None, "vi"))
     check("1861 -> modelCode", r.get("ma_go") == {"G5592-RA0-CW": "modelCode"})
-    check("khong nha may -> {}", asyncio.run(appmod._kiem_ma_go(q, None, None, None, "vi")) == {})
-    check("nha may la 'ABC' -> {}", asyncio.run(appmod._kiem_ma_go(q, "ABC", None, None, "vi")) == {})
+    check("khong nha may -> {}", chay_khai(appmod._kiem_ma_go(q, None, None, None, "vi")) == {})
+    check("nha may la 'ABC' -> {}", chay_khai(appmod._kiem_ma_go(q, "ABC", None, None, "vi")) == {})
     for t in ("", "   ", "???", "-5", "​"):
-        check("kiem rong %r" % t, asyncio.run(appmod._kiem_ma_go(t, "TMS", None, None, "vi")).get("hoi") is None)
-    r = asyncio.run(appmod._kiem_ma_go("tổng sản lượng ab12", "TMS", None, None, "en"))
+        check("kiem rong %r" % t, chay_khai(appmod._kiem_ma_go(t, "TMS", None, None, "vi")).get("hoi") is None)
+    r = chay_khai(appmod._kiem_ma_go("tổng sản lượng ab12", "TMS", None, None, "en"))
     check("mo ho en", r["hoi"][0] == "ma_go_mo_ho" and "several lists" in r["hoi"][1])
     check("mo ho opts value khoa=ma", {o["value"] for o in r["hoi"][2]} == {"modelCode=AB12", "lineCode=AB12"})
     # luot 2b (chu SP 16/10): goi y nha may khac chi khi co quyen o do -> gia lap co quyen DJVN1
     _goc_q = appmod._nha_may_co_quyen
 
-    async def _co_dj(token, fac_api, tool_plan):
+    async def _co_dj(fac_api, tool_plan):
         return ["DJVN1"]
     appmod._nha_may_co_quyen = _co_dj
     try:
-        r = asyncio.run(appmod._kiem_ma_go("생산량 g5095-a00-002", "TMS", None, None, "ko"))
+        r = chay_khai(appmod._kiem_ma_go("생산량 g5095-a00-002", "TMS", None, None, "ko"))
     finally:
         appmod._nha_may_co_quyen = _goc_q
     check("ma nha may khac (ko) -> hoi", r["hoi"][0] == "ma_go_nha_may_khac")
-    r = asyncio.run(appmod._kiem_ma_go("sản lượng zz99-xy1 tháng 10", "TMS", None, None, "vi"))
+    r = chay_khai(appmod._kiem_ma_go("sản lượng zz99-xy1 tháng 10", "TMS", None, None, "vi"))
     check("khong thay -> khong hoi, co kq.khong_thay", "hoi" not in r and r["kq"]["khong_thay"] == ["zz99-xy1"])
     # cau khong co ma go va co nha may: khong doi hanh vi
-    r = asyncio.run(appmod._kiem_ma_go("sản lượng tháng 10 của TMS", "TMS", None, None, "vi"))
+    r = chay_khai(appmod._kiem_ma_go("sản lượng tháng 10 của TMS", "TMS", None, None, "vi"))
     check("cau khong ma -> {}", r == {})
 finally:
     tt.nap_danh_muc_ma, tt.nap_danh_muc_may = g1, g2

@@ -162,7 +162,7 @@ def p5_blocks():
 
 def p6_app_flow():
     # sai_loai khong duoc di qua _kiem_ma_go thanh loc (khong ma_go / bo_ten_goi la)
-    r = asyncio.run(appmod._kiem_ma_go("line fusing hôm qua", "DJVN", None, None, "vi", token="tok-gia"))
+    r = asyncio.run(appmod._kiem_ma_go("line fusing hôm qua", "DJVN", None, None, "vi"))
     check("T6 _kiem_ma_go line fusing khong bo_ten_goi la (%s)" % {k: v for k, v in r.items() if k != "kq"},
           not r.get("bo_ten_goi") and not r.get("ma_go"))
 

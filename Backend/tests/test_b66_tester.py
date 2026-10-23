@@ -114,7 +114,7 @@ class Env:
         from app.planner.factory_registry import api_code
         return [dict(x, factory=api_code(fac)) for x in self.dm]
 
-    async def co_quyen(self, token, fac, args=None):
+    async def co_quyen(self, fac, args=None):
         return list(self.quyen)
 
     def run(self, text=CAU, fac="TMS", locale="vi", args=None, token="tok-gia"):

@@ -552,10 +552,13 @@ def _process_pk(fac_api: str, process_id: Any) -> str:
     return "%s-%s" % (fac_api, process_id)
 
 
-async def giai_may(text: Any, fac: str, token: Any = None) -> Dict[str, Any]:
+async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
-    may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan)."""
+    may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
+    BAI 54 v5: khong con tham so token — nha_may_co_quyen doc khai bao (khong token nguoi hoi -> [], 0 luot MES)."""
     from app.planner import thuc_the
+
+    from . import auth_plan
     from app.planner.factory_registry import api_code
 
     fac_api = api_code(fac)
@@ -565,9 +568,11 @@ async def giai_may(text: Any, fac: str, token: Any = None) -> Dict[str, Any]:
                         "I could not read this factory's machine list, so I cannot identify the machine. Please retry later.",
                         "이 공장의 설비 목록을 읽지 못해 설비를 특정할 수 없습니다. 잠시 후 다시 시도해 주세요.", "dm_rong")
     kq = thuc_the.tim_may(text, fac, dm)
-    if kq["chon"] is None and kq["khong_thay"] and token:
+    if kq["chon"] is None and kq["khong_thay"]:
         try:
-            quyen = await thuc_the.nha_may_co_quyen(token, fac_api)
+            quyen = await thuc_the.nha_may_co_quyen(fac_api)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong khong phai "khong chung minh duoc quyen"
         except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong goi y
             logger.info("[DemSerial] kiem quyen loi %s", type(e).__name__)
             quyen = []
@@ -635,6 +640,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
                 raise _hoi_nhieu_ngay()
             try:
                 lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            except auth_plan.LOI_KHAI_BAO:
+                raise  # BAI 54 v5: loi khai bao noi len, khong doi thanh "lich loi -> 06:00"
             except Exception as e:  # noqa: BLE001 — lich la phan phu: loi -> 06:00 kem ghi ro
                 logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
                 lich = {"_loi": "mes"}
@@ -665,7 +672,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         raise KhongThay("Khung giờ %s–%s ngày %s chưa tới nên chưa có dữ liệu." % (gio_tu, gio_den, ngay.strftime("%d/%m/%Y")),
                         "The window %s-%s on %s has not started yet, so there is no data." % (gio_tu, gio_den, ngay.isoformat()),
                         "%s %s~%s 시간대는 아직 시작되지 않아 데이터가 없습니다." % (ngay.isoformat(), gio_tu, gio_den), "tuong_lai")
-    may = await giai_may(text, routing, token)
+    may = await giai_may(text, routing)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
     d_from = ngay - timedelta(days=1) if int(gio_tu[:2]) < MOC_NGAY_SX_GIO else ngay
@@ -677,6 +684,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
            "ko": "MES에서 데이터를 가져오지 못해 시리얼 수를 제공하지 않습니다."}
     try:
         items = await svc._fetch_all(routing, SCAN_PATH, params, token)
+    except auth_plan.LOI_KHAI_BAO:
+        raise  # BAI 54 v5: chua khai / tron / token hong khong phai "MES loi / khong co so" (dung TRUOC MesAuthError)
     except MesAuthError as e:
         if la_loi_token(e):  # B62d: token het han/hong -> nem lai (app.py gan nhan); 403 giu cach cu
             raise

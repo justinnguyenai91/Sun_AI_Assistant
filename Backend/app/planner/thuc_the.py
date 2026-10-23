@@ -786,26 +786,29 @@ _QUYEN_AM: Dict[Tuple[str, str], float] = {}
 _QUYEN_AM_TOI_DA = 256
 
 
-async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[str]:
+async def nha_may_co_quyen(fac_api: Any, args: Any = None) -> List[str]:
     """Ma API cac nha may KHAC fac_api ma token MES nguoi hoi duoc MES xac nhan co quyen. Chi goi y "ma / ten nay
     co o nha may X" khi X nam trong day (luat chu SP 16/10) — app._kiem_ma_go va ca_nhan dung chung.
 
     Dung dung co che quyen doc kho: supply_service._token_ok voi routing key production cua nha may (luat "Backend
     doc kho: chi khi token MES hop le cho dung nha may"); thang kiem = ky cau hoi (args.to) nhu tra_kho. Khong token
     / token rong / MES tu choi / khong co base production / loi bat ky / tra khac True -> khong quyen. Khong tu dat
-    danh sach quyen."""
+    danh sach quyen.
+
+    BAI 54 v5: ai hoi = KHAI BAO (auth_plan.token_nguoi_hoi), khong con tham so token: truoc day kiem rong, khoa
+    _QUYEN_AM va token gui _token_ok deu lay tu tham so -> nguoi goi truyen token khac khai bao (hoac "") la doi nguoi
+    hoi. Chua khai / tron / token hong noi len (LOI_KHAI_BAO dung TRUOC MesAuthError: TokenHong la MesAuthError)."""
     import hashlib
 
     from app.adapters import auth_plan as _ap
-    from app.adapters import mes_token as _mt
     from app.adapters.errors import MesAuthError, la_loi_token
     from app.adapters.supply_service import get_supply_service
     from app.adapters.tra_kho_service import _thang_kiem
     from .factory_registry import is_production
 
-    tok = _mt.clean(token)
+    tok = _ap.token_nguoi_hoi()
     if not tok:
-        return []
+        return []  # khai khong token / dich_vu: khong co token nguoi hoi de MES xac nhan quyen
     fac = api_code(_sach(fac_api).strip())
     thang = _thang_kiem(args if isinstance(args, dict) else {})
     h = hashlib.sha256(tok.encode("utf-8")).hexdigest()
@@ -821,13 +824,13 @@ async def nha_may_co_quyen(token: Any, fac_api: Any, args: Any = None) -> List[s
             ok = await get_supply_service()._token_ok(routing, tok, thang)
         except asyncio.CancelledError:
             raise
+        except _ap.LOI_KHAI_BAO:
+            raise  # BAI 54 v4/v5: chua khai / tron / token hong = loi khai bao, khong phai "khong quyen" (dung TRUOC MesAuthError)
         except MesAuthError as e:
             # B62d: chi them log nhan token/quyen; logic giu (luong phu, khong chan cau tra loi chinh)
             logger.info("thuc_the: kiem quyen nha may %s: MES tu choi (%s)", routing,
                         "token" if la_loi_token(e) else "quyen")
             ok = False
-        except _ap.LOI_KHAI_BAO:
-            raise  # BAI 54 v4: chua khai / token tham so khac khai bao = loi cua MA, khong phai "khong quyen"
         except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong quyen
             logger.warning("thuc_the: kiem quyen nha may %s loi %s", routing, type(e).__name__)
             ok = False

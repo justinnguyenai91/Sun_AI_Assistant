@@ -104,6 +104,16 @@ def _env():
         os.environ.pop(k, None)
 
 
+def _ai_hoi_v5():
+    """BAI 54 v5: dem_serial.giai_may bo tham so token (ai hoi = khai bao) -> gia ghi token nguoi hoi DA KHAI thay cho
+    tham so. Cay cu (con tham so) van ghi tham so; chua khai / hong / cay chua co auth_plan -> None."""
+    try:
+        from app.adapters import auth_plan as _a
+        return _a.token_nguoi_hoi()
+    except Exception:  # noqa: BLE001 — ca chi can biet token nao giai_may se dung, khong phai loai loi
+        return None
+
+
 def probe(root):
     sys.path.insert(0, root)
     _env()
@@ -333,7 +343,7 @@ def probe(root):
     goc = ds.giai_may
 
     async def gm(text, fac, token=None):
-        rec["tok"] = token
+        rec["tok"] = token if token is not None else _ai_hoi_v5()
         return {"ma": "M01", "ten": "May 01", "process_id": 7, "so_may": 1}
     ds.giai_may = gm
     for lab, a in HOP_LE + HONG:

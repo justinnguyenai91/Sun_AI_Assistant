@@ -261,7 +261,7 @@ for ten, ctx, plan_tok, mong in (
         ("khai khong token (dich vu), plan mang token A", {}, USER, "SVC")):
     with auth_plan.nguoi_hoi(ctx):
         try:
-            t = auth_plan.token_nguoi_hoi({"auth": {"mes_token": plan_tok}})
+            t = auth_plan.token_nguoi_hoi()
             kq = "USER2" if t == USER2 else ("USER" if t == USER else ("SVC" if t is None else "khac"))
         except mes_token.TokenHong:
             kq = "TokenHong"
@@ -337,7 +337,7 @@ check("T6 host TMS chi co USER va USER2 (A, E), khong dich vu, khong token cua C
 check("T6 host DJVN chi co USER2 (B) va dich vu (D, khong token); khong USER", "Bearer " + USER not in djv
       and djv <= {"Bearer " + USER2, SVC_B}, djv)
 try:
-    auth_plan.token_nguoi_hoi({})
+    auth_plan.token_nguoi_hoi()
     _het = False
 except Exception as e:  # noqa: BLE001
     _het = la_ck(e)

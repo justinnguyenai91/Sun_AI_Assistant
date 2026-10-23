@@ -57,50 +57,7 @@ fails = 0
 total = 0
 
 
-# BAI 54 v3 — ly do khai o file nay: goi thang _p_po/_p_defect/_p_oee cua kho nguon (token trong plan), khong qua /analyze
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def check(name, cond):
@@ -239,14 +196,14 @@ def case_token_boundary():
     _reset()
     ss._token_cache[key] = time.monotonic() - 599  # 599s truoc: < 600 -> van am
     data_notes.begin()
-    res = _chay_dich_vu(_p_po("TMS", date(2026, 8, 1), date(2026, 8, 31)))
+    res = chay_khai(_p_po("TMS", date(2026, 8, 1), date(2026, 8, 31)), token=USER_TOK)
     check("(1) 599s truoc TOKEN_CHECK_S: van am, 0 luot kiem token (%d)" % len(MES.checks), len(MES.checks) == 0)
     check("(1) 599s truoc: doc duoc kho (khong ve API)", res is not None)
 
     _reset()
     ss._token_cache[key] = time.monotonic() - 601  # 601s truoc: >= 600 -> lanh, phai kiem lai
     data_notes.begin()
-    res = _chay_dich_vu(_p_po("TMS", date(2026, 8, 1), date(2026, 8, 31)))
+    res = chay_khai(_p_po("TMS", date(2026, 8, 1), date(2026, 8, 31)), token=USER_TOK)
     check("(1) 601s truoc TOKEN_CHECK_S: lanh, dung 1 luot kiem token (%d)" % len(MES.checks), len(MES.checks) == 1)
     check("(1) 601s truoc: 0 luot lay du lieu (chi kiem token) (%s)" % MES.fetches, not MES.fetches)
     check("(1) 601s truoc: van doc duoc kho sau khi kiem lai", res is not None)
@@ -258,7 +215,7 @@ def case_year_boundary():
     for name, fn in (("lenh_sx", _p_po), ("loi", _p_defect)):
         _reset()
         data_notes.begin()
-        res = _chay_dich_vu(fn("TMS", frm, to))
+        res = chay_khai(fn("TMS", frm, to), token=USER_TOK)
         sn = data_notes.snapshot()
         nm = "(2) %s vat nam 2025/2026" % name
         check("%s: doc duoc kho (khong roi ve API oan vi vat nam)" % nm, res is not None)
@@ -273,7 +230,7 @@ def case_djvn_defect_empty():
     _reset("DJVN")
     Kho.defect_rows = False
     data_notes.begin()
-    res = _chay_dich_vu(_p_defect("DJVN", date(2026, 8, 1), date(2026, 8, 31)))
+    res = chay_khai(_p_defect("DJVN", date(2026, 8, 1), date(2026, 8, 31)), token=USER_TOK)
     sn = data_notes.snapshot()
     check("(3) DJVN loi 0 dong: ve API (None), khong 'kho rong ma van tra dong'", res is None)
     check("(3) DJVN loi 0 dong: khong mark_origin kho (%s)" % sn.get("origins"), sn.get("origins") == [])
@@ -291,7 +248,7 @@ def case_mutant_doc_lap():
     try:
         _reset("TMS")
         data_notes.begin()
-        res = _chay_dich_vu(_p_oee("TMS", date(2026, 8, 1), date(2026, 8, 31)))
+        res = chay_khai(_p_oee("TMS", date(2026, 8, 1), date(2026, 8, 31)), token=USER_TOK)
         sn = data_notes.snapshot()
         bat_duoc = res is not None and sn.get("notes") == [] and sn.get("origins") == ["kho"]
         check("(4) dot bien doc lap (vo hieu mark_note) bi bat: doc kho OK, origin con, ghi chu mat (%s)" %
@@ -309,6 +266,9 @@ try:
 finally:
     restore()
 
+# BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+for _t, _ok, _info in hai_ca_v5('api', 'supply', 'oee'):
+    check(_t, _ok)
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 if fails == 0:
     print("DAT — 0 loi")

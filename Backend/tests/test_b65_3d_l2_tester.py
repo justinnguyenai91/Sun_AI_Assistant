@@ -232,7 +232,7 @@ def phan_h():
     async def luong(gia, nguon, ngu):
         OSg = OS.get_oee_service
         OS.get_oee_service = lambda: gia
-        r = await A._nhip_cho_bang(T.ROWS, nguon, token=None)
+        r = await A._nhip_cho_bang(T.ROWS, nguon)
         await asyncio.sleep(ngu)  # luong kia chen vao day
         luot = A._LICH_LUOT.get()
         return r, luot

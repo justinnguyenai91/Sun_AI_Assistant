@@ -528,56 +528,13 @@ def plan_rep(**them):
     return p
 
 
-# BAI 54 v3 — ly do khai o file nay: chay_ad() goi thang ApiDataAdapter._execute_api (muc C/D); plan auth=None ky vong token dich vu
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def chay_ad(plan, ad=None):
     reset_gw()
     ad = ad or mes_api_adapter.ApiDataAdapter()
-    return _chay_dich_vu(mes_api_adapter.ApiDataAdapter._execute_api(ad, plan))
+    return chay_khai(mes_api_adapter.ApiDataAdapter._execute_api(ad, plan), ctx=ctx_tu_auth(plan.get("auth")))
 
 
 class _DemSem:
@@ -797,6 +754,12 @@ def git_show(rev, path):
 
 
 AD = "app/adapters/"
+try:  # BAI 54 v5: cay nay token_nguoi_hoi con nhan plan khong (cay truoc v5 nhan, v5 bo)
+    import inspect as _insp
+    from app.adapters import auth_plan as _ap53
+    _ap_co_tham_so = bool(_insp.signature(_ap53.token_nguoi_hoi).parameters)
+except (ImportError, AttributeError):
+    _ap_co_tham_so = True
 DOT_BIEN = [
     ("D0 = mes_api_adapter.py + mes_gateway.py cua e470fff", None),
     ("M1 gateway khong loc body", [(AD + "mes_gateway.py", "        json_body = mes_token.scrub_secrets(json_body, bi_mat)",
@@ -880,8 +843,14 @@ if not CON:
             if ds is None or ds == "adapter_cu":
                 files = [AD + "mes_api_adapter.py"] + ([AD + "mes_gateway.py"] if ds is None else [])
                 for f in files:
+                    nd = git_show(GOC, f)
+                    # BAI 54 v5: token_nguoi_hoi bo tham so plan (gia tri da bi bo qua tu v4) -> adapter e470fff goi
+                    # token_nguoi_hoi(execution_plan) nem TypeError truoc luot MES dau, D0/M3 chet vi sai chu ky chu
+                    # khong vi loi /report can tai hien. Doi DUNG loi goi do theo chu ky moi; phan /report giu nguyen.
+                    if f.endswith("mes_api_adapter.py") and not _ap_co_tham_so:
+                        nd = nd.replace("auth_plan.token_nguoi_hoi(execution_plan)", "auth_plan.token_nguoi_hoi()")
                     with open(os.path.join(tmp, f), "w", encoding="utf-8") as fh:
-                        fh.write(git_show(GOC, f))
+                        fh.write(nd)
             else:
                 loi = ap(tmp, ds)
             check("F dot bien '%s' ap duoc" % ten, loi is None, loi)
@@ -939,5 +908,8 @@ if not CON:
 
 if biet_ds:
     print("   BIET: %d dong loi co san ngoai BAI 53 (khong tinh) — ghep OEE dung token dich vu" % len(biet_ds))
+# BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+for _t, _ok, _info in hai_ca_v5('api', 'oee'):
+    check(_t, _ok)
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

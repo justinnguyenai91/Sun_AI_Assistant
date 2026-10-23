@@ -180,7 +180,13 @@ class SupplyService:
         # hong noi len; khong tra "hop le" tu cache cho luot chua khai, khong bi `except Exception` doi thanh "chua
         # chung minh duoc quyen".
         hdr = self._headers(TOKEN_CHECK_PATH, token)
-        key = (hashlib.sha256(token.encode("utf-8")).hexdigest(), factory)
+        # BAI 54 v5: khoa cache theo NGUOI DA KHAI, khong theo tham so. Tham so chi la kenh kiem (rong -> authorization
+        # bo qua): khoa sha256(tham so "   ") cho khai A roi khai B dung chung mot o -> B nhan "hop le" cua A ma khong
+        # goi MES. Khai khong token / dich_vu -> khong co token nguoi hoi de chung minh quyen doc kho -> False, 0 luot.
+        nguoi = auth_plan.token_nguoi_hoi()
+        if not nguoi:
+            return False
+        key = (hashlib.sha256(nguoi.encode("utf-8")).hexdigest(), factory)
         hit = _token_cache.get(key)
         now = time.monotonic()
         if hit is not None and now - hit < TOKEN_CHECK_S:
@@ -626,7 +632,9 @@ class SupplyService:
         from app.planner.factory_registry import api_code, is_production
 
         # B10f: cung ham lam sach voi header -> token kiem quyen la token gui MES ("Bearer x" -> "x", rong -> khong)
-        token = auth_plan.token_tu_plan() or ""  # BAI 54 v4: token = khai bao nguoi hoi
+        # BAI 54 v5: token_nguoi_hoi (khong phai token_tu_plan): token hong -> TokenHong noi len o day, khong bi doi
+        # thanh "khong token" roi lui ve duong API im lang. None (khai khong token / dich_vu) -> duong API nhu cu.
+        token = auth_plan.token_nguoi_hoi() or ""
         if not dw_reader.enabled() or not token or not is_production(factory):
             return None
         # Kho luu factory theo ma goc (FAC01/DJVN1), khong theo routing key

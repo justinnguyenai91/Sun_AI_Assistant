@@ -277,14 +277,14 @@ def phan_b():
     async def nap_may(fac):
         return []
 
-    async def co_quyen(token, fac_api, tool_plan):
+    async def co_quyen(fac_api, tool_plan):
         return []
     goc = (tt.nap_danh_muc_ma, tt.nap_danh_muc_may, base.appmod._nha_may_co_quyen)
     tt.nap_danh_muc_ma, tt.nap_danh_muc_may, base.appmod._nha_may_co_quyen = nap_ma, nap_may, co_quyen
     try:
         for lg, mong in (("ko-KR", "모델"), ("EN", "model"), ("vi", "model"), ("ko", "모델")):
             r = asyncio.run(base.appmod._kiem_ma_go("sản lượng XX1 tháng 10", "TMS", {"kind": "data", "tool": "san_luong", "args": {}},
-                                                    None, lg, token="t"))
+                                                    None, lg))
             h = r.get("hoi")
             check("b12 locale %r: mo ho hoi, nhan co %r" % (lg, mong), bool(h) and mong in " ".join([h[1]] + [o["label"] for o in h[2]]), str(r)[:300])
             if h:

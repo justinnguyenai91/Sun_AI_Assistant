@@ -188,14 +188,14 @@ def phan_b():
     async def nap_may(fac):
         return []
 
-    async def co_quyen(token, fac_api, tool_plan):
+    async def co_quyen(fac_api, tool_plan):
         return []
     goc = (tt.nap_danh_muc_ma, tt.nap_danh_muc_may, appmod._nha_may_co_quyen)
     tt.nap_danh_muc_ma, tt.nap_danh_muc_may, appmod._nha_may_co_quyen = nap_ma, nap_may, co_quyen
     try:
         for lg, mong in (("vi", "công đoạn"), ("en", "process"), ("ko", "공정")):
             r = asyncio.run(appmod._kiem_ma_go("sản lượng XX1 tháng 10", "TMS", {"kind": "data", "tool": "san_luong", "args": {}},
-                                               None, lg, token="t"))
+                                               None, lg))
             h = r.get("hoi")
             check("b4 %s mo_ho co hoi" % lg, bool(h) and h[0] == "ma_go_mo_ho", str(r))
             if not h:

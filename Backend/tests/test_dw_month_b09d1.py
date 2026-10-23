@@ -165,50 +165,7 @@ def splan(tid, group_by, factory="TMS", frm="2026-08-01", to="2026-08-31", token
     return QueryBuilder().build(p)
 
 
-# BAI 54 v3 — ly do khai o file nay: run() / ca cache goi thang ApiDataAdapter().execute, ca 'khong token' = che do dich vu
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
-
-
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
+from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
 def run(p, check_code=200, **kho):
@@ -219,7 +176,7 @@ def run(p, check_code=200, **kho):
     ENRICH.clear()
     data_notes.begin()
     try:
-        rows = _chay_dich_vu(maa.ApiDataAdapter().execute(p))
+        rows = chay_khai(maa.ApiDataAdapter().execute(p), ctx=ctx_tu_auth(p.get("auth")))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, MES.checks, MES.fetches, KHO.defect_calls(), data_notes.snapshot()["notes"]
@@ -257,23 +214,23 @@ def case_month_closed():
     now = datetime(2026, 10, 2, 9, 0, tzinfo=VN)
     KHO.reset(snap="raw_tms_20261001")
     check("(a) calendar_month_closed 09 + ban sao 01/10 -> dong",
-          _chay_dich_vu(dw_reader.calendar_month_closed("FAC01", "2026-09", now)) is True)
+          chay_khai(dw_reader.calendar_month_closed("FAC01", "2026-09", now)) is True)
     check("(a) ... doc dung schema core_tms", KHO.calls and KHO.calls[0] == (dw_reader.SQL_SNAPSHOT, ("core_tms",)))
     KHO.reset(snap=None)
     check("(a) calendar_month_closed thieu comment -> mo",
-          _chay_dich_vu(dw_reader.calendar_month_closed("FAC01", "2026-08", now)) is False)
+          chay_khai(dw_reader.calendar_month_closed("FAC01", "2026-08", now)) is False)
     KHO.reset(snap="raw_tms_20260930")
     check("(a) range 08..09 + ban sao 30/09 -> None (vat sang thang mo)",
-          _chay_dich_vu(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 1), date(2026, 9, 3), now)) is None)
-    got = _chay_dich_vu(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 1), date(2026, 8, 31), now))
+          chay_khai(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 1), date(2026, 9, 3), now)) is None)
+    got = chay_khai(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 1), date(2026, 8, 31), now))
     check("(a) range 08 + ban sao 30/09 -> ky ngay lich, snapshot 30/09 %r" % (got,),
           got and got["start_vn"] == date(2026, 8, 1) and got["end_vn"] == date(2026, 8, 31)
           and got["snapshot"] == "30/09" and got["months"] == ["2026-08"])
     check("(a) range nguoc -> None",
-          _chay_dich_vu(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 31), date(2026, 8, 1), now)) is None)
+          chay_khai(dw_reader.calendar_range_closed("FAC01", date(2026, 8, 31), date(2026, 8, 1), now)) is None)
     KHO.reset()
     check("(a) ma la -> khong doc kho, mo",
-          _chay_dich_vu(dw_reader.calendar_month_closed("XYZ9", "2026-08", now)) is False and not KHO.calls)
+          chay_khai(dw_reader.calendar_month_closed("XYZ9", "2026-08", now)) is False and not KHO.calls)
 
 
 def case_sql():
@@ -298,7 +255,7 @@ def case_sql():
               "max(%s)" % col not in q and "state IS DISTINCT FROM 'DELETED' DESC" in q and "%s DESC" % idc in q)
 
     KHO.reset(snap="raw_tms_20260902")
-    got = _chay_dich_vu(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+    got = chay_khai(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
     args = KHO.defect_calls()
     check("(b) defect_range: ma goc + date (khong phai chuoi) %r" % (args,),
           args == [("FAC01", date(2026, 8, 1), date(2026, 8, 31))])
@@ -308,13 +265,13 @@ def case_sql():
     for bad in (Decimal("NaN"), Decimal("Infinity"), float("-inf"), "abc"):
         KHO.reset(rows=[dict(DW_ROWS[0], qty=bad)])
         try:
-            _chay_dich_vu(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+            chay_khai(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
             ok = False
         except dw_reader.DwUnavailable:
             ok = True
         check("(b) qty %r -> DwUnavailable" % (bad,), ok)
     KHO.reset(rows=[dict(DW_ROWS[0], qty=None, line_code=None, symptom_name=None)])
-    got = _chay_dich_vu(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+    got = chay_khai(dw_reader.defect_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
     check("(b) qty NULL -> 0, cot NULL -> ''", got["rows"][0]["qty"] == 0.0 and got["rows"][0]["line_code"] == ""
           and got["rows"][0]["symptom_name"] == "")
 
@@ -346,7 +303,7 @@ def case_dw_path():
     MES.reset()
     KHO.reset()
     data_notes.begin()
-    rows2 = _chay_dich_vu(maa.ApiDataAdapter().execute(splan("quality.defect.symptom.line", ["line", "symptom"])))
+    rows2 = chay_khai(maa.ApiDataAdapter().execute(splan("quality.defect.symptom.line", ["line", "symptom"])), token=TOKEN)
     check("(c) cache token am -> 0 luot MES", MES.checks == [] and MES.fetches == [] and len(rows2) == 4)
 
     # raw (buoc cua quality.process_defect.symptom), routing FAC01_PROD
@@ -505,7 +462,7 @@ def case_dw_checked_compat():
     svc._read_dw = old_read_dw
     svc._token_ok = tok_ok
     plan = {"auth": {"mes_token": TOKEN}}
-    got = _chay_dich_vu(svc._dw_checked(plan, "TMS", "2026-08"))
+    got = chay_khai(svc._dw_checked(plan, "TMS", "2026-08"), token=TOKEN)
     # Mac dinh: ma goc (khong phai routing key) va read/period = None de _read_dw tu chon ham mac dinh
     check("(g) _dw_checked mac dinh goi _read_dw(code, month, None, None) %r" % seen, got and got[0] == "FAC01"
           and seen == [("FAC01", "2026-08", None, None)])
@@ -523,7 +480,7 @@ def case_dw_checked_compat():
         calls.append(("doc", code, month))
         return {"rows": ["x"], "snapshot": "02/09"}
 
-    got = _chay_dich_vu(svc2._dw_checked(plan, "TMS", "2026-08", rd, per))
+    got = chay_khai(svc2._dw_checked(plan, "TMS", "2026-08", rd, per), token=TOKEN)
     check("(g) period + read di qua _read_dw %r" % calls,
           got and got[1]["end_vn"] == date(2026, 8, 31) and calls == [("ky", "FAC01", "2026-08"),
                                                                        ("doc", "FAC01", "2026-08")])
@@ -532,7 +489,7 @@ def case_dw_checked_compat():
         return None
 
     calls.clear()
-    got = _chay_dich_vu(svc2._dw_checked(plan, "TMS", "2026-08", rd, per_none))
+    got = chay_khai(svc2._dw_checked(plan, "TMS", "2026-08", rd, per_none), token=TOKEN)
     check("(g) period None -> None, khong doc", got is None and calls == [])
 
 
@@ -558,6 +515,9 @@ def main():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    # BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+    for _t, _ok, _info in hai_ca_v5('api', 'supply'):
+        check(_t, _ok)
     print("%d/%d ca dung" % (total - fails, total))
     print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
     sys.exit(1 if fails else 0)

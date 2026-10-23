@@ -310,7 +310,7 @@ def km(text, plan=None, fac="TMS", chon=None, quyen=None):
     import copy
     goc = appmod._nha_may_co_quyen
 
-    async def _q(token, fac_api, tool_plan):
+    async def _q(fac_api, tool_plan):
         return [x for x in (quyen or []) if x != fac_api]
     appmod._nha_may_co_quyen = _q
     try:

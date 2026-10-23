@@ -267,7 +267,7 @@ for cau, loc in CAU_NOOP:
 auth_plan._NGUOI_HOI.set(None)
 def _chua_khai():
     try:
-        auth_plan.token_nguoi_hoi({"filters": {}})
+        auth_plan.token_nguoi_hoi()
         return False
     except auth_plan.ChuaKhaiNguoiHoi:
         return True
@@ -277,16 +277,16 @@ def _chua_khai():
 check("C1 ngoai yeu cau: plan khong auth -> ChuaKhaiNguoiHoi (khong lui ve token dich vu)", _chua_khai())
 tk = auth_plan.gan_nguoi_hoi({"mes_token": "Bearer " + USER})
 check("C2 gan tu CONTEXT yeu cau: plan KHONG auth -> token nguoi hoi (da bo 'Bearer ')",
-      auth_plan.token_nguoi_hoi({"filters": {}}) == USER, auth_plan.token_nguoi_hoi({"filters": {}}))
-check("C2b plan auth rong {} cung lay tu ngu canh", auth_plan.token_nguoi_hoi({"auth": {}}) == USER)
+      auth_plan.token_nguoi_hoi() == USER, auth_plan.token_nguoi_hoi())
+check("C2b plan auth rong {} cung lay tu ngu canh", auth_plan.token_nguoi_hoi() == USER)
 check("C2c token_va_hong / token_tu_plan dung cung luat",
-      auth_plan.token_va_hong({}) == (USER, False) and auth_plan.token_tu_plan({"auth": "la"}) == USER)
+      auth_plan.token_va_hong() == (USER, False) and auth_plan.token_va_hong()[0] == USER)
 # BAI 54 v4 (S2 16:20 23/10, F-T4 cua test_bai54_v3_tester): khai bao la nguon DUY NHAT -> "hop dong plan" (token
 # trong plan thang khai bao) da BO. Doi ky vong C3/C4: plan mang token khac / hong KHONG doi token nguoi hoi.
 check("C3 plan co token RIENG KHONG thang khai bao (v4: khai bao la nguon duy nhat)",
-      auth_plan.token_nguoi_hoi({"auth": {"mes_token": "KHAC-gia-1234"}}) == USER)
+      auth_plan.token_nguoi_hoi() == USER)
 try:
-    _c4 = auth_plan.token_nguoi_hoi({"auth": {"mes_token": 12345}})
+    _c4 = auth_plan.token_nguoi_hoi()
     loi = None
 except mes_token.TokenHong as e:
     _c4, loi = None, e
@@ -297,12 +297,12 @@ check("C5 ha_nguoi_hoi: het yeu cau thi het khai", _chua_khai())
 for ten, ctx in (("khong phai dict", "la"), ("None", None), ("rong", {}), ("token rong", {"mesToken": "  "})):
     tk = auth_plan.gan_nguoi_hoi(ctx)
     check("C6 context %s -> khai khong token (che do dich vu, khong nem loi)" % ten,
-          auth_plan.token_nguoi_hoi({}) is None)
+          auth_plan.token_nguoi_hoi() is None)
     auth_plan.ha_nguoi_hoi(tk)
 for ten, ctx in (("token HONG (so)", {"mesToken": 12345}), ("token HONG (ky tu la)", {"mesToken": "ab\u200bcd"})):
     tk = auth_plan.gan_nguoi_hoi(ctx)
     try:
-        auth_plan.token_nguoi_hoi({})
+        auth_plan.token_nguoi_hoi()
         _th = False
     except mes_token.TokenHong:
         _th = True
@@ -311,11 +311,11 @@ for ten, ctx in (("token HONG (so)", {"mesToken": 12345}), ("token HONG (ky tu l
 tk = auth_plan.gan_nguoi_hoi({"mesToken": USER})
 tk2 = auth_plan.gan_nguoi_hoi({})
 # v3: long (Planner.execute trong /analyze) -> cua ngoai (yeu cau) thang, cua trong khong doi khai
-check("C6b khai long: cua ngoai thang, cua trong khong doi token", auth_plan.token_nguoi_hoi({}) == USER)
+check("C6b khai long: cua ngoai thang, cua trong khong doi token", auth_plan.token_nguoi_hoi() == USER)
 auth_plan.ha_nguoi_hoi(tk2)
 auth_plan.ha_nguoi_hoi(tk)
 tk = auth_plan.gan_nguoi_hoi({"externalApiToken": "X-" + USER, "mesToken": USER})
-check("C6c thu tu khoa theo pick_user_token (mesToken truoc externalApiToken)", auth_plan.token_nguoi_hoi({}) == USER)
+check("C6c thu tu khoa theo pick_user_token (mesToken truoc externalApiToken)", auth_plan.token_nguoi_hoi() == USER)
 auth_plan.ha_nguoi_hoi(tk)
 
 
@@ -326,9 +326,9 @@ async def _song_song():
         t = auth_plan.gan_nguoi_hoi(ctx)
         try:
             await asyncio.sleep(0.01)
-            ra[ten] = auth_plan.token_nguoi_hoi({})
+            ra[ten] = auth_plan.token_nguoi_hoi()
             await asyncio.sleep(0.01)
-            con = asyncio.ensure_future(asyncio.sleep(0, result=auth_plan.token_nguoi_hoi({})))
+            con = asyncio.ensure_future(asyncio.sleep(0, result=auth_plan.token_nguoi_hoi()))
             ra[ten + "_con"] = await con
         finally:
             auth_plan.ha_nguoi_hoi(t)
@@ -359,7 +359,7 @@ async def _cua_vao(loi, ctx):
     goc = appmod._analyze_impl
 
     async def _impl(request, authorization):
-        thay["trong"] = auth_plan.token_nguoi_hoi({"filters": {}})  # plan KHONG auth
+        thay["trong"] = auth_plan.token_nguoi_hoi()  # plan KHONG auth
         if loi == "http":
             raise appmod.HTTPException(400, "gia")
         if loi == "khac":

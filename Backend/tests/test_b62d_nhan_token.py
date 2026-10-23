@@ -254,6 +254,12 @@ def _chay_chinh():
             for nhan, exc, la_tok in _bien_the():
                 kq = fn(exc)
                 _go_svc()
+                if nhan == "TokenHong":
+                    # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu KHAI BAO (MES that khong nem),
+                    # thuoc LOI_KHAI_BAO -> noi len, khong lui API / khong nuot thanh log
+                    check("A cho%s TokenHong -> noi len (duoc %s %r)" % (muc, kq[0], str(kq[1])[:40]),
+                          kq[0] == "raise" and isinstance(kq[1], TokenHong), "A" + muc)
+                    continue
                 if la_tok and muc in ("6", "7", "8", "9"):
                     # B62d2: cho 6-9 la kiem token cho DUONG KHO co duong lui API (luat B09d): token bi tu choi thi bo
                     # ket qua kho va tra None de di duong API; API moi la noi bao nhan token_het_han that su.
@@ -411,6 +417,11 @@ def _chay_chinh():
             # khong phai token het han (test_b82 / test_b77_tester da theo); cac cho khac van nem lai nhu token
             if nhan == "601 featureCode":
                 nhan_log = "(mes)"
+            if nhan == "TokenHong":
+                # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu KHAI BAO (MES that khong nem),
+                # thuoc LOI_KHAI_BAO -> noi len, khong lui API / khong nuot thanh log
+                check("C11 lich ca TokenHong -> noi len (duoc %r)" % str(r)[:40], isinstance(r, TokenHong), "C11")
+                continue
             check("C11 lich ca %s -> None + log %s (duoc %r)" % (nhan, nhan_log, str(r)[:40]),
                   r is None and "[LichCa] TMS: MES tu choi %s" % nhan_log in moi, "C11")
         # 12 nha_may_co_quyen
@@ -419,13 +430,18 @@ def _chay_chinh():
             thuc_the._QUYEN_AM.clear()
             _dat_svc(_Svc(nem_tok=exc))
             try:
-                r = _chay(thuc_the.nha_may_co_quyen(TOK_OK, "FAC01", {"to": "2026-08-02"}))
+                r = _chay(thuc_the.nha_may_co_quyen("FAC01", {"to": "2026-08-02"}))  # BAI 54 v5: ai hoi = khai bao
             except Exception as e:  # noqa: BLE001
                 r = e
             finally:
                 _go_svc()
             moi = nhat_ky.getvalue()[n0:]
             nhan_log = "(token)" if la_tok else "(quyen)"
+            if nhan == "TokenHong":
+                # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu KHAI BAO (MES that khong nem),
+                # thuoc LOI_KHAI_BAO -> noi len, khong lui API / khong nuot thanh log
+                check("C12 nha_may_co_quyen TokenHong -> noi len (duoc %r)" % str(r)[:40], isinstance(r, TokenHong), "C12")
+                continue
             check("C12 nha_may_co_quyen %s -> [] + log %s (duoc %r)" % (nhan, nhan_log, str(r)[:40]),
                   r == [] and nhan_log in moi and "MES tu choi" in moi, "C12")
         # 13 ghep OEE
@@ -450,6 +466,11 @@ def _chay_chinh():
                 oee_service.get_oee_service = sv
             moi = nhat_ky.getvalue()[n0:]
             nl = "oee_token" if la_tok else "oee_quyen"
+            if nhan == "TokenHong":
+                # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu KHAI BAO (MES that khong nem),
+                # thuoc LOI_KHAI_BAO -> noi len, khong lui API / khong nuot thanh log
+                check("C13 ghep OEE TokenHong -> noi len (duoc %r)" % str(r)[:50], isinstance(r, TokenHong), "C13")
+                continue
             check("C13 ghep OEE %s -> bang giu nguyen + log %s (duoc %r)" % (nhan, nl, str(r)[:50]),
                   isinstance(r, dict) and r.get("data") == [{"lineCode": "L1", "actualQty": 5}]
                   and "[OEE] ghep OEE that: MES tu choi (%s)" % nl in moi, "C13")

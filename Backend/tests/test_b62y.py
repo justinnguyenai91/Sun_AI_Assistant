@@ -4,7 +4,8 @@
 A. Ma tran dang token x cua (probe tests/_b62y_cua.py, tien trinh con, 0 MES / kho / Groq / DB): 4 execute, dem_serial,
    hoi_sau, truy_vet, tra_kho, supply._dw_checked, context /analyze (pick_user_token), header (_headers), khoa cache —
    cung mot dang token thi MOI cua ra cung mot ket qua: token MES that gui / "hong" (TokenHong) / "none".
-   Rieng _dw_checked: hong -> khong doc kho (none) theo thiet ke (cua kho phu, execute da tu choi).
+   BAI 54 v5 (S2 muc 1): _dw_checked het ngoai le — hong -> TokenHong noi len nhu moi cua (truoc day token_tu_plan
+   nuot thanh "khong token" roi lui ve API im lang).
 B. Tro tu Han: moi tro tu trong ontology.khung.tro_tu_han duoc ca ba noi chap nhan (ranh tu hieu_cau, "1조는" o
    dau_hieu_ca, "라인은" o time_expressions); duoi khong phai tro tu ("량") bi ca ba tu choi; chuoi ghep ("에서는").
 C. NEN (tester5 muc W): "line 2 dưới" + k tu dem + " 80%" — nguyen van 'line 2' bi bo voi moi k (truoc day k >= 16
@@ -97,8 +98,7 @@ def probe(cay):
 
 def mong(ten, cua):
     k = KY[ten]
-    if k == "hong" and cua == "supply._dw_checked":
-        return "none"
+    # BAI 54 v5: bo ngoai le "_dw_checked hong -> none" (S2 muc 1: token hong phai noi len o moi cua)
     return "tok:" + k if k not in ("hong", "none") else k
 
 
@@ -216,24 +216,25 @@ if not DOT_BIEN_CON:
                 'if isinstance(plan.get("auth"), dict) else None, False, "yeu_cau"))\n'
                 '        f = plan.get("filters") or {}\n')
     DOT_BIEN = {
+        # BAI 54 v5: token_tu_plan da xoa -> dot bien "nuot hong" viet bang auth_plan.token_va_hong()[0] (cung hanh vi)
         "_execute_api tu luat rieng": ("app/adapters/mes_api_adapter.py", EA_MOI, EA_CU),
         "_execute_api nuot token hong": ("app/adapters/mes_api_adapter.py", EA_MOI,
-                                         "mes_token.bearer(auth_plan.token_tu_plan(), self.bearer)"),
+                                         "mes_token.bearer(auth_plan.token_va_hong()[0], self.bearer)"),
         "views tu luat rieng": ("app/adapters/views_service.py", VIEWS_MOI, VIEWS_CU),
         "oee tu luat rieng": ("app/adapters/oee_service.py", HDR_MOI, HDR_RIENG),
         "wh tu luat rieng": ("app/adapters/wh_service.py", HDR_MOI, HDR_RIENG),
         "supply tu luat rieng": ("app/adapters/supply_service.py", HDR_MOI, HDR_RIENG),
         "hoi_sau nuot token hong": ("app/adapters/hoi_sau_service.py", "    token = auth_plan.token_nguoi_hoi()",
-                                    "    token = auth_plan.token_tu_plan()"),
+                                    "    token = auth_plan.token_va_hong()[0]"),
         "truy_vet nuot token hong": ("app/adapters/truy_vet_service.py", "    token = auth_plan.token_nguoi_hoi()",
-                                     "    token = auth_plan.token_tu_plan()"),
+                                     "    token = auth_plan.token_va_hong()[0]"),
         "tra_kho nuot token hong": ("app/adapters/tra_kho_service.py", "    token = auth_plan.token_nguoi_hoi()",
-                                    "    token = auth_plan.token_tu_plan()"),
+                                    "    token = auth_plan.token_va_hong()[0]"),
         "dem_serial nuot token hong": ("app/adapters/dem_serial_service.py",
                                        "    token = auth_plan.token_nguoi_hoi()",
-                                       "    token = auth_plan.token_tu_plan()"),
+                                       "    token = auth_plan.token_va_hong()[0]"),
         "_dw_checked doc auth tho": ("app/adapters/supply_service.py",
-                                     '        token = auth_plan.token_tu_plan() or ""',
+                                     '        token = auth_plan.token_nguoi_hoi() or ""',
                                      '        token = ((plan.get("auth") or {}).get("mes_token") or "") '
                                      'if isinstance(plan.get("auth"), dict) else ""'),
         "_EDGE cu": (MT, r'_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "\u200b\u200c\u200d\u2060\ufeff"',

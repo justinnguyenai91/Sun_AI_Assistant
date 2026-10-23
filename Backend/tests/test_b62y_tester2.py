@@ -457,7 +457,7 @@ DOT_BIEN = [
      [(EA, _A + '        headers["Authorization"] = mes_token.bearer(_a.get("mes_token") or _a.get("token"), '
                 'self.bearer)\n')]),
     ("_execute_api: token_tu_plan (nuot token hong -> token dich vu)", MA,
-     [(EA, '        headers["Authorization"] = mes_token.bearer(auth_plan.token_tu_plan(), self.bearer)\n')]),
+     [(EA, '        headers["Authorization"] = mes_token.bearer(auth_plan.token_va_hong()[0], self.bearer)\n')]),
     ("_execute_api: bat TokenHong -> None", MA,
      [(EA, "        try:\n    " + EA + "        except mes_token.TokenHong:\n"
            '            headers["Authorization"] = mes_token.bearer(None, self.bearer)\n')]),
@@ -487,15 +487,17 @@ DOT_BIEN = [
      [("await self._enrich_defect_with_line_info(execution_plan, data, headers)",
        "await self._enrich_defect_with_line_info(execution_plan, data, %s)" % DV_HDR)]),
     ("supply._dw_checked: tu doc mes_token", AD + "supply_service.py",
-     [('        token = auth_plan.token_tu_plan() or ""',
+     [('        token = auth_plan.token_nguoi_hoi() or ""',
        '        _a = plan.get("auth") if isinstance(plan.get("auth"), dict) else {}\n'
        '        token = mes_token.clean(_a.get("mes_token")) or ""')]),
     # BAI 54 v4: oee khong con MOT cho lay token rieng — execute (bao som), khoa cache va header deu doc khai bao qua
+    # BAI 54 v5: token_tu_plan da xoa -> dot bien "nuot hong" viet bang token_va_hong()[0] (cung hanh vi nuot cu);
+    # moc _dw_checked doi theo dong moi (token_nguoi_hoi, S2 muc 1).
     # token_nguoi_hoi; nuot hong o MOT cho la dot bien tuong duong (cho khac van nem). "oee nuot hong" = ca ba cho.
     ("oee: token_tu_plan (nuot hong) o execute + khoa cache + header", AD + "oee_service.py",
-     [("        auth_plan.token_nguoi_hoi()\n", "        auth_plan.token_tu_plan()\n"),
-      ("_tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())", "_tok = auth_plan.khoa_token(auth_plan.token_tu_plan())"),
-      ("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_tu_plan(), self._token)")]),
+     [("        auth_plan.token_nguoi_hoi()\n", "        auth_plan.token_va_hong()[0]\n"),
+      ("_tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())", "_tok = auth_plan.khoa_token(auth_plan.token_va_hong()[0])"),
+      ("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_va_hong()[0], self._token)")]),
     ("views.execute: tu doc mes_token tho (de khai bao)", AD + "views_service.py",
      [("        auth_plan.token_nguoi_hoi()\n        f = plan.get(\"filters\") or {}\n",
        '        auth_plan._NGUOI_HOI.set(auth_plan._Khai((plan.get("auth") or {}).get("mes_token") '

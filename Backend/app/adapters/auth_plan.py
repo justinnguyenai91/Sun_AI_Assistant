@@ -8,7 +8,9 @@ import contextlib
 import contextvars
 import hashlib
 import logging
-from typing import Any, Callable, Iterator, NamedTuple, Optional, Tuple
+from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
+
+from app.adapters import mes_token as _mt
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +54,12 @@ class TronNguoiHoi(ValueError):
 
 
 # BAI 54 v4: loi KHAI BAO (loi cua ma, khong phai loi MES / quyen). Luong phu (lich ca, ghep OEE, kiem token doc kho)
-# bat `except Exception` de bo qua loi MES; hai loi nay phai noi len, khong doi thanh "MES loi" / "khong quyen".
-LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi)
+# bat `except Exception` de bo qua loi MES; cac loi nay phai noi len, khong doi thanh "MES loi" / "khong quyen".
+# BAI 54 v5: + TokenHong. TokenHong CHI sinh tu khai bao (token_nguoi_hoi khi nguoi hoi gui token hong; MES that tra
+# 401/403/601 chu khong bao gio tra TokenHong) -> la su that cua khai bao, khong phai ket qua cua mot luot MES. Truoc v5
+# no la MesAuthError nen luong phu (lich_hom_nay, _attach_real_oee, kiem quyen nha may) doi thanh "het han / khong
+# quyen" roi chay tiep. mes_token khong import auth_plan -> import cap module an toan.
+LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi, _mt.TokenHong)
 
 
 def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
@@ -112,14 +118,14 @@ def dich_vu(ly_do: str) -> Iterator[None]:
         _NGUOI_HOI.reset(t)
 
 
-def token_nguoi_hoi(plan: Any = None) -> Optional[str]:
+def token_nguoi_hoi() -> Optional[str]:
     """MOT luat token nguoi hoi cho MOI cua (execute, dem_serial, hoi_sau, tra_kho, truy_vet, header MES).
 
     BAI 54 v4: NGUON DUY NHAT = nguoi hoi da KHAI (nguoi_hoi(context) / dich_vu(ly_do)). `plan` KHONG con la nguon:
     vong 3 de token chep trong plan["auth"] thang khai bao (khai B ma plan mang A -> A; khai hong ma plan sach -> token
     plan; khai "khong token" ma plan co token -> token plan) = hai duong cho mot su that. Ban chep auth trong plan
-    builder (tool_selector / semantic_resolver / decision_engine / app truy_vet, dem_serial) da bo; tham so giu cho chu
-    ky cu cua cac cua goi, gia tri bi bo qua.
+    builder (tool_selector / semantic_resolver / decision_engine / app truy_vet, dem_serial) da bo. BAI 54 v5: bo luon
+    tham so `plan` (gia tri da bi bo qua tu v4; giu chu ky chi lam nguoi goi tuong plan con la nguon).
       - CHUA KHAI -> ChuaKhaiNguoiHoi (khong bao gio lui im lang ve token dich vu);
       - khai token hong -> TokenHong (moi luot MES);
       - khai token -> token TRAN (da lam sach o gan_nguoi_hoi, khong "Bearer ");
@@ -153,24 +159,42 @@ def authorization(token_dich_vu: Any, token: Any = None) -> str:
     return mes_token.bearer(tok, mes_token.clean(token_dich_vu))
 
 
-def token_va_hong(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> Tuple[Optional[str], bool]:
-    """(token, co gui token ma hong) theo token_nguoi_hoi, khong nem loi. `sach` giu chu ky cu, KHONG dung: luat lam
-    sach chi con mes_token.clean (B62y)."""
-    from app.adapters import mes_token
+def token_va_hong() -> Tuple[Optional[str], bool]:
+    """(token, co gui token ma hong) theo token_nguoi_hoi. CHI cho cua vao (app._analyze_impl) can biet "hong" de tra
+    loi no_permission TRUOC moi luot MES; chua khai / tron van nem.
+
+    BAI 54 v5: token_tu_plan / co_token_hong da XOA. token_tu_plan nuot TokenHong thanh None -> supply._dw_checked coi
+    "token hong" nhu "khong token" va lui ve duong API im lang (loi khong noi len o tang khai bao). Luong MES phai goi
+    token_nguoi_hoi() de TokenHong noi len."""
     try:
-        return token_nguoi_hoi(plan), False
-    except mes_token.TokenHong:
+        return token_nguoi_hoi(), False
+    except _mt.TokenHong:
         return None, True
 
 
-def token_tu_plan(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> Optional[str]:
-    """Token theo token_nguoi_hoi; hong -> None (khong nem). Xem token_va_hong ve `sach`."""
-    return token_va_hong(plan)[0]
+# BAI 54 v5: MOT cho biet ten header MES va cach che no. Truoc day mes_api_adapter tu so "Bearer " / tu che
+# "Bearer ***" o 4 cho log, mes_gateway tu doc "Authorization"/"authorization" -> ratchet R1 (test_bai54_v5) cam hang
+# Authorization / Bearer ngoai file nay.
+_HDR = "Authorization"
 
 
-def co_token_hong(plan: Any = None, sach: Optional[Callable[[str], Any]] = None) -> bool:
-    """True khi plan co gui token ma hong theo token_nguoi_hoi. Xem token_va_hong ve `sach`."""
-    return token_va_hong(plan)[1]
+def che_header(headers: Any) -> Dict[Any, Any]:
+    """Ban sao headers de ghi log: gia tri Authorization (moi kieu chu) co gia tri -> "Bearer ***"."""
+    return {k: ("Bearer ***" if (str(k).lower() == _HDR.lower() and v) else v) for k, v in (headers or {}).items()}
+
+
+def doc_header(headers: Any) -> str:
+    """Gia tri Authorization cua headers (ca ten viet thuong), "" khi khong co."""
+    h = headers or {}
+    return h.get(_HDR) or h.get(_HDR.lower()) or ""
+
+
+def bo_header_rong(headers: Dict[str, Any]) -> bool:
+    """Xoa header Authorization rong ("Bearer " = khong token nguoi hoi va khong token dich vu); True khi khong con
+    token nao de gui (nguoi goi fail fast, khong goi MES khong token)."""
+    if headers.get(_HDR) == "Bearer ":
+        del headers[_HDR]
+    return _HDR not in headers
 
 
 def khoa_token(token: Any) -> str:

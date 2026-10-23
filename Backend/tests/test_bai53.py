@@ -100,57 +100,13 @@ for _n in ("httpx", "httpcore", "asyncio"):
     logging.getLogger(_n).setLevel(logging.WARNING)
 
 
-# BAI 54 v3 — ly do khai o file nay: chay() chay thang AD._execute_api / mes_gateway.request ngoai /analyze; plan khong token = che do dich vu
-def _dich_vu(ly_do):
-    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
-    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
-    try:
-        from app.adapters import auth_plan as _ap
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
 
 
-def _khai_theo_loi_goi(coro):
-    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
-    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
-    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
-    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
-    ly_do = os.path.basename(__file__) + ": goi thang adapter"
-    try:
-        from app.adapters import auth_plan as _ap, mes_token as _mt
-    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
-        return contextlib.nullcontext()
-    if not hasattr(_ap, "authorization"):
-        return _dich_vu(ly_do)
-    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
-    pl = loc.get("plan", loc.get("execution_plan"))
-    a = pl.get("auth") if isinstance(pl, dict) else None
-    ctx = {}
-    if isinstance(a, dict):
-        if "mes_token" in a:
-            ctx["mes_token"] = a.get("mes_token")
-        if "token" in a:
-            ctx["externalApiToken"] = a.get("token")
-    if not ctx and loc.get("token") is not None:
-        ctx["mes_token"] = loc.get("token")
-    if all(_mt.rong(v) for v in ctx.values()):
-        return _dich_vu(ly_do)
-    return _ap.nguoi_hoi(ctx)
-
-
-def _chay_dich_vu(coro):
-    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _khai_theo_loi_goi(coro):
-        return asyncio.run(coro)
-
-
-def chay(coro):
-    # BAI 54 v4: plan["auth"] khong con la nguon token -> khai nguoi hoi tu auth cua plan ca truyen vao (khong token =
-    # dich vu nhu v3), xem _khai_theo_loi_goi.
-    with _khai_theo_loi_goi(coro):
-        return asyncio.new_event_loop().run_until_complete(coro)
+def chay(coro, auth=None):
+    """BAI 54 v5: chay coroutine goi thang adapter / gateway trong khai bao TUONG MINH cua ca: `auth` (kieu cu
+    {"mes_token": x} / {"token": x}) -> nguoi hoi; khong auth -> dich vu. Thay _khai_theo_loi_goi (doc frame)."""
+    return chay_khai(coro, ctx=ctx_tu_auth(auth))
 
 
 def khoa_bi_mat(obj, out=None, duong=""):
@@ -186,7 +142,6 @@ def plan_tpl(**them):
     p.update(them)
     return p
 
-
 # ================================================================ A0. plan khong endpoint (duong POST /report cu)
 # BAI 55: MES khong co /report -> khong goi MES, nem MesChuaCoApi; 0 luot HTTP nen khong body nao mang token.
 AD = mes_api_adapter.ApiDataAdapter()
@@ -197,7 +152,7 @@ for ten, plan in [("auth.mes_token", plan_report(auth={"mes_token": USER})),
     CAP.clear()
     goc = json.dumps(plan, sort_keys=True)
     try:
-        chay(AD._execute_api(plan))
+        chay(AD._execute_api(plan), plan.get("auth"))
         loi = None
     except Exception as e:  # noqa: BLE001
         loi = e
@@ -230,7 +185,7 @@ for ten, plan, mong in CA_A:
     mes_gateway._mem_cache.clear()
     goc = json.dumps(plan, sort_keys=True)
     try:
-        rows = chay(AD._execute_api(plan))
+        rows = chay(AD._execute_api(plan), plan.get("auth"))
         loi = None
     except Exception as e:  # noqa: BLE001
         rows, loi = None, type(e).__name__
@@ -297,7 +252,7 @@ for mth in ("POST", "GET"):
          "query_params": {"factoryCode": "factoryPk", "token": "token", "mesToken": "mesToken"},
          "filters": {"factoryCode": "FAC01", "token": USER2, "mesToken": USER2}, "auth": {"mes_token": USER}}
     try:
-        chay(AD._execute_api(p))
+        chay(AD._execute_api(p), p.get("auth"))
     except Exception:  # noqa: BLE001
         pass
     r = CAP[0] if CAP else {}
@@ -345,7 +300,7 @@ check("C env token hong + khong token nguoi hoi -> mes_missing_access_token, 0 l
       loi_c is not None and "mes_missing_access_token" in loi_c and not CAP, (loi_c, CAP))
 CAP.clear()
 try:
-    chay(a_hong._execute_api(plan_tpl(auth={"mes_token": USER})))
+    chay(a_hong._execute_api(plan_tpl(auth={"mes_token": USER})), {"mes_token": USER})
 except Exception:  # noqa: BLE001
     pass
 check("C env token hong + token nguoi hoi -> goi bang token nguoi hoi",
@@ -483,5 +438,8 @@ if not LA_CON:
             shutil.rmtree(d, ignore_errors=True)
 
 logging.getLogger().removeHandler(_h)
+# BAI 54 v5: hai ca bat buoc cua bo (khai A + plan/tham so khong mang A -> MES nhan A; tham so B -> Tron)
+for _t, _ok, _info in hai_ca_v5('api', 'oee'):
+    check(_t, _ok)
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

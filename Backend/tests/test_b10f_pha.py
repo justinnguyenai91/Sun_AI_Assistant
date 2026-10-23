@@ -91,7 +91,10 @@ def app_user_token(context):
 
 # 0. ca ba noi (planner / resolver / app) dung CUNG mot ham chon token, khong tu viet lai
 _APP_SRC = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), encoding="utf-8").read()
-check("0 app._mes_user_token = pick_user_token(context)", "_mes_user_token = _pick_user_token(context)" in _APP_SRC)
+# BAI 54 v5: app khong tu chon token lan hai tu context; doc lai nguoi hoi DA KHAI (gan_nguoi_hoi -> pick_user_token,
+# kiem o dong "auth_plan.gan_nguoi_hoi" ben duoi) -> mot luat chon token, mot nguon.
+check("0 app._mes_user_token = token nguoi hoi da khai (token_va_hong)",
+      "_mes_user_token, _hong_nh = _auth_plan.token_va_hong()" in _APP_SRC)
 check("0 app: kiem thieu token dung lai _mes_user_token", "token_ctx = _mes_user_token" in _APP_SRC)
 # BAI 54 v4: planner / resolver KHONG con tu chon token (ban chep vao plan); mot ham chon = auth_plan.gan_nguoi_hoi
 for _f in ("planner.py", "semantic_resolver.py"):

@@ -210,7 +210,12 @@ def _chay_chinh():
             for nhan, exc, la_tok in bien_the():
                 kq = fn(exc)
                 go_svc()
-                if la_tok and ten in ("oee1", "oee2", "def", "po"):
+                if nhan == "TokenHong":
+                    # BAI 54 v5 (S2 muc 1 + R4): TokenHong chi sinh tu khai bao hong = loi khai bao, KHONG phai "token
+                    # MES het han" -> noi len o moi cho (ke ca 4 cho duong kho co lui API), khong doi thanh None/API.
+                    check("A %s TokenHong phai noi len (duoc %s %s)" % (ten, kq[0], type(kq[1]).__name__),
+                          isinstance(kq[1], TokenHong))
+                elif la_tok and ten in ("oee1", "oee2", "def", "po"):
                     # B62d2: 4 cho nay kiem token cho DUONG KHO va co duong lui API (luat B09d) -> None, khong raise;
                     # nhan token_het_han do API gan khi API cung nhan 401 (xem ca B2 trong test_b62d_nhan_token).
                     check("A %s %s phai lui API (None), khong raise (duoc %s %s)" % (ten, nhan, kq[0], type(kq[1]).__name__),
@@ -435,6 +440,9 @@ def _chay_chinh():
                 r = e
             finally:
                 oee._fetch_all = sv
+            if nhan == "TokenHong":  # BAI 54 v5: loi khai bao noi len, khong doi thanh "khong co lich"
+                check("D lich ca TokenHong -> noi len (duoc %r)" % str(r)[:40], isinstance(r, TokenHong))
+                continue
             check("D lich ca %s -> None, khong nem (duoc %r)" % (nhan, str(r)[:40]), r is None)
         from app.planner.planner import Planner
         pl = Planner.__new__(Planner)
@@ -453,6 +461,9 @@ def _chay_chinh():
                 r = e
             finally:
                 oee_service.get_oee_service = sv
+            if nhan == "TokenHong":  # BAI 54 v5 R4: except Exception quanh luot MES de LOI_KHAI_BAO noi len truoc
+                check("D ghep OEE TokenHong -> noi len (duoc %r)" % str(r)[:50], isinstance(r, TokenHong))
+                continue
             check("D ghep OEE %s -> giu bang cu, khong them cot OEE (duoc %r)" % (nhan, str(r)[:50]),
                   isinstance(r, dict) and r.get("data") == bang["data"])
 

@@ -482,6 +482,9 @@ class OeeService:
         try:
             items = await self._fetch_all(factory, "/work-calendar/search",
                                           {**common, "from": d.isoformat(), "to": d.isoformat()}, token=token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v4: chua khai / tron quyen la loi cua MA, khong phai "MES loi" -> noi len
+            # BAI 54 v5: dung TRUOC MesAuthError: TokenHong (khai bao hong) la MesAuthError, dat sau thi bi doi thanh {'_loi': 'token'}
         except MesAuthError as e:
             # B62d: luong phu nen khong nem lai, chi ghi nhan token hay quyen de van hanh phan biet
             # B77: token het han / hong (la_loi_token: TokenHong, 401/601) != thieu quyen (403) -> ghi chu dung ly do
@@ -489,8 +492,6 @@ class OeeService:
             _ld = "mes" if la_loi_cau_hinh(e) else ("token" if la_loi_token(e) else "quyen")
             logger.info("[LichCa] %s: MES tu choi (%s)", factory, _ld)
             return {"_loi": _ld} if bao_loi else None
-        except auth_plan.LOI_KHAI_BAO:
-            raise  # BAI 54 v4: chua khai / tron quyen la loi cua MA, khong phai "MES loi" -> noi len
         except Exception as e:  # noqa: BLE001 — du bao la phan phu, MES loi thi bo
             logger.warning("[LichCa] %s: khong lay duoc lich ca (%s)", factory, type(e).__name__)
             return {"_loi": "mes"} if bao_loi else None
@@ -725,6 +726,8 @@ class OeeService:
 
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong (khai bao) khong phai "MES tu choi" -> noi len, khong lui API
         except MesAuthError as e:
             # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
             # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
@@ -837,6 +840,8 @@ class OeeService:
 
         try:
             res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime("%Y-%m"), read, period)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong (khai bao) khong phai "MES tu choi" -> noi len, khong lui API
         except MesAuthError as e:
             # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
             # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.

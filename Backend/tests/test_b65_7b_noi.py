@@ -74,7 +74,7 @@ class Kho:
         return Kho.pk.get(tt.api_code(fac), [])
 
     @staticmethod
-    async def co_quyen(token, fac_api, tool_plan):
+    async def co_quyen(fac_api, tool_plan):
         return list(Kho.quyen)
 
 
@@ -88,7 +88,7 @@ def tp(tool="san_luong", gb=None):
 def km(text, tool="san_luong", gb=None, fac="TMS", locale="vi"):
     Kho.goi_pk = []
     plan = tp(tool, gb)
-    r = asyncio.run(appmod._kiem_ma_go(text, fac, plan, None, locale, token="tok"))
+    r = asyncio.run(appmod._kiem_ma_go(text, fac, plan, None, locale))
     return r, plan
 
 
@@ -147,7 +147,7 @@ def phan_a():
         r, plan = km("CA01 và RA01 tháng 10", tool=tool)
         check("A11 tool %s giu duong cu" % tool, "nhieu_line" not in r and not r.get("hoi")
               and "group_by" not in plan["args"] and Kho.goi_pk == [], str(r))
-    r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", None, None, "vi", token="tok"))
+    r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", None, None, "vi"))
     check("A11 khong co tool_plan -> duong cu", "nhieu_line" not in r and bool(r.get("ma_go")))
 
 

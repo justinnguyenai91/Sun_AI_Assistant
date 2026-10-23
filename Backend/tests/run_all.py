@@ -1466,6 +1466,11 @@ UNIT = [
     ("BÀI 54 tester: câu truy vết / hỏi sau / tiếng Hàn / DJVN qua /analyze, mọi lượt MES mang token người hỏi; "
      "ngữ cảnh song song + create_task",
      ["tests/test_bai54_tester.py"], ""),
+    # ~60 s, khong Groq/MES/DB: BAI 54 v5 — ai hoi CHI tu khai bao (token_tu_plan / co_token_hong xoa, tham so token
+    # chi la kenh kiem), LOI_KHAI_BAO co TokenHong va noi len truoc moi except quanh luot MES, ratchet AST R1-R5
+    ("BÀI 54 v5: token người hỏi chỉ từ khai báo; TokenHong/Tron/ChuaKhai nổi lên trước mọi except quanh lượt MES; "
+     "khoá cache/nhánh không lấy từ tham số token; ratchet AST R1–R5; e2e /analyze vi/en/ko TMS+DJVN",
+     ["tests/test_bai54_v5.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

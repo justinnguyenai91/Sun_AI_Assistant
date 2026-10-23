@@ -188,6 +188,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
                        "Warehouse lookup needs the asker's MES token to confirm access.")
     try:
         ok = await get_supply_service()._token_ok(routing, token, _thang_kiem(f))
+    except auth_plan.LOI_KHAI_BAO:
+        raise  # BAI 54 v5: chua khai / tron / token hong khong phai "khong chung minh duoc quyen"
     except MesAuthError as e:
         if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
             raise

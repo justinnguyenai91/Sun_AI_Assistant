@@ -72,7 +72,7 @@ async def nap(fac):
     return [dict(x, factory="FAC01") for x in DM]
 
 
-async def co_quyen(token, fac, args=None):
+async def co_quyen(fac, args=None):
     return []
 
 

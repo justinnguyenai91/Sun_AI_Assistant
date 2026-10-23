@@ -46,9 +46,9 @@ MUT = {
     "A2 bo ContextVar": [(AP, "    return k.token\n", "    return None\n")],
     "A3 bo header Authorization": [(s, '"Authorization": ' + OLD, '"X-Khong-Auth": ' + OLD) for s in SERVICES]
     + [("app/adapters/mes_api_adapter.py",
-        'headers["Authorization"] = auth_plan.authorization(self.bearer)\n'
-        '        if headers["Authorization"] == "Bearer ":\n            del headers["Authorization"]',
-        'headers["X-Khong-Auth"] = auth_plan.authorization(self.bearer)')],
+        # BAI 54 v5: kiem "Bearer " rong chuyen vao auth_plan.bo_header_rong -> moc chi con dong dung header
+        'headers["Authorization"] = auth_plan.authorization(self.bearer)\n',
+        'headers["X-Khong-Auth"] = auth_plan.authorization(self.bearer)\n')],
     # B62 H72=b: token co ma hong khong duoc roi ve token dich vu
     "A4 bearer() dat token dich vu len dau": [("app/adapters/mes_token.py", "    for c in candidates:\n        if rong(c):",
                                                "    candidates = tuple(candidates[-1:]) + tuple(candidates[:-1])\n"

@@ -38,6 +38,7 @@ from app import app as appmod  # noqa: E402
 from app.adapters import supply_service  # noqa: E402
 from app.adapters.errors import MesAuthError  # noqa: E402
 from app.planner import thuc_the as tt  # noqa: E402
+from _khai_auth import chay_khai  # noqa: E402 — BAI 54 v5: ai hoi = khai bao (bo tham so token o cac cua)
 
 fails = 0
 total = 0
@@ -96,7 +97,7 @@ class Mes:
 
 
 def km(text, fac="TMS", token=TOK, locale="vi", plan=None):
-    return asyncio.run(appmod._kiem_ma_go(text, fac, plan, None, locale, token=token))
+    return chay_khai(appmod._kiem_ma_go(text, fac, plan, None, locale), token=token)
 
 
 def da_nap(loai, f):
@@ -124,42 +125,52 @@ def phan_a():
 # ============================================================================ B. _nha_may_co_quyen
 def phan_b():
     Mes.quyen = {"DJVN": True}; tt._QUYEN_AM.clear()
-    for tok in (None, "", "   ", 123, {"t": 1}, "Bearer "):
+    for tok in (None, "", "   "):
         Mes.goi = []; tt._QUYEN_AM.clear()
-        r = asyncio.run(appmod._nha_may_co_quyen(tok, "FAC01", None))
+        r = chay_khai(appmod._nha_may_co_quyen("FAC01", None), token=tok)
         check("B token %r -> [] va 0 lan goi MES" % (tok,), r == [] and Mes.goi == [])
+    # BAI 54 v5 (doi ky vong, S2 duyet muc 1): token nguoi hoi la KHAI BAO; khai token hong -> TokenHong noi len (cua
+    # vao /analyze tra no_permission truoc moi luot MES), khong con "tham so hong -> [] im lang".
+    for tok in (123, {"t": 1}, "Bearer "):
+        Mes.goi = []; tt._QUYEN_AM.clear()
+        try:
+            r = chay_khai(appmod._nha_may_co_quyen("FAC01", None), token=tok)
+        except Exception as e:  # noqa: BLE001
+            r = e
+        check("B khai token hong %r -> TokenHong noi len, 0 lan goi MES (%r)" % (tok, r),
+              type(r).__name__ == "TokenHong" and Mes.goi == [])
     Mes.goi = []; tt._QUYEN_AM.clear()
-    r = asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", None))
+    r = chay_khai(appmod._nha_may_co_quyen("FAC01", None), token=TOK)
     check("B co quyen DJVN -> [DJVN1] (%s)" % r, r == ["DJVN1"])
     check("B kiem bang routing production DJVN, khong kiem nha may dang hoi (%s)" % Mes.goi,
           [g[0] for g in Mes.goi] == ["DJVN"] and Mes.goi[0][1] == TOK)
     Mes.goi = []; tt._QUYEN_AM.clear()
-    asyncio.run(appmod._nha_may_co_quyen("Bearer " + TOK, "FAC01", None))
+    chay_khai(appmod._nha_may_co_quyen("FAC01", None), token="Bearer " + TOK)
     check("B 'Bearer x' -> token tran", Mes.goi and Mes.goi[0][1] == TOK)
     Mes.goi = []; tt._QUYEN_AM.clear()
-    asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", {"args": {"to": "2026-09-30"}}))
+    chay_khai(appmod._nha_may_co_quyen("FAC01", {"args": {"to": "2026-09-30"}}), token=TOK)
     check("B thang kiem theo ky cau hoi", Mes.goi and Mes.goi[0][2] == "2026-09")
     for v in (False, None, "auth", "loi", "yes", 1):
         Mes.quyen = {"DJVN": v}; tt._QUYEN_AM.clear()
-        r = asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", None))
+        r = chay_khai(appmod._nha_may_co_quyen("FAC01", None), token=TOK)
         check("B _token_ok=%r -> khong quyen" % (v,), r == [])
     Mes.quyen = {"TMS": True, "DJVN": True}; tt._QUYEN_AM.clear()
-    check("B tu DJVN co quyen TMS -> [FAC01]", asyncio.run(appmod._nha_may_co_quyen(TOK, "DJVN1", None)) == ["FAC01"])
-    check("B plan rac khong vo", asyncio.run(appmod._nha_may_co_quyen(TOK, "FAC01", {"args": "x"})) == ["DJVN1"])
+    check("B tu DJVN co quyen TMS -> [FAC01]", chay_khai(appmod._nha_may_co_quyen("DJVN1", None), token=TOK) == ["FAC01"])
+    check("B plan rac khong vo", chay_khai(appmod._nha_may_co_quyen("FAC01", {"args": "x"}), token=TOK) == ["DJVN1"])
     # cache ket qua am ngan han (lan dat do supply_service._token_cache nho): khong goi MES moi cau
     Mes.quyen = {"DJVN": False}; tt._QUYEN_AM.clear()
     Mes.goi = []
     for _ in range(5):
-        asyncio.run(tt.nha_may_co_quyen(TOK, "FAC01"))
+        chay_khai(tt.nha_may_co_quyen("FAC01"), token=TOK)
     check("B khong quyen: 5 cau lien -> 1 lan goi MES (%d)" % len(Mes.goi), len(Mes.goi) == 1)
     Mes.goi = []
-    asyncio.run(tt.nha_may_co_quyen(TOK + "-khac", "FAC01"))
+    chay_khai(tt.nha_may_co_quyen("FAC01"), token=TOK + "-khac")
     check("B token khac -> kiem rieng", len(Mes.goi) == 1)
     Mes.quyen = {"DJVN": True}
-    check("B con trong TTL am -> van khong quyen", asyncio.run(tt.nha_may_co_quyen(TOK, "FAC01")) == [])
+    check("B con trong TTL am -> van khong quyen", chay_khai(tt.nha_may_co_quyen("FAC01"), token=TOK) == [])
     for k in list(tt._QUYEN_AM):
         tt._QUYEN_AM[k] = 0.0          # het han
-    check("B het TTL am -> kiem lai, co quyen", asyncio.run(tt.nha_may_co_quyen(TOK, "FAC01")) == ["DJVN1"])
+    check("B het TTL am -> kiem lai, co quyen", chay_khai(tt.nha_may_co_quyen("FAC01"), token=TOK) == ["DJVN1"])
     check("B cache am khoa theo bam token, khong luu token tran",
           all(TOK not in str(k) for k in tt._QUYEN_AM))
     tt._QUYEN_AM.clear()
@@ -185,20 +196,20 @@ def phan_g():
                                  ("token bi tu choi", TOK, {"DJVN": "auth"}), ("loi mang", TOK, {"DJVN": "loi"}),
                                  ("MES khong xac nhan", TOK, {"DJVN": False})]:
                 Mes.quyen, Mes.goi = q, []; tt._QUYEN_AM.clear()
-                r = asyncio.run(cn.xu_ly_khai_bao(kb, "u-b65-7", None, loc, token=tok))
+                r = chay_khai(cn.xu_ly_khai_bao(kb, "u-b65-7", None, loc), token=tok)
                 check("G %s (%s) -> khong neu DJVN (%s)" % (nhan, loc, r["text"][:90]),
                       r.get("clarify") and "DJVN" not in r["text"] and "TMS" in r["text"])
             Mes.quyen, Mes.goi = {"DJVN": True}, []; tt._QUYEN_AM.clear()
-            r = asyncio.run(cn.xu_ly_khai_bao(kb, "u-b65-7", None, loc, token=TOK))
+            r = chay_khai(cn.xu_ly_khai_bao(kb, "u-b65-7", None, loc), token=TOK)
             check("G co quyen DJVN (%s) -> goi y DJVN" % loc, r.get("clarify") and "DJVN" in r["text"])
         # mac dinh (noi goi cu khong truyen token) -> khong neu
         Mes.quyen = {"DJVN": True}; tt._QUYEN_AM.clear()
-        r = asyncio.run(cn.xu_ly_khai_bao(cn.tach_khai_bao("chuyền của tôi là ASSB ở TMS"), "u-b65-7", None, "vi"))
+        r = chay_khai(cn.xu_ly_khai_bao(cn.tach_khai_bao("chuyền của tôi là ASSB ở TMS"), "u-b65-7", None, "vi"))
         check("G khong truyen token -> khong neu DJVN", "DJVN" not in r["text"])
         # ma co o nha may dang dung -> khong kiem quyen; ma khong o dau ca -> khong kiem quyen
         Mes.goi = []
-        asyncio.run(cn.xu_ly_khai_bao(cn.tach_khai_bao("chuyền của tôi là xyz ở TMS"), "u-b65-7", None, "vi",
-                                      token=TOK))
+        chay_khai(cn.xu_ly_khai_bao(cn.tach_khai_bao("chuyền của tôi là xyz ở TMS"), "u-b65-7", None, "vi"),
+                  token=TOK)
         check("G ma khong o dau -> 0 lan kiem quyen", Mes.goi == [])
     finally:
         cn.doc = goc_doc
@@ -351,7 +362,7 @@ def phan_h():
         Mes.quyen, Mes.goi = q, []
         tt._QUYEN_AM.clear()
         del luu[:]
-        return asyncio.run(cn.xu_ly_khai_bao(cn.tach_khai_bao(cau), "u-b65-7h", None, loc, token=tok))
+        return chay_khai(cn.xu_ly_khai_bao(cn.tach_khai_bao(cau), "u-b65-7h", None, loc), token=tok)
     try:
         for loc, cau in (("vi", "chuyền của tôi là base"), ("en", "my line is base"), ("ko", "chuyền của tôi là base")):
             r = khai(cau, TOK, {"TMS": True, "DJVN": True}, loc)
@@ -453,8 +464,12 @@ def phan_i():
 # ============================================================================ F. grep noi goi
 def phan_f():
     s = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
-    check("F noi goi truyen token nguoi hoi", "token=_mes_user_token)" in s.split("_r_mg = await _kiem_ma_go(", 1)[1][:200])
-    check("F khai bao ca nhan truyen token", "token=_mes_user_token)" in s.split("_cn.xu_ly_khai_bao(", 1)[1][:120])
+    # BAI 54 v5 (doi ky vong, S2 duyet muc 2): _kiem_ma_go / xu_ly_khai_bao BO tham so token — ai hoi = khai bao cua
+    # yeu cau (token_nguoi_hoi), noi goi khong con truyen token (truoc: token=_mes_user_token, hai nguon cho mot su that).
+    check("F noi goi _kiem_ma_go khong truyen token (ai hoi = khai bao)",
+          "token" not in s.split("_r_mg = await _kiem_ma_go(", 1)[1].split(")", 1)[0])
+    check("F khai bao ca nhan khong truyen token (ai hoi = khai bao)",
+          "token" not in s.split("_cn.xu_ly_khai_bao(", 1)[1].split(")", 1)[0])
     c = open(os.path.join(BACKEND, "app", "ca_nhan.py"), encoding="utf-8").read()
     check("F ca_nhan dung chung thuc_the.nha_may_co_quyen (khong nhan doi logic)",
           "nha_may_co_quyen(" in c and "_token_ok" not in c)

@@ -38,7 +38,11 @@ def lich(loi, bao_loi=True, factory="FAC01"):
     async def _f(f, path, params, token=None):
         raise loi
     sv._fetch_all = _f
-    return asyncio.run(sv.lich_hom_nay(factory, "2026-12-31", token="TOK-GIA", bao_loi=bao_loi))
+    try:
+        return asyncio.run(sv.lich_hom_nay(factory, "2026-12-31", token="TOK-GIA", bao_loi=bao_loi))
+    except TokenHong:
+        # BAI 54 v5 (S2 muc 1): TokenHong chi sinh tu khai bao hong -> loi khai bao noi len, khong doi thanh _loi token
+        return "noi"
 
 
 def E(st, d="x"):
@@ -62,13 +66,18 @@ CA = [
     ("500", E(500, "boom"), "quyen"),
     ("detail chua 'feature' roi 'code' tach roi", E(601, "feature code"), "token"),
     ("detail chua 'features'", E(601, "features list"), "token"),
-    ("TokenHong", TokenHong(), "token"),
+    ("TokenHong", TokenHong(), "noi"),
     ("RuntimeError", RuntimeError("featurecode"), "mes"),
     ("KeyError", KeyError("x"), "mes"),
     ("TimeoutError", asyncio.TimeoutError(), "mes"),
 ]
 for ten, loi, ky in CA:
     if loi is None:
+        continue
+    if ky == "noi":  # BAI 54 v5: TokenHong noi len ca hai che do bao_loi
+        for fac in ("FAC01", "DJVN1"):
+            check("1 %s [%s] noi len" % (ten, fac), lich(loi, True, fac) == "noi" and lich(loi, False, fac) == "noi",
+                  (lich(loi, True, fac), lich(loi, False, fac)))
         continue
     for fac in ("FAC01", "DJVN1"):
         r = lich(loi, True, fac)
@@ -77,7 +86,7 @@ for ten, loi, ky in CA:
 # TokenHong mang detail featurecode: TokenHong khong phai MesAuthError? neu la thi cau hinh thang; neu khong -> token/mes nhat quan
 th = TokenHong()
 r = lich(th, True)
-check("1 TokenHong tra nhan dung 1 trong {token,mes}", r in ({"_loi": "token"}, {"_loi": "mes"}), r)
+check("1 TokenHong noi len (BAI 54 v5), khong doi thanh nhan", r == "noi", r)
 # bao_loi mac dinh khong truyen: khong duoc tra dict
 sv = OS.OeeService()
 

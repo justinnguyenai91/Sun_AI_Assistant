@@ -29,7 +29,7 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-from . import data_notes, mes_token
+from . import auth_plan, data_notes, mes_token
 from .errors import MesAuthError, la_ma_cau_hinh
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
@@ -190,7 +190,7 @@ def _auth_fingerprint(headers: Dict[str, str] | None) -> str:
     duoc phuc vu lai cho nguoi khong co quyen -> ro du lieu. Token khac nhau =>
     khoa cache khac nhau.
     """
-    auth = ((headers or {}).get("Authorization") or (headers or {}).get("authorization") or "")
+    auth = auth_plan.doc_header(headers)  # BAI 54 v5: ten header MES chi o auth_plan
     if not auth:
         return "-"
     return hashlib.sha256(auth.encode("utf-8")).hexdigest()[:16]

@@ -131,7 +131,7 @@ class Env:
     async def nap(self, fac):
         return [dict(x, factory="FAC01") for x in DM]
 
-    async def co_quyen(self, token, fac, args=None):
+    async def co_quyen(self, fac, args=None):
         return []
 
     def paths(self):

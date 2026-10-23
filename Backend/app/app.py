@@ -31,6 +31,7 @@ from app.planner.semantic_resolver import SemanticResolver
 from app.planner.decision_engine import DecisionEngine
 from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.adapters import mes_gateway
+from app.adapters import auth_plan as _auth_plan  # BAI 54 v5: LOI_KHAI_BAO + doc khai bao o cua vao
 from app.planner.context_manager import context_manager
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner.metrics_insights import insights_generator
@@ -1102,13 +1103,13 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
     return out
 
 
-async def _nha_may_co_quyen(token, fac_api: str, tool_plan) -> list:
+async def _nha_may_co_quyen(fac_api: str, tool_plan) -> list:
     """Ma API cac nha may KHAC fac_api ma token nguoi hoi co quyen — mot cho duy nhat: thuc_the.nha_may_co_quyen
-    (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app."""
+    (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app. BAI 54 v5: nguoi hoi = khai bao, khong tham so."""
     from app.planner import thuc_the as tt
 
     args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
-    return await tt.nha_may_co_quyen(token, fac_api, args if isinstance(args, dict) else {})
+    return await tt.nha_may_co_quyen(fac_api, args if isinstance(args, dict) else {})
 
 
 def _tgm_rg(dong, locale):
@@ -1117,7 +1118,7 @@ def _tgm_rg(dong, locale):
     return rut_gon_dong(dong, locale)
 
 
-async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale, token=None) -> dict:
+async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
     Ma / ten may nguoi dung go -> KIEM trong danh muc kho tung loai (line, model / vat tu, may, cong doan) cua nha
@@ -1145,7 +1146,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         # Kiem quyen nha may khac chi khi THAT can (ma / may khong co o nha may nay), mot lan moi cau hoi; nha may
         # khong quyen thi khong nap danh muc cua no (luat chu SP 16/10).
         if not _quyen:
-            _quyen.append(await _nha_may_co_quyen(token, fac_api, tool_plan))
+            _quyen.append(await _nha_may_co_quyen(fac_api, tool_plan))
         return _quyen[0]
 
     ma_go: dict = {}
@@ -1547,7 +1548,7 @@ def _gio_hien_tai():
 
 
 async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: Any, bang_cat: bool,
-                              chi_du_bao: bool = False, token: Any = None) -> Optional[dict]:
+                              chi_du_bao: bool = False) -> Optional[dict]:
     """B65-3 (tang 5b): ket qua phep_tinh.tinh cho phep nguoi dung xin tren `rows`, hoac None (khong xin phep nao).
 
     Spec lay tu bo chon (plan["phep_tinh"]); cot khong co trong bang / spec hong -> bo spec (khong doi kind) roi
@@ -1630,7 +1631,7 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
                 doan = _dl["doan"]  # da lay o _nhip_cho_bang trong luot nay
             else:
                 from app.adapters.oee_service import get_oee_service
-                doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token)
+                doan = await get_oee_service().lich_hom_nay(fac, ngay_sx)  # BAI 54 v5: nguoi hoi = khai bao
             if isinstance(doan, dict) and doan.get("doan"):
                 lich = _lc.phut_lam(doan, now)
             elif isinstance(doan, dict):
@@ -1654,6 +1655,8 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
         kiem_so.ghi_nguon(nhan_dinh=kq, van_ban=_pt.khoi_van_ban(kq, lang))
         logger.info("[PhepTinh] %s -> %s", kq.get("loai"), "khong tinh" if kq.get("khong_tinh_duoc") else "co so")
         return kq
+    except _auth_plan.LOI_KHAI_BAO:
+        raise  # BAI 54 v5: chua khai / tron / token hong khong phai "phep tinh loi" -> noi len
     except Exception as e:  # noqa: BLE001 — phep tinh la phan them, loi thi tra loi nhu cu
         logger.warning("[PhepTinh] loi, bo qua: %s", type(e).__name__)
         return None
@@ -1664,7 +1667,7 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
 _LICH_LUOT: "contextvars.ContextVar[Optional[dict]]" = contextvars.ContextVar("sun_lich_luot", default=None)
 
 
-async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
+async def _nhip_cho_bang(rows: Any, nguon: Any) -> Any:
     """B65-3c L2: lich_ca.nhip_ngay cho mốc nhịp của bảng, hoặc None (khong goi lich).
 
     Chi goi lich khi du bon dieu kien: ky mo (cung dieu kien nhan_dinh dung cho nd["ky_mo"]), TMS (DJVN chua co lich
@@ -1695,7 +1698,7 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         if str(nha_may).upper() not in _pt.NHA_MAY_DU_BAO:
             return None
         from app.adapters.oee_service import get_oee_service
-        doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, token=token, bao_loi=True)
+        doan = await get_oee_service().lich_hom_nay(fac, ngay_sx, bao_loi=True)  # BAI 54 v5: nguoi hoi = khai bao
         if isinstance(doan, dict) and doan.get("_loi"):
             # B75: dau hieu loi chi di tiep vao nhip; du bao cuoi ca coi nhu KHONG co lich (None), khong de dict _loi lot vao
             _LICH_LUOT.set({"khoa": (fac, ngay_sx.isoformat()), "doan": None})
@@ -1704,6 +1707,8 @@ async def _nhip_cho_bang(rows: Any, nguon: Any, token: Any = None) -> Any:
         if isinstance(doan, dict) and doan.get("doan"):
             return _lc.nhip_ngay(doan, now) or None
         return None
+    except _auth_plan.LOI_KHAI_BAO:
+        raise  # BAI 54 v5: loi khai bao khong phai "bo nhip" -> noi len
     except Exception as e:  # noqa: BLE001 — moc nhip la phan them, loi thi bo nhip, bang van tra loi
         logger.warning("[Moc] nhip bo qua: %s", type(e).__name__)
         return None
@@ -2742,11 +2747,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # ten goi mo ho goi _persist_exchange luu lan nua -> 2 dong messages cung request_id (tin 7376/7377).
         # Khai bao truoc nhanh TokenHong de nhanh tra som cung dung chung co nay.
         _da_luu_cau = {"v": False}
-        from app.adapters.mes_token import pick_user_token as _pick_user_token
         from app.adapters import mes_token as _mt_scrub
-        try:
-            _mes_user_token = _pick_user_token(context)
-        except _mt_scrub.TokenHong:
+        # BAI 54 v5: token nguoi hoi = KHAI BAO cua cua vao (_analyze_chinh khai nguoi_hoi(context) cua chinh yeu cau
+        # nay), khong tu chon lai tu context: hai duong chon token cho mot luot la hai su that. token_va_hong khong nem
+        # TokenHong (nhanh tra som no_permission ben duoi); chua khai / tron van nem.
+        _mes_user_token, _hong_nh = _auth_plan.token_va_hong()
+        if _hong_nh:
             # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
             # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
             logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
@@ -2844,7 +2850,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _fc_kb = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
                 except Exception:
                     _fc_kb = None
-            _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale, token=_mes_user_token)
+            _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
             logger.info("[CaNhan] %s %s", _kb.get("hanh_dong"), _kb.get("loai"))
             kiem_so.ghi_nguon(van_ban=_kq.get("text"))  # B65-2: cau co dinh, ma / so doc tu ho so
             await _persist_exchange(_kq["text"])
@@ -3579,8 +3585,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # cau hoi ve bang (khong co ghi_chu): duong du phong cua truy vet / tra kho tra loi cau KHAC bang cu.
             _kq_pt = None
             if last_rows and not qa_answer and not ghi_chu:
-                _kq_pt = await _phep_tinh_cho_bang(tool_plan, user_input, last_rows, _src, locale, _bang_cat,
-                                                   token=_mes_user_token)
+                _kq_pt = await _phep_tinh_cho_bang(tool_plan, user_input, last_rows, _src, locale, _bang_cat)
             if last_rows and not qa_answer:
                 from app.ai.synthesis import answer_about_result
                 # Chi truyen phep_tinh khi co: giu chu ky cu cho moi ben goi / ban thay the khac
@@ -3906,8 +3911,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
             _fc_mg = _first_factory_code(user_input) or _mc_mg.get("factoryCode") or _mc_mg.get("factory")
-            _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale,
-                                      token=_mes_user_token)
+            _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale)
+        except _auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong khong phai "kiem ma hong" -> noi len
         except Exception as _e:  # noqa: BLE001 — kiem ma hong khong lam vo cau hoi
             logger.warning("[MaGo] khong kiem duoc ma go: %s", type(_e).__name__)
             _r_mg = {}
@@ -4377,7 +4383,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _fs_nd = _fs_nd if isinstance(_fs_nd, dict) else {}
                 _nguon_nd = {"factory": _fs_nd.get("factoryCode"), "from": _fs_nd.get("from"),
                              "to": _fs_nd.get("to"), "entity": entity}
-                _nhip_nd = await _nhip_cho_bang(result, _nguon_nd, token=_mes_user_token)
+                _nhip_nd = await _nhip_cho_bang(result, _nguon_nd)
                 _nd = _nd_mod.nhan_dinh(result, entity, ky=(_fs_nd.get("from"), _fs_nd.get("to")),
                                         nguon=_nguon_nd, nhip_line=_nhip_nd,
                                         lich_su=await _lich_su_cho_bang(result, _nguon_nd, _fs_nd))
@@ -4385,6 +4391,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-2: so ma tinh san (Σ/Σ, xep hang, trang thai) LLM duoc phep noi lai. Rows cua `result` khong ghi
                 # o day: analyze() tu lay planner_result.data (cung bang) -> khong tinh tap so hai lan.
                 kiem_so.ghi_nguon(nhan_dinh=[_nd, insights])
+            except _auth_plan.LOI_KHAI_BAO:
+                raise  # BAI 54 v5: loi khai bao o lich ca cua nhip khong phai "insights loi" -> noi len
             except Exception as e:
                 logger.warning(f"Failed to generate insights: {_safe_err(e, request, authorization, context)}")
         # B65-3 (tang 5b): duong data chi tinh DU BAO cuoi ca khi nguoi dung hoi (spec bo chon hoac tu khoa tren cau
@@ -4398,7 +4406,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _kq_pt = await _phep_tinh_cho_bang(
                 tool_plan, _cau_pt, result,
                 {"factory": _fs_pt.get("factoryCode"), "from": _fs_pt.get("from"), "to": _fs_pt.get("to")},
-                locale, bool(locals().get("_cat", True)), chi_du_bao=True, token=_mes_user_token)
+                locale, bool(locals().get("_cat", True)), chi_du_bao=True)
 
         # -----------------------
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
@@ -4721,6 +4729,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _log_scrubbed_exception("ERROR in /analyze", e, request, authorization,
                                 locals().get("context") if isinstance(locals().get("context"), dict) else None,
                                 request_id=rid)
+        if isinstance(e, _auth_plan.LOI_KHAI_BAO):
+            # BAI 54 v5: loi khai bao (chua khai / tron quyen / token hong lot qua cua vao) = loi cua MA: 500 co dinh,
+            # khong phan loai theo chu cua thong diep ben duoi (chu "503" / "timed out" -> doi nham thanh LLM / MES).
+            return JSONResponse(status_code=500, content={"error": "internal_error",
+                                                          "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
+                                                          "request_id": rid})
         # msg chi dung de PHAN LOAI nhanh, khong bao gio vao body: thong diep httpx mang URL day du (host noi bo
         # 172.16.x, duong dan API MES). Client nhan cau chung co dinh + request_id; chi tiet da che o log.
         msg = str(e) or e.__class__.__name__

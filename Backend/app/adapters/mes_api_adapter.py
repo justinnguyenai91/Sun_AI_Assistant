@@ -447,11 +447,9 @@ class ApiDataAdapter:
         # BAI 54 v4: header dung o MOT ham (auth_plan.authorization, nguon = khai bao nguoi hoi; plan khong con la nguon).
         # "Bearer " = nguoi hoi khong token VA khong co token dich vu -> fail fast duoi day.
         headers["Authorization"] = auth_plan.authorization(self.bearer)
-        if headers["Authorization"] == "Bearer ":
-            del headers["Authorization"]
-
         # If no token is available, fail fast so callers don't mistake it for "no data".
-        if "Authorization" not in headers:
+        # BAI 54 v5: so / xoa "Bearer " rong o auth_plan.bo_header_rong (ten header MES chi o auth_plan).
+        if auth_plan.bo_header_rong(headers):
             raise RuntimeError(
                 "mes_missing_access_token: set EXTERNAL_API_TOKEN (service mode) or pass context.mesToken (per-request mode)"
             )
@@ -610,10 +608,7 @@ class ApiDataAdapter:
                     payload.setdefault("featureCode", feature_code)
                     params.setdefault("featureCode", feature_code)
 
-            safe_headers = {
-                k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                for k, v in headers.items()
-            }
+            safe_headers = auth_plan.che_header(headers)
             # B93d: URL / tham so / payload chi qua log_an_toan (bo query, chi ten khoa), header chi ten
             logger.debug("MES %s %s headers=%s payload=%s", method, mes_gateway.log_an_toan(url, params=params),
                          sorted(safe_headers), mes_gateway.log_an_toan(params=payload) if method == "POST" else None)
@@ -640,10 +635,7 @@ class ApiDataAdapter:
 
             logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
-                safe_headers = {
-                    k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                    for k, v in headers.items()
-                }
+                safe_headers = auth_plan.che_header(headers)
                 # B93c: khong ghi nguyen than / URL / gia tri tham so (token co the nam trong query hoac bi lap lai)
                 logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
                                mes_gateway.log_an_toan(url, r.text, params), sorted(safe_headers))
@@ -707,10 +699,7 @@ class ApiDataAdapter:
 
             # NOTE: factoryCode is used only for routing base URL; do not send as a query param.
 
-            safe_headers = {
-                k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                for k, v in headers.items()
-            }
+            safe_headers = auth_plan.che_header(headers)
             logger.debug("MES GET %s headers=%s", mes_gateway.log_an_toan(url, params=params), sorted(safe_headers))
             # BAI 55: qua mes_gateway nhu moi luot MES (truoc day httpx thang: khong gioi han dong thoi, khong cache, khong
             # bo loc bi mat; loi la -> [] = "khong co du lieu"). Thu lai / loi truyen tai do gateway lo, loi nao cung noi ra.
@@ -723,10 +712,7 @@ class ApiDataAdapter:
 
             logger.debug("MES response status=%s %s", r.status_code, mes_gateway.log_an_toan(body=r.text))
             if r.status_code != 200:
-                safe_headers = {
-                    k: ("Bearer ***" if (k.lower() == "authorization" and v) else v)
-                    for k, v in headers.items()
-                }
+                safe_headers = auth_plan.che_header(headers)
                 logger.warning("MES returned non-200: %s | %s | headers=%s", r.status_code,
                                mes_gateway.log_an_toan(url, r.text, params), sorted(safe_headers))
                 _raise_if_auth(r, url)  # B10f: token bi tu choi -> no_permission, khong phai loi 500
@@ -885,6 +871,8 @@ class ApiDataAdapter:
         try:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong (khai bao) khong phai "MES tu choi" -> noi len, khong lui API
         except MesAuthError as e:
             # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
             # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.
@@ -993,6 +981,8 @@ class ApiDataAdapter:
         try:
             res = await get_supply_service()._dw_checked(execution_plan, routing, d_to.strftime("%Y-%m"),
                                                         read, period)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: chua khai / tron / token hong (khai bao) khong phai "MES tu choi" -> noi len, khong lui API
         except MesAuthError as e:
             # B62d2: kiem token cho DUONG KHO ma MES tu choi (401/601/TokenHong/403) -> bo ket qua kho, lui ve API (luat B09d);
             # API se bao dung nhan token_het_han neu token that su hong. Chi them nhan vao log.

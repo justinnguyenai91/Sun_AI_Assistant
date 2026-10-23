@@ -77,7 +77,7 @@ class Kho:
         return Kho.may.get(tt.api_code(fac), [])
 
     @staticmethod
-    async def co_quyen(token, fac_api, tool_plan):
+    async def co_quyen(fac_api, tool_plan):
         return list(Kho.quyen)
 
 
@@ -111,7 +111,7 @@ def plan_cuoi(q, fac="TMS", line=None, chon=None, bo_ten_goi=None):
 
 
 def km(text, fac="DJVN", chon=None, locale="vi"):
-    return asyncio.run(appmod._kiem_ma_go(text, fac, None, chon, locale, token="tok-gia"))
+    return asyncio.run(appmod._kiem_ma_go(text, fac, None, chon, locale))
 
 
 # ============================================================================ A. >= 2 line

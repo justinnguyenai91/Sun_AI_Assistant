@@ -128,7 +128,7 @@ PLANS = [None, {}, {"auth": {"mes_token": USER}}, {"auth": {"mes_token": "ab cd
 
 def kq_token(khai, plan):
     async def _f():
-        return auth_plan.token_nguoi_hoi(plan)
+        return auth_plan.token_nguoi_hoi()
     r, e = chay(_f, khai)
     return ("LOI:" + type(e).__name__) if e else r
 
@@ -230,13 +230,10 @@ for nhom, cuas in (("OEE", cua_oee()), ("WH", cua_wh()), ("SUPPLY", cua_supply()
             check("C %s | dich_vu ma kiem token USER -> TronNguoiHoi, 0 luot" % ten, isinstance(e, TRON) and not CAP,
                   (repr(e), auths()))
         _, e = goi(ten, fn, ("yeu_cau", {"mesToken": "ab cd"}), None if fn != "token_ok" else USER)
-        if ten == "OEE lich_hom_nay":
-            r, e = goi(ten, fn, ("yeu_cau", {"mesToken": "ab cd"}), None)
-            check("C %s | khai hong -> {'_loi': 'token'}, 0 luot MES" % ten, r == {"_loi": "token"} and not CAP,
-                  (r, repr(e), auths()))
-        else:
-            check("C %s | khai hong -> TokenHong, 0 luot MES" % ten, isinstance(e, mes_token.TokenHong) and not CAP,
-                  (repr(e), auths()))
+        # BAI 54 v5 (doi ky vong, S2 duyet muc 1): TokenHong chi sinh tu khai bao -> lich_hom_nay khong con doi no
+        # thanh {'_loi': 'token'} (LOI_KHAI_BAO co TokenHong, dung truoc MesAuthError): moi cua deu noi TokenHong.
+        check("C %s | khai hong -> TokenHong, 0 luot MES" % ten, isinstance(e, mes_token.TokenHong) and not CAP,
+              (repr(e), auths()))
         _, e = goi(ten, fn, ("yeu_cau", {"mesToken": USER}), USER2)
         check("C %s | khai USER, tham so USER2 -> TronNguoiHoi, 0 luot MES" % ten, isinstance(e, TRON) and not CAP,
               (repr(e), auths()))
@@ -270,11 +267,16 @@ for fc in ("TMS", "DJVN", "TMS"):
     _, e = chay(lambda: P._attach_real_oee(resp, plan), ("chua",))
     check("D _attach_real_oee %s chua khai -> ChuaKhai noi len (khong ghi chu 'MES loi'), 0 luot" % fc,
           isinstance(e, CK) and not CAP, (repr(e), auths()))
-for tok2 in (USER2, "khac-" + USER, "Bearer " + USER2):
-    reset()
-    _, e = chay(lambda tok2=tok2: thuc_the.nha_may_co_quyen(tok2, "FAC01"), ("yeu_cau", {"mesToken": USER}))
-    check("D nha_may_co_quyen token khac khai bao -> TronNguoiHoi noi len (khong thanh 'khong quyen'), 0 luot",
-          isinstance(e, TRON) and not CAP, (repr(e), auths()))
+# BAI 54 v5 (doi ky vong, S2 duyet muc 2): nha_may_co_quyen BO tham so token (ai hoi = khai bao) -> khong con kenh
+# nao de dua token khac vao (ca "token khac khai bao -> Tron" het duong di). Ghim: khong tham so token + kiem bang
+# dung token da khai.
+import inspect as _insp  # noqa: E402
+check("D nha_may_co_quyen khong con tham so token (khong the tron token khac khai bao)",
+      "token" not in _insp.signature(thuc_the.nha_may_co_quyen).parameters)
+reset()
+_, e = chay(lambda: thuc_the.nha_may_co_quyen("FAC01"), ("yeu_cau", {"mesToken": USER}))
+check("D nha_may_co_quyen khai USER -> moi luot kiem bang USER", e is None and CAP and auths() == [B_USER] * len(CAP),
+      (repr(e), auths()))
 
 # ================================================================ E. ratchet AST
 APPD = os.path.join(CAY, "app")

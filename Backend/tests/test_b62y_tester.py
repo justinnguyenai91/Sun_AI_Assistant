@@ -614,13 +614,14 @@ def con_main():
 # ================================================================ phan chinh
 AD = "app/adapters/"
 DOT_BIEN = [
+    # BAI 54 v5: token_tu_plan da xoa -> dot bien "nuot hong" viet bang auth_plan.token_va_hong()[0] (cung hanh vi)
     # (ten, file, [(cu, moi)]) — moi chuoi cu phai xuat hien DUNG 1 lan
     # BAI 54 v4: token_nguoi_hoi(plan) / token_va_hong(plan) / _REQ_TOKEN da bo (khai bao la nguon duy nhat, header
     # MES o MOT ham auth_plan.authorization) -> neo doi sang code moi; y nghia moi dot bien giu nguyen.
     ("hoi_sau dung luat rieng (token hong -> khong_token)", AD + "hoi_sau_service.py",
-     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_tu_plan()")]),
+     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_va_hong()[0]")]),
     ("truy_vet dung luat rieng (token hong -> khong_token)", AD + "truy_vet_service.py",
-     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_tu_plan()")]),
+     [("token = auth_plan.token_nguoi_hoi()", "token = auth_plan.token_va_hong()[0]")]),
     ("dem_serial tu lam sach (clean(mes_token) or clean(token), kieu cu)", AD + "dem_serial_service.py",
      [("token = auth_plan.token_nguoi_hoi()",
        "token = mes_token.clean((plan.get(\"auth\") or {}).get(\"mes_token\")) or "
@@ -628,7 +629,7 @@ DOT_BIEN = [
     ("wh tu dung header (bo khai bao, luat rieng)", AD + "wh_service.py",
      [("auth_plan.authorization(self._token, token)", "mes_token.bearer(token, self._token)")]),
     ("supply bo TokenHong (xuong token dich vu)", AD + "supply_service.py",
-     [("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_tu_plan(), self._token)")]),
+     [("auth_plan.authorization(self._token, token)", "mes_token.bearer(auth_plan.token_va_hong()[0], self._token)")]),
     ("mep: _EDGE ve ban cu (khong cat NEL / U+2028 / U+3000)", AD + "mes_token.py",
      [("_EDGE = \"\".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + \"\\u200b\\u200c\\u200d\\u2060\\ufeff\"",
        "_EDGE = \" \\t\\r\\n\\v\\f\\u00a0\\u200b\\u200c\\u200d\\u2060\\ufeff\"")]),

@@ -46,6 +46,16 @@ class _Moc(BaseException):
         self.token = token
 
 
+def _ai_hoi_v5():
+    """BAI 54 v5: dem_serial.giai_may bo tham so token (ai hoi = khai bao) -> gia ghi token nguoi hoi DA KHAI thay cho
+    tham so. Cay cu (con tham so) van ghi tham so; chua khai / hong / cay chua co auth_plan -> None."""
+    try:
+        from app.adapters import auth_plan as _a
+        return _a.token_nguoi_hoi()
+    except Exception:  # noqa: BLE001 — ca chi can biet token nao giai_may se dung, khong phai loai loi
+        return None
+
+
 def main(dang):
     from app.adapters import (auth_plan, dem_serial_service, dw_reader, hoi_sau_service, mes_token, oee_service,
                               supply_service, tra_kho_service, truy_vet_service, views_service, wh_service)
@@ -173,7 +183,7 @@ def main(dang):
         dem_serial_service.doc_khung_gio = lambda text, args=None: (hq, "08:00", "09:00")
 
         async def _gm(text, fac, token=None):
-            raise _Moc(token)
+            raise _Moc(token if token is not None else _ai_hoi_v5())
         dem_serial_service.giai_may = _gm
         p = dict(plan, filters={"factoryCode": "TMS"}, args={}, text="đếm serial máy M1", locale="vi")
         return chay_cua(lambda: dem_serial_service.chay(p), p)
