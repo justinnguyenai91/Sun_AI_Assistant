@@ -4999,15 +4999,15 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         _ctx_nh = _body_nh.get("context") if isinstance(_body_nh, dict) else None
     except Exception:  # noqa: BLE001 — body hong: _analyze_impl tu tra loi nhu cu
         _ctx_nh = None
+    # BAI 54 v3: CUNG helper vao/ra voi Planner.execute (auth_plan.nguoi_hoi); body hong -> _ctx_nh None -> khai
+    # "khong token" (yeu cau van di qua cua vao, khong phai chua khai).
     from app.adapters import auth_plan as _auth_plan_nh
-    _tok_nh = _auth_plan_nh.gan_nguoi_hoi(_ctx_nh)
     try:
-        raw = await _analyze_impl(request, authorization)
+        with _auth_plan_nh.nguoi_hoi(_ctx_nh):
+            raw = await _analyze_impl(request, authorization)
     except HTTPException as he:
         meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
         raise
-    finally:
-        _auth_plan_nh.ha_nguoi_hoi(_tok_nh)
 
     if isinstance(raw, JSONResponse):
         status = raw.status_code

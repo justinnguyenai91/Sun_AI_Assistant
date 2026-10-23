@@ -4,6 +4,7 @@ import re
 import os
 import math
 import contextvars
+import contextlib
 import copy
 from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Tuple
@@ -549,8 +550,18 @@ class Planner:
     async def execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
         """
         Main orchestration entrypoint.
-        """
 
+        BAI 54 v3: cua vao thu hai (ngoai app._analyze_chinh) -> khai nguoi hoi tu request["context"] qua CUNG helper
+        auth_plan.nguoi_hoi (long trong /analyze: idempotent, cua ngoai thang). Request khong co context dict = KHONG
+        khai -> luot MES nem ChuaKhaiNguoiHoi, khong lui im lang ve token dich vu.
+        """
+        from ..adapters import auth_plan
+
+        ctx = request.get("context") if isinstance(request, dict) else None
+        with auth_plan.nguoi_hoi(ctx) if isinstance(ctx, dict) else contextlib.nullcontext():
+            return await self._execute_khai(request)
+
+    async def _execute_khai(self, request: Dict[str, Any]) -> Dict[str, Any]:
         logger.info("Planner.start", extra={"request": self._redact_for_log(request)})
 
         # Multi-factory execution: run the same request per factory and merge.
@@ -1125,13 +1136,21 @@ class Planner:
         if isinstance(tp, dict) and tp.get("entity"):
             from . import tool_selector
 
+            from ..adapters.mes_token import pick_user_token
+
+            auth = {}
             ctx = request.get("context") or {}
             if not isinstance(ctx, dict):
                 ctx = {}  # Planner co the bi goi thang (khong qua app.py) voi context hong
-            # BAI 54: token nguoi hoi KHONG chep vao plan o day; moi luot MES lay no tu auth_plan.token_nguoi_hoi
-            # (ngu canh gan tu context cua yeu cau tai cua vao app._analyze_chinh).
+            # B10f: frontend MES gui `mesToken` (camelCase). Truoc day duong schema chi doc `mes_token`/`token`
+            # -> auth rong: supply_service roi ve token dich vu va _stock_from_dw khong bao gio doc kho.
+            # Chon token qua cung mot ham voi semantic_resolver va app.py de moi duong mang token nhu nhau.
+            # BAI 54 v3: giu (vong 2b bo -> test_b10f_pha do); cung nguon pick_user_token(context) voi ngu canh nguoi hoi.
+            tok = pick_user_token(ctx)
+            if tok:
+                auth["mes_token"] = tok
             plan = tool_selector.to_semantic_plan(tp, str(request.get("original_input")
-                                                          or request.get("user_input") or ""), None)
+                                                          or request.get("user_input") or ""), auth or None)
             # Nha may co the den tu context cua trang MES chu khong tu cau hoi.
             if not (plan["params"].get("factoryCode")):
                 fc = ctx.get("factoryCode") or ctx.get("factory")
