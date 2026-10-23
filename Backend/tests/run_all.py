@@ -1436,6 +1436,9 @@ UNIT = [
     # MHM-P1 vong 5 coder: yaml_chat dem trung tren value GOC (merge key hop le), mot lop loi YamlChatLoi, ten_chuan gop khoang trang/ZW
     ("MHM-P1 v5 — merge key không bị báo trùng, mọi lỗi YAML là YamlChatLoi→MoHinhMienLoi (tên tệp+dòng), ten_chuan khoảng trắng/ZWSP, đột biến, đầu-cuối /analyze",
      ["tests/test_mhm_p1_v5.py"], ""),
+    # MHM-P1 vong 5 tester: merge/nguon merge/hai << /file khong UTF-8, ten_chuan bo MOI ky tu vo hinh (loai Cf), dot bien, dau-cuoi
+    ("MHM-P1 v5 tester — nguồn merge trùng khoá, hai <<, BOM/không UTF-8, ten_chuan bỏ mọi ký tự vô hình (Cf), đột biến, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v5_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

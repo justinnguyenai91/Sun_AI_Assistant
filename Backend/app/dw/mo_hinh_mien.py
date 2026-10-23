@@ -108,12 +108,23 @@ def _loai_a(a):
     return loai, canh
 
 
-_BO_VO_HINH = dict.fromkeys((0x200B, 0x200C, 0x200D, 0xFEFF))   # ZWSP, ZWNJ, ZWJ, BOM/ZWNBSP: NFKC khong bo (loai Cf)
+class _BoVoHinh:
+    """Bang str.translate bo ky tu vo hinh theo LUAT Unicode, khong theo danh sach diem ma: moi ky tu loai Cf (dinh dang:
+    ZWSP/ZWJ, BOM, soft hyphen, LRM/RLM, word joiner, dieu khien chieu...) + U+034F (CGJ, loai Mn nhung vo hinh). NFKC khong
+    bo cac ky tu nay. LookupError = giu nguyen ky tu."""
+
+    def __getitem__(self, cp):
+        if cp == 0x034F or unicodedata.category(chr(cp)) == "Cf":
+            return None
+        raise LookupError(cp)
+
+
+_BO_VO_HINH = _BoVoHinh()
 
 
 def ten_chuan(x):
     """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu tuong thich: full-width, NBSP, U+3000...) + bo ky tu rong 0
-    (U+200B..U+200D, U+FEFF) + gop moi doan khoang trang (Unicode) thanh MOT dau cach va cat hai dau + casefold (khong phan
+    (moi ky tu Unicode loai Cf + U+034F, xem _BoVoHinh) + gop moi doan khoang trang (Unicode) thanh MOT dau cach va cat hai dau + casefold (khong phan
     biet hoa thuong, ss/ß...). Ten chi khac nhau o khoang trang / ky tu vo hinh la MOT ten. MOT ham cho moi phep so sanh ten
     trong B. (Khong dung ra_soat.chuan_hoa vi no con bo dau cau -> se gop nham hai ten khac nhau.)"""
     return " ".join(unicodedata.normalize("NFKC", x).translate(_BO_VO_HINH).split()).casefold()
