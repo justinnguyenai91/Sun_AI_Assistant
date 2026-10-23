@@ -3381,7 +3381,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     return JSONResponse(
                         status_code=502,
                         content={
-                            "error": "mes_missing_access_token",
+                            "error": errors.MES_MISSING_ACCESS_TOKEN,
                             "detail": "MES returned UNAUTHORIZED previously. Set EXTERNAL_API_TOKEN in Backend/.env.docker (service mode) or pass context.mesToken (per-request mode).",
                             "request_id": getattr(request.state, "request_id", None),
                         },
@@ -3456,8 +3456,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     # no_permission = QUYEN cua user; mes_unauthorized = token tich hop hong.
-                    "error": "mes_unauthorized" if _cfg_err else (
-                        "no_permission" if _mes_user_token else "mes_unauthorized"),
+                    "error": errors.MES_UNAUTHORIZED if _cfg_err else (
+                        "no_permission" if _mes_user_token else errors.MES_UNAUTHORIZED),
                     **({"error_ly_do": _ly} if _ly else {})}
 
         async def _tra_loi_mes_http(e):
@@ -4281,11 +4281,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except MesChuaCoApi:
             # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
             from app.response_blocks import cau_theo_ma
-            msg = cau_theo_ma("mes_chua_co_api", locale)
+            msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": "mes_chua_co_api"}
+                    "error": errors.MES_CHUA_CO_API}
         except httpx.HTTPStatusError as e:
             # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
             return await _tra_loi_mes_http(e)

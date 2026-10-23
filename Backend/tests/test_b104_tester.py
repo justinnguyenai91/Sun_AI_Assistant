@@ -207,9 +207,16 @@ bao("T1.0 app.py tra mes_http_error + mes_status khi co ma",
 bao("T1.0 app.py tra mes_du_lieu_hong (B93c) cung cau lenh", "errors.MES_DU_LIEU_HONG if _hong else" in APP_SRC
     and _ERR.MES_DU_LIEU_HONG in _MA_APP)
 bao("T1.0 app.py tra mes_unreachable", _ERR.MES_UNREACHABLE in _MA_APP)
-bao("T1.0 app.py khong con dang error khac chua mes_",
-    _MA_APP <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | {"mes_unauthorized",
-                "mes_missing_access_token"})
+# Gop BAI55 vao sun/job 23/10: BAI55 them `mes_chua_co_api` (Sun chua co API — KHONG phai loi moi truong, eval phai
+# cham) bang chuoi tho; danh sach "khong phai loi moi truong" truoc day viet tay o day -> nay khai MOT cho errors.py.
+bao("T1.0 app.py khong con dang error khac chua mes_ (moi ma nam trong mot trong hai tap cua errors.py)",
+    _MA_APP <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG))
+bao("T1.0 hai tap ma mes_* cua errors.py khong giao nhau",
+    not (set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) & set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG)))
+bao("T1.0 app.py tra moi ma 'khong phai loi moi truong' (khong khai thua)",
+    set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG) <= _MA_APP)
+bao("T1.0 mes_chua_co_api (BAI55) KHONG bi bo cham loai nhu loi moi truong",
+    _ERR.MES_CHUA_CO_API not in _ERR.MA_MES_KHONG_TRA_DU_LIEU)
 bao("T1.0 moi ma 'MES khong tra duoc du lieu' app.py tra deu nam trong MES_LOI cua bo cham (khong hut ma nao)",
     set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) <= _MA_APP and _ERR.MA_MES_KHONG_TRA_DU_LIEU
     == {_ERR.MES_HTTP_ERROR, _ERR.MES_UNREACHABLE, _ERR.MES_DU_LIEU_HONG})
