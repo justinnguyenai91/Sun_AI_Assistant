@@ -166,25 +166,17 @@ hq:
   ten_en: [company-wide]
   ten_ko: [전사]
 
-# Cau truc dung KG ma A CHUA giu (A khong ghi cot): cot ma nha may cua CHA trong bang CON, ten LOAI trong KG khi khac
-# ten bang, cot co final_yn, loai tram.
+# Cau truc dung KG: goc cay to chuc, ten LOAI trong KG khi khac ten bang, co la cuoi, loai tram. Cot fk, cot ma nha may
+# cua cha trong bang con va PK KHONG khai o day — lay tu A (MHM-P2a).
 kg:
   ten_loai_kg: {equipment_id: equipment}   # con lai: ten loai KG = ten bang
-  # Cay to chuc KG: cac canh SUY RA tu vai_tro_canh.chua duoi `goc` (khong khai lai). Chi khai cot ma nha may cua CHA (A khong giu;
-  # ten khong theo mot quy tac nen khong suy duoc).
+  # Cay to chuc KG: cac canh SUY RA tu vai_tro_canh.chua duoi `goc` (khong khai lai). Moi COT cua canh (fk, ma nha may cua
+  # cha, PK cua cha / con) KHONG khai o day — lay tu A (canh.cot / canh.cot_nha_may / loai_cap.khoa, MHM-P2a); khai lai
+  # `cot_nha_may_cha` thi loader bao loi (khoa la).
   to_chuc:
     goc: factory
-    cot_nha_may_cha:
-      factory: factory_i_factory_code
-      plant: plant_i_factory_code
-      team: team_i_factory_code
-      group: group_i_factory_code
-      part: part_i_factory_code
-      line: line_i_factory_code
-      process: pr_i_factory_code
-      work_station: workstation_i_factory_code
-  # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql). Tram final = thuoc process
-  # co co nay VA khong co may (luat L1).
+  # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql); loader kiem cot co trong A
+  # (loai_cap.t_md_process.cot) o moi nha may. Tram final = thuoc process co co nay VA khong co may (luat L1).
   la_cuoi:
     process: {cot: final_yn, gia_tri: "Y"}
     work_station: {tu_cap_cha: process, va_khong_co: [equipment_id]}

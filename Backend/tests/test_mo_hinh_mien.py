@@ -9,6 +9,10 @@ Tai lieu: docs/mo-hinh-mien-20261022.md muc 2, 4, 5.2, 7.
   3. B day du: ten loai 3 ngon ngu, vai tro canh, chi so, luat L1..L5.
   4. Dot bien (ban sao trong tempfile.mkdtemp): B tham chieu loai khong co trong A; bo mot loai khoi A; canh khong co trong A;
      doi cot nha may -> KG_TREE khac cu; mat mot ngon ngu; HQ lech lr.LIVE; bo mot canh cay -> khac cu. Moi cai PHAI do.
+  5. MHM-P2a: A (sinh tu backup) GIU cot ma nha may cua cha cho moi canh cay va cot final_yn cua process, o ca TMS lan
+     DJVN; B khong khai tay cac cot do. Dot bien: doi ten cot cha trong A -> KG_TREE khac cu; bo final_yn khoi A; B
+     tham chieu cot la; DJVN lech TMS; B khai lai cot_nha_may_cha; A ban cu (khong giu cot) -> nap loi.
+     (MHM-P2a-v3: ap len cau truc P1 cuoi — B khai `kg.to_chuc.goc`, canh suy tu 'chua'; cot cua canh tu A.)
 """
 import copy
 import json
@@ -104,6 +108,21 @@ check("chi so: 9 dong", len(b["chi_so"]) == 9)
 # DOI VI TAI LIEU: muc 2.4 ban duyet 22/10 co luat 6 (phan tu moi trong ngay).
 check("luat: L1..L6", [x["ma"] for x in b["luat"]] == ["L1", "L2", "L3", "L4", "L5", "L6"])
 
+# ---- 5. MHM-P2a: A giu cot, B chi tham chieu ------------------------------------------------------------------
+A = mhm.nap_a()
+B_THO = yaml.safe_load(open(mhm.DUONG_B, encoding="utf-8"))
+for x in KG_TREE_CU:
+    con, cha = x[1], x[6]
+    for nm in ("TMS", "DJVN"):
+        e = [c for c in A["nha_may"][nm]["canh"] if (c["con"], c["cha"]) == (con, cha)]
+        check("A %s giu cot nha may cua cha %s -> %s = %s (ban viet tay cu)" % (nm, cha, con, x[4]),
+              len(e) == 1 and e[0].get("cot_nha_may") == [x[4]] and e[0].get("cot") == [x[3]], e)
+for nm in ("TMS", "DJVN"):
+    check("A %s giu cot cua t_md_process, co final_yn" % nm,
+          "final_yn" in (A["nha_may"][nm]["loai_cap"]["t_md_process"].get("cot") or []))
+check("B khong khai tay cot_nha_may_cha (lay tu A)",
+      "cot_nha_may_cha" not in B_THO["kg"]["to_chuc"] and "cot_nha_may_cha" not in json.dumps(B_THO))
+
 # ---- 4. dot bien -----------------------------------------------------------------------------------------------
 tmp = tempfile.mkdtemp()
 try:
@@ -158,18 +177,57 @@ try:
                                         if not (e["cha"] == "t_md_plant" and e["con"] == "t_md_team")]
     do_loi("A DJVN mat canh plant->team", sua_a=a_chi_mot_nha_may_mat_canh, mong="DJVN")
 
-    # doi cot nha may -> nap duoc nhung KG_TREE phai KHAC cu (test so sanh cu bat)
-    def b_doi_cot(d):
-        d["kg"]["to_chuc"]["cot_nha_may_cha"]["process"] = "process_i_factory_code"
-    jb, ja = ban_sao("doi cot", sua_b=b_doi_cot)
-    t = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
-    check("dot bien doi cot_nha_may_cha: KG_TREE khac cu", t != KG_TREE_CU and any(so_voi_cu(t)))
+    def canh_a(d, nm, con, cha):
+        return [e for e in d["nha_may"][nm]["canh"] if (e["con"], e["cha"]) == (con, cha)][0]
 
-    # bo mot canh cay -> vong 3: nap_b tu choi (cay_to_chuc phai du moi canh 'chua'); truoc day nap duoc va KG_TREE thieu canh
-    # (doi ky vong vi tai lieu/yeu cau vong 3 doi: bo canh la loi nap, khong con la "thieu canh cu" am tham)
-    def b_bo_canh(d):
-        del d["kg"]["to_chuc"]["cot_nha_may_cha"]["plant"]
-    jb, ja = ban_sao("bo canh", sua_b=b_bo_canh)
+    # doi cot nha may (MHM-P2a: o A, nhu MES doi ten cot) -> nap duoc nhung KG_TREE phai KHAC cu (test so sanh cu bat)
+    def a_doi_cot(d):
+        for nm in d["nha_may"]:
+            canh_a(d, nm, "t_md_work_station", "t_md_process")["cot_nha_may"] = ["process_i_factory_code"]
+            # MES doi ten cot thi bang con cung mang ten moi (MHM-P2a vong 2: cot canh phai nam trong cot cua A)
+            cot = d["nha_may"][nm]["loai_cap"]["t_md_work_station"]["cot"]
+            cot[cot.index("pr_i_factory_code")] = "process_i_factory_code"
+    jb, ja = ban_sao("doi cot", sua_a=a_doi_cot)
+    t = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
+    check("dot bien doi ten cot nha may cua cha trong A: KG_TREE khac cu", t != KG_TREE_CU and any(so_voi_cu(t)))
+    check("dot bien doi ten cot nha may cua cha trong A: KG_TREE mang ten moi",
+          any(x[4] == "process_i_factory_code" for x in t))
+
+    def a_bo_final_yn(d):
+        d["nha_may"]["TMS"]["loai_cap"]["t_md_process"]["cot"].remove("final_yn")
+    do_loi("bo final_yn khoi t_md_process cua A (TMS)", sua_a=a_bo_final_yn, mong="'final_yn' khong co trong A (TMS)")
+
+    def b_cot_la(d):
+        d["kg"]["la_cuoi"]["process"]["cot"] = "cot_la_xyz"
+    do_loi("B la_cuoi tham chieu cot la", sua_b=b_cot_la, mong="cot_la_xyz")
+
+    def a_djvn_lech(d):
+        canh_a(d, "DJVN", "t_md_line", "t_md_part")["cot_nha_may"] = ["part_factory_code"]
+    do_loi("A DJVN lech TMS cot nha may cua cha", sua_a=a_djvn_lech, mong="DJVN ['part_factory_code']")
+
+    def a_nhieu_cot(d):
+        for nm in d["nha_may"]:
+            canh_a(d, nm, "t_md_line", "t_md_part")["cot_nha_may"].append("x_factory_code")
+    do_loi("A canh co hai cot nha may", sua_a=a_nhieu_cot, mong="khong duy nhat")
+
+    # MHM-P2a-v3: cau truc P1 cuoi (kg.to_chuc) — khai lai cot nha may cua cha o B, du dung gia tri A, van loi (hai nguon)
+    def b_khai_lai(d):
+        d["kg"]["to_chuc"]["cot_nha_may_cha"] = {"process": "pr_i_factory_code"}
+    do_loi("B khai lai cot_nha_may_cha (hai nguon)", sua_b=b_khai_lai, mong="cot_nha_may_cha")
+
+    def a_ban_cu(d):
+        for nm in d["nha_may"].values():
+            for e in nm["canh"]:
+                e.pop("cot_nha_may", None)
+            for v in nm["loai_cap"].values():
+                v.pop("cot", None)
+    do_loi("A ban cu (truoc P2a, khong giu cot)", sua_a=a_ban_cu, mong="khong giu")
+
+    # bo cot nha may cua cha o mot canh cay (A) -> nap_b tu choi va chi dung canh (truoc P2a: bo cot o B)
+    def a_bo_canh(d):
+        for nm in d["nha_may"]:
+            canh_a(d, nm, "t_md_team", "t_md_plant")["cot_nha_may"] = []
+    jb, ja = ban_sao("bo canh", sua_a=a_bo_canh)
     try:
         mhm.nap_b(jb, ja)
         e_bo = None
@@ -227,7 +285,7 @@ try:
             s |= set(v["cap_thap_nhat"]) | set(v["cap_loc_api"])
         for lu in d["luat"]:
             s |= set(lu.get("cap") or [])
-        s |= {d["kg"]["to_chuc"]["goc"]} | set(d["kg"]["to_chuc"]["cot_nha_may_cha"])
+        s |= {d["kg"]["to_chuc"]["goc"]}
         s |= set(d["kg"]["ten_loai_kg"])
         for k, v in d["kg"]["la_cuoi"].items():
             s |= {k, v.get("tu_cap_cha")} | set(v.get("va_khong_co") or [])
@@ -349,9 +407,8 @@ try:
     phai_loi("L3 cap = [loai khong co trong A] khi cap khac rong", lambda d: d["luat"][2].update(cap=["ten_la_zz"]), mong="ten_la_zz")
 
     # 6.4 NEN: lo kiem tester vong 2
-    phai_loi("kg.to_chuc bo cot cua process (cha cua canh process->work_station)",
-             lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("process"), mong="process")
-    phai_loi("kg.to_chuc.cot_nha_may_cha rong", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}), mong="cot_nha_may_cha")
+    # MHM-P2a-v3: cot nha may cua cha o A -> lo kiem cu (B bo / rong cot) doi thanh: B khai bat ky dang nao -> loi
+    phai_loi("kg.to_chuc khai cot_nha_may_cha rong", lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={}), mong="cot_nha_may_cha")
     phai_loi("equipment_id co hai cha 'chua'",
              lambda d: (d["vai_tro_canh"]["phan_loai"].remove({"cha": "equipment_code", "con": "equipment_id"}),
                         d["vai_tro_canh"]["chua"].append({"cha": "equipment_code", "con": "equipment_id"})), mong="equipment_id")
@@ -422,14 +479,12 @@ try:
     phai_loi("ten_en 'Straße' trung 'STRASSE' (casefold)",
              lambda d: (d["ten_loai"]["plant"].update(ten_en=["Straße"]), d["ten_loai"]["team"].update(ten_en=["STRASSE"])), mong="ten_en")
 
-    # 7.3 cay to chuc SUY RA tu canh chua: B chi khai goc + cot nha may cua cha; thu tu KG_TREE khong phu thuoc thu tu khai
+    # 7.3 cay to chuc SUY RA tu canh chua: B chi khai goc (cot tu A, MHM-P2a); thu tu KG_TREE khong phu thuoc thu tu khai
     check("B that: kg.to_chuc co goc factory", b_that["kg"].get("to_chuc", {}).get("goc") == "factory" and "cay_to_chuc" not in b_that["kg"])
     phai_loi("kg.cay_to_chuc (khai tay lap canh chua) bi cam", lambda d: d["kg"].update(cay_to_chuc=[]), mong="cay_to_chuc")
     t_cu = KG_TREE_CU
     for ten, sua in [("dao thu tu vai_tro_canh.chua", lambda d: d["vai_tro_canh"]["chua"].reverse()),
-                     ("xao thu tu: cay Ca len dau", lambda d: d["vai_tro_canh"]["chua"].sort(key=lambda e: e["cha"])),
-                     ("dao thu tu khoa cot_nha_may_cha", lambda d: d["kg"]["to_chuc"].update(
-                         cot_nha_may_cha=dict(reversed(list(d["kg"]["to_chuc"]["cot_nha_may_cha"].items())))))]:
+                     ("xao thu tu: cay Ca len dau", lambda d: d["vai_tro_canh"]["chua"].sort(key=lambda e: e["cha"]))]:
         jb, ja = ban_sao("v4", sua_b=sua)
         try:
             tt = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
@@ -438,9 +493,8 @@ try:
             check("vong4 %s: nap duoc" % ten, False, repr(e)[:200])
     phai_loi("to_chuc.goc khong phai goc cay chua (plant)", lambda d: d["kg"]["to_chuc"].update(goc="plant"), mong="goc")
     phai_loi("to_chuc.goc la loai la", lambda d: d["kg"]["to_chuc"].update(goc="zzz_la"), mong="zzz_la")
-    phai_loi("to_chuc thieu cot cua cha work_station", lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].pop("work_station"), mong="work_station")
-    phai_loi("to_chuc cot cua loai khong la cha (equipment_id)",
-             lambda d: d["kg"]["to_chuc"]["cot_nha_may_cha"].update(equipment_id="x"), mong="equipment_id")
+    phai_loi("to_chuc khai cot cua loai khong la cha (equipment_id)",
+             lambda d: d["kg"]["to_chuc"].update(cot_nha_may_cha={"equipment_id": "x"}), mong="cot_nha_may_cha")
 
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

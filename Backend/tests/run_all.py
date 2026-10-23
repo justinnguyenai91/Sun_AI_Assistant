@@ -1445,6 +1445,26 @@ UNIT = [
     # MHM-P1 vong 5c tester: ten_chuan luy dang tren 6000 chuoi ngau nhien, casefold-khong-dong, Cf moi vi tri, dot bien thu tu
     ("MHM-P1 v5c tester — ten_chuan lũy đẳng (chuỗi ngẫu nhiên, casefold không đóng NFKC), Cf mọi vị trí, nap_b báo trùng, đột biến",
      ["tests/test_mhm_p1_v5c_tester.py"], ""),
+    # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
+    # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay)
+    ("MHM-P2a — câu chat hỏi sâu qua /analyze → hoi_sau → SQL KG giống hệt trước P2a; SQL cạnh cây KG giống hệt",
+     ["tests/test_mhm_p2a_chat.py"], ""),
+    # MHM-P2a tester S3 (22/10): goc re A doi chieu DDL backup (pg_restore -s) + 13 canh chep tay; tach_cot_nha_may theo
+    # cot CHA; nap_b loi khi A thieu/sai/cu; job dem ma 6 dung mot lan (fixture); luat H; 14 dot bien ma + du lieu
+    ("MHM-P2a tester S3 — A khớp DDL backup + cạnh chép tay; tách cột nhà máy theo cột CHA; nap_b lỗi khi A sai/cũ; job đêm mã 6 đúng một lần; đột biến",
+     ["tests/test_mhm_p2a_tester.py"], ""),
+    # MHM-P2a vong 2 (S3-5, 23/10): phia CHA cua FK = PK trong A (khoa/khoa_nha_may, FK lech PK -> ma 3); cot id nut KG,
+    # CATALOG_UNIQUE, cot nha may cha trong SQL canh cay deu tu A; cot phai co trong A; e2e chat tren A doi ten cot PK
+    ("MHM-P2a vòng 2 — phía cha FK = PK trong A; id nút KG / CATALOG_UNIQUE / cột nhà máy cha SQL cây từ A; e2e chat",
+     ["tests/test_mhm_p2a_v2.py"], ""),
+    # MHM-P2a vong 2 tester (23/10): hash 16b89d6c do doc lap; doi ten PK trong A -> KG_TREE / NODE_SOURCE / CATALOG / SQL
+    # theo; A hong khoa -> MoHinhMienLoi; 8 dot bien ma + 1 dot bien A; e2e chat tren A that / A mat khoa
+    ("MHM-P2a vòng 2 tester — đổi tên PK trong A thì KG theo; A hỏng khóa báo lỗi rõ; đột biến; e2e chat",
+     ["tests/test_mhm_p2a_v2_tester.py"], ""),
+    # MHM-P2a-v3 (23/10): y P2a ap len cau truc P1 cuoi (kg.to_chuc.goc, nap_chat, ten_chuan); canh A giua hai loai B dung
+    # phai co vai tro (cay dut giua chung khong con lo qua cot_nha_may_cha); dot bien safe_load / .lower() / id cha theo ten; e2e
+    ("MHM-P2a-v3 — cột cây KG từ A trên cấu trúc P1 cuối; cạnh A không vai trò báo lỗi; đột biến safe_load/.lower()/id cha theo tên; đầu-cuối /analyze",
+     ["tests/test_mhm_p2a_v3.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
@@ -1459,7 +1479,13 @@ TIMEOUTS = {"": 5 * 60, "docker": 25 * 60, "nang": 25 * 60}
 # rieng 236 s, sat tran 300 s cua nhom "" -> may tai cao la QUA GIO gia. Chi nang tran, khong doi ca.
 TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # B98 tester: ~126 s rieng (7 dot bien, moi ban sao chay lai ca bo) -> may tai cao de QUA GIO gia
-              "tests/test_b98_tester.py": 10 * 60}
+              "tests/test_b98_tester.py": 10 * 60,
+              # MHM-P2a tester S3: 14 dot bien x ban sao chay lai ca bo (~7 s/lan) + luat H chay test_mhm_p2a_chat
+              "tests/test_mhm_p2a_tester.py": 10 * 60,
+              # MHM-P2a v2 tester: 9 ban sao Backend chay lai bo con (~3 s) + e2e chat 2 lan (~50 s rieng)
+              "tests/test_mhm_p2a_v2_tester.py": 10 * 60,
+              # MHM-P2a-v3: 5 ban sao Backend chay lai muc 1 + 2 tien trinh e2e /analyze
+              "tests/test_mhm_p2a_v3.py": 10 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
