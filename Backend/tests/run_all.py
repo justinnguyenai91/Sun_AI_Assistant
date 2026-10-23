@@ -1411,6 +1411,13 @@ UNIT = [
     ("B65-5-L0: fixture hồi quy 69 lượt chat thật đúng định dạng (id, tập cho phép, không email/khoá/anchor) "
      "+ bộ chấm cham() + đột biến bỏ luật entity / khong_chua",
      ["tests/test_hoi_quy_chat_that_dinh_dang.py"], ""),
+    # MHM-P0 (22/10): quet_luoc_do xuat JSON + so_sanh luoc do; du lieu gia, < 2 s
+    ("MHM-P0 — quet_luoc_do: JSON và Markdown cùng một kết quả quét, so_sanh bắt đổi lược đồ, ma 6; đột biến bỏ canh/thêm bảng",
+     ["tests/test_quet_luoc_do.py"], ""),
+    # MHM-P0: CO Y HONG cho den P5 (docs/mo-hinh-mien-20261022.md muc 5.4) — ontology/tools/templates chua tham chieu luoc do.
+    # run_all KHONG co co "da biet HONG": bo nay lam bang TONG HOP bao 1 tang HONG cho den khi P5 sua; KHONG noi test.
+    ("MHM-P0 — test_luoc_do: ontology/tools/templates tham chiếu lược đồ A (JSON) + B; 3 ngôn ngữ; đột biến (HỎNG có chủ ý tới P5)",
+     ["tests/test_luoc_do.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
