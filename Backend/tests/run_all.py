@@ -1452,6 +1452,11 @@ UNIT = [
      "trị bí mật của lượt; production_order_search + làm giàu PO + tải file qua gateway; lỗi nói ra (không []); "
      "đầu-cuối /analyze; mes_source.py đã xoá. Đỏ trên 04530792 (67/125)",
      ["tests/test_bai55.py"], ""),
+    ("BÀI 55 tester độc lập: token ở tuple/list lồng/chuỗi lạ, MES lỗi (500/404/599, ReadError/ConnectTimeout/"
+     "WriteError/PoolTimeout, 200 HTML/chuỗi/số) × 4 câu chat → /analyze: HTTP 200 + câu B93, không 500, không "
+     "lộ token (response + log); lỗi lạ cùng 500 internal_error ở mọi cửa; template trỏ /report không gọi MES; "
+     "tải file /files/mes lỗi truyền tải",
+     ["tests/test_bai55_tester.py"], ""),
     ("BÀI 53 tester S1: 8 câu chat × 3 ngữ cảnh qua /analyze (/report, template POST/GET, ghép line PO, OEE, kho, "
      "nhập kho) → URL / body / header khác / log / response không token, header đúng token; so nền e470fff từng "
      "lượt; gateway gửi đúng từng byte body hợp lệ (mọi template); bearer == luật oee; 13 đột biến + D0",
