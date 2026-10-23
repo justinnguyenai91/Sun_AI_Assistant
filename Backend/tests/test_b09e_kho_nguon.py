@@ -493,9 +493,9 @@ def case_paths_en_ko():
         ko = "\n".join(data_notes.warnings(False, False, lang="ko"))
         rng = ("31/07/2026", "31/08/2026") if fixed else ("01/11/2025", "30/11/2025")
         check("(c) %s en: khoang ngay + 'copy of 06/10'" % name, note_range_ok(en, *rng, en=True) and "06/10" in en)
-        # BAI56: ghi chu kho co ban ko that (khong con lui ve en), khoang ngay van con. Rieng dung_may / oee: ghi chu
-        # o oee_service van chi vi/en (con no, xem NO_MARK_NOTE_THIEU_KO trong test_bai56) -> ko van = en
-        check("(c) %s ko: khoang ngay van co (%s)" % (name, ko[:60]), note_range_ok(ko, *rng, en=name in ("dung_may", "oee"), ko=name not in ("dung_may", "oee")))
+        # BAI56: ghi chu kho co ban ko that (khong con lui ve en), khoang ngay van con. Vong 3 (yeu cau "oee_service:
+        # 14 mark_note chua co ko -> chuyen qua ghi_cau"): dung_may / oee cung co ban ko -> ko cho moi duong kho
+        check("(c) %s ko: khoang ngay van co (%s)" % (name, ko[:60]), note_range_ok(ko, *rng, ko=True))
 
 
 # ---------------------------------------------------------------- (d) ghi lai hanh vi

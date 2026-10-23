@@ -60,7 +60,6 @@ NGOAI_LE = {
     ("app/ai/synthesis.py", "_source_note"): (2, _PROMPT),
     ("app/app.py", "_chat_via_llm"): (1, "lang_rule: cau dan LLM tra loi bang ngon ngu nao (prompt), khong hien cho nguoi dung"),
     ("app/ai/phep_tinh.py", "_kiem_spec"): (8, "ly do loi spec phep tinh (log/LLM), khong hien cho nguoi dung"),
-    ("app/ai/phep_tinh.py", "_trung_binh"): (1, "nhan ket qua phep tinh vi/en (khoi dua vao prompt)"),
     ("app/ai/nhan_dinh.py", "_can_them"): (1, "manh nhan dinh vi/en dua vao prompt LLM; dong hien cho nguoi dung dung khung_tra_loi"),
     ("app/ai/nhan_dinh.py", "_dong_ky_mo"): (5, "ban nhan dinh dua vao prompt LLM"),
     ("app/ai/nhan_dinh.py", "_nhan_nguong"): (2, "manh nhan dinh vi/en dua vao prompt LLM"),
@@ -144,12 +143,12 @@ from app.adapters import errors  # noqa: E402
 from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app import response_blocks as rb  # noqa: E402
 
-_THAM_SO = re.compile(r"%\((\w+)\)[sd]")
+_THAM_SO = re.compile(r"%\((\w+)\)[-#0 +]?[0-9.]*[sdrgf]")
 _HAN = re.compile("[가-힣]")
 
 
 # ban ko chi gom ky hieu / so / thuat ngu Latin (khong co chu thuong de dich): line, model, "%p", ngay dd/mm/yyyy ...
-KO_LATIN = {"ky_ngay", "ky_tu_ngay", "rong_luc", "ten_loc_lines", "ten_loc_models", "ng_doi_tu", "ng_cho", "ng_diem", "ten_loc_model"}
+KO_LATIN = {"ky_ngay", "ky_tu_ngay", "rong_luc", "ten_loc_lines", "ten_loc_models", "ng_doi_tu", "ng_cho", "ng_diem", "ten_loc_model", "pt_32", "oee_them_line"}
 
 
 def kiem_danh_muc(cat: dict) -> list:
@@ -402,8 +401,6 @@ ktl.ngon_ngu = _ng_goc
 # Moi ghi chu moi phai di qua data_notes.ghi_cau(ma, ...) (catalog vi/en/ko). No cu con lai (oee_service: ghi chu
 # co gop "so vo ly" gop={...}) liet ke o day voi SO LUONG; so khop chinh xac de no het han khi chuyen xong.
 NO_MARK_NOTE_THIEU_KO = {
-    "app/adapters/oee_service.py": 14,
-    "app/adapters/hoi_sau_service.py": 1,  # mark_note(str(g), str(g)): ghi chu ky thuat cua app/dw/hoi_sau, khong phai cau Sun
 }
 
 
@@ -431,6 +428,213 @@ check("G1 moi mark_note ngoai no da liet ke deu co ban ko (thuc te %s)" % _thuc_
 check("G2 phat hien mark_note(vi, en) moi", dem_mark_note_thieu_ko('data_notes.mark_note("a b c", "d e f")') == 1)
 check("G3 mark_note(vi, en, ko) va mark_note(*bo ba) khong bi dem",
       dem_mark_note_thieu_ko('mark_note("a", "b", "c")\nmark_note(*t)\nmark_note("a", "b", ko="c")') == 0)
+
+
+# ============================================================================ H. quyet dinh ngon ngu CHI o khung_tra_loi.ngon_ngu
+# Vong 3 (S2): moi ham rieng "startswith('ko')", "lang == 'en'", "locale[:2]" tren bien locale/lang ... deu phai goi
+# ktl.ngon_ngu (C24L: la -> en, bool, None...). Quet AST: so sanh / startswith / cat [:2] cua BIEN CO TEN locale-lang voi
+# ma ngon ngu (vi/en/ko/vi-VN...) ngoai khung_tra_loi.py -> SAI, tru danh sach ngoai le co ly do.
+_LOCN = re.compile(r"^(_?(locale|lang|lg|loc|lc|l_|ngon|ngon_ngu|language|lo|lng|ui_lang|user_lang|is_vi|vi_locale)\w*|_?l)$")
+_MA_NN = {"vi", "en", "ko", "vi-VN", "en-US", "ko-KR"}
+
+
+def _ten_bien(n):
+    if isinstance(n, ast.Name):
+        return n.id
+    if isinstance(n, ast.Attribute):
+        return n.attr
+    if isinstance(n, ast.Call):
+        f = n.func
+        if isinstance(f, ast.Attribute) and f.attr in ("lower", "strip", "upper", "casefold", "split"):
+            return _ten_bien(f.value)
+        if isinstance(f, ast.Name) and f.id in ("str", "lower"):
+            return _ten_bien(n.args[0]) if n.args else None
+        return None
+    if isinstance(n, ast.BoolOp):
+        for v in n.values:
+            r = _ten_bien(v)
+            if r:
+                return r
+    if isinstance(n, ast.Subscript):
+        return _ten_bien(n.value)
+    return None
+
+
+def quet_ngon_ngu(nguon: str, ten: str) -> dict:
+    t = ast.parse(nguon)
+    cha = {}
+    for n in ast.walk(t):
+        for c in ast.iter_child_nodes(n):
+            cha[c] = n
+    kq: dict = {}
+
+    def ghi(n):
+        q, fn = n, "<module>"
+        while q in cha:
+            q = cha[q]
+            if isinstance(q, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                fn = q.name
+                break
+        kq[(ten, fn)] = kq.get((ten, fn), 0) + 1
+
+    for n in ast.walk(t):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "startswith":
+            a = n.args[0] if n.args else None
+            lits = [a.value] if isinstance(a, ast.Constant) else [e.value for e in getattr(a, "elts", []) if isinstance(e, ast.Constant)]
+            if any(isinstance(x, str) and x[:2] in _MA_NN for x in lits) and _LOCN.match(_ten_bien(n.func.value) or ""):
+                ghi(n)
+        elif isinstance(n, ast.Compare):
+            ben = [n.left] + n.comparators
+            lits = []
+            for x in ben:
+                if isinstance(x, ast.Constant) and isinstance(x.value, str):
+                    lits.append(x.value)
+                if isinstance(x, (ast.Tuple, ast.List, ast.Set)):
+                    lits += [e.value for e in x.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+            if any(x in _MA_NN for x in lits) and any(_LOCN.match(_ten_bien(x) or "") for x in ben if not isinstance(x, ast.Constant)):
+                ghi(n)
+        elif isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice) and isinstance(n.slice.upper, ast.Constant) \
+                and n.slice.upper.value == 2 and n.slice.lower is None and _LOCN.match(_ten_bien(n.value) or "") \
+                and _ten_bien(n.value) not in ("l", "_l"):
+            ghi(n)
+    return kq
+
+
+_NN_NGOAI_LE = {
+    ("app/locale_detect.py", "effective_locale"): (1, "bo phat hien ngon ngu CAU HOI tu noi dung (Hangul / dau Viet / tu chuc nang Anh) roi moi doi chieu locale client — "
+                                                      "day la noi QUYET locale, khong phai noi dung cau tra loi"),
+    ("app/planner/time_expressions.py", "_khung_tu_khop"): (2, "`lang` = ngon ngu cua MAU REGEX khung gio dang khop trong cau hoi (en/ko/vi), khong phai ngon ngu tra loi"),
+    ("app/planner/time_expressions.py", "_khung_gio"): (1, "`lang` = ngon ngu cua MAU REGEX khung gio dang khop trong cau hoi, khong phai ngon ngu tra loi"),
+}
+
+
+def quet_app_ngon_ngu() -> dict:
+    kq: dict = {}
+    for dp, _dn, fns in os.walk(os.path.join(BACKEND, "app")):
+        for fn in sorted(fns):
+            if fn.endswith(".py"):
+                p = os.path.join(dp, fn)
+                rel = os.path.relpath(p, BACKEND).replace(os.sep, "/")
+                if rel == "app/ai/khung_tra_loi.py":
+                    continue
+                with open(p, encoding="utf-8") as fh:
+                    kq.update(quet_ngon_ngu(fh.read(), rel))
+    return kq
+
+
+_thuc_h = quet_app_ngon_ngu()
+_moi_h = sorted(k for k in _thuc_h if k not in _NN_NGOAI_LE)
+_lech_h = sorted(k for k in _NN_NGOAI_LE if _thuc_h.get(k, 0) != _NN_NGOAI_LE[k][0])
+check("H1 khong co ham tu quyet ngon ngu (so sanh / startswith / [:2] tren locale-lang) ngoai ktl.ngon_ngu (moi: %s)" % _moi_h[:6], not _moi_h)
+check("H2 ngoai le H khong het han (lech: %s)" % _lech_h[:4], not _lech_h)
+check("H3 moi ngoai le H co ly do", all(v[1] for v in _NN_NGOAI_LE.values()))
+check("H4 phat hien startswith('ko') tren locale", quet_ngon_ngu('def f(locale):\n    return str(locale).lower().startswith("ko")', "x.py") == {("x.py", "f"): 1})
+check("H5 phat hien lang == 'en'", quet_ngon_ngu('def f(lang):\n    return lang == "en"', "x.py") == {("x.py", "f"): 1})
+check("H6 phat hien locale[:2]", quet_ngon_ngu('def f(locale):\n    return str(locale)[:2]', "x.py") == {("x.py", "f"): 1})
+check("H7 ktl.ngon_ngu khong bi bao", quet_ngon_ngu('def f(locale):\n    return ktl.ngon_ngu(locale) == 2', "x.py") == {})
+check("H8 chong_gui_dup / phep_tinh / synthesis / response_blocks / app.py khong tu quyet ngon ngu",
+      not [k for k in _thuc_h if k[0] in ("app/chong_gui_dup.py", "app/ai/phep_tinh.py", "app/ai/synthesis.py",
+                                          "app/response_blocks.py", "app/app.py", "app/ca_nhan.py", "app/ai/chan_so.py",
+                                          "app/planner/dau_hieu_ca.py", "app/planner/thuc_the.py", "app/adapters/oee_service.py")])
+
+# ============================================================================ I. chuoi tieng Viet co dau ngoai khung_tra_loi
+# Chuoi >= 12 ky tu chu co dau tieng Viet (khong tinh docstring) chi duoc nam o (file, ham) co trong
+# tests/_bai56_viet_ngoai_le.py voi SO CHINH XAC va loai (RE regex / PR prompt / LOG admin / KEY khoa noi bo / NO no that).
+sys.path.insert(0, HERE)
+import _bai56_viet_ngoai_le as _vnl  # noqa: E402
+
+_DAU_VI = re.compile("[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.I)
+
+
+def quet_viet(nguon: str, ten: str) -> dict:
+    t = ast.parse(nguon)
+    cha = {}
+    for n in ast.walk(t):
+        for c in ast.iter_child_nodes(n):
+            cha[c] = n
+    doc = set()
+    for n in ast.walk(t):
+        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            b = n.body
+            if b and isinstance(b[0], ast.Expr) and isinstance(getattr(b[0], "value", None), ast.Constant):
+                doc.add(id(b[0].value))
+    kq: dict = {}
+    for n in ast.walk(t):
+        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc \
+                and len(n.value.strip()) >= 12 and _DAU_VI.search(n.value):
+            q, fn = n, "<module>"
+            while q in cha:
+                q = cha[q]
+                if isinstance(q, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    fn = q.name
+                    break
+            kq[(ten, fn)] = kq.get((ten, fn), 0) + 1
+    return kq
+
+
+_thuc_i: dict = {}
+for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):
+    for _fn in sorted(_fns):
+        if _fn.endswith(".py"):
+            _p = os.path.join(_dp, _fn)
+            _rel = os.path.relpath(_p, BACKEND).replace(os.sep, "/")
+            if _rel != "app/ai/khung_tra_loi.py":
+                with open(_p, encoding="utf-8") as _fh:
+                    _thuc_i.update(quet_viet(_fh.read(), _rel))
+_moi_i = sorted(k for k in _thuc_i if k not in _vnl.VIET_NGOAI_LE)
+_lech_i = sorted(k for k in _vnl.VIET_NGOAI_LE if _thuc_i.get(k, 0) != _vnl.VIET_NGOAI_LE[k][0])
+check("I1 khong co chuoi Viet co dau moi ngoai khung_tra_loi / danh sach (moi: %s)" % _moi_i[:6], not _moi_i)
+check("I2 danh sach chuoi Viet khong het han / dung so (lech: %s)" % _lech_i[:6], not _lech_i)
+check("I3 moi muc co loai hop le", all(v[1] in _vnl.LOAI for v in _vnl.VIET_NGOAI_LE.values()))
+check("I4 phat hien chuoi cau Viet moi trong ham", quet_viet('def f():\n    return "Không có dữ liệu cho kỳ này"', "x.py") == {("x.py", "f"): 1})
+check("I5 docstring va chuoi ngan khong bi dem",
+      quet_viet('def f():\n    "Mô tả hàm này có dấu tiếng Việt"\n    return "Không có"', "x.py") == {})
+check("I6 khong ban oee_service / hoi_sau_service / ten_goi_map / chong_gui_dup / phep_tinh trong danh sach NO",
+      not [k for k, v in _vnl.VIET_NGOAI_LE.items() if v[1] == "NO" and k[0] in (
+          "app/adapters/oee_service.py", "app/adapters/hoi_sau_service.py", "app/chong_gui_dup.py", "app/ai/phep_tinh.py")])
+print("NO THAT (cau nguoi dung doc chua don ve ktl): %d chuoi / %d ham" % (
+    sum(v[0] for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO"), sum(1 for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO")))
+
+# ============================================================================ J. hanh vi vong 3
+from app.ai import phep_tinh as _pt  # noqa: E402
+from app.planner import dau_hieu_ca as _dh  # noqa: E402
+from app.adapters import data_notes as _dn  # noqa: E402
+_rows = [{"line": "L1", "sl": 10}, {"line": "L2", "sl": 20}]
+_r_ko = _pt.tinh({"loai": "tong", "cot": "sl"}, _rows, lang="ko")
+_r_en = _pt.tinh({"loai": "tong", "cot": "sl"}, _rows, lang="en")
+_r_vi = _pt.tinh({"loai": "tong", "cot": "sl"}, _rows, lang="vi")
+_r_fr = _pt.tinh({"loai": "tong", "cot": "sl"}, _rows, lang="fr")
+check("J1 phep_tinh ko: cong thuc / nhan co chu Han", bool(_HAN.search(json.dumps(_r_ko, ensure_ascii=False))))
+check("J2 phep_tinh en / fr khong co chu Han, fr = en", not _HAN.search(json.dumps(_r_en, ensure_ascii=False)) and _r_fr == _r_en)
+check("J3 phep_tinh vi co dau tieng Viet", bool(_DAU_VI.search(json.dumps(_r_vi, ensure_ascii=False))))
+_r_loi = _pt.tinh({"loai": "tong", "cot": "khong_co"}, _rows, lang="ko")
+check("J4 ly do khong tinh duoc bang ko co chu Han", bool(_HAN.search(json.dumps(_r_loi, ensure_ascii=False))))
+check("J5 dau_hieu_ca ko co chu Han, fr = en",
+      bool(_HAN.search(_dh.cau_khung_gio("ko"))) and _dh.cau_khung_gio("fr") == _dh.cau_khung_gio("en"))
+_dn.begin()
+_dn.ghi_cau("oee_vo_ly_am", x="L1 OA 120,00%")
+_nt = _dn.snapshot()["notes"]
+check("J6 ghi_cau oee: vi/en giu chu cu, ko co chu Han",
+      _nt and _nt[0][0].startswith("Số vô lý") and _nt[0][1].startswith("Implausible figure")
+      and bool(_HAN.search("\n".join(_dn.warnings(False, False, lang="ko")))))
+_dn.begin()
+from app.adapters.oee_service import OeeService as _Oee  # noqa: E402
+_dd = {"cal_proc": {("L1-P", "2026-08-01", "S1"): -480.0}, "proc_line": {"L1-P": "L1"},
+       "mc_loss": [{"equipment": "M1", "equipment_name": "May 1", "line": "L1", "process": "L1-P", "shift": "S1",
+                    "date": "2026-08-01", "minutes": 60.0}]}
+_Oee()._view_loss_machine(_dd, ["equipment"])
+_ko_txt = "\n".join(_dn.warnings(False, False, lang="ko"))
+check("J7 oee ghi chu so am: ko co chu Han va ten phan bang ko", bool(_HAN.search(_ko_txt)) and "음수" in _ko_txt and "phút" not in _ko_txt)
+from app import chong_gui_dup as _cgd  # noqa: E402
+check("J8 chong_gui_dup: ko co chu Han, fr = en, None = vi",
+      bool(_HAN.search(_cgd._notice_payload("ko", None, None)["chat_text"]))
+      and _cgd._notice_payload("fr", None, None)["chat_text"] == _cgd._notice_payload("en", None, None)["chat_text"]
+      and _cgd._notice_payload(None, None, None)["chat_text"] == _cgd._notice_payload("vi", None, None)["chat_text"])
+from app.planner import ten_goi_map as _tgm  # noqa: E402
+check("J9 GHI_CHU_CAU_DAI du ba ngon ngu (ko co chu Han)", len(_tgm.GHI_CHU_CAU_DAI) == 3 and bool(_HAN.search(_tgm.GHI_CHU_CAU_DAI[2])))
+from app.dw import hoi_sau as _hs  # noqa: E402
+_src_hs = open(os.path.join(BACKEND, "app/adapters/hoi_sau_service.py"), encoding="utf-8").read()
+check("J10 hoi_sau_service khong con mark_note(str(g), str(g))", "mark_note(str(g)" not in _src_hs and "ghi_chu_cau" in _src_hs)
 
 print("DAT — 0 loi (%d ca)" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
