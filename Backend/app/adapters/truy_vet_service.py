@@ -56,9 +56,7 @@ GHI_CHU_KHO_HONG = {l: ktl.cau("tv_kho_hong", l) for l in ("vi", "en", "ko")}
 
 def ghi_chu_kho_hong(locale: Any) -> str:
     """Cau co dinh (vi/en/ko) khi cong kho hong; locale la -> en (luat C24L, qua khung_tra_loi)."""
-    # locale rong -> vi; kieu khac chuoi (True, 5...) khong phai locale -> la -> en, nhu cu
-    loc = locale or "vi"
-    return ktl.cau("tv_kho_hong", loc if isinstance(loc, str) else "?")
+    return ktl.cau("tv_kho_hong", locale)  # gia tri tho: ktl.ngon_ngu chuan hoa (None/rong/so/True -> vi)
 
 
 # ----------------------------------------------------------------------------- tien ich

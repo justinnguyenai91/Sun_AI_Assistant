@@ -4406,7 +4406,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.adapters import data_notes
                 from app.planner import time_expressions as _te_mod
                 _open_dn = _te_mod.is_open({"to": str(_fs_tl.get("to") or "")[:10]}) if _fs_tl.get("to") else True
-                _dnp = data_notes.warnings_phan(_vi_tl, _open_dn, lang=str(locale or "vi"))
+                _dnp = data_notes.warnings_phan(_vi_tl, _open_dn, lang=locale)
                 _dn = _dnp["dau"] + _dnp["canh_bao"] + _dnp["tuoi"] + _dnp["ghi_chu"]
                 if _dn:
                     kiem_so.ghi_nguon(van_ban=_dn)  # B65-2: canh bao du lieu (so trang, gio lay) do ma gan

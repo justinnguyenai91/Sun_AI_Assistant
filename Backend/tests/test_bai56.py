@@ -438,29 +438,41 @@ _LOCN = re.compile(r"^(_?(locale|lang|lg|loc|lc|l_|ngon|ngon_ngu|language|lo|lng
 _MA_NN = {"vi", "en", "ko", "vi-VN", "en-US", "ko-KR"}
 
 
-def _ten_bien(n):
-    if isinstance(n, ast.Name):
-        return n.id
-    if isinstance(n, ast.Attribute):
-        return n.attr
+_NORM_CHUOI = ("lower", "strip", "upper", "casefold", "split", "replace", "lstrip", "rstrip")
+_HAM_KTL_NHAN_LOCALE = {"ngon_ngu": (0,), "ngon_tu": (1,), "cau": (1,), "cau_theo_ma": (1,), "cau_kha_nang": (1,)}
+
+
+def _la_chuoi_chuan_hoa(n):
+    """Bieu thuc la CHUOI DA BI CHUAN HOA TAI CHO (str(x), x.lower(), x.strip(), x[:2], a or b) — dau hieu quyet ngon ngu."""
     if isinstance(n, ast.Call):
         f = n.func
-        if isinstance(f, ast.Attribute) and f.attr in ("lower", "strip", "upper", "casefold", "split"):
-            return _ten_bien(f.value)
-        if isinstance(f, ast.Name) and f.id in ("str", "lower"):
-            return _ten_bien(n.args[0]) if n.args else None
-        return None
+        if isinstance(f, ast.Attribute) and f.attr in _NORM_CHUOI:
+            return True
+        return isinstance(f, ast.Name) and f.id == "str"
+    if isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice):
+        return True
     if isinstance(n, ast.BoolOp):
-        for v in n.values:
-            r = _ten_bien(v)
-            if r:
-                return r
-    if isinstance(n, ast.Subscript):
-        return _ten_bien(n.value)
-    return None
+        return any(_la_chuoi_chuan_hoa(v) for v in n.values)
+    return False
+
+
+def _la_ma_ngon_ngu(x):
+    return isinstance(x, str) and (x in _MA_NN or (len(x) <= 6 and x[:2] in ("vi", "en", "ko") and x[2:3] in ("", "-", "_")))
+
+
+def _literal_ngon_ngu(n):
+    if isinstance(n, ast.Constant):
+        return [n.value] if isinstance(n.value, str) else []
+    if isinstance(n, (ast.Tuple, ast.List, ast.Set)):
+        return [e.value for e in n.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
+    return []
 
 
 def quet_ngon_ngu(nguon: str, ten: str) -> dict:
+    """Quet theo GIA TRI / LUONG DU LIEU, khong theo ten bien (v4): (K1) startswith/endswith ma ngon ngu tren bat ky bieu thuc;
+    (K2) so sanh ma ngon ngu voi chuoi da chuan hoa tai cho; (K3) cat [:2] chuoi da chuan hoa / bien ten locale;
+    (K4) so sanh ma ngon ngu voi mot ten khong den tu ktl / _ngon / bang ("vi","en","ko")[i] trong ham; (K5) dau vao cua
+    ktl.ngon_ngu / ngon_tu / cau... bi str() / or / IfExp truoc khi vao ktl (lam lech C24L)."""
     t = ast.parse(nguon)
     cha = {}
     for n in ast.walk(t):
@@ -468,35 +480,60 @@ def quet_ngon_ngu(nguon: str, ten: str) -> dict:
             cha[c] = n
     kq: dict = {}
 
-    def ghi(n):
-        q, fn = n, "<module>"
+    def ham_chua(n):
+        q = n
         while q in cha:
             q = cha[q]
             if isinstance(q, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                fn = q.name
-                break
-        kq[(ten, fn)] = kq.get((ten, fn), 0) + 1
+                return q
+        return None
+
+    def ghi(n):
+        f = ham_chua(n)
+        k = (ten, f.name if f else "<module>")
+        kq[k] = kq.get(k, 0) + 1
+
+    def ten_sach(name, f):
+        """Ten duoc gan trong ham chi tu nguon sach (ktl.* / _ngon(...) / (vi,en,ko)[i])."""
+        if f is None:
+            return False
+        gan = [x for x in ast.walk(f) if isinstance(x, ast.Assign) and any(isinstance(tg, ast.Name) and tg.id == name for tg in x.targets)]
+        gan += [x for x in ast.walk(f) if isinstance(x, ast.AnnAssign) and isinstance(x.target, ast.Name) and x.target.id == name and x.value]
+        if not gan:
+            return False
+        for x in gan:
+            src = ast.unparse(x.value)
+            if not ("ktl." in src or "khung_tra_loi." in src or "_ngon(" in src or "ngon_tu(" in src
+                    or re.search(r"\(\s*['\"]vi['\"]\s*,\s*['\"]en['\"]\s*,\s*['\"]ko['\"]\s*\)\s*\[", src)):
+                return False
+        return True
 
     for n in ast.walk(t):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "startswith":
-            a = n.args[0] if n.args else None
-            lits = [a.value] if isinstance(a, ast.Constant) else [e.value for e in getattr(a, "elts", []) if isinstance(e, ast.Constant)]
-            if any(isinstance(x, str) and x[:2] in _MA_NN for x in lits) and _LOCN.match(_ten_bien(n.func.value) or ""):
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ("startswith", "endswith") and n.args \
+                and not isinstance(n.func.value, ast.Constant):
+            if any(_la_ma_ngon_ngu(x) for x in _literal_ngon_ngu(n.args[0])):
                 ghi(n)
         elif isinstance(n, ast.Compare):
             ben = [n.left] + n.comparators
-            lits = []
-            for x in ben:
-                if isinstance(x, ast.Constant) and isinstance(x.value, str):
-                    lits.append(x.value)
-                if isinstance(x, (ast.Tuple, ast.List, ast.Set)):
-                    lits += [e.value for e in x.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-            if any(x in _MA_NN for x in lits) and any(_LOCN.match(_ten_bien(x) or "") for x in ben if not isinstance(x, ast.Constant)):
+            if not any(_la_ma_ngon_ngu(x) for b in ben for x in _literal_ngon_ngu(b)):
+                continue
+            kia = [x for x in ben if not _literal_ngon_ngu(x) and not isinstance(x, (ast.Constant, ast.Tuple, ast.List, ast.Set))]
+            if any(_la_chuoi_chuan_hoa(x) for x in kia):
+                ghi(n)
+            elif any(not (isinstance(x, ast.Name) and ten_sach(x.id, ham_chua(n))) for x in kia):
                 ghi(n)
         elif isinstance(n, ast.Subscript) and isinstance(n.slice, ast.Slice) and isinstance(n.slice.upper, ast.Constant) \
-                and n.slice.upper.value == 2 and n.slice.lower is None and _LOCN.match(_ten_bien(n.value) or "") \
-                and _ten_bien(n.value) not in ("l", "_l"):
-            ghi(n)
+                and n.slice.upper.value == 2 and n.slice.lower is None:
+            v = n.value
+            nm = v.id if isinstance(v, ast.Name) else (v.attr if isinstance(v, ast.Attribute) else "")
+            if _la_chuoi_chuan_hoa(v) or re.match(r"^(_?(locale|lang|loc|lc|language|ui|accept)\w*)$", nm):
+                ghi(n)
+        elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) \
+                and n.func.value.id in ("ktl", "khung_tra_loi") and n.func.attr in _HAM_KTL_NHAN_LOCALE:
+            vt = _HAM_KTL_NHAN_LOCALE[n.func.attr][0]
+            a = n.args[vt] if len(n.args) > vt else next((k.value for k in n.keywords if k.arg in ("locale", "lang")), None)
+            if a is not None and (_la_chuoi_chuan_hoa(a) or isinstance(a, (ast.BoolOp, ast.IfExp))):
+                ghi(n)
     return kq
 
 
@@ -532,6 +569,16 @@ check("H4 phat hien startswith('ko') tren locale", quet_ngon_ngu('def f(locale):
 check("H5 phat hien lang == 'en'", quet_ngon_ngu('def f(lang):\n    return lang == "en"', "x.py") == {("x.py", "f"): 1})
 check("H6 phat hien locale[:2]", quet_ngon_ngu('def f(locale):\n    return str(locale)[:2]', "x.py") == {("x.py", "f"): 1})
 check("H7 ktl.ngon_ngu khong bi bao", quet_ngon_ngu('def f(locale):\n    return ktl.ngon_ngu(locale) == 2', "x.py") == {})
+for _i, _src in enumerate((
+    'def f(ui):\n    return str(ui)[:2] == "ko"',
+    'def f(accept_language):\n    return accept_language == "ko"',
+    'def f(vi):\n    return vi.strip().lower().startswith("vi")',
+    'def f(x):\n    return ktl.ngon_ngu(str(x))',
+    'def f(x):\n    return ktl.cau("m", x or "vi")',
+    'def f(chon):\n    return {"ko": 1}.get(str(chon)[:2], 0)',
+    'def _la_vi(v):\n    return str(v).lower().startswith("vi")',
+)):
+    check("H9.%d bien khac ten van bi bat (theo luong gia tri)" % _i, len(quet_ngon_ngu(_src, "x.py")) == 1)
 check("H8 chong_gui_dup / phep_tinh / synthesis / response_blocks / app.py khong tu quyet ngon ngu",
       not [k for k in _thuc_h if k[0] in ("app/chong_gui_dup.py", "app/ai/phep_tinh.py", "app/ai/synthesis.py",
                                           "app/response_blocks.py", "app/app.py", "app/ca_nhan.py", "app/ai/chan_so.py",
@@ -546,30 +593,13 @@ import _bai56_viet_ngoai_le as _vnl  # noqa: E402
 _DAU_VI = re.compile("[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]", re.I)
 
 
+import _bai56_quet_cau as _qc  # noqa: E402
+
+_KHOA_KB = _qc.khoa_khai_bao()  # khoa ky thuat lay tu noi khai bao ma (khung_tra_loi._CAU, chi_so.SO), khong viet tay
+
+
 def quet_viet(nguon: str, ten: str) -> dict:
-    t = ast.parse(nguon)
-    cha = {}
-    for n in ast.walk(t):
-        for c in ast.iter_child_nodes(n):
-            cha[c] = n
-    doc = set()
-    for n in ast.walk(t):
-        if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-            b = n.body
-            if b and isinstance(b[0], ast.Expr) and isinstance(getattr(b[0], "value", None), ast.Constant):
-                doc.add(id(b[0].value))
-    kq: dict = {}
-    for n in ast.walk(t):
-        if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc \
-                and len(n.value.strip()) >= 12 and _DAU_VI.search(n.value):
-            q, fn = n, "<module>"
-            while q in cha:
-                q = cha[q]
-                if isinstance(q, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    fn = q.name
-                    break
-            kq[(ten, fn)] = kq.get((ten, fn), 0) + 1
-    return kq
+    return _qc.quet(nguon, ten, _KHOA_KB)
 
 
 _thuc_i: dict = {}
@@ -592,6 +622,32 @@ check("I5 docstring va chuoi ngan khong bi dem",
 check("I6 khong ban oee_service / hoi_sau_service / ten_goi_map / chong_gui_dup / phep_tinh trong danh sach NO",
       not [k for k, v in _vnl.VIET_NGOAI_LE.items() if v[1] == "NO" and k[0] in (
           "app/adapters/oee_service.py", "app/adapters/hoi_sau_service.py", "app/chong_gui_dup.py", "app/ai/phep_tinh.py")])
+# vong 4: ratchet I phai bat ca cau KHONG dau, manh f-string, cau noi bang '+', cau tieng Anh dai; khong bat khoa ky thuat / log
+for _ten, _src in (
+    ("I7 cau khong dau", 'def f():\n    return "Khong co du lieu cho ky nay nhe"'),
+    ("I7b cau khong dau 2 (6 tu)", 'def f():\n    return "Chua co so lieu trong khung gio nay"'),
+    ("I7c cau khong dau trong dict value", 'def f():\n    return {"msg": "Khong tim thay may nao phu hop"}'),
+    ("I8 manh f-string co dau", 'def f(x):\n    return f"{x} không có"'),
+    ("I8b manh f-string co dau 2", 'def f(x, y):\n    return f"Máy {x} đang {y}"'),
+    ("I8c f-string khong dau", 'def f(x):\n    return f"Khong co {x} nao trong ky nay"'),
+    ("I9 cau tieng Anh dai", 'def f():\n    return "There is no data for this period, please try again"'),
+    ("I9b cau tieng Anh 2", 'def f(n):\n    return "No machine matched your question today"'),
+    ("I9c cau tieng Anh trong f-string", 'def f(n):\n    return f"Found {n} rows for this machine today"'),
+    ("I10 chuoi noi bang '+'", 'def f(x):\n    return "Không có " + x + " nào"'),
+    ("I10b chuoi noi bang '+' khong dau", 'def f(x):\n    return "Khong co du lieu " + x + " trong ky nay"'),
+    ("I10c chuoi noi bang '+' tieng Anh", 'def f(x):\n    return x + " is not available for the selected period"'),
+):
+    check(_ten + " -> ratchet bat", len(quet_viet(_src, "x.py")) == 1)
+for _ten, _src in (
+    ("I11 khoa dict khong bi bat", 'def f(d):\n    return d["khong co du lieu cho ky nay nhe"]'),
+    ("I11b so sanh voi khoa", 'def f(x):\n    return x == "no data for this period at all"'),
+    ("I11c doi so logger", 'def f():\n    logger.warning("khong doc duoc danh sach line trong tep cau hinh")'),
+    ("I11d print", 'def f():\n    print("There is no data for this period, please try again")'),
+    ("I11e annotation", 'def f() -> "tuple[Dict[Any, str], set, list, int, str]":\n    return 1'),
+    ("I11f khoa khai bao (ma catalog)", 'def f():\n    return "%s"' % next(iter(k for k in ktl._CAU if "_" in k))),
+):
+    check(_ten, quet_viet(_src, "x.py") == {})
+
 print("NO THAT (cau nguoi dung doc chua don ve ktl): %d chuoi / %d ham" % (
     sum(v[0] for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO"), sum(1 for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO")))
 

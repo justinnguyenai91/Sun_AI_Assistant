@@ -21,6 +21,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.ai import khung_tra_loi as ktl
 from app.ai import phep_tinh
 from app.dw import gio_vn
 from app.planner import chi_so
@@ -939,12 +940,6 @@ def _diem(c: Any, t: str, vi: bool) -> str:
     return ("+" if v > 0 else ("−" if v < 0 else "±")) + _fmt(abs(v), vi) + don
 
 
-def _la_vi(vi: Any) -> bool:
-    if isinstance(vi, str):
-        return vi.strip().lower().startswith("vi")
-    return bool(vi)
-
-
 _NHIP_EN = {NHIP_NHANH: "ahead of pace by %s pts", NHIP_CHAM: "behind pace by %s pts", NHIP_DUNG: "on pace"}
 _NHIP_VI = {NHIP_NHANH: "nhanh hơn nhịp %s điểm", NHIP_CHAM: "chậm hơn nhịp %s điểm", NHIP_DUNG: "đúng nhịp"}
 _BO_EN = {"không có lịch ca": "no shift calendar", "ngoài ca": "outside shift", "chưa có phút làm":
@@ -1041,7 +1036,7 @@ def _dong_lich_su(ls: Dict[str, Any], vi: bool) -> Tuple[List[str], List[str]]:
 def van_ban_moc(moc: Any, vi: Any = True) -> str:
     """Doan MOC NOI TAI cho prompt (<= VAN_BAN_MOC_TOI_DA ky tu, cat theo dong). Khong co moc nao -> ""."""
     try:
-        return _van_ban_moc(moc, _la_vi(vi))
+        return _van_ban_moc(moc, ktl.ngon_ngu(vi) == 0)
     except Exception as e:  # noqa: BLE001
         logger.warning("van_ban_moc loi (%s)", type(e).__name__)
         return ""

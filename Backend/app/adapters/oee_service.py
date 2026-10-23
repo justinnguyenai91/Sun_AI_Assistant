@@ -106,7 +106,7 @@ def _doc_line_tin_cay() -> Dict[str, frozenset]:
                 doc = yaml.safe_load(f) or {}
             raw = doc.get("line_san_luong_sat_thuc_te") if isinstance(doc, dict) else None
             if not isinstance(raw, dict):
-                raise ValueError("thieu khoa line_san_luong_sat_thuc_te")
+                raise ValueError("line_san_luong_sat_thuc_te")
             for fac, lines in raw.items():
                 if not isinstance(fac, str) or not isinstance(lines, list):
                     continue

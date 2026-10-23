@@ -466,7 +466,7 @@ def nhan_lua_chon(o: Dict[str, Any]) -> str:
 def nhan_loai(loai: Any, lang: Any = "vi") -> str:
     """Nhan loai ("vật tư", "máy"...) theo locale cho cau hoi lai; bang duy nhat o thuc_the.ten_loai."""
     from . import thuc_the
-    return thuc_the.ten_loai(str(loai or ""), str(lang or "vi"))
+    return thuc_the.ten_loai(str(loai or ""), lang)  # lang giu nguyen gia tri tho: ktl.ngon_ngu quyet
 
 
 def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:

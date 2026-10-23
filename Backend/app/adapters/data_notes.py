@@ -237,5 +237,5 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
         txt += "; line %s (%s)" % (", ".join(ds), ly)
     duoi = _tv(g.get("duoi") or ("", ""))
     txt = _tv(g.get("dau") or ("", "")) + txt + ("; " + duoi if duoi else "") + \
-        ktl.cau("dn_so_giu_nguyen", ktl.ngon_tu(is_vi, "ko" if is_ko else None))
+        ktl.cau("dn_so_giu_nguyen", ("vi", "en", "ko")[0 if is_vi else (2 if is_ko else 1)])
     return {so_key: txt}, {k for k, _x in ly_do}

@@ -402,7 +402,7 @@ def _khoi_ghi_chu_da_hien(is_vi: bool, locale: str | None) -> str | None:
     KHONG lap lai — LLM tung viet them muc "Các chỉ số bất thường cần kiểm tra" lap canh bao OP > 100%."""
     try:
         from app.adapters import data_notes
-        ds = data_notes.warnings(is_vi, False, lang=str(locale or "vi"))
+        ds = data_notes.warnings(is_vi, False, lang=locale)
     except Exception:  # noqa: BLE001 — khong doc duoc ghi chu thi bo khoi nay, khong lam hong phan tich
         return None
     if not ds:

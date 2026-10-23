@@ -114,8 +114,10 @@ try:
     # ---- 1. ghi_chu_kho_hong: locale la / rac -> mot trong 3 cau, khong vo, khong so
     t3 = {l: tvs.ghi_chu_kho_hong(l) for l in ("vi", "en", "ko")}
     for loc, ky in (("vi-VN", "vi"), ("VI", "vi"), ("en-US", "en"), ("EN", "en"), ("ko-KR", "ko"), ("KO", "ko"),
-                    (None, "vi"), ("", "vi"), ("fr", "en"), ("zh-CN", "en"), (0, "vi"), (1, "en"), (True, "en"),
-                    (False, "vi"), ([], "vi"), ({}, "vi")):
+                    (None, "vi"), ("", "vi"), ("fr", "en"), ("zh-CN", "en"), (0, "vi"), (1, "vi"), (True, "vi"),
+                    (False, "en"), ([], "vi"), ({}, "vi")):
+        # BAI56 v4 + C24L (S1 chot 21/10, docs/phien/S3-viec.md): khong phai chuoi -> vi; bool True=vi, False=en
+        # (truoc do ghi_chu_kho_hong tu ep: 1/True -> en, False -> vi)
         try:
             r = tvs.ghi_chu_kho_hong(loc)
         except Exception as ex:  # noqa: BLE001
