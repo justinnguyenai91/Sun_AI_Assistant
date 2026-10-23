@@ -28,7 +28,7 @@ import os
 import unicodedata
 
 from app.dw import load_raw
-from app.yaml_chat import YamlTrungKhoa, nap_chat
+from app.yaml_chat import YamlChatLoi, nap_chat
 
 TIEN_TO = "t_md_"
 CONFIG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config")
@@ -108,11 +108,15 @@ def _loai_a(a):
     return loai, canh
 
 
+_BO_VO_HINH = dict.fromkeys((0x200B, 0x200C, 0x200D, 0xFEFF))   # ZWSP, ZWNJ, ZWJ, BOM/ZWNBSP: NFKC khong bo (loai Cf)
+
+
 def ten_chuan(x):
-    """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu do rong/tuong thich) + bo khoang trang dau cuoi + casefold
-    (khong phan biet hoa thuong, ss/ß...). MOT ham cho moi phep so sanh ten trong B. (Khong dung ra_soat.chuan_hoa vi no con
-    bo dau cau -> se gop nham hai ten khac nhau.)"""
-    return unicodedata.normalize("NFKC", x).strip().casefold()
+    """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu tuong thich: full-width, NBSP, U+3000...) + bo ky tu rong 0
+    (U+200B..U+200D, U+FEFF) + gop moi doan khoang trang (Unicode) thanh MOT dau cach va cat hai dau + casefold (khong phan
+    biet hoa thuong, ss/ß...). Ten chi khac nhau o khoang trang / ky tu vo hinh la MOT ten. MOT ham cho moi phep so sanh ten
+    trong B. (Khong dung ra_soat.chuan_hoa vi no con bo dau cau -> se gop nham hai ten khac nhau.)"""
+    return " ".join(unicodedata.normalize("NFKC", x).translate(_BO_VO_HINH).split()).casefold()
 
 
 def canh_to_chuc(b):
@@ -237,8 +241,8 @@ def nap_b(duong_b=None, duong_a=None):
     with open(duong_b or DUONG_B, encoding="utf-8") as f:
         try:
             b = nap_chat(f)
-        except YamlTrungKhoa as e:
-            raise MoHinhMienLoi("mo_hinh_mien.yaml trung khoa: %s" % e)
+        except YamlChatLoi as e:            # hop dong loi cua loader (mot lop): trung khoa, cu phap, ma hoa
+            raise MoHinhMienLoi("mo_hinh_mien.yaml %s (%s): %s" % (e.loai, f.name, e)) from e
     if not isinstance(b, dict):
         raise MoHinhMienLoi("B rong hoac khong phai dict")
     a = nap_a(duong_a)

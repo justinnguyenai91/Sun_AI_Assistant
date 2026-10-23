@@ -683,8 +683,9 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
         ("D25 to_chuc thieu cot cua cha khong bi bao (vong 4: truoc la 'cay_to_chuc khong du canh chua')", "        for x in sorted(cha_cay - set(tc[\"cot_nha_may_cha\"])):", "        for x in []:"),
         ("D32 to_chuc co cot thua cho loai khong la cha khong bi bao", "        for x in sorted(set(tc[\"cot_nha_may_cha\"]) - cha_cay):", "        for x in []:"),
         ("D33 YAML khoa trung lai bi nuot (loader thuong)", "            b = nap_chat(f)", "            b = __import__('yaml').safe_load(f)"),
-        ("D34 ten trung chi so voi strip().lower() (khong NFKC)", 'return unicodedata.normalize("NFKC", x).strip().casefold()', "return x.strip().lower()"),
-        ("D35 ten trung chi NFC (khong NFKC/casefold)", 'return unicodedata.normalize("NFKC", x).strip().casefold()', 'return unicodedata.normalize("NFC", x).strip()'),
+        # vong 5 (coder): ten_chuan them bo ky tu rong 0 + gop khoang trang -> chi doi CHUOI NEO (dong return moi); dot bien giu nguyen
+        ("D34 ten trung chi so voi strip().lower() (khong NFKC)", 'return " ".join(unicodedata.normalize("NFKC", x).translate(_BO_VO_HINH).split()).casefold()', "return x.strip().lower()"),
+        ("D35 ten trung chi NFC (khong NFKC/casefold)", 'return " ".join(unicodedata.normalize("NFKC", x).translate(_BO_VO_HINH).split()).casefold()', 'return unicodedata.normalize("NFC", x).strip()'),
         ("D36 canh to chuc khong theo goc (lay moi canh chua)", '    tc, kq, cho, da = b["kg"]["to_chuc"], [], [b["kg"]["to_chuc"]["goc"]], set()', '    tc, kq, cho, da = b["kg"]["to_chuc"], [], [e["cha"] for e in b["vai_tro_canh"]["chua"]], set()'),
         ("D37 canh to chuc theo thu tu khai (khong duyet sau): bo reversed", "cho.extend(reversed(con_cua.get(x, ())))", "cho.extend(con_cua.get(x, ()))"),
         ("D26 A.nha_may khong can == lr.LIVE", 'if set(a["nha_may"]) != set(load_raw.LIVE):', "if False:"),
