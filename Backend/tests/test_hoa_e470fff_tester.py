@@ -452,7 +452,9 @@ for n in ast.walk(ast.parse(src)):
                     if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors":
                         ma_app.add(getattr(ERR, x.attr))
 khong_thuoc = ma_app - ERR.MA_MES_KHONG_TRA_DU_LIEU
-check("T6 ma mes_* app.py tra ngoai tap chung chi la ma TOKEN / CAU HINH", khong_thuoc <= {"mes_unauthorized", "mes_missing_access_token"}, khong_thuoc)
+# tap "khong phai loi moi truong" khai MOT cho o errors.py (token / cau hinh / Sun chua co API) — khong viet tay o day
+check("T6 ma mes_* app.py tra ngoai tap chung chi thuoc errors.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG",
+      khong_thuoc <= set(ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG), khong_thuoc)
 
 # ---- T7 cham eval khong con danh sach ma lieu viet tay: moi dau hieu "mes_*" trong run_eval.py chi o chu thich / docstring
 sr = open(os.path.join(HERE, "eval", "run_eval.py"), encoding="utf-8").read()
