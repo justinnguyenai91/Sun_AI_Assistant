@@ -36,9 +36,37 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_theo_loi_goi(coro):
+    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
+    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
+    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
+    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
+    ly_do = os.path.basename(__file__) + ": goi thang adapter"
+    try:
+        from app.adapters import auth_plan as _ap, mes_token as _mt
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _dich_vu(ly_do)
+    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
+    pl = loc.get("plan", loc.get("execution_plan"))
+    a = pl.get("auth") if isinstance(pl, dict) else None
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    if not ctx and loc.get("token") is not None:
+        ctx["mes_token"] = loc.get("token")
+    if all(_mt.rong(v) for v in ctx.values()):
+        return _dich_vu(ly_do)
+    return _ap.nguoi_hoi(ctx)
+
+
 def _chay_dich_vu(coro):
-    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _khai_theo_loi_goi(coro):
         return asyncio.run(coro)
 
 
@@ -199,10 +227,10 @@ def token_cases():
     fresh()
     MES.reset()
 
-    async def two():
+    async def two(token="abc"):  # BAI 54 v4: tham so token -> _chay_dich_vu khai nguoi hoi cung token
         svc = ss.SupplyService()
-        a = await svc._token_ok("TMS", "abc", "2026-08")
-        b = await svc._token_ok("TMS", "abc", "2026-08")
+        a = await svc._token_ok("TMS", token, "2026-08")
+        b = await svc._token_ok("TMS", token, "2026-08")
         return a, b
     check("token sach 2 lan -> 1 lan kiem", _chay_dich_vu(two()) == (True, True) and len(MES.checks) == 1)
     # 4. token tieng Han / Viet: sha256 utf-8 khong vo
@@ -238,22 +266,22 @@ def cache_cases():
     ss._token_cache.clear()
     MES.reset(delay=0.05)
 
-    async def conc():
+    async def conc(token="same"):  # BAI 54 v4: tham so token -> _chay_dich_vu khai nguoi hoi cung token
         svc = ss.SupplyService()
-        return await asyncio.gather(*[svc._token_ok("TMS", "same", "2026-08") for _ in range(5)])
+        return await asyncio.gather(*[svc._token_ok("TMS", token, "2026-08") for _ in range(5)])
     res = _chay_dich_vu(conc())
     check("5 request dong thoi -> tat ca True, cache 1 khoa (%d lan kiem)" % len(MES.checks),
           all(r is True for r in res) and len(ss._token_cache) == 1)
     # dong thoi: mot token bi tu choi, token kia hop le
     ss._token_cache.clear()
 
-    async def mixed():
+    async def mixed(token="ok"):  # BAI 54 v4: tham so token -> _chay_dich_vu khai nguoi hoi cung token
         svc = ss.SupplyService()
         MES.reset(code=200)
-        a = await svc._token_ok("TMS", "ok", "2026-08")
+        a = await svc._token_ok("TMS", token, "2026-08")
         MES.reset(code=403)
         try:
-            await svc._token_ok("DJVN", "ok", "2026-08")
+            await svc._token_ok("DJVN", token, "2026-08")
             b = None
         except MesAuthError as e:
             b = e
@@ -286,10 +314,17 @@ def real_gateway_cases():
     out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "abc", "2026-08"))
     dt = time.monotonic() - t0
     check("gateway that, cong dong -> False nhanh (%.2fs), 1 lan thu" % dt, out is False and dt < 1.5)
-    out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "토큰", "2026-08"))
-    check("gateway that, token khong ASCII -> False (khong nem)", out is False and not ss._token_cache)
-    out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "a\nb", "2026-08"))
-    check("gateway that, token co xuong dong -> False (khong nem)", out is False)
+    # BAI 54 v4 (doi ky vong): token hong la khai bao HONG cua nguoi hoi -> TokenHong (MesAuthError) o header, dung
+    # TRUOC cache / MES (nhu execute; luat B62 H72=b). Truoc v4 header dung trong try nen thanh False.
+    from app.adapters.mes_token import TokenHong
+    for t in ("토큰", "a\nb"):
+        n0 = len(MES.checks)
+        try:
+            out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", t, "2026-08"))
+        except TokenHong as e:
+            out = e
+        check("gateway that, token hong %r -> TokenHong, 0 lan kiem, khong cache" % t,
+              isinstance(out, TokenHong) and len(MES.checks) == n0 and not ss._token_cache)
     mes_gateway.request = MES.request
 
 

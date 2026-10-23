@@ -22,6 +22,23 @@ fails = 0
 total = 0
 
 
+def _khai_tok(token=None):
+    """BAI 54 v4: header MES dung qua auth_plan.authorization (CHI doc khai bao nguoi hoi). Ca goi thang cua phu
+    (_fetch_all / _fetch) ngoai yeu cau phai khai: co token -> nguoi_hoi (token tham so phai trung khai bao), khong
+    token -> dich_vu. Chua khai = ChuaKhaiNguoiHoi, 0 luot MES."""
+    import contextlib as _cl
+    import os as _os
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return _cl.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _cl.nullcontext()
+    if token:
+        return _ap.nguoi_hoi({"mes_token": token})
+    return _ap.dich_vu(_os.path.basename(__file__) + ": goi thang cua phu")
+
+
 def check(name, cond):
     global fails, total
     total += 1
@@ -60,7 +77,8 @@ def run_fetch(svc, path, bodies, env_max=None):
         os.environ["MES_MAX_PAGES"] = env_max
     try:
         data_notes.begin()
-        rows = asyncio.run(svc._fetch("TMS", path, {"factoryCode": "TMS"}))
+        with _khai_tok(None):
+            rows = asyncio.run(svc._fetch("TMS", path, {"factoryCode": "TMS"}))
         trunc = data_notes.snapshot()["truncated"]
     finally:
         mes_gateway.request = old_req
@@ -286,7 +304,8 @@ def fetch_moi(svc, path, bodies, max_pages):
     mes_gateway.request = fake_request
     try:
         data_notes.begin()
-        rows = asyncio.run(svc._fetch("TMS", path, {"factoryCode": "TMS"}))
+        with _khai_tok(None):
+            rows = asyncio.run(svc._fetch("TMS", path, {"factoryCode": "TMS"}))
         trunc = data_notes.snapshot()["truncated"]
     finally:
         mes_gateway.request = old_req

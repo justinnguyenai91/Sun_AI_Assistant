@@ -27,6 +27,23 @@ HONG: list = []
 N = 0
 
 
+def _khai_tok(token=None):
+    """BAI 54 v4: header MES dung qua auth_plan.authorization (CHI doc khai bao nguoi hoi). Ca goi thang cua phu
+    (_fetch_all / _fetch) ngoai yeu cau phai khai: co token -> nguoi_hoi (token tham so phai trung khai bao), khong
+    token -> dich_vu. Chua khai = ChuaKhaiNguoiHoi, 0 luot MES."""
+    import contextlib as _cl
+    import os as _os
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return _cl.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _cl.nullcontext()
+    if token:
+        return _ap.nguoi_hoi({"mes_token": token})
+    return _ap.dich_vu(_os.path.basename(__file__) + ": goi thang cua phu")
+
+
 def ck(ten, ok, got=None):
     global N
     N += 1
@@ -81,7 +98,8 @@ def fetch(kind, page_fn, lan=1, max_pages=None):
                 except Exception as e:  # noqa: BLE001
                     out["err"] = repr(e)
                 out["tr"] = data_notes.snapshot()["truncated"]
-        asyncio.run(go())
+        with _khai_tok("tok"):
+            asyncio.run(go())
     finally:
         mes_gateway.request = old
         os.environ.pop("MES_MAX_PAGES", None)

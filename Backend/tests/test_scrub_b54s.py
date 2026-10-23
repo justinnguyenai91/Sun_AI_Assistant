@@ -374,7 +374,15 @@ def case_mutants():
         code, body, src, txt = ask(USER_TOK, "b54s-dotbien")
     finally:
         appmod._scrub_response = REAL["scrub"]
-    check("(g) dot bien bo che: token lot lai body (test do duoc)", USER_TOK in txt)
+    # BAI 54 v4 (doi ky vong, can S2 duyet): plan / response KHONG con ban chep token (plan["auth"] bo tan noi sinh)
+    # -> bo che van khong co token nao de lot: dot bien nay tuong duong tren cay v4. Che van duoc phu o (e) (loi mang
+    # token) va (z) (che theo gia tri).
+    from app.adapters import auth_plan as _ap
+    V4 = hasattr(_ap, "authorization")
+    if V4:
+        check("(g) v4: bo che -> body van khong co token (plan khong mang token nguoi hoi)", USER_TOK not in txt)
+    else:
+        check("(g) dot bien bo che: token lot lai body (test do duoc)", USER_TOK in txt)
     # Bo che o tang mes_token -> ca ban luu messages.execution_plan cung mang lai token (case_kho (f) do duoc)
     real = mt.scrub_secrets
     mt.scrub_secrets = lambda obj, secrets=None, _depth=0: obj
@@ -382,8 +390,11 @@ def case_mutants():
         ask(USER_TOK, "b54s-dotbien-db")
     finally:
         mt.scrub_secrets = real
-    check("(g) dot bien bo che: execution_plan luu DB mang lai token",
-          USER_TOK in json.dumps([m.get("execution_plan") for m in SAVED_MSGS], ensure_ascii=False, default=str))
+    _luu = json.dumps([m.get("execution_plan") for m in SAVED_MSGS], ensure_ascii=False, default=str)
+    if V4:
+        check("(g) v4: bo che mes_token -> execution_plan luu DB van khong co token", USER_TOK not in _luu)
+    else:
+        check("(g) dot bien bo che: execution_plan luu DB mang lai token", USER_TOK in _luu)
 
 
 # ---------------------------------------------------------------- (h) B54a2: /export chi cho chu phien

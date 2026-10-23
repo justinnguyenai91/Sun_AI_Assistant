@@ -19,6 +19,23 @@ fails = 0
 ncase = 0
 
 
+def _khai_tok(token=None):
+    """BAI 54 v4: header MES dung qua auth_plan.authorization (CHI doc khai bao nguoi hoi). Ca goi thang cua phu
+    (_fetch_all / _fetch) ngoai yeu cau phai khai: co token -> nguoi_hoi (token tham so phai trung khai bao), khong
+    token -> dich_vu. Chua khai = ChuaKhaiNguoiHoi, 0 luot MES."""
+    import contextlib as _cl
+    import os as _os
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return _cl.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _cl.nullcontext()
+    if token:
+        return _ap.nguoi_hoi({"mes_token": token})
+    return _ap.dich_vu(_os.path.basename(__file__) + ": goi thang cua phu")
+
+
 def check(name, cond, got=None):
     global fails, ncase
     ncase += 1
@@ -78,7 +95,8 @@ def fetch(svc, path, page_fn, env=None, token=None, cap=None):
             r = await svc._fetch("FAC01", path, {"x": 1}, token) if token else await svc._fetch("FAC01", path, {"x": 1})
             return r, data_notes.snapshot()["truncated"]
         try:
-            items, tr = asyncio.run(go())
+            with _khai_tok(token):
+                items, tr = asyncio.run(go())
             return items, calls, tr, None, hdrs
         except Exception as e:  # noqa: BLE001
             return None, calls, None, e, hdrs

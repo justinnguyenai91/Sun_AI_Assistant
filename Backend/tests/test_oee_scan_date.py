@@ -38,9 +38,37 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_theo_loi_goi(coro):
+    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
+    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
+    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
+    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
+    ly_do = os.path.basename(__file__) + ": goi thang adapter"
+    try:
+        from app.adapters import auth_plan as _ap, mes_token as _mt
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _dich_vu(ly_do)
+    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
+    pl = loc.get("plan", loc.get("execution_plan"))
+    a = pl.get("auth") if isinstance(pl, dict) else None
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    if not ctx and loc.get("token") is not None:
+        ctx["mes_token"] = loc.get("token")
+    if all(_mt.rong(v) for v in ctx.values()):
+        return _dich_vu(ly_do)
+    return _ap.nguoi_hoi(ctx)
+
+
 def _chay_dich_vu(coro):
-    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _khai_theo_loi_goi(coro):
         return asyncio.run(coro)
 
 
@@ -183,7 +211,9 @@ if sc:
 po_call = [c for c in calls if c[0] == "/productionOrder/search"]
 check("productionOrder van theo ky", po_call and po_call[0][1].get("from") == "2026-09-01", po_call)
 check("SCREEN_IDS co path", oee_service.SCREEN_IDS.get(SCAN_PATH) == "PP01010101")
-check("header ScreenId", OeeService()._headers(SCAN_PATH)["ScreenId"] == "PP01010101")
+# BAI 54 v4: header MES dung qua auth_plan.authorization (doc khai bao) -> goi thang _headers phai khai che do chay
+with _dich_vu("test_oee_scan_date: goi thang _headers"):
+    check("header ScreenId", OeeService()._headers(SCAN_PATH)["ScreenId"] == "PP01010101")
 
 # 6. Luot quet bi cat -> OP/OQ trong ca bang, OA giu, ghi chu
 svc, _ = make(BASE, scan_cut=1)

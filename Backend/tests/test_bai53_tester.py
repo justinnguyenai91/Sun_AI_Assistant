@@ -540,9 +540,37 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_theo_loi_goi(coro):
+    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
+    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
+    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
+    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
+    ly_do = os.path.basename(__file__) + ": goi thang adapter"
+    try:
+        from app.adapters import auth_plan as _ap, mes_token as _mt
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _dich_vu(ly_do)
+    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
+    pl = loc.get("plan", loc.get("execution_plan"))
+    a = pl.get("auth") if isinstance(pl, dict) else None
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    if not ctx and loc.get("token") is not None:
+        ctx["mes_token"] = loc.get("token")
+    if all(_mt.rong(v) for v in ctx.values()):
+        return _dich_vu(ly_do)
+    return _ap.nguoi_hoi(ctx)
+
+
 def _chay_dich_vu(coro):
-    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _khai_theo_loi_goi(coro):
         return asyncio.run(coro)
 
 
@@ -895,7 +923,17 @@ if not CON:
                     check("D0 so nen %s: 0 luot POST /report (e470fff: %d)" % (k[:50], sum(map(la_report, c))),
                           r_moi == [], r_moi)
                     lo += sum(1 for x in c if la_report(x) and USER in x["body"])
-                check("D0 tai hien loi: e470fff gui token nguoi hoi trong body POST /report (>= 1 luot)", lo > 0, lo)
+                with open(os.path.join(CAY, AD + "auth_plan.py"), encoding="utf-8") as fh:
+                    _v4 = "def authorization(" in fh.read()
+                if _v4:
+                    # BAI 54 v4 (doi ky vong, can S2 duyet): ban chep token trong plan["auth"] (tool_selector /
+                    # semantic_resolver / decision_engine) da bo tan noi sinh -> adapter e470fff (doc plan["auth"], dua
+                    # plan vao body POST /report) cay ghep vao cay nay KHONG con token nguoi hoi nao de lo. Loi cu chi
+                    # tai hien duoc khi plan con mang token; F 'D0 -> HONG' van phai bat (luot /report).
+                    check("D0 v4: adapter e470fff tren cay v4 khong con token nguoi hoi de lo vao body (plan khong "
+                          "mang auth)", lo == 0, lo)
+                else:
+                    check("D0 tai hien loi: e470fff gui token nguoi hoi trong body POST /report (>= 1 luot)", lo > 0, lo)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

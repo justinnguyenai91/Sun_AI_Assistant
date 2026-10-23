@@ -82,7 +82,8 @@ def _decide_semantic(q):
 def _decide_schema(q, group_by):
     tp = {"entity": "production", "args": {"factory": "FAC01", "from": "2026-08-01", "to": "2026-08-31",
                                            "group_by": group_by}}
-    sp = tool_selector.to_semantic_plan(tp, q, {"mes_token": H.TOKEN})
+    # BAI 54 v4: to_semantic_plan khong nhan / chep auth nua (token nguoi hoi chi o khai bao); ke hoach chay ghep o _as_dw_plan
+    sp = tool_selector.to_semantic_plan(tp, q)
     return DecisionEngine().decide(sp)
 
 

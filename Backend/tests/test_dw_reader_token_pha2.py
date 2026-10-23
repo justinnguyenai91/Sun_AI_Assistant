@@ -48,10 +48,64 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_theo_loi_goi(coro):
+    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
+    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
+    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
+    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
+    ly_do = os.path.basename(__file__) + ": goi thang adapter"
+    try:
+        from app.adapters import auth_plan as _ap, mes_token as _mt
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _dich_vu(ly_do)
+    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
+    pl = loc.get("plan", loc.get("execution_plan"))
+    a = pl.get("auth") if isinstance(pl, dict) else None
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    if not ctx and loc.get("token") is not None:
+        ctx["mes_token"] = loc.get("token")
+    if all(_mt.rong(v) for v in ctx.values()):
+        return _dich_vu(ly_do)
+    return _ap.nguoi_hoi(ctx)
+
+
 def _chay_dich_vu(coro):
-    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _khai_theo_loi_goi(coro):
         return asyncio.run(coro)
+
+
+def _v4():
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return False
+    return hasattr(_ap, "authorization")
+
+
+def _khai_plan(p):
+    """BAI 54 v4: plan["auth"] khong con la nguon token -> moi request gia lap (_one / _cancel_after) KHAI nguoi hoi tu
+    token cua chinh no, TRONG task cua no (gather / ensure_future chep ngu canh luc tao -> request song song khong lan).
+    Cay truoc v4: khong khai o day (khai dich vu ngoai o _chay)."""
+    if not _v4():
+        return contextlib.nullcontext()
+    from app.adapters import auth_plan as _ap
+    a = p.get("auth") if isinstance(p, dict) else None
+    return _ap.nguoi_hoi({"mes_token": a.get("mes_token")} if isinstance(a, dict) else {})
+
+
+def _chay(coro):
+    """v4: khai bao nam trong tung request (_khai_plan) -> ngoai KHONG khai. Truoc v4: khai dich vu nhu v3."""
+    if _v4():
+        return asyncio.run(coro)
+    return _chay_dich_vu(coro)
 
 
 def check(name, cond):
@@ -205,7 +259,8 @@ def fresh(delay=0.0, codes=None, exc=None, clear_token=True):
 
 async def _one(p):
     try:
-        return await ss.SupplyService().execute(p)
+        with _khai_plan(p):
+            return await ss.SupplyService().execute(p)
     except MesAuthError as e:
         return e
     except Exception as e:  # noqa: BLE001
@@ -224,7 +279,7 @@ async def _with_leak(coro_fn):
 
 
 def run(p):
-    return _chay_dich_vu(_with_leak(lambda: _one(p)))
+    return _chay(_with_leak(lambda: _one(p)))
 
 
 # ------------------------------------------------------------------ (e) kho loi / treo trong luc kiem token
@@ -321,7 +376,8 @@ def empty_cases():
 
 # ------------------------------------------------------------------ (c) client huy request
 async def _cancel_after(p, secs):
-    t = asyncio.ensure_future(ss.SupplyService().execute(p))
+    with _khai_plan(p):
+        t = asyncio.ensure_future(ss.SupplyService().execute(p))
     await asyncio.sleep(secs)
     t.cancel()
     try:
@@ -344,7 +400,7 @@ def cancel_cases():
         if label.startswith("token da dat"):
             ss._token_cache[(ss.hashlib.sha256(GOOD.encode()).hexdigest(), "TMS")] = time.monotonic()
         Kho.connect_delay, Kho.fetch_delay = conn_d, fetch_d
-        st, alive, lost = _chay_dich_vu(_with_leak(lambda: _cancel_after(plan(), at)))
+        st, alive, lost = _chay(_with_leak(lambda: _cancel_after(plan(), at)))
         check("(c) huy %s -> CancelledError lan ra (%s)" % (label, st), st == "huy")
         check("(c) huy %s -> khong con task song (%s)" % (label, alive), not alive)
         check("(c) huy %s -> ket noi kho da dong (connects=%d open=%d)" % (label, Kho.connects, Kho.open),
@@ -364,7 +420,7 @@ def concurrent_cases():
     async def many():
         return await asyncio.gather(*[_one(plan(t)) for t in toks])
 
-    outs, alive, lost = _chay_dich_vu(_with_leak(many))
+    outs, alive, lost = _chay(_with_leak(many))
     leak = [i for i, (t, o) in enumerate(zip(toks, outs)) if t == BAD and not isinstance(o, MesAuthError)]
     good = [i for i, (t, o) in enumerate(zip(toks, outs)) if t == GOOD and from_kho(o)]
     check("(n) 15 token bi tu choi -> deu MesAuthError, khong so kho (lot: %s)" % leak, not leak)
@@ -382,7 +438,7 @@ def concurrent_cases():
     async def mixed():
         return await asyncio.gather(_one(plan(GOOD, "DJVN")), _one(plan(BAD, "TMS")), _one(plan(GOOD, "TMS")))
 
-    outs, alive, lost = _chay_dich_vu(_with_leak(mixed))
+    outs, alive, lost = _chay(_with_leak(mixed))
     check("(n) GOOD cache TMS khong mo cua DJVN: DJVN phai kiem lai (checks=%d)" % MES.checks, MES.checks == 2)
     check("(n) BAD giua hai GOOD -> MesAuthError", isinstance(outs[1], MesAuthError))
 
@@ -484,7 +540,7 @@ def real_pg_cases():
                 await asyncio.sleep(0.5)
                 return out, n_conn()
 
-            (out, n_after), alive, lost = _chay_dich_vu(_with_leak(go_bad))
+            (out, n_after), alive, lost = _chay(_with_leak(go_bad))
             check("(p) 601 giua luc kho dang chay cau -> MesAuthError", isinstance(out, MesAuthError))
             check("(p) 601 -> ket noi sun_backend da dong ngay (%d)" % n_after, n_after == 0)
             check("(p) 601 -> khong ro task (%s, %s)" % (alive, lost), not alive and not lost)
@@ -499,7 +555,7 @@ def real_pg_cases():
                 await asyncio.sleep(0.5)
                 return st, n_conn()
 
-            (st, n_after), alive, _ = _chay_dich_vu(_with_leak(go_cancel))
+            (st, n_after), alive, _ = _chay(_with_leak(go_cancel))
             check("(p) client huy giua cau -> CancelledError (%s)" % st, st == "huy")
             check("(p) client huy giua cau -> ket noi sun_backend da dong (%d)" % n_after, n_after == 0)
 

@@ -276,7 +276,15 @@ def main():
                     ("oee", lambda: oee_service.OeeService()._fetch_all("TMS", "/oee/line", {"token": URLTOK})),
                     ("supply", lambda: supply_service.SupplyService()._fetch("TMS", "/iqc/list", {"token": URLTOK}))):
                 _xoa()
-                dv["%s_%d_%s" % (ten_dv, st, kieu)] = asyncio.run(_dich_vu(goi))
+                # BAI 54 v4: goi thang cua phu (_fetch / _fetch_all) ngoai yeu cau phai KHAI (header MES dung qua
+                # auth_plan.authorization, chi doc khai bao) -> khai dich vu tuong minh; cay truoc v4 khong khai.
+                try:
+                    from app.adapters import auth_plan as _ap
+                except ImportError:
+                    _ap = None
+                with (_ap.dich_vu("_b93d_hanh_vi: goi thang cua phu") if hasattr(_ap, "authorization")
+                      else contextlib.nullcontext()):
+                    dv["%s_%d_%s" % (ten_dv, st, kieu)] = asyncio.run(_dich_vu(goi))
             MODE[0] = None
     # Gateway: tham so mang token, MES 404/500/200 hong -> loi HTTP / khong doc duoc
     for st in (404, 500, 200):

@@ -16,6 +16,23 @@ from app.adapters.oee_service import PAGE_SIZE, OeeService
 fails = 0
 ncase = 0
 
+def _khai_tok(token=None):
+    """BAI 54 v4: header MES dung qua auth_plan.authorization (CHI doc khai bao nguoi hoi). Ca goi thang cua phu
+    (_fetch_all / _fetch) ngoai yeu cau phai khai: co token -> nguoi_hoi (token tham so phai trung khai bao), khong
+    token -> dich_vu. Chua khai = ChuaKhaiNguoiHoi, 0 luot MES."""
+    import contextlib as _cl
+    import os as _os
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:
+        return _cl.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _cl.nullcontext()
+    if token:
+        return _ap.nguoi_hoi({"mes_token": token})
+    return _ap.dich_vu(_os.path.basename(__file__) + ": goi thang cua phu")
+
+
 def check(name, cond, got=None):
     global fails, ncase
     ncase += 1
@@ -145,7 +162,8 @@ def fetch(pages, tag, env=None, path="/production/search-v2"):
             r = await svc._fetch_all("FAC01", path, {"t": tag})
             return r, svc, data_notes.snapshot(), data_notes.warnings(True, False)
         try:
-            r, svc, snap, w0 = asyncio.run(go())
+            with _khai_tok(None):
+                r, svc, snap, w0 = asyncio.run(go())
             return list(r), calls, None, getattr(r, "truncated", None), snap, svc, w0
         except Exception as e:
             return None, calls, e, None, None, None, None
@@ -191,7 +209,8 @@ async def _cache_twice():
         return data_notes.snapshot(), n["c"]
     finally:
         mes_gateway.request = old
-snap2, ncalls = asyncio.run(_cache_twice())
+with _khai_tok(None):
+    snap2, ncalls = asyncio.run(_cache_twice())
 check("cache giu unreadable",
       snap2["truncated"] and snap2["truncated"][0]["reason"] == data_notes.REASON_UNREADABLE
       and ncalls == 1, (snap2["truncated"], ncalls))

@@ -398,31 +398,32 @@ def _plan(routing, tok=USER_TOK, **kw):
     return p
 
 
-async def _p_stock(routing, frm, to):
-    return await ss.get_supply_service()._stock_from_dw(_plan(routing), routing, frm.strftime("%Y-%m"), "tồn kho")
+# BAI 54 v4: token nguoi hoi chi o khai bao -> tham so `token` de _chay_dich_vu khai nguoi hoi (plan["auth"] bi bo qua)
+async def _p_stock(routing, frm, to, token=USER_TOK):
+    return await ss.get_supply_service()._stock_from_dw(_plan(routing, tok=token), routing, frm.strftime("%Y-%m"), "tồn kho")
 
 
-async def _p_inout(routing, frm, to):
-    return await ss.get_supply_service()._inout_from_dw(_plan(routing), routing, frm.strftime("%Y-%m"))
+async def _p_inout(routing, frm, to, token=USER_TOK):
+    return await ss.get_supply_service()._inout_from_dw(_plan(routing, tok=token), routing, frm.strftime("%Y-%m"))
 
 
-async def _p_defect(routing, frm, to):
-    p = _plan(routing, template_id="quality.defect.symptom.line", action="statistic", group_by=["line"])
+async def _p_defect(routing, frm, to, token=USER_TOK):
+    p = _plan(routing, tok=token, template_id="quality.defect.symptom.line", action="statistic", group_by=["line"])
     return await maa.ApiDataAdapter()._defect_from_dw(p, {"from": frm.isoformat(), "to": to.isoformat()})
 
 
-async def _p_po(routing, frm, to):
-    p = _plan(routing, template_id="prod.stat.line", action="statistic", group_by=["line"])
+async def _p_po(routing, frm, to, token=USER_TOK):
+    p = _plan(routing, tok=token, template_id="prod.stat.line", action="statistic", group_by=["line"])
     return await maa.ApiDataAdapter()._po_from_dw(p, {"from": frm.isoformat(), "to": to.isoformat()})
 
 
-async def _p_loss(routing, frm, to):
-    return await oe.OeeService()._load_dw(_plan(routing), routing, frm.isoformat(), to.isoformat(),
+async def _p_loss(routing, frm, to, token=USER_TOK):
+    return await oe.OeeService()._load_dw(_plan(routing, tok=token), routing, frm.isoformat(), to.isoformat(),
                                           "loss_machine", ["equipment"])
 
 
-async def _p_oee(routing, frm, to):
-    return await oe.OeeService()._load_dw_oee(_plan(routing), routing, frm.isoformat(), to.isoformat(), ["line"])
+async def _p_oee(routing, frm, to, token=USER_TOK):
+    return await oe.OeeService()._load_dw_oee(_plan(routing, tok=token), routing, frm.isoformat(), to.isoformat(), ["line"])
 
 
 # (ten, ham, ky co dinh?) — ton / nhap-xuat-ton theo ky INVENTORY (Kho.closed_period), con lai theo [frm, to]
@@ -442,9 +443,37 @@ def _dich_vu(ly_do):
     return f(ly_do) if f else contextlib.nullcontext()
 
 
+def _khai_theo_loi_goi(coro):
+    """BAI 54 v4: plan["auth"] / tham so token KHONG con la nguon token nguoi hoi (chi khai bao). Ca goi thang adapter
+    voi plan mang token (hoac tham so token=) = nguoi hoi CO token -> KHAI nguoi hoi nhu cua vao that, tu auth cua plan
+    / tham so ma ca truyen vao coroutine (doc doi so da gan: cr_frame.f_locals truoc lan chay dau). Khong token ->
+    khai dich vu nhu v3. Cay truoc v4 (plan con la nguon) -> giu khai dich vu."""
+    ly_do = os.path.basename(__file__) + ": goi thang adapter"
+    try:
+        from app.adapters import auth_plan as _ap, mes_token as _mt
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    if not hasattr(_ap, "authorization"):
+        return _dich_vu(ly_do)
+    loc = getattr(getattr(coro, "cr_frame", None), "f_locals", None) or {}
+    pl = loc.get("plan", loc.get("execution_plan"))
+    a = pl.get("auth") if isinstance(pl, dict) else None
+    ctx = {}
+    if isinstance(a, dict):
+        if "mes_token" in a:
+            ctx["mes_token"] = a.get("mes_token")
+        if "token" in a:
+            ctx["externalApiToken"] = a.get("token")
+    if not ctx and loc.get("token") is not None:
+        ctx["mes_token"] = loc.get("token")
+    if all(_mt.rong(v) for v in ctx.values()):
+        return _dich_vu(ly_do)
+    return _ap.nguoi_hoi(ctx)
+
+
 def _chay_dich_vu(coro):
-    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
-    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+    """asyncio.run trong khai bao cua ca (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _khai_theo_loi_goi(coro):
         return asyncio.run(coro)
 
 

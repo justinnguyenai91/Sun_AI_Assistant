@@ -109,8 +109,16 @@ class Env:
             except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
                 _ap = None
             _dv = getattr(_ap, "dich_vu", None)
+            if _ap is not None and hasattr(_ap, "authorization"):
+                # BAI 54 v4: plan["auth"] khong con la nguon -> khai nguoi hoi tu token cua ca (khong token = che do
+                # dich vu cua yeu cau), nhu cua vao that.
+                khai = _ap.nguoi_hoi({"mes_token": token})
+            elif _dv:
+                khai = _dv("test_b66_dem_serial Env.run: goi thang dem_serial")
+            else:
+                khai = contextlib.nullcontext()
             try:
-                with _dv("test_b66_dem_serial Env.run: goi thang dem_serial") if _dv else contextlib.nullcontext():
+                with khai:
                     return asyncio.run(D.chay(plan))
             except D._CauCoDinh as e:
                 return {"loi": e, "chat_text": e.text(locale), "rows": []}

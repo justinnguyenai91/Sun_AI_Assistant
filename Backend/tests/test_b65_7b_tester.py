@@ -349,7 +349,24 @@ def chay(text, rows, nhieu, tool="san_luong", args=None):
            "_tool_plan": {"kind": "data", "entity": "production", "tool": tool, "args": a}}
     if nhieu:
         req["_nhieu_line"] = nhieu
-    r = asyncio.run(p._execute_single(req))
+    # BAI 54 v4: _attach_real_oee khong con nuot ChuaKhaiNguoiHoi (loi cua MA) -> ca goi thang _execute_single phai
+    # KHAI nhu cua vao that (Planner.execute khai tu context; context o day khong token = che do dich vu). Nen: OEE that
+    # nem ChuaKhai va bi nuot -> bang khong ghep OEE; giu dung hanh vi do ma KHONG goi MES that: OEE gia nem loi thuong.
+    import contextlib as _cl
+    from app.adapters import auth_plan as _ap
+    import app.adapters.oee_service as _oe
+
+    class _OeeGia:
+        async def execute(self, _plan):
+            raise RuntimeError("test_b65_7b_tester: khong goi OEE/MES that")
+
+    _goc = _oe.get_oee_service
+    _oe.get_oee_service = lambda: _OeeGia()
+    try:
+        with (_ap.nguoi_hoi(req["context"]) if hasattr(_ap, "authorization") else _cl.nullcontext()):
+            r = asyncio.run(p._execute_single(req))
+    finally:
+        _oe.get_oee_service = _goc
     return r, ad, " | ".join(str(n) for n in data_notes.snapshot()["notes"])
 
 
