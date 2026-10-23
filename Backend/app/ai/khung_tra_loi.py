@@ -180,17 +180,20 @@ _MAU = {
            "xh": "- %s cao nhất: %s; thấp nhất: %s.", "ky_mo": "- Kỳ đang mở: số liệu là tiến độ tính đến hiện tại.",
            "ky_mo_den": "- Kỳ đang mở: số liệu là tiến độ tính đến %s.",
            "bang": "Đã lấy %d dòng dữ liệu", "bang_tong": " — tổng: ",
-           "khong_ai": "(Phần nhận xét bằng AI tạm thời không khả dụng.)"},
+           "khong_ai": "(Phần nhận xét bằng AI tạm thời không khả dụng.)",
+           "toi_thieu": "Đã lấy %d dòng dữ liệu.", "khong_dong": "Không có dòng dữ liệu nào cho câu hỏi này."},
     "en": {"tong": "- %s, whole table: %s.", "dat": "- %s against %s: %d rows meet it, %d rows do not.",
            "xh": "- %s highest: %s; lowest: %s.", "ky_mo": "- Period still running: figures are progress so far.",
            "ky_mo_den": "- Period still running: figures are progress up to %s.",
            "bang": "Fetched %d rows", "bang_tong": " — totals: ",
-           "khong_ai": "(AI commentary temporarily unavailable.)"},
+           "khong_ai": "(AI commentary temporarily unavailable.)",
+           "toi_thieu": "Fetched %d rows of data.", "khong_dong": "No data rows for this question."},
     "ko": {"tong": "- %s (전체): %s.", "dat": "- %s %s 대비: 달성 %d행, 미달 %d행.",
            "xh": "- %s 최고: %s; 최저: %s.", "ky_mo": "- 기간 진행 중: 현재까지의 진행 수치입니다.",
            "ky_mo_den": "- 기간 진행 중: %s까지의 진행 수치입니다.",
            "bang": "데이터 %d행을 가져왔습니다", "bang_tong": " — 합계: ",
-           "khong_ai": "(AI 해설을 일시적으로 사용할 수 없습니다.)"},
+           "khong_ai": "(AI 해설을 일시적으로 사용할 수 없습니다.)",
+           "toi_thieu": "데이터 %d행을 가져왔습니다.", "khong_dong": "이 질문에 해당하는 데이터 행이 없습니다."},
 }
 # Nguon nguong doc tu nhan_dinh (muc trang_thai["nguong"]["nguon"]): (nguoi dung dat, da duyet) — H53
 _NHAN_NGUON = {"vi": ("ngưỡng anh đặt", "ngưỡng đã duyệt"), "en": ("the threshold you set", "the approved threshold"),
@@ -350,3 +353,12 @@ def cau_du_phong(rows: Any, nd: Any, locale: Any) -> str:
     lang = _lang(locale)
     ds = [r for r in (rows if isinstance(rows, list) else []) if isinstance(r, dict)]
     return "\n".join([_dong_bang(ds, lang)] + dong_nhan_dinh(nd, lang) + [_MAU[lang]["khong_ai"]])
+
+
+def cau_toi_thieu(so_dong: Any, locale: Any) -> str:
+    """B106 sua 3 (bao_dam_co_chu): cau toi thieu khi phan hoi co khoi du lieu ma KHONG co chu nao ("Đã lấy N dòng dữ
+    liệu." / "Không có dòng dữ liệu nào cho câu hỏi này."), cau theo ngon ngu nguoi hoi. BAI 49: cau tra loi cho nguoi
+    dung chi dung o day (response_blocks goi ham nay, khong giu chuoi mau rieng). Chieu phu thuoc: response_blocks ->
+    khung_tra_loi (nhap dau file); khung_tra_loi chi nhap response_blocks tre (trong ham, _dong_bang) nen khong vong."""
+    m = _MAU[_lang(locale)]
+    return (m["toi_thieu"] % so_dong) if so_dong else m["khong_dong"]

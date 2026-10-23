@@ -266,7 +266,14 @@ class FakeCache:
 
 FC = FakeCache()
 RC = redis_cache.cache
-_TOM_TAT_THAT = A._tom_tat_du_phong
+# HOA-e470fff: diem bom loi "tom tat du phong hong" doi sang diem TUONG UNG moi. Truoc: app._tom_tat_du_phong (bi BAI 49
+# e2fa59c3 xoa: `git show e2fa59c3 -- Backend/app/app.py` co `-def _tom_tat_du_phong`). Nay app.py goi
+# khung_tra_loi.cau_du_phong (import tai cho goi, app.py ~4503: `from app.ai.khung_tra_loi import cau_du_phong`) nen
+# thay thuoc tinh cua module khung_tra_loi la bom dung diem do. Hanh vi giu nguyen: tom tat hong -> app nuot loi, de
+# analysis_text rong -> response_blocks.bao_dam_co_chu dung cau toi thieu.
+from app.ai import khung_tra_loi as KTL  # noqa: E402
+
+_TOM_TAT_THAT = KTL.cau_du_phong
 
 
 def _tom_tat(*a, **k):
@@ -288,7 +295,7 @@ def cai_gia():
     query_rewriter.rewrite_query = fake_rewrite
     mes_gateway.request = fake_mes
     A.planner = Planner
-    A._tom_tat_du_phong = _tom_tat
+    KTL.cau_du_phong = _tom_tat
     DBMOD.get_db_session = phien_db
     RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
 
@@ -882,6 +889,36 @@ def phan_h():
         t = fe_chi_text(bl)
         check(tag + ": khong noi 'khong co dong' khi bang co dong", not any(x in t for x in KHONG_DONG), t)
         check(tag + ": bang du 3 dong", so_dong_bang(bl) == 3)
+        # HOA-e470fff (luat dau-cuoi): /analyze that. Cau toi thieu chi ra khi sau tom tat hong + LLM rong ma KHONG con
+        # chu nao: dong khung cua khung_tra_loi.lap_payload cung la chu (nen luot binh thuong khong toi cau toi thieu).
+        # Duong suy thoai co that cua app.py (~5035, "lap hong: bo khoa noi bo, giu cau chinh"): lap_payload nem loi ->
+        # chat_text = cau chinh (rong) -> bao_dam_co_chu. Cau toi thieu phai dung chu B106 va LAY tu
+        # khung_tra_loi.cau_toi_thieu (BAI 49: cau tra loi chi dung o khung_tra_loi).
+        _lap_that = KTL.lap_payload
+
+        def _lap_hong(payload):
+            raise ValueError("b106t3: khung hong")
+        mong = {"vi": "Đã lấy 3 dòng dữ liệu.", "en": "Fetched 3 rows of data.", "ko": "데이터 3행을 가져왔습니다."}[loc]
+        _ct_that = KTL.cau_toi_thieu
+        KTL.lap_payload = _lap_hong
+        try:
+            ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL, tom_tat_hong=True, llm="")
+            tg = "H (d) tom tat hong + LLM rong + khung hong [%s]" % loc
+            # (khong dung kiem_vong_tron: ba hong cung luc thi history._assistant_text -> Message.content = "" vi chi nhin
+            # chat_text / clarify / notice / ui_command; day la ngu canh LLM, FE doc qua blocks — ghi chu cho dieu phoi)
+            bl = j.get("blocks")
+            check(tg + ": 200", ma == 200, ma)
+            kiem_hop_dong(tg, bl)
+            check(tg + ": chu = cau toi thieu B106 %r" % mong, fe_chi_text(bl) == mong, fe_chi_text(bl))
+            check(tg + ": cau = khung_tra_loi.cau_toi_thieu(3)", fe_chi_text(bl) == KTL.cau_toi_thieu(3, loc),
+                  fe_chi_text(bl))
+            check(tg + ": bang con du 3 dong (khong giau so lieu)", so_dong_bang(bl) == 3)
+            KTL.cau_toi_thieu = lambda n, lc: "SENTINEL-HOA-%s-%s" % (n, lc)
+            ma, j, sid, u = hoi(CAU_DATA[loc], loc, plan=SL, tom_tat_hong=True, llm="")
+            check(tg + ": /analyze LAY cau toi thieu tu khung_tra_loi (thay ham -> cau doi)",
+                  ma == 200 and ("SENTINEL-HOA-3-" + loc) in fe_chi_text(j.get("blocks")), fe_chi_text(j.get("blocks")))
+        finally:
+            KTL.cau_toi_thieu, KTL.lap_payload = _ct_that, _lap_that
 
         # ---- (1) thieu chu khong phai loi: bang / bieu do / 0 dong + link (don vi, duong /analyze)
         DEC = {"entity": "production", "viz": "table", "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}}
@@ -1044,9 +1081,13 @@ DOT_BIEN = [
         "b = dict(b, message=cau_theo_ma(b.get(\"code\"), ngon))", "b = dict(b)")]),
     ("S3-1 cau toi thieu khong dem dong", "app/response_blocks.py", [(
         "n = sum(len(b.get(\"rows\") or []) for b in blocks if b.get(\"type\") == \"table\")", "n = 0")]),
-    ("S3-1 cau toi thieu luon tieng Viet", "app/response_blocks.py", [(
-        "(_CAU_TOI_THIEU[\"dong\"][ngon] % n) if n else _CAU_TOI_THIEU[\"khong_dong\"][ngon]",
-        "(_CAU_TOI_THIEU[\"dong\"][\"vi\"] % n) if n else _CAU_TOI_THIEU[\"khong_dong\"][\"vi\"]")]),
+    # HOA-e470fff: cau toi thieu nay o khung_tra_loi.cau_toi_thieu (BAI 49) -> hai dot bien dat lai o do
+    ("S3-1 cau toi thieu luon tieng Viet", "app/ai/khung_tra_loi.py", [(
+        "    m = _MAU[_lang(locale)]\n    return (m[\"toi_thieu\"]", "    m = _MAU[\"vi\"]\n    return (m[\"toi_thieu\"]")]),
+    ("S3-1 cau toi thieu khong dem dong (luon 'khong co dong')", "app/ai/khung_tra_loi.py", [(
+        "return (m[\"toi_thieu\"] % so_dong) if so_dong else m[\"khong_dong\"]", "return m[\"khong_dong\"]")]),
+    ("S3-1 response_blocks dung cau rieng thay vi khung_tra_loi", "app/response_blocks.py", [(
+        "    return khung_tra_loi.cau_toi_thieu(n, ngon)", "    return (\"%d\" % n) if n else \"-\"")]),
     ("S3-2 khop lua chon bang chuoi con", "app/response_blocks.py", [(
         "return bool(ten) and re.search(r\"(?<![\\w-])%s(?![\\w-])\" % re.escape(ten), chu, re.IGNORECASE) is not None",
         "return bool(ten) and ten.lower() in chu.lower()")]),

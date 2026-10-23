@@ -9,6 +9,7 @@ T5 bao cao hoi thoai dem proxy_chan rieng (score_chains, stdout, file .md).
 T6 dot bien (ban sao trong mkdtemp) — moi dot bien phai lam do it nhat mot ca.
 Khong goi Sun / Groq / MES. Chay: python tests/test_b104_tester.py (tu thu muc Backend).
 """
+import ast
 import contextlib
 import importlib.util
 import io
@@ -24,8 +25,10 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 EVAL = os.path.join(BACKEND, "tests", "eval")
 sys.path.insert(0, EVAL)
+sys.path.insert(0, BACKEND)
 
 import nap_thieu  # noqa: E402
+from app.adapters import errors as _ERR  # noqa: E402  (ma loi MES: MOT nguon, khong viet chuoi tho)
 
 APP_SRC = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 
@@ -38,14 +41,14 @@ def nap(path, ten):
 
 
 # Dang payload Sun that tra (doi chieu nguon app.py ben duoi, T1.0)
-P_HTTP_599 = {"error": "mes_http_error", "mes_status": 599, "chat_text": "MES chưa trả được dữ liệu (lỗi 599)",
+P_HTTP_599 = {"error": _ERR.MES_HTTP_ERROR, "mes_status": 599, "chat_text": "MES chưa trả được dữ liệu (lỗi 599)",
               "planner_result": {"data": [], "count": 0}}
-P_HTTP_404 = {"error": "mes_http_error", "mes_status": 404, "chat_text": "MES chưa trả được dữ liệu (lỗi 404)",
+P_HTTP_404 = {"error": _ERR.MES_HTTP_ERROR, "mes_status": 404, "chat_text": "MES chưa trả được dữ liệu (lỗi 404)",
               "planner_result": {"data": [], "count": 0}}
 P_HTTP_502 = dict(P_HTTP_404, mes_status=502)
-P_HTTP_KHONG_MA = {"error": "mes_http_error", "chat_text": "MES chưa trả được dữ liệu, bạn thử lại sau ít phút.",
+P_HTTP_KHONG_MA = {"error": _ERR.MES_HTTP_ERROR, "chat_text": "MES chưa trả được dữ liệu, bạn thử lại sau ít phút.",
                    "planner_result": {"data": [], "count": 0}}
-P_UNREACH = {"error": "mes_unreachable", "chat_text": "Không kết nối được tới hệ thống MES lúc này.",
+P_UNREACH = {"error": _ERR.MES_UNREACHABLE, "chat_text": "Không kết nối được tới hệ thống MES lúc này.",
              "planner_result": {"data": [], "count": 0}}
 P_OK = {"decision": {"entity": "production"}, "planner_result": {"data": [{"a": 1}], "count": 1}, "blocks": [],
         "chat_text": "Có 1 lệnh"}
@@ -62,19 +65,19 @@ def bo_kiem(re_mod, mr_mod, tmp):
     pl = re_mod.phan_loai_thieu
     # ---------------- T1 dang payload loi
     check("T1.1 mes_http_error 599, khong log -> missing", pl(P_HTTP_599, [], []) == {
-        "missing": True, "proxy_chan": False, "mes_loi": {"error": "mes_http_error", "mes_status": 599}})
+        "missing": True, "proxy_chan": False, "mes_loi": {"error": _ERR.MES_HTTP_ERROR, "mes_status": 599}})
     check("T1.2 mes_http_error 404 -> khong missing, mes_loi giu ma", pl(P_HTTP_404, [], []) == {
-        "missing": False, "proxy_chan": False, "mes_loi": {"error": "mes_http_error", "mes_status": 404}})
+        "missing": False, "proxy_chan": False, "mes_loi": {"error": _ERR.MES_HTTP_ERROR, "mes_status": 404}})
     check("T1.3 mes_http_error 502 -> khong missing", pl(P_HTTP_502, [], [])["missing"] is False)
     check("T1.4 mes_http_error khong mes_status -> mes_loi ma None, khong missing", pl(P_HTTP_KHONG_MA, [], []) == {
-        "missing": False, "proxy_chan": False, "mes_loi": {"error": "mes_http_error", "mes_status": None}})
+        "missing": False, "proxy_chan": False, "mes_loi": {"error": _ERR.MES_HTTP_ERROR, "mes_status": None}})
     check("T1.5 mes_unreachable -> khong missing", pl(P_UNREACH, [], []) == {
-        "missing": False, "proxy_chan": False, "mes_loi": {"error": "mes_unreachable", "mes_status": None}})
+        "missing": False, "proxy_chan": False, "mes_loi": {"error": _ERR.MES_UNREACHABLE, "mes_status": None}})
     check("T1.6 mes_unreachable + dong missing.log -> missing", pl(P_UNREACH, ["TMS GET /api/x?"], [])["missing"])
     check("T1.7 no_permission / mes_unauthorized khong phai loi MES",
           re_mod.loi_mes({"error": "no_permission"}) is None and re_mod.loi_mes({"error": "mes_unauthorized"}) is None
           and re_mod.loi_mes({"error": "mes_missing_access_token"}) is None)
-    check("T1.8 mes_status bool True khong bi coi la so", pl({"error": "mes_http_error", "mes_status": True}, [], [])
+    check("T1.8 mes_status bool True khong bi coi la so", pl({"error": _ERR.MES_HTTP_ERROR, "mes_status": True}, [], [])
           ["missing"] is False)
     check("T1.9 resp None khong no", pl(None, [], []) == {"missing": False, "proxy_chan": False, "mes_loi": None})
     # ---------------- T2 luot binh thuong / chat_text
@@ -175,12 +178,41 @@ def bao(ten, ok):
 
 
 # T1.0 doi chieu dang payload voi nguon app.py (khong co dang nao ngoai danh sach tren)
+# HOA-e470fff: B93c (5fcc948c) them ma `mes_du_lieu_hong` (MES tra 200 nhung du lieu hong) o cung cau lenh tra
+# mes_http_error; tap ma "MES khong tra duoc du lieu" nay gio khai MOT cho (app/adapters/errors.py) va app.py tra bang
+# hang do. Yeu cau moi lam bang chung: BACKLOG B93c + B104 (diem khong tinh luot loi MES) — luot gap MES hong du lieu
+# cung la loi moi truong. T1.0 doc cac ma `error` app.py tra (chuoi tho HOAC hang errors.X) va doi chieu voi tap do.
+
+
+def _ma_error_app():
+    """Moi gia tri co dang mes_* cua khoa "error" trong app.py: chuoi tho + hang errors.X (resolve qua errors.py)."""
+    ma = set()
+    for n in ast.walk(ast.parse(APP_SRC)):
+        if isinstance(n, ast.Dict):
+            for k, v in zip(n.keys, n.values):
+                if isinstance(k, ast.Constant) and k.value == "error":
+                    for x in ast.walk(v):
+                        if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.startswith("mes_"):
+                            ma.add(x.value)
+                        elif (isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors"
+                              and str(getattr(_ERR, x.attr, "")).startswith("mes_")):
+                            ma.add(getattr(_ERR, x.attr))
+    return ma
+
+
+_MA_APP = _ma_error_app()
 bao("T1.0 app.py tra mes_http_error + mes_status khi co ma",
-    '"error": "mes_http_error", **({"mes_status": _ma} if _ma else {})' in APP_SRC)
-bao("T1.0 app.py tra mes_unreachable", '"error": "mes_unreachable"' in APP_SRC)
+    "errors.MES_HTTP_ERROR, **({\"mes_status\": _ma} if _ma else {})" in APP_SRC
+    and _ERR.MES_HTTP_ERROR in _MA_APP)
+bao("T1.0 app.py tra mes_du_lieu_hong (B93c) cung cau lenh", "errors.MES_DU_LIEU_HONG if _hong else" in APP_SRC
+    and _ERR.MES_DU_LIEU_HONG in _MA_APP)
+bao("T1.0 app.py tra mes_unreachable", _ERR.MES_UNREACHABLE in _MA_APP)
 bao("T1.0 app.py khong con dang error khac chua mes_",
-    set(re.findall(r'"error": "(mes_[a-z_]+)"', APP_SRC)) <= {"mes_http_error", "mes_unreachable", "mes_unauthorized",
-                                                                  "mes_missing_access_token"})
+    _MA_APP <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | {"mes_unauthorized",
+                "mes_missing_access_token"})
+bao("T1.0 moi ma 'MES khong tra duoc du lieu' app.py tra deu nam trong MES_LOI cua bo cham (khong hut ma nao)",
+    set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) <= _MA_APP and _ERR.MA_MES_KHONG_TRA_DU_LIEU
+    == {_ERR.MES_HTTP_ERROR, _ERR.MES_UNREACHABLE, _ERR.MES_DU_LIEU_HONG})
 
 ROOT = tempfile.mkdtemp(prefix="b104t_")
 try:
@@ -203,7 +235,7 @@ try:
         ("D2 bo co proxy_chan", "re", "chan = bool(chan_paths)", "chan = False"),
         ("D3 chan cung tinh la thieu", "re", "(ma_proxy and not chan)", "(ma_proxy)"),
         ("D4 doc chat_text", "re", 'err = (resp or {}).get("error")',
-         'err = "mes_http_error" if "599" in str((resp or {}).get("chat_text")) else (resp or {}).get("error")'),
+         'err = ERR.MES_HTTP_ERROR if "599" in str((resp or {}).get("chat_text")) else (resp or {}).get("error")'),
         ("D5 proxy ghi chan vao missing.log", "mr", 'os.path.join(SNAP_DIR, "chan.log")',
          'os.path.join(SNAP_DIR, "missing.log")'),
         ("D6 score_chains khong dem proxy_chan", "re",

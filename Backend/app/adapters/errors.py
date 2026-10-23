@@ -1,3 +1,11 @@
+# Ma `error` cua payload /analyze khi MES KHONG tra duoc du lieu (khong phai loi token / quyen / cau hinh). MOT cho khai:
+# app.py tra bang cac hang nay, bo cham tests/eval/run_eval.py (MES_LOI) lay chinh tap nay de loai luot loi moi truong.
+MES_HTTP_ERROR = "mes_http_error"          # MES tra ma HTTP loi
+MES_UNREACHABLE = "mes_unreachable"        # khong ket noi duoc MES
+MES_DU_LIEU_HONG = "mes_du_lieu_hong"      # B93c: MES tra 200 nhung du lieu khong doc duoc
+MA_MES_KHONG_TRA_DU_LIEU = frozenset({MES_HTTP_ERROR, MES_UNREACHABLE, MES_DU_LIEU_HONG})
+
+
 class MesAuthError(Exception):
     """MES rejected our credentials (401/601 unauthorized_invalid_token)."""
 

@@ -17,6 +17,7 @@ from app.settings import settings
 from app.security import attach_cors, require_bearer
 from app.middlewares import RequestIDMiddleware, limiter
 from slowapi.errors import RateLimitExceeded
+from app.adapters import errors
 from app.adapters.errors import MesAuthError, ThieuNhaMay, la_loi_cau_hinh, la_loi_token
 from app.adapters.hoi_sau_service import HoiSauTraLoi, HoiSauVeDuongCu
 from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
@@ -3500,7 +3501,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": "mes_du_lieu_hong" if _hong else "mes_http_error", **({"mes_status": _ma} if _ma else {})}
+                    "error": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, **({"mes_status": _ma} if _ma else {})}
 
         async def _tra_loi_bang_cu(ghi_chu=None, nguon="hoi_sau_ve_duong_cu"):
             """Tra loi cau hoi ve bang vua xem (about_result). None = khong tra loi duoc -> di tiep planner.
@@ -4232,7 +4233,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning("MES unreachable for %s: %s", fc_show or "?", _safe_err(e, request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg,
-                    "planner_result": {"data": [], "count": 0}, "error": "mes_unreachable"}
+                    "planner_result": {"data": [], "count": 0}, "error": errors.MES_UNREACHABLE}
         except HoiSauVeDuongCu as e:
             # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
             # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
