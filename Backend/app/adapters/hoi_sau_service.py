@@ -284,10 +284,10 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not any(r.get("section") == sec for r in rows):
             # Bang rong noi ro, khong in "0" (0 dong != 0 su kien da kiem)
             data_notes.ghi_cau("hs_khong_nghi_pham", ten=lambda lg: ktl.cau(ma_ten, lg), line=line)
-    for g in (got.get("ghi_chu") or [])[1:]:
-        # ghi_chu[0] la ghi chu ky thuat ve khoa line (luon co); cac muc sau (loc model, walk bi cat, model khong
-        # co nut song) thay doi cach doc bang -> hien
-        data_notes.mark_note(str(g), str(g))
+    for ma_g, tp_g in (got.get("ghi_chu_cau") or []):
+        # ghi_chu[0] la ghi chu ky thuat ve khoa line (luon co, khong hien); cac muc sau (loc model, walk bi cat,
+        # model khong co nut song) thay doi cach doc bang -> hien, ba ngon ngu qua khung_tra_loi (BAI56)
+        data_notes.ghi_cau(ma_g, **tp_g)
     logger.info("[DW] hoi sau %s %s (%s) line %s model %s %s..%s: %d dong (ban sao %s)", chi_so, code, routing,
                 line, model, d0, d1_that, len(rows), _ddmm(snap) or "?")
     return rows

@@ -93,7 +93,7 @@ _LABELS_EN = {
 
 def column_label(key: str, locale: str = "vi") -> str:
     """Nhan hien thi cua mot cot theo ngon ngu nguoi hoi."""
-    if str(locale or "vi").lower().startswith("vi"):
+    if khung_tra_loi.ngon_ngu(locale) == 0:
         return _LABELS_VI.get(key, key)
     return _LABELS_EN.get(key) or _LABELS_VI.get(key, key)
 
@@ -352,7 +352,7 @@ def _coverage_kpi(rows: List[dict]) -> Optional[Dict[str, Any]]:
 
 def _suggestions(entity: str, rows: List[dict], viz: str, locale: str) -> List[Dict[str, str]]:
     """Cau hoi goi y tiep theo — chi goi y nhung gi Sun THUC SU tra loi duoc."""
-    if not str(locale or "vi").lower().startswith("vi"):
+    if khung_tra_loi.ngon_ngu(locale) != 0:
         return []
     out: List[Dict[str, str]] = []
     cols = set(rows[0].keys()) if rows else set()
@@ -378,7 +378,7 @@ ROOT_CAUSE_SECTIONS = (
 
 
 def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
-    vi = str(locale or "vi").lower().startswith("vi")
+    vi = khung_tra_loi.ngon_ngu(locale) == 0
     out: List[Dict[str, Any]] = []
     for sec, role, t_vi, t_en in ROOT_CAUSE_SECTIONS:
         part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]
@@ -458,7 +458,7 @@ def _truy_vet_nhan_vt_title(rows: List[Any], vi: bool) -> Optional[str]:
 
 
 def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
-    vi = str(locale or "vi").lower().startswith("vi")
+    vi = khung_tra_loi.ngon_ngu(locale) == 0
     out: List[Dict[str, Any]] = []
     for sec, t_vi, t_en in TRACE_SECTIONS:
         part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]

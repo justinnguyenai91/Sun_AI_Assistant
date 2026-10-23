@@ -51,6 +51,7 @@ from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, la_loi_cau_hinh, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
+from app.ai import khung_tra_loi as ktl  # BAI56: moi cau ghi chu vi/en/ko nam o khung_tra_loi
 
 logger = logging.getLogger(__name__)
 
@@ -161,43 +162,21 @@ def _ghi_chu_op_line(rows: List[Dict[str, Any]], factory: Optional[str]) -> None
 
     fname = display_name(factory)
 
-    def _ds(lines: List[str]) -> Tuple[str, str]:
+    def _ds(lines: List[str]) -> Any:
         shown = ", ".join(lines[:5])
         more = len(lines) - 5
-        return (shown + (" … (+%d line)" % more if more > 0 else ""),
-                shown + (" … (+%d)" % more if more > 0 else ""))
+        return lambda lg: shown + (ktl.cau("oee_them_line", lg, n=more) if more > 0 else "")
 
     if sat:
-        dv, dk = _ds(sat)
-        data_notes.mark_note(
-            "%s: line %s có OP vượt 100 %% — hiếm gặp ở line này, có thể do sự cố hệ thống khiến người dùng dồn quét "
-            "kết quả vào một lúc. Số giữ nguyên." % (fname, dv),
-            "%s: line %s has OP above 100 %% — rare on this line, possibly a system incident that made users scan "
-            "results all at once. Figures kept as is." % (fname, dv),
-            "%s: 라인 %s OP 100%% 초과 — 이 라인에서는 드문 경우로, 시스템 장애로 사용자가 실적을 한꺼번에 스캔했을 수 "
-            "있습니다. 수치는 그대로 유지합니다." % (fname, dk),
-            gop={"vai": "ly_do", "lines": list(sat),  # B98 (c): ly do gop vao dong "Số vô lý" cung line
-                 "vi": "hiếm gặp ở line này, có thể do sự cố hệ thống khiến người dùng dồn quét kết quả vào một lúc",
-                 "en": "rare on this line, possibly a system incident that made users scan results all at once",
-                 "ko": "이 라인에서는 드문 경우로, 시스템 장애로 사용자가 실적을 한꺼번에 스캔했을 수 있습니다"})
+        data_notes.ghi_cau("oee_sat", f=fname, l=_ds(sat),
+                           gop=_ly_do_gop("oee_gop_sat", list(sat)))  # B98 (c): ly do gop vao dong "Số vô lý" cung line
     if khac or khac_khong_ro:
         if khac:
-            dv, dk = _ds(khac)
-            lv, le, lk = "line %s có OP" % dv, "line %s has OP" % dv, "라인 %s OP" % dk
+            x = _lg("oee_khac_line", l=_ds(khac))
         else:
-            lv, le, lk = "có dòng OP", "some rows have OP", "일부 행 OP"
-        data_notes.mark_note(
-            "%s: %s vượt 100 %% — sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất "
-            "thật. Số giữ nguyên." % (fname, lv),
-            "%s: %s above 100 %% — output may be time-shifted because labels are printed / results scanned before "
-            "or after the actual production time. Figures kept as is." % (fname, le),
-            "%s: %s 100%% 초과 — 라벨 출력 / 실적 스캔을 실제 생산 시간 전후에 하여 생산량 시간이 어긋났을 수 "
-            "있습니다. 수치는 그대로 유지합니다." % (fname, lk),
-            gop={"vai": "ly_do", "lines": list(khac),  # rong (chi dong khong ro line) -> warnings() khong gop
-                 "vi": "sản lượng có thể lệch giờ do in tem / quét kết quả trước hoặc sau giờ sản xuất thật",
-                 "en": "output may be time-shifted because labels are printed / results scanned before or after the "
-                       "actual production time",
-                 "ko": "라벨 출력 / 실적 스캔을 실제 생산 시간 전후에 하여 생산량 시간이 어긋났을 수 있습니다"})
+            x = _lg("oee_khac_dong")
+        # lines rong (chi dong khong ro line) -> warnings() khong gop
+        data_notes.ghi_cau("oee_khac", f=fname, x=x, gop=_ly_do_gop("oee_gop_khac", list(khac)))
 
 
 def _shift_norm(name: Optional[str]) -> str:
@@ -216,34 +195,54 @@ def _fmt_min(m: float, dec: str) -> str:
     return s.replace(".", dec)
 
 
+_LG = ("vi", "en", "ko")
+
+
+def _dec(lg: str) -> str:
+    """Dau thap phan theo ngon ngu: vi dau phay, en / ko dau cham (so trong ghi chu)."""
+    return "," if ktl.ngon_ngu(lg) == 0 else "."
+
+
+def _pc(v: float, lg: str) -> str:
+    return ("%.2f" % v).replace(".", _dec(lg))
+
+
+def _lg(ma: str, **kw: Any) -> Any:
+    """Cau cua catalog khung_tra_loi thanh ham(lg): tham so la ham(lg) thi tinh theo tung ngon ngu."""
+    return lambda lg: ktl.cau(ma, lg, **{k: (v(lg) if callable(v) else v) for k, v in kw.items()})
+
+
+def _ba(fn: Any) -> Tuple[str, str, str]:
+    """ham(lg) -> (vi, en, ko)."""
+    return tuple(fn(g) for g in _LG)  # type: ignore[return-value]
+
+
+def _ly_do_gop(ma: str, lines: List[str]) -> Dict[str, Any]:
+    """Thong tin gop B98 (c): ly do theo line (vai "ly_do") voi van ban vi/en/ko lay tu catalog."""
+    return {"vai": "ly_do", "lines": lines, "vi": ktl.cau(ma, "vi"), "en": ktl.cau(ma, "en"), "ko": ktl.cau(ma, "ko")}
+
+
 def _tron2(v: Optional[float]) -> Optional[float]:
     return round(v, 2) if v is not None else None
 
 
-def _am_vi_en(g: str, chi: str, v: Optional[float], phan: List[Tuple[str, str, float]],
-              ds: List[Tuple[str, str]]) -> None:
+def _am_vi_en(g: str, chi: str, v: Optional[float], phan: List[Tuple[str, float]], ds: List[Any]) -> None:
     """B65-1 vong sua (luat 5): OA / OQ tinh tu lich / phut dung / san luong / loi AM van hien so; them mot cau
-    neu dung phan am de ghi chu. phan = [(ten vi, ten en, gia tri)]; chi cac phan < 0 duoc neu."""
-    am = [(tv, te, x) for tv, te, x in phan if x < 0]
+    neu dung phan am de ghi chu. phan = [(ma cau ten phan, gia tri)]; chi cac phan < 0 duoc neu. ds nhan ham(lg)."""
+    am = [(ma, x) for ma, x in phan if x < 0]
     if v is None or not am:
         return
-    s = ("%.2f" % v)
-    ds.append(("%s %s %s%% — %s" % (g, chi, s.replace(".", ","), ", ".join(
-                  "%s âm (%s)" % (tv, _fmt_min(x, ",")) for tv, _, x in am)),
-               "%s %s %s%% — %s" % (g, chi, s, ", ".join(
-                  "negative %s (%s)" % (te, _fmt_min(x, ".")) for _, te, x in am))))
+    ds.append(lambda lg: ktl.cau("oee_am_dong", lg, g=g, chi=chi, v=_pc(v, lg), ds=", ".join(
+        ktl.cau("oee_am_phan", lg, t=ktl.cau(ma, lg), x=_fmt_min(x, _dec(lg))) for ma, x in am)))
 
 
-def _ghi_chu_am(ds: List[Tuple[str, str]]) -> None:
+def _ghi_chu_am(ds: List[Any]) -> None:
     """Gop cac nhom co OA / OQ tinh tu so am thanh MOT ghi chu "Số vô lý", toi da 5 nhom nhu over_groups."""
     if not ds:
         return
     more = len(ds) - 5
-    tv = "; ".join(v for v, _ in ds[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
-    te = "; ".join(e for _, e in ds[:5]) + (" … (+%d groups)" % more if more > 0 else "")
-    data_notes.mark_note("Số vô lý: %s; số giữ nguyên, kiểm tra lịch làm việc / dữ liệu dừng, sản lượng." % tv,
-                         "Implausible figure: %s; figures kept as is, check the work calendar / stop and "
-                         "output data." % te)
+    data_notes.ghi_cau("oee_vo_ly_am", x=lambda lg: "; ".join(f(lg) for f in ds[:5]) + (
+        ktl.cau("oee_them_nhom", lg, n=more) if more > 0 else ""))
 
 
 def _num(v: Any) -> Optional[float]:
@@ -293,13 +292,9 @@ def _ghi_chu_loss_bad(data: Dict[str, Any], scope: str, factory: str) -> None:
         return
     from app.planner.factory_registry import display_name
     fname = display_name(factory)
-    kind_vi, kind_en = (("dừng máy", "machine stops") if scope == "machine"
-                        else ("dừng line (sản xuất)", "line (production) stops"))
-    data_notes.mark_note(
-        "%s: %s — Đã loại %d đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, %s phút)."
-        % (fname, kind_vi, n, _fmt_min(mins, ",")),
-        "%s: %s — Excluded %d invalid stop segment(s) (negative or longer than 24 hours, %s min)."
-        % (fname, kind_en, n, _fmt_min(mins, ".")))
+    kind = "oee_dung_may" if scope == "machine" else "oee_dung_line"
+    data_notes.ghi_cau("oee_dung_khong_hl", f=fname, kind=lambda lg: ktl.cau(kind, lg), n=n,
+                       m=lambda lg: _fmt_min(mins, _dec(lg)))
 
 
 # Chuoi so luong chi nhan dang thap phan ASCII tron: float() cua Python con doc '1e3', '1_000',
@@ -654,16 +649,11 @@ class OeeService:
         if off_range:
             logger.warning("[OEE] %s %s..%s: %d/%d luot quet actualDate ngoai ky (MES khong loc theo ngay quet?)"
                            " -> bo", factory, d_from, d_to, off_range, valid)
-            data_notes.mark_note(
-                "%s: Đã bỏ %d/%d lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét)."
-                % (fname, off_range, valid),
-                "%s: Dropped %d/%d scans dated outside the requested period (the MES may not be filtering by "
-                "scan date)." % (fname, off_range, valid))
+            data_notes.ghi_cau("oee_scan_ngoai_ky", f=fname, a=off_range, b=valid)
         if bad_qty:
             logger.warning("[OEE] %s %s..%s: %d luot quet serialQty khong doc duoc -> bo",
                            factory, d_from, d_to, bad_qty)
-            data_notes.mark_note("%s: %d lượt quét có số lượng không đọc được, không tính." % (fname, bad_qty),
-                                 "%s: %d scans have an unreadable quantity and were not counted." % (fname, bad_qty))
+            data_notes.ghi_cau("oee_scan_qty_hong", f=fname, n=bad_qty)
 
         defects = []
         for rec in pdef:
@@ -777,19 +767,12 @@ class OeeService:
         # B54s (sau B54a1): block source phai noi "kho, ban sao ngay ..." nhu cac duong kho khac
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
-        kind_vi, kind_en = (("dừng máy", "machine stops") if scope == "machine"
-                            else ("dừng line (sản xuất)", "line (production) stops"))
+        kind = "oee_dung_may" if scope == "machine" else "oee_dung_line"
         bad, bad_min, cal_bad = int(got.get("bad_rows") or 0), float(got.get("bad_minutes") or 0.0), \
             int(got.get("cal_bad") or 0)
-        data_notes.mark_note(
-            "%s: %s từ %s đến %s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %s (%s, MES production); "
-            "không cộng dừng máy với dừng line. Đã loại %d đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, %s phút) "
-            "và %d đoạn lịch làm việc không hợp lệ."
-            % (fname, kind_vi, frm_s, to_s, snap or "không rõ ngày", code, bad, _fmt_min(bad_min, ","), cal_bad),
-            "%s: %s from %s to %s (calendar days, closed months). Source: data warehouse copy of %s (%s, MES "
-            "production); machine and line stops are never added together. Excluded %d invalid stop segment(s) "
-            "(negative or longer than 24 hours, %s min) and %d invalid work-calendar segment(s)."
-            % (fname, kind_en, frm_s, to_s, snap or "unknown date", code, bad, _fmt_min(bad_min, "."), cal_bad))
+        data_notes.ghi_cau("oee_kho_dung", f=fname, kind=lambda lg: ktl.cau(kind, lg), a=frm_s, b=to_s,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg), code=code, bad=bad,
+                           m=lambda lg: _fmt_min(bad_min, _dec(lg)), cal=cal_bad)
         logger.info("[DW] dung %s %s (%s) %s..%s: %d nhom, loai %d doan (ban sao %s)", scope, code, routing,
                     d_from, d_to, len(rows), bad, snap or "?")
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
@@ -893,24 +876,11 @@ class OeeService:
         # B09e1: duong OEE kho thieu origin -> block source khong noi "kho, ban sao ngay ..." nhu 5 duong kho khac
         data_notes.mark_origin(data_notes.ORIGIN_KHO, snap)
         frm_s, to_s = d_from.strftime("%d/%m/%Y"), d_to.strftime("%d/%m/%Y")
-        data_notes.mark_note(
-            "%s: OEE từ %s đến %s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %s (%s, MES production). "
-            "OP theo tact time của lệnh sản xuất (giây/sản phẩm) trong bản sao; lịch làm việc theo process cuối của "
-            "line, dừng line chỉ tính dừng hợp lệ có tính năng suất — có thể lệch nhẹ với MES trực tiếp (MES sửa tact "
-            "sau, lịch nhiều process). Kế hoạch (plan) không đọc từ kho."
-            % (fname, frm_s, to_s, snap or "không rõ ngày", code),
-            "%s: OEE from %s to %s (calendar days, closed months). Source: data warehouse copy of %s (%s, MES "
-            "production). OP uses the production order's tact time (seconds/unit) in the copy; work calendar of the "
-            "line's last process, line stops only valid productive stops — may differ slightly from live MES (tact "
-            "edited later, multi-process calendars). Plan quantity is not read from the warehouse."
-            % (fname, frm_s, to_s, snap or "unknown date", code))
+        data_notes.ghi_cau("oee_kho_oee", f=fname, a=frm_s, b=to_s,
+                           snap=lambda lg: snap or ktl.cau("mes_ngay_khong_ro", lg), code=code)
         if no_tact_total > 0:
             nv = ("%.3f" % no_tact_total).rstrip("0").rstrip(".")
-            data_notes.mark_note(
-                "%s: %s sp không có tact time (lệnh thiếu tact hoặc không nối được lệnh) — OP để trống ở nhóm có "
-                "sản phẩm này, không đoán tact." % (fname, nv.replace(".", ",")),
-                "%s: %s units have no tact time (order without tact or not linked to an order) — OP left blank for "
-                "the groups containing them; tact is not guessed." % (fname, nv))
+            data_notes.ghi_cau("oee_kho_no_tact", f=fname, n=lambda lg: nv.replace(".", _dec(lg)))
         logger.info("[DW] OEE %s (%s) %s..%s: %d dong line x ngay, %s sp khong tact (ban sao %s)", code, routing,
                     d_from, d_to, len(rows), no_tact_total, snap or "?")
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": [],
@@ -931,8 +901,9 @@ class OeeService:
         if over:
             shown = over[:5]
             more = len(over) - len(shown)
-            tv = "; ".join("%s OP %s%%" % (g, ("%.2f" % v).replace(".", ",")) for g, v in shown)
-            te = "; ".join("%s OP %.2f%%" % (g, v) for g, v in shown)
+            def tv(lg: str) -> str:
+                return "; ".join(ktl.cau("oee_item_op", lg, g=g, v=_pc(v, lg)) for g, v in shown)
+
             # B98 (c): cung co che gop voi "Số vô lý" / B60 — ly do theo line (so da nam trong dong "Số vô lý" cung
             # line; khong co dong do thi ghi chu nay hien nguyen van nhu cu, kem so)
             lines_dw: List[str] = []
@@ -941,16 +912,9 @@ class OeeService:
                 ln = str(r.get("line") or "").strip()
                 if op is not None and op > 100.0 and ln and ln not in lines_dw:
                     lines_dw.append(ln)
-            data_notes.mark_note(
-                "%s: %s%s — số giữ nguyên, bất thường theo số liệu (tact × sản lượng > thời gian vận hành); tact "
-                "time MES tính bằng giây, không tự đổi đơn vị." % (fname, tv, " … (+%d nhóm)" % more if more else ""),
-                "%s: %s%s — figure kept as is, abnormal per the data (tact × output > operating time); MES tact "
-                "time is in seconds, units are not changed." % (fname, te, " … (+%d groups)" % more if more else ""),
-                gop={"vai": "ly_do", "lines": lines_dw,
-                     "vi": "bất thường theo số liệu: tact × sản lượng > thời gian vận hành; tact time MES tính bằng "
-                           "giây, không tự đổi đơn vị",
-                     "en": "abnormal per the data: tact × output > operating time; MES tact time is in seconds, "
-                           "units are not changed"})
+            data_notes.ghi_cau("oee_kho_op_vuot", f=fname, x=tv,
+                               more=lambda lg: ktl.cau("oee_them_nhom", lg, n=more) if more else "",
+                               gop=_ly_do_gop("oee_gop_kho", lines_dw))
 
     # ------------------------------------------------------------------ helpers
     @staticmethod
@@ -1008,7 +972,7 @@ class OeeService:
             if r["productive"]:
                 lossp[k] += r["minutes"]
         rows = []
-        am: List[Tuple[str, str]] = []
+        am: List[Any] = []
         for k in sorted(set(work) | set(loss), key=lambda x: tuple(str(v) for v in x)):
             w = work.get(k, 0.0)
             l = loss.get(k, 0.0)
@@ -1024,7 +988,7 @@ class OeeService:
             })
             rows.append(row)
             _am_vi_en(" / ".join(str(v) for v in k), "OA", av,
-                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+                      [("oee_p_lich", w), ("oee_p_dung", l)], am)
         _ghi_chu_am(am)
         return rows
 
@@ -1041,7 +1005,7 @@ class OeeService:
             cnt[k] += r.get("count", 1)
             meta[k] = r
         rows = []
-        am: List[Tuple[str, str]] = []
+        am: List[Any] = []
         for k, l in sorted(loss.items(), key=lambda x: -x[1]):
             r = meta[k]
             # working minutes = the machine's process calendar, restricted to the group's shift/month
@@ -1062,7 +1026,7 @@ class OeeService:
             })
             rows.append(row)
             _am_vi_en(" / ".join(str(v) for v in k), "OA", row["availability_pct"],
-                      [("phút lịch", "calendar minutes", w), ("tổng phút dừng", "total stop minutes", l)], am)
+                      [("oee_p_lich", w), ("oee_p_dung", l)], am)
         _ghi_chu_am(am)
         return rows
 
@@ -1100,22 +1064,17 @@ class OeeService:
         no_scan = (not data.get("scan_rows", len(data["scans"])) and not scan_cut
                    and sum(work.values()) > 0)
         no_tact_groups: List[str] = []
-        over_groups: List[Tuple[str, str]] = []  # (vi, en) moi nhom OP/OEE > 100%
+        over_groups: List[Tuple[str, str, str, str]] = []  # (vi, en, ko, nguyen nhan) moi nhom OP/OEE > 100%
         over_lines: List[Any] = []  # B98: line cua tung muc over_groups (cung thu tu)
-        am: List[Tuple[str, str]] = []  # (vi, en) nhom co OA / OQ tinh tu so am
+        am: List[Any] = []  # ham(lg) moi nhom co OA / OQ tinh tu so am
         if scan_cut:
-            data_notes.mark_note("OP/OQ để trống vì dữ liệu lượt quét từ MES bị cắt.",
-                                 "OP/OQ left blank because the MES scan data was cut off.")
+            data_notes.ghi_cau("oee_scan_cut")
         elif defect_cut:
-            data_notes.mark_note("OQ để trống vì dữ liệu lỗi từ MES bị cắt.",
-                                 "OQ left blank because the MES defect data was cut off.")
+            data_notes.ghi_cau("oee_defect_cut")
         if no_scan:
-            data_notes.mark_note(
-                "OP/OEE để trống: không đọc được sản lượng (có thể thiếu quyền PP01010101 hoặc chưa có lượt quét).",
-                "OP/OEE left blank: could not read output (possibly missing permission PP01010101 or no scans yet).")
+            data_notes.ghi_cau("oee_no_scan")
         if by_shift and work:
-            data_notes.mark_note("Sản lượng/kế hoạch/lỗi MES không tách theo ca: dòng theo ca chỉ có OA.",
-                                 "MES output/plan/defects are not split by shift: shift rows only show OA.")
+            data_notes.ghi_cau("oee_by_shift")
         rows = []
         # Theo ca: khoa san luong khong co ca -> khong duoc them dong "line khong ca" lac vao bang
         keys = set(work) if by_shift else set(work) | set(actual)
@@ -1165,40 +1124,33 @@ class OeeService:
                 # B98 (c): line cua nhom (moi nhanh duoi them dung MOT muc over_groups) de warnings() gop ly do B60
                 over_lines.append(pk[po_dims.index("line")] if "line" in po_dims else None)
                 nd, ns = len(days.get(k, ())), len(scan_days.get(pk, ()))
-                mv = ", ".join("%s %s%%" % (n, ("%.2f" % v).replace(".", ",")) for n, v in over)
-                me = ", ".join("%s %.2f%%" % (n, v) for n, v in over)
-                wv, we = _fmt_min(w, ","), _fmt_min(w, ".")
-                lien_vi, lien_en = (" nhưng", " but") if ns > nd else (",", ",")
+                ovr = list(over)
                 oa2, oq2 = _tron2(oa), _tron2(oq)
+                lien = "oee_lien_nhung" if ns > nd else "oee_lien_phay"
+
+                def _mv(lg: str, ovr: Any = ovr) -> str:
+                    return ", ".join("%s %s%%" % (n, _pc(v, lg)) for n, v in ovr)
+
                 if over[0][0] == "OEE" and oa2 is not None and oa2 > 100.0:
                     # B53c2(2): OP <= 100 ma OEE vuot -> OA > 100 vi tong phut dung am, khong phai do lich thieu
-                    over_groups.append((
-                        "%s %s > 100%% — OA %s%% > 100%% vì tổng phút dừng âm (%s phút)"
-                        % (g, mv, ("%.2f" % oa2).replace(".", ","), _fmt_min(l, ",")),
-                        "%s %s > 100%% — OA %.2f%% > 100%% because total stop minutes are negative (%s min)"
-                        % (g, me, oa2, _fmt_min(l, ".")), "loss"))
+                    over_groups.append(_ba(_lg("oee_nhom_loss", g=g, m=_mv, v=lambda lg: _pc(oa2, lg),
+                                               x=lambda lg: _fmt_min(l, _dec(lg)))) + ("loss",))
                 elif over[0][0] == "OEE" and oq2 is not None and oq2 > 100.0:
                     # Tuong tu: OQ > 100 chi khi so loi am
-                    over_groups.append((
-                        "%s %s > 100%% — OQ %s%% > 100%% vì số lỗi âm (%s)"
-                        % (g, mv, ("%.2f" % oq2).replace(".", ","), _fmt_min(d_, ",")),
-                        "%s %s > 100%% — OQ %.2f%% > 100%% because the defect count is negative (%s)"
-                        % (g, me, oq2, _fmt_min(d_, ".")), "loi"))
+                    over_groups.append(_ba(_lg("oee_nhom_loi", g=g, m=_mv, v=lambda lg: _pc(oq2, lg),
+                                               x=lambda lg: _fmt_min(d_, _dec(lg)))) + ("loi",))
                 else:
-                    over_groups.append((
-                        "%s %s > 100%% — lịch làm việc MES có %d ngày (%s phút)%s lượt quét có ở %d ngày"
-                        % (g, mv, nd, wv, lien_vi, ns),
-                        "%s %s > 100%% — MES work calendar has %d day(s) (%s min)%s scans on %d day(s)"
-                        % (g, me, nd, we, lien_en, ns), "lich"))
+                    over_groups.append(_ba(_lg("oee_nhom_lich", g=g, m=_mv, nd=nd, ns=ns,
+                                               w=lambda lg: _fmt_min(w, _dec(lg)),
+                                               lien=lambda lg: ktl.cau(lien, lg))) + ("lich",))
             # B65-1 vong sua: OA / OQ tinh tu phan am van hien (luat 5) — ghi chu neu nhom chua duoc over_groups neu
             # dung nguyen nhan do (OEE > 100 vi loss / loi am)
-            da_neu = over_groups[-1][2] if over else None
+            da_neu = over_groups[-1][3] if over else None
             gk = " / ".join(str(v) for v in k)
             if da_neu != "loss":
-                _am_vi_en(gk, "OA", _tron2(oa), [("phút lịch", "calendar minutes", w),
-                                                  ("tổng phút dừng", "total stop minutes", l)], am)
+                _am_vi_en(gk, "OA", _tron2(oa), [("oee_p_lich", w), ("oee_p_dung", l)], am)
             if da_neu != "loi" and oq is not None:
-                _am_vi_en(gk, "OQ", _tron2(oq), [("sản lượng", "output", a), ("số lỗi", "defect count", d_)], am)
+                _am_vi_en(gk, "OQ", _tron2(oq), [("oee_p_sl", a), ("oee_p_loi", d_)], am)
             row = dict(zip(dims, k))
             # Dong theo ca: so cua ca line lap lai o moi ca trong nhu so cua ca -> de trong
             row.update({
@@ -1217,29 +1169,29 @@ class OeeService:
         if no_tact_groups:
             # Gop mot dong: bang theo ngay co the co hang chuc nhom thieu tact
             shown = ", ".join(no_tact_groups[:5]) + (" …" if len(no_tact_groups) > 5 else "")
-            data_notes.mark_note("OP để trống ở %d nhóm (%s): có sản phẩm quét của lệnh không có tact time."
-                                 % (len(no_tact_groups), shown),
-                                 "OP left blank for %d groups (%s): some scanned units have no tact time."
-                                 % (len(no_tact_groups), shown))
+            data_notes.ghi_cau("oee_op_trong_nhom", n=len(no_tact_groups), g=shown)
         if over_groups:
             # Gop mot dong, toi da 5 nhom: bang theo ngay co the co hang chuc nhom vuot 100%
             more = len(over_groups) - 5
-            tv = "; ".join(v for v, _, _ in over_groups[:5]) + (" … (+%d nhóm)" % more if more > 0 else "")
-            te = "; ".join(e for _, e, _ in over_groups[:5]) + (" … (+%d groups)" % more if more > 0 else "")
             # B53c2(2): loi dan theo dung nguyen nhan cua cac nhom co mat (ca nhom bi cat sau 5 van tinh)
-            nn = {c for _, _, c in over_groups}
-            kv = [t for c, t in (("lich", "lịch làm việc"), ("loss", "dữ liệu dừng máy"), ("loi", "dữ liệu lỗi"))
-                  if c in nn]
-            ke = [t for c, t in (("lich", "the work calendar"), ("loss", "the stop-time data"),
-                                 ("loi", "the defect data")) if c in nn]
-            data_notes.mark_note("Số vô lý: %s; kiểm tra %s." % (tv, " và ".join(kv)),
-                                 "Implausible figure: %s; check %s." % (te, " and ".join(ke)),
-                                 gop={"vai": "so",
-                                      "muc": [(ln, v, e) for ln, (v, e, _c) in zip(over_lines, over_groups[:5])],
-                                      "them": (" … (+%d nhóm)" % more if more > 0 else "",
-                                               " … (+%d groups)" % more if more > 0 else ""),
-                                      "dau": ("Số vô lý: ", "Implausible figure: "),
-                                      "duoi": ("kiểm tra %s." % " và ".join(kv), "check %s." % " and ".join(ke))})
+            nn = {c[3] for c in over_groups}
+            ck_ma = [m for c, m in (("lich", "oee_ck_lich"), ("loss", "oee_ck_loss"), ("loi", "oee_ck_loi")) if c in nn]
+
+            def _ck(lg: str) -> str:
+                return ktl.cau("oee_va", lg).join(ktl.cau(m, lg) for m in ck_ma)
+
+            def _them(lg: str) -> str:
+                return ktl.cau("oee_them_nhom", lg, n=more) if more > 0 else ""
+
+            def _tv(lg: str) -> str:
+                return "; ".join(x[_LG.index(lg)] for x in over_groups[:5]) + _them(lg)
+
+            data_notes.ghi_cau("oee_vo_ly", x=_tv, ck=_ck,
+                               gop={"vai": "so",
+                                    "muc": [(ln, x[0], x[1], x[2]) for ln, x in zip(over_lines, over_groups[:5])],
+                                    "them": _ba(_them),
+                                    "dau": _ba(lambda lg: ktl.cau("oee_vo_ly_dau", lg)),
+                                    "duoi": _ba(lambda lg: ktl.cau("oee_vo_ly_duoi", lg, ck=_ck(lg)))})
         _ghi_chu_am(am)
         return rows
 

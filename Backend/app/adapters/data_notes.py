@@ -73,13 +73,13 @@ def mark_note(vi: str, en: str, ko: Optional[str] = None, dau: bool = False,
             st.setdefault("gop", {}).setdefault((vi, en), gop)
 
 
-def ghi_cau(ma: str, **tham_so: Any) -> None:
+def ghi_cau(ma: str, *, gop: Optional[Dict[str, Any]] = None, **tham_so: Any) -> None:
     """mark_note ba ngon ngu cho cau trong catalog khung_tra_loi (vi, en, ko). Gia tri tham so la ham(lg) thi duoc tinh
-    theo tung ngon ngu (vd ten loai nghi pham); con lai dung nguyen."""
+    theo tung ngon ngu (vd ten loai nghi pham); con lai dung nguyen. gop (tuy chon) la thong tin gop cua mark_note."""
     def tp(lg: str) -> Dict[str, Any]:
         return {k: (v(lg) if callable(v) else v) for k, v in tham_so.items()}
 
-    mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")), ktl.cau(ma, "ko", **tp("ko")))
+    mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")), ktl.cau(ma, "ko", **tp("ko")), gop=gop)
 
 
 # Ly do bang bi cat (B10f vong 3). Mac dinh "cap" = cham tran MES_MAX_PAGES nhu truoc.
@@ -191,7 +191,11 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
     if so_key is None or not ly_do:
         return {}, set()
     g = gop_map[so_key]
-    i = 0 if is_vi else 1
+    # 0 vi / 1 en / 2 ko; tuple chi co vi, en (cu) thi ko doc ban en (BAI56 vong 3)
+    i = 0 if is_vi else (2 if is_ko else 1)
+
+    def _tv(t: Any, off: int = 0) -> str:
+        return str(t[off + i] if len(t) > off + i else t[off + 1])
 
     def _ly(x: Dict[str, Any]) -> str:
         if is_ko and x.get("ko"):
@@ -219,11 +223,11 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
     phan = []
     for j, m in enumerate(muc):
         key = str(m[0] or "").strip().upper()
-        t = str(m[1 + i])
+        t = _tv(m, 1)
         if key in cau and cuoi.get(key) == j:
             t += " (%s)" % cau[key]
         phan.append(t)
-    txt = "; ".join(phan) + str((g.get("them") or ("", ""))[i])
+    txt = "; ".join(phan) + _tv(g.get("them") or ("", ""))
     # Line co ly do ma khong nam trong muc so (bi cat sau 5 nhom...) -> neu mot lan, gom theo cung ly do
     con: Dict[str, List[str]] = {}
     for key, ten in thu_tu:
@@ -231,7 +235,7 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
             con.setdefault(cau[key], []).append(ten)
     for ly, ds in con.items():
         txt += "; line %s (%s)" % (", ".join(ds), ly)
-    duoi = str((g.get("duoi") or ("", ""))[i])
-    txt = str((g.get("dau") or ("", ""))[i]) + txt + ("; " + duoi if duoi else "") + \
+    duoi = _tv(g.get("duoi") or ("", ""))
+    txt = _tv(g.get("dau") or ("", "")) + txt + ("; " + duoi if duoi else "") + \
         ktl.cau("dn_so_giu_nguyen", ktl.ngon_tu(is_vi, "ko" if is_ko else None))
     return {so_key: txt}, {k for k, _x in ly_do}

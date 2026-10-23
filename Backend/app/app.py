@@ -1510,7 +1510,7 @@ async def _phep_tinh_cho_bang(plan: Any, cau: Any, rows: Any, src: Any, locale: 
             nha_may = api_code(fac) if fac else ""
         except Exception:  # noqa: BLE001
             nha_may = fac
-        lang = "vi" if ktl.ngon_ngu(locale) == 0 else "en"  # phep_tinh (tang tinh toan) chi co ban vi/en
+        lang = ktl.MA_NGON_NGU[ktl.ngon_ngu(locale)]  # phep_tinh co du vi/en/ko (pt_*)
         lich = None
         ghi_them = []
         if (spec.get("loai") == "du_bao_cuoi_ca" and ky_dang_chay
@@ -2098,12 +2098,12 @@ def _cau_ky_tuong_lai(text: str, locale=None, today=None) -> str | None:
         tu = "/".join(reversed(str(f["from"]).split("-")))
         den = "/".join(reversed(str(f["to"]).split("-")))
         khoang = tu if tu == den else "%s–%s" % (tu, den)
-        loc = str(locale or "vi").lower()
-        ngon_ngu = "ko" if (loc.startswith("ko") or re.search("[가-힣]", t)) else "vi" if loc.startswith("vi") else "en"
+        k_ng = 2 if re.search("[가-힣]", t) else ktl.ngon_ngu(locale)  # 0 vi / 1 en / 2 ko (cau Han -> tra loi Han)
+        ma_ng = ktl.MA_NGON_NGU[k_ng]
         # vi giu chu nguoi dung go (vd "năm sau"); en/ko dung nhan dich tu from/to
-        nhan = (str(f.get("text") or "").strip() if ngon_ngu == "vi" else "") or _nhan_ky(f["from"], f["to"], ngon_ngu)
-        ky = ("%s(%s)" if ngon_ngu == "ko" else "%s (%s)") % (nhan, khoang) if nhan and nhan != khoang else khoang
-        return ktl.cau("ky_tuong_lai", ngon_ngu, ky=ky)
+        nhan = (str(f.get("text") or "").strip() if k_ng == 0 else "") or _nhan_ky(f["from"], f["to"], ma_ng)
+        ky = ("%s(%s)" if k_ng == 2 else "%s (%s)") % (nhan, khoang) if nhan and nhan != khoang else khoang
+        return ktl.cau("ky_tuong_lai", ma_ng, ky=ky)
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
         logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)
         return None
@@ -2477,7 +2477,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # Prompt viet toan tieng Anh ma khong noi gi ve ngon ngu -> model
             # chao lai nguoi dung Viet bang tieng Anh, den muc ho phai nhac
             # "ban phai dung tieng viet chu?". Ngon ngu phai duoc noi ro.
-            _vi = str(locale or "vi").lower().startswith("vi")
+            _vi = ktl.ngon_ngu(locale) == 0
             lang_rule = (
                 "ALWAYS answer in Vietnamese, even when the user writes in English "
                 "or types only a greeting."
@@ -2597,7 +2597,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _nc_key = _ngu_canh_key(session_id, user_id)
         _nc = await _ngu_canh_doc(_nc_key, _rc_ck)
         locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
-        if str(locale) in ("vi", "en", "ko") and _nc.get("locale") != locale:
+        if str(locale) in ktl.MA_NGON_NGU and _nc.get("locale") != locale:
             _nc["locale"] = locale
             await _ngu_canh_ghi(_nc_key, _rc_ck, _nc)
         # MES co the truyen token RIENG cua tung user; khi do moi truy van MES

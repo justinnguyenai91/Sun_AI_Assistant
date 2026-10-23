@@ -316,10 +316,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     return out
 
 
-GHI_CHU_CAU_DAI = (
-    "Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được dùng để lọc." % MAX_KY_TU,
-    "Long question: Sun only reads the first %d characters for entity names — names after that are not used as "
-    "filters." % MAX_KY_TU)
+GHI_CHU_CAU_DAI = tuple(ktl.cau("tg_cau_dai", lg, n=MAX_KY_TU) for lg in ("vi", "en", "ko"))  # BAI56: vi/en/ko
 
 
 def _con_ten_bi_cat(full: str, names) -> bool:

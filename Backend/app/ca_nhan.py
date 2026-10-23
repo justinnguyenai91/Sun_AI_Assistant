@@ -598,7 +598,7 @@ async def ap_dung(text: Any, user_id: Any, fc_cau: Optional[str], fc_ngu_canh: O
                 # vi cu viet ten loai tieng Anh o cho dau ("Câu nêu model ...") va ten tieng Viet o cho sau; en / ko
                 # dung cung mot ten
                 out["ghi_chu"].append(tuple(ktl.cau(
-                    "cn_gc_dung_ma_cau", lg, ten_a=_ten(loai, "en" if lg == "vi" else lg), ten_b=_ten(loai, lg),
+                    "cn_gc_dung_ma_cau", lg, ten_a=_ten(loai, lg if ktl.ngon_ngu(lg) else "en"), ten_b=_ten(loai, lg),
                     go=", ".join(go), v=v) for lg in ("vi", "en", "ko")))
             if v and (not fac or api_code(fac) == api_code(hs.get("factory_code"))):
                 out["loc"][khoa] = v

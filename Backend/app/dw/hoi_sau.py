@@ -436,7 +436,11 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
         mau, nghi_pham, tong = cham_diem(rows)
     lich = tong_lich(run(sql_lich(), p), d0)
     ghi_chu = [GHI_CHU_LINE[chi_so]]
+    # BAI56: cung cac ghi chu nguoi dung doc (tu muc 2), dang (ma cau, tham so) de service ghi ba ngon ngu (vi/en/ko)
+    ghi_chu_cau = []
     if model_code is not None and chi_so == "loi":
+        ghi_chu_cau.append(("hs_loc_model", {"a": bo[True][1] + bo[False][1], "b": bo[True][1], "c": bo[True][0],
+                                             "d": bo[False][1], "e": bo[False][0]}))
         ghi_chu.append(
             "Loc model_code: %d dong goc MES (sum rows) loi linh kien (level='part') khong ghi model bi loai (ky %d "
             "dong / qty %g, nen %d dong / qty %g) — khong vao tu so cua nghi pham part_material."
@@ -448,6 +452,7 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
             nut_dau.append(("material", int(_so(r[0]))))
         if len(nut_dau) == 1:
             # sql_model_nut bo DELETED: model chi con ban chet (hoac khong co) -> walk chi tu line, phai noi ra
+            ghi_chu_cau.append(("hs_model_khong_nut", {"m": model_code}))
             ghi_chu.append("Model %s khong co nut dang dung trong do thi (chi ban DELETED hoac khong co) -> bang "
                            "chung chi theo line." % model_code)
     # so_nut / bi_cat: None / False khi khong walk (khong nghi pham co ma)
@@ -497,6 +502,7 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
             "ghi_chu": gc,
         }
     if walk["bi_cat"]:
+        ghi_chu_cau.append(("hs_walk_cat", {"n": WALK_NUT_TOI_DA, "loai": " > ".join(LOAI_UU_TIEN)}))
         ghi_chu.append("Walk bi cat o %d nut (giu nut %s truoc, roi loai khac, roi theo ma nut): nghi pham "
                        "toi_tu_nut_dau=False co the do cat." % (WALK_NUT_TOI_DA, " > ".join(LOAI_UU_TIEN)))
     out = {
@@ -509,6 +515,7 @@ def phan_tich(factory, chi_so, line_id, model_code, date_from, date_to, run):
                                      "nguoi_truc": "%s.fact_line_workforce (line x ngay, khong theo ca)" % V}),
         "walk": walk,
         "ghi_chu": ghi_chu,
+        "ghi_chu_cau": ghi_chu_cau,
     }
     if bang_lk is not None:
         out["nghi_pham_linh_kien"], out["so_nghi_pham_linh_kien"] = bang_lk

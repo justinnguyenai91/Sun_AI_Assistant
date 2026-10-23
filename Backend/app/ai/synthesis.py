@@ -14,6 +14,7 @@ import math
 import re
 
 from app.ai import groq_keys
+from app.ai import khung_tra_loi as _ktl_ngon  # BAI56: MOT cho quyet ngon ngu (ngon_ngu)
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: moi phep chia ty le mot nguon
 from app.ai import nhan_dinh as _nhan_dinh  # B65-1: danh gia do ma tinh, LLM chi dien dat
@@ -211,7 +212,7 @@ def _nhan_hien_thi(key, is_vi: bool) -> str:
     from app.response_blocks import column_label
 
     try:
-        return column_label(str(key), "vi" if is_vi else "en")
+        return column_label(str(key), "vi" if _ktl_ngon.ngon_ngu(is_vi) == 0 else "en")
     except Exception:  # noqa: BLE001 — nhan hong thi giu khoa
         return str(key)
 
@@ -237,7 +238,7 @@ def _doi_nhan(rows, is_vi: bool):
 _MAU_NHAN_CACHE = None
 
 
-def _doi_nhan_van_ban(text: str, is_vi: bool, bo_khong_nhan: bool = False) -> str:
+def _doi_nhan_van_ban(text: str, is_vi, bo_khong_nhan: bool = False) -> str:
     """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi.
 
     `bo_khong_nhan`: ten ky thuat KHONG co nhan (wip_qty, abc_def_ghi) -> "cột này" / "this column". Giao dien
@@ -256,7 +257,7 @@ def _doi_nhan_van_ban(text: str, is_vi: bool, bo_khong_nhan: bool = False) -> st
                 r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
         out = mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
         if bo_khong_nhan:
-            out = _KHONG_NHAN_RE.sub("cột này" if is_vi else "this column", out)
+            out = _KHONG_NHAN_RE.sub(_ktl_ngon.cau("pt_cot_nay", is_vi), out)
         return out
     except Exception:  # noqa: BLE001
         return str(text)
@@ -417,7 +418,7 @@ def _khoi_ghi_chu_da_hien(is_vi: bool, locale: str | None) -> str | None:
 
 def _reply_language_rule(locale: str | None) -> str:
     """Nguoi hoi bang tieng Han -> dung loi nhac tieng Anh nhung tra loi tieng Han."""
-    if str(locale or "").lower().startswith("ko"):
+    if _ktl_ngon.ngon_ngu(locale) == 2:
         return ("\n- The user writes in KOREAN: write the whole answer in natural Korean "
                 "(keep line/model codes and numbers as-is).")
     return ""
@@ -427,7 +428,7 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
                         insights: dict | None, period: str | None = None,
                         data_text: str | None = None, data_note: str | None = None,
                         source: dict | None = None, nd: dict | None = None, phep_tinh: dict | None = None) -> str:
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     total = len(rows)
     parts = []
     parts.append(("Câu hỏi của người dùng: " if is_vi else "User question: ") + str(user_input))
@@ -811,7 +812,7 @@ async def generate_analysis(
     if not isinstance(rows, list) or not rows:
         return None
 
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     system = SYSTEM_PROMPT_VI if is_vi else SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     # Tinh MOT lan (build() goi lai nhieu lan khi co gang vua ngan sach token)
     nd = nhan_dinh if isinstance(nhan_dinh, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source)
@@ -871,9 +872,8 @@ def khoi_phep_tinh(kq: dict | None, locale) -> str:
     from app.ai import khung_tra_loi as _ktl
     from app.ai import phep_tinh as _pt
 
-    vi = _ktl.ngon_ngu(locale) == 0
-    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if vi else "en", _ktl.khoi_phep_tinh_nhan(locale)), vi,
-                             bo_khong_nhan=True)
+    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, _ktl.MA_NGON_NGU[_ktl.ngon_ngu(locale)], _ktl.khoi_phep_tinh_nhan(locale)),
+                             locale, bo_khong_nhan=True)
 
 
 QA_SYSTEM_PROMPT_VI = (
@@ -958,7 +958,7 @@ async def answer_about_result(question: str, rows: list, locale: str = "vi",
     if not isinstance(rows, list) or not rows:
         return None
 
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     system = QA_SYSTEM_PROMPT_VI if is_vi else QA_SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     nd = _nhan_dinh.nhan_dinh(rows, source.get("entity") if isinstance(source, dict) else None, nguon=source)
     da_gui: dict = {}

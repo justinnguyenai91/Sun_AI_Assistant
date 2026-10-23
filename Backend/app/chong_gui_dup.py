@@ -21,6 +21,8 @@ from typing import Any, Awaitable, Callable, Optional
 
 from fastapi.responses import JSONResponse
 
+from app.ai import khung_tra_loi
+
 logger = logging.getLogger(__name__)
 
 # Cua so giu khoang "dang chay" — lon hon thoi gian xu ly toi da cua mot luot (MES + Groq).
@@ -30,12 +32,6 @@ TTL_KET_QUA = 6
 # Nguoi den sau cho ket qua: chu ky va tong thoi gian toi da.
 CHU_KY_CHO = 0.25
 CHO_TOI_DA = 30.0
-
-_NOTICE = {
-    "vi": "Sun đang xử lý câu này, vui lòng chờ một chút rồi hỏi lại.",
-    "en": "Sun is still working on this question, please wait a moment and ask again.",
-    "ko": "Sun이 이 질문을 처리 중입니다. 잠시 기다린 후 다시 질문해 주세요.",
-}
 
 
 def _norm(s: str) -> str:
@@ -84,8 +80,8 @@ def khoa_dup(sid: str, user_id: Optional[str], cau: str, ngu_canh: str = "") -> 
 
 
 def _loc2(locale: Any) -> str:
-    loc = str(locale or "vi")[:2].lower()
-    return loc if loc in _NOTICE else "vi"
+    """Ma ngon ngu vi/en/ko theo MOT cho chuan hoa (khung_tra_loi.ngon_ngu, C24L: la -> en)."""
+    return khung_tra_loi.MA_NGON_NGU[khung_tra_loi.ngon_ngu(locale)]
 
 
 def _notice_payload(locale: str, request_id: Optional[str], session_id: Optional[str]) -> dict:
@@ -95,7 +91,7 @@ def _notice_payload(locale: str, request_id: Optional[str], session_id: Optional
     from uuid import uuid4
 
     from app.response_blocks import bao_dam_khoi_text
-    msg = _NOTICE[_loc2(locale)]
+    msg = khung_tra_loi.cau("dup_dang_xu_ly", locale)
     return {
         "response_version": 2,
         "request_id": uuid4().hex[:16],

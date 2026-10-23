@@ -202,7 +202,7 @@ async def xu_ly(payload: Any, question: Any, locale: Any) -> Optional[Dict[str, 
                         len(ky_lech))
             return rec
         lang = _lang(locale)
-        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, lang == "vi"), lang,
+        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, khung_tra_loi.ngon_ngu(locale) == 0), lang,
                                                ky_lech, ky))
         if moi is not None:
             con = kiem_so.kiem(moi, q, n)["so_la"]

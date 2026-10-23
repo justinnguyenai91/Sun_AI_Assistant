@@ -1131,19 +1131,16 @@ _LOAI_VI_VE_KHOA = {"line": "line", "model": "model", "vật tư": "vat_tu", "m�
 
 def ten_loai(loai: str, vi: Any = True) -> str:
     """Nhan loai theo ngon ngu. vi: True/False (cu: vi / en) hoac chuoi locale ("vi", "en", "ko", "ko-KR")."""
-    if isinstance(vi, str):
-        lg = vi.strip().lower()
-        # B82: locale rong ("" / khoang trang) = mac dinh app "vi" (nhu ten_goi_map.nhan_loai); locale co gia tri khong doi
-        ngon = "vi" if not lg else ("ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en"))
-    else:
-        ngon = "vi" if vi else "en"
+    from app.ai import khung_tra_loi as ktl  # MOT cho quyet ngon ngu (C24L: rong -> vi, la -> en)
+
+    ngon = ktl.ngon_ngu(vi)  # 0 vi / 1 en / 2 ko; bool True/False = vi/en
     k = _LOAI_VI_VE_KHOA.get(loai, loai) if isinstance(loai, str) else loai
     t = LOAI_MA.get(k) or _NHAN_LOAI_THEM.get(k)
     if not t:
         return str(loai)
-    if ngon == "ko":
+    if ngon == 2:
         return _NHAN_LOAI_KO.get(k) or t[1]
-    return t[0] if ngon == "vi" else t[1]
+    return t[0] if ngon == 0 else t[1]
 
 
 def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None,
