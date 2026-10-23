@@ -6,8 +6,7 @@ Phan A: dot bien ban sao app (trong mkdtemp, KHONG sua worktree) -> test_b62_tok
   A2 bo ContextVar (_REQ_TOKEN.get() -> None)
   A3 bo header Authorization
 Phan B: duong thu nam — planner._attach_real_oee goi get_oee_service().execute(oee_plan) KHONG kem auth
-  -> OEE ghep vao bang san luong cua nguoi hoi di bang TOKEN DICH VU. Chu SP 11/10 + H72=b: THEO THIET KE
-  (docs/kho-du-lieu-MES.md:654) -> B1/B2 khang dinh hanh vi nay, khong coi la loi.
+  -> truoc BAI 54 v3 OEE ghep di bang TOKEN DICH VU (loi quyen P0). Nay B1/B2 khang dinh MANG TOKEN NGUOI HOI.
 
 Khong goi MES/Groq (httpx.MockTransport, host .invalid). Chay tu Backend: python tests/test_b62_tester.py
 """
@@ -146,13 +145,13 @@ print("JSON", json.dumps({"n": len(CAP), "dich_vu": sum(1 for a in CAP if a == "
     m = re.search(r"^JSON (.*)$", out, re.M)
     d = json.loads(m.group(1)) if m else {}
     check("B0 duong ghep OEE co goi MES (n=%s) — neu 0 thi test khong du chung cu" % d.get("n"), d.get("n", 0) > 0)
-    # Chu SP 11/10/2026 (docs/kho-du-lieu-MES.md:654 ban main; H72=b 19/10): OEE Sun ghep vao bang san luong goi
-    # MES bang token dich vu la THEO THIET KE, khong phai loi quyen. Khang dinh hanh vi do de ai doi no phai biet.
-    check("B1 _attach_real_oee: OEE ghep mang token dich vu = theo thiet ke (kho-du-lieu-MES.md:654) — "
-          "%s/%s luot dich vu" % (d.get("dich_vu"), d.get("n")),
-          d.get("n", 0) > 0 and d.get("dich_vu") == d.get("n"))
-    check("B2 _attach_real_oee: khong luot OEE ghep nao mang token nguoi hoi (%s) — OEE ghep la phan Sun tu them"
-          % d.get("nguoi_hoi"), d.get("nguoi_hoi", 1) == 0)
+    # BAI 54 vong 3 (tester, S2 duyet 23/10): B1/B2 truoc day khang dinh OEE ghep mang token DICH VU, dan
+    # docs/kho-du-lieu-MES.md:654 - file nay chi co 641 dong, luat do khong con. Do chinh la loi BAI 54 duoc mo de sua
+    # (P0 quyen: _attach_real_oee goi MES phu bang token dich vu khi co token nguoi hoi) -> lat: OEE ghep mang token NGUOI HOI.
+    check("B1 _attach_real_oee: MOI luot OEE ghep mang token NGUOI HOI, khong luot nao dich vu (%s/%s luot nguoi hoi, "
+          "%s dich vu)" % (d.get("nguoi_hoi"), d.get("n"), d.get("dich_vu")),
+          d.get("n", 0) > 0 and d.get("nguoi_hoi") == d.get("n"))
+    check("B2 _attach_real_oee: 0 luot OEE ghep mang token dich vu (%s)" % d.get("dich_vu"), d.get("dich_vu", 1) == 0)
 
     print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     sys.exit(1 if fails else 0)
