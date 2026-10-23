@@ -3,6 +3,7 @@
   CHAN NHAM: SQL dung ky phai qua.  LOT: SQL lech ky phai bi chan.  Cau khong ky -> thieu_ky 0 LLM.  ReDoS < 1 s.
 Chay:  python tests/test_b64_3_tester.py   (tu thu muc Backend)
 """
+import contextlib
 import asyncio
 import io
 import os
@@ -27,6 +28,24 @@ from app.adapters import tra_kho_service as tks  # noqa: E402
 
 bad = 0
 n_ca = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang tra_kho_service.chay(plan) (token trong plan), khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(ten, ok, ct=""):
@@ -194,7 +213,7 @@ def chay(f):
     L.sinh_va_chay = fake
     data_notes.begin()
     try:
-        asyncio.run(tks.chay({"adapter": "tra_kho", "raw_query": "x", "filters": f, "auth": {"mes_token": "tokOK"}}))
+        _chay_dich_vu(tks.chay({"adapter": "tra_kho", "raw_query": "x", "filters": f, "auth": {"mes_token": "tokOK"}}))
         return "rows"
     except tks.TraKhoTraLoi as e:
         return "tc:" + str(e.ly_do or "")

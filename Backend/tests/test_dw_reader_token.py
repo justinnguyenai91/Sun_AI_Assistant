@@ -17,6 +17,7 @@ Kiem token va doc kho chay song song nen token bi tu choi VAN co the da noi kho 
 bo nay kiem "khong tra so kho", khong kiem "0 lan noi kho".
 Chay:  python tests/test_dw_reader_token.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -167,6 +168,24 @@ def from_kho(out):
     return isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out)
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang SupplyService().execute, ca khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(p, mode=200, clear_token=True, delay=0.0, kho_delay=0.0):
     """Tra (rows | MesAuthError, so lan kiem token, so lan _fetch, so lan noi kho)."""
     if clear_token:
@@ -176,7 +195,7 @@ def run(p, mode=200, clear_token=True, delay=0.0, kho_delay=0.0):
     Kho.connects, Kho.done, Kho.delay = 0, 0, kho_delay
     data_notes.begin()
     try:
-        out = asyncio.run(ss.SupplyService().execute(p))
+        out = _chay_dich_vu(ss.SupplyService().execute(p))
     except MesAuthError as e:
         out = e
     return out, len(MES.checks), len(MES.fetches), Kho.connects

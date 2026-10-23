@@ -20,6 +20,7 @@ Luat ky vong:
 
 Khong goi Groq / MES / DB that. Chay: python tests/test_b62_token_gia.py (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import copy
 import io
@@ -163,9 +164,22 @@ def _plan_truc_tiep(tool, ent, fc, auth):
     return plan
 
 
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
 async def _truc_tiep(tool, ent, fc, auth=KHONG):
     try:
-        await ADAPTER.execute(_plan_truc_tiep(tool, ent, fc, auth))
+        # BAI 54 v3: goi thang adapter = cong cu noi bo -> khai dich vu; plan co auth van thang (hop dong plan)
+        with _dich_vu("test_b62_token_gia: goi thang adapter"):
+            await ADAPTER.execute(_plan_truc_tiep(tool, ent, fc, auth))
         return None
     except Exception as e:  # noqa: BLE001
         return type(e).__name__
@@ -373,7 +387,8 @@ async def _headers_sau_execute():
 
 
 _xoa_cache()
-_h = asyncio.run(_headers_sau_execute())
+with _dich_vu("test_b62_token_gia: 4b goi thang adapter"):  # BAI 54 v3: goi thang ADAPTER.execute
+    _h = asyncio.run(_headers_sau_execute())
 print("GHI NHAN 4b oee._headers() sau execute co token, cung task -> %r (ContextVar khong reset sau execute;"
       " execute ke tiep dat lai)" % ("Bearer GIA-truoc" if _h == "Bearer GIA-truoc" else "khac"))
 

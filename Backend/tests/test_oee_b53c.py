@@ -7,6 +7,7 @@ OP/OEE > 100% giu nguyen so + mot dong ghi chu co dinh (so ngay lich, phut lich,
 
 0 luot MES / Groq: mes_gateway.request va _fetch_all deu bi thay. Chay: python tests/test_oee_b53c.py (tu Backend).
 """
+import contextlib
 import asyncio
 import io
 import logging
@@ -28,6 +29,24 @@ from app.adapters.errors import MesAuthError  # noqa: E402
 from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows  # noqa: E402
 
 fails = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run()/cac ca goi thang OeeService.execute, plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -80,7 +99,7 @@ def with_gateway(responder, coro_fn):
             data_notes.begin()
             return await coro_fn()
         try:
-            return asyncio.run(go()), None, calls, grab.msgs
+            return _chay_dich_vu(go()), None, calls, grab.msgs
         except Exception as e:  # noqa: BLE001 — test can thay loai loi
             return None, e, calls, grab.msgs
     finally:
@@ -193,7 +212,7 @@ def run(data, group_by, factory="FAC01", d_from="2026-08-01", d_to="2026-08-31")
         rows = await make(data).execute({"filters": {"factoryCode": factory, "from": d_from, "to": d_to},
                                          "group_by": list(group_by), "fixed_params": {"view": "oee"}})
         return rows, data_notes.snapshot()
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 def over_notes(snap):

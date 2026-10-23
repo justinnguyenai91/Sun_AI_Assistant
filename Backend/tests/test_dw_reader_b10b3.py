@@ -13,6 +13,7 @@ Chay `execute` / `_run` THAT; chi thay mes_gateway.request va asyncpg.connect ba
   (h) dot bien: bo kiem dong rong (_has_rows luon True) / bo tran (DW_MAX_CONCURRENT 100) -> bo nay phai bat
 Chay:  python tests/test_dw_reader_b10b3.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -31,6 +32,24 @@ from app.adapters import supply_service as ss  # noqa: E402
 fails = 0
 total = 0
 QUIET = False  # chay dot bien: dem loi nhung khong in
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -182,7 +201,7 @@ def ask(body=None, **kho):
     MES.reset(body if body is not None else json.dumps({"data": [ROW_OK]}))
     KHO.reset(**kho)
     data_notes.begin()
-    return asyncio.run(ss.SupplyService().execute(plan()))
+    return _chay_dich_vu(ss.SupplyService().execute(plan()))
 
 
 # ------------------------------------------------------------------ (a)
@@ -234,7 +253,7 @@ def concurrency_cases():
         return await asyncio.gather(*(dw_reader.stock_month("FAC01", "2026-07") for _ in range(10)),
                                     return_exceptions=True)
 
-    res = asyncio.run(ten())
+    res = _chay_dich_vu(ten())
     ok = [r for r in res if isinstance(r, dict) and r.get("rows")]
     check("(b) 10 dong thoi -> toi da %d ket noi cung luc (dinh %d)" % (dw_reader.DW_MAX_CONCURRENT, KHO.peak),
           KHO.peak <= 4)
@@ -252,7 +271,7 @@ def concurrency_cases():
     async def ten_exec():
         return await asyncio.gather(*(ss.SupplyService().execute(plan()) for _ in range(10)))
 
-    outs = asyncio.run(ten_exec())
+    outs = _chay_dich_vu(ten_exec())
     check("(b) 10 execute dong thoi -> dinh %d <= 4, ca 10 tu kho" % KHO.peak,
           KHO.peak <= 4 and all(from_kho(o) for o in outs))
 
@@ -275,7 +294,7 @@ def concurrency_cases():
         await asyncio.gather(*holders, return_exceptions=True)
         return err, dt
 
-    err, dt = asyncio.run(blocked())
+    err, dt = _chay_dich_vu(blocked())
     check("(c) het luot -> DwUnavailable (%r)" % err, err is not None and "luot" in str(err))
     check("(c) cho luot tinh vao tran (%.2f s, tran 1.2 s)" % dt, 1.1 <= dt < 1.6)
     check("(c) huy 4 luot giu -> ket noi da dong (con %d)" % KHO.active, KHO.active == 0)
@@ -297,7 +316,7 @@ def concurrency_cases():
         await asyncio.gather(*holders, return_exceptions=True)
         return r, dt
 
-    r, dt = asyncio.run(late())
+    r, dt = _chay_dich_vu(late())
     # moi luot giu 2 cau x 0.6 s -> luot nhan duoc o ~1.2 s (< tran 1.5 s); sau do fetch chay binh thuong
     # (command timeout rieng)
     check("(c) nhan luot truoc tran -> van doc duoc (%r, %.2f s)" % (type(r).__name__, dt), isinstance(r, dict))
@@ -322,7 +341,7 @@ def concurrency_cases():
         again = await asyncio.gather(*(dw_reader.stock_month("FAC01", "2026-07") for _ in range(4)))
         return connects_while_waiting, wr, hr, val_after, again
 
-    cw, wr, hr, val_after, again = asyncio.run(cancel_waiters())
+    cw, wr, hr, val_after, again = _chay_dich_vu(cancel_waiters())
     check("(d) dang cho luot -> chua noi kho (%d ket noi)" % cw, cw == 4)
     check("(d) huy khi cho luot -> CancelledError", all(isinstance(x, asyncio.CancelledError) for x in wr))
     check("(d) 4 luot giu van xong", all(isinstance(x, dict) for x in hr))
@@ -341,7 +360,7 @@ def concurrency_cases():
         await asyncio.gather(*ts, return_exceptions=True)
         return sem_value()
 
-    v = asyncio.run(cancel_running())
+    v = _chay_dich_vu(cancel_running())
     check("(d) huy khi dang chay -> luot tra du (%r), ket noi dong (con %d)" % (v, KHO.active),
           v == 4 and KHO.active == 0)
 
@@ -352,7 +371,7 @@ def concurrency_cases():
     try:
         KHO.reset(close_hang=True)
         t0 = time.monotonic()
-        r = asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+        r = _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         dt = time.monotonic() - t0
         check("(e) close treo -> terminate duoc goi (%d)" % KHO.terminated, KHO.terminated == 1)
         check("(e) close treo -> van tra ket qua, cat o tran (%.2f s)" % dt, isinstance(r, dict) and dt < 1.0)
@@ -372,13 +391,13 @@ def concurrency_cases():
                 return "huy"
             return "khong huy"
 
-        r = asyncio.run(cancel_in_close())
+        r = _chay_dich_vu(cancel_in_close())
         check("(e) huy khi dang close -> CancelledError (%s), terminate (%d), luot tra (%r)"
               % (r, KHO.terminated, sem_value()), r == "huy" and KHO.terminated == 1 and sem_value() == 4)
         # close binh thuong -> khong terminate
         dw_reader.CLOSE_TIMEOUT_S = saved
         KHO.reset()
-        asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+        _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         check("(e) close binh thuong -> khong terminate", KHO.terminated == 0 and KHO.closed == 1)
     finally:
         dw_reader.CLOSE_TIMEOUT_S = saved
@@ -428,7 +447,7 @@ def odd_error_cases():
                 return "ne tiep"
             return "bi nuot"
 
-        check("(g) CancelledError -> ne tiep qua _read_dw", asyncio.run(call()) == "ne tiep")
+        check("(g) CancelledError -> ne tiep qua _read_dw", _chay_dich_vu(call()) == "ne tiep")
     finally:
         dw_reader.closed_period = real
 
@@ -446,7 +465,7 @@ def odd_error_cases():
         return "tra %r" % (r,)
 
     dw_reader._period_cache.clear()
-    check("(g) huy _read_dw dang chay -> CancelledError", asyncio.run(cancel_read()) == "huy")
+    check("(g) huy _read_dw dang chay -> CancelledError", _chay_dich_vu(cancel_read()) == "huy")
 
 
 # ------------------------------------------------------------------ (h)

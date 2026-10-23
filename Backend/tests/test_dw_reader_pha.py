@@ -4,6 +4,7 @@
 Chi gia lap (asyncpg.connect gia, MES gia). Khong docker, khong Groq, khong MES, khong sun_dw.
 Chay:  python tests/test_dw_reader_pha.py   (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import logging
@@ -22,6 +23,24 @@ from app.adapters import supply_service as ss  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run()/ca token goi thang SupplyService().execute/_stock_from_dw, auth la/rong = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -149,13 +168,13 @@ def run(p, **fake):
     MES_CALLS.clear()
     CAP.msgs.clear()
     data_notes.begin()
-    rows = asyncio.run(ss.SupplyService().execute(p))
+    rows = _chay_dich_vu(ss.SupplyService().execute(p))
     return rows, len(MES_CALLS), data_notes.warnings(True, False)
 
 
 def err_of(coro):
     try:
-        asyncio.run(coro)
+        _chay_dich_vu(coro)
     except dw_reader.DwUnavailable as e:
         return e
     return None
@@ -198,7 +217,7 @@ def main():
     # auth khong phai dict: execute() (ma cu, dong _REQ_TOKEN.set) no truoc; rieng _stock_from_dw phai tra None
     for auth in ("tok", ["tok"]):
         FAKE.reset()
-        r = asyncio.run(ss.SupplyService()._stock_from_dw({"auth": auth}, "TMS", "2026-07", ""))
+        r = _chay_dich_vu(ss.SupplyService()._stock_from_dw({"auth": auth}, "TMS", "2026-07", ""))
         check("[token] _stock_from_dw auth=%r -> None, khong noi kho" % (auth,), r is None and FAKE.connects == 0)
     rows, mes, _ = run(plan(auth={"token": "abc"}))
     check("[token] khoa 'token' cung duoc -> doc kho", mes == 0 and FAKE.connects == 2)
@@ -253,22 +272,22 @@ def main():
     FAKE.reset(exc=OSError("down"))
     err_of(dw_reader.closed_period("FAC01", "2026-07"))
     FAKE.reset()
-    per = asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    per = _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     check("[cache] loi khong bi cache: lan sau hoi lai duoc", per is not None and FAKE.connects == 1)
     dw_reader._period_cache.clear()
     FAKE.reset(period=[])
-    asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     FAKE.reset()  # ky vua dong
-    v = asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    v = _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     check("[cache] None giu trong 10 phut (chap nhan theo thiet ke)", v is None and FAKE.connects == 0)
     k = ("FAC01", "2026-07")
     dw_reader._period_cache[k] = (dw_reader._period_cache[k][0] - dw_reader.PERIOD_CACHE_S - 1, None)
-    v = asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    v = _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     check("[cache] het 10 phut -> thay ky vua dong", v is not None and FAKE.connects == 1)
     dw_reader._period_cache.clear()
     FAKE.reset()
-    asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
-    asyncio.run(dw_reader.closed_period("DJVN1", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("DJVN1", "2026-07"))
     check("[cache] khoa theo nha may: DJVN1 khong dung cache FAC01", FAKE.connects == 2)
 
     # ---------------- mat khau o moi duong loi

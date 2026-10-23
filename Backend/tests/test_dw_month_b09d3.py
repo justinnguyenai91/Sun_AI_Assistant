@@ -18,6 +18,7 @@ Chay OeeService.execute THAT; chi thay mes_gateway.request (kiem token + duong A
       dung so; dot bien SQL tren kho that ra so khac. Khong co docker / sun_dw -> BO QUA phan (e).
 Chay:  python tests/test_dw_month_b09d3.py   (tu thu muc Backend). Khong goi Groq / MES.
 """
+import contextlib
 import asyncio
 import inspect
 import io
@@ -42,6 +43,24 @@ PROD_DJVN = "http://172.17.0.1:19084"
 TEST_FAC = "http://113.test:9082"
 BASES = {"TMS": PROD_TMS, "FAC01_PROD": PROD_TMS, "DJVN": PROD_DJVN, "DJVN1_PROD": PROD_DJVN, "FAC01": TEST_FAC,
          "DJVN1": TEST_FAC}
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang OeeService/ApiDataAdapter.execute va dw_reader, ca khong token / token rong = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def env():
@@ -187,7 +206,7 @@ def run(p, check_code=200, **kho):
     KHO.reset(**kho)
     data_notes.begin()
     try:
-        rows = asyncio.run(oe.OeeService().execute(p))
+        rows = _chay_dich_vu(oe.OeeService().execute(p))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, MES.checks, MES.fetches, KHO.loss_calls(), data_notes.snapshot()["notes"]
@@ -237,7 +256,7 @@ def case_sql():
 # ---------------------------------------------------------------- (b) loss_range
 def lr(scope="machine", **kho):
     KHO.reset(**kho)
-    return asyncio.run(dw_reader.loss_range("FAC01", scope, D(2026, 8, 1), D(2026, 8, 31)))
+    return _chay_dich_vu(dw_reader.loss_range("FAC01", scope, D(2026, 8, 1), D(2026, 8, 31)))
 
 
 def raises(fn):
@@ -506,7 +525,7 @@ def case_templates():
         KHO.reset()
         data_notes.begin()
         try:
-            rows = asyncio.run(maa.ApiDataAdapter().execute(p))
+            rows = _chay_dich_vu(maa.ApiDataAdapter().execute(p))
         except Exception as e:  # noqa: BLE001
             rows = e
         got_dw = p.get("dw_source") == "sun_core" and not MES.fetches and bool(KHO.loss_calls())
@@ -565,7 +584,7 @@ def case_live():
             data_notes.begin()
             svc = oe.OeeService()
             p = oplan(view, "equipment" if view == "loss_machine" else "line", fac, frm, to)
-            data = asyncio.run(svc._load_dw(p, fac, frm, to, view, [p["group_by"]]))
+            data = _chay_dich_vu(svc._load_dw(p, fac, frm, to, view, [p["group_by"]]))
             if data is None:
                 check("(e) %s doc kho duoc" % code, False)
                 continue
@@ -597,7 +616,7 @@ def case_live():
                 check("(e) %s dot bien %s -> so khac (%s)" % (code, name, s), int(s[0]) != n)
         fac, a, b, n_ok, m_ok, n_bad, m_bad = K_INVALID
         try:
-            got = asyncio.run(dw_reader.loss_range(fac, "machine", a, b))
+            got = _chay_dich_vu(dw_reader.loss_range(fac, "machine", a, b))
         except dw_reader.DwUnavailable as e:
             # Bo loc is_valid -> phut am lot vao "hop le" -> loss_range tu choi: van la HONG, khong phai crash
             check("(e) TMS 2024-09 may doc duoc (%s)" % e, False)

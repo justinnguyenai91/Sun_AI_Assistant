@@ -4,6 +4,7 @@ vs app._mes_user_token, va cach cac adapter dung token do (Bearer, cache).
 
 Khong goi Groq / MES / DB. Chay: python tests/test_b10f_pha.py (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -23,6 +24,24 @@ from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 fails = 0
 total = 0
 KNOWN = []  # loi da biet (in ra, khong tinh HONG cua bo nay)
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang SupplyService._stock_from_dw / _headers / execute (khong qua /analyze), token nam trong plan; khai dich vu = 'khong co yeu cau', token cua plan van thang -> KHONG doi ky vong
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, known=False):
@@ -145,17 +164,17 @@ async def headers_of(mod_req, make, val):
 
 # Header cung phai lam sach: token goi noi bo / token dich vu khong di qua pick_user_token
 for val in ("Bearer xyz", a7, " bearer xyz\n"):
-    h_sup = asyncio.run(headers_of(ss._REQ_TOKEN,
+    h_sup = _chay_dich_vu(headers_of(ss._REQ_TOKEN,
                                    lambda: ss.SupplyService()._headers("/stock-closing-report/search"), val))
-    h_wh = asyncio.run(headers_of(wh._REQ_TOKEN, lambda: wh.WhService()._headers("/stock-closing-report/search"), val))
-    h_oee = asyncio.run(headers_of(oee._REQ_TOKEN, lambda: oee.OeeService()._headers("/x"), val))
+    h_wh = _chay_dich_vu(headers_of(wh._REQ_TOKEN, lambda: wh.WhService()._headers("/stock-closing-report/search"), val))
+    h_oee = _chay_dich_vu(headers_of(oee._REQ_TOKEN, lambda: oee.OeeService()._headers("/x"), val))
     for name, h in (("supply", h_sup), ("wh", h_wh), ("oee", h_oee)):
         check("7 %s %r: 'Bearer xyz' khong thanh 'Bearer Bearer xyz' (%r)" % (name, val, h.get("Authorization")),
               h.get("Authorization") == "Bearer xyz")
 # _REQ_TOKEN rong / khoang trang -> roi xuong token dich vu, khong gui "Bearer    "
 _svc = ss.SupplyService()
 _svc._token = "Bearer svc-tok"
-h = asyncio.run(headers_of(ss._REQ_TOKEN, lambda: _svc._headers("/x"), "   "))
+h = _chay_dich_vu(headers_of(ss._REQ_TOKEN, lambda: _svc._headers("/x"), "   "))
 check("7 supply token request rong -> token dich vu da lam sach (%r)" % h.get("Authorization"),
       h.get("Authorization") == "Bearer svc-tok")
 
@@ -205,7 +224,7 @@ try:
             oee._REQ_TOKEN.reset(t)
         return got_a, got_b
 
-    ga, gb = asyncio.run(run9())
+    ga, gb = _chay_dich_vu(run9())
     check("9 oee: A lay duoc 1 dong", len(ga) == 1)
     check("9 oee: B khong nhan cache cua A (%r)" % (gb,), gb == "MesAuthError")
     check("9 oee: B thuc su goi MES (%s)" % fm.calls, fm.calls == ["Bearer A", "Bearer B"])
@@ -246,7 +265,7 @@ try:
 
         svc._token_ok = _tok_ok
         svc._read_dw = _read
-        asyncio.run(svc._stock_from_dw({"auth": {"mes_token": raw}}, "TMS", "2026-08", ""))
+        _chay_dich_vu(svc._stock_from_dw({"auth": {"mes_token": raw}}, "TMS", "2026-08", ""))
         check("11 _stock_from_dw mes_token=%r -> kiem token bang %r (duoc %r)" % (raw, want, seen),
               seen == ([want] if want else []))
 finally:
@@ -291,7 +310,7 @@ def run_adapter(first, second=200):
             out = e
         return out, data_notes.snapshot()
     try:
-        out, snap = asyncio.run(go())
+        out, snap = _chay_dich_vu(go())
     finally:
         mes_gateway.request = real_req
     return out, snap, fm2

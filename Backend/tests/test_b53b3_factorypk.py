@@ -13,6 +13,7 @@ Chay ApiDataAdapter.execute + QueryBuilder THAT; chi thay mes_gateway.request (b
   (g) dot bien: bo dong chep factoryPk -> ca (a) phai hong
 Chay:  python tests/test_b53b3_factorypk.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import inspect
 import json
@@ -83,11 +84,29 @@ def plan(tid, group_by, factory="TMS", extra=None):
                                  "filters": f, "metrics": None, "template_id": tid})
 
 
+# BAI 54 v3 — ly do khai o file nay: sent() goi thang ApiDataAdapter().execute de lay url/params; plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def sent(p, mod=maa):
     """(url, params) cua lan goi MES duy nhat."""
     BAT.calls.clear()
     data_notes.begin()
-    asyncio.run(mod.ApiDataAdapter().execute(p))
+    _chay_dich_vu(mod.ApiDataAdapter().execute(p))
     if len(BAT.calls) != 1:
         return None, {"_so_luot": len(BAT.calls)}
     return BAT.calls[0][1], BAT.calls[0][2]

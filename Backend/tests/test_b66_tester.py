@@ -7,6 +7,7 @@ gio rac, 3 ngon ngu, dinh tuyen (cau KHONG phai dem serial khong duoc bi nuot), 
 Ca dat tag [LOI PHAI] / [LOI NEN] la loi san pham da tai hien (tester khong sua ma san pham).
 Chay: python tests/test_b66_tester.py (tu Backend). Thoat 1 neu co SAI.
 """
+import contextlib
 import asyncio
 import io
 import itertools
@@ -26,6 +27,24 @@ from app.planner import thuc_the, time_expressions, tool_selector  # noqa: E402
 
 fails = 0
 n_ca = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang dem_serial_service.chay(plan) ngoai /analyze; token rong = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -110,7 +129,7 @@ class Env:
             plan = {"filters": {"factoryCode": fac}, "args": args or {}, "text": text, "locale": locale,
                     "auth": {"mes_token": token}}
             try:
-                return asyncio.run(D.chay(plan))
+                return _chay_dich_vu(D.chay(plan))
             except D._CauCoDinh as e:
                 return {"loi": e, "chat_text": e.text(locale), "rows": []}
             except Exception as e:  # noqa: BLE001 — sap = ca hong, bao lai de check

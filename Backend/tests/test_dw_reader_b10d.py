@@ -15,6 +15,7 @@ va dw_reader.closed_period / stock_month (ghi ma nha may duoc hoi):
   (e) dot bien ma nguon supply_service: dieu kien cu (FAC01/DJVN1) va doc kho bang routing key -> bo phai bat
 Chay:  python tests/test_dw_reader_b10d.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import hashlib
 import io
@@ -36,6 +37,24 @@ fails = 0
 total = 0
 # Khi chay ban dot bien: ca sai la ky vong -> khong in "SAI " (run_all doc dong do la bo hong)
 QUIET = False
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -131,7 +150,7 @@ def run(mod, p, code=200, clear=True):
     MES.reset(code)
     Kho.asked = []
     data_notes.begin()
-    rows = asyncio.run(mod.SupplyService().execute(p))
+    rows = _chay_dich_vu(mod.SupplyService().execute(p))
     return rows, MES.checks, MES.fetches, Kho.asked, data_notes.warnings(True, False)
 
 
@@ -180,7 +199,7 @@ def token_cases():
     for key in TEST_KEYS + ("",):
         ss._token_cache.clear()
         MES.reset(200)
-        out = asyncio.run(svc._token_ok(key, TOKEN, "2026-07"))
+        out = _chay_dich_vu(svc._token_ok(key, TOKEN, "2026-07"))
         check("(c) _token_ok(%r) -> False, 0 luot MES, khong cache" % key,
               out is False and not MES.checks and not ss._token_cache)
 
@@ -244,7 +263,7 @@ def mutation_cases():
             # _token_ok goi thang voi ma test phai van tra False, khong goi MES
             mod._token_cache.clear()
             MES.reset(200)
-            asyncio.run(mod.SupplyService()._token_ok("FAC01", TOKEN, "2026-07"))
+            _chay_dich_vu(mod.SupplyService()._token_ok("FAC01", TOKEN, "2026-07"))
             caught = bool(MES.checks)
         else:
             caught = matrix(mod, tag="[dot bien] ") > 0

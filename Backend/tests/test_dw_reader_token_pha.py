@@ -5,6 +5,7 @@ Khong goi Groq / MES that / sun_dw. MES gia (thay mes_gateway.request) hoac gate
 (cong dong -> ConnectError ngay, khong ra mang).
 Chay:  python tests/test_dw_reader_token_pha.py   (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -21,6 +22,24 @@ from app.adapters.errors import MesAuthError  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang SupplyService().execute/_token_ok, plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -70,7 +89,7 @@ def tok_ok(fac, tok, month="2026-08", code=200, body=None, delay=0.0, clear=True
         ss._token_cache.clear()
     MES.reset(code, body, delay)
     try:
-        return asyncio.run(ss.SupplyService()._token_ok(fac, tok, month)), len(MES.checks)
+        return _chay_dich_vu(ss.SupplyService()._token_ok(fac, tok, month)), len(MES.checks)
     except MesAuthError as e:
         return e, len(MES.checks)
 
@@ -136,7 +155,7 @@ def api_params_cases():
         data_notes.begin()
         plan = {"filters": {"factoryCode": fac, "from": "2025-12-31", "to": "2026-01-01"},
                 "fixed_params": {"view": "stock"}, "raw_query": "tồn kho"}
-        asyncio.run(ss.SupplyService().execute(plan))
+        _chay_dich_vu(ss.SupplyService().execute(plan))
         want = {**old_common(fac), "month": "2025-12"}
         got = {u.rsplit("/", 2)[-2]: p for u, p, _ in MES.fetches}
         check("%s duong API 3 bao cao ton (%d)" % (fac, len(MES.fetches)), len(MES.fetches) == 3)
@@ -172,7 +191,7 @@ def token_cases():
         plan = {"filters": {"factoryCode": "TMS", "from": "2026-08-01"}, "fixed_params": {"view": "stock"},
                 "raw_query": "tồn kho", "auth": {"mes_token": t}}
         try:
-            asyncio.run(ss.SupplyService().execute(plan))
+            _chay_dich_vu(ss.SupplyService().execute(plan))
         except Exception:  # noqa: BLE001 — duong API _fetch gia khong nem
             pass
         check("token toan khoang trang %r -> 0 lan kiem" % t, not MES.checks and len(MES.fetches) == 3)
@@ -185,7 +204,7 @@ def token_cases():
         a = await svc._token_ok("TMS", "abc", "2026-08")
         b = await svc._token_ok("TMS", "abc", "2026-08")
         return a, b
-    check("token sach 2 lan -> 1 lan kiem", asyncio.run(two()) == (True, True) and len(MES.checks) == 1)
+    check("token sach 2 lan -> 1 lan kiem", _chay_dich_vu(two()) == (True, True) and len(MES.checks) == 1)
     # 4. token tieng Han / Viet: sha256 utf-8 khong vo
     out, n = tok_ok("TMS", "토큰-tồn-kho")
     # B62 H72=b (chu SP 19/10): token ngoai ASCII la token hong -> KHONG kiem bang token dich vu (truoc day header
@@ -222,7 +241,7 @@ def cache_cases():
     async def conc():
         svc = ss.SupplyService()
         return await asyncio.gather(*[svc._token_ok("TMS", "same", "2026-08") for _ in range(5)])
-    res = asyncio.run(conc())
+    res = _chay_dich_vu(conc())
     check("5 request dong thoi -> tat ca True, cache 1 khoa (%d lan kiem)" % len(MES.checks),
           all(r is True for r in res) and len(ss._token_cache) == 1)
     # dong thoi: mot token bi tu choi, token kia hop le
@@ -239,7 +258,7 @@ def cache_cases():
         except MesAuthError as e:
             b = e
         return a, b
-    a, b = asyncio.run(mixed())
+    a, b = _chay_dich_vu(mixed())
     check("token hop le TMS bi 403 o DJVN -> MesAuthError, cache chi TMS",
           a is True and isinstance(b, MesAuthError) and {k[1] for k in ss._token_cache} == {"TMS"})
 
@@ -264,12 +283,12 @@ def real_gateway_cases():
     os.environ["EXTERNAL_API_BASE_URL"] = "http://127.0.0.1:9"
     ss._token_cache.clear()
     t0 = time.monotonic()
-    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "abc", "2026-08"))
+    out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "abc", "2026-08"))
     dt = time.monotonic() - t0
     check("gateway that, cong dong -> False nhanh (%.2fs), 1 lan thu" % dt, out is False and dt < 1.5)
-    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "토큰", "2026-08"))
+    out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "토큰", "2026-08"))
     check("gateway that, token khong ASCII -> False (khong nem)", out is False and not ss._token_cache)
-    out = asyncio.run(ss.SupplyService()._token_ok("TMS", "a\nb", "2026-08"))
+    out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", "a\nb", "2026-08"))
     check("gateway that, token co xuong dong -> False (khong nem)", out is False)
     mes_gateway.request = MES.request
 

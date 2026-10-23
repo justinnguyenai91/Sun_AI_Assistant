@@ -25,6 +25,7 @@ ORACLE o duoi viet lai luat nay bang tay (khong goi mes_token), roi so voi tung 
   E  Dot bien (ban chep app/ trong mkdtemp, chay lai file nay o tien trinh con) -> moi dot bien lam do >= 1 ca hanh vi.
 Chay: cd Backend && ../.venv/bin/python tests/test_b62y_tester.py
 """
+import contextlib
 import asyncio
 import hashlib
 import json
@@ -49,6 +50,24 @@ LA = MOC + "".join(chr(i) for i in range(33, 127))  # token hop le chua MOI ky t
 
 # ================================================================ ORACLE (viet tay, khong goi app)
 _ZW = "​‌‍⁠﻿"
+
+
+# BAI 54 v3 — ly do khai o file nay: chay() chay thang cac cua (4 execute, dem_serial, hoi_sau, tra_kho, truy_vet) ngoai /analyze; ca 'khong gui token' ky vong token dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def _mep(s):
@@ -319,7 +338,8 @@ def con_token():
         lp = asyncio.new_event_loop()
         exc, kq = None, None
         try:
-            kq = lp.run_until_complete(coro_fn())
+            with _dich_vu("test_b62y_tester: goi thang cua"):
+                kq = lp.run_until_complete(coro_fn())
         except BaseException as e:  # noqa: BLE001
             exc = e
         finally:

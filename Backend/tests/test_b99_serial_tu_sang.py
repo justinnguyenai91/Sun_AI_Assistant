@@ -153,8 +153,16 @@ class Env:
         try:
             plan = {"filters": {"factoryCode": fac}, "args": args, "text": text, "locale": locale,
                     "auth": {"mes_token": "tok-gia"}}
+            # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze) -> khai dich vu, token
+            # trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:
-                return asyncio.run(D.chay(plan))
+                from app.adapters import auth_plan as _ap
+            except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+                _ap = None
+            _dv = getattr(_ap, "dich_vu", None)
+            try:
+                with _dv("test_b99_serial_tu_sang Env.run: goi thang dem_serial") if _dv else contextlib.nullcontext():
+                    return asyncio.run(D.chay(plan))
             except D._CauCoDinh as e:
                 return {"loi": e, "chat_text": e.text(locale), "rows": []}
         finally:

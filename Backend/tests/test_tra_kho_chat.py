@@ -21,6 +21,7 @@
     /analyze (dau / giua / cuoi / emoji giu nguyen) co bat va tat, POST /analyze ky mo -> duong cu.
 Chay:  python tests/test_tra_kho_chat.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import contextlib
 import asyncio
 import copy
 import io
@@ -200,6 +201,24 @@ NOW_MAC_DINH = Gia.now
 SNAP_MAC_DINH = Gia.snap
 
 
+# BAI 54 v3 — ly do khai o file nay: chay_sv() goi thang tra_kho_service.chay(plan) (khong qua /analyze); token rong ky vong tu choi khong_token = che do dich vu; ca /analyze KHONG khai (di cua vao that)
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def chay_sv(M, factory="TMS", tok=USER_TOK, raw="Tồn kho cuối tháng 8/2026 theo loại?", auth=None, filters=None,
             enabled=True, token_kq=True, sinh_kq=None, flag="1", ky=None, snap=SNAP_MAC_DINH, now=NOW_MAC_DINH):
     """-> (kieu, gia tri, notes). kieu: 'rows' | 'tra_loi' | 've_duong_cu' | 'hoi_nha_may' | 'nem:<loai>'.
@@ -227,7 +246,7 @@ def chay_sv(M, factory="TMS", tok=USER_TOK, raw="Tồn kho cuối tháng 8/2026 
     async def run():
         return await M.chay(plan)
     try:
-        rows = asyncio.run(run())
+        rows = _chay_dich_vu(run())
         return "rows", rows, data_notes.snapshot().get("notes") or []
     except ThieuNhaMay:
         return "hoi_nha_may", None, []

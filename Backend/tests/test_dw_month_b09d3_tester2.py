@@ -12,6 +12,7 @@
 (M) Dot bien loss_range (inspect + exec, khong sua nhanh): bo chan / `m <= 0` / `m < -1` -> ca (D) phai do.
 Khong goi MES / Groq that. Khong ghi gi ra dia.
 """
+import contextlib
 import asyncio
 import inspect
 import os
@@ -29,6 +30,24 @@ dw_reader, oe, mes_gateway = T.dw_reader, T.oe, T.mes_gateway
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -54,7 +73,7 @@ def direct(fn_ns, cal_rows, loss=None):
     old = fn_ns["_run"]
     fn_ns["_run"] = k.run
     try:
-        return "ok", asyncio.run(fn_ns["loss_range"]("FAC01", "machine", D(2026, 8, 1), D(2026, 8, 31)))
+        return "ok", _chay_dich_vu(fn_ns["loss_range"]("FAC01", "machine", D(2026, 8, 1), D(2026, 8, 31)))
     except dw_reader.DwUnavailable as e:
         return "raise", str(e)
     finally:

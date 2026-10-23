@@ -11,6 +11,7 @@
     khong ro / thieu ky / co tat -> khong chon lai; hai nha may; ContextVar khong ro qua request sau; dot bien reset.
 Chay:  python tests/test_tra_kho_ky_mo_api.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import contextlib
 import asyncio
 import inspect
 import io
@@ -60,6 +61,24 @@ from app.planner import tool_selector as ts  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: (d) vat moc goi thang tra_kho_service.chay(plan) (token trong plan), khong qua /analyze; ca /analyze KHONG khai (di cua vao that)
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -306,7 +325,7 @@ def vat_moc_cases():
             plan = {"filters": {"factoryCode": "TMS", "from": d0, "to": d1}, "auth": {"mes_token": USER_TOK},
                     "raw_query": "q"}
             try:
-                asyncio.run(tks.chay(plan))
+                _chay_dich_vu(tks.chay(plan))
             except TraKhoVeDuongCu as e:
                 return e
             return None

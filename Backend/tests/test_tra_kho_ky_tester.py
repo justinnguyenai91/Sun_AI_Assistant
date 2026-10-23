@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """B10s2b2a tester: cong ky tra_kho (ky mo / vat thang dong, thieu ky, lich kho loi, thu tu token) + kiem_ky(SQL).
 0 Groq / MES / sun_dw / Redis. Chay: python tests/test_tra_kho_ky_tester.py (tu Backend)."""
+import contextlib
 import asyncio
 import io
 import os
@@ -22,6 +23,24 @@ from app.adapters.errors import ThieuNhaMay  # noqa: E402
 
 bad = 0
 n_ca = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang tra_kho_service.chay / sinh_va_chay, token rong = che do dich vu (tra_kho tu choi khong_token)
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(ten, ok, ct=""):
@@ -110,7 +129,7 @@ def mk_cache(sql):
 
 for han in (None, "", "2026-13", 5):
     chay_calls.clear()
-    r = asyncio.run(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
+    r = _chay_dich_vu(L.sinh_va_chay("san luong thang 8", "FAC01", han_thang=han, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B han_thang %r -> khong ok, 0 chay kho" % (han,), not r.get("ok") and not chay_calls and r.get("so_lan_goi_llm") == 0, r)
 for ten, sql, phai_chay in (
         ("cache SQL ky mo", ST + "month='2026-09'", False),
@@ -119,7 +138,7 @@ for ten, sql, phai_chay in (
         ("cache SQL dung", ST + "month='2026-08'", True)):
     chay_calls.clear()
     L._cache_get = mk_cache(sql)
-    r = asyncio.run(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
+    r = _chay_dich_vu(L.sinh_va_chay("tồn kho tháng 8", "FAC01", han_thang=H, tu_ngay="2026-08-01", den_ngay="2026-08-31"))
     check("B %s -> chay kho=%s" % (ten, phai_chay), bool(chay_calls) == phai_chay, (r.get("ly_do"), chay_calls))
 
 # ---------- C. tra_kho_service.chay: ky / lich kho / thu tu token
@@ -176,7 +195,7 @@ def run(frm, to, tok="tokOK", fac="TMS", snap=date(2026, 10, 1), now=None, extra
     plan = {"adapter": "tra_kho", "raw_query": "x", "filters": f, "auth": {"mes_token": tok}}
     data_notes.begin()
     try:
-        asyncio.run(tks.chay(plan))
+        _chay_dich_vu(tks.chay(plan))
         return "rows"
     except ThieuNhaMay:
         return "hoi_nha_may"

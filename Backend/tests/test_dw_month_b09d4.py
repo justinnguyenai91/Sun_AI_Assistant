@@ -18,6 +18,7 @@ Chay OeeService.execute THAT; chi thay mes_gateway.request (kiem token + API) va
   (m) dot bien: trung binh ti le, cat OP > 100, work NULL -> 0, bo log thieu cot, bo chan am, bo no_tact
 Chay:  python tests/test_dw_month_b09d4.py   (tu thu muc Backend). Khong goi Groq / MES / kho that.
 """
+import contextlib
 import asyncio
 import inspect
 import io
@@ -179,6 +180,24 @@ def oplan(gb="line", factory="TMS", frm="2025-11-01", to="2025-11-30", token=TOK
     return p
 
 
+# BAI 54 v3 — ly do khai o file nay: run() goi thang OeeService().execute (duong kho / API), ca 'khong token' = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(p, check_code=200, **kho):
     """(rows, luot kiem token, luot MES du lieu, luot doc OEE kho, ghi chu)."""
     ss._token_cache.clear()
@@ -187,7 +206,7 @@ def run(p, check_code=200, **kho):
     LOGS.msgs.clear()
     data_notes.begin()
     try:
-        rows = asyncio.run(oe.OeeService().execute(p))
+        rows = _chay_dich_vu(oe.OeeService().execute(p))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, MES.checks, MES.fetches, KHO.oee_calls(), data_notes.snapshot()["notes"]

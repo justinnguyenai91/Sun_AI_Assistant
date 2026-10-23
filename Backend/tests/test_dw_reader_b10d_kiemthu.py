@@ -11,6 +11,7 @@ Chay `execute` / `_token_ok` that; chi thay mes_gateway.request va dw_reader.clo
   (6) DJVN / DJVN1_PROD doc kho bang DJVN1, khong bao gio FAC01
 Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -27,6 +28,24 @@ from app.adapters.errors import ThieuNhaMay  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -122,7 +141,7 @@ def run(p, code=200, clear=True):
     Kho.asked = []
     data_notes.begin()
     try:
-        rows = asyncio.run(ss.SupplyService().execute(p))
+        rows = _chay_dich_vu(ss.SupplyService().execute(p))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, MES.checks, MES.fetches, Kho.asked
@@ -167,7 +186,7 @@ def case_strange():
                 "-1", "0", "토큰", "Nhà máy TMS"):
         rows, chk, fet, asked = run(plan(key))
         check("(3) ma la %r -> 0 kiem token, 0 doc kho (%d, %s)" % (key, len(chk), asked), not chk and not asked)
-        out = asyncio.run(ss.SupplyService()._token_ok(key, TOKEN, "2026-12"))
+        out = _chay_dich_vu(ss.SupplyService()._token_ok(key, TOKEN, "2026-12"))
         check("(3) _token_ok(%r) -> False, khong cache" % key, out is False and not ss._token_cache)
     # factoryCode khong phai chuoi (so / list) = thieu nha may (B10g): ThieuNhaMay, khong doc kho, 0 luot MES
     for key in (123, ["TMS"]):

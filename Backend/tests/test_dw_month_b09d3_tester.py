@@ -15,6 +15,7 @@
     ghi chu VN/EN so doan loai > 0 (bad_rows tu nhom co ca dong hop le).
 Khong goi MES / Groq that (mes_gateway.request gia). Khong ghi gi ngoai thu muc mkdtemp cua chinh test.
 """
+import contextlib
 import asyncio
 import importlib.util
 import io
@@ -39,6 +40,24 @@ SAVED = {k: os.environ.get(k) for k in ENV_KEYS}
 BASES = {"TMS": "http://172.17.0.1:19083", "FAC01_PROD": "http://172.17.0.1:19083",
          "DJVN": "http://172.17.0.1:19084", "DJVN1_PROD": "http://172.17.0.1:19084",
          "FAC01": "http://113.test:9082", "DJVN1": "http://113.test:9082"}
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang OeeService().execute(plan) (token trong plan), khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def env():
@@ -111,7 +130,7 @@ def execute(p, check_code=200):
     MES.reset(check_code)
     data_notes.begin()
     try:
-        rows = asyncio.run(oe.OeeService().execute(p))
+        rows = _chay_dich_vu(oe.OeeService().execute(p))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, data_notes.snapshot()["notes"]
@@ -571,7 +590,7 @@ def case_fake():
             MES.reset(code)
             data_notes.begin()
             try:
-                rows = asyncio.run(oe.OeeService().execute(p))
+                rows = _chay_dich_vu(oe.OeeService().execute(p))
             except Exception as e:  # noqa: BLE001
                 rows = e
         finally:

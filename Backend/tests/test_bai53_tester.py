@@ -20,6 +20,7 @@
   F  Dot bien (ban chep app/ trong mkdtemp, chay lai file nay o tien trinh con) — moi cai phai HONG.
 Token trong test la chuoi GIA. Chay: cd Backend && ../.venv/bin/python tests/test_bai53_tester.py
 """
+import contextlib
 import asyncio
 import collections
 import contextvars
@@ -527,10 +528,28 @@ def plan_rep(**them):
     return p
 
 
+# BAI 54 v3 — ly do khai o file nay: chay_ad() goi thang ApiDataAdapter._execute_api (muc C/D); plan auth=None ky vong token dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def chay_ad(plan, ad=None):
     reset_gw()
     ad = ad or mes_api_adapter.ApiDataAdapter()
-    return asyncio.run(mes_api_adapter.ApiDataAdapter._execute_api(ad, plan))
+    return _chay_dich_vu(mes_api_adapter.ApiDataAdapter._execute_api(ad, plan))
 
 
 class _DemSem:

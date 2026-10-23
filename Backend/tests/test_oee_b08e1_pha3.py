@@ -5,6 +5,7 @@ Vong 3 bo nhanh "ban ghi don trong data". Kiem: (a) loi vong 2 (vo trang khong c
 het ca o muc _load/execute chu khong chi _fetch_all; (b) cac dang body moi chua co o pha/pha2;
 (c) cac dang that da ghi trong eval/snapshots (list tron, trang content) van doc du.
 """
+import contextlib
 import asyncio
 import io
 import os
@@ -18,6 +19,24 @@ from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows  # noqa: E402
 
 fails = 0
 ncase = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang OeeService()._fetch_all / execute, plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -60,7 +79,7 @@ def fetch(pages, tag, path="/production/search-v2", env=None):
             r = await OeeService()._fetch_all("FAC01", path, {"t": tag})
             return r, data_notes.snapshot()
         try:
-            r, snap = asyncio.run(go())
+            r, snap = _chay_dich_vu(go())
             return list(r), calls, None, getattr(r, "truncated", None), snap
         except Exception as e:  # noqa: BLE001
             return None, calls, e, None, None
@@ -113,7 +132,7 @@ def run_scan_body(body, tag, extra=None):
         out = await svc.execute({"filters": {"factoryCode": "FAC01", "from": "2026-12-31", "to": "2026-12-31"},
                                  "group_by": ["line"], "fixed_params": {"view": "oee"}})
         return out, data_notes.snapshot()
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 SHELLS = [{"data": {}}, {"data": {"totalPages": 0}},

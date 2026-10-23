@@ -6,6 +6,7 @@ log khong lo token; ghi chu ky mo khong ro sang request sau; ten cong cu hoa/kho
 31/12-01/01 cua goi y tach ky; prompt thang dong cuoi (nam nhuan / the ky); co tat nhieu dang.
 Chay:  python tests/test_tra_kho_ky_mo_api_tester.py  (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import contextlib
 import asyncio
 import hashlib
 import io
@@ -29,6 +30,24 @@ from app.planner import tool_selector as ts  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang tool_selector.select / tra_kho_service.chay / tra_kho_llm, khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -95,7 +114,7 @@ def song_song_cases():
                 ts.bo_an_tra_kho(tok)
             await truoc
             ket["sau2"] = "tra_kho" in K.ten_cong_cu()
-        asyncio.run(chay())
+        _chay_dich_vu(chay())
         check("ngoai le giua chung: A an, B xen van thay, ngoai le tra ve (%s)" % ket,
               ket.get("a_thay") is False and ket.get("b_thay") is True and ket["r"] == ["ValueError", "NoneType"])
         check("task khac dang an khong lam context goc mat tra_kho (%s)" % ket, ket.get("giua_huy") is True)
@@ -136,7 +155,7 @@ def cache_key_cases():
         for flag in ("1", None):
             co(flag)
             K.Groq.reset()
-            asyncio.run(ts.select(q, ctx, "vi"))
+            _chay_dich_vu(ts.select(q, ctx, "vi"))
             cu = "toolsel:" + hashlib.sha1((str(q) + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)},
                                            ensure_ascii=False, default=str) + "|vi|" + gio_vn.hom_nay().isoformat())
                                            .encode("utf-8")).hexdigest()[:24]
@@ -146,7 +165,7 @@ def cache_key_cases():
         co(None)
         tok = ts.an_tra_kho(True)
         try:
-            asyncio.run(ts.select(q, ctx, "vi"))
+            _chay_dich_vu(ts.select(q, ctx, "vi"))
             k_an = cache.get_keys[-1]
         finally:
             ts.bo_an_tra_kho(tok)
@@ -175,7 +194,7 @@ def ranh_gioi_cases():
         plan = {"filters": {"factoryCode": fac, "from": d0, "to": d1}, "auth": {"mes_token": K.USER_TOK},
                 "raw_query": "q"}
         try:
-            asyncio.run(tks.chay(plan))
+            _chay_dich_vu(tks.chay(plan))
         except TraKhoVeDuongCu as e:
             return e
         except Exception as ex:  # noqa: BLE001
@@ -221,7 +240,7 @@ def prompt_cases():
         check("prompt han la %r -> khong goi y, khong no (%s)" % (han, u[-40:] if isinstance(u, str) else u), ok)
     # han la qua sinh_va_chay -> vuot_ky, khong goi LLM
     for han in ("2026-00", " 2026-09", "2026-09 ", "２０２６-０９"):
-        r = asyncio.run(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
+        r = _chay_dich_vu(tra_kho_llm.sinh_va_chay("Tồn kho tháng 8/2026?", "FAC01", han, "2026-08-01", "2026-08-31"))
         check("sinh_va_chay han %r -> vuot_ky, 0 LLM (%s)" % (han, r),
               not r.get("ok") and r.get("vuot_ky") is True and r.get("so_lan_goi_llm") == 0)
 

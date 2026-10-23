@@ -200,7 +200,11 @@ for cau, loc, mota in CAU_T:
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
         check(nhan + ": /analyze 200 (%s)" % mota, code == 200, code)
-        if "dem serial" not in mota:  # dem serial can Groq chon cong cu -> khong co luot MES khi khong Groq
+        if "truy vet" in mota:
+            # BAI 55 (co chu y, B105): ke hoach noop truy vet di POST /report (da bo) -> mes_chua_co_api, 0 luot /report
+            check(nhan + ": mes_chua_co_api, 0 luot /report", b.get("error") == "mes_chua_co_api" and not any(
+                c["path"].endswith("/report") for c in cap), (b.get("error"), tom(cap)))
+        elif "dem serial" not in mota:  # dem serial can Groq chon cong cu -> khong co luot MES khi khong Groq
             check(nhan + ": CO it nhat 1 luot MES (khong rong gia tao)", len(cap) >= 1, tom(cap))
         check(nhan + ": MOI luot MES (%d luot) mang Bearer <dung token>" % len(cap), all(
             c["auth"] == "Bearer " + mong for c in cap), tom(cap))
@@ -225,10 +229,24 @@ for cau in ("truy vết serial ABC123 TMS", "sản lượng theo line TMS hôm q
     check("F2 token hong | %s: 0 luot MES, khong token dich vu" % cau[:20], not CAP, tom(CAP))
     code, b = hoi(cau, "vi", {"mesToken": USER})
     code, b = hoi(cau, "vi", {})
+    if cau.startswith("truy"):
+        # BAI 55 (co chu y, B105): truy vet khong con POST /report -> 0 luot MES; thua huong kiem o cau san luong
+        check("F2 sau yeu cau co token, yeu cau dich vu | %s: mes_chua_co_api, khong luot nao mang USER" % cau[:20],
+              b.get("error") == "mes_chua_co_api" and not any(USER in (c["auth"] or "") for c in CAP), tom(CAP))
+        continue
     check("F2 sau yeu cau co token, yeu cau dich vu | %s: toan token dich vu, khong USER" % cau[:20],
           CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), tom(CAP))
 
 # G. ngu canh: yeu cau song song khong lan; het yeu cau sach; loi giua chung van ha
+# BAI 54 v3 (co chu y, S2 07:31 "chua gan thi nem"): het yeu cau = CHUA KHAI -> token_nguoi_hoi nem ChuaKhaiNguoiHoi
+# (v2 tra None = lui im lang ve token dich vu). "Sach" doc qua _ngoai(): "CHUA_KHAI" khi nem, gia tri khi khong.
+def _ngoai(plan):
+    try:
+        return auth_plan.token_nguoi_hoi(plan)
+    except auth_plan.ChuaKhaiNguoiHoi:
+        return "CHUA_KHAI"
+
+
 async def _song_song():
     ra = {}
 
@@ -240,10 +258,10 @@ async def _song_song():
         finally:
             auth_plan.ha_nguoi_hoi(t)
     await asyncio.gather(mot("a", "TOKEN-A-giaaaaaaaaaaaa"), mot("b", "TOKEN-B-giaaaaaaaaaaaa"))
-    return ra, auth_plan.token_nguoi_hoi({"filters": {}})
+    return ra, _ngoai({"filters": {}})
 ra, sau = asyncio.run(_song_song())
 check("G song song: a/b khong lan, sau cung sach", ra == {"a": "TOKEN-A-giaaaaaaaaaaaa", "b": "TOKEN-B-giaaaaaaaaaaaa"}
-      and sau is None, (ra, sau))
+      and sau == "CHUA_KHAI", (ra, sau))
 async def _task_sau_ha():
     t = auth_plan.gan_nguoi_hoi({"mesToken": "TOKEN-A-giaaaaaaaaaaaa"})
     async def con():
@@ -251,9 +269,9 @@ async def _task_sau_ha():
         return auth_plan.token_nguoi_hoi({})
     task = asyncio.create_task(con())
     auth_plan.ha_nguoi_hoi(t)
-    return await task, auth_plan.token_nguoi_hoi({})
+    return await task, _ngoai({})
 tsk, ngoai = asyncio.run(_task_sau_ha())
-check("G task tao khi con ngu canh thua huong ban chup (khong doi theo luc ha)", tsk == "TOKEN-A-giaaaaaaaaaaaa" and ngoai is None, (tsk, ngoai))
+check("G task tao khi con ngu canh thua huong ban chup (khong doi theo luc ha)", tsk == "TOKEN-A-giaaaaaaaaaaaa" and ngoai == "CHUA_KHAI", (tsk, ngoai))
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

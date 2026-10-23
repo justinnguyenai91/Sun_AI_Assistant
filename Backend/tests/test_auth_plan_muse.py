@@ -8,6 +8,7 @@
      (e) bo tu choi token hong o execute (B62: token gui ma hong -> TokenHong, KHONG xuong token dich vu)
 0 Groq / 0 MES / 0 mang (adapter dung o ham gia ngay sau khi lay token). Chay: python tests/test_auth_plan_muse.py
 (tu Backend). B62X_ROOT=<thu muc co app/> -> kiem cay do (dung cho dot bien)."""
+import contextlib
 import asyncio
 import hashlib
 import json
@@ -133,10 +134,29 @@ def phan_a():
     check("A 100000 lan < 1 s", dt < 1.0, "%.2f s" % dt)
 
 
+# BAI 54 v3 — ly do khai o file nay: chay() chay thang execute / _fetch_all / chay() cua adapter ngoai /analyze; auth la = khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def chay(coro):
     lp = asyncio.new_event_loop()
     try:
-        return lp.run_until_complete(coro)
+        with _dich_vu("test_auth_plan_muse: goi thang adapter"):
+            return lp.run_until_complete(coro)
     finally:
         lp.close()
 
@@ -332,8 +352,11 @@ def phan_e():
 
 
 def main():
-    phan_a()
-    phan_bc()
+    # phan A, B/C: don vi token_va_hong / token_tu_plan / oee _fetch_all NGOAI yeu cau -> khai dich vu
+    # (khong token = None; token trong plan van thang)
+    with _dich_vu("test_auth_plan_muse: don vi auth_plan ngoai yeu cau"):
+        phan_a()
+        phan_bc()
     phan_d()
     if not os.environ.get("B62X_KHONG_DOT_BIEN"):
         phan_e()

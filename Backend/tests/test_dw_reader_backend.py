@@ -11,6 +11,7 @@ bang role sun_reader qua TCP + mat khau.
 
 Chay:  python tests/test_dw_reader_backend.py   (tu thu muc Backend). Khong goi Groq / MES. Khong dung sun_dw.
 """
+import contextlib
 import asyncio
 import io
 import logging
@@ -28,6 +29,24 @@ from app.adapters import supply_service as ss  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run()/ca kho goi thang SupplyService().execute va dw_reader, plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -153,7 +172,7 @@ def run(p, **fake):
     FAKE.reset(**fake)
     MES_CALLS.clear()
     data_notes.begin()
-    rows = asyncio.run(ss.SupplyService().execute(p))
+    rows = _chay_dich_vu(ss.SupplyService().execute(p))
     return rows, len(MES_CALLS), data_notes.warnings(True, False)
 
 
@@ -271,18 +290,18 @@ def pure():
     # (d) cache ky 10 phut: lan hai khong hoi lai dim_period
     dw_reader._period_cache.clear()
     FAKE.reset()
-    asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
-    asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     check("(d) cache ky: 1 ket noi cho 2 lan hoi (%d)" % FAKE.connects, FAKE.connects == 1)
     dw_reader._period_cache[("FAC01", "2026-07")] = (dw_reader._period_cache[("FAC01", "2026-07")][0] - 601,
                                                      None)
-    asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+    _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
     check("(d) cache het han sau 10 phut -> hoi lai", FAKE.connects == 2)
 
 
 def _raises(coro):
     try:
-        asyncio.run(coro)
+        _chay_dich_vu(coro)
     except dw_reader.DwUnavailable:
         return True
     return False
@@ -342,15 +361,15 @@ def docker_part():
         env(dsn="postgresql://sun_reader@%s:5432/%s" % (ip, DB), pw=pw, timeout="10")
         dw_reader._period_cache.clear()
         try:
-            per = asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+            per = _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
         except dw_reader.DwUnavailable as e:
             check("[docker] sun_reader doc core.dim_period qua TCP: %s" % e, False)
             return
         check("[docker] ky 2026-07: gio VN = UTC + 7 %s" % per,
               per and per["start_vn"] == datetime(2026, 6, 30, 16, 11, 1)
               and per["end_vn"] == datetime(2026, 7, 31, 16, 3, 54))
-        check("[docker] ky mo 2026-08 -> None", asyncio.run(dw_reader.closed_period("FAC01", "2026-08")) is None)
-        got = asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+        check("[docker] ky mo 2026-08 -> None", _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-08")) is None)
+        got = _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         rs = sorted((r["material_code"], r["scope"], r["unit"], r["closing_qty"]) for r in got["rows"])
         check("[docker] ton gom theo (vat tu, scope, don vi): %s" % rs,
               rs == [("M1", "line", "EA", 3.0), ("M1", "warehouse", "EA", 15.0), ("M1", "warehouse", "KG", 2.5),
@@ -360,7 +379,7 @@ def docker_part():
         CAP.msgs.clear()
         dw_reader._period_cache.clear()
         try:
-            asyncio.run(dw_reader.closed_period("FAC01", "2026-07"))
+            _chay_dich_vu(dw_reader.closed_period("FAC01", "2026-07"))
             check("[docker] sai mat khau phai loi", False)
         except dw_reader.DwUnavailable as e:
             check("[docker] sai mat khau -> DwUnavailable khong chua mat khau: %s" % e, pw not in str(e))

@@ -9,6 +9,7 @@
   (H) auth None / "" / {} / {"mes_token": None} -> khong AttributeError
 Chay:  python tests/test_b09c2b3_pha.py   (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import glob
 import io
@@ -183,13 +184,31 @@ class _Svc(S):
         raise _Stop()
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang _Svc().execute (SupplyService con) voi auth rong / la: ky vong token rong = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 for tag, auth in (("None", None), ("chuoi rong", ""), ("dict rong", {}), ("mes_token None", {"mes_token": None}),
                   ("tuple", ("a",)), ("so 0", 0), ("chuoi", "Bearer abc")):
     _Svc.seen = []
     p = {"filters": {"factoryCode": "TMS", "from": "2026-08-01", "to": "2026-08-28"},
          "fixed_params": {"view": "stock"}, "raw_query": "NXT tháng 8", "auth": auth}
     try:
-        asyncio.run(_Svc().execute(p))
+        _chay_dich_vu(_Svc().execute(p))
         err = "khong dung"
     except _Stop:
         err = None
@@ -200,7 +219,7 @@ for tag, auth in (("None", None), ("chuoi rong", ""), ("dict rong", {}), ("mes_t
 _Svc.seen = []
 try:
     # B10g: thieu factoryCode nay la ThieuNhaMay (hoi lai) -> ca nay chi xet token nen gui nha may ro
-    asyncio.run(_Svc().execute({"filters": {"factoryCode": "TMS"}, "auth": {"token": "t2"},
+    _chay_dich_vu(_Svc().execute({"filters": {"factoryCode": "TMS"}, "auth": {"token": "t2"},
                                 "fixed_params": {"view": "stock"}}))
 except _Stop:
     pass

@@ -11,6 +11,7 @@ Chay `execute` THAT (khong stub _token_ok / _dw_checked / _fetch); chi thay mes_
   (g) token bi tu choi -> MesAuthError, khong tra so kho
 Chay:  python tests/test_supply_inout.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -29,6 +30,24 @@ from app.dw import check_api  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run() goi thang SupplyService().execute, plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -150,7 +169,7 @@ def run(p, kho_rows=None, period=PERIOD, kho_fail=None, check_code=200, api_rows
     MES.reset(check_code, api_rows)
     data_notes.begin()
     try:
-        out = asyncio.run(ss.SupplyService().execute(p))
+        out = _chay_dich_vu(ss.SupplyService().execute(p))
     except MesAuthError as e:
         out = e
     notes = " | ".join(vi for vi, _en in data_notes.snapshot()["notes"])

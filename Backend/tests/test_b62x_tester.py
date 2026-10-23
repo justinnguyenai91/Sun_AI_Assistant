@@ -18,6 +18,7 @@ dot bien = ban sao trong mkdtemp). mes_gateway.request bi thay bang MES GIA bat 
   S9  dot bien trong mkdtemp phai lam HONG
 Chay: cd Backend && ../.venv/bin/python tests/test_b62x_tester.py
 """
+import contextlib
 import asyncio
 import json
 import os
@@ -44,6 +45,24 @@ HONG = [("so", {"mes_token": 123}), ("nul", {"mes_token": "a\x00b"}), ("sur", {"
 
 
 # ================================================================= probe (tien trinh con)
+# BAI 54 v3 — ly do khai o file nay: run() chay thang execute cua 8 adapter ngoai /analyze; auth la / rong ky vong token dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def _env():
     os.environ.update({
         "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
@@ -142,7 +161,8 @@ def probe(root):
     def run(coro):
         lp = asyncio.new_event_loop()
         try:
-            return lp.run_until_complete(coro)
+            with _dich_vu("test_b62x_tester: goi thang adapter"):
+                return lp.run_until_complete(coro)
         finally:
             lp.close()
 

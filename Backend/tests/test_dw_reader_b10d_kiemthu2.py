@@ -11,6 +11,7 @@
   (11) WARNING duoc ghi, va lan sau co base thi kiem binh thuong (khong cache "False")
 Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import asyncio
 import json
 import logging
@@ -32,6 +33,24 @@ total = 0
 notes = []
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def check(name, cond):
     global fails, total
     total += 1
@@ -43,7 +62,7 @@ def check(name, cond):
 def tok(factory="TMS", svc=None):
     ss._token_cache.clear()
     MES.reset(200)
-    out = asyncio.run((svc or ss.SupplyService())._token_ok(factory, TOKEN, "2026-12"))
+    out = _chay_dich_vu((svc or ss.SupplyService())._token_ok(factory, TOKEN, "2026-12"))
     return out, list(MES.checks)
 
 
@@ -177,16 +196,16 @@ def case_warning_and_no_neg_cache():
         # Khong cache am: dat lai base -> lan sau kiem binh thuong
         env()
         MES.reset(200)
-        out = asyncio.run(ss.SupplyService()._token_ok("DJVN", TOKEN, "2026-12"))
+        out = _chay_dich_vu(ss.SupplyService()._token_ok("DJVN", TOKEN, "2026-12"))
         check("(11) co lai base DJVN -> kiem 1 lan va True", out is True and len(MES.checks) == 1)
         # Token da cache o TMS (base prod) roi base TMS bi go (instance moi) -> cua kiem chan TRUOC cache
         env()
         ss._token_cache.clear()
         MES.reset(200)
-        asyncio.run(ss.SupplyService()._token_ok("TMS", TOKEN, "2026-12"))
+        _chay_dich_vu(ss.SupplyService()._token_ok("TMS", TOKEN, "2026-12"))
         env(bases={k: v for k, v in BASES.items() if k != "TMS"})
         MES.reset(200)
-        out = asyncio.run(ss.SupplyService()._token_ok("TMS", TOKEN, "2026-12"))
+        out = _chay_dich_vu(ss.SupplyService()._token_ok("TMS", TOKEN, "2026-12"))
         check("(11) cache con hieu luc nhung TMS mat base -> van False (cua kiem dung truoc cache)",
               out is False and not MES.checks)
     finally:

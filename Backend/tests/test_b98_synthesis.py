@@ -23,6 +23,7 @@ J. (muc 3) duong tra som co du lieu qua lap_payload: dem serial (ky = ngay da de
 
 Chay: python tests/test_b98_synthesis.py (tu Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -53,6 +54,24 @@ GEN_THAT = synthesis.generate_analysis   # install() thay bang ham gia; B/C/D ca
 T = te.today_vn()                        # ngay VN that cua may (moi nhan tinh tuong doi tu day)
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run_oee() goi thang OeeService.execute (phan D), plan khong token; cac phan /analyze KHONG khai (di cua vao that)
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -232,7 +251,7 @@ def run_oee(data=None, gb=("line",), f="2026-10-20", t="2026-10-20"):
     async def go():
         return await svc.execute({"filters": {"factoryCode": "FAC01", "from": f, "to": t},
                                   "group_by": list(gb), "fixed_params": {"view": "oee"}})
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 def so_trong(text):

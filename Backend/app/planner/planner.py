@@ -1366,29 +1366,27 @@ class Planner:
                         "filters": dict(execution_plan.get("filters") or {}),
                         "metrics": [str(step_metric)],
                     }
-                    try:
-                        from .query_builder import QueryBuilder
+                    # BAI 54 v3 (cung luat "thieu thi im lang"): QueryBuilder loi KHONG nuot -> truoc day subplan khong
+                    # endpoint di tiep (POST /report, nay MesChuaCoApi) giau loi ma thanh "chua co API". Duong chinh
+                    # (decision_engine) cung khong boc try.
+                    from .query_builder import QueryBuilder
 
-                        subplan = QueryBuilder().build(subplan)
-                    except Exception:
-                        pass
+                    subplan = QueryBuilder().build(subplan)
 
                     # Guard: the selected template may lack a measure block (or carry one
                     # for a different metric) — then aggregation would COUNT ROWS instead of
                     # summing the metric field. Fall back to ontology source_fields.
-                    try:
-                        mdef = _load_ontology_metrics().get(str(step_metric)) or {}
-                        src_fields = mdef.get("source_fields")
-                        meas = subplan.get("measure")
-                        meas_var = str(meas.get("var") or "") if isinstance(meas, dict) else ""
-                        if src_fields and meas_var != str(step_metric):
-                            subplan["measure"] = {"var": str(step_metric), "op": "sum", "field": list(src_fields)}
-                            logger.info(
-                                f"Step '{step_metric}': template {subplan.get('template_id')} has no matching measure; "
-                                f"using ontology source_fields {src_fields}"
-                            )
-                    except Exception:
-                        pass
+                    # BAI 54 v3: khong nuot loi o day — nuot thi buoc nay DEM DONG thay vi cong truong, so sai im lang.
+                    mdef = _load_ontology_metrics().get(str(step_metric)) or {}
+                    src_fields = mdef.get("source_fields")
+                    meas = subplan.get("measure")
+                    meas_var = str(meas.get("var") or "") if isinstance(meas, dict) else ""
+                    if src_fields and meas_var != str(step_metric):
+                        subplan["measure"] = {"var": str(step_metric), "op": "sum", "field": list(src_fields)}
+                        logger.info(
+                            f"Step '{step_metric}': template {subplan.get('template_id')} has no matching measure; "
+                            f"using ontology source_fields {src_fields}"
+                        )
 
                     rows = await self.data_adapter.execute(subplan)
                     results[str(alias or step_metric)] = {"rows": rows, "plan": subplan}
@@ -1406,13 +1404,10 @@ class Planner:
                     "metrics": None,
                     "template_id": tid,
                 }
-                # Let QueryBuilder enrich method/endpoint/query mapping
-                try:
-                    from .query_builder import QueryBuilder
+                # Let QueryBuilder enrich method/endpoint/query mapping (loi -> noi ra, xem buoc metric o tren)
+                from .query_builder import QueryBuilder
 
-                    subplan = QueryBuilder().build(subplan)
-                except Exception:
-                    pass
+                subplan = QueryBuilder().build(subplan)
 
                 rows = await self.data_adapter.execute(subplan)
                 await self._learn_line_names_if_needed(rows, subplan)

@@ -10,6 +10,7 @@ van con khi _fetch_all tra tu cache. Dot bien (ban sao trong tempfile.mkdtemp) b
 0 luot MES / Groq: _fetch_all va mes_gateway.request deu bi thay. Chay: python tests/test_oee_loss_valid_b09d3b.py
 (tu Backend).
 """
+import contextlib
 import asyncio
 import importlib.util
 import io
@@ -29,6 +30,24 @@ from app.adapters.oee_service import _Rows, _loss_sec_ok  # noqa: E402
 
 fails = 0
 NAN, INF = float("nan"), float("inf")
+
+
+# BAI 54 v3 — ly do khai o file nay: run() goi thang OeeService.execute, plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -85,7 +104,7 @@ def run(svc, view, group_by, factory="FAC01", raw=""):
         rows = await svc.execute({"filters": {"factoryCode": factory, "from": D, "to": D},
                                   "group_by": list(group_by), "fixed_params": {"view": view}, "raw_query": raw})
         return rows, data_notes.snapshot()
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 def bad_notes(snap):

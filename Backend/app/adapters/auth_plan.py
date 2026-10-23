@@ -68,14 +68,21 @@ def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
     Da khai (cua vao ngoai, vd _analyze_chinh roi Planner.execute) -> KHONG doi gi, tra None: cua ngoai la cua cua
     yeu cau, cua trong khong duoc thay token (ke ca context da bot khoa token). Khong co token / context khong phai dict
     -> khai "khong token" (che do dich vu cua yeu cau). Token HONG -> khai hong: moi luot MES nem TokenHong o
-    token_nguoi_hoi (MOT cho cho moi cua). Khong nem loi."""
-    if _NGUOI_HOI.get() is not None:
-        return None
+    token_nguoi_hoi (MOT cho cho moi cua).
+
+    Long trong dich_vu (job nen goi Planner.execute): context khong token -> giu dich vu; context CO token (ke ca
+    hong) -> ValueError, doi xung voi dich_vu long trong yeu cau: token nguoi hoi khong bao gio bi bo im lang de chay
+    bang quyen cua Sun."""
     from app.adapters import mes_token
     try:
         tok, hong = mes_token.pick_user_token(context), False
     except mes_token.TokenHong:
         tok, hong = None, True
+    cur = _NGUOI_HOI.get()
+    if cur is not None:
+        if cur.nguon != "yeu_cau" and (tok is not None or hong):
+            raise ValueError("nguoi_hoi co token long trong %s" % cur.nguon)
+        return None
     return _NGUOI_HOI.set(_Khai(tok, hong, "yeu_cau"))
 
 
@@ -120,17 +127,20 @@ def token_nguoi_hoi(plan: Any) -> Optional[str]:
         ({"mes_token": "Bearer ", "token": TA} -> TA, nhu FE cu gui mesToken rac + mes_token that);
       - co >= 1 ung vien gui ma khong cai nao sach (so, dict, 0, False, "Bearer " tron, ky tu dieu khien...) ->
         TokenHong (B62: khong bao gio xuong token dich vu);
-      - khong gui gi -> theo nguoi hoi da KHAI (BAI 54 v3): token / None (token dich vu) / TokenHong; chua khai ->
-        ChuaKhaiNguoiHoi (khong bao gio lui im lang ve token dich vu).
+      - khong gui gi -> theo nguoi hoi da KHAI (BAI 54 v3): token / None (token dich vu) / TokenHong;
+      - CHUA KHAI -> ChuaKhaiNguoiHoi TRUOC moi luat tren, ke ca plan co token (khong bao gio lui im lang ve token
+        dich vu; ban chep token trong plan khong thay duoc cua vao da khai).
     Tra token TRAN (khong "Bearer "): mes_token.bearer ghep lai khi goi MES."""
     from app.adapters import mes_token
+    k = _NGUOI_HOI.get()
+    if k is None:
+        # Kiem TRUOC token cua plan: plan mang token (plan builder chep tu context) khong thay duoc cua vao da khai
+        # -> cua vao quen khai van chay "dung" nho ban chep, loi giau toi luot khong token (test_dw_reader_b10f (e)).
+        logger.error("[MES] luot MES khi chua khai nguoi hoi -> tu choi, khong goi MES")
+        raise ChuaKhaiNguoiHoi()
     tok = mes_token.chon_token(_ung_vien(plan))
     if tok is not None:
         return tok  # plan co token (ke ca hong -> da nem) thang ngu canh
-    k = _NGUOI_HOI.get()
-    if k is None:
-        logger.error("[MES] luot MES khi chua khai nguoi hoi -> tu choi, khong goi MES")
-        raise ChuaKhaiNguoiHoi()
     if k.hong:
         raise mes_token.TokenHong()
     return k.token

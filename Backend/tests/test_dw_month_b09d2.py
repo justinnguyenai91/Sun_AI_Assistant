@@ -19,6 +19,7 @@ Chay `ApiDataAdapter.execute` / Planner THAT; chi thay mes_gateway.request (kiem
   (g) B09d1a: _dw_checked chi con mot loi goi self._read_dw(code, month, read, period)
 Chay:  python tests/test_dw_month_b09d2.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import contextlib
 import ast
 import asyncio
 import inspect
@@ -181,6 +182,24 @@ def splan(tid, group_by, factory="TMS", frm="2026-08-01", to="2026-08-31", token
     return QueryBuilder().build(p)
 
 
+# BAI 54 v3 — ly do khai o file nay: run() goi thang ApiDataAdapter().execute, ca 'khong token' = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(p, check_code=200, **kho):
     """(rows, luot kiem token, luot MES lay du lieu, luot doc lenh tu kho, ghi chu)."""
     ss._token_cache.clear()
@@ -188,7 +207,7 @@ def run(p, check_code=200, **kho):
     KHO.reset(**kho)
     data_notes.begin()
     try:
-        rows = asyncio.run(maa.ApiDataAdapter().execute(p))
+        rows = _chay_dich_vu(maa.ApiDataAdapter().execute(p))
     except Exception as e:  # noqa: BLE001
         rows = e
     return rows, MES.checks, MES.fetches, KHO.po_calls(), data_notes.snapshot()["notes"]
@@ -215,7 +234,7 @@ def case_sql():
     check("(a) khong loc trang thai (API khong loc khi khong co prodStatus)", "status" not in s)
 
     KHO.reset()
-    got = asyncio.run(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+    got = _chay_dich_vu(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
     check("(a) po_range: ma goc + date %r" % (KHO.po_calls(),),
           KHO.po_calls() == [("FAC01", date(2026, 8, 1), date(2026, 8, 31))])
     r0 = got["rows"][0]
@@ -226,13 +245,13 @@ def case_sql():
         for bad in (Decimal("NaN"), Decimal("Infinity"), float("-inf"), "abc"):
             KHO.reset(rows=[dict(DW_ROWS[0], **{col: bad})])
             try:
-                asyncio.run(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+                _chay_dich_vu(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
                 ok = False
             except dw_reader.DwUnavailable:
                 ok = True
             check("(a) %s %r -> DwUnavailable" % (col, bad), ok)
     KHO.reset(rows=[dict(DW_ROWS[0], defect_qty=None, line_code=None, model_code=None)])
-    got = asyncio.run(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
+    got = _chay_dich_vu(dw_reader.po_range("FAC01", date(2026, 8, 1), date(2026, 8, 31)))
     check("(a) NULL -> 0 / ''", got["rows"][0]["defect_qty"] == 0.0 and got["rows"][0]["line_code"] == ""
           and got["rows"][0]["model_code"] == "")
 
@@ -481,16 +500,16 @@ def case_tz():
     rng = dw_reader.calendar_range_closed
     KHO.reset(snap="raw_tms_20261001")
     # 30/09 17:30 UTC = 01/10 00:30 VN -> thang 9 da qua
-    got = asyncio.run(rng("FAC01", date(2026, 9, 1), date(2026, 9, 30), datetime(2026, 9, 30, 17, 30,
+    got = _chay_dich_vu(rng("FAC01", date(2026, 9, 1), date(2026, 9, 30), datetime(2026, 9, 30, 17, 30,
                                                                                   tzinfo=timezone.utc)))
     check("(f) 30/09 17:30 UTC (= 01/10 00:30 VN) -> thang 9 dong", got is not None and got["snapshot"] == "01/10")
-    got = asyncio.run(rng("FAC01", date(2026, 9, 1), date(2026, 9, 30), datetime(2026, 9, 30, 16, 59,
+    got = _chay_dich_vu(rng("FAC01", date(2026, 9, 1), date(2026, 9, 30), datetime(2026, 9, 30, 16, 59,
                                                                                   tzinfo=timezone.utc)))
     check("(f) 30/09 16:59 UTC (= 23:59 VN) -> thang 9 con mo", got is None)
-    got = asyncio.run(rng("FAC01", date(2025, 12, 31), date(2026, 1, 1), datetime(2026, 2, 1, 0, 0, tzinfo=VN)))
+    got = _chay_dich_vu(rng("FAC01", date(2025, 12, 31), date(2026, 1, 1), datetime(2026, 2, 1, 0, 0, tzinfo=VN)))
     check("(f) 31/12..01/01 + ban sao 01/10 + gio 01/02 VN -> dong", got is not None and got["months"] == [
         "2025-12", "2026-01"])
-    got = asyncio.run(rng("FAC01", date(2025, 12, 31), date(2026, 1, 1),
+    got = _chay_dich_vu(rng("FAC01", date(2025, 12, 31), date(2026, 1, 1),
                           datetime(2026, 1, 31, 16, 59, tzinfo=timezone.utc)))
     check("(f) 31/01 16:59 UTC (= 23:59 VN) -> thang 01 con mo", got is None)
 
@@ -533,7 +552,7 @@ def case_one_call():
 
     svc = ss.SupplyService()
     svc._read_dw, svc._token_ok = rd, tok
-    asyncio.run(svc._dw_checked({"auth": {"mes_token": TOKEN}}, "DJVN", "2026-08"))
+    _chay_dich_vu(svc._dw_checked({"auth": {"mes_token": TOKEN}}, "DJVN", "2026-08"))
     check("(g) mac dinh: ma goc DJVN1, read/period None %r" % seen, seen == [("DJVN1", "2026-08", None, None)])
 
 

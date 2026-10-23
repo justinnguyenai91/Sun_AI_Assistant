@@ -78,7 +78,13 @@ def main(dang):
                 return _ket(e)
             except Exception as e:  # noqa: BLE001
                 return _ket(e)
-        return asyncio.run(_c())
+        # BAI 54 v3: probe goi thang tung cua (ngoai /analyze) -> khai dich vu; ca 'khong gui token' ky vong token
+        # dich vu. Cay cu chua co auth_plan.dich_vu -> khong khai.
+        _dv = getattr(auth_plan, "dich_vu", None)
+        if _dv is None:
+            return asyncio.run(_c())
+        with _dv("_b62y_cua: goi thang cua"):
+            return asyncio.run(_c())
 
     def execute(getter, mod_req):
         def _f(plan):

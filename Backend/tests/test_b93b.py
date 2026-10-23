@@ -7,6 +7,7 @@ Them: nhanh GET / POST truc tiep cua ApiDataAdapter (httpx.MockTransport) va 3 d
 
 0 Groq, 0 MES, 0 DB. Chay: python tests/test_b93b.py (tu Backend). Ban so sanh doi bang bien B93B_GOC.
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -173,10 +174,28 @@ from app.adapters import mes_gateway  # noqa: E402
 MA = [None]
 
 
+# BAI 54 v3 — ly do khai o file nay: _goi()/ca loi HTTP goi thang ApiDataAdapter()._execute_api (token trong plan), khong qua /analyze; ca /analyze KHONG khai (di cua vao that)
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def _goi(ke):
     # BAI 55: production_order_search qua mes_gateway (GET co cache) -> bo cache trong tien trinh moi lan doi ma
     mes_gateway._mem_cache.clear()
-    return asyncio.run(ApiDataAdapter()._execute_api(dict(ke)))
+    return _chay_dich_vu(ApiDataAdapter()._execute_api(dict(ke)))
 _goc_client = httpx.AsyncClient
 
 
@@ -197,7 +216,7 @@ httpx.AsyncClient = _client_gia
 try:
     MA[0] = 404
     try:
-        asyncio.run(ApiDataAdapter()._execute_api({"action": "bao_cao_b93b", "factoryCode": "TMS",
+        _chay_dich_vu(ApiDataAdapter()._execute_api({"action": "bao_cao_b93b", "factoryCode": "TMS",
                                                    "auth": {"mes_token": TOK}}))
         check("khong endpoint: nem MesChuaCoApi (BAI 55, khong goi /report)", False)
     except Exception as e:  # noqa: BLE001

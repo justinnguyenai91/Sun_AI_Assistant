@@ -11,6 +11,7 @@ dong nguon vi/en/ko, dem_serial_plan 3 ngon ngu (khong bat san luong / truy vet)
 Chay: python tests/test_b66_dem_serial.py (tu Backend).
 """
 import asyncio
+import contextlib
 import io
 import os
 import re
@@ -101,8 +102,16 @@ class Env:
         try:
             plan = {"filters": {"factoryCode": fac}, "args": args or {}, "text": text, "locale": locale,
                     "auth": {"mes_token": token}}
+            # BAI 54 v3: Env.run goi thang dem_serial_service.chay(plan) (ngoai /analyze; test_b62d_* dung lai lam
+            # fixture) -> khai dich vu, token trong plan van thang. Cay cu chua co dich_vu -> khong khai.
             try:
-                return asyncio.run(D.chay(plan))
+                from app.adapters import auth_plan as _ap
+            except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+                _ap = None
+            _dv = getattr(_ap, "dich_vu", None)
+            try:
+                with _dv("test_b66_dem_serial Env.run: goi thang dem_serial") if _dv else contextlib.nullcontext():
+                    return asyncio.run(D.chay(plan))
             except D._CauCoDinh as e:
                 return {"loi": e, "chat_text": e.text(locale), "rows": []}
         finally:

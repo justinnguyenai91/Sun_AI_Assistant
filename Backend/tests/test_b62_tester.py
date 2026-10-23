@@ -125,8 +125,17 @@ P = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
 resp = {"data": [{"line": "L01", "actual": 5}]}
 plan = {"entity": "production", "filters": {"factoryCode": "TMS", "from": "2026-10-01", "to": "2026-10-05"},
         "auth": {"mes_token": USR}, "raw_query": "san luong theo line"}
+from app.adapters import auth_plan
+async def _ghep():
+    # BAI 54 v3: goi thang _attach_real_oee (khong qua cua vao yeu cau) -> khai nguoi hoi tuong minh, cung token
+    # voi plan (yeu cau co token USR). Cay cu chua co nguoi_hoi -> goi nhu truoc.
+    nh = getattr(auth_plan, "nguoi_hoi", None)
+    if nh is None:
+        return await P._attach_real_oee(resp, plan)
+    with nh({"mesToken": USR}):
+        return await P._attach_real_oee(resp, plan)
 try:
-    asyncio.run(P._attach_real_oee(resp, plan))
+    asyncio.run(_ghep())
 except Exception as e:
     print("LOI", type(e).__name__)
 print("JSON", json.dumps({"n": len(CAP), "dich_vu": sum(1 for a in CAP if a == "Bearer " + SVC),

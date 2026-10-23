@@ -10,6 +10,7 @@ Mong doi TINH TAY tu lich (khong chep dau ra cua ham):
   - Cach cu (30/365 ngay): 6 thang tu 13/10 = 16/04 -> hut 2 ngay; thu lai cho thay khac.
 Khong goi Groq / MES. Chay:  python tests/test_b64_1_thang_lich.py   (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -45,6 +46,24 @@ from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: _adapter_template()/phan 4 goi thang ApiDataAdapter._execute_api (token trong plan), khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -191,7 +210,7 @@ def _adapter_template(tr):
     a._defect_from_dw = _gia_kho
     plan = {"endpoint": "/x", "method": "GET", "auth": {"mes_token": "t"},
             "filters": {"factoryCode": "TMS", "time_range": tr}}
-    asyncio.run(a._execute_api(plan))
+    _chay_dich_vu(a._execute_api(plan))
     return (bat.get("from"), bat.get("to")) if bat.get("from") else None
 
 
@@ -219,7 +238,7 @@ def _adapter_po(tr):
     muc = lg.level
     lg.setLevel(logging.CRITICAL)          # loi gia co y -> khong in traceback
     try:
-        asyncio.run(a._execute_api({"action": "production_order_search", "auth": {"mes_token": "t"},
+        _chay_dich_vu(a._execute_api({"action": "production_order_search", "auth": {"mes_token": "t"},
                                     "filters": {"factoryCode": "TMS", "time_range": tr}}))
     except ValueError:
         pass  # BAI 55: loi cua client gia nay noi ra (khong con nuot thanh []); test chi can params da bat

@@ -9,6 +9,7 @@ voi displayType=actual -> goi dung ky, dong actualDate ngoai ky bi dem va loai; 
 
 0 luot MES / Groq: _fetch_all va mes_gateway.request deu bi thay. Chay: python tests/test_oee_scan_date.py (tu Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -23,6 +24,24 @@ from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows  # noqa: E402
 
 FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "mes_production_result_b08d.json")
 fails = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang OeeService.execute/_load (ca bo, khong qua /analyze), plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -78,7 +97,7 @@ def run(svc, frm, to, group_by=("line", "date"), view="oee"):
         rows = await svc.execute({"filters": {"factoryCode": "FAC01", "from": frm, "to": to},
                                   "group_by": list(group_by), "fixed_params": {"view": view}})
         return rows, data_notes.snapshot()
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 def by(rows):
@@ -196,7 +215,7 @@ check("khong luot quet: ghi chu", any("PP01010101" in vi for vi, _ in snap["note
 
 # 8c. Vong 2: MES tra dong actualDate ngoai ky (vd MES quay ve loc planDate) -> bo, dem vao data
 svc, _ = make(BASE)
-data8 = asyncio.run(svc._load("FAC01", "2026-09-01", "2026-09-03"))
+data8 = _chay_dich_vu(svc._load("FAC01", "2026-09-01", "2026-09-03"))
 check("dong actualDate ngoai ky bi dem (31/08)", data8.get("scan_off_range") == 1, data8.get("scan_off_range"))
 check("dong ngoai ky khong vao san luong", not any(x["date"] == "2026-08-31" for x in data8["scans"]), data8["scans"])
 
@@ -241,7 +260,7 @@ def fetch(n):
             data_notes.begin()
             items = await OeeService()._fetch_all("FAC01", SCAN_PATH, {"from": "x%d" % n})
             return items, data_notes.snapshot()
-        items, snap = asyncio.run(go())
+        items, snap = _chay_dich_vu(go())
     finally:
         mes_gateway.request = old
     return items, snap, sent
@@ -273,7 +292,7 @@ def attach(prod_rows, oee_rows):
                                                         "to": "2026-09-03"}, "raw_query": "san luong theo line"}
             await pl.Planner._attach_real_oee(None, resp, plan)
             return resp, data_notes.snapshot()
-        return asyncio.run(go())
+        return _chay_dich_vu(go())
     finally:
         osv.get_oee_service = old_get
 
@@ -485,7 +504,7 @@ try:
         data_notes.begin()
         b = await s12._fetch_all("FAC01", SCAN_PATH, {"from": "c"})
         return a, b, data_notes.snapshot()
-    a12, b12, snap12 = asyncio.run(_two())
+    a12, b12, snap12 = _chay_dich_vu(_two())
     check("T12 lan 1 cat", a12.truncated == 2, a12.truncated)
     check("T12 lan 2 (cache) van co co cat + canh bao", getattr(b12, "truncated", 0) == 2 and snap12["truncated"],
           (getattr(b12, "truncated", None), snap12))
@@ -572,7 +591,7 @@ svc, calls = make({
                 scan("M", "L1", "2026-09-01", 9, 60, "2026-09-02"),
                 scan("M", "L1", "2026-09-02", 60, 60, "2026-09-02")],
 })
-data = asyncio.run(svc._load("FAC01", "2026-08-31", "2026-09-01"))
+data = _chay_dich_vu(svc._load("FAC01", "2026-08-31", "2026-09-01"))
 check("V2 qua thang: dem 2 dong lech, san luong 16",
       data["scan_off_range"] == 2 and sum(x["qty"] for x in data["scans"]) == 16, (data["scan_off_range"], data["scans"]))
 p = _scan_params(calls)
@@ -600,7 +619,7 @@ del _nf["finalYn"]
 svc, _ = make({"/work-calendar/search": [cal_day("L1", "2026-09-02")],
                SCAN_PATH: [_nf, scan("F", "L1", "2026-09-09", 9, 60, "2026-09-02", finalYn="N"),
                            scan("F", "L1", "2026-09-09", 9, 60, "2026-09-02", cancelReason="x")]})
-data = asyncio.run(svc._load("FAC01", "2026-09-02", "2026-09-02"))
+data = _chay_dich_vu(svc._load("FAC01", "2026-09-02", "2026-09-02"))
 check("V5 finalYn thieu khoa -> dem 2", sum(x["qty"] for x in data["scans"]) == 2, data["scans"])
 check("V5 finalYn N / huy khong tinh vao off_range", data["scan_off_range"] == 0, data["scan_off_range"])
 
@@ -648,7 +667,7 @@ try:
                                  "group_by": ["line", "date"], "fixed_params": {"view": "oee"}})
     for _ in range(2):
         try:
-            asyncio.run(_go7())
+            _chay_dich_vu(_go7())
             check("V7 500 -> khong duoc tra so", False, "khong nem loi")
         except httpx.HTTPStatusError:
             pass  # B93b: 5xx -> HTTPStatusError co ma (app.py tra cau B93); B53c tung doi thanh ConnectError
@@ -666,7 +685,7 @@ try:
                                                              "filters": {"factoryCode": "FAC01", "from": "2026-09-02",
                                                                          "to": "2026-09-02"}})
             return resp
-        resp7 = asyncio.run(_go7b())
+        resp7 = _chay_dich_vu(_go7b())
         check("V7 planner: 500 -> bang giu nguyen, khong cot OEE doan", "OEE %" not in resp7["data"][0]
               and resp7["data"][0]["actual"] == 5, resp7)
     finally:
@@ -684,14 +703,14 @@ try:
         data_notes.begin()
         return await svc2.execute({"filters": {"factoryCode": "XYZ9", "from": "2026-09-01", "to": "2026-09-03"},
                                    "group_by": ["line"], "fixed_params": {"view": "oee"}})
-    rows8 = asyncio.run(_g8())
+    rows8 = _chay_dich_vu(_g8())
     check("V8 nha may la: khong vo, factoryCode = XYZ9", all(r["factoryCode"] == "XYZ9" for r in rows8), rows8)
 except Exception as e:  # noqa: BLE001
     check("V8 nha may la khong vo", False, repr(e))
 
 # V9. Ky dao nguoc (from > to): khong dong nao duoc tinh, khong vo
 svc, _ = make(BASE)
-data = asyncio.run(svc._load("FAC01", "2026-09-03", "2026-09-01"))
+data = _chay_dich_vu(svc._load("FAC01", "2026-09-03", "2026-09-01"))
 check("V9 ky dao nguoc: 0 luot quet tinh", data["scans"] == [], data["scans"])
 
 # --- Ghi nhan (loi cu / ngoai pham vi vong 2, KHONG tinh la loi bo test) ---
@@ -770,7 +789,7 @@ async def _twice(svc, facs):
                            "group_by": ["line", "date"], "fixed_params": {"view": "oee"}})
     return data_notes.snapshot()
 
-snap = asyncio.run(_twice(svc, ["FAC01", "FAC01", "FAC01"]))
+snap = _chay_dich_vu(_twice(svc, ["FAC01", "FAC01", "FAC01"]))
 _or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
 _bq = [vi for vi, _ in snap["notes"] if "không đọc được" in vi]
 check("W2 3 lan execute cung nha may: 1 ghi chu ngoai ky", len(_or) == 1 and "1/3" in _or[0], snap["notes"])
@@ -779,7 +798,7 @@ check("W2 3 lan execute cung nha may: 1 ghi chu so luong ('1,5')", len(_bq) == 1
 
 # W3. Hai nha may trong mot request, cung so lieu -> van 1 dong (khong lap)
 svc, _ = make(_W)
-snap = asyncio.run(_twice(svc, ["FAC01", "DJVN1"]))
+snap = _chay_dich_vu(_twice(svc, ["FAC01", "DJVN1"]))
 _or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
 check("W3 2 nha may cung so: 2 dong, moi dong neu ten nha may",
       len(_or) == 2 and _or[0].startswith("FAC01") and _or[1].startswith("DJVN1"), snap["notes"])
@@ -799,7 +818,7 @@ async def _two_fac():
                           "group_by": ["line"], "fixed_params": {"view": "oee"}})
     return data_notes.snapshot()
 
-snap = asyncio.run(_two_fac())
+snap = _chay_dich_vu(_two_fac())
 _or = [vi for vi, _ in snap["notes"] if "ngoài kỳ" in vi]
 check("W3 2 nha may khac so: 2 dong (1/3, 2/3), khong vo", len(_or) == 2, snap["notes"])
 check("W3 2 nha may khac so: neu ten nha may", all(("FAC01" in x or "DJVN1" in x) for x in _or), _or)
@@ -879,7 +898,7 @@ async def _tms():
                        "group_by": ["line"], "fixed_params": {"view": "oee"}})
     return data_notes.snapshot()
 
-_n = [vi for vi, _ in asyncio.run(_tms())["notes"] if "ngoài kỳ" in vi]
+_n = [vi for vi, _ in _chay_dich_vu(_tms())["notes"] if "ngoài kỳ" in vi]
 check("X1 TMS: 'TMS: Da bo 1/2 ...'", _n == ["TMS: Đã bỏ 1/2 lượt quét có ngày quét ngoài kỳ hỏi "
                                             "(MES có thể không lọc theo ngày quét)."], _n)
 check("W7 tat ca rac: khong vo, khong san luong", all(not r.get("actual_qty") for r in rows), rows)

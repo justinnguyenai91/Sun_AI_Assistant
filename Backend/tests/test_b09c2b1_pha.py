@@ -16,6 +16,7 @@ B09c2b3 bien cac ca "NEN SUA SAU" thanh ca chan va them: (R) NXT / "nhap xuat kh
 Chenh lech o API ky dong, (H) auth khong phai dict, (U) NFC o cua vao _analyze_impl.
 Chay:  python tests/test_b09c2b1_pha.py   (tu thu muc Backend).
 """
+import contextlib
 import ast
 import asyncio
 import io
@@ -191,6 +192,24 @@ def plan(raw="nhập xuất tồn kho tháng 8/2026", factory="TMS", token=TOKEN
     return p
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang SupplyService().execute, plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(p, kho_rows=None, period=PERIOD, kho_fail=None, check_code=200, api_rows=None):
     ss._token_cache.clear()
     dw_reader._period_cache.clear()
@@ -198,7 +217,7 @@ def run(p, kho_rows=None, period=PERIOD, kho_fail=None, check_code=200, api_rows
     MES.reset(check_code, api_rows)
     data_notes.begin()
     try:
-        out = asyncio.run(ss.SupplyService().execute(p))
+        out = _chay_dich_vu(ss.SupplyService().execute(p))
     except MesAuthError as e:
         out = e
     notes = " | ".join(vi for vi, _en in data_notes.snapshot()["notes"])

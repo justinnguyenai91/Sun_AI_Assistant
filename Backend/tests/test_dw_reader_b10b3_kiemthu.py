@@ -11,6 +11,7 @@
   (K7) nhieu event loop trong nhieu thread -> GHI NHAN dinh ket noi (backend chi co 1 vong lap)
 Chay: python tests/test_dw_reader_b10b3_kiemthu.py (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -28,6 +29,24 @@ from app.adapters import supply_service as ss  # noqa: E402
 
 fails = 0
 total = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang adapter / dw_reader / service (khong qua /analyze, file khong co ca /analyze), plan khong token = che do dich vu, token trong plan van thang
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -202,7 +221,7 @@ def k2():
             sem.release()
         return r5, v_after, t6, sem._value
 
-    r5, v_after, t6, v_end = asyncio.run(main())
+    r5, v_after, t6, v_end = _chay_dich_vu(main())
     check("K2 huy ngay khi vua duoc danh thuc -> t5 bi huy (%s)" % r5, r5 == "huy")
     check("K2 luot cua t5 quay ve semaphore (value %s = 1)" % v_after, v_after == 1)
     check("K2 t6 sau do lay duoc luot va doc xong", isinstance(t6, dict) and t6.get("rows"))
@@ -221,7 +240,7 @@ def k2():
         await asyncio.gather(*ts, return_exceptions=True)
         return dw_reader._sem[1]._value
 
-    v = asyncio.run(mid())
+    v = _chay_dich_vu(mid())
     check("K2 huy 6 tac vu (4 dang fetch, 2 dang cho) -> semaphore = 4 (%s)" % v, v == 4)
     check("K2 huy giua fetch -> moi ket noi da dong (con %d)" % KHO.active, KHO.active == 0)
 
@@ -251,7 +270,7 @@ def k3():
                 sem.release()
             return r, sem._value
 
-        r, v = asyncio.run(edge())
+        r, v = _chay_dich_vu(edge())
         if v != 4:
             lost.append((off, r, v))
     check("K3 tha luot sat moc het gio (6 do lech) -> semaphore luon = 4 %r" % lost, not lost)
@@ -271,7 +290,7 @@ def k3():
                 r = "NEM %s" % type(e).__name__
             return r, dw_reader._sem[1]._value if dw_reader._sem else None
 
-        r, v = asyncio.run(neg())
+        r, v = _chay_dich_vu(neg())
         check("K3 DW_READ_TIMEOUT_S=%s -> khong vo, luot nguyen (%s, sem %s)" % (tv, r, v),
               r in ("kho", "DwUnavailable") and v == 4 and KHO.active == 0)
 
@@ -292,7 +311,7 @@ def k3():
         await asyncio.gather(*hold, return_exceptions=True)
         return res, dt, dw_reader._sem[1]._value
 
-    res, dt, v = asyncio.run(many())
+    res, dt, v = _chay_dich_vu(many())
     check("K3 3 tac vu cho -> ca 3 DwUnavailable trong ~1.2 s (%.2f s)" % dt,
           all(isinstance(r, dw_reader.DwUnavailable) for r in res) and dt < 2.0)
     check("K3 sau het gio + huy -> semaphore = 4 (%s), khong ro ket noi (%d)" % (v, KHO.active),
@@ -305,7 +324,7 @@ def k4():
     dw_reader._sem = None
     KHO.reset(close_exc=RuntimeError("close hong"), term_exc=RuntimeError("terminate hong"))
     try:
-        got = asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+        got = _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         r = "kho" if got.get("rows") else "rong"
     except Exception as e:  # noqa: BLE001
         r = "NEM %s" % type(e).__name__
@@ -323,7 +342,7 @@ def k4():
         except asyncio.CancelledError:
             return "huy"
 
-    r = asyncio.run(c())
+    r = _chay_dich_vu(c())
     check("K4 close nem CancelledError + terminate nem -> CancelledError ne tiep (%s)" % r, r == "huy")
     check("K4 ... terminate da goi (%d), luot tra (sem %s)" % (KHO.terminated, sem_value()),
           KHO.terminated == 1 and sem_value() == 4)
@@ -331,7 +350,7 @@ def k4():
     # close nem TimeoutError (vd driver) -> terminate
     KHO.reset(close_exc=TimeoutError("x"))
     dw_reader._sem = None
-    got = asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+    got = _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
     check("K4 close nem TimeoutError -> terminate, ket noi khong ro",
           got.get("rows") and KHO.terminated == 1 and KHO.active == 0 and sem_value() == 4)
 
@@ -339,7 +358,7 @@ def k4():
     KHO.reset(close_exc=KeyboardInterrupt())
     dw_reader._sem = None
     try:
-        asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+        _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         r = "nuot"
     except KeyboardInterrupt:
         r = "ne"
@@ -355,7 +374,7 @@ def k5():
 
         dw_reader.closed_period = boom
         try:
-            out = asyncio.run(ss.SupplyService._read_dw("FAC01", "2026-07"))
+            out = _chay_dich_vu(ss.SupplyService._read_dw("FAC01", "2026-07"))
             r = "nuot -> %r" % (out,)
         except BaseException as e:  # noqa: BLE001
             r = "ne %s" % type(e).__name__
@@ -373,7 +392,7 @@ def k5():
 
     dw_reader.closed_period, dw_reader.stock_month = per, bad
     try:
-        out = asyncio.run(ss.SupplyService._read_dw("FAC01", "2026-07"))
+        out = _chay_dich_vu(ss.SupplyService._read_dw("FAC01", "2026-07"))
     finally:
         dw_reader.closed_period, dw_reader.stock_month = orig, orig_s
     check("K5 ValueError trong stock_month -> None (ve API)", out is None)
@@ -391,7 +410,7 @@ def k6():
         MES.reset(json.dumps(body))
         KHO.reset()
         data_notes.begin()
-        out = asyncio.run(ss.SupplyService().execute(
+        out = _chay_dich_vu(ss.SupplyService().execute(
             {"filters": {"factoryCode": "FAC01", "from": "2026-07-01", "to": "2026-07-31"},
              "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7", "auth": {"mes_token": TOKEN}}))
         src = "kho" if any(r.get("Mã vật tư") == "A" for r in out) else (
@@ -412,7 +431,7 @@ def k7():
             return await asyncio.gather(*(dw_reader.stock_month("FAC01", "2026-07") for _ in range(6)),
                                         return_exceptions=True)
         try:
-            res = asyncio.run(go())
+            res = _chay_dich_vu(go())
             errs.extend(r for r in res if isinstance(r, BaseException))
         except BaseException as e:  # noqa: BLE001
             errs.append(e)
@@ -429,7 +448,7 @@ def k7():
     ok = True
     for _ in range(3):
         try:
-            asyncio.run(dw_reader.stock_month("FAC01", "2026-07"))
+            _chay_dich_vu(dw_reader.stock_month("FAC01", "2026-07"))
         except BaseException:  # noqa: BLE001
             ok = False
     check("K7 3 asyncio.run tuan tu -> khong loi, sem = 4", ok and sem_value() == 4)

@@ -5,6 +5,7 @@ cac cho con tu ghep header Authorization.
 
 Khong goi Groq / MES / DB. Chay: python tests/test_b10f_pha2.py (tu thu muc Backend).
 """
+import contextlib
 import asyncio
 import io
 import json
@@ -128,6 +129,24 @@ class FakeMes:
             {"data": {"content": [{"lineCode": "L%d" % page, "qty": 1}], "totalPages": self.total_pages}}))
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang ApiDataAdapter().execute (khong qua /analyze), plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(codes, auth=None, body=None, total_pages=2, env=None):
     fm = FakeMes(codes, body, total_pages)
     mes_gateway.request = fm.request
@@ -146,7 +165,7 @@ def run(codes, auth=None, body=None, total_pages=2, env=None):
             out = e
         return out, data_notes.snapshot(), data_notes.warnings(True, False)
     try:
-        out, snap, warns = asyncio.run(go())
+        out, snap, warns = _chay_dich_vu(go())
     finally:
         mes_gateway.request = real_req
         for k, v in old.items():
@@ -203,7 +222,7 @@ for body in ([], "", None):
         except BaseException as e:  # noqa: BLE001
             return e
     try:
-        o = asyncio.run(_go())
+        o = _chay_dich_vu(_go())
     finally:
         mes_gateway.request = real_req
     check("2d 601 body=%r -> MesAuthError (duoc %s)" % (body, type(o).__name__), isinstance(o, MesAuthError))

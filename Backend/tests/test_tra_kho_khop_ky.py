@@ -15,6 +15,7 @@
 
 Chay:  python tests/test_tra_kho_khop_ky.py   (tu thu muc Backend)
 """
+import contextlib
 import asyncio
 import inspect
 import io
@@ -43,6 +44,24 @@ from app.ai import groq_keys  # noqa: E402
 
 bad = 0
 n_ca = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: goi thang tra_kho_llm.sinh_va_chay / tra_kho_service.chay, khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(ten, ok, ct=""):
@@ -557,7 +576,7 @@ def sinh(sqls, ky=T9, han="2099-12", cau="San luong thang 9/2026?", giu_cache=Fa
     groq_keys.chat_async, groq_keys.has_keys, tra_kho.chay = llm, (lambda: True), _kho
     L._cache_get, L._cache_set = _cg, _cs
     try:
-        r = asyncio.run(L.sinh_va_chay(cau, "FAC01", han, ky[0], ky[1]))
+        r = _chay_dich_vu(L.sinh_va_chay(cau, "FAC01", han, ky[0], ky[1]))
     except Exception as e:  # noqa: BLE001
         r = {"ok": False, "ly_do": "NEM %s %s" % (type(e).__name__, e)}
     finally:
@@ -573,7 +592,7 @@ sig = inspect.signature(L.sinh_va_chay)
 check("(b) tu_ngay / den_ngay bat buoc", all(sig.parameters[p].default is inspect.Parameter.empty
                                             for p in ("tu_ngay", "den_ngay")))
 try:
-    asyncio.run(L.sinh_va_chay("q", "FAC01", "2026-09"))
+    _chay_dich_vu(L.sinh_va_chay("q", "FAC01", "2026-09"))
     loi = ""
 except TypeError as e:
     loi = str(e)
@@ -678,7 +697,7 @@ def sv(frm, to, kq):
         f["to"] = to
     data_notes.begin()
     try:
-        rows = asyncio.run(tks.chay({"adapter": "tra_kho", "raw_query": "x", "filters": f,
+        rows = _chay_dich_vu(tks.chay({"adapter": "tra_kho", "raw_query": "x", "filters": f,
                                      "auth": {"mes_token": "tokOK"}}))
         return "rows", rows, data_notes.snapshot().get("notes") or []
     except ThieuNhaMay:

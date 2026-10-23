@@ -146,7 +146,9 @@ llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
 client = TestClient(appmod.app, raise_server_exceptions=False)
 API_KEY = os.environ["API_KEYS"]
 
-CAU = [("total loss quantity by line TMS yesterday", "en"), ("sản lượng theo line TMS hôm qua", "vi")]
+# BAI 55 (co chu y, B105): "total loss quantity by line" di POST /report (da bo) -> nay mes_chua_co_api, ghim o A3;
+# cau en ghep OEE thay bang cau san luong theo line di template that /productionOrder/search.
+CAU = [("production quantity by line TMS yesterday", "en"), ("sản lượng theo line TMS hôm qua", "vi")]
 NGU_CANH = [("mesToken", {"mesToken": USER}, USER),
             ("mes_token 'Bearer x'", {"mes_token": "Bearer " + USER}, USER),
             ("dich vu", {}, SVC)]
@@ -240,16 +242,25 @@ for ma in (403, 401):
         check(nhan + ": ghi chu / response KHONG chua token", USER not in txt and SVC not in txt)
 KICH["tu_choi_ghep"] = None
 
-# ================================================================ A3. ke hoach "noop" (truy vet serial / lot) -> POST /report
-CAU_NOOP = [("truy vết serial ABC123 TMS", "vi"), ("lot ABC123 đi qua công đoạn nào TMS", "vi")]
+# ================================================================ A3. ke hoach khong endpoint (noop truy vet / total loss)
+# BAI 55 (co chu y, B105): MES khong co POST /report -> ke hoach khong endpoint tra mes_chua_co_api, 0 luot /report.
+# Luot MES con lai (neu co, vd process-defect cua total loss) van phai mang dung token; token hong -> khong luot nao.
+CAU_NOOP = [("truy vết serial ABC123 TMS", "vi"), ("lot ABC123 đi qua công đoạn nào TMS", "vi"),
+            ("total loss quantity by line TMS yesterday", "en")]
 for cau, loc in CAU_NOOP:
-    for ten, ctx, mong in NGU_CANH:
+    for ten, ctx, mong in NGU_CANH + [("token hong", {"mesToken": 12345}, None)]:
         nhan = "A3 %s | %s" % (cau[:24], ten)
         KICH["tu_choi_ghep"] = None
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
-        check(nhan + ": /analyze 200 + co luot MES", code == 200 and bool(cap), (code, tom(cap)))
-        check(nhan + ": MOI luot MES mang Bearer <dung token>", cap and all(
+        if mong is None:
+            check(nhan + ": /analyze 200 + no_permission token_hong, 0 luot MES",
+                  code == 200 and b.get("error") == "no_permission" and not cap, (code, b.get("error"), tom(cap)))
+            continue
+        check(nhan + ": /analyze 200 + mes_chua_co_api", code == 200 and b.get("error") == "mes_chua_co_api",
+              (code, b.get("error")))
+        check(nhan + ": 0 luot /report", not any(c["path"].endswith("/report") for c in cap), tom(cap))
+        check(nhan + ": MOI luot MES con lai mang Bearer <dung token>", all(
             c["auth"] == "Bearer " + mong for c in cap), tom(cap))
 
 # ================================================================ C. auth_plan: nguon = context cua YEU CAU
@@ -399,21 +410,29 @@ adapter = mes_api_adapter.ApiDataAdapter()
 for ten, sp in SEM:
     plan = DE.decide(dict(sp))
     check("E %s: decision_engine ra plan KHONG auth (nguon token khong nam o plan)" % ten, "auth" not in plan, plan.get("action"))
-    for dung_ctx in (True, False):
+    noop = ten.startswith("noop")
+    for ctx_e, mong in (({"mesToken": USER}, USER), ({}, SVC), ({"mesToken": 12345}, None)):
         reset_gw()
         CAP.clear()
-        tk = auth_plan.gan_nguoi_hoi({"mesToken": USER} if dung_ctx else {})
+        loi = None
+        tk = auth_plan.gan_nguoi_hoi(ctx_e)
         try:
             try:
                 asyncio.run(adapter.execute(dict(plan)))
-            except Exception as e:  # noqa: BLE001 — chi do header cua luot MES da phat
-                pass
+            except Exception as e:  # noqa: BLE001 — do header cua luot MES da phat + loai loi
+                loi = type(e).__name__
         finally:
             auth_plan.ha_nguoi_hoi(tk)
-        mong = USER if dung_ctx else SVC
-        check("E %s (%s): co luot MES, MOI luot Bearer <dung token>" % (ten, "ngu canh co token" if dung_ctx
-                                                                         else "che do dich vu"),
-              CAP and all(c["auth"] == "Bearer " + mong for c in CAP), tom(CAP))
+        nhan = "E %s (%s)" % (ten, {USER: "ngu canh co token", SVC: "che do dich vu", None: "token hong"}[mong])
+        if mong is None:
+            # luat token chay TRUOC moi nhanh (ke ca ke hoach chua co API): hong -> TokenHong, 0 luot
+            check(nhan + ": TokenHong, 0 luot MES", loi == "TokenHong" and not CAP, (loi, tom(CAP)))
+        elif noop:
+            # BAI 55 (co chu y, B105): ke hoach noop khong endpoint -> MesChuaCoApi, khong goi MES (truoc: POST /report)
+            check(nhan + ": MesChuaCoApi, 0 luot MES", loi == "MesChuaCoApi" and not CAP, (loi, tom(CAP)))
+        else:
+            check(nhan + ": co luot MES, MOI luot Bearer <dung token>",
+                  CAP and all(c["auth"] == "Bearer " + mong for c in CAP), tom(CAP))
 
 # ================================================================ F. AST: khong chep auth sang plan con trong app/planner
 import ast  # noqa: E402

@@ -6,6 +6,7 @@ tra_kho, truy_vet) voi auth/token kieu la; so voi ban cu 81c166c (git show -> th
   C. token HOP LE: gia tri token adapter nhan + khoa cache oee Y HET ban cu
   D. khong ro token vao log, khoa cache khong chua token tho
 0 Groq / 0 MES (adapter bi vo hieu o buoc dau), token chi la chuoi gia. Chay: python tests/test_c28_tester.py (tu Backend)."""
+import contextlib
 import hashlib
 import importlib.util
 import json
@@ -86,7 +87,14 @@ def probe(root):
     def chay(coro):
         lp = asyncio.new_event_loop()
         try:
-            return lp.run_until_complete(coro)
+            # BAI 54 v3: probe goi thang adapter (ngoai /analyze) -> khai dich vu; cay cu khong co -> khong khai
+            try:
+                from app.adapters import auth_plan as _ap
+            except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+                _ap = None
+            _dv = getattr(_ap, "dich_vu", None)
+            with _dv("test_c28_tester probe: goi thang adapter") if _dv else contextlib.nullcontext():
+                return lp.run_until_complete(coro)
         finally:
             lp.close()
 
@@ -257,6 +265,11 @@ def nap_auth_plan(path):
 def main():
     ap = nap_auth_plan(os.path.join(BACKEND, "app", "adapters", "auth_plan.py"))
     tp, kt = ap.token_tu_plan, ap.khoa_token
+    # BAI 54 v3: phan A goi thang luat token (ap nap tu file) NGOAI cua vao -> khai dich vu cua chinh module do
+    # (plan khong token = None). Cay cu chua co dich_vu -> khong khai.
+    _dv = getattr(ap, "dich_vu", None)
+    _khai = _dv("test_c28_tester: don vi auth_plan ngoai yeu cau") if _dv else contextlib.nullcontext()
+    _khai.__enter__()
     sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
     # ---------------- A
     plans = [None, "x", [], {}, 0, 7, True, b"x", ("a",), object()]

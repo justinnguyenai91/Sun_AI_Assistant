@@ -120,10 +120,22 @@ check("A1 chua khai + plan khong token -> ChuaKhaiNguoiHoi (khong lui ve token d
       CK is not None and isinstance(e, CK), repr(e))
 _, e = loi(auth_plan.token_va_hong, {})
 check("A1b token_va_hong cung KHONG nuot loi chua khai", CK is not None and isinstance(e, CK), repr(e))
-check("A2 chua khai + plan CO token -> token cua plan (khai tuong minh theo hop dong plan)",
-      loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "Bearer " + USER}})[0] == USER)
-_, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "ab​cd"}})
-check("A2b chua khai + plan token hong -> TokenHong", isinstance(e, mes_token.TokenHong), repr(e))
+# A2: plan mang token (plan builder chep tu context) KHONG thay duoc cua vao da khai: cua vao quen khai van chay
+# "dung" nho ban chep, loi giau toi luot khong token (test_dw_reader_b10f (e)) -> chua khai la loi, bat ke plan.
+_, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "Bearer " + USER}})
+check("A2 chua khai + plan CO token -> ChuaKhaiNguoiHoi (ban chep trong plan khong thay cua vao)",
+      CK is not None and isinstance(e, CK), repr(e))
+_, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": 12345}})
+check("A2b chua khai + plan token hong -> ChuaKhaiNguoiHoi (loi cua ma truoc loi du lieu)",
+      CK is not None and isinstance(e, CK), repr(e))
+if getattr(auth_plan, "dich_vu", None):
+    with auth_plan.dich_vu("test A2c"):
+        check("A2c da khai (dich vu) + plan CO token -> token cua plan",
+              loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": "Bearer " + USER}})[0] == USER)
+        _, e = loi(auth_plan.token_nguoi_hoi, {"auth": {"mes_token": 12345}})
+        check("A2d da khai (dich vu) + plan token hong -> TokenHong", isinstance(e, mes_token.TokenHong), repr(e))
+else:
+    check("A2c/A2d can auth_plan.dich_vu", False)
 
 NH = getattr(auth_plan, "nguoi_hoi", None)
 DV = getattr(auth_plan, "dich_vu", None)
@@ -190,6 +202,57 @@ else:
     ra, sach = asyncio.run(_song_song())
     check("A8 yeu cau song song khong lan, xong het khai",
           ra == {"a": "TOKEN-A-giaaaaaaaaa", "b": "TOKEN-B-giaaaaaaaaa", "dv": None} and sach, (ra, sach))
+
+    # A9: nguoi_hoi long trong dich_vu (job nen goi Planner.execute): khong token -> giu dich vu; CO token -> ValueError
+    with DV("job bai54v3"):
+        with NH({"factoryCode": "TMS"}):
+            check("A9 dich_vu > nguoi_hoi(khong token) -> giu dich vu (None)", loi(auth_plan.token_nguoi_hoi, {}) == (None, None))
+        for ten, ctx in (("token", {"mesToken": USER}), ("token hong", {"mesToken": 12345})):
+            try:
+                with NH(ctx):
+                    lot = True
+            except ValueError:
+                lot = False
+            check("A9b dich_vu > nguoi_hoi(%s) -> ValueError (khong bo im lang token nguoi hoi)" % ten, lot is False)
+        check("A9c sau loi long: van dich vu", loi(auth_plan.token_nguoi_hoi, {}) == (None, None))
+    check("A9d ra khoi dich_vu -> het khai", chua_khai())
+
+# ================================================================ A10. buoc computed: loi QueryBuilder / ontology KHONG nuot
+# Cung luat "thieu thi im lang": truoc day loi QueryBuilder bi nuot -> subplan khong endpoint (POST /report, nay
+# MesChuaCoApi) giau loi ma; loi ontology bi nuot -> buoc DEM DONG thay vi cong truong.
+from app.planner import planner as _pl_mod  # noqa: E402
+from app.planner import query_builder as _qb_mod  # noqa: E402
+
+
+class _LoiMa(RuntimeError):
+    pass
+
+
+def _no(*a, **k):
+    raise _LoiMa("bai54v3 loi ma gia")
+
+
+_P10 = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
+_KH = {"filters": {"factoryCode": "TMS", "from": "2026-10-01", "to": "2026-10-05"}, "entity": "production",
+       "action": "statistic", "group_by": ["line"], "type": "computed"}
+for ten, buoc, cho in (("template_id", {"template_id": "prod.stat.line", "as": "x"}, "qb"),
+                       ("template_metric", {"template_metric": "total_actual_qty", "as": "x"}, "qb"),
+                       ("template_metric (ontology)", {"template_metric": "total_actual_qty", "as": "x"}, "onto")):
+    reset_gw()
+    goc_qb, goc_on = _qb_mod.QueryBuilder.build, _pl_mod._load_ontology_metrics
+    if cho == "qb":
+        _qb_mod.QueryBuilder.build = _no
+    else:
+        _pl_mod._load_ontology_metrics = _no
+    try:
+        async def _c10():
+            with auth_plan.dich_vu("test A10"):
+                return await _P10._data_phase(dict(_KH, steps=[dict(buoc)]))
+        _, e = loi(asyncio.run, _c10())
+    finally:
+        _qb_mod.QueryBuilder.build, _pl_mod._load_ontology_metrics = goc_qb, goc_on
+    check("A10 computed %s: loi %s noi ra nguyen loai, 0 luot MES (khong thanh MesChuaCoApi / dem dong)" % (ten, cho),
+          isinstance(e, _LoiMa) and not CAP, (repr(e), tom(CAP)))
 
 # ================================================================ B. goi thang Planner.execute (cua thu hai)
 P = Planner(SemanticResolver(), DecisionEngine(), ApiDataAdapter())
@@ -316,9 +379,9 @@ for fc in ("TMS", "DJVN"):
         cau = mau % fc
         n = "C %s | %s" % (loc, cau[:30])
         code, b = hoi(cau, loc, fc, {"mesToken": USER})
-        # (POST /report di base URL chung, BAI53 -> khong kiem host o day; host theo nha may kiem o B)
-        check(n + ": token dung -> 200, co luot MES, MOI luot Bearer USER",
-              code == 200 and CAP and all(c["auth"] == "Bearer " + USER for c in CAP),
+        # BAI 55: khong con POST /report (base URL chung) -> moi luot MES di dung host nha may
+        check(n + ": token dung -> 200, co luot MES, MOI luot Bearer USER, dung host",
+              code == 200 and CAP and all(c["auth"] == "Bearer " + USER and c["host"] == HOST[fc] for c in CAP),
               (code, tom(CAP)))
         for ten, v in (("NBSP giua", "ab cd"), ("zero-width", "hong​token"), ("BOM", "﻿")):
             code, b = hoi(cau, loc, fc, {"mesToken": v})
@@ -357,10 +420,23 @@ PL = os.path.join("app", "planner", "planner.py")
 DOT = [
     ("bo loi chua khai (lui im lang ve token dich vu)",
      [(AD, "        raise ChuaKhaiNguoiHoi()\n", "        return None\n")]),
+    ("token cua plan xet TRUOC khai bao (ban chep thay cua vao)",
+     [(AD, "    k = _NGUOI_HOI.get()\n    if k is None:\n", "    k = _NGUOI_HOI.get()\n"
+           "    if k is None and mes_token.chon_token(_ung_vien(plan)) is None:\n")]),
     ("Planner.execute khong khai", [(PL, "with auth_plan.nguoi_hoi(ctx) if isinstance(ctx, dict) else contextlib.nullcontext():",
                                      "with contextlib.nullcontext():")]),
     ("long khong idempotent (cua trong ghi de)",
-     [(AD, "    if _NGUOI_HOI.get() is not None:\n        return None\n", "")]),
+     [(AD, "    cur = _NGUOI_HOI.get()\n    if cur is not None:\n", "    cur = None\n    if cur is not None:\n")]),
+    ("nguoi_hoi co token long trong dich_vu bi bo im lang",
+     [(AD, '        if cur.nguon != "yeu_cau" and (tok is not None or hong):\n', "        if False:\n")]),
+    ("QueryBuilder buoc computed nuot loi",
+     [(PL, "                subplan = QueryBuilder().build(subplan)\n\n                rows = await",
+       "                try:\n                    subplan = QueryBuilder().build(subplan)\n"
+       "                except Exception:\n                    pass\n\n                rows = await")]),
+    ("ontology buoc metric nuot loi",
+     [(PL, "                    mdef = _load_ontology_metrics().get(str(step_metric)) or {}\n",
+       "                    try:\n                        mdef = _load_ontology_metrics().get(str(step_metric)) or {}\n"
+       "                    except Exception:\n                        mdef = {}\n")]),
     ("bo qua token hong cua ngu canh", [(AD, "    if k.hong:\n        raise mes_token.TokenHong()\n", "")]),
     ("dich_vu duoc long trong yeu cau", [(AD, '    if cur is not None and cur.nguon == "yeu_cau":\n', "    if False:\n")]),
     ("nguoi_hoi khong ha khi loi", [(AD, "    t = gan_nguoi_hoi(context)\n    try:\n        yield\n    finally:\n        ha_nguoi_hoi(t)\n",

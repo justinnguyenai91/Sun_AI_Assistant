@@ -6,6 +6,7 @@ Line sat thuc te (ontology.yaml line_san_luong_sat_thuc_te: FAC01 RA01/CA01/SA01
 
 0 luot MES / Groq. Chay: python tests/test_b60_op_line.py (tu Backend).
 """
+import contextlib
 import asyncio
 import copy
 import io
@@ -233,13 +234,31 @@ def make():
     return svc
 
 
+# BAI 54 v3 — ly do khai o file nay: run() goi thang adapter OEE .execute, plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(factory="FAC01", view="oee"):
     async def go():
         data_notes.begin()
         rows = await make().execute({"filters": {"factoryCode": factory, "from": "2026-09-02", "to": "2026-09-02"},
                                      "group_by": ["line"], "fixed_params": {"view": view}})
         return rows, data_notes.snapshot()["notes"]
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 rows, n = run()

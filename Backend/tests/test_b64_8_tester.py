@@ -8,6 +8,7 @@
   (3) grep Backend/app: khong con tu tinh dau thang / cuoi thang / thang da qua bang tay
   (4) import tung module trong tien trinh moi (thu tu import)
 Chay: python tests/test_b64_8_tester.py (tu thu muc Backend)."""
+import contextlib
 import asyncio
 import datetime as dt
 import json
@@ -32,6 +33,24 @@ UTC = dt.timezone.utc
 _ORIG = gio_vn.bay_gio
 fails = total = 0
 BASE_COMMIT = "8e3c32c"
+
+
+# BAI 54 v3 — ly do khai o file nay: ca ranh goi thang svc.execute(plan) / views_service.execute (khong qua /analyze, plan khong token) = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond):
@@ -135,7 +154,7 @@ def _chay_execute(svc_getter, plan, ten_logger, view_hook=None):
     lg.setLevel(logging.INFO)
     try:
         try:
-            asyncio.run(asyncio.wait_for(svc_getter().execute(plan), 8))
+            _chay_dich_vu(asyncio.wait_for(svc_getter().execute(plan), 8))
         except BaseException:
             pass
     finally:
@@ -167,7 +186,7 @@ def case_ranh_dich_vu():
         views_service.ViewsService._schedule = fake_sched
         try:
             try:
-                asyncio.run(asyncio.wait_for(views_service.get_views_service().execute(
+                _chay_dich_vu(asyncio.wait_for(views_service.get_views_service().execute(
                     {"filters": {"factoryCode": "FAC01"}, "fixed_params": {"view": "schedule"}}), 8))
             except BaseException:
                 pass
@@ -179,7 +198,7 @@ def case_ranh_dich_vu():
         views_service.ViewsService._schedule = fake_sched
         try:
             try:
-                asyncio.run(asyncio.wait_for(views_service.get_views_service().execute(
+                _chay_dich_vu(asyncio.wait_for(views_service.get_views_service().execute(
                     {"filters": {"factoryCode": "FAC01", "from": "2020-02-03"}, "fixed_params": {"view": "schedule"}}), 8))
             except BaseException:
                 pass

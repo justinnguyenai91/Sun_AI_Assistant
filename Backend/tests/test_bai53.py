@@ -25,6 +25,7 @@ D. Dot bien (ban sao Backend trong mkdtemp); D0 = cac file cua e470fff (TAI HIEN
 Token trong test la chuoi GIA. Khong goi MES / Groq / DB that. Chay tu Backend: python tests/test_bai53.py.
 BAI53_CON=1 -> chi A-C (dung cho dot bien).
 """
+import contextlib
 import ast
 import asyncio
 import io
@@ -99,8 +100,27 @@ for _n in ("httpx", "httpcore", "asyncio"):
     logging.getLogger(_n).setLevel(logging.WARNING)
 
 
+# BAI 54 v3 — ly do khai o file nay: chay() chay thang AD._execute_api / mes_gateway.request ngoai /analyze; plan khong token = che do dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def chay(coro):
-    return asyncio.new_event_loop().run_until_complete(coro)
+    with _dich_vu("test_bai53: goi thang adapter"):
+        return asyncio.new_event_loop().run_until_complete(coro)
 
 
 def khoa_bi_mat(obj, out=None, duong=""):

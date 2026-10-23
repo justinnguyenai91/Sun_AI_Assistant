@@ -4,6 +4,7 @@ ghep OEE vao bang san luong loi MES thi co ghi chu.
 
 0 luot MES / Groq: _fetch_all va mes_gateway.request deu bi thay. Chay: python tests/test_oee_b08e.py (tu Backend).
 """
+import contextlib
 import asyncio
 import io
 import logging
@@ -17,6 +18,24 @@ from app.adapters import data_notes, mes_gateway  # noqa: E402
 from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows  # noqa: E402
 
 fails = 0
+
+
+# BAI 54 v3 — ly do khai o file nay: run()/cac ca goi thang OeeService.execute, plan khong token
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
 
 
 def check(name, cond, got=None):
@@ -56,7 +75,7 @@ def run(svc, group_by):
         rows = await svc.execute({"filters": {"factoryCode": "FAC01", "from": "2026-09-02", "to": "2026-09-02"},
                                   "group_by": list(group_by), "fixed_params": {"view": "oee"}})
         return rows, data_notes.snapshot()
-    return asyncio.run(go())
+    return _chay_dich_vu(go())
 
 
 CAL = [cal("L1", "P1", "2026-09-02", "SHIFT 1", 600), cal("L1", "P1", "2026-09-02", "SHIFT 2", 480)]
@@ -126,7 +145,7 @@ def fetch(body, tag):
             data_notes.begin()
             return await OeeService()._fetch_all("FAC01", "/production/search-v2", {"t": tag})
         try:
-            return asyncio.run(go()), None, grab.msgs
+            return _chay_dich_vu(go()), None, grab.msgs
         except Exception as e:  # noqa: BLE001 — test can thay loai loi
             return None, e, grab.msgs
     finally:
@@ -190,7 +209,7 @@ def attach(exc):
                                                         "to": "2026-09-03"}, "raw_query": "san luong theo line"}
             out = await pl.Planner._attach_real_oee(None, resp, plan)
             return out, data_notes.snapshot()
-        return asyncio.run(go())
+        return _chay_dich_vu(go())
     finally:
         osv.get_oee_service = old_get
 

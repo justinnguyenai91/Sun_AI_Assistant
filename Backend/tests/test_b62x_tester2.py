@@ -28,6 +28,7 @@ Authorization qua _cache_key), supply_service._token_cache (kiem token duong kho
   D  dot bien trong mkdtemp: tra cache truoc dung header; bo TokenHong (4 kieu); khoa cache "-" (3 kieu) -> HONG
 Chay: cd Backend && ../.venv/bin/python tests/test_b62x_tester2.py
 """
+import contextlib
 import asyncio
 import json
 import os
@@ -69,6 +70,24 @@ HUONG = ("A_truoc", "B_truoc", "DV_truoc", "B_roi_DV")
 
 
 # ================================================================= probe (tien trinh con)
+# BAI 54 v3 — ly do khai o file nay: goi() chay thang tung cua adapter ngoai /analyze; ca khong token ky vong token dich vu
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def _env():
     os.environ.update({
         "EXTERNAL_API_BASE_URL": "http://mes-gia.invalid",
@@ -243,7 +262,8 @@ def probe(root):
         n_ops, n_http = len(OPS), len(HTTP)
         lp = asyncio.new_event_loop()
         try:
-            r = lp.run_until_complete(_goi(cua, tok, vi_tri))
+            with _dich_vu("test_b62x_tester2: goi thang cua"):
+                r = lp.run_until_complete(_goi(cua, tok, vi_tri))
             kq = json.dumps(r, sort_keys=True, default=str, ensure_ascii=True)
         except BaseException as e:  # noqa: BLE001
             kq = "EXC:%s:%s" % (type(e).__name__, str(e)[:40] if type(e).__name__ == "Stop" else "")

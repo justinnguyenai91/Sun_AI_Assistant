@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """B10s2b1 tester: vuot 3 lo B10s2a2 (anh chup SUM(a+a), SUM(qty+rows), FILTER) + lop dau vao tra_kho_service.
 0 Groq / MES / sun_dw. Chay: python tests/test_tra_kho_chat_tester.py (tu Backend)."""
+import contextlib
 import asyncio
 import io
 from datetime import date, datetime
@@ -91,6 +92,24 @@ dw_reader.snapshot_date = _snap
 tks._bay_gio = lambda: datetime(2026, 10, 10, 10, 0, tzinfo=tks._VN)
 
 
+# BAI 54 v3 — ly do khai o file nay: goi thang tra_kho_service.chay(plan), khong qua /analyze
+def _dich_vu(ly_do):
+    """BAI 54 v3: goi THANG adapter / Planner (khong qua cua vao yeu cau /analyze) phai KHAI che do chay; plan khong
+    token -> token dich vu TUONG MINH (truoc: lui im lang khi chua khai). Cay cu chua co auth_plan.dich_vu -> khong khai."""
+    try:
+        from app.adapters import auth_plan as _ap
+    except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
+        return contextlib.nullcontext()
+    f = getattr(_ap, "dich_vu", None)
+    return f(ly_do) if f else contextlib.nullcontext()
+
+
+def _chay_dich_vu(coro):
+    """asyncio.run trong khai dich vu (asyncio.run chep ngu canh luc goi -> moi luot MES ben trong thay khai bao)."""
+    with _dich_vu(os.path.basename(__file__) + ": goi thang adapter"):
+        return asyncio.run(coro)
+
+
 def run(factory, tok, raw="x", extra=None):
     calls.clear()
     f = {"from": "2026-08-01", "to": "2026-08-31"}
@@ -102,7 +121,7 @@ def run(factory, tok, raw="x", extra=None):
             "auth": {"mes_token": tok} if tok is not None else {}}
     data_notes.begin()
     try:
-        kq = asyncio.run(tks.chay(plan))
+        kq = _chay_dich_vu(tks.chay(plan))
     except ThieuNhaMay:
         kq = "hoi"
     except tks.TraKhoTraLoi:
