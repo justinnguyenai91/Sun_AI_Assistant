@@ -865,6 +865,13 @@ CAU_THEO_MA = {
     "mes_http_error": {"vi": "MES chưa trả được dữ liệu, bạn thử lại sau ít phút.",
                        "en": "The MES did not return the data; please try again in a few minutes.",
                        "ko": "MES에서 데이터를 받지 못했습니다. 몇 분 후 다시 시도해 주세요."},
+    # BAI 55: ke hoach khong khop API MES nao -> Sun khong goi MES. Khong phai MES loi, thu lai cung khong khac.
+    "mes_chua_co_api": {"vi": "Sun chưa có API MES để lấy dữ liệu cho câu hỏi này. Bạn thử hỏi cách khác "
+                              "hoặc báo quản trị Sun.",
+                        "en": "Sun does not have an MES API for this question yet. Try asking it another way or "
+                              "tell the Sun administrator.",
+                        "ko": "Sun에는 아직 이 질문에 대한 MES API가 없습니다. 다른 방식으로 질문하거나 "
+                              "Sun 관리자에게 알려 주세요."},
 }
 # Ma chua co cau rieng: van giu ma, noi ro ma (khong doan nghia).
 _CAU_MA_KHAC = {"vi": "Sun không trả lời được câu hỏi này (mã: %s).",

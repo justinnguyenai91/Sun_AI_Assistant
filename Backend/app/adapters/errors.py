@@ -56,6 +56,18 @@ def _ma_http(s):
         return None
 
 
+class MesChuaCoApi(Exception):
+    """BAI 55: ke hoach khong khop template API MES nao (khong endpoint) -> KHONG goi MES. Truoc day roi ve POST
+    `/report` voi nguyen plan lam body: MES khong co /report (prod 3/3 404, eval 49x 404 + 23x 599, chua bao gio 200)
+    -> nguoi hoi nhan "MES loi 404" (sai: MES khong loi, Sun chua co API cho cau nay) va plan di ra ngoai.
+    app.py tra cau CAU_THEO_MA["mes_chua_co_api"]; entity / metrics chi de ghi log."""
+
+    def __init__(self, entity=None, metrics=None):
+        self.entity = entity
+        self.metrics = metrics
+        super().__init__("chua co API MES cho ke hoach nay (entity=%s)" % (entity,))
+
+
 class ThieuNhaMay(Exception):
     """Ke hoach khong co ma nha may: phai HOI LAI nguoi dung (luat cung 6).
 
