@@ -1439,6 +1439,9 @@ UNIT = [
     # MHM-P1 vong 5 tester: merge/nguon merge/hai << /file khong UTF-8, ten_chuan bo MOI ky tu vo hinh (loai Cf), dot bien, dau-cuoi
     ("MHM-P1 v5 tester — nguồn merge trùng khoá, hai <<, BOM/không UTF-8, ten_chuan bỏ mọi ký tự vô hình (Cf), đột biến, đầu-cuối /analyze",
      ["tests/test_mhm_p1_v5_tester.py"], ""),
+    # MHM-P1 vong 5b tester: ten_chuan bo vo hinh TRUOC NFKC (Cf chen giua chu va dau ket hop / jamo), luy dang, dot bien
+    ("MHM-P1 v5b tester — ky tu vo hinh chen giua chu và dấu/jamo vẫn ra MỘT tên, ten_chuan lũy đẳng, đột biến thứ tự, đầu-cuối /analyze",
+     ["tests/test_mhm_p1_v5b_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

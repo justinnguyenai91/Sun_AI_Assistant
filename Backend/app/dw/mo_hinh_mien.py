@@ -126,8 +126,11 @@ def ten_chuan(x):
     """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu tuong thich: full-width, NBSP, U+3000...) + bo ky tu rong 0
     (moi ky tu Unicode loai Cf + U+034F, xem _BoVoHinh) + gop moi doan khoang trang (Unicode) thanh MOT dau cach va cat hai dau + casefold (khong phan
     biet hoa thuong, ss/ß...). Ten chi khac nhau o khoang trang / ky tu vo hinh la MOT ten. MOT ham cho moi phep so sanh ten
-    trong B. (Khong dung ra_soat.chuan_hoa vi no con bo dau cau -> se gop nham hai ten khac nhau.)"""
-    return " ".join(unicodedata.normalize("NFKC", x).translate(_BO_VO_HINH).split()).casefold()
+    trong B. (Khong dung ra_soat.chuan_hoa vi no con bo dau cau -> se gop nham hai ten khac nhau.)
+    THU TU la mot phan cua luat: bo vo hinh TRUOC (ky tu Cf chen giua chu va dau ket hop / giua jamo chan phep ghep NFC; NFKC
+    khong bao gio sinh ra Cf) -> NFKC -> casefold -> NFKC lai (casefold khong dong voi NFKC: U+01F0, U+0390... casefold ra
+    dang tach) => ham luy dang (ap dung hai lan = mot lan)."""
+    return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())
 
 
 def canh_to_chuc(b):
