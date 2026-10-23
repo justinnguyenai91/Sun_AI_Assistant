@@ -7,6 +7,7 @@ tu doc context / tu ghep "Bearer ..." theo cach rieng -> cung mot request ma hai
 Moi noi phai di qua day.
 """
 import logging
+import os
 import re
 from typing import Any, Optional
 
@@ -156,6 +157,24 @@ _MIN_SECRET_LEN = 8
 
 def _norm_key(k: Any) -> str:
     return re.sub(r"[-_\s]", "", str(k)).lower()
+
+
+DICH_VU_TOKEN_ENV = ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN")
+"""BAI 55: ten env cua token DICH VU (Sun goi MES) — MOT cho; bo che bi mat (gateway, app._request_secrets) doc tu day."""
+
+
+def bi_mat_luot(headers: Any = None) -> list:
+    """BAI 55: gia tri bi mat cua MOT luot goi MES: token trong header bi mat cua chinh luot (Authorization = token
+    nguoi hoi khi co, B62 khong bao gio xuong token dich vu; hoac token dich vu) + moi token dich vu trong env.
+    Gateway che theo gia tri nay trong body / tham so: token nam duoi khoa la (khong co trong _SECRET_KEYS) hoac
+    lap lai trong chuoi khong co dang Bearer/JWT van bi che. Doc env tai cho, khong giu lai."""
+    cands: list = []
+    if isinstance(headers, dict):
+        for k, v in headers.items():
+            if _norm_key(k) in _SECRET_KEYS:
+                cands.append(v)  # secret_values -> clean bo tien to "Bearer "
+    cands += [os.getenv(n) for n in DICH_VU_TOKEN_ENV]
+    return secret_values(*cands)
 
 
 def secret_values(*candidates: Any) -> list:
