@@ -720,7 +720,8 @@ def phan_f():
     check("F11b tool_selector.select( goi dung 1 lan trong app.py",
           len(re.findall(r"tool_selector\.select\(", app_src)) == 1)
     i_dt = app_src.find("_dinh_tuyen(user_input, tool_plan")
-    i_tok = [m.start() for m in re.finditer(r'"error": "mes_missing_access_token"', app_src)]
+    # ma loi khai o errors.py (HOA): app.py tra bang hang errors.MES_MISSING_ACCESS_TOKEN, chuoi tho cung tinh
+    i_tok = [m.start() for m in re.finditer(r'"error": (?:errors\.MES_MISSING_ACCESS_TOKEN\b|"mes_missing_access_token")', app_src)]
     check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) == 1 and i_tok[0] > i_dt > i_sel)
 
 
