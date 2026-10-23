@@ -577,7 +577,9 @@ try:
     MUTS = [
         ("bo kiem chu so trong cau hoi", 'if re.search(r"\\d", rest):\n        return False', "if False:\n        return False",
          lambda m: not m.is_freshness_question("số liệu tháng 9 đến ngày nào")),
-        ("dao first/last", 'L["span"] % (_d(first), _d(last))', 'L["span"] % (_d(last), _d(first))',
+        # BAI56 v4 ("cau nguoi dung doc chi dung o khung_tra_loi"): cau data_freshness chuyen sang ktl.cau("df_*", ...) nen
+        # dot bien doi theo dang goi moi; y nghia dot bien khong doi
+        ("dao first/last", 'cau("df_span", a=_d(first), b=_d(last))', 'cau("df_span", a=_d(last), b=_d(first))',
          lambda m: probe_answer(m, ["từ 26/10/2022 đến 05/10/2026"])),
         ("bo doi mui gio", "now_vn = now_vn.astimezone(dw_reader.VN_TZ)", "pass",
          lambda m: probe_answer(m, ["00:30 giờ VN"], now=datetime(2026, 12, 31, 17, 30, tzinfo=timezone.utc))),
@@ -589,7 +591,7 @@ try:
          lambda m: _probe_snap_old(m)),
         ("loi lo thong diep", (('type(e).__name__)\n        return {"error": True}',
                                 'type(e).__name__)\n        return {"error": True, "msg": str(e)}'),
-                               ('lines.append(L["err"])', 'lines.append(L["err"] + str(info.get("msg", "")))')),
+                               ('lines.append(cau("df_err"))', 'lines.append(cau("df_err") + str(info.get("msg", "")))')),
          None, lambda m: _probe_err(m)),
     ]
 
