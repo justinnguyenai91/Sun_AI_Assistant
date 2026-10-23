@@ -397,6 +397,11 @@ try:
     job = lay_cay(tmp, JOB, "job")
     gop = lay_cay(tmp, JOB, "gop")
     for f in doi:
+        if not os.path.exists(os.path.join(ROOT, f)):
+            # BAI 55 (co chu y): file nhanh da XOA (app/data/mes_source.py) -> gop = xoa o cay gop
+            if os.path.exists(os.path.join(tmp, "gop", f)):
+                os.remove(os.path.join(tmp, "gop", f))
+            continue
         shutil.copy2(os.path.join(ROOT, f), os.path.join(tmp, "gop", f))
     goc = chay_probe(job, None)
     check("D0 probe sun/job chay (find %d, select %d, /analyze %d)" % (

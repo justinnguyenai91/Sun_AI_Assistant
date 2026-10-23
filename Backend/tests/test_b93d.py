@@ -297,7 +297,11 @@ if not DOT_BIEN_CON:
         "log base URL tho": (AD, 'fc_upper, mes_gateway.log_an_toan(base))', "fc_upper, base)"),
         "log params / payload tho": (AD, 'method, mes_gateway.log_an_toan(url, params=params),',
                                      'method, mes_gateway.log_an_toan(url, params=params), params, payload,'),
-        "log str(e) khi khong JSON": (AD, '"MES response not JSON: %s | %s", type(e).__name__,', '"MES response not JSON: %s | %s", e,'),
+        # BAI 55 (co chu y): dong log "MES response not JSON" trong adapter da bo cung khoi except nuot loi; than
+        # khong JSON nay chi con MOT cho xu ly la mes_gateway.doc_json -> dot bien tuong duong: ghi than o do.
+        "log than khi khong JSON": (GW, "    except ValueError:\n        raise loi_khong_doc_duoc(",
+                                    "    except ValueError:\n        logger.warning(\"MES response not JSON: %s\", "
+                                    "resp.text)\n        raise loi_khong_doc_duoc("),
         "httpx INFO lai": ("app/app.py", 'logging.getLogger("httpx").setLevel(logging.WARNING)\n', ""),
     }
     for ten, (f, a, b) in DOT_BIEN.items():

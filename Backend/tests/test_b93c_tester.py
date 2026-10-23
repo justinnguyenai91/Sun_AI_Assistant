@@ -524,9 +524,12 @@ if __name__ == "__main__":
                                              "            _hong = False")],
                                            ["html_sl_vi", "cut_dung_ko", "rong_xuat_en"]),
         # adapter nuot loi trang 1 cua san luong / loi
-        "adapter nuot MesKhongDocDuoc": ([(AD, "            except (MesAuthError, httpx.TransportError, "
-                                               "mes_gateway.MesKhongDocDuoc):",
-                                           "            except (MesAuthError, httpx.TransportError):")],
+        # BAI 55 (co chu y): khoi except (...MesKhongDocDuoc) / except Exception -> [] da bo; trang 1 doc qua
+        # r.json() (doc_json) va NOI loi. Dot bien tuong duong: boc lai cho doc trang 1, nuot MesKhongDocDuoc.
+        "adapter nuot MesKhongDocDuoc": ([(AD, "            data = r.json()\n",
+                                           "            try:\n                data = r.json()\n"
+                                           "            except mes_gateway.MesKhongDocDuoc:\n"
+                                           "                data = []\n")],
                                          ["html_sl_vi", "html_loi_en"]),
         # log URL con query
         "log_an_toan giu query": ([(GW, '        phan.append("url=%s" % _bo_query(url))',

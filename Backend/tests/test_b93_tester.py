@@ -562,6 +562,20 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             else:
                 check("%s%s ngu canh y het 02cfdfa (khong vao nhanh quyen)" % (nhan, ten),
                       m["ctx_upd"] == g["ctx_upd"], (m["ctx_upd"], g["ctx_upd"]))
+        elif kieu == "exc" and dg == "sl":
+            # BAI 55 (co chu y): KeyError/ValueError tu client o san luong khong con bi nuot thanh "Chua co du lieu"
+            # (02cfdfa: 200 noi doi) -> NOI ra nhu nhap / ton / OEE: ghim DONG NHAT voi ca nhap cung loi.
+            r = kq_moi.get("nhap" + ten[2:])
+            check("%s%s dong nhat voi %s (loi khong phai MES noi ra, khong noi doi 'chua co du lieu')"
+                  % (nhan, ten, "nhap" + ten[2:]), r is not None and
+                  (m["http"], m["error"], [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                   m["ctx_upd"], m["setlr"]) ==
+                  (r["http"], r["error"], [bo_khung(x) if isinstance(x, str) else x for x in r["luu"]],
+                   r["ctx_upd"], r["setlr"]), (m["http"], m["raw"][:200], r and r["raw"][:200]))
+            check("%s%s khong con 200 'chua co du lieu' nhu %s" % (nhan, ten, GOC), m["http"] != 200,
+                  m["raw"][:200])
+            check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
+                  m["error"] != "mes_http_error")
         else:
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
