@@ -158,7 +158,7 @@ def ca_don_vi():
 
 def ca_notice():
     for loc, chu in (("en", "working"), ("ko", "처리"), ("vi", "đang xử lý"), ("en-US", "working"),
-                     ("fr", "đang xử lý"), (None, "đang xử lý")):
+                     ("fr", "working"), (None, "đang xử lý")):
         p = CD._notice_payload(loc, "rid-cu", "sid-1")
         # B106: [text (chu cua notice), notice] -> lay notice theo loai
         bl = [x for x in p.get("blocks") or [] if x.get("type") == "notice"] or [{}]

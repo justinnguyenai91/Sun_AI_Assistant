@@ -154,7 +154,7 @@ def ca_van_tay():
 
 def ca_notice():
     for loc, mong in [("vi", "đang xử lý"), ("en", "still working"), ("ko", "처리 중"), ("EN-us", "still working"),
-                      ("zh", "đang xử lý"), (None, "đang xử lý"), (123, "đang xử lý"), ("", "đang xử lý")]:
+                      ("zh", "still working"), (None, "đang xử lý"), (123, "đang xử lý"), ("", "đang xử lý")]:
         p = CD._notice_payload(loc, "rid-cu", "sid1")
         # B106: khoi text (chu cua notice) dung truoc, notice tro lai bang text_ref
         b = next((x for x in p.get("blocks") or [] if x.get("type") == "notice"), {})

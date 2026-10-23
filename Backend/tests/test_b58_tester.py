@@ -331,7 +331,7 @@ check("N7 nha may la -> ca TMS va DJVN", "**TMS**" in t and "**DJVN**" in t, t)
 check("N7 ban sao None + span None -> noi ro, khong ngay kho", "Chưa đọc được ngày bản sao" in t and
       "chưa có dòng sản lượng" in t and not re.search(r"\d{2}/\d{2}/\d{4}", t), t)
 check("N7 ban sao None -> moi cau hoi MES (khong bịa thang mo)", "tháng còn mở" not in t and "Mọi câu hỏi" in t, t)
-for loc, mark in (("ko-KR", "사본"), ("EN-us", "snapshot"), ("ja", "snapshot"), (None, "bản sao"), (123, "snapshot")):
+for loc, mark in (("ko-KR", "사본"), ("EN-us", "snapshot"), ("ja", "snapshot"), (None, "bản sao"), (123, "bản sao")):  # BAI56 C24L: khong phai chuoi -> vi
     t = ans(["FAC01"], loc, NOW)
     check("N7 locale %r -> %s" % (loc, mark), mark in t, t)
 os.environ["DW_READ_ENABLED"] = "0"

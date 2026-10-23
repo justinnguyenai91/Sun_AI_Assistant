@@ -68,7 +68,9 @@ def ham_app(ten):
     """Nguyen van mot ham cua app/app.py (khong import app.app nang) — ham doc ky / nha may THAT cua Sun."""
     for node in ast.walk(ast.parse(APP_SRC)):
         if isinstance(node, ast.FunctionDef) and node.name == ten:
-            ns = {}
+            # BAI56: cau cua app.py dung khung_tra_loi (ktl) -> cung cap ten ktl cho ham trich
+            from app.ai import khung_tra_loi as _ktl
+            ns = {"ktl": _ktl}
             exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), ns)
             return ns[ten]
     raise LookupError(ten)
@@ -366,7 +368,8 @@ def kiem(rb, cgd, his, ghi=None):
         kiem_cau_truc(rb, bl, p.get("chat_text"), loc or "vi", tag, ck)
         ck(tag + ": text = chat_text = message", bl and bl[0].get("content") == p.get("chat_text")
            == (bl[1].get("message") if len(bl) > 1 else None), p)
-        mong = {"ko": "처리", "en": "working"}.get(ngon(loc) if loc in ("ko", "ko-KR", "EN-us", "en") else "vi",
+        # BAI56 C24L: locale la chuoi khac (fr...) -> en (truoc do chong_gui_dup roi ve vi)
+        mong = {"ko": "처리", "en": "working"}.get(ngon(loc) if loc in ("ko", "ko-KR", "EN-us", "en", "fr") else "vi",
                                                    "đang xử lý")
         ck(tag + ": dung ngon ngu (%s)" % mong, mong in str(p.get("chat_text")), p.get("chat_text"))
 
@@ -509,7 +512,7 @@ DOT_BIEN = [
     ("khoi text chen vao rong", "response_blocks.py", [("                    san = _khoi_text(chu)\n",
                                                        "                    san = _khoi_text(\"\")\n")]),
     ("locale ko roi ve vi", "response_blocks.py", [(
-        '("ko" if lg.startswith("ko") else "en")', '("vi" if lg.startswith("ko") else "en")')]),
+        "    return _NGON[khung_tra_loi.ngon_ngu(locale)]", "    return _NGON[min(khung_tra_loi.ngon_ngu(locale), 1)]")]),
     ("sua danh sach vao", "response_blocks.py", [(
         "    src = [dict(b) for b in (blocks or []) if isinstance(b, dict)]",
         "    src = [b for b in (blocks or []) if isinstance(b, dict)]")]),
