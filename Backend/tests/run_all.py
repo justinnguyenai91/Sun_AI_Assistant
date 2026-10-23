@@ -1471,6 +1471,11 @@ UNIT = [
     ("BÀI 54 v5: token người hỏi chỉ từ khai báo; TokenHong/Tron/ChuaKhai nổi lên trước mọi except quanh lượt MES; "
      "khoá cache/nhánh không lấy từ tham số token; ratchet AST R1–R5; e2e /analyze vi/en/ko TMS+DJVN",
      ["tests/test_bai54_v5.py"], ""),
+    # ~2 phut, khong Groq/MES/DB: BAI 54 v5 tester — e2e A/B/hong/fuzz token qua /analyze, handler ngoai cung, 4 handler
+    # duong kho, quet AST execute()/Authorization/tham so token, 5 dot bien
+    ("BÀI 54 v5 tester: e2e A/B/token hỏng/fuzz TMS+DJVN vi/en/ko; lỗi khai báo lọt tới handler ngoài cùng; 4 handler "
+     "đường kho; quét AST except quanh execute + Authorization + tham số token; 5 đột biến",
+     ["tests/test_bai54_v5_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
