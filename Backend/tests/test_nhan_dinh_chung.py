@@ -180,8 +180,9 @@ RAC = [None, [], "abc", 5, [None, 1, "x"], [{}], [{"lineCode": None}],
 for i, b in enumerate(RAC):
     try:
         o = N.nhan_dinh(b, None, ky=("x", None), nguon="rac", nguong="rac")
-        v = N.van_ban(o, True) + N.van_ban(o, False)
-        ok = isinstance(o, dict) and isinstance(v, str) and len(v) <= 1500
+        # tran VAN_BAN_TOI_DA ap cho TUNG ban (vi / en), khong cho tong hai ban (BAI 56 v5b: hau to theo thanh phan)
+        vs = (N.van_ban(o, True), N.van_ban(o, False))
+        ok = isinstance(o, dict) and all(isinstance(v, str) and len(v) <= N.VAN_BAN_TOI_DA for v in vs)
     except Exception as e:  # noqa: BLE001
         ok, o = False, "LOI %r" % e
     check("A rac #%d khong nem loi" % i, ok, o)
