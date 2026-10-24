@@ -87,7 +87,7 @@ def _ten_cot(cot: Any, lang: Any) -> str:
     try:
         from app.response_blocks import column_label
 
-        lab = column_label(str(cot), str(lang) if isinstance(lang, str) else "vi")
+        lab = column_label(str(cot), lang if isinstance(lang, (str, bool)) else "vi")
     except Exception:  # noqa: BLE001 — nhan hong thi giu khoa goc
         lab = None
     if not isinstance(lab, str) or lab.strip() == "":
@@ -725,6 +725,12 @@ def _kiem_spec(spec, cot_co=None, lang=None):
             return None, _c(lang, "pt_sp_cot_kieu")
         cot = _sach(cot)
         co = {str(c) for c in (cot_co or [])}
+        if cot not in co:
+            # BAI 56 v5: views/supply nay phat khoa ky thuat; spec goi cot bang nhan hien thi ("Tiến độ %", "Progress %")
+            # -> doi ve khoa duy nhat mang nhan do (columns.khoa_theo_nhan); trung nhieu khoa thi van bao khong co
+            from app import columns as _columns
+
+            cot = _columns.khoa_theo_nhan(cot, sorted(co)) or cot
         if cot not in co:
             if lang is None:
                 return None, "cột %r không có trong bảng" % cot

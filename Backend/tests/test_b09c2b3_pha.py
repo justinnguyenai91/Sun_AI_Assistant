@@ -121,15 +121,15 @@ close_k = [k for a, k, _l in S._inout_cols() if a == "closingQty"][0]
 rows, gap, unk, dup = svc._view_inout_dw(
     [kr("K1", "ten A", **{close_k: 1.0}), kr("K1", "ten B", sk=False, **{close_k: 2.0}),
      kr("K1", "ten C", **{close_k: 3.0}), kr("", **{close_k: 99.0}), kr(None, **{close_k: 99.0})], "TMS")
-check("(V) ba dong trung + ma rong/None -> mot dong K1 (%r)" % rows, len(rows) == 1 and rows[0]["Mã vật tư"] == "K1")
-check("(V) ba dong trung -> cong 1+2+3=6 (%r)" % (rows and rows[0].get("Tồn cuối kỳ")),
-      rows and rows[0].get("Tồn cuối kỳ") == 6.0)
-check("(V) ten giu dong dau (%r)" % (rows and rows[0].get("Tên vật tư")), rows and rows[0].get("Tên vật tư") == "ten A")
+check("(V) ba dong trung + ma rong/None -> mot dong K1 (%r)" % rows, len(rows) == 1 and rows[0]["material_code"] == "K1")
+check("(V) ba dong trung -> cong 1+2+3=6 (%r)" % (rows and rows[0].get("closingQty")),
+      rows and rows[0].get("closingQty") == 6.0)
+check("(V) ten giu dong dau (%r)" % (rows and rows[0].get("material_name")), rows and rows[0].get("material_name") == "ten A")
 check("(V) dup dem theo vat tu = 1 (%d), unknown = 1 (%d)" % (dup, unk), dup == 1 and unk == 1)
 rows, gap, unk, dup = svc._view_inout_dw([kr("K1", **{close_k: None}), kr("K1", **{close_k: 4.0})], "TMS")
-check("(V) None + 4 -> 4, khong TypeError (%r)" % rows, rows and rows[0].get("Tồn cuối kỳ") == 4.0)
+check("(V) None + 4 -> 4, khong TypeError (%r)" % rows, rows and rows[0].get("closingQty") == 4.0)
 rows, gap, unk, dup = svc._view_inout_dw([kr("K1", **{close_k: -5.0}), kr("K1", **{close_k: 5.0})], "TMS")
-check("(V) -5 + 5 -> 0.0, khong '-0.0' (%r)" % rows, rows and repr(rows[0].get("Tồn cuối kỳ")) == "0.0")
+check("(V) -5 + 5 -> 0.0, khong '-0.0' (%r)" % rows, rows and repr(rows[0].get("closingQty")) == "0.0")
 
 # ---------------------------------------------------------------- (F) stock_period gia tri khong huu han
 REAL_RUN = dw_reader._run

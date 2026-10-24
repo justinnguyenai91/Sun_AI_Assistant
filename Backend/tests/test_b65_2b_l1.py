@@ -66,10 +66,10 @@ def co(text, gia_tri, nguon, q="q"):
 
 # ------------------------------------------------------------------ A. kiem_so
 print("A. dem / tong theo nhan, che gio, xap xi")
-pm = ([{"Ngày kế hoạch": "2026-07-%02d" % (1 + i % 28), "Tình trạng": "Quá hạn chưa làm", "Mã máy": "TMS-%03d-0001" % i,
-        "Loại PM": "PM"} for i in range(25)]
-      + [{"Ngày kế hoạch": "2026-07-%02d" % (1 + i % 28), "Tình trạng": "Đúng hạn", "Mã máy": "TMS-%03d-0001" % (100 + i),
-          "Loại PM": "PM" if i < 35 else "BM"} for i in range(39)])
+pm = ([{"planned_date": "2026-07-%02d" % (1 + i % 28), "status": "Quá hạn chưa làm", "equipment": "TMS-%03d-0001" % i,
+        "pm_type": "PM"} for i in range(25)]
+      + [{"planned_date": "2026-07-%02d" % (1 + i % 28), "status": "Đúng hạn", "equipment": "TMS-%03d-0001" % (100 + i),
+          "pm_type": "PM" if i < 35 else "BM"} for i in range(39)])
 N_PM = {"rows": [pm]}
 check("A1 dem theo nhan 25 / 39 khong co",
       la("Quá hạn chưa làm: **25** máy; Đúng hạn: **39** máy", N_PM) == [], la("25 máy; 39 máy", N_PM))
@@ -95,7 +95,7 @@ check("A3 ty le hai nhan (CA01 / RA01 = 1,98) van co", co("gấp 1,98 lần", "1
 check("A4 cot %% khong cong theo nhan (375,5 van co)", co("tổng 375,5", "375,5", N_LOSS))
 check("A4 _cot_khong_cong", K._cot_khong_cong("availability_pct") and K._cot_khong_cong("Tỷ lệ đạt %")
       and K._cot_khong_cong("avgTactTime") and not K._cot_khong_cong("loss_minutes")
-      and not K._cot_khong_cong("Tồn kho"))
+      and not K._cot_khong_cong("stock_qty"))
 # cot nhan: > MAX_NHAN_COT gia tri khac nhau hoac moi dong mot gia tri (ma) -> khong dem / cong
 nhieu = [{"Mã": "M%02d" % (i % 40), "Nhóm": "G%d" % (i % 3), "Số": 1000.0 * (i + 1) + 0.25} for i in range(80)]
 s_g0 = sum(1000.0 * (i + 1) + 0.25 for i in range(80) if i % 3 == 0)
@@ -121,7 +121,7 @@ check("A6 so luong truoc 'giờ' khong kem phut van co", co("dừng 135 giờ", 
 check("A6 '1.234 giờ 15' khong bi che mot phan", co("dừng 1.234 giờ 15 phút", "1.234", {"rows": []}))
 
 # xap xi + so tron: chi khop TONG cot / tong theo nhan
-ton = [{"Mã vật tư": "V%03d" % i, "Tồn kho": v} for i, v in enumerate([600000.0, 300000.0, 119894.26])]
+ton = [{"material_code": "V%03d" % i, "stock_qty": v} for i, v in enumerate([600000.0, 300000.0, 119894.26])]
 N_TON = {"rows": [ton]}  # tong 1 019 894,26
 check("A7 ≈ 1 020 000 (tong 1 019 894) khong co", la("tổng ≈ **1 020 000** (đơn vị)", N_TON) == [],
       la("tổng ≈ **1 020 000**", N_TON))
@@ -209,8 +209,8 @@ _goc_call, _goc_has = synthesis._groq_call, groq_keys.has_keys
 synthesis._groq_call = _gia
 groq_keys.has_keys = lambda: True
 try:
-    big = [{"Mã vật tư": "VT%05d-%s" % (i, "x" * 40), "Tên vật tư": "Vật tư số %d %s" % (i, "y" * 60),
-            "Tồn kho": float(100000 - i * 7), "Tồn trên line": float(i % 13), "Tồn ở NCC": float(i % 5),
+    big = [{"material_code": "VT%05d-%s" % (i, "x" * 40), "material_name": "Vật tư số %d %s" % (i, "y" * 60),
+            "stock_qty": float(100000 - i * 7), "line_stock_qty": float(i % 13), "supplier_stock_qty": float(i % 5),
             "factoryCode": "TMS"} for i in range(400)]
     K.begin()
     asyncio.run(synthesis.generate_analysis("tồn kho tháng 8/2026", big, entity="inventory",
@@ -417,7 +417,7 @@ else:
             r46 = SupplyService()._view_stock(wh, ln, spp, "TMS", "tồn kho hiện tại")
             check("C 46 tai dung 145 dong", len(r46) == 145, len(r46))
             check("C 46 Σ Tồn kho 70 dong dau = 1 921 142 (so LLM viet)",
-                  round(sum(r["Tồn kho"] for r in r46[:70])) == 1921142)
+                  round(sum(r["stock_qty"] for r in r46[:70])) == 1921142)
             K.begin()
             asyncio.run(synthesis.generate_analysis("tồn kho hiện tại", r46, entity="inventory",
                                                     source=_src("TMS", "2026-10-17", "2026-10-17", "inventory")))
@@ -442,7 +442,7 @@ else:
             svc._fetch = _f
             r50 = asyncio.run(svc._schedule("TMS", {"factoryCode": "FAC01", "factoryPks": "FAC01-6"}, "2026-10-13",
                                             "2026-10-13", "Liệt kê PO đang chạy ngày 13/10/2026"))
-            check("C 50 co lenh bat dau 13:15", any("T13:15" in str(r.get("Bắt đầu thực tế")) for r in r50))
+            check("C 50 co lenh bat dau 13:15", any("T13:15" in str(r.get("actual_start")) for r in r50))
             K.begin()
             n50 = _nguon(r50)
             ca(50, "13", "đầu thực tế 13 giờ 15 phút ngà", n50, False)

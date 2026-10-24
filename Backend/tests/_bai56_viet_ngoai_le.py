@@ -7,6 +7,7 @@ Moi muc: (file, ham) -> (so chuoi, loai). Loai:
   LOG log / bao cao admin / job dem / HTML noi bo — khong hien trong khung chat
   KEY khoa noi bo bang tieng Viet (ly do chi_so, khoa cot du lieu...); dich tai bien gioi hien thi
   NO  NO THAT: cau hien cho nguoi dung CHUA don ve khung_tra_loi (liet ke de khong tang them; moi muc don xong thi xoa)
+  NHAN nhan cot hien thi (app/columns.py): moi chuoi Viet la phan vi cua mot bo vi/en/ko du ca ba (test_bai56_v5 kiem)
 Them chuoi moi o ngoai danh sach, hoac danh sach lech so thuc te -> test_bai56 SAI (nhom I).
 """
 LOAI = {
@@ -15,6 +16,7 @@ LOAI = {
     "LOG": "log / bao cao admin / job dem / HTML noi bo, khong hien trong khung chat",
     "KEY": "khoa noi bo bang tieng Viet (ly do chi_so, khoa cot), dich tai bien gioi hien thi",
     "NO": "NO THAT: cau nguoi dung doc, chua don ve khung_tra_loi",
+    "NHAN": "nhan cot hien thi: thanh phan vi cua bo (vi, en, ko) day du trong bang nhan columns (test_bai56_v5 kiem)",
 }
 VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', '__init__'): (1, 'LOG'),
@@ -37,15 +39,10 @@ VIET_NGOAI_LE = {
     ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     ('app/adapters/oee_service.py', 'execute'): (2, 'RE'),
     ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'NO'),
-    ('app/adapters/supply_service.py', '_inout_cols'): (3, 'NO'),
     ('app/adapters/supply_service.py', '_stock_inout'): (1, 'RE'),
     ('app/adapters/supply_service.py', '_stock_only'): (2, 'RE'),
-    ('app/adapters/supply_service.py', '_stock_sort_keys'): (2, 'NO'),
-    ('app/adapters/supply_service.py', '_view_coverage'): (6, 'NO'),
-    ('app/adapters/supply_service.py', '_view_demand'): (4, 'NO'),
-    ('app/adapters/supply_service.py', '_view_stock'): (3, 'NO'),
-    ('app/adapters/supply_service.py', '_view_stock_dw'): (5, 'NO'),
-    ('app/adapters/supply_service.py', 'execute'): (7, 'NO'),
+    ('app/adapters/supply_service.py', '_view_coverage'): (1, 'NO'),
+    ('app/adapters/supply_service.py', 'execute'): (6, 'NO'),
     ('app/adapters/tra_kho.py', 'chay'): (3, 'NO'),
     ('app/adapters/tra_kho_guard.py', '<module>'): (9, 'PR'),
     ('app/adapters/tra_kho_guard.py', '_doc_with'): (3, 'PR'),
@@ -71,9 +68,9 @@ VIET_NGOAI_LE = {
     ('app/adapters/tra_kho_llm.py', 'sinh_va_chay'): (5, 'PR'),
     ('app/adapters/tra_kho_service.py', 'chay'): (1, 'NO'),
     ('app/adapters/views_service.py', '<module>'): (7, 'NO'),
-    ('app/adapters/views_service.py', '_inbound'): (4, 'NO'),
-    ('app/adapters/views_service.py', '_pm_schedule'): (4, 'NO'),
-    ('app/adapters/views_service.py', '_schedule'): (3, 'NO'),
+    ('app/adapters/views_service.py', '_inbound'): (2, 'NO'),
+    ('app/adapters/views_service.py', '_pm_schedule'): (1, 'NO'),
+    ('app/adapters/views_service.py', '_schedule'): (1, 'NO'),
     ('app/adapters/wh_service.py', 'execute'): (5, 'RE'),
     ('app/admin_api.py', '<module>'): (5, 'LOG'),
     ('app/admin_api.py', '_ngay'): (1, 'LOG'),
@@ -114,7 +111,7 @@ VIET_NGOAI_LE = {
     ('app/ai/query_rewriter.py', '<module>'): (2, 'PR'),
     ('app/ai/synthesis.py', '<module>'): (7, 'PR'),
     ('app/ai/synthesis.py', '_build_user_message'): (11, 'PR'),
-    ('app/ai/synthesis.py', '_column_notes'): (51, 'PR'),
+    ('app/ai/synthesis.py', '_column_notes'): (49, 'PR'),
     ('app/ai/synthesis.py', '_dong_nhan_ky'): (2, 'PR'),
     ('app/ai/synthesis.py', '_khoi_ghi_chu_da_hien'): (2, 'PR'),
     ('app/ai/synthesis.py', '_open_period_note'): (2, 'PR'),
@@ -140,7 +137,8 @@ VIET_NGOAI_LE = {
     ('app/ca_nhan.py', 'tach_khai_bao'): (1, 'RE'),
     ('app/cache/redis_cache.py', 'khoa_chua_co_so'): (1, 'LOG'),
     ('app/cache/redis_cache.py', 'khoa_phien'): (1, 'LOG'),
-    ('app/columns.py', '<module>'): (1, 'NO'),
+    # v5: bang nhan cot 3 ngon ngu (columns._NHAN / NHAN_THEO_BANG) — chuoi Viet la thanh phan vi cua bo vi/en/ko
+    ('app/columns.py', '<module>'): (55, 'NHAN'),
     ('app/dw/bat_thuong.py', '<module>'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', '_go_live_sql'): (1, 'LOG'),
     ('app/dw/bat_thuong.py', '_lit'): (1, 'LOG'),
@@ -398,14 +396,11 @@ VIET_NGOAI_LE = {
     ('app/ra_soat.py', 'ghi_de_xuat'): (2, 'LOG'),
     ('app/ra_soat.py', 'run'): (7, 'LOG'),
     ('app/ra_soat.py', 'sinh_viec'): (1, 'LOG'),
-    ('app/response_blocks.py', '<module>'): (72, 'NO'),
+    ('app/response_blocks.py', '<module>'): (48, 'NO'),
     ('app/response_blocks.py', '_coverage_kpi'): (4, 'NO'),
     ('app/response_blocks.py', '_dung_khoi'): (2, 'NO'),
-    ('app/response_blocks.py', '_gantt_block'): (1, 'NO'),
     ('app/response_blocks.py', '_link_block'): (1, 'NO'),
     ('app/response_blocks.py', '_suggestions'): (7, 'NO'),
-    ('app/response_blocks.py', '_table_block'): (1, 'NO'),
-    ('app/response_blocks.py', '_timeline_block'): (5, 'NO'),
     ('app/settings.py', '_require'): (1, 'LOG'),
     ('app/settings.py', 'validate_backend'): (2, 'LOG'),
 }

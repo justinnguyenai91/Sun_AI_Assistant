@@ -360,9 +360,9 @@ def _dong_bang(rows: List[dict], lang: str) -> str:
                 if isinstance(r.get(c), (int, float)) and not isinstance(r.get(c), bool)]
         tot = sum(v for v in vals if v is not None)  # sum (khong fsum): tran ra inf, fsum nem OverflowError
         if math.isfinite(tot):
-            # B95: nhan cot theo ngon ngu (ko chua co nhan rieng -> en), khong in khoa tho totalPlanQty. So cung dinh
-            # dang voi cac dong nhan dinh ben duoi (vi "1.500", en "1,500") — truoc day luon "1,500", doc nhu 1,5
-            bits.append("%s = %s" % (column_label(str(c), "vi" if lang == "vi" else "en"),
+            # B95: nhan cot theo ngon ngu (BAI 56 v5: ko co nhan ko rieng), khong in khoa tho totalPlanQty. So cung
+            # dinh dang voi cac dong nhan dinh ben duoi (vi "1.500", en "1,500") — truoc day luon "1,500", doc nhu 1,5
+            bits.append("%s = %s" % (column_label(str(c), lang),
                                      _nd._fmt(float(round(tot)), lang == "vi")))
     m = _MAU[lang]
     return (m["bang"] % len(rows)) + ((m["bang_tong"] + "; ".join(bits)) if bits else "") + "."

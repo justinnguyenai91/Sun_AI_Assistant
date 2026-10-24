@@ -839,7 +839,7 @@ def ban_ghi(payload: Any, cau_hoi: Any, request_id: Any = None, answer_kind: Any
 # ------------------------------------------------------------------ B65-4d: chu ky thuat lot ra cau tra loi
 # H1859: Sun goi y cau SQL va goi cot "defect_count" / "op_pct". Prompt da cam (tang 6); day CHI GHI LOG de do tan
 # suat (khong chan, khong sua cau tra loi). Ten cot ky thuat = khoa co "_" / camelCase, lay tu khoa rows nguon +
-# bang nhan giao dien (response_blocks._LABELS_VI) — chu thuong ("Line", "model", "MO01", "OEE %") khong bi co.
+# bang nhan giao dien (columns.NHAN) — chu thuong ("Line", "model", "MO01", "OEE %") khong bi co.
 # SELECT / FROM viet HOA moi tinh: "select a line from the list" la cau tieng Anh thuong.
 _KT_SQL_RE = re.compile(r"(?i:```\s*sql)|\bSELECT\b[\s\S]{1,400}?\bFROM\b")
 _KT_TEN_RE = re.compile(r"_|[a-z][A-Z]")
@@ -855,8 +855,8 @@ def kiem_ky_thuat(text: Any, nguon: Any = None) -> Dict[str, Any]:
             return {"sql": False, "cot": []}
         khoa = set()
         try:
-            from app.response_blocks import _LABELS_VI
-            khoa |= set(_LABELS_VI)
+            from app import columns
+            khoa |= set(columns.NHAN)
         except Exception:  # noqa: BLE001
             pass
         rows = (nguon or {}).get("rows") if isinstance(nguon, dict) else None

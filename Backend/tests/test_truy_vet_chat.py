@@ -310,7 +310,10 @@ def service_part():
           and all("section" not in [c["key"] for c in b["columns"]] for b in tb))
     check("blocks: nhan cot 'Độ chắc', khong nut CSV", any(c["label"] == "Độ chắc" for c in tb[1]["columns"])
           and not any(b.get("type") == "file" for b in blocks))
-    check("nhan cot chung khong doi (material_code o bang khac)", rb.column_label("material_code") == "material_code")
+    # BAI56 v5: material_code nay co nhan chung (views/supply phat khoa nay); nhan bang truy vet van rieng
+    check("nhan cot chung khong doi (material_code o bang khac)",
+          rb.column_label("material_code", "en") == "Material code"
+          and rb.column_label("material_code", "en", "truy_vet") == "Material")
 
 
 # ----------------------------------------------------------------------------- 4. POST /analyze

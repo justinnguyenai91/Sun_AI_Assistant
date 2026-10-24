@@ -6,7 +6,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from app.ai import phep_tinh as P
-from app.response_blocks import column_label, _LABELS_VI, _LABELS_EN
+from app.response_blocks import column_label
+from app import columns as _columns
+_LABELS_VI = {k: v["vi"] for k, v in _columns.NHAN.items()}  # BAI56 v5: mot bang nhan columns.NHAN (vi/en/ko)
+_LABELS_EN = {k: v["en"] for k, v in _columns.NHAN.items()}
 import app.response_blocks as RB
 fails = 0
 total = 0

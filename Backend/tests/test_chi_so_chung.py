@@ -172,7 +172,7 @@ sm = {r["lineCode"]: r for r in _summarize_by_line([dict(r) for r in BANG])}
 for ln in ("L1", "L2"):
     g = C.gop([r for r in BANG if r["lineCode"] == ln], "plan_attainment")
     check("C _summarize_by_line %s tong = Σtu/Σmau cua gop" % ln,
-          sm[ln].get("totalActualQty (tong)") == g["tu"] and sm[ln].get("totalPlanQty (tong)") == g["mau"], (sm[ln], g))
+          sm[ln].get("totalActualQty__tong") == g["tu"] and sm[ln].get("totalPlanQty__tong") == g["mau"], (sm[ln], g))
 
 # ------------------------------------------------------------------ D. gop H42 b
 g = C.gop(BANG, "plan_attainment")

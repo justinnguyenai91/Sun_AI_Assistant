@@ -110,13 +110,13 @@ def cau_mau(nguon: Dict[str, Any], cau_hoi: Any, locale: Any, co_bang: bool) -> 
     return (_CO_DINH_BANG if co_bang else _CO_DINH_KHONG_BANG)[lang], "cau_co_dinh"
 
 
-def _du_lieu_prompt(payload: dict, nguon: Dict[str, Any], is_vi: bool) -> str:
+def _du_lieu_prompt(payload: dict, nguon: Dict[str, Any], is_vi: bool, lang: Any = None) -> str:
     phan: List[str] = []
     try:
         from app.ai import nhan_dinh as _nd
         nd = _tim_nhan_dinh(nguon.get("nhan_dinh") or [])
         if nd is not None:
-            phan.append(_nd.van_ban(nd, is_vi))
+            phan.append(_nd.van_ban(nd, is_vi, lang))
     except Exception:  # noqa: BLE001
         pass
     try:
@@ -126,7 +126,7 @@ def _du_lieu_prompt(payload: dict, nguon: Dict[str, Any], is_vi: bool) -> str:
             rows = next((r for r in nguon.get("rows") or [] if r), None)
         if isinstance(rows, list) and rows:
             from app.ai import synthesis
-            txt, _ghi_chu = synthesis._rows_for_prompt(rows, MAX_KY_TU_DU_LIEU, is_vi)
+            txt, _ghi_chu = synthesis._rows_for_prompt(rows, MAX_KY_TU_DU_LIEU, is_vi, lang)
             phan.append(str(txt)[:MAX_KY_TU_DU_LIEU])
     except Exception:  # noqa: BLE001
         pass
@@ -202,7 +202,7 @@ async def xu_ly(payload: Any, question: Any, locale: Any) -> Optional[Dict[str, 
                         len(ky_lech))
             return rec
         lang = _lang(locale)
-        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, khung_tra_loi.ngon_ngu(locale) == 0), lang,
+        moi, ly_do = await _viet_lai(_messages(text, so_la, q, _du_lieu_prompt(payload, n, khung_tra_loi.ngon_ngu(locale) == 0, locale), lang,
                                                ky_lech, ky))
         if moi is not None:
             con = kiem_so.kiem(moi, q, n)["so_la"]

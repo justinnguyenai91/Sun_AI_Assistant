@@ -21,6 +21,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlencode
 
+from app import columns
 from app.adapters import errors
 from app.ai import khung_tra_loi
 
@@ -28,81 +29,17 @@ logger = logging.getLogger(__name__)
 
 RESPONSE_VERSION = 2
 
-# Nhan hien thi cho cac cot ky thuat thuong gap (cot da la tieng Viet thi giu nguyen).
-_LABELS_VI = {
-    "lineCode": "Mã line", "lineName": "Tên line", "line": "Line",
-    "month": "Tháng", "date": "Ngày", "week": "Tuần", "shift": "Ca",
-    "model": "Model", "modelCode": "Mã model", "process": "Công đoạn",
-    "equipment": "Mã máy", "equipment_name": "Tên máy",
-    "totalPlanQty": "Kế hoạch", "totalActualQty": "Thực tế", "totalDefectQty": "Lỗi",
-    "avgTactTime": "Tact TB (giây)", "orderCount": "Số lệnh",
-    "defect_count": "Số lỗi", "defect_percent": "Tỷ lệ lỗi %", "actual_production_qty": "Sản lượng",
-    "work_minutes": "Thời gian làm việc (phút)", "loss_minutes": "Thời gian dừng (phút)",
-    "operating_minutes": "Thời gian vận hành (phút)", "work_days": "Số ngày làm việc",
-    "oa_pct": "OA %", "op_pct": "OP %", "oq_pct": "OQ %", "oee_pct": "OEE %",
-    "availability_pct": "OA %", "actual_qty": "Thực tế", "plan_qty": "Kế hoạch",
-    "ideal_minutes": "Thời gian chuẩn (phút)", "loss_count": "Số lần dừng",
-    "productionStatusLabels": "Trạng thái", "processTypeLabels": "Loại công đoạn",
-    "factoryCode": "Nhà máy",
-    "plan_attainment_percent": "Tỷ lệ đạt %", "yield_percent": "Chất lượng %",
-    "actualQty": "Thực tế", "planQty": "Kế hoạch", "defectQty": "Lỗi",
-    # B11b2: hoi sau (nghi pham xep hang + lich / nhan luc)
-    "rank": "Hạng", "suspect_type": "Loại", "code": "Mã", "score": "Điểm (tỷ lệ kỳ − nền)",
-    "period_rate": "Tỷ lệ kỳ xét", "baseline_rate": "Tỷ lệ nền", "ratio": "Hệ số (kỳ / nền)",
-    "period_qty": "Số kỳ xét", "baseline_qty": "Số nền", "unit": "Đơn vị", "enough_sample": "Đủ mẫu",
-    "reached_from_line": "Nối tới line (đồ thị)", "evidence_edges": "Số cạnh bằng chứng",
-    "window": "Cửa sổ", "days": "Số ngày", "days_with_calendar": "Ngày có lịch",
-    "days_without_calendar": "Ngày không lịch", "plan_minutes_avg": "Phút KH TB / ngày có lịch",
-    "overtime_minutes_avg": "Tăng ca TB (phút) / ngày có lịch", "shifts": "Ca",
-    "staffed_days": "Ngày có người trực", "headcount_avg": "Người trực TB / ngày có trực",
-    "staffing_coverage": "Độ phủ người trực (0–1)", "output_qty": "Sản lượng",
-    # B89: bang nhap/xuat kho gom theo doi tac
-    "partner": "Mã đối tác", "partner_name": "Tên đối tác",
-}
+def column_label(key: str, locale: str = "vi", bang: Optional[str] = None) -> str:
+    """Nhan hien thi cua mot cot theo ngon ngu nguoi hoi (vi / en / ko). MOT bang nhan: columns.NHAN (BAI 56 v5)."""
+    return columns.nhan(key, locale, bang)
 
-# Nhan tieng Anh (nguoi hoi bang tieng Anh / Han). Thieu thi dung chinh khoa.
-_LABELS_EN = {
-    "lineCode": "Line", "lineName": "Line name", "line": "Line",
-    "month": "Month", "date": "Date", "week": "Week", "shift": "Shift",
-    "model": "Model", "modelCode": "Model code", "process": "Process",
-    "equipment": "Machine", "equipment_name": "Machine name",
-    "totalPlanQty": "Plan", "totalActualQty": "Actual", "totalDefectQty": "Defects",
-    "avgTactTime": "Avg tact (s)", "orderCount": "Orders",
-    "defect_count": "Defects", "defect_percent": "Defect %", "actual_production_qty": "Output",
-    "work_minutes": "Working time (min)", "loss_minutes": "Downtime (min)",
-    "operating_minutes": "Operating time (min)", "work_days": "Working days",
-    "oa_pct": "OA %", "op_pct": "OP %", "oq_pct": "OQ %", "oee_pct": "OEE %",
-    "availability_pct": "OA %", "actual_qty": "Actual", "plan_qty": "Plan",
-    "ideal_minutes": "Standard time (min)", "loss_count": "Stops",
-    "productionStatusLabels": "Status", "processTypeLabels": "Process type",
-    "factoryCode": "Factory",
-    "plan_attainment_percent": "Achievement %", "yield_percent": "Yield %",
-    "actualQty": "Actual", "planQty": "Plan", "defectQty": "Defects",
-    "rank": "Rank", "suspect_type": "Type", "code": "Code", "score": "Score (period − baseline rate)",
-    "period_rate": "Period rate", "baseline_rate": "Baseline rate", "ratio": "Ratio (period / baseline)",
-    "period_qty": "Period qty", "baseline_qty": "Baseline qty", "unit": "Unit", "enough_sample": "Enough sample",
-    "reached_from_line": "Linked to line (graph)", "evidence_edges": "Evidence edges",
-    "window": "Window", "days": "Days", "days_with_calendar": "Days with calendar",
-    "days_without_calendar": "Days without calendar", "plan_minutes_avg": "Avg planned min / calendar day",
-    "overtime_minutes_avg": "Avg overtime min / calendar day", "shifts": "Shifts",
-    "staffed_days": "Staffed days", "headcount_avg": "Avg headcount / staffed day",
-    "staffing_coverage": "Staffing coverage (0–1)", "output_qty": "Output",
-    "partner": "Partner code", "partner_name": "Partner name",
-}
-
-
-def column_label(key: str, locale: str = "vi") -> str:
-    """Nhan hien thi cua mot cot theo ngon ngu nguoi hoi."""
-    if khung_tra_loi.ngon_ngu(locale) == 0:
-        return _LABELS_VI.get(key, key)
-    return _LABELS_EN.get(key) or _LABELS_VI.get(key, key)
 
 # Cot mang y nghia TRANG THAI -> client to mau theo muc do.
 _STATUS_COLUMNS = {
-    "Kết luận": {"Đủ": "ok", "Đủ nếu hàng về đúng hẹn": "warning", "Thiếu": "danger"},
+    "conclusion": {"Đủ": "ok", "Đủ nếu hàng về đúng hẹn": "warning", "Thiếu": "danger"},
 }
 
-# Cot "Tình trạng" / "Kết quả" cua cac view lich (views_service) — map lay tu service.
+# Cot "status" / "result" cua cac view lich (views_service) — map lay tu service.
 def _views_status_map() -> Dict[str, str]:
     try:
         from app.adapters.views_service import STATUS_MAP
@@ -124,7 +61,7 @@ def _column_type(key: str, values: List[Any]) -> str:
     sample = [v for v in values if v not in (None, "")][:50]
     if sample and all(isinstance(v, dict) and v.get("url") for v in sample):
         return "file"
-    if key in ("Tình trạng", "Kết quả") and sample and all(isinstance(v, str) for v in sample):
+    if key in ("status", "result") and sample and all(isinstance(v, str) for v in sample):
         smap = _views_status_map()
         if all(v in smap for v in sample):
             return "status"
@@ -174,7 +111,7 @@ def _table_block(rows: List[dict], block_id: str, locale: str = "vi") -> Dict[st
         }
         # Cot chi co mot gia tri giong nhau cho moi dong (vd. nha may) -> an mac dinh.
         distinct = {str(v) for v in vals}
-        if k in ("factoryCode", "factory_code", "Nguồn nhu cầu") and len(distinct) <= 1:
+        if k in ("factoryCode", "factory_code", "demand_source") and len(distinct) <= 1:
             col["hidden"] = True
         if ctype == "status":
             if k in _STATUS_COLUMNS:
@@ -190,16 +127,16 @@ def _table_block(rows: List[dict], block_id: str, locale: str = "vi") -> Dict[st
 
 # ---------------------------------------------------------------- gantt / timeline
 def _gantt_block(rows: List[dict]) -> Optional[Dict[str, Any]]:
-    if not rows or "Bắt đầu KH" not in rows[0] or "Kết thúc KH" not in rows[0]:
+    if not rows or "planned_start" not in rows[0] or "planned_end" not in rows[0]:
         return None
-    if not any(r.get("Bắt đầu KH") and r.get("Kết thúc KH") for r in rows):
+    if not any(r.get("planned_start") and r.get("planned_end") for r in rows):
         return None
     return {"type": "gantt", "id": "g1", "data_ref": "t1",
             "row_key": "lineCode", "row_label": "lineName",
-            "bar_label": "Lệnh SX", "bar_detail": ["Model", "Kế hoạch", "Thực tế"],
-            "start": "Bắt đầu KH", "end": "Kết thúc KH",
-            "actual_start": "Bắt đầu thực tế",
-            "progress": "Tiến độ %", "status": "Tình trạng",
+            "bar_label": "po_no", "bar_detail": ["model", "po_plan_qty", "po_actual_qty"],
+            "start": "planned_start", "end": "planned_end",
+            "actual_start": "actual_start",
+            "progress": "po_progress_percent", "status": "status",
             "status_map": _views_status_map()}
 
 
@@ -207,19 +144,19 @@ def _timeline_block(entity: str, rows: List[dict]) -> Optional[Dict[str, Any]]:
     if not rows:
         return None
     first = rows[0]
-    if entity == "inbound_delivery" and "ETA" in first:
+    if entity == "inbound_delivery" and "eta" in first:
         return {"type": "timeline", "id": "tl1", "data_ref": "t1",
-                "date": "ETA", "secondary_date": "ETA theo PO",
-                "title": "Tên vật tư", "subtitle": "Mã vật tư",
-                "detail": ["Số lượng", "Nhà cung cấp", "Số inbound"],
-                "group": "Nhà cung cấp", "status": "Tình trạng",
+                "date": "eta", "secondary_date": "po_eta",
+                "title": "material_name", "subtitle": "material_code",
+                "detail": ["delivery_qty", "supplier", "inbound_no"],
+                "group": "supplier", "status": "status",
                 "status_map": _views_status_map(), "today_marker": True}
-    if entity == "maintenance_schedule" and "Ngày kế hoạch" in first:
+    if entity == "maintenance_schedule" and "planned_date" in first:
         return {"type": "timeline", "id": "tl1", "data_ref": "t1",
-                "date": "Ngày kế hoạch", "secondary_date": "Ngày thực hiện",
-                "title": "Tên máy", "subtitle": "Mã máy",
-                "detail": ["Loại PM", "Chu kỳ", "Số PM"],
-                "group": "Mã máy", "status": "Tình trạng",
+                "date": "planned_date", "secondary_date": "done_date",
+                "title": "equipment_name", "subtitle": "equipment",
+                "detail": ["pm_type", "pm_cycle", "pm_no"],
+                "group": "equipment", "status": "status",
                 "status_map": _views_status_map(), "today_marker": True}
     return None
 
@@ -336,12 +273,12 @@ def _link_block(entity: str, factory: str) -> Optional[Dict[str, Any]]:
 
 
 def _coverage_kpi(rows: List[dict]) -> Optional[Dict[str, Any]]:
-    if not rows or "Kết luận" not in rows[0]:
+    if not rows or "conclusion" not in rows[0]:
         return None
     total = len(rows)
-    ok = sum(1 for r in rows if r.get("Kết luận") == "Đủ")
-    wait = sum(1 for r in rows if r.get("Kết luận") == "Đủ nếu hàng về đúng hẹn")
-    bad = sum(1 for r in rows if r.get("Kết luận") == "Thiếu")
+    ok = sum(1 for r in rows if r.get("conclusion") == "Đủ")
+    wait = sum(1 for r in rows if r.get("conclusion") == "Đủ nếu hàng về đúng hẹn")
+    bad = sum(1 for r in rows if r.get("conclusion") == "Thiếu")
     return {"type": "kpi", "items": [
         {"label": "Tổng mã vật tư", "value": total, "unit": "mã", "status": "neutral"},
         {"label": "Đủ", "value": ok, "unit": "mã", "status": "ok"},
@@ -393,22 +330,8 @@ def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, A
 
 # B10b-2c: truy vet = nhieu bang khac cot (nhan SP / PO / line-model / nhan VT / vat tu / NCC) trong mot danh sach dong
 # (cot section, truy_vet_service). Thu tu theo chuoi nguoc; chieu xuoi chi co mot phan cac section.
-# Nhan cot rieng cua bang truy vet (khong dua vao _LABELS_*: khoa nhu material_code / lot_no co o bang khac, doi nhan
-# chung se doi ca bang do)
-_TRACE_LABELS_VI = {
-    "po_code": "PO", "po_name": "Tên PO", "label_code": "Mã nhãn", "lot_no": "Lô", "node_state": "Trạng thái",
-    "label_date": "Ngày nhãn", "label_count": "Số nhãn VT", "issue_count": "Số lượt xuất",
-    "first_date": "Ngày đầu", "last_date": "Ngày cuối", "certainty": "Độ chắc", "dim_kind": "Loại",
-    "dim_code": "Mã", "dim_name": "Tên", "material_code": "Mã vật tư", "material_name": "Tên vật tư",
-    "supplier_code": "Mã NCC", "supplier_name": "Tên NCC", "gr_rows": "Số dòng nhập mua",
-}
-_TRACE_LABELS_EN = {
-    "po_code": "PO", "po_name": "PO name", "label_code": "Label", "lot_no": "Lot", "node_state": "State",
-    "label_date": "Label date", "label_count": "Material labels", "issue_count": "Issue events",
-    "first_date": "First date", "last_date": "Last date", "certainty": "Certainty", "dim_kind": "Type",
-    "dim_code": "Code", "dim_name": "Name", "material_code": "Material", "material_name": "Material name",
-    "supplier_code": "Supplier", "supplier_name": "Supplier name", "gr_rows": "Purchase receipt rows",
-}
+# Nhan cot rieng cua bang truy vet: columns.NHAN_THEO_BANG["truy_vet"] (khoa nhu material_code co o bang khac,
+# doi nhan chung khong doi nhan bang truy vet va nguoc lai)
 TRACE_SECTIONS = (
     ("truy_vet_nhan_sp", "Nhãn sản phẩm", "Product labels"),
     ("truy_vet_po", "Lệnh sản xuất (PO)", "Production orders (PO)"),
@@ -466,7 +389,7 @@ def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any
             continue  # buoc khong co nut: cau tra loi da noi, khong ve bang 0 dong
         b = _table_block(part, "t%d" % (len(out) + 1), locale)
         for c in b["columns"]:
-            c["label"] = (_TRACE_LABELS_VI if vi else _TRACE_LABELS_EN).get(c["key"], c["label"])
+            c["label"] = column_label(c["key"], locale, "truy_vet")
         b["title"] = t_vi if vi else t_en
         if sec == "truy_vet_nhan_vt":
             # MUSE-C5: bang nhan VT chieu XUOI (dong khong certainty / toan "thang") -> tieu de trung tinh.
@@ -619,12 +542,16 @@ def _source_block(resp: Dict[str, Any], decision: Dict[str, Any], filters: Dict[
             "coverage": coverage}
 
 
-def export_url_for(session_id: Optional[str], user_id: Optional[str]) -> Optional[str]:
+def export_url_for(session_id: Optional[str], user_id: Optional[str], lang: Optional[str] = None) -> Optional[str]:
     """URL tai bang CSV cua phien (B54a2). /export chi tra cho chu phien (cung luat /history), nen thieu
-    user_id thi link chac chan 404 -> khong dua link."""
+    user_id thi link chac chan 404 -> khong dua link. BAI 56 v5 (U1 b): `lang` (vi / en / ko) -> tham so `lang` de
+    dong tieu de CSV cung ngon ngu voi bang tren giao dien; None -> khong them (endpoint mac dinh vi)."""
     if not session_id or not isinstance(user_id, str) or not user_id.strip():
         return None
-    return "/export/last-result.csv?" + urlencode({"session_id": session_id, "user_id": user_id})
+    q = {"session_id": session_id, "user_id": user_id}
+    if lang is not None:
+        q["lang"] = _ngon(lang)
+    return "/export/last-result.csv?" + urlencode(q)
 
 
 # ---------------------------------------------------------------- B106: bat bien "y nghia nam o khoi text"
@@ -917,7 +844,7 @@ def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[
 def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
                user_id: Optional[str]) -> List[Dict[str, Any]]:
     blocks: List[Dict[str, Any]] = []
-    export_url = export_url_for(session_id, user_id)
+    export_url = export_url_for(session_id, user_id, locale)
     decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
     pr = resp.get("planner_result") if isinstance(resp.get("planner_result"), dict) else {}
     rows = [r for r in (pr.get("data") or []) if isinstance(r, dict)]

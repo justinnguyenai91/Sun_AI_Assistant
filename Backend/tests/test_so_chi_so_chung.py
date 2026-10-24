@@ -75,7 +75,7 @@ check("A H48 vuot_100_dat: dat KH / tien do PO / fulfillment",
 check("A H48 dat KH khong tran 100", not SO["plan_attainment"]["tran_100"])
 check("A tran 100: OA / OP / OQ / OEE", all(SO[k]["tran_100"] for k in ("oa", "op", "oq", "oee")))
 check("A H49 ton kho khong cham, du cot", SO["ton_kho"]["chieu"] == "khong_cham"
-      and {"Tồn kho", "Tồn trên line", "Tồn ở NCC", "Khả dụng"} <= set(SO["ton_kho"]["cot"]))
+      and {"stock_qty", "line_stock_qty", "supplier_stock_qty", "available_qty"} <= set(SO["ton_kho"]["cot"]))
 check("A H50 san luong / nang suat cao_tot chi gia dinh", all(SO[k]["chieu"] == "cao_tot" and SO[k]["cham"] == "gia_dinh"
                                                              for k in ("san_luong", "nang_suat")))
 check("A H50 cycle thap_tot chi gia dinh, so loi chi gia dinh",
@@ -103,8 +103,8 @@ check("A thu tu: 7 chi so san xuat dau so", list(SO)[:7] == ["plan_attainment", 
                                                              "oq"])
 check("A cot nao cung chi thuoc mot chi so",
       len([c for m in SO.values() for c in m["cot"]]) == len({c for m in SO.values() for c in m["cot"]}))
-check("A chieu_cot: defect_percent thap, oee_pct cao, 'Tồn kho' khong cham, cot la None",
-      (C.chieu_cot("defect_percent"), C.chieu_cot("oee_pct"), C.chieu_cot("Tồn kho"), C.chieu_cot("abc"),
+check("A chieu_cot: defect_percent thap, oee_pct cao, 'stock_qty' (Ton kho) khong cham, cot la None",
+      (C.chieu_cot("defect_percent"), C.chieu_cot("oee_pct"), C.chieu_cot("stock_qty"), C.chieu_cot("abc"),
        C.chieu_cot(None)) == ("thap_tot", "cao_tot", "khong_cham", None, None))
 # gop giu so cu (OEE nhan 3 thanh phan tu so)
 OEE_PHUT = [{"line": "A", "work_minutes": 480, "loss_minutes": 48, "operating_minutes": 432, "ideal_minutes": 400,
@@ -339,7 +339,7 @@ check("C H50 cycle <= 45: A dat, B khong dat", (tt(o, "A", "cycle"), tt(o, "B", 
 o = N.nhan_dinh(CYC, None, ky=KY_DONG, nguong={}, nguong_gia_dinh={"cycle": {"min": 45}})
 check("C cycle min (lech chieu thap_tot) -> khong cham", not o["trang_thai"])
 # H49: ton kho khong cham
-TON = [{"Mã vật tư": "A1", "Tồn kho": 10, "Tồn trên line": 3, "Khả dụng": 4}]
+TON = [{"material_code": "A1", "stock_qty": 10, "line_stock_qty": 3, "available_qty": 4}]
 o = N.nhan_dinh(TON, "inventory", ky=KY_DONG, nguong={"*": {"ton_kho": {"min": 1}}}, nguong_gia_dinh={"ton_kho": {"min": 1}})
 check("C H49 ton kho khong cham", not o["trang_thai"] and not o["tong"])
 # khi_co_nguong: phut dung chi cham khi co nguong
@@ -351,7 +351,8 @@ check("C phut dung nguong chinh thuc <= 60: A dat, B khong dat, B can giam 60 ph
       (tt(o, "A", "phut_dung"), tt(o, "B", "phut_dung")) == ([N.TT_DAT], [N.TT_KHONG_DAT])
       and "B cần giảm 60 phút" in N.van_ban(o, True), N.van_ban(o, True))
 # Tien do PO vuot 100 voi nguong (H48)
-PO = [{"Lệnh SX": "PO1", "lineCode": "CA01", "Tiến độ %": 614.5}, {"Lệnh SX": "PO2", "lineCode": "CA02", "Tiến độ %": 40}]
+PO = [{"po_no": "PO1", "lineCode": "CA01", "po_progress_percent": 614.5},
+      {"po_no": "PO2", "lineCode": "CA02", "po_progress_percent": 40}]
 o = N.nhan_dinh(PO, "production_schedule", ky=KY_DONG, nguong={}, nguong_gia_dinh={"tien_do_po": {"min": 100}})
 check("C H48 tien do PO 614,5% >= 100 dat + vuot 514,5", tt(o, "CA01", "tien_do_po") == [N.TT_DAT]
       and muc(o, "CA01", "tien_do_po")["vuot"] == 514.5 and "vượt kế hoạch 514,5%" in N.van_ban(o, True))
@@ -394,7 +395,7 @@ def bang_hm(key, typ="percent", them=None):
 for key, typ, mong in (("defect_percent", "percent", True), ("oee_pct", "percent", False),
                        ("loss_minutes", "number", True), ("line_loss_minutes", "number", True),
                        ("totalDefectQty", "number", True), ("plan_attainment_percent", "percent", False),
-                       ("abc_loss_x", "number", False), ("Tỷ lệ NG %", "percent", True)):
+                       ("abc_loss_x", "number", False), ("ng_percent", "percent", True)):
     h = RB._heatmap_block(bang_hm(key, typ))
     check("D heatmap %s lower_is_better=%s" % (key, mong), h and h["value"] == key and h["lower_is_better"] is mong, h)
 h = RB._heatmap_block(bang_hm("plan_attainment_percent", "percent", them="oee_pct"))

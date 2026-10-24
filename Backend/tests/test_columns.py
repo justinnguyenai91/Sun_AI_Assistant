@@ -55,7 +55,7 @@ for loc in ("vi", "en"):
 # 7. Nhan hien thi theo ngon ngu
 check("nhan vi", column_label("plan_attainment_percent", "vi") == "Tỷ lệ đạt %")
 check("nhan en", column_label("plan_attainment_percent", "en") == "Achievement %")
-check("nhan ko -> en", column_label("lineCode", "ko") == "Line")
+check("nhan ko -> ko (BAI56 v5: co nhan ko)", column_label("lineCode", "ko") == "라인")
 check("cot la -> giu khoa", column_label("Bắt đầu KH", "en") == "Bắt đầu KH")
 
 # 8. Block bang dung nhan theo locale

@@ -4867,7 +4867,7 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
 
 @app.get("/export/last-result.csv")
-async def export_last_result(session_id: str, user_id: str = Query(...),
+async def export_last_result(session_id: str, user_id: str = Query(...), lang: str = Query("vi"),
                              authorization: str | None = Header(None)):
     """Tai bang ket qua gan nhat cua mot phien ve dang CSV (mo duoc bang Excel).
 
@@ -4875,8 +4875,11 @@ async def export_last_result(session_id: str, user_id: str = Query(...),
     roi tao file tai ve — khong dung the <a href> tron vi khong gui duoc header.
     B54s: bang co the lay bang quyen MES rieng (mesToken) cua nguoi hoi, nen chi chu
     phien tai duoc — cung luat voi /history (history.owned_conversation).
+    BAI 56 v5 (U1 b): dong tieu de = nhan cot theo `lang` (vi / en / ko, khac -> en; mac dinh vi) — bang luu theo
+    khoa ky thuat, nhan o columns.NHAN.
     """
     import csv as _csv
+    from app import columns as _columns
     import io as _io
     from fastapi.responses import Response as _Resp
     from app.history import owned_conversation
@@ -4902,7 +4905,7 @@ async def export_last_result(session_id: str, user_id: str = Query(...),
                     keys.append(k)
     buf = _io.StringIO()
     w = _csv.writer(buf)
-    w.writerow(keys)
+    w.writerow([_columns.nhan(k, lang) for k in keys])
     def _cell(v):
         if v is None:
             return ""

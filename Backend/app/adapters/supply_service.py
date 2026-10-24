@@ -454,25 +454,25 @@ class SupplyService:
             else:
                 verdict = "Thiếu"
             rows.append({
-                "Mã vật tư": mat,
-                "Tên vật tư": names.get(mat, ""),
-                "Loại": kinds.get(mat, ""),
-                "Cần dùng": required,
-                "Tồn kho": s_wh,
-                "Tồn trên line": s_line,
-                "Khả dụng": available,
-                "Đang trên đường": on_the_way,
-                "Chờ nhập kho": waiting_gr,
-                "Sắp về": incoming,
-                "ETA": _tr.get("eta") or "",
-                "Thiếu": shortage,
-                "Thiếu sau khi hàng về": after,
-                "Về sau kỳ": after_period,
-                "Kết luận": verdict,
-                "Tồn ở NCC": s_sup,
+                "material_code": mat,
+                "material_name": names.get(mat, ""),
+                "material_type": kinds.get(mat, ""),
+                "required_qty": required,
+                "stock_qty": s_wh,
+                "line_stock_qty": s_line,
+                "available_qty": available,
+                "in_transit_qty": on_the_way,
+                "pending_receipt_qty": waiting_gr,
+                "incoming_qty": incoming,
+                "eta": _tr.get("eta") or "",
+                "shortage_qty": shortage,
+                "shortage_after_inbound_qty": after,
+                "after_period_qty": after_period,
+                "conclusion": verdict,
+                "supplier_stock_qty": s_sup,
             })
         # Thieu nhieu nhat len dau: do la thu nguoi dung phai xu ly truoc.
-        rows.sort(key=lambda r: (-(r["Thiếu sau khi hàng về"] or 0), -(r["Thiếu"] or 0), -(r["Cần dùng"] or 0)))
+        rows.sort(key=lambda r: (-(r["shortage_after_inbound_qty"] or 0), -(r["shortage_qty"] or 0), -(r["required_qty"] or 0)))
         if missing:
             logger.warning("[SUPPLY] khong co BOM cho thanh pham: %s", ", ".join(missing))
         return rows
@@ -494,20 +494,20 @@ class SupplyService:
             w, l, s = round(wh.get(m, 0.0), 2), round(line.get(m, 0.0), 2), round(sup.get(m, 0.0), 2)
             if not self._stock_keep(only_line, only_sup, l, s):
                 continue
-            row = {"Mã vật tư": m, "Tên vật tư": names.get(m, "")}
+            row = {"material_code": m, "material_name": names.get(m, "")}
             # Hoi ca "line va NCC" (hai co cung bat): giu ca hai cot — truoc day moi cot so luong bi bo
             if not only_sup:
-                row["Tồn kho"] = w
+                row["stock_qty"] = w
             if only_line or not only_sup:
-                row["Tồn trên line"] = l
+                row["line_stock_qty"] = l
             if only_sup or not only_line:
-                row["Tồn ở NCC"] = s
+                row["supplier_stock_qty"] = s
             if not (only_line or only_sup):
                 # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
-                row["Tồn tại nhà máy"] = round(w + l, 2)
+                row["factory_stock_qty"] = round(w + l, 2)
             row["factoryCode"] = factory
             rows.append(row)
-        keys = ("Tồn tại nhà máy",) if not (only_line or only_sup) else self._stock_sort_keys(only_line, only_sup)
+        keys = ("factory_stock_qty",) if not (only_line or only_sup) else self._stock_sort_keys(only_line, only_sup)
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys))
         logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
         return rows
@@ -535,15 +535,15 @@ class SupplyService:
     @staticmethod
     def _stock_sort_keys(only_line: bool, only_sup: bool) -> Tuple[str, ...]:
         if only_line and only_sup:
-            return ("Tồn trên line", "Tồn ở NCC")
-        return ("Tồn trên line",) if only_line else ("Tồn ở NCC",)
+            return ("line_stock_qty", "supplier_stock_qty")
+        return ("line_stock_qty",) if only_line else ("supplier_stock_qty",)
 
     def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str) -> List[Dict[str, Any]]:
         """Ton chot ky tu kho: mot dong = vat tu x don vi, moi scope mot cot.
 
-        KHONG co cot "Tồn tại nhà máy": do la cong kho + line (khac scope), luat kho cam (kho-du-lieu-MES.md).
+        KHONG co cot "factory_stock_qty" (Ton tai nha may): do la cong kho + line (khac scope), luat kho cam (kho-du-lieu-MES.md).
         Vat tu ghi hai don vi -> hai dong, khong cong kg voi cai."""
-        col = {"warehouse": "Tồn kho", "line": "Tồn trên line", "supplier": "Tồn ở NCC"}
+        col = {"warehouse": "stock_qty", "line": "line_stock_qty", "supplier": "supplier_stock_qty"}
         only_line, only_sup = self._stock_only(raw)
         grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for r in dw_rows:
@@ -553,28 +553,28 @@ class SupplyService:
             key = (r["material_code"], r["unit"])
             row = grouped.get(key)
             if row is None:
-                row = grouped[key] = {"Mã vật tư": key[0], "Tên vật tư": r["material_name"], "Đơn vị": key[1],
-                                      "Tồn kho": 0.0, "Tồn trên line": 0.0, "Tồn ở NCC": 0.0}
-            if not row["Tên vật tư"] and r["material_name"]:
-                row["Tên vật tư"] = r["material_name"]
+                row = grouped[key] = {"material_code": key[0], "material_name": r["material_name"], "unit": key[1],
+                                      "stock_qty": 0.0, "line_stock_qty": 0.0, "supplier_stock_qty": 0.0}
+            if not row["material_name"] and r["material_name"]:
+                row["material_name"] = r["material_name"]
             # (vat tu, scope, don vi) la khoa cua cau SQL -> moi o chi nhan mot dong; cong phong khi kho tra trung
             row[c] = round(row[c] + r["closing_qty"], 2)
         rows = []
         for row in grouped.values():
-            if not self._stock_keep(only_line, only_sup, row["Tồn trên line"], row["Tồn ở NCC"]):
+            if not self._stock_keep(only_line, only_sup, row["line_stock_qty"], row["supplier_stock_qty"]):
                 continue
             # Cung luat cot voi _view_stock: hai co cung bat -> giu ca line lan NCC
             if only_sup:
-                row.pop("Tồn kho")
+                row.pop("stock_qty")
                 if not only_line:
-                    row.pop("Tồn trên line")
+                    row.pop("line_stock_qty")
             if only_line and not only_sup:
-                row.pop("Tồn ở NCC")
+                row.pop("supplier_stock_qty")
             row["factoryCode"] = factory
             rows.append(row)
         keys = (self._stock_sort_keys(only_line, only_sup) if (only_line or only_sup)
-                else ("Tồn kho", "Tồn trên line"))
-        rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["Mã vật tư"], r["Đơn vị"]))
+                else ("stock_qty", "line_stock_qty"))
+        rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["material_code"], r["unit"]))
         return rows
 
     @staticmethod
@@ -686,14 +686,14 @@ class SupplyService:
 
     @staticmethod
     def _inout_cols() -> List[Tuple[str, str, str]]:
-        """(cot API, cot kho, nhan hien thi) theo thu tu bang. Cot API/kho lay tu check_api.STOCK_PERIOD_COLS — cung
-        danh sach K21 da doi chieu kho = API — de hai duong khong lech ten cot. currentQty khong hien (tru ky mo)."""
+        """(cot API, cot kho, khoa cot cua bang) theo thu tu bang. Cot API/kho lay tu check_api.STOCK_PERIOD_COLS —
+        cung danh sach K21 da doi chieu kho = API — de hai duong khong lech ten cot. currentQty khong hien (tru ky mo).
+        BAI 56 v5: khoa cot cua bang = chinh khoa API (nhan vi/en/ko o columns.NHAN), khong phai chu tieng Viet."""
         from app.dw.check_api import STOCK_PERIOD_COLS
 
-        labels = {"monthStartQty": "Tồn đầu kỳ", "grToWH": "Nhập kho", "exceptGR": "Nhập khác",
-                  "adjustIncrease": "Điều chỉnh tăng", "giToLine": "Xuất cho line", "exceptGI": "Xuất khác",
-                  "adjustDecrease": "Điều chỉnh giảm", "closingQty": "Tồn cuối kỳ", "gap": "Chênh lệch"}
-        return [(a, k, labels[a]) for a, k in STOCK_PERIOD_COLS.items() if a in labels]
+        hien = ("monthStartQty", "grToWH", "exceptGR", "adjustIncrease", "giToLine", "exceptGI", "adjustDecrease",
+                "closingQty", "gap")
+        return [(a, k, a) for a, k in STOCK_PERIOD_COLS.items() if a in hien]
 
     def _inout_table(self, recs: List[Tuple[str, str, Dict[str, float]]], factory: str,
                      current_as_closing: bool = False) -> Tuple[List[Dict[str, Any]], bool]:
@@ -703,20 +703,20 @@ class SupplyService:
         cols = self._inout_cols()
         rows: List[Dict[str, Any]] = []
         for code, name, v in recs:
-            row: Dict[str, Any] = {"Mã vật tư": code, "Tên vật tư": name}
-            for api, _kho, label in cols:
+            row: Dict[str, Any] = {"material_code": code, "material_name": name}
+            for api, _kho, khoa in cols:
                 src = "currentQty" if (api == "closingQty" and current_as_closing) else api
                 # So am (vd RETURN am, chu SP 02/10) giu nguyen so MES, khong cat ve 0.
                 # "+ 0.0": round(-0.0004, 3) = -0.0, bang se hien "-0.0" — cong 0.0 bien -0.0 thanh 0.0
                 x = v.get(src, 0.0)
-                row[label] = None if x is None else round(x, 3) + 0.0  # B71b: o rac -> trong
+                row[khoa] = None if x is None else round(x, 3) + 0.0  # B71b: o rac -> trong
             rows.append(row)
-        show_gap = not current_as_closing and any(r["Chênh lệch"] is not None and abs(r["Chênh lệch"]) > 1e-9 for r in rows)
+        show_gap = not current_as_closing and any(r["gap"] is not None and abs(r["gap"]) > 1e-9 for r in rows)
         for r in rows:
             if not show_gap:
-                r.pop("Chênh lệch", None)
+                r.pop("gap", None)
             r["factoryCode"] = factory
-        rows.sort(key=lambda r: (-(r["Tồn cuối kỳ"] or 0), r["Mã vật tư"]))
+        rows.sort(key=lambda r: (-(r["closingQty"] or 0), r["material_code"]))
         return rows, show_gap
 
     def _view_inout_dw(self, dw_rows: List[Dict[str, Any]],
@@ -828,12 +828,12 @@ class SupplyService:
             s_line = round(line.get(fg, 0.0), 2)
             avail = round(s_wh + s_line, 2)
             rows.append({
-                "Mã thành phẩm": fg,
-                "Tên thành phẩm": names.get(fg, ""),
-                "Nhu cầu": round(qty, 2),
-                "Tồn kho": s_wh,
-                "Tồn trên line": s_line,
-                "Còn phải làm": round(max(0.0, qty - avail), 2),
+                "product_code": fg,
+                "product_name": names.get(fg, ""),
+                "demand_qty": round(qty, 2),
+                "stock_qty": s_wh,
+                "line_stock_qty": s_line,
+                "remaining_qty": round(max(0.0, qty - avail), 2),
             })
         return rows
 
@@ -968,7 +968,7 @@ class SupplyService:
                     factory, month, len(fg_demand), source, len(rows))
         for r in rows:
             # Nguoi dung phai thay nhu cau lay tu dau moi tin duoc ket luan du/thieu.
-            r["Nguồn nhu cầu"] = source
+            r["demand_source"] = source
             r.setdefault("factoryCode", factory)
         return rows
 

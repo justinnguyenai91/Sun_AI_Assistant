@@ -66,7 +66,7 @@ chi_so:
     mau_vi: Σthực tế
     tu_en: Σdefects
     mau_en: Σactual
-    cot: [defect_percent, Defect %, Tỷ lệ lỗi %]
+    cot: [defect_percent, Defect %]
     ten_goi: [defect_percent, defect_rate, ty_le_loi]
     heatmap_uu_tien: true
   yield:
@@ -149,7 +149,7 @@ chi_so:
     chieu: cao_tot
     cham: khi_co_nguong
     vuot_100_dat: true
-    cot: [Tiến độ %]
+    cot: [po_progress_percent]
   fulfillment:
     ten_vi: Tỷ lệ đáp ứng
     ten_en: Fulfillment
@@ -164,7 +164,7 @@ chi_so:
     don_vi: "%"
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [Tỷ lệ NG %]
+    cot: [ng_percent]
   pass_rate:
     ten_vi: Tỷ lệ đạt IQC
     ten_en: IQC pass rate
@@ -196,14 +196,14 @@ chi_so:
     chieu: thap_tot
     cham: khi_co_nguong
     # khoa MES camelCase + cot tieng Viet: truoc B65-3b regex defect|loss|loi|dung bat duoc, giu chieu thap_tot
-    cot: [loss_minutes, line_loss_minutes, lossMinutes, loss_productive_minutes, Phút dừng, Thời gian dừng (phút)]
+    cot: [loss_minutes, line_loss_minutes, lossMinutes, loss_productive_minutes]
   so_lan_dung:
     ten_vi: Số lần dừng
     ten_en: Stops
     don_vi: lần
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [loss_count, lossCount, Số lần dừng]
+    cot: [loss_count, lossCount]
   gio_dung:
     ten_vi: Giờ dừng
     ten_en: Downtime hours
@@ -231,14 +231,14 @@ chi_so:
     don_vi: ngày
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [Chậm so với PO (ngày)]
+    cot: [delay_vs_po_days]
   thieu_vat_tu:
     ten_vi: Số lượng thiếu
     ten_en: Shortage
     don_vi: pcs
     chieu: thap_tot
     cham: khi_co_nguong
-    cot: [Thiếu, Thiếu sau khi hàng về]
+    cot: [shortage_qty, shortage_after_inbound_qty]
   # H50: số tuyệt đối chỉ chấm khi người dùng đặt ngưỡng giả định
   san_luong:
     ten_vi: Sản lượng
@@ -289,7 +289,7 @@ chi_so:
     ten_en: Stock
     don_vi: pcs
     chieu: khong_cham
-    cot: [Tồn kho, Tồn trên line, Tồn ở NCC, Khả dụng, Tồn tại nhà máy, Tồn đầu kỳ, Tồn cuối kỳ]
+    cot: [stock_qty, line_stock_qty, supplier_stock_qty, available_qty, factory_stock_qty, monthStartQty, closingQty]
   phut_thanh_phan:
     ten_vi: Phút lịch / vận hành / chuẩn
     ten_en: Calendar / operating / standard minutes
