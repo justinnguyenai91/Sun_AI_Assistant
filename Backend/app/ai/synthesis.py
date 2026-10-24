@@ -689,8 +689,7 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                     continue
                 _v_lot = _num(_r.get("SL lô"))
                 _v_ng = _num(_r.get("NG"))
-                if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)
-                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):
+                if (_v_lot is None or _v_ng is None or _v_lot < 0 or _v_ng < 0):
                     _n_skip += 1
                     continue
                 _n_ok += 1

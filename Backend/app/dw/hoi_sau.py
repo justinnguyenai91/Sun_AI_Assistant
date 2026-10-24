@@ -15,14 +15,13 @@ moi dong la tuple / list cot theo thu tu SELECT; gia tri la so / chuoi / date / 
 -A). Moi so in ra deu tu SQL, LLM chi dien giai.
 """
 import datetime
-import math
 import time
 import unicodedata
-from decimal import Decimal, InvalidOperation
 
 from app.dw import build_core as bc
 from app.dw import build_sun_core as bsc
 from app.dw import load_raw as lr
+from app.planner import chi_so  # MUSE-C31: mot luat doc so chung
 
 V = bc.SUN_CORE_VIEW  # schema view gop hai nha may trong sun_core
 
@@ -121,21 +120,11 @@ def nen_tu(date_from):
 
 # ----------------------------------------------------------------------------- doc gia tri
 def _so(v):
-    """So tu SQL -> float hoac None. NULL / '' / NaN / vo cung = None (khong de NaN lot vao phep chia / sap xep)."""
-    if v is None or isinstance(v, bool):
-        return None
-    if isinstance(v, str):
-        if v.strip() == "":
-            return None
-        try:
-            v = Decimal(v.strip())
-        except InvalidOperation:
-            return None
-    try:
-        f = float(v)
-    except (TypeError, ValueError, InvalidOperation):
-        return None
-    return f if math.isfinite(f) else None
+    """So tu SQL -> float hoac None. NULL / '' / NaN / vo cung = None (khong de NaN lot vao phep chia / sap xep).
+    MUSE-C31: doc qua chi_so.so (mot nguon); khong tu Decimal/float(v) nua.
+    Luu y hanh vi doi: "1,234" cu = None, moi = 1234.0 theo luat chung.
+    """
+    return chi_so.so(v)
 
 
 def _bool(v):

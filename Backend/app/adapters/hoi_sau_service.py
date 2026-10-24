@@ -15,7 +15,6 @@ Ky hoi so voi ngay ban sao kho (H7=a, chu SP 05/10):
 Khac B09d1 (chi thang da dong): hoi sau cho phep thang mo vi khong co API nao tra loi duoc cau nay.
 """
 import logging
-import math
 import re
 import unicodedata
 from datetime import date, timedelta
@@ -23,6 +22,7 @@ from typing import Any, Dict, List, Optional
 
 from . import data_notes
 from .errors import MesAuthError, la_loi_token
+from app.planner import chi_so  # MUSE-C31: mot luat doc so chung
 
 logger = logging.getLogger(__name__)
 
@@ -62,14 +62,10 @@ SECTION_LOI_SP, SECTION_LINH_KIEN, SECTION_DUNG, SECTION_LICH = (
 
 
 def _f(v: Any) -> Optional[float]:
-    """So huu han hoac None: NaN / vo cung khong duoc hien (JSON khong chua NaN, sap xep / doc sai)."""
-    if v is None or isinstance(v, bool):
-        return None
-    try:
-        x = float(v)
-    except (TypeError, ValueError):
-        return None
-    return x if math.isfinite(x) else None
+    """So huu han hoac None: NaN / vo cung khong duoc hien (JSON khong chua NaN, sap xep / doc sai).
+    MUSE-C31: doc qua chi_so.so (mot nguon); khong tu float(v) nua.
+    """
+    return chi_so.so(v)
 
 
 def _dd(d: Any) -> str:

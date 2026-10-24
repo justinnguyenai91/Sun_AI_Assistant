@@ -195,9 +195,8 @@ try:
     DOT = {
         "a: tra lai 'or 0' cho NG": ("_v_ng = _num(_r.get(\"NG\"))",
                                      "_v_ng = _num(_r.get(\"NG\")) or 0"),
-        "b: bo kiem isfinite": ("if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)\n"
-                                "                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):",
-                                "if (_v_lot is None or _v_ng is None or _v_lot < 0 or _v_ng < 0):"),
+        "b: _num tra lai float(v) cho so": ("    return chi_so.so(v)",
+                                            "    return float(v) if isinstance(v, (int, float)) else chi_so.so(v)"),
         "c: bo ghi chu dong bo": ("if _n_skip > 0 else \"\"\n            _skip_en",
                                   "if False else \"\"\n            _skip_en"),
         "d: them ghi chu khi k = 0": ("_skip_vi = f\" (bỏ {_n_skip} dòng thiếu/không đọc được SL lô hoặc NG)\" if _n_skip > 0",
