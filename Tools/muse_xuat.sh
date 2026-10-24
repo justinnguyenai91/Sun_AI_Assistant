@@ -49,6 +49,8 @@ find "$SRC" \( -name '.env' -o -name '.env.*' ! -name '.env.example' -o -name 'g
 ## Quy ước chung (mọi việc Muse)
 - Thư mục này là một git repo, commit gốc = sun/job $GOC (đã loại test, dữ liệu, khoá). Không có mạng nội bộ, DB, Docker — đừng thử nối.
 - Chỉ sửa đúng các file trong mục "File được sửa". Không thêm thư viện. Không đưa khoá, mật khẩu, email người thật, số liệu sản xuất thật vào file nào.
+- Git: commit trên nhánh hiện tại (master của gói; luật nhánh \`sun/<mã>\` trong CLAUDE.md KHÔNG áp dụng cho gói này — Sun tự tạo nhánh khi nhận). Danh tính git đã đặt sẵn trong gói: không đổi user.name/user.email. Hash commit ghi trong XONG.txt phải lấy từ \`git rev-parse HEAD\`, không chép tay.
+- Gói KHÔNG có Backend/tests của dự án, nên không chạy được bộ test sẵn có: ghi rõ điều đó trong XONG.txt, kèm danh sách nơi gọi các hàm đã sửa (file:dòng) để Sun chạy bộ liên quan khi nhận.
 - Trả bài: commit trên nhánh hiện tại, rồi \`rm -f /srv/muse/outbox/$MA/*.patch; git format-patch \$(git rev-list --max-parents=0 HEAD)..HEAD -o /srv/muse/outbox/$MA/\` (luôn xuất TOÀN BỘ commit từ gốc), rồi ghi /srv/muse/outbox/$MA/XONG.txt bằng tiếng Việt: đã làm gì, lệnh test đã chạy + kết quả, điều chưa chắc.
 - Không làm được: ghi /srv/muse/outbox/$MA/KHONG-XONG.txt nêu lý do.
 - **Vòng sau:** nếu thư mục có file PHAN-HOI-v*.md, đọc file số lớn nhất TRƯỚC, sửa đúng các lỗi trong đó (commit thêm, không viết lại lịch sử), rồi trả bài như trên.
@@ -59,6 +61,9 @@ echo "$GOC" > "$SRC/.goc_sun_job"
 git -C "$SRC" init -q
 git -C "$SRC" -c user.name=sun-xuat -c user.email=sun-xuat@local add -A
 git -C "$SRC" -c user.name=sun-xuat -c user.email=sun-xuat@local commit -q -m "Gốc $MA từ sun/job $GOC"
+# Danh tính commit của luồng đặt sẵn trong gói: không đặt thì agent tự chọn (C30N 24/10 chép sun-xuat từ commit gốc).
+git -C "$SRC" config user.name "Muse $LUONG"
+git -C "$SRC" config user.email "${LUONG,,}@muse.local"
 if ! python3 "$JOB/Tools/kiem_bi_mat.py" HEAD --repo "$SRC"; then
   echo "DUNG: ban xuat co bi mat — khong dua vao inbox (goi o $SRC)" >&2; exit 1
 fi
