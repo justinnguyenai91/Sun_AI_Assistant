@@ -82,3 +82,45 @@ def loi_khoi_text_b106(raw, can_co=True):
     if can_co and any(isinstance(b, dict) and b.get("type") == "notice" for b in bl) and cap < 1:
         loi.append("notice khong co khoi text (text_ref)")
     return loi
+
+
+# ---------------------------------------------------------------- BAI 56 v5: nhan cot / nhan link theo ngon ngu
+# Ban truoc v5: cot khong co trong bang nhan cu hien khoa tho ('fulfillment_pct'), ko dung nhan en, link ban en/ko chu
+# Viet. Nay nhan tu columns.NHAN + khung_tra_loi. Bo so voi ban truoc v5 chi bo DUNG truong `label` cua cot (`columns`)
+# va cua link (`items`); khoa, kieu, hang, so van phai y het. Nhan kiem rieng bang loi_nhan_v5.
+def bo_nhan_v5(d):
+    """Bo `label` cua columns[*] / items[*] trong moi khoi (sua tai cho, tra lai d)."""
+    for b in (d.get("blocks") or []) if isinstance(d, dict) else []:
+        for x in ((b.get("columns") or []) + (b.get("items") or [])) if isinstance(b, dict) else []:
+            if isinstance(x, dict):
+                x.pop("label", None)
+    return d
+
+
+def loi_nhan_v5(raw, loc):
+    """Loi nhan trong body `raw`: cot co khoa trong columns.NHAN phai co nhan = columns.nhan(khoa, loc); link ban en/ko
+    khong chu Viet."""
+    import json
+    import os
+    import re
+    import sys
+    be = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if be not in sys.path:
+        sys.path.insert(0, be)
+    from app import columns
+    try:
+        d = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        return ["body khong phai JSON"]
+    dau_vi = re.compile("[ăâđêôơưàáạảãầấậẩẫằắặẳẵèéẹẻẽềếệểễìíịỉĩòóọỏõồốộổỗờớợởỡùúụủũừứựửữỳýỵỷỹ]", re.I)
+    loi = []
+    for b in (d.get("blocks") or []) if isinstance(d, dict) else []:
+        if not isinstance(b, dict):
+            continue
+        for c in b.get("columns") or []:
+            if isinstance(c, dict) and c.get("key") in columns.NHAN and c.get("label") != columns.nhan(c["key"], loc):
+                loi.append((c.get("key"), c.get("label")))
+        for it in b.get("items") or []:
+            if loc != "vi" and isinstance(it, dict) and dau_vi.search(str(it.get("label") or "")):
+                loi.append(("link", it.get("label")))
+    return loi
