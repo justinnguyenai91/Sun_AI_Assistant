@@ -52,7 +52,115 @@ JOBS = [
     ("tồn kho tháng 9/2026", "vi", "TMS", True),
     ("inventory by line September 2026", "en", "DJVN", True),
     ("cân đối vật tư tháng 9/2026", "vi", "TMS", True),
+    # v5d: duong cong cu doc kho / tra loi rieng tren /analyze (moi duong co ham doc khai bao rieng). opts: "ts" = bat bo
+    # chon cong cu theo luat; "cong_cu" = bo dinh tuyen LLM gia chon cong cu do; "gia" = danh muc kho gia.
+    ("vì sao lỗi line FC01 tháng 9/2026 tăng?", "vi", "TMS", True, {"ts": True}),                       # hoi_sau
+    ("truy vết nhãn SP1", "vi", "TMS", True, {"ts": True}),                                             # truy_vet
+    ("máy airleak test 1 từ lúc 19h04 đến 20h04 hôm qua có bao nhiêu số serial lên hệ thống", "vi", "TMS", True,
+     {"ts": True, "gia": ["danh_muc"]}),                                                                # dem_serial
+    ("Tháng 8/2026 mỗi ca quét bao nhiêu lượt?", "vi", "TMS", True,
+     {"cong_cu": "tra_kho", "env": {"TRA_KHO_CHAT": "1"}}),                                             # tra_kho
+    ("lịch sản xuất tuần này", "vi", "TMS", False),                                                     # views
+    ("production schedule this week", "en", "DJVN", False),                                             # views
+    ("tổng sản lượng G5095-A00-002 tháng 9/2026", "vi", "TMS", True, {"gia": ["danh_muc"]}),           # quyen nha may
+    ("output of G5592-RA0-CW in September 2026", "en", "DJVN", True, {"gia": ["danh_muc"]}),          # quyen nha may
 ]
+
+# Phan loai ham doc khai bao cua auth_plan (ham co ten _NGUOI_HOI trong ma; worker kiem tap tu dong == tap nay - ham doc
+# moi chua phan loai -> DO): "tiem" = tra loi "ai hoi" cho luot MES (tiem loi o day); "khai" = khai / ha / chu dong
+# dich vu; "chon_cau" = ham chung chon cau tra loi.
+PHAN_LOAI = {"token_nguoi_hoi": "tiem", "gan_nguoi_hoi": "khai", "ha_nguoi_hoi": "khai", "dich_vu": "khai",
+             "nguoi_hoi_gui_token": "chon_cau"}
+# Mien phu (vi tri doc khai bao trong app/ khong can quet dong cham toi): MOI dong phai co ly do VA khong nam tren
+# /analyze. Hien rong: moi vi tri doc deu phai duoc /analyze cham toi va tiem.
+MIEN_PHU = {}
+
+
+def _ten_doc_tu_auth_plan(cay):
+    """{ten ham auth_plan: loai} cho moi ham DOC (tiem / chon_cau) va moi ham auth_plan goi toi chung (bao dong, AST):
+    ten lay tu chinh auth_plan, khong viet tay - them ham boc moi trong auth_plan la tu vao tap."""
+    import ast
+    t = ast.parse(open(os.path.join(cay, "app", "adapters", "auth_plan.py"), encoding="utf-8").read())
+    defs = {n.name: n for n in t.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
+    def ten(n):
+        return ({x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
+                | {x.attr for x in ast.walk(n) if isinstance(x, ast.Attribute)})
+    out = {}
+    for loai in ("tiem", "chon_cau"):
+        r = {k for k, v in PHAN_LOAI.items() if v == loai}
+        while True:
+            moi = {k for k, d in defs.items() if k not in r and ten(d) & r}
+            if not moi:
+                break
+            r |= moi
+        for k in r:
+            out.setdefault(k, loai)
+    return out
+
+
+def diem_doc_tinh(cay):
+    """Moi vi tri trong app/ (tru auth_plan) NHAC ten ham doc khai bao (Name / Attribute / alias import / hang chuoi
+    dung bang ten - getattr(m, 'x')) -> {vi_tri: (loai, [dong])}; vi tri = "file:ham trong cung" dung dinh dang khung
+    goi ma moc ghi (lambda -> <lambda>, genexpr -> <genexpr>, than lop -> ten lop, cap module -> <module>).
+    Kem danh sach nhac _NGUOI_HOI ngoai auth_plan (doc tho ContextVar, khong duoc phep o dau)."""
+    import ast
+    ten_doc = _ten_doc_tu_auth_plan(cay)
+    out, tho = {}, []
+    for dp, _, fs in os.walk(os.path.join(cay, "app")):
+        for f in sorted(fs):
+            if not f.endswith(".py"):
+                continue
+            path = os.path.join(dp, f)
+            rel = os.path.relpath(path, cay).replace(os.sep, "/")
+            if rel == "app/adapters/auth_plan.py":
+                continue
+            t = ast.parse(open(path, encoding="utf-8").read())
+            nhap = {}  # ten cuc bo -> ham doc auth_plan (from ...auth_plan import x [as y], o bat ky dau trong file)
+            doi_so = set()
+            for n in ast.walk(t):
+                if isinstance(n, ast.ImportFrom) and str(n.module or "").rsplit(".", 1)[-1] == "auth_plan":
+                    for al in n.names:
+                        if al.name in ten_doc:
+                            nhap[al.asname or al.name] = al.name
+                if isinstance(n, ast.Call):
+                    doi_so |= {id(x) for x in list(n.args) + [k.value for k in n.keywords]
+                               if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+
+            def tham(n, ham):
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    for x in n.decorator_list:  # decorator / mac dinh chay trong khung ngoai
+                        tham(x, ham)
+                    if not isinstance(n, ast.ClassDef):
+                        for x in n.args.defaults + [d for d in n.args.kw_defaults if d is not None]:
+                            tham(x, ham)
+                    for x in n.body:
+                        tham(x, n.name)
+                    return
+                if isinstance(n, ast.Lambda):
+                    for x in n.args.defaults:
+                        tham(x, ham)
+                    tham(n.body, "<lambda>")
+                    return
+                if isinstance(n, ast.GeneratorExp):
+                    tham(n.generators[0].iter, ham)  # iter dau tien tinh o khung ngoai
+                    for x in [n.elt] + [g for g in n.generators]:
+                        tham(x, "<genexpr>")
+                    return
+                # Name chi tinh khi ten do duoc import tu auth_plan (tranh trung bien / tham so `authorization` cua
+                # FastAPI); Attribute (x.token_nguoi_hoi) luon tinh; hang chuoi chi khi lam doi so loi goi (getattr)
+                ten = (nhap.get(n.id) if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else
+                       n.value if id(n) in doi_so else None)
+                if ten in ten_doc:
+                    out.setdefault("%s:%s" % (rel, ham), [ten_doc[ten], []])[1].append(n.lineno)
+                elif ten == "_NGUOI_HOI" or (isinstance(n, ast.alias) and "_NGUOI_HOI" in (n.name, n.asname)) or (
+                        isinstance(n, ast.Name) and n.id == "_NGUOI_HOI"):
+                    tho.append("%s:%d" % (rel, n.lineno))
+                for x in ast.iter_child_nodes(n):
+                    tham(x, ham)
+            tham(t, "<module>")
+    return {k: (v[0], v[1]) for k, v in out.items()}, tho
+
 
 fails = 0
 total = 0
@@ -111,10 +219,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
 
     from fastapi.testclient import TestClient
 
-    from app import app as appmod
-    from app import history
-    from app.adapters import auth_plan, mes_gateway, mes_token, oee_service, supply_service
-    from app.ai import groq_keys, llm_router, synthesis
+    # v5d: moc cai TRUOC khi nap app/: ma nao chep token_nguoi_hoi / _NGUOI_HOI luc import (bien module, FunctionType
+    # tu __code__) cung chep ban da boc -> khong co duong doc khai bao nao di vong moc.
+    from app.adapters import auth_plan, mes_token
 
     CK, TRON, HONG = auth_plan.ChuaKhaiNguoiHoi, auth_plan.TronNguoiHoi, mes_token.TokenHong
     BA, BS = "Bearer " + A, "Bearer " + SVC
@@ -123,56 +230,12 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         print("KQ\t" + json.dumps({"ten": ten, "ok": bool(ok), "info": None if info is None else str(info)[:300]},
                                   ensure_ascii=False), flush=True)
 
-    # --- khong Groq / DB / lich su that (chi do duong khai bao -> MES -> phan hoi)
-    class _Ctx:
-        async def get_or_create_conversation(self, **kw):
-            return None
-
-        async def save_message(self, **kw):
-            return None
-
-        async def get_context(self, session_id):
-            return {}
-
-        async def update_context(self, *a, **kw):
-            return None
-
-        async def merge_context_with_request(self, session_id, request):
-            return request
-
-        async def extract_and_save_context(self, *a, **kw):
-            return None
-
-    async def _cam(payload, timeout):
-        raise RuntimeError("b54qd: khong Groq")
-
-    async def _intent(query):
-        return {"intent": "statistic", "source": "b54qd"}
-
-    async def _none(**kw):
-        return None
-
-    async def _pt(**kw):
-        return "nhan xet gia"
-
-    async def _rd_none(*a, **k):
-        return None
-
-    groq_keys.has_keys = lambda: True
-    groq_keys.chat_async = _cam
-    appmod.intent_parser.parse = _intent
-    synthesis.generate_analysis = _pt
-    appmod.context_manager = _Ctx()
-    history.record_exchange = _none
-    llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
-    supply_service.SupplyService._read_dw = staticmethod(_rd_none)  # kho bat: khong cham kho / DB that
-
     # ------------------------------------------------------------------ moc tai diem doc
     S = {}
     TL = threading.local()
 
     def _moi(k=0, exc=None):
-        S.update(n=0, k=k, exc=exc, da_nem=False, vt=[], vt_nem=None, ngoai=[], doc={})
+        S.update(n=0, k=k, exc=exc, da_nem=False, vt=[], vt_nem=None, ngoai=[], doc={}, vt_cc=[])
 
     _moi()
 
@@ -227,8 +290,6 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
 
     # Tap ham doc khai bao: TU DONG (moi ham cua auth_plan co ten _NGUOI_HOI trong ma). Phan loai: "tiem" = tra loi "ai
     # hoi" cho luot MES (tiem loi o day); "khai" = khai / ha / chu dong dich vu; "chon_cau" = ham chung chon cau tra loi.
-    PHAN_LOAI = {"token_nguoi_hoi": "tiem", "gan_nguoi_hoi": "khai", "ha_nguoi_hoi": "khai", "dich_vu": "khai",
-                 "nguoi_hoi_gui_token": "chon_cau"}
     DOC = {}
     for ten, obj in list(vars(auth_plan).items()):
         f = getattr(obj, "__wrapped__", obj)
@@ -281,6 +342,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         than.__kwdefaults__ = f.__kwdefaults__
         if PHAN_LOAI.get(ten) == "tiem":
             goi = _moc_tiem(than)
+        elif PHAN_LOAI.get(ten) == "chon_cau":  # doc khai bao de chon cau: ghi vi tri (do phu), khong tiem
+            goi = (lambda _t, _n: (lambda *a, **k: (S["vt_cc"].append(_vi_tri()), _trong(_n, _t, *a, **k))[1]))(
+                than, ten)
         elif inspect.isgeneratorfunction(f):
             goi = (lambda _t, _n: (lambda *a, **k: _boc_gen(_n, _t(*a, **k))))(than, ten)
         else:
@@ -289,6 +353,91 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         f.__defaults__ = None
         f.__kwdefaults__ = {"_b54qd": goi}
     auth_plan._NGUOI_HOI = _CVDem(auth_plan._NGUOI_HOI)
+
+    from app import app as appmod
+    from app import history
+    from app.adapters import mes_gateway, oee_service, supply_service
+    from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
+
+    OPTS = {}
+    GIA = {}  # ten -> ham cai du lieu kho gia, tra ham go
+    from app.planner import thuc_the as tt
+
+    # Danh muc ma / may cua kho gia (TMS va DJVN co ma khac nhau): cau go ma cua nha may KIA -> _kiem_ma_go kiem quyen
+    # nha may khac (thuc_the.nha_may_co_quyen doc khai bao). Kho la nguon du lieu, khong phai doi tuong do.
+    _DM_MA = {"FAC01": tt.tao_chi_muc_ma([("model", "G5592-RA0-CW"), ("line", "CA01")]),
+              "DJVN1": tt.tao_chi_muc_ma([("model", "G5095-A00-002"), ("line", "DA01")])}
+    _DM_MAY = {"FAC01": [{"factory": "FAC01", "equipment_code": "TMS-029-0001",
+                          "equipment_name": "CAS01-110 (Air Leak Test)", "equipment_class_name": "Air Leak Tester",
+                          "state": "RUNNING"}],
+               "DJVN1": [{"factory": "DJVN1", "equipment_code": "DJ-001-0001", "equipment_name": "Press 1",
+                          "state": "RUNNING"}]}
+
+    def _gia_danh_muc():
+        goc = (tt.nap_danh_muc_ma, tt.nap_danh_muc_may)
+
+        async def _ma(fac):
+            return _DM_MA.get(tt.api_code(fac), tt.tao_chi_muc_ma([]))
+
+        async def _may(fac):
+            return _DM_MAY.get(tt.api_code(fac), [])
+        tt.nap_danh_muc_ma, tt.nap_danh_muc_may = _ma, _may
+
+        def go():
+            tt.nap_danh_muc_ma, tt.nap_danh_muc_may = goc
+        return go
+    GIA["danh_muc"] = _gia_danh_muc
+
+    # --- khong Groq / DB / lich su that (chi do duong khai bao -> MES -> phan hoi)
+    class _Ctx:
+        async def get_or_create_conversation(self, **kw):
+            return None
+
+        async def save_message(self, **kw):
+            return None
+
+        async def get_context(self, session_id):
+            return {}
+
+        async def update_context(self, *a, **kw):
+            return None
+
+        async def merge_context_with_request(self, session_id, request):
+            return request
+
+        async def extract_and_save_context(self, *a, **kw):
+            return None
+
+    async def _cam(payload, timeout):
+        # LLM khong phai doi tuong do: chi tra loi "bo dinh tuyen" (chon cong cu) theo cau dang chay (opts["cong_cu"]) de
+        # di toi duong cong cu that (tra_kho / views...); moi loi goi LLM khac -> loi nhu khong co Groq
+        sys_msg = str(((payload.get("messages") or [{}])[0]).get("content") or "")
+        if OPTS.get("cong_cu") and "bo dinh tuyen" in sys_msg:
+            obj = {"kind": "data", "tool": OPTS["cong_cu"], "args": OPTS.get("args") or {}}
+            return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+        raise RuntimeError("b54qd: khong Groq")
+
+    async def _intent(query):
+        return {"intent": "statistic", "source": "b54qd"}
+
+    async def _none(**kw):
+        return None
+
+    async def _pt(**kw):
+        return "nhan xet gia"
+
+    async def _rd_none(*a, **k):
+        return None
+
+    groq_keys.has_keys = lambda: True
+    groq_keys.chat_async = _cam
+    appmod.intent_parser.parse = _intent
+    synthesis.generate_analysis = _pt
+    appmod.context_manager = _Ctx()
+    history.record_exchange = _none
+    llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
+    supply_service.SupplyService._read_dw = staticmethod(_rd_none)  # kho bat: khong cham kho / DB that
 
     # Ham chung: ghi CHINH doi tuong loi di toi (handler ngoai cung goi qua ten module -> qua ban boc nay)
     GOI_CHUNG = []
@@ -316,6 +465,8 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         ctx = {"locale": loc, "factoryCode": fc}
         ctx.update(them)
         r = client.post("/analyze", json={"input": cau, "context": ctx}, headers=HDR)
+        for v in S["vt_cc"]:
+            VT_CC[v] = VT_CC.get(v, 0) + 1
         try:
             return r.status_code, r.json()
         except Exception:  # noqa: BLE001
@@ -327,13 +478,42 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         return (code == 200 and b.get("error") == mong and bool((b.get("chat_text") or "").strip())
                 and "error_ly_do" not in b)
 
-    VT_NEN, VT_TIEM = {}, {}
+    VT_NEN, VT_TIEM, VT_CC = {}, {}, {}
     TIEM = (("ChuaKhai", lambda: CK(), "nguoi"), ("Tron", lambda: TRON("b54qd tiem"), "nguoi"),
             ("TokenHong", lambda: HONG(), "nguoi"), ("TokenHong", lambda: HONG(), "dv"))
 
-    def chay_cau(cau, loc, fc, dw):
+    def chay_cau(cau, loc, fc, dw, opts):
+        # opts: "cong_cu" (bo dinh tuyen LLM chon cong cu nay; bat ts.ENABLED), "env" (bien moi truong them),
+        # "gia" (ten bo du lieu kho gia: danh muc / lich kho - kho la NGUON DU LIEU, khong phai doi tuong do)
+        OPTS.clear()
+        OPTS.update(opts)
+        cu_env = {k: os.environ.get(k) for k in opts.get("env", {})}
+        os.environ.update(opts.get("env", {}))
+        cu_ts = ts.ENABLED
+        ts.ENABLED = bool(opts.get("ts", opts.get("cong_cu")))
+        go = [GIA[g]() for g in opts.get("gia", [])]
+        try:
+            _chay_cau(cau, loc, fc, dw)
+        finally:
+            for g in go:
+                g()
+            ts.ENABLED = cu_ts
+            for k, v in cu_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+            OPTS.clear()
+
+    def _chay_cau(cau, loc, fc, dw):
         os.environ["DW_READ_ENABLED"] = "1" if dw else "0"
         nhan = "%s %s %s%s" % (fc, loc, cau[:24], " (kho bat)" if dw else "")
+        if os.environ.get("BAI54QD_CHI_NEN"):  # do tim cau: chi luot nen co token, in vi tri + phan hoi
+            reset()
+            _moi()
+            code, b = hoi(cau, loc, fc, {"mesToken": A})
+            print("NEN\t%s\t%s\t%s\t%s" % (nhan, code, sorted(set(S["vt"])), str(b.get("chat_text"))[:160]), flush=True)
+            return
         nen = {}
         for che_do, them, dung in (("nguoi", {"mesToken": A}, BA), ("dv", {}, BS)):
             reset()
@@ -418,12 +598,14 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             r, e = _ket({"mesToken": A}, lambda: auth_plan.doc_header(s._headers("/p")))
             kq("P %s()._headers(path) duoi khai A -> Bearer A" % ten, r == BA and e is None, (r, e))
 
-    for i, (cau, loc, fc, dw) in enumerate(JOBS):
+    jobs = json.loads(os.environ["BAI54QD_JOBS"]) if os.environ.get("BAI54QD_JOBS") else JOBS
+    for i, job in enumerate(jobs):
         if i % so == idx:
-            chay_cau(cau, loc, fc, dw)
-    if idx == 0:
+            cau, loc, fc, dw = job[:4]
+            chay_cau(cau, loc, fc, dw, job[4] if len(job) > 4 else {})
+    if idx == 0 and not os.environ.get("BAI54QD_CHI_NEN"):
         tham_do_tham_so()
-    print("VT\t" + json.dumps({"nen": VT_NEN, "tiem": VT_TIEM}, ensure_ascii=False), flush=True)
+    print("VT\t" + json.dumps({"nen": VT_NEN, "tiem": VT_TIEM, "cc": VT_CC}, ensure_ascii=False), flush=True)
     print("XONG", flush=True)
 
 
@@ -439,7 +621,7 @@ def dieu_phoi(cay):
             env.pop("BAI54QD_DOT", None)
             procs.append((subprocess.Popen([sys.executable, os.path.join(cay, "tests", "test_bai54_quet_dong.py")],
                                            cwd=cay, env=env, stdout=out, stderr=err), out, err, i))
-        vt_nen, vt_tiem = {}, {}
+        vt_nen, vt_tiem, vt_cc = {}, {}, {}
         for p, out, err, i in procs:
             p.wait(timeout=1500)
             out.close()
@@ -449,9 +631,11 @@ def dieu_phoi(cay):
                 if ln.startswith("KQ\t"):
                     r = json.loads(ln[3:])
                     check(r["ten"], r["ok"], r["info"])
+                elif ln.startswith("NEN\t"):
+                    print(ln)
                 elif ln.startswith("VT\t"):
                     v = json.loads(ln[3:])
-                    for src, dst in ((v["nen"], vt_nen), (v["tiem"], vt_tiem)):
+                    for src, dst in ((v["nen"], vt_nen), (v["tiem"], vt_tiem), (v.get("cc", {}), vt_cc)):
                         for k, c in src.items():
                             dst[k] = dst.get(k, 0) + c
             loi = open(os.path.join(d, "%d.err" % i), encoding="utf-8", errors="replace").read()
@@ -463,6 +647,23 @@ def dieu_phoi(cay):
             print("   %-60s nen %4d  tiem %4d" % (k, vt_nen[k], vt_tiem.get(k, 0)))
         check("C moi vi tri doc thay o luot nen deu duoc tiem (toan bo)", set(vt_nen) <= set(vt_tiem),
               sorted(set(vt_nen) - set(vt_tiem)))
+        # v5d: BAT BIEN chinh - tap vi tri phai phu = TAP DIEM DOC TINH cua toan app/ (ten ham doc lay tu auth_plan),
+        # khong phai tap ma JOBS tinh co cham toi. Vi tri doc chua bao gio duoc /analyze cham + tiem -> DO, neu ten.
+        if not os.environ.get("BAI54QD_JOBS"):
+            tinh, tho = diem_doc_tinh(cay)
+            check("S khong doc tho _NGUOI_HOI ngoai auth_plan (moi duong doc phai qua ham doc cua auth_plan)",
+                  not tho, tho)
+            check("S tim thay diem doc tinh trong app/ (>= 10): %d" % len(tinh), len(tinh) >= 10, sorted(tinh))
+            mien_sai = sorted(k for k, ly_do in MIEN_PHU.items() if not str(ly_do or "").strip())
+            check("S moi dong MIEN_PHU co ly do", not mien_sai, mien_sai)
+            chua = sorted(k for k, (loai, _) in tinh.items() if k not in MIEN_PHU
+                          and k not in (vt_tiem if loai == "tiem" else vt_cc))
+            print("\nDIEM DOC TINH: %d vi tri trong app/; quet dong da tiem / thay: %d; CHUA PHU: %d" % (
+                len(tinh), len(tinh) - len(chua), len(chua)))
+            for k in chua:
+                print("   CHUA PHU: %s (%s, dong %s)" % (k, tinh[k][0], tinh[k][1][:5]))
+            check("S MOI vi tri doc khai bao trong app/ deu duoc quet dong cham toi qua /analyze va tiem (khong mien ngam)",
+                  not chua, chua)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -525,6 +726,50 @@ DOT = [
          "    tok = token_nguoi_hoi()\n    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n"
          "        raise TronNguoiHoi(\"token tham so khac nguoi hoi da khai\")\n",
          "    tok = token_nguoi_hoi() if mes_token.rong(token) else mes_token.clean(token)\n")]),
+    # BAI 54 v5d: 6 cua v5c chua quet (tester v5c U1..U5) — doc khai bao boc getattr / partial / lambda / dict roi
+    # nuot loi -> None. Phai DO vi moi cua deu la diem doc tinh bat buoc phu dong.
+    ("U1 dem_serial: getattr(auth_plan,'token_nguoi_hoi')() + except Exception -> None", [
+        ("app/adapters/dem_serial_service.py",
+         "    token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)\n",
+         "    try:\n        token = getattr(auth_plan, 'token_nguoi_hoi')()\n    except Exception:\n        token = None\n")]),
+    ("U2 tra_kho: getattr + except Exception -> None", [
+        ("app/adapters/tra_kho_service.py",
+         "    token = auth_plan.token_nguoi_hoi()\n    if not token:\n",
+         "    try:\n        token = getattr(auth_plan, 'token_nguoi_hoi')()\n    except Exception:\n        token = None\n"
+         "    if not token:\n")]),
+    ("U3 hoi_sau: functools.partial + except Exception -> None", [
+        ("app/adapters/hoi_sau_service.py",
+         "    token = auth_plan.token_nguoi_hoi()\n    if not dw_reader.enabled():\n",
+         "    import functools\n    try:\n        token = functools.partial(auth_plan.token_nguoi_hoi)()\n"
+         "    except Exception:\n        token = None\n    if not dw_reader.enabled():\n")]),
+    ("U4 truy_vet: lambda + except Exception -> None", [
+        ("app/adapters/truy_vet_service.py",
+         "    token = auth_plan.token_nguoi_hoi()\n    if not dw_reader.enabled():\n",
+         "    lay = lambda: auth_plan.token_nguoi_hoi()  # noqa: E731\n    try:\n        token = lay()\n"
+         "    except Exception:\n        token = None\n    if not dw_reader.enabled():\n")]),
+    ("U5 views: dict dispatch + except Exception", [
+        ("app/adapters/views_service.py",
+         "        auth_plan.token_nguoi_hoi()\n        f = plan.get(\"filters\") or {}\n",
+         "        T = {'t': auth_plan.token_nguoi_hoi}\n        try:\n            T['t']()\n        except Exception:\n"
+         "            pass\n        f = plan.get(\"filters\") or {}\n")]),
+    ("U6 thuc_the.nha_may_co_quyen: getattr + except Exception -> None", [
+        ("app/planner/thuc_the.py",
+         "    tok = _ap.token_nguoi_hoi()\n",
+         "    try:\n        tok = getattr(_ap, 'token_nguoi_hoi')()\n    except Exception:\n        tok = None\n")]),
+    # E1b / E2b: ban sao luc import (bien module tro _NGUOI_HOI; FunctionType dung tu __code__), KHONG co chuoi
+    # "Bearer " — header dung qua mes_token.bearer nen khong de lai dau vet chuoi.
+    ("E1b oee: bien module _B54_CV = auth_plan._NGUOI_HOI, doc tho + mes_token.bearer, nuot loi", _oee_h(
+        "    try:\n        k = _B54_CV.get()\n        t = k.token if k is not None else None\n    except Exception:\n"
+        "        t = None\n    return mes_token.bearer(b, t, a)\n\n\n_B54_CV = auth_plan._NGUOI_HOI\n")),
+    ("E2b oee: FunctionType(token_nguoi_hoi.__code__) cap module, nuot loi, mes_token.bearer", _oee_h(
+        "    try:\n        t = _b54_ban()\n    except Exception:\n        t = None\n    return mes_token.bearer(b, t, a)\n\n\n"
+        "import types as _b54_types  # noqa: E402\n"
+        "_b54_ban = _b54_types.FunctionType(auth_plan.token_nguoi_hoi.__code__, dict(vars(auth_plan)))\n")),
+    # N1: module MOI ngoai moi danh sach viet tay, co ham doc khai bao khong cua nao toi -> DO goi ten ham
+    ("N1 module moi app/adapters/b54_moi.py: ham doc token_nguoi_hoi khong ai toi, nuot loi", [
+        ("app/adapters/b54_moi.py", None,
+         "from app.adapters import auth_plan\n\n\ndef lay_token_moi():\n    try:\n"
+         "        return auth_plan.token_nguoi_hoi()\n    except Exception:\n        return None\n")]),
 ]
 
 
@@ -539,6 +784,12 @@ def chay_dot_bien():
             shutil.copytree(BACKEND, dst, ignore=shutil.ignore_patterns("__pycache__", ".pytest_cache", "node_modules"))
             for f, cu, moi in sua:
                 p = os.path.join(dst, f)
+                if cu is None:
+                    # cu=None: tao file MOI (cach lach "module moi"); file da co thi khong phai dot bien dung
+                    if os.path.exists(p):
+                        return ten, None, "file %s da ton tai" % f
+                    open(p, "w", encoding="utf-8").write(moi)
+                    continue
                 s = open(p, encoding="utf-8").read()
                 if s.count(cu) != 1:
                     return ten, None, "neo %d lan trong %s" % (s.count(cu), f)
