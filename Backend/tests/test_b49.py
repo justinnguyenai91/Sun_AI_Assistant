@@ -125,10 +125,10 @@ for lg, mong in (("vi", "tính đến 10:15"), ("en", "up to 10:15"), ("ko", "10
     check("A %s ky mo: '%s', khong dong dat" % (lg, mong), ND_MO.get("ky_mo") and any(mong in d for d in dm)
           and not any(DAT[lg][0] in d for d in dm), (ND_MO.get("ky_mo"), ND_MO.get("tinh_den"), dm))
 
-# dong bang + dinh dang so theo locale
+# dong bang + dinh dang so theo locale (BAI 56 v5: nhan cot ko tu columns.NHAN, truoc v5 ko dung nhan en)
 for lg, dau, tong in (("vi", "Đã lấy 3 dòng dữ liệu — tổng: ", "Thực tế = 1.020"),
                       ("en", "Fetched 3 rows — totals: ", "Actual = 1,020"),
-                      ("ko", "데이터 3행을 가져왔습니다 — 합계: ", "Actual = 1,020")):
+                      ("ko", "데이터 3행을 가져왔습니다 — 합계: ", "실적 = 1,020")):
     t = K.cau_du_phong([dict(r) for r in LINE], copy.deepcopy(ND_GD), lg)
     check("A %s cau du phong: dong bang '%s' + '%s', khong cong cot %%" % (lg, dau, tong),
           t.startswith(dau) and tong in t.splitlines()[0] and "percent" not in t and "totalActualQty" not in t, t)

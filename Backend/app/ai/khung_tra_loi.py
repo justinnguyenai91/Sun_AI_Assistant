@@ -2091,7 +2091,9 @@ def dung_ly_do_gop(ly_do_ma: Any, locale: Any) -> str:
         if ma == "thieu_cot":
             return cau("pt_gop_thieu_cot", locale, p0=m["dong"], p1=_ds_nhan_cot(m["cot"], locale))
         if ma == "khong_doc_so":
-            return cau("pt_gop_khong_doc", locale, p0=m["dong"], p1=_nhan_cot(m["cot"], locale), p2=repr(m["gia_tri"]))
+            # gia_tri_repr: chi_so da giu repr() cua o khong JSON duoc (NaN / inf / Decimal...) -> khong repr lan hai
+            v = m["gia_tri"] if m.get("gia_tri_repr") else repr(m["gia_tri"])
+            return cau("pt_gop_khong_doc", locale, p0=m["dong"], p1=_nhan_cot(m["cot"], locale), p2=v)
         if ma == "am":
             return cau("pt_gop_am", locale, p0=m["dong"], p1=_nhan_cot(m["cot"], locale), p2=m["gia_tri"])
         if ma == "tong_khong_huu_han":

@@ -326,6 +326,37 @@ for ma, ten, rows in probe.CA_GOP:
             cots = m["cot"] if isinstance(m["cot"], list) else [m["cot"]]
             check("S6 %s: cot la khoa ky thuat (ASCII)" % m["ma"], all(isinstance(c, str) and c.isascii() for c in cots),
                   m)
+    try:
+        json.dumps(g, allow_nan=False)
+        _jd = True
+    except (TypeError, ValueError):
+        _jd = False
+    check("S7 %s/%s: chi_so.gop JSON duoc (allow_nan=False)" % (ma, ten), _jd, g)
+
+# O khong JSON duoc (NaN / inf tu kho, Decimal NaN, ngay): tham so giu repr() + co gia_tri_repr; gop JSON duoc,
+# cau vi/en/ko mang dung repr cua o (nhu truoc v5), khong repr hai lan
+import datetime as _dt  # noqa: E402
+import decimal as _dec  # noqa: E402
+
+for o in (float("nan"), float("inf"), float("-inf"), _dec.Decimal("NaN"), _dt.date(2026, 9, 1), {1, 2}):
+    g = chi_so.gop([{"totalActualQty": 5, "totalPlanQty": 10}, {"totalActualQty": o, "totalPlanQty": 10}],
+                   "plan_attainment")
+    m = (g.get("ly_do_ma") or [{}])[0]
+    try:
+        json.dumps(g, allow_nan=False)
+        _jd = True
+    except (TypeError, ValueError):
+        _jd = False
+    check("S8 o %r: gop JSON duoc, khong_doc_so dong 2 gia_tri_repr" % (o,), _jd and m.get("ma") == "khong_doc_so"
+          and m.get("dong") == 2 and m.get("gia_tri") == repr(o) and m.get("gia_tri_repr") is True, g)
+    for lg in LG:
+        s = ktl.dung_ly_do_gop(g["ly_do_ma"], lg)
+        check("S9 o %r %s: cau mang repr(o) mot lan" % (o, lg), repr(o) in s and repr(repr(o)) not in s, s)
+for o in ("abc", [1, 2], {"a": 1}, True):
+    g = chi_so.gop([{"totalActualQty": o, "totalPlanQty": 10}], "plan_attainment")
+    m = (g.get("ly_do_ma") or [{}])[0]
+    check("S10 o JSON duoc %r: giu tho, khong co gia_tri_repr" % (o,),
+          m.get("ma") != "khong_doc_so" or (m.get("gia_tri") == o and "gia_tri_repr" not in m), m)
 
 # ============================================================================ Q. kiem_so lay so trong ly do
 for ten, rows in (("op", [{"ideal_minutes": 10, "operating_minutes": -7.25}]),

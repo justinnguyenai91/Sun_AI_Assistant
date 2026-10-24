@@ -12,6 +12,7 @@ Luat chu SP:
 
 Chi dung stdlib. Moi ham khong nem loi voi dau vao rac (chuoi, None, NaN, inf, am, mau 0): khong chac -> None.
 """
+import json
 import logging
 import math
 import os
@@ -415,6 +416,16 @@ def _khong_gop(ten: str, ly_do_ma: List[Dict[str, Any]], n: int) -> Dict[str, An
             "tu": None, "mau": None, "gia_tri": None, "so_dong": n}
 
 
+def _o_tho(v: Any) -> Dict[str, Any]:
+    """Tham so gia_tri cua o khong doc duoc: giu THO khi la gia tri JSON hop le; NaN / inf / Decimal / ngay... thi
+    giu repr() kem co gia_tri_repr (ly_do_ma di vao nhan_dinh / moc lich su -> phai JSON duoc, moi so huu han)."""
+    try:
+        json.dumps(v, allow_nan=False)
+        return {"gia_tri": v}
+    except (TypeError, ValueError):
+        return {"gia_tri": repr(v), "gia_tri_repr": True}
+
+
 def _tong(rows: List[dict], ten: str, phan: Dict[str, Sequence[str]]
           ) -> Tuple[Optional[Dict[str, float]], Optional[Dict[str, Any]]]:
     """Cong tung phan qua moi dong. Dong thieu / so khong doc duoc / so am -> (None, ma ly do + tham so tho)."""
@@ -425,7 +436,7 @@ def _tong(rows: List[dict], ten: str, phan: Dict[str, Sequence[str]]
             if c is None:
                 return None, {"ma": "thieu_cot", "dong": i, "cot": list(cots)}
             if v is None:
-                return None, {"ma": "khong_doc_so", "dong": i, "cot": c, "gia_tri": r.get(c)}
+                return None, dict({"ma": "khong_doc_so", "dong": i, "cot": c}, **_o_tho(r.get(c)))
             if v < 0:
                 return None, {"ma": "am", "dong": i, "cot": c, "gia_tri": v}
             tong[k] += v
