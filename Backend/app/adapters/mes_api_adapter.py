@@ -6,8 +6,8 @@ import httpx
 from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, MesChuaCoApi, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.planner import chi_so
 import asyncio
-import math
 import time
 from typing import Dict, Any, List
 import logging
@@ -779,13 +779,10 @@ class ApiDataAdapter:
                 if one_if_missing:
                     return False
                 continue
-            if isinstance(v, bool):
+            q = chi_so.so(v)
+            if q is None:
                 return False
-            try:
-                q = float(v.strip()) if isinstance(v, str) else float(v)
-            except (TypeError, ValueError):
-                return False
-            if not math.isfinite(q) or q != 0:
+            if q != 0:
                 return False
         return True
 

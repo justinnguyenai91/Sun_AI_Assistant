@@ -22,6 +22,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.dw import gio_vn
+from app.planner import chi_so
 
 from .errors import MesAuthError, la_loi_token
 
@@ -399,12 +400,7 @@ def _nhan(v: Any) -> str:
 
 
 def _so(v: Any) -> Optional[float]:
-    try:
-        x = float(v)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    # "nan" / "inf" khong phai so luong: bo dong (tinh vao bo_dong) thay vi lam sap int() / so sanh
-    return x if math.isfinite(x) else None
+    return chi_so.so(v)
 
 
 def dem(rows: Any, ngay: date, gio_tu: str, gio_den: str) -> Dict[str, Any]:
