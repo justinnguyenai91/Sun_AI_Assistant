@@ -437,31 +437,34 @@ LO = [
 # LO_GHI_NHAN: lo da do duoc o cay 037e8fd4 (24 hinh gian tiep / ghep chuoi / nuot khong qua except). KHONG CHAN (khong co
 # cho nao trong app/ dung cac hinh nay - xem RQ ben duoi + quet dong I/D), nhung PHAI duoc ghi lai: neu coder vá lo thi hinh
 # do chuyen sang bat buoc (xoa khoi tap nay) va bo nay giu no dung tu do.
-LO_GHI_NHAN = {
-    "R2 from mes_token import *", "R2 from auth_plan import *", "R2 import mes_token as mt roi mt.bearer(...)",
-    "R2 from app.adapters import mes_token roi mes_token.bearer(...)", "R2 getattr(mes_token, 'bear'+'er')",
-    "R1 khoa ghep 'Auth'+'orization'", "R1 'Bearer' + ' ' + t", "R3 getattr(mes_token, 'pick_user_token')",
-    "R6 getattr(m, 'Token'+'Hong')", "R6 lop con cua TokenHong qua mro",
-    "R6 except Exception + isinstance(e, ChuaKhai...) tra loi (chu thu hai ngoai ham chung)",
-    "R6 goi ham chung qua getattr", "R4 fn = x.execute; await fn()", "R4 getattr(x, 'execute')()",
-    "R4 functools.partial(self.a.execute)()", "R4 lambda dat ngoai try", "R4 dict dispatch T[k]()",
-    "R4 asyncio.to_thread(self.svc.execute)", "R4 getattr(auth_plan, 'token_nguoi_hoi')()",
-    "R4 bien cap module lay = auth_plan.token_nguoi_hoi", "R4 handler: if isinstance(e, LOI_KHAI_BAO): return None",
-    "R4 contextlib.suppress(Exception)", "R4 asyncio.gather(..., return_exceptions=True)", "R4 finally: return",
+# BAI 54 v5c (coder): 14/24 hinh nay luat tinh (danh tu: import * / bearer / pick_user_token / TokenHong / ham chung /
+# suppress / return_exceptions / chuoi ghep / nhanh isinstance) da bat -> xoa khoi tap, thanh bat buoc. 10 hinh con lai la
+# goi GIAN TIEP: luat chu khong hua bat nua (luat tinh = bao dong som). Bao dam cho chung la QUET DONG
+# tests/test_bai54_quet_dong.py (boc tai chinh ham doc khai bao -> moi tham chieu deu qua moc); moi hinh tro toi MOT dot bien
+# cung hinh trong bo do (BAI54QD_DOT=1, moi dot bien phai DO). Kiem o day: ten dot bien phai co that trong bo quet dong.
+QUET_DONG = {
+    "R6 lop con cua TokenHong qua mro": "D8",
+    "R4 fn = x.execute; await fn()": "D2", "R4 getattr(x, 'execute')()": "M3",
+    "R4 functools.partial(self.a.execute)()": "D1", "R4 lambda dat ngoai try": "D2", "R4 dict dispatch T[k]()": "D9",
+    "R4 asyncio.to_thread(self.svc.execute)": "D5", "R4 getattr(auth_plan, 'token_nguoi_hoi')()": "M3",
+    "R4 bien cap module lay = auth_plan.token_nguoi_hoi": "D10", "R4 finally: return": "D4",
 }
+LO_GHI_NHAN = set(QUET_DONG)
+_src_qd = open(os.path.join(BACKEND, "tests", "test_bai54_quet_dong.py"), encoding="utf-8").read()
 LO_THUC = []
 for ten, fn, ma in ([] if os.environ.get('BAI54V5BT_SKIP_LO') else LO):
     bat = bool(fn(ma))
     if ten in LO_GHI_NHAN:
         if not bat:
             LO_THUC.append(ten)
-            print("LO   %s | luat khong bat (ghi nhan, khong chan)" % ten)
+            check("QD %s: luat tinh khong bat -> bat boi quet dong (dot bien %s co trong test_bai54_quet_dong)" % (
+                ten, QUET_DONG[ten]), ('    ("%s ' % QUET_DONG[ten]) in _src_qd)
         else:
             check("RLO %s: DA duoc bat (xoa khoi LO_GHI_NHAN de giu bat buoc)" % ten, False)
     else:
         check("RLO %s -> luat bat" % ten, bat, ma[:120].replace("\n", "\\n"))
 if LO_THUC:
-    print("GHI NHAN: %d hinh luat AST R1-R6 con lo (khong chan)" % len(LO_THUC))
+    print("GHI NHAN: %d hinh goi gian tiep luat tinh khong bat; bao dam boi quet dong" % len(LO_THUC))
 
 # Cung loai trong ma that: khong co hinh nuot ma luat khong thay (suppress / return_exceptions / isinstance->return)
 _hinh = []
