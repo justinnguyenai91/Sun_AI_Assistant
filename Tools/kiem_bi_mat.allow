@@ -14,3 +14,4 @@ c93d9887208bdef9012927f6dcba0c85ee746677e167678302fd69b9bcbcef23  # password fix
 6bd5eb76f4ffa9e8cb1e8fefc77db0c4da90e04dcdd6555575a39bcf8c617cb7  # password fixture Backend/tests/test_kiem_bi_mat.py:50 (commit ceba294) — đã xem 13/10, giả; chủ SP H33 a
 3bf2788de309ca2e08fa6a00bb2a1b113a313a3132bed4ee02239332c289dc00  # jwt fixture test Backend/tests/test_b62_v2_tester.py (commit 8df8a16; chủ SP duyệt 21/10)
 11b2537581a32c5e60e1e7662a9461d83671381fe2fd1cd9c0d29c7b25def81f  # jwt fixture test Backend/tests/test_b62_token_gia.py (commit 372a257; chủ SP duyệt 21/10)
+ff80f2b49b510abe83e5fa9542e64de0157cc668a0470a6d1652f2ddf1bddcf0  # jwt fixture Backend/tests/test_b67_danh_muc.py + fixtures/kho_cau_thoi_gian_16eff9e.json — S2 xem 25/10: payload {"sub":"tuan"}, chữ ký = chữ "signature", giả

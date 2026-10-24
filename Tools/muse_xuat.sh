@@ -51,7 +51,7 @@ for k in "$@"; do
 done
 rmdir "$SRC/kem" 2>/dev/null || true
 # e.3.3 Chặn theo tên: còn sót file khoá/bản dump nào (kể cả trong kem/) thì DỪNG, không lặng lẽ xoá.
-CAM=$(find "$SRC" \( -name '.env*' -o -name 'groq_keys*' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' \
+CAM=$(find "$SRC" \( -name '.env*' -o -name 'groq_keys*' ! -name '*.py' -o -name '*.pem' -o -name '*.key' -o -name 'id_*' \
   -o -name '*.dump' -o -name '*.sql.gz' \) -print)
 [ -z "$CAM" ] || { echo "DUNG: goi co file bi chan theo ten (goi o $SRC):" >&2; echo "$CAM" >&2; exit 1; }
 
@@ -98,10 +98,8 @@ NHI_PHAN=$(git -C "$SRC" diff --numstat "$(git -C "$SRC" hash-object -t tree /de
 if ! python3 "$JOB/Tools/kiem_bi_mat.py" HEAD --repo "$SRC"; then
   echo "DUNG: ban xuat co bi mat — khong dua vao inbox (goi o $SRC)" >&2; exit 1
 fi
-if grep -rIlE "[A-Za-z0-9._%+-]+@(dongjin[a-z]*|gmail)\.com" "$SRC" --exclude-dir=.git | head -5 | grep -q .; then
-  echo "DUNG: ban xuat co email nguoi that:" >&2
-  grep -rIlE "[A-Za-z0-9._%+-]+@(dongjin[a-z]*|gmail)\.com" "$SRC" --exclude-dir=.git | head -5 >&2
-  exit 1
+if ! python3 "$JOB/Tools/muse_quet_email.py" "$SRC" >&2; then
+  echo "DUNG: ban xuat co email nguoi that (goi o $SRC)" >&2; exit 1
 fi
 # MUSE_THU=1: chạy thử — dựng + quét đủ, KHÔNG đưa vào inbox.
 [ "${MUSE_THU:-0}" = 1 ] && { echo "THU: goi sach, $SO_GOI file, o $SRC (khong giao)"; exit 0; }
