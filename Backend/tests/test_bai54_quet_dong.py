@@ -99,6 +99,43 @@ def _ten_doc_tu_auth_plan(cay):
     return out
 
 
+def _ten_tu_chuoi(x, ten_doc):
+    """Chuoi hang (hoac ghep 'token_' + x, f'..{x}', 'a%s' % x) khop ten ham doc nao -> ten do. Phan khong biet la
+    ky tu dai dien bat ky; can >= 6 ky tu hang de khong bat nham moi chuoi ngan. Khong phai chuoi / khong khop -> None.
+    Vi sao: getattr(m, 'tok' + 'en_nguoi_hoi') la cung mot lan doc khai bao, chi khac hinh chu."""
+    import ast
+    import re
+
+    def gap(n):
+        if isinstance(n, ast.Constant):
+            return n.value if isinstance(n.value, str) else None
+        if isinstance(n, ast.JoinedStr):
+            return "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "\x00"
+                           for v in n.values)
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+            a, b = gap(n.left), gap(n.right)
+            if a is None and b is None:
+                return None
+            return (a if a is not None else "\x00") + (b if b is not None else "\x00")
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod):
+            a = gap(n.left)
+            return None if a is None else a.replace("%s", "\x00").replace("%r", "\x00")
+        return None
+
+    s = gap(x)
+    if s is None:
+        return None
+    if s in ten_doc:
+        return s
+    if "\x00" not in s or len(s.replace("\x00", "")) < 6:
+        return None
+    mau = re.compile("".join(".*" if c == "\x00" else re.escape(c) for c in s), re.S)
+    for t in sorted(ten_doc):
+        if mau.fullmatch(t):
+            return t
+    return None
+
+
 def diem_doc_tinh(cay):
     """Moi vi tri trong app/ (tru auth_plan) NHAC ten ham doc khai bao (Name / Attribute / alias import / hang chuoi
     dung bang ten - getattr(m, 'x')) -> {vi_tri: (loai, [dong])}; vi tri = "file:ham trong cung" dung dinh dang khung
@@ -117,15 +154,18 @@ def diem_doc_tinh(cay):
                 continue
             t = ast.parse(open(path, encoding="utf-8").read())
             nhap = {}  # ten cuc bo -> ham doc auth_plan (from ...auth_plan import x [as y], o bat ky dau trong file)
-            doi_so = set()
+            doi_so = {}  # id(node chuoi) -> ten ham doc khop (doi so loi goi / khoa subscript, ke ca chuoi ghep)
             for n in ast.walk(t):
                 if isinstance(n, ast.ImportFrom) and str(n.module or "").rsplit(".", 1)[-1] == "auth_plan":
                     for al in n.names:
                         if al.name in ten_doc:
                             nhap[al.asname or al.name] = al.name
-                if isinstance(n, ast.Call):
-                    doi_so |= {id(x) for x in list(n.args) + [k.value for k in n.keywords]
-                               if isinstance(x, ast.Constant) and isinstance(x.value, str)}
+                ung = (list(n.args) + [k.value for k in n.keywords] if isinstance(n, ast.Call) else
+                       [n.slice] if isinstance(n, ast.Subscript) else [])
+                for x in ung:
+                    k = _ten_tu_chuoi(x, ten_doc)
+                    if k:
+                        doi_so[id(x)] = k
 
             def tham(n, ham):
                 if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
@@ -150,7 +190,7 @@ def diem_doc_tinh(cay):
                 # Name chi tinh khi ten do duoc import tu auth_plan (tranh trung bien / tham so `authorization` cua
                 # FastAPI); Attribute (x.token_nguoi_hoi) luon tinh; hang chuoi chi khi lam doi so loi goi (getattr)
                 ten = (nhap.get(n.id) if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else
-                       n.value if id(n) in doi_so else None)
+                       doi_so.get(id(n)))
                 if ten in ten_doc:
                     out.setdefault("%s:%s" % (rel, ham), [ten_doc[ten], []])[1].append(n.lineno)
                 elif ten == "_NGUOI_HOI" or (isinstance(n, ast.alias) and "_NGUOI_HOI" in (n.name, n.asname)) or (
@@ -770,6 +810,14 @@ DOT = [
         ("app/adapters/b54_moi.py", None,
          "from app.adapters import auth_plan\n\n\ndef lay_token_moi():\n    try:\n"
          "        return auth_plan.token_nguoi_hoi()\n    except Exception:\n        return None\n")]),
+    ("N2 module moi: getattr(auth_plan, 'token_' + ten) chuoi ghep, khong ai toi", [
+        ("app/adapters/b54_moi2.py", None,
+         "from app.adapters import auth_plan\n\n_DUOI = 'nguoi_hoi'\n\n\ndef lay():\n    try:\n"
+         "        return getattr(auth_plan, 'token_' + _DUOI)()\n    except Exception:\n        return None\n")]),
+    ("N3 module moi: vars(auth_plan)['token_nguoi_hoi'] (subscript), khong ai toi", [
+        ("app/adapters/b54_moi3.py", None,
+         "from app.adapters import auth_plan\n\n\ndef lay():\n    try:\n"
+         "        return vars(auth_plan)['token_nguoi_hoi']()\n    except Exception:\n        return None\n")]),
 ]
 
 
