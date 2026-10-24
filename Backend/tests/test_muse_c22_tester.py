@@ -71,27 +71,27 @@ for pq in ["1.234,5", "1,234.5", " 7 ", "7%", NAN, INF, -INF, "nan", "inf", "-in
         if len(out) == 1:
             x = out[0]
             if isinstance(pq, bool) or pq is True:
-                check("plan bool None", x["Kế hoạch"] is None, x["Kế hoạch"])
+                check("plan bool None", x["po_plan_qty"] is None, x["po_plan_qty"])
             if isinstance(aq, bool):
-                check("actual bool None", x["Thực tế"] is None, x["Thực tế"])
+                check("actual bool None", x["po_actual_qty"] is None, x["po_actual_qty"])
             if aq in ("abc", NAN, INF, "nan", [], {}):
-                check("actual rac None %r" % (aq,), x["Thực tế"] is None and x["Tình trạng"] != "Trễ so với kế hoạch" and x["Tiến độ %"] is None, x)
+                check("actual rac None %r" % (aq,), x["po_actual_qty"] is None and x["status"] != "Trễ so với kế hoạch" and x["po_progress_percent"] is None, x)
             if pq in (NAN, INF, "nan", True, [], {}, 0, None):
-                check("plan rac -> Tien do None %r" % (pq,), x["Tiến độ %"] is None, x)
+                check("plan rac -> Tien do None %r" % (pq,), x["po_progress_percent"] is None, x)
 # khoa actualQty vang
 x = sched(dict(base, planQty=100, prodStatus={"name": "PLANNED"}))[0]
-check("actual vang = 0", x["Thực tế"] == 0.0 and x["Tình trạng"] == "Trễ so với kế hoạch", x)
+check("actual vang = 0", x["po_actual_qty"] == 0.0 and x["status"] == "Trễ so với kế hoạch", x)
 x = sched(dict(base, planQty=100, actualQty=None))[0]
-check("actual None = 0.0", x["Thực tế"] == 0.0, x)
+check("actual None = 0.0", x["po_actual_qty"] == 0.0, x)
 # nhan
 for st, vi, lvl in [("PARTIALLY COMPLETED", "Hoàn thành một phần", "warning"), ("EXPIRED", "Hết hạn", "neutral"),
                     (" partially completed ", "Hoàn thành một phần", "warning"), ("expired", "Hết hạn", "neutral")]:
     r = dict(base, prodStatus={"name": st}, planQty=10, actualQty=10, endTime="2999-01-01T00:00:00Z")
     x = sched(r)[0]
-    check("nhan %s" % st, x["Tình trạng"] == vi, x["Tình trạng"])
+    check("nhan %s" % st, x["status"] == vi, x["status"])
     check("muc %s" % vi, vs.STATUS_MAP.get(vi) == lvl)
 x = sched(dict(base, prodStatus={"name": "WEIRD STATE"}, planQty=1, actualQty=1, endTime="2999-01-01T00:00:00Z"))[0]
-check("trang thai la khong bia", x["Tình trạng"] == "Weird State", x["Tình trạng"])
+check("trang thai la khong bia", x["status"] == "Weird State", x["status"])
 x = sched(dict(base, prodStatus=None, planQty=1, actualQty=1))
 check("prodStatus None khong sap", not isinstance(x, Exception), x)
 # vo
@@ -121,10 +121,10 @@ for eta in ["2026/10/05", "05-10-2026", "2026-1-5", "2026-02-30", 20261005, "", 
             except Exception as e:
                 check("inbound sap %r/%r/%s" % (eta, po, stn), False, e)
 x = rows_of(run("_inbound", [dict(ib, etaDate="abc", poEtaDate="2020-01-01")], d_from="2020-01-01", d_to="2030-01-01"))
-if not (x and x[0]["Tình trạng"] == "Đang trên đường"):
-    print("  INFO (NEN SUA SAU, khong tinh loi) etaDate rac + poEtaDate cu -> status theo PO nhung cot ETA hien rac:", x and (x[0]["Tình trạng"], x[0]["ETA"]))
+if not (x and x[0]["status"] == "Đang trên đường"):
+    print("  INFO (NEN SUA SAU, khong tinh loi) etaDate rac + poEtaDate cu -> status theo PO nhung cot ETA hien rac:", x and (x[0]["status"], x[0]["eta"]))
 x = rows_of(run("_inbound", [dict(ib, etaDate="2026-10-09", poEtaDate="2026-10-05", deliveryQty="1.234,5")], d_from="2026-01-01", d_to="2030-01-01"))
-check("inbound tre 4 ngay + so VN", x and x[0]["Chậm so với PO (ngày)"] == 4 and x[0]["Số lượng"] == 1234.5, x)
+check("inbound tre 4 ngay + so VN", x and x[0]["delay_vs_po_days"] == 4 and x[0]["delivery_qty"] == 1234.5, x)
 
 # --- _pm
 for pl in ["abc", None, 5, "2026-10-05", "2026/10/05", "2026-02-30"]:
@@ -134,7 +134,7 @@ for pl in ["abc", None, 5, "2026-10-05", "2026/10/05", "2026-02-30"]:
                 o = rows_of(run("_pm_schedule", [{"pmplanDate": pl, "actualPMDate": ac, "maintenanceEquipment": me}], d_from="2026-01-01", d_to="2027-01-01"))
                 check("pm ok", okjson(o))
                 if ac == "abc" and o:
-                    check("pm act rac -> Tre han", o[0]["Tình trạng"] == "Trễ hạn", o[0]["Tình trạng"])
+                    check("pm act rac -> Tre han", o[0]["status"] == "Trễ hạn", o[0]["status"])
             except TypeError:
                 pass
             except Exception as e:
@@ -155,9 +155,9 @@ for lot in ["1.234,5", "1,000", "0", 0, None, -10, NAN, INF, True, "abc", [], {}
         if o:
             x = o[0]
             if lot in (NAN, INF, True, "abc", [], {}, 10**400, None, 0, "0", -10):
-                check("ty le None lot=%r" % (lot,), x["Tỷ lệ NG %"] is None, x["Tỷ lệ NG %"])
+                check("ty le None lot=%r" % (lot,), x["ng_percent"] is None, x["ng_percent"])
             if ng in (NAN, INF, True, "abc", "", None):
-                check("NG rac/thieu None ng=%r" % (ng,), x["NG"] is None and x["Tỷ lệ NG %"] is None, x["NG"])
+                check("NG rac/thieu None ng=%r" % (ng,), x["ng_qty"] is None and x["ng_percent"] is None, x["ng_qty"])
 for files in (["a.pdf"], "a.pdf", None, 5, {}, [{"relativePath": 5}], [{"relativePath": "  "}], [None, 3, []], [{"relativePath": None}]):
     try:
         o = rows_of(run("_reports", [dict(rp, attachedFiles=files, qty=1, ngQty=0)], d_from="a", d_to="b"))
@@ -173,7 +173,7 @@ for g in ("x", None, [], {"material": "m"}, {"material": {"materialType": "t"}})
 
 # --- tong khong cong None nhu 0 (kiem so chia)
 o = rows_of(run("_reports", [dict(rp, qty=100, ngQty=-5)], d_from="a", d_to="b"))
-check("tu am van ra so", o and o[0]["Tỷ lệ NG %"] == -5.0, o)
+check("tu am van ra so", o and o[0]["ng_percent"] == -5.0, o)
 
 # --- so goc d6fb585 tren >=200 ban ghi hop le
 tmp = tempfile.mkdtemp()
@@ -222,7 +222,13 @@ try:
             except TypeError:
                 a = rows_of(runo(view, raw))
                 b = rows_of(run(view, raw))
-            check("so goc %s (%d dong)" % (view, len(a)), a == b, (len(a), len(b)))
+            # BAI56 v5 (tester sua, chi doi ten khoa): ban goc d6fb585 phat khoa Viet; ban moi phat khoa ky thuat
+            # -> dich khoa moi ve khoa cu bang NHAN vi (nhan vi == khoa cu, test_bai56_v5 B2-B12 da kiem tung khoa)
+            from app import columns as _col  # noqa: E402
+            _giu = {"lineCode", "lineName"}  # khoa API: ban goc cung phat nguyen
+            _rieng = {"lot_no": "Lot"}   # nhan vi cua lot_no la "Lô" (columns.NHAN) — goc dung khoa "Lot"
+            b = [{(k if k in _giu else _rieng.get(k) or _col.nhan(k, "vi")): v for k, v in r.items()} for r in b]
+            check("so goc %s (%d dong)" % (view, len(a)), a == b, (len(a), len(b), [(k, x.get(k), y.get(k)) for x, y in zip(a, b) if x != y for k in set(x) | set(y) if x.get(k) != y.get(k)][:3]))
             check("so goc %s khong rong" % view, len(a) >= 100, len(a))
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

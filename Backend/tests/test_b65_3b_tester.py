@@ -318,8 +318,9 @@ def hm(key, ptype="number"):
 cu = lambda k: bool(re.search(r"defect|loss|lỗi|dừng", k, re.I))  # noqa: E731
 for key in ("defect_percent", "lossMinutes", "lossCount", "defectCount", "loss_minutes", "totalDefectQty", "defectQty",
             "loss_count", "defect_count", "line_loss_minutes", "loss_productive_minutes", "defect_qty",
-            "defect_qty_manual", "lossTime", "defect_ppm", "Defect %", "Tỷ lệ lỗi %", "Số lỗi", "Phút dừng",
-            "Số lần dừng", "Thời gian dừng (phút)"):
+            "defect_qty_manual", "lossTime", "defect_ppm", "Defect %", "Số lỗi"):
+    # BAI56 v5 (tester sua): "Tỷ lệ lỗi %", "Phút dừng", "Số lần dừng", "Thời gian dừng (phút)" la NHAN, khong nguon nao
+    # phat lam khoa hang (khoa that: defect_percent, loss_minutes, loss_count, line_loss_minutes — da co o tren)
     r = hm(key, "percent" if key.endswith("percent") else "number")
     check("14 heatmap %s: thap_tot nhu regex cu (%s)" % (key, cu(key)), r == cu(key), r)
 for key in ("oee_pct", "OEE %", "totalActualQty", "plan_attainment_percent", "yield_percent"):

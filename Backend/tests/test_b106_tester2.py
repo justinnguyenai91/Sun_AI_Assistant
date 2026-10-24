@@ -682,6 +682,14 @@ def chay_ca_bo():
             a, b = muc(goc.stdout, dau), muc(tl, dau)
             sua = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
                    if op[0] in ("replace", "delete")]
+            # BAI56 v5 (tester sua): DUNG cac dong doi ten khoa cot (khoa Viet -> khoa ky thuat, thiet ke da duyet) hoac them
+            # tham so lang cua url CSV duoc phep doi; moi dong cu khac bi doi / xoa van la loi
+            _cho_phep = ('{ "key": "Kết luận"', "Các bảng tra cứu chứng từ", '"url": "/export/last-result.csv?',
+                         '"bar_label": "Lệnh SX"', '"start": "Bắt đầu KH"', '"progress": "Tiến độ %"',
+                         "Mọi trường (trừ `type`, `id`, `data_ref`, `status_map`) là **tên cột**",
+                         '"date": "ETA"', '"title": "Tên vật tư"', '"detail": ["Số lượng"', '"group": "Nhà cung cấp"',
+                         "| Hàng đang về | `ETA`", "| Lịch bảo trì | `Ngày kế hoạch`")
+            sua = [op for op in sua if not all(any(x.strip().startswith(c) for c in _cho_phep) for x in a[op[1]:op[2]])]
             B.check("P1 tai lieu FE muc %s chi them dong" % dau, len(a) > 3 and not sua, (len(a), len(b), sua[:2]))
         a, b = muc(goc.stdout, "### 4.10 `ui_command`"), muc(tl, "### 4.10 `ui_command`")
         B.check("P1 tai lieu FE 4.10: moi dong cu con (dong cu la dau dong moi)",

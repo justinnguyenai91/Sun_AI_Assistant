@@ -288,8 +288,16 @@ def index_va_ghim():
 def hop_dong_cot():
     # ten cot chuan khong bi doi: cot cua bang truy vet nam rieng trong response_blocks; kiem file columns khong dung 'section'
     cols = open(os.path.join(BACKEND, "app", "columns.py"), encoding="utf-8").read()
-    check("COT columns.py khong nhac truy_vet/section", "truy_vet" not in cols and "'section'" not in cols and '"section"' not in cols)
-    check("COT nhan chung material_code khong doi", rb.column_label("material_code") == "material_code")
+    # BAI56 v5 (tester sua): columns.py nay la bang nhan DUY NHAT (vi/en/ko) nen co NHAN_THEO_BANG["truy_vet"] chu y;
+    # van khong duoc nhac 'section'; nhan chung cua material_code lay tu NHAN (truoc: khoa tho), nhan rieng bang truy vet
+    # giu y het truoc (vi "Mã vật tư", en "Material")
+    from app import columns as _c
+    check("COT columns.py khong nhac section; truy_vet chi la nhan rieng theo bang",
+          "'section'" not in cols and '"section"' not in cols and set(_c.NHAN_THEO_BANG) == {"truy_vet"})
+    check("COT nhan chung material_code = NHAN (vi 'Mã vật tư', en 'Material code')",
+          rb.column_label("material_code", "vi") == "Mã vật tư" and rb.column_label("material_code", "en") == "Material code")
+    check("COT nhan rieng bang truy vet giu y het",
+          [_c.nhan("material_code", lg, "truy_vet") for lg in ("vi", "en")] == ["Mã vật tư", "Material"])
 
 
 try:

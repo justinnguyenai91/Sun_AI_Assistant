@@ -48,6 +48,18 @@ THANG = (tvs.DO_CHAC_VI["thang"], tvs.DO_CHAC_EN["thang"], "thang")
 QUA_PO = (tvs.DO_CHAC_VI["qua_po"], tvs.DO_CHAC_EN["qua_po"], "qua_po")
 
 
+# BAI56 v5 (tester sua, chi doi bang ten): ko truoc day lui ve tieu de en; nay co tieu de ko rieng (ktl.TIEU_DE_TRUY_VET,
+# ktl.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH). Quy tac CHON tieu de khong doi: tieu de ko ky vong = ban ko cua tieu de en cu.
+from app.ai import khung_tra_loi as _ktl  # noqa: E402
+
+KO_THEO_EN = {d["en"]: d["ko"] for d in _ktl.TIEU_DE_TRUY_VET.values()}
+KO_THEO_EN[_ktl.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH["en"]] = _ktl.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH["ko"]
+
+
+def _ko(t, loc):
+    return KO_THEO_EN.get(t, t) if str(loc).lower().startswith("ko") else t
+
+
 def tit(rows, locale="vi", sec=VT_SEC):
     ts = NEW._truy_vet_tables(rows, locale)
     full = [s for s in SECS if any(r.get("section") == s for r in rows)]
@@ -86,20 +98,31 @@ for i in range(800):
             continue
         for x, y in zip(a, b):
             xt, yt = x.pop("title"), y.pop("title")
+            xt = _ko(xt, loc)
+            if str(loc).lower().startswith("ko"):
+                # BAI56 v5: nhan cot ko nay la tieng Han (truoc: en). So phan con lai bo truong `label`; nhan ko phai la
+                # nhan cua khoa (columns.nhan) — kiem rieng, khong bo qua.
+                from app import columns as _col  # noqa: E402
+                check("rand %d nhan cot ko == columns.nhan(khoa,'ko')" % i,
+                      all(c["label"] == _col.nhan(c["key"], "ko", "truy_vet") for c in y["columns"]))
+                x["columns"] = [{k: v for k, v in c.items() if k != "label"} for c in x["columns"]]
+                y["columns"] = [{k: v for k, v in c.items() if k != "label"} for c in y["columns"]]
             if x != y:
                 khac += 1
                 check("rand %d bang khac ngoai tieu de %r" % (i, rows), False)
-            if xt != yt and xt not in (OLD_VI, OLD_EN):
+            if xt != yt and xt not in (OLD_VI, _ko(OLD_EN, loc), OLD_EN):
                 check("rand %d tieu de section khac bi doi: %r -> %r" % (i, xt, yt), False)
             if xt != yt:
                 vi = str(loc or "vi").lower().startswith("vi")
-                check("rand %d tieu de doi khong phai trung tinh dung: %r" % (i, yt), yt == NEU["vi" if vi else "en"])
+                check("rand %d tieu de doi khong phai trung tinh dung: %r" % (i, yt),
+                      yt == (_ko(NEU["en"], loc) if str(loc).lower().startswith("ko") else NEU["vi" if vi else "en"]))
 check("so cu/moi: 0 bang khac ngoai tieu de", khac == 0)
 
 # 2. quy tac tieu de
 for loc, k in (("vi", "vi"), ("en", "en"), (None, "vi"), ("ko", "en"), ("", "vi"), ("VI-VN", "vi")):
-    old = OLD_VI if k == "vi" else OLD_EN
-    check("xuoi absent %r" % (loc,), tit(vt("ABSENT", "ABSENT"), loc) == NEU[k])
+    old = _ko(OLD_VI if k == "vi" else OLD_EN, loc)
+    neu = _ko(NEU[k], loc)
+    check("xuoi absent %r" % (loc,), tit(vt("ABSENT", "ABSENT"), loc) == neu)
     check("qua_po %r" % (loc,), tit(vt(QUA_PO[0], QUA_PO[0]), loc) == old)
     check("lan %r" % (loc,), tit(vt("ABSENT", QUA_PO[1]), loc) == old)
 for c in THANG:
