@@ -247,12 +247,11 @@ def _ghi_chu_am(ds: List[Tuple[str, str]]) -> None:
 
 
 def _num(v: Any) -> Optional[float]:
-    """So duong hoac None: tact 0 / rong / chuoi rac khong duoc coi la tact that."""
-    try:
-        f = float(v)
-    except (TypeError, ValueError):
-        return None
-    return f if f > 0 else None
+    """So duong hoac None: tact 0 / rong / chuoi rac khong duoc coi la tact that.
+    MUSE-C30: doc qua chi_so.so (mot nguon), chi giu ngu nghia rieng la > 0.
+    """
+    f = chi_so.so(v)
+    return f if f is not None and f > 0 else None
 
 
 # Luat chu SP 20/09 (kho-du-lieu-MES.md): doan dung am hoac dai hon 24 gio la loi he thong MES -> loai khoi bao cao.

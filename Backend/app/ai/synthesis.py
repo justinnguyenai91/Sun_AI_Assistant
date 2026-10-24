@@ -127,16 +127,11 @@ _PROMPT_NOISY_COLS = {
 
 
 def _num(v):
-    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None."""
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        # B65-1: truoc day bo moi dau phay -> "95,5" (VN) thanh 955, min/max va tong SL lo/NG sai 10 lan.
-        # Doc qua chi_so (mot nguon); so_bang giu "1,200" = 1200 nhu cu cho chuoi EN.
-        return chi_so.so_bang(v)
-    return None
+    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None.
+    MUSE-C30: doc qua chi_so.so (mot nguon) cho moi kieu, khong tu float(v) nua:
+    int qua lon / NaN / inf -> None, bool -> None, khong nem OverflowError.
+    """
+    return chi_so.so(v)
 
 
 def _slim_row(r: dict) -> dict:
@@ -694,8 +689,7 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                     continue
                 _v_lot = _num(_r.get("SL lô"))
                 _v_ng = _num(_r.get("NG"))
-                if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)
-                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):
+                if (_v_lot is None or _v_ng is None or _v_lot < 0 or _v_ng < 0):
                     _n_skip += 1
                     continue
                 _n_ok += 1
