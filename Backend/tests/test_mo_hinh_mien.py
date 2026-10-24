@@ -107,12 +107,14 @@ check("loai tram: may / nguoi / khong; nguoi + khong CHO P2 (chua doan)",
 # ---- 3. B day du -----------------------------------------------------------------------------------------------
 b = bc.MO_HINH_MIEN
 # DOI VI TAI LIEU (khong phai de test xanh): 22/10 chu SP duyet cay Ca (work_form, detail_time) va nhan loi bat buoc ten cho
-# MOI loai B dung (material_group, material_master) -> 15 + 4 = 19 loai co ten.
-check("ten_loai co 19 loai, du 3 ngon ngu", len(b["ten_loai"]) == 19 and all(
+# MOI loai B dung (material_group, material_master) -> 15 + 4 = 19 loai co ten. chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca -> bo
+# canh shift_info -> detail_time va ten loai detail_time: 18 loai.
+check("ten_loai co 18 loai, du 3 ngon ngu", len(b["ten_loai"]) == 18 and all(
     v.get(n) for v in b["ten_loai"].values() for n in mhm.NGON_NGU))
 # DOI VI TAI LIEU: cay Ca work_form -> shift_info -> detail_time them 2 canh 'chua' (tai lieu dau trang, ban duyet 22/10).
-check("vai tro canh: 12 chua / 3 phan loai / 2 tham chieu", (len(b["vai_tro_canh"]["chua"]), len(b["vai_tro_canh"]["phan_loai"]),
-      len(b["vai_tro_canh"]["tham_chieu"])) == (12, 3, 2))
+# chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca -> cay Ca chi con work_form -> shift_info: 11 chua.
+check("vai tro canh: 11 chua / 3 phan loai / 2 tham chieu", (len(b["vai_tro_canh"]["chua"]), len(b["vai_tro_canh"]["phan_loai"]),
+      len(b["vai_tro_canh"]["tham_chieu"])) == (11, 3, 2))
 check("chi so: 9 dong", len(b["chi_so"]) == 9)
 # DOI VI TAI LIEU: muc 2.4 ban duyet 22/10 co luat 6 (phan tu moi trong ngay).
 check("luat: L1..L6", [x["ma"] for x in b["luat"]] == ["L1", "L2", "L3", "L4", "L5", "L6"])

@@ -120,8 +120,9 @@ if b0 is not None:
         "DJVN1": "170808f90633bbd1451ff38bb65a0cf4fb7f7b682feab6f1ea58967966349376",
     }
     # MHM-P2b1: KG them cay moi theo B kg.rel (Kho / Ca ...): dau van tay 16b89d6c do tren PHAN CU (cay to chuc 8 hang dau,
-    # 14 nut dau, catalog tru 5 bang cay moi, SQL kg_edge dung KG_TREE[:8]); phan them kiem doi chieu DDL o test_mhm_p2b1.
-    BANG_MOI = ("t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info", "t_md_detail_time")
+    # 14 nut dau, catalog tru 4 bang cay moi, SQL kg_edge dung KG_TREE[:8]); phan them kiem doi chieu DDL o test_mhm_p2b1.
+    # t_md_detail_time bo (chu SP chot Q3=b 24/10, MHM-P2b1: detail_time KHONG vao KG) -> 4 bang cay moi
+    BANG_MOI = ("t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info")
     _cu = (bc.KG_TREE, bc.KG_TREE_NHA_MAY)
     bc.KG_TREE, bc.KG_TREE_NHA_MAY = S0["tree"][:8], S0["nmay"]
     try:
@@ -131,9 +132,9 @@ if b0 is not None:
     check("Y KG_TREE phan to chuc == 16b89d6c (sha256), co cay moi phia sau",
           sha([list(x) for x in S0["tree"][:8]]) == HASH_CU["KG_TREE"] and len(S0["tree"]) > 8)
     check("Y KG_NODE_SOURCE phan cu == 16b89d6c (sha256)", sha([list(x) for x in S0["ns"][:14]]) == HASH_CU["NS"])
-    check("Y CATALOG_UNIQUE tru 5 bang cay moi == 16b89d6c (sha256)",
+    check("Y CATALOG_UNIQUE tru 4 bang cay moi == 16b89d6c (sha256)",
           sha([list(x) for x in S0["cat"] if x[0] not in BANG_MOI]) == HASH_CU["CAT"]
-          and [x[0] for x in S0["cat"][-5:]] == list(BANG_MOI))
+          and [x[0] for x in S0["cat"][-4:]] == list(BANG_MOI))
     for f in ("FAC01", "DJVN1"):
         check("Y SQL kg_edge %s (bo cay moi) == 16b89d6c (sha256), ban day du dai hon" % f,
               sha(sql_cu[f]) == HASH_CU[f] and len(S0["sql"][f]) > len(sql_cu[f]))

@@ -2088,8 +2088,9 @@ CATALOG_KHAI = (
     # 0 lap ca hai nha may (TMS 1.119 / DJVN 1.513 dong)
     "t_md_purchase_order",
     # MHM-P2b1: bang nut / canh cay KG moi (core_98 JOIN (id, nha may) qua _kg_cay_canh_sql). Lap -> nhan doi canh cay.
-    # Backup 23/10 (FAC01 / DJVN1): 0 lap ca nam bang.
-    "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info", "t_md_detail_time",
+    # Backup 23/10 (FAC01 / DJVN1): 0 lap ca bon bang. t_md_detail_time KHONG o day: khong vao KG (chu SP chot Q3=b
+    # 24/10 — gio nghi la thuoc tinh cua ca), core khong JOIN bang nay.
+    "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info",
 )
 CATALOG_UNIQUE = mhm.khoa_cac_bang(MO_HINH_MIEN, CATALOG_KHAI)
 # B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen

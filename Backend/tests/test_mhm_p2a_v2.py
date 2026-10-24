@@ -383,14 +383,15 @@ else:
     check("N _kg_edge_src_sql doc cot nha may cha tu A (bc.KG_TREE_NHA_MAY)", False, "chua co")
 
 # ============================================================================================ S. nguon nut / catalog
-# MHM-P2b1: phan cu giu nguyen tung o; phan them = nut SINH cua cay moi (KG_NODE_SINH) / 5 bang cay moi o CATALOG_KHAI
+# MHM-P2b1: phan cu giu nguyen tung o; phan them = nut SINH cua cay moi (KG_NODE_SINH) / 4 bang cay moi (t_md_detail_time bo: Q3=b 24/10) o CATALOG_KHAI
 check("S build_core.KG_NODE_SOURCE: phan cu == ban viet tay cu (tung o), phan them == KG_NODE_SINH",
       bc.KG_NODE_SOURCE[:len(KG_NODE_SOURCE_CU)] == KG_NODE_SOURCE_CU
       and bc.KG_NODE_SOURCE[len(KG_NODE_SOURCE_CU):] == bc.KG_NODE_SINH, bc.KG_NODE_SOURCE)
-check("S build_core.CATALOG_UNIQUE: phan cu == ban viet tay cu (tung o), them dung 5 bang cay moi",
+# t_md_detail_time bo khoi CATALOG_KHAI: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca (core khong JOIN bang nay)
+check("S build_core.CATALOG_UNIQUE: phan cu == ban viet tay cu (tung o), them dung 4 bang cay moi",
       bc.CATALOG_UNIQUE[:len(CATALOG_UNIQUE_CU)] == CATALOG_UNIQUE_CU
       and [x[0] for x in bc.CATALOG_UNIQUE[len(CATALOG_UNIQUE_CU):]] == [
-          "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info", "t_md_detail_time"], bc.CATALOG_UNIQUE)
+          "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info"], bc.CATALOG_UNIQUE)
 KH = getattr(bc, "KG_NODE_KHAI", None)
 check("S KG_NODE_KHAI: moi bang public.t_md_* KHONG khai tay cot id (None = lay tu A)",
       KH is not None and all((x[2] is None) == x[1].startswith("public.t_md_") for x in KH), KH)

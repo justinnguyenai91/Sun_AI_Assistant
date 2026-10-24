@@ -214,8 +214,8 @@ pl("cap co vat tu (ngoai cay factory) o L1", lambda d: lu(d, "L1")["cap"].append
 pl("cap co equipment_code (phan_loai) o L1", lambda d: lu(d, "L1")["cap"].append("equipment_code"))
 # vong 3: bo ca "cap co bin o L2 (cay factory)" va "L6 cay chi factory" — can khoa `cay` tu dat de phan biet; bin thuoc cay stock hop le
 # nen loader khong quyet duoc; phan "cap dung cay tai lieu" do muc 3 (doi chieu tai lieu) giu.
-pl("cap co detail_time o L4 khi bo canh shift_info->detail_time khoi chua va them vao cap",
-   lambda d: (VT(d)["chua"].remove({"cha": "shift_info", "con": "detail_time"}), L4(d)["cap"].append("detail_time")))
+# chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca -> canh shift_info->detail_time khong con trong B; dot bien chi con them detail_time vao cap L4.
+pl("cap co detail_time o L4 (detail_time khong la loai B)", lambda d: L4(d)["cap"].append("detail_time"))
 pl("L4 bo canh work_form->shift_info khoi chua", lambda d: VT(d)["chua"].remove({"cha": "work_form", "con": "shift_info"}))
 # ---- (5) canh trung / vai tro -----------------------------------------------------------------------------------------
 pl("canh trung chua+phan_loai", lambda d: VT(d)["phan_loai"].append({"cha": "stock", "con": "zone"}))
@@ -462,7 +462,8 @@ try:
         check("2.2 %s en: B %s == doc %s" % (k, v["ten_en"], en), v["ten_en"] == en)
         check("2.2 %s ko: B %s == doc %s" % (k, v["ten_ko"], ko), v["ten_ko"] == ko)
     ngoai_doc = sorted(set(B0["ten_loai"]) - set(doc_ten))
-    check("ten_loai ngoai bang 2.2 CHI la 4 loai da biet", ngoai_doc == ["detail_time", "material_group", "material_master", "work_form"], ngoai_doc)
+    # detail_time bo: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca
+    check("ten_loai ngoai bang 2.2 CHI la 3 loai da biet", ngoai_doc == ["material_group", "material_master", "work_form"], ngoai_doc)
     hq22 = [r for r in bang("### 2.2", "### 2.3") if r[0] == "HQ (nút ảo)"]
     check("2.2 hang HQ: toàn công ty / company-wide / 전사", hq22 and hq22[0][1:] == ["toàn công ty", "company-wide", "전사"], hq22)
     check("B.hq ten == bang 2.2", [B0["hq"]["ten_vi"], B0["hq"]["ten_en"], B0["hq"]["ten_ko"]] == [["toàn công ty"], ["company-wide"], ["전사"]])
@@ -503,7 +504,7 @@ try:
     CHUA = {("factory", "plant"), ("plant", "team"), ("team", "group"), ("group", "part"), ("part", "line"),
             ("line", "process"), ("process", "work_station"), ("work_station", "equipment_id"), ("stock", "zone"),
             ("zone", "bin")}
-    CAY_CA = {("work_form", "shift_info"), ("shift_info", "detail_time")}
+    CAY_CA = {("work_form", "shift_info")}   # shift_info->detail_time bo: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca
     got = {(e["cha"], e["con"]) for e in VT(B0)["chua"]}
     check("2.1 chua == doc (factory..may; stock->zone->bin)", CHUA <= got, sorted(CHUA - got))
     check("2.1 chua con lai chi la cay Ca (doc dau trang + L4)", got - CHUA == CAY_CA, sorted(got - CHUA))
@@ -511,8 +512,8 @@ try:
           {("equipment_group", "equipment_code"), ("equipment_code", "equipment_id"), ("material_group", "material_master")})
     check("2.1 tham_chieu == doc (line->stock, vat tu->stock; cha la stock theo A)",
           {(e["cha"], e["con"]) for e in VT(B0)["tham_chieu"]} == {("stock", "line"), ("stock", "material_master")})
-    check("doc dau trang nhac cay Ca work_form -> shift_info -> detail_time",
-          "work_form → shift_info → detail_time" in DOC_TXT)
+    check("doc dau trang nhac cay Ca work_form -> shift_info (Q3=b 24/10: detail_time la thuoc tinh ca)",
+          "- work_form → shift_info (cây Ca" in DOC_TXT and "detail_time KHÔNG phải cấp" in DOC_TXT)
 
     # --- 2.4 luat: cap theo van ban, B.noi_dung chua cac cau KHOA cua doc
     CAP_DOC = {"L1": {"work_station", "process", "equipment_id", "line"}, "L2": {"line", "process", "work_station", "equipment_id"},

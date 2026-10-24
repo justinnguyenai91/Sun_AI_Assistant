@@ -4,7 +4,7 @@
 Các cây khác khai theo lược đồ quét từ dữ liệu:
 - equipment_group → equipment_code → máy (máy có 2 cha: loại máy + trạm);
 - stock → zone → bin;
-- work_form → shift_info → detail_time (cây Ca);
+- work_form → shift_info (cây Ca; nút ca = dòng shift_info). *Sửa 24/10 (chủ SP chốt Q3=b, MHM-P2b1): detail_time KHÔNG phải cấp của cây — giờ nghỉ là thuộc tính của ca. Bản duyệt 22/10 ghi "work_form → shift_info → detail_time".*
 - material_group → vật tư.
 
 Bước đầu sau duyệt: **P0** (mục 7).

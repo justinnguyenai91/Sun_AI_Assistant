@@ -133,14 +133,14 @@ try:
         # VONG SUA 2 — tai lieu KHONG co ten cho 4 loai nay (chi nhac ten loai trong cay Ca / vat tu). Loader nay bat buoc
         # ten cho MOI loai B dung -> ten do coder dat tam, CHO CHU SP CHOT. Test chi giu cho khong tu y doi.
         "work_form": (["hình thức làm việc"], ["work form"], ["근무형태"]),
-        "detail_time": (["khung giờ chi tiết"], ["detail time"], ["상세시간"]),
+        # detail_time bo: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca (loader cam ten cho loai B khong dung)
         "material_group": (["nhóm vật tư"], ["material group"], ["자재그룹"]),
         "material_master": (["vật tư"], ["material"], ["자재"]),
     }
     CHUA_DOC = {("factory", "plant"), ("plant", "team"), ("team", "group"), ("group", "part"), ("part", "line"),
                 ("line", "process"), ("process", "work_station"), ("work_station", "equipment_id"),
                 ("stock", "zone"), ("zone", "bin"),
-                ("work_form", "shift_info"), ("shift_info", "detail_time")}  # VONG 2: cay Ca (tai lieu duyet 22/10)
+                ("work_form", "shift_info")}  # VONG 2: cay Ca (tai lieu duyet 22/10); shift_info->detail_time bo: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca
     PHAN_LOAI_DOC = {("equipment_group", "equipment_code"), ("equipment_code", "equipment_id"),
                      ("material_group", "material_master")}
     THAM_CHIEU_DOC = {("stock", "line"), ("stock", "material_master")}
@@ -369,8 +369,8 @@ try:
         mong_loi("hq thieu DJVN1 (lech lr.LIVE)", lambda d: d["hq"].update(nha_may={"TMS": "FAC01"}), tu_khoa="hq.nha_may")
         mong_loi("hq co ma *_CLOUD", lambda d: d["hq"].update(nha_may={"TMS": "FAC01", "DJVN": "DJVN1", "C": "FAC01_CLOUD"}),
                  tu_khoa="hq.nha_may")
-        for k in ("equipment_group", "equipment_code", "shift_info", "work_form", "detail_time", "material_group",
-                  "material_master"):
+        for k in ("equipment_group", "equipment_code", "shift_info", "work_form", "material_group",
+                  "material_master"):   # detail_time bo: chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca
             mong_loi("bo ten_loai.%s" % k, lambda d, k=k: d["ten_loai"].pop(k, None), tu_khoa=k)
         # vong 3: bo "L4 cap [line] sai cay" khoi loader — khoa `cay` tu dat da bo, cap=line la hop le theo cay; doi chieu tai lieu
         # (kiem_b / LUAT_CAP_DOC) van bat L4 cap [line] o muc 2 + dot_du_lieu.
@@ -480,7 +480,7 @@ try:
     dot_du_lieu("hoan ten_vi plant <-> team", lambda b: (b["ten_loai"]["plant"].update(ten_vi=["tổ", "team"]),
                                                        b["ten_loai"]["team"].update(ten_vi=["xưởng"])))
     dot_du_lieu("oee cap_thap_nhat -> process", lambda b: b["chi_so"]["oee"].update(cap_thap_nhat=["process"]))
-    # VONG 2: canh cuoi cua chua nay la shift_info->detail_time; zone->bin la phan tu thu 10
+    # VONG 2: zone->bin la phan tu thu 10 (canh cuoi cua chua la work_form->shift_info tu Q3=b 24/10)
     dot_du_lieu("bo canh chua zone->bin", lambda b: b["vai_tro_canh"]["chua"].remove({"cha": "zone", "con": "bin"}))
     dot_du_lieu("them chi so la", lambda b: b["chi_so"].update(doanh_thu={"cap_thap_nhat": ["line"], "cap_loc_api": []}))
     # VONG 2: L6 nay la luat that (tai lieu duyet) -> luat bia doi thanh L7

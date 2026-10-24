@@ -204,8 +204,9 @@ kq, msg = thu(sua_b=lambda d: d["hq"].update(nha_may={"TMS": "FAC01"}))
 check("hq.nha_may viet tay bi tu choi", kq == "loi" and "nha_may" in msg, (kq, str(msg)[:150]))
 kq, msg = thu(sua_b=lambda d: d["ten_loai"].update(loai_ma_khong_ai_dung={"ten_vi": ["x"], "ten_en": ["x"], "ten_ko": ["x"]}))
 check("ten_loai thua (loai khong dung o dau) bi bao", kq == "loi", (kq, str(msg)[:150]))
-kq, msg = thu(sua_b=lambda d: d["ten_loai"].pop("detail_time"))
-check("loai dung thieu ten bi bao", kq == "loi" and "detail_time" in msg, (kq, str(msg)[:150]))
+# detail_time khong con la loai B (chu SP chot Q3=b 24/10 (MHM-P2b1): detail_time KHONG vao KG, gio nghi la thuoc tinh cua ca) -> thu bang work_form
+kq, msg = thu(sua_b=lambda d: d["ten_loai"].pop("work_form"))
+check("loai dung thieu ten bi bao", kq == "loi" and "work_form" in msg, (kq, str(msg)[:150]))
 mon = [p for p, t in src if "unicodedata.normalize" in t or ".casefold()" in t]
 check("chuan hoa Unicode/casefold chi o mo_hinh_mien.py + yaml-free (khong noi nao khac trong app/dw/mo_hinh_mien-lien-quan)",
       all(os.path.basename(p) in ("mo_hinh_mien.py",) or "mo_hinh_mien" not in open(p, encoding="utf-8", errors="replace").read()

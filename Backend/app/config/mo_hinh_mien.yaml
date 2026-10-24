@@ -2,9 +2,9 @@
 # CHI chua cai du lieu khong noi. Moi ten LOAI cap (khoa `cha`, `con`, `loai`, `cap`...) la ten bang trong luoc do A
 # (app/config/luoc_do_mes.json) bo tien to t_md_ (work_station, equipment_id, stock...). Loader
 # (app/dw/mo_hinh_mien.py) nap LOI neu mot ten khong co trong A (ca TMS lan DJVN) hoac mot canh khong co trong A.
-# TRANG THAI: chu SP DUYET 22/10 (tai lieu muc 8). Rieng ten vi/en/ko cua 4 loai work_form, detail_time, material_group,
+# TRANG THAI: chu SP DUYET 22/10 (tai lieu muc 8). Rieng ten vi/en/ko cua 3 loai work_form, material_group,
 # material_master KHONG co trong bang 2.2 cua tai lieu: coder dat tam de loader bat buoc ten cho MOI loai B dung -> cho
-# S2 / chu SP chot (xem ghi chu tai ten_loai).
+# S2 / chu SP chot (xem ghi chu tai ten_loai). detail_time KHONG con la loai B (chu SP chot Q3=b 24/10, xem cay Ca).
 
 # 2.1 Vai tro cua canh (cha -> con theo A). Canh khong khai = tham chieu (khong cong don). Moi canh CHI MOT vai tro.
 vai_tro_canh:
@@ -19,8 +19,10 @@ vai_tro_canh:
     - {cha: work_station, con: equipment_id}
     - {cha: stock, con: zone}
     - {cha: zone, con: bin}
-    - {cha: work_form, con: shift_info}   # cay Ca (tai lieu dau trang + muc 2.4 luat 4): work_form -> shift_info -> detail_time
-    - {cha: shift_info, con: detail_time}
+    # cay Ca: work_form -> shift_info (nut ca = dong shift_info, Q2=a). detail_time (khung gio nghi / chi tiet cua ca)
+    # KHONG la nut KG: gio nghi la THUOC TINH cua ca (chu SP chot Q3=b 24/10, MHM-P2b1) -> khong khai canh
+    # shift_info -> detail_time (canh A khong khai = tham chieu, khong vao KG).
+    - {cha: work_form, con: shift_info}
   phan_loai:   # equipment_group->code->may; material_group->vat tu
     - {cha: equipment_group, con: equipment_code}
     - {cha: equipment_code, con: equipment_id}
@@ -46,9 +48,9 @@ ten_loai:
   zone: {ten_vi: [khu], ten_en: [zone], ten_ko: [구역]}
   bin: {ten_vi: [ô, bin], ten_en: [bin], ten_ko: [빈]}
   shift_info: {ten_vi: [ca], ten_en: [shift], ten_ko: [근무조, 교대]}
-  # 4 loai duoi KHONG co trong bang 2.2: ten do coder dat tam (loader bat buoc ten cho moi loai B dung) -> CHO CHOT.
+  # 3 loai duoi KHONG co trong bang 2.2: ten do coder dat tam (loader bat buoc ten cho moi loai B dung) -> CHO CHOT.
+  # (detail_time bo 24/10: khong con la loai B, chu SP chot Q3=b — loader cam ten cho loai B khong dung.)
   work_form: {ten_vi: [hình thức làm việc], ten_en: [work form], ten_ko: [근무형태]}
-  detail_time: {ten_vi: [khung giờ chi tiết], ten_en: [detail time], ten_ko: [상세시간]}
   material_group: {ten_vi: [nhóm vật tư], ten_en: [material group], ten_ko: [자재그룹]}
   material_master: {ten_vi: [vật tư], ten_en: [material], ten_ko: [자재]}
 
@@ -141,7 +143,7 @@ luat:
       Trục ngày. Chỉ số sản xuất (sản lượng, lỗi, dừng máy, OEE, lượt quét) dùng ngày sản xuất 06:00 → 06:00 hôm sau;
       giờ bắt đầu lấy từ Factory Configuration (t_md_factory_configuration), không đặt cứng trong code. Kho, mua hàng
       dùng ngày lịch 00:00 → 24:00. Câu trả lời ghi rõ đang dùng trục ngày nào. Ca: khung ca lấy từ lịch đăng ký ca của
-      line ngày đó (cây Ca work_form → shift_info → detail_time). Line không có lịch ngày đó thì nói rõ là không có lịch
+      line ngày đó (cây Ca work_form → shift_info; giờ nghỉ là thuộc tính của ca). Line không có lịch ngày đó thì nói rõ là không có lịch
       ca, không trả số cả ngày thay cho ca.
   - ma: L5
     cap: []
@@ -189,7 +191,6 @@ kg:
   cot_nut:
     work_form: {ma: work_form_no, ten: work_form_name}   # A: t_md_work_form khong co i_code / i_name
     shift_info: {ten: "NULL"}    # A: khong cot ten; ten ca nam o t_common_code (i_code -> i_code_name), chua noi (P2b2)
-    detail_time: {ten: "NULL"}   # A: khong cot ten (i_code = loai khung, vd D045001 Breaking Time)
   # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql); loader kiem cot co trong A
   # (loai_cap.t_md_process.cot) o moi nha may. Tram final = thuoc process co co nay VA khong co may (luat L1).
   la_cuoi:

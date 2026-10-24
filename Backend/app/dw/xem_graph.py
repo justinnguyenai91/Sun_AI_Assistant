@@ -41,7 +41,7 @@ NHA_MAY = ("FAC01", "DJVN1")
 LOAI_CO_TEN = ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
                "material", "partner", "po", "symptom", "loss_cause",
                # MHM-P2b1 (dev lead P8: them TAY, khong sinh): ten kho / khu / o / hinh thuc lam viec, khong phai nguoi.
-               # shift_info / detail_time khong co cot ten (NULL) -> khong can.
+               # shift_info khong co cot ten (NULL) -> khong can (detail_time khong vao KG, chu SP chot Q3=b 24/10).
                "stock", "zone", "bin", "work_form")
 BUOC_MAC_DINH = 4
 BUOC_TRAN = 4  # dac ta: lan 1-4 buoc; hub da chan nhung 5 buoc qua po/partner van phu gan ca nha may

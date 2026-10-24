@@ -1,4 +1,5 @@
-"""MHM-P2b1 — KG them cay ngoai to chuc (Kho stock->zone->bin, Ca work_form->shift_info, Thiet bi
+"""MHM-P2b1 — KG them cay ngoai to chuc (Kho stock->zone->bin, Ca work_form->shift_info [detail_time KHONG vao KG:
+gio nghi la thuoc tinh cua ca, chu SP chot Q3=b 24/10], Thiet bi
 equipment_group->equipment_code->may, material_group->vat tu) SINH tu A (luoc_do_mes.json) + B (mo_hinh_mien.yaml).
 
   1. ORACLE DOC LAP (P1): FK doc thang tu DDL hai backup 23/10 (`pg_restore -s`, khong qua A, khong qua build_core) +
@@ -59,7 +60,7 @@ DB_NM = {"TMS": fb.DB, "DJVN": "raw_djvn_20261023"}
 TO_CHUC = {("factory", "plant"), ("plant", "team"), ("team", "group"), ("group", "part"), ("part", "line"),
            ("line", "process"), ("process", "work_station"), ("work_station", "equipment_id")}
 KHO = {("stock", "zone"), ("zone", "bin")}
-CA = {("work_form", "shift_info"), ("shift_info", "detail_time")}
+CA = {("work_form", "shift_info")}   # chu SP chot Q3=b 24/10: detail_time khong la cap cua cay Ca
 THIET_BI = {("equipment_group", "equipment_code"), ("equipment_code", "equipment_id"),
             ("material_group", "material_master")}
 KY_VONG = TO_CHUC | KHO | CA | THIET_BI
@@ -67,7 +68,7 @@ MOI = KHO | CA | THIET_BI
 REL = {**{e: "chua" for e in KHO | CA}, **{e: "phan_loai" for e in THIET_BI}}
 # loai KG (ten trong kg_node) cua tung loai A co nut SINH o cay moi (dem nut theo raw)
 LOAI_KG = {"stock": "stock", "zone": "zone", "bin": "bin", "work_form": "work_form", "shift_info": "shift_info",
-           "detail_time": "detail_time", "equipment_group": "equipment_group", "equipment_code": "equipment_class",
+           "equipment_group": "equipment_group", "equipment_code": "equipment_class",
            "material_group": "material_group"}
 # + loai cu (nut khai tay, khong dem lai o day): may doc dim_equipment (P10), vat tu
 TEN_KG = dict(LOAI_KG, equipment_id="equipment", material_master="material")
@@ -236,6 +237,12 @@ def kiem_nha_may(nm, db, fac, nhan=None):
                 "n.node_type = e.src_type AND n.node_id = e.src_id) OR NOT EXISTS (SELECT 1 FROM mes_core.kg_node n "
                 "WHERE n.node_type = e.dst_type AND n.node_id = e.dst_id)", db)
     check("%s khong canh mo coi" % nhan, mo_coi == "0", mo_coi)
+    # Q3=b (chu SP chot 24/10): detail_time co dong raw nhung KHONG la nut / canh KG
+    n_dt = int(q1("SELECT count(*) FROM public.t_md_detail_time WHERE i_factory_code = '%s'" % fac, db))
+    dt_kg = q1("SELECT (SELECT count(*) FROM mes_core.kg_node WHERE node_type = 'detail_time') + (SELECT count(*) FROM "
+               "mes_core.kg_edge WHERE 'detail_time' IN (src_type, dst_type))", db)
+    check("%s detail_time: %d dong raw, 0 nut / canh KG (gio nghi la thuoc tinh ca)" % (nhan, n_dt), n_dt > 0 and dt_kg == "0",
+          dt_kg)
     trung = q1("SELECT count(*) FROM (SELECT 1 FROM mes_core.kg_node GROUP BY node_type, node_id HAVING count(*) > 1) x",
                db)
     check("%s khong nut trung (loai, id)" % nhan, trung == "0", trung)

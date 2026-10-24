@@ -62,19 +62,19 @@ def check(name, cond):
 
 # --------------------------------------------------------------------------- phan thuan
 check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
-check("23 loai nut (B38 + symptom, B39 + loss_cause, MHM-P2b1 + cay Kho stock/zone/bin + cay Ca work_form/shift_info/"
-      "detail_time + Thiet bi/vat tu equipment_group/equipment_class/material_group sinh tu B)",
+# MHM-P2b1: detail_time KHONG la loai nut (chu SP chot Q3=b 24/10: gio nghi la thuoc tinh cua ca)
+check("22 loai nut (B38 + symptom, B39 + loss_cause, MHM-P2b1 + cay Kho stock/zone/bin + cay Ca work_form/shift_info"
+      " + Thiet bi/vat tu equipment_group/equipment_class/material_group sinh tu B)",
       bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
                            "material", "partner", "po", "symptom", "loss_cause", "stock", "zone", "bin", "work_form",
-                           "shift_info", "detail_time", "equipment_group", "equipment_class", "material_group"))
+                           "shift_info", "equipment_group", "equipment_class", "material_group"))
 check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may + 2 xuat kho "
       "+ 2 NCC theo ngay + khieu nai + bao tri + dat mua B40d1 (khong con ncc_cap)",
-      len(bc.KG_RELS) == 38 and {x for x in bc.KG_RELS if x[1] == "phan_loai"} == {  # MHM-P2b1: +3 canh phan_loai
+      len(bc.KG_RELS) == 37 and {x for x in bc.KG_RELS if x[1] == "phan_loai"} == {  # MHM-P2b1: +3 canh phan_loai
           ("equipment_group", "phan_loai", "equipment_class"), ("equipment_class", "phan_loai", "equipment"),
           ("material_group", "phan_loai", "material")}
-      and {x for x in bc.KG_RELS if x[1] == "chua"} >= {  # MHM-P2b1: +4 canh chua cay Kho/Ca
-          ("stock", "chua", "zone"), ("zone", "chua", "bin"), ("work_form", "chua", "shift_info"),
-          ("shift_info", "chua", "detail_time")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
+      and {x for x in bc.KG_RELS if x[1] == "chua"} >= {  # MHM-P2b1: +3 canh chua cay Kho/Ca (Q3=b: khong shift_info>detail_time)
+          ("stock", "chua", "zone"), ("zone", "chua", "bin"), ("work_form", "chua", "shift_info")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
           ("partner", "ncc_dat_mua", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_CLAIM_MAINT} == {
           ("partner", "khieu_nai", "material"), ("line", "may_bao_tri", "equipment")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_RECEIPT} == {
           ("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_MOVE} == {
