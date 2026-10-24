@@ -127,16 +127,11 @@ _PROMPT_NOISY_COLS = {
 
 
 def _num(v):
-    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None."""
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        # B65-1: truoc day bo moi dau phay -> "95,5" (VN) thanh 955, min/max va tong SL lo/NG sai 10 lan.
-        # Doc qua chi_so (mot nguon); so_bang giu "1,200" = 1200 nhu cu cho chuoi EN.
-        return chi_so.so_bang(v)
-    return None
+    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None.
+    MUSE-C30: doc qua chi_so.so (mot nguon) cho moi kieu, khong tu float(v) nua:
+    int qua lon / NaN / inf -> None, bool -> None, khong nem OverflowError.
+    """
+    return chi_so.so(v)
 
 
 def _slim_row(r: dict) -> dict:
