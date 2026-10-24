@@ -1474,6 +1474,8 @@ UNIT = [
      "3 ngữ; bất biến nhan_dinh / cờ bảng sản lượng so với 3fa43aae; luật đặt tên khoá; danh_gia cot; mã lý do × "
      "vi/en/ko; kiem_so; /analyze + CSV vi/en/ko",
      ["tests/test_bai56_v5.py"], ""),
+    ("BÀI 56 v5 tester 2 — _o_tho NaN/inf/Decimal/set, mã lý do rác, hậu tố chỉ-có-cột-% đúng chỗ, nhãn NHAN 3 ngữ, "
+     "đầu-cuối /analyze vi/en/ko", ["tests/test_bai56_v5_tester2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
