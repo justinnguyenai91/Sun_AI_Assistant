@@ -933,17 +933,11 @@ class SupplyService:
 
         if not fg_demand:
             # Rong vi LY DO CU THE -> noi that, dung de nguoi dung tuong he thong hong.
+            # BAI 56 v5: ma + tham so tho; cau vi/en/ko o khung_tra_loi (app._empty_result_core dung theo ngon ngu)
             if demand_rows and skipped == len(demand_rows) and not use_shipping:
-                plan["_empty_note"] = (
-                    f"Tháng {month} có {len(demand_rows)} dòng nhu cầu nhưng **chưa dòng nào được duyệt** "
-                    "(đang ở trạng thái nháp), nên chưa cân đối vật tư được. "
-                    "Duyệt bản nhu cầu rồi hỏi lại giúp mình, hoặc hỏi theo kế hoạch giao hàng "
-                    "(\"đủ hàng để giao cho khách tháng này không\") vì bảng giao hàng không cần duyệt."
-                )
+                plan["_empty_note"] = {"ma": "sp_nc_chua_duyet", "m": month, "n": len(demand_rows)}
             else:
-                plan["_empty_note"] = (
-                    f"Chưa có nhu cầu nào cho tháng {month} tại nhà máy này, nên chưa có gì để cân đối."
-                )
+                plan["_empty_note"] = {"ma": "sp_nc_trong", "m": month}
             logger.info("[SUPPLY] %s", plan["_empty_note"])
             return []
 

@@ -219,25 +219,24 @@ _DEFAULT_WEB_BASE = {
     "FAC01_TEST": "http://113.161.32.179:9080", "DJVN1_TEST": "http://113.161.32.179:9080",
 }
 
-# entity -> [(ma man hinh MES, nhan)]. Ma da doi chieu voi bang route cua MES FE.
+# entity -> [ma man hinh MES]. Ma da doi chieu voi bang route cua MES FE. Ten man hinh vi/en/ko:
+# khung_tra_loi.TEN_MAN_HINH_MES (BAI 56 v5).
 _DEFAULT_SCREENS = {
-    "production": [("PP01010101", "Lệnh sản xuất")],
-    "production_schedule": [("PP01010101", "Lệnh sản xuất")],
-    "defect": [("PP03020304", "Lỗi công đoạn")],
-    "material_demand": [("PP01020101", "Kế hoạch nhu cầu")],
-    "goods_receipt": [("PP01020103", "Nhập kho")],
-    "goods_issue": [("PP01020104", "Xuất kho")],
-    "loss_time": [("PP04010201", "Dừng máy"), ("PP02030101", "Kết quả sản xuất theo line")],
-    "oee": [("PP02030101", "Kết quả sản xuất theo line"), ("MD01010203", "Lịch làm việc")],
-    "inspection": [("PP03010101", "Kiểm tra chất lượng")],
-    "inspection_report": [("PP03010101", "Kiểm tra chất lượng")],
-    "maintenance": [("PP04040102", "Kết quả bảo trì")],
-    "maintenance_schedule": [("PP04040102", "Kết quả bảo trì")],
-    "inventory": [("PP05010103", "Báo cáo tồn kho"), ("PP05010102", "Tồn trên line"),
-                  ("PP05010106", "Tồn ở nhà cung cấp")],
-    "material_coverage": [("PP01020101", "Kế hoạch nhu cầu"), ("PP05010103", "Báo cáo tồn kho"),
-                          ("MM01010601", "Hàng đang về (Inbound)")],
-    "inbound_delivery": [("MM01010601", "Hàng đang về (Inbound)")],
+    "production": ["PP01010101"],
+    "production_schedule": ["PP01010101"],
+    "defect": ["PP03020304"],
+    "material_demand": ["PP01020101"],
+    "goods_receipt": ["PP01020103"],
+    "goods_issue": ["PP01020104"],
+    "loss_time": ["PP04010201", "PP02030101"],
+    "oee": ["PP02030101", "MD01010203"],
+    "inspection": ["PP03010101"],
+    "inspection_report": ["PP03010101"],
+    "maintenance": ["PP04040102"],
+    "maintenance_schedule": ["PP04040102"],
+    "inventory": ["PP05010103", "PP05010102", "PP05010106"],
+    "material_coverage": ["PP01020101", "PP05010103", "MM01010601"],
+    "inbound_delivery": ["MM01010601"],
 }
 
 
@@ -249,10 +248,11 @@ def _json_env(name: str) -> Dict[str, Any]:
         return {}
 
 
-def _link_block(entity: str, factory: str) -> Optional[Dict[str, Any]]:
+def _link_block(entity: str, factory: str, locale: Any = "vi") -> Optional[Dict[str, Any]]:
     if not entity or not factory:
         return None
-    screens = _DEFAULT_SCREENS.get(entity)
+    ngon = _ngon(locale)
+    screens = [(c, khung_tra_loi.TEN_MAN_HINH_MES[c][ngon]) for c in _DEFAULT_SCREENS.get(entity) or ()]
     override = _json_env("MES_SCREEN_LINKS").get(entity)  # {"entity": [["PP..","Nhan"], ...]}
     if isinstance(override, list):
         screens = [tuple(x) for x in override if isinstance(x, (list, tuple)) and len(x) == 2]
@@ -267,23 +267,25 @@ def _link_block(entity: str, factory: str) -> Optional[Dict[str, Any]]:
     items = []
     for code, label in screens:
         path = f"/pages/{code}?factory={fpk}"
-        items.append({"label": f"Mở trên MES: {label}", "screen": code, "factory": fpk,
+        items.append({"label": khung_tra_loi.NHAN_MO_MES[ngon] % label, "screen": code, "factory": fpk,
                       "path": path, "url": f"{base}{path}" if base else None, "target": "mes"})
     return {"type": "link", "items": items}
 
 
-def _coverage_kpi(rows: List[dict]) -> Optional[Dict[str, Any]]:
+def _coverage_kpi(rows: List[dict], locale: Any = "vi") -> Optional[Dict[str, Any]]:
     if not rows or "conclusion" not in rows[0]:
         return None
+    ngon = _ngon(locale)
+    kpi, dv = khung_tra_loi.KPI_DO_PHU, khung_tra_loi.DON_VI_MA[ngon]
     total = len(rows)
-    ok = sum(1 for r in rows if r.get("conclusion") == "Đủ")
-    wait = sum(1 for r in rows if r.get("conclusion") == "Đủ nếu hàng về đúng hẹn")
+    ok = sum(1 for r in rows if r.get("conclusion") == kpi["du"]["vi"])
+    wait = sum(1 for r in rows if r.get("conclusion") == kpi["du_neu_ve"]["vi"])
     bad = sum(1 for r in rows if r.get("conclusion") == "Thiếu")
     return {"type": "kpi", "items": [
-        {"label": "Tổng mã vật tư", "value": total, "unit": "mã", "status": "neutral"},
-        {"label": "Đủ", "value": ok, "unit": "mã", "status": "ok"},
-        {"label": "Đủ nếu hàng về đúng hẹn", "value": wait, "unit": "mã", "status": "warning"},
-        {"label": "Thiếu, phải mua thêm", "value": bad, "unit": "mã", "status": "danger" if bad else "ok"},
+        {"label": kpi["tong"][ngon], "value": total, "unit": dv, "status": "neutral"},
+        {"label": kpi["du"][ngon], "value": ok, "unit": dv, "status": "ok"},
+        {"label": kpi["du_neu_ve"][ngon], "value": wait, "unit": dv, "status": "warning"},
+        {"label": kpi["thieu"][ngon], "value": bad, "unit": dv, "status": "danger" if bad else "ok"},
     ]}
 
 
@@ -303,26 +305,23 @@ def _suggestions(entity: str, rows: List[dict], viz: str, locale: str) -> List[D
     return out[:4]
 
 
-# B11b2: thu tu va tieu de cac bang hoi sau (section do hoi_sau_service gan)
-ROOT_CAUSE_SECTIONS = (
-    ("nghi_pham_loi", "suspects", "Nghi phạm lỗi sản phẩm", "Product defect suspects"),
-    ("nghi_pham_linh_kien", "suspects", "Nghi phạm linh kiện (đơn vị vật tư, xếp riêng)",
-     "Part / material suspects (material units, ranked separately)"),
-    ("nghi_pham_dung", "suspects", "Nghi phạm dừng máy", "Downtime suspects"),
-    ("lich_nhan_luc", "calendar_workforce", "Lịch làm việc / nhân lực (kỳ xét so với nền)",
-     "Work calendar / workforce (period vs baseline)"),
-)
+# B11b2: thu tu va tieu de cac bang hoi sau (section do hoi_sau_service gan). Hinh (sec, role, vi, en) giu nhu cu
+# (test doc); tieu de vi/en/ko o khung_tra_loi.TIEU_DE_HOI_SAU (BAI 56 v5).
+_ROLE_HOI_SAU = (("nghi_pham_loi", "suspects"), ("nghi_pham_linh_kien", "suspects"), ("nghi_pham_dung", "suspects"),
+                 ("lich_nhan_luc", "calendar_workforce"))
+ROOT_CAUSE_SECTIONS = tuple((s, r, khung_tra_loi.TIEU_DE_HOI_SAU[s]["vi"], khung_tra_loi.TIEU_DE_HOI_SAU[s]["en"])
+                            for s, r in _ROLE_HOI_SAU)
 
 
 def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
-    vi = khung_tra_loi.ngon_ngu(locale) == 0
+    ngon = _ngon(locale)
     out: List[Dict[str, Any]] = []
-    for sec, role, t_vi, t_en in ROOT_CAUSE_SECTIONS:
+    for sec, role, _t_vi, _t_en in ROOT_CAUSE_SECTIONS:
         part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]
         if not part:
             continue  # bang rong: hoi_sau_service da ghi chu "khong co nghi pham", khong ve bang 0 dong
         b = _table_block(part, "t%d" % (len(out) + 1), locale)
-        b["title"] = t_vi if vi else t_en
+        b["title"] = khung_tra_loi.TIEU_DE_HOI_SAU[sec][ngon]
         b["role"] = role
         out.append(b)
     return out
@@ -332,28 +331,22 @@ def _root_cause_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, A
 # (cot section, truy_vet_service). Thu tu theo chuoi nguoc; chieu xuoi chi co mot phan cac section.
 # Nhan cot rieng cua bang truy vet: columns.NHAN_THEO_BANG["truy_vet"] (khoa nhu material_code co o bang khac,
 # doi nhan chung khong doi nhan bang truy vet va nguoc lai)
-TRACE_SECTIONS = (
-    ("truy_vet_nhan_sp", "Nhãn sản phẩm", "Product labels"),
-    ("truy_vet_po", "Lệnh sản xuất (PO)", "Production orders (PO)"),
-    ("truy_vet_line_model", "Line / model của PO", "Line / model of the PO"),
-    ("truy_vet_nhan_vt", "Nhãn vật tư / lô đã xuất cho PO (có thể đã dùng)",
-     "Material labels / lots issued to the PO (may have been used)"),
-    ("truy_vet_vat_tu", "Vật tư", "Materials"),
-    ("truy_vet_ncc", "NCC theo vật tư (không biết lô nào)", "Suppliers by material (lot unknown)"),
-)
+# Hinh (sec, vi, en) giu nhu cu (test doc); tieu de vi/en/ko o khung_tra_loi.TIEU_DE_TRUY_VET (BAI 56 v5).
+TRACE_SECTIONS = tuple((s, t["vi"], t["en"]) for s, t in khung_tra_loi.TIEU_DE_TRUY_VET.items())
 
 
 # MUSE-C5: tieu de trung tinh cho bang nhan VT chieu XUOI (khong phai "da xuat cho PO").
 # TRACE_SECTIONS giu nguyen (test khac doc); chi doi tieu de luc ve bang theo cot certainty.
-_TRUY_VET_NHAN_VT_NEUTRAL_VI = "Nhãn vật tư / lô"
-_TRUY_VET_NHAN_VT_NEUTRAL_EN = "Material labels / lots"
+_TRUY_VET_NHAN_VT_NEUTRAL_VI = khung_tra_loi.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH["vi"]
+_TRUY_VET_NHAN_VT_NEUTRAL_EN = khung_tra_loi.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH["en"]
 
 
-def _truy_vet_nhan_vt_title(rows: List[Any], vi: bool) -> Optional[str]:
+def _truy_vet_nhan_vt_title(rows: List[Any], vi: Any) -> Optional[str]:
     """Tieu de bang truy_vet_nhan_vt theo cot certainty; None = giu tieu de cu.
 
     - Tra ve tieu de trung tinh khi moi dong deu "thang" (hoac khong co certainty).
     - Tra ve None (giu cu) khi: import loi, co dong qua_po / la / sai kieu, khong phai dict.
+    `vi`: ngon ngu (vi / en / ko) hoac co cu (True = vi, False = en).
     """
     try:
         from app.adapters.truy_vet_service import DO_CHAC_EN, DO_CHAC_VI
@@ -377,25 +370,26 @@ def _truy_vet_nhan_vt_title(rows: List[Any], vi: bool) -> Optional[str]:
             return None
     except Exception:
         return None
-    return _TRUY_VET_NHAN_VT_NEUTRAL_VI if vi else _TRUY_VET_NHAN_VT_NEUTRAL_EN
+    ngon = vi if isinstance(vi, str) else ("vi" if vi else "en")
+    return khung_tra_loi.TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH[_ngon(ngon)]
 
 
 def _truy_vet_tables(rows: List[dict], locale: str = "vi") -> List[Dict[str, Any]]:
-    vi = khung_tra_loi.ngon_ngu(locale) == 0
+    ngon = _ngon(locale)
     out: List[Dict[str, Any]] = []
-    for sec, t_vi, t_en in TRACE_SECTIONS:
+    for sec, _t_vi, _t_en in TRACE_SECTIONS:
         part = [{k: v for k, v in r.items() if k != "section"} for r in rows if r.get("section") == sec]
         if not part:
             continue  # buoc khong co nut: cau tra loi da noi, khong ve bang 0 dong
         b = _table_block(part, "t%d" % (len(out) + 1), locale)
         for c in b["columns"]:
             c["label"] = column_label(c["key"], locale, "truy_vet")
-        b["title"] = t_vi if vi else t_en
+        b["title"] = khung_tra_loi.TIEU_DE_TRUY_VET[sec][ngon]
         if sec == "truy_vet_nhan_vt":
             # MUSE-C5: bang nhan VT chieu XUOI (dong khong certainty / toan "thang") -> tieu de trung tinh.
             # part la cac dong cua bang nay (da bo cot section); dong khong phai dict da vang o dong loc
             # part nhu cu nen o day khong them loi vang moi.
-            t_rieng = _truy_vet_nhan_vt_title(part, vi)
+            t_rieng = _truy_vet_nhan_vt_title(part, ngon)
             if t_rieng is not None:
                 b["title"] = t_rieng
         b["role"] = "trace"
@@ -573,16 +567,8 @@ def _ngon(locale: Any) -> str:
 
 
 # Cau hoi lai theo field cua khoi clarify — MOT nguon (B106 sua 3): dong dau cau hoi lai cua app._hoi_nha_may /
-# app._hoi_ky lay tu day (cau_hoi_mac_dinh), khoi clarify khong co chat_text cung lay tu day.
-_CAU_HOI_MAC_DINH = {
-    "factoryCode": {"vi": "Bạn muốn xem dữ liệu nhà máy nào?", "en": "Which factory should I query?",
-                    "ko": "어느 공장의 데이터를 볼까요?"},
-    "period": {"vi": "Bạn muốn xem khoảng thời gian nào?", "en": "Which period should I look at?",
-               "ko": "어느 기간의 데이터를 볼까요?"},
-    "ten_goi": {"vi": "Bạn muốn xem mã nào?", "en": "Which code do you mean?", "ko": "어느 코드를 말씀하시나요?"},
-    "profile": {"vi": "Sun chưa biết hồ sơ cá nhân của bạn.", "en": "Sun does not know your profile yet.",
-                "ko": "Sun은 아직 회원님의 프로필을 모릅니다."},
-}
+# app._hoi_ky lay tu day (cau_hoi_mac_dinh), khoi clarify khong co chat_text cung lay tu day. Chu: khung_tra_loi.
+_CAU_HOI_MAC_DINH = khung_tra_loi.CAU_HOI_MAC_DINH
 
 # Lua chon ky: value la cum tieng Viet (time_expressions doc duoc), label theo ngon ngu nguoi hoi. Luu y (22/10): tai
 # lieu FE dan gui lai context.period = value nhung app CHUA doc context.period — chi cum ky go thanh cau moi (cho_ky).
@@ -600,8 +586,8 @@ NHA_MAY_LUA_CHON = (("TMS", "production"), ("DJVN", "production"), ("FAC01_CLOUD
 
 # Dong dau cua cau hoi lai DAY DU (menu co lua chon) cua app khac cau mac dinh cua khoi clarify o dung mot cho: ky
 # tieng Viet co "số liệu của". Giu ca hai nguyen van (menu: fixture hoi quy chat that; mac dinh: noi dung tin luu /
-# ngu canh cu) — ca hai nam o day, khong noi nao khac viet lai.
-_CAU_HOI_MENU = {"period": {"vi": "Bạn muốn xem số liệu của khoảng thời gian nào?"}}
+# ngu canh cu) — ca hai nam o khung_tra_loi, khong noi nao khac viet lai (en / ko cua menu = cau mac dinh).
+_CAU_HOI_MENU = khung_tra_loi.CAU_HOI_MENU
 
 
 def cau_hoi_mac_dinh(field: str, locale: Any = "vi", menu: bool = False) -> str:
@@ -630,12 +616,7 @@ def nhom_nha_may() -> List[Any]:
 
 # ui_command khong ve gi -> phan hoi chi co lenh (chat_text rong) thi mo ta lenh thanh chu (khong noi "da lam":
 # FE chua ho tro lenh thi bang khong doi).
-_MO_TA_UI = {
-    "hide_column": {"vi": "Ẩn cột “%s” trong bảng gần nhất.", "en": "Hide column “%s” in the latest table.",
-                    "ko": "최근 표에서 “%s” 열 숨기기."},
-    "show_column": {"vi": "Hiện cột “%s” trong bảng gần nhất.", "en": "Show column “%s” in the latest table.",
-                    "ko": "최근 표에서 “%s” 열 표시."},
-}
+_MO_TA_UI = khung_tra_loi.MO_TA_UI
 
 
 def _cau_hoi(text: str, field: str, ngon: str, ca_cau: bool = False) -> str:
@@ -925,7 +906,7 @@ def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
         blocks.append({"type": "ui_command", "command": ui_cmd})
 
     # 4) KPI tom tat (hien truoc bang cho de nhin)
-    kpi = _coverage_kpi(rows)
+    kpi = _coverage_kpi(rows, locale)
     if kpi:
         blocks.append(kpi)
 
@@ -942,7 +923,7 @@ def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
         blocks.extend(_root_cause_tables(rows, locale))
         if export_url:
             blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-                           "url": export_url, "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+                           "url": export_url, "auth": "bearer", "label": khung_tra_loi.NHAN_TAI_BANG[_ngon(locale)]})
     elif rows and entity == "trace":
         # B10b-2c: khong co nut tai CSV — bang truy vet khong luu vao last_result cua phien (CSV se ra bang cu)
         blocks.extend(_truy_vet_tables(rows, locale))
@@ -965,7 +946,7 @@ def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
         # Xuat file: bang co tu 1 dong la tai duoc
         if export_url:
             blocks.append({"type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-                           "url": export_url, "auth": "bearer", "label": "Tải bảng (CSV / Excel)"})
+                           "url": export_url, "auth": "bearer", "label": khung_tra_loi.NHAN_TAI_BANG[_ngon(locale)]})
 
     # 7) Nguon du lieu (minh bach: so lieu lay tu dau, ky nao)
     filters = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
@@ -977,7 +958,7 @@ def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],
 
     # 8) Mo man hinh tuong ung tren MES (ca khi khong co dong nao — de nguoi dung tu kiem tra)
     if decision.get("mode") not in ("chat", "ui"):
-        link = _link_block(entity, str(filters.get("factoryCode") or ""))
+        link = _link_block(entity, str(filters.get("factoryCode") or ""), locale)
         if link:
             blocks.append(link)
 

@@ -2032,6 +2032,12 @@ _CAU: Dict[str, tuple] = {
     'df_open_all': ('Mọi câu hỏi số liệu Sun đang hỏi thẳng MES — số tính đến %(h)s giờ VN lúc hỏi.',
           'Sun queries MES directly for every data question — figures as of %(h)s Vietnam time when asked.',
           '모든 수치 질문은 Sun이 MES에 직접 조회합니다 — 수치는 질문 시점 %(h)s(베트남 시간) 기준입니다.'),
+    'sp_nc_chua_duyet': ('Tháng %(m)s có %(n)s dòng nhu cầu nhưng **chưa dòng nào được duyệt** (đang ở trạng thái nháp), nên chưa cân đối vật tư được. Duyệt bản nhu cầu rồi hỏi lại giúp mình, hoặc hỏi theo kế hoạch giao hàng ("đủ hàng để giao cho khách tháng này không") vì bảng giao hàng không cần duyệt.',
+          'Month %(m)s has %(n)s demand rows but **none of them is approved yet** (still drafts), so materials cannot be balanced. Approve the demand plan and ask again, or ask by the shipping plan ("is there enough to ship to customers this month") since the shipping table needs no approval.',
+          '%(m)s에 수요 행이 %(n)s개 있지만 **아직 승인된 행이 없어** (초안 상태) 자재 수급을 맞출 수 없습니다. 수요 계획을 승인한 후 다시 질문하시거나, 승인이 필요 없는 납품 계획 기준으로 질문해 주세요 ("이번 달 고객 납품에 충분한가요").'),
+    'sp_nc_trong': ('Chưa có nhu cầu nào cho tháng %(m)s tại nhà máy này, nên chưa có gì để cân đối.',
+          'There is no demand for %(m)s at this factory yet, so there is nothing to balance.',
+          '이 공장에는 %(m)s 수요가 아직 없어 수급을 맞출 대상이 없습니다.'),
     'df_golive': ('DJVN dùng MES thật từ tháng %(m)s — số trước tháng này không tính.',
           'DJVN has used MES for real since %(m)s — earlier figures are not counted.',
           'DJVN은 %(m)s부터 MES를 실제로 사용 — 그 이전 수치는 집계하지 않습니다.'),
@@ -2370,6 +2376,80 @@ CO_DINH_KHONG_BANG = {
           "more specifically.",
     "ko": "자동 설명에 데이터와 맞지 않는 숫자가 있어 표시하지 않았습니다. 좀 더 구체적으로 다시 질문해 주세요.",
 }
+
+# ---- chu giao dien cua khoi (BAI 56 v5 muc 3): response_blocks giu ten cu tro ve cac dict nay. vi / en giu nguyen van
+# truoc khi doi; ko moi (truoc day ko lui ve en, hoac chi co vi).
+# Cau hoi lai theo field cua khoi clarify (B106 sua 3: dong dau cau hoi lai cua app._hoi_nha_may / app._hoi_ky)
+CAU_HOI_MAC_DINH: Dict[str, Dict[str, str]] = {
+    "factoryCode": _ba("Bạn muốn xem dữ liệu nhà máy nào?", "Which factory should I query?",
+                       "어느 공장의 데이터를 볼까요?"),
+    "period": _ba("Bạn muốn xem khoảng thời gian nào?", "Which period should I look at?", "어느 기간의 데이터를 볼까요?"),
+    "ten_goi": _ba("Bạn muốn xem mã nào?", "Which code do you mean?", "어느 코드를 말씀하시나요?"),
+    "profile": _ba("Sun chưa biết hồ sơ cá nhân của bạn.", "Sun does not know your profile yet.",
+                   "Sun은 아직 회원님의 프로필을 모릅니다."),
+}
+# Dong dau cau hoi lai DAY DU (menu) chi khac cau mac dinh o ban vi cua period ("số liệu của"); en / ko = cau mac dinh.
+CAU_HOI_MENU: Dict[str, Dict[str, str]] = {
+    "period": _ba("Bạn muốn xem số liệu của khoảng thời gian nào?", CAU_HOI_MAC_DINH["period"]["en"],
+                  CAU_HOI_MAC_DINH["period"]["ko"]),
+}
+# ui_command khong ve gi -> mo ta lenh thanh chu (khong noi "da lam")
+MO_TA_UI: Dict[str, Dict[str, str]] = {
+    "hide_column": _ba("Ẩn cột “%s” trong bảng gần nhất.", "Hide column “%s” in the latest table.",
+                       "최근 표에서 “%s” 열 숨기기."),
+    "show_column": _ba("Hiện cột “%s” trong bảng gần nhất.", "Show column “%s” in the latest table.",
+                       "최근 표에서 “%s” 열 표시."),
+}
+# Tieu de bang hoi sau (B11b2) va truy vet (B10b-2c), theo section
+TIEU_DE_HOI_SAU: Dict[str, Dict[str, str]] = {
+    "nghi_pham_loi": _ba("Nghi phạm lỗi sản phẩm", "Product defect suspects", "제품 불량 의심 요인"),
+    "nghi_pham_linh_kien": _ba("Nghi phạm linh kiện (đơn vị vật tư, xếp riêng)",
+                               "Part / material suspects (material units, ranked separately)",
+                               "부품 / 자재 의심 요인 (자재 단위, 별도 순위)"),
+    "nghi_pham_dung": _ba("Nghi phạm dừng máy", "Downtime suspects", "설비 정지 의심 요인"),
+    "lich_nhan_luc": _ba("Lịch làm việc / nhân lực (kỳ xét so với nền)", "Work calendar / workforce (period vs baseline)",
+                         "근무 일정 / 인력 (대상 기간 대비 기준 기간)"),
+}
+TIEU_DE_TRUY_VET: Dict[str, Dict[str, str]] = {
+    "truy_vet_nhan_sp": _ba("Nhãn sản phẩm", "Product labels", "제품 라벨"),
+    "truy_vet_po": _ba("Lệnh sản xuất (PO)", "Production orders (PO)", "생산 지시 (PO)"),
+    "truy_vet_line_model": _ba("Line / model của PO", "Line / model of the PO", "PO의 라인 / 모델"),
+    "truy_vet_nhan_vt": _ba("Nhãn vật tư / lô đã xuất cho PO (có thể đã dùng)",
+                            "Material labels / lots issued to the PO (may have been used)",
+                            "PO에 출고된 자재 라벨 / 로트 (이미 사용되었을 수 있음)"),
+    "truy_vet_vat_tu": _ba("Vật tư", "Materials", "자재"),
+    "truy_vet_ncc": _ba("NCC theo vật tư (không biết lô nào)", "Suppliers by material (lot unknown)",
+                        "자재별 협력사 (로트 불명)"),
+}
+# MUSE-C5: tieu de trung tinh cho bang nhan VT chieu XUOI
+TIEU_DE_TRUY_VET_NHAN_VT_TRUNG_TINH = _ba("Nhãn vật tư / lô", "Material labels / lots", "자재 라벨 / 로트")
+# Ten man hinh MES (khoi link) theo ma man hinh; MES_SCREEN_LINKS (env) ghi de thi giu nhan cua env
+TEN_MAN_HINH_MES: Dict[str, Dict[str, str]] = {
+    "PP01010101": _ba("Lệnh sản xuất", "Production orders", "생산 지시"),
+    "PP03020304": _ba("Lỗi công đoạn", "Process defects", "공정 불량"),
+    "PP01020101": _ba("Kế hoạch nhu cầu", "Demand plan", "수요 계획"),
+    "PP01020103": _ba("Nhập kho", "Goods receipt", "입고"),
+    "PP01020104": _ba("Xuất kho", "Goods issue", "출고"),
+    "PP04010201": _ba("Dừng máy", "Downtime", "설비 정지"),
+    "PP02030101": _ba("Kết quả sản xuất theo line", "Production results by line", "라인별 생산 실적"),
+    "MD01010203": _ba("Lịch làm việc", "Work calendar", "근무 일정"),
+    "PP03010101": _ba("Kiểm tra chất lượng", "Quality inspection", "품질 검사"),
+    "PP04040102": _ba("Kết quả bảo trì", "Maintenance results", "보전 실적"),
+    "PP05010103": _ba("Báo cáo tồn kho", "Stock report", "재고 보고서"),
+    "PP05010102": _ba("Tồn trên line", "Line stock", "라인 재고"),
+    "PP05010106": _ba("Tồn ở nhà cung cấp", "Supplier stock", "협력사 재고"),
+    "MM01010601": _ba("Hàng đang về (Inbound)", "Inbound deliveries", "입고 예정 (Inbound)"),
+}
+NHAN_MO_MES = _ba("Mở trên MES: %s", "Open in MES: %s", "MES에서 열기: %s")
+NHAN_TAI_BANG = _ba("Tải bảng (CSV / Excel)", "Download table (CSV / Excel)", "표 다운로드 (CSV / Excel)")
+# KPI do phu vat tu: khoa = gia tri cot conclusion (o du lieu, U2: giu chu Viet) hoac "tong"; nhan + don vi theo ngon ngu
+KPI_DO_PHU: Dict[str, Dict[str, str]] = {
+    "tong": _ba("Tổng mã vật tư", "Total material codes", "전체 자재 코드"),
+    "du": _ba("Đủ", "Sufficient", "충분"),
+    "du_neu_ve": _ba("Đủ nếu hàng về đúng hẹn", "Sufficient if deliveries arrive on time", "납기대로 입고되면 충분"),
+    "thieu": _ba("Thiếu, phải mua thêm", "Short, must buy more", "부족, 추가 구매 필요"),
+}
+DON_VI_MA = _ba("mã", "codes", "개")
 
 
 class CauLoi(Exception):

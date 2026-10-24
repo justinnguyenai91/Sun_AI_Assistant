@@ -8,6 +8,7 @@ Moi muc: (file, ham) -> (so chuoi, loai). Loai:
   KEY khoa noi bo bang tieng Viet (ly do chi_so, khoa cot du lieu...); dich tai bien gioi hien thi
   NO  NO THAT: cau hien cho nguoi dung CHUA don ve khung_tra_loi (liet ke de khong tang them; moi muc don xong thi xoa)
   NHAN nhan cot hien thi (app/columns.py): moi chuoi Viet la phan vi cua mot bo vi/en/ko du ca ba (test_bai56_v5 kiem)
+Dang tron (v5): (n, {loai: so}) khi mot ham / module co chuoi thuoc nhieu loai; tong cac phan == n (test_bai56 I3).
 Them chuoi moi o ngoai danh sach, hoac danh sach lech so thuc te -> test_bai56 SAI (nhom I).
 """
 LOAI = {
@@ -33,17 +34,22 @@ VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', 'truy_vet'): (1, 'LOG'),
     # v5: thong diep Exception (ThieuNhaMay, MesChuaCoApi) chi vao log — app.py bat roi tra cau CAU_THEO_MA / hoi lai
     ('app/adapters/errors.py', '__init__'): (2, 'LOG'),
-    ('app/adapters/mes_api_adapter.py', '_execute_api'): (1, 'NO'),
-    ('app/adapters/mes_gateway.py', 'loi_khong_doc_duoc'): (1, 'NO'),
+    # v5 (theo luat): thong diep RuntimeError (vao log); nguoi dung nhan cau theo ma mes_missing_access_token (ktl.CAU_THEO_MA)
+    ('app/adapters/mes_api_adapter.py', '_execute_api'): (1, 'LOG'),
+    # v5 (theo luat): thong diep MesKhongDocDuoc (vao log); nguoi dung nhan ktl.cau_loi_mes(mes_du_lieu_hong)
+    ('app/adapters/mes_gateway.py', 'loi_khong_doc_duoc'): (1, 'LOG'),
     # v5 (gop sun/job BAI55): chuoi chu thich thuoc tinh DICH_VU_TOKEN_ENV — khong hien o dau
     ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     ('app/adapters/oee_service.py', 'execute'): (2, 'RE'),
-    ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'NO'),
+    # v5 (theo luat): ValueError noi bo (ke hoach thieu select) — loi lap trinh, app tra internal_error theo ma
+    ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'LOG'),
     ('app/adapters/supply_service.py', '_stock_inout'): (1, 'RE'),
     ('app/adapters/supply_service.py', '_stock_only'): (2, 'RE'),
     ('app/adapters/supply_service.py', '_view_coverage'): (1, 'NO'),
-    ('app/adapters/supply_service.py', 'execute'): (6, 'NO'),
-    ('app/adapters/tra_kho.py', 'chay'): (3, 'NO'),
+    # v5 (theo luat): RE: regex nhan dang cau hoi giao hang :888; NO: gia tri o cot nguon (Ke hoach giao hang / Nhu cau da duyet) — cho U2
+    ('app/adapters/supply_service.py', 'execute'): (4, {'RE': 1, 'NO': 3}),
+    # v5 (theo luat): ly_do noi bo cua tra_kho (vao log tra_kho_service); nguoi dung nhan cau tk_* cua ktl
+    ('app/adapters/tra_kho.py', 'chay'): (3, 'LOG'),
     ('app/adapters/tra_kho_guard.py', '<module>'): (9, 'PR'),
     ('app/adapters/tra_kho_guard.py', '_doc_with'): (3, 'PR'),
     ('app/adapters/tra_kho_guard.py', '_kiem_chuoi'): (1, 'PR'),
@@ -66,8 +72,10 @@ VIET_NGOAI_LE = {
     ('app/adapters/tra_kho_llm.py', 'lam_sach_cau_hoi'): (2, 'PR'),
     ('app/adapters/tra_kho_llm.py', 'nap_schema'): (10, 'PR'),
     ('app/adapters/tra_kho_llm.py', 'sinh_va_chay'): (5, 'PR'),
-    ('app/adapters/tra_kho_service.py', 'chay'): (1, 'NO'),
-    ('app/adapters/views_service.py', '<module>'): (7, 'NO'),
+    # v5 (theo luat): ly_do noi bo (vao log); nguoi dung nhan cau tk_khong_ra_so cua ktl
+    ('app/adapters/tra_kho_service.py', 'chay'): (1, 'LOG'),
+    # v5 (theo luat): RE: regex trang thai PO dang chay :46; NO: gia tri o trang thai (Dang tren duong...) — cho U2
+    ('app/adapters/views_service.py', '<module>'): (7, {'RE': 1, 'NO': 6}),
     ('app/adapters/views_service.py', '_inbound'): (2, 'NO'),
     ('app/adapters/views_service.py', '_pm_schedule'): (1, 'NO'),
     ('app/adapters/views_service.py', '_schedule'): (1, 'NO'),
@@ -84,7 +92,8 @@ VIET_NGOAI_LE = {
     ('app/admin_api.py', 'usage_compare'): (3, 'LOG'),
     ('app/ai/call_llm.py', 'call_llm'): (1, 'LOG'),
     ('app/ai/chan_so.py', '_messages'): (2, 'PR'),
-    ('app/ai/decision_parser.py', 'parse_ai_response'): (1, 'NO'),
+    # v5 (theo luat): ValueError noi bo khi LLM tra khong phai JSON (bat o planner, khong ra chat)
+    ('app/ai/decision_parser.py', 'parse_ai_response'): (1, 'LOG'),
     ('app/ai/groq_keys.py', 'chat_async'): (4, 'PR'),
     ('app/ai/groq_keys.py', 'chat_sync'): (3, 'PR'),
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
@@ -107,7 +116,8 @@ VIET_NGOAI_LE = {
     ('app/ai/nhan_dinh.py', '_van_ban'): (24, 'PR'),
     ('app/ai/phep_tinh.py', '<module>'): (2, 'RE'),
     ('app/ai/phep_tinh.py', '_kiem_spec'): (8, 'KEY'),
-    ('app/ai/prompt_template.py', '<module>'): (1, 'NO'),
+    # v5 (theo luat): prompt he thong gui LLM planner
+    ('app/ai/prompt_template.py', '<module>'): (1, 'PR'),
     ('app/ai/query_rewriter.py', '<module>'): (2, 'PR'),
     ('app/ai/synthesis.py', '<module>'): (7, 'PR'),
     ('app/ai/synthesis.py', '_build_user_message'): (11, 'PR'),
@@ -119,20 +129,28 @@ VIET_NGOAI_LE = {
     ('app/ai/synthesis.py', '_reply_language_rule'): (1, 'PR'),
     ('app/ai/synthesis.py', '_rows_for_prompt'): (6, 'PR'),
     ('app/ai/synthesis.py', '_source_note'): (3, 'PR'),
-    ('app/api/analysis.py', 'get_planner'): (1, 'NO'),
-    ('app/app.py', '<module>'): (40, 'NO'),
+    # v5 (theo luat): RuntimeError cau hinh DI (loi lap trinh)
+    ('app/api/analysis.py', 'get_planner'): (1, 'LOG'),
+    # v5 (theo luat): RE: 17 regex nhan dang cau hoi (:568, :854, :1270, :1710, :1740, :2045-2047 x11, :2113); NO: nhan thuc the / endpoint vi/en thieu ko (:1337-1395) — chua lam vong nay (doi dong khung moi cau ko, can vong rieng soat fixture)
+    ('app/app.py', '<module>'): (40, {'RE': 17, 'NO': 23}),
     ('app/app.py', '_analyze_impl'): (4, 'RE'),
     ('app/app.py', '_build_chart_spec'): (1, 'RE'),
     ('app/app.py', '_chat_via_llm'): (4, 'PR'),
     ('app/app.py', '_data_request_strength'): (2, 'RE'),
-    ('app/app.py', '_keep_user_factory'): (2, 'NO'),
-    ('app/app.py', '_lich_su_cho_bang'): (1, 'NO'),
+    # v5 (theo luat): manh ', nha may X' noi vao cau viet lai gui planner (dau vao LLM/planner, khong phai cau tra loi)
+    ('app/app.py', '_keep_user_factory'): (2, 'PR'),
+    # v5 (theo luat): ghi_chu cua moc lich su -> nd['moc']['lich_su'] -> prompt (cung ho moc_noi_tai PR)
+    ('app/app.py', '_lich_su_cho_bang'): (1, 'PR'),
     ('app/app.py', '_parse_ui_command'): (2, 'RE'),
-    ('app/app.py', '_scrub_log_text'): (1, 'NO'),
-    ('app/app.py', '_thieu_token'): (1, 'NO'),
+    # v5 (theo luat): chuoi thay the trong log da che
+    ('app/app.py', '_scrub_log_text'): (1, 'LOG'),
+    # v5 (theo luat): detail ky thuat cho quan tri; cau nguoi dung theo ma error mes_missing_access_token (ktl.CAU_THEO_MA, tai lieu FE)
+    ('app/app.py', '_thieu_token'): (1, 'LOG'),
     ('app/app.py', 'chat'): (1, 'NO'),
-    ('app/app.py', 'export_last_result'): (2, 'NO'),
-    ('app/app.py', 'mes_file'): (9, 'NO'),
+    # v5 (theo luat): NO: detail HTTP 404 (cho U3); LOG: header Content-Disposition (giao thuc, khong hien chat)
+    ('app/app.py', 'export_last_result'): (2, {'NO': 1, 'LOG': 1}),
+    # v5 (theo luat): NO: detail HTTP cua /files/mes (cho U3); LOG: header Content-Disposition
+    ('app/app.py', 'mes_file'): (9, {'NO': 8, 'LOG': 1}),
     ('app/ca_nhan.py', '<module>'): (14, 'RE'),
     ('app/ca_nhan.py', 'tach_khai_bao'): (1, 'RE'),
     ('app/cache/redis_cache.py', 'khoa_chua_co_so'): (1, 'LOG'),
@@ -357,7 +375,8 @@ VIET_NGOAI_LE = {
     ('app/history.py', '<module>'): (1, 'NO'),
     ('app/history.py', '_assistant_text'): (1, 'PR'),
     ('app/history.py', '_chuoi'): (2, 'NO'),
-    ('app/history.py', 'list_conversations'): (1, 'NO'),
+    # v5 (theo luat): mo ta tham so OpenAPI (tai lieu API, khong hien chat)
+    ('app/history.py', 'list_conversations'): (1, 'LOG'),
     ('app/history.py', 'owned_conversation'): (1, 'NO'),
     ('app/history.py', 'post_feedback'): (2, 'NO'),
     ('app/history.py', 'put_profile'): (5, 'NO'),
@@ -368,7 +387,8 @@ VIET_NGOAI_LE = {
     ('app/middlewares.py', 'dispatch'): (1, 'NO'),
     ('app/models/database.py', '<module>'): (1, 'LOG'),
     ('app/models/database.py', 'init_db'): (2, 'LOG'),
-    ('app/planner/context_manager.py', '<module>'): (1, 'NO'),
+    # v5 (theo luat): chuoi mo ta module (docstring dat sau import)
+    ('app/planner/context_manager.py', '<module>'): (1, 'LOG'),
     ('app/planner/dau_hieu_ca.py', '<module>'): (5, 'RE'),
     ('app/planner/dinh_tuyen.py', '<module>'): (19, 'RE'),
     ('app/planner/domain_registry.py', 'parse_group_by'): (1, 'RE'),
@@ -384,7 +404,8 @@ VIET_NGOAI_LE = {
     ('app/planner/time_expressions.py', '<module>'): (31, 'RE'),
     ('app/planner/time_expressions.py', '_buoi_bi_bo'): (2, 'RE'),
     ('app/planner/tool_selector.py', '<module>'): (29, 'PR'),
-    ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'NO'),
+    # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
+    ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
     ('app/ra_soat.py', '<module>'): (24, 'PR'),
     ('app/ra_soat.py', '_hoi_cau'): (2, 'PR'),
     ('app/ra_soat.py', '_md'): (13, 'LOG'),
@@ -396,10 +417,8 @@ VIET_NGOAI_LE = {
     ('app/ra_soat.py', 'ghi_de_xuat'): (2, 'LOG'),
     ('app/ra_soat.py', 'run'): (7, 'LOG'),
     ('app/ra_soat.py', 'sinh_viec'): (1, 'LOG'),
-    ('app/response_blocks.py', '<module>'): (48, 'NO'),
-    ('app/response_blocks.py', '_coverage_kpi'): (4, 'NO'),
-    ('app/response_blocks.py', '_dung_khoi'): (2, 'NO'),
-    ('app/response_blocks.py', '_link_block'): (1, 'NO'),
+    # v5 (theo luat): v5: chu giao dien (tieu de bang, man hinh MES, cau hoi lai, mo ta ui) -> ktl; con RE: regex nhan dang cau tra loi nang luc / ngoai pham vi (:1024, :1028); NO: gia tri o 'Du neu hang ve dung hen' (STATUS_MAP) — cho U2
+    ('app/response_blocks.py', '<module>'): (3, {'RE': 2, 'NO': 1}),
     ('app/response_blocks.py', '_suggestions'): (7, 'NO'),
     ('app/settings.py', '_require'): (1, 'LOG'),
     ('app/settings.py', 'validate_backend'): (2, 'LOG'),

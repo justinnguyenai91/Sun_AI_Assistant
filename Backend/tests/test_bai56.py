@@ -616,12 +616,26 @@ _moi_i = sorted(k for k in _thuc_i if k not in _vnl.VIET_NGOAI_LE)
 _lech_i = sorted(k for k in _vnl.VIET_NGOAI_LE if _thuc_i.get(k, 0) != _vnl.VIET_NGOAI_LE[k][0])
 check("I1 khong co chuoi Viet co dau moi ngoai khung_tra_loi / danh sach (moi: %s)" % _moi_i[:6], not _moi_i)
 check("I2 danh sach chuoi Viet khong het han / dung so (lech: %s)" % _lech_i[:6], not _lech_i)
-check("I3 moi muc co loai hop le", all(v[1] in _vnl.LOAI for v in _vnl.VIET_NGOAI_LE.values()))
+# v5: loai la mot ma (RE/PR/...) hoac dang tron {ma: so} khi mot ham co chuoi nhieu loai — tong cac phan phai bang so
+def _loai_hop_le(v):
+    if isinstance(v[1], dict):
+        return (len(v[1]) >= 2 and all(k in _vnl.LOAI for k in v[1])
+                and all(isinstance(x, int) and x > 0 for x in v[1].values()) and sum(v[1].values()) == v[0])
+    return v[1] in _vnl.LOAI
+
+
+def _so_no(v):
+    return v[1].get("NO", 0) if isinstance(v[1], dict) else (v[0] if v[1] == "NO" else 0)
+
+
+check("I3 moi muc co loai hop le (dang tron: tong cac phan == so; sai: %s)"
+      % [k for k, v in _vnl.VIET_NGOAI_LE.items() if not _loai_hop_le(v)][:4],
+      all(_loai_hop_le(v) for v in _vnl.VIET_NGOAI_LE.values()))
 check("I4 phat hien chuoi cau Viet moi trong ham", quet_viet('def f():\n    return "Không có dữ liệu cho kỳ này"', "x.py") == {("x.py", "f"): 1})
 check("I5 docstring va chuoi ngan khong bi dem",
       quet_viet('def f():\n    "Mô tả hàm này có dấu tiếng Việt"\n    return "Không có"', "x.py") == {})
 check("I6 khong ban oee_service / hoi_sau_service / ten_goi_map / chong_gui_dup / phep_tinh trong danh sach NO",
-      not [k for k, v in _vnl.VIET_NGOAI_LE.items() if v[1] == "NO" and k[0] in (
+      not [k for k, v in _vnl.VIET_NGOAI_LE.items() if _so_no(v) and k[0] in (
           "app/adapters/oee_service.py", "app/adapters/hoi_sau_service.py", "app/chong_gui_dup.py", "app/ai/phep_tinh.py")])
 # vong 4: ratchet I phai bat ca cau KHONG dau, manh f-string, cau noi bang '+', cau tieng Anh dai; khong bat khoa ky thuat / log
 for _ten, _src in (
@@ -650,7 +664,7 @@ for _ten, _src in (
     check(_ten, quet_viet(_src, "x.py") == {})
 
 print("NO THAT (cau nguoi dung doc chua don ve ktl): %d chuoi / %d ham" % (
-    sum(v[0] for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO"), sum(1 for v in _vnl.VIET_NGOAI_LE.values() if v[1] == "NO")))
+    sum(_so_no(v) for v in _vnl.VIET_NGOAI_LE.values()), sum(1 for v in _vnl.VIET_NGOAI_LE.values() if _so_no(v))))
 
 # ============================================================================ J. hanh vi vong 3
 from app.ai import phep_tinh as _pt  # noqa: E402

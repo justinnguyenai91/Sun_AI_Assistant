@@ -1869,6 +1869,9 @@ def _empty_result_core(execution_plan: dict, locale: str) -> str:
     # Adapter biet ro VI SAO rong (vd: ban nhu cau thang nay chua duyet) thi
     # noi dung ly do do, dung cau chung chung "chua co du lieu".
     _note = plan.get("_empty_note")
+    if isinstance(_note, dict) and _note.get("ma"):
+        # BAI 56 v5: adapter tra ma + tham so tho (supply), cau theo ngon ngu o khung_tra_loi
+        _note = ktl.cau(str(_note["ma"]), locale, **{k: v for k, v in _note.items() if k != "ma"})
     if isinstance(_note, str) and _note.strip():
         # B65-7 (chu SP 16/10, hoi thoai 1861): moi cau rong neu bo loc da dung, ke ca khi adapter biet ly do
         return _note.strip()
