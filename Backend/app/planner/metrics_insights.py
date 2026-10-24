@@ -27,19 +27,21 @@ class MetricsComputer:
     """Compute derived metrics from base MES data."""
     
     # B65-1: phep chia nam o planner/chi_so (mot nguon cho moi duong). Giu "or" cu: cot tong hop = 0 / trong
-    # thi roi sang cot tung lenh. Cot co mat ma khong doc duoc (va khong cot nao doc duoc khac 0) -> None, KHONG
-    # thanh 0 (truoc day chuoi rac nem loi -> None; doc thanh 0 se ra "dat 0 %" gia).
+    # thi roi sang cot tung lenh. _dau chi phan biet 2 trang thai: co so (ke ca 0 that) va thieu so.
+    # Thieu so = cot vang / None / "" / khong doc duoc -> None, KHONG thanh 0 (truoc day chuoi rac
+    # nem loi -> None, nhung cot vang lai ra 0.0 -> "dat 0 %" / "loi 0 %" gia). Cot rac chi co y nghia
+    # khi khong cot nao doc duoc: neu mot cot khac la 0 that thi 0.0 thang.
     @staticmethod
     def _dau(row: dict, *cots: str) -> Optional[float]:
-        hong = False
+        co_0 = False
         for c in cots:
             raw = row.get(c)
             v = chi_so.so(raw)
             if v:
                 return v
-            if v is None and raw not in (None, ""):
-                hong = True
-        return None if hong else 0.0
+            if v == 0.0:
+                co_0 = True
+        return 0.0 if co_0 else None
 
     @staticmethod
     def compute_achievement_rate(row: dict) -> Optional[float]:
