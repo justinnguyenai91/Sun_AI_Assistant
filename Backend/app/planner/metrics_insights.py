@@ -28,12 +28,14 @@ class MetricsComputer:
     
     # B65-1: phep chia nam o planner/chi_so (mot nguon cho moi duong). Giu "or" cu: cot tong hop = 0 / trong
     # thi roi sang cot tung lenh. _dau chi phan biet 2 trang thai: co so (ke ca 0 that) va thieu so.
-    # Thieu so = cot vang / None / "" / khong doc duoc -> None, KHONG thanh 0 (truoc day chuoi rac
-    # nem loi -> None, nhung cot vang lai ra 0.0 -> "dat 0 %" / "loi 0 %" gia). Cot rac chi co y nghia
-    # khi khong cot nao doc duoc: neu mot cot khac la 0 that thi 0.0 thang.
+    # Thieu so = cot vang / None / "" / khong doc duoc -> None, KHONG thanh 0 (truoc day cot vang
+    # lai ra 0.0 -> "dat 0 %" / "loi 0 %" gia). MUSE-C36 (chu SP 24/10, vong 2): o rac (co gia tri
+    # nhung chi_so.so = None) thang 0 that khi chua co so khac 0 nao — khong biet so that la bao
+    # nhieu thi khong duoc noi 0; chi khi co 0 that VA khong cot nao rac thi 0.0.
     @staticmethod
     def _dau(row: dict, *cots: str) -> Optional[float]:
         co_0 = False
+        hong = False
         for c in cots:
             raw = row.get(c)
             v = chi_so.so(raw)
@@ -41,7 +43,9 @@ class MetricsComputer:
                 return v
             if v == 0.0:
                 co_0 = True
-        return 0.0 if co_0 else None
+            elif v is None and raw not in (None, ""):
+                hong = True
+        return 0.0 if co_0 and not hong else None
 
     @staticmethod
     def compute_achievement_rate(row: dict) -> Optional[float]:

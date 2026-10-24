@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """MUSE-C36 — _dau khong duoc bien "thieu so" thanh 0.
 
-Bat bien cua _dau (chi sua _dau, khong sua compute_*/enrich/planner):
+Bat bien cua _dau (chi sua _dau, khong sua compute_*/enrich/planner; chu SP 24/10, vong 2):
   1. so khac 0 dau tien theo thu tu cot (cot tong = 0 thi roi sang cot tung lenh);
-  2. neu khong co so khac 0 ma co it nhat MOT cot la 0 that -> 0.0;
-  3. con lai (moi cot deu vang / None / "" / khong doc duoc) -> None.
+  2. neu khong co so khac 0, co it nhat MOT cot la 0 that, VA khong cot nao rac -> 0.0;
+  3. con lai (moi cot deu vang / None / "" / khong doc duoc, hoac co cot rac) -> None.
 
 Chay:  python tests/test_muse_c36.py   (tu thu muc Backend)
 """
@@ -55,8 +55,14 @@ DAU_CASES = [
     ("tong vang, don 0", {"d": 0}, ("t", "d"), 0.0),
     ("tong None, don rac", {"t": None, "d": "abc"}, ("t", "d"), None),
     ("tong rac, don vang", {"t": "abc"}, ("t", "d"), None),
-    # Quyet dinh theo bat bien (luat 2 khong tru rac): 0 that o cot sau thang cot rac.
-    ("tong rac, don 0 that", {"t": "abc", "d": 0}, ("t", "d"), 0.0),
+    # Vong 2 (chu SP 24/10): o rac thang 0 that khi chua co so khac 0 nao.
+    ("tong rac, don 0 that", {"t": "abc", "d": 0}, ("t", "d"), None),
+    ("tong 0, don rac", {"t": 0, "d": "x"}, ("t", "d"), None),
+    ("tong rac, don 0 that (dao)", {"t": "x", "d": 0}, ("t", "d"), None),
+    ("tong 0, don None", {"t": 0, "d": None}, ("t", "d"), 0.0),
+    ("tong 0, don ''", {"t": 0, "d": ""}, ("t", "d"), 0.0),
+    ("tong 0, don 5", {"t": 0, "d": 5}, ("t", "d"), 5.0),
+    ("tong rac, don 5", {"t": "x", "d": 5}, ("t", "d"), 5.0),
     ("tong '0,0'", {"t": "0,0"}, ("t", "d"), 0.0),
     ("tong '0%'", {"t": "0%"}, ("t", "d"), 0.0),
     ("tong False (bool khong phai so)", {"t": False}, ("t", "d"), None),
