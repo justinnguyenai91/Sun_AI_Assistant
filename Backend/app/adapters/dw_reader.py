@@ -384,10 +384,7 @@ async def stock_month(factory: str, month: str) -> Dict[str, Any]:
     rows, snap = await _run((SQL_STOCK_MONTH, (str(factory), str(month))), (SQL_SNAPSHOT, (schema,)))
     out = []
     for r in rows:
-        try:
-            qty = float(r["closing_qty"]) if r["closing_qty"] is not None else 0.0
-        except (TypeError, ValueError):
-            raise DwUnavailable("closing_qty khong doc duoc") from None
+        qty = _finite(r, "closing_qty", "closing_qty")
         out.append({"material_code": str(r["material_code"] or ""), "material_name": str(r["material_name"] or ""),
                     "scope": str(r["scope"] or ""), "unit": str(r["unit"] or ""), "closing_qty": qty})
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
@@ -405,13 +402,7 @@ async def stock_period(factory: str, month: str) -> Dict[str, Any]:
         rec: Dict[str, Any] = {"material_code": str(r["material_code"] or ""),
                                "material_name": str(r["material_name"] or "")}
         for c in STOCK_PERIOD_NUM:
-            try:
-                rec[c] = float(r[c]) if r[c] is not None else 0.0
-            except (TypeError, ValueError):
-                raise DwUnavailable("%s khong doc duoc" % c) from None
-            # numeric Postgres cho phep 'NaN' (va Infinity tu PG14): so do khong phai so MES -> roi ve API
-            if not math.isfinite(rec[c]):
-                raise DwUnavailable("%s khong huu han" % c)
+            rec[c] = _finite(r, c, c)
         # NULL = khong biet -> coi nhu khong co ton dau ky (an toan: cau tra loi se canh bao thay vi im lang)
         rec["start_known"] = r["start_known"] is True
         out.append(rec)
@@ -486,13 +477,7 @@ async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
     rows, snap = await _run((SQL_DEFECT_RANGE, (str(factory), frm, to)), (SQL_SNAPSHOT, (schema,)))
     out = []
     for r in rows:
-        try:
-            qty = float(r["qty"]) if r["qty"] is not None else 0.0
-        except (TypeError, ValueError):
-            raise DwUnavailable("qty loi khong doc duoc") from None
-        # numeric Postgres cho phep 'NaN' / Infinity: khong phai so MES -> roi ve API (cung luat stock_period)
-        if not math.isfinite(qty):
-            raise DwUnavailable("qty loi khong huu han")
+        qty = _finite(r, "qty", "qty loi")
         d = r["date"]
         out.append({"date": d.isoformat() if isinstance(d, (date, datetime)) else str(d or ""),
                     "line_code": str(r["line_code"] or ""), "model_code": str(r["model_code"] or ""),
