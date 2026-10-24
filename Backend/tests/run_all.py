@@ -1476,6 +1476,10 @@ UNIT = [
     ("BÀI 54 v5 tester: e2e A/B/token hỏng/fuzz TMS+DJVN vi/en/ko; lỗi khai báo lọt tới handler ngoài cùng; 4 handler "
      "đường kho; quét AST except quanh execute + Authorization + tham số token; 5 đột biến",
      ["tests/test_bai54_v5_tester.py"], ""),
+    # ~4 phut, khong Groq/MES/DB: BAI 54 v5b tester — ma tran /analyze (no_permission / mes_unauthorized / 500 / A) TMS+DJVN
+    # vi/en/ko, tiem loi khai bao tai TUNG lan doc khai bao (kho tat + bat), luat AST R1-R6 co lo khong (RLO = phat hien)
+    ("BÀI 54 v5b tester: ma trận /analyze lỗi khai báo, tiêm lỗi từng lần đọc khai báo, lỗ của luật AST R1–R6",
+     ["tests/test_bai54_v5b_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
