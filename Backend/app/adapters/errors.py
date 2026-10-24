@@ -7,10 +7,15 @@ MA_MES_KHONG_TRA_DU_LIEU = frozenset({MES_HTTP_ERROR, MES_UNREACHABLE, MES_DU_LI
 # BAI 56: cac ma `error` con lai cua payload /analyze / notice, cung MOT cho khai. Cau tra loi theo ma nam o
 # khung_tra_loi.CAU_THEO_MA (khoa bang cac hang nay, khong bang chuoi tran).
 NO_PERMISSION = "no_permission"            # MES tu choi token RIENG cua nguoi hoi (quyen)
-MES_UNAUTHORIZED = "mes_unauthorized"      # MES tu choi token tich hop cua Sun / loi cau hinh FeatureCode
 INTERNAL_ERROR = "internal_error"
 LLM_UNAVAILABLE = "llm_unavailable"
 UPSTREAM_TIMEOUT = "upstream_timeout"
+# Ma `error` mes_* KHONG phai loi moi truong: eval VAN cham luot do (thieu sot cua Sun / token tich hop), khong loai.
+# Moi ma mes_* app.py tra phai nam o DUNG MOT trong hai tap (test_b104_tester T1.0).
+MES_CHUA_CO_API = "mes_chua_co_api"        # BAI 55: Sun chua co API MES cho ke hoach nay (MES khong loi, Sun khong goi)
+MES_UNAUTHORIZED = "mes_unauthorized"      # token tich hop cua Sun bi MES tu choi / loi cau hinh FeatureCode
+MES_MISSING_ACCESS_TOKEN = "mes_missing_access_token"  # thieu token tich hop sau lan UNAUTHORIZED
+MA_MES_KHONG_PHAI_LOI_MOI_TRUONG = frozenset({MES_CHUA_CO_API, MES_UNAUTHORIZED, MES_MISSING_ACCESS_TOKEN})
 
 
 class MesAuthError(Exception):
@@ -61,6 +66,18 @@ def _ma_http(s):
         return int(str(s).strip())
     except (TypeError, ValueError):
         return None
+
+
+class MesChuaCoApi(Exception):
+    """BAI 55: ke hoach khong khop template API MES nao (khong endpoint) -> KHONG goi MES. Truoc day roi ve POST
+    `/report` voi nguyen plan lam body: MES khong co /report (prod 3/3 404, eval 49x 404 + 23x 599, chua bao gio 200)
+    -> nguoi hoi nhan "MES loi 404" (sai: MES khong loi, Sun chua co API cho cau nay) va plan di ra ngoai.
+    app.py tra cau CAU_THEO_MA["mes_chua_co_api"]; entity / metrics chi de ghi log."""
+
+    def __init__(self, entity=None, metrics=None):
+        self.entity = entity
+        self.metrics = metrics
+        super().__init__("chua co API MES cho ke hoach nay (entity=%s)" % (entity,))
 
 
 class ThieuNhaMay(Exception):

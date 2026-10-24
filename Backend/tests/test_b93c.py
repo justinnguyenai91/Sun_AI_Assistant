@@ -157,8 +157,11 @@ if not DOT_BIEN_CON:
         "doc_json nem tho": (GW, "        raise loi_khong_doc_duoc(url or getattr(resp, \"url\", None), method,\n"
                                  "                                 getattr(resp, \"status_code\", 200)) from None",
                              "        raise"),
-        "adapter nuot loi trang 1": (AD, "            except (MesAuthError, httpx.TransportError, mes_gateway.MesKhongDocDuoc):",
-                                     "            except (MesAuthError, httpx.TransportError):"),
+        # BAI 55 (co chu y): bo khoi try/except Exception -> []; trang 1 doc qua r.json() (doc_json) va NOI
+        # MesKhongDocDuoc. Dot bien tuong duong: boc lai cho doc trang 1 va nuot loi thanh [].
+        "adapter nuot loi trang 1": (AD, "            data = r.json()\n",
+                                     "            try:\n                data = r.json()\n"
+                                     "            except mes_gateway.MesKhongDocDuoc:\n                data = []\n"),
         "CachedResponse.json khong qua doc_json": (GW, "        return doc_json(self, self.url)", "        return json.loads(self.text)"),
         "log URL co query": (GW, '        phan.append("url=%s" % _bo_query(url))', '        phan.append("url=%s" % url)'),
         "bo query sai o mot cho dung chung": (GW, '    return str(url).split("?", 1)[0].split("#", 1)[0]', "    return str(url)"),

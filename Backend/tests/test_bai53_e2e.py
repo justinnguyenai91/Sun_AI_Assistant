@@ -153,19 +153,20 @@ for cau in CAU:
         code, b = hoi(cau, ctx)
         rep = [c for c in CAP if c["method"] == "POST" and c["path"].endswith("/report")]
         nhanh_report = [n for n in NHANH if not n["endpoint"] and n["action"] != "production_order_search"]
-        check("E %s | %s: /analyze 200, toi DUNG nhanh POST /report (plan khong endpoint/action, >=1 luot)"
-              % (cau[:30], ten), code == 200 and nhanh_report and rep,
+        # BAI 55 (chu SP qua S2): nhanh khong endpoint KHONG goi MES nua -> MesChuaCoApi -> error mes_chua_co_api
+        check("E %s | %s: /analyze 200, toi DUNG nhanh khong endpoint (>=1 luot) va 0 luot POST /report"
+              % (cau[:30], ten), code == 200 and nhanh_report and not rep and b.get("error") == "mes_chua_co_api",
               (code, b.get("error"), NHANH, [(c["method"], c["path"]) for c in CAP]))
         if mong == USER:
             check("E %s | %s: plan toi adapter CO auth (token nguoi hoi di theo plan)" % (cau[:30], ten),
                   any(n["co_auth"] for n in nhanh_report), nhanh_report)
-        check("E %s | %s: body / URL gui MES KHONG chua token" % (cau[:30], ten),
-              rep and not any(t in c["body"] + c["url"] for c in CAP for t in (USER, SVC)),
-              [c["body"][:200] for c in rep])
+        check("E %s | %s: body / URL moi luot gui MES KHONG chua token" % (cau[:30], ten),
+              not any(t in c["body"] + c["url"] for c in CAP for t in (USER, SVC)),
+              [c["body"][:200] for c in CAP])
         check("E %s | %s: body khong co khoa auth" % (cau[:30], ten),
-              rep and all('"auth"' not in c["body"] for c in rep), [c["body"][:200] for c in rep])
+              all('"auth"' not in c["body"] for c in CAP), [c["body"][:200] for c in CAP])
         check("E %s | %s: token van o header Authorization" % (cau[:30], ten),
-              rep and all(c["auth"] == "Bearer " + mong for c in rep), [c["auth"] and c["auth"][:20] for c in rep])
+              all(c["auth"] == "Bearer " + mong for c in CAP), [c["auth"] and c["auth"][:20] for c in CAP])
         check("E %s | %s: response /analyze khong echo token" % (cau[:30], ten),
               USER not in json.dumps(b, ensure_ascii=False) and SVC not in json.dumps(b, ensure_ascii=False))
 

@@ -186,8 +186,15 @@ sys.path.insert(0, BACKEND)
 import httpx  # noqa: E402
 from app.adapters import mes_api_adapter  # noqa: E402
 from app.adapters.mes_api_adapter import ApiDataAdapter  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
 
 MA = [None]
+
+
+def _goi(ke):
+    # BAI 55: production_order_search qua mes_gateway (GET co cache) -> bo cache trong tien trinh moi lan doi ma
+    mes_gateway._mem_cache.clear()
+    return asyncio.run(ApiDataAdapter()._execute_api(dict(ke)))
 _goc_client = httpx.AsyncClient
 
 
@@ -201,14 +208,24 @@ def _client_gia(*a, **kw):
 KE = {"get": {"action": "production_order_search", "filters": {"from": "2026-09-01", "to": "2026-09-30",
                                                                 "factoryCode": "TMS"},
               "auth": {"mes_token": TOK}},
-      "post": {"action": "bao_cao_b93b", "factoryCode": "TMS", "auth": {"mes_token": TOK}}}
+      # BAI 55: nhanh POST /report (plan khong endpoint) da bo -> nhanh POST con lai la template POST
+      "post": {"action": "bao_cao_b93b", "endpoint": "/bao-cao/b93b", "method": "POST", "factoryCode": "TMS",
+               "auth": {"mes_token": TOK}}}
 httpx.AsyncClient = _client_gia
 try:
+    MA[0] = 404
+    try:
+        asyncio.run(ApiDataAdapter()._execute_api({"action": "bao_cao_b93b", "factoryCode": "TMS",
+                                                   "auth": {"mes_token": TOK}}))
+        check("khong endpoint: nem MesChuaCoApi (BAI 55, khong goi /report)", False)
+    except Exception as e:  # noqa: BLE001
+        check("khong endpoint: nem MesChuaCoApi (BAI 55, khong goi /report) (duoc %s)" % type(e).__name__,
+              type(e).__name__ == "MesChuaCoApi")
     for nhanh, ke in KE.items():
         for ma in (404, 500, 502, 503, 599):
             MA[0] = ma
             try:
-                asyncio.run(ApiDataAdapter()._execute_api(dict(ke)))
+                _goi(ke)
                 check("%s %d: nem HTTPStatusError" % (nhanh, ma), False)
             except httpx.HTTPStatusError as e:
                 check("%s %d: response.status_code" % (nhanh, ma), e.response.status_code == ma)
@@ -219,10 +236,10 @@ try:
                 check("%s %d: nem HTTPStatusError (duoc %s)" % (nhanh, ma, type(e).__name__), False)
         MA[0] = 200
         check("%s 200 rong -> [] (khong co du lieu nhu cu)" % nhanh,
-              asyncio.run(ApiDataAdapter()._execute_api(dict(ke))) == [])
+              _goi(ke) == [])
         MA[0] = 401
         try:
-            asyncio.run(ApiDataAdapter()._execute_api(dict(ke)))
+            _goi(ke)
             check("%s 401: nem MesAuthError" % nhanh, False)
         except mes_api_adapter.MesAuthError:
             check("%s 401: nem MesAuthError" % nhanh, True)

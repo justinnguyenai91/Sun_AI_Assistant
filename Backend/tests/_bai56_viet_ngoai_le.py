@@ -29,9 +29,12 @@ VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', 'run'): (4, 'LOG'),
     ('app/adapters/dw_reader.py', 'stock_month'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'truy_vet'): (1, 'LOG'),
-    ('app/adapters/errors.py', '__init__'): (1, 'NO'),
+    # v5: thong diep Exception (ThieuNhaMay, MesChuaCoApi) chi vao log — app.py bat roi tra cau CAU_THEO_MA / hoi lai
+    ('app/adapters/errors.py', '__init__'): (2, 'LOG'),
     ('app/adapters/mes_api_adapter.py', '_execute_api'): (1, 'NO'),
     ('app/adapters/mes_gateway.py', 'loi_khong_doc_duoc'): (1, 'NO'),
+    # v5 (gop sun/job BAI55): chuoi chu thich thuoc tinh DICH_VU_TOKEN_ENV — khong hien o dau
+    ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     ('app/adapters/oee_service.py', 'execute'): (2, 'RE'),
     ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'NO'),
     ('app/adapters/supply_service.py', '_inout_cols'): (3, 'NO'),

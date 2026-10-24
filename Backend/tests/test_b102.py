@@ -224,15 +224,17 @@ finally:
 # ---------------------------------------------------------------- 3. dot bien (ban sao trong mkdtemp)
 CHON_DB = ["h1859_dj", "h1859_hq", "vi_ct_homqua", "vi_401_t8", "so_cu_bd", "so_moi"]
 LUU = "                        await context_manager.extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)\n"
-BAT = "            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError):\n"
+# BAI 55 (co chu y): MesChuaCoApi (ke hoach da chot, MES khong co API) di CUNG nhanh luu ngu canh B102 -> moc
+# theo dong moi; hai dot bien duoi chi bo dung phan ten cua chung, giu MesChuaCoApi.
+BAT = "            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError, MesChuaCoApi):\n"
 DOT_BIEN = {
     "bo luu ngu canh khi MES loi": [("app/app.py", LUU, "                        pass\n")],
     "planner khong ghi ke hoach da chot": [("app/planner/planner.py",
                                             "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
     "chi luu khi HTTPStatusError (bo timeout/401)": [("app/app.py", BAT,
-                                                       "            except (httpx.HTTPStatusError,):\n")],
+                                                       "            except (httpx.HTTPStatusError, MesChuaCoApi):\n")],
     "chi luu khi timeout/401 (bo 599/404)": [("app/app.py", BAT,
-                                               "            except (httpx.TransportError, MesAuthError):\n")],
+                                               "            except (httpx.TransportError, MesAuthError, MesChuaCoApi):\n")],
     "nhanh loi khong danh dau chua co so": [("app/app.py", "*_kh_loi, chua_co_so=True)", "*_kh_loi)")],
     "get_last_result bo qua dau": [("app/cache/redis_cache.py",
                                     "await self.redis_client.exists(khoa_chua_co_so(session_id)):", "False:")],

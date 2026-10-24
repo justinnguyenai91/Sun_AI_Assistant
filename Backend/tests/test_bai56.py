@@ -183,9 +183,10 @@ def _dinh_dang_het():
 check("B16 moi mau cau dinh dang duoc voi dung tham so cua no (dau %% khong vo): %s" % _dinh_dang_het()[:3],
       not _dinh_dang_het())
 check("B2 danh muc > 100 ma", len(ktl._CAU) >= 100)
-MA_LOI = {errors.INTERNAL_ERROR, errors.LLM_UNAVAILABLE, errors.UPSTREAM_TIMEOUT, errors.NO_PERMISSION,
-          errors.MES_UNAUTHORIZED, errors.MES_UNREACHABLE, errors.MES_HTTP_ERROR, errors.MES_DU_LIEU_HONG}
-check("B3 CAU_THEO_MA khoa bang hang errors.* (du 8 ma)", set(ktl.CAU_THEO_MA) == MA_LOI)
+# BAI 56 v5 (gop sun/job): tap ma lay tu CHINH errors.py (moi hang chuoi viet HOA), khong liet ke tay — ma moi khai o
+# errors ma thieu cau 3 ngon ngu -> B3 SAI
+MA_LOI = {v for k, v in vars(errors).items() if k.isupper() and isinstance(v, str)}
+check("B3 CAU_THEO_MA khoa bang hang errors.* (du %d ma)" % len(MA_LOI), set(ktl.CAU_THEO_MA) == MA_LOI and len(MA_LOI) >= 10)
 check("B4 CAU_THEO_MA phu ca 3 ma MES khong tra du lieu", errors.MA_MES_KHONG_TRA_DU_LIEU <= set(ktl.CAU_THEO_MA))
 for ma in MA_LOI:
     bo = ktl.CAU_THEO_MA[ma]

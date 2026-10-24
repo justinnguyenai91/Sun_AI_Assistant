@@ -449,12 +449,16 @@ for n in ast.walk(ast.parse(src)):
                 for x in ast.walk(v):
                     if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.startswith("mes_"):
                         ma_app.add(x.value)
+                    # BAI 56 v5 (gop): app.py dung hang errors.* (ke ca NO_PERMISSION) — gom theo GIA TRI tien to mes_,
+                    # dung pham vi ten test "ma mes_*", khong them tay ma ngoai tien to
                     if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors":
-                        ma_app.add(getattr(ERR, x.attr))
+                        v_ = getattr(ERR, x.attr)
+                        if isinstance(v_, str) and v_.startswith("mes_"):
+                            ma_app.add(v_)
 khong_thuoc = ma_app - ERR.MA_MES_KHONG_TRA_DU_LIEU
-check("T6 ma mes_* app.py tra ngoai tap chung chi la ma TOKEN / CAU HINH", khong_thuoc <= {"mes_unauthorized", "mes_missing_access_token", ERR.NO_PERMISSION}, khong_thuoc)
-# BAI 56: app.py dung hang errors.NO_PERMISSION (truoc la chuoi "no_permission" khong co tien to mes_ nen khong lot vao quet) —
-# de bai: "CAU_THEO_MA / cau loi khoa bang cac hang errors.*" -> ma khong quyen cung la hang, van chi la ma quyen/token
+# tap "khong phai loi moi truong" khai MOT cho o errors.py (token / cau hinh / Sun chua co API) — khong viet tay o day
+check("T6 ma mes_* app.py tra ngoai tap chung chi thuoc errors.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG",
+      khong_thuoc <= set(ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG), khong_thuoc)
 
 # ---- T7 cham eval khong con danh sach ma lieu viet tay: moi dau hieu "mes_*" trong run_eval.py chi o chu thich / docstring
 sr = open(os.path.join(HERE, "eval", "run_eval.py"), encoding="utf-8").read()

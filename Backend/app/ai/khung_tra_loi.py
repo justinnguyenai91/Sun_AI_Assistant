@@ -2214,6 +2214,15 @@ CAU_THEO_MA: Dict[str, Dict[str, str]] = {
         "MES từ chối token tích hợp của Sun — cần quản trị cấp lại token.",
         "MES rejected Sun's integration token — an administrator needs to renew it.",
         "MES가 Sun의 연동 토큰을 거부했습니다 — 관리자가 토큰을 다시 발급해야 합니다."),
+    errors.MES_MISSING_ACCESS_TOKEN: _ba(
+        "Sun chưa có token tích hợp MES — cần quản trị cấu hình token.",
+        "Sun has no MES integration token — an administrator needs to configure it.",
+        "Sun에 MES 연동 토큰이 없습니다 — 관리자가 토큰을 설정해야 합니다."),
+    # BAI 55: ke hoach khong khop API MES nao -> Sun khong goi MES. Khong phai MES loi, thu lai cung khong khac.
+    errors.MES_CHUA_CO_API: _ba(
+        "Sun chưa có API MES để lấy dữ liệu cho câu hỏi này. Bạn thử hỏi cách khác hoặc báo quản trị Sun.",
+        "Sun does not have an MES API for this question yet. Try asking it another way or tell the Sun administrator.",
+        "Sun에는 아직 이 질문에 대한 MES API가 없습니다. 다른 방식으로 질문하거나 Sun 관리자에게 알려 주세요."),
     errors.MES_UNREACHABLE: _ba(*(cau_loi_mes_unreachable(l) for l in ("vi", "en", "ko"))),
     errors.MES_HTTP_ERROR: _ba(*(cau_loi_mes(errors.MES_HTTP_ERROR, l) for l in ("vi", "en", "ko"))),
     errors.MES_DU_LIEU_HONG: _ba(*(cau_loi_mes(errors.MES_DU_LIEU_HONG, l) for l in ("vi", "en", "ko"))),

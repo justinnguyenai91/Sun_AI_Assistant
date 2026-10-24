@@ -221,6 +221,8 @@ def _adapter_po(tr):
     try:
         asyncio.run(a._execute_api({"action": "production_order_search", "auth": {"mes_token": "t"},
                                     "filters": {"factoryCode": "TMS", "time_range": tr}}))
+    except ValueError:
+        pass  # BAI 55: loi cua client gia nay noi ra (khong con nuot thanh []); test chi can params da bat
     finally:
         ad.httpx.AsyncClient = that
         lg.setLevel(muc)

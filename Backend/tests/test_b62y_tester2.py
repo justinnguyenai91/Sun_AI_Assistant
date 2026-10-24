@@ -178,7 +178,8 @@ MIN_HTTP = {"get": 1, "post": 1, "post_base": 1, "po_action": 1, "trang": 2, "gh
 CUA = tuple(MIN_HTTP)
 CUA_KHO = ("kho_loi", "kho_po")
 # duong that phai di qua (path MES) — kiem moc khong lech
-PATH_CAN = {"post_base": "/report", "po_action": "/productionOrder/search", "trang": "/api/v1/b62yt2/trang",
+# BAI 55: post_base khong con di qua /report (0 luot MES) -> bo khoi PATH_CAN
+PATH_CAN = {"po_action": "/productionOrder/search", "trang": "/api/v1/b62yt2/trang",
             "ghep_line": "/productionOrder/search"}
 
 
@@ -279,6 +280,8 @@ def con():
         http = HTTP[n_http:]
         if isinstance(exc, mes_token.TokenHong):
             kq = "hong"
+        elif not http and type(exc).__name__ == "MesChuaCoApi":
+            kq = "chua_co_api"  # BAI 55: ke hoach khong endpoint -> khong goi MES (khong con POST /report)
         elif not http:
             kq = "loi:khong_goi_MES:%s:%s" % (type(exc).__name__ if exc else "-", str(exc)[:80])
         else:
@@ -297,10 +300,16 @@ def con():
         return {"kq": kq, "exc": exc, "http": http, "dw": list(DWCHK), "log": LOG[n_log:], "tai": tai}
 
     def kiem(o, r, mong, cua):
+        if cua == "post_base" and mong != "hong":
+            # BAI 55 (co chu y, B105): MES khong co /report -> ke hoach khong endpoint nem MesChuaCoApi, 0 luot MES;
+            # luat token van chay TRUOC (hong -> TokenHong nhu moi cua) nen nhanh "hong" giu nguyen ky vong.
+            mong = "chua_co_api"
         check("G %s == %s" % (o, mong), r["kq"] == mong, (r["kq"], [x[0] for x in r["http"]][:4]))
         if mong == "hong":
             check("G %s: hong -> 0 MES" % o, not r["http"], r["http"][:3])
             check("G %s: hong -> 0 kiem token kho" % o, not r["dw"], r["dw"])
+        elif mong == "chua_co_api":
+            check("G %s: chua co API -> 0 MES" % o, not r["http"], r["http"][:3])
         else:
             check("G %s: >= %d luot MES" % (o, MIN_HTTP[cua]), len(r["http"]) >= MIN_HTTP[cua],
                   (len(r["http"]), type(r["exc"]).__name__ if r["exc"] else "-", str(r["exc"])[:120]))
@@ -325,9 +334,10 @@ def con():
             kiem("%s|%s" % (cua, ten), chay(cua, auth), mong, cua)
     sys.stdout.write("DO  phan G: %.1f s\n" % (time.time() - t0))
 
-    # ---------------- S: token dich vu bien (duong GET endpoint + POST base)
+    # ---------------- S: token dich vu bien (duong GET endpoint + POST endpoint)
+    # BAI 55 (co chu y): POST base /report da bo (G ghim MesChuaCoApi) -> cua POST con goi MES la template POST
     HONG_DV = "TOKDV-é-hong"
-    for cua in ("get", "post_base"):
+    for cua in ("get", "post"):
         for tdv_ten, tdv in (("dv_rong", ""), ("dv_none", None), ("dv_hong", HONG_DV), ("dv_bearer", "Bearer " + TDV),
                              ("dv_lap", "Bearer Bearer " + TDV), ("dv_u3000", "　" + TDV)):
             for u_ten, u in (("u_none", None), ("u_rong", "  "), ("u_hong", "​"), ("u_zw_giua", TA[:3] + "​"
@@ -370,7 +380,7 @@ TRANG = [
     ("app/planner/semantic_resolver.py", 'auth["mes_token"] = token'),  # ghi (sau pick_user_token)
     ("app/app.py", 'body_ctx.get("token")'),                            # gom bi mat de che, khong goi MES
     ("app/dw/load_raw.py", '_HELD["token"]'),                           # token khoa giu kho, khong phai plan
-    ("app/data/mes_source.py", 'config["token"]'),                      # nguon du lieu cu, cau hinh rieng
+    # BAI 55 (co chu y): app/data/mes_source.py (nguon du lieu cu, khong ai goi) da xoa -> bo khoi danh sach
 ]
 _DOC_RE = re.compile(r"""(?:\.get\(\s*|\[\s*)(["'])(mes_token|token)\1""")
 
@@ -428,12 +438,14 @@ DOT_BIEN = [
     # BAI 53 (8e6c3a79): nhanh POST /report bo httpx thang, di qua mes_gateway.request -> moc cu
     # "r = await client.post(self.base_url, json=payload, headers=headers)" khong con. Hanh vi duoc ghim KHONG doi
     # (header Authorization cua nhanh /report == oracle) -> chi doi moc sang dong goi gateway cua chinh nhanh nay.
-    ("POST base /report: header token dich vu rieng", MA,
-     [('"POST", self.base_url, json_body=payload, headers=headers, timeout=self.timeout,',
-       '"POST", self.base_url, json_body=payload, headers=%s, timeout=self.timeout,' % DV_HDR)]),
+    # BAI 55 (co chu y): nhanh POST /report da bo -> khong con dong de dot bien; dot bien tuong duong o cua goi MES
+    # thay the la dong gateway cua template GET/POST. production_order_search nay qua mes_gateway -> moc dong do.
+    ("template GET/POST: header token dich vu rieng", MA,
+     [('                    json_body=(payload if method == "POST" else None),\n                    headers=headers,\n',
+       '                    json_body=(payload if method == "POST" else None),\n                    headers=%s,\n' % DV_HDR)]),
     ("production_order_search: header token dich vu rieng", MA,
-     [("r = await client.get(url, params=params, headers=headers)",
-       "r = await client.get(url, params=params, headers=%s)" % DV_HDR)]),
+     [('r = await mes_gateway.request("GET", url, params=params, headers=headers, timeout=self.timeout,',
+       'r = await mes_gateway.request("GET", url, params=params, headers=%s, timeout=self.timeout,' % DV_HDR)]),
     ("phan trang trang 2+: header token dich vu rieng", MA,
      [("                method, url, params=p, json_body=payload, headers=headers,",
        "                method, url, params=p, json_body=payload, headers=%s," % DV_HDR)]),
