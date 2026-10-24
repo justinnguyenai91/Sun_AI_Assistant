@@ -214,6 +214,14 @@ try:
     # " AND e.rel NOT IN ('phan_loai')" o hai nhanh de quy (xuoi / nguoc) cua cau walk; moi cau khac va moi tham so
     # y het. Doan them SINH tu B (bc.KG_WALK_BO_REL) -> bo doan do phai ra dung dau van tay ad542f73.
     loc = " AND e.rel NOT IN (%s)" % ", ".join("'%s'" % x for x in bc.KG_WALK_BO_REL) if bc.KG_WALK_BO_REL else None
+    # MHM-P2b1: oracle doc thang yaml B (khong qua mo_hinh_mien / build_core): rel khai di_walk: false -> walk PHAI loc
+    import yaml  # noqa: E402
+    _rel_b = (yaml.safe_load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "config",
+                                           "mo_hinh_mien.yaml"), encoding="utf-8"))
+              .get("kg", {}).get("rel", {}))
+    _bo_b = sorted(k for k, v in _rel_b.items() if (v or {}).get("di_walk") is False)
+    check("1 walk loc dung rel di_walk: false cua B %s (doc thang yaml)" % _bo_b,
+          _bo_b and sorted(bc.KG_WALK_BO_REL) == _bo_b and loc is not None, bc.KG_WALK_BO_REL)
     khac = [c for c in cau if loc and loc in c[0]]
     check("1 cau chat chi khac ad542f73 o loc rel walk %r: dung 1 cau (walk), 2 cho" % loc,
           loc is None or (len(khac) == 1 and khac[0][0].count(loc) == 2 and khac[0] == kg[0]), [c[0][:80] for c in khac])
