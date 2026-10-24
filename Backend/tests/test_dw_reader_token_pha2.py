@@ -168,11 +168,11 @@ def plan(token=GOOD, factory="TMS"):
 
 
 def from_kho(out):
-    return isinstance(out, list) and any(r.get("Mã vật tư") == "KHO1" or r.get("Tồn kho") == 777 for r in out)
+    return isinstance(out, list) and any(r.get("material_code") == "KHO1" or r.get("stock_qty") == 777 for r in out)
 
 
 def from_api(out):
-    return isinstance(out, list) and any(r.get("Mã vật tư") == "API1" for r in out)
+    return isinstance(out, list) and any(r.get("material_code") == "API1" for r in out)
 
 
 def fresh(delay=0.0, codes=None, exc=None, clear_token=True):

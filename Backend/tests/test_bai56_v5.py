@@ -426,6 +426,22 @@ check("N14 khoa_theo_nhan nhan trung hai khoa -> None (khong doan)",
 check("N15 khoa_theo_nhan khoa_co rong / None -> None",
       columns.khoa_theo_nhan("Model", []) is None and columns.khoa_theo_nhan("Model", None) is None)
 
+# NGHI _kiem_spec: spec goi cot bang nhan hien thi (vi/en/ko) -> khoa ky thuat; nhan trung hai khoa -> bao khong co
+from app.ai import phep_tinh as _pt  # noqa: E402
+
+_KC_PO = ["po_no", "po_plan_qty", "po_actual_qty", "po_progress_percent", "status"]
+for lg in LG:
+    for k in ("po_progress_percent", "po_plan_qty"):
+        _o, _l = _pt._kiem_spec({"loai": "trung_binh", "cot": columns.nhan(k, lg)}, _KC_PO, lg)
+        check("N16 _kiem_spec cot = nhan %s %s -> %s" % (k, lg, k), _o is not None and _o.get("cot") == k, (_o, _l))
+_o, _l = _pt._kiem_spec({"loai": "trung_binh", "cot": "po_actual_qty"}, _KC_PO, "vi")
+check("N17 _kiem_spec cot = khoa -> giu khoa", _o is not None and _o.get("cot") == "po_actual_qty", (_o, _l))
+_o, _l = _pt._kiem_spec({"loai": "trung_binh", "cot": "khong co cot nay"}, _KC_PO, "vi")
+check("N18 _kiem_spec cot la -> tu choi", _o is None and _l, (_o, _l))
+if _mo:
+    _o, _l = _pt._kiem_spec({"loai": "tong", "cot": "Model"}, ["po_model", _mo[0]], "vi")
+    check("N19 _kiem_spec nhan trung hai khoa -> tu choi (khong doan)", _o is None and _l, (_o, _l))
+
 # ============================================================================ M. ma loi mes_* + chu giai synthesis
 _MES = sorted(v for k, v in vars(errors).items() if k.isupper() and isinstance(v, str) and v.startswith("mes_"))
 check("M1 errors co ma mes_* (%d)" % len(_MES), len(_MES) >= 5 and errors.MES_MISSING_ACCESS_TOKEN in _MES, _MES)

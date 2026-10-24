@@ -268,7 +268,7 @@ def case_prod_token(tag, factory, tok_key, base, src="FAC01"):
     check("%s%s+%s: 0 bao cao ton qua API (%s)" % (tag, factory, tok_key, stock_api(MES.fetches)),
           not stock_api(MES.fetches))
     check("%s%s+%s: bang tu kho (ma A, closing 10)" % (tag, factory, tok_key),
-          any(str(r.get("Mã vật tư") or r.get("materialCode") or "") == "A" for r in rows))
+          any(str(r.get("material_code") or r.get("materialCode") or "") == "A" for r in rows))
     check("%s%s+%s: co log [DW]" % (tag, factory, tok_key), any("[DW] ton chot ky" in ln for ln in CAP.lines))
 
 
@@ -294,7 +294,7 @@ try:
     check("(c) FAC01: 0 kiem token (%d)" % len(MES.checks), not MES.checks)
     check("(c) FAC01: 0 doc kho (%s)" % Kho.asked, not Kho.asked)
     check("(c) FAC01: 3 bao cao ton qua API (%s)" % stock_api(MES.fetches), len(stock_api(MES.fetches)) == 3)
-    check("(c) FAC01: bang tu API", any(str(r.get("Mã vật tư") or "") == "API1" for r in rows))
+    check("(c) FAC01: bang tu API", any(str(r.get("material_code") or "") == "API1" for r in rows))
     auths = {a for u, a in MES.fetches if any(u.endswith(p) for p in STOCK_PATHS)}
     check("(c) FAC01: goi MES bang token NGUOI HOI, khong phai token dich vu (%s)"
           % ["user" if a == "Bearer " + USER_TOK else ("svc" if a == "Bearer " + SVC_TOK else a) for a in auths],

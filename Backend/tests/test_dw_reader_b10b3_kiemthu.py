@@ -394,8 +394,8 @@ def k6():
         out = asyncio.run(ss.SupplyService().execute(
             {"filters": {"factoryCode": "FAC01", "from": "2026-07-01", "to": "2026-07-31"},
              "fixed_params": {"view": "stock"}, "raw_query": "tồn kho tháng 7", "auth": {"mes_token": TOKEN}}))
-        src = "kho" if any(r.get("Mã vật tư") == "A" for r in out) else (
-            "API" if any(r.get("Mã vật tư") == "API1" for r in out) else "?")
+        src = "kho" if any(r.get("material_code") == "A" for r in out) else (
+            "API" if any(r.get("material_code") == "API1" for r in out) else "?")
         rows.append((name, src))
     print("GHI NHAN K6 token 200 + 1 dong toan null -> %r" % rows)
 
