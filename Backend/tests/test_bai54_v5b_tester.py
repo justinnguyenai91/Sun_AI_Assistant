@@ -667,5 +667,5 @@ if os.environ.get("BAI54V5BT_DOT") and not CON:
 print("\nTONG: %d ca, %d SAI" % (total, fails))
 for s in SAI_TEN:
     print("  SAI:", s)
-print("%s \u2014 %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)
