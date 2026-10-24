@@ -275,7 +275,8 @@ def _chay_chinh():
 # ---------------------------------------------------------------- dot bien
 MUT = {
     "m1 bo save_message nhanh som": (
-        [("app/app.py", 'await context_manager.save_message(session_id=session_id, role="user", content=user_input)',
+        # BAI 54 v5b: nhanh token hong o app._tra_loi_loi_khai_bao (cau goc truyen vao la `cau`)
+        [("app/app.py", 'await context_manager.save_message(session_id=session_id, role="user", content=cau)',
           "pass")], "c"),
     "m2 bo ghep ly_do": ([("app/app.py", '+ (":" + str(_ly_do) if _ly_do else "")', '+ ""')], "b"),
     "m3 khong pop error_ly_do": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
@@ -289,7 +290,7 @@ MUT = {
     "m5 log kem gia tri": ([("app/adapters/mes_token.py", '-> goi MES khong token",', '-> goi MES khong token %s",'),
                             ("app/adapters/mes_token.py", "ten_adapter, len(raw) if isinstance(raw, str) else 0)",
                              "ten_adapter, len(raw) if isinstance(raw, str) else 0, raw)")], "f"),
-    "m6 bo nhanh ko": ([("app/app.py", 'if _loc_th == "ko":', "if False:")], "a"),
+    "m6 bo nhanh ko": ([("app/app.py", 'if locale == "ko":', "if False:")], "a"),  # BAI 54 v5b: _tra_loi_loi_khai_bao
 }
 
 

@@ -415,8 +415,9 @@ MUT = {
                                      'logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES %s", context.get("mesToken"))')], "Z"),
     "m5 dich_vu_token log moi lan": ([("app/adapters/mes_token.py", "_DV_DA_LOG.add(ten_adapter)", "pass")], "B"),
     "m6 bo save_message assistant": ([("app/app.py", 'await context_manager.save_message(session_id=session_id, role="assistant", content=msg)', "pass")], "D"),
-    "m7 persist khong bat loi": ([("app/app.py", 'except Exception as e:\n                logger.warning("Persist luot token hong that bai: %s", _err_kind(e))',
-                                   'except KeyboardInterrupt as e:\n                logger.warning("Persist luot token hong that bai: %s", _err_kind(e))')], "F"),
+    # BAI 54 v5b: nhanh token hong chuyen vao app._tra_loi_loi_khai_bao (MOT chu anh xa) -> neo theo cho moi, cung dot bien
+    "m7 persist khong bat loi": ([("app/app.py", 'except Exception as e2:\n            logger.warning("Persist luot token hong that bai: %s", _err_kind(e2))',
+                                   'except KeyboardInterrupt as e2:\n            logger.warning("Persist luot token hong that bai: %s", _err_kind(e2))')], "F"),
 }
 
 

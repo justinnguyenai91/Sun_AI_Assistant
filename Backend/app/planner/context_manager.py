@@ -9,6 +9,7 @@ from app.models.database import get_db_session
 from app.models.conversation import Conversation, Message, SessionContext
 from app.cache.redis_cache import cache
 from sqlalchemy import select
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,8 @@ class ContextManager:
                 logger.info(f"Created new conversation: {conversation.id} for session: {session_id}")
                 return conversation.id
                 
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.error("Error creating conversation: %s", type(e).__name__)
             return None
@@ -144,6 +147,8 @@ class ContextManager:
                 
                 logger.debug(f"Saved {role} message for session: {session_id}")
                 
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.error("Error saving message: %s", type(e).__name__)
     
@@ -164,6 +169,8 @@ class ContextManager:
                      .where(Conversation.session_id == session_id, chu)
                      .order_by(Message.id.desc()).limit(int(limit) + 4))
                 rows = (await db.execute(q)).all()
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.error("Error reading messages: %s", type(e).__name__)
             return []
@@ -226,6 +233,8 @@ class ContextManager:
                 logger.debug(f"Context from DB for session: {session_id}")
                 return context_data
                 
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.error("Error getting context: %s", type(e).__name__)
             return {}
@@ -301,6 +310,8 @@ class ContextManager:
                 
                 logger.debug(f"Updated context for session: {session_id}")
                 
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             # Loi sau commit (vd cache) van la da luu DB
             logger.error("Error updating context: %s", type(e).__name__)

@@ -3,6 +3,7 @@ from typing import Any, Dict, Union
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,8 @@ async def analyze(
                 "query": request.query
             }
         )
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as exc:
         logger.exception("API.analyze.error")
         raise HTTPException(status_code=500, detail=str(exc))

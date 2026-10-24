@@ -159,6 +159,15 @@ def authorization(token_dich_vu: Any, token: Any = None) -> str:
     return mes_token.bearer(tok, mes_token.clean(token_dich_vu))
 
 
+def nguoi_hoi_gui_token() -> bool:
+    """BAI 54 v5b: nguoi hoi da khai CO gui token rieng (hop le hay hong)? Khong nem (chua khai / dich_vu -> False).
+    Chi cho ham anh xa loi khai bao (app._tra_loi_loi_khai_bao): TokenHong trong luot co token nguoi dung = loi cua
+    nguoi dung (no_permission); trong luot che do dich vu (khong ai gui token) = token tich hop (mes_unauthorized), noi
+    nguoi dung "token gui kem hong" la sai."""
+    k = _NGUOI_HOI.get()
+    return bool(k is not None and k.nguon == "yeu_cau" and (k.hong or k.token))
+
+
 def token_va_hong() -> Tuple[Optional[str], bool]:
     """(token, co gui token ma hong) theo token_nguoi_hoi. CHI cho cua vao (app._analyze_impl) can biet "hong" de tra
     loi no_permission TRUOC moi luot MES; chua khai / tron van nem.

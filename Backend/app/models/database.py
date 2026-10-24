@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 from sqlalchemy.orm import Session
 from sqlalchemy import create_engine
 from .conversation import Base
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,8 @@ async def init_db():
             ):
                 await conn.execute(_text(stmt))
         logger.info("Database initialized successfully")
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:
         logger.warning("Database initialization failed: %s", type(e).__name__)
 

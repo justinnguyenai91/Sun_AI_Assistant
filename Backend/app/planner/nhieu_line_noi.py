@@ -18,6 +18,7 @@ from . import nhieu_line as nl
 from . import ten_goi_map
 from . import thuc_the as tt
 from .factory_registry import api_code
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
         _PK_CACHE[fac] = (now + cfg["cache_ttl_s"], rows)
         return [dict(r) for r in rows]
     except asyncio.CancelledError:
+        raise
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
         raise
     except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi: khong co PK, khong vo cau hoi
         logger.warning("nhieu_line_noi: khong nap duoc danh muc line %s: %s", fac, type(e).__name__)

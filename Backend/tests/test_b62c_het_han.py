@@ -332,7 +332,9 @@ def _chay_chinh():
 MUT = {
     "m1 bo status o mes_gateway.loi_quyen (B93d: cho dung loi quyen chung)": (
         [("app/adapters/mes_gateway.py", "str(status), status=status,", "str(status),")], "a"),
-    "m2 bo dieu kien _user_token": ([("app/app.py", "if _user_token and not _cfg_err:", "if True and not _cfg_err:")], "e"),
+    # BAI 54 v5b: nhanh TokenHong roi _tra_loi_mes_auth (sang _tra_loi_loi_khai_bao) -> dieu kien gop mot dong
+    "m2 bo dieu kien _user_token": ([("app/app.py", "if _user_token and not _cfg_err and la_loi_token(e):",
+                                      "if True and not _cfg_err and la_loi_token(e):")], "e"),
     "m3 coi 403 la het_han": ([("app/adapters/errors.py", "in (401, 601)", "in (401, 403, 601)")], "c"),
     "m4 bo pop": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
                     '_ly_do = payload.get("error_ly_do")')], "a"),
@@ -340,7 +342,8 @@ MUT = {
         [("app/app.py", '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)',
           '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)\n'
           '        logger.info("tok %s", _user_tok)')], "j"),
-    "m6 bo not _cfg_err": ([("app/app.py", "if _user_token and not _cfg_err:", "if _user_token:")], "f"),
+    "m6 bo not _cfg_err": ([("app/app.py", "if _user_token and not _cfg_err and la_loi_token(e):",
+                             "if _user_token and la_loi_token(e):")], "f"),
 }
 
 

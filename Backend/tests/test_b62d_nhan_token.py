@@ -498,7 +498,9 @@ MUT = {
     "m10 go closure dem_serial": ([("app/app.py", "                return await _tra_loi_mes_auth(e)\n            except (_dss.HoiLai",
                                     "                raise\n            except (_dss.HoiLai")], "Bds"),
     "m11 bo log nhan lich ca": ([(_F + "oee_service.py", '"token" if la_loi_token(e) else "quyen"', '"quyen"')], "C11"),
-    "m12 TokenHong khong nhan": ([("app/app.py", '_ly = "token_hong"', '_ly = None')], "Btv"),
+    # BAI 54 v5b: nhan token_hong dat o MOT cho (app._tra_loi_loi_khai_bao)
+    "m12 TokenHong khong nhan": ([("app/app.py", '"error": "no_permission", "error_ly_do": "token_hong",',
+                                   '"error": "no_permission",')], "Btv"),
 }
 
 

@@ -32,6 +32,7 @@ except Exception:  # pragma: no cover
 
 from .factory_registry import api_code
 from .scope_filters import _fold
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -770,6 +771,8 @@ async def nap_danh_muc_may(factory: Any) -> List[Dict[str, Any]]:
         return rows
     except asyncio.CancelledError:
         raise
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi / qua gio: khong nhan ten may, khong vo cau hoi
         logger.warning("thuc_the: khong nap duoc danh muc may %s: %s", fac, type(e).__name__)
         _DM_CACHE[fac] = (now + cfg["cache_loi_s"], [])
@@ -1018,6 +1021,8 @@ async def nap_danh_muc_ma(factory: Any) -> Dict[str, Any]:
                     rec = await asyncio.wait_for(conn.fetch(sql, fac), dw_reader.COMMAND_TIMEOUT_S + 1)
                 except asyncio.CancelledError:
                     raise
+                except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                    raise
                 except Exception as e:  # noqa: BLE001 — mot danh muc hong khong lam mat danh muc khac
                     loi += 1
                     logger.warning("thuc_the: khong doc duoc danh muc %s %s: %s", loai, fac, type(e).__name__)
@@ -1027,6 +1032,8 @@ async def nap_danh_muc_ma(factory: Any) -> Dict[str, Any]:
                     if isinstance(v, str):
                         rows.append((loai, v))
     except asyncio.CancelledError:
+        raise
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
         raise
     except Exception as e:  # noqa: BLE001 — kho tat / mat ket noi
         logger.warning("thuc_the: khong nap duoc danh muc ma %s: %s", fac, type(e).__name__)

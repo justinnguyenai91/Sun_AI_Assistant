@@ -58,6 +58,8 @@ async def lifespan(app: FastAPI):
     try:
         from app.models.database import init_db
         await init_db()
+    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:
         logger.warning("Database initialization failed: %s", _err_kind(e))
 
@@ -1962,6 +1964,8 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
                     return _mn.dong_oee_kho(got.get("rows") or [])
                 got = await _dw.po_range(code, ky[0], ky[1])
                 return list(got.get("rows") or [])
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as e:  # noqa: BLE001 — DwUnavailable hay loi khac: bo phia nay, khong ve API
                 logger.info("[Moc] lich su kho bo qua (%s)", type(e).__name__)
                 return None
@@ -1969,6 +1973,8 @@ async def _lich_su_cho_bang(rows: Any, nguon: Any, loc: Any = None) -> Any:
         kt, bt = _mn.ky_truoc(a, b), _mn.ba_thang_truoc(a)
         return [_mn.lich_su(rows, await doc(kt), await doc(bt), t, nhan_ky_truoc=_mn.nhan_ky(kt),
                             nhan_3thang=_mn.nhan_ky(bt))]
+    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001 — lich su la phan them
         logger.warning("[Moc] lich su bo qua: %s", type(e).__name__)
         return None
@@ -2502,6 +2508,75 @@ def _sua_surrogate(s: str) -> str:
     return "".join(out)
 
 
+def _cau_token_tich_hop(e, locale):
+    """Cau "token tich hop (dich vu) bi tu choi" - MOT cho cho _tra_loi_mes_auth va _tra_loi_loi_khai_bao."""
+    return (f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
+            f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
+            if locale == "vi" else
+            f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
+            "Please renew OEE_API_TOKEN and retry.")
+
+
+async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, locale, session_id, user_id,
+                                factory_code, cau, da_luu_cau):
+    """BAI 54 v5b: MOT cho quyet "loi khai bao nguoi hoi -> phan hoi /analyze" (ratchet R6 test_bai54_v5).
+
+    - TokenHong khi nguoi hoi CO gui token (khai hong / lop duoi van bao hong): loi cua NGUOI DUNG -> 200
+      no_permission, cau co dinh vi/en/ko, error_ly_do token_hong (meter), luu cap hoi/dap. B62 (H72=b): khong lui ve
+      token dich vu.
+    - TokenHong o che do dich vu (khong ai gui token): token tich hop -> mes_unauthorized (cau cua _tra_loi_mes_auth).
+    - ChuaKhaiNguoiHoi / TronNguoiHoi: loi cua MA (cua vao thieu / tron khai bao) -> 500 internal_error co dinh, log
+      da che; khong lo ten lop / token.
+    Moi cho khac chi re-raise; handler ngoai cung cua _analyze_impl la noi goi duy nhat."""
+    from app.adapters import mes_token as _mt
+    if isinstance(e, _mt.TokenHong) and not _auth_plan.nguoi_hoi_gui_token():
+        # che do dich vu (khong ai gui token): khong noi "token gui kem hong" - cung cau token tich hop voi
+        # _tra_loi_mes_auth (B62d: dich vu -> mes_unauthorized, khong nhan, khong 500)
+        msg = _cau_token_tich_hop(e, locale)
+        if session_id:
+            try:
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            except _auth_plan.LOI_KHAI_BAO:  # R4
+                raise
+            except Exception as e2:
+                logger.warning("Persist luot token tich hop hong that bai: %s", _err_kind(e2))
+        return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                "error": "mes_unauthorized", "rewritten_input": None}
+    if not isinstance(e, _mt.TokenHong):
+        _log_scrubbed_exception("ERROR in /analyze (loi khai bao)", e, request, auth_api, context,
+                                request_id=request_id)
+        return JSONResponse(status_code=500, content={"error": "internal_error",
+                                                      "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
+                                                      "request_id": request_id})
+    logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
+    if locale == "ko":
+        msg = ("함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
+               "MES에 다시 로그인한 후 다시 질문해 주세요.")
+    elif locale == "vi":
+        msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
+               "Bạn đăng nhập lại MES rồi hỏi lại.")
+    else:
+        msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
+               "Please sign in to the MES again and retry.")
+    # B62b: luot bi tu choi van luu cap hoi/dap (cau goc), neu khong cuoc tro chuyen mat dau vet. B65-4d: co chung
+    # da_luu_cau - cau nguoi dung da luu o giua luot thi khong luu lai. Loi luu khong lam hong cau tra loi.
+    if session_id:
+        try:
+            await context_manager.get_or_create_conversation(
+                session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+            if not da_luu_cau.get("v") and cau:
+                await context_manager.save_message(session_id=session_id, role="user", content=cau)
+                da_luu_cau["v"] = True
+            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+        except _auth_plan.LOI_KHAI_BAO:  # R4: dang tra loi chinh loi khai bao, loi khai bao moi thi noi len
+            raise
+        except Exception as e2:
+            logger.warning("Persist luot token hong that bai: %s", _err_kind(e2))
+    # error_ly_do: khoa noi bo, chi de meter ghi error_code "no_permission:token_hong"; bi pop truoc khi tra body
+    return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+            "error": "no_permission", "error_ly_do": "token_hong", "rewritten_input": None}
+
+
 async def _analyze_impl(request: Request, authorization: str | None = Header(None)):
     """
     Endpoint nhận input từ User/UI (chat text, query, action request),
@@ -2666,6 +2741,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _rows_ls = await context_manager.recent_messages(
                     session_id, user_id, limit=2 * CHAT_LICH_SU_LUOT + 1, exclude_request_id=_rid_ls)
                 lich_su = _chat_lich_su(_rows_ls, (text, _cau_goc_luot))
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as e:  # noqa: BLE001
                 logger.info("[B88] khong doc duoc lich su chat: %s", type(e).__name__)
                 lich_su = []
@@ -2749,38 +2826,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _da_luu_cau = {"v": False}
         from app.adapters import mes_token as _mt_scrub
         # BAI 54 v5: token nguoi hoi = KHAI BAO cua cua vao (_analyze_chinh khai nguoi_hoi(context) cua chinh yeu cau
-        # nay), khong tu chon lai tu context: hai duong chon token cho mot luot la hai su that. token_va_hong khong nem
-        # TokenHong (nhanh tra som no_permission ben duoi); chua khai / tron van nem.
-        _mes_user_token, _hong_nh = _auth_plan.token_va_hong()
-        if _hong_nh:
-            # B62 (H72=b, chu SP 19/10): co gui token ma hong -> tu choi ngay, 0 luot MES. Truoc day coi nhu khong token
-            # -> chay bang token dich vu = nguoi gui token rac xem duoc du lieu bang quyen cua Sun.
-            logger.info("[MES] token nguoi dung hong -> no_permission, khong goi MES")
-            _loc_th = str(locale)
-            if _loc_th == "ko":
-                msg = ("함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
-                       "MES에 다시 로그인한 후 다시 질문해 주세요.")
-            elif _loc_th == "vi":
-                msg = ("Token MES gửi kèm không hợp lệ nên Sun không truy vấn MES thay bạn. "
-                       "Bạn đăng nhập lại MES rồi hỏi lại.")
-            else:
-                msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
-                       "Please sign in to the MES again and retry.")
-            # B62b: luot nay tra som truoc buoc luu lich su -> luu cap hoi/dap o day (cau goc, khong qua rewrite),
-            # neu khong cuoc tro chuyen mat dau vet luot bi tu choi. Loi luu khong duoc lam hong cau tra loi.
-            try:
-                await context_manager.get_or_create_conversation(
-                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-                # B65-4d: dung co chung _da_luu_cau (khai bao truoc nhanh nay) - 1 cau nguoi dung = 1 dong
-                if not _da_luu_cau["v"]:
-                    await context_manager.save_message(session_id=session_id, role="user", content=user_input)
-                    _da_luu_cau["v"] = True
-                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            except Exception as e:
-                logger.warning("Persist luot token hong that bai: %s", _err_kind(e))
-            # error_ly_do: khoa noi bo, chi de meter ghi error_code "no_permission:token_hong"; bi pop truoc khi tra body
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "error": "no_permission", "error_ly_do": "token_hong", "rewritten_input": None}
+        # nay), khong tu chon lai tu context: hai duong chon token cho mot luot la hai su that.
+        # BAI 54 v5b (LOI-1): cong vao KHONG tu dung cau tra loi cho token hong nua. Truoc day cong (no_permission +
+        # cau "token gui kem khong hop le"), duong planner (_tra_loi_mes_auth: "khong co quyen") va handler ngoai cung
+        # (500) moi cho mot kieu -> cung mot TokenHong ra ba ket qua. Nay token hong / chua khai / tron noi len o day
+        # nhu moi cho khac va chi handler ngoai cung goi _tra_loi_loi_khai_bao (MOT chu anh xa). B62 (H72=b) giu
+        # nguyen: noi len TRUOC moi luot MES -> 0 luot.
+        _mes_user_token = _auth_plan.token_nguoi_hoi()
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -2813,6 +2865,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _da_luu_cau["v"] = True
                 if assistant_text:
                     await context_manager.save_message(session_id=session_id, role="assistant", content=assistant_text)
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as e:
                 logger.warning("Persist chat exchange failed: %s", _err_kind(e))
 
@@ -2848,6 +2902,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _fc_kb:
                 try:
                     _fc_kb = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
+                except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                    raise
                 except Exception:
                     _fc_kb = None
             _kq = await _cn.xu_ly_khai_bao(_kb, user_id, _fc_kb, locale)
@@ -2878,6 +2934,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _lenh_ng = _ngd.phan_tich(user_input)
             if _lenh_ng and _lenh_ng.get("loai") == "dat" and _la_loi_ke_lai(user_input, _ngd._chuan):
                 _lenh_ng = None  # B80/b2: "sep bao target OEE 90%" = ke lai, khong phai lenh dat -> khong luu
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as _e:  # noqa: BLE001 — nguong la phan them, hong thi luot di nhu cu
             logger.warning("[NguongGiaDinh] doc / tach lenh loi: %s", type(_e).__name__)
             _lenh_ng = None
@@ -2900,6 +2958,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         # H53: chi noi "da luu" khi DB that su commit (DB tat / khong phien / loi -> False)
                         _luu_ng = (await context_manager.update_context(
                             session_id, {"nguong_gia_dinh": _gd_moi})) is True
+                    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                        raise
                     except Exception as _e:  # noqa: BLE001
                         logger.warning("[NguongGiaDinh] luu loi: %s", type(_e).__name__)
                     _nd_ng.dat_nguong_luot(_gd_moi)
@@ -2959,6 +3019,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "session_id": session_id,
                         **_phan_ng,
                     })
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as _e:  # noqa: BLE001
                 logger.warning("[NguongGiaDinh] xu ly lenh loi, di tiep nhu cu: %s", type(_e).__name__)
                 _lenh_ng = None
@@ -3164,6 +3226,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         tool_plan, user_input, saved_ctx or {}, _cot_bc or None, _tro_bc,
                         rows=_rows_bc if isinstance(_rows_bc, list) else None)
                     _bang_cu_khong_du = bool(_ly_do_bc)
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
                 logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)
                 tool_plan = None
@@ -3204,6 +3268,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _is_data_req:
                 try:
                     _saved_ctx_probe = await context_manager.get_context(session_id)
+                except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                    raise
                 except Exception:
                     _saved_ctx_probe = None
                 if (_saved_ctx_probe or {}).get("last_entity"):
@@ -3304,6 +3370,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     effective_input = _keep_user_dates(user_input, effective_input)
                     effective_input = _keep_user_central_time(user_input, effective_input)
                     logger.info(f"[Rewriter] '{user_input}' -> '{effective_input}'")
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.warning(f"Query rewrite failed: {_safe_err(e, request, authorization, context)}")
 
@@ -3422,13 +3490,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _cfg_err = la_loi_cau_hinh(e)
             # B62c: dau vet van hanh - token nguoi dung bi MES tu choi 401/601 = het han (khac 403 = thieu quyen that).
             # Chi danh nhan cho meter (error_code), khong doi thong diep / body.
-            # B62d: TokenHong (token gui kem rac, bi bat o giua luot) = nhan token_hong nhu nhanh tra som.
+            # BAI 54 v5b: TokenHong KHONG toi day (moi `except MesAuthError` co `except LOI_KHAI_BAO: raise` dung truoc,
+            # ratchet R4) -> chi con loi MES that 401/403/601; token hong do _tra_loi_loi_khai_bao tra loi.
             _ly = None
-            if _user_token and not _cfg_err:
-                if isinstance(e, _mt_scrub.TokenHong):
-                    _ly = "token_hong"
-                elif la_loi_token(e):
-                    _ly = "token_het_han"
+            if _user_token and not _cfg_err and la_loi_token(e):
+                _ly = "token_het_han"
             if _cfg_err:
                 msg = (
                     f"Sun đang gọi MES sai cấu hình FeatureCode ({_endpoint_label(e.endpoint, locale)}), "
@@ -3450,13 +3516,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 )
                 logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             else:
-                msg = (
-                    f"Không truy cập được MES ({e.endpoint}): token tích hợp bị từ chối "
-                    f"({e.detail}). Cần cấp lại token (OEE_API_TOKEN) rồi thử lại."
-                    if locale == "vi" else
-                    f"MES rejected the integration token for {e.endpoint} ({e.detail}). "
-                    "Please renew OEE_API_TOKEN and retry."
-                )
+                msg = _cau_token_tich_hop(e, locale)
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
             return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
@@ -3530,6 +3590,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "from": _sc.get("last_time_from"),
                         "to": _sc.get("last_time_to"),
                         "entity": _sc.get("last_entity")}
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as _e:
                 logger.warning("Khong doc duoc ngu canh cho hoi-dap: %s", _e)
             # B53b2: "line nao ... nhat?" hoi tren bang vua xem (H05.4/H06.3 co the di nhanh nay) -> tra loi
@@ -3608,6 +3670,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # dumping a planner result the user did not ask for.
                 try:
                     qa_answer = await _chat_via_llm(user_input)
+                except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                    raise
                 except Exception as e:
                     logger.warning(f"QA chat fallback failed: {_safe_err(e, request, authorization, context)}")
             if not qa_answer and last_rows:
@@ -3744,6 +3808,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "session_id": session_id,
                     })
                 return await _tra_loi_bang_cu(e.vi if _vi else e.en, nguon="truy_vet_ve_duong_cu")
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except MesAuthError as e:
                 # B62d: truy vet chay NGOAI try cua planner.execute -> khong bat o day thi MesAuthError thanh 500
                 return await _tra_loi_mes_auth(e)
@@ -3790,6 +3856,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale})  # BAI 54 v4: token = khai bao
                 _ds_txt, _ds_rows, _ds_int = _kq_ds["chat_text"], _kq_ds["rows"], "query"
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except MesAuthError as e:
                 # B62d: dem_serial cung chay ngoai try cua planner.execute (xem truy_vet o tren)
                 return await _tra_loi_mes_auth(e)
@@ -3855,6 +3923,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if not _fc_cn:
                 _fc_cn = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
             _ho_so = await _cn.ap_dung(user_input, user_id, _first_factory_code(user_input), _fc_cn, locale)
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as _e:
             logger.warning("[CaNhan] khong ap duoc ho so: %s", type(_e).__name__)
             _ho_so = {}
@@ -4195,6 +4265,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     except (httpx.TransportError, httpx.HTTPStatusError, HoiSauVeDuongCu, HoiSauTraLoi, TraKhoTraLoi,
                             ThieuNhaMay, MesAuthError, MesChuaCoApi):  # B93b: MES 404/5xx o lan 2 -> cau B93, khong duong cu
                         raise
+                    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                        raise
                     except Exception as _e:  # noqa: BLE001 — loi la o lan 2 -> duong cu + ghi chu, khong 500
                         logger.warning("[TraKho] lan 2 loi %s -> duong cu", type(_e).__name__)
                         raise e1
@@ -4219,6 +4291,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _kh_loi is not None:
                     try:
                         await context_manager.extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)
+                    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                        raise
                     except Exception as _e_kh:  # noqa: BLE001 — luu ngu canh la phan them, khong che loi MES
                         logger.warning("Failed to save context after MES error: %s", _err_kind(_e_kh))
                 raise
@@ -4280,6 +4354,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "planner_result": {"data": [], "count": 0},
                 "needs_factory": True,
             }
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except MesAuthError as e:
             return await _tra_loi_mes_auth(e)
         except MesChuaCoApi:
@@ -4320,6 +4396,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if execution_plan:
                 decision = execution_plan
                 planner_response.pop("_execution_plan", None)
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.warning("Failed to save context: %s", _err_kind(e))
 
@@ -4726,15 +4804,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception:
             rid = None
         rid = rid or getattr(request.state, "request_id", None)
-        _log_scrubbed_exception("ERROR in /analyze", e, request, authorization,
-                                locals().get("context") if isinstance(locals().get("context"), dict) else None,
-                                request_id=rid)
+        _l = locals()
+        _ctx_log = _l.get("context") if isinstance(_l.get("context"), dict) else None
         if isinstance(e, _auth_plan.LOI_KHAI_BAO):
-            # BAI 54 v5: loi khai bao (chua khai / tron quyen / token hong lot qua cua vao) = loi cua MA: 500 co dinh,
-            # khong phan loai theo chu cua thong diep ben duoi (chu "503" / "timed out" -> doi nham thanh LLM / MES).
-            return JSONResponse(status_code=500, content={"error": "internal_error",
-                                                          "detail": _PUBLIC_ERROR_DETAIL["internal_error"],
-                                                          "request_id": rid})
+            # BAI 54 v5b (LOI-1): MOT chu anh xa loi khai bao (cong vao / giua luot / duong planner deu noi len toi
+            # day): token hong -> no_permission, chua khai / tron -> 500. Khong phan loai theo chu cua thong diep.
+            _da = _l.get("_da_luu_cau")
+            return await _tra_loi_loi_khai_bao(
+                e, request=request, auth_api=authorization, context=_ctx_log, request_id=rid,
+                locale=str(_l.get("locale") or "vi"), session_id=_l.get("session_id"), user_id=_l.get("user_id"),
+                factory_code=_l.get("factory_code"), cau=_l.get("_cau_goc_luot") or _l.get("user_input"),
+                da_luu_cau=_da if isinstance(_da, dict) else {"v": False})
+        _log_scrubbed_exception("ERROR in /analyze", e, request, authorization, _ctx_log, request_id=rid)
         # msg chi dung de PHAN LOAI nhanh, khong bao gio vao body: thong diep httpx mang URL day du (host noi bo
         # 172.16.x, duong dan API MES). Client nhan cau chung co dinh + request_id; chi tiet da che o log.
         msg = str(e) or e.__class__.__name__

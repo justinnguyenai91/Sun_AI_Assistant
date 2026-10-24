@@ -26,6 +26,7 @@ from app.dw import gio_vn
 
 from . import data_notes
 from .errors import MesAuthError, ThieuNhaMay, la_loi_token
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -208,6 +209,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     d0, d1 = ky
     try:
         snap = await dw_reader.snapshot_date(code)
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001 — kho loi khi doc lich = khong chac
         logger.info("[tra_kho] khong doc duoc ngay ban sao %s: %s", code, type(e).__name__)
         snap = None
@@ -244,6 +247,8 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     # Qua het cong moi goi LLM viet SQL; han_thang = lop kiem sau: literal ky trong SQL khong duoc vuot thang dong
     try:
         r = await tra_kho_llm.sinh_va_chay(plan.get("raw_query"), code, han_thang=han, tu_ngay=d0, den_ngay=d1)
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001 — sinh_va_chay hua khong nem; neu nem thi tra cau co dinh, khong 500
         logger.warning("[tra_kho] sinh_va_chay nem %s", type(e).__name__)
         r = {"ok": False, "ly_do": "ngoai le %s" % type(e).__name__}

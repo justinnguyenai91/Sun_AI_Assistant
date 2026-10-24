@@ -56,6 +56,7 @@ from urllib.parse import urlsplit, urlunsplit
 from app import response_blocks as rb
 from app.dw import gio_vn
 from app.dw import job_dem
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 # Duong dan tuyet doi nhu job_dem.DEFAULT_MES_ENV: job chay tu worktree khac (sun_job) van ghi / doc dung cho
 DEFAULT_OUT_DIR = "/home/sun_agent/sun/_data/job_dem/ra_soat"
@@ -862,6 +863,8 @@ def run(out_dir: str = DEFAULT_OUT_DIR, tu=None, den=None, toi_da: int = TOI_DA,
         try:
             try:
                 rows, rep["canh_bao"] = doc_du_lieu(dsn, tu, max(het_han, den))
+            except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                raise
             except Exception as e:  # noqa: BLE001
                 rep["ket_qua"], rep["ly_do"] = "HONG", "doc DB: " + _loi_an(e, dsn)
                 ghi_bao_cao(out_dir, rep)

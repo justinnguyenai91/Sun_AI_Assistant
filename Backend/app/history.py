@@ -23,6 +23,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
 from sqlalchemy import and_, func, or_, select
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -152,6 +153,8 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
             else:
                 db.add(Message(conversation_id=conv.id, role="assistant", content=text,
                                response_json=stored, request_id=request_id))
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # lich su hong KHONG duoc lam hong cau tra loi
         logger.warning("Khong luu duoc lich su chat (%s): %s", session_id, type(e).__name__)
         if _chan_da_sua(kiem_so):
@@ -193,6 +196,8 @@ async def _thay_cau_da_chan(session_id: str, user_id: Optional[str], started_at:
             )).scalars().all():
                 if m.role == "assistant":
                     m.content = text
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001
         logger.warning("Khong thay duoc cau da chan vao lich su (%s): %s", session_id, type(e).__name__)
 
@@ -248,6 +253,8 @@ async def phien_hop_le(session_id: Any, user_id: Optional[str]) -> bool:
                     select(Conversation).where(Conversation.session_id == session_id))).scalars().first()
             if conv is not None:
                 return conv.user_id == user_id
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:
         logger.warning("Khong kiem duoc chu phien (%s) -> coi nhu phien moi", type(e).__name__)
         return False

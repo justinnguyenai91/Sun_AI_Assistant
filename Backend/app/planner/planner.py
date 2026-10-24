@@ -627,6 +627,8 @@ class Planner:
                                 r["factoryCode"] = fc
                             if isinstance(r, dict):
                                 merged_rows.append(r)
+                except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+                    raise
                 except Exception as e:
                     logger.warning(f"Multi-factory: failed to fetch data for {fc}: {e}")
                     errors.append(f"{fc}: {str(e)}")
@@ -1451,6 +1453,8 @@ class Planner:
             learn_line_names(await self.data_adapter.execute(probe), f.get("factoryCode"))
             logger.info("Hoc ten line cho %s de loc %r: %s", f.get("factoryCode"), word,
                         resolve_line_name(word, f.get("factoryCode")))
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:
             logger.warning("Khong hoc duoc ten line (%s): %s", type(e).__name__, e)
 

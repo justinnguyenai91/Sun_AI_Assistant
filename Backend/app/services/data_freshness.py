@@ -20,6 +20,7 @@ from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import dw_reader
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,8 @@ async def _read_factory(code: str) -> Dict[str, Any]:
     except dw_reader.DwUnavailable as e:
         logger.warning("B58: khong doc duoc kho %s (%s)", code, e)
         return {"error": True}
+    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+        raise
     except Exception as e:  # noqa: BLE001 — loi la nao cung la "chua doc duoc kho", khong de cau hoi 500
         logger.warning("B58: loi doc kho %s (%s)", code, type(e).__name__)
         return {"error": True}

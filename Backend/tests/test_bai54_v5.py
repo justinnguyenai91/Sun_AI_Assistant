@@ -8,7 +8,8 @@
      (_dw_checked) token hong -> TokenHong 0 luot; nha_may_co_quyen; app._nhip_cho_bang; /analyze nhanh _kiem_ma_go.
   C  cache: _token_ok("TMS", "   ") khai A roi khai B -> khong lay ket qua cua A; _QUYEN_AM theo nguoi da khai.
   R  ratchet AST (tu kiem bang doan ma xau): R1 hang Authorization/Bearer, R2 import ten token, R3 pick_user_token,
-     R4 except quanh luot MES de LOI_KHAI_BAO noi len truoc, R5 tham so token chi lam kenh kiem; helper test khong doc
+     R4 except quanh loi goi TOI DUOC loi khai bao (do thi goi AST, khong theo ten) de LOI_KHAI_BAO noi len
+     truoc, R6 MOT ham anh xa loi khai bao -> phan hoi (noi khac chi re-raise), R5 tham so token chi lam kenh kiem; helper test khong doc
      frame.
   E  e2e /analyze vi/en/ko x TMS/DJVN: token A -> moi luot A; token hong -> no_permission, 0 luot.
 KHAI TUONG MINH (nguoi_hoi / dich_vu), khong doc frame. 0 Groq, 0 MES that, 0 DB.
@@ -401,93 +402,249 @@ def r3(nguon):
     return sai
 
 
-# R4 (MOT luat): moi `except Exception` / `MesAuthError` (hoac bare / BaseException...) bao quanh loi goi MES phai de
-# LOI_KHAI_BAO noi len TRUOC. "Loi goi MES" = ham doc khai bao (auth_plan.token_nguoi_hoi / token_va_hong /
-# authorization) va moi ham ma MOI dinh nghia cung ten deu goi mot ham nhu the (lan truyen chi qua ten khong mo ho:
-# ten chung nhu execute co dinh nghia khong goi MES -> khong lan). Hop le: `except LOI_KHAI_BAO` dung truoc; handler
-# re-raise tran; MesAuthError ma re-raise khi la_loi_token / chuyen _tra_loi_mes_auth; handler kiem
-# isinstance(e, LOI_KHAI_BAO) dau tien. Ngoai le CO TEN duy nhat: planner._warm (tac vu nen, khong co nguoi nhan loi).
-DOC_KHAI = {"token_nguoi_hoi", "token_va_hong", "authorization"}
+# R4 (MOT luat, KHONG theo ten - BAI 54 v5b): moi except bat duoc lop cha cua loi khai bao (Exception / BaseException /
+# tran / RuntimeError / ValueError / MesAuthError) ma than try GOI TOI DUOC ham nem loi khai bao phai: co `except
+# LOI_KHAI_BAO` dung TRUOC, hoac re-raise tran, hoac lenh re dau tien la `isinstance(e, LOI_KHAI_BAO)`.
+# "Goi toi duoc" = do thi goi AST tren toan app/: hat giong = ham `raise` ChuaKhaiNguoiHoi / TronNguoiHoi / TokenHong;
+# canh = loi goi giai duoc (ten trong module, import ke ca tuong doi / trong ham, self./cls., module.f, lop -> __init__,
+# ham truyen lam doi so). Loi goi tren doi tuong KHONG biet kieu (x.f()) noi toi MOI method ten f trong app/ (xap xi
+# TREN: thua chu khong sot). Vong 5 lan truyen theo ten "moi dinh nghia cung ten deu goi" -> `execute` (ten chung)
+# khong lan -> sot planner.py:1454 / app.py:4198.
+# Ngoai le CO TEN duy nhat: planner._warm (tac vu nen, khong co nguoi nhan loi) - cat khoi do thi (create_task(_warm())
+# khong chay _warm tai cho).
+LOP_KHAI = {"ChuaKhaiNguoiHoi", "TronNguoiHoi", "TokenHong"}
 RONG = {"Exception", "BaseException", "RuntimeError", "ValueError", "MesAuthError", "_MAE", "<bare>"}
 NGOAI_LE_R4 = {("app/planner/planner.py", "_warm")}
 
 
-def _pham_vi(rel):
-    return rel.startswith(("app/adapters/", "app/planner/")) or rel in ("app/app.py", "app/ca_nhan.py")
+def _mod(rel):
+    m = rel[:-3].replace("/", ".")
+    return m[:-9] if m.endswith(".__init__") else m
+
+
+class _Mod:
+    def __init__(self, rel, tree):
+        self.rel, self.tree, self.ten = rel, tree, _mod(rel)
+        self.tren, self.lop, self.long, self.nhap = {}, {}, {}, {}
+        self.gan = {t.id for n in tree.body if isinstance(n, (ast.Assign, ast.AnnAssign))
+                    for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+        for n in tree.body:
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                self.tren[n.name] = n
+            elif isinstance(n, ast.ClassDef):
+                self.lop[n.name] = {b.name: b for b in n.body if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        for fn in ast.walk(tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for c in ast.walk(fn):
+                    if c is not fn and isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        self.long.setdefault(c.name, []).append(c)
+        goi = self.ten if rel.endswith("__init__.py") else self.ten.rpartition(".")[0]
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for a in n.names:
+                    self.nhap[a.asname or a.name.split(".")[0]] = ("mod", a.name if a.asname else a.name.split(".")[0])
+            elif isinstance(n, ast.ImportFrom):
+                base = n.module or ""
+                if n.level:
+                    p = goi.split(".")
+                    p = p[:len(p) - (n.level - 1)] if n.level > 1 else p
+                    base = ".".join(p + ([n.module] if n.module else []))
+                for a in n.names:
+                    self.nhap[a.asname or a.name] = ("sym", base, a.name)
+
+
+def do_thi_khai(nguon):
+    """-> (mods, dich(m, lop, node) -> [ham dich], tap id ham toi duoc loi khai bao, lop chua cua moi ham)."""
+    mods = {}
+    for rel, src in nguon.items():
+        if rel.startswith("app/") and rel.endswith(".py"):
+            mods[_mod(rel)] = _Mod(rel, ast.parse(src))
+    moi_method, chu, tat_ca = {}, {}, {}
+    for m in mods.values():
+        for lop in m.lop.values():
+            for k, v in lop.items():
+                moi_method.setdefault(k, []).append(v)
+        for n in m.tree.body:
+            if isinstance(n, ast.ClassDef):
+                for c in ast.walk(n):
+                    if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                        chu.setdefault(id(c), (m, n.name))
+        for c in ast.walk(m.tree):
+            if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                chu.setdefault(id(c), (m, None))
+                tat_ca[id(c)] = c
+
+    def sym(modname, ten, seen=()):
+        m = mods.get(modname)
+        if m is None or modname in seen:
+            return []
+        if ten in m.tren:
+            return [m.tren[ten]]
+        if ten in m.lop:
+            return [v for k, v in m.lop[ten].items() if k in ("__init__", "__call__")]
+        x = m.nhap.get(ten)
+        if x and x[0] == "sym":
+            return sym(x[1], x[2], seen + (modname,))
+        return []
+
+    def la_mod(m, ten):
+        x = m.nhap.get(ten)
+        if not x or ten in m.gan:  # bien cap module trung ten alias (planner = PlannerClass(...)) -> khong phai module
+            return None
+        full = x[1] if x[0] == "mod" else x[1] + "." + x[2]
+        return full if full in mods else None
+
+    def giai(m, lop, f, chinh_xac=False):
+        if isinstance(f, ast.Name):
+            if f.id in m.long:
+                return list(m.long[f.id])
+            if f.id in m.tren:
+                return [m.tren[f.id]]
+            if f.id in m.lop:
+                return [v for k, v in m.lop[f.id].items() if k in ("__init__", "__call__")]
+            x = m.nhap.get(f.id)
+            return sym(x[1], x[2]) if x and x[0] == "sym" else []
+        if isinstance(f, ast.Attribute):
+            v = f.value
+            if isinstance(v, ast.Name):
+                if v.id in ("self", "cls") and lop and f.attr in m.lop.get(lop, {}):
+                    return [m.lop[lop][f.attr]]
+                mm = la_mod(m, v.id)
+                if mm and sym(mm, f.attr):
+                    return sym(mm, f.attr)
+                if v.id in m.lop and f.attr in m.lop[v.id]:
+                    return [m.lop[v.id][f.attr]]
+            if chinh_xac:
+                return []
+            return list(moi_method.get(f.attr, []))
+        return []
+
+    def dich(m, lop, node):
+        out = []
+        for c in ast.walk(node):
+            if isinstance(c, ast.Call):
+                out += giai(m, lop, c.func)
+                for a in list(c.args) + [k.value for k in c.keywords]:
+                    if isinstance(a, (ast.Name, ast.Attribute)):
+                        out += giai(m, lop, a, chinh_xac=True)
+        return out
+    cat = {k for k, c in tat_ca.items() if (chu[k][0].rel, c.name) in NGOAI_LE_R4}
+    canh = {k: {id(x) for x in dich(chu[k][0], chu[k][1], c)} - cat for k, c in tat_ca.items() if k not in cat}
+    toi = set()
+    for k in canh:
+        for r in ast.walk(tat_ca[k]):
+            if isinstance(r, ast.Raise) and r.exc is not None:
+                e = r.exc.func if isinstance(r.exc, ast.Call) else r.exc
+                if _ten(e) in LOP_KHAI:
+                    toi.add(k)
+    while True:
+        moi = {k for k, v in canh.items() if k not in toi and v & toi}
+        if not moi:
+            break
+        toi |= moi
+    return mods, dich, toi, chu
+
+
+def _loai(h):
+    if h.type is None:
+        return {"<bare>"}
+    ts = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
+    return {_ten(x) for x in ts}
+
+
+def _re_raise(h):
+    return any(isinstance(s, ast.Raise) and s.exc is None for s in h.body)
 
 
 def r4(nguon):
-    cay = {rel: ast.parse(src) for rel, src in nguon.items() if _pham_vi(rel) and rel != "app/adapters/auth_plan.py"}
-    defs = {}
-    for t in cay.values():
-        for n in ast.walk(t):
-            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                defs.setdefault(n.name, []).append(n)
-
-    def goi(fn):
-        return {_ten(c.func) for c in ast.walk(fn) if isinstance(c, ast.Call)} - {None}
-
-    def doc(fn):
-        return any(isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr in DOC_KHAI
-                   and isinstance(c.func.value, ast.Name) and c.func.value.id in APNAMES for c in ast.walk(fn))
-    # goi thang auth_plan.<ham doc khai> trong than try cung la luot MES
-    mes = set(DOC_KHAI) | {n for n, ds in defs.items() if all(doc(d) for d in ds)}
-    while True:
-        moi = {n for n, ds in defs.items() if n not in mes and all(goi(d) & mes for d in ds)}
-        if not moi:
-            break
-        mes |= moi
-
-    def loai(h):
-        if h.type is None:
-            return {"<bare>"}
-        ts = h.type.elts if isinstance(h.type, ast.Tuple) else [h.type]
-        return {_ten(x) for x in ts}
+    mods, dich, toi, chu = do_thi_khai(nguon)
 
     def hop_le(h):
-        if any(isinstance(s, ast.Raise) and s.exc is None for s in h.body):
+        if _re_raise(h):
             return True
-        # lam truoc (lay ma yeu cau, ghi log) roi `if isinstance(e, LOI_KHAI_BAO): return/raise` TRUOC moi lenh
-        # tra / nem khac cua handler (handler loi ra cuoi cua /analyze)
+        # lam truoc (lay ma yeu cau) roi `if isinstance(e, LOI_KHAI_BAO): return/raise` TRUOC moi lenh tra / nem khac
         for st in h.body:
             if (isinstance(st, ast.If) and "LOI_KHAI_BAO" in {_ten(x) for x in ast.walk(st.test)}
                     and isinstance(st.body[-1], (ast.Return, ast.Raise))):
                 return True
             if any(isinstance(x, (ast.Return, ast.Raise)) for x in ast.walk(st)):
                 break
-        if loai(h) <= {"MesAuthError", "_MAE"}:
-            for s in ast.walk(h):
-                if (isinstance(s, ast.If) and "la_loi_token" in {_ten(c.func) for c in ast.walk(s.test)
-                                                                if isinstance(c, ast.Call)}
-                        and any(isinstance(b, ast.Raise) and b.exc is None for b in s.body)):
-                    return True
-                if isinstance(s, ast.Call) and _ten(s.func) == "_tra_loi_mes_auth":
-                    return True
         return False
     sai = []
-    for rel, t in cay.items():
-        hc = _ham_cua(t)
-        for n in ast.walk(t):
-            if not isinstance(n, ast.Try):
+    for m in mods.values():
+        if m.rel == "app/adapters/auth_plan.py":
+            continue
+        ham, lopn = {}, {}
+        for fn in ast.walk(m.tree):
+            if isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                for n in ast.walk(fn):
+                    ham[id(n)] = fn.name
+                    lopn[id(n)] = chu[id(fn)][1]
+        for n in ast.walk(m.tree):
+            if not isinstance(n, ast.Try) or (m.rel, ham.get(id(n))) in NGOAI_LE_R4:
                 continue
-            g = {_ten(c.func) for b in n.body for c in ast.walk(b) if isinstance(c, ast.Call)} & mes
-            if not g or (rel, hc.get(id(n))) in NGOAI_LE_R4:
+            g = sorted({x.name for b in n.body for x in dich(m, lopn.get(id(n)), b) if id(x) in toi})
+            if not g:
                 continue
             da = False
             for h in n.handlers:
-                ts = loai(h)
-                if "LOI_KHAI_BAO" in ts:
+                ts = _loai(h)
+                if ts & ({"LOI_KHAI_BAO"} | LOP_KHAI):
                     da = True
                     continue
                 if ts & RONG and not da and not hop_le(h):
-                    sai.append("%s:%d %s except %s <- %s" % (rel, h.lineno, hc.get(id(n)), ",".join(sorted(map(str, ts))),
-                                                             ",".join(sorted(g))))
+                    sai.append("%s:%d %s except %s <- %s" % (m.rel, h.lineno, ham.get(id(n)),
+                                                             ",".join(sorted(map(str, ts))), ",".join(g[:4])))
+    return sai
+
+
+# R6 (BAI 54 v5b, LOI-1): MOT chu anh xa loi khai bao -> phan hoi: app._tra_loi_loi_khai_bao. (a) ten TokenHong chi o
+# mes_token / auth_plan / errors.la_loi_token (bo phan loai, moi cho goi dung sau except LOI_KHAI_BAO - R4 ep) / ham
+# chung; (b) handler bat LOI_KHAI_BAO / ChuaKhai / Tron / TokenHong chi re-raise tran; (c) ham chung chi duoc goi o
+# handler ngoai cung cua _analyze_impl. Ngoai le CO TEN: app.mes_file (/files/mes: endpoint khac, token tu header
+# X-Mes-Token rieng, hop dong 403 - khong phai khai bao nguoi hoi cua /analyze).
+HAM_CHUNG = "_tra_loi_loi_khai_bao"
+CHO_TEN_TOKENHONG = {("app/adapters/mes_token.py", None), ("app/adapters/auth_plan.py", None),
+                     ("app/adapters/errors.py", "la_loi_token"), ("app/app.py", HAM_CHUNG), ("app/app.py", "mes_file")}
+CHO_BAT_KHAI = {("app/adapters/auth_plan.py", None), ("app/app.py", "mes_file")}
+CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl")}
+
+
+def r6(nguon):
+    sai = []
+    for rel, src in nguon.items():
+        if not rel.startswith("app/"):
+            continue
+        t = ast.parse(src)
+        ngoai = {}  # id(node) -> ten ham ngoai cung (ham cap module / method)
+        for top in t.body:
+            ds = [top] if isinstance(top, (ast.FunctionDef, ast.AsyncFunctionDef)) else (
+                [b for b in top.body if isinstance(b, (ast.FunctionDef, ast.AsyncFunctionDef))]
+                if isinstance(top, ast.ClassDef) else [])
+            for fn in ds:
+                for n in ast.walk(fn):
+                    ngoai[id(n)] = fn.name
+        for n in ast.walk(t):
+            h = ngoai.get(id(n))
+            if isinstance(n, (ast.Name, ast.Attribute)) and _ten(n) == "TokenHong" \
+                    and (rel, None) not in CHO_TEN_TOKENHONG and (rel, h) not in CHO_TEN_TOKENHONG:
+                sai.append("%s:%d %s ten TokenHong" % (rel, n.lineno, h))
+            if isinstance(n, ast.ExceptHandler) and n.type is not None and _loai(n) & ({"LOI_KHAI_BAO"} | LOP_KHAI) \
+                    and (rel, None) not in CHO_BAT_KHAI and (rel, h) not in CHO_BAT_KHAI \
+                    and not (len(n.body) == 1 and isinstance(n.body[0], ast.Raise) and n.body[0].exc is None):
+                sai.append("%s:%d %s bat loi khai bao ma khong chi re-raise" % (rel, n.lineno, h))
+            if isinstance(n, ast.Call) and _ten(n.func) == HAM_CHUNG and (rel, h) not in CHO_GOI_HAM_CHUNG:
+                sai.append("%s:%d %s goi %s" % (rel, n.lineno, h, HAM_CHUNG))
     return sai
 
 
 # R5: trong ham co tham so `token`, ten token CHI lam doi so cua auth_plan.authorization hoac cua loi goi kiem lech
 # (ham tang thap cung luat: _headers, _fetch_all, _fetch, lich_hom_nay, _token_ok). Khong khoa cache / nhanh / kiem rong
 # / header tu tham so. Ngoai le: tool_selector.bo_an_tra_kho (token cua contextvars, khong phai token MES).
+def _pham_vi(rel):
+    return rel.startswith(("app/adapters/", "app/planner/")) or rel in ("app/app.py", "app/ca_nhan.py")
+
+
 KIEM_LECH = {"authorization", "_headers", "_fetch_all", "_fetch", "lich_hom_nay", "_token_ok"}
 NGOAI_LE_R5 = {("app/planner/tool_selector.py", "bo_an_tra_kho")}
 
@@ -520,11 +677,20 @@ for ten, fn in (("R1 hang Authorization/Bearer chi o auth_plan (+ ngoai le co te
                 ("R2 khong import bearer/authorization/pick_user_token/chon_token (ke ca as)", r2),
                 ("R3 pick_user_token/chon_token chi goi o auth_plan, mes_token, app.mes_file", r3),
                 ("R4 except quanh luot MES de LOI_KHAI_BAO noi len truoc (ngoai le duy nhat: _warm)", r4),
-                ("R5 tham so token chi lam kenh kiem (khong khoa cache / nhanh / kiem rong)", r5)):
+                ("R5 tham so token chi lam kenh kiem (khong khoa cache / nhanh / kiem rong)", r5),
+                ("R6 loi khai bao chi anh xa o MOT ham (app._tra_loi_loi_khai_bao); noi khac chi re-raise", r6)):
     s = fn(NGUON)
     check(ten, not s, s)
 
-# Tu kiem: moi luat bat duoc doan ma xau
+# Tu kiem: moi luat bat duoc doan ma xau. R4 / R6 chay tren CAY THAT + mot module gia (do thi goi can auth_plan that),
+# chi dem vi pham cua module gia.
+def _them_x(fn):
+    def g(src):
+        return [s for s in fn(dict(NGUON, **{"app/adapters/x.py": src})) if s.startswith("app/adapters/x.py")]
+    return g
+
+
+r4x, r6x = _them_x(r4), _them_x(r6)
 XAU = {
     "R1 dict(Authorization=...)": (r1, {"app/adapters/x.py": "h = dict(Authorization='Bearer ' + t)\n"}),
     "R1 mat na 'Bearer ***'": (r1, {"app/adapters/x.py": "def f(h):\n    return {k: 'Bearer ***' for k in h}\n"}),
@@ -533,12 +699,33 @@ XAU = {
     "R2 bearer as b": (r2, {"app/adapters/x.py": "from app.adapters.mes_token import bearer as b\n"}),
     "R2 pick_user_token as p": (r2, {"app/app.py": "from app.adapters.mes_token import pick_user_token as p\n"}),
     "R3 goi pick_user_token": (r3, {"app/app.py": "def g(c):\n    return mes_token.pick_user_token(c)\n"}),
-    "R4 except Exception nuot": (r4, {"app/adapters/x.py": (
+    "R4 except Exception nuot": (r4x, (
+        "from app.adapters import auth_plan\n"
         "def doc():\n    return auth_plan.token_nguoi_hoi()\n"
-        "def f():\n    try:\n        doc()\n    except Exception:\n        return None\n")}),
-    "R4 MesAuthError truoc LOI_KHAI_BAO": (r4, {"app/adapters/x.py": (
+        "def f():\n    try:\n        doc()\n    except Exception:\n        return None\n")),
+    "R4 MesAuthError truoc LOI_KHAI_BAO": (r4x, (
+        "from app.adapters import auth_plan\n"
         "def f():\n    try:\n        auth_plan.authorization('s')\n    except MesAuthError:\n        return None\n"
-        "    except auth_plan.LOI_KHAI_BAO:\n        raise\n")}),
+        "    except auth_plan.LOI_KHAI_BAO:\n        raise\n")),
+    "R4 ten chung execute (doi tuong khong biet kieu)": (r4x, (
+        "class P:\n    async def f(self, x):\n        try:\n            await x.execute({})\n"
+        "        except Exception:\n            pass\n")),
+    "R4 self.data_adapter.execute": (r4x, (
+        "class P:\n    async def f(self):\n        try:\n            await self.data_adapter.execute({})\n"
+        "        except Exception as e:\n            log(e)\n")),
+    "R4 bat tran quanh ham truyen lam doi so": (r4x, (
+        "import asyncio\nfrom app.adapters import auth_plan\n"
+        "def f():\n    try:\n        asyncio.run(g(auth_plan.token_nguoi_hoi))\n    except:\n        pass\n")),
+    "R4 MesAuthError + la_loi_token (loi thoat cu da bo)": (r4x, (
+        "from app.adapters import auth_plan\n"
+        "def f():\n    try:\n        auth_plan.token_nguoi_hoi()\n    except MesAuthError as e:\n"
+        "        if la_loi_token(e):\n            raise\n        return None\n")),
+    "R6 tu map TokenHong ngoai ham chung": (r6x, (
+        "def f(e):\n    if isinstance(e, TokenHong):\n        return {'error': 'no_permission'}\n")),
+    "R6 bat LOI_KHAI_BAO roi tra loi": (r6x, (
+        "def f():\n    try:\n        g()\n    except auth_plan.LOI_KHAI_BAO:\n        return {'error': 'x'}\n")),
+    "R6 goi ham chung ngoai handler ngoai cung": (r6x, (
+        "async def f(e):\n    return await _tra_loi_loi_khai_bao(e)\n")),
     "R5 khoa cache tu tham so": (r5, {"app/adapters/x.py": (
         "def f(self, token):\n    h = self._headers('/p', token)\n    k = sha(token)\n")}),
     "R5 kiem rong tham so": (r5, {"app/planner/x.py": "def f(token):\n    if not token:\n        return []\n"}),
@@ -547,9 +734,14 @@ for ten, (fn, src) in XAU.items():
     check("R tu kiem: %s -> bi bat" % ten, bool(fn(src)), src)
 TOT = {
     "R1 hinh duoc phep": (r1, {"app/adapters/x.py": "def f(h):\n    h['Authorization'] = auth_plan.authorization(s)\n"}),
-    "R4 LOI_KHAI_BAO truoc": (r4, {"app/adapters/x.py": (
+    "R4 LOI_KHAI_BAO truoc": (r4x, (
+        "from app.adapters import auth_plan\n"
         "def f():\n    try:\n        auth_plan.authorization('s')\n    except auth_plan.LOI_KHAI_BAO:\n        raise\n"
-        "    except Exception:\n        return None\n")}),
+        "    except Exception:\n        return None\n")),
+    "R4 try khong toi duoc khai bao (json)": (r4x, (
+        "import json\ndef f(s):\n    try:\n        return json.loads(s)\n    except Exception:\n        return None\n")),
+    "R6 re-raise tran": (r6x, (
+        "def f():\n    try:\n        g()\n    except auth_plan.LOI_KHAI_BAO:\n        raise\n")),
     "R5 tham so chi di vao _headers": (r5, {"app/adapters/x.py": "def f(self, token):\n    return self._headers('/p', token)\n"}),
 }
 for ten, (fn, src) in TOT.items():

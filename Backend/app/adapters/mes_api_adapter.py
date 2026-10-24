@@ -802,6 +802,8 @@ class ApiDataAdapter:
                 logger.warning("[B57] kho tat -> khong kiem duoc %s da khai bao loi thanh pham chua", code)
                 return
             span = await dw_reader.product_defect_span(code)
+        except auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
         except Exception as e:  # noqa: BLE001 — DwUnavailable / timeout / loi la: chi mat ghi chu, khong mat cau tra loi
             logger.warning("[B57] khong doc duoc kho cho %s (%s) -> khong ghi chu", code, type(e).__name__)
             return
