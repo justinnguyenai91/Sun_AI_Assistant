@@ -232,7 +232,8 @@ def case_qty():
         ("NaN float", nan, False), ("'nan'", "nan", False), ("'NaN'", "NaN", False), ("'inf'", "inf", False),
         ("-inf", float("-inf"), False), ("'1e400'", "1e400", False), ("1e-320 (sat 0, khac 0)", 1e-320, False),
         ("'abc'", "abc", False), ("''", "", False), ("'   '", "   ", False), ("am -1", -1, False),
-        ("'-3'", "-3", False), ("'1,000'", "1,000", False), ("'0,0'", "0,0", False), ("dict", {"a": 0}, False),
+        ("'-3'", "-3", False), ("'1,000'", "1,000", False), ("'0,0'", "0,0", True),  # MUSE-C33N: '0,0' = 0 theo chi_so.so (S2 24/10)
+        ("dict", {"a": 0}, False),
         ("list [0]", [0], False), ("True", True, False), ("False", False, False),
         ("Decimal NaN", Decimal("NaN"), False), ("Decimal sNaN", Decimal("sNaN"), False),
         ("Decimal 0", Decimal("0"), True), ("' 0 '", " 0 ", True), ("'\\xa00\\xa0'", "\xa00\xa0", True),
