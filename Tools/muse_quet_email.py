@@ -5,8 +5,9 @@ Dùng: python3 Tools/muse_quet_email.py <thư mục gói>
 Mã thoát: 0 = sạch, 1 = có email (in tên file + địa chỉ đã che).
 
 Khác grep cũ: giải mã \\uXXXX và \\n \\r \\t (fixture JSON) trước khi quét, và phần trước @ phải đứng trọn
-một từ (biên chữ Unicode). Địa chỉ giả có phần tên Unicode như "hùng@dongjin.com.vn" trong test che email
-không còn bị cắt thành "ng@dongjin.com" rồi báo nhầm; email thật (ASCII) vẫn bị bắt kể cả sau \\n trong JSON.
+một từ (biên chữ Unicode). Địa chỉ giả có phần tên Unicode (vd "hùng" + "@" + tên miền công ty) trong test che
+email không còn bị cắt thành "ng" + "@…" rồi báo nhầm; email thật (ASCII) vẫn bị bắt kể cả sau \\n trong JSON.
+Không viết địa chỉ mẫu nguyên văn trong file này: file nằm trong gói nên tự bị quét.
 """
 import os
 import re
