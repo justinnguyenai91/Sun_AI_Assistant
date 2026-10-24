@@ -533,6 +533,8 @@ class OeeService:
         proc_line: Dict[str, str] = {}
         # calendar segments -> (process, date, shift) minutes (segments within a shift add up)
         cal_proc: Dict[Tuple[str, str, str], float] = defaultdict(float)
+        cal_thieu = 0
+        cal_tong = 0
         for it in cal:
             for s in it.get("workCalendarSummaryItem") or []:
                 p = s.get("process") or {}
@@ -542,7 +544,12 @@ class OeeService:
                     proc_line[pc] = ln
                 if pc:
                     sh = _shift_norm((s.get("shift") or {}).get("name"))
-                    cal_proc[(pc, s.get("workDate") or "", sh)] += float(s.get("workTime") or 0)
+                    m = chi_so.so(s.get("workTime"))
+                    cal_tong += 1
+                    if m is None:
+                        cal_thieu += 1
+                    else:
+                        cal_proc[(pc, s.get("workDate") or "", sh)] += m
 
         eq_info: Dict[str, Tuple[Any, Any, Any]] = {}
         for e in equip:
@@ -610,11 +617,17 @@ class OeeService:
 
         # Lenh chi con cho ke hoach (theo planDate) va tact theo so lenh
         po_rows = []
+        po_thieu = 0
+        po_tong = 0
         po_tact: Dict[str, float] = {}
         for r in po:
+            p = chi_so.so(r.get("planQty"))
+            po_tong += 1
+            if p is None:
+                po_thieu += 1
             po_rows.append({
                 "line": (r.get("line") or {}).get("code") or "?", "date": r.get("planDate") or "",
-                "plan": float(r.get("planQty") or 0),
+                "plan": p,
             })
             t = _num(r.get("tactTime"))
             if r.get("prodOrderNo") and t:
@@ -665,6 +678,17 @@ class OeeService:
             data_notes.mark_note("%s: %d lượt quét có số lượng không đọc được, không tính." % (fname, bad_qty),
                                  "%s: %d scans have an unreadable quantity and were not counted." % (fname, bad_qty))
 
+        if cal_thieu:
+            logger.warning("[OEE] %s %s..%s: %d/%d doan lich khong co thoi luong doc duoc -> bo",
+                           factory, d_from, d_to, cal_thieu, cal_tong)
+            data_notes.mark_note("%s: %d/%d đoạn lịch làm việc không có thời lượng đọc được, không tính." % (fname, cal_thieu, cal_tong),
+                                 "%s: %d/%d work calendar segments have no readable duration and were not counted." % (fname, cal_thieu, cal_tong))
+        if po_thieu:
+            logger.warning("[OEE] %s %s..%s: %d/%d lenh san xuat thieu so ke hoach -> bo",
+                           factory, d_from, d_to, po_thieu, po_tong)
+            data_notes.mark_note("%s: %d/%d lệnh sản xuất thiếu số kế hoạch, không tính." % (fname, po_thieu, po_tong),
+                                 "%s: %d/%d production orders lack a readable plan quantity and were not counted." % (fname, po_thieu, po_tong))
+
         defects = []
         for rec in pdef:
             x = rec.get("processDefect") or {}
@@ -674,6 +698,8 @@ class OeeService:
                             "qty": float(q) if isinstance(q, (int, float)) else 1.0})
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
+                "cal_thieu": (cal_thieu, cal_tong),
+                "po_thieu": (po_thieu, po_tong),
                 "po": po_rows, "defects": defects, "scans": scans, "scan_off_range": off_range,
                 "scan_rows": len(scan),
                 "loss_bad": {k: (v[0], v[1]) for k, v in loss_bad.items()},
@@ -1090,6 +1116,8 @@ class OeeService:
             ideal[k] += r["ideal_minutes"]
             no_tact[k] += r["no_tact_qty"]
         for r in data["po"]:
+            if r["plan"] is None:
+                continue
             plan[self._key(r, po_dims)] += r["plan"]
         for r in data["defects"]:
             dq[self._key(r, po_dims)] += r["qty"]
@@ -1206,7 +1234,7 @@ class OeeService:
                 "work_days": len(days.get(k, ())),
                 "oa_pct": round(oa, 2) if oa is not None else None,
                 "actual_qty": None if by_shift else a,
-                "plan_qty": None if by_shift else plan.get(pk, 0.0),
+                "plan_qty": None if by_shift else plan.get(pk),
                 "ideal_minutes": None if by_shift else round(im, 1),
                 "op_pct": round(op, 2) if op is not None else None,
                 "defect_count": None if by_shift else d_,
