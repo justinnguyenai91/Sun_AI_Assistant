@@ -143,7 +143,7 @@ def build_da_ghep(T, d):
         bc.SQL_SINH.update(sinh)
 check("core_98_kg: %d CASE cha (moi tang cay)" % _core_txt.count(PARENT_CASE),
       _core_txt.count(PARENT_CASE) == len(bc.KG_TREE))
-_src = bc._kg_edge_src_sql("DJVN1", [bc.KG_TREE_REL])
+_src = bc._kg_edge_src_sql("DJVN1", sorted(set(bc.KG_TREE_RELS.values())))  # MHM-P2b1: moi rel cay (chua + phan_loai)
 check("_kg_edge_src_sql DJVN1: cha doc theo (pk, nha may cua con) o moi tang",
       _src.count("WHERE (y.") >= 2 * len(bc.KG_TREE) and "AND y.i_state = 'DELETED'" in _src)
 try:

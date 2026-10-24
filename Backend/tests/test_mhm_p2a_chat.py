@@ -210,7 +210,16 @@ try:
     check("1 nghi pham ra bang (S1)", bool(sp) and [x["code"] for x in sp[0]["rows"]] == ["S1"],
           [b.get("title") for b in sp])
     d_chat = dau(cau)
-    check("1 SQL kho cua cau chat (%d cau) == ad542f73 (%s)" % (len(cau), d_chat), d_chat == DAU_CHAT_GOC)
+    # MHM-P2b1 (cay Thiet bi, rel phan_loai di_walk false — S2 Q8=a): walk bang chung them DUNG MOT doan
+    # " AND e.rel NOT IN ('phan_loai')" o hai nhanh de quy (xuoi / nguoc) cua cau walk; moi cau khac va moi tham so
+    # y het. Doan them SINH tu B (bc.KG_WALK_BO_REL) -> bo doan do phai ra dung dau van tay ad542f73.
+    loc = " AND e.rel NOT IN (%s)" % ", ".join("'%s'" % x for x in bc.KG_WALK_BO_REL) if bc.KG_WALK_BO_REL else None
+    khac = [c for c in cau if loc and loc in c[0]]
+    check("1 cau chat chi khac ad542f73 o loc rel walk %r: dung 1 cau (walk), 2 cho" % loc,
+          loc is None or (len(khac) == 1 and khac[0][0].count(loc) == 2 and khac[0] == kg[0]), [c[0][:80] for c in khac])
+    d_chat_bo_loc = dau([[c[0].replace(loc, "") if loc else c[0], c[1]] for c in cau])
+    check("1 SQL kho cua cau chat (%d cau), bo loc rel walk == ad542f73 (%s)" % (len(cau), d_chat_bo_loc),
+          d_chat_bo_loc == DAU_CHAT_GOC)
 
     # ---- 2. SQL dung canh cay KG ---------------------------------------------------------------------------------
     # MHM-P2b1: rel 'chua' nay gom ca cay Kho / Ca (B kg.rel) -> dau van tay ad542f73 do tren PHAN cay to chuc (8 hang dau

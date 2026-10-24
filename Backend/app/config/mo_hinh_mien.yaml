@@ -41,7 +41,7 @@ ten_loai:
   work_station: {ten_vi: [trạm], ten_en: [workstation, station], ten_ko: [작업장, 스테이션]}
   equipment_id: {ten_vi: [máy, thiết bị], ten_en: [machine, equipment], ten_ko: [설비, 장비]}
   equipment_group: {ten_vi: [nhóm máy], ten_en: [equipment group], ten_ko: [설비그룹]}
-  equipment_code: {ten_vi: [loại máy], ten_en: [type], ten_ko: [설비코드]}
+  equipment_code: {ten_vi: [loại máy], ten_en: [equipment model], ten_ko: [설비모델]}   # chu SP chot 24/10 (MHM-P2b1)
   stock: {ten_vi: [kho], ten_en: [storage], ten_ko: [창고]}
   zone: {ten_vi: [khu], ten_en: [zone], ten_ko: [구역]}
   bin: {ten_vi: [ô, bin], ten_en: [bin], ten_ko: [빈]}
@@ -169,7 +169,9 @@ hq:
 # Cau truc dung KG: goc cay to chuc, ten LOAI trong KG khi khac ten bang, co la cuoi, loai tram. Cot fk, cot ma nha may
 # cua cha trong bang con va PK KHONG khai o day — lay tu A (MHM-P2a).
 kg:
-  ten_loai_kg: {equipment_id: equipment}   # con lai: ten loai KG = ten bang
+  # con lai: ten loai KG = ten bang. equipment_code -> equipment_class (dev lead P9: `equipment_type` / `equipment_model`
+  # da la cot cua dim_equipment; Sun da goi bang nay la "class": dim_equipment.equipment_class_code / _name).
+  ten_loai_kg: {equipment_id: equipment, equipment_code: equipment_class, material_master: material}
   # Cay to chuc KG: cac canh SUY RA tu vai_tro_canh.chua duoi `goc` (khong khai lai). Moi COT cua canh (fk, ma nha may cua
   # cha, PK cua cha / con) KHONG khai o day — lay tu A (canh.cot / canh.cot_nha_may / loai_cap.khoa, MHM-P2a); khai lai
   # `cot_nha_may_cha` thi loader bao loi (khoa la).
@@ -179,6 +181,9 @@ kg:
   # khai: suy tu canh. tham_chieu khong vao KG (S2 24/10, Q4=a). di_walk: walk bang chung (hoi_sau) co di qua rel nay khong.
   rel:
     chua: {di_walk: true}
+    # MHM-P2b1 cay Thiet bi (equipment_group -> equipment_code -> may) + material_group -> vat tu. Walk bang chung KHONG di
+    # (S2 Q8=a): may cung loai o line khac khong phai bang chung cua line nay.
+    phan_loai: {di_walk: false}
   # MHM-P2b1: cot ma / ten / trang thai cua nut loai MOI = quy uoc MES i_code / i_name / i_state (mo_hinh_mien.COT_NUT_QUY_UOC).
   # CHI khai loai KHAC quy uoc (loader kiem cot co trong A; "NULL" = bang khong co cot do).
   cot_nut:

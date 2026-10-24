@@ -62,14 +62,17 @@ def check(name, cond):
 
 # --------------------------------------------------------------------------- phan thuan
 check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
-check("20 loai nut (B38 + symptom, B39 + loss_cause, MHM-P2b1 + cay Kho stock/zone/bin + cay Ca work_form/shift_info/"
-      "detail_time sinh tu B)",
+check("23 loai nut (B38 + symptom, B39 + loss_cause, MHM-P2b1 + cay Kho stock/zone/bin + cay Ca work_form/shift_info/"
+      "detail_time + Thiet bi/vat tu equipment_group/equipment_class/material_group sinh tu B)",
       bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
                            "material", "partner", "po", "symptom", "loss_cause", "stock", "zone", "bin", "work_form",
-                           "shift_info", "detail_time"))
+                           "shift_info", "detail_time", "equipment_group", "equipment_class", "material_group"))
 check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may + 2 xuat kho "
       "+ 2 NCC theo ngay + khieu nai + bao tri + dat mua B40d1 (khong con ncc_cap)",
-      len(bc.KG_RELS) == 35 and {x for x in bc.KG_RELS if x[1] == "chua"} >= {  # MHM-P2b1: +4 canh chua cay Kho/Ca
+      len(bc.KG_RELS) == 38 and {x for x in bc.KG_RELS if x[1] == "phan_loai"} == {  # MHM-P2b1: +3 canh phan_loai
+          ("equipment_group", "phan_loai", "equipment_class"), ("equipment_class", "phan_loai", "equipment"),
+          ("material_group", "phan_loai", "material")}
+      and {x for x in bc.KG_RELS if x[1] == "chua"} >= {  # MHM-P2b1: +4 canh chua cay Kho/Ca
           ("stock", "chua", "zone"), ("zone", "chua", "bin"), ("work_form", "chua", "shift_info"),
           ("shift_info", "chua", "detail_time")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
           ("partner", "ncc_dat_mua", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_CLAIM_MAINT} == {
@@ -318,6 +321,15 @@ _GOLD = ("WITH RECURSIVE w(t, i, d) AS (SELECT '{t}'::text, ({i})::bigint, 0 UNI
          "e.src_type = w.t AND e.src_id = w.i UNION ALL SELECT e.src_type, e.src_id FROM \"core\".kg_edge e WHERE "
          "e.factory = '{f}' AND e.dst_type = w.t AND e.dst_id = w.i) n WHERE w.d < {s}) SELECT DISTINCT t || ':' || i "
          "FROM w")
+# MHM-P2b1 (P8, Q8=a): walk bo rel di_walk: false cua B (phan_loai) o CA HAI nhanh; bo loc -> chuoi vang cu tung byte
+_LOC = " AND e.rel NOT IN (%s)" % ", ".join("'%s'" % r for r in bc.KG_WALK_BO_REL)
+check("MHM-P2b1 KG_WALK_BO_REL == ('phan_loai',) (sinh tu B)", bc.KG_WALK_BO_REL == ("phan_loai",))
+_GOLD_CU = _GOLD
+_GOLD = _GOLD_CU.replace("e.src_id = w.i UNION", "e.src_id = w.i%s UNION" % _LOC).replace(
+    "e.dst_id = w.i) n", "e.dst_id = w.i%s) n" % _LOC)
+check("MHM-P2b1 walk_sql: loc rel o dung 2 cho, bo loc == chuoi vang cu",
+      bsc.walk_sql("FAC01", "line", 1).count(_LOC) == 2
+      and bsc.walk_sql("FAC01", "line", 1).replace(_LOC, "") == _GOLD_CU.format(t="line", i=1, f="FAC01", s=4))
 for _a, _k, _g in ((("FAC01", "line", 1), {}, dict(t="line", i=1, f="FAC01", s=4)),
                    (("DJVN1", "po", 500), dict(steps=1), dict(t="po", i=500, f="DJVN1", s=1)),
                    (("FAC01", "material", -9223372036854775808), dict(steps=0),

@@ -371,7 +371,8 @@ if nmc is not None and hasattr(bc, "KG_TREE_NHA_MAY"):
     goc = bc.KG_TREE_NHA_MAY
     try:
         bc.KG_TREE_NHA_MAY = nmc
-        s = bc._kg_edge_src_sql("FAC01", [bc.KG_TREE_REL])
+        # MHM-P2b1: moi rel cay (chua + phan_loai cua B) -> du len(KG_TREE) nhanh
+        s = bc._kg_edge_src_sql("FAC01", sorted(set(bc.KG_TREE_RELS.values())))
     finally:
         bc.KG_TREE_NHA_MAY = goc
     nhanh = [x for x in s.split(" UNION ALL ") if "public.t_md_process y" in x]

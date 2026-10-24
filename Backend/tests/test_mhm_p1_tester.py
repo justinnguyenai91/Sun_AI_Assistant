@@ -91,6 +91,12 @@ try:
     for n in ten_kg:
         if n in ("KG_TREE", "KG_RELS", "KG_NODE_SOURCE", "KG_NODE_TYPES"):
             continue   # da so o tren (cu + phan them)
+        if n == "KG_REL_TIME":
+            # MHM-P2b1: rel cay moi (vai tro B, vd phan_loai) la canh danh muc -> hieu_luc nhu 'chua'; phan cu giu nguyen
+            them = {r: "hieu_luc" for r in bc.KG_TREE_RELS.values() if r not in cu.KG_REL_TIME}
+            check("hang KG_REL_TIME moi == cu + rel cay moi hieu_luc %s" % sorted(them),
+                  bc.KG_REL_TIME == dict(cu.KG_REL_TIME, **them) and set(them) <= {"phan_loai"})
+            continue
         check("hang %s moi == cu" % n, repr(getattr(bc, n, "<thieu>")) == repr(getattr(cu, n)))
     _tree = bc.KG_TREE
     for fac, rels, asof in (("FAC01", None, "2026-10-01"), ("DJVN1", None, "2026-10-01"), ("FAC01", [bc.KG_TREE_REL], None),
@@ -120,7 +126,8 @@ try:
         "work_station": (["trạm"], ["workstation", "station"], ["작업장", "스테이션"]),
         "equipment_id": (["máy", "thiết bị"], ["machine", "equipment"], ["설비", "장비"]),
         "equipment_group": (["nhóm máy"], ["equipment group"], ["설비그룹"]),
-        "equipment_code": (["loại máy"], ["type"], ["설비코드"]),
+        # chu SP chot 24/10 (MHM-P2b1): en/ko "type / 설비코드" -> "equipment model / 설비모델" (tai lieu 2.2 sua cung ngay)
+        "equipment_code": (["loại máy"], ["equipment model"], ["설비모델"]),
         "stock": (["kho"], ["storage"], ["창고"]), "zone": (["khu"], ["zone"], ["구역"]),
         "bin": (["ô", "bin"], ["bin"], ["빈"]), "shift_info": (["ca"], ["shift"], ["근무조", "교대"]),
         # VONG SUA 2 — tai lieu KHONG co ten cho 4 loai nay (chi nhac ten loai trong cay Ca / vat tu). Loader nay bat buoc

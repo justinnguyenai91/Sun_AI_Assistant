@@ -100,7 +100,8 @@ def with_sql(pairs, fn):
 
 
 # ---- phan thuan (khong docker): ca hai phia dung least(ngay xoa con, ngay xoa cha) o moi tang cua cay
-_s = bc._kg_edge_src_sql("FAC01", [bc.KG_TREE_REL])
+# MHM-P2b1: moi rel cay (chua + phan_loai cua B) -> du len(KG_TREE) tang
+_s = bc._kg_edge_src_sql("FAC01", sorted(set(bc.KG_TREE_RELS.values())))
 check("_kg_edge_src_sql: least(ngay xoa con, ngay xoa cha) o du %d tang" % len(bc.KG_TREE),
       _s.count("least(CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i") == len(bc.KG_TREE)
       and _s.count("AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i") == len(bc.KG_TREE))

@@ -31,6 +31,7 @@ REPO = os.path.dirname(BACKEND)
 sys.path.insert(0, BACKEND)
 sys.path.insert(0, HERE)
 from app.dw import build_core as bc  # noqa: E402
+from app.dw import build_sun_core as bsc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
 from app.dw import mo_hinh_mien as mhm  # noqa: E402
 import _fact_base as fb  # noqa: E402
@@ -59,10 +60,17 @@ TO_CHUC = {("factory", "plant"), ("plant", "team"), ("team", "group"), ("group",
            ("line", "process"), ("process", "work_station"), ("work_station", "equipment_id")}
 KHO = {("stock", "zone"), ("zone", "bin")}
 CA = {("work_form", "shift_info"), ("shift_info", "detail_time")}
-KY_VONG = TO_CHUC | KHO | CA
-# loai KG (ten trong kg_node) cua tung loai A o cay moi
+THIET_BI = {("equipment_group", "equipment_code"), ("equipment_code", "equipment_id"),
+            ("material_group", "material_master")}
+KY_VONG = TO_CHUC | KHO | CA | THIET_BI
+MOI = KHO | CA | THIET_BI
+REL = {**{e: "chua" for e in KHO | CA}, **{e: "phan_loai" for e in THIET_BI}}
+# loai KG (ten trong kg_node) cua tung loai A co nut SINH o cay moi (dem nut theo raw)
 LOAI_KG = {"stock": "stock", "zone": "zone", "bin": "bin", "work_form": "work_form", "shift_info": "shift_info",
-           "detail_time": "detail_time"}
+           "detail_time": "detail_time", "equipment_group": "equipment_group", "equipment_code": "equipment_class",
+           "material_group": "material_group"}
+# + loai cu (nut khai tay, khong dem lai o day): may doc dim_equipment (P10), vat tu
+TEN_KG = dict(LOAI_KG, equipment_id="equipment", material_master="material")
 
 B = mhm.nap_b()
 
@@ -112,10 +120,14 @@ for nm, fk in FK.items():
 
 # rel cua canh cay moi = vai tro trong B
 for (p, c), rel in bc.KG_TREE_RELS.items():
-    if (p, c) in {(LOAI_KG.get(a, a), LOAI_KG.get(b, b)) for a, b in KHO | CA}:
-        check("rel %s>%s == chua" % (p, c), rel == "chua", rel)
+    k = {(TEN_KG[a], TEN_KG[b]): (a, b) for a, b in MOI}.get((p, c))
+    if k:
+        check("rel %s>%s == %s" % (p, c, REL[k]), rel == REL[k], rel)
+check("rel cay moi du (%d)" % len(MOI), len({k for k in bc.KG_TREE_RELS} & {(TEN_KG[a], TEN_KG[b]) for a, b in MOI})
+      == len(MOI))
 check("cay moi deu loc nha may (KG_TREE_LOC), cay to chuc khong",
-      bc.KG_TREE_LOC == {(LOAI_KG[a], LOAI_KG[b]) for a, b in KHO | CA}, sorted(bc.KG_TREE_LOC))
+      bc.KG_TREE_LOC == {(TEN_KG[a], TEN_KG[b]) for a, b in MOI}, sorted(bc.KG_TREE_LOC))
+check("walk bo dung rel phan_loai (sinh tu B di_walk false)", bc.KG_WALK_BO_REL == ("phan_loai",), bc.KG_WALK_BO_REL)
 
 # ==================================================================================== 2. B khai lai / A doi cot
 tmp = tempfile.mkdtemp(prefix="sun_test_mhm_p2b1_")
@@ -208,13 +220,13 @@ def kiem_nha_may(nm, db, fac, nhan=None):
         if int(khac):
             print("INFO %s: %s dong %s cua nha may khac trong DB -> khong la nut" % (nhan, khac, loai))
     # canh cay moi theo cap: oracle = con co cha (id, nha may) ton tai, CA HAI dong cung nha may DB
-    for p, c in sorted(KHO | CA):
+    for p, c in sorted(MOI):
         fk = [x for x in FK[nm] if x[0] == "t_md_" + c and x[2] == "t_md_" + p][0]
         (cfk, cpf), (pid, ppf) = fk[1], fk[3]
         raw = int(q1("SELECT count(*) FROM public.t_md_%s x JOIN public.t_md_%s y ON y.%s = x.%s AND y.%s = x.%s "
                      "WHERE x.i_factory_code = '%s' AND y.%s = '%s'" % (c, p, pid, cfk, ppf, cpf, fac, ppf, fac), db))
-        kg = int(q1("SELECT count(*) FROM mes_core.kg_edge WHERE src_type = '%s' AND rel = 'chua' AND dst_type = '%s'"
-                    % (LOAI_KG[p], LOAI_KG[c]), db))
+        kg = int(q1("SELECT count(*) FROM mes_core.kg_edge WHERE src_type = '%s' AND rel = '%s' AND dst_type = '%s'"
+                    % (TEN_KG[p], REL[(p, c)], TEN_KG[c]), db))
         check("%s canh %s>%s == raw cung nha may (%d)" % (nhan, p, c, raw), kg == raw and raw > 0, kg)
         lech = int(q1("SELECT count(*) FROM public.t_md_%s x JOIN public.t_md_%s y ON y.%s = x.%s AND y.%s = x.%s "
                       "WHERE x.i_factory_code <> y.%s" % (c, p, pid, cfk, ppf, cpf, ppf), db))
@@ -263,6 +275,46 @@ if co_backup and fb.docker_ok():
                 nap_backup(cname, nm, db)
                 bc.build_db(db, fac)
                 kiem_nha_may(nm, db, fac)
+            # ---- cay Thiet bi (phan_loai): walk bang chung KHONG di qua rel phan_loai (Q8=a, sinh tu B)
+            for nm in ("TMS", "DJVN"):
+                db, fac = DB_NM[nm], NHA_MAY[nm]
+                ws = q1("SELECT w.src_id FROM mes_core.kg_edge w JOIN mes_core.kg_edge c ON c.dst_type = 'equipment' AND "
+                        "c.dst_id = w.dst_id AND c.src_type = 'equipment_class' JOIN mes_core.kg_edge c2 ON c2.src_type "
+                        "= 'equipment_class' AND c2.src_id = c.src_id AND c2.dst_type = 'equipment' AND c2.dst_id <> "
+                        "w.dst_id WHERE w.src_type = 'work_station' AND w.dst_type = 'equipment' AND NOT EXISTS (SELECT 1 "
+                        "FROM mes_core.kg_edge w2 WHERE w2.src_type = 'work_station' AND w2.src_id = w.src_id AND "
+                        "w2.dst_type = 'equipment' AND w2.dst_id = c2.dst_id) ORDER BY 1 LIMIT 1", db)
+                check("%s co tram co may cung loai voi may tram khac (de thu walk)" % nm, ws is not None)
+                if ws is None:
+                    continue
+                sql = bsc.walk_sql(fac, "work_station", int(ws), 3).replace("%s.kg_edge" % bsc._q(bsc.VIEW),
+                                                                             "mes_core.kg_edge")
+                di = set(q(sql, db))
+                lo = sorted(x for x in di if x.split(":")[0] in ("equipment_class", "equipment_group", "material_group"))
+                check("%s walk 3 buoc tu tram %s khong cham nut phan loai (khong di phan_loai)" % (nm, ws), not lo, lo[:5])
+                print("INFO %s walk tram %s 3 buoc: %d nut" % (nm, ws, len(di)))
+                for t in ("equipment_group", "equipment_class", "material_group"):
+                    print("INFO %s nut %s: %s; canh phan_loai tu %s: %s" % (
+                        nm, t, q1("SELECT count(*) FROM mes_core.kg_node WHERE node_type = '%s'" % t, db), t,
+                        q1("SELECT count(*) FROM mes_core.kg_edge WHERE src_type = '%s'" % t, db)))
+                # dao material_group khong noi cay to chuc: khong canh 'chua' nao cham nut material / material_group
+                r = q1("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'chua' AND (src_type IN ('material', "
+                       "'material_group') OR dst_type IN ('material', 'material_group'))", db)
+                check("%s material_group -> vat tu khong noi cay to chuc (0 canh chua cham vat tu)" % nm, r == "0", r)
+            # may 282 DJVN (ca that ke hoach): co nut, khong canh tram, canh loai may == raw co i_equipment_code_id
+            db = DB_NM["DJVN"]
+            raw = q("SELECT coalesce(i_equipment_workstation_id::text, '-') || '|' || coalesce(i_equipment_code_id::text, "
+                    "'-') FROM public.t_md_equipment_id WHERE i_equipment_id_id = 282 AND i_factory_code = 'DJVN1'", db)
+            if raw:
+                tram, loai = raw[0].split("|")
+                vao = q("SELECT src_type || ':' || src_id || ':' || rel FROM mes_core.kg_edge WHERE dst_type = 'equipment' "
+                        "AND dst_id = 282 ORDER BY 1", db)
+                ky = [] if loai == "-" else ["equipment_class:%s:phan_loai" % loai]
+                check("ca that: may 282 DJVN (tram %s, loai %s) canh vao %s" % (tram, loai, vao),
+                      q1("SELECT count(*) FROM mes_core.kg_node WHERE node_type = 'equipment' AND node_id = 282", db) == "1"
+                      and tram == "-" and vao == ky)
+            else:
+                print("INFO DJVN khong co may 282 trong backup")
             # ---- ca that TMS
             db = DB_NM["TMS"]
             wf_djvn = q("SELECT i_work_form_id FROM public.t_md_work_form WHERE i_factory_code = 'DJVN1' ORDER BY 1", db)
