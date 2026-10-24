@@ -1,6 +1,6 @@
 # Hướng dẫn tích hợp Sun cho Frontend MES
 
-> **Phiên bản hợp đồng dữ liệu:** `response_version: 2` · cập nhật 17/09/2026
+> **Phiên bản hợp đồng dữ liệu:** `response_version: 2` · cập nhật 24/10/2026 (khoá cột kỹ thuật cho mọi bảng — mục 4.2)
 > **Đối tượng:** lập trình viên Frontend MES (React) nhúng chat box Sun vào MES.
 
 Tài liệu này mô tả **cách gọi Sun** và **cách hiển thị từng loại dữ liệu Sun trả về**. Điểm quan trọng nhất nằm ở mục 4: Sun không chỉ trả chữ — một câu trả lời có thể gồm chữ, bảng, biểu đồ, thẻ số liệu, câu hỏi lựa chọn, file tải về… FE cần hiểu từng loại để hiển thị cho đúng.
@@ -168,7 +168,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
     { "key": "totalActualQty","label": "Thực tế",  "type": "number",  "align": "right" },
     { "key": "plan_attainment_percent", "label": "Tỷ lệ đạt %", "type": "percent", "align": "right" },
     { "key": "productionStatusLabels", "label": "Trạng thái", "type": "list", "align": "left" },
-    { "key": "Kết luận", "label": "Kết luận", "type": "status", "align": "left",
+    { "key": "conclusion", "label": "Kết luận", "type": "status", "align": "left",
       "status_map": { "Đủ": "ok", "Đủ nếu hàng về đúng hẹn": "warning", "Thiếu": "danger" } },
     { "key": "factoryCode",  "label": "Nhà máy",   "type": "text",    "align": "left", "hidden": true }
   ],
@@ -215,7 +215,19 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | `yield_percent` | Chất lượng ((thực tế − lỗi) ÷ thực tế) | `Chất lượng %`, `Yield %` |
 | `oa_pct` · `op_pct` · `oq_pct` · `oee_pct` | OEE thật và 3 thành phần | `OA %` · `OP %` · `OQ %` · `OEE %` |
 
-Các bảng tra cứu chứng từ (lịch bảo trì, IQC, nhập hàng...) vẫn dùng khoá tiếng Việt như `Bắt đầu KH`, `Tình trạng` — các khoá này cố định, không đổi theo ngôn ngữ.
+**Từ 24/10/2026 (BÀI 56 v5) MỌI bảng dùng khoá kỹ thuật ASCII**, kể cả bảng tra cứu chứng từ (lịch PO, nhập hàng, bảo trì, biên bản IQC/OQC) và bảng vật tư / tồn kho. Trước đây các bảng này dùng khoá tiếng Việt (`Bắt đầu KH`, `Tình trạng`, `Kết luận`…); nay khoá cố định, **nhãn** (`label`) theo ngôn ngữ của câu hỏi (vi / en / ko). FE đang đọc khoá tiếng Việt cũ thì đổi theo bảng dưới:
+
+| Bảng | Khoá cũ → khoá mới |
+|---|---|
+| Lịch PO (`gantt`) | `Lệnh SX`→`po_no` · `Công đoạn`→`process` · `Model`→`po_model` · `Tên model`→`po_model_name` · `Lot`→`lot_no` · `Bắt đầu KH`→`planned_start` · `Kết thúc KH`→`planned_end` · `Bắt đầu thực tế`→`actual_start` · `Kế hoạch`→`po_plan_qty` · `Thực tế`→`po_actual_qty` · `Tiến độ %`→`po_progress_percent` · `Tình trạng`→`status` |
+| Hàng đang về | `Mã vật tư`→`material_code` · `Tên vật tư`→`material_name` · `Số lượng`→`delivery_qty` · `Nhà cung cấp`→`supplier` · `Số inbound`→`inbound_no` · `Chứng từ`→`document_no` · `ETA`→`eta` · `ETA theo PO`→`po_eta` · `Chậm so với PO (ngày)`→`delay_vs_po_days` · `Tình trạng`→`status` |
+| Lịch bảo trì | `Ngày kế hoạch`→`planned_date` · `Ngày thực hiện`→`done_date` · `Mã máy`→`equipment` · `Tên máy`→`equipment_name` · `Loại PM`→`pm_type` · `Chu kỳ`→`pm_cycle` · `Số PM`→`pm_no` · `Tình trạng`→`status` |
+| Biên bản IQC/OQC | `Ngày`→`receipt_date` · `Ngày SX`→`production_date` · `Loại`→`inspection_type` · `Phiếu nhập`→`receipt_no` · `Mã vật tư`→`material_code` · `Tên vật tư`→`material_name` · `Kết quả`→`result` · `SL lô`→`lot_qty` · `SL mẫu`→`sample_qty` · `NG`→`ng_qty` · `Tỷ lệ NG %`→`ng_percent` · `Xử lý`→`action` · `Biên bản`→`report_file` |
+| Cân đối vật tư / tồn kho | `Mã vật tư`→`material_code` · `Tên vật tư`→`material_name` · `Loại`→`material_type` · `Đơn vị`→`unit` · `Cần dùng`→`required_qty` · `Tồn kho`→`stock_qty` · `Tồn trên line`→`line_stock_qty` · `Tồn ở NCC`→`supplier_stock_qty` · `Tồn tại nhà máy`→`factory_stock_qty` · `Khả dụng`→`available_qty` · `Đang trên đường`→`in_transit_qty` · `Chờ nhập kho`→`pending_receipt_qty` · `Sắp về`→`incoming_qty` · `ETA`→`eta` · `Thiếu`→`shortage_qty` · `Thiếu sau khi hàng về`→`shortage_after_inbound_qty` · `Về sau kỳ`→`after_period_qty` · `Kết luận`→`conclusion` · `Nguồn nhu cầu`→`demand_source` · `Mã thành phẩm`→`product_code` · `Tên thành phẩm`→`product_name` · `Nhu cầu`→`demand_qty` · `Còn phải làm`→`remaining_qty` |
+| Nhập – xuất – tồn | dùng chính khoá API MES: `Tồn đầu kỳ`→`monthStartQty` · `Nhập kho`→`grToWH` · `Nhập khác`→`exceptGR` · `Điều chỉnh tăng`→`adjustIncrease` · `Xuất cho line`→`giToLine` · `Xuất khác`→`exceptGI` · `Điều chỉnh giảm`→`adjustDecrease` · `Tồn cuối kỳ`→`closingQty` · `Chênh lệch`→`gap` |
+
+- **Giá trị ô** (vd. `status` = `Đang trên đường`, `conclusion` = `Thiếu`) **chưa đổi** — vẫn là chữ tiếng Việt như MES trả; `status_map` vẫn khoá theo các giá trị này.
+- Các trường của `gantt` / `timeline` (`start`, `date`, `bar_label`…) trỏ tới khoá mới (mục 4.11, 4.12).
 
 **Hỏi sâu "vì sao lỗi / dừng tăng" (B11b2) — nhiều bảng trong một phản hồi.** Câu như *vì sao lỗi line FC01 tháng 9/2026 tăng?* trả **2–3 khối `table`** (`id` `t1`, `t2`, `t3`), mỗi khối có thêm hai trường:
 
@@ -274,6 +286,7 @@ Câu hỏi sâu thiếu line → phản hồi `intent.source = "hoi_sau_line"`, 
 }
 ```
 
+- `label` và `unit` theo ngôn ngữ của câu hỏi (en: `Total material codes` · `Sufficient` · `Sufficient if deliveries arrive on time` · `Short, must buy more`, đơn vị `codes`; ko: `전체 자재 코드`…, đơn vị `개`).
 - Hiển thị thành hàng thẻ ngang (xuống dòng trên màn hình hẹp).
 - `status`: `ok` xanh · `warning` vàng · `danger` đỏ · `neutral` xám.
 - Luôn đứng **trước** bảng tương ứng.
@@ -403,7 +416,7 @@ send(lastUserInput, { ...context, ten_goi: chosen });
 
 ```json
 { "type": "file", "name": "sun-ket-qua.csv", "mime": "text/csv",
-  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn", "auth": "bearer",
+  "url": "/export/last-result.csv?session_id=FAC01-73-FAC01-...&user_id=nguyen.van.a%40dongjin.vn&lang=vi", "auth": "bearer",
   "label": "Tải bảng (CSV / Excel)" }
 ```
 
@@ -418,6 +431,7 @@ a.click(); URL.revokeObjectURL(a.href);
 ```
 
 - File CSV có BOM UTF-8 → mở thẳng bằng Excel không lỗi tiếng Việt.
+- **Dòng tiêu đề CSV theo ngôn ngữ** của lượt hỏi: `url` kèm `lang` (`vi` / `en` / `ko`), tiêu đề = cùng nhãn cột như `label` của khối `table`. Thiếu `lang` → tiếng Việt; giá trị khác → tiếng Anh. `label` của khối `file` cũng theo ngôn ngữ (`Download table (CSV / Excel)` · `표 다운로드 (CSV / Excel)`).
 - **Chỉ chủ phiên tải được** (cùng luật với `/history`): `url` đã kèm sẵn `user_id` (lấy từ `context.userId` lúc hỏi) — FE dùng nguyên `url`, không tự ghép. `user_id` khác chủ phiên / phiên không tồn tại → `404`; thiếu `user_id` → `422`; Sun tắt DB → `503`. Hỏi **không gửi `context.userId`** thì Sun **không trả** khối `file` (link sẽ luôn `404`).
 - File là **bảng gần nhất của phiên**: bấm tải ở một tin nhắn cũ sẽ ra bảng mới nhất. Nên chỉ hiện nút tải ở tin mới nhất.
 
@@ -488,15 +502,15 @@ Không vẽ gì. Khớp tên cột **không phân biệt hoa thường**; không
 {
   "type": "gantt", "id": "g1", "data_ref": "t1",
   "row_key": "lineCode", "row_label": "lineName",
-  "bar_label": "Lệnh SX", "bar_detail": ["Model", "Kế hoạch", "Thực tế"],
-  "start": "Bắt đầu KH", "end": "Kết thúc KH", "actual_start": "Bắt đầu thực tế",
-  "progress": "Tiến độ %", "status": "Tình trạng",
+  "bar_label": "po_no", "bar_detail": ["po_model", "po_plan_qty", "po_actual_qty"],
+  "start": "planned_start", "end": "planned_end", "actual_start": "actual_start",
+  "progress": "po_progress_percent", "status": "status",
   "status_map": { "Chưa chạy": "info", "Đang chạy": "warning", "Tạm dừng": "neutral",
                   "Hoàn thành": "ok", "Trễ so với kế hoạch": "danger" }
 }
 ```
 
-Mọi trường (trừ `type`, `id`, `data_ref`, `status_map`) là **tên cột** trong bảng `data_ref`; mỗi dòng của bảng là một thanh.
+Mọi trường (trừ `type`, `id`, `data_ref`, `status_map`) là **khoá cột** (`key`) trong bảng `data_ref`; mỗi dòng của bảng là một thanh. Chữ hiển thị (tooltip, tiêu đề) lấy `label` của cột đó trong khối `table`. Lịch PO dùng `po_model` / `po_model_name` (không phải `model`: `model` là chiều của bảng sản lượng theo model).
 
 | Trường | Dùng thế nào |
 |---|---|
@@ -517,10 +531,10 @@ Mọi trường (trừ `type`, `id`, `data_ref`, `status_map`) là **tên cột*
 ```json
 {
   "type": "timeline", "id": "tl1", "data_ref": "t1",
-  "date": "ETA", "secondary_date": "ETA theo PO",
-  "title": "Tên vật tư", "subtitle": "Mã vật tư",
-  "detail": ["Số lượng", "Nhà cung cấp", "Số inbound"],
-  "group": "Nhà cung cấp", "status": "Tình trạng",
+  "date": "eta", "secondary_date": "po_eta",
+  "title": "material_name", "subtitle": "material_code",
+  "detail": ["delivery_qty", "supplier", "inbound_no"],
+  "group": "supplier", "status": "status",
   "status_map": { "Đang trên đường": "info", "Đã về": "ok", "Quá ETA chưa về": "danger" },
   "today_marker": true
 }
@@ -530,8 +544,10 @@ Hiện dùng cho 2 loại dữ liệu:
 
 | Câu hỏi | `date` | `secondary_date` | `status` có các giá trị |
 |---|---|---|---|
-| Hàng đang về | `ETA` | `ETA theo PO` (ngày cam kết ban đầu) | Đang trên đường · Quá ETA chưa về · Đã về |
-| Lịch bảo trì | `Ngày kế hoạch` | `Ngày thực hiện` | Chưa làm · Quá hạn chưa làm · Đúng hạn · Trễ hạn |
+| Hàng đang về | `eta` | `po_eta` (ngày cam kết ban đầu) | Đang trên đường · Quá ETA chưa về · Đã về |
+| Lịch bảo trì | `planned_date` | `done_date` | Chưa làm · Quá hạn chưa làm · Đúng hạn · Trễ hạn |
+
+Lịch bảo trì: `title` = `equipment_name`, `subtitle` = `equipment`, `detail` = `pm_type` · `pm_cycle` · `pm_no`, `group` = `equipment`.
 
 - Mỗi dòng bảng là một mốc, đặt theo `date` (kiểu `date`, có thể rỗng → xếp cuối, ghi "chưa có ngày").
 - `secondary_date` khác `date` thì vẽ mờ để thấy độ lệch (vd. ETA bị lùi so với PO).
@@ -953,7 +969,7 @@ export function formatCell(value, col) {
 | gửi `mesToken` sai + hỏi `tồn kho tháng 9` | `text` + `notice` với `code: no_permission` (`text_ref`) |
 | `lịch sản xuất tuần này` | `table` (cột `datetime`, `status`) + `gantt` + `link` → `PP01010101` |
 | `hàng đang về` | `table` + `timeline` (theo `ETA`) + `link` → `MM01010601` |
-| `lịch bảo trì tháng 7` | `table` + `timeline` (theo `Ngày kế hoạch`) + `link` → `PP04040102` |
+| `lịch bảo trì tháng 7` | `table` + `timeline` (theo `planned_date`) + `link` → `PP04040102` |
 | `biên bản kiểm tra IQC tháng 6` | `table` có cột `file` — bấm mở được PDF |
 | `OEE theo line theo ngày tháng 8` | `table` + `heatmap` (`x: date`, `y: line`, `value: oee_pct`) |
 | `top 5 lỗi tháng 8` | `table` + `link` → `PP03020304` |

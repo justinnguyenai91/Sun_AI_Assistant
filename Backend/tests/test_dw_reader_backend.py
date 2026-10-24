@@ -163,17 +163,17 @@ def pure():
     rows, mes, warn = run(plan())
     check("(a) ky dong: MES goi 0 lan (%d)" % mes, mes == 0)
     check("(a) mot ket noi cho ky, mot cho ton (%d)" % FAKE.connects, FAKE.connects == 2 and FAKE.closed == 2)
-    by = {(r["Mã vật tư"], r["Đơn vị"]): r for r in rows}
+    by = {(r["material_code"], r["unit"]): r for r in rows}
     check("(a) tach don vi: A/PCS, A/KG, B/EA %s" % sorted(by), sorted(by) == [("A", "KG"), ("A", "PCS"), ("B", "EA")])
-    check("(a) A/PCS kho 10, line 3 — khong cong", by.get(("A", "PCS"), {}).get("Tồn kho") == 10
-          and by[("A", "PCS")]["Tồn trên line"] == 3)
-    check("(a) A/KG kho 2.5, khong cong vao PCS", by.get(("A", "KG"), {}).get("Tồn kho") == 2.5
-          and by[("A", "KG")]["Tồn trên line"] == 0)
-    check("(a) B/EA NCC 7", by.get(("B", "EA"), {}).get("Tồn ở NCC") == 7)
-    check("(a) khong cot tong khac scope", all("Tồn tại nhà máy" not in r and "Khả dụng" not in r for r in rows))
+    check("(a) A/PCS kho 10, line 3 — khong cong", by.get(("A", "PCS"), {}).get("stock_qty") == 10
+          and by[("A", "PCS")]["line_stock_qty"] == 3)
+    check("(a) A/KG kho 2.5, khong cong vao PCS", by.get(("A", "KG"), {}).get("stock_qty") == 2.5
+          and by[("A", "KG")]["line_stock_qty"] == 0)
+    check("(a) B/EA NCC 7", by.get(("B", "EA"), {}).get("supplier_stock_qty") == 7)
+    check("(a) khong cot tong khac scope", all("factory_stock_qty" not in r and "available_qty" not in r for r in rows))
     check("(a) factoryCode giu routing key nhu duong API (TMS)", all(r.get("factoryCode") == "TMS" for r in rows))
-    check("(a) ten vat tu tu kho", by[("A", "PCS")]["Tên vật tư"] == "Vat tu A")
-    check("(a) khong dong API lot vao", not any(r["Mã vật tư"] == "API1" for r in rows))
+    check("(a) ten vat tu tu kho", by[("A", "PCS")]["material_name"] == "Vat tu A")
+    check("(a) khong dong API lot vao", not any(r["material_code"] == "API1" for r in rows))
     note = [w for w in warn if "closing_qty" in w]
     check("(d) ghi chu hien len canh bao: %s" % warn, len(note) == 1)
     n = note[0] if note else ""
@@ -209,7 +209,7 @@ def pure():
     # (a2) chi hoi ton tren line
     rows, mes, _ = run(plan(raw="tồn trên line tháng 7"))
     check("(a2) chi line: 1 dong A/PCS 3, khong cot NCC %s" % rows,
-          mes == 0 and len(rows) == 1 and rows[0]["Tồn trên line"] == 3 and "Tồn ở NCC" not in rows[0])
+          mes == 0 and len(rows) == 1 and rows[0]["line_stock_qty"] == 3 and "supplier_stock_qty" not in rows[0])
 
     # (b) quay ve API
     rows, mes, warn = run(plan(), period=[])
@@ -239,7 +239,7 @@ def pure():
     CAP.msgs.clear()
     err = OSError("could not connect postgresql://sun_reader:%s@sun_dw:5432/sun_core password=%s" % (PW, PW))
     rows, mes, warn = run(plan(), exc=err)
-    check("(b) loi ket noi -> API", mes == 3 and rows and rows[0]["Mã vật tư"] == "API1")
+    check("(b) loi ket noi -> API", mes == 3 and rows and rows[0]["material_code"] == "API1")
     check("(b) loi ket noi -> log [DW] fallback OSError", any(m.startswith("[DW] fallback OSError") for m in CAP.msgs))
     check("(d) mat khau khong vao log: %s" % CAP.msgs, not any(PW in m for m in CAP.msgs))
     check("(b) loi ket noi -> khong ghi chu kho", not any("closing_qty" in w for w in warn))

@@ -295,17 +295,21 @@ def case_hop_dong():
         import ast
 
         def _bo_num(src):
-            t = ast.parse(src)
-            t.body = [n for n in t.body
-                      if not (isinstance(n, ast.FunctionDef) and n.name == "_num")
-                      and not (isinstance(n, ast.ImportFrom) and n.module == "app.planner.chi_so")]
-            return ast.dump(t)
+            # BAI56 v5 (tester sua): columns.py nay con la bang nhan duy nhat (them NHAN, nhan()...). Y goc: ALIASES va
+            # moi ham co o ban goc (tru _num) khong doi -> chi giu cac nut do de so AST
+            out = {}
+            for n in ast.parse(src).body:
+                if isinstance(n, ast.FunctionDef) and n.name != "_num":
+                    out[n.name] = ast.dump(n)
+                elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "ALIASES":
+                    out["ALIASES"] = ast.dump(n)
+            return out
         g = subprocess.run(["git", "-C", BACKEND, "show", "b3bcafb:Backend/app/columns.py"],
                            capture_output=True, text=True)
         with open(os.path.join(BACKEND, "app", "columns.py"), encoding="utf-8") as fh:
             nay = fh.read()
         check("columns.py khong doi so voi b3bcafb ngoai than _num (B65-2)",
-              g.returncode == 0 and _bo_num(g.stdout) == _bo_num(nay), r.stdout)
+              g.returncode == 0 and all(_bo_num(nay).get(k) == v for k, v in _bo_num(g.stdout).items()) and "ALIASES" in _bo_num(g.stdout), r.stdout)
     elif r.returncode == 0:
         check("columns.py khong doi so voi b3bcafb", True)
     if r2.returncode == 0:

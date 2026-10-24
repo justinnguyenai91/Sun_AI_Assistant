@@ -224,27 +224,24 @@ _EXACT_KEYS = {"materialCode", "partnerCode", "modelCode", "equipmentCode"}
 
 # Khoa ma bang khong co cot tuong ung thi KHONG loc duoc -> phai noi ra, khong am tham tra ca bang
 # ("san luong cong doan 1457" ma bang theo line = so toan nha may). lineCode khong o day: line da co luong rieng.
-_NOTE_KEYS = {
-    "processCode": ("công đoạn", "process"),
-    "equipmentCode": ("máy", "machine"),
-    "materialCode": ("vật tư", "material"),
-    "partnerCode": ("nhà cung cấp", "supplier"),
-    "modelCode": ("model", "model"),
-}
+# Nhan ten bo loc nam trong khung_tra_loi (sf_k_<filterKey>): chi giu tap khoa o day
+_NOTE_KEYS = ("processCode", "equipmentCode", "materialCode", "partnerCode", "modelCode")
 
 
 def _note_scope(filters: Dict[str, Any], active: Dict[str, str], rows: List[Dict[str, Any]]):
     """Pham vi THAT cua so lieu khi mot bo loc khong ap duoc: bo loc line con ap duoc thi la line do, khong thi ca
-    nha may — noi dung pham vi chu khong chi 'toan bo'."""
+    nha may — noi dung pham vi chu khong chi 'toan bo'. Tra ve ham(ngon_ngu) -> cau (cau nam trong khung_tra_loi)."""
+    from app.ai import khung_tra_loi as ktl
+
     lines = filters.get("lineCodes") or ([active["lineCode"]] if "lineCode" in active
                                          and any(_row_value(r, _ROW_KEYS["lineCode"]) for r in rows) else [])
     if lines:
         s = ", ".join(str(x) for x in lines)
-        return "toàn line %s" % s, "the whole line %s" % s
+        return lambda lg: ktl.cau("sf_pv_line", lg, s=s)
     fc = str(filters.get("factoryCode") or "").strip()
     if fc:
-        return "toàn nhà máy %s" % fc, "the whole factory %s" % fc
-    return "toàn bảng", "the whole table"
+        return lambda lg: ktl.cau("sf_pv_nm", lg, s=fc)
+    return lambda lg: ktl.cau("sf_pv_bang", lg)
 
 
 def _row_value(row: Dict[str, Any], keys: Iterable[str]) -> str:
@@ -294,14 +291,11 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
     if missing:
         from app.adapters import data_notes
 
-        scope_vi, scope_en = _note_scope(filters, active, dicts)
+        from app.ai import khung_tra_loi as ktl
+
+        pv = _note_scope(filters, active, dicts)
         for fk in missing:
-            vi, en = _NOTE_KEYS[fk]
-            data_notes.mark_note(
-                "Bảng này không có cột %s nên chưa lọc được theo %s %s — số là %s, không riêng mã đó."
-                % (vi, vi, active[fk], scope_vi),
-                "This table has no %s column, so it could not be filtered to %s %s — figures cover %s, "
-                "not just that code." % (en, en, active[fk], scope_en))
+            data_notes.ghi_cau("sf_khong_cot", k=lambda lg, fk=fk: ktl.cau("sf_k_" + fk, lg), code=active[fk], pv=pv)
     out: List[Dict[str, Any]] = []
     for r in rows:
         if not isinstance(r, dict):
@@ -327,10 +321,8 @@ def apply_scope_filters(rows: List[Dict[str, Any]], filters: Dict[str, Any]) -> 
         if any(have_any) and active[fk] not in have_any:
             from app.adapters import data_notes
 
-            vi, en = _NOTE_KEYS.get(fk, ("mã", "code"))
-            data_notes.mark_note(
-                "Không có dòng nào mang mã %s %s trong dữ liệu trả về — kiểm lại mã, hoặc kỳ này không phát sinh."
-                % (vi, active[fk]),
-                "No row carries %s code %s in the returned data — check the code, or nothing happened in this period."
-                % (en, active[fk]))
+            from app.ai import khung_tra_loi as ktl
+
+            ma_k = "sf_k_" + fk if fk in _NOTE_KEYS else "sf_k_ma"
+            data_notes.ghi_cau("sf_khong_dong", k=lambda lg: ktl.cau(ma_k, lg), code=active[fk])
     return out

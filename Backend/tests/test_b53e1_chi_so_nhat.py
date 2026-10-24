@@ -250,7 +250,9 @@ def _kiem_b(mod=None):
 def phan_b():
     for ten, ok in _kiem_b():
         check(ten, ok)
-    check("B locale ko -> None", hoi("máy nào dừng lâu nhất", "loss_time", H04, loc="ko") is None)
+    # BAI56 vong 2: moi cau o khung_tra_loi, day du vi/en/ko -> ko ra cau tieng Han (khong con None)
+    _k = hoi("máy nào dừng lâu nhất", "loss_time", H04, loc="ko") or ""
+    check("B locale ko -> cau tieng Han", any("\uac00" <= c <= "\ud7a3" for c in _k))
     check("B rows khong phai list -> None", crt.tra_loi_chi_so(crt.nhan_dien_chi_so(
         "máy nào dừng lâu nhất", "loss_time"), {"data": H04}, "vi") is None)
     check("B spec la None -> None", crt.tra_loi_chi_so(None, H04, "vi") is None)

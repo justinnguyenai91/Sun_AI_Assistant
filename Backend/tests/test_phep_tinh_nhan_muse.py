@@ -8,7 +8,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from app.ai import phep_tinh as P
-from app.response_blocks import column_label, _LABELS_VI, _LABELS_EN
+from app.response_blocks import column_label
+from app import columns as _columns
+_LABELS_VI = {k: v["vi"] for k, v in _columns.NHAN.items()}  # BAI56 v5: mot bang nhan columns.NHAN (vi/en/ko)
+_LABELS_EN = {k: v["en"] for k, v in _columns.NHAN.items()}
 fails = 0
 total = 0
 def check(name, cond):
@@ -54,7 +57,7 @@ check("10 doc-cot-thieu: %r" % ld(r), L_THUCTE in ld(r) and "actualQty" not in l
 r = P.tinh({"loai": "ty_trong", "cot": "actualQty"}, [{"actualQty": -1}, {"actualQty": 5}], lang="vi")
 check("11 ty-trong-am: %r" % ld(r), L_THUCTE in ld(r) and "actualQty" not in ld(r))
 r = P.tinh({"loai": "tren_1000"}, [{"x": 1}], lang="vi")
-check("12 thieu-loi-sl: %r" % ld(r), (VI["totalDefectQty"] in ld(r)) and L_SOLOI in ld(r) and ("defect_qty" in ld(r)) and L_SANLUONG in ld(r) and ("actualQty" not in ld(r)) and ("totalDefectQty" not in ld(r)) and ("defectCount" not in ld(r)))
+check("12 thieu-loi-sl: %r" % ld(r), (VI["totalDefectQty"] in ld(r)) and L_SOLOI in ld(r) and ("defect_qty" not in ld(r)) and L_SANLUONG in ld(r) and ("actualQty" not in ld(r)) and ("totalDefectQty" not in ld(r)) and ("defectCount" not in ld(r)))
 r = P.tinh({"loai": "chenh_lech", "cot": "actualQty"}, [{"lineCode": "L1", "actualQty": 5}, {"lineCode": "L2", "actualQty": "x"}], lang="vi")
 check("13 chenh-khong-doc: %r" % ld(r), L_THUCTE in ld(r) and "actualQty" not in ld(r))
 r = P.tinh({"loai": "chenh_ky"}, [{"month": "2026-07", "loss_count": 5, "orderCount": 2}, {"month": "2026-08", "loss_count": 7, "orderCount": 3}], lang="vi")

@@ -830,7 +830,7 @@ def phan_g():
     imps = set(re.findall(r"^\s*(?:from|import)\s+([\w.]+)", ks_src, re.M))
     la = {i for i in imps if i.split(".")[0] not in sys.stdlib_module_names
           and i not in ("app.planner", "app.services.data_freshness", "app.adapters", "__future__",
-                        "app.planner.time_expressions", "app.response_blocks")}  # B65-4d: _LABELS_VI (kiem_ky_thuat)
+                        "app.planner.time_expressions", "app")}  # BAI56 v5: from app import columns (kiem_ky_thuat)
     check("G3 kiem_so.py chi stdlib + module Sun (%s)" % la, not la)
     # B64-0: moc ky lay tu trung tam thoi gian, khong regex thoi gian rieng (luat cua test_thoi_gian_chung)
     import importlib.util

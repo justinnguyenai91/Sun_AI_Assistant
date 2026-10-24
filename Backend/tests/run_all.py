@@ -1463,6 +1463,21 @@ UNIT = [
      "nhập kho) → URL / body / header khác / log / response không token, header đúng token; so nền e470fff từng "
      "lượt; gateway gửi đúng từng byte body hợp lệ (mọi template); bearer == luật oee; 13 đột biến + D0",
      ["tests/test_bai53_tester.py"], ""),
+    ("BÀI 56 — MỘT nơi dựng câu cho người dùng (khung_tra_loi) đủ vi/en/ko: AST không còn câu theo ngôn ngữ ngoài danh sách "
+     "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
+     "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
+     ["tests/test_bai56.py"], ""),
+    ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
+     "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
+     ["tests/test_bai56_v4.py"], ""),
+    ("BÀI 56 v5 — khoá cột kỹ thuật + nhãn vi/en/ko (columns.NHAN), chi_so trả MÃ lý do: mọi view qua execute có nhãn "
+     "3 ngữ; bất biến nhan_dinh / cờ bảng sản lượng so với 3fa43aae; luật đặt tên khoá; danh_gia cot; mã lý do × "
+     "vi/en/ko; kiem_so; /analyze + CSV vi/en/ko",
+     ["tests/test_bai56_v5.py"], ""),
+    ("BÀI 56 v5 tester 2 — _o_tho NaN/inf/Decimal/set, mã lý do rác, hậu tố chỉ-có-cột-% đúng chỗ, nhãn NHAN 3 ngữ, "
+     "đầu-cuối /analyze vi/en/ko", ["tests/test_bai56_v5_tester2.py"], ""),
+    ("BÀI 56 v5b tester — hậu tố chỉ-có-cột-% theo từng danh sách × OA/OP/OQ × vi/en/ko, vị trí pct, "
+     "đầu-cuối /analyze", ["tests/test_bai56_v5b_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

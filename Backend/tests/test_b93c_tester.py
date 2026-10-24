@@ -426,10 +426,17 @@ def kiem(kq, goc_kq=None, ds=None):
                 g = (goc_kq.get(ten) or [{}])[-1]
                 cu = (g.get("http"), g.get("error"), g.get("count"), bo_khung(g.get("chat_text")))
                 moi = (v["http"], v["error"], v["count"], bo_khung(v["chat_text"]))
-                check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
-                      (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
-                check("%s: dong khung y het ban %s" % (ten, GOC), v["chat_text"] == g.get("chat_text"),
-                      (v["chat_text"][:120], (g.get("chat_text") or "")[:120]))
+                if ten.endswith("_ko"):
+                    # BAI56 (yeu cau "day du vi/en/ko"): ban goc ra cau rong ko bang tieng Anh; nay tieng Han.
+                    # http / error / count y het; cau co Hangul; dong khung van mo dau.
+                    check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
+                          cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
+                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                else:
+                    check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
+                          (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
+                    check("%s: dong khung y het ban %s" % (ten, GOC), v["chat_text"] == g.get("chat_text"),
+                          (v["chat_text"][:120], (g.get("chat_text") or "")[:120]))
         elif k == "log":
             kiem_log(ten, v["log"])
             if "_h404_" in ten or "_h503_" in ten:

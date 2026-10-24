@@ -131,7 +131,7 @@ def phan_a():
     check("A6 cau dai co ca o cuoi", dau_hieu_ca.loai_ca("line A " * 2000 + "ca đêm") is not None)
     # cau huong dan: dung ngon ngu, khong co so lieu (chi so gio vi du)
     for lc, mau in (("vi", "chưa tách được số theo ca"), ("en", "cannot split figures by shift"),
-                    ("ko", "교대"), ("vi-VN", "khung giờ"), (None, "Sun chưa"), ("xx", "Sun chưa")):
+                    ("ko", "교대"), ("vi-VN", "khung giờ"), (None, "Sun chưa"), ("xx", "cannot split figures by shift")):  # BAI56 C24L: chuoi la -> en
         check("A7 cau huong dan %s" % lc, mau in dau_hieu_ca.cau_huong_dan(lc))
 
 

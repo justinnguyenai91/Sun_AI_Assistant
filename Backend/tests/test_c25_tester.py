@@ -217,7 +217,7 @@ try:
              [("if t and t not in seen:", "if t:")])
     dot_bien("b_cat_9", [("if len(ids) > 8:", "if len(ids) > 9:"), ("ids[:8]", "ids[:9]"), ("len(ids) - 8", "len(ids) - 9")],
              [("if len(mas) > 8:", "if len(mas) > 9:"), ("mas[:8]", "mas[:9]"), ("len(mas) - 8", "len(mas) - 9")])
-    dot_bien("c_M_hang_so", [("m = len(ids) - 8", "m = 5")], [("mcount = len(mas) - 8", "mcount = 5")])
+    dot_bien("c_M_hang_so", [("m = len(ids) - 8", "m = 5")], [("n=len(mas) - 8", "n=5")])
     dot_bien("d_khac_khi_n_bang_8", [("if len(ids) > 8:", "if len(ids) >= 8:"), ("len(ids) - 8", "max(1, len(ids) - 8)")],
              [("if len(mas) > 8:", "if len(mas) >= 8:"), ("len(mas) - 8", "max(1, len(mas) - 8)")])
     # dot bien (b/d) cua _cau_hoi qua rut_gon_dong: doi hang so HOI_LAI_TOI_DA

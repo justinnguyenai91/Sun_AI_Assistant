@@ -32,7 +32,7 @@ def dem(rows, vi=True):
 
 
 def R(lot, ng):
-    return {"Biên bản": "bb.pdf", "Tỷ lệ NG %": 1.0, "SL lô": lot, "NG": ng}
+    return {"report_file": "bb.pdf", "ng_percent": 1.0, "lot_qty": lot, "ng_qty": ng}
 
 
 BIG = 1e308
@@ -72,7 +72,7 @@ for vi in (True, False):
     # 1e-300 / tiny
     for rows in ([R(1e-300, 1e-300)], [R(1e-300, 5)], [R(5e-324, 1)], [R(1e-300, 0)]):
         n = dem(rows, vi)
-        check("tiny %r khong vo/inf/nan" % rows[0]["SL lô"], not n.startswith("EXC") and not re.search(r"inf|nan", n, re.I), n)
+        check("tiny %r khong vo/inf/nan" % rows[0]["lot_qty"], not n.startswith("EXC") and not re.search(r"inf|nan", n, re.I), n)
     # chuoi VN/EN
     n = dem([R("95,5", "5"), R("4,5", "0")], vi)
     check("chuoi VN 95,5+4,5 = 100 -> 5.000%", "100" in n and "5.000%" in n, n)
@@ -89,7 +89,7 @@ for vi in (True, False):
     check("None khong vo", not dem(None, vi).startswith("EXC"))
     n = dem([None, 3, "x", R(100, 5)], vi)
     check("dong rac", "5.000%" in n, n)
-    n = dem([{"Biên bản": "a", "Tỷ lệ NG %": 1.0}], vi)
+    n = dem([{"report_file": "a", "ng_percent": 1.0}], vi)
     check("thieu SL lo/NG: chua tinh duoc", kw in n and "0.000%" not in n, n)
 # so lon vua phai khong bi coi la tran
 n = dem([R(1e300, 1e299)], True)

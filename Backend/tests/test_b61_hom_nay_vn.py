@@ -58,7 +58,7 @@ def plan(frm, to, fac="FAC01", entity="defect"):
     return {"entity": entity, "filters": {"factoryCode": fac, "from": frm, "to": to}}
 
 
-FUT = ("chưa đến", "in the future")
+FUT = ("chưa đến", "in the future", "아직 오지 않아")  # BAI56: ko day du (truoc: ko ra cau tieng Anh)
 
 
 def tuong_lai(msg):
@@ -87,7 +87,7 @@ def case_moc():
                 m = EMPTY(plan(ngay, ngay, fac), loc)
                 check("(2) %s %s %s: ky hom nay VN khong 'chua den' (%s)" % (tag, fac, loc, m), not tuong_lai(m))
                 check("(2) %s %s %s: ky hom nay van 'chua ket thuc'" % (tag, fac, loc),
-                      ("chưa kết thúc" in m) if loc == "vi" else ("still open" in m))
+                      ("chưa kết thúc" in m) if loc == "vi" else (("아직 끝나지 않았" in m) if loc == "ko" else ("still open" in m)))
                 m = EMPTY(plan(mai, mai, fac), loc)
                 check("(2) %s %s %s: ky ngay mai VN van 'chua den' (%s)" % (tag, fac, loc, m), tuong_lai(m))
         q = S._qa_user_message("hom nay?", [], True, None, "x", None)

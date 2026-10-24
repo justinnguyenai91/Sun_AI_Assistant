@@ -186,7 +186,9 @@ def phan_r():
     # en / ko
     t = tl(A, [_r("A", 1000, 900), _r("B", 100, 50)], "en") or ""
     check("R14 en dinh dang 50.00%% (%s)" % t, t.startswith("The line") and "50.00%" in t)
-    check("R15 ko -> None", tl(A, [_r("A", 1000, 900)], "ko-KR") is None)
+    # BAI56 vong 2: moi cau o khung_tra_loi, day du vi/en/ko -> ko ra cau tieng Han (khong con None)
+    _k = tl(A, [_r("A", 1000, 900)], "ko-KR") or ""
+    check("R15 ko -> cau tieng Han", any("\uac00" <= c <= "\ud7a3" for c in _k) and "90.00%" in _k)
     # spec / rows hong
     for sp in (None, {}, {"kind": "line", "order": "x", "metric": "giam"}, {"kind": "may", "order": "asc",
                                                                             "metric": "giam"}):

@@ -298,15 +298,15 @@ def main():
            {"material_code": "U", "material_name": "u", "scope": "line", "unit": "", "closing_qty": 1},
            {"material_code": "Q", "material_name": None, "scope": "line", "unit": "EA", "closing_qty": None}]
     rows, mes, _ = run(plan(), stock=odd)
-    by = {(r["Mã vật tư"], r["Đơn vị"]): r for r in rows}
-    check("[so] so am giu nguyen -4.5 (khong giau)", by.get(("N", "EA"), {}).get("Tồn kho") == -4.5)
+    by = {(r["material_code"], r["unit"]): r for r in rows}
+    check("[so] so am giu nguyen -4.5 (khong giau)", by.get(("N", "EA"), {}).get("stock_qty") == -4.5)
     check("[so] Decimal doc duoc", ("D", "KG") in by)
     check("[so] don vi None va '' gop cung dong (kho 2, line 1)",
-          by.get(("U", ""), {}).get("Tồn kho") == 2 and by[("U", "")]["Tồn trên line"] == 1)
+          by.get(("U", ""), {}).get("stock_qty") == 2 and by[("U", "")]["line_stock_qty"] == 1)
     check("[so] closing_qty None -> 0, van co dong", ("Q", "EA") in by)
 
     # ---------------- vua line vua NCC
-    qcols = {"Tồn kho", "Tồn trên line", "Tồn ở NCC"}
+    qcols = {"stock_qty", "line_stock_qty", "supplier_stock_qty"}
     both = [{"material_code": "A", "material_name": "a", "scope": "line", "unit": "EA", "closing_qty": 1},
             {"material_code": "A", "material_name": "a", "scope": "supplier", "unit": "EA", "closing_qty": 2}]
     rows = ss.SupplyService()._view_stock_dw(both, "FAC01", "tồn trên line và nhà cung cấp tháng 7")

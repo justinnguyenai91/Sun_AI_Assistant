@@ -43,8 +43,8 @@ ENV = ("DW_READ_ENABLED", "DW_READ_DSN", "DW_READER_PASSWORD", "DW_READ_TIMEOUT_
 SAVED = {k: os.environ.get(k) for k in ENV}
 PROD_BASES = json.dumps({k: "http://mes-prod.gia" for k in ("TMS", "FAC01_PROD", "DJVN", "DJVN1_PROD")})
 TOKEN = "tokB09c2b1-nguoi-hoi"
-COLS = ["Mã vật tư", "Tên vật tư", "Tồn đầu kỳ", "Nhập kho", "Nhập khác", "Điều chỉnh tăng", "Xuất cho line",
-        "Xuất khác", "Điều chỉnh giảm", "Tồn cuối kỳ"]
+COLS = ["material_code", "material_name", "monthStartQty", "grToWH", "exceptGR", "adjustIncrease", "giToLine",
+        "exceptGI", "adjustDecrease", "closingQty"]  # BAI56 v5: khoa cot = khoa API (nhan o columns.NHAN)
 
 
 # ------------------------------------------------------------------ kho gia
@@ -159,7 +159,7 @@ def run(p, kho_rows=None, period=PERIOD, kho_fail=None, check_code=200, api_rows
 
 def by(rows, code):
     for r in rows if isinstance(rows, list) else []:
-        if r.get("Mã vật tư") == code:
+        if r.get("material_code") == code:
             return r
     return None
 
@@ -197,15 +197,15 @@ def main():
     k1, k2 = by(out, "K1"), by(out, "K2")
     if k1 and k2:
         check("(c) cot dung thu tu + Chenh lech + factoryCode (%s)" % list(k1),
-              list(k1) == COLS + ["Chênh lệch", "factoryCode"])
-        check("(c) so K1 dung", (k1["Tồn đầu kỳ"], k1["Nhập kho"], k1["Xuất khác"], k1["Tồn cuối kỳ"])
-              == (300, 1050, 700, 650) and k1["Tên vật tư"] == "Vat tu 1")
-        check("(c) Ton cuoi ky = closing_qty (khong phai current_qty) %r" % k2["Tồn cuối kỳ"], k2["Tồn cuối kỳ"] == 34)
-        check("(c) Chenh lech = gap_qty", k2["Chênh lệch"] == 42 and k1["Chênh lệch"] == 0)
-        check("(c) RETURN am giu nguyen (Nhap khac -12)", k2["Nhập khác"] == -12)
-        check("(c) dieu chinh tang/giam", k2["Điều chỉnh tăng"] == 1 and k2["Điều chỉnh giảm"] == 2)
+              list(k1) == COLS + ["gap", "factoryCode"])
+        check("(c) so K1 dung", (k1["monthStartQty"], k1["grToWH"], k1["exceptGI"], k1["closingQty"])
+              == (300, 1050, 700, 650) and k1["material_name"] == "Vat tu 1")
+        check("(c) Ton cuoi ky = closing_qty (khong phai current_qty) %r" % k2["closingQty"], k2["closingQty"] == 34)
+        check("(c) Chenh lech = gap_qty", k2["gap"] == 42 and k1["gap"] == 0)
+        check("(c) RETURN am giu nguyen (Nhap khac -12)", k2["exceptGR"] == -12)
+        check("(c) dieu chinh tang/giam", k2["adjustIncrease"] == 1 and k2["adjustDecrease"] == 2)
         check("(c) factoryCode = routing key", k1["factoryCode"] == "TMS")
-        check("(c) sap Ton cuoi ky giam dan", out[0]["Mã vật tư"] == "K1")
+        check("(c) sap Ton cuoi ky giam dan", out[0]["material_code"] == "K1")
     check("(c) ghi chu ky da dong + nguon kho + ban sao (%s)" % notes,
           "kỳ kho đã đóng" in notes and "kho FAC01" in notes and "30/09" in notes and "31/08/2026 16:00" in notes)
     check("(c) co gap -> ghi chu giai thich Chenh lech", "Chênh lệch" in notes)
@@ -250,30 +250,30 @@ def main():
     # (e) API ky da chot: gop theo vat tu, closingQty, gap hien khi khac 0
     out, notes = run(plan(token=None), api_rows=API)
     a1, a2 = by(out, "A1"), by(out, "A2")
-    check("(e) gop 2 nhan cung vat tu A1 (%r)" % (a1,), a1 and a1["Nhập kho"] == 15 and a1["Tồn cuối kỳ"] == 11
-          and a1["Xuất cho line"] == 4 and a1["Xuất khác"] == 1 and a1["Tên vật tư"] == "Api 1")
-    check("(e) A2 RETURN am giu nguyen, Ton cuoi ky = closingQty 0, gap 3", a2 and a2["Nhập khác"] == -3
-          and a2["Tồn cuối kỳ"] == 0 and a2["Chênh lệch"] == 3)
-    check("(e) cot API giong cot kho", a1 and list(a1) == COLS + ["Chênh lệch", "factoryCode"])
+    check("(e) gop 2 nhan cung vat tu A1 (%r)" % (a1,), a1 and a1["grToWH"] == 15 and a1["closingQty"] == 11
+          and a1["giToLine"] == 4 and a1["exceptGI"] == 1 and a1["material_name"] == "Api 1")
+    check("(e) A2 RETURN am giu nguyen, Ton cuoi ky = closingQty 0, gap 3", a2 and a2["exceptGR"] == -3
+          and a2["closingQty"] == 0 and a2["gap"] == 3)
+    check("(e) cot API giong cot kho", a1 and list(a1) == COLS + ["gap", "factoryCode"])
     check("(e) ghi chu nguon API + ton chot (%s)" % notes, "API MES" in notes and "closingQty" in notes
           and "chưa chốt" not in notes)
     api_nogap = [lab("A1", "Api 1", grToWH=5, currentQty=5, closingQty=5)]
     out, _ = run(plan(token=None), api_rows=api_nogap)
-    check("(e) API gap 0 -> khong cot Chenh lech", out and "Chênh lệch" not in out[0])
+    check("(e) API gap 0 -> khong cot Chenh lech", out and "gap" not in out[0])
 
     # API ky chua chot: closingQty rong -> currentQty
     api_open = [lab("A1", "Api 1", monthStartQty=2, grToWH=10, giToLine=3, currentQty=9, closingQty=0, gap=-9),
                 lab("A2", "Api 2", grToWH=1, currentQty=1, closingQty=None, gap=None)]
     out, notes = run(plan(token=None, raw="nhập xuất tồn tháng 10/2026", month="2026-10"), api_rows=api_open)
     a1 = by(out, "A1")
-    check("(e) ky mo: Ton cuoi ky = currentQty (%r)" % (a1,), a1 and a1["Tồn cuối kỳ"] == 9 and by(out, "A2")[
-        "Tồn cuối kỳ"] == 1)
-    check("(e) ky mo: khong cot Chenh lech (gap vo nghia khi chua chot)", a1 and "Chênh lệch" not in a1)
+    check("(e) ky mo: Ton cuoi ky = currentQty (%r)" % (a1,), a1 and a1["closingQty"] == 9 and by(out, "A2")[
+        "closingQty"] == 1)
+    check("(e) ky mo: khong cot Chenh lech (gap vo nghia khi chua chot)", a1 and "gap" not in a1)
     check("(e) ky mo: ghi 'chua chot' + 'ton hien tai' (%s)" % notes, "chưa chốt" in notes and "tồn hiện tại" in notes)
     # thang hien tai ma MES co closingQty -> van dung closingQty, ghi chua chot
     cur = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m")
     out, notes = run(plan(token=None, month=cur), api_rows=[lab("A1", grToWH=5, currentQty=5, closingQty=4, gap=-1)])
-    check("(e) thang hien tai co closingQty -> dung closingQty", by(out, "A1") and by(out, "A1")["Tồn cuối kỳ"] == 4)
+    check("(e) thang hien tai co closingQty -> dung closingQty", by(out, "A1") and by(out, "A1")["closingQty"] == 4)
     check("(e) thang hien tai -> ghi chua chot (%s)" % notes, "chưa chốt" in notes)
     out, notes = run(plan(token=None), api_rows=[])
     check("(e) API rong -> bang rong, khong loi", out == [])
@@ -281,13 +281,13 @@ def main():
     # (f) ton kho thang 8 giu bang cu
     out, _ = run(plan(raw="tồn kho tháng 8/2026"), kho_rows=KHO)
     check("(f) ton kho + token + ky dong -> bang ton chot cu (fact_stock_month) %r" % (out,),
-          by(out, "KM") is not None and "Tồn kho" in by(out, "KM") and "Nhập kho" not in by(out, "KM"))
+          by(out, "KM") is not None and "stock_qty" in by(out, "KM") and "grToWH" not in by(out, "KM"))
     check("(f) ton kho khong doc fact_stock_period", not any("fact_stock_period" in s for s in Kho.sqls))
     out, _ = run(plan(raw="tồn kho tháng 8/2026", token=None), api_rows=API)
     check("(f) ton kho khong token -> 3 bao cao ton nhu cu (%s)" % data_fetches(),
           sorted(data_fetches()) == sorted(["/stock-closing-report/search", "/line-stock-report/search",
                                             "/supplier-stock-report/search"]))
-    check("(f) ton kho khong token -> cot cu", out and "Tồn tại nhà máy" in out[0] and "Nhập kho" not in out[0])
+    check("(f) ton kho khong token -> cot cu", out and "factory_stock_qty" in out[0] and "grToWH" not in out[0])
     out, _ = run(plan(raw="nhập kho tháng 8/2026", token=None), api_rows=API)
     check("(f) 'nhap kho' -> bang ton cu", len(data_fetches()) == 3)
 
@@ -299,7 +299,7 @@ def main():
     cols = S._inout_cols()
     check("(h) cot API/kho lay tu check_api.STOCK_PERIOD_COLS",
           all(check_api.STOCK_PERIOD_COLS[a] == k for a, k, _l in cols) and len(cols) == 9
-          and [l for _a, _k, l in cols] == COLS[2:] + ["Chênh lệch"])
+          and [l for _a, _k, l in cols] == COLS[2:] + ["gap"])
 
 
 try:

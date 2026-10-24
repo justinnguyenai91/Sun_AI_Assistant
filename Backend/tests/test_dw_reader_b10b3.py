@@ -169,11 +169,11 @@ def plan(factory="TMS"):
 
 
 def from_kho(out):
-    return isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out)
+    return isinstance(out, list) and any(r.get("material_code") == "A" for r in out)
 
 
 def from_api(out):
-    return isinstance(out, list) and any(r.get("Mã vật tư") == "API1" for r in out)
+    return isinstance(out, list) and any(r.get("material_code") == "API1" for r in out)
 
 
 def ask(body=None, **kho):

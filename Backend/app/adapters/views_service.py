@@ -1,9 +1,8 @@
 """Cac goc nhin theo thoi gian / chung tu: lich san xuat, hang ve, lich bao tri,
 bien ban kiem tra.
 
-Moi view tra ve bang PHANG voi ten cot tieng Viet; lop response_blocks nhin ten
-entity de gan them khoi gantt / timeline, va cot "Biên bản" (file PDF) de client
-hien nut tai.
+Moi view tra ve bang PHANG voi KHOA COT KY THUAT (nhan vi/en/ko: columns.NHAN, BAI 56 v5); lop response_blocks
+nhin ten entity de gan them khoi gantt / timeline, va cot "report_file" (file PDF) de client hien nut tai.
 
 Dung chung bo goi MES cua SupplyService (phan trang, token theo nguoi dung,
 tach cache theo token).
@@ -32,7 +31,7 @@ _sup.SCREEN_IDS.update({
 
 PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
 
-# Tinh trang -> muc do (client to mau). Dung chung cot "Tình trạng".
+# Tinh trang -> muc do (client to mau). Dung chung cot "status" (gia tri o van la chu vi: U2, vong sau).
 STATUS_MAP = {
     # hang ve
     "Đang trên đường": "info", "Đã về": "ok", "Quá ETA chưa về": "danger",
@@ -162,25 +161,27 @@ class ViewsService:
             _pc = _dict(_mid.get("parentCode"))
             model = _pc if _pc else _mid
             rows.append({
-                "Lệnh SX": r.get("prodOrderNo") or r.get("planId") or "",
+                "po_no": r.get("prodOrderNo") or r.get("planId") or "",
                 "lineCode": _code(r.get("line")),
                 "lineName": _name(r.get("line")),
-                "Công đoạn": _name(r.get("process")),
-                "Model": _code(model),
-                "Tên model": _name(model),
-                "Lot": r.get("lotNo") or "",
-                "Bắt đầu KH": _local_ts(r.get("startTime")),
-                "Kết thúc KH": end,
-                "Bắt đầu thực tế": _local_ts(r.get("actualStartTime")),
-                "Kế hoạch": plan,
-                "Thực tế": actual,
-                "Tiến độ %": _huu_han(round(actual / plan * 100, 1)) if _chia_duoc(actual, plan) else None,
-                "Tình trạng": status,
+                "process": _name(r.get("process")),
+                # po_model, khong "model": "model" / "modelName" la khoa chieu cua nhan_dinh._KHOA_MODEL ->
+                # nhan_dinh se dat ten dong theo model, khac hanh vi truoc doi khoa (test_bai56_v5 bat bien)
+                "po_model": _code(model),
+                "po_model_name": _name(model),
+                "lot_no": r.get("lotNo") or "",
+                "planned_start": _local_ts(r.get("startTime")),
+                "planned_end": end,
+                "actual_start": _local_ts(r.get("actualStartTime")),
+                "po_plan_qty": plan,
+                "po_actual_qty": actual,
+                "po_progress_percent": _huu_han(round(actual / plan * 100, 1)) if _chia_duoc(actual, plan) else None,
+                "status": status,
             })
-        rows.sort(key=lambda x: (x["lineCode"], str(x["Bắt đầu KH"] or "")))
+        rows.sort(key=lambda x: (x["lineCode"], str(x["planned_start"] or "")))
         # "PO dang chay (hom qua)": lenh DA BAT DAU chay trong ky — ke ca lenh da xong sau do.
         if _RUNNING_RE.search(raw_query or ""):
-            rows = [x for x in rows if x["Bắt đầu thực tế"]]
+            rows = [x for x in rows if x["actual_start"]]
         return rows
 
     # ------------------------------------------------------------- hang ve
@@ -211,18 +212,18 @@ class ViewsService:
             if eta and po_eta:
                 late = (date.fromisoformat(eta) - date.fromisoformat(po_eta)).days
             rows.append({
-                "ETA": _d(r.get("etaDate") or r.get("poEtaDate")) or None,
-                "Tình trạng": status,
-                "Mã vật tư": _code(mat),
-                "Tên vật tư": _name(mat),
-                "Số lượng": _so(r.get("deliveryQty")),
-                "Nhà cung cấp": _code(r.get("partnerCode")),
-                "Số inbound": r.get("inboundNo") or "",
-                "Chứng từ": r.get("inboundDocNo") or "",
-                "ETA theo PO": _d(r.get("poEtaDate")) or None,
-                "Chậm so với PO (ngày)": late,
+                "eta": _d(r.get("etaDate") or r.get("poEtaDate")) or None,
+                "status": status,
+                "material_code": _code(mat),
+                "material_name": _name(mat),
+                "delivery_qty": _so(r.get("deliveryQty")),
+                "supplier": _code(r.get("partnerCode")),
+                "inbound_no": r.get("inboundNo") or "",
+                "document_no": r.get("inboundDocNo") or "",
+                "po_eta": _d(r.get("poEtaDate")) or None,
+                "delay_vs_po_days": late,
             })
-        rows.sort(key=lambda x: (x["ETA"] or "9999"))
+        rows.sort(key=lambda x: (x["eta"] or "9999"))
         return rows
 
     # ----------------------------------------------------------- lich bao tri
@@ -244,16 +245,16 @@ class ViewsService:
             else:
                 status = "Quá hạn chưa làm" if (_plan and _plan < today) else "Chưa làm"
             rows.append({
-                "Ngày kế hoạch": plan_d or None,
-                "Ngày thực hiện": act_d or None,
-                "Tình trạng": status,
-                "Mã máy": _code(eq),
-                "Tên máy": _name(eq),
-                "Loại PM": _name(ps.get("pmType")),
-                "Chu kỳ": _name(ps.get("pmCycle")),
-                "Số PM": r.get("pmNo") or "",
+                "planned_date": plan_d or None,
+                "done_date": act_d or None,
+                "status": status,
+                "equipment": _code(eq),
+                "equipment_name": _name(eq),
+                "pm_type": _name(ps.get("pmType")),
+                "pm_cycle": _name(ps.get("pmCycle")),
+                "pm_no": r.get("pmNo") or "",
             })
-        rows.sort(key=lambda x: (x["Ngày kế hoạch"] or "9999"))
+        rows.sort(key=lambda x: (x["planned_date"] or "9999"))
         return rows
 
     # ----------------------------------------------------- bien ban kiem tra
@@ -285,21 +286,21 @@ class ViewsService:
                 lot, ng = _so(r.get("qty")), _so(r.get("ngQty"))
                 rows.append({
                     # Ngay nhap hang (MES loc from/to theo ngay nay); ngay SX la cua NCC, co the rat cu.
-                    "Ngày": _d(grp.get("planDate")) or None,
-                    "Ngày SX": _d(r.get("productionDate")) or None,
-                    "Loại": kind,
-                    "Phiếu nhập": grp.get("grNo") or "",
-                    "Mã vật tư": _code(mat),
-                    "Tên vật tư": _name(mat),
-                    "Kết quả": _name(r.get("qcResult")) or "PENDING",
-                    "SL lô": lot,
-                    "SL mẫu": _so(r.get("sampleQty")),
-                    "NG": ng,
+                    "receipt_date": _d(grp.get("planDate")) or None,
+                    "production_date": _d(r.get("productionDate")) or None,
+                    "inspection_type": kind,
+                    "receipt_no": grp.get("grNo") or "",
+                    "material_code": _code(mat),
+                    "material_name": _name(mat),
+                    "result": _name(r.get("qcResult")) or "PENDING",
+                    "lot_qty": lot,
+                    "sample_qty": _so(r.get("sampleQty")),
+                    "ng_qty": ng,
                     # Cung cong thuc voi thong ke IQC (wh_service): NG / SL lo.
-                    "Tỷ lệ NG %": _huu_han(round(ng / lot * 100, 3)) if _chia_duoc(ng, lot) else None,
-                    "Xử lý": _name(r.get("action")),
+                    "ng_percent": _huu_han(round(ng / lot * 100, 3)) if _chia_duoc(ng, lot) else None,
+                    "action": _name(r.get("action")),
                     # Tai qua Sun (MES tra link IP noi bo ma trinh duyet co the khong vao duoc).
-                    "Biên bản": {
+                    "report_file": {
                         "name": f.get("fileName") or path.rsplit("/", 1)[-1],
                         "url": "/files/mes?factory=%s&path=%s" % (quote(factory), quote(path, safe="")),
                         "mime": f.get("contentType") or "application/pdf",
@@ -310,9 +311,9 @@ class ViewsService:
         low = (raw_query or "").lower()
         for k in ("iqc", "oqc", "pqc"):
             if k in low:
-                rows = [x for x in rows if x["Loại"].lower() == k]
+                rows = [x for x in rows if x["inspection_type"].lower() == k]
                 break
-        rows.sort(key=lambda x: str(x["Ngày"] or ""), reverse=True)
+        rows.sort(key=lambda x: str(x["receipt_date"] or ""), reverse=True)
         return rows
 
     # ----------------------------------------------------------------- entry

@@ -498,13 +498,14 @@ def _fmt(x: Any, vi: bool, gon: bool = False) -> str:
 _HUONG_EN = {"tăng": "up", "giảm": "down", "đi ngang": "flat"}
 
 
-def _nhan_cot(khoa: Any, vi: bool) -> str:
+def _nhan_cot(khoa: Any, vi: bool, lang: Any = None) -> str:
     """B65-4d: ten cot trong ban nhan dinh = ten hien thi cua giao dien (response_blocks.column_label), cung ten voi
-    du lieu gui LLM; khong thi LLM chep "lineCode" ra cau tra loi."""
+    du lieu gui LLM; khong thi LLM chep "lineCode" ra cau tra loi. BAI 56 v5: `lang` = locale nguoi hoi (ko co nhan
+    ko); None -> theo co vi."""
     try:
         from app.response_blocks import column_label
 
-        return column_label(str(khoa), "vi" if vi else "en")
+        return column_label(str(khoa), vi if lang is None else lang)
     except Exception:  # noqa: BLE001
         return str(khoa)
 
@@ -589,10 +590,11 @@ def _dong_ky_mo(t: str, k: Any, ten: Dict[str, str], vi: bool) -> List[str]:
     return out
 
 
-def van_ban(nd: Any, is_vi: bool = True) -> str:
-    """Doan BAN NHAN DINH dua vao prompt (<= 1500 ky tu). Bang khong co chi so nao -> "" (khong them gi)."""
+def van_ban(nd: Any, is_vi: bool = True, lang: Any = None) -> str:
+    """Doan BAN NHAN DINH dua vao prompt (<= 1500 ky tu). Bang khong co chi so nao -> "" (khong them gi).
+    `lang`: locale cho nhan cot (vi / en / ko); None -> theo is_vi."""
     try:
-        return _van_ban(nd, bool(is_vi))
+        return _van_ban(nd, bool(is_vi), lang)
     except Exception as e:  # noqa: BLE001
         logger.warning("van_ban nhan dinh loi (%s)", type(e).__name__)
         return ""
@@ -609,7 +611,7 @@ def _van_ban_moc_dong(nd: Any, vi: bool) -> List[str]:
     return vb.split("\n") if vb else []
 
 
-def _van_ban(nd: Any, vi: bool) -> str:
+def _van_ban(nd: Any, vi: bool, lang: Any = None) -> str:
     if not isinstance(nd, dict) or not (nd.get("tong") or nd.get("trang_thai")):
         return ""
     so_ = chi_so.SO
@@ -634,8 +636,11 @@ def _van_ban(nd: Any, vi: bool) -> str:
         if not isinstance(g, dict):
             continue
         if not g.get("gop"):
+            # BAI 56 v5: ly do theo ngon ngu cua ban (truoc day cau tieng Viet cua chi_so lot vao ca ban en)
+            from app.ai import khung_tra_loi as ktl  # tre: ktl -> columns -> response_blocks
+
             dong.append(("- %s toàn bảng: không gộp (%s)." if vi else "- %s, whole table: not combined (%s).")
-                        % (ten.get(t, t), g.get("ly_do")))
+                        % (ten.get(t, t), ktl.ly_do_gop(g.get("ly_do_ma"), "vi" if vi else "en")))
         elif (so_.get(t) or {}).get("thanh_phan"):
             tp = g.get("thanh_phan") or {}
             nhan = " × ".join("%s %s%%" % (so_[k]["ky_hieu"], f((tp.get(k) or {}).get("gia_tri")))
@@ -710,7 +715,7 @@ def _van_ban(nd: Any, vi: bool) -> str:
         tn = ", ".join("%s (%s)" % (n, g_(v, x["chi_so"])) for n, v in x["thap_nhat"][:3])
         dong.append(("- Xếp hạng %s (mỗi %s một dòng): cao nhất %s; thấp nhất %s." if vi else
                      "- Ranking by %s (one row per %s): highest %s; lowest %s.")
-                    % (ten.get(x["chi_so"], x["chi_so"]), _nhan_cot(x["khoa"], vi), cn, tn))
+                    % (ten.get(x["chi_so"], x["chi_so"]), _nhan_cot(x["khoa"], vi, lang), cn, tn))
     xh = nd.get("xu_huong")
     if isinstance(xh, dict):
         dong.append(("- Xu hướng %s: %s..%s là %s%%, %s..%s là %s%% → %s." if vi else

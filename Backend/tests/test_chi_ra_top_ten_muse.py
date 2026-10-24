@@ -253,7 +253,7 @@ def t_nhamay_dt_loc(M=crt):
     rr = [{"lineCode": "A1", "actual_production_qty": 10},
           {"lineCode": "ZB9", "actual_production_qty": 1}]
     for _loc, _want in (("vi", True), ("en", True), ("EN-us", True),
-                        ("ko", False), (None, True)):
+                        ("ko", True), (None, True)):  # BAI56 vong 2: ko co cau ko
         try:
             r = M.tra_loi(copy.deepcopy(SPEC_SL), copy.deepcopy(rr), _loc)
         except Exception as e:

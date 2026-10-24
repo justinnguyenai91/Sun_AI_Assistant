@@ -237,9 +237,9 @@ check("F5 nguyen_van bia -> bo", pv("dang_chay", "da_bat_dau", "đang chạy", "
 check("F6 gia_tri 'actualStartTime' (ma adapter, khong phai khoa) -> bo",
       pv("dang_chay", "actualStartTime", "đang chạy", "PO đang chạy", "lich_san_xuat") is None)
 vs = open(os.path.join(CAY, "app", "adapters", "views_service.py"), encoding="utf-8").read()
-check("F7 views_service van loc _RUNNING_RE -> 'Bắt đầu thực tế' (doi chieu ontology)",
-      'if _RUNNING_RE.search(raw_query or ""):' in vs and 'rows = [x for x in rows if x["Bắt đầu thực tế"]]' in vs
-      and '"Bắt đầu thực tế": _local_ts(r.get("actualStartTime"))' in vs)
+check("F7 views_service van loc _RUNNING_RE -> actual_start (doi chieu ontology; BAI56 v5: khoa ky thuat)",
+      'if _RUNNING_RE.search(raw_query or ""):' in vs and 'rows = [x for x in rows if x["actual_start"]]' in vs
+      and '"actual_start": _local_ts(r.get("actualStartTime"))' in vs)
 
 # ================================================================ G. nguon_ton / nguon_nhu_cau
 for khoa, g, nv, cau, tool, giu in (

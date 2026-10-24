@@ -20,6 +20,8 @@ import logging
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional
 
+from app.ai import khung_tra_loi as ktl
+
 from .errors import MesAuthError, la_loi_token
 
 logger = logging.getLogger(__name__)
@@ -29,55 +31,35 @@ LIET_KE_TOI_DA = 10
 SEC_NHAN_SP, SEC_PO, SEC_LINE_MODEL, SEC_NHAN_VT, SEC_VAT_TU, SEC_NCC = (
     "truy_vet_nhan_sp", "truy_vet_po", "truy_vet_line_model", "truy_vet_nhan_vt", "truy_vet_vat_tu", "truy_vet_ncc")
 
-DO_CHAC_VI = {"thang": "chắc chắn (nối thẳng)",
-              "qua_po": "có thể đã dùng (đã xuất cho PO, không chắc lắp vào đúng sản phẩm)",
-              "theo_vat_tu": "NCC giao vật tư này, không biết lô nào"}
-DO_CHAC_EN = {"thang": "certain (direct link)",
-              "qua_po": "may have been used (issued to the PO, not proven to be in this exact product)",
-              "theo_vat_tu": "the supplier delivers this material; which lot is unknown"}
+# Do chac (cau o khung_tra_loi: tv_dc_<khoa>); hai bang vi / en giu lai de test cu doc
+DO_CHAC_VI = {k: ktl.cau("tv_dc_" + k, "vi") for k in ("thang", "qua_po", "theo_vat_tu")}
+DO_CHAC_EN = {k: ktl.cau("tv_dc_" + k, "en") for k in ("thang", "qua_po", "theo_vat_tu")}
 
 
-class TruyVetVeDuongCu(Exception):
-    """Khong doc kho duoc -> app.py tra loi theo duong cu, them ghi chu (vi, en)."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
+_CauLoi = ktl.CauLoi
 
 
-class TruyVetTraLoi(Exception):
+class TruyVetVeDuongCu(_CauLoi):
+    """Khong doc kho duoc -> app.py tra loi theo duong cu, them ghi chu (vi, en, ko)."""
+
+
+class TruyVetTraLoi(_CauLoi):
     """Cau tra loi co dinh khong qua LLM (khong tim thay, khong noi duoc, ma hong): app.py in nguyen van."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
 
 
 # B10b-2d: ly do ve duong cu khi CONG KHO hong (kho tat / loi ket noi / DwUnavailable / snapshot thieu / ket qua la).
 # Khac cac ly do con lai (thieu nha may, tham so, token...) la loi cua cau hoi: o day khong co du lieu nao de
 # hoi-dap tren bang cu, nen app.py in cau co dinh nay, KHONG goi LLM (LLM de bia chuoi truy vet).
 LY_DO_KHO_HONG = frozenset({"kho_tat", "kho_loi", "ket_qua_la"})
-GHI_CHU_KHO_HONG = {
-    "vi": "Không đọc được kho dữ liệu lúc này nên chưa truy vết được. Mình không đoán chuỗi truy vết khi chưa có dữ liệu; "
-          "bạn thử lại sau nhé.",
-    "en": "The trace cannot be run right now because the data warehouse is unreadable. I will not guess a trace "
-          "chain without data; please try again later.",
-    "ko": "데이터 웨어하우스를 읽을 수 없어 지금은 추적할 수 없습니다. 데이터 없이 추적 경로를 추측하지 않습니다. "
-          "잠시 후 다시 시도해 주세요.",
-}
+GHI_CHU_KHO_HONG = {l: ktl.cau("tv_kho_hong", l) for l in ("vi", "en", "ko")}
 
 
 def ghi_chu_kho_hong(locale: Any) -> str:
-    """Cau co dinh (vi/en/ko) khi cong kho hong; locale la -> en (nhu cac cau co dinh khac)."""
-    loc = str(locale or "vi").lower()
-    return GHI_CHU_KHO_HONG["vi" if loc.startswith("vi") else "ko" if loc.startswith("ko") else "en"]
+    """Cau co dinh (vi/en/ko) khi cong kho hong; locale la -> en (luat C24L, qua khung_tra_loi)."""
+    return ktl.cau("tv_kho_hong", locale)  # gia tri tho: ktl.ngon_ngu chuan hoa (None/rong/so/True -> vi)
 
 
 # ----------------------------------------------------------------------------- tien ich
-def _vi(locale: Any) -> bool:
-    return not str(locale or "vi").lower().startswith(("en", "ko"))
-
-
 def _d(v: Any) -> Optional[str]:
     """Ngay -> 'YYYY-MM-DD' (JSON / cot date); None giu None."""
     if isinstance(v, datetime):
@@ -87,10 +69,10 @@ def _d(v: Any) -> Optional[str]:
     return None if v is None else str(v)
 
 
-def _dd(v: Any, vi: bool = True) -> str:
+def _dd(v: Any, vi: Any = True) -> str:
     if isinstance(v, date):
         return v.strftime("%d/%m/%Y")
-    return "ngày không rõ" if vi else "unknown date"
+    return ktl.cau("tv_ngay_khong_ro", vi)
 
 
 def _ten(x: Dict[str, Any]) -> str:
@@ -102,7 +84,7 @@ def _ten(x: Dict[str, Any]) -> str:
     return s
 
 
-def _liet_ke(items: List[str], vi: bool) -> str:
+def _liet_ke(items: List[str], vi: Any) -> str:
     """Liet ke toi da LIET_KE_TOI_DA muc khong trung (giu thu tu), con lai noi so."""
     seen: List[str] = []
     for s in items:
@@ -110,29 +92,28 @@ def _liet_ke(items: List[str], vi: bool) -> str:
             seen.append(s)
     head = ", ".join(seen[:LIET_KE_TOI_DA])
     if len(seen) > LIET_KE_TOI_DA:
-        head += (" … và %d mục khác (xem bảng)" if vi else " … and %d more (see table)") % (len(seen) - LIET_KE_TOI_DA)
+        head += ktl.cau("tv_them_muc", vi, n=len(seen) - LIET_KE_TOI_DA)
     return head
 
 
-def _cat(b: Optional[Dict[str, Any]], vi: bool) -> str:
+def _cat(b: Optional[Dict[str, Any]], vi: Any) -> str:
     """Hau to 'da cat' cua mot buoc: khong bao gio de nguoi doc tuong so dem la day du."""
     if not b or not b.get("bi_cat"):
         return ""
-    return (" — **đã cắt**: chỉ lấy %d mục đầu, kho có nhiều hơn" if vi else
-            " — **truncated**: only the first %d items, the warehouse has more") % b.get("tran", 0)
+    return ktl.cau("tv_cat", vi, n=b.get("tran", 0))
 
 
 def _nut(b: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return list((b or {}).get("nut") or [])
 
 
-def _dc(b: Optional[Dict[str, Any]], vi: bool) -> str:
+def _dc(b: Optional[Dict[str, Any]], vi: Any) -> str:
     k = (b or {}).get("do_chac")
-    return (DO_CHAC_VI if vi else DO_CHAC_EN).get(k, k or "")
+    return ktl.cau("tv_dc_" + k, vi) if k in ("thang", "qua_po", "theo_vat_tu") else (k or "")
 
 
 # ----------------------------------------------------------------------------- bang phang
-def phang_hoa(out: Dict[str, Any], vi: bool = True) -> List[Dict[str, Any]]:
+def phang_hoa(out: Dict[str, Any], vi: Any = True) -> List[Dict[str, Any]]:
     """Ket qua nguoc / xuoi -> dong phang (cot 'section'). Thuan de test; moi gia tri tu `out`."""
     rows: List[Dict[str, Any]] = []
     po_ma = {x.get("id"): x.get("code") for x in _nut(out.get("po"))}
@@ -158,11 +139,11 @@ def phang_hoa(out: Dict[str, Any], vi: bool = True) -> List[Dict[str, Any]]:
                       "first_date": _d(x.get("ngay_dau")), "last_date": _d(x.get("ngay_cuoi"))})
         r["certainty"] = _dc(po, vi)
         rows.append(r)
-    for key, nhan_vi, nhan_en in (("line", "Line", "Line"), ("model", "Model", "Model")):
+    for key, nhan_vi in (("line", "Line"), ("model", "Model")):
         b = out.get(key)
         for x in _nut(b):
             rows.append({"section": SEC_LINE_MODEL, "po_code": po_ma.get(x.get("po_id")),
-                         "dim_kind": nhan_vi if vi else nhan_en, "dim_code": x.get("code"), "dim_name": x.get("name"),
+                         "dim_kind": nhan_vi, "dim_code": x.get("code"), "dim_name": x.get("name"),
                          "certainty": _dc(b, vi)})
     vt = out.get("nhan_vt")
     for x in _nut(vt):
@@ -191,7 +172,7 @@ def phang_hoa(out: Dict[str, Any], vi: bool = True) -> List[Dict[str, Any]]:
 
 
 # ----------------------------------------------------------------------------- cau tra loi
-def _dong_dm(out: Dict[str, Any], vi: bool) -> List[str]:
+def _dong_dm(out: Dict[str, Any], vi: Any) -> List[str]:
     ra = []
     for key, nhan in (("line", "Line"), ("model", "Model")):
         b = out.get(key)
@@ -201,76 +182,67 @@ def _dong_dm(out: Dict[str, Any], vi: bool) -> List[str]:
     return ra
 
 
-def cau_tra_loi(out: Dict[str, Any], code: str, snap: Optional[date], vi: bool = True) -> str:
-    """Cau tra loi dung bang ma tu ket qua trang_thai 'ok'. Moi ma / so dem lay tu `out`. Thuan de test."""
+def cau_tra_loi(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = True) -> str:
+    """Cau tra loi dung bang ma tu ket qua trang_thai 'ok'. Moi ma / so dem lay tu `out`; cau o khung_tra_loi (tv_*).
+    `vi` = locale (hay co is_vi cu). Thuan de test."""
+    def T(khoa: str, /, **kw: Any) -> str:
+        return ktl.cau(khoa, vi, **kw)
+
     ma = out.get("label_no") or out.get("lot_no")
-    nguon = ("_Nguồn: kho bản sao %s (%s), có thể lệch MES nếu dữ liệu được sửa sau ngày đó._"
-             % (_dd(snap, True), code) if vi else "_Source: warehouse copy of %s (%s); may differ from the MES if data was edited after that "
-                        "date._" % (_dd(snap, False), code))
+    nguon = T("tv_nguon", ngay=_dd(snap, vi), code=code)
     L: List[str] = []
     po, vt, sp = out.get("po"), out.get("nhan_vt"), out.get("nhan_sp")
     if out.get("chieu") == "nguoc":
-        L.append(("**Truy vết ngược nhãn sản phẩm `%s` (%s):**" if vi else
-                  "**Backward trace of product label `%s` (%s):**") % (ma, code))
-        L.append(("- Nhãn SP: %d nút%s" if vi else "- Product label: %d node(s)%s") % (len(_nut(sp)), _cat(sp, vi)))
-        L.append(("- PO: %s — %s%s" if vi else "- PO: %s — %s%s")
-                 % (_liet_ke([_ten(x) for x in _nut(po)], vi), _dc(po, vi), _cat(po, vi)))
+        L.append(T("tv_nguoc_tieu_de", ma=ma, code=code))
+        L.append(T("tv_nguoc_nhan_sp", n=len(_nut(sp)), cat=_cat(sp, vi)))
+        L.append(T("tv_nguoc_po", ds=_liet_ke([_ten(x) for x in _nut(po)], vi), dc=_dc(po, vi), cat=_cat(po, vi)))
         L += _dong_dm(out, vi)
         lo = list(out.get("lo") or [])
         if _nut(vt):
-            L.append(("- Nhãn vật tư / lô đã xuất cho PO: %d nhãn, %d lô (%s) — **%s**%s" if vi else
-                      "- Material labels / lots issued to the PO: %d label(s), %d lot(s) (%s) — **%s**%s")
-                     % (len(_nut(vt)), len(lo), _liet_ke(lo, vi) or "-", _dc(vt, vi), _cat(vt, vi)))
+            L.append(T("tv_nguoc_vt", n=len(_nut(vt)), nlo=len(lo), ds=_liet_ke(lo, vi) or "-", dc=_dc(vt, vi),
+                       cat=_cat(vt, vi)))
         else:
-            L.append("- Nhãn vật tư / lô: không có trong kho" if vi else "- Material labels / lots: none in warehouse")
+            L.append(T("tv_nguoc_vt_khong"))
         mat = out.get("vat_tu")
         if _nut(mat):
-            L.append(("- Vật tư: %d mã (%s)%s" if vi else "- Materials: %d code(s) (%s)%s")
-                     % (len(_nut(mat)), _liet_ke([_ten(x) for x in _nut(mat)], vi), _cat(mat, vi)))
+            L.append(T("tv_nguoc_vat_tu", n=len(_nut(mat)), ds=_liet_ke([_ten(x) for x in _nut(mat)], vi),
+                       cat=_cat(mat, vi)))
         ncc = out.get("ncc")
         if _nut(ncc):
-            L.append(("- NCC: %d (%s) — %s%s" if vi else "- Suppliers: %d (%s) — %s%s")
-                     % (len({x.get("id") for x in _nut(ncc)}), _liet_ke([_ten(x) for x in _nut(ncc)], vi),
-                        _dc(ncc, vi), _cat(ncc, vi)))
+            L.append(T("tv_nguoc_ncc", n=len({x.get("id") for x in _nut(ncc)}),
+                       ds=_liet_ke([_ten(x) for x in _nut(ncc)], vi), dc=_dc(ncc, vi), cat=_cat(ncc, vi)))
         elif _nut(mat):
-            L.append("- NCC: kho không có nhập mua cho các vật tư này" if vi else
-                     "- Suppliers: no purchase receipts for these materials in the warehouse")
+            L.append(T("tv_nguoc_ncc_khong"))
     else:
-        loai = ("lô" if vi else "lot") if out.get("lot_no") is not None else ("nhãn vật tư" if vi else "material label")
-        L.append(("**Truy vết xuôi %s `%s` (%s):**" if vi else "**Forward trace of %s `%s` (%s):**") % (loai, ma, code))
-        L.append(("- Nhãn vật tư khớp: %d (%s)%s" if vi else "- Matching material labels: %d (%s)%s")
-                 % (len(_nut(vt)), _liet_ke([str(x.get("code")) for x in _nut(vt)], vi), _cat(vt, vi)))
-        L.append(("- PO đã nhận xuất: %s — **%s**%s" if vi else "- POs it was issued to: %s — **%s**%s")
-                 % (_liet_ke([_ten(x) for x in _nut(po)], vi), _dc(po, vi), _cat(po, vi)))
+        loai = T("tv_loai_lo" if out.get("lot_no") is not None else "tv_loai_nhan_vt")
+        L.append(T("tv_xuoi_tieu_de", loai=loai, ma=ma, code=code))
+        L.append(T("tv_xuoi_nhan_vt", n=len(_nut(vt)), ds=_liet_ke([str(x.get("code")) for x in _nut(vt)], vi),
+                   cat=_cat(vt, vi)))
+        L.append(T("tv_xuoi_po", ds=_liet_ke([_ten(x) for x in _nut(po)], vi), dc=_dc(po, vi), cat=_cat(po, vi)))
         L += _dong_dm(out, vi)
         if _nut(sp):
-            L.append(("- Nhãn SP của các PO đó: %d nhãn (%s) — mọi nhãn SP của PO, **%s**%s" if vi else
-                      "- Product labels of those POs: %d label(s) (%s) — every product label of the PO, **%s**%s")
-                     % (len(_nut(sp)), _liet_ke([str(x.get("code")) for x in _nut(sp)], vi), _dc(po, vi),
-                        _cat(sp, vi)))
+            L.append(T("tv_xuoi_nhan_sp", n=len(_nut(sp)), ds=_liet_ke([str(x.get("code")) for x in _nut(sp)], vi),
+                       dc=_dc(po, vi), cat=_cat(sp, vi)))
     for g in out.get("ghi_chu") or []:
-        L.append(("_Ghi chú: %s_" if vi else "_Note: %s_") % g)
+        L.append(T("tv_ghi_chu", g=g))
     L.append(nguon)
     return "\n".join(L)
 
 
-def _tra_loi_loi(out: Dict[str, Any], vi_ma: str) -> TruyVetTraLoi:
+def _tra_loi_loi(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
     """khong_tim_thay / khong_noi_duoc -> cau co dinh kem ly_do NGUYEN VAN cua thu vien + goi y chieu kia (khong tu
-    doi chieu: ma vua la nhan SP vua la nhan VT thi nguoi hoi chon)."""
+    doi chieu: ma vua la nhan SP vua la nhan VT thi nguoi hoi chon). vi_ma = (ten, ma): ten "lot_no" hay nhan."""
     ly = str(out.get("ly_do") or "")
     tt = out.get("trang_thai")
-    vi = ("Không truy vết được %s: %s." if tt == "khong_tim_thay" else "Không nối được chuỗi truy vết cho %s: %s.") \
-        % (vi_ma, ly)
-    en = ("Could not trace %s (warehouse reason): %s." if tt == "khong_tim_thay" else
-          "Could not link the trace chain for %s (warehouse reason): %s.") % (vi_ma, ly)
+    ten, ma_hoi = vi_ma
     ma = out.get("label_no") or out.get("lot_no")
-    if "dung truy xuoi" in ly:
-        vi += " Bạn có thể hỏi: *nhãn VT %s dùng vào đâu*." % ma
-        en += " You can ask: *where was material label %s used*." % ma
-    elif "dung truy nguoc" in ly:
-        vi += " Bạn có thể hỏi: *truy vết nhãn SP %s*." % ma
-        en += " You can ask: *trace product label %s*." % ma
-    return TruyVetTraLoi(vi, en, tt or "loi")
+    goi_y = "tv_goi_y_xuoi" if "dung truy xuoi" in ly else ("tv_goi_y_nguoc" if "dung truy nguoc" in ly else None)
+
+    def gh(loc: str) -> str:
+        loai = ktl.cau("tv_vi_ma_lo" if ten == "lot_no" else "tv_vi_ma_nhan", loc, ma=ma_hoi)
+        c = ktl.cau("tv_khong_tim_thay" if tt == "khong_tim_thay" else "tv_khong_noi_duoc", loc, loai=loai, ly=ly)
+        return c + (ktl.cau(goi_y, loc, ma=ma) if goi_y else "")
+    return TruyVetTraLoi(gh("vi"), gh("en"), tt or "loi", gh("ko"))
 
 
 # ----------------------------------------------------------------------------- chay
@@ -287,38 +259,29 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
 
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
-    vi = _vi(plan.get("locale"))
+    vi = plan.get("locale") or "vi"  # locale cua nguoi hoi; ngon ngu quyet o khung_tra_loi
     routing = f.get("factoryCode")
     if not isinstance(routing, str) or not routing.strip():
-        raise TruyVetVeDuongCu("Chưa rõ nhà máy nên chưa truy vết trên kho.",
-                               "The factory is unknown, so the trace was not run.", "thieu_nha_may")
+        raise TruyVetVeDuongCu.tu_ma("tv_thieu_nha_may", "thieu_nha_may")
     routing = routing.strip().upper()
     chieu, ten, ma = args.get("chieu"), args.get("ten"), args.get("ma")
     if (chieu, ten) not in dw_reader.TRUY_VET_CHIEU:
-        raise TruyVetVeDuongCu("Câu truy vết thiếu chiều / loại mã hợp lệ nên chưa đọc kho.",
-                               "The trace request lacks a valid direction / code type.", "tham_so")
+        raise TruyVetVeDuongCu.tu_ma("tv_tham_so", "tham_so")
     try:
         tv._kiem_ma(ma, ten)
     except tv.TruyVetError:
         # app.py da hoi lai ma hong truoc khi toi day; con lot la tham so hong -> cau co dinh, 0 SQL
-        raise TruyVetTraLoi("Mã cần truy vết không hợp lệ (rỗng, quá %d ký tự hoặc có ký tự điều khiển). Bạn gõ lại "
-                            "đúng mã nhãn / lô nhé." % tv.MA_DAI_TOI_DA,
-                            "The code to trace is invalid (empty, over %d characters or containing control "
-                            "characters). Please retype the label / lot code." % tv.MA_DAI_TOI_DA, "ma_hong") from None
-    vi_ma = ("lô '%s'" if ten == "lot_no" else "nhãn '%s'") % ma
+        raise TruyVetTraLoi.tu_ma("tv_ma_hong", "ma_hong", n=tv.MA_DAI_TOI_DA) from None
+    vi_ma = (ten, ma)
 
     # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
     token = auth_plan.token_nguoi_hoi(plan)
     if not dw_reader.enabled():
-        raise TruyVetVeDuongCu("Truy vết nhãn / lô cần kho dữ liệu, kho đang tắt.",
-                               "Label / lot tracing needs the data warehouse, which is turned off.", "kho_tat")
+        raise TruyVetVeDuongCu.tu_ma("tv_kho_tat", "kho_tat")
     if not is_production(routing):
-        raise TruyVetVeDuongCu("Truy vết chỉ chạy trên kho bản sao MES production (TMS / DJVN), không chạy cho %s."
-                               % routing, "Tracing only runs on the MES production copy (TMS / DJVN), not %s."
-                               % routing, "routing_test")
+        raise TruyVetVeDuongCu.tu_ma("tv_routing_test", "routing_test", routing=routing)
     if not token:
-        raise TruyVetVeDuongCu("Truy vết cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
-                               "Tracing needs the asker's MES token to confirm access.", "khong_token")
+        raise TruyVetVeDuongCu.tu_ma("tv_khong_token", "khong_token")
     svc = get_supply_service()
     thang = gio_vn.hom_nay().strftime("%Y-%m")
     # Kiem token TRUOC khi doc kho (nhu hoi_sau): token bi tu choi thi 0 cau SQL kho
@@ -329,9 +292,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             raise
         ok = None
     if not ok:
-        raise TruyVetVeDuongCu("MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho để truy vết.",
-                               "The MES did not confirm this token's access, so the warehouse was not read.",
-                               "token_tu_choi" if ok is None else "token_chua_xac_nhan")
+        raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
 
     st: Dict[str, Any] = {}
 
@@ -353,12 +314,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             raise
         res = None
     if res is None:
-        raise TruyVetVeDuongCu("Không đọc được kho dữ liệu lúc này nên chưa truy vết được.",
-                               "The data warehouse could not be read right now, so no trace.", "kho_loi")
+        raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
     code, _rng, got = res
     if not isinstance(got, dict) or got.get("trang_thai") not in ("ok", "khong_tim_thay", "khong_noi_duoc"):
-        raise TruyVetVeDuongCu("Kết quả truy vết từ kho không đọc được.", "The warehouse trace result was unreadable.",
-                               "ket_qua_la")
+        raise TruyVetVeDuongCu.tu_ma("tv_ket_qua_la", "ket_qua_la")
     if got["trang_thai"] != "ok":
         logger.info("[DW] truy vet %s %s %s: %s", chieu, ten, code, got["trang_thai"])
         raise _tra_loi_loi(got, vi_ma)

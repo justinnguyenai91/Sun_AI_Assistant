@@ -172,13 +172,13 @@ sm = {r["lineCode"]: r for r in _summarize_by_line([dict(r) for r in BANG])}
 for ln in ("L1", "L2"):
     g = C.gop([r for r in BANG if r["lineCode"] == ln], "plan_attainment")
     check("C _summarize_by_line %s tong = Σtu/Σmau cua gop" % ln,
-          sm[ln].get("totalActualQty (tong)") == g["tu"] and sm[ln].get("totalPlanQty (tong)") == g["mau"], (sm[ln], g))
+          sm[ln].get("totalActualQty__tong") == g["tu"] and sm[ln].get("totalPlanQty__tong") == g["mau"], (sm[ln], g))
 
 # ------------------------------------------------------------------ D. gop H42 b
 g = C.gop(BANG, "plan_attainment")
 tb = sum(C.ty_le_dat(r["totalActualQty"], r["totalPlanQty"]) for r in BANG) / len(BANG)
 check("D gop = Σ/Σ (1023/1507)", g["gop"] and g["gia_tri"] == round(1023 / 1507 * 100, 2) and g["tu"] == 1023
-      and g["mau"] == 1507 and g["cach_gop"] == C.CACH_GOP, g)
+      and g["mau"] == 1507 and g["cach_gop_ma"] == C.TI_SO and g["ly_do_ma"] == [], g)
 check("D gop KHAC trung binh cong %", round(tb, 2) != g["gia_tri"], (tb, g))
 check("D gop alias plan_attainment_percent", C.gop(BANG, "plan_attainment_percent")["gia_tri"] == g["gia_tri"])
 check("D gop loi Σloi/Σsl", C.gop(BANG, "defect")["gia_tri"] == round(25 / 1023 * 100, 2), C.gop(BANG, "defect"))
@@ -207,10 +207,10 @@ for ten, rows, co in (
         r = C.gop(rows, co)
     except Exception as e:  # noqa: BLE001
         r = {"gop": "LOI %r" % e}
-    check("D khong gop: %s" % ten, r.get("gop") is False and r.get("gia_tri") is None and r.get("ly_do")
-          and r.get("cach_gop") == C.KHONG_GOP, r)
+    check("D khong gop: %s" % ten, r.get("gop") is False and r.get("gia_tri") is None and r.get("ly_do_ma")
+          and r.get("cach_gop_ma") == C.KHONG_GOP, r)
 r = C.gop([{"line": "L1", "oee_pct": 50}, {"line": "L2", "oee_pct": 70}], "oee")
-check("D chi cot OEE %: ly do noi khong lay trung binh", "không lấy trung bình" in r["ly_do"], r)
+check("D chi cot OEE %: ly do noi khong lay trung binh", "không lấy trung bình" in __import__("app.ai.khung_tra_loi", fromlist=["x"]).ly_do_gop(r["ly_do_ma"], "vi"), r)
 
 # ------------------------------------------------------------------ C/D OEE: oee_service._view_oee (du lieu gia)
 from app.adapters import data_notes  # noqa: E402

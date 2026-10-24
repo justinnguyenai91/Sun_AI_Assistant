@@ -28,6 +28,7 @@ try:
 except Exception:  # pragma: no cover
     yaml = None
 
+from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 from .factory_registry import api_code
 from .scope_filters import _fold
 
@@ -117,8 +118,7 @@ def rut_gon_dong(dong: Any, locale: Any = "vi", toi_da: int = HOI_LAI_TOI_DA) ->
 def cau_muc_khac(m: int, locale: Any = "vi") -> str:
     """Duoi danh sach bi cat (luat B65-7c P3(d)): "và M mục khác" / "and M more" / "외 M개". MOT nguon cho rut_gon_dong
     va bat bien clarify cua response_blocks (B106)."""
-    lg = str(locale or "vi").lower()
-    return ("외 %d개" % m) if lg.startswith("ko") else (("and %d more" % m) if lg.startswith("en") else ("và %d mục khác" % m))
+    return ktl.cau("muc_khac", locale, n=m)
 
 
 def chuan(s: Any) -> str:
@@ -316,10 +316,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     return out
 
 
-GHI_CHU_CAU_DAI = (
-    "Câu dài, Sun chỉ đọc %d ký tự đầu để tìm tên gọi — tên gọi ở phần sau không được dùng để lọc." % MAX_KY_TU,
-    "Long question: Sun only reads the first %d characters for entity names — names after that are not used as "
-    "filters." % MAX_KY_TU)
+GHI_CHU_CAU_DAI = tuple(ktl.cau("tg_cau_dai", lg, n=MAX_KY_TU) for lg in ("vi", "en", "ko"))  # BAI56: vi/en/ko
 
 
 def _con_ten_bi_cat(full: str, names) -> bool:
@@ -369,22 +366,17 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     if not lines and f.get("lineName"):
         lines = [str(f["lineName"])]
     fac = api_code(str(f.get("factoryCode") or factory or "")) or str(factory or "")
-    if lines:
-        pv_vi, pv_en = "toàn line %s" % ", ".join(lines), "the whole line %s" % ", ".join(lines)
-        pv_ko = "라인 %s 전체" % ", ".join(lines)
-    else:
-        pv_vi, pv_en, pv_ko = "toàn nhà máy %s" % fac, "the whole factory %s" % fac, "공장 %s 전체" % fac
+    ds = ", ".join(lines) if lines else fac
+    pv_k = "nhm_pv_line" if lines else "nhm_pv_nm"
+    pv = [ktl.cau(pv_k, lg, ds=ds) for lg in ("vi", "en", "ko")]
     for khoa, codes in bo.items():
         vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
         ko = _TEN_KHOA_KO.get(khoa, khoa)
         ma = ", ".join(codes)
-        g = ("Đây là số %s, chưa tách theo %s bạn hỏi. Câu có %d %s (%s) — Sun chưa tách được theo từng %s, số là "
-             "%s, không riêng %s nào." % (pv_vi, ma, len(codes), vi, ma, vi, pv_vi, vi),
-             "These figures are for %s, not split by %s as you asked. The question names %d %s (%s) — Sun cannot "
-             "split by %s yet; figures cover %s, not each %s." % (pv_en, ma, len(codes), ens, ma, en, pv_en, en))
+        g = tuple(ktl.cau("nhm_ghi", lg, pv=pv[i], ma=ma, n=len(codes), tp=tp, t=t)
+                  for i, (lg, tp, t) in enumerate((("vi", vi, vi), ("en", ens, en))))
         if co_ko:
-            g += ("이 수치는 %s 기준이며, 질문하신 %s별로 나누지 않았습니다. 질문에 %s %d개(%s)가 있지만 Sun은 아직 "
-                  "%s별로 나누지 못합니다." % (pv_ko, ma, ko, len(codes), ma, ko),)
+            g += (ktl.cau("nhm_ghi", "ko", pv=pv[2], ma=ma, n=len(codes), tp=ko, t=ko),)
         out.append(g)
     return out
 
@@ -474,43 +466,28 @@ def nhan_lua_chon(o: Dict[str, Any]) -> str:
 def nhan_loai(loai: Any, lang: Any = "vi") -> str:
     """Nhan loai ("vật tư", "máy"...) theo locale cho cau hoi lai; bang duy nhat o thuc_the.ten_loai."""
     from . import thuc_the
-    return thuc_the.ten_loai(str(loai or ""), str(lang or "vi"))
+    return thuc_the.ten_loai(str(loai or ""), lang)  # lang giu nguyen gia tri tho: ktl.ngon_ngu quyet
 
 
 def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
     """Cau hoi lai cho tim_ten_goi(...)["sai_loai"]: noi ro loai nguoi dung neu KHONG co ten do, ten do la gi, roi hoi
     (B65-7 L4 reviewer: ten nguoi dung neu khong bao gio bi bo ma cau tra loi khong nhac). Ham thuan, khong I/O."""
-    lg = str(lang or "vi").strip().lower()
-    ngon = "ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en")
+    ngon = ("vi", "en", "ko")[ktl.ngon_ngu(lang)]
     ten = str(sl.get("ten_goi") or "")
     nm = str(nha_may or "")
     khoa = sl.get("khoa") or ""
     opts = [o for o in (sl.get("lua_chon") or []) if isinstance(o, dict) and o.get("ma")]
     l_vi, l_en, _ = _TEN_KHOA.get(khoa, (khoa,) * 3)
-    l_ko = _TEN_KHOA_KO.get(khoa, khoa)
+    l = {"vi": l_vi, "en": l_en, "ko": _TEN_KHOA_KO.get(khoa, khoa)}[ngon]
     if not opts:
-        if ngon == "vi":
-            return "Mình không tìm thấy %s “%s” ở nhà máy %s. Bạn ghi rõ tên hoặc mã giúp mình." % (l_vi, ten, nm)
-        if ngon == "ko":
-            return "%s 공장에서 %s “%s”을(를) 찾지 못했습니다. 정확한 이름이나 코드를 알려 주세요." % (nm, l_ko, ten)
-        return "I could not find %s “%s” at factory %s. Please give the exact name or code." % (l_en, ten, nm)
+        return ktl.cau("tsl_khong_tim", ngon, l=l, ten=ten, nm=nm)
     khoa_c = {o.get("khoa") for o in opts}
     k_c = next(iter(khoa_c)) if len(khoa_c) == 1 else ""
     c_vi, c_en, c_ens = _TEN_KHOA.get(k_c, ("mã", "code", "codes"))
-    c_ko = _TEN_KHOA_KO.get(k_c, "코드")
     if len(opts) == 1:
-        ma = opts[0]["ma"]
-        cau = {"vi": "Không có %s “%s” ở nhà máy %s; “%s” là %s %s — ý bạn là %s này?"
-                     % (l_vi, ten, nm, ten, c_vi, ma, c_vi),
-               "en": "There is no %s “%s” at factory %s; “%s” is %s %s — did you mean this %s?"
-                     % (l_en, ten, nm, ten, c_en, ma, c_en),
-               "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) %s %s입니다 — 이것을 말씀하신 건가요?"
-                     % (nm, l_ko, ten, ten, c_ko, ma)}[ngon]
+        c = {"vi": c_vi, "en": c_en, "ko": _TEN_KHOA_KO.get(k_c, "코드")}[ngon]
+        cau = ktl.cau("tsl_mot", ngon, l=l, ten=ten, nm=nm, c=c, ma=opts[0]["ma"])
     else:
-        cau = {"vi": "Không có %s “%s” ở nhà máy %s; “%s” ứng với %d %s khác nhau — ý bạn là mã nào?"
-                     % (l_vi, ten, nm, ten, len(opts), c_vi),
-               "en": "There is no %s “%s” at factory %s; “%s” matches %d different %s — which one do you mean?"
-                     % (l_en, ten, nm, ten, len(opts), c_ens),
-               "ko": "%s 공장에 %s “%s”이(가) 없습니다. “%s”은(는) 서로 다른 %s %d개에 해당합니다 — 어느 것을 말씀하시나요?"
-                     % (nm, l_ko, ten, ten, c_ko, len(opts))}[ngon]
+        c = {"vi": c_vi, "en": c_ens, "ko": _TEN_KHOA_KO.get(k_c, "코드")}[ngon]
+        cau = ktl.cau("tsl_nhieu", ngon, l=l, ten=ten, nm=nm, c=c, n=len(opts))
     return cau + "\n" + rut_gon_dong(["• **%s** (%s)" % (nhan_lua_chon(o), nhan_loai(o.get("loai"), ngon)) for o in opts], ngon)

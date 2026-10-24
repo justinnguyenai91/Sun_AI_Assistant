@@ -17,6 +17,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.ai import khung_tra_loi as ktl
 from app.ai import nhan_dinh as N
 from app.planner import chi_so
 from app.planner import time_expressions as _te
@@ -566,186 +567,192 @@ def ap_dung(cu: Any, lenh: Any) -> Dict[str, Dict[str, float]]:
 
 
 # ------------------------------------------------------------------ loi noi (code dung, khong LLM)
-def _ten(t: str, vi: bool) -> str:
+# BAI 56: moi cau nam o khung_tra_loi (ng_*, vi/en/ko). `locale` o day nhan chuoi ngon ngu HOAC co is_vi cu
+# (True = vi, False = en). Cac manh con (ten chi so, so kem don vi, "can them N diem") lay tu nhan_dinh vi/en; ko dung
+# ten/so cua khung_tra_loi neu co, con "can them" va nhan cot nhan_dinh chua co ban ko -> dung ban en (ngoai le ghi
+# trong tests/test_bai56.py).
+def _vi(locale: Any) -> bool:
+    return ktl.ngon_ngu(locale) == 0
+
+
+def _ten(t: str, locale: Any) -> str:
+    ng = ktl.ngon_ngu(locale)
+    if ng == 2:
+        ko = ktl._ten(t, "ko")
+        if ko:
+            return ko
     m = chi_so.SO.get(t) or {}
-    return m.get("ten_vi" if vi else "ten_en") or t
+    return m.get("ten_vi" if ng == 0 else "ten_en") or t
 
 
-def _nguong_txt(t: str, n: Dict[str, Any], vi: bool) -> str:
-    return "%s %s" % (_ten(t, vi), N._nguong_txt(n, t, vi))
+def _gt(v: Any, t: str, locale: Any) -> str:
+    if ktl.ngon_ngu(locale) == 2:
+        ko = ktl._gia_tri(v, t, "ko")
+        if ko:
+            return ko
+    return N._gt(v, t, _vi(locale), True)
 
 
-def _ds_nguong(gd: Dict[str, Any], vi: bool) -> str:
-    return ", ".join(_nguong_txt(t, n, vi) for t, n in gd.items())
+def _nguong_so(n: Dict[str, Any], t: str, locale: Any) -> str:
+    if ktl.ngon_ngu(locale) != 2:
+        return N._nguong_txt(n, t, _vi(locale))
+    if not isinstance(n, dict):
+        return "?"
+    if "min" in n and "max" in n:
+        return "%s..%s" % (_gt(n["min"], t, locale), _gt(n["max"], t, locale))
+    return ("≥ " + _gt(n["min"], t, locale)) if "min" in n else ("≤ " + _gt(n.get("max"), t, locale))
 
 
-def xac_nhan(lenh: Dict[str, Any], cu: Any, moi: Any, vi: bool, da_luu: bool = True) -> str:
+def _nguong_txt(t: str, n: Dict[str, Any], locale: Any) -> str:
+    return "%s %s" % (_ten(t, locale), _nguong_so(n, t, locale))
+
+
+def _ds_nguong(gd: Dict[str, Any], locale: Any) -> str:
+    return ", ".join(_nguong_txt(t, n, locale) for t, n in gd.items())
+
+
+def _nhan_nguong(n: Any, locale: Any) -> str:
+    if ktl.ngon_ngu(locale) == 2:
+        return ktl._NHAN_NGUON["ko"][0 if isinstance(n, dict) and n.get("nguon") == N.NGUON_GIA_DINH else 1]
+    return N._nhan_nguong(n, _vi(locale))
+
+
+def xac_nhan(lenh: Dict[str, Any], cu: Any, moi: Any, vi: Any, da_luu: bool = True) -> str:
     """Cau xac nhan da luu / da bo (ghi ro cach bo — H53, chu SP 17/10: cau "neu ... thi" cung luu).
     da_luu=False (DB tat / khong phien / loi): noi that la chua luu, nguong chi ap cho cau nay."""
+    locale = vi
     cu, moi = chuan_luu(cu), chuan_luu(moi)
     loai = lenh.get("loai")
     if not da_luu:
         if loai == "dat":
-            ds = _ds_nguong({x["chi_so"]: moi.get(x["chi_so"], x["nguong"]) for x in lenh.get("muc") or []}, vi)
-            return ("Chưa lưu được ngưỡng vào hội thoại (lỗi lưu trữ) — ngưỡng anh đặt chỉ áp dụng cho câu này: "
-                    "%s." % ds) if vi else (
-                "Could not save the threshold to this conversation (storage error) — the threshold you set "
-                "applies to this question only: %s." % ds)
+            ds = _ds_nguong({x["chi_so"]: moi.get(x["chi_so"], x["nguong"]) for x in lenh.get("muc") or []}, locale)
+            return ktl.cau("ng_chua_luu_dat", locale, ds=ds)
         if loai == "bo":
-            return ("Chưa bỏ được ngưỡng đã lưu (lỗi lưu trữ) — ngưỡng chỉ không dùng cho câu này; câu sau có "
-                    "thể vẫn dùng ngưỡng cũ." if vi else
-                    "Could not remove the saved threshold (storage error) — it is skipped for this question only; "
-                    "later questions may still use the old threshold.")
+            return ktl.cau("ng_chua_bo", locale)
     if loai == "dat":
         bits = []
         for x in lenh.get("muc") or []:
             t = x["chi_so"]
             if t in cu and cu[t] != moi.get(t):
-                bits.append(("%s từ %s thành %s" if vi else "%s from %s to %s")
-                            % (_ten(t, vi), N._nguong_txt(cu[t], t, vi), N._nguong_txt(moi[t], t, vi)))
+                bits.append(ktl.cau("ng_doi_tu", locale, ten=_ten(t, locale), cu=_nguong_so(cu[t], t, locale),
+                                    moi=_nguong_so(moi[t], t, locale)))
             else:
-                bits.append(_nguong_txt(t, moi.get(t, x["nguong"]), vi))
+                bits.append(_nguong_txt(t, moi.get(t, x["nguong"]), locale))
         doi = any(x["chi_so"] in cu and cu[x["chi_so"]] != moi.get(x["chi_so"]) for x in lenh.get("muc") or [])
-        if vi:
-            return ("Đã %s ngưỡng anh đặt cho hội thoại này: %s (áp cho mọi nhà máy, chỉ trong hội thoại này; "
-                    "nói “bỏ ngưỡng” để bỏ)." % ("đổi" if doi else "lưu", "; ".join(bits)))
-        return ("%s the threshold you set for this conversation: %s (applies to every factory, this conversation "
-                "only; say “remove threshold” to drop it)." % ("Changed" if doi else "Saved", "; ".join(bits)))
+        return ktl.cau("ng_da_luu", locale, hanh=ktl.cau("ng_hanh_doi" if doi else "ng_hanh_luu", locale),
+                       bits="; ".join(bits))
     if loai == "bo":
         bo = {t: n for t, n in cu.items() if t not in moi}
         if not bo:
-            return ("Hội thoại này chưa có ngưỡng anh đặt%s." % (
-                (" cho " + ", ".join(_ten(t, vi) for t in lenh["chi_so"])) if lenh.get("chi_so") else "")
-                if vi else "There is no threshold you set in this conversation%s." % (
-                (" for " + ", ".join(_ten(t, vi) for t in lenh["chi_so"])) if lenh.get("chi_so") else ""))
-        con = (" Còn giữ: %s." % _ds_nguong(moi, vi)) if (moi and vi) else (
-            (" Still kept: %s." % _ds_nguong(moi, vi)) if moi else "")
-        if vi:
-            return ("Đã bỏ ngưỡng anh đặt: %s. Chỉ số không còn ngưỡng thì Sun chỉ nêu số (hoặc theo ngưỡng đã "
-                    "duyệt nếu có).%s" % (_ds_nguong(bo, vi), con))
-        return ("Removed the threshold you set: %s. Metrics without a threshold are only reported as figures (or "
-                "scored against an approved threshold, if any).%s" % (_ds_nguong(bo, vi), con))
+            cho = ktl.cau("ng_cho", locale, ds=", ".join(_ten(t, locale) for t in lenh["chi_so"])) \
+                if lenh.get("chi_so") else ""
+            return ktl.cau("ng_khong_co", locale, cho=cho)
+        con = ktl.cau("ng_con_giu", locale, ds=_ds_nguong(moi, locale)) if moi else ""
+        return ktl.cau("ng_da_bo", locale, bo=_ds_nguong(bo, locale), con=con)
     return ""
 
 
-def xem(gd: Any, vi: bool) -> str:
+def xem(gd: Any, vi: Any) -> str:
+    locale = vi
     gd = chuan_luu(gd)
     if not gd:
-        return ("Hội thoại này chưa có ngưỡng anh đặt. Anh có thể nói, ví dụ, “đặt target OEE 95%”; "
-                "nói “bỏ ngưỡng” để bỏ." if vi else
-                "No threshold set in this conversation. You can say e.g. “set OEE target 95%”; "
-                "say “remove threshold” to drop it.")
-    return ("Ngưỡng anh đặt trong hội thoại này (áp cho mọi nhà máy): %s. Nói “bỏ ngưỡng” để bỏ." if vi else
-            "Thresholds you set in this conversation (all factories): %s. Say “remove threshold” to drop them.") \
-        % _ds_nguong(gd, vi)
+        return ktl.cau("ng_xem_trong", locale)
+    return ktl.cau("ng_xem", locale, ds=_ds_nguong(gd, locale))
 
 
-def cau_hoi_lai(lenh: Dict[str, Any], vi: bool) -> str:
+def cau_hoi_lai(lenh: Dict[str, Any], vi: Any) -> str:
+    locale = vi
     ly_do = lenh.get("ly_do")
     t = lenh.get("chi_so")
-    ten = _ten(t, vi) if t else ""
+    ten = _ten(t, locale) if t else ""
     v = lenh.get("gia_tri")
-    vs = N._fmt(v, vi, True) if isinstance(v, (int, float)) else str(v or "")
+    vs = N._fmt(v, _vi(locale), True) if isinstance(v, (int, float)) else str(v or "")
     if lenh.get("loai") == "khong_cham":
-        return ("%s không chấm đạt/không đạt (tồn kho chỉ mô tả, tact là chuẩn, chênh kế hoạch chưa có chiều được "
-                "duyệt) nên Sun không lưu ngưỡng này. Anh muốn đặt ngưỡng cho chỉ số khác không?" % ten if vi else
-                "%s is not scored (stock is only described, tact is a standard, plan variance has no approved "
-                "direction), so this threshold is not saved. Would you like a threshold for another metric?" % ten)
+        return ktl.cau("ng_khong_cham", locale, ten=ten)
     if ly_do == "chi_so":
-        return ("Anh muốn đặt ngưỡng cho chỉ số nào? Ví dụ: “đặt target OEE 95%”, “target tỷ lệ lỗi 1,5%”." if vi
-                else "Which metric is the threshold for? E.g. “set OEE target 95%”, “defect rate target 1.5%”.")
+        return ktl.cau("ng_hl_chi_so", locale)
     if ly_do == "gia_tri":
         dv = (chi_so.SO.get(t) or {}).get("don_vi") or ""
-        return ("Anh muốn đặt ngưỡng %s là bao nhiêu%s?" % (ten, (" " + dv) if dv and dv != "%" else " %") if vi
-                else "What value should the %s threshold be%s?" % (ten, (" (" + dv + ")") if dv else ""))
+        # vi: "... la bao nhieu <dv>?" (don vi % -> " %"); en/ko: "(dv)" trong ngoac
+        if _vi(locale):
+            dv_txt = (" " + dv) if dv and dv != "%" else " %"
+        else:
+            dv_txt = (" (" + dv + ")") if dv else ""
+        return ktl.cau("ng_hl_gia_tri", locale, ten=ten, dv=dv_txt)
     if ly_do == "don_vi_loi":
-        return ("“lỗi %s” là tỷ lệ lỗi %s%% hay số lỗi %s pcs? Anh ghi rõ giúp em, ví dụ “target tỷ lệ lỗi %s%%” "
-                "hoặc “target số lỗi %s pcs”." % (vs, vs, vs, vs, vs) if vi else
-                "Is “defect %s” a defect rate of %s%% or %s defects (pcs)? Please say e.g. “defect rate target %s%%” "
-                "or “defect count target %s pcs”." % (vs, vs, vs, vs, vs))
+        return ktl.cau("ng_don_vi_loi", locale, vs=vs)
     if ly_do == "don_vi_lech":
         dv = (chi_so.SO.get(t) or {}).get("don_vi") or ""
-        return ("%s tính bằng %s, không khớp đơn vị anh ghi (%s). Anh muốn ngưỡng bao nhiêu %s?"
-                % (ten, dv, lenh.get("don_vi"), dv) if vi else
-                "%s is measured in %s, not %s. What threshold in %s?" % (ten, dv, lenh.get("don_vi"), dv))
+        return ktl.cau("ng_don_vi_lech", locale, ten=ten, dv=dv, ghi=lenh.get("don_vi"))
     if ly_do == "phan_so":
         # Khong tu quy doi sang % (0,95 -> ?): nguoi dung ghi lai kem dau %
-        return ("Ngưỡng %s anh ghi %s, không có dấu %% — ý anh là %s%% hay một mức %% khác? Anh ghi lại kèm dấu %% "
-                "giúp em." % (ten, vs, vs) if vi else
-                "The %s threshold you wrote is %s without a %% sign — do you mean %s%% or another percentage? "
-                "Please write it again with the %% sign." % (ten, vs, vs))
+        return ktl.cau("ng_phan_so", locale, ten=ten, vs=vs)
     if ly_do == "am":
-        return ("Ngưỡng %s không thể âm (%s). Anh muốn đặt bao nhiêu?" % (ten, vs) if vi else
-                "The %s threshold cannot be negative (%s). What value?" % (ten, vs))
+        return ktl.cau("ng_am", locale, ten=ten, vs=vs)
     if ly_do == "bang_0":
-        return ("Ngưỡng %s ≥ 0 thì dòng nào cũng đạt. Anh muốn đặt bao nhiêu?" % ten if vi else
-                "A %s threshold of ≥ 0 is met by every row. What value?" % ten)
+        return ktl.cau("ng_bang_0", locale, ten=ten)
     if ly_do == "tren_100":
-        return ("%s không thể vượt 100%% (anh ghi %s%%). Anh muốn đặt bao nhiêu (≤ 100%%)?" % (ten, vs) if vi else
-                "%s cannot exceed 100%% (you wrote %s%%). What value (≤ 100%%)?" % (ten, vs))
+        return ktl.cau("ng_tren_100", locale, ten=ten, vs=vs)
     if ly_do == "hai_so":
-        return ("Câu có hai mức ngưỡng khác nhau cho %s — anh chọn một mức giúp em." % ten if vi else
-                "There are two different %s thresholds in the question — please pick one." % ten)
-    return ("Em chưa rõ ngưỡng anh muốn đặt. Anh ghi rõ chỉ số và số, ví dụ “đặt target OEE 95%”." if vi else
-            "I could not read the threshold. Please name the metric and value, e.g. “set OEE target 95%”.")
+        return ktl.cau("ng_hai_so", locale, ten=ten)
+    return ktl.cau("ng_khong_ro", locale)
 
 
-def _dong(t: str, k: Dict[str, Any], vi: bool, ky_mo: bool, ky_ro: bool) -> List[str]:
+def _can_them(x: Dict[str, Any], t: str, locale: Any) -> str:
+    """'cần thêm 15 điểm % (thêm 10 pcs)' — cung y nhan_dinh._can_them (khong ten), moi ngon ngu o khung_tra_loi."""
+    kc = chi_so.so(x.get("khoang_cach"))
+    if kc is None or kc == 0:
+        return ""
+    dv = (chi_so.SO.get(t) or {}).get("don_vi", "")
+    so_kc = N._fmt(abs(kc), _vi(locale), True) + (ktl.cau("ng_diem", locale) if dv == "%" else (" " + dv if dv else ""))
+    txt = ktl.cau("ng_can_tang" if kc > 0 else "ng_can_giam", locale, so=so_kc)
+    if x.get("them_pcs"):
+        txt += ktl.cau("ng_them_pcs", locale, n=N._fmt(x["them_pcs"], _vi(locale)))
+    return txt
+
+
+def _dong(t: str, k: Dict[str, Any], vi: Any, ky_mo: bool, ky_ro: bool) -> List[str]:
+    locale = vi
     n = k["nguong"]
-    nhan = N._nhan_nguong(n, vi)
+    nhan = _nhan_nguong(n, locale)
     duoi = k.get("duoi") or []
     so_dat = k.get("so_dat") or 0
     dv = k.get("don_vi_dem") or "dòng"
-    dv_en = "line" if dv == "line" else "row"
-    pl = lambda x: dv_en + ("" if x == 1 else "s")  # noqa: E731
+    dv_n, dv_d = ktl.dv_hang(dv, locale, len(duoi)), ktl.dv_hang(dv, locale, so_dat)
     if "min" in n:
-        moc_vi, moc_en = "dưới " + N._gt(n["min"], t, True, True), "below " + N._gt(n["min"], t, False, True)
+        moc = ktl.cau("ng_moc_duoi", locale, g=_gt(n["min"], t, locale))
     else:
-        moc_vi, moc_en = "trên " + N._gt(n.get("max"), t, True, True), "above " + N._gt(n.get("max"), t, False, True)
-    ds = "; ".join("%s %s%s" % (x["ten"], N._gt(x["gia_tri"], t, vi, True),
-                                (" (" + N._can_them(x, t, vi, False) + ")") if N._can_them(x, t, vi, False) else "")
+        moc = ktl.cau("ng_moc_tren", locale, g=_gt(n.get("max"), t, locale))
+    ds = "; ".join("%s %s%s" % (x["ten"], _gt(x["gia_tri"], t, locale),
+                                (" (" + _can_them(x, t, locale) + ")") if _can_them(x, t, locale) else "")
                    for x in duoi[:8]) + (" …" if len(duoi) > 8 else "")
-    dau = "%s theo %s (%s)" % (_ten(t, True), nhan, N._nguong_txt(n, t, True)) if vi else \
-        "%s against %s (%s)" % (_ten(t, False), nhan, N._nguong_txt(n, t, False))
+    dau = ktl.cau("ng_dau_dong", locale, ten=_ten(t, locale), nhan=nhan, nguong=_nguong_so(n, t, locale))
+    ds_txt = (" — " + ds) if ds else ""
     if ky_mo or not ky_ro:
         # H51: ky dang mo (hoac chua ro ky) -> KHONG goi la khong dat; chi "den gio co N line duoi X"
-        if vi:
-            out = ["%s: %s có %d %s %s%s; %d %s đang ở mức ngưỡng trở lên." % (
-                dau, "đến giờ" if ky_mo else "bảng vừa xem", len(duoi), dv, moc_vi, (" — " + ds) if ds else "",
-                so_dat, dv)]
-            out.append("Kỳ đang mở nên chưa chấm, chỉ là tiến độ đến giờ." if ky_mo else
-                       "Chưa rõ kỳ của bảng nên chỉ nêu số so với ngưỡng, chưa chấm.")
-        else:
-            out = ["%s: %s %d %s %s%s; %d %s at or past the threshold." % (
-                dau, "so far" if ky_mo else "in the table just shown", len(duoi), pl(len(duoi)), moc_en,
-                (" — " + ds) if ds else "", so_dat, pl(so_dat))]
-            out.append("The period is still running, so this is progress so far, not a final score." if ky_mo else
-                       "The table's period is unknown, so this only compares figures with the threshold.")
+        out = [ktl.cau("ng_dong_mo", locale, dau=dau,
+                       den=ktl.cau("ng_den_gio" if ky_mo else "ng_bang_vua_xem", locale), n=len(duoi), dv_n=dv_n,
+                       moc=moc, ds=ds_txt, dat=so_dat, dv_d=dv_d)]
+        out.append(ktl.cau("ng_dong_mo_ky_mo" if ky_mo else "ng_dong_mo_ky_la", locale))
     else:
-        if vi:
-            out = ["%s: %d %s không đạt%s; %d %s đạt." % (dau, len(duoi), dv, (" — " + ds) if ds else "", so_dat, dv)]
-        else:
-            out = ["%s: %d %s fail%s; %d %s pass." % (dau, len(duoi), pl(len(duoi)), (" — " + ds) if ds else "",
-                                                    so_dat, pl(so_dat))]
+        out = [ktl.cau("ng_dong_chot", locale, dau=dau, n=len(duoi), dv_n=dv_n, ds=ds_txt, dat=so_dat, dv_d=dv_d)]
     rieng = []
     bt = k.get("bat_thuong") or []
     if bt:
-        rieng.append(("bất thường, cần kiểm tra dữ liệu — " if vi else "anomalous, data needs checking — ")
+        rieng.append(ktl.cau("ng_bat_thuong", locale)
                      + ", ".join("%s (%s)" % (b["ten"], ", ".join(
-                         "%s %s" % ((chi_so.SO.get(c) or {}).get("ky_hieu") or _ten(c, vi), N._gt(v, c, vi, True))
+                         "%s %s" % ((chi_so.SO.get(c) or {}).get("ky_hieu") or _ten(c, locale), _gt(v, c, locale))
                          for c, v in b["chi_so"])) for b in bt[:8]))
     if k.get("khong_san_luong"):
-        rieng.append(("không có sản lượng — " if vi else "no output — ") + ", ".join(k["khong_san_luong"][:8]))
+        rieng.append(ktl.cau("ng_khong_sl", locale) + ", ".join(k["khong_san_luong"][:8]))
     if k.get("khong_gia_tri"):
-        rieng.append(("không có số %s — " % _ten(t, True) if vi else "no %s figure — " % _ten(t, False))
-                     + ", ".join(k["khong_gia_tri"][:8]))
+        rieng.append(ktl.cau("ng_khong_so", locale, ten=_ten(t, locale)) + ", ".join(k["khong_gia_tri"][:8]))
     if rieng:
-        out.append(("Nêu riêng, không đếm vào số trên: " if vi else "Listed separately, not counted above: ")
-                   + "; ".join(rieng) + ".")
+        out.append(ktl.cau("ng_rieng", locale) + "; ".join(rieng) + ".")
     return out
 
 
-def tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool = False) -> str:
+def tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: Any, bang_cat: bool = False) -> str:
     """Cau tra loi do MA dem tren bang (vua xem hoac vua truy van) theo nguong cua cac chi so trong lenh.
     nd = ban nhan dinh cua CHINH bang do (da tinh voi nguong gia dinh). Khong co gi de noi -> ""."""
     try:
@@ -755,7 +762,8 @@ def tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool =
         return ""
 
 
-def _tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool) -> str:
+def _tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: Any, bang_cat: bool) -> str:
+    locale = vi
     if not isinstance(nd, dict) or not isinstance(rows, list) or not rows:
         return ""
     d_from, d_to = (nd.get("ky") or ("", ""))[:2] if isinstance(nd.get("ky"), (list, tuple)) else ("", "")
@@ -764,46 +772,40 @@ def _tra_loi_bang(rows: Any, nd: Any, cac_chi_so: Any, vi: bool, bang_cat: bool)
     out: List[str] = []
     nm = nd.get("nha_may")
     if ky_mo:
-        out.append(("Kỳ đang mở — số liệu tính đến %s ngày %s%s." if vi else
-                    "Period still running — figures up to %s on %s%s.")
-                   % (nd.get("tinh_den"), nd.get("ngay"), (", " + str(nm)) if nm else ""))
+        out.append(ktl.cau("ng_ky_mo", locale, den=nd.get("tinh_den"), ngay=nd.get("ngay"),
+                           nm=(", " + str(nm)) if nm else ""))
     elif ky_ro:
-        out.append(("Bảng: %s%s..%s." if vi else "Table: %s%s..%s.") % ((str(nm) + ", ") if nm else "", d_from, d_to))
+        out.append(ktl.cau("ng_bang", locale, nm=(str(nm) + ", ") if nm else "", f=d_from, t=d_to))
     thieu = []
     for t in cac_chi_so or []:
         k = N.dem_theo_nguong(rows, nd, t)
         if k is None:
             thieu.append(t)
             continue
-        out.extend(_dong(t, k, vi, ky_mo, ky_ro))
+        out.extend(_dong(t, k, locale, ky_mo, ky_ro))
         vk = [x for x in nd.get("vuot_ke_hoach") or [] if x.get("chi_so") == t]
         if vk:
             # H48 / H54: vuot ke hoach — dat chi khi nguong <= 100 (nhan_dinh da cham)
-            out.append(("Vượt kế hoạch: " if vi else "Above plan: ") + "; ".join(
-                ("%s %s — vượt kế hoạch %s%%%s" if vi else "%s %s — %s%% above plan%s")
-                % (x["ten"], N._gt(x["gia_tri"], t, vi, True), N._fmt(x["vuot"], vi, True),
-                   (" (vẫn tính là đạt)" if vi else " (still counted as met)") if x.get("dat") else "")
+            out.append(ktl.cau("ng_vuot_dau", locale) + "; ".join(
+                ktl.cau("ng_vuot_muc", locale, ten=x["ten"], gt=_gt(x["gia_tri"], t, locale),
+                        vuot=N._fmt(x["vuot"], _vi(locale), True),
+                        dat=ktl.cau("ng_van_dat", locale) if x.get("dat") else "")
                 for x in vk[:6]) + ".")
     if thieu:
-        out.append(("Bảng vừa xem không có số %s để so với ngưỡng." if vi else
-                    "The table has no %s figures to compare with the threshold.")
-                   % ", ".join(_ten(t, vi) for t in thieu))
+        out.append(ktl.cau("ng_thieu_so", locale, ds=", ".join(_ten(t, locale) for t in thieu)))
     if not any(t not in thieu for t in cac_chi_so or []):
         return ""
     if bang_cat:
-        out.append("Lưu ý: bảng vừa xem đã bị cắt bớt, số trên chỉ tính trên %d dòng đang có." % len(rows) if vi else
-                   "Note: the table was truncated; the counts cover only the %d rows shown." % len(rows))
+        out.append(ktl.cau("ng_bang_cat", locale, n=len(rows)))
     return "\n".join(out)
 
 
-def goi_y_hoi_so(cac_chi_so: Any, vi: bool, co_bang: bool) -> str:
+def goi_y_hoi_so(cac_chi_so: Any, vi: Any, co_bang: bool) -> str:
     """Da luu nguong nhung khong co bang mang chi so do -> hoi nha may / ky (khong tu chon thay nguoi dung)."""
-    ten = ", ".join(_ten(t, vi) for t in cac_chi_so or [])
-    if vi:
-        return ("%sAnh muốn xem %s của nhà máy nào, kỳ nào để em so với ngưỡng?"
-                % (("Bảng vừa xem không có số %s. " % ten) if co_bang else "", ten))
-    return ("%sWhich factory and period should I compare against the threshold?"
-            % (("The table just shown has no %s figures. " % ten) if co_bang else ""))
+    locale = vi
+    ten = ", ".join(_ten(t, locale) for t in cac_chi_so or [])
+    return ktl.cau("ng_goi_y", locale, ten=ten,
+                   co_bang=ktl.cau("ng_goi_y_bang", locale, ten=ten) if co_bang else "")
 
 
 def co_chi_so(rows: Any, cac_chi_so: Any) -> bool:

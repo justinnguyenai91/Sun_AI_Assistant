@@ -395,19 +395,9 @@ def cau_huong_dan(locale: str = "vi") -> str:
     Vi du phai la cau Sun TRA DUNG khi gui lai: v1 goi y "từ 22h hôm qua đến 6h sáng nay" nhung khung gio chua doc
     duoc (vat ngay -> so ca ngay; trong ngay -> "chua ho tro") -> doi sang so CHIA THEO CA (cong cu co chieu shift
     tra tung ca; ke hoach mat chieu shift thi cong lai hoi) va so ca ngay noi ro la ca ngay."""
-    lc = str(locale or "vi").lower()
-    if lc.startswith("ko"):
-        return ("Sun은 아직 한 교대(근무조)만의 수치나 시간대별 수치를 나누지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
-                "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
-                "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*")
-    if lc.startswith("en"):
-        return ("Sun cannot split figures by shift for a single shift or a clock-time window yet, so it will not give "
-                "whole-day figures in place of a shift.\n"
-                "• Ask for the day broken down by shift, e.g. *output by shift yesterday*\n"
-                "• Or ask for the whole day, e.g. *output yesterday*")
-    return ("Sun chưa tách được số theo ca cho riêng một ca hay theo khung giờ, nên không trả số cả ngày thay cho ca.\n"
-            "• Anh/chị hỏi số cả ngày chia theo từng ca, ví dụ *sản lượng theo ca hôm qua*\n"
-            "• Hoặc hỏi số cả ngày, ví dụ *sản lượng hôm qua*")
+    from app.ai import khung_tra_loi as ktl  # BAI56: cau cho nguoi dung chi dung o khung_tra_loi
+
+    return ktl.cau("dh_huong_dan", locale)
 
 
 def cau_khung_chua_toi(text, locale: str = "vi") -> Optional[str]:
@@ -424,28 +414,13 @@ def cau_khung_chua_toi(text, locale: str = "vi") -> Optional[str]:
         return None
     k = "%s–%s" % (ks[0].get("gio_tu"), ks[0].get("gio_den"))
     hom_nay = bool(ks[0].get("chua_toi"))
-    lc = str(locale or "vi").lower()
-    if lc.startswith("ko"):
-        return ("오늘 *%s* 시간대는 아직 오지 않아 수치가 없습니다." if hom_nay else
-                "*%s* 시간대는 아직 오지 않은 날이라 수치가 없습니다.") % k
-    if lc.startswith("en"):
-        return ("The window *%s* has not happened yet today, so there is no data." if hom_nay else
-                "The window *%s* is on a day that has not come yet, so there is no data.") % k
-    return ("Khung *%s* hôm nay chưa tới nên chưa có số." if hom_nay else
-            "Khung *%s* ở ngày chưa tới nên chưa có số.") % k
+    from app.ai import khung_tra_loi as ktl  # BAI56: cau cho nguoi dung chi dung o khung_tra_loi
+
+    return ktl.cau("dh_khung_chua_toi_hn" if hom_nay else "dh_khung_chua_toi_tl", locale, k=k)
 
 
 def cau_khung_gio(locale: str = "vi") -> str:
     """Cau tra loi khi cau co khung gio ma bo doc chua doc duoc (co dinh, khong qua LLM)."""
-    lc = str(locale or "vi").lower()
-    if lc.startswith("ko"):
-        return ("Sun은 아직 시간대(몇 시부터 몇 시까지)로 수치를 거르지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
-                "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
-                "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*")
-    if lc.startswith("en"):
-        return ("Sun cannot filter figures by a clock-time window yet, so it will not give whole-day figures instead.\n"
-                "• Ask for the day broken down by shift, e.g. *output by shift yesterday*\n"
-                "• Or ask for the whole day, e.g. *output yesterday*")
-    return ("Sun chưa lọc được số theo khung giờ (từ giờ này đến giờ kia), nên không trả số cả ngày thay thế.\n"
-            "• Anh/chị hỏi số cả ngày chia theo từng ca, ví dụ *sản lượng theo ca hôm qua*\n"
-            "• Hoặc hỏi số cả ngày, ví dụ *sản lượng hôm qua*")
+    from app.ai import khung_tra_loi as ktl  # BAI56: cau cho nguoi dung chi dung o khung_tra_loi
+
+    return ktl.cau("dh_khung_gio", locale)

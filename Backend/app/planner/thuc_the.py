@@ -1131,19 +1131,16 @@ _LOAI_VI_VE_KHOA = {"line": "line", "model": "model", "vật tư": "vat_tu", "m�
 
 def ten_loai(loai: str, vi: Any = True) -> str:
     """Nhan loai theo ngon ngu. vi: True/False (cu: vi / en) hoac chuoi locale ("vi", "en", "ko", "ko-KR")."""
-    if isinstance(vi, str):
-        lg = vi.strip().lower()
-        # B82: locale rong ("" / khoang trang) = mac dinh app "vi" (nhu ten_goi_map.nhan_loai); locale co gia tri khong doi
-        ngon = "vi" if not lg else ("ko" if lg.startswith("ko") else ("vi" if lg.startswith("vi") else "en"))
-    else:
-        ngon = "vi" if vi else "en"
+    from app.ai import khung_tra_loi as ktl  # MOT cho quyet ngon ngu (C24L: rong -> vi, la -> en)
+
+    ngon = ktl.ngon_ngu(vi)  # 0 vi / 1 en / 2 ko; bool True/False = vi/en
     k = _LOAI_VI_VE_KHOA.get(loai, loai) if isinstance(loai, str) else loai
     t = LOAI_MA.get(k) or _NHAN_LOAI_THEM.get(k)
     if not t:
         return str(loai)
-    if ngon == "ko":
+    if ngon == 2:
         return _NHAN_LOAI_KO.get(k) or t[1]
-    return t[0] if ngon == "vi" else t[1]
+    return t[0] if ngon == 0 else t[1]
 
 
 def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None,
@@ -1204,31 +1201,25 @@ def phan_loai_ma_go(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = N
     return out
 
 
-def cau_khong_thay_ma(kq: Dict[str, Any], vi: bool = True) -> str:
-    """Cau "da tim ma X o danh muc ... cua nha may ..." tu ket qua phan_loai_ma_go (rong neu khong co gi)."""
+def cau_khong_thay_ma(kq: Dict[str, Any], vi: Any = True) -> str:
+    """Cau "da tim ma X o danh muc ... cua nha may ..." tu ket qua phan_loai_ma_go (rong neu khong co gi).
+    `vi`: locale (hoac bool cu: True = vi, False = en)."""
+    from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
     ma = kq.get("khong_thay") or []
     if not ma:
         return ""
     ds = ", ".join(ten_loai(l, vi) for l in kq.get("da_tim") or [] if LOAI_MA.get(l, (0, 0, None))[2])
     nm = ten_hien_thi(kq.get("factory") or "")
     xs = ", ".join("**%s**" % m for m in ma)
-    if vi:
-        return "Mã %s không có trong danh mục %s của nhà máy %s (danh mục lấy từ kho dữ liệu)." % (xs, ds, nm)
-    return "Code %s is not in the %s lists of factory %s (lists taken from the data warehouse)." % (xs, ds, nm)
+    return ktl.cau("tt_khong_thay_ma", vi, xs=xs, ds=ds, nm=nm)
 
 
-def cau_ma_nha_may_khac(kq: Dict[str, Any], vi: bool = True) -> str:
-    """Ma khong co o nha may dang hoi nhung co o nha may khac -> goi y, khong tu doi."""
+def cau_ma_nha_may_khac(kq: Dict[str, Any], vi: Any = True) -> str:
+    """Ma khong co o nha may dang hoi nhung co o nha may khac -> goi y, khong tu doi. `vi`: locale hoac bool cu."""
+    from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
     ds = kq.get("nha_may_khac") or []
     if not ds:
         return ""
     nm = ten_hien_thi(kq.get("factory") or "")
-    phan = ["**%s** là %s của nhà máy **%s**" % (d["ma_go"], ten_loai(d["loai"], True), d["nha_may"])
-            if vi else "**%s** is a %s of factory **%s**" % (d["ma_go"], ten_loai(d["loai"], False), d["nha_may"])
-            for d in ds]
-    if vi:
-        return ("Không thấy %s trong danh mục của nhà máy %s; %s. Bạn muốn xem nhà máy đó không? "
-                "(Mình không tự đổi nhà máy.)" % (", ".join("**%s**" % d["ma_go"] for d in ds), nm, "; ".join(phan)))
-    return ("%s not found in the lists of factory %s; %s. Do you want that factory instead? "
-            "(I will not switch factories on my own.)" % (", ".join("**%s**" % d["ma_go"] for d in ds), nm,
-                                                          "; ".join(phan)))
+    phan = [ktl.cau("tt_nmk_phan", vi, ma=d["ma_go"], loai=ten_loai(d["loai"], vi), nm=d["nha_may"]) for d in ds]
+    return ktl.cau("tt_ma_nha_may_khac", vi, xs=", ".join("**%s**" % d["ma_go"] for d in ds), nm=nm, phan="; ".join(phan))

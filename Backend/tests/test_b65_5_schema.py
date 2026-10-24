@@ -191,8 +191,9 @@ onto = open(os.path.join(CAY, "app", "config", "ontology.yaml"), encoding="utf-8
 vs = open(os.path.join(CAY, "app", "adapters", "views_service.py"), encoding="utf-8").read()
 check("F5 ontology bo ghi chu sai 'dang chay khong phai bo loc o adapter nao -> khong co trong pham_vi'",
       "phai bo loc o adapter nao -> khong co trong pham_vi" not in onto and "\"dang chay\" LA bo loc o adapter" in onto)
-check("F6 doi chieu views_service: _RUNNING_RE loc 'Bắt đầu thực tế' (gia tri da_bat_dau = actualStartTime)",
-      "if _RUNNING_RE.search(raw_query or \"\"):\n            rows = [x for x in rows if x[\"Bắt đầu thực tế\"]]" in vs
+# BAI 56 v5: khoa cot ky thuat — "Bắt đầu thực tế" -> actual_start (nhan vi/en/ko o columns.NHAN)
+check("F6 doi chieu views_service: _RUNNING_RE loc actual_start (gia tri da_bat_dau = actualStartTime)",
+      "if _RUNNING_RE.search(raw_query or \"\"):\n            rows = [x for x in rows if x[\"actual_start\"]]" in vs
       and "_local_ts(r.get(\"actualStartTime\"))" in vs)
 
 # ================================================================ G. ton kho

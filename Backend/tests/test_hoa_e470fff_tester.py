@@ -449,8 +449,12 @@ for n in ast.walk(ast.parse(src)):
                 for x in ast.walk(v):
                     if isinstance(x, ast.Constant) and isinstance(x.value, str) and x.value.startswith("mes_"):
                         ma_app.add(x.value)
+                    # BAI 56 v5 (gop): app.py dung hang errors.* (ke ca NO_PERMISSION) — gom theo GIA TRI tien to mes_,
+                    # dung pham vi ten test "ma mes_*", khong them tay ma ngoai tien to
                     if isinstance(x, ast.Attribute) and isinstance(x.value, ast.Name) and x.value.id == "errors":
-                        ma_app.add(getattr(ERR, x.attr))
+                        v_ = getattr(ERR, x.attr)
+                        if isinstance(v_, str) and v_.startswith("mes_"):
+                            ma_app.add(v_)
 khong_thuoc = ma_app - ERR.MA_MES_KHONG_TRA_DU_LIEU
 # tap "khong phai loi moi truong" khai MOT cho o errors.py (token / cau hinh / Sun chua co API) — khong viet tay o day
 check("T6 ma mes_* app.py tra ngoai tap chung chi thuoc errors.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG",

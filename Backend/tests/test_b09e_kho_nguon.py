@@ -90,6 +90,8 @@ def check(name, cond):
 # "tu 01/11/2025 den 30/11/2025" (ky ton co them gio "16:03"); en "from .. to .." / ".. to .."
 RANGE_VI = re.compile(r"từ (\d\d/\d\d/\d{4})(?: \d\d:\d\d)? đến (\d\d/\d\d/\d{4})")
 RANGE_EN = re.compile(r"(\d\d/\d\d/\d{4})(?: \d\d:\d\d)? to (\d\d/\d\d/\d{4})")
+# BAI56: "Cau nguoi dung chi o khung_tra_loi, day du vi/en/ko" -> ghi chu kho co ban tieng Han that ("X부터 Y까지")
+RANGE_KO = re.compile(r"(\d\d/\d\d/\d{4})(?: \d\d:\d\d)?부터 (\d\d/\d\d/\d{4})(?: \d\d:\d\d)?까지")
 WRONG_DATE = "từ 01/01/2020 đến 02/01/2020"
 
 
@@ -308,9 +310,9 @@ def ask(factory, question, locale="vi", cache="am", tok=USER_TOK, snap="06/10", 
     return r.status_code, body, src or {}
 
 
-def note_range_ok(text, frm, to, en=False):
+def note_range_ok(text, frm, to, en=False, ko=False):
     """Ghi chu co dinh co dung khoang [frm, to] (dd/mm/yyyy)."""
-    pat = RANGE_EN if en else RANGE_VI
+    pat = RANGE_KO if ko else (RANGE_EN if en else RANGE_VI)
     return any(m.group(1) == frm and m.group(2) == to for m in pat.finditer(text or ""))
 
 
@@ -332,9 +334,9 @@ def case_stock_analyze(tag=""):
             check("%s: 0 luot MES (kiem %d, lay %d)" % (name, len(MES.checks), len(MES.fetches)), MES.count() == 0)
             en = lang != "vi"
             check("%s: ghi chu co khoang ky 31/07/2026 -> 31/08/2026" % name,
-                  note_range_ok(ct, "31/07/2026", "31/08/2026", en))
+                  note_range_ok(ct, "31/07/2026", "31/08/2026", en, lang == "ko"))
             check("%s: ghi chu co ngay ban sao 06/10" % name,
-                  ("bản sao 06/10" in ct) if not en else ("copy of 06/10" in ct))
+                  ("06/10 사본" in ct) if lang == "ko" else (("bản sao 06/10" in ct) if not en else ("copy of 06/10" in ct)))
             check("%s: block source origin=kho (%s)" % (name, src.get("origin")), src.get("origin") == "kho")
             check("%s: block source snapshot_date 06/10 (%s)" % (name, src.get("snapshot_date")),
                   src.get("snapshot_date") == "06/10")
@@ -491,8 +493,9 @@ def case_paths_en_ko():
         ko = "\n".join(data_notes.warnings(False, False, lang="ko"))
         rng = ("31/07/2026", "31/08/2026") if fixed else ("01/11/2025", "30/11/2025")
         check("(c) %s en: khoang ngay + 'copy of 06/10'" % name, note_range_ok(en, *rng, en=True) and "06/10" in en)
-        # Chua co ban ko cho ghi chu kho -> nguoi dung Han doc ban en (luat B60), khoang ngay van con
-        check("(c) %s ko: khoang ngay van co (%s)" % (name, ko[:60]), note_range_ok(ko, *rng, en=True))
+        # BAI56: ghi chu kho co ban ko that (khong con lui ve en), khoang ngay van con. Vong 3 (yeu cau "oee_service:
+        # 14 mark_note chua co ko -> chuyen qua ghi_cau"): dung_may / oee cung co ban ko -> ko cho moi duong kho
+        check("(c) %s ko: khoang ngay van co (%s)" % (name, ko[:60]), note_range_ok(ko, *rng, ko=True))
 
 
 # ---------------------------------------------------------------- (d) ghi lai hanh vi
@@ -549,7 +552,8 @@ def case_mutants():
 
     # 2. Bo ghi chu khoang ngay o duong lenh SX
     real = maa.ApiDataAdapter.__dict__["_po_from_dw"]
-    m = _mut(real, "data_notes.mark_note(", "(lambda *a, **k: None)(", maa)
+    # BAI56: ghi chu di qua data_notes.ghi_cau(ma, ...) (cau nam trong khung_tra_loi), khong con mark_note(vi, en)
+    m = _mut(real, "data_notes.ghi_cau(", "(lambda *a, **k: None)(", maa)
     check("(e) tao duoc dot bien bo mark_note lenh SX", m is not None)
     if m is not None:
         maa.ApiDataAdapter._po_from_dw = m
