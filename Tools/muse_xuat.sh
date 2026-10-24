@@ -49,8 +49,10 @@ find "$SRC" \( -name '.env' -o -name '.env.*' ! -name '.env.example' -o -name 'g
 ## Quy ước chung (mọi việc Muse)
 - Thư mục này là một git repo, commit gốc = sun/job $GOC (đã loại test, dữ liệu, khoá). Không có mạng nội bộ, DB, Docker — đừng thử nối.
 - Chỉ sửa đúng các file trong mục "File được sửa". Không thêm thư viện. Không đưa khoá, mật khẩu, email người thật, số liệu sản xuất thật vào file nào.
-- Git: commit trên nhánh hiện tại (master của gói; luật nhánh \`sun/<mã>\` trong CLAUDE.md KHÔNG áp dụng cho gói này — Sun tự tạo nhánh khi nhận). Danh tính git đã đặt sẵn trong gói: không đổi user.name/user.email. Hash commit ghi trong XONG.txt phải lấy từ \`git rev-parse HEAD\`, không chép tay.
-- Gói KHÔNG có Backend/tests của dự án, nên không chạy được bộ test sẵn có: ghi rõ điều đó trong XONG.txt, kèm danh sách nơi gọi các hàm đã sửa (file:dòng) để Sun chạy bộ liên quan khi nhận.
+- Git: commit trên nhánh hiện tại (master của gói; luật nhánh \`sun/<mã>\` trong CLAUDE.md KHÔNG áp dụng cho gói này — Sun tự tạo nhánh khi nhận). Danh tính git đã đặt sẵn trong gói: không đổi user.name/user.email.
+- Gói chỉ có những bộ test của dự án được kèm theo đề (nếu có, trong Backend/tests). Chạy hết các bộ đó trước và sau khi sửa; bộ nào mới đỏ phải giải thích trong XONG.txt. Ghi thêm danh sách nơi gọi các hàm đã sửa (file:dòng) để Sun chạy các bộ không kèm được.
+- Nguyên tắc cứng: phân tích gốc rễ TRƯỚC khi sửa; sửa đúng tầng, không vá rải rác theo từng giá trị lỗi; không bịa số/không đoán; test đỏ trên mã cũ trước, xanh sau; đột biến SAU commit phải đỏ; chỗ cùng loại liệt kê file:dòng + phân loại, KHÔNG sửa ngoài file được phép.
+- XONG.txt mở đầu bằng 4 mục: GOC RE / VI SAO TANG NAY / CHO CUNG LOAI / TU CHAM (TẬN GỐC / NỬA / VÁ + lý do).
 - Trả bài: commit trên nhánh hiện tại, rồi \`rm -f /srv/muse/outbox/$MA/*.patch; git format-patch \$(git rev-list --max-parents=0 HEAD)..HEAD -o /srv/muse/outbox/$MA/\` (luôn xuất TOÀN BỘ commit từ gốc), rồi ghi /srv/muse/outbox/$MA/XONG.txt bằng tiếng Việt: đã làm gì, lệnh test đã chạy + kết quả, điều chưa chắc.
 - Không làm được: ghi /srv/muse/outbox/$MA/KHONG-XONG.txt nêu lý do.
 - **Vòng sau:** nếu thư mục có file PHAN-HOI-v*.md, đọc file số lớn nhất TRƯỚC, sửa đúng các lỗi trong đó (commit thêm, không viết lại lịch sử), rồi trả bài như trên.

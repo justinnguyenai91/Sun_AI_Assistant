@@ -53,6 +53,11 @@ if ! git -C "$WT" -c user.name=muse -c user.email=muse@local am -3 -q "$TMP"/*.p
 fi
 sgc "touch $OUTBOX/$MA/DA-NHAN && chmod g+rw $OUTBOX/$MA/DA-NHAN"
 echo "== XONG.txt"; cat "$TMP/XONG.txt"
+# git am sinh hash mới: in đối chiếu hash của luồng (dòng "From <hash>" của patch) → hash bên Sun,
+# để tester không chấm nhầm hash trong XONG.txt là bịa (C30/C30N 24/10).
+echo "== Hash luong -> hash Sun"
+paste <(for p in "$TMP"/*.patch; do head -1 "$p" | cut -c6-17; done) \
+      <(git -C "$WT" rev-list --reverse --abbrev-commit "$GOC..HEAD")
 echo "== Nhanh $NHANH @ $(git -C "$WT" rev-parse --short HEAD), goc $GOC, worktree $WT"
 git -C "$WT" diff --stat "$GOC" HEAD | tail -20
 python3 "$SUN/.claude/worktrees/job/Tools/kiem_bi_mat.py" "$GOC..HEAD" --repo "$WT"
