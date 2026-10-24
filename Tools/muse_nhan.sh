@@ -40,6 +40,15 @@ if [ "${2:-}" = "--vong" ]; then
 fi
 
 sgc "test -e $OUTBOX/$MA/XONG.txt" || { echo "Chua co XONG.txt cho $MA"; sgc "cat $OUTBOX/$MA/KHONG-XONG.txt 2>/dev/null" || true; exit 1; }
+# Chủ SP 24/10 v3: hộp cát còn nối được DB/Redis của dự án khác qua 127.0.0.1 → trước khi nhận, quét cline.log
+# tìm lệnh client DB hoặc các cổng đó. Có khớp (hoặc không có log để quét) thì KHÔNG nhận, báo chủ SP kèm dòng log.
+QUET='psql|redis-cli|pg_dump|(^|[^0-9])(5432|5532|6379|6579|8086|7687)([^0-9]|$)'
+sgc "test -s $OUTBOX/$MA/cline.log" || { echo "DUNG: khong co $OUTBOX/$MA/cline.log de quet — KHONG nhan, bao chu SP" >&2; exit 4; }
+if KHOP=$(sgc "grep -nE '$QUET' $OUTBOX/$MA/cline.log"); then
+  echo "DUNG: cline.log cua $MA co dau hieu cham DB/Redis/cong cam — KHONG nhan, bao chu SP kem cac dong:" >&2
+  echo "$KHOP" | head -40 | cut -c1-300 >&2
+  exit 4
+fi
 GOC=$(sgc "cat $INBOX/$MA/.goc_sun_job")
 NHANH="muse/$MA"; [ "$VONG" -gt 1 ] && NHANH="muse/$MA-v$VONG"
 WT="$SUN/.claude/worktrees/muse-$MA"; [ "$VONG" -gt 1 ] && WT="$WT-v$VONG"
