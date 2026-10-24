@@ -35,6 +35,12 @@ ALIASES: Dict[str, str] = {
 }
 
 
+def nhan(khoa: str, locale: Any = "vi") -> str:
+    """Nhan hien thi cua khoa cot theo ngon ngu nguoi hoi."""
+    from app.response_blocks import column_label  # tre: response_blocks -> ktl -> (goi) columns
+    return column_label(khoa, locale)
+
+
 def _num(v: Any) -> Any:
     """'95.2%' -> 95.2; so giu nguyen; con lai giu nguyen."""
     if isinstance(v, str):

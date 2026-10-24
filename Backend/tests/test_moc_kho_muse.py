@@ -90,7 +90,8 @@ check("moi ngay None -> bo loss", "loss_minutes" not in r[0], r)
 check("moi ngay None -> bo operating", "operating_minutes" not in r[0], r)
 r = M.dong_oee_kho([kho(work=0, loss=0, out=0, loi=0, ideal=0)])
 check("work 0 giu 0 (khac None)", r[0].get("work_minutes") == 0, r)
-check("work 0 thi gop bao mau<=0", "m\u1eabu" in str(chi_so.gop(r, "oa").get("ly_do")),
+check("work 0 thi gop bao mau<=0", [m["ma"] for m in chi_so.gop(r, "oa").get("ly_do_ma") or []] == ["mau_le_0"]
+      and "m\u1eabu" in __import__("app.ai.khung_tra_loi", fromlist=["x"]).ly_do_gop(chi_so.gop(r, "oa")["ly_do_ma"], "vi"),
       chi_so.gop(r, "oa"))
 
 # ---- 4. no_tact

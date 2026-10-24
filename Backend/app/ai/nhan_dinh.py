@@ -634,8 +634,11 @@ def _van_ban(nd: Any, vi: bool) -> str:
         if not isinstance(g, dict):
             continue
         if not g.get("gop"):
+            # BAI 56 v5: ly do theo ngon ngu cua ban (truoc day cau tieng Viet cua chi_so lot vao ca ban en)
+            from app.ai import khung_tra_loi as ktl  # tre: ktl -> columns -> response_blocks
+
             dong.append(("- %s toàn bảng: không gộp (%s)." if vi else "- %s, whole table: not combined (%s).")
-                        % (ten.get(t, t), g.get("ly_do")))
+                        % (ten.get(t, t), ktl.ly_do_gop(g.get("ly_do_ma"), "vi" if vi else "en")))
         elif (so_.get(t) or {}).get("thanh_phan"):
             tp = g.get("thanh_phan") or {}
             nhan = " × ".join("%s %s%%" % (so_[k]["ky_hieu"], f((tp.get(k) or {}).get("gia_tri")))

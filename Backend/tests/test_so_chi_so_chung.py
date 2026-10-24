@@ -114,7 +114,7 @@ OEE_PHUT = [{"line": "A", "work_minutes": 480, "loss_minutes": 48, "operating_mi
 g = C.gop(OEE_PHUT, "oee")
 oa_, op_, oq_ = (480 + 480 - 48) / 960 * 100, 640 / 912 * 100, 148 / 150 * 100
 check("A gop OEE = OA x OP x OQ tu Σ, cach gop ghi ky hieu", g["gop"] and g["gia_tri"] == round(oa_ * op_ * oq_ / 10000, 2)
-      and g["cach_gop"].startswith("OA × OP × OQ"), g)
+      and g["cach_gop_ma"] == {"ma": "tich", "ky": ["OA", "OP", "OQ"]}, g)
 check("A gop dat KH / loi / yield giu cong thuc", C.gop([{"totalPlanQty": 200, "totalActualQty": 150,
                                                          "totalDefectQty": 3}], "plan_attainment")["gia_tri"] == 75.0
       and C.gop([{"actual_qty": 150, "defect_qty": 3}], "defect")["gia_tri"] == 2.0

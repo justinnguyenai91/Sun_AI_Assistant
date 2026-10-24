@@ -16,11 +16,14 @@ truy vet, dem serial, nguong gia dinh). Duong do dat cac phan vao payload["_phan
 """
 from __future__ import annotations
 
+import logging
 import math
 import re
 import unicodedata
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional
+
+logger = logging.getLogger(__name__)
 
 _REL = {
     "hom_nay": ("hôm nay", "today", "오늘"),
@@ -1668,6 +1671,21 @@ _CAU: Dict[str, tuple] = {
     'pt_gop_thieu_oee': ('sổ chỉ số thiếu thành phần OEE',
           'the metric registry is missing OEE parts',
           '지표 목록에 OEE 구성 요소가 없습니다'),
+    # BAI 56 v5: ten phan cua tong trong "tổng X không hữu hạn" (chi_so._CONG_THUC: tu/mau/sl/loi/work/loss/ideal/oper)
+    'pt_gop_phan_tu': ('tử', 'numerator', '분자'),
+    'pt_gop_phan_mau': ('mẫu', 'denominator', '분모'),
+    'pt_gop_phan_sl': ('sản lượng', 'output', '생산량'),
+    'pt_gop_phan_loi': ('số lỗi', 'defects', '불량 수'),
+    'pt_gop_phan_work': ('phút làm việc', 'working minutes', '근무 시간(분)'),
+    'pt_gop_phan_loss': ('phút dừng', 'downtime minutes', '정지 시간(분)'),
+    'pt_gop_phan_ideal': ('phút chuẩn', 'standard minutes', '표준 시간(분)'),
+    'pt_gop_phan_oper': ('phút vận hành', 'operating minutes', '가동 시간(분)'),
+    'pt_gop_khong_ro': ('không gộp được',
+          'cannot be combined',
+          '합산할 수 없습니다'),
+    'pt_khong_gop': ('không gộp',
+          'not combined',
+          '합산하지 않음'),
     'pt_sp_khong_dict': ('spec không phải dict',
           'spec is not a dict',
           'spec이 dict가 아닙니다'),
@@ -2030,6 +2048,102 @@ def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
     """Cau theo ma x ngon ngu (vi/en/ko). Ma khong co trong _CAU -> KeyError (loi lap trinh, khong nuot)."""
     mau = _CAU[ma][ngon_ngu(locale)]
     return (mau % tham_so) if tham_so else mau
+
+
+# ---- ly do / cach gop cua chi_so.gop (BAI 56 v5). chi_so tra MA + tham so THO (`ly_do_ma`: list dict {"ma": ...},
+# `cach_gop_ma`: dict {"ma": ...}); MOT noi dung cau o day, theo ngon ngu. Truoc day chi_so ghep cau tieng Viet va
+# phep_tinh giai nguoc bang regex. Tham so giu gia tri tho (so dong, gia tri o, tong mau) — kiem_so._duyet lay so co
+# nguon tu chung; repr / doi nhan cot chi luc dung cau (cau vi giu dung chu cu).
+LY_DO_GOP_MA = ("thieu_cot", "khong_doc_so", "am", "tong_khong_huu_han", "mau_le_0", "khong_cach_gop",
+                "khong_dong", "thieu_thanh_phan", "tich_khong_huu_han", "thanh_phan", "chi_co_pct")
+PHAN_GOP = ("tu", "mau", "sl", "loi", "work", "loss", "ideal", "oper")
+CACH_GOP_MA = ("ti_so", "tich", "khong")
+
+
+def _nhan_cot(cot: Any, locale: Any) -> str:
+    from app.columns import nhan  # tre: columns -> chi_so; ktl duoc import som hon
+    n = nhan(str(cot), locale)
+    return n if isinstance(n, str) and n else str(cot)  # bang nhan hong -> giu ten cot, khong sap cau
+
+
+def _ds_nhan_cot(cots: Iterable[Any], locale: Any) -> str:
+    """Nhan cac cot noi '/', bo trung giu thu tu (ba ten API cung nghia -> mot nhan)."""
+    ra: List[str] = []
+    for c in cots:
+        n = _nhan_cot(c, locale)
+        if n not in ra:
+            ra.append(n)
+    return "/".join(ra)
+
+
+def dung_ly_do_gop(ly_do_ma: Any, locale: Any) -> str:
+    """Cau ly do khong gop tu ly_do_ma — CHAT: ma la / thieu tham so -> KeyError / TypeError (loi lap trinh, test bat)."""
+    pct = [False]
+
+    def mot(m: Dict[str, Any]) -> str:
+        ma = m["ma"]
+        if ma == "thieu_cot":
+            return cau("pt_gop_thieu_cot", locale, p0=m["dong"], p1=_ds_nhan_cot(m["cot"], locale))
+        if ma == "khong_doc_so":
+            return cau("pt_gop_khong_doc", locale, p0=m["dong"], p1=_nhan_cot(m["cot"], locale), p2=repr(m["gia_tri"]))
+        if ma == "am":
+            return cau("pt_gop_am", locale, p0=m["dong"], p1=_nhan_cot(m["cot"], locale), p2=m["gia_tri"])
+        if ma == "tong_khong_huu_han":
+            if m["phan"] not in PHAN_GOP:
+                raise KeyError(m["phan"])
+            return cau("pt_gop_tong_x_khong_hh", locale, p0=cau("pt_gop_phan_" + m["phan"], locale))
+        if ma == "mau_le_0":
+            return cau("pt_gop_mau_0", locale, p0=m["mau"])
+        if ma == "khong_cach_gop":
+            return cau("pt_gop_khong_cach", locale)
+        if ma == "khong_dong":
+            return cau("pt_gop_khong_dong", locale)
+        if ma == "thieu_thanh_phan":
+            return cau("pt_gop_thieu_oee", locale)
+        if ma == "tich_khong_huu_han":
+            return cau("pt_gop_x_khong_hh", locale, p0=" × ".join(m["ky"]))
+        if ma == "thanh_phan":
+            return "%s: %s" % (m["ky_hieu"], ds(m["ly_do_ma"]))
+        raise KeyError(ma)
+
+    def ds(lst: Any) -> str:
+        if not isinstance(lst, (list, tuple)):
+            raise TypeError("ly_do_ma phai la list, gap %s" % type(lst).__name__)
+        phan: List[str] = []
+        for m in lst:
+            if m["ma"] == "chi_co_pct":
+                pct[0] = True
+                continue
+            phan.append(mot(m))
+        return "; ".join(phan)
+
+    s = ds(ly_do_ma)
+    return s + cau("pt_gop_hau", locale) if pct[0] else s
+
+
+def ly_do_gop(ly_do_ma: Any, locale: Any) -> str:
+    """Nhu dung_ly_do_gop cho duong tra loi: rong / None -> ""; ma la -> GHI LOG + cau chung "không gộp được" DUNG
+    ngon ngu (khong lui ve cau tieng Viet, khong in ma tho)."""
+    if not ly_do_ma:
+        return ""
+    try:
+        return dung_ly_do_gop(ly_do_ma, locale)
+    except (KeyError, TypeError, ValueError) as e:
+        logger.error("[BAI56] ly_do_ma chi_so.gop la (%s: %s) -> cau chung", type(e).__name__, str(e)[:60])
+        return cau("pt_gop_khong_ro", locale)
+
+
+def cach_gop(cach_gop_ma: Any, locale: Any) -> str:
+    """Cong thuc gop theo ngon ngu: ti_so = Σtu ÷ Σmau; tich = "OA × OP × OQ, moi phan Σtu ÷ Σmau"; khong = khong gop.
+    Ma la -> KeyError (loi lap trinh)."""
+    ma = cach_gop_ma["ma"]
+    if ma == "ti_so":
+        return cau("pt_cach_gop", locale)
+    if ma == "tich":
+        return " × ".join(cach_gop_ma["ky"]) + cau("pt_moi_phan", locale) + cau("pt_cach_gop", locale)
+    if ma == "khong":
+        return cau("pt_khong_gop", locale)
+    raise KeyError(ma)
 
 
 # Loai du lieu Sun THAT SU tra cuu duoc (khop entities trong ontology.yaml): (khoa, ten, mo ta) moi cai (vi, en, ko) va

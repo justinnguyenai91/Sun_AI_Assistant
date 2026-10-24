@@ -391,8 +391,10 @@ def chieu_cot(cot: Any) -> Optional[str]:
     return SO[t]["chieu"] if t in SO else None
 
 
-KHONG_GOP = "không gộp"
-CACH_GOP = "Σtử ÷ Σmẫu"
+# BAI 56 v5: ly do / cach gop la MA + tham so tho, KHONG phai cau. Cau theo ngon ngu dung o khung_tra_loi
+# (ly_do_gop / cach_gop); ma khai o khung_tra_loi.LY_DO_GOP_MA / CACH_GOP_MA.
+TI_SO = {"ma": "ti_so"}
+KHONG_GOP = {"ma": "khong"}
 
 
 def _cot(r: dict, cots: Sequence[str]) -> Tuple[Optional[str], Optional[float]]:
@@ -408,28 +410,29 @@ def _cot(r: dict, cots: Sequence[str]) -> Tuple[Optional[str], Optional[float]]:
     return co_mat, None
 
 
-def _khong_gop(ten: str, ly_do: str, n: int) -> Dict[str, Any]:
-    return {"chi_so": ten, "gop": False, "cach_gop": KHONG_GOP, "ly_do": ly_do,
+def _khong_gop(ten: str, ly_do_ma: List[Dict[str, Any]], n: int) -> Dict[str, Any]:
+    return {"chi_so": ten, "gop": False, "cach_gop_ma": dict(KHONG_GOP), "ly_do_ma": ly_do_ma,
             "tu": None, "mau": None, "gia_tri": None, "so_dong": n}
 
 
-def _tong(rows: List[dict], ten: str, phan: Dict[str, Sequence[str]]) -> Tuple[Optional[Dict[str, float]], str]:
-    """Cong tung phan qua moi dong. Dong thieu / so khong doc duoc / so am -> (None, ly do)."""
+def _tong(rows: List[dict], ten: str, phan: Dict[str, Sequence[str]]
+          ) -> Tuple[Optional[Dict[str, float]], Optional[Dict[str, Any]]]:
+    """Cong tung phan qua moi dong. Dong thieu / so khong doc duoc / so am -> (None, ma ly do + tham so tho)."""
     tong = {k: 0.0 for k in phan}
     for i, r in enumerate(rows, 1):
         for k, cots in phan.items():
             c, v = _cot(r, cots)
             if c is None:
-                return None, "dòng %d thiếu cột %s" % (i, "/".join(cots))
+                return None, {"ma": "thieu_cot", "dong": i, "cot": list(cots)}
             if v is None:
-                return None, "dòng %d cột %s không đọc được số (%r)" % (i, c, r.get(c))
+                return None, {"ma": "khong_doc_so", "dong": i, "cot": c, "gia_tri": r.get(c)}
             if v < 0:
-                return None, "dòng %d cột %s âm (%s)" % (i, c, v)
+                return None, {"ma": "am", "dong": i, "cot": c, "gia_tri": v}
             tong[k] += v
     for k, v in tong.items():
         if not math.isfinite(v):
-            return None, "tổng %s không hữu hạn" % k
-    return tong, ""
+            return None, {"ma": "tong_khong_huu_han", "phan": k}
+    return tong, None
 
 
 def _co_cot_pct(rows: List[dict]) -> bool:
@@ -481,24 +484,26 @@ def _gop_mot(rows: List[dict], ten: str) -> Dict[str, Any]:
     ct = (SO.get(ten) or {}).get("gop")
     phan = _CONG_THUC.get(ct or "")
     if phan is None:
-        return _khong_gop(ten, "chỉ số không biết cách gộp", n)
+        return _khong_gop(ten, [{"ma": "khong_cach_gop"}], n)
     tong, ly_do = _tong(rows, ten, phan)
     if tong is None:
-        if ly_do.startswith("dòng") and "thiếu cột" in ly_do and _co_cot_pct(rows):
-            ly_do += " — bảng chỉ có cột %, không lấy trung bình cộng %"
-        return _khong_gop(ten, ly_do, n)
+        ds = [ly_do]
+        if ly_do["ma"] == "thieu_cot" and _co_cot_pct(rows):
+            ds.append({"ma": "chi_co_pct"})
+        return _khong_gop(ten, ds, n)
     tu, mau = _tu_mau(ct, tong)
     v = ty_le(tu, mau)
     if v is None:
-        return _khong_gop(ten, "tổng mẫu ≤ 0 (%s)" % mau, n)
-    return {"chi_so": ten, "gop": True, "cach_gop": CACH_GOP, "ly_do": None,
+        return _khong_gop(ten, [{"ma": "mau_le_0", "mau": mau}], n)
+    return {"chi_so": ten, "gop": True, "cach_gop_ma": dict(TI_SO), "ly_do_ma": [],
             "tu": tu, "mau": mau, "gia_tri": round(v, 2), "so_dong": n}
 
 
 def gop(rows: Iterable[Any], chi_so: str) -> Dict[str, Any]:
     """Gop nhieu dong thanh MOT so theo H42 b: Σtu ÷ Σmau x 100.
 
-    Tra ve dict {chi_so, gop, cach_gop, ly_do, tu, mau, gia_tri, so_dong}; gop False -> gia_tri None + ly_do.
+    Tra ve dict {chi_so, gop, cach_gop_ma, ly_do_ma, tu, mau, gia_tri, so_dong}; gop False -> gia_tri None + ly_do_ma
+    (list ma + tham so tho, BAI 56 v5 — cau theo ngon ngu: khung_tra_loi.ly_do_gop / cach_gop).
     OEE: gop OA / OP / OQ tu Σ phut (work / loss / operating / ideal) va Σ san luong / loi roi nhan — them
     khoa "thanh_phan". Bang chi co cot % -> khong gop (KHONG lay trung binh cong %).
     """
@@ -508,27 +513,28 @@ def gop(rows: Iterable[Any], chi_so: str) -> Dict[str, Any]:
     except TypeError:
         ds = []
     if not ds:
-        return _khong_gop(ten, "không có dòng", 0)
+        return _khong_gop(ten, [{"ma": "khong_dong"}], 0)
     m = SO.get(ten) or {}
     if m.get("gop") != "nhan_thanh_phan":
         return _gop_mot(ds, ten)
     thanh_phan = m.get("thanh_phan") or []
     if len(thanh_phan) != 3:
-        return _khong_gop(ten, "sổ chỉ số thiếu thành phần OEE", len(ds))
+        return _khong_gop(ten, [{"ma": "thieu_thanh_phan"}], len(ds))
     ky = [SO[k]["ky_hieu"] for k in thanh_phan]
     tp = {k: _gop_mot(ds, k) for k in thanh_phan}
     hong = [k for k, g in tp.items() if not g["gop"]]
     if hong:
-        out = _khong_gop(ten, "; ".join("%s: %s" % (SO[k]["ky_hieu"], tp[k]["ly_do"]) for k in hong), len(ds))
+        out = _khong_gop(ten, [{"ma": "thanh_phan", "ky_hieu": SO[k]["ky_hieu"], "ly_do_ma": tp[k]["ly_do_ma"]}
+                               for k in hong], len(ds))
         out["thanh_phan"] = tp
         return out
     # Nhan tren so CHUA lam tron nhu oee_service._view_oee, roi moi tron
     v = oee(*[ty_le(tp[k]["tu"], tp[k]["mau"]) for k in thanh_phan])
     if v is None:
-        out = _khong_gop(ten, " × ".join(ky) + " không hữu hạn", len(ds))
+        out = _khong_gop(ten, [{"ma": "tich_khong_huu_han", "ky": ky}], len(ds))
         out["thanh_phan"] = tp
         return out
-    return {"chi_so": ten, "gop": True, "cach_gop": " × ".join(ky) + ", mỗi phần " + CACH_GOP, "ly_do": None,
+    return {"chi_so": ten, "gop": True, "cach_gop_ma": {"ma": "tich", "ky": ky}, "ly_do_ma": [],
             "tu": None, "mau": None, "gia_tri": round(v, 2), "so_dong": len(ds), "thanh_phan": tp}
 
 

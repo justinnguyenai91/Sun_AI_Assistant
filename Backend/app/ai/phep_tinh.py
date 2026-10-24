@@ -141,85 +141,10 @@ def _ds_gach(cots: Sequence[str], lang: Any) -> str:
     return _ds_nhan(cots, lang, "/")
 
 
-def _ly_do_gop(ly_do: Any, lang: str) -> Any:
-    """Ly do chi_so.gop cho nguoi dung: DOI KHOA KY THUAT SANG NHAN hien thi.
-
-    Nhan duoc DOI ROI nhung SO DONG giu nguyen de kiem tra lai duoc (vi du
-    "dong 2 thieu cot ..."): lop 5 chi thay cot thanh nhan, khong xoa so.
-    Dau vao khong phai chuoi (None / so) tra ve nguyen.
-    """
-    if not isinstance(ly_do, str):
-        return ly_do
-    if ly_do == "":
-        return ly_do
-    try:
-        return _ly_do_gop_trong(ly_do, lang)
-    except Exception as e:  # noqa: BLE001
-        logger.debug("[PhepTinh] _ly_do_gop loi %s", type(e).__name__)
-        return ly_do
-
-
-def _ly_do_gop_trong(ly_do, lang):
-    lo = ktl.MA_NGON_NGU[ktl.ngon_ngu(lang)]
-    hau = ""
-    than = ly_do
-    _HAU_VI = ktl.cau("pt_gop_hau", "vi")  # ly do goc cua chi_so.gop (tieng Viet)
-    if _HAU_VI in than:
-        hau = ktl.cau("pt_gop_hau", lo)
-        than = than.replace(_HAU_VI, "")
-    if "; " in than:
-        ds = [q.strip() for q in than.split("; ")]
-        if len(ds) > 1:
-            moi = []
-            for q in ds:
-                if ":" in q:
-                    dau, _, sau = q.partition(":")
-                    dau = (dau or "").strip()
-                    if dau != "" and re.fullmatch(r"[A-Z]{2,}", dau):
-                        moi.append(dau + ": " + _ly_do_gop_mot((sau or "").strip(), lo))
-                        continue
-                moi.append(_ly_do_gop_mot(q, lo))
-            return "; ".join(moi) + hau
-    return _ly_do_gop_mot(than, lo) + hau
-
-
-def _ly_do_gop_mot(q, lo):
-    """Mot ly do cua chi_so.gop (tieng Viet, khoa ky thuat) -> cau theo ngon ngu `lo`; khong nhan ra -> giu nguyen."""
-    try:
-        m = re.match(r"^dòng (\d+) thiếu cột (.+)$", q)
-        if m:
-            try:
-                cot_moi = _ds_gach(m.group(2).split("/"), lo)
-            except Exception:  # noqa: BLE001
-                cot_moi = m.group(2)
-            return _c(lo, "pt_gop_thieu_cot", m.group(1), cot_moi)
-        m = re.match(r"^dòng (\d+) cột (\S+) không đọc được số \((.*)\)$", q, re.S)
-        if m:
-            return _c(lo, "pt_gop_khong_doc", m.group(1), _ten_cot(m.group(2), lo), m.group(3))
-        m = re.match(r"^dòng (\d+) cột (\S+) âm \((.*)\)$", q, re.S)
-        if m:
-            return _c(lo, "pt_gop_am", m.group(1), _ten_cot(m.group(2), lo), m.group(3))
-        m = re.match(r"^tổng mẫu \u2264 0 \((.*)\)$", q, re.S)
-        if m:
-            return _c(lo, "pt_gop_mau_0", m.group(1)) if ktl.ngon_ngu(lo) else q
-        m = re.match(r"^tổng (\S+) không hữu hạn$", q)
-        if m:
-            if m.group(1) not in ("mẫu", "tử"):
-                return _c(lo, "pt_gop_tong_khong_hh")
-            return _c(lo, "pt_gop_tong_x_khong_hh", m.group(1)) if ktl.ngon_ngu(lo) else q
-        m = re.match(r"^(.+) không hữu hạn$", q, re.S)
-        if m:
-            return _c(lo, "pt_gop_x_khong_hh", m.group(1)) if ktl.ngon_ngu(lo) else q
-        if q == "không có dòng":
-            return _c(lo, "pt_gop_khong_dong")
-        if q == "chỉ số không biết cách gộp":
-            return _c(lo, "pt_gop_khong_cach")
-        if q == "sổ chỉ số thiếu thành phần OEE":
-            return _c(lo, "pt_gop_thieu_oee")
-    except Exception as e:  # noqa: BLE001
-        logger.debug("[PhepTinh] _ly_do_gop_mot loi %s", type(e).__name__)
-        return q
-    return q
+def _ly_do_gop(g: Any, lang: str) -> str:
+    """Ly do khong gop cua ket qua chi_so.gop `g` theo ngon ngu nguoi hoi. BAI 56 v5: chi_so tra ma + tham so tho
+    (ly_do_ma), cau dung o khung_tra_loi.ly_do_gop — khong giai nguoc cau tieng Viet o day."""
+    return ktl.ly_do_gop(g.get("ly_do_ma") if isinstance(g, dict) else None, lang)
 
 
 def _sach(v: Any) -> str:
@@ -391,13 +316,10 @@ def _trung_binh(out, rows, spec, lang, cat):
             return _khong(out, _c(lang, "pt_15", _ten_cot(cot, lang)))
         g = chi_so.gop(rows, ten)
         if not g.get("gop"):
-            return _khong(out, _c(lang, "pt_16", _ten_cot(cot, lang), _ly_do_gop(g.get("ly_do"), lang)))
+            return _khong(out, _c(lang, "pt_16", _ten_cot(cot, lang), _ly_do_gop(g, lang)))
         out["ket_qua"].append({"nhan": _c(lang, "pt_17", _ten_cot(cot, lang), len(rows)),
                                "gia_tri": g["gia_tri"], "don_vi": "%"})
-        _cg = g.get("cach_gop") or chi_so.CACH_GOP
-        # chi_so.gop tra cong thuc tieng Viet (khoa ky thuat): doi sang ngon ngu nguoi hoi (vi = giu nguyen)
-        _cg = _cg.replace(chi_so.CACH_GOP, ktl.cau("pt_cach_gop", lang)).replace(", mỗi phần ", ktl.cau("pt_moi_phan", lang))
-        out["cong_thuc"] = _cg
+        out["cong_thuc"] = ktl.cach_gop(g["cach_gop_ma"], lang)
         out["ghi_chu"].append(_c(lang, "pt_18"))
         return out
     cot, ld = _chon_cot_cong(rows, cot, lang)
@@ -469,7 +391,7 @@ def _tren(out, rows, spec, lang, cat, he_so: str):
                 out["ket_qua"].append({"nhan": _c(lang, "pt_24", len(chon)),
                                        "gia_tri": tong, "don_vi": he_so})
             else:
-                out["ghi_chu"].append(_c(lang, "pt_25", _ly_do_gop(g.get("ly_do"), lang)))
+                out["ghi_chu"].append(_c(lang, "pt_25", _ly_do_gop(g, lang)))
     out["cong_thuc"] = "%s ÷ %s × %s" % (_ten_cot(c_loi, lang), _ten_cot(c_sl, lang), "1.000.000" if he_so == "ppm" else "1.000")
     return out
 
