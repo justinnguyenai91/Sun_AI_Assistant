@@ -2009,6 +2009,31 @@ class Planner:
                 return (0.0, 0)
             return (s, int(c))
 
+        def _cong_tong(item, truong, gia_tri):
+            """MUSE-C34: mot cho cong duy nhat cho tong planner, theo luat "khong giau so" cua chu SP.
+            Doc so bang chi_so.so: co so thi cong vao tong (tong khoi tao None, lan dau co so thi
+            dat bang so do) va tang tong_dong; None (thieu hoac khong doc duoc) thi chi tang thieu,
+            khong cong. Bo dem nam o item["__thieu"], se duoc pop truoc khi tra ve."""
+            v = _chi_so.so(gia_tri)
+            dem = item["__thieu"][truong]
+            dem["tong_dong"] += 1
+            if v is None:
+                dem["thieu"] += 1
+            elif item[truong] is None:
+                item[truong] = v
+            else:
+                item[truong] += v
+
+        def _thieu_ket_qua(agg):
+            """Gop bo dem __thieu cua moi nhom thanh khoa thieu_du_lieu cap ket qua; chi giu truong co N > 0."""
+            out = {}
+            for truong in ("totalPlanQty", "totalActualQty", "totalDefectQty"):
+                thieu = sum(v["__thieu"][truong]["thieu"] for v in agg.values())
+                tong = sum(v["__thieu"][truong]["tong_dong"] for v in agg.values())
+                if thieu > 0:
+                    out[truong] = {"thieu": thieu, "tong_dong": tong}
+            return out
+
         # Keep backwards-compatible line-only aggregation
         if group_by == "line" or group_by == ["line"]:
             # B09d2d: None/chuoi/so lan trong data (adapter loi, kho tra dong hong) lam .get vo ca bang
@@ -2071,12 +2096,14 @@ class Planner:
                         "lineCode": line_code,
                         "lineName": line_name,
                         "orderCount": 0,
-                        "totalPlanQty": 0.0,
-                        "totalDefectQty": 0.0,
+                        "totalPlanQty": None,
+                        "totalDefectQty": None,
                         "sumTactTime": 0.0,
                         # B09d4b: so lenh CO tact (> 0 huu han) — dong API +1 khi co tact, dong kho + tactCount
                         "__tactCount": 0,
-                        "totalActualQty": 0.0,
+                        "totalActualQty": None,
+                        "__thieu": {f: {"thieu": 0, "tong_dong": 0} for f in
+                                    ("totalPlanQty", "totalActualQty", "totalDefectQty")},
                         "prodStatusSet": set(),
                         "processTypeSet": set(),
                         "__seenOrders": set(),
@@ -2095,43 +2122,22 @@ class Planner:
                     item["__tactCount"] += tc
                     for fld, col in (("totalPlanQty", "planQty"), ("totalDefectQty", "defectQty"),
                                      ("totalActualQty", "actualQty")):
-                        try:
-                            item[fld] += float(row.get(col) or 0)
-                        except Exception:
-                            pass
+                        _cong_tong(item, fld, row.get(col))
                 elif order_key is not None:
                     if order_key not in item["__seenOrders"]:
                         item["__seenOrders"].add(order_key)
                         item["orderCount"] += 1
-                        try:
-                            item["totalPlanQty"] += float(row.get("planQty") or 0)
-                        except Exception:
-                            pass
-                        try:
-                            item["totalDefectQty"] += float(row.get("defectQty") or 0)
-                        except Exception:
-                            pass
-                        try:
-                            item["totalActualQty"] += float(row.get("actualQty") or 0)
-                        except Exception:
-                            pass
+                        _cong_tong(item, "totalPlanQty", row.get("planQty"))
+                        _cong_tong(item, "totalDefectQty", row.get("defectQty"))
+                        _cong_tong(item, "totalActualQty", row.get("actualQty"))
                         ts, tc = _row_tact(row, None)
                         item["sumTactTime"] += ts
                         item["__tactCount"] += tc
                 else:
                     item["orderCount"] += 1
-                    try:
-                        item["totalPlanQty"] += float(row.get("planQty") or 0)
-                    except Exception:
-                        pass
-                    try:
-                        item["totalDefectQty"] += float(row.get("defectQty") or 0)
-                    except Exception:
-                        pass
-                    try:
-                        item["totalActualQty"] += float(row.get("actualQty") or 0)
-                    except Exception:
-                        pass
+                    _cong_tong(item, "totalPlanQty", row.get("planQty"))
+                    _cong_tong(item, "totalDefectQty", row.get("defectQty"))
+                    _cong_tong(item, "totalActualQty", row.get("actualQty"))
                     ts, tc = _row_tact(row, None)
                     item["sumTactTime"] += ts
                     item["__tactCount"] += tc
@@ -2258,7 +2264,14 @@ class Planner:
             # Luat 5: chi cat limit khi da sap that, khong thi tra du dong (khong bia "top N").
             result = _sap_roi_cat(result, order_by, limit)
 
-            return {"data": result, "count": len(result)}
+            # MUSE-C34: gop dem thieu tren toan bo nhom da gop (truoc cat), roi pop khoa tam khoi agg.
+            thieu_du_lieu = _thieu_ket_qua(agg)
+            for v in agg.values():
+                v.pop("__thieu", None)
+            out = {"data": result, "count": len(result)}
+            if thieu_du_lieu:
+                out["thieu_du_lieu"] = thieu_du_lieu
+            return out
 
         # Generic multi-dimension aggregation (config-driven group_by list)
         if isinstance(group_by, list) and len(group_by) > 0:
@@ -2557,11 +2570,13 @@ class Planner:
                     agg[key] = {
                         **group_fields,
                         "__orderCount": 0,
-                        "totalPlanQty": 0.0,
-                        "totalActualQty": 0.0,
-                        "totalDefectQty": 0.0,
+                        "totalPlanQty": None,
+                        "totalActualQty": None,
+                        "totalDefectQty": None,
                         "sumTactTime": 0.0,
                         "__tactCount": 0,
+                        "__thieu": {f: {"thieu": 0, "tong_dong": 0} for f in
+                                    ("totalPlanQty", "totalActualQty", "totalDefectQty")}, 
                     }
 
                 item = agg[key]
@@ -2571,19 +2586,13 @@ class Planner:
                 ts, tc = _row_tact(row, po_count)
                 item["sumTactTime"] += ts
                 item["__tactCount"] += tc
-                try:
-                    item["totalPlanQty"] += float(row.get("planQty") or 0)
-                except Exception:
-                    pass
-                try:
-                    item["totalActualQty"] += float(row.get("actualQty") or 0)
-                except Exception:
-                    pass
-                try:
-                    item["totalDefectQty"] += float(row.get("defectQty") or 0)
-                except Exception:
-                    pass
+                _cong_tong(item, "totalPlanQty", row.get("planQty"))
+                _cong_tong(item, "totalActualQty", row.get("actualQty"))
+                _cong_tong(item, "totalDefectQty", row.get("defectQty"))
 
+            # MUSE-C34: gop dem thieu TRUOC khi pop khoa tam; dem tinh tren toan bo nhom da gop, khong phu
+            # thuoc vao viec cat top N sau do.
+            thieu_du_lieu = _thieu_ket_qua(agg)
             result = []
             for _, v in agg.items():
                 # B09d4b: Sigma / Sigma tai nhom cuoi; khong lenh nao co tact -> None ("khong co"), khong ra 0
@@ -2594,6 +2603,7 @@ class Planner:
                 v.pop("sumTactTime", None)
                 v.pop("__orderCount", None)
                 v.pop("__tactCount", None)
+                v.pop("__thieu", None)
                 v["avgTactTime"] = avg_tact
                 result.append(v)
 
@@ -2611,7 +2621,10 @@ class Planner:
             result = _sap_roi_cat(result, order_by, limit)
             self._truoc_cat = (result, _du)
 
-            return {"data": result, "count": len(result)}
+            out = {"data": result, "count": len(result)}
+            if thieu_du_lieu:
+                out["thieu_du_lieu"] = thieu_du_lieu
+            return out
 
         # default: return raw rows with computed metrics
         try:
