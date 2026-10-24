@@ -329,7 +329,8 @@ def case_plan():
         rows, _c, f, k, notes = H.run(H.oplan(dims), oee=real_rows())
         check("(p) %r: plan_qty None moi dong + ghi chu" % (dims,), p_ok(rows, notes))
     api = api_view(real_rows(), ["line"])
-    check("(p) doi chung: duong API ghi plan_qty so (0.0 khi khong co lenh)", all(r["plan_qty"] == 0.0 for r in api))
+    # MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10)
+    check("(p) doi chung: duong API ghi plan_qty None khi khong co lenh", all(r["plan_qty"] is None for r in api))
 
 
 # ---------------------------------------------------------------- (k) kho that
@@ -390,7 +391,7 @@ def case_mutants():
         finally:
             oe.OeeService._load_dw_oee = real_load
     real_after = oe.OeeService.__dict__["_dw_oee_after"]
-    m2 = H._mut(real_after.__func__, '        r["plan_qty"] = None\n', '        pass\n', oe)
+    m2 = H._mut(real_after.__func__, '        r["plan_qty"] = None\n', '        r["plan_qty"] = 0.0\n', oe)  # MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10): view da cho None nen dot bien 'pass' tuong duong; doi sang ghi 0.0
     check("(m) tao duoc dot bien bo plan None", m2 is not None)
     if m2:
         oe.OeeService._dw_oee_after = staticmethod(m2)
