@@ -165,8 +165,10 @@ class ViewsService:
                 "lineCode": _code(r.get("line")),
                 "lineName": _name(r.get("line")),
                 "process": _name(r.get("process")),
-                "model": _code(model),
-                "modelName": _name(model),
+                # po_model, khong "model": "model" / "modelName" la khoa chieu cua nhan_dinh._KHOA_MODEL ->
+                # nhan_dinh se dat ten dong theo model, khac hanh vi truoc doi khoa (test_bai56_v5 bat bien)
+                "po_model": _code(model),
+                "po_model_name": _name(model),
                 "lot_no": r.get("lotNo") or "",
                 "planned_start": _local_ts(r.get("startTime")),
                 "planned_end": end,

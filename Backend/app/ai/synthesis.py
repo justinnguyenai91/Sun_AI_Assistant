@@ -688,7 +688,8 @@ def _column_notes(rows: list, is_vi: bool, lang=None) -> list:
                 _cnt[_v] = _cnt.get(_v, 0) + 1
         _parts = [f"tổng {len(rows)} dòng" if is_vi else f"{len(rows)} rows in total"]
         if _cnt:
-            _parts.append(f"theo '«{_st_key}»': " + ", ".join(f"{k}: {v}" for k, v in sorted(_cnt.items(), key=lambda x: -x[1])))
+            # BAI 56 v5: "theo" la chu Viet lot vao ban en (truoc v5 da vay)
+            _parts.append((f"theo '«{_st_key}»': " if is_vi else f"by '«{_st_key}»': ") + ", ".join(f"{k}: {v}" for k, v in sorted(_cnt.items(), key=lambda x: -x[1])))
         if "receipt_no" in cols:
             _n_gr = len({str(_r.get("receipt_no")) for _r in rows if isinstance(_r, dict)})
             _parts.append((f"{len(rows)} dòng = {len(rows)} file biên bản, thuộc {_n_gr} phiếu nhập khác nhau") if is_vi

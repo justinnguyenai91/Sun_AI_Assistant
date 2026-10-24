@@ -50,7 +50,8 @@ _PROMPT = "prompt/ghi chu gui cho LLM, khong phai cau hien cho nguoi dung"
 # (file, ham) -> (so cho, ly do). Them cho moi -> SAI; bot cho ma khong sua danh sach -> SAI (ngoai le het han).
 NGOAI_LE = {
     ("app/ai/synthesis.py", "_build_user_message"): (7, _PROMPT),
-    ("app/ai/synthesis.py", "_column_notes"): (20, _PROMPT),
+    # v5: +1 — dong dem chinh xac "theo '«cot»'" tach vi / en (truoc chu "theo" lot vao prompt en)
+    ("app/ai/synthesis.py", "_column_notes"): (21, _PROMPT),
     ("app/ai/synthesis.py", "_dong_nhan_ky"): (1, _PROMPT),
     ("app/ai/synthesis.py", "_khoi_ghi_chu_da_hien"): (1, _PROMPT),
     ("app/ai/synthesis.py", "_open_period_note"): (1, _PROMPT),

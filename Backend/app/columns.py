@@ -156,6 +156,8 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "planned_start": ("Bắt đầu KH", "Planned start", "계획 시작"),
     "planned_end": ("Kết thúc KH", "Planned end", "계획 종료"),
     "actual_start": ("Bắt đầu thực tế", "Actual start", "실제 시작"),
+    "po_model": ("Model", "Model", "모델"),
+    "po_model_name": ("Tên model", "Model name", "모델명"),
     "po_plan_qty": ("Kế hoạch", "Plan", "계획"),
     "po_actual_qty": ("Thực tế", "Actual", "실적"),
     "po_progress_percent": ("Tiến độ %", "Progress %", "진척률 %"),

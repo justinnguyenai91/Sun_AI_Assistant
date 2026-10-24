@@ -133,7 +133,7 @@ def _gantt_block(rows: List[dict]) -> Optional[Dict[str, Any]]:
         return None
     return {"type": "gantt", "id": "g1", "data_ref": "t1",
             "row_key": "lineCode", "row_label": "lineName",
-            "bar_label": "po_no", "bar_detail": ["model", "po_plan_qty", "po_actual_qty"],
+            "bar_label": "po_no", "bar_detail": ["po_model", "po_plan_qty", "po_actual_qty"],
             "start": "planned_start", "end": "planned_end",
             "actual_start": "actual_start",
             "progress": "po_progress_percent", "status": "status",

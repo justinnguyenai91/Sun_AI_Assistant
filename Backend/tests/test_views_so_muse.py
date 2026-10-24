@@ -143,7 +143,7 @@ rows = mk_sched([sched_row(prodStatus={"name": " completed "}, endTime="2099-01-
 check("sched completed strip -> Hoan thanh", rows[0]["status"] == "Ho\u00e0n th\u00e0nh", rows[0]["status"])
 for _mid in ("M-01", None, []):
     _rr = mk_sched([sched_row(modelId=_mid)])
-    check("sched modelId %r Model ''" % (_mid,), _rr[0]["model"] == "", _rr[0]["model"])
+    check("sched modelId %r Model ''" % (_mid,), _rr[0]["po_model"] == "", _rr[0]["po_model"])
 check("nhan PARTIALLY trong bang", vs._PO_STATUS_VI.get("PARTIALLY COMPLETED") == "Ho\u00e0n th\u00e0nh m\u1ed9t ph\u1ea7n")
 check("nhan EXPIRED trong bang", vs._PO_STATUS_VI.get("EXPIRED") == "H\u1ebft h\u1ea1n")
 check("mau PARTIALLY", vs.STATUS_MAP.get("Ho\u00e0n th\u00e0nh m\u1ed9t ph\u1ea7n") == "warning")

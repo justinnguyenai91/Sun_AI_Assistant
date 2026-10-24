@@ -1470,6 +1470,10 @@ UNIT = [
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
+    ("BÀI 56 v5 — khoá cột kỹ thuật + nhãn vi/en/ko (columns.NHAN), chi_so trả MÃ lý do: mọi view qua execute có nhãn "
+     "3 ngữ; bất biến nhan_dinh / cờ bảng sản lượng so với 3fa43aae; luật đặt tên khoá; danh_gia cot; mã lý do × "
+     "vi/en/ko; kiem_so; /analyze + CSV vi/en/ko",
+     ["tests/test_bai56_v5.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
