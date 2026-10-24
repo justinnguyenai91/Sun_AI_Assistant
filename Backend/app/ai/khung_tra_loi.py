@@ -2083,8 +2083,9 @@ def _ds_nhan_cot(cots: Iterable[Any], locale: Any) -> str:
 
 
 def dung_ly_do_gop(ly_do_ma: Any, locale: Any) -> str:
-    """Cau ly do khong gop tu ly_do_ma — CHAT: ma la / thieu tham so -> KeyError / TypeError (loi lap trinh, test bat)."""
-    pct = [False]
+    """Cau ly do khong gop tu ly_do_ma — CHAT: ma la / thieu tham so -> KeyError / TypeError (loi lap trinh, test bat).
+    Hau to "chi co cot %" (ma chi_co_pct) thuoc DANH SACH ly_do_ma chua no (cua ca cau, hoac cua mot thanh phan OEE)
+    -> di ngay sau phan cua danh sach do, khong gom thanh co chung cua ca cau (v5 tung gan nham sau OQ)."""
 
     def mot(m: Dict[str, Any]) -> str:
         ma = m["ma"]
@@ -2118,15 +2119,16 @@ def dung_ly_do_gop(ly_do_ma: Any, locale: Any) -> str:
         if not isinstance(lst, (list, tuple)):
             raise TypeError("ly_do_ma phai la list, gap %s" % type(lst).__name__)
         phan: List[str] = []
+        pct = False
         for m in lst:
             if m["ma"] == "chi_co_pct":
-                pct[0] = True
+                pct = True
                 continue
             phan.append(mot(m))
-        return "; ".join(phan)
+        s = "; ".join(phan)
+        return s + cau("pt_gop_hau", locale) if pct else s
 
-    s = ds(ly_do_ma)
-    return s + cau("pt_gop_hau", locale) if pct[0] else s
+    return ds(ly_do_ma)
 
 
 def ly_do_gop(ly_do_ma: Any, locale: Any) -> str:

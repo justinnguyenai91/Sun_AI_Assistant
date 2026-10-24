@@ -269,14 +269,26 @@ for lg in LG:
                 [{"ma": "thanh_phan", "ky_hieu": "OA", "ly_do_ma": [{"ma": "thieu_thanh_phan"}]}]):
         s = ktl.dung_ly_do_gop(lst, lg)
         check("L12 %s %s dung ngon ngu" % (lst[0]["ma"], lg), s and dung_ngon_ngu(s, lg), s)
-    check("L13 chi_co_pct -> hau to mot lan (%s)" % lg,
-          ktl.dung_ly_do_gop([{"ma": "thanh_phan", "ky_hieu": "OA", "ly_do_ma": [{"ma": "thieu_cot", "dong": 1,
-                                                                                   "cot": ["work_minutes"]},
-                                                                                  {"ma": "chi_co_pct"}]},
-                              {"ma": "thanh_phan", "ky_hieu": "OP", "ly_do_ma": [{"ma": "thieu_cot", "dong": 1,
-                                                                                   "cot": ["ideal_minutes"]},
-                                                                                  {"ma": "chi_co_pct"}]}], lg
-                             ).count(ktl.cau("pt_gop_hau", lg)) == 1)
+    # BAI 56 v5b: hau to thuoc danh sach ly_do_ma chua chi_co_pct -> ngay sau thanh phan sinh ra no (nhu 3fa43aae:
+    # moi thanh phan "thieu cot" + bang co cot % mang hau to rieng), khong gom mot lan o cuoi ca cau
+    _hau = ktl.cau("pt_gop_hau", lg)
+    _tc = {"OA": {"ma": "thieu_cot", "dong": 1, "cot": ["work_minutes"]},
+           "OP": {"ma": "thieu_cot", "dong": 1, "cot": ["ideal_minutes"]},
+           "OQ": {"ma": "khong_doc_so", "dong": 1, "cot": "actual_qty", "gia_tri": "zz"}}
+    for co_pct in (("OA", "OP"), ("OP",), ("OA",), ()):
+        s = ktl.dung_ly_do_gop([{"ma": "thanh_phan", "ky_hieu": k,
+                                 "ly_do_ma": [_tc[k]] + ([{"ma": "chi_co_pct"}] if k in co_pct else [])}
+                                for k in ("OA", "OP", "OQ")], lg)
+        phan = re.split(r"; (?=O[APQ]: )", s)
+        check("L13 chi_co_pct %s (%s): hau to ngay sau dung thanh phan do, moi thanh phan mot lan" % (co_pct, lg),
+              len(phan) == 3 and all(p.endswith(_hau) == (k in co_pct) and p.count(_hau) == (k in co_pct)
+                                     for k, p in zip(("OA", "OP", "OQ"), phan)), s)
+    # duong that: chi_so.gop bang OEE co cot % (OA/OQ o hong, OP thieu ideal) -> hau to chi sau OP
+    _g = chi_so.gop([{"lineCode": "A", "oee_pct": 90.0, "work_minutes": 100, "loss_minutes": "abc",
+                      "actual_qty": "zz"}], "oee")
+    phan = re.split(r"; (?=O[APQ]: )", ktl.ly_do_gop(_g["ly_do_ma"], lg))
+    check("L13b chi_so.gop OEE tron loi (%s): hau to chi o OP" % lg,
+          [p.startswith("OP:") for p in phan if _hau in p] == [True] and phan[1].endswith(_hau), phan)
     for phan in ktl.PHAN_GOP:
         s = ktl.dung_ly_do_gop([{"ma": "tong_khong_huu_han", "phan": phan}], lg)
         check("L14 phan %s %s: cau dung ngon ngu, khong in ma tho" % (phan, lg),
