@@ -24,13 +24,11 @@ VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', '_fetch'): (2, 'LOG'),
     ('app/adapters/dw_reader.py', '_ket_noi'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', '_run'): (1, 'LOG'),
-    ('app/adapters/dw_reader.py', 'defect_range'): (2, 'LOG'),
     ('app/adapters/dw_reader.py', 'hoi_sau'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'loss_range'): (7, 'LOG'),
     ('app/adapters/dw_reader.py', 'po_range'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'product_defect_span'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'run'): (4, 'LOG'),
-    ('app/adapters/dw_reader.py', 'stock_month'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'truy_vet'): (1, 'LOG'),
     # v5: thong diep Exception (ThieuNhaMay, MesChuaCoApi) chi vao log — app.py bat roi tra cau CAU_THEO_MA / hoi lai
     ('app/adapters/errors.py', '__init__'): (2, 'LOG'),
