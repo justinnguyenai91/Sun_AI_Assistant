@@ -528,6 +528,38 @@ try:
 except CK:
     check("T goi khong khai -> ChuaKhai", True)
 
+# ======================================================================= P. tham so token KHONG thang khai bao (de M10 do)
+def _kha(ctx, fn):
+    with auth_plan.nguoi_hoi(ctx):
+        return fn()
+
+
+def _ket(fn):
+    try:
+        return fn(), None
+    except Exception as e:  # noqa: BLE001
+        return None, e
+
+
+r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: auth_plan.authorization(SVC, B)))
+check("P khai A, authorization(svc, token=B) -> TronNguoiHoi (tham so khac khai bao)", isinstance(e_, TRON), (r_, e_))
+r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: auth_plan.authorization(SVC, "Bearer " + A)))
+check("P khai A, authorization(svc, token=A) -> Bearer A", r_ == BA and e_ is None, (r_, e_))
+r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: auth_plan.authorization(SVC, None)))
+check("P khai A, authorization(svc, token=None) -> Bearer A (khong lui ve dich vu)", r_ == BA and e_ is None, (r_, e_))
+r_, e_ = _ket(lambda: _kha({"mesToken": "a b"}, lambda: auth_plan.authorization(SVC, A)))
+check("P khai hong, authorization(svc, token=A) -> TokenHong (khong dung A)", isinstance(e_, HONG), (r_, e_))
+r_, e_ = _ket(lambda: _kha({}, lambda: auth_plan.authorization(SVC, B)))
+check("P khai khong token (che do dich vu), token=B -> TronNguoiHoi", isinstance(e_, TRON), (r_, e_))
+for ten_, svc_ in (("oee", oee_service.get_oee_service()), ("wh", wh_service.get_wh_service()),
+                   ("supply", supply_service.get_supply_service())):
+    r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: svc_._headers("/p", B)))
+    check("P %s._headers(path, token=B) duoi khai A -> TronNguoiHoi" % ten_, isinstance(e_, TRON), (r_, e_))
+    r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: svc_._headers("/p")["Authorization"]))
+    check("P %s._headers(path) duoi khai A -> Bearer A" % ten_, r_ == BA and e_ is None, (r_, e_))
+    r_, e_ = _ket(lambda: _kha({}, lambda: svc_._headers("/p")["Authorization"]))
+    check("P %s._headers(path) duoi khai khong token -> token dich vu" % ten_, r_ == BS and e_ is None, (r_, e_))
+
 # ======================================================================= M. dot bien san pham (chay SAU commit; BAI54V5BT_DOT=1)
 APP = "app/app.py"
 OEE_H = '            "Authorization": auth_plan.authorization(self._token, token),  # BAI 54 v4: MOT ham dung header\n'
