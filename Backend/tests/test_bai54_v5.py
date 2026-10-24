@@ -626,7 +626,11 @@ def r6(nguon):
                     ngoai[id(n)] = fn.name
         for n in ast.walk(t):
             h = ngoai.get(id(n))
-            if isinstance(n, (ast.Name, ast.Attribute)) and _ten(n) == "TokenHong" \
+            # import ... as _X / getattr(m, "TokenHong") cung la dung ten: khong cho doi ten de lach (a)
+            ten_n = _ten(n) if isinstance(n, (ast.Name, ast.Attribute)) else (
+                n.name.rsplit(".", 1)[-1] if isinstance(n, ast.alias) else (
+                    n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else None))
+            if ten_n == "TokenHong" \
                     and (rel, None) not in CHO_TEN_TOKENHONG and (rel, h) not in CHO_TEN_TOKENHONG:
                 sai.append("%s:%d %s ten TokenHong" % (rel, n.lineno, h))
             if isinstance(n, ast.ExceptHandler) and n.type is not None and _loai(n) & ({"LOI_KHAI_BAO"} | LOP_KHAI) \
@@ -722,6 +726,11 @@ XAU = {
         "        if la_loi_token(e):\n            raise\n        return None\n")),
     "R6 tu map TokenHong ngoai ham chung": (r6x, (
         "def f(e):\n    if isinstance(e, TokenHong):\n        return {'error': 'no_permission'}\n")),
+    "R6 doi ten TokenHong khi import de lach": (r6x, (
+        "def f(e):\n    from app.adapters.mes_token import TokenHong as _TH\n    if isinstance(e, _TH):\n"
+        "        return {'error': 'internal_error'}\n")),
+    "R6 lay TokenHong bang getattr chuoi": (r6x, (
+        "def f(e, m):\n    if isinstance(e, getattr(m, 'TokenHong')):\n        return {'error': 'x'}\n")),
     "R6 bat LOI_KHAI_BAO roi tra loi": (r6x, (
         "def f():\n    try:\n        g()\n    except auth_plan.LOI_KHAI_BAO:\n        return {'error': 'x'}\n")),
     "R6 goi ham chung ngoai handler ngoai cung": (r6x, (
