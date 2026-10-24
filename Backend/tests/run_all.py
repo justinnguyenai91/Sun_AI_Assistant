@@ -1465,6 +1465,11 @@ UNIT = [
     # phai co vai tro (cay dut giua chung khong con lo qua cot_nha_may_cha); dot bien safe_load / .lower() / id cha theo ten; e2e
     ("MHM-P2a-v3 — cột cây KG từ A trên cấu trúc P1 cuối; cạnh A không vai trò báo lỗi; đột biến safe_load/.lower()/id cha theo tên; đầu-cuối /analyze",
      ["tests/test_mhm_p2a_v3.py"], ""),
+    # MHM-P2a-v3 tester (24/10): A la nguon cot (doi cot 4 canh + PK 3 loai -> KG_TREE / NODE_SOURCE / CATALOG / SQL theo A);
+    # A lech -> loi dung canh; B khai lai cot 6 cho -> loi; luat canh A khong vai tro (bo tung canh B); gom khong cot viet tay;
+    # dau-cuoi /analyze (p2a_chat) + SQL canh cay theo A; 8 dot bien ma
+    ("MHM-P2a-v3 tester — A là nguồn cột (đổi cột/PK → KG_TREE, SQL cây theo A); A lệch báo đúng cạnh; B khai lại cột báo lỗi; cạnh A không vai trò; đột biến",
+     ["tests/test_mhm_p2a_v3_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
@@ -1485,7 +1490,9 @@ TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # MHM-P2a v2 tester: 9 ban sao Backend chay lai bo con (~3 s) + e2e chat 2 lan (~50 s rieng)
               "tests/test_mhm_p2a_v2_tester.py": 10 * 60,
               # MHM-P2a-v3: 5 ban sao Backend chay lai muc 1 + 2 tien trinh e2e /analyze
-              "tests/test_mhm_p2a_v3.py": 10 * 60}
+              "tests/test_mhm_p2a_v3.py": 10 * 60,
+              # MHM-P2a-v3 tester: 8 ban sao Backend chay lai bo con + 3 tien trinh e2e
+              "tests/test_mhm_p2a_v3_tester.py": 10 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.
