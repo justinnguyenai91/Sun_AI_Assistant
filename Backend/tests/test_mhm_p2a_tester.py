@@ -417,9 +417,11 @@ if bc is None:
 b0, l0 = nap_loi()
 check("N nap_b A + B trong repo: khong loi", b0 is not None, l0)
 if b0 is not None:
-    check("N sinh_kg_tree(A+B) == KG_TREE viet tay cu (tung o)", mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE) == KG_TREE_CU,
-          mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE))
-check("N build_core.KG_TREE == KG_TREE viet tay cu", bc.KG_TREE == KG_TREE_CU)
+    # MHM-P2b1: KG_TREE = cay to chuc (8 hang dau, == ban cu tung o) + cay moi theo B kg.rel (kiem o test_mhm_p2b1)
+    check("N sinh_kg_tree(A+B): phan cay to chuc == KG_TREE viet tay cu (tung o), toan bo == build_core",
+          mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE)[:len(KG_TREE_CU)] == KG_TREE_CU
+          and mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE) == bc.KG_TREE, mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE))
+check("N build_core.KG_TREE: phan cay to chuc == KG_TREE viet tay cu", bc.KG_TREE[:len(KG_TREE_CU)] == KG_TREE_CU)
 # MHM-P2a-v3 (dang B cua P1 cuoi: kg.to_chuc.goc, canh suy tu 'chua'): to_chuc CHI co goc, canh cay khong mang cot
 check("N B (repo) khong khai cot_nha_may_cha", set(B_GOC["kg"]["to_chuc"]) == {"goc"}
       and all(set(e) == {"cha", "con"} for e in mhm.canh_to_chuc(B_GOC)), B_GOC["kg"]["to_chuc"])
@@ -559,7 +561,8 @@ if DDL is not None:
           (rg[:3], rc_))
     b, l = nap_loi(duong_a=jf)
     check("J A sinh lai -> nap_b + KG_TREE == ban cu",
-          b is not None and mhm.sinh_kg_tree(b, bc.KG_NODE_SOURCE) == KG_TREE_CU, l)
+          b is not None and mhm.sinh_kg_tree(b, bc.KG_NODE_SOURCE)[:len(KG_TREE_CU)] == KG_TREE_CU
+          and mhm.sinh_kg_tree(b, bc.KG_NODE_SOURCE) == bc.KG_TREE, l)   # MHM-P2b1: + cay moi
     for nm in NM:
         open(os.path.join(fix, nm + ".sql"), "w", encoding="utf-8").write(DDL[nm].replace(
             "CREATE TABLE public.t_md_process (\n", "CREATE TABLE public.t_md_process (\n    cot_moi_p2a text,\n", 1))

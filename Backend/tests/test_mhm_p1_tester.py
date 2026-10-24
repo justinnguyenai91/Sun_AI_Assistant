@@ -73,28 +73,42 @@ try:
         f.write(r.stdout)
     cu = nap_module(cu_py, "build_core_cu")
     check("ban cu KHAC ban moi (moi la ban khac)", cu is not bc and not hasattr(cu, "MO_HINH_MIEN"))
-    check("KG_TREE moi == cu (repr)", repr(bc.KG_TREE) == repr(cu.KG_TREE), repr(bc.KG_TREE)[:200])
-    check("KG_TREE moi la tuple 8 hang", isinstance(bc.KG_TREE, tuple) and len(bc.KG_TREE) == 8
+    # MHM-P2b1: KG them cay moi theo B (kg.rel: Kho, Ca; Thiet bi / phan_loai) — phan CU phai giu nguyen tung o / tung byte,
+    # phan THEM chi dung cac hang sinh tu cay moi (doi chieu oracle FK cua DDL backup o test_mhm_p2b1).
+    n_tc = len(cu.KG_TREE)
+    moi_cay = bc.KG_TREE[n_tc:]
+    loai_moi = tuple(dict.fromkeys(y for x in moi_cay for y in (x[5], x[0]) if y not in cu.KG_NODE_TYPES))
+    check("KG_TREE moi: phan cu == cu (repr)", repr(bc.KG_TREE[:n_tc]) == repr(cu.KG_TREE), repr(bc.KG_TREE)[:200])
+    check("KG_TREE moi la tuple hang 8 o, cu 8 hang", isinstance(bc.KG_TREE, tuple) and n_tc == 8 and len(moi_cay) >= 1
           and all(isinstance(x, tuple) and len(x) == 8 and all(isinstance(y, str) for y in x) for x in bc.KG_TREE))
-    check("KG_RELS moi == cu", repr(bc.KG_RELS) == repr(cu.KG_RELS))
-    check("KG_NODE_SOURCE moi == cu", repr(bc.KG_NODE_SOURCE) == repr(cu.KG_NODE_SOURCE))
-    check("KG_NODE_TYPES moi == cu", bc.KG_NODE_TYPES == cu.KG_NODE_TYPES)
+    rels_mong = cu.KG_RELS[:n_tc] + tuple((x[5], bc.KG_TREE_RELS[(x[5], x[0])], x[0]) for x in moi_cay) + cu.KG_RELS[n_tc:]
+    check("KG_RELS moi == cu + rel cay moi chen sau cay to chuc", repr(bc.KG_RELS) == repr(rels_mong))
+    check("KG_NODE_SOURCE moi == cu + nut sinh cay moi", repr(bc.KG_NODE_SOURCE) == repr(cu.KG_NODE_SOURCE + bc.KG_NODE_SINH)
+          and tuple(x[0] for x in bc.KG_NODE_SINH) == loai_moi, [x[0] for x in bc.KG_NODE_SINH])
+    check("KG_NODE_TYPES moi == cu + loai cay moi", bc.KG_NODE_TYPES == cu.KG_NODE_TYPES + loai_moi)
     ten_kg = sorted(n for n in dir(cu) if n.startswith("KG_"))
     check("co hang KG_* cu", len(ten_kg) >= 5, ten_kg)
     for n in ten_kg:
+        if n in ("KG_TREE", "KG_RELS", "KG_NODE_SOURCE", "KG_NODE_TYPES"):
+            continue   # da so o tren (cu + phan them)
         check("hang %s moi == cu" % n, repr(getattr(bc, n, "<thieu>")) == repr(getattr(cu, n)))
+    _tree = bc.KG_TREE
     for fac, rels, asof in (("FAC01", None, "2026-10-01"), ("DJVN1", None, "2026-10-01"), ("FAC01", [bc.KG_TREE_REL], None),
                             ("DJVN1", [bc.KG_TREE_REL], None), ("DJVN1", [bc.KG_TREE_REL, "la"], None)):
         try:
             s_cu = cu._kg_edge_src_sql(fac, rels, asof)
         except Exception as e:  # noqa: BLE001
             s_cu = "LOI " + type(e).__name__ + str(e)
-        try:
+        try:   # MHM-P2b1: bo cay moi ra -> phai giong cu tung byte; ban day du phai DAI hon (co canh cay moi)
+            bc.KG_TREE = _tree[:n_tc]
             s_moi = bc._kg_edge_src_sql(fac, rels, asof)
         except Exception as e:  # noqa: BLE001
             s_moi = "LOI " + type(e).__name__ + str(e)
-        check("_kg_edge_src_sql(%s,%s,%s) == cu tung byte (%d ky tu)" % (fac, rels, asof, len(s_cu)),
-              s_moi == s_cu and s_moi.encode("utf-8") == s_cu.encode("utf-8"))
+        finally:
+            bc.KG_TREE = _tree
+        s_du = bc._kg_edge_src_sql(fac, rels, asof)
+        check("_kg_edge_src_sql(%s,%s,%s) bo cay moi == cu tung byte (%d ky tu), day du dai hon" % (fac, rels, asof, len(s_cu)),
+              s_moi == s_cu and s_moi.encode("utf-8") == s_cu.encode("utf-8") and len(s_du) > len(s_cu))
     check("SQL canh cay khong rong (chong so sanh rong == rong)", len(bc._kg_edge_src_sql("FAC01", [bc.KG_TREE_REL])) > 500)
 
     # ---- 2. B doi chieu tai lieu (bang chep tay DOC LAP) ------------------------------------------------------
@@ -204,7 +218,8 @@ try:
             if [cot] != nm["loai_cap"]["t_md_" + x]["khoa"] or [b_nap["_nha_may"][x]] != nm["loai_cap"]["t_md_" + x]["khoa_nha_may"]:
                 lech_a.append(x)
     check("cot fk / cot nha may cha / id / nha may cua cay KG == A doc thang (moi nha may)",
-          not lech_a and len(b_nap["_cot_fk"]) == len(cu.KG_TREE) and len(b_nap["_id"]) == len(cu.KG_TREE) + 1, lech_a)
+          not lech_a and len(b_nap["_cot_fk"]) == len(bc.KG_TREE) and len(b_nap["_id"]) == len({y for x in bc.KG_TREE for y in (x[0], x[5])}),
+          lech_a)   # MHM-P2b1: moi canh / nut cay KG (cu + cay moi)
     # khoa cap 1 cua B ngoai tai lieu = thong tin (kg la phan P1 hop le; gop_len_cha la 2.3)
     ngoai = sorted(set(b_that) - {"vai_tro_canh", "ten_loai", "chi_so", "luat", "hq", "gop_len_cha", "kg"})
     check("B khong co muc cap 1 la ngoai {vai_tro_canh, ten_loai, chi_so, luat, hq, gop_len_cha, kg}", not ngoai, ngoai)
@@ -260,7 +275,8 @@ try:
         try:
             bb = mod.nap_b(jb, ja)
             t = mod.sinh_kg_tree(bb, bc.KG_NODE_SOURCE)
-            if repr(t) != repr(cu.KG_TREE):
+            # MHM-P2b1: phan cay to chuc == cu, toan bo == KG_TREE cua build_core (cay moi kiem o test_mhm_p2b1)
+            if repr(t[:len(cu.KG_TREE)]) != repr(cu.KG_TREE) or repr(t) != repr(bc.KG_TREE):
                 sai.append("goc: KG_TREE sinh != cu")
             # vong 3: nha may HQ phai di theo lr.LIVE (1 nguon), khong chep trong loader/B
             gia = dict(lr.LIVE, ZZ="FAC77")
@@ -290,7 +306,8 @@ try:
 
         def a_bo_djvn(d):
             d["nha_may"]["DJVN"]["loai_cap"].pop("t_md_zone")
-        mong_loi("A chi DJVN mat loai zone", sua_a=a_bo_djvn, tu_khoa="DJVN")
+        # MHM-P2b1: zone nay la nut KG -> pha 3 cung bao (co "DJVN"); neo thong bao PHA 1 (loai co trong A) de dot bien M2 khong song
+        mong_loi("A chi DJVN mat loai zone", sua_a=a_bo_djvn, tu_khoa="loai 'zone' khong co trong A (DJVN)")
         mong_loi("B canh khong co trong A (line->plant)",
                  lambda d: d["vai_tro_canh"]["chua"].append({"cha": "line", "con": "plant"}), tu_khoa="line -> plant")
         mong_loi("B canh chua (goc cay to chuc) khong co trong A (plant->line)",

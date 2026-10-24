@@ -289,9 +289,11 @@ def lc(a, nm, loai):
 b0, l0 = thu(mhm.nap_b)
 check("N nap_b A + B repo: khong loi", b0 is not None, l0)
 check("N nap_b: id moi nut cay suy tu PK trong A == id viet tay cu",
-      b0 is not None and b0.get("_id") == ID_CU, (b0 or {}).get("_id"))
+      b0 is not None and {k: v for k, v in b0["_id"].items() if k in ID_CU} == ID_CU   # MHM-P2b1: + nut cay moi
+      and set(b0["_id"]) == {y for e in mhm.canh_kg(b0) for y in (e["cha"], e["con"])}, (b0 or {}).get("_id"))
 check("N nap_b: cot nha may (PK) moi nut cay tu A == i_factory_code",
-      b0 is not None and b0.get("_nha_may") == {k: "i_factory_code" for k in CAY}, (b0 or {}).get("_nha_may"))
+      b0 is not None and {k: v for k, v in b0["_nha_may"].items() if k in CAY} == {k: "i_factory_code" for k in CAY}
+      and set(b0["_nha_may"]) == set(b0["_id"]), (b0 or {}).get("_nha_may"))   # MHM-P2b1: cay moi kiem o test_mhm_p2b1
 
 
 def bo_cot(loai, cot, ca_khoa=False):
@@ -380,10 +382,14 @@ else:
     check("N _kg_edge_src_sql doc cot nha may cha tu A (bc.KG_TREE_NHA_MAY)", False, "chua co")
 
 # ============================================================================================ S. nguon nut / catalog
-check("S build_core.KG_NODE_SOURCE == ban viet tay cu (tung o)", bc.KG_NODE_SOURCE == KG_NODE_SOURCE_CU,
-      bc.KG_NODE_SOURCE)
-check("S build_core.CATALOG_UNIQUE == ban viet tay cu (tung o)", bc.CATALOG_UNIQUE == CATALOG_UNIQUE_CU,
-      bc.CATALOG_UNIQUE)
+# MHM-P2b1: phan cu giu nguyen tung o; phan them = nut SINH cua cay moi (KG_NODE_SINH) / 5 bang cay moi o CATALOG_KHAI
+check("S build_core.KG_NODE_SOURCE: phan cu == ban viet tay cu (tung o), phan them == KG_NODE_SINH",
+      bc.KG_NODE_SOURCE[:len(KG_NODE_SOURCE_CU)] == KG_NODE_SOURCE_CU
+      and bc.KG_NODE_SOURCE[len(KG_NODE_SOURCE_CU):] == bc.KG_NODE_SINH, bc.KG_NODE_SOURCE)
+check("S build_core.CATALOG_UNIQUE: phan cu == ban viet tay cu (tung o), them dung 5 bang cay moi",
+      bc.CATALOG_UNIQUE[:len(CATALOG_UNIQUE_CU)] == CATALOG_UNIQUE_CU
+      and [x[0] for x in bc.CATALOG_UNIQUE[len(CATALOG_UNIQUE_CU):]] == [
+          "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info", "t_md_detail_time"], bc.CATALOG_UNIQUE)
 KH = getattr(bc, "KG_NODE_KHAI", None)
 check("S KG_NODE_KHAI: moi bang public.t_md_* KHONG khai tay cot id (None = lay tu A)",
       KH is not None and all((x[2] is None) == x[1].startswith("public.t_md_") for x in KH), KH)

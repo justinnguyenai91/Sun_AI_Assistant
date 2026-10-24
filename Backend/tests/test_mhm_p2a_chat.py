@@ -213,9 +213,22 @@ try:
     check("1 SQL kho cua cau chat (%d cau) == ad542f73 (%s)" % (len(cau), d_chat), d_chat == DAU_CHAT_GOC)
 
     # ---- 2. SQL dung canh cay KG ---------------------------------------------------------------------------------
-    d_cay = {f: dau(bc._kg_edge_src_sql(f, [bc.KG_TREE_REL])) for f in ("FAC01", "DJVN1")}
+    # MHM-P2b1: rel 'chua' nay gom ca cay Kho / Ca (B kg.rel) -> dau van tay ad542f73 do tren PHAN cay to chuc (8 hang dau
+    # KG_TREE, khong doi tung byte); SQL day du = dung phan do o DAU + canh cay moi phia sau (cay moi kiem o test_mhm_p2b1).
+    _tree = bc.KG_TREE
+    try:
+        bc.KG_TREE = _tree[:8]
+        s_tc = {f: bc._kg_edge_src_sql(f, [bc.KG_TREE_REL]) for f in ("FAC01", "DJVN1")}
+    finally:
+        bc.KG_TREE = _tree
+    d_cay = {f: dau(s_tc[f]) for f in s_tc}
     for f in ("FAC01", "DJVN1"):
-        check("2 SQL canh cay KG %s == ad542f73 (%s)" % (f, d_cay[f]), d_cay[f] == DAU_CAY_GOC[f])
+        check("2 SQL canh cay KG %s, phan cay to chuc == ad542f73 (%s)" % (f, d_cay[f]), d_cay[f] == DAU_CAY_GOC[f])
+        s_du = bc._kg_edge_src_sql(f, [bc.KG_TREE_REL])
+        check("2 SQL canh cay KG %s day du = phan to chuc o dau + canh cay moi" % f,
+              s_du.startswith(s_tc[f]) and len(s_du) > len(s_tc[f]) and _tree[:8] == tuple(
+                  x for x in _tree if bc.KG_TREE_RELS[(x[5], x[0])] == "chua" and x[0] in {
+                      "plant", "team", "group", "part", "line", "process", "work_station", "equipment"}))
     if os.environ.get("IN_DAU") == "1":
         print("DAU_CHAT", d_chat)
         print("DAU_CAY", json.dumps(d_cay))

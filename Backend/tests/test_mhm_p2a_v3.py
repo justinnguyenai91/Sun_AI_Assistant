@@ -104,9 +104,11 @@ def phai_loi(ten, mong, a=None, b_text=None):
 # ================================================================================================ 1. loi
 b0, l0 = nap()
 check("1 nap_b A + B repo khong loi", b0 is not None, l0)
-check("1 KG_TREE (build_core) == ban viet tay cu", bc.KG_TREE == KG_TREE_CU, bc.KG_TREE)
+# MHM-P2b1: KG_TREE = cay to chuc (8 hang dau, == ban cu tung o) + cay moi theo B kg.rel (kiem o test_mhm_p2b1)
+check("1 KG_TREE (build_core): phan cay to chuc == ban viet tay cu", bc.KG_TREE[:len(KG_TREE_CU)] == KG_TREE_CU, bc.KG_TREE)
 if b0 is not None:
-    check("1 KG_TREE sinh tu ban sao == ban viet tay cu", mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE) == KG_TREE_CU)
+    check("1 KG_TREE sinh tu ban sao == build_core, phan cay to chuc == ban viet tay cu",
+          mhm.sinh_kg_tree(b0, bc.KG_NODE_SOURCE) == bc.KG_TREE and bc.KG_TREE[:len(KG_TREE_CU)] == KG_TREE_CU)
 ns = {x[1]: x[2] for x in bc.KG_NODE_SOURCE}
 for bang, cot in ns.items():
     t = bang.split(".", 1)[-1]
@@ -239,9 +241,10 @@ if not CON:
         check("2 e2e KG_TREE cung tien trinh: id nut line + id cha cua process = PK moi trong A",
               t.get("line", [None] * 8)[2] == "lid_moi" and t.get("process", [None] * 8)[7] == "lid_moi", r["tree"])
         # Duong to chuc lien mach factory -> ... -> may (thiet bi): moi canh cha la con cua canh truoc
-        duong = [x[0] for x in r["tree"]]
+        # MHM-P2b1: 8 hang dau = cay to chuc; sau do la cay moi (Kho / Ca ...) -> xet duong tren phan to chuc
+        duong = [x[0] for x in r["tree"][:8]]
         check("2 e2e KG_TREE: duong lien mach toi equipment (thiet bi)", duong[-1] == "equipment"
-              and all(r["tree"][i][5] == r["tree"][i - 1][0] for i in range(1, len(r["tree"]))), duong)
+              and all(r["tree"][i][5] == r["tree"][i - 1][0] for i in range(1, 8)), duong)
         chua = {(x["cha"], x["con"]) for x in r["chua"]}
         check("2 e2e B cay 'chua': Ca (work_form->shift_info), thiet bi (work_station->equipment_id), kho (stock->zone)",
               {("work_form", "shift_info"), ("work_station", "equipment_id"), ("stock", "zone")} <= chua, sorted(chua))

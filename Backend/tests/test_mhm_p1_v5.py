@@ -317,7 +317,7 @@ if r:
     for x in r["kq"]:
         check("e2e [B anchor/merge] %r: HTTP 200 + data_freshness" % x["q"][:25], x["http"] == 200 and x["intent"] == "data_freshness",
               (x["http"], x["intent"]))
-    check("e2e [B anchor/merge] KG_TREE 8 canh", r["tree"] == 8, r["tree"])
+    check("e2e [B anchor/merge] KG_TREE = moi canh cay KG cua B (to chuc 8 + cay moi MHM-P2b1)", r["tree"] == len(mhm.canh_kg(mhm.nap_b())) > 8, r["tree"])
     check("e2e [B anchor/merge] ghi de cuc bo thang merge", r["ten_plant"] == B0["ten_loai"]["plant"], r["ten_plant"])
 for k in ("cu_phap", "tab"):
     r, e = kq[k]

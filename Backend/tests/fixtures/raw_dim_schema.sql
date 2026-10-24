@@ -722,6 +722,101 @@ CREATE TABLE public.t_md_shift_info (
 
 
 --
+-- Name: t_md_detail_time; Type: TABLE; Schema: public; Owner: -
+-- MHM-P2b1: chep tu pg_restore -s backup TMS 2026-10-23_2200 (DJVN giong het)
+--
+
+CREATE TABLE public.t_md_detail_time (
+    i_detail_time_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    end_time time without time zone,
+    start_time time without time zone,
+    i_shift_info_id bigint,
+    shift_info_factory_code character varying(255),
+    i_code character varying(255)
+);
+
+
+--
+-- Name: t_md_stock; Type: TABLE; Schema: public; Owner: -
+-- MHM-P2b1: chep tu pg_restore -s backup TMS 2026-10-23_2200 (DJVN giong het)
+--
+
+CREATE TABLE public.t_md_stock (
+    i_stock_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    i_aging_day integer,
+    i_over_aging_day integer,
+    i_person_in_charge character varying(255),
+    i_remark character varying(255),
+    i_stock_type character varying(255),
+    i_warehouse_type character varying(255),
+    layout oid
+);
+
+
+--
+-- Name: t_md_work_form; Type: TABLE; Schema: public; Owner: -
+-- MHM-P2b1: chep tu pg_restore -s backup TMS 2026-10-23_2200 (DJVN giong het)
+--
+
+CREATE TABLE public.t_md_work_form (
+    i_work_form_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    work_form_name character varying(255),
+    work_form_no character varying(255)
+);
+
+
+--
+-- Name: t_md_zone; Type: TABLE; Schema: public; Owner: -
+-- MHM-P2b1: chep tu pg_restore -s backup TMS 2026-10-23_2200 (DJVN giong het)
+--
+
+CREATE TABLE public.t_md_zone (
+    i_zone_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255) NOT NULL,
+    i_description character varying(255),
+    i_name character varying(255) NOT NULL,
+    i_rank integer,
+    i_capa_litmit integer,
+    i_person_in_charge character varying(255),
+    i_remark character varying(255),
+    i_stock_id bigint,
+    stock_i_factory_code character varying(255)
+);
+
+
+--
 -- Name: t_process_defect; Type: TABLE; Schema: public; Owner: -
 --
 

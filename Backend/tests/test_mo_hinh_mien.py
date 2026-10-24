@@ -61,11 +61,19 @@ def so_voi_cu(tree):
     """-> (nut cu thieu, canh cu thieu, thua) cua mot KG_TREE so voi ban cu."""
     canh = lambda t: {(x[5], x[0]) for x in t}  # noqa: E731
     nut = lambda t: {x[0] for x in t} | {x[5] for x in t}  # noqa: E731
+    tree = tree[:len(KG_TREE_CU)]   # MHM-P2b1: cay to chuc dung dau KG_TREE; cay moi (Kho / Thiet bi / Ca) o test_mhm_p2b1
     return (nut(KG_TREE_CU) - nut(tree), canh(KG_TREE_CU) - canh(tree), set(tree) ^ set(KG_TREE_CU))
 
 
 # ---- 1. KG moi == KG cu ----------------------------------------------------------------------------------------
-check("KG_TREE sinh == ban viet tay cu (thu tu, tung o)", bc.KG_TREE == KG_TREE_CU, str(bc.KG_TREE))
+# MHM-P2b1: KG_TREE = cay to chuc (== ban cu, dung dau, thu tu giu nguyen) + cay moi theo B (kg.rel); cay moi kiem doi
+# chieu oracle FK cua DDL backup o test_mhm_p2b1. O day: phan to chuc khong doi tung o, phan sau khong chen loai to chuc.
+check("KG_TREE sinh: phan cay to chuc == ban viet tay cu (thu tu, tung o)", bc.KG_TREE[:len(KG_TREE_CU)] == KG_TREE_CU,
+      str(bc.KG_TREE))
+_loai_tc = {x[0] for x in KG_TREE_CU} | {x[5] for x in KG_TREE_CU}
+check("KG_TREE: phan sau cay to chuc khong co canh 'chua' moi vao loai to chuc",
+      not {x[0] for x in bc.KG_TREE[len(KG_TREE_CU):] if bc.KG_TREE_RELS[(x[5], x[0])] == "chua"} & _loai_tc,
+      bc.KG_TREE[len(KG_TREE_CU):])
 nut_t, canh_t, khac = so_voi_cu(bc.KG_TREE)
 check("khong thieu nut / canh cu", not nut_t and not canh_t and not khac, (nut_t, canh_t, khac))
 check("KG_RELS phan 'chua' giong ban cu",
@@ -77,7 +85,8 @@ try:
     sql_cu = bc._kg_edge_src_sql("DJVN1", [bc.KG_TREE_REL])
 finally:
     bc.KG_TREE = _goc
-check("SQL canh cay (_kg_edge_src_sql) giong het ban cu", sql_moi == sql_cu)
+# MHM-P2b1: SQL cay to chuc giong het ban cu va dung DAU; phan sau la canh cay moi
+check("SQL canh cay (_kg_edge_src_sql): ban cu la doan dau giong het", sql_moi.startswith(sql_cu) and len(sql_moi) > len(sql_cu))
 
 # ---- 2. phan THEM ----------------------------------------------------------------------------------------------
 check("cap plant nam giua factory va team", ("factory", "plant") in {(x[5], x[0]) for x in bc.KG_TREE}
@@ -144,7 +153,8 @@ try:
     # goc: ban sao khong sua phai nap duoc va ra dung KG_TREE cu
     jb, ja = ban_sao("goc")
     bb = mhm.nap_b(jb, ja)
-    check("ban sao khong sua nap duoc, KG_TREE == cu", mhm.sinh_kg_tree(bb, bc.KG_NODE_SOURCE) == KG_TREE_CU)
+    check("ban sao khong sua nap duoc, KG_TREE == bc.KG_TREE, phan to chuc == cu",
+          mhm.sinh_kg_tree(bb, bc.KG_NODE_SOURCE) == bc.KG_TREE and bc.KG_TREE[:len(KG_TREE_CU)] == KG_TREE_CU)
 
     def do_loi(ten, sua_b=None, sua_a=None, mong=None):
         jb, ja = ban_sao(ten, sua_b, sua_a)
@@ -189,7 +199,7 @@ try:
             cot[cot.index("pr_i_factory_code")] = "process_i_factory_code"
     jb, ja = ban_sao("doi cot", sua_a=a_doi_cot)
     t = mhm.sinh_kg_tree(mhm.nap_b(jb, ja), bc.KG_NODE_SOURCE)
-    check("dot bien doi ten cot nha may cua cha trong A: KG_TREE khac cu", t != KG_TREE_CU and any(so_voi_cu(t)))
+    check("dot bien doi ten cot nha may cua cha trong A: KG_TREE khac cu", t != bc.KG_TREE and any(so_voi_cu(t)))
     check("dot bien doi ten cot nha may cua cha trong A: KG_TREE mang ten moi",
           any(x[4] == "process_i_factory_code" for x in t))
 
@@ -482,7 +492,7 @@ try:
     # 7.3 cay to chuc SUY RA tu canh chua: B chi khai goc (cot tu A, MHM-P2a); thu tu KG_TREE khong phu thuoc thu tu khai
     check("B that: kg.to_chuc co goc factory", b_that["kg"].get("to_chuc", {}).get("goc") == "factory" and "cay_to_chuc" not in b_that["kg"])
     phai_loi("kg.cay_to_chuc (khai tay lap canh chua) bi cam", lambda d: d["kg"].update(cay_to_chuc=[]), mong="cay_to_chuc")
-    t_cu = KG_TREE_CU
+    t_cu = bc.KG_TREE   # MHM-P2b1: ca cay moi (Kho / Ca) cung khong doi thu tu theo thu tu khai
     for ten, sua in [("dao thu tu vai_tro_canh.chua", lambda d: d["vai_tro_canh"]["chua"].reverse()),
                      ("xao thu tu: cay Ca len dau", lambda d: d["vai_tro_canh"]["chua"].sort(key=lambda e: e["cha"]))]:
         jb, ja = ban_sao("v4", sua_b=sua)

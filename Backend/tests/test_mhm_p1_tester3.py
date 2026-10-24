@@ -170,7 +170,13 @@ try:
         d = [x for x in r.stdout.splitlines() if x.startswith("KQ=")]
         return json.loads(d[-1][3:]) if d else r.stderr[-300:]
     moi, cu = kg_cua(BACKEND), kg_cua(os.path.join(cu_root, "Backend"))
-    check("KG_TREE + KG_RELS sinh ra == b10e6904 (that)", isinstance(moi, dict) and moi == cu and len(moi["t"]) == 8, str(cu)[:200])
+    # MHM-P2b1: KG them cay moi theo B (kg.rel) — phan CU == b10e6904 tung o; rel cay moi chen ngay sau rel cay to chuc
+    ok = isinstance(moi, dict) and isinstance(cu, dict) and len(cu["t"]) == 8 and len(moi["t"]) > 8
+    if ok:
+        n, them = len(cu["t"]), moi["t"][len(cu["t"]):]
+        ok = (moi["t"][:n] == cu["t"] and moi["r"][:n] == cu["r"][:n] and moi["r"][n + len(them):] == cu["r"][n:]
+              and [(x[0], x[2]) for x in moi["r"][n:n + len(them)]] == [(x[5], x[0]) for x in them])
+    check("KG_TREE + KG_RELS sinh ra: phan cu == b10e6904 (that), them dung cay moi", ok, str(cu)[:200])
 
     # ---- 4. Dau-cuoi: cau chat -> /analyze ----
     probe = os.path.join(tmp, "probe.py")
@@ -238,8 +244,8 @@ print("KQ=" + json.dumps({"kq": out, "tree": len(bc.KG_TREE), "hq": list(bc.KG_H
                       x["http"] == 200 and x["intent"] == "data_freshness", (x["http"], x["intent"]))
             check("e2e [%s] cau DJVN co moc 06/2026" % k,
                   any("06/2026" in x["chat"] for x in r["kq"] if "DJVN" in x["q"]), [x["chat"][-120:] for x in r["kq"]])
-            check("e2e [%s] KG_TREE 8 canh, HQ = lr.LIVE" % k,
-                  r["tree"] == 8 and sorted(r["hq"]) == sorted(lr.LIVE.values()), (r["tree"], r["hq"]))
+            check("e2e [%s] KG_TREE = moi canh cay KG cua B (to chuc 8 + cay moi MHM-P2b1), HQ = lr.LIVE" % k,
+                  r["tree"] == len(mhm.canh_kg(mhm.nap_b())) > 8 and sorted(r["hq"]) == sorted(lr.LIVE.values()), (r["tree"], r["hq"]))
     for k, tu in (("hong_a", "DJVN"), ("hong_y", "khoa_la")):
         r, e = kq[k]
         if r is None:

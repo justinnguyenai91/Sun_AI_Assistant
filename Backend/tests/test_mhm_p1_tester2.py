@@ -128,8 +128,10 @@ def a_canh(a, cha, con, nms=None):
             if e["cha"] == "t_md_" + cha and e["con"] == "t_md_" + con]
 
 
-def pl(ten, sua_b=None, sua_a=None):
-    CA_PHAI_LOI.append((ten, sua_b, sua_a))
+def pl(ten, sua_b=None, sua_a=None, tu_khoa=None):
+    """tu_khoa: thong bao loi PHAI chua chuoi nay (MHM-P2b1: moi loai B nay deu la nut KG -> pha 3 cung bao; ca nao kiem
+    rieng pha 1 (loai co trong A) phai neo dung thong bao pha 1, khong thi dot bien pha 1 song)."""
+    CA_PHAI_LOI.append((ten, sua_b, sua_a, tu_khoa))
 
 
 # ---- (1) HQ -----------------------------------------------------------------------------------------------------------
@@ -224,8 +226,10 @@ pl("canh trung o tham_chieu (2 lan)", lambda d: VT(d)["tham_chieu"].append({"cha
 pl("canh dao chieu (line->stock) khong co trong A", lambda d: VT(d)["tham_chieu"].append({"cha": "line", "con": "stock"}))
 pl("canh bin->stock (vong) khong co trong A", lambda d: VT(d)["chua"].append({"cha": "bin", "con": "stock"}))
 # ---- (6) A lech / kg ---------------------------------------------------------------------------------------------------
-pl("A bo loai work_station o DJVN", sua_a=lambda a: a["nha_may"]["DJVN"]["loai_cap"].pop("t_md_work_station"))
-pl("A bo loai work_form o TMS", sua_a=lambda a: a["nha_may"]["TMS"]["loai_cap"].pop("t_md_work_form"))
+pl("A bo loai work_station o DJVN", sua_a=lambda a: a["nha_may"]["DJVN"]["loai_cap"].pop("t_md_work_station"),
+   tu_khoa="loai 'work_station' khong co trong A (DJVN)")
+pl("A bo loai work_form o TMS", sua_a=lambda a: a["nha_may"]["TMS"]["loai_cap"].pop("t_md_work_form"),
+   tu_khoa="loai 'work_form' khong co trong A (TMS)")
 pl("A TMS mat canh work_form->shift_info", sua_a=lambda a: a["nha_may"]["TMS"].update(
     canh=[e for e in a["nha_may"]["TMS"]["canh"] if not (e["cha"] == "t_md_work_form" and e["con"] == "t_md_shift_info")]))
 pl("A DJVN mat canh stock->line", sua_a=lambda a: a["nha_may"]["DJVN"].update(
@@ -363,10 +367,10 @@ def bo_kiem(mod, som=False):
             sai.append("%s (nem %s)" % (ten, type(e).__name__))
         if sai and som:
             return sai
-    for ten, sb, sa in CA_PHAI_LOI:
+    for ten, sb, sa, tk in CA_PHAI_LOI:
         kq, b = thu(mod, sb, sa)
-        if kq != "loi":
-            sai.append("%s (%s)" % (ten, "KHONG loi" if kq == "ok" else "nem " + str(b)))
+        if kq != "loi" or (tk and tk not in b):
+            sai.append("%s (%s)" % (ten, "KHONG loi" if kq == "ok" else "thieu %r" % tk if kq == "loi" else "nem " + str(b)))
             if som:
                 break
     return sai
@@ -703,7 +707,7 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
          "            if False:\n                pass"),
         # MHM-P2a-v3: D25/D32/D36 tro lai doan P2a tuong duong (cot tu A o pha 3; B khai cot = khoa la o SCHEMA)
         ("D25 to_chuc thieu cot cua cha khong bi bao (P2a: canh A thieu cot o pha 3 khong bao)",
-         '            if l:\n                loi.append("kg.to_chuc: " + l)\n            else:\n                b[dich][k] = cot',
+         '            if l:\n                loi.append("kg (cay KG): " + l)\n            else:\n                b[dich][k] = cot',
          '            if False:\n                pass\n            else:\n                b[dich][k] = cot'),
         ("D32 to_chuc co cot thua cho loai khong la cha khong bi bao (P2a: SCHEMA cho B khai lai cot_nha_may_cha)",
          '"to_chuc": OBJ({"goc": LOAI}),', '"to_chuc": OBJ({"goc": LOAI}, {"cot_nha_may_cha": DICT(STR_NE, STR_NE)}),'),
@@ -712,7 +716,7 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
         # vong 5c (S2): thu tu bo vo hinh -> NFKC -> casefold -> NFKC -> lai chi doi CHUOI NEO; dot bien giu nguyen
         ("D34 ten trung chi so voi strip().lower() (khong NFKC)", 'return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())', "return x.strip().lower()"),
         ("D35 ten trung chi NFC (khong NFKC/casefold)", 'return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())', 'return unicodedata.normalize("NFC", x).strip()'),
-        ("D36 canh to chuc khong theo goc (lay moi canh chua)", '    kq, cho, da = [], [b["kg"]["to_chuc"]["goc"]], set()', '    kq, cho, da = [], [e["cha"] for e in b["vai_tro_canh"]["chua"]], set()'),
+        ("D36 canh to chuc khong theo goc (lay moi canh chua)", '[b["kg"]["to_chuc"]["goc"]])]', '[e["cha"] for e in b["vai_tro_canh"]["chua"]])]'),   # MHM-P2b1: canh_to_chuc goi _duyet_sau
         ("D37 canh to chuc theo thu tu khai (khong duyet sau): bo reversed", "cho.extend(reversed(con_cua.get(x, ())))", "cho.extend(con_cua.get(x, ()))"),
         ("D26 A.nha_may khong can == lr.LIVE", 'if set(a["nha_may"]) != set(load_raw.LIVE):', "if False:"),
         ("D27 khong tu gom loai B dung", "            self.dung.add(v)\n", "            pass\n"),

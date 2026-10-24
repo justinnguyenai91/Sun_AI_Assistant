@@ -175,6 +175,16 @@ kg:
   # `cot_nha_may_cha` thi loader bao loi (khoa la).
   to_chuc:
     goc: factory
+  # MHM-P2b1: canh KG = MOI canh cua vai_tro_canh co vai tro khai o day (rel trong kg_edge = ten vai tro). Cay / goc KHONG
+  # khai: suy tu canh. tham_chieu khong vao KG (S2 24/10, Q4=a). di_walk: walk bang chung (hoi_sau) co di qua rel nay khong.
+  rel:
+    chua: {di_walk: true}
+  # MHM-P2b1: cot ma / ten / trang thai cua nut loai MOI = quy uoc MES i_code / i_name / i_state (mo_hinh_mien.COT_NUT_QUY_UOC).
+  # CHI khai loai KHAC quy uoc (loader kiem cot co trong A; "NULL" = bang khong co cot do).
+  cot_nut:
+    work_form: {ma: work_form_no, ten: work_form_name}   # A: t_md_work_form khong co i_code / i_name
+    shift_info: {ten: "NULL"}    # A: khong cot ten; ten ca nam o t_common_code (i_code -> i_code_name), chua noi (P2b2)
+    detail_time: {ten: "NULL"}   # A: khong cot ten (i_code = loai khung, vd D045001 Breaking Time)
   # Co la cuoi (final_yn): cot nam o bang process (bang chung: core_55_line_minutes.sql); loader kiem cot co trong A
   # (loai_cap.t_md_process.cot) o moi nha may. Tram final = thuoc process co co nay VA khong co may (luat L1).
   la_cuoi:

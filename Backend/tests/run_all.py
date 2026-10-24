@@ -1470,6 +1470,10 @@ UNIT = [
     # dau-cuoi /analyze (p2a_chat) + SQL canh cay theo A; 8 dot bien ma
     ("MHM-P2a-v3 tester — A là nguồn cột (đổi cột/PK → KG_TREE, SQL cây theo A); A lệch báo đúng cạnh; B khai lại cột báo lỗi; cạnh A không vai trò; đột biến",
      ["tests/test_mhm_p2a_v3_tester.py"], ""),
+    # MHM-P2b1 (24/10): ~4-6 phut — 2 lan nap backup that 23/10 (TMS + DJVN) + 3 lan build; oracle FK doc tu DDL backup
+    ("MHM-P2b1 — cây KG mới (Kho / Ca / Thiết bị) sinh từ A+B: oracle FK từ DDL backup, dữ liệu thật TMS+DJVN đếm nút/cạnh "
+     "theo raw, lọc nhà máy (work_form DJVN1 trùng id trong DB TMS), truy vấn kho, đột biến nhà máy con",
+     ["tests/test_mhm_p2b1.py"], "nang"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

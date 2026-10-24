@@ -214,7 +214,8 @@ for tep in ("mo_hinh_mien.py", "quet_luoc_do.py"):
     check("5 %s khong chua ten cot cay KG viet tay (%d ten kiem)" % (tep, len(COT_CAY)), not thay, thay)
 src_sql = inspect.getsource(bc._kg_edge_src_sql)
 i0 = src_sql.index("for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:")
-i1 = src_sql.index("_kg_tk(KG_TREE_REL))))", i0)
+# MHM-P2b1: rel cua tung hang tu KG_TREE_RELS; duoi vong = loc nha may cay ngoai to chuc (KG_TREE_LOC)
+i1 = src_sql.index('KG_TREE_LOC else ""))))', i0)
 vong = src_sql[i0:i1]
 check("5 vong lap canh cay trong _kg_edge_src_sql khong viet tay 'i_factory_code'", "i_factory_code" not in vong
       and "KG_TREE_NHA_MAY" in vong, vong[-400:])
@@ -290,9 +291,11 @@ if not CON:
     check("6 e2e: B khai lai cot_nha_may_cha -> import build_core (app) loi MoHinhMienLoi, khong len", r.returncode != 0
           and "MoHinhMienLoi" in r.stderr and "cot_nha_may_cha" in r.stderr, r.stderr[-300:])
     # Ca -> Thiet bi -> Kho: duong cay toi thiet bi + B co Ca, kho
-    duong = [x[0] for x in bc.KG_TREE]
-    check("6 KG co Ca / Thiet bi / Kho: cay toi equipment, B chua work_form->shift_info, stock->zone",
-          duong[-1] == "equipment" and ("work_form", "shift_info") in {(e["cha"], e["con"]) for e in b0["vai_tro_canh"]["chua"]}
+    # MHM-P2b1: cay to chuc = 8 hang dau KG_TREE; Kho / Ca nay la canh KG that (khong chi khai trong B)
+    duong = [x[0] for x in bc.KG_TREE[:8]]
+    canh_kg = {(x[5], x[0]) for x in bc.KG_TREE}
+    check("6 KG co Ca / Thiet bi / Kho: cay toi equipment, B chua work_form->shift_info, stock->zone, KG co hai canh do",
+          duong[-1] == "equipment" and {("work_form", "shift_info"), ("stock", "zone")} <= canh_kg and ("work_form", "shift_info") in {(e["cha"], e["con"]) for e in b0["vai_tro_canh"]["chua"]}
           and ("stock", "zone") in {(e["cha"], e["con"]) for e in b0["vai_tro_canh"]["chua"]}, duong)
 
 # ============================================================================================ 7. dot bien ma

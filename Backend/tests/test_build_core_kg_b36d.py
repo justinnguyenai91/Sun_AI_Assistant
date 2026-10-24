@@ -104,8 +104,9 @@ _s = bc._kg_edge_src_sql("FAC01", [bc.KG_TREE_REL])
 check("_kg_edge_src_sql: least(ngay xoa con, ngay xoa cha) o du %d tang" % len(bc.KG_TREE),
       _s.count("least(CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i") == len(bc.KG_TREE)
       and _s.count("AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i") == len(bc.KG_TREE))
-_core = open(os.path.join(BACKEND, "app", "dw", "sql", "core_98_kg.sql"), encoding="utf-8").read()
-check("core_98_kg: 8 last cua cay = least(ngay xoa con, ngay xoa cha)",
+# MHM-P2b1: canh cay KG SINH ghep vao dong danh dau -> doc SQL chay that (doan core_98_kg.sql cua load_sql())
+_core = bc.load_sql().split("-- >>> core_98_kg.sql\n", 1)[1].split("\n-- >>> ", 1)[0]
+check("core_98_kg: moi last cua cay = least(ngay xoa con, ngay xoa cha)",
       _core.count("least(CASE WHEN c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i") == len(bc.KG_TREE)
       and _core.count("CASE WHEN p.i_state = 'DELETED' AND p.i_dte_log_u > p.i_dte_log_i THEN p.i_dte_log_u::date END)")
       == len(bc.KG_TREE))
