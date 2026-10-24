@@ -2518,7 +2518,7 @@ def _cau_token_tich_hop(e, locale):
 
 
 async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, locale, session_id, user_id,
-                                factory_code, cau, da_luu_cau):
+                                factory_code, cau, _da_luu_cau):
     """BAI 54 v5b: MOT cho quyet "loi khai bao nguoi hoi -> phan hoi /analyze" (ratchet R6 test_bai54_v5).
 
     - TokenHong khi nguoi hoi CO gui token (khai hong / lop duoi van bao hong): loi cua NGUOI DUNG -> 200
@@ -2559,14 +2559,14 @@ async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, lo
         msg = ("The MES token sent with this request is invalid, so Sun did not query the MES on your behalf. "
                "Please sign in to the MES again and retry.")
     # B62b: luot bi tu choi van luu cap hoi/dap (cau goc), neu khong cuoc tro chuyen mat dau vet. B65-4d: co chung
-    # da_luu_cau - cau nguoi dung da luu o giua luot thi khong luu lai. Loi luu khong lam hong cau tra loi.
+    # _da_luu_cau - cau nguoi dung da luu o giua luot thi khong luu lai. Loi luu khong lam hong cau tra loi.
     if session_id:
         try:
             await context_manager.get_or_create_conversation(
                 session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-            if not da_luu_cau.get("v") and cau:
+            if not _da_luu_cau.get("v") and cau:
                 await context_manager.save_message(session_id=session_id, role="user", content=cau)
-                da_luu_cau["v"] = True
+                _da_luu_cau["v"] = True
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
         except _auth_plan.LOI_KHAI_BAO:  # R4: dang tra loi chinh loi khai bao, loi khai bao moi thi noi len
             raise
@@ -4814,7 +4814,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 e, request=request, auth_api=authorization, context=_ctx_log, request_id=rid,
                 locale=str(_l.get("locale") or "vi"), session_id=_l.get("session_id"), user_id=_l.get("user_id"),
                 factory_code=_l.get("factory_code"), cau=_l.get("_cau_goc_luot") or _l.get("user_input"),
-                da_luu_cau=_da if isinstance(_da, dict) else {"v": False})
+                _da_luu_cau=_da if isinstance(_da, dict) else {"v": False})
         _log_scrubbed_exception("ERROR in /analyze", e, request, authorization, _ctx_log, request_id=rid)
         # msg chi dung de PHAN LOAI nhanh, khong bao gio vao body: thong diep httpx mang URL day du (host noi bo
         # 172.16.x, duong dan API MES). Client nhan cau chung co dinh + request_id; chi tiet da che o log.
