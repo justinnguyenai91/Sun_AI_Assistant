@@ -15,6 +15,9 @@ tests/test_source_block_b54a1_integration.py. 0 luot Groq / MES / sun_dw.
 
 Chay: python tests/test_scrub_b54s.py   (tu thu muc Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import logging
@@ -296,7 +299,7 @@ def ask(tok, sid, extra_headers=None):
         ctx["mesToken"] = tok
     headers = {"Authorization": "Bearer " + API_KEY}
     headers.update(extra_headers or {})
-    r = client.post("/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx}, headers=headers)
+    r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": "tồn kho tháng 8/2026", "context": ctx}, headers=headers)
     try:
         body = r.json()
     except Exception:
@@ -610,7 +613,7 @@ def case_user_key():
         convs.clear()
         ctx = {"factoryCode": "TMS", "locale": "vi", "session_id": sid, "mesToken": USER_TOK}
         ctx.update(ctx_extra)
-        r = client.post("/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx},
+        r = goi_analyze(client, "/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx},
                         headers={"Authorization": "Bearer " + API_KEY})
         body = r.json()
         files = [b for b in (body.get("blocks") or []) if b.get("type") == "file"]
@@ -741,7 +744,7 @@ def case_warn_logs():
         appmod.logger.addHandler(cap)
         try:
             ss._token_cache.clear()
-            r = client.post("/analyze", json={"input": "xin chào", "context": {
+            r = goi_analyze(client, "/analyze", json={"input": "xin chào", "context": {
                 "factoryCode": "TMS", "locale": "vi", "session_id": "b54s-x-luu", "userId": "nguoi@dongjin.vn",
                 "mesToken": USER_TOK}}, headers={"Authorization": "Bearer " + API_KEY})
         finally:
