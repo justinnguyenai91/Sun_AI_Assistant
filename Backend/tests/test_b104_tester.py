@@ -213,8 +213,11 @@ bao("T1.0 app.py khong con dang error khac chua mes_ (moi ma nam trong mot trong
     _MA_APP <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG))
 bao("T1.0 hai tap ma mes_* cua errors.py khong giao nhau",
     not (set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) & set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG)))
-bao("T1.0 app.py tra moi ma 'khong phai loi moi truong' (khong khai thua)",
-    set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG) <= _MA_APP)
+# B111: /analyze khong con tra mes_missing_access_token (luot khong token -> mes_login_required, co trong tap);
+# ma nay chi con o duong job dich_vu (mes_api_adapter, khong qua app.py) -> mien dung ma do, moi ma khac van phai co.
+bao("T1.0 app.py tra moi ma 'khong phai loi moi truong' (khong khai thua; tru ma chi con o job dich_vu)",
+    set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG) - {_ERR.MES_MISSING_ACCESS_TOKEN} <= _MA_APP
+    and _ERR.MES_CAN_DANG_NHAP in _MA_APP)
 bao("T1.0 mes_chua_co_api (BAI55) KHONG bi bo cham loai nhu loi moi truong",
     _ERR.MES_CHUA_CO_API not in _ERR.MA_MES_KHONG_TRA_DU_LIEU)
 bao("T1.0 moi ma 'MES khong tra duoc du lieu' app.py tra deu nam trong MES_LOI cua bo cham (khong hut ma nao)",
