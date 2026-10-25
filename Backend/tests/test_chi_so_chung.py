@@ -141,12 +141,12 @@ for row, want in (
         ({"totalPlanQty": 100, "totalActualQty": 0, "actualQty": "x"}, (None, None, None)),
         ({"totalPlanQty": 100, "totalActualQty": 90, "totalDefectQty": "loi"}, (90.0, None, None)),
         ({"totalPlanQty": "1.000,0", "totalActualQty": "950", "totalDefectQty": "9,5"}, (95.0, 1.0, 99.0)),
-        ({"totalPlanQty": 100, "totalActualQty": float("nan"), "actualQty": 80}, (80.0, 0.0, 100.0)),
-        ({"totalPlanQty": 100}, (0.0, None, None)),  # thieu thuc te -> 0 nhu cu (khong doi so duong dung)
+        ({"totalPlanQty": 100, "totalActualQty": float("nan"), "actualQty": 80}, (80.0, None, None)),  # MUSE-C36: thieu -> None (chu SP 24/10)
+        ({"totalPlanQty": 100}, (None, None, None)),  # MUSE-C36: thieu -> None (chu SP 24/10)
         ({"totalPlanQty": 100, "totalActualQty": -40}, (-40.0, None, None)),
         ({"totalPlanQty": Decimal("200"), "totalActualQty": Decimal("190"), "totalDefectQty": Decimal("19")},
          (95.0, 10.0, 90.0)),
-        ({"totalPlanQty": 10 ** 400, "totalActualQty": 5}, (None, 0.0, 100.0))):
+        ({"totalPlanQty": 10 ** 400, "totalActualQty": 5}, (None, None, None))):  # MUSE-C36: thieu -> None (chu SP 24/10)
     try:
         e = MetricsComputer.enrich_rows([dict(row)])[0]
         got = (e.get("plan_attainment_percent"), e.get("defect_percent"), e.get("yield_percent"))
