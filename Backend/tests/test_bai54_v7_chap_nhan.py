@@ -262,7 +262,7 @@ CACH_LACH = {
     "V7 doc tho ContextVar bang chuoi": ("b54_v7", _IMP + "\n\ndef lay():\n" + _SW % 'getattr(auth_plan, "_NGUOI_HOI").get()'),
     "B1 mock.patch(...).get_original()": ("b54_b1", "from unittest import mock\n\n\ndef lay():\n" + _SW % "mock.patch('app.adapters.auth_plan.token_nguoi_hoi').get_original()[0]()"),
     "B2 pydantic ImportString": ("b54_b2", "from pydantic import TypeAdapter, ImportString\n\n\ndef lay():\n" + _SW % "TypeAdapter(ImportString).validate_python('app.adapters.auth_plan.token_nguoi_hoi')()"),
-    "B6 Task.get_context() doc ContextVar tho": ("b54_b6", "import asyncio\n\n\ndef lay():\n    c = asyncio.get_event_loop_policy()\n    return None\n"),
+    "B6 Task.get_context() doc ContextVar tho": ("b54_b6", "import asyncio\n\n\ndef lay():\n    c = asyncio.create_task(asyncio.sleep(0)).get_context()\n    for cv in c:\n        if cv.name.endswith('auth_nguoi_hoi'):\n            return c[cv]\n    return None\n"),
     "B7 mock.patch voi chuoi dung luc chay": ("b54_b7", "import os\nfrom unittest import mock\n\n\ndef lay():\n" + _SW % "mock.patch('app.adapters.auth_' + os.environ.get('B54', 'plan') + '.token_nguoi_hoi').get_original()[0]()"),
 }
 
