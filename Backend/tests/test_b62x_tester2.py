@@ -487,7 +487,7 @@ DOT_BIEN = [
     # khai bao (hong da nem o token_nguoi_hoi) va token dich vu da qua dich_vu_token -> dot bien TUONG DUONG o probe
     # nay (0 loi). Hop dong bearer(ma hong) -> TokenHong van kiem truc tiep o test_b62b_s3_tester muc A.
     ("bo TokenHong o token_nguoi_hoi (mot cho chung)", "app/adapters/auth_plan.py",
-     [("    if k.hong:\n        raise mes_token.TokenHong()\n    return k.token", "    return k.token")]),
+     [("    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    return k.token", "    return k.token")]),
     ("bo TokenHong khi khai (gan_nguoi_hoi nuot hong)", "app/adapters/auth_plan.py",
      [("    except mes_token.TokenHong:\n        tok, hong = None, True", "    except mes_token.TokenHong:\n        tok, hong = None, False")]),
     ("khoa cache oee luon '-'", "app/adapters/oee_service.py",

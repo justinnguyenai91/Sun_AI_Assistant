@@ -284,6 +284,10 @@ async def request(
     nhi_phan: bool = False,
 ) -> CachedResponse:
     method = method.upper()
+    # BAI 54 v7: CHOT khai bao o noi gia tri duoc DUNG (moi luot HTTP toi MES cua app/ di qua day): luot khong khop khai
+    # bao cua yeu cau (chua khai / token hong / header khac token nguoi hoi / quyen dich vu trong tien trinh phuc vu)
+    # -> nem truoc cache va truoc khi gui. Doc / nuot khai bao o tang tren bang duong nao cung khong doi duoc quyen.
+    auth_plan.kiem_luot_mes(headers)
     # BAI 53: token MES chi di trong header Authorization. Body / tham so URL qua CUNG bo loc bi mat voi response
     # (mes_token.scrub_secrets, B54s): ban sao bo khoa ten bi mat / "auth" la dict, che chuoi dang token. Plan mang
     # auth.mes_token cua nguoi hoi -> khong bao gio vao body / URL du ben goi dung payload tu plan.

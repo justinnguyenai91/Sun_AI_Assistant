@@ -7,7 +7,11 @@ TokenHong / ValueError (tron quyen), khong ghi log gia tri token."""
 import contextlib
 import contextvars
 import hashlib
+import json
 import logging
+import os
+import threading
+from urllib.parse import urlsplit
 from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 
 from app.adapters import mes_token as _mt
@@ -33,10 +37,57 @@ logger = logging.getLogger(__name__)
 _NGUOI_HOI: contextvars.ContextVar = contextvars.ContextVar("sun_auth_nguoi_hoi", default=None)
 
 
-class _Khai(NamedTuple):
+class _KhaiGoc(NamedTuple):
     token: Optional[str]  # token tran da lam sach; None = khong co token nguoi hoi (dung token dich vu)
     hong: bool            # co gui token ma hong -> moi luot MES nem TokenHong
     nguon: str            # "yeu_cau" | "dich_vu:<ly do>"
+
+
+class _Khai(_KhaiGoc):
+    """BAI 54 v7: khai bao + SO LOI cua chinh luot. Moi loi khai bao (TokenHong / TronNguoiHoi) nem ra trong luot duoc
+    ghi vao `loi` cua CHINH doi tuong khai bao (tac vu con thua huong cung doi tuong) -> cua ra (app._analyze_chinh)
+    doc lai: loi bi ma nao nuot (except Exception, duong doc nao cung vay) van thanh cau tra loi loi khai bao. Diem
+    chan nam o DU LIEU cua luot, khong phu thuoc ma goi doc theo cach nao."""
+
+    def __new__(cls, *a: Any, **k: Any) -> "_Khai":
+        o = super().__new__(cls, *a, **k)
+        o.loi = []
+        o.da_tra_loi = False
+        return o
+
+
+def _ghi(k: Any, e: BaseException) -> BaseException:
+    """Ghi loi khai bao vao so loi cua khai bao k (None = chua khai: khong co luot de ghi), tra lai e de `raise`."""
+    if isinstance(k, _Khai):
+        k.loi.append(e)
+    return e
+
+
+# BAI 54 v7: tien trinh PHUC VU yeu cau (app lifespan goi khoa_dich_vu) khong bao gio chay bang quyen dich vu: job nen /
+# eval / cong cu chay o tien trinh rieng. Mot chieu (khong co ham mo lai).
+_DV_KHOA = False
+# So yeu cau nguoi hoi DANG chay trong tien trinh (gan_nguoi_hoi moi -> +1, ha -> -1): tien trinh dang phuc vu yeu cau
+# ke ca khi khong qua lifespan (TestClient khong `with`, nhung app nap tay) -> quyen dich vu va duong mang cung bi khoa.
+# Dem o muc TIEN TRINH, khong o ContextVar: Context() rong / luong moi khong xoa duoc trang thai nay.
+_DANG_PHUC_VU = 0
+_KHOA_DEM = threading.Lock()
+
+
+def khoa_dich_vu() -> None:
+    global _DV_KHOA
+    _DV_KHOA = True
+
+
+def dang_phuc_vu() -> bool:
+    """Tien trinh dang la tien trinh phuc vu yeu cau (lifespan da khoa, hoac co yeu cau nguoi hoi dang chay)."""
+    return _DV_KHOA or _DANG_PHUC_VU > 0
+
+
+def chi_ngoai_tien_trinh_phuc_vu(viec: str) -> None:
+    """Viec chay bang quyen dich vu NGOAI mes_gateway (job kho chup_api / doi_chieu_ky goi MES thang): tien trinh phuc
+    vu yeu cau -> TronNguoiHoi (khong co duong MES nao cua tien trinh nay vong qua chot khai bao)."""
+    if dang_phuc_vu():
+        raise TronNguoiHoi("%s (quyen dich vu, goi MES thang) trong tien trinh phuc vu yeu cau" % viec)
 
 
 class ChuaKhaiNguoiHoi(RuntimeError):
@@ -81,14 +132,21 @@ def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
     cur = _NGUOI_HOI.get()
     if cur is not None:
         if cur.nguon != "yeu_cau" and (tok is not None or hong):
-            raise TronNguoiHoi("nguoi_hoi co token long trong %s" % cur.nguon)
+            raise _ghi(cur, TronNguoiHoi("nguoi_hoi co token long trong %s" % cur.nguon))
         return None
-    return _NGUOI_HOI.set(_Khai(tok, hong, "yeu_cau"))
+    global _DANG_PHUC_VU
+    t = _NGUOI_HOI.set(_Khai(tok, hong, "yeu_cau"))
+    with _KHOA_DEM:
+        _DANG_PHUC_VU += 1
+    return t
 
 
 def ha_nguoi_hoi(token: Optional[contextvars.Token]) -> None:
+    global _DANG_PHUC_VU
     if token is not None:
         _NGUOI_HOI.reset(token)
+        with _KHOA_DEM:
+            _DANG_PHUC_VU = max(0, _DANG_PHUC_VU - 1)
 
 
 @contextlib.contextmanager
@@ -108,9 +166,11 @@ def dich_vu(ly_do: str) -> Iterator[None]:
     Trong mot yeu cau da khai nguoi hoi -> ValueError: khong cho nao duoc doi quyen nguoi hoi sang quyen cua Sun."""
     if not (isinstance(ly_do, str) and ly_do.strip()):
         raise ValueError("dich_vu can ly do")
+    if dang_phuc_vu():  # v7: tien trinh phuc vu yeu cau -> khong co quyen dich vu (ke ca trong Context rong)
+        raise TronNguoiHoi("dich_vu trong tien trinh phuc vu yeu cau")
     cur = _NGUOI_HOI.get()
     if cur is not None and cur.nguon == "yeu_cau":
-        raise TronNguoiHoi("dich_vu long trong yeu cau cua nguoi hoi")
+        raise _ghi(cur, TronNguoiHoi("dich_vu long trong yeu cau cua nguoi hoi"))
     t = _NGUOI_HOI.set(_Khai(None, False, "dich_vu:" + ly_do.strip()))
     try:
         yield
@@ -136,7 +196,7 @@ def token_nguoi_hoi() -> Optional[str]:
         logger.error("[MES] luot MES khi chua khai nguoi hoi -> tu choi, khong goi MES")
         raise ChuaKhaiNguoiHoi()
     if k.hong:
-        raise mes_token.TokenHong()
+        raise _ghi(k, mes_token.TokenHong())
     return k.token
 
 
@@ -155,8 +215,104 @@ def authorization(token_dich_vu: Any, token: Any = None) -> str:
     from app.adapters import mes_token
     tok = token_nguoi_hoi()
     if not mes_token.rong(token) and mes_token.clean(token) != tok:
-        raise TronNguoiHoi("token tham so khac nguoi hoi da khai")
+        raise _ghi(_NGUOI_HOI.get(), TronNguoiHoi("token tham so khac nguoi hoi da khai"))
     return mes_token.bearer(tok, mes_token.clean(token_dich_vu))
+
+
+def kiem_luot_mes(headers: Any) -> None:
+    """BAI 54 v7: CHOT o NOI DUNG gia tri - dong dau mes_gateway.request (cua HTTP duy nhat toi MES cua app/), truoc
+    cache va truoc khi gui. Moi luot MES phai KHOP khai bao cua luot, du ma goi da doc / nuot khai bao bang duong nao:
+      - chua khai -> ChuaKhaiNguoiHoi; khai token hong -> TokenHong (khong co luot MES nao "xuong token dich vu");
+      - khai token nguoi A -> header phai dung Bearer A (token dich vu / token khac / khong header -> TronNguoiHoi);
+      - khai dich_vu trong tien trinh phuc vu yeu cau (khoa_dich_vu) -> TronNguoiHoi.
+    Moi loi ghi vao so loi cua khai bao (xem _Khai) -> nuot o tang tren van thanh cau tra loi loi khai bao."""
+    from app.adapters import mes_token
+    k = _NGUOI_HOI.get()
+    tok = token_nguoi_hoi()
+    if dang_phuc_vu() and k.nguon != "yeu_cau":
+        raise _ghi(k, TronNguoiHoi("luot MES bang quyen dich vu trong tien trinh phuc vu yeu cau"))
+    if tok is not None and mes_token.clean(doc_header(headers)) != tok:
+        raise _ghi(k, TronNguoiHoi("header MES khac token nguoi hoi da khai"))
+
+
+def _host_mes() -> set:
+    """Host MES cua cau hinh (doc moi luot: env doi trong test / reload khong lot)."""
+    hs = set()
+
+    def _them(u: Any) -> None:
+        try:
+            h = urlsplit(str(u).strip()).hostname
+        except ValueError:
+            h = None
+        if h:
+            hs.add(h.lower())
+    for k, v in os.environ.items():
+        if k in ("EXTERNAL_API_BASE_URL", "MES_TEST_URL") or k.startswith("MES_FACTORY_BASE_URL_"):
+            _them(v)
+        elif k in ("MES_FACTORY_BASE_URLS", "MES_WEB_BASE_URLS"):
+            try:
+                d = json.loads(v)
+            except ValueError:
+                d = None
+            for x in (d.values() if isinstance(d, dict) else []):
+                _them(x)
+    return hs
+
+
+def _token_dich_vu() -> set:
+    return {t for t in (_mt.clean(os.environ.get(k)) for k in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN"))
+            if t}
+
+
+def kiem_luot_mang(host: Any, headers: Any) -> None:
+    """BAI 54 v7: CHOT o TANG MANG (transport httpx, moi client: gateway, httpx thang, client tao truoc). Trong tien
+    trinh phuc vu, request toi host MES (hoac mang token dich vu toi bat ky host nao) phai khop khai bao cua luot
+    (kiem_luot_mes). Tien trinh job (khong phuc vu yeu cau) khong bi dung: chup_api / doi_chieu_ky chay o day."""
+    if not dang_phuc_vu():
+        return
+    h = str(host or "").lower()
+    if h in _host_mes() or _mt.clean(doc_header(headers)) in _token_dich_vu():
+        kiem_luot_mes(headers)
+
+
+def _cai_chot_mang() -> None:
+    """Boc transport THAP NHAT cua httpx (moi AsyncClient / Client mac dinh di qua) bang kiem_luot_mang. Boc ham dang
+    co (khong thay): transport gia cua test van chay sau chot. Idempotent."""
+    try:
+        import httpx
+    except ImportError:  # pragma: no cover - httpx la phu thuoc cua app
+        return
+    A, S = httpx.AsyncHTTPTransport, httpx.HTTPTransport
+    if getattr(A.handle_async_request, "_b54_chot", False):
+        return
+    goc_a, goc_s = A.handle_async_request, S.handle_request
+
+    async def handle_async_request(self: Any, request: Any) -> Any:
+        kiem_luot_mang(request.url.host, request.headers)
+        return await goc_a(self, request)
+
+    def handle_request(self: Any, request: Any) -> Any:
+        kiem_luot_mang(request.url.host, request.headers)
+        return goc_s(self, request)
+    handle_async_request._b54_chot = True  # type: ignore[attr-defined]
+    handle_request._b54_chot = True  # type: ignore[attr-defined]
+    A.handle_async_request = handle_async_request  # type: ignore[method-assign]
+    S.handle_request = handle_request  # type: ignore[method-assign]
+
+
+def loi_khai_bao_bi_nuot() -> Optional[BaseException]:
+    """Loi khai bao dau tien da nem trong luot ma CHUA thanh cau tra loi (bi nuot o dau do), None neu khong co."""
+    k = _NGUOI_HOI.get()
+    if isinstance(k, _Khai) and k.loi and not k.da_tra_loi:
+        return k.loi[0]
+    return None
+
+
+def da_tra_loi_khai_bao() -> None:
+    """Cho duy nhat anh xa loi khai bao (app._tra_loi_loi_khai_bao) bao: loi khai bao cua luot da thanh cau tra loi."""
+    k = _NGUOI_HOI.get()
+    if isinstance(k, _Khai):
+        k.da_tra_loi = True
 
 
 def nguoi_hoi_gui_token() -> bool:
@@ -214,3 +370,7 @@ def khoa_token(token: Any) -> str:
         return hashlib.sha256(s.encode("utf-8")).hexdigest()[:12] if s else "-"
     except Exception:  # noqa: BLE001
         return "-"
+
+
+# BAI 54 v7: chot tang mang cai khi nap module (moi cua MES cua app/ deu nap auth_plan truoc khi goi)
+_cai_chot_mang()

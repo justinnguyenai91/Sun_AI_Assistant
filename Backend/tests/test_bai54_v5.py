@@ -703,7 +703,9 @@ HAM_CHUNG = "_tra_loi_loi_khai_bao"
 CHO_TEN_TOKENHONG = {("app/adapters/mes_token.py", None), ("app/adapters/auth_plan.py", None),
                      ("app/adapters/errors.py", "la_loi_token"), ("app/app.py", HAM_CHUNG), ("app/app.py", "mes_file")}
 CHO_BAT_KHAI = {("app/adapters/auth_plan.py", None), ("app/app.py", "mes_file")}
-CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl")}
+# BAI 54 v7: _analyze_chinh (vo cua /analyze, trong `with nguoi_hoi`) goi ham chung khi loi khai bao da ghi tren khai
+# bao ma bi nuot o tang duoi (auth_plan.loi_khai_bao_bi_nuot) - van MOT chu anh xa, them MOT cho goi co ten
+CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl"), ("app/app.py", "_analyze_chinh")}
 
 
 def r6(nguon):

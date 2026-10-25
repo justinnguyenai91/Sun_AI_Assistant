@@ -523,7 +523,7 @@ DOT_BIEN = [
     # BAI 54 v4: _REQ_TOKEN / _KHOA / bearer rieng tung dich vu da bo -> neo doi sang MOT cho chung (khai bao +
     # auth_plan.authorization); y nghia moi dot bien giu nguyen.
     ("bo tu choi token hong (token_nguoi_hoi)", "app/adapters/auth_plan.py",
-     "    if k.hong:\n        raise mes_token.TokenHong()\n    return k.token",
+     "    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    return k.token",
      "    return k.token"),
     ("dao thu tu mes_token/token", "app/adapters/mes_token.py",
      'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',

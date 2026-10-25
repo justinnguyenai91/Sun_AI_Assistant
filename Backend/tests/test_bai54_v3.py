@@ -441,7 +441,8 @@ DOT = [
      [(PL, "                    mdef = _load_ontology_metrics().get(str(step_metric)) or {}\n",
        "                    try:\n                        mdef = _load_ontology_metrics().get(str(step_metric)) or {}\n"
        "                    except Exception:\n                        mdef = {}\n")]),
-    ("bo qua token hong cua ngu canh", [(AD, "    if k.hong:\n        raise mes_token.TokenHong()\n", "")]),
+    # BAI 54 v7: TokenHong ghi tren khai bao (_ghi) -> neo theo dong moi
+    ("bo qua token hong cua ngu canh", [(AD, "    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n", "")]),
     ("dich_vu duoc long trong yeu cau", [(AD, '    if cur is not None and cur.nguon == "yeu_cau":\n', "    if False:\n")]),
     ("nguoi_hoi khong ha khi loi", [(AD, "    t = gan_nguoi_hoi(context)\n    try:\n        yield\n    finally:\n        ha_nguoi_hoi(t)\n",
                                      "    t = gan_nguoi_hoi(context)\n    yield\n    ha_nguoi_hoi(t)\n")]),

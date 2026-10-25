@@ -53,6 +53,9 @@ logger = logging.getLogger(__name__)
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Sun Gateway...")
+    # BAI 54 v7: tien trinh phuc vu yeu cau khong bao gio chay bang quyen dich vu (auth_plan.dich_vu chi cho job / eval /
+    # cong cu o tien trinh rieng) -> context rong + dich_vu() khong leo quyen duoc.
+    _auth_plan.khoa_dich_vu()
     
     # Initialize database
     try:
@@ -2529,6 +2532,7 @@ async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, lo
       da che; khong lo ten lop / token.
     Moi cho khac chi re-raise; handler ngoai cung cua _analyze_impl la noi goi duy nhat."""
     from app.adapters import mes_token as _mt
+    _auth_plan.da_tra_loi_khai_bao()  # v7: loi khai bao cua luot da thanh cau tra loi (cua ra khong tra lan hai)
     if isinstance(e, _mt.TokenHong) and not _auth_plan.nguoi_hoi_gui_token():
         # che do dich vu (khong ai gui token): khong noi "token gui kem hong" - cung cau token tich hop voi
         # _tra_loi_mes_auth (B62d: dich vu -> mes_unauthorized, khong nhan, khong 500)
@@ -5106,6 +5110,15 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     try:
         with _auth_plan_nh.nguoi_hoi(_ctx_nh):
             raw = await _analyze_impl(request, authorization)
+            # BAI 54 v7: loi khai bao nem trong luot ma bi nuot (bat ky duong doc / except nao) -> van la cau tra loi loi
+            # khai bao: so loi nam tren CHINH doi tuong khai bao cua luot, khong phu thuoc ma goi.
+            _nuot = _auth_plan_nh.loi_khai_bao_bi_nuot()
+            if _nuot is not None:
+                raw = await _tra_loi_loi_khai_bao(
+                    _nuot, request=request, auth_api=authorization,
+                    context=_ctx_nh if isinstance(_ctx_nh, dict) else None, request_id=ctx.get("request_id"),
+                    locale=str((_ctx_nh if isinstance(_ctx_nh, dict) else {}).get("locale") or "vi"),
+                    session_id=None, user_id=None, factory_code=None, cau=None, _da_luu_cau={"v": True})
     except HTTPException as he:
         meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
         raise
@@ -5322,9 +5335,11 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     url = f"{base}{prefix}/file-storage/static/download"
     # BAI 55: qua mes_gateway nhu moi luot MES (gioi han dong thoi, thu lai, bo loc bi mat tham so); bytes khong cache
     try:
-        r = await mes_gateway.request("GET", url, params={"filePath": rel},
-                              headers={"Authorization": _auth} if _auth != "Bearer " else {},
-                              timeout=60, cacheable=False, nhi_phan=True)
+        # BAI 54 v7: cua vao /files cung khai nguoi hoi (token X-Mes-Token) -> chot khai bao o mes_gateway kiem luot nay
+        with _auth_plan.nguoi_hoi({"mesToken": _user_tok} if _user_tok else None):
+            r = await mes_gateway.request("GET", url, params={"filePath": rel},
+                                          headers={"Authorization": _auth} if _auth != "Bearer " else {},
+                                          timeout=60, cacheable=False, nhi_phan=True)
     except httpx.HTTPError as e:
         logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))
         raise HTTPException(502, "Kh\u00f4ng k\u1ebft n\u1ed1i \u0111\u01b0\u1ee3c MES \u0111\u1ec3 t\u1ea3i file.")

@@ -114,9 +114,13 @@ def moi_dang(t):
 # ===================================================================== A: gateway che theo gia tri
 def gw(method, body=None, params=None, headers=None):
     don()
+    # BAI 54 v7: moi luot MES phai khop khai bao (chot kiem_luot_mes dau gateway). Test nay do bo loc bi mat cua
+    # gateway, khong do danh tinh -> khai nguoi hoi "khong token" (moi header hop le), che do dich vu cua yeu cau
+    from app.adapters import auth_plan as _ap
     try:
-        asyncio.run(mes_gateway.request(method, "http://mes-a.invalid/api/rest/v1/x", params=params,
-                                        json_body=body, headers=headers or {}, retries=1, cacheable=False))
+        with _ap.nguoi_hoi({}):
+            asyncio.run(mes_gateway.request(method, "http://mes-a.invalid/api/rest/v1/x", params=params,
+                                            json_body=body, headers=headers or {}, retries=1, cacheable=False))
     except Exception as e:  # noqa: BLE001
         return e
     return None

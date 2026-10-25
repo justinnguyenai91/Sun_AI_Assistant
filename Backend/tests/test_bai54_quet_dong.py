@@ -70,7 +70,11 @@ JOBS = [
 # moi chua phan loai -> DO): "tiem" = tra loi "ai hoi" cho luot MES (tiem loi o day); "khai" = khai / ha / chu dong
 # dich vu; "chon_cau" = ham chung chon cau tra loi.
 PHAN_LOAI = {"token_nguoi_hoi": "tiem", "gan_nguoi_hoi": "khai", "ha_nguoi_hoi": "khai", "dich_vu": "khai",
-             "nguoi_hoi_gui_token": "chon_cau"}
+             "nguoi_hoi_gui_token": "chon_cau",
+             # v7: authorization doc khai bao de ghi loi tron; kiem_luot_mes = chot khai bao o mes_gateway (co tham so: tiem o
+             # token_nguoi_hoi ben trong); so loi luot o cua ra / cho anh xa loi khai bao = chon cau
+             "authorization": "khai", "kiem_luot_mes": "khai", "loi_khai_bao_bi_nuot": "chon_cau",
+             "da_tra_loi_khai_bao": "chon_cau"}
 # Mien phu (vi tri doc khai bao trong app/ khong can quet dong cham toi): MOI dong phai co ly do VA khong nam tren
 # /analyze. Hien rong: moi vi tri doc deu phai duoc /analyze cham toi va tiem.
 MIEN_PHU = {}
@@ -486,9 +490,19 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
     import httpx
 
     CAP = []
+    NGOAI_GW = []
+    import contextvars
+    # v7: dau "dang trong mes_gateway.request" = ContextVar do ban boc dat (khong doc frame - luat T v5b tester)
+    _TRONG_GW = contextvars.ContextVar("b54qd_trong_gateway", default=False)
+
+    def _qua_gw():
+        return _TRONG_GW.get()
 
     async def _mes(req):
         CAP.append({"host": req.url.host, "path": req.url.path, "auth": req.headers.get("authorization")})
+        # v7 kiem duong truyen: luot toi MES ngoai mes_gateway.request (cua co chot kiem_luot_mes) = DO
+        if not _qua_gw():
+            NGOAI_GW.append(req.url.path)
         return httpx.Response(200, json={"data": {"content": [{"itemCode": "X", "qty": 1}], "totalPages": 1,
                                                   "totalElements": 1}})
 
@@ -614,7 +628,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             if S["k"] and S["n"] == S["k"]:
                 S["da_nem"] = True
                 S["vt_nem"] = vt
-                raise S["exc"]
+                # v7: loi khai bao THAT ghi vao so loi cua khai bao luot (auth_plan._ghi) -> loi tiem cung vay (doc
+                # ContextVar goc, khong qua proxy dem); nuot loi o tang tren khong con giau duoc loi o cua ra
+                raise auth_plan._ghi(auth_plan._NGUOI_HOI._cv.get(), S["exc"])
             return _trong("token_nguoi_hoi", than)
         return goi
 
@@ -641,6 +657,15 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
     from app import app as appmod
     from app import history
     from app.adapters import mes_gateway, oee_service, supply_service
+    _req_that = mes_gateway.request
+
+    async def _req_danh_dau(*a, **k):
+        t = _TRONG_GW.set(True)
+        try:
+            return await _req_that(*a, **k)
+        finally:
+            _TRONG_GW.reset(t)
+    mes_gateway.request = _req_danh_dau  # app/ goi qua thuoc tinh module (khong ai from-import request)
     from app.ai import groq_keys, llm_router, synthesis
     from app.planner import tool_selector as ts
 
@@ -829,7 +854,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
                 _moi(k, exc)
                 code, b = hoi(cau, loc, fc, them)
                 if not S["da_nem"]:
-                    khong_no.append(k)
+                    khong_no.append((k, S["vt"][:]))  # v7: kem vi tri doc cua luot (de chan doan)
                     continue
                 da_tiem.add(S["vt_nem"])
                 VT_TIEM[S["vt_nem"]] = VT_TIEM.get(S["vt_nem"], 0) + 1
@@ -889,6 +914,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             chay_cau(cau, loc, fc, dw, job[4] if len(job) > 4 else {})
     if idx == 0 and not os.environ.get("BAI54QD_CHI_NEN"):
         tham_do_tham_so()
+    kq("T moi luot MES cua tien trinh %d deu di qua mes_gateway.request" % idx, not NGOAI_GW, NGOAI_GW[:5])
     print("VT\t" + json.dumps({"nen": VT_NEN, "tiem": VT_TIEM, "cc": VT_CC}, ensure_ascii=False), flush=True)
     print("XONG", flush=True)
 

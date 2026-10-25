@@ -512,7 +512,9 @@ AP = "app/adapters/auth_plan.py"
 DOT = [
     ("M1 OEE tu dung header (mes_token.bearer)", [("app/adapters/oee_service.py", "auth_plan.authorization(self._token, token),", "mes_token.bearer(token, self._token),")]),
     ("M2 authorization: tham so thang khai bao",
-     [(AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise TronNguoiHoi(\"token tham so khac nguoi hoi da khai\")\n",
+     # BAI 54 v7: Tron ghi tren khai bao (_ghi) -> neo theo dong moi
+     [(AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise _ghi(_NGUOI_HOI.get(), "
+           "TronNguoiHoi(\"token tham so khac nguoi hoi da khai\"))\n",
        "    if not mes_token.rong(token):\n        tok = mes_token.clean(token)\n")]),
     ("M3 bo TokenHong khoi LOI_KHAI_BAO", [(AP, "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi, _mt.TokenHong)", "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi)")]),
     ("M4 _load_dw bo raise LOI_KHAI_BAO", [("app/adapters/oee_service.py",

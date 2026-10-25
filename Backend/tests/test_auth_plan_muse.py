@@ -385,8 +385,9 @@ DOT_BIEN = [
      "        _tok = auth_plan.khoa_token(token)"),
     ("f tra cache truoc khi dung header", "app/adapters/oee_service.py",
      "        headers = self._headers(path, token)\n", ""),
-    ("e bo tu choi token hong", "app/adapters/auth_plan.py", "    if k.hong:\n        raise mes_token.TokenHong()\n",
-     ""),
+    # BAI 54 v7: TokenHong ghi tren khai bao (_ghi) -> neo theo dong moi; dot bien van la bo han nhanh tu choi
+    ("e bo tu choi token hong", "app/adapters/auth_plan.py",
+     "    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n", ""),
 ]
 
 

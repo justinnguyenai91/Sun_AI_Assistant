@@ -416,12 +416,14 @@ print("GHI NHAN 4b oee._headers() sau execute co token, cung khai bao -> %r (hea
 _bearer_goc = mes_token.bearer
 mes_token.bearer = lambda *c: _bearer_goc(*(tuple(c[-1:]) + tuple(c[:-1])))
 try:
+    # BAI 54 v7: chot mes_gateway (kiem_luot_mes) chan luot mang token khac nguoi hoi TRUOC khi gui -> 0 luot; phan 1
+    # ("co luot HTTP" + "moi luot = token nguoi hoi") van DO -> phat hien = 0 luot hoac co luot sai token
     _, cap = _chay(_qua_planner("san_luong", "production", "TMS", "GIA-dot-bien"))
     check("5a dot bien 'dich vu truoc' bi phat hien (san_luong)",
-          bool(cap) and any(c["auth"] != "Bearer GIA-dot-bien" for c in cap))
+          not cap or any(c["auth"] != "Bearer GIA-dot-bien" for c in cap))
     _, cap = _chay(_truc_tiep("oee", "oee", "TMS", {"mes_token": "GIA-dot-bien"}))
     check("5a dot bien 'dich vu truoc' bi phat hien (oee)",
-          bool(cap) and any(c["auth"] != "Bearer GIA-dot-bien" for c in cap))
+          not cap or any(c["auth"] != "Bearer GIA-dot-bien" for c in cap))
 finally:
     mes_token.bearer = _bearer_goc
 

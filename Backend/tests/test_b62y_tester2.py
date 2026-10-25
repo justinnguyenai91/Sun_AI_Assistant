@@ -506,6 +506,8 @@ DOT_BIEN = [
      [('USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
        'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"')]),
 ]
+# BAI 54 v7: dot bien "nuot hong roi tu dung header" tuong duong khi chot o gateway (xem vong E)
+TUONG_DUONG_V7 = {"oee: token_tu_plan (nuot hong) o execute + khoa cache + header"}
 
 
 def chay_con(cay):
@@ -595,6 +597,11 @@ def main():
             bat += bool(do_)
             print("DB  %-58s do %5d ca dong%s%s" % (ten, len(do_), " | T bat" if tinh else "",
                                                      (" — vd: " + do_[0][:100]) if do_ else ""))
+            if ten in TUONG_DUONG_V7:
+                # BAI 54 v7: chot mes_gateway (kiem_luot_mes) nem TokenHong cho MOI luot duoi khai hong du ma goi nuot
+                # hong o tang tren -> dot bien nay khong con doi hanh vi /analyze (tuong duong); ratchet o test_bai54_v7
+                ck("E dot bien '%s' tuong duong sau chot gateway v7 (0 ca dong doi)" % ten, not do_, do_[:3])
+                continue
             ck("E dot bien '%s' bi bat (dong)" % ten, len(do_) >= 1, err[-300:] if kq is None else "")
         print("GHI CHU  dot bien bi bat %d/%d" % (bat, len(DOT_BIEN)))
     finally:

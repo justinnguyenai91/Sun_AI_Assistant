@@ -205,6 +205,10 @@ class SupplyService:
             logger.warning("[DW] kiem token MES %s qua gio %ss (lan thu %d) -> duong API", factory,
                            TOKEN_CHECK_TIMEOUT_S, token_check_timeouts)
             return False
+        except auth_plan.LOI_KHAI_BAO:
+            # BAI 54 v7: chot khai bao o mes_gateway nem o day -> noi len; nuot thanh False thi nguoi goi ghi
+            # "khong quyen" vao cache am (thuc_the._QUYEN_AM) cho token cua luot sau (tac dung phu song qua luot).
+            raise
         except Exception as e:  # noqa: BLE001 — loi mang nao cung la "chua chung minh duoc quyen"
             logger.warning("[DW] kiem token MES %s loi %s -> duong API", factory, type(e).__name__)
             return False

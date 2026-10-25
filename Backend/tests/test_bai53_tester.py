@@ -358,7 +358,11 @@ if GHI:
 # ================================================================ B. mes_gateway.request
 def goi(method, url, **kw):
     reset_gw()
-    return asyncio.run(mes_gateway.request(method, url, **kw))
+    # BAI 54 v7: mes_gateway.request dong dau goi auth_plan.kiem_luot_mes -> luot chua khai = ChuaKhai. Phan B kiem
+    # byte gui MES (khong kiem quyen) nen khai "yeu cau khong token" (header tuy y duoc, nhu luat san pham).
+    from app.adapters import auth_plan as _ap
+    with _ap.nguoi_hoi({}):
+        return asyncio.run(mes_gateway.request(method, url, **kw))
 
 
 def tho(method, url, params=None, json_body=None):
@@ -459,8 +463,11 @@ reset_gw()
 
 
 async def _hai(method, **kw):
-    a = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
-    b = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
+    # BAI 54 v7: khai "yeu cau khong token" nhu goi() (B5 kiem cache, khong kiem quyen)
+    from app.adapters import auth_plan as _ap
+    with _ap.nguoi_hoi({}):
+        a = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
+        b = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
     return a, b
 
 
@@ -811,6 +818,13 @@ def chay_con(cay, ghi=None):
         p = subprocess.run([sys.executable, os.path.abspath(__file__)], cwd=cay, env=env, capture_output=True,
                            text=True, timeout=900)
         out = p.stdout
+        # BAI 54 v7: chot kiem_luot_mes nem TronNguoiHoi ngay o luot MES sai header (vd M13 header rong) -> con chet
+        # giua chung (rc != 0, da in SAI) truoc dong tong. Chet sau khi da co SAI = dot bien BI BAT, ghi ro de khong
+        # lan voi "con chay xong ma DAT".
+        _cu = (out.strip().splitlines() or [""])[-1]
+        if p.returncode != 0 and not _cu.startswith(("DAT", "HONG")) and any(
+                x.startswith("SAI ") for x in out.splitlines()):
+            out += "\nHONG (con chet giua chung sau khi da co SAI, rc=%d)" % p.returncode
     except subprocess.TimeoutExpired as e:
         out = (e.stdout or b"").decode("utf-8", "replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
         out += "\nQUA GIO"
