@@ -310,8 +310,15 @@ ROWS = [{"lineCode": "CA01", "actual_production_qty": 10160.0, "plan_qty": 12354
 class Planner:
     @staticmethod
     async def execute(request):
-        return {"data": copy.deepcopy(ROWS), "count": len(ROWS), "_execution_plan": {"type": "simple",
-                "entity": "production", "filters": {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30"}},
+        dec = {"type": "simple", "entity": "production",
+               "filters": {"factoryCode": "TMS", "from": "2026-09-01", "to": "2026-09-30"}}
+        # B102b (loi2-t1): planner gia GHI ke hoach da chot nhu planner that (_execute_single) -> D6 phan anh dung cho
+        # luu chu phien / ngu canh tai diem chot; cay sun/job (khong co _ghi_ke_hoach_luot) chay nhu truoc
+        from app.planner import planner as _pl_mod
+        _ghi = getattr(_pl_mod, "_ghi_ke_hoach_luot", None)
+        if _ghi:
+            _ghi({"intent": "statistic", "params": {}}, dec)
+        return {"data": copy.deepcopy(ROWS), "count": len(ROWS), "_execution_plan": dec,
                 "_semantic_plan": None, "_req": json.loads(json.dumps(request, default=str))}
 class Ctx:
     async def get_or_create_conversation(self, **kw): return None
