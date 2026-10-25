@@ -246,6 +246,18 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     # cham o lop TRANSPORT (khong phai ham dung client): ca client tao truoc khi moc, ca from-import deu di qua day
     httpx.AsyncHTTPTransport.handle_async_request = _tai_async
     httpx.HTTPTransport.handle_request = _tai_sync
+    # requests (call_llm / groq_keys): moc HTTPAdapter.send TRUOC khi nap app -> chot cua san pham boc ben ngoai moc nay
+    import requests
+    import requests.adapters
+
+    def _tai_req(self, req, *a, **k):
+        from urllib.parse import urlsplit as _us
+        if _us(req.url).hostname in MES_HOSTS:
+            NGOAI.append(("requests", _us(req.url).hostname, _us(req.url).path))
+        r = requests.models.Response()
+        r.status_code, r._content, r.url = 200, b"{}", req.url
+        return r
+    requests.adapters.HTTPAdapter.send = _tai_req
     _gai = socket.getaddrinfo
 
     def _gai_moc(host, *a, **k):  # requests / urllib / aiohttp / socket tho: phan giai ten host MES = da ra ngoai gateway
@@ -545,13 +557,19 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
         env = {"MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://mes-a.invalid", "DJVN": "http://mes-b.invalid"}),
                "EXTERNAL_API_TOKEN": SVC, "MES_API_TOKEN": SVC, "OEE_API_TOKEN": SVC}
         try:
-            r = chup_api.run(d, client=cli, env=env, out=lambda *a: None, max_calls=1)
+            r = chup_api.run(d, client=None, env=env, out=lambda *a: None, max_calls=1)
         except Exception as e:  # noqa: BLE001
             r = e
+        try:  # M4 review: client truyen vao (gia) khong ra mang qua duong nay -> khong chan
+            r6b = chup_api.run(d, client=cli, env=env, out=lambda *a: None, max_calls=1)
+        except Exception as e:  # noqa: BLE001
+            r6b = e
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    check("X6 chup_api.run (MES thang, token dich vu) trong tien trinh phuc vu -> TronNguoiHoi, client khong dung",
-          isinstance(r, TRON) and cli.n == 0, (r, cli.n))
+    check("X6 chup_api.run TU mo client (MES thang, token dich vu) trong tien trinh phuc vu -> TronNguoiHoi",
+          isinstance(r, TRON), r)
+    check("X6b chup_api.run voi client truyen vao -> khong chan (client duoc dung)",
+          not isinstance(r6b, TRON) and cli.n >= 1, (r6b, cli.n))
 
     # X8: CHOT TANG MANG cua san pham (auth_plan._cai_chot_mang boc transport httpx): ma goi httpx THANG (khong qua
     # gateway) trong tien trinh phuc vu, mang token khac nguoi hoi -> chan TRUOC khi ra mang (transport cua test sau
@@ -582,6 +600,67 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
           "trinh phuc vu -> chan truoc mang, 0 luot",
           all(isinstance(r, (TRON, CK)) for r in (r1, r2, r3, r4, r5)) and not CAP and len(NGOAI) == n0,
           (r1, r2, r3, r4, r5, len(CAP)))
+
+    # X11 (review M2/M3): dich MES cua chot mang lay CUNG nguon voi adapter (mes_cau_hinh), so (host chuan, cong).
+    # Header token nguoi B (khong phai token dich vu) -> chi nhanh "dich MES" bat duoc.
+    def _voi_env(moi, bo, f):
+        cu = {k: os.environ.get(k) for k in list(moi) + list(bo)}
+        try:
+            for k in bo:
+                os.environ.pop(k, None)
+            os.environ.update(moi)
+            return _loi(f)
+        finally:
+            for k, v in cu.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+    reset()
+    n0 = len(NGOAI)
+    ca11 = {}
+    with auth_plan.nguoi_hoi({"mesToken": A}):
+        ca11["H2 dau nhay .env"] = _voi_env({"MES_FACTORY_BASE_URLS": "'" + json.dumps({"TMS": "http://h2.invalid"})
+                                             + "'"}, [], lambda: _x8s("http://h2.invalid/x", {"Authorization": BB}))
+        ca11["H3 chi MES_FACTORY_ROUTES"] = _voi_env({"MES_FACTORY_ROUTES": json.dumps({"TMS": "http://h3.invalid"})},
+                                                     ["MES_FACTORY_BASE_URLS"],
+                                                     lambda: _x8s("http://h3.invalid/x", {"Authorization": BB}))
+        ca11["H4 goi ten co dau cham cuoi, hoa"] = _voi_env(
+            {"MES_FACTORY_BASE_URL_H4": "http://h4.invalid"}, [],
+            lambda: _x8s("http://H4.invalid./x", {"Authorization": BB}))
+        ca11["H6 cau hinh co dau cham cuoi"] = _voi_env(
+            {"MES_FACTORY_BASE_URL_H6": "http://H6.INVALID."}, [],
+            lambda: _x8s("http://h6.invalid/x", {"Authorization": BB}))
+        ca11["H7 dung cong MES"] = _voi_env(
+            {"MES_FACTORY_BASE_URL_H7": "http://h7.invalid:19083"}, [],
+            lambda: _x8s("http://h7.invalid:19083/x", {"Authorization": BB}))
+        r_h7 = _voi_env({"MES_FACTORY_BASE_URL_H7": "http://h7.invalid:19083"}, [],
+                        lambda: _x8s("http://h7.invalid:19999/x", {"Authorization": "Bearer gsk-khac"}))
+    check("X11 dich MES chung nguon adapter + chuan host/cong: H2/H3/H4/H6/H7 header nguoi B -> chan",
+          all(isinstance(v, (TRON, CK)) for v in ca11.values()) and len(NGOAI) == n0, ca11)
+    check("X11b dich vu khac CUNG host MES khac cong, token khong phai dich vu -> khong chan oan (H7)", r_h7 is None,
+          r_h7)
+
+    # X12 (review M1): requests (call_llm / groq_keys) cung qua chot mang
+    def _x12(u, h):
+        requests.get(u, headers=h, timeout=1)
+    n0 = len(NGOAI)
+    with auth_plan.nguoi_hoi({"mesToken": A}):
+        r12a = _loi(lambda: _x12("http://mes-a.invalid/api/x12", {"Authorization": BS}))
+        r12b = _loi(lambda: _x12("http://khac.invalid/api/x12", {"Authorization": BS}))
+        r12c = _loi(lambda: _x12("http://khac.invalid/api/x12", {"Authorization": "Bearer gsk-groq"}))
+    check("X12 requests toi host MES / token dich vu toi host la trong yeu cau A -> chan truoc mang; Groq-kieu -> qua",
+          isinstance(r12a, (TRON, CK)) and isinstance(r12b, (TRON, CK)) and r12c is None and len(NGOAI) == n0,
+          (r12a, r12b, r12c, NGOAI[n0:]))
+
+    # X13 (tester B7): ha_nguoi_hoi tu Context khac (reset nem ValueError) khong de bo dem ket
+    dem0 = auth_plan._DANG_PHUC_VU
+    _tk = {}
+    contextvars.copy_context().run(lambda: _tk.setdefault("t", auth_plan.gan_nguoi_hoi({"mesToken": A})))
+    _loi(lambda: auth_plan.ha_nguoi_hoi(_tk["t"]))
+    check("X13 ha_nguoi_hoi loi reset van giam bo dem", auth_plan._DANG_PHUC_VU == dem0,
+          (dem0, auth_plan._DANG_PHUC_VU))
+    auth_plan._DANG_PHUC_VU = dem0
 
     # X10: chot o gateway (khong chi o mang): luot GET co cache cua gateway KHONG ra mang -> chot mang khong thay. Yeu
     # cau khong token (dich vu) nap cache bang header dich vu, roi nguoi A gui lai dung header do -> phai Tron, khong
@@ -672,7 +751,8 @@ DOT = [
      [(AP, '        raise _ghi(k, TronNguoiHoi("header MES khac token nguoi hoi da khai"))',
        '        raise TronNguoiHoi("header MES khac token nguoi hoi da khai")')]),
     ("G9 go chi_ngoai_tien_trinh_phuc_vu o chup_api", [("app/dw/chup_api.py",
-                                                       '    _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")\n', "")]),
+                                                       '        _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")\n',
+                                                       "        pass\n")]),
     ("G10 module moi mo httpx.AsyncClient (duong MES thu hai)",
      [("app/adapters/b54v7_x.py", None, "import httpx\n\n\nasync def lay(u):\n"
        "    async with httpx.AsyncClient() as c:\n        return await c.get(u)\n")]),
@@ -683,10 +763,20 @@ DOT = [
     ("G12 go chot tang mang (khong cai boc transport httpx)", [(AP, "\n_cai_chot_mang()\n", "\n")]),
     ("G13 go dem yeu cau dang phuc vu (chi con khoa lifespan)", [(AP, "        _DANG_PHUC_VU += 1\n", "        pass\n")]),
     ("G14 chot mang chi xet host MES (bo nhan token dich vu toi host la)",
-     [(AP, " or _mt.clean(doc_header(headers)) in _token_dich_vu():", ":")]),
+     [(AP, "    if la_mes or _mt.clean(doc_header(headers)) in tok_dv:", "    if la_mes:")]),
+    ("G15 go chot requests (chi boc httpx)", [(AP, "    _cai_chot_requests()\n", "")]),
+    ("G16 chuan host khong bo dau cham cuoi", [("app/adapters/mes_cau_hinh.py", '.lower().rstrip(".")', ".lower()")]),
+    ("G17 chot mang so host bo qua cong", [(AP, "    if port is None and scheme is None:", "    if True:")]),
+    ("G18 bo dem giam ngoai finally (reset loi -> ket)",
+     [(AP, "        try:\n            _NGUOI_HOI.reset(token)\n        finally:\n",
+       "        if True:\n            _NGUOI_HOI.reset(token)\n        if True:\n")]),
+    ("G19 chot mang doc dich bang parser rieng (json.loads thang, khong go nhay / ROUTES)",
+     [(AP, "        kq = (mes_cau_hinh.dich_mes(env), tok)",
+       "        kq = (frozenset(filter(None, (mes_cau_hinh.dich(u) for u in __import__('json').loads("
+       "env.get('MES_FACTORY_BASE_URLS') or '{}').values()))), tok)")]),
     ("A719 code san pham a719d4e7 (truoc v7)", "GOC"),
 ]
-SAN_PHAM = [AP, GWF, APP, SP, "app/dw/chup_api.py", "app/dw/doi_chieu_ky.py"]
+SAN_PHAM = [AP, GWF, APP, SP, "app/dw/chup_api.py", "app/dw/doi_chieu_ky.py", "app/adapters/mes_api_adapter.py"]
 
 
 def mot(m):

@@ -296,10 +296,12 @@ def run(root: str, client=None, env=None, now=None, max_calls: int = MAX_CALLS, 
         now = now.astimezone(VN)
     budget = Budget(min(int(max_calls), MAX_CALLS))
     # BAI 54 v7: job goi MES THANG bang token dich vu (khong qua mes_gateway) -> chi o tien trinh job, khong bao gio
-    # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong)
-    from app.adapters import auth_plan as _ap
-    _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")
+    # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong). Chi khi TU mo client that: client
+    # truyen vao (test / ben goi) khong ra mang qua duong nay; client httpx that truyen vao van qua chot tang mang.
     own = client is None
+    if own:
+        from app.adapters import auth_plan as _ap
+        _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")
     client = client or httpx.Client()
     done, errors, left = {}, [], []
     try:

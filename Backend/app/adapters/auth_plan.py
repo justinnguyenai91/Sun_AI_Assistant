@@ -3,15 +3,26 @@ hoi cua yeu cau (nguoi_hoi / dich_vu), header Authorization MES dung o MOT ham (
 
 Truoc day moi adapter tu doc plan["auth"] mot kieu -> auth la chuoi/list/so, hoac token la so/dict/surrogate le, lam
 van AttributeError / UnicodeEncodeError ca cau tra loi (goi noi bo / thu nghiem). Chi stdlib; loi chi la ChuaKhaiNguoiHoi /
-TokenHong / ValueError (tron quyen), khong ghi log gia tri token."""
+TokenHong / ValueError (tron quyen), khong ghi log gia tri token.
+
+BAI 54 v7 - CHOT va GIOI HAN (ghi ro, khong ngam):
+  1. mes_gateway.request dong dau goi kiem_luot_mes(headers): chot CHINH, truoc cache / semaphore / mang.
+  2. Chot tang mang (luoi an toan, _cai_chot_mang luc nap module): boc httpx.AsyncHTTPTransport / HTTPTransport va
+     requests.adapters.HTTPAdapter.send bang kiem_luot_mang. Dich MES = (host chuan, cong) tu mes_cau_hinh (cung ham
+     tach URL voi mes_api_adapter). Trong tien trinh phuc vu, luot toi dich MES hoac mang token dich vu phai khop khai.
+  Gioi han cua chot tang mang (giu bang luat tinh MANG_OK cua tests/test_bai54_v7.py X3s, khong phai runtime):
+     - socket tho / asyncio.open_connection (chi app/mes_tunnel.py: do TCP, khong gui HTTP / token);
+     - lop con transport httpx ghi de handle_request khong goi lai lop goc, transport tu viet, thu vien mang khac;
+     - goi MES bang IP thay cho ten da cau hinh (khong phan giai ten) - nhanh theo token dich vu van chan.
+     - tien trinh phuc vu khong co duong MES nao ngoai khai bao: health-check MES bang httpx trong lifespan se bi chan.
+  3. dang_phuc_vu(): khoa lifespan HOAC bo dem yeu cau dang chay -> dich_vu() / job MES thang bi chan, ke ca Context()
+     rong. Context() rong + nguoi_hoi({}) = "nguoi hoi khong token" (luat san pham) -> chi luat tinh X7 (KHAI_OK) giu."""
 import contextlib
 import contextvars
 import hashlib
-import json
 import logging
 import os
 import threading
-from urllib.parse import urlsplit
 from typing import Any, Dict, Iterator, NamedTuple, Optional, Tuple
 
 from app.adapters import mes_token as _mt
@@ -144,9 +155,12 @@ def gan_nguoi_hoi(context: Any) -> Optional[contextvars.Token]:
 def ha_nguoi_hoi(token: Optional[contextvars.Token]) -> None:
     global _DANG_PHUC_VU
     if token is not None:
-        _NGUOI_HOI.reset(token)
-        with _KHOA_DEM:
-            _DANG_PHUC_VU = max(0, _DANG_PHUC_VU - 1)
+        # bo dem giam trong finally: reset nem ValueError (token tu Context khac) khong duoc de bo dem ket >= 1
+        try:
+            _NGUOI_HOI.reset(token)
+        finally:
+            with _KHOA_DEM:
+                _DANG_PHUC_VU = max(0, _DANG_PHUC_VU - 1)
 
 
 @contextlib.contextmanager
@@ -235,43 +249,45 @@ def kiem_luot_mes(headers: Any) -> None:
         raise _ghi(k, TronNguoiHoi("header MES khac token nguoi hoi da khai"))
 
 
-def _host_mes() -> set:
-    """Host MES cua cau hinh (doc moi luot: env doi trong test / reload khong lot)."""
-    hs = set()
-
-    def _them(u: Any) -> None:
-        try:
-            h = urlsplit(str(u).strip()).hostname
-        except ValueError:
-            h = None
-        if h:
-            hs.add(h.lower())
-    for k, v in os.environ.items():
-        if k in ("EXTERNAL_API_BASE_URL", "MES_TEST_URL") or k.startswith("MES_FACTORY_BASE_URL_"):
-            _them(v)
-        elif k in ("MES_FACTORY_BASE_URLS", "MES_WEB_BASE_URLS"):
-            try:
-                d = json.loads(v)
-            except ValueError:
-                d = None
-            for x in (d.values() if isinstance(d, dict) else []):
-                _them(x)
-    return hs
+_KHOA_ENV_MES = ("EXTERNAL_API_BASE_URL", "EXTERNAL_API_PREFIX", "MES_TEST_URL", "MES_FACTORY_BASE_URLS",
+                 "MES_FACTORY_ROUTES", "EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN")
+_DICH_CACHE: Dict[Any, Tuple[frozenset, frozenset]] = {}
 
 
-def _token_dich_vu() -> set:
-    return {t for t in (_mt.clean(os.environ.get(k)) for k in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN"))
-            if t}
+def _dich_va_token() -> Tuple[frozenset, frozenset]:
+    """(tap (host, cong) MES, tap token dich vu). Dich lay tu mes_cau_hinh - CUNG ham tach URL voi mes_api_adapter (khong
+    co bo parser thu hai). Cache theo GIA TRI env (doi env luc chay -> khoa moi), khong json.loads moi request."""
+    env = os.environ
+    khoa = tuple((k, env.get(k)) for k in _KHOA_ENV_MES) + tuple(
+        sorted((k, v) for k, v in env.items() if k.startswith("MES_FACTORY_BASE_URL_")))
+    kq = _DICH_CACHE.get(khoa)
+    if kq is None:
+        from app.adapters import mes_cau_hinh
+        tok = frozenset(t for t in (_mt.clean(env.get(k)) for k in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN",
+                                                                     "MES_API_TOKEN")) if t)
+        kq = (mes_cau_hinh.dich_mes(env), tok)
+        if len(_DICH_CACHE) > 64:  # env doi lien tuc (test) khong lam phinh bo nho
+            _DICH_CACHE.clear()
+        _DICH_CACHE[khoa] = kq
+    return kq
 
 
-def kiem_luot_mang(host: Any, headers: Any) -> None:
-    """BAI 54 v7: CHOT o TANG MANG (transport httpx, moi client: gateway, httpx thang, client tao truoc). Trong tien
-    trinh phuc vu, request toi host MES (hoac mang token dich vu toi bat ky host nao) phai khop khai bao cua luot
-    (kiem_luot_mes). Tien trinh job (khong phuc vu yeu cau) khong bi dung: chup_api / doi_chieu_ky chay o day."""
+def kiem_luot_mang(host: Any, headers: Any, port: Optional[int] = None, scheme: Optional[str] = None) -> None:
+    """BAI 54 v7: CHOT o TANG MANG (luoi an toan duoi chot gateway). Trong tien trinh phuc vu, request toi DICH MES
+    (host chuan + cong, cung nguon voi adapter) hoac mang token dich vu toi bat ky dich nao phai khop khai bao cua luot
+    (kiem_luot_mes). Tien trinh job (khong phuc vu yeu cau) khong bi dung: chup_api / doi_chieu_ky chay o day.
+    port=None (goi tay, khong biet cong) -> so theo host. Dich vu khac cung host nhung khac cong khong bi chan oan."""
     if not dang_phuc_vu():
         return
-    h = str(host or "").lower()
-    if h in _host_mes() or _mt.clean(doc_header(headers)) in _token_dich_vu():
+    from app.adapters import mes_cau_hinh
+    dich, tok_dv = _dich_va_token()
+    h = mes_cau_hinh.chuan_host(host)
+    if port is None and scheme is None:
+        la_mes = any(h == dh for dh, _ in dich)
+    else:
+        c = port if port is not None else {"https": 443}.get(str(scheme or "http").lower(), 80)
+        la_mes = (h, int(c)) in dich
+    if la_mes or _mt.clean(doc_header(headers)) in tok_dv:
         kiem_luot_mes(headers)
 
 
@@ -288,16 +304,39 @@ def _cai_chot_mang() -> None:
     goc_a, goc_s = A.handle_async_request, S.handle_request
 
     async def handle_async_request(self: Any, request: Any) -> Any:
-        kiem_luot_mang(request.url.host, request.headers)
+        u = request.url
+        kiem_luot_mang(u.host, request.headers, u.port, u.scheme)
         return await goc_a(self, request)
 
     def handle_request(self: Any, request: Any) -> Any:
-        kiem_luot_mang(request.url.host, request.headers)
+        u = request.url
+        kiem_luot_mang(u.host, request.headers, u.port, u.scheme)
         return goc_s(self, request)
     handle_async_request._b54_chot = True  # type: ignore[attr-defined]
     handle_request._b54_chot = True  # type: ignore[attr-defined]
     A.handle_async_request = handle_async_request  # type: ignore[method-assign]
     S.handle_request = handle_request  # type: ignore[method-assign]
+    _cai_chot_requests()
+
+
+def _cai_chot_requests() -> None:
+    """requests (call_llm, groq_keys.chat_sync) khong qua transport httpx: boc HTTPAdapter.send - cua chung moi
+    Session / requests.post. Idempotent."""
+    try:
+        from requests.adapters import HTTPAdapter
+    except ImportError:  # requests chi la phu thuoc cua duong LLM
+        return
+    if getattr(HTTPAdapter.send, "_b54_chot", False):
+        return
+    goc = HTTPAdapter.send
+
+    def send(self: Any, request: Any, *a: Any, **k: Any) -> Any:
+        from urllib.parse import urlsplit as _us
+        p = _us(request.url)
+        kiem_luot_mang(p.hostname, request.headers, p.port, p.scheme)
+        return goc(self, request, *a, **k)
+    send._b54_chot = True  # type: ignore[attr-defined]
+    HTTPAdapter.send = send  # type: ignore[method-assign]
 
 
 def loi_khai_bao_bi_nuot() -> Optional[BaseException]:

@@ -3,7 +3,7 @@ import json
 import re
 import httpx
 
-from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
+from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, MesChuaCoApi, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 import asyncio
@@ -188,17 +188,11 @@ class ApiDataAdapter:
 
     def __init__(self, base_url: str | None = None):
         # Use external API config if available (prefer explicit base + prefix)
-        env_base = os.getenv("EXTERNAL_API_BASE_URL")
-        env_prefix = os.getenv("EXTERNAL_API_PREFIX", "")
+        # BAI 54 v7: URL goc doc o MOT noi (mes_cau_hinh) chung voi chot mang auth_plan
         if base_url:
             self.base_url = base_url
-        elif env_base:
-            # build full URL: base + prefix + /report
-            prefix = env_prefix.rstrip("/")
-            self.base_url = f"{env_base.rstrip('/')}{prefix}/report"
         else:
-            # fallback to legacy test URL
-            self.base_url = os.getenv("MES_TEST_URL", "http://mes-test:5000/report")
+            self.base_url = mes_cau_hinh.url_bao_cao(os.environ)
 
         # timeout (seconds)
         try:
@@ -222,34 +216,8 @@ class ApiDataAdapter:
         #   MES_FACTORY_BASE_URLS={"FAC01":"http://10.0.0.1:9082","DJVN1":"http://10.0.0.1:9083"}
         # Backward-compatible: per-factory env vars.
         #   MES_FACTORY_BASE_URL_FAC01=http://10.0.0.1:9082
-        self._factory_base_urls: Dict[str, str] = {}
-
-        raw_map = os.getenv("MES_FACTORY_BASE_URLS") or os.getenv("MES_FACTORY_ROUTES")
-        if raw_map and isinstance(raw_map, str):
-            candidate = raw_map.strip()
-            # Allow quoting in .env files
-            if (candidate.startswith('"') and candidate.endswith('"')) or (candidate.startswith("'") and candidate.endswith("'")):
-                candidate = candidate[1:-1].strip()
-            try:
-                parsed = json.loads(candidate)
-                if isinstance(parsed, dict):
-                    for code, url in parsed.items():
-                        if not isinstance(code, str) or not isinstance(url, str):
-                            continue
-                        c = code.strip().upper()
-                        u = url.strip().rstrip("/")
-                        if c and u:
-                            self._factory_base_urls[c] = u
-            except Exception:
-                # Ignore invalid JSON and continue with per-factory env vars
-                pass
-
-        for k, v in os.environ.items():
-            if not k.startswith("MES_FACTORY_BASE_URL_"):
-                continue
-            code = k.replace("MES_FACTORY_BASE_URL_", "").strip().upper()
-            if code and v:
-                self._factory_base_urls[code] = str(v).strip().rstrip("/")
+        # BAI 54 v7: tach o mes_cau_hinh (go dau nhay .env, ROUTES, bien rieng de len) - chung voi chot mang
+        self._factory_base_urls: Dict[str, str] = mes_cau_hinh.ban_do_url_nha_may(os.environ)
 
         # Optional per-factory default query params (org hierarchy, line/process lists, etc.)
         # Example:

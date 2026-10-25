@@ -465,10 +465,12 @@ def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, 
     budget = chup_api.Budget(min(int(tran), TRAN_MES))
     d = tempfile.mkdtemp(prefix="doi_chieu_ky.", dir=goc)  # goc: test dat trong thu muc tam cua no
     # BAI 54 v7: job goi MES THANG bang token dich vu (khong qua mes_gateway) -> chi o tien trinh job, khong bao gio
-    # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong)
-    from app.adapters import auth_plan as _ap
-    _ap.chi_ngoai_tien_trinh_phuc_vu("doi_chieu_ky")
+    # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong). Chi khi TU mo client that: client
+    # truyen vao (test / ben goi) khong ra mang qua duong nay; client httpx that truyen vao van qua chot tang mang.
     own = client is None
+    if own:
+        from app.adapters import auth_plan as _ap
+        _ap.chi_ngoai_tien_trinh_phuc_vu("doi_chieu_ky")
     client = client or httpx.Client()
     loi = ""
     try:
