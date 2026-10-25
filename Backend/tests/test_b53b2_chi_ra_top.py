@@ -236,7 +236,9 @@ def phan_c():
           and chi_mot(t, "BA00", TMS_TEN))
     t = crt.tra_loi(D, rows_line(H05_T8, TMS_TEN), "en-US")
     check("C14 en ty le 82.24%% (%s)" % t, t and "82.24%" in t and "CA01" in t)
-    check("C15 ko -> None (khong co mau cau)", crt.tra_loi(D, rows_line(H05_T8, TMS_TEN), "ko") is None)
+    # BAI56 vong 2: moi cau o khung_tra_loi, day du vi/en/ko -> ko ra cau tieng Han (khong con None)
+    _k = crt.tra_loi(D, rows_line(H05_T8, TMS_TEN), "ko") or ""
+    check("C15 ko -> cau tieng Han, giu so", any("\uac00" <= c <= "\ud7a3" for c in _k) and "82.24%" in _k)
     # Bang lon: 2000 line khong treo, tra dung line thap nhat
     big = [{"lineCode": "L%04d" % i, "totalPlanQty": 100, "totalActualQty": 50 + (i % 50)} for i in range(2000)]
     big.append({"lineCode": "LMIN", "totalPlanQty": 100, "totalActualQty": 1})

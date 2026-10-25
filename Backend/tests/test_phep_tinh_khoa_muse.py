@@ -6,7 +6,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 from app.ai import phep_tinh as P
-from app.response_blocks import column_label, _LABELS_VI, _LABELS_EN
+from app.response_blocks import column_label
+from app import columns as _columns
+_LABELS_VI = {k: v["vi"] for k, v in _columns.NHAN.items()}  # BAI56 v5: mot bang nhan columns.NHAN (vi/en/ko)
+_LABELS_EN = {k: v["en"] for k, v in _columns.NHAN.items()}
 import app.response_blocks as RB
 fails = 0
 total = 0
@@ -86,11 +89,11 @@ r = T({"loai": "trung_binh", "cot": "plan_attainment_percent"},
       [{"plan_attainment_percent": 80}, {"plan_attainment_percent": 90}], "vi")
 check("22 gop-vi cot-nhan giu so", VI["totalActualQty"] in kt(r) and "totalActualQty" not in kt(r)
       and "d\u00f2ng 1" in kt(r))
-check("23 lydo-gop rac", P._ly_do_gop(None, "vi") is None and P._ly_do_gop(5, "vi") == 5
-      and P._ly_do_gop("", "vi") == "")
-check("24 lydo-gop giu so", "2" in P._ly_do_gop("d\u00f2ng 2 thi\u1ebfu c\u1ed9t totalActualQty/actualQty", "vi"))
-check("24b lydo-gop doi khoa", "totalActualQty" not in P._ly_do_gop("d\u00f2ng 2 thi\u1ebfu c\u1ed9t totalActualQty", "vi")
-      and VI["totalActualQty"] in P._ly_do_gop("d\u00f2ng 2 thi\u1ebfu c\u1ed9t totalActualQty", "vi"))
+check("23 lydo-gop rac", P._ly_do_gop(None, "vi") == "" and P._ly_do_gop(5, "vi") == ""
+      and P._ly_do_gop({"ly_do_ma": []}, "vi") == "")
+check("24 lydo-gop giu so", "2" in P._ly_do_gop({"ly_do_ma": [{"ma": "thieu_cot", "dong": 2, "cot": ["totalActualQty", "actualQty"]}]}, "vi"))
+check("24b lydo-gop doi khoa", "totalActualQty" not in P._ly_do_gop({"ly_do_ma": [{"ma": "thieu_cot", "dong": 2, "cot": ["totalActualQty"]}]}, "vi")
+      and VI["totalActualQty"] in P._ly_do_gop({"ly_do_ma": [{"ma": "thieu_cot", "dong": 2, "cot": ["totalActualQty"]}]}, "vi"))
 check("24c doc-cot giu so dong", "1" in T({"loai": "tong", "cot": "totalActualQty"},
       [{"totalActualQty": None, "lineCode": "L1"}], "vi")["khong_tinh_duoc"])
 r = T({"loai": "tong", "cot": "totalActualQty"}, [{"x": 1}], "vi")
@@ -120,12 +123,19 @@ check("30 ds_nhan trung", P._ds_nhan(["totalActualQty", "actualQty", "month"], "
 check("31 vanban-rac", P._van_ban_nhan(None, "vi") is None and P._van_ban_nhan(3, "en") == 3)
 check("32 tong-en total", T({"loai": "tong", "cot": "totalActualQty"}, ROWS, "en")["ket_qua"][0]["nhan"].startswith("total"))
 _DAU = re.compile("[\u00c0-\u1ef9]")
-for _m in ["dòng 2 thiếu cột totalActualQty/actualQty", "dòng 1 cột totalActualQty không đọc được số ('abc')", "dòng 3 cột actualQty âm (-5)", "tổng mẫu ≤ 0 (0)", "tổng sl không hữu hạn", "không có dòng", "chỉ số không biết cách gộp", "sổ chỉ số thiếu thành phần OEE", "OA: dòng 1 thiếu cột work_minutes; OP: tổng mẫu ≤ 0 (0)"]:
-    _v, _e = P._ly_do_gop(_m, "vi"), P._ly_do_gop(_m, "en")
-    check("33 gop-vi so %r" % _m, all(x in _e or True for x in __import__("re").findall(r"\d+", _m)) and not re.search(r"\b(totalActualQty|actualQty|actual_qty|work_minutes)\b", _v))
+for _m, _so in ([[{"ma": "thieu_cot", "dong": 2, "cot": ["totalActualQty", "actualQty"]}], ["2"]],
+               [[{"ma": "khong_doc_so", "dong": 1, "cot": "totalActualQty", "gia_tri": "abc"}], ["1", "'abc'"]],
+               [[{"ma": "am", "dong": 3, "cot": "actualQty", "gia_tri": -5}], ["3", "-5"]],
+               [[{"ma": "mau_le_0", "mau": 0}], ["0"]], [[{"ma": "tong_khong_huu_han", "phan": "sl"}], []],
+               [[{"ma": "khong_dong"}], []], [[{"ma": "khong_cach_gop"}], []], [[{"ma": "thieu_thanh_phan"}], []],
+               [[{"ma": "thanh_phan", "ky_hieu": "OA", "ly_do_ma": [{"ma": "thieu_cot", "dong": 1, "cot": ["work_minutes"]}]},
+                 {"ma": "thanh_phan", "ky_hieu": "OP", "ly_do_ma": [{"ma": "mau_le_0", "mau": 0}]}], ["OA", "1", "OP"]]):
+    _v, _e = P._ly_do_gop({"ly_do_ma": _m}, "vi"), P._ly_do_gop({"ly_do_ma": _m}, "en")
+    check("33 gop-vi so %r" % _m, all(x in _v and x in _e for x in _so) and _v and _e and not re.search(r"\b(totalActualQty|actualQty|actual_qty|work_minutes)\b", _v + _e))
     check("34 gop-en latinh %r" % _m, not _DAU.search(_e))
-check("35 gop-la tra nguyen", P._ly_do_gop("cau la hoan toan", "en") == "cau la hoan toan")
-check("36 gop-rac", P._ly_do_gop(None, "vi") is None and P._ly_do_gop(5, "en") == 5 and P._ly_do_gop("", "vi") == "")
+check("35 gop-ma la -> cau chung dung ngon ngu", P._ly_do_gop({"ly_do_ma": [{"ma": "ma_la"}]}, "en") == "cannot be combined"
+      and P._ly_do_gop({"ly_do_ma": "chuoi cu"}, "vi") == "không gộp được")
+check("36 gop-rac", P._ly_do_gop(None, "vi") == "" and P._ly_do_gop(5, "en") == "" and P._ly_do_gop("", "vi") == "")
 for _lg in ("vi", "en"):
     _r = T({"loai": "tong", "cot": "MA_RAC_XYZ"}, ROWS, _lg)
     check("37 spec-rac-%s khong in rac" % _lg, "12345" not in (T({"loai": "tong", "cot": 12345}, ROWS, _lg).get("khong_tinh_duoc") or ""))
@@ -152,7 +162,7 @@ for _ten, _fn in (("None", lambda c, l="vi": None), ("backslash", lambda c, l="v
         _r = T({"loai": "tong", "cot": "totalActualQty"}, ROWS, "vi")
         _v = P.khoi_van_ban(_r, "vi")
         check("43 label-%s khong sap" % _ten, "None" not in _v)
-        check("44 gop-label-%s khong sap" % _ten, isinstance(P._ly_do_gop("dòng 2 thiếu cột totalActualQty", "vi"), str))
+        check("44 gop-label-%s khong sap" % _ten, isinstance(P._ly_do_gop({"ly_do_ma": [{"ma": "thieu_cot", "dong": 2, "cot": ["totalActualQty"]}]}, "vi"), str))
     except Exception:
         check("43 label-%s khong sap" % _ten, False)
     finally:

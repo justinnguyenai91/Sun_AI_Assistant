@@ -290,7 +290,7 @@ MUT = {
     "m5 log kem gia tri": ([("app/adapters/mes_token.py", '-> goi MES khong token",', '-> goi MES khong token %s",'),
                             ("app/adapters/mes_token.py", "ten_adapter, len(raw) if isinstance(raw, str) else 0)",
                              "ten_adapter, len(raw) if isinstance(raw, str) else 0, raw)")], "f"),
-    "m6 bo nhanh ko": ([("app/app.py", 'if locale == "ko":', "if False:")], "a"),  # BAI 54 v5b: _tra_loi_loi_khai_bao
+    "m6 bo nhanh ko": ([("app/app.py", 'msg = ktl.cau("token_hong", locale)', 'msg = ktl.cau("token_hong", "en")')], "a"),
 }
 
 

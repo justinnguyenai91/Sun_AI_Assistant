@@ -327,12 +327,12 @@ if len(sys.argv) > 1 and sys.argv[1] == "--probe":
 fails = total = 0
 
 
-def check(name, cond):
+def check(name, cond, chi_tiet=""):
     global fails, total
     total += 1
     if not cond:
         fails += 1
-        print("SAI ", name)
+        print("SAI ", name, chi_tiet)
 
 
 def chay_probe(backend, chon=None):
@@ -590,7 +590,22 @@ try:
             for i, a in enumerate(kq.get(ten) or []):
                 b = _l(kq_cu, ten, i)
                 for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
-                    check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and a.get(k) == b.get(k))
+                    va, vb = a.get(k), b.get(k) if b else None
+                    if k == "chat_text" and ten == "g_ok_ko" and isinstance(va, str) and isinstance(vb, str):
+                        # BAI56 vong 3 (ghi chu du lieu cho nguoi dung ko phai bang tieng Han, truoc do roi ve tieng Anh).
+                        # Vong 4 (tester): KHONG bo dong "ℹ️" khoi phep so sanh nua. Phan khong phai ghi chu y het ban cu;
+                        # moi dong "ℹ️" duoc SO TUNG DONG: cung so dong, cung day so (khong doi con so), ban moi co chu Han.
+                        import re as _re
+                        _num = lambda t: _re.findall(r"\d+(?:[.,]\d+)?", t)
+                        _la = [x for x in va.split("\n") if x.startswith("ℹ️")]
+                        _lb = [x for x in vb.split("\n") if x.startswith("ℹ️")]
+                        check("G %s.%d: ghi chu ℹ️ cung so dong va cung con so nhu %s" % (ten, i, GOC),
+                              len(_la) == len(_lb) and all(_num(x) == _num(y) for x, y in zip(_la, _lb)))
+                        check("G %s.%d: moi dong ghi chu ℹ️ bang tieng Han" % (ten, i),
+                              all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
+                        va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
+                        vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
+                    check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and va == vb)
                 check("G %s.%d: khong co dau chua co so" % (ten, i), a.get("chua_co_so") is None)
         # Khac biet DA GHI RO: luot loi sau chot nay luu ngu canh (ban cu khong) -> cau tiep khac
         check("ban %s: luot loi KHONG luu ngu canh (khac biet da ghi ro)" % GOC,

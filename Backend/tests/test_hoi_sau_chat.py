@@ -811,9 +811,13 @@ try:
         "nghi_pham_linh_kien": [{"loai": "part_material", "ma": "P", "so_ky": 1}],
         "lich_nhan_luc": {"ky": {}, "nen": {}}})
     keys = sorted({k for r_ in rows_all for k in r_ if k != "section"})
-    thieu_vi = [k for k in keys if k not in rb._LABELS_VI and k not in ("lineCode", "modelCode")]
-    thieu_en = [k for k in keys if k not in rb._LABELS_EN and k not in ("lineCode", "modelCode")]
-    check("14f moi cot hoi sau co nhan VI (%s) va EN (%s)" % (thieu_vi, thieu_en), not thieu_vi and not thieu_en)
+    from app import columns as _columns  # BAI56 v5: mot bang nhan vi/en/ko
+
+    thieu_vi = [k for k in keys if not (_columns.NHAN.get(k) or {}).get("vi") and k not in ("lineCode", "modelCode")]
+    thieu_en = [k for k in keys if not (_columns.NHAN.get(k) or {}).get("en") and k not in ("lineCode", "modelCode")]
+    thieu_ko = [k for k in keys if not (_columns.NHAN.get(k) or {}).get("ko") and k not in ("lineCode", "modelCode")]
+    check("14f moi cot hoi sau co nhan VI (%s), EN (%s), KO (%s)" % (thieu_vi, thieu_en, thieu_ko),
+          not thieu_vi and not thieu_en and not thieu_ko)
     _doc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs",
                              "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8").read()
     thieu_doc = [k for k in keys if "`%s`" % k not in _doc]

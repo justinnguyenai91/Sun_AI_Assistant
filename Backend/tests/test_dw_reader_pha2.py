@@ -22,6 +22,7 @@ BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, BACKEND)
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+from app import columns  # noqa: E402
 from app.adapters import dw_reader  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 
@@ -163,7 +164,9 @@ def part_view_stock():
         for trial in range(200):
             wh, ln, sp = api_rows(rng, rng.randint(0, 12)), api_rows(rng, rng.randint(0, 12)), api_rows(rng, rng.randint(0, 12))
             for raw in raws_same:
-                a = o._view_stock(wh, ln, sp, "FAC01", raw)
+                # BAI 56 v5: ban cu phat khoa Viet (= nhan vi) -> doi ve khoa ky thuat roi moi so (gia tri, thu tu giu)
+                a = [{(columns.khoa_theo_nhan(k, list(columns.NHAN)) or k): v for k, v in r.items()}
+                     for r in o._view_stock(wh, ln, sp, "FAC01", raw)]
                 b = n._view_stock(wh, ln, sp, "FAC01", raw)
                 if a != b:
                     diffs.append((trial, raw))
@@ -176,10 +179,10 @@ def part_view_stock():
               {"material": {"code": "C", "name": "c"}, "currentQty": 0}]
         sp = [{"material": {"code": "B", "name": "b"}, "currentQty": 4}]
         rows = n._view_stock(wh, ln, sp, "FAC01", "tồn trên line và nhà cung cấp")
-        by = {r["Mã vật tư"]: r for r in rows}
+        by = {r["material_code"]: r for r in rows}
         check("[v] line+NCC: A (line 2) va B (NCC 4), bo C (ca hai 0): %s" % rows, sorted(by) == ["A", "B"])
         check("[v] line+NCC: co ca hai cot, khong 'Tồn kho' / 'Tồn tại nhà máy'",
-              all("Tồn trên line" in r and "Tồn ở NCC" in r and "Tồn kho" not in r and "Tồn tại nhà máy" not in r
+              all("line_stock_qty" in r and "supplier_stock_qty" in r and "stock_qty" not in r and "factory_stock_qty" not in r
                   for r in rows))
         # duong kho cung luat cot voi duong API
         dw = [{"material_code": "A", "material_name": "a", "scope": "warehouse", "unit": "EA", "closing_qty": 9},
@@ -189,10 +192,10 @@ def part_view_stock():
         for raw in ("tồn kho", "tồn trên line", "nhà cung cấp", "tồn trên line và nhà cung cấp"):
             api = n._view_stock(wh + [{"material": {"code": "C", "name": "c"}, "currentQty": 5}], ln, sp, "FAC01", raw)
             kho = n._view_stock_dw(dw, "FAC01", raw)
-            ca = [{k for k in r if k.startswith("Tồn") and k != "Tồn tại nhà máy"} for r in api]
-            ck = [{k for k in r if k.startswith("Tồn")} for r in kho]
+            ca = [{k for k in r if k.endswith("stock_qty") and k != "factory_stock_qty"} for r in api]
+            ck = [{k for k in r if k.endswith("stock_qty")} for r in kho]
             check("[v] %r: kho va API cung tap ma + cung cot so luong (tru 'Tồn tại nhà máy')" % raw,
-                  sorted(r["Mã vật tư"] for r in api) == sorted(r["Mã vật tư"] for r in kho) and
+                  sorted(r["material_code"] for r in api) == sorted(r["material_code"] for r in kho) and
                   sorted(map(sorted, ca)) == sorted(map(sorted, ck)))
     finally:
         shutil.rmtree(tmp)

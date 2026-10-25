@@ -41,7 +41,7 @@ def so_sanh():
     a = gia_tri([dong_api(*r) for r in GOC], False)
     for ten in k:
         if not (k[ten]["gop"] and a[ten]["gop"]) or abs(k[ten]["gia_tri"] - a[ten]["gia_tri"]) > 0.01:
-            loi.append((ten, k[ten]["gia_tri"], a[ten]["gia_tri"], k[ten]["ly_do"]))
+            loi.append((ten, k[ten]["gia_tri"], a[ten]["gia_tri"], k[ten]["ly_do_ma"]))
     return loi
 
 
@@ -117,7 +117,7 @@ def gop_tb_pct(rows, ten):
     vs = [v for v in vs if v is not None]
     if not vs:
         return goc_gop(rows, ten)
-    return {"chi_so": ten, "gop": True, "cach_gop": "tb", "ly_do": None, "tu": 1.0, "mau": 1.0,
+    return {"chi_so": ten, "gop": True, "cach_gop_ma": {"ma": "tb"}, "ly_do_ma": [], "tu": 1.0, "mau": 1.0,
             "gia_tri": round(sum(vs) / len(vs), 2), "so_dong": len(rows)}
 
 

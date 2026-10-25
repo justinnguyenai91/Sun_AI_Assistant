@@ -110,7 +110,8 @@ for loai in ("vật tư", "máy", "công đoạn", "line", "model"):
                      ("e", en), ("v", en), ("k", en)):
         check("2 %r ten_loai(%r)" % (loai, lg), TT.ten_loai(loai, lg) == mong, TT.ten_loai(loai, lg))
     check("2 %r bool True=vi False=en" % loai, TT.ten_loai(loai, True) == vi and TT.ten_loai(loai, False) == en)
-    check("2 %r so 1 -> vi, 0 -> en (truthy cu)" % loai, TT.ten_loai(loai, 1) == vi and TT.ten_loai(loai, 0) == en)
+    # BAI56 C24L: gia tri khong phai chuoi (so) -> vi; chi bool False -> en (truoc do 0 -> en theo truthy)
+    check("2 %r so 1 -> vi, 0 -> vi (C24L)" % loai, TT.ten_loai(loai, 1) == vi and TT.ten_loai(loai, 0) == vi)
 for bad in (None, 5, "", "khong-co-loai"):
     try:
         TT.ten_loai(bad, "  ")

@@ -63,7 +63,9 @@ def _ham_app(ten):
     src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
     for node in ast.walk(ast.parse(src)):
         if isinstance(node, ast.FunctionDef) and node.name == ten:
-            ns = {}
+            # BAI56: cau cua app.py dung khung_tra_loi (ktl) -> cung cap ten ktl cho ham trich
+            from app.ai import khung_tra_loi as _ktl
+            ns = {"ktl": _ktl}
             exec(compile(ast.Module(body=[node], type_ignores=[]), "app.py", "exec"), ns)
             return ns[ten]
     raise LookupError(ten)
@@ -611,8 +613,8 @@ DOT_BIEN = {
                                                  "                    san = _khoi_text(chu)\n")],
     "clarify bo chat_text, chi ghep cau hoi": [("        if chat_text:\n            return _du_lua_chon(chat_text, b, ngon)\n",
                                                 "        if False:\n            return chat_text\n")],
-    "ko roi ve vi": [('    return "vi" if lg.startswith("vi") else ("ko" if lg.startswith("ko") else "en")',
-                      '    return "vi" if lg.startswith("vi") else "en"')],
+    "ko roi ve vi": [("    return _NGON[khung_tra_loi.ngon_ngu(locale)]",  # BAI56: quyet dinh ngon ngu nam o ktl.ngon_ngu
+                      "    return _NGON[min(khung_tra_loi.ngon_ngu(locale), 1)]")],
     "khong mo ta ui_command": [("    return (mau[ngon] % col) if mau and col else \"\"", "    return \"\"")],
     "khong dung lai khoi text vua chen": [("for x in out + src if x.get(\"type\") == \"text\"",
                                            "for x in src if x.get(\"type\") == \"text\"")],
@@ -644,8 +646,8 @@ DOT_BIEN = {
     "internal_error cua bao_dam_co_chu chi tieng Viet": [(
         "    return bao_dam_khoi_text([notice_loi_noi_bo(ngon)], \"\", locale)",
         "    return bao_dam_khoi_text([notice_loi_noi_bo()], \"\", locale)")],
-    "cau theo ma luon ban vi": [("    return m[ngon] if m else _CAU_MA_KHAC[ngon] % str(code or \"?\")",
-                                 "    return m[\"vi\"] if m else _CAU_MA_KHAC[\"vi\"] % str(code or \"?\")")],
+    "cau theo ma luon ban vi": [("    return khung_tra_loi.cau_theo_ma(code, _ngon(locale))",  # BAI56: cau o ktl, response_blocks chi chuyen
+                                 "    return khung_tra_loi.cau_theo_ma(code, \"vi\")")],
 }
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b106_db_")

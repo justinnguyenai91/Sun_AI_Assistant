@@ -211,7 +211,7 @@ def run(p, kho_rows=None, period=PERIOD, kho_fail=None, check_code=200, api_rows
 
 def by(rows, code):
     for r in rows if isinstance(rows, list) else []:
-        if r.get("Mã vật tư") == code:
+        if r.get("material_code") == code:
             return r
     return None
 
@@ -271,7 +271,7 @@ def main():
               "Biến Động Tồn Kho tháng 8"):
         out, _ = run(plan(raw=q, token=None), api_rows=API)
         a1 = by(out, "A1")
-        check("(R) execute %r -> bang nhap/xuat/ton (%r)" % (q, a1), a1 is not None and "Nhập kho" in a1)
+        check("(R) execute %r -> bang nhap/xuat/ton (%r)" % (q, a1), a1 is not None and "grToWH" in a1)
     for q in ("nhập xuất tồn", "xuất nhập tồn", "biến động tồn kho", "bien dong cua ton kho t8",
               "nhập xuất tồn kho tháng 12/2026", "nhập xuất tồn kho từ 31/12 đến 01/01"):
         check("(R) nhan %r" % q, S._stock_inout(q))
@@ -293,7 +293,7 @@ def main():
         out, _ = run(plan(raw=q, token=None), api_rows=API)
         a1 = by(out, "A1")
         check("(R) B09c2b3 execute %r -> bang nhap/xuat/ton, 1 bao cao (%s)" % (q, MES.fetches),
-              a1 is not None and "Nhập kho" in a1 and len(MES.fetches) == 1)
+              a1 is not None and "grToWH" in a1 and len(MES.fetches) == 1)
     # Ontology: cau phai toi duoc view=stock (inventory -> supply.stock.default), khong chi regex o adapter
     from app.planner.decision_engine import DecisionEngine
     from app.planner.domain_registry import get_registry
@@ -311,42 +311,42 @@ def main():
 
     # ------------------------------------------------------------ (P) cot Chenh lech
     out, _ = run(plan(), kho_rows=[krow("K1", closing_qty=5, current_qty=5, gap_qty=0.0004)])
-    check("(P) gap 0.0004 (lam tron = 0) -> an cot (%r)" % out, out and "Chênh lệch" not in out[0])
+    check("(P) gap 0.0004 (lam tron = 0) -> an cot (%r)" % out, out and "gap" not in out[0])
     out, notes = run(plan(), kho_rows=[krow("K1", closing_qty=5, current_qty=5.5, gap_qty=-0.5),
                                        krow("K2", closing_qty=1, current_qty=1)])
     check("(P) gap am -0.5 -> hien cot o MOI dong (%r)" % out,
-          out and all("Chênh lệch" in r for r in out) and by(out, "K1")["Chênh lệch"] == -0.5
-          and by(out, "K2")["Chênh lệch"] == 0)
+          out and all("gap" in r for r in out) and by(out, "K1")["gap"] == -0.5
+          and by(out, "K2")["gap"] == 0)
     check("(P) co gap -> ghi chu giai thich", "Chênh lệch" in notes)
     out, _ = run(plan(token=None), api_rows=[lab("A1", closingQty=5, currentQty=2, gap=3),
                                               lab("A1", closingQty=0, currentQty=3, gap=-3)])
-    check("(P) API gap +3/-3 cung vat tu -> gop 0 -> an cot (%r)" % out, out and "Chênh lệch" not in out[0])
+    check("(P) API gap +3/-3 cung vat tu -> gop 0 -> an cot (%r)" % out, out and "gap" not in out[0])
     out, _ = run(plan(token=None), api_rows=[lab("A1", closingQty=5, currentQty=5, gap=None)])
-    check("(P) API gap null -> an cot, khong loi", out and "Chênh lệch" not in out[0])
+    check("(P) API gap null -> an cot, khong loi", out and "gap" not in out[0])
     out, _ = run(plan(token=None), api_rows=[lab("A1", closingQty=5, currentQty=5, gap="abc")])
-    check("(P) API gap chuoi hong -> 0, khong loi", out and "Chênh lệch" not in out[0])
+    check("(P) API gap chuoi hong -> 0, khong loi", out and "gap" not in out[0])
 
     # ------------------------------------------------------------ (N) so am / lam tron
     out, _ = run(plan(), kho_rows=[krow("K1", gi_to_line=-3, except_gr=-12, closing_qty=-2, current_qty=-2),
                                    krow("K2", closing_qty=4, current_qty=4)])
     k1 = by(out, "K1")
     check("(N) xuat am / nhap khac am / ton am giu nguyen (%r)" % k1,
-          k1 and k1["Xuất cho line"] == -3 and k1["Nhập khác"] == -12 and k1["Tồn cuối kỳ"] == -2)
-    check("(N) ton am xep cuoi", out and out[-1]["Mã vật tư"] == "K1")
+          k1 and k1["giToLine"] == -3 and k1["exceptGR"] == -12 and k1["closingQty"] == -2)
+    check("(N) ton am xep cuoi", out and out[-1]["material_code"] == "K1")
     out, _ = run(plan(), kho_rows=[krow("K1", gr_to_wh="1234567.12351", closing_qty="0.33333333",
                                         current_qty="0.33333333", month_start_qty="2.0005")])
     k1 = by(out, "K1")
     check("(N) lam tron 3 chu so kho (%r)" % k1,
-          k1 and k1["Nhập kho"] == 1234567.124 and k1["Tồn cuối kỳ"] == 0.333)
+          k1 and k1["grToWH"] == 1234567.124 and k1["closingQty"] == 0.333)
     out, _ = run(plan(token=None), api_rows=[lab("A1", grToWH=0.1, closingQty=0.1, currentQty=0.1),
                                               lab("A1", grToWH=0.2, closingQty=0.2, currentQty=0.2),
                                               lab("A1", grToWH=0.7, closingQty=0.7, currentQty=0.7)])
     a1 = by(out, "A1")
-    check("(N) API gop 0.1+0.2+0.7 -> 1.0 (%r)" % a1, a1 and a1["Nhập kho"] == 1.0 and a1["Tồn cuối kỳ"] == 1.0)
+    check("(N) API gop 0.1+0.2+0.7 -> 1.0 (%r)" % a1, a1 and a1["grToWH"] == 1.0 and a1["closingQty"] == 1.0)
     out, _ = run(plan(), kho_rows=[krow("K1", closing_qty="-0.0004", current_qty="-0.0004", gi_to_line="-0.0001")])
     k1 = by(out, "K1")
     check("(N) B09c2b3 (c) -0.0004 lam tron -> khong hien '-0.0' (%r)" % (json.dumps(k1, ensure_ascii=False),),
-          k1 is not None and "-0.0" not in json.dumps(k1) and k1["Tồn cuối kỳ"] == 0.0)
+          k1 is not None and "-0.0" not in json.dumps(k1) and k1["closingQty"] == 0.0)
     out, _ = run(plan(token=None), api_rows=[lab("A1", grToWH=-0.0002, closingQty=-0.0003, currentQty=-0.0003)])
     a1 = by(out, "A1")
     check("(N) B09c2b3 (c) API -0.0003 -> khong '-0.0' (%r)" % (a1,), a1 is not None and "-0.0" not in json.dumps(a1))
@@ -374,9 +374,9 @@ def main():
                                        krow("K2", closing_qty=5, current_qty=5)])
     k1 = by(out, "K1")
     check("(K) B09c2b3 (b) kho tra trung ma -> mot dong K1 (%d dong)" % len(out or []),
-          isinstance(out, list) and len([r for r in out if r["Mã vật tư"] == "K1"]) == 1 and len(out) == 2)
+          isinstance(out, list) and len([r for r in out if r["material_code"] == "K1"]) == 1 and len(out) == 2)
     check("(K) B09c2b3 (b) trung ma -> cong don cac cot so (%r)" % k1,
-          k1 is not None and k1["Tồn cuối kỳ"] == 3 and k1["Nhập kho"] == 10 and k1["Tên vật tư"] == "Vat tu 1")
+          k1 is not None and k1["closingQty"] == 3 and k1["grToWH"] == 10 and k1["material_name"] == "Vat tu 1")
     check("(K) B09c2b3 (b) ghi chu 'du lieu ky trung, da cong' (%s)" % notes,
           "dữ liệu kỳ trùng, đã cộng" in notes and "1 vật tư" in notes)
     check("(K) B09c2b3 (b) dem ton dau ky theo vat tu, khong theo dong (%s)" % notes,
@@ -427,8 +427,8 @@ def main():
     mixed = [lab("A1", closingQty=5, currentQty=5), lab("A2", closingQty=0, currentQty=9)]
     out, notes = run(plan(token=None, month="2026-10"), api_rows=mixed)
     a2 = by(out, "A2")
-    check("(M) B09c2b3 (f) ky mo closingQty mot phan: khong doi so (A2 Ton cuoi ky = %r)" % (a2 and a2["Tồn cuối kỳ"]),
-          a2 is not None and a2["Tồn cuối kỳ"] == 0 and by(out, "A1")["Tồn cuối kỳ"] == 5)
+    check("(M) B09c2b3 (f) ky mo closingQty mot phan: khong doi so (A2 Ton cuoi ky = %r)" % (a2 and a2["closingQty"]),
+          a2 is not None and a2["closingQty"] == 0 and by(out, "A1")["closingQty"] == 5)
     check("(M) B09c2b3 (f) ghi chu 'Ton cuoi ky 0 o dong chua chot = MES chua chot' (%s)" % notes,
           "Tồn cuối kỳ 0 ở dòng chưa chốt = MES chưa chốt" in notes and "1 vật tư" in notes)
     out, notes = run(plan(token=None, month="2026-10"), api_rows=[lab("A1", closingQty=5, currentQty=5)])
@@ -440,7 +440,7 @@ def main():
     # ------------------------------------------------------------ (E) B09c2b3 (e) giai thich Chenh lech o API ky dong
     out, notes = run(plan(token=None, month="2025-12"),
                      api_rows=[lab("A1", closingQty=5, currentQty=4, gap=1), lab("A2", closingQty=3, currentQty=3)])
-    check("(E) API ky dong co gap -> hien cot (%r)" % out, out and all("Chênh lệch" in r for r in out))
+    check("(E) API ky dong co gap -> hien cot (%r)" % out, out and all("gap" in r for r in out))
     check("(E) API ky dong co gap -> ghi chu giai thich nhu duong kho (%s)" % notes,
           "Cột Chênh lệch = tồn chốt − tồn tính theo nhập/xuất" in notes)
     out, notes = run(plan(token=None, month="2025-12"), api_rows=[lab("A1", closingQty=5, currentQty=5)])

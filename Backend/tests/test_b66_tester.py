@@ -383,7 +383,8 @@ for lc in ("vi", "en", "ko"):
     sach = {"vi": "Có", "en": "There are", "ko": "시리얼"}[lc]
     check("C2 %s: dung ngon ngu" % lc, sach in t, t)
 r = Env(TRONG, find=tw()).run(locale="fr")
-check("C2 locale la 'fr' -> roi ve vi, khong sap", "Có" in r["chat_text"], r)
+# C24L (BAI56, S2 22/10): "locale la -> en" (truoc day la -> vi); khong sap, ra cau en
+check("C2 locale la 'fr' -> en (C24L), khong sap", "There are" in r["chat_text"], r)
 r = Env(TRONG, find=tw()).run(locale=None)
 check("C2 locale None -> vi", "Có" in r["chat_text"], r)
 r = Env(TRONG, find=tw()).run(locale="EN-us")

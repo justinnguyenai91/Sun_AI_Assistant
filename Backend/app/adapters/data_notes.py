@@ -19,6 +19,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.dw import gio_vn
+from app.ai import khung_tra_loi as ktl
 
 _state: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("sun_data_notes", default=None)
 _TZ = gio_vn.VN
@@ -70,6 +71,15 @@ def mark_note(vi: str, en: str, ko: Optional[str] = None, dau: bool = False,
             # B98 (c): thong tin de warnings() gop "Số vô lý" (OP > 100) va ghi chu ly do theo line (B60) thanh MOT
             # dong, moi line neu mot lan. snapshot()["notes"] giu nguyen tung ghi chu (kiem_so, test cu doc no).
             st.setdefault("gop", {}).setdefault((vi, en), gop)
+
+
+def ghi_cau(ma: str, *, gop: Optional[Dict[str, Any]] = None, **tham_so: Any) -> None:
+    """mark_note ba ngon ngu cho cau trong catalog khung_tra_loi (vi, en, ko). Gia tri tham so la ham(lg) thi duoc tinh
+    theo tung ngon ngu (vd ten loai nghi pham); con lai dung nguyen. gop (tuy chon) la thong tin gop cua mark_note."""
+    def tp(lg: str) -> Dict[str, Any]:
+        return {k: (v(lg) if callable(v) else v) for k, v in tham_so.items()}
+
+    mark_note(ktl.cau(ma, "vi", **tp("vi")), ktl.cau(ma, "en", **tp("en")), ktl.cau(ma, "ko", **tp("ko")), gop=gop)
 
 
 # Ly do bang bi cat (B10f vong 3). Mac dinh "cap" = cham tran MES_MAX_PAGES nhu truoc.
@@ -126,7 +136,8 @@ def warnings_phan(is_vi: bool, period_open: bool, now: Optional[float] = None,
     """B101: canh bao tach theo VAI de khung_tra_loi.lap dat dung cho — "dau" (ghi chu doi nghia con so, H74: truoc
     cau tra loi chinh), "canh_bao" (⚠️ bang bi cat) + "ghi_chu" (ℹ️, khoi SAU cau tra loi chinh), "tuoi" (🕒, cuoi)."""
     snap = snapshot()
-    is_ko = (not is_vi) and str(lang or "").strip().lower().startswith("ko")
+    loc = ktl.ngon_tu(is_vi, lang)  # ngon ngu cua cau do module nay dung (vi / en / ko)
+    is_ko = ktl.ngon_ngu(loc) == 2
     ko_map = (_state.get() or {}).get("notes_ko") or {}
     dau = list((_state.get() or {}).get("notes_dau") or [])
     p: Dict[str, List[str]] = {"dau": [], "canh_bao": [], "tuoi": [], "ghi_chu": []}
@@ -139,28 +150,16 @@ def warnings_phan(is_vi: bool, period_open: bool, now: Optional[float] = None,
         of = (" / %d" % t["total_pages"]) if t.get("total_pages") else ""
         reason = t.get("reason") or REASON_CAP
         if reason == REASON_CAP:
-            out.append(
-                "⚠️ Dữ liệu chưa đầy đủ: MES trả về quá nhiều trang, mình mới đọc %d%s trang nên số liệu "
-                "bên dưới có thể thấp hơn thực tế. Bạn thu hẹp kỳ hoặc chọn nhà máy / line để có số đầy đủ."
-                % (t["pages"], of)
-                if is_vi else
-                "⚠️ Incomplete data: the MES returned too many pages; only %d%s were read, so figures below "
-                "may be understated. Narrow the period or pick a factory / line for complete numbers." % (t["pages"], of))
+            out.append(ktl.cau("dn_cat_trang", loc, pages=t["pages"], of=of))
         else:
             # Dut giua chung khong phai do cau hoi qua rong -> khong khuyen thu hep ky, khuyen hoi lai
-            why_vi = "MES lỗi giữa chừng" if reason == REASON_ERROR else "MES trả dữ liệu không đọc được"
-            why_en = "the MES failed mid-way" if reason == REASON_ERROR else "the MES returned unreadable data"
-            out.append(
-                "⚠️ Dữ liệu chưa đầy đủ: %s, mình mới đọc %d%s trang nên số liệu bên dưới có thể thấp hơn "
-                "thực tế. Bạn thử hỏi lại sau ít phút." % (why_vi, t["pages"], of)
-                if is_vi else
-                "⚠️ Incomplete data: %s; only %d%s pages were read, so figures below may be understated. "
-                "Please retry in a few minutes." % (why_en, t["pages"], of))
+            why = ktl.cau("dn_why_loi" if reason == REASON_ERROR else "dn_why_khong_doc", loc)
+            out.append(ktl.cau("dn_dut_giua", loc, why=why, pages=t["pages"], of=of))
     fetched = snap["oldest_fetch"]
     fresh = int(os.getenv("MES_FRESH_SECONDS", "120"))
     if period_open and fetched and (now or time.time()) - fetched > fresh:
         hhmm = datetime.fromtimestamp(fetched, _TZ).strftime("%H:%M")
-        p["tuoi"].append("🕒 Dữ liệu MES lấy lúc %s." % hhmm if is_vi else "🕒 MES data as of %s." % hhmm)
+        p["tuoi"].append(ktl.cau("dn_tuoi", loc, hhmm=hhmm))
     gop_map = dict((_state.get() or {}).get("gop") or {})
     try:
         gop_txt, gop_bo = _gop_op_vuot(snap["notes"], gop_map, is_vi, is_ko)
@@ -192,7 +191,11 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
     if so_key is None or not ly_do:
         return {}, set()
     g = gop_map[so_key]
-    i = 0 if is_vi else 1
+    # 0 vi / 1 en / 2 ko; tuple chi co vi, en (cu) thi ko doc ban en (BAI56 vong 3)
+    i = 0 if is_vi else (2 if is_ko else 1)
+
+    def _tv(t: Any, off: int = 0) -> str:
+        return str(t[off + i] if len(t) > off + i else t[off + 1])
 
     def _ly(x: Dict[str, Any]) -> str:
         if is_ko and x.get("ko"):
@@ -220,11 +223,11 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
     phan = []
     for j, m in enumerate(muc):
         key = str(m[0] or "").strip().upper()
-        t = str(m[1 + i])
+        t = _tv(m, 1)
         if key in cau and cuoi.get(key) == j:
             t += " (%s)" % cau[key]
         phan.append(t)
-    txt = "; ".join(phan) + str((g.get("them") or ("", ""))[i])
+    txt = "; ".join(phan) + _tv(g.get("them") or ("", ""))
     # Line co ly do ma khong nam trong muc so (bi cat sau 5 nhom...) -> neu mot lan, gom theo cung ly do
     con: Dict[str, List[str]] = {}
     for key, ten in thu_tu:
@@ -232,7 +235,7 @@ def _gop_op_vuot(notes: List[Any], gop_map: Dict[Any, Dict[str, Any]], is_vi: bo
             con.setdefault(cau[key], []).append(ten)
     for ly, ds in con.items():
         txt += "; line %s (%s)" % (", ".join(ds), ly)
-    duoi = str((g.get("duoi") or ("", ""))[i])
-    txt = str((g.get("dau") or ("", ""))[i]) + txt + ("; " + duoi if duoi else "") + \
-        (" Số giữ nguyên." if is_vi else " Figures kept as is.")
+    duoi = _tv(g.get("duoi") or ("", ""))
+    txt = _tv(g.get("dau") or ("", "")) + txt + ("; " + duoi if duoi else "") + \
+        ktl.cau("dn_so_giu_nguyen", ("vi", "en", "ko")[0 if is_vi else (2 if is_ko else 1)])
     return {so_key: txt}, {k for k, _x in ly_do}

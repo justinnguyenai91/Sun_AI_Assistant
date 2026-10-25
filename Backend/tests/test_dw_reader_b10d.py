@@ -148,7 +148,7 @@ def matrix(mod, tag=""):
         check("%s(a) %s -> 0 lan kiem token (%d)" % (tag, key, len(chk)), not chk)
         check("%s(a) %s -> 0 lan doc kho (%s)" % (tag, key, asked), not asked)
         check("%s(a) %s -> 3 bao cao ton qua API (%d)" % (tag, key, len(fet)), len(fet) == 3)
-        check("%s(a) %s -> bang tu API" % (tag, key), any(r.get("Mã vật tư") == "API1" for r in rows))
+        check("%s(a) %s -> bang tu API" % (tag, key), any(r.get("material_code") == "API1" for r in rows))
         check("%s(a) %s -> khong ghi cache token" % (tag, key), not mod._token_cache)
     for key, (code, base) in PROD_KEYS.items():
         rows, chk, fet, asked, warn = run(mod, plan(key))
@@ -163,7 +163,7 @@ def matrix(mod, tag=""):
         check("%s(b) %s doc kho bang ma goc %s (%s)" % (tag, key, code, asked),
               asked and all(f == code for _, f, _ in asked) and {k for k, _, _ in asked} == {"ky", "ton"})
         check("%s(b) %s -> 0 lan _fetch, bang tu kho" % (tag, key),
-              not fet and any(r.get("Mã vật tư") == "A" for r in rows))
+              not fet and any(r.get("material_code") == "A" for r in rows))
         check("%s(b) %s cot factoryCode giu routing key nhu duong API" % (tag, key),
               rows and all(r.get("factoryCode") == key for r in rows))
         note = [w for w in warn if "closing_qty" in w]

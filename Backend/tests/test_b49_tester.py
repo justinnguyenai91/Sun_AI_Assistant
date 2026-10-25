@@ -638,7 +638,7 @@ if not LA_CON:
         "M2 bo gia tri nguong (chi con nhan nguon)":
             (KTL, "    if not txt:\n        return nhan", "    if True:\n        return nhan"),
         "M3 _lang: ko -> vi":
-            (KTL, 'return "ko" if l_.startswith("ko") else', 'return "vi" if l_.startswith("ko") else'),
+            (KTL, 'else (2 if loc.startswith("ko") else 1)', 'else (0 if loc.startswith("ko") else 1)'),  # BAI56: _lang nay di qua ktl.ngon_ngu
         "M4 gia tri chi so: ko dinh dang kieu vi":
             (KTL, '    s = _nd._fmt(x, lang == "vi")', '    s = _nd._fmt(x, lang != "en")'),
         "M5 ky mo lay gio may (khong phai dong ho cua nhan_dinh)":

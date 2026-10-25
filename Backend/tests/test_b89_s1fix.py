@@ -42,7 +42,7 @@ gi2 = WhService._norm_gi([{"giNo": "I2"}])[0]
 check("_norm_gi khong supplier", gi2["partner_name"] == "" and gi2["partner"] == "", gi2)
 
 for loc, ma, ten in (("vi", "Mã đối tác", "Tên đối tác"), ("en", "Partner code", "Partner name"),
-                     ("ko", "Partner code", "Partner name")):
+                     ("ko", "거래처 코드", "거래처명")):  # BAI56 v5: nhan ko that (truoc day ko -> en)
     check("nhan partner " + loc, column_label("partner", loc) == ma, column_label("partner", loc))
     check("nhan partner_name " + loc, column_label("partner_name", loc) == ten, column_label("partner_name", loc))
 

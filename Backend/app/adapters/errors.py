@@ -1,3 +1,23 @@
+# Ma `error` cua payload /analyze khi MES KHONG tra duoc du lieu (khong phai loi token / quyen / cau hinh). MOT cho khai:
+# app.py tra bang cac hang nay, bo cham tests/eval/run_eval.py (MES_LOI) lay chinh tap nay de loai luot loi moi truong.
+MES_HTTP_ERROR = "mes_http_error"          # MES tra ma HTTP loi
+MES_UNREACHABLE = "mes_unreachable"        # khong ket noi duoc MES
+MES_DU_LIEU_HONG = "mes_du_lieu_hong"      # B93c: MES tra 200 nhung du lieu khong doc duoc
+MA_MES_KHONG_TRA_DU_LIEU = frozenset({MES_HTTP_ERROR, MES_UNREACHABLE, MES_DU_LIEU_HONG})
+# BAI 56: cac ma `error` con lai cua payload /analyze / notice, cung MOT cho khai. Cau tra loi theo ma nam o
+# khung_tra_loi.CAU_THEO_MA (khoa bang cac hang nay, khong bang chuoi tran).
+NO_PERMISSION = "no_permission"            # MES tu choi token RIENG cua nguoi hoi (quyen)
+INTERNAL_ERROR = "internal_error"
+LLM_UNAVAILABLE = "llm_unavailable"
+UPSTREAM_TIMEOUT = "upstream_timeout"
+# Ma `error` mes_* KHONG phai loi moi truong: eval VAN cham luot do (thieu sot cua Sun / token tich hop), khong loai.
+# Moi ma mes_* app.py tra phai nam o DUNG MOT trong hai tap (test_b104_tester T1.0).
+MES_CHUA_CO_API = "mes_chua_co_api"        # BAI 55: Sun chua co API MES cho ke hoach nay (MES khong loi, Sun khong goi)
+MES_UNAUTHORIZED = "mes_unauthorized"      # token tich hop cua Sun bi MES tu choi / loi cau hinh FeatureCode
+MES_MISSING_ACCESS_TOKEN = "mes_missing_access_token"  # thieu token tich hop sau lan UNAUTHORIZED
+MA_MES_KHONG_PHAI_LOI_MOI_TRUONG = frozenset({MES_CHUA_CO_API, MES_UNAUTHORIZED, MES_MISSING_ACCESS_TOKEN})
+
+
 class MesAuthError(Exception):
     """MES rejected our credentials (401/601 unauthorized_invalid_token)."""
 

@@ -55,8 +55,17 @@ for raw, want in [
 check("1 bearer(JWT) = 'Bearer '+JWT", mt.bearer(JWT, "svc") == "Bearer " + JWT)
 check("1 bearer('ab+cd/ef==')", mt.bearer("ab+cd/ef==") == "Bearer ab+cd/ef==")
 
+# 1a'. HOA-e470fff: khoang trang / vo hinh o MEP khong lam token hong. Truoc: "abc"+U+2028 -> None (luat cu cua
+# mes_token khong cat U+2028 / U+3000). Yeu cau moi lam bang chung: docs/phien/S3-viec.md BAI 45 muc 1 ("MOT ham lam
+# sach mes_token.clean dung o moi cua; chon luat RONG: cat mep khong bao gio lam doi mot token dung vi token that chi
+# gom ASCII in duoc", ee5fbbaa, mes_token._EDGE). Khoang trang o GIUA van hong (ca "ab cd" o 1b).
+for raw, want in (("abc\u2028", "abc"), ("abc\u3000", "abc"), ("\u2029abc", "abc"), ("abc\u0085", "abc")):
+    check("1a' clean(%r) = %r (duoc %r)" % (raw, want, mt.clean(raw)), mt.clean(raw) == want)
+    check("1a' bearer(%r,'svc') = 'Bearer abc' (duoc %r)" % (raw, mt.bearer(raw, "svc")),
+          mt.bearer(raw, "svc") == "Bearer " + want)
+
 # 1b. Token khong hop le -> None, roi xuong ung vien sau (khong vo, khong lot ky tu la vao header)
-for raw in ("ab cd", "abc ", "аbc", "ab\tcd", "ab\x7fcd", "Bearer  ab cd"):
+for raw in ("ab cd", "аbc", "ab\tcd", "ab\x7fcd", "Bearer  ab cd"):
     got = mt.clean(raw)
     check("1b clean(%r) -> None (duoc %r)" % (raw, got), got is None)
     # B62 H72=b (chu SP 19/10): co gia tri ma hong -> TokenHong, KHONG roi xuong token dich vu

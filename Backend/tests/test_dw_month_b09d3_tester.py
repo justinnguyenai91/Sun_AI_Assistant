@@ -406,7 +406,10 @@ def case_regression():
         import re as _re
         b09d3b = _re.compile(r"lossTime|\bsec\b|loss_bad|_bad\(|scope|logger\.warning|\" %\.1f phut|^\s*$|^\s*#|"
                              r"^\s*continue\s*$|^\s*if n:\s*$|^\s*for it in loss_(line|mc):\s*$|def _bad|f = _loss_raw|"
-                             r"if f is not None|\+= f / 60")
+                             r"if f is not None|\+= f / 60|"
+                             # BAI56 vong 3: 2 ghi chu quet doi tu mark_note(vi, en) sang ghi_cau (vi/en/ko o ktl)
+                             r"mark_note\(|Đã bỏ %d|Dropped %d|scan date\)|ghi_cau\(\"oee_scan_|"
+                             r"lượt quét có số lượng|scans have an unreadable|% \(fname, off_range, valid\)")
         dl = [x[1:] for x in difflib.unified_diff(inspect.getsource(old.OeeService._load).splitlines(),
                                                  inspect.getsource(oe.OeeService._load).splitlines(), lineterm="", n=0)
               if x[:1] in "+-" and not x.startswith(("+++", "---"))]

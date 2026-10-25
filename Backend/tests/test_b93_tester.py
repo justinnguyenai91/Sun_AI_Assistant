@@ -299,7 +299,7 @@ def chay_probe(backend, chon=None):
 # B98+B101 (sau 02cfdfa, co chu y): moi cau co du lieu mo dau bang dong KHUNG -> so voi 02cfdfa thi bo doan khung
 # dau; phan con lai phai y het. Dung chung voi test_b93_mes_loi_http (tests/_khung_chung.py).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from _khung_chung import bo_khung  # noqa: E402
+from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
 
 
 def chuan(raw):
@@ -307,6 +307,8 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
+    # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
+    d, _ = bo_khoi_text_b106(d)
 
     def _bo(x):
         if isinstance(x, str):
@@ -326,7 +328,59 @@ def chuan(raw):
         if isinstance(x, list):
             return [_xep(v) for v in x]
         return x
-    return _xep(_bo(d))
+    # BAI 56 v5 (tester sua, nhu test_b93_mes_loi_http): khoa cot ky thuat + nhan theo ngon ngu -> bo `label` roi so y het
+    # 02cfdfa; nhan kiem rieng (loi_nhan_v5) o ca 200
+    return _xep(bo_nhan_v5(_bo(d)))
+
+
+def _khoa_cu_sang_moi(goc, moi):
+    """BAI56 v5 (tester sua, chi doi ten khoa): khoa cot cua bang trong body 02cfdfa la chu Viet; ban moi phat khoa ky thuat.
+    Dich KHOA (columns[*].key, khoa cua rows[*]) cua tung khoi table ban goc sang khoa ban moi CUNG VI TRI ma nhan vi
+    (columns.nhan) == khoa cu. Khong khop duoc 1-1 thi giu nguyen (de phep so bao loi)."""
+    import copy
+    from app import columns
+    g = copy.deepcopy(goc)
+    if not (isinstance(g, dict) and isinstance(moi, dict)):
+        return g
+    tat_ca = {}
+    for bg, bm in zip(g.get("blocks") or [], moi.get("blocks") or []):
+        if not (isinstance(bg, dict) and isinstance(bm, dict) and bg.get("type") == "table" == bm.get("type")):
+            continue
+        ds = {}
+        for cg, cm in zip(bg.get("columns") or [], bm.get("columns") or []):
+            if columns.nhan(cm.get("key"), "vi") == cg.get("key") and cg.get("key") not in ds:
+                ds[cg["key"]] = cm["key"]
+        tat_ca.update(ds)
+        for cg in bg.get("columns") or []:
+            cg["key"] = ds.get(cg.get("key"), cg.get("key"))
+        bg["rows"] = [{ds.get(k, k): v for k, v in r.items()} if isinstance(r, dict) else r for r in bg.get("rows") or []]
+    pr = g.get("planner_result")
+    if isinstance(pr, dict) and isinstance(pr.get("data"), list):  # cung bang, cung khoa (planner_result.data)
+        pr["data"] = [{tat_ca.get(k, k): v for k, v in r.items()} if isinstance(r, dict) else r for r in pr["data"]]
+    return g
+
+
+def _dif(a, b, path=""):
+    """Cho thay cho khac dau tien giua hai body da chuan (chan doan; BAI56 v5)."""
+    if type(a) != type(b):
+        return (path, repr(a)[:120], repr(b)[:120])
+    if isinstance(a, dict):
+        for k in sorted(set(a) | set(b)):
+            if k not in a or k not in b:
+                return (path + "/" + k, "thieu" if k not in a else "co", "thieu" if k not in b else "co")
+            r = _dif(a[k], b[k], path + "/" + k)
+            if r:
+                return r
+        return None
+    if isinstance(a, list):
+        if len(a) != len(b):
+            return (path, "len %d" % len(a), "len %d" % len(b))
+        for i, (x, y) in enumerate(zip(a, b)):
+            r = _dif(x, y, "%s[%d]" % (path, i))
+            if r:
+                return r
+        return None
+    return None if a == b else (path, repr(a)[:120], repr(b)[:120])
 
 
 SO = re.compile(r"\d+")
@@ -525,7 +579,10 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                 # khong vao nhanh B93 -> khong duoc xau hon / khac 02cfdfa
                 check("%s%s ngoai nhanh B93 thi y het 02cfdfa" % (nhan, ten),
                       (m["http"], chuan(m["raw"])) == (g["http"], chuan(g["raw"])),
-                      (m["http"], m["raw"][:200], g["http"], g["raw"][:200]))
+                      (m["http"], _dif(chuan(m["raw"]), chuan(g["raw"])), g["http"]))
+                if m["http"] == 200 and '"blocks"' in m["raw"]:
+                    _ln = loi_nhan_v5(m["raw"], loc)
+                    check("%s%s nhan cot / link theo %s (BAI 56 v5) %s" % (nhan, ten, loc, _ln[:3]), not _ln, _ln[:3])
                 if in_500 and m["http"] >= 500:
                     KET_QUA_500.append(ten)
             check("%s%s khong 500 khi 02cfdfa da 200" % (nhan, ten), not (g["http"] == 200 and m["http"] != 200))
@@ -553,11 +610,24 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
         elif kieu == "quyen":
             # S1T 22/10 (B102): quyen 401/403/601 la MesAuthError SAU khi chot ke hoach -> cau tra loi / tin luu / bang
             # Y HET 02cfdfa; rieng ngu canh nay luu theo B102 (truoc: ghim ctx_upd y het 02cfdfa = rong).
-            check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
-                  (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
-                   m["setlr"]) ==
-                  (g["http"], chuan(g["raw"]), g["luu"], g["setlr"]),
-                  (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+            # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (chuan), roi kiem rieng phan do co mat va dung
+            check("%s%s khoi text B106 ton tai, text_ref dung, cau = message" % (nhan, ten),
+                  not loi_khoi_text_b106(m["raw"]), loi_khoi_text_b106(m["raw"]))
+            if "_ko_" in ten:
+                # BAI56 (yeu cau "day du vi/en/ko", gom no_permission ko): 02cfdfa tra cau ko bang TIENG ANH (khuyet
+                # ban dich); nay ra tieng Han. vi/en van y het 02cfdfa. Ca ko: http / bang cuoi y het, cau la tieng Han,
+                # luu 1 tin = chat_text, body cung khoa.
+                _han = re.search("[\uac00-\ud7a3]", m["chat_text"]) is not None
+                check("%s%s ko: cau tieng Han, luu = chat_text, http / bang nhu 02cfdfa (BAI56)" % (nhan, ten),
+                      _han and m["luu"] == [m["chat_text"]] and m["http"] == g["http"] and m["setlr"] == g["setlr"],
+                      (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+            else:
+                check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
+                      (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                       m["setlr"]) ==
+                      (g["http"], chuan(g["raw"]), g["luu"], g["setlr"]),
+                      (_dif(chuan(m["raw"]), _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"]))), _dif(m["setlr"], g["setlr"]),
+                   _dif(m["luu"], g["luu"])))
             # mes_unauthorized (token dich vu / featureCode) va no_permission (token nguoi dung bi tu choi) deu la
             # MesAuthError nem ra o data phase (sau khi chot) -> B102 luu ngu canh
             if m["error"] in ("mes_unauthorized", "no_permission"):
@@ -583,8 +653,9 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                    m["ctx_upd"], m["setlr"]) ==
-                  (g["http"], chuan(g["raw"]), g["luu"], g["ctx_upd"], g["setlr"]),
-                  (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
+                  (g["http"], _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"])), g["luu"], g["ctx_upd"], g["setlr"]),
+                  (_dif(chuan(m["raw"]), _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"]))), _dif(m["setlr"], g["setlr"]),
+                   _dif(m["luu"], g["luu"])))
             if kieu == "exc":
                 check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                       m["error"] != "mes_http_error")
@@ -635,11 +706,12 @@ DOT_BIEN = [
     # S1T 22/10 (BAI 46 / B93c): app.py nay tra "error": "mes_du_lieu_hong" if _hong else "mes_http_error" -> moc cu
     # ("error": "mes_http_error" lien sau save_message) khong con. Doi moc theo ma moi, y nghia dot bien giu nguyen;
     # Phan C van tu kiem moi dot bien lam do ca hanh vi (bat > 0).
-    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
-     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
-    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\"",
-     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": \"mes_du_lieu_hong\" if _hong else \"mes_http_error\""),
-    ("them_so_la", "app/app.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
+    ("lo_url_vao_cau", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR",
+     "            msg = msg + \" \" + str(e.request.url)\n            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
+    ("khong_luu_tin", "app/app.py", "            await context_manager.save_message(session_id=session_id, role=\"assistant\", content=msg)\n            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR",
+     "            return {\"session_id\": session_id, \"chat_text\": msg, \"planner_result\": {\"data\": [], \"count\": 0},\n                    \"rewritten_input\": effective_input if effective_input != user_input else None,\n                    \"error\": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR"),
+    # BAI56: cau them_so_la nay nam o khung_tra_loi (mot noi dung cau), khong con trong app.py.
+    ("them_so_la", "app/ai/khung_tra_loi.py", "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau ít phút.\"",
      "\"MES chưa trả được dữ liệu%s%s, bạn thử lại sau 5 phút.\""),
     ("gateway_bo_url", "app/adapters/mes_gateway.py", "resp = CachedResponse(r.status_code, r.text, url=url)",
      "resp = CachedResponse(r.status_code, r.text)"),

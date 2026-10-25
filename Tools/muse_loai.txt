@@ -1,0 +1,88 @@
+# Danh sách LOẠI khỏi gói Muse (docs/phien/muse-hop-cat.md mục e, chủ SP v2 24/10).
+# Tools/muse_xuat.sh đọc file này: mỗi dòng "<đường trong Backend/tests> | <nhóm>: <lý do>" bị xoá khỏi gói,
+# rồi chép nguyên file vào Backend/tests/muse_loai.txt của gói. Các bộ này vẫn chạy ở tầng 1 của tester Claude trước khi gộp.
+# Muse: KHÔNG coi việc thiếu các bộ này là đỏ; run_all.py vẫn liệt kê chúng nên đừng chạy run_all trần — chạy từng bộ.
+#
+# --- Nhóm A: cần lịch sử git (so với bản trước một việc đã gộp) — gói chỉ có 1 commit gốc (e.1)
+test_c23_tester.py | A: lịch sử git
+test_c25v2_tester.py | A: lịch sử git
+test_c28_tester.py | A: lịch sử git
+test_metrics_insights_muse_tester.py | A: lịch sử git
+test_phep_tinh_nhan_muse_tester.py | A: lịch sử git
+test_truy_vet_tieu_de_muse_tester.py | A: lịch sử git
+test_b64_2_tester.py | A: lịch sử git
+test_b64_8_tester.py | A: lịch sử git (git archive cây Backend/app cũ)
+test_b65_5_khung_tang1.py | A: lịch sử git (git archive cây cũ)
+test_b65_5_khung_tang1_tester.py | A: lịch sử git (git archive cây cũ)
+test_b65_5_schema.py | A: lịch sử git (git archive cây cũ)
+test_b65_5_schema_tester.py | A: lịch sử git (git archive cây cũ)
+test_b65_5_schema_tester2.py | A: lịch sử git (git archive cây cũ)
+test_b65_8g.py | A: lịch sử git (git archive cây cũ)
+test_b69_c14_muse.py | A: lịch sử git
+test_b93_mes_loi_http.py | A: lịch sử git
+test_b93_tester.py | A: lịch sử git
+test_b93b.py | A: lịch sử git
+test_b93b_tester.py | A: lịch sử git
+test_b93c.py | A: lịch sử git (git archive cây cũ)
+test_b93c_tester.py | A: lịch sử git
+test_b102.py | A: lịch sử git
+test_b102_tester.py | A: lịch sử git
+test_b106_tester.py | A: lịch sử git
+test_dw_reader_pha2.py | A: lịch sử git
+test_bai53.py | A: lịch sử git
+test_bai53_tester.py | A: lịch sử git
+test_b62x_tester.py | A: lịch sử git
+test_b54s2_tester2.py | A: lịch sử git
+#
+# --- Nhóm B: cần file docs không được đưa vào gói (e.2)
+test_build_core_b39b_tester.py | B: cần docs/kho-du-lieu-MES.md (mã PO, số liệu thật)
+test_b42b.py | B: cần docs/kho-du-lieu-MES.md (mã PO, số liệu thật)
+test_build_core_kg_b40d1.py | B: cần docs/kho-du-lieu-MES.md (mã PO, số liệu thật)
+test_b10f_pha3.py | B: cần huong-dan-FE-tich-hop-Sun.md và api-mes-da-cung-cap.md (email, IP)
+test_b106_tester2.py | B: cần huong-dan-FE-tich-hop-Sun.md (email, IP)
+test_b64_4_tester.py | B: cần huong-dan-FE-tich-hop-Sun.md (email, IP)
+test_ten_goi_map_tester.py | B: cần huong-dan-FE-tich-hop-Sun.md (một đoạn FE)
+test_hoi_sau_chat.py | B: cần huong-dan-FE-tich-hop-Sun.md
+test_source_block_b54a1_integration.py | B: cần huong-dan-FE-tich-hop-Sun.md
+test_b10f_pha2.py | B: cần api-mes-da-cung-cap.md (IP, mã màn hình MES)
+test_b11c_lop_d.py | B: cần eval-lop-d (đáp án số thật, mã PO)
+test_b11c_tester.py | B: cần eval-lop-d (đáp án số thật, mã PO)
+#
+# --- Nhóm C: dữ liệu thật (mục a)
+test_moc_noi_tai_chung.py | C: Backend/tests/eval/snapshots (40 MB snapshot MES thật, không theo dõi git)
+test_b67_danh_muc.py | C: _data/bao_cao/menu-mes-TMS-*.csv + api-mes-da-cung-cap.md
+test_b65_2b_l1.py | C: _data/bao_cao/deploy-*-eval/*.json
+test_ra_soat_pha.py | C: đọc Backend/.env.docker
+test_oee_scan_date.py | C: fixtures/mes_production_result_b08d.json (dòng MES production thật)
+test_b65_5_l0_tester.py | C: fixtures/hoi_quy_chat_that.yaml (câu chat thật trên prod)
+test_hoi_quy_chat_that_dinh_dang.py | C: fixtures/hoi_quy_chat_that.yaml (câu chat thật trên prod)
+hoi_quy_chat_that.py | C: công cụ đọc câu chat thật trên prod
+fixtures/mes_production_result_b08d.json | C: dòng MES production thật
+fixtures/hoi_quy_chat_that.yaml | C: câu chat thật trên prod
+eval/cases_d.yaml | C: lớp D — mã PO và dữ kiện sản xuất thật
+eval/dung_lop_d.py | C: dựng đáp án lớp D từ kho thật
+#
+# --- Nhóm D: docker loại cứng (mục a: cần .env thật, mạng MES, job đêm, container prod)
+test_b09a_tester.py | D: docker loại cứng
+test_khaosat_trien_khai.py | D: docker loại cứng (triển khai khảo sát)
+test_b05f_env_mes.py | D: docker loại cứng (.env MES)
+test_tester_b05f.py | D: docker loại cứng (.env MES)
+test_job_dem.py | D: docker loại cứng (job đêm)
+test_tester_b05.py | D: docker loại cứng
+test_b05_vong3.py | D: docker loại cứng
+test_b05j.py | D: docker loại cứng
+test_tester_b05j.py | D: docker loại cứng
+#
+# --- Nhóm E: nối IP container (172.17.x) — muse-dev-chan chặn, chưa chạy được trong hộp cát rootless
+test_b68b_song_song.py | E: IP container
+test_b68b_tester.py | E: IP container
+test_ra_soat_db.py | E: IP container
+test_ca_nhan.py | E: IP container
+test_dw_reader_token_pha2.py | E: IP container
+test_hoi_sau.py | E: IP container
+test_dw_reader_backend.py | E: IP container
+test_feedback_pha.py | E: IP container
+test_feedback_pha2.py | E: IP container
+test_feedback.py | E: IP container
+test_khaosat_api_pha.py | E: IP container
+test_khaosat_api.py | E: IP container

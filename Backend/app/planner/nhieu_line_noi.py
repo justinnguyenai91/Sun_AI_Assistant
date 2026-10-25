@@ -14,6 +14,7 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Tuple
 
+from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 from . import nhieu_line as nl
 from . import ten_goi_map
 from . import thuc_the as tt
@@ -56,7 +57,8 @@ async def nap_danh_muc_line_pk(factory: Any) -> List[Dict[str, Any]]:
         return []
 
 
-def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
+def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, loc: Any) -> str:
+    """loc: locale (hoac bool is_vi cua nguoi goi cu); moi chuan hoa di qua ktl.ngon_ngu."""
     dong: List[str] = []
     seen = set()
     for h in (hoi_lai if isinstance(hoi_lai, (list, tuple)) else []):
@@ -74,9 +76,7 @@ def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
             continue
         seen.add(key)
         if ly == "ghep_gach":
-            dong.append(("“%s” trông như hai line viết liền bằng dấu gạch — bạn ghi từng line, cách nhau bằng “và” giúp mình."
-                         % ma) if vi else
-                        ("“%s” looks like two lines joined by a dash — please write each line, separated by “and”." % ma))
+            dong.append(ktl.cau("nlc_ghep_gach", loc, ma=ma))
         elif ly == "nhieu_pk":
             ids_raw = h.get("ids")
             ids_list = list(ids_raw) if isinstance(ids_raw, (list, tuple)) else ([] if ids_raw is None else [ids_raw])
@@ -98,22 +98,19 @@ def _cau_hoi(hoi_lai: List[Dict[str, Any]], nm: str, vi: bool) -> str:
                 ids.append(s)
             if len(ids) > 8:
                 m = len(ids) - 8
-                tail = ("và %d id khác" % m) if vi else ("and %d more" % m)
+                tail = ktl.cau("nlc_id_khac", loc, n=m)
                 ids_str = ", ".join(ids[:8] + [tail])
             else:
                 ids_str = ", ".join(ids)
-            dong.append(("Line “%s” ứng với nhiều mã nội bộ ở nhà máy %s (id %s) — bạn muốn id nào?" % (ma, nm, ids_str)) if vi else
-                        ("Line “%s” has several internal ids at factory %s (id %s) — which one do you mean?" % (ma, nm, ids_str)))
+            dong.append(ktl.cau("nlc_nhieu_pk", loc, ma=ma, nm=nm, ids=ids_str))
         else:
-            dong.append(("Mình không tìm thấy line “%s” trong danh mục line của nhà máy %s — bạn kiểm lại mã giúp mình."
-                         % (ma, nm)) if vi else
-                        ("I could not find line “%s” in the line list of factory %s — please check the code." % (ma, nm)))
-    return ten_goi_map.rut_gon_dong(dong, "vi" if vi else "en")
+            dong.append(ktl.cau("nlc_khong_thay", loc, ma=ma, nm=nm))
+    return ten_goi_map.rut_gon_dong(dong, ("vi", "en", "ko")[ktl.ngon_ngu(loc)])
 
 
-async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: bool) -> Dict[str, Any]:
+async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: Any) -> Dict[str, Any]:
     """{} = khong phai cau nhieu line (duong cu); {"hoi": cau} = phai hoi lai, KHONG goi MES;
-    {"lines": [...], "pk": {ma: "FAC-id"}} = tach tung line (pk co the thieu: khong doan)."""
+    {"lines": [...], "pk": {ma: "FAC-id"}} = tach tung line (pk co the thieu: khong doan). `vi`: locale (hoac bool cu)."""
     if not isinstance(text, str) or not text:
         return {}
     # Cat 500 ky tu sau NFKC: cung gioi han voi tra ten goi, cau dai 30k khoang trang khong lam cham / khong quet tran
@@ -164,16 +161,12 @@ def _dem_ngoai_danh_muc(rows: List[Any], lines: List[Any], danh_muc: Any) -> int
 
 
 def _ghi_chu_khong_ma(n: int) -> Tuple[str, str, str]:
-    return ("Có %d dòng trong kết quả không ghi rõ line nên không xếp vào line nào (không đưa vào số từng line)." % n,
-            "%d rows in the result do not state a line, so they are not assigned to any line (left out of the per-line figures)." % n,
-            "결과의 %d개 행에는 라인 정보가 없어 어느 라인에도 넣지 않았습니다 (라인별 수치에서 제외)." % n)
+    return tuple(ktl.cau("nlc_khong_ma", lg, n=n) for lg in ("vi", "en", "ko"))  # type: ignore[return-value]
 
 
 def _ghi_chu_ngoai_danh_muc(n: int) -> Tuple[str, str, str]:
     # N dem tu du lieu; cac dong nay khong cong vao line nao (MES tra ma line khac danh muc, vd "CA01-A")
-    return ("Có %d dòng mã line không có trong danh mục, chưa tính." % n,
-            "%d rows have a line code that is not in the line list, so they are not counted." % n,
-            "라인 코드가 목록에 없는 행이 %d개 있어 집계에 포함하지 않았습니다." % n)
+    return tuple(ktl.cau("nlc_ngoai_dm", lg, n=n) for lg in ("vi", "en", "ko"))  # type: ignore[return-value]
 
 
 def ap_vao_ket_qua(rows: Any, nhieu_line: Any) -> Any:

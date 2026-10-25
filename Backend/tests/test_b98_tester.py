@@ -217,7 +217,7 @@ def plan_data(entity="oee", f=None, t=None):
 
 # ------------------------------------------------------------------ kiem chung
 KY_HQ = {"vi": "hôm qua %s" % d(HQ), "en": "yesterday %s" % d(HQ), "ko": "어제 %s" % d(HQ)}
-BO_LOC = ("Bộ lọc đã dùng", "Filters used")
+BO_LOC = ("Bộ lọc đã dùng", "Filters used", "사용한 필터")  # BAI56: ko day du
 _RE_NGAY = re.compile(r"\d{2}/\d{2}/\d{4}")
 # BAI 49 (S1T): \b khong co giua so va chu Han ("14:37까지": Hangul la \w) -> gio cua dong ho bi dem la so la o ko.
 # Ranh gioi theo CHU SO (khong phai \w) dung cho moi ngon ngu.
@@ -336,7 +336,7 @@ def phan_t1(client, nhan=""):
             kiem_khung(ten, txt, KY_HQ[loc], CHI_SO_OEE)
             check(ten + " khong lo khoa noi bo", "_phan_tl" not in raw and "_time_note" not in raw, sorted(b))
             if nhanh == "rong":
-                bl = BO_LOC[0] if loc == "vi" else BO_LOC[1]
+                bl = BO_LOC[{"vi": 0, "en": 1, "ko": 2}.get(loc, 1)]
                 kiem_thu_tu(ten, txt, doan(txt)[1] if len(doan(txt)) > 1 else "\0", bo_loc=bl)
                 check(ten + " Bộ lọc la doan CUOI", doan(txt)[-1].startswith(bl), txt)
                 continue
@@ -403,7 +403,7 @@ def phan_t1b(client, nhan=""):
                       or (nhanh == "rong" and txt.count(tuoi) == 0), txt)
                 if nhanh == "rong":
                     # bang rong: 🕒 chi gan khi co dong (hanh vi cu, G3.4) -> khong bat buoc; co thi dung truoc Bộ lọc
-                    bl = BO_LOC[0] if loc == "vi" else BO_LOC[1]
+                    bl = BO_LOC[{"vi": 0, "en": 1, "ko": 2}.get(loc, 1)]
                     kiem_thu_tu(ten, txt, doan(txt)[1] if len(doan(txt)) > 1 else "\0",
                                 tuoi=tuoi if tuoi in txt else None, bo_loc=bl)
                     check(ten + " Bộ lọc la doan CUOI", doan(txt)[-1].startswith(bl), txt)

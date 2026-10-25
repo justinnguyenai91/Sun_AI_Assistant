@@ -133,7 +133,7 @@ def run(p, code=200, clear=True):
 
 
 def from_dw(rows):
-    return isinstance(rows, list) and any(r.get("Mã vật tư") == "K" for r in rows)
+    return isinstance(rows, list) and any(r.get("material_code") == "K" for r in rows)
 
 
 def case_spaces():

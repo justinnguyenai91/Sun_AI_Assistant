@@ -1002,6 +1002,8 @@ UNIT = [
      ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
     ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
+    ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
+    ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
     ("Lệnh SX gửi factoryPk theo nhà máy — TMS/DJVN, không nhà máy, env hỏng, cổng kho, đột biến (B53b3)",
      ["tests/test_b53b3_factorypk.py"], ""),
@@ -1485,6 +1487,21 @@ UNIT = [
     # TMS+DJVN vi/en/ko (kho tat + bat); 4 tien trinh con. Dot bien (BAI54QD_DOT=1) chay tay, khong o day.
     ("BÀI 54 v5c quét động: tiêm lỗi khai báo vào từng lần đọc khai báo trên /analyze, đếm điểm đọc đã tiêm = thấy",
      ["tests/test_bai54_quet_dong.py"], ""),
+    ("BÀI 56 — MỘT nơi dựng câu cho người dùng (khung_tra_loi) đủ vi/en/ko: AST không còn câu theo ngôn ngữ ngoài danh sách "
+     "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
+     "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
+     ["tests/test_bai56.py"], ""),
+    ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
+     "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
+     ["tests/test_bai56_v4.py"], ""),
+    ("BÀI 56 v5 — khoá cột kỹ thuật + nhãn vi/en/ko (columns.NHAN), chi_so trả MÃ lý do: mọi view qua execute có nhãn "
+     "3 ngữ; bất biến nhan_dinh / cờ bảng sản lượng so với 3fa43aae; luật đặt tên khoá; danh_gia cot; mã lý do × "
+     "vi/en/ko; kiem_so; /analyze + CSV vi/en/ko",
+     ["tests/test_bai56_v5.py"], ""),
+    ("BÀI 56 v5 tester 2 — _o_tho NaN/inf/Decimal/set, mã lý do rác, hậu tố chỉ-có-cột-% đúng chỗ, nhãn NHAN 3 ngữ, "
+     "đầu-cuối /analyze vi/en/ko", ["tests/test_bai56_v5_tester2.py"], ""),
+    ("BÀI 56 v5b tester — hậu tố chỉ-có-cột-% theo từng danh sách × OA/OP/OQ × vi/en/ko, vị trí pct, "
+     "đầu-cuối /analyze", ["tests/test_bai56_v5b_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
@@ -1503,7 +1520,11 @@ TRAN_RIENG = {"tests/test_b64_5c_tester.py": 10 * 60,
               # BAI 49: 7 dot bien, moi ban sao chay lai A-C
               "tests/test_b49.py": 10 * 60,
               # BAI 49 tester S1T: 11 dot bien, moi ban sao chay lai G-A
-              "tests/test_b49_tester.py": 15 * 60}
+              "tests/test_b49_tester.py": 15 * 60,
+              # HOA-e470fff: B64-0 tester ~400 s CPU (user 6m39s do 71132 cau x so find cu 7c7fb58 voi moi; deploy-5676018
+              # ghi 377 s/354 s rieng, da "nen tach bo"), B65-2b L2 tester5 ~270-330 s: sat/vuot tran 300 s ca khi may ranh
+              "tests/test_thoi_gian_chung_tester.py": 15 * 60,
+              "tests/test_b65_2b_l2_tester2.py": 10 * 60}
 # B05t: mac dinh toi da 8 bo docker/nang cung luc (truoc: ca 60 bo cung luc). 60 bo cung initdb mot luc
 # tren 113 (44 nhan, dung chung ~45 container du an khac) -> luc may tai 30, luot B05s 8 bo HONG gia
 # "postgres trong sun_test_* khong san sang", ca 8 chet cung moc ~229 s; B05r v2 lan 1 cung 3 bo nhu vay.

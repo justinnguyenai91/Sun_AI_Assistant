@@ -28,6 +28,7 @@ import yaml
 
 from . import time_expressions
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
+from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 
 logger = logging.getLogger(__name__)
 
@@ -1835,13 +1836,10 @@ def tra_loi_chua_co_cong_cu(text: str, locale: str = "vi") -> Optional[tuple]:
         # "da co" toan cuc).
         if m.get("khoa") in ("dem_serial", "khung_gio") and dem_serial_plan(text, {}):
             return None
-        vi = str(locale or "vi").lower().startswith("vi")
-        if vi:
-            msg = ("Sun chưa hỗ trợ %s — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay thế. "
-                   "Mình xem được: %s." % (m.get("ten_vi") or m.get("khoa"), m.get("goi_y_vi") or ""))
-        else:
-            msg = ("Sun does not support %s yet — there is no tool that reads this from the MES, so no substitute "
-                   "figure is given. I can show: %s." % (m.get("ten_en") or m.get("khoa"), m.get("goi_y_en") or ""))
+        # ten / goi_y la du lieu domain_registry chi co vi + en; ko dung chu en trong khung cau ko
+        ten = ktl.chon_cap(m.get("ten_vi") or m.get("khoa"), m.get("ten_en") or m.get("khoa"), locale)
+        goi_y = ktl.chon_cap(m.get("goi_y_vi") or "", m.get("goi_y_en") or "", locale)
+        msg = ktl.cau("cccc", locale, ten=ten, goi_y=goi_y)
         return str(m.get("khoa")), msg
     except Exception:
         return None

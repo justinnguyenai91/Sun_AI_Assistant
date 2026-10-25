@@ -339,8 +339,8 @@ MUT = {
     "m4 bo pop": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
                     '_ly_do = payload.get("error_ly_do")')], "a"),
     "m5 in token vao log /files/mes": (
-        [("app/app.py", '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)',
-          '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else "no_permission", r.status_code)\n'
+        [("app/app.py", '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else errors.NO_PERMISSION, r.status_code)',
+          '"token_het_han" if (_user_tok and r.status_code in (401, 601)) else errors.NO_PERMISSION, r.status_code)\n'
           '        logger.info("tok %s", _user_tok)')], "j"),
     "m6 bo not _cfg_err": ([("app/app.py", "if _user_token and not _cfg_err and la_loi_token(e):",
                              "if _user_token and la_loi_token(e):")], "f"),

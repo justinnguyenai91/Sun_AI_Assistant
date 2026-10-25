@@ -4,10 +4,13 @@
   B. moi adapter x auth la: khong AttributeError / UnicodeEncodeError, token nguoi hoi = None
   C. auth hop le {"mes_token": "tok-A"}: _REQ_TOKEN / token adapter nhan == "tok-A", khoa cache oee == sha256 cu
   D. khong co token trong log
-  E. dot bien (a) token_nguoi_hoi doc lai plan (b) bo strip (c) dao mes_token/token (d) khoa cache oee tu tham so
-     (e) bo tu choi token hong (B62: token gui ma hong -> TokenHong, KHONG xuong token dich vu) (f) bo header truoc cache
+  E. dot bien (a) token_nguoi_hoi doc lai plan (b) bo strip (b2) luat mep HEP (c) dao mes_token/token (d) khoa cache oee
+     tu tham so (d2) khoa cache tu token tho (e) bo tu choi token hong (B62: token gui ma hong -> TokenHong, KHONG xuong
+     token dich vu) (f) bo header truoc cache
 BAI 54 v4: plan["auth"] KHONG con la nguon token; test KHAI nguoi hoi (auth_plan.nguoi_hoi) tu auth kieu cu cua tung ca
 (_ctx_tu_auth) nhu cua vao that, plan van mang auth de chung minh plan bi bo qua.
+Gop sun/job e4f9f174 (HOA-e470fff, BAI 45 muc 1-3): them 3 ca mep RONG (U+3000, U+2028, ZWSP) va dot bien b2/d2 tren ma
+hien tai; cac dot bien a/c/e cua ban job neo vao ma truoc BAI 54 v4 (token_tu_plan, _KHOA) nen giu ban cua nhanh nay.
 0 Groq / 0 MES / 0 mang (adapter dung o ham gia ngay sau khi lay token). Chay: python tests/test_auth_plan_muse.py
 (tu Backend). B62X_ROOT=<thu muc co app/> -> kiem cay do (dung cho dot bien)."""
 import contextlib
@@ -138,7 +141,9 @@ def phan_a():
     bang = [("t1", "t1"), (" t1 ", "t1"), ("", None), ("  ", None), (None, None), (0, None), (123, None),
             (True, None), ({}, None), ([], None), (b"x", None), ("a\x00b", None), ("a\nb", None), ("\ud800", None),
             ("Bearer t1", "t1"), ("\t t1\n", "t1"), ("a\x7fb", None), ("a\u0085b", None), (1.5, None),
-            ("té", None)]
+            ("té", None),
+            # BAI 45 muc 1: luat mep RONG (moi khoang trang Unicode + vo hinh) — token dan kem U+3000 / U+2028 / ZWSP
+            ("t1\u3000", "t1"), ("\u2028t1", "t1"), ("\u200bt1\ufeff", "t1")]
     for v, exp in bang:
         for k in ("mes_token", "token"):
             try:
@@ -377,12 +382,20 @@ DOT_BIEN = [
     # b: bo MOT dong strip la tuong duong (vong Bearer cung strip(_EDGE)) -> bo khoang trang khoi tap ky tu cat mep
     ("b bo strip", "app/adapters/mes_token.py", "for i in range(0x3001) if chr(i).isspace())",
      "for i in range(0x3001) if chr(i).isspace() and False)"),
+    # Gop sun/job e4f9f174 (HOA-e470fff): luat mep HEP (chi ASCII) thay luat RONG -> 3 ca U+3000/U+2028/ZWSP do
+    ("b2 luat mep HEP (chi ASCII) thay luat RONG", "app/adapters/mes_token.py",
+     '_EDGE = "".join(chr(i) for i in range(0x3001) if chr(i).isspace()) + "\\u200b\\u200c\\u200d\\u2060\\ufeff"',
+     '_EDGE = " \\t\\r\\n"'),
     ("c dao mes_token/token", "app/adapters/mes_token.py",
      'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
      'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),
     ("d khoa cache tu tham so token (khong tu khai bao nhu header)", "app/adapters/oee_service.py",
      "        _tok = auth_plan.khoa_token(auth_plan.token_nguoi_hoi())",
      "        _tok = auth_plan.khoa_token(token)"),
+    # Gop sun/job e4f9f174 (HOA-e470fff d): diem lam sach cua khoa cache o auth_plan.khoa_token
+    ("d2 khoa cache tu token tho (khong chuan hoa nhu header)", "app/adapters/auth_plan.py",
+     "        s = mes_token.clean(token)  # B62y: cung luat lam sach voi token_nguoi_hoi\n",
+     "        s = token if isinstance(token, str) else None\n"),
     ("f tra cache truoc khi dung header", "app/adapters/oee_service.py",
      "        headers = self._headers(path, token)\n", ""),
     # BAI 54 v7: TokenHong ghi tren khai bao (_ghi) -> neo theo dong moi; dot bien van la bo han nhanh tu choi

@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import dw_reader
 from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
+from app.ai import khung_tra_loi as ktl
 
 logger = logging.getLogger(__name__)
 
@@ -194,58 +195,15 @@ def _d(x: date) -> str:
     return "%02d/%02d/%04d" % (x.day, x.month, x.year)
 
 
-_TXT = {
-    "vi": {
-        "off": "Kho dữ liệu của Sun đang tắt nên mình chưa đọc được ngày bản sao và phạm vi dữ liệu trong kho — không đoán.",
-        "err": "Chưa đọc được kho dữ liệu lúc này nên mình không nêu ngày bản sao và phạm vi — không đoán.",
-        "snap": "Bản sao MES trong kho chụp ngày %s.",
-        "nosnap": "Chưa đọc được ngày bản sao của kho.",
-        "span": "Dữ liệu sản lượng trong kho: từ %s đến %s.",
-        "nospan": "Kho chưa có dòng sản lượng nào của nhà máy này.",
-        "open": "Từ tháng %s (tháng còn mở) Sun hỏi thẳng MES mỗi câu — số tính đến %s giờ VN lúc hỏi.",
-        "open_all": "Mọi câu hỏi số liệu Sun đang hỏi thẳng MES — số tính đến %s giờ VN lúc hỏi.",
-        "golive": "DJVN dùng MES thật từ tháng %s — số trước tháng này không tính.",
-        "unknown": "Mình không rõ \"nhà máy %s\" là nhà máy nào nên nêu cả TMS và DJVN:",
-    },
-    "en": {
-        "off": "Sun's data warehouse is switched off, so I could not read the snapshot date or the data range — not guessing.",
-        "err": "I could not read the data warehouse right now, so I am not stating a snapshot date or range — not guessing.",
-        "snap": "The MES copy in the warehouse was taken on %s.",
-        "nosnap": "Could not read the warehouse snapshot date.",
-        "span": "Output data in the warehouse: from %s to %s.",
-        "nospan": "The warehouse has no output rows for this factory yet.",
-        "open": "From %s (the month still open) Sun queries MES directly for every question — figures as of %s Vietnam time when asked.",
-        "open_all": "Sun queries MES directly for every data question — figures as of %s Vietnam time when asked.",
-        "golive": "DJVN has used MES for real since %s — earlier figures are not counted.",
-        "unknown": "I do not know which factory \"%s\" is, so here are both TMS and DJVN:",
-    },
-    "ko": {
-        "off": "Sun 데이터 창고가 꺼져 있어 사본 날짜와 데이터 범위를 읽지 못했습니다 — 추측하지 않습니다.",
-        "err": "지금 데이터 창고를 읽지 못해 사본 날짜와 범위를 말씀드리지 않습니다 — 추측하지 않습니다.",
-        "snap": "창고의 MES 사본 생성일: %s.",
-        "nosnap": "창고 사본 날짜를 읽지 못했습니다.",
-        "span": "창고의 생산 실적 데이터: %s ~ %s.",
-        "nospan": "창고에 이 공장의 생산 실적 데이터가 아직 없습니다.",
-        "open": "%s(아직 마감되지 않은 달)부터는 Sun이 질문마다 MES에 직접 조회합니다 — 수치는 질문 시점 %s(베트남 시간) 기준입니다.",
-        "open_all": "모든 수치 질문은 Sun이 MES에 직접 조회합니다 — 수치는 질문 시점 %s(베트남 시간) 기준입니다.",
-        "golive": "DJVN은 %s부터 MES를 실제로 사용 — 그 이전 수치는 집계하지 않습니다.",
-        "unknown": "\"%s 공장\"이 어느 공장인지 몰라 TMS와 DJVN을 모두 안내합니다:",
-    },
-}
-
-
 def _lang(locale: Any) -> str:
-    loc = str(locale or "vi").lower()
-    if loc.startswith("ko"):
-        return "ko"
-    if loc.startswith("vi"):
-        return "vi"
-    return "en"
+    from app.ai.khung_tra_loi import ngon_ngu  # C24L: mot cho chuan hoa locale (la -> en)
+    return ("vi", "en", "ko")[ngon_ngu(locale)]
 
 
 async def answer(factories: List[str], locale: Any, now_vn: datetime, unknown: Optional[str] = None) -> str:
     """Cau tra loi theo tung nha may; moi ngay deu doc tu kho / build_core, gio lay tu now_vn."""
-    L = _TXT[_lang(locale)]
+    lg = _lang(locale)
+    cau = lambda ma, **tp: ktl.cau(ma, lg, **tp)  # noqa: E731 — cau chu nam o khung_tra_loi
     # 113 chay UTC: gio co mui khac -> doi ve VN truoc khi lay HH:MM va thang dang mo (17:30 UTC 31/10 = 01/11 VN).
     if now_vn.tzinfo is not None:
         now_vn = now_vn.astimezone(dw_reader.VN_TZ)
@@ -255,40 +213,32 @@ async def answer(factories: List[str], locale: Any, now_vn: datetime, unknown: O
     reads = await asyncio.gather(*[_read_factory(c) for c in codes]) if on else [None] * len(codes)
     parts: List[str] = []
     if unknown:
-        parts.append(L["unknown"] % unknown)
+        parts.append(cau("df_unknown", x=unknown))
     for code, info in zip(codes, reads):
         lines: List[str] = []
         if not on:
-            lines.append(L["off"])
-            lines.append(L["open_all"] % hhmm)
+            lines.append(cau("df_off"))
+            lines.append(cau("df_open_all", h=hhmm))
         elif info.get("error"):
-            lines.append(L["err"])
-            lines.append(L["open_all"] % hhmm)
+            lines.append(cau("df_err"))
+            lines.append(cau("df_open_all", h=hhmm))
         else:
             snap = info.get("snap")
-            lines.append(L["snap"] % _d(snap) if snap else L["nosnap"])
+            lines.append(cau("df_snap", d=_d(snap)) if snap else cau("df_nosnap"))
             first, last = info.get("first"), info.get("last")
-            lines.append(L["span"] % (_d(first), _d(last)) if first and last else L["nospan"])
+            lines.append(cau("df_span", a=_d(first), b=_d(last)) if first and last else cau("df_nospan"))
             # Khong co ngay ban sao -> month_closed coi moi thang la mo: noi dung nhu vay.
-            lines.append(L["open"] % (_open_from(snap, now_vn), hhmm) if snap else L["open_all"] % hhmm)
+            lines.append(cau("df_open", m=_open_from(snap, now_vn), h=hhmm) if snap else cau("df_open_all", h=hhmm))
         gl = _go_live(code)
         if gl:
-            lines.append(L["golive"] % gl)
+            lines.append(cau("df_golive", m=gl))
         parts.append("**%s**\n" % DISPLAY[code] + "\n".join("- " + x for x in lines))
     return "\n\n".join(parts)
 
 
 # ------------------------------------------------------------------ loc dau ra chat
-_FIXED = {
-    "vi": ("Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm "
-           "nhà máy (TMS/DJVN), loại số liệu và mốc thời gian giúp mình nhé. Muốn biết dữ liệu cập nhật đến đâu, "
-           "bạn hỏi \"số liệu đến ngày nào?\"."),
-    "en": ("I am Sun, the MES data assistant. I only state dates and figures read from the data — please ask with "
-           "the factory (TMS/DJVN), the kind of data and the period. To see how fresh the data is, ask "
-           "\"data up to when?\"."),
-    "ko": ("저는 MES 데이터 도우미 Sun입니다. 날짜와 수치는 데이터에서 읽은 것만 말씀드립니다 — 공장(TMS/DJVN), "
-           "데이터 종류, 기간을 함께 물어봐 주세요. 데이터가 언제까지 반영됐는지는 \"데이터 언제까지?\"라고 물어보세요."),
-}
+# cau co dinh: lay tu khung_tra_loi (khong giu ban sao); ten _FIXED giu cho cac test cu
+_FIXED = {lg: ktl.cau("df_co_dinh", lg) for lg in ("vi", "en", "ko")}
 
 _OUT_YEAR = re.compile(r"(?<!\d)(19|20)\d{2}(?!\d)")
 _OUT_DATE = re.compile(r"\d{1,2}\s*[/.\-]\s*\d{1,2}")
@@ -416,4 +366,4 @@ def guard_chat_reply(reply: Any, locale: Any) -> Any:
     if not why:
         return reply
     logger.info("[B58] chat tu neu %s -> thay cau co dinh: %r", why, reply[:160])
-    return _FIXED[_lang(locale)]
+    return ktl.cau("df_co_dinh", locale)

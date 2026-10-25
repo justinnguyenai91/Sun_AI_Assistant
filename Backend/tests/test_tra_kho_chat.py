@@ -365,14 +365,23 @@ def service_cases(M, out=None):
         k, e, _ = chay_sv(M, enabled=False)
         check("kho tat -> tu choi kho_tat", k == "tra_loi" and e.ly_do == "kho_tat", out)
         check("kho tat -> 0 token 0 sinh (%s)" % SU_KIEN, SU_KIEN == ["prod", "kho"], out)
-        # --- token rong / hong
+        # --- khong gui token -> khong_token; gui token ma hong -> TokenHong (nem lai cho app.py gan nhan)
+        # HOA-e470fff, yeu cau moi lam bang chung: BAI 45 muc 3 (docs/phien/S3-viec.md:431-436): "hoi_sau/tra_kho/
+        # truy_vet: token gui ma hong -> hien khong_token. S1 CHOT: phai ra TokenHong nhu moi cua" (ee5fbbaa:
+        # auth_plan.token_nguoi_hoi = mes_token.chon_token). Truoc: ca 8 dang deu doi khong_token. Giu suc bat: dang
+        # khong gui van phai khong_token (khong nem), dang hong van 0 kiem token 0 sinh, va phai nem DUNG TokenHong.
         for ten, auth in (("None", {"mes_token": None}), ("rong", {"mes_token": ""}), ("cach", {"mes_token": "   "}),
-                          ("Bearer rong", {"mes_token": "Bearer "}), ("so", {"mes_token": 12345}),
-                          ("list", {"mes_token": [USER_TOK]}), ("ZWSP", {"mes_token": "​"}),
                           ("khong auth", {})):
             k, e, _ = chay_sv(M, auth=auth)
-            check("token %s -> tu choi khong_token (%s)" % (ten, getattr(e, "ly_do", k)),
+            check("token %s (khong gui) -> tu choi khong_token (%s)" % (ten, getattr(e, "ly_do", k)),
                   k == "tra_loi" and e.ly_do == "khong_token" and "MES token" in e.en, out)
+            check("token %s -> 0 kiem token 0 sinh (%s)" % (ten, SU_KIEN), "token" not in SU_KIEN
+                  and "sinh" not in SU_KIEN, out)
+        for ten, auth in (("Bearer rong", {"mes_token": "Bearer "}), ("so", {"mes_token": 12345}),
+                          ("list", {"mes_token": [USER_TOK]}), ("ZWSP", {"mes_token": "\u200b"})):
+            k, e, _ = chay_sv(M, auth=auth)
+            check("token %s (gui ma hong) -> nem TokenHong, khong phai khong_token (%s)" % (ten, k),
+                  k == "nem:TokenHong", out)
             check("token %s -> 0 kiem token 0 sinh (%s)" % (ten, SU_KIEN), "token" not in SU_KIEN
                   and "sinh" not in SU_KIEN, out)
         k, e, _ = chay_sv(M, auth="khong phai dict")

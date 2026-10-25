@@ -373,7 +373,6 @@ def bang_tung_line(rows: Any, lines: Any, pk: Any = None) -> Dict[str, Any]:
 def ghi_chu_khong_dong(khong_dong: Any, locale: Any) -> str:
     if not isinstance(khong_dong, (list, tuple)) or not khong_dong:
         return ""
-    loc = str(locale).lower() if isinstance(locale, str) else ""
     mas: List[str] = []
     seen = set()
     for m in (khong_dong if isinstance(khong_dong, (list, tuple)) else []):
@@ -390,19 +389,9 @@ def ghi_chu_khong_dong(khong_dong: Any, locale: Any) -> str:
             mas.append(t)
     if not mas:
         return ""
+    from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi
     if len(mas) > 8:
-        mcount = len(mas) - 8
-        if loc.startswith("ko"):
-            tail = "외 %d개" % mcount
-        elif loc.startswith("en"):
-            tail = "and %d more" % mcount
-        else:
-            tail = "và %d line khác" % mcount
-        s = ", ".join(mas[:8] + [tail])
+        s = ", ".join(mas[:8] + [ktl.cau("nl_khong_dong_them", locale, n=len(mas) - 8)])
     else:
         s = ", ".join(mas)
-    if loc.startswith("ko"):
-        return "라인 %s: 결과에 데이터가 없습니다 (수치 없음)." % s
-    if loc.startswith("en"):
-        return "Line %s: no rows in the result (no figures)." % s
-    return "Line %s: không có dòng dữ liệu nào trong kết quả (không có số)." % s
+    return ktl.cau("nl_khong_dong", locale, ds=s)

@@ -13,7 +13,9 @@ import logging
 import math
 import re
 
+from app import columns
 from app.ai import groq_keys
+from app.ai import khung_tra_loi as _ktl_ngon  # BAI56: MOT cho quyet ngon ngu (ngon_ngu)
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: moi phep chia ty le mot nguon
 from app.ai import nhan_dinh as _nhan_dinh  # B65-1: danh gia do ma tinh, LLM chi dien dat
@@ -127,16 +129,11 @@ _PROMPT_NOISY_COLS = {
 
 
 def _num(v):
-    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None."""
-    if isinstance(v, bool):
-        return None
-    if isinstance(v, (int, float)):
-        return float(v)
-    if isinstance(v, str):
-        # B65-1: truoc day bo moi dau phay -> "95,5" (VN) thanh 955, min/max va tong SL lo/NG sai 10 lan.
-        # Doc qua chi_so (mot nguon); so_bang giu "1,200" = 1200 nhu cu cho chuoi EN.
-        return chi_so.so_bang(v)
-    return None
+    """So thuc tu so hoac chuoi '82.24%'; khong doc duoc -> None.
+    MUSE-C30: doc qua chi_so.so (mot nguon) cho moi kieu, khong tu float(v) nua:
+    int qua lon / NaN / inf -> None, bool -> None, khong nem OverflowError.
+    """
+    return chi_so.so(v)
 
 
 def _slim_row(r: dict) -> dict:
@@ -192,11 +189,11 @@ def _summarize_by_line(rows: list) -> list | None:
                 if ten_cs:
                     g = chi_so.gop(items, ten_cs)
                     if g["gop"]:
-                        row[c + " (Σtử÷Σmẫu)"] = g["gia_tri"]
-                row[c + " (min)"] = round(min(nums), 2)
-                row[c + " (max)"] = round(max(nums), 2)
+                        row[columns.khoa_phai_sinh(c, "gop")] = g["gia_tri"]
+                row[columns.khoa_phai_sinh(c, "min")] = round(min(nums), 2)
+                row[columns.khoa_phai_sinh(c, "max")] = round(max(nums), 2)
             else:
-                row[c + " (tong)"] = round(sum(nums), 2)
+                row[columns.khoa_phai_sinh(c, "tong")] = round(sum(nums), 2)
         out.append(row)
     return out
 
@@ -207,16 +204,17 @@ def _summarize_by_line(rows: list) -> list | None:
 _TEN_KY_THUAT_RE = re.compile(r"_|[a-z][A-Z]")
 
 
-def _nhan_hien_thi(key, is_vi: bool) -> str:
+def _nhan_hien_thi(key, lang) -> str:
+    """`lang`: locale nguoi hoi (vi / en / ko) hoac co is_vi cu (True = vi, False = en)."""
     from app.response_blocks import column_label
 
     try:
-        return column_label(str(key), "vi" if is_vi else "en")
+        return column_label(str(key), lang)
     except Exception:  # noqa: BLE001 — nhan hong thi giu khoa
         return str(key)
 
 
-def _doi_nhan(rows, is_vi: bool):
+def _doi_nhan(rows, lang):
     """Ban sao rows voi khoa = ten hien thi. Hai khoa cung mot nhan (oa_pct / availability_pct) -> khoa sau giu ten
     goc, khong mat cot. Phan tu khong phai dict giu nguyen."""
     out = []
@@ -226,7 +224,7 @@ def _doi_nhan(rows, is_vi: bool):
             continue
         moi = {}
         for k, v in r.items():
-            nhan = _nhan_hien_thi(k, is_vi)
+            nhan = _nhan_hien_thi(k, lang)
             if nhan != k and (nhan in moi or nhan in r):
                 nhan = k
             moi[nhan] = v
@@ -237,26 +235,23 @@ def _doi_nhan(rows, is_vi: bool):
 _MAU_NHAN_CACHE = None
 
 
-def _doi_nhan_van_ban(text: str, is_vi: bool, bo_khong_nhan: bool = False) -> str:
+def _doi_nhan_van_ban(text: str, is_vi, bo_khong_nhan: bool = False, lang=None) -> str:
     """Thay ten cot ky thuat (co '_' / camelCase, co nhan hien thi) trong chu giai bang ten hien thi.
 
     `bo_khong_nhan`: ten ky thuat KHONG co nhan (wip_qty, abc_def_ghi) -> "cột này" / "this column". Giao dien
     (column_label) khong co nhan du phong cho cot la, nen khong co ten nao tot hon de goi; chi bat khoa chu thuong
-    snake_case / camelCase de khong dung ma line / model viet hoa ("FC_01")."""
+    snake_case / camelCase de khong dung ma line / model viet hoa ("FC_01"). `lang`: locale cho nhan (None -> is_vi)."""
     global _MAU_NHAN_CACHE
     try:
         mau = _MAU_NHAN_CACHE
         if mau is None:
             # Bang nhan la hang so module -> bien dich 1 lan (moi chu giai deu goi ham nay)
-            from app.response_blocks import _LABELS_EN, _LABELS_VI
-
-            khoa = sorted({k for k in list(_LABELS_VI) + list(_LABELS_EN) if _TEN_KY_THUAT_RE.search(k)},
-                          key=len, reverse=True)
+            khoa = sorted({k for k in columns.NHAN if _TEN_KY_THUAT_RE.search(k)}, key=len, reverse=True)
             mau = _MAU_NHAN_CACHE = re.compile(
                 r"(?<![A-Za-z0-9_])(%s)(?![A-Za-z0-9_])" % "|".join(re.escape(k) for k in khoa))
-        out = mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi), str(text))
+        out = mau.sub(lambda m: _nhan_hien_thi(m.group(1), is_vi if lang is None else lang), str(text))
         if bo_khong_nhan:
-            out = _KHONG_NHAN_RE.sub("cột này" if is_vi else "this column", out)
+            out = _KHONG_NHAN_RE.sub(_ktl_ngon.cau("pt_cot_nay", is_vi), out)
         return out
     except Exception:  # noqa: BLE001
         return str(text)
@@ -270,12 +265,12 @@ _KHONG_NHAN_RE = re.compile(
     r"(?:(?<![^\W_])(?:cột|column) )?(?<![A-Za-z0-9_])[a-z]+[0-9]*[A-Z][A-Za-z0-9]*(?![A-Za-z0-9_])")
 
 
-def _dumps_nhan(rows, is_vi: bool) -> str:
-    return json.dumps(_doi_nhan(rows, is_vi), ensure_ascii=False, default=str)
+def _dumps_nhan(rows, lang) -> str:
+    return json.dumps(_doi_nhan(rows, lang), ensure_ascii=False, default=str)
 
 
-def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
-    """Tra ve (chuoi du lieu cho prompt, ghi chu cach da thu gon hoac None).
+def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool, lang=None) -> tuple:
+    """Tra ve (chuoi du lieu cho prompt, ghi chu cach da thu gon hoac None). `lang`: locale cho nhan cot (None -> is_vi).
 
     BANG TREN GIAO DIEN KHONG BI ANH HUONG — day chi la ban gui vao LLM.
     """
@@ -284,12 +279,13 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
     # O file (bien ban kiem tra): ten file dai va vo ich cho nhan xet -> bo khoi prompt.
     rows = [{k: v for k, v in r.items() if not (isinstance(v, dict) and "url" in v)} for r in rows]
     total = len(rows)
-    full = _dumps_nhan(rows, is_vi)
+    nl = is_vi if lang is None else lang
+    full = _dumps_nhan(rows, nl)
     if len(full) <= max_chars:
         return full, None
 
     slim = [_slim_row(r) for r in rows]
-    t = _dumps_nhan(slim, is_vi)
+    t = _dumps_nhan(slim, nl)
     if len(t) <= max_chars:
         return t, (
             f"Đã bỏ các cột mô tả trùng lặp (nhãn trạng thái, tên line) để vừa giới hạn; số liệu giữ đủ {total} dòng."
@@ -299,7 +295,7 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
 
     summary = _summarize_by_line(slim)
     if summary:
-        t = _dumps_nhan(summary, is_vi)
+        t = _dumps_nhan(summary, nl)
         if len(t) <= max_chars:
             return t, (
                 f"Bảng có {total} dòng, quá lớn để gửi nguyên văn, nên dữ liệu dưới đây là TÓM TẮT THEO LINE "
@@ -318,12 +314,12 @@ def _rows_for_prompt(rows: list, max_chars: int, is_vi: bool) -> tuple:
     kept = []
     size = 2
     for r in slim:
-        piece = _dumps_nhan([r], is_vi)[1:-1]
+        piece = _dumps_nhan([r], nl)[1:-1]
         if size + len(piece) + 1 > max_chars:
             break
         kept.append(r)
         size += len(piece) + 1
-    return _dumps_nhan(kept, is_vi), (
+    return _dumps_nhan(kept, nl), (
         f"Chỉ gửi được {len(kept)}/{total} dòng đầu vì giới hạn độ dài; bảng đầy đủ hiển thị cho người dùng. "
         "Không được kết luận về các dòng không có ở đây."
         if is_vi else
@@ -401,7 +397,7 @@ def _khoi_ghi_chu_da_hien(is_vi: bool, locale: str | None) -> str | None:
     KHONG lap lai — LLM tung viet them muc "Các chỉ số bất thường cần kiểm tra" lap canh bao OP > 100%."""
     try:
         from app.adapters import data_notes
-        ds = data_notes.warnings(is_vi, False, lang=str(locale or "vi"))
+        ds = data_notes.warnings(is_vi, False, lang=locale)
     except Exception:  # noqa: BLE001 — khong doc duoc ghi chu thi bo khoi nay, khong lam hong phan tich
         return None
     if not ds:
@@ -417,7 +413,7 @@ def _khoi_ghi_chu_da_hien(is_vi: bool, locale: str | None) -> str | None:
 
 def _reply_language_rule(locale: str | None) -> str:
     """Nguoi hoi bang tieng Han -> dung loi nhac tieng Anh nhung tra loi tieng Han."""
-    if str(locale or "").lower().startswith("ko"):
+    if _ktl_ngon.ngon_ngu(locale) == 2:
         return ("\n- The user writes in KOREAN: write the whole answer in natural Korean "
                 "(keep line/model codes and numbers as-is).")
     return ""
@@ -427,13 +423,13 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
                         insights: dict | None, period: str | None = None,
                         data_text: str | None = None, data_note: str | None = None,
                         source: dict | None = None, nd: dict | None = None, phep_tinh: dict | None = None) -> str:
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     total = len(rows)
     parts = []
     parts.append(("Câu hỏi của người dùng: " if is_vi else "User question: ") + str(user_input))
     parts.append(("Loại dữ liệu: " if is_vi else "Data entity: ") + str(entity))
     if data_text is None:
-        data_text, data_note = _rows_for_prompt(rows, SYNTHESIS_MAX_DATA_CHARS, is_vi)
+        data_text, data_note = _rows_for_prompt(rows, SYNTHESIS_MAX_DATA_CHARS, is_vi, locale)
     parts.append(
         (f"Dữ liệu MES ({total} dòng):\n" if is_vi else f"MES data ({total} rows):\n")
         + data_text
@@ -480,13 +476,14 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
             (f"The user asks HOW MANY LINES. First sentence: {len(_lines)} lines had production in the period "
              f"({', '.join(map(str, _lines))}), with names. Then at most 2-3 short remarks.")
         )
-    parts.extend(_column_notes(rows, is_vi))
+    parts.extend(_column_notes(rows, is_vi, locale))
     _gc = _khoi_ghi_chu_da_hien(is_vi, locale)
     if _gc:
         parts.append(_gc)
     # B65-1: thay "Muc tieu KPI" + "Phat hien tu he thong" (insights) bang MOT ban nhan dinh do ma tinh.
     # `insights` giu trong chu ky ham cho ben goi cu, khong con dua vao prompt.
-    _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source), is_vi)
+    _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source), is_vi,
+                             locale)
     if _vb:
         parts.append(_vb)
     _pt = khoi_phep_tinh(phep_tinh, is_vi)
@@ -495,8 +492,17 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
     return "\n\n".join(parts)
 
 
-def _column_notes(rows: list, is_vi: bool) -> list:
-    """Chu giai cot dung CHUNG cho ca phan tich lan hoi-dap ve bang da xem.
+# BAI 56 v5 diem 4: ten cot trong chu giai viet la «khoa» -> thay bang nhan columns.NHAN cua ngon ngu nguoi hoi
+# (cung nhan bang du lieu gui kem va giao dien); khoa khong co nhan -> giu khoa.
+_KHOA_TRONG_CHU_RE = re.compile(r"«([A-Za-z][A-Za-z0-9_]*)»")
+
+
+def _dien_nhan(text: str, lang) -> str:
+    return _KHOA_TRONG_CHU_RE.sub(lambda m: _nhan_hien_thi(m.group(1), lang), str(text))
+
+
+def _column_notes(rows: list, is_vi: bool, lang=None) -> list:
+    """Chu giai cot dung CHUNG cho ca phan tich lan hoi-dap ve bang da xem. `lang`: locale cho nhan (None -> is_vi).
 
     Truoc day chi phan tich moi co chu giai; luong hoi lai ve bang khong co gi ->
     LLM tu suy dien y nghia cot va noi sai cong thuc voi nguoi dung.
@@ -571,13 +577,13 @@ def _column_notes(rows: list, is_vi: bool) -> list:
         )
 
     # Bang can doi vat tu (adapter supply)
-    if "Cần dùng" in cols and "Thiếu" in cols:
+    if "required_qty" in cols and "shortage_qty" in cols:
         # Ban du lieu gui cho LLM co the bi thu gon; bang lai sap xep thieu-nhieu
         # len dau -> LLM nhin phan dau roi ket luan "tat ca deu thieu". Dua so
         # tong da dem tren TOAN BO bang vao day.
         _tot = [r for r in rows if isinstance(r, dict)]
-        _short = [r for r in _tot if (r.get("Thiếu") or 0) > 0]
-        _real = [r for r in _tot if (r.get("Thiếu sau khi hàng về") or 0) > 0]
+        _short = [r for r in _tot if (r.get("shortage_qty") or 0) > 0]
+        _real = [r for r in _tot if (r.get("shortage_after_inbound_qty") or 0) > 0]
         _saved = len(_short) - len(_real)
         notes.append(
             ("SỐ TỔNG ĐÃ ĐẾM TRÊN TOÀN BỘ BẢNG (dùng ĐÚNG các số này, không tự đếm lại từ phần dữ liệu được gửi): "
@@ -589,68 +595,68 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             ("EXACT TOTALS over the WHOLE table (use these, do not recount): %d materials, "
              "%d SHORT, %d OK.") % (len(_tot), len(_short), len(_tot) - len(_short))
         )
-        _neg = [r for r in _tot if (r.get("Khả dụng") or 0) < 0]
+        _neg = [r for r in _tot if (r.get("available_qty") or 0) < 0]
         if _neg:
             # Ton am = backflush nhieu hon luong cap xuong line -> loi so lieu,
             # khong phai "no vat tu". Phai noi ro keo nguoi dung hieu nham.
             notes.append(
-                ("%d mã có 'Khả dụng' ÂM (ví dụ %s). Đây là dấu hiệu SAI Dữ LIỆU tồn "
+                ("%d mã có '«available_qty»' ÂM (ví dụ %s). Đây là dấu hiệu SAI Dữ LIỆU tồn "
                  "(backflush trừ nhiều hơn lượng thực cấp xuống line), không phải nợ vật tư. "
                  "Nêu ra như một việc cần kiểm tra số liệu, và ĐừNG diễn giải 'Đủ %%' âm như một tỷ lệ thật.")
-                % (len(_neg), ", ".join(str(r.get("Mã vật tư")) for r in _neg[:5]))
+                % (len(_neg), ", ".join(str(r.get("material_code")) for r in _neg[:5]))
                 if is_vi else
                 ("%d materials have NEGATIVE available stock (e.g. %s) — a stock-data error "
                  "(backflush exceeded issues), not a real debt. Flag it for data checking.")
-                % (len(_neg), ", ".join(str(r.get("Mã vật tư")) for r in _neg[:5]))
+                % (len(_neg), ", ".join(str(r.get("material_code")) for r in _neg[:5]))
             )
         notes.append(
-            "Chú giải bảng cân đối vật tư: 'Cần dùng' = nhu cầu thành phẩm × định mức BOM (đã nhân dồn qua mọi cấp); "
-            "'Khả dụng' = Tồn kho + Tồn trên line; 'Thiếu' = Cần dùng − Khả dụng (chỉ phần dương). "
-            "'Tồn ở NCC' = hàng ĐANG NẰM TẠI KHO NHÀ CUNG CẤP, KHÔNG tính vào Khả dụng. "
+            "Chú giải bảng cân đối vật tư: '«required_qty»' = nhu cầu thành phẩm × định mức BOM (đã nhân dồn qua mọi cấp); "
+            "'«available_qty»' = «stock_qty» + «line_stock_qty»; '«shortage_qty»' = «required_qty» − «available_qty» (chỉ phần dương). "
+            "'«supplier_stock_qty»' = hàng ĐANG NẰM TẠI KHO NHÀ CUNG CẤP, KHÔNG tính vào «available_qty». "
             "ĐừNG nói nó 'đang trên đường về' hay 'sắp về' — dữ liệu không cho biết điều đó; chỉ nói là "
             "hàng còn ở NCC, muốn dùng thì phải kéo về. "
-            "'Đang trên đường' = hàng IN_TRANSIT có ETA RƠI VÀO KỲ này; 'Chờ nhập kho' = hàng đã về, "
-            "phiếu nhập chưa đóng; 'Sắp về' = tổng hai cái đó. Cột 'ETA' là ngày về sớm nhất — nêu ra khi "
+            "'«in_transit_qty»' = hàng IN_TRANSIT có ETA RƠI VÀO KỲ này; '«pending_receipt_qty»' = hàng đã về, "
+            "phiếu nhập chưa đóng; '«incoming_qty»' = tổng hai cái đó. Cột '«eta»' là ngày về sớm nhất — nêu ra khi "
             "nói một mã 'đủ nếu hàng về đúng hẹn'. "
-            "'Về sau kỳ' = hàng đang trên đường nhưng ETA sau kỳ (hoặc chưa có ETA) — KHÔNG được tính là đủ, "
+            "'«after_period_qty»' = hàng đang trên đường nhưng ETA sau kỳ (hoặc chưa có ETA) — KHÔNG được tính là đủ, "
             "nhưng hãy nói rõ nếu nó làm thay đổi bức tranh. "
-            "'Thiếu sau khi hàng về' = Cần dùng − Khả dụng − Sắp về. PHẢI tách bạch hai nhóm: "
+            "'«shortage_after_inbound_qty»' = «required_qty» − «available_qty» − «incoming_qty». PHẢI tách bạch hai nhóm: "
             "mã 'Đủ nếu hàng về đúng hẹn' chỉ cần giục giao đúng hẹn, còn mã 'Thiếu' là phải mua thêm. "
             "Chưa trừ hao hụt (loss/scrap) — nêu rõ giới hạn này. "
             "Bảng liệt kê cả bán thành phẩm và linh kiện của nó; tồn bán thành phẩm CHƯA được trừ khỏi nhu cầu linh kiện, "
             "nên một số mã có thể được tính hơi dư — nói rõ khi kết luận. "
             "'Đủ %' là mức đáp ứng vật tư, KHÔNG liên quan tới các mục tiêu KPI sản xuất — tuyệt đối không so nó với 95%% hay bất kỳ ngưỡng KPI nào. "
-            "Cột 'Nguồn nhu cầu' cho biết nhu cầu lấy từ đâu — phải nói rõ trong câu trả lời. "
+            "Cột '«demand_source»' cho biết nhu cầu lấy từ đâu — phải nói rõ trong câu trả lời. "
             "Hãy trả lời TRỰC TIẾP 'đủ hay không', nêu số mã thiếu và 3-5 mã thiếu nặng nhất kèm số lượng."
             if is_vi else
-            "Coverage table: 'Cần dùng' = finished-good demand x BOM rate (multiplied down every level); "
-            "'Khả dụng' = warehouse + line stock; 'Thiếu' = shortage. Supplier stock is NOT counted as available. "
+            "Coverage table: '«required_qty»' = finished-good demand x BOM rate (multiplied down every level); "
+            "'«available_qty»' = warehouse + line stock; '«shortage_qty»' = shortage. Supplier stock is NOT counted as available. "
             "Loss/scrap and in-transit purchases are not included — state both limits. Answer 'enough or not' directly."
         )
 
-    if "Bắt đầu KH" in cols and "Lệnh SX" in cols:
+    if "planned_start" in cols and "po_no" in cols:
         notes.append(
             "Bảng LỊCH SẢN XUẤT: mỗi dòng là một lệnh sản xuất. Giờ đã đổi sang giờ nhà máy (+07:00). "
-            "'Tiến độ %' = Thực tế ÷ Kế hoạch của lệnh. 'Trễ so với kế hoạch' = đã quá 'Kết thúc KH' mà chưa đủ số lượng. "
-            "'Bắt đầu thực tế' trống = lệnh chưa chạy. Người dùng đang xem biểu đồ Gantt theo line ngay dưới câu trả lời. "
+            "'«po_progress_percent»' = «po_actual_qty» ÷ «po_plan_qty» của lệnh. 'Trễ so với kế hoạch' = đã quá '«planned_end»' mà chưa đủ số lượng. "
+            "'«actual_start»' trống = lệnh chưa chạy. Người dùng đang xem biểu đồ Gantt theo line ngay dưới câu trả lời. "
             "Hãy nêu: số lệnh theo tình trạng, các lệnh trễ (lệnh, line, tiến độ), line nào đang bận nhất."
             if is_vi else
             "PRODUCTION SCHEDULE table: one row per production order; times are factory local time (+07:00). "
-            "'Tiến độ %' = actual ÷ plan. 'Trễ so với kế hoạch' = past planned end but not complete. "
+            "'«po_progress_percent»' = actual ÷ plan. 'Trễ so với kế hoạch' = past planned end but not complete. "
             "Summarise order counts by status, list late orders, and the busiest lines."
         )
-    if "ETA theo PO" in cols:
+    if "po_eta" in cols:
         notes.append(
             "Bảng HÀNG ĐANG VỀ (inbound delivery): 'Đang trên đường' = chưa về, ETA chưa tới; "
             "'Quá ETA chưa về' = đã quá ngày ETA mà vẫn chưa về — cần giục nhà cung cấp; "
-            "'Đã về' = đã về trong kỳ đang xem. 'Chậm so với PO (ngày)' = ETA hiện tại − ETA cam kết trên PO "
+            "'Đã về' = đã về trong kỳ đang xem. '«delay_vs_po_days»' = ETA hiện tại − ETA cam kết trên PO "
             "(dương là chậm). Hàng đang trên đường luôn được liệt kê dù ETA ngoài kỳ. "
             "Hãy nêu: bao nhiêu lô đang về, lô nào quá ETA, lô nào chậm so với PO nhiều nhất."
             if is_vi else
             "INBOUND DELIVERY table: 'Đang trên đường' = in transit; 'Quá ETA chưa về' = past ETA, not arrived; "
-            "'Đã về' = arrived in the period. 'Chậm so với PO (ngày)' = current ETA − PO ETA (positive = late)."
+            "'Đã về' = arrived in the period. '«delay_vs_po_days»' = current ETA − PO ETA (positive = late)."
         )
-    if "Ngày kế hoạch" in cols and "Số PM" in cols:
+    if "planned_date" in cols and "pm_no" in cols:
         notes.append(
             "Bảng LỊCH BẢO TRÌ: 'Đúng hạn' = làm trước/đúng ngày kế hoạch; 'Trễ hạn' = đã làm nhưng sau ngày kế hoạch; "
             "'Quá hạn chưa làm' = đã qua ngày kế hoạch mà chưa làm; 'Chưa làm' = chưa tới ngày. "
@@ -658,18 +664,18 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             if is_vi else
             "MAINTENANCE SCHEDULE table: on time / late / overdue not done / not yet due. List overdue machines first."
         )
-    if "Biên bản" in cols:
+    if "report_file" in cols:
         notes.append(
             "Bảng BIÊN BẢN KIỂM TRA: mỗi dòng là một file biên bản đính kèm phiếu kiểm tra; người dùng bấm vào "
-            "cột 'Biên bản' để mở file PDF. Đừng nói rằng bạn đã đọc nội dung file — bạn chỉ thấy tên file và kết quả phiếu. "
-            "'Kết quả' PENDING = phiếu chưa có kết luận."
+            "cột '«report_file»' để mở file PDF. Đừng nói rằng bạn đã đọc nội dung file — bạn chỉ thấy tên file và kết quả phiếu. "
+            "'«result»' PENDING = phiếu chưa có kết luận."
             if is_vi else
-            "INSPECTION REPORTS table: one row per attached report file; the user opens the PDF from the 'Biên bản' column. "
+            "INSPECTION REPORTS table: one row per attached report file; the user opens the PDF from the '«report_file»' column. "
             "Do not claim to have read the file contents."
         )
-    if any(k in cols for k in ("Bắt đầu KH", "ETA theo PO", "Số PM", "Biên bản")):
+    if any(k in cols for k in ("planned_start", "po_eta", "pm_no", "report_file")):
         # So dem CHINH XAC tinh san: LLM tu dem bang dai hay sai (64 dong -> noi 49).
-        _st_key = "Tình trạng" if "Tình trạng" in cols else ("Kết quả" if "Kết quả" in cols else None)
+        _st_key = "status" if "status" in cols else ("result" if "result" in cols else None)
         _cnt = {}
         for _r in rows:
             if isinstance(_r, dict) and _st_key:
@@ -677,12 +683,13 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                 _cnt[_v] = _cnt.get(_v, 0) + 1
         _parts = [f"tổng {len(rows)} dòng" if is_vi else f"{len(rows)} rows in total"]
         if _cnt:
-            _parts.append(f"theo '{_st_key}': " + ", ".join(f"{k}: {v}" for k, v in sorted(_cnt.items(), key=lambda x: -x[1])))
-        if "Phiếu nhập" in cols:
-            _n_gr = len({str(_r.get("Phiếu nhập")) for _r in rows if isinstance(_r, dict)})
+            # BAI 56 v5: "theo" la chu Viet lot vao ban en (truoc v5 da vay)
+            _parts.append((f"theo '«{_st_key}»': " if is_vi else f"by '«{_st_key}»': ") + ", ".join(f"{k}: {v}" for k, v in sorted(_cnt.items(), key=lambda x: -x[1])))
+        if "receipt_no" in cols:
+            _n_gr = len({str(_r.get("receipt_no")) for _r in rows if isinstance(_r, dict)})
             _parts.append((f"{len(rows)} dòng = {len(rows)} file biên bản, thuộc {_n_gr} phiếu nhập khác nhau") if is_vi
                           else f"{len(rows)} report files across {_n_gr} distinct receipts")
-        if "Tỷ lệ NG %" in cols:
+        if "ng_percent" in cols:
             # MUSE-C23: tu va mau phai tren CUNG tap dong du (ca SL lo va NG doc duoc,
             # huu han, >= 0). B65-1: chia qua chi_so.ty_le; SL lo = 0 thi noi "chua tinh duoc", khong in 0% (so bia)
             _lot = 0.0
@@ -692,10 +699,9 @@ def _column_notes(rows: list, is_vi: bool) -> list:
             for _r in rows if isinstance(rows, list) else []:
                 if not isinstance(_r, dict):
                     continue
-                _v_lot = _num(_r.get("SL lô"))
-                _v_ng = _num(_r.get("NG"))
-                if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)
-                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):
+                _v_lot = _num(_r.get("lot_qty"))
+                _v_ng = _num(_r.get("ng_qty"))
+                if (_v_lot is None or _v_ng is None or _v_lot < 0 or _v_ng < 0):
                     _n_skip += 1
                     continue
                 _n_ok += 1
@@ -730,18 +736,18 @@ def _column_notes(rows: list, is_vi: bool) -> list:
                               (f"total lot qty {_lot:,.0f}, total NG {_ng:,.0f}, overall NG rate {_rate_en}" + _skip_en))
         notes.append(("SỐ ĐẾM CHÍNH XÁC (dùng đúng các số này, không tự đếm lại): " if is_vi
                       else "EXACT COUNTS (use these, do not recount): ") + "; ".join(_parts) + ".")
-        if "Biên bản" in cols:
+        if "report_file" in cols:
             notes.append(
-                "'SL lô' = số lượng của lô hàng được kiểm, 'SL mẫu' = số mẫu lấy ra kiểm, 'NG' = tổng số lỗi phát hiện "
-                "(kể cả khi phân loại/sort cả lô — xem cột 'Xử lý'), nên NG CÓ THỂ lớn hơn SL mẫu. "
-                "'Tỷ lệ NG %' = NG ÷ SL lô, đã tính sẵn — dùng đúng cột này, KHÔNG tự chia NG cho SL mẫu. "
-                "'Ngày' = ngày nhập hàng (kỳ đang hỏi lọc theo ngày này); 'Ngày SX' = ngày sản xuất của nhà cung cấp, "
+                "'«lot_qty»' = số lượng của lô hàng được kiểm, '«sample_qty»' = số mẫu lấy ra kiểm, '«ng_qty»' = tổng số lỗi phát hiện "
+                "(kể cả khi phân loại/sort cả lô — xem cột '«action»'), nên «ng_qty» CÓ THỂ lớn hơn «sample_qty». "
+                "'«ng_percent»' = «ng_qty» ÷ «lot_qty», đã tính sẵn — dùng đúng cột này, KHÔNG tự chia «ng_qty» cho «sample_qty». "
+                "'«receipt_date»' = ngày nhập hàng (kỳ đang hỏi lọc theo ngày này); '«production_date»' = ngày sản xuất của nhà cung cấp, "
                 "có thể cũ hơn nhiều — KHÔNG coi đó là phiếu ngoài kỳ. "
-                "'Kết quả' là kết luận của QC; lô PASS mà có NG thường là đã sort loại lỗi rồi nhận."
+                "'«result»' là kết luận của QC; lô PASS mà có NG thường là đã sort loại lỗi rồi nhận."
                 if is_vi else
-                "'SL lô' = lot qty, 'SL mẫu' = sample size, 'NG' = all defects found (including lot sorting), so NG may exceed the sample. "
-                "'Tỷ lệ NG %' = NG ÷ lot qty, precomputed — use it, never divide by sample. "
-                "'Ngày' = receipt date (period filter); 'Ngày SX' = supplier production date, may be much older."
+                "'«lot_qty»' = lot qty, '«sample_qty»' = sample size, '«ng_qty»' = all defects found (including lot sorting), so NG may exceed the sample. "
+                "'«ng_percent»' = NG ÷ lot qty, precomputed — use it, never divide by sample. "
+                "'«receipt_date»' = receipt date (period filter); '«production_date»' = supplier production date, may be much older."
             )
         # B65-1 bo loi dan (18) "khong co muc tieu KPI...": nay khong bang nao co nguong tren prompt, va system
         # prompt da cam tu cham cho moi bang.
@@ -784,7 +790,8 @@ def _column_notes(rows: list, is_vi: bool) -> list:
         )
 
     # B65-4d: du lieu gui LLM da mang ten hien thi (_rows_for_prompt) -> chu giai phai goi cot cung ten do
-    return [_doi_nhan_van_ban(n, is_vi) for n in notes]
+    nl = is_vi if lang is None else lang
+    return [_doi_nhan_van_ban(_dien_nhan(n, nl), is_vi, lang=nl) for n in notes]
 
 
 async def generate_analysis(
@@ -811,14 +818,14 @@ async def generate_analysis(
     if not isinstance(rows, list) or not rows:
         return None
 
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     system = SYSTEM_PROMPT_VI if is_vi else SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     # Tinh MOT lan (build() goi lai nhieu lan khi co gang vua ngan sach token)
     nd = nhan_dinh if isinstance(nhan_dinh, dict) else _nhan_dinh.nhan_dinh(rows, entity, nguon=source)
     da_gui: dict = {}
 
     def build(max_chars):
-        text, note = _rows_for_prompt(rows, max_chars, is_vi)
+        text, note = _rows_for_prompt(rows, max_chars, is_vi, locale)
         da_gui["note"] = note
         return _build_user_message(user_input, rows, entity, locale, insights, period,
                                    data_text=text, data_note=note, source=source, nd=nd, phep_tinh=phep_tinh)
@@ -862,13 +869,17 @@ _LUAT_PHEP_TINH_EN = (
 )
 
 
-def khoi_phep_tinh(kq: dict | None, is_vi: bool) -> str:
-    """Khoi KET QUA PHEP TINH cho prompt / tra loi du phong. Ten cot ky thuat -> ten hien thi (B65-4d tang 6)."""
+def khoi_phep_tinh(kq: dict | None, locale) -> str:
+    """Khoi KET QUA PHEP TINH cho prompt / tra loi du phong. Ten cot ky thuat -> ten hien thi (B65-4d tang 6).
+    BAI 56: `locale` la chuoi ngon ngu (vi/en/ko) hoac co is_vi cu (True = vi); bon dong khung theo khung_tra_loi
+    (ko co that), nhan tung dong ket qua do tang phep_tinh chi co vi/en -> ko dung nhan en."""
     if not isinstance(kq, dict):
         return ""
+    from app.ai import khung_tra_loi as _ktl
     from app.ai import phep_tinh as _pt
 
-    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, "vi" if is_vi else "en"), is_vi, bo_khong_nhan=True)
+    return _doi_nhan_van_ban(_pt.khoi_van_ban(kq, _ktl.MA_NGON_NGU[_ktl.ngon_ngu(locale)], _ktl.khoi_phep_tinh_nhan(locale)),
+                             locale, bo_khong_nhan=True)
 
 
 QA_SYSTEM_PROMPT_VI = (
@@ -953,26 +964,26 @@ async def answer_about_result(question: str, rows: list, locale: str = "vi",
     if not isinstance(rows, list) or not rows:
         return None
 
-    is_vi = str(locale or "vi").lower().startswith("vi")
+    is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     system = QA_SYSTEM_PROMPT_VI if is_vi else QA_SYSTEM_PROMPT_EN + _reply_language_rule(locale)
     nd = _nhan_dinh.nhan_dinh(rows, source.get("entity") if isinstance(source, dict) else None, nguon=source)
     da_gui: dict = {}
 
     def build(max_chars):
-        text, note = _rows_for_prompt(rows, max_chars, is_vi)
+        text, note = _rows_for_prompt(rows, max_chars, is_vi, locale)
         da_gui["note"] = note
-        return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd, phep_tinh=phep_tinh)
+        return _qa_user_message(question, rows, is_vi, source, text, note, nd=nd, phep_tinh=phep_tinh, lang=locale)
 
     kq = await _fit_and_call(system, build, "hoi-dap")
     _ghi_nguon_prompt(nd, da_gui.get("note"), is_vi)
     return kq
 
 
-def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None, phep_tinh=None) -> str:
+def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=None, phep_tinh=None, lang=None) -> str:
     from datetime import date
 
     _vb = _nhan_dinh.van_ban(nd if isinstance(nd, dict) else _nhan_dinh.nhan_dinh(
-        rows, (source or {}).get("entity") if isinstance(source, dict) else None, nguon=source), is_vi)
+        rows, (source or {}).get("entity") if isinstance(source, dict) else None, nguon=source), is_vi, lang)
     user_msg = (
         (("HÔM NAY: " if is_vi else "TODAY: ") + gio_vn.hom_nay().isoformat())
         + "\n"
@@ -989,7 +1000,7 @@ def _qa_user_message(question, rows, is_vi, source, data_text, data_note, nd=Non
         + _source_note(source, is_vi)
         # Thieu doan nay, LLM tu suy dien y nghia cot: tung goi 'Ty le dat' la
         # Availability va mo ta OEE uoc tinh nhu OEE chuan.
-        + "\n".join(_column_notes(rows, is_vi))
+        + "\n".join(_column_notes(rows, is_vi, lang))
     )
     return user_msg
 

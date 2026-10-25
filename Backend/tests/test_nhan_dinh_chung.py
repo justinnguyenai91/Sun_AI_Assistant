@@ -136,8 +136,8 @@ o = N.nhan_dinh([dict(r) for r in OEE], "oee", ky=KY_DONG, nguong={"*": {"op": {
 check("A bat thuong thang nguong", tt(o, "L2", "op") == [N.TT_BAT_THUONG] and tt(o, "L1", "op") == [N.TT_DAT])
 
 # Bang vat tu / lich: khong chi so -> rong, van_ban ""
-VT = [{"Mã vật tư": "A1", "Cần dùng": 10, "Khả dụng": 4, "Thiếu": 6, "Đủ %": 40}]
-LICH = [{"Lệnh SX": "WO1", "Bắt đầu KH": "2026-10-01 08:00", "Tiến độ %": 50}]
+VT = [{"material_code": "A1", "required_qty": 10, "available_qty": 4, "shortage_qty": 6, "Đủ %": 40}]
+LICH = [{"po_no": "WO1", "planned_start": "2026-10-01 08:00", "po_progress_percent": 50}]
 for ten, b in (("vat tu", VT), ("lich", LICH)):
     o = N.nhan_dinh(b, "supply", ky=KY_DONG)
     check("A bang %s: khong tong, khong trang thai, van_ban rong" % ten,
@@ -180,8 +180,9 @@ RAC = [None, [], "abc", 5, [None, 1, "x"], [{}], [{"lineCode": None}],
 for i, b in enumerate(RAC):
     try:
         o = N.nhan_dinh(b, None, ky=("x", None), nguon="rac", nguong="rac")
-        v = N.van_ban(o, True) + N.van_ban(o, False)
-        ok = isinstance(o, dict) and isinstance(v, str) and len(v) <= 1500
+        # tran VAN_BAN_TOI_DA ap cho TUNG ban (vi / en), khong cho tong hai ban (BAI 56 v5b: hau to theo thanh phan)
+        vs = (N.van_ban(o, True), N.van_ban(o, False))
+        ok = isinstance(o, dict) and all(isinstance(v, str) and len(v) <= N.VAN_BAN_TOI_DA for v in vs)
     except Exception as e:  # noqa: BLE001
         ok, o = False, "LOI %r" % e
     check("A rac #%d khong nem loi" % i, ok, o)
@@ -308,14 +309,14 @@ check("C (8) bat thuong: co L2 op_pct=130, khong L1 100,004, khong 'van cham dat
 # _summarize_by_line: cot % gop Σ/Σ, khong (TB)
 sm = {r["lineCode"]: r for r in S._summarize_by_line([dict(r) for r in NHIEU])}
 check("C _summarize_by_line: khong (TB), co Σ/Σ = gop", all(not any("(TB)" in k for k in r) for r in sm.values())
-      and sm["L1"].get("plan_attainment_percent (Σtử÷Σmẫu)") == C.gop(NHIEU[:2], "plan_attainment")["gia_tri"], sm["L1"])
+      and sm["L1"].get("plan_attainment_percent__gop") == C.gop(NHIEU[:2], "plan_attainment")["gia_tri"], sm["L1"])
 # Bang bien ban: ty le NG qua chi_so, SL lo 0 -> khong in 0%
-BB = [{"Biên bản": {"name": "a.pdf", "url": "u"}, "Phiếu nhập": "P1", "SL lô": 0, "NG": 0, "Tỷ lệ NG %": None,
-       "Kết quả": "PASS"}]
+BB = [{"report_file": {"name": "a.pdf", "url": "u"}, "receipt_no": "P1", "lot_qty": 0, "ng_qty": 0, "ng_percent": None,
+       "result": "PASS"}]
 notes = "\n".join(S._column_notes(BB, True))
 check("C bien ban SL lo 0 -> 'chua tinh duoc', khong 0.000%", "chưa tính được" in notes and "0.000%" not in notes,
       notes[:300])
-BB[0].update({"SL lô": 2000, "NG": 3})
+BB[0].update({"lot_qty": 2000, "ng_qty": 3})
 check("C bien ban NG 3/2000 = 0.150%", "tỷ lệ NG chung 0.150%" in "\n".join(S._column_notes(BB, True)))
 
 # chi_ra_top.tra_loi: line cao nhat + so == xep hang cua nhan_dinh

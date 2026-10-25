@@ -21,6 +21,7 @@ import unicodedata
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from app.ai import khung_tra_loi as ktl
 from app.ai import phep_tinh
 from app.dw import gio_vn
 from app.planner import chi_so
@@ -673,12 +674,13 @@ def dong_oee_kho(rows: Any) -> List[dict]:
         return []
 
 
-def _gop_ls(rows: List[dict], t: str) -> Tuple[Optional[float], str]:
-    """(gia tri Σtu ÷ Σmau cua chi_so.gop, ly do khong gop). Tach rieng de test dot bien TB cong % bat duoc."""
+def _gop_ls(rows: List[dict], t: str) -> Tuple[Optional[float], List[Dict[str, Any]]]:
+    """(gia tri Σtu ÷ Σmau cua chi_so.gop, ly_do_ma khi khong gop). Tach rieng de test dot bien TB cong % bat duoc.
+    BAI 56 v5: ly do la MA cua chi_so (cau dung luc hien thi theo ngon ngu: ktl.ly_do_gop)."""
     g = chi_so.gop(rows, t)
     if not g.get("gop"):
-        return None, str(g.get("ly_do") or "không gộp được")
-    return chi_so.so(g.get("gia_tri")), ""
+        return None, list(g.get("ly_do_ma") or [])
+    return chi_so.so(g.get("gia_tri")), []
 
 
 def _huong_ls(chenh: float, chieu: Optional[str]) -> Tuple[str, Optional[str]]:
@@ -729,8 +731,12 @@ def lich_su(ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any, t: Any, ky_mo: Any =
         return {"co": False, "so": [], "line": [], "bo": [], "ghi_chu": []}
 
 
-def _bo_ls(out: Dict[str, Any], phia: Optional[str], ly_do: str, nhan: Optional[str], vi: str, so: int = 0) -> None:
-    out["bo"].append({"phia": phia, "ly_do": ly_do, "nhan": nhan, "so": so})
+def _bo_ls(out: Dict[str, Any], phia: Optional[str], ly_do: str, nhan: Optional[str], vi: str, so: int = 0,
+           ly_do_ma: Optional[List[Dict[str, Any]]] = None) -> None:
+    b = {"phia": phia, "ly_do": ly_do, "nhan": nhan, "so": so}
+    if ly_do_ma:
+        b["ly_do_ma"] = ly_do_ma  # ly do cua chi_so.gop (ma + tham so tho) — ban en dung cau tu day
+    out["bo"].append(b)
     out["ghi_chu"].append(vi)
 
 
@@ -754,7 +760,8 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
         return out
     v_hien, ly_do = _gop_ls(hien, ten_t)
     if v_hien is None:
-        _bo_ls(out, None, "hien_khong_gop", None, "bảng hiện tại không gộp được (%s) — chưa so lịch sử" % ly_do)
+        _bo_ls(out, None, "hien_khong_gop", None, "bảng hiện tại không gộp được (%s) — chưa so lịch sử"
+               % ktl.ly_do_gop(ly_do, "vi"), ly_do_ma=ly_do)
         return out
     out["hien"] = {"gia_tri": v_hien, "so_dong": len(hien)}
 
@@ -771,7 +778,8 @@ def _lich_su(out: Dict[str, Any], ds_hien: Any, ds_ky_truoc: Any, ds_3thang: Any
             continue
         v_cu, ly_do = _gop_ls(cu, ten_t)
         if v_cu is None:
-            _bo_ls(out, phia, "khong_gop", nhan, "%s: không gộp được (%s) — bỏ so" % (ten_vi, ly_do))
+            _bo_ls(out, phia, "khong_gop", nhan, "%s: không gộp được (%s) — bỏ so" % (ten_vi, ktl.ly_do_gop(ly_do, "vi")),
+                   ly_do_ma=ly_do)
             continue
         chenh = round(v_hien - v_cu, 2)
         huong, danh_gia = _huong_ls(chenh, _chieu(ten_t))
@@ -939,12 +947,6 @@ def _diem(c: Any, t: str, vi: bool) -> str:
     return ("+" if v > 0 else ("−" if v < 0 else "±")) + _fmt(abs(v), vi) + don
 
 
-def _la_vi(vi: Any) -> bool:
-    if isinstance(vi, str):
-        return vi.strip().lower().startswith("vi")
-    return bool(vi)
-
-
 _NHIP_EN = {NHIP_NHANH: "ahead of pace by %s pts", NHIP_CHAM: "behind pace by %s pts", NHIP_DUNG: "on pace"}
 _NHIP_VI = {NHIP_NHANH: "nhanh hơn nhịp %s điểm", NHIP_CHAM: "chậm hơn nhịp %s điểm", NHIP_DUNG: "đúng nhịp"}
 _BO_EN = {"không có lịch ca": "no shift calendar", "ngoài ca": "outside shift", "chưa có phút làm":
@@ -959,9 +961,9 @@ def _cau_nhip(x: Dict[str, Any], vi: bool) -> str:
 _LS_EN = {LS_CAO: "higher", LS_THAP: "lower", LS_BANG: "same", LS_TOT: "better", LS_KEM: "worse"}
 _BO_LS_EN = {"ky_mo": "period still running — no comparison with closed periods",
              "thieu": "%s: no closed-period data in the warehouse — skipped",
-             "0_dong": "%s: 0 rows — skipped", "khong_gop": "%s: cannot be aggregated — skipped",
+             "0_dong": "%s: 0 rows — skipped", "khong_gop": "%s: cannot be aggregated%s — skipped",
              "hien_rong": "current table has no rows — history not compared",
-             "hien_khong_gop": "current table cannot be aggregated — history not compared",
+             "hien_khong_gop": "current table cannot be aggregated%s — history not compared",
              "chi_so_la": "unknown metric — history not compared",
              "khoa_khong_khop": "%s keys do not match the comparison periods — whole table only",
              "line_thieu": "%d %s(s) not present in the comparison periods",
@@ -995,9 +997,13 @@ def _dong_lich_su(ls: Dict[str, Any], vi: bool) -> Tuple[List[str], List[str]]:
             if not isinstance(b, dict) or b.get("ly_do") not in _BO_LS_EN:
                 continue
             mau, ld = _BO_LS_EN[b["ly_do"]], b["ly_do"]
+            # BAI 56 v5: ly do cua chi_so.gop dung cau ban en tu ma (truoc day ban en bo mat ly do)
+            vi_sao = " (%s)" % ktl.ly_do_gop(b["ly_do_ma"], "en") if b.get("ly_do_ma") else ""
             if ld in ("thieu", "0_dong", "khong_gop"):
                 ten = _TEN_PHIA.get(b.get("phia"), ("", "?"))[1] + (" (%s)" % b["nhan"] if b.get("nhan") else "")
-                ghi.append(mau % ten)
+                ghi.append(mau % (ten, vi_sao) if ld == "khong_gop" else mau % ten)
+            elif ld == "hien_khong_gop":
+                ghi.append(mau % vi_sao)
             elif ld == "khoa_khong_khop":
                 ghi.append(mau % (ls.get("khoa") or "line").capitalize())
             elif ld in ("line_thieu", "line_khong_gop"):
@@ -1041,7 +1047,7 @@ def _dong_lich_su(ls: Dict[str, Any], vi: bool) -> Tuple[List[str], List[str]]:
 def van_ban_moc(moc: Any, vi: Any = True) -> str:
     """Doan MOC NOI TAI cho prompt (<= VAN_BAN_MOC_TOI_DA ky tu, cat theo dong). Khong co moc nao -> ""."""
     try:
-        return _van_ban_moc(moc, _la_vi(vi))
+        return _van_ban_moc(moc, ktl.ngon_ngu(vi) == 0)
     except Exception as e:  # noqa: BLE001
         logger.warning("van_ban_moc loi (%s)", type(e).__name__)
         return ""

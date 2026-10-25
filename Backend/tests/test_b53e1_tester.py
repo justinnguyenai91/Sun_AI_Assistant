@@ -97,7 +97,9 @@ check("B 0 dong -> 'Khong co du lieu'", "Không có dữ liệu" in (tra(S_MAY, 
 check("B rows None -> None", tra(S_MAY, None) is None)
 check("B rows chuoi -> None", tra(S_MAY, "abc") is None)
 check("B spec None -> None", tra(None, rows) is None)
-check("B locale ko -> None", tra(S_MAY, rows, "ko") is None)
+# BAI56 vong 2 (moi cau o khung_tra_loi, day du vi/en/ko; C24L la -> en): ko co cau ko, khong con None
+_k = tra(S_MAY, rows, "ko") or ""
+check("B locale ko -> cau tieng Han", any("\uac00" <= c <= "\ud7a3" for c in _k) and "M" in _k)
 check("B 1 dong", "M9" in (tra(S_MAY, [{"equipment": "M9", "loss_minutes": 1}]) or ""))
 check("B hoa", all(k in (tra(S_MAY, [{"equipment": "A", "loss_minutes": 5}, {"equipment": "B", "loss_minutes": 5}]) or "")
                    for k in ("A", "B")))

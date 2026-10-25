@@ -165,7 +165,7 @@ def plan(factory="TMS", token=TOKEN):
 
 def from_kho(out):
     """Ket qua co so tu kho (vat tu A chi co trong kho gia, API gia tra API1)."""
-    return isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out)
+    return isinstance(out, list) and any(r.get("material_code") == "A" for r in out)
 
 
 from _khai_auth import chay_khai, ctx_tu_auth, hai_ca_v5  # noqa: E402 — BAI 54 v5: khai nguoi hoi TUONG MINH, khong doc frame
@@ -211,13 +211,13 @@ def main_cases():
         check("(b) %s -> khong tra so kho" % mode, not from_kho(out))
         check("(b) %s -> ve duong API: 3 bao cao ton (%d)" % (mode, nfetch), nfetch == 3)
         check("(b) %s -> bang tu API" % mode, isinstance(out, list) and any(
-            r.get("Mã vật tư") == "API1" for r in out))
+            r.get("material_code") == "API1" for r in out))
         check("(b) %s -> khong nho vao cache token" % mode, not ss._token_cache)
 
     # (c) hop le -> doc kho; lan 2 0 luot MES
     out, nchk, nfetch, conn = run(plan(), 200)
     check("(c) 200 -> doc kho (noi %d lan)" % conn, conn == 2 and nfetch == 0 and nchk == 1)
-    check("(c) 200 -> bang tu kho", isinstance(out, list) and any(r.get("Mã vật tư") == "A" for r in out))
+    check("(c) 200 -> bang tu kho", isinstance(out, list) and any(r.get("material_code") == "A" for r in out))
     out, nchk, nfetch, conn = run(plan(), 500, clear_token=False)
     check("(c) lan 2 trong 10 phut: 0 luot MES (kiem %d, fetch %d)" % (nchk, nfetch), nchk == 0 and nfetch == 0)
     check("(c) lan 2 van doc kho (%d)" % conn, conn == 2)

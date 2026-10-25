@@ -163,8 +163,10 @@ _base = TN(copy.deepcopy(_nd), "vi")
 for _loc in ("vi", "en", None, "ko", "VI-vn", ""):
     _r, _lg = goi(_nd, _loc)
     _vi = str(_loc or "vi").lower().startswith("vi")
-    _ok = (_r["insights"][0]["message"].startswith("T") if _vi
-           else _r["insights"][0]["message"].startswith("Plan")) if _r["insights"] else False
+    # BAI56 vong 2 ("ban dich ko day du ... khong cau nao nguoi dung thay ma thieu ko"): ko ra chu Han Quoc, khong con = en
+    _m0 = _r["insights"][0]["message"] if _r["insights"] else ""
+    _ok = (_m0.startswith("계획") if str(_loc or "").lower().startswith("ko")
+           else _m0.startswith("T") if _vi else _m0.startswith("Plan")) if _r["insights"] else False
     check("locale %r" % (_loc,), _ok, _r["insights"])
 _rvn, _ = goi(_nd, "VI-vn")
 check("locale VI-vn giong vi", str(_rvn) == str(_base), _rvn)

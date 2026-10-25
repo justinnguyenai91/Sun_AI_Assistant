@@ -30,6 +30,15 @@ def check(name, cond, got=None):
         print("SAI ", name, "->", repr(got)[:240])
 
 
+# BAI56 v5 (tester sua, chi doi ten khoa): bang gio phat khoa ky thuat; ham cu (c0f2813) doc khoa Viet -> dich nguoc
+# khoa moi -> khoa cu truoc khi dua cho ham cu
+_KHOA_CU = {"report_file": "Biên bản", "ng_percent": "Tỷ lệ NG %", "lot_qty": "SL lô", "ng_qty": "NG", "receipt_no": "Phiếu nhập", "result": "Kết quả"}
+
+
+def khoa_cu(rows):
+    return [{_KHOA_CU.get(k, k): v for k, v in r.items()} if isinstance(r, dict) else r for r in rows]
+
+
 def dem(mod, rows, vi=True):
     for n in mod._column_notes(rows, vi):
         if n.startswith("SỐ ĐẾM CHÍNH XÁC") or n.startswith("EXACT COUNTS"):
@@ -38,7 +47,7 @@ def dem(mod, rows, vi=True):
 
 
 def R(lot, ng, **kw):
-    r = {"Biên bản": "bb.pdf", "Tỷ lệ NG %": 1.0, "SL lô": lot, "NG": ng}
+    r = {"report_file": "bb.pdf", "ng_percent": 1.0, "lot_qty": lot, "ng_qty": ng}
     r.update(kw)
     return r
 
@@ -52,6 +61,12 @@ try:
     p_cu = os.path.join(tmp, "synthesis_cu.py")
     open(p_cu, "w", encoding="utf-8").write(src_cu)
     sp = importlib.util.spec_from_file_location("synthesis_cu", p_cu)
+    # BAI56 v5 (tester sua): ham cu import response_blocks._LABELS_VI/_EN (da bo, nguon nhan nay la columns.NHAN). Cap lai
+    # DUNG hai bang do tu columns.NHAN de ham cu van doi nhan nhu luc do (khong thi no im lang bo qua doi nhan)
+    import app.response_blocks as _rb  # noqa: E402
+    from app import columns as _columns  # noqa: E402
+    _rb._LABELS_VI = {k: v["vi"] for k, v in _columns.NHAN.items()}
+    _rb._LABELS_EN = {k: v["en"] for k, v in _columns.NHAN.items()}
     CU = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(CU)
 
@@ -74,11 +89,20 @@ try:
                               "{:,}".format(rnd.randint(1000, 999999)), 0])
             ng = rnd.choice([rnd.randint(0, 500), rnd.uniform(0, 300), str(rnd.randint(0, 99)), 0])
             if kieu < 0.1:
-                rows.append(R(lot, ng, **{"Phiếu nhập": "P%d" % rnd.randint(1, 4), "Kết quả": rnd.choice(["PASS", "NG"])}))
+                rows.append(R(lot, ng, **{"receipt_no": "P%d" % rnd.randint(1, 4), "result": rnd.choice(["PASS", "NG"])}))
             else:
                 rows.append(R(lot, ng))
         for vi in (True, False):
-            a, b = S._column_notes(rows, vi), CU._column_notes(rows, vi)
+            a, b = S._column_notes(rows, vi), CU._column_notes(khoa_cu(rows), vi)
+            if not vi:  # BAI56 v5 (sua loi that): chu giai en nay ke ten cot bang nhan en (ham cu in chu Viet 'Biên bản' /
+                # theo 'Kết quả'...). Pham vi C23 la ghi chu SO DEM -> ban en so ghi chu so dem sau khi dich nhan ve chu cu;
+                # ban vi so TOAN BO chu giai y het ham cu
+                def _dem_en(L):
+                    return [x for x in L if x.startswith("EXACT COUNTS")]
+                for _en, _vi in (("Report", "Biên bản"), ("Result", "Kết quả"), ("Receipt no.", "Phiếu nhập"),
+                                 ("Status", "Tình trạng")):
+                    a = [x.replace("by '%s'" % _en, "theo '%s'" % _vi).replace("'%s'" % _en, "'%s'" % _vi) for x in a]
+                a, b = _dem_en(a), _dem_en(b)
             khac += a != b
             check("2 bo %d vi=%s moi dong du: Y HET ham cu" % (i, vi), a == b,
                   ([x for x in a if x not in b][:1], [x for x in b if x not in a][:1]))
@@ -113,7 +137,7 @@ try:
     co([R("50%", 1)], True, "tổng NG 1")
     # dong khong phai dict: bo qua, khong tinh vao so dong bo
     rows = [R(100, 1), "x", None, 5, ["a"], R(100, 1)]
-    rows2 = [r for r in rows if isinstance(r, dict)] + [{"Biên bản": "b"}]
+    rows2 = [r for r in rows if isinstance(r, dict)] + [{"report_file": "b"}]
     co(rows, True, "tổng SL lô 200, tổng NG 2, tỷ lệ NG chung 1.000%.")
     khong(rows, True, "bỏ")
     # dong dict thieu ca hai cot -> la dong bo (thieu SL lo / NG)
@@ -193,11 +217,10 @@ try:
         return sai
 
     DOT = {
-        "a: tra lai 'or 0' cho NG": ("_v_ng = _num(_r.get(\"NG\"))",
-                                     "_v_ng = _num(_r.get(\"NG\")) or 0"),
-        "b: bo kiem isfinite": ("if (_v_lot is None or _v_ng is None or not math.isfinite(_v_lot)\n"
-                                "                        or not math.isfinite(_v_ng) or _v_lot < 0 or _v_ng < 0):",
-                                "if (_v_lot is None or _v_ng is None or _v_lot < 0 or _v_ng < 0):"),
+        "a: tra lai 'or 0' cho NG": ("_v_ng = _num(_r.get(\"ng_qty\"))",
+                                     "_v_ng = _num(_r.get(\"ng_qty\")) or 0"),
+        "b: _num tra lai float(v) cho so": ("    return chi_so.so(v)",
+                                            "    return float(v) if isinstance(v, (int, float)) else chi_so.so(v)"),
         "c: bo ghi chu dong bo": ("if _n_skip > 0 else \"\"\n            _skip_en",
                                   "if False else \"\"\n            _skip_en"),
         "d: them ghi chu khi k = 0": ("_skip_vi = f\" (bỏ {_n_skip} dòng thiếu/không đọc được SL lô hoặc NG)\" if _n_skip > 0",

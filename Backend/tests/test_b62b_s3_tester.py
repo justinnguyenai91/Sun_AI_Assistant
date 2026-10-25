@@ -407,7 +407,7 @@ def _chay():
 MUT = {
     "m1 khong pop error_ly_do": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
                                    '_ly_do = payload.get("error_ly_do")')], "D"),
-    "m2 payload error = token_hong": ([("app/app.py", '"error": "no_permission", "error_ly_do": "token_hong"',
+    "m2 payload error = token_hong": ([("app/app.py", '"error": errors.NO_PERMISSION, "error_ly_do": "token_hong"',
                                         '"error": "token_hong", "error_ly_do": "token_hong"')], "D"),
     "m3 log dv in gia tri": ([("app/adapters/mes_token.py", "ten_adapter, len(raw) if isinstance(raw, str) else 0)",
                               "ten_adapter, raw)")], "B"),

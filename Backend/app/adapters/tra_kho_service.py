@@ -22,6 +22,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+from app.ai import khung_tra_loi as ktl
 from app.dw import gio_vn
 
 from . import data_notes
@@ -36,21 +37,13 @@ _NGAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _KY_RE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[T ][0-9:.+\-Z]*)?")
 
 
-class TraKhoTraLoi(Exception):
+class TraKhoTraLoi(ktl.CauLoi):
     """Cau tra loi co dinh (tu choi / hoi lai / kho khong co dong): app.py in nguyen van, khong qua LLM."""
 
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
 
-
-class TraKhoVeDuongCu(Exception):
+class TraKhoVeDuongCu(ktl.CauLoi):
     """B10s2b2a: ky hoi chua dong trong kho (hoac khong chung minh duoc da dong) -> app.py tra loi theo duong cu
-    nhu HoiSauVeDuongCu, kem mot cau ghi chu (vi, en). Luat "ky mo di MES API, khong ghep kho voi API"."""
-
-    def __init__(self, vi: str, en: str, ly_do: str = ""):
-        self.vi, self.en, self.ly_do = vi, en, ly_do
-        super().__init__(ly_do or vi)
+    nhu HoiSauVeDuongCu, kem mot cau ghi chu (vi, en, ko). Luat "ky mo di MES API, khong ghep kho voi API"."""
 
 
 def _bay_gio() -> datetime:
@@ -136,9 +129,16 @@ def phang_hoa(cot: Any, dong: Any, gioi_han: int) -> List[Dict[str, Any]]:
     return out
 
 
-def _tu_choi(ly_do: str, msg_vi: str, msg_en: str) -> TraKhoTraLoi:
+def _tu_choi_nguyen(ly_do: str, van_ban: str) -> TraKhoTraLoi:
+    """Cau hoi lai do LLM viet (da loc chu so): in nguyen van, moi ngon ngu cung mot cau (khong phai cau cua Sun)."""
     logger.info("[tra_kho] tu choi: %s", ly_do)
-    return TraKhoTraLoi(msg_vi, msg_en, ly_do)
+    return TraKhoTraLoi(van_ban, van_ban, ly_do, van_ban)
+
+
+def _tu_choi(ly_do: str, ma: str, **tham_so: Any) -> TraKhoTraLoi:
+    """Tu choi bang cau trong catalog khung_tra_loi (ma tk_*)."""
+    logger.info("[tra_kho] tu choi: %s", ly_do)
+    return TraKhoTraLoi.tu_ma(ma, ly_do, **tham_so)
 
 
 async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -152,7 +152,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     if not tra_kho_chat_bat():
         # Co tat ma ke hoach van toi day (template con trong templates.yaml) -> chan, khong goi LLM / kho
-        raise _tu_choi("co_tat", "Tra cứu kho tự do đang tắt.", "Free-form warehouse lookup is turned off.")
+        raise _tu_choi("co_tat", "tk_co_tat")
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     # 1. nha may
     routing = f.get("factoryCode")
@@ -167,26 +167,18 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     # 1b. ky (B10s2b2a): thieu / hong -> hoi lai, khong doan thang hien tai (kiem thuan, chua cham MES / kho)
     ky = _ky(f)
     if ky is None:
-        raise _tu_choi("thieu_ky",
-                       "Bạn muốn tra kho cho kỳ nào? Ghi rõ tháng hoặc khoảng ngày đã đóng sổ, ví dụ *tháng 8/2026*.",
-                       "Which period should I look up in the warehouse? Name a closed month or date range, e.g. "
-                       "*August 2026*.")
+        raise _tu_choi("thieu_ky", "tk_thieu_ky")
     # 2. production
     if not is_production(routing):
-        raise _tu_choi("routing_test",
-                       "Tra cứu kho chỉ chạy trên bản sao MES production (TMS / DJVN), không chạy cho %s." % routing,
-                       "Warehouse lookup only runs on the MES production copy (TMS / DJVN), not %s." % routing)
+        raise _tu_choi("routing_test", "tk_routing_test", nm=routing)
     # 3. kho bat
     if not dw_reader.enabled():
-        raise _tu_choi("kho_tat", "Tra cứu kho cần kho dữ liệu, kho đang tắt.",
-                       "Warehouse lookup needs the data warehouse, which is turned off.")
+        raise _tu_choi("kho_tat", "tk_kho_tat")
     # 4. quyen theo token nguoi hoi
     # B62y: mot luat token moi cua — gui ma hong -> TokenHong (nhu 4 execute), khong phai "khong_token"
     token = auth_plan.token_nguoi_hoi()
     if not token:
-        raise _tu_choi("khong_token",
-                       "Tra cứu kho cần token MES của người hỏi để xác nhận quyền xem dữ liệu.",
-                       "Warehouse lookup needs the asker's MES token to confirm access.")
+        raise _tu_choi("khong_token", "tk_khong_token")
     try:
         ok = await get_supply_service()._token_ok(routing, token, _thang_kiem(f))
     except auth_plan.LOI_KHAI_BAO:
@@ -199,9 +191,7 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         logger.warning("[tra_kho] kiem token loi %s", type(e).__name__)
         ok = False
     if ok is not True:
-        raise _tu_choi("token_tu_choi" if ok is None else "token_chua_xac_nhan",
-                       "MES không xác nhận quyền xem dữ liệu của token này nên chưa đọc kho.",
-                       "The MES did not confirm this token's access, so the warehouse was not read.")
+        raise _tu_choi("token_tu_choi" if ok is None else "token_chua_xac_nhan", "tk_token_tu_choi")
 
     # 5. ky da dong (B10s2b2a): MOI thang trong ky phai dong theo luat dw_reader.month_closed (cung luat
     # calendar_range_closed, doc ngay ban sao MOT lan de vua kiem ky vua lay thang dong cuoi cho lop kiem SQL).
@@ -223,26 +213,12 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
     if han is None or not all(dw_reader.month_closed(m, now, snap) for m in dw_reader.months_between(d0, d1)):
         logger.info("[tra_kho] %s ky %s..%s chua dong (thang dong cuoi %s) -> duong cu", code, d0, d1, han)
         if han is None:
-            raise TraKhoVeDuongCu(
-                "Chưa xác định được kỳ đã đóng sổ trong kho %s nên không tra kho cho kỳ %s–%s." % (code, _dd(d0),
-                                                                                                  _dd(d1)),
-                "The closed periods of the %s warehouse are unknown, so the warehouse was not used for %s–%s."
-                % (code, _dd(d0), _dd(d1)), "ky_khong_ro")
+            raise TraKhoVeDuongCu.tu_ma("tk_ky_khong_ro", "ky_khong_ro", code=code, d0=_dd(d0), d1=_dd(d1))
         hy, hm = han.split("-")
         # B10s2b2b: ky vat moc (dau ky da dong, cuoi ky mo) -> goi y tach ky; khong tu tach (ghep so kho + API cam)
-        tach_vi = tach_en = ""
-        if "%04d-%02d" % (d0.year, d0.month) <= han:
-            tach_vi = (" Muốn số phần đã đóng sổ từ kho thì bạn hỏi tách: tới hết tháng %s/%s, và phần sau hỏi riêng."
-                       % (hm, hy))
-            tach_en = (" For the closed part from the warehouse, ask separately: up to the end of %s/%s, then the "
-                       "rest on its own." % (hm, hy))
-        raise TraKhoVeDuongCu(
-            "Kỳ %s–%s chưa đóng sổ trong kho %s (kho mới có số tới hết tháng %s/%s) nên không tra kho; số kỳ đang "
-            "chạy lấy trực tiếp từ MES — bạn hỏi theo chỉ số cụ thể (sản lượng, lỗi, dừng máy, tồn kho...).%s"
-            % (_dd(d0), _dd(d1), code, hm, hy, tach_vi),
-            "The period %s–%s is not closed in the %s warehouse (closed through %s/%s), so the warehouse was not "
-            "used; open-period figures come straight from the MES — ask for a specific metric (output, defects, "
-            "downtime, stock...).%s" % (_dd(d0), _dd(d1), code, hm, hy, tach_en), "ky_mo")
+        tach = "%04d-%02d" % (d0.year, d0.month) <= han
+        raise TraKhoVeDuongCu.tu_ma("tk_ky_mo", "ky_mo", d0=_dd(d0), d1=_dd(d1), code=code, hm=hm, hy=hy,
+                                    tach=lambda lg: ktl.cau("tk_tach_ky", lg, hm=hm, hy=hy) if tach else "")
 
     # Qua het cong moi goi LLM viet SQL; han_thang = lop kiem sau: literal ky trong SQL khong duoc vuot thang dong
     try:
@@ -261,67 +237,38 @@ async def chay(plan: Dict[str, Any]) -> List[Dict[str, Any]]:
             # LLM viet SQL doc ky chua dong (du ke hoach noi ky da dong): cau SQL khong chay, ve duong cu
             logger.info("[tra_kho] %s: SQL vuot thang dong %s -> duong cu", code, han)
             hy, hm = han.split("-")
-            raise TraKhoVeDuongCu(
-                "Câu hỏi chạm tới kỳ chưa đóng sổ trong kho %s (kho mới có số tới hết tháng %s/%s) nên không tra "
-                "kho; số kỳ đang chạy lấy trực tiếp từ MES." % (code, hm, hy),
-                "The question reaches a period not yet closed in the %s warehouse (closed through %s/%s), so the "
-                "warehouse was not used; open-period figures come straight from the MES." % (code, hm, hy),
-                "sql_vuot_ky")
+            raise TraKhoVeDuongCu.tu_ma("tk_sql_vuot_ky", "sql_vuot_ky", code=code, hm=hm, hy=hy)
         if r.get("ky_lech"):
             # B64-3: SQL LLM viet lech ky ke hoach (sau 1 lan sua) -> khong chay; noi ro ky da hieu de nguoi hoi sua
-            raise _tu_choi("ky_lech",
-                           "Mình hiểu kỳ bạn hỏi là từ %s đến %s nhưng chưa viết được truy vấn kho khớp đúng kỳ này "
-                           "nên chưa trả số. Bạn ghi rõ lại kỳ (từ ngày … đến ngày …, hoặc tháng …) giúp mình."
-                           % (_dd(d0), _dd(d1)),
-                           "I understood the period as %s to %s but could not write a warehouse query matching "
-                           "exactly that period, so no figures are shown. Please restate the period (from … to …, "
-                           "or a month)." % (_dd(d0), _dd(d1)))
+            raise _tu_choi("ky_lech", "tk_ky_lech", d0=_dd(d0), d1=_dd(d1))
         h = r.get("hoi_lai")
         if isinstance(h, str) and h.strip():
             # sinh_va_chay da loc chu so; loc lai o day vi cau nay in nguyen van cho nguoi dung
             h = h.strip()[:tra_kho_llm.MAX_GIAI_THICH]
             if _co_so(h):
                 h = tra_kho_llm.HOI_LAI_CHUNG
-            raise _tu_choi("hoi_lai", h, h)
+            raise _tu_choi_nguyen("hoi_lai", h)
         logger.info("[tra_kho] %s: khong ra so (%s)", code, str(r.get("ly_do") or "")[:300])
-        raise _tu_choi("khong_ra_so",
-                       "Chưa tra được kho cho câu này (không viết được truy vấn hợp lệ hoặc kho không đọc được). "
-                       "Bạn thử hỏi rõ hơn: số liệu gì, kỳ nào.",
-                       "Could not look this up in the warehouse (no valid query, or the warehouse could not be "
-                       "read). Please ask more precisely: which figure, which period.")
+        raise _tu_choi("khong_ra_so", "tk_khong_ra_so")
     try:
         rows = phang_hoa(r.get("cot"), r.get("dong"), guard.GIOI_HAN_DONG)
     except ValueError as e:
-        raise _tu_choi("dong_sai_dang: %s" % e,
-                       "Kết quả kho có dạng không đọc được nên không hiển thị (không đoán số).",
-                       "The warehouse result had an unreadable shape, so nothing is shown (no guessing).")
+        raise _tu_choi("dong_sai_dang: %s" % e, "tk_dong_sai_dang")
     if not rows:
         # 0 dong != so 0: noi ro, khong de tang tra loi viet "0"
-        raise _tu_choi("0_dong",
-                       "Kho %s (%s) không có dòng nào khớp câu hỏi. Bản sao kho có thể lệch MES nếu dữ liệu được "
-                       "sửa sau ngày chụp." % (code, routing),
-                       "The %s warehouse (%s) has no rows matching the question. The warehouse copy may differ "
-                       "from the MES if data was edited later." % (code, routing))
-    data_notes.mark_note(
-        "Nguồn: kho bản sao MES %s (%s); truy vấn do Sun viết từ câu hỏi, mọi số lấy nguyên từ kho. Có thể lệch MES "
-        "nếu dữ liệu được sửa sau ngày chụp." % (code, routing),
-        "Source: MES warehouse copy %s (%s); the query was written by Sun from the question and every figure comes "
-        "straight from the warehouse. May differ from the MES if data was edited later." % (code, routing))
+        raise _tu_choi("0_dong", "tk_0_dong", code=code, nm=routing)
+    data_notes.ghi_cau("tk_nguon", code=code, nm=routing)
     so_dong = r.get("so_dong") if isinstance(r.get("so_dong"), int) else len(rows)
     if r.get("co_the_bi_cat") or so_dong > len(rows) or (isinstance(r.get("dong"), list)
                                                           and len(r["dong"]) > len(rows)):
-        data_notes.mark_note("Kết quả có thể bị cắt ở %d dòng đầu." % guard.GIOI_HAN_DONG,
-                             "The result may be truncated to the first %d rows." % guard.GIOI_HAN_DONG)
+        data_notes.ghi_cau("tk_bi_cat", n=guard.GIOI_HAN_DONG)
     gt = r.get("giai_thich")
     if isinstance(gt, str) and gt.strip() and not _co_so(gt):
         gt = gt.strip()[:tra_kho_llm.MAX_GIAI_THICH]
-        data_notes.mark_note("Cách tính: " + gt, "Method: " + gt)
+        data_notes.ghi_cau("tk_cach_tinh", gt=gt)
     if r.get("theo_thang"):
         # Bang ton theo thang: ky le van tra so ca thang (dung so kho), noi ro thay vi giau
-        data_notes.mark_note(
-            "Số tồn kho theo tháng (cả tháng), không tách theo ngày: kỳ %s–%s không trọn tháng." % (_dd(d0), _dd(d1)),
-            "Stock figures are per whole month, not per day: the period %s–%s is not whole months."
-            % (_dd(d0), _dd(d1)))
+        data_notes.ghi_cau("tk_theo_thang", d0=_dd(d0), d1=_dd(d1))
     logger.info("[tra_kho] %s (%s): %d dong, %s lan goi LLM, cache=%s", code, routing, len(rows),
                 r.get("so_lan_goi_llm"), bool(r.get("tu_cache")))
     return rows

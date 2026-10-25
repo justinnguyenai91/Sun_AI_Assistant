@@ -145,9 +145,15 @@ check("ds_nhan trung", P._ds_nhan(["actualQty", "actual_qty", "actualQty"], "vi"
 check("ds_nhan list rong", P._ds_nhan([], "vi") == "")
 check("ds_nhan khong list", P._ds_nhan(None, "vi") == "None")
 check("mong _nhieu_cot==ds_nhan", P._nhieu_cot(["a", "b"], "vi") == "a, b" and P._ds_gach(["a", "b"], "en") == "a/b")
-check("ly_do_gop giu so dong", "7" in str(P._ly_do_gop("dòng 7 thiếu cột sl/work", "en")), P._ly_do_gop("dòng 7 thiếu cột sl/work", "en"))
-check("ly_do_gop mau la", P._ly_do_gop("mau la khong biet", "en") == "mau la khong biet")
-check("ngay ranh gioi/lang ko = vi", "cột" in (P.tinh({"loai": "tong", "cot": "zz"}, SX, lang="ko").get("khong_tinh_duoc") or ""))
+# BAI56 v5 (tester sua, chi doi dau vao): ly do gop la MA + tham so (g["ly_do_ma"]), khong con la cau Viet
+_g7 = {"ly_do_ma": [{"ma": "thieu_cot", "dong": 7, "cot": ["sl", "work"]}]}
+check("ly_do_gop giu so dong", "7" in str(P._ly_do_gop(_g7, "en")), P._ly_do_gop(_g7, "en"))
+# ma la -> khong in lai chuoi tho; cau chung cua ktl (khong nem)
+_gl = {"ly_do_ma": [{"ma": "mau la khong biet"}]}
+check("ly_do_gop mau la", P._ly_do_gop(_gl, "en") == "cannot be combined" and "mau la" not in P._ly_do_gop(_gl, "en"),
+      P._ly_do_gop(_gl, "en"))
+# BAI56 vong 3: lang ko nay ra cau tieng Han (truoc do roi ve vi); cot thieu -> "열"
+check("ngay ranh gioi/lang ko = ko", "열" in (P.tinh({"loai": "tong", "cot": "zz"}, SX, lang="ko").get("khong_tinh_duoc") or ""))
 check("spec cot sai kieu khong in rac", "12345" not in (P.tinh({"loai": "tong", "cot": 12345}, SX, lang="en").get("khong_tinh_duoc") or ""))
 check("kiem_spec cong khai giu khoa tho", "zz_no" in P.kiem_spec({"loai": "tong", "cot": "zz_no"}, {"a"})[1], P.kiem_spec({"loai": "tong", "cot": "zz_no"}, {"a"}))
 

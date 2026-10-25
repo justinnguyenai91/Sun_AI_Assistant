@@ -98,7 +98,9 @@ check("dtt ma ban", N.doi_tuong_top(SL, [L("A\n1", 10)]) is None)
 # --- 5. locale
 for loc in ("vi", "en", "EN-us", None):
     check("locale %s" % loc, N.tra_loi(SL, [L("A1", 3)], loc) is not None)
-check("locale ko", N.tra_loi(SL, [L("A1", 3)], "ko") is None and N.tra_loi_chi_so(SM, [M("M1", 1)], "ko") is None)
+# BAI56 vong 2: moi cau o khung_tra_loi, day du vi/en/ko -> ko ra cau tieng Han (khong con None)
+_k1, _k2 = N.tra_loi(SL, [L("A1", 3)], "ko") or "", N.tra_loi_chi_so(SM, [M("M1", 1)], "ko") or ""
+check("locale ko", any("\uac00" <= c <= "\ud7a3" for c in _k1) and any("\uac00" <= c <= "\ud7a3" for c in _k2))
 
 # --- 6. so voi goc: ngau nhien (hat co dinh)
 rnd = random.Random(1313)

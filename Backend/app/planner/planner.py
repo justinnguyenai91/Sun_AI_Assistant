@@ -837,22 +837,17 @@ class Planner:
                 from app.adapters.errors import la_loi_cau_hinh as _llch
                 if _llch(e):
                     pass  # B82: 601 do cau hinh Sun, khong phai quyen / token cua nguoi hoi -> ghi chu "MES loi" chung o duoi
-                elif _llt(e):
-                    _dn.mark_note("Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
-                                  "Could not attach OEE: your MES token expired or is invalid; the table shows output only.")
                 else:
-                    _dn.mark_note("Không ghép được OEE: tài khoản của bạn không có quyền xem dữ liệu OEE / dừng máy trên MES; "
-                                  "bảng chỉ có sản lượng.",
-                                  "Could not attach OEE: your account has no permission to view OEE / downtime data in MES; "
-                                  "the table shows output only.")
+                    # BAI 56 (gop sun/job): cau vi/en/ko o khung_tra_loi
+                    from app.ai import khung_tra_loi as _ktl
+                    _ma = "oee_ghep_token" if _llt(e) else "oee_ghep_quyen"
+                    _dn.mark_note(_ktl.cau(_ma, "vi"), _ktl.cau(_ma, "en"), _ktl.cau(_ma, "ko"))
                 if not _llch(e):
                     return response
             # Bang thieu cot OEE ma khong noi gi thi nguoi doc tuong nha may khong co OEE; chi tiet loi
             # (URL, token...) chi o log, khong dua ra man hinh
             from app.adapters import data_notes
-            data_notes.mark_note("Không ghép được OEE: MES lỗi khi lấy dữ liệu OEE, bảng chỉ có sản lượng.",
-                                 "Could not attach OEE: the MES failed while fetching OEE data; "
-                                 "the table shows output only.")
+            data_notes.ghi_cau("pl_oee_loi")
             return response
 
         index = {}
@@ -999,10 +994,7 @@ class Planner:
                 # cua response; khong them cot vao dong de khong lech hop dong cot voi FE.
                 from app.adapters import data_notes
                 _ds = ", ".join(missing)
-                _vi_thieu = ("Tháng %s không có dữ liệu — dòng chỉ điền cho đủ khoảng, không phải số đo." % _ds)
-                _en_thieu = ("No data for month(s) %s — those rows only pad the range, they are not measurements."
-                             % _ds)
-                data_notes.mark_note(_vi_thieu, _en_thieu)
+                data_notes.ghi_cau("pl_thang_trong_pad", ds=_ds)
                 response["thang_khong_du_lieu"] = list(missing)
 
                 # month None/rong (planDate hong) nam cuoi; truoc day so None voi chuoi -> TypeError, nuot mat
@@ -1078,8 +1070,7 @@ class Planner:
         # dong that; thang trong chi neu rieng (ghi chu + khoa meta), khong chen dong.
         from app.adapters import data_notes
         ds = ", ".join(vang)
-        data_notes.mark_note("Tháng %s không có dữ liệu — không tham gia xếp hạng (không phải bằng 0)." % ds,
-                             "No data for month(s) %s — not included in the ranking (not zero)." % ds)
+        data_notes.ghi_cau("pl_thang_trong_xh", ds=ds)
         response["thang_khong_du_lieu"] = list(vang)
         logger.info("Xep hang: %d thang khong co du lieu (%s) neu rieng, khong xep", len(vang), ds)
         return response

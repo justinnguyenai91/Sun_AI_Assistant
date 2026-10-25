@@ -186,11 +186,28 @@ def _cot_ngoai_num(src):
     return ast.dump(t)
 
 
+def _nut_cu_khong_doi(goc_src, nay_src):
+    """BAI56 v5 (tester sua): columns.py nay con la bang nhan duy nhat — NHAN, nhan(), khoa_theo_nhan... THEM vao co chu y.
+    Y goc van giu: ALIASES va moi ham co o ban goc (tru _num, B65-2) khong doi -> so AST tung nut cu, cho phep nut moi."""
+    import ast
+
+    def nut(src):
+        out = {}
+        for n in ast.parse(src).body:
+            if isinstance(n, ast.FunctionDef) and n.name != "_num":
+                out[n.name] = ast.dump(n)
+            elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name) and n.target.id == "ALIASES":
+                out["ALIASES"] = ast.dump(n)
+        return out
+    g, m = nut(goc_src), nut(nay_src)
+    return bool(g) and "ALIASES" in g and all(m.get(k) == v for k, v in g.items())
+
+
 _goc = subprocess.run(["git", "show", "55c7489:Backend/app/columns.py"], cwd=BACKEND, capture_output=True, text=True)
 if _goc.returncode == 0:
     with open(os.path.join(BACKEND, "app", "columns.py"), encoding="utf-8") as _fh:
         _nay = _fh.read()
-    check("columns.py khong doi so voi 55c7489 ngoai than _num (B65-2)", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
+    check("columns.py: ALIASES + ham cu khong doi so voi 55c7489 (tru _num, B65-2)", _nut_cu_khong_doi(_goc.stdout, _nay))
 
 # ---- 6. ReDoS
 t0 = time.time()
@@ -255,10 +272,17 @@ if _tl_goc.returncode == 0:
         _a, _b = _muc_tai_lieu(_tl_goc.stdout, _dau), _muc_tai_lieu(_tl_nay, _dau)
         _sua = [op for op in difflib.SequenceMatcher(None, _a, _b, autojunk=False).get_opcodes()
                 if op[0] in ("replace", "delete")]
+        # BAI56 v5 (tester sua): hai dong DUY NHAT duoc phep doi o muc 4.2 la chu y cua thiet ke da duyet (khoa cot ky thuat
+        # cho moi bang): vi du cot `Kết luận` -> `conclusion`, va cau "bang tra cuu chung tu van dung khoa tieng Viet".
+        # Dong khac bi doi / xoa van la loi
+        _cho_phep = ('{ "key": "Kết luận", "label": "Kết luận", "type": "status", "align": "left",',
+                     "Các bảng tra cứu chứng từ (lịch bảo trì, IQC, nhập hàng...) vẫn dùng khoá tiếng Việt")
+        _sua = [op for op in _sua
+                if not all(any(x.strip().startswith(c.strip()) for c in _cho_phep) for x in _a[op[1]:op[2]])]
         check("hop dong cot / huong dan FE muc %s chi them dong" % _dau.strip("# "),
               len(_a) > 5 and len(_b) >= len(_a) and not _sua, (_dau, len(_a), len(_b), _sua[:3]))
 if _goc.returncode == 0:
-    check("hop dong cot: ALIASES va ham khac cua columns.py khong doi", _cot_ngoai_num(_goc.stdout) == _cot_ngoai_num(_nay))
+    check("hop dong cot: ALIASES va ham cu cua columns.py khong doi", _nut_cu_khong_doi(_goc.stdout, _nay))
 
 print("%s — %d loi (%d ca)" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)
