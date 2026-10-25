@@ -1,0 +1,7 @@
+# Đo chấm chéo Muse (chủ SP 25/10)
+
+Luật: làn code xong thì làn kia chấm (REVIEW.md, mỗi lỗi một test đỏ). Tester Claude chỉ vào sau khi chấm chéo báo "không còn lỗi".
+
+| bài | làn code | làn chấm | giờ giao (VN) | số lỗi Muse bắt | số lỗi tester Claude bắt | token tester | phút S2 |
+|---|---|---|---|---|---|---|---|
+| MUSE-B102c1M2 (gói chấm MUSE-R-B102c1M2; nhánh muse/MUSE-B102c1M2 @ a295c096) | M2 | M1 | 25/10 23:28 | chờ | chờ | chờ | chờ |
