@@ -114,8 +114,12 @@ def phan1():
     check("nguon = truy_vet_ve_duong_cu", src(body) == "truy_vet_ve_duong_cu")
     # Cong hong do CAU HOI (khong token) khong thuoc nhanh nay: van noi dung rieng
     code, body = ask("truy vết nhãn SP1", tok=None)
+    # B111 (luat B1): cau rieng cua cong khong token nay la "can dang nhap MES" (mes_login_required), khong con
+    # "token MES" cua duong cu truy vet -> doi chuoi mong doi; y do giu nguyen: KHONG dung cau kho hong.
     check("khong token: khong dung cau kho hong (%r)" % text_of(body)[:60],
-          "token MES" in text_of(body) and text_of(body) != tvs.ghi_chu_kho_hong("vi"))
+          "đăng nhập MES" in text_of(body) and body.get("error") == "mes_login_required"
+          and text_of(body) != tvs.ghi_chu_kho_hong("vi"))
+    check("khong token: 0 SQL kho", not Kho.calls)
     check("LY_DO_KHO_HONG khop 3 ly do", tvs.LY_DO_KHO_HONG == frozenset({"kho_tat", "kho_loi", "ket_qua_la"}))
     # kho tot van ra bang that (khong lam hong duong chinh)
     code, body = ask("truy vết nhãn SP1")

@@ -217,13 +217,20 @@ def main():
     # ---------------- token
     for label, auth in (("rong", {"mes_token": ""}), ("khoang trang", {"mes_token": " \t\n"}),
                         ("None", {"mes_token": None}), ("auth dict rong", {}), ("khong auth", None)):
+        # B111 (luat B1): luot hoi khong token -> CanDangNhapMes TRUOC moi luot MES va kho (khong con "-> API bang
+        # token dich vu" nhu truoc). Y do ca giu: khong token thi KHONG noi kho; them: 0 luot MES.
+        from app.adapters import auth_plan as _ap
         try:
-            rows, mes, _ = run(plan(auth=auth))
-            ok = FAKE.connects == 0 and mes == 3
+            run(plan(auth=auth))
+            ok = False
+            label += " KHONG nem CanDangNhapMes"
+        except _ap.CanDangNhapMes:
+            ok = FAKE.connects == 0 and len(MES_CALLS) == 0
         except Exception as ex:  # noqa: BLE001
             ok = False
             label += " NO %r" % ex
-        check("[token] %s -> API, khong noi kho" % label, ok)
+        check("[token] %s -> CanDangNhapMes, 0 luot MES, khong noi kho (connects %d, mes %d)"
+              % (label, FAKE.connects, len(MES_CALLS)), ok)
     # auth khong phai dict: execute() (ma cu, dong _REQ_TOKEN.set) no truoc; rieng _stock_from_dw phai tra None
     for auth in ("tok", ["tok"]):
         FAKE.reset()

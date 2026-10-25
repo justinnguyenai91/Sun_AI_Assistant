@@ -305,6 +305,15 @@ for cau, loc, can in CAU:
                                         "body": c["body"]} for c in cap]
         di = [(c["method"], c["path"]) for c in cap]
         chua_co = can == "chua_co_api"
+        if mong == SVC:
+            # B111 (luat B1, chu SP 25/10): "dich vu" = context khong token -> khong con che do dich vu tren /analyze:
+            # 200 + mes_login_required, 0 luot MES (khong luot nao mang token dich vu). Ca ro ri token van giu.
+            check(nhan + ": B111 /analyze 200 + mes_login_required, 0 luot MES", code == 200
+                  and b.get("error") == "mes_login_required" and not cap, (code, b.get("error"), sorted(set(di))))
+            check(nhan + ": log (moi muc, moi logger) KHONG chua token", not any(co_token(x) for x in LOG),
+                  [x[:200] for x in LOG if co_token(x)][:3])
+            check(nhan + ": response /analyze KHONG echo token", not co_token(json.dumps(b, ensure_ascii=False)))
+            continue
         if chua_co:
             check(nhan + ": /analyze 200 + mes_chua_co_api, 0 luot POST /report", code == 200 and b.get("error")
                   == "mes_chua_co_api" and not any(la_report(c) for c in cap), (code, b.get("error"), sorted(set(di))))
@@ -361,7 +370,14 @@ def goi(method, url, **kw):
     # BAI 54 v7: mes_gateway.request dong dau goi auth_plan.kiem_luot_mes -> luot chua khai = ChuaKhai. Phan B kiem
     # byte gui MES (khong kiem quyen) nen khai "yeu cau khong token" (header tuy y duoc, nhu luat san pham).
     from app.adapters import auth_plan as _ap
-    with _ap.nguoi_hoi({}):
+    from app.adapters import mes_token as _mt
+    # B111 (luat B1): yeu cau khong token -> CanDangNhapMes, 0 luot. Phan B do byte (khong do quyen) -> khai DUNG
+    # nguoi gui header: Authorization token nguoi hoi -> nguoi_hoi(token do); khong header / token dich vu ->
+    # dich_vu("kiem_thu") (job ngoai yeu cau, noi duy nhat con dung token dich vu).
+    _hd = _mt.clean(_ap.doc_header(kw.get("headers") or {}))
+    _khai = (_ap.dich_vu("kiem_thu: test_bai53_tester B byte gateway") if (not _hd or _hd == SVC)
+             else _ap.nguoi_hoi({"mesToken": _hd}))
+    with _khai:
         return asyncio.run(mes_gateway.request(method, url, **kw))
 
 
@@ -465,7 +481,9 @@ reset_gw()
 async def _hai(method, **kw):
     # BAI 54 v7: khai "yeu cau khong token" nhu goi() (B5 kiem cache, khong kiem quyen)
     from app.adapters import auth_plan as _ap
-    with _ap.nguoi_hoi({}):
+    # B111: "yeu cau khong token" -> CanDangNhapMes; header "Bearer x" = token nguoi hoi "x" -> khai dung token do
+    # (B5 kiem cache, khong kiem quyen)
+    with _ap.nguoi_hoi({"mesToken": "x"}):
         a = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
         b = await mes_gateway.request(method, "http://mes-a.invalid/c", **kw)
     return a, b
@@ -670,6 +688,13 @@ for ten, hdr, mong in (("X-Mes-Token nguoi hoi", {"X-Mes-Token": USER}, USER), (
     LOG.clear()
     r = client.get("/files/mes", params={"factory": "TMS", "path": "uploads/bb/kiem tra.pdf"},
                    headers={"Authorization": "Bearer " + API_KEY, **hdr})
+    if mong == SVC:
+        # B111 (luat B1): /files/mes khong X-Mes-Token -> 401 "can dang nhap MES", 0 luot MES, khong ghep token dich
+        # vu (truoc: tai bang token env). Kiem luat moi; ro ri token (response / log) van kiem.
+        check("C6 /files/mes (%s): B111 401 can dang nhap, 0 luot MES, khong lo token, log sach" % ten,
+              r.status_code == 401 and not CAP and not co_token(r.text) and not any(co_token(x) for x in LOG),
+              (r.status_code, len(CAP)))
+        continue
     check("C6 /files/mes (%s): 200, URL MES chi co filePath, header == Bearer token, log sach" % ten,
           r.status_code == 200 and len(CAP) == 1 and CAP[0]["query"] == [("filePath", "uploads/bb/kiem tra.pdf")]
           and CAP[0]["auth"] == "Bearer " + mong and not co_token(CAP[0]["url"])

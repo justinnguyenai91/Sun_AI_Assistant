@@ -399,4 +399,7 @@ check("8 quet: ten env token dich vu chi o file khai bao (app.py / cua HTTP khon
 httpx.AsyncClient = _AsyncClientGoc
 redis_cache.cache.get = _get_goc
 print("DAT=%d SAI=%d" % (DAT, SAI))
+# B111-t1: run_all (_SCORE_RES) va test_run_all ca 17 chi doc dong ket qua chuan "DAT/HONG — n loi" -> dong
+# "DAT=..SAI=.." o tren khong duoc nhan, bo bi tinh HONG du ma thoat 0 (tang 1 6a903c6c).
+print("%s — %d loi / %d ca" % ("DAT" if not SAI else "HONG", SAI, DAT + SAI))
 sys.exit(1 if SAI else 0)

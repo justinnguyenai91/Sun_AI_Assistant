@@ -260,7 +260,10 @@ try:
           USER_TOK not in json.dumps(blocks_of(body), ensure_ascii=False))
 
     # (2) API thuan: TMS khong token -> API bang token dich vu, block source phai noi "mes_api"
-    code, body, src = ask("TMS", None, "b54a1-api")
+    # B111: khong token nay -> "can dang nhap MES", 0 luot MES (luat B1, khong con che do dich vu). Muc dich ca
+    # (block source origin=mes_api qua /analyze that) giu nguyen bang duong API CO token: FAC01 + mesToken -> API
+    # (B10f: chi TMS doc kho), MES gia nhan Bearer token nguoi hoi.
+    code, body, src = ask("FAC01", "mesToken", "b54a1-api")
     check("api: HTTP 200 (%s)" % code, code == 200)
     check("api: co block source", src is not None)
     if src:
@@ -270,6 +273,12 @@ try:
               isinstance(src.get("fetched_at"), str) and "+07:00" in src["fetched_at"])
     check("api: service token khong lot vao blocks (pham vi B54a1)",
           SVC_TOK not in json.dumps(blocks_of(body), ensure_ascii=False))
+    # B111: nhanh API nay nay mang token nguoi hoi -> token do cung khong duoc lot vao blocks
+    check("api: mesToken khong lot vao blocks (pham vi B54a1)",
+          USER_TOK not in json.dumps(blocks_of(body), ensure_ascii=False))
+    # B111: luot API phai di bang token NGUOI HOI, khong bao gio token dich vu
+    check("api: MES nhan Bearer token nguoi hoi, khong token dich vu (%s)" % MES.fetches[-1:],
+          bool(MES.fetches) and all(a == "Bearer " + USER_TOK for _, a in MES.fetches))
 
     # (3) 2 request song song xen nhau (threading, /analyze THAT) — contextvar khong duoc tron giua request
     results = {}
@@ -284,7 +293,8 @@ try:
             errors.append((tag, repr(e)))
 
     t1 = threading.Thread(target=worker, args=("kho", "TMS", "mesToken", "b54a1-par-kho"))
-    t2 = threading.Thread(target=worker, args=("api", "TMS", None, "b54a1-par-api"))
+    # B111: nhanh API co token (FAC01 + mesToken), xem (2)
+    t2 = threading.Thread(target=worker, args=("api", "FAC01", "mesToken", "b54a1-par-api"))
     t1.start()
     t2.start()
     t1.join(60)

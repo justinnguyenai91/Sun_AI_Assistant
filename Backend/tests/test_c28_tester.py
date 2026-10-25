@@ -310,11 +310,23 @@ def main():
 
     # BAI 54 v5: token_tu_plan / co_token_hong da xoa (khong con cho goi trong app/; token_tu_plan nuot TokenHong ->
     # lui im lang ve API). Cung luat (hong -> None / co gui ma hong) doc qua token_va_hong() -> giu nguyen ky vong.
+    # B111 (luat B1): khai "khong token" -> token_nguoi_hoi nem CanDangNhapMes (truoc: None = xuong token dich vu).
+    # Phan A do LUAT LAM SACH / CHON token -> "khong co token nguoi hoi" van la None; KHONG_TOKEN dem so lan nem dung
+    # CanDangNhapMes de kiem rieng (khong nuot im: loi khac van noi len).
+    _CanDN = getattr(ap, "CanDangNhapMes", None)
+    KHONG_TOKEN = [0]
+
     def tp(p):
         if not V4:
             return ap.token_tu_plan(p)
         with ap.nguoi_hoi(_ctx_plan(p)):
-            return ap.token_va_hong()[0]
+            try:
+                return ap.token_va_hong()[0]
+            except Exception as e:  # noqa: BLE001
+                if _CanDN is not None and isinstance(e, _CanDN):
+                    KHONG_TOKEN[0] += 1
+                    return None
+                raise
 
     def co_hong(p):
         if not V4:
@@ -336,6 +348,9 @@ def main():
     for p in plans:
         check("A plan %r khong None" % type(p).__name__, tp(p) is None)
         n += 1
+    # B111: plan khong co auth = khai "khong token" -> moi lan phai la CanDangNhapMes (khong None im lang)
+    if _CanDN is not None:
+        check("A plan khong token -> CanDangNhapMes (%d/%d)" % (KHONG_TOKEN[0], len(plans)), KHONG_TOKEN[0] == len(plans))
     for a in auths:
         check("A auth %s" % type(a).__name__, tp({"auth": a}) is None)
     for v in gt:
@@ -419,9 +434,16 @@ def main():
             for lab, r in km.get("oee_key", {}).items():
                 check("D oee_key/%s khong chua token tho" % lab, TA not in r and TB not in r and "x" * 30 not in r)
             check("C oee_key strip: ' tok ' cung khoa voi 'tok' (de bai)", km["oee_key"].get("hl_strip") == km["oee_key"].get("hl_mes"))
-            for lab in ("k_hl", "hl_mes", "hl_token", "hl_ca_hai", "k_none", "k_rong"):
+            for lab in ("k_hl", "hl_mes", "hl_token", "hl_ca_hai"):
                 check("C oee_key/%s == cu" % lab, km["oee_key"].get(lab) == kc["oee_key"].get(lab),
                       "moi=%s cu=%s" % (km["oee_key"].get(lab), kc["oee_key"].get(lab)))
+            # B111 (luat B1): luot hoi KHONG token (None / rong) -> CanDangNhapMes, khong tao / doc khoa cache "-" cua
+            # token dich vu nhu ban cu 81c166c (che do dich vu tren luot hoi da bo). Ban cu van phai ra khoa "-" (moc).
+            for lab in ("k_none", "k_rong"):
+                check("C oee_key/%s: ban moi CanDangNhapMes, khong khoa '-' dich vu" % lab,
+                      km["oee_key"].get(lab, "").startswith("EXC:CanDangNhapMes"), "moi=%s" % km["oee_key"].get(lab))
+                check("C oee_key/%s: ban cu (moc) la khoa '-'" % lab, str(kc["oee_key"].get(lab, "")).endswith("'-')"),
+                      "cu=%s" % kc["oee_key"].get(lab))
             check("C khoa k_hl = sha256 12 ky tu", sha(TA) in km["oee_key"].get("k_hl", ""))
             # BAI 41 SUA (S1 chot 21/10, tester e74261e S5): token CO gui ma hong -> TokenHong, KHONG BAO GIO doc / ghi
             # cache khoa "-" (khoa "-" chi cua token dich vu khi nguoi hoi khong gui) — thay ca cu "co khoa '-'"

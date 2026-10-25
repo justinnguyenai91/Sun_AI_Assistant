@@ -71,7 +71,12 @@ def _tok_qua_khai(ctx, lap_plan):
     with _ap.nguoi_hoi(ctx):
         plan = lap_plan()
         PLAN_CO_AUTH.append("auth" in plan)
-        return {"mes_token": _ap.token_nguoi_hoi()}
+        # B111 (luat B1): khai "khong token" -> token_nguoi_hoi nem CanDangNhapMes (khong con None = token dich vu).
+        # Bo nay do LUAT CHON token -> ghi None + co can_dang_nhap de cac ca "khong co token" van so duoc.
+        try:
+            return {"mes_token": _ap.token_nguoi_hoi()}
+        except _ap.CanDangNhapMes:
+            return {"mes_token": None, "can_dang_nhap": True}
 
 
 def schema_auth(ctx):
@@ -94,9 +99,16 @@ _APP_SRC = open(os.path.join(os.path.dirname(__file__), "..", "app", "app.py"), 
 # BAI 54 v5: app khong tu chon token lan hai tu context; doc lai nguoi hoi DA KHAI (gan_nguoi_hoi -> pick_user_token,
 # kiem o dong "auth_plan.gan_nguoi_hoi" ben duoi) -> mot luat chon token, mot nguon.
 # BAI 54 v5b: cong vao doc token_nguoi_hoi() (token hong noi len toi _tra_loi_loi_khai_bao, khong tu tra som).
-check("0 app._mes_user_token = token nguoi hoi da khai (token_nguoi_hoi)",
-      "_mes_user_token = _auth_plan.token_nguoi_hoi()" in _APP_SRC)
-check("0 app: kiem thieu token dung lai _mes_user_token", "token_ctx = _mes_user_token" in _APP_SRC)
+# B111: cua vao doc token da khai qua token_neu_co() (khai "khong token" -> None de cau chao van tra loi; token hong /
+# chua khai van nem nhu token_nguoi_hoi). Y do ca giu nguyen: app KHONG tu chon lai token tu context.
+check("0 app._mes_user_token = token nguoi hoi da khai (token_neu_co)",
+      "_mes_user_token = _auth_plan.token_neu_co()" in _APP_SRC)
+# B111: _thieu_token (token_ctx = _mes_user_token, cho chay bang token dich vu) da thay bang cong _kiem_quyen_mes doc
+# CUNG khai bao (auth_plan.token_nguoi_hoi) -> kiem cong moi dung lai khai bao, khong tu doc context / env.
+check("0 app: kiem thieu token dung lai khai bao (_kiem_quyen_mes -> token_nguoi_hoi)",
+      "def _kiem_quyen_mes():" in _APP_SRC and "_thieu_token(" not in _APP_SRC
+      and _APP_SRC.split("def _kiem_quyen_mes():", 1)[1].split("\n\n", 1)[0].rstrip().endswith(
+          "_auth_plan.token_nguoi_hoi()"))
 # BAI 54 v4: planner / resolver KHONG con tu chon token (ban chep vao plan); mot ham chon = auth_plan.gan_nguoi_hoi
 for _f in ("planner.py", "semantic_resolver.py"):
     _s = open(os.path.join(os.path.dirname(__file__), "..", "app", "planner", _f), encoding="utf-8").read()
@@ -142,6 +154,9 @@ check("5 context.token: schema(%r) == resolver(%r)" % (s5, r5), s5 == r5)
 check("5 context.token: neu schema goi MES bang token nay thi app phai coi la token nguoi dung (app=%r)" % a5,
       not s5 or bool(a5))
 check("5 context.token: ca ba noi deu khong coi la token nguoi dung", s5 is None and r5 is None and a5 is None)
+# B111: khong co token nguoi dung -> luot MES phai nem CanDangNhapMes (khong xuong token dich vu)
+check("5 context.token: khai khong token -> CanDangNhapMes",
+      schema_auth(ctx).get("can_dang_nhap") is True and resolver_auth(ctx).get("can_dang_nhap") is True)
 
 # 6. context khong phai dict (Planner goi truc tiep, khong qua app.py)
 for bad in (["mesToken", "x"], "mesToken=x", 7):
@@ -190,11 +205,19 @@ for val in ("Bearer xyz", a7, " bearer xyz\n"):
         check("7 %s %r: 'Bearer xyz' khong thanh 'Bearer Bearer xyz' (%r)" % (name, val, h.get("Authorization")),
               h.get("Authorization") == "Bearer xyz")
 # _REQ_TOKEN rong / khoang trang -> roi xuong token dich vu, khong gui "Bearer    "
+# B111 (luat B1): token yeu cau rong / khoang trang = khong token -> CanDangNhapMes, KHONG xuong token dich vu (luat cu
+# "roi xuong token dich vu" chinh la che do dich vu da bo). Y do "khong gui 'Bearer    '" van giu: khong co header nao.
+from app.adapters import auth_plan as _ap_b111  # noqa: E402
+
 _svc = ss.SupplyService()
 _svc._token = "Bearer svc-tok"
-h = asyncio.run(headers_of(None, lambda: _svc._headers("/x"), "   "))
-check("7 supply token request rong -> token dich vu da lam sach (%r)" % h.get("Authorization"),
-      h.get("Authorization") == "Bearer svc-tok")
+try:
+    h = asyncio.run(headers_of(None, lambda: _svc._headers("/x"), "   "))
+    _kq7 = "header %r" % h.get("Authorization")
+except _ap_b111.CanDangNhapMes:
+    _kq7 = "CanDangNhapMes"
+check("7 supply token request rong -> CanDangNhapMes, khong token dich vu, khong 'Bearer    ' (%s)" % _kq7,
+      _kq7 == "CanDangNhapMes")
 
 # 8. cache gateway tach theo token
 k1 = mes_gateway._cache_key("GET", "http://u/a", {"m": 1}, {"Authorization": "Bearer A"})

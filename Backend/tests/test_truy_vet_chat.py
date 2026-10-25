@@ -585,6 +585,14 @@ def chat_part():
                                                                       "production"),
                          ("DJVN1_CLOUD", {"factory": "DJVN1_CLOUD"}, "production")):
         code, body = ask("truy vết nhãn SP1", **kw)
+        if tag == "khong token":
+            # B111 (luat B1): khong token -> cong chung _kiem_quyen_mes (sau dinh tuyen) tra cau co dinh "can dang
+            # nhap MES" (error mes_login_required), 0 luot MES; khong con "duong cu + ghi chu token MES" cua nhanh
+            # truy vet (duong cu do goi MES bang token dich vu). Kiem theo luat moi, giu 0 SQL kho / 0 luot MES.
+            check("cong %s: can dang nhap MES (%s %r)" % (tag, body.get("error"), text_of(body)[:120]),
+                  code == 200 and body.get("error") == "mes_login_required" and "đăng nhập MES" in text_of(body))
+            check("cong %s: 0 SQL kho, 0 luot MES" % tag, not Kho.calls and not MES.checks and not MES.fetches)
+            continue
         check("cong %s: duong cu + ghi chu (%s %r)" % (tag, src(body), text_of(body)[:120]),
               code == 200 and src(body) == "truy_vet_ve_duong_cu" and chu in text_of(body)
               and "Truy vết" in text_of(body))

@@ -711,8 +711,17 @@ def analyze_cases():
             code, body = ask(**kw)
             check("%s: HTTP 200 (%s)" % (ten, code), code == 200)
             check("%s: 0 sinh_va_chay (%s)" % (ten, Gia.sinh_calls), not Gia.sinh_calls)
-            check("%s: cau co dinh (%s)" % (ten, str(body.get("chat_text"))[:80]),
-                  chua in str(body.get("chat_text") or "") and (body.get("intent") or {}).get("source") == "tra_kho")
+            if ten == "khong token":
+                # B111 (luat B1): khong token -> cong chung _kiem_quyen_mes (sau dinh tuyen, truoc nhanh tra_kho) tra
+                # cau co dinh "can dang nhap MES" (error mes_login_required), 0 luot MES; khong con cau "token MES"
+                # rieng cua nhanh tra_kho (intent.source) -> kiem theo luat moi, giu 0 sinh_va_chay + khong bang.
+                check("%s: cau co dinh can dang nhap MES (%s)" % (ten, str(body.get("chat_text"))[:80]),
+                      "đăng nhập MES" in str(body.get("chat_text") or "")
+                      and body.get("error") == "mes_login_required")
+                check("%s: 0 luot MES (%s)" % (ten, MES.checks + MES.fetches), not MES.checks and not MES.fetches)
+            else:
+                check("%s: cau co dinh (%s)" % (ten, str(body.get("chat_text"))[:80]),
+                      chua in str(body.get("chat_text") or "") and (body.get("intent") or {}).get("source") == "tra_kho")
             check("%s: khong bang" % ten, not tables(body))
         code, body = ask(sinh_kq={"ok": False, "hoi_lai": "Bạn muốn xem kho nào?"})
         check("hoi_lai -> chat_text = cau hoi lai", body.get("chat_text") == "Bạn muốn xem kho nào?")

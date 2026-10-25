@@ -14,7 +14,7 @@ Chi thay: groq_keys (LLM chon cong cu tra ton_kho), intent_parser.parse, generat
       0 bao cao ton qua API; bang tu kho
   (b) TMS + mes_token / externalApiToken -> nhu (a)
   (c) FAC01 + mesToken -> 0 kiem token, 0 doc kho, 3 bao cao ton qua API, Authorization = token nguoi hoi
-  (d) TMS khong token -> 0 kiem token, 0 doc kho, API bang token dich vu
+  (d) TMS khong token -> 0 kiem token, 0 doc kho, 0 luot MES, cau "can dang nhap MES" (B111: truoc la API bang token dich vu)
   (e) dot bien: tra _semantic_phase ve ban cu (chi mes_token/token) -> (a) phai hong
 Chay:  python tests/test_dw_reader_b10f.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
@@ -227,6 +227,9 @@ def restore():
 client = TestClient(appmod.app, raise_server_exceptions=False)
 
 
+LAST_BODY = [{}]
+
+
 def ask(factory, tok_key=None, tok=USER_TOK, sid="b10f"):
     ss._token_cache.clear()
     MES.reset()
@@ -242,6 +245,7 @@ def ask(factory, tok_key=None, tok=USER_TOK, sid="b10f"):
         body = r.json()
     except Exception:
         body = {}
+    LAST_BODY[0] = body if isinstance(body, dict) else {}  # B111: ca (d) can doc error / chat_text
     rows = ((body.get("planner_result") or {}).get("data")) or []
     return r.status_code, rows
 
@@ -301,18 +305,25 @@ try:
           auths == {"Bearer " + USER_TOK})
 
     # (d) TMS khong token -> API bang token dich vu (giu nhu cu)
+    # B111 (luat B1, chu SP 25/10): bo che do dich vu tren /analyze. Khong token -> cau "can dang nhap MES"
+    # (error mes_login_required), 0 luot MES (ke ca token dich vu), 0 doc kho, khong bang. Ca cu ghim dung hanh vi da
+    # bo (API bang token dich vu) -> doi sang kiem luat moi.
     code, rows = ask("TMS", None)
+    _b = LAST_BODY[0]
     check("(d) TMS khong token: HTTP 200 (%s)" % code, code == 200)
-    check("(d) TMS khong token: di duong schema", schema_used())
+    check("(d) TMS khong token: mes_login_required + cau can dang nhap MES (%s)" % _b.get("error"),
+          _b.get("error") == "mes_login_required" and "đăng nhập MES" in str(_b.get("chat_text") or ""))
     check("(d) TMS khong token: 0 kiem token (%d)" % len(MES.checks), not MES.checks)
     check("(d) TMS khong token: 0 doc kho (%s)" % Kho.asked, not Kho.asked)
-    check("(d) TMS khong token: 3 bao cao ton qua API", len(stock_api(MES.fetches)) == 3)
-    auths = {a for u, a in MES.fetches if any(u.endswith(p) for p in STOCK_PATHS)}
-    check("(d) TMS khong token: goi MES bang token dich vu", auths == {"Bearer " + SVC_TOK})
+    check("(d) TMS khong token: 0 luot MES, khong token dich vu (%s)" % MES.fetches, not MES.fetches)
+    check("(d) TMS khong token: khong bang", not rows)
 
     # mesToken toan khoang trang = khong token
     code, rows = ask("TMS", "mesToken", tok="   ")
     check("(d) mesToken khoang trang: 0 kiem token, 0 doc kho", not MES.checks and not Kho.asked)
+    # B111: khoang trang = khong token -> cung luat (d)
+    check("(d) mesToken khoang trang: mes_login_required, 0 luot MES (%s)" % LAST_BODY[0].get("error"),
+          LAST_BODY[0].get("error") == "mes_login_required" and not MES.fetches)
 
     # (e) dot bien: cua vao yeu cau (app._analyze_chinh) khong gan ngu canh nguoi hoi -> (a) phai hong
     # (BAI 54: token nguoi hoi khong con chep vao plan o _semantic_phase; mot nguon la context yeu cau)

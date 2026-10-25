@@ -177,8 +177,16 @@ def gw(method, body=None, params=None, headers=None):
     # BAI 54 v7: moi luot MES phai khop khai bao (chot kiem_luot_mes dau gateway). Test nay do bo loc bi mat cua
     # gateway, khong do danh tinh -> khai nguoi hoi "khong token" (moi header hop le), che do dich vu cua yeu cau
     from app.adapters import auth_plan as _ap
+    from app.adapters import mes_token as _mt
+    # B111 (luat B1): khai "khong token" trong yeu cau -> CanDangNhapMes, 0 luot (khong con che do dich vu cua yeu
+    # cau). Bo loc bi mat cua gateway khong phu thuoc danh tinh -> khai DUNG nguoi gui header: header token nguoi hoi ->
+    # nguoi_hoi(token do); header token dich vu / khong Authorization -> dich_vu("kiem_thu") (job ngoai yeu cau, luot
+    # duy nhat con duoc dung token dich vu).
+    _hd = _mt.clean(_ap.doc_header(headers or {}))
+    _khai = (_ap.dich_vu("kiem_thu: test_bai55 R2 bo loc bi mat gateway") if (not _hd or _hd == SVC)
+             else _ap.nguoi_hoi({"mesToken": _hd}))
     try:
-        with _ap.nguoi_hoi({}):
+        with _khai:
             asyncio.run(mes_gateway.request(method, "http://mes-a.invalid/api/rest/v1/x", params=params,
                                             json_body=body, headers=headers or {}, retries=1, cacheable=False))
     except Exception as e:  # noqa: BLE001
@@ -399,9 +407,11 @@ r2 = client.get("/files/mes", params={"factory": "TMS", "path": "uploads/bb/a b.
 check("F tai lai cung file: goi MES lan nua (bytes khong cache)", len(CAP) == 2 and r2.content == PDF, len(CAP))
 r = tai(lambda req: httpx.Response(200, content=b"\x89PNG\r\n", headers={"content-type": "image/png"}),
         "uploads/anh.png", tok=None)
-check("F che do dich vu PNG: content-type tu MES, header token dich vu",
-      r.status_code == 200 and r.headers.get("content-type") == "image/png" and CAP and CAP[0]["auth"] == "Bearer " + SVC,
-      (r.status_code, r.headers.get("content-type")))
+# B111 (luat B1): /files/mes khong X-Mes-Token -> 401 "can dang nhap MES", 0 luot MES, KHONG ghep token dich vu
+# (truoc: che do dich vu tai bang token env). Kiem luat moi thay cho ca cu.
+check("F khong X-Mes-Token (truoc: che do dich vu PNG): 401 can dang nhap, 0 luot MES, khong token dich vu",
+      r.status_code == 401 and not CAP and SVC not in r.text and "đăng nhập MES" in r.text,
+      (r.status_code, len(CAP), r.text[:120]))
 for ten, f, ma in (("401", lambda req: httpx.Response(401), 403), ("601", lambda req: httpx.Response(601), 403),
                    ("404", lambda req: httpx.Response(404), 404), ("200 rong", lambda req: httpx.Response(200), 404),
                    ("500", lambda req: httpx.Response(500, text="x"), 502),
@@ -482,10 +492,15 @@ for cau, loc in (("total loss quantity by line TMS yesterday", "en"), ("tổng l
             b = {"_http": r.status_code}
         nhan = "E %s [%s] | %s" % (cau[:32], loc, ten)
         rep = [c for c in CAP if c["path"].rstrip("/").endswith("/report")]
-        check(nhan + ": /analyze 200, error mes_chua_co_api", r.status_code == 200 and b.get("error") == "mes_chua_co_api",
+        # B111 (luat B1): "che do dich vu" (context khong token) -> cau "can dang nhap MES" (mes_login_required) dung
+        # ngon ngu, 0 luot MES; nhanh mes_chua_co_api chi con kiem duoc khi CO token (ca "token nguoi hoi").
+        _ma = "mes_chua_co_api" if ctx.get("mesToken") else "mes_login_required"
+        check(nhan + ": /analyze 200, error " + _ma, r.status_code == 200 and b.get("error") == _ma,
               (r.status_code, b.get("error"), [(c["method"], c["path"]) for c in CAP]))
         check(nhan + ": chat_text = cau CAU_THEO_MA dung ngon ngu",
-              b.get("chat_text") == response_blocks.cau_theo_ma("mes_chua_co_api", loc), b.get("chat_text"))
+              b.get("chat_text") == response_blocks.cau_theo_ma(_ma, loc), b.get("chat_text"))
+        if not ctx.get("mesToken"):
+            check(nhan + ": khong token -> 0 luot MES", not CAP and not GW, (len(CAP), GW))
         check(nhan + ": 0 luot /report toi MES", not rep, [(c["method"], c["path"]) for c in rep])
         check(nhan + ": moi luot MES da gui (neu co) qua gateway, khong token trong body/URL",
               len(CAP) <= len(GW) and not any(co_token(c) for c in CAP), (len(CAP), len(GW)))

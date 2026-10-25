@@ -126,11 +126,13 @@ async def _req(cacheable):
     mes_gateway.httpx.AsyncClient = _C
     # BAI 54 v7: moi luot MES phai khop khai bao (chot kiem_luot_mes dau gateway); test nay do nguon du lieu, khong
     # do danh tinh -> khai nguoi hoi "khong token"
+    # B111: luot hoi khong token nay -> CanDangNhapMes, 0 luot MES (luat B1). Bo nay do NGUON du lieu (mes_api vs
+    # kiem token), khong do danh tinh -> khai nguoi hoi CO token gia de luot MES van chay nhu y do ban dau.
     from app.adapters import auth_plan as _ap
     try:
-        with _ap.nguoi_hoi({}):
+        with _ap.nguoi_hoi({"mesToken": "tok-gia-b54a1-nguon"}):
             await mes_gateway.request("GET", "http://x.invalid/a", params={"q": str(cacheable)}, retries=1,
-                                      cacheable=cacheable)
+                                      cacheable=cacheable, headers={"Authorization": "Bearer tok-gia-b54a1-nguon"})
     finally:
         mes_gateway.httpx.AsyncClient = old
     return data_notes.snapshot()["origins"]
