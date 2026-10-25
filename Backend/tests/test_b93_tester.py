@@ -311,6 +311,7 @@ def chay_probe(backend, chon=None):
 # dau; phan con lai phai y het. Dung chung voi test_b93_mes_loi_http (tests/_khung_chung.py).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
+from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 
 
 def chuan(raw):
@@ -369,6 +370,12 @@ def _khoa_cu_sang_moi(goc, moi):
     if isinstance(pr, dict) and isinstance(pr.get("data"), list):  # cung bang, cung khoa (planner_result.data)
         pr["data"] = [{tat_ca.get(k, k): v for k, v in r.items()} if isinstance(r, dict) else r for r in pr["data"]]
     return g
+
+
+def _goc_sang_moi(g_raw, m_raw):
+    """Body 02cfdfa da chuan, dich sang ban moi o hai doi CO CHU Y: khoa cot (BAI56 v5) va tong thieu -> None (MUSE-C34)."""
+    m = chuan(m_raw)
+    return cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m)
 
 
 def _dif(a, b, path=""):
@@ -665,9 +672,10 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                    m["ctx_upd"], m["setlr"]) ==
                   # B102b: loi la sau khi chot ke hoach cung luu ngu canh (1 diem, finally): "exc" = ["extract"], 02cfdfa = []
-                  (g["http"], _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"])), g["luu"],
+                  # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong thieu 0.0 -> None (xem cu_sang_moi_c34)
+                  (g["http"], _goc_sang_moi(g["raw"], m["raw"]), g["luu"],
                    ["extract"] if kieu == "exc" else g["ctx_upd"], g["setlr"]),
-                  (_dif(chuan(m["raw"]), _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"]))), _dif(m["setlr"], g["setlr"]),
+                  (_dif(chuan(m["raw"]), _goc_sang_moi(g["raw"], m["raw"])), _dif(m["setlr"], g["setlr"]),
                    _dif(m["luu"], g["luu"])))
             if kieu == "exc":
                 check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),

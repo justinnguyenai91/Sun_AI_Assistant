@@ -133,3 +133,66 @@ def loi_nhan_v5(raw, loc):
         if v != columns.nhan(k, loc):
             loi.append(("column_labels", k, v))
     return loi
+
+
+# ---------------------------------------------------------------- MUSE-C34: tong planner thieu so -> None (khong bia 0)
+# Yeu cau lam bang chung: luat chu SP 24/10 "thieu -> None" (docs/phien/BAN-GIAO-2210.md 22:50 24/10: ky vong cu "tong
+# thieu = 0.0" trai luat, S2 chon (a) sua ky vong); MUSE-C34 (12a7c333) planner._cong_tong: o khong doc duoc so thi KHONG
+# cong, tong khoi tao None. Ban truoc C34 cong float(x or 0) -> nhom co dong thieu so ra 0.0. Cot toan None thi
+# response_blocks._column_type xep "text" (luat co tu truoc, nhu avgTactTime rong) -> type/align cot doi theo.
+# Bo so voi ban TRUOC C34 (vd B93 so voi 02cfdfa / 553c4d3) chi dich DUNG phan do; con lai van phai y het.
+C34_TONG = ("totalPlanQty", "totalActualQty", "totalDefectQty")
+
+
+def _la_so_0(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == 0
+
+
+def _dich_dong_c34(rows_cu, rows_moi):
+    """Dich dong ban cu sang ban moi: ghep dong theo MOI khoa ngoai C34_TONG (cung tap khoa, cung gia tri), roi o C34_TONG
+    cu = so 0 va moi = None -> None. Ghep du 1-1 thi xep dong cu theo thu tu dong moi; khong thi tra nguyen."""
+    import json
+    if not (isinstance(rows_cu, list) and isinstance(rows_moi, list) and len(rows_cu) == len(rows_moi)):
+        return rows_cu
+
+    def _sig(r):
+        return json.dumps({k: v for k, v in r.items() if k not in C34_TONG}, sort_keys=True, ensure_ascii=False,
+                          default=str), tuple(sorted(r.keys()))
+    if not all(isinstance(r, dict) for r in rows_cu + rows_moi):
+        return rows_cu
+    dung = [None] * len(rows_moi)
+    for rc in rows_cu:
+        j = next((i for i, rm in enumerate(rows_moi) if dung[i] is None and _sig(rm) == _sig(rc)), None)
+        if j is None:
+            return rows_cu
+        rm = rows_moi[j]
+        dung[j] = {k: (None if k in C34_TONG and _la_so_0(v) and rm.get(k) is None else v) for k, v in rc.items()}
+    return dung
+
+
+def cu_sang_moi_c34(cu, moi):
+    """Ban sao body CU (da chuan) dich sang ban moi CHI o phan MUSE-C34 doi (xem tren): o tong 0 -> None cung vi tri dong
+    trong planner_result.data va blocks[table].rows; cot C34_TONG doi number/right -> text/left CHI khi moi o cua cot o CA
+    hai ban (sau dich) deu None va ban moi dung la text/left. So khac 0, khoa khac, cot khac giu nguyen -> phep so bao loi."""
+    import copy
+    g = copy.deepcopy(cu)
+    if not (isinstance(g, dict) and isinstance(moi, dict)):
+        return g
+    pg, pm = g.get("planner_result"), moi.get("planner_result")
+    if isinstance(pg, dict) and isinstance(pm, dict):
+        pg["data"] = _dich_dong_c34(pg.get("data"), pm.get("data"))
+    for bg, bm in zip(g.get("blocks") or [], moi.get("blocks") or []):
+        if not (isinstance(bg, dict) and isinstance(bm, dict) and bg.get("type") == "table" == bm.get("type")):
+            continue
+        bg["rows"] = _dich_dong_c34(bg.get("rows"), bm.get("rows"))
+        for cg, cm in zip(bg.get("columns") or [], bm.get("columns") or []):
+            if not (isinstance(cg, dict) and isinstance(cm, dict)):
+                continue
+            k = cg.get("key")
+            if k not in C34_TONG or cm.get("key") != k:
+                continue
+            rong = all(isinstance(r, dict) and r.get(k) is None for r in (bg.get("rows") or []) + (bm.get("rows") or []))
+            if rong and (cg.get("type"), cg.get("align")) == ("number", "right") \
+                    and (cm.get("type"), cm.get("align")) == ("text", "left"):
+                cg["type"], cg["align"] = "text", "left"
+    return g

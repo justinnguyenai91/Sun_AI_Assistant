@@ -49,6 +49,33 @@ def chay_probe(backend, chon=None):
 
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
+from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
+
+
+def _kiem_cu_sang_moi_c34():
+    """Bo dich C34 chi duoc dich DUNG 0 -> None o tong + kieu cot rong; moi khac khac phai con lech."""
+    def _b(v, typ, al, extra=None):
+        r = {"month": None, "totalPlanQty": v, "factoryCode": "TMS"}
+        r.update(extra or {})
+        return {"planner_result": {"data": [dict(r)]},
+                "blocks": [{"type": "table", "columns": [{"key": "month", "type": "text", "align": "left"},
+                                                         {"key": "totalPlanQty", "type": typ, "align": al}],
+                            "rows": [dict(r)]}]}
+    moi = _b(None, "text", "left")
+    check("C34 dich: cu 0.0/number -> y het moi None/text", cu_sang_moi_c34(_b(0.0, "number", "right"), moi) == moi)
+    check("C34 dich: cu 0 (int) -> y het moi", cu_sang_moi_c34(_b(0, "number", "right"), moi) == moi)
+    check("C34 khong dich: cu 5.0 (so that) -> van lech", cu_sang_moi_c34(_b(5.0, "number", "right"), moi) != moi)
+    check("C34 khong dich: cu False -> van lech", cu_sang_moi_c34(_b(False, "boolean", "left"), moi) != moi)
+    check("C34 khong dich: khoa khac doi (month) -> van lech",
+          cu_sang_moi_c34(_b(0.0, "number", "right", {"month": "2026-09"}), moi) != moi)
+    check("C34 khong dich: cot moi doi sang kieu khac text/left (date) -> van lech",
+          cu_sang_moi_c34(_b(0.0, "number", "right"), _b(None, "date", "left")) != _b(None, "date", "left"))
+    m3 = {"planner_result": {"data": [{"lineCode": "L1", "orderCount": None}]}}
+    check("C34 khong dich: khoa ngoai C34_TONG (orderCount 0 -> None) -> van lech",
+          cu_sang_moi_c34({"planner_result": {"data": [{"lineCode": "L1", "orderCount": 0}]}}, m3) != m3)
+
+
+_kiem_cu_sang_moi_c34()
 
 
 def chuan(raw):
@@ -162,8 +189,11 @@ try:
                       sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(cu.get("raw") or "{}")).keys()))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
+                # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong planner thieu so 0.0 -> None; dich DUNG phan
+                # do o ban goc (cu_sang_moi_c34), con lai y het
+                _m = chuan(moi.get("raw") or "")
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
-                      chuan(moi.get("raw") or "") == chuan(cu.get("raw") or ""))
+                      _m == cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m))
             # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
             if ten not in chon_ok:
                 check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,

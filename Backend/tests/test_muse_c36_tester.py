@@ -169,5 +169,5 @@ if OC is not None:
     check("du 20 bo", sets >= 20)
 
 print("TONG %d, SAI %d" % (total, fails))
-print("DAT 0 loi" if not fails else "HONG %d loi" % fails)
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)  # gop-2610-fix: mau run_all
 sys.exit(1 if fails else 0)

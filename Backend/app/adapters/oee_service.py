@@ -669,13 +669,12 @@ class OeeService:
         if cal_thieu:
             logger.warning("[OEE] %s %s..%s: %d/%d doan lich khong co thoi luong doc duoc -> bo",
                            factory, d_from, d_to, cal_thieu, cal_tong)
-            data_notes.mark_note("%s: %d/%d đoạn lịch làm việc không có thời lượng đọc được, không tính." % (fname, cal_thieu, cal_tong),
-                                 "%s: %d/%d work calendar segments have no readable duration and were not counted." % (fname, cal_thieu, cal_tong))
+            # BAI 56: cau nguoi dung doc chi dung o khung_tra_loi (vi/en/ko); o day chi dua ma + so dem
+            data_notes.ghi_cau("oee_lich_thieu_tg", f=fname, n=cal_thieu, m=cal_tong)
         if po_thieu:
             logger.warning("[OEE] %s %s..%s: %d/%d lenh san xuat thieu so ke hoach -> bo",
                            factory, d_from, d_to, po_thieu, po_tong)
-            data_notes.mark_note("%s: %d/%d lệnh sản xuất thiếu số kế hoạch, không tính." % (fname, po_thieu, po_tong),
-                                 "%s: %d/%d production orders lack a readable plan quantity and were not counted." % (fname, po_thieu, po_tong))
+            data_notes.ghi_cau("oee_lenh_thieu_kh", f=fname, n=po_thieu, m=po_tong)
 
         defects = []
         for rec in pdef:

@@ -6,7 +6,7 @@ import os
 import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-from app.adapters import data_notes
+from app.adapters import auth_plan, data_notes
 from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows
 from app.planner import chi_so
 fails = 0
@@ -43,7 +43,9 @@ def exec_safe(data_dict):
     svc = make(data_dict)
     try:
         data_notes.begin()
-        rows = asyncio.run(svc.execute({'filters': {'factoryCode': 'FAC01', 'from': '2026-09-02', 'to': '2026-09-02'}, 'group_by': ['line', 'date'], 'fixed_params': {'view': 'oee'}}))
+        # gop-2610-fix: tu B111/BAI 54 moi luot goi service phai khai nguoi hoi (MES o day la gia, token gia)
+        with auth_plan.nguoi_hoi({'mes_token': 'tok-c35-gia'}):
+            rows = asyncio.run(svc.execute({'filters': {'factoryCode': 'FAC01', 'from': '2026-09-02', 'to': '2026-09-02'}, 'group_by': ['line', 'date'], 'fixed_params': {'view': 'oee'}}))
         return rows, data_notes.snapshot(), None
     except Exception as e:
         return None, {'notes': []}, type(e).__name__
@@ -124,6 +126,6 @@ if rows is not None:
     check('cuoi: lich thieu -> OA None', len(r) == 1 and r[0]['oa_pct'] is None, r)
     check('cuoi: lich thieu -> co ghi chu', has_note(snap, 'đoạn lịch'), notes_vi(snap))
 if fails:
-    print('KHONG DAT - %d loi' % fails)
+    print('HONG — %d loi' % fails)
     sys.exit(1)
-print('DAT - 0 loi')
+print('DAT — 0 loi')

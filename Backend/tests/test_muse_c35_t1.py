@@ -19,11 +19,14 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-from app.adapters import data_notes  # noqa: E402
+from app.adapters import auth_plan, data_notes  # noqa: E402
 from app.adapters import oee_service as NEW  # noqa: E402
 from app.adapters.oee_service import SCAN_PATH, _Rows  # noqa: E402
 
-BASE_HASH = "1777b95c"
+# gop-2610-fix: 1777b95c (truoc BAI 54 v4/B111) goi auth_plan.token_va_hong(plan) — chu ky da doi o sun/job, ham cu nap
+# len canh auth_plan moi thi TypeError o moi ca. Ban truoc C35 CUNG dong voi cay nay = oee_service cua sun/job 8c821a11
+# (cha cua lan gop C35, cabe2664 khong cham oee_service). Doi bang bien C35T1_GOC.
+BASE_HASH = os.environ.get("C35T1_GOC", "8c821a11")
 fails = 0
 
 
@@ -81,8 +84,10 @@ def run(mod, data, fac, group_by, view="oee", frm="2026-09-01", to="2026-09-30")
     svc._fetch_all = fake
     try:
         data_notes.begin()
-        rows = asyncio.run(svc.execute({"filters": {"factoryCode": fac, "from": frm, "to": to},
-                                        "group_by": list(group_by), "fixed_params": {"view": view}}))
+        # gop-2610-fix: tu B111/BAI 54 moi luot goi service phai khai nguoi hoi (MES o day la gia, token gia)
+        with auth_plan.nguoi_hoi({"mes_token": "tok-c35t1-gia"}):
+            rows = asyncio.run(svc.execute({"filters": {"factoryCode": fac, "from": frm, "to": to},
+                                            "group_by": list(group_by), "fixed_params": {"view": view}}))
         snap = data_notes.snapshot()
         return rows, snap, None
     except Exception as e:  # noqa: BLE001
@@ -222,6 +227,6 @@ print("INFO khong lich: work_minutes=%r oa_pct=%r op_pct=%r oee_pct=%r notes=%r"
     r["work_minutes"], r["oa_pct"], r["op_pct"], r["oee_pct"], [vi for vi, _ in snap["notes"]]))
 
 if fails:
-    print("KHONG DAT - %d loi" % fails)
+    print("HONG — %d loi" % fails)
     sys.exit(1)
-print("DAT - 0 loi")
+print("DAT — 0 loi")

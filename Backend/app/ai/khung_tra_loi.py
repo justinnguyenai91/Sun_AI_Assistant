@@ -1818,6 +1818,13 @@ _CAU: Dict[str, tuple] = {
     'oee_scan_qty_hong': ('%(f)s: %(n)d lượt quét có số lượng không đọc được, không tính.',
           '%(f)s: %(n)d scans have an unreadable quantity and were not counted.',
           '%(f)s: 수량을 읽을 수 없는 스캔 %(n)d건은 계산하지 않았습니다.'),
+    # MUSE-C35 (gop-2610-fix): thieu N/M cua lich lam viec / ke hoach lenh — oee_service chi dem va dua ma + so
+    'oee_lich_thieu_tg': ('%(f)s: %(n)d/%(m)d đoạn lịch làm việc không có thời lượng đọc được, không tính.',
+          '%(f)s: %(n)d/%(m)d work calendar segments have no readable duration and were not counted.',
+          '%(f)s: 근무 일정 구간 %(n)d/%(m)d건은 읽을 수 있는 근무 시간이 없어 계산하지 않았습니다.'),
+    'oee_lenh_thieu_kh': ('%(f)s: %(n)d/%(m)d lệnh sản xuất thiếu số kế hoạch, không tính.',
+          '%(f)s: %(n)d/%(m)d production orders lack a readable plan quantity and were not counted.',
+          '%(f)s: 생산 오더 %(n)d/%(m)d건은 읽을 수 있는 계획 수량이 없어 계산하지 않았습니다.'),
     'oee_kho_dung': ('%(f)s: %(kind)s từ %(a)s đến %(b)s (ngày lịch, các tháng đã đóng). Nguồn: kho bản sao %(snap)s (%(code)s, MES production); không cộng dừng máy với dừng line. Đã loại %(bad)d đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, %(m)s phút) và %(cal)d đoạn lịch làm việc không hợp lệ.',
           '%(f)s: %(kind)s from %(a)s to %(b)s (calendar days, closed months). Source: data warehouse copy of %(snap)s (%(code)s, MES production); machine and line stops are never added together. Excluded %(bad)d invalid stop segment(s) (negative or longer than 24 hours, %(m)s min) and %(cal)d invalid work-calendar segment(s).',
           '%(f)s: %(kind)s %(a)s부터 %(b)s까지 (달력 기준 일, 마감된 월). 출처: %(snap)s 데이터 웨어하우스 사본(%(code)s, MES production); 설비 정지와 line 정지는 합산하지 않습니다. 유효하지 않은 정지 구간 %(bad)d건(음수이거나 24시간 초과, %(m)s분)과 유효하지 않은 근무 일정 구간 %(cal)d건을 제외했습니다.'),

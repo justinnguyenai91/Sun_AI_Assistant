@@ -184,4 +184,5 @@ for i in range(16):
         check("cu %d %s: khong khoa __" % (i, r["lineCode"]), not any(k.startswith("__") for k in r))
 
 print("DAT=%d SAI=%d TONG=%d" % (total - fails, fails, total))
+print("DAT — 0 loi (%d ca)" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))  # gop-2610-fix: mau run_all
 sys.exit(1 if fails else 0)

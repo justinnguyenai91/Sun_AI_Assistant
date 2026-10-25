@@ -141,5 +141,6 @@ o = mo._response_phase([R(-5), R(3)], {"group_by": "line"})
 check("so am van cong", o["data"][0]["totalPlanQty"] == -2.0 and "thieu_du_lieu" not in o)
 
 print("DAT=%d SAI=%d TONG=%d (cap so sanh cu/moi=%d)" % (total - fails, fails, total, n))
+print("DAT — 0 loi (%d ca)" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))  # gop-2610-fix: mau run_all
 if __name__ == "__main__":
     sys.exit(1 if fails else 0)

@@ -30,6 +30,8 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 from app.usage import meter  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 
 fails = 0
 D = "2026-09-02"
@@ -147,7 +149,8 @@ def ask(text, fac, loc, data):
     FC.store.clear()
     Groq.plan = {"kind": "data", "tool": "oee", "args": {"group_by": ["line", "date"]}}
     ctx = {"locale": loc, "session_id": "c35t1", "factoryCode": fac}
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    # gop-2610-fix: B111 (luat B1) — khong token = "can dang nhap MES", 0 MES -> goi qua helper gop token test
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -167,6 +170,21 @@ def scan(D=D):
     return {"prodOrderNo": "PO1", "lineCode": "L1", "actualDate": D, "serialQty": 10, "tactTime": 60, "planDate": D,
             "productionTime": D + "T03:00:00Z", "finalYn": "Y", "reflect": "Y", "process": "FINAL INSPECTION"}
 SP = "/production-result/details/search"
+# gop-2610-fix: mau cau tung ngon ngu (khop khung_tra_loi oee_lich_thieu_tg / oee_lenh_thieu_kh)
+LICH = {"vi": "đoạn lịch làm việc không có thời lượng", "en": "work calendar segments have no readable duration",
+        "ko": "근무 일정 구간"}
+KH = {"vi": "lệnh sản xuất thiếu số kế hoạch", "en": "production orders lack a readable plan quantity",
+      "ko": "읽을 수 있는 계획 수량이 없어"}
+
+
+def chat_ghi_chu(body):
+    """Chu nguoi dung doc: chat_text + moi khoi text/notice (khong tinh khoa ky thuat cua planner_result)."""
+    out = [str(body.get("chat_text") or "")]
+    for b in body.get("blocks") or []:
+        if isinstance(b, dict):
+            out += [str(b.get(k) or "") for k in ("content", "message")]
+            out += [str(x) for x in (b.get("items") or []) if isinstance(x, str)]
+    return "\n".join(out)
 from app.adapters.oee_service import SCAN_PATH  # noqa: E402
 
 # moi ca mot ngay rieng: OeeService co cache theo tham so, cung ngay se doc du lieu cu
@@ -184,8 +202,13 @@ for text, fac, loc, data in CASES:
     tag = "%s/%s" % (fac, loc)
     check(tag + " 200", code == 200, (code, j[:300]))
     check(tag + " MES that duoc goi (lich)", any("work-calendar" in u for u in MES), MES)
-    check(tag + " co thong bao lich thieu", ("đoạn lịch" in j) or ("work calendar segments" in j) or ("calendar" in j.lower()), j[:600])
-    check(tag + " co thong bao ke hoach thieu", ("thiếu số kế hoạch" in j) or ("plan quantity" in j) or ("plan" in j.lower()), j[:600])
+    # gop-2610-fix (BAI 56): ghi chu thieu N/M di qua khung_tra_loi -> dung NGON NGU nguoi hoi, co dang "n/m".
+    # Truoc: chap nhan bat ky "calendar"/"plan" (khop ca khoa planner_result) va nguoi Han doc ban tieng Anh.
+    _wt = chat_ghi_chu(body)
+    check(tag + " co thong bao lich thieu (%s)" % loc, LICH[loc] in _wt and "1/" in _wt, _wt[:600])
+    check(tag + " co thong bao ke hoach thieu (%s)" % loc, KH[loc] in _wt, _wt[:600])
+    if loc == "ko":
+        check(tag + " ko: ghi chu khong con ban tieng Anh", LICH["en"] not in _wt and KH["en"] not in _wt, _wt[:600])
     check(tag + " khong crash text", "Traceback" not in j and "ValueError" not in j, j[:300])
     pr = (body.get("planner_result") or {}).get("data") or body.get("data") or []
     print("INFO", tag, "rows:", json.dumps(pr, ensure_ascii=False)[:300])
@@ -201,6 +224,6 @@ RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
 mes_gateway.request = REAL["request"]
 httpx.AsyncClient.post = REAL["post"]
 if fails:
-    print("KHONG DAT - %d loi" % fails)
+    print("HONG — %d loi" % fails)
     sys.exit(1)
-print("DAT - 0 loi")
+print("DAT — 0 loi")

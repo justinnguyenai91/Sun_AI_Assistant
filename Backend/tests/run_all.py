@@ -1517,6 +1517,14 @@ UNIT = [
     ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "
      "không mở token dịch vụ, dich_vu chỉ lý do khai báo, /files/mes + /export 401",
      ["tests/test_b111_khong_token.py"], ""),
+    # gop-2610-fix: bo cua MUSE-C34/C35/C36 truoc day khong vao tang 1 -> C35 do vi B111 ma khong ai thay
+    ("MUSE-C34 — tổng planner thiếu số → None, đếm thiếu N/M (_cong_tong); so planner cũ 1777b95c",
+     ["tests/test_muse_c34.py", "tests/test_muse_c34_tester.py"], ""),
+    ("MUSE-C35 — lịch / kế hoạch OEE thiếu không thành 0, ghi chú thiếu N/M qua khung_tra_loi vi/en/ko; so oee_service "
+     "trước C35 (8c821a11); đầu-cuối /analyze", ["tests/test_muse_c35.py", "tests/test_muse_c35_t1.py",
+                                                 "tests/test_muse_c35_t1_e2e.py"], ""),
+    ("MUSE-C36 — _dau phân biệt 0 thật và thiếu số, tỷ lệ % thiếu → None", ["tests/test_muse_c36.py",
+                                                                           "tests/test_muse_c36_tester.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
