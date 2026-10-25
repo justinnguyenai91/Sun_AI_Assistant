@@ -516,8 +516,9 @@ DOT_BIEN = [
     ("M9 chep tay auth sang plan con trong planner (cach cu) -> AST bat",
      [(PL, "            ctx = request.get(\"context\") or {}\n            if not isinstance(ctx, dict):\n                ctx = {}  # Planner co the bi goi thang", "            ctx = request.get(\"context\") or {}\n            request['auth'] = ctx\n            if not isinstance(ctx, dict):\n                ctx = {}  # Planner co the bi goi thang")]),
     ("M10 decision_engine noop mat token: adapter bo ngu canh (token_nguoi_hoi chi doc plan)",
-     [(AD + "auth_plan.py", "    return _NGUOI_HOI.set(_Khai(tok, hong, \"yeu_cau\"))",
-       "    return _NGUOI_HOI.set(_Khai(None, hong, \"yeu_cau\"))")]),
+     # BAI 54 v7: gan_nguoi_hoi dem yeu cau dang phuc vu -> dong set doi thanh "t = ..." (cung nghia dot bien)
+     [(AD + "auth_plan.py", "    t = _NGUOI_HOI.set(_Khai(tok, hong, \"yeu_cau\"))",
+       "    t = _NGUOI_HOI.set(_Khai(None, hong, \"yeu_cau\"))")]),
 ]
 
 

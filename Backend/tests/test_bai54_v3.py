@@ -161,6 +161,22 @@ else:
             lot = False
         check("A3f dich_vu long trong yeu cau nguoi hoi -> ValueError (khong doi quyen sang Sun)", lot is False)
     check("A3g ra khoi nguoi_hoi -> het khai", chua_khai())
+    # BAI 54 v7: ngu canh cua yeu cau SONG LAU HON yeu cau (create_task / executor tao trong yeu cau, chay tiep sau khi
+    # cua ra da ha khai -> bo dem tien trinh = 0, chua lifespan). Khai "yeu_cau" van con trong ngu canh do -> dich_vu
+    # phai Tron (chi kiem "cur.nguon == yeu_cau" cua dich_vu bat duoc, khoa tien trinh khong thay).
+    import contextvars as _cv
+    with NH({"mesToken": USER}):
+        _ctx_song = _cv.copy_context()
+    _dang_goc = getattr(auth_plan, "dang_phuc_vu", lambda: False)()
+
+    def _dv_song():
+        try:
+            with DV("job song lau hon yeu cau"):
+                return True
+        except ValueError:
+            return False
+    check("A3h ngu canh yeu cau song sau cua ra (tien trinh khong con phuc vu) -> dich_vu van bi chan",
+          _dang_goc is False and _ctx_song.run(_dv_song) is False, _dang_goc)
     for ten, ctx in (("rong", {}), ("None", None), ("khong phai dict", "la"), ("token khoang trang", {"mesToken": "  "}),
                      ("NBSP tron", {"mesToken": " "})):
         with NH(ctx):
