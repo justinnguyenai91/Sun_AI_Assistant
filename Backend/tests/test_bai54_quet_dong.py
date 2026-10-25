@@ -21,6 +21,9 @@ isinstance->return...) nen luat chu khong bao gio du (tester v5b: 24 hinh lot). 
 Chia cau cho BAI54QD_SONG_SONG tien trinh con (mac dinh 4), moi tien trinh mot TestClient rieng.
 Chay: cd Backend && ../.venv/bin/python tests/test_bai54_quet_dong.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import json
 import os
 import shutil
@@ -782,7 +785,8 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
     def hoi(cau, loc, fc, them):
         ctx = {"locale": loc, "factoryCode": fc}
         ctx.update(them)
-        r = client.post("/analyze", json={"input": cau, "context": ctx}, headers=HDR)
+        # B111-t1: token do noi goi dat trong them; them rong = co y khong token
+        r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers=HDR)
         for v in S["vt_cc"]:
             VT_CC[v] = VT_CC.get(v, 0) + 1
         try:

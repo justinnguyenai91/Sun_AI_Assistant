@@ -7,6 +7,9 @@ Redis + Postgres THẬT trong container tạm sun_test_*; _analyze_impl thay b�
 gọi, câu trả lời mang user/nhà máy/locale/token để soi rò) nhưng history / save_message / record_exchange / chống dúp
 là mã THẬT. 0 Groq, 0 MES.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import os
@@ -133,7 +136,7 @@ def chay(pg, rd):
             ctx["factoryCode"] = fac
         if tok:
             ctx["mesToken"] = tok
-        r = c.post("/analyze", json={"input": text, "context": ctx}, headers=H)
+        r = goi_analyze(c, "/analyze", khong_token=not tok, json={"input": text, "context": ctx}, headers=H)
         try:
             return r.status_code, r.json()
         except Exception:  # noqa: BLE001

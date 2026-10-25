@@ -4,6 +4,9 @@ Co pha: lich su chua tin system/tool, tin rat dai, unicode la, prompt injection 
 cau hien tai xuat hien hai lan, lich su co so, DB loi, ko/en, va QUYEN: lich su khong bao gio lay tin cua user khac.
 LLM gia (monkeypatch), DB gia (session gia bat cau SQL), Redis tat. 0 Groq / MES / DB that.
 Chay: python tests/test_b86_b88_tester.py (tu Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -240,7 +243,7 @@ def ask(text, locale="vi", sid="sid-cua-A", user="a@x.com"):
     ctx = {"locale": locale, "session_id": sid}
     if user is not None:
         ctx["userId"] = user
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -275,7 +278,7 @@ try:
     code, body = ask(CAU, user="A@X.COM")
     check("3 userId khac hoa thuong: khong thay", ROUTE and "BI MAT CUA A" not in noi_dung(ROUTE[-1]), GOI_LS)
     # sid kieu la (list) -> khong vo, khong lo
-    r = client.post("/analyze", json={"input": CAU, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": ["sid-cua-A"],
+    r = goi_analyze(client, "/analyze", json={"input": CAU, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": ["sid-cua-A"],
                                                                  "userId": "b@x.com"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     check("3 sid kieu list: khong 500, khong lo", r.status_code in (200, 400, 422)

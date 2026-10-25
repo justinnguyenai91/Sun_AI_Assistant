@@ -23,6 +23,9 @@ J. (muc 3) duong tra som co du lieu qua lap_payload: dem serial (ky = ngay da de
 
 Chay: python tests/test_b98_synthesis.py (tu Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import io
@@ -433,7 +436,7 @@ def hoi(client, text, locale, sid):
         FC.store.pop(k, None)
     Ctx.saved = {}
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
@@ -618,7 +621,7 @@ def phan_j(nhan=""):
                 FC.store.pop(k, None)
             NS["Groq"].plan = plan
             Ctx.saved = {}
-            r = client.post("/analyze", json={"input": "đếm serial máy M1 hôm nay" if ten == "dem serial" else
+            r = goi_analyze(client, "/analyze", json={"input": "đếm serial máy M1 hôm nay" if ten == "dem serial" else
                                               "truy vết nhãn ABC123", "context": {"mesToken": "token-test-b111-gia", "locale": "vi",
                                                                                 "session_id": "b98j-" + ten + nhan,
                                                                                 "factoryCode": "TMS"}},
@@ -641,7 +644,7 @@ def phan_j(nhan=""):
             if co_ky:
                 Ctx.saved.update({"last_time_from": iso(HQ), "last_time_to": iso(HQ)})
             NS["Groq"].plan = {"kind": "about_result"}
-            r = client.post("/analyze", json={"input": "trong bảng vừa rồi line nào cao nhất",
+            r = goi_analyze(client, "/analyze", json={"input": "trong bảng vừa rồi line nào cao nhất",
                                               "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid, "factoryCode": "TMS"}},
                             headers={"Authorization": "Bearer " + API_KEY})
             b = r.json() if r.status_code == 200 else {}

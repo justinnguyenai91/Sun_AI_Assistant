@@ -5,6 +5,9 @@ B86: prompt he thong cam mo ta man hinh / menu / nut / buoc thao tac MES, cau tu
 B88: messages = [system] + lich su phien (<= 6 luot, dung thu tu, cat do dai, bo tin cua luot dang chay) + cau hien tai;
      lich su rong / hong / doc loi -> van tra loi; so trong lich su KHONG thanh so moi (guard_chat_reply van ap).
 LLM gia (bat payload), DB tat, Redis tat. 0 Groq / MES / DB. Chay: python tests/test_b86_b88.py (tu Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -126,7 +129,7 @@ def ask(text, locale="vi", sid="b86-phien"):
     ROUTE.clear()
     SAVED_MSG.clear()
     GOI_LS.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

@@ -1,5 +1,8 @@
 # -*- coding: utf-8 -*-
 """B68b v2 — tester: ca pha theo LOP cho khoa chong gui dup (0 Groq/MES/DB/Redis that, Redis gia trong bo nho)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -106,9 +109,9 @@ def post(c, body, key=K1, hdrs=None, raw=None):
     h.update(hdrs or {})
     if raw is not None:
         h["Content-Type"] = "application/json"
-        r = c.post("/analyze", content=raw, headers=h)
+        r = goi_analyze(c, "/analyze", content=raw, headers=h)
     else:
-        r = c.post("/analyze", json=body, headers=h)
+        r = goi_analyze(c, "/analyze", json=body, headers=h)
     try:
         return r.status_code, r.json()
     except Exception:  # noqa: BLE001
@@ -294,7 +297,8 @@ def ca_api(c):
     n0 = len(CALLS)
     ctx = {"session_id": "v2t-f", "userId": "u"}
     raw_h = lambda v: [("x-mes-token", x) for x in v]  # noqa: E731
-    r1 = c.post("/analyze", json={"input": "qe", "context": ctx}, headers=[("Authorization", "Bearer " + K1),
+    # B111-t1: token do noi goi dat trong header x-mes-token; context = co y khong token
+    r1 = goi_analyze(c, "/analyze", khong_token=True, json={"input": "qe", "context": ctx}, headers=[("Authorization", "Bearer " + K1),
                                                                          ("x-mes-token", "A"), ("x-mes-token", "B")])
     check("header lap khong sap", r1.status_code == 200, r1.status_code)
 

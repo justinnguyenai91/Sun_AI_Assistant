@@ -20,6 +20,9 @@ HTTPStatusError, loi_http giu query — moi dot bien phai bi bat.
 
 Chay (tu Backend): ../.venv/bin/python tests/test_b93b_tester.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -268,7 +271,7 @@ def probe(backend, chon, che_do):
             ctx = {"locale": loc, "factoryCode": "TMS"}
             if tok:
                 ctx["mesToken"] = TOK
-            r = client.post("/analyze", json={"input": CAU[loai][loc], "context": ctx, "session_id": "b93bt-" + ten},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": CAU[loai][loc], "context": ctx, "session_id": "b93bt-" + ten},
                             headers={"Authorization": "Bearer " + key})
             try:
                 b = r.json()

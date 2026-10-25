@@ -5,6 +5,9 @@
 /analyze THAT (lop boc analyze + chong_gui_dup), _analyze_chinh thay bang ban gia co tre de hai luot chong nhau.
 Dot bien chay ngay trong bo (bo factoryCode khoi van tay, bo response_version khoi notice) -> phai DO.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -114,7 +117,7 @@ def post(c, q, sid, user="nguoi.a@dongjin.vn", fac="TMS", loc="vi", tok=None, hd
     h = dict(H)
     if hdr_tok:
         h["x-mes-token"] = hdr_tok
-    r = c.post("/analyze", json={"input": q, "context": ctx}, headers=h)
+    r = goi_analyze(c, "/analyze", khong_token=not tok, json={"input": q, "context": ctx}, headers=h)
     try:
         return r.status_code, r.json()
     except Exception:  # noqa: BLE001

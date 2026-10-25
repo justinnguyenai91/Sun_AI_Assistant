@@ -5,6 +5,9 @@ Dung lai ham dung san (Groq/Ctx/Planner/ask...) cua test_dinh_tuyen_chung.py ban
 chay chinh. Khong ghi / xoa file nao.
 Chay: python tests/test_b65_4_tester.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import os
 import sys
 
@@ -49,7 +52,7 @@ def ca():
     # T1 khong khoa API -> 401, khong ton luot select / Groq
     Groq.goi = 0
     Groq.plan = {"kind": "chat"}
-    r = c.post("/analyze", json={"input": TIN_2, "context": {"mesToken": "token-test-b111-gia", "session_id": "t1"}})
+    r = goi_analyze(c, "/analyze", json={"input": TIN_2, "context": {"mesToken": "token-test-b111-gia", "session_id": "t1"}})
     check("T1 khong khoa API -> 401/403, 0 luot select (%s, goi=%s)" % (r.status_code, Groq.goi),
           r.status_code in (401, 403) and Groq.goi == 0)
     # T2 token MES: tuyen data thieu token -> 502 nhu cu; chat / about_result khong can; khong lo MES
