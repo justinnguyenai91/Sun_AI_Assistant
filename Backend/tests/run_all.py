@@ -1508,6 +1508,10 @@ UNIT = [
      "đầu-cuối /analyze vi/en/ko", ["tests/test_bai56_v5_tester2.py"], ""),
     ("BÀI 56 v5b tester — hậu tố chỉ-có-cột-% theo từng danh sách × OA/OP/OQ × vi/en/ko, vị trí pct, "
      "đầu-cuối /analyze", ["tests/test_bai56_v5b_tester.py"], ""),
+    # ~15 s: probe BAI 56 v5 + /analyze gia moi view x vi/en/ko + node --test columnTitle (khong npm, khong mang)
+    ("B109 — tiêu đề cột giao diện lấy từ columns.NHAN: planner_result.column_labels mọi view × vi/en/ko, khoá phái "
+     "sinh, bảng rỗng; FE dùng nhãn backend trước (node --test + kiểm tĩnh); eval A11b/c/d required_labels",
+     ["tests/test_b109_nhan_cot.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

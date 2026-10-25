@@ -12,6 +12,7 @@ import LoadingSpinner from "./components/LoadingSpinner";
 import VoiceInput from "./components/VoiceInput";
 import PromptChips from "./components/PromptChips";
 import { detectLocaleFromText } from "./utils/columnI18n.js";
+import { keysForLabel } from "./utils/columnTitle.js";
 import { t } from "./utils/i18n.js";
 import { aggregateRows } from "./utils/aggregateRows.js";
 import { attachRequestId, getUserId, patchByRequestId, sendFeedback } from "./utils/feedback.js";
@@ -276,12 +277,13 @@ function App() {
     return null;
   };
 
-  const mapColumnPhraseToKeys = (phrase) => {
+  const mapColumnPhraseToKeys = (phrase, columnLabels = null) => {
     // Map natural language column names -> actual row keys.
     const s = String(phrase || "").trim();
     if (!s) return [];
     const lc = s.toLowerCase();
-    const out = [];
+    // B109: cum tu trung nhan cot backend cua bang (vd "Nhập kho" -> grToWH) — truoc cac luat doan duoi day
+    const out = [...keysForLabel(s, columnLabels)];
     const has = (re) => re.test(lc);
 
     // Dates (special-case to avoid matching "plan" as plan qty)
@@ -331,7 +333,7 @@ function App() {
     return Array.from(new Set(out));
   };
 
-  const detectColumnVisibilityTransform = (text) => {
+  const detectColumnVisibilityTransform = (text, columnLabels = null) => {
     const s = String(text || "").trim();
     if (!s) return null;
     const lc = s.toLowerCase();
@@ -362,7 +364,7 @@ function App() {
     const tokens = parts.length ? parts : [tail];
 
     const cols = [];
-    tokens.forEach((tok) => mapColumnPhraseToKeys(tok).forEach((k) => cols.push(k)));
+    tokens.forEach((tok) => mapColumnPhraseToKeys(tok, columnLabels).forEach((k) => cols.push(k)));
 
     if (cols.length === 0) return null;
     return { kind, columns: Array.from(new Set(cols)) };
@@ -467,7 +469,7 @@ function App() {
           break;
         }
 
-        const cols = mapColumnPhraseToKeys(uiCmd.column || "");
+        const cols = mapColumnPhraseToKeys(uiCmd.column || "", lastTable.columnLabels);
         if (cols.length === 0) {
           setMessages((prev) => [
             ...prev,
@@ -497,6 +499,7 @@ function App() {
             locale: nextLocale,
             rows: lastTable.rows,
             decision: lastTable.decision,
+            columnLabels: lastTable.columnLabels,
             hiddenColumns: nextHidden,
             visibleColumns: lastTable.visibleColumns,
             groupBy: lastTable.groupBy,
@@ -515,7 +518,7 @@ function App() {
 
       // If the user combined data query + "hide column" in one sentence,
       // apply the hide transform to the returned table message.
-      const inlineColTransform = detectColumnVisibilityTransform(text);
+      const inlineColTransform = detectColumnVisibilityTransform(text, data?.planner_result?.column_labels || null);
       if (inlineColTransform && Array.isArray(assistantMsgs) && assistantMsgs.some((m) => m?.type === "table")) {
         const firstTable = assistantMsgs.find((m) => m?.type === "table" && Array.isArray(m?.rows));
         const dims = normalizeGroupBy(firstTable?.groupBy || firstTable?.decision?.group_by || null);
@@ -729,6 +732,8 @@ function App() {
     const out = [];
     const decision = payload?.decision || {};
     const rows = payload?.planner_result?.data;
+    // B109: nhan cot theo ngon ngu cua luot do backend gan (columns.nhan) — bang hien thi doc nhan nay truoc
+    const columnLabels = payload?.planner_result?.column_labels || null;
     const hasRows = Array.isArray(rows) && rows.length > 0;
     const chatText = payload?.chat_text;
 
@@ -780,9 +785,9 @@ function App() {
     const chartSpec = preferred === "chart" ? parseChartSpecFromText(userText) : null;
 
     if (preferred === "chart") {
-      out.push({ sender: "ai", type: "chart", locale: currentLocale, rows, decision, chartSpec });
+      out.push({ sender: "ai", type: "chart", locale: currentLocale, rows, decision, chartSpec, columnLabels });
     } else {
-      out.push({ sender: "ai", type: "table", locale: currentLocale, rows, decision });
+      out.push({ sender: "ai", type: "table", locale: currentLocale, rows, decision, columnLabels });
     }
 
     return out;
@@ -812,7 +817,7 @@ function App() {
     for (let i = (msgs || []).length - 1; i >= 0; i -= 1) {
       const m = msgs[i];
       if (m && Array.isArray(m.rows) && m.rows.length > 0) {
-        return { rows: m.rows, decision: m.decision || {} };
+        return { rows: m.rows, decision: m.decision || {}, columnLabels: m.columnLabels || null };
       }
     }
     return null;
@@ -832,7 +837,7 @@ function App() {
     for (let i = (msgs || []).length - 1; i >= 0; i -= 1) {
       const m = msgs[i];
       if (m && Array.isArray(m.rows) && isChartableLineDataset(m.rows)) {
-        return { rows: m.rows, decision: m.decision || {} };
+        return { rows: m.rows, decision: m.decision || {}, columnLabels: m.columnLabels || null };
       }
     }
     return null;
@@ -1000,6 +1005,7 @@ function App() {
             locale: nextLocale,
             rows: dataset.rows,
             decision: dataset.decision,
+            columnLabels: dataset.columnLabels,
             hiddenColumns: nextHidden,
             groupBy: lastTable.groupBy || lastTable.decision?.group_by || null,
           },
@@ -1086,6 +1092,7 @@ function App() {
             locale: nextLocale,
             rows: dataset.rows,
             decision: dataset.decision,
+            columnLabels: dataset.columnLabels,
             hiddenColumns: ["orderCount", "orderNo", "orderId", "planId", "poNo", "poId", "productionOrderNo", "productionOrderId", "pk"],
           },
         ]);
@@ -1164,6 +1171,7 @@ function App() {
           locale: nextLocale,
           rows: nextRows,
           decision: dataset.decision,
+          columnLabels: dataset.columnLabels,
           visibleColumns,
           groupBy,
         },
@@ -1202,6 +1210,7 @@ function App() {
           locale: nextLocale,
           rows: dataset.rows,
           decision: dataset.decision,
+          columnLabels: dataset.columnLabels,
           chartSpec: renderIntent.chartSpec,
         },
       ]);
@@ -1211,7 +1220,7 @@ function App() {
     // Follow-up column visibility commands (hide/show) based on last dataset.
     // If the message is also a data request, let backend fetch data first and
     // apply inline transform after we get the result.
-    const colTransform = detectColumnVisibilityTransform(text);
+    const colTransform = detectColumnVisibilityTransform(text, findLastTableMessage(messages)?.columnLabels || null);
     if (colTransform && !looksLikeDataRequest(text)) {
       const dataset = findLastDataset(messages);
       if (!dataset) {
@@ -1236,6 +1245,7 @@ function App() {
           locale: nextLocale,
           rows: dataset.rows,
           decision: dataset.decision,
+          columnLabels: dataset.columnLabels,
           hiddenColumns: nextHidden,
         },
       ]);
@@ -1296,6 +1306,7 @@ function App() {
           locale: nextLocale,
           rows: rowsCopy,
           decision: dataset.decision,
+          columnLabels: dataset.columnLabels,
         },
       ]);
       return;
@@ -1356,6 +1367,7 @@ function App() {
             locale: nextLocale,
             rows: nextRows,
             decision: dataset.decision,
+            columnLabels: dataset.columnLabels,
             visibleColumns,
             groupBy,
           },

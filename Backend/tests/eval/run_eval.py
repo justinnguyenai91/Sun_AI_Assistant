@@ -237,6 +237,19 @@ class Checker:
         miss = [c for c in cols if c not in have]
         return ["thieu cot %s" % miss] if miss else []
 
+    def required_labels(self, labels) -> list:
+        """B109: tieu de cot nguoi dung THAY (planner_result.column_labels, nhan columns.NHAN theo ngon ngu luot) —
+        moi nhan can co phai la nhan cua mot cot co mat trong bang."""
+        pr = self.resp.get("planner_result") if isinstance(self.resp.get("planner_result"), dict) else {}
+        cl = pr.get("column_labels") if isinstance(pr.get("column_labels"), dict) else {}
+        have = set()
+        for r in self.rows:
+            if isinstance(r, dict):
+                have |= set(r.keys())
+        thay = {v for k, v in cl.items() if k in have}
+        miss = [n for n in labels if n not in thay]
+        return ["thieu tieu de cot %s (co %s)" % (miss, sorted(thay))] if miss else []
+
     def blocks_contain(self, types) -> list:
         got = {b.get("type") for b in self.blocks}
         miss = [t for t in types if t not in got]

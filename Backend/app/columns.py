@@ -261,6 +261,33 @@ def nhan(khoa: Any, locale: Any = "vi", bang: Optional[str] = None) -> str:
     return k
 
 
+def co_nhan(khoa: Any) -> bool:
+    """Khoa co nhan trong bang nay (NHAN, nhan rieng theo bang, hoac khoa phai sinh `<goc>__<hau to>` co goc co nhan)."""
+    k = str(khoa)
+    if k in NHAN or any(k in b for b in NHAN_THEO_BANG.values()):
+        return True
+    goc, _, hau = k.rpartition("__")
+    return bool(goc) and hau in HAU_TO and co_nhan(goc)
+
+
+def nhan_cot(rows: Any, locale: Any = "vi") -> Dict[str, str]:
+    """B109: {khoa: nhan theo ngon ngu cua luot} cho MOI cot co nhan cua bang `rows` (planner_result.data).
+
+    Client ve bang tu planner_result.data (FE Sun) doc nhan o day thay vi tu dung bang nhan thu hai; khoa khong co nhan
+    thi KHONG co mat (client tu xu ly). rows rong / khong phai list -> {}."""
+    out: Dict[str, str] = {}
+    if not isinstance(rows, list):
+        return out
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        for k in r:
+            k = str(k)
+            if k not in out and co_nhan(k):
+                out[k] = nhan(k, locale)
+    return out
+
+
 def khoa_theo_nhan(ten: Any, khoa_co: Any) -> Optional[str]:
     """Nguoc cua nhan: ten hien thi (vi / en / ko, ke ca nhan rieng theo bang) -> khoa cot DUY NHAT trong `khoa_co`
     mang nhan do. So khop sau strip + casefold. Khong co / nhieu khoa cung nhan / dau vao rac -> None."""

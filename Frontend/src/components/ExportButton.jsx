@@ -2,7 +2,8 @@
 import React from 'react';
 import './ExportButton.css';
 
-export default function ExportButton({ data, filename = 'export', locale = 'vi' }) {
+// B109: titleOf(khoa) = tieu de cot cua bang dang hien (nhan backend truoc) -> dong tieu de CSV giong tieu de bang.
+export default function ExportButton({ data, filename = 'export', locale = 'vi', titleOf = null }) {
   const exportToCSV = () => {
     if (!data || data.length === 0) {
       alert(locale === 'vi' ? 'Không có dữ liệu để xuất' : 'No data to export');
@@ -15,8 +16,11 @@ export default function ExportButton({ data, filename = 'export', locale = 'vi' 
     // Create CSV content
     const csvRows = [];
     
-    // Add header row
-    csvRows.push(headers.join(','));
+    // Add header row (nhan hien thi neu co; escape nhu o du lieu — nhan co the chua dau phay / ngoac kep)
+    csvRows.push(headers.map((h) => {
+      const s = String(typeof titleOf === 'function' ? titleOf(h) : h).replace(/"/g, '""');
+      return /[",\n]/.test(s) ? `"${s}"` : s;
+    }).join(','));
     
     // Add data rows
     data.forEach(row => {

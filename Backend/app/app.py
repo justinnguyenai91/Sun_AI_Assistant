@@ -5006,6 +5006,15 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             # notice internal_error + cau co dinh, khong de khoi text rong.
             _ct = str(payload.get("chat_text") or "").strip()
             payload["blocks"] = bao_dam_khoi_text([], _ct, locale) if _ct else _blocks_loi_noi_bo(locale)
+    # B109: nhan cot cua planner_result.data theo ngon ngu cua luot — MOT nguon (columns.NHAN), MOT cho gan (cua ra duy
+    # nhat cua /analyze). Client ve bang tu planner_result.data (FE Sun) doc nhan nay, khong tu dung bang nhan thu hai.
+    # Bang rong / khong cot nao co nhan -> khong them khoa (hop dong cu cua luot rong giu nguyen; client roi ve).
+    _pr_nhan = payload.get("planner_result")
+    if isinstance(_pr_nhan, dict):
+        from app.columns import nhan_cot as _nhan_cot
+        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale)
+        if _nhan_luot:
+            _pr_nhan["column_labels"] = _nhan_luot
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
     # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup

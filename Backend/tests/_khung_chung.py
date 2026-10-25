@@ -94,6 +94,10 @@ def bo_nhan_v5(d):
         for x in ((b.get("columns") or []) + (b.get("items") or [])) if isinstance(b, dict) else []:
             if isinstance(x, dict):
                 x.pop("label", None)
+    # B109: planner_result.column_labels cung la nhan (kiem rieng o loi_nhan_v5), khong thuoc phan so "y het"
+    pr = d.get("planner_result") if isinstance(d, dict) else None
+    if isinstance(pr, dict):
+        pr.pop("column_labels", None)
     return d
 
 
@@ -123,4 +127,9 @@ def loi_nhan_v5(raw, loc):
         for it in b.get("items") or []:
             if loc != "vi" and isinstance(it, dict) and dau_vi.search(str(it.get("label") or "")):
                 loi.append(("link", it.get("label")))
+    # B109: nhan FE doc (planner_result.column_labels) cung mot nguon columns.nhan
+    pr = d.get("planner_result") if isinstance(d, dict) else None
+    for k, v in ((pr.get("column_labels") or {}) if isinstance(pr, dict) else {}).items():
+        if v != columns.nhan(k, loc):
+            loi.append(("column_labels", k, v))
     return loi

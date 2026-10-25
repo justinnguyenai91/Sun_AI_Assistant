@@ -15,7 +15,10 @@ function isRecord(value) {
   return value && typeof value === "object" && !Array.isArray(value);
 }
 
-function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy }) {
+// B109: columnLabels = planner_result.column_labels cua luot (nhan backend, columns.nhan) — MOI tieu de cot trong bang /
+// canh bao / file CSV di qua titleOf, khong goi thang bang nhan FE.
+function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy, columnLabels }) {
+  const titleOf = (k) => getColumnTitle(k, locale, columnLabels);
   const columns = useMemo(() => {
     const keys = new Set();
     (rows || []).forEach((r) => Object.keys(r || {}).forEach((k) => keys.add(k)));
@@ -172,12 +175,12 @@ function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy }) 
     const blocked = Array.from(requested).filter((c) => protectedCols.has(c));
     if (!blocked.length) return null;
 
-    const titles = blocked.map((k) => getColumnTitle(k, locale)).join(", ");
+    const titles = blocked.map((k) => getColumnTitle(k, locale, columnLabels)).join(", ");
     const isVi = String(locale || "en").toLowerCase().startsWith("vi");
     return isVi
       ? `Lưu ý: bạn đã ẩn cột thuộc group by (${titles}) nên có thể gây hiểu nhầm khi đọc bảng.`
       : `Note: you've hidden group-by key columns (${titles}), which may be misleading.`;
-  }, [hiddenColumns, groupBy, locale]);
+  }, [hiddenColumns, groupBy, locale, columnLabels]);
 
   if (!Array.isArray(rows) || rows.length === 0) {
     return <div className="muted">No data</div>;
@@ -265,14 +268,14 @@ function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy }) 
       {groupHideWarning && <div className="muted" style={{ marginBottom: 8 }}>{groupHideWarning}</div>}
       
       {/* Export buttons */}
-      <ExportButton data={rows} filename="mes_data" locale={locale} />
-      
+      <ExportButton data={rows} filename="mes_data" locale={locale} titleOf={titleOf} />
+
       <CollapsibleTable title={getTableTitle()} rows={rows} columns={columns}>
         <table className="result-table">
           <thead>
             <tr>
               {columns.map((c) => (
-                <th key={c}>{getColumnTitle(c, locale)}</th>
+                <th key={c}>{titleOf(c)}</th>
               ))}
             </tr>
           </thead>
@@ -291,7 +294,7 @@ function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy }) 
   );
 }
 
-function ChartMessage({ rows, decision, locale, chartSpec }) {
+function ChartMessage({ rows, decision, locale, chartSpec, columnLabels }) {
   const viz = String(decision?.viz || "").toLowerCase();
   const canUseTopLines = Array.isArray(rows) && rows.length > 0;
 
@@ -341,6 +344,7 @@ function ChartMessage({ rows, decision, locale, chartSpec }) {
         hiddenColumns={[]}
         visibleColumns={null}
         groupBy={decision?.group_by || null}
+        columnLabels={columnLabels}
       />
     );
   }
@@ -479,9 +483,10 @@ export default function MessageBubble({ message, onDelete, onFeedback }) {
               hiddenColumns={message?.hiddenColumns || []}
               visibleColumns={message?.visibleColumns || null}
               groupBy={message?.groupBy || message?.decision?.group_by || null}
+              columnLabels={message?.columnLabels || null}
             />
           ) : type === "chart" ? (
-            <ChartMessage rows={message?.rows || []} decision={message?.decision || {}} locale={locale} chartSpec={message?.chartSpec || null} />
+            <ChartMessage rows={message?.rows || []} decision={message?.decision || {}} locale={locale} chartSpec={message?.chartSpec || null} columnLabels={message?.columnLabels || null} />
           ) : (
             isUser ? (
               <div className="message-text">{message?.text || message?.content || ""}</div>

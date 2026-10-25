@@ -1,6 +1,7 @@
 import termsEn from "../i18n/terms.en.json";
 import termsVi from "../i18n/terms.vi.json";
 import glossaryVi from "../i18n/glossary.vi.json";
+import { chooseColumnTitle } from "./columnTitle.js";
 
 // Map raw JSON keys -> shared terminology keys.
 // This keeps terminology in ONE place (terms.*.json) even if raw keys differ.
@@ -84,7 +85,13 @@ function translateEnglishToVietnamese(englishLabel) {
   return translated.join(" ");
 }
 
-export function getColumnTitle(key, locale = "en") {
+// B109: `labels` = planner_result.column_labels cua luot (nhan backend, columns.nhan) — luon thang; bang nhan FE duoi
+// day chi dung cho khoa backend khong gui nhan.
+export function getColumnTitle(key, locale = "en", labels = null) {
+  return chooseColumnTitle(key, labels, (k) => titleFromFrontendTerms(k, locale));
+}
+
+function titleFromFrontendTerms(key, locale) {
   const lc = String(locale || "en").toLowerCase();
 
   const rawKey = String(key || "").trim();
