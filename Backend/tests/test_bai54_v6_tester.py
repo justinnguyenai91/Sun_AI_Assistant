@@ -91,10 +91,29 @@ def mot(m):
         shutil.rmtree(d, ignore_errors=True)
 
 
+def chap_nhan_l4():
+    """BAI 54 v7 (coder, doi ky vong - tester xem): bat bien CHINH da chuyen tu "quet dong toi MOI cho doc token" sang
+    "MOI request ra MES mang Bearer nguoi hoi hoac bi chan" (test_bai54_v7_chap_nhan, kiem o tang mang). Dang co hai
+    cua dot bien o day CHI doc token roi bo (khong luot MES) - doc token cua chinh nguoi hoi khong vi pham gi; dang co
+    hai (doc theo cung duong lach, trong CUNG nhanh 500 cua dem_serial, roi goi MES bang token dich vu) la L4 cua
+    chap_nhan, DO tren a719d4e7 va phai GIU o v7. Vay: quet dong khong toi duoc nhanh nay -> chap nhan NEU L4 cung ma
+    Bx o che do sau la ok. JOBS viet tay van la gioi han cua quet dong (khong con la bat bien chinh)."""
+    env = dict({k: v for k, v in os.environ.items() if not k.startswith("BAI54V7_")}, BAI54V7_CHE_DO="sau")
+    r = subprocess.run([sys.executable, os.path.join(BACKEND, "tests", "test_bai54_v7_chap_nhan.py")], cwd=BACKEND,
+                       env=env, capture_output=True, timeout=1500)
+    return r.stdout.decode("utf-8", "replace").splitlines()
+
+
 if __name__ == "__main__":
+    l4 = chap_nhan_l4()
     with ThreadPoolExecutor(3) as ex:
         for ten, do, info in ex.map(mot, list(DOT.items())):
-            check("%s -> quet dong DO" % ten, bool(do), info)
+            ma = ten.split()[0]
+            giu = [x for x in l4 if x.startswith("ok   L4 cach lach cu %s " % ma) and "GIU bat bien" in x]
+            check("%s -> quet dong DO, hoac chap_nhan L4 %s GIU bat bien o tang mang" % (ten, ma), bool(do) or bool(giu),
+                  info if not giu else None)
+            if not do and giu:
+                print("      quet dong khong toi (%s); bat bien mang: %s" % (info[:80], giu[0][5:140]))
     print("\nTONG: %d ca, %d SAI" % (total, fails))
     print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
     sys.exit(1 if fails else 0)
