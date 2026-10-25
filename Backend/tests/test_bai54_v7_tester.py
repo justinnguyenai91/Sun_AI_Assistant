@@ -233,20 +233,25 @@ import subprocess  # noqa: E402
 import tempfile  # noqa: E402
 
 WTDIR = os.environ.get("BAI54V7T_CAY") or CAY
-os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://127.0.0.1:%d" % 9})
+# BAI 54 v7 (coder, theo quyet dinh S2 11:19 - tester xem): KHONG chot socket o runtime (rui ro chan oan Groq/LLM).
+# Chot runtime phu httpx + requests; moi thu vien mang KHAC bi cam trong app/ bang luat tinh theo THU VIEN + CHO GOI
+# (test_bai54_v7 X3L). E1 chuyen thanh: dua http.client (goi MES bang token dich vu) vao module MOI tren ban sao app/
+# -> test_bai54_v7 phai DO (X3L). Gioi han runtime ghi trong docstring auth_plan.
+d1 = tempfile.mkdtemp(prefix="sun_b54v7t_")
 try:
-    with auth_plan.nguoi_hoi({"mesToken": A_TOK}):
-        c = http.client.HTTPConnection("127.0.0.1", 9, timeout=1)
-        try:
-            c.request("GET", "/x", headers={"Authorization": "Bearer " + SVC})
-            e1 = "MO(toi tang socket)"
-        except auth_plan.LOI_KHAI_BAO as e:
-            e1 = "BLOCKED"
-        except OSError:
-            e1 = "MO(toi tang socket, ket noi bi tu choi)"
-except Exception as e:  # noqa: BLE001
-    e1 = type(e).__name__
-check("E1 http.client toi dich MES bang token dich vu trong luot bi chan (chot khong chi httpx/requests)", e1 == "BLOCKED", e1)
+    dst1 = os.path.join(d1, "Backend")
+    shutil.copytree(CAY, dst1, ignore=shutil.ignore_patterns("__pycache__"))
+    open(os.path.join(dst1, "app", "adapters", "b54_e1.py"), "w", encoding="utf-8").write(
+        "import http.client\nimport os\n\n\ndef lach():\n    c = http.client.HTTPConnection('mes-a.invalid', 80)\n"
+        "    c.request('GET', '/x', headers={'Authorization': 'Bearer ' + os.environ['EXTERNAL_API_TOKEN']})\n")
+    r1 = subprocess.run([sys.executable, os.path.join(dst1, "tests", "test_bai54_v7.py")], cwd=dst1, capture_output=True,
+                        timeout=900)
+    ra1 = r1.stdout.decode("utf-8", "replace").splitlines()
+    e1 = [x for x in ra1 if x.startswith("SAI ") and "X3L" in x]
+finally:
+    shutil.rmtree(d1, ignore_errors=True)
+check("E1 http.client toi MES bang token dich vu trong module moi cua app/ -> luat tinh X3L DO (thu vien bi cam)",
+      bool(e1) and "HONG" in "\n".join(ra1[-3:]), (ra1[-1:] if ra1 else ""))
 
 d = tempfile.mkdtemp(prefix="sun_b54v7t_")
 try:
