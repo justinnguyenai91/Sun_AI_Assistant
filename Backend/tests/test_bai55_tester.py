@@ -8,6 +8,9 @@
  D  tai file /files/mes: loi truyen tai -> 502 cau co dinh, khong token
 0 Groq, 0 MES that. Token la chuoi gia. Chay tu Backend: python tests/test_bai55_tester.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -212,7 +215,8 @@ KEY = os.environ["API_KEYS"]
 
 def hoi(cau, ctx=None, loc="vi"):
     ctx = dict(ctx or {}, locale=loc, factoryCode="TMS")
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + KEY})
+    # B111-t1: token do noi goi dat trong ctx; ctx rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + KEY})
     try:
         return r.status_code, r.json()
     except Exception:  # noqa: BLE001
@@ -267,7 +271,7 @@ for exc in (KeyError("k"), ValueError("v")):
     for cau in ("tồn kho TMS hiện tại", "nhập kho TMS hôm qua", "sản lượng TMS hôm qua theo line", "OEE TMS hôm qua"):
         don()
         TRA[""] = lambda req, e=exc: e
-        r = client.post("/analyze", json={"input": cau, "context": {"locale": "vi", "factoryCode": "TMS",
+        r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"locale": "vi", "factoryCode": "TMS",
                                                                     "mesToken": USER}},
                         headers={"Authorization": "Bearer " + KEY})
         kq[cau] = (r.status_code, (r.json() or {}).get("error") if r.status_code == 500 else r.text[:60])

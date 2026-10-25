@@ -20,6 +20,9 @@
 0 Groq (chat_async nem loi), MES gia = httpx.MockTransport (host .invalid), khong DB, khong Redis.
 Token trong test la chuoi GIA. Chay tu Backend: python tests/test_bai55.py.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import io
@@ -485,7 +488,8 @@ for cau, loc in (("total loss quantity by line TMS yesterday", "en"), ("tổng l
         don()
         TRA[""] = lambda req: httpx.Response(200, json={"data": [{"modelId": "M1", "totalActualQty": 7}]})
         ctx = dict(ctx, locale=loc, factoryCode="TMS")
-        r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+        # B111-t1: token do noi goi dat trong ctx; 'che do dich vu' {} = co y khong token
+        r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
         try:
             b = r.json()
         except Exception:  # noqa: BLE001

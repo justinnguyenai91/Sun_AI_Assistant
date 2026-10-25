@@ -15,6 +15,9 @@ Phan C: dot bien trong mkdtemp (ban sao Backend) -> bo kiem phai bat.
 0 Groq, 0 MES, 0 DB. Chay tu Backend: ../.venv/bin/python tests/test_b93_tester.py
 Che do noi bo: test_b93_tester.py --probe <thu_muc_Backend> [ten_ca,...]  (in 1 dong JSON).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -251,7 +254,7 @@ def probe(backend, chon):
         if tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": Q[dg][loc], "context": ctx, "session_id": "b93t-" + ten},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": Q[dg][loc], "context": ctx, "session_id": "b93t-" + ten},
                             headers={"Authorization": "Bearer " + API_KEY})
         finally:
             MODE[0] = ("ok", None)

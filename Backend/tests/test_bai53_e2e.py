@@ -11,6 +11,9 @@ Chung minh dung nhanh: dem luot ApiDataAdapter._execute_api co plan KHONG endpoi
 (dung dieu kien nhanh POST /report trong _execute_api) + luot HTTP POST */report.
 Token trong test la chuoi GIA. Chay tu Backend: python tests/test_bai53_e2e.py. Do tren e470fff (truoc BAI 53).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -136,7 +139,8 @@ def hoi(cau, ctx_them):
     NHANH.clear()
     ctx = {"locale": "en" if "yesterday" in cau else "vi", "factoryCode": "TMS"}
     ctx.update(ctx_them)
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    # B111-t1: token do noi goi dat trong ctx_them; ctx_them rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         b = r.json()
     except Exception:  # noqa: BLE001

@@ -661,5 +661,28 @@ try:
 finally:
     shutil.rmtree(t20, ignore_errors=True)
 
+# B111-t1: --chi <file>[,<file>] chon tap bo; ten khong khop bo nao -> loi, thoat != 0 (khong chay 0 bo im lang)
+import argparse as _ap  # noqa: E402
+
+_p = _ap.ArgumentParser()
+check("--chi khong dat -> None (chay het)", ra._chon_chi([], _p) is None)
+check("--chi chuan hoa ten: tests/x.py, x.py, x, dau phay, lap lai",
+      ra._chon_chi(["tests/test_run_all.py,test_b111_khong_token.py", "test_ghim_goi"], _p)
+      == {"test_run_all", "test_b111_khong_token", "test_ghim_goi"})
+for _sai in (["test_khong_co_bo_nay"], ["test_run_all,test_khong_co_bo_nay"], [","], [" "]):
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            ra._chon_chi(_sai, _p)
+            _thoat = None
+        except SystemExit as _e:
+            _thoat = _e.code
+    check("--chi %r -> thoat != 0 (%r)" % (_sai, _thoat), _thoat not in (None, 0))
+_r = subprocess.run([sys.executable, os.path.join(HERE, "run_all.py"), "--chi", "test_khong_co_bo_nay.py"],
+                    cwd=os.path.dirname(HERE), capture_output=True, text=True, timeout=60)
+check("run_all.py --chi ten sai (tien trinh that) -> ma thoat != 0 + bao ten (%d)" % _r.returncode,
+      _r.returncode != 0 and "test_khong_co_bo_nay" in _r.stderr)
+_u = [u for u in ra.UNIT if {"test_b111_khong_token"} & ra._ten_file_bo(u)]
+check("--chi test_b111_khong_token khop dung 1 bo", len(_u) == 1)
+
 print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)

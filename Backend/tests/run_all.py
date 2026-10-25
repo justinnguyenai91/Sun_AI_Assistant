@@ -2301,6 +2301,32 @@ def _positive_int(s: str) -> int:
     return v
 
 
+def _ten_file_bo(u) -> set:
+    """Ten file (khong duong, khong .py) cua cac file .py trong lenh cua bo u."""
+    return {os.path.basename(x)[:-3] for x in u[1] if isinstance(x, str) and x.endswith(".py")}
+
+
+def _chon_chi(ds, ap):
+    """--chi: tap ten file can chay (None = khong loc). Ten khong khop bo nao trong UNIT -> ap.error (thoat 2)."""
+    ten = set()
+    for muc in ds or []:
+        for x in str(muc).split(","):
+            x = os.path.basename(x.strip())
+            if x.endswith(".py"):
+                x = x[:-3]
+            if x:
+                ten.add(x)
+    if not ds:
+        return None
+    if not ten:
+        ap.error("--chi rong: can it nhat mot ten file")
+    co = set().union(*(_ten_file_bo(u) for u in UNIT))
+    thieu = sorted(ten - co)
+    if thieu:
+        ap.error("--chi: khong bo nao co file %s" % ", ".join(thieu))
+    return ten
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Chay toan bo kiem thu Sun")
     ap.add_argument("--eval", action="store_true", help="them eval A/C (phat lai du lieu MES da ghi)")
@@ -2324,7 +2350,11 @@ def main() -> int:
     ap.add_argument("--timeout", type=_positive_float, default=None, metavar="PHUT",
                     help="thoi han moi bo (phut), ghi de moi nhom; mac dinh Python thuan 5, docker/nang 25 (tinh tu "
                          "luc bo bat dau chay, khong tinh thoi gian xep hang cho --song-song)")
+    ap.add_argument("--chi", action="append", default=[], metavar="FILE[,FILE...]",
+                    help="B111-t1: chi chay cac bo co file khop (ten file, co/khong .py, co/khong tests/); lap lai "
+                         "hoac ngan bang dau phay. Ten khong khop bo nao -> loi, ma thoat 2 (khong chay 0 bo im lang)")
     a = ap.parse_args()
+    chi = _chon_chi(a.chi, ap)
     thuan = a.song_song_thuan
     if thuan is None:
         env_jobs = os.environ.get(ENV_SONG_SONG_THUAN, "").strip()
@@ -2335,6 +2365,8 @@ def main() -> int:
             ap.error("%s=%r: %s" % (ENV_SONG_SONG_THUAN, env_jobs, e))
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
+    if chi is not None:
+        unit = [u for u in UNIT if chi & _ten_file_bo(u)]
     timeouts = TIMEOUTS if a.timeout is None else {k: a.timeout * 60 for k in TIMEOUTS}
     # --tuan-tu = moi bo mot luc, dung thu tu cu (Python thuan truoc, roi docker/nang theo UNIT)
     workers = 1 if a.tuan_tu else (a.song_song if a.song_song > 0 else None)

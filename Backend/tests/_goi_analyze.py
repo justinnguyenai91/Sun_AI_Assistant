@@ -1,0 +1,49 @@
+"""B111-t1 — helper DUY NHAT de test goi POST /analyze.
+
+Luat B1 (B111): /analyze khong co token MES cua nguoi hoi -> KHONG goi MES, tra "Ban can dang nhap MES" (mes_login_required).
+Vi vay test hanh vi (tra kho, truy vet, OEE...) phai gui token nguoi hoi; test kiem "khong token" phai tat TUONG MINH.
+
+    from _goi_analyze import goi_analyze
+    r = goi_analyze(client, json={"input": "...", "context": {...}})                 # mac dinh: gop mesToken test
+    r = goi_analyze(client, json={"input": "...", "context": {}}, khong_token=True)  # ca kiem khong token
+    r = await goi_analyze(ac, json=...)                                               # AsyncClient: tra coroutine
+    r = goi_analyze(client, "/analyze?session_id=s", json=...)                        # duong co query
+
+Quy tac gop (them_token):
+  - body la dict: chep NONG body + context (khong sua dict cua test); context thieu -> {"mesToken": TOKEN_TEST};
+    context la dict va CHUA co khoa token nao (mes_token.USER_TOKEN_KEYS) -> them mesToken. Test da tu dat token
+    (ke ca "" / "   " / gia tri hong) -> GIU NGUYEN, khong de.
+  - body khong phai dict, hoac context khong phai dict (ca body/ngu canh hong co y) -> giu nguyen.
+  - khong_token=True -> giu nguyen body.
+
+TOKEN_TEST la hang GIA ro rang, KHONG doc env SUN_EVAL_MES_TOKEN: tang 1 phai 0 MES that; neu doc env, may co token that
+trong env se dua token that vao test (lo log / goi MES that). Eval/hoi quy that dung env rieng (run_chat_tests.py,
+hoi_quy_chat_that.py).
+Test canh: tests/test_canh_goi_analyze.py (file test goi /analyze khong qua helper -> DO).
+"""
+
+TOKEN_TEST = "token-mes-test-tang1-gia"
+
+_KHOA_TOKEN = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
+
+
+def them_token(body, khong_token=False, token=TOKEN_TEST):
+    """Body /analyze da gop token test theo quy tac o docstring. Khong sua body goc."""
+    if khong_token or not isinstance(body, dict):
+        return body
+    out = dict(body)
+    ctx = out.get("context")
+    if ctx is None:
+        out["context"] = {"mesToken": token}
+    elif isinstance(ctx, dict) and not any(k in ctx for k in _KHOA_TOKEN):
+        ctx = dict(ctx)
+        ctx["mesToken"] = token
+        out["context"] = ctx
+    return out
+
+
+def goi_analyze(client, path="/analyze", *, khong_token=False, json=None, **kw):
+    """client.post(path, json=<body da gop token>, **kw). Tra nguyen gia tri cua client.post (Response hoac coroutine)."""
+    if json is not None:
+        kw["json"] = them_token(json, khong_token)
+    return client.post(path, **kw)
