@@ -17,10 +17,18 @@ entities:
       - work order
   defect:
     canonical: defect
+    # BAI59: tu ko cho loi (chi synonyms, khong priority: de hai chu de
+    # ton kho + loi van ve kho nho priority cua inventory; cong du lieu
+    # da nhan manh 불량 qua mau rieng). Ban dich vi xem XONG.txt.
     synonyms:
       - lỗi
       - defect
       - ppm
+      - 불량
+      - 불량 현황
+      - 라인별 불량
+      - 불량 수량
+      - 불량률
   loss_time:
     canonical: loss_time
     synonyms:
@@ -58,6 +66,9 @@ entities:
       - hieu suat
       # B65-2 (H40 a): "efficiency" = hieu suat = OP -> bang OEE (co phut van hanh), khong phai bang san luong
       - efficiency
+      # BAI59: tu ko cho OEE (khong them 설비효율: cum do thuoc NGOAI).
+      - 설비종합효율
+      - 설비 종합 효율
     synonyms:
       - oee
       - overall equipment effectiveness
@@ -65,8 +76,21 @@ entities:
       - hieu suat thiet bi tong the
       - hiệu suất tổng thể
       - hieu suat tong the
+      - 설비종합효율
+      - 설비 종합 효율
   goods_receipt:
     canonical: goods_receipt
+    # BAI59: tu ko cho nhap kho (ban dich vi xem XONG.txt). priority_synonyms
+    # de cong du lieu nhan strong ca dang kinh ngu / than mat (co dong tu xin).
+    priority_synonyms:
+      - 입고
+      - 입고 현황
+      - 입고량
+      - 입고 내역
+      - 자재 입고
+      - 입하
+      - 입하 현황
+      - 입하량
     synonyms:
       - nhập kho
       - nhap kho
@@ -75,8 +99,29 @@ entities:
       - goods receipt
       - kế hoạch nhập
       - ke hoach nhap
+      - 입고
+      - 입고 현황
+      - 입고량
+      - 입고 내역
+      - 자재 입고
+      - 입하
+      - 입하 현황
+      - 입하량
   goods_issue:
     canonical: goods_issue
+    # BAI59: tu ko cho xuat kho / giao hang (ban dich vi xem XONG.txt).
+    priority_synonyms:
+      - 출고
+      - 출고 현황
+      - 출고량
+      - 출고 내역
+      - 출하
+      - 출하 현황
+      - 출하량
+      - 납품
+      - 납품 현황
+      - 배송
+      - 배송 현황
     synonyms:
       - xuất kho
       - xuat kho
@@ -88,6 +133,17 @@ entities:
       - shipping
       - kế hoạch xuất
       - ke hoach xuat
+      - 출고
+      - 출고 현황
+      - 출고량
+      - 출고 내역
+      - 출하
+      - 출하 현황
+      - 출하량
+      - 납품
+      - 납품 현황
+      - 배송
+      - 배송 현황
   inspection:
     canonical: inspection
     synonyms:
@@ -136,8 +192,15 @@ entities:
       - con du
       - đủ dùng
       - du dung
+      # BAI59: tu ko cho can doi vat tu.
+      - 수급
+      - 자재 수급
+      - 자재 수급 현황
     synonyms:
       - coverage
+      - 수급
+      - 자재 수급
+      - 자재 수급 현황
   inventory:
     canonical: inventory
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
@@ -162,6 +225,12 @@ entities:
       - nhap xuat kho
       - xuất nhập kho
       - xuat nhap kho
+      # BAI59: tu ko cho ton kho.
+      - 재고
+      - 재고 현황
+      - 재고 수량
+      - 재고량
+      - 창고 재고
     synonyms:
       - tồn kho
       - ton kho
@@ -184,6 +253,11 @@ entities:
       - nhap xuat kho
       - xuất nhập kho
       - xuat nhap kho
+      - 재고
+      - 재고 현황
+      - 재고 수량
+      - 재고량
+      - 창고 재고
   material_demand:
     canonical: material_demand
     synonyms:
@@ -636,6 +710,8 @@ metrics:
       - defect count
       - number of defects
       - quantity of defects
+      # BAI59: 불량 수량 = so luong loi (oracle rieng cua vi).
+      - 불량 수량
     unit: pcs
     entity: defect
     missing_as_zero: true
@@ -731,6 +807,8 @@ metrics:
       - "% lỗi"
       - "% loi"
       - defect percentage
+      # BAI59: 불량률 = ty le loi (oracle rieng cua vi, productionOrder).
+      - 불량률
     unit: percent
     entity: defect
     precision: 2

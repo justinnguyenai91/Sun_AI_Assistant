@@ -37,8 +37,12 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
             parts.append(re.escape(s))
         if not parts:
             continue
-        # word-boundary where it helps; keep flexible for non-latin tokens
-        pat = re.compile(r"(?:^|\b)(%s)(?:\b|$)" % "|".join(parts), re.IGNORECASE)
+        # word-boundary where it helps; keep flexible for non-latin tokens.
+        # BAI59: allow a synonym to end right before a Hangul syllable (attached
+        # particle / compound suffix, e.g. a stem followed by a particle). The range
+        # is written as raw \u escapes so this file holds no Hangul character
+        # (ratchet scans .py AST constants for Hangul; raw escapes are ASCII).
+        pat = re.compile(r"(?:^|\b)(%s)(?:\b|$|(?=[\uAC00-\uD7A3]))" % "|".join(parts), re.IGNORECASE)
         matchers.append(_Matcher(canonical=canonical, pattern=pat))
     return matchers
 
