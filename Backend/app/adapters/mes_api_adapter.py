@@ -5,7 +5,7 @@ import httpx
 from app.ai import khung_tra_loi as ktl
 
 from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
-from .errors import MesAuthError, MesChuaCoApi, la_loi_token
+from .errors import MES_MISSING_ACCESS_TOKEN, MesAuthError, MesChuaCoApi, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so
 import asyncio
@@ -420,8 +420,9 @@ class ApiDataAdapter:
         # If no token is available, fail fast so callers don't mistake it for "no data".
         # BAI 54 v5: so / xoa "Bearer " rong o auth_plan.bo_header_rong (ten header MES chi o auth_plan).
         if auth_plan.bo_header_rong(headers):
+            # CT3: ma lay tu errors.py (MOT cho khai; errors.MA_MES_CHI_JOB_DICH_VU ghi day la noi phat duy nhat)
             raise RuntimeError(
-                "mes_missing_access_token: job dich_vu khong co token dich vu (EXTERNAL_API_TOKEN / MES_API_TOKEN)"
+                f"{MES_MISSING_ACCESS_TOKEN}: job dich_vu khong co token dich vu (EXTERNAL_API_TOKEN / MES_API_TOKEN)"
             )
 
         # Feature code can be provided either via env (EXTERNAL_API_FEATURE_CODE)

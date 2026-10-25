@@ -20,6 +20,13 @@ MES_MISSING_ACCESS_TOKEN = "mes_missing_access_token"  # thieu token tich hop sa
 MES_CAN_DANG_NHAP = "mes_login_required"
 MA_MES_KHONG_PHAI_LOI_MOI_TRUONG = frozenset({MES_CHUA_CO_API, MES_UNAUTHORIZED, MES_MISSING_ACCESS_TOKEN,
                                               MES_CAN_DANG_NHAP})
+# CT3: noi PHAT ma, khai cung MOT cho voi hai tap tren. Sau B111 luot hoi khong bao gio chay quyen dich vu (khoa_dich_vu)
+# va khong token nguoi hoi -> MES_CAN_DANG_NHAP, nen MES_MISSING_ACCESS_TOKEN chi con phat o job dich_vu
+# (mes_api_adapter._execute_api, tien trinh rieng) - payload /analyze khong bao gio mang ma nay. Tap nay chi doi noi
+# phat, KHONG doi phan loai (ma van "khong phai loi moi truong"). Payload /analyze = moi ma hai tap tru tap nay
+# (test_b104_tester T1.0 doi chieu hai chieu voi app.py).
+MA_MES_CHI_JOB_DICH_VU = frozenset({MES_MISSING_ACCESS_TOKEN})
+MA_MES_PAYLOAD_ANALYZE = (MA_MES_KHONG_TRA_DU_LIEU | MA_MES_KHONG_PHAI_LOI_MOI_TRUONG) - MA_MES_CHI_JOB_DICH_VU
 
 
 class MesAuthError(Exception):
