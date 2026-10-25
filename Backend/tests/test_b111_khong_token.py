@@ -12,6 +12,9 @@ Token dich vu chi trong auth_plan.dich_vu(ly_do) voi ly_do thuoc LY_DO_DICH_VU.
 MES gia = httpx.MockTransport ghi MOI request kem header Authorization. 0 Groq (route_llm / chat_async gia), 0 MES that,
 DB tat, Redis tat (bang vua xem gia lap bang cache.get). In DAT=/SAI=; ma thoat 1 khi co SAI.
 Chay: ../.venv/bin/python tests/test_b111_khong_token.py (tu thu muc Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import asyncio
 import io
@@ -195,7 +198,8 @@ def hoi(cau, ctx_them=None, loc="vi", khoa=API_KEY, sid=None, x_mes=None):
         h["Authorization"] = "Bearer " + khoa
     if x_mes is not None:
         h["X-Mes-Token"] = x_mes
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers=h)
+    # B111-t1: token do noi goi dat trong ctx_them / x_mes; ctx_them rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers=h)
     try:
         b = r.json()
     except Exception:  # noqa: BLE001
@@ -254,7 +258,8 @@ code, b, cap_a, _ = hoi(CAU_SO["vi"], {"mesToken": "TOK-A-b111"})
 CAP.clear()
 # KHONG xoa cache gateway: luot khong token ngay sau A
 _s = {"locale": "vi", "factoryCode": "TMS", "userId": "b111@x.invalid"}
-r = client.post("/analyze", json={"input": CAU_SO["vi"], "context": _s}, headers={"Authorization": "Bearer " + API_KEY})
+# B111-t1: token do noi goi dat trong _s; _s = co y khong token
+r = goi_analyze(client, "/analyze", khong_token=True, json={"input": CAU_SO["vi"], "context": _s}, headers={"Authorization": "Bearer " + API_KEY})
 b = r.json()
 check("4a khong token ngay sau token A (giu cache gateway): 0 luot MES, can dang nhap, khong dong du lieu",
       not CAP and b.get("error") == errors.MES_CAN_DANG_NHAP and not ((b.get("planner_result") or {}).get("data")),

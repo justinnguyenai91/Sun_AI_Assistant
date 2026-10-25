@@ -14,6 +14,9 @@ E. Dot bien: bo kiem lai -> do; co tat ma van chan -> do.
 
 Chay: python tests/test_b65_2b_l2.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -516,7 +519,7 @@ def _hoi(client, text, sid, tra=None):
     FC.store.clear()
     RECORDS.clear()
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

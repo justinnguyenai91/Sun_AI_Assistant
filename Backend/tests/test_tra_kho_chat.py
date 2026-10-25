@@ -21,6 +21,9 @@
     /analyze (dau / giua / cuoi / emoji giu nguyen) co bat va tat, POST /analyze ky mo -> duong cu.
 Chay:  python tests/test_tra_kho_chat.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import copy
@@ -657,7 +660,7 @@ def ask(text=Q, factory="TMS", tok=USER_TOK, flag="1", mes_status=200, sinh_kq=N
         ctx["factoryCode"] = factory
     if tok is not None:
         ctx["mesToken"] = tok
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", khong_token=tok is None, json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:
@@ -772,7 +775,7 @@ def ask_raw(text, factory="TMS", tok=USER_TOK, flag="1", sid="b10s2b2a"):
     SU_KIEN.clear()
     ctx = {"locale": "vi", "session_id": sid, "factoryCode": factory, "mesToken": tok}
     raw = json.dumps({"input": text, "context": ctx}, ensure_ascii=True).encode("ascii")
-    r = client.post("/analyze", content=raw, headers={"Authorization": "Bearer " + API_KEY,
+    r = goi_analyze(client, "/analyze", content=raw, headers={"Authorization": "Bearer " + API_KEY,
                                                       "Content-Type": "application/json"})
     try:
         body = r.json()

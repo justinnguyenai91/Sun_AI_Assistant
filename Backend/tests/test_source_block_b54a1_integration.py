@@ -20,6 +20,9 @@ Ca them (tester doc lap, khong co trong ke hoach B54a1):
 
 Chay: python tests/test_source_block_b54a1_integration.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import logging
@@ -225,7 +228,7 @@ def ask(factory, tok_key, sid):
     ctx = {"factoryCode": factory, "locale": "vi", "session_id": sid}
     if tok_key:
         ctx[tok_key] = USER_TOK
-    r = client.post("/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx},
+    r = goi_analyze(client, "/analyze", khong_token=not tok_key, json={"input": "tồn kho tháng 8/2026", "context": ctx},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()

@@ -11,6 +11,9 @@ bien sql_* cua thu vien); "co the da dung" + cau NCC theo vat tu; bi_cat / khong
 nguyen van); FAC01 khong thay nhan DJVN1; cong kho hong -> duong cu + ghi chu, 0 SQL kho; 0 luot LLM.
 Chay:  python tests/test_truy_vet_chat.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -471,7 +474,7 @@ def ask(text, factory="TMS", tok=USER_TOK, saved=None, locale="vi"):
         ctx["factoryCode"] = factory
     if tok is not None:
         ctx["mesToken"] = tok
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", khong_token=tok is None, json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:
@@ -601,7 +604,7 @@ def chat_part():
     MES.reset()
     MES.status = 403
     Kho.calls = []
-    r = client.post("/analyze", json={"input": "truy vết nhãn SP1", "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": "truy vết nhãn SP1", "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                                "session_id": "b10b2c"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -619,7 +622,7 @@ def chat_part():
     MES.reset()
     Kho.calls, Kho.kho = [], kho_mau()
     Kho.exc = dw_reader.DwUnavailable("qua gio")
-    r = client.post("/analyze", json={"input": "truy vết nhãn SP1", "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": "truy vết nhãn SP1", "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                                "session_id": "b10b2c"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()

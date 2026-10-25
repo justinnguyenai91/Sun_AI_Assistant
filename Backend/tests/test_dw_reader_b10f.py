@@ -18,6 +18,9 @@ Chi thay: groq_keys (LLM chon cong cu tra ton_kho), intent_parser.parse, generat
   (e) dot bien: tra _semantic_phase ve ban cu (chi mes_token/token) -> (a) phai hong
 Chay:  python tests/test_dw_reader_b10f.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import inspect
 import io
@@ -239,7 +242,7 @@ def ask(factory, tok_key=None, tok=USER_TOK, sid="b10f"):
     ctx = {"factoryCode": factory, "locale": "vi", "session_id": sid}
     if tok_key:
         ctx[tok_key] = tok
-    r = client.post("/analyze", json={"input": "tồn kho tháng 8/2026", "context": ctx},
+    r = goi_analyze(client, "/analyze", khong_token=not tok_key, json={"input": "tồn kho tháng 8/2026", "context": ctx},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
