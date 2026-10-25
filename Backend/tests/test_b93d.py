@@ -220,6 +220,8 @@ if not DOT_BIEN_CON and kq:
                             shell=True, capture_output=True, text=True)
         check("C git archive %s" % GOC, ar.returncode == 0 and os.path.isdir(os.path.join(cay_goc, "app")), ar.stderr)
         shutil.copy(PROBE, os.path.join(cay_goc, "tests"))
+        # B111-t1: probe import helper _goi_analyze (ban goc chua co) -> chep kem helper
+        shutil.copy(os.path.join(BACKEND, "tests", "_goi_analyze.py"), os.path.join(cay_goc, "tests"))
         g = probe(cay_goc)
         check("C probe chay duoc tren %s" % GOC, g is not None)
         if g:

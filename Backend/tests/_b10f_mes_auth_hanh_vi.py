@@ -4,6 +4,9 @@ in JSON ket qua tung ca. Dung chung cho test_b10f_pha2 / test_b10f_pha3 (goi ban
 gia cua hai file do). Thay cho cach cu cat ma nguon app.py theo moc chuoi "except MesAuthError as e:".
 Khong Groq / MES / DB that. Chay: python tests/_b10f_mes_auth_hanh_vi.py (tu Backend) -> 1 dong JSON.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import io
 import json
@@ -141,7 +144,7 @@ def main():
         if co_tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": cau[loc] + " " + "b" * (i + 1), "context": ctx},
+            r = goi_analyze(client, "/analyze", khong_token=not co_tok, json={"input": cau[loc] + " " + "b" * (i + 1), "context": ctx},
                             headers={"Authorization": "Bearer " + key})
         finally:
             STATUS[0] = 200

@@ -9,6 +9,9 @@ Doi so 1 = thu muc Backend can chay (cay hien tai, ban e032142 giai nen, hay ban
 In 1 dong "KQ=<json>": ket qua /analyze tung ca (payload, tin luu, meter, lich su), ket qua goi thang tung adapter
 (thong diep loi), va toan bo log (muc DEBUG).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -212,7 +215,7 @@ def main():
         if co_tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": CAU[loai][loc] + " " + "b" * (i % 7 + 1), "context": ctx,
+            r = goi_analyze(client, "/analyze", khong_token=not co_tok, json={"input": CAU[loai][loc] + " " + "b" * (i % 7 + 1), "context": ctx,
                                               "session_id": "b93d-" + ten},
                             headers={"Authorization": "Bearer " + key})
         finally:

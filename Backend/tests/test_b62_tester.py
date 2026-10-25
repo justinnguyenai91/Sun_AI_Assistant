@@ -68,6 +68,8 @@ def _chay_dot_bien(nhan, danh_sach):
                             ignore=shutil.ignore_patterns("__pycache__"))
         os.makedirs(os.path.join(tmp, "Backend", "tests"))
         shutil.copy(os.path.join(HERE, "test_b62_token_gia.py"), os.path.join(tmp, "Backend", "tests"))
+        # B111-t1: test_b62_token_gia import helper _goi_analyze -> ban sao dot bien can co helper
+        shutil.copy(os.path.join(HERE, "_goi_analyze.py"), os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in danh_sach:
             p = os.path.join(tmp, "Backend", rel)
             with open(p, encoding="utf-8") as f:

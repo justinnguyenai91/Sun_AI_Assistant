@@ -6,6 +6,9 @@ Dung cho test_b93_mes_loi_http.py: goi bang subprocess, doi so 1 = thu muc Backe
 02cfdfa giai nen tam de so chuoi nhanh cu). Doi so 2 (tuy chon) = danh sach ten ca, cach nhau dau phay.
 Khong Groq / MES / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import io
 import json
@@ -166,7 +169,7 @@ def main(chon):
         if tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": CAU[loai][loc], "context": ctx, "session_id": "b93-" + ten},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": CAU[loai][loc], "context": ctx, "session_id": "b93-" + ten},
                             headers={"Authorization": "Bearer " + key})
         finally:
             MODE[0] = ("ok", None)

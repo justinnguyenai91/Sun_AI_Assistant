@@ -5,6 +5,9 @@ loi MES (mes_http_error, mes_unreachable, mes_du_lieu_hong, mes_unauthorized), k
 In 1 dong JSON. Doi so 1 = thu muc Backend can chay (cay hien tai hay ban 552ba3f3 giai nen tam, de chung minh DO).
 0 Groq, 0 MES, 0 DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import io
 import json
@@ -177,7 +180,7 @@ def main(chon):
         if tok:
             ctx["mesToken"] = TOK
         try:
-            r = client.post("/analyze", json={"input": CAU[loai].get(loc) or CAU[loai]["en"], "context": ctx, "session_id": "bai56-" + ten},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": CAU[loai].get(loc) or CAU[loai]["en"], "context": ctx, "session_id": "bai56-" + ten},
                             headers={"Authorization": "Bearer " + key})
         finally:
             MODE[0] = "ok"
