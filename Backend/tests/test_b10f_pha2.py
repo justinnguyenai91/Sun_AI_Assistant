@@ -138,7 +138,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -260,10 +260,12 @@ def _hv(ten, k="error"):
 
 
 check("3 /analyze bat MesAuthError tu MES 401/403/601 (%d ca)" % len(_HV), len(_HV) >= 10)
-check("3 nhanh phan biet token nguoi hoi / token dich vu (403: %s / %s; 601 token: %s / %s)"
+# B111 (luat B1): ca "_svc" (khong gui token nguoi hoi) truoc day chay che do dich vu -> MES loi = mes_unauthorized;
+# nay khong token = can dang nhap MES TRUOC moi luot MES (0 luot MES) -> mes_login_required.
+check("3 nhanh phan biet co / khong token nguoi hoi (403: %s / %s; 601 token: %s / %s)"
       % (_hv("q403_user_vi"), _hv("q403_svc_vi"), _hv("tok601_user_vi"), _hv("tok601_svc_vi")),
-      _hv("q403_user_vi") == "no_permission" and _hv("q403_svc_vi") == "mes_unauthorized"
-      and _hv("tok601_user_vi") == "no_permission" and _hv("tok601_svc_vi") == "mes_unauthorized")
+      _hv("q403_user_vi") == "no_permission" and _hv("q403_svc_vi") == "mes_login_required"
+      and _hv("tok601_user_vi") == "no_permission" and _hv("tok601_svc_vi") == "mes_login_required")
 # 3b. 601 unauthorized_missing_feature_code la LOI CAU HINH cua Sun (docs/api-mes-da-cung-cap.md dong 15), khong
 #     phai quyen nguoi dung: khi co mesToken, app khong duoc tra no_permission "Tai khoan cua ban khong co quyen".
 check("3b nhanh MesAuthError xu ly rieng detail missing_feature_code (khong do loi cho quyen nguoi dung)",
@@ -311,7 +313,7 @@ check("4g cham tran 5/100 khong dut -> 'quá nhiều trang', đọc 5 / 100 (%r)
 check("3b nhanh FeatureCode tra mes_unauthorized truoc khi xet token nguoi hoi (co token: %s, %s)"
       % (_hv("cfg_user_vi"), _hv("cfg_user_vi", "error_code")),
       _hv("cfg_user_vi") == "mes_unauthorized" and _hv("cfg_user_vi", "error_code") == ["mes_unauthorized"]
-      and _hv("cfg_svc_vi") == "mes_unauthorized")
+      and _hv("cfg_svc_vi") == "mes_login_required")  # B111: khong token -> can dang nhap, khong toi MES
 check("3b thong bao vi/en noi ro loi cau hinh FeatureCode",
       "cấu hình FeatureCode" in (_hv("cfg_user_vi", "chat_text") or "")
       and "FeatureCode configuration" in (_hv("cfg_user_en", "chat_text") or ""))

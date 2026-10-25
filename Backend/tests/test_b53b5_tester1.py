@@ -240,7 +240,7 @@ def ask(client, text, plan, sid):
     for k in [k for k in GFC.store if k.startswith("toolsel:")]:
         GFC.store.pop(k, None)
     LLM_GOI.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                    "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

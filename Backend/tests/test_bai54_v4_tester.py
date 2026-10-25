@@ -91,6 +91,7 @@ from app.adapters.mes_api_adapter import ApiDataAdapter  # noqa: E402
 CK = auth_plan.ChuaKhaiNguoiHoi
 TRON = auth_plan.TronNguoiHoi
 HONG = mes_token.TokenHong
+DN = auth_plan.CanDangNhapMes  # B111: luot hoi khong token -> can dang nhap MES, 0 luot MES
 BA, BB, BS, BD = "Bearer " + A, "Bearer " + B, "Bearer " + SVC, "Bearer " + DECOY
 
 
@@ -115,7 +116,7 @@ def chay(coro_fn, khai):
         if khai[0] == "chua":
             return await coro_fn()
         if khai[0] == "dich_vu":
-            with auth_plan.dich_vu("test_bai54_v4_tester"):
+            with auth_plan.dich_vu("kiem_thu: test_bai54_v4_tester"):
                 return await coro_fn()
         with auth_plan.nguoi_hoi(khai[1]):
             return await coro_fn()
@@ -243,19 +244,20 @@ for fc in ("TMS", "DJVN"):
             code, _ = hoi(cau, loc, fc, {"mesToken": B})
             check(n + ": B ngay sau A (giu cache) -> chi B, khong A, co luot MES",
                   code == 200 and CAP and BA not in auths() and all(a == BB for a in auths()), (code, set(auths())))
-            # khong token ngay sau B -> dich vu
+            # B111: khong token ngay sau B -> can dang nhap MES, 0 luot MES (truoc B111: chi token dich vu). Ly do: luat
+            # B1 - luot HTTP khong token cua nguoi hoi thi khong goi MES, khong dung token dich vu, khong an cache cua B.
             CAP.clear()
-            code, _ = hoi(cau, loc, fc, {})
-            check(n + ": khong token sau B -> chi token dich vu (khong B)",
-                  code == 200 and CAP and all(a == BS for a in auths()), (code, set(auths())))
+            code, b = hoi(cau, loc, fc, {})
+            check(n + ": khong token sau B -> mes_login_required, 0 luot MES (khong B, khong dich vu)",
+                  code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), set(auths())))
             CAP.clear()
-            code, _ = hoi(cau, loc, fc, {"mesToken": ""})
-            check(n + ": mesToken rong -> khong luot nao mang token nguoi dung (cache dich vu cua luot truoc la hop le)", code == 200 and all(a == BS for a in auths()),
-                  (code, set(auths())))
-            # dich vu roi A -> A
+            code, b = hoi(cau, loc, fc, {"mesToken": ""})
+            check(n + ": mesToken rong -> mes_login_required, 0 luot MES (B111: rong = khong token, khong dich vu)",
+                  code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), set(auths())))
+            # khong token roi A -> A
             CAP.clear()
             code, _ = hoi(cau, loc, fc, {"mesToken": A})
-            check(n + ": A sau luot dich vu -> khong luot nao mang token dich vu (cache A hop le)", code == 200 and all(a == BA for a in auths()),
+            check(n + ": A sau luot khong token -> khong luot nao mang token dich vu (cache A hop le)", code == 200 and all(a == BA for a in auths()),
                   (code, set(auths())))
             # hong
             for hong in ("x​y", "a b", "tok\nen"):
@@ -320,10 +322,10 @@ for cau, loc in DW_CAU:
     check(n + ": B ngay sau A -> luot kiem token cua B (khong an cache hop le cua A), moi luot B",
           code == 200 and kt and all(c["auth"] == BB for c in CAP), (code, set(auths()), len(kt)))
     CAP.clear()
-    code, _ = hoi(cau, loc, "TMS", {})
-    check(n + ": khong token -> khong doc kho (0 luot kiem token), moi luot dich vu",
-          code == 200 and not [c for c in CAP if c["path"].endswith("/stock-closing-report/search")]
-          and all(a == BS for a in auths()), (code, set(auths())))
+    code, b = hoi(cau, loc, "TMS", {})
+    # B111: khong token -> khong doc kho, 0 luot MES, mes_login_required (truoc B111: moi luot dich vu)
+    check(n + ": khong token -> khong doc kho, 0 luot MES, mes_login_required (B111)",
+          code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), set(auths())))
     CAP.clear()
     code, b = hoi(cau, loc, "TMS", {"mesToken": "x​y"})
     check(n + ": token hong -> no_permission, 0 luot", b.get("error") == "no_permission" and not CAP,
@@ -353,8 +355,8 @@ for ten, plans in PLANS.items():
                   (repr(e), set(auths())))
             reset()
             _, e = chay(lambda: CHAY_PLAN[ten](pl()), ("yeu_cau", {}))
-            check(tag + " | khai khong token -> luot dich vu, khong decoy",
-                  e is None and CAP and all(a == BS for a in auths()), (repr(e), set(auths())))
+            check(tag + " | khai khong token -> CanDangNhapMes, 0 luot, khong decoy (B111)",
+                  isinstance(e, DN) and not CAP, (repr(e), set(auths())))
             reset()
             _, e = chay(lambda: CHAY_PLAN[ten](pl()), ("yeu_cau", {"mesToken": "a b"}))
             check(tag + " | khai hong -> TokenHong, 0 luot (plan khong cuu)", isinstance(e, HONG) and not CAP,
@@ -399,7 +401,7 @@ check("S _attach_real_oee khai hong -> TokenHong noi len (de BAI54v4: 'ChuaKhai/
 s = supply_service.get_supply_service()
 reset()
 chay(lambda: s._token_ok("TMS", A, "2026-10"), ("yeu_cau", {"mesToken": A}))
-for khai, ky in ((("chua",), CK), (("yeu_cau", {"mesToken": B}), TRON), (("dich_vu",), TRON), (("yeu_cau", {}), TRON)):
+for khai, ky in ((("chua",), CK), (("yeu_cau", {"mesToken": B}), TRON), (("dich_vu",), TRON), (("yeu_cau", {}), DN)):
     CAP.clear()
     _, e = chay(lambda: s._token_ok("TMS", A, "2026-10"), khai)
     check("S _token_ok(A) khi cache co A, khai %s -> %s, 0 luot" % (khai[0] + str(khai[1:])[:24], ky.__name__),
@@ -407,15 +409,15 @@ for khai, ky in ((("chua",), CK), (("yeu_cau", {"mesToken": B}), TRON), (("dich_
 for tok in ("", "  "):
     CAP.clear()
     _, e = chay(lambda tok=tok: s._token_ok("TMS", tok, "2026-10"), ("yeu_cau", {}))
-    check("S _token_ok(%r) khai khong token (dich vu) -> khong AttributeError/khong nuot" % (tok,),
+    check("S _token_ok(%r) khai khong token -> khong AttributeError/khong nuot" % (tok,),
           not isinstance(e, (AttributeError, TypeError)), repr(e))
 
 # authorization: tham so token thang? (3 ca moi trang thai)
 for khai, tham, ky_vong in (
         (("yeu_cau", {"mesToken": A}), B, TRON), (("yeu_cau", {"mesToken": A}), "Bearer " + B, TRON),
-        (("yeu_cau", {"mesToken": A}), DECOY, TRON), (("yeu_cau", {}), A, TRON), (("dich_vu",), A, TRON),
+        (("yeu_cau", {"mesToken": A}), DECOY, TRON), (("yeu_cau", {}), A, DN), (("dich_vu",), A, TRON),
         (("yeu_cau", {"mesToken": A}), "Bearer " + A, BA), (("yeu_cau", {"mesToken": A}), None, BA),
-        (("yeu_cau", {}), None, BS), (("dich_vu",), "", BS)):
+        (("yeu_cau", {}), None, DN), (("dich_vu",), "", BS), (("dich_vu",), None, BS)):  # B111: khong token -> DN
     r, e = chay(lambda tham=tham: asyncio.sleep(0, auth_plan.authorization(SVC, tham)), khai)
     if isinstance(ky_vong, str):
         check("Q authorization khai %s tham so %r -> %s" % (khai[0], str(tham)[:8], ky_vong[-6:]), r == ky_vong, (r, repr(e)))
@@ -424,8 +426,9 @@ for khai, tham, ky_vong in (
               isinstance(e, ky_vong), (r, repr(e)))
 # token dich vu hong = khong co token dich vu (khong TokenHong, khong lo)
 for svc_hong in ("x​y", "a b", "\x00"):
-    r, e = chay(lambda svc_hong=svc_hong: asyncio.sleep(0, auth_plan.authorization(svc_hong, None)), ("yeu_cau", {}))
-    check("Q token dich vu hong %r + khai khong token -> 'Bearer ' (khong TokenHong, khong lo)" % svc_hong,
+    # B111: token dich vu chi trong dich_vu(...) (luot hoi khong token -> CanDangNhapMes, khong toi token dich vu)
+    r, e = chay(lambda svc_hong=svc_hong: asyncio.sleep(0, auth_plan.authorization(svc_hong, None)), ("dich_vu",))
+    check("Q token dich vu hong %r + dich_vu -> 'Bearer ' (khong TokenHong, khong lo)" % svc_hong,
           r == "Bearer " and e is None, (r, repr(e)))
     r, e = chay(lambda svc_hong=svc_hong: asyncio.sleep(0, auth_plan.authorization(svc_hong, None)), ("yeu_cau", {"mesToken": A}))
     check("Q token dich vu hong %r + khai A -> A" % svc_hong, r == BA and e is None, (r, repr(e)))
@@ -497,7 +500,7 @@ DOT = [
     ("SUPPLY _headers tu dung header", [("app/adapters/supply_service.py", '"Authorization": auth_plan.authorization(self._token, token),',
                                          '"Authorization": mes_token.bearer(token, self._token),')]),
     ("authorization: tham so token thang khai bao",
-     [(AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise TronNguoiHoi(\"token tham so khac nguoi hoi da khai\")\n",
+     [(AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise _ghi(_NGUOI_HOI.get(), TronNguoiHoi(\"token tham so khac nguoi hoi da khai\"))\n",
        "    if not mes_token.rong(token):\n        tok = mes_token.clean(token)\n")]),
     ("authorization: khai hong roi ve dich vu",
      [(AP, "    tok = token_nguoi_hoi()\n    if not mes_token.rong(token)",
@@ -517,7 +520,7 @@ DOT = [
        '    out["auth"] = {"mes_token": "%s"}\n    return out\n\n\n# ------------------------------------------- B53e3' % DECOY),
       ("app/adapters/mes_api_adapter.py", 'headers["Authorization"] = auth_plan.authorization(self.bearer)',
        'headers["Authorization"] = auth_plan.authorization(self.bearer, ((execution_plan.get("auth") or {}).get("mes_token")))'),
-      (AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise TronNguoiHoi(\"token tham so khac nguoi hoi da khai\")\n",
+      (AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise _ghi(_NGUOI_HOI.get(), TronNguoiHoi(\"token tham so khac nguoi hoi da khai\"))\n",
        "    if not mes_token.rong(token):\n        tok = mes_token.clean(token)\n")]),
 ]
 if not CON:

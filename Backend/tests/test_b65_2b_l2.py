@@ -516,7 +516,7 @@ def _hoi(client, text, sid, tra=None):
     FC.store.clear()
     RECORDS.clear()
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

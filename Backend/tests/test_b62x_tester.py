@@ -54,7 +54,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -79,7 +79,7 @@ def _ctx_tu_auth(a):
     return ctx
 
 
-def _khai(a):
+def _khai(a, dv=True):
     """BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT (plan["auth"] khong con thang) -> goi thang adapter voi
     auth a = KHAI nguoi hoi tu context tuong ung. Cay cu (a7b9c56) chua co auth_plan -> khong khai, plan["auth"]
     (van gan trong ke hoach) la nguon nhu cu."""
@@ -88,7 +88,24 @@ def _khai(a):
     except ImportError:
         return contextlib.nullcontext()
     f = getattr(_ap, "nguoi_hoi", None)
-    return f(_ctx_tu_auth(a)) if f else contextlib.nullcontext()
+    if not f:
+        return contextlib.nullcontext()
+    ctx = _ctx_tu_auth(a)
+    # B111 (doi ky vong, chu SP 25/10): luot hoi khong token = CanDangNhapMes (het che do dich vu tren yeu cau; da
+    # kiem o test_b111_khong_token). "DV" cua bo nay (auth rong -> token dich vu) chi con la job noi bo khai
+    # dich_vu(ly_do) -> auth khong co token dung duoc (va khong hong) = khai dich_vu, giu y do cu (cach ly cache /
+    # token giua A, B va DV). Cay truoc B111 (dich_vu khong co ma ly do) van chay nhu cu.
+    # dv=False: luot chay DONG THOI voi luot nguoi hoi khac (S2) -> dich_vu bi cam trong tien trinh dang phuc vu
+    # (BAI 54 v7) -> DV o day la mot YEU CAU khong token = CanDangNhapMes, 0 luot MES (kiem o danh_gia S2).
+    if dv and hasattr(_ap, "CanDangNhapMes"):
+        from app.adapters import mes_token as _mt
+        try:
+            khong_tok = _mt.pick_user_token(ctx) is None
+        except _mt.TokenHong:
+            khong_tok = False
+        if khong_tok:
+            return _dich_vu("b62x DV: job noi bo")
+    return f(ctx)
 
 
 def _env():
@@ -232,7 +249,7 @@ def probe(root):
         AI.set(ai)
         s = svcs()[ad][0]
         try:
-            with _khai({"mes_token": a} if a else {}):  # BAI 54 v4: moi request khai nguoi hoi cua minh
+            with _khai({"mes_token": a} if a else {}, dv=False):  # BAI 54 v4: moi request khai nguoi hoi cua minh
                 r = await s.execute(PLAN[ad]({"mes_token": a} if a else {}, f))
             return json.dumps(r, default=str, ensure_ascii=True)
         except BaseException as e:  # noqa: BLE001
@@ -263,8 +280,11 @@ def probe(root):
             oee_service._REQ_TOKEN.set(tok)
             r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
         else:  # BAI 54 v4: khai bao nguoi hoi
-            with _khai({"mes_token": tok} if tok else {}):
-                r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
+            try:
+                with _khai({"mes_token": tok} if tok else {}, dv=False):
+                    r = await oee_service.get_oee_service()._fetch_all("TMS", "/p/cung", {"x": 1})
+            except BaseException as e:  # noqa: BLE001 — B111: DV khong token -> CanDangNhapMes, ghi lai de danh gia
+                return "EXC:" + type(e).__name__
         return json.dumps(r, default=str)
     clear()
     del reqs[:]
@@ -418,23 +438,32 @@ def danh_gia(moi, cu, nhan=""):
     # S2
     for i, vong in enumerate(moi["S2"]):
         for ai, auth in vong["reqs"]:
-            mong = {"A": "Bearer " + TA, "B": "Bearer " + TB, "DV": "Bearer " + TDV}.get(ai)
+            # B111: DV (yeu cau khong token, dong thoi) -> 0 luot MES -> request nao cua DV cung sai (mong None)
+            mong = {"A": "Bearer " + TA, "B": "Bearer " + TB}.get(ai)
             check(p + "S2 vong %d request cua %s mang dung token" % (i, ai), auth == mong, "got=%s" % (
                 {"Bearer " + TA: "A", "Bearer " + TB: "B", "Bearer " + TDV: "DV"}.get(auth, "?")))
         for ad, ai, r in vong["res"]:
             la = {"A": ("TAGBBB", "TAGDV"), "B": ("TAGAAA", "TAGDV"), "DV": ("TAGAAA", "TAGBBB")}[ai]
             check(p + "S2 vong %d %s cua %s khong lan du lieu" % (i, ad, ai), not any(t in r for t in la), r[:80])
-            check(p + "S2 vong %d %s cua %s chay xong" % (i, ad, ai), not r.startswith("EXC:"), r)
+            if ai == "DV":  # B111 (doi ky vong): truoc la "chay xong bang token dich vu"
+                check(p + "S2 vong %d %s cua DV (khong token) -> CanDangNhapMes" % (i, ad),
+                      r == "EXC:CanDangNhapMes", r)
+            else:
+                check(p + "S2 vong %d %s cua %s chay xong" % (i, ad, ai), not r.startswith("EXC:"), r)
     sc = moi["S2_cache"]
     for ai, auth in sc["reqs"]:
         check(p + "S2 cache oee request %s dung token" % ai,
-              auth == {"A": "Bearer " + TA, "B": "Bearer " + TB, "DV": "Bearer " + TDV}[ai])
-    for (ai, tag_ok), r in zip((("A", "TAGAAA"), ("B", "TAGBBB"), ("DV", "TAGDV"), ("A", "TAGAAA"), ("B", "TAGBBB")),
+              auth == {"A": "Bearer " + TA, "B": "Bearer " + TB}.get(ai))
+    # B111 (doi ky vong): DV dong thoi = yeu cau khong token -> CanDangNhapMes, 0 luot MES, khong an cache A/B
+    for (ai, tag_ok), r in zip((("A", "TAGAAA"), ("B", "TAGBBB"), ("DV", None), ("A", "TAGAAA"), ("B", "TAGBBB")),
                                sc["res"]):
+        if ai == "DV":
+            check(p + "S2 cache oee DV (khong token) -> CanDangNhapMes, khong du lieu ai", r == "EXC:CanDangNhapMes", r[:80])
+            continue
         check(p + "S2 cache oee %s nhan du lieu cua minh" % ai, tag_ok in r and
               not any(t in r for t in {"TAGAAA", "TAGBBB", "TAGDV"} - {tag_ok}), r[:80])
-    check(p + "S2 cache oee: A, B, DV moi nguoi it nhat 1 luot MES",
-          {"A", "B", "DV"} <= {a for a, _ in sc["reqs"]}, str(sc["reqs"]))
+    check(p + "S2 cache oee: A, B moi nguoi it nhat 1 luot MES, DV 0 luot",
+          {"A", "B"} <= {a for a, _ in sc["reqs"]} and "DV" not in {a for a, _ in sc["reqs"]}, str(sc["reqs"]))
     # S3: token hong -> khong request bang token dich vu / nguoi khac
     for k, v in moi["S3"].items():
         auths = {x[2] for x in v["reqs"]}
@@ -523,8 +552,9 @@ DOT_BIEN = [
     # BAI 54 v4: _REQ_TOKEN / _KHOA / bearer rieng tung dich vu da bo -> neo doi sang MOT cho chung (khai bao +
     # auth_plan.authorization); y nghia moi dot bien giu nguyen.
     ("bo tu choi token hong (token_nguoi_hoi)", "app/adapters/auth_plan.py",
-     "    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    return k.token",
-     "    return k.token"),
+     # B111: sau nhanh hong co them nhanh CanDangNhapMes -> chuoi goc doi theo (y dot bien giu nguyen)
+     "    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    if k.token is None",
+     "    if k.token is None"),
     ("dao thu tu mes_token/token", "app/adapters/mes_token.py",
      'USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken"',
      'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),

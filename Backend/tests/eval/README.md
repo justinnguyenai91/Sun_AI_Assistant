@@ -36,6 +36,13 @@ python record_and_eval.py --cases cases_b.yaml     # lop B luon chay o che do gh
 # Sun them POST doc moi thi them vao hang so do. paramiko: requirements-dev.txt.
 ```
 
+**Token MES cua eval (B111):** `/analyze` khong con che do dich vu - luot khong `mesToken` tra "can dang nhap MES"
+(`mes_login_required`), 0 luot MES. `run_eval.py` (va `tests/hoi_quy_chat_that.py`, `tests/run_chat_tests.py`) gui
+`context.mesToken` = `SUN_EVAL_MES_TOKEN` (env), mac dinh token GIA `token-mes-test-eval-gia`. Replay khong khop theo
+Authorization nen token gia du cho `--mode replay`; che do GHI (chuyen tiep sang MES that) can dat
+`SUN_EVAL_MES_TOKEN` = token MES that cua tai khoan test (khong ghi token that vao file / log). Ca yaml co the dat
+`mes_token` rieng cho tung luot.
+
 ### Lop H — hoi thoai nhieu luot
 
 ```bash

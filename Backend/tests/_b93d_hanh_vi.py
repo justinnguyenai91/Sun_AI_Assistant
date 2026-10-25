@@ -282,7 +282,7 @@ def main():
                     from app.adapters import auth_plan as _ap
                 except ImportError:
                     _ap = None
-                with (_ap.dich_vu("_b93d_hanh_vi: goi thang cua phu") if hasattr(_ap, "authorization")
+                with (_ap.dich_vu("kiem_thu: _b93d_hanh_vi: goi thang cua phu") if hasattr(_ap, "authorization")
                       else contextlib.nullcontext()):
                     dv["%s_%d_%s" % (ten_dv, st, kieu)] = asyncio.run(_dich_vu(goi))
             MODE[0] = None

@@ -273,7 +273,7 @@ def main(chon):
             GOI.clear()
             MODE[0] = mes
             try:
-                r = client.post("/analyze", json={"input": cau, "context": dict({"locale": loc, "factoryCode": _op.get("fc", "TMS"),
+                r = client.post("/analyze", json={"input": cau, "context": dict({"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": _op.get("fc", "TMS"),
                                                                      "session_id": sid}, **({"userId": _op["uid"]} if "uid" in _op else {}), **({"factoryCodes": _op["fcs"]} if "fcs" in _op else {}))},
                                 headers={"Authorization": "Bearer " + key})
             finally:
@@ -305,7 +305,7 @@ def main(chon):
                 H = {"Authorization": "Bearer " + key}
 
                 async def goi(sid, cau, fc="TMS"):
-                    r = await ac.post("/analyze", json={"input": cau, "context": {"locale": "vi", "factoryCode": fc,
+                    r = await ac.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "factoryCode": fc,
                                                                                   "session_id": sid}}, headers=H)
                     return r.json()
                 for sid in ("par-A", "par-B", "par-C", "par-D"):

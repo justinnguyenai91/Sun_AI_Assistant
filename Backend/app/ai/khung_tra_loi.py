@@ -2353,6 +2353,11 @@ CAU_THEO_MA: Dict[str, Dict[str, str]] = {
         "Sun chưa có token tích hợp MES — cần quản trị cấu hình token.",
         "Sun has no MES integration token — an administrator needs to configure it.",
         "Sun에 MES 연동 토큰이 없습니다 — 관리자가 토큰을 설정해야 합니다."),
+    # B111 (luat B1): luot hoi khong token MES cua nguoi hoi -> Sun khong goi MES thay ai ca.
+    errors.MES_CAN_DANG_NHAP: _ba(
+        "Bạn cần đăng nhập MES để Sun lấy dữ liệu. Vui lòng đăng nhập MES rồi hỏi lại.",
+        "You need to sign in to the MES for Sun to fetch data. Please sign in to the MES and ask again.",
+        "Sun이 데이터를 조회하려면 MES에 로그인해야 합니다. MES에 로그인한 후 다시 질문해 주세요."),
     # BAI 55: ke hoach khong khop API MES nao -> Sun khong goi MES. Khong phai MES loi, thu lai cung khong khac.
     errors.MES_CHUA_CO_API: _ba(
         "Sun chưa có API MES để lấy dữ liệu cho câu hỏi này. Bạn thử hỏi cách khác hoặc báo quản trị Sun.",

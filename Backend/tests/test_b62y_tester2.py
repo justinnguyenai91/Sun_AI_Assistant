@@ -56,7 +56,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _ctx_tu_auth(auth):
@@ -289,7 +289,7 @@ def con():
         supply_service._token_cache.clear()
         DWCHK.clear()
 
-    def chay(cua, auth, svc="__ENV__"):
+    def chay(cua, auth, svc="__ENV__", dv=False):
         xoa()
         n_http, n_log = len(HTTP), len(LOG)
         p = plan_cua(cua)
@@ -304,8 +304,11 @@ def con():
             # BAI 54 v4: khai bao nguoi hoi la nguon token DUY NHAT -> khai tu auth cua ca ({"mes_token": a, "token":
             # b} -> {"mes_token": a, "externalApiToken": b}; khong phai dict / "__KHONG__" -> khong token); plan["auth"]
             # van gan de chung minh plan khong con la nguon
+            # B111: dv=True = job noi bo khai dich_vu (noi duy nhat con token dich vu); luot hoi khong token ->
+            # CanDangNhapMes, 0 luot MES.
             from app.adapters import auth_plan
-            with auth_plan.nguoi_hoi(_ctx_tu_auth(auth)):
+            with (auth_plan.dich_vu("kiem_thu: b62y_tester2 S token dich vu bien") if dv
+                  else auth_plan.nguoi_hoi(_ctx_tu_auth(auth))):
                 asyncio.run(a.execute(p))
         except BaseException as e:  # noqa: BLE001
             exc = e
@@ -314,6 +317,8 @@ def con():
         http = HTTP[n_http:]
         if isinstance(exc, mes_token.TokenHong):
             kq = "hong"
+        elif not http and type(exc).__name__ == "CanDangNhapMes":
+            kq = "can_dang_nhap"  # B111
         elif not http and type(exc).__name__ == "MesChuaCoApi":
             kq = "chua_co_api"  # BAI 55: ke hoach khong endpoint -> khong goi MES (khong con POST /report)
         elif not http:
@@ -334,7 +339,7 @@ def con():
         return {"kq": kq, "exc": exc, "http": http, "dw": list(DWCHK), "log": LOG[n_log:], "tai": tai}
 
     def kiem(o, r, mong, cua):
-        if cua == "post_base" and mong != "hong":
+        if cua == "post_base" and mong not in ("hong", "can_dang_nhap"):
             # BAI 55 (co chu y, B105): MES khong co /report -> ke hoach khong endpoint nem MesChuaCoApi, 0 luot MES;
             # luat token van chay TRUOC (hong -> TokenHong nhu moi cua) nen nhanh "hong" giu nguyen ky vong.
             mong = "chua_co_api"
@@ -344,6 +349,9 @@ def con():
             check("G %s: hong -> 0 kiem token kho" % o, not r["dw"], r["dw"])
         elif mong == "chua_co_api":
             check("G %s: chua co API -> 0 MES" % o, not r["http"], r["http"][:3])
+        elif mong == "can_dang_nhap":
+            check("G %s: khong token -> 0 MES (B111)" % o, not r["http"], r["http"][:3])
+            check("G %s: khong token -> 0 kiem token kho (B111)" % o, not r["dw"], r["dw"])
         else:
             check("G %s: >= %d luot MES" % (o, MIN_HTTP[cua]), len(r["http"]) >= MIN_HTTP[cua],
                   (len(r["http"]), type(r["exc"]).__name__ if r["exc"] else "-", str(r["exc"])[:120]))
@@ -364,6 +372,9 @@ def con():
     t0 = time.time()
     for ten, auth in ds_auth():
         mong = oracle_auth(auth if auth != "__KHONG__" else None)
+        if mong == "none":
+            # B111 (doi ky vong, chu SP 25/10): khong gui token -> can dang nhap MES, 0 luot MES (truoc: token dich vu)
+            mong = "can_dang_nhap"
         for cua in CUA:
             kiem("%s|%s" % (cua, ten), chay(cua, auth), mong, cua)
     sys.stdout.write("DO  phan G: %.1f s\n" % (time.time() - t0))
@@ -386,6 +397,11 @@ def con():
                 elif mu.startswith("tok:"):
                     check(o + ": token nguoi hoi thang moi token dich vu", r["kq"] == mu, r["kq"])
                 else:
+                    # B111: luot hoi khong token -> can dang nhap, 0 MES du token dich vu the nao; luat lam sach token
+                    # dich vu chi con o job noi bo -> chay lai trong dich_vu va giu cac ky vong cu.
+                    check(o + ": luot hoi khong token -> can dang nhap, 0 MES (B111)",
+                          r["kq"] == "can_dang_nhap" and not r["http"], (r["kq"], r["http"][:2]))
+                    r = chay(cua, {"mes_token": u}, svc=tdv, dv=True)
                     dv = o_sach(tdv)
                     if dv:
                         hs = {h for _, h in r["http"]}

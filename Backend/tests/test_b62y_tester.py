@@ -61,7 +61,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -372,6 +372,8 @@ def con_token():
         e = r["exc"]
         if isinstance(e, mes_token.TokenHong):
             return "hong"
+        if type(e).__name__ == "CanDangNhapMes" and not r["http"]:
+            return "can_dang_nhap"  # B111: luot hoi khong token -> 0 luot MES
         auths = set(r["http"])
         if auths:
             if len(auths) > 1:
@@ -389,13 +391,16 @@ def con_token():
         check("A %s: token khong lo trong log" % ten_o, not any(MOC in s for s in r["log"]),
               [s for s in r["log"] if MOC in s][:1])
         check("A %s: token khong lo trong ket qua / loi" % ten_o, MOC not in r["tai"], r["tai"][:200])
-        if mong == "hong":
-            check("A %s: hong -> 0 luot MES" % ten_o, not r["http"], r["http"])
-            check("A %s: hong -> 0 lan cham cache" % ten_o, not r["ops"], r["ops"][:4])
+        if mong in ("hong", "can_dang_nhap"):
+            check("A %s: %s -> 0 luot MES" % (ten_o, mong), not r["http"], r["http"])
+            check("A %s: %s -> 0 lan cham cache" % (ten_o, mong), not r["ops"], r["ops"][:4])
 
     dw_goc = dw_reader.enabled
     for ten, auth, ung in dang_plan():
         mong = oracle(ung)
+        if mong == "none":
+            # B111 (doi ky vong, chu SP 25/10): khong gui token -> can dang nhap MES, 0 luot MES (truoc: token dich vu)
+            mong = "can_dang_nhap"
         for cua in CUA_PLAN:
             dw_reader.enabled = (lambda: True) if cua in CUA_KHO else dw_goc
             r = chay(lambda: _goi_plan(cua, auth), _ctx_tu_auth(auth))
@@ -447,8 +452,11 @@ def con_token():
             try:
                 got = f()
             except Exception as e:  # noqa: BLE001
-                got = "loi:%s" % type(e).__name__
-            check("A %s|%s == oracle %s" % (cua, ten, mong), got == mong, got)
+                got = "can_dang_nhap" if type(e).__name__ == "CanDangNhapMes" else "loi:%s" % type(e).__name__
+            # B111 (doi ky vong): khong token -> header cua dich vu (doc khai bao nguoi hoi) nem CanDangNhapMes
+            # (truoc: header token dich vu = "none"); bearer / pick_user_token la ham thuan, van "none".
+            mong_c = "can_dang_nhap" if (mong == "none" and cua.endswith("._headers")) else mong
+            check("A %s|%s == oracle %s" % (cua, ten, mong_c), got == mong_c, got)
             check("A %s|%s: token khong lo trong log" % (cua, ten), not any(MOC in s for s in LOG[n_log:]))
         try:
             k = auth_plan.khoa_token(v)
@@ -460,8 +468,9 @@ def con_token():
             return await so._fetch_all("TMS", "/p/b62yt", {"k": 1}, v)
         r = chay(_fa, {"mes_token": v})
         got = ket_qua("oee._fetch_all", r)
-        check("A oee._fetch_all(token)|%s == oracle %s" % (ten, mong), got == mong, got)
-        kiem_chung("oee._fetch_all|" + ten, r, mong)
+        mong_f = "can_dang_nhap" if mong == "none" else mong  # B111: khong token -> 0 MES, khong cache
+        check("A oee._fetch_all(token)|%s == oracle %s" % (ten, mong_f), got == mong_f, got)
+        kiem_chung("oee._fetch_all|" + ten, r, mong_f)
     for i, a in enumerate(CAP_A):
         for j, b in enumerate(CAP_B):
             mong = oracle([a, b])

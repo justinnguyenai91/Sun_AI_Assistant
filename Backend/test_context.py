@@ -1,5 +1,9 @@
 import asyncio
 import httpx
+import os
+
+# B111: /analyze khong token -> 'can dang nhap MES' (0 luot MES); script thu cong gui token test (env, mac dinh gia)
+MES_TOKEN = os.environ.get('SUN_EVAL_MES_TOKEN') or 'token-mes-test-eval-gia'
 
 async def test():
     headers = {'Authorization': 'Bearer dev-key-123'}
@@ -7,7 +11,7 @@ async def test():
     print('Query 1: Báo cáo sản lượng FAC01 tháng 1/2026')
     r1 = await httpx.AsyncClient().post('http://localhost:9000/analyze', 
         headers=headers,
-        json={'input': 'Báo cáo sản lượng FAC01 tháng 1/2026', 'context': {'session_id': 'ctx02', 'locale': 'vi'}}, 
+        json={'input': 'Báo cáo sản lượng FAC01 tháng 1/2026', 'context': {'session_id': 'ctx02', 'locale': 'vi', 'mesToken': MES_TOKEN}}, 
         timeout=30)
     d1 = r1.json()
     fc1 = d1.get('decision', {}).get('filters', {}).get('factoryCode')
@@ -18,7 +22,7 @@ async def test():
     print('Query 2 (Follow-up): thế còn tháng 11/2025')
     r2 = await httpx.AsyncClient().post('http://localhost:9000/analyze',
         headers=headers, 
-        json={'input': 'thế còn tháng 11/2025', 'context': {'session_id': 'ctx02', 'locale': 'vi'}},
+        json={'input': 'thế còn tháng 11/2025', 'context': {'session_id': 'ctx02', 'locale': 'vi', 'mesToken': MES_TOKEN}},
         timeout=30)
     d2 = r2.json()
     fc2 = d2.get('decision', {}).get('filters', {}).get('factoryCode')

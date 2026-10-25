@@ -343,10 +343,11 @@ def _chay_chinh():
                           bool(b.get("chat_text")) and "Traceback" not in RESP[-1] and "error_ly_do" not in RESP[-1])
                     check("B %s/%s user %s da luu 1 tin tro ly" % (k, loc, nhan),
                           [r for r, _ in LUU].count("assistant") >= 1)
-                    # token dich vu (khong mesToken): khong bao gio gan nhan token; khong 500
+                    # B111 (doi ky vong): khong mesToken -> het che do dich vu -> mes_login_required, khong 500
+                    # (truoc: token dich vu -> mes_unauthorized khong nhan)
                     st, b = hoi(cau, None, exc, loc)
-                    check("B %s/%s dich vu %s -> mes_unauthorized khong nhan, khong 500 (duoc %s %s)" % (
-                        k, loc, nhan, st, codes()), st == 200 and codes() == ["mes_unauthorized"])
+                    check("B %s/%s khong token %s -> mes_login_required, khong 500 (duoc %s %s)" % (
+                        k, loc, nhan, st, codes()), st == 200 and codes() == ["mes_login_required"])
         tvs.chay, dss.chay = tvs_goc, dss_goc
 
         # ---------------- C: duong that qua MES gia
@@ -392,7 +393,9 @@ def _chay_chinh():
                         STATUS[0] = 200
                     RESP.append(r.text)
                     cd = codes()
-                    mong = kv if tok else "mes_unauthorized"
+                    mong = kv if tok else "mes_login_required"  # B111: khong token -> can dang nhap
+                    if not tok:
+                        check("C %s MES %s khong token -> 0 luot MES (B111) (%d luot)" % (ten, st_mes, len(CAP)), not CAP)
                     check("C %s MES %s %s -> HTTP != 500, khong traceback (duoc %s)" % (
                         ten, st_mes, "user" if tok else "dich vu", r.status_code),
                         r.status_code != 500 and "Traceback" not in r.text)

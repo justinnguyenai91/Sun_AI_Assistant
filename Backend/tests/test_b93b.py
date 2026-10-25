@@ -94,12 +94,21 @@ check("probe tra du %d ca (duoc %d)" % (len(CA), len(kq)), len(kq) == len(CA))
 DAU = {"vi": "MES chưa trả được dữ liệu", "en": "The MES did not return", "ko": "잠시 후 다시 시도해 주세요"}
 KHAC = {"vi": ("The MES", "잠시"), "en": ("MES chưa", "잠시"), "ko": ("MES chưa", "The MES")}
 
+# B111 (luat B1): ca "_svc" (khong gui token nguoi hoi) truoc day chay che do dich vu toi MES; nay khong token = can
+# dang nhap MES: 0 luot MES, error mes_login_required, cau "dang nhap MES" dung locale.
+DANG_NHAP = {"vi": "đăng nhập MES", "en": "sign in to the MES", "ko": "MES에 로그인"}
 for ten, loai, loc, kieu, gt, tok in CA:
     v = kq.get(ten) or {}
     raw, txt = v.get("raw") or "", v.get("chat_text") or ""
     check("%s: HTTP 200 (duoc %s)" % (ten, v.get("http")), v.get("http") == 200)
     check("%s: khong Traceback" % ten, "traceback" not in raw.lower())
     check("%s: khong lo token" % ten, TOK not in raw and SVC not in raw)
+    if not tok:
+        check("%s: khong token -> 0 luot MES (%s)" % (ten, v.get("goi")), not v.get("goi"))
+        check("%s: khong token -> mes_login_required (duoc %s)" % (ten, v.get("error")),
+              v.get("error") == "mes_login_required")
+        check("%s: cau dang nhap MES dung locale %s" % (ten, loc), DANG_NHAP[loc] in txt)
+        continue
     check("%s: co goi MES" % ten, bool(v.get("goi")))
     if kieu == "http":
         check("%s: error mes_http_error (duoc %s)" % (ten, v.get("error")), v.get("error") == "mes_http_error")
@@ -124,7 +133,7 @@ check("log khong co mes_upstream_non_200 / HTTPStatusError traceback",
       "mes_upstream_non_200" not in log and not any(m and "HTTPStatusError" in m.group(1) for m in _tb))
 
 # ---------------------------------------------------------------- 2. ban goc: quyen / 200 y het; tai hien loi
-chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok")]
+chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok") and c[5]]  # B111: ca khong token da kiem o tren
 chon_ok = {c[0] for c in CA if c[3] == "ok"}
 TAI_HIEN = ["sl_vi_h404_user", "loi_vi_h404_user", "sl_vi_h502_user", "oee_vi_h500_user", "dung_en_h503_svc"]
 tmp = tempfile.mkdtemp(prefix="b93b_goc_")
@@ -205,7 +214,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):

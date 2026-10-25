@@ -82,8 +82,9 @@ KY_VONG = {
     "vi_ct_homqua": [(0, {"factory_code": "TMS", "last_time_from": HQ, "last_entity": "loss_time"}, None,
                       "mes_unreachable"),
                      (1, {"factory_code": "DJVN", "last_entity": "loss_time"}, ("DJVN", HQ, HQ), None)],
+    # B111: luot gui token nguoi hoi -> MES 401 = no_permission (truoc B111 khong token = che do dich vu -> mes_unauthorized)
     "vi_401_t8": [(0, {"factory_code": "DJVN", "last_time_from": T8[0], "last_entity": "production"}, None,
-                   "mes_unauthorized"),
+                   "no_permission"),
                   (1, {"last_time_from": T8[0], "last_entity": "production"}, (None,) + T8, None)],
     "en_599": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, None, "mes_http_error"),
                (1, {"factory_code": "DJVN", "last_time_from": T9[0]}, ("DJVN",) + T9, None)],

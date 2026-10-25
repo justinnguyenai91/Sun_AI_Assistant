@@ -152,7 +152,12 @@ class RedisCache:
 
         B102: ngu canh hien tai "chua co so" (luot MES loi da ghi ky / nha may moi, bang con giu la so cua ky CU)
         -> None: moi cho doc bang vua xem (hoi tren bang, ve bieu do, tai CSV) coi nhu chua co bang, khong tra so
-        cu nhu the la so cua ky dang hoi. Dau chua co so doc loi -> cung coi la chua co so (an toan)."""
+        cu nhu the la so cua ky dang hoi. Dau chua co so doc loi -> cung coi la chua co so (an toan).
+        B111 (luat B1): bang la du lieu MES lay bang token nguoi hoi -> luot khong token MES khong doc duoc
+        (auth_plan.kiem_doc_du_lieu_mes nem CanDangNhapMes, cua ra tra cau "can dang nhap MES"). Chi kiem "co bang
+        khong" (chu phien) thi dung co_last_result, khong doc du lieu."""
+        from app.adapters import auth_plan as _ap
+        _ap.kiem_doc_du_lieu_mes()
         try:
             if self.enabled and self.redis_client and await self.redis_client.exists(khoa_chua_co_so(session_id)):
                 return None
@@ -160,6 +165,12 @@ class RedisCache:
             logger.warning(f"Cache chua_co_so check error: {e}")
             return None
         return await self.get(f"session:{session_id}:last_result")
+
+    async def co_last_result(self, session_id: str) -> bool:
+        """B111: phien da co bang vua xem chua (chi su ton tai, KHONG doc du lieu MES) - cho kiem chu phien (history)."""
+        if not (self.enabled and self.redis_client):
+            return False
+        return bool(await self.redis_client.exists(f"session:{session_id}:last_result"))
 
     async def set_last_result(self, session_id: str, rows: list):
         """Cache the latest result rows so follow-up questions can be answered without re-querying MES."""

@@ -388,10 +388,11 @@ def _chay_chinh():
                       st == 200 and _codes() == [ky_vong], muc)
                 check("%s %s khong lo error_ly_do ra body" % (muc, nhan),
                       "error_ly_do" not in RESP[-1], muc)
-            # token dich vu (khong mesToken) 401 -> mes_unauthorized, khong nhan
+            # B111 (doi ky vong, chu SP 25/10): khong mesToken -> KHONG con token dich vu; luot bi chan o auth_plan ->
+            # mes_login_required (truoc: token dich vu 401 -> mes_unauthorized khong nhan)
             st, b = _hoi(cau, None, MesAuthError("/x", "unauthorized_invalid_token", status=401))
-            check("%s token dich vu 401 -> mes_unauthorized khong nhan (duoc %s %s)" % (muc, st, _codes()),
-                  st == 200 and _codes() == ["mes_unauthorized"], muc)
+            check("%s khong token -> mes_login_required (duoc %s %s)" % (muc, st, _codes()),
+                  st == 200 and _codes() == ["mes_login_required"], muc)
         tvs.chay, dss.chay = tvs_goc, dss_goc
 
         # ================= C. cho phu =================

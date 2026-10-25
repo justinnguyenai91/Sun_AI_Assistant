@@ -34,7 +34,7 @@ def _khai_tok(token=None):
         return _cl.nullcontext()
     if token:
         return _ap.nguoi_hoi({"mes_token": token})
-    return _ap.dich_vu(_os.path.basename(__file__) + ": goi thang cua phu")
+    return _ap.dich_vu("kiem_thu: " + _os.path.basename(__file__) + ": goi thang cua phu")
 
 
 def check(name, cond, got=None):

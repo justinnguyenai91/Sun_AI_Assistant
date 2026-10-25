@@ -15,7 +15,11 @@ UPSTREAM_TIMEOUT = "upstream_timeout"
 MES_CHUA_CO_API = "mes_chua_co_api"        # BAI 55: Sun chua co API MES cho ke hoach nay (MES khong loi, Sun khong goi)
 MES_UNAUTHORIZED = "mes_unauthorized"      # token tich hop cua Sun bi MES tu choi / loi cau hinh FeatureCode
 MES_MISSING_ACCESS_TOKEN = "mes_missing_access_token"  # thieu token tich hop sau lan UNAUTHORIZED
-MA_MES_KHONG_PHAI_LOI_MOI_TRUONG = frozenset({MES_CHUA_CO_API, MES_UNAUTHORIZED, MES_MISSING_ACCESS_TOKEN})
+# B111 (luat B1): luot hoi khong co token MES cua nguoi hoi -> khong goi MES, nguoi dung can dang nhap MES. Eval luon
+# gui mesToken nen ma nay o eval la loi cua Sun / bo cham, khong phai loi moi truong.
+MES_CAN_DANG_NHAP = "mes_login_required"
+MA_MES_KHONG_PHAI_LOI_MOI_TRUONG = frozenset({MES_CHUA_CO_API, MES_UNAUTHORIZED, MES_MISSING_ACCESS_TOKEN,
+                                              MES_CAN_DANG_NHAP})
 
 
 class MesAuthError(Exception):

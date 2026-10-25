@@ -215,7 +215,7 @@ async def _phien_redis_hop_le(session_id: str, user_id: Optional[str], db_bat: b
             return chu.get("u") == user_id
         if not db_bat:
             return True
-        if await _rc.get_last_result(session_id) is not None:
+        if await _rc.co_last_result(session_id):  # B111: chi su ton tai, khong doc du lieu MES
             return False
         if await _rc.get_session_context(session_id):
             return False

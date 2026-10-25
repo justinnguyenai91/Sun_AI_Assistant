@@ -2452,6 +2452,24 @@ async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, lo
     Moi cho khac chi re-raise; handler ngoai cung cua _analyze_impl la noi goi duy nhat."""
     from app.adapters import mes_token as _mt
     _auth_plan.da_tra_loi_khai_bao()  # v7: loi khai bao cua luot da thanh cau tra loi (cua ra khong tra lan hai)
+    if isinstance(e, _auth_plan.CanDangNhapMes):
+        # B111 (luat B1): luot khong token MES -> 0 luot MES, cau "can dang nhap MES" vi/en/ko (ma mes_login_required).
+        logger.info("[MES] luot hoi khong token MES -> can dang nhap, khong goi MES")
+        msg = ktl.cau_theo_ma(errors.MES_CAN_DANG_NHAP, locale)
+        if session_id:
+            try:
+                await context_manager.get_or_create_conversation(
+                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+                if not _da_luu_cau.get("v") and cau:
+                    await context_manager.save_message(session_id=session_id, role="user", content=cau)
+                    _da_luu_cau["v"] = True
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+            except _auth_plan.LOI_KHAI_BAO:  # R4
+                raise
+            except Exception as e2:
+                logger.warning("Persist luot can dang nhap MES that bai: %s", _err_kind(e2))
+        return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                "error": errors.MES_CAN_DANG_NHAP, "rewritten_input": None}
     if isinstance(e, _mt.TokenHong) and not _auth_plan.nguoi_hoi_gui_token():
         # che do dich vu (khong ai gui token): khong noi "token gui kem hong" - cung cau token tich hop voi
         # _tra_loi_mes_auth (B62d: dich vu -> mes_unauthorized, khong nhan, khong 500)
@@ -2742,7 +2760,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # (500) moi cho mot kieu -> cung mot TokenHong ra ba ket qua. Nay token hong / chua khai / tron noi len o day
         # nhu moi cho khac va chi handler ngoai cung goi _tra_loi_loi_khai_bao (MOT chu anh xa). B62 (H72=b) giu
         # nguyen: noi len TRUOC moi luot MES -> 0 luot.
-        _mes_user_token = _auth_plan.token_nguoi_hoi()
+        # B111: khai "khong token" -> None o day (cau chao / tro chuyen van tra loi); quyen MES quyet o auth_plan khi co
+        # buoc MES / doc du lieu MES (CanDangNhapMes -> cua ra tra cau "can dang nhap MES").
+        _mes_user_token = _auth_plan.token_neu_co()
         if isinstance(context, dict):
             context["locale"] = locale
 
@@ -2891,6 +2911,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             if _rows_ng:
                                 # Thieu co (cache cu / loi doc) = khong chac -> coi nhu bang bi cat (nhu _tra_loi_bang_cu)
                                 _cat_ng = (await _rc_ng.get(f"session:{session_id}:last_result_cat")) is not False
+                        except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
+                            raise
                         except Exception:  # noqa: BLE001
                             _rows_ng = None
                         _txt_ng = ""
@@ -2950,6 +2972,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import cache as _rc
 
                 _rows = await _rc.get_last_result(session_id)
+            except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
+                raise
             except Exception as _e:
                 logger.warning("Khong doc duoc bang gan nhat de ve bieu do: %s", _e)
             _spec = _build_chart_spec(_rows or [], user_input)
@@ -3109,6 +3133,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         _rows_bc = await _rc_bc.get_last_result(session_id)
                         if isinstance(_rows_bc, list):
                             _cot_bc = sorted({str(k) for r in _rows_bc[:50] if isinstance(r, dict) for k in r})
+                    except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
+                        raise
                     except Exception:  # noqa: BLE001 — khong doc duoc bang thi chi so theo ngu canh
                         _cot_bc = None
                     tool_plan, _ly_do_bc = tool_selector.chinh_theo_bang_cu(
@@ -3330,41 +3356,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _dt.get("tro_bang_cu"):
                 logger.info("[Gate] cau hoi tro ve bang vua xem -> QA tren du lieu da cache")
 
-        def _thieu_token():
-            """JSONResponse 502 khi khong co token MES nao (env lan request), None khi co.
-            B65-4b: tach ra de goi them o cho about_result roi xuong planner — truoc day duong do
-            khong kiem, planner goi MES khong token roi hong o tang duoi."""
-            try:
-                token_ctx = _mes_user_token
-                token_env = os.getenv("EXTERNAL_API_TOKEN") or os.getenv("MES_API_TOKEN")
-                if (not isinstance(token_env, str) or not token_env.strip()) and (
-                    not isinstance(token_ctx, str) or not token_ctx.strip()
-                ):
-                    return JSONResponse(
-                        status_code=502,
-                        content={
-                            "error": errors.MES_MISSING_ACCESS_TOKEN,
-                            "detail": "MES returned UNAUTHORIZED previously. Set EXTERNAL_API_TOKEN in Backend/.env.docker (service mode) or pass context.mesToken (per-request mode).",
-                            "request_id": getattr(request.state, "request_id", None),
-                        },
-                    )
-            except Exception:
-                # Never block on validation logic; planner will handle failures.
-                pass
-            return None
+        def _kiem_quyen_mes():
+            """B111 (luat B1): tuyen du lieu sap goi MES -> luot phai co token MES cua nguoi hoi. Quyet o auth_plan
+            (token_nguoi_hoi): khai "khong token" -> CanDangNhapMes noi len cua ra (_tra_loi_loi_khai_bao: cau "can dang
+            nhap MES", 0 luot MES). Truoc B111 ham nay (_thieu_token) chi chan khi CA env lan request deu thieu token,
+            con lai cho chay bang token dich vu. Khong boc try: loi khai bao khong duoc nuot."""
+            _auth_plan.token_nguoi_hoi()
 
         if _tuyen != "about_result":
             if _bang_cu_khong_du and (rewrite_meta or {}).get("kind") == "question_about_result":
                 # B65-4c: cho hoi bang cu phia sau doc rewrite_meta.kind -> tuyen data phai la truy van moi
                 rewrite_meta = dict(rewrite_meta, kind="data_query")
             # ------------------------------------------------------
-            # Data path requires MES access token (env or per-request)
+            # Data path requires the asker's MES token (B111: khong con token dich vu trong luot hoi)
             # B65-4: chuyen xuong sau dinh tuyen — chat / about_result (tra loi tu bang cu) khong can MES.
             # Tuyen None (du phong khong quyet) = duong planner mac dinh -> van kiem nhu 12273de.
             # ------------------------------------------------------
-            _thieu = _thieu_token()
-            if _thieu is not None:
-                return _thieu
+            _kiem_quyen_mes()
 
         async def _tra_loi_mes_auth(e):
             """B62d: MesAuthError tu moi cho (planner / truy_vet / dem_serial) di cung mot duong, cung nhan."""
@@ -3432,6 +3440,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 from app.cache.redis_cache import cache as redis_cache
                 last_rows = await redis_cache.get_last_result(session_id)
+            except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
+                raise
             except Exception:
                 last_rows = None
             # B65-2: cau tra loi o day dua tren BANG CU (khong co trong planner_result) + ghi chu -> nguon so
@@ -3738,10 +3748,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return _qa_resp
             # QA and chat fallback both failed: fall through to the normal pipeline.
             # B65-4b: tuyen about_result bo qua kiem token o tren (tra loi tu bang cu khong can MES);
-            # xuong planner thi can -> kiem o day, thieu thi 502 nhu duong data, khong goi MES.
-            _thieu = _thieu_token()
-            if _thieu is not None:
-                return _thieu
+            # xuong planner thi can -> kiem o day (B111: khong token -> can dang nhap MES), khong goi MES.
+            _kiem_quyen_mes()
 
         # -----------------------
         # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input
@@ -5070,8 +5078,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
 
 
 @app.get("/export/last-result.csv")
-async def export_last_result(session_id: str, user_id: str = Query(...), lang: str = Query("vi"),
-                             authorization: str | None = Header(None)):
+async def export_last_result(session_id: str, request: Request, user_id: str = Query(...), lang: str = Query("vi"),
+                             authorization: str | None = Header(None), x_mes_token: str | None = Header(None)):
     """Tai bang ket qua gan nhat cua mot phien ve dang CSV (mo duoc bang Excel).
 
     Dung cung API key voi /analyze. Client goi bang fetch kem header Authorization
@@ -5089,15 +5097,29 @@ async def export_last_result(session_id: str, user_id: str = Query(...), lang: s
     from app.models.database import get_db_session
 
     require_bearer(authorization)
+    # B111 (luat B1): bang la du lieu MES lay bang token nguoi hoi -> tai ve cung phai co token MES cua nguoi tai
+    # (header X-Mes-Token, nhu /files/mes). Khong token -> 401 "can dang nhap MES"; token hong -> 403. Khoa API Sun
+    # dung khong thay duoc token nguoi hoi. Quyet o auth_plan (khai nguoi_hoi + kiem_doc_du_lieu_mes trong
+    # get_last_result), khong kiem rieng o day.
+    from app.adapters import mes_token as _mt_ex
+    try:
+        _tok_ex = _mt_ex.chon_token(request.headers.getlist("x-mes-token") or [x_mes_token])
+    except _mt_ex.TokenHong:
+        raise HTTPException(403, ktl.cau("token_hong", lang))  # cau co dinh vi/en/ko (BAI 56)
     async with get_db_session() as db:
         if db is None:
             raise HTTPException(503, "Database dang tat.")
         await owned_conversation(db, session_id, user_id)
-    try:
-        from app.cache.redis_cache import cache as _rc
-        rows = await _rc.get_last_result(session_id) or []
-    except Exception:
-        rows = []
+    with _auth_plan.nguoi_hoi({"mesToken": _tok_ex} if _tok_ex else None):
+        try:
+            from app.cache.redis_cache import cache as _rc
+            rows = await _rc.get_last_result(session_id) or []
+        except _auth_plan.CanDangNhapMes:
+            raise HTTPException(401, ktl.cau_theo_ma(errors.MES_CAN_DANG_NHAP, lang))
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception:
+            rows = []
     if not rows:
         raise HTTPException(404, "Phien nay chua co bang ket qua nao.")
     keys: list = []
@@ -5161,19 +5183,19 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     except _mt.TokenHong:
         logger.info("[FILES] mes_403 ly_do=token_hong status=-")
         raise HTTPException(403, "Token MES không hợp lệ.")
-    try:
-        _auth = _mt.bearer(_user_tok, os.getenv("OEE_API_TOKEN"), os.getenv("EXTERNAL_API_TOKEN"))
-    except _mt.TokenHong:
-        # token dich vu (env) hong: loi cau hinh Sun, khong phai quyen nguoi dung
-        logger.error("Tai file MES: token dich vu hong (OEE_API_TOKEN/EXTERNAL_API_TOKEN)")
-        raise HTTPException(502, "Sun chưa cấu hình đúng token MES.")
     url = f"{base}{prefix}/file-storage/static/download"
     # BAI 55: qua mes_gateway nhu moi luot MES (gioi han dong thoi, thu lai, bo loc bi mat tham so); bytes khong cache
     try:
         # BAI 54 v7: cua vao /files cung khai nguoi hoi (token X-Mes-Token) -> chot khai bao o mes_gateway kiem luot nay
+        # B111 (luat B1): header MES dung o auth_plan.authorization (MOT cho) - khong token -> CanDangNhapMes -> 401,
+        # 0 luot MES; khoa API Sun dung cung khong thay duoc token nguoi hoi, khong bao gio xuong token dich vu.
         with _auth_plan.nguoi_hoi({"mesToken": _user_tok} if _user_tok else None):
-            r = await mes_gateway.request("GET", url, params={"filePath": rel},
-                                          headers={"Authorization": _auth} if _auth != "Bearer " else {},
+            try:
+                _auth = _auth_plan.authorization(None)
+            except _auth_plan.CanDangNhapMes:
+                logger.info("[FILES] mes_401 ly_do=can_dang_nhap status=-")
+                raise HTTPException(401, ktl.cau_theo_ma(errors.MES_CAN_DANG_NHAP, "vi"))
+            r = await mes_gateway.request("GET", url, params={"filePath": rel}, headers={"Authorization": _auth},
                                           timeout=60, cacheable=False, nhi_phan=True)
     except httpx.HTTPError as e:
         logger.warning("Tai file MES loi %s: %s", _scrub_log_text(str(rel), None, authorization, {"token": x_mes_token}), _safe_err(e, None, authorization, {"token": x_mes_token}))

@@ -219,7 +219,7 @@ def hoi(client, cau, lg, saved):
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     Ctx.saved = dict(saved)
-    r = client.post("/analyze", json={"input": cau, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS"}},
+    r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

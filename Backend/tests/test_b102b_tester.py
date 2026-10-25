@@ -102,7 +102,8 @@ def kiem(kq, nhan):
           all(L(kq, t, 0).get("bang") and not L(kq, t, 0).get("chua_co_so") for t in ("t_mf_tms_loi", "t_mf_dj_loi")))
     # C. 401 cung phien
     a, b = L(kq, "t_401_cung", 0), L(kq, "t_401_cung", 1)
-    check(p + "C 401 cung user: luot 1 co chu phien", a.get("chu") is True and a.get("error") == "mes_unauthorized")
+    # B111: probe gui token nguoi hoi -> MES 401 = no_permission (truoc B111 khong token = dich vu -> mes_unauthorized)
+    check(p + "C 401 cung user: luot 1 co chu phien", a.get("chu") is True and a.get("error") == "no_permission")
     check(p + "C 401 cung user: 'the con DJVN?' ke thua thang 9 va goi DJVN",
           hosts(b) == ["DJVN"] and tu(b) == [T9] and b.get("sid_tra") is True, b.get("goi"))
     b2 = L(kq, "t_401_khac", 1)

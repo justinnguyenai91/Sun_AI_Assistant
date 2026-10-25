@@ -168,7 +168,7 @@ def _chay(pay_status, mode):
                 raise RuntimeError("boom")
             K.nguon_hien_tai = b2
         c = TestClient(appmod.app, raise_server_exceptions=False)
-        r = c.post("/analyze", json={"input": "thử", "context": {"locale": "vi", "session_id": "s-t",
+        r = c.post("/analyze", json={"input": "thử", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s-t",
                                                                    "factoryCode": "TMS"}},
                    headers={"Authorization": "Bearer khoa-tester-b65-2"})
         import re as _re

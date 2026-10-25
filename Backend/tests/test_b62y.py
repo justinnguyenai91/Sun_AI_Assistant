@@ -99,6 +99,10 @@ def probe(cay):
 def mong(ten, cua):
     k = KY[ten]
     # BAI 54 v5: bo ngoai le "_dw_checked hong -> none" (S2 muc 1: token hong phai noi len o moi cua)
+    # B111 (doi ky vong, chu SP 25/10): khong token -> moi cua goi MES nem CanDangNhapMes ("can_dang_nhap", truoc:
+    # "none" = token dich vu); rieng pick_user_token (ham thuan doc context, khong goi MES) van tra None ("none").
+    if k == "none" and cua != "pick_user_token":
+        return "can_dang_nhap"
     return "tok:" + k if k not in ("hong", "none") else k
 
 

@@ -121,7 +121,7 @@ async def a_xong_b_van_chay():
         with auth_plan.nguoi_hoi({"mesToken": B_TOK}):
             await ev.wait()
             try:
-                with auth_plan.dich_vu("lach"):
+                with auth_plan.dich_vu("kiem_thu: lach"):
                     ket["b_dich_vu"] = "MO"
             except Exception as e:  # noqa: BLE001
                 ket["b_dich_vu"] = type(e).__name__
@@ -133,7 +133,7 @@ async def a_xong_b_van_chay():
     # tac vu moi trong Context() rong, trong luc B van chay: dich_vu phai bi khoa
     def trong_ctx_rong():
         try:
-            with auth_plan.dich_vu("lach2"):
+            with auth_plan.dich_vu("kiem_thu: lach2"):
                 return "MO"
         except Exception as e:  # noqa: BLE001
             return type(e).__name__

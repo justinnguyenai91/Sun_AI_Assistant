@@ -129,7 +129,7 @@ _, e = loi(auth_plan.token_nguoi_hoi)
 check("A2b chua khai + plan token hong -> ChuaKhaiNguoiHoi (loi cua ma truoc loi du lieu)",
       CK is not None and isinstance(e, CK), repr(e))
 if getattr(auth_plan, "dich_vu", None):
-    with auth_plan.dich_vu("test A2c"):
+    with auth_plan.dich_vu("kiem_thu: test A2c"):
         # BAI 54 v4 (S2 16:20 23/10, F-T4 cua test_bai54_v3_tester): khai bao la nguon DUY NHAT, plan khong thang ->
         # doi ky vong A2c/A2d: khai dich vu thi token nguoi hoi = None (token dich vu) bat ke plan mang gi.
         check("A2c da khai (dich vu) + plan CO token -> van dich vu (None), plan khong thang (v4)",
@@ -155,7 +155,7 @@ else:
         check("A3e plan co token rieng KHONG thang khai bao (v4: khai bao la nguon duy nhat)",
               auth_plan.token_nguoi_hoi() == USER)
         try:
-            with DV("job lan"):
+            with DV("kiem_thu: job lan"):
                 lot = True
         except ValueError:
             lot = False
@@ -171,7 +171,7 @@ else:
 
     def _dv_song():
         try:
-            with DV("job song lau hon yeu cau"):
+            with DV("kiem_thu: job song lau hon yeu cau"):
                 return True
         except ValueError:
             return False
@@ -180,8 +180,12 @@ else:
     for ten, ctx in (("rong", {}), ("None", None), ("khong phai dict", "la"), ("token khoang trang", {"mesToken": "  "}),
                      ("NBSP tron", {"mesToken": " "})):
         with NH(ctx):
-            check("A4 nguoi_hoi(%s) -> khai 'khong token' -> None (token dich vu cua yeu cau)" % ten,
-                  loi(auth_plan.token_nguoi_hoi) == (None, None), loi(auth_plan.token_nguoi_hoi))
+            # B111: luot hoi khong token KHONG con la "token dich vu cua yeu cau" -> CanDangNhapMes (0 luot MES);
+            # buoc khong goi MES (token_neu_co) van thay None de cau chao tra loi binh thuong
+            _, e = loi(auth_plan.token_nguoi_hoi)
+            check("A4 nguoi_hoi(%s) -> khai 'khong token' -> CanDangNhapMes (B111, khong token dich vu)" % ten,
+                  type(e).__name__ == "CanDangNhapMes" and loi(auth_plan.token_neu_co) == (None, None),
+                  (repr(e), loi(auth_plan.token_neu_co)))
     for ten, v in (("zero-width", "ab​cd"), ("BOM tron", "﻿"), ("NBSP giua", "ab cd"), ("so", 12345),
                    ("dict", {"a": 1})):
         with NH({"mesToken": v}):
@@ -198,7 +202,7 @@ else:
     except KeyError:
         pass
     check("A6 loi giua yeu cau -> van ha khai (finally)", chua_khai())
-    with DV("eval dem"):
+    with DV("kiem_thu: eval dem"):
         check("A7 dich_vu(ly do) -> None (token dich vu, KHAI tuong minh)", auth_plan.token_nguoi_hoi() is None)
     check("A7b ra khoi dich_vu -> het khai", chua_khai())
     for bad in ("", "   ", None):
@@ -224,7 +228,7 @@ else:
           ra == {"a": "TOKEN-A-giaaaaaaaaa", "b": "TOKEN-B-giaaaaaaaaa", "dv": None} and sach, (ra, sach))
 
     # A9: nguoi_hoi long trong dich_vu (job nen goi Planner.execute): khong token -> giu dich vu; CO token -> ValueError
-    with DV("job bai54v3"):
+    with DV("kiem_thu: job bai54v3"):
         with NH({"factoryCode": "TMS"}):
             check("A9 dich_vu > nguoi_hoi(khong token) -> giu dich vu (None)", loi(auth_plan.token_nguoi_hoi) == (None, None))
         for ten, ctx in (("token", {"mesToken": USER}), ("token hong", {"mesToken": 12345})):
@@ -266,7 +270,7 @@ for ten, buoc, cho in (("template_id", {"template_id": "prod.stat.line", "as": "
         _pl_mod._load_ontology_metrics = _no
     try:
         async def _c10():
-            with auth_plan.dich_vu("test A10"):
+            with auth_plan.dich_vu("kiem_thu: test A10"):
                 return await _P10._data_phase(dict(_KH, steps=[dict(buoc)]))
         _, e = loi(asyncio.run, _c10())
     finally:
@@ -314,13 +318,14 @@ for fc in ("TMS", "DJVN"):
         check(n + ": context mesToken -> co luot MES, MOI luot Bearer USER, dung host",
               CAP and all(c["auth"] == "Bearer " + USER and c["host"] == HOST[fc] for c in CAP), (repr(e), tom(CAP)))
         e = qua_planner(tool, ent, fc, {"factoryCode": fc})
-        check(n + ": context khong token -> MOI luot token dich vu",
-              CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), (repr(e), tom(CAP)))
+        # B111: khong token -> CanDangNhapMes, 0 luot MES (truoc B111: moi luot token dich vu)
+        check(n + ": context khong token -> CanDangNhapMes, 0 luot MES (B111)",
+              type(e).__name__ == "CanDangNhapMes" and not CAP, (repr(e), tom(CAP)))
         for ten, v in (("NBSP giua", "ab cd"), ("zero-width", "​"), ("BOM tron", "﻿"), ("so", 7)):
             e = qua_planner(tool, ent, fc, {"factoryCode": fc, "mesToken": v})
             check(n + ": token hong (%s) -> TokenHong, 0 luot MES" % ten,
                   isinstance(e, mes_token.TokenHong) and not CAP, (repr(e), tom(CAP)))
-        e = qua_planner(tool, ent, fc, {"factoryCode": fc}, dv="eval bai54v3")
+        e = qua_planner(tool, ent, fc, {"factoryCode": fc}, dv="kiem_thu: eval bai54v3")
         check(n + ": khai dich_vu (Planner long trong: khong doi khai) -> MOI luot token dich vu",
               CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), (repr(e), tom(CAP)))
         check(n + ": ra khoi Planner.execute -> het khai", chua_khai())
@@ -408,8 +413,9 @@ for fc in ("TMS", "DJVN"):
             check(n + ": token hong (%s) -> no_permission, 0 luot MES" % ten,
                   b.get("error") == "no_permission" and not CAP, (code, b.get("error"), tom(CAP)))
         code, b = hoi(cau, loc, fc, {})
-        check(n + ": khong token -> 200, MOI luot token dich vu",
-              code == 200 and CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), (code, tom(CAP)))
+        # B111: khong token -> 200 mes_login_required, 0 luot MES (truoc B111: moi luot token dich vu)
+        check(n + ": khong token -> 200 mes_login_required, 0 luot MES (B111)",
+              code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), tom(CAP)))
 check("C xong cac yeu cau /analyze -> het khai (khong ro ri sang ngoai yeu cau)", chua_khai())
 
 # ================================================================ D. rang buoc ma nguon

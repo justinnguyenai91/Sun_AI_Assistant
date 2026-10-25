@@ -397,7 +397,7 @@ def ask(client, text, plan, sid, saved=None, bang=None):
     Planner.requests = []
     Dem.route = Dem.about = Dem.mes = 0
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
@@ -557,10 +557,10 @@ def phan_f():
     # cung cau, cung ngay, cung ngu canh -> cache cua bo chon: lan 2 khong goi LLM chon
     Groq.goi = 0
     Groq.plan = {"kind": "chat"}
-    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"locale": "vi", "session_id": "f1b",
+    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
                                                                     "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer " + API_KEY})
-    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"locale": "vi", "session_id": "f1b",
+    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
                                                                     "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer " + API_KEY})
     check("F1b cau xa giao lap lai -> cache, chi 1 luot select (%d)" % Groq.goi, Groq.goi == 1)
@@ -664,10 +664,14 @@ def phan_f():
         code, b = ask(client, TIN_2, {"kind": "about_result"}, "f7b", saved=NC_SX, bang=bang)
         check("F7b thieu token + about_result -> 200 bang cu (%s)" % code, code == 200 and Dem.about == 1)
         code, b = ask(client, TIN_1, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "f7c")
-        check("F7c thieu token + data -> 502 mes_missing_access_token (%s %s)" % (code, b.get("error")),
-              code == 502 and b.get("error") == "mes_missing_access_token" and not Planner.requests)
+        # B111 (luat B1): /analyze khong con dung token dich vu env -> thieu env KHONG anh huong luot co token nguoi
+        # hoi (ask gui mesToken gia). Truoc B111: thieu env + khong token nguoi hoi -> 502 mes_missing_access_token;
+        # nay luot khong token nguoi hoi -> mes_login_required, 0 MES (test_b111_khong_token).
+        check("F7c thieu token dich vu env + data, co token nguoi hoi -> 200 (%s %s)" % (code, b.get("error")),
+              code == 200 and b.get("error") != "mes_missing_access_token")
         code, b = ask(client, "sản lượng hôm nay theo line", None, "f7d")
-        check("F7d thieu token + chon None + cau du lieu -> 502 nhu 12273de (%s)" % code, code == 502)
+        check("F7d thieu token dich vu env + chon None + cau du lieu, co token nguoi hoi -> 200 (%s)" % code,
+              code == 200)
     finally:
         for k, v in luu.items():
             if v is not None:
@@ -721,8 +725,11 @@ def phan_f():
           len(re.findall(r"tool_selector\.select\(", app_src)) == 1)
     i_dt = app_src.find("_dinh_tuyen(user_input, tool_plan")
     # ma loi khai o errors.py (HOA): app.py tra bang hang errors.MES_MISSING_ACCESS_TOKEN, chuoi tho cung tinh
-    i_tok = [m.start() for m in re.finditer(r'"error": (?:errors\.MES_MISSING_ACCESS_TOKEN\b|"mes_missing_access_token")', app_src)]
-    check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) == 1 and i_tok[0] > i_dt > i_sel)
+    # B111: cong kiem token (_kiem_quyen_mes -> auth_plan.token_nguoi_hoi) thay nhanh 502 mes_missing_access_token cu;
+    # lan goi dau tien phai nam sau dinh tuyen (chat / about_result khong can MES)
+    i_tok = [m.start() for m in re.finditer(r"\n\s+_kiem_quyen_mes\(\)", app_src)]
+    check("F11c kiem token MES chi sau dinh tuyen (%s)" % i_tok, len(i_tok) >= 1 and i_tok[0] > i_dt > i_sel
+          and "mes_missing_access_token" not in app_src)
 
 
 # ============================================================================ G. eval dinh tuyen (offline, 0 Groq)

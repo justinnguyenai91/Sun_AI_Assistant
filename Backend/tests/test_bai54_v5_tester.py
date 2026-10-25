@@ -113,7 +113,7 @@ def chay(coro_fn, khai):
         if khai[0] == "chua":
             return await coro_fn()
         if khai[0] == "dich_vu":
-            with auth_plan.dich_vu("test_bai54_v5_tester"):
+            with auth_plan.dich_vu("kiem_thu: test_bai54_v5_tester"):
                 return await coro_fn()
         with auth_plan.nguoi_hoi(khai[1]):
             return await coro_fn()
@@ -376,9 +376,10 @@ for khai, ky in ((("yeu_cau", {"mesToken": "a b"}), HONG), (("chua",), CK)):
 # ======================================================================= A. authorization: tham so chi la kenh kiem
 for khai, tham, ky_vong in (
         (("yeu_cau", {"mesToken": A}), B, TRON), (("yeu_cau", {"mesToken": A}), "Bearer " + B, TRON),
-        (("yeu_cau", {}), A, TRON), (("dich_vu",), A, TRON),
+        # B111: khai khong token (luot hoi) -> CanDangNhapMes (truoc B111: TRON / BS = token dich vu)
+        (("yeu_cau", {}), A, auth_plan.CanDangNhapMes), (("dich_vu",), A, TRON),
         (("yeu_cau", {"mesToken": A}), "Bearer " + A, BA), (("yeu_cau", {"mesToken": A}), None, BA),
-        (("yeu_cau", {}), None, BS), (("dich_vu",), "", BS), (("yeu_cau", {"mesToken": "a b"}), None, HONG),
+        (("yeu_cau", {}), None, auth_plan.CanDangNhapMes), (("dich_vu",), "", BS), (("dich_vu",), None, BS), (("yeu_cau", {"mesToken": "a b"}), None, HONG),
         (("yeu_cau", {"mesToken": "a b"}), A, HONG), (("chua",), None, CK), (("chua",), A, CK)):
     r, e = chay(lambda tham=tham: asyncio.sleep(0, auth_plan.authorization(SVC, tham)), khai)
     if isinstance(ky_vong, str):
@@ -516,7 +517,8 @@ DOT = [
      [(AP, "    if not mes_token.rong(token) and mes_token.clean(token) != tok:\n        raise _ghi(_NGUOI_HOI.get(), "
            "TronNguoiHoi(\"token tham so khac nguoi hoi da khai\"))\n",
        "    if not mes_token.rong(token):\n        tok = mes_token.clean(token)\n")]),
-    ("M3 bo TokenHong khoi LOI_KHAI_BAO", [(AP, "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi, _mt.TokenHong)", "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi)")]),
+    ("M3 bo TokenHong khoi LOI_KHAI_BAO", [(AP, "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi, _mt.TokenHong, CanDangNhapMes)",
+                                       "LOI_KHAI_BAO = (ChuaKhaiNguoiHoi, TronNguoiHoi, CanDangNhapMes)")]),
     ("M4 _load_dw bo raise LOI_KHAI_BAO", [("app/adapters/oee_service.py",
         "            res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime(\"%Y-%m\"), read, period)\n        except auth_plan.LOI_KHAI_BAO:\n            raise",
         "            res = await get_supply_service()._dw_checked(plan, routing, d_to.strftime(\"%Y-%m\"), read, period)\n        except ZeroDivisionError:\n            raise")]),

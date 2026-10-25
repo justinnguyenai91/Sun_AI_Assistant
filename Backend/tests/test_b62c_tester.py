@@ -221,11 +221,12 @@ def _chay_chinh():
                     m.MesAuthError = c
             check("t2 status %s -> %s (duoc %s)" % (nhan, mong, _codes()), _codes() == mong, "t2")
 
-        # --- token rong / chi khoang trang / "Bearer " -> coi la KHONG co token nguoi dung
+        # --- token rong / chi khoang trang -> KHONG co token nguoi dung. B111 (doi ky vong, chu SP 25/10): het che do
+        # dich vu tren luot hoi -> mes_login_required, 0 luot MES (truoc: token dich vu -> 401 -> mes_unauthorized)
         for nhan, tk in (("rong", ""), ("khoang trang", "   "), ("None", None)):
             b = _hoi(tk, 401)
-            check("t3 token %s + 401 -> mes_unauthorized, khong het_han (duoc %s)" % (nhan, _codes()),
-                  _codes() == ["mes_unauthorized"] and b.get("error") == "mes_unauthorized", "t3")
+            check("t3 token %s -> mes_login_required, 0 luot MES, khong het_han (duoc %s, %d luot)" % (nhan, _codes(), len(CAP)),
+                  _codes() == ["mes_login_required"] and b.get("error") == "mes_login_required" and not CAP, "t3")
         b = _hoi("Bearer " + TOK_OK, 401)
         check("t3 'Bearer <tok>' 401 -> het_han (duoc %s)" % _codes(), _codes() == ["no_permission:token_het_han"], "t3")
         b = _hoi(TOK_HONG, 401)
@@ -264,11 +265,14 @@ def _chay_chinh():
         b = _hoi(TOK_OK, 200, hau=" ab")
         check("t6 B hop le cung cau -> khong error, error_code khong het_han (duoc %s, error=%s)" % (_codes(), b.get("error")),
               not b.get("error") and all("het_han" not in str(c) for c in _codes()), "t6")
+        # B111 (doi ky vong): khong token cung cau sau A/B -> mes_login_required, 0 luot MES (khong muon token A/B, khong
+        # cache cua A/B; truoc: token dich vu -> mes_unauthorized)
         b = _hoi(None, 401, hau=" ab")
-        check("t6 khong token cung cau -> mes_unauthorized (duoc %s)" % _codes(), _codes() == ["mes_unauthorized"], "t6")
-        # token dich vu bi 401 trong khi user co token hop le: khong xay ra o day, nhung dich vu-only khong bao gio het_han
+        check("t6 khong token cung cau -> mes_login_required, 0 luot (duoc %s, %d luot)" % (_codes(), len(CAP)),
+              _codes() == ["mes_login_required"] and not CAP, "t6")
         b = _hoi(None, 601, hau=" cd")
-        check("t6 khong token + 601 -> mes_unauthorized (duoc %s)" % _codes(), _codes() == ["mes_unauthorized"], "t6")
+        check("t6 khong token + 601 -> mes_login_required, 0 luot (duoc %s, %d luot)" % (_codes(), len(CAP)),
+              _codes() == ["mes_login_required"] and not CAP, "t6")
 
         # --- /files/mes
         def _file(st, hdr_toks=(), pth="uploads/a/b.pdf", fac="TMS"):
@@ -286,8 +290,11 @@ def _chay_chinh():
         r, lg = _file(401, (TOK_OK, TOKA))
         check("t7 hai header hop le + 401 -> het_han, token khong vao log", r.status_code == 403
               and "ly_do=token_het_han status=401" in lg and TOK_OK not in lg and TOKA not in lg, "t7")
+        CAP.clear()
         r, lg = _file(401, ("", "  "))
-        check("t7 header rong + 401 -> no_permission (dich vu)", r.status_code == 403 and "ly_do=no_permission status=401" in lg, "t7")
+        # B111 (doi ky vong): header rong -> 401 can dang nhap, 0 luot MES (truoc: token dich vu -> 403)
+        check("t7 header rong -> 401 can dang nhap, 0 luot (%s, %d luot)" % (r.status_code, len(CAP)),
+              r.status_code == 401 and "ly_do=can_dang_nhap" in lg and not CAP, "t7")
         r, lg = _file(500, (TOK_OK,))
         check("t7 500 -> 502, khong dong mes_403 (%s)" % r.status_code, r.status_code == 502 and "mes_403" not in lg, "t7")
         r, lg = _file(404, (TOK_OK,))

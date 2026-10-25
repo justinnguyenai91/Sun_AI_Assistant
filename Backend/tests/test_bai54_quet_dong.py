@@ -74,10 +74,19 @@ PHAN_LOAI = {"token_nguoi_hoi": "tiem", "gan_nguoi_hoi": "khai", "ha_nguoi_hoi":
              # v7: authorization doc khai bao de ghi loi tron; kiem_luot_mes = chot khai bao o mes_gateway (co tham so: tiem o
              # token_nguoi_hoi ben trong); so loi luot o cua ra / cho anh xa loi khai bao = chon cau
              "authorization": "khai", "kiem_luot_mes": "khai", "loi_khai_bao_bi_nuot": "chon_cau",
-             "da_tra_loi_khai_bao": "chon_cau"}
+             "da_tra_loi_khai_bao": "chon_cau",
+             # B111: token_neu_co = "ai hoi" cho buoc khong goi MES (khong token -> None, con lai nhu token_nguoi_hoi);
+             # kiem_doc_du_lieu_mes = chot doc last_result da luu (du lieu MES) -> ca hai la cau tra loi "ai hoi": tiem
+             "token_neu_co": "tiem", "kiem_doc_du_lieu_mes": "tiem"}
 # Mien phu (vi tri doc khai bao trong app/ khong can quet dong cham toi): MOI dong phai co ly do VA khong nam tren
 # /analyze. Hien rong: moi vi tri doc deu phai duoc /analyze cham toi va tiem.
-MIEN_PHU = {}
+MIEN_PHU = {
+    # "file:ham" (moi loi goi doc trong ham) hoac "file:ham@dong": ly do. Chi dong KHONG nam tren /analyze.
+    "app/app.py:mes_file": "B111: /files/mes (tai file MES theo X-Mes-Token) khong qua /analyze; header MES dung bang "
+                           "auth_plan.authorization trong nguoi_hoi(token header) - khong token -> 401 can dang nhap, 0 "
+                           "luot MES; da kiem dau-cuoi o test_b111_khong_token (muc /files/mes), test_b62c_het_han i, "
+                           "test_b62_token_gia 7f/7g",
+}
 
 
 def _ten_doc_tu_auth_plan(cay):
@@ -789,7 +798,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
 
     VT_NEN, VT_TIEM, VT_CC = {}, {}, {}
     TIEM = (("ChuaKhai", lambda: CK(), "nguoi"), ("Tron", lambda: TRON("b54qd tiem"), "nguoi"),
-            ("TokenHong", lambda: HONG(), "nguoi"), ("TokenHong", lambda: HONG(), "dv"))
+            ("TokenHong", lambda: HONG(), "nguoi"), ("Tron", lambda: TRON("b54qd tiem khong token"), "khong"))
+    # B111: bo che do "dv" qua HTTP (luot khong token tren /analyze KHONG con roi ve token dich vu -> can dang nhap MES,
+    # 0 luot MES); thay bang che do "khong" (khong token): nen = mes_login_required qua ham chung, tiem Tron van ra 500.
 
     def chay_cau(cau, loc, fc, dw, opts):
         # opts: "cong_cu" (bo dinh tuyen LLM chon cong cu nay; bat ts.ENABLED), "env" (bien moi truong them),
@@ -824,17 +835,23 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             print("NEN\t%s\t%s\t%s\t%s" % (nhan, code, sorted(set(S["vt"])), str(b.get("chat_text"))[:160]), flush=True)
             return
         nen = {}
-        for che_do, them, dung in (("nguoi", {"mesToken": A}, BA), ("dv", {}, BS)):
+        for che_do, them in (("nguoi", {"mesToken": A}), ("khong", {})):
             reset()
             _moi()
             code, b = hoi(cau, loc, fc, them)
             nen[che_do] = (S["n"], list(S["vt"]))
             for v in S["vt"]:
                 VT_NEN[v] = VT_NEN.get(v, 0) + 1
-            kq("N %s nen %s: 200 khong loi, moi luot MES mang dung %s, khong qua ham chung" % (
-                nhan, che_do, "token A" if che_do == "nguoi" else "token dich vu"),
-               code == 200 and not b.get("error") and all(c["auth"] == dung for c in CAP) and not GOI_CHUNG,
-               (code, b.get("error"), sorted({str(c["auth"])[:14] for c in CAP}), len(GOI_CHUNG)))
+            if che_do == "nguoi":
+                kq("N %s nen nguoi: 200 khong loi, moi luot MES mang dung token A, khong qua ham chung" % nhan,
+                   code == 200 and not b.get("error") and all(c["auth"] == BA for c in CAP) and not GOI_CHUNG,
+                   (code, b.get("error"), sorted({str(c["auth"])[:14] for c in CAP}), len(GOI_CHUNG)))
+            else:  # B111: khong token -> 0 luot MES, mes_login_required qua ham chung (CanDangNhapMes), khong token dv
+                kq("N %s nen khong token: 0 luot MES, mes_login_required qua ham chung (CanDangNhapMes)" % nhan,
+                   not CAP and dau_ra_dung(code, b, "mes_login_required") and len(GOI_CHUNG) == 1
+                   and type(GOI_CHUNG[0]).__name__ == "CanDangNhapMes",
+                   (code, b.get("error"), sorted({str(c["auth"])[:14] for c in CAP}),
+                    [type(x).__name__ for x in GOI_CHUNG]))
             kq("N %s nen %s: doc khai bao >= 1 lan (%d), moi lan doc tho thuoc ham doc da biet" % (
                 nhan, che_do, S["n"]), S["n"] >= 1 and not S["ngoai"], S["ngoai"][:5])
         reset()
@@ -845,7 +862,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
            and not S["ngoai"], (code, b.get("error"), len(CAP), [type(x).__name__ for x in GOI_CHUNG]))
         for ten, mk, che_do in TIEM:
             n, vts = nen[che_do]
-            mong = "internal_error" if ten != "TokenHong" else ("no_permission" if che_do == "nguoi" else "mes_unauthorized")
+            mong = "internal_error" if ten != "TokenHong" else "no_permission"
             them = {"mesToken": A} if che_do == "nguoi" else {}
             khong_no, da_tiem = [], set()
             for k in range(1, n + 1):
@@ -883,7 +900,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         r, e = _ket({"mesToken": "a b"}, lambda: auth_plan.authorization(SVC, A))
         kq("P khai hong, authorization(dich vu, token=A) -> TokenHong (khong dung A)", isinstance(e, HONG), (r, e))
         r, e = _ket({}, lambda: auth_plan.authorization(SVC, B))
-        kq("P khai khong token, authorization(dich vu, token=B) -> TronNguoiHoi", isinstance(e, TRON), (r, e))
+        # B111: khai khong token (luot hoi) -> CanDangNhapMes truoc moi so khop tham so: khong token dich vu, khong B
+        kq("P khai khong token, authorization(dich vu, token=B) -> CanDangNhapMes (B111, khong dung B / dich vu)",
+           type(e).__name__ == "CanDangNhapMes" and r is None, (r, e))
         # moi service co _headers: tim tu dong (lop co _headers + ham get_* tra lop do) trong MOI module app/adapters co
         # "def _headers" (nap ca module chua duoc cau nao cua tien trinh nay cham toi -> khong phu thuoc chia viec)
         import importlib
@@ -982,7 +1001,7 @@ def dieu_phoi(cay):
             mien_sai = sorted(k for k, ly_do in list(MIEN_PHU.items()) + list(CUA_PHAN_CHIEU_OK.items())
                               if not str(ly_do or "").strip())
             check("S moi dong MIEN_PHU / CUA_PHAN_CHIEU_OK co ly do", not mien_sai, mien_sai)
-            chua = sorted(k for k, loai in tinh.items() if k not in MIEN_PHU
+            chua = sorted(k for k, loai in tinh.items() if k not in MIEN_PHU and k.rsplit("@", 1)[0] not in MIEN_PHU
                           and k not in (vt_tiem if loai == "tiem" else vt_cc))
             print("DIEM DOC TINH: %d loi goi; quet dong da tiem / thay: %d; CHUA PHU: %d" % (
                 len(tinh), len(tinh) - len(chua), len(chua)))

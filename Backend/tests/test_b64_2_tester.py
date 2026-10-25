@@ -186,7 +186,7 @@ for m in moc_json:
             rec("%s_%s%s" % (ten, f[:7], p), bool(CAP.get("reached")) if "exc" not in CAP else "EXC:" + CAP["exc"])
     # app.py
     NOWS.clear()
-    r = client.post("/analyze", json={"input": "Số liệu đến ngày nào?", "context": {"locale": "vi", "session_id": "b64"}},
+    r = client.post("/analyze", json={"input": "Số liệu đến ngày nào?", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "b64"}},
                     headers={"Authorization": "Bearer " + KEY})
     rec("app_now" + p, NOWS[0].astimezone(D.timezone(D.timedelta(hours=7))).isoformat() if NOWS else "KHONG GOI (%s)" % r.status_code)
     # mes_tunnel

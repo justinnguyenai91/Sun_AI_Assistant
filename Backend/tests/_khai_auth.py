@@ -57,7 +57,8 @@ def chay_khai(coro, token=None, ctx=None, ly_do=None):
     if not isinstance(ctx, dict) or all(mes_token.rong(v) for v in ctx.values()):
         if ly_do is None:
             ly_do = "test goi thang adapter"  # khong suy ten file goi (se phai doc frame)
-        cm = auth_plan.dich_vu(ly_do)
+        # B111: ly do phai thuoc auth_plan.LY_DO_DICH_VU -> ma "kiem_thu"
+        cm = auth_plan.dich_vu(ly_do if str(ly_do).startswith("kiem_thu") else "kiem_thu: " + str(ly_do))
     else:
         cm = auth_plan.nguoi_hoi(ctx)
     with cm:

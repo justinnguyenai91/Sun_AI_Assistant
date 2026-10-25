@@ -229,8 +229,10 @@ def _chay_chinh():
             check("e %s: _token rong sau khi token dich vu hong" % ten, dv._token == "")
             try:
                 # BAI 54 v4: "khong token nguoi dung" = KHAI nguoi hoi khong token (khai bao la nguon duy nhat)
+                # B111 (doi ky vong): luot hoi khong token nay CanDangNhapMes (khong con token dich vu) -> token dich
+                # vu chi con o job noi bo khai dich_vu(ly_do) -> ca nay kiem token dich vu hong trong dich_vu.
                 from app.adapters import auth_plan as _ap
-                with _ap.nguoi_hoi({}):
+                with _ap.dich_vu("kiem_thu: test_b62b token dich vu hong"):
                     hd = dv._headers("/x")
                 loi = None
             except Exception as ex:  # noqa: BLE001

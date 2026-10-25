@@ -29,7 +29,7 @@ import tempfile
 def _dv_run(coro):
     """BAI 54 v5+: goi THANG mes_gateway (khong qua cua vao) phai khai quyen dich vu nhu cac bo khac."""
     from app.adapters import auth_plan as _ap
-    with _ap.dich_vu("test_b93: goi thang mes_gateway"):
+    with _ap.dich_vu("kiem_thu: test_b93: goi thang mes_gateway"):
         return asyncio.run(coro)
 
 

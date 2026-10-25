@@ -477,7 +477,7 @@ def hoi(text, sid, plan, tra_loi=CAU_BIA, viet_lai=VIET_LAI_SACH):
     BatLog.dong = []
     kho = KHO[0]
     truoc = {id(m) for m in kho.tin_cua(sid)}
-    r = CLIENT[0].post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = CLIENT[0].post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                        "factoryCode": "TMS"}},
                        headers={"Authorization": "Bearer " + API_KEY})
     try:

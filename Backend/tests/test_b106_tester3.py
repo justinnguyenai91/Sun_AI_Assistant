@@ -318,7 +318,7 @@ def hoi(cau, loc, plan=None, nha_may="TMS", llm="Xin chào, mình là Sun.", pla
     if nha_may:
         ctx["factoryCode"] = nha_may
     ctx.update(them or {})
-    r = CL.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = CL.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         j = r.json()
     except Exception:  # noqa: BLE001

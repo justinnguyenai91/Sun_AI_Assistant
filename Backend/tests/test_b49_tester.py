@@ -498,7 +498,7 @@ def hoi(client, cau, lg, plan, saved, bang=None):
     if bang is not None:
         FC.store["session:%s:last_result" % sid] = [dict(r) for r in bang]
     Ctx.saved = dict(saved)
-    r = client.post("/analyze", json={"input": cau, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS"}},
+    r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, str(r.json().get("chat_text") or "")

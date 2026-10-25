@@ -79,7 +79,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -254,10 +254,19 @@ def probe(root):
         auth = vi_tri(tok) if tok is not None else {}
         # BAI 54 v4: moi cua khai nguoi hoi (token tho) — tham so token cua _fetch_all chi con la khang dinh
         # (phai trung khai bao), khong phai nguon
+        # B111 (doi ky vong, chu SP 25/10): luot hoi khong token = CanDangNhapMes (het che do dich vu tren yeu cau)
+        # -> "DV" (token dich vu) chi con la job noi bo khai dich_vu(ly_do); bo nay giu y do cu (DV khong an cache
+        # nguoi khac, nguoi khac khong an cache DV) bang cach khai dich_vu thay cho khai nguoi hoi rong.
+        if tok is None:
+            khai = _dich_vu("b62x2 DV: job noi bo")
+        elif cua in ("oee_thamso", "oee_ctx"):
+            khai = _khai({"mes_token": tok})
+        else:
+            khai = _khai(auth)
         if cua in ("oee_thamso", "oee_ctx"):
-            with _khai({"mes_token": tok} if tok is not None else {}):
+            with khai:
                 return await so._fetch_all("TMS", "/p/b62x2", {"k": 1}, tok if cua == "oee_thamso" else None)
-        with _khai(auth):
+        with khai:
             return await _goi_cua(cua, auth)
 
     async def _goi_cua(cua, auth):
@@ -487,7 +496,8 @@ DOT_BIEN = [
     # khai bao (hong da nem o token_nguoi_hoi) va token dich vu da qua dich_vu_token -> dot bien TUONG DUONG o probe
     # nay (0 loi). Hop dong bearer(ma hong) -> TokenHong van kiem truc tiep o test_b62b_s3_tester muc A.
     ("bo TokenHong o token_nguoi_hoi (mot cho chung)", "app/adapters/auth_plan.py",
-     [("    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    return k.token", "    return k.token")]),
+     # B111: sau nhanh hong co them nhanh CanDangNhapMes -> chuoi goc doi theo (y dot bien giu nguyen: bo nhanh hong)
+     [("    if k.hong:\n        raise _ghi(k, mes_token.TokenHong())\n    if k.token is None", "    if k.token is None")]),
     ("bo TokenHong khi khai (gan_nguoi_hoi nuot hong)", "app/adapters/auth_plan.py",
      [("    except mes_token.TokenHong:\n        tok, hong = None, True", "    except mes_token.TokenHong:\n        tok, hong = None, False")]),
     ("khoa cache oee luon '-'", "app/adapters/oee_service.py",

@@ -64,7 +64,21 @@ check("quet dong tren cay that DAT (nen)", r.returncode == 0, txt[-200:])
 check("tim thay diem doc tinh trong app/ (>= 5)", len(tinh) >= 5, sorted(tinh))
 # diem doc tinh la ham CHA cua loi goi; vi tri quet dong la khung app/ gan nhat -> so sanh theo (file, ham) co the lech khi
 # quet dong ghi ham lan can. Neu ten ham khong khop, van tinh la CHUA PHU (bao thua con hon la sot).
-chua = sorted(x for x in tinh if x not in quet)
+
+
+def _mien_phu_quet_dong():
+    """B111: mien phu KHAI BAO trong test_bai54_quet_dong.MIEN_PHU (moi dong co ly do, khong nam tren /analyze - vd
+    /files/mes) -> doc bang AST (khong import test), chi nhan khoa "file:ham" / "file:ham@dong" co ly do khong rong."""
+    t = ast.parse(open(os.path.join(BACKEND, "tests", "test_bai54_quet_dong.py"), encoding="utf-8").read())
+    for n in t.body:
+        if isinstance(n, ast.Assign) and any(getattr(x, "id", None) == "MIEN_PHU" for x in n.targets):
+            d = ast.literal_eval(n.value)
+            return {k.rsplit("@", 1)[0] for k, v in d.items() if str(v or "").strip()}
+    return set()
+
+
+MIEN = _mien_phu_quet_dong()
+chua = sorted(x for x in tinh if x not in quet and x not in MIEN)
 print("\nDiem doc tinh:", len(tinh), "| quet dong cham toi:", len(quet), "| CHUA PHU:", len(chua))
 for x in chua:
     print("   chua phu:", x)

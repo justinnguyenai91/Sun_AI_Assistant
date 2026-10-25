@@ -258,13 +258,16 @@ for p in ("/work-calendar/search", "/loss-time/search", "/production-order/searc
 for ten, ctx, plan_tok, mong in (
         ("khai B, plan mang A", {"mesToken": USER2}, USER, "USER2"),
         ("khai HONG, plan mang token sach", {"mesToken": "ab cd"}, USER, "TokenHong"),
-        ("khai khong token (dich vu), plan mang token A", {}, USER, "SVC")):
+        # B111: khai khong token (luot hoi) -> CanDangNhapMes, khong con roi ve token dich vu (truoc B111: "SVC")
+        ("khai khong token, plan mang token A", {}, USER, "CanDangNhapMes")):
     with auth_plan.nguoi_hoi(ctx):
         try:
             t = auth_plan.token_nguoi_hoi()
             kq = "USER2" if t == USER2 else ("USER" if t == USER else ("SVC" if t is None else "khac"))
         except mes_token.TokenHong:
             kq = "TokenHong"
+        except auth_plan.CanDangNhapMes:
+            kq = "CanDangNhapMes"
     check("F-T4 %s: ket qua = %s (hien %s) — khai bao cua yeu cau la nguon DUY NHAT" % (ten, mong, kq), kq == mong, kq)
 
 # ================================================================ T5. token hong qua Planner.execute (4 duong x 6 kieu hong)
@@ -327,15 +330,16 @@ async def _song_song():
 kq, e = chay(_song_song())
 check("T6 song song 6 yeu cau chay het (khong loi ngoai y muon)", e is None, repr(e))
 kq = kq or {}
-check("T6 C (token hong) -> TokenHong, F (khong context) -> ChuaKhai, A/B/D/E khong loi",
-      kq.get("C") == "TokenHong" and kq.get("F") == "ChuaKhaiNguoiHoi"
-      and all(kq.get(x) is None for x in "ABDE"), kq)
+# B111: D (khong token) -> CanDangNhapMes, 0 luot MES (truoc B111: chay bang token dich vu)
+check("T6 C (token hong) -> TokenHong, D (khong token) -> CanDangNhapMes, F (khong context) -> ChuaKhai, A/B/E khong loi",
+      kq.get("C") == "TokenHong" and kq.get("D") == "CanDangNhapMes" and kq.get("F") == "ChuaKhaiNguoiHoi"
+      and all(kq.get(x) is None for x in "ABE"), kq)
 tms = {c["auth"] for c in CAP if c["host"] == HOST["TMS"]}
 djv = {c["auth"] for c in CAP if c["host"] == HOST["DJVN"]}
 check("T6 host TMS chi co USER va USER2 (A, E), khong dich vu, khong token cua C",
       tms <= {"Bearer " + USER, "Bearer " + USER2} and "Bearer " + USER in tms, tms)
-check("T6 host DJVN chi co USER2 (B) va dich vu (D, khong token); khong USER", "Bearer " + USER not in djv
-      and djv <= {"Bearer " + USER2, SVC_B}, djv)
+check("T6 host DJVN chi co USER2 (B); khong USER, khong dich vu (D khong token: 0 luot, B111)",
+      djv == {"Bearer " + USER2}, djv)
 try:
     auth_plan.token_nguoi_hoi()
     _het = False
@@ -370,10 +374,13 @@ async def _warm(ctx, dang_khai=True):
 
 
 for ten, ctx in (("token USER", {"mesToken": USER}), ("token USER2", {"mesToken": USER2}),
-                 ("khong token (dich vu)", {})):
+                 ("khong token", {})):
     reset_gw()
     _, e = chay(_warm(ctx))
-    mong = SVC_B if not ctx else "Bearer " + ctx["mesToken"]
+    if not ctx:  # B111: luot khong token -> tac vu nen cung khong goi MES (truoc B111: moi luot token dich vu)
+        check("T7 _warm (create_task) khong token: 0 luot MES (B111, khong token dich vu)", not CAP, (repr(e), tom(CAP)))
+        continue
+    mong = "Bearer " + ctx["mesToken"]
     check("T7 _warm (create_task) %s: co luot MES nen va MOI luot = %s (%d luot)" % (ten, mong[:14], len(CAP)),
           e is None and len(CAP) > 0 and all(c["auth"] == mong for c in CAP), (repr(e), tom(CAP)))
 reset_gw()
@@ -470,8 +477,9 @@ for fc in ("TMS", "DJVN"):
                   b.get("error") == "no_permission" and not CAP, (code, b.get("error"), tom(CAP)))
         reset_gw()
         code, b = hoi(cau, loc, fc, {})
-        check(n + ": khong token -> MOI luot token dich vu", code == 200 and CAP and all(c["auth"] == SVC_B for c in CAP),
-              (code, tom(CAP)))
+        # B111: khong token -> mes_login_required, 0 luot MES (truoc B111: moi luot token dich vu)
+        check(n + ": khong token -> mes_login_required, 0 luot MES (B111)",
+              code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), tom(CAP)))
 # Hai luong song song, hai nguoi hoi khac token + khac nha may: khong lan
 reset_gw()
 KQ2 = {}

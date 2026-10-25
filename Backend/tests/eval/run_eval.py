@@ -41,6 +41,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 REPORT_DIR = os.path.join(HERE, "reports")
 # B53a5: loi mang tien to nay = bo cham chua co dap an (vd chi_ra_top khong fn), khong phai Sun sai.
 UNSCORED_TAG = "[chua co dap an]"
+# B111: token MES test cho moi luot eval; mac dinh la chuoi gia ro rang (proxy phat lai khong xet token).
+MES_TOKEN_TEST = os.environ.get("SUN_EVAL_MES_TOKEN") or "token-mes-test-eval-gia"
 
 
 def is_unscored(r: dict) -> bool:
@@ -449,6 +451,9 @@ class Checker:
             return [] if "clarify" in types or self.resp.get("needs_factory") else ["can hoi lai, nhan %s" % sorted(types)]
         if want == "no_permission":
             return [] if err == "no_permission" else ["can bao khong co quyen, nhan error=%s" % (err or "khong co")]
+        if want == "can_dang_nhap":  # B111: luot khong token -> "can dang nhap MES", 0 dong
+            ok = err == "mes_login_required" and not self.rows
+            return [] if ok else ["can bao can dang nhap MES, nhan error=%s / %d dong" % (err or "khong co", len(self.rows))]
         if want == "data":
             return [] if self.rows else ["can co du lieu, nhan bang rong"]
         if isinstance(want, str) and want.startswith("tuyen:"):
@@ -542,7 +547,12 @@ def ask(base: str, key: str, case: dict, timeout: float, session_id: str | None 
            "userId": "eval@dongjin.vn", "userName": "Eval"}
     if case.get("factory"):
         ctx["factoryCode"] = case["factory"]
-    if case.get("mes_token"):
+    # B111: /analyze khong token = can dang nhap MES (khong con che do dich vu) -> eval luon gui token test.
+    # Proxy phat lai khong xet token; token that KHONG ghi vao repo (dat qua env SUN_EVAL_MES_TOKEN).
+    # Ca co `mes_token: ""` (hoac null) = co y KHONG gui token (kiem "can dang nhap MES").
+    if "mes_token" not in case:
+        ctx["mesToken"] = MES_TOKEN_TEST
+    elif case.get("mes_token"):
         ctx["mesToken"] = case["mes_token"]
     if context_extra:
         ctx.update(context_extra)

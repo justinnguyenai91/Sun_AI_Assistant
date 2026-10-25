@@ -44,7 +44,7 @@ def clean(value: Any) -> Optional[str]:
         if s2 == s:
             break
         s = s2
-    if not s:
+    if not s or s.lower() in _CHU_RONG:  # B111: "Bearer null" khong phai token -> khong goi MES voi "Bearer null"
         return None
     # B10f vong 3: header HTTP chi nhan ASCII. Token co ky tu la o GIUA (vo hinh / unicode / khoang trang) -> httpx
     # nem UnicodeEncodeError va adapter nuot thanh "khong co du lieu". Coi la khong co token (ghi log, khong ghi token).
@@ -64,11 +64,15 @@ class TokenHong(MesAuthError):
         super().__init__(noi, "token_hong")
 
 
+_CHU_RONG = frozenset({"null", "undefined"})
+
+
 def rong(value: Any) -> bool:
-    """Khong gui token: None / chuoi rong / chi khoang trang. FE gui "" khi chua dang nhap -> van chay che do dich vu.
+    """Khong gui token: None / chuoi rong / chi khoang trang / chu "null" "undefined" (FE ghep bien JS chua co gia tri).
+    B111 (luat B1): khong gui token = luot KHONG co quyen MES (can dang nhap), khong con "che do dich vu".
 
     Chi ky tu vo hinh (zero-width, BOM) KHONG tinh la rong: str.strip() khong cat chung -> coi la token hong."""
-    return value is None or (isinstance(value, str) and not value.strip())
+    return value is None or (isinstance(value, str) and (not value.strip() or value.strip().lower() in _CHU_RONG))
 
 
 def chon_token(values: Any) -> Optional[str]:

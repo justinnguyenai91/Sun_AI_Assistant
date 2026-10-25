@@ -412,7 +412,7 @@ def ask(text, saved, rows, cat=False, locale="vi"):
     Ctx.saved = json.loads(json.dumps(saved))
     Ctx.updates = []
     BANG["rows"], BANG["cat"] = rows, cat
-    r = client.post("/analyze", json={"input": text, "context": {"locale": locale, "session_id": "b653b"}},
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "b653b"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

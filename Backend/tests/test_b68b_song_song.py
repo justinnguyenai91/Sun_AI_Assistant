@@ -130,7 +130,7 @@ def chay(pg, rd):
     H = {"Authorization": "Bearer " + API_KEY}
 
     def post(c, text, user, sid):
-        r = c.post("/analyze", json={"input": text, "context": {"session_id": sid, "userId": user, "locale": "vi"}},
+        r = c.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "session_id": sid, "userId": user, "locale": "vi"}},
                    headers=H)
         try:
             return r.status_code, r.json()

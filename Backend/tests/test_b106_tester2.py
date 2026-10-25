@@ -338,7 +338,7 @@ def hoi(cau, loc, them=None, ke_hoach=None, llm=None, hong_bb=False, hong_che=Fa
     if dup:
         CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = (lambda: RedisGia()), 0.2, 0.02
     try:
-        r = CL.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+        r = CL.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     finally:
         RB.build_blocks, MT.scrub_secrets = bb, che
         CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = REAL["redis"], REAL["cho"], REAL["chu_ky"]

@@ -24,6 +24,7 @@ Ma thoat: 0 = moi nha may chup du; 1 = co nha may hong (nha may du van doi ten);
 Dong cuoi `KET QUA: ...` de job dem doc. Doc lap voi app.settings (giong load_raw / check_api).
 """
 import argparse
+import contextlib
 import gzip
 import hashlib
 import json
@@ -299,35 +300,40 @@ def run(root: str, client=None, env=None, now=None, max_calls: int = MAX_CALLS, 
     # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong). Chi khi TU mo client that: client
     # truyen vao (test / ben goi) khong ra mang qua duong nay; client httpx that truyen vao van qua chot tang mang.
     own = client is None
-    if own:
-        from app.adapters import auth_plan as _ap
-        _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")
-    client = client or httpx.Client()
-    done, errors, left = {}, [], []
-    try:
-        for folder in ca.FOLDERS:
-            reqs = [y for y in ca.YEU_CAU_CHUP if y.folder == folder]
-            if not reqs:
-                continue
-            parent = os.path.join(root, folder)
-            os.makedirs(parent, exist_ok=True)
-            tmp = tempfile.mkdtemp(prefix="." + now.strftime("%Y-%m-%d") + ".", suffix=".tmp", dir=parent)
-            out("%s: %d yeu cau -> %s (%s)" % (folder, len(reqs), tmp, safe_url(cfg["facs"][folder]["base"])))
-            try:
-                pages = sum(chup_one(client, cfg, y, tmp, budget, clock) for y in reqs)
-                final = _final_dir(parent, now)
-                os.rename(tmp, final)
-                done[folder] = final
-                out("%s: DU %d yeu cau / %d trang -> %s" % (folder, len(reqs), pages, final))
-            except ChupError as e:
-                errors.append("%s: %s" % (folder, e))
-                left.append(tmp)
-                out("%s: HONG — %s (giu nguyen %s, check_api bo qua)" % (folder, e, tmp))
-                if isinstance(e, OverBudget):
-                    break
-    finally:
+    # B111: dich_vu la context manager -> khai bang with (ExitStack: chi khai khi job tu mo client that)
+    with contextlib.ExitStack() as _dv:
         if own:
-            client.close()
+            from app.adapters import auth_plan as _ap
+            _ap.chi_ngoai_tien_trinh_phuc_vu("chup_api")
+            # B111 (luat B1): job dung token dich vu -> KHAI bang dich_vu voi ly do trong danh sach co dinh
+            # auth_plan.LY_DO_DICH_VU (ly do la -> ValueError; tien trinh phuc vu -> TronNguoiHoi).
+            _dv.enter_context(_ap.dich_vu("chup_api"))
+        client = client or httpx.Client()
+        done, errors, left = {}, [], []
+        try:
+            for folder in ca.FOLDERS:
+                reqs = [y for y in ca.YEU_CAU_CHUP if y.folder == folder]
+                if not reqs:
+                    continue
+                parent = os.path.join(root, folder)
+                os.makedirs(parent, exist_ok=True)
+                tmp = tempfile.mkdtemp(prefix="." + now.strftime("%Y-%m-%d") + ".", suffix=".tmp", dir=parent)
+                out("%s: %d yeu cau -> %s (%s)" % (folder, len(reqs), tmp, safe_url(cfg["facs"][folder]["base"])))
+                try:
+                    pages = sum(chup_one(client, cfg, y, tmp, budget, clock) for y in reqs)
+                    final = _final_dir(parent, now)
+                    os.rename(tmp, final)
+                    done[folder] = final
+                    out("%s: DU %d yeu cau / %d trang -> %s" % (folder, len(reqs), pages, final))
+                except ChupError as e:
+                    errors.append("%s: %s" % (folder, e))
+                    left.append(tmp)
+                    out("%s: HONG — %s (giu nguyen %s, check_api bo qua)" % (folder, e, tmp))
+                    if isinstance(e, OverBudget):
+                        break
+        finally:
+            if own:
+                client.close()
     parts = ["%d/%d luot" % (budget.used, budget.limit)] + ["%s=%s" % (f, os.path.basename(p)) for f, p in done.items()]
     if errors:
         out("KET QUA: CO LOI %s — %s | thu muc tam de lai: %s" % (", ".join(parts), "; ".join(errors), ", ".join(left)))

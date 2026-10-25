@@ -123,7 +123,7 @@ def probe(root):
                     return lp.run_until_complete(coro)
             # BAI 54 v3: probe goi thang adapter (ngoai /analyze) -> khai dich vu; cay cu khong co -> khong khai
             _dv = getattr(_ap, "dich_vu", None)
-            with _dv("test_c28_tester probe: goi thang adapter") if _dv else contextlib.nullcontext():
+            with _dv("kiem_thu: test_c28_tester probe: goi thang adapter") if _dv else contextlib.nullcontext():
                 return lp.run_until_complete(coro)
         finally:
             lp.close()
@@ -324,7 +324,7 @@ def main():
     if not V4:
         # BAI 54 v3: phan A goi thang luat token NGOAI cua vao -> khai dich vu cua chinh module do
         _dv = getattr(ap, "dich_vu", None)
-        _khai = _dv("test_c28_tester: don vi auth_plan ngoai yeu cau") if _dv else contextlib.nullcontext()
+        _khai = _dv("kiem_thu: test_c28_tester: don vi auth_plan ngoai yeu cau") if _dv else contextlib.nullcontext()
         _khai.__enter__()
     sha = lambda s: hashlib.sha256(s.encode("utf-8")).hexdigest()[:12]
     # ---------------- A

@@ -79,6 +79,8 @@ def main(dang):
             return chuan(e.token)
         if isinstance(e, mes_token.TokenHong):
             return "hong"
+        if type(e).__name__ == "CanDangNhapMes":
+            return "can_dang_nhap"  # B111: luot hoi khong token -> can dang nhap MES, khong goi MES
         ly = getattr(e, "ly_do", None) or getattr(e, "code", None)
         if ly == "khong_token":
             return "none"
@@ -111,7 +113,7 @@ def main(dang):
         _dv = getattr(auth_plan, "dich_vu", None)
         if _dv is None:
             return asyncio.run(_c())
-        with _dv("_b62y_cua: goi thang cua"):
+        with _dv("kiem_thu: _b62y_cua: goi thang cua"):
             return asyncio.run(_c())
 
     def header_that(mod_req):
@@ -133,6 +135,8 @@ def main(dang):
                 except mes_token.TokenHong:
                     return "hong"
                 except Exception as e:  # noqa: BLE001 — ThieuNhaMay sau khi dat _REQ_TOKEN
+                    if type(e).__name__ == "CanDangNhapMes":
+                        return "can_dang_nhap"  # B111
                     if type(e).__name__ != "ThieuNhaMay":
                         return "loi:%s" % type(e).__name__
                     if V4:
@@ -229,6 +233,10 @@ def main(dang):
                 h = oee_service.OeeService()._headers("/x", v)["Authorization"]
         except mes_token.TokenHong:
             return "hong"
+        except Exception as e:  # noqa: BLE001
+            if type(e).__name__ == "CanDangNhapMes":
+                return "can_dang_nhap"  # B111: khai nguoi hoi khong token -> header khong dung duoc
+            raise
         return chuan(h[len("Bearer "):]) if h.startswith("Bearer ") else "loi:header:%r" % h
 
     def khoa(v):

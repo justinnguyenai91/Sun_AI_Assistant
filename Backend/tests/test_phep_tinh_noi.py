@@ -341,7 +341,7 @@ def ask2(client, text, plan, sid, saved=None, bang=None, cat=None):
     CAP["about"], CAP["analysis"] = [], []
     Lich.goi = []
     SET_LOG.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

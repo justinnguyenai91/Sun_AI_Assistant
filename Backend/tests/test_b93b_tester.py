@@ -68,10 +68,12 @@ def danh_sach_ca():
         for loc in LOC:
             ca.append(("h429_%s_%s" % (loai, loc), loai, loc, ["h429"], True, ""))
         ca.append(("h404_%s_vi" % loai, loai, "vi", ["h404"], True, ""))
-        ca.append(("h504_%s_en" % loai, loai, "en", ["h504"], False, ""))
+        # B111: h504 / ce truoc day chay khong token (che do dich vu) - kich ban loi HTTP / mang khong phu thuoc token;
+        # nay khong token = can dang nhap (0 luot MES) nen chay bang token nguoi hoi
+        ca.append(("h504_%s_en" % loai, loai, "en", ["h504"], True, ""))
         ca.append(("html200_%s" % loai, loai, "vi", ["html200"], True, ""))
         ca.append(("ct_%s" % loai, loai, "vi", ["ConnectTimeout"], True, ""))
-        ca.append(("ce_%s" % loai, loai, "en", ["ConnectError"], False, ""))
+        ca.append(("ce_%s" % loai, loai, "en", ["ConnectError"], True, ""))
         for q in ("q401", "q601"):
             for tok in (True, False):
                 ca.append(("%s_%s_%s" % (q, loai, "user" if tok else "svc"), loai, "vi", [q], tok, ""))
@@ -430,6 +432,8 @@ def kiem(kq, log, goc_kq=None, ds=None):
         elif ten.startswith(("q401_", "q601_")):
             # 401 + token nguoi hoi = quyen cua nguoi hoi; 601 (thieu FeatureCode) = loi cau hinh Sun -> mes_unauthorized
             want = "no_permission" if (ten.endswith("_user") and ten.startswith("q401")) else "mes_unauthorized"
+            if ten.endswith("_svc"):  # B111: khong token -> can dang nhap MES, khong toi MES
+                want = "mes_login_required"
             check("%s: nhanh quyen %s (duoc %s / %s)" % (ten, want, v["error"], v["chat_text"][:120]),
                   v["error"] == want)
             check("%s: khong cau B93" % ten, "mes_http_error" not in v["raw"] and DAU["vi"] not in v["chat_text"])

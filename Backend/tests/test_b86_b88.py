@@ -126,7 +126,7 @@ def ask(text, locale="vi", sid="b86-phien"):
     ROUTE.clear()
     SAVED_MSG.clear()
     GOI_LS.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"locale": locale, "session_id": sid}},
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

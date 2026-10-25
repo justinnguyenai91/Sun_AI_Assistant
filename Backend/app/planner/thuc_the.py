@@ -809,7 +809,9 @@ async def nha_may_co_quyen(fac_api: Any, args: Any = None) -> List[str]:
     from app.adapters.tra_kho_service import _thang_kiem
     from .factory_registry import is_production
 
-    tok = _ap.token_nguoi_hoi()
+    # B111: buoc goi y (khong phai cau tra loi so) -> luot khong token chi la "khong goi y nha may khac", khong nem
+    # CanDangNhapMes (cau khai ho so / chao van tra loi). _token_ok goi MES van qua auth_plan.authorization.
+    tok = _ap.token_neu_co()
     if not tok:
         return []  # khai khong token / dich_vu: khong co token nguoi hoi de MES xac nhan quyen
     fac = api_code(_sach(fac_api).strip())

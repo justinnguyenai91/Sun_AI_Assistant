@@ -496,7 +496,7 @@ def ask(client, text, plan, sid, saved=None, factory="TMS", locale="vi"):
     ctx = {"locale": locale, "session_id": sid}
     if factory:
         ctx["factoryCode"] = factory
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:

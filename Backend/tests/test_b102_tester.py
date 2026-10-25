@@ -259,7 +259,7 @@ def _probe(backend, chon):
             GOI.clear()
             MODE[0] = mes
             try:
-                r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+                r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
                                                                              "session_id": sid}},
                                 headers={"Authorization": "Bearer " + key})
             finally:
@@ -275,7 +275,7 @@ def _probe(backend, chon):
         anh_par = {}
 
         async def _mot(sid, loc, cau, ac):
-            r = await ac.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+            r = await ac.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
                                                                            "session_id": sid}},
                               headers={"Authorization": "Bearer " + key})
             return sid, r
@@ -291,7 +291,7 @@ def _probe(backend, chon):
             KHO.pop(s, None)
             _don_luot()
             MODE[0] = H599
-            r = client.post("/analyze", json={"input": c, "context": {"locale": l, "factoryCode": "TMS",
+            r = client.post("/analyze", json={"input": c, "context": {"mesToken": "token-test-b111-gia", "locale": l, "factoryCode": "TMS",
                                                                      "session_id": s}},
                             headers={"Authorization": "Bearer " + key})
             rieng[s] = (KHO.get(s) or {}).copy()
@@ -550,7 +550,13 @@ _rc_src = open(os.path.join(APP, "cache", "redis_cache.py"), encoding="utf-8").r
 check("D: redis_cache chi doc ':last_result' trong get_last_result",
       len(re.findall(r'self\.get\(f"session:\{session_id\}:last_result"\)', _rc_src)) == 1 and
       re.search(r"def get_last_result.*?return await self\.get\(f\"session:\{session_id\}:last_result\"\)", _rc_src,
-                re.S) is not None and _rc_src.count(':last_result"') == 3)
+                re.S) is not None and _rc_src.count(':last_result"') == 4)
+# B111: dong ':last_result"' thu 4 = co_last_result (chi redis exists, KHONG doc du lieu: kiem chu phien o history khi
+# luot khong token - get_last_result nem CanDangNhapMes) -> kiem than ham khong co self.get / get_last_result
+_co = re.search(r"async def co_last_result.*?(?=\n    async def |\n    def |\Z)", _rc_src, re.S)
+check("D: co_last_result chi kiem ton tai (redis exists), khong doc bang (B111)",
+      _co is not None and "redis_client.exists(" in _co.group(0) and "self.get(" not in _co.group(0)
+      and ".get(" not in _co.group(0))
 _cat = []
 for goc, _d, fs in os.walk(APP):
     for f in fs:

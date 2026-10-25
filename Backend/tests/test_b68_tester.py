@@ -265,7 +265,7 @@ def ask(sid_ctx, uid, text=CAU):
     ctx.update(sid_ctx)
     if uid is not None:
         ctx["userId"] = uid
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -291,6 +291,11 @@ TRUE_LAST = {"s-A": [{"line": SECRET, "oee": 50.0}], "s-orphan": [{"line": SECRE
 async def fake_last2(session_id):
     LAST_SIDS.append(session_id)
     return TRUE_LAST.get(session_id)
+
+
+async def fake_co2(session_id):
+    # B111: history kiem "co bang mo coi" bang co_last_result (chi ton tai, khong doc du lieu) - cung nguon TRUE_LAST
+    return session_id in TRUE_LAST
 
 
 def lo(b):
@@ -329,7 +334,7 @@ def phan_t():
     DB["db"] = _Db({"s-A": A})
     Ctx.sids = []
     del LAST_SIDS[:]
-    r = client.post("/analyze", json={"input": CHART, "context": {"locale": "vi", "session_id": "s-A", "user_id": A}},
+    r = client.post("/analyze", json={"input": CHART, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s-A", "user_id": A}},
                     headers={"Authorization": "Bearer " + API_KEY})
     check("T2b chi user_id=A: van la chu", r.json().get("session_id") == "s-A" and lo(r.json()))
     # 3. sid o header / query / body goc: khong co tac dung
@@ -338,7 +343,7 @@ def phan_t():
     del LAST_SIDS[:]
     r = client.post("/analyze?session_id=s-A&sessionId=s-A",
                     json={"input": CHART, "session_id": "s-A", "sessionId": "s-A", "conversation_id": "s-A",
-                          "context": {"locale": "vi", "userId": B}},
+                          "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "userId": B}},
                     headers={"Authorization": "Bearer " + API_KEY, "X-Session-Id": "s-A", "Session-Id": "s-A"})
     b = r.json()
     check("T3 sid o header/query/body goc: khong lo, khong dung s-A", not lo(b) and b.get("session_id") != "s-A"
@@ -414,13 +419,15 @@ def phan_t():
 
 
 REAL2 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "ctx": appmod.context_manager,
-         "route": llm_router.route_llm, "last": RC.get_last_result, "get": RC.get, "req": mes_gateway.request}
+         "route": llm_router.route_llm, "last": RC.get_last_result, "get": RC.get, "req": mes_gateway.request,
+         "co": RC.co_last_result}
 try:
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
     appmod.context_manager = Ctx()
     llm_router.route_llm = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("khong LLM"))
     RC.get_last_result = fake_last2
+    RC.co_last_result = fake_co2
     RC.get = fake_get
     mes_gateway.request = fake_req
     client = TestClient(appmod.app, raise_server_exceptions=False)
@@ -432,6 +439,7 @@ finally:
     appmod.context_manager = REAL2["ctx"]
     llm_router.route_llm = REAL2["route"]
     RC.get_last_result = REAL2["last"]
+    RC.co_last_result = REAL2["co"]
     RC.get = REAL2["get"]
     mes_gateway.request = REAL2["req"]
     database.get_db_session = REAL_DB

@@ -49,17 +49,20 @@ def ca():
     # T1 khong khoa API -> 401, khong ton luot select / Groq
     Groq.goi = 0
     Groq.plan = {"kind": "chat"}
-    r = c.post("/analyze", json={"input": TIN_2, "context": {"session_id": "t1"}})
+    r = c.post("/analyze", json={"input": TIN_2, "context": {"mesToken": "token-test-b111-gia", "session_id": "t1"}})
     check("T1 khong khoa API -> 401/403, 0 luot select (%s, goi=%s)" % (r.status_code, Groq.goi),
           r.status_code in (401, 403) and Groq.goi == 0)
     # T2 token MES: tuyen data thieu token -> 502 nhu cu; chat / about_result khong can; khong lo MES
     tok = {k: os.environ.pop(k, None) for k in ("EXTERNAL_API_TOKEN", "MES_API_TOKEN")}
     try:
         code, b = ask(c, "sản lượng hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "t2a")
-        check("T2a data thieu token -> 502 mes_missing_access_token (%s %s)" % (code, b.get("error")),
-              code == 502 and b.get("error") == "mes_missing_access_token" and Dem.mes == 0)
+        # B111 (luat B1): /analyze khong con dung token dich vu (env) -> thieu token dich vu KHONG con anh huong luot
+        # co token nguoi hoi (ask gui mesToken gia). Truoc B111: khong token nguoi hoi + thieu env -> 502
+        # mes_missing_access_token; nay khong token nguoi hoi -> mes_login_required (test_b111_khong_token).
+        check("T2a data, thieu token dich vu env, co token nguoi hoi -> 200 khong loi token (%s %s)"
+              % (code, b.get("error")), code == 200 and b.get("error") != "mes_missing_access_token")
         code, b = ask(c, "sản lượng hôm nay", None, "t2b")
-        check("T2b chon None, cau data thieu token -> 502 nhu cu (%s)" % code, code == 502)
+        check("T2b chon None, cau data, thieu token dich vu env -> 200 (%s)" % code, code == 200)
         code, b = ask(c, "cảm ơn nhé", {"kind": "chat"}, "t2c", saved=NC_SX)
         check("T2c chat khong token -> 200, 0 MES, 0 planner (%s)" % code,
               code == 200 and Dem.mes == 0 and not Planner.requests and _intent(b).get("tuyen") == "chat")

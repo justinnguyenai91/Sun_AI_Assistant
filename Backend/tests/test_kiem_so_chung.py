@@ -515,7 +515,7 @@ def _ask_mot(client, text, plan, sid, saved, bang, cat=False):
     Ctx.saved = dict(saved or {})
     RECORDS.clear()
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

@@ -292,7 +292,7 @@ def main(chon):
             GOI.clear()
             MODE[0] = mes
             try:
-                r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+                r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
                                                                      "session_id": sid}},
                                 headers={"Authorization": "Bearer " + key})
             finally:

@@ -338,7 +338,7 @@ def ask(client, text, rewritten):
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
         FC.store.pop(k, None)
     Ctx.saved = dict(SC_APP)
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": SID, "factoryCode": "TMS"}},
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": SID, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

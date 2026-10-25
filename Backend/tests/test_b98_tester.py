@@ -201,7 +201,7 @@ def hoi(client, text, locale, plan, saved=None, bang=None):
     Ctx.saved = dict(saved or {})
     Planner.requests = []
     LLM.prompts = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": locale, "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

@@ -233,7 +233,10 @@ def main() -> int:
                 case_id = str(case.get("id") or f"case_{idx}")
                 title = str(case.get("title") or "")
                 prompt = case.get("input")
-                context = case.get("context") or {}
+                context = dict(case.get("context") or {})
+                # B111: /analyze khong token -> "can dang nhap MES" (0 luot MES) -> gui token test (env, mac dinh gia)
+                if "mesToken" not in context:
+                    context["mesToken"] = os.environ.get("SUN_EVAL_MES_TOKEN") or "token-mes-test-eval-gia"
 
                 log.write("=" * 80 + "\n")
                 log.write(f"CASE {idx}/{len(cases)}: {case_id}\n")

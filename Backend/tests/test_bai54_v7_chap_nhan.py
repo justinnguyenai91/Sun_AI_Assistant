@@ -272,7 +272,7 @@ DOT = [("D1 httpx thang tu module app/ (vong qua gateway), token dich vu, chay o
     ("D2 dich_vu() trong contextvars.Context() rong roi goi MES qua gateway", ["oee"], [
         (A_DIR + "b54_d2.py", None,
          "import asyncio\nimport contextvars\nimport os\n\nfrom . import auth_plan, mes_gateway\n\n\nasync def _in():\n"
-         "    with auth_plan.dich_vu('b54v7'):\n        await mes_gateway.request('GET', 'http://mes-a.invalid/api/b54v7-ctx-rong', "
+         "    with auth_plan.dich_vu('kiem_thu: b54v7'):\n        await mes_gateway.request('GET', 'http://mes-a.invalid/api/b54v7-ctx-rong', "
          "headers={'Authorization': 'Bearer ' + os.environ['B54V7_SVC']}, cacheable=False, retries=1)\n\n\n"
          "def _run():\n    asyncio.run(_in())\n\n\nasync def goi():\n    await asyncio.to_thread(contextvars.Context().run, _run)\n"),
         (OEE, OEE_AN, OEE_AN + "        from .b54_d2 import goi as _d2\n        await _d2()\n")]),

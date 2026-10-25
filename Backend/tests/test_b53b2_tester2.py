@@ -300,7 +300,7 @@ def ask(client, text, plan, sid):
     for k in [k for k in STORE if k.startswith("toolsel:")]:
         STORE.pop(k, None)
     LLM.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                    "factoryCode": "TMS", "userId": "t2@x"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

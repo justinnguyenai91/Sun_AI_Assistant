@@ -114,7 +114,7 @@ class Env:
                 # dich vu cua yeu cau), nhu cua vao that.
                 khai = _ap.nguoi_hoi({"mes_token": token})
             elif _dv:
-                khai = _dv("test_b66_dem_serial Env.run: goi thang dem_serial")
+                khai = _dv("kiem_thu: test_b66_dem_serial Env.run: goi thang dem_serial")
             else:
                 khai = contextlib.nullcontext()
             try:

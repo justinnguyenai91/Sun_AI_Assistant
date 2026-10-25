@@ -10,13 +10,15 @@ cho bon duong: san_luong (/productionOrder/search), oee, wh (nhap_kho), supply (
 
 Luat ky vong:
   - Token dung duoc -> "Bearer <token do>" tren MOI luot, khong bao gio la token dich vu.
-  - Khong co khoa / None / "" / chi khoang trang -> CHE DO DICH VU theo thiet ke (gui token dich vu).
+  - Khong co khoa / None / "" / chi khoang trang -> B111 (chu SP 25/10, thay luat cu "che do dich vu"): can dang
+    nhap MES (CanDangNhapMes / mes_login_required / 401), 0 luot MES. Token dich vu chi con trong
+    auth_plan.dich_vu(ly_do) cua job noi bo (adapter goi thang khong auth).
   - B62 H72=b (chu SP 19/10): CO khoa ma hong ("Bearer " trong, chi ky tu vo hinh, ky tu ngoai ASCII in duoc o
     GIUA, xuong dong / khoang trang o giua, khong phai chuoi) -> TokenHong -> no_permission / 403, 0 luot MES,
     KHONG BAO GIO roi ve token dich vu (truoc B62 bi coi nhu khong token).
   - OEE ghep vao bang san luong (_attach_real_oee) dung token dich vu: theo thiet ke (kho-du-lieu-MES.md:654).
   - Hai request song song, hai token -> moi luot mang dung token cua request minh (ContextVar khong ro).
-  - Request khong token chay ngay sau request co token (cung task) -> token dich vu, khong mang token cu.
+  - Request khong token chay ngay sau request co token (cung task) -> B111: can dang nhap, 0 luot, khong token cu.
 
 Khong goi Groq / MES / DB that. Chay: python tests/test_b62_token_gia.py (tu thu muc Backend).
 """
@@ -172,7 +174,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _khai_tu_auth(auth):
@@ -227,6 +229,15 @@ def _kiem_mot(nhan, duong, err, cap, mong, known=False):
 DAI = "eyJ" + "A" * 6000 + "." + "b" * 2000 + "." + "c-_" * 100  # ~8,3 KB, dang JWT
 DV = "Bearer " + SVC
 HONG = object()  # ky vong: token co ma hong -> tu choi, 0 luot MES
+DANG_NHAP = object()  # B111: khong gui token (thieu / rong / khoang trang / None) -> CanDangNhapMes, 0 luot MES
+
+
+def _kiem_dang_nhap(nhan, duong, err, cap):
+    """B111 (doi ky vong, chu SP 25/10): het che do dich vu tren luot hoi -> khong token = can dang nhap MES: 0 luot
+    MES (khong token dich vu, khong goi tran), loi CanDangNhapMes (app.py tra mes_login_required)."""
+    check("%s %s: 0 luot MES (duoc %d, auth %r)" % (nhan, duong, len(cap), sorted({str(c["auth"])[:40] for c in cap})),
+          len(cap) == 0)
+    check("%s %s: nem CanDangNhapMes (duoc %s)" % (nhan, duong, err), err == "CanDangNhapMes")
 
 
 def _kiem_hong(nhan, duong, err, cap, qua_planner):
@@ -248,10 +259,10 @@ CA = [
     ("khoang trang/xuong dong dau-cuoi", "  GIA-b62 \r\n", "Bearer GIA-b62"),
     ("NBSP + zero-width + BOM dau-cuoi", " ﻿GIA-b62​", "Bearer GIA-b62"),
     ("token rat dai ~8 KB", DAI, "Bearer " + DAI),
-    # --- khong gui token (thieu / rong / chi khoang trang) -> che do dich vu nhu cu
+    # --- khong gui token (thieu / rong / chi khoang trang) -> B111: can dang nhap MES (truoc: che do dich vu)
     # --- B62 H72=b: CO gui ma hong -> TokenHong, 0 luot MES, khong bao gio token dich vu
-    ("rong", "", DV),
-    ("chi khoang trang", " \t\r\n ", DV),
+    ("rong", "", DANG_NHAP),
+    ("chi khoang trang", " \t\r\n ", DANG_NHAP),
     ("chi ky tu vo hinh", " ​﻿", HONG),
     ("chi tien to 'Bearer   '", "Bearer   ", HONG),
     ("khong ASCII o giua", "GIA-ábc", HONG),
@@ -264,7 +275,7 @@ CA = [
     ("khoang trang o giua", "GIA abc", HONG),
     ("khong phai chuoi (so)", 12345, HONG),
     ("khong phai chuoi (dict)", {"token": "GIA"}, HONG),
-    ("None", None, DV),
+    ("None", None, DANG_NHAP),
 ]
 
 def _oee_vo_khoa_cache(tok):
@@ -288,6 +299,12 @@ for nhan, tok, mong in CA:
             _kiem_hong("1 planner [%s]" % nhan, duong, err, cap, True)
             err, cap = _chay(_truc_tiep(tool, ent, "TMS", {"mes_token": tok}))
             _kiem_hong("1 adapter [%s]" % nhan, duong, err, cap, False)
+            continue
+        if mong is DANG_NHAP:
+            err, cap = _chay(_qua_planner(tool, ent, "TMS", tok))
+            _kiem_dang_nhap("1 planner [%s]" % nhan, duong, err, cap)
+            err, cap = _chay(_truc_tiep(tool, ent, "TMS", {"mes_token": tok}))
+            _kiem_dang_nhap("1 adapter [%s]" % nhan, duong, err, cap)
             continue
         err, cap = _chay(_qua_planner(tool, ent, "TMS", tok))
         _kiem_mot("1 planner [%s]" % nhan, duong, err, cap, mong)
@@ -324,18 +341,19 @@ check("1 'Bearer Bearer GIA' -> 'Bearer GIA-b62' (duoc %r)" % sorted({str(c["aut
       bool(cap) and all(c["auth"] == "Bearer GIA-b62" for c in cap))
 
 
-# ---------------------------------------------------------------- 2. khong token = che do dich vu (T09)
-# Thiet ke: MES goi Sun khong kem token -> Sun chay bang token dich vu (EXTERNAL_API_TOKEN / OEE_API_TOKEN).
+# ---------------------------------------------------------------- 2. khong token
+# B111 (doi ky vong): truoc day luot hoi khong token -> token dich vu (T09). Nay luot hoi (planner, khai nguoi hoi
+# khong token) -> can dang nhap MES, 0 luot MES. Token dich vu CHI con trong dich_vu(ly_do) cua job noi bo
+# (adapter goi thang khong auth = khai dich_vu("kiem_thu: ...")) -> van DV.
 for tool, ent, duong in DUONG:
     err, cap = _chay(_qua_planner(tool, ent, "TMS"))
-    _kiem_mot("2 planner [khong khoa token] (che do dich vu)", duong, err, cap, DV)
+    _kiem_dang_nhap("2 planner [khong khoa token] (B111 can dang nhap)", duong, err, cap)
     err, cap = _chay(_truc_tiep(tool, ent, "TMS"))
-    _kiem_mot("2 adapter [khong auth] (che do dich vu)", duong, err, cap, DV)
+    _kiem_mot("2 adapter [khong auth] (job dich_vu khai bao)", duong, err, cap, DV)
     # BIET (B62, de xuat sua sau): oee/wh execute goi `(plan.get("auth") or {}).get` -> auth la chuoi nem
     # AttributeError truoc HTTP (supply da sua o B09c2b3). Planner khong bao gio dat auth la chuoi.
     err, cap = _chay(_truc_tiep(tool, ent, "TMS", "chuoi-khong-phai-dict"))
-    _kiem_mot("2 adapter [auth khong phai dict] (che do dich vu)", duong, err, cap, DV,
-              known=duong in ("oee", "wh"))
+    _kiem_dang_nhap("2 adapter [auth khong phai dict] (B111 can dang nhap)", duong, err, cap)
 
 
 # ---------------------------------------------------------------- 3. hai request song song, hai token
@@ -368,7 +386,12 @@ for tool, ent, duong in DUONG:
     _, cap = _chay(_hai_adapter())
     _kiem_song_song("3 adapter song song %s" % duong, cap, "GIA-A-song-song", "GIA-B-song-song")
     _, cap = _chay(_co_va_khong())
-    _kiem_song_song("3 planner co token // khong token %s" % duong, cap, "GIA-A-song-song", SVC)
+    # B111: request khong token -> 0 luot MES (truoc: DJVN mang token dich vu)
+    _a = [c for c in cap if c["host"] == HOST_A]
+    check("3 planner co token // khong token %s: TMS co luot, chi token A" % duong,
+          bool(_a) and all(c["auth"] == "Bearer GIA-A-song-song" for c in _a))
+    check("3 planner co token // khong token %s: request khong token 0 luot MES (B111)" % duong,
+          not [c for c in cap if c["host"] == HOST_B])
 
 
 # ---------------------------------------------------------------- 4. khong token NGAY SAU co token (cung task)
@@ -393,7 +416,12 @@ for tool, ent, duong in DUONG:
         sau = list(CAP)
         check("4 %s %s: luot dau mang token nguoi hoi" % (loi, duong),
               bool(truoc) and all(c["auth"] == "Bearer GIA-truoc" for c in truoc))
-        _kiem_mot("4 %s [khong token ngay sau co token]" % loi, duong, err2, sau, DV)
+        if loi == "planner":
+            # B111: luot hoi khong token ngay sau luot co token -> can dang nhap, 0 luot MES (khong muon token truoc,
+            # khong cache, khong token dich vu)
+            _kiem_dang_nhap("4 %s [khong token ngay sau co token]" % loi, duong, err2, sau)
+        else:
+            _kiem_mot("4 %s [khong token ngay sau co token] (job dich_vu)" % loi, duong, err2, sau, DV)
 
 # Goi _headers() (khong qua execute) sau mot execute co token trong CUNG khai bao: BAI 54 v4 bo _REQ_TOKEN, header
 # doc khai bao nguoi hoi -> van la token nguoi hoi trong khai bao; o day chi ghi nhan hanh vi.
@@ -462,8 +490,9 @@ finally:
     _ap_5b._NGUOI_HOI = _REQ_GOC
 
 
-# ---------------------------------------------------------------- 7. B62 H72=b: thieu/rong -> DV; co ma hong -> tu choi
-# Moi ca in XANH/DO. Luat (chu SP 19/10): khoa token thieu / None / "" / chi khoang trang -> token dich vu nhu cu;
+# ---------------------------------------------------------------- 7. B62 H72=b + B111: thieu/rong -> can dang nhap; hong -> tu choi
+# Moi ca in XANH/DO. Luat B111 (chu SP 25/10, thay luat 19/10): khoa token thieu / None / "" / chi khoang trang ->
+# can dang nhap MES (mes_login_required / 401), 0 luot MES, KHONG token dich vu;
 # CO gia tri ma hong -> no_permission (/analyze) hoac 403 (/files/mes), 0 luot MES, khong bao gio token dich vu.
 def mau(name, cond):
     print(("XANH " if cond else "DO   ") + name)
@@ -569,10 +598,13 @@ def _po(cap):
 
 
 def _ca_dv(nhan, ctx_tok):
+    """B111 (doi ky vong, chu SP 25/10): thieu / None / "" / chi khoang trang -> KHONG con token dich vu; tra
+    mes_login_required (can dang nhap MES), 0 luot MES, planner khong chay. Truoc B111: chay bang token dich vu."""
     body, cap, chay = _hoi(ctx_tok)
-    mau("%s /analyze: khong bi chan (error=%s) va planner co chay" % (nhan, body.get("error")),
-        body.get("error") != "no_permission" and chay)
-    mau("%s /analyze: luot %s mang token dich vu (%s)" % (nhan, PO, _po(cap)), _po(cap) == [DV])
+    mau("%s /analyze: error=mes_login_required (duoc %s)" % (nhan, body.get("error")),
+        body.get("error") == "mes_login_required")
+    mau("%s /analyze: 0 luot MES, planner khong chay (luot=%d %s, planner=%s)" % (nhan, len(cap), _po(cap), chay),
+        not cap and not chay)
 
 
 def _ca_hong_app(nhan, ctx_tok):
@@ -585,13 +617,13 @@ def _ca_hong_app(nhan, ctx_tok):
         not cap and not chay)
 
 
-# 7a. thieu khoa / None -> DV
+# 7a. thieu khoa / None -> B111: can dang nhap MES (truoc: DV)
 mau("7a pick_user_token({}) = None", mes_token.pick_user_token({}) is None)
 mau("7a pick_user_token(mesToken=None) = None", mes_token.pick_user_token({"mesToken": None}) is None)
 _ca_dv("7a [thieu khoa]", {})
 _ca_dv("7a [mesToken=None]", {"mesToken": None})
 
-# 7b. "" / chi khoang trang -> DV; "Bearer " / "Bearer   " / chi ky tu vo hinh -> no_permission
+# 7b. "" / chi khoang trang -> B111: can dang nhap MES (truoc: DV); "Bearer " / "Bearer   " / chi ky tu vo hinh -> no_permission
 for _nhan, _v in (("rong", ""), ("khoang trang", "  \t "), ("NBSP", " ")):
     mau("7b pick_user_token(%s) = None" % _nhan, mes_token.pick_user_token({"mesToken": _v}) is None)
     _ca_dv("7b [%s]" % _nhan, {"mesToken": _v})
@@ -649,23 +681,26 @@ for _nhan, _hs, _mong in (
         ("dung + hong", ["GIA-dung", "GIA abc"], "Bearer GIA-dung"),
         ("rong + hong", ["", "Bearer "], 403),
         ("rong + dung", ["", "GIA-dung"], "Bearer GIA-dung"),
-        ("rong + rong", ["", "  "], DV)):
+        ("rong + rong", ["", "  "], 401)):  # B111: khong token -> 401 can dang nhap (truoc: DV)
     _code, cap = _tai_file([("X-Mes-Token", h) for h in _hs])
     _auths = [c["auth"] for c in cap]
-    if _mong == 403:
-        mau("7f /files/mes [%s]: 403, 0 luot (code=%s luot=%d)" % (_nhan, _code, len(cap)), _code == 403 and not cap)
+    if _mong in (401, 403):
+        mau("7f /files/mes [%s]: %d, 0 luot (code=%s luot=%d)" % (_nhan, _mong, _code, len(cap)),
+            _code == _mong and not cap)
     else:
         mau("7f /files/mes [%s]: auth %r (code=%s %s)" % (_nhan, _mong[:20], _code, [str(a)[:20] for a in _auths]),
             _code == 200 and _auths == [_mong])
 
 # 7g. Authorization cua /analyze (khoa API Sun) khong bao gio sang MES
-for _nhan, _ctx in (("khong token", {}), ("token hop le", {"mesToken": "GIA-7g"})):
-    body, cap, _ = _hoi(_ctx)
-    mau("7g /analyze [%s]: %d luot, khong luot nao mang khoa API Sun" % (_nhan, len(cap)),
-        bool(cap) and all(API_KEY not in str(c["auth"]) for c in cap))
+body, cap, _ = _hoi({"mesToken": "GIA-7g"})
+mau("7g /analyze [token hop le]: %d luot, khong luot nao mang khoa API Sun" % len(cap),
+    bool(cap) and all(API_KEY not in str(c["auth"]) for c in cap))
+# B111 (doi ky vong): khong token -> 0 luot MES (truoc: luot mang token dich vu, khong khoa API Sun)
+body, cap, _ = _hoi({})
+mau("7g /analyze [khong token]: 0 luot MES (B111) (%d luot)" % len(cap), not cap)
 _code, cap = _tai_file([])
-mau("7g /files/mes [khong X-Mes-Token]: dung token dich vu, khong khoa API Sun (%s)" % [str(c["auth"])[:20] for c in cap],
-    [c["auth"] for c in cap] == [DV])
+mau("7g /files/mes [khong X-Mes-Token]: 401, 0 luot MES (B111) (code=%s %s)" % (_code, [str(c["auth"])[:20] for c in cap]),
+    _code == 401 and not cap)
 
 # 7h. MES gia 401/403/601 -> no_permission, khong luot thu hai bang DV, cache gateway khong luu loi
 for _st in (401, 403, 601):

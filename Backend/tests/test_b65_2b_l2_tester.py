@@ -238,7 +238,7 @@ def phan_contextvar():
     def chay(i):
         llm = (i % 2 == 0)
         r = client.post("/analyze", json={"input": ("LLMX " if llm else "") + "sản lượng hôm nay theo line",
-                                          "context": {"locale": "vi", "session_id": "ss%d" % i,
+                                          "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "ss%d" % i,
                                                       "factoryCode": "TMS"}},
                         headers={"Authorization": "Bearer " + API_KEY})
         with khoa:
@@ -271,7 +271,7 @@ def _hoi2(client, text, plan, sid="s_t4", plan_exec=None):
     if plan_exec is not None:
         appmod.planner = plan_exec
     try:
-        r = client.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid,
+        r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                         "factoryCode": "TMS"}},
                         headers={"Authorization": "Bearer " + API_KEY})
     finally:
@@ -387,7 +387,7 @@ def _hoi2_tra(client, tra):
     RECORDS.clear()
     BatLog.dong = []
     r = client.post("/analyze", json={"input": "sản lượng hôm nay theo line",
-                                      "context": {"locale": "vi", "session_id": "s_ls", "factoryCode": "TMS"}},
+                                      "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s_ls", "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     b = r.json()
     return r.status_code, b, [], list(RECORDS), len(GiaLLM.goi)

@@ -267,6 +267,11 @@ async def fake_get(key):
     return None
 
 
+async def fake_co(session_id):
+    # B111: history kiem "co bang mo coi" bang co_last_result (chi ton tai, khong doc du lieu) - cung nguon fake_last
+    return (await fake_last(session_id)) is not None
+
+
 async def fake_req(method, url, *a, **kw):
     MES_URLS.append(url)
     return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
@@ -282,7 +287,7 @@ def ask(sid_ctx, uid, text=CAU):
     ctx.update(sid_ctx)
     if uid is not None:
         ctx["userId"] = uid
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -425,6 +430,13 @@ async def st_del(key):
     STORE.pop(key, None)
 
 
+async def st_co(session_id):
+    # B111: co_last_result tren cung STORE (chi ton tai khoa)
+    if STORE.get("__loi__"):
+        raise RuntimeError("b68: Redis rot")
+    return "session:%s:last_result" % session_id in STORE
+
+
 def phan_e(H):
     from app.cache import redis_cache as rcm
     p = H.phien_hop_le
@@ -505,7 +517,7 @@ def phan_e(H):
 # ------------------------------------------------------------------ chay
 REAL = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "ctx": appmod.context_manager,
         "route": llm_router.route_llm, "last": RC.get_last_result, "get": RC.get, "req": mes_gateway.request,
-        "phl": history.phien_hop_le}
+        "phl": history.phien_hop_le, "co": RC.co_last_result}
 client = None
 logging.getLogger().setLevel(logging.ERROR)
 try:
@@ -517,6 +529,7 @@ try:
     appmod.context_manager = Ctx()
     llm_router.route_llm = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("khong duoc goi LLM"))
     RC.get_last_result = fake_last
+    RC.co_last_result = fake_co
     RC.get = fake_get
     mes_gateway.request = fake_req
     client = TestClient(appmod.app, raise_server_exceptions=False)
@@ -524,13 +537,14 @@ try:
     REAL_RC = {"get": RC.get, "set": RC.set, "delete": RC.delete, "last": RC.get_last_result}
     RC.get, RC.set, RC.delete = st_get, st_set, st_del
     RC.get_last_result = REAL["last"]
+    RC.co_last_result = st_co
     try:
         phan_e(history)
         # dot bien E: bo so chu / bo kiem bang mo coi trong Redis -> E do; khoa_phien thieu bang tam -> E do
         with open(history.__file__, encoding="utf-8") as f:
             src_h = f.read()
         for ten, tu, bang in (("bo so chu Redis", 'return chu.get("u") == user_id', "return True"),
-                              ("bo kiem bang mo coi", "if await _rc.get_last_result(session_id) is not None:",
+                              ("bo kiem bang mo coi", "if await _rc.co_last_result(session_id):",
                                "if False:")):
             if src_h.count(tu) != 1:
                 check("E tim thay doan dot bien %s" % ten, False)
@@ -556,6 +570,7 @@ try:
     finally:
         RC.get, RC.set, RC.delete = REAL_RC["get"], REAL_RC["set"], REAL_RC["delete"]
         RC.get_last_result = fake_last
+        RC.co_last_result = fake_co
         STORE.clear()
 
     # D. dot bien 1: phien_hop_le luon True -> B phai do
@@ -610,6 +625,7 @@ finally:
     appmod.context_manager = REAL["ctx"]
     llm_router.route_llm = REAL["route"]
     RC.get_last_result = REAL["last"]
+    RC.co_last_result = REAL["co"]
     RC.get = REAL["get"]
     mes_gateway.request = REAL["req"]
     history.phien_hop_le = REAL["phl"]

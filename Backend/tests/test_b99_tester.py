@@ -161,7 +161,7 @@ class Env:
                 _ap = None
             _dv = getattr(_ap, "dich_vu", None)
             try:
-                with _dv("test_b99_tester Env.run: goi thang dem_serial") if _dv else contextlib.nullcontext():
+                with _dv("kiem_thu: test_b99_tester Env.run: goi thang dem_serial") if _dv else contextlib.nullcontext():
                     return asyncio.run(D.chay(plan))
             except D._CauCoDinh as e:
                 return {"loi": e, "chat_text": e.text(locale), "rows": []}

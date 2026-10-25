@@ -107,7 +107,7 @@ def chay(coro_fn, khai):
         if khai[0] == "chua":
             return await coro_fn()
         if khai[0] == "dich_vu":
-            with auth_plan.dich_vu("test_bai54_v4: cua phu goi thang"):
+            with auth_plan.dich_vu("kiem_thu: test_bai54_v4: cua phu goi thang"):
                 return await coro_fn()
         with auth_plan.nguoi_hoi(khai[1]):
             return await coro_fn()
@@ -134,7 +134,8 @@ def kq_token(khai, plan):
 
 
 for ten, khai, mong in (("khai USER2", ("yeu_cau", {"mesToken": USER2}), USER2),
-                        ("khai khong token", ("yeu_cau", {}), None),
+                        # B111: luot hoi khong token -> CanDangNhapMes (truoc B111: None = token dich vu)
+                        ("khai khong token", ("yeu_cau", {}), "LOI:CanDangNhapMes"),
                         ("khai hong", ("yeu_cau", {"mesToken": "ab​cd"}), "LOI:TokenHong"),
                         ("dich_vu", ("dich_vu",), None),
                         ("chua khai", ("chua",), "LOI:ChuaKhaiNguoiHoi")):
@@ -151,9 +152,10 @@ for ten, khai, tok, mong in (
         ("khai USER, tham so trung", ("yeu_cau", {"mesToken": USER}), USER, B_USER),
         ("khai USER, tham so 'Bearer USER' (lam sach trung)", ("yeu_cau", {"mesToken": USER}), "Bearer " + USER, B_USER),
         ("khai USER, tham so USER2", ("yeu_cau", {"mesToken": USER}), USER2, "LOI:TronNguoiHoi"),
-        ("khai khong token, tham so USER", ("yeu_cau", {}), USER, "LOI:TronNguoiHoi"),
+        # B111: khong token -> CanDangNhapMes truoc so khop tham so (khong dung USER, khong dich vu)
+        ("khai khong token, tham so USER", ("yeu_cau", {}), USER, "LOI:CanDangNhapMes"),
         ("dich_vu, tham so USER", ("dich_vu",), USER, "LOI:TronNguoiHoi"),
-        ("khai khong token", ("yeu_cau", {}), None, B_SVC),
+        ("khai khong token", ("yeu_cau", {}), None, "LOI:CanDangNhapMes"),  # B111 (truoc: B_SVC)
         ("dich_vu", ("dich_vu",), None, B_SVC),
         ("khai USER, tham so rong", ("yeu_cau", {"mesToken": USER}), "  ", B_USER)):
     async def _f(tok=tok):
@@ -220,8 +222,9 @@ for nhom, cuas in (("OEE", cua_oee()), ("WH", cua_wh()), ("SUPPLY", cua_supply()
             check("C %s | dich_vu -> moi luot SVC" % ten, e is None and CAP and all(a == B_SVC for a in auths()),
                   (repr(e), auths()))
             _, e = goi(ten, fn, ("yeu_cau", {}), None)
-            check("C %s | khai khong token -> moi luot SVC" % ten, e is None and CAP and all(a == B_SVC for a in auths()),
-                  (repr(e), auths()))
+            # B111: khai khong token -> CanDangNhapMes, 0 luot MES (truoc B111: moi luot SVC)
+            check("C %s | khai khong token -> CanDangNhapMes, 0 luot MES (B111)" % ten,
+                  type(e).__name__ == "CanDangNhapMes" and not CAP, (repr(e), auths()))
         else:
             _, e = goi(ten, fn, ("yeu_cau", {"mesToken": USER}), USER)
             check("C %s | khai USER, token USER -> 1 luot USER" % ten, e is None and auths() == [B_USER],
@@ -429,8 +432,9 @@ for fc in ("TMS", "DJVN"):
               and PLAN_THAY and not any(PLAN_THAY), (code, sorted(set(auths())), PLAN_THAY))
         reset()
         code, b = hoi(cau, loc, fc, {})
-        check(n + ": khong token -> moi luot SVC", code == 200 and CAP and all(c["auth"] == B_SVC for c in CAP),
-              (code, sorted(set(auths()))))
+        # B111: khong token -> mes_login_required, 0 luot MES (truoc B111: moi luot SVC)
+        check(n + ": khong token -> mes_login_required, 0 luot MES (B111)",
+              code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), sorted(set(auths()))))
         reset()
         code, b = hoi(cau, loc, fc, {"mesToken": "x​y"})
         check(n + ": token hong -> no_permission, 0 luot", b.get("error") == "no_permission" and not CAP,

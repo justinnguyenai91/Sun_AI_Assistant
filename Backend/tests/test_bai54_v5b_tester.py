@@ -113,7 +113,7 @@ def chay(coro_fn, khai):
         if khai[0] == "chua":
             return await coro_fn()
         if khai[0] == "dich_vu":
-            with auth_plan.dich_vu("test_bai54_v5_tester"):
+            with auth_plan.dich_vu("kiem_thu: test_bai54_v5_tester"):
                 return await coro_fn()
         with auth_plan.nguoi_hoi(khai[1]):
             return await coro_fn()
@@ -283,16 +283,14 @@ for fc, ds in CAU.items():
             code, b = hoi(cau, loc, fc, {})
         finally:
             MODE["401"] = False
-        if CAP:
-            check(n + ": khong gui token, token tich hop bi MES 401 -> mes_unauthorized (khong 500, khong rong im lang)",
-                  code == 200 and b.get("error") == "mes_unauthorized", (code, b.get("error"), b.get("chat_text", "")[:60]))
-        else:
-            check(n + ": (khong goi MES) khong gui token -> khong loi", code == 200 and not b.get("error"), (code, b.get("error")))
-        # token ""/khoang trang = khong gui -> che do dich vu, KHONG no_permission
+        # B111: khong gui token -> mes_login_required, 0 luot MES (truoc B111: chay bang token tich hop/dich vu)
+        check(n + ": khong gui token -> 200 mes_login_required, 0 luot MES (B111, khong token tich hop)",
+              code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), len(CAP)))
+        # token ""/khoang trang = khong gui -> can dang nhap MES (B111), KHONG no_permission
         reset()
         code, b = hoi(cau, loc, fc, {"mesToken": "   "})
-        check(n + ": mesToken khoang trang = khong gui -> khong no_permission", b.get("error") != "no_permission" and code != 500,
-              (code, b.get("error")))
+        check(n + ": mesToken khoang trang = khong gui -> mes_login_required, 0 luot, khong no_permission",
+              code == 200 and b.get("error") == "mes_login_required" and not CAP, (code, b.get("error"), len(CAP)))
 
 # ======================================================================= I. tiem loi khai bao tai TUNG lan doc khai bao
 # Moi cho doc khai bao qua auth_plan.token_nguoi_hoi. Dem so lan doc o mot cau, roi lan luot cho lan thu k nem
@@ -579,7 +577,8 @@ check("P khai A, authorization(svc, token=None) -> Bearer A (khong lui ve dich v
 r_, e_ = _ket(lambda: _kha({"mesToken": "a b"}, lambda: auth_plan.authorization(SVC, A)))
 check("P khai hong, authorization(svc, token=A) -> TokenHong (khong dung A)", isinstance(e_, HONG), (r_, e_))
 r_, e_ = _ket(lambda: _kha({}, lambda: auth_plan.authorization(SVC, B)))
-check("P khai khong token (che do dich vu), token=B -> TronNguoiHoi", isinstance(e_, TRON), (r_, e_))
+# B111: khai khong token -> CanDangNhapMes (khong con che do dich vu tren luot hoi)
+check("P khai khong token, token=B -> CanDangNhapMes (B111)", type(e_).__name__ == "CanDangNhapMes", (r_, e_))
 for ten_, svc_ in (("oee", oee_service.get_oee_service()), ("wh", wh_service.get_wh_service()),
                    ("supply", supply_service.get_supply_service())):
     r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: svc_._headers("/p", B)))
@@ -587,7 +586,8 @@ for ten_, svc_ in (("oee", oee_service.get_oee_service()), ("wh", wh_service.get
     r_, e_ = _ket(lambda: _kha({"mesToken": A}, lambda: svc_._headers("/p")["Authorization"]))
     check("P %s._headers(path) duoi khai A -> Bearer A" % ten_, r_ == BA and e_ is None, (r_, e_))
     r_, e_ = _ket(lambda: _kha({}, lambda: svc_._headers("/p")["Authorization"]))
-    check("P %s._headers(path) duoi khai khong token -> token dich vu" % ten_, r_ == BS and e_ is None, (r_, e_))
+    check("P %s._headers(path) duoi khai khong token -> CanDangNhapMes (B111)" % ten_,
+          r_ is None and type(e_).__name__ == "CanDangNhapMes", (r_, e_))
 
 # ======================================================================= M. dot bien san pham (chay SAU commit; BAI54V5BT_DOT=1)
 APP = "app/app.py"

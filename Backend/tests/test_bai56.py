@@ -277,6 +277,10 @@ for ten, v in sorted(kq.items()):
         ma_mong = "mes_unauthorized"  # 601 = MES tu choi token (khong phai thieu quyen): cung ma voi ban goc
     else:
         ma_mong = mong[0]
+    if tok == "svc":
+        # B111 (luat B1): ca "_svc" (khong gui token nguoi hoi) truoc day chay che do dich vu toi MES; nay khong token =
+        # can dang nhap MES truoc moi luot MES -> mes_login_required, bat ke MES gia tra gi
+        ma_mong = "mes_login_required"
     ct = v["chat_text"]
     check("D1 %s: HTTP 200 + error=%s (co %s/%s)" % (ten, ma_mong, v["http"], v["error"]),
           v["http"] == 200 and v["error"] == ma_mong)
@@ -322,7 +326,8 @@ try:
     if ok_goc:
         kq_cu, _ = chay_probe(os.path.join(tmp_goc, "Backend"))
         check("D11 ban goc %s chay du ca" % GOC, len(kq_cu) == len(kq))
-        khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_ko") and "_fr_" not in n
+        # B111: ca _svc (khong token) doi co chu y -> mes_login_required, khong so voi ban goc
+        khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_svc") and not n.endswith("_ko") and "_fr_" not in n
                 and "_ja_" not in n and not n.endswith(("_fr", "_ja"))
                 and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
         check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)

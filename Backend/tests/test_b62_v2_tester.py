@@ -2,7 +2,8 @@
 """B62-v2 tester — ca pha them cho luat H72=b (token MES hong -> no_permission, khong bao gio token dich vu).
 
 Qua /analyze that (TestClient) + httpx.MockTransport (host .invalid): 0 Groq, 0 MES that.
-  1 phien nhieu luot: luot 1 token dung, luot 2 hong -> no_permission; luot 3 khong token -> DV (khong giu token cu)
+  1 phien nhieu luot: luot 1 token dung, luot 2 hong -> no_permission; luot 3 khong token -> B111: mes_login_required,
+    0 luot MES (truoc: DV) (khong giu token cu)
   2 cache gateway: token A roi token B / DV / hong khong nhan du lieu hoac header cua A
   3 hai request song song token dung / hong
   4 header X-Mes-Token hoa/thuong khac nhau; token 64KB; chuoi "null"/"undefined"/"None"; JWT co . _ - =
@@ -181,8 +182,9 @@ code, b, cap, chay, _ = hoi({"mesToken": "TOK-A-luot1"}, sid=SID)
 mau("1 luot 1 token dung: luot MES mang Bearer TOK-A-luot1 (%s)" % auths(cap), auths(cap) == ["Bearer TOK-A-luot1"])
 b, _ = hong_ok("1 luot 2 (cung phien) token hong", {"mesToken": "TOK abc"}, sid=SID, giu_cache=True)
 code, b, cap, chay, _ = hoi({}, sid=SID, giu_cache=True)
-mau("1 luot 3 khong token (cung phien, giu cache): chi token DV, khong TOK-A (%s)" % auths(cap),
-    bool(cap) and auths(cap) == [DV])
+# B111 (doi ky vong, chu SP 25/10): khong token -> mes_login_required, 0 luot MES (truoc: chi token DV)
+mau("1 luot 3 khong token (cung phien, giu cache): mes_login_required, 0 luot MES, khong TOK-A (err=%s %s)"
+    % (b.get("error"), auths_all(cap)), b.get("error") == "mes_login_required" and not cap)
 code, b, cap, chay, _ = hoi({"mesToken": "TOK-B-luot4"}, sid=SID, giu_cache=True)
 mau("1 luot 4 token B: chi Bearer TOK-B-luot4 (%s)" % auths(cap), auths(cap) == ["Bearer TOK-B-luot4"])
 hong_ok("1 luot 5 hong dang mes_token (snake) sau token dung", {"mes_token": 123456}, sid=SID, giu_cache=True)
@@ -193,7 +195,9 @@ code, b, cap, chay, _ = hoi({"mesToken": "TOK-B-cache"}, giu_cache=True)
 mau("2 cache: A roi B (khong xoa cache) -> B goi MES bang token B, khong an cache cua A (%s)" % auths(cap),
     bool(cap) and auths(cap) == ["Bearer TOK-B-cache"])
 code, b, cap, chay, _ = hoi({}, giu_cache=True)
-mau("2 cache: A,B roi khong token -> DV goi MES that (%s)" % auths(cap), bool(cap) and auths(cap) == [DV])
+# B111 (doi ky vong): khong token -> 0 luot MES, khong du lieu cache A/B (truoc: DV goi MES that)
+mau("2 cache: A,B roi khong token -> mes_login_required, 0 luot, khong so lieu (err=%s %s)" % (b.get("error"), auths_all(cap)),
+    b.get("error") == "mes_login_required" and not cap and not (b.get("planner_result") or {}).get("data"))
 code, b, cap, chay, _ = hoi({"mesToken": "TOK-A-cache"}, giu_cache=True)
 mau("2 cache: A hop le lan hai co/khong cache deu khong hien token khac (%s)" % auths(cap),
     all(a in ("Bearer TOK-A-cache",) for a in auths(cap)))

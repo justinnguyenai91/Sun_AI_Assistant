@@ -6,7 +6,7 @@ client = TestClient(app)
 
 def test_analyze_integration():
     headers = {"Authorization": "Bearer dev-key-123"}
-    resp = client.post("/analyze", json={"input": "Hay thống kê sản lượng 1 năm qua theo line"}, headers=headers)
+    resp = client.post("/analyze", json={"input": "Hay thống kê sản lượng 1 năm qua theo line", "context": {"mesToken": "token-test-b111-gia"}}, headers=headers)
     assert resp.status_code == 200, resp.text
     j = resp.json()
 

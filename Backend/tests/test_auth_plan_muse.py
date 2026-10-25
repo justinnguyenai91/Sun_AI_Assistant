@@ -113,13 +113,26 @@ def phan_a():
     from app.adapters import auth_plan as ap
     kt = ap.khoa_token
 
+    # B111 (doi ky vong): luot khong token = CanDangNhapMes (khong con che do dich vu). Bo bang duoi chi so LUAT
+    # LAM SACH token -> quy CanDangNhapMes ve (None, False) = "khong token"; rieng viec NEM duoc kiem ngay duoi.
     def tva(auth, plan=None):
         with _khai(auth):
-            return ap.token_va_hong()
+            try:
+                return ap.token_va_hong()
+            except ap.CanDangNhapMes:
+                return None, False
 
     def tp(auth, plan=None):
-        with _khai(auth):
-            return ap.token_va_hong()[0]
+        return tva(auth, plan)[0]
+
+    for v in ({}, {"mes_token": "   "}, {"mes_token": ""}, None):
+        with _khai(v):
+            try:
+                ap.token_va_hong()
+                r = "khong nem"
+            except ap.CanDangNhapMes:
+                r = "CanDangNhapMes"
+        check("A B111 khai khong token %r -> token_va_hong nem CanDangNhapMes" % (v,), r == "CanDangNhapMes", r)
     # BAI 54 v4 (doi ky vong): luat lam sach = mes_token.clean / pick_user_token (B62y, cung ham voi /analyze):
     # "Bearer X" -> X; so 0 la gia tri GUI ma hong (khong phai rong) -> hong. Ban cu ky vong "Bearer X" giu nguyen /
     # 0 = khong gui (nen da HONG truoc v4).
@@ -185,7 +198,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -262,7 +275,10 @@ def phan_bc():
                 if lab in HONG:
                     check("B %s/%s token hong -> TokenHong" % (ad, lab), kq == ("EXC", "TokenHong"), str(kq)[:60])
                 elif mong is None:
-                    check("B %s/%s khong token -> chay tiep (token dich vu)" % (ad, lab), kq == ("tok", None), str(kq))
+                    # B111 (doi ky vong): khong token KHONG con chay tiep bang token dich vu -> CanDangNhapMes truoc
+                    # moi luot MES (truoc day ky vong ("tok", None) = chay voi token dich vu).
+                    check("B %s/%s khong token -> CanDangNhapMes (B111)" % (ad, lab),
+                          kq == ("EXC", "CanDangNhapMes"), str(kq))
     finally:
         fr.routing_key_bat_buoc = goc_rk
 
@@ -275,8 +291,10 @@ def phan_bc():
             rec["key"] = key
             raise Stop()
     try:
-        for lab, tokv, mong in (("hl", TOK, sha12(TOK)), ("strip", " " + TOK + " ", sha12(TOK)), ("none", None, "-"),
-                                ("rong", "", "-"), ("bearer_tab", "Bearer\t" + TOK, sha12(TOK)),
+        # B111 (doi ky vong): none / rong truoc day doc cache khoa "-" (token dich vu) -> nay CanDangNhapMes, KHONG
+        # cham cache (cache cua luot co token khong tra cho luot khong token).
+        for lab, tokv, mong in (("hl", TOK, sha12(TOK)), ("strip", " " + TOK + " ", sha12(TOK)), ("none", None, 0),
+                                ("rong", "", 0), ("bearer_tab", "Bearer\t" + TOK, sha12(TOK)),
                                 # BAI 41 SUA (S1 chot): token CO gui ma hong -> TokenHong, KHONG doc cache khoa "-"
                                 ("so", 123, None), ("dict", {"a": 1}, None), ("sur", "\ud800", None),
                                 ("nl", "a\nb", None), ("bearer_tron", "Bearer ", None)):
@@ -284,6 +302,10 @@ def phan_bc():
             rec.clear()
             kq = thu(lambda t=tokv: svc._fetch_all("TMS", "/x", {"a": 1}, t), rec, {"mes_token": tokv})
             key = rec.get("key")
+            if mong == 0:
+                check("B oee_key/%s -> CanDangNhapMes (B111)" % lab, kq == ("EXC", "CanDangNhapMes"), str(kq))
+                check("C oee_key/%s khong cham cache (B111)" % lab, key is None, str(key)[:80])
+                continue
             if mong is None:
                 check("B oee_key/%s -> TokenHong" % lab, kq[0] == "EXC" and kq[1] == "TokenHong", str(kq))
                 check("C oee_key/%s khong cham cache" % lab, key is None, str(key)[:80])

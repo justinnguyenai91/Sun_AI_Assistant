@@ -110,7 +110,7 @@ def chay(coro_fn, khai):
         if khai[0] == "chua":
             return await coro_fn()
         if khai[0] == "dich_vu":
-            with auth_plan.dich_vu("test_bai54_v5"):
+            with auth_plan.dich_vu("kiem_thu: test_bai54_v5"):
                 return await coro_fn()
         with auth_plan.nguoi_hoi(khai[1]):
             return await coro_fn()
@@ -121,8 +121,9 @@ def chay(coro_fn, khai):
 
 
 # ======================================================================= A. hinh dang
-check("A LOI_KHAI_BAO = (ChuaKhai, TronNguoiHoi, TokenHong)",
-      set(auth_plan.LOI_KHAI_BAO) == {CK, TRON, HONG}, auth_plan.LOI_KHAI_BAO)
+# B111: + CanDangNhapMes (luot hoi khong token -> can dang nhap MES, cung duong loi khai bao, khong nuot)
+check("A LOI_KHAI_BAO = (ChuaKhai, TronNguoiHoi, TokenHong, CanDangNhapMes)",
+      set(auth_plan.LOI_KHAI_BAO) == {CK, TRON, HONG, auth_plan.CanDangNhapMes}, auth_plan.LOI_KHAI_BAO)
 for ten in ("token_tu_plan", "co_token_hong"):
     check("A auth_plan.%s da xoa (nuot TokenHong -> lui im lang ve API)" % ten, not hasattr(auth_plan, ten))
 for ten in ("token_nguoi_hoi", "token_va_hong"):
@@ -196,8 +197,9 @@ try:
     check("S duong kho _dw_checked chua khai -> ChuaKhai, 0 luot", isinstance(e, CK) and not CAP, (r, repr(e)))
     reset()
     r, e = chay(lambda: s_sup._dw_checked({}, "TMS", "2026-09"), ("yeu_cau", {}))
-    check("S duong kho _dw_checked khai khong token -> None (duong API), 0 luot", r is None and e is None and not CAP,
-          (r, repr(e)))
+    # B111: khong token -> CanDangNhapMes noi len (truoc B111: None = ve duong API bang token dich vu)
+    check("S duong kho _dw_checked khai khong token -> CanDangNhapMes, 0 luot (B111)",
+          r is None and isinstance(e, auth_plan.CanDangNhapMes) and not CAP, (r, repr(e)))
 finally:
     dw_reader.enabled = _en_goc
 
@@ -276,8 +278,9 @@ check("C _token_ok('   ') khai A roi khai B -> B goi MES bang B (khong an cache 
       n_a == [BA] and auths() == [BB] and e is None, (n_a, auths(), r, repr(e)))
 reset()
 r, e = chay(lambda: s_sup._token_ok("TMS", "   ", "2026-09"), ("yeu_cau", {}))
-check("C _token_ok khai khong token -> False, 0 luot (khong co token nguoi hoi = khong chung minh quyen)",
-      r is False and e is None and not CAP, (r, repr(e), auths()))
+# B111: khong token -> CanDangNhapMes noi len (truoc B111: False) - van 0 luot, khong chung minh quyen
+check("C _token_ok khai khong token -> CanDangNhapMes, 0 luot (B111)",
+      r is None and isinstance(e, auth_plan.CanDangNhapMes) and not CAP, (r, repr(e), auths()))
 reset()
 chay(lambda: s_sup._token_ok("TMS", A, "2026-09"), ("yeu_cau", {"mesToken": A}))
 CAP.clear()
@@ -458,6 +461,11 @@ def _trong_mes_file(src, node):
 
 
 # R3: pick_user_token / chon_token chi duoc goi o auth_plan.py, mes_token.py, app.py::mes_file
+# B111: + app.py::export_last_result (/export/last-result.csv: endpoint khac /analyze, token tu header X-Mes-Token nhu
+# /files/mes, hop dong 401 khong token / 403 token hong; khai nguoi_hoi roi doc qua get_last_result -> auth_plan quyet)
+CUA_HEADER_MES = {("app/app.py", "mes_file"), ("app/app.py", "export_last_result")}
+
+
 def r3(nguon):
     sai = []
     for rel, src in nguon.items():
@@ -468,7 +476,7 @@ def r3(nguon):
         # v5c: DANH TU, khong chi loi goi - nhac ten (getattr(m, 'pick_user_token'), bien, alias) cung la dung luat chon
         for n, ten in _danh_tu(t):
             if ten in ("pick_user_token", "chon_token", "_pick_user_token"):
-                if (rel, hc.get(id(n))) != ("app/app.py", "mes_file"):
+                if (rel, hc.get(id(n))) not in CUA_HEADER_MES:
                     sai.append("%s:%d %s %s" % (rel, getattr(n, "lineno", 0), hc.get(id(n)), ten))
     return sai
 
@@ -483,7 +491,7 @@ def r3(nguon):
 # khong lan -> sot planner.py:1454 / app.py:4198.
 # Ngoai le CO TEN duy nhat: planner._warm (tac vu nen, khong co nguoi nhan loi) - cat khoi do thi (create_task(_warm())
 # khong chay _warm tai cho).
-LOP_KHAI = {"ChuaKhaiNguoiHoi", "TronNguoiHoi", "TokenHong"}
+LOP_KHAI = {"ChuaKhaiNguoiHoi", "TronNguoiHoi", "TokenHong", "CanDangNhapMes"}  # B111: + CanDangNhapMes
 RONG = {"Exception", "BaseException", "RuntimeError", "ValueError", "MesAuthError", "_MAE", "<bare>"}
 NGOAI_LE_R4 = {("app/planner/planner.py", "_warm")}
 
@@ -698,11 +706,11 @@ def _tra_ham_chung(st):
 # mes_token / auth_plan / errors.la_loi_token (bo phan loai, moi cho goi dung sau except LOI_KHAI_BAO - R4 ep) / ham
 # chung; (b) handler bat LOI_KHAI_BAO / ChuaKhai / Tron / TokenHong chi re-raise tran; (c) ham chung chi duoc goi o
 # handler ngoai cung cua _analyze_impl. Ngoai le CO TEN: app.mes_file (/files/mes: endpoint khac, token tu header
-# X-Mes-Token rieng, hop dong 403 - khong phai khai bao nguoi hoi cua /analyze).
+# X-Mes-Token rieng, hop dong 403 - khong phai khai bao nguoi hoi cua /analyze); B111: app.export_last_result (CSV).
 HAM_CHUNG = "_tra_loi_loi_khai_bao"
 CHO_TEN_TOKENHONG = {("app/adapters/mes_token.py", None), ("app/adapters/auth_plan.py", None),
-                     ("app/adapters/errors.py", "la_loi_token"), ("app/app.py", HAM_CHUNG), ("app/app.py", "mes_file")}
-CHO_BAT_KHAI = {("app/adapters/auth_plan.py", None), ("app/app.py", "mes_file")}
+                     ("app/adapters/errors.py", "la_loi_token"), ("app/app.py", HAM_CHUNG)} | CUA_HEADER_MES
+CHO_BAT_KHAI = {("app/adapters/auth_plan.py", None)} | CUA_HEADER_MES  # B111: + export_last_result (xem R3)
 # BAI 54 v7: _analyze_chinh (vo cua /analyze, trong `with nguoi_hoi`) goi ham chung khi loi khai bao da ghi tren khai
 # bao ma bi nuot o tang duoi (auth_plan.loi_khai_bao_bi_nuot) - van MOT chu anh xa, them MOT cho goi co ten
 CHO_GOI_HAM_CHUNG = {("app/app.py", "_analyze_impl"), ("app/app.py", "_analyze_chinh")}

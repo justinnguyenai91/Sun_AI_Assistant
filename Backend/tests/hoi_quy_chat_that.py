@@ -392,7 +392,10 @@ def phan_hoi_sang_that(resp):
 
 
 def _goi(url, key, cau, sid, nha_may):
-    body = json.dumps({"input": cau, "context": {"session_id": sid, "factoryCode": nha_may, "locale": "vi"}}).encode()
+    # B111: /analyze khong token = can dang nhap MES -> gui token test (env SUN_EVAL_MES_TOKEN, mac dinh gia ro rang).
+    tok = os.environ.get("SUN_EVAL_MES_TOKEN") or "token-mes-test-eval-gia"
+    body = json.dumps({"input": cau, "context": {"session_id": sid, "factoryCode": nha_may, "locale": "vi",
+                                                 "mesToken": tok}}).encode()
     rq = urllib.request.Request(url.rstrip("/") + "/analyze", data=body, method="POST",
                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
     with urllib.request.urlopen(rq, timeout=120) as r:

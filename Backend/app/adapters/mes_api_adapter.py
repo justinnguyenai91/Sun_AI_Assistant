@@ -409,18 +409,19 @@ class ApiDataAdapter:
         logger = logging.getLogger(__name__)
         headers = {"Accept": "application/json"}
 
-        # Per-request token override (service mode): MES calls chatbox and supplies a token.
+        # B111 (luat B1): luot hoi chi chay bang token MES cua nguoi hoi; khong token -> CanDangNhapMes o auth_plan
+        # (khong con "service mode" trong luot hoi). Token dich vu (self.bearer) chi dung trong auth_plan.dich_vu (job).
         # B62y SUA: MOT luat token nguoi hoi nhu 15 cua con lai (auth_plan.token_nguoi_hoi). Truoc day cua nay tu doc
         # `mes_token or token`: {"mes_token": 0} xuong token dich vu, {"mes_token": "\u3000", "token": TB} bo TB.
         # Gui token ma hong -> TokenHong o day, khong bao gio xuong token dich vu (B62).
         # BAI 54 v4: header dung o MOT ham (auth_plan.authorization, nguon = khai bao nguoi hoi; plan khong con la nguon).
-        # "Bearer " = nguoi hoi khong token VA khong co token dich vu -> fail fast duoi day.
+        # "Bearer " = job dich_vu ma khong co token dich vu -> fail fast duoi day (luot hoi khong token da dung o tren).
         headers["Authorization"] = auth_plan.authorization(self.bearer)
         # If no token is available, fail fast so callers don't mistake it for "no data".
         # BAI 54 v5: so / xoa "Bearer " rong o auth_plan.bo_header_rong (ten header MES chi o auth_plan).
         if auth_plan.bo_header_rong(headers):
             raise RuntimeError(
-                "mes_missing_access_token: set EXTERNAL_API_TOKEN (service mode) or pass context.mesToken (per-request mode)"
+                "mes_missing_access_token: job dich_vu khong co token dich vu (EXTERNAL_API_TOKEN / MES_API_TOKEN)"
             )
 
         # Feature code can be provided either via env (EXTERNAL_API_FEATURE_CODE)

@@ -40,10 +40,11 @@ VIET_NGOAI_LE = {
     ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     # gop BAI 54 v7: thong diep ChuaKhaiNguoiHoi / TronNguoiHoi / RuntimeError cua chot (loi lap trinh, vao log); nguoi
     # dung nhan cau theo ma qua app._tra_loi_loi_khai_bao (500 internal_error co dinh / ktl token_hong)
-    ('app/adapters/auth_plan.py', '__init__'): (1, 'LOG'),
+    ('app/adapters/auth_plan.py', '<module>'): (3, 'LOG'),  # B111: mo ta LY_DO_DICH_VU (khai bao noi bo)
+    ('app/adapters/auth_plan.py', '__init__'): (2, 'LOG'),  # B111: + thong diep CanDangNhapMes (loi noi bo)
     ('app/adapters/auth_plan.py', 'authorization'): (1, 'LOG'),
     ('app/adapters/auth_plan.py', 'chi_ngoai_tien_trinh_phuc_vu'): (1, 'LOG'),
-    ('app/adapters/auth_plan.py', 'dich_vu'): (3, 'LOG'),
+    ('app/adapters/auth_plan.py', 'dich_vu'): (4, 'LOG'),  # B111: + ly do ngoai LY_DO_DICH_VU
     ('app/adapters/auth_plan.py', 'gan_nguoi_hoi'): (1, 'LOG'),
     ('app/adapters/auth_plan.py', 'kiem_luot_mes'): (2, 'LOG'),
     ('app/adapters/oee_service.py', 'execute'): (2, 'RE'),
@@ -151,14 +152,13 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): chuoi thay the trong log da che
     ('app/app.py', '_scrub_log_text'): (1, 'LOG'),
     # v5 (theo luat): detail ky thuat cho quan tri; cau nguoi dung theo ma error mes_missing_access_token (ktl.CAU_THEO_MA, tai lieu FE)
-    ('app/app.py', '_thieu_token'): (1, 'LOG'),
     # gop BAI 54 v5b: log noi bo cua cho tra loi loi khai bao (cau nguoi dung qua ktl token_hong / cau_loi_quyen)
     ('app/app.py', '_tra_loi_loi_khai_bao'): (1, 'LOG'),
     ('app/app.py', 'chat'): (1, 'NO'),
     # v5 (theo luat): NO: detail HTTP 404 (cho U3); LOG: header Content-Disposition (giao thuc, khong hien chat)
     ('app/app.py', 'export_last_result'): (2, {'NO': 1, 'LOG': 1}),
     # v5 (theo luat): NO: detail HTTP cua /files/mes (cho U3); LOG: header Content-Disposition
-    ('app/app.py', 'mes_file'): (9, {'NO': 8, 'LOG': 1}),
+    ('app/app.py', 'mes_file'): (8, {'NO': 7, 'LOG': 1}),  # B111: bo cau 'Sun chua cau hinh dung token MES' (nhanh token dich vu)
     ('app/ca_nhan.py', '<module>'): (14, 'RE'),
     ('app/ca_nhan.py', 'tach_khai_bao'): (1, 'RE'),
     ('app/cache/redis_cache.py', 'khoa_chua_co_so'): (1, 'LOG'),

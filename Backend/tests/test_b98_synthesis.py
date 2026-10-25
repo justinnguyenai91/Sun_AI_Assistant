@@ -65,7 +65,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -433,7 +433,7 @@ def hoi(client, text, locale, sid):
         FC.store.pop(k, None)
     Ctx.saved = {}
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": locale, "session_id": sid,
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
@@ -619,7 +619,7 @@ def phan_j(nhan=""):
             NS["Groq"].plan = plan
             Ctx.saved = {}
             r = client.post("/analyze", json={"input": "đếm serial máy M1 hôm nay" if ten == "dem serial" else
-                                              "truy vết nhãn ABC123", "context": {"locale": "vi",
+                                              "truy vết nhãn ABC123", "context": {"mesToken": "token-test-b111-gia", "locale": "vi",
                                                                                 "session_id": "b98j-" + ten + nhan,
                                                                                 "factoryCode": "TMS"}},
                             headers={"Authorization": "Bearer " + API_KEY})
@@ -642,7 +642,7 @@ def phan_j(nhan=""):
                 Ctx.saved.update({"last_time_from": iso(HQ), "last_time_to": iso(HQ)})
             NS["Groq"].plan = {"kind": "about_result"}
             r = client.post("/analyze", json={"input": "trong bảng vừa rồi line nào cao nhất",
-                                              "context": {"locale": "vi", "session_id": sid, "factoryCode": "TMS"}},
+                                              "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid, "factoryCode": "TMS"}},
                             headers={"Authorization": "Bearer " + API_KEY})
             b = r.json() if r.status_code == 200 else {}
             txt = str(b.get("chat_text") or "")

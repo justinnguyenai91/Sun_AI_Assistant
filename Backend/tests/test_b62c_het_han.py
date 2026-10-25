@@ -213,10 +213,11 @@ def _chay_chinh():
                 m.MesAuthError = c
         check("d ca4 status None -> no_permission tron (duoc %s)" % _codes(),
               _codes() == ["no_permission"] and b.get("error") == "no_permission", "d")
-        # e: khong token nguoi dung + 401 -> mes_unauthorized nhu cu
+        # e: khong token nguoi dung + 401 -> B111 (doi ky vong, chu SP 25/10): het che do dich vu tren luot hoi ->
+        # mes_login_required, 0 luot MES (truoc: chay token dich vu, MES 401 -> mes_unauthorized)
         b = _hoi(None, 401)
-        check("e ca5 khong token nguoi dung 401 -> mes_unauthorized (duoc %s)" % _codes(),
-              _codes() == ["mes_unauthorized"] and b.get("error") == "mes_unauthorized", "e")
+        check("e ca5 khong token nguoi dung -> mes_login_required, 0 luot MES (duoc %s, %d luot)" % (_codes(), len(CAP)),
+              _codes() == ["mes_login_required"] and b.get("error") == "mes_login_required" and not CAP, "e")
         # f: 601 FeatureCode + token nguoi dung -> mes_unauthorized
         b = _hoi(TOK_OK, 601, body={"code": "unauthorized_missing_feature_code", "message": "gia"})
         check("f ca6 601 FeatureCode + token nguoi dung -> mes_unauthorized (duoc %s)" % _codes(),
@@ -308,9 +309,11 @@ def _chay_chinh():
         check("i 601 + token -> token_het_han", r.status_code == 403 and "ly_do=token_het_han status=601" in lg, "i")
         r, lg = _file(403, hdr_tok=TOK_OK)
         check("i 403 -> log tron no_permission", r.status_code == 403 and "ly_do=no_permission status=403" in lg, "i")
+        CAP.clear()
         r, lg = _file(401)
-        check("i 401 khong token nguoi dung -> no_permission tron",
-              r.status_code == 403 and "ly_do=no_permission status=401" in lg, "i")
+        # B111 (doi ky vong): khong token -> 401 can dang nhap, 0 luot MES (truoc: token dich vu -> 403 no_permission)
+        check("i khong token nguoi dung -> 401 can dang nhap, 0 luot MES (%s, %d luot)" % (r.status_code, len(CAP)),
+              r.status_code == 401 and "ly_do=can_dang_nhap" in lg and not CAP, "i")
         r, lg = _file(200, hdr_tok=TOK_HONG)
         check("i token rac: 403 + log", r.status_code == 403 and "ly_do=token_hong" in lg, "i")
 
@@ -333,8 +336,9 @@ MUT = {
     "m1 bo status o mes_gateway.loi_quyen (B93d: cho dung loi quyen chung)": (
         [("app/adapters/mes_gateway.py", "str(status), status=status,", "str(status),")], "a"),
     # BAI 54 v5b: nhanh TokenHong roi _tra_loi_mes_auth (sang _tra_loi_loi_khai_bao) -> dieu kien gop mot dong
-    "m2 bo dieu kien _user_token": ([("app/app.py", "if _user_token and not _cfg_err and la_loi_token(e):",
-                                      "if True and not _cfg_err and la_loi_token(e):")], "e"),
+    # B111: m2 "bo dieu kien _user_token" bo khoi danh sach — thanh dot bien TUONG DUONG: luot hoi khong token bi
+    # chan o auth_plan (CanDangNhapMes) truoc moi luot MES, nen MesAuthError chi con xay ra khi CO token nguoi hoi
+    # (_user_token luon True o _tra_loi_mes_auth). Muc e nay kiem "khong token -> mes_login_required, 0 luot".
     "m3 coi 403 la het_han": ([("app/adapters/errors.py", "in (401, 601)", "in (401, 403, 601)")], "c"),
     "m4 bo pop": ([("app/app.py", '_ly_do = payload.pop("error_ly_do", None)',
                     '_ly_do = payload.get("error_ly_do")')], "a"),

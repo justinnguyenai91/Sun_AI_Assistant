@@ -547,7 +547,7 @@ def goi(loc, tra, hong_bb=False, hong_che=False):
     MT.scrub_secrets = _che_hong if hong_che else THAT["che"]
     try:
         r = TestClient(APP.app, raise_server_exceptions=False).post(
-            "/analyze", json={"input": CAU[loc], "context": {"locale": loc, "session_id": "s-b106-%s" % loc,
+            "/analyze", json={"input": CAU[loc], "context": {"mesToken": "token-test-b111-gia", "locale": loc, "session_id": "s-b106-%s" % loc,
                                                               "userId": "u@b106"}},
             headers={"Authorization": "Bearer " + API_KEY})
     finally:

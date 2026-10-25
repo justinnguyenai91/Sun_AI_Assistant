@@ -95,7 +95,7 @@ def _dich_vu(ly_do):
     except ImportError:  # cay rat cu (truoc B62x) chua co auth_plan
         return contextlib.nullcontext()
     f = getattr(_ap, "dich_vu", None)
-    return f(ly_do) if f else contextlib.nullcontext()
+    return f("kiem_thu: " + ly_do) if f else contextlib.nullcontext()
 
 
 def _chay_dich_vu(coro):
@@ -356,7 +356,7 @@ def ask(text, ctx_extra=None, saved=None, locale="vi"):
     Ctx.saved = dict(saved or {})
     ctx = {"locale": locale, "session_id": "b10g"}
     ctx.update(ctx_extra or {})
-    r = client.post("/analyze", json={"input": text, "context": ctx},
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()

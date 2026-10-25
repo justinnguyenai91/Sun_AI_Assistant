@@ -240,7 +240,7 @@ def ask(text, locale="vi", sid="sid-cua-A", user="a@x.com"):
     ctx = {"locale": locale, "session_id": sid}
     if user is not None:
         ctx["userId"] = user
-    r = client.post("/analyze", json={"input": text, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -275,7 +275,7 @@ try:
     code, body = ask(CAU, user="A@X.COM")
     check("3 userId khac hoa thuong: khong thay", ROUTE and "BI MAT CUA A" not in noi_dung(ROUTE[-1]), GOI_LS)
     # sid kieu la (list) -> khong vo, khong lo
-    r = client.post("/analyze", json={"input": CAU, "context": {"locale": "vi", "session_id": ["sid-cua-A"],
+    r = client.post("/analyze", json={"input": CAU, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": ["sid-cua-A"],
                                                                  "userId": "b@x.com"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     check("3 sid kieu list: khong 500, khong lo", r.status_code in (200, 400, 422)

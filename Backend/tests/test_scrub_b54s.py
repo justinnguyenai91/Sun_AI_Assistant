@@ -326,11 +326,14 @@ def case_kho():
 
 
 def case_api():
+    # B111 (luat B1): truoc day ca nay hoi KHONG token -> /analyze chay che do dich vu (token dich vu). Nay khong token
+    # = can dang nhap MES, 0 luot MES -> khong co khoi source. (Duong origin=mes_api cu chi co o che do dich vu nay;
+    # co token thi bo nay di kho - da kiem o (b).)
     code, body, src, txt = ask(None, "b54s-api")
-    check("(c) api: HTTP 200 (%s)" % code, code == 200)
-    check("(c) api: block source origin=mes_api (%s)" % (src or {}).get("origin"),
-          src is not None and src.get("origin") == "mes_api")
-    check("(c) api: body khong co token dich vu / API key", SVC_TOK not in txt and API_KEY not in txt)
+    check("(c) api khong token: HTTP 200 (%s)" % code, code == 200)
+    check("(c) api khong token: mes_login_required, khong khoi source (%s, %s)" % (body.get("error"), src),
+          body.get("error") == "mes_login_required" and src is None)
+    check("(c) api khong token: body khong co token dich vu / API key", SVC_TOK not in txt and API_KEY not in txt)
 
 
 def case_truncated():

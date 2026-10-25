@@ -1512,6 +1512,11 @@ UNIT = [
     ("B109 — tiêu đề cột giao diện lấy từ columns.NHAN: planner_result.column_labels mọi view × vi/en/ko, khoá phái "
      "sinh, bảng rỗng; FE dùng nhãn backend trước (node --test + kiểm tĩnh); eval A11b/c/d required_labels",
      ["tests/test_b109_nhan_cot.py"], ""),
+    # B111 (luat B1): /analyze khong token -> "can dang nhap MES" vi/en/ko, 0 luot MES, khong token dich vu tren luot
+    # HTTP (ke ca X-API-Key dung); dich_vu(ly_do) chi voi ly do khai bao; /files/mes + /export 401 khi khong token
+    ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "
+     "không mở token dịch vụ, dich_vu chỉ lý do khai báo, /files/mes + /export 401",
+     ["tests/test_b111_khong_token.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

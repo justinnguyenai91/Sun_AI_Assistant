@@ -22,7 +22,7 @@ import io
 def _dv_run(coro):
     """BAI 54 v5+: goi THANG mes_gateway (khong qua cua vao) phai khai quyen dich vu nhu cac bo khac."""
     from app.adapters import auth_plan as _ap
-    with _ap.dich_vu("test_b93: goi thang mes_gateway"):
+    with _ap.dich_vu("kiem_thu: test_b93: goi thang mes_gateway"):
         return asyncio.run(coro)
 
 
@@ -94,12 +94,21 @@ NHAN = {("nhap", "vi"): "nhập kho mua hàng", ("nhap", "en"): "purchase goods 
 DAU = {"vi": "MES chưa trả được dữ liệu", "en": "The MES did not return", "ko": "잠시 후 다시 시도해 주세요"}
 PATH = {"nhap": "/gr/", "xuat": "/gi/shipping/search"}
 
+# B111 (luat B1): ca "_svc" (khong gui token nguoi hoi) truoc day chay che do dich vu toi MES; nay khong token = can
+# dang nhap MES: 0 luot MES, error mes_login_required, cau "dang nhap MES" dung locale.
+DANG_NHAP = {"vi": "đăng nhập MES", "en": "sign in to the MES", "ko": "MES에 로그인"}
 for ten, loai, loc, kieu, gt, tok in CA:
     v = kq.get(ten) or {}
     raw, txt = v.get("raw") or "", v.get("chat_text") or ""
     check("%s: HTTP 200 (duoc %s)" % (ten, v.get("http")), v.get("http") == 200)
     check("%s: khong Traceback" % ten, "Traceback" not in raw and "traceback" not in raw.lower())
     check("%s: khong lo token" % ten, TOK not in raw and SVC not in raw)
+    if not tok:
+        check("%s: khong token -> 0 luot MES (%s)" % (ten, v.get("goi")), not v.get("goi"))
+        check("%s: khong token -> mes_login_required (duoc %s)" % (ten, v.get("error")),
+              v.get("error") == "mes_login_required")
+        check("%s: cau dang nhap MES dung locale %s" % (ten, loc), DANG_NHAP[loc] in txt)
+        continue
     check("%s: co goi MES duong kho %s" % (ten, PATH[loai]), any(PATH[loai] in g for g in v.get("goi") or []))
     if kieu == "http":
         check("%s: error mes_http_error (duoc %s)" % (ten, v.get("error")), v.get("error") == "mes_http_error")
@@ -123,7 +132,7 @@ check("log khong lo token", TOK not in log and SVC not in log)
 check("log khong Traceback", "Traceback" not in log)
 
 # ---------------------------------------------------------------- 2. 401/403/601 + MES 200: y het ban goc
-chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok")]
+chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok") and c[5]]  # B111: ca khong token da kiem o tren
 chon_ok = {c[0] for c in CA if c[3] == "ok"}
 tmp = tempfile.mkdtemp(prefix="b93_goc_")
 try:

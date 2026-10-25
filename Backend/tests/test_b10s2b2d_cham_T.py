@@ -153,11 +153,15 @@ def case_b(by_id):
     that = resp(None, "tra_kho", fac=None, text="Tra cứu kho chỉ chạy trên bản sao MES production (TMS / DJVN), "
                                                 "không chạy cho FAC01_CLOUD.")
     check("(b) T11 tu choi that -> dat (%s)" % run_eval.score_resp(t11, that), run_eval.score_resp(t11, that) == [])
-    t09_that = resp(None, "tra_kho", text="Tra cứu kho cần token MES của người hỏi để xác nhận quyền xem dữ liệu.")
-    check("(b) T09 tu choi that -> dat (%s)" % run_eval.score_resp(t09, t09_that),
+    # B111: T09 (khong token) chan o cua /analyze truoc tra_kho -> mes_login_required, khong con nguon tra_kho
+    t09_that = dict(resp(None, None, text="Bạn cần đăng nhập MES để Sun lấy dữ liệu. Vui lòng đăng nhập MES rồi hỏi lại.",
+                         intent=False), error="mes_login_required")
+    check("(b) T09 can dang nhap MES that -> dat (%s)" % run_eval.score_resp(t09, t09_that),
           run_eval.score_resp(t09, t09_that) == [])
-    t09_gia = resp("production", "llm", text="Chưa có dữ liệu token MES")
-    check("(b) T09 san_luong nuot (chu 'token MES' trong cau) -> loi", run_eval.score_resp(t09, t09_gia) != [])
+    t09_gia = resp("production", "llm", text="Chưa có dữ liệu, cần đăng nhập MES")
+    check("(b) T09 san_luong nuot (chu 'dang nhap MES' trong cau, khong error) -> loi", run_eval.score_resp(t09, t09_gia) != [])
+    t09_kho = resp(None, "tra_kho", text="Tra cứu kho cần token MES - đăng nhập MES")
+    check("(b) T09 cau tu choi tra_kho cu (khong error mes_login_required) -> loi", run_eval.score_resp(t09, t09_kho) != [])
     t01_that = resp(WH, "llm", rows=3, text="Số FAC01 (TMS) đọc thẳng từ kho")
     check("(b) T01 so kho that -> dat (%s)" % run_eval.score_resp(t01, t01_that),
           run_eval.score_resp(t01, t01_that) == [])
@@ -226,8 +230,12 @@ def case_d(cases_list, by_id):
             check("(d) %s expect.%s la ham Checker" % (cid, name), callable(getattr(ck, name, None)))
     for cid in ("T01", "T02", "T03"):
         check("(d) %s tra_kho co" % cid, by_id[cid]["tra_kho"] == "co")
-    for cid in ("T09", "T10", "T11"):
+    for cid in ("T10", "T11"):
         check("(d) %s tra_kho tu_choi" % cid, by_id[cid]["tra_kho"] == "tu_choi")
+    # B111: T09 khong token -> khong toi tra_kho (chan o cua /analyze), behavior can_dang_nhap
+    check("(d) T09 tra_kho khong + behavior can_dang_nhap + mes_token rong",
+          by_id["T09"]["tra_kho"] == "khong" and (by_id["T09"].get("expect") or {}).get("behavior") == "can_dang_nhap"
+          and by_id["T09"].get("mes_token") == "")
 
 
 # ------------------------------------------------------------------ (e) entity khop tools.yaml

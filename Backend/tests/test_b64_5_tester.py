@@ -329,7 +329,7 @@ def _e2e():
 
         def ask(text, sid):
             mes.clear()
-            r = cl.post("/analyze", json={"input": text, "context": {"locale": "vi", "session_id": sid, "factoryCode": "FAC01"}},
+            r = cl.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid, "factoryCode": "FAC01"}},
                         headers={"Authorization": "Bearer khoa-thu-b64-5-t3"})
             try:
                 return r.status_code, r.json()

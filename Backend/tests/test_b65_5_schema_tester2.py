@@ -342,7 +342,7 @@ ts.ENABLED = True
 cl = TestClient(appmod.app, raise_server_exceptions=False)
 AN = []
 for i, c in enumerate(inp["sel"]):
-    r = cl.post("/analyze", json={"input": c, "context": {"locale": "vi", "session_id": "s1t2-%d" % i,
+    r = cl.post("/analyze", json={"input": c, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s1t2-%d" % i,
                                                        "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer khoa-s1t2"})
     try:

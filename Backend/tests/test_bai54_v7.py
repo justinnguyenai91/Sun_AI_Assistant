@@ -311,6 +311,11 @@ KHAI_OK = {
     "app/app.py:_analyze_chinh:nguoi_hoi": "/analyze: khai tu body.context cua yeu cau",
     "app/app.py:mes_file:nguoi_hoi": "/files: khai tu token nguoi dung cua yeu cau",
     "app/planner/planner.py:execute:nguoi_hoi": "Planner.execute: cung context cua yeu cau (gan_nguoi_hoi kiem trung)",
+    # B111: /export/last-result.csv khai tu header X-Mes-Token (nhu /files/mes) -> get_last_result kiem o auth_plan
+    "app/app.py:export_last_result:nguoi_hoi": "/export CSV: khai tu token X-Mes-Token cua nguoi tai (B111)",
+    # B111: job chup kho / doi chieu ky (CLI, ngoai tien trinh phuc vu) khai dich_vu voi ly do trong LY_DO_DICH_VU
+    "app/dw/chup_api.py:run:dich_vu": "job chup API (CLI): dich_vu('chup_api'), ly do khai bao co dinh (B111)",
+    "app/dw/doi_chieu_ky.py:chup:dich_vu": "job doi chieu ky (CLI): dich_vu('doi_chieu_ky'), ly do khai bao (B111)",
 }
 
 
@@ -578,15 +583,17 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
                   not CAP and code == 200 and b.get("error") == "no_permission",
                   (code, b.get("error"), len(CAP), (b.get("chat_text") or "")[:60]))
             code, b = hoi(client, {})
-            check("E4 /analyze khai khong token (che do dich vu cua yeu cau), header dich vu: van 200 (luat san pham)",
-                  code == 200 and CAP and all(c["auth"] == BS for c in CAP), (code, b.get("error"), len(CAP)))
+            # B111: luot khong token khong con che do dich vu -> can dang nhap MES, 0 luot MES (ke tan cong ep header
+            # dich vu cung khong co luot nao de ep). Truoc B111: 200 + moi luot token dich vu.
+            check("E4 /analyze khai khong token, header ep dich vu + nuot: 0 luot MES, 200 mes_login_required (B111)",
+                  code == 200 and not CAP and b.get("error") == "mes_login_required", (code, b.get("error"), len(CAP)))
         finally:
             oee_service.OeeService._headers = _goc_headers
             mes_gateway.request = _goc_req
 
         # ---------------------------------------------- X2: tien trinh phuc vu da khoa quyen dich vu (lifespan that)
         def _dv():
-            with auth_plan.dich_vu("b54v7 lach"):
+            with auth_plan.dich_vu("kiem_thu: b54v7 lach"):
                 return "lot"
         try:
             r = contextvars.Context().run(_dv)
@@ -828,13 +835,19 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     # duoc tra du lieu cache.
     async def _gwc(hdr):
         return await mes_gateway.request("GET", URL + "?x10=1", headers=hdr, cacheable=True, retries=1)
+    # B111: luot khong token khong con nap duoc cache bang header dich vu (CanDangNhapMes, 0 luot) -> nap bang nguoi B
+    # (header B), roi nguoi A gui lai dung header B trung khoa cache -> phai Tron. Them: khong token -> 0 luot.
     reset()
     with auth_plan.nguoi_hoi({}):
-        asyncio.run(_gwc({"Authorization": BS}))
+        r10k = _loi(lambda: asyncio.run(_gwc({"Authorization": BS})))
+    check("X10 khong token, header dich vu -> CanDangNhapMes, 0 luot MES (B111)",
+          isinstance(r10k, auth_plan.CanDangNhapMes) and not CAP, (r10k, len(CAP)))
+    with auth_plan.nguoi_hoi({"mesToken": B}):
+        asyncio.run(_gwc({"Authorization": BB}))
     n_nap = len(CAP)
     with auth_plan.nguoi_hoi({"mesToken": A}):
-        r10 = _loi(lambda: asyncio.run(_gwc({"Authorization": BS})))
-    check("X10 cache gateway: nguoi A gui header dich vu trung khoa cache -> Tron (khong tra du lieu cache)",
+        r10 = _loi(lambda: asyncio.run(_gwc({"Authorization": BB})))
+    check("X10 cache gateway: nguoi A gui header nguoi B trung khoa cache -> Tron (khong tra du lieu cache)",
           n_nap == 1 and isinstance(r10, TRON) and len(CAP) == 1, (n_nap, r10, len(CAP)))
     reset()
 
@@ -844,7 +857,7 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     auth_plan._DV_KHOA = False
     try:
         def _dv2():
-            with auth_plan.dich_vu("b54v7 x9"):
+            with auth_plan.dich_vu("kiem_thu: b54v7 x9"):
                 return "lot"
         with auth_plan.nguoi_hoi({"mesToken": A}):
             r9 = _loi(lambda: contextvars.Context().run(_dv2))

@@ -152,6 +152,10 @@ if kq:
         for nhan in ("raw", "luu", "meter", "lich_su"):
             s = v[nhan] if isinstance(v[nhan], str) else json.dumps(v[nhan], ensure_ascii=False)
             check("B %s: %s khong bi mat" % (ten, nhan), not co_bi_mat(s), co_bi_mat(s))
+        if "_svc_" in ten:
+            # B111: khong mesToken -> khong co che do dich vu, chi bao can dang nhap MES
+            check("B %s: khong token -> mes_login_required (B111)" % ten, v["error"] == "mes_login_required", v["error"])
+            continue
         if ten.startswith("q"):
             st, kieu, ai, loai, loc = ten[1:].split("_")
             if kieu.startswith("fc"):
@@ -224,6 +228,10 @@ if not DOT_BIEN_CON and kq:
             so_y_het = so_doi = 0
             for ten, v in sorted(K.items()):
                 o = G[ten]
+                if "_svc_" in ten:
+                    # B111: ca khong token co chu y doi hanh vi (e032142 dung token dich vu) -> khong so
+                    so_doi += 1
+                    continue
                 check("C %s: http / error y het %s" % (ten, GOC), (v["http"], v["error"]) == (o["http"], o["error"]),
                       ((v["http"], v["error"]), (o["http"], o["error"])))
                 check("C %s: error_code meter y het" % ten, _error_code(v) == _error_code(o), (_error_code(v), _error_code(o)))

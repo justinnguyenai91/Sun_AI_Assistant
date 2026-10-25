@@ -97,7 +97,8 @@ EXTRA = "b_rong_bd"
 # ke hoach "DJVN tuan nay" -> KHONG luu ngu canh, KHONG dau chua co so: ngu canh = y het sau luot 1 (TMS thang 9).
 # Ung vien BAI54: b_kb_boc (TokenHong boc trong RuntimeError) BO — luat R4 (test_bai54_v5 / quet_dong) buoc moi except
 # rong re-raise LOI_KHAI_BAO truoc, nen ma app khong the boc loi khai bao; chi con dang tran.
-KHAI_BAO = {"b_kb_tran": "mes_unauthorized"}
+# B111: luot gui token nguoi hoi (token hong tran) -> no_permission (truoc B111 khong token = dich vu -> mes_unauthorized)
+KHAI_BAO = {"b_kb_tran": "no_permission"}
 TAT_CA = list(KY_VONG) + [EXTRA] + list(KHAI_BAO)
 
 

@@ -215,10 +215,11 @@ def main():
         """Moi view rieng: view nao no thi ghi loi cho view do (test do dung view), cac view khac van chay."""
         try:
             # gop BAI 54 v5+: goi thang execute phai KHAI nguoi hoi (nhu cua vao that); ban goc cu (3fa43aae, chua co
-            # auth_plan.nguoi_hoi) chay nhu truoc. Probe khong co token nguoi hoi -> khai rong = che do dich vu.
+            # auth_plan.nguoi_hoi) chay nhu truoc. B111: khai rong = can dang nhap MES (het che do dich vu) -> probe
+            # khai mot token nguoi hoi GIA ro rang (MES da gia lap trong probe, token khong di dau).
             from app.adapters import auth_plan as _ap
             if hasattr(_ap, "nguoi_hoi"):
-                with _ap.nguoi_hoi({}):
+                with _ap.nguoi_hoi({"mes_token": "token-test-probe-gia"}):
                     out[ten] = bang(fn(), entity)
             else:
                 out[ten] = bang(fn(), entity)

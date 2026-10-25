@@ -151,7 +151,16 @@ API_KEY = os.environ["API_KEYS"]
 CAU = [("production quantity by line TMS yesterday", "en"), ("sản lượng theo line TMS hôm qua", "vi")]
 NGU_CANH = [("mesToken", {"mesToken": USER}, USER),
             ("mes_token 'Bearer x'", {"mes_token": "Bearer " + USER}, USER),
-            ("dich vu", {}, SVC)]
+            ("khong token", {}, "DANG_NHAP")]
+# B111 (doi ky vong, chu SP 25/10): ngu canh "dich vu" cu (context khong token -> token dich vu) da het: luot hoi khong
+# token -> mes_login_required, 0 luot MES. Token dich vu chi con o job noi bo khai dich_vu (doi chung o muc E).
+DN = "DANG_NHAP"
+
+
+def kiem_dang_nhap(nhan, code, b, cap):
+    check(nhan + ": B111 khong token -> 200 + mes_login_required, 0 luot MES",
+          code == 200 and isinstance(b, dict) and b.get("error") == "mes_login_required" and not cap,
+          (code, b.get("error") if isinstance(b, dict) else b, tom(cap)))
 
 
 def reset_gw():
@@ -187,6 +196,9 @@ for cau, loc in CAU:
         KICH["tu_choi_ghep"] = None
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
+        if mong == DN:
+            kiem_dang_nhap(nhan, code, b, cap)
+            continue
         ghep = [c for c in cap if c["ghep_oee"]]
         check(nhan + ": /analyze 200", code == 200, (code, b.get("error")))
         check(nhan + ": CO luot MES ghep cot OEE (equipment-id / loss-time / work-calendar)",
@@ -212,6 +224,9 @@ for cau, loc, mota, duong in CAU_KHAC:
         KICH["tu_choi_ghep"] = None
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
+        if mong == DN:
+            kiem_dang_nhap(nhan, code, b, cap)
+            continue
         check(nhan + ": /analyze 200 + toi luot %s" % mota, code == 200 and any(duong in c["path"] for c in cap),
               (code, tom(cap)))
         check(nhan + ": MOI luot MES mang Bearer <dung token>" + (" va KHONG token dich vu" if mong == USER else ""),
@@ -253,6 +268,9 @@ for cau, loc in CAU_NOOP:
         KICH["tu_choi_ghep"] = None
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
+        if mong == DN:
+            kiem_dang_nhap(nhan, code, b, cap)
+            continue
         if mong is None:
             check(nhan + ": /analyze 200 + no_permission token_hong, 0 luot MES",
                   code == 200 and b.get("error") == "no_permission" and not cap, (code, b.get("error"), tom(cap)))
@@ -296,8 +314,15 @@ auth_plan.ha_nguoi_hoi(tk)
 check("C5 ha_nguoi_hoi: het yeu cau thi het khai", _chua_khai())
 for ten, ctx in (("khong phai dict", "la"), ("None", None), ("rong", {}), ("token rong", {"mesToken": "  "})):
     tk = auth_plan.gan_nguoi_hoi(ctx)
-    check("C6 context %s -> khai khong token (che do dich vu, khong nem loi)" % ten,
-          auth_plan.token_nguoi_hoi() is None)
+    # B111 (doi ky vong): khai khong token -> token_nguoi_hoi nem CanDangNhapMes (truoc: None = che do dich vu);
+    # token_neu_co (buoc khong goi MES) van None
+    try:
+        auth_plan.token_nguoi_hoi()
+        _c6 = "khong nem"
+    except auth_plan.CanDangNhapMes:
+        _c6 = "CanDangNhapMes"
+    check("C6 context %s -> khai khong token: token_nguoi_hoi nem CanDangNhapMes, token_neu_co None" % ten,
+          _c6 == "CanDangNhapMes" and auth_plan.token_neu_co() is None, _c6)
     auth_plan.ha_nguoi_hoi(tk)
 for ten, ctx in (("token HONG (so)", {"mesToken": 12345}), ("token HONG (ky tu la)", {"mesToken": "ab\u200bcd"})):
     tk = auth_plan.gan_nguoi_hoi(ctx)
@@ -319,6 +344,14 @@ check("C6c thu tu khoa theo pick_user_token (mesToken truoc externalApiToken)", 
 auth_plan.ha_nguoi_hoi(tk)
 
 
+def _tok():
+    """B111: luot hoi khong token -> CanDangNhapMes; ghi thanh nhan de so sanh."""
+    try:
+        return auth_plan.token_nguoi_hoi()
+    except auth_plan.CanDangNhapMes:
+        return "CAN_DANG_NHAP"
+
+
 async def _song_song():
     ra = {}
 
@@ -326,9 +359,9 @@ async def _song_song():
         t = auth_plan.gan_nguoi_hoi(ctx)
         try:
             await asyncio.sleep(0.01)
-            ra[ten] = auth_plan.token_nguoi_hoi()
+            ra[ten] = _tok()
             await asyncio.sleep(0.01)
-            con = asyncio.ensure_future(asyncio.sleep(0, result=auth_plan.token_nguoi_hoi()))
+            con = asyncio.ensure_future(asyncio.sleep(0, result=_tok()))
             ra[ten + "_con"] = await con
         finally:
             auth_plan.ha_nguoi_hoi(t)
@@ -340,9 +373,9 @@ async def _song_song():
 
 
 ra = asyncio.run(_song_song())
-check("C7 3 yeu cau song song (2 co token + 1 dich vu) khong lan, tac vu con thua huong, het thi sach",
+check("C7 3 yeu cau song song (2 co token + 1 khong token) khong lan, tac vu con thua huong, het thi sach",
       ra == {"a": "AAAA-gia-12345", "a_con": "AAAA-gia-12345", "b": "BBBB-gia-12345", "b_con": "BBBB-gia-12345",
-             "dv": None, "dv_con": None, "sau": None}, ra)
+             "dv": "CAN_DANG_NHAP", "dv_con": "CAN_DANG_NHAP", "sau": None}, ra)
 
 
 class _FakeReq:
@@ -359,7 +392,7 @@ async def _cua_vao(loi, ctx):
     goc = appmod._analyze_impl
 
     async def _impl(request, authorization):
-        thay["trong"] = auth_plan.token_nguoi_hoi()  # plan KHONG auth
+        thay["trong"] = _tok()  # plan KHONG auth
         if loi == "http":
             raise appmod.HTTPException(400, "gia")
         if loi == "khac":
@@ -380,7 +413,7 @@ async def _cua_vao(loi, ctx):
 
 for loi in ("khong", "http", "khac"):
     for ten, ctx, mong in (("mesToken", {"mesToken": USER}, USER), ("mes_token Bearer", {"mes_token": "Bearer " + USER}, USER),
-                           ("dich vu", {}, None)):
+                           ("khong token", {}, "CAN_DANG_NHAP")):  # B111: truoc la None (dich vu)
         trong, sau = asyncio.run(_cua_vao(loi, ctx))
         check("C9 cua vao app._analyze_chinh (%s, %s): trong yeu cau lay token tu context, ra khoi (ke ca loi) thi sach"
               % (loi, ten), trong == mong and sau is None, (trong, sau))
@@ -414,20 +447,23 @@ for ten, sp in SEM:
     plan = DE.decide(dict(sp))
     check("E %s: decision_engine ra plan KHONG auth (nguon token khong nam o plan)" % ten, "auth" not in plan, plan.get("action"))
     noop = ten.startswith("noop")
-    for ctx_e, mong in (({"mesToken": USER}, USER), ({}, SVC), ({"mesToken": 12345}, None)):
+    # B111: ({}, DN) = yeu cau khong token -> CanDangNhapMes, 0 luot; ("DV", SVC) = doi chung job noi bo dich_vu
+    for ctx_e, mong in (({"mesToken": USER}, USER), ({}, DN), ("DV", SVC), ({"mesToken": 12345}, None)):
         reset_gw()
         CAP.clear()
         loi = None
-        tk = auth_plan.gan_nguoi_hoi(ctx_e)
+        khai = (auth_plan.dich_vu("kiem_thu: bai54 E doi chung job noi bo") if ctx_e == "DV"
+                else auth_plan.nguoi_hoi(ctx_e))
         try:
-            try:
+            with khai:
                 asyncio.run(adapter.execute(dict(plan)))
-            except Exception as e:  # noqa: BLE001 — do header cua luot MES da phat + loai loi
-                loi = type(e).__name__
-        finally:
-            auth_plan.ha_nguoi_hoi(tk)
-        nhan = "E %s (%s)" % (ten, {USER: "ngu canh co token", SVC: "che do dich vu", None: "token hong"}[mong])
-        if mong is None:
+        except Exception as e:  # noqa: BLE001 — do header cua luot MES da phat + loai loi
+            loi = type(e).__name__
+        nhan = "E %s (%s)" % (ten, {USER: "ngu canh co token", SVC: "job dich_vu", None: "token hong",
+                                    DN: "khong token"}[mong])
+        if mong == DN:
+            check(nhan + ": B111 CanDangNhapMes, 0 luot MES", loi == "CanDangNhapMes" and not CAP, (loi, tom(CAP)))
+        elif mong is None:
             # luat token chay TRUOC moi nhanh (ke ca ke hoach chua co API): hong -> TokenHong, 0 luot
             check(nhan + ": TokenHong, 0 luot MES", loi == "TokenHong" and not CAP, (loi, tom(CAP)))
         elif noop:

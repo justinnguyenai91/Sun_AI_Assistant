@@ -319,7 +319,7 @@ def hoi(client, text, plan, sid, lg, saved=None, bang=None):
         FC.store["session:%s:last_result_cat" % sid] = False
     Ctx.saved = dict(saved or {})
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS",
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
                                                                     "user_id": "nguoi-thu-b56v5t2"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

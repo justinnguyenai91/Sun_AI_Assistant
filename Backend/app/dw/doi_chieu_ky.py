@@ -28,6 +28,7 @@ mkdtemp moi (KHONG phai DW_API_SNAPSHOTS: check_api / eval khong duoc thay ban c
 Ma thoat: 0 = moi cot khop; 1 = co cot lech; 2 = khong doi chieu duoc (thieu ky / snapshot / DB).
 """
 import argparse
+import contextlib
 import gzip
 import json
 import math
@@ -468,27 +469,32 @@ def chup(thangs, env_mes=None, out=print, client=None, env=None, tran=TRAN_MES, 
     # trong tien trinh phuc vu yeu cau (auth_plan.khoa_dich_vu luc app khoi dong). Chi khi TU mo client that: client
     # truyen vao (test / ben goi) khong ra mang qua duong nay; client httpx that truyen vao van qua chot tang mang.
     own = client is None
-    if own:
-        from app.adapters import auth_plan as _ap
-        _ap.chi_ngoai_tien_trinh_phuc_vu("doi_chieu_ky")
-    client = client or httpx.Client()
-    loi = ""
-    try:
-        for thang in thangs:
-            yc = ca.YeuCau(folder, STOCK_PATH, (("month", thang),))
-            truoc = budget.used
-            try:
-                trang = chup_api.chup_one(client, cfg, yc, d, budget)
-                out("luot MES %d-%d/%d: %s %s month=%s -> %d trang (%s)" % (
-                    truoc + 1, budget.used, budget.limit, folder, STOCK_PATH, thang, trang,
-                    chup_api.safe_url(cfg["facs"][folder]["base"])))
-            except chup_api.ChupError as e:
-                loi = "thang %s: %s" % (thang, e)
-                out("luot MES %d/%d: HONG %s" % (budget.used, budget.limit, loi))
-                break
-    finally:
+    # B111: dich_vu la context manager -> khai bang with (ExitStack: chi khai khi job tu mo client that)
+    with contextlib.ExitStack() as _dv:
         if own:
-            client.close()
+            from app.adapters import auth_plan as _ap
+            _ap.chi_ngoai_tien_trinh_phuc_vu("doi_chieu_ky")
+            # B111 (luat B1): job dung token dich vu -> KHAI bang dich_vu voi ly do trong danh sach co dinh
+            # auth_plan.LY_DO_DICH_VU (ly do la -> ValueError; tien trinh phuc vu -> TronNguoiHoi).
+            _dv.enter_context(_ap.dich_vu("doi_chieu_ky"))
+        client = client or httpx.Client()
+        loi = ""
+        try:
+            for thang in thangs:
+                yc = ca.YeuCau(folder, STOCK_PATH, (("month", thang),))
+                truoc = budget.used
+                try:
+                    trang = chup_api.chup_one(client, cfg, yc, d, budget)
+                    out("luot MES %d-%d/%d: %s %s month=%s -> %d trang (%s)" % (
+                        truoc + 1, budget.used, budget.limit, folder, STOCK_PATH, thang, trang,
+                        chup_api.safe_url(cfg["facs"][folder]["base"])))
+                except chup_api.ChupError as e:
+                    loi = "thang %s: %s" % (thang, e)
+                    out("luot MES %d/%d: HONG %s" % (budget.used, budget.limit, loi))
+                    break
+        finally:
+            if own:
+                client.close()
     return d, budget.used, loi
 
 

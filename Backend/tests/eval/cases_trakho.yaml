@@ -131,12 +131,13 @@ cases:
   - id: T09
     question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"
     factory: TMS
-    tra_kho: tu_choi
-    ghi_chu: "Khong gui mesToken: tra kho can token nguoi hoi -> cau co dinh, 0 lan LLM viet SQL."
+    mes_token: ""
+    tra_kho: khong
+    ghi_chu: "Khong gui mesToken (B111: mes_token rong = co y khong gui): chan o cua /analyze truoc tra_kho -> can dang nhap MES, 0 lan LLM viet SQL, 0 luot MES."
     expect:
-      behavior: abstain
+      behavior: can_dang_nhap
       max_rows: 0
-      text_contains_any: ["token MES"]
+      text_contains_any: ["đăng nhập MES"]
 
   - id: T10
     question: "Tra trong kho dữ liệu: tháng 8/2026 mỗi ca quét bao nhiêu lượt?"

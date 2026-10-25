@@ -149,7 +149,9 @@ API_KEY = os.environ["API_KEYS"]
 CAU = [("total loss quantity by line TMS yesterday", "en"), ("sản lượng theo line TMS hôm qua", "vi")]
 NGU_CANH = [("mesToken", {"mesToken": USER}, USER),
             ("mes_token 'Bearer x'", {"mes_token": "Bearer " + USER}, USER),
-            ("dich vu", {}, SVC)]
+            ("khong token", {}, "DANG_NHAP")]
+# B111 (doi ky vong, chu SP 25/10): context khong token -> mes_login_required, 0 luot MES (truoc: token dich vu)
+DN = "DANG_NHAP"
 
 
 def reset_gw():
@@ -200,6 +202,15 @@ for cau, loc, mota in CAU_T:
         code, b = hoi(cau, loc, ctx)
         cap = list(CAP)
         check(nhan + ": /analyze 200 (%s)" % mota, code == 200, code)
+        if mong == DN:
+            if "dem serial" in mota:
+                # dem serial can Groq chon cong cu -> khong Groq = tra loi "chua co cong cu" (khong buoc MES nao) -> chi
+                # bat bien B111: 0 luot MES
+                check(nhan + ": B111 khong token -> 0 luot MES", not cap, (b.get("error"), tom(cap)))
+                continue
+            check(nhan + ": B111 khong token -> mes_login_required, 0 luot MES", b.get("error") == "mes_login_required"
+                  and not cap, (b.get("error"), tom(cap)))
+            continue
         if "truy vet" in mota:
             # BAI 55 (co chu y, B105): ke hoach noop truy vet di POST /report (da bo) -> mes_chua_co_api, 0 luot /report
             check(nhan + ": mes_chua_co_api, 0 luot /report", b.get("error") == "mes_chua_co_api" and not any(
@@ -229,13 +240,11 @@ for cau in ("truy vết serial ABC123 TMS", "sản lượng theo line TMS hôm q
     check("F2 token hong | %s: 0 luot MES, khong token dich vu" % cau[:20], not CAP, tom(CAP))
     code, b = hoi(cau, "vi", {"mesToken": USER})
     code, b = hoi(cau, "vi", {})
-    if cau.startswith("truy"):
-        # BAI 55 (co chu y, B105): truy vet khong con POST /report -> 0 luot MES; thua huong kiem o cau san luong
-        check("F2 sau yeu cau co token, yeu cau dich vu | %s: mes_chua_co_api, khong luot nao mang USER" % cau[:20],
-              b.get("error") == "mes_chua_co_api" and not any(USER in (c["auth"] or "") for c in CAP), tom(CAP))
-        continue
-    check("F2 sau yeu cau co token, yeu cau dich vu | %s: toan token dich vu, khong USER" % cau[:20],
-          CAP and all(c["auth"] == "Bearer " + SVC for c in CAP), tom(CAP))
+    # B111 (doi ky vong): yeu cau khong token ngay sau yeu cau co token -> mes_login_required, 0 luot MES, khong thua
+    # huong USER (truoc: truy vet mes_chua_co_api / san luong toan token dich vu)
+    check("F2 sau yeu cau co token, yeu cau khong token | %s: mes_login_required, 0 luot, khong USER" % cau[:20],
+          b.get("error") == "mes_login_required" and not CAP and USER not in json.dumps(b, ensure_ascii=False),
+          (b.get("error"), tom(CAP)))
 
 # G. ngu canh: yeu cau song song khong lan; het yeu cau sach; loi giua chung van ha
 # BAI 54 v3 (co chu y, S2 07:31 "chua gan thi nem"): het yeu cau = CHUA KHAI -> token_nguoi_hoi nem ChuaKhaiNguoiHoi

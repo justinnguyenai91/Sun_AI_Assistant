@@ -123,8 +123,9 @@ if _HV:
 check("2b loi cau hinh + token nguoi hoi -> mes_unauthorized, khong no_permission/token_het_han (%s)"
       % (_HV.get("cfg_user_vi") or {}).get("error_code"),
       (_HV.get("cfg_user_vi") or {}).get("error_code") == ["mes_unauthorized"] and cfg_err("cfg_user_vi"))
-check("2b error = mes_unauthorized khi loi cau hinh (co va khong co token nguoi hoi)",
-      (_HV.get("cfg_svc_vi") or {}).get("error") == "mes_unauthorized"
+# B111 (luat B1): khong token -> can dang nhap MES TRUOC moi luot MES (khong con "che do dich vu" gap loi cau hinh).
+check("2b error = mes_unauthorized khi loi cau hinh co token; khong token -> mes_login_required (B111)",
+      (_HV.get("cfg_svc_vi") or {}).get("error") == "mes_login_required"
       and (_HV.get("cfg_user_vi") or {}).get("error") == "mes_unauthorized")
 _FE = open(os.path.join(HERE, "..", "..", "docs", "huong-dan-FE-tich-hop-Sun.md"), encoding="utf-8").read()
 check("2b hop dong FE con no_permission + mes_unauthorized", "`no_permission`" in _FE and "`mes_unauthorized`" in _FE)

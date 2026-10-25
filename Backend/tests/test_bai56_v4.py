@@ -92,7 +92,7 @@ client = TestClient(appmod.app, raise_server_exceptions=False)
 
 def ask(text, locale):
     ROUTE.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"locale": locale, "session_id": "bai56v4"}},
+    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "bai56v4"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

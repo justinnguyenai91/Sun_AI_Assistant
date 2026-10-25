@@ -147,7 +147,9 @@ def hoi(client, text, sid, lg):
     Ctx.saved = {}
     Planner.requests = []
     r = client.post("/analyze", json={"input": text, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS",
-                                                                    "user_id": "nguoi-thu-b109"}},
+                                                                    "user_id": "nguoi-thu-b109",
+                                                                    # B111: khong token = can dang nhap MES
+                                                                    "mesToken": "token-test-b109-gia"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:
         return r.status_code, r.json()
