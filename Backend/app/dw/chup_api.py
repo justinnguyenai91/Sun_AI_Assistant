@@ -35,6 +35,7 @@ from urllib.parse import quote, quote_plus, urlsplit
 
 import httpx
 
+from app.adapters import mes_cau_hinh
 from app.dw import check_api as ca
 from app.dw import gio_vn
 
@@ -99,8 +100,8 @@ def safe_url(url: str) -> str:
 def config(env=None) -> dict:
     """{folder: {"base", "code", "pks"}}, headers, prefix. Thieu URL / token -> ChupError (khong kem gia tri token)."""
     env = os.environ if env is None else env
-    urls = {str(k).strip().upper(): str(v).strip().rstrip("/") for k, v in _json_env(env, "MES_FACTORY_BASE_URLS")
-            .items() if isinstance(v, str) and v.strip()}
+    # BAI 54 v7 (S2 11:43 muc 5): URL MES doc qua MOT nguon mes_cau_hinh (cung bo tach voi adapter / chot mang)
+    urls = mes_cau_hinh.ban_do_url_json(env)
     dflt = {str(k).strip().upper(): v for k, v in _json_env(env, "MES_FACTORY_DEFAULT_PARAMS").items()
             if isinstance(v, dict)}
     facs, missing = {}, []
@@ -110,8 +111,7 @@ def config(env=None) -> dict:
         # am tham -> KHONG BAO GIO lui ve cac khoa do; thieu production = thieu cau hinh (ma 2). Bien roi
         # MES_FACTORY_BASE_URL_<FAC01|DJVN1> cung khong: mes_api_adapter map no vao routing key FAC01/DJVN1 = MES TEST
         base = (urls.get(folder) or urls.get(code + "_PROD")
-                or str(env.get("MES_FACTORY_BASE_URL_" + folder) or "").strip()
-                or str(env.get("MES_FACTORY_BASE_URL_%s_PROD" % code) or "").strip())
+                or mes_cau_hinh.url_rieng(env, folder) or mes_cau_hinh.url_rieng(env, code + "_PROD"))
         if not base:
             missing.append("URL production %s (MES_FACTORY_BASE_URLS[%s] / [%s_PROD]; khoa %s = MES TEST, khong dung)"
                            % (folder, folder, code, code))

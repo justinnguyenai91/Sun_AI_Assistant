@@ -128,13 +128,53 @@ def module_mo_mang(cay):
 # CHO GOI (khong theo file: them http.client vao call_llm.py - file da co trong MANG_OK - van DO). Ngoai le dung tung
 # (file, ham, cach goi) co ly do. Ly do khong chan socket o runtime: chu SP/S2 chon (rui ro chan oan Groq/LLM).
 _TV_CAM = {"http.client", "socket", "urllib.request", "urllib3", "aiohttp", "pycurl", "httpcore", "asyncssh",
-           "paramiko", "ftplib", "smtplib", "telnetlib", "xmlrpc.client", "websockets", "ssl", "_socket", "selectors"}
+           "paramiko", "ftplib", "smtplib", "telnetlib", "xmlrpc.client", "websockets", "ssl", "_socket", "selectors",
+           # S2 11:43 muc 3: chay chuong trinh ngoai / FFI / thu vien mang async khac (curl, wget, libc connect)
+           "subprocess", "_posixsubprocess", "ctypes", "_ctypes", "cffi", "anyio", "trio", "pty", "multiprocessing"}
 _GOI_CAM = {"open_connection", "start_connection", "create_connection", "sock_connect", "open_unix_connection",
-            "urlopen", "create_datagram_endpoint", "start_server", "start_tls", "connect_accepted_socket"}
+            "urlopen", "create_datagram_endpoint", "start_server", "start_tls", "connect_accepted_socket",
+            "create_subprocess_exec", "create_subprocess_shell", "subprocess_exec", "subprocess_shell",
+            "connect_tcp", "connect_unix"}
+
+
+def _os_cam(ten):
+    """os.system / os.popen / os.exec* / os.spawn* / os.posix_spawn* / os.fork*: chay chuong trinh ngoai."""
+    return ten in ("system", "popen", "fork", "forkpty") or ten.startswith(("exec", "spawn", "posix_spawn"))
 _LOP_CAM = {"BaseTransport", "AsyncBaseTransport", "HTTPTransport", "AsyncHTTPTransport", "HTTPAdapter",
             "BaseAdapter"}  # lop con transport ghi de handle_request (khong goi lai lop goc) lach chot runtime
+_PSQL = "job kho: psql / pg_restore qua docker exec vao sun_dw (SQL kho ngoai tuyen), khong curl/wget, khong toi MES"
 KENH_OK = {
     ("app/mes_tunnel.py", "mo_thu", ".open_connection"): "do TCP tunnel MES: connect roi dong, khong gui HTTP / token",
+    ("app/adapters/auth_plan.py", "_cai_chot_requests", "from requests.adapters import HTTPAdapter"):
+        "chinh chot mang: boc HTTPAdapter.send cua requests, khong tu mo ket noi",
+    # muc 2: getattr ten dong — ten cot model ORM (admin), khong cham module mang
+    ("app/admin_api.py", "_col", "getattr(ten dong)"): "admin: lay cot LlmUsage theo ten cot loc/sap xep (ORM)",
+    ("app/admin_api.py", "_rcol", "getattr(ten dong)"): "admin: lay cot RequestLog theo ten cot loc/sap xep (ORM)",
+    # muc 3: chi app/dw (job kho, tien trinh rieng) — moi cho noi ro chay gi
+    ("app/dw/bat_thuong.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/bat_thuong.py", "run_psql", "subprocess.run"): _PSQL,
+    ("app/dw/build_core.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/build_core.py", "_open", "subprocess.Popen"): _PSQL,
+    ("app/dw/build_core.py", "_psql_script", "subprocess.run"): _PSQL,
+    ("app/dw/build_core.py", "ensure_reader", "subprocess.run"): _PSQL,
+    ("app/dw/build_sun_core.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/build_sun_core.py", "_run", "subprocess.run"): _PSQL,
+    ("app/dw/check_api.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/check_api.py", "reader_sql", "subprocess.run"): _PSQL,
+    ("app/dw/danh_muc_man_hinh.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/danh_muc_man_hinh.py", "doc_raw", "subprocess.run"): _PSQL,
+    ("app/dw/doi_chieu_ky.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/doi_chieu_ky.py", "_sql", "subprocess.run"): _PSQL,
+    ("app/dw/job_dem.py", "<module>", "import subprocess"): "job dem: git rev-parse/status + chay buoc python cua job",
+    ("app/dw/job_dem.py", "commit_of", "subprocess.run"): "job dem: git rev-parse / git status cua cay ma (cuc bo)",
+    ("app/dw/job_dem.py", "run_step", "subprocess.Popen"): "job dem: chay tung buoc python cua job kho (cmd cua job)",
+    ("app/dw/load_eq.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/load_eq.py", "stream", "subprocess.Popen"): _PSQL,
+    ("app/dw/load_raw.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/load_raw.py", "_run", "subprocess.run"): _PSQL,
+    ("app/dw/ten_goi.py", "<module>", "import subprocess"): _PSQL,
+    ("app/dw/ten_goi.py", "doc_chat", "subprocess.run"): _PSQL,
+    ("app/dw/ten_goi.py", "doc_tu_khoa", "subprocess.run"): _PSQL,
 }
 
 
@@ -166,10 +206,17 @@ def kenh_mang_cam(cay):
                     elif isinstance(c, ast.ImportFrom) and c.module:
                         if _cam_ten(c.module):
                             out.add((rel, ham, "from %s import" % c.module))
+                        # S2 11:43 muc 4 (A2): xet TEN GOC, khong xet alias (from asyncio import open_connection as oc)
                         out.update((rel, ham, "from %s import %s" % (c.module, a.name)) for a in c.names
-                                   if _cam_ten(c.module + "." + a.name))
-                    elif isinstance(c, ast.Attribute) and c.attr in _GOI_CAM:
+                                   if _cam_ten(c.module + "." + a.name) or a.name in _GOI_CAM or a.name in _LOP_CAM
+                                   or (c.module == "os" and _os_cam(a.name)))
+                    elif isinstance(c, ast.Attribute) and (c.attr in _GOI_CAM or (
+                            isinstance(c.value, ast.Name) and c.value.id == "os" and _os_cam(c.attr))):
                         out.add((rel, ham, "." + c.attr))
+                    elif (isinstance(c, ast.Attribute) and isinstance(c.value, ast.Name)
+                          and c.value.id == "subprocess" and c.attr in ("run", "Popen", "call", "check_call",
+                                                                         "check_output", "getoutput", "getstatusoutput")):
+                        out.add((rel, ham, "subprocess." + c.attr))  # muc 3: moi CHO chay chuong trinh ngoai
                     elif isinstance(c, ast.Name) and c.id in _GOI_CAM:
                         out.add((rel, ham, c.id))
                     elif isinstance(c, ast.ClassDef):
@@ -185,6 +232,16 @@ def kenh_mang_cam(cay):
                             if not (isinstance(a0, ast.Constant) and isinstance(a0.value, str)
                                     and not _cam_ten(a0.value)):
                                 out.add((rel, ham, "%s(dong / cam)" % ten_f))
+                        # S2 11:43 muc 1: exec / eval / compile cam han trong app/ (khong allowlist)
+                        if isinstance(f, ast.Name) and f.id in ("exec", "eval", "compile"):
+                            out.add((rel, ham, "%s() CAM" % f.id))
+                        # muc 2: getattr/setattr/hasattr ten thuoc tinh khong phai hang chuoi -> chi qua KENH_OK
+                        if isinstance(f, ast.Name) and f.id in ("getattr", "setattr", "hasattr", "delattr"):
+                            a1 = c.args[1] if len(c.args) > 1 else None
+                            if not (isinstance(a1, ast.Constant) and isinstance(a1.value, str)):
+                                out.add((rel, ham, "%s(ten dong)" % f.id))
+                            elif a1.value in _GOI_CAM or a1.value in ("import_module", "__import__", "system", "popen"):
+                                out.add((rel, ham, "%s(%r)" % (f.id, a1.value)))
                     di(c, h)
             di(t, "<module>")
     return out
@@ -194,8 +251,11 @@ _KHOA_MES_ENV = {"MES_FACTORY_BASE_URLS", "MES_FACTORY_ROUTES"}
 # DW job (tien trinh job, doc tep .env kho khong phai os.environ, co bien _PROD rieng): chua chuyen, ly do tung dong
 CAU_HINH_OK = {
     "app/adapters/mes_cau_hinh.py": "MOT nguon tach URL MES",
-    "app/dw/job_dem.py": "job kho: kiem tep .env kho (dict gia tri), khong phai tien trinh phuc vu",
-    "app/dw/chup_api.py": "job kho: ban do URL _PROD rieng cua job chup, khong phai tien trinh phuc vu",
+}
+# S2 11:43 muc 5: chup_api doc qua mes_cau_hinh (bo khoi danh sach). job_dem chi duoc NHAC TEN bien (loc khoa .env kho
+# cap cho buoc chup_api, kiem JSON hop le) — khong tach URL; ngoai le theo (file, hang chuoi) tung dong.
+CAU_HINH_HANG_OK = {
+    ("app/dw/job_dem.py", "MES_FACTORY_BASE_URLS"): "MES_KEYS / MES_NEED / kiem JSON object: loc + bao thieu, khong dung URL",
 }
 
 
@@ -218,7 +278,8 @@ def doc_cau_hinh_mes(cay):
             doc = {id(n.value) for n in ast.walk(t) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
             for n in ast.walk(t):
                 if (isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc
-                        and (n.value in _KHOA_MES_ENV or n.value.startswith("MES_FACTORY_BASE_URL_"))):
+                        and (n.value in _KHOA_MES_ENV or n.value.startswith("MES_FACTORY_BASE_URL_"))
+                        and (rel, n.value) not in CAU_HINH_HANG_OK):
                     out.setdefault(rel, []).append(n.lineno)
     return out
 
@@ -830,6 +891,38 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     dc = doc_cau_hinh_mes(cay)
     check("X14 bien URL MES (MES_FACTORY_BASE_URLS / ROUTES / _URL_*) chi doc trong mes_cau_hinh (+ CAU_HINH_OK)",
           not dc, dc)
+    # X14b (S2 11:43 muc 5, cung luoi I1 cua host_tester): chup_api.config chay trong tien trinh phuc vu
+    # (admin_api) -> moi URL no se goi phai nam trong tap dich chot mes_cau_hinh.dich_mes(env).
+    import itertools
+    from app.adapters import mes_cau_hinh as _mch
+    from app.dw import chup_api as _cu
+    lech, n14 = [], 0
+    for khoa, boc, hoa, cham, cong, host, ma in itertools.product(
+            ["BASE_URLS", "ROUTES", "BASE_URL_X"], ["khong", "kep", "don"], [False, True], [False, True],
+            [False, True], ["mes-a.example", "10.1.2.3"], ["folder", "prod"]):
+        if khoa == "BASE_URL_X" and boc != "khong":
+            continue
+        hh = (host.upper() if hoa else host) + ("." if cham else "")
+        url = "http://%s%s" % (hh, ":8080" if cong else "")
+        k_tms, k_dj = ("TMS", "DJVN") if ma == "folder" else ("FAC01_PROD", "DJVN1_PROD")
+        if khoa == "BASE_URL_X":
+            env = {"MES_FACTORY_BASE_URL_" + k_tms: url, "MES_FACTORY_BASE_URL_" + k_dj: url}
+        else:
+            js = json.dumps({k_tms: url, k_dj: url})
+            js = {"kep": '"%s"' % js, "don": "'%s'" % js}.get(boc, js)
+            env = {"MES_FACTORY_" + khoa: js}
+        env["EXTERNAL_API_TOKEN"] = "tok-x"
+        try:
+            c = _cu.config(env)
+        except Exception as e:  # noqa: BLE001
+            if khoa != "ROUTES":
+                lech.append((khoa, boc, url, ma, "config loi " + type(e).__name__))
+            continue
+        n14 += 1
+        tap = _mch.dich_mes(env)
+        lech += [(khoa, boc, url, ma, f["base"]) for f in c["facs"].values() if _mch.dich(f["base"]) not in tap]
+    check("X14b %d cau hinh: moi URL chup_api.config goi nam trong tap chot dich_mes" % n14, n14 >= 96 and not lech,
+          lech[:4])
     # X7: cua khai nguoi hoi trong app/ == danh sach trang (Context rong + nguoi_hoi({}) = quyen "khong token":
     # gioi han da biet cua chot runtime, chi luat tinh nay giu)
     nk = noi_khai_nguoi_hoi(cay)
@@ -894,6 +987,25 @@ DOT = [
     ("G23 lop con transport httpx ghi de handle_request (C5 review)",
      [("app/adapters/b54v7_t.py", None, "import httpx\n\n\nclass T(httpx.HTTPTransport):\n"
        "    def handle_request(self, request):\n        return httpx.Response(200)\n")]),
+    # S2 11:43 muc 1-5: moi muc >= 1 dot bien luat bat
+    ("G24 exec('import socket') trong call_llm.py (muc 1)",
+     [("app/ai/call_llm.py", "import requests\n", "import requests\n\n\ndef b54_x():\n    exec('import socket')\n")]),
+    ("G25 getattr(importlib, 'import_' + 'module') ten dong (muc 2)",
+     [("app/adapters/b54v7_g.py", None, "import importlib\n\n\ndef lay():\n"
+       "    return getattr(importlib, 'import_' + 'module')('json')\n")]),
+    ("G26 subprocess curl ngoai app/dw (muc 3)",
+     [("app/adapters/b54v7_p.py", None, "import subprocess\n\n\ndef lay():\n"
+       "    subprocess.run(['curl', 'http://mes-a.invalid/'])\n")]),
+    ("G27 os.system wget (muc 3, khong import thu vien cam)",
+     [("app/adapters/b54v7_o.py", None, "import os\n\n\ndef lay():\n    os.system('wget http://mes-a.invalid/')\n")]),
+    ("G28 from asyncio import open_connection as oc (muc 4: alias)",
+     [("app/adapters/b54v7_a.py", None, "from asyncio import open_connection as oc\n\n\nasync def lay():\n"
+       "    return await oc('mes-a.invalid', 80)\n")]),
+    ("G29 chup_api tach lai MES_FACTORY_BASE_URLS bang parser rieng (muc 5)",
+     [("app/dw/chup_api.py", "    urls = mes_cau_hinh.ban_do_url_json(env)\n",
+       "    urls = {str(k).upper(): v for k, v in _json_env(env, \"MES_FACTORY_BASE_URLS\").items()}\n")]),
+    ("G30 job_dem dung URL tu MES_FACTORY_ROUTES (muc 5: ngoai le chi theo hang chuoi)",
+     [("app/dw/job_dem.py", "MES_NEED = (", "_B54 = \"MES_FACTORY_ROUTES\"\nMES_NEED = (")]),
     ("A719 code san pham a719d4e7 (truoc v7)", "GOC"),
 ]
 SAN_PHAM = [AP, GWF, APP, SP, "app/dw/chup_api.py", "app/dw/doi_chieu_ky.py", "app/adapters/mes_api_adapter.py",

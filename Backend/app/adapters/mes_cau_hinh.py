@@ -19,9 +19,8 @@ def _bo_nhay(s: str) -> str:
     return s
 
 
-def ban_do_url_nha_may(env: Mapping[str, str]) -> Dict[str, str]:
-    """{MA NHA MAY (HOA): url goc (bo '/' cuoi)}: MES_FACTORY_BASE_URLS (hoac MES_FACTORY_ROUTES) dang JSON, roi
-    MES_FACTORY_BASE_URL_<MA> de len (tuong thich cu). JSON hong -> bo qua, van doc bien rieng."""
+def ban_do_url_json(env: Mapping[str, str]) -> Dict[str, str]:
+    """Chi phan JSON: MES_FACTORY_BASE_URLS (hoac MES_FACTORY_ROUTES) -> {MA HOA: url bo '/' cuoi}. JSON hong -> {}."""
     out: Dict[str, str] = {}
     raw = env.get("MES_FACTORY_BASE_URLS") or env.get("MES_FACTORY_ROUTES")
     if raw and isinstance(raw, str):
@@ -36,6 +35,18 @@ def ban_do_url_nha_may(env: Mapping[str, str]) -> Dict[str, str]:
                 c, u = code.strip().upper(), url.strip().rstrip("/")
                 if c and u:
                     out[c] = u
+    return out
+
+
+def url_rieng(env: Mapping[str, str], ma: str) -> str:
+    """Bien roi MES_FACTORY_BASE_URL_<ma> (bo khoang trang, '/' cuoi); vang -> ''."""
+    return str(env.get("MES_FACTORY_BASE_URL_" + ma) or "").strip().rstrip("/")
+
+
+def ban_do_url_nha_may(env: Mapping[str, str]) -> Dict[str, str]:
+    """{MA NHA MAY (HOA): url goc (bo '/' cuoi)}: ban_do_url_json, roi MES_FACTORY_BASE_URL_<MA> de len (tuong thich
+    cu). JSON hong -> bo qua, van doc bien rieng."""
+    out = ban_do_url_json(env)
     for k, v in env.items():
         if not k.startswith("MES_FACTORY_BASE_URL_"):
             continue
