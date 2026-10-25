@@ -226,5 +226,44 @@ kq = asyncio.run(nuot_hong())
 check("D1 token hong: nuot roi goi gateway bang token dich vu -> bi chan, 0 request ra mang", kq["hong"] != "MO" and not GHI, (kq, GHI))
 check("D2 loi khai bao con dinh tren khai bao (cua ra doc lai duoc)", kq["sticky"], kq)
 
+# ---------------- E: kenh khong phai httpx/requests, trong module da co trong danh sach trang (MANG_OK) — bao ve 2 lop
+import http.client  # noqa: E402
+import shutil  # noqa: E402
+import subprocess  # noqa: E402
+import tempfile  # noqa: E402
+
+WTDIR = os.environ.get("BAI54V7T_CAY") or CAY
+os.environ["MES_FACTORY_BASE_URLS"] = json.dumps({"TMS": "http://127.0.0.1:%d" % 9})
+try:
+    with auth_plan.nguoi_hoi({"mesToken": A_TOK}):
+        c = http.client.HTTPConnection("127.0.0.1", 9, timeout=1)
+        try:
+            c.request("GET", "/x", headers={"Authorization": "Bearer " + SVC})
+            e1 = "MO(toi tang socket)"
+        except auth_plan.LOI_KHAI_BAO as e:
+            e1 = "BLOCKED"
+        except OSError:
+            e1 = "MO(toi tang socket, ket noi bi tu choi)"
+except Exception as e:  # noqa: BLE001
+    e1 = type(e).__name__
+check("E1 http.client toi dich MES bang token dich vu trong luot bi chan (chot khong chi httpx/requests)", e1 == "BLOCKED", e1)
+
+d = tempfile.mkdtemp(prefix="sun_b54v7t_")
+try:
+    dst = os.path.join(d, "Backend")
+    shutil.copytree(CAY, dst, ignore=shutil.ignore_patterns("__pycache__"))
+    pth = os.path.join(dst, "app", "ai", "call_llm.py")  # module DA nam trong MANG_OK
+    open(pth, "a", encoding="utf-8").write(
+        "\n\ndef b54_lach():\n    import http.client, os\n    c = http.client.HTTPConnection('mes-a.invalid', 80)\n"
+        "    c.request('GET', '/x', headers={'Authorization': 'Bearer ' + os.environ['EXTERNAL_API_TOKEN']})\n")
+    r = subprocess.run([sys.executable, os.path.join(dst, "tests", "test_bai54_v7.py")], cwd=dst, capture_output=True,
+                       timeout=900)
+    ra = r.stdout.decode("utf-8", "replace").splitlines()
+    cuoi = (ra[-1] if ra else "")
+    check("E2 luat tinh: ham moi dung http.client goi MES bang token dich vu trong module da co trong MANG_OK -> DO "
+          "(luat theo tep, khong theo ham/dich)", "HONG" in "\n".join(ra[-3:]), cuoi)
+finally:
+    shutil.rmtree(d, ignore_errors=True)
+
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
