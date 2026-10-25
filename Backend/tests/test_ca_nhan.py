@@ -342,7 +342,8 @@ def ask(c, text, user=None, fac=None, token=None, locale="vi", saved=None):
         ctx["factoryCode"] = fac
     if token:
         ctx["mesToken"] = token
-    r = goi_analyze(c, "/analyze", khong_token=not token, json={"input": text, "context": ctx}, headers=H())
+    # B111-t1: token=None = khong dat token rieng (truoc dua che do dich vu) -> helper gop token test
+    r = goi_analyze(c, "/analyze", json={"input": text, "context": ctx}, headers=H())
     try:
         body = r.json()
     except Exception:  # noqa: BLE001
