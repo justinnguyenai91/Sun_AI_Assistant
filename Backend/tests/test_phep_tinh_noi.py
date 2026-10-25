@@ -18,6 +18,9 @@ F. Dot bien: bo chon khong kiem spec / ngay SX theo ngay lich -> ca tuong ung ph
 
 Chay: python tests/test_phep_tinh_noi.py (tu Backend). 0 Groq, 0 MES. Khong ghi / xoa file nao.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import inspect
@@ -341,7 +344,7 @@ def ask2(client, text, plan, sid, saved=None, bang=None, cat=None):
     CAP["about"], CAP["analysis"] = [], []
     Lich.goi = []
     SET_LOG.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

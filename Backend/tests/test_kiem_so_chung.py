@@ -19,6 +19,9 @@ H. Luot 2: nguon ca_nhan / ten_goi / chu_de_chi_kho; cau co dinh co so (ten goi 
 
 Chay:  python tests/test_kiem_so_chung.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -515,7 +518,7 @@ def _ask_mot(client, text, plan, sid, saved, bang, cat=False):
     Ctx.saved = dict(saved or {})
     RECORDS.clear()
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

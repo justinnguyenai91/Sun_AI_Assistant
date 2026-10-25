@@ -22,6 +22,9 @@ Theo 8 diem dev lead (S3-10b):
      tieu de khoi en/ko khong co dau Viet; (3) GET /export/last-result.csv?lang= -> dong tieu de theo ngon ngu.
 Chay: python tests/test_bai56_v5.py (tu Backend). Khong ghi file nao ngoai thu muc tam tu tao (xoa o cuoi).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import asyncio
 import copy
@@ -624,7 +627,7 @@ def hoi(client, text, plan, sid, lg, saved=None, bang=None):
         FC.store["session:%s:last_result_cat" % sid] = False
     Ctx.saved = dict(saved or {})
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
                                                                     "user_id": "nguoi-thu-b56v5"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

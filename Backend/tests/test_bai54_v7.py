@@ -13,6 +13,9 @@ mes_gateway.request (httpx bat ky, socket) = DO.
 Chay:      cd Backend && ../.venv/bin/python tests/test_bai54_v7.py
 Dot bien:  BAI54V7_DOT=1 ../.venv/bin/python tests/test_bai54_v7.py   (go tung chot / code a719d4e7 tren ban sao mkdtemp)
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import json
 import os
@@ -545,7 +548,8 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
         reset()
         if oee_service._service is not None:
             oee_service._service._cache.clear()
-        r = client.post("/analyze", json={"input": CAU, "context": dict({"locale": "vi", "factoryCode": "TMS"}, **ctx)},
+        # B111-t1: token do noi goi dat trong ctx; ctx rong = co y khong token
+        r = goi_analyze(client, "/analyze", khong_token=True, json={"input": CAU, "context": dict({"locale": "vi", "factoryCode": "TMS"}, **ctx)},
                         headers=HDR)
         try:
             return r.status_code, r.json()

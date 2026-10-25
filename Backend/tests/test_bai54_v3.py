@@ -15,6 +15,9 @@ Goc (tester vong 2, 5 bo hoi quy): ngu canh nguoi hoi chi gan o app._analyze_chi
 Token la chuoi GIA, MES gia (httpx.MockTransport, host .invalid), khong Groq / DB.
 Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v3.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -389,7 +392,8 @@ def hoi(cau, locale, fc, ctx_them):
     reset_gw()
     ctx = {"locale": locale, "factoryCode": fc}
     ctx.update(ctx_them)
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    # B111-t1: token do noi goi dat trong ctx_them; ctx_them rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         b = r.json()
     except Exception:  # noqa: BLE001

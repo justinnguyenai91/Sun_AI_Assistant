@@ -19,6 +19,9 @@ Ten ca bat dau bang "F-" la ca tim LOI (muc tieu cua tester): SAI = loi that cua
 Token la chuoi GIA, MES gia (httpx.MockTransport, host .invalid), khong Groq / DB.
 Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v3_tester.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import asyncio
 import io
@@ -447,7 +450,8 @@ HDR = {"Authorization": "Bearer " + os.environ["API_KEYS"]}
 def hoi(cau, locale, fc, them, cl=None):
     ctx = {"locale": locale, "factoryCode": fc}
     ctx.update(them)
-    r = (cl or client).post("/analyze", json={"input": cau, "context": ctx}, headers=HDR)
+    # B111-t1: token do noi goi dat trong them; them rong = co y khong token
+    r = goi_analyze(cl or client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers=HDR)
     try:
         b = r.json()
     except Exception:  # noqa: BLE001

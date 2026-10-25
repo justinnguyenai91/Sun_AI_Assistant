@@ -9,6 +9,9 @@ Loi NUA cua v5: hau to "bang chi co cot %" (ma chi_co_pct) gan sai thanh phan. v
   S. dau-cuoi: cau chat -> /analyze -> phep tinh tren bang OEE (vi/en/ko), hau to dung thanh phan.
   T. nhan lot_no: du 3 ngon ngu, en/ko khong chu Viet; T6 (tien to mes_) o tester HOA.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import copy
 import itertools
 import logging
@@ -186,7 +189,7 @@ def hoi(client, text, plan, sid, lg, saved, bang):
     FC.store["session:%s:last_result_cat" % sid] = False
     Ctx.saved = dict(saved)
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
                                                                     "user_id": "nguoi-thu-b56v5b"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

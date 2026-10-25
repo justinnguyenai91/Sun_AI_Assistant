@@ -7,6 +7,9 @@ Yeu cau coordinator (xong can test dau-cuoi): cau chat -> /analyze -> nhanh moi,
   B. hoi 'so lieu den ngay nao' (nhanh data_freshness) trong 3 ngon ngu: cau tra loi lay tu ktl df_*.
   C. locale tho vao ktl.ngon_ngu, khong qua str() truoc: ten_goi_map.nhan_loai, truy_vet ghi chu kho hong, moc_noi_tai.
 Chay: python tests/test_bai56_v4.py (tu Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -92,7 +95,7 @@ client = TestClient(appmod.app, raise_server_exceptions=False)
 
 def ask(text, locale):
     ROUTE.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "bai56v4"}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "bai56v4"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

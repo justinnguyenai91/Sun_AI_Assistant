@@ -18,6 +18,9 @@
 
 0 luot MES / Groq / DB / Redis. Chay: python tests/test_nguong_gia_dinh.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import datetime as dt
 import importlib.util
@@ -412,7 +415,7 @@ def ask(text, saved, rows, cat=False, locale="vi"):
     Ctx.saved = json.loads(json.dumps(saved))
     Ctx.updates = []
     BANG["rows"], BANG["cat"] = rows, cat
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "b653b"}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "b653b"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

@@ -6,6 +6,9 @@ C. dot bien: dua 1 quyet dinh ngon ngu / 1 cau ra ngoai ktl trong ban sao tam ->
 D. lo cua ratchet (ghi nhan, in "LO:" - khong lam do bo, chi la bang chung cho bao cao)
 Dong cuoi: DAT/HONG. Khong goi Groq/MES/DB; thu muc tam do mkdtemp, xoa dung bien do.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import contextlib
 import io
@@ -192,7 +195,7 @@ def e2e():
     out = {}
     for k, q in cau.items():
         for i, loc in enumerate(LOCS):
-            r = cli.post("/analyze", json={"input": q, "context": {"locale": loc, "factoryCode": "TMS", "mesToken": "TOK-GIA-v3t"},
+            r = goi_analyze(cli, "/analyze", json={"input": q, "context": {"locale": loc, "factoryCode": "TMS", "mesToken": "TOK-GIA-v3t"},
                                            "session_id": "v3t-%s-%d" % (k, i)}, headers={"Authorization": "Bearer khoa-api-v3t"})
             try:
                 b = r.json()

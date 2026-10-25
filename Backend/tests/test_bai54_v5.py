@@ -16,6 +16,9 @@
 KHAI TUONG MINH (nguoi_hoi / dich_vu), khong doc frame. 0 Groq, 0 MES that, 0 DB.
 Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v5.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import asyncio
 import copy
@@ -970,7 +973,8 @@ HOST = {"TMS": "mes-a.invalid", "DJVN": "mes-b.invalid"}
 def hoi(cau, locale, fc, them):
     ctx = {"locale": locale, "factoryCode": fc}
     ctx.update(them)
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers=HDR)
+    # B111-t1: token do noi goi dat trong them; them rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx}, headers=HDR)
     try:
         return r.status_code, r.json()
     except Exception:  # noqa: BLE001
