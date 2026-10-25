@@ -59,10 +59,11 @@ KY_VONG = {
     # MES 599 (httpx.HTTPStatusError-loai cu) + cau goc eval H1859
     "h1859_dj": [(0, {"factory_code": "TMS", "last_time_from": HN}, True, None, "mes_http_error"),
                  (1, {"factory_code": "DJVN", "last_time_from": HN}, False, ("DJVN", HN, HN), None)],
-    # RuntimeError trong adapter bi nuot -> luot "thanh cong" khong co dong: van la luot khong ghi bang
-    "b_runtime": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, None),
+    # RuntimeError trong adapter: tu B93 (job) loi KHONG phai httpx khong con bi nuot -> 500 internal_error, nhung van la
+    # luot khong ghi bang: ke hoach da chot van luu ngu canh (finally) va dau "chua co so" o lai
+    "b_runtime": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, "internal_error"),
                   (1, {"factory_code": "DJVN", "last_time_from": T9[0]}, False, ("DJVN",) + T9, None)],
-    "b_timeout_asyncio": [(0, {"factory_code": "TMS", "last_time_from": HN}, True, None, None),
+    "b_timeout_asyncio": [(0, {"factory_code": "TMS", "last_time_from": HN}, True, None, "internal_error"),  # nhu b_runtime (B93)
                           (1, {"factory_code": "DJVN", "last_time_from": HN}, False, ("DJVN", HN, HN), None)],
     # du lieu hong (200 khong phai JSON) -> mes_du_lieu_hong
     "b_hong": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, "mes_du_lieu_hong"),
@@ -70,7 +71,7 @@ KY_VONG = {
     # MES tra 0 dong
     "b_rong": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, None),
                (1, {"factory_code": "DJVN", "last_time_from": T9[0]}, False, ("DJVN",) + T9, None)],
-    "b_en_runtime": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, None),
+    "b_en_runtime": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, "internal_error"),
                      (1, {"factory_code": "DJVN", "last_time_from": T9[0]}, False, ("DJVN",) + T9, None)],
     "b_ko_rong": [(0, {"factory_code": "TMS", "last_time_from": T9[0]}, True, None, None),
                   (1, {"factory_code": "DJVN", "last_time_from": T9[0]}, False, ("DJVN",) + T9, None)],
@@ -86,7 +87,7 @@ KY_VONG = {
                      (2, {"factory_code": "DJVN", "last_time_from": TUAN_TRUOC[0]}, False,
                       ("DJVN",) + TUAN_TRUOC, None)],
     "b_doi_ky": [(0, {"factory_code": "TMS", "last_time_from": TUAN_NAY[0]}, False, None, None),
-                 (1, {"factory_code": "TMS", "last_time_from": TUAN_TRUOC[0]}, True, None, None),
+                 (1, {"factory_code": "TMS", "last_time_from": TUAN_TRUOC[0]}, True, None, "internal_error"),
                  (2, {"factory_code": "DJVN", "last_time_from": TUAN_TRUOC[0]}, False,
                   ("DJVN",) + TUAN_TRUOC, None)],
 }
