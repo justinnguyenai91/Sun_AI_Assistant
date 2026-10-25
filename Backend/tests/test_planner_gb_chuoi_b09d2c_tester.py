@@ -74,6 +74,17 @@ def new(p, rows):
     return run_with(Planner, p, rows)
 
 
+def _moi_ve_cu(x):
+    """chu SP 24/10: thieu -> None / chi_so.so (MUSE-C34). Ban moi dong tong thieu la None (ban cu 0.0) va them khoa
+    thieu_du_lieu o cap ket qua; dua ban moi ve dang cu DE SO SANH phan con lai van giong het (du lieu day du: khong doi)."""
+    if isinstance(x, dict):
+        return {k: (0.0 if (k in ("totalPlanQty", "totalActualQty", "totalDefectQty") and v is None) else _moi_ve_cu(v))
+                for k, v in x.items() if k != "thieu_du_lieu"}
+    if isinstance(x, list):
+        return [_moi_ve_cu(v) for v in x]
+    return x
+
+
 def resp_only(cls, p, rows):
     """B09d2d: chi _response_phase (noi chuan hoa group_by). _fill_missing_periods da sua co chu dich o B09d2d
     (dong dien khong chep line, ty le None, sap duoc month None) nen so ca pipeline voi 7652d91 se luon khac."""
@@ -148,16 +159,18 @@ def case_oracle():
         else:
             n_same += 1
             b = resp_only(Planner, p, rows)
+            # chu SP 24/10: thieu -> None / chi_so.so (b chuan ve dang cu o tong thieu)
             check("(A) %s %s %r: giong het ban cu (response_phase, tru avgTactTime B09d4b)" % (tid, ep, gb),
-                  repr(_khong_tact(resp_only(Old, p, rows))) == repr(_khong_tact(b)) and _tact_khong_0(b))
+                  repr(_khong_tact(resp_only(Old, p, rows))) == repr(_khong_tact(_moi_ve_cu(b))) and _tact_khong_0(b))
     check("(A) da so >= 20 template giong het (%d) va dung 5 template doi (%d)" % (n_same, n_diff),
           n_same >= 20 and n_diff == 5)
     # process-defect voi moi chieu chuoi: giong het ban cu (khong chi month)
     for gb in ("month", "week", "date", "model", "processType", "line", "symptom", "Month", "월"):
         p = {"endpoint": C.DEF_EP, "group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
         b = resp_only(Planner, p, C.DEF)
+        # chu SP 24/10: thieu -> None / chi_so.so (process-defect khong co planQty/actualQty: tong None, khong 0.0)
         check("(A) process-defect %r giong het ban cu (tru avgTactTime B09d4b)" % gb,
-              repr(_khong_tact(resp_only(Old, p, C.DEF))) == repr(_khong_tact(b)) and _tact_khong_0(b))
+              repr(_khong_tact(resp_only(Old, p, C.DEF))) == repr(_khong_tact(_moi_ve_cu(b))) and _tact_khong_0(b))
     # Plan ep template_id nhung thieu endpoint: giong het ban cu
     for gb in ("month", "week", "date"):
         p = {"group_by": gb, "from": "2026-08-01", "to": "2026-08-31"}
@@ -284,9 +297,10 @@ def case_numbers():
             check("(E) %s: khong vo %r" % (tid, e), False)
             continue
         check("(E) %s: so am / '1,000' / None khong vo, chuoi == list" % tid, repr(s) == repr(lst) and C.clean(s))
-        # so am bao dung so (khong giau): tong plan = -50 + 0 ('1,000' khong doc duoc) + 10
-        check("(E) %s: tong plan = -40 (so am giu nguyen) %r" % (tid, [r.get("totalPlanQty") for r in s]),
-              abs(sum(float(r.get("totalPlanQty") or 0) for r in s) + 40.0) < 1e-9)
+        # so am bao dung so (khong giau): tong plan = -50 + 1000 + 10 = 960
+        # chu SP 24/10: thieu -> None / chi_so.so ("1,000" doc thanh 1000, truoc day bi coi la 0 -> -40)
+        check("(E) %s: tong plan = 960 (so am giu nguyen, '1,000' = 1000) %r" % (tid, [r.get("totalPlanQty") for r in s]),
+              abs(sum(float(r.get("totalPlanQty") or 0) for r in s) - 960.0) < 1e-9)
     # plan am -> % dat khong duoc la so duong vo nghia lon hon tong actual/plan cua dong
     a = new(plan("prod.achievement.month", "month", to="2026-08-31"), [dict(C.API[0], planQty=-50)])
     print("  [do] plan -50 actual 90: plan_attainment_percent=%r" % (a[0].get("plan_attainment_percent") if a else None))

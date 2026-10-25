@@ -76,6 +76,19 @@ def _tact_khong_0(x):
     return True
 
 
+
+
+def _moi_ve_cu(x):
+    """chu SP 24/10: thieu -> None / chi_so.so (MUSE-C34). Ban moi dong tong thieu la None (ban cu 0.0) va them khoa
+    thieu_du_lieu o cap ket qua; dua ban moi ve dang cu DE SO SANH phan con lai van giong het (du lieu day du: khong doi)."""
+    if isinstance(x, dict):
+        return {k: (0.0 if (k in ("totalPlanQty", "totalActualQty", "totalDefectQty") and v is None) else _moi_ve_cu(v))
+                for k, v in x.items() if k != "thieu_du_lieu"}
+    if isinstance(x, list):
+        return [_moi_ve_cu(v) for v in x]
+    return x
+
+
 def full(P, p, rows):
     x = P(None, None, maa.ApiDataAdapter())
     return x._fill_missing_periods(x._response_phase([dict(r) if isinstance(r, dict) else r for r in rows], p), p)
@@ -212,8 +225,9 @@ def case_oracle():
             continue
         n += 1
         # B09d4b: so nhan chung tru cot avgTactTime (doi dinh nghia co chu dich), tact moi khong bao gio 0
+        # chu SP 24/10: thieu -> None / chi_so.so (b chuan ve dang cu o tong thieu)
         check("(3) %s %s %r: ca pipeline giong het %s (tru avgTactTime)" % (tid, ep, gb, BASE_COMMIT),
-              repr(_khong_tact(a)) == repr(_khong_tact(b)) and _tact_khong_0(b))
+              repr(_khong_tact(a)) == repr(_khong_tact(_moi_ve_cu(b))) and _tact_khong_0(b))
     check("(3) da so >= 20 template (%d)" % n, n >= 20)
     for gb in ("month", "Month", "MONTH", "week", "date", "model", "processType", "line", "symptom", "월",
                ["month"], ["month", "line"], ["Month"]):
@@ -223,8 +237,9 @@ def case_oracle():
             # ca ban cu lan moi deu bia dong 0 (loi co tu truoc: dong loi khong co thang) -> kiem bat bien
             check_defect_month("(3) process-defect %r" % (gb,), b["data"], 2)
         else:
+            # chu SP 24/10: thieu -> None / chi_so.so (process-defect khong co planQty/actualQty: tong None, khong 0.0)
             check("(3) process-defect %r: giong het (tru avgTactTime, B09d4b)" % (gb,),
-                  repr(_khong_tact(a)) == repr(_khong_tact(b)) and _tact_khong_0(b))
+                  repr(_khong_tact(a)) == repr(_khong_tact(_moi_ve_cu(b))) and _tact_khong_0(b))
 
     for gb in ("line", ["line"]):
         for rows in (C.API, C.KHO):
