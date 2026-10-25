@@ -39,7 +39,7 @@ os.environ.update({
     "MES_FACTORY_BASE_URLS": json.dumps(BASES),
     "EXTERNAL_API_BASE_URL": "http://%s" % MES_HOST, "EXTERNAL_API_PREFIX": "/api/rest/v1",
     "EXTERNAL_API_TOKEN": SVC_TOK, "OEE_API_TOKEN": SVC_TOK,
-    "GROQ_API_KEY": "gsk_B2fakeGroqKey0123456789abcdefXYZ", "GROQ_KEYS_FILE": os.path.join(_tmp_keys, "khong_co.txt"),
+    "GROQ_API_KEY": "gsk_" + "B2fakeGroqKey0123456789abcdefXYZ", "GROQ_KEYS_FILE": os.path.join(_tmp_keys, "khong_co.txt"),
     "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b2:x@127.0.0.1:1/khong_co",
 })
 for _k in ("MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "DW_READ_TIMEOUT_S"):

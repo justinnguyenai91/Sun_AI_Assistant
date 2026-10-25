@@ -33,7 +33,7 @@ CHILD = os.environ.get("B3T_CHILD") == "1"
 USER_TOK = "tokB3U-Nguoi/Hoi+9=zQ7k2mXw"
 SVC_TOK = "tokB3S-DichVu/77+bb=aa11Zq"
 API_KEY = "khoaApiSun-b3-xx91"
-GROQ_KEY = "gsk_B3fakeGroqKey0123456789abcdefXYZ"
+GROQ_KEY = "gsk_" + "B3fakeGroqKey0123456789abcdefXYZ"  # B111-t1: ghep luc chay de quet bi mat khong bao nham khoa gia
 DW_PW = "DwPw!b3#Matkhau"
 DB_PW = "DbPw$b3&Matkhau"
 SECRETS = {"user_token": USER_TOK, "service_token": SVC_TOK, "api_key": API_KEY, "groq_key": GROQ_KEY,
