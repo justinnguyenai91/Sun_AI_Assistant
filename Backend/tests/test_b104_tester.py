@@ -213,11 +213,52 @@ bao("T1.0 app.py khong con dang error khac chua mes_ (moi ma nam trong mot trong
     _MA_APP <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG))
 bao("T1.0 hai tap ma mes_* cua errors.py khong giao nhau",
     not (set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) & set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG)))
-# B111: /analyze khong con tra mes_missing_access_token (luot khong token -> mes_login_required, co trong tap);
-# ma nay chi con o duong job dich_vu (mes_api_adapter, khong qua app.py) -> mien dung ma do, moi ma khac van phai co.
-bao("T1.0 app.py tra moi ma 'khong phai loi moi truong' (khong khai thua; tru ma chi con o job dich_vu)",
-    set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG) - {_ERR.MES_MISSING_ACCESS_TOKEN} <= _MA_APP
-    and _ERR.MES_CAN_DANG_NHAP in _MA_APP)
+# CT3 (chu SP 25/10 "khong noi luat"): noi phat ma khai o errors.py (MA_MES_CHI_JOB_DICH_VU / MA_MES_PAYLOAD_ANALYZE),
+# test chi doc khai bao do - khong con mien tru viet tay. Doi chieu HAI chieu: app.py tra dung tap payload /analyze
+# (khong thieu, khong khai thua), ma "chi job dich_vu" KHONG xuat hien o app.py va THAT SU duoc phat (raise) o module
+# app khac app.py (khong khai suong).
+_CHI_JOB = getattr(_ERR, "MA_MES_CHI_JOB_DICH_VU", None)
+_PAYLOAD = getattr(_ERR, "MA_MES_PAYLOAD_ANALYZE", None)
+bao("T1.0 errors.py khai noi phat: MA_MES_CHI_JOB_DICH_VU + MA_MES_PAYLOAD_ANALYZE (frozenset)",
+    isinstance(_CHI_JOB, frozenset) and isinstance(_PAYLOAD, frozenset))
+_CHI_JOB = set(_CHI_JOB or ())
+_PAYLOAD = set(_PAYLOAD or ())
+bao("T1.0 tap payload /analyze = hai tap phan loai tru tap chi job dich_vu (mot nguon, khong dung lai)",
+    _PAYLOAD == (set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG)) - _CHI_JOB)
+bao("T1.0 ma chi job dich_vu van duoc phan loai (thuoc mot trong hai tap)",
+    _CHI_JOB <= set(_ERR.MA_MES_KHONG_TRA_DU_LIEU) | set(_ERR.MA_MES_KHONG_PHAI_LOI_MOI_TRUONG))
+bao("T1.0 app.py tra DUNG tap payload /analyze (khong thieu ma nao, khong khai thua)  [khai_thua=%s khai_thieu=%s]"
+    % (sorted(_PAYLOAD - _MA_APP), sorted(_MA_APP - _PAYLOAD)), bool(_PAYLOAD) and _MA_APP == _PAYLOAD)
+bao("T1.0 app.py KHONG tra ma khai 'chi job dich_vu'", not (_CHI_JOB & _MA_APP))
+
+
+def _ma_raise_ngoai_app():
+    """Ma mes_* duoc NEM (raise ...) o cac module app/** tru app.py: hang errors.X (ten tran hoac errors.X) hoac chuoi
+    tho bat dau bang ma. Chi xet trong cau raise -> khoa CAU_THEO_MA o khung_tra_loi khong tinh la 'phat'."""
+    ten_ma = {k: v for k, v in vars(_ERR).items() if isinstance(v, str) and v.startswith("mes_")}
+    phat = set()
+    goc = os.path.join(BACKEND, "app")
+    for d, _, fs in os.walk(goc):
+        for f in fs:
+            p = os.path.join(d, f)
+            if not f.endswith(".py") or os.path.abspath(p) == os.path.abspath(os.path.join(goc, "app.py")):
+                continue
+            for r in ast.walk(ast.parse(open(p, encoding="utf-8").read())):
+                if not isinstance(r, ast.Raise):
+                    continue
+                for x in ast.walk(r):
+                    if isinstance(x, ast.Name) and x.id in ten_ma:
+                        phat.add(ten_ma[x.id])
+                    elif isinstance(x, ast.Attribute) and x.attr in ten_ma:
+                        phat.add(ten_ma[x.attr])
+                    elif isinstance(x, ast.Constant) and isinstance(x.value, str):
+                        phat |= {m for m in ten_ma.values() if x.value.startswith(m + ":")}
+    return phat
+
+
+bao("T1.0 moi ma 'chi job dich_vu' that su duoc nem o module ngoai app.py (khong khai suong)  [khong ai nem=%s]"
+    % sorted(_CHI_JOB - _ma_raise_ngoai_app()), _CHI_JOB <= _ma_raise_ngoai_app())
+bao("T1.0 B111: luot khong token tra mes_login_required qua app.py", _ERR.MES_CAN_DANG_NHAP in _MA_APP)
 bao("T1.0 mes_chua_co_api (BAI55) KHONG bi bo cham loai nhu loi moi truong",
     _ERR.MES_CHUA_CO_API not in _ERR.MA_MES_KHONG_TRA_DU_LIEU)
 bao("T1.0 moi ma 'MES khong tra duoc du lieu' app.py tra deu nam trong MES_LOI cua bo cham (khong hut ma nao)",
