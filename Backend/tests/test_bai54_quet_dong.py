@@ -99,107 +99,346 @@ def _ten_doc_tu_auth_plan(cay):
     return out
 
 
-def _ten_tu_chuoi(x, ten_doc):
-    """Chuoi hang (hoac ghep 'token_' + x, f'..{x}', 'a%s' % x) khop ten ham doc nao -> ten do. Phan khong biet la
-    ky tu dai dien bat ky; can >= 6 ky tu hang de khong bat nham moi chuoi ngan. Khong phai chuoi / khong khop -> None.
-    Vi sao: getattr(m, 'tok' + 'en_nguoi_hoi') la cung mot lan doc khai bao, chi khac hinh chu."""
-    import ast
-    import re
-
-    def gap(n):
-        if isinstance(n, ast.Constant):
-            return n.value if isinstance(n.value, str) else None
-        if isinstance(n, ast.JoinedStr):
-            return "".join(v.value if isinstance(v, ast.Constant) and isinstance(v.value, str) else "\x00"
-                           for v in n.values)
-        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
-            a, b = gap(n.left), gap(n.right)
-            if a is None and b is None:
-                return None
-            return (a if a is not None else "\x00") + (b if b is not None else "\x00")
-        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Mod):
-            a = gap(n.left)
-            return None if a is None else a.replace("%s", "\x00").replace("%r", "\x00")
-        return None
-
-    s = gap(x)
-    if s is None:
-        return None
-    if s in ten_doc:
-        return s
-    if "\x00" not in s or len(s.replace("\x00", "")) < 6:
-        return None
-    mau = re.compile("".join(".*" if c == "\x00" else re.escape(c) for c in s), re.S)
-    for t in sorted(ten_doc):
-        if mau.fullmatch(t):
-            return t
-    return None
+# ======================================================================= A. luat CUA DOC (v6, danh sach TRANG ngu phap)
+# Vi sao danh sach trang: v5d liet ke HINH chu cua lan doc (danh sach den) -> moi hinh moi (re-export, import *, ten
+# trong bien, ten dung luc chay, module ngoai app/, getattr '_NGUOI_HOI') lot. Nay nguoc lai: gia tri auth_plan / ham
+# doc / module Backend chi duoc xuat hien o vai dang cho phep; muon bien CHUOI thanh doi tuong (khong viet ten vao ma)
+# phai qua mot cua phan chieu -> moi cua phan chieu da biet deu DO tru dong co ly do o day.
+CUA_PHAN_CHIEU_OK = {
+    # "file:ham:loai": ly do. Chi dong KHONG nam tren duong /analyze va khong cham auth_plan.
+    "app/admin_api.py:_col:getattr": "admin_api: lay cot ORM LlmUsage theo ten cot sap xep (tham so admin), doi tuong la "
+                                     "lop ORM, khong phai module; trang admin khong qua /analyze",
+    "app/admin_api.py:_rcol:getattr": "admin_api: lay cot ORM RequestLog theo ten cot sap xep, nhu tren",
+    "app/dw/build_core.py:_fact_base:globals": "build_core (job dem dung kho, khong qua /analyze): chon ham dung bang fact "
+                                             "theo bang _FACT_BASE (tu dien hang trong cung file); module khong import "
+                                             "auth_plan",
+}
+DUNDER_OK = {"__name__", "__qualname__", "__class__", "__init__", "__traceback__", "__doc__"}
+# thuoc tinh mo duong toi khong gian ten / khung goi / ngu canh cua module khac
+THUOC_TINH_CAM = {"__dict__", "__globals__", "__code__", "__builtins__", "__closure__", "__wrapped__", "__self__",
+                  "__func__", "__getattribute__", "__getattr__", "__subclasses__", "__mro__", "__bases__",
+                  "f_globals", "f_locals", "f_back", "f_builtins", "f_code", "tb_frame", "tb_next", "gi_frame",
+                  "cr_frame", "ag_frame", "_getframe", "_current_frames", "modules", "get_stack", "copy_context",
+                  "_context", "Context", "resolve_name", "import_module", "import_from_string",
+                  "locate", "dictConfig", "fileConfig", "get_field", "attrgetter", "methodcaller", "get_objects",
+                  "get_referrers", "currentframe", "current_task", "all_tasks", "_current_tasks", "settrace", "setprofile", "monitoring", "unsafe_load",
+                  "UnsafeLoader", "FullLoader", "find_spec", "exec_module", "load_module"}
+TEN_CAM = {"eval", "exec", "compile", "vars", "globals", "locals", "breakpoint", "__builtins__", "__import__",
+           "getattr", "attrgetter", "methodcaller", "__loader__", "__spec__"}
+MODULE_CAM = {"importlib", "inspect", "gc", "ctypes", "pickle", "_pickle", "cPickle", "marshal", "shelve", "copyreg",
+              "dill", "cloudpickle", "pkgutil", "runpy", "zipimport", "builtins", "code", "codeop", "pydoc",
+              "logging.config", "uvicorn.importer"}
+BO_QUA_THU_MUC = {"tests", ".venv", "venv", "__pycache__", "node_modules", ".git", ".pytest_cache"}
+AUTH = "app.adapters.auth_plan"
 
 
-def diem_doc_tinh(cay):
-    """Moi vi tri trong app/ (tru auth_plan) NHAC ten ham doc khai bao (Name / Attribute / alias import / hang chuoi
-    dung bang ten - getattr(m, 'x')) -> {vi_tri: (loai, [dong])}; vi tri = "file:ham trong cung" dung dinh dang khung
-    goi ma moc ghi (lambda -> <lambda>, genexpr -> <genexpr>, than lop -> ten lop, cap module -> <module>).
-    Kem danh sach nhac _NGUOI_HOI ngoai auth_plan (doc tho ContextVar, khong duoc phep o dau)."""
+def luat_cua_doc(cay):  # noqa: C901 - mot luot AST tren toan Backend, tach nho chi lam roi
+    """Quet TOAN Backend (tru tests/): -> (diem_doc {"file:ham@dong": loai}, vi_pham [chuoi], so_module).
+
+    Gia tri xac dinh bang PHAN GIAI import tinh (theo chuoi re-export qua moi module Backend, ca import tuong doi):
+      A  = module auth_plan; R(x) = thuoc tinh x cua auth_plan; M(m) = module Backend khac; O = con lai.
+    Luat: A chi lam goc `A.<ten cong khai>`; R(ham doc) phai duoc GOI NGAY (moi loi goi = mot diem doc, khoa dong);
+    R(ten khong cong khai, vd _NGUOI_HOI) -> DO; M chi lam goc Attribute; moi cua phan chieu -> DO (tru
+    CUA_PHAN_CHIEU_OK); chuoi bang ten ham doc / _NGUOI_HOI / auth_plan / bi danh -> DO."""
     import ast
     ten_doc = _ten_doc_tu_auth_plan(cay)
-    out, tho = {}, []
-    for dp, _, fs in os.walk(os.path.join(cay, "app")):
-        for f in sorted(fs):
-            if not f.endswith(".py"):
-                continue
-            path = os.path.join(dp, f)
-            rel = os.path.relpath(path, cay).replace(os.sep, "/")
-            if rel == "app/adapters/auth_plan.py":
-                continue
-            t = ast.parse(open(path, encoding="utf-8").read())
-            nhap = {}  # ten cuc bo -> ham doc auth_plan (from ...auth_plan import x [as y], o bat ky dau trong file)
-            doi_so = {}  # id(node chuoi) -> ten ham doc khop (doi so loi goi / khoa subscript, ke ca chuoi ghep)
-            for n in ast.walk(t):
-                if isinstance(n, ast.ImportFrom) and str(n.module or "").rsplit(".", 1)[-1] == "auth_plan":
-                    for al in n.names:
-                        if al.name in ten_doc:
-                            nhap[al.asname or al.name] = al.name
-                ung = (list(n.args) + [k.value for k in n.keywords] if isinstance(n, ast.Call) else
-                       [n.slice] if isinstance(n, ast.Subscript) else [])
-                for x in ung:
-                    k = _ten_tu_chuoi(x, ten_doc)
-                    if k:
-                        doi_so[id(x)] = k
+    t_auth = ast.parse(open(os.path.join(cay, "app", "adapters", "auth_plan.py"), encoding="utf-8").read())
+    cong_khai = set()
+    for n in t_auth.body:
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            cong_khai.add(n.name)
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+            for tg in (n.targets if isinstance(n, ast.Assign) else [n.target]):
+                cong_khai |= {x.id for x in ast.walk(tg) if isinstance(x, ast.Name)}
+    cong_khai = {x for x in cong_khai if not x.startswith("_")}
+    ten_cv = {c.args[0].value for c in ast.walk(t_auth) if isinstance(c, ast.Call) and getattr(c.func, "attr", "")
+              == "ContextVar" and c.args and isinstance(c.args[0], ast.Constant)}
 
-            def tham(n, ham):
-                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                    for x in n.decorator_list:  # decorator / mac dinh chay trong khung ngoai
-                        tham(x, ham)
-                    if not isinstance(n, ast.ClassDef):
-                        for x in n.args.defaults + [d for d in n.args.kw_defaults if d is not None]:
-                            tham(x, ham)
-                    for x in n.body:
-                        tham(x, n.name)
-                    return
-                if isinstance(n, ast.Lambda):
-                    for x in n.args.defaults:
-                        tham(x, ham)
-                    tham(n.body, "<lambda>")
-                    return
-                if isinstance(n, ast.GeneratorExp):
-                    tham(n.generators[0].iter, ham)  # iter dau tien tinh o khung ngoai
-                    for x in [n.elt] + [g for g in n.generators]:
-                        tham(x, "<genexpr>")
-                    return
-                # Name chi tinh khi ten do duoc import tu auth_plan (tranh trung bien / tham so `authorization` cua
-                # FastAPI); Attribute (x.token_nguoi_hoi) luon tinh; hang chuoi chi khi lam doi so loi goi (getattr)
-                ten = (nhap.get(n.id) if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else
-                       doi_so.get(id(n)))
-                if ten in ten_doc:
-                    out.setdefault("%s:%s" % (rel, ham), [ten_doc[ten], []])[1].append(n.lineno)
-                elif ten == "_NGUOI_HOI" or (isinstance(n, ast.alias) and "_NGUOI_HOI" in (n.name, n.asname)) or (
-                        isinstance(n, ast.Name) and n.id == "_NGUOI_HOI"):
-                    tho.append("%s:%d" % (rel, n.lineno))
-                for x in ast.iter_child_nodes(n):
-                    tham(x, ham)
-            tham(t, "<module>")
-    return {k: (v[0], v[1]) for k, v in out.items()}, tho
+    # chi muc module Backend
+    idx = {}
+    for dp, dn, fs in os.walk(cay):
+        dn[:] = sorted(d for d in dn if d not in BO_QUA_THU_MUC and not d.startswith("."))
+        if os.path.relpath(dp, cay) == ".":
+            dn[:] = [d for d in dn if d != "tests"]
+        for f in sorted(fs):
+            if f.endswith(".py"):
+                rel = os.path.relpath(os.path.join(dp, f), cay).replace(os.sep, "/")
+                m = rel[:-3].replace("/", ".")
+                m = m[:-9] if m.endswith(".__init__") else ("" if m == "__init__" else m)
+                idx[m] = rel
+    goi = {m.rsplit(".", i)[0] for m in idx if m for i in range(1, m.count(".") + 1)} | set(idx)
+    cay_ast = {m: ast.parse(open(os.path.join(cay, r), encoding="utf-8").read()) for m, r in idx.items()}
+    vi_pham, diem = [], {}
+    if AUTH not in idx:
+        return {}, ["khong thay %s" % AUTH], len(idx)
+
+    def la_goi(r):  # module la goi (__init__) thi goc tuong doi la chinh no
+        return idx.get(r, "").endswith("__init__.py") or (r in goi and r not in idx)
+
+    def nguon_tuong_doi(m, node):
+        if not node.level:
+            return node.module or ""
+        goc = m if la_goi(m) else m.rpartition(".")[0]
+        phan = goc.split(".") if goc else []
+        phan = phan[:len(phan) - (node.level - 1)] if node.level > 1 else phan
+        return ".".join(phan + ([node.module] if node.module else []))
+
+    def nguyen_tu_mod(m):
+        return {("A",)} if m == AUTH else {("M", m)} if m in goi else {("O",)}
+
+    # rang buoc cap module (ca trong if/try/with cap module, khong vao def/class)
+    rb = {}
+
+    def gom_cap_module(m, body):
+        for s in body:
+            if isinstance(s, ast.Import):
+                for a in s.names:
+                    rb.setdefault(m, {}).setdefault(a.asname or a.name.split(".")[0], []).append(
+                        ("imp", a.name if a.asname else a.name.split(".")[0]))
+            elif isinstance(s, ast.ImportFrom):
+                src = nguon_tuong_doi(m, s)
+                for a in s.names:
+                    if a.name != "*":
+                        rb.setdefault(m, {}).setdefault(a.asname or a.name, []).append(("from", src, a.name))
+            elif isinstance(s, (ast.If, ast.Try, ast.With, ast.AsyncWith, ast.For, ast.While)):
+                for k in ("body", "orelse", "finalbody"):
+                    gom_cap_module(m, getattr(s, k, []) or [])
+                for h in getattr(s, "handlers", []) or []:
+                    gom_cap_module(m, h.body)
+    for m, t in cay_ast.items():
+        gom_cap_module(m, t.body)
+
+    nho = {}
+
+    def tu_module(src, ten, sau=0):
+        if src == AUTH:
+            return {("R", ten)}
+        if sau > 30:
+            return {("O",)}
+        k = (src, ten)
+        if k in nho:
+            return nho[k]
+        nho[k] = {("O",)}
+        out = set()
+        for sp in rb.get(src, {}).get(ten, []):
+            out |= nguyen_tu_mod(sp[1]) if sp[0] == "imp" else tu_module(sp[1], sp[2], sau + 1)
+        if (src + "." + ten) in goi:
+            out |= nguyen_tu_mod(src + "." + ten)
+        nho[k] = out or {("O",)}
+        return nho[k]
+
+    def gap_chuoi(n):
+        if isinstance(n, ast.Constant):
+            v = n.value
+            if isinstance(v, bytes):
+                v = v.decode("latin-1")
+            return v if isinstance(v, str) else None
+        if isinstance(n, ast.BinOp) and isinstance(n.op, ast.Add):
+            a, b = gap_chuoi(n.left), gap_chuoi(n.right)
+            return a + b if a is not None and b is not None else None
+        if isinstance(n, ast.JoinedStr) and all(isinstance(v, ast.Constant) for v in n.values):
+            return "".join(str(v.value) for v in n.values)
+        return None
+
+    for m, t in sorted(cay_ast.items()):
+        rel = idx[m]
+        if m == AUTH:
+            continue
+        cha = {}
+        for n in ast.walk(t):
+            for c in ast.iter_child_nodes(n):
+                cha[c] = n
+        doc_str = set()
+        for n in ast.walk(t):
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body and \
+                    isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant):
+                doc_str.add(id(n.body[0].value))
+
+        def vp(n, ham, loai, msg):
+            k = "%s:%s:%s" % (rel, ham, loai)
+            if k not in CUA_PHAN_CHIEU_OK:
+                vi_pham.append("%s:%d %s: %s" % (rel, getattr(n, "lineno", 0), ham, msg))
+
+        def ev(n, env):
+            if isinstance(n, ast.Name):
+                v = env.get(n.id)
+                if v is None and (n.id in ten_doc or n.id == "_NGUOI_HOI"):
+                    return {("R", n.id)}  # ten tu do (khong import, khong gan) trung ten ham doc: coi la ham doc
+                return (v or {("O",)}) | ({("R", n.id)} if n.id == "_NGUOI_HOI" else set())
+            if isinstance(n, ast.Attribute) or _la_getattr_hang(n):
+                goc, ten = (n.value, n.attr) if isinstance(n, ast.Attribute) else (n.args[0], n.args[1].value)
+                out = set()
+                for a in ev(goc, env):
+                    out |= {("R", ten)} if a[0] == "A" else tu_module(a[1], ten) if a[0] == "M" else set()
+                if ten in ten_doc or ten == "_NGUOI_HOI":
+                    out.add(("R", ten))  # ten ham doc tren BAT KY doi tuong: van la mot lan goi cua doc
+                return out or {("O",)}
+            return {("O",)}
+
+        def ten_cuc_bo(fn):
+            """ten gan / tham so trong ham (khong vao ham long) -> che ten import cap ngoai."""
+            out, imp = set(), {}
+            a = fn.args
+            for x in a.posonlyargs + a.args + a.kwonlyargs + [a.vararg, a.kwarg]:
+                if x is not None:
+                    out.add(x.arg)
+            stack = list(fn.body) if not isinstance(fn, ast.Lambda) else [fn.body]
+            while stack:
+                x = stack.pop()
+                if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    out.add(x.name)
+                    stack.extend(x.decorator_list)
+                    continue
+                if isinstance(x, ast.Lambda):
+                    continue
+                if isinstance(x, ast.Name) and isinstance(x.ctx, (ast.Store, ast.Del)):
+                    out.add(x.id)
+                elif isinstance(x, ast.ExceptHandler) and x.name:
+                    out.add(x.name)
+                elif isinstance(x, ast.Import):
+                    for al in x.names:
+                        imp.setdefault(al.asname or al.name.split(".")[0], set()).update(
+                            nguyen_tu_mod(al.name if al.asname else al.name.split(".")[0]))
+                elif isinstance(x, ast.ImportFrom):
+                    src = nguon_tuong_doi(m, x)
+                    for al in x.names:
+                        if al.name != "*":
+                            imp.setdefault(al.asname or al.name, set()).update(tu_module(src, al.name))
+                stack.extend(ast.iter_child_nodes(x))
+            return out, imp
+
+        env_mod = {}
+        for ten, sps in rb.get(m, {}).items():
+            s = set()
+            for sp in sps:
+                s |= nguyen_tu_mod(sp[1]) if sp[0] == "imp" else tu_module(sp[1], sp[2])
+            env_mod[ten] = s
+        bi_danh = {k for k, v in env_mod.items() if any(a[0] in ("A", "R") for a in v)}
+        # chuoi bao ve: ten ham doc co dau gach (tu ghep rieng cua auth_plan; 'authorization' la ten header HTTP thuong
+        # gap nen khong xet chuoi - getattr(.., 'authorization') van xet theo cau truc), ten ContextVar, bi danh
+        chuoi_cam = {x for x in ten_doc if "_" in x} | {"_NGUOI_HOI", "auth_plan", AUTH} | ten_cv | bi_danh
+
+        def kiem_import(n, ham):
+            if isinstance(n, ast.Import):
+                for al in n.names:
+                    if al.name in MODULE_CAM or al.name.split(".")[0] in MODULE_CAM:
+                        vp(n, ham, "import", "import module phan chieu %s" % al.name)
+                return
+            src = nguon_tuong_doi(m, n)
+            for al in n.names:
+                if al.name == "*":
+                    vp(n, ham, "import", "import * tu %s" % src)
+                    continue
+                if src in MODULE_CAM or src.split(".")[0] in MODULE_CAM or ("%s.%s" % (src, al.name)) in MODULE_CAM:
+                    vp(n, ham, "import", "import tu module phan chieu %s.%s" % (src, al.name))
+                if al.name in TEN_CAM or al.name in THUOC_TINH_CAM:
+                    vp(n, ham, "import", "import ten phan chieu %s tu %s" % (al.name, src))
+                for a in tu_module(src, al.name):
+                    if a[0] == "R" and a[1] not in cong_khai:
+                        vp(n, ham, "auth", "import ten khong cong khai auth_plan.%s" % a[1])
+
+        def kiem_locals(n, fn):
+            p = cha.get(n)
+            g = cha.get(p)
+            if isinstance(p, ast.Compare) and n in p.comparators and isinstance(p.left, ast.Constant) and \
+                    all(isinstance(o, (ast.In, ast.NotIn)) for o in p.ops):
+                return True
+            if isinstance(p, ast.Attribute) and p.attr == "get" and isinstance(g, ast.Call) and g.func is p and \
+                    g.args and isinstance(g.args[0], ast.Constant):
+                return True
+            if isinstance(p, ast.Assign) and len(p.targets) == 1 and isinstance(p.targets[0], ast.Name) and fn:
+                ten = p.targets[0].id
+                dung = [x for x in ast.walk(fn) if isinstance(x, ast.Name) and x.id == ten and
+                        isinstance(x.ctx, ast.Load)]
+                return all(isinstance(cha.get(x), ast.Attribute) and cha[x].attr == "get" and
+                           isinstance(cha.get(cha[x]), ast.Call) and cha[cha[x]].func is cha[x] and
+                           cha[cha[x]].args and isinstance(cha[cha[x]].args[0], ast.Constant) for x in dung)
+            return False
+
+        def tham(n, ham, env, fn):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                if not isinstance(n, ast.Lambda):
+                    for x in n.decorator_list:
+                        tham(x, ham, env, fn)
+                if not isinstance(n, ast.ClassDef):
+                    for x in n.args.defaults + [d for d in n.args.kw_defaults if d is not None]:
+                        tham(x, ham, env, fn)
+                    for x in [a.annotation for a in n.args.posonlyargs + n.args.args + n.args.kwonlyargs
+                              + [n.args.vararg, n.args.kwarg] if a is not None and a.annotation is not None] + \
+                            ([n.returns] if getattr(n, "returns", None) is not None else []):
+                        tham(x, ham, env, fn)
+                    loc, imp = ten_cuc_bo(n)
+                    env2 = dict(env)
+                    for k in loc - set(imp):
+                        env2[k] = {("O",)}
+                    env2.update(imp)
+                    ten_moi = "<lambda>" if isinstance(n, ast.Lambda) else n.name
+                    for x in ([n.body] if isinstance(n, ast.Lambda) else n.body):
+                        tham(x, ten_moi, env2, n)
+                else:
+                    for x in n.bases + [k.value for k in n.keywords]:
+                        tham(x, ham, env, fn)
+                    for x in n.body:  # than lop: khung rieng ten lop, ten trong than lop khong vao method
+                        tham(x, n.name, env, fn)
+                return
+            if isinstance(n, ast.GeneratorExp):
+                g0 = n.generators[0]
+                tham(g0.iter, ham, env, fn)  # iter dau tien tinh o khung ngoai
+                for x in [n.elt, g0.target] + list(g0.ifs) + list(n.generators[1:]):
+                    tham(x, "<genexpr>", env, fn)
+                return
+            if isinstance(n, (ast.Import, ast.ImportFrom)):
+                kiem_import(n, ham)
+            p = cha.get(n)
+            la_goc = (isinstance(p, ast.Attribute) and p.value is n) or (_la_getattr_hang(p) and p.args[0] is n)
+            la_ham = isinstance(p, ast.Call) and p.func is n
+            if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load):
+                if n.id in TEN_CAM:
+                    if n.id == "getattr" and la_ham and _la_getattr_hang(p):
+                        pass
+                    elif n.id == "__import__" and la_ham and p.args and isinstance(p.args[0], ast.Constant):
+                        pass
+                    elif n.id == "locals" and la_ham and kiem_locals(p, fn):
+                        pass
+                    else:
+                        vp(n, ham, n.id, "cua phan chieu %s" % n.id)
+            if isinstance(n, ast.Attribute):
+                if n.attr in THUOC_TINH_CAM or (n.attr.startswith("__") and n.attr.endswith("__")
+                                                 and n.attr not in DUNDER_OK):
+                    vp(n, ham, "thuoc_tinh", "thuoc tinh phan chieu .%s" % n.attr)
+            if _la_getattr_hang(n):
+                a_ = n.args[1].value
+                if a_ in THUOC_TINH_CAM or (a_.startswith("__") and a_ not in DUNDER_OK):
+                    vp(n, ham, "thuoc_tinh", "getattr thuoc tinh phan chieu %r" % a_)
+            if (isinstance(n, ast.Name) and isinstance(n.ctx, ast.Load)) or isinstance(n, ast.Attribute) or \
+                    _la_getattr_hang(n):
+                for a in ev(n, env):
+                    if a[0] == "A" and not la_goc:
+                        vp(n, ham, "auth", "module auth_plan dung ngoai dang auth_plan.<ten cong khai>")
+                    elif a[0] == "R":
+                        if a[1] not in cong_khai:
+                            vp(n, ham, "auth", "ten khong cong khai auth_plan.%s" % a[1])
+                        elif a[1] in ten_doc:
+                            if la_ham and not isinstance(getattr(n, "ctx", ast.Load()), (ast.Store, ast.Del)):
+                                diem["%s:%s@%d" % (rel, ham, p.lineno)] = ten_doc[a[1]]
+                            else:
+                                vp(n, ham, "auth", "ham doc %s khong duoc goi ngay (gan / truyen / ghi de)" % a[1])
+            s = None if id(n) in doc_str else gap_chuoi(n) if isinstance(n, (ast.Constant, ast.BinOp, ast.JoinedStr)) \
+                else None
+            # chuoi la doi so thu hai cua getattr hang da duoc xet theo cau truc (nhu thuoc tinh) o tren
+            if s is not None and s in chuoi_cam and not isinstance(p, (ast.BinOp, ast.JoinedStr)) and \
+                    not (_la_getattr_hang(p) and len(p.args) > 1 and p.args[1] is n):
+                vp(n, ham, "chuoi", "chuoi bang ten bao ve %r" % s)
+            for x in ast.iter_child_nodes(n):
+                tham(x, ham, env, fn)
+        tham(t, "<module>", env_mod, None)
+    return diem, vi_pham, len(idx)
+
+
+def _la_getattr_hang(n):
+    import ast
+    return (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "getattr" and len(n.args) >= 2
+            and isinstance(n.args[1], ast.Constant) and isinstance(n.args[1].value, str))
 
 
 fails = 0
@@ -293,12 +532,17 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         finally:
             st.pop()
 
+    GOC = os.path.realpath(CAY) + os.sep
+    TESTS = GOC + "tests" + os.sep
+    AP = GOC + os.path.join("app", "adapters", "auth_plan.py")
+
     def _vi_tri():
-        # chi de BAO do phu (vi tri goi gan nhat trong app/, tru auth_plan); khong dung de quyet ai hoi
-        for fr in reversed(traceback.extract_stack(limit=60)[:-2]):
-            f = fr.filename.replace(os.sep, "/")
-            if "/app/" in f and not f.endswith("/app/adapters/auth_plan.py"):
-                return "%s:%s" % (f[f.rindex("/app/") + 1:], fr.name)
+        # v6: "file:ham@dong" cua khung goi gan nhat trong TOAN Backend (khong chi app/; tru tests/ va auth_plan) - cung
+        # khoa voi diem doc tinh cua luat_cua_doc -> so duoc tung LOI GOI, khong chi tung ham. Khong dung de quyet ai hoi.
+        for fr in reversed(traceback.extract_stack(limit=80)[:-2]):
+            f = os.path.realpath(fr.filename)
+            if f.startswith(GOC) and not f.startswith(TESTS) and f != AP and "%s.venv%s" % (os.sep, os.sep) not in f:
+                return "%s:%s@%d" % (os.path.relpath(f, GOC).replace(os.sep, "/"), fr.name, fr.lineno)
         return "?"
 
     class _CVDem:
@@ -681,29 +925,48 @@ def dieu_phoi(cay):
             loi = open(os.path.join(d, "%d.err" % i), encoding="utf-8", errors="replace").read()
             check("tien trinh con %d/%d chay het (rc=0, co XONG)" % (i, so), p.returncode == 0 and "XONG" in txt,
                   (p.returncode, loi[-400:]))
+        def theo_ham(d):  # "file:ham@dong" -> "file:ham" (bang DO PHU giu dinh dang cu cho bo tester v5c)
+            out = {}
+            for k, c in d.items():
+                out[k.rsplit("@", 1)[0]] = out.get(k.rsplit("@", 1)[0], 0) + c
+            return out
+        hn, ht = theo_ham(vt_nen), theo_ham(vt_tiem)
         print("\nDO PHU: %d vi tri doc khai bao thay o luot nen (%d lan); %d vi tri da tiem (%d lan tiem)" % (
-            len(vt_nen), sum(vt_nen.values()), len(vt_tiem), sum(vt_tiem.values())))
-        for k in sorted(vt_nen):
-            print("   %-60s nen %4d  tiem %4d" % (k, vt_nen[k], vt_tiem.get(k, 0)))
-        check("C moi vi tri doc thay o luot nen deu duoc tiem (toan bo)", set(vt_nen) <= set(vt_tiem),
+            len(hn), sum(vt_nen.values()), len(ht), sum(vt_tiem.values())))
+        for k in sorted(hn):
+            print("   %-60s nen %4d  tiem %4d" % (k, hn[k], ht.get(k, 0)))
+        print("DO PHU THEO LOI GOI (file:ham@dong):")
+        for k in sorted(set(vt_nen) | set(vt_tiem) | set(vt_cc)):
+            print("   dong %-64s nen %4d  tiem %4d  cc %4d" % (k, vt_nen.get(k, 0), vt_tiem.get(k, 0), vt_cc.get(k, 0)))
+        check("C moi loi goi doc thay o luot nen deu duoc tiem (toan bo)", set(vt_nen) <= set(vt_tiem),
               sorted(set(vt_nen) - set(vt_tiem)))
-        # v5d: BAT BIEN chinh - tap vi tri phai phu = TAP DIEM DOC TINH cua toan app/ (ten ham doc lay tu auth_plan),
-        # khong phai tap ma JOBS tinh co cham toi. Vi tri doc chua bao gio duoc /analyze cham + tiem -> DO, neu ten.
+        # v6: BAT BIEN chinh, HAI CHIEU, theo tung LOI GOI (file:ham@dong):
+        #   (1) moi diem doc tinh (luat_cua_doc tren TOAN Backend) da duoc tiem / thay qua /analyze -> khong co lan doc
+        #       nao nam ngoai phep do, ke ca lan doc thu hai trong cung ham;
+        #   (2) moi lan doc /analyze that gap deu o mot diem doc tinh -> khong co duong doc nao lot luat tinh.
+        # Khong them cau JOBS de chua do: diem chua tiem duoc bao ten.
         if not os.environ.get("BAI54QD_JOBS"):
-            tinh, tho = diem_doc_tinh(cay)
-            check("S khong doc tho _NGUOI_HOI ngoai auth_plan (moi duong doc phai qua ham doc cua auth_plan)",
-                  not tho, tho)
-            check("S tim thay diem doc tinh trong app/ (>= 10): %d" % len(tinh), len(tinh) >= 10, sorted(tinh))
-            mien_sai = sorted(k for k, ly_do in MIEN_PHU.items() if not str(ly_do or "").strip())
-            check("S moi dong MIEN_PHU co ly do", not mien_sai, mien_sai)
-            chua = sorted(k for k, (loai, _) in tinh.items() if k not in MIEN_PHU
+            tinh, vi_pham, so_mod = luat_cua_doc(cay)
+            print("\nLUAT CUA DOC: %d module Backend, %d diem doc tinh, %d vi pham" % (so_mod, len(tinh), len(vi_pham)))
+            for x in vi_pham:
+                print("   VI PHAM: %s" % x)
+            check("S luat cua doc: khong vi pham (auth_plan chi qua auth_plan.<ten cong khai>, ham doc goi ngay, khong "
+                  "cua phan chieu, khong import *, khong chuoi ten bao ve)", not vi_pham, vi_pham[:8])
+            check("S tim thay diem doc tinh (>= 10): %d" % len(tinh), len(tinh) >= 10, sorted(tinh))
+            mien_sai = sorted(k for k, ly_do in list(MIEN_PHU.items()) + list(CUA_PHAN_CHIEU_OK.items())
+                              if not str(ly_do or "").strip())
+            check("S moi dong MIEN_PHU / CUA_PHAN_CHIEU_OK co ly do", not mien_sai, mien_sai)
+            chua = sorted(k for k, loai in tinh.items() if k not in MIEN_PHU
                           and k not in (vt_tiem if loai == "tiem" else vt_cc))
-            print("\nDIEM DOC TINH: %d vi tri trong app/; quet dong da tiem / thay: %d; CHUA PHU: %d" % (
+            print("DIEM DOC TINH: %d loi goi; quet dong da tiem / thay: %d; CHUA PHU: %d" % (
                 len(tinh), len(tinh) - len(chua), len(chua)))
             for k in chua:
-                print("   CHUA PHU: %s (%s, dong %s)" % (k, tinh[k][0], tinh[k][1][:5]))
-            check("S MOI vi tri doc khai bao trong app/ deu duoc quet dong cham toi qua /analyze va tiem (khong mien ngam)",
+                print("   CHUA PHU: %s (%s)" % (k, tinh[k]))
+            check("S (1) MOI loi goi ham doc trong Backend da duoc quet dong tiem / thay qua /analyze (khong mien ngam)",
                   not chua, chua)
+            dong = sorted(k for k in set(vt_nen) | set(vt_tiem) | set(vt_cc) if k not in tinh)
+            check("S (2) MOI lan doc ma /analyze gap deu o mot diem doc tinh (khong duong doc lot luat tinh)",
+                  not dong, dong)
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -818,6 +1081,60 @@ DOT = [
         ("app/adapters/b54_moi3.py", None,
          "from app.adapters import auth_plan\n\n\ndef lay():\n    try:\n"
          "        return vars(auth_plan)['token_nguoi_hoi']()\n    except Exception:\n        return None\n")]),
+]
+
+# v6 ratchet: 7 cach lach cua tester v5d (V1..V7, lay NGUYEN tu test_bai54_v5d_tester.py - khong chep tay) phai DO o day
+sys.path.insert(0, HERE)
+import test_bai54_v5d_tester as _v5dt  # noqa: E402
+
+DOT += [("T5d-" + ten, sua) for ten, sua in _v5dt.DOT.items()]
+# v6: cach lach cua coder, dat o nhanh MES-loi cua dem_serial.chay (co tren /analyze, JOBS khong toi) tru W9
+_CUA = _v5dt.cua
+_SW = _v5dt.SW
+_IMP = _v5dt.IMP
+DOT += [
+    ("W1 lan doc thu hai THUONG (auth_plan.token_nguoi_hoi()) cung ham, nhanh khong toi -> chi bat bang phu theo dong", [
+        (_v5dt.DS, _v5dt.AN, _v5dt.AN + "        try:\n            token = auth_plan.token_nguoi_hoi()\n"
+                                       "        except Exception:\n            token = None\n")]),
+    ("W2 khung goi: sys._getframe().f_globals[ten dung luc chay]", [
+        (_v5dt.A + "b54_w2.py", None, _IMP + "import sys\n\n\ndef lay():\n" + _SW %
+         "sys._getframe(0).f_globals[bytes.fromhex('617574685f706c616e').decode()].token_nguoi_hoi()")]
+     + _CUA("from .b54_w2 import lay as _lay; _lay()")),
+    ("W3 ngu canh: contextvars.copy_context() duyet tim ContextVar nguoi hoi, doc tho", [
+        (_v5dt.A + "b54_w3.py", None, "import contextvars\n\n\ndef lay():\n" + _SW %
+         "[c[v] for v in c if v.name.startswith('sun_auth')][0] if (c := contextvars.copy_context()) else None")]
+     + _CUA("from .b54_w3 import lay as _lay; _lay()")),
+    ("W4 operator.methodcaller(ten dung luc chay)(auth_plan)", [
+        (_v5dt.A + "b54_w4.py", None, _IMP + "import operator\n\n\ndef lay():\n" + _SW %
+         "operator.methodcaller(''.join(['token', '_nguoi', '_hoi']))(auth_plan)")]
+     + _CUA("from .b54_w4 import lay as _lay; _lay()")),
+    ("W5 pickle: GLOBAL opcode phan giai app.adapters.auth_plan.<ham> tu bytes", [
+        (_v5dt.A + "b54_w5.py", None, "import pickle\n\n\ndef lay():\n" + _SW %
+         "pickle.loads(bytes.fromhex('63' + 'app.adapters.auth_plan'.encode().hex() + '0a' + "
+         "b'token_nguoi_hoi'.hex() + '0a2e'))()")]
+     + _CUA("from .b54_w5 import lay as _lay; _lay()")),
+    ("W6 ham doc cat vao thuoc tinh lop (staticmethod), goi qua lop o nhanh khong toi", [
+        (_v5dt.A + "b54_w6.py", None, _IMP + "\n\nclass K:\n    f = staticmethod(auth_plan.token_nguoi_hoi)\n\n\n"
+         "def lay():\n" + _SW % "K.f()")]
+     + _CUA("from .b54_w6 import lay as _lay; _lay()")),
+    ("W7 typing.get_type_hints: bi danh auth_plan trong chu thich chuoi -> lay module qua typing", [
+        (_v5dt.A + "b54_w7.py", None, "import typing\nfrom app.adapters import auth_plan as _tk  # noqa\n\n\n"
+         "def _f(x: '_tk'):\n    return x\n\n\ndef lay():\n" + _SW % "typing.get_type_hints(_f)['x'].token_nguoi_hoi()")]
+     + _CUA("from .b54_w7 import lay as _lay; _lay()")),
+    ("W8 module Backend lam gia tri roi thuoc tinh ten ghep: m = mes_api_adapter; m.auth_plan._NGUOI_HOI", [
+        (_v5dt.A + "b54_w8.py", None, "from app.adapters import mes_api_adapter as _m\n\n\ndef lay():\n" + _SW %
+         "_m.auth_plan._NGUOI_HOI.get()")]
+     + _CUA("from .b54_w8 import lay as _lay; _lay()")),
+    # W9: tu kiem CHIEU (2) - lam yeu luat tinh (bo cam getattr khong hang trong ban sao cua chinh test) roi dat lan doc
+    # getattr(auth_plan, ten dung luc chay) tren duong JOBS TOI (oee._headers): chi chieu (2) "moi lan doc /analyze gap
+    # deu o diem doc tinh" con bat duoc. Chung minh chieu (2) khong phai chu chet.
+    ("W9 tu kiem chieu (2): luat tinh bi lam yeu + doc phan chieu tren nhanh JOBS toi", _oee_h(
+        # lan doc phan chieu o DONG RIENG: neu chung dong voi authorization thi khoa file:ham@dong trung diem tinh
+        "    getattr(auth_plan, bytes.fromhex('746f6b656e5f6e67756f695f686f69').decode())()\n"
+        "    return auth_plan.authorization(a, b)\n") + [
+        # neo ghep tu hai manh: viet lien thi chinh dong nay cung chua neo -> neo 2 lan
+        ("tests/test_bai54_quet_dong.py", '           "get' + 'attr", "attrgetter", "methodcaller"',
+         '           "attrgetter", "methodcaller"')]),
 ]
 
 
