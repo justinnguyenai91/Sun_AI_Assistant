@@ -590,9 +590,9 @@ class Planner:
         # over-matches line/model codes (MO01, BA00...), which would fan out
         # doomed per-"factory" MES requests.
         try:
-            import json as _json
-            _map = _json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-            known = {str(k).strip().upper() for k in _map.keys()} if isinstance(_map, dict) else set()
+            # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+            from app.adapters import mes_cau_hinh
+            known = set(mes_cau_hinh.ban_do_url_nha_may(os.environ))
             if known:
                 dropped = [c for c in codes if c.strip().upper() not in known]
                 if dropped:

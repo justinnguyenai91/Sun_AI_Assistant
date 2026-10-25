@@ -84,12 +84,9 @@ def _ten_dich(host: str, port: int) -> str:
 
 def doc_cau_hinh() -> Dict[str, Optional[Tuple[str, int]]]:
     """Khoa production -> (host, port) hoac None (URL hong). Env thieu / JSON hong / khong phai object -> {}."""
-    try:
-        m = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-    except (ValueError, TypeError):
-        return {}
-    if not isinstance(m, dict):
-        return {}
+    # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+    from app.adapters import mes_cau_hinh
+    m = mes_cau_hinh.ban_do_url_nha_may(os.environ)
     out: Dict[str, Optional[Tuple[str, int]]] = {}
     for k, v in m.items():
         if not isinstance(k, str):

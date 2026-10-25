@@ -118,10 +118,9 @@ def _f(v: Any) -> Optional[float]:
 
 class SupplyService:
     def __init__(self) -> None:
-        try:
-            self._base_urls = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-        except Exception:
-            self._base_urls = {}
+        # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+        from app.adapters import mes_cau_hinh
+        self._base_urls = mes_cau_hinh.ban_do_url_nha_may(os.environ)
         self._prefix = os.getenv("EXTERNAL_API_PREFIX", "/api/rest/v1")
         self._token = mes_token.dich_vu_token("supply", os.getenv("OEE_API_TOKEN") or os.getenv("EXTERNAL_API_TOKEN") or "")
 

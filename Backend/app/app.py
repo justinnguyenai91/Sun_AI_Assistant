@@ -5309,10 +5309,9 @@ async def mes_file(factory: str, path: str, request: Request, authorization: str
     if ".." in rel or "\\" in rel or not _MES_FILE_PATH_RE.match(rel):
         raise HTTPException(400, "\u0110\u01b0\u1eddng d\u1eabn file kh\u00f4ng h\u1ee3p l\u1ec7.")
     fk = (factory or "").strip().upper()
-    try:
-        bases = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-    except Exception:
-        bases = {}
+    # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+    from app.adapters import mes_cau_hinh
+    bases = mes_cau_hinh.ban_do_url_nha_may(os.environ)
     base = str(bases.get(fk) or "").rstrip("/")
     if not base:
         raise HTTPException(400, "Nh\u00e0 m\u00e1y kh\u00f4ng h\u1ee3p l\u1ec7.")

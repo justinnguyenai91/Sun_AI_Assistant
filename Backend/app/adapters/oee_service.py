@@ -325,10 +325,9 @@ def _qty(v: Any) -> Optional[float]:
 class OeeService:
     def __init__(self) -> None:
         self._cache: Dict[Tuple, Tuple[float, Any]] = {}
-        try:
-            self._base_urls = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-        except Exception:
-            self._base_urls = {}
+        # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+        from app.adapters import mes_cau_hinh
+        self._base_urls = mes_cau_hinh.ban_do_url_nha_may(os.environ)
         try:
             self._defaults = json.loads(os.getenv("MES_FACTORY_DEFAULT_PARAMS") or "{}")
         except Exception:

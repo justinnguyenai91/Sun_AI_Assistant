@@ -54,6 +54,16 @@ def url_bao_cao(env: Mapping[str, str]) -> str:
     return env.get("MES_TEST_URL", MES_TEST_URL_MAC_DINH)
 
 
+_KHOA_DON = ("EXTERNAL_API_BASE_URL", "EXTERNAL_API_PREFIX", "MES_TEST_URL", "MES_FACTORY_BASE_URLS",
+             "MES_FACTORY_ROUTES")
+
+
+def chu_ky_env(env: Mapping[str, str]) -> Tuple[Tuple[str, Optional[str]], ...]:
+    """Dau van tay GIA TRI cac bien cau hinh dich MES (khoa cache cua ben goi: doi env luc chay -> khoa moi)."""
+    return tuple((k, env.get(k)) for k in _KHOA_DON) + tuple(
+        sorted((k, v) for k, v in env.items() if k.startswith("MES_FACTORY_BASE_URL_")))
+
+
 def chuan_host(host: object) -> str:
     """Ten host so sanh duoc: chu thuong, bo dau cham cuoi (FQDN 'localhost.' == 'localhost')."""
     return str(host or "").strip().lower().rstrip(".")

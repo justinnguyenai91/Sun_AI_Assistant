@@ -10,9 +10,10 @@ BAI 54 v7 - CHOT va GIOI HAN (ghi ro, khong ngam):
   2. Chot tang mang (luoi an toan, _cai_chot_mang luc nap module): boc httpx.AsyncHTTPTransport / HTTPTransport va
      requests.adapters.HTTPAdapter.send bang kiem_luot_mang. Dich MES = (host chuan, cong) tu mes_cau_hinh (cung ham
      tach URL voi mes_api_adapter). Trong tien trinh phuc vu, luot toi dich MES hoac mang token dich vu phai khop khai.
-  Gioi han cua chot tang mang (giu bang luat tinh MANG_OK cua tests/test_bai54_v7.py X3s, khong phai runtime):
-     - socket tho / asyncio.open_connection (chi app/mes_tunnel.py: do TCP, khong gui HTTP / token);
-     - lop con transport httpx ghi de handle_request khong goi lai lop goc, transport tu viet, thu vien mang khac;
+  Chot runtime CHI phu httpx va requests. Luat tinh X3L cua tests/test_bai54_v7.py (theo THU VIEN + CHO GOI, khong
+  theo file) bao dam app/ khong co kenh mang nao khac: http.client / socket / urllib.request / urllib3 / aiohttp /
+  open_connection / lop con transport... bi cam, ngoai le dung (file, ham, cach) - hien chi app/mes_tunnel.py:mo_thu
+  asyncio.open_connection (do TCP, khong gui HTTP / token). Gioi han con lai cua chot runtime:
      - goi MES bang IP thay cho ten da cau hinh (khong phan giai ten) - nhanh theo token dich vu van chan.
      - tien trinh phuc vu khong co duong MES nao ngoai khai bao: health-check MES bang httpx trong lifespan se bi chan.
   3. dang_phuc_vu(): khoa lifespan HOAC bo dem yeu cau dang chay -> dich_vu() / job MES thang bi chan, ke ca Context()
@@ -249,20 +250,18 @@ def kiem_luot_mes(headers: Any) -> None:
         raise _ghi(k, TronNguoiHoi("header MES khac token nguoi hoi da khai"))
 
 
-_KHOA_ENV_MES = ("EXTERNAL_API_BASE_URL", "EXTERNAL_API_PREFIX", "MES_TEST_URL", "MES_FACTORY_BASE_URLS",
-                 "MES_FACTORY_ROUTES", "EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN")
 _DICH_CACHE: Dict[Any, Tuple[frozenset, frozenset]] = {}
 
 
 def _dich_va_token() -> Tuple[frozenset, frozenset]:
     """(tap (host, cong) MES, tap token dich vu). Dich lay tu mes_cau_hinh - CUNG ham tach URL voi mes_api_adapter (khong
     co bo parser thu hai). Cache theo GIA TRI env (doi env luc chay -> khoa moi), khong json.loads moi request."""
+    from app.adapters import mes_cau_hinh
     env = os.environ
-    khoa = tuple((k, env.get(k)) for k in _KHOA_ENV_MES) + tuple(
-        sorted((k, v) for k, v in env.items() if k.startswith("MES_FACTORY_BASE_URL_")))
+    khoa = mes_cau_hinh.chu_ky_env(env) + tuple(
+        (k, env.get(k)) for k in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN"))
     kq = _DICH_CACHE.get(khoa)
     if kq is None:
-        from app.adapters import mes_cau_hinh
         tok = frozenset(t for t in (_mt.clean(env.get(k)) for k in ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN",
                                                                      "MES_API_TOKEN")) if t)
         kq = (mes_cau_hinh.dich_mes(env), tok)

@@ -24,9 +24,9 @@ def known_factory_codes() -> set:
     if _FACTORY_CACHE is None:
         codes: set = set()
         try:
-            m = json.loads(os.getenv("MES_FACTORY_BASE_URLS") or "{}")
-            if isinstance(m, dict):
-                codes = {str(k).strip().upper() for k in m.keys() if str(k).strip()}
+            # BAI 54 v7: URL MES doc o MOT noi (mes_cau_hinh, chung voi adapter + chot mang)
+            from app.adapters import mes_cau_hinh
+            codes = set(mes_cau_hinh.ban_do_url_nha_may(os.environ))
         except Exception:
             codes = set()
         _FACTORY_CACHE = codes

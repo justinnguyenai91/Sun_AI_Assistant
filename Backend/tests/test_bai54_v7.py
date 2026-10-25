@@ -123,6 +123,106 @@ def module_mo_mang(cay):
     return out
 
 
+# ===================================================================== luat tinh THEO THU VIEN + CHO GOI (S2 11:19, E1/E2)
+# Chot runtime phu httpx + requests (auth_plan._cai_chot_mang). Moi kenh mang KHAC trong app/ bi cam theo THU VIEN va
+# CHO GOI (khong theo file: them http.client vao call_llm.py - file da co trong MANG_OK - van DO). Ngoai le dung tung
+# (file, ham, cach goi) co ly do. Ly do khong chan socket o runtime: chu SP/S2 chon (rui ro chan oan Groq/LLM).
+_TV_CAM = {"http.client", "socket", "urllib.request", "urllib3", "aiohttp", "pycurl", "httpcore", "asyncssh",
+           "paramiko", "ftplib", "smtplib", "telnetlib", "xmlrpc.client", "websockets", "ssl", "_socket", "selectors"}
+_GOI_CAM = {"open_connection", "start_connection", "create_connection", "sock_connect", "open_unix_connection",
+            "urlopen", "create_datagram_endpoint", "start_server", "start_tls", "connect_accepted_socket"}
+_LOP_CAM = {"BaseTransport", "AsyncBaseTransport", "HTTPTransport", "AsyncHTTPTransport", "HTTPAdapter",
+            "BaseAdapter"}  # lop con transport ghi de handle_request (khong goi lai lop goc) lach chot runtime
+KENH_OK = {
+    ("app/mes_tunnel.py", "mo_thu", ".open_connection"): "do TCP tunnel MES: connect roi dong, khong gui HTTP / token",
+}
+
+
+def _cam_ten(ten):
+    return ten in _TV_CAM or ten.split(".")[0] in {x.split(".")[0] for x in _TV_CAM if "." not in x}
+
+
+def kenh_mang_cam(cay):
+    """{(file, ham, cach): 1} moi dung thu vien / loi goi mang khong phai httpx / requests trong app/."""
+    out = set()
+    for goc, dirs, files in os.walk(os.path.join(cay, "app")):
+        dirs[:] = [d for d in dirs if d not in _BO_QUA]
+        for fn in files:
+            if not fn.endswith(".py"):
+                continue
+            p = os.path.join(goc, fn)
+            rel = os.path.relpath(p, cay).replace(os.sep, "/")
+            try:
+                t = ast.parse(open(p, encoding="utf-8").read())
+            except (SyntaxError, UnicodeDecodeError):
+                out.add((rel, "<module>", "khong doc duoc AST"))
+                continue
+
+            def di(n, ham):
+                for c in ast.iter_child_nodes(n):
+                    h = c.name if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef)) else ham
+                    if isinstance(c, ast.Import):
+                        out.update((rel, ham, "import " + a.name) for a in c.names if _cam_ten(a.name))
+                    elif isinstance(c, ast.ImportFrom) and c.module:
+                        if _cam_ten(c.module):
+                            out.add((rel, ham, "from %s import" % c.module))
+                        out.update((rel, ham, "from %s import %s" % (c.module, a.name)) for a in c.names
+                                   if _cam_ten(c.module + "." + a.name))
+                    elif isinstance(c, ast.Attribute) and c.attr in _GOI_CAM:
+                        out.add((rel, ham, "." + c.attr))
+                    elif isinstance(c, ast.Name) and c.id in _GOI_CAM:
+                        out.add((rel, ham, c.id))
+                    elif isinstance(c, ast.ClassDef):
+                        for b in c.bases:
+                            ten_b = b.attr if isinstance(b, ast.Attribute) else getattr(b, "id", "")
+                            if ten_b in _LOP_CAM:
+                                out.add((rel, c.name, "lop con " + ten_b))
+                    elif isinstance(c, ast.Call):
+                        f = c.func
+                        ten_f = f.id if isinstance(f, ast.Name) else (f.attr if isinstance(f, ast.Attribute) else "")
+                        if ten_f in ("__import__", "import_module"):
+                            a0 = c.args[0] if c.args else None
+                            if not (isinstance(a0, ast.Constant) and isinstance(a0.value, str)
+                                    and not _cam_ten(a0.value)):
+                                out.add((rel, ham, "%s(dong / cam)" % ten_f))
+                    di(c, h)
+            di(t, "<module>")
+    return out
+
+
+_KHOA_MES_ENV = {"MES_FACTORY_BASE_URLS", "MES_FACTORY_ROUTES"}
+# DW job (tien trinh job, doc tep .env kho khong phai os.environ, co bien _PROD rieng): chua chuyen, ly do tung dong
+CAU_HINH_OK = {
+    "app/adapters/mes_cau_hinh.py": "MOT nguon tach URL MES",
+    "app/dw/job_dem.py": "job kho: kiem tep .env kho (dict gia tri), khong phai tien trinh phuc vu",
+    "app/dw/chup_api.py": "job kho: ban do URL _PROD rieng cua job chup, khong phai tien trinh phuc vu",
+}
+
+
+def doc_cau_hinh_mes(cay):
+    """{file: [dong]} moi hang chuoi ten bien URL MES (khong tinh docstring) trong app/ ngoai CAU_HINH_OK."""
+    out = {}
+    for goc, dirs, files in os.walk(os.path.join(cay, "app")):
+        dirs[:] = [d for d in dirs if d not in _BO_QUA]
+        for fn in files:
+            if not fn.endswith(".py"):
+                continue
+            p = os.path.join(goc, fn)
+            rel = os.path.relpath(p, cay).replace(os.sep, "/")
+            if rel in CAU_HINH_OK:
+                continue
+            try:
+                t = ast.parse(open(p, encoding="utf-8").read())
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            doc = {id(n.value) for n in ast.walk(t) if isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant)}
+            for n in ast.walk(t):
+                if (isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in doc
+                        and (n.value in _KHOA_MES_ENV or n.value.startswith("MES_FACTORY_BASE_URL_"))):
+                    out.setdefault(rel, []).append(n.lineno)
+    return out
+
+
 def noi_khai_nguoi_hoi(cay):
     """Moi loi goi nguoi_hoi / gan_nguoi_hoi / dich_vu trong app/ (tru auth_plan): file:ham."""
     out = set()
@@ -721,6 +821,15 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     mm = module_mo_mang(cay)
     check("X3s module mo ket noi mang (httpx client/transport, requests, socket, open_connection...) deu trong "
           "danh sach trang MANG_OK", set(mm) <= set(MANG_OK), {k: v for k, v in mm.items() if k not in MANG_OK})
+    # X3L: luat tinh theo THU VIEN + CHO GOI (E1/E2 tester): ngoai httpx / requests (chot runtime boc) khong kenh mang nao
+    km = kenh_mang_cam(cay)
+    check("X3L app/ khong dung kenh mang ngoai httpx/requests (http.client, socket, urllib.request, aiohttp, "
+          "open_connection, lop con transport...) tru dung cho (file, ham, cach) trong KENH_OK",
+          km == set(KENH_OK), {"moi": sorted(km - set(KENH_OK)), "mat": sorted(set(KENH_OK) - km)})
+    # X14: MOT nguon cau hinh dich MES (S2 11:11): ten bien URL MES chi doc o mes_cau_hinh (+ job kho co ly do)
+    dc = doc_cau_hinh_mes(cay)
+    check("X14 bien URL MES (MES_FACTORY_BASE_URLS / ROUTES / _URL_*) chi doc trong mes_cau_hinh (+ CAU_HINH_OK)",
+          not dc, dc)
     # X7: cua khai nguoi hoi trong app/ == danh sach trang (Context rong + nguoi_hoi({}) = quyen "khong token":
     # gioi han da biet cua chot runtime, chi luat tinh nay giu)
     nk = noi_khai_nguoi_hoi(cay)
@@ -774,9 +883,22 @@ DOT = [
      [(AP, "        kq = (mes_cau_hinh.dich_mes(env), tok)",
        "        kq = (frozenset(filter(None, (mes_cau_hinh.dich(u) for u in __import__('json').loads("
        "env.get('MES_FACTORY_BASE_URLS') or '{}').values()))), tok)")]),
+    ("G20 doc lai MES_FACTORY_BASE_URLS bang json.loads ngoai mes_cau_hinh (scope_filters)",
+     [("app/planner/scope_filters.py", "            codes = set(mes_cau_hinh.ban_do_url_nha_may(os.environ))",
+       "            codes = set(json.loads(os.getenv(\"MES_FACTORY_BASE_URLS\") or \"{}\"))")]),
+    ("G21 http.client trong call_llm.py (file da co trong MANG_OK - E2 tester)",
+     [("app/ai/call_llm.py", "import requests\n", "import requests\nimport http.client  # noqa\n")]),
+    ("G22 module moi gui HTTP tho qua socket toi MES (E1 tester: kenh khong qua chot runtime)",
+     [("app/adapters/b54v7_s.py", None, "import socket\n\n\ndef lay(h, tok):\n"
+       "    s = socket.create_connection((h, 80))\n    s.sendall(b'GET / HTTP/1.0\\r\\nAuthorization: Bearer ' + tok)\n")]),
+    ("G23 lop con transport httpx ghi de handle_request (C5 review)",
+     [("app/adapters/b54v7_t.py", None, "import httpx\n\n\nclass T(httpx.HTTPTransport):\n"
+       "    def handle_request(self, request):\n        return httpx.Response(200)\n")]),
     ("A719 code san pham a719d4e7 (truoc v7)", "GOC"),
 ]
-SAN_PHAM = [AP, GWF, APP, SP, "app/dw/chup_api.py", "app/dw/doi_chieu_ky.py", "app/adapters/mes_api_adapter.py"]
+SAN_PHAM = [AP, GWF, APP, SP, "app/dw/chup_api.py", "app/dw/doi_chieu_ky.py", "app/adapters/mes_api_adapter.py",
+            "app/adapters/oee_service.py", "app/adapters/wh_service.py", "app/mes_tunnel.py", "app/planner/planner.py",
+            "app/planner/scope_filters.py"]
 
 
 def mot(m):
