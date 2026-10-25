@@ -1,0 +1,13 @@
+# CT2 (chu SP 25/10): image KHONG chua khoa. Khoa dua vao luc chay (env_file ./Backend/.env.docker, mount).
+# Dockerfile dung `COPY . .` nen moi file khoa trong thu muc build deu lot vao image neu khong loai o day.
+**/.env
+**/.env.*
+**/*.env.*
+!.env.example
+**/groq_keys*.txt
+**/*.pem
+**/*.key
+**/id_rsa*
+**/id_ed25519*
+**/.venv
+**/__pycache__
