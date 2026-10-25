@@ -93,7 +93,28 @@ KY_VONG = {
 }
 # luot sau 0-dong: bang cu (thang 9) con trong Redis nhung KHONG duoc ve bieu do nhu so hom nay
 EXTRA = "b_rong_bd"
-TAT_CA = list(KY_VONG) + [EXTRA]
+# B102b-loi (a, S2 11:29): luot 2 gap loi KHAI BAO nguoi hoi (TokenHong tran / boc trong RuntimeError) SAU khi chot
+# ke hoach "DJVN tuan nay" -> KHONG luu ngu canh, KHONG dau chua co so: ngu canh = y het sau luot 1 (TMS thang 9).
+KHAI_BAO = {"b_kb_tran": "mes_unauthorized", "b_kb_boc": "internal_error"}
+TAT_CA = list(KY_VONG) + [EXTRA] + list(KHAI_BAO)
+
+
+def dat_kb(ten, kq_ten, in_sai=False):
+    ls = kq_ten or []
+    v0 = ls[0] if ls else {}
+    v1 = ls[1] if len(ls) > 1 else {}
+    c0, c1 = v0.get("ctx") or {}, v1.get("ctx") or {}
+    ds = [("%s.0: luot 1 thanh cong, ngu canh TMS thang 9" % ten,
+           v0.get("http") == 200 and c0.get("factory_code") == "TMS" and c0.get("last_time_from") == T9[0]),
+          ("%s.1: loi khai bao tra %s (duoc %s/%s)" % (ten, KHAI_BAO[ten], v1.get("http"), v1.get("error")),
+           v1.get("error") == KHAI_BAO[ten]),
+          ("%s.1: da goi MES DJVN (ke hoach da chot truoc loi)" % ten, any(g[0] == "DJVN" for g in v1.get("goi") or [])),
+          ("%s.1: ngu canh KHONG doi sau loi khai bao (duoc %s)" % (ten, c1), bool(c0) and c1 == c0),
+          ("%s.1: khong dau chua co so (duoc %s)" % (ten, v1.get("chua_co_so")), v1.get("chua_co_so") is None)]
+    if in_sai:
+        for nhan, d in ds:
+            check(nhan, d)
+    return all(d for _, d in ds)
 CHU_Y = {"b_pha_doi_ky": 1, "b_doi_ky": 1}  # luot dau tien co dau chua_co_so/chu: phan con lai xet theo bang
 
 
@@ -147,6 +168,8 @@ out = chay_probe(BACKEND, TAT_CA)
 kq = out.get("kq") or {}
 check("probe tra du %d chuoi (duoc %d)" % (len(TAT_CA), len(kq)), set(kq) == set(TAT_CA))
 tong(kq, in_sai=True)
+for _t in KHAI_BAO:
+    dat_kb(_t, kq.get(_t), in_sai=True)
 check("log khong co 'Failed to save turn context'", "Failed to save turn context" not in (out.get("log") or ""))
 
 # ---------------------------------------------------------------- 2. mot co che, khong hai
@@ -208,7 +231,12 @@ DOT_BIEN = {
                                             "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
     "chi luu khi thanh cong (finally -> else)": [("app/app.py", "        finally:\n            await _luu_ngu_canh_luot(",
                                                    "        except ZeroDivisionError:\n            await _luu_ngu_canh_luot(")],
+    "bo chan loi khai bao (a)": [("app/app.py", "            if _khai_bao_hong:\n                logger.info(",
+                                  "            if False:\n                logger.info(")],
+    "chi nhan TokenHong tran (bo chuoi __cause__)": [("app/app.py", "        x = x.__cause__ or x.__context__\n",
+                                                      "        x = None\n")],
 }
+DOT_BIEN_KB = {"bo chan loi khai bao (a)", "chi nhan TokenHong tran (bo chuoi __cause__)"}
 CHON_DB = ["h1859_dj", "b_hong", "b_rong", "b_pha_runtime", "b_pha_doi_ky", "b_rong_bd"]
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b102b_db_")
@@ -222,9 +250,13 @@ for ten_db, sua in DOT_BIEN.items():
             ok = ok and s.count(a) == 1
             open(p, "w", encoding="utf-8").write(s.replace(a, b))
         check("dot bien %r: chuoi goc co dung 1 lan" % ten_db, ok)
-        kq_db = chay_probe(ban, CHON_DB).get("kq") or {}
-        do = [t for t in CHON_DB if not (dat_bd(kq_db.get(t)) if t == EXTRA else dat(t, kq_db.get(t)))]
-        check("dot bien %r bi bat (%d chuoi do)" % (ten_db, len(do)), len(kq_db) == len(CHON_DB) and bool(do))
+        chon = list(KHAI_BAO) if ten_db in DOT_BIEN_KB else CHON_DB
+        kq_db = chay_probe(ban, chon).get("kq") or {}
+        do = [t for t in chon if not (dat_bd(kq_db.get(t)) if t == EXTRA else
+                                      dat_kb(t, kq_db.get(t)) if t in KHAI_BAO else dat(t, kq_db.get(t)))]
+        if ten_db == "chi nhan TokenHong tran (bo chuoi __cause__)":
+            check("dot bien %r: chi b_kb_boc do" % ten_db, do == ["b_kb_boc"])
+        check("dot bien %r bi bat (%d chuoi do)" % (ten_db, len(do)), len(kq_db) == len(chon) and bool(do))
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

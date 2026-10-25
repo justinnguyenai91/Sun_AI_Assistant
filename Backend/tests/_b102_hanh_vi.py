@@ -39,6 +39,8 @@ CT, Q401 = ("loi", "ConnectTimeout"), ("quyen", (401, "unauthorized_invalid_toke
 # B102b: loi KHAC 3 loai httpx + MES tra 200 nhung rong / hong
 PHA_RT, PHA_VE = ("pha", "RuntimeError"), ("pha", "ValueError")  # loi thoat khoi buoc doc du lieu cua planner
 RT, ATO, HONG, RONG = ("ngoai_le", "RuntimeError"), ("ngoai_le", "TimeoutError"), ("hong", None), ("rong", None)
+# B102b-loi (a): loi KHAI BAO nguoi hoi sau khi chot ke hoach (token hong tran / boc trong loi khac)
+TKH, TKH_BOC = ("khai_bao", "tran"), ("khai_bao", "boc")
 
 # Chuoi: (ten, locale, [(cau, mes)]). Cau eval goc (H1859 / H7383) + bien the vi/en/ko KHONG co trong eval.
 CHUOI = [
@@ -71,6 +73,10 @@ CHUOI = [
     ("b_en_runtime", "en", [("show the production output at TMS for September 2026", RT), ("what about DJVN?", OK)]),
     ("b_ko_rong", "ko", [("TMS 2026년 9월 생산량 보여줘", RONG), ("DJVN은요?", OK)]),
     ("b_doi_ky", "vi", [("sản lượng TMS tuần này", OK), ("còn tuần trước?", RT), ("thế còn DJVN?", OK)]),
+    # B102b-loi (a): luot 2 token hong (tran / boc) -> ngu canh + dau + chu phien giu nguyen nhu sau luot 1
+    ("b_kb_tran", "vi", [("sản lượng TMS tháng 9/2026", OK), ("thế còn DJVN tuần này?", TKH)]),
+    ("b_kb_boc", "en", [("show the production output at TMS for September 2026", OK),
+                        ("what about DJVN this week?", TKH_BOC)]),
     ("b_rong_bd", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", RONG),
                          ("vẽ biểu đồ cột", OK)]),
     ("b_doi_ky_rong", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", RONG),
@@ -134,6 +140,14 @@ def main(chon):
             raise getattr(httpx, gt)("b102 gia lap %s" % gt)
         if kieu == "quyen":
             return _resp(gt[0], json.dumps({"statusCode": gt[1]}), url)
+        if kieu == "khai_bao":
+            from app.adapters import mes_token as _mt_kb
+            if gt == "tran":
+                raise _mt_kb.TokenHong()
+            try:
+                raise _mt_kb.TokenHong()
+            except _mt_kb.TokenHong as _e_kb:
+                raise RuntimeError("b102b gia lap loi boc token hong") from _e_kb
         if kieu == "ngoai_le":
             if gt == "TimeoutError":
                 raise TimeoutError("b102b gia lap timeout asyncio")
