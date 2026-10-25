@@ -10,6 +10,9 @@ line khong ro [45, 50], khong lui about_result / liet ke loi, regex (2000 ky tu,
 surrogate / NUL), so NaN / Inf -> None, bang rong bao ro, linh kien khong cong chung loi san pham.
 Chay:  python tests/test_hoi_sau_chat.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -277,7 +280,7 @@ def ask(text, factory="TMS", tok=USER_TOK, tok_key="mesToken", snap=date(2026, 1
         ctx["factoryCode"] = factory
     if tok_key and tok is not None:
         ctx[tok_key] = tok
-    r = client.post("/analyze", json={"input": text, "context": ctx},
+    r = goi_analyze(client, "/analyze", khong_token=not (tok_key and tok is not None), json={"input": text, "context": ctx},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
@@ -390,8 +393,20 @@ try:
     for tag, kw in (("khong token", {"tok": None}), ("token khoang trang", {"tok": "   "}),
                     ("FAC01 (MES test)", {"factory": "FAC01"}), ("DJVN1 (MES test)", {"factory": "DJVN1"})):
         code, body = ask(Q9, **kw)
-        check("5 %s: HTTP 200 + about_result cu + ghi chu (%r)" % (tag, text_of(body)[:160]),
-              code == 200 and is_fallback(body) and "Phân tích nguyên nhân" in text_of(body))
+        if "token" in tag:
+            # B111: luat B1 — luot khong token (None / khoang trang) -> "can dang nhap MES", khong tra bang cu,
+            # khong dong du lieu (truoc: tra about_result tu bang cu khi khong token)
+            _pr = body.get("planner_result") or {}
+            check("5 %s: HTTP 200 + mes_login_required + 'đăng nhập MES', khong bang cu, 0 dong du lieu (%r)"
+                  % (tag, text_of(body)[:120]),
+                  code == 200 and body.get("error") == "mes_login_required" and "đăng nhập MES" in text_of(body)
+                  and not is_fallback(body) and "Phân tích nguyên nhân" not in text_of(body)
+                  and not (_pr.get("data") or []))
+            check("5 %s: 0 luot MES (%s)" % (tag, MES.fetches if hasattr(MES, "fetches") else "-"),
+                  not getattr(MES, "fetches", []) and not MES.checks)
+        else:
+            check("5 %s: HTTP 200 + about_result cu + ghi chu (%r)" % (tag, text_of(body)[:160]),
+                  code == 200 and is_fallback(body) and "Phân tích nguyên nhân" in text_of(body))
         check("5 %s: 0 SQL kho (%s), 0 kiem token (%s)" % (tag, Kho.calls, MES.checks),
               kho_sql() == 0 and not MES.checks)
     # B62 H72=b (chu SP 19/10): token CO ma hong -> no_permission ngay, khong chay duong cu bang token dich vu
@@ -406,7 +421,7 @@ try:
     Kho.calls = []
     MES.reset()
     MES.status = 403
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -424,7 +439,7 @@ try:
     code, body = (None, None)
     Kho.snap_exc = dw_reader.DwUnavailable("qua thoi gian")
     ss._token_cache.clear()
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -469,7 +484,7 @@ try:
     # ------------------------------------------------------------------ 8. line khong ro [45, 50]
     reset()
     Kho.line_ids = [45, 50]
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -477,7 +492,7 @@ try:
           r.status_code == 200 and "45, 50" in text_of(body) and not suspects(body))
     reset()
     Kho.line_ids = []
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     check("8 line 0 nut: bao khong tim thay", "Không tìm thấy line FC01" in text_of(r.json()))
@@ -536,7 +551,7 @@ try:
     # ------------------------------------------------------------------ 11. so: NaN / Inf, bang rong
     reset()
     Kho.mode = "nan"
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -563,7 +578,7 @@ try:
           [b["role"] for b in blk] == ["suspects", "calendar_workforce"])
     reset()
     Kho.mode = "rong"
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json()
@@ -708,7 +723,7 @@ try:
     for st in (500, 401, 601):
         reset()
         MES.status = st
-        r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+        r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                      "session_id": "b11b2"}},
                         headers={"Authorization": "Bearer " + API_KEY})
         b = r.json()
@@ -727,7 +742,7 @@ try:
         raise asyncio.TimeoutError()
     mes_gateway.request = _treo
     try:
-        r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+        r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                      "session_id": "b11b2"}},
                         headers={"Authorization": "Bearer " + API_KEY})
     finally:
@@ -766,7 +781,7 @@ try:
     # 14d. line
     reset()
     Kho.line_ids = [7, 45, 50]
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "DJVN", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     t = text_of(r.json())
@@ -788,7 +803,7 @@ try:
           [r_["section"] for r_ in fr] == [hss.SECTION_LICH, hss.SECTION_LICH])
     check("14e lich rong: so ngay None (khong phai 0) (%s)" % fr[0].get("days"), fr[0].get("days") is None)
     reset()
-    r = client.post("/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
+    r = goi_analyze(client, "/analyze", json={"input": Q9, "context": {"factoryCode": "TMS", "mesToken": USER_TOK,
                                                                  "session_id": "b11b2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     sp = suspects(r.json())
