@@ -414,6 +414,11 @@ def case_regression():
                                                  inspect.getsource(oe.OeeService._load).splitlines(), lineterm="", n=0)
               if x[:1] in "+-" and not x.startswith(("+++", "---"))]
         lech = [x for x in dl if not b09d3b.search(x)]
+        # MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10): cho phep cac dong cua khoi doc lich/ke hoach MUSE-C35 (cal_thieu/cal_tong/po_thieu/po_tong/chi_so.so)
+        lech = [x for x in lech if not _re.search(
+            r"cal_thieu|cal_tong|po_thieu|po_tong|chi_so\.so\(|if m is None:|if p is None:|^\s*else:\s*$|"
+            r'"plan": (p|float\(r\.get\("planQty"\) or 0\)),|'
+            r'cal_proc\[\(pc, s\.get\("workDate"\) or "", sh\)\] \+= (m|float\(s\.get\("workTime"\) or 0\))', x)]
         check("(R) _load cua oee_service chi doi phan B09d3b so voi 7652d91 %r" % lech[:3], not lech)
         # B65-1 co y doi ma _view_oee (phep chia qua chi_so, B53c2 ghi chu) -> khong so nguyen van nua ma so SO:
         # 300 bo du lieu (lich + dung + quet / ke hoach / loi) x 5 nhom: moi dong view moi = view 7652d91
@@ -433,7 +438,17 @@ def case_regression():
                 data["defects"].append({"line": rnd2.choice(lns), "date": rnd2.choice(dd), "qty": rnd2.choice([0.0, 3.0])})
             data["scan_rows"] = len(data["scans"])
             for dims in (["line"], ["line", "month"], ["line", "shift"], ["line", "date"], ["date"]):
-                if o._view_oee(data, list(dims)) != n._view_oee(data, list(dims)):
+                # MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10): ban 7652d91 ghi 0.0 cho nhom khong co lenh
+                ro = o._view_oee(data, list(dims))
+                ed = [d for d in dims if d in ("line", "shift", "month", "date")] or ["line"]
+                ed = ed if "line" in ed else ["line"] + ed
+                pd = [d for d in ed if d != "shift"]
+                po_k = {tuple(oe.OeeService._key(r, pd)) for r in data["po"]}
+                for r in ro:
+                    if r.get("plan_qty") == 0.0 and tuple(r.get(d) for d in pd) not in po_k:
+                        r["plan_qty"] = None
+                rn = n._view_oee(data, list(dims))
+                if ro != rn:
                     d_oee.append((i, dims))
         check("(R) _view_oee: 300 bo du lieu x 5 nhom, so moi = so 7652d91 %r" % d_oee[:3], not d_oee)
     finally:

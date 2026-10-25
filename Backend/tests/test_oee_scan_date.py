@@ -144,7 +144,8 @@ if r2 and r3:
     check("OP 03/09 = 18/600", r3["op_pct"] == round(18 / 600 * 100, 2), r3["op_pct"])
     # 2. Ke hoach theo planDate: PO2 planDate 02/09 du quet 03/09
     check("plan theo planDate 02/09 = 100", r2["plan_qty"] == 100, r2["plan_qty"])
-    check("plan 03/09 = 0", r3["plan_qty"] == 0, r3["plan_qty"])
+    # MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10)
+    check("plan 03/09 = None (khong lenh)", r3["plan_qty"] is None, r3["plan_qty"])
     # 3. Loi theo defectDate: 2 loi 02/09; loi 10/09 ngoai ky khong gan
     check("loi 02/09 = 2", r2["defect_count"] == 2, r2["defect_count"])
     check("OQ 02/09 = (14-2)/14", r2["oq_pct"] == round(12 / 14 * 100, 2), r2["oq_pct"])
@@ -391,8 +392,9 @@ check("T4 cung poNo: L1=5, L2=3", t[("L1", "2026-09-02")]["actual_qty"] == 5 and
       rows)
 check("T4 cung poNo: ideal L2 = 3x60s (tact lenh, khong 999)", t[("L2", "2026-09-02")]["ideal_minutes"] == 3.0,
       t[("L2", "2026-09-02")])
-check("T4 ke hoach van theo line cua lenh (L1 50, L2 0)",
-      t[("L1", "2026-09-02")]["plan_qty"] == 50 and t[("L2", "2026-09-02")]["plan_qty"] == 0, rows)
+# MUSE-C35: nhom khong lenh -> None (chu SP 24/10, S2 quyet 25/10)
+check("T4 ke hoach van theo line cua lenh (L1 50, L2 None)",
+      t[("L1", "2026-09-02")]["plan_qty"] == 50 and t[("L2", "2026-09-02")]["plan_qty"] is None, rows)
 
 # T5. actualDate ngoai khoang / rong / co gio / sai dinh dang
 svc, _ = make({
