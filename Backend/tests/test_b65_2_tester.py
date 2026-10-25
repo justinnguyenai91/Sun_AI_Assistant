@@ -2,6 +2,9 @@
 """B65-2 tester: ca co tinh lam hong tang 7 (kiem so) + bo doc so + ontology. Offline: 0 Groq / MES / DB.
 
 Chay:  python tests/test_b65_2_tester.py   (tu Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -168,7 +171,7 @@ def _chay(pay_status, mode):
                 raise RuntimeError("boom")
             K.nguon_hien_tai = b2
         c = TestClient(appmod.app, raise_server_exceptions=False)
-        r = c.post("/analyze", json={"input": "thử", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s-t",
+        r = goi_analyze(c, "/analyze", json={"input": "thử", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s-t",
                                                                    "factoryCode": "TMS"}},
                    headers={"Authorization": "Bearer khoa-tester-b65-2"})
         import re as _re

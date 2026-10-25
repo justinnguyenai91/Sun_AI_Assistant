@@ -9,6 +9,9 @@
 5. Khong lo prompt / token / van ban cau trong log + ban ghi.
 6. Hoi thoai: cau sau chan duoc luu vao lich su.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import json
@@ -237,7 +240,7 @@ def phan_contextvar():
 
     def chay(i):
         llm = (i % 2 == 0)
-        r = client.post("/analyze", json={"input": ("LLMX " if llm else "") + "sản lượng hôm nay theo line",
+        r = goi_analyze(client, "/analyze", json={"input": ("LLMX " if llm else "") + "sản lượng hôm nay theo line",
                                           "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "ss%d" % i,
                                                       "factoryCode": "TMS"}},
                         headers={"Authorization": "Bearer " + API_KEY})
@@ -271,7 +274,7 @@ def _hoi2(client, text, plan, sid="s_t4", plan_exec=None):
     if plan_exec is not None:
         appmod.planner = plan_exec
     try:
-        r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+        r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                         "factoryCode": "TMS"}},
                         headers={"Authorization": "Bearer " + API_KEY})
     finally:
@@ -386,7 +389,7 @@ def _hoi2_tra(client, tra):
     FC.store.clear()
     RECORDS.clear()
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": "sản lượng hôm nay theo line",
+    r = goi_analyze(client, "/analyze", json={"input": "sản lượng hôm nay theo line",
                                       "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "s_ls", "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     b = r.json()

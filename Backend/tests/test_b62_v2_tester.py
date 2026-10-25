@@ -11,6 +11,9 @@ Qua /analyze that (TestClient) + httpx.MockTransport (host .invalid): 0 Groq, 0 
   6 thong diep no_permission khong lo token, vi/en/ko
 Chay tu Backend: python tests/test_b62_v2_tester.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -148,7 +151,8 @@ def hoi(ctx_tok=None, cau=CAU, sid=None, locale="vi", giu_cache=False, intent="s
     body = {"input": cau, "context": ctx}
     if sid:
         body["session_id"] = sid
-    r = client.post("/analyze", json=body, headers={"Authorization": "Bearer " + API_KEY})
+    # B111-t1: token do noi goi dat trong ctx_tok; ctx_tok rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json=body, headers={"Authorization": "Bearer " + API_KEY})
     try:
         b = r.json()
     except Exception:  # noqa: BLE001
@@ -214,7 +218,7 @@ BAD = ["BAD %02d" % i for i in range(12)]
 def _gui(i):
     tok = GOOD[i // 2] if i % 2 == 0 else BAD[i // 2]
     ctx = {"locale": "vi", "factoryCode": "TMS", "mesToken": tok}
-    r = client.post("/analyze", json={"input": CAU, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": CAU, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     return i, r.status_code, r.json()
 
 

@@ -17,6 +17,9 @@ H. Qua /analyze (Groq / planner / Redis gia): chuoi H10 (top -> "may do" -> hoi 
 
 Chay:  python tests/test_b53e234_ngu_canh.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -496,7 +499,7 @@ def ask(client, text, plan, sid, saved=None, factory="TMS", locale="vi"):
     ctx = {"locale": locale, "session_id": sid}
     if factory:
         ctx["factoryCode"] = factory
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:

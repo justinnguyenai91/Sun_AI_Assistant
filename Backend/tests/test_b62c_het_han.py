@@ -9,6 +9,9 @@ MesAuthError mang .status tu 5 cho nem (mes_api_adapter, oee, wh, supply x2).
 Dot bien (ban sao mkdtemp) m1..m6 phai lam test nay DO. Khong Groq / MES / DB that.
 Chay: python tests/test_b62c_het_han.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -173,7 +176,7 @@ def _chay_chinh():
         if tok:
             ctx["mesToken"] = tok
         try:
-            r = client.post("/analyze", json={"input": CAU + hau, "context": ctx},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": CAU + hau, "context": ctx},
                             headers={"Authorization": "Bearer " + KEY})
         finally:
             STATUS[0] = 200
@@ -359,6 +362,9 @@ def _dot_bien(ds):
                             ignore=shutil.ignore_patterns("__pycache__"))
         os.makedirs(os.path.join(tmp, "Backend", "tests"))
         shutil.copy(os.path.abspath(__file__), os.path.join(tmp, "Backend", "tests"))
+        # B111-t1: test nay import helper _goi_analyze -> ban sao dot bien can co helper
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
+                    os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)
             with open(p, encoding="utf-8") as f:
