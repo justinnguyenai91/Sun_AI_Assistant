@@ -99,17 +99,38 @@ def case_bad_values():
 
 
 def case_lower_keys():
-    for label, b in (("tms viet thuong", {"tms": PROD_TMS, "FAC01": TEST_FAC}),
-                     ("' TMS ' co khoang trang", {" TMS ": PROD_TMS, "FAC01": TEST_FAC}),
-                     ("Tms tron", {"Tms": PROD_TMS, "FAC01": TEST_FAC})):
-        env(bases=b)
-        for key in ("TMS", "tms", " Tms "):
-            out, chk = tok(key)
-            check("(8) khoa JSON %s, hoi %r -> False, 0 luot MES (%s)" % (label, key, chk),
-                  out is False and not chk)
-            rows, chk, fet, asked = run(plan(key))
-            check("(8) khoa JSON %s, hoi %r -> bang API, khong so kho, khong kiem token" % (label, key),
-                  not chk and not from_dw(rows) and len(fet) == 3)
+    # Ung vien 2510 (BAI 54 v7, mes_cau_hinh = MOT nguon URL MES): khoa JSON duoc chuan hoa (strip + upper) cho MOI cua,
+    # nhu mes_api_adapter va chup_api (nguon ban sao kho) da lam tu truoc e4f9f174. Truoc v7 rieng supply doc JSON tho:
+    # khoa "tms" -> duong API goi MES production TMS nhung supply tu choi kho cung base do (hai cua hieu khac nhau).
+    # Bat bien B10d giu nguyen: kiem token CHI qua base production (khong bao gio base test), bang token NGUOI HOI (B1),
+    # factoryCode ma goc; ket qua y het khoa 'TMS' chuan.
+    hdr = []
+    _goc = mes_gateway.request
+
+    async def _ghi_hdr(method, url, *, headers=None, **kw):
+        if url.endswith(ss.TOKEN_CHECK_PATH):
+            hdr.append((headers or {}).get("Authorization"))
+        return await _goc(method, url, headers=headers, **kw)
+
+    mes_gateway.request = _ghi_hdr
+    try:
+        for label, b in (("tms viet thuong", {"tms": PROD_TMS, "FAC01": TEST_FAC}),
+                         ("' TMS ' co khoang trang", {" TMS ": PROD_TMS, "FAC01": TEST_FAC}),
+                         ("Tms tron", {"Tms": PROD_TMS, "FAC01": TEST_FAC})):
+            env(bases=b)
+            for key in ("TMS", "tms", " Tms "):
+                hdr.clear()
+                out, chk = tok(key)
+                check("(8) khoa JSON %s, hoi %r -> True, 1 lan kiem qua base PROD, khong base test (%s)" % (label, key, chk),
+                      out is True and len(chk) == 1 and chk[0][0].startswith(PROD_TMS)
+                      and not any(c[0].startswith(TEST_FAC) for c in chk))
+                check("(8) khoa JSON %s, hoi %r -> kiem bang token NGUOI HOI, factoryCode FAC01 (%s)" % (label, key, hdr),
+                      hdr == ["Bearer " + TOKEN] and chk and chk[0][1].get("factoryCode") == "FAC01")
+                rows, chk, fet, asked = run(plan(key))
+                check("(8) khoa JSON %s, hoi %r -> doc kho nhu khoa 'TMS' chuan (1 kiem PROD, 0 luot API)" % (label, key),
+                      from_dw(rows) and len(chk) == 1 and chk[0][0].startswith(PROD_TMS) and fet == [])
+    finally:
+        mes_gateway.request = _goc
     # Khoa viet hoa dung -> van kiem binh thuong qua base prod
     env()
     out, chk = tok("tms")
