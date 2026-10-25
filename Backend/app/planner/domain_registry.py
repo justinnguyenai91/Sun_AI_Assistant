@@ -23,6 +23,50 @@ class _Matcher:
 
 
 def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
+    # BAI59v3: ONE shared boundary definition, symmetric on both sides, per
+    # synonym (the guard depends on the synonym's own first/last character).
+    # Hangul is a word character, so plain \b never fires between two Hangul
+    # syllables, between a Latin code and a Hangul syllable, or vice versa.
+    # Script change IS a boundary; "_" (and a Latin/digit continuation) is not.
+    # - starts with Hangul: anything may precede except "_" (compound noun,
+    #   e.g. a stem after another stem, or a Latin/digit code before it).
+    # - starts with ASCII letter/digit: classic \b behaviour, plus a Hangul
+    #   syllable before (script change, e.g. a Korean word before a Latin stem).
+    # - starts with anything else (accented letter, "%", ...): keep (?:^|\b),
+    #   i.e. exactly the old behaviour for vi/en.
+    # - ends with Hangul: also allow a following Latin letter/digit (script
+    #   change the other way); ends otherwise: keep the old right guard.
+    # The range is written as raw \u escapes so this file holds no Hangul
+    # character (ratchet scans .py AST constants for Hangul; raw escapes
+    # are ASCII). Synonyms are tried longest-first inside one matcher so a
+    # longer compound form wins over its own stem at the same position.
+    # A spec may also list excluded_before stems: a synonym is then blocked
+    # when one of those stems (optionally followed by one space) stands
+    # immediately before it, e.g. a personnel subject before bare supply.
+    # The stems come from YAML at runtime, so this file still holds no
+    # Hangul literal.
+    _HAN = r"\uAC00-\uD7A3"
+
+    def _is_hangul(ch: str) -> bool:
+        # So sanh ma diem (ord), khong dung ky tu Hangul that: ratchet quet
+        # AST constants cua .py va se bat ky tu Hangul nao xuat hien o day.
+        return 0xAC00 <= ord(ch) <= 0xD7A3
+
+    def _guard_left(s: str) -> str:
+        if _is_hangul(s[0]):
+            # Chu so dung truoc (9월, 2026년) la gia tri ngay/thang, khong
+            # phai bien: chan so va '_' , van cho Latin (TMS입고) va Hangul
+            # (자재입고, 9월재고: truoc 재고 la 월) dung truoc.
+            return r"(?<![0-9_])"
+        if s[0].isascii() and s[0].isalnum():
+            return r"(?:(?<![\w])|(?<=[%s]))" % _HAN
+        return r"(?:^|\b)"
+
+    def _guard_right(s: str) -> str:
+        if _is_hangul(s[-1]):
+            return r"(?:\b|$|(?=[%s])|(?=[A-Za-z0-9]))" % _HAN
+        return r"(?:\b|$|(?=[%s]))" % _HAN
+
     matchers: List[_Matcher] = []
     for _, spec in (mapping or {}).items():
         canonical = str(spec.get("canonical") or "").strip()
@@ -34,15 +78,22 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
             s = str(s or "").strip().lower()
             if not s:
                 continue
-            parts.append(re.escape(s))
+            parts.append(s)
         if not parts:
             continue
-        # word-boundary where it helps; keep flexible for non-latin tokens.
-        # BAI59: allow a synonym to end right before a Hangul syllable (attached
-        # particle / compound suffix, e.g. a stem followed by a particle). The range
-        # is written as raw \u escapes so this file holds no Hangul character
-        # (ratchet scans .py AST constants for Hangul; raw escapes are ASCII).
-        pat = re.compile(r"(?:^|\b)(%s)(?:\b|$|(?=[\uAC00-\uD7A3]))" % "|".join(parts), re.IGNORECASE)
+        parts.sort(key=len, reverse=True)
+        _excl_branches: List[str] = []
+        for _e in (spec.get("excluded_before") or []):
+            _e = str(_e or "").strip().lower()
+            if not _e:
+                continue
+            _excl_branches.append(re.escape(_e))
+            _excl_branches.append(re.escape(_e + " "))
+        # Moi nhanh mot lookbehind rieng: Python bat lookbehind co dinh,
+        # khong chap nhan luan phien dai khac nhau trong cung mot cap.
+        _excl = "".join(r"(?<!%s)" % _b for _b in _excl_branches)
+        alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in parts)
+        pat = re.compile(alts, re.IGNORECASE)
         matchers.append(_Matcher(canonical=canonical, pattern=pat))
     return matchers
 
@@ -84,7 +135,8 @@ class DomainRegistry:
         self._entity_matchers = _compile_synonyms(self._doc.get("entities") or {})
         # Tu uu tien (priority_synonyms) duoc xet TRUOC thu tu entity trong YAML.
         self._priority_entity_matchers = _compile_synonyms({
-            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms")}
+            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms"),
+                "excluded_before": (v or {}).get("excluded_before")}
             for k, v in (self._doc.get("entities") or {}).items()
             if isinstance(v, dict) and v.get("priority_synonyms")
         })

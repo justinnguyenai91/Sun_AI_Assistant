@@ -161,6 +161,11 @@ entities:
     canonical: material_coverage
     # Kiem tra truoc "san luong"/"nhap kho": cau "du hang de san xuat khong"
     # co ca hai nhom tu, nhung y chinh la can doi vat tu.
+    # BAI59v3: '수급' tran van giu cho cau dung doc (nhom supply cua chap
+    # nhan), nhung bi chan khi ngay truoc no la chu de nhan su.
+    excluded_before:
+      - 인력
+      - 인력의
     priority_synonyms:
       - đủ hàng
       - du hang
@@ -193,14 +198,20 @@ entities:
       - đủ dùng
       - du dung
       # BAI59: tu ko cho can doi vat tu.
+      # BAI59v3: '수급' tran giu lai (cau dung doc), '인력 수급' bi chan
+      # boi excluded_before; dang co '자재' giu nguyen ke ca dinh lien.
       - 수급
       - 자재 수급
       - 자재 수급 현황
+      - 자재수급
+      - 자재수급현황
     synonyms:
       - coverage
       - 수급
       - 자재 수급
       - 자재 수급 현황
+      - 자재수급
+      - 자재수급현황
   inventory:
     canonical: inventory
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
@@ -433,7 +444,8 @@ dimensions:
       - month
       - by month
       - per month
-      - 월
+      # BAI59v3: bo '월' tran — '월' cung la am tiet trong '월요일' (thu Hai):
+      # khong phai chieu nhom. Nhom theo thang chi con dang '월별'.
       - 월별
   year:
     canonical: year
@@ -471,7 +483,9 @@ dimensions:
       - theo tuan
       - tuần
       - tuan
-      - 주
+      # BAI59v3: bo '주' tran — '주' cung la am tiet trong '주세요' (xin vui
+      # long), '주말' (cuoi tuan), '다음 주' (tuan sau): khong phai chieu
+      # nhom. Nhom theo tuan chi con dang '주별'.
       - 주별
   date:
     canonical: date
