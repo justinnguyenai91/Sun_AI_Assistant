@@ -23,6 +23,9 @@ Nhom kiem (doc lap voi test_b98_synthesis.py — LLM gia o tang groq_keys.chat_a
 0 Groq / 0 MES / 0 DB. Chay tu Backend: python tests/test_b98_tester.py. B98T_CON=1 -> chi chay ban goc (dung cho dot
 bien), khong de quy.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import json
 import logging
 import os
@@ -201,7 +204,7 @@ def hoi(client, text, locale, plan, saved=None, bang=None):
     Ctx.saved = dict(saved or {})
     Planner.requests = []
     LLM.prompts = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
@@ -749,7 +752,8 @@ def phan_t9():
         try:
             shutil.copytree(BACKEND, ban, ignore=bo_qua)
             os.makedirs(os.path.join(ban, "tests"))
-            for f in ("test_dinh_tuyen_chung.py", "test_b98_tester.py"):
+            # B111-t1: ca hai file import helper _goi_analyze -> chep kem helper
+            for f in ("test_dinh_tuyen_chung.py", "test_b98_tester.py", "_goi_analyze.py"):
                 shutil.copy2(os.path.join(HERE, f), os.path.join(ban, "tests", f))
             try:
                 for rel, doi in sua:

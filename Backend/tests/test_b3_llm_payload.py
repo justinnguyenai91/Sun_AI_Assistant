@@ -15,6 +15,9 @@ Dot bien (tren BAN SAO mkdtemp cua san pham, chay lai test bang tien trinh con v
   M3 khoa Groq vao body gui Groq                           M4 than loi MES tho vao prompt tong hop
 Chay: cd Backend && ../.venv/bin/python tests/test_b3_llm_payload.py     In DAT=.. SAI=.., thoat !=0 neu SAI.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import base64
 import io
 import json
@@ -222,7 +225,7 @@ def run_scenario():
                 pass
             ctx = {"factoryCode": "TMS", "locale": "vi", "session_id": "b3-%d" % i, "userId": "nguoi@dongjin.vn",
                    "mesToken": USER_TOK}
-            r = client.post("/analyze", json={"input": q, "context": ctx},
+            r = goi_analyze(client, "/analyze", json={"input": q, "context": ctx},
                             headers={"Authorization": "Bearer " + API_KEY})
             check("[%s] /analyze tra ve phan hoi (%s)" % (ten, r.status_code), r.status_code in (200, 400, 422, 500, 502))
             check("[%s] co >=1 yeu cau toi LLM de kiem payload (%d)" % (ten, len(LLM_CALLS)), len(LLM_CALLS) >= 1)

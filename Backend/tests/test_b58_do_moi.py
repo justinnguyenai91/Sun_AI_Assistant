@@ -15,6 +15,9 @@ Nhom dau vao:
   E. dot bien: bo guard, bo ca am tu khoa so lieu, viet cung GO_LIVE, bo loc so -> bo test phai bat.
 Chay:  python tests/test_b58_do_moi.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -359,7 +362,7 @@ def ask(text, locale="vi", factory=None):
     ctx = {"locale": locale, "session_id": "b58"}
     if factory:
         ctx["factoryCode"] = factory
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:
@@ -393,7 +396,7 @@ try:
     check("D chi TMS", "**TMS**" in body.get("chat_text", "") and "**DJVN**" not in body.get("chat_text", ""))
     os.environ["DW_READ_ENABLED"] = "false"
     ROUTE.clear()
-    r = client.post("/analyze", json={"input": "dữ liệu đến ngày nào", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "b58"}},
+    r = goi_analyze(client, "/analyze", json={"input": "dữ liệu đến ngày nào", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "b58"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     check("D kho tat qua app: noi thang, 0 route_llm", r.status_code == 200 and "đang tắt" in r.json().get("chat_text", "")
           and ROUTE == [])

@@ -11,6 +11,9 @@
     khong ro / thieu ky / co tat -> khong chon lai; hai nha may; ContextVar khong ro qua request sau; dot bien reset.
 Chay:  python tests/test_tra_kho_ky_mo_api.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import inspect
@@ -507,7 +510,7 @@ def ask(cau, factory="TMS", flag="1", lan2="san_luong", api_kq=None, sinh_kq=Non
     Groq.reset(lan2)
     Gia.sinh_calls, Gia.sinh_kq, Gia.api_calls, Gia.api_kq, Gia.snap = [], sinh_kq, [], api_kq, snap
     ctx = {"locale": "vi", "session_id": "b10s2b2b", "factoryCode": factory, "mesToken": USER_TOK}
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:

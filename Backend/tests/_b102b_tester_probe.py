@@ -7,6 +7,9 @@ qua monkeypatch mes_gateway.request (theo luot: 599/404/500/ConnectTimeout/401 h
 Doi so 1 = thu muc Backend can chay (cay hien tai, ban goc giai nen, ban dot bien trong mkdtemp); doi so 2 (tuy chon)
 = ten chuoi, cach nhau dau phay.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import io
 import json
@@ -273,7 +276,7 @@ def main(chon):
             GOI.clear()
             MODE[0] = mes
             try:
-                r = client.post("/analyze", json={"input": cau, "context": dict({"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": _op.get("fc", "TMS"),
+                r = goi_analyze(client, "/analyze", json={"input": cau, "context": dict({"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": _op.get("fc", "TMS"),
                                                                      "session_id": sid}, **({"userId": _op["uid"]} if "uid" in _op else {}), **({"factoryCodes": _op["fcs"]} if "fcs" in _op else {}))},
                                 headers={"Authorization": "Bearer " + key})
             finally:
@@ -305,7 +308,7 @@ def main(chon):
                 H = {"Authorization": "Bearer " + key}
 
                 async def goi(sid, cau, fc="TMS"):
-                    r = await ac.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "factoryCode": fc,
+                    r = await goi_analyze(ac, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "factoryCode": fc,
                                                                                   "session_id": sid}}, headers=H)
                     return r.json()
                 for sid in ("par-A", "par-B", "par-C", "par-D"):

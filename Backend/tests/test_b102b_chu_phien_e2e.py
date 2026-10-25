@@ -16,6 +16,9 @@ Dot bien (chay lai bat bien 1+2 tren ban sao mkdtemp): bo `_luu_ngu_canh_luot` k
 
 Chay: cd Backend && ../.venv/bin/python tests/test_b102b_chu_phien_e2e.py   (BAI_CAY=<thu muc Backend khac> de chay cay khac)
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -140,7 +143,7 @@ def con():
         body = {"input": cau, "context": {"locale": loc, "factoryCode": fc, "mesToken": "tok-" + uid, "userId": uid}}
         if sid:
             body["context"]["session_id"] = sid
-        r = client.post("/analyze", json=body, headers=HDR)
+        r = goi_analyze(client, "/analyze", json=body, headers=HDR)
         try:
             return r.status_code, r.json()
         except Exception:  # noqa: BLE001

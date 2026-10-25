@@ -11,6 +11,9 @@ MO02"); cau tieng Han khong co tu khoa line/chuyen -> khong doan nham.
 
 Chay:  python tests/test_b53b1_ngu_canh_tester2.py   (tu thu muc Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import logging
@@ -235,7 +238,7 @@ def ask(text, plan, saved=None, factory="TMS", sid="b53b1t2", extra=None):
     if factory:
         ctx["factoryCode"] = factory
     ctx.update(extra or {})
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:

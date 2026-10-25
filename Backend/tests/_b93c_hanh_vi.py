@@ -5,6 +5,9 @@ httpx.AsyncClient) nen mes_gateway (cache, single-flight), adapter va dich vu de
 Doi so 1 = thu muc Backend can chay (cay hien tai, ban 15fb58b giai nen, hay ban sao dot bien trong mkdtemp).
 In 1 dong JSON: ket qua tung ca + toan bo log (muc DEBUG) de test tim token.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import io
 import json
@@ -134,7 +137,7 @@ def main():
     key = os.environ["API_KEYS"]
 
     def _hoi(ten, loai, loc):
-        r = client.post("/analyze", json={"input": CAU[loai][loc], "context": {"locale": loc, "factoryCode": "TMS",
+        r = goi_analyze(client, "/analyze", json={"input": CAU[loai][loc], "context": {"locale": loc, "factoryCode": "TMS",
                                                                              "mesToken": TOK},
                                           "session_id": "b93c-" + ten},
                         headers={"Authorization": "Bearer " + key})

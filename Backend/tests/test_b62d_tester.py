@@ -8,6 +8,9 @@ B. /analyze với truy_vet và dem_serial ném lỗi, x {token người dùng, t
 C. /analyze đường thật sản lượng/OEE qua MES giả (httpx MockTransport) trả 401/601/403: không 500.
 D. Chỗ phụ: lịch ca với lỗi mạng / 401 không ném, trả None; ghép OEE giữ bảng cũ, không thêm số.
 0 Groq / 0 MES / 0 DB thật. Chạy: python tests/test_b62d_tester.py (từ Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -309,7 +312,7 @@ def _chay_chinh():
             ctx = {"locale": loc, "factoryCode": "TMS", "session_id": "b62dt-%d" % SEQ[0]}
             if tok:
                 ctx["mesToken"] = tok
-            r = client.post("/analyze", json={"input": cau, "context": ctx},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": cau, "context": ctx},
                             headers={"Authorization": "Bearer " + KEY})
             RESP.append(r.text)
             try:
@@ -387,7 +390,7 @@ def _chay_chinh():
                     if tok:
                         ctx["mesToken"] = tok
                     try:
-                        r = client.post("/analyze", json={"input": cau + " " + "d" * SEQ[0], "context": ctx},
+                        r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": cau + " " + "d" * SEQ[0], "context": ctx},
                                         headers={"Authorization": "Bearer " + KEY})
                     finally:
                         STATUS[0] = 200
@@ -416,7 +419,7 @@ def _chay_chinh():
             SEQ[0] += 1
             dat_svc(_Svc(nem_dw=MesAuthError("/stock-closing-report/search", "601", status=601)))
             try:
-                r = client.post("/analyze", json={"input": "lỗi theo line TMS từ 01/07/2026 đến 31/07/2026 " + "d" * SEQ[0],
+                r = goi_analyze(client, "/analyze", json={"input": "lỗi theo line TMS từ 01/07/2026 đến 31/07/2026 " + "d" * SEQ[0],
                                                   "context": {"locale": "vi", "factoryCode": "TMS", "mesToken": TOK_OK}},
                                 headers={"Authorization": "Bearer " + KEY})
             finally:

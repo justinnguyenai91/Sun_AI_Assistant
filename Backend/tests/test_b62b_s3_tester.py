@@ -4,6 +4,9 @@
 Khong Groq / MES that / DB that / Redis. Dot bien chay tren ban sao mkdtemp (khong sua worktree).
 Chay: python tests/test_b62b_s3_tester.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -187,7 +190,7 @@ def _chay():
         if them:
             c.update(them)
         q = cau or CAU[loc]
-        r = client.post("/analyze", json={"input": q, "context": c}, headers={"Authorization": "Bearer " + KEY})
+        r = goi_analyze(client, "/analyze", khong_token=not dat_token, json={"input": q, "context": c}, headers={"Authorization": "Bearer " + KEY})
         RESP.append(r.text)
         try:
             return r.json(), q, r.status_code
@@ -361,7 +364,7 @@ def _chay():
         # cung sid/cau, token hop le ngay sau
         mes_gateway._mem_cache.clear()
         CAP.clear()
-        r2 = client.post("/analyze", json={"input": q, "context": {"locale": "vi", "factoryCode": "TMS",
+        r2 = goi_analyze(client, "/analyze", json={"input": q, "context": {"locale": "vi", "factoryCode": "TMS",
                                                                     "session_id": sid, "mesToken": "tok-hop-le-s3"}},
                          headers={"Authorization": "Bearer " + KEY})
         RESP.append(r2.text)
@@ -371,7 +374,7 @@ def _chay():
         # nguoc lai: token hong ngay sau luot hop le (cung sid/cau)
         sid2 = "sid-s3-dup2"
         b3, q3, _ = hoi("vi", "tok-hop-le-s3", sid=sid2, cau=CAU["vi"] + " dup2")
-        r4 = client.post("/analyze", json={"input": q3, "context": {"locale": "vi", "factoryCode": "TMS",
+        r4 = goi_analyze(client, "/analyze", json={"input": q3, "context": {"locale": "vi", "factoryCode": "TMS",
                                                                      "session_id": sid2, "mesToken": MARK + "é"}},
                          headers={"Authorization": "Bearer " + KEY})
         RESP.append(r4.text)
@@ -380,7 +383,7 @@ def _chay():
               b4.get("error") == "no_permission" and b4.get("chat_text") == TXT["vi"])
         # hai luot token hong giong het: luot hai nhan payload sach
         b5, q5, _ = hoi("en", MARK + "é", sid="sid-s3-dup3", cau=CAU["en"] + " dup3")
-        r6 = client.post("/analyze", json={"input": q5, "context": {"locale": "en", "factoryCode": "TMS",
+        r6 = goi_analyze(client, "/analyze", json={"input": q5, "context": {"locale": "en", "factoryCode": "TMS",
                                                                      "session_id": "sid-s3-dup3", "mesToken": MARK + "é"}},
                          headers={"Authorization": "Bearer " + KEY})
         RESP.append(r6.text)
@@ -429,6 +432,9 @@ def _dot_bien(ds):
                             ignore=shutil.ignore_patterns("__pycache__"))
         os.makedirs(os.path.join(tmp, "Backend", "tests"))
         shutil.copy(os.path.abspath(__file__), os.path.join(tmp, "Backend", "tests"))
+        # B111-t1: test nay import helper _goi_analyze -> ban sao dot bien can co helper
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
+                    os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)
             with open(p, encoding="utf-8") as f:

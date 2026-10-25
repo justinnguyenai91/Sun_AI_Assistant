@@ -12,6 +12,9 @@ Moi ham moi / doi co >= 3 ca co tinh pha, cac ca KHAC ca coder:
   F. AST: khong regex tren ly_do trong app/
   G. dot bien trong bo nho (monkeypatch) — moi cai phai lam it nhat mot ca A-E do
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import copy
 import datetime
@@ -319,7 +322,7 @@ def hoi(client, text, plan, sid, lg, saved=None, bang=None):
         FC.store["session:%s:last_result_cat" % sid] = False
     Ctx.saved = dict(saved or {})
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS",
                                                                     "user_id": "nguoi-thu-b56v5t2"}},
                     headers={"Authorization": "Bearer " + NS["API_KEY"]})
     try:

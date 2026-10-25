@@ -19,6 +19,9 @@ Cac lop dau vao: TMS / DJVN (production), FAC01 (MES test -> 0 doc kho), token r
   (e) dot bien: bo mark_origin OEE; bo mark_note lenh SX; xoa _token_cache truoc ca am (0 -> 1 luot)
 Chay:  python tests/test_b09e_kho_nguon.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import hashlib
@@ -301,7 +304,7 @@ def ask(factory, question, locale="vi", cache="am", tok=USER_TOK, snap="06/10", 
     ctx = {"factoryCode": factory, "locale": locale, "session_id": sid}
     if tok is not None:
         ctx["mesToken"] = tok
-    r = client.post("/analyze", json={"input": question, "context": ctx},
+    r = goi_analyze(client, "/analyze", khong_token=tok is None, json={"input": question, "context": ctx},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()

@@ -22,6 +22,9 @@ rong / httpx.ConnectError = MES khong toi), MES gateway (dem, khong goi that), c
      SAI MOI so voi ban goc.
 Chay tu Backend: python tests/test_b106_tester3.py. B106T3_CON=1 -> bo qua M (dung cho dot bien).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -318,7 +321,7 @@ def hoi(cau, loc, plan=None, nha_may="TMS", llm="Xin chào, mình là Sun.", pla
     if nha_may:
         ctx["factoryCode"] = nha_may
     ctx.update(them or {})
-    r = CL.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(CL, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         j = r.json()
     except Exception:  # noqa: BLE001

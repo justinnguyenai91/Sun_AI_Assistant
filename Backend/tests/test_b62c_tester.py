@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
 """B62c tester S1T - ca pha: chu ky MesAuthError, status la/chuoi, token rong/dich vu, locale, files/mes, ro ri token.
 Khong Groq / MES / DB that. Chay: python tests/test_b62c_tester.py (tu Backend)."""
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import re
 import shutil
@@ -174,7 +177,7 @@ def _chay_chinh():
         if tok:
             ctx["mesToken"] = tok
         try:
-            r = client.post("/analyze", json={"input": CAU + hau, "context": ctx},
+            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": CAU + hau, "context": ctx},
                             headers={"Authorization": "Bearer " + KEY})
         finally:
             STATUS[0] = 200
@@ -239,7 +242,7 @@ def _chay_chinh():
             STATUS[0] = 401
             SEQ[0] += 1
             try:
-                r = client.post("/analyze", json={"input": CAU + " L" + "q" * SEQ[0],
+                r = goi_analyze(client, "/analyze", json={"input": CAU + " L" + "q" * SEQ[0],
                                 "context": {"locale": loc, "factoryCode": "TMS", "mesToken": TOK_OK}},
                                 headers={"Authorization": "Bearer " + KEY})
             finally:

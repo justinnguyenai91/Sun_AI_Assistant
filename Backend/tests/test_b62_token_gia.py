@@ -22,6 +22,9 @@ Luat ky vong:
 
 Khong goi Groq / MES / DB that. Chay: python tests/test_b62_token_gia.py (tu thu muc Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import copy
@@ -577,7 +580,8 @@ def _hoi(ctx_tok=None):
     PLANNER_GOI.clear()
     ctx = {"locale": "vi", "factoryCode": "TMS"}
     ctx.update(ctx_tok or {})
-    r = client.post("/analyze", json={"input": CAU, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    # B111-t1: token do noi goi dat trong ctx_tok; ctx_tok rong = co y khong token
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": CAU, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:  # noqa: BLE001

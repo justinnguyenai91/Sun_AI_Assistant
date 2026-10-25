@@ -11,6 +11,7 @@ Cách làm:
 1. Đọc lại từng file sẽ sửa trước khi sửa. Sửa bằng Edit/Write, **không** dùng heredoc shell để ghi file có regex (sẽ hỏng ký tự `\`).
 2. Viết mã đọc giống mã xung quanh: chú thích tiếng Việt không dấu trong `.py`, giải thích *vì sao* chứ không tả *cái gì*.
 3. Viết test trong `Backend/tests/test_<ten>.py` theo mẫu các file sẵn có (chạy `python tests/test_x.py` từ `Backend`, in `DAT — 0 loi`, mã thoát 1 khi hỏng). Thêm vào danh sách `UNIT` trong `Backend/tests/run_all.py`.
+   **Test gọi `/analyze` phải qua helper `goi_analyze` (`Backend/tests/_goi_analyze.py`)** — helper mặc định gộp mesToken test (luật B1: không token = "cần đăng nhập MES", 0 lượt MES). Ca kiểm "không token" dùng `khong_token=True` (tường minh). Test canh `tests/test_canh_goi_analyze.py` giữ luật này (gọi thẳng `client.post("/analyze", ...)` → đỏ; ngoại lệ phải vào `CHO_PHEP` kèm lý do).
 4. Chạy: `cd Backend && python tests/run_all.py` (tầng 1, không tốn quota). Sửa cho tới khi `TAT CA DAT`.
 5. Quét file đã sửa: cú pháp (`python -c "import ast; ..."`) và không có byte điều khiển lạ (`raw.count(bytes([8])) == 0`).
 6. Trả về báo cáo ≤ 25 dòng:

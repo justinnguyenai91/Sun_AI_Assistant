@@ -13,6 +13,9 @@
     - thieu nha may -> hoi nha may truoc (guard chay truoc nhanh moi).
 Chay:  python tests/test_b10s2b2g_luot_quet.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -297,7 +300,7 @@ def ask(cau, flag=None, sel=None, factory="TMS", saved=None, locale="vi"):
     ctx = {"locale": locale, "session_id": "b10s2b2g-%d" % _sid[0], "mesToken": USER_TOK}
     if factory:
         ctx["factoryCode"] = factory
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:

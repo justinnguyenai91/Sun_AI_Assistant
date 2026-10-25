@@ -17,6 +17,9 @@ Nhom:
      va "next <thu trong tuan>" / "thu Hai...tro/chu nhat toi" (EN/VI). PHAI SUA.
 Chay: python tests/test_b58_tester2.py (tu Backend). Khong Groq/MES/Redis thuc.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -129,7 +132,7 @@ client = TestClient(appmod.app, raise_server_exceptions=False)
 def ask(text, locale="vi"):
     ROUTE.clear()
     SAVED_MSG.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "b58t2"}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": locale, "session_id": "b58t2"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

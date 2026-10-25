@@ -12,6 +12,9 @@ E. Dot bien: bo cong (_chan_vi_ca -> None) / bo nhan biet (loai_ca -> None) -> c
 
 Chay:  python tests/test_b70a_ca.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import io
 import json
@@ -289,7 +292,7 @@ def ask(text, plan, saved=SV, factory="TMS", locale="vi"):
     ctx = {"locale": locale, "session_id": SID}
     if factory:
         ctx["factoryCode"] = factory
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()
     except Exception:

@@ -17,6 +17,9 @@ Ca kiem:
 
 Chay (tu Backend): ../.venv/bin/python tests/test_b93c_tester.py
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import os
@@ -286,7 +289,7 @@ def probe(backend, chon, che_do):
             LUOT[0] = luot
             ctx = {"locale": loc, "factoryCode": "TMS", "mesToken": TOK}
             try:
-                r = client.post("/analyze", json={"input": CAU[cua][loc], "context": ctx,
+                r = goi_analyze(client, "/analyze", json={"input": CAU[cua][loc], "context": ctx,
                                                   "session_id": "b93ct-%s-%d" % (ten, i)},
                                 headers={"Authorization": "Bearer " + key})
                 http, raw = r.status_code, r.text

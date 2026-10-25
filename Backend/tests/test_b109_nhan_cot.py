@@ -18,6 +18,9 @@ Sua: /analyze gan planner_result.column_labels = columns.nhan_cot(data, ngon ngu
 
 Chay: ../.venv/bin/python tests/test_b109_nhan_cot.py (tu Backend/)
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import copy
 import json
 import logging
@@ -146,7 +149,7 @@ def hoi(client, text, sid, lg):
         FC.store.pop(k, None)
     Ctx.saved = {}
     Planner.requests = []
-    r = client.post("/analyze", json={"input": text, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS",
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"locale": lg, "session_id": sid, "factoryCode": "TMS",
                                                                     "user_id": "nguoi-thu-b109",
                                                                     # B111: khong token = can dang nhap MES
                                                                     "mesToken": "token-test-b109-gia"}},

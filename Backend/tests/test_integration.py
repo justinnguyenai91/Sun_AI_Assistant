@@ -1,3 +1,6 @@
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import pytest
 from fastapi.testclient import TestClient
 from app.app import app
@@ -6,7 +9,7 @@ client = TestClient(app)
 
 def test_analyze_integration():
     headers = {"Authorization": "Bearer dev-key-123"}
-    resp = client.post("/analyze", json={"input": "Hay thống kê sản lượng 1 năm qua theo line", "context": {"mesToken": "token-test-b111-gia"}}, headers=headers)
+    resp = goi_analyze(client, "/analyze", json={"input": "Hay thống kê sản lượng 1 năm qua theo line", "context": {"mesToken": "token-test-b111-gia"}}, headers=headers)
     assert resp.status_code == 200, resp.text
     j = resp.json()
 

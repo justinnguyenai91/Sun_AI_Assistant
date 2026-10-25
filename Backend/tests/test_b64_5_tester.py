@@ -6,6 +6,9 @@ Lich: 2020 (01/01 thu 4) co 53 tuan; 2025 (thu 4) 52 tuan; 2026 (thu 5) 53 tuan;
   2020-W53 = 28/12/2020-03/01/2021 ; 2026-W01 = 29/12/2025-04/01/2026 ;
   2027-W01 = 04/01/2027 -> 2027-W52 = 27/12/2027-02/01/2028 ; 2027-W53 khong ton tai.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import os
 import sys
@@ -329,7 +332,7 @@ def _e2e():
 
         def ask(text, sid):
             mes.clear()
-            r = cl.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid, "factoryCode": "FAC01"}},
+            r = goi_analyze(cl, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid, "factoryCode": "FAC01"}},
                         headers={"Authorization": "Bearer khoa-thu-b64-5-t3"})
             try:
                 return r.status_code, r.json()

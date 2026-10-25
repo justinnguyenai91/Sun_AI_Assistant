@@ -14,6 +14,9 @@
 
 Chay: python tests/test_b54s_tester2.py   (tu thu muc Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import logging
@@ -258,7 +261,7 @@ def ask(sid, text="tồn kho tháng 8/2026", ctx_extra=None, headers_extra=None,
     headers.update(headers_extra or {})
     cap, done = _capture()
     try:
-        r = client.post("/analyze", json={"input": text, "context": ctx}, headers=headers)
+        r = goi_analyze(client, "/analyze", json={"input": text, "context": ctx}, headers=headers)
     finally:
         done()
     try:
@@ -386,9 +389,9 @@ def case_4xx_echo():
                                            headers=dict(h, **{"content-type": "application/json"}))),
         ("export khong key", client.get("/export/last-result.csv", params={"session_id": "s", "user_id": "u"},
                                         headers={"Authorization": "Bearer " + ADMIN_KEY})),
-        ("analyze key sai", client.post("/analyze", json={"input": "x", "context": {"mesToken": USER_TOK}},
+        ("analyze key sai", goi_analyze(client, "/analyze", json={"input": "x", "context": {"mesToken": USER_TOK}},
                                         headers={"Authorization": "Bearer " + DW_PW})),
-        ("analyze body khong phai JSON", client.post("/analyze", content=b"{\"input\": \"" + DW_PW.encode(),
+        ("analyze body khong phai JSON", goi_analyze(client, "/analyze", content=b"{\"input\": \"" + DW_PW.encode(),
                                                      headers=dict(h, **{"content-type": "application/json"}))),
     ]
     for name, r in probes:

@@ -21,6 +21,9 @@ dung cho record_exchange + get_conversation). 0 Groq / 0 MES that / 0 DB that.
      dang DAT o ban goc.
 Chay: python tests/test_b106_tester2.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import asyncio
 import copy
@@ -338,7 +341,7 @@ def hoi(cau, loc, them=None, ke_hoach=None, llm=None, hong_bb=False, hong_che=Fa
     if dup:
         CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = (lambda: RedisGia()), 0.2, 0.02
     try:
-        r = CL.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
+        r = goi_analyze(CL, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}}, headers={"Authorization": "Bearer " + API_KEY})
     finally:
         RB.build_blocks, MT.scrub_secrets = bb, che
         CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = REAL["redis"], REAL["cho"], REAL["chu_ky"]

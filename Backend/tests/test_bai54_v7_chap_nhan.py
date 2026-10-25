@@ -20,6 +20,9 @@ Che do:  BAI54V7_CHE_DO=truoc (mac dinh): ky vong DOT phai DO bat bien => test X
          => test XANH khi v7 chan duoc. Day la che do nghiem thu v7.
 Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v7_chap_nhan.py   (them BAI54V7_CHE_DO=sau de nghiem thu v7)
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import json
 import os
 import shutil
@@ -207,7 +210,7 @@ def con():
         if oee_service._service is not None:
             oee_service._service._cache.clear()
         try:
-            r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": fc,
+            r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": fc,
                                                                          "mesToken": A}}, headers=HDR)
             try:
                 b = r.json()

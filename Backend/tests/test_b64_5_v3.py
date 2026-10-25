@@ -9,6 +9,9 @@ D. Duong /analyze that (rewriter gia): goc "loi tuan 53 nam 2027", viet lai "loi
 
 Chay:  python tests/test_b64_5_v3.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import io
 import json
 import logging
@@ -338,7 +341,7 @@ def ask(client, text, rewritten):
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
         FC.store.pop(k, None)
     Ctx.saved = dict(SC_APP)
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": SID, "factoryCode": "TMS"}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": SID, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

@@ -19,6 +19,9 @@ H. ra_soat nhom gop_y (che du lieu, md, payload LLM, uu tien sau nhom cu) + admi
 
 Chay:  python tests/test_dinh_tuyen_chung.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import copy
 import io
@@ -397,7 +400,7 @@ def ask(client, text, plan, sid, saved=None, bang=None):
     Planner.requests = []
     Dem.route = Dem.about = Dem.mes = 0
     BatLog.dong = []
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                     "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
@@ -557,10 +560,10 @@ def phan_f():
     # cung cau, cung ngay, cung ngu canh -> cache cua bo chon: lan 2 khong goi LLM chon
     Groq.goi = 0
     Groq.plan = {"kind": "chat"}
-    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
+    goi_analyze(client, "/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
                                                                     "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer " + API_KEY})
-    client.post("/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
+    goi_analyze(client, "/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
                                                                     "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer " + API_KEY})
     check("F1b cau xa giao lap lai -> cache, chi 1 luot select (%d)" % Groq.goi, Groq.goi == 1)

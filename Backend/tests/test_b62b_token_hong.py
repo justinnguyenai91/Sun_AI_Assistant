@@ -12,6 +12,9 @@ Tiep B62 (H72=b): token hong -> no_permission, 0 luot MES. B62b them:
 Dot bien (ban sao mkdtemp, khong sua worktree) m1..m6 phai lam test nay DO. Khong Groq / MES / DB that.
 Chay: python tests/test_b62b_token_hong.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -169,7 +172,7 @@ def _chay_chinh():
         LUU.clear()
         FINISH.clear()
         cau = NOI[loc] + hau
-        r = client.post("/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
+        r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"locale": loc, "factoryCode": "TMS",
                                                                      "mesToken": tok}},
                         headers={"Authorization": "Bearer " + KEY})
         RESP.append(r.text)
@@ -304,6 +307,9 @@ def _dot_bien(ds):
                             ignore=shutil.ignore_patterns("__pycache__"))
         os.makedirs(os.path.join(tmp, "Backend", "tests"))
         shutil.copy(os.path.abspath(__file__), os.path.join(tmp, "Backend", "tests"))
+        # B111-t1: test nay import helper _goi_analyze -> ban sao dot bien can co helper
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
+                    os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)
             with open(p, encoding="utf-8") as f:

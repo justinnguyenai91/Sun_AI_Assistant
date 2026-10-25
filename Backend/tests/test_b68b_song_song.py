@@ -5,6 +5,9 @@ Redis + Postgres THAT trong container tạm sun_test_*; _analyze_impl được t
 gọi) nhưng vẫn dùng history.phien_hop_le / context_manager.save_message / record_exchange THẬT. 0 Groq, 0 MES.
 Đột biến (chạy tay): B68B_MUT=M1 (giành chủ luôn True) | M2 (bỏ chống dúp) | M3 (chọn tin theo giờ) -> phải ĐỎ.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -130,7 +133,7 @@ def chay(pg, rd):
     H = {"Authorization": "Bearer " + API_KEY}
 
     def post(c, text, user, sid):
-        r = c.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "session_id": sid, "userId": user, "locale": "vi"}},
+        r = goi_analyze(c, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "session_id": sid, "userId": user, "locale": "vi"}},
                    headers=H)
         try:
             return r.status_code, r.json()
