@@ -158,9 +158,19 @@ for cau in CAU:
         rep = [c for c in CAP if c["method"] == "POST" and c["path"].endswith("/report")]
         nhanh_report = [n for n in NHANH if not n["endpoint"] and n["action"] != "production_order_search"]
         # BAI 55 (chu SP qua S2): nhanh khong endpoint KHONG goi MES nua -> MesChuaCoApi -> error mes_chua_co_api
-        check("E %s | %s: /analyze 200, toi DUNG nhanh khong endpoint (>=1 luot) va 0 luot POST /report"
-              % (cau[:30], ten), code == 200 and nhanh_report and not rep and b.get("error") == "mes_chua_co_api",
-              (code, b.get("error"), NHANH, [(c["method"], c["path"]) for c in CAP]))
+        if mong == SVC:
+            # B111 (luat B1, nhu test_bai55 8d65362a): context khong token -> "can dang nhap MES" (mes_login_required),
+            # 0 luot MES, KHONG dung token dich vu (truoc: che do dich vu toi nhanh khong endpoint bang token env).
+            check("E %s | %s (truoc: che do dich vu): /analyze 200 mes_login_required, can dang nhap MES, 0 luot MES, "
+                  "0 luot POST /report, khong token dich vu" % (cau[:30], ten),
+                  code == 200 and b.get("error") == "mes_login_required" and not CAP and not rep
+                  and b.get("chat_text") == __import__("app.response_blocks", fromlist=["x"]).cau_theo_ma(
+                      "mes_login_required", "en" if "yesterday" in cau else "vi") and not any(c["auth"] == "Bearer " + SVC for c in CAP),
+                  (code, b.get("error"), NHANH, [(c["method"], c["path"]) for c in CAP]))
+        else:
+            check("E %s | %s: /analyze 200, toi DUNG nhanh khong endpoint (>=1 luot) va 0 luot POST /report"
+                  % (cau[:30], ten), code == 200 and nhanh_report and not rep and b.get("error") == "mes_chua_co_api",
+                  (code, b.get("error"), NHANH, [(c["method"], c["path"]) for c in CAP]))
         if mong == USER:
             # BAI 54 vong 2: token di theo CONTEXT yeu cau, khong chep vao plan -> kiem o header cua tung luot MES
             # (gop BAI 55: khong con luot POST /report -> kiem moi luot MES con lai)

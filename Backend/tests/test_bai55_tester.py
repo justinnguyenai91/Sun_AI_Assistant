@@ -120,8 +120,15 @@ def gw(method, body=None, params=None, headers=None):
     # BAI 54 v7: moi luot MES phai khop khai bao (chot kiem_luot_mes dau gateway). Test nay do bo loc bi mat cua
     # gateway, khong do danh tinh -> khai nguoi hoi "khong token" (moi header hop le), che do dich vu cua yeu cau
     from app.adapters import auth_plan as _ap
+    from app.adapters import mes_token as _mt
+    # B111 (luat B1, nhu test_bai55 8d65362a): khai "khong token" trong yeu cau -> CanDangNhapMes, 0 luot (khong con
+    # che do dich vu cua yeu cau). Bo loc bi mat cua gateway khong phu thuoc danh tinh -> khai DUNG nguoi gui header:
+    # header token nguoi hoi -> nguoi_hoi(token do); header token dich vu / khong Authorization -> dich_vu("kiem_thu").
+    _hd = _mt.clean(_ap.doc_header(headers or {}))
+    _khai = (_ap.dich_vu("kiem_thu: test_bai55_tester A bo loc bi mat gateway") if (not _hd or _hd == SVC)
+             else _ap.nguoi_hoi({"mesToken": _hd}))
     try:
-        with _ap.nguoi_hoi({}):
+        with _khai:
             asyncio.run(mes_gateway.request(method, "http://mes-a.invalid/api/rest/v1/x", params=params,
                                             json_body=body, headers=headers or {}, retries=1, cacheable=False))
     except Exception as e:  # noqa: BLE001
