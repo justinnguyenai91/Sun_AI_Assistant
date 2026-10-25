@@ -18,6 +18,9 @@ D. Dot bien (ban sao Backend trong tempfile.mkdtemp): moi dot bien phai sinh it 
 
 0 Groq / 0 MES / 0 DB. Chay tu Backend: python tests/test_b49_tester.py. B49T_CON=1 -> bo D (dung cho dot bien).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import copy
 import datetime as dt
@@ -498,7 +501,7 @@ def hoi(client, cau, lg, plan, saved, bang=None):
     if bang is not None:
         FC.store["session:%s:last_result" % sid] = [dict(r) for r in bang]
     Ctx.saved = dict(saved)
-    r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
+    r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, str(r.json().get("chat_text") or "")

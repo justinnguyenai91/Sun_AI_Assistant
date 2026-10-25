@@ -19,6 +19,9 @@ Kiem:
      cau co dinh _PUBLIC_ERROR_DETAIL), lich su luu content khong rong.
 0 Groq / MES / DB. Chay: python tests/test_b106.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import ast
 import importlib.util
 import json
@@ -546,7 +549,7 @@ def goi(loc, tra, hong_bb=False, hong_che=False):
     RB.build_blocks = _bb_hong if hong_bb else THAT["bb"]
     MT.scrub_secrets = _che_hong if hong_che else THAT["che"]
     try:
-        r = TestClient(APP.app, raise_server_exceptions=False).post(
+        r = goi_analyze(TestClient(APP.app, raise_server_exceptions=False),  # B111-t1: qua helper
             "/analyze", json={"input": CAU[loc], "context": {"mesToken": "token-test-b111-gia", "locale": loc, "session_id": "s-b106-%s" % loc,
                                                               "userId": "u@b106"}},
             headers={"Authorization": "Bearer " + API_KEY})

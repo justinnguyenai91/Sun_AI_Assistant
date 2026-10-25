@@ -11,6 +11,9 @@ Dot bien tren BAN SAO mkdtemp (tien trinh con, B2T_ROOT): Q token vao query ?tok
 H token vao header khac, X doi host khac. Moi dot bien phai lam test DO that (exit=1, co dong SAI, khong traceback).
 Chay: cd Backend && ../.venv/bin/python tests/test_b2_header_only.py   In DAT=.. SAI=.., thoat !=0 neu SAI.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import base64
 import io
 import json
@@ -204,7 +207,7 @@ def run_scenario():
                 pass
             ctx = {"factoryCode": "TMS", "locale": "vi", "session_id": "b2-%d" % i, "userId": "nguoi@dongjin.vn",
                    "mesToken": USER_TOK}
-            r = client.post("/analyze", json={"input": q, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+            r = goi_analyze(client, "/analyze", json={"input": q, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
             check("[%s] /analyze tra phan hoi (%s)" % (ten, r.status_code), r.status_code in (200, 400, 422, 500, 502))
             n = len(MES_REQS)
             check("[%s] co >=1 yeu cau toi MES (%d)" % (ten, n), n >= 1)

@@ -8,6 +8,9 @@ co nhung chua cau hinh -> lui nhu cu, viec B10e); chat /analyze THAT qua planner
 khong doan TMS, khong traceback.
 Chay:  python tests/test_b10g_nha_may.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import contextlib
 import asyncio
 import io
@@ -356,7 +359,7 @@ def ask(text, ctx_extra=None, saved=None, locale="vi"):
     Ctx.saved = dict(saved or {})
     ctx = {"locale": locale, "session_id": "b10g"}
     ctx.update(ctx_extra or {})
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **(ctx or {})}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()

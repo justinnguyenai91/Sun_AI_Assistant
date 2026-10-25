@@ -18,6 +18,9 @@ T4: gioi han (limit) LON HON so dong tra ve -> KHONG duoc coi la bang bi cat, du
 
 Chay: python tests/test_b53b5_tester1.py (tu thu muc Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import copy
 import io
 import json
@@ -240,7 +243,7 @@ def ask(client, text, plan, sid):
     for k in [k for k in GFC.store if k.startswith("toolsel:")]:
         GFC.store.pop(k, None)
     LLM_GOI.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                    "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

@@ -10,6 +10,9 @@ R. tra_loi: H03/H05/H06 tinh tay; hoa; line trung dong (cong); plan <=0/NaN/inf/
 K. Khoa cau cho theo user: 2 user cung session tach; user la -> khoa cu.
 G. Nhanh bang cu (_tra_loi_bang_cu): bang vua xem bi cat boi top N (limit) -> KHONG duoc chi ra top-1 tat dinh.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import io
 import json
@@ -362,7 +365,7 @@ def ask(client, text, plan, sid):
     for k in [k for k in STORE if k.startswith("toolsel:")]:
         STORE.pop(k, None)
     LLM.clear()
-    r = client.post("/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": sid,
                                                                    "factoryCode": "TMS", "userId": "t@x"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:

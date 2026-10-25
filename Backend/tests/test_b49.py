@@ -15,6 +15,9 @@ C. /analyze that (khung test_dinh_tuyen_chung): phien da dat nguong OEE 95% (H73
 D. Dot bien (ban sao Backend trong mkdtemp) — moi dot bien phai lam bo nay do.
 Chay tu Backend: python tests/test_b49.py. B49_CON=1 -> chi A-C (dung cho dot bien), khong de quy.
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import copy
 import datetime as dt
 import logging
@@ -219,7 +222,7 @@ def hoi(client, cau, lg, saved):
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     Ctx.saved = dict(saved)
-    r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
+    r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": lg, "session_id": sid, "factoryCode": "TMS"}},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         return r.status_code, r.json()

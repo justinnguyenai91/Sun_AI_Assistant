@@ -16,6 +16,9 @@ Kiem:
   I. >= 5 dot bien (mkdtemp) moi cai lam do mot ca hanh vi.
 0 Groq / MES / DB. Chay: python tests/test_b102_tester.py (tu Backend).
 """
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -259,7 +262,7 @@ def _probe(backend, chon):
             GOI.clear()
             MODE[0] = mes
             try:
-                r = client.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
+                r = goi_analyze(client, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
                                                                              "session_id": sid}},
                                 headers={"Authorization": "Bearer " + key})
             finally:
@@ -275,7 +278,7 @@ def _probe(backend, chon):
         anh_par = {}
 
         async def _mot(sid, loc, cau, ac):
-            r = await ac.post("/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
+            r = await goi_analyze(ac, "/analyze", json={"input": cau, "context": {"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": "TMS",
                                                                            "session_id": sid}},
                               headers={"Authorization": "Bearer " + key})
             return sid, r
@@ -291,7 +294,7 @@ def _probe(backend, chon):
             KHO.pop(s, None)
             _don_luot()
             MODE[0] = H599
-            r = client.post("/analyze", json={"input": c, "context": {"mesToken": "token-test-b111-gia", "locale": l, "factoryCode": "TMS",
+            r = goi_analyze(client, "/analyze", json={"input": c, "context": {"mesToken": "token-test-b111-gia", "locale": l, "factoryCode": "TMS",
                                                                      "session_id": s}},
                             headers={"Authorization": "Bearer " + key})
             rieng[s] = (KHO.get(s) or {}).copy()
