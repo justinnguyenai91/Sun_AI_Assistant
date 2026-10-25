@@ -254,7 +254,8 @@ def probe(backend, chon):
         if tok:
             ctx["mesToken"] = TOK
         try:
-            r = goi_analyze(client, "/analyze", khong_token=not tok, json={"input": Q[dg][loc], "context": ctx, "session_id": "b93t-" + ten},
+            # B111-t1: ca "_s" (truoc: che do dich vu) -> helper gop token test; 02cfdfa cung chay qua helper
+            r = goi_analyze(client, "/analyze", json={"input": Q[dg][loc], "context": ctx, "session_id": "b93t-" + ten},
                             headers={"Authorization": "Bearer " + API_KEY})
         finally:
             MODE[0] = ("ok", None)
