@@ -4111,11 +4111,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _dn_tk.ghi_cau("tk_ky_mo_ghi")
                 return _kq_tk
 
-        # B102b-loi (a, S2 11:29): loi KHAI BAO nguoi hoi (token hong; nhanh BAI54 v7: ca ChuaKhaiNguoiHoi/TronNguoiHoi)
-        # bay ra khoi planner -> luot khong thuoc ve nguoi hoi hop le: KHONG luu ngu canh, KHONG ghi chu phien (ke ca
-        # khi ke hoach da chot). Ghi o lop trong cung quanh planner, doc o _luu_ngu_canh_luot (diem luu duy nhat).
-        _khai_bao_hong = []
-
+        # B102b-loi (a, S2 11:29): loi KHAI BAO nguoi hoi (auth_plan.LOI_KHAI_BAO) bay ra khoi planner -> luot khong
+        # thuoc ve nguoi hoi hop le: KHONG luu ngu canh, KHONG ghi chu phien (ke ca khi ke hoach da chot). Doc loi dang
+        # bay (sys.exc_info) ngay trong _luu_ngu_canh_luot (diem luu duy nhat). Khong lan chuoi __cause__: luat R4
+        # (test_bai54_v5 / quet_dong) buoc moi except rong re-raise LOI_KHAI_BAO truoc, loi khong bi boc.
         async def _luu_ngu_canh_luot(sid, uid, ke_hoach):
             """B102b: DIEM DUY NHAT luu ngu canh phien cua luot. ke_hoach = planner.ke_hoach_luot (None = chua chot:
             loi truoc buoc quyet dinh / cau khong qua planner -> khong ghi gi). Thu tu: chu phien (B68, truoc moi du
@@ -4123,8 +4122,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             canh la phan them, khong che ket qua / loi that cua luot."""
             if not ke_hoach:
                 return
-            if _khai_bao_hong:
-                logger.info("[B102b] loi khai bao nguoi hoi (%s) -> khong luu ngu canh luot", _khai_bao_hong[0])
+            import sys as _sys_kb
+            _kb = _sys_kb.exc_info()[1]  # goi tu finally: loi dang bay ra khoi planner (None = luot ket thuc binh thuong)
+            if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):
+                logger.info("[B102b] loi khai bao nguoi hoi (%s) -> khong luu ngu canh luot", type(_kb).__name__)
                 return
             try:
                 from app.cache.redis_cache import cache as _rc_nc, SESSION_TTL as _ttl_nc
@@ -4142,12 +4143,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # moi). finally chay SAU khi nhanh tra loi tinh xong ket qua: nhanh "ve duong cu" van doc bang vua xem nhu cu.
         try:
             try:
-                try:
-                    planner_response = await _execute_tra_kho_chon_lai(planner_request)
-                except BaseException as _e_kb:
-                    if _la_loi_khai_bao(_e_kb):
-                        _khai_bao_hong.append(type(_e_kb).__name__)
-                    raise
+                planner_response = await _execute_tra_kho_chon_lai(planner_request)
             except httpx.TransportError as e:
                 # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
                 fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
@@ -4826,35 +4822,6 @@ def _safe_err(e: BaseException, request: Request | None = None, authorization: s
     except Exception:  # __str__ cua loi tu nem loi
         return e.__class__.__name__
     return _scrub_log_text(msg, request, authorization, body_ctx)
-
-
-def _loi_khai_bao_lop() -> tuple:
-    """B102b-loi (a): cac lop loi KHAI BAO nguoi hoi. auth_plan.LOI_KHAI_BAO neu co (BAI54 v7), khong thi
-    mes_token.TokenHong (nen job). Doc moi lan goi: khong giu ban sao lop cu khi module nap lai trong test."""
-    try:
-        from app.adapters import auth_plan as _ap_kb
-        _t = getattr(_ap_kb, "LOI_KHAI_BAO", None)
-        if isinstance(_t, tuple) and _t:
-            return _t
-    except Exception:  # noqa: BLE001
-        pass
-    from app.adapters.mes_token import TokenHong
-    return (TokenHong,)
-
-
-def _la_loi_khai_bao(e: BaseException) -> bool:
-    """True khi e hoac loi goc cua no (__cause__ / __context__, toi da 8 tang) la loi khai bao nguoi hoi: nhanh nao
-    boc TokenHong thanh loi khac (tra kho / hoi sau tu choi...) van bi nhan ra."""
-    lop = _loi_khai_bao_lop()
-    x, thay = e, set()
-    for _ in range(8):
-        if x is None or id(x) in thay:
-            return False
-        if isinstance(x, lop):
-            return True
-        thay.add(id(x))
-        x = x.__cause__ or x.__context__
-    return False
 
 
 def _err_kind(e: BaseException) -> str:

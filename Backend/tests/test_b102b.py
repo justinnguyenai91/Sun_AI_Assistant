@@ -95,7 +95,9 @@ KY_VONG = {
 EXTRA = "b_rong_bd"
 # B102b-loi (a, S2 11:29): luot 2 gap loi KHAI BAO nguoi hoi (TokenHong tran / boc trong RuntimeError) SAU khi chot
 # ke hoach "DJVN tuan nay" -> KHONG luu ngu canh, KHONG dau chua co so: ngu canh = y het sau luot 1 (TMS thang 9).
-KHAI_BAO = {"b_kb_tran": "mes_unauthorized", "b_kb_boc": "internal_error"}
+# Ung vien BAI54: b_kb_boc (TokenHong boc trong RuntimeError) BO — luat R4 (test_bai54_v5 / quet_dong) buoc moi except
+# rong re-raise LOI_KHAI_BAO truoc, nen ma app khong the boc loi khai bao; chi con dang tran.
+KHAI_BAO = {"b_kb_tran": "mes_unauthorized"}
 TAT_CA = list(KY_VONG) + [EXTRA] + list(KHAI_BAO)
 
 
@@ -231,12 +233,12 @@ DOT_BIEN = {
                                             "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
     "chi luu khi thanh cong (finally -> else)": [("app/app.py", "        finally:\n            await _luu_ngu_canh_luot(",
                                                    "        except ZeroDivisionError:\n            await _luu_ngu_canh_luot(")],
-    "bo chan loi khai bao (a)": [("app/app.py", "            if _khai_bao_hong:\n                logger.info(",
-                                  "            if False:\n                logger.info(")],
-    "chi nhan TokenHong tran (bo chuoi __cause__)": [("app/app.py", "        x = x.__cause__ or x.__context__\n",
-                                                      "        x = None\n")],
+    "bo chan loi khai bao (a)": [("app/app.py", "            if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):\n",
+                                  "            if False:\n")],
+    "khong doc loi dang bay (exc_info -> None)": [("app/app.py", "            _kb = _sys_kb.exc_info()[1]",
+                                                   "            _kb = None")],
 }
-DOT_BIEN_KB = {"bo chan loi khai bao (a)", "chi nhan TokenHong tran (bo chuoi __cause__)"}
+DOT_BIEN_KB = {"bo chan loi khai bao (a)", "khong doc loi dang bay (exc_info -> None)"}
 CHON_DB = ["h1859_dj", "b_hong", "b_rong", "b_pha_runtime", "b_pha_doi_ky", "b_rong_bd"]
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b102b_db_")
@@ -254,8 +256,6 @@ for ten_db, sua in DOT_BIEN.items():
         kq_db = chay_probe(ban, chon).get("kq") or {}
         do = [t for t in chon if not (dat_bd(kq_db.get(t)) if t == EXTRA else
                                       dat_kb(t, kq_db.get(t)) if t in KHAI_BAO else dat(t, kq_db.get(t)))]
-        if ten_db == "chi nhan TokenHong tran (bo chuoi __cause__)":
-            check("dot bien %r: chi b_kb_boc do" % ten_db, do == ["b_kb_boc"])
         check("dot bien %r bi bat (%d chuoi do)" % (ten_db, len(do)), len(kq_db) == len(chon) and bool(do))
     finally:
         shutil.rmtree(d, ignore_errors=True)
