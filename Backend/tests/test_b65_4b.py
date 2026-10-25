@@ -31,6 +31,27 @@ TestClient = NS["TestClient"]
 appmod = NS["appmod"]
 Planner = NS["Planner"]
 Dem = NS["Dem"]
+
+
+def ask_khong_token(client, text, plan, sid, saved=None):
+    """B111: nhu NS["ask"] (test_dinh_tuyen_chung, nay luon gui mesToken) nhung context KHONG co token nguoi hoi —
+    cac ca C1/C1c/C5 'thieu token' can dung luot khong token (tat tuong minh khong_token=True)."""
+    sys.path.insert(0, HERE)
+    from _goi_analyze import goi_analyze
+    NS["Groq"].plan = plan
+    for k in [k for k in NS["FC"].store if k.startswith("toolsel:") or k.startswith("session:")]:
+        NS["FC"].store.pop(k, None)
+    NS["Ctx"].saved = dict(saved or {})
+    Planner.requests = []
+    Dem.route = Dem.about = Dem.mes = 0
+    NS["BatLog"].dong = []
+    r = goi_analyze(client, "/analyze", khong_token=True,
+                    json={"input": text, "context": {"locale": "vi", "session_id": sid, "factoryCode": "TMS"}},
+                    headers={"Authorization": "Bearer " + NS["API_KEY"]})
+    try:
+        return r.status_code, r.json()
+    except Exception:  # noqa: BLE001
+        return r.status_code, {}
 NC_SX = NS["NC_SX"]
 TIN_2 = NS["TIN_2"]
 te = NS["te"]
@@ -162,16 +183,19 @@ def phan_c():
     try:
         # LLM tra rong (Groq ban, model du phong khong tra) -> _tra_loi_bang_cu None (khong bang cu)
         llm_router.route_llm = lambda *a, **k: ""
-        code, b = ask(c, TIN_2, {"kind": "about_result"}, "c1", saved=NC_SX)
-        check("C1 about_result + bang_cu None + thieu token -> 502 mes_missing_access_token (%s %s)"
+        code, b = ask_khong_token(c, TIN_2, {"kind": "about_result"}, "c1", saved=NC_SX)  # B111: luot khong token
+        # B111: luat B1 — khong token nguoi hoi -> 200 + mes_login_required ("can dang nhap MES"), 0 MES, 0 planner
+        # (truoc: 502 mes_missing_access_token khi ca env lan request thieu token; nay khong con che do dich vu)
+        check("C1 about_result + bang_cu None + thieu token -> mes_login_required, 0 MES, 0 planner (%s %s)"
               % (code, b.get("error")),
-              code == 502 and b.get("error") == "mes_missing_access_token" and Dem.mes == 0 and not Planner.requests)
+              code == 200 and b.get("error") == "mes_login_required" and Dem.mes == 0 and not Planner.requests)
         check("C1b 502 khong lo token / khoa", "tokB65-4" not in str(b) and NS["API_KEY"] not in str(b))
         for k_tok in ("   ", "​"):
             os.environ["EXTERNAL_API_TOKEN"] = k_tok
-            code, b = ask(c, TIN_2, {"kind": "about_result"}, "c1c", saved=NC_SX)
-            check("C1c token env chi khoang trang %r -> 502 (%s)" % (k_tok, code),
-                  code == 502 if not k_tok.strip() else code in (200, 502))
+            code, b = ask_khong_token(c, TIN_2, {"kind": "about_result"}, "c1c", saved=NC_SX)  # B111
+            # B111: token dich vu trong env (rong HAY khong) khong mo luot hoi -> luon mes_login_required, 0 MES
+            check("C1c token env %r -> mes_login_required, 0 MES, 0 planner (%s %s)" % (k_tok, code, b.get("error")),
+                  code == 200 and b.get("error") == "mes_login_required" and Dem.mes == 0 and not Planner.requests)
             os.environ.pop("EXTERNAL_API_TOKEN", None)
         code, b = ask(c, "cảm ơn nhé", {"kind": "chat"}, "c3", saved=NC_SX)
         check("C3 chat thieu token -> 200, 0 MES (%s)" % code, code == 200 and Dem.mes == 0)
@@ -179,8 +203,10 @@ def phan_c():
         code, b = ask(c, TIN_2, {"kind": "about_result"}, "c4", saved=NC_SX)
         check("C4 about_result tra loi duoc (chat) thieu token -> 200 nhu cu, 0 planner (%s)" % code,
               code == 200 and not Planner.requests and Dem.mes == 0)
-        code, b = ask(c, "sản lượng hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "c5")
-        check("C5 data thieu token -> 502 nhu cu (%s)" % code, code == 502 and Dem.mes == 0)
+        code, b = ask_khong_token(c, "sản lượng hôm nay", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, "c5")  # B111
+        # B111: tuyen data khong token -> mes_login_required (truoc: 502), 0 MES, 0 planner
+        check("C5 data thieu token -> mes_login_required, 0 MES, 0 planner (%s %s)" % (code, b.get("error")),
+              code == 200 and b.get("error") == "mes_login_required" and Dem.mes == 0 and not Planner.requests)
     finally:
         llm_router.route_llm = route_cu
         for k, v in tok.items():
@@ -234,9 +260,20 @@ def phan_c():
 
 def phan_d():
     src = open(os.path.join(HERE, "..", "app", "app.py"), encoding="utf-8").read()
-    goi = [m.start() for m in re.finditer(r"(?<!def )_thieu_token\(", src)]
-    check("D1 `_thieu_token(` co o 2 cho goi (%d)" % len(goi), len(goi) == 2)
-    check("D2 dinh nghia _thieu_token mot lan", src.count("def _thieu_token(") == 1)
+    # B111: _thieu_token (chan khi ca env lan request thieu token) da thay bang _kiem_quyen_mes (quyet o
+    # auth_plan.token_nguoi_hoi). Giu y do "MOT cho quyet thieu token, goi o 2 diem chan" tren ten moi.
+    goi = [m.start() for m in re.finditer(r"(?<!def )_kiem_quyen_mes\(", src)]
+    check("D1 `_kiem_quyen_mes(` co o 2 cho goi (%d)" % len(goi), len(goi) == 2)
+    check("D2 dinh nghia _kiem_quyen_mes mot lan", src.count("def _kiem_quyen_mes(") == 1)
+    import ast as _ast
+    _fn = [n for n in _ast.walk(_ast.parse(src)) if isinstance(n, _ast.FunctionDef) and n.name == "_kiem_quyen_mes"]
+    _lenh = [n for n in (_fn[0].body if _fn else [])
+             if not (isinstance(n, _ast.Expr) and isinstance(n.value, _ast.Constant))]  # bo docstring
+    # B111: than ham (tru docstring) dung MOT lenh _auth_plan.token_nguoi_hoi() — khong try nuot loi, khong dich_vu
+    check("D2b _kiem_quyen_mes = dung mot lenh _auth_plan.token_nguoi_hoi() (%s)"
+          % [_ast.unparse(n)[:60] for n in _lenh],
+          len(_fn) == 1 and len(_lenh) == 1 and _ast.unparse(_lenh[0]) == "_auth_plan.token_nguoi_hoi()")
+    check("D2c app.py khong con _thieu_token", "_thieu_token(" not in src)
     i_qa = src.find("_qa_resp = await _tra_loi_bang_cu()")
     i_int = src.find("intent = await intent_parser.parse(effective_input)")
     check("D3 mot cho goi nam giua _tra_loi_bang_cu() va intent parser (truoc planner)",
