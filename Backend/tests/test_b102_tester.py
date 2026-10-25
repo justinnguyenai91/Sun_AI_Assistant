@@ -401,6 +401,9 @@ def ca_hanh_vi(kq):
     ca["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"] = all(
         x.get("chua_co_so") is None for t in ("g_ok_en", "g_ok_ko") for x in kq.get(t) or [{"chua_co_so": 1}]) and \
         _l(kq, "g_rong", 0).get("chua_co_so") is None and isinstance(_l(kq, "g_rong", 1).get("chua_co_so"), dict)
+    # B102b (bu coverage g_rong.2): luot sau luot rong van tra loi that (khong chi khong ve)
+    ca["G g_rong.2: tra loi that sau luot rong"] = _l(kq, "g_rong", 2).get("http") == 200 and \
+        bool((_l(kq, "g_rong", 2).get("chat_text") or "").strip()) and _l(kq, "g_rong", 2).get("error") is None
     # C. song song
     par = kq.get("c_song_song") or {}
     ca["C song song: du 4 phien"] = len(par) == 4
@@ -597,6 +600,14 @@ try:
                     # so ky moi". Gio luot rong tu danh dau chua co so -> khong ve; khac biet co chu y
                     check("G g_rong.2: sau luot rong khong ve bieu do tren bang cu (khac %s co chu y)" % GOC,
                           a.get("chart") is False and a.get("http") == 200)
+                    # B102b (bu coverage g_rong.2, S2 13:00): luot ke sau luot rong van TRA LOI that, khong chi "khong ve":
+                    # chat_text khong rong, http 200 (check tren), khong goi MES thua (goi y het GOC: ca hai [] vi cau
+                    # "ve bieu do" khong phai cau hoi du lieu) va error y het GOC — luot rong chi doi viec ve chart tren bang cu
+                    check("G g_rong.2: sau luot rong chat_text khong rong", bool((a.get("chat_text") or "").strip()), a.get("chat_text"))
+                    check("G g_rong.2: sau luot rong goi MES y het %s (khong goi thua, khong mat goi)" % GOC,
+                          bool(b) and a.get("goi") == b.get("goi"), (a.get("goi"), b.get("goi") if b else None))
+                    check("G g_rong.2: error y het %s" % GOC, bool(b) and a.get("error") == b.get("error"),
+                          (a.get("error"), b.get("error") if b else None))
                 else:
                     for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
                         va, vb = a.get(k), b.get(k) if b else None
@@ -652,6 +663,11 @@ DOT_BIEN = {
           "                from app.cache.redis_cache import khoa_chua_co_so as _k_db\n"
           "                await _rc_nc.delete(_k_db(sid))\n")],
         ["E e_rong: luot thanh cong rong khong xoa dau"]),
+    "luot ke sau luot rong khong co loi tra loi (cau chua co bang rong)": (
+        [("app/ai/khung_tra_loi.py", '        "Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo "\n'
+          '        "line”), rồi bảo “vẽ biểu đồ cột” là mình dựng ngay trên bảng đó.",',
+          '        " ",')],
+        ["G g_rong.2: tra loi that sau luot rong"]),
     "doc bang vong qua redis truc tiep o export": (
         [("app/app.py", "rows = await _rc.get_last_result(session_id) or []",
           "rows = await _rc.get(f\"session:{session_id}:last_result\") or []")],
