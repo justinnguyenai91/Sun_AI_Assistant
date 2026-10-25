@@ -26,6 +26,13 @@ import subprocess
 import sys
 import tempfile
 
+def _dv_run(coro):
+    """BAI 54 v5+: goi THANG mes_gateway (khong qua cua vao) phai khai quyen dich vu nhu cac bo khac."""
+    from app.adapters import auth_plan as _ap
+    with _ap.dich_vu("test_b93: goi thang mes_gateway"):
+        return asyncio.run(coro)
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 REPO = os.path.abspath(os.path.join(BACKEND, ".."))
@@ -462,7 +469,7 @@ def phan_a():
             mes_gateway._mem_cache.clear()
             mes_gateway._flight_locks.clear()
             mes_gateway._semaphore = None
-            resp = asyncio.run(mes_gateway.request("GET", url, params={"page": 0, "token": TOK},
+            resp = _dv_run(mes_gateway.request("GET", url, params={"page": 0, "token": TOK},
                                                    headers={"Authorization": "Bearer " + TOK}, retries=1))
             check("A2 %d gui params that" % ma, "page=0" in thay["url"])
             check("A2 %d status" % ma, resp.status_code == ma)
@@ -480,7 +487,7 @@ def phan_a():
             else:
                 # 200 -> cache; lan 2 tu cache: CachedResponse khong url, khong goi MES
                 thay.pop("url", None)
-                r2 = asyncio.run(mes_gateway.request("GET", url, params={"page": 0, "token": TOK},
+                r2 = _dv_run(mes_gateway.request("GET", url, params={"page": 0, "token": TOK},
                                                      headers={"Authorization": "Bearer " + TOK}, retries=1))
                 check("A2 200 lan 2 tu cache", "url" not in thay and r2.status_code == 200 and r2.text == resp.text)
     finally:
@@ -801,7 +808,7 @@ class _M(_AC):
         kw.pop("verify", None)
         super().__init__(*a, transport=httpx.MockTransport(lambda r: httpx.Response(503, text="{}")), **kw)
 mes_gateway.httpx.AsyncClient = _M
-resp = asyncio.run(mes_gateway.request("GET", url, params={"page": 0}, retries=1))
+resp = _dv_run(mes_gateway.request("GET", url, params={"page": 0}, retries=1))
 ok = getattr(resp, "url", None) == url
 try:
     resp.raise_for_status()

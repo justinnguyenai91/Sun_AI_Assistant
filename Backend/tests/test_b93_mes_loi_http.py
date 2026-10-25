@@ -19,6 +19,13 @@ import tarfile
 import tempfile
 import io
 
+def _dv_run(coro):
+    """BAI 54 v5+: goi THANG mes_gateway (khong qua cua vao) phai khai quyen dich vu nhu cac bo khac."""
+    from app.adapters import auth_plan as _ap
+    with _ap.dich_vu("test_b93: goi thang mes_gateway"):
+        return asyncio.run(coro)
+
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 PROBE = os.path.join(HERE, "_b93_mes_loi_http_hanh_vi.py")
@@ -194,7 +201,7 @@ httpx.AsyncClient = _client_gia
 try:
     for ma in (404, 502, 599):
         mes_gateway._mem_cache.clear()
-        resp = asyncio.run(mes_gateway.request("GET", "http://mes.invalid/api/rest/v1/gi/shipping/search",
+        resp = _dv_run(mes_gateway.request("GET", "http://mes.invalid/api/rest/v1/gi/shipping/search",
                                                params={"ma": ma, "token": TOK}, headers={"Authorization": "Bearer " + TOK}))
         try:
             resp.raise_for_status()
@@ -204,7 +211,7 @@ try:
             check("gateway %d: request.url.path" % ma, e.request.url.path == "/api/rest/v1/gi/shipping/search")
             check("gateway %d: URL khong co query/token" % ma, TOK not in str(e.request.url) and "?" not in str(e.request.url))
             check("gateway %d: thong diep giu 'status N'" % ma, str(e) == "status %d" % ma)
-    ok = asyncio.run(mes_gateway.request("GET", "http://mes.invalid/x", params={"ma": 200}))
+    ok = _dv_run(mes_gateway.request("GET", "http://mes.invalid/x", params={"ma": 200}))
     try:
         ok.raise_for_status()
         check("gateway 200: khong nem", True)
