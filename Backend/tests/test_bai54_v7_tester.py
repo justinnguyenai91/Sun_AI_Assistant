@@ -204,5 +204,27 @@ check("C4 trong luot: token A toi MES di qua", kq["trong_luot_A"] == "MO", kq)
 check("C5 trong luot: token B (nguoi khac) toi MES bi chan", kq["trong_luot_B"] == "TronNguoiHoi", kq)
 check("C6 thread moi (khong Context) bi chan", kq["thread_moi"] != "MO", kq)
 
+# ---------------- D: nuot loi roi xuong token dich vu QUA GATEWAY (token hong / token A + header dich vu)
+async def nuot_hong():
+    kq = {}
+    GHI.clear()
+    with auth_plan.nguoi_hoi({"mesToken": "abc\u00e9def-hong"}):
+        try:
+            auth_plan.token_nguoi_hoi()
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            await mes_gateway.request("GET", "http://mes-a.invalid/api/hong", headers={"Authorization": "Bearer " + SVC},
+                                      cacheable=False, retries=1)
+            kq["hong"] = "MO"
+        except Exception as e:  # noqa: BLE001
+            kq["hong"] = type(e).__name__
+        kq["sticky"] = auth_plan.loi_khai_bao_bi_nuot() is not None
+    return kq
+
+kq = asyncio.run(nuot_hong())
+check("D1 token hong: nuot roi goi gateway bang token dich vu -> bi chan, 0 request ra mang", kq["hong"] != "MO" and not GHI, (kq, GHI))
+check("D2 loi khai bao con dinh tren khai bao (cua ra doc lai duoc)", kq["sticky"], kq)
+
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
