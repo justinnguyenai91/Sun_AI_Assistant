@@ -15,3 +15,5 @@ c93d9887208bdef9012927f6dcba0c85ee746677e167678302fd69b9bcbcef23  # password fix
 3bf2788de309ca2e08fa6a00bb2a1b113a313a3132bed4ee02239332c289dc00  # jwt fixture test Backend/tests/test_b62_v2_tester.py (commit 8df8a16; chủ SP duyệt 21/10)
 11b2537581a32c5e60e1e7662a9461d83671381fe2fd1cd9c0d29c7b25def81f  # jwt fixture test Backend/tests/test_b62_token_gia.py (commit 372a257; chủ SP duyệt 21/10)
 ff80f2b49b510abe83e5fa9542e64de0157cc668a0470a6d1652f2ddf1bddcf0  # jwt fixture Backend/tests/test_b67_danh_muc.py + fixtures/kho_cau_thoi_gian_16eff9e.json — S2 xem 25/10: payload {"sub":"tuan"}, chữ ký = chữ "signature", giả
+b8eaa877f291cd9bbee6b3fc0ad2fcf8c0b656d7b241b1fbcae56b4111cf669d  # groq fixture Backend/tests/test_b2_header_only.py:42 (commit d7943fbb) — S2 xem 25/10 (CT1): chuỗi chứa "fakeGroqKey0123456789abcdef", không khớp khoá Sun, giả
+cb85c1c9ba011f4ff2cc727e0238223cdc058ea63cab6078e4a9ac516a4200eb  # groq fixture Backend/tests/test_b3_llm_payload.py:36 (commit 0c510762) — S2 xem 25/10 (CT1): như trên, giả
