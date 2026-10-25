@@ -36,6 +36,11 @@ sys.path.insert(0, BACKEND)
 # MES tung luot: ("ok", None) | ("http", ma) | ("loi", ten lop httpx) | ("quyen", (ma, statusCode))
 OK, H599, H404, H500 = ("ok", None), ("http", 599), ("http", 404), ("http", 500)
 CT, Q401 = ("loi", "ConnectTimeout"), ("quyen", (401, "unauthorized_invalid_token"))
+# B102b: loi KHAC 3 loai httpx + MES tra 200 nhung rong / hong
+PHA_RT, PHA_VE = ("pha", "RuntimeError"), ("pha", "ValueError")  # loi thoat khoi buoc doc du lieu cua planner
+RT, ATO, HONG, RONG = ("ngoai_le", "RuntimeError"), ("ngoai_le", "TimeoutError"), ("hong", None), ("rong", None)
+# B102b-loi (a): loi KHAI BAO nguoi hoi sau khi chot ke hoach (token hong tran / boc trong loi khac)
+TKH, TKH_BOC = ("khai_bao", "tran"), ("khai_bao", "boc")
 
 # Chuoi: (ten, locale, [(cau, mes)]). Cau eval goc (H1859 / H7383) + bien the vi/en/ko KHONG co trong eval.
 CHUOI = [
@@ -57,6 +62,25 @@ CHUOI = [
     ("en_599", "en", [("show the production output at TMS for September 2026", H599),
                       ("what about DJVN?", OK)]),
     ("ko_599", "ko", [("TMS 2026년 9월 생산량 보여줘", H599), ("DJVN은요?", OK)]),
+    # --- B102b: loi KHAC 3 loai httpx, MES tra rong / hong, ngon ngu khac, doi ky "con tuan truoc?"
+    ("b_runtime", "vi", [("sản lượng TMS tháng 9/2026", RT), ("thế còn DJVN?", OK)]),
+    ("b_timeout_asyncio", "vi", [("sản lượng TMS hôm nay", ATO), ("thế còn DJVN?", OK)]),
+    ("b_pha_runtime", "vi", [("sản lượng TMS tháng 9/2026", PHA_RT), ("thế còn DJVN?", OK)]),
+    ("b_pha_value_en", "en", [("show the production output at TMS for September 2026", PHA_VE), ("what about DJVN?", OK)]),
+    ("b_pha_doi_ky", "vi", [("sản lượng TMS tuần này", OK), ("còn tuần trước?", PHA_VE), ("thế còn DJVN?", OK)]),
+    ("b_hong", "vi", [("sản lượng TMS tháng 9/2026", HONG), ("thế còn DJVN?", OK)]),
+    ("b_rong", "vi", [("sản lượng TMS tháng 9/2026", RONG), ("thế còn DJVN?", OK)]),
+    ("b_en_runtime", "en", [("show the production output at TMS for September 2026", RT), ("what about DJVN?", OK)]),
+    ("b_ko_rong", "ko", [("TMS 2026년 9월 생산량 보여줘", RONG), ("DJVN은요?", OK)]),
+    ("b_doi_ky", "vi", [("sản lượng TMS tuần này", OK), ("còn tuần trước?", RT), ("thế còn DJVN?", OK)]),
+    # B102b-loi (a): luot 2 token hong (tran / boc) -> ngu canh + dau + chu phien giu nguyen nhu sau luot 1
+    ("b_kb_tran", "vi", [("sản lượng TMS tháng 9/2026", OK), ("thế còn DJVN tuần này?", TKH)]),
+    ("b_kb_boc", "en", [("show the production output at TMS for September 2026", OK),
+                        ("what about DJVN this week?", TKH_BOC)]),
+    ("b_rong_bd", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", RONG),
+                         ("vẽ biểu đồ cột", OK)]),
+    ("b_doi_ky_rong", "vi", [("sản lượng theo line TMS tháng 9/2026", OK), ("sản lượng theo line TMS hôm nay", RONG),
+                             ("line nào cao nhất?", OK)]),
     # --- doi chung: luot 1 thanh cong (hanh vi cu phai giu)
     ("dc_ok", "vi", [("sản lượng TMS tháng 9/2026", OK), ("còn DJVN thì sao?", OK)]),
     # --- luot loi tu ke thua ky luot truoc: ngu canh giu nguyen (khong xoa, khong ghi rac)
@@ -116,9 +140,35 @@ def main(chon):
             raise getattr(httpx, gt)("b102 gia lap %s" % gt)
         if kieu == "quyen":
             return _resp(gt[0], json.dumps({"statusCode": gt[1]}), url)
+        if kieu == "khai_bao":
+            from app.adapters import mes_token as _mt_kb
+            if gt == "tran":
+                raise _mt_kb.TokenHong()
+            try:
+                raise _mt_kb.TokenHong()
+            except _mt_kb.TokenHong as _e_kb:
+                raise RuntimeError("b102b gia lap loi boc token hong") from _e_kb
+        if kieu == "ngoai_le":
+            if gt == "TimeoutError":
+                raise TimeoutError("b102b gia lap timeout asyncio")
+            raise RuntimeError("mes_missing_access_token")
+        if kieu == "hong":
+            return _resp(200, "<<<khong phai json>>>", url)
+        if kieu == "rong":
+            return _resp(200, json.dumps({"data": {"content": [], "totalPages": 1, "totalElements": 0}}), url)
         return _resp(200, _body_ok(url), url)
 
     mes_gateway.request = _req_gia
+
+    from app.planner import planner as _pl_mod
+    _data_that = _pl_mod.Planner._data_phase
+
+    async def _data_pha(self, execution_plan):
+        if MODE[0][0] == "pha":
+            raise (RuntimeError if MODE[0][1] == "RuntimeError" else ValueError)("b102b gia lap loi adapter")
+        return await _data_that(self, execution_plan)
+
+    _pl_mod.Planner._data_phase = _data_pha
 
     class _RedisGia:
         """Redis trong bo nho (get/setex/set nx/delete/exists/expire) — bang vua xem + dau "chua co so" song qua luot."""
@@ -153,6 +203,14 @@ def main(chon):
     rc_mod.cache.redis_client = RG
 
     KHO = {}
+
+    def _hop_le(sid):
+        """B102b: phien_hop_le THAT (nhanh Redis, DB bat, chua co cuoc) sau luot: ngu canh co ma khong chu -> False."""
+        import asyncio
+        try:
+            return asyncio.run(history._phien_redis_hop_le(sid, None, True))
+        except Exception:
+            return None
 
     class _CtxBoNho(cm_mod.ContextManager):
         """ContextManager THAT (extract_and_save_context, merge_context_with_request), kho luu = dict."""
@@ -248,6 +306,8 @@ def main(chon):
                             "chat_text": (b.get("chat_text") or "")[:400],
                             "goi": [list(x) for x in dict.fromkeys(tuple(g) for g in GOI)],
                             "bang": "session:%s:last_result" % sid in RG.d,
+                            "chu": "session:%s:chu" % sid in RG.d,
+                            "hop_le": _hop_le(sid),
                             "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null"),
                             "chart": bool((b.get("decision") or {}).get("chart_spec")) if isinstance(b.get("decision"), dict) else False,
                             "ctx": {k: c.get(k) for k in ("factory_code", "last_time_from", "last_time_to",

@@ -815,39 +815,89 @@ def _chi_co_moc_thoi_gian(text) -> dict | None:
     return p
 
 
-async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
+def _chi_co_nha_may(text) -> dict | None:
+    """Cau CHI gom ten nha may (kem tu noi "nha may", "nhe"...) -> {"text": cac ma, cach nhau khoang trang}; khong thi None.
+    Cung vai tro voi _chi_co_moc_thoi_gian, cho o thieu "nha_may"."""
+    t = unicodedata.normalize("NFC", str(text or "")).strip()
+    if not t or len(t) > _CHO_KY_CAU_TOI_DA:
+        return None
+    try:
+        from app.planner import thuc_the as _tt
+        from app.planner.scope_filters import is_factory_code as _isfc
+
+        ten = [c for c in _tt.ten_nha_may_go(t) if _isfc(c)]
+    except Exception:
+        return None
+    if not ten:
+        return None
+    du = t
+    for c in set(ten):
+        du = re.sub(r"(?<![\w])%s(?![\w])" % re.escape(c), " ", du, flags=re.IGNORECASE)
+    du = re.sub(r"(?<![\w])(nh[\u00e0a]\s*m[\u00e1a]y|factory|plant|c[\u1ee7u]a|cho|th[\u00ecj]|nh[\u00e9e]|[\u1ea1a]|[\u0111d]i|v[\u00e0a]|and)(?![\w])",
+                " ", du, flags=re.IGNORECASE)
+    if not re.fullmatch(r"[\W_]*", du):
+        return None
+    return {"text": " ".join(dict.fromkeys(ten))}
+
+
+# B102b v2: MOT co che "cho lam ro" cho MOI cong hoi lai truoc planner. Cong chi KHAI BAO o con thieu (ky / nha_may /
+# ...); phan da hieu nam NGUYEN trong cau da luu (ky, nha may, chi so, line...). Luot sau, tra loi chi gom dung o thieu
+# do thi ghep vao cau da luu. Muon them o thieu moi: them mot bo doc vao _O_CHO_LAM_RO, khong viet them logic o cong.
+_O_CHO_LAM_RO = {"ky": _chi_co_moc_thoi_gian, "nha_may": _chi_co_nha_may}
+
+
+async def _cho_lam_ro_luu(session_id, cau, cache, user_id=None, thieu=("ky",)) -> None:
     key = _cho_ky_key(session_id, user_id)
     cau = str(cau or "").strip()[:_CHO_KY_LUU_TOI_DA]
     if not key or not cau or cache is None:
         return
     try:
-        await cache.set(key, cau, ttl=_cho_ky_ttl())
+        # Thieu moi ky = dinh dang cu cua cho_ky (chuoi tron): cac noi doc khoa cu / container cu van dung duoc
+        gt = cau if tuple(thieu) == ("ky",) else json.dumps({"cau": cau, "thieu": [str(x) for x in thieu]}, ensure_ascii=False)
+        await cache.set(key, gt, ttl=_cho_ky_ttl())
     except Exception as e:
-        logger.warning("[ChoKy] khong luu duoc cau cho: %s",_safe_err(e))
+        logger.warning("[ChoLamRo] khong luu duoc cau cho: %s", _safe_err(e))
 
 
-async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
-    """Cau cho + ky khi luot nay chi co ky; None = giu nguyen cau. Co cau cho thi luon xoa khoa: luot doi chu de
-    roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
+async def _cho_lam_ro_ghep(session_id, text, cache, user_id=None) -> str | None:
+    """Cau cho + phan tra loi khi luot nay CHI tra loi o con thieu; None = giu nguyen cau. Co cau cho thi luon xoa
+    khoa: luot doi chu de roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
     key = _cho_ky_key(session_id, user_id)
     if not key or cache is None:
         return None
     try:
-        cau = await cache.get(key)
+        raw = await cache.get(key)
     except Exception:
         return None
-    if not cau:
+    if not raw:
         return None
     try:
         await cache.delete(key)
     except Exception as e:
-        logger.warning("[ChoKy] khong xoa duoc khoa: %s",_safe_err(e))
+        logger.warning("[ChoLamRo] khong xoa duoc khoa: %s", _safe_err(e))
+    cau, thieu = raw, ["ky"]  # khoa dang cu (B53b1): chuoi tron = cau cho thieu ky
+    if isinstance(raw, str) and raw.startswith("{"):
+        try:
+            d = json.loads(raw)
+            cau, thieu = d.get("cau"), list(d.get("thieu") or [])
+        except Exception:
+            return None
     if not isinstance(cau, str) or not cau.strip():
         return None
-    p = _chi_co_moc_thoi_gian(text)
-    if not p:
-        return None
-    return cau.strip() + " " + p["text"]
+    for o in thieu:
+        doc = _O_CHO_LAM_RO.get(o)
+        p = doc(text) if doc else None
+        if p:
+            return cau.strip() + " " + p["text"]
+    return None
+
+
+async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
+    await _cho_lam_ro_luu(session_id, cau, cache, user_id, ("ky",))
+
+
+async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
+    return await _cho_lam_ro_ghep(session_id, text, cache, user_id)
 
 
 # B53e234: ngu canh hoi thoai giua cac luot, MOT khoa Redis moi phien (+ user, cung cach ma hoa voi cho_ky):
@@ -3576,6 +3626,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                       or (saved_ctx or {}).get("factory_code"))
             if not _fc_tv or not _is_fc(_fc_tv):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -3640,6 +3691,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_ds = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
             if not _fc_ds or not _is_fc(_fc_ds):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -3759,6 +3811,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 resolved_fc = _first_factory_code(effective_input)
             if not resolved_fc or not is_factory_code(resolved_fc):
                 ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,
@@ -3917,7 +3970,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.planner import time_expressions as _te_ck
 
                 _cau_cho = _te_ck.bo_cum_thoi_gian(user_input)
-            await _cho_ky_luu(session_id, _cau_cho, _rc_ck, user_id)
+            await _cho_lam_ro_luu(session_id, _cau_cho, _rc_ck, user_id, ("ky",))
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -4058,87 +4111,109 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _dn_tk.ghi_cau("tk_ky_mo_ghi")
                 return _kq_tk
 
+        # B102b-loi (a, S2 11:29): loi KHAI BAO nguoi hoi (token hong; nhanh BAI54 v7: ca ChuaKhaiNguoiHoi/TronNguoiHoi)
+        # bay ra khoi planner -> luot khong thuoc ve nguoi hoi hop le: KHONG luu ngu canh, KHONG ghi chu phien (ke ca
+        # khi ke hoach da chot). Ghi o lop trong cung quanh planner, doc o _luu_ngu_canh_luot (diem luu duy nhat).
+        _khai_bao_hong = []
+
+        async def _luu_ngu_canh_luot(sid, uid, ke_hoach):
+            """B102b: DIEM DUY NHAT luu ngu canh phien cua luot. ke_hoach = planner.ke_hoach_luot (None = chua chot:
+            loi truoc buoc quyet dinh / cau khong qua planner -> khong ghi gi). Thu tu: chu phien (B68, truoc moi du
+            lieu Redis cua sid) -> extract_and_save_context (dau "chua co so" roi ngu canh). Hong chi log: luu ngu
+            canh la phan them, khong che ket qua / loi that cua luot."""
+            if not ke_hoach:
+                return
+            if _khai_bao_hong:
+                logger.info("[B102b] loi khai bao nguoi hoi (%s) -> khong luu ngu canh luot", _khai_bao_hong[0])
+                return
+            try:
+                from app.cache.redis_cache import cache as _rc_nc, SESSION_TTL as _ttl_nc
+                await _rc_nc.set_chu_phien(sid, uid, ttl=_ttl_nc)
+                await context_manager.extract_and_save_context(sid, *ke_hoach)
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 R4: loi khai bao noi len, khong nuot
+                raise
+            except Exception as _e_nc:  # noqa: BLE001
+                logger.warning("Failed to save turn context: %s", _err_kind(_e_nc))
+
         _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()
+        # B102b: MOT diem luu ngu canh luot, o day, bat ke luot ket thuc the nao (thanh cong, rong, MES loi moi loai,
+        # tu choi co dinh, loi la thoat khoi planner). Ke hoach da chot thi ngu canh da hieu (nha may, ky, chu de) phai
+        # song sang luot sau; luot khong ghi bang moi thi dau "chua co so" o lai (set_last_result xoa dau khi co bang
+        # moi). finally chay SAU khi nhanh tra loi tinh xong ket qua: nhanh "ve duong cu" van doc bang vua xem nhu cu.
         try:
             try:
-                planner_response = await _execute_tra_kho_chon_lai(planner_request)
-            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError, MesChuaCoApi):
-                # B102 (BAI 47 G2): MES loi SAU khi planner da chot ke hoach -> van luu ngu canh da hieu (ky, nha
-                # may, chu de, chieu nhom) bang CUNG ham voi duong thanh cong; cau tiep ("thế còn DJVN?") ke thua
-                # dung luot nay thay vi luot thanh cong cu / hoi lai ky. Chua chot (loi truoc quyet dinh) -> khong ghi.
-                # Ngu canh nay danh dau CHUA CO SO: bang vua xem con la so ky truoc, khong doc nhu so cua ky nay.
-                _kh_loi = _planner_mod.ke_hoach_luot(_cho_ke_hoach)
-                if _kh_loi is not None:
-                    try:
-                        await context_manager.extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)
-                    except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-                        raise
-                    except Exception as _e_kh:  # noqa: BLE001 — luu ngu canh la phan them, khong che loi MES
-                        logger.warning("Failed to save context after MES error: %s", _err_kind(_e_kh))
+                try:
+                    planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                except BaseException as _e_kb:
+                    if _la_loi_khai_bao(_e_kb):
+                        _khai_bao_hong.append(type(_e_kb).__name__)
+                    raise
+            except httpx.TransportError as e:
+                # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
+                fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
+                msg = ktl.cau_loi_mes_unreachable(locale, fc_show)
+                logger.warning("MES unreachable for %s: %s", fc_show or "?", _safe_err(e, request, authorization, context))
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg,
+                        "planner_result": {"data": [], "count": 0}, "error": errors.MES_UNREACHABLE}
+            except HoiSauVeDuongCu as e:
+                # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
+                # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
+                logger.info("[HoiSau] ve duong cu: %s", e.ly_do)
+                return await _tra_loi_bang_cu(e.cau(locale))
+            except HoiSauTraLoi as e:
+                # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
+                logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
+                msg = e.cau(locale)
+                # B65-2: cau co dinh do ma dung tu kho (ngay ban sao, so dong...) -> so trong do co nguon
+                kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                        "intent": {"intent": "chat", "source": "hoi_sau"}}
+            except TraKhoVeDuongCu as e:
+                # B10s2b2a: ky hoi chua dong trong kho / lich kho khong doc duoc / SQL vuot thang dong -> khong doc kho,
+                # ve duong cu nhu hoi_sau (luat "ky mo di MES API, khong ghep kho voi API") + mot cau ghi chu.
+                logger.info("[TraKho] ve duong cu: %s", e.ly_do)
+                return await _tra_loi_bang_cu(e.cau(locale), nguon="tra_kho_ve_duong_cu")
+            except TraKhoTraLoi as e:
+                # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
+                # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
+                logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
+                msg = e.cau(locale)
+                # B65-2: ghi chu tra kho do ma dung (ky, gioi han dong...) -> so trong do co nguon
+                kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                        "intent": {"intent": "chat", "source": "tra_kho"}}
+            except ThieuNhaMay as e:
+                # B10g: guard o tren khong thay nha may nhung ke hoach van toi dich vu khong co factoryCode -> hoi
+                # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
+                logger.info("[B10g] thieu ma nha may tai %s -> hoi lai", e.noi)
+                ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {
+                    "session_id": session_id, "chat_text": ask,
+                    "planner_result": {"data": [], "count": 0},
+                    "needs_factory": True,
+                }
+            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise
-        except httpx.TransportError as e:
-            # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
-            fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
-            msg = ktl.cau_loi_mes_unreachable(locale, fc_show)
-            logger.warning("MES unreachable for %s: %s", fc_show or "?", _safe_err(e, request, authorization, context))
-            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg,
-                    "planner_result": {"data": [], "count": 0}, "error": errors.MES_UNREACHABLE}
-        except HoiSauVeDuongCu as e:
-            # B11b2: hoi sau khong doc duoc kho (khong token, routing test, kho tat / loi, token bi tu choi) -> duong
-            # about_result cu + mot cau ghi chu. Khong co API MES nao tra loi duoc cau nay.
-            logger.info("[HoiSau] ve duong cu: %s", e.ly_do)
-            return await _tra_loi_bang_cu(e.cau(locale))
-        except HoiSauTraLoi as e:
-            # Tu choi ky sau ban sao / line khong ro: cau co dinh tu du lieu, khong qua LLM
-            logger.info("[HoiSau] tra loi co dinh: %s", e.ly_do)
-            msg = e.cau(locale)
-            # B65-2: cau co dinh do ma dung tu kho (ngay ban sao, so dong...) -> so trong do co nguon
-            kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
-            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "intent": {"intent": "chat", "source": "hoi_sau"}}
-        except TraKhoVeDuongCu as e:
-            # B10s2b2a: ky hoi chua dong trong kho / lich kho khong doc duoc / SQL vuot thang dong -> khong doc kho,
-            # ve duong cu nhu hoi_sau (luat "ky mo di MES API, khong ghep kho voi API") + mot cau ghi chu.
-            logger.info("[TraKho] ve duong cu: %s", e.ly_do)
-            return await _tra_loi_bang_cu(e.cau(locale), nguon="tra_kho_ve_duong_cu")
-        except TraKhoTraLoi as e:
-            # B10s2b1: tra kho tu choi (routing test, kho tat, khong token / token bi tu choi) / hoi lai / 0 dong:
-            # cau co dinh, khong qua LLM tra loi (khong co so nao de LLM noi)
-            logger.info("[TraKho] tra loi co dinh: %s", e.ly_do)
-            msg = e.cau(locale)
-            # B65-2: ghi chu tra kho do ma dung (ky, gioi han dong...) -> so trong do co nguon
-            kiem_so.ghi_nguon(van_ban=[e.vi, e.en, e.ko or e.en])
-            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "intent": {"intent": "chat", "source": "tra_kho"}}
-        except ThieuNhaMay as e:
-            # B10g: guard o tren khong thay nha may nhung ke hoach van toi dich vu khong co factoryCode -> hoi
-            # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
-            logger.info("[B10g] thieu ma nha may tai %s -> hoi lai", e.noi)
-            ask = _hoi_nha_may(locale)
-            await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
-            return {
-                "session_id": session_id, "chat_text": ask,
-                "planner_result": {"data": [], "count": 0},
-                "needs_factory": True,
-            }
-        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-            raise
-        except MesAuthError as e:
-            return await _tra_loi_mes_auth(e)
-        except MesChuaCoApi:
-            # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
-            from app.response_blocks import cau_theo_ma
-            msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
-            await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
-                    "rewritten_input": effective_input if effective_input != user_input else None,
-                    "error": errors.MES_CHUA_CO_API}
-        except httpx.HTTPStatusError as e:
-            # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
-            return await _tra_loi_mes_http(e)
+            except MesAuthError as e:
+                return await _tra_loi_mes_auth(e)
+            except MesChuaCoApi:
+                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
+                from app.response_blocks import cau_theo_ma
+                msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
+                return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+                        "rewritten_input": effective_input if effective_input != user_input else None,
+                        "error": errors.MES_CHUA_CO_API}
+            except httpx.HTTPStatusError as e:
+                # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
+                return await _tra_loi_mes_http(e)
+        finally:
+            await _luu_ngu_canh_luot(session_id, user_id, _planner_mod.ke_hoach_luot(_cho_ke_hoach))
         latency_ms =int((time.time() - start_time) * 1000)
         
         decision = planner_response
@@ -4156,10 +4231,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Extract and save context for future queries
         try:
+            # Ngu canh da luu o diem chot (finally ben tren, luu_ngu_canh_luot); o day chi don ban nhan.
             semantic_plan = planner_response.get("_semantic_plan")
             execution_plan = planner_response.get("_execution_plan")
-            if semantic_plan and execution_plan:
-                await context_manager.extract_and_save_context(session_id, semantic_plan, execution_plan)
             # Keep execution_plan in response for client/UI use, remove semantic_plan
             planner_response.pop("_semantic_plan", None)
             # Rename _execution_plan to decision for client
@@ -4195,8 +4269,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 # B53b2rv(1): dat co "bi cat" TRUOC khi ghi bang moi. Ghi bang xong ma ghi co loi thi co False cua
                 # bang cu di voi bang moi -> top-1 tat dinh tren bang cat. Co True = phia sau coi la cat (an toan).
-                # B68: ghi chu TRUOC bang — sid khong co cuoc trong DB (DB tat / cuoc da xoa) chi con cach so chu nay
-                await redis_cache.set_chu_phien(session_id, user_id, ttl=_ttl_c)
+                # B68: chu phien da ghi TRUOC bang o diem chot ngu canh (luu_ngu_canh_luot, B102b)
                 await redis_cache.set(f"session:{session_id}:last_result_cat", True, ttl=_ttl_c)
                 await redis_cache.set_last_result(session_id, result[:_keep])
                 # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang
@@ -4753,6 +4826,35 @@ def _safe_err(e: BaseException, request: Request | None = None, authorization: s
     except Exception:  # __str__ cua loi tu nem loi
         return e.__class__.__name__
     return _scrub_log_text(msg, request, authorization, body_ctx)
+
+
+def _loi_khai_bao_lop() -> tuple:
+    """B102b-loi (a): cac lop loi KHAI BAO nguoi hoi. auth_plan.LOI_KHAI_BAO neu co (BAI54 v7), khong thi
+    mes_token.TokenHong (nen job). Doc moi lan goi: khong giu ban sao lop cu khi module nap lai trong test."""
+    try:
+        from app.adapters import auth_plan as _ap_kb
+        _t = getattr(_ap_kb, "LOI_KHAI_BAO", None)
+        if isinstance(_t, tuple) and _t:
+            return _t
+    except Exception:  # noqa: BLE001
+        pass
+    from app.adapters.mes_token import TokenHong
+    return (TokenHong,)
+
+
+def _la_loi_khai_bao(e: BaseException) -> bool:
+    """True khi e hoac loi goc cua no (__cause__ / __context__, toi da 8 tang) la loi khai bao nguoi hoi: nhanh nao
+    boc TokenHong thanh loi khac (tra kho / hoi sau tu choi...) van bi nhan ra."""
+    lop = _loi_khai_bao_lop()
+    x, thay = e, set()
+    for _ in range(8):
+        if x is None or id(x) in thay:
+            return False
+        if isinstance(x, lop):
+            return True
+        thay.add(id(x))
+        x = x.__cause__ or x.__context__
+    return False
 
 
 def _err_kind(e: BaseException) -> str:

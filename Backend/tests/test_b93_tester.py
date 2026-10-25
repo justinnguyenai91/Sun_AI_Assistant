@@ -174,7 +174,7 @@ def probe(backend, chon):
         async def extract_and_save_context(self, sid, sp, ep, *a, **kw):
             # S1T 22/10 (B102): ghi them co chua_co_so + ngu canh THAT ma ContextManager rut tu ke hoach (ky, nha may,
             # chu de) de kiem luot loi sau khi chot luu dung ngu canh; duong thanh cong van la "extract" nhu cu.
-            self.ctx_upd.append("extract+chua_co_so" if kw.get("chua_co_so") else "extract")
+            self.ctx_upd.append("extract")  # B102b: dau chua co so la mac dinh cua extract_and_save_context
             cap = {}
             try:
                 from app.planner import context_manager as _cm
@@ -554,11 +554,11 @@ KET_QUA_500 = []
 
 
 def kiem_b102(ten, m):
-    """S1T 22/10 (B102): luot MES loi SAU khi chot ke hoach: extract dung 1 lan voi chua_co_so=True, ngu canh rut ra
+    """S1T 22/10 (B102): luot MES loi SAU khi chot ke hoach: extract dung 1 lan (qua _luu_ngu_canh_luot, B102b), ngu canh rut ra
     dung ky thang 9/2026 + nha may TMS + co chu de; KHONG ghi bang. (Cau hoi o day deu 'TMS thang 9/2026'.)"""
     c = m.get("ctx_luu") or {}
     check("%s B102: extract 1 lan, co dau chua co so; khong ghi bang" % ten,
-          m["ctx_upd"] == ["extract+chua_co_so"] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+          m["ctx_upd"] == ["extract"] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
     check("%s B102: ngu canh luot loi dung ky / nha may / chu de" % ten,
           c.get("factory_code") == "TMS" and c.get("last_time_from") == "2026-09-01"
           and c.get("last_time_to") == "2026-09-30" and bool(c.get("last_entity")) and not c.get("_loi"), c)
@@ -660,7 +660,9 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                   (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                    m["ctx_upd"], m["setlr"]) ==
-                  (g["http"], _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"])), g["luu"], g["ctx_upd"], g["setlr"]),
+                  # B102b: loi la sau khi chot ke hoach cung luu ngu canh (1 diem, finally): "exc" = ["extract"], 02cfdfa = []
+                  (g["http"], _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"])), g["luu"],
+                   ["extract"] if kieu == "exc" else g["ctx_upd"], g["setlr"]),
                   (_dif(chuan(m["raw"]), _khoa_cu_sang_moi(chuan(g["raw"]), chuan(m["raw"]))), _dif(m["setlr"], g["setlr"]),
                    _dif(m["luu"], g["luu"])))
             if kieu == "exc":
@@ -706,10 +708,10 @@ def phan_b(goc_dir):
 # ---------------------------------------------------------------- Phan C: dot bien
 DOT_BIEN = [
     ("bo_except_HTTPStatusError", "app/app.py",
-     "        except httpx.HTTPStatusError as e:\n            # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback\n            return await _tra_loi_mes_http(e)\n",
+     "            except httpx.HTTPStatusError as e:\n                # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback\n                return await _tra_loi_mes_http(e)\n",
      ""),
-    ("bat_rong_Exception", "app/app.py", "        except httpx.HTTPStatusError as e:\n            # B93",
-     "        except Exception as e:\n            # B93"),
+    ("bat_rong_Exception", "app/app.py", "            except httpx.HTTPStatusError as e:\n                # B93",
+     "            except Exception as e:\n                # B93"),
     # S1T 22/10 (BAI 46 / B93c): app.py nay tra "error": "mes_du_lieu_hong" if _hong else "mes_http_error" -> moc cu
     # ("error": "mes_http_error" lien sau save_message) khong con. Doi moc theo ma moi, y nghia dot bien giu nguyen;
     # Phan C van tu kiem moi dot bien lam do ca hanh vi (bat > 0).

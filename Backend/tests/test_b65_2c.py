@@ -393,8 +393,11 @@ class Planner:
                "limit": None, "metrics": None, "template_id": "x", "adapter": "oee", "viz": "table",
                "filters": {"factoryCode": "TMS", "from": HOM_NAY, "to": HOM_NAY}}
         rows = copy.deepcopy(BANG)
-        return {"data": rows, "count": len(rows), "_execution_plan": dec,
-                "_semantic_plan": {"intent": "statistic", "params": {}}}
+        sem = {"intent": "statistic", "params": {}}
+        # B102b: ngu canh luot luu tu ke hoach da chot (planner that ghi o _execute_single), planner gia cung ghi
+        from app.planner import planner as _pl_mod
+        _pl_mod._ghi_ke_hoach_luot(sem, dec)
+        return {"data": rows, "count": len(rows), "_execution_plan": dec, "_semantic_plan": sem}
 
 
 async def fake_intent(query):

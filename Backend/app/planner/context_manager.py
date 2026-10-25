@@ -331,11 +331,18 @@ class ContextManager:
         # Get request context
         req_context = request.get("context", {})
         
+        # B102b v2: cau luot nay co NEM RO nha may ("the con DJVN?") thi pham vi nhieu nha may luu tu cau truoc khong ke thua
+        try:
+            from app.planner import thuc_the as _tt
+            _nem_ro = bool(_tt.ten_nha_may_go(request.get("original_input") or request.get("user_input") or ""))
+        except Exception:
+            _nem_ro = False
         # Apply defaults from saved context (don't override explicit request values)
         if not req_context.get("factoryCode") and context.get("factory_code"):
             req_context["factoryCode"] = context["factory_code"]
         
-        if not req_context.get("factoryCodes") and context.get("factory_codes"):
+        # "theo line thi sao?" giu ca hai nha may; "the con DJVN?" thi chi DJVN
+        if not _nem_ro and not req_context.get("factoryCodes") and context.get("factory_codes"):
             req_context["factoryCodes"] = context["factory_codes"]
         
         # Update request
@@ -352,12 +359,12 @@ class ContextManager:
         session_id: str, 
         semantic_plan: Dict[str, Any],
         execution_plan: Dict[str, Any],
-        chua_co_so: bool = False,
     ):
         """Extract context from current query and save for future use.
 
-        B102: chua_co_so=True (nhanh MES loi sau khi chot ke hoach) -> danh dau ngu canh nay CHUA CO SO truoc khi
-        ghi: bang vua xem (last_result) con la so cua ky truoc, cau tiep khong duoc doc no nhu so cua ky nay."""
+        B102/B102b: ngu canh nay LUON duoc danh dau CHUA CO SO truoc khi ghi: bang vua xem (last_result) con la so cua
+        ky truoc cho toi khi luot nay ghi bang moi (set_last_result xoa dau). Luot khong ghi bang (MES loi, rong, tu
+        choi) thi dau o lai, cau tiep khong doc bang cu nhu so cua ky nay. Chi app.py (_luu_ngu_canh_luot) goi."""
         updates = {}
         
         logger.info(f"Extracting context for session {session_id}")
@@ -369,6 +376,10 @@ class ContextManager:
         if filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
+        # B102b v2: pham vi nha may cua CA yeu cau. Cau mot nha may -> [] (xoa pham vi nhieu nha may cu, khong de
+        # "con DJVN?" sau cau hai nha may bi keo ve ca hai).
+        _fcs = execution_plan.get("_pham_vi_nha_may")  # planner.PHAM_VI_NHA_MAY (khong import: tranh vong)
+        updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
         
         # Extract time range: QueryBuilder normalizes filters.time_range into
         # filters.from / filters.to, so look there too (top-level keys are legacy).
@@ -402,11 +413,10 @@ class ContextManager:
             updates["process_types"] = filters["processTypes"]
         
         if updates:
-            if chua_co_so:
-                # Dau TRUOC ngu canh: ghi dau loi thi khong ghi ngu canh (khong bao gio co ky moi + bang cu)
-                await cache.danh_dau_chua_co_so(session_id, {
-                    "factory_code": updates.get("factory_code"), "last_time_from": updates.get("last_time_from"),
-                    "last_time_to": updates.get("last_time_to"), "last_entity": updates.get("last_entity")})
+            # Dau TRUOC ngu canh: ghi dau loi thi khong ghi ngu canh (khong bao gio co ky moi + bang cu)
+            await cache.danh_dau_chua_co_so(session_id, {
+                "factory_code": updates.get("factory_code"), "last_time_from": updates.get("last_time_from"),
+                "last_time_to": updates.get("last_time_to"), "last_entity": updates.get("last_entity")})
             await self.update_context(session_id, updates)
             logger.info(f"Saved context updates: {list(updates.keys())}")
         else:

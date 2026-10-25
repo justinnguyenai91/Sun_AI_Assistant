@@ -142,7 +142,7 @@ def dat(ten, kq_ten, in_sai=False):
 
 
 # ---------------------------------------------------------------- 1. hanh vi tren cay hien tai
-out = chay_probe(BACKEND)
+out = chay_probe(BACKEND, list(KY_VONG))
 kq, log = out.get("kq") or {}, out.get("log") or ""
 check("probe tra du %d chuoi (duoc %d)" % (len(KY_VONG), len(kq)), set(kq) == set(KY_VONG))
 for ten in KY_VONG:
@@ -183,12 +183,13 @@ async def _cache_ca():
     check("cache: bang doc duoc khi chua danh dau", await c.get_last_result("s") == [{"a": 1}])
     await c.danh_dau_chua_co_so("s", {"last_time_from": "2026-10-22"})
     check("cache: danh dau -> get_last_result None", await c.get_last_result("s") is None)
-    check("cache: get_chua_co_so tra ky", (await c.get_chua_co_so("s") or {}).get("last_time_from") == "2026-10-22")
+    check("cache: dau luu ky da ghi", json.loads(c.redis_client.d.get(RC.khoa_chua_co_so("s")) or "null") ==
+          {"last_time_from": "2026-10-22"})
     check("cache: phien khac khong bi an", (await c.get_last_result("s2")) is None and "s2" not in str(c.redis_client.d))
     check("cache: khoa_phien co khoa chua_co_so (xoa phien xoa ca dau)", RC.khoa_chua_co_so("s") in RC.khoa_phien("s"))
     await c.set_last_result("s", [{"a": 2}])
     check("cache: bang moi -> het dau, doc bang moi", await c.get_last_result("s") == [{"a": 2}]
-          and await c.get_chua_co_so("s") is None)
+          and RC.khoa_chua_co_so("s") not in c.redis_client.d)
     c.redis_client = _R(loi_exists=True)
     await c.redis_client.setex("session:s:last_result", 1, json.dumps([{"a": 3}]))
     check("cache: Redis loi khi kiem dau -> None (khong lo bang)", await c.get_last_result("s") is None)
@@ -207,7 +208,7 @@ try:
     if ok_goc:
         with tarfile.open(fileobj=io.BytesIO(g.stdout)) as tf:
             tf.extractall(tmp, filter="data")
-        kq_cu = chay_probe(os.path.join(tmp, "Backend")).get("kq") or {}
+        kq_cu = chay_probe(os.path.join(tmp, "Backend"), list(KY_VONG)).get("kq") or {}
         check("ban %s tra du chuoi" % GOC, set(kq_cu) == set(KY_VONG))
         for ten in LOI_GOC:
             check("ban %s tai hien loi o %s" % (GOC, ten), not dat(ten, kq_cu.get(ten)))
@@ -223,19 +224,13 @@ finally:
 
 # ---------------------------------------------------------------- 3. dot bien (ban sao trong mkdtemp)
 CHON_DB = ["h1859_dj", "h1859_hq", "vi_ct_homqua", "vi_401_t8", "so_cu_bd", "so_moi"]
-LUU = "                        await context_manager.extract_and_save_context(session_id, *_kh_loi, chua_co_so=True)\n"
-# BAI 55 (co chu y): MesChuaCoApi (ke hoach da chot, MES khong co API) di CUNG nhanh luu ngu canh B102 -> moc
-# theo dong moi; hai dot bien duoi chi bo dung phan ten cua chung, giu MesChuaCoApi.
-BAT = "            except (httpx.TransportError, httpx.HTTPStatusError, MesAuthError, MesChuaCoApi):\n"
+LUU = "            await _luu_ngu_canh_luot(session_id, user_id, _planner_mod.ke_hoach_luot(_cho_ke_hoach))\n"
 DOT_BIEN = {
     "bo luu ngu canh khi MES loi": [("app/app.py", LUU, "                        pass\n")],
     "planner khong ghi ke hoach da chot": [("app/planner/planner.py",
                                             "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
-    "chi luu khi HTTPStatusError (bo timeout/401)": [("app/app.py", BAT,
-                                                       "            except (httpx.HTTPStatusError, MesChuaCoApi):\n")],
-    "chi luu khi timeout/401 (bo 599/404)": [("app/app.py", BAT,
-                                               "            except (httpx.TransportError, MesAuthError, MesChuaCoApi):\n")],
-    "nhanh loi khong danh dau chua co so": [("app/app.py", "*_kh_loi, chua_co_so=True)", "*_kh_loi)")],
+    "khong danh dau chua co so": [("app/planner/context_manager.py", "            await cache.danh_dau_chua_co_so(session_id, {",
+                                   "            await cache.set(\"khac\", {")],
     "get_last_result bo qua dau": [("app/cache/redis_cache.py",
                                     "await self.redis_client.exists(khoa_chua_co_so(session_id)):", "False:")],
     "bang moi khong xoa dau": [("app/cache/redis_cache.py",
