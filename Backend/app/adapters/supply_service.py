@@ -694,8 +694,32 @@ class SupplyService:
         phai lien nhau: "nhap kho, xuat kho" la hai cau hoi rieng, khong nhan."""
         import re as _re
 
-        return bool(_re.search(r"(nh[ậa]p\W{0,3}xu[ấa]t|xu[ấa]t\W{0,3}nh[ậa]p)\W{0,3}(t[ồo]n|kho)"
-                               r"|bi[ếe]n\s*[đd][ộo]ng\s*(c[ủu]a\s*)?t[ồo]n|\bnxt\b", raw, _re.IGNORECASE))
+        if _re.search(r"(nh[ậa]p\W{0,3}xu[ấa]t|xu[ấa]t\W{0,3}nh[ậa]p)\W{0,3}(t[ồo]n|kho)"
+                      r"|bi[ếe]n\s*[đd][ộo]ng\s*(c[ủu]a\s*)?t[ồo]n", raw, _re.IGNORECASE):
+            return True
+        # B09c2b5 (a): "nxt" chi la viet tat khi dung rieng. Ma = dinh chu/so/`_` o hai
+        # phia, hoac theo sau la gach + so ("NXT-01", ke ca cach quanh gach — cung luat
+        # B09c2b5a cua thuc_the._la_ma_gach_so). Gach + chu cai KHONG phai ma: "NXT-T8"
+        # la bao cao NXT ky T8 (test_b09c2b3_pha bat phai nhan) nen van nhan; khoang trang
+        # tach roi ("NXT 01") cung khong phai ma dinh.
+        # Chi dich toan-chieu-rong sang ASCII cho nhanh nxt ("ＮＸＴ" -> "nxt",
+        # "１" -> "1", khoang rong U+3000 -> khoang trang): KHONG dung NFKC toan cuc,
+        # vi NFKC ghep ca chu tach dau (NFD) thanh dang ghep va pha test_b09c2b1_pha (U)
+        # — test do khang dinh chuoi NFD phai truot regex hien tai.
+        _fw = str.maketrans({chr(0xFF01 + i): chr(0x21 + i) for i in range(94)})
+        _fw[0x3000] = " "
+        t = raw.translate(_fw)
+        for m in _re.finditer(r"nxt", t, _re.IGNORECASE):
+            truoc = t[m.start() - 1] if m.start() > 0 else ""
+            sau = t[m.end():]
+            if truoc and (truoc.isalnum() or truoc == "_"):
+                continue
+            if sau and (sau[0].isalnum() or sau[0] == "_"):
+                continue
+            if _re.match(r" ?- ?\d", sau):
+                continue
+            return True
+        return False
 
     @staticmethod
     def _inout_cols() -> List[Tuple[str, str, str]]:

@@ -162,6 +162,41 @@ entities:
       - nhap xuat kho
       - xuất nhập kho
       - xuat nhap kho
+      # B09c2b5: cung dang _stock_inout nhan — dao thu tu, gach noi, nhieu khoang trang,
+      # gach cheo, bien dong ton. Registry khop literal (khong chuan hoa khoang trang /
+      # gach noi) nen phai ghi tay tung dang; khong them dang nao _stock_inout tu choi.
+      - nhập xuất tồn
+      - nhap xuat ton
+      - xuất nhập tồn
+      - xuat nhap ton
+      - nhập-xuất-tồn
+      - nhap-xuat-ton
+      - xuất-nhập-tồn
+      - xuat-nhap-ton
+      - nhập-xuất-kho
+      - nhap-xuat-kho
+      - xuất-nhập-kho
+      - xuat-nhap-kho
+      - nhập  xuất  tồn
+      - nhap  xuat  ton
+      - xuất  nhập  tồn
+      - xuat  nhap  ton
+      - nhập  xuất  kho
+      - nhap  xuat  kho
+      - xuất  nhập  kho
+      - xuat  nhap  kho
+      - nhập/xuất/tồn
+      - nhap/xuat/ton
+      - xuất/nhập/tồn
+      - xuat/nhap/ton
+      - nhập/xuất/kho
+      - nhap/xuat/kho
+      - xuất/nhập/kho
+      - xuat/nhap/kho
+      - biến động tồn
+      - bien dong ton
+      - biến động của tồn
+      - bien dong cua ton
     synonyms:
       - tồn kho
       - ton kho
@@ -184,6 +219,37 @@ entities:
       - nhap xuat kho
       - xuất nhập kho
       - xuat nhap kho
+      # B09c2b5: nhu priority_synonyms (tru dang da co o tren).
+      - xuất nhập tồn
+      - xuat nhap ton
+      - nhập-xuất-tồn
+      - nhap-xuat-ton
+      - xuất-nhập-tồn
+      - xuat-nhap-ton
+      - nhập-xuất-kho
+      - nhap-xuat-kho
+      - xuất-nhập-kho
+      - xuat-nhap-kho
+      - nhập  xuất  tồn
+      - nhap  xuat  ton
+      - xuất  nhập  tồn
+      - xuat  nhap  ton
+      - nhập  xuất  kho
+      - nhap  xuat  kho
+      - xuất  nhập  kho
+      - xuat  nhap  kho
+      - nhập/xuất/tồn
+      - nhap/xuat/ton
+      - xuất/nhập/tồn
+      - xuat/nhap/ton
+      - nhập/xuất/kho
+      - nhap/xuat/kho
+      - xuất/nhập/kho
+      - xuat/nhap/kho
+      - biến động tồn
+      - bien dong ton
+      - biến động của tồn
+      - bien dong cua ton
   material_demand:
     canonical: material_demand
     synonyms:
