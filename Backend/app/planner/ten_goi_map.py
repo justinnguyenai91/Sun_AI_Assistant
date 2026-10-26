@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 try:
@@ -29,8 +30,11 @@ except Exception:  # pragma: no cover
     yaml = None
 
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
+from . import lookup as _lookup_mod
+from . import time_expressions as _te
+from .domain_registry import get_registry
 from .factory_registry import api_code
-from .scope_filters import _fold, bien_chung
+from .scope_filters import _TU_MA, _fold, bien_chung
 
 logger = logging.getLogger(__name__)
 
@@ -378,19 +382,99 @@ def _goi_y(ung: str, loai: str, names) -> List[str]:
     return [t for _d, _k, t in scored[:3]]
 
 
+def _la_dang_ma(token):
+    # Dang ma line/thiet bi/cong doan cua scope_filters (khong phai regex moi).
+    for _khoa, _rx, _tu, dang in _TU_MA:
+        try:
+            if re.fullmatch(dang, token, re.IGNORECASE):
+                return True
+        except re.error:
+            continue
+    return False
+
+
+def _token_da_biet(goc, fold_tok, tu_danh_muc, tu_lookup, mau_cot, registry):
+    # True neu token la tu vung Sun da biet (khong phai ten la).
+    if fold_tok in tu_danh_muc or fold_tok in tu_lookup or goc in tu_lookup:
+        return True
+    if goc in _te._DUOI_DEM or goc in _te._DAU_DEM:
+        return True
+    if registry is not None:
+        try:
+            if (registry.parse_metrics(goc)
+                    or registry.canonical_entity(goc, None) is not None
+                    or registry.canonical_action(goc, None) is not None
+                    or registry.parse_group_by(goc)
+                    or registry.priority_entity(goc) is not None):
+                return True
+        except Exception:
+            pass
+    for mau in mau_cot:
+        try:
+            if mau.search(goc) or mau.search(fold_tok):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
+    # True neu ung vien KHONG phai ten la: moi token deu giai thich duoc
+    # bang tu vung / dang ma / moc thoi gian, hoac ung vien la bo ngu
+    # thoi gian: 1 token ngan dung truoc moc thoi gian phu het hau to
+    # (vd in august, from january, on march 2025).
+    nfc_tokens = [unicodedata.normalize('NFC', tok) for tok in tokens]
+    giai_thich = []
+    for tok, nfc_tok in zip(tokens, nfc_tokens):
+        try:
+            goc = _te._bo_tro_ko(nfc_tok)
+        except Exception:
+            goc = nfc_tok
+        if (goc in ma_model or _la_dang_ma(goc) or _la_dang_ma(tok)
+                or _token_da_biet(goc, tok, tu_danh_muc, tu_lookup, mau_cot, registry)):
+            giai_thich.append(True)
+        else:
+            giai_thich.append(False)
+    if all(giai_thich):
+        return True
+    nfc_cand = unicodedata.normalize('NFC', ung)
+    try:
+        spans = []
+        for sp in _te.hieu_thoi_gian(nfc_cand) or []:
+            if sp.get('loai') in ('moc', 'hoi_lai') and sp.get('span'):
+                spans.append((sp['span'][0], sp['span'][1]))
+    except Exception:
+        spans = []
+    if not spans:
+        return False
+    vi_tri = []
+    pos = 0
+    for t in nfc_tokens:
+        vi_tri.append((pos, pos + len(t)))
+        pos += len(t) + 1
+    for i, ok in enumerate(giai_thich):
+        if ok:
+            continue
+        a, b = vi_tri[i]
+        if any(a < se and ss < b for ss, se in spans):
+            giai_thich[i] = True
+    if all(giai_thich):
+        return True
+    for ss, se in spans:
+        if se != len(nfc_cand) or ss <= 0:
+            continue
+        truoc = [t for t, (a, b) in zip(nfc_tokens, vi_tri) if b <= ss]
+        if len(truoc) == 1 and len(truoc[0]) <= 4:
+            return True
+    return False
+
+
 def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
     dung = {"theo", "nao", "chinh", "nay", "cua", "tot", "kem", "nhat", "trong", "tren",
             "khac", "rieng", "san", "tat", "moi", "tung", "code", "cac", "nhung", "hom",
             "thang", "tuan", "ngay", "nam", "the", "thi", "sao", "con", "cho", "voi",
             "and", "for", "with", "per", "all", "chuyen", "duoc", "dang", "bi", "va",
             "hoac", "khong", "phai", "la", "o", "tai", "ve", "den", "tu", "bang"}
-    # Lop gioi tu tieng Anh (lop ngu phap kin, khong phai liet ke theo ca): tu chuc nang
-    # khong the mo dau mot ten. Cue line/model ma ngay sau la gioi tu thi cum danh tu da
-    # hoan chinh ("the motor line in August": "line" la danh tu chinh, "in August" la bo
-    # ngu), khong gioi thieu ten -> bo qua cue do, khong bao khong_thay.
-    _GIOI_TU = {"in", "on", "of", "by", "at", "from", "to", "into", "onto", "upon",
-                "over", "under", "about", "against", "between", "among", "through",
-                "during", "before", "after", "without"}
     cum = [("day chuyen", "line"), ("line", "line"), ("chuyen", "line"),
            (_fold("라인"), "line"), ("model", "model"), (_fold("모델"), "model")]
     cum.sort(key=lambda x: -len(x[0]))
@@ -406,9 +490,36 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
             start = j + 1
     vi_tri.sort()
     ma_set = set()
+    tu_danh_muc = set()
     for _k, muc in names:
+        tu_danh_muc.update(str(_k).split())
         for it in muc:
-            ma_set.add(str(it["ma"]).strip().upper())
+            ma_set.add(str(it['ma']).strip().upper())
+    # Tu vung Sun da biet (S2, v7): chi dung lai cac lop co san, khong
+    # chep danh sach moi. Lop nao nap loi thi rong (khong vo ham).
+    try:
+        tu_lookup = set()
+        for _phan in (_lookup_mod._load() or {}).values():
+            if isinstance(_phan, dict):
+                for _gia_tri in _phan.values():
+                    if isinstance(_gia_tri, str):
+                        tu_lookup.add(_gia_tri.casefold())
+    except Exception:
+        tu_lookup = set()
+    try:
+        from app.ai.phep_tinh import _phu as _nap_phu
+        mau_cot = [mau for _cot, _ds in ((_nap_phu(None) or {}).get('cot') or []) for mau in _ds]
+    except Exception:
+        mau_cot = []
+    try:
+        registry = get_registry()
+    except Exception:
+        registry = None
+    try:
+        from app.planner.tool_selector import _model_trong_cau
+        ma_model = {m.rstrip('.').casefold() for m in _model_trong_cau(s) or []}
+    except Exception:
+        ma_model = set()
     out = []
     da_thay = set()
     cuoi = -1
@@ -442,14 +553,9 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
         while end < len(s) and (s[end].isalpha() or s[end].isdigit() or s[end] in " -"):
             end += 1
         tokens = []
-        dau_tien = True
         for tok in s[pos:end].split():
-            if tok == "-":
+            if tok == '-':
                 continue
-            if dau_tien and tok in _GIOI_TU:
-                tokens = None
-                break
-            dau_tien = False
             if tok in dung:
                 break
             tokens.append(tok)
@@ -460,14 +566,9 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
         ung = " ".join(tokens)
         if re.fullmatch(r"[0-9]+", ung):
             continue
-        # Ma (co the dinh tro tu phi Latin) khong phai ten la: token dau la ma dang
-        # [a-z]{2,6}[0-9]{1,4} (kem hau to -so) + phan du phi Latin, va cac token sau
-        # (neu co) cung phi Latin, thi ung vien chi la "ma + tro tu", khong phai ten.
-        # Truong hop nay tung duoc quet ASCII cu cat ngam o tro tu roi loai bang kiem
-        # tra ma don; quet Unicode phai giu nguyen hanh vi do. Ma + tu Latin sau
-        # ("ra01 foo") thi van bao nhu cu (duoi Latin la tu khac, khong phai tro tu).
-        _m = re.fullmatch(r"[a-z]{2,6}[0-9]{1,4}([-_][0-9]+)?[^\x00-\x7f]*", tokens[0])
-        if _m and all(not any("a" <= c <= "z" or "0" <= c <= "9" for c in t) for t in tokens[1:]):
+        # S2 (v7): bo _GIOI_TU va regex ma cua v6; ung vien duoc giai thich
+        # het bang tu vung / dang ma / moc thoi gian thi khong phai ten la.
+        if _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
             continue
         if ung.upper() in ma_set:
             continue
