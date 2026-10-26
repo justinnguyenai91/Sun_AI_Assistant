@@ -225,19 +225,21 @@ def phan_c():
             ok = False
         check("C2 nguon rac %r khong nem loi" % (nguon,), ok)
     # chuoi rat dai: gioi han thoi gian (che do log khong duoc lam cham request)
+    # CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+    # cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
     import time as _t
-    t0 = _t.perf_counter()
+    t0 = _t.process_time()
     big = [{"lineCode": "L%d" % i, "totalPlanQty": i * 10, "totalActualQty": i * 9, "totalDefectQty": i % 7,
             "oee_pct": "%d,%d" % (i % 100, i % 10)} for i in range(2000)]
     kiem_so.kiem(("Line L5 đạt 90%, tổng 123.456 sp. " * 400), "x", {"rows": [big], "nhan_dinh": [ND]})
-    dt = _t.perf_counter() - t0
+    dt = _t.process_time() - t0
     print("C3 DO: 2000 dong x 5 cot + 16 KB van ban -> %.2f s" % dt)
     check("C3 2000 dong + 16 KB van ban < 5 s (%.2f)" % dt, dt < 5)
-    t0 = _t.perf_counter()
+    t0 = _t.process_time()
     for xau in ("1" * 20000, "1." * 10000, "1," * 10000, "thang " * 4000, "a1-" * 6000, "​1" * 10000,
                  " " * 20000 + "x", " - " * 7000, "** " * 7000, "1 /" * 7000, "top #" * 5000):
         kiem_so.kiem(xau, xau, {"van_ban": [xau]})
-    check("C4 ReDoS 11 xau 20 KB < 5 s", _t.perf_counter() - t0 < 5)
+    check("C4 ReDoS 11 xau 20 KB < 5 s", _t.process_time() - t0 < 5)
     # contextvar: chua begin -> ghi_nguon bo qua; begin -> ghi; rac khong nem
     import contextvars
     ctx = contextvars.copy_context()
@@ -982,15 +984,15 @@ def phan_i():
     # nhom nghin lui tu trai sang mot lan -> tuyen tinh, xau dai gap doi khong duoc cham gap 4
     for xau in ("1 234" * 4000, "1 " * 10000, "1 2345 " * 3000, "\u202f1" * 10000, "1\u2011" * 10000,
                 "12 345" + " 678" * 5000 + "9", "1" + " 000" * 5000 + ",", "- 1 000 " * 3000):
-        t0 = _t.perf_counter()
+        t0 = _t.process_time()
         kiem_so.kiem(xau, xau, {"van_ban": [xau]})
-        dt = _t.perf_counter() - t0
+        dt = _t.process_time() - t0
         check("I13 ReDoS %r x %d < 2,5 s (%.2f)" % (xau[:8], len(xau), dt), dt < 2.5)
-    t0 = _t.perf_counter()
+    t0 = _t.process_time()
     kiem_so._token_so("1" + " 000" * 2400)
-    t1 = _t.perf_counter()
+    t1 = _t.process_time()
     kiem_so._token_so("1" + " 000" * 4800)
-    t2 = _t.perf_counter()
+    t2 = _t.process_time()
     check("I14 tach so tuyen tinh (%.3f -> %.3f s)" % (t1 - t0, t2 - t1), (t2 - t1) < 4 * (t1 - t0) + 0.05)
 
 

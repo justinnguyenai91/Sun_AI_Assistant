@@ -9,6 +9,8 @@ import os
 import random
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 _AQ = os.path.abspath(os.path.dirname(__file__))
@@ -67,13 +69,13 @@ def _kha_dung(v, pool, so_dong):
 
 def chay(nd, locale="vi", rows=None, q="sản lượng theo line", co_bang=True, nhan=""):
     nguon = {"nhan_dinh": [nd, None], "rows": [rows or []], "van_ban": []}
-    t0 = time.time()
+    t0 = time.process_time()
     try:
         cau, loai = chan_so.cau_mau(nguon, q, locale, co_bang)
     except Exception as e:  # noqa: BLE001
         check("SAP %s: %s" % (nhan, type(e).__name__), False)
         return None, None
-    dt = time.time() - t0
+    dt = time.process_time() - t0
     check("%s: < 2 s (%.2f)" % (nhan, dt), dt < 2)
     check("%s: khong rong" % nhan, isinstance(cau, str) and len(cau.strip()) > 10)
     check("%s: loai hop le" % nhan, loai in ("cau_mau", "cau_co_dinh"))

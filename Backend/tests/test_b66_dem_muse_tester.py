@@ -3,6 +3,8 @@
 import math
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -157,18 +159,18 @@ check("ngay-khong-gio khong dem", k["so_luot"] == 0 and k["bo_dong"] == 1, k)
 k = dem([R("2026-10-19", serialNo="x"), R(IN, serialNo="y")], "00:00", "23:59")
 print("GHI  CAN HOI: khung ca ngay 00:00-23:59 + dong chi co ngay -> so_luot=%d bo_dong=%d (de C18: bo_dong, khong dem)" % (k["so_luot"], k["bo_dong"]))
 # ---- hieu nang / rac
-t = time.time()
+t = time.process_time()
 rows = [R(IN, serialNo=str(i % 5000)) for i in range(100000)]
 dem(rows)
-check("100k dong < 1s (dem)", time.time() - t < 1.0, time.time() - t)
+check("100k dong < 1s (dem)", time.process_time() - t < 1.0, time.process_time() - t)
 for junk in ("2026-10-19T" + "1" * 100000, "2026-10-19T12:30:00." + "9" * 100000 + "Z", "9" * 100000, " " * 100000 + "x",
              "2026-10-19T12:30:00" + "Z" * 100000, "2026-10-19T12:30:00+" + "0" * 100000, "2026-10-19 " * 10000, "\x1c" * 100000):
-    t = time.time()
+    t = time.process_time()
     G(junk)
-    check("rac 100k %r" % junk[:14], time.time() - t < 0.1, time.time() - t)
-t = time.time()
+    check("rac 100k %r" % junk[:14], time.process_time() - t < 0.1, time.process_time() - t)
+t = time.process_time()
 N("​" * 100000 + "S1")
-check("nhan 100k Cf < 0.1s", time.time() - t < 0.1, time.time() - t)
+check("nhan 100k Cf < 0.1s", time.process_time() - t < 0.1, time.process_time() - t)
 
 for g in ghi:
     print("GHI  " + g)

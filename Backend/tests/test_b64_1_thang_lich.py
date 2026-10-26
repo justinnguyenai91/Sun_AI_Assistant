@@ -18,6 +18,8 @@ import logging
 import os
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date
 
@@ -308,10 +310,10 @@ def phan_5():
     for L in ("1 tháng " * 3000, "1" * 20000 + " tháng", "1 " + ZW * 20000 + "x", "tháng 1 năm " * 3000,
               "1년" * 5000, "1 months " * 3000, "1 " * 10000 + "năm", "2 năm " * 3000 + "2025",
               "ngày 1 tháng " * 3000, " " * 20000 + "6 tháng"):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(L, D)
         te.hieu_thoi_gian(L, D)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("(5) ReDoS < 1 s (%r..., %.2f s)" % (L[:20], dt), dt < 1.0)
 
 
