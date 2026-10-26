@@ -59,11 +59,11 @@ moi() { # dung lai INBOX/OUTBOX/WS sach
   touch "$T/home/.cline-m1/.dang_nhap_ok" "$T/home/.cline-m2/.dang_nhap_ok"
   : > "$T/nhat"
 }
-goi() { # $1 ma, $2 luong-dong, $3 thu-tu ("" = khong co), $4 kieu GIA, $5 khong-giao ("")
+goi() { # $1 ma, $2 luong-dong, $3 thu-tu ("" = khong co), $4 kieu GIA, $5 khong-giao (""), $6 vong (1)
   mkdir -p "$T/inbox/$1"
   {
     echo "Luồng: $2"
-    echo "Vòng: 1"
+    echo "Vòng: ${6:-1}"
     [ -n "$3" ] && echo "Thứ tự: $3"
     [ -n "${5:-}" ] && echo "Không giao: $5"
     echo
@@ -77,8 +77,10 @@ chay() { # $1 luong; them bien qua env
   env HOME="$T/home" PATH="$T/bin:$PATH" MUSE_CLINE=cline MUSE_INBOX="$T/inbox" MUSE_OUTBOX="$T/outbox" \
       MUSE_WS="$T/ws" MUSE_LOGCHUNG="$T/logc" MUSE_NGU=0 MUSE_NGU_GIUA=0 MUSE_NGU_MANG=0 MUSE_MOT_VONG=1 \
       FAKE_NHAT="$T/nhat" FAKE_KB="$T/kb" FAKE_LENH="$T/lenh" MUSE_OUTBOX="$T/outbox" \
-      ${CHAT_GIAY:+MUSE_CHAT_GIAY=$CHAT_GIAY} timeout 120 bash "$RUNNER" "$1" >/dev/null 2>&1
+      ${CHAT_GIAY:+MUSE_CHAT_GIAY=$CHAT_GIAY} timeout "${TO:-120}" bash "$RUNNER" "$1" >/dev/null 2>&1
 }
+log_dong() { grep -c -- "$2" "$T/ws/$1/chay_luong.log" 2>/dev/null; }
+khoa() { mkdir -p "$T/outbox/$1/.nhan-v$2"; echo "$3 2026-10-26 00:00:00" > "$T/outbox/$1/.nhan-v$2/luong"; } # ma vong luong
 nhat() { awk '{print $2}' "$T/nhat" | paste -sd' '; }
 
 # ===== (a) chat-mode -> giao lai 1 lan -> lan 2 van chat -> KHONG-XONG CHAT-MODE =====
@@ -181,6 +183,46 @@ ca_e() {
   done
 }
 
+# ===== (f) loi quyen khi giu khoa: khong quay nong, log 1 lan, goi khac van chay =====
+ca_quyen() {
+  moi; goi MUSE-Q M1 1 thuong; goi MUSE-R M1 2 thuong; goi MUSE-S M1 1 thuong; goi MUSE-U M1 1 thuong
+  mkdir -p "$T/outbox/MUSE-Q"; chmod 555 "$T/outbox/MUSE-Q"          # outbox khong ghi duoc
+  mkdir -p "$T/outbox/MUSE-S"; : > "$T/outbox/MUSE-S/.nhan-v1"        # cho khoa bi chiem boi FILE (khong phai luong khac)
+  khoa MUSE-U 1 M1; chmod 555 "$T/outbox/MUSE-U"                      # khoa cua chinh minh nhung outbox khong ghi duoc
+  local rc n tong m
+  TO=5 chay M1; rc=$?
+  chmod 755 "$T/outbox/MUSE-Q" "$T/outbox/MUSE-U"
+  tong=$(wc -l < "$T/ws/M1/chay_luong.log")
+  for m in MUSE-Q MUSE-S MUSE-U; do
+    n=$(log_dong M1 "LOI khoa $m")
+    [ "$n" -eq 1 ] || { echo "  $m log_loi=$n rc=$rc tong_log=$tong nhat=$(nhat)"; return 1; }
+  done
+  [ "$rc" -eq 0 ] && [ "$tong" -lt 12 ] && [ "$(nhat)" = "MUSE-R" ] \
+    || { echo "  rc=$rc tong_log=$tong nhat=$(nhat)"; return 1; }
+}
+# ===== (g) luong khac dang giu khoa vong hien tai: khong nhan, khong quay nong =====
+ca_khoa_khac() {
+  moi; goi MUSE-H "M1|M2" 1 thuong; khoa MUSE-H 1 M1
+  local rc
+  TO=5 chay M2; rc=$?
+  [ "$rc" -eq 0 ] && [ -z "$(nhat)" ] && [ "$(wc -l < "$T/ws/M2/chay_luong.log")" -lt 5 ] \
+    || { echo "  rc=$rc nhat=$(nhat) log=$(wc -l < "$T/ws/M2/chay_luong.log")"; return 1; }
+}
+# ===== (h) Vòng 2: khoa theo vong =====
+ca_vong2() {
+  moi
+  goi MUSE-V "M1|M2" 1 thuong M1 2; khoa MUSE-V 1 M1   # vong 1 M1 da lam; vong 2 cam M1 -> M2 phai nhan
+  goi MUSE-W "M1|M2" 2 thuong "" 2; khoa MUSE-W 2 M1   # vong 2 M1 dang giu (vd sau loi mang) -> M2 khong nhan, M1 nhan lai
+  local rc
+  TO=10 chay M2; rc=$?
+  [ "$rc" -eq 0 ] && [ "$(nhat)" = "MUSE-V" ] || { echo "  M2 rc=$rc nhat=$(nhat)"; return 1; }
+  grep -q '^M2 ' "$T/outbox/MUSE-V/.nhan-v2/luong" && grep -q '^M1 ' "$T/outbox/MUSE-V/.nhan-v1/luong" \
+    || { echo "  khoa MUSE-V sai"; return 1; }
+  : > "$T/nhat"
+  TO=10 chay M1; rc=$?
+  [ "$rc" -eq 0 ] && [ "$(nhat)" = "MUSE-W" ] || { echo "  M1 rc=$rc nhat=$(nhat)"; return 1; }
+}
+
 kiem "(a) chat-mode -> giao lai L2 -> lan 2 KHONG-XONG CHAT-MODE" ca_a
 kiem "(a2) chat-mode -> L2 lam duoc -> XONG" ca_a2
 kiem "(b) bai co run_commands ket thuc nhanh khong bi giao lai; bai XONG khong bi giao lai" ca_b
@@ -190,18 +232,27 @@ kiem "(d) Luồng M1|M2 + Không giao" ca_d
 kiem "(d2) 2 luong dong thoi khong nhan trung goi" ca_d2
 kiem "(d3) tuong thich Luong khong dau / **Luồng:**" ca_d3
 kiem "(e) cho.sh ma thoat 0/1/2" ca_e
+kiem "(f) loi quyen giu khoa: log 1 lan, khong quay nong, goi khac van chay" ca_quyen
+kiem "(g) luong khac giu khoa vong hien tai: khong nhan, khong quay nong" ca_khoa_khac
+kiem "(h) Vòng 2: khoa .nhan-v<Vòng> rieng tung vong" ca_vong2
 
+dot_bien() { # $1 ten, $2 bieu thuc sed, $3 ca phai DO
+  local M="$T/dotbien.sh" goc=$RUNNER
+  sed "$2" "$RUNNER" > "$M"
+  if cmp -s "$M" "$RUNNER"; then echo "SAI  dot bien '$1' khong ap duoc"; sai=$((sai+1)); return; fi
+  RUNNER=$M
+  if "$3" > /dev/null 2>&1; then echo "SAI  dot bien '$1': $3 van XANH"; sai=$((sai+1))
+  else echo "DAT  dot bien '$1': $3 DO"; dat=$((dat+1)); fi
+  RUNNER=$goc
+}
 if [ "${1:-}" = "--dot-bien" ]; then
-  echo "--- DOT BIEN: bo dieu kien 0 run_commands ---"
-  M="$T/dotbien.sh"
-  sed 's/if \[ "\$nrc" -eq 0 \]; then/if true; then/' "$RUNNER" > "$M"
-  if cmp -s "$M" "$RUNNER"; then echo "SAI  dot bien khong ap duoc (khong tim thay dieu kien)"; sai=$((sai+1))
-  else
-    RUNNER_GOC=$RUNNER; RUNNER=$M
-    if ca_b > /dev/null; then echo "SAI  dot bien: (b) van XANH — test khong bat duoc"; sai=$((sai+1))
-    else echo "DAT  dot bien: (b) DO nhu mong doi"; dat=$((dat+1)); fi
-    RUNNER=$RUNNER_GOC
-  fi
+  echo "--- DOT BIEN ---"
+  dot_bien "bo dieu kien 0 run_commands" 's/if \[ "\$nrc" -eq 0 \]; then/if true; then/' ca_b
+  dot_bien "bo chan goi loi khoa (BO_QUA)" 's/\[ "\$kq" -eq 2 \] && BO_QUA\[\$ma\]=1/:/' ca_quyen
+  dot_bien "loi khoa coi nhu luong khac giu" 's/\[ -d "\$k" \] || return 2/[ -d "$k" ] || return 1/' ca_quyen
+  dot_bien "bo kiem outbox ghi duoc" '/\[ -w "\$OUTBOX\/\$1" \] || return 2/d' ca_quyen
+  dot_bien "bo kiem khoa theo vong o nhan_duoc" '/\[ -d "\$OUTBOX\/\$ma\/\.nhan-v\$v" \]/d' ca_khoa_khac
+  dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
 fi
 echo "TONG: dat $dat, sai $sai"
 [ "$sai" -eq 0 ]

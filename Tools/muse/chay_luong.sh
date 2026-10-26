@@ -12,7 +12,8 @@
 #   - Bo qua goi da co outbox/<ma>/XONG.txt | KHONG-XONG.txt | XONG-BO.txt | DA-CHUYEN.txt.
 #   - Hai luong khong nhan trung goi: khoa nguyen tu mkdir outbox/<ma>/.nhan-v<Vòng> (ben trong: file luong = ten luong).
 #     Khoa giu lai lam dau vet; vong sau (muse_nhan --vong doi "Vòng: N") co khoa moi. Muon giao lai cung vong cho
-#     luong khac: xoa thu muc khoa do.
+#     luong khac: xoa thu muc khoa do. Khong tao/ghi duoc khoa vi quyen/dia (khac voi luong khac giu that) -> log 1 lan,
+#     bo qua goi do toi lan ranh sau, khong quay nong.
 #   - Chep goi vao ~/ws/<luong>/<ma>/ -> chay Cline -y (toi da 3 gio).
 # Sau moi luot Cline:
 #   - Loi mang tam thoi: thu lai toi da 3 lan. Het han muc mien phi: ngu roi lam lai.
@@ -74,8 +75,12 @@ nhan_duoc() {
   [ -n "$kg" ] && co_luong "$kg" && return 1
   for k in XONG.txt KHONG-XONG.txt XONG-BO.txt DA-CHUYEN.txt; do [ -e "$OUTBOX/$ma/$k" ] && return 1; done
   [ -e "$WS/$ma/.dang_chay" ] && return 1
+  # Goi luong khac dang giu khoa vong hien tai -> khong phai viec cua minh. Dong nay KHONG thua: thieu no, chon_goi
+  # cu tra lai goi do, giu_khoa that bai, vong chinh quay nong suot thoi gian luong kia lam bai (test ca_khoa_khac).
   v=$(vong_cua "$ma")
   [ -d "$OUTBOX/$ma/.nhan-v$v" ] && [ "$(chu_khoa "$ma" "$v")" != "$LUONG" ] && return 1
+  # Goi giu khoa loi (quyen/dia) trong dot quet nay -> bo qua toi lan ranh sau (xem giu_khoa, vong chinh).
+  [ -n "${BO_QUA[$ma]:-}" ] && return 1
   return 0
 }
 
@@ -92,11 +97,16 @@ chon_goi() {
 }
 
 # Khoa nguyen tu: mkdir chi thanh cong o mot luong. Khoa cua chinh minh (chay lai sau loi mang/het han muc) van nhan.
+# Ma tra ve: 0 da giu (moi hoac cua minh) · 1 luong khac dang giu that (thu muc khoa ton tai) · 2 LOI: khong tao
+# duoc khoa ma thu muc khoa cung khong co (quyen, dia day...) — khac han viec luong khac giu khoa.
 giu_khoa() {
   local k="$OUTBOX/$1/.nhan-v$2"
-  mkdir -p "$OUTBOX/$1" || return 1
+  mkdir -p "$OUTBOX/$1" 2>/dev/null || return 2
+  [ -w "$OUTBOX/$1" ] || return 2   # khoa cu cua minh con do nhung outbox khong ghi duoc: chay Cline cung vo ich
   if mkdir "$k" 2>/dev/null; then echo "$LUONG $(date '+%F %T')" > "$k/luong"; return 0; fi
-  [ "$(chu_khoa "$1" "$2")" = "$LUONG" ]
+  [ -d "$k" ] || return 2
+  [ "$(chu_khoa "$1" "$2")" = "$LUONG" ] && return 0
+  return 1
 }
 
 # CHAT-MODE: lan 1 -> giao lai <ma>-L2; lan 2 (ma da la -L2) hoac khong giao lai duoc -> KHONG-XONG nhan CHAT-MODE.
@@ -142,7 +152,7 @@ lam_goi() {
   t1=$(date +%s)
   rm -f "$WS/$ma/.dang_chay"
   ghi "xong $ma rc=$rc sau $((t1-t0))s"
-  tail -c 300000 "$WS/$ma/cline.log" | sed 's/\x1b\[[0-9;]*m//g' > "$OUTBOX/$ma/cline.log" 2>/dev/null
+  tail -c 300000 "$WS/$ma/cline.log" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' > "$OUTBOX/$ma/cline.log" 2>/dev/null
   tail -200 "$LOG" > "$LOGCHUNG/$LUONG.log" 2>/dev/null
   # Loi mang tam thoi (dut ket noi, qua tai): thu lai toi da 3 lan, khong ghi KHONG-XONG
   if [ ! -e "$OUTBOX/$ma/XONG.txt" ] && tail -c +$((truoc+1)) "$WS/$ma/cline.log" | tail -c 6000 | grep -qiE "ECONNRESET|socket connection was closed|ETIMEDOUT|EAI_AGAIN|overloaded|503 Service|502 Bad|rate limit exceeded"; then
@@ -162,7 +172,7 @@ lam_goi() {
   fi
   # CHAT-MODE: thoat nhanh, Muse khong ghi gi, va luot nay khong co lenh run_commands nao.
   if [ ! -e "$OUTBOX/$ma/XONG.txt" ] && [ ! -e "$OUTBOX/$ma/KHONG-XONG.txt" ] && [ $((t1-t0)) -lt "$CHAT_GIAY" ]; then
-    nrc=$(tail -c +$((truoc+1)) "$WS/$ma/cline.log" | sed 's/\x1b\[[0-9;]*m//g' | grep -cE '^\[run_commands\]')
+    nrc=$(tail -c +$((truoc+1)) "$WS/$ma/cline.log" | sed 's/\x1b\[[0-9;?]*[A-Za-z]//g' | grep -cE '^\[run_commands\]')
     if [ "$nrc" -eq 0 ]; then
       xu_ly_chat_mode "$ma" "Cline thoat sau $((t1-t0))s (rc=$rc), 0 lenh run_commands, Muse khong ghi XONG/KHONG-XONG"
       return
@@ -173,6 +183,7 @@ lam_goi() {
   fi
 }
 
+declare -A BO_QUA=() DA_BAO=()
 ghi "bat dau luong $LUONG, tai khoan $CFG"
 while true; do
   if [ ! -e "$CFG/.dang_nhap_ok" ]; then
@@ -181,9 +192,21 @@ while true; do
   ma=$(chon_goi)
   if [ -z "$ma" ]; then
     [ "$MOT_VONG" = 1 ] && exit 0
+    BO_QUA=()   # het viec: lan ranh sau thu lai cac goi loi khoa (vd da sua quyen)
     sleep "$NGU"; continue
   fi
-  giu_khoa "$ma" "$(vong_cua "$ma")" || { ghi "bo qua $ma: luong khac da giu khoa"; continue; }
+  giu_khoa "$ma" "$(vong_cua "$ma")"; kq=$?
+  if [ "$kq" -ne 0 ]; then
+    # kq=1: luong khac giu khoa that (nhan_duoc se tu loai o lan quet sau). kq=2: loi quyen/dia -> chan goi nay toi
+    # lan ranh sau. Ca hai: ghi log MOT lan moi goi trong ca doi tien trinh, khong quay nong.
+    [ "$kq" -eq 2 ] && BO_QUA[$ma]=1
+    if [ -z "${DA_BAO[$ma.$kq]:-}" ]; then
+      DA_BAO[$ma.$kq]=1
+      if [ "$kq" -eq 2 ]; then ghi "LOI khoa $ma: khong tao/ghi duoc $OUTBOX/$ma/.nhan-v* (quyen?) — bo qua toi lan ranh sau"
+      else ghi "bo qua $ma: luong khac dang giu khoa"; fi
+    fi
+    continue
+  fi
   lam_goi "$ma"
   sleep "$NGU_GIUA"
 done
