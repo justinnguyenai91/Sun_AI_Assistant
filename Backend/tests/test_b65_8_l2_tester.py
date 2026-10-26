@@ -80,12 +80,14 @@ for q in ("sản lượng Nayoung nhà máy", "sản lượng line nay1", "sản
     r = f(q)
     check("nay trong ten ghep khong bat: " + q, r is None, r)
 # ReDoS
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
-t0 = time.time()
+t0 = time.process_time()
 f("sản lượng " + "nay " * 5000)
 f("ế" * 20000 + " nay")
 f("từ " * 7000 + "nay")
-check("ReDoS nay < 1 s", time.time() - t0 < 1.0, time.time() - t0)
+check("ReDoS nay < 1 s", time.process_time() - t0 < 1.0, time.process_time() - t0)
 
 # ---------------------------------------------------------------- 2. khung gio
 r = f("sản lượng 7h-9h hôm qua")
@@ -168,7 +170,7 @@ check("01/01 00:01: nam 2028 chua toi", bool(tl("sản lượng năm 2028")), tl
 gia_gio(12, 0)
 # nhieu loi doc
 check("doc loi -> None (khong nem)", tl(None) is None and tl(12345) is None, (tl(None),))
-check("20000 ky tu < 1 s", (lambda t0: (tl("sản lượng " + "năm sau " * 2500), time.time() - t0)[1] < 1.0)(time.time()), None)
+check("20000 ky tu < 1 s", (lambda t0: (tl("sản lượng " + "năm sau " * 2500), time.process_time() - t0)[1] < 1.0)(time.process_time()), None)
 
 gio_vn.bay_gio = _BG
 for k, v in _SAVED.items():

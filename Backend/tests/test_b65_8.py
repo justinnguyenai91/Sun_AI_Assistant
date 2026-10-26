@@ -22,6 +22,8 @@ import io
 import os
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date
 
@@ -241,14 +243,14 @@ def phan_i():
            "2026년 3분기~" * 1600, "Q3 2026 và tháng 11 " * 1000, "quý 5 " * 3400, "SN-3/9/2026-" * 1600,
            "T8/2025 " + "," * 20000 + " T9", "1분기와 " * 3400, "early " * 3400, "T1 T3 " * 3400)
     for q in mau:
-        t0 = time.time()
+        t0 = time.process_time()
         try:
             te.find(q, D)
             te.hieu_thoi_gian(q, D)
             loi = None
         except Exception as e:  # noqa: BLE001 — chuoi rac khong duoc nem loi
             loi = e
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("I ReDoS %r... (%d ky tu) < 1 s" % (q[:16], len(q)), dt < 1.0 and loi is None, (round(dt, 2), loi))
 
 
@@ -337,10 +339,10 @@ def phan_j():
     # ReDoS cau truc moi
     for q in ("quý 3 năm nay " * 1500, "H1 " * 7000, "nửa đầu " * 2500 + "năm", "올해 3분기 " * 2500,
               "Q3" + ZW * 20000 + "năm nay", "first half of " * 1500):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(q, D)
         te.hieu_thoi_gian(q, D)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("J ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
 
 
@@ -449,10 +451,10 @@ def phan_k():
     for q in ("năm sau " * 2500, "tháng 1 năm sau " * 1200, "nửa năm đầu năm nay " * 1000, "재작년 3분기 " * 2500,
               "Q3" + ZW * 20000 + "năm sau", "thang 1" + " " * 20000 + "nam sau", "6 tháng đầu năm " * 1500,
               "năm trước " * 2500 + "nữa", "tháng 1 " * 3000 + "năm tới"):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(q, D)
         te.hieu_thoi_gian(q, D)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("K ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
 
 
@@ -645,11 +647,11 @@ def phan_q():
                 check("Q bat bien find trong hs %r" % q, any(
                     x["loai"] == "moc" and (x["from"], x["to"], x["key"], x["text"]) == (f["from"], f["to"], f["key"],
                                                                                           f["text"]) for x in hs(q)), (f, hs(q)))
-        t0 = time.time()
+        t0 = time.process_time()
         te.hieu_thoi_gian("7h " * 6000, D)
         te.hieu_thoi_gian("7h-9h ngày mai " * 1500, D)
         te.hieu_thoi_gian("thứ hai 1/2 " * 1500, D)
-        check("Q ReDoS gio le / tu ngay < 1 s", time.time() - t0 < 1.0, time.time() - t0)
+        check("Q ReDoS gio le / tu ngay < 1 s", time.process_time() - t0 < 1.0, time.process_time() - t0)
     finally:
         from app.dw import gio_vn
         gio_vn.bay_gio = cu
@@ -674,10 +676,10 @@ def phan_o():
     for q in ("nay " * 5000, "từ nay " * 3000, "sản lượng nay " * 1500, "7h-" * 6000, "19:04–" * 3000,
               "từ 19h04 đến " * 1500, "7 " * 10000 + "pm", "19시~" * 5000, "1" + " " * 20000 + "h đến 2h",
               "từ 7h" + ZW * 20000 + "đến 9h", "lúc " * 5000 + "7h-9h", "nay" + ZW * 20000 + "mai"):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(q, D)
         te.hieu_thoi_gian(q, D)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("O ReDoS %r... (%d) < 1 s" % (q[:12], len(q)), dt < 1.0, round(dt, 2))
     # ky tu la (Cc, surrogate le, toan khoang) khong nem loi
     for q in ("\ud800 nay thế nào", "\x00từ 7h đến 9h", "sản lượng\x07nay", "ｎａｙ lỗi gì", "７ｈ－９ｈ", "﻿nay bạn"):

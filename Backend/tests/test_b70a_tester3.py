@@ -10,6 +10,8 @@ Chay: python tests/test_b70a_tester3.py (tu Backend). Khong goi Groq / MES / Red
 """
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,12 +75,12 @@ def s3():
               "7h " + "1" * 30000, "7h " + "a " * 15000 + "- 9", "7h" + " 1" * 15000, "ca " * 10000,
               "which shift " * 3000 + "lot", "lô 1 " * 6000, "ca nào " * 5000, "7h-" * 10000, "lô 9 ca nào " * 2500,
               "7" + " " * 30000 + "9h"):
-        t = time.time()
+        t = time.process_time()
         dau_hieu_ca.co_khung_gio(s)
         dau_hieu_ca.hoi_ca_truy_vet(s)
         dau_hieu_ca.loai_ca(s)
         chua_co_cong_cu(s, (), ())
-        dt = time.time() - t
+        dt = time.process_time() - t
         check("S3 ReDoS %r... %.2fs" % (s[:12], dt), dt < 0.5)
 
 

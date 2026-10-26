@@ -7,6 +7,8 @@ Duoi thuc the (line 2, ca 3, model X...) hoi lai cung chap nhan -> chi dem (NEN)
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -89,9 +91,9 @@ for q in ("từ đầu t10", "từ đầu th10", "đầu th10 đến nay", "từ
 for q in ("từ đầu tháng 10" + " " * 20000 + "x", "từ đầu tháng 10 " + "nhé " * 5000, "since October " + "line 2 " * 3000,
           "từ đầu tháng 10 " + "8h " * 7000, "10월 초부터" + " 지금" * 5000, "since October " + "A" * 20000):
     total += 1
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     TE.find(q[:20000], H)
-    if time.perf_counter() - t0 >= 1.0:
+    if time.process_time() - t0 >= 1.0:
         fails += 1
         print("SAI ReDoS >= 1 s:", q[:30])
 if nen:

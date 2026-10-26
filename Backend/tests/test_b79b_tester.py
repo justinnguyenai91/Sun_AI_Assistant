@@ -4,6 +4,8 @@ dau cau) -> HOI LAI; dau hop le da dang -> giu 01/N..hom nay; ReDoS 20k < 1 s. 0
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -102,12 +104,12 @@ for q in ("-5 từ đầu tháng 10", "số -3 từ đầu tháng 10", "999999 s
 # ReDoS
 for i, s in enumerate(("sản lượng " * 2000, "a" * 20000 + " từ đầu tháng 10", "since " * 3400 + "early October",
                        "trừ " * 5000 + "từ đầu tháng 10", "g5592-ra0-cw " * 1600 + "10월 초부터")):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     try:
         TE.find(s, H)
     except Exception as e:  # noqa: BLE001
         check("redos %d exc" % i, False, e)
-    dtm = time.perf_counter() - t0
+    dtm = time.process_time() - t0
     check("redos %d < 1 s (%.2fs)" % (i, dtm), dtm < 1.0, dtm)
 
 print("DAT — 0 loi / %d ca" % total if fails == 0 else "CO LOI — %d loi / %d ca" % (fails, total))

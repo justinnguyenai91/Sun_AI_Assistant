@@ -59,6 +59,8 @@ def tl(q, loc=None):
     return appmod._cau_ky_tuong_lai(q, loc)
 
 
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 
@@ -159,7 +161,7 @@ for ten, q in (("khung", "từ 7h đến 9h " * 2000), ("khung2", "7h-9h " * 400
                ("kehoach", "kế hoạch " * 2500 + "năm sau"), ("order", "order " * 4000 + "năm sau"),
                ("namsau", "năm sau và " * 2000), ("ko", "오전 7시부터 " * 1500 + "9시까지"), ("am", "7am-" * 5000),
                ("ngay", "1/1/2027 " * 2500)):
-    t0 = time.time()
+    t0 = time.process_time()
     try:
         f(q)
         hs(q)
@@ -167,7 +169,7 @@ for ten, q in (("khung", "từ 7h đến 9h " * 2000), ("khung2", "7h-9h " * 400
         ok = True
     except Exception as e:  # noqa: BLE001
         ok = repr(e)
-    dt_ = time.time() - t0
+    dt_ = time.process_time() - t0
     check("ReDoS %s (%d ky tu) < 2 s va khong nem" % (ten, len(q)), ok is True and dt_ < 2.0, (ok, round(dt_, 2)))
 
 gio_vn.bay_gio = _BG

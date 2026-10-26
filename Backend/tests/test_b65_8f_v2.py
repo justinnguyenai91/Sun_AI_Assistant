@@ -11,6 +11,8 @@ import io
 import json
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -101,10 +103,10 @@ for q in ("7-9 kg hôm qua", "lỗi 7-9 mm hôm qua", "7-9 phút hôm qua"):
 # ReDoS: chuoi lap, de quy doc duoi bi chan do sau
 for unit in ("sáng 7-9 ngày hôm qua ", "sáng 7-9 ngày ", "7-9 tuần sau ", "morning 7-9 day before yesterday "):
     q = unit * (20000 // len(unit))
-    t0 = time.time()
+    t0 = time.process_time()
     te.hieu_thoi_gian(q, H)
     te.find(q, H)
-    dtm = time.time() - t0
+    dtm = time.process_time() - t0
     check("ReDoS %r: %.2fs" % (unit, dtm), dtm < 1.0, dtm)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))

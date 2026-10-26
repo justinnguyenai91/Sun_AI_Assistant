@@ -6,6 +6,8 @@ import datetime as dt
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -176,13 +178,13 @@ LONG += [("7", 10000, "sáng 7" + "-" * 10000 + "9"), ("0", 10000, "sáng " + "0
          ("h", 10000, "sáng 7-9" + "h" * 10000), ("k", 10000, "7-9 " + "kg " * 5000)]
 for unit, n, s in LONG:
     for suf in ("", " hôm qua"):
-        t0 = time.time()
+        t0 = time.process_time()
         try:
             te.find(s + suf, H)
             te.hieu_thoi_gian(s + suf, H)
         except Exception as e:  # noqa: BLE001
             check("ReDoS khong sap '%s'x%d" % (unit, n), False, repr(e))
-        dtm = time.time() - t0
+        dtm = time.process_time() - t0
         check("ReDoS '%s'x%d%s < 1s" % (unit, n, suf), dtm < 1.0, dtm)
 
 if ghi_nhan:

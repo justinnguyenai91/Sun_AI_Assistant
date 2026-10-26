@@ -22,6 +22,8 @@ import json
 import logging
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -108,10 +110,10 @@ def phan_a():
     for s in (5, b"hqua", ["hqua"], {"a": 1}):
         check("A3 kieu la %r -> False" % (s,), co_tu_chi_ky(s) is False)
     # ReDoS / cau rat dai
-    t0 = time.monotonic()
+    t0 = time.process_time()
     co_tu_chi_ky("tuần " * 5000 + "x")
     co_tu_chi_ky("a" * 100000)
-    check("A4 cau rat dai < 0.5 s", time.monotonic() - t0 < 0.5)
+    check("A4 cau rat dai < 0.5 s", time.process_time() - t0 < 0.5)
     check("A5 cau dai co tu chi ky o cuoi van nhan (cat do dai co dinh)", co_tu_chi_ky("line A " * 10 + "hqua"))
 
 
@@ -329,9 +331,9 @@ def phan_a2():
         for s in ("tuần " * (n // 5), "hôm " * (n // 4), "a" * n, "​" * n, "hôm" + " " * n + "qua",
                   "bữa" + "\xa0" * n, "gần đây" + " " * n + "nhất", "tối " * (n // 4), "ngày\n" * (n // 5),
                   "́" * n, "é" * (n // 2)):
-            t0 = time.monotonic()
+            t0 = time.process_time()
             co_tu_chi_ky(s)
-            check("A8 ReDoS %d %r < 0.5s" % (n, s[:6]), time.monotonic() - t0 < 0.5)
+            check("A8 ReDoS %d %r < 0.5s" % (n, s[:6]), time.process_time() - t0 < 0.5)
     # tu chi ky dat SAU 4000 ky tu van phai nhan (cau dan dai) -> neu khong la ro ky cu
     check("A9 tu ky sau 4000 ky tu van bi chan", co_tu_chi_ky("line A " * 700 + "hqua") is True)
 
@@ -461,9 +463,9 @@ def phan_v2():
         check("F3 khong ky %d ky tu" % n, co_tu_chi_ky("line A " * (n // 7)) is False)
     for s in ("3 " * 30000 + "x", "last " * 20000, "2 " * 30000 + "ago", "tuần " * 20000 + "vừa", "thế nào " * 12000,
               "previous" + " " * 100000 + "x", "전" * 100000, "올 " * 50000):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         co_tu_chi_ky(s)
-        check("F4 ReDoS %r < 0.5s" % s[:8], time.monotonic() - t0 < 0.5)
+        check("F4 ReDoS %r < 0.5s" % s[:8], time.process_time() - t0 < 0.5)
     tbc = getattr(appmod, "_tro_bang_cu", None)
     if tbc:
         for s in ("bảng vừa rồi", "vừa rồi đó", "cái vừa rồi theo line", "ở trên line nào cao nhất", "bảng này"):

@@ -2,6 +2,8 @@
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -55,11 +57,11 @@ for c in ["OEE 목표 90%라고 사장님이 했어", "CEO said OEE target 90%",
           "target OEE 90% theo sếp", "OEE target 90% he said"]:
     check("LOI ke lai/nghe noi %r khong duoc luu" % c, not luu(c), c)
 # 5. ReDoS / doi chung
-t = time.time()
+t = time.process_time()
 for c in ["sep " + "a " * 2000, "he " + "x" * 4000 + " said", "사장" + "가" * 4000, "theo sep" + " " * 4000 + "x",
           "my boss " + "a " * 2000, "anh ay " + "noi " * 1000, "", None, "\x00" * 50]:
     check("doi chung %r khong vo" % str(c)[:12], isinstance(A._la_loi_ke_lai(c, NG._chuan), bool))
-check("ReDoS < 1s", time.time() - t < 1.0, time.time() - t)
+check("ReDoS < 1s", time.process_time() - t < 1.0, time.process_time() - t)
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

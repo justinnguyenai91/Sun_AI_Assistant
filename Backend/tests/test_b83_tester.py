@@ -3,6 +3,8 @@
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -67,11 +69,11 @@ for x in (None, 0, 5, [], {}, b"x"):
     except Exception as e:
         chk("kieu la no " + repr(x), False, e)
 # ReDoS
-t = time.time()
+t = time.process_time()
 for s in ["đặt " * 5000, "per the " * 2500, "sếp " * 5000, "그러 " * 5000 + "래", "a" * 20000, "đặt target OEE " + "sếp " * 4000,
           "anh " * 5000, "đồn " * 5000]:
     A._la_loi_ke_lai(s, NG._chuan)
-dt = time.time() - t
+dt = time.process_time() - t
 chk("redos < 1s (%.3fs)" % dt, dt < 1.0, dt)
 print("DAT — 0 loi / %d ca" % n if not fails else "HONG — %d loi / %d ca" % (fails, n))
 sys.exit(1 if fails else 0)

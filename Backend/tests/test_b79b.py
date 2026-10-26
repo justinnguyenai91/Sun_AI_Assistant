@@ -6,6 +6,8 @@ co gio, ky khac, loai tru (vi / khong dau / en / ko) -> HOI LAI (find None). Gom
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -75,10 +77,10 @@ for q, ky in (("từ đầu tháng 10 FY26", None), ("since early October FY2026
 
 # 5. ReDoS: dau dai
 for s in ("line " * 6000 + "từ đầu tháng 10", "trừ " * 6000 + "từ đầu tháng 10", "x" * 20000 + " since early October"):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     TE.find(s, H)
     TE.hieu_thoi_gian(s, H)
-    check("5 ReDoS %r < 1 s" % s[:10], time.perf_counter() - t0 < 1.0, time.perf_counter() - t0)
+    check("5 ReDoS %r < 1 s" % s[:10], time.process_time() - t0 < 1.0, time.process_time() - t0)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
