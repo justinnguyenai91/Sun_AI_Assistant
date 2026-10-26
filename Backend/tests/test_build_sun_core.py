@@ -81,7 +81,7 @@ for bad in ("sun_core", "raw_tms_20260918_old", "raw_tms_20260918; x"):
     except bc.CoreError:
         check("dump %r bi tu choi" % bad, True)
 
-# B20e: doi ban co hai khoi han cuoi (dau / truoc COMMIT); het gio -> giet LAP (dung chung bc._kill_build)
+# B20e: doi ban co hai khoi han cuoi (dau / truoc COMMIT); het gio -> giet LAP (dung chung bc.kill_build)
 _seen = {}
 _real_run = bsc._run
 bsc._run = lambda args, app, what, input_text=None: _seen.update(input=input_text) or ""
@@ -100,7 +100,7 @@ _real_psql, _real_sprun = lr.psql, subprocess.run
 
 
 def _fake_psql(sql, db="postgres", timeout=None):
-    # B05t: _kill_build truyen timeout=KILL_CLIENT_TIMEOUT -> gia phai nhan tham so do
+    # B05t: kill_build truyen timeout=KILL_CLIENT_TIMEOUT -> gia phai nhan tham so do
     _calls.append(sql)
     return _seq.pop(0) if len(_seq) > 1 else _seq[0]
 
@@ -387,20 +387,20 @@ def docker_part():
             sessions_gone()
             check("ket noi muon: sun_core cu nguyen", ver() == v0)
 
-            # (e) B20e: phien doi ban ket noi kip nhung song qua lan giet (bc._kill_build tat han) va chay qua han
+            # (e) B20e: phien doi ban ket noi kip nhung song qua lan giet (bc.kill_build tat han) va chay qua han
             # bang nhieu cau ngan (moi cau < statement_timeout) -> vap khoi han cuoi TRUOC COMMIT, khong doi ban
             n_sleep = 30
             mark = "/tmp/sun_tail_" + secrets.token_hex(4)
-            real_view, real_kill = bsc.view_sql, bc._kill_build
+            real_view, real_kill = bsc.view_sql, bc.kill_build
             bsc.view_sql = lambda cols, schema=bsc.VIEW: (real_view(cols, schema)
                                                           + "DO $$BEGIN PERFORM pg_sleep(1); END$$;\n" * n_sleep)
-            bc._kill_build = lambda app, db: None
+            bc.kill_build = lambda app, db: None
             os.environ["DW_PG_EXEC"] = late_exec(pg_exec, mark, 0, swap_glob, "COMMENT ON SCHEMA")
             try:
                 e = build_err()
             finally:
                 os.environ["DW_PG_EXEC"] = pg_exec
-                bsc.view_sql, bc._kill_build = real_view, real_kill
+                bsc.view_sql, bc.kill_build = real_view, real_kill
             check("truoc COMMIT: doi ban het gio -> CoreError %s" % e[-200:],
                   "doi ban sun_core" in e and "DW_BUILD_TIMEOUT" in e)
             rc, err = wait_mark(cname, mark, n_sleep + 300)

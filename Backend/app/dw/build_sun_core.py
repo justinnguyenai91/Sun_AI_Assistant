@@ -107,8 +107,8 @@ def _q(ident: str) -> str:
 # ----------------------------------------------------------------------------- goi Postgres
 def _kill(app: str) -> None:
     # pg_stat_activity la cua ca cum: giet ca pg_dump (o DB raw) lan psql (o sun_core) cua lan dung nay. B20e: giet
-    # LAP nhu build_core (phien ket noi sau lan giet dau, phien thoat cham) — dung chung bc._kill_build
-    bc._kill_build(app, "postgres")
+    # LAP nhu build_core (phien ket noi sau lan giet dau, phien thoat cham) — dung chung bc.kill_build
+    bc.kill_build(app, "postgres")
 
 
 def _run(args: list, app: str, what: str, input_text=None) -> str:

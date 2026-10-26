@@ -342,7 +342,7 @@ def _pg_user() -> str:
 def _run(args: list, check: bool = True, timeout=None):
     # stdin=DEVNULL: `docker exec -i` se doc stdin cua tien trinh cha (cron/terminal) neu de nguyen.
     # timeout (giay, B05s): mac dinh None = khong han — pg_restore/nap/dung chay hang gio, khong duoc cat.
-    # Chi --check (CHECK_CLIENT_TIMEOUT) va _kill_build (KILL_CLIENT_TIMEOUT, B05t) truyen han: ben kia treo (ong dut, container dung) thi job dem khong treo theo. Qua han:
+    # Chi --check (CHECK_CLIENT_TIMEOUT) va kill_build (KILL_CLIENT_TIMEOUT, B05t) truyen han: ben kia treo (ong dut, container dung) thi job dem khong treo theo. Qua han:
     # subprocess.run giet tien trinh con (docker exec); cau tren may chu tu dung o statement_timeout.
     try:
         p = subprocess.run(_exec_prefix() + args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
