@@ -34,7 +34,7 @@ from . import lookup as _lookup_mod
 from . import time_expressions as _te
 from .domain_registry import get_registry
 from .factory_registry import api_code
-from .scope_filters import _TU_MA, _fold, bien_chung
+from .scope_filters import _fold, bien_chung
 
 logger = logging.getLogger(__name__)
 
@@ -383,14 +383,14 @@ def _goi_y(ung: str, loai: str, names) -> List[str]:
 
 
 def _la_dang_ma(token):
-    # Dang ma line/thiet bi/cong doan cua scope_filters (khong phai regex moi).
-    for _khoa, _rx, _tu, dang in _TU_MA:
-        try:
-            if re.fullmatch(dang, token, re.IGNORECASE):
-                return True
-        except re.error:
-            continue
-    return False
+    # MOT dinh nghia "dang ma": cua thuc_the (tang bao ma la). Token khong phai dang ma theo thuc_the
+    # thi la ung vien TEN, ten_goi_map tu bao khong_thay: khong con khe giua hai dinh nghia
+    # (truoc day scope_filters._TU_MA nhan xyz2 la ma, thuc_the thi khong -> khong tang nao bao).
+    try:
+        from .thuc_the import _co_the_la_ma
+        return bool(_co_the_la_ma(token))
+    except Exception:
+        return False
 
 
 def _token_da_biet(goc, fold_tok, tu_danh_muc, tu_lookup, mau_cot, registry):

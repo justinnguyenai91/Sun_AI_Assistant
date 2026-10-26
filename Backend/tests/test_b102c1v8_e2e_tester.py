@@ -47,14 +47,34 @@ CASES = [
     ("ko3", "라인 CA01 라인 가나다 지난주 생산량"),
     ("ko4", "라인 CA01 라인 QQ77 생산량"),
     ("vi5", "sản lượng line CA01 và line zulu từ tháng 8"),
+    ("en8", "production by line CA01 and line ab1 yesterday"),
+    ("en9", "production by line CA01 and line abc12 yesterday"),
+    ("en10", "production by line CA01 and line q7 last week"),
+    ("vi6", "sản lượng line CA01 và line xyz2 hôm qua"),
+    ("vi7", "sản lượng line CA01 và line ab1"),
+    ("vi8", "sản lượng line CA01 và line abc12 hôm qua"),
+    ("ko5", "라인 CA01 라인 xyz2 어제 생산량"),
+    ("ko6", "라인 CA01 라인 ab1 생산량"),
+    ("ko7", "라인 CA01 라인 abc12 지난주 생산량"),
 ]
 
 # B102c1-dong: ky vong (chuoi bat buoc co / bat buoc khong co trong chat_text). Ma dang-ma (ab12, QQ77) do
 # thuc_the bao nhat quan moi ngon ngu; ten la (foo, zulu, ...) do ten_goi_map bao, `ten` khong dinh moc thoi gian.
-# xyz2 (1 chu so) khong du dang ma cua thuc_the -> im lang o moi ngon ngu, co moc hay khong.
+# Moi ma duoc DUNG MOT tang bao: dang ma theo thuc_the (>=2 chu + >=2 so: ab12, abc12) do thuc_the;
+# xyz2, ab1, q7 khong phai dang ma theo thuc_the -> la ung vien ten -> ten_goi_map bao. Dem so lan xuat hien.
 EXPECT = {
     "en1": (["“foo”"], ["foo yesterday"]),
-    "en2": ([], ["xyz2 yesterday", "could not find"]),
+    "en2": (["“xyz2”"], ["xyz2 yesterday"]),
+    "en3": (["“xyz2”"], ["xyz2 last"]),
+    "en8": (["“ab1”"], ["ab1 yesterday"]),
+    "en9": (["“abc12”"], ["abc12 yesterday"]),
+    "en10": (["“q7”"], ["q7 last"]),
+    "vi6": (["“xyz2”"], ["xyz2 hôm"]),
+    "vi7": (["“ab1”"], []),
+    "vi8": (["“abc12”"], ["abc12 hôm"]),
+    "ko5": (["“xyz2”"], ["어제”"]),
+    "ko6": (["“ab1”"], ["생산량”"]),
+    "ko7": (["“abc12”"], ["지난주”"]),
     "en5": (["“ab12”"], ["ab12 yesterday"]),
     "en6": (["“ab12”"], ["ab12 yesterday"]),
     "en7": (["“zulu”"], ["zulu last", "last week”"]),
@@ -84,6 +104,8 @@ def main():
         chat = str(f["chat"])
         co, khong = EXPECT.get(q["nhan"], ([], []))
         sai = [x for x in co if x not in chat] + [x for x in khong if x in chat]
+        # mot tang: moi ten (trong “...”) chi duoc bao dung mot lan, khong hai tang bao trung
+        sai += [x for x in co if chat.count(x) > 1]
         if q["code"] != 200 or sai:
             loi += 1
             print("  SAI:", q["nhan"], q["code"], sai, repr(chat)[:250])

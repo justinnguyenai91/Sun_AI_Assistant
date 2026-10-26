@@ -66,6 +66,15 @@ def main():
             c0 = vo % ma
             c1 = c0 + moc
             check('ma-%s-%s' % (ten, ma), tens(c0) == tens(c1), (c0, tens(c0), c1, tens(c1)))
+    # 2b. MOT dinh nghia dang ma (thuc_the._co_the_la_ma): xyz2, ab1, q7 khong phai ma -> ten_goi_map bao;
+    # ab12, abc12, QQ77 la ma -> de thuc_the bao, ten_goi_map im lang. Co / khong co moc, vi/en/ko.
+    for tien, moc in [('line %s', ''), ('line %s', ' yesterday'), ('sản lượng line %s', ' hôm qua'), ('라인 %s', ' 어제')]:
+        for ma in ('xyz2', 'ab1', 'q7'):
+            c = (tien % ma) + moc
+            check('khong-phai-ma-%s' % c, tens(c) == [ma], tens(c))
+        for ma in ('ab12', 'abc12', 'QQ77'):
+            c = (tien % ma) + moc
+            check('la-ma-%s' % c, not kt(c), kt(c))
     # 3. mot dong khong nuot tu loai ke tiep (ko: hai "라인" lien tiep) va ten that van bao
     check('ko-hai-loai', tens('라인 CA01 라인 포바 어제 생산량') == ['포바'], tens('라인 CA01 라인 포바 어제 생산량'))
     check('en-hai-loai', tens('production by line CA01 and line foo yesterday') == ['foo'],
