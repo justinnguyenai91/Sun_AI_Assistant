@@ -125,7 +125,6 @@ if rows is not None:
     r = [x for x in rows if x.get('line') == 'L1' and x.get('date') == DAY]
     check('cuoi: lich thieu -> OA None', len(r) == 1 and r[0]['oa_pct'] is None, r)
     check('cuoi: lich thieu -> co ghi chu', has_note(snap, 'đoạn lịch'), notes_vi(snap))
-if fails:
-    print('HONG — %d loi' % fails)
-    sys.exit(1)
-print('DAT — 0 loi')
+# gop-2610-fix: mot dong ket hai nhanh theo mau run_all (test_run_all ca 17)
+print('DAT — 0 loi' if not fails else 'HONG — %d loi' % fails)
+sys.exit(1 if fails else 0)

@@ -223,7 +223,6 @@ print("INFO full:", j[:500])
 RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
 mes_gateway.request = REAL["request"]
 httpx.AsyncClient.post = REAL["post"]
-if fails:
-    print("HONG — %d loi" % fails)
-    sys.exit(1)
-print("DAT — 0 loi")
+# gop-2610-fix: mot dong ket hai nhanh theo mau run_all (test_run_all ca 17)
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
+sys.exit(1 if fails else 0)

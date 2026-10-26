@@ -226,7 +226,6 @@ r = [x for x in rows if x["line"] == "L1"][0]
 print("INFO khong lich: work_minutes=%r oa_pct=%r op_pct=%r oee_pct=%r notes=%r" % (
     r["work_minutes"], r["oa_pct"], r["op_pct"], r["oee_pct"], [vi for vi, _ in snap["notes"]]))
 
-if fails:
-    print("HONG — %d loi" % fails)
-    sys.exit(1)
-print("DAT — 0 loi")
+# gop-2610-fix: mot dong ket hai nhanh theo mau run_all (test_run_all ca 17)
+print("DAT — 0 loi" if not fails else "HONG — %d loi" % fails)
+sys.exit(1 if fails else 0)
