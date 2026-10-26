@@ -72,10 +72,11 @@ def main():
     # Ton du REAL nhom 3: tang thoi gian hien chua nhan cac tu nay
     # (xem ghi chu dau file) nen gate van chan; test rv4 van do
     # 5 ca tuong ung (금주 dl, 분기 cach+dl, 매주, 주말).
+    # BAI59-dong (S2 26/10): moc thoi gian nhan o tang thoi gian -> khong co danh tu chu de -> material_coverage; ghim cu = ton du v5 Muse tu khai
     for cau in ['금주 수급', '금주수급', '분기 수급', '분기수급',
                 '분기의 수급', '매주 수급', '매주수급',
                 '주말 수급', '주말수급']:
-        kiem('g3_tondu_' + cau, ent(cau), None)
+        kiem('g3_tondu_' + cau, ent(cau), mc)
     # Trang thai tang thoi gian hien tai (khoa lai ly do ton du):
     # 3분기 co so van nhan dung, 4 tu tran thi khong.
     t = date(2026, 10, 26)
