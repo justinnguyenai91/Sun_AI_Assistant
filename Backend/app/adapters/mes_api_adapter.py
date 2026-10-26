@@ -721,6 +721,17 @@ class ApiDataAdapter:
             return False
         one_if_missing = meas.get("assume_one_if_missing") is True
         fields = meas.get("field")
+        # B57c (a): ke hoach khong khai cot do xac dinh (thieu / khong phai chuoi /
+        # list toan rong) ma co dong -> khong chac la 0 (planner dem moi dong la 1),
+        # nen False. Rows rong da True o tren, khong anh huong nhanh nay.
+        if isinstance(fields, str):
+            co_cot_do = bool(fields.strip())
+        elif isinstance(fields, list):
+            co_cot_do = any(isinstance(f, str) and f.strip() for f in fields)
+        else:
+            co_cot_do = False
+        if not co_cot_do:
+            return False
         if isinstance(fields, str):
             fields = [fields]
         if not isinstance(fields, list) or not fields:
