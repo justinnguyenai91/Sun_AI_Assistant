@@ -418,25 +418,17 @@ def _token_da_biet(goc, fold_tok, tu_danh_muc, tu_lookup, mau_cot, registry):
     return False
 
 
-def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
+def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry, ma_thuc=frozenset()):
     # True neu ung vien KHONG phai ten la: moi token deu giai thich duoc
     # bang tu vung / dang ma / moc thoi gian, hoac ung vien la bo ngu
-    # thoi gian: 1 token ngan dung truoc moc thoi gian phu het hau to
-    # (vd in august, from january, on march 2025).
-    nfc_tokens = [unicodedata.normalize('NFC', tok) for tok in tokens]
-    giai_thich = []
-    for tok, nfc_tok in zip(tokens, nfc_tokens):
-        try:
-            goc = _te._bo_tro_ko(nfc_tok)
-        except Exception:
-            goc = nfc_tok
-        if (goc in ma_model or _la_dang_ma(goc) or _la_dang_ma(tok)
-                or _token_da_biet(goc, tok, tu_danh_muc, tu_lookup, mau_cot, registry)):
-            giai_thich.append(True)
-        else:
-            giai_thich.append(False)
-    if all(giai_thich):
-        return True
+    # thoi gian: 1 GIOI TU MOC (tap dong cua tang thoi gian) dung truoc moc
+    # thoi gian phu het hau to (vd in august, from january, on march 2025).
+    # B102c1v8: KHONG dung do dai token nua — ten la ngan (foo, abc) truoc moc
+    # van phai bao. Ngoai le cung loi: token CHI TRONG GIONG ma (xyz2) nhung
+    # khong phai ma that cua nha may, dung truoc moc thoi gian cuoi cau, thi
+    # khong duoc coi la 'da biet' — do la ten la kem moc (CA01 that thi van
+    # duoc giai thich vi co trong ma_thuc; zz99 khong kem moc thi giu theo
+    # luat dang ma cua v7, D8/D10).
     nfc_cand = unicodedata.normalize('NFC', ung)
     try:
         spans = []
@@ -445,6 +437,24 @@ def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, re
                 spans.append((sp['span'][0], sp['span'][1]))
     except Exception:
         spans = []
+    span_cuoi = any(se == len(nfc_cand) and ss > 0 for ss, se in spans)
+    nfc_tokens = [unicodedata.normalize('NFC', tok) for tok in tokens]
+    giai_thich = []
+    for tok, nfc_tok in zip(tokens, nfc_tokens):
+        try:
+            goc = _te._bo_tro_ko(nfc_tok)
+        except Exception:
+            goc = nfc_tok
+        dang_ma = _la_dang_ma(goc) or _la_dang_ma(tok)
+        if span_cuoi and dang_ma and goc not in ma_model and goc.upper() not in ma_thuc and tok.upper() not in ma_thuc:
+            dang_ma = False
+        if (goc in ma_model or dang_ma
+                or _token_da_biet(goc, tok, tu_danh_muc, tu_lookup, mau_cot, registry)):
+            giai_thich.append(True)
+        else:
+            giai_thich.append(False)
+    if all(giai_thich):
+        return True
     if not spans:
         return False
     vi_tri = []
@@ -464,7 +474,7 @@ def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, re
         if se != len(nfc_cand) or ss <= 0:
             continue
         truoc = [t for t, (a, b) in zip(nfc_tokens, vi_tri) if b <= ss]
-        if len(truoc) == 1 and len(truoc[0]) <= 4:
+        if len(truoc) == 1 and truoc[0].casefold() in _te.gioi_tu_moc():
             return True
     return False
 
@@ -568,7 +578,7 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
             continue
         # S2 (v7): bo _GIOI_TU va regex ma cua v6; ung vien duoc giai thich
         # het bang tu vung / dang ma / moc thoi gian thi khong phai ten la.
-        if _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
+        if _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry, ma_thuc=ma_set):
             continue
         if ung.upper() in ma_set:
             continue
