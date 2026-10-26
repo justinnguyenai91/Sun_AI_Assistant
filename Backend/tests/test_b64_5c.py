@@ -349,10 +349,10 @@ def case_redos():
            "năm 2026 quý 5 đến ", "quarter 3 to "]
     for m in mau:
         for s in (m * (20000 // len(m)), m + " " * 20000 + "x", m + "​" * 20000):
-            t0 = time.time()
+            t0 = time.process_time()
             te.find(s, D13)
             te.hieu_thoi_gian(s, D13)
-            dt = time.time() - t0
+            dt = time.process_time() - t0
             check("ReDoS %r x%d < 1s" % (m, len(s)), dt < 1.0, round(dt, 3))
 
 

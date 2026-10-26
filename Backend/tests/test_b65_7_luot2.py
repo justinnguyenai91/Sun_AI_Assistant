@@ -134,11 +134,11 @@ def phan_a():
         except Exception as e:  # noqa: BLE001
             ok, r = False, e
         check("A15 dau vao rac khong nem loi: %r" % (q,), ok)
-    t0 = time.time()
+    t0 = time.process_time()
     tt.ma_go_trong_cau("g5592-" * 4000 + "x")
     tt.ma_go_trong_cau("a1-" * 7000)
     pl("sản lượng " + "ab1-" * 5000)
-    check("A16 20.000 ky tu < 0.2 s (%.3f)" % (time.time() - t0), time.time() - t0 < 0.2)
+    check("A16 20.000 ky tu < 0.2 s (%.3f)" % (time.process_time() - t0), time.process_time() - t0 < 0.2)
     # nha may: reviewer (a)
     r = tt.nhan_dien("sản lượng nhà máy ABC hôm qua", "TMS")
     check("A17 'nha may ABC' + ngu canh TMS -> khong dung TMS, hoi lai", r["factory"] == ""

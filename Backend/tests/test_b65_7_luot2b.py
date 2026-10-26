@@ -336,9 +336,9 @@ def phan_e():
     r = km("tổng sản lượng g5592 ra0 cw từ đầu tháng 10")
     check("E qua _kiem_ma_go -> ma_go modelCode", r.get("ma_go") == {M: "modelCode"} and not r.get("hoi"))
     import time
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     tt._ma_cach_khoang("a1 " * 7000, CM_TMS)
-    check("E 21000 ky tu < 1 s", time.perf_counter() - t0 < 1.0)
+    check("E 21000 ky tu < 1 s", time.process_time() - t0 < 1.0)
 
 
 # ============================================================================ H. ca_nhan nhieu_nha_may

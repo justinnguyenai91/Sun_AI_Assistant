@@ -214,10 +214,10 @@ def phan_5():
     D = date(2026, 10, 13)
     for L in ("1 tháng " * 5000, "6 " * 10000 + "tháng", "tháng " * 5000, "1" * 20000 + " năm",
               "ngày 1 tháng " * 5000, "6 months " * 5000, "6개월 " * 5000, " " * 20000 + "6 thang", "line 2 " * 8000 + "tháng"):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(L, D)
         te.hieu_thoi_gian(L, D)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("(5) ReDoS %r %.2fs" % (L[:15], dt), dt < 1.0)
 
 

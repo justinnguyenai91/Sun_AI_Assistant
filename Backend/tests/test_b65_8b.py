@@ -271,12 +271,12 @@ def t_redos():
            "ngày 15-" * (N // 7), "h" * N + "qua", "hqua " * (N // 5), "tuần sắp " * (N // 9), "tháng sắp tới " * (N // 14),
            "​" * N + "ngày mai", "ngày mai​" * (N // 9), "15.10 " * (N // 6), "ngày 5-9 " * (N // 9)]
     for s in mau:
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(s, T)
-        dt1 = time.time() - t0
-        t0 = time.time()
+        dt1 = time.process_time() - t0
+        t0 = time.process_time()
         te.hieu_thoi_gian(s, T)
-        dt2 = time.time() - t0
+        dt2 = time.process_time() - t0
         check("ReDoS find %.2fs hieu %.2fs | %r" % (dt1, dt2, s[:24]), dt1 < 1.0 and dt2 < 1.0)
 
 

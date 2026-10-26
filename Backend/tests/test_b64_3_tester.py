@@ -158,12 +158,12 @@ for ten, sql in (("OR long nhau 50k", F + "(date >= '2026-09-01' OR " * 3000 + "
                  ("so sanh 50k", F + "date >= '2026-09-01' " + "AND date <= '2026-09-30' " * 3000),
                  ("ngoac 20k", F + "(" * 20000 + D + ")" * 20000),
                  ("chu thich /* lap", F + "/* " * 20000 + D)):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     try:
         ly = L.kiem_khop_ky(sql, *T9)
     except Exception as e:  # noqa: BLE001
         ly = "NEM %r" % e
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("ReDoS %s < 1 s (%.2f)" % (ten, dt), dt < 1.0)
     check("ReDoS %s khong nem" % ten, not str(ly).startswith("NEM"), ly)
 
@@ -246,10 +246,10 @@ for ten, sq in V3_QUA:
     check("v3 QUA: " + ten, L.kiem_khop_ky(sq, *T9) == "", L.kiem_khop_ky(sq, *T9)[:120])
 _sq = "SELECT CASE WHEN date < '2026-09-16' THEN 'dau' ELSE 'cuoi' END k, SUM(qty) FROM " + _FA + " WHERE " + D + " GROUP BY 1"
 print("GHI-CHU (khong tinh HONG): CASE nhan 2 nua ky ->", "chan" if L.kiem_khop_ky(_sq, *T9) else "qua")
-_t = time.time()
+_t = time.process_time()
 L.kiem_khop_ky("SELECT SUM(qty) FROM " + _FA + " WHERE " + D + " AND " + "(" * 1800, *T9)
 L.kiem_khop_ky("SELECT " + ",".join(["CASE WHEN date>1 THEN ("] * 100), *T9)
-check("v3 ReDoS < 1 s", time.time() - _t < 1.0, time.time() - _t)
+check("v3 ReDoS < 1 s", time.process_time() - _t < 1.0, time.process_time() - _t)
 
 # ---- vong 4: luat _lop_ngoai_loc (mong doi tinh tay: thuc te mat ngay / dong nao thi ky bi thu hep) ----
 _A4 = ("WITH a AS (SELECT date AS d, line_code, qty, ROW_NUMBER() OVER (PARTITION BY line_code ORDER BY date) rn FROM "
@@ -331,9 +331,9 @@ _PERF = [
     "SELECT " + "'WHERE' || " * 3000 + "'x' FROM " + _FA + " WHERE " + D,
 ]
 for i, sq in enumerate(_PERF):
-    _t = time.time()
+    _t = time.process_time()
     L.kiem_khop_ky(sq, *T9)
-    _dt = time.time() - _t
+    _dt = time.process_time() - _t
     check("v4 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
 
 # ---- vong 5: DANH SACH TRANG theo lop (mong doi tinh tay: lop tren fact chi gop / so hoc / GROUP / ORDER / JOIN CTE da gop) ----
@@ -491,9 +491,9 @@ _P5 = [
     "WITH a AS (SELECT 1) " + "SELECT (" * 800 + "SELECT 1 FROM a" + ")" * 800,
 ]
 for i, sq in enumerate(_P5):
-    _t = time.time()
+    _t = time.process_time()
     L.kiem_khop_ky(sq, *T9)
-    _dt = time.time() - _t
+    _dt = time.process_time() - _t
     check("v5 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
 # vi du trong prompt tu qua bo kiem (khop ky + guard) va prompt <= 9600 byte
 _VD = L._VI_DU_TY_LE % ("2026-09-01", "2026-09-30", "2026-09-01", "2026-09-30")
@@ -565,9 +565,9 @@ _P6 = [
     "WITH a AS (SELECT date, SUM(qty) q FROM " + _FA + " WHERE " + D + " GROUP BY date) SELECT 1 FROM a JOIN a b ON " + "(" * 2000 + "a.date = b.date" + ")" * 2000,
 ]
 for i, sq in enumerate(_P6):
-    _t = time.time()
+    _t = time.process_time()
     L.kiem_khop_ky(sq, *T9)
-    _dt = time.time() - _t
+    _dt = time.process_time() - _t
     check("v6 hieu nang ca %d < 1 s (%.3f s)" % (i, _dt), _dt < 1.0, _dt)
 
 print("%d ca" % n_ca)

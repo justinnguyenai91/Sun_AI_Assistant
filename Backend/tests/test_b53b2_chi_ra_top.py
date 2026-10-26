@@ -342,11 +342,11 @@ def phan_e():
     check("E11 'T2 rồi' khong thanh thang 2 (%s)" % r, not r or r["key"] != "month")
     check("E12 cau chi co ky 'T8/2026' (ghep cau cho)", appmod._chi_co_moc_thoi_gian("T8/2026") is not None)
     import time as _time
-    t0 = _time.time()
+    t0 = _time.process_time()
     for s in ("T" * 2000, "T7 " * 700, "t1/" * 700, "T7 và " * 400 + "x", "line nào " * 300):
         te.find(s, hn)
         crt.nhan_dien(s)
-    check("E13 chuoi 2000 ky tu khong treo regex (%.2f s)" % (_time.time() - t0), _time.time() - t0 < 3)
+    check("E13 chuoi 2000 ky tu khong treo regex (%.2f s)" % (_time.process_time() - t0), _time.process_time() - t0 < 3)
 
 
 # ============================================================================ F. khoa Redis cau cho

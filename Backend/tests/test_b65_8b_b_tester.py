@@ -134,9 +134,9 @@ def main():
     for s in ("từ" + " " * N + "đầu tháng 9 tới", "từ đầu tháng 9" + " " * N + "tới nay", "since" + " " * N + "early september",
               "from early september" + " " * N + "to", "15/10 " + "8.30-" * (N // 5), "15/10" + " " * N + "8.30-9.30",
               "20/9 " + "ca " * (N // 3), "9월" + " " * N + "초부터", "다음 주" + " " * N + "요", "từ đầu tháng " * (N // 13)):
-        t = time.time()
+        t = time.process_time()
         te.find(s, T)
-        dt = time.time() - t
+        dt = time.process_time() - t
         check("ReDoS %r %.2fs" % (s[:20], dt), dt < 3.0, dt)
 
 

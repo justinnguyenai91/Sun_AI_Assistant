@@ -175,9 +175,9 @@ def phan_t7_nam_dinh_bien():
           % (ky("T9năm2026đếnT7"),), ky("T9năm2026đếnT7") is None)
     # ReDoS: cau rat dai khong duoc treo.
     long_s = ("T1 T2 T3 T4 " * 2000) + "T5 đến"
-    t0 = time.time()
+    t0 = time.process_time()
     te.find(long_s, HN)
-    dt = time.time() - t0
+    dt = time.process_time() - t0
     check("T7 ReDoS: cau dai (%d ky tu) phai xu ly duoi 1s (mat %.3fs)" % (len(long_s), dt),
           dt < 1.0)
 

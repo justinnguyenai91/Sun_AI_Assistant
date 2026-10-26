@@ -121,9 +121,9 @@ def phan_a():
     check("A13 kind about_result -> nguyen ven", ts.reconcile_with_text(plan, "line MO01", {}) == {"kind": "about_result"})
     # ReDoS: chuoi dai
     for q in ("line " + "a1" * 1000, "line FC01" + " và FC0" * 300, "line " * 400, "riêng line MO01" + "\xa0" * 2000):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         rec(q, ["line"], T78)
-        dt = time.monotonic() - t0
+        dt = time.process_time() - t0
         check("A14 ReDoS %d ky tu < 0.5 s (%.3f)" % (len(q), dt), dt < 0.5)
     # Ma nam sau ky tu 2000: khong xet (cat truoc khi do)
     a = rec("x" * 2000 + " line MO01", ["line"], T78)
@@ -164,9 +164,9 @@ def phan_b():
                              ts._so_thang("2026-08-31", "2026-07-01"), ts._so_thang(None, None),
                              ts._so_thang("2025-12-31", "2026-01-01")) == (2, 1, 0, 0, 2))
     q = "line nào giảm " + "giảm " * 400
-    t0 = time.monotonic()
+    t0 = time.process_time()
     rec(q, ["line"], T78)
-    check("B14 ReDoS cau dai < 0.5 s", time.monotonic() - t0 < 0.5)
+    check("B14 ReDoS cau dai < 0.5 s", time.process_time() - t0 < 0.5)
 
 
 # ============================================================================ C/D. qua /analyze

@@ -89,9 +89,9 @@ doc("7:30-9 ca 1 hôm qua", "07:30", "09:00")
 
 # 4. khong cham: khoang trang dai sau so (mau don vi bat dau bang [\s]*)
 for q in ("7.00-9" + " " * 20000 + "x", "7:30-9" + " " * 20000 + "mm", "0.25-8" * 3000 + " mm"):
-    t = time.time()
+    t = time.process_time()
     te.find(q, HOM_NAY)
-    d = time.time() - t
+    d = time.process_time() - t
     check("khong cham (%.2fs) %r" % (d, q[:12]), d < 1.0, d)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

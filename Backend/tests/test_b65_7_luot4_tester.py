@@ -125,16 +125,16 @@ def phan_4_khong_doi_cau_khong_ten():
           and tt.ten_tran_trung_may("fusing", "DJVN1", {"a": 1}) == {}
           and tt.ten_tran_trung_may("fusing", "ZZ", DM_DJ) == {})
     import time
-    t0 = time.monotonic()
+    t0 = time.process_time()
     q = ("công đoạn " + "x" * 50 + " ") * 400 + "fusing"
     km(q)
-    check("4 cau 20k ky tu < 3 s (%.2f)" % (time.monotonic() - t0), time.monotonic() - t0 < 3)
+    check("4 cau 20k ky tu < 3 s (%.2f)" % (time.process_time() - t0), time.process_time() - t0 < 3)
     # danh muc 5000 may
     big = [row("DJVN1", "M-%d" % i, "Fusing %d" % i) for i in range(5000)]
-    t0 = time.monotonic()
+    t0 = time.process_time()
     r = tt.ten_tran_trung_may("fusing hôm qua", "DJVN1", big)
     n = len((r.get("hoi") or []))
-    check("4 danh muc 5000 may: nhanh (%.2f)" % (time.monotonic() - t0), time.monotonic() - t0 < 3)
+    check("4 danh muc 5000 may: nhanh (%.2f)" % (time.process_time() - t0), time.process_time() - t0 < 3)
     ghi("4 lua chon hoi lai khong bung (%d)" % n, n <= 25)
 
 

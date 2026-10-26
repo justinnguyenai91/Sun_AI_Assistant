@@ -179,9 +179,9 @@ def phan_nam_dong_bo():
     import time
     for s in ("T8 năm 2025 " * 300, "tháng 13 đến " * 250, "T12 năm nay đến " * 200,
               "T8​-​" * 600 + "x"):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(s, HN)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("ND ReDoS %d ky tu xong < 1 s (%.3f s)" % (len(s), dt), dt < 1.0)
 
 
@@ -285,9 +285,9 @@ def phan_ky_tu_la():
     import time
     for s in ("T8 " * 700, "T8-" * 700 + "x", "tháng 8 đến " * 200, "08/2026 - " * 250,
               "T8" + " " * 3000 + "x", "->" * 1500):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(s, HN)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("KT ReDoS %d ky tu xong < 1 s (%.3f s)" % (len(s), dt), dt < 1.0)
 
 
