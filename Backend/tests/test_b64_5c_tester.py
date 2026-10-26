@@ -10,6 +10,8 @@ import os
 import re
 import signal
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date
 
@@ -258,12 +260,12 @@ def case_redos():
         for p in pads:
             n = 20000 // len(p)
             for i, form in enumerate((hd + p * n, p * n + hd, hd + p * (n // 2) + hd + p * (n // 2))):
-                t0 = time.time()
+                t0 = time.process_time()
                 signal.setitimer(signal.ITIMER_REAL, 8)
                 try:
                     te.find(form, D13)
                     te.hieu_thoi_gian(form, D13)
-                    dt = time.time() - t0
+                    dt = time.process_time() - t0
                 except _TO:
                     dt = 99
                 except Exception:
@@ -389,13 +391,13 @@ def case_vong2():
     for dau in ("năm 2026 tháng 9 đến", "3 tháng 9 đến", "September", "Q3 năm", "của 2024 tháng 3 -", "2026—"):
         for dem in (" ", "\u200b", "\xa0", "\t", "9", ","):
             q = dau + dem * 20000
-            t0 = time.time()
+            t0 = time.process_time()
             try:
                 te.find(q, D13)
                 te.hieu_thoi_gian(q, D13)
             except Exception as e:
                 check("redos2 exc %r" % dau, False, repr(e))
-            check("redos2 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+            check("redos2 %r x %r < 0.5s" % (dau, dem), time.process_time() - t0 < 0.5, round(time.process_time() - t0, 2))
 
 
 def case_vong3():
@@ -447,18 +449,18 @@ def case_vong3():
     for dau in ("3/9/2026 -", "3/9/2026 đến", "năm 2026 quý 3 đến", "năm 2026 quý", "của 2025 quý 1 -", "20/9/2026 - 3/"):
         for dem in (" ", "\u200b", "\xa0", "-", "9", "/", "~"):
             q = dau + dem * 20000
-            t0 = time.time()
+            t0 = time.process_time()
             try:
                 te.find(q, D13)
                 te.hieu_thoi_gian(q, D13)
             except Exception as e:
                 check("redos3 exc %r" % dau, False, repr(e))
-            check("redos3 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+            check("redos3 %r x %r < 0.5s" % (dau, dem), time.process_time() - t0 < 0.5, round(time.process_time() - t0, 2))
     for q in ("3/9/2026 - " * 3000, "1/1/2025-" * 4000, "3/9/2026 đến 20/9/2026 " * 2000):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(q, D13)
         te.hieu_thoi_gian(q, D13)
-        check("redos3 lap < 1.5s (tuyen tinh)", time.time() - t0 < 1.5, round(time.time() - t0, 2))
+        check("redos3 lap < 1.5s (tuyen tinh)", time.process_time() - t0 < 1.5, round(time.process_time() - t0, 2))
 
 
 def case_vong4():
@@ -508,18 +510,18 @@ def case_vong4():
     for dau in ("Q3 đến Q4 năm", "năm 2026 quý 3 đến", "quý 3 đến quý", "Q3 to Q", "Q4 2025 đến Q", "2026년 3분기~", "from Q3 through"):
         for dem in (" ", "\u200b", "\xa0", "Q", "3", "-", "ừ"):
             q = dau + dem * 20000
-            t0 = time.time()
+            t0 = time.process_time()
             try:
                 te.find(q, D13)
                 te.hieu_thoi_gian(q, D13)
             except Exception as e:
                 check("redos4 exc %r" % dau, False, repr(e))
-            check("redos4 %r x %r < 0.5s" % (dau, dem), time.time() - t0 < 0.5, round(time.time() - t0, 2))
+            check("redos4 %r x %r < 0.5s" % (dau, dem), time.process_time() - t0 < 0.5, round(time.process_time() - t0, 2))
     for q in ("Q3 đến Q4 " * 4000, "quý 3 - quý " * 4000, "Q3-Q4 2026 " * 3000):
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(q, D13)
         te.hieu_thoi_gian(q, D13)
-        check("redos4 lap < 1.5s", time.time() - t0 < 1.5, round(time.time() - t0, 2))
+        check("redos4 lap < 1.5s", time.process_time() - t0 < 1.5, round(time.process_time() - t0, 2))
 
 
 def case_vong5():
@@ -552,13 +554,13 @@ def case_vong5():
         for dem in ("0", "1", "3", "9", "٣", "-", " ", "\u200b", "Q3-"):
             for q in (dau + dem * (20000 // len(dem)), dem * (20000 // len(dem)) + dau,
                       dau + dem * (10000 // len(dem)) + dau + dem * (10000 // len(dem))):
-                t0 = time.time()
+                t0 = time.process_time()
                 try:
                     te.find(q, D13)
                     te.hieu_thoi_gian(q, D13)
                 except Exception as e:
                     check("redos5 exc %r" % dau, False, repr(e))
-                dt = time.time() - t0
+                dt = time.process_time() - t0
                 check("redos5 %r x %r < 0.5s" % (dau, dem), dt < 0.5, round(dt, 2))
 
 

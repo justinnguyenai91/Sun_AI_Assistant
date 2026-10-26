@@ -262,19 +262,33 @@ def docker_part():
         check("dung lai truoc ca pha -> 0", run() == 0)
 
         # ---- loi giua chung -> view cu doc duoc, ban cu nguyen
+        # CT4e: phien giu khoa dung bang docker exec — may ban (tang 1 song song) co the mat > 10 s moi ket noi.
+        # Truoc day cho co 10 s roi dung luon, phien giu ngu 60 s: may ban -> dung chay khi CHUA co khoa (hoac khoa
+        # da het) -> doi ban thanh cong, 4 ca sau do theo. Nay: cho khoa toi GIU_CHO giay va KIEM dieu kien dau
+        # (khong co khoa = SAI ro rang, khong am tham chay tiep); phien giu ngu GIU_NGU giay (bi giet o finally);
+        # moi ca so voi phien ban NGAY TRUOC lan dung cua chinh no (khong do day chuyen).
+        GIU_CHO, GIU_NGU = 120, 180
+
+        def cho_khoa(sql_dem, db=None):
+            end = time.time() + GIU_CHO
+            while True:
+                got = (lr.psql(sql_dem, db) if db else core(sql_dem)) == ["1"]
+                if got or time.time() >= end:
+                    return got
+                time.sleep(0.2)
+
         # (a) phien dang doc giu khoa core_tms.dim_org -> DROP SCHEMA het lock_timeout -> ROLLBACK ca doi ban
         v0 = ver()
         os.environ["DW_BUILD_LOCK_TIMEOUT"] = "1s"
         hold = subprocess.Popen(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d",
                                  "dbname=sun_core application_name=sun_test_giu", "-X", "-q", "-c",
-                                 "BEGIN; LOCK TABLE core_tms.dim_org IN ACCESS SHARE MODE; SELECT pg_sleep(60);"],
+                                 "BEGIN; LOCK TABLE core_tms.dim_org IN ACCESS SHARE MODE; SELECT pg_sleep(%d);"
+                                 % GIU_NGU],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            for _ in range(50):
-                if core("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE "
-                        "a.application_name = 'sun_test_giu' AND l.relation = 'core_tms.dim_org'::regclass") == ["1"]:
-                    break
-                time.sleep(0.2)
+            check("khoa bang: phien giu khoa core_tms.dim_org da co khoa truoc khi dung (cho <= %d s)" % GIU_CHO,
+                  cho_khoa("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE "
+                           "a.application_name = 'sun_test_giu' AND l.relation = 'core_tms.dim_org'::regclass"))
             e = build_err()
             check("khoa bang dang doc -> CoreError lock timeout: %s" % e[-200:], "lock timeout" in e)
             check("khoa bang -> ban cu nguyen", ver() == v0)
@@ -286,6 +300,7 @@ def docker_part():
             hold.wait(timeout=60)
             os.environ.pop("DW_BUILD_LOCK_TIMEOUT", None)
         # (b) loi giua transaction doi ban (sau DROP + RENAME) -> ROLLBACK
+        v0 = ver()
         real_view = bsc.view_sql
         bsc.view_sql = lambda cols: real_view(cols) + "SELECT loi_co_y FROM khong_co;\n"
         try:
@@ -297,17 +312,18 @@ def docker_part():
         rc, out, err = reader("SELECT count(*) FROM core.fact_production_scan;")
         check("loi giua doi ban -> view cu doc duoc %r %r" % (out, err), rc == 0 and out == "7")
         # (c) pg_dump khong lay duoc khoa bang nguon -> dung loi, ban cu nguyen
+        v0 = ver()
         os.environ["DW_BUILD_LOCK_TIMEOUT"] = "1s"
         hold = subprocess.Popen(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d",
                                  "dbname=%s application_name=sun_test_giu" % DJVN, "-X", "-q", "-c",
-                                 "BEGIN; LOCK TABLE mes_core.dim_org IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(60);"],
+                                 "BEGIN; LOCK TABLE mes_core.dim_org IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(%d);"
+                                 % GIU_NGU],
                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            for _ in range(50):
-                if lr.psql("SELECT count(*) FROM pg_stat_activity WHERE application_name = 'sun_test_giu' "
-                           "AND state = 'active'") == ["1"]:
-                    break
-                time.sleep(0.2)
+            check("pg_dump: phien giu khoa mes_core.dim_org (DJVN) da co khoa truoc khi dung (cho <= %d s)" % GIU_CHO,
+                  cho_khoa("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid WHERE "
+                           "a.application_name = 'sun_test_giu' AND l.mode = 'AccessExclusiveLock' "
+                           "AND l.relation = 'mes_core.dim_org'::regclass", DJVN))
             e = build_err()
             check("pg_dump het cho khoa -> CoreError: %s" % e[-200:], "dump raw_djvn_20260918" in e)
             check("pg_dump loi -> ban cu nguyen", ver() == v0)
@@ -318,7 +334,26 @@ def docker_part():
         # (d) B20e: phien doi ban KET NOI MUON (docker exec cham): client het DW_BUILD_TIMEOUT, giet lap khong thay
         # ai; psql trong container ket noi sau do phai dung o khoi han cuoi DAU kich ban, khong doi ban. late_exec
         # chi hoan lenh doi ban (kich ban co COMMENT ON SCHEMA); don schema tam / dump / doi ten chay binh thuong.
-        # DW_BUILD_TIMEOUT 20 s: moi buoc truoc doi ban phai xong trong han ca khi may ban.
+        # CT4e: DW_BUILD_TIMEOUT 20 s CHI dat trong buoc doi ban (boc bsc._script theo nhan buoc). Truoc day dat cho CA
+        # lan dung -> may ban (tang 1 song song, bo chay 1333 s thay vi 410 s) buoc don/dump/doi ten qua 20 s -> loi
+        # o buoc khac, buoc doi ban khong bao gio chay, (e) cho mark mai (rc=None). Han cua cac buoc khac giu mac dinh.
+        real_script = bsc._script
+
+        def han_doi_ban(secs):
+            def boc(sql, what):
+                if what != "doi ban sun_core":
+                    return real_script(sql, what)
+                cu = os.environ.get("DW_BUILD_TIMEOUT")
+                os.environ["DW_BUILD_TIMEOUT"] = str(secs)
+                try:
+                    return real_script(sql, what)
+                finally:
+                    if cu is None:
+                        os.environ.pop("DW_BUILD_TIMEOUT", None)
+                    else:
+                        os.environ["DW_BUILD_TIMEOUT"] = cu
+            return boc
+
         def sessions_gone(secs=60):
             end = time.time() + secs
             while True:
@@ -332,7 +367,7 @@ def docker_part():
         saved_bt = os.environ.get("DW_BUILD_TIMEOUT")
         swap_glob = "*application_name=" + bsc.APP_PREFIX + "*"
         try:
-            os.environ["DW_BUILD_TIMEOUT"] = "20"
+            bsc._script = han_doi_ban(20)
             late_secs = 30
             v0 = ver()
             mark = "/tmp/sun_late_" + secrets.token_hex(4)
@@ -343,7 +378,7 @@ def docker_part():
                 os.environ["DW_PG_EXEC"] = pg_exec
             check("ket noi muon: doi ban het gio -> CoreError %s" % e[-200:],
                   "doi ban sun_core" in e and "DW_BUILD_TIMEOUT" in e)
-            rc, err = wait_mark(cname, mark, late_secs + 120)
+            rc, err = wait_mark(cname, mark, late_secs + 300)
             tail = " / ".join(err.strip().splitlines()[-2:])[-240:]
             check("ket noi muon: psql doi ban muon da chay, khong COMMIT (rc=%s, %s)" % (rc, tail),
                   rc not in (None, "0"))
@@ -366,14 +401,16 @@ def docker_part():
             finally:
                 os.environ["DW_PG_EXEC"] = pg_exec
                 bsc.view_sql, bc._kill_build = real_view, real_kill
-            check("truoc COMMIT: doi ban het gio -> CoreError %s" % e[-200:], "DW_BUILD_TIMEOUT" in e)
-            rc, err = wait_mark(cname, mark, n_sleep + 120)
+            check("truoc COMMIT: doi ban het gio -> CoreError %s" % e[-200:],
+                  "doi ban sun_core" in e and "DW_BUILD_TIMEOUT" in e)
+            rc, err = wait_mark(cname, mark, n_sleep + 300)
             tail = " / ".join(err.strip().splitlines()[-2:])[-240:]
             check("truoc COMMIT: psql doi ban vap khoi han cuoi truoc COMMIT (rc=%s, %s)" % (rc, tail),
                   rc not in (None, "0") and "qua han DW_BUILD_TIMEOUT" in err and bc.GUARD_LAST in err)
             sessions_gone()
             check("truoc COMMIT: sun_core cu nguyen", ver() == v0)
         finally:
+            bsc._script = real_script
             os.environ["DW_PG_EXEC"] = pg_exec
             if saved_bt is None:
                 os.environ.pop("DW_BUILD_TIMEOUT", None)

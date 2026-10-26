@@ -74,9 +74,11 @@ try:
         "time.sleep(600)") % pidf)
 
     # 1+2. Mot bo treo bi dung, cac bo khac van xong, bang du dong dung thu tu UNIT
-    unit = [("A ok", ok_py, ""), ("B treo", hang, "docker"), ("C ngu 1s", sleep1, "docker"), ("D ok", ok_py, "")]
+    # CT4e: bo treo o nhom "nang" han 2 s, bo ngu 1 s o "docker" han 30 s (cung be song song). Truoc day ca hai chung han
+    # 2 s -> 113 tai cao thi khoi dong Python + ngu 1 s vuot 2 s, "C ngu 1s" QUA GIO gia (do lot qua test_tester_b05o)
+    unit = [("A ok", ok_py, ""), ("B treo", hang, "nang"), ("C ngu 1s", sleep1, "docker"), ("D ok", ok_py, "")]
     t0 = time.time()
-    res = ra.run_unit(unit, None, {"": 10, "docker": 2}, grace=5, cwd=t)
+    res = ra.run_unit(unit, None, {"": 10, "docker": 30, "nang": 2}, grace=5, cwd=t)
     check("1 thu tu bang = thu tu unit", [r["title"] for r in res] == [u[0] for u in unit])
     by = {r["title"]: r for r in res}
     check("1 bo DAT -> OK, 0 loi", by["A ok"]["ok"] and by["A ok"]["score"] == "0 lỗi")

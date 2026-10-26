@@ -6,6 +6,8 @@ import os
 import random
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -205,14 +207,14 @@ check_b('qty 1.5 -> MANUAL', dem19([row(G, qty=1.5)])['manual_dong'] == 1)
 check_b('qty 0.5 -> MANUAL', dem19([row(G, qty=0.5)])['manual_dong'] == 1)
 check_b('du 70 ca bang', bang >= 70, bang)
 _big = [row("2026-10-19T12:30:%02dZ" % (_i % 60), serialNo="S%d" % (_i % 997)) for _i in range(100000)]
-_t0 = time.perf_counter()
+_t0 = time.process_time()
 _db = D.dem(_big, N, "19:00", "20:00")
-_dt = time.perf_counter() - _t0
+_dt = time.process_time() - _t0
 check("100k dong < 1s", _dt < 1.0, _dt)
 _rubb = "x" * 100000
-_t1 = time.perf_counter()
+_t1 = time.process_time()
 D._gio_vn(_rubb)
-_dt2 = time.perf_counter() - _t1
+_dt2 = time.process_time() - _t1
 check("100k rac < 0.1s/dong", _dt2 < 0.1, _dt2)
 
 def _mut(name, cond_hong, got=None):

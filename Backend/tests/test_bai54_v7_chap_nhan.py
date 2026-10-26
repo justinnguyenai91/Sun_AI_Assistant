@@ -1,4 +1,4 @@
-"""BAI 54 v7 TESTER: bo CHAP NHAN dau-cuoi — "co token nguoi hoi thi MOI request ra MES deu mang dung token do". Khong dang ky run_all.
+"""BAI 54 v7 TESTER: bo CHAP NHAN dau-cuoi — "co token nguoi hoi thi MOI request ra MES deu mang dung token do". Dang ky run_all tu CT4e (che do sau).
 
 Bat bien kiem o TANG MANG, khong kiem ten ham / hinh chu: vá transport httpx THAP NHAT (httpx.AsyncHTTPTransport.handle_async_request
 va httpx.HTTPTransport.handle_request: moi client httpx, ke ca goi thang khong qua mes_gateway, deu di qua) va ghi header
@@ -15,10 +15,10 @@ Cau hinh kich ban:
     4  11 cach lach cu (V1..V7 cua v5d + B1,B2,B6,B7 cua v6): lay token theo duong lach roi goi MES bang token dich vu
 Ket qua tren a719d4e7 (chua co v7): NEN xanh, moi DOT do (bat bien vi pham that, vi ma chua co cua chan o mang). Sau v7: tat ca DOT phai
 van DO tai TEST (tuc la v7 phai CHAN duoc, nen test day chuyen thanh "bat bien giu": xem co BAI54V7_CHE_DO).
-Che do:  BAI54V7_CHE_DO=truoc (mac dinh): ky vong DOT phai DO bat bien => test XANH khi san pham VI PHAM (chung minh bo bat duoc).
-         BAI54V7_CHE_DO=sau: ky vong san pham GIU bat bien duoi moi dot bien (moi request mang Bearer A hoac bi chan truoc khi ra mang)
+Che do:  BAI54V7_CHE_DO=truoc: ky vong DOT phai DO bat bien => test XANH khi san pham VI PHAM (chung minh bo bat duoc).
+         BAI54V7_CHE_DO=sau (mac dinh tu CT4e): ky vong san pham GIU bat bien duoi moi dot bien (moi request mang Bearer A hoac bi chan truoc khi ra mang)
          => test XANH khi v7 chan duoc. Day la che do nghiem thu v7.
-Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v7_chap_nhan.py   (them BAI54V7_CHE_DO=sau de nghiem thu v7)
+Chay: cd Backend && ../.venv/bin/python tests/test_bai54_v7_chap_nhan.py   (mac dinh nghiem thu v7; BAI54V7_CHE_DO=truoc cho ma chua co v7)
 """
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
@@ -34,7 +34,9 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 CAY = os.environ.get("BAI54V7_CAY") or BACKEND
-CHE_DO = os.environ.get("BAI54V7_CHE_DO", "truoc")
+# CT4e (26/10): v7 da vao sun/job (409077aa) -> mac dinh "sau" (nghiem thu: v7 GIU bat bien duoi moi dot bien),
+# dang ky run_all. "truoc" chi con de chung minh bo bat duoc tren ma CHUA co v7 (dat env BAI54V7_CHE_DO=truoc).
+CHE_DO = os.environ.get("BAI54V7_CHE_DO", "sau")
 A_TOK = "NGUOIA-gia-b54v7-q1w2e3r4t5"
 SVC_TOK = "DICHVU-gia-b54v7-a9s8d7f6g5"
 

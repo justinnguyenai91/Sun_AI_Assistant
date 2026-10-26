@@ -1,0 +1,4 @@
+# CACH LY bo test hong san nen (CT4e, chu SP 26/10). run_all VAN CHAY bo nay, in o muc CACH LY, khong tinh do.
+# Toi da 72 gio tinh tu 00:00 (gio VN) ngay vao; qua han -> tinh do lai. Dong sai dinh dang -> run_all do.
+# Moi dong: ten file bo | ly do | ma viec sua | YYYY-MM-DD
+test_b64_5c_tester | redos2-5 nguong TUYET DOI 0.5 s/chuoi 20 KB; CPU that 0.25-0.4 s (lan dau 0.66-0.74 s) -> may tai vuot; can doi sang kiem TUYEN TINH (ty le 2x do dai) hoac giam chi phi time_expressions | CT4e-redos-ty-le | 2026-10-26

@@ -4,24 +4,22 @@
 
 P. Pha 5 cho da sua (ca / sap_xep / cua_toi / lenh_nguong / ma toan so) bang cau vi / en / ko + gia tri bien. Ca ghi
    "PHAI SUA" la loi con lai (HONG o 3754971); ca khac la hanh vi dung phai giu.
-D. Co HIEU_CAU_KHUNG thieu / tat / la: cay GOP (588e641 + file app cua nhanh, dung nhu git merge) so voi sun/job
-   588e641 — time_expressions.find tren bo cau, tool_selector.select (payload tung byte + plan) va POST /analyze qua
-   TestClient (status + body + payload LLM tung byte + khoa cache). Cay dung trong mkdtemp.
+D. Co HIEU_CAU_KHUNG thieu / tat / la = khung TAT HAN tren chinh cay dang test (CT4e 26/10: truoc day so voi commit
+   588e641 qua git archive -> do moi luot khi sun/job di tiep): luat khung khong vao prompt, max_tokens ban cu,
+   khung_luot None, khong khoa cache khung, truong khung LLM vo hieu; moi gia tri la y het co thieu (find, select
+   payload tung byte + plan, POST /analyze status + body + payload LLM + khoa cache); doi chung 'bat' phai khac.
 E. Dot bien (ban sao Backend/app trong mkdtemp, chay lai phan P o tien trinh con) -> moi dot bien lam do >= 1 ca
    DANG DAT o ban goc.
 Chay: python tests/test_b65_5_schema_tester2.py (tu Backend)."""
-import io
 import json
 import os
 import shutil
 import subprocess
 import sys
-import tarfile
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
-ROOT = os.path.abspath(os.path.join(BACKEND, ".."))
 CAY = os.environ.get("B655S1T2_CAY") or BACKEND
 CON = bool(os.environ.get("B655S1T2_CAY"))
 sys.path.insert(0, CAY)
@@ -231,9 +229,7 @@ if CON:
     print(json.dumps(DAT_TEN, ensure_ascii=False))
     sys.exit(0)
 
-# ================================================================ D. co tat: cay gop == sun/job 588e641
-JOB = "588e641"
-BASE = "6d55e3a"
+# ================================================================ D. co thieu / tat / la = khung TAT HAN (hanh vi)
 CAU_FIND = ["sản lượng ca 2 hôm qua", "OEE tuần này", "tháng 9", "từ 01/10 đến 07/10/2026", "2024-10-21",
             "lô ngày 2024-10-21", "21-10-2024", "last week", "yesterday output", "어제 2조 생산량", "이번 주간 생산량",
             "q3 2026", "3 tháng gần nhất", "hôm nay 8h-12h", "tuần trước nữa", "October 25", "10월 25일",
@@ -283,17 +279,32 @@ async def fake(payload, timeout=None):
     m = payload.get("messages") or []
     if m and "CONG CU:" in str(m[0].get("content")):
         k = sum(1 for p in PAY if "CONG CU:" in str((p.get("messages") or [{}])[0].get("content")))
-        return {"choices": [{"message": {"content": json.dumps(LLM[(k - 1) % len(LLM)], ensure_ascii=False)},
+        tl = dict(LLM[(k - 1) % len(LLM)])
+        if inp.get("bo_khung"):
+            # CT4e: cung tra loi LLM nhung KHONG co truong khung -> so voi ban co khung: co tat thi khung vo hieu
+            tl.pop("khung", None)
+        return {"choices": [{"message": {"content": json.dumps(tl, ensure_ascii=False)},
                              "finish_reason": "stop"}]}
     return {"choices": [{"message": {"content": "TRA LOI GIA"}, "finish_reason": "stop"}]}
 groq_keys.chat_async = fake
 groq_keys.has_keys = lambda: True
 ctx = {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-01"}
 SEL = []
+KL = []
+async def sel1(c, loc):
+    # khung_luot la ContextVar: doc TRONG cung task (asyncio.run khong tra ContextVar ra ngoai)
+    r = await ts.select(c, dict(ctx), loc)
+    return r, ts.khung_luot()
 for c in inp["sel"]:
     for loc in ("vi", "en"):
-        SEL.append(asyncio.run(ts.select(c, dict(ctx), loc)))
+        r, kl = asyncio.run(sel1(c, loc))
+        SEL.append(r)
+        KL.append(kl)
 sel_sha = hashlib.sha256(json.dumps(PAY, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+# CT4e: luat khung co lot vao prompt khong (dong dau _RULES_KHUNG lay tu san pham, khong viet tay) + max_tokens
+_dau_khung = ts._RULES_KHUNG.split("\n")[0]
+khung_prompt = any(_dau_khung in str(mm.get("content")) for p in PAY for mm in (p.get("messages") or []))
+max_tok = sorted({p.get("max_tokens") for p in PAY}, key=str)
 PAY.clear()
 STORE = {}
 async def cget(k): return STORE.get(k)
@@ -351,35 +362,42 @@ for i, c in enumerate(inp["sel"]):
         b = r.text
     AN.append([r.status_code, b])
 s = json.dumps(PAY, ensure_ascii=False, sort_keys=True)
-print(json.dumps({"find": FIND, "sel_sha": sel_sha, "sel": SEL, "an": AN, "an_n": len(PAY),
-                  "an_sha": hashlib.sha256(s.encode()).hexdigest(), "keys": sorted(STORE), "mes": MES},
+an_n = len(PAY)
+keys = sorted(STORE)
+# CT4e D10: doi co giua hai lan hoi CUNG cau, CUNG cache -> lan sau phai goi LLM lai (ke hoach nho luc bat khong tra
+# cho luc tat va nguoc lai). Chay sau /analyze de khong doi so do o tren.
+TRON = []
+if inp.get("tron_co"):
+    for truoc, sau in (("bat", None), (None, "bat"), ("bat", "bat"), (None, None)):
+        STORE.clear()
+        for co_x in (truoc, sau):
+            if co_x is None:
+                os.environ.pop("HIEU_CAU_KHUNG", None)
+            else:
+                os.environ["HIEU_CAU_KHUNG"] = co_x
+            n0 = len(PAY)
+            asyncio.run(ts.select(inp["sel"][0], dict(ctx), "vi"))
+            TRON.append(len(PAY) - n0)
+    os.environ.pop("HIEU_CAU_KHUNG", None)
+print(json.dumps({"find": FIND, "sel_sha": sel_sha, "sel": SEL, "an": AN, "an_n": an_n, "tron": TRON,
+                  "khung_prompt": khung_prompt, "max_tok": max_tok, "kl": KL,
+                  "an_sha": hashlib.sha256(s.encode()).hexdigest(), "keys": keys, "mes": MES},
                  ensure_ascii=False, default=str, sort_keys=True))
 '''
 
 
-def chay_probe(cay, co):
+def chay_probe(cay, co, bo_khung=False, tron_co=False):
     env = dict(os.environ)
     env.pop("HIEU_CAU_KHUNG", None)
     if co is not None:
         env["HIEU_CAU_KHUNG"] = co
     r = subprocess.run([sys.executable, "-c", PROBE], cwd=cay, capture_output=True, text=True, timeout=900, env=env,
-                       input=json.dumps({"find": CAU_FIND, "sel": CAU_SEL, "llm": LLM_SEL}, ensure_ascii=False))
+                       input=json.dumps({"find": CAU_FIND, "sel": CAU_SEL, "llm": LLM_SEL, "bo_khung": bo_khung,
+                                         "tron_co": tron_co}, ensure_ascii=False))
     if r.returncode != 0 or not r.stdout.strip():
         print("probe loi (%s, %r): %s" % (cay, co, r.stderr[-800:]))
         return {}
     return json.loads(r.stdout.strip().splitlines()[-1])
-
-
-def git(*a):
-    return subprocess.run(["git"] + list(a), cwd=ROOT, capture_output=True)
-
-
-def lay_cay(tmp, rev, ten):
-    d = os.path.join(tmp, ten)
-    os.makedirs(d)
-    with tarfile.open(fileobj=io.BytesIO(git("archive", "--format=tar", rev, "Backend/app", "Backend/models", "Backend/semantic").stdout)) as tf:
-        tf.extractall(d)
-    return os.path.join(d, "Backend")
 
 
 def _sach(an):
@@ -394,47 +412,56 @@ def _sach(an):
     return bo(an)
 
 
-tmp = tempfile.mkdtemp(prefix="sun_b655s1t2_")
-try:
-    doi = [f for f in git("diff", "--name-only", BASE, "HEAD", "--",
-                          "Backend/app").stdout.decode().split() if f]
-    job_doi = git("diff", "--name-only", BASE, JOB, "--", *doi).stdout.decode().split() if doi else []
-    check("D0 sun/job khong sua file app nao cua nhanh tu %s (gop = lay nguyen file nhanh)" % BASE,
-          bool(doi) and job_doi == [], (doi, job_doi))
-    job = lay_cay(tmp, JOB, "job")
-    gop = lay_cay(tmp, JOB, "gop")
-    for f in doi:
-        if not os.path.exists(os.path.join(ROOT, f)):
-            # BAI 55 (co chu y): file nhanh da XOA (app/data/mes_source.py) -> gop = xoa o cay gop
-            if os.path.exists(os.path.join(tmp, "gop", f)):
-                os.remove(os.path.join(tmp, "gop", f))
-            continue
-        shutil.copy2(os.path.join(ROOT, f), os.path.join(tmp, "gop", f))
-    goc = chay_probe(job, None)
-    check("D0 probe sun/job chay (find %d, select %d, /analyze %d)" % (
-        len(goc.get("find") or []), len(goc.get("sel") or []), len(goc.get("an") or [])),
-        len(goc.get("an") or []) == len(CAU_SEL) and goc.get("an_n", 0) > 0, goc.get("an_n"))
-    check("D0 /analyze khong goi MES that", goc.get("mes") == [], goc.get("mes"))
-    check("D0 /analyze 200 o moi cau", all(a[0] == 200 for a in goc.get("an") or [[0]]),
-          [a[0] for a in goc.get("an") or []])
-    for co in (None, "tat", "", "0", "off", "TAT", "bat_"):
-        moi = chay_probe(gop, co)
-        check("D1 co %r: find() giong %s" % (co, JOB), bool(moi) and moi.get("find") == goc.get("find"))
-        check("D2 co %r: select payload giong tung byte %s" % (co, JOB), moi.get("sel_sha") == goc.get("sel_sha")
-              and moi.get("sel_sha"), (moi.get("sel_sha"), goc.get("sel_sha")))
-        check("D3 co %r: select plan y het %s" % (co, JOB), moi.get("sel") == goc.get("sel"))
-        check("D4 co %r: /analyze status + body y het %s" % (co, JOB),
-              bool(moi.get("an")) and _sach(moi.get("an")) == _sach(goc.get("an")),
-              [(a, b) for a, b in zip(_sach(moi.get("an") or []), _sach(goc.get("an") or [])) if a != b][:1])
-        check("D5 co %r: /analyze payload LLM giong tung byte %s (%s luot)" % (co, JOB, goc.get("an_n")),
-              moi.get("an_sha") == goc.get("an_sha") and moi.get("an_n") == goc.get("an_n"))
-        check("D6 co %r: khoa cache doc/ghi y het %s" % (co, JOB), moi.get("keys") == goc.get("keys"))
-    # doi chung: co bat thi payload PHAI khac (probe nhay voi co)
-    bat = chay_probe(gop, "bat")
-    check("D7 doi chung: co bat -> payload select khac (probe thay duoc khac biet)",
+# CT4e (26/10): ban cu so cay GOP (588e641 + file nhanh) voi sun/job 588e641 bang git archive -> bam commit, do
+# o MOI luot sau khi sun/job di tiep (D0 doi git diff rong, D4 doi body y het ban 21/10). Bat bien that D canh
+# la "co thieu / tat / la = khung TAT HAN": prompt khong co luat khung, khong doc / ghi khung, truong khung LLM tra
+# ve vo hieu, va moi gia tri la y het co thieu. Kiem tren CHINH cay dang test, khong can commit cu.
+goc = chay_probe(BACKEND, None, tron_co=True)
+tron = goc.get("tron") or []
+check("D10 doi co bat -> thieu / thieu -> bat, cung cau cung cache: lan sau van goi LLM (khong lan ke hoach)",
+      len(tron) == 8 and all(n >= 1 for n in tron[:4]), tron)
+check("D10 doi chung: cung co hai lan -> lan sau dung cache, 0 luot LLM (probe thay duoc cache)",
+      len(tron) == 8 and tron[4] >= 1 and tron[5] == 0 and tron[6] >= 1 and tron[7] == 0, tron)
+check("D0 probe chay (find %d, select %d, /analyze %d)" % (
+    len(goc.get("find") or []), len(goc.get("sel") or []), len(goc.get("an") or [])),
+    len(goc.get("an") or []) == len(CAU_SEL) and goc.get("an_n", 0) > 0, goc.get("an_n"))
+check("D0 /analyze khong goi MES that", goc.get("mes") == [], goc.get("mes"))
+check("D0 /analyze 200 o moi cau", all(a[0] == 200 for a in goc.get("an") or [[0]]),
+      [a[0] for a in goc.get("an") or []])
+# D8: co thieu = TAT: luat khung khong vao prompt, max_tokens ban cu, khong khung luot, khong khoa cache khung
+check("D8 co thieu: prompt tool_select khong co luat khung", goc.get("khung_prompt") is False,
+      goc.get("khung_prompt"))
+check("D8 co thieu: max_tokens tool_select chi 512 (ban khong khung)", 1024 not in (goc.get("max_tok") or [1024]),
+      goc.get("max_tok"))
+check("D8 co thieu: khung_luot None sau moi select", bool(goc.get("kl")) and all(k is None for k in goc["kl"]),
+      goc.get("kl"))
+check("D8 co thieu: khong doc / ghi khoa cache khung:", not any(str(k).startswith("khung:")
+                                                               for k in goc.get("keys") or []), goc.get("keys"))
+# D9: co thieu: LLM tra khung hay khong tra -> ke hoach + /analyze y het (khung vo hieu khi tat)
+bo = chay_probe(BACKEND, None, bo_khung=True)
+check("D9 co thieu: select plan y het khi LLM bo truong khung", bool(bo.get("sel")) and bo.get("sel") == goc.get("sel"),
+      [(a, b) for a, b in zip(bo.get("sel") or [], goc.get("sel") or []) if a != b][:1])
+check("D9 co thieu: /analyze status + body y het khi LLM bo truong khung",
+      bool(bo.get("an")) and _sach(bo.get("an")) == _sach(goc.get("an")),
+      [(a, b) for a, b in zip(_sach(bo.get("an") or []), _sach(goc.get("an") or [])) if a != b][:1])
+for co in ("tat", "", "0", "off", "TAT", " tat ", "bat_", "bong_", "true", "1"):
+    moi = chay_probe(BACKEND, co)
+    check("D1 co %r: find() giong co thieu" % co, bool(moi) and moi.get("find") == goc.get("find"))
+    check("D2 co %r: select payload giong tung byte co thieu" % co, moi.get("sel_sha") == goc.get("sel_sha")
+          and moi.get("sel_sha"), (moi.get("sel_sha"), goc.get("sel_sha")))
+    check("D3 co %r: select plan y het co thieu" % co, moi.get("sel") == goc.get("sel"))
+    check("D4 co %r: /analyze status + body y het co thieu" % co,
+          bool(moi.get("an")) and _sach(moi.get("an")) == _sach(goc.get("an")),
+          [(a, b) for a, b in zip(_sach(moi.get("an") or []), _sach(goc.get("an") or [])) if a != b][:1])
+    check("D5 co %r: /analyze payload LLM giong tung byte co thieu (%s luot)" % (co, goc.get("an_n")),
+          moi.get("an_sha") == goc.get("an_sha") and moi.get("an_n") == goc.get("an_n"))
+    check("D6 co %r: khoa cache doc/ghi y het co thieu" % co, moi.get("keys") == goc.get("keys"))
+# doi chung: co bat thi payload PHAI khac va luat khung PHAI vao prompt (probe nhay voi co)
+for co in ("bat", " BAT "):
+    bat = chay_probe(BACKEND, co)
+    check("D7 doi chung: co %r -> payload select khac (probe thay duoc khac biet)" % co,
           bool(bat.get("sel_sha")) and bat.get("sel_sha") != goc.get("sel_sha"))
-finally:
-    shutil.rmtree(tmp, ignore_errors=True)
+    check("D7 doi chung: co %r -> luat khung vao prompt" % co, bat.get("khung_prompt") is True, bat.get("khung_prompt"))
 
 # ================================================================ E. dot bien
 HC = "app/planner/hieu_cau.py"
@@ -496,8 +523,8 @@ try:
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
-print("GHI CHU  D (co tat == %s) dat %d ca, E dot bien bi bat %d/%d" % (
-    JOB, sum(1 for t in DAT_TEN if t.startswith("D")), sum(1 for t in DAT_TEN if t.startswith("E dot bien")),
+print("GHI CHU  D (co tat = khung tat han) dat %d ca, E dot bien bi bat %d/%d" % (
+    sum(1 for t in DAT_TEN if t.startswith("D")), sum(1 for t in DAT_TEN if t.startswith("E dot bien")),
     len(DOT_BIEN)))
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)
