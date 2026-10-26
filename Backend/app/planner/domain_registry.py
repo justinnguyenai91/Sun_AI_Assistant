@@ -45,34 +45,34 @@ def _particle_re() -> Optional[re.Pattern]:
     return _PARTICLE_RE or None
 
 
-def _strip_particles(token: str) -> str:
+def _strip_particles(tu: str) -> str:
     rx = _particle_re()
-    return rx.sub("", token) if rx is not None else token
+    return rx.sub("", tu) if rx is not None else tu
 
 
-def _is_time_anchor(token: str) -> bool:
+def _is_time_anchor(tu: str) -> bool:
     """WHOLE token (not a substring) is a time anchor per the time layer."""
     try:
         from app.planner import time_expressions as _te
 
-        return bool(_te.la_moc_thoi_gian_tron(token))
+        return bool(_te.la_moc_thoi_gian_tron(tu))
     except Exception:
         return False
 
 
-def _is_material(token: str, material: Tuple[str, ...]) -> bool:
+def _is_material(tu: str, material: Tuple[str, ...]) -> bool:
     for m in material:
         if not m:
             continue
-        if token == m:
+        if tu == m:
             return True
-        if len(m) >= 2 and token.endswith(m):
+        if len(m) >= 2 and tu.endswith(m):
             return True
     return False
 
 
-def _has_hangul(token: str) -> bool:
-    return any(0xAC00 <= ord(c) <= 0xD7A3 for c in token)
+def _has_hangul(tu: str) -> bool:
+    return any(0xAC00 <= ord(c) <= 0xD7A3 for c in tu)
 
 
 def _subject_gate_allows(text: str, start: int, material: Tuple[str, ...]) -> bool:
@@ -198,11 +198,13 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
         _normal = [s for s in parts if s != _gate_bare] if _gate_bare else parts
         if _normal:
             alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in _normal)
-            pat = re.compile(alts, re.IGNORECASE)
+            # Nhom bat 1 = phan khop (nhu truoc BAI59v3): tool_selector._metric_cua_cau doc hit.span(1). Guard la
+            # lookaround do rong 0 nen span(1) = dung phan khop.
+            pat = re.compile("(" + alts + ")", re.IGNORECASE)
             matchers.append(_Matcher(canonical=canonical, pattern=pat))
         if _gate_bare and _gate_bare in parts:
             _gpat = re.compile(
-                "%s%s%s%s" % (_guard_left(_gate_bare), _excl, re.escape(_gate_bare), _guard_right(_gate_bare)),
+                "(%s%s%s%s)" % (_guard_left(_gate_bare), _excl, re.escape(_gate_bare), _guard_right(_gate_bare)),
                 re.IGNORECASE,
             )
             matchers.append(_Matcher(canonical=canonical, pattern=_gpat, gate_bare=_gate_bare, gate_material=_gate_material))
