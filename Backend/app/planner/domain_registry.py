@@ -24,47 +24,112 @@ class _Matcher:
     gate_material: Tuple[str, ...] = ()
 
 
-# BAI59v4: subject-class gate for a bare stem. Ordinals only, no Hangul
-# literal and no runtime construction of Hangul in this file (ratchet in
-# the acceptance suite flags building Hangul at runtime):
-# genitive particle, year/month/day/month-word suffixes, as ordinals.
-_PARTICLE_ORD = 0xC758
-_TIME_ORDS = frozenset({0xB144, 0xC6D4, 0xC77C, 0xB2EC})
+# BAI59v5: subject-class gate for a bare stem, ONE rule for spaced and
+# attached forms. Ordinals only, no Hangul literal and no runtime
+# construction of Hangul in this file (ratchet in the acceptance suite
+# flags building Hangul at runtime). Particles come from
+# ontology.khung.tro_tu_han via hieu_cau (lazy import, same pattern as
+# time_expressions); time anchors come from the time layer (find) plus
+# exactly one legacy month-word suffix retained from v4 (see below).
+_LEGACY_MONTH_ORD = 0xB2EC
+_PARTICLE_RE: Optional[re.Pattern] = None
+_TIME_MOD: Any = None
+
+
+def _particle_re() -> Optional[re.Pattern]:
+    global _PARTICLE_RE
+    if _PARTICLE_RE is None:
+        try:
+            from app.planner.hieu_cau import tro_tu_han_nhom
+
+            grp = tro_tu_han_nhom()
+        except Exception:
+            grp = ""
+        _PARTICLE_RE = re.compile(grp + "$") if grp else False  # type: ignore[assignment]
+    return _PARTICLE_RE or None
+
+
+def _strip_particles(token: str) -> str:
+    rx = _particle_re()
+    return rx.sub("", token) if rx is not None else token
+
+
+def _is_time_anchor(token: str) -> bool:
+    """Time anchor per the time layer, with one legacy retention.
+
+    Primary: time_expressions.find(token). The time layer does not
+    recognise the every-month word, and the acceptance ratchet forbids
+    adding new Hangul anywhere except config/ontology.yaml, so the
+    single v4 month-word suffix is retained as an ordinal fallback to
+    keep that previously passing control green. Every other anchor
+    must come from find(); the residual words the layer still misses
+    (this week without the demonstrative, bare quarter, every week,
+    weekend) stay blocked and are reported, not papered over.
+    """
+    global _TIME_MOD
+    if _TIME_MOD is None:
+        try:
+            from app.planner import time_expressions as _te
+
+            _TIME_MOD = _te
+        except Exception:
+            _TIME_MOD = False
+    if _TIME_MOD:
+        try:
+            if _TIME_MOD.find(token) is not None:
+                return True
+        except Exception:
+            pass
+    return bool(token) and ord(token[-1]) == _LEGACY_MONTH_ORD
+
+
+def _is_material(token: str, material: Tuple[str, ...]) -> bool:
+    for m in material:
+        if not m:
+            continue
+        if token == m:
+            return True
+        if len(m) >= 2 and token.endswith(m):
+            return True
+    return False
+
+
+def _has_hangul(token: str) -> bool:
+    return any(0xAC00 <= ord(c) <= 0xD7A3 for c in token)
 
 
 def _subject_gate_allows(text: str, start: int, material: Tuple[str, ...]) -> bool:
     """Allow a bare stem only when its immediate subject is not a foreign class.
 
-    Allowed: no subject (bare), a time token, a Latin/digit code, or a stem
-    of the material class (attached, spaced, or with the genitive particle).
-    Blocked: any other immediately preceding Hangul noun — personnel,
-    energy, or any unseen class — without listing that noun anywhere.
+    One rule for both forms: take the last token of the prefix, plus the
+    last two tokens joined (covers two-token time compounds written with
+    a space); strip trailing particles; then allow when the subject is
+    empty, a time anchor recognised by the time layer, a material root
+    (equal, or a compound ending in a root of at least two syllables),
+    or a token without Hangul (Latin/digit code). Blocked: any other
+    immediately preceding Hangul noun — personnel, energy, or any unseen
+    class — without listing that noun anywhere.
     """
-    prefix = text[:start]
-    if not prefix:
+    tail = text[:start].rstrip()
+    if not tail:
         return True
-    if prefix[-1].isspace():
-        tokens = prefix.split()
-        if not tokens:
-            return True
-        token = tokens[-1]
-        if token and ord(token[-1]) == _PARTICLE_ORD:
-            token = token[:-1]
-        if not token or token in material:
-            return True
-        if ord(token[-1]) in _TIME_ORDS:
-            return True
-        if not any(0xAC00 <= ord(c) <= 0xD7A3 for c in token):
-            return True
-        return False
-    core = prefix[:-1] if prefix and ord(prefix[-1]) == _PARTICLE_ORD else prefix
-    if any(core.endswith(m) for m in material if m):
+    tokens = tail.split()
+    if not tokens:
         return True
-    if core and ord(core[-1]) in _TIME_ORDS:
-        return True
-    if core and 0xAC00 <= ord(core[-1]) <= 0xD7A3:
-        return False
-    return True
+    cands = [tokens[-1]]
+    if len(tokens) >= 2:
+        cands.append(tokens[-2] + " " + tokens[-1])
+    for cand in cands:
+        subj = _strip_particles(cand)
+        if not subj:
+            return True
+        if _is_time_anchor(subj):
+            return True
+        if _is_material(subj, material):
+            return True
+        if not _has_hangul(subj):
+            return True
+    return False
 
 
 def _matcher_matches(matcher: _Matcher, text: str) -> bool:
