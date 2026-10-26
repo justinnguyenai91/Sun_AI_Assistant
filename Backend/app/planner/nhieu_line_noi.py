@@ -23,8 +23,7 @@ from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO no
 
 logger = logging.getLogger(__name__)
 
-# Chi cac cong cu da co chieu "line" trong tools.yaml va linePks trong templates.yaml; cong cu khac giu ghi chu cu.
-TOOL_HO_TRO = ("san_luong", "loi", "oee")
+# NEN-N3v2: khong con allowlist tay o day; app.py chi xet 'line' trong group_by cua tools.yaml.
 
 _PK_CACHE: Dict[str, Tuple[float, List[Dict[str, Any]]]] = {}
 
@@ -136,6 +135,101 @@ async def chuan_bi(text: Any, fc: Any, cm: Any, khac: Any, vi: Any) -> Dict[str,
     # danh_muc: ma line cua nha may (tu chi muc cau dang dung) de ap_vao_ket_qua phan biet "ngoai danh muc" voi
     # "line co that nhung khong duoc hoi"; chi muc rong -> [] (khong biet thi khong ghi chu)
     return {"lines": list(lines), "pk": dict(ax.get("pk") or {}), "danh_muc": _ma_line_danh_muc(cm)}
+
+
+def _vi_tri_dau_tien(s: str, ma: str, ten_cua_ma: Any) -> Any:
+    """Vi tri xuat hien dau tien cua ma hoac bat ky ten goi nao cua ma trong cau da chuan."""
+    best = None
+    for cand in [ten_goi_map.chuan(ma)] + sorted(ten_cua_ma or []):
+        if not cand:
+            continue
+        for a, _b in ten_goi_map._tim_ten(s, cand):
+            if best is None or a < best:
+                best = a
+    return best
+
+
+def _ten_tu_du_loai_bi_may(s: str, fac: str) -> List[str]:
+    """NEN-N3v2, L1 (chi o tang nay, khong sua ten_goi_map): ten line TU DU LOAI vi chinh ten da bat
+    dau bang 'line ' (vd 'line rotor a'), nhung ten_goi_map._loai_truoc doc cua so truoc ten thanh 'may'
+    (cum dong tu 'dung may' dung ngay truoc ten) nen bo lang ma khong ghi sai_loai (nhanh rieng cho
+    'may' o ten_goi_map). Chi khoi phuc dung truong hop do: ten bat dau 'line ', ung vien line duy
+    nhat, va _loai_truoc(cua so truoc ten) == 'may'. Loai truoc khac (model...) van giu nguyen
+    de duong thuong hoi sai_loai; ten mo_ho (nhieu ma) khong doan."""
+    out: List[str] = []
+    for k, muc in (ten_goi_map._load().get(fac) or []):
+        if not k.startswith("line "):
+            continue
+        codes = sorted({m["ma"] for m in muc if m.get("loai") == "line" and m.get("ma")})
+        if len(codes) != 1:
+            continue
+        for a, _b in ten_goi_map._tim_ten(s, k):
+            if ten_goi_map._loai_truoc(s[max(0, a - ten_goi_map._CUA_SO_TU_LOAI):a]) == "máy":
+                if codes[0] not in out:
+                    out.append(codes[0])
+    return out
+
+
+async def chuan_bi_gop(text: Any, fc: Any, cm: Any, khac: Any, chon: Any, vi: Any) -> Dict[str, Any]:
+    """NEN-N3v2, L2: gop ma go thang + ten goi trong cung cau thanh mot nhieu_line duy nhat.
+    Nhanh ma cu chi lay ma, nhanh ten cu chi chay khi nhanh ma chua ra nhieu_line nen ten thu 3
+    (hoac ten duy nhat ghep voi 1 ma) mat lang. Ham nay lay ca hai nguon, cong them ten tu du
+    loai bi 'may' (xem _ten_tu_du_loai_bi_may), roi sap theo thu tu xuat hien trong cau.
+    < 2 line -> {} (duong cu); mo_ho ten goi ma phai nho ten moi du 2 line thi tra {} de duong
+    thuong hoi lai, khong tu chon. PK / hoi_lai / danh_muc nhu chuan_bi."""
+    if not isinstance(text, str) or not text:
+        return {}
+    try:
+        s = unicodedata.normalize("NFKC", text)
+    except Exception:
+        return {}
+    s = s[:ten_goi_map.MAX_KY_TU]
+    r = nl.tim_cac_line(s, fc, cm, khac)
+    code_lines = [x for x in (r.get("lines") or []) if isinstance(x, str) and x.strip()]
+    hoi_lai = r.get("hoi_lai") or []
+    try:
+        tg = ten_goi_map.tim_ten_goi(text, fc, chon=chon) or {}
+    except Exception:
+        tg = {}
+    name_codes: List[str] = []
+    for c in (((tg.get("bo") or {}).get("lineCode") or [])):
+        if isinstance(c, str) and c.strip() and c not in name_codes:
+            name_codes.append(c)
+    f = (tg.get("filters") or {}).get("lineCode")
+    if isinstance(f, str) and f.strip() and f not in name_codes:
+        name_codes.append(f)
+    if tg.get("mo_ho") and len(code_lines) < 2:
+        return {}
+    fac = api_code(str(fc or ""))
+    s_chuan = ten_goi_map.chuan(text)[:ten_goi_map.MAX_KY_TU]
+    scan = _ten_tu_du_loai_bi_may(s_chuan, fac)
+    merged: List[str] = []
+    for c in code_lines + name_codes + scan:
+        if c not in merged:
+            merged.append(c)
+    nm = tt.ten_hien_thi(api_code(str(fc or "")))
+    if hoi_lai and (merged or any(h.get("ly_do") == "ghep_gach" for h in hoi_lai)):
+        return {"hoi": _cau_hoi(hoi_lai, nm, vi)}
+    if len(merged) < 2:
+        return {}
+    ten_cua_ma: Dict[str, Any] = {}
+    for k, muc in (ten_goi_map._load().get(fac) or []):
+        for m in muc:
+            if m.get("loai") == "line" and m.get("ma"):
+                ten_cua_ma.setdefault(m["ma"], set()).add(k)
+    merged.sort(key=lambda c: (_vi_tri_dau_tien(s_chuan, c, ten_cua_ma.get(c, set())) if _vi_tri_dau_tien(s_chuan, c, ten_cua_ma.get(c, set())) is not None else 10 ** 9, c))
+    dm = await nap_danh_muc_line_pk(fc)
+    ax = nl.anh_xa_pk(merged, fc, dm)
+    nhieu = [h for h in ax.get("hoi_lai") or [] if h.get("ly_do") == "nhieu_pk"]
+    if nhieu:
+        return {"hoi": _cau_hoi(nhieu, nm, vi)}
+    danh_muc = _ma_line_danh_muc(cm)
+    if not danh_muc:
+        try:
+            danh_muc = _ma_line_danh_muc(await tt.nap_danh_muc_ma(fc))
+        except Exception:
+            danh_muc = []
+    return {"lines": list(merged), "pk": dict(ax.get("pk") or {}), "danh_muc": danh_muc}
 
 
 def _ma_line_danh_muc(cm: Any) -> List[str]:

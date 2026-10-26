@@ -1122,6 +1122,33 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
 
     ma_go: dict = {}
     may: list = []           # [{"ma", "ten"}] may cau nhac, da chot
+    _da_nhieu_line = False
+
+    def _dat_nhieu_line(nlr):
+        # NEN-N3v2: dat nhieu_line + viet lai group_by (line dung dau, toi da 2 chieu) tu ket qua
+        # chuan_bi_gop; tra True neu phai tra out ngay (hoi lai). Dung chung cho nhanh ma go thang
+        # va nhanh ten goi (gop L2).
+        if nlr.get("hoi"):
+            out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
+            return True
+        if nlr.get("lines"):
+            out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}, "danh_muc": nlr.get("danh_muc") or []}
+            _a = tool_plan.get("args") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("args"), dict) else None
+            if _a is not None:
+                _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
+                _moi = (["line"] + _gb)[:2]
+                _rot = [g for g in _gb if g not in _moi]
+                if _rot:
+                    # NEN-N3v2 (dieu kien S2-2): chieu nguoi hoi bi cat khoi bang phai noi ro, khong im lang.
+                    from app.adapters import data_notes as _dn_gb
+                    _giu = ", ".join(str(g) for g in _moi if g != "line")
+                    _mat = ", ".join(str(g) for g in _rot)
+                    _dn_gb.mark_note(
+                        "Ket qua gom theo line va %s; chieu %s khong con duoc gom trong bang nay." % (_giu, _mat),
+                        "Results are grouped by line and %s; the %s dimension is not grouped in this table." % (_giu, _mat),
+                        "결과는 라인과 %s 기준으로 그룹화됩니다. %s 차원은 이 표에 그룹화되지 않았습니다." % (_giu, _mat))
+                _a["group_by"] = _moi
+        return False
     # 1) ma go thang
     if tt.ma_go_trong_cau(user_input):
         cm = await tt.nap_danh_muc_ma(fc)
@@ -1152,27 +1179,31 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             if kq["nha_may_khac"]:
                 out["hoi"] = ("ma_go_nha_may_khac", tt.cau_ma_nha_may_khac(kq, locale), None)
                 return out
-            # B65-7b (P1): cau neu >= 2 line o cong cu co chieu line -> tung line mot. Hoi lai thi tra truoc planner
-            # (khong goi MES); cong cu khac giu ghi chu (a) cu.
+            # B65-7b (P1) / NEN-N3v2: cau neu >= 2 line o cong cu co chieu line trong group_by
+            # (tools.yaml la nguon su that duy nhat, khong con allowlist tay) -> tung line mot.
+            # Hoi lai thi tra truoc planner (khong goi MES); cong cu khac giu ghi chu (a) cu.
             _tn = tool_plan.get("tool") if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" else None
-            if _tn in nl_noi.TOOL_HO_TRO:
+            if _tn:
                 from app.planner.tool_selector import tool_by_name
                 _t = tool_by_name(str(_tn)) or {}
                 if "line" in [str(x) for x in (_t.get("group_by") or [])]:
-                    nlr = await nl_noi.chuan_bi(user_input, fc, cm, khac, locale)
-                    if nlr.get("hoi"):
-                        out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
+                    _da_nhieu_line = True
+                    if _dat_nhieu_line(await nl_noi.chuan_bi_gop(user_input, fc, cm, khac, chon, locale)):
                         return out
-                    if nlr.get("lines"):
-                        out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}, "danh_muc": nlr.get("danh_muc") or []}
-                        _a = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else None
-                        if _a is not None:
-                            _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
-                            _a["group_by"] = (["line"] + _gb)[:2]
             for c in kq["chon"]:
                 ma_go[c["ma"]] = c["khoa"]
                 if c["khoa"] == tt.KHOA_MAY:
                     may.append({"ma": c["ma"], "ten": ""})
+    # NEN-N3v2: cau chi co TEN line (khong ma go thang) -> muc 1 bo qua; lay cac line tu ten goi
+    # (gop ca ma neu co, nhung muc 1 da chay thi khong chay lai).
+    if "nhieu_line" not in out and not _da_nhieu_line:
+        _tn_t = tool_plan.get("tool") if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" else None
+        if _tn_t:
+            from app.planner.tool_selector import tool_by_name as _tbn_t
+            _t_t = _tbn_t(str(_tn_t)) or {}
+            if "line" in [str(x) for x in (_t_t.get("group_by") or [])]:
+                if _dat_nhieu_line(await nl_noi.chuan_bi_gop(user_input, fc, {}, None, chon, locale)):
+                    return out
     # 2) ten may viet bang chu ("may airleak test 1") — danh muc may sinh tu kho
     dm = await tt.nap_danh_muc_may(fc)
     if dm:
