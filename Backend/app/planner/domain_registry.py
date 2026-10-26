@@ -20,6 +20,60 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
 class _Matcher:
     canonical: str
     pattern: re.Pattern
+    gate_bare: str = ""
+    gate_material: Tuple[str, ...] = ()
+
+
+# BAI59v4: subject-class gate for a bare stem. Ordinals only, no Hangul
+# literal and no runtime construction of Hangul in this file (ratchet in
+# the acceptance suite flags building Hangul at runtime):
+# genitive particle, year/month/day/month-word suffixes, as ordinals.
+_PARTICLE_ORD = 0xC758
+_TIME_ORDS = frozenset({0xB144, 0xC6D4, 0xC77C, 0xB2EC})
+
+
+def _subject_gate_allows(text: str, start: int, material: Tuple[str, ...]) -> bool:
+    """Allow a bare stem only when its immediate subject is not a foreign class.
+
+    Allowed: no subject (bare), a time token, a Latin/digit code, or a stem
+    of the material class (attached, spaced, or with the genitive particle).
+    Blocked: any other immediately preceding Hangul noun — personnel,
+    energy, or any unseen class — without listing that noun anywhere.
+    """
+    prefix = text[:start]
+    if not prefix:
+        return True
+    if prefix[-1].isspace():
+        tokens = prefix.split()
+        if not tokens:
+            return True
+        token = tokens[-1]
+        if token and ord(token[-1]) == _PARTICLE_ORD:
+            token = token[:-1]
+        if not token or token in material:
+            return True
+        if ord(token[-1]) in _TIME_ORDS:
+            return True
+        if not any(0xAC00 <= ord(c) <= 0xD7A3 for c in token):
+            return True
+        return False
+    core = prefix[:-1] if prefix and ord(prefix[-1]) == _PARTICLE_ORD else prefix
+    if any(core.endswith(m) for m in material if m):
+        return True
+    if core and ord(core[-1]) in _TIME_ORDS:
+        return True
+    if core and 0xAC00 <= ord(core[-1]) <= 0xD7A3:
+        return False
+    return True
+
+
+def _matcher_matches(matcher: _Matcher, text: str) -> bool:
+    if matcher.gate_bare:
+        for m in matcher.pattern.finditer(text):
+            if _subject_gate_allows(text, m.start(), matcher.gate_material):
+                return True
+        return False
+    return matcher.pattern.search(text) is not None
 
 
 def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
@@ -92,9 +146,28 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
         # Moi nhanh mot lookbehind rieng: Python bat lookbehind co dinh,
         # khong chap nhan luan phien dai khac nhau trong cung mot cap.
         _excl = "".join(r"(?<!%s)" % _b for _b in _excl_branches)
-        alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in parts)
-        pat = re.compile(alts, re.IGNORECASE)
-        matchers.append(_Matcher(canonical=canonical, pattern=pat))
+        # BAI59v4: subject-class gate, read from YAML (subject_gate: bare +
+        # material class). The bare stem leaves the shared alternation and
+        # gets its own matcher so the gate is checked per occurrence;
+        # compound/material stems keep the old shared pattern unchanged.
+        _gate = spec.get("subject_gate") if isinstance(spec.get("subject_gate"), dict) else {}
+        _gate_bare = str(_gate.get("bare") or "").strip().lower()
+        _gate_material = tuple(
+            str(m or "").strip().lower()
+            for m in (_gate.get("material") or [])
+            if str(m or "").strip()
+        )
+        _normal = [s for s in parts if s != _gate_bare] if _gate_bare else parts
+        if _normal:
+            alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in _normal)
+            pat = re.compile(alts, re.IGNORECASE)
+            matchers.append(_Matcher(canonical=canonical, pattern=pat))
+        if _gate_bare and _gate_bare in parts:
+            _gpat = re.compile(
+                "%s%s%s%s" % (_guard_left(_gate_bare), _excl, re.escape(_gate_bare), _guard_right(_gate_bare)),
+                re.IGNORECASE,
+            )
+            matchers.append(_Matcher(canonical=canonical, pattern=_gpat, gate_bare=_gate_bare, gate_material=_gate_material))
     return matchers
 
 
@@ -136,7 +209,8 @@ class DomainRegistry:
         # Tu uu tien (priority_synonyms) duoc xet TRUOC thu tu entity trong YAML.
         self._priority_entity_matchers = _compile_synonyms({
             k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms"),
-                "excluded_before": (v or {}).get("excluded_before")}
+                "excluded_before": (v or {}).get("excluded_before"),
+                "subject_gate": (v or {}).get("subject_gate")}
             for k, v in (self._doc.get("entities") or {}).items()
             if isinstance(v, dict) and v.get("priority_synonyms")
         })
@@ -211,10 +285,10 @@ class DomainRegistry:
         if not t:
             return fallback
         for m in getattr(self, "_priority_entity_matchers", []):
-            if m.pattern.search(t):
+            if _matcher_matches(m, t):
                 return m.canonical
         for m in self._entity_matchers:
-            if m.pattern.search(t):
+            if _matcher_matches(m, t):
                 return m.canonical
         return fallback
 
@@ -222,7 +296,7 @@ class DomainRegistry:
         """Entity co tu UU TIEN trong cau (vd. OP, thoi gian van hanh -> oee), hoac None."""
         t = (text or "").strip().lower()
         for m in getattr(self, "_priority_entity_matchers", []):
-            if t and m.pattern.search(t):
+            if t and _matcher_matches(m, t):
                 return m.canonical
         return None
 

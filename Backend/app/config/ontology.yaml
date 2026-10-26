@@ -161,11 +161,23 @@ entities:
     canonical: material_coverage
     # Kiem tra truoc "san luong"/"nhap kho": cau "du hang de san xuat khong"
     # co ca hai nhom tu, nhung y chinh la can doi vat tu.
-    # BAI59v3: '수급' tran van giu cho cau dung doc (nhom supply cua chap
-    # nhan), nhung bi chan khi ngay truoc no la chu de nhan su.
-    excluded_before:
-      - 인력
-      - 인력의
+    # BAI59v4: '수급' tran van giu cho cau dung doc (nhom supply cua chap
+    # nhan), nhung chi khi danh tu dung ngay truoc no thuoc LOP VAT TU
+    # hoac khong co danh tu chu de (dung tran / moc thoi gian / ma Latin).
+    # GATE THEO LOP, khong phai danh sach chan tung tu: moi danh tu Han
+    # khac dung ngay truoc (dinh lien, cach, kem '의') deu bi chan — nhan
+    # su hay nang luong moi khong can them vao danh sach nao cung bi chan.
+    # Danh tu moi muon ve material_coverage thi them 1 goc vao lop vat tu
+    # duoi day (khong sua code); danh tu ngoai lop thi ve None.
+    subject_gate:
+      bare: 수급
+      material:
+        - 자재
+        - 원자재
+        - 원료
+        - 부품
+        - 재료
+        - 제품
     priority_synonyms:
       - đủ hàng
       - du hang
@@ -198,8 +210,8 @@ entities:
       - đủ dùng
       - du dung
       # BAI59: tu ko cho can doi vat tu.
-      # BAI59v3: '수급' tran giu lai (cau dung doc), '인력 수급' bi chan
-      # boi excluded_before; dang co '자재' giu nguyen ke ca dinh lien.
+      # BAI59v4: '수급' tran giu lai (cau dung doc), '인력 수급' bi chan
+      # boi subject_gate (lop, khong phai tu mau); dang co '자재' giu nguyen ke ca dinh lien.
       - 수급
       - 자재 수급
       - 자재 수급 현황
