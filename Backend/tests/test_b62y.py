@@ -247,7 +247,7 @@ if not DOT_BIEN_CON:
                                  'USER_TOKEN_KEYS = ("mesToken", "externalApiToken", "mes_token"'),
         "khoa cache strip rieng": (AP, "        s = mes_token.clean(token)",
                                    "        s = token.strip() if isinstance(token, str) else None"),
-        "context chi doc mesToken": (MT, "    return chon_token([ctx.get(k) for k in USER_TOKEN_KEYS])",
+        "context chi doc mesToken": (MT, "    return chon_token(gia_tri_token_ctx(ctx))",
                                      '    v = ctx.get("mesToken")\n    return clean(v) if isinstance(v, str) else None'),
         "dau_hieu_ca danh sach rieng": ("app/planner/dau_hieu_ca.py", '    return r"(?:별)?" + tro_tu_han_nhom()',
                                         '    return r"(?:별)?(?:에서|에|의|는|은|가|이|만|로|와|과|랑|도|부터|까지)*"'),

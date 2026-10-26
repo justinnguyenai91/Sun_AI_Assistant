@@ -44,12 +44,9 @@ def _bam(v: Any) -> str:
 
 
 def _khoa_token() -> tuple:
-    # Cung tap khoa voi _request_secrets (app.py): moi ten khoa token nguoi dung + "token".
-    try:
-        from app.adapters.mes_token import USER_TOKEN_KEYS
-        return tuple(USER_TOKEN_KEYS) + ("token",)
-    except Exception:  # noqa: BLE001
-        return ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer", "token")
+    # MOT nguon: mes_token.USER_TOKEN_KEYS + "token" (so theo ten chuan hoa o van_tay_ngu_canh).
+    from app.adapters.mes_token import USER_TOKEN_KEYS
+    return tuple(USER_TOKEN_KEYS) + ("token",)
 
 
 def van_tay_ngu_canh(context: Any, locale: Any = None, *bi_mat: Any) -> str:
@@ -60,9 +57,11 @@ def van_tay_ngu_canh(context: Any, locale: Any = None, *bi_mat: Any) -> str:
     truoc khi vao chuoi -> chuoi trung gian cung khong mang token tho."""
     ctx: dict = {}
     if isinstance(context, dict):
-        tk = set(_khoa_token())
+        from app.adapters.mes_token import chuan_khoa, la_khoa_bi_mat
+        tk = {chuan_khoa(k) for k in _khoa_token()}
         for k, v in context.items():
-            ctx[str(k)] = ("#" + _bam(v)) if (k in tk and v is not None) else v
+            la_tk = chuan_khoa(k) in tk or la_khoa_bi_mat(k)
+            ctx[str(k)] = ("#" + _bam(v)) if (la_tk and v is not None) else v
     else:
         ctx = {"__khac__": repr(type(context).__name__)}
     try:

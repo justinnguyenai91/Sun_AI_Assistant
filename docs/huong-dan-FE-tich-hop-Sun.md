@@ -79,6 +79,7 @@ API key MES được gửi riêng qua kênh nội bộ, **không ghi vào tài l
 | `context.userId` | ✅ | **Email** người dùng. Dùng để tính phí theo người dùng — phải **luôn cùng một giá trị** cho cùng một người. Chỉ gửi khoá `userId` (Sun có nhận `user_id` cho client cũ, nhưng gửi cả hai mà khác nhau thì Sun lấy `userId`). `userId` rỗng / chỉ có khoảng trắng hay ký tự vô hình (ZWSP, BOM…) coi như **không gửi**. |
 | `context.userName` | ✅ | Tên hiển thị của người dùng. |
 | `context.mesToken` | nên có | Token đăng nhập MES của người dùng. Có token này thì Sun lấy dữ liệu **theo đúng quyền** của người đó (xem mục 7). |
+| `context.messToken` | không dùng | **Chỉ để tương thích.** FE MES Production từng gửi nhầm `messToken` (thừa chữ s); Sun nhận như `mesToken` (khoá chuẩn `mesToken` đứng trước nếu gửi cả hai). Tên chuẩn **bắt buộc** là `context.mesToken`; đề nghị nhóm FE MES sửa lại cho đúng chính tả ở bản phát hành tới. Sun che mọi khoá có chữ `token` khỏi log, lịch sử chat và câu trả lời. |
 
 ---
 

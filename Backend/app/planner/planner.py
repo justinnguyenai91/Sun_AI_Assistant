@@ -561,7 +561,8 @@ class Planner:
                         continue
 
                     # Common token keys (context or otherwise).
-                    if key_lc in ("mestoken", "mes_token", "externalapitoken", "external_api_token", "token"):
+                    from app.adapters.mes_token import la_khoa_bi_mat as _la_bm
+                    if _la_bm(key):
                         out[key] = "***"
                         continue
 

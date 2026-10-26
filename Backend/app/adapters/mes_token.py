@@ -17,7 +17,35 @@ logger = logging.getLogger(__name__)
 
 # Thu tu uu tien. Khoa `token` tron KHONG nam o day: frontend khong gui (docs/huong-dan-FE-tich-hop-Sun.md chi
 # co context.mesToken), va resolver / app chua bao gio coi no la token nguoi dung.
-USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
+# HOTFIX 26/10: FE MES Production gui `messToken` (thua chu s) -> nhan them de tuong thich; tai lieu FE van ghi mesToken.
+# MOT nguon cho moi noi doc ten khoa token nguoi hoi (pick_user_token, chong_gui_dup, app._request_secrets): so theo
+# ten CHUAN HOA (chuan_khoa: ha thuong, bo - _ va khoang trang), nen MessToken / mess-token / mes-token cung duoc nhan.
+USER_TOKEN_KEYS = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer") + (
+    "messToken", "mess_token")  # bien the chinh ta cua FE: dung SAU cac khoa chuan
+
+
+def chuan_khoa(k: Any) -> str:
+    """Ten khoa chuan hoa: ha chu thuong, bo '-', '_' va khoang trang (mesToken, mes_token, Mes-Token cung mot dang)."""
+    return re.sub(r"[-_\s]", "", str(k)).lower()
+
+
+_USER_KEYS_CHUAN = frozenset(chuan_khoa(k) for k in USER_TOKEN_KEYS)
+
+
+def gia_tri_token_ctx(ctx: Any) -> list:
+    """Gia tri token nguoi hoi trong context theo thu tu uu tien USER_TOKEN_KEYS (ten dung truoc), roi cac bien the
+    chuan hoa (MessToken, mes-token...) theo vi tri cua khoa chuan hoa tuong ung. Khong phai dict -> []."""
+    if not isinstance(ctx, dict):
+        return []
+    out = [ctx.get(k) for k in USER_TOKEN_KEYS]
+    thu = sorted((k for k in ctx if k not in USER_TOKEN_KEYS and chuan_khoa(k) in _USER_KEYS_CHUAN),
+                 key=lambda k: [chuan_khoa(x) for x in USER_TOKEN_KEYS].index(chuan_khoa(k)))
+    return out + [ctx[k] for k in thu]
+
+
+def la_khoa_token_nguoi_hoi(k: Any) -> bool:
+    """Ten khoa (bat ky bien the viet) la khoa token nguoi hoi trong USER_TOKEN_KEYS (khong gom 'token' tron)."""
+    return chuan_khoa(k) in _USER_KEYS_CHUAN
 
 # (\s+|$): "Bearer   " sau strip con "Bearer" -> phai thanh rong, khong duoc gui "Bearer Bearer"
 _BEARER_RE = re.compile(r"^bearer(\s+|$)", re.IGNORECASE)
@@ -95,7 +123,7 @@ def pick_user_token(ctx: Any) -> Optional[str]:
     """Token nguoi hoi tu context cua /analyze theo USER_TOKEN_KEYS (xem chon_token). Nem TokenHong khi co khoa ma hong."""
     if not isinstance(ctx, dict):
         return None
-    return chon_token([ctx.get(k) for k in USER_TOKEN_KEYS])
+    return chon_token(gia_tri_token_ctx(ctx))
 
 
 _DV_DA_LOG: set = set()
@@ -140,7 +168,7 @@ def bearer(*candidates: Any) -> str:
 # Ten khoa so sau khi ha chu thuong va bo "-"/"_" (mesToken, mes_token, X-Mes-Token cung mot dang).
 # "auth" KHONG nam day: khoi file dung "auth": "bearer" (chuoi goi y cach tai) — chi bo khi gia tri la dict.
 _SECRET_KEYS = frozenset({
-    "token", "mestoken", "accesstoken", "refreshtoken", "idtoken", "bearer",
+    "token", "mestoken", "messtoken", "accesstoken", "refreshtoken", "idtoken", "bearer",
     "authorization", "xmestoken", "cookie", "setcookie",
     "apikey", "apikeys", "xapikey", "groqapikey", "groqapikeys",
     "externalapitoken", "externalapibearer", "oeeapitoken", "mesapitoken",
@@ -159,8 +187,14 @@ MASK = "***"
 _MIN_SECRET_LEN = 8
 
 
-def _norm_key(k: Any) -> str:
-    return re.sub(r"[-_\s]", "", str(k)).lower()
+_norm_key = chuan_khoa  # ten cu giu cho cho da import
+
+
+def la_khoa_bi_mat(k: Any) -> bool:
+    """Khoa ten bi mat: ten chuan hoa nam trong _SECRET_KEYS (tap DONG).
+    KHONG che theo 'chua token': scrub_secrets chay ca tren body/params gui MES (mes_gateway), khoa du lieu nhu
+    tokenCount phai giu (BAI 53 tester B2, dot bien M6). Ten FE moi -> them vao USER_TOKEN_KEYS + _SECRET_KEYS."""
+    return chuan_khoa(k) in _SECRET_KEYS
 
 
 DICH_VU_TOKEN_ENV = ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN")
