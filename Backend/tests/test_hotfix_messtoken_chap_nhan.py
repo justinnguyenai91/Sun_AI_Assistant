@@ -297,8 +297,11 @@ try:
 finally:
     chong_gui_dup._bam = _bam_goc
 check("5 van tay: hai nguoi messToken khac nhau -> van tay khac nhau (khong dung chung cache/dup)", vt_a != vt_b)
+# HOTFIX (S2 26/10): gia tri tho PHAI vao _bam mot minh de bam rieng (mesToken chuan cung vay);
+# loi that la token tho nam trong chuoi trung gian (chuoi JSON ghep context) -> chi cam truong hop do.
 check("5 van tay: messToken duoc bam rieng nhu mesToken (chuoi trung gian khong mang token tho)",
-      not any(CANARY in s or CANARY_B in s for s in chuoi_trung_gian), [s[:60] for s in chuoi_trung_gian][:3])
+      not any((CANARY in s and s != CANARY) or (CANARY_B in s and s != CANARY_B) for s in chuoi_trung_gian),
+      [s[:60] for s in chuoi_trung_gian][:3])
 check("5 van tay: _khoa_token cua chong_gui_dup co mat khoa messToken", "messToken" in chong_gui_dup._khoa_token()
       or any(mes_token._norm_key(k) == "messtoken" for k in chong_gui_dup._khoa_token()), chong_gui_dup._khoa_token())
 # cung sid + cung cau + cung ngu canh khac messToken: chong dup khong gop (khoa_dup khac)
