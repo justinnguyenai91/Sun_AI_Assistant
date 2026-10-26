@@ -55,34 +55,31 @@ def _norm_fold(t: str) -> str:
         return "".join(c for c in tt if _u.category(c) != "Mn")
 
 
-def _bien(s: str, j: int, n: int) -> bool:
-    # Bien token theo ma (chu/so ASCII + "_"); khong khop chuoi con nhu
-    # "AZZ99" la "ZZ99". Ky tu khac (khoang trang, dau cau, "와" Han...)
-    # van la bien phai.
-    def _w(c: str) -> bool:
-        return c == "_" or ("0" <= c <= "9") or ("A" <= c <= "Z") or ("a" <= c <= "z")
+
+
+def _bien_ma(s: str, j: int, n: int) -> bool:
+    from .scope_filters import bien_chung
+
     if j < 0 or j + n > len(s):
         return False
-    if j > 0 and _w(s[j - 1]):
+    if j > 0 and s[j - 1] == "_":
         return False
-    if j + n < len(s) and _w(s[j + n]):
+    if j + n < len(s) and s[j + n] == "_":
         return False
-    return True
+    return bien_chung(s, j, j + n)
 
 
 def _truoc_line(s: str, j: int) -> bool:
+    from .scope_filters import la_latin_hoac_so
+
     win = s[max(0, j - 24):j]
-    w = _norm_fold(win)
-    if re.search(r"line\s*:?\s*$", w):
-        return True
-    if re.search(r"d[a\u00e2]y\s*chuy[e\u00ea]n\s*:?\s*$", w):
-        return True
-    if re.search(r"day\s*chuyen\s*:?\s*$", w):
-        return True
-    tail = s[max(0, j - 6):j]
-    if tail.strip().endswith(":") and re.search(r"(line|\ub77c\uc778)\s*:\s*$", s[max(0, j - 24):j]):
-        return True
-    if "\ub77c\uc778" in s[max(0, j - 8):j]:
+    w = _norm_fold(win).strip().rstrip(":=")
+    for cum in ("day chuyen", "line", "chuyen"):
+        if w.endswith(cum):
+            dau = len(w) - len(cum)
+            if dau == 0 or not la_latin_hoac_so(w[dau - 1]):
+                return True
+    if "라인" in s[max(0, j - 8):j]:
         return True
     return False
 
@@ -97,23 +94,13 @@ def _gan_line(s: str, tok: str) -> bool:
     while True:
         j = low.find(tl, start)
         if j < 0:
-            break
-        if _bien(s, j, n) and _truoc_line(s, j):
+            return False
+        if _bien_ma(low, j, n) and _truoc_line(s, j):
             return True
         start = j + 1
         if start >= len(low):
-            break
-    try:
-        fs = _norm_fold(s)
-        ft = _norm_fold(tok)
-    except Exception:
-        return False
-    if not ft or fs == low:
-        return False
-    # Chuoi fold co the lech chi so voi chuoi goc; so khop tren dang fold
-    # (van giu bien phai cua token, khong khop chuoi con).
-    pat = re.compile(r"(?:line|day\s*chuyen|\ub77c\uc778)\s*:?\s*" + re.escape(ft) + r"(?![0-9A-Za-z_])")
-    return pat.search(fs) is not None
+            return False
+
 
 
 def _quet_gach(s: str, lm: Any) -> List[str]:
@@ -187,6 +174,32 @@ def tim_cac_line(text: Any, factory: Any, chi_muc: Any, chi_muc_khac: Any = None
         for tok in _quet_gach(s, lm):
             if tok not in kt and all(h.get("ma_go") != tok for h in hoi):
                 hoi.append({"ma_go": tok, "ly_do": "ghep_gach", "lua_chon": []})
+    try:
+        from .ten_goi_map import tim_ten_goi as _tim_ten_goi
+
+        rt = _tim_ten_goi(text, factory) or {}
+    except Exception:
+        rt = {}
+    if isinstance(rt, dict):
+        for ma_ten in (rt.get("bo") or {}).get("lineCode") or []:
+            kk = _khoa(ma_ten)
+            if kk and kk not in seen:
+                seen.add(kk)
+                lines.append(ma_ten)
+        if rt.get("filters", {}).get("lineCode"):
+            ma_ten = rt["filters"]["lineCode"]
+            kk = _khoa(ma_ten)
+            if kk and kk not in seen:
+                seen.add(kk)
+                lines.append(ma_ten)
+        for muc in rt.get("khong_thay") or []:
+            ten_la = str((muc or {}).get("ten") or "")
+            if ten_la and all(h.get("ma_go") != ten_la for h in hoi):
+                hoi.append({"ma_go": ten_la, "ly_do": "khong_thay", "lua_chon": []})
+        if rt.get("mo_ho"):
+            lua = [u for u in rt["mo_ho"] if isinstance(u, dict) and u.get("loai") == "line"]
+            if lua and all(h.get("ly_do") != "mo_ho" for h in hoi):
+                hoi.append({"ma_go": "", "ly_do": "mo_ho", "lua_chon": lua})
     return {"lines": lines, "hoi_lai": hoi}
 
 def _cid(v: Any) -> Optional[int]:

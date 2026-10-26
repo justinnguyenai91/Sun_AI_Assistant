@@ -917,8 +917,18 @@ _DON_VI_TG_RE = re.compile(
 # Lop ky tu co '.' (ma model co the "AB1.2"), nhung dau cham cuoi cau ("model AB12.") khong thuoc ma: cat o
 # hoi_sau_plan, khong thi loc model_code = 'AB12.' ra 0 dong va bao nham "khong co nghi pham"
 _HOI_SAU_MODEL_RE = re.compile(
-    r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![\w\-.])",
+    r"(?<!\w)model\s*(?:[:#]\s*)?([a-z0-9_\-.]{0,20}\d[a-z0-9_\-.]{0,20})(?![A-Za-z0-9_\-.])",
     re.IGNORECASE)
+def _model_trong_cau(t: str):
+    from .scope_filters import bien_chung
+
+    out = []
+    for m in _HOI_SAU_MODEL_RE.finditer(t):
+        if bien_chung(t, m.start(1), m.end(1)):
+            out.append(m.group(1))
+    return out
+
+
 # Chu the san xuat: "vi sao" + "loi" chua du ("tai sao bao loi vay?" la hoi ve loi cua chinh Sun -> duong cu)
 # B11b2v2(2) (B65-4 luot 2): "máy chủ" / "máy tính" khong phai may san xuat -> lookahead am.
 _HOI_SAU_CHU_THE_RE = re.compile(
@@ -1059,7 +1069,7 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
         out["missing"] = ["line"]
         if lines:
             out["line_options"] = lines[:20]
-    models = sorted({m.rstrip(".") for m in _HOI_SAU_MODEL_RE.findall(t)})
+    models = sorted({m.rstrip(".") for m in _model_trong_cau(t)})
     if len(models) == 1:
         args["model"] = models[0]
     return out

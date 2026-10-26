@@ -30,7 +30,7 @@ except Exception:  # pragma: no cover
 
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 from .factory_registry import api_code
-from .scope_filters import _fold
+from .scope_filters import _fold, bien_chung
 
 logger = logging.getLogger(__name__)
 
@@ -194,9 +194,24 @@ def _ds_chon(chon: Any) -> List[str]:
     return [str(c).strip().upper() for c in chon if isinstance(c, (str, int)) and str(c).strip()]
 
 
+def _tim_ten(s: str, k: str):
+    # Khop danh muc truoc: tim thang chuoi ten da chuan trong cau, khong dung
+    # regex bien. Bien do bien_chung (scope_filters) quyet: chi Latin/so chan.
+    if not k:
+        return
+    start = 0
+    while True:
+        j = s.find(k, start)
+        if j < 0:
+            return
+        if bien_chung(s, j, j + len(k)):
+            yield (j, j + len(k))
+        start = j + 1
+
+
 def _co_trong_cau(ma: str, s: str) -> bool:
     k = chuan(ma)
-    return bool(k) and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s) is not None
+    return bool(k) and any(True for _ in _tim_ten(s, k))
 
 
 def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
@@ -225,8 +240,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     may_bao_nhieu = None
     sai_loai: List[tuple] = []
     for k, muc in names:
-        for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
-            a, b = m.span()
+        for a, b in _tim_ten(s, k):
             if any(a < y and x < b for x, y in taken):
                 continue
             loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
@@ -247,7 +261,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 if loai != "máy":
                     sai_loai.append((a, b, loai, _lua_chon(muc)))
                 continue
-            elif k in TEN_CAN_TU_TRUOC and len({c["loai"] for c in muc}) < 2:
+            elif _can_tu_truoc(k, muc):
                 # tu thong dung, khong co tu loai -> coi la chu thuong, khong loc. Rieng ten cua hai loai tro len
                 # (SHAFT, BASE TMS) van hoi lai (ke hoach B07b: trung loai ma khong noi loai thi hoi) — hoi thua
                 # mot lan con hon loc nham.
@@ -287,21 +301,28 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 lst.append(o)
         elif not out["mo_ho"]:
             out["mo_ho"] = opts
+    khong_thay = _tim_khong_thay(s, names)
     if out["mo_ho"]:
-        # con mot ten chua chot thi chua loc gi: hoi xong se chay lai ca cau
+        if khong_thay:
+            out["khong_thay"] = khong_thay
         return out
     if hoi_sai_loai is not None:
-        # Cung luat: con mot ten nguoi dung neu ma chua biet la gi -> chua loc, hoi (app.py dung cau tu khoa nay).
         hoi_sai_loai.pop("vi_tri", None)
         out["sai_loai"] = hoi_sai_loai
+        if khong_thay:
+            out["khong_thay"] = khong_thay
         return out
     # Hai ten cung mot khoa ("line rotor a va line stator a"): bo loc chi nhan MOT ma moi khoa (scope_filters chua loc
     # danh sach ma) -> giu ma dau la tra so cua mot thu cho cau hoi hai thu. Khong loc khoa do va noi ro (luat "khong
     # giau", dieu phoi B07b vong 4); khong hoi lai vi nguoi dung da noi ro ca hai.
-    for khoa, lst in theo_khoa.items():
-        if len(lst) == 1:
-            out["filters"][khoa] = lst[0]["ma"]
-    bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
+    if khong_thay:
+        out["khong_thay"] = khong_thay
+        bo = {}
+    else:
+        for khoa, lst in theo_khoa.items():
+            if len(lst) == 1:
+                out["filters"][khoa] = lst[0]["ma"]
+        bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
     ghi_chu = ghi_chu_nhieu_ma(bo, out["filters"], fac)
     cau_dai = len(full) > MAX_KY_TU and _con_ten_bi_cat(full, names)
     if cau_dai:
@@ -319,11 +340,138 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
 GHI_CHU_CAU_DAI = tuple(ktl.cau("tg_cau_dai", lg, n=MAX_KY_TU) for lg in ("vi", "en", "ko"))  # BAI56: vi/en/ko
 
 
+def _can_tu_truoc(k: str, muc) -> bool:
+    loai_set = {c["loai"] for c in muc}
+    if len(loai_set) >= 2:
+        return False
+    if k in TEN_CAN_TU_TRUOC:
+        return True
+    if loai_set != {"line"}:
+        return False
+    return bool(re.fullmatch(r"[a-z]+", k or ""))
+
+
+def _goi_y(ung: str, loai: str, names) -> List[str]:
+    import difflib
+
+    seen = {}
+    for k, muc in names:
+        for it in muc:
+            seen.setdefault(it["ten_goi"], (k, it["loai"]))
+    tok_u = set(re.findall(r"[a-z0-9]+", ung))
+    scored = []
+    for ten_goc, (k, loai_muc) in seen.items():
+        tok_k = set(re.findall(r"[a-z0-9]+", k))
+        diem = 2 * len(tok_u & tok_k) + difflib.SequenceMatcher(None, ung, k).ratio()
+        if loai_muc == loai:
+            diem += 0.5
+        scored.append((-diem, k, ten_goc))
+    scored.sort()
+    return [t for _d, _k, t in scored[:3]]
+
+
+def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
+    dung = {"theo", "nao", "chinh", "nay", "cua", "tot", "kem", "nhat", "trong", "tren",
+            "khac", "rieng", "san", "tat", "moi", "tung", "code", "cac", "nhung", "hom",
+            "thang", "tuan", "ngay", "nam", "the", "thi", "sao", "con", "cho", "voi",
+            "and", "for", "with", "per", "all", "chuyen", "duoc", "dang", "bi", "va",
+            "hoac", "khong", "phai", "la", "o", "tai", "ve", "den", "tu", "bang"}
+    cum = [("day chuyen", "line"), ("line", "line"), ("chuyen", "line"),
+           (_fold("라인"), "line"), ("model", "model"), (_fold("모델"), "model")]
+    cum.sort(key=lambda x: -len(x[0]))
+    vi_tri = []
+    for cum_tu, loai in cum:
+        start = 0
+        while True:
+            j = s.find(cum_tu, start)
+            if j < 0:
+                break
+            if bien_chung(s, j, j + len(cum_tu)):
+                vi_tri.append((j, j + len(cum_tu), loai))
+            start = j + 1
+    vi_tri.sort()
+    ma_set = set()
+    for _k, muc in names:
+        for it in muc:
+            ma_set.add(str(it["ma"]).strip().upper())
+    out = []
+    da_thay = set()
+    cuoi = -1
+    for a, b, loai in vi_tri:
+        if a < cuoi:
+            continue
+        cuoi = b
+        pos = b
+        while pos < len(s) and s[pos] in " :=":
+            pos += 1
+        if pos >= len(s):
+            continue
+        biet = False
+        for k, _muc in names:
+            if s.startswith(k, pos) and bien_chung(s, pos, pos + len(k)):
+                biet = True
+                break
+            # Ten danh muc co the chua chinh tu loai ("line rotor a"): ung vien
+            # sau tu loai nam trong mot ten da khop thi khong phai ten la.
+            for a2, b2 in _tim_ten(s, k):
+                if a2 <= pos < b2:
+                    biet = True
+                    break
+            if biet:
+                break
+        if biet:
+            continue
+        end = pos
+        while end < len(s) and ("a" <= s[end] <= "z" or "0" <= s[end] <= "9" or s[end] in " -"):
+            end += 1
+        tokens = []
+        for tok in s[pos:end].split():
+            if tok == "-":
+                continue
+            if tok in dung:
+                break
+            tokens.append(tok)
+            if len(tokens) >= 5:
+                break
+        if not tokens:
+            continue
+        ung = " ".join(tokens)
+        if re.fullmatch(r"[0-9]+", ung):
+            continue
+        if len(tokens) == 1 and re.fullmatch(r"[a-z]{2,6}[0-9]{1,4}([-_][0-9]+)?", ung):
+            continue
+        if ung.upper() in ma_set:
+            continue
+        if ung in da_thay:
+            continue
+        da_thay.add(ung)
+        out.append({"ten": ung, "goi_y": _goi_y(ung, loai, names)})
+    return out
+
+
+def co_ma(khoa: str, ma: Any, factory: Any) -> bool:
+    if not khoa or ma is None:
+        return False
+    m = str(ma).strip().upper()
+    if not m:
+        return False
+    fac = api_code(str(factory or ""))
+    if not fac:
+        return False
+    for _ten, muc in _load().get(fac) or []:
+        for it in muc:
+            if KHOA_LOC.get(it["loai"]) != khoa:
+                continue
+            if str(it["ma"]).strip().upper() == m or _gon(it["ma"]) == _gon(m):
+                return True
+    return False
+
+
 def _con_ten_bi_cat(full: str, names) -> bool:
     """Phan bi cat co ten goi nao tron tu khong. `in` loc truoc (C, tuyen tinh) roi moi regex ranh gioi tu:
     "database" sau ky tu 500 khong phai ten "base"."""
     tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
-    return any(k in tail and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", tail) for k, _ in names)
+    return any(k in tail and any(True for _ in _tim_ten(tail, k)) for k, _ in names)
 
 
 # khoa bo loc -> (tieng Viet, tieng Anh so it, tieng Anh so nhieu) cho ghi chu
