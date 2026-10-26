@@ -649,7 +649,7 @@ DOT_BIEN = [
        "    for c in candidates:\n        if rong(c):\n            continue\n"
        "        t = c.strip() if isinstance(c, str) and c.strip().isascii() and c.strip().isprintable() else None")]),
     ("pick_user_token luat rieng (hong -> None)", AD + "mes_token.py",
-     [("    return chon_token([ctx.get(k) for k in USER_TOKEN_KEYS])",
+     [("    return chon_token(gia_tri_token_ctx(ctx))",
        "    return clean(ctx.get(\"mesToken\")) or clean(ctx.get(\"mes_token\"))")]),
     ("log ghi token khi khong phai ASCII", AD + "mes_token.py",
      [("(dai %d) -> bo qua\", len(s))", "(%r) -> bo qua\", s)")]),

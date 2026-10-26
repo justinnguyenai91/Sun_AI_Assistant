@@ -1517,6 +1517,10 @@ UNIT = [
     ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "
      "không mở token dịch vụ, dich_vu chỉ lý do khai báo, /files/mes + /export 401",
      ["tests/test_b111_khong_token.py"], ""),
+    # HOTFIX 26/10: FE MES Production gui context.messToken (thua s) -> nhan nhu mesToken, che B3, van tay, nguoi_hoi
+    ("HOTFIX messToken — nhận messToken như mesToken (một nguồn USER_TOKEN_KEYS), che bí mật mọi khoá chứa token, "
+     "vân tay/chống gửi dup, người hỏi, mesToken đứng trước khi có cả hai",
+     ["tests/test_hotfix_messtoken_chap_nhan.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
