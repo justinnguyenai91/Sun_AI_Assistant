@@ -11,7 +11,7 @@
 - KHÔNG chạy `run_all --nhanh` và không chạy tầng 1 đầy đủ. Tầng 1 là việc của tester Claude.
 - Chỉ chạy:
   - bộ chấp nhận ghi trong đề;
-  - `/srv/muse/tools/tang1_muse.sh .venv/bin/python tests/run_all.py --chi <các bộ nêu trong đề>`;
+  - `cd Backend && /srv/muse/tools/tang1_muse.sh python3 tests/run_all.py --chi <các bộ nêu trong đề>` (gói Muse không có .venv: dùng python3);
   - hoặc chạy lẻ từng file test.
 - Bộ dùng docker hoặc `run_all` luôn chạy qua `tang1_muse.sh`.
 
