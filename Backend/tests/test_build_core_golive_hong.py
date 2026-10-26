@@ -12,21 +12,17 @@ import io
 import logging
 import os
 import secrets
-import subprocess
 import sys
-import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.dw import build_core as bc  # noqa: E402
 from app.dw import load_raw as lr  # noqa: E402
+from _fact_base import ENV_KEYS, insert, sh, start_dbs  # noqa: E402
 
 logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(levelname)s %(message)s")
 fails = 0
-IMAGE = "dthausdockerhub/aichatbox:sun-postgres"
-ENV_KEYS = ("DW_PG_EXEC", "DW_PG_USER")
-FIXTURE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "raw_dim_schema.sql")
 
 
 n_checks = 0  # so check() thuc chay, in o dong cuoi (B03z: doi chieu khi tach/doi bo, khong mat ca)
@@ -38,43 +34,6 @@ def check(name, cond):
     if not cond:
         fails += 1
         print("SAI ", name)
-
-
-def sh(args, **kw):
-    kw.setdefault("stdin", subprocess.DEVNULL)
-    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", **kw)
-
-
-_COLS = {}
-
-
-def insert(db, table, factory, **vals):
-    key = (db, table)
-    if key not in _COLS:
-        _COLS[key] = lr.psql("SELECT column_name || '|' || data_type || '|' || is_nullable FROM "
-                             "information_schema.columns WHERE table_schema='public' AND table_name=%s "
-                             "ORDER BY ordinal_position" % lr._lit(table), db)
-    names, values = [], []
-    for row in _COLS[key]:
-        c, typ, nullable = row.split("|")
-        if c in vals:
-            v = vals[c]
-            v = "NULL" if v is None else (lr._lit(v) if isinstance(v, str) else str(v))
-        elif c == "i_factory_code" or c.endswith("factory_code"):
-            v = lr._lit(factory)
-        elif nullable == "YES":
-            continue
-        elif typ in ("character varying", "text"):
-            v = "'x'"
-        elif typ.startswith("timestamp"):
-            v = "now()"
-        elif typ == "boolean":
-            v = "false"
-        else:
-            v = "0"
-        names.append(c)
-        values.append(v)
-    lr.psql("INSERT INTO public.%s (%s) VALUES (%s)" % (lr._q(table), ", ".join(names), ", ".join(values)), db)
 
 
 def seed(db, fac, djvn):
@@ -159,26 +118,9 @@ def main():
     cname = "sun_test_" + secrets.token_hex(5)
     saved = {k: os.environ.get(k) for k in ENV_KEYS}
     try:
-        r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw",
-                "-e", "POSTGRES_PASSWORD=" + secrets.token_hex(12), "-e", "POSTGRES_DB=sun_dw", IMAGE])
-        if r.returncode != 0:
-            check("docker run: " + r.stderr.strip(), False)
-            return
-        # B03f2c: initdb khoi dong lai server -> cho N lan SELECT 1 lien tiep, khong tin mot lan pg_isready
-        from _fact_base import wait_container
-        if not wait_container(cname):
-            check("postgres trong %s khong san sang" % cname, False)
-            return  # finally van don container
-        time.sleep(2)
-        os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
-        with open(FIXTURE, "r", encoding="utf-8") as f:
-            schema = f.read()
         dj, tm = "raw_djvn_20260918", "raw_tms_20260918"
-        for db in (dj, tm):
-            lr.psql("CREATE DATABASE %s" % db)
-            r = sh(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d", db, "-X", "-q", "-v", "ON_ERROR_STOP=1",
-                    "-f", "-"], input=schema, stdin=None)
-            check("nap fixture %s: %s" % (db, r.stderr.strip()[-300:]), r.returncode == 0)
+        if not start_dbs(cname, check, (dj, tm)):
+            return  # finally van don container
         seed(dj, "DJVN1", True)
         seed(tm, "FAC01", False)
         ids = lambda db, t, col: lr.psql("SELECT coalesce(string_agg(%s::text, ',' ORDER BY %s), '') FROM mes_core.%s"  # noqa: E731

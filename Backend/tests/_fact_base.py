@@ -77,12 +77,13 @@ _COLS = {}
 
 def insert(db, table, factory, **vals):
     """INSERT mot dong: cot khong dua vao ma NOT NULL thi lay gia tri gia (ma nha may = `factory`)."""
-    if table not in _COLS:
-        _COLS[table] = lr.psql("SELECT column_name || '|' || data_type || '|' || is_nullable FROM "
-                               "information_schema.columns WHERE table_schema='public' AND table_name=%s "
-                               "ORDER BY ordinal_position" % lr._lit(table), db)
+    key = (db, table)
+    if key not in _COLS:
+        _COLS[key] = lr.psql("SELECT column_name || '|' || data_type || '|' || is_nullable FROM "
+                             "information_schema.columns WHERE table_schema='public' AND table_name=%s "
+                             "ORDER BY ordinal_position" % lr._lit(table), db)
     names, values = [], []
-    for row in _COLS[table]:
+    for row in _COLS[key]:
         c, typ, nullable = row.split("|")
         if c in vals:
             v = vals[c]
@@ -159,6 +160,31 @@ def start_db(cname, check):
             "-f", "-"], input=schema, stdin=None)
     check("nap fixture: %s" % r.stderr.strip()[-300:], r.returncode == 0)
     return r.returncode == 0
+
+def start_dbs(cname, check, dbs):
+    """Chay container tam `cname`, nap fixture cho MOI DB trong `dbs` (3 bo b03z/golive/stock: dj + tm).
+    Giu dung thu tu ban cu: docker run -> wait_container -> sleep(2) -> dat bien moi truong (ENV_KEYS)
+    -> CREATE DATABASE + nap fixture tung DB, check 'nap fixture <db>: ...'. Tra False CHI khi docker run /
+    wait_container hong (bo goi return, finally van `docker rm -f -v`); loi nap fixture chi ghi qua check
+    roi van tra True de bo goi chay tiep nhu cu (ban cu khong return sau check nap fixture)."""
+    r = sh(["docker", "run", "-d", "--name", cname, "-e", "POSTGRES_USER=sun_dw",
+            "-e", "POSTGRES_PASSWORD=" + secrets.token_hex(12), "-e", "POSTGRES_DB=sun_dw", IMAGE])
+    if r.returncode != 0:
+        check("docker run: " + r.stderr.strip(), False)
+        return False
+    if not wait_container(cname):
+        check("postgres trong %s khong san sang" % cname, False)
+        return False
+    time.sleep(2)
+    os.environ.update({"DW_PG_EXEC": "docker exec -i " + cname, "DW_PG_USER": "sun_dw"})
+    with open(FIXTURE, "r", encoding="utf-8") as f:
+        schema = f.read()
+    for db in dbs:
+        lr.psql("CREATE DATABASE %s" % db)
+        r = sh(["docker", "exec", "-i", cname, "psql", "-U", "sun_dw", "-d", db, "-X", "-q", "-v", "ON_ERROR_STOP=1",
+                "-f", "-"], input=schema, stdin=None)
+        check("nap fixture %s: %s" % (db, r.stderr.strip()[-300:]), r.returncode == 0)
+    return True
 
 
 class Env:
