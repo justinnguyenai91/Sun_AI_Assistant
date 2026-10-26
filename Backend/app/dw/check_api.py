@@ -557,8 +557,32 @@ MANUAL_ONLY = "input_type = 'MANUAL'"
 # khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
 # Loc loi "cua lenh" CUNG dieu kien core_35 (po_factory_code = factory): thieu thi loi cua lenh nha may kia trung
 # po_id bi tru vao lenh nay -> loi am (tester B31b: PO 501 ra -8).
-_LATE = ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
-         "WHERE level = 'product' AND " + MANUAL_ONLY + " AND po_factory_code = factory AND %s GROUP BY 1, 2")
+# B04g: _LATE cu ghep luc nap module nen doi MANUAL_ONLY khong lan sang. Nay SQL dung LUC GOI:
+# _late_sql() dung tu MANUAL_ONLY hien hanh; _LATE van la ten cu, nhung % tren no (qua _LateSQL)
+# cung dung lai tu MANUAL_ONLY hien hanh, nen noi dung that van viet `_LATE % cond` nhu cu va
+# dot bien gan _LATE (test cu) van co hieu luc. {m} la cho MANUAL_ONLY, %s la cho dieu kien ngay.
+def _late_sql():
+    """SQL _LATE dung tu MANUAL_ONLY hien hanh. Khi MANUAL_ONLY khong doi, SQL giong het chuoi cu."""
+    return ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
+            "WHERE level = 'product' AND {m} AND po_factory_code = factory AND %s GROUP BY 1, 2").replace("{m}", MANUAL_ONLY)
+
+
+class _LateSQL(str):
+    """Tuong thich nguoc cho _LATE cu (chuoi): code/test cu van doc `in _LATE`, `_LATE % cond`.
+    Moi noi dung that trong module nay goi _late_sql(); % va `in` o day dung lai tu MANUAL_ONLY
+    hien hanh, khong phai gia tri luc nap module."""
+
+    def __new__(cls):
+        return super().__new__(cls, _late_sql())
+
+    def __mod__(self, other):
+        return _late_sql() % other
+
+    def __contains__(self, item):
+        return item in _late_sql()
+
+
+_LATE = _LateSQL()
 
 
 def _snap_day(snap):
@@ -654,15 +678,39 @@ def _defect_sql(p, key):
             "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
 
 
+# B04g: gia tri 'chuan' la MANUAL/AUTO sau khi chuan hoa (luat chung, khong liet ke bien the loi):
+# - translate: chu cai Latin toan chieu rong (U+FF21-FF5A) -> ASCII (anh xa NFKC cho bang chu cai);
+# - btrim: khoang trang ASCII + U+3000 (chr(12288), khoang trang toan chieu rong) + U+00A0 (chr(160));
+# - upper: chu thuong -> chu hoa. NULL khong chuan hoa duoc -> la.
+# Ten cot va gia tri MANUAL suy ra tu MANUAL_ONLY (khong viet tay lai) de moi dieu kien
+# ve cot nay chi co mot dinh nghia goc.
+_COT_INPUT_TYPE = MANUAL_ONLY.split(" = ", 1)[0]
+_GT_MANUAL = MANUAL_ONLY.split("'")[1]
+_CHUAN_INPUT_TYPE = ("upper(btrim(translate(%s, "
+                     "'ＡＢＣＤＥＦＧＨＩＪＫＬＭＮＯＰＱＲＳＴＵＶＷＸＹＺａｂｃｄｅｆｇｈｉｊｋｌｍｎｏｐｑｒｓｔｕｖｗｘｙｚ', "
+                     "'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'), "
+                     "' ' || chr(12288) || chr(160)))" % _COT_INPUT_TYPE)
+_LA_INPUT_TYPE = "(%s IS NULL OR %s NOT IN ('%s', 'AUTO'))" % (_COT_INPUT_TYPE, _CHUAN_INPUT_TYPE, _GT_MANUAL)
+
+
 def _defect_note(p):
     # NOT coalesce(...) thay vi IS DISTINCT FROM: dong input_type NULL (khong co o product, phong xa) van vao cot 'bo'.
     # Bang gop: moi nhom mang so dong (rows) -> cong rows thay vi dem nhom; coalesce vi ky khong co nhom -> sum() NULL
+    # B04g: dem rieng dong input_type la (cot thu ba). La = 0 -> tra dung 1 dong cu; la > 0 -> them dong canh bao.
+    # So la da nam trong so 'bo' cua dong dau (bo = moi dong khong phai MANUAL), khong cong them.
     t, n = ("core.facts_daily_defect", "rows") if _nguon == NGUON_FACTS else ("core.fact_defect", "1")
-    r = reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
-                   "coalesce({m}, false)), 0) FROM {t} WHERE level = 'product' AND {w}"
-                   .format(n=n, m=MANUAL_ONLY, t=t, w=_where(p, "date")))[0].split("|")
+    r = (reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
+                    "coalesce({m}, false)), 0) || '|' || coalesce(sum({n}) FILTER (WHERE {la}), 0) "
+                    "FROM {t} WHERE level = 'product' AND {w}"
+                    .format(n=n, m=MANUAL_ONLY, la=_LA_INPUT_TYPE, t=t, w=_where(p, "date")))[0].split("|")
+           + ["0", "0"])
+    if r[2] == "0":
+        return ["kho loc input_type='MANUAL' (API chi tra MANUAL, B04c): %s dong MANUAL, bo %s dong AUTO/khac"
+                % (r[0], r[1])]
     return ["kho loc input_type='MANUAL' (API chi tra MANUAL, B04c): %s dong MANUAL, bo %s dong AUTO/khac"
-            % (r[0], r[1])]
+            % (r[0], r[1]),
+            "CANH BAO: %s dong co %s la (khong phai MANUAL/AUTO sau khi chuan hoa, ke ca NULL) "
+            "— da nam trong so 'bo' o tren, can kiem tra dinh nghia" % (r[2], _COT_INPUT_TYPE)]
 
 
 def c_defect(key_api, key_kho):
