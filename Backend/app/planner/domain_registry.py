@@ -24,16 +24,12 @@ class _Matcher:
     gate_material: Tuple[str, ...] = ()
 
 
-# BAI59v5: subject-class gate for a bare stem, ONE rule for spaced and
-# attached forms. Ordinals only, no Hangul literal and no runtime
-# construction of Hangul in this file (ratchet in the acceptance suite
-# flags building Hangul at runtime). Particles come from
-# ontology.khung.tro_tu_han via hieu_cau (lazy import, same pattern as
-# time_expressions); time anchors come from the time layer (find) plus
-# exactly one legacy month-word suffix retained from v4 (see below).
-_LEGACY_MONTH_ORD = 0xB2EC
+# BAI59-dong: subject-class gate for a bare stem, ONE rule for spaced and
+# attached forms. No Hangul literal in this file (ratchet). Particles come
+# from ontology.khung.tro_tu_han (hieu_cau). "Is this token a time anchor"
+# is owned by the TIME layer (time_expressions.la_moc_thoi_gian_tron); the
+# gate never keeps its own time word list or suffix guess.
 _PARTICLE_RE: Optional[re.Pattern] = None
-_TIME_MOD: Any = None
 
 
 def _particle_re() -> Optional[re.Pattern]:
@@ -55,32 +51,13 @@ def _strip_particles(token: str) -> str:
 
 
 def _is_time_anchor(token: str) -> bool:
-    """Time anchor per the time layer, with one legacy retention.
+    """WHOLE token (not a substring) is a time anchor per the time layer."""
+    try:
+        from app.planner import time_expressions as _te
 
-    Primary: time_expressions.find(token). The time layer does not
-    recognise the every-month word, and the acceptance ratchet forbids
-    adding new Hangul anywhere except config/ontology.yaml, so the
-    single v4 month-word suffix is retained as an ordinal fallback to
-    keep that previously passing control green. Every other anchor
-    must come from find(); the residual words the layer still misses
-    (this week without the demonstrative, bare quarter, every week,
-    weekend) stay blocked and are reported, not papered over.
-    """
-    global _TIME_MOD
-    if _TIME_MOD is None:
-        try:
-            from app.planner import time_expressions as _te
-
-            _TIME_MOD = _te
-        except Exception:
-            _TIME_MOD = False
-    if _TIME_MOD:
-        try:
-            if _TIME_MOD.find(token) is not None:
-                return True
-        except Exception:
-            pass
-    return bool(token) and ord(token[-1]) == _LEGACY_MONTH_ORD
+        return bool(_te.la_moc_thoi_gian_tron(token))
+    except Exception:
+        return False
 
 
 def _is_material(token: str, material: Tuple[str, ...]) -> bool:
@@ -99,37 +76,33 @@ def _has_hangul(token: str) -> bool:
 
 
 def _subject_gate_allows(text: str, start: int, material: Tuple[str, ...]) -> bool:
-    """Allow a bare stem only when its immediate subject is not a foreign class.
+    """Allow a bare stem only when its subject noun is not a foreign class.
 
-    One rule for both forms: take the last token of the prefix, plus the
-    last two tokens joined (covers two-token time compounds written with
-    a space); strip trailing particles; then allow when the subject is
-    empty, a time anchor recognised by the time layer, a material root
-    (equal, or a compound ending in a root of at least two syllables),
-    or a token without Hangul (Latin/digit code). Blocked: any other
-    immediately preceding Hangul noun — personnel, energy, or any unseen
-    class — without listing that noun anywhere.
+    The subject noun is the token ADJACENT to the stem (particles
+    stripped). Time anchors are modifiers standing before it, not the
+    subject: drop trailing tokens (one or two joined) the time layer
+    recognises as a WHOLE anchor, then judge the last remaining token.
+    No token left (bare stem / time anchors only) -> allow. Subject is a
+    material root (equal, or a compound ending in a root of >= 2
+    syllables) or has no Hangul (Latin/digit code) -> allow. Any other
+    Hangul noun -> block, without listing it anywhere.
     """
-    tail = text[:start].rstrip()
-    if not tail:
-        return True
-    tokens = tail.split()
+    tokens = text[:start].split()
+    while tokens:
+        dropped = False
+        for k in (2, 1):
+            if len(tokens) >= k and _is_time_anchor(_strip_particles(" ".join(tokens[-k:]))):
+                del tokens[-k:]
+                dropped = True
+                break
+        if not dropped:
+            break
     if not tokens:
         return True
-    cands = [tokens[-1]]
-    if len(tokens) >= 2:
-        cands.append(tokens[-2] + " " + tokens[-1])
-    for cand in cands:
-        subj = _strip_particles(cand)
-        if not subj:
-            return True
-        if _is_time_anchor(subj):
-            return True
-        if _is_material(subj, material):
-            return True
-        if not _has_hangul(subj):
-            return True
-    return False
+    subj = _strip_particles(tokens[-1])
+    if not subj:
+        return True
+    return _is_material(subj, material) or not _has_hangul(subj)
 
 
 def _matcher_matches(matcher: _Matcher, text: str) -> bool:
