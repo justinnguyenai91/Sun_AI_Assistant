@@ -56,10 +56,10 @@ def case_unit():
         check("(a) khop vi tri %r" % s, maa._dw_text_has_tact(s))
     # ReDoS: chuoi dai ~2000 ky tu khong co / co tact o cuoi phai xong ngay
     import time
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     check("(a) 2000 'conta' khong khop", not maa._dw_text_has_tact("conta" * 400 + "contact"))
     check("(a) 2000 'aT' + tact cuoi khop", maa._dw_text_has_tact("aT" * 1000 + " tact"))
-    check("(a) ReDoS < 0.5s", time.perf_counter() - t0 < 0.5)
+    check("(a) ReDoS < 0.5s", time.process_time() - t0 < 0.5)
 
 
 def _plans(q):

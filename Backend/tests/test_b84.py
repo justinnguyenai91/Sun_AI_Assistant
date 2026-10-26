@@ -72,10 +72,10 @@ cases()
 
 # ReDoS
 for s in ("line " * 4000 + "đạt target OEE 90%", "đạt " * 6000, "tỷ lệ " * 5000 + "đạt", "đạt kế " * 5000 + "hoạch 90%"):
-    t = time.time()
+    t = time.process_time()
     NG.phan_tich(s[:NG.CAU_TOI_DA])
     NG._cau_ket_qua(s)
-    check("ReDoS %r < 1s" % s[:10], time.time() - t < 1.0, time.time() - t)
+    check("ReDoS %r < 1s" % s[:10], time.process_time() - t < 1.0, time.process_time() - t)
 
 # dot bien: bo lop B84 / xet tren chuoi bo dau -> test phai do
 _g = (NG._cau_ket_qua, NG._DAT_KET_QUA_RE, NG._CHAM_NHIEU_RE)

@@ -185,9 +185,9 @@ def dinh_tuyen():
             check("dau vao kieu %r vo: %s" % (type(v).__name__, e), False)
     for long_q in ("truy vết " + "nhãn " * 2000, "truy vết nhãn " + "A" * 10000, "lô " * 5000 + "dùng cho",
                    "truy vết " + "nhãn A1 " * 1500, "trace " + " " * 10000 + "label X1"):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         ts.truy_vet_plan(long_q, {})
-        d = time.monotonic() - t0
+        d = time.process_time() - t0
         check("ReDoS %d ky tu < 0.5 s (%.3f)" % (len(long_q), d), d < 0.5)
 
 

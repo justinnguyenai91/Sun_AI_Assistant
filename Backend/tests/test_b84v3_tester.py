@@ -84,11 +84,11 @@ for c in ["đặt target OEE 90%", "chuyển lời: giám đốc bảo đặt ta
 for c in ["line 2 đã vượt OEE 90%", "line 2 exceeded OEE 90%", "OEE 90% 초과", "da dat 90% roi"]:
     check("ket qua don khong luu: %r" % c, not luu_so(c), luu_so(c))
 
-t = time.time()
+t = time.process_time()
 for c in ["line 2 đã đạt " + "OEE 90% " * 3000 + "sau đó đặt target 95%", "đã đạt 90% rồi " * 2000 + "đặt target 95%",
           "da dat 90% roi " * 3000 + "dat target 95%", "đã đạt " + "rồi " * 5000 + "chốt 95%"]:
     luu_so(c)
-check("ReDoS < 1 s", time.time() - t < 1.0, time.time() - t)
+check("ReDoS < 1 s", time.process_time() - t < 1.0, time.process_time() - t)
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

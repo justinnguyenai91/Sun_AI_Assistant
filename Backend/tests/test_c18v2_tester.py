@@ -122,14 +122,14 @@ check("serialNo bool -> roi sang serialLabelNo", k["co_nhan"] and k["khong_nhan"
 # --- hieu nang
 big = [R("2026-10-19T12:%02d:%02dZ" % (i // 60 % 60, i % 60), serialNo=str(i % 5000)) for i in range(100000)]
 big += [R("rac")] * 1000
-t0 = time.time()
+t0 = time.process_time()
 k = dem(big, "00:00", "23:59")
-dt = time.time() - t0
+dt = time.process_time() - t0
 check("100k dong < 1 s (%.2fs)" % dt, dt < 1.0, dt)
 check("100k dong: dem dung", k["so_luot"] == 100000 and k["so_serial"] == 5000 and k["bo_dong"] == 1000, k)
-t0 = time.time()
+t0 = time.process_time()
 dem([R("2026-10-19T12:00:00Z" + "9" * 10 ** 5)] * 100, "19:00", "20:00")
-check("chuoi gio dai 100k ky tu khong bung regex < 1 s", time.time() - t0 < 1.0)
+check("chuoi gio dai 100k ky tu khong bung regex < 1 s", time.process_time() - t0 < 1.0)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

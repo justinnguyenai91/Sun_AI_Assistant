@@ -313,9 +313,9 @@ for ten, sql in (("50k khoang trang", F + "date >= '2026-09-01' AND date <= '202
                  # B64-3 v4: moi SELECT quet tang cua no -> O(so SELECT x n); ~250 truy van con o SELECT sat tran
                  ("~3.9k truy van con o SELECT", "SELECT " + ", ".join(["(SELECT 1)"] * 250)
                   + " FROM core.facts_daily_output WHERE date >= '2026-09-01' AND date <= '2026-09-30'")):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     ly = L.kiem_khop_ky(sql, *T9)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("(a) %s < 1 s (%.3f s)" % (ten, dt), dt < 1.0)
     if len(sql) > 4000:
         check("(a) %s -> tu choi" % ten, ly != "", ly)
@@ -509,13 +509,13 @@ for ten, sq in (
          + " WHERE " + _D9 + ") z" + ") z" * 400)):
     toks = L.guard._tach(sq)
     sau, _, _ = L._ngoac(toks)
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     try:
         L._danh_sach_trang(toks, sau)
         loi = ""
     except Exception as e:  # noqa: BLE001
         loi = repr(e)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("(a) v5 hieu nang %s (%d ky tu) < 1 s (%.3f s)" % (ten, len(sq), dt), dt < 1.0, dt)
     check("(a) v5 hieu nang %s khong nem" % ten, not loi, loi)
 

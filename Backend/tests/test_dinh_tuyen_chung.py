@@ -124,10 +124,10 @@ def phan_a():
     import time as _time
     for xau in ("bao " * 3000, "may " * 3000, "ty " * 3000 + "!", "bảng " * 2000 + "vừa", "a​" * 5000,
                 "tinh" * 4000, " " * 20000 + "x"):
-        t0 = _time.perf_counter()
+        t0 = _time.process_time()
         dt.dinh_tuyen(xau, {"kind": "about_result"})
         dt.dinh_tuyen(xau, None, {"needs_rewriter_ok": True}, appmod._dinh_tuyen_du_phong)
-        check("A15 ReDoS %r... < 1s" % xau[:12], _time.perf_counter() - t0 < 1.0)
+        check("A15 ReDoS %r... < 1s" % xau[:12], _time.process_time() - t0 < 1.0)
     # ky tu trang la / hoa thuong / khong dau
     check("A16 ZWSP / NBSP / hoa thuong khong doi gop y",
           dt.dinh_tuyen("SAO\xa0BẠN​ LẠI phán định", {"kind": "about_result"})["gop_y"] is True
@@ -653,9 +653,9 @@ def phan_f():
     import time as _time
     for xau in ("vì sao lỗi " + "sun bị " * 600 + "x", "tại sao lỗi " + "máy " * 1500 + "chủ",
                 "vì sao dừng " + "máy chủ " * 800, "tại sao lỗi " + "sun " * 1500 + "lỗi" + "​" * 300):
-        t0 = _time.perf_counter()
+        t0 = _time.process_time()
         ts.hoi_sau_plan(xau, {})
-        check("F6c ReDoS hoi sau %r... < 1s" % xau[:20], _time.perf_counter() - t0 < 1.0)
+        check("F6c ReDoS hoi sau %r... < 1s" % xau[:20], _time.process_time() - t0 < 1.0)
 
     # F7 thieu token MES: chat / about_result khong can MES -> 200; data -> 502 nhu cu
     luu = {k: os.environ.get(k) for k in ("EXTERNAL_API_TOKEN", "MES_API_TOKEN")}

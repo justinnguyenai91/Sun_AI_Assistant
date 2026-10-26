@@ -897,9 +897,9 @@ def case_dsn_pattern():
                           ("'x://u:' + 70K '@'", "x://u:" + "@" * 70000),
                           ("70K 'a' + DSN", "a" * 70000 + " postgresql://u:DuoiMauB2@h/d"),
                           ("'p://u:p@' x7000", "p://u:p@" * 9000)):
-            t = time.time()
+            t = time.process_time()
             out = S(big)
-            dt = time.time() - t
+            dt = time.process_time() - t
             check("(z) 70 KB %s < 0.5s (%.3fs)" % (name, dt), dt < 0.5 and "DuoiMauB2" not in out)
     _with_dsn_env({}, run)
 

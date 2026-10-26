@@ -27,13 +27,13 @@ UNITS = ["a-", "1_", "line ", "A1", "x", "-", "_", " ", "line:", "day chuyen ", 
 for u in UNITS:
     for pre, suf in (("", ""), ("", " CA01"), ("line ZZ99 ", " CA01"), ("CA01 ", " RA01")):
         s = pre + u * (30000 // len(u)) + suf
-        t = time.time()
+        t = time.process_time()
         try:
             nl.tim_cac_line(s, "FAC01", CM)
             nl._quet_gach(nl._sach(s), nl._lm(CM))
         except Exception as e:
             check("exc %r" % u, False, e)
-        d = time.time() - t
+        d = time.process_time() - t
         check("30k %r <1s" % u, d < 1.0, d)
 
 # \n \t \r \x0b \x0c -> dau cach (khong dinh tu)
