@@ -1,0 +1,3 @@
+# CACH LY bo test hong san nen (CT4e, chu SP 26/10). run_all VAN CHAY bo nay, in o muc CACH LY, khong tinh do.
+# Toi da 72 gio tinh tu 00:00 (gio VN) ngay vao; qua han -> tinh do lai. Dong sai dinh dang -> run_all do.
+# Moi dong: ten file bo | ly do | ma viec sua | YYYY-MM-DD

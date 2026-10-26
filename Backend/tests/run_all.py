@@ -1122,6 +1122,8 @@ UNIT = [
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 2 (B53a6)", ["tests/test_b53a6_tester2.py"], ""),
     ("Nạp thiếu không pk — kiểm thử độc lập vòng 3 (B53a6)", ["tests/test_b53a6_tester3.py"], ""),
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
+    ("Chạy toàn bộ — CÁCH LY (CT4e): bộ trong cach_ly.txt vẫn chạy, in riêng, không tính đỏ; quá 72 giờ đỏ lại; "
+     "dòng sai định dạng / tên lạ / ngày tương lai → đỏ", ["tests/test_cach_ly.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
     # ~30 s, chay lai test_run_all.py trong tien trinh con -> nhom chay song song
@@ -1493,6 +1495,19 @@ UNIT = [
     # TMS+DJVN vi/en/ko (kho tat + bat); 4 tien trinh con. Dot bien (BAI54QD_DOT=1) chay tay, khong o day.
     ("BÀI 54 v5c quét động: tiêm lỗi khai báo vào từng lần đọc khai báo trên /analyze, đếm điểm đọc đã tiêm = thấy",
      ["tests/test_bai54_quet_dong.py"], ""),
+    # CT4e (chu SP 26/10, Q2): 5 bo BAI 54 v7 (409077aa, ban moi nhat dang canh bat bien hien hanh) — truoc day khong dang
+    # ky. Khong Groq/MES/DB. Giay do chay rieng tren 113 luc tai (3 bo cung luc + 1 luot tang 1): 13 / 44 / 0 / 44 / 747 s.
+    ("BÀI 54 v7: chốt gateway (kiem_luot_mes) + chốt tầng mạng httpx + lỗi khai báo dính; 15 đột biến",
+     ["tests/test_bai54_v7.py"], ""),
+    ("BÀI 54 v7 chấp nhận đầu-cuối: mọi request ra MES mang đúng token người hỏi A dưới 14 đột biến/cách lách (chế độ sau)",
+     ["tests/test_bai54_v7_chap_nhan.py"], ""),
+    ("BÀI 54 v7 tester vòng 2: khớp host MES, requests, client giả, bất biến cấp lớp",
+     ["tests/test_bai54_v7_host_tester.py"], ""),
+    ("BÀI 54 v7 tester: song song 2 người, rò bộ đếm, luồng/executor",
+     ["tests/test_bai54_v7_tester.py"], ""),
+    # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
+    ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
+     ["tests/test_bai54_v7_luat_tester.py"], "nang"),
     ("BÀI 56 — MỘT nơi dựng câu cho người dùng (khung_tra_loi) đủ vi/en/ko: AST không còn câu theo ngôn ngữ ngoài danh sách "
      "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
      "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
@@ -2306,6 +2321,81 @@ def _ten_file_bo(u) -> set:
     return {os.path.basename(x)[:-3] for x in u[1] if isinstance(x, str) and x.endswith(".py")}
 
 
+# CT4e (chu SP 26/10): bo hong san nen chua sua xong trong mot luot -> CACH LY toi da 72 gio. Bo cach ly VAN CHAY va
+# in ket qua o muc rieng, chi khong tinh do; qua 72 gio thi tinh do lai (khong de cach ly thanh noi cat bo vinh vien).
+# Moi dong: `ten file bo | ly do | ma viec sua | YYYY-MM-DD` (ngay vao, gio VN; han = 00:00 ngay vao + 72 gio, tinh
+# chat: vao luc 23:00 cung chi con 49 gio). Dong trong / bat dau `#` bo qua. Dong sai dinh dang, ten khong khop bo
+# nao, trung ten, ngay tuong lai -> LOI va luot tinh do: file cach ly hong khong duoc lang le mien do cho ai.
+CACH_LY_FILE = os.path.join(HERE, "cach_ly.txt")
+CACH_LY_GIO = 72
+_VN = __import__("datetime").timezone(__import__("datetime").timedelta(hours=7))  # VN khong co gio mua he
+_NGAY_RX = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def doc_cach_ly(path=None, unit=None, now=None):
+    """-> (muc, loi). muc = {ten file bo: {ly_do, ma, ngay, het_han (datetime VN), het (bool), dong}};
+    loi = ["dong N: ..."]. Thieu file = khong cach ly bo nao. `now` = datetime co tz (mac dinh gio hien tai)."""
+    from datetime import datetime, timedelta
+
+    path = CACH_LY_FILE if path is None else path
+    unit = UNIT if unit is None else unit
+    now = now or datetime.now(_VN)
+    co = set().union(*(_ten_file_bo(u) for u in unit)) if unit else set()
+    muc, loi = {}, []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            dong = fh.read().splitlines()
+    except FileNotFoundError:
+        return muc, loi
+    for i, d in enumerate(dong, 1):
+        s = d.strip()
+        if not s or s.startswith("#"):
+            continue
+        p = [x.strip() for x in s.split("|")]
+        if len(p) != 4 or not all(p):
+            loi.append("dong %d: can 4 truong khac rong `ten bo | ly do | ma viec | YYYY-MM-DD`: %r" % (i, s[:120]))
+            continue
+        ten, ly_do, ma, ngay = p
+        ten = os.path.basename(ten)
+        ten = ten[:-3] if ten.endswith(".py") else ten
+        try:
+            if not _NGAY_RX.fullmatch(ngay):
+                raise ValueError
+            vao = datetime.strptime(ngay, "%Y-%m-%d").replace(tzinfo=_VN)
+        except ValueError:
+            loi.append("dong %d: ngay vao %r khong phai YYYY-MM-DD" % (i, ngay))
+            continue
+        if vao > now:
+            loi.append("dong %d: ngay vao %s o tuong lai (keo dai han cach ly)" % (i, ngay))
+            continue
+        if ten not in co:
+            loi.append("dong %d: %r khong khop file cua bo nao trong UNIT" % (i, ten))
+            continue
+        if ten in muc:
+            loi.append("dong %d: %r da cach ly o dong %d" % (i, ten, muc[ten]["dong"]))
+            continue
+        het_han = vao + timedelta(hours=CACH_LY_GIO)
+        muc[ten] = {"ly_do": ly_do, "ma": ma, "ngay": ngay, "het_han": het_han, "het": now >= het_han, "dong": i}
+    return muc, loi
+
+
+def _gan_cach_ly(results: list, unit: list, muc: dict) -> None:
+    """Gan r["cach_ly"] (muc cach ly cua bo) cho tung ket qua, theo ten file cua bo trong `unit`."""
+    theo_ten = {}
+    for u in unit:
+        for f in _ten_file_bo(u):
+            if f in muc:
+                theo_ten[u[0]] = dict(muc[f], file=f)
+    for r in results:
+        if r["title"] in theo_ten:
+            r["cach_ly"] = theo_ten[r["title"]]
+
+
+def _dang_cach_ly(r) -> bool:
+    c = r.get("cach_ly")
+    return bool(c) and not c["het"]
+
+
 def _chon_chi(ds, ap):
     """--chi: tap ten file can chay (None = khong loc). Ten khong khop bo nao trong UNIT -> ap.error (thoat 2)."""
     ten = set()
@@ -2406,10 +2496,30 @@ def main() -> int:
         _report_leftovers(before, _sun_test_containers())
     _don_container_cu()
 
+    cl_muc, cl_loi = doc_cach_ly()
+    _gan_cach_ly(results, UNIT, cl_muc)
     print("\n" + "=" * 70 + "\nTONG HOP\n" + "=" * 70)
     for r in results:
+        if _dang_cach_ly(r):
+            continue  # in o muc CACH LY ben duoi
         print("%s  %-32s %-10s %6.1fs" % ("OK  " if r["ok"] else "HONG", r["title"], r["score"], r["secs"]))
-    bad = [r for r in results if not r["ok"]]
+    # Bo dang cach ly: chay, in ket qua, KHONG tinh do. Het han -> da in o bang tren nhu bo thuong (tinh do)
+    cl_chay = [r for r in results if r.get("cach_ly")]
+    print("\nCACH LY: %d bo trong %s (%d chay luot nay; %d het han -> tinh do lai)" % (
+        len(cl_muc), os.path.relpath(CACH_LY_FILE, BACKEND), len(cl_chay),
+        sum(1 for r in cl_chay if r["cach_ly"]["het"])))
+    for r in cl_chay:
+        c = r["cach_ly"]
+        print("  %s  %-32s %-10s %6.1fs | %s | %s | vao %s, het han %s%s" % (
+            "OK  " if r["ok"] else "HONG", r["title"], r["score"], r["secs"], c["ly_do"], c["ma"], c["ngay"],
+            c["het_han"].strftime("%Y-%m-%d %H:%M"),
+            " — HET HAN, TINH DO" if c["het"] else (" — dang XANH: go khoi cach_ly.txt" if r["ok"] else "")))
+    for x in cl_loi:
+        print("  LOI cach_ly.txt %s" % x)
+    bad = [r for r in results if not r["ok"] and not _dang_cach_ly(r)]
+    if cl_loi:
+        # File cach ly hong: tinh mot bo HONG de luot do (khong doan y nguoi viet dong sai)
+        bad.append({"title": "cach_ly.txt", "ok": False, "score": "%d LOI" % len(cl_loi), "secs": 0.0})
     sai_block = _sai_summary(results)
     if sai_block:
         print("\nDong SAI / CO LOI cua bo HONG (tren CA log, khong chi 4.000 ky tu cuoi o tren):")
