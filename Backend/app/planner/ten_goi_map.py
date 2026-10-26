@@ -21,6 +21,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional
 
 try:
@@ -29,8 +30,11 @@ except Exception:  # pragma: no cover
     yaml = None
 
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
+from . import lookup as _lookup_mod
+from . import time_expressions as _te
+from .domain_registry import get_registry
 from .factory_registry import api_code
-from .scope_filters import _fold
+from .scope_filters import _fold, bien_chung
 
 logger = logging.getLogger(__name__)
 
@@ -194,9 +198,24 @@ def _ds_chon(chon: Any) -> List[str]:
     return [str(c).strip().upper() for c in chon if isinstance(c, (str, int)) and str(c).strip()]
 
 
+def _tim_ten(s: str, k: str):
+    # Khop danh muc truoc: tim thang chuoi ten da chuan trong cau, khong dung
+    # regex bien. Bien do bien_chung (scope_filters) quyet: chi Latin/so chan.
+    if not k:
+        return
+    start = 0
+    while True:
+        j = s.find(k, start)
+        if j < 0:
+            return
+        if bien_chung(s, j, j + len(k)):
+            yield (j, j + len(k))
+        start = j + 1
+
+
 def _co_trong_cau(ma: str, s: str) -> bool:
     k = chuan(ma)
-    return bool(k) and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s) is not None
+    return bool(k) and any(True for _ in _tim_ten(s, k))
 
 
 def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
@@ -224,9 +243,16 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     found = []
     may_bao_nhieu = None
     sai_loai: List[tuple] = []
+    # Thu thap moi lan khop roi chon tham lam theo (do dai giam, vi tri tang): cum dai
+    # truoc, cung do dai thi lan khop bat dau som nhat thang. Thu tu abc cua danh muc
+    # khong duoc quyet dinh ket qua. Cung (do dai, vi tri) la cung chuoi gap -> ung vien
+    # cung khoa, duong mo_ho san co se xu ly (khong chon bua).
+    ung_vien = []
     for k, muc in names:
-        for m in re.finditer(r"(?<!\w)" + re.escape(k) + r"(?!\w)", s):
-            a, b = m.span()
+        for a, b in _tim_ten(s, k):
+            ung_vien.append((b - a, a, k, muc, b))
+    ung_vien.sort(key=lambda x: (-x[0], x[1], x[2]))
+    for _dai, a, k, muc, b in ung_vien:
             if any(a < y and x < b for x, y in taken):
                 continue
             loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
@@ -247,7 +273,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 if loai != "máy":
                     sai_loai.append((a, b, loai, _lua_chon(muc)))
                 continue
-            elif k in TEN_CAN_TU_TRUOC and len({c["loai"] for c in muc}) < 2:
+            elif _can_tu_truoc(k, muc):
                 # tu thong dung, khong co tu loai -> coi la chu thuong, khong loc. Rieng ten cua hai loai tro len
                 # (SHAFT, BASE TMS) van hoi lai (ke hoach B07b: trung loai ma khong noi loai thi hoi) — hoi thua
                 # mot lan con hon loc nham.
@@ -287,21 +313,28 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
                 lst.append(o)
         elif not out["mo_ho"]:
             out["mo_ho"] = opts
+    khong_thay = _tim_khong_thay(s, names)
     if out["mo_ho"]:
-        # con mot ten chua chot thi chua loc gi: hoi xong se chay lai ca cau
+        if khong_thay:
+            out["khong_thay"] = khong_thay
         return out
     if hoi_sai_loai is not None:
-        # Cung luat: con mot ten nguoi dung neu ma chua biet la gi -> chua loc, hoi (app.py dung cau tu khoa nay).
         hoi_sai_loai.pop("vi_tri", None)
         out["sai_loai"] = hoi_sai_loai
+        if khong_thay:
+            out["khong_thay"] = khong_thay
         return out
     # Hai ten cung mot khoa ("line rotor a va line stator a"): bo loc chi nhan MOT ma moi khoa (scope_filters chua loc
     # danh sach ma) -> giu ma dau la tra so cua mot thu cho cau hoi hai thu. Khong loc khoa do va noi ro (luat "khong
     # giau", dieu phoi B07b vong 4); khong hoi lai vi nguoi dung da noi ro ca hai.
-    for khoa, lst in theo_khoa.items():
-        if len(lst) == 1:
-            out["filters"][khoa] = lst[0]["ma"]
-    bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
+    if khong_thay:
+        out["khong_thay"] = khong_thay
+        bo = {}
+    else:
+        for khoa, lst in theo_khoa.items():
+            if len(lst) == 1:
+                out["filters"][khoa] = lst[0]["ma"]
+        bo = {khoa: [o["ma"] for o in lst] for khoa, lst in theo_khoa.items() if len(lst) > 1}
     ghi_chu = ghi_chu_nhieu_ma(bo, out["filters"], fac)
     cau_dai = len(full) > MAX_KY_TU and _con_ten_bi_cat(full, names)
     if cau_dai:
@@ -319,11 +352,274 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
 GHI_CHU_CAU_DAI = tuple(ktl.cau("tg_cau_dai", lg, n=MAX_KY_TU) for lg in ("vi", "en", "ko"))  # BAI56: vi/en/ko
 
 
+def _can_tu_truoc(k: str, muc) -> bool:
+    loai_set = {c["loai"] for c in muc}
+    if len(loai_set) >= 2:
+        return False
+    if k in TEN_CAN_TU_TRUOC:
+        return True
+    if loai_set != {"line"}:
+        return False
+    return bool(re.fullmatch(r"[a-z]+", k or ""))
+
+
+def _goi_y(ung: str, loai: str, names) -> List[str]:
+    import difflib
+
+    seen = {}
+    for k, muc in names:
+        for it in muc:
+            seen.setdefault(it["ten_goi"], (k, it["loai"]))
+    tok_u = set(re.findall(r"[a-z0-9]+", ung))
+    scored = []
+    for ten_goc, (k, loai_muc) in seen.items():
+        tok_k = set(re.findall(r"[a-z0-9]+", k))
+        diem = 2 * len(tok_u & tok_k) + difflib.SequenceMatcher(None, ung, k).ratio()
+        if loai_muc == loai:
+            diem += 0.5
+        scored.append((-diem, k, ten_goc))
+    scored.sort()
+    return [t for _d, _k, t in scored[:3]]
+
+
+def _la_dang_ma(tu):
+    # MOT dinh nghia "dang ma": cua thuc_the (tang bao ma la). Token khong phai dang ma theo thuc_the
+    # thi la ung vien TEN, ten_goi_map tu bao khong_thay: khong con khe giua hai dinh nghia
+    # (truoc day scope_filters._TU_MA nhan xyz2 la ma, thuc_the thi khong -> khong tang nao bao).
+    try:
+        from .thuc_the import _co_the_la_ma
+        return bool(_co_the_la_ma(tu))
+    except Exception:
+        return False
+
+
+def _token_da_biet(goc, fold_tok, tu_danh_muc, tu_lookup, mau_cot, registry):
+    # True neu token la tu vung Sun da biet (khong phai ten la).
+    if fold_tok in tu_danh_muc or fold_tok in tu_lookup or goc in tu_lookup:
+        return True
+    if goc in _te._DUOI_DEM or goc in _te._DAU_DEM:
+        return True
+    if registry is not None:
+        try:
+            if (registry.parse_metrics(goc)
+                    or registry.canonical_entity(goc, None) is not None
+                    or registry.canonical_action(goc, None) is not None
+                    or registry.parse_group_by(goc)
+                    or registry.priority_entity(goc) is not None):
+                return True
+        except Exception:
+            pass
+    for mau in mau_cot:
+        try:
+            if mau.search(goc) or mau.search(fold_tok):
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _ung_vien_da_biet(tokens, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
+    # True neu ung vien KHONG phai ten la: moi token deu giai thich duoc
+    # bang tu vung Sun da biet / dang ma / ma model. Moc thoi gian va gioi tu
+    # moc da bi cat khoi ung vien o MOT cho (_cat_ung_vien), nen day khong
+    # xu ly thoi gian nua. Dang ma (chu+so) la viec cua thuc_the.phan_loai_ma_go
+    # (bao "khong tim thay ..." nhat quan moi ngon ngu): day coi token dang ma
+    # la da duoc giai thich, KHONG co ngoai le "ma gia + moc cuoi cau".
+    for tok in tokens:
+        nfc_tok = unicodedata.normalize('NFC', tok)
+        try:
+            goc = _te._bo_tro_ko(nfc_tok)
+        except Exception:
+            goc = nfc_tok
+        if not (goc in ma_model or _la_dang_ma(goc) or _la_dang_ma(tok)
+                or _token_da_biet(goc, tok, tu_danh_muc, tu_lookup, mau_cot, registry)):
+            return False
+    return True
+
+
+def _tu_ngung_ten() -> frozenset:
+    # Tu chuc nang cua ontology.khung.tu_ngung_ten (vi + en), da _fold. Thieu / hong -> tap rong.
+    try:
+        from .hieu_cau import _khung_ontology
+        kv = _khung_ontology().get("tu_ngung_ten") or {}
+        return frozenset(_fold(str(w)) for ds in kv.values() for w in (ds or []))
+    except Exception:
+        return frozenset()
+
+
+def _la_tu_ngung(tok, registry, ngung, gioi_tu):
+    # Token khong the la mot phan cua ten la: gioi tu moc, tu dem/hoi, tu chuc nang (YAML), don vi nhom /
+    # chi so (registry). Moi nhom lay tu nguon co san, khong danh sach viet tay trong ma.
+    try:
+        goc = _te._bo_tro_ko(unicodedata.normalize('NFC', tok))
+    except Exception:
+        goc = tok
+    if tok in gioi_tu or goc in gioi_tu or tok in ngung or goc in ngung:
+        return True
+    if goc in _te._DUOI_DEM or goc in _te._DAU_DEM or tok in _te._DUOI_DEM or tok in _te._DAU_DEM:
+        return True
+    if registry is not None:
+        try:
+            if registry.parse_group_by(goc) or registry.parse_metrics(goc):
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _cat_ung_vien(doan, registry, ngung, gioi_tu, ranh_toi=None):
+    # MOT cho chung cho moi ngon ngu: cat doan chu sau tu loai thanh cac token ung vien.
+    # Cat tai (1) cum thoi gian dau tien (hieu_thoi_gian) va bo gioi tu moc dung ngay truoc no,
+    # (2) tu loai ke tiep (ranh_toi), (3) tu ngung dau tien. Ten khong bao gio chua moc thoi gian,
+    # nen truong `ten` hien thi cung sach o moi ngon ngu.
+    # _fold co the tach Hangul thanh jamo; hieu_thoi_gian can NFC (nhu v8) nen cat tren ban NFC
+    ke_toi = ranh_toi
+    doan = unicodedata.normalize('NFC', doan)
+    cat = len(doan) if ke_toi is None else min(len(doan), ke_toi)
+    try:
+        for sp in _te.hieu_thoi_gian(doan) or []:
+            if sp.get('loai') in ('moc', 'hoi_lai', 'chia_nhom') and sp.get('span'):
+                cat = min(cat, sp['span'][0])
+    except Exception:
+        pass
+    tokens = []
+    for tok in doan[:cat].split():
+        if tok == '-':
+            continue
+        if _la_tu_ngung(tok, registry, ngung, gioi_tu):
+            break
+        tokens.append(tok)
+        if len(tokens) >= 5:
+            break
+    # tu ngung sau token cuoi da cat o tren; gioi tu moc ngay truoc moc thoi gian
+    # cung la tu ngung nen khong con sot lai trong tokens.
+    return tokens
+
+
+def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
+    cum = [("day chuyen", "line"), ("line", "line"), ("chuyen", "line"),
+           (_fold("라인"), "line"), ("model", "model"), (_fold("모델"), "model")]
+    cum.sort(key=lambda x: -len(x[0]))
+    vi_tri = []
+    for cum_tu, loai in cum:
+        start = 0
+        while True:
+            j = s.find(cum_tu, start)
+            if j < 0:
+                break
+            if bien_chung(s, j, j + len(cum_tu)):
+                vi_tri.append((j, j + len(cum_tu), loai))
+            start = j + 1
+    vi_tri.sort()
+    ma_set = set()
+    tu_danh_muc = set()
+    for _k, muc in names:
+        tu_danh_muc.update(str(_k).split())
+        for it in muc:
+            ma_set.add(str(it['ma']).strip().upper())
+    # Tu vung Sun da biet (S2, v7): chi dung lai cac lop co san, khong
+    # chep danh sach moi. Lop nao nap loi thi rong (khong vo ham).
+    try:
+        tu_lookup = set()
+        for _phan in (_lookup_mod._load() or {}).values():
+            if isinstance(_phan, dict):
+                for _gia_tri in _phan.values():
+                    if isinstance(_gia_tri, str):
+                        tu_lookup.add(_gia_tri.casefold())
+    except Exception:
+        tu_lookup = set()
+    try:
+        from app.ai.phep_tinh import _phu as _nap_phu
+        mau_cot = [mau for _cot, _ds in ((_nap_phu(None) or {}).get('cot') or []) for mau in _ds]
+    except Exception:
+        mau_cot = []
+    try:
+        registry = get_registry()
+    except Exception:
+        registry = None
+    try:
+        from app.planner.tool_selector import _model_trong_cau
+        ma_model = {m.rstrip('.').casefold() for m in _model_trong_cau(s) or []}
+    except Exception:
+        ma_model = set()
+    ngung = _tu_ngung_ten()
+    gioi_tu = _te.gioi_tu_moc()
+    out = []
+    da_thay = set()
+    cuoi = -1
+    for a, b, loai in vi_tri:
+        if a < cuoi:
+            continue
+        cuoi = b
+        pos = b
+        while pos < len(s) and s[pos] in " :=":
+            pos += 1
+        if pos >= len(s):
+            continue
+        biet = False
+        for k, _muc in names:
+            if s.startswith(k, pos) and bien_chung(s, pos, pos + len(k)):
+                biet = True
+                break
+            # Ten danh muc co the chua chinh tu loai ("line rotor a"): ung vien
+            # sau tu loai nam trong mot ten da khop thi khong phai ten la.
+            for a2, b2 in _tim_ten(s, k):
+                if a2 <= pos < b2:
+                    biet = True
+                    break
+            if biet:
+                break
+        if biet:
+            continue
+        # Quet token theo lop ky tu Unicode (chu cai / chu so o moi script), khong chi
+        # [a-z0-9]: ten la phi Latin (Han, Cyrillic, Kana...) cung phai ra khong_thay.
+        end = pos
+        while end < len(s) and (s[end].isalpha() or s[end].isdigit() or s[end] in " -"):
+            end += 1
+        # tu loai ke tiep (vd "라인" thu hai) la ranh: ten khong chua tu loai khac.
+        ke = [a2 - pos for a2, _b2, _l2 in vi_tri if a2 > pos]
+        tokens = _cat_ung_vien(s[pos:end], registry, ngung, gioi_tu, ke[0] if ke else None)
+        if not tokens:
+            continue
+        ung = " ".join(tokens)
+        if re.fullmatch(r"[0-9]+", ung):
+            continue
+        # S2 (v7): bo _GIOI_TU va regex ma cua v6; ung vien duoc giai thich
+        # het bang tu vung / dang ma / moc thoi gian thi khong phai ten la.
+        if _ung_vien_da_biet(tokens, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
+            continue
+        if ung.upper() in ma_set:
+            continue
+        if ung in da_thay:
+            continue
+        da_thay.add(ung)
+        out.append({"ten": ung, "goi_y": _goi_y(ung, loai, names)})
+    return out
+
+
+def co_ma(khoa: str, ma: Any, factory: Any) -> bool:
+    if not khoa or ma is None:
+        return False
+    m = str(ma).strip().upper()
+    if not m:
+        return False
+    fac = api_code(str(factory or ""))
+    if not fac:
+        return False
+    for _ten, muc in _load().get(fac) or []:
+        for it in muc:
+            if KHOA_LOC.get(it["loai"]) != khoa:
+                continue
+            if str(it["ma"]).strip().upper() == m or _gon(it["ma"]) == _gon(m):
+                return True
+    return False
+
+
 def _con_ten_bi_cat(full: str, names) -> bool:
     """Phan bi cat co ten goi nao tron tu khong. `in` loc truoc (C, tuyen tinh) roi moi regex ranh gioi tu:
     "database" sau ky tu 500 khong phai ten "base"."""
     tail = full[MAX_KY_TU - _CUA_SO_TU_LOAI:]
-    return any(k in tail and re.search(r"(?<!\w)" + re.escape(k) + r"(?!\w)", tail) for k, _ in names)
+    return any(k in tail and any(True for _ in _tim_ten(tail, k)) for k, _ in names)
 
 
 # khoa bo loc -> (tieng Viet, tieng Anh so it, tieng Anh so nhieu) cho ghi chu

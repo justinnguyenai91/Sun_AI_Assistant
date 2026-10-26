@@ -25,6 +25,16 @@
 # Vi sao: B53b2 — moi muc month_span tu liet ke dau noi rieng nen "thang 2 den thang 6"
 # (thieu "tu") va "T8->T9" (thieu "->") lang le roi ve mot thang. Mot danh sach noi
 # chung = them mot cach noi o day la moi muc khoang thang cung hieu.
+# B102c1v8: gioi tu dung truoc moc thoi gian (tap DONG, khong them tu khac
+# neu khong co ca THAT). _ung_vien_da_biet chi bo qua token truoc span khi token
+# do thuoc tap nay; ten la ngan (foo, abc, abcd, xyz2, ...) khong thuoc tap thi
+# phai bao khong_thay. Tieng Han khong can gioi tu dung truoc (tro tu dinh sau
+# ten da co tro_tu_han). Cac tu viet o day da bo dau hoac giu dau deu duoc
+# nap qua dang _fold; token trong cau da duoc _fold nen dang khong dau khop.
+gioi_tu_moc:
+  en: [in, on, at, from, since, during, for, of, by, until, till, before, after, through, between, within, over, last, this, next, past]
+  vi: [trong, vào, vao, từ, tu, đến, den, tới, toi, hồi, hoi, suốt, suot, cho, của, cua, khoảng, khoang]
+
 macros:
   # B64-5c vong 5 — doan dung chung cho moi muc KHOANG QUY. Dat TRUOC KT/KT1: macro duoc thay theo thu tu
   # khai bao, nen @KT@ ben trong cac doan nay con duoc thay o luot sau.

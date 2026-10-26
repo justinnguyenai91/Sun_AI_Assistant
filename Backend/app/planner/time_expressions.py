@@ -32,7 +32,7 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": []}
+                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": []}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -134,7 +134,15 @@ def _load() -> Dict[str, Any]:
                     logger.error("[ThoiGian] regex sai o %s (%s): %s", ten, lang, ex)
         return ds
 
+    _gioi = []
+    for _lang in _LANGS:
+        for _w in ((doc.get("gioi_tu_moc") or {}).get(_lang) or []):
+            _t = unicodedata.normalize("NFKD", str(_w or "")).replace("\u0111", "d").replace("\u0110", "D")
+            _t = "".join(_c for _c in _t if unicodedata.category(_c) != "Mn").casefold().strip()
+            if _t and _t not in _gioi:
+                _gioi.append(_t)
     _CACHE.update(stamp=stamp, entries=entries, anchors=doc.get("prompt_anchors") or [], hints=hints,
+                  gioi_tu_moc=_gioi,
                   guard=guard, groups=_load_groups(doc.get("group_units") or {}), khung=_theo_ngon_ngu("time_window"),
                   khung_tu_ngay=_theo_ngon_ngu("time_window_tu_ngay"),
                   khung_gio_le=_theo_ngon_ngu("time_window_gio_le"),
@@ -143,6 +151,16 @@ def _load() -> Dict[str, Any]:
                   don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
                   don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"))
     return _CACHE
+
+
+def gioi_tu_moc() -> frozenset:
+    """B102c1v8: tap DONG gioi tu dung truoc moc thoi gian (YAML gioi_tu_moc),
+    da _fold (khong dau, chu thuong). YAML loi / thieu khoa -> tap rong (khong
+    bo qua token nao, ten la van bao)."""
+    try:
+        return frozenset(_load().get("gioi_tu_moc") or ())
+    except Exception:
+        return frozenset()
 
 
 def _alt(ps) -> str:

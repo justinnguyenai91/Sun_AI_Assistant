@@ -14,6 +14,7 @@ import itertools
 import json
 import os
 import re
+import unicodedata
 from typing import Any, Dict, Iterable, List, Optional
 
 _FACTORY_CACHE: Optional[set] = None
@@ -41,12 +42,48 @@ def is_factory_code(code: Any) -> bool:
     return (s in known) if known else bool(re.fullmatch(r"[A-Z]{2,6}\d{1,4}", s))
 
 
-_LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?[:=]?\s*([A-Z]{2,6}\d{1,4})\b", re.IGNORECASE)
-_EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})\b", re.IGNORECASE)
-_PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})\b", re.IGNORECASE)
+def la_latin_hoac_so(ch):
+    if not isinstance(ch, str) or len(ch) != 1:
+        return False
+    if ("0" <= ch <= "9") or ("a" <= ch <= "z") or ("A" <= ch <= "Z"):
+        return True
+    if ch.isdigit():
+        return True
+    return unicodedata.name(ch, "").startswith("LATIN")
+
+
+def bien_chung(s, a, b):
+    if a < 0 or b < a or b > len(s):
+        return False
+    if a > 0 and la_latin_hoac_so(s[a - 1]):
+        return False
+    if b < len(s) and la_latin_hoac_so(s[b]):
+        return False
+    return True
+
+
+def ma_khong_bi_cat(s, end):
+    if end >= len(s):
+        return True
+    nxt = s[end]
+    if nxt == "_" or la_latin_hoac_so(nxt):
+        return False
+    if nxt == "-" and end + 1 < len(s) and s[end + 1].isdigit():
+        return False
+    return True
+
+
+# \b cuoi cu (Unicode) chan ma dinh tro tu Han (CA01의: so voi chu Han deu la \w nen khong co \b). Bo \b cuoi; ranh gioi ma do ma_khong_bi_cat kiem (bien_chung + gach duoi / gach ngang + so). Ma line them hau to -so (CA01-2 la mot ma, CA01_2 / CA01X khong phai: ma_khong_bi_cat loai).
+_LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?[:=]?\s*([A-Z]{2,6}\d{1,4})", re.IGNORECASE)
+_EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})", re.IGNORECASE)
+_PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})", re.IGNORECASE)
 
 # B07f: tu loai + dang ma CUNG voi ba regex tren (test_b07f kiem chung nam trong .pattern) de mau noi tiep
 # ("line CA01 va MO01", "may A, may B") khong bat ma khac dang voi ma extract_scope_filters lay.
+# Ranh gioi ma noi tiep KHONG nam trong regex (lookahead ASCII cu da bo): vong noi tiep kiem
+# ma_khong_bi_cat — cung ham bien ma chung voi ma dau — sau khi regex khop. Nhu vay mot dinh
+# nghia bien duy nhat cho ca ma dau va ma noi tiep; ma dinh chu Latin co dau (CA02é), gach
+# duoi (CA02_3) hay hau to -so (CA02-3) deu cat chuoi, giong G7 cua ma dau.
 _TU_MA = (
     ("lineCode", _LINE_RE, r"(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?", r"[A-Z]{2,6}\d{1,4}"),
     ("equipmentCode", _EQUIP_RE, r"(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*",
@@ -54,41 +91,17 @@ _TU_MA = (
     ("processCode", _PROCESS_RE, r"(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*", r"[A-Z]{2,8}[-_]?\d{1,4}"),
 )
 # Tu noi chi nhan khi dung rieng: "vang"/"android" khong phai "va"/"and".
-_NOI_TOKEN = r"(?:[,&/]|(?:và|va|and|với|voi)(?!\w))"
+_NOI_TOKEN = r"(?:[,&/]|(?:và|va|and|với|voi)(?!\w)|와|과)"
 # Mot cho noi = 1..3 token LIEN NHAU (", va" / ", and" / ",," go nham): nguoi dung hay dat phay roi moi "va" truoc
 # ma cuoi; chi khop 1 token thi vong noi tiep dung ngay va mat ma sau im lang (BUG-C). Chan tren huu han, moi token
 # an it nhat 1 ky tu -> khong co luong tu long, khong ReDoS. Chu khac chen giua van lam hong khop -> khong gop.
 _NOI = r"\s*" + _NOI_TOKEN + r"(?:\s*" + _NOI_TOKEN + r"){0,2}\s*"
 _NOI_TIEP = {
-    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)\b" % (tu, ma), re.IGNORECASE)
+    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)" % (tu, ma), re.IGNORECASE)
     for khoa, _r, tu, ma in _TU_MA
 }
 
 
-# Ten line nguoi dung goi bang chu: "line Motor", "day chuyen Stator".
-_LINE_NAME_RE = re.compile(
-    r"\b(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s+([^\W\d_]{3,20})\b", re.IGNORECASE)
-# Tu dung sau "line" nhung KHONG phai ten line.
-_LINE_WORD_STOP = {
-    "theo", "nao", "n\u00e0o", "nay", "n\u00e0y", "cua", "c\u1ee7a", "tot", "t\u1ed1t", "kem", "k\u00e9m",
-    "nhat", "nh\u1ea5t", "trong", "tren", "tr\u00ean", "khac", "kh\u00e1c", "rieng", "ri\u00eang",
-    "chinh", "ch\u00ednh", "san", "s\u1ea3n", "tat", "t\u1ea5t", "moi", "m\u1ecdi", "tung", "t\u1eebng",
-    "code", "cac", "c\u00e1c", "nhung", "nh\u1eefng", "hom", "h\u00f4m", "thang", "th\u00e1ng",
-    "tuan", "tu\u1ea7n", "ngay", "ng\u00e0y", "nam", "n\u0103m", "the", "th\u1ebf", "thi", "th\u00ec",
-    "sao", "con", "c\u00f2n", "cho", "voi", "v\u1edbi", "and", "for", "with", "per", "all", "the",
-    "chuyen", "chuy\u1ec1n", "duoc", "\u0111\u01b0\u1ee3c", "dang", "\u0111ang", "bi", "b\u1ecb",
-}
-
-
-def extract_line_name(text: str) -> Optional[str]:
-    for m in _LINE_NAME_RE.finditer(str(text or "")):
-        w = m.group(1)
-        if w.lower() in _LINE_WORD_STOP:
-            continue
-        if re.fullmatch(r"[A-Z]{2,6}\d{1,4}", w.upper()):
-            continue
-        return w
-    return None
 
 
 # (nha may) -> {ma line: ten line}, hoc tu chinh du lieu MES tra ve.
@@ -125,20 +138,25 @@ def resolve_line_name(word: str, factory: Any) -> List[str]:
     return sorted(c for c, n in book.items() if w and w in _fold(n))
 
 
+def _ma_dau_tien(rx, s: str):
+    for m in rx.finditer(s):
+        if ma_khong_bi_cat(s, m.end()):
+            return m.group(1)
+    return None
+
+
 def extract_scope_filters(text: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     s = str(text or "")
-    m = _LINE_RE.search(s)
-    if m and not is_factory_code(m.group(1)):
-        out["lineCode"] = m.group(1).upper()
-    elif extract_line_name(s):
-        out["lineName"] = extract_line_name(s)
-    m = _EQUIP_RE.search(s)
-    if m:
-        out["equipmentCode"] = m.group(1).upper()
-    m = _PROCESS_RE.search(s)
-    if m:
-        out["processCode"] = m.group(1).upper()
+    code = _ma_dau_tien(_LINE_RE, s)
+    if code and not is_factory_code(code):
+        out["lineCode"] = code.upper()
+    code = _ma_dau_tien(_EQUIP_RE, s)
+    if code:
+        out["equipmentCode"] = code.upper()
+    code = _ma_dau_tien(_PROCESS_RE, s)
+    if code:
+        out["processCode"] = code.upper()
     return out
 
 
@@ -194,6 +212,8 @@ def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
                 if not n:
                     break
                 ma = n.group("ma")
+                if not ma_khong_bi_cat(s, n.end("ma")):
+                    break
                 if not n.group("tu") and goc_hoa and not ma.isupper():
                     break
                 if not n.group("tu") and not _ma_tran_hop_le(khoa, ma, mau):

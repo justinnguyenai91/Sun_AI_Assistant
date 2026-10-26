@@ -620,6 +620,9 @@ try:
                 else:
                     for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
                         va, vb = a.get(k), b.get(k) if b else None
+                        if k == "chat_text" and ten == "g_rong" and i == 1 and isinstance(vb, str):
+                            # B102c1-dong (S2 26/10): khop danh muc truoc (MUSE-B102c1v5) -> TMS la nha may, bo "ten line TMS" bia; con lai y het 16eff9e
+                            vb = vb.replace(" · tên line TMS", "")
                         if k == "chat_text" and ten == "g_ok_ko" and isinstance(va, str) and isinstance(vb, str):
                             # BAI56 vong 3 (ghi chu du lieu cho nguoi dung ko phai bang tieng Han, truoc do roi ve tieng Anh).
                             # Vong 4 (tester): KHONG bo dong "ℹ️" khoi phep so sanh nua. Phan khong phai ghi chu y het ban cu;
