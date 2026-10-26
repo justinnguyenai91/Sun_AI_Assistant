@@ -2333,20 +2333,23 @@ _NGAY_RX = re.compile(r"\d{4}-\d{2}-\d{2}")
 
 
 def doc_cach_ly(path=None, unit=None, now=None):
-    """-> (muc, loi). muc = {ten file bo: {ly_do, ma, ngay, het_han (datetime VN), het (bool), dong}};
-    loi = ["dong N: ..."]. Thieu file = khong cach ly bo nao. `now` = datetime co tz (mac dinh gio hien tai)."""
+    """-> (muc, loi, la). muc = {ten file bo: {ly_do, ma, ngay, het_han (datetime VN), het (bool), dong}};
+    loi = ["dong N: ..."] (sai dinh dang / ngay tuong lai / trung -> run_all do). la = dong dung dinh dang nhung ten
+    khong khop bo nao trong `unit` -> CANH BAO, khong do: dong do khong cach ly gi (bo that van tinh do binh thuong),
+    va main() chay tren UNIT gia (test cua chinh run_all) khong bi file cach_ly.txt that lam do. Thieu file = khong
+    cach ly bo nao. `now` = datetime co tz (mac dinh gio hien tai)."""
     from datetime import datetime, timedelta
 
     path = CACH_LY_FILE if path is None else path
     unit = UNIT if unit is None else unit
     now = now or datetime.now(_VN)
     co = set().union(*(_ten_file_bo(u) for u in unit)) if unit else set()
-    muc, loi = {}, []
+    muc, loi, la = {}, [], []
     try:
         with open(path, encoding="utf-8") as fh:
             dong = fh.read().splitlines()
     except FileNotFoundError:
-        return muc, loi
+        return muc, loi, la
     for i, d in enumerate(dong, 1):
         s = d.strip()
         if not s or s.startswith("#"):
@@ -2369,14 +2372,14 @@ def doc_cach_ly(path=None, unit=None, now=None):
             loi.append("dong %d: ngay vao %s o tuong lai (keo dai han cach ly)" % (i, ngay))
             continue
         if ten not in co:
-            loi.append("dong %d: %r khong khop file cua bo nao trong UNIT" % (i, ten))
+            la.append("dong %d: %r khong khop file cua bo nao trong UNIT — dong nay khong cach ly gi" % (i, ten))
             continue
         if ten in muc:
             loi.append("dong %d: %r da cach ly o dong %d" % (i, ten, muc[ten]["dong"]))
             continue
         het_han = vao + timedelta(hours=CACH_LY_GIO)
         muc[ten] = {"ly_do": ly_do, "ma": ma, "ngay": ngay, "het_han": het_han, "het": now >= het_han, "dong": i}
-    return muc, loi
+    return muc, loi, la
 
 
 def _gan_cach_ly(results: list, unit: list, muc: dict) -> None:
@@ -2496,7 +2499,7 @@ def main() -> int:
         _report_leftovers(before, _sun_test_containers())
     _don_container_cu()
 
-    cl_muc, cl_loi = doc_cach_ly()
+    cl_muc, cl_loi, cl_la = doc_cach_ly()
     _gan_cach_ly(results, UNIT, cl_muc)
     print("\n" + "=" * 70 + "\nTONG HOP\n" + "=" * 70)
     for r in results:
@@ -2516,6 +2519,8 @@ def main() -> int:
             " — HET HAN, TINH DO" if c["het"] else (" — dang XANH: go khoi cach_ly.txt" if r["ok"] else "")))
     for x in cl_loi:
         print("  LOI cach_ly.txt %s" % x)
+    for x in cl_la:
+        print("  CANH BAO cach_ly.txt %s" % x)
     bad = [r for r in results if not r["ok"] and not _dang_cach_ly(r)]
     if cl_loi:
         # File cach ly hong: tinh mot bo HONG de luot do (khong doan y nguoi viet dong sai)

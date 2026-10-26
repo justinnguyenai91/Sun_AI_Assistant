@@ -3,14 +3,16 @@
 
 A. doc_cach_ly: dong dung -> muc; han 72 gio tinh tu 00:00 VN ngay vao (71 h con, 72 h / 73 h het); ten bo dang
    test_x / test_x.py / tests/test_x.py; dong sai dinh dang (3 / 5 truong, truong rong, ngay sai dang / khong ton tai,
-   ngay tuong lai, ten khong khop bo nao, trung ten) -> LOI, khong thanh muc; dong trong / # bo qua; thieu file -> rong.
+   ngay tuong lai, trung ten) -> LOI, khong thanh muc; ten khong khop bo nao -> CANH BAO (la), khong muc, khong LOI;
+   dong trong / # bo qua; thieu file -> rong.
 B. main() that tren UNIT gia (2 bo Python nho trong mkdtemp):
    B1 khong cach ly: bo do -> ma 1;
    B2 cach ly hom nay: bo do VAN CHAY (file dau vet), in o muc CACH LY, khong o bang chinh, ma 0, dong dem CACH LY;
    B3 cach ly qua 72 gio: tinh do lai (ma 1, HET HAN);
    B4 dong sai dinh dang: ma 1, in LOI cach_ly.txt — ke ca khi moi bo xanh;
    B5 bo cach ly ma xanh: nhac go khoi cach_ly.txt;
-   B6 file cach_ly.txt that cua repo doc khong LOI.
+   B6 file cach_ly.txt that cua repo doc khong LOI;
+   B7 dong ten bo khong co trong UNIT (vd file that khi chay UNIT gia): ma 0, CANH BAO, khong HONG.
 Chay: python tests/test_cach_ly.py (tu Backend)."""
 import contextlib
 import io
@@ -46,7 +48,11 @@ try:
     def doc(noi_dung, now):
         with open(f, "w", encoding="utf-8") as fh:
             fh.write(noi_dung)
-        return ra.doc_cach_ly(f, UNIT_GIA, now)
+        muc, loi, la = ra.doc_cach_ly(f, UNIT_GIA, now)
+        LA[:] = la
+        return muc, loi
+
+    LA = []
 
     vao = datetime(2026, 10, 26, tzinfo=VN)
     # ---------------------------------------------------------------- A
@@ -79,22 +85,25 @@ try:
         ("30/02", "test_cly_a | x | CT4e | 2026-02-30"),
         ("ngay co gio", "test_cly_a | x | CT4e | 2026-10-26 08:00"),
         ("ngay tuong lai", "test_cly_a | x | CT4e | 2026-10-27"),
-        ("ten khong khop bo nao", "test_khong_co | x | CT4e | 2026-10-26"),
-        ("ten la tieu de bo, khong phai file", "Bo A | x | CT4e | 2026-10-26"),
         ("chi mot dong chu", "test_cly_a"),
     ]
     for ten, d in SAI_DONG:
         muc, loi = doc(d + "\n", vao + timedelta(hours=1))
         check("A dong sai (%s) -> 1 LOI, 0 muc" % ten, len(loi) == 1 and not muc and loi[0].startswith("dong 1:"),
               (muc, loi))
+    for ten, d in (("ten khong khop bo nao", "test_khong_co | x | CT4e | 2026-10-26"),
+                   ("ten la tieu de bo, khong phai file", "Bo A | x | CT4e | 2026-10-26")):
+        muc, loi = doc(d + "\n", vao + timedelta(hours=1))
+        check("A %s -> 0 muc, 0 LOI, 1 CANH BAO dong 1" % ten,
+              not muc and not loi and len(LA) == 1 and LA[0].startswith("dong 1:"), (muc, loi, LA))
     muc, loi = doc("test_cly_a | x | CT4e | 2026-10-26\ntest_cly_a.py | y | CT4e | 2026-10-25\n", vao)
     check("A trung ten -> LOI dong 2, giu muc dong 1", len(loi) == 1 and "dong 2" in loi[0]
           and muc["test_cly_a"]["ngay"] == "2026-10-26", (muc, loi))
     muc, loi = doc("# chu thich | a | b | c\n\n   \n  # thut le\ntest_cly_b | x | CT4e | 2026-10-25\n", vao)
     check("A dong trong / # bo qua; bo co doi so (--x) van khop theo file", list(muc) == ["test_cly_b"] and not loi,
           (muc, loi))
-    muc, loi = ra.doc_cach_ly(os.path.join(tmp, "khong_co.txt"), UNIT_GIA, vao)
-    check("A thieu file -> khong cach ly, khong loi", muc == {} and loi == [], (muc, loi))
+    muc, loi, la = ra.doc_cach_ly(os.path.join(tmp, "khong_co.txt"), UNIT_GIA, vao)
+    check("A thieu file -> khong cach ly, khong loi", muc == {} and loi == [] and la == [], (muc, loi, la))
 
     # ---------------------------------------------------------------- B
     vet = os.path.join(tmp, "vet_b_da_chay")
@@ -163,9 +172,16 @@ try:
     rc, out, bang, cl = chay("test_cly_b | do san nen | CT4e-b | %s\n" % hom_nay, xanh_b=True)
     check("B5 bo cach ly xanh: ma 0, nhac go khoi cach_ly.txt", rc == 0 and "go khoi cach_ly.txt" in cl, cl)
 
-    muc, loi = ra.doc_cach_ly()
+    muc, loi, la = ra.doc_cach_ly()
     # Muc het han da tinh do ngay trong run_all (B3) -> khong kiem lai o day (mot loi, mot cho do)
-    check("B6 tests/cach_ly.txt that doc khong LOI", not loi, loi)
+    check("B6 tests/cach_ly.txt that doc khong LOI, moi dong khop mot bo dang ky", not loi and not la, (loi, la))
+
+    rc, out, bang, cl = chay("test_that_khong_trong_unit_gia | do | CT4e | %s\n" % hom_nay, xanh_b=True)
+    check("B7 ten khong co trong UNIT: ma 0, TAT CA DAT, in CANH BAO (khong LOI)",
+          rc == 0 and out.rstrip().endswith("TAT CA DAT") and "CANH BAO cach_ly.txt dong 1:" in out
+          and "LOI cach_ly.txt" not in out, out[-600:])
+    rc, out, bang, cl = chay("test_that_khong_trong_unit_gia | do | CT4e | %s\n" % hom_nay)
+    check("B7 ... va bo do van tinh do (dong la khong cach ly gi)", rc == 1 and "HONG  Bo B" in bang, out[-600:])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 
