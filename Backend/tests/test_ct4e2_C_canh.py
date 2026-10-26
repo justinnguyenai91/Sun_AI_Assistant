@@ -2,8 +2,10 @@
 """CT4e-2 phan C (canh): nguong thoi gian CPU phai do bang process_time.
 
 Quet AST dung danh sach file duoc giao. Mot loi goi gio-tuong
-(time.time / time.perf_counter / time.monotonic, ke ca alias _time,
-ke ca dang from-import) chi bi coi la vi pham khi no nuoi mot nguong:
+(time.time / time.perf_counter / time.monotonic va cac bien the _ns,
+qua BAT KY alias cua module time rut ra tu import cua chinh file
+dang quet, ke ca dang from-import) chi bi coi la vi pham khi no
+nuoi mot nguong:
 (a) dung truc tiep trong mot so sanh, (b) gan cho mot bien thoi gian
 ma bien do sau do (dong lon hon) duoc dung trong mot so sanh,
 (c) nam trong cung loi goi check()/chk() voi mot so sanh.
@@ -58,28 +60,61 @@ DE_NGUYEN = {
 # khong nuoi so sanh): test_muse_c15_v3_tester.py dong 48-51 chi
 # print thoi gian (GHI NEN SUA SAU), khong co nguong, nen de nguyen.
 
-WALL_ATTRS = ("time", "perf_counter", "monotonic")
-WALL_NAMES = ("perf_counter", "monotonic")
+WALL_ATTRS = ("time", "perf_counter", "monotonic",
+              "time_ns", "perf_counter_ns", "monotonic_ns")
+CPU_ATTRS = ("process_time", "process_time_ns")
 
 
-def is_wall_call(node):
+def collect_time_names(tree):
+    """Lay alias module time va ten from-import tu CHINH file dang quet.
+
+    modules: ten bound boi `import time [as X]` o bat ky cap nao, ke ca
+    cuc bo trong ham. wall_names: ten bound boi `from time import
+    <ham gio-tuong> [as Y]`. cpu_names: ten bound boi `from time import
+    process_time[_ns] [as Y]`. Khong liet ke tay alias: moi ten deu rut
+    ra tu import trong file. process_time va sleep khong phai gio-tuong.
+    """
+    modules = set()
+    wall_names = set()
+    cpu_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "time":
+                    modules.add(a.asname or a.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "time":
+                for a in node.names:
+                    bound = a.asname or a.name
+                    if a.name in WALL_ATTRS:
+                        wall_names.add(bound)
+                    elif a.name in CPU_ATTRS:
+                        cpu_names.add(bound)
+    return modules, wall_names, cpu_names
+
+
+def is_wall_call(node, modules, wall_names):
     if not isinstance(node, ast.Call):
         return False
     f = node.func
     if isinstance(f, ast.Attribute):
-        return (isinstance(f.value, ast.Name) and f.value.id in ("time", "_time")
+        return (isinstance(f.value, ast.Name) and f.value.id in modules
                 and f.attr in WALL_ATTRS)
     if isinstance(f, ast.Name):
-        return f.id in WALL_NAMES
+        return f.id in wall_names
     return False
 
 
-def is_cpu_call(node):
+def is_cpu_call(node, modules, cpu_names):
     if not isinstance(node, ast.Call):
         return False
     f = node.func
-    return (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
-            and f.value.id in ("time", "_time") and f.attr == "process_time")
+    if isinstance(f, ast.Attribute):
+        return (isinstance(f.value, ast.Name) and f.value.id in modules
+                and f.attr in CPU_ATTRS)
+    if isinstance(f, ast.Name):
+        return f.id in cpu_names
+    return False
 
 
 def assign_targets(node):
@@ -110,11 +145,12 @@ def main():
         with open(path, encoding="utf-8") as fh:
             src = fh.read()
         tree = ast.parse(src, filename=name)
+        modules, wall_names, cpu_names = collect_time_names(tree)
         parent = {}
         for node in ast.walk(tree):
             for child in ast.iter_child_nodes(node):
                 parent[child] = node
-        cpu_total += sum(1 for n in ast.walk(tree) if is_cpu_call(n))
+        cpu_total += sum(1 for n in ast.walk(tree) if is_cpu_call(n, modules, cpu_names))
         # (name, lineno) cua moi bien duoc dung trong mot so sanh.
         compared = []
         for node in ast.walk(tree):
@@ -128,7 +164,7 @@ def main():
             if isinstance(node, (ast.Assign, ast.AnnAssign)):
                 assignments.append((node.lineno, assign_targets(node), node.value))
         for node in ast.walk(tree):
-            if not is_wall_call(node):
+            if not is_wall_call(node, modules, wall_names):
                 continue
             chain = []
             cur = node

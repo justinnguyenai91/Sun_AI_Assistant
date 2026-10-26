@@ -2,10 +2,12 @@
 """CT4e-2 phan A (canh): nguong thoi gian CPU phai do bang process_time.
 
 Quet AST dung danh sach file da doi. Mot loi goi gio-tuong (time.time /
-time.perf_counter / time.monotonic, ke ca alias _time, ke ca dang from-import)
-bi coi la vi pham khi no nuoi mot nguong: dung truc tiep trong so sanh,
-gan cho bien thoi gian (t0/t/_t/dt/dt1/dt2/_dt/d) roi bien do bi so sanh,
-hoac nam trong cung loi goi check() voi mot so sanh. Trong 26 file nay,
+time.perf_counter / time.monotonic va cac bien the _ns, qua BAT KY alias
+cua module time rut ra tu import cua chinh file dang quet, ke ca dang
+from-import) bi coi la vi pham khi no nuoi mot nguong: dung truc tiep
+trong so sanh, gan cho bien thoi gian (t0/t/_t/dt/dt1/dt2/_dt/d) roi
+bien do bi so sanh, hoac nam trong cung loi goi check() voi mot so sanh.
+Trong 27 file nay,
 moi loi goi gio-tuong tren goc deu da duoc khao sat va deu thuoc dang
 tren, nen loi goi gio-tuong con lai du chua phan loai cung bi bao vi pham
 (de khong lot luoi khi doi ca t0 lan dt). File trong DE_NGUYEN duoc bo
@@ -50,36 +52,69 @@ FILES = [
 ]
 
 # File de nguyen (khong quet): hien RONG, vi khao sat cho thay moi loi goi
-# gio-tuong trong 26 file tren deu la nguong CPU thuan (ReDoS/hieu nang),
+# gio-tuong trong 27 file tren deu la nguong CPU thuan (ReDoS/hieu nang),
 # khong co cho nao la cho that (sleep/timeout/deadline) hay timestamp/seed.
 DE_NGUYEN = {}
 
-WALL_ATTRS = ("time", "perf_counter", "monotonic")
-WALL_NAMES = ("perf_counter", "monotonic")
+WALL_ATTRS = ("time", "perf_counter", "monotonic",
+              "time_ns", "perf_counter_ns", "monotonic_ns")
+CPU_ATTRS = ("process_time", "process_time_ns")
 
 
-def is_wall_call(node):
+def collect_time_names(tree):
+    """Lay alias module time va ten from-import tu CHINH file dang quet.
+
+    modules: ten bound boi `import time [as X]` o bat ky cap nao, ke ca
+    cuc bo trong ham. wall_names: ten bound boi `from time import
+    <ham gio-tuong> [as Y]`. cpu_names: ten bound boi `from time import
+    process_time[_ns] [as Y]`. Khong liet ke tay alias: moi ten deu rut
+    ra tu import trong file. process_time va sleep khong phai gio-tuong.
+    """
+    modules = set()
+    wall_names = set()
+    cpu_names = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name == "time":
+                    modules.add(a.asname or a.name)
+        elif isinstance(node, ast.ImportFrom):
+            if node.module == "time":
+                for a in node.names:
+                    bound = a.asname or a.name
+                    if a.name in WALL_ATTRS:
+                        wall_names.add(bound)
+                    elif a.name in CPU_ATTRS:
+                        cpu_names.add(bound)
+    return modules, wall_names, cpu_names
+
+
+def is_wall_call(node, modules, wall_names):
     if not isinstance(node, ast.Call):
         return False
     f = node.func
     if isinstance(f, ast.Attribute):
-        return (isinstance(f.value, ast.Name) and f.value.id in ("time", "_time")
+        return (isinstance(f.value, ast.Name) and f.value.id in modules
                 and f.attr in WALL_ATTRS)
     if isinstance(f, ast.Name):
-        return f.id in WALL_NAMES
+        return f.id in wall_names
     return False
 
 
-def is_cpu_call(node):
+def is_cpu_call(node, modules, cpu_names):
     if not isinstance(node, ast.Call):
         return False
     f = node.func
-    return (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name)
-            and f.value.id in ("time", "_time") and f.attr == "process_time")
+    if isinstance(f, ast.Attribute):
+        return (isinstance(f.value, ast.Name) and f.value.id in modules
+                and f.attr in CPU_ATTRS)
+    if isinstance(f, ast.Name):
+        return f.id in cpu_names
+    return False
 
 
-def contains_wall(node):
-    return any(is_wall_call(n) for n in ast.walk(node))
+def contains_wall(node, modules, wall_names):
+    return any(is_wall_call(n, modules, wall_names) for n in ast.walk(node))
 
 
 def contains_timing_name(node, timing):
@@ -114,11 +149,12 @@ def main():
         with open(path, encoding="utf-8") as fh:
             src = fh.read()
         tree = ast.parse(src, filename=name)
+        modules, wall_names, cpu_names = collect_time_names(tree)
         parent = {}
         for node in ast.walk(tree):
             for child in ast.iter_child_nodes(node):
                 parent[child] = node
-        cpu_total += sum(1 for n in ast.walk(tree) if is_cpu_call(n))
+        cpu_total += sum(1 for n in ast.walk(tree) if is_cpu_call(n, modules, cpu_names))
         # Bien thoi gian: lan truyen qua phep gan (t0 = wall; dt = wall - t0).
         timing = set()
         changed = True
@@ -127,7 +163,7 @@ def main():
             for node in ast.walk(tree):
                 if isinstance(node, (ast.Assign, ast.AnnAssign)):
                     value = node.value
-                    if value is not None and (contains_wall(value) or contains_timing_name(value, timing)):
+                    if value is not None and (contains_wall(value, modules, wall_names) or contains_timing_name(value, timing)):
                         for t in assign_targets(node):
                             if t not in timing:
                                 timing.add(t)
@@ -140,7 +176,7 @@ def main():
                     if isinstance(n, ast.Name):
                         compared.add(n.id)
         for node in ast.walk(tree):
-            if not is_wall_call(node):
+            if not is_wall_call(node, modules, wall_names):
                 continue
             chain = []
             cur = node
