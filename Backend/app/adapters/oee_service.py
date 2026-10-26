@@ -126,10 +126,13 @@ def _line_tin_cay(factory: Optional[str]) -> frozenset:
 
 
 def _op_vuot(v: Any) -> bool:
-    # Chi so huu han that su > 100; bool / chuoi / NaN / inf khong phai so OP doc duoc -> khong ghi chu
+    # B53c2 — DIEM CHAN DUY NHAT cho moi quyet dinh 'vuot 100%' (OP/OA/OEE/OQ, moi duong:
+    # B60, kho, _view_oee): so sanh tren round(v, 2) — dung so nguoi dung thay tren dong.
+    # OP 100,004 hien '100,00' thi khong goi la vuot. bool / chuoi / NaN / inf khong phai
+    # so doc duoc -> khong ghi chu (va khong nem khi so sanh voi chuoi).
     if isinstance(v, bool) or not isinstance(v, (int, float)):
         return False
-    return math.isfinite(v) and v > 100.0
+    return math.isfinite(v) and round(v, 2) > 100.0
 
 
 def _ghi_chu_op_line(rows: List[Dict[str, Any]], factory: Optional[str]) -> None:
@@ -922,7 +925,7 @@ class OeeService:
         for r in rows:
             r["plan_qty"] = None
             op = r.get("op_pct")
-            if op is not None and op > 100.0:
+            if _op_vuot(op):
                 g = " / ".join(str(r.get(d)) for d in ("line", "month", "date") if d in r)
                 over.append((g, op))
         if over:
@@ -937,7 +940,7 @@ class OeeService:
             for r in rows:
                 op = r.get("op_pct")
                 ln = str(r.get("line") or "").strip()
-                if op is not None and op > 100.0 and ln and ln not in lines_dw:
+                if _op_vuot(op) and ln and ln not in lines_dw:
                     lines_dw.append(ln)
             data_notes.ghi_cau("oee_kho_op_vuot", f=fname, x=tv,
                                more=lambda lg: ktl.cau("oee_them_nhom", lg, n=more) if more else "",
@@ -1134,7 +1137,7 @@ class OeeService:
             # Van TRA RA con so that; phan nhan xet se noi ro day la bat thuong
             # va moi nguoi dung bo sung lich lam viec de tinh lai. Giau so di thi
             # khong ai biet dung sai, cung khong so sanh duoc truoc/sau khi sua.
-            if op is not None and op > 100.0:
+            if _op_vuot(op):
                 logger.info(
                     "OP=%.1f%% cho %s: lich lam viec %.0f phut < %.0f phut can de "
                     "lam ra san luong da ghi nhan -> tra ra kem canh bao du lieu",
@@ -1147,7 +1150,7 @@ class OeeService:
             # (OA > 100 do loss am)
             # B53c2(1): so sanh tren so DA lam tron 2 nhu tren dong — OP 100,004 hien "100,00" thi khong goi la vuot
             over = [(n, round(v, 2)) for n, v in (("OP", op), ("OEE", oee))
-                    if v is not None and round(v, 2) > 100.0][:1]
+                    if _op_vuot(v)][:1]
             if over:
                 g = " / ".join(str(v) for v in pk)
                 # B98 (c): line cua nhom (moi nhanh duoi them dung MOT muc over_groups) de warnings() gop ly do B60
@@ -1160,11 +1163,11 @@ class OeeService:
                 def _mv(lg: str, ovr: Any = ovr) -> str:
                     return ", ".join("%s %s%%" % (n, _pc(v, lg)) for n, v in ovr)
 
-                if over[0][0] == "OEE" and oa2 is not None and oa2 > 100.0:
+                if over[0][0] == "OEE" and _op_vuot(oa2):
                     # B53c2(2): OP <= 100 ma OEE vuot -> OA > 100 vi tong phut dung am, khong phai do lich thieu
                     over_groups.append(_ba(_lg("oee_nhom_loss", g=g, m=_mv, v=lambda lg: _pc(oa2, lg),
                                                x=lambda lg: _fmt_min(l, _dec(lg)))) + ("loss",))
-                elif over[0][0] == "OEE" and oq2 is not None and oq2 > 100.0:
+                elif over[0][0] == "OEE" and _op_vuot(oq2):
                     # Tuong tu: OQ > 100 chi khi so loi am
                     over_groups.append(_ba(_lg("oee_nhom_loi", g=g, m=_mv, v=lambda lg: _pc(oq2, lg),
                                                x=lambda lg: _fmt_min(d_, _dec(lg)))) + ("loi",))
