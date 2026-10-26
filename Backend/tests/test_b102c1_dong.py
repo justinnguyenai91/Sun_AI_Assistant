@@ -96,8 +96,7 @@ def main():
     check('khong-tap-dung', not re.search(r'\bdung\s*=\s*\{', src))
     check('khong-ngoai-le-ma-gia', 'span_cuoi' not in src and 'ma_thuc' not in src)
     print('B102C1-DONG DAT %d LOI %d' % (dat, loi))
-    if loi == 0:
-        print('DAT — 0 loi')
+    print('DAT — 0 loi' if loi == 0 else 'HONG — %d loi' % loi)
     return 1 if loi else 0
 
 

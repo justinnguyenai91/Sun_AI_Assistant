@@ -110,8 +110,7 @@ def main():
             loi += 1
             print("  SAI:", q["nhan"], q["code"], sai, repr(chat)[:250])
     print("E2E B102C1-DONG DAT %d LOI %d" % (len(qs) - loi, loi))
-    if not loi:
-        print("DAT — 0 loi")
+    print("DAT — 0 loi" if not loi else "HONG — %d loi" % loi)
     return 1 if loi else 0
 
 

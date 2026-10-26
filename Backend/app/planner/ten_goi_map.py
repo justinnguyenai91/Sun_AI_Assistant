@@ -382,13 +382,13 @@ def _goi_y(ung: str, loai: str, names) -> List[str]:
     return [t for _d, _k, t in scored[:3]]
 
 
-def _la_dang_ma(token):
+def _la_dang_ma(tu):
     # MOT dinh nghia "dang ma": cua thuc_the (tang bao ma la). Token khong phai dang ma theo thuc_the
     # thi la ung vien TEN, ten_goi_map tu bao khong_thay: khong con khe giua hai dinh nghia
     # (truoc day scope_filters._TU_MA nhan xyz2 la ma, thuc_the thi khong -> khong tang nao bao).
     try:
         from .thuc_the import _co_the_la_ma
-        return bool(_co_the_la_ma(token))
+        return bool(_co_the_la_ma(tu))
     except Exception:
         return False
 
