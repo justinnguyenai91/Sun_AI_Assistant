@@ -158,8 +158,11 @@ try:
             if "_ko_" in ten and (bo_khung(moi.get("chat_text")) != cu.get("chat_text")):
                 check("%s: ko -> cau tieng Han (BAI56, ban goc tra tieng Anh)" % ten,
                       bool(re.search("[\uac00-\ud7a3]", moi.get("chat_text") or "")))
+                # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: loi_ko_ok_user cung khoa body voi
+                # CAU VI TUONG DUONG (loi_vi_ok_user: defect, 0 dong, khong co "insights"), khong con khoa cua nhanh Production sai
+                _ref = (kq.get("loi_vi_ok_user") or {}) if ten == "loi_ko_ok_user" else cu
                 check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
-                      sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(cu.get("raw") or "{}")).keys()))
+                      sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(_ref.get("raw") or "{}")).keys()))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
@@ -174,7 +177,10 @@ try:
             else:
                 check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
                       [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x
-                       for x in (moi.get("luu") or [])] == cu.get("luu"))
+                       for x in (moi.get("luu") or [])] ==
+                      # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: tin luu cua loi_ko_ok_user == tin luu cua
+                      # loi_vi_ok_user (defect 0 dong), khong con "Retrieved 1 records" cua nhanh Production sai
+                      ((kq.get("loi_vi_ok_user") or {}).get("luu") if ten == "loi_ko_ok_user" else cu.get("luu")))
         # tai hien: ban goc 404 san luong / loi -> 500; 5xx -> cau "khong ket noi duoc" (mes_unreachable)
         for ten in TAI_HIEN[:2]:
             check("ban %s: %s -> HTTP 500 (tai hien)" % (GOC, ten), (kq_cu.get(ten) or {}).get("http") == 500)

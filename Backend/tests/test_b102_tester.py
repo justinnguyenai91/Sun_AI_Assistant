@@ -631,6 +631,14 @@ try:
                                   all(_re.search("[\uac00-\ud7a3]", x) for x in _la))
                             va = "\n".join(x for x in va.split("\n") if not x.startswith("ℹ️"))
                             vb = "\n".join(x for x in vb.split("\n") if not x.startswith("ℹ️"))
+                        if ten == "h_ko_def_ok" and b:
+                            # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: "TMS 2026년 6월 불량률" nay la entity
+                            # defect + metric defect_percent (nhu "ty le loi" ca vi h_vi_401_ok), nhan khoi dau Defects, ngu canh luu defect;
+                            # goi MES / http / error / bang / chart van y het GOC. Chi doi dung cac gia tri nay o GOC truoc khi so.
+                            if k == "chat_text" and isinstance(vb, str):
+                                vb = vb.replace("**Production**", "**Defects**", 1)
+                            if k == "ctx" and isinstance(vb, dict):
+                                vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
                         check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and va == vb)
                 check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),
                       isinstance(a.get("chua_co_so"), dict) == (not a.get("bang") or (ten == "g_rong" and i >= 1)))
