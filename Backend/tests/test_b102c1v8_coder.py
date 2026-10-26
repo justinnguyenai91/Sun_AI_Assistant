@@ -41,7 +41,8 @@ def main():
     check('v8-abcde-yesterday', bool(khong_thay('line abcde yesterday')), khong_thay('line abcde yesterday'))
     # Giu v7: ma that kem moc van khong bao; dang ma khong kem moc van la ma.
     check('v8-ca01-yesterday', not khong_thay('line CA01 yesterday'), khong_thay('line CA01 yesterday'))
-    check('v8-xyz2-alone', not khong_thay('line xyz2'), khong_thay('line xyz2'))
+    # B102c1-dong (S2 26/10): mot dinh nghia ma (thuc_the) -> xyz2 khong phai ma -> bao; ghim cu theo D8/D10 v7 bi bo
+    check('v8-xyz2-alone', bool(khong_thay('line xyz2')), khong_thay('line xyz2'))
     # Khong bao (de bai v8).
     for ten, cau in [
         ('v8-motor-in-aug', 'motor line in August'),
