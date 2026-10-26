@@ -191,10 +191,10 @@ _norm_key = chuan_khoa  # ten cu giu cho cho da import
 
 
 def la_khoa_bi_mat(k: Any) -> bool:
-    """Khoa ten bi mat: trong _SECRET_KEYS, hoac ten chuan hoa CHUA 'token' (FE doi ten nua cung khong lot).
-    Ngoai le: dem token LLM (max_tokens, total_tokens... ket thuc 'tokens') la so lieu, khong phai bi mat."""
-    nk = chuan_khoa(k)
-    return nk in _SECRET_KEYS or ("token" in nk and not nk.endswith("tokens"))
+    """Khoa ten bi mat: ten chuan hoa nam trong _SECRET_KEYS (tap DONG).
+    KHONG che theo 'chua token': scrub_secrets chay ca tren body/params gui MES (mes_gateway), khoa du lieu nhu
+    tokenCount phai giu (BAI 53 tester B2, dot bien M6). Ten FE moi -> them vao USER_TOKEN_KEYS + _SECRET_KEYS."""
+    return chuan_khoa(k) in _SECRET_KEYS
 
 
 DICH_VU_TOKEN_ENV = ("EXTERNAL_API_TOKEN", "OEE_API_TOKEN", "MES_API_TOKEN")
@@ -209,7 +209,7 @@ def bi_mat_luot(headers: Any = None) -> list:
     cands: list = []
     if isinstance(headers, dict):
         for k, v in headers.items():
-            if la_khoa_bi_mat(k):
+            if _norm_key(k) in _SECRET_KEYS:
                 cands.append(v)  # secret_values -> clean bo tien to "Bearer "
     cands += [os.getenv(n) for n in DICH_VU_TOKEN_ENV]
     return secret_values(*cands)
@@ -258,7 +258,7 @@ def scrub_secrets(obj: Any, secrets: Optional[list] = None, _depth: int = 0) -> 
         out = {}
         for k, v in obj.items():
             nk = _norm_key(k)
-            if la_khoa_bi_mat(k) or (nk == "auth" and isinstance(v, dict)):
+            if nk in _SECRET_KEYS or (nk == "auth" and isinstance(v, dict)):
                 continue
             out[k] = scrub_secrets(v, secrets, _depth + 1)
         return out

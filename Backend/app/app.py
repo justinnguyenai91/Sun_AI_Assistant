@@ -4740,7 +4740,7 @@ def _request_secrets(request: Request | None, authorization: str | None, body_ct
         pass
     if isinstance(body_ctx, dict):
         cands += _mt.gia_tri_token_ctx(body_ctx) + [body_ctx.get("token")]
-        # moi khoa co chu "token" (FE doi ten) -> che theo gia tri, khong chi theo ten
+        # moi khoa ten bi mat (_SECRET_KEYS) -> che theo gia tri, khong chi theo ten
         cands += [v for k, v in body_ctx.items() if _mt.la_khoa_bi_mat(k)]
     for name in _mt.DICH_VU_TOKEN_ENV + ("GROQ_API_KEY", "DW_READER_PASSWORD", "ADMIN_API_KEY"):
         cands.append(os.getenv(name))
