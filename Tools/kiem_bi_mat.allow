@@ -17,3 +17,5 @@ c93d9887208bdef9012927f6dcba0c85ee746677e167678302fd69b9bcbcef23  # password fix
 ff80f2b49b510abe83e5fa9542e64de0157cc668a0470a6d1652f2ddf1bddcf0  # jwt fixture Backend/tests/test_b67_danh_muc.py + fixtures/kho_cau_thoi_gian_16eff9e.json — S2 xem 25/10: payload {"sub":"tuan"}, chữ ký = chữ "signature", giả
 b8eaa877f291cd9bbee6b3fc0ad2fcf8c0b656d7b241b1fbcae56b4111cf669d  # groq fixture Backend/tests/test_b2_header_only.py:42 (commit d7943fbb) — S2 xem 25/10 (CT1): chuỗi chứa "fakeGroqKey0123456789abcdef", không khớp khoá Sun, giả
 cb85c1c9ba011f4ff2cc727e0238223cdc058ea63cab6078e4a9ac516a4200eb  # groq fixture Backend/tests/test_b3_llm_payload.py:36 (commit 0c510762) — S2 xem 25/10 (CT1): như trên, giả
+957e487be5f8c5c40c5db0cd7d57a26ce92d7f8d76eb1a8120e3e8d0e636a2f6  # jwt canary GIA Backend/tests/test_hotfix_messtoken_chap_nhan.py:24 (commit 2ea4f5c2, sub=canary) — S2 xem 26/10
+56af2ce481ae2f05a716b1901f41361a010b04bff3ba7df2dd1a0c67a989c2b1  # jwt canary GIA Backend/tests/test_hotfix_messtoken_chap_nhan.py:25 (commit 2ea4f5c2, sub=canary2) — S2 xem 26/10
