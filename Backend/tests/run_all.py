@@ -838,6 +838,8 @@ UNIT = [
     # ~2 phut, khong Groq/MES/DB: B102b vong 2 — mot co che cho-lam-ro cho moi cong hoi lai + ngu canh cau nhieu nha may; 61f4bd48 do; 5 dot bien
     ("B102b v2 — cổng hỏi lại giữ phần đã hiểu (kỳ / nhà máy / cả hai), ngữ cảnh lưu cả yêu cầu nhiều nhà máy; E2E /analyze; 61f4bd48 tái hiện; 5 đột biến", ["tests/test_b102b_v2.py"], ""),
     # ~1 phut, khong Groq/MES/DB: tester S1T doc lap voi S3
+    ("B102c1-dong — mã dạng-mã một nguồn (thuc_the), tập từ ngừng lấy từ nguồn sẵn có + ontology.khung.tu_ngung_ten, `ten` không dính mốc thời gian vi/en/ko; E2E /analyze; đột biến", ["tests/test_b102c1_dong.py"], ""),
+    ("B102c1-dong E2E — câu chat → /analyze (goi_analyze) vi/en/ko: tên lạ báo sạch, mã dạng-mã nhất quán", ["tests/test_b102c1v8_e2e_tester.py"], ""),
     ("B102 tester S1T — lỗi trước khi chốt không ghi rác, không ghi đè ngữ cảnh tốt, 4 phiên song song (gather) không lẫn kế hoạch, mọi chỗ đọc bảng qua get_last_result, TTL/xoá dấu, câu lỗi + lượt thành công y hệt 16eff9e, vi/en/ko mới; 7 đột biến", ["tests/test_b102_tester.py"], ""),
     # ~1 s, Python thuan (khong Groq/MES/DB): build_blocks + notice chong gui dup + lich su cu, dot bien trong mkdtemp
     ("B106 — bất biến 'đọc riêng khối text là đủ ý': hỏi lại (nhà máy/kỳ/tên gọi/hồ sơ), lỗi, notice kỳ mặc định, ui_command, mọi loại trả lời × vi/en/ko; clarify/notice có text_ref; 7 đột biến", ["tests/test_b106.py"], ""),

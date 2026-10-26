@@ -1046,6 +1046,13 @@ khung:
   # "어제부터는") — duoi eojeol gom toan cac tu nay (ghep duoc) thi cum van la ranh tu. Chi tro tu, khong hau to tu.
   tro_tu_han: [은, 는, 이, 가, 을, 를, 의, 에, 에서, 에게, 한테, 께, 도, 만, 로, 으로, 와, 과, 랑, 이랑, 하고, 부터,
                까지, 보다, 처럼, 마다, 밖에, 조차, 마저, 뿐, 이나, 나, 요]
+  # B102c1-dong: tu CHUC NANG cat ung vien "ten la" sau tu loai (line/model...). Chi liet ke tu KHONG co nguon
+  # khac: gioi tu moc o time_expressions.yaml (gioi_tu_moc), tu dem/hoi _DUOI_DEM/_DAU_DEM, don vi/chi so
+  # cua registry (parse_group_by/parse_metrics) va cum thoi gian (hieu_thoi_gian) da duoc dung truoc. Them
+  # tu moi o DAY, khong them danh sach trong code. Khong dau, chu thuong (so khop sau _fold).
+  tu_ngung_ten:
+    vi: [chinh, tot, kem, tren, khac, rieng, tat, moi, tung, code, thi, con, dang, bi, hoac, phai, ve]
+    en: [with, per, all]
   loai_cau_them: [khai_bao, lenh_nguong]
   lenh_nguong:
     che_do: [ke_lai, ra_lenh]

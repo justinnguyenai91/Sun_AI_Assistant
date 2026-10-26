@@ -32,7 +32,6 @@ def main():
         ('v8-foo-yesterday', 'line foo yesterday'),
         ('v8-abc-today', 'line abc today'),
         ('v8-abcd-lastweek', 'line abcd last week'),
-        ('v8-xyz2-yesterday', 'line xyz2 yesterday'),
         ('v8-ko-poba', '라인 포바 어제'),
     ]:
         check(ten, bool(khong_thay(cau)), khong_thay(cau))
@@ -41,6 +40,8 @@ def main():
     check('v8-abcde-yesterday', bool(khong_thay('line abcde yesterday')), khong_thay('line abcde yesterday'))
     # Giu v7: ma that kem moc van khong bao; dang ma khong kem moc van la ma.
     check('v8-ca01-yesterday', not khong_thay('line CA01 yesterday'), khong_thay('line CA01 yesterday'))
+    # B102c1-dong: dang ma (xyz2) la viec cua thuc_the, co moc hay khong deu im lang o tang nay (khong ngoai le).
+    check('v8-xyz2-yesterday-dong', not khong_thay('line xyz2 yesterday'), khong_thay('line xyz2 yesterday'))
     check('v8-xyz2-alone', not khong_thay('line xyz2'), khong_thay('line xyz2'))
     # Khong bao (de bai v8).
     for ten, cau in [

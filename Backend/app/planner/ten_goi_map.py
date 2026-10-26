@@ -418,73 +418,85 @@ def _token_da_biet(goc, fold_tok, tu_danh_muc, tu_lookup, mau_cot, registry):
     return False
 
 
-def _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry, ma_thuc=frozenset()):
+def _ung_vien_da_biet(tokens, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
     # True neu ung vien KHONG phai ten la: moi token deu giai thich duoc
-    # bang tu vung / dang ma / moc thoi gian, hoac ung vien la bo ngu
-    # thoi gian: 1 GIOI TU MOC (tap dong cua tang thoi gian) dung truoc moc
-    # thoi gian phu het hau to (vd in august, from january, on march 2025).
-    # B102c1v8: KHONG dung do dai token nua — ten la ngan (foo, abc) truoc moc
-    # van phai bao. Ngoai le cung loi: token CHI TRONG GIONG ma (xyz2) nhung
-    # khong phai ma that cua nha may, dung truoc moc thoi gian cuoi cau, thi
-    # khong duoc coi la 'da biet' — do la ten la kem moc (CA01 that thi van
-    # duoc giai thich vi co trong ma_thuc; zz99 khong kem moc thi giu theo
-    # luat dang ma cua v7, D8/D10).
-    nfc_cand = unicodedata.normalize('NFC', ung)
-    try:
-        spans = []
-        for sp in _te.hieu_thoi_gian(nfc_cand) or []:
-            if sp.get('loai') in ('moc', 'hoi_lai') and sp.get('span'):
-                spans.append((sp['span'][0], sp['span'][1]))
-    except Exception:
-        spans = []
-    span_cuoi = any(se == len(nfc_cand) and ss > 0 for ss, se in spans)
-    nfc_tokens = [unicodedata.normalize('NFC', tok) for tok in tokens]
-    giai_thich = []
-    for tok, nfc_tok in zip(tokens, nfc_tokens):
+    # bang tu vung Sun da biet / dang ma / ma model. Moc thoi gian va gioi tu
+    # moc da bi cat khoi ung vien o MOT cho (_cat_ung_vien), nen day khong
+    # xu ly thoi gian nua. Dang ma (chu+so) la viec cua thuc_the.phan_loai_ma_go
+    # (bao "khong tim thay ..." nhat quan moi ngon ngu): day coi token dang ma
+    # la da duoc giai thich, KHONG co ngoai le "ma gia + moc cuoi cau".
+    for tok in tokens:
+        nfc_tok = unicodedata.normalize('NFC', tok)
         try:
             goc = _te._bo_tro_ko(nfc_tok)
         except Exception:
             goc = nfc_tok
-        dang_ma = _la_dang_ma(goc) or _la_dang_ma(tok)
-        if span_cuoi and dang_ma and goc not in ma_model and goc.upper() not in ma_thuc and tok.upper() not in ma_thuc:
-            dang_ma = False
-        if (goc in ma_model or dang_ma
+        if not (goc in ma_model or _la_dang_ma(goc) or _la_dang_ma(tok)
                 or _token_da_biet(goc, tok, tu_danh_muc, tu_lookup, mau_cot, registry)):
-            giai_thich.append(True)
-        else:
-            giai_thich.append(False)
-    if all(giai_thich):
+            return False
+    return True
+
+
+def _tu_ngung_ten() -> frozenset:
+    # Tu chuc nang cua ontology.khung.tu_ngung_ten (vi + en), da _fold. Thieu / hong -> tap rong.
+    try:
+        from .hieu_cau import _khung_ontology
+        kv = _khung_ontology().get("tu_ngung_ten") or {}
+        return frozenset(_fold(str(w)) for ds in kv.values() for w in (ds or []))
+    except Exception:
+        return frozenset()
+
+
+def _la_tu_ngung(tok, registry, ngung, gioi_tu):
+    # Token khong the la mot phan cua ten la: gioi tu moc, tu dem/hoi, tu chuc nang (YAML), don vi nhom /
+    # chi so (registry). Moi nhom lay tu nguon co san, khong danh sach viet tay trong ma.
+    try:
+        goc = _te._bo_tro_ko(unicodedata.normalize('NFC', tok))
+    except Exception:
+        goc = tok
+    if tok in gioi_tu or goc in gioi_tu or tok in ngung or goc in ngung:
         return True
-    if not spans:
-        return False
-    vi_tri = []
-    pos = 0
-    for t in nfc_tokens:
-        vi_tri.append((pos, pos + len(t)))
-        pos += len(t) + 1
-    for i, ok in enumerate(giai_thich):
-        if ok:
-            continue
-        a, b = vi_tri[i]
-        if any(a < se and ss < b for ss, se in spans):
-            giai_thich[i] = True
-    if all(giai_thich):
+    if goc in _te._DUOI_DEM or goc in _te._DAU_DEM or tok in _te._DUOI_DEM or tok in _te._DAU_DEM:
         return True
-    for ss, se in spans:
-        if se != len(nfc_cand) or ss <= 0:
-            continue
-        truoc = [t for t, (a, b) in zip(nfc_tokens, vi_tri) if b <= ss]
-        if len(truoc) == 1 and truoc[0].casefold() in _te.gioi_tu_moc():
-            return True
+    if registry is not None:
+        try:
+            if registry.parse_group_by(goc) or registry.parse_metrics(goc):
+                return True
+        except Exception:
+            pass
     return False
 
 
+def _cat_ung_vien(doan, registry, ngung, gioi_tu, ranh_toi=None):
+    # MOT cho chung cho moi ngon ngu: cat doan chu sau tu loai thanh cac token ung vien.
+    # Cat tai (1) cum thoi gian dau tien (hieu_thoi_gian) va bo gioi tu moc dung ngay truoc no,
+    # (2) tu loai ke tiep (ranh_toi), (3) tu ngung dau tien. Ten khong bao gio chua moc thoi gian,
+    # nen truong `ten` hien thi cung sach o moi ngon ngu.
+    # _fold co the tach Hangul thanh jamo; hieu_thoi_gian can NFC (nhu v8) nen cat tren ban NFC
+    ke_toi = ranh_toi
+    doan = unicodedata.normalize('NFC', doan)
+    cat = len(doan) if ke_toi is None else min(len(doan), ke_toi)
+    try:
+        for sp in _te.hieu_thoi_gian(doan) or []:
+            if sp.get('loai') in ('moc', 'hoi_lai', 'chia_nhom') and sp.get('span'):
+                cat = min(cat, sp['span'][0])
+    except Exception:
+        pass
+    tokens = []
+    for tok in doan[:cat].split():
+        if tok == '-':
+            continue
+        if _la_tu_ngung(tok, registry, ngung, gioi_tu):
+            break
+        tokens.append(tok)
+        if len(tokens) >= 5:
+            break
+    # tu ngung sau token cuoi da cat o tren; gioi tu moc ngay truoc moc thoi gian
+    # cung la tu ngung nen khong con sot lai trong tokens.
+    return tokens
+
+
 def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
-    dung = {"theo", "nao", "chinh", "nay", "cua", "tot", "kem", "nhat", "trong", "tren",
-            "khac", "rieng", "san", "tat", "moi", "tung", "code", "cac", "nhung", "hom",
-            "thang", "tuan", "ngay", "nam", "the", "thi", "sao", "con", "cho", "voi",
-            "and", "for", "with", "per", "all", "chuyen", "duoc", "dang", "bi", "va",
-            "hoac", "khong", "phai", "la", "o", "tai", "ve", "den", "tu", "bang"}
     cum = [("day chuyen", "line"), ("line", "line"), ("chuyen", "line"),
            (_fold("라인"), "line"), ("model", "model"), (_fold("모델"), "model")]
     cum.sort(key=lambda x: -len(x[0]))
@@ -530,6 +542,8 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
         ma_model = {m.rstrip('.').casefold() for m in _model_trong_cau(s) or []}
     except Exception:
         ma_model = set()
+    ngung = _tu_ngung_ten()
+    gioi_tu = _te.gioi_tu_moc()
     out = []
     da_thay = set()
     cuoi = -1
@@ -562,15 +576,9 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
         end = pos
         while end < len(s) and (s[end].isalpha() or s[end].isdigit() or s[end] in " -"):
             end += 1
-        tokens = []
-        for tok in s[pos:end].split():
-            if tok == '-':
-                continue
-            if tok in dung:
-                break
-            tokens.append(tok)
-            if len(tokens) >= 5:
-                break
+        # tu loai ke tiep (vd "라인" thu hai) la ranh: ten khong chua tu loai khac.
+        ke = [a2 - pos for a2, _b2, _l2 in vi_tri if a2 > pos]
+        tokens = _cat_ung_vien(s[pos:end], registry, ngung, gioi_tu, ke[0] if ke else None)
         if not tokens:
             continue
         ung = " ".join(tokens)
@@ -578,7 +586,7 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
             continue
         # S2 (v7): bo _GIOI_TU va regex ma cua v6; ung vien duoc giai thich
         # het bang tu vung / dang ma / moc thoi gian thi khong phai ten la.
-        if _ung_vien_da_biet(tokens, ung, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry, ma_thuc=ma_set):
+        if _ung_vien_da_biet(tokens, ma_model, tu_danh_muc, tu_lookup, mau_cot, registry):
             continue
         if ung.upper() in ma_set:
             continue

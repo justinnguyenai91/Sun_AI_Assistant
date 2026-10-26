@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""B102c1v8-t1 (tester): dau-cuoi cau chat -> POST /analyze (qua goi_analyze trong con()) -> chat_text bao khong tim thay ma/ten.
+"""B102c1v8-t1 (tester), B102c1-dong (co assert): dau-cuoi cau chat -> POST /analyze (qua goi_analyze trong con()) -> chat_text bao khong tim thay ma/ten.
 Tai dung ha tang con() cua test_bai54_v7_chap_nhan (MES gia, LLM gia, danh muc gia FAC01: line CA01).
 Chay: cd Backend && ../.venv/bin/python tests/test_b102c1v8_e2e_tester.py"""
 import json
@@ -41,7 +41,33 @@ CASES = [
     ("vi4", "sản lượng line CA01 và line ab12"),
     ("ko1", "라인 CA01 라인 QQ77 어제 생산량"),
     ("ko2", "라인 CA01 라인 포바 어제 생산량"),
+    ("en5", "production by line CA01 and line ab12 yesterday"),
+    ("en6", "production by line CA01 and line ab12 yesterday output"),
+    ("en7", "production by line CA01 and line zulu last week"),
+    ("ko3", "라인 CA01 라인 가나다 지난주 생산량"),
+    ("ko4", "라인 CA01 라인 QQ77 생산량"),
+    ("vi5", "sản lượng line CA01 và line zulu từ tháng 8"),
 ]
+
+# B102c1-dong: ky vong (chuoi bat buoc co / bat buoc khong co trong chat_text). Ma dang-ma (ab12, QQ77) do
+# thuc_the bao nhat quan moi ngon ngu; ten la (foo, zulu, ...) do ten_goi_map bao, `ten` khong dinh moc thoi gian.
+# xyz2 (1 chu so) khong du dang ma cua thuc_the -> im lang o moi ngon ngu, co moc hay khong.
+EXPECT = {
+    "en1": (["“foo”"], ["foo yesterday"]),
+    "en2": ([], ["xyz2 yesterday", "could not find"]),
+    "en5": (["“ab12”"], ["ab12 yesterday"]),
+    "en6": (["“ab12”"], ["ab12 yesterday"]),
+    "en7": (["“zulu”"], ["zulu last", "last week”"]),
+    "vi1": (["“ab12”"], ["hôm qua”"]),
+    "vi2": (["“ab12”"], ["hôm qua”"]),
+    "vi3": (["“foo”"], ["hôm qua”", "foo hôm"]),
+    "vi4": (["“ab12”"], []),
+    "vi5": (["“zulu”"], ["từ tháng", "zulu từ"]),
+    "ko1": (["“QQ77”"], ["어제”", "qq77 어제"]),
+    "ko2": (["“포바”"], ["어제”", "생산량”", "ca01 라인"]),
+    "ko3": (["“가나다”"], ["지난주”", "생산량”", "ca01 라인"]),
+    "ko4": (["“QQ77”"], ["생산량”"]),
+}
 
 
 def main():
@@ -50,10 +76,21 @@ def main():
     out = r.stdout.decode("utf-8", "replace")
     qs = [json.loads(l[2:]) for l in out.splitlines() if l.startswith("Q\t")]
     fs = [json.loads(l[2:]) for l in out.splitlines() if l.startswith("F\t")]
+    loi = 0
+    if "XONG" not in out or len(qs) != len(CASES) or len(fs) != len(CASES):
+        print("KHONG XONG", len(qs), len(fs), r.stderr.decode("utf-8", "replace")[-300:])
+        return 1
     for q, f in zip(qs, fs):
-        print(q["nhan"], q["code"], f["intent"], f["needs_name"], repr(str(f["chat"]))[:330])
-    print("XONG" if "XONG" in out else "KHONG XONG " + r.stderr.decode("utf-8", "replace")[-300:])
-    return 0
+        chat = str(f["chat"])
+        co, khong = EXPECT.get(q["nhan"], ([], []))
+        sai = [x for x in co if x not in chat] + [x for x in khong if x in chat]
+        if q["code"] != 200 or sai:
+            loi += 1
+            print("  SAI:", q["nhan"], q["code"], sai, repr(chat)[:250])
+    print("E2E B102C1-DONG DAT %d LOI %d" % (len(qs) - loi, loi))
+    if not loi:
+        print("DAT — 0 loi")
+    return 1 if loi else 0
 
 
 if __name__ == "__main__":
