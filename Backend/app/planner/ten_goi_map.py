@@ -239,8 +239,16 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     found = []
     may_bao_nhieu = None
     sai_loai: List[tuple] = []
+    # Thu thap moi lan khop roi chon tham lam theo (do dai giam, vi tri tang): cum dai
+    # truoc, cung do dai thi lan khop bat dau som nhat thang. Thu tu abc cua danh muc
+    # khong duoc quyet dinh ket qua. Cung (do dai, vi tri) la cung chuoi gap -> ung vien
+    # cung khoa, duong mo_ho san co se xu ly (khong chon bua).
+    ung_vien = []
     for k, muc in names:
         for a, b in _tim_ten(s, k):
+            ung_vien.append((b - a, a, k, muc, b))
+    ung_vien.sort(key=lambda x: (-x[0], x[1], x[2]))
+    for _dai, a, k, muc, b in ung_vien:
             if any(a < y and x < b for x, y in taken):
                 continue
             loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
@@ -376,6 +384,13 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
             "thang", "tuan", "ngay", "nam", "the", "thi", "sao", "con", "cho", "voi",
             "and", "for", "with", "per", "all", "chuyen", "duoc", "dang", "bi", "va",
             "hoac", "khong", "phai", "la", "o", "tai", "ve", "den", "tu", "bang"}
+    # Lop gioi tu tieng Anh (lop ngu phap kin, khong phai liet ke theo ca): tu chuc nang
+    # khong the mo dau mot ten. Cue line/model ma ngay sau la gioi tu thi cum danh tu da
+    # hoan chinh ("the motor line in August": "line" la danh tu chinh, "in August" la bo
+    # ngu), khong gioi thieu ten -> bo qua cue do, khong bao khong_thay.
+    _GIOI_TU = {"in", "on", "of", "by", "at", "from", "to", "into", "onto", "upon",
+                "over", "under", "about", "against", "between", "among", "through",
+                "during", "before", "after", "without"}
     cum = [("day chuyen", "line"), ("line", "line"), ("chuyen", "line"),
            (_fold("라인"), "line"), ("model", "model"), (_fold("모델"), "model")]
     cum.sort(key=lambda x: -len(x[0]))
@@ -421,13 +436,20 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
                 break
         if biet:
             continue
+        # Quet token theo lop ky tu Unicode (chu cai / chu so o moi script), khong chi
+        # [a-z0-9]: ten la phi Latin (Han, Cyrillic, Kana...) cung phai ra khong_thay.
         end = pos
-        while end < len(s) and ("a" <= s[end] <= "z" or "0" <= s[end] <= "9" or s[end] in " -"):
+        while end < len(s) and (s[end].isalpha() or s[end].isdigit() or s[end] in " -"):
             end += 1
         tokens = []
+        dau_tien = True
         for tok in s[pos:end].split():
             if tok == "-":
                 continue
+            if dau_tien and tok in _GIOI_TU:
+                tokens = None
+                break
+            dau_tien = False
             if tok in dung:
                 break
             tokens.append(tok)
@@ -438,7 +460,14 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
         ung = " ".join(tokens)
         if re.fullmatch(r"[0-9]+", ung):
             continue
-        if len(tokens) == 1 and re.fullmatch(r"[a-z]{2,6}[0-9]{1,4}([-_][0-9]+)?", ung):
+        # Ma (co the dinh tro tu phi Latin) khong phai ten la: token dau la ma dang
+        # [a-z]{2,6}[0-9]{1,4} (kem hau to -so) + phan du phi Latin, va cac token sau
+        # (neu co) cung phi Latin, thi ung vien chi la "ma + tro tu", khong phai ten.
+        # Truong hop nay tung duoc quet ASCII cu cat ngam o tro tu roi loai bang kiem
+        # tra ma don; quet Unicode phai giu nguyen hanh vi do. Ma + tu Latin sau
+        # ("ra01 foo") thi van bao nhu cu (duoi Latin la tu khac, khong phai tro tu).
+        _m = re.fullmatch(r"[a-z]{2,6}[0-9]{1,4}([-_][0-9]+)?[^\x00-\x7f]*", tokens[0])
+        if _m and all(not any("a" <= c <= "z" or "0" <= c <= "9" for c in t) for t in tokens[1:]):
             continue
         if ung.upper() in ma_set:
             continue

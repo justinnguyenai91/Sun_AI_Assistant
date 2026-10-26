@@ -80,6 +80,10 @@ _PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-
 
 # B07f: tu loai + dang ma CUNG voi ba regex tren (test_b07f kiem chung nam trong .pattern) de mau noi tiep
 # ("line CA01 va MO01", "may A, may B") khong bat ma khac dang voi ma extract_scope_filters lay.
+# Ranh gioi ma noi tiep KHONG nam trong regex (lookahead ASCII cu da bo): vong noi tiep kiem
+# ma_khong_bi_cat — cung ham bien ma chung voi ma dau — sau khi regex khop. Nhu vay mot dinh
+# nghia bien duy nhat cho ca ma dau va ma noi tiep; ma dinh chu Latin co dau (CA02é), gach
+# duoi (CA02_3) hay hau to -so (CA02-3) deu cat chuoi, giong G7 cua ma dau.
 _TU_MA = (
     ("lineCode", _LINE_RE, r"(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?", r"[A-Z]{2,6}\d{1,4}"),
     ("equipmentCode", _EQUIP_RE, r"(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*",
@@ -93,7 +97,7 @@ _NOI_TOKEN = r"(?:[,&/]|(?:và|va|and|với|voi)(?!\w)|와|과)"
 # an it nhat 1 ky tu -> khong co luong tu long, khong ReDoS. Chu khac chen giua van lam hong khop -> khong gop.
 _NOI = r"\s*" + _NOI_TOKEN + r"(?:\s*" + _NOI_TOKEN + r"){0,2}\s*"
 _NOI_TIEP = {
-    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)(?![A-Za-z0-9_])" % (tu, ma), re.IGNORECASE)
+    khoa: re.compile(_NOI + r"(?P<tu>%s[:=]?\s*)?(?P<ma>%s)" % (tu, ma), re.IGNORECASE)
     for khoa, _r, tu, ma in _TU_MA
 }
 
@@ -208,6 +212,8 @@ def extract_multi_codes(text: str, toi_thieu: int = 2) -> Dict[str, List[str]]:
                 if not n:
                     break
                 ma = n.group("ma")
+                if not ma_khong_bi_cat(s, n.end("ma")):
+                    break
                 if not n.group("tu") and goc_hoa and not ma.isupper():
                     break
                 if not n.group("tu") and not _ma_tran_hop_le(khoa, ma, mau):
