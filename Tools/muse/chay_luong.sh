@@ -43,6 +43,8 @@ NGU_GIUA="${MUSE_NGU_GIUA:-5}"
 NGU_MANG="${MUSE_NGU_MANG:-120}"
 CHAT_GIAY="${MUSE_CHAT_GIAY:-180}"
 MOT_VONG="${MUSE_MOT_VONG:-0}"
+BAO_TRI_GIAY="${BAO_TRI_GIAY:-7200}"   # co bao tri muse-gw ton tai qua ngung nay thi canh bao (chi test doi)
+CO_BAO_TRI="$HOME/.muse-gw-${LUONG,,}/MAINTENANCE"
 HAN_GIAY="${MUSE_HAN_GIAY:-11400}"   # han 1 luot Cline (190 phut); het han thi dung CA NHOM tien trinh, rc=124
 # Cach dung khi het han: scope systemd --user (cgroup: bat ca tien trinh con da setsid/tach nhom) neu dung duoc,
 # khong thi setsid + timeout -k (giet ca nhom tien trinh). MUSE_KHONG_SCOPE=1 ep dung cach thu hai (test).
@@ -223,11 +225,23 @@ lam_goi() {
 }
 
 declare -A BO_QUA=() DA_BAO=()
+DA_GHI_BT=""; LAN_CB_BT=0
 ghi "bat dau luong $LUONG, tai khoan $CFG"
 while true; do
   if [ ! -e "$CFG/.dang_nhap_ok" ]; then
     ghi "chua dang nhap $CFG — cho"; [ "$MOT_VONG" = 1 ] && exit 0; sleep "$NGU"; continue
   fi
+  # Co bao tri muse-gw: khong nhan goi MOI (goi dang chay do khong bi anh huong vi lam_goi chay tron trong vong lap)
+  if [ -e "$CO_BAO_TRI" ]; then
+    if [ -z "$DA_GHI_BT" ]; then ghi "bao tri muse-gw — cho"; DA_GHI_BT=1; fi
+    tuoi=$(( $(date +%s) - $(stat -c %Y "$CO_BAO_TRI" 2>/dev/null || date +%s) ))
+    if [ "$tuoi" -gt "$BAO_TRI_GIAY" ] && [ $(( $(date +%s) - LAN_CB_BT )) -ge 3600 ]; then
+      LAN_CB_BT=$(date +%s); ghi "CANH BAO: co bao tri muse-gw qua 2 gio ($((tuoi/60)) phut) — bao chu SP"
+    fi
+    [ "$MOT_VONG" = 1 ] && exit 0
+    sleep "$NGU"; continue
+  fi
+  DA_GHI_BT=""
   ma=$(chon_goi)
   if [ -z "$ma" ]; then
     [ "$MOT_VONG" = 1 ] && exit 0

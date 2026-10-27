@@ -287,6 +287,32 @@ kiem "(f) loi quyen giu khoa: log 1 lan, khong quay nong, goi khac van chay" ca_
 kiem "(g) luong khac giu khoa vong hien tai: khong nhan, khong quay nong" ca_khoa_khac
 kiem "(h) Vòng 2: khoa .nhan-v<Vòng> rieng tung vong" ca_vong2
 
+# ===== (n3) co bao tri muse-gw: khong nhan goi moi; khong co -> nhan; co qua han -> canh bao =====
+ca_n3a() {
+  moi; goi MUSE-BT M1 1 thuong; mkdir -p "$T/home/.muse-gw-m1"; touch "$T/home/.muse-gw-m1/MAINTENANCE"
+  chay M1
+  [ -z "$(nhat)" ] && [ -z "$(ls -d "$T"/outbox/MUSE-BT/.nhan-v* 2>/dev/null)" ] && [ "$(log_dong M1 'bao tri muse-gw')" = 1 ]
+}
+ca_n3b() {
+  moi; goi MUSE-BT M1 1 thuong
+  chay M1
+  [ "$(nhat)" = "MUSE-BT" ] && [ -f "$T/outbox/MUSE-BT/XONG.txt" ] && [ "$(log_dong M1 'bao tri')" = 0 ]
+}
+ca_n3c() {
+  moi; goi MUSE-BT M1 1 thuong; mkdir -p "$T/home/.muse-gw-m1"; touch -d '3 hours ago' "$T/home/.muse-gw-m1/MAINTENANCE"
+  chay M1
+  [ -z "$(nhat)" ] && [ "$(log_dong M1 'CANH BAO: co bao tri muse-gw qua 2 gio')" = 1 ]
+}
+ca_n3d() {   # cờ mới (chưa quá ngưỡng) -> KHÔNG cảnh báo
+  moi; goi MUSE-BT M1 1 thuong; mkdir -p "$T/home/.muse-gw-m1"; touch "$T/home/.muse-gw-m1/MAINTENANCE"
+  chay M1
+  [ "$(log_dong M1 'CANH BAO')" = 0 ]
+}
+kiem "(n3a) co bao tri -> khong nhan goi, log bao tri 1 lan" ca_n3a
+kiem "(n3b) khong co -> nhan goi nhu cu" ca_n3b
+kiem "(n3c) co cu hon nguong -> CANH BAO qua 2 gio" ca_n3c
+kiem "(n3d) co moi -> khong canh bao" ca_n3d
+
 dot_bien() { # $1 ten, $2 bieu thuc sed, $3 ca phai DO
   local M="$T/dotbien.sh" goc=$RUNNER
   sed "$2" "$RUNNER" > "$M"
@@ -307,6 +333,7 @@ if [ "${1:-}" = "--dot-bien" ]; then
   dot_bien "bo nhan dien muse-gw dung task" 's/liền không gọi function/XYZ_KHONG_CO/' ca_gw
   dot_bien "L2 khong doi lan" 's/|| doi_lan_kia /|| true /' ca_gw
   dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
+  dot_bien "bo khoi kiem co bao tri" 's/if \[ -e "\$CO_BAO_TRI" \]; then/if false; then/' ca_n3a
 fi
 echo "TONG: dat $dat, sai $sai"
 [ "$sai" -eq 0 ]
