@@ -227,8 +227,16 @@ async def chuan_bi_gop(text: Any, fc: Any, cm: Any, khac: Any, chon: Any, vi: An
     if not danh_muc:
         try:
             danh_muc = _ma_line_danh_muc(await tt.nap_danh_muc_ma(fc))
-        except Exception:
+        except asyncio.CancelledError:
+            raise
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
+        except Exception as e:  # noqa: BLE001 — kho/mang loi: giu danh_muc rong nhu cu, nhung de lai ghi chu
+            logger.warning("nhieu_line_noi: khong nap duoc danh muc ma %s: %s", fac, type(e).__name__)
             danh_muc = []
+            from app.adapters import data_notes
+
+            data_notes.ghi_cau("nlc_khong_nap_dm")
     return {"lines": list(merged), "pk": dict(ax.get("pk") or {}), "danh_muc": danh_muc}
 
 

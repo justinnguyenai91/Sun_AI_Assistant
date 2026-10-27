@@ -996,6 +996,10 @@ _CAU: Dict[str, tuple] = {
     "nlc_gom_line": ("Kết quả gom theo line và %(giu)s; chiều %(mat)s không còn được gom trong bảng này.",
                     "Results are grouped by line and %(giu)s; the %(mat)s dimension is not grouped in this table.",
                     "결과는 라인과 %(giu)s 기준으로 그룹화됩니다. %(mat)s 차원은 이 표에 그룹화되지 않았습니다."),
+    "nlc_khong_nap_dm": ("Không nạp được danh mục line lúc này nên chưa đối chiếu mã line với danh mục.",
+                         "Could not load the line list right now, so line codes have not been checked against the list.",
+                         "라인 목록을 지금 불러오지 못해 라인 코드를 목록과 대조하지 못했습니다."),
+
     "tt_khong_thay_ma": ("Mã %(xs)s không có trong danh mục %(ds)s của nhà máy %(nm)s (danh mục lấy từ kho dữ liệu).",
                          "Code %(xs)s is not in the %(ds)s lists of factory %(nm)s (lists taken from the data warehouse).",
                          "코드 %(xs)s은(는) %(nm)s 공장의 %(ds)s 목록에 없습니다 (목록은 데이터 웨어하우스에서 가져옴)."),
