@@ -43,6 +43,12 @@ NGU_GIUA="${MUSE_NGU_GIUA:-5}"
 NGU_MANG="${MUSE_NGU_MANG:-120}"
 CHAT_GIAY="${MUSE_CHAT_GIAY:-180}"
 MOT_VONG="${MUSE_MOT_VONG:-0}"
+HAN_GIAY="${MUSE_HAN_GIAY:-11400}"   # han 1 luot Cline (190 phut); het han thi dung CA NHOM tien trinh, rc=124
+# Cach dung khi het han: scope systemd --user (cgroup: bat ca tien trinh con da setsid/tach nhom) neu dung duoc,
+# khong thi setsid + timeout -k (giet ca nhom tien trinh). MUSE_KHONG_SCOPE=1 ep dung cach thu hai (test).
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+CO_SCOPE=0
+[ "${MUSE_KHONG_SCOPE:-0}" != 1 ] && systemd-run --user --scope --quiet -- true >/dev/null 2>&1 && CO_SCOPE=1
 LENH='Lam viec duoc giao trong thu muc hien tai (doc de-bai.md) theo .clinerules. Xong: commit, git format-patch vao /srv/muse/outbox/<ma>/ va ghi XONG.txt; khong lam duoc thi ghi KHONG-XONG.txt neu ly do. Tra loi tieng Viet.'
 # Moi luong mot tai khoan Cline rieng: ~/.cline-m1, ~/.cline-m2 (dang nhap: cline auth --config DIR --data-dir DIR/data,
 # xong thi: touch DIR/.dang_nhap_ok). Chua co dau .dang_nhap_ok -> luong cho, khong nhan viec.
@@ -109,6 +115,12 @@ giu_khoa() {
   return 1
 }
 
+# Goi giao lai uu tien lan kia: chi khi de KHONG co dong "Không giao" (dong do la luat nguoi cham khac nguoi lam, giu
+# nguyen). Dong "Luồng" dau tien -> "M1|M2", them "Không giao: <luong nay>" ngay sau.
+doi_lan_kia() {
+  L="$LUONG" perl -i -pe 'if (!$xong && /^ *(\*\*)?lu.{1,3}ng(\*\*)? *:/i) { $_ = "Luồng: M1|M2\nKhông giao: $ENV{L}\n"; $xong = 1 }' "$1"
+}
+
 # CHAT-MODE: lan 1 -> giao lai <ma>-L2; lan 2 (ma da la -L2) hoac khong giao lai duoc -> KHONG-XONG nhan CHAT-MODE.
 xu_ly_chat_mode() {
   local ma=$1 ly_do=$2 ma2 tam
@@ -126,6 +138,7 @@ xu_ly_chat_mode() {
   rm -rf "$tam"
   if cp -rp "$INBOX/$ma" "$tam" 2>>"$LOG" \
      && MA="$ma" MA2="$ma2" perl -pi -e 's/(?<![A-Za-z0-9_-])\Q$ENV{MA}\E(?![A-Za-z0-9_-])/$ENV{MA2}/g' "$tam/de-bai.md" \
+     && { [ -n "$(dong "$tam/de-bai.md" 'kh.{1,3}ng +giao')" ] || doi_lan_kia "$tam/de-bai.md"; } \
      && printf '\n\n---\nGhi chu cua runner: goi nay duoc giao lai tu dong tu %s (luot truoc Cline tra loi kieu chat, khong chay lenh nao). Ma moi: %s. Ket qua ghi vao /srv/muse/outbox/%s/.\n' "$ma" "$ma2" "$ma2" >> "$tam/de-bai.md" \
      && { chmod -R g+rwX "$tam" 2>/dev/null; true; } \
      && mv -T "$tam" "$INBOX/$ma2" 2>>"$LOG"; then
@@ -138,6 +151,26 @@ xu_ly_chat_mode() {
   fi
 }
 
+# chay_han <ten> lenh...: chay voi han HAN_GIAY; ma ra nhu `timeout` (124 = het han). Du thoat binh thuong hay het han,
+# moi tien trinh con/chau con sot (vd .cline mo coi chay tiep 10 gio dem 26/10) deu bi dung truoc khi tra ve.
+chay_han() {
+  local ten=$1 t0 rc p; shift
+  t0=$(date +%s)
+  if [ "$CO_SCOPE" = 1 ]; then
+    systemd-run --user --scope --quiet --unit="$ten" -p RuntimeMaxSec="$HAN_GIAY" -p TimeoutStopSec=30 -- "$@"
+    rc=$?
+    systemctl --user stop "$ten.scope" >/dev/null 2>&1
+    systemctl --user reset-failed "$ten.scope" >/dev/null 2>&1   # unit het han nam lai "failed" -> lan sau trung ten
+    [ $(( $(date +%s) - t0 )) -ge "$HAN_GIAY" ] && rc=124
+  else
+    setsid timeout -k 30 "$HAN_GIAY" "$@" &   # nen trong script: khong phai truong nhom -> setsid khong fork, pid = PGID
+    p=$!
+    wait "$p"; rc=$?
+    kill -KILL -- -"$p" 2>/dev/null
+  fi
+  return "$rc"
+}
+
 lam_goi() {
   local ma=$1 truoc t0 t1 rc n h m cho nrc
   mkdir -p "$WS/$ma" "$OUTBOX/$ma"
@@ -147,7 +180,7 @@ lam_goi() {
   ghi "nhan $ma"
   truoc=$(stat -c %s "$WS/$ma/cline.log" 2>/dev/null || echo 0)
   t0=$(date +%s)
-  timeout 190m "$CLINE" --config "$CFG" --data-dir "$CFG/data" -y --auto-approve true -t 10800 --retries 5 -c "$WS/$ma" "$(echo "$LENH" | sed "s/<ma>/$ma/g")" < /dev/null >> "$WS/$ma/cline.log" 2>&1
+  chay_han "muse-$LUONG-$(echo "$ma" | tr -c 'A-Za-z0-9\n-' '_')-$$" "$CLINE" --config "$CFG" --data-dir "$CFG/data" -y --auto-approve true -t 10800 --retries 5 -c "$WS/$ma" "$(echo "$LENH" | sed "s/<ma>/$ma/g")" < /dev/null >> "$WS/$ma/cline.log" 2>&1
   rc=$?
   t1=$(date +%s)
   rm -f "$WS/$ma/.dang_chay"
@@ -168,6 +201,12 @@ lam_goi() {
     ghi "het han muc, ngu ${cho}s"
     sleep "$cho"
     rm -f "$OUTBOX/$ma/CHO-HAN-MUC.txt"
+    return
+  fi
+  # muse-gw (ban 27/10) dung task vi Muse nhieu luot lien khong goi function -> CHAT-MODE, khong ke thoi gian/so lenh.
+  if [ ! -e "$OUTBOX/$ma/XONG.txt" ] && [ ! -e "$OUTBOX/$ma/KHONG-XONG.txt" ] \
+     && tail -c +$((truoc+1)) "$WS/$ma/cline.log" | tail -c 20000 | grep -q "liền không gọi function"; then
+    xu_ly_chat_mode "$ma" "muse-gw dung task: Muse nhieu luot lien khong goi function (rc=$rc, sau $((t1-t0))s)"
     return
   fi
   # CHAT-MODE: thoat nhanh, Muse khong ghi gi, va luot nay khong co lenh run_commands nao.

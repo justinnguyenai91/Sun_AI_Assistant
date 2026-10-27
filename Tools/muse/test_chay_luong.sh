@@ -42,6 +42,18 @@ case "$kieu" in
     echo "   ⎿ total 8"
     echo "XONG" > "$MUSE_OUTBOX/$ma/XONG.txt"
     ;;
+  treo)   # Cline treo, sinh tien trinh chau (nhu .cline mo coi dem 26/10): het han phai dung CA NHOM
+    sh -c "sleep $FAKE_CHAU & wait"
+    ;;
+  treo_tach)   # chau tu tach phien (setsid) — chi cgroup (scope systemd) bat duoc
+    setsid sleep "$FAKE_CHAU" &
+    sleep 600
+    ;;
+  gw_dung)   # muse-gw ban 27/10 dung task vi Muse khong goi function nhieu luot (chay lau, co lenh)
+    echo "${E}[36m[run_commands]${E}[0m ls"
+    echo "Error: Muse trả lời 3 lượt liền không gọi function nào (từ chối...) — muse-gw dừng task này để không lặp vô hạn"
+    exit 1
+    ;;
   lenh_khong_xong)   # bai thuong ket thuc nhanh ma khong ghi XONG: KHONG duoc coi la chat-mode
     echo "${E}[36m[read_files]${E}[0m de-bai.md"
     echo "${E}[36m[run_commands]${E}[0m git status"
@@ -77,6 +89,7 @@ chay() { # $1 luong; them bien qua env
   env HOME="$T/home" PATH="$T/bin:$PATH" MUSE_CLINE=cline MUSE_INBOX="$T/inbox" MUSE_OUTBOX="$T/outbox" \
       MUSE_WS="$T/ws" MUSE_LOGCHUNG="$T/logc" MUSE_NGU=0 MUSE_NGU_GIUA=0 MUSE_NGU_MANG=0 MUSE_MOT_VONG=1 \
       FAKE_NHAT="$T/nhat" FAKE_KB="$T/kb" FAKE_LENH="$T/lenh" MUSE_OUTBOX="$T/outbox" \
+      FAKE_CHAU="${FAKE_CHAU:-1}" ${HAN:+MUSE_HAN_GIAY=$HAN} ${KHONG_SCOPE:+MUSE_KHONG_SCOPE=$KHONG_SCOPE} \
       ${CHAT_GIAY:+MUSE_CHAT_GIAY=$CHAT_GIAY} timeout "${TO:-120}" bash "$RUNNER" "$1" >/dev/null 2>&1
 }
 log_dong() { grep -c -- "$2" "$T/ws/$1/chay_luong.log" 2>/dev/null; }
@@ -86,7 +99,7 @@ nhat() { awk '{print $2}' "$T/nhat" | paste -sd' '; }
 # ===== (a) chat-mode -> giao lai 1 lan -> lan 2 van chat -> KHONG-XONG CHAT-MODE =====
 ca_a() {
   moi; goi MUSE-K M1 1 chat
-  chay M1
+  chay M1; chay M2   # L2 uu tien lan kia (de khong co "Không giao")
   [ "$(nhat)" = "MUSE-K MUSE-K-L2" ] || { echo "  nhat: $(nhat)"; return 1; }
   [ -f "$T/outbox/MUSE-K/DA-CHUYEN.txt" ] && grep -q '^CHAT-MODE lan 1' "$T/outbox/MUSE-K/DA-CHUYEN.txt" || { echo "  thieu DA-CHUYEN"; return 1; }
   [ ! -e "$T/outbox/MUSE-K/KHONG-XONG.txt" ] || { echo "  bai goc bi ghi KHONG-XONG"; return 1; }
@@ -103,7 +116,7 @@ ca_a() {
 # (a2) giao lai thanh cong o lan 2 -> XONG o L2, khong co KHONG-XONG
 ca_a2() {
   moi; goi MUSE-K M1 1 chat; echo thuong > "$T/kb/MUSE-K-L2"
-  chay M1
+  chay M1; chay M2
   [ -f "$T/outbox/MUSE-K-L2/XONG.txt" ] && [ ! -e "$T/outbox/MUSE-K-L2/KHONG-XONG.txt" ] && [ -f "$T/outbox/MUSE-K/DA-CHUYEN.txt" ]
 }
 # ===== (b) bai binh thuong khong bi giao lai =====
@@ -223,6 +236,44 @@ ca_vong2() {
   [ "$rc" -eq 0 ] && [ "$(nhat)" = "MUSE-W" ] || { echo "  M1 rc=$rc nhat=$(nhat)"; return 1; }
 }
 
+# ===== (i) het han: dung CA NHOM tien trinh, 0 tien trinh sot, rc=124, KHONG-XONG =====
+ca_han() { # $1 = "" (scope systemd neu co) | 1 (ep setsid); $2 kieu Cline gia (treo)
+  local chau=$((90000 + RANDOM))
+  moi; goi MUSE-H M1 1 "${2:-treo}"
+  FAKE_CHAU=$chau HAN=3 KHONG_SCOPE=$1 CHAT_GIAY=0 chay M1
+  sleep 1
+  ! pgrep -u "$(id -u)" -f "^sleep $chau\$" >/dev/null || { echo "  con tien trinh sot: $(pgrep -u "$(id -u)" -af "^sleep $chau\$")"; pkill -u "$(id -u)" -f "^sleep $chau\$"; return 1; }
+  [ "$(log_dong M1 'xong MUSE-H rc=124')" = 1 ] || { echo "  log: $(grep 'xong MUSE-H' "$T/ws/M1/chay_luong.log")"; return 1; }
+  grep -q '^Cline ket thuc (rc=124)' "$T/outbox/MUSE-H/KHONG-XONG.txt" || return 1
+  # unit scope khong nam lai (failed) -> luot sau cung goi khong trung ten unit
+  ! systemctl --user list-units --type=scope --all --no-pager --plain 2>/dev/null | grep -q "muse-M1-MUSE-H-"
+}
+ca_han_scope() { ca_han ""; }
+ca_han_setsid() { ca_han 1; }
+ca_han_tach() { ca_han "" treo_tach; }
+# ===== (j) muse-gw dung task (khong goi function) -> CHAT-MODE, giao lai L2 uu tien lan kia =====
+ca_gw() {
+  moi; goi MUSE-G M1 1 gw_dung
+  CHAT_GIAY=0 chay M1
+  [ "$(nhat)" = "MUSE-G" ] || { echo "  nhat: $(nhat) (L2 khong duoc ve lai M1)"; return 1; }
+  grep -q '^CHAT-MODE lan 1: muse-gw' "$T/outbox/MUSE-G/DA-CHUYEN.txt" || { echo "  thieu DA-CHUYEN"; return 1; }
+  [ "$(grep -cE '^Luồng: M1\|M2$' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ] && grep -q '^Không giao: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 chua doi lan"; return 1; }
+  chay M2
+  [ "$(nhat)" = "MUSE-G MUSE-G-L2" ] || { echo "  M2 khong nhan L2: $(nhat)"; return 1; }
+}
+# (j2) de da co "Không giao" (luat nguoi cham khac nguoi lam) -> L2 giu nguyen Luồng/Không giao
+ca_gw2() {
+  moi; goi MUSE-G M1 1 gw_dung M2
+  CHAT_GIAY=0 chay M1
+  grep -q '^Luồng: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" && grep -q '^Không giao: M2$' "$T/inbox/MUSE-G-L2/de-bai.md" \
+    && [ "$(grep -c '^Không giao' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ]
+}
+
+kiem "(i) het han (scope systemd): 0 tien trinh sot, rc=124" ca_han_scope
+kiem "(i2) het han (setsid): 0 tien trinh sot, rc=124" ca_han_setsid
+kiem "(i3) het han, chau tu setsid (scope systemd): 0 sot" ca_han_tach
+kiem "(j) muse-gw dung task -> CHAT-MODE, L2 sang lan kia" ca_gw
+kiem "(j2) L2 giu Không giao san co" ca_gw2
 kiem "(a) chat-mode -> giao lai L2 -> lan 2 KHONG-XONG CHAT-MODE" ca_a
 kiem "(a2) chat-mode -> L2 lam duoc -> XONG" ca_a2
 kiem "(b) bai co run_commands ket thuc nhanh khong bi giao lai; bai XONG khong bi giao lai" ca_b
@@ -252,6 +303,9 @@ if [ "${1:-}" = "--dot-bien" ]; then
   dot_bien "loi khoa coi nhu luong khac giu" 's/\[ -d "\$k" \] || return 2/[ -d "$k" ] || return 1/' ca_quyen
   dot_bien "bo kiem outbox ghi duoc" '/\[ -w "\$OUTBOX\/\$1" \] || return 2/d' ca_quyen
   dot_bien "bo kiem khoa theo vong o nhan_duoc" '/\[ -d "\$OUTBOX\/\$ma\/\.nhan-v\$v" \]/d' ca_khoa_khac
+  dot_bien "khong dung scope systemd" 's/^CO_SCOPE=0$/CO_SCOPE=0; MUSE_KHONG_SCOPE=1/' ca_han_tach
+  dot_bien "bo nhan dien muse-gw dung task" 's/liền không gọi function/XYZ_KHONG_CO/' ca_gw
+  dot_bien "L2 khong doi lan" 's/|| doi_lan_kia /|| true /' ca_gw
   dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
 fi
 echo "TONG: dat $dat, sai $sai"
