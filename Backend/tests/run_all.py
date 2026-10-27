@@ -1510,6 +1510,10 @@ UNIT = [
     # BAI 59 chap nhan dau-cuoi ko/vi (285 ca, ratchet Hangul, NEN-TEN = BIET_TRUOC khong tinh SAI). Khong Groq/MES/DB.
     ("BÀI 59 chấp nhận đầu-cuối: câu ko = câu vi cùng nghĩa, ratchet không thêm Hangul ngoài nguồn chung",
      ["tests/test_bai59_chap_nhan.py"], ""),
+    # MUSE P1-B110-V2 (tro tu Han): chap nhan 964 ca x 2 che do, bo them, test nguoi cham. test_rv_b110.py KHONG dang ky: con 3 ca do (loi1 x2, loi4 x1) la GIA DINH de cho phep.
+    ("MUSE B110-V2 chấp nhận: 964 ca x 2 chế độ, bản sao lách sai 0", ["tests/test_b110_chap_nhan.py"], ""),
+    ("MUSE B110-V2 thêm: 22 ca", ["tests/test_b110_them.py"], ""),
+    ("MUSE B110-V2 người chấm chéo (R-B110v2): 8 ca", ["tests/test_rv_B110v2.py"], ""),
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
      ["tests/test_bai54_v7_luat_tester.py"], "nang"),
