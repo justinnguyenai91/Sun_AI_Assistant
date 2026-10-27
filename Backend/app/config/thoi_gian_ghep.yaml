@@ -5,13 +5,18 @@
 # Khong dat cung trong code: thoi_gian_ghep.py chi doc file nay. Gio mac dinh khi khong co lich
 # MES cung lay tu day (gio_mac_dinh), khong phai so cung trong code moi.
 # Regex viet trong nhay don '...' de dau \ giu nguyen. Nhom ten 'gio' (neu co) la gio cu the
-# dang '8h', '8h30', '08:00', '8am'/'8pm' (en), '10시' (ko); code chuan hoa thanh HH:MM.
+# dang '8h', '8h30', '08:00', '8am'/'8pm'; code chuan hoa thanh HH:MM.
 #
 # Thu tu mau: moc cuoi gio cu the truoc, moc dau gio cu the sau, roi moi neo dau_ca toi gio,
 # cuoi cung la dang rut gon 'sang gio'. Thu tu khong anh huong ket qua (cac mau loai tru nhau
 # bang moc cuoi), nhung giu vay de doc de.
 
 gio_mac_dinh: "06:00"
+
+# Hau to gio: dang gio, khong phai ngon ngu cau; ap cho moi ngon ngu.
+hau_to_gio:
+  am: ['am']
+  pm: ['pm']
 
 # Bo nhan cau bang cum tu (mau/ngay_hom_qua ben duoi) la DU PHONG khi LLM loi (luat 2 KE-HOACH-VIEC):
 # mac dinh TAT. Tat -> parse() khong duoc goi o time_expressions.find/hieu_thoi_gian va dem_serial_service.chay.

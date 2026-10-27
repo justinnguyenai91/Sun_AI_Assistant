@@ -62,5 +62,18 @@ check('en since this morning', f is not None and f['neo_dau'] == 'dau_ca' and f[
 f = tg.parse('TMS \uc624\ub298 \uc544\uce68\ubd80\ud130 \uc9c0\uae4c\uc9c0 \uc0dd\uc0c1\ub7c9', today=HOM)
 check('ko achimbuteo', f is not None and f['neo_dau'] == 'dau_ca', f)
 
+# 11. am/pm tieng Anh qua hau_to_gio trong yaml (khong re nhanh ngon ngu): giu dung gio.
+f = tg.parse('Dem serial from this morning to 10am', today=HOM)
+check('en to 10am', f is not None and f['moc_cuoi'] == '10:00', f)
+f = tg.parse('Dem serial from this morning to 10pm', today=HOM)
+check('en to 10pm', f is not None and f['moc_cuoi'] == '22:00', f)
+f = tg.parse('Dem serial from 8 AM to now', today=HOM)
+check('en from 8 AM to now', f is not None and f['neo_dau'] == '08:00' and f['moc_cuoi'] == 'bay_gio', f)
+f = tg.parse('Dem serial from 12 AM to now', today=HOM)
+check('en from 12 AM to now', f is not None and f['neo_dau'] == '00:00', f)
+# 12. Vi du gio tieng Han (truoc o docstring) nay dat o test: gio cu the tieng Han van ra HH:MM.
+f = tg.parse('TMS \uc624\ub298 \uc544\uce68\ubd80\ud130 10\uc2dc\uae4c\uc9c0', today=HOM)
+check('ko den 10 gio', f is not None and f['neo_dau'] == 'dau_ca' and f['moc_cuoi'] == '10:00', f)
+
 print('DAT' if not LOI else 'HONG - %d loi' % len(LOI))
 sys.exit(1 if LOI else 0)

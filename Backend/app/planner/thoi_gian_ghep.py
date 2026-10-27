@@ -41,8 +41,13 @@ def _load() -> Dict[str, Any]:
     if _CACHE["stamp"] == stamp and _CACHE["doc"] is not None:
         return _CACHE["doc"]
     doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+    hau: Dict[str, Any] = {}
+    for _kind, _mac in (("am", ["am"]), ("pm", ["pm"])):
+        _vals = [str(v).strip().lower() for v in ((doc.get("hau_to_gio") or {}).get(_kind) or []) if str(v).strip()]
+        hau[_kind] = _vals or _mac
     out: Dict[str, Any] = {"gio_mac_dinh": str(doc.get("gio_mac_dinh") or ""),
                             "bo_nhan_cau_yaml": doc.get("bo_nhan_cau_yaml") is True,
+                            "hau_to_gio": hau,
                             "ngay_hom_qua": [], "mau": []}
     for lang in _LANGS:
         for p in ((doc.get("ngay_hom_qua") or {}).get(lang) or []):
@@ -76,15 +81,15 @@ def gio_mac_dinh() -> str:
     """Gio mac dinh khi khong co lich MES — lay tu yaml, khong cung trong code."""
     return str(_load().get("gio_mac_dinh") or "")
 
-def _gio_tu_chuoi(s: str, lang: str) -> Optional[str]:
-    """'8h', '8h30', '08:00', '8am', '10시 30분' -> 'HH:MM'; sai gio -> None."""
+def _gio_tu_chuoi(s: str) -> Optional[str]:
+    """'8h', '8h30', '08:00', '8am' -> 'HH:MM'; sai gio -> None."""
     t = str(s or "").strip().lower()
     ap = None
-    if lang == "en":
-        if t.endswith("pm"):
-            ap, t = "pm", t[:-2].strip()
-        elif t.endswith("am"):
-            ap, t = "am", t[:-2].strip()
+    hau = _load().get("hau_to_gio") or {"am": ["am"], "pm": ["pm"]}
+    for _suf, _kind in sorted(((str(v).strip().lower(), k) for k, vs in hau.items() for v in vs if str(v).strip()), key=lambda x: -len(x[0])):
+        if t.endswith(_suf):
+            ap, t = _kind, t[:-len(_suf)].strip()
+            break
     nums = re.findall(r"\d+", t)
     if not nums:
         return None
@@ -116,7 +121,7 @@ def parse(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
             gio_dau = gio_cuoi = None
             gd = m.groupdict()
             if gd.get("gio"):
-                gio = _gio_tu_chuoi(gd["gio"], lang)
+                gio = _gio_tu_chuoi(gd["gio"])
                 if gio is None:
                     continue
                 if mau["moc_cuoi"] == "gio":
