@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(
 
 from app.planner import thoi_gian_ghep as tg  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
+tg.bat = lambda: True  # 3.1a: bo nhan cau YAML mac dinh TAT; bo nay thu chinh bo nhan cau nen bat bang monkeypatch
 
 HOM = date(2026, 10, 21)
 HQ = date(2026, 10, 20)
