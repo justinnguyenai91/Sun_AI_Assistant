@@ -228,7 +228,19 @@ lam_goi() {
 declare -A BO_QUA=() DA_BAO=()
 DA_GHI_BT=""; LAN_CB_BT=0
 ghi "bat dau luong $LUONG, tai khoan $CFG"
+# Tu nap lai: bash doc tiep ban script luc khoi dong, thay file khong co tac dung. Dau moi vong (lan dang ranh:
+# lam_goi chay tron trong vong truoc) so dau file (inode:mtime:size) voi luc khoi dong; khac -> exec ban moi.
+# Ban moi loi cu phap -> giu ban cu, ghi log mot lan moi dau file.
+TU_THAN=$(readlink -f "$0"); DAU_THAN=$(stat -c '%i:%Y:%s' "$TU_THAN" 2>/dev/null); DA_BAO_NAP=""
 while true; do
+  dau=$(stat -c '%i:%Y:%s' "$TU_THAN" 2>/dev/null)
+  if [ -n "$dau" ] && [ -n "$DAU_THAN" ] && [ "$dau" != "$DAU_THAN" ]; then
+    if bash -n "$TU_THAN" 2>/dev/null; then
+      ghi "nap lai ban runner moi ($DAU_THAN -> $dau)"; exec bash "$TU_THAN" "$LUONG"
+    elif [ "$DA_BAO_NAP" != "$dau" ]; then
+      ghi "ban runner moi loi cu phap — giu ban dang chay"; DA_BAO_NAP=$dau
+    fi
+  fi
   if [ ! -e "$CFG/.dang_nhap_ok" ]; then
     ghi "chua dang nhap $CFG — cho"; [ "$MOT_VONG" = 1 ] && exit 0; sleep "$NGU"; continue
   fi

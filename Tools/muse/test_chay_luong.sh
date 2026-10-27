@@ -36,6 +36,16 @@ case "$kieu" in
     echo "Minh khong co cac cong cu cua extension Cline (read_files, run_commands, editor) trong phien nay."
     echo "${E}[36m[submit_and_exit]${E}[0m {\"summary\":\"Khong hoan thanh\"}"
     ;;
+  thay_runner)   # trong luc goi dang chay, file runner bi thay bang ban moi (mv: inode moi)
+    mv "$FAKE_THAY_SRC" "$FAKE_THAY_DST"
+    echo "${E}[36m[run_commands]${E}[0m ls -la"
+    echo "XONG" > "$MUSE_OUTBOX/$ma/XONG.txt"
+    ;;
+  thay_hong)   # ban moi loi cu phap
+    mv "$FAKE_THAY_SRC" "$FAKE_THAY_DST"
+    echo "${E}[36m[run_commands]${E}[0m ls -la"
+    echo "XONG" > "$MUSE_OUTBOX/$ma/XONG.txt"
+    ;;
   thuong)
     sleep "${FAKE_NGU:-0}"
     echo "${E}[36m[run_commands]${E}[0m ls -la"
@@ -313,6 +323,37 @@ kiem "(n3b) khong co -> nhan goi nhu cu" ca_n3b
 kiem "(n3c) co cu hon nguong -> CANH BAO qua 2 gio" ca_n3c
 kiem "(n3d) co moi -> khong canh bao" ca_n3d
 
+# ===== (nl) runner tu nap lai khi file bi thay, chi luc ranh; goi dang chay giu nguyen XONG/rc =====
+ca_nl() { # $1 kieu goi dau (thay_runner | thay_hong)
+  moi; local goc=$RUNNER R="$T/r/chay_luong.sh"
+  mkdir -p "$T/r"; cp "$RUNNER" "$R"
+  if [ "$1" = thay_runner ]; then
+    sed 's/^ghi "bat dau luong \$LUONG, tai khoan \$CFG"$/&; ghi "BAN_MOI"/' "$R" > "$T/r/moi.sh"
+  else
+    { cat "$R"; echo 'if then fi ((('; } > "$T/r/moi.sh"
+  fi
+  goi MUSE-NA M1 1 "$1"; goi MUSE-NB M1 2 thuong
+  RUNNER=$R FAKE_THAY_SRC="$T/r/moi.sh" FAKE_THAY_DST="$R" chay M1
+  RUNNER=$goc
+  local ok=1
+  [ "$(nhat)" = "MUSE-NA MUSE-NB" ] || { echo "  nhat: $(nhat)"; ok=0; }
+  [ -f "$T/outbox/MUSE-NA/XONG.txt" ] && [ -f "$T/outbox/MUSE-NB/XONG.txt" ] || { echo "  thieu XONG"; ok=0; }
+  [ "$(log_dong M1 'xong MUSE-NA rc=0')" = 1 ] || { echo "  thieu dong xong NA rc=0"; ok=0; }
+  if [ "$1" = thay_runner ]; then
+    [ "$(log_dong M1 'nap lai ban runner moi')" = 1 ] && [ "$(log_dong M1 'BAN_MOI')" = 1 ] || { echo "  khong nap lai"; ok=0; }
+    # nap lai SAU khi NA xong, TRUOC khi nhan NB
+    [ "$(grep -n -e 'xong MUSE-NA' -e 'nap lai' -e 'nhan MUSE-NB' "$T/ws/M1/chay_luong.log" | cut -d' ' -f3- | sed 's/ .*//' | paste -sd' ')" = "xong nap nhan" ] \
+      || { echo "  thu tu sai"; ok=0; }
+  else
+    [ "$(log_dong M1 'loi cu phap')" = 1 ] && [ "$(log_dong M1 'nap lai')" = 0 ] || { echo "  ban hong van nap"; ok=0; }
+  fi
+  [ "$ok" = 1 ]
+}
+ca_nl_moi() { ca_nl thay_runner; }
+ca_nl_hong() { ca_nl thay_hong; }
+kiem "(nl1) file runner bi thay -> nap lai luc ranh, goi dang chay giu XONG/rc, goi sau chay ban moi" ca_nl_moi
+kiem "(nl2) ban moi loi cu phap -> giu ban cu, log 1 lan, van chay tiep" ca_nl_hong
+
 dot_bien() { # $1 ten, $2 bieu thuc sed, $3 ca phai DO
   local M="$T/dotbien.sh" goc=$RUNNER
   sed "$2" "$RUNNER" > "$M"
@@ -334,6 +375,8 @@ if [ "${1:-}" = "--dot-bien" ]; then
   dot_bien "L2 khong doi lan" 's/|| doi_lan_kia /|| true /' ca_gw
   dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
   dot_bien "bo khoi kiem co bao tri" 's/if \[ -e "\$CO_BAO_TRI" \]; then/if false; then/' ca_n3a
+  dot_bien "khong tu nap lai" 's/; exec bash "\$TU_THAN" "\$LUONG"$/; :/' ca_nl_moi
+  dot_bien "nap ca ban loi cu phap" 's/if bash -n "\$TU_THAN" 2>\/dev\/null; then/if true; then/' ca_nl_hong
 fi
 echo "TONG: dat $dat, sai $sai"
 [ "$sai" -eq 0 ]
