@@ -1,0 +1,473 @@
+# Bo cau chap nhan 3.2 (kieu thoi gian) - viet TRUOC ma (ATDD), Muse khong duoc sua.
+# 120 cau: vi 50 / en 35 / ko 35; moi kieu >= 10 cau (khong_co + khong_ro tinh la mot kieu "khong").
+#
+# Moi muc:
+#   cau        - cau nguoi dung
+#   ngon_ngu   - vi | en | ko
+#   kieu       - kieu CHINH cua khung (khong_co / khong_ro gom vao kieu "khong")
+#   thoi_gian  - khung LLM phai tra (§2 thiet ke): nguyen_van va moi *_nguyen_van la chuoi con cua cau;
+#                moi chu so chi nam trong chuoi *_nguyen_van, khong co from/to.
+#   ket_qua    - ket qua doi_moc ky vong voi boi_canh mac dinh: hom_nay=2026-10-21 (thu Tu), bay_gio=10:30,
+#                loai_so=san_xuat, khong co lich ca (dau_ca -> 06:00 mac dinh B99).
+#                from/to la ngay ISO (gom ca hai dau); gio_tu/gio_den "HH:MM" chi ghi khi kiem;
+#                khong_gio_tu: true = phai KHONG co gio_tu (truc ngay lich, kho / mua hang).
+#   hoi_lai    - thay cho ket_qua: doi_moc phai tra HoiLai. Gia tri khung_dao / chua_vao_ca = ly_do bat buoc;
+#                true = chi can la HoiLai.
+#   boi_canh   - ghi de: hom_nay, bay_gio, loai_so (san_xuat | kho | mua_hang | ke_hoach), lich (LICH_8H).
+#                LICH_8H = lich ca B99: ca 1 08:00-17:00, ca 2 20:00-05:00 (qua nua dem), moi ngay 19-22/10/2026.
+#   bien       - nhan ca bien (qua_nua_dem | chua_vao_ca | dao_khung | nam_12_1 | khac)
+#   cho        - CHO-Q1 | CHO-Q2 (cho chu SP; xem cuoi thiet ke)
+
+# ============================================================ ky_lich (17: vi 7 / en 5 / ko 5)
+- {cau: "Sản lượng hôm nay là bao nhiêu", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "hôm nay", don_vi: ngay, vi_tri: nay},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00"}}
+- {cau: "lỗi tuần trước thế nào", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc},
+   ket_qua: {from: "2026-10-12", to: "2026-10-18"}}
+- {cau: "oee thang nay the nao", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "thang nay", don_vi: thang, vi_tri: nay},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "mua hàng tháng trước có bao nhiêu", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "tháng trước", don_vi: thang, vi_tri: truoc},
+   boi_canh: {hom_nay: "2027-01-10", loai_so: mua_hang}, bien: nam_12_1,
+   ket_qua: {from: "2026-12-01", to: "2026-12-31", khong_gio_tu: true}}
+- {cau: "nhập kho quý trước bao nhiêu", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "quý trước", don_vi: quy, vi_tri: truoc},
+   boi_canh: {loai_so: kho},
+   ket_qua: {from: "2026-07-01", to: "2026-09-30", khong_gio_tu: true}}
+- {cau: "san luong hom kia", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "hom kia", don_vi: ngay, vi_tri: truoc_nua},
+   ket_qua: {from: "2026-10-19", to: "2026-10-19", gio_tu: "06:00"}}
+- {cau: "kế hoạch sản xuất tháng này", ngon_ngu: vi, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "tháng này", don_vi: thang, vi_tri: nay},
+   boi_canh: {loai_so: ke_hoach},
+   ket_qua: {from: "2026-10-01", to: "2026-10-31"}}
+- {cau: "Output last month", ngon_ngu: en, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "last month", don_vi: thang, vi_tri: truoc},
+   ket_qua: {from: "2026-09-01", to: "2026-09-30"}}
+- {cau: "defects this week", ngon_ngu: en, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "this week", don_vi: tuan, vi_tri: nay},
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
+- {cau: "production yesterday", ngon_ngu: en, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "yesterday", don_vi: ngay, vi_tri: truoc},
+   ket_qua: {from: "2026-10-20", to: "2026-10-20", gio_tu: "06:00"}}
+- {cau: "output the month before last", ngon_ngu: en, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "the month before last", don_vi: thang, vi_tri: truoc_nua},
+   ket_qua: {from: "2026-08-01", to: "2026-08-31"}}
+- {cau: "production last quarter", ngon_ngu: en, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "last quarter", don_vi: quy, vi_tri: truoc},
+   boi_canh: {hom_nay: "2027-01-10"}, bien: nam_12_1,
+   ket_qua: {from: "2026-10-01", to: "2026-12-31"}}
+- {cau: "지난주 생산량", ngon_ngu: ko, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "지난주", don_vi: tuan, vi_tri: truoc},
+   ket_qua: {from: "2026-10-12", to: "2026-10-18"}}
+- {cau: "이번 달 불량", ngon_ngu: ko, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "이번 달", don_vi: thang, vi_tri: nay},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "어제 생산량", ngon_ngu: ko, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "어제", don_vi: ngay, vi_tri: truoc},
+   ket_qua: {from: "2026-10-20", to: "2026-10-20", gio_tu: "06:00"}}
+- {cau: "작년 생산량", ngon_ngu: ko, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "작년", don_vi: nam, vi_tri: truoc},
+   ket_qua: {from: "2025-01-01", to: "2025-12-31"}}
+- {cau: "지난달 입고", ngon_ngu: ko, kieu: ky_lich,
+   thoi_gian: {kieu: ky_lich, nguyen_van: "지난달", don_vi: thang, vi_tri: truoc},
+   boi_canh: {loai_so: kho},
+   ket_qua: {from: "2026-09-01", to: "2026-09-30", khong_gio_tu: true}}
+
+# ============================================================ ngay_ten (14: vi 6 / en 4 / ko 4)
+- {cau: "sản lượng ngày 21/10", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "ngày 21/10", ngay_nguyen_van: "21/10"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21"}}
+- {cau: "lỗi ngày 5/10", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "ngày 5/10", ngay_nguyen_van: "5/10"},
+   ket_qua: {from: "2026-10-05", to: "2026-10-05"}}
+- {cau: "san luong ngay 22/10", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "ngay 22/10", ngay_nguyen_van: "22/10"},
+   cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2025-10-22", to: "2025-10-22"}}
+- {cau: "sản lượng tháng 9 năm 2025", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "tháng 9 năm 2025", thang_nguyen_van: "tháng 9", nam_nguyen_van: "năm 2025"},
+   ket_qua: {from: "2025-09-01", to: "2025-09-30"}}
+- {cau: "sản lượng tháng 9", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "tháng 9", thang_nguyen_van: "tháng 9"},
+   cho: CHO-Q1,
+   ket_qua: {from: "2026-09-01", to: "2026-09-30"}}
+- {cau: "doanh số ngày 21/12", ngon_ngu: vi, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "ngày 21/12", ngay_nguyen_van: "21/12"},
+   boi_canh: {hom_nay: "2027-01-10"}, cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2026-12-21", to: "2026-12-21"}}
+- {cau: "output on Oct 5", ngon_ngu: en, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "Oct 5", ngay_nguyen_van: "Oct 5", thang_nguyen_van: "Oct"},
+   ket_qua: {from: "2026-10-05", to: "2026-10-05"}}
+- {cau: "production in September 2025", ngon_ngu: en, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "September 2025", thang_nguyen_van: "September", nam_nguyen_van: "2025"},
+   ket_qua: {from: "2025-09-01", to: "2025-09-30"}}
+- {cau: "defects on 21 October", ngon_ngu: en, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "21 October", ngay_nguyen_van: "21 October", thang_nguyen_van: "October"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21"}}
+- {cau: "scrap in November", ngon_ngu: en, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "November", thang_nguyen_van: "November"},
+   cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2025-11-01", to: "2025-11-30"}}
+- {cau: "10월 21일 생산량", ngon_ngu: ko, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "10월 21일", thang_nguyen_van: "10월", ngay_nguyen_van: "21일"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21"}}
+- {cau: "9월 생산량", ngon_ngu: ko, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"},
+   cho: CHO-Q1,
+   ket_qua: {from: "2026-09-01", to: "2026-09-30"}}
+- {cau: "2025년 9월 불량", ngon_ngu: ko, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "2025년 9월", nam_nguyen_van: "2025년", thang_nguyen_van: "9월"},
+   ket_qua: {from: "2025-09-01", to: "2025-09-30"}}
+- {cau: "12월 20일 생산량", ngon_ngu: ko, kieu: ngay_ten,
+   thoi_gian: {kieu: ngay_ten, nguyen_van: "12월 20일", thang_nguyen_van: "12월", ngay_nguyen_van: "20일"},
+   cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2025-12-20", to: "2025-12-20"}}
+
+# ============================================================ trong_ngay (22: vi 10 / en 6 / ko 6)
+- {cau: "sản lượng sáng giờ", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "sáng giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "sản lượng sáng sớm tới giờ", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "sáng sớm tới giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "Từ 6h sáng tới giờ sản lượng là bao nhiêu", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "Từ 6h sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "6h", ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "sản lượng từ đầu ca tới giờ", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "từ đầu ca tới giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   boi_canh: {lich: LICH_8H},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+- {cau: "san luong sang nay", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "sang nay", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   cho: CHO-Q2,
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "sản lượng từ 8h đến 10h hôm qua", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "từ 8h đến 10h hôm qua", ngay: {vi_tri: truoc},
+               bat_dau: gio, gio_bat_dau_nguyen_van: "8h", ket_thuc: gio, gio_ket_thuc_nguyen_van: "10h"},
+   ket_qua: {from: "2026-10-20", to: "2026-10-20", gio_tu: "08:00", gio_den: "10:00"}}
+- {cau: "sản lượng hôm nay từ 14h đến 16h", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "hôm nay từ 14h đến 16h", ngay: {vi_tri: nay},
+               bat_dau: gio, gio_bat_dau_nguyen_van: "14h", ket_thuc: gio, gio_ket_thuc_nguyen_van: "16h"},
+   bien: chua_vao_ca, hoi_lai: true}
+- {cau: "sản lượng từ 10h đến 8h hôm nay", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "từ 10h đến 8h hôm nay", ngay: {vi_tri: nay},
+               bat_dau: gio, gio_bat_dau_nguyen_van: "10h", ket_thuc: gio, gio_ket_thuc_nguyen_van: "8h"},
+   bien: dao_khung, hoi_lai: khung_dao}
+- {cau: "sản lượng sáng nay", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "sáng nay", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   boi_canh: {bay_gio: "03:00"}, cho: CHO-Q2, bien: qua_nua_dem,
+   hoi_lai: chua_vao_ca}
+- {cau: "sản lượng từ 22h tới 2h hôm qua", ngon_ngu: vi, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "từ 22h tới 2h hôm qua", ngay: {vi_tri: truoc},
+               bat_dau: gio, gio_bat_dau_nguyen_van: "22h", ket_thuc: gio, gio_ket_thuc_nguyen_van: "2h"},
+   bien: qua_nua_dem, hoi_lai: true}
+- {cau: "output since morning", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "since morning", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "how many serials so far this morning", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "so far this morning", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   cho: CHO-Q2,
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "production since 8am", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "since 8am", ngay: {vi_tri: nay}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "8am", ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+- {cau: "output from 8am to 10am yesterday", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "from 8am to 10am yesterday", ngay: {vi_tri: truoc},
+               bat_dau: gio, gio_bat_dau_nguyen_van: "8am", ket_thuc: gio, gio_ket_thuc_nguyen_van: "10am"},
+   ket_qua: {from: "2026-10-20", to: "2026-10-20", gio_tu: "08:00", gio_den: "10:00"}}
+- {cau: "output since the start of the shift", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "since the start of the shift", ngay: {vi_tri: nay},
+               bat_dau: dau_ca, ket_thuc: bay_gio},
+   boi_canh: {lich: LICH_8H},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+- {cau: "output since 8pm", ngon_ngu: en, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "since 8pm", ngay: {vi_tri: nay}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "8pm", ket_thuc: bay_gio},
+   bien: chua_vao_ca, hoi_lai: true}
+- {cau: "오늘 오전부터 지금까지 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "오늘 오전부터 지금까지", ngay: {vi_tri: nay},
+               bat_dau: dau_ca, ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "오늘 6시부터 지금까지 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "오늘 6시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "6시", ket_thuc: bay_gio},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "어제 8시부터 10시까지 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "어제 8시부터 10시까지", ngay: {vi_tri: truoc}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "8시", ket_thuc: gio, gio_ket_thuc_nguyen_van: "10시"},
+   ket_qua: {from: "2026-10-20", to: "2026-10-20", gio_tu: "08:00", gio_den: "10:00"}}
+- {cau: "오늘 오전 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "오늘 오전", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio},
+   cho: CHO-Q2,
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:00", gio_den: "10:30"}}
+- {cau: "어제 22시부터 2시까지 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "어제 22시부터 2시까지", ngay: {vi_tri: truoc}, bat_dau: gio,
+               gio_bat_dau_nguyen_van: "22시", ket_thuc: gio, gio_ket_thuc_nguyen_van: "2시"},
+   bien: qua_nua_dem, hoi_lai: true}
+- {cau: "오늘 새벽부터 지금까지 생산량", ngon_ngu: ko, kieu: trong_ngay,
+   thoi_gian: {kieu: trong_ngay, nguyen_van: "오늘 새벽부터 지금까지", ngay: {vi_tri: nay},
+               bat_dau: dau_ca, ket_thuc: bay_gio},
+   boi_canh: {bay_gio: "03:00"}, bien: qua_nua_dem,
+   hoi_lai: chua_vao_ca}
+
+# ============================================================ ca (12: vi 6 / en 3 / ko 3)
+# Chua co lich ca (cho 4.3) thi HOI LAI, khong doan gio ca. Co lich (boi_canh.lich) thi khung theo lich.
+- {cau: "sản lượng ca đêm hôm qua", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca đêm hôm qua", ca_nguyen_van: "ca đêm", ngay: {vi_tri: truoc}},
+   hoi_lai: true}
+- {cau: "san luong ca 2 hom nay", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca 2 hom nay", ca_nguyen_van: "ca 2", ngay: {vi_tri: nay}},
+   hoi_lai: true}
+- {cau: "sản lượng ca 2 hôm qua", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca 2 hôm qua", ca_nguyen_van: "ca 2", ngay: {vi_tri: truoc}},
+   boi_canh: {lich: LICH_8H}, bien: qua_nua_dem,
+   ket_qua: {from: "2026-10-20", to: "2026-10-21", gio_tu: "20:00", gio_den: "05:00"}}
+- {cau: "sản lượng ca 1 hôm nay", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca 1 hôm nay", ca_nguyen_van: "ca 1", ngay: {vi_tri: nay}},
+   boi_canh: {lich: LICH_8H},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+- {cau: "sản lượng ca 2 hôm nay", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca 2 hôm nay", ca_nguyen_van: "ca 2", ngay: {vi_tri: nay}},
+   boi_canh: {lich: LICH_8H}, bien: chua_vao_ca, hoi_lai: chua_vao_ca}
+- {cau: "đến giờ sản lượng ca 2 hôm qua bao nhiêu", ngon_ngu: vi, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "ca 2 hôm qua", ca_nguyen_van: "ca 2", ngay: {vi_tri: truoc}},
+   boi_canh: {lich: LICH_8H, bay_gio: "03:00"}, bien: qua_nua_dem,
+   ket_qua: {from: "2026-10-20", to: "2026-10-21", gio_tu: "20:00", gio_den: "03:00"}}
+- {cau: "output of the night shift yesterday", ngon_ngu: en, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "the night shift yesterday", ca_nguyen_van: "night shift", ngay: {vi_tri: truoc}},
+   hoi_lai: true}
+- {cau: "output of shift 2 yesterday", ngon_ngu: en, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "shift 2 yesterday", ca_nguyen_van: "shift 2", ngay: {vi_tri: truoc}},
+   boi_canh: {lich: LICH_8H}, bien: qua_nua_dem,
+   ket_qua: {from: "2026-10-20", to: "2026-10-21", gio_tu: "20:00", gio_den: "05:00"}}
+- {cau: "defects in shift 1 today", ngon_ngu: en, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "shift 1 today", ca_nguyen_van: "shift 1", ngay: {vi_tri: nay}},
+   boi_canh: {lich: LICH_8H},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+- {cau: "어제 야간 생산량", ngon_ngu: ko, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "어제 야간", ca_nguyen_van: "야간", ngay: {vi_tri: truoc}},
+   hoi_lai: true}
+- {cau: "어제 2교대 생산량", ngon_ngu: ko, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "어제 2교대", ca_nguyen_van: "2교대", ngay: {vi_tri: truoc}},
+   boi_canh: {lich: LICH_8H}, bien: qua_nua_dem,
+   ket_qua: {from: "2026-10-20", to: "2026-10-21", gio_tu: "20:00", gio_den: "05:00"}}
+- {cau: "오늘 1교대 불량", ngon_ngu: ko, kieu: ca,
+   thoi_gian: {kieu: ca, nguyen_van: "오늘 1교대", ca_nguyen_van: "1교대", ngay: {vi_tri: nay}},
+   boi_canh: {lich: LICH_8H},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "08:00", gio_den: "10:30"}}
+
+# ============================================================ gan_day (13: vi 5 / en 4 / ko 4)
+# [bay_gio - n don_vi, bay_gio]; thang tru theo lich, ngay khong co thi lui ve ngay cuoi thang.
+- {cau: "sản lượng 3 ngày gần đây", ngon_ngu: vi, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "3 ngày gần đây", don_vi: ngay, so_nguyen_van: "3 ngày"},
+   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+- {cau: "lỗi 2 tuần gần đây", ngon_ngu: vi, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "2 tuần gần đây", don_vi: tuan, so_nguyen_van: "2 tuần"},
+   ket_qua: {from: "2026-10-07", to: "2026-10-21"}}
+- {cau: "san luong 3 gio qua", ngon_ngu: vi, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "3 gio qua", don_vi: gio, so_nguyen_van: "3 gio"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "07:30", gio_den: "10:30"}}
+- {cau: "sản lượng 12 giờ gần đây", ngon_ngu: vi, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "12 giờ gần đây", don_vi: gio, so_nguyen_van: "12 giờ"},
+   boi_canh: {bay_gio: "01:30"}, bien: qua_nua_dem,
+   ket_qua: {from: "2026-10-20", to: "2026-10-21", gio_tu: "13:30", gio_den: "01:30"}}
+- {cau: "oee 2 tháng gần đây", ngon_ngu: vi, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "2 tháng gần đây", don_vi: thang, so_nguyen_van: "2 tháng"},
+   boi_canh: {hom_nay: "2027-01-15"}, bien: nam_12_1,
+   ket_qua: {from: "2026-11-15", to: "2027-01-15"}}
+- {cau: "output last 3 days", ngon_ngu: en, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "last 3 days", don_vi: ngay, so_nguyen_van: "3 days"},
+   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+- {cau: "defects in the last 2 weeks", ngon_ngu: en, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "the last 2 weeks", don_vi: tuan, so_nguyen_van: "2 weeks"},
+   ket_qua: {from: "2026-10-07", to: "2026-10-21"}}
+- {cau: "output past 4 hours", ngon_ngu: en, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "past 4 hours", don_vi: gio, so_nguyen_van: "4 hours"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "06:30", gio_den: "10:30"}}
+- {cau: "defects over the last 1 month", ngon_ngu: en, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "the last 1 month", don_vi: thang, so_nguyen_van: "1 month"},
+   boi_canh: {hom_nay: "2026-03-31"}, bien: khac,
+   ket_qua: {from: "2026-02-28", to: "2026-03-31"}}
+- {cau: "최근 3일 생산량", ngon_ngu: ko, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "최근 3일", don_vi: ngay, so_nguyen_van: "3일"},
+   ket_qua: {from: "2026-10-18", to: "2026-10-21"}}
+- {cau: "최근 2주 불량", ngon_ngu: ko, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "최근 2주", don_vi: tuan, so_nguyen_van: "2주"},
+   ket_qua: {from: "2026-10-07", to: "2026-10-21"}}
+- {cau: "최근 3시간 생산량", ngon_ngu: ko, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "최근 3시간", don_vi: gio, so_nguyen_van: "3시간"},
+   ket_qua: {from: "2026-10-21", to: "2026-10-21", gio_tu: "07:30", gio_den: "10:30"}}
+- {cau: "최근 1개월 oee", ngon_ngu: ko, kieu: gan_day,
+   thoi_gian: {kieu: gan_day, nguyen_van: "최근 1개월", don_vi: thang, so_nguyen_van: "1개월"},
+   ket_qua: {from: "2026-09-21", to: "2026-10-21"}}
+
+# ============================================================ tu_moc_den_nay (16: vi 6 / en 5 / ko 5)
+- {cau: "sản lượng từ đầu tháng tới giờ", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "từ đầu tháng tới giờ",
+               moc: {kieu: ky_lich, nguyen_van: "đầu tháng", don_vi: thang, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "lỗi từ đầu tuần tới giờ", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "từ đầu tuần tới giờ",
+               moc: {kieu: ky_lich, nguyen_van: "đầu tuần", don_vi: tuan, vi_tri: nay}},
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
+- {cau: "oee từ đầu năm tới giờ", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "từ đầu năm tới giờ",
+               moc: {kieu: ky_lich, nguyen_van: "đầu năm", don_vi: nam, vi_tri: nay}},
+   ket_qua: {from: "2026-01-01", to: "2026-10-21"}}
+- {cau: "san luong tu dau quy toi gio", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "tu dau quy toi gio",
+               moc: {kieu: ky_lich, nguyen_van: "dau quy", don_vi: quy, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "sản lượng từ 1/10 tới giờ", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "từ 1/10 tới giờ",
+               moc: {kieu: ngay_ten, nguyen_van: "1/10", ngay_nguyen_van: "1/10"}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "lỗi từ 25/12 tới giờ", ngon_ngu: vi, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "từ 25/12 tới giờ",
+               moc: {kieu: ngay_ten, nguyen_van: "25/12", ngay_nguyen_van: "25/12"}},
+   boi_canh: {hom_nay: "2027-01-05"}, cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2026-12-25", to: "2027-01-05"}}
+- {cau: "output since Monday", ngon_ngu: en, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "since Monday",
+               moc: {kieu: ky_lich, nguyen_van: "Monday", don_vi: tuan, vi_tri: nay}},
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
+- {cau: "output since the start of the month", ngon_ngu: en, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "since the start of the month",
+               moc: {kieu: ky_lich, nguyen_van: "the start of the month", don_vi: thang, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "output since the beginning of the year", ngon_ngu: en, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "since the beginning of the year",
+               moc: {kieu: ky_lich, nguyen_van: "the beginning of the year", don_vi: nam, vi_tri: nay}},
+   ket_qua: {from: "2026-01-01", to: "2026-10-21"}}
+- {cau: "scrap since the start of the quarter", ngon_ngu: en, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "since the start of the quarter",
+               moc: {kieu: ky_lich, nguyen_van: "the start of the quarter", don_vi: quy, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "defects since Monday", ngon_ngu: en, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "since Monday",
+               moc: {kieu: ky_lich, nguyen_van: "Monday", don_vi: tuan, vi_tri: nay}},
+   boi_canh: {hom_nay: "2026-10-19"}, bien: khac,
+   ket_qua: {from: "2026-10-19", to: "2026-10-19"}}
+- {cau: "이번 달 초부터 지금까지 생산량", ngon_ngu: ko, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "이번 달 초부터 지금까지",
+               moc: {kieu: ky_lich, nguyen_van: "이번 달 초", don_vi: thang, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "이번 주 초부터 지금까지 불량", ngon_ngu: ko, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "이번 주 초부터 지금까지",
+               moc: {kieu: ky_lich, nguyen_van: "이번 주 초", don_vi: tuan, vi_tri: nay}},
+   ket_qua: {from: "2026-10-19", to: "2026-10-21"}}
+- {cau: "올해 초부터 지금까지 생산량", ngon_ngu: ko, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "올해 초부터 지금까지",
+               moc: {kieu: ky_lich, nguyen_van: "올해 초", don_vi: nam, vi_tri: nay}},
+   ket_qua: {from: "2026-01-01", to: "2026-10-21"}}
+- {cau: "이번 분기 초부터 지금까지 생산량", ngon_ngu: ko, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "이번 분기 초부터 지금까지",
+               moc: {kieu: ky_lich, nguyen_van: "이번 분기 초", don_vi: quy, vi_tri: nay}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+- {cau: "10월 1일부터 지금까지 생산량", ngon_ngu: ko, kieu: tu_moc_den_nay,
+   thoi_gian: {kieu: tu_moc_den_nay, nguyen_van: "10월 1일부터 지금까지",
+               moc: {kieu: ngay_ten, nguyen_van: "10월 1일", thang_nguyen_van: "10월", ngay_nguyen_van: "1일"}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-21"}}
+
+# ============================================================ khoang (13: vi 5 / en 4 / ko 4)
+- {cau: "sản lượng từ 1/10 đến 15/10", ngon_ngu: vi, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "từ 1/10 đến 15/10",
+               tu: {kieu: ngay_ten, nguyen_van: "1/10", ngay_nguyen_van: "1/10"},
+               den: {kieu: ngay_ten, nguyen_van: "15/10", ngay_nguyen_van: "15/10"}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-15"}}
+- {cau: "san luong tu thang 9 den thang 10", ngon_ngu: vi, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "tu thang 9 den thang 10",
+               tu: {kieu: ngay_ten, nguyen_van: "thang 9", thang_nguyen_van: "thang 9"},
+               den: {kieu: ngay_ten, nguyen_van: "thang 10", thang_nguyen_van: "thang 10"}},
+   ket_qua: {from: "2026-09-01", to: "2026-10-21"}}
+- {cau: "sản lượng từ 15/10 đến 1/10", ngon_ngu: vi, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "từ 15/10 đến 1/10",
+               tu: {kieu: ngay_ten, nguyen_van: "15/10", ngay_nguyen_van: "15/10"},
+               den: {kieu: ngay_ten, nguyen_van: "1/10", ngay_nguyen_van: "1/10"}},
+   bien: dao_khung, hoi_lai: khung_dao}
+- {cau: "sản lượng từ tháng 12 đến tháng 1", ngon_ngu: vi, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "từ tháng 12 đến tháng 1",
+               tu: {kieu: ngay_ten, nguyen_van: "tháng 12", thang_nguyen_van: "tháng 12"},
+               den: {kieu: ngay_ten, nguyen_van: "tháng 1", thang_nguyen_van: "tháng 1"}},
+   boi_canh: {hom_nay: "2027-01-10"}, cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2026-12-01", to: "2027-01-10"}}
+- {cau: "sản lượng từ tháng 11 đến tháng 2", ngon_ngu: vi, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "từ tháng 11 đến tháng 2",
+               tu: {kieu: ngay_ten, nguyen_van: "tháng 11", thang_nguyen_van: "tháng 11"},
+               den: {kieu: ngay_ten, nguyen_van: "tháng 2", thang_nguyen_van: "tháng 2"}},
+   cho: CHO-Q1, bien: nam_12_1,
+   ket_qua: {from: "2025-11-01", to: "2026-02-28"}}
+- {cau: "output from Sep to Oct", ngon_ngu: en, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "from Sep to Oct",
+               tu: {kieu: ngay_ten, nguyen_van: "Sep", thang_nguyen_van: "Sep"},
+               den: {kieu: ngay_ten, nguyen_van: "Oct", thang_nguyen_van: "Oct"}},
+   ket_qua: {from: "2026-09-01", to: "2026-10-21"}}
+- {cau: "output from 1/10 to 15/10", ngon_ngu: en, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "from 1/10 to 15/10",
+               tu: {kieu: ngay_ten, nguyen_van: "1/10", ngay_nguyen_van: "1/10"},
+               den: {kieu: ngay_ten, nguyen_van: "15/10", ngay_nguyen_van: "15/10"}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-15"}}
+- {cau: "defects from last month to this month", ngon_ngu: en, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "from last month to this month",
+               tu: {kieu: ky_lich, nguyen_van: "last month", don_vi: thang, vi_tri: truoc},
+               den: {kieu: ky_lich, nguyen_van: "this month", don_vi: thang, vi_tri: nay}},
+   ket_qua: {from: "2026-09-01", to: "2026-10-21"}}
+- {cau: "output from 15/10 to 1/10", ngon_ngu: en, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "from 15/10 to 1/10",
+               tu: {kieu: ngay_ten, nguyen_van: "15/10", ngay_nguyen_van: "15/10"},
+               den: {kieu: ngay_ten, nguyen_van: "1/10", ngay_nguyen_van: "1/10"}},
+   bien: dao_khung, hoi_lai: khung_dao}
+- {cau: "10월 1일부터 10월 15일까지 생산량", ngon_ngu: ko, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "10월 1일부터 10월 15일까지",
+               tu: {kieu: ngay_ten, nguyen_van: "10월 1일", thang_nguyen_van: "10월", ngay_nguyen_van: "1일"},
+               den: {kieu: ngay_ten, nguyen_van: "10월 15일", thang_nguyen_van: "10월", ngay_nguyen_van: "15일"}},
+   ket_qua: {from: "2026-10-01", to: "2026-10-15"}}
+- {cau: "지난달부터 이번 달까지 불량", ngon_ngu: ko, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "지난달부터 이번 달까지",
+               tu: {kieu: ky_lich, nguyen_van: "지난달", don_vi: thang, vi_tri: truoc},
+               den: {kieu: ky_lich, nguyen_van: "이번 달", don_vi: thang, vi_tri: nay}},
+   ket_qua: {from: "2026-09-01", to: "2026-10-21"}}
+- {cau: "9월부터 10월까지 생산량", ngon_ngu: ko, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "9월부터 10월까지",
+               tu: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"},
+               den: {kieu: ngay_ten, nguyen_van: "10월", thang_nguyen_van: "10월"}},
+   ket_qua: {from: "2026-09-01", to: "2026-10-21"}}
+- {cau: "10월 15일부터 10월 1일까지 생산량", ngon_ngu: ko, kieu: khoang,
+   thoi_gian: {kieu: khoang, nguyen_van: "10월 15일부터 10월 1일까지",
+               tu: {kieu: ngay_ten, nguyen_van: "10월 15일", thang_nguyen_van: "10월", ngay_nguyen_van: "15일"},
+               den: {kieu: ngay_ten, nguyen_van: "10월 1일", thang_nguyen_van: "10월", ngay_nguyen_van: "1일"}},
+   bien: dao_khung, hoi_lai: khung_dao}
+
+# ============================================================ khong = khong_co + khong_ro (13: vi 5 / en 4 / ko 4)
+# Ca hai deu phai hoi lai (luat 6: khong doan thoi gian); khong_ro con duoc dua vao chua_hieu loai "ky" o tang 1.
+- {cau: "sản lượng EOLE", ngon_ngu: vi, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "số serial máy CAS01-110", ngon_ngu: vi, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "sản lượng vào dịp tết âm", ngon_ngu: vi, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "dịp tết âm"}, hoi_lai: true}
+- {cau: "oee hồi mùa gặt", ngon_ngu: vi, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "mùa gặt"}, hoi_lai: true}
+- {cau: "san luong luc nao do", ngon_ngu: vi, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "luc nao do"}, hoi_lai: true}
+- {cau: "how many serials at EOLE", ngon_ngu: en, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "list the machines", ngon_ngu: en, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "output around harvest time", ngon_ngu: en, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "harvest time"}, hoi_lai: true}
+- {cau: "defects back in the day", ngon_ngu: en, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "back in the day"}, hoi_lai: true}
+- {cau: "EOLE 생산량", ngon_ngu: ko, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "기계 목록", ngon_ngu: ko, kieu: khong,
+   thoi_gian: {kieu: khong_co}, hoi_lai: true}
+- {cau: "추석 즈음 생산량", ngon_ngu: ko, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "추석 즈음"}, hoi_lai: true}
+- {cau: "옛날 불량", ngon_ngu: ko, kieu: khong,
+   thoi_gian: {kieu: khong_ro, nguyen_van: "옛날"}, hoi_lai: true}
