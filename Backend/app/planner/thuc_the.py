@@ -246,7 +246,7 @@ def ten_nha_may_go(text: Any) -> List[str]:
         return []
 
 
-_HAN_RE = re.compile('[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]')
+_HAN_RE = re.compile(r'[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]')
 
 
 def _co_chu_han(s):
@@ -266,38 +266,56 @@ def _la_ky_tu_tu(ch):
 _TRO_TU_HAN_CACHE = None
 
 
-def _tro_tu_han_tat_ca():
-    """Tuple cac tro tu Han (NFC + _fold), dai truoc, de khop dai nhat truoc."""
+def _la_chu_han(ch):
+    o = ord(ch)
+    return 0x1100 <= o <= 0x11FF or 0x3130 <= o <= 0x318F or 0xAC00 <= o <= 0xD7A3
+
+
+def _tro_tu_han_chi_muc():
+    """(tuple tro tu, index theo ky tu dau, index theo ky tu cuoi), cache theo noi dung."""
     global _TRO_TU_HAN_CACHE
-    if _TRO_TU_HAN_CACHE is not None:
-        return _TRO_TU_HAN_CACHE
-    cac = []
     try:
         from .hieu_cau import _khung_ontology
 
-        for w in _khung_ontology().get('tro_tu_han') or []:
-            w = str(w)
-            if w:
-                cac.append(w)
-                f = _fold(w)
-                if f and f != w:
-                    cac.append(f)
+        khoa = tuple(str(w) for w in _khung_ontology().get('tro_tu_han') or [])
     except Exception:
-        cac = []
-    _TRO_TU_HAN_CACHE = tuple(sorted(set(cac), key=len, reverse=True))
-    return _TRO_TU_HAN_CACHE
+        khoa = ()
+    if _TRO_TU_HAN_CACHE is not None and _TRO_TU_HAN_CACHE[0] == khoa:
+        return _TRO_TU_HAN_CACHE[1:]
+    cac = []
+    for w in khoa:
+        if w:
+            cac.append(w)
+            f = _fold(w)
+            if f and f != w:
+                cac.append(f)
+    cac = tuple(sorted(set(cac), key=len, reverse=True))
+    theo_dau = {}
+    theo_cuoi = {}
+    for p in cac:
+        theo_dau.setdefault(p[0], []).append(p)
+        theo_cuoi.setdefault(p[-1], []).append(p)
+    _TRO_TU_HAN_CACHE = (khoa, cac, theo_dau, theo_cuoi)
+    return cac, theo_dau, theo_cuoi
+
+
+def _tro_tu_han_tat_ca():
+    """Tuple cac tro tu Han (NFC + _fold), dai truoc, de khop dai nhat truoc."""
+    return _tro_tu_han_chi_muc()[0]
 
 
 def _do_dai_tro_tu_han(s, pos):
-    """Do dai chuoi tro tu Han (ghep duoc, vd '에서') bat dau o pos; 0 neu khong co."""
-    if not isinstance(s, str) or pos < 0 or pos >= len(s):
+    """Do dai chuoi tro tu Han (ghep duoc) bat dau o pos; 0 neu khong co."""
+    if not isinstance(s, str) or pos < 0 or pos >= len(s) or not _la_chu_han(s[pos]):
         return 0
-    cac = _tro_tu_han_tat_ca()
+    _cac, theo_dau, _theo_cuoi = _tro_tu_han_chi_muc()
     tong = 0
     while True:
+        if pos + tong >= len(s):
+            return tong
         dai = 0
-        for p in cac:
-            if p and s.startswith(p, pos + tong):
+        for p in theo_dau.get(s[pos + tong], ()):
+            if s.startswith(p, pos + tong):
                 dai = len(p)
                 break
         if not dai:
@@ -307,8 +325,8 @@ def _do_dai_tro_tu_han(s, pos):
 
 def _do_dai_tro_tu_han_ranh(s, pos):
     """Do dai tro tu Han o pos, chi khi no la mot token tron (sau no la het chuoi /
-    khoang / dau cau, khong phai chu cai tiep noi mot tu Han khac: '가나다' bat dau
-    bang '가' nhung khong phai tro tu, B102c1-dong ko-jinanju)."""
+    khoang / dau cau, khong phai chu cai tiep noi mot tu Han khac: mot am tiet Han
+    dung dau mot tu khac khong phai tro tu, B102c1-dong ko-jinanju)."""
     dai = _do_dai_tro_tu_han(s, pos)
     if not dai:
         return 0
@@ -320,14 +338,14 @@ def _do_dai_tro_tu_han_ranh(s, pos):
 
 def _bo_tro_tu_cuoi(s, end):
     """Vi tri ket thuc sau khi bo chuoi tro tu Han dinh o cuoi s[:end]; bang end neu khong co."""
-    if not isinstance(s, str) or end <= 0:
+    if not isinstance(s, str) or end <= 0 or not _la_chu_han(s[end - 1]):
         return end
-    cac = _tro_tu_han_tat_ca()
+    _cac, _theo_dau, theo_cuoi = _tro_tu_han_chi_muc()
     j = end
     while j > 0:
         dai = 0
-        for p in cac:
-            if p and j >= len(p) and s[j - len(p):j] == p:
+        for p in theo_cuoi.get(s[j - 1], ()):
+            if j >= len(p) and s[j - len(p):j] == p:
                 dai = len(p)
                 break
         if not dai:
@@ -347,8 +365,8 @@ def _token_truoc(s, ks, mau_ten):
         j -= 1
     if j <= 0:
         return None
-    # Ten dinh tro tu ('LA01의', 'ABC의'): bo tro tu o cuoi truoc khi khop, ten tra ve
-    # sach va ket thuc truoc tro tu. Token chi la tro tu ('의') thi khong co ten.
+    # Ten dinh tro tu (ma + tro tu): bo tro tu o cuoi truoc khi khop, ten tra ve
+    # sach va ket thuc truoc tro tu. Token chi la tro tu thi khong co ten.
     j = _bo_tro_tu_cuoi(s, j)
     if j <= 0:
         return None
@@ -368,7 +386,7 @@ def _token_sau(s, ke, mau_ten, phan_cach):
     if not m_sep:
         return None
     pos = ke + m_sep.end()
-    # Tu loai bi tro tu dong kin ngay sau no ('라인의', '라인에서'): cum tu loai da
+    # Tu loai bi tro tu dong kin ngay sau no (tu loai + tro tu): cum tu loai da
     # ket thuc, token sau tro tu khong phai ten cua tu loai nay -> khong co ten sau.
     if _do_dai_tro_tu_han_ranh(s, pos) > 0:
         return None
@@ -411,8 +429,8 @@ def tim_cap_tu_loai(s, tu_loai, mau_ten, hop_le=None, da_biet=None, phan_cach_sa
     cau Han viet ten sau tu loai va cau en viet ten truoc tu loai (ABC factory) van doc duoc, con token
     da biet o phia chuan se giu cho (khong roi sang phia kia lay token khac, vd 2026nyeon sau congjang).
     Giua ten va tu loai cho khoang trang tuy y (ke ca dinh lien); phia sau tu loai theo phan_cach_sau
-    cua noi goi. Tro tu Han (ontology.khung.tro_tu_han, B110-V2): tro tu dinh vao ten ('LA01의',
-    'ABC의') bi tach khoi ten, tro tu dinh vao tu loai ('라인의', '라인에서') dong kin cum tu
+    cua noi goi. Tro tu Han (ontology.khung.tro_tu_han, B110-V2): tro tu dinh vao ten (ma + tro tu)
+    bi tach khoi ten, tro tu dinh vao tu loai (tu loai + tro tu) dong kin cum tu
     loai (khong co ten sau), token chi la tro tu khong phai ten. Mau tu loai khong duoc chua
     nhom dat ten. chi_han_truoc=True (ten_goi_map): tu loai
     khong phai Han chi doc ten SAU no, khong roi ve phia truoc — tu loai Latin dung sau ung vien (vd
@@ -1138,7 +1156,7 @@ SQL_DANH_MUC_MA: List[Tuple[str, str]] = [
 ]
 
 # Ung vien ma: chuoi ASCII chu/so noi bang "-" / "_", khong dinh chu/so ASCII hai ben (cho phep dinh chu Han / Viet:
-# "<MA>의" — tieng Han gan tro tu lien ma). "/" va "." KHONG noi (8/2026, 1.5 la so / ngay). Chuoi mot ky tu
+# ma + tro tu Han dinh lien). "/" va "." KHONG noi (8/2026, 1.5 la so / ngay). Chuoi mot ky tu
 # lap ([A-Za-z0-9]+) khong long nhau -> tuyen tinh.
 _MA_GO_RE = re.compile(r"(?<![A-Za-z0-9])[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*(?![A-Za-z0-9])")
 

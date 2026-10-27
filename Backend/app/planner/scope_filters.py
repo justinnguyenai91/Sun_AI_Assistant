@@ -73,7 +73,7 @@ def ma_khong_bi_cat(s, end):
     return True
 
 
-# \b cuoi cu (Unicode) chan ma dinh tro tu Han (CA01의: so voi chu Han deu la \w nen khong co \b). Bo \b cuoi; ranh gioi ma do ma_khong_bi_cat kiem (bien_chung + gach duoi / gach ngang + so). Ma line them hau to -so (CA01-2 la mot ma, CA01_2 / CA01X khong phai: ma_khong_bi_cat loai).
+# \b cuoi cu (Unicode) chan ma dinh tro tu Han (ma + tro tu Han: so voi chu Han deu la \w nen khong co \b). Bo \b cuoi; ranh gioi ma do ma_khong_bi_cat kiem (bien_chung + gach duoi / gach ngang + so). Ma line them hau to -so (CA01-2 la mot ma, CA01_2 / CA01X khong phai: ma_khong_bi_cat loai).
 _LINE_RE = re.compile(r"\b(?:line|d[âa]y\s*chuy[ềe]n)\s*(?:code\s*|m[ãa]\s*)?[:=]?\s*([A-Z]{2,6}\d{1,4})", re.IGNORECASE)
 _EQUIP_RE = re.compile(r"\b(?:m[áa]y|machine|equipment|thi[ếe]t\s*b[ịi])\s*[:=]?\s*([A-Z]{2,5}-\d{2,4}-\d{2,5}|[A-Z]{2,5}\d{3,6})", re.IGNORECASE)
 _PROCESS_RE = re.compile(r"\b(?:c[ôo]ng\s*[đd]o[ạa]n|process)\s*[:=]?\s*([A-Z]{2,8}[-_]?\d{1,4})", re.IGNORECASE)
@@ -145,6 +145,46 @@ def _ma_dau_tien(rx, s: str):
     return None
 
 
+_TU_LOAI_HAN_CACHE = None
+
+
+def _tu_loai_han():
+    """{lineCode/processCode: [tu loai tieng Han]} tu ontology.yaml khung.tu_loai_han, cache 1 lan.
+    Dung registry neu da nap (ton trong doc cua no); khong thi doc truc tiep file yaml mac dinh
+    de tranh nap toan bo registry (nang) chi cho cac tu loai nay. Hong / thieu -> {} (khong khop Han)."""
+    global _TU_LOAI_HAN_CACHE
+    if _TU_LOAI_HAN_CACHE is not None:
+        return _TU_LOAI_HAN_CACHE
+    raw = {}
+    try:
+        from . import domain_registry as _dr
+
+        _reg = getattr(_dr, "_registry_singleton", None)
+        if _reg is not None:
+            raw = ((getattr(_reg, "_doc", None) or {}).get("khung") or {}).get("tu_loai_han") or {}
+    except Exception:
+        raw = {}
+    if not raw:
+        try:
+            import yaml as _yaml
+
+            _p = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+            with open(_p, "r", encoding="utf-8") as _f:
+                _doc = _yaml.safe_load(_f) or {}
+            raw = ((_doc.get("khung") or {}).get("tu_loai_han") or {})
+        except Exception:
+            raw = {}
+    out = {}
+    if isinstance(raw, dict):
+        for _k, _v in raw.items():
+            if isinstance(_v, list):
+                _ds = [str(x) for x in _v if str(x)]
+                if _ds:
+                    out[str(_k)] = _ds
+    _TU_LOAI_HAN_CACHE = out
+    return out
+
+
 def _cap_scope(s, loai):
     # B110: huong ma-truoc-tu-loai (vd LA01 lineHan, PRC01 congHan) qua ham chung thuc_the.tim_cap_tu_loai.
     # Lazy import: thuc_the nap scope_filters o tang tren nen khong import vong o luc nap module.
@@ -152,16 +192,17 @@ def _cap_scope(s, loai):
         from .thuc_the import tim_cap_tu_loai
     except Exception:
         return []
+    han = _tu_loai_han()
     if loai == 'line':
-        tu = [(r'(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s*(?:code\s*|m[\u00e3a]\s*)?', 'lineCode'),
-              ('\ub77c\uc778', 'lineCode')]
-        # B110-V2: bo \b cuoi (that bai truoc tro tu Han, vd 'LA01의 라인'); ranh gioi ma
+        tu = [(r'(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s*(?:code\s*|m[\u00e3a]\s*)?', 'lineCode')]
+        tu += [(re.escape(w), 'lineCode') for w in han.get('lineCode', [])]
+        # B110-V2: bo \b cuoi (that bai truoc tro tu Han dinh lien ma + tu loai); ranh gioi ma
         # do ma_khong_bi_cat kiem (luat chung B102c1, nhu _ma_dau_tien), tim_cap tach tro tu.
         mau = r'[A-Z]{2,6}\d{1,4}'
         hop = lambda ten, a, b: not is_factory_code(ten) and ma_khong_bi_cat(s, b)
     else:
-        tu = [(r'(?:c[\u00f4o]ng\s*[\u0111d]o[\u1ea1a]n|process)', 'processCode'),
-              ('\uacf5\uc815', 'processCode')]
+        tu = [(r'(?:c[\u00f4o]ng\s*[\u0111d]o[\u1ea1a]n|process)', 'processCode')]
+        tu += [(re.escape(w), 'processCode') for w in han.get('processCode', [])]
         mau = r'[A-Z]{2,8}[-_]?\d{1,4}'
         hop = lambda ten, a, b: ma_khong_bi_cat(s, b)
     return tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE)

@@ -74,12 +74,20 @@ _SENT_LINE = 'ZZZNAME9'
 
 def _tu_line():
     try:
-        han_fold = _norm_fold('\ub77c\uc778')
+        from .scope_filters import _tu_loai_han
+
+        han_ds = _tu_loai_han().get('lineCode', [])
     except Exception:
-        han_fold = ''
-    pats = [r'line|day\s*chuyen|d[\u00e2a]y\s*chuy[\u1ec1e]n', '\ub77c\uc778']
-    if han_fold and han_fold not in pats:
-        pats.append(han_fold)
+        han_ds = []
+    pats = [r'line|day\s*chuyen|d[\u00e2a]y\s*chuy[\u1ec1e]n']
+    for _w in han_ds:
+        pats.append(_w)
+        try:
+            han_fold = _norm_fold(_w)
+        except Exception:
+            han_fold = ''
+        if han_fold and han_fold not in pats:
+            pats.append(han_fold)
     return [(p, 'line') for p in pats]
 
 
@@ -97,7 +105,7 @@ def _cap_line_ke(probe, a_sen, b_sen):
 
 
 def _truoc_line(s: str, j: int) -> bool:
-    from .scope_filters import la_latin_hoac_so
+    from .scope_filters import _tu_loai_han, la_latin_hoac_so
 
     win = s[max(0, j - 24):j]
     w = _norm_fold(win).strip().rstrip(":=")
@@ -106,7 +114,11 @@ def _truoc_line(s: str, j: int) -> bool:
             dau = len(w) - len(cum)
             if dau == 0 or not la_latin_hoac_so(w[dau - 1]):
                 return True
-    if "라인" in s[max(0, j - 8):j]:
+    try:
+        han_ds = _tu_loai_han().get('lineCode', [])
+    except Exception:
+        han_ds = []
+    if any(w and w in s[max(0, j - 8):j] for w in han_ds):
         return True
     return False
 
