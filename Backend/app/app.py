@@ -3619,6 +3619,33 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
+        # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
+        # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
+        # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
+        try:
+            _ctx_cho = await context_manager.get_context(session_id) or {}
+            _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
+            if isinstance(_muc_cho, dict):
+                from app.planner import cho_bo_sung as _cho_bs
+
+                _ghep_cho = _cho_bs.thu_ghep(
+                    _muc_cho, user_input, nha_may=factory_code,
+                    nha_may_goc=(_ctx_cho.get("factory_code") or factory_code))
+                try:
+                    _xoa_cho = await context_manager.update_context(session_id, {"cho_bo_sung": None})
+                    if _xoa_cho is False:
+                        logger.warning("[ChoBoSung] xoa khoa khong commit (DB tat / khong phien)")
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_cho:
+                    logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
+                if _ghep_cho:
+                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
+                    user_input = _ghep_cho
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _e_cho:
+            logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
@@ -4588,6 +4615,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_dss.HoiLai, _dss.KhongThay) as e:
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
+                # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
+                # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
+                # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /
+                # nhieu ngay / chua toi / tuong lai / hoi ngay); may mo ho va
+                # thieu nha may khong phai khung_gio nen khong ghi muc nay.
+                if isinstance(e, _dss.HoiLai) and getattr(e, "ly_do", None) in (
+                        "thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                        "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay"):
+                    try:
+                        from app.planner import cho_bo_sung as _cho_bs_ds
+
+                        await context_manager.update_context(
+                            session_id, {"cho_bo_sung": _cho_bs_ds.ghi(
+                                str(tool_plan.get("tool") or "dem_serial"), user_input, "khung_gio")})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_cho:
+                        logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho).__name__)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
             _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}

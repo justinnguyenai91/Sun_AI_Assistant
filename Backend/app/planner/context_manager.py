@@ -306,6 +306,14 @@ class ContextManager:
                         "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
                         "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                     }
+                    # MHM P5-CHO: cho_bo_sung khong co cot DB rieng nen ban xay
+                    # lai cache nay (chi cac khoa tren) se lam mat no ngay sau khi
+                    # update_context ghi. Chi cho phep khoa nay di qua cache khi
+                    # chinh luot update co no (ghi hoac xoa bang None); khong doi
+                    # cho khac, khong them cot DB (ngoai pham vi goi). Het han 10
+                    # phut do cho_bo_sung.thu_ghep kiem, khong phu thuoc cache.
+                    if "cho_bo_sung" in updates:
+                        context_data["cho_bo_sung"] = updates["cho_bo_sung"]
                     await cache.set_session_context(session_id, context_data)
                 
                 logger.debug(f"Updated context for session: {session_id}")
