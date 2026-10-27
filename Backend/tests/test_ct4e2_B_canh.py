@@ -170,7 +170,7 @@ def main():
             print("SAI  %s: dong ho tuong cho nguong CPU tai dong %s" % (f, loi))
         else:
             print("DAT  %s" % f)
-    print("%s — %d file sai / %d file" % ("DAT" if not fails else "HONG", fails, len(FILES)))
+    print("%s — %d loi (file sai / %d file)" % ("DAT" if not fails else "HONG", fails, len(FILES)))
     return 1 if fails else 0
 
 

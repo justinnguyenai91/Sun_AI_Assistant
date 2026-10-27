@@ -192,14 +192,11 @@ def main():
             else:
                 kind = "con lai (file da khao sat: moi loi goi gio-tuong deu la nguong)"
             fails.append("%s:%d: %s" % (name, node.lineno, kind))
-    if fails:
-        print("HONG - %d vi pham gio-tuong:" % len(fails))
-        for f in fails:
-            print("  " + f)
-        print("process_time: %d loi goi" % cpu_total)
-        return 1
-    print("DAT - 0 vi pham gio-tuong / %d file / process_time: %d loi goi" % (len(FILES), cpu_total))
-    return 0
+    for f in fails:
+        print("  " + f)
+    print("%s — %d loi / vi pham gio-tuong / %d file / process_time: %d loi goi" %
+          ("DAT" if not fails else "HONG", len(fails), len(FILES), cpu_total))
+    return 1 if fails else 0
 
 
 if __name__ == "__main__":
