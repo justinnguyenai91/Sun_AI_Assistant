@@ -1514,6 +1514,14 @@ UNIT = [
     ("MUSE B110-V2 chấp nhận: 964 ca x 2 chế độ, bản sao lách sai 0", ["tests/test_b110_chap_nhan.py"], ""),
     ("MUSE B110-V2 thêm: 22 ca", ["tests/test_b110_them.py"], ""),
     ("MUSE B110-V2 người chấm chéo (R-B110v2): 8 ca", ["tests/test_rv_B110v2.py"], ""),
+    # Gop 27/10 toi (ban rut gon): B110-V3/V3b va 3.1 P4-GHEP-V3. KHONG dang ky test_rv_b110 (3 ca do GIA DINH) va
+    # test_mhm_p4_ghep_chap_nhan (ca H tieng Han do da biet, cho 3.2).
+    ("MUSE B110-V3 người chấm: ratchet Hangul data_freshness, 8 ca", ["tests/test_rv_P1_B110_V3.py"], ""),
+    ("MUSE B110-V3b: từ 'nhà máy' tiếng Hàn đọc từ cấu hình tu_loai_han, 7 ca", ["tests/test_b110_v3b.py"], ""),
+    ("MUSE B110-V3b người chấm (L2): Hàn/Việt/Anh tên lạ + _bo_cap_so_nha_may, 13 ca", ["tests/test_rv_P1_B110_V3b_L2.py"], ""),
+    ("MUSE P4-GHEP: thời gian ghép (hậu tố am/pm từ yaml)", ["tests/test_thoi_gian_ghep.py"], ""),
+    ("MUSE P4: cờ tắt P4 giữ hành vi sun/job", ["tests/test_p4_co_tat.py"], ""),
+    ("MUSE P4-GHEP-V3 người chấm", ["tests/test_rv_MHM_P4_GHEP_V3.py"], ""),
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
      ["tests/test_bai54_v7_luat_tester.py"], "nang"),
