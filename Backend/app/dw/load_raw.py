@@ -48,13 +48,14 @@ import sys
 import time
 
 from app.dw import drive_fetch
+from app.planner.factory_registry import LIVE_MAP as LIVE  # MUSE-BAI57: alias nguon duy nhat, khong khai lai
 
 log = logging.getLogger("load_raw")
 
 LOAD_MANIFEST_NAME = "load_manifest.json"
 
-# Nha may song cua tung ban backup: moi ban chua ca ban chep cu cua nha may khac (xem muc 1 tai lieu)
-LIVE = {"TMS": "FAC01", "DJVN": "DJVN1"}
+# Nha may song cua tung ban backup: moi ban chua ca ban chep cu cua nha may khac (xem muc 1 tai lieu).
+# LIVE la chinh LIVE_MAP cua factory_registry (cung object): them nha may o do thi load_raw thay ngay.
 FACTORY_COL = "i_factory_code"
 # Bang giu nguyen, khong loc nha may. t_user_action_log la nhat ky cua chinh he thong MES trong
 # ban backup (ai mo trang nao), khong co cot i_factory_code o ca TMS lan DJVN (nap that 19/09).
@@ -730,7 +731,7 @@ def touch_lock() -> None:
         log.warning("khong lam moi duoc khoa: %s", e)
 
 
-def run(dest: str, sources=("TMS", "DJVN"), tables=CORE_TABLES, keep=None, force=False) -> dict:
+def run(dest: str, sources=tuple(LIVE), tables=CORE_TABLES, keep=None, force=False) -> dict:
     """Nap moi nguon. Tra {"ok": bool, "sources": {nguon: trang_thai}, "dropped": [...]}.
 
     trang_thai: `nap_xong`, `da_co` (DB da nap tu dung file nay VA dung danh sach bang `tables`),
@@ -851,7 +852,7 @@ def _run_locked(dest: str, sources, tables, keep, force=False) -> dict:
     return result
 
 
-def check(dest: str, sources=("TMS", "DJVN"), tables=None) -> bool:
+def check(dest: str, sources=tuple(LIVE), tables=None) -> bool:
     """DB moi nhat moi nguon: du bang theo TOC luc nap, 0 dong nha may la tren moi bang loi,
     nap theo dung danh sach `tables` (mac dinh CORE_TABLES, doc luc goi de test thay duoc)."""
     want_sig = tables_sig(CORE_TABLES if tables is None else tables)

@@ -22,13 +22,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import dw_reader
 from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
+from app.planner.factory_registry import live_display_map, live_factories, validate_factory_mapping  # MUSE-BAI57: nguon duy nhat
 from app.ai import khung_tra_loi as ktl
 
 logger = logging.getLogger(__name__)
 
 # Ma goc trong kho -> ten nguoi dung goi. Thu tu = thu tu tra loi khi cau khong neu nha may.
-FACTORIES: Tuple[str, ...] = ("FAC01", "DJVN1")
-DISPLAY = {"FAC01": "TMS", "DJVN1": "DJVN"}
+# MUSE-BAI57: doc tu factory_registry, khong khai lai; DISPLAY la anh xa theo nha may -> kiem khoa luc nap.
+FACTORIES: Tuple[str, ...] = live_factories()
+DISPLAY = live_display_map()
+validate_factory_mapping(DISPLAY, "data_freshness.DISPLAY")
 
 # Hang so: chi tham so $1, khong ghep chuoi (cung nguyen tac voi dw_reader).
 SQL_OUTPUT_SPAN = "SELECT min(date) AS first_date, max(date) AS last_date FROM core.facts_daily_output WHERE factory = $1"
@@ -183,10 +186,10 @@ def factories_in(text: Any) -> Tuple[List[str], Optional[str]]:
     # B65-7: ten nha may qua mot cua thuc_the (chi ten registry / env -> tu thuong "DATA" khong bao gio ra nha may)
     for tok in thuc_the.ten_nha_may_go(text):
         code = api_code(tok)
-        if code in FACTORIES and code not in found:
+        if code in live_factories() and code not in found:
             found.append(code)
     if found:
-        return [c for c in FACTORIES if c in found], None
+        return [c for c in live_factories() if c in found], None
     unknown = None
     for _loai, cand, _a, _b, _ka, _kb in thuc_the.tim_cap_tu_loai(
             _fold(text),
@@ -196,7 +199,7 @@ def factories_in(text: Any) -> Tuple[List[str], Optional[str]]:
         unknown = cand.strip()
         if unknown:
             break
-    return list(FACTORIES), unknown
+    return list(live_factories()), unknown
 
 
 # ------------------------------------------------------------------ doc kho
@@ -271,7 +274,7 @@ async def answer(factories: List[str], locale: Any, now_vn: datetime, unknown: O
     # 113 chay UTC: gio co mui khac -> doi ve VN truoc khi lay HH:MM va thang dang mo (17:30 UTC 31/10 = 01/11 VN).
     if now_vn.tzinfo is not None:
         now_vn = now_vn.astimezone(dw_reader.VN_TZ)
-    codes =[c for c in (factories or []) if c in FACTORIES] or list(FACTORIES)
+    codes =[c for c in (factories or []) if c in live_factories()] or list(live_factories())
     hhmm = "%02d:%02d" % (now_vn.hour, now_vn.minute)
     on = dw_reader.enabled()
     reads = await asyncio.gather(*[_read_factory(c) for c in codes]) if on else [None] * len(codes)
@@ -296,7 +299,7 @@ async def answer(factories: List[str], locale: Any, now_vn: datetime, unknown: O
         gl = _go_live(code)
         if gl:
             lines.append(cau("df_golive", m=gl))
-        parts.append("**%s**\n" % DISPLAY[code] + "\n".join("- " + x for x in lines))
+        parts.append("**%s**\n" % live_display_map()[code] + "\n".join("- " + x for x in lines))
     return "\n\n".join(parts)
 
 

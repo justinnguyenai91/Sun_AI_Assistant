@@ -62,8 +62,8 @@ def snap_root() -> str:
 
 CORE_DB = bc.SUN_CORE_DB
 READER = bc.READER_ROLE
-# Thu muc snapshot -> ma nha may (hang so cua load_raw)
-FOLDERS = {"TMS": lr.LIVE["TMS"], "DJVN": lr.LIVE["DJVN"]}
+# Thu muc snapshot -> ma nha may (chinh LIVE cua load_raw / factory_registry, khong khai lai).
+FOLDERS = dict(lr.LIVE)
 REL_TOL = 0.002
 ABS_TOL = 1e-6
 # Tham so phan trang: hai ban ghi chi khac nhau o day la hai trang cua CUNG mot cau hoi

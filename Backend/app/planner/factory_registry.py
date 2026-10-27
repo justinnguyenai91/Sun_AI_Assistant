@@ -13,41 +13,87 @@ Routing key quyết định base URL (MES_FACTORY_BASE_URLS) và default params
 factoryCode — MES production và test đều dùng FAC01/DJVN1, khác nhau ở endpoint.
 
 Ghi đè bằng env MES_FACTORY_API_CODES (JSON: {"TMS": "FAC01", ...}).
+
+NGUON DUY NHAT cho danh sach nha may song (MUSE-BAI57): LIVE_MAP (ten hien thi -> ma API,
+theo dung thu tu tra loi). Moi noi khac doc danh sach qua live_factories() / live_display_map(),
+khong khai lai tuple ("FAC01", "DJVN1") hay dict {"FAC01": "TMS", ...}. Anh xa theo nha may cu the
+(vd schema snapshot, ten hien thi) giu dict khoa = ma API va phai qua validate_factory_mapping().
 """
 from __future__ import annotations
 
 import json
 import os
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
-_DEFAULT_API_CODES: Dict[str, str] = {
-    "TMS": "FAC01",
-    "FAC01_PROD": "FAC01",
-    "FAC01_CLOUD": "FAC01",
-    "FAC01_TEST": "FAC01",
-    "DJVN": "DJVN1",
-    "DJVN1_PROD": "DJVN1",
-    "DJVN1_CLOUD": "DJVN1",
-    "DJVN1_TEST": "DJVN1",
-}
+# NGUON DUY NHAT. Them nha may = them 1 cap vao day (va anh xa theo nha may tuong ung).
+LIVE_MAP: Dict[str, str] = {"TMS": "FAC01", "DJVN": "DJVN1"}
+
+
+def live_factories() -> Tuple[str, ...]:
+    """Ma API cua cac nha may song, theo thu tu LIVE_MAP (doc luc goi, khong dong bang)."""
+    return tuple(LIVE_MAP.values())
+
+
+def live_display_map() -> Dict[str, str]:
+    """{ma API: ten hien thi} suy tu LIVE_MAP, theo dung thu tu LIVE_MAP."""
+    return {v: k for k, v in LIVE_MAP.items()}
+
+
+def validate_factory_mapping(mapping: object, ten: str) -> None:
+    """Khoa anh xa theo nha may phai == tap nha may song; thieu/thua -> ValueError ro rang.
+
+    Goi luc nap module chua anh xa do, khong de thieu khoa roi im lang tra mac dinh sai.
+    """
+    if not isinstance(mapping, dict):
+        raise ValueError("%s: anh xa theo nha may phai la dict, nhan %r" % (ten, type(mapping).__name__))
+    song = set(live_factories())
+    khoa = {str(k).strip().upper() for k in mapping.keys()}
+    thieu = sorted(song - khoa)
+    thua = sorted(khoa - song)
+    if thieu or thua:
+        raise ValueError("%s: khoa anh xa %s khong khop nha may song %s (thieu %s, thua %s)"
+                         % (ten, sorted(khoa), sorted(song), thieu, thua))
+
+
+def validate_source_mapping(mapping: object, ten: str) -> None:
+    """Anh xa khoa = ten nguon (TMS/DJVN) phai == tap khoa LIVE_MAP; thieu/thua -> ValueError."""
+    if not isinstance(mapping, dict):
+        raise ValueError("%s: anh xa theo nguon phai la dict, nhan %r" % (ten, type(mapping).__name__))
+    song = set(LIVE_MAP.keys())
+    khoa = {str(k).strip().upper() for k in mapping.keys()}
+    if khoa != song:
+        raise ValueError("%s: khoa anh xa %s khong khop nguon song %s (thieu %s, thua %s)"
+                         % (ten, sorted(khoa), sorted(song), sorted(song - khoa), sorted(khoa - song)))
+
+
+def _alias_codes() -> Dict[str, str]:
+    """Routing key alias suy tu LIVE_MAP: ten hien thi + <ma>_PROD/_CLOUD/_TEST -> ma API."""
+    codes = dict(LIVE_MAP)
+    for api in LIVE_MAP.values():
+        codes[api + "_PROD"] = api
+        codes[api + "_CLOUD"] = api
+        codes[api + "_TEST"] = api
+    return codes
+
+
+_DEFAULT_API_CODES: Dict[str, str] = _alias_codes()
 
 _cache: Optional[Dict[str, str]] = None
 
 
 def _codes() -> Dict[str, str]:
-    global _cache
-    if _cache is None:
-        codes = dict(_DEFAULT_API_CODES)
-        try:
-            extra = json.loads(os.getenv("MES_FACTORY_API_CODES") or "{}")
-            if isinstance(extra, dict):
-                for k, v in extra.items():
-                    if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
-                        codes[k.strip().upper()] = v.strip().upper()
-        except Exception:
-            pass
-        _cache = codes
-    return _cache
+    # Doc LIVE_MAP luc goi (khong dung _cache dong bang): them nha may vao LIVE_MAP thi
+    # routing thay ngay; env MES_FACTORY_API_CODES van duoc ghi de len tren nhu cu.
+    codes = _alias_codes()
+    try:
+        extra = json.loads(os.getenv("MES_FACTORY_API_CODES") or "{}")
+        if isinstance(extra, dict):
+            for k, v in extra.items():
+                if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
+                    codes[k.strip().upper()] = v.strip().upper()
+    except Exception:
+        pass
+    return codes
 
 
 def api_code(routing_key: str | None) -> str:
@@ -74,18 +120,18 @@ def routing_key_bat_buoc(*ung_vien: object) -> str:
 
 def is_production(routing_key: str | None) -> bool:
     key = str(routing_key or "").strip().upper()
-    return key in ("TMS", "DJVN", "FAC01_PROD", "DJVN1_PROD")
+    # Production = ten hien thi trong LIVE_MAP, hoac <ma API>_PROD suy tu LIVE_MAP.
+    return key in LIVE_MAP or key in {api + "_PROD" for api in LIVE_MAP.values()}
 
 
 def display_name(routing_key: str | None) -> str:
-    """Tên hiển thị cho người dùng: production = TMS/DJVN, test = ... (CLOUD)."""
+    """Tên hiển thị cho người dùng: production = ten trong LIVE_MAP, test = ... (CLOUD)."""
     key = str(routing_key or "").strip().upper()
-    if key in ("TMS", "FAC01_PROD"):
-        return "TMS"
-    if key in ("DJVN", "DJVN1_PROD"):
-        return "DJVN"
-    if key in ("FAC01", "FAC01_CLOUD", "FAC01_TEST"):
-        return "FAC01 (Cloud/Test)"
-    if key in ("DJVN1", "DJVN1_CLOUD", "DJVN1_TEST"):
-        return "DJVN1 (Cloud/Test)"
+    if key in LIVE_MAP:
+        return key
+    for display, api in LIVE_MAP.items():
+        if key == api + "_PROD":
+            return display
+        if key in (api, api + "_CLOUD", api + "_TEST"):
+            return api + " (Cloud/Test)"
     return key

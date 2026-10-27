@@ -29,12 +29,14 @@ import unicodedata
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
+
 GIOI_HAN_DONG = 200
 MAX_LEN = 4000
 MAX_DEPTH = 32
 SCHEMA = "core"
 COT_NHA_MAY = "factory"
-NHA_MAY = ("FAC01", "DJVN1")
+NHA_MAY = live_factories()  # MUSE-BAI57: doc tu factory_registry, khong khai lai
 ALIAS_NGOAI = "tra_kho_kq"
 
 SQL_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dw", "sql")

@@ -30,6 +30,7 @@ import time
 
 from app.dw import drive_fetch
 from app.dw import load_raw as lr
+from app.planner.factory_registry import validate_source_mapping  # MUSE-BAI57: kiem khoa anh xa theo nguon
 
 log = logging.getLogger("build_core")
 
@@ -1311,7 +1312,9 @@ CORE_FUNCTIONS_OK = {
 # sun_core co. Ten hang, khong bao gio lay tu dau vao; bang nguon (core_tms/core_djvn) = ban sao mes_core.
 SUN_CORE_DB = "sun_core"
 SUN_CORE_VIEW = "core"
+# Anh xa theo nguon (schema rieng tung nguon): khoa phai == khoa LIVE_MAP, kiem luc nap.
 SUN_CORE_SRC = {"TMS": "core_tms", "DJVN": "core_djvn"}
+validate_source_mapping(SUN_CORE_SRC, "build_core.SUN_CORE_SRC")
 SUN_CORE_SCHEMAS = (SUN_CORE_VIEW,) + tuple(SUN_CORE_SRC.values())
 # B30c: du lieu may t_equipment_raw_data (load_eq) nam CUNG DB sun_core nhung schema rieng — build_sun_core DROP CASCADE
 # core/core_tms/core_djvn moi lan dung, view eq.* khong tham chieu core_* nen khong bi keo theo. Bang nguon la bang
@@ -1319,6 +1322,7 @@ SUN_CORE_SCHEMAS = (SUN_CORE_VIEW,) + tuple(SUN_CORE_SRC.values())
 # cua file nay phai biet quyen sun_reader tren eq_* la hop le.
 EQ_VIEW = "eq"
 EQ_SRC = {"TMS": "eq_tms", "DJVN": "eq_djvn"}
+validate_source_mapping(EQ_SRC, "build_core.EQ_SRC")
 EQ_SCHEMAS = (EQ_VIEW,) + tuple(EQ_SRC.values())
 # Bang dung do cua load_eq (bang tam COPY, phan vung thang chua gan). Nap bi giet giua chung de lai chung toi lan nap
 # sau; sun_reader khong duoc cap quyen tren chung nen --check bo qua "khong SELECT duoc" rieng cac ten nay (khong thi

@@ -25,6 +25,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
+from app.planner.factory_registry import live_display_map, validate_factory_mapping  # MUSE-BAI57: nguon duy nhat
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,9 @@ USER_ID_MAX = 100
 _CAU_MAX = 300
 _X_MAX = 40
 # Khong co nha may thi tim ca hai; ma API -> routing key production de luu (TMS / DJVN nguoi dung quen goi)
-_API_VE_KHOA = {"FAC01": "TMS", "DJVN1": "DJVN"}
+# MUSE-BAI57: anh xa theo nha may suy tu factory_registry, kiem khoa luc nap.
+_API_VE_KHOA = live_display_map()
+validate_factory_mapping(_API_VE_KHOA, "ca_nhan._API_VE_KHOA")
 DB_TIMEOUT_S = 5.0
 
 
@@ -256,14 +259,14 @@ def kiem_ma(loai: str, gia_tri: Any, factory: Any = None) -> Dict[str, Any]:
     co = {nm: h for nm, h in theo_nm.items() if h}
     if not co:
         if fac_api:
-            khac = [_API_VE_KHOA.get(nm, nm) for nm in sorted(data) if nm != fac_api and _tim(nm)]
+            khac = [live_display_map().get(nm, nm) for nm in sorted(data) if nm != fac_api and _tim(nm)]
             if khac:
                 return {"nha_may_khac": khac}
         return {}
     if len(co) > 1:
-        return {"nhieu_nha_may": [_API_VE_KHOA.get(nm, nm) for nm in sorted(co)]}
+        return {"nhieu_nha_may": [live_display_map().get(nm, nm) for nm in sorted(co)]}
     nm, hits = next(iter(co.items()))
-    fac_luu = str(factory).strip().upper() if factory else _API_VE_KHOA.get(nm, nm)
+    fac_luu = str(factory).strip().upper() if factory else live_display_map().get(nm, nm)
     if len(hits) > 1:
         return {"mo_ho": hits, "factory": fac_luu}
     return {"ma": hits[0][0], "factory": fac_luu}

@@ -57,6 +57,7 @@ from app import response_blocks as rb
 from app.dw import gio_vn
 from app.dw import job_dem
 from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
+from app.planner.factory_registry import live_display_map, validate_factory_mapping  # MUSE-BAI57: nguon duy nhat
 
 # Duong dan tuyet doi nhu job_dem.DEFAULT_MES_ENV: job chay tu worktree khac (sun_job) van ghi / doc dung cho
 DEFAULT_OUT_DIR = "/home/sun_agent/sun/_data/job_dem/ra_soat"
@@ -473,7 +474,9 @@ LUA_CHON_HOI_KHAC = ("a) xếp vào TỰ LÀM (sinh việc); b) chủ SP trả l
                      "b — chẩn đoán chưa rõ, cần người xem câu gốc")
 LY_DO_CAM = {"ngoai_pham_vi": "Ngoài phạm vi Sun (B56 PHẠM VI: CẤM — chỉ ghi nhận, không cải tiến)"}
 LY_DO_CAM_KHAC = "Thuộc nhóm CẤM theo bảng PHAM_VI — chỉ ghi nhận"
-NHA_MAY_EVAL = {"FAC01": "TMS", "DJVN1": "DJVN"}
+# MUSE-BAI57: anh xa theo nha may suy tu factory_registry, kiem khoa luc nap.
+NHA_MAY_EVAL = live_display_map()
+validate_factory_mapping(NHA_MAY_EVAL, "ra_soat.NHA_MAY_EVAL")
 HOI_CSV_COT = ("ma_cau", "ngay", "nguon", "ma_viec", "cau_hoi", "lua_chon", "de_xuat", "trang_thai", "tra_loi",
                "ngay_tra_loi")
 
@@ -556,7 +559,7 @@ def sinh_viec(recs: list) -> dict:
         # request_id null (ban ghi cu): id theo bam cau da che — on dinh giua cac lan chay, khong ra "RS-None"
         rid = ds[0].get("request_id") or "q" + hashlib.sha1(v["cau_hoi"].encode("utf-8")).hexdigest()[:10]
         v["ca_eval"] = {"id": "RS-%s" % rid, "question": v["cau_hoi"],
-                        "factory": NHA_MAY_EVAL.get(v["nha_may"], v["nha_may"]),
+                        "factory": live_display_map().get(v["nha_may"], v["nha_may"]),
                         "nguon": {"request_id": ds[0].get("request_id"), "nguyen_nhan": ma}, "expect": {}}
         viec.append(v)
     hoi = []

@@ -67,6 +67,7 @@ from collections import namedtuple
 
 from app.dw import chup_api
 from app.dw import drive_fetch
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
 from app.dw import gio_vn
 from app.dw import load_raw as lr
 
@@ -133,7 +134,8 @@ BUOC_TUY_CHON = frozenset({CANH_BAO_STEP})
 # giu khoa job. 900 s la uoc luong (chua do tren sun_dw that) — chinh lai theo cot "Giay" cua buoc nay trong log
 # dem that dau tien.
 CANH_BAO_TIMEOUT = 900
-CANH_BAO_NHA_MAY = ("FAC01", "DJVN1")
+# MUSE-BAI57: doc tu factory_registry; noi dung ham dung live_factories() luc chay.
+CANH_BAO_NHA_MAY = live_factories()  # noqa: F841 — giu ten cu cho noi khac import
 
 Buoc = namedtuple("Buoc", "name module args")
 STEPS = (
@@ -1133,7 +1135,7 @@ def _canh_bao_lines_raw(rec: dict) -> list:
     if q["ngay"] is None:
         lines += ["%s." % _cb_txt(q.get("thong_diep") or "kho chưa có dữ liệu"), ""]
     nm = q["nha_may"]
-    facs = list(CANH_BAO_NHA_MAY) + sorted(f for f in nm if f not in CANH_BAO_NHA_MAY)
+    facs = list(live_factories()) + sorted(f for f in nm if f not in live_factories())
     for fac in facs:
         v = nm.get(fac)
         if v is None:

@@ -24,6 +24,7 @@ from urllib.parse import urlencode
 from app import columns
 from app.adapters import errors
 from app.ai import khung_tra_loi
+from app.planner.factory_registry import LIVE_MAP, live_factories  # MUSE-BAI57: nguon duy nhat
 
 logger = logging.getLogger(__name__)
 
@@ -211,13 +212,19 @@ def _heatmap_block(table: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------- link sang MES
-_DEFAULT_WEB_BASE = {
-    "TMS": "http://192.168.1.49", "DJVN": "http://192.168.1.49",
-    "FAC01_PROD": "http://192.168.1.49", "DJVN1_PROD": "http://192.168.1.49",
-    "FAC01_CLOUD": "http://113.161.32.179:9080", "DJVN1_CLOUD": "http://113.161.32.179:9080",
-    "FAC01": "http://113.161.32.179:9080", "DJVN1": "http://113.161.32.179:9080",
-    "FAC01_TEST": "http://113.161.32.179:9080", "DJVN1_TEST": "http://113.161.32.179:9080",
-}
+# MUSE-BAI57: base URL theo routing key, xay tu LIVE_MAP (cung URL, cung thu tu cu:
+# ten hien thi -> prod, <ma>_PROD -> prod, <ma>_CLOUD / <ma> / <ma>_TEST -> test).
+_DEFAULT_WEB_BASE = {}
+for _ten, _ma in LIVE_MAP.items():
+    _DEFAULT_WEB_BASE[_ten] = "http://192.168.1.49"
+for _ma in live_factories():
+    _DEFAULT_WEB_BASE[_ma + "_PROD"] = "http://192.168.1.49"
+for _ma in live_factories():
+    _DEFAULT_WEB_BASE[_ma + "_CLOUD"] = "http://113.161.32.179:9080"
+for _ma in live_factories():
+    _DEFAULT_WEB_BASE[_ma] = "http://113.161.32.179:9080"
+for _ma in live_factories():
+    _DEFAULT_WEB_BASE[_ma + "_TEST"] = "http://113.161.32.179:9080"
 
 # entity -> [ma man hinh MES]. Ma da doi chieu voi bang route cua MES FE. Ten man hinh vi/en/ko:
 # khung_tra_loi.TEN_MAN_HINH_MES (BAI 56 v5).
@@ -581,7 +588,8 @@ _KY_LUA_CHON = (
 )
 
 # Nha may hoi lai: (ma, nhom) — MOT nguon cho nut clarify factoryCode va cau app._hoi_nha_may.
-NHA_MAY_LUA_CHON = (("TMS", "production"), ("DJVN", "production"), ("FAC01_CLOUD", "test"), ("DJVN1_CLOUD", "test"))
+# MUSE-BAI57: suy tu LIVE_MAP (ten hien thi -> production, <ma>_CLOUD -> test), cung thu tu cu.
+NHA_MAY_LUA_CHON = tuple((ten, "production") for ten in LIVE_MAP) + tuple((ma + "_CLOUD", "test") for ma in live_factories())
 
 
 # Dong dau cua cau hoi lai DAY DU (menu co lua chon) cua app khac cau mac dinh cua khoi clarify o dung mot cho: ky

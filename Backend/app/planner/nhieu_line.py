@@ -267,10 +267,10 @@ def _nha_may_biet() -> set:
     try:
         codes = factory_registry._codes()
         if isinstance(codes, dict):
-            return {str(v).strip().upper() for v in codes.values() if isinstance(v, str) and v.strip()}
+            return {str(v).strip().upper() for v in codes.values() if isinstance(v, str) and v.strip()} | set(factory_registry.live_factories())
     except Exception:
         pass
-    return {"FAC01", "DJVN1"}
+    return set(factory_registry.live_factories())
 
 
 def anh_xa_pk(lines: Any, factory: Any, dong_danh_muc: Any) -> Dict[str, Any]:

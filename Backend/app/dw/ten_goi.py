@@ -63,9 +63,12 @@ import subprocess
 import sys
 import unicodedata
 
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
+
 log = logging.getLogger("ten_goi")
 
-FACTORIES = ("FAC01", "DJVN1")
+# MUSE-BAI57: doc tu factory_registry; noi dung ham dung live_factories() luc chay, khong dung hang dong bang.
+FACTORIES = live_factories()
 # Thu tu cot CSV — chu SP mo bang Excel, dien hai cot cuoi
 COLUMNS = ["stt", "nha_may", "loai", "ten_goi", "ma", "ten_danh_muc", "node_id", "nguon", "so_lan_dung", "dung_sai",
            "sua_thanh"]
@@ -532,7 +535,7 @@ def so_lan(g: dict, n: dict, src: str) -> int:
 def chon_dong(groups: list, q: int = SO_DONG_MOI_O) -> list:
     """Chia theo o (nha may x loai) roi dat thanh dong CSV (chua stt). Dong co '@' bi bo o day — lop chan cuoi."""
     rows = []
-    for fac in FACTORIES:
+    for fac in live_factories():
         for loai in LOAI:
             cell = [g for g in groups if g["factory"] == fac and g["loai"] == loai]
             for g in chon_o(cell, so_dong_o(cell, q), MAX_TEN_MOI_NUT.get(loai)):
@@ -580,7 +583,7 @@ def kiem_dong(rows: list) -> list:
     errs = []
     if not TONG_MIN <= len(rows) <= TONG_MAX:
         errs.append("tong %d dong, can %d-%d" % (len(rows), TONG_MIN, TONG_MAX))
-    for fac in FACTORIES:
+    for fac in live_factories():
         for loai in LOAI:
             k = sum(1 for r in rows if r["nha_may"] == fac and r["loai"] == loai)
             if k < O_MIN:
@@ -592,7 +595,7 @@ def kiem_dong(rows: list) -> list:
     for i, r in enumerate(rows, 1):
         if r.get("nguon") not in NGUON:
             errs.append("dong %d: nguon la %r" % (i, r.get("nguon")))
-        if r.get("loai") not in LOAI or r.get("nha_may") not in FACTORIES:
+        if r.get("loai") not in LOAI or r.get("nha_may") not in live_factories():
             errs.append("dong %d: nha_may/loai la %r/%r" % (i, r.get("nha_may"), r.get("loai")))
         # [0-9] chu khong isdigit(): "²", "①" la digit voi Python nhung int() nem loi
         if not re.fullmatch(r"[0-9]+", str(r.get("node_id", ""))):
@@ -832,7 +835,7 @@ def doc_tu_khoa_tam(path: str) -> dict:
         raise ValueError("file tu khoa la (khong phai object): %s" % path)
     out = {}
     for fac, kws in d.items():
-        if fac not in FACTORIES or not isinstance(kws, dict):
+        if fac not in live_factories() or not isinstance(kws, dict):
             raise ValueError("file tu khoa la: nha may %r" % fac)
         out[fac] = {}
         for k, kw in kws.items():
@@ -886,7 +889,7 @@ def _cutoff(table: str, f: str) -> str:
 
 def doc_danh_muc() -> list:
     nodes = []
-    for fac in FACTORIES:
+    for fac in live_factories():
         f = _lit(fac)
         scan = "core.fact_production_scan WHERE factory = %s AND %s" % (f, _cutoff("fact_production_scan", f))
         defect = "core.fact_defect WHERE factory = %s AND %s" % (f, _cutoff("fact_defect", f))
@@ -959,7 +962,7 @@ def doc_danh_muc() -> list:
 def ung_vien(toan_bo: list, top: int = TOP_CANDIDATES) -> list:
     """Top `top` nut theo so_lan_dung moi (nha may, loai) — chi nhung nut nay duoc xep vao o."""
     out = []
-    for fac in FACTORIES:
+    for fac in live_factories():
         for loai in LOAI:
             cell = [n for n in toan_bo if n["factory"] == fac and n["loai"] == loai]
             out += sorted(cell, key=lambda n: (-n["freq"], n["node_id"]))[:top]
@@ -1002,7 +1005,7 @@ def phan_tich_raw(s: str) -> dict:
     out = {}
     for part in (s or "").split(","):
         fac, _, db = part.partition("=")
-        if fac.strip() not in FACTORIES or not db.strip():
+        if fac.strip() not in live_factories() or not db.strip():
             raise ValueError("--tu-khoa: can dang FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD, nhan %r" % part)
         if fac.strip() in out:
             # ghi de im lang = quet nham ban sao cua nha may do ma khong ai biet

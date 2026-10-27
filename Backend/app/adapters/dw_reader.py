@@ -34,6 +34,7 @@ import asyncpg
 from app.dw import gio_vn
 from app.dw import hoi_sau as hs
 from app.dw import truy_vet as tv
+from app.planner.factory_registry import validate_factory_mapping  # MUSE-BAI57: kiem khoa anh xa
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,9 @@ SQL_STOCK_MONTH = (
 # Ngay ban sao: build_sun_core ghi ten DB raw nguon (vd raw_tms_20260918) vao COMMENT cua schema core_tms/core_djvn.
 # Khong doc quan he nao (khong FROM) — chi ham danh muc chuan, role nao cung goi duoc.
 SQL_SNAPSHOT = "SELECT obj_description(to_regnamespace($1)::oid, 'pg_namespace')"
+# Anh xa theo nha may (du lieu rieng tung nha may, khong phai danh sach): khoa phai == nha may song.
 SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
+validate_factory_mapping(SNAPSHOT_SCHEMA, "dw_reader.SNAPSHOT_SCHEMA")
 
 # B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
 # vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,

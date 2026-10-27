@@ -33,9 +33,12 @@ from app.dw import build_core as bc
 from app.dw import hoi_sau
 from app.dw import job_dem as jd
 
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
+
 log = logging.getLogger("xem_graph")
 
-NHA_MAY = ("FAC01", "DJVN1")
+# MUSE-BAI57: doc tu factory_registry; noi dung ham dung live_factories() luc chay.
+NHA_MAY = live_factories()
 # Loai nut co ten KHONG phai nguoi (doi chieu KG_NODE_SOURCE 09/10): partner la ten cong ty / cua hang (i_national_name),
 # po khong co ten. Them loai moi vao kho ma khong them vao day -> ten bi an, khong lo.
 LOAI_CO_TEN = ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
@@ -110,7 +113,7 @@ def dung_du_lieu(nut_tho, canh_tho) -> dict:
     nm, khoa = {}, {}
 
     def fac(f):
-        if f not in NHA_MAY:
+        if f not in live_factories():
             raise XemGraphError("nha may la trong graph: %r" % (f,))
         if f not in nm:
             nm[f] = {"n": [], "e": []}
@@ -237,7 +240,7 @@ def html_so_do(du_lieu) -> str:
         return "<p>Graph rỗng: kg_node / kg_edge không có dòng nào.</p>"
     loai, rel = du_lieu["loai"], du_lieu["rel"]
     out = []
-    for f in NHA_MAY:
+    for f in live_factories():
         d = du_lieu["nm"].get(f)
         if d is None:
             out.append("<h3>%s</h3><p>Không có nút nào.</p>" % esc(f))

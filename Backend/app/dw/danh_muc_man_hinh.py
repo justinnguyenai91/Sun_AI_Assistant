@@ -38,10 +38,12 @@ import subprocess
 import sys
 
 from app.dw.ten_goi import boc_o, mo_o
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
 
 log = logging.getLogger("danh_muc_man_hinh")
 
-FACTORIES = ("FAC01", "DJVN1")
+# MUSE-BAI57: doc tu factory_registry; noi dung ham dung live_factories() luc chay.
+FACTORIES = live_factories()
 NGAY = 365
 TIMEOUT = 1200
 # i_param dai toi 29 MB (phieu, danh sach nhan): khong phan tich, chi danh dau khoa gia (param_qua_dai)
@@ -429,7 +431,7 @@ def gop(rows: list, menu: dict) -> list:
     for r in rows:
         fac, n = r.get("fac"), _dem(r.get("n"))
         k, d = r.get("khoa"), r.get("dang")
-        if fac not in FACTORIES or n is None or (k is not None and (not khoa_dang_ten(k) or d not in DANG)):
+        if fac not in live_factories() or n is None or (k is not None and (not khoa_dang_ten(k) or d not in DANG)):
             bo += 1
             continue
         # ma la doi sang (ma_trang_la) TRUOC khi dem / gom: cac dong trung sau khi doi cong luot o buoc gom duoi,
@@ -503,7 +505,7 @@ _ITEM = r"(.+)=([a-z_]+):([0-9]{1,12}):([0-9]{1,12})"
 def kiem_dong(r: dict, i: int, menu: dict = None) -> list:
     """Kiem hinh dang mot dong (khong can dong khac). Luat dem trang nam o kiem_bang()."""
     e = []
-    if r.get("nha_may") not in FACTORIES:
+    if r.get("nha_may") not in live_factories():
         e.append("dong %d: nha_may la" % i)
     p = r.get("ma_man_hinh", "")
     # ma ngoai MA_TRANG chi qua khi doi chieu duoc voi menu that (tester L2: "nguyenvana" gan trong_menu=Y)
@@ -646,7 +648,7 @@ def phan_tich_raw(s: str) -> dict:
     for part in (s or "").split(","):
         fac, _, db = part.partition("=")
         fac, db = fac.strip(), db.strip()
-        if fac not in FACTORIES or not db or fac in out:
+        if fac not in live_factories() or not db or fac in out:
             raise ValueError("--raw: can FAC01=raw_tms_YYYYMMDD,DJVN1=raw_djvn_YYYYMMDD (khong lap nha may)")
         out[fac] = db
     return out

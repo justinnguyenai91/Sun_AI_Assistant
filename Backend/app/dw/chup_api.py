@@ -39,6 +39,7 @@ import httpx
 from app.adapters import mes_cau_hinh
 from app.dw import check_api as ca
 from app.dw import gio_vn
+from app.planner.factory_registry import validate_factory_mapping  # MUSE-BAI57: kiem khoa anh xa
 
 # 23 cau hien can ~18 luot (17 yeu cau, loi TMS 07..08 co 2 trang). Tran cung chan vong lat trang hong (totalPages
 # khong ngung tang) hay danh sach yeu cau phinh ra lam cham MES that
@@ -47,7 +48,9 @@ PAGE_SIZE = 500
 TIMEOUT = 120
 PREFIX_DEFAULT = "/api/rest/v1"
 # factoryPks khi MES_FACTORY_DEFAULT_PARAMS khong co (gia tri cua snapshot 18/09)
+# Anh xa theo nha may: khoa phai == nha may song, kiem luc nap.
 DEFAULT_PKS = {"FAC01": "FAC01-6", "DJVN1": "DJVN1-13"}
+validate_factory_mapping(DEFAULT_PKS, "chup_api.DEFAULT_PKS")
 # Tham so recorder bo khoi khoa ten file (giu dung ham bam cua mes_recorder._key)
 _IGNORED_PARAMS = {"_t", "timestamp"}
 

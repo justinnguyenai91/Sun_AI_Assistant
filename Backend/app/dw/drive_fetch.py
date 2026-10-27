@@ -37,6 +37,7 @@ import time
 import httpx
 
 from app.dw import gio_vn
+from app.planner.factory_registry import LIVE_MAP  # MUSE-BAI57: nguon duy nhat (khong vong: planner chi stdlib)
 
 log = logging.getLogger("drive_fetch")
 
@@ -418,7 +419,7 @@ def deadline_vn(start: dt.datetime, han_chot):
     return start.replace(hour=int(h), minute=int(m or 0), second=0, microsecond=0)
 
 
-def run(dest: str, client=None, sources=("TMS", "DJVN"), dry_run: bool = False, tai_lai: bool = False,
+def run(dest: str, client=None, sources=tuple(LIVE_MAP), dry_run: bool = False, tai_lai: bool = False,
         ket_qua=None, cho_quota=CHO_QUOTA_PHUT, han_chot=HAN_CHOT, sleep=time.sleep, clock=None) -> bool:
     """Tai file moi nhat cua tung nguon. Tra True khi moi nguon deu co file day du (hoac da nap OK ma file da don).
 
@@ -504,7 +505,7 @@ def default_dest() -> str:
 def main(argv=None, client=None) -> int:
     ap = argparse.ArgumentParser(description="Tai backup SQL moi nhat tu Google Drive")
     ap.add_argument("--dest", default=None, help="thu muc dich (mac dinh: env DW_BACKUP_DIR, /data/backups, <repo>/_data/backups)")
-    ap.add_argument("--source", action="append", choices=["TMS", "DJVN"], help="chi tai nguon nay (lap lai duoc)")
+    ap.add_argument("--source", action="append", choices=list(LIVE_MAP), help="chi tai nguon nay (lap lai duoc)")
     ap.add_argument("--dry-run", action="store_true", help="chi liet ke va cho biet se tai gi")
     ap.add_argument("--tai-lai", action="store_true",
                     help="tai lai ca ban da nap OK ma don_dep da xoa file (mac dinh bo qua)")
@@ -529,7 +530,7 @@ def main(argv=None, client=None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     dest = a.dest or default_dest()
     log.info("thu muc dich: %s", dest)
-    sources = tuple(a.source or ("TMS", "DJVN"))
+    sources = tuple(a.source or LIVE_MAP)
     kq = {}
     ok = run(dest, client=client, sources=sources, dry_run=a.dry_run, tai_lai=a.tai_lai, ket_qua=kq,
              cho_quota=waits, han_chot=a.han_chot)

@@ -52,8 +52,11 @@ from app.dw.ten_goi import boc_o, mo_o
 
 log = logging.getLogger("bat_thuong")
 
+from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
+
 V = bc.SUN_CORE_VIEW
-FACTORIES = ("FAC01", "DJVN1")
+# MUSE-BAI57: doc tu factory_registry; noi dung ham dung live_factories() luc chay.
+FACTORIES = live_factories()
 CHI_SO = ("san_luong", "ty_le_loi_tp", "dung_line_phut", "dung_may_phut", "loi_lk_lan")
 DON_VI = {"san_luong": "sp", "ty_le_loi_tp": "sp lỗi/sp", "dung_line_phut": "phút", "dung_may_phut": "phút",
           "loi_lk_lan": "lượt ghi"}
@@ -120,7 +123,7 @@ def kiem_ky(tu, den, hom_nay=None):
     # Thang cua `den` phai da qua het (luat chung gio_vn, B64-8); "%04d" chu khong strftime: nam < 1000 van du 4 so
     if not gio_vn.thang_da_qua("%04d-%02d" % (d1.year, d1.month), hn):
         raise BatThuongError("den %s thuoc thang chua dong (hom nay %s): chi xet thang da dong" % (d1, hn))
-    for fac in FACTORIES:
+    for fac in live_factories():
         g = bc.go_live_date(fac)
         if g and d0 < datetime.date.fromisoformat(g):
             raise BatThuongError("tu %s truoc moc go-live %s cua %s (du lieu truoc moc la test)" % (d0, g, fac))
@@ -134,7 +137,7 @@ def kiem_ky(tu, den, hom_nay=None):
 def _go_live_sql(cot):
     """Dieu kien loai ngay truoc moc go-live (nen cua ngay dau ky cung khong lan vao du lieu test)."""
     parts = []
-    for fac in FACTORIES:
+    for fac in live_factories():
         g = bc.go_live_date(fac)
         if g:
             parts.append("NOT (%s.factory = '%s' AND %s.date < DATE '%s')" % (cot, fac, cot, g))
@@ -349,7 +352,7 @@ def chon(ung_vien):
         nm[u["nha_may"]] = nm.get(u["nha_may"], 0) + 1
         nmcs[k] = nmcs.get(k, 0) + 1
         out.append(u)
-    out.sort(key=lambda u: (FACTORIES.index(u["nha_may"]), u["ngay"], u["line_code"], CHI_SO.index(u["chi_so"])))
+    out.sort(key=lambda u: (live_factories().index(u["nha_may"]), u["ngay"], u["line_code"], CHI_SO.index(u["chi_so"])))
     res = []
     for i, u in enumerate(out, 1):
         row = {c: u.get(c, "") for c in COLUMNS}
@@ -446,7 +449,7 @@ def do_nguong(nhan_rows, ung_vien, nguong_list=NGUONG_DO, so_ngay=None):
     for r in nhan_rows:
         n = nhan(r.get("su_co_that"))
         cs = (r.get("chi_so") or "").strip()
-        if r.get("nha_may") not in FACTORIES or vuot(r.get("diem"), cs, Decimal(0)) is None:
+        if r.get("nha_may") not in live_factories() or vuot(r.get("diem"), cs, Decimal(0)) is None:
             tk["bo"] += 1
             continue
         if n is None:
@@ -454,7 +457,7 @@ def do_nguong(nhan_rows, ung_vien, nguong_list=NGUONG_DO, so_ngay=None):
             continue
         tk[n] += 1
         hop_le.append((cs, r.get("diem"), n))
-    uv = [u for u in ung_vien if u.get("nha_may") in FACTORIES and vuot(u.get("diem"), u.get("chi_so"), 0) is not None]
+    uv = [u for u in ung_vien if u.get("nha_may") in live_factories() and vuot(u.get("diem"), u.get("chi_so"), 0) is not None]
     tk["ung_vien_bo"] = len(ung_vien) - len(uv)
     bang = []
     for ten, bo in CHE_DO:
@@ -463,7 +466,7 @@ def do_nguong(nhan_rows, ung_vien, nguong_list=NGUONG_DO, so_ngay=None):
             bao = [n for cs, d, n in hop_le if cs not in bo and vuot(d, cs, ng)]
             dung = bao.count("co")
             nm = {}
-            for fac in FACTORIES:
+            for fac in live_factories():
                 dem = {}
                 for u in uv:
                     if u["nha_may"] == fac and u["chi_so"] not in bo and vuot(u["diem"], u["chi_so"], ng):
@@ -483,7 +486,7 @@ def chon_nguong(bang, che_do="co_san_luong", toi_da=CANH_BAO_TOI_DA_NGAY):
     """Nguong thap nhat ma MOI nha may co TB canh bao / ngay <= toi_da. Nha may khong co ngay hoat dong (tb None)
     -> khong do duoc -> khong chon (khong chac thi khong quyet)."""
     for b in sorted((b for b in bang if b["che_do"] == che_do), key=lambda b: b["nguong"]):
-        tbs = [b["nha_may"][f]["tb_ngay"] for f in FACTORIES]
+        tbs = [b["nha_may"][f]["tb_ngay"] for f in live_factories()]
         if all(t is not None and t <= toi_da for t in tbs):
             return b["nguong"]
     return None
@@ -497,12 +500,12 @@ def bang_md(bang, tk):
     out = ["Nhan: %d co, %d khong, %d chua danh dau, %d dong bo (diem hong / chi so la / nha may la)" % (
         tk["co"], tk["khong"], tk["chua_nhan"], tk["bo"]), "",
         "| che do | nguong | dong bat thuong (CSV) | su co that | ti le su co that | phu su co that | " +
-        " | ".join("%s TB/ngay | %s max | %s ngay >%d" % (f, f, f, CANH_BAO_TOI_DA_NGAY) for f in FACTORIES) + " |",
-        "|" + "---|" * (6 + 3 * len(FACTORIES))]
+        " | ".join("%s TB/ngay | %s max | %s ngay >%d" % (f, f, f, CANH_BAO_TOI_DA_NGAY) for f in live_factories()) + " |",
+        "|" + "---|" * (6 + 3 * len(live_factories()))]
     for b in bang:
         o = [b["che_do"], _fmt(b["nguong"], 1), str(b["bat_thuong"]), str(b["su_co"]), _pt(b["ti_le_su_co"]),
              _pt(b["phu_su_co"])]
-        for f in FACTORIES:
+        for f in live_factories():
             m = b["nha_may"][f]
             o += ["—" if m["tb_ngay"] is None else _fmt(m["tb_ngay"], 2), str(m["max_ngay"]),
                   "%d/%d" % (m["ngay_tren_toi_da"], m["so_ngay"])]
@@ -514,7 +517,7 @@ def ngay_hoat_dong(rows, tu, den):
     """{nha may: so ngay co it nhat mot line hoat dong trong [tu, den]}."""
     s = {}
     for r in rows:
-        if r.get("factory") in FACTORIES and r.get("line_id") not in (None, "") and hoat_dong(r):
+        if r.get("factory") in live_factories() and r.get("line_id") not in (None, "") and hoat_dong(r):
             d = _ngay_dong(r["date"])
             if tu <= d <= den:
                 s.setdefault(r["factory"], set()).add(d)
@@ -527,7 +530,7 @@ def canh_bao(ung_vien, ngay, nguong=NGUONG_CANH_BAO, bo_chi_so=CANH_BAO_BO_CHI_S
     ngay = _ngay(ngay, "ngay").isoformat()
     nguong = nguong_hop_le(nguong)
     kq = {"ngay": ngay, "nguong": _fmt(nguong, 2), "bo_chi_so": list(bo_chi_so), "nha_may": {}, "tong": 0}
-    for fac in FACTORIES:
+    for fac in live_factories():
         if co_du_lieu is not None and fac not in co_du_lieu:
             kq["nha_may"][fac] = {"so": 0, "muc": [], "thong_diep": "không có dữ liệu ngày này"}
             continue
@@ -555,7 +558,7 @@ WHERE o.factory IN ('FAC01', 'DJVN1') AND o.line_id IS NOT NULL AND o.out_qty > 
 def nha_may_co_san_luong(rows, d):
     """Nha may co it nhat mot line ra san luong ngay d: chi lich ma 0 san luong co the la kho chua nap het ngay do,
     ghi "khong co du lieu" an toan hon "khong co canh bao"."""
-    return {r.get("factory") for r in rows if r.get("factory") in FACTORIES and r.get("line_id") not in (None, "")
+    return {r.get("factory") for r in rows if r.get("factory") in live_factories() and r.get("line_id") not in (None, "")
             and _ngay_dong(r["date"]) == d and (_so(r.get("out_qty")) or 0) > 0}
 
 
@@ -721,7 +724,7 @@ def kiem_rows(rows, run, hom_nay=None):
         if r.get("stt") != str(i):
             errs.append("%s: stt %r, phai %d" % (p, r.get("stt"), i))
         f, cs, lc = r.get("nha_may"), r.get("chi_so"), r.get("line_code")
-        if f not in FACTORIES:
+        if f not in live_factories():
             errs.append("%s: nha_may la %r" % (p, f))
             continue
         if cs not in CHI_SO:
