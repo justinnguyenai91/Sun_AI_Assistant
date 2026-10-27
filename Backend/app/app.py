@@ -1143,10 +1143,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     from app.adapters import data_notes as _dn_gb
                     _giu = ", ".join(str(g) for g in _moi if g != "line")
                     _mat = ", ".join(str(g) for g in _rot)
-                    _dn_gb.mark_note(
-                        "Ket qua gom theo line va %s; chieu %s khong con duoc gom trong bang nay." % (_giu, _mat),
-                        "Results are grouped by line and %s; the %s dimension is not grouped in this table." % (_giu, _mat),
-                        "결과는 라인과 %s 기준으로 그룹화됩니다. %s 차원은 이 표에 그룹화되지 않았습니다." % (_giu, _mat))
+                    _dn_gb.ghi_cau("nlc_gom_line", giu=_giu, mat=_mat)
                 _a["group_by"] = _moi
         return False
     # 1) ma go thang
