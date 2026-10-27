@@ -63,9 +63,13 @@ ghi() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 dong() {
   grep -m1 -iE "^ *(\*\*)?$2(\*\*)? *:" "$1" 2>/dev/null | sed -E 's/^[^:]*: *//; s/\*//g; s/[[:space:]]+$//'
 }
+# Lan du phong (chu SP 27/10 15:45: M3 chi nhan viec khi M1+M2 deu ban hoac mot lan hong mat cham cheo -> S2 giao
+# dich danh). Lan du phong KHONG nhan goi "bất kỳ"/"any" va khong nam trong MOI_LAN; chi nhan goi ghi ro ten minh.
+DU_PHONG="${MUSE_DU_PHONG:-M3}"
+la_du_phong() { case " $DU_PHONG " in *" $1 "*) return 0;; esac; return 1; }
 co_luong() {  # $1 = gia tri dong (vd "M1|M2", "M2 (cham)", "bất kỳ"); dung neu co luong minh
   local t
-  echo "$1" | grep -qiE '^(b.{1,3}t k.{1,3}|any)$' && return 0
+  echo "$1" | grep -qiE '^(b.{1,3}t k.{1,3}|any)$' && { la_du_phong "$LUONG" && return 1; return 0; }
   for t in $(echo "$1" | tr '|,/;+' '     '); do
     [ "$(echo "$t" | tr 'a-z' 'A-Z')" = "$LUONG" ] && return 0
   done
@@ -118,8 +122,8 @@ giu_khoa() {
 }
 
 # Goi giao lai uu tien lan kia: chi khi de KHONG co dong "Không giao" (dong do la luat nguoi cham khac nguoi lam, giu
-# nguyen). Dong "Luồng" dau tien -> moi lan trong MUSE_LANES ("M1|M2|M3"), them "Không giao: <luong nay>" ngay sau.
-MOI_LAN="${MUSE_LANES:-M1 M2 M3}"
+# nguyen). Dong "Luồng" dau tien -> moi lan trong MUSE_LANES ("M1|M2", khong gom lan du phong), them "Không giao: <luong nay>".
+MOI_LAN="${MUSE_LANES:-M1 M2}"
 doi_lan_kia() {
   L="$LUONG" LL="${MOI_LAN// /|}" perl -i -pe 'if (!$xong && /^ *(\*\*)?lu.{1,3}ng(\*\*)? *:/i) { $_ = "Luồng: $ENV{LL}\nKhông giao: $ENV{L}\n"; $xong = 1 }' "$1"
 }

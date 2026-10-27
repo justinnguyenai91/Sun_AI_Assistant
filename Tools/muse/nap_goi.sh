@@ -22,7 +22,7 @@ HANG="${MUSE_HANG_CHO:-$INBOX/.hang_cho}"
 LOGCHUNG="${MUSE_LOGCHUNG:-/srv/muse/log}"
 LOG="$LOGCHUNG/nap_goi.log"
 TOIDA="${MUSE_TOI_DA:-2}"
-LANES="${MUSE_LANES:-M1 M2 M3}"
+LANES="${MUSE_LANES:-M1 M2}"   # M3 la lan du phong (chu SP 27/10 15:45): khong tu nap, S2 giao dich danh khi M1+M2 ban / mat cham cheo
 
 ghi() {
   echo "$*"

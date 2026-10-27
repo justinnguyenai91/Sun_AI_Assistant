@@ -267,7 +267,7 @@ ca_gw() {
   CHAT_GIAY=0 chay M1
   [ "$(nhat)" = "MUSE-G" ] || { echo "  nhat: $(nhat) (L2 khong duoc ve lai M1)"; return 1; }
   grep -q '^CHAT-MODE lan 1: muse-gw' "$T/outbox/MUSE-G/DA-CHUYEN.txt" || { echo "  thieu DA-CHUYEN"; return 1; }
-  [ "$(grep -cE '^Luồng: M1\|M2\|M3$' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ] && grep -q '^Không giao: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 chua doi lan"; return 1; }
+  [ "$(grep -cE '^Luồng: M1\|M2$' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ] && grep -q '^Không giao: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 chua doi lan"; return 1; }
   chay M2
   [ "$(nhat)" = "MUSE-G MUSE-G-L2" ] || { echo "  M2 khong nhan L2: $(nhat)"; return 1; }
 }
@@ -351,6 +351,19 @@ ca_nl() { # $1 kieu goi dau (thay_runner | thay_hong)
 }
 ca_nl_moi() { ca_nl thay_runner; }
 ca_nl_hong() { ca_nl thay_hong; }
+# ===== (dp) M3 la lan du phong: khong nhan goi "bất kỳ", chi nhan goi ghi ro M3 =====
+ca_dp() {
+  moi; mkdir -p "$T/home/.cline-m3"; touch "$T/home/.cline-m3/.dang_nhap_ok"
+  goi MUSE-DPA "bất kỳ" 1 thuong
+  chay M3
+  [ "$(nhat)" = "" ] || { echo "  M3 nhan goi bat ky: $(nhat)"; return 1; }
+  goi MUSE-DPB M3 2 thuong
+  chay M3
+  [ "$(nhat)" = "MUSE-DPB" ] || { echo "  M3 khong nhan goi ghi ro M3: $(nhat)"; return 1; }
+  chay M1
+  [ "$(nhat)" = "MUSE-DPB MUSE-DPA" ] || { echo "  M1 khong nhan goi bat ky: $(nhat)"; return 1; }
+}
+kiem "(dp) M3 du phong: bo goi bat ky, nhan goi ghi ro M3; M1 van nhan goi bat ky" ca_dp
 kiem "(nl1) file runner bi thay -> nap lai luc ranh, goi dang chay giu XONG/rc, goi sau chay ban moi" ca_nl_moi
 kiem "(nl2) ban moi loi cu phap -> giu ban cu, log 1 lan, van chay tiep" ca_nl_hong
 
@@ -375,6 +388,7 @@ if [ "${1:-}" = "--dot-bien" ]; then
   dot_bien "L2 khong doi lan" 's/|| doi_lan_kia /|| true /' ca_gw
   dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
   dot_bien "bo khoi kiem co bao tri" 's/if \[ -e "\$CO_BAO_TRI" \]; then/if false; then/' ca_n3a
+  dot_bien "lan du phong nhan goi bat ky" 's/la_du_phong "\$LUONG" \&\& return 1; return 0;/return 0;/' ca_dp
   dot_bien "khong tu nap lai" 's/; exec bash "\$TU_THAN" "\$LUONG"$/; :/' ca_nl_moi
   dot_bien "nap ca ban loi cu phap" 's/if bash -n "\$TU_THAN" 2>\/dev\/null; then/if true; then/' ca_nl_hong
 fi
