@@ -584,7 +584,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         from app.planner import thoi_gian_ghep as _tg
 
         _khung_args = _tg.khung_tu_args(args)
-        if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
+        if _khung_args is None and _tg.bat() and not (args.get("gio_tu") or args.get("gio_den")):
             _frame = _tg.parse(str(text or ""), gio_vn.hom_nay())
     except Exception:
         _khung_args, _frame = None, None

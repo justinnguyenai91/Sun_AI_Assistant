@@ -21,6 +21,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _mhm_p4p5_lib import (HOM_NAY, LLM, check, dat_mes, hang_quet, hoi, ket, lich_hang, luot_lich, luot_quet,  # noqa: E402
                            vn_dt, Ctx)
+from app.planner import thoi_gian_ghep as TG  # noqa: E402
+from app.planner import tool_selector as TS  # noqa: E402
 
 HOM = HOM_NAY.isoformat()
 HQ = "2026-10-20"
@@ -39,6 +41,56 @@ def goi_ngay(res):
     """Các lượt MES khác lịch ca/quét serial, có from == to == hôm nay."""
     return [(p, q) for p, q in res["mes"] if q.get("from") == HOM and q.get("to") == HOM and "work-calendar" not in p]
 
+
+# ============ PHAN 1 — ca ARGS / khung tang 1 (3.1a): XANH khi co bo_nhan_cau_yaml TAT (mac dinh) ============
+# LLM tang 1 (3.2) se dien bat_dau/ket_thuc; o day gia lap bang cach tiem args vao ke hoach dem_serial, cau chu KHONG chua cum ghep.
+CAU_TRON = "Đếm số serial đi qua máy EOLE 1 nhé"
+_goc_plan = TS.dem_serial_plan
+_ARGS = {}
+
+
+def _plan_tiem(user_input, ctx=None):
+    p = _goc_plan(user_input, ctx)
+    if p is not None and _ARGS:
+        p = dict(p)
+        p["args"] = dict(_ARGS)
+    return p
+
+
+TS.dem_serial_plan = _plan_tiem
+assert not TG.bat(), "yaml mac dinh phai TAT co bo_nhan_cau_yaml"
+
+_ARGS.update({"bat_dau": "dau_ca", "ket_thuc": "bay_gio"})
+dat_mes(lich=LICH1, quet=QUET)
+r = hoi(CAU_TRON)
+check("AR1 args dau_ca->bay_gio: 1 luot lich, quet, so = 3", len(luot_lich(r)) == 1 and so_dem(r["text"]) == 3, (r["text"][:200], r["mes"]))
+check("AR2 args: cau noi khung 07:30 -> 15:20", "07:30" in r["text"] and "15:20" in r["text"], r["text"][:300])
+dat_mes(lich=[], quet=QUET)
+r = hoi(CAU_TRON)
+check("AR3 args khong lich: 06:00, so = 4, noi mac dinh", so_dem(r["text"]) == 4 and "06:00" in r["text"]
+      and ("mặc định" in r["text"] or "không có lịch" in r["text"]), r["text"][:300])
+dat_mes(lich=LICH1, quet=QUET, lich_loi=RuntimeError("mes 503"))
+r = hoi(CAU_TRON)
+check("AR4 args lich loi: so = 4, noi khong lay duoc lich", so_dem(r["text"]) == 4 and "không lấy được lịch" in r["text"], r["text"][:300])
+dat_mes(lich=LICH1, quet=QUET, now=vn_dt("07:00"))
+r = hoi(CAU_TRON)
+check("AR5 args truoc dau ca: chua vao ca, khong quet", "chưa vào ca" in r["text"] and not luot_quet(r), (r["text"][:200], r["mes"]))
+dat_mes(lich=LICH1, quet=QUET, now=vn_dt("21:00"))
+_ARGS.clear()
+_ARGS.update({"bat_dau": HOM + "T08:00", "ket_thuc": HOM + "T09:30"})
+r = hoi(CAU_TRON)
+check("AR6 args gio cu the 08:00-09:30: so = 2, KHONG goi lich", so_dem(r["text"]) == 2 and not luot_lich(r), (r["text"][:200], r["mes"]))
+dat_mes(lich=LICH1, quet=QUET)
+_ARGS.clear()
+_ARGS.update({"bat_dau": "dau_ca", "ket_thuc": HOM + "T10:00"})
+r = hoi(CAU_TRON)
+check("AR7 args dau_ca->10:00: 07:30-10:00, so = 2", so_dem(r["text"]) == 2 and "10:00" in r["text"], r["text"][:300])
+_ARGS.clear()
+TS.dem_serial_plan = _goc_plan
+
+# ============ PHAN 2 — ca NHAN CAU bang YAML (cho 3.2): chay voi co BAT qua monkeypatch, khong sua yaml ============
+_bat_goc = TG.bat
+TG.bat = lambda: True
 
 # ---- A. B99: đếm serial "từ sáng tới giờ", lịch có ca 07:30
 dat_mes(lich=LICH1, quet=QUET)
@@ -116,4 +168,5 @@ r = hoi("Hôm qua từ sáng tới giờ sản lượng TMS")
 check("J1 'hôm qua từ sáng tới giờ' không được trả kỳ hôm nay như thể là câu 'hôm nay'",
       not goi_ngay(r), (r["mes"], r["text"][:200]))
 
+TG.bat = _bat_goc
 ket("MHM-P4-GHEP")

@@ -13,6 +13,10 @@
 
 gio_mac_dinh: "06:00"
 
+# Bo nhan cau bang cum tu (mau/ngay_hom_qua ben duoi) la DU PHONG khi LLM loi (luat 2 KE-HOACH-VIEC):
+# mac dinh TAT. Tat -> parse() khong duoc goi o time_expressions.find/hieu_thoi_gian va dem_serial_service.chay.
+bo_nhan_cau_yaml: false
+
 # Dau hieu ngay hom qua (chi xet trong cum + 30 ky tu dung truoc cum).
 ngay_hom_qua:
   vi:

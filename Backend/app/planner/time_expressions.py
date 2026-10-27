@@ -1147,6 +1147,13 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     if r is not None:
         _danh_dau_tuong_lai(r, today)
         return r
+    try:
+        from app.planner import thoi_gian_ghep as _tgb
+
+        if not _tgb.bat():
+            return None  # co tat: y het hanh vi cu (khong thu moc ghep)
+    except Exception:
+        return None
     # P4-GHEP: moc ghep chi them khi bo doc cu khong ra moc nao (giu nguyen moi hanh vi cu
     # khi da co moc). Neu co cum hoi_lai thi van None theo luat B64-5 v3.
     try:
@@ -1535,7 +1542,7 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     try:
         from app.planner import thoi_gian_ghep as _tg
 
-        _ghep = _tg.parse(t, today)
+        _ghep = _tg.parse(t, today) if _tg.bat() else None
     except Exception:
         _ghep = None
     if _ghep is not None:

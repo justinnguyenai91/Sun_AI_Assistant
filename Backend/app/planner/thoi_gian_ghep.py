@@ -42,6 +42,7 @@ def _load() -> Dict[str, Any]:
         return _CACHE["doc"]
     doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
     out: Dict[str, Any] = {"gio_mac_dinh": str(doc.get("gio_mac_dinh") or ""),
+                            "bo_nhan_cau_yaml": doc.get("bo_nhan_cau_yaml") is True,
                             "ngay_hom_qua": [], "mau": []}
     for lang in _LANGS:
         for p in ((doc.get("ngay_hom_qua") or {}).get(lang) or []):
@@ -61,6 +62,14 @@ def _load() -> Dict[str, Any]:
                            "moc_cuoi": mau.get("moc_cuoi"), "patterns": pats})
     _CACHE["stamp"], _CACHE["doc"] = stamp, out
     return out
+
+
+def bat() -> bool:
+    """Co bo_nhan_cau_yaml trong yaml (mac dinh tat). Tat -> khong ai goi parse() nhan cau."""
+    try:
+        return bool(_load().get("bo_nhan_cau_yaml"))
+    except Exception:
+        return False
 
 
 def gio_mac_dinh() -> str:
