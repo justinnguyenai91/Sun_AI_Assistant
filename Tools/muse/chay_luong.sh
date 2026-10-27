@@ -2,7 +2,7 @@
 # Luong phu Muse chay khong can nguoi duyet (Cline CLI headless) — chay duoi user muse_dev trong tmux.
 # Ban goc: Tools/muse/chay_luong.sh tren sun/job — sua o do, roi S2 chep len /srv/muse/tools (chep file moi + mv nguyen tu,
 # KHONG sua tai cho file dang chay: bash doc script dan dan).
-# Dung: bash /srv/muse/tools/chay_luong.sh M1     (hoac M2)
+# Dung: bash /srv/muse/tools/chay_luong.sh M1     (hoac M2, M3)
 #
 # Nhan goi (TRA-LOI-S2-2610 muc 4):
 #   - Goi = /srv/muse/inbox/<ma>/de-bai.md. Dong "Luồng:" nhan "M1", "M2" hoac nhieu luong "M1|M2" (luong nao ranh
@@ -31,7 +31,7 @@ set -u
 export NVM_DIR="$HOME/.nvm"; [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" >/dev/null 2>&1
 CLINE="${MUSE_CLINE:-cline}"
 command -v "$CLINE" >/dev/null || { echo "Khong tim thay lenh $CLINE (nvm?)" >&2; exit 1; }
-LUONG="${1:?Can ten luong: M1 hoac M2}"
+LUONG="${1:?Can ten luong: M1, M2 hoac M3}"
 case "$LUONG" in M[0-9]) ;; *) echo "Ten luong phai dang M<so> (M1, M2)" >&2; exit 2;; esac
 INBOX="${MUSE_INBOX:-/srv/muse/inbox}"
 OUTBOX="${MUSE_OUTBOX:-/srv/muse/outbox}"
@@ -118,9 +118,10 @@ giu_khoa() {
 }
 
 # Goi giao lai uu tien lan kia: chi khi de KHONG co dong "Không giao" (dong do la luat nguoi cham khac nguoi lam, giu
-# nguyen). Dong "Luồng" dau tien -> "M1|M2", them "Không giao: <luong nay>" ngay sau.
+# nguyen). Dong "Luồng" dau tien -> moi lan trong MUSE_LANES ("M1|M2|M3"), them "Không giao: <luong nay>" ngay sau.
+MOI_LAN="${MUSE_LANES:-M1 M2 M3}"
 doi_lan_kia() {
-  L="$LUONG" perl -i -pe 'if (!$xong && /^ *(\*\*)?lu.{1,3}ng(\*\*)? *:/i) { $_ = "Luồng: M1|M2\nKhông giao: $ENV{L}\n"; $xong = 1 }' "$1"
+  L="$LUONG" LL="${MOI_LAN// /|}" perl -i -pe 'if (!$xong && /^ *(\*\*)?lu.{1,3}ng(\*\*)? *:/i) { $_ = "Luồng: $ENV{LL}\nKhông giao: $ENV{L}\n"; $xong = 1 }' "$1"
 }
 
 # CHAT-MODE: lan 1 -> giao lai <ma>-L2; lan 2 (ma da la -L2) hoac khong giao lai duoc -> KHONG-XONG nhan CHAT-MODE.

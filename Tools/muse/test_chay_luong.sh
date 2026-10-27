@@ -257,7 +257,7 @@ ca_gw() {
   CHAT_GIAY=0 chay M1
   [ "$(nhat)" = "MUSE-G" ] || { echo "  nhat: $(nhat) (L2 khong duoc ve lai M1)"; return 1; }
   grep -q '^CHAT-MODE lan 1: muse-gw' "$T/outbox/MUSE-G/DA-CHUYEN.txt" || { echo "  thieu DA-CHUYEN"; return 1; }
-  [ "$(grep -cE '^Luồng: M1\|M2$' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ] && grep -q '^Không giao: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 chua doi lan"; return 1; }
+  [ "$(grep -cE '^Luồng: M1\|M2\|M3$' "$T/inbox/MUSE-G-L2/de-bai.md")" = 1 ] && grep -q '^Không giao: M1$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 chua doi lan"; return 1; }
   chay M2
   [ "$(nhat)" = "MUSE-G MUSE-G-L2" ] || { echo "  M2 khong nhan L2: $(nhat)"; return 1; }
 }

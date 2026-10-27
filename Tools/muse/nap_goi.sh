@@ -22,7 +22,7 @@ HANG="${MUSE_HANG_CHO:-$INBOX/.hang_cho}"
 LOGCHUNG="${MUSE_LOGCHUNG:-/srv/muse/log}"
 LOG="$LOGCHUNG/nap_goi.log"
 TOIDA="${MUSE_TOI_DA:-2}"
-LANES="${MUSE_LANES:-M1 M2}"
+LANES="${MUSE_LANES:-M1 M2 M3}"
 
 ghi() {
   echo "$*"

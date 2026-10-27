@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Xuất gói việc cho luồng phụ Muse (chủ SP 18/10/2026).
-# Dùng: [THU_TU=1|2] [MUSE_THU=1 (chạy thử, không giao)] Tools/muse_xuat.sh <mã> <M1|M2> <file nội dung đề bài> [kèm...]
+# Dùng: [THU_TU=1|2] [MUSE_THU=1 (chạy thử, không giao)] Tools/muse_xuat.sh <mã> <M1|M2|M3> <file nội dung đề bài> [kèm...]
 #   Hàng đợi (chủ SP 18/10): tối đa 2 gói chờ/luồng; chay_luong nhặt theo thứ tự tên thư mục, nên đặt mã sao cho
 #   gói "Thứ tự: 1" đứng trước theo bảng chữ cái.
 #   kèm = đường dẫn trong repo (lấy từ sun/job, kể cả file trong vùng bị loại, vd Backend/tests/eval/expected.py)
@@ -13,8 +13,8 @@
 # Quét TOÀN gói (e.3): chặn theo tên, nhị phân chỉ đuôi trắng, số file quét == số file gói, bí mật, email — lệch là DỪNG.
 # Không bao giờ kèm câu trả lời / số liệu Sun.
 set -euo pipefail
-MA="${1:?Can ma viec}"; LUONG="${2:?Can M1 hoac M2}"; DEBAI="${3:?Can file noi dung de bai}"; shift 3
-case "$LUONG" in M1|M2) ;; *) echo "Luong phai la M1 hoac M2" >&2; exit 2;; esac
+MA="${1:?Can ma viec}"; LUONG="${2:?Can M1, M2 hoac M3}"; DEBAI="${3:?Can file noi dung de bai}"; shift 3
+case "$LUONG" in M1|M2|M3) ;; *) echo "Luong phai la M1, M2 hoac M3" >&2; exit 2;; esac
 [[ "$MA" =~ ^[A-Za-z0-9_-]{2,40}$ ]] || { echo "Ma viec khong hop le" >&2; exit 2; }
 JOB=/home/sun_agent/sun/.claude/worktrees/job
 # MUSE_REF: gốc khác sun/job HEAD (vd làm lại một bài đã gộp, cần gốc trước lần gộp đó — chủ SP 21/10 Laguna)

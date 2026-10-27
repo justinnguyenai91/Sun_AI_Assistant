@@ -22,7 +22,7 @@ pgrep -fa 'tang1.sh' | awk '$2=="bash" && $3 ~ /tang1.sh$/' | while read -r pid 
 done | head -4
 
 echo "-- Muse:"
-for m in M1 M2; do
+for m in M1 M2 M3; do
   dong=$(sudo -n -u muse_dev tail -1 "/home/muse_dev/ws/$m/chay_luong.log" 2>/dev/null)
   echo "   $m: ${dong:-?}"
   cb="/home/muse_dev/.muse-gw-$(echo "$m" | tr 'A-Z' 'a-z')/MAINTENANCE"
