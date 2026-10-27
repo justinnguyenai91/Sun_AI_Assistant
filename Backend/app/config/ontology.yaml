@@ -1231,7 +1231,7 @@ khung:
                까지, 보다, 처럼, 마다, 밖에, 조차, 마저, 뿐, 이나, 나, 요]
   # B110-V3: tu loai tieng Han cho scope_filters._cap_scope / nhieu_line (chuyen tu code B110-V2
   # sang cau hinh theo luat BAI59; ratchet mien file nay). Them tu loai moi o day, khong them literal o code.
-  tu_loai_han: {lineCode: [라인], processCode: [공정]}
+  tu_loai_han: {lineCode: [라인], processCode: [공정], nha_may: [공장]}
   # B102c1-dong: tu CHUC NANG cat ung vien "ten la" sau tu loai (line/model...). Chi liet ke tu KHONG co nguon
   # khac: gioi tu moc o time_expressions.yaml (gioi_tu_moc), tu dem/hoi _DUOI_DEM/_DAU_DEM, don vi/chi so
   # cua registry (parse_group_by/parse_metrics) va cum thoi gian (hieu_thoi_gian) da duoc dung truoc. Them

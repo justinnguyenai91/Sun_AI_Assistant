@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import time
 import unicodedata
@@ -87,13 +88,53 @@ def _entity_in(text: str) -> Optional[str]:
         return None
 
 
+_TU_NHA_MAY_HAN_CACHE = None
+
+
+def _tu_nha_may_han():
+    """[tu loai tieng Han cho nha may] tu ontology.yaml khung.tu_loai_han['nha_may'], cache 1 lan.
+    Dung registry neu da nap (ton trong doc cua no); khong thi doc truc tiep file yaml mac dinh
+    de tranh nap toan bo registry chi cho tu nay. Hong / thieu -> [] (khong khop Han)."""
+    global _TU_NHA_MAY_HAN_CACHE
+    if _TU_NHA_MAY_HAN_CACHE is not None:
+        return _TU_NHA_MAY_HAN_CACHE
+    raw = {}
+    try:
+        from app.planner import domain_registry as _dr
+        _reg = getattr(_dr, "_registry_singleton", None)
+        if _reg is not None:
+            raw = ((getattr(_reg, "_doc", None) or {}).get("khung") or {}).get("tu_loai_han") or {}
+    except Exception:
+        raw = {}
+    if not isinstance(raw, dict) or not raw.get("nha_may"):
+        try:
+            import yaml as _yaml
+            _p = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+            with open(_p, "r", encoding="utf-8") as _f:
+                _doc = _yaml.safe_load(_f) or {}
+            raw = ((_doc.get("khung") or {}).get("tu_loai_han") or {})
+        except Exception:
+            raw = {}
+    ds = raw.get("nha_may") if isinstance(raw, dict) else None
+    out = [str(x) for x in ds if str(x)] if isinstance(ds, list) else []
+    _TU_NHA_MAY_HAN_CACHE = out
+    return out
+
+
+def _mau_nha_may():
+    """[(mau, 'nha_may')] vi/en + tu Han lay tu cau hinh (khong literal trong code)."""
+    mau = [(r'nha\s*may|factory|plant', 'nha_may')]
+    mau += [(re.escape(w), 'nha_may') for w in _tu_nha_may_han()]
+    return mau
+
+
 def _bo_cap_so_nha_may(t):
     # B110: so nha may (nha may 1 / 1 congjang) qua ham chung thay cho _FACTORY_NUM viet cung.
     try:
         from app.planner import thuc_the
         caps = thuc_the.tim_cap_tu_loai(
             t,
-            [('nha\\s*may|factory|plant', 'nha_may'), ('\uacf5\uc7a5', 'nha_may')],
+            _mau_nha_may(),
             '\\d{1,2}',
             phan_cach_sau='\\s*')
     except Exception:
@@ -149,7 +190,7 @@ def factories_in(text: Any) -> Tuple[List[str], Optional[str]]:
     unknown = None
     for _loai, cand, _a, _b, _ka, _kb in thuc_the.tim_cap_tu_loai(
             _fold(text),
-            [(r'nha\s*may|factory|plant', 'nha_may'), ('\uacf5\uc7a5', 'nha_may')],
+            _mau_nha_may(),
             r'[a-z0-9][a-z0-9_\-]*',
             hop_le=lambda ten, a, b: ten not in _FAC_WORD_SKIP):
         unknown = cand.strip()
