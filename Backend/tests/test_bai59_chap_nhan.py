@@ -657,7 +657,10 @@ BASELINE_RATCHET = {
 # (vd planner/tool_selector.py) them Hangul moi van DO (dot bien: them 1 chuoi vao ban sao tam -> ca ratchet phai do).
 BASELINE_BO_SUNG_B102C1 = {
     # khung_tra_loi.py: 2 mau cau tra loi tieng Han (khong tinh duoc: thieu gio lam / so luong ke hoach) = khung tra loi duoc duyet.
-    'ai/khung_tra_loi.py': {'78fc2a4d75b5': 1, '1c533d283e96': 1},
+    'ai/khung_tra_loi.py': {'78fc2a4d75b5': 1, '1c533d283e96': 1,
+                            # N3v3 (ghi chu cat chieu group_by) + N3v4 (khong nap duoc danh muc line): 2 mau cau
+                            # tra loi tieng Han o nguon chung khung_tra_loi, Sun Opus duyet 28/10.
+                            '7619e0acb358': 1, '1312e6de10cb': 1},
     # scope_filters.py: tro tu noi "와/과" trong _NOI_TOKEN = tu vung noi lien ket dung chung cho bo loc pham vi (nguon chung cua tu noi).
     'planner/scope_filters.py': {'922d33376535': 1},
     # ten_goi_map.py: 라인 (line) / 모델 (model) = tu vung ten goi cot/doi tuong (bang ten goi chung, da co 2 ban moi chuoi).
