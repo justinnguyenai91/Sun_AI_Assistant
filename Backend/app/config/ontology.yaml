@@ -17,10 +17,18 @@ entities:
       - work order
   defect:
     canonical: defect
+    # BAI59: tu ko cho loi (chi synonyms, khong priority: de hai chu de
+    # ton kho + loi van ve kho nho priority cua inventory; cong du lieu
+    # da nhan manh 불량 qua mau rieng). Ban dich vi xem XONG.txt.
     synonyms:
       - lỗi
       - defect
       - ppm
+      - 불량
+      - 불량 현황
+      - 라인별 불량
+      - 불량 수량
+      - 불량률
   loss_time:
     canonical: loss_time
     synonyms:
@@ -58,6 +66,9 @@ entities:
       - hieu suat
       # B65-2 (H40 a): "efficiency" = hieu suat = OP -> bang OEE (co phut van hanh), khong phai bang san luong
       - efficiency
+      # BAI59: tu ko cho OEE (khong them 설비효율: cum do thuoc NGOAI).
+      - 설비종합효율
+      - 설비 종합 효율
     synonyms:
       - oee
       - overall equipment effectiveness
@@ -65,8 +76,21 @@ entities:
       - hieu suat thiet bi tong the
       - hiệu suất tổng thể
       - hieu suat tong the
+      - 설비종합효율
+      - 설비 종합 효율
   goods_receipt:
     canonical: goods_receipt
+    # BAI59: tu ko cho nhap kho (ban dich vi xem XONG.txt). priority_synonyms
+    # de cong du lieu nhan strong ca dang kinh ngu / than mat (co dong tu xin).
+    priority_synonyms:
+      - 입고
+      - 입고 현황
+      - 입고량
+      - 입고 내역
+      - 자재 입고
+      - 입하
+      - 입하 현황
+      - 입하량
     synonyms:
       - nhập kho
       - nhap kho
@@ -75,8 +99,29 @@ entities:
       - goods receipt
       - kế hoạch nhập
       - ke hoach nhap
+      - 입고
+      - 입고 현황
+      - 입고량
+      - 입고 내역
+      - 자재 입고
+      - 입하
+      - 입하 현황
+      - 입하량
   goods_issue:
     canonical: goods_issue
+    # BAI59: tu ko cho xuat kho / giao hang (ban dich vi xem XONG.txt).
+    priority_synonyms:
+      - 출고
+      - 출고 현황
+      - 출고량
+      - 출고 내역
+      - 출하
+      - 출하 현황
+      - 출하량
+      - 납품
+      - 납품 현황
+      - 배송
+      - 배송 현황
     synonyms:
       - xuất kho
       - xuat kho
@@ -88,6 +133,17 @@ entities:
       - shipping
       - kế hoạch xuất
       - ke hoach xuat
+      - 출고
+      - 출고 현황
+      - 출고량
+      - 출고 내역
+      - 출하
+      - 출하 현황
+      - 출하량
+      - 납품
+      - 납품 현황
+      - 배송
+      - 배송 현황
   inspection:
     canonical: inspection
     synonyms:
@@ -105,6 +161,33 @@ entities:
     canonical: material_coverage
     # Kiem tra truoc "san luong"/"nhap kho": cau "du hang de san xuat khong"
     # co ca hai nhom tu, nhung y chinh la can doi vat tu.
+    # BAI59v4: '수급' tran van giu cho cau dung doc (nhom supply cua chap
+    # nhan), nhung chi khi danh tu dung ngay truoc no thuoc LOP VAT TU
+    # hoac khong co danh tu chu de (dung tran / moc thoi gian / ma Latin).
+    # GATE THEO LOP, khong phai danh sach chan tung tu: moi danh tu Han
+    # khac dung ngay truoc (dinh lien, cach, kem '의') deu bi chan — nhan
+    # su hay nang luong moi khong can them vao danh sach nao cung bi chan.
+    # Danh tu moi muon ve material_coverage thi them 1 goc vao lop vat tu
+    # duoi day (khong sua code); danh tu ngoai lop thi ve None.
+    subject_gate:
+      bare: 수급
+      material:
+        - 자재
+        - 원자재
+        - 원료
+        - 부품
+        - 재료
+        - 제품
+        - 원재료
+        - 부자재
+        - 포장재
+        - 소모품
+        - 소재
+        - 철강
+        - 반제품
+        - 완제품
+        - 원부자재
+        - 자재류
     priority_synonyms:
       - đủ hàng
       - du hang
@@ -136,8 +219,21 @@ entities:
       - con du
       - đủ dùng
       - du dung
+      # BAI59: tu ko cho can doi vat tu.
+      # BAI59v4: '수급' tran giu lai (cau dung doc), '인력 수급' bi chan
+      # boi subject_gate (lop, khong phai tu mau); dang co '자재' giu nguyen ke ca dinh lien.
+      - 수급
+      - 자재 수급
+      - 자재 수급 현황
+      - 자재수급
+      - 자재수급현황
     synonyms:
       - coverage
+      - 수급
+      - 자재 수급
+      - 자재 수급 현황
+      - 자재수급
+      - 자재수급현황
   inventory:
     canonical: inventory
     # "ton kho thang 9" truoc day khong khop gi va bi mac dinh thanh san luong.
@@ -197,6 +293,12 @@ entities:
       - bien dong ton
       - biến động của tồn
       - bien dong cua ton
+      # BAI59: tu ko cho ton kho.
+      - 재고
+      - 재고 현황
+      - 재고 수량
+      - 재고량
+      - 창고 재고
     synonyms:
       - tồn kho
       - ton kho
@@ -250,6 +352,11 @@ entities:
       - bien dong ton
       - biến động của tồn
       - bien dong cua ton
+      - 재고
+      - 재고 현황
+      - 재고 수량
+      - 재고량
+      - 창고 재고
   material_demand:
     canonical: material_demand
     synonyms:
@@ -425,7 +532,8 @@ dimensions:
       - month
       - by month
       - per month
-      - 월
+      # BAI59v3: bo '월' tran — '월' cung la am tiet trong '월요일' (thu Hai):
+      # khong phai chieu nhom. Nhom theo thang chi con dang '월별'.
       - 월별
   year:
     canonical: year
@@ -463,7 +571,9 @@ dimensions:
       - theo tuan
       - tuần
       - tuan
-      - 주
+      # BAI59v3: bo '주' tran — '주' cung la am tiet trong '주세요' (xin vui
+      # long), '주말' (cuoi tuan), '다음 주' (tuan sau): khong phai chieu
+      # nhom. Nhom theo tuan chi con dang '주별'.
       - 주별
   date:
     canonical: date
@@ -702,6 +812,8 @@ metrics:
       - defect count
       - number of defects
       - quantity of defects
+      # BAI59: 불량 수량 = so luong loi (oracle rieng cua vi).
+      - 불량 수량
     unit: pcs
     entity: defect
     missing_as_zero: true
@@ -797,6 +909,8 @@ metrics:
       - "% lỗi"
       - "% loi"
       - defect percentage
+      # BAI59: 불량률 = ty le loi (oracle rieng cua vi, productionOrder).
+      - 불량률
     unit: percent
     entity: defect
     precision: 2
@@ -1110,6 +1224,9 @@ khung:
                                buoi, sang, chieu, toi]
   # BAI 40 SUA 4 bo sung (S1 00:00 22/10): tro tu tieng Han viet dinh sau cum 2 am tiet ("어제는", "오늘은",
   # "어제부터는") — duoi eojeol gom toan cac tu nay (ghep duoc) thi cum van la ranh tu. Chi tro tu, khong hau to tu.
+  # BAI59-dong: moc thoi gian (nguyen token) tang thoi gian chua giai thanh khoang ngay; chi dung de nhan "day la
+  # moc, khong phai danh tu chu de" (time_expressions.la_moc_thoi_gian_tron). Ratchet chi cho phep Han o file nay.
+  moc_thoi_gian_them: [금주, 금월, 금일, 분기, 매주, 매달, 주말, 전년, 전달, 담달, 월초, 월말, 주초, 연말, 올, 한해]
   tro_tu_han: [은, 는, 이, 가, 을, 를, 의, 에, 에서, 에게, 한테, 께, 도, 만, 로, 으로, 와, 과, 랑, 이랑, 하고, 부터,
                까지, 보다, 처럼, 마다, 밖에, 조차, 마저, 뿐, 이나, 나, 요]
   # B102c1-dong: tu CHUC NANG cat ung vien "ten la" sau tu loai (line/model...). Chi liet ke tu KHONG co nguon

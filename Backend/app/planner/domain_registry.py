@@ -20,9 +20,145 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
 class _Matcher:
     canonical: str
     pattern: re.Pattern
+    gate_bare: str = ""
+    gate_material: Tuple[str, ...] = ()
+
+
+# BAI59-dong: subject-class gate for a bare stem, ONE rule for spaced and
+# attached forms. No Hangul literal in this file (ratchet). Particles come
+# from ontology.khung.tro_tu_han (hieu_cau). "Is this token a time anchor"
+# is owned by the TIME layer (time_expressions.la_moc_thoi_gian_tron); the
+# gate never keeps its own time word list or suffix guess.
+_PARTICLE_RE: Optional[re.Pattern] = None
+
+
+def _particle_re() -> Optional[re.Pattern]:
+    global _PARTICLE_RE
+    if _PARTICLE_RE is None:
+        try:
+            from app.planner.hieu_cau import tro_tu_han_nhom
+
+            grp = tro_tu_han_nhom()
+        except Exception:
+            grp = ""
+        _PARTICLE_RE = re.compile(grp + "$") if grp else False  # type: ignore[assignment]
+    return _PARTICLE_RE or None
+
+
+def _strip_particles(tu: str) -> str:
+    rx = _particle_re()
+    return rx.sub("", tu) if rx is not None else tu
+
+
+def _is_time_anchor(tu: str) -> bool:
+    """WHOLE token (not a substring) is a time anchor per the time layer."""
+    try:
+        from app.planner import time_expressions as _te
+
+        return bool(_te.la_moc_thoi_gian_tron(tu))
+    except Exception:
+        return False
+
+
+def _is_material(tu: str, material: Tuple[str, ...]) -> bool:
+    for m in material:
+        if not m:
+            continue
+        if tu == m:
+            return True
+        if len(m) >= 2 and tu.endswith(m):
+            return True
+    return False
+
+
+def _has_hangul(tu: str) -> bool:
+    return any(0xAC00 <= ord(c) <= 0xD7A3 for c in tu)
+
+
+def _subject_gate_allows(text: str, start: int, material: Tuple[str, ...]) -> bool:
+    """Allow a bare stem only when its subject noun is not a foreign class.
+
+    The subject noun is the token ADJACENT to the stem (particles
+    stripped). Time anchors are modifiers standing before it, not the
+    subject: drop trailing tokens (one or two joined) the time layer
+    recognises as a WHOLE anchor, then judge the last remaining token.
+    No token left (bare stem / time anchors only) -> allow. Subject is a
+    material root (equal, or a compound ending in a root of >= 2
+    syllables) or has no Hangul (Latin/digit code) -> allow. Any other
+    Hangul noun -> block, without listing it anywhere.
+    """
+    tokens = text[:start].split()
+    while tokens:
+        dropped = False
+        for k in (2, 1):
+            if len(tokens) >= k and _is_time_anchor(_strip_particles(" ".join(tokens[-k:]))):
+                del tokens[-k:]
+                dropped = True
+                break
+        if not dropped:
+            break
+    if not tokens:
+        return True
+    subj = _strip_particles(tokens[-1])
+    if not subj:
+        return True
+    return _is_material(subj, material) or not _has_hangul(subj)
+
+
+def _matcher_matches(matcher: _Matcher, text: str) -> bool:
+    if matcher.gate_bare:
+        for m in matcher.pattern.finditer(text):
+            if _subject_gate_allows(text, m.start(), matcher.gate_material):
+                return True
+        return False
+    return matcher.pattern.search(text) is not None
 
 
 def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
+    # BAI59v3: ONE shared boundary definition, symmetric on both sides, per
+    # synonym (the guard depends on the synonym's own first/last character).
+    # Hangul is a word character, so plain \b never fires between two Hangul
+    # syllables, between a Latin code and a Hangul syllable, or vice versa.
+    # Script change IS a boundary; "_" (and a Latin/digit continuation) is not.
+    # - starts with Hangul: anything may precede except "_" (compound noun,
+    #   e.g. a stem after another stem, or a Latin/digit code before it).
+    # - starts with ASCII letter/digit: classic \b behaviour, plus a Hangul
+    #   syllable before (script change, e.g. a Korean word before a Latin stem).
+    # - starts with anything else (accented letter, "%", ...): keep (?:^|\b),
+    #   i.e. exactly the old behaviour for vi/en.
+    # - ends with Hangul: also allow a following Latin letter/digit (script
+    #   change the other way); ends otherwise: keep the old right guard.
+    # The range is written as raw \u escapes so this file holds no Hangul
+    # character (ratchet scans .py AST constants for Hangul; raw escapes
+    # are ASCII). Synonyms are tried longest-first inside one matcher so a
+    # longer compound form wins over its own stem at the same position.
+    # A spec may also list excluded_before stems: a synonym is then blocked
+    # when one of those stems (optionally followed by one space) stands
+    # immediately before it, e.g. a personnel subject before bare supply.
+    # The stems come from YAML at runtime, so this file still holds no
+    # Hangul literal.
+    _HAN = r"\uAC00-\uD7A3"
+
+    def _is_hangul(ch: str) -> bool:
+        # So sanh ma diem (ord), khong dung ky tu Hangul that: ratchet quet
+        # AST constants cua .py va se bat ky tu Hangul nao xuat hien o day.
+        return 0xAC00 <= ord(ch) <= 0xD7A3
+
+    def _guard_left(s: str) -> str:
+        if _is_hangul(s[0]):
+            # Chu so dung truoc (9월, 2026년) la gia tri ngay/thang, khong
+            # phai bien: chan so va '_' , van cho Latin (TMS입고) va Hangul
+            # (자재입고, 9월재고: truoc 재고 la 월) dung truoc.
+            return r"(?<![0-9_])"
+        if s[0].isascii() and s[0].isalnum():
+            return r"(?:(?<![\w])|(?<=[%s]))" % _HAN
+        return r"(?:^|\b)"
+
+    def _guard_right(s: str) -> str:
+        if _is_hangul(s[-1]):
+            return r"(?:\b|$|(?=[%s])|(?=[A-Za-z0-9]))" % _HAN
+        return r"(?:\b|$|(?=[%s]))" % _HAN
+
     matchers: List[_Matcher] = []
     for _, spec in (mapping or {}).items():
         canonical = str(spec.get("canonical") or "").strip()
@@ -34,12 +170,44 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
             s = str(s or "").strip().lower()
             if not s:
                 continue
-            parts.append(re.escape(s))
+            parts.append(s)
         if not parts:
             continue
-        # word-boundary where it helps; keep flexible for non-latin tokens
-        pat = re.compile(r"(?:^|\b)(%s)(?:\b|$)" % "|".join(parts), re.IGNORECASE)
-        matchers.append(_Matcher(canonical=canonical, pattern=pat))
+        parts.sort(key=len, reverse=True)
+        _excl_branches: List[str] = []
+        for _e in (spec.get("excluded_before") or []):
+            _e = str(_e or "").strip().lower()
+            if not _e:
+                continue
+            _excl_branches.append(re.escape(_e))
+            _excl_branches.append(re.escape(_e + " "))
+        # Moi nhanh mot lookbehind rieng: Python bat lookbehind co dinh,
+        # khong chap nhan luan phien dai khac nhau trong cung mot cap.
+        _excl = "".join(r"(?<!%s)" % _b for _b in _excl_branches)
+        # BAI59v4: subject-class gate, read from YAML (subject_gate: bare +
+        # material class). The bare stem leaves the shared alternation and
+        # gets its own matcher so the gate is checked per occurrence;
+        # compound/material stems keep the old shared pattern unchanged.
+        _gate = spec.get("subject_gate") if isinstance(spec.get("subject_gate"), dict) else {}
+        _gate_bare = str(_gate.get("bare") or "").strip().lower()
+        _gate_material = tuple(
+            str(m or "").strip().lower()
+            for m in (_gate.get("material") or [])
+            if str(m or "").strip()
+        )
+        _normal = [s for s in parts if s != _gate_bare] if _gate_bare else parts
+        if _normal:
+            alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in _normal)
+            # Nhom bat 1 = phan khop (nhu truoc BAI59v3): tool_selector._metric_cua_cau doc hit.span(1). Guard la
+            # lookaround do rong 0 nen span(1) = dung phan khop.
+            pat = re.compile("(" + alts + ")", re.IGNORECASE)
+            matchers.append(_Matcher(canonical=canonical, pattern=pat))
+        if _gate_bare and _gate_bare in parts:
+            _gpat = re.compile(
+                "(%s%s%s%s)" % (_guard_left(_gate_bare), _excl, re.escape(_gate_bare), _guard_right(_gate_bare)),
+                re.IGNORECASE,
+            )
+            matchers.append(_Matcher(canonical=canonical, pattern=_gpat, gate_bare=_gate_bare, gate_material=_gate_material))
     return matchers
 
 
@@ -80,7 +248,9 @@ class DomainRegistry:
         self._entity_matchers = _compile_synonyms(self._doc.get("entities") or {})
         # Tu uu tien (priority_synonyms) duoc xet TRUOC thu tu entity trong YAML.
         self._priority_entity_matchers = _compile_synonyms({
-            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms")}
+            k: {"canonical": (v or {}).get("canonical"), "synonyms": (v or {}).get("priority_synonyms"),
+                "excluded_before": (v or {}).get("excluded_before"),
+                "subject_gate": (v or {}).get("subject_gate")}
             for k, v in (self._doc.get("entities") or {}).items()
             if isinstance(v, dict) and v.get("priority_synonyms")
         })
@@ -155,10 +325,10 @@ class DomainRegistry:
         if not t:
             return fallback
         for m in getattr(self, "_priority_entity_matchers", []):
-            if m.pattern.search(t):
+            if _matcher_matches(m, t):
                 return m.canonical
         for m in self._entity_matchers:
-            if m.pattern.search(t):
+            if _matcher_matches(m, t):
                 return m.canonical
         return fallback
 
@@ -166,7 +336,7 @@ class DomainRegistry:
         """Entity co tu UU TIEN trong cau (vd. OP, thoi gian van hanh -> oee), hoac None."""
         t = (text or "").strip().lower()
         for m in getattr(self, "_priority_entity_matchers", []):
-            if t and m.pattern.search(t):
+            if t and _matcher_matches(m, t):
                 return m.canonical
         return None
 

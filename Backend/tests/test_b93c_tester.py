@@ -432,6 +432,11 @@ def kiem(kq, goc_kq=None, ds=None):
                 if ten.endswith("_ko"):
                     # BAI56 (yeu cau "day du vi/en/ko"): ban goc ra cau rong ko bang tieng Anh; nay tieng Han.
                     # http / error / count y het; cau co Hangul; dong khung van mo dau.
+                    # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: ok_loi_ko so (http, error, count) voi
+                    # CAU VI TUONG DUONG ok_loi_vi (defect, 0 dong), khong con so cua nhanh Production sai cua ban goc
+                    if ten == "ok_loi_ko":
+                        _vi = (kq.get("ok_loi_vi") or [{}])[-1]
+                        cu = (_vi.get("http"), _vi.get("error"), _vi.get("count"), cu[3])
                     check("%s: ko -> http / error / count y het %s, cau tieng Han (BAI56)" % (ten, GOC),
                           cu[:3] == moi[:3] and re.search("[\uac00-\ud7a3]", v["chat_text"]) is not None,
                           (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))

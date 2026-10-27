@@ -1148,6 +1148,25 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     return r
 
 
+def la_moc_thoi_gian_tron(tu: str, today: Optional[date] = None) -> bool:
+    """BAI59-dong: CA token (khong phai chuoi con) la mot moc thoi gian?
+
+    Dung find() nhung chi nhan khi doan khop == ca token (cum 2 token ghep "nam nay + nhan luc" khong phai moc), cong them cac tu moc
+    ontology.khung.moc_thoi_gian_them (chua co khoang ngay). Tang thoi gian la noi duy nhat tra loi cau nay.
+    """
+    t = str(tu or "").strip()
+    if not t:
+        return False
+    from app.planner.hieu_cau import moc_thoi_gian_them
+    if t in moc_thoi_gian_them():
+        return True
+    try:
+        r = find(t, today)
+    except Exception:
+        return False
+    return bool(r) and str(r.get("text") or "").strip() == t
+
+
 def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
     t = str(text or "").strip()
     if not t:

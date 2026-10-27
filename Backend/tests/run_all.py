@@ -1507,6 +1507,9 @@ UNIT = [
      ["tests/test_bai54_v7_host_tester.py"], ""),
     ("BÀI 54 v7 tester: song song 2 người, rò bộ đếm, luồng/executor",
      ["tests/test_bai54_v7_tester.py"], ""),
+    # BAI 59 chap nhan dau-cuoi ko/vi (285 ca, ratchet Hangul, NEN-TEN = BIET_TRUOC khong tinh SAI). Khong Groq/MES/DB.
+    ("BÀI 59 chấp nhận đầu-cuối: câu ko = câu vi cùng nghĩa, ratchet không thêm Hangul ngoài nguồn chung",
+     ["tests/test_bai59_chap_nhan.py"], ""),
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
      ["tests/test_bai54_v7_luat_tester.py"], "nang"),

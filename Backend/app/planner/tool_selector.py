@@ -418,7 +418,11 @@ _TOOL_LUAT = ("truy_vet", "hoi_sau", "dem_serial")
 
 
 def _co_cot(ten: str, cot: set) -> bool:
-    return str(ten or "").strip().lower() in cot
+    # BAI59v3: bang luu chi so dang ty le duoi cot <ten>_pct (oee -> oee_pct,
+    # chi_so._co_cot_pct) chu khong phai dung ten chuan; khong nhan thi cau
+    # hoi bang cu co neu chi so se bi day oan sang truy van moi.
+    t = str(ten or "").strip().lower()
+    return t in cot or (t + "_pct") in cot or (t + "_percent") in cot
 
 
 def _chi_so_co_trong_bang(mid: str, cot: set, mdefs: dict, sau: int = 0) -> bool:
