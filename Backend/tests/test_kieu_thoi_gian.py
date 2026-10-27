@@ -139,5 +139,6 @@ d, tu, den, khung = asyncio.run(DS.giai_khung("2026-10-21T08:00", "2026-10-21T10
 check("dem giai_khung ISO khong goi lich", (d, tu, den, khung, _svc.goi) == (HOM_NAY, "08:00", "10:00", None, 0), (d, tu, den, khung, _svc.goi))
 
 print("TONG: %d kiem, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)
 

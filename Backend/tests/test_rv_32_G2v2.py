@@ -140,5 +140,6 @@ else:
     check("BAT: can DEM_THOI_GIAN_BAT (ma truoc v2)", False, None)
 
 print("TONG: %d kiem, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)
 

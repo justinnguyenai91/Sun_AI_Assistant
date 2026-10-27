@@ -86,4 +86,5 @@ r = doi_moc({"kieu": "gan_day", "nguyen_van": "x", "don_vi": "thang", "so_nguyen
 check("bien 31/3 lui 1 thang -> 28/2", isinstance(r, dict) and r.get("from") == "2026-02-28" and r.get("to") == "2026-03-31", r)
 
 print("TONG: %d kiem, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)

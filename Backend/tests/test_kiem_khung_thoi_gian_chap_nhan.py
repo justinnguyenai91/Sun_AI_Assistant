@@ -249,4 +249,5 @@ for i, c in enumerate(YAML):
             break
 
 print("TONG: %d kiem, %d sai (tay: 16 hop le + 37 sai; YAML: %d cau x 6-9 dot bien)" % (total, fails, len(YAML)))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)

@@ -219,4 +219,5 @@ for i, c in enumerate(CAU):
 
 print("TONG: %d kiem, %d sai; %d cau (vi %d / en %d / ko %d); kieu %s"
       % (total, fails, len(CAU), dem_ngon["vi"], dem_ngon["en"], dem_ngon["ko"], dem_kieu))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)

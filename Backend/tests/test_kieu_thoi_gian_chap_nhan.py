@@ -396,4 +396,5 @@ except Exception as e:  # noqa: BLE001
 
 print("TONG: %d kiem (%d ca tang 2: %d viet tay + %d tu YAML), %d sai"
       % (total, len(CA_TEST), len(VIET_TAY), len(YAML), fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # dong ket qua chuan cho run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)
