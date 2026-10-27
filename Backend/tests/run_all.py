@@ -1549,6 +1549,17 @@ UNIT = [
     ("HOTFIX messToken — nhận messToken như mesToken (một nguồn USER_TOKEN_KEYS), che messtoken (tập đóng _SECRET_KEYS), "
      "vân tay/chống gửi dup, người hỏi, mesToken đứng trước khi có cả hai",
      ["tests/test_hotfix_messtoken_chap_nhan.py"], ""),
+    # GOM1 (27/10): bai Muse da cham cheo sach, test moi dang ky mot lan
+    ("B53c2: ghi chú vượt 100% qua _op_vuot duy nhất", ["tests/test_oee_b53c2.py"], ""),
+    ("B07e/B03wb: load_raw cột nhà máy không phân biệt hoa/thường", ["tests/test_load_raw_cot_hoa.py"], ""),
+    ("B04g: check_api _LATE lúc gọi, _defect_note đếm input_type", ["tests/test_check_api_b04g.py"], ""),
+    ("B48d: Khaosat tên file rút gọn + hash, khoá round_id", ["tests/test_khaosat_xuat_b48d.py"], ""),
+    ("B10b4: chú thích wait_for theo Python 3.11 prod", ["tests/test_dw_reader_b10b4.py"], ""),
+    ("B09c2b5: nxt dùng riêng mối là báo cáo, ontology", ["tests/test_b09c2b5_nxt.py"], ""),
+    ("B57c (a): _defect_rows_all_zero khi kế hoạch không có measure.field", ["tests/test_defect_rows_all_zero_b57c.py"], ""),
+    ("CT4e-2 A/B/C: ngưỡng thời gian đo bằng CPU (process_time), cạnh bắt alias giờ-tường",
+     ["tests/test_ct4e2_A_canh.py", "tests/test_ct4e2_B_canh.py", "tests/test_ct4e2_C_canh.py",
+      "tests/test_rv3_LO1-01.py", "tests/test_rv3_LO1-03.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
