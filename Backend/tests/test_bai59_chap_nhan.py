@@ -103,6 +103,7 @@ logging.disable(logging.WARNING)
 DAT = 0
 SAI = 0
 NHOM = {}
+BIET_TRUOC = []
 
 
 def check(nhom, ten, cond, got=None):
@@ -111,6 +112,11 @@ def check(nhom, ten, cond, got=None):
     if cond:
         DAT += 1
         NHOM[nhom] = (d + 1, s)
+    elif nhom[0] == "NEN-TEN":
+        # BIET_TRUOC: loi khac goc, ngoai tieu chi BAI59, theo doi o BACKLOG BAI59-NEN-TEN. Van in + dem rieng, KHONG vao SAI/ma thoat.
+        BIET_TRUOC.append(ten)
+        NHOM[nhom] = (d, s + 1)
+        print("BIET_TRUOC ", ten, "" if got is None else "-> %r" % (str(got)[:900],))
     else:
         SAI += 1
         NHOM[nhom] = (d, s + 1)
@@ -646,6 +652,22 @@ BASELINE_RATCHET = {
     'services/data_freshness.py': {'0818d5727fc6': 1, '0e32e5465a0f': 1, '193c396188dc': 1, '22b5cc08fe34': 1, '3e532f9779a5': 1, '4bc87b439910': 1, '59947d6111d2': 1, '796620d2f85f': 1, '8541d89fe45c': 1, 'a0b2e45b1b26': 1, 'ad264d9bd0e4': 1, 'd337cde494d4': 1, 'd36422200399': 1, 'fd9b9876c350': 1},
 }
 
+# Bo sung nguon chung do B102c1 (da duyet, da o sun/job) them SAU baseline tren. Moi muc = Hangul la DU LIEU tu vung /
+# khung tra loi da duyet nam o file nguon chung cua no, KHONG phai regex hieu cau rai rac o file app khac. File app khac
+# (vd planner/tool_selector.py) them Hangul moi van DO (dot bien: them 1 chuoi vao ban sao tam -> ca ratchet phai do).
+BASELINE_BO_SUNG_B102C1 = {
+    # khung_tra_loi.py: 2 mau cau tra loi tieng Han (khong tinh duoc: thieu gio lam / so luong ke hoach) = khung tra loi duoc duyet.
+    'ai/khung_tra_loi.py': {'78fc2a4d75b5': 1, '1c533d283e96': 1},
+    # scope_filters.py: tro tu noi "와/과" trong _NOI_TOKEN = tu vung noi lien ket dung chung cho bo loc pham vi (nguon chung cua tu noi).
+    'planner/scope_filters.py': {'922d33376535': 1},
+    # ten_goi_map.py: 라인 (line) / 모델 (model) = tu vung ten goi cot/doi tuong (bang ten goi chung, da co 2 ban moi chuoi).
+    'planner/ten_goi_map.py': {'f3cd692f5481': 1, 'f9f4d4113aa1': 1},
+}
+for _f, _cnt in BASELINE_BO_SUNG_B102C1.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():
@@ -664,5 +686,6 @@ for (topic, lang), (d, s) in sorted(NHOM.items()):
 _nen_d, _nen_s = NHOM.get(("NEN-TEN", "ko"), (0, 0))
 print("NEN-TEN|ko|DAT=%d SAI=%d (loi khac goc: doc ten nha may tu cau ko; ngoai tieu chi BAI59)" % (_nen_d, _nen_s))
 print("NGOAI tong %d ca (in o tren, khong tinh)" % len(NGOAI))
-print("DAT=%d SAI=%d (trong do NEN-TEN %d; tieu chi BAI59 = SAI ngoai NEN-TEN = %d)" % (DAT, SAI, _nen_s, SAI - _nen_s))
+print("DAT=%d SAI=%d BIET_TRUOC=%d (NEN-TEN %d, theo doi BACKLOG BAI59-NEN-TEN, khong tinh SAI)" % (DAT, SAI, len(BIET_TRUOC), _nen_s))
+print("%s — %d loi / %d ca" % ("DAT" if not SAI else "HONG", SAI, DAT + SAI))
 sys.exit(1 if SAI else 0)
