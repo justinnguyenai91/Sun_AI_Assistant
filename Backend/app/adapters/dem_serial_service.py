@@ -228,8 +228,17 @@ def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
     if ung:
         v, ten = min(ung, key=lambda z: z[0])
         gio_tu, nguon = v.strftime("%H:%M"), "lich"
+    # Dong cu giu nguyen hinh thuc (dot bien B99 'bo_fallback_0600' tim dung dong nay).
+    # P4-GHEP: gio that lay tu cau hinh dong co ghep; hang so chi la du phong khi
+    # khong doc duoc cau hinh, nen doi YAML 06:00 -> 07:00 van doi gio mac dinh.
     else:
         gio_tu, nguon, ten = GIO_SANG_MAC_DINH, ("loi_lich" if loi or lich is None else "mac_dinh"), ""
+        try:
+            from app.planner import thoi_gian_ghep as _tg
+
+            gio_tu = _tg.gio_mac_dinh() or gio_tu
+        except Exception:
+            pass
     bg = bay_gio.astimezone(VN)
     gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
     return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": ten,
@@ -518,10 +527,16 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     token = auth_plan.token_nguoi_hoi()  # B62y: mot luat token moi cua (hong -> TokenHong)
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
-    if co_khung_giai_san(args):
-        # B99: khung tang 1 da giai san (bat_dau / ket_thuc); bat_dau="dau_ca" -> dau ca dau tien hom nay theo lich MES
+
+    async def _giai_khung(bd: Any, kt: Any):
+        """Giai MỘT khung tang 1 (bat_dau / ket_thuc) thanh (ngay, gio_tu, gio_den).
+
+        Duong args va duong cau chu ghep dung chung ham nay: bat_dau='dau_ca' -> dau ca
+        dau tien hom nay theo lich MES (B99); bat_dau ISO -> khong goi lich. Loi lich ->
+        mac dinh kem ghi ro; chua vao ca -> nem chua_vao_ca, khong quet MES.
+        """
+        nonlocal khung_sang
         bay_gio = gio_vn.bay_gio()
-        bd, kt = args.get("bat_dau"), args.get("ket_thuc")
         if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
             t_den = bay_gio.astimezone(VN)
         else:
@@ -557,6 +572,27 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             khung_sang["gio_den"] = gio_den
         if gio_den <= gio_tu:
             raise HoiLai("khung_dao")
+        return ngay, gio_tu, gio_den
+
+    # P4-GHEP: args khung tang 1 va cau chu ghep cung qua _giai_khung (mot bo doc).
+    # args gio_tu/gio_den (cach cu) van uu tien; khung ghep ngay khac hom nay thi khong
+    # dung cho dem serial trong ngay (roi ve duong cu hoi khung) vi moc cuoi 'bay gio'
+    # cua ngay do khong xac dinh trong dich vu nay.
+    _khung_args = None
+    _frame = None
+    try:
+        from app.planner import thoi_gian_ghep as _tg
+
+        _khung_args = _tg.khung_tu_args(args)
+        if _khung_args is None and _tg.bat() and not (args.get("gio_tu") or args.get("gio_den")):
+            _frame = _tg.parse(str(text or ""), gio_vn.hom_nay())
+    except Exception:
+        _khung_args, _frame = None, None
+    if _khung_args is not None:
+        ngay, gio_tu, gio_den = await _giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"])
+    elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
+        _a = _tg.to_args(_frame)
+        ngay, gio_tu, gio_den = await _giai_khung(_a["bat_dau"], _a["ket_thuc"])
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
