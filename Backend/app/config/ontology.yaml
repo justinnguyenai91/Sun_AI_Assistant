@@ -1289,10 +1289,13 @@ khung:
   # 3.2 G1: truc ngay theo loai so cho kieu_thoi_gian.doi_moc (H59/H67). truc: "06:00" = ngay SX
   # bat dau 06:00, "lich" = ngay lich. cat_ky_mo: ky dang mo cat tai hom nay, false = lay du ky.
   truc_ngay_loai_so:
-    san_xuat: {truc: "06:00", cat_ky_mo: true}
-    kho: {truc: "lich", cat_ky_mo: true}
-    mua_hang: {truc: "lich", cat_ky_mo: true}
-    ke_hoach: {truc: "lich", cat_ky_mo: false}
+    san_xuat: {truc: "06:00", cat_ky_mo: true, nam_thieu: qua_khu_gan_nhat}
+    kho: {truc: "lich", cat_ky_mo: true, nam_thieu: qua_khu_gan_nhat}
+    mua_hang: {truc: "lich", cat_ky_mo: true, nam_thieu: qua_khu_gan_nhat}
+    ke_hoach: {truc: "lich", cat_ky_mo: false, nam_thieu: gan_nhat_hai_phia}
+  # 3.2-Q1 (chu SP 28/10): thieu nam -> qua_khu_gan_nhat = lan gan nhat KHONG vuot hom_nay (so thuc te);
+  # gan_nhat_hai_phia = lan xay ra gan hom_nay nhat xet ca qua khu va tuong lai (ke hoach); hai phia cach deu
+  # nhau -> HoiLai(ly_do='nam_mo_ho'). Code doi_moc doc khoa nam_thieu, khong re nhanh theo ten loai so.
   # 3.2-G2: tap kieu thoi gian DONG cho khung.thoi_gian (thiet ke §3). Kieu -> truong rieng -> gia tri cho phep.
   # Moi truong liet ke trong bang nay deu BAT BUOC voi kieu do, TRU nguyen_van_cho_phep: danh sach cac truong
   # *_nguyen_van thuoc kieu do (chep nguyen van tu cau, kiem bang _la_chuoi_con). Truong khong co trong tap

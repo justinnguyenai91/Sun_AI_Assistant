@@ -15,7 +15,9 @@ HOP DONG (cho cac cho thiet ke chua noi ro, test chon nhu sau - xem bao cao ban 
   - Ky mo (thang nay, tuan nay, tu dau thang...): loai_so thuc te (san_xuat / kho / mua_hang) -> `to` cat tai hom_nay (H67);
     ke_hoach -> du ky.
   - Truc 06:00 chi cho san_xuat: ky_lich don vi `ngay` tra gio_tu "06:00"; kho / mua_hang KHONG co gio_tu.   # CHO-TRUC
-  - Thieu nam: lay nam gan nhat KHONG vuot hom_nay (CHO-Q1). "sang nay" = dau_ca -> bay_gio (CHO-Q2).
+  - Thieu nam (Q1, chu SP 28/10, TUY LOAI SO - khoa ontology khung.truc_ngay_loai_so.<loai>.nam_thieu): so thuc te
+    (qua_khu_gan_nhat) -> lan gan nhat KHONG vuot hom_nay; ke_hoach (gan_nhat_hai_phia) -> lan xay ra GAN hom_nay nhat
+    xet ca qua khu va tuong lai; hai phia cach deu nhau -> HoiLai(ly_do='nam_mo_ho'). "sang nay" = dau_ca -> bay_gio (CHO-Q2).
   - Tru lui thang: ngay khong co thi lui ve ngay cuoi thang (31/3 - 1 thang = 28/2).
 Du lieu cau (vi / en / ko, gom chu Han) doc tu tests/du_lieu/cau_kieu_thoi_gian.yaml vi ratchet bai59 cam chu Han trong .py.
 
@@ -159,10 +161,34 @@ VIET_TAY = [
     ("ngay_ten 29/2 nam nhuan co nam", "ngay_ten",
      nt("29/2/2028", ngay_nguyen_van="29/2", nam_nguyen_van="2028"), {"hom_nay": "2028-03-05"},
      {"from": "2028-02-29", "to": "2028-02-29"}),
-    ("ngay_ten [CHO-Q1] 29/2 thieu nam -> nam nhuan gan nhat", "ngay_ten", nt("29/2", ngay_nguyen_van="29/2"),
-     {"hom_nay": "2026-10-21"}, {"from": "2024-02-29", "to": "2024-02-29"}),     # CHO-Q1
-    ("ngay_ten [CHO-Q1] [bien 12->1] thang 12 hoi o thang 1", "ngay_ten", nt("tháng 12", thang_nguyen_van="tháng 12"),
-     {"hom_nay": "2027-01-10"}, {"from": "2026-12-01", "to": "2026-12-31"}),     # CHO-Q1
+    ("ngay_ten [Q1-actual] 29/2 thieu nam -> nam nhuan gan nhat", "ngay_ten", nt("29/2", ngay_nguyen_van="29/2"),
+     {"hom_nay": "2026-10-21"}, {"from": "2024-02-29", "to": "2024-02-29"}),     # Q1-actual
+    ("ngay_ten [Q1-actual] [bien 12->1] thang 12 hoi o thang 1", "ngay_ten", nt("tháng 12", thang_nguyen_van="tháng 12"),
+     {"hom_nay": "2027-01-10"}, {"from": "2026-12-01", "to": "2026-12-31"}),     # Q1-actual
+    # ---- Q1 ke_hoach (chu SP 28/10): thieu nam -> lan xay ra GAN hom_nay nhat, ca hai phia; cach deu -> HoiLai nam_mo_ho
+    ("ngay_ten [Q1-plan] 15/11 thieu nam: tuong lai gan", "ngay_ten", nt("15/11", ngay_nguyen_van="15/11"),
+     {"loai_so": "ke_hoach"}, {"from": "2026-11-15", "to": "2026-11-15"}),
+    ("ngay_ten [Q1-plan] tháng 12 thieu nam: tuong lai gan", "ngay_ten", nt("tháng 12", thang_nguyen_van="tháng 12"),
+     {"loai_so": "ke_hoach"}, {"from": "2026-12-01", "to": "2026-12-31"}),
+    ("ngay_ten [Q1-plan] 15/9 thieu nam: qua khu gan", "ngay_ten", nt("15/9", ngay_nguyen_van="15/9"),
+     {"loai_so": "ke_hoach"}, {"from": "2026-09-15", "to": "2026-09-15"}),
+    ("ngay_ten [Q1-plan] 21/10 thieu nam: chinh hom nay", "ngay_ten", nt("21/10", ngay_nguyen_van="21/10"),
+     {"loai_so": "ke_hoach"}, {"from": "2026-10-21", "to": "2026-10-21"}),
+    ("ngay_ten [Q1-plan] [bien 12->1] hom nay 2027-01-10, tháng 12 -> 12/2026", "ngay_ten",
+     nt("tháng 12", thang_nguyen_van="tháng 12"), {"loai_so": "ke_hoach", "hom_nay": "2027-01-10"},
+     {"from": "2026-12-01", "to": "2026-12-31"}),
+    ("ngay_ten [Q1-plan] [bien 12->1] hom nay 2026-12-20, tháng 1 -> 01/2027", "ngay_ten",
+     nt("tháng 1", thang_nguyen_van="tháng 1"), {"loai_so": "ke_hoach", "hom_nay": "2026-12-20"},
+     {"from": "2027-01-01", "to": "2027-01-31"}),
+    ("ngay_ten [Q1-plan] 29/2 thieu nam: nam nhuan gan nhat hai phia (2028, cach 496 ngay < 2024 cach 965)", "ngay_ten",
+     nt("29/2", ngay_nguyen_van="29/2"), {"loai_so": "ke_hoach"}, {"from": "2028-02-29", "to": "2028-02-29"}),
+    ("ngay_ten [Q1-plan] 1/6 cach deu 183 ngay hai phia -> nam_mo_ho", "ngay_ten", nt("1/6", ngay_nguyen_van="1/6"),
+     {"loai_so": "ke_hoach", "hom_nay": "2027-12-01"}, {"hoi_lai": "nam_mo_ho"}),
+    ("ngay_ten [Q1-plan doi chung] 1/6 cung cau, so thuc te -> qua khu (2027-06-01)", "ngay_ten",
+     nt("1/6", ngay_nguyen_van="1/6"), {"loai_so": "san_xuat", "hom_nay": "2027-12-01"},
+     {"from": "2027-06-01", "to": "2027-06-01"}),
+    ("ngay_ten [Q1-plan doi chung] 15/11 cung cau, so thuc te -> qua khu 2025-11-15", "ngay_ten",
+     nt("15/11", ngay_nguyen_van="15/11"), {"loai_so": "san_xuat"}, {"from": "2025-11-15", "to": "2025-11-15"}),
     # ---- trong_ngay: cach doc chuoi gio (khong mau theo cau)
     ("trong_ngay gio '6 giờ'..'9 giờ' hom qua", "trong_ngay",
      trong("từ 6 giờ đến 9 giờ hôm qua", "truoc", "gio", "gio", "6 giờ", "9 giờ"), {},
@@ -393,6 +419,20 @@ try:
     check("khong doc dong ho that (hom_nay 2030-05-05)", isinstance(r1, dict) and ngay(r1["from"]) == "2030-05-05", r1)
 except Exception as e:  # noqa: BLE001
     check("khong doc dong ho that", False, "%s: %s" % (type(e).__name__, e))
+
+# (e) ontology: moi loai so co nam_thieu, gia tri thuoc tap 2 gia tri (Q1, chu SP 28/10)
+try:
+    with open(os.path.join(BACKEND, "app", "config", "ontology.yaml"), encoding="utf-8") as f:
+        truc = yaml.safe_load(f)["khung"]["truc_ngay_loai_so"]
+    check("ontology: truc_ngay_loai_so co 4 loai so", set(truc) >= {"san_xuat", "kho", "mua_hang", "ke_hoach"}, sorted(truc))
+    for lo, cfg in truc.items():
+        check("ontology: %s.nam_thieu thuoc {qua_khu_gan_nhat, gan_nhat_hai_phia}" % lo,
+              isinstance(cfg, dict) and cfg.get("nam_thieu") in ("qua_khu_gan_nhat", "gan_nhat_hai_phia"), cfg)
+    check("ontology: thuc te = qua_khu_gan_nhat, ke_hoach = gan_nhat_hai_phia",
+          all(truc[k].get("nam_thieu") == "qua_khu_gan_nhat" for k in ("san_xuat", "kho", "mua_hang"))
+          and truc["ke_hoach"].get("nam_thieu") == "gan_nhat_hai_phia", truc)
+except Exception as e:  # noqa: BLE001
+    check("ontology: doc duoc khung.truc_ngay_loai_so", False, "%s: %s" % (type(e).__name__, e))
 
 print("TONG: %d kiem (%d ca tang 2: %d viet tay + %d tu YAML), %d sai"
       % (total, len(CA_TEST), len(VIET_TAY), len(YAML), fails))
