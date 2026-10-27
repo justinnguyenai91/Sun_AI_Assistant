@@ -419,9 +419,8 @@ def in_che_do(ca, pl, ten, dw, in_ca=True):
 TT_PY = os.path.join("app", "planner", "thuc_the.py")
 SF_PY = os.path.join("app", "planner", "scope_filters.py")
 APP_PY = os.path.join("app", "app.py")
-_CU_NM = '    for m in re.finditer(r"(?<![^\\W_])(?:%s)\\s+([^\\W_]+)" % tu_nm, s):\n'
-_CU_SF_LINE = "    m = _LINE_RE.search(s)\n"
-_CU_SF_CD = "    m = _PROCESS_RE.search(s)\n"
+_CU_NM = "    for _loai, _ten_tok, a, b, _ka, _kb in tim_cap_tu_loai(s, ds_cap, r'[^\W_]+', hop_le=_hop_le_la, da_biet=_da_biet_la):"
+_CU_SF = "    return tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE)"
 _CU_UNK = "    from app.planner import thuc_the\n    from app.planner.scope_filters import is_factory_code, known_factory_codes\n"
 _HG = r"[가-힣]"
 # thuc_the doc tren chuoi da bo dau (NFD): chu Han thanh jamo U+1100-U+11FF — mau "co chu Han" phai nhan ca jamo
@@ -429,25 +428,41 @@ _HG_TT = r"[ᄀ-ᇿ㄰-㆏가-힣]"
 
 
 def _nm_moi(sp, vi=True, ko=True, cam=False):
-    """Doan thay vong doc ten la cua nha_may_trong_cau."""
-    s = ('    _hg = lambda t: any(re.search(r"%s", w) for w in t)\n' % _HG_TT
-         + '    _tv = _cum_re([t for t in cfg["nm_tu_loai"] if not _hg(t)])\n'
-         + '    _tk = _cum_re([t for t in cfg["nm_tu_loai"] if _hg(t)])\n'
-         + "    _ms = []\n")
+    """Doan thay vong doc ten la cua nha_may_trong_cau (B110-V2: neo vao loi goi tim_cap, tra (a, b))."""
+    _sep = " +" if "+" in sp else " *"
+    _hg = ('    _hg = lambda t: any(re.search(r"%s", w) for w in t)\n' % _HG_TT)
+    _tv = '    _tv = _cum_re([t for t in cfg["nm_tu_loai"] if not _hg(t)])\n'
+    _tk = '    _tk = _cum_re([t for t in cfg["nm_tu_loai"] if _hg(t)])\n'
+    _ms0 = '    _ms = []\n'
     if cam:  # V2: giu thu tu vi cho moi tu khoa, chi cam token dang ky viet tay
-        return ('    _ms = [m for m in re.finditer(r"(?<![^\\W_])(?:%%s)\\s+([^\\W_]+)" %% tu_nm, s)\n'
-                '           if not re.fullmatch(r"\\d+%s+", m.group(1))]\n    for m in _ms:\n' % _HG_TT)
+        return (_hg + _tv + _tk + _ms0
+                + '    for _m in re.finditer(r"(?<![^\W_])(?:%s)\s+([^\W_]+)" % tu_nm, s):\n'
+                + '        _a, _b = _m.start(1), _m.end(1)\n'
+                + '        if not re.fullmatch(r"\d+%s+" % _HG_TT, _m.group(1)) and (_hop_le_la(_m.group(1), _a, _b) or _da_biet_la(_m.group(1), _a, _b)):\n'
+                + '            _ms.append((_a, _b))\n'
+                + '    for a, b in _ms:')
+    _out = _hg + _tv + _tk + _ms0
     if vi:
-        s += '    _ms += list(re.finditer(r"(?<![^\\W_])(?:%s)\\s+([^\\W_]+)" % _tv, s)) if _tv else []\n'
+        _out += '    for _m in re.finditer(r"(?<![^\W_])(?:%s)\s+([^\W_]+)" % _tv, s):\n'
+        _out += '        _a, _b = _m.start(1), _m.end(1)\n'
+        _out += '        if _hop_le_la(_m.group(1), _a, _b) or _da_biet_la(_m.group(1), _a, _b):\n'
+        _out += '            _ms.append((_a, _b))\n'
     if ko:
-        s += ('    _ms += list(re.finditer(r"(?<![0-9A-Za-z])([0-9A-Za-z][0-9A-Za-z\\-]*)%s(?:%%s)" %% _tk, s)) '
-              'if _tk else []\n' % sp)
-    return s + "    for m in _ms:\n"
+        _out += '    for _m in re.finditer(r"(?<![0-9A-Za-z])([0-9A-Za-z][0-9A-Za-z-]*)" + "' + _sep + '" + r"(?:%s)" % _tk, s):\n'
+        _out += '        _a, _b = _m.start(1), _m.end(1)\n'
+        _out += '        if _hop_le_la(_m.group(1), _a, _b) or _da_biet_la(_m.group(1), _a, _b):\n'
+        _out += '            _ms.append((_a, _b))\n'
+    return _out + '    for a, b in _ms:'
 
 
-_SF_LINE_MOI = ('    m = _LINE_RE.search(s) or re.search(r"(?<![A-Za-z0-9])([A-Z]{2,6}\\d{1,4})%s라인", s, re.IGNORECASE)\n')
-_SF_CD_MOI = ('    m = _PROCESS_RE.search(s) or re.search(r"(?<![A-Za-z0-9])([A-Z]{2,8}[-_]?\\d{1,4})%s공정", s, '
-              're.IGNORECASE)\n')
+_SF_GOC = "    return tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE)"
+_SF_SP = ('    _cap = tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r"\s*[:=]?\s*", co=re.IGNORECASE)\n'
+          + '    _out = []\n'
+          + '    for _l, _t, _a, _b, _ka, _kb in _cap:\n'
+          + '        _gap = s[_b:_ka] if _b <= _ka else s[_kb:_a]\n'
+          + '        if any(c.isspace() for c in _gap):\n'
+          + '            _out.append((_l, _t, _a, _b, _ka, _kb))\n'
+          + '    return _out')
 
 
 def _thay(src, cu, moi, ten):
@@ -471,8 +486,9 @@ def tao_ban(ten, tmp):
     if nm:
         _sua(cay, TT_PY, _CU_NM, nm, ten)
     if ten in ("V0", "V3", "V5"):
-        _sua(cay, SF_PY, _CU_SF_LINE, _SF_LINE_MOI % sp, ten)
-        _sua(cay, SF_PY, _CU_SF_CD, _SF_CD_MOI % sp, ten)
+        _sua(cay, SF_PY, _CU_SF, _SF_GOC if ten != "V3" else _SF_SP, ten)
+    if ten in ("V1", "V2"):
+        _sua(cay, SF_PY, _CU_SF, "    return []", ten)
     if ten == "V4":  # giau cau hoi lai khi cau co chu Han; bo doc giu nguyen
         _sua(cay, APP_PY, _CU_UNK, _CU_UNK + '    if re.search(r"%s", str(text or "")):\n        return None\n' % _HG,
              ten)

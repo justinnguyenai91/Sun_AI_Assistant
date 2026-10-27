@@ -257,13 +257,104 @@ def _la_ky_tu_tu(ch):
     return ch == '_' or ch.isalnum()
 
 
+# ---------------------------------------------------------------- tro tu Han (luat chung B110-V2)
+# MOT nguon: ontology.khung.tro_tu_han (qua hieu_cau, nhu time_expressions._bo_tro_ko).
+# Chuoi goi ham chung co hai dang: dang da chuan (_fold: Hangul tach thanh jamo) o
+# thuc_the/ten_goi_map va dang goc (NFC) o scope_filters/nhieu_line, nen giu ca hai
+# ban cua moi tro tu; chi ban khop voi dang cua chuoi moi duoc dung. Khong them danh
+# sach viet tay o day hay o noi goi: them tro tu thi sua ontology.yaml.
+_TRO_TU_HAN_CACHE = None
+
+
+def _tro_tu_han_tat_ca():
+    """Tuple cac tro tu Han (NFC + _fold), dai truoc, de khop dai nhat truoc."""
+    global _TRO_TU_HAN_CACHE
+    if _TRO_TU_HAN_CACHE is not None:
+        return _TRO_TU_HAN_CACHE
+    cac = []
+    try:
+        from .hieu_cau import _khung_ontology
+
+        for w in _khung_ontology().get('tro_tu_han') or []:
+            w = str(w)
+            if w:
+                cac.append(w)
+                f = _fold(w)
+                if f and f != w:
+                    cac.append(f)
+    except Exception:
+        cac = []
+    _TRO_TU_HAN_CACHE = tuple(sorted(set(cac), key=len, reverse=True))
+    return _TRO_TU_HAN_CACHE
+
+
+def _do_dai_tro_tu_han(s, pos):
+    """Do dai chuoi tro tu Han (ghep duoc, vd '에서') bat dau o pos; 0 neu khong co."""
+    if not isinstance(s, str) or pos < 0 or pos >= len(s):
+        return 0
+    cac = _tro_tu_han_tat_ca()
+    tong = 0
+    while True:
+        dai = 0
+        for p in cac:
+            if p and s.startswith(p, pos + tong):
+                dai = len(p)
+                break
+        if not dai:
+            return tong
+        tong += dai
+
+
+def _do_dai_tro_tu_han_ranh(s, pos):
+    """Do dai tro tu Han o pos, chi khi no la mot token tron (sau no la het chuoi /
+    khoang / dau cau, khong phai chu cai tiep noi mot tu Han khac: '가나다' bat dau
+    bang '가' nhung khong phai tro tu, B102c1-dong ko-jinanju)."""
+    dai = _do_dai_tro_tu_han(s, pos)
+    if not dai:
+        return 0
+    sau = pos + dai
+    if sau < len(s) and (s[sau].isalpha() or s[sau].isdigit() or s[sau] == '_'):
+        return 0
+    return dai
+
+
+def _bo_tro_tu_cuoi(s, end):
+    """Vi tri ket thuc sau khi bo chuoi tro tu Han dinh o cuoi s[:end]; bang end neu khong co."""
+    if not isinstance(s, str) or end <= 0:
+        return end
+    cac = _tro_tu_han_tat_ca()
+    j = end
+    while j > 0:
+        dai = 0
+        for p in cac:
+            if p and j >= len(p) and s[j - len(p):j] == p:
+                dai = len(p)
+                break
+        if not dai:
+            return j
+        j -= dai
+    return j
+
+
+def _mau_khong_b_cuoi(mau_ten):
+    """Mau ten bo \\b cuoi (neu co): \\b that bai truoc chu Han (ca ma va tro tu deu la \\w)."""
+    return mau_ten[:-2] if mau_ten.endswith(r'\b') else mau_ten
+
+
 def _token_truoc(s, ks, mau_ten):
     j = ks
     while j > 0 and s[j - 1].isspace():
         j -= 1
     if j <= 0:
         return None
+    # Ten dinh tro tu ('LA01의', 'ABC의'): bo tro tu o cuoi truoc khi khop, ten tra ve
+    # sach va ket thuc truoc tro tu. Token chi la tro tu ('의') thi khong co ten.
+    j = _bo_tro_tu_cuoi(s, j)
+    if j <= 0:
+        return None
     m = re.search('(?:' + mau_ten + r')\s*$', s[:j])
+    if not m or not m.group(0):
+        m = re.search('(?:' + _mau_khong_b_cuoi(mau_ten) + r')\s*$', s[:j])
     if not m or not m.group(0):
         return None
     a = m.start()
@@ -277,10 +368,32 @@ def _token_sau(s, ke, mau_ten, phan_cach):
     if not m_sep:
         return None
     pos = ke + m_sep.end()
+    # Tu loai bi tro tu dong kin ngay sau no ('라인의', '라인에서'): cum tu loai da
+    # ket thuc, token sau tro tu khong phai ten cua tu loai nay -> khong co ten sau.
+    if _do_dai_tro_tu_han_ranh(s, pos) > 0:
+        return None
     m = re.match(mau_ten, s[pos:])
+    if m and m.group(0):
+        tok, b = m.group(0), pos + m.end()
+        b2 = _bo_tro_tu_cuoi(s, b) if b > pos else b
+        if b2 > pos:
+            return (s[pos:b2], pos, b2)
+        if b2 == pos:
+            return None
+        return (tok, pos, b)
+    # Mau ket thuc bang \b khong khop truoc tro tu: thu lai khong \b, chi nhan khi
+    # ky tu tiep theo la ranh (het chuoi / khoang / dau cau) hoac tro tu, khong phai
+    # chu/so Latin tiep noi (ma bi cat doi, vd 'LA01' trong 'LA012').
+    mau2 = _mau_khong_b_cuoi(mau_ten)
+    if mau2 == mau_ten:
+        return None
+    m = re.match(mau2, s[pos:])
     if not m or not m.group(0):
         return None
-    return (m.group(0), pos, pos + m.end())
+    b = pos + m.end()
+    if b < len(s) and (_la_ky_tu_tu(s[b]) or s[b] == '_') and not _do_dai_tro_tu_han(s, b):
+        return None
+    return (m.group(0), pos, b)
 
 
 def tim_cap_tu_loai(s, tu_loai, mau_ten, hop_le=None, da_biet=None, phan_cach_sau=r'\s+', co=0,
@@ -298,7 +411,10 @@ def tim_cap_tu_loai(s, tu_loai, mau_ten, hop_le=None, da_biet=None, phan_cach_sa
     cau Han viet ten sau tu loai va cau en viet ten truoc tu loai (ABC factory) van doc duoc, con token
     da biet o phia chuan se giu cho (khong roi sang phia kia lay token khac, vd 2026nyeon sau congjang).
     Giua ten va tu loai cho khoang trang tuy y (ke ca dinh lien); phia sau tu loai theo phan_cach_sau
-    cua noi goi. Mau tu loai khong duoc chua nhom dat ten. chi_han_truoc=True (ten_goi_map): tu loai
+    cua noi goi. Tro tu Han (ontology.khung.tro_tu_han, B110-V2): tro tu dinh vao ten ('LA01의',
+    'ABC의') bi tach khoi ten, tro tu dinh vao tu loai ('라인의', '라인에서') dong kin cum tu
+    loai (khong co ten sau), token chi la tro tu khong phai ten. Mau tu loai khong duoc chua
+    nhom dat ten. chi_han_truoc=True (ten_goi_map): tu loai
     khong phai Han chi doc ten SAU no, khong roi ve phia truoc — tu loai Latin dung sau ung vien (vd
     'main box line ...') thuoc ve ten dung sau no, khong phai ung vien dung truoc no.'''
     if not isinstance(s, str) or not s or not tu_loai:

@@ -558,6 +558,12 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
     out = []
     da_thay = set()
     cuoi = -1
+    # B110-V2: _tim_khong_thay khong tu doc ten sau tu loai nua ma dung luat chung
+    # thuc_the.tim_cap_tu_loai / tro tu Han (khong them danh sach tro tu o day).
+    try:
+        from .thuc_the import _co_chu_han as _co_han, _do_dai_tro_tu_han_ranh as _do_dai_tro_tu_han, tim_cap_tu_loai as _tim_cap
+    except Exception:
+        _co_han = _do_dai_tro_tu_han = _tim_cap = None
     for a, b, loai in vi_tri:
         if a < cuoi:
             continue
@@ -567,6 +573,24 @@ def _tim_khong_thay(s: str, names) -> List[Dict[str, Any]]:
             pos += 1
         if pos >= len(s):
             continue
+        # (B) Token dau sau tu loai la tro tu Han ('라인의', '라인에서', '라인 의'):
+        # cum tu loai da ket thuc, token sau khong phai ten -> khong co ten la o day.
+        if _do_dai_tro_tu_han is not None and _do_dai_tro_tu_han(s, pos) > 0:
+            continue
+        # (A) Tu loai Han da co ten dung TRUOC no ('LA01 라인', 'LA01의 라인'): cap
+        # (tu loai, ten) da du, token sau tu loai khong phai ten cua no nua.
+        if _tim_cap is not None and _co_han is not None:
+            cum_tu = s[a:b]
+            if _co_han(cum_tu):
+                try:
+                    cap_truoc = any(
+                        ka == a and kb == b and b_ten <= a
+                        for _l, _t, _a_ten, b_ten, ka, kb in _tim_cap(
+                            s, [(re.escape(cum_tu), loai)], r'[^\W_]+'))
+                except Exception:
+                    cap_truoc = False
+                if cap_truoc:
+                    continue
         biet = False
         for k, _muc in names:
             if s.startswith(k, pos) and bien_chung(s, pos, pos + len(k)):

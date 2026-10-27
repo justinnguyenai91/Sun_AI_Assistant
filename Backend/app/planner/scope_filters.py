@@ -155,13 +155,15 @@ def _cap_scope(s, loai):
     if loai == 'line':
         tu = [(r'(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s*(?:code\s*|m[\u00e3a]\s*)?', 'lineCode'),
               ('\ub77c\uc778', 'lineCode')]
-        mau = r'[A-Z]{2,6}\d{1,4}\b'
-        hop = lambda ten, a, b: not is_factory_code(ten)
+        # B110-V2: bo \b cuoi (that bai truoc tro tu Han, vd 'LA01의 라인'); ranh gioi ma
+        # do ma_khong_bi_cat kiem (luat chung B102c1, nhu _ma_dau_tien), tim_cap tach tro tu.
+        mau = r'[A-Z]{2,6}\d{1,4}'
+        hop = lambda ten, a, b: not is_factory_code(ten) and ma_khong_bi_cat(s, b)
     else:
         tu = [(r'(?:c[\u00f4o]ng\s*[\u0111d]o[\u1ea1a]n|process)', 'processCode'),
               ('\uacf5\uc815', 'processCode')]
-        mau = r'[A-Z]{2,8}[-_]?\d{1,4}\b'
-        hop = None
+        mau = r'[A-Z]{2,8}[-_]?\d{1,4}'
+        hop = lambda ten, a, b: ma_khong_bi_cat(s, b)
     return tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE)
 
 
