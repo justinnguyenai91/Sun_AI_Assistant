@@ -265,7 +265,48 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     return out
 
 
-def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool) -> Optional[Tuple[date, date]]:
+def _khoang_cach(khoang: Tuple[date, date], hom_nay: date) -> int:
+    """Khoang cach (ngay) tu hom_nay toi khoang: 0 neu hom_nay nam trong khoang."""
+    frm, to = khoang
+    if frm <= hom_nay <= to:
+        return 0
+    return (frm - hom_nay).days if frm > hom_nay else (hom_nay - to).days
+
+
+def _suy_nam_thieu(lam_khoang: Any, hom_nay: date, nam_thieu: str) -> Optional[Tuple[date, date]]:
+    """MOT cho suy nam thieu, dung chung cho ngay+thang, thang va 29/2.
+    lam_khoang(nam) -> (from, to) hoac None (nam do khong co ngay do, vd 29/2).
+    qua_khu_gan_nhat: khoang moi nhat co bat dau khong vuot hom_nay (10 nam lui).
+    gan_nhat_hai_phia: so khoang qua khu gan nhat voi khoang tuong lai gan nhat
+    (10 nam toi); cach deu -> HoiLai nam_mo_ho. Che do lay tu ontology
+    khung.truc_ngay_loai_so.<loai_so>.nam_thieu, khong re nhanh theo ten loai so."""
+    qua = None
+    for y in range(hom_nay.year, hom_nay.year - 11, -1):
+        rg = lam_khoang(y)
+        if rg is not None and rg[0] <= hom_nay:
+            qua = rg
+            break
+    if nam_thieu != "gan_nhat_hai_phia":
+        return qua
+    tuong = None
+    for y in range(hom_nay.year, hom_nay.year + 11):
+        rg = lam_khoang(y)
+        if rg is not None and rg[0] > hom_nay:
+            tuong = rg
+            break
+    if qua is None:
+        return tuong
+    if tuong is None:
+        return qua
+    kc_qua, kc_tuong = _khoang_cach(qua, hom_nay), _khoang_cach(tuong, hom_nay)
+    if kc_tuong < kc_qua:
+        return tuong
+    if kc_qua < kc_tuong:
+        return qua
+    raise HoiLai("nam_mo_ho")
+
+
+def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
     if not isinstance(frame, dict):
         return None
     gop: Dict[str, int] = {}
@@ -285,29 +326,30 @@ def _ngay_ten_range(frame: Any, hom_nay: date, cat: bool) -> Optional[Tuple[date
         frm, to = _thang_range(nam, thang)
         return _cat_mo(frm, to, hom_nay, cat)
     if thang is not None and ngay is not None:
-        for y in range(hom_nay.year, hom_nay.year - 11, -1):
+        def _lam_ngay(y: int) -> Optional[Tuple[date, date]]:
             try:
                 d = date(y, thang, ngay)
             except ValueError:
-                continue
-            if d <= hom_nay:
-                return d, d
-        return None
+                return None
+            return d, d
+
+        return _suy_nam_thieu(_lam_ngay, hom_nay, nam_thieu)
     if nam is not None and thang is None and ngay is None:
         frm, to = date(nam, 1, 1), date(nam, 12, 31)
         return _cat_mo(frm, to, hom_nay, cat)
     if thang is not None and nam is None and ngay is None:
-        y = hom_nay.year if date(hom_nay.year, thang, 1) <= hom_nay else hom_nay.year - 1
-        frm, to = _thang_range(y, thang)
-        return _cat_mo(frm, to, hom_nay, cat)
+        rg = _suy_nam_thieu(lambda y: _thang_range(y, thang), hom_nay, nam_thieu)
+        if rg is None:
+            return None
+        return _cat_mo(rg[0], rg[1], hom_nay, cat)
     return None
 
 
-def _ngay_cua(frame_ngay: Any, hom_nay: date, cat: bool) -> Optional[date]:
+def _ngay_cua(frame_ngay: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[date]:
     if not isinstance(frame_ngay, dict):
         return None
     if frame_ngay.get("kieu") == "ngay_ten" or any(k in frame_ngay for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
-        rg = _ngay_ten_range(frame_ngay, hom_nay, cat)
+        rg = _ngay_ten_range(frame_ngay, hom_nay, cat, nam_thieu)
         return rg[0] if rg and rg[0] == rg[1] else None
     vi_tri = str(frame_ngay.get("vi_tri") or "").strip()
     if vi_tri == "nay":
@@ -415,8 +457,8 @@ def _het_ca_gio(lich_entry: Any, ngay: date, gio_tu: str) -> Optional[Tuple[str,
     return None
 
 
-def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: Any, cat: bool) -> Dict[str, Any]:
-    ngay = _ngay_cua(tg.get("ngay"), hom_nay, cat)
+def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: Any, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Dict[str, Any]:
+    ngay = _ngay_cua(tg.get("ngay"), hom_nay, cat, nam_thieu)
     if ngay is None:
         raise HoiLai("ngay_la")
     bd = str(tg.get("bat_dau") or "").strip()
@@ -539,6 +581,7 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
     don_vi = tg.get("don_vi")
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
+        # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
         bat = bg - timedelta(minutes=n * 60)
         return _ket_qua(bat.date(), bg.date(), "gan_day:gio", "khung", bat.strftime("%H:%M"), bg.strftime("%H:%M"))
     if don_vi == "ngay":
@@ -550,14 +593,14 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
     raise HoiLai("don_vi_la")
 
 
-def _range_cua_khung(frame: Any, hom_nay: date, cat: bool) -> Optional[Tuple[date, date]]:
+def _range_cua_khung(frame: Any, hom_nay: date, cat: bool, nam_thieu: str = "qua_khu_gan_nhat") -> Optional[Tuple[date, date]]:
     if not isinstance(frame, dict):
         return None
     if frame.get("kieu") == "ky_lich":
         rg = _ky_lich_range(frame.get("don_vi"), frame.get("vi_tri"), hom_nay)
         return _cat_mo(rg[0], rg[1], hom_nay, cat) if rg else None
     if frame.get("kieu") == "ngay_ten":
-        return _ngay_ten_range(frame, hom_nay, cat)
+        return _ngay_ten_range(frame, hom_nay, cat, nam_thieu)
     return None
 
 
@@ -574,6 +617,11 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
         bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
         info = _loai_info(loai_so)
         cat = bool(info.get("cat_ky_mo"))
+        # MOT cho doc nam_thieu: truyen xuong moi duong suy nam (ngay_ten, khoang,
+        # tu_moc_den_nay, ngay cua trong_ngay/ca); gia tri la -> che do cu.
+        nam_thieu = info.get("nam_thieu") if isinstance(info.get("nam_thieu"), str) else "qua_khu_gan_nhat"
+        if nam_thieu not in ("qua_khu_gan_nhat", "gan_nhat_hai_phia"):
+            nam_thieu = "qua_khu_gan_nhat"
         truc = info.get("truc")
         kieu = thoi_gian.get("kieu")
         if kieu == "ky_lich":
@@ -584,14 +632,14 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             gio_tu = _GIO_MAC_DINH if (truc == "06:00" and thoi_gian.get("don_vi") == "ngay") else None
             return _ket_qua(frm, to, "ky_lich", "khung", gio_tu)
         if kieu == "ngay_ten":
-            rg = _ngay_ten_range(thoi_gian, hom_nay, cat)
+            rg = _ngay_ten_range(thoi_gian, hom_nay, cat, nam_thieu)
             if rg is None:
                 return HoiLai("ngay_ten_la")
             return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
         if kieu == "trong_ngay":
-            return _doi_trong_ngay(thoi_gian, hom_nay, bg, lich, cat)
+            return _doi_trong_ngay(thoi_gian, hom_nay, bg, lich, cat, nam_thieu)
         if kieu == "ca":
-            ngay = _ngay_cua(thoi_gian.get("ngay"), hom_nay, cat)
+            ngay = _ngay_cua(thoi_gian.get("ngay"), hom_nay, cat, nam_thieu)
             if ngay is None:
                 return HoiLai("ngay_la")
             if not isinstance(lich, dict) or ngay not in lich:
@@ -600,15 +648,15 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
         if kieu == "gan_day":
             return _doi_gan_day(thoi_gian, hom_nay, bg)
         if kieu == "tu_moc_den_nay":
-            rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat)
+            rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)
             if rg is None:
                 return HoiLai("moc_la")
             if rg[0] > hom_nay:
                 return HoiLai("khung_dao")
             return _ket_qua(rg[0], hom_nay, "tu_moc_den_nay", "khung")
         if kieu == "khoang":
-            rg_tu = _range_cua_khung(thoi_gian.get("tu"), hom_nay, cat)
-            rg_den = _range_cua_khung(thoi_gian.get("den"), hom_nay, cat)
+            rg_tu = _range_cua_khung(thoi_gian.get("tu"), hom_nay, cat, nam_thieu)
+            rg_den = _range_cua_khung(thoi_gian.get("den"), hom_nay, cat, nam_thieu)
             if rg_tu is None or rg_den is None:
                 return HoiLai("khoang_la")
             if rg_tu[0] > rg_den[1]:

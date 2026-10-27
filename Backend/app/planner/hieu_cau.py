@@ -942,8 +942,8 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         DEM_THOI_GIAN['bo'] += 1
         return None
     dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
-    # nguyen_van_cho_phep la sieu du lieu, khong phai truong liet ke bat buoc.
-    dac_liet = {k: v for k, v in dac.items() if k != 'nguyen_van_cho_phep'}
+    # nguyen_van_cho_phep va khung_con la sieu du lieu, khong phai truong liet ke bat buoc.
+    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con')}
     nv_cho = dac.get('nguyen_van_cho_phep')
     nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
     truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
@@ -955,7 +955,10 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         if khoa in _TG_CON.get(kieu, ()):
-            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _KHUNG_CON_KIEU) if isinstance(gia, dict) else None
+            # Khung con cho phep lay tu ontology (truong khung_con cua kieu cha); vang thi giu tap cu.
+            _kc = dac.get('khung_con') if isinstance(dac, dict) else None
+            _kc = tuple(x for x in _kc if isinstance(x, str)) if isinstance(_kc, list) and _kc else _KHUNG_CON_KIEU
+            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _kc) if isinstance(gia, dict) else None
             if con is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None

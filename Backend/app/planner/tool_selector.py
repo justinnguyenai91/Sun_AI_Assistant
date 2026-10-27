@@ -200,10 +200,18 @@ def _khoi_thoi_gian_prompt() -> str:
         if not isinstance(bang, dict) or not bang:
             return ""
         dong = []
+        nhom_khung_con = {}
         for kieu, dac in bang.items():
             if isinstance(dac, dict) and dac:
+                # khung_con la sieu du lieu cua kieu cha: khong render nhu truong liet ke,
+                # ma gom theo tap con de sinh dong gioi han o duoi (ten lay tu ontology).
+                kc = dac.get("khung_con") if isinstance(dac, dict) else None
+                if isinstance(kc, list) and kc and all(isinstance(x, str) for x in kc):
+                    nhom_khung_con.setdefault(tuple(kc), []).append(str(kieu))
                 phan = []
                 for truong, gia in dac.items():
+                    if truong == "khung_con":
+                        continue
                     if isinstance(gia, dict):
                         phan.append("%s.%s" % (truong, ",".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in gia.items() if isinstance(sv, list))))
                     elif isinstance(gia, list):
@@ -214,7 +222,11 @@ def _khoi_thoi_gian_prompt() -> str:
         # Cau chung (chep dung nguyen_van, khong dien so/from/to) da co trong
         # _RULES_KHUNG ngay truoc khoi nay trong prompt cuoi, nen khoi nay
         # chi gom schema + cac dong sinh tu ontology, khong them cau moi.
-        return "\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" 
+        # Dong gioi han khung con cung sinh tu khung_con cua ontology (khong
+        # ghi cung ten kieu con trong .py); ham nay chi goi khi co != tat nen
+        # prompt + cache key khi tat khong doi.
+        gioi_han = ["khung_con(%s): %s" % (",".join(cha), " hoac ".join(con)) for con, cha in nhom_khung_con.items()]
+        return "\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
     except Exception:
         logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
         return ""

@@ -80,6 +80,20 @@ check("ngay_ten ten thang EN", isinstance(r, dict) and (r["from"], r["to"]) == (
 r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "thang 12", "thang_nguyen_van": "thang 12"}, date(2027, 1, 10), bg(), "san_xuat")
 check("ngay_ten thang 12 hoi o thang 1 -> nam truoc", isinstance(r, dict) and (r["from"], r["to"]) == ("2026-12-01", "2026-12-31"), r)
 
+# ---- thieu nam theo loai so (Q1, chu SP 28/10): 1 cho suy nam, doc nam_thieu tu ontology
+r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "15/11", "ngay_nguyen_van": "15/11"}, HOM_NAY, bg(), "ke_hoach")
+check("ngay_ten ke_hoach 15/11 -> tuong lai gan 2026", isinstance(r, dict) and (r["from"], r["to"]) == ("2026-11-15", "2026-11-15"), r)
+r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "thang 1", "thang_nguyen_van": "thang 1"}, date(2026, 12, 20), bg(), "ke_hoach")
+check("ngay_ten ke_hoach thang 1 o 20/12 -> 2027-01", isinstance(r, dict) and (r["from"], r["to"]) == ("2027-01-01", "2027-01-31"), r)
+r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "29/2", "ngay_nguyen_van": "29/2"}, HOM_NAY, bg(), "ke_hoach")
+check("ngay_ten ke_hoach 29/2 -> nam nhuan gan nhat hai phia 2028", isinstance(r, dict) and (r["from"], r["to"]) == ("2028-02-29", "2028-02-29"), r)
+r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "1/6", "ngay_nguyen_van": "1/6"}, date(2027, 12, 1), bg(), "ke_hoach")
+check("ngay_ten ke_hoach 1/6 cach deu -> nam_mo_ho", la_hoi_lai(r, "nam_mo_ho"), r)
+r = KT.doi_moc({"kieu": "ngay_ten", "nguyen_van": "1/6", "ngay_nguyen_van": "1/6"}, date(2027, 12, 1), bg(), "san_xuat")
+check("ngay_ten san_xuat 1/6 cung cau -> qua khu 2027", isinstance(r, dict) and (r["from"], r["to"]) == ("2027-06-01", "2027-06-01"), r)
+r = KT.doi_moc({"kieu": "khoang", "nguyen_van": "tu 15/11 den 20/11", "tu": {"kieu": "ngay_ten", "nguyen_van": "15/11", "ngay_nguyen_van": "15/11"}, "den": {"kieu": "ngay_ten", "nguyen_van": "20/11", "ngay_nguyen_van": "20/11"}}, HOM_NAY, bg(), "ke_hoach")
+check("khoang ke_hoach khung con ngay_ten thieu nam -> 2026-11", isinstance(r, dict) and (r["from"], r["to"]) == ("2026-11-15", "2026-11-20"), r)
+
 # ---- _giai_khung cap module (thuan, khong MES)
 LICH_TRONG = {HOM_NAY: {"doan": [], "dau_ca_ngay_lich": [], "ghi_chu": []}}
 d, tu, den, khung = KT.giai_khung("dau_ca", "bay_gio", bg(), lich=LICH_TRONG[HOM_NAY], ngay=HOM_NAY)
