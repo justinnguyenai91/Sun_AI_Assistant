@@ -1511,7 +1511,8 @@ UNIT = [
     ("BÀI 59 chấp nhận đầu-cuối: câu ko = câu vi cùng nghĩa, ratchet không thêm Hangul ngoài nguồn chung",
      ["tests/test_bai59_chap_nhan.py"], ""),
     # MUSE P1-B110-V2 (tro tu Han): chap nhan 964 ca x 2 che do, bo them, test nguoi cham. test_rv_b110.py KHONG dang ky: con 3 ca do (loi1 x2, loi4 x1) la GIA DINH de cho phep.
-    ("MUSE B110-V2 chấp nhận: 964 ca x 2 chế độ, bản sao lách sai 0", ["tests/test_b110_chap_nhan.py"], ""),
+    # ~360 s do duoc 27/10 (964 ca x 2 che do + 6 ban sao lach, nhieu tien trinh) > tran 300 s cua nhom "" -> "nang": han 25 phut, --nhanh bo qua
+    ("MUSE B110-V2 chấp nhận: 964 ca x 2 chế độ, bản sao lách sai 0", ["tests/test_b110_chap_nhan.py"], "nang"),
     ("MUSE B110-V2 thêm: 22 ca", ["tests/test_b110_them.py"], ""),
     ("MUSE B110-V2 người chấm chéo (R-B110v2): 8 ca", ["tests/test_rv_B110v2.py"], ""),
     # Gop 27/10 toi (ban rut gon): B110-V3/V3b va 3.1 P4-GHEP-V3. KHONG dang ky test_rv_b110 (3 ca do GIA DINH) va

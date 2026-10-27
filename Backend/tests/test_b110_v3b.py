@@ -36,6 +36,7 @@ def main():
     kiem('Viet TMS', df.factories_in('nhà máy TMS'), (['FAC01'], None))
     kiem('Anh DJVN', df.factories_in('factory DJVN'), (['DJVN1'], None))
     print('B110-V3b DAT %d, LOI %d' % (DEM[0] - len(LOI), len(LOI)))
+    print('%s — %d loi (%d ca)' % ('CO LOI' if LOI else 'DAT', len(LOI), DEM[0]))
     for loi in LOI:
         print('SAI', loi)
     return 1 if LOI else 0

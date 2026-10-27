@@ -52,6 +52,7 @@ def main():
     kiem('P5 gan lineHan truoc CA01', nhieu_line._gan_line('라인 CA01의 생산량', 'CA01'), True)
     kiem('P7 nm congjang ABC cuoi', thuc_the.nha_may_trong_cau('생산량 ABC 공장')['la'], ['ABC'])
     print('RV-P1-B110-V3 DAT %d, LOI %d' % (DEM[0] - len(LOI), len(LOI)))
+    print('%s — %d loi (%d ca)' % ('CO LOI' if LOI else 'DAT', len(LOI), DEM[0]))
     for loi in LOI:
         print('SAI', loi)
     return 1 if LOI else 0

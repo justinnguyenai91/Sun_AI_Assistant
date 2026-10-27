@@ -51,6 +51,7 @@ def main():
     kiem('df fresh co so nm', df.is_freshness_question('so lieu nha may 1 cap nhat den ngay nao'), True)
     kiem('df fresh thang 9', df.is_freshness_question('so lieu thang 9 cap nhat den ngay nao'), False)
     print('B110-THEM DAT %d, LOI %d' % (DEM[0] - len(LOI), len(LOI)))
+    print('%s — %d loi (%d ca)' % ('CO LOI' if LOI else 'DAT', len(LOI), DEM[0]))
     for loi in LOI:
         print('SAI', loi)
     return 1 if LOI else 0

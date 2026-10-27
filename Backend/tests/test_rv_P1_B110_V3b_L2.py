@@ -50,6 +50,7 @@ def main():
     kiem('bo vi 2', df._bo_cap_so_nha_may('nha may 2').strip(), '')
     kiem('bo en 3', df._bo_cap_so_nha_may('factory 3').strip(), '')
     print('RV-P1-B110-V3B-L2 DAT %d, LOI %d' % (DEM[0] - len(LOI), len(LOI)))
+    print('%s — %d loi (%d ca)' % ('CO LOI' if LOI else 'DAT', len(LOI), DEM[0]))
     for loi in LOI:
         print('SAI', loi)
     return 1 if LOI else 0

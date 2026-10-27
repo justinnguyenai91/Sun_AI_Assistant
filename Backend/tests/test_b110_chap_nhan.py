@@ -256,8 +256,10 @@ def con():
         from app.planner import thuc_the as tt
         _en = dw_reader.enabled
 
+        _TRONG_KIEM = [False]  # co tuong minh do test dat khi dang chay _kiem_ma_go (thay doc frame)
+
         def _en_kiem():
-            return sys._getframe(1).f_code.co_name == "_kiem_ma_go" or _en()
+            return _TRONG_KIEM[0] or _en()
         cm = tt.tao_chi_muc_ma([("line", x) for x in DONG_MES] + [("cong_doan", x) for x in CD_MES.values()])
 
         async def _nap_ma(fac):
@@ -270,7 +272,11 @@ def con():
         async def _kmg_gia(user_input, factory, tool_plan, chon, locale):
             if tool_plan is None:
                 tool_plan = {"kind": "data", "tool": HIEN.get("tool"), "args": {}}
-            return await _kmg(user_input, factory, tool_plan, chon, locale)
+            _TRONG_KIEM[0] = True
+            try:
+                return await _kmg(user_input, factory, tool_plan, chon, locale)
+            finally:
+                _TRONG_KIEM[0] = False
         dw_reader.enabled = _en_kiem
         tt.nap_danh_muc_ma, tt.nap_danh_muc_may, nl_noi.nap_danh_muc_line_pk = _nap_ma, _rong, _rong
         appmod._nha_may_co_quyen = _rong
@@ -568,6 +574,7 @@ def main():
             shutil.rmtree(tmp, ignore_errors=True)
     print("DAT=%d SAI=%d (%d ca x %d che do, cay %s); ban sao lach sai %d"
           % (dat, sai, len(ca), len(CHE_DO), CAY, sai_lach))
+    print("%s — %d loi (%d ca)" % ("CO LOI" if (sai or sai_lach) else "DAT", sai + sai_lach, dat + sai))
     return 1 if (sai or sai_lach) else 0
 
 

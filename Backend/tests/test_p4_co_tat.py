@@ -63,4 +63,5 @@ finally:
     TG.bat = _g
 
 print("HONG %d loi" % len(LOI) if LOI else "OK — p4_co_tat")
+print("%s — %d loi" % ("CO LOI" if LOI else "DAT", len(LOI)))
 sys.exit(1 if LOI else 0)

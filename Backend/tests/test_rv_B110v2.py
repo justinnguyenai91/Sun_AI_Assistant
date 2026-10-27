@@ -32,6 +32,7 @@ def main():
     kiem('ctrl scope PRC01 공정의', sf('PRC01 공정의 불량 알려줘'), {'processCode': 'PRC01'})
     kiem('ctrl nm TMS 공장에서는', (nm('TMS 공장에서는 어제 불량 알려줘')['ma'], nm('TMS 공장에서는 어제 불량 알려줘')['la']), (['FAC01'], []))
     print('RV-B110V2 DAT %d, LOI %d' % (DEM[0] - len(LOI), len(LOI)))
+    print('%s — %d loi (%d ca)' % ('CO LOI' if LOI else 'DAT', len(LOI), DEM[0]))
     for loi in LOI: print('SAI', loi)
     return 1 if LOI else 0
 if __name__ == '__main__': sys.exit(main())
