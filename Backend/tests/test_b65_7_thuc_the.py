@@ -154,19 +154,19 @@ check("dong khong factory, ngu canh rong", ma_chon(r) == "X-1", r)
 r = may("máy fusing", fac="\ud800")
 check("nha may ngu canh surrogate -> nhu rong", ma_mo_ho(r) == ["DJV-020-0001", "TMS-020-0001"], r)
 dai = "máy airleak test 1 " + "a" * 20000
-t0 = time.perf_counter()
+t0 = time.process_time()
 r = may(dai)
-dt = time.perf_counter() - t0
+dt = time.process_time() - t0
 check("cau 20000 ky tu < 50 ms (%.1f ms)" % (dt * 1000), dt < 0.05 and ma_chon(r) == M29, r)
-t0 = time.perf_counter()
+t0 = time.process_time()
 r = may("a " * 300 + "máy airleak test 1")
 check("ten sau ky tu 500 khong doc", rong(r))
-check("cau 600 ky tu < 50 ms", time.perf_counter() - t0 < 0.05)
-t0 = time.perf_counter()
+check("cau 600 ky tu < 50 ms", time.process_time() - t0 < 0.05)
+t0 = time.process_time()
 for _ in range(20):
     tt.nha_may_trong_cau("nhà máy " * 2500)
     tt.co_tu("nxt " * 5000, "nxt")
-check("nha_may_trong_cau / co_tu 20000 ky tu < 50 ms/lan", (time.perf_counter() - t0) / 20 < 0.05)
+check("nha_may_trong_cau / co_tu 20000 ky tu < 50 ms/lan", (time.process_time() - t0) / 20 < 0.05)
 
 print("C. hai nha may")
 r = may("máy fusing", fac="DJVN")
@@ -365,18 +365,18 @@ doc = ["a" * 20000, "-" * 20000, " -" * 10000, "a-" * 10000, "D" + " -" * 10000,
        "1" * 20000, "a1" * 10000, "á" * 20000, " " * 20000]
 for p in mau:
     for d in doc:
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         list(p.finditer(d))
         p.match(d)
-        dt = time.perf_counter() - t0
+        dt = time.process_time() - t0
         check("ReDoS %s / %r < 0.5 s (%.3f)" % (p.pattern[:30], d[:6], dt), dt < 0.5)
 check("co regex de do", len(mau) >= 3, len(mau))
 for d in doc:
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     tt.tim_may(d, "TMS", DM)
     tt.nha_may_trong_cau(d)
     tt.co_tu(d, "a")
-    check("ham 20000 ky tu doc hai < 0.5 s (%r)" % d[:6], time.perf_counter() - t0 < 0.5)
+    check("ham 20000 ky tu doc hai < 0.5 s (%r)" % d[:6], time.process_time() - t0 < 0.5)
 
 print()
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

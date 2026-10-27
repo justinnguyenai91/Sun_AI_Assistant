@@ -90,11 +90,11 @@ for c in [None, "", "đạt", "đạt " * 3000, "达", "\x00đạt\x00", 123, "�
         check("dot bien %r khong nem loi" % str(c)[:10], False, e)
 
 # 6. ReDoS
-t = time.time()
+t = time.process_time()
 for c in ["đạt " * 5000 + "target OEE 90%", "a" * 20000 + " đạt target", "line 2 " + "đạt " * 4000 + "đặt 95%", "met " * 5000,
           "달성" * 8000 + " 목표 90%", "đạt" + " " * 20000 + "target OEE 90%", "đạt​" * 8000 + "target 90%"]:
     NG.phan_tich(c)
-check("ReDoS 20k < 1 s", time.time() - t < 1.0, time.time() - t)
+check("ReDoS 20k < 1 s", time.process_time() - t < 1.0, time.process_time() - t)
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

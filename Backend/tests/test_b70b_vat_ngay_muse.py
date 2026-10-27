@@ -7,6 +7,8 @@ import io
 import os
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import date, datetime
 
@@ -122,9 +124,9 @@ for q in TRONG_NGAY:
 
 # --- ReDoS ---
 for big, ten in [("22h " * 25000, "22h lap"), ("từ 22h hôm qua đến " * 5000, "khung dai"), ("a" * 100000, "a dai")]:
-    t0 = time.time()
+    t0 = time.process_time()
     moc(big)
-    dt = time.time() - t0
+    dt = time.process_time() - t0
     check("redos %s < 0.5s (%0.2fs)" % (ten, dt), dt < 0.5, dt)
 import yaml as _yaml
 from pathlib import Path as _Path
@@ -144,10 +146,10 @@ for _nb in _vat.get("ngay_buoi") or []:
         _s = _s.replace("@%s@" % _k, _v)
     _pats.append(re.compile(_s, re.IGNORECASE))
 for _big, _ten in [("a" * 100000, "yaml a dai"), ("22h " * 25000, "yaml 22h")]:
-    _t0 = time.time()
+    _t0 = time.process_time()
     for _pp in _pats:
         _pp.search(_big)
-    _dt = time.time() - _t0
+    _dt = time.process_time() - _t0
     check("redos yaml %s < 0.5s (%0.2fs)" % (_ten, _dt), _dt < 0.5, _dt)
 
 # --- dot bien (ghi nhan, khong lam hong code that) ---

@@ -285,9 +285,9 @@ def case_bien():
             print("  loi %r" % (e,))
         check("(bien) group_by %r: khong vo, khong dien" % (gb,), ok)
     # Regex cot ty le: khoa dai 5000 ky tu khong treo; khong che du cot so luong
-    t0 = time.time()
+    t0 = time.process_time()
     hit = PM._RATE_KEY_RE.search("a" * 5000 + "_percen")
-    check("(bien) regex khoa dai < 0.5s", time.time() - t0 < 0.5 and hit is None)
+    check("(bien) regex khoa dai < 0.5s", time.process_time() - t0 < 0.5 and hit is None)
     check("(bien) regex: qty/count khong bi coi la ty le",
           not any(PM._RATE_KEY_RE.search(k) for k in ("totalPlanQty", "totalActualQty", "orderCount", "poCount",
                                                        "totalDefectQty", "month")))

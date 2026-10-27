@@ -8,6 +8,8 @@ import json
 import logging
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 from datetime import datetime
 
@@ -74,10 +76,10 @@ try:
     for cau in ("19:04부터 19:04까지", "20:04부터 19:04까지"):
         r, e = dk(cau)
         check("1 ko gio dao/bang %r -> khung_dao" % cau, e is not None and e.ly_do == "khung_dao", (r, getattr(e, "ly_do", None)))
-    t = time.time()
+    t = time.process_time()
     for s in ("19:04부터 " * 8000, "1:" * 25000 + "부터", "19:04부터 20:" * 4000, "오후 " * 20000, "1" * 50000):
         TE.find(s, hn)
-    check("1 ReDoS 5 chuoi ~50k < 20s", time.time() - t < 20, time.time() - t)
+    check("1 ReDoS 5 chuoi ~50k < 20s", time.process_time() - t < 20, time.process_time() - t)
 
     # --- 2. phan lop co
     for cau, co_mong in (("22:00–02:00", {"qua_nua_dem"}), ("23h-1h", {"qua_nua_dem"}), ("8pm to 2am", {"qua_nua_dem"}),

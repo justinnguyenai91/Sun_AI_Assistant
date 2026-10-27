@@ -107,10 +107,10 @@ def phan_a():
           ts.bang_cu_thieu("plan attainment theory line", NC_SX8, COT_SX) != "tach_chieu")
     # ReDoS: chuoi dai ~2000 ky tu toan tu tach chieu chay nhanh
     import time
-    t0 = time.time()
+    t0 = time.process_time()
     for cau in ("theo " * 400, "tỷ lệ đạt kế hoạch " + "từng " * 400 + "line", "라인별" * 600):
         ts.bang_cu_thieu(cau, NC_SX8, COT_SX)
-    check("A6e chuoi dai 2000 ky tu < 3 s (%.2f)" % (time.time() - t0), time.time() - t0 < 3)
+    check("A6e chuoi dai 2000 ky tu < 3 s (%.2f)" % (time.process_time() - t0), time.process_time() - t0 < 3)
     # tinh giup / ty trong (R0 about_result) khong ap luat tach chieu
     check("A7 'tinh giup ty trong san luong tung line' -> giu",
           _ab("tính giúp tỷ trọng sản lượng từng line", NC_SX8, COT_SX) == "giu")

@@ -128,10 +128,10 @@ def t_redos():
     for s in ("từ đầu tháng " * 1500, "since early " * 1700, "15/10 8.30" * 2000, "20/9 ca " * 2500, "다음 주" * 5000,
               "1" * 20000, "9월 초부터" * 3000):
         s = s[:20000]
-        t0 = time.time()
+        t0 = time.process_time()
         te.find(s, T)
         te.hieu_thoi_gian(s, T)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("ReDoS %.2fs | %r" % (dt, s[:20]), dt < 1.0)
 
 

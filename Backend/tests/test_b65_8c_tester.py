@@ -54,9 +54,9 @@ for q in CHAN:
 for ten, s in (("between 7 and 9 x50k", ("between 7 and 9 " * 3200) + "x"), ("between 7 and  x50k", "between 7 and " * 3600),
                ("from 7 to 9 x50k", ("from 7 to 9 " * 4200) + "x"), ("~ x50k", "~" * 50000), ("7.10- x50k", "7.10-" * 10000),
                ("T7- x50k", "T7-" * 17000), ("7.10 - hom qua", "7.10 - " * 7000 + "hom qua")):
-    t0 = time.time()
+    t0 = time.process_time()
     kg(s)
-    dt = time.time() - t0
+    dt = time.process_time() - t0
     check("C ReDoS %s %.2fs < 0.5" % (ten, dt), dt < 0.5)
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))

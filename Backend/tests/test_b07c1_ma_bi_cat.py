@@ -72,9 +72,9 @@ def case_a(mod=tm, tag="(a)"):
     for v in ("\xa0ASS\xa0", "\tass\n", "AS​S", "﻿ASS"):
         check("%s %r -> ASSB" % (tag, v), f(v, "lineCode", "ASSB", factory="DJVN") is True)
     import time
-    t0 = time.time()
+    t0 = time.process_time()
     check("%s chuoi dai 5000 ky tu -> False" % tag, f("ASSX" * 1250, "lineCode", "ASSB", factory="DJVN") is False)
-    check("%s chuoi dai < 0.5 s" % tag, time.time() - t0 < 0.5)
+    check("%s chuoi dai < 0.5 s" % tag, time.process_time() - t0 < 0.5)
     check("%s ma ten goi khong co trong danh muc -> False" % tag,
           f("ASS", "lineCode", "ASSZ", factory="DJVN") is False)
 

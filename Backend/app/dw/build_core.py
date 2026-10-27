@@ -46,8 +46,8 @@ DEFAULT_BUILD_TIMEOUT = 1800
 COMMIT_MARGIN = 2
 # Sau khi het gio: giet lai phien theo application_name toi khi khong con phien nao, toi da chung nay giay
 KILL_WAIT_SECS = 10
-# B05t: han client cho MOI lan hoi pg_terminate_backend trong _kill_build. Khong han thi `docker exec psql` treo (ong
-# dut, container dung) giu _kill_build — va job dem — vo han, KILL_WAIT_SECS chi duoc xet giua hai lan hoi. Cau
+# B05t: han client cho MOI lan hoi pg_terminate_backend trong kill_build. Khong han thi `docker exec psql` treo (ong
+# dut, container dung) giu kill_build — va job dem — vo han, KILL_WAIT_SECS chi duoc xet giua hai lan hoi. Cau
 # chi gui tin hieu, tuc thi luc may ranh; 60 s rong cho 113 tai nang (check_db 25-36 s/cau luc 60 bo test song song)
 # ma ngan hon han --check (CHECK_CLIENT_TIMEOUT 300 s): dang don sau het gio, khong nen keo them 5 phut.
 KILL_CLIENT_TIMEOUT = 60
@@ -1511,7 +1511,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
         p = subprocess.run(args, input=head + first + sql + "\n" + last + "COMMIT;\n", capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
-        _kill_build(app, db)
+        kill_build(app, db)
         raise CoreError("qua %ds (DW_BUILD_TIMEOUT) — da huy lan dung, mes_core cu giu nguyen" % timeout)
     except OSError as e:
         raise CoreError("khong chay duoc %s: %s" % (args[0], e))
@@ -1535,7 +1535,7 @@ def deadline_guards(timeout: int) -> tuple:
                  % (deadline, timeout, where) for where in (GUARD_FIRST, GUARD_LAST))
 
 
-def _kill_build(app: str, db: str) -> None:
+def kill_build(app: str, db: str) -> None:
     # Giet lap: pg_terminate_backend chi gui tin hieu, phien thoat cham hon mot vong; phien ket noi muon hien ra sau.
     # Dung khi mot vong dem duoc 0 phien. Phien ket noi con muon hon nua tu dung o khoi han cuoi dau kich ban
     # (deadline_guards). `db`: DB bat ky de hoi — pg_stat_activity la cua ca cum.

@@ -5,6 +5,8 @@
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -123,10 +125,10 @@ cases()
 # ReDoS
 for s in ("anh " * 5000 + "đặt", "per " * 8000 + "the boss", "래" * 20000, "sếp " * 6000 + "chốt target 90%",
           "đặt " * 6000, "the boss " * 4000 + "set", "Sun ơi, " * 3000):
-    t = time.time()
+    t = time.process_time()
     r = A._la_loi_ke_lai(s, NG._chuan)
     check("ReDoS %r kieu bool" % s[:10], isinstance(r, bool))
-    check("ReDoS %r < 1s" % s[:10], time.time() - t < 1.0, time.time() - t)
+    check("ReDoS %r < 1s" % s[:10], time.process_time() - t < 1.0, time.process_time() - t)
 
 # dot bien: moi lop phai lam test do, roi hoan nguyen
 _goc = {k: getattr(A, k) for k in ("_lenh_dau_cau", "_KE_LAI_KO2_RE", "_KE_LAI_PER_RE", "_KE_LAI_DON_RE", "_KE_LAI_VI2_RE",

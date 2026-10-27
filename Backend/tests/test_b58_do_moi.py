@@ -112,10 +112,10 @@ for q in ("dữ liệu đến ngày nào \ud800", "dữ liệu\x00 đến ngày 
     check("A ky tu la khong vang %r" % q, ok)
 check("A cau '   ' khong nhan", not fr.is_freshness_question("   "))
 for long_q in ("dữ liệu " + "cập nhật " * 25, "so lieu den " * 18, "데이터 " * 40 + "언제까지"):
-    t0 = time.monotonic()
+    t0 = time.process_time()
     fr.is_freshness_question(long_q)
     fr._has_unsourced_fact(long_q * 20)
-    check("A ReDoS %d ky tu < 0.3 s" % len(long_q), time.monotonic() - t0 < 0.3)
+    check("A ReDoS %d ky tu < 0.3 s" % len(long_q), time.process_time() - t0 < 0.3)
 
 # ----------------------------------------------------------------------------- B. loc dau ra chat
 BAD = ["Dữ liệu được cập nhật đến tháng 6/2024.", "Mình có dữ liệu từ 2024", "Hiện có 3 line đang chạy", "Có ba line",

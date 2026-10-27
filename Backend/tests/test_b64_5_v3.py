@@ -153,16 +153,16 @@ def phan_a():
         check("A7 'trong' khong phai nam 4 chu so khong ra ca nam %r" % q, ft(q) != Y26, ft(q))
     # ReDoS: nhieu moc nam co duoi
     for q in ("của 2026." * 2500, "of 2026/" * 2000 + "x", "trong 2026 và " * 1500):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         te.find(q, D)
         te.hieu_thoi_gian(q, D)
-        dt = time.monotonic() - t0
+        dt = time.process_time() - t0
         check("A7 ReDoS %d ky tu < 1 s (%.3f)" % (len(q), dt), dt < 1.0)
     # ReDoS: chuoi dai sau "sau ngay X"
     for q in ("sau ngày 5/9 " + "đến " * 3000, "sau ngày 5/9" + " -" * 3000 + "x", "after 5/9 " + "to " * 3000):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         te.find(q, D)
-        dt = time.monotonic() - t0
+        dt = time.process_time() - t0
         check("A5 ReDoS %d ky tu < 1 s (%.3f)" % (len(q), dt), dt < 1.0)
 
 

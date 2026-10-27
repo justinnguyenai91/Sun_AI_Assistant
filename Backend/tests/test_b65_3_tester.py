@@ -32,13 +32,13 @@ def phan_x():
     # --- ReDoS / dau vao rac cua tu khoa du phong
     for s in ("het ca " * 3000, "cuoi " * 5000, ("tinh " * 100 + "ty ") * 100, "a" * 20000, "\ud800" * 2000,
               "d" * 10 + "u bao " * 2000, "mot " * 4000 + "trieu"):
-        t0 = time.time()
+        t0 = time.process_time()
         try:
             P.doan_loai(s)
             ok = True
         except Exception:  # noqa: BLE001
             ok = False
-        check("X1 doan_loai ReDoS/rac (%d ky tu) < 0,5 s" % len(s), ok and time.time() - t0 < 0.5)
+        check("X1 doan_loai ReDoS/rac (%d ky tu) < 0,5 s" % len(s), ok and time.process_time() - t0 < 0.5)
     for rac in (None, "", 0, [], {}, b"x", float("nan")):
         check("X2 doan_loai(%r) khong loi" % (rac,), _try(lambda: P.doan_loai(rac)))
     # --- dau vao rac cua helper

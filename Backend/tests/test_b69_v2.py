@@ -10,6 +10,8 @@ Chay:  python tests/test_b69_v2.py   (tu thu muc Backend). Ham thuan, khong mang
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -78,9 +80,9 @@ DAI = ["a" * 100000, "tuần " * 20000, "hôm " * 25000, "3 " * 50000, "1" * 100
 for s in DAI:
     ts = []
     for _ in range(3):
-        t0 = time.perf_counter()
+        t0 = time.process_time()
         co_tu_chi_ky(s)
-        ts.append(time.perf_counter() - t0)
+        ts.append(time.process_time() - t0)
     check("ReDoS %r 100k <= 50 ms (%.1f ms)" % (s[:6], min(ts) * 1000), min(ts) <= 0.05)
 
 # kieu la

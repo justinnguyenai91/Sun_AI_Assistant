@@ -288,7 +288,10 @@ async def _ket_noi():
     # Thoi gian cho luot + noi kho chung mot tran (timeout + 1) nhu truoc B10b3: cho luot khong duoc keo dai cau hoi.
     deadline = time.monotonic() + timeout + 1
     try:
-        # Python >= 3.12: wait_for dung asyncio.timeout -> huy dung luc acquire vua xong khong mat luot
+        # Prod hien tai la Python 3.11 (Backend/Dockerfile:20 FROM python:3.11-slim; dong 3.12 o dong 4 da bi chu thich).
+        # O 3.11, wait_for khong ro luot semaphore nhung co the nuot lenh huy va chay them mot luot co tran (timeout + 1).
+        # Chi o 3.12+ wait_for moi dung asyncio.timeout -> huy dung luc acquire vua xong khong mat luot.
+        # Chua kiem: luot them o 3.11 co thuc su xay ra voi duong _ket_noi nay hay khong, va hanh vi o 3.12+ chua chay tren prod.
         await asyncio.wait_for(sem.acquire(), timeout + 1)
     except (asyncio.TimeoutError, TimeoutError):
         raise DwUnavailable("qua thoi gian cho luot ket noi kho (toi da %d)" % DW_MAX_CONCURRENT) from None

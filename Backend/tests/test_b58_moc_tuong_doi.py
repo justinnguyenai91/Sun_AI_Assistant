@@ -144,9 +144,9 @@ for s, loc in T8_THAY:
 for s, loc in T8_GIU:
     check("T8 giu %r" % s, fr.guard_chat_reply(s, loc) == s, fr._has_unsourced_fact(s))
 for long_s in ("dữ liệu sẽ cập nhật tuần " * 300, "data will be updated in a few " * 300, "데이터 다음 " * 600):
-    t0 = time.monotonic()
+    t0 = time.process_time()
     fr._has_unsourced_fact(long_s)
-    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
+    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.process_time() - t0 < 0.5)
 
 # ------------------------------------------------------------------ T5. ti le thay oan (bo 25 cau cua tester)
 OK25 = [
@@ -185,9 +185,9 @@ for v in (None, "", "   ", 123, "\ud800 hôm nay", "\x00"):
 for loc in ("vi", "en", "ko"):
     check("T5 cau co dinh %s khong tu bi thay" % loc, fr._has_unsourced_fact(fr._FIXED[loc]) is None)
 for long_s in ("dữ liệu cập nhật đến " * 300, "data up to the end of " * 300, "데이터 " * 600 + "까지"):
-    t0 = time.monotonic()
+    t0 = time.process_time()
     fr._has_unsourced_fact(long_s)
-    check("T5 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
+    check("T5 ReDoS %d ky tu < 0.5 s" % len(long_s), time.process_time() - t0 < 0.5)
 
 # ------------------------------------------------------------------ T8. B58b: moc tuong lai theo nhom
 # Moi nhom: co dau / khong dau / HOA; doi chung = cung moc nhung khong co chu the do moi, hoac trung tu thuong.
@@ -221,9 +221,9 @@ for s in T8_GIU:
     check("T8 giu %r" % s, fr.guard_chat_reply(s, "vi") == s, fr._has_unsourced_fact(s))
 for long_s in ("dữ liệu cập nhật sang thứ hai chủ nhật " * 300, "data will be updated on next coming " * 300,
                "hình chữ nhật " * 600 + "tới"):
-    t0 = time.monotonic()
+    t0 = time.process_time()
     fr._has_unsourced_fact(long_s)
-    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.monotonic() - t0 < 0.5)
+    check("T8 ReDoS %d ky tu < 0.5 s" % len(long_s), time.process_time() - t0 < 0.5)
 
 
 # ------------------------------------------------------------------ T6. guard o MOT cho: trong _chat_via_llm

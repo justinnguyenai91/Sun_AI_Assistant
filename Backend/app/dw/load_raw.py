@@ -342,7 +342,7 @@ def _pg_user() -> str:
 def _run(args: list, check: bool = True, timeout=None):
     # stdin=DEVNULL: `docker exec -i` se doc stdin cua tien trinh cha (cron/terminal) neu de nguyen.
     # timeout (giay, B05s): mac dinh None = khong han — pg_restore/nap/dung chay hang gio, khong duoc cat.
-    # Chi --check (CHECK_CLIENT_TIMEOUT) va _kill_build (KILL_CLIENT_TIMEOUT, B05t) truyen han: ben kia treo (ong dut, container dung) thi job dem khong treo theo. Qua han:
+    # Chi --check (CHECK_CLIENT_TIMEOUT) va kill_build (KILL_CLIENT_TIMEOUT, B05t) truyen han: ben kia treo (ong dut, container dung) thi job dem khong treo theo. Qua han:
     # subprocess.run giet tien trinh con (docker exec); cau tren may chu tu dung o statement_timeout.
     try:
         p = subprocess.run(_exec_prefix() + args, capture_output=True, text=True, stdin=subprocess.DEVNULL,
@@ -379,9 +379,33 @@ def rename_db(old: str, new: str) -> None:
     psql("ALTER DATABASE %s RENAME TO %s" % (_q(old), _q(new)))
 
 
+def cot_cua_bang(db: str, ten_cot=None) -> set:
+    # MOT ham duy nhat cho ca hai cho dung information_schema, so ten cot o
+    # MOT cho (duoi day). ten_cot=None: danh sach bang public BASE TABLE
+    # (gi nguyen dinh nghia cu cua public_tables, ke ca bang khong cot nao).
+    # ten_cot cho truoc: cac bang public co cot do. ten_cot khong noi vao
+    # SQL nen '%' / "'" chi la ky tu thuong; so khop o Python bang
+    # strip+lower o ca hai phia, nen cot hoa/lan/khoang trang hai dau deu
+    # khop. Dong khong co '|' (chi ten bang) duoc coi la khop: do la dinh
+    # dang tra ve cua truy van cot chi lay ten bang.
+    if ten_cot is None:
+        return set(psql("SELECT table_name FROM information_schema.tables "
+                        "WHERE table_schema='public' AND table_type='BASE TABLE'", db))
+    want = ten_cot.strip().lower()
+    out = set()
+    for r in psql("SELECT table_name, column_name FROM information_schema.columns "
+                  "WHERE table_schema='public'", db):
+        if "|" not in r:
+            out.add(r)
+            continue
+        t, c = r.split("|", 1)
+        if c and c.strip().lower() == want:
+            out.add(t)
+    return out
+
+
 def public_tables(db: str) -> set:
-    return set(psql("SELECT table_name FROM information_schema.tables "
-                    "WHERE table_schema='public' AND table_type='BASE TABLE'", db))
+    return cot_cua_bang(db)
 
 
 # ----------------------------------------------------------------------------- manifest nap
@@ -466,8 +490,7 @@ def load_source(source: str, entry: dict, rec: dict, tables=CORE_TABLES) -> None
         raise LoadError("co trong TOC nhung khong nap duoc: %s" % ", ".join(lost))
 
     # Khong doan cot nha may: bang nao thieu cot thi ca nguon hong, de nguoi xem lai tai lieu
-    with_col = set(psql("SELECT table_name FROM information_schema.columns WHERE table_schema='public' "
-                        "AND column_name=%s" % _lit(FACTORY_COL), loading))
+    with_col = cot_cua_bang(loading, FACTORY_COL)
     no_col = [t for t in present if t not in with_col and t not in NO_FACTORY_FILTER]
     if no_col:
         raise LoadError("bang thieu cot %s: %s" % (FACTORY_COL, ", ".join(no_col)))

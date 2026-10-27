@@ -6,6 +6,8 @@ Nhom: (1) bat nham khong dau / tu thuong (cau KHONG co y buoi phai KHONG bi hoi 
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
@@ -79,9 +81,9 @@ check("ca 'khong sap' voi 2 buoi / toi mo ho", all(isinstance(te.hieu_thoi_gian(
 # 3. ReDoS
 for unit in ("toi ", "sang ", "dem ", "sáng hôm qua ", "toi sang dem hom qua ", "sáng 7-9 ", "morning yesterday ", "오전 어제 "):
     q = (unit * (20000 // len(unit) + 1))[:20000]
-    t0 = time.time()
+    t0 = time.process_time()
     te.hieu_thoi_gian(q, H)
-    dt_ = time.time() - t0
+    dt_ = time.process_time() - t0
     check("ReDoS 20k %r < 1s" % unit, dt_ < 1.0, round(dt_, 2))
 
 if ghi_nhan:

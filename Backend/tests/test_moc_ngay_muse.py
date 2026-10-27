@@ -219,12 +219,12 @@ for _ in range(2400):
         chk("ss-lech %r" % (v,), isinstance(v, str) and _thieu_cot(v) and a is None, (a, b))
 chk("ss du lieu dung dang", dem_ss >= 900, dem_ss)
 rac = ("2026-09-15T\uFF12\uFF13:\uFF10\uFF10+zz\x00" * 4000)[:100000]
-t0 = time.perf_counter()
+t0 = time.process_time()
 try:
     g = N(rac)
 except Exception as e:
     g = "VAN " + repr(e)
-dt_rac = time.perf_counter() - t0
+dt_rac = time.process_time() - t0
 chk("rac 100k", g is None and dt_rac < 0.5, (g, round(dt_rac, 3)))
 src = open(M.__file__, encoding="utf-8").read()
 chk("mb hai cham", "_gio_ok" in src and '":"' in src, None)

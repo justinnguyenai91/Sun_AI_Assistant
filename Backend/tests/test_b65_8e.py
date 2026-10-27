@@ -101,10 +101,10 @@ check("buoi + phut + hom qua -> hoi lai", [x["loai"] for x in khung("sáng 7-9 p
 
 # Chuoi dai (ReDoS): tu buoi + nhieu cum tran khong duoc lam cham
 import time  # noqa: E402
-t0 = time.time()
+t0 = time.process_time()
 te.hieu_thoi_gian("sáng " + "7-9 " * 500 + "hôm qua", H)
 te.find("sáng 7" + "-" * 2000 + "9 hôm qua", H)
-check("chuoi dai < 3 s", time.time() - t0 < 3, time.time() - t0)
+check("chuoi dai < 3 s", time.process_time() - t0 < 3, time.process_time() - t0)
 
 # Dot bien: bo nhanh buoi (buoi_quanh luon None) -> cac cau reviewer phai roi ve ca ngay (test tren bat duoc)
 goc = te._buoi_quanh

@@ -452,9 +452,9 @@ def phan_e():
                 check("E2 %s du bao %r co chu '%s' o nhan + cach tinh" % (lang, rows[:1], tu),
                       tu in kq["ket_qua"][-1]["nhan"] and tu in kq["cong_thuc"])
     for cau in (" " * 20000, "cuối " * 4000, "tổng " * 4000, "a" * 20000, "đ" * 20000):
-        t0 = time.time()
+        t0 = time.process_time()
         P.doan_loai(cau)
-        check("E3 doan_loai %r x %d < 0,5 s" % (cau[:6], len(cau)), time.time() - t0 < 0.5)
+        check("E3 doan_loai %r x %d < 0,5 s" % (cau[:6], len(cau)), time.process_time() - t0 < 0.5)
 
 
 # ============================================================== F. dot bien
@@ -572,11 +572,11 @@ def phan_h():
     kq = _pt(db, "đến cuối ca được bao nhiêu", SX)
     check("H3 duong (+) van du bao", (kq or {}).get("loai") == "du_bao_cuoi_ca")
     # ReDoS: chuoi dai phu dinh / ranh menh de
-    t0 = time.time()
+    t0 = time.process_time()
     for s in ("đừng " * 20000, "không cần " * 10000, "cuối ca " * 10000, "a," * 20000, "do not " * 10000):
         P.doan_loai(s)
         P.bi_phu_dinh(s, "du_bao_cuoi_ca")
-    check("H4 phu dinh ReDoS < 0,5 s", time.time() - t0 < 0.5)
+    check("H4 phu dinh ReDoS < 0,5 s", time.process_time() - t0 < 0.5)
 
     # (2) cot khong nhan -> khong lot ten ky thuat; cot co nhan van ra nhan; ma line viet hoa giu nguyen
     rows = [{"line_code": "FC_01", "wip_qty": 10, "abc_def_ghi": 3, "fooBar": 1, "defect_count": 2},
@@ -594,10 +594,10 @@ def phan_h():
     check("H5 ma viet hoa giu", S._doi_nhan_van_ban("FC_01 − FC_02 (wip_qty)", True, bo_khong_nhan=True)
           == "FC_01 − FC_02 (cột này)")
     check("H5 mac dinh (chu giai) khong doi", S._doi_nhan_van_ban("wip_qty", True) == "wip_qty")
-    t0 = time.time()
+    t0 = time.process_time()
     for s in ("a" * 20000, "a_" * 10000, "aB" * 10000, "cột " * 5000, "a" * 20000 + "B", "column " * 5000):
         S._doi_nhan_van_ban(s, True, bo_khong_nhan=True)
-    check("H6 _KHONG_NHAN_RE ReDoS < 0,5 s", time.time() - t0 < 0.5)
+    check("H6 _KHONG_NHAN_RE ReDoS < 0,5 s", time.process_time() - t0 < 0.5)
 
 
 phan_a()

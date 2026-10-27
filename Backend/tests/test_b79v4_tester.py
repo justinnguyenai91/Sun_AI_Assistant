@@ -7,6 +7,8 @@ Phan 'CANH BAO' (loai tru DUNG TRUOC cum) in ra nhung KHONG tinh vao loi (ngoai 
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -92,10 +94,10 @@ for q in ("từ đầu tháng 10 tới nay sản lượng line 2 TMS bao nhiêu"
 for q in ("từ đầu tháng 10 " + "ca 2 " * 4000, "since early October " + "7:30 " * 3900, "10월 초부터 " + "오전 " * 6000,
           "từ đầu tháng 10 " + "​" * 19900 + "8h", "since early October " + "to date " * 2400 + "x",
           "từ đầu tháng 10 " + "line A3 " * 2400, "tu dau thang 10 " + "tru CN " * 2800):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     TE.find(q[:20000], H)
     TE.hieu_thoi_gian(q[:20000], H)
-    dt_s = time.perf_counter() - t0
+    dt_s = time.process_time() - t0
     check("ReDoS %r < 1 s (%.2f s)" % (q[:24], dt_s), dt_s < 1.0, dt_s)
 
 # 6. CANH BAO (khong tinh loi): loai tru / thoi gian DUNG TRUOC cum bi nuot im lang

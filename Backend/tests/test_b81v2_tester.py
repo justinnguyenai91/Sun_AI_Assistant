@@ -4,6 +4,8 @@ lenh that khong bi bat nham, cau khong nguong, ReDoS 4000-30000, va chung minh l
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -56,12 +58,12 @@ for c in ["line nào nói chuyện nhiều nhất", "line 1 said nothing", "máy
 
 # 3. ReDoS 4000-30000
 for n in (4000, 10000, 30000):
-    t = time.time()
+    t = time.process_time()
     for c in ["sep " + "a " * n, "he " + "x" * n + " said", "사장" + "가" * n, "theo sep" + " " * n + "x",
               "anh ay " + "noi " * n, "target OEE 90% " + "bao " * n, "nghe " * n, "he said " * n, "said " + " " * n + "set"]:
         r = A._la_loi_ke_lai(c, NG._chuan)
         check("ReDoS %d %r kieu bool" % (n, c[:8]), isinstance(r, bool))
-    check("ReDoS %d < 1s" % n, time.time() - t < 1.0, time.time() - t)
+    check("ReDoS %d < 1s" % n, time.process_time() - t < 1.0, time.process_time() - t)
 
 # 4. Lop 6: cau gia dinh 'theo nguong ... thi' van la loai dat va LUU BEN vao phien (update_context) — thiet ke H53
 gia_dinh = ["theo ngưỡng OEE 90% thì line nào đạt", "nếu ngưỡng OEE là 90% thì line nào đạt",

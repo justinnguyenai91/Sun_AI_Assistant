@@ -4,6 +4,8 @@ Chay: python tests/test_b83v2_tester.py (tu Backend). Can ma B83 (9f10008) + eeb
 import io
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -57,10 +59,10 @@ for c in ["giám đốc bảo đặt target OEE 90%", "anh Bảo bảo đặt ta
 for c in ["đặt target OEE 90%", "Ok chốt target OEE 90%", "anh ơi đặt target OEE 90%", "set OEE target 90%",
           "sếp đã chốt target OEE 90%, đặt giúp tôi", "đặt target OEE 90% theo yêu cầu của sếp"]:
     check("lenh that van luu: %r" % c, luu(c), NG.phan_tich(c))
-t = time.time()
+t = time.process_time()
 for c in ["anh " + "bảo " * 5000 + "đặt target 90%", "anh Bảo" + " " * 20000 + "chốt target 90%", "anh bảo " * 3000]:
     A._la_loi_ke_lai(c, NG._chuan)
-check("ReDoS < 1 s", time.time() - t < 1.0, time.time() - t)
+check("ReDoS < 1 s", time.process_time() - t < 1.0, time.process_time() - t)
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

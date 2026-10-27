@@ -414,9 +414,9 @@ def case_bien():
               "2026-" * 3000, "2026-09.." * 2000, "tháng 13 " * 2000, "năm 2026-" * 2000,
               "of 2026/" * 2000, "tháng 9, năm 2026 " * 1000, "September of 2026 " * 1000):
         for f in (te.hieu_thoi_gian, te.find):
-            t0 = time.time()
+            t0 = time.process_time()
             f(L, D)
-            dt = time.time() - t0
+            dt = time.process_time() - t0
             check("(5) ReDoS %s %r... %d ky tu" % (f.__name__, L[:12], len(L)), dt < 0.5, round(dt, 3))
 
 

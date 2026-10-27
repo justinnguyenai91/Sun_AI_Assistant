@@ -607,10 +607,10 @@ def phan_e():
           ("by end of shift", "du_bao_cuoi_ca"), ("", None), (None, None), (123, None), ("xin chào", None)]
     for cau, mong in ca:
         check("E1 doan_loai(%r) = %r" % (cau, mong), P.doan_loai(cau) == mong, P.doan_loai(cau))
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     for s in ("a " * 50000, "tong " * 20000, "​" * 100000, "chenh " * 30000):
         P.doan_loai(s)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("E2 cau dai 100k ky tu < 0,5 s", dt < 0.5, dt)
     t = tempfile.mkdtemp(prefix="b65_3_")
     try:

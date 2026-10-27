@@ -7,6 +7,8 @@ thoi gian / loai tru / so sanh / ma dung mot minh / chu HOA la -> HOI LAI (khong
 import datetime as dt
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -135,10 +137,10 @@ check("doi chung: 'từ tháng 9' van la thang 9", khoang("từ tháng 9") == ("
 for q in ("từ đầu tháng 10" + " " * 19980 + "x", "từ đầu tháng 10 " + "nhé " * 4990, "since early October " + "line 2 " * 2850,
           "từ đầu tháng 10 " + "8h " * 6600, "10월 초부터" + " 지금" * 6600 + "x", "since October " + "A" * 19980,
           "từ đầu tháng 10 " + "a-" * 9990):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     TE.find(q[:20000], H)
     TE.hieu_thoi_gian(q[:20000], H)
-    dt_s = time.perf_counter() - t0
+    dt_s = time.process_time() - t0
     check("ReDoS %r < 1 s (%.2f s)" % (q[:24], dt_s), dt_s < 1.0, dt_s)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))

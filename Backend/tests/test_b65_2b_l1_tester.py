@@ -139,9 +139,9 @@ print("5. hieu nang / ReDoS")
 rnd = random.Random(11)
 for n in (2000, 5000):
     ng5 = {"rows": [bang(n, 30, 25, rnd)]}
-    t = time.time()
+    t = time.process_time()
     K._tap_va_tong(ng5)
-    dt = time.time() - t
+    dt = time.process_time() - t
     check("5 tap %d dong x 30 cot < 6 s (%.2f)" % (n, dt), dt < 6, dt)
     tap, tnh, tg = K._tap_va_tong(ng5)
     check("5 tap_nhan %d dong <= tran 3000 (%d)" % (n, len(tnh)), len(tnh) <= 3000, len(tnh))
@@ -149,9 +149,9 @@ xau = "13 " + "giờ " * 5000 + "9" * 5000 + " ≈ " + " " * 5000 + "1"
 for ten, s in (("lap giờ", xau), ("lap khoang trang truoc so", "≈" + " \t" * 8000 + "5"),
                ("nhieu so", " ".join("%d giờ %d" % (i % 24, i % 60) for i in range(3000))),
                ("≈ lien tiep", "≈ khoảng gần " * 3000 + "100000")):
-    t = time.time()
+    t = time.process_time()
     K.kiem(s, None, ng0)
-    dt = time.time() - t
+    dt = time.process_time() - t
     check("5 ReDoS '%s' < 2 s (%.2f)" % (ten, dt), dt < 2, dt)
 
 # ---------------------------------------------------------------- 6. ti le trung ngau nhien

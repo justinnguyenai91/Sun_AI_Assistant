@@ -8,6 +8,8 @@ import io
 import itertools
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -57,7 +59,7 @@ BUOI = [("", "", 0), ("", " chiều", 12), ("", " tối", 12), ("", " buổi chi
 NGAY = [("hôm nay", "2026-10-18"), ("hôm qua", "2026-10-17"), ("hom qua", "2026-10-17"),
         ("ngày 15/10", "2026-10-15"), ("today", "2026-10-18"), ("yesterday", "2026-10-17")]
 
-t0 = time.time()
+t0 = time.process_time()
 dem = {"doc": 0, "hoi": 0}
 for i, (noi, d, c, b) in enumerate(itertools.product(NOI, DAU, CUOI, BUOI)):
     if not d[3] and not c[3]:
@@ -80,7 +82,7 @@ for i, (noi, d, c, b) in enumerate(itertools.product(NOI, DAU, CUOI, BUOI)):
         mong = ("%02d:%02d" % (d[1] + b[2], d[2]), "%02d:%02d" % (c[1] + b[2], c[2]), iso)
         check("[LOP] doc dung khung + buoi + ngay: " + cau, kq[1:] == mong, (kq, mong))
 check("[LOP] da so to hop doc duoc (khong hoi lai tran lan)", dem["doc"] > dem["hoi"], dem)
-print("to hop: doc %d, hoi lai %d, %.1f s" % (dem["doc"], dem["hoi"], time.time() - t0))
+print("to hop: doc %d, hoi lai %d, %.1f s" % (dem["doc"], dem["hoi"], time.process_time() - t0))
 
 # ---------------------------------------------------------------- 2. ca dac biet / am tinh
 CA = [
@@ -137,10 +139,10 @@ for cau, mong in [("7:30​~​9 hom nay", ("07:30", "09:00")), ("7:30\xa0-\xa09
 # ---------------------------------------------------------------- 3. ReDoS / cau dai
 for cau in ["7-" * 5000 + "9h hom qua", "7:30 " * 4000 + "~9 hom nay", "chiều " * 4000 + "7h-9h",
             "7h-9h" + " tối" * 4000, "1" * 20000 + "h-9 hom qua"]:
-    t1 = time.time()
+    t1 = time.process_time()
     te.find(cau, HOM_NAY)
     te.hieu_thoi_gian(cau, HOM_NAY)
-    dt_s = time.time() - t1
+    dt_s = time.process_time() - t1
     check("[REDOS] < 2 s: %r..." % cau[:20], dt_s < 2, round(dt_s, 2))
 
 # Mot dong in hai nhanh: test_run_all ca 17 can thay mau ket qua co ca nhanh hong (co so loi)

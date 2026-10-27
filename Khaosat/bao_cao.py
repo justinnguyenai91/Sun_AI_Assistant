@@ -30,6 +30,7 @@ Luat (ghi ca vao dau file bao cao):
     -> [ten]. Go rieng ten goi thi khong che (gioi han chap nhan, xem CheTen).
 """
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -940,20 +941,42 @@ def _niem_tin(L, bo, gt):
 def ten_file(rows):
     ids = OrderedDict()
     for r in rows:
-        ids.setdefault(r.get("round_id"), r.get("round_name"))
+        rid = r.get("round_id")
+        # B48d: khoa gom ca kieu -> True/1/1.0/"1" la khoa khac nhau, khong gop;
+        # cung kieu + cung gia tri van gop nhu cu (id lap chi tinh mot lan).
+        khoa = (type(rid), rid)
+        try:
+            ton_tai = khoa in ids
+        except TypeError:
+            khoa = (type(rid), repr(rid))
+            ton_tai = khoa in ids
+        if not ton_tai:
+            ids[khoa] = (rid, r.get("round_name"))
     if not ids:
         return "vong-rong.md"
     if len(ids) > 1:
         # B48c: ten co dinh "nhieu-vong.md" lam lan xuat sau ghi de lan truoc -> gan id vong; id la (tu /xuat.json
         # sua tay) thi khong dua vao ten file duoc, dung gio VN de van khong ghi de
-        if all(isinstance(k, int) and not isinstance(k, bool) for k in ids):
-            ten = "nhieu-vong-%s.md" % "-".join(str(k) for k in sorted(ids))
+        rids = [rid for rid, _ in ids.values()]
+        if all(isinstance(k, int) and not isinstance(k, bool) for k in rids):
+            sap = sorted(rids)
+            ten = "nhieu-vong-%s.md" % "-".join(str(k) for k in sap)
             # /xuat.json khong loc vong tra MOI vong: ~84 vong la ten vuot 255 byte (OSError 36) -> rut gon
-            if len(ids) > 5 or len(ten.encode()) > 100:
-                ten = "nhieu-vong-%d-den-%d-%dvong.md" % (min(ids), max(ids), len(ids))
+            if len(sap) > 5 or len(ten.encode()) > 100:
+                # B48d: min/max/n khong du xac dinh tap (co khoang trong) thi hai tap khac nhau
+                # trung ten rut gon -> them hash 6 hex tu tap id da sap xep (hashlib, on dinh).
+                # Tap lien tuc hoac n == 2 thi min/max/n da xac dinh duy nhat tap -> khong the
+                # trung, giu nguyen ten cu tung byte (test cu B48c van xanh).
+                hash_tap = hashlib.sha256(",".join(str(k) for k in sap).encode()).hexdigest()[:6]
+                if len(sap) == 2 or len(sap) == max(sap) - min(sap) + 1:
+                    ten = "nhieu-vong-%d-den-%d-%dvong.md" % (min(sap), max(sap), len(sap))
+                else:
+                    ten = "nhieu-vong-%d-den-%d-%dvong-%s.md" % (min(sap), max(sap), len(sap), hash_tap)
+                if len(ten.encode()) > 100:
+                    ten = "nhieu-vong-%s-%dvong.md" % (hash_tap, len(sap))
             return ten
         return "nhieu-vong-%s.md" % datetime.now(GIO_VN).strftime("%Y%m%d-%H%M")
-    rid, name = next(iter(ids.items()))
+    rid, name = next(iter(ids.values()))
     if isinstance(name, str) and TEN_FILE_RX.fullmatch(name):
         return name + ".md"
     return "vong-%s.md" % (rid if isinstance(rid, int) and not isinstance(rid, bool) else "khong-ro")

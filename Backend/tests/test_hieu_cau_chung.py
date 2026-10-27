@@ -340,17 +340,17 @@ def a_nang():
     obj = {"kind": "data", "tool": "oee", "cum_ky_nguyen_van": "tháng chín năm ngoái", "nha_may_nguyen_van": "TMS",
            "chi_so": ["oee"] * 50, "args": {"top": 7, "line": "SMT01"},
            "phep_tinh": {"loai": "con_thieu_ke_hoach", "muc_tieu": 123456789}}
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     r = k(obj, dai)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("cau 20.000 ky tu < 1 s (%.3f s)" % dt, dt < 1.0 and isinstance(r, dict))
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     r = k({"kind": "data", "args": {"top": 5}, "cum_ky_nguyen_van": "1 " * 99}, "1 " * 10000)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("cau 20.000 ky tu toan so < 1 s (%.3f s)" % dt, dt < 1.0 and isinstance(r, dict))
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     r = k({"kind": "data", "cum_ky_nguyen_van": "x" * 199}, "1," * 10000)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("cau '1,1,1...' < 1 s (%.3f s)" % dt, dt < 1.0 and isinstance(r, dict))
 
     rac = [None, True, False, 0, -1, 50153, 1e308, float("nan"), "", " ", "50153", "\ud800", "x" * 5000, [], {},

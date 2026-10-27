@@ -22,6 +22,8 @@ import json
 import logging
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -108,10 +110,10 @@ def phan_a():
     for s in (5, b"hqua", ["hqua"], {"a": 1}):
         check("A3 kieu la %r -> False" % (s,), co_tu_chi_ky(s) is False)
     # ReDoS / cau rat dai
-    t0 = time.monotonic()
+    t0 = time.process_time()
     co_tu_chi_ky("tuần " * 5000 + "x")
     co_tu_chi_ky("a" * 100000)
-    check("A4 cau rat dai < 0.5 s", time.monotonic() - t0 < 0.5)
+    check("A4 cau rat dai < 0.5 s", time.process_time() - t0 < 0.5)
     check("A5 cau dai co tu chi ky o cuoi van nhan (cat do dai co dinh)", co_tu_chi_ky("line A " * 10 + "hqua"))
 
 

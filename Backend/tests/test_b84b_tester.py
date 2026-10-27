@@ -76,10 +76,10 @@ for c in ("line 2 đã đạt OEE 90% sau đó đặt target 95%", "line 2 đã 
     khong_luu_ket_qua(c)
 # 8. ReDoS
 for s in ("da dat " * 3000 + "1", "da dat 1 " + "x" * 20000 + " dat 2", "da dat 9" + " 9" * 5000 + " dat 9" * 2000):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     NG.phan_tich(s[:NG.CAU_TOI_DA])
     NG._MO_HO_KHONG_DAU_RE.search(s)
-    check("ReDoS %r < 1s" % s[:12], time.perf_counter() - t0 < 1.0, time.perf_counter() - t0)
+    check("ReDoS %r < 1s" % s[:12], time.process_time() - t0 < 1.0, time.process_time() - t0)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

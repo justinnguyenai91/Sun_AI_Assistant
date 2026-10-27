@@ -109,10 +109,10 @@ TEN = ["Trần Tuấn Anh", "tuan.anh01"]
 for s in ["a" * 60000 + "!", "0 " * 30000, "+(" * 30000, "a." * 30000 + "@", "a@" * 30000, "Bearer " + " " * 60000,
           "-" * 60000 + "@x", ("0" + " " * 3) * 20000, "9-" * 30000, ("a" * 63 + ".") * 1000, "gsk_" * 20000,
           "x%40" * 20000, ("Trần " * 20000), ("(0" + "1 " * 11) * 3000, "\t" * 60000 + "0", "https://" * 10000]:
-    t0 = time.time()
+    t0 = time.process_time()
     rs._mot_dong(s)
     rs.che(s, TEN)
-    dt_ = time.time() - t0
+    dt_ = time.process_time() - t0
     check("ReDoS %r... len %d: %.2fs" % (s[:12], len(s), dt_), dt_ < 1.0)
 
 

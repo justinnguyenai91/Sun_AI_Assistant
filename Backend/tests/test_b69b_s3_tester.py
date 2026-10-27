@@ -10,6 +10,8 @@ import importlib.util
 import itertools
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 AQ = os.path.dirname(os.path.abspath(__file__))
@@ -143,9 +145,9 @@ def _redos():
     ca += ["x" + "_" * 20000 + "wa", "hum" + "_" * 20000 + "x", "hum" + "_" * 20000 + "wa", "hum" + " " * 20000 + "wa",
            "3" + " " * 20000 + "ngày qua", "3 ngày" + " " * 20000 + "qua", "a" * 20000 + "_wa"]
     for c in ca:
-        t = time.perf_counter()
+        t = time.process_time()
         f(c)
-        d = time.perf_counter() - t
+        d = time.process_time() - t
         if d > 1.0:
             loi.append("[LOI ReDoS %.2fs] %r..." % (d, c[:30]))
 

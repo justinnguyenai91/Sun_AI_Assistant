@@ -21,6 +21,8 @@ import json
 import os
 import re
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -126,11 +128,11 @@ def phan_a():
     for s in ("sản lượng ca đêm theo line", "theo ca đêm", "night shift by line", "야간 교대별"):
         check("A4 co ca cu the -> cu the: %r" % s, dau_hieu_ca.loai_ca(s) == dau_hieu_ca.CA_CU_THE)
     # ReDoS / cau rat dai
-    t0 = time.monotonic()
+    t0 = time.process_time()
     for s in ("ca " * 30000, "theo " * 20000 + "x", "a" * 100000, "shift " * 20000, "주간" * 30000, "1조" * 30000,
               "ca\u00a0" * 30000, "\u200b" * 100000):
         dau_hieu_ca.loai_ca(s)
-    check("A5 cau rat dai < 2 s", time.monotonic() - t0 < 2.0)
+    check("A5 cau rat dai < 2 s", time.process_time() - t0 < 2.0)
     check("A6 cau dai co ca o cuoi", dau_hieu_ca.loai_ca("line A " * 2000 + "ca đêm") is not None)
     # cau huong dan: dung ngon ngu, khong co so lieu (chi so gio vi du)
     for lc, mau in (("vi", "chưa tách được số theo ca"), ("en", "cannot split figures by shift"),
@@ -531,15 +533,15 @@ def phan_f():
     for s in ("từ 22h\xa0hôm qua​ đến 6h sáng nay", "TỪ 22H HÔM QUA ĐẾN 6H SÁNG NAY", "２２h hôm qua đến 6h",
               "22h\thôm qua đến 6h", "tu 22h hom qua den 6h\ud800"):
         check("F4c khung gio ky tu la: %r" % s, dau_hieu_ca.co_khung_gio(s) is True)
-    t0 = time.monotonic()
+    t0 = time.process_time()
     for s in ("22h " * 20000, "22h đến " * 15000, "1" * 100000, "- " * 50000, "22h" + "x" * 100000 + "đến 6h"):
         dau_hieu_ca.co_khung_gio(s)
-    check("F4d cau rat dai < 2 s", time.monotonic() - t0 < 2.0)
+    check("F4d cau rat dai < 2 s", time.process_time() - t0 < 2.0)
     for s in ("ca nào " * 20000, "ca thứ " * 20000, "ca hôm " * 20000, "cuối ca " * 20000):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         dau_hieu_ca.loai_ca(s)
         dau_hieu_ca.chi_ca_hien_tai(s)
-        check("F4e tu vung moi cau rat dai < 2 s (%r)" % s[:8], time.monotonic() - t0 < 2.0)
+        check("F4e tu vung moi cau rat dai < 2 s (%r)" % s[:8], time.process_time() - t0 < 2.0)
     # F5 cau huong dan: vi du gui lai KHONG ra so ca ngay — chia theo ca (co chieu shift -> tung ca; mat chieu -> hoi
     # lai), khong goi y khung gio (chua doc duoc); cau khung gio cung vay
     for lc in ("vi", "en", "ko"):
@@ -713,9 +715,9 @@ def phan_g():
     for s in ("lô LOT9\xa0máy nào, ca​ nào?", "LÔ LOT9 MÁY NÀO CA NÀO", "lo LOT9 may nao ca nao\ud800"):
         check("G4b truy vet ky tu la / hoa / khong dau: %r" % s, dau_hieu_ca.hoi_ca_truy_vet(s) is True)
     for s in ("7h ngày " * 4000, "7 - " * 8000, "7h" + "1/" * 15000 + "đến 9h", "7h - 5g trong luong " * 1500, "9 " * 15000 + "-"):
-        t0 = time.monotonic()
+        t0 = time.process_time()
         kg(s[:30000])
-        check("G9 30k ky tu < 0,5 s (%r)" % s[:10], time.monotonic() - t0 < 0.5)
+        check("G9 30k ky tu < 0,5 s (%r)" % s[:10], time.process_time() - t0 < 0.5)
     code, body = ask("sản lượng line MO01 từ 7h ngày 15/10/2026 đến 9h ngày 16/10/2026", P("san_luong"))
     check("G10 hai moc kem ngay khong goi MES (%s)" % _mo_ta(code, body), code == 200 and not MES)
     # dot bien: tro lai mau v2 (hai dau deu co don vi, giua khong co chu so) -> mat cac cau tren

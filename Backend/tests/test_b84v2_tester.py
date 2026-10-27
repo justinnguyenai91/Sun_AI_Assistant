@@ -73,11 +73,11 @@ check("so nguoi khac 95 khong luu (dao)", 95.0 not in luu_so("anh Bảo chốt t
 for c in ["anh bảo đặt target OEE 90%", "Bảo, đặt target OEE 90%", "anh Bảo, đặt target OEE 90%", "đặt target OEE 90%"]:
     check("lenh that luu 90: %r" % c, 90.0 in luu_so(c), luu_so(c))
 
-t = time.time()
+t = time.process_time()
 for c in ["line 2 đã đạt " + "OEE 90% " * 3000 + "đặt target 95%", "anh Bảo" + " " * 20000 + "chốt target 90%",
           "đã đạt 90%, " * 2000 + "đặt target 95%", "reached " * 3000 + "set target 95%"]:
     luu_so(c)
-check("ReDoS < 1 s", time.time() - t < 1.0, time.time() - t)
+check("ReDoS < 1 s", time.process_time() - t < 1.0, time.process_time() - t)
 
 print("DAT — 0 loi / %d ca" % n_ca if not fails else "HONG — %d loi / %d ca" % (fails, n_ca))
 sys.exit(1 if fails else 0)

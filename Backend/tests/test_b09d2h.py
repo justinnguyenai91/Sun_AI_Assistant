@@ -158,9 +158,9 @@ def case_top_order_by():
     # ReDoS: ~2000 ky tu xen tu chieu
     import time
     for cau in ("top 3 cao " + "xx " * 700, "top 3 line " + "a " * 1000 + "nhat", "it " * 700 + "nhat 5"):
-        t0 = time.time()
+        t0 = time.process_time()
         TS._top_order_by({"entity": "production", "args": {}}, cau)
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("B cau dai %d ky tu chay %.3fs < 0.5s" % (len(cau), dt), dt < 0.5)
     # cau khong phai chuoi / qua dai -> khong nem
     for cau in (None, 12345, "top 3 line lỗi nhiều nhất " * 200):
@@ -279,12 +279,12 @@ F_CASES = [
 def case_lop_chieu_don():
     import time
     for ent, cau, want in F_CASES:
-        t0 = time.time()
+        t0 = time.process_time()
         try:
             got = TS._top_order_by({"entity": ent, "args": {"top": 3}}, cau)
         except Exception as e:  # noqa: BLE001
             got = "NEM %r" % e
-        dt = time.time() - t0
+        dt = time.process_time() - t0
         check("F %r -> %r (ky vong %r) %.3fs" % (cau[:60], got, want, dt), got == want and dt < 0.5)
 
 

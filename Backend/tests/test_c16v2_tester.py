@@ -158,15 +158,15 @@ chk("bay_gio UTC", isinstance(D("từ 22h hôm qua đến 6h sáng nay", T, date
 BIG = [("a" * 20000), ("từ " * 7000), ("22h " * 5000), ("từ 22h hôm qua đến " * 1100), ("0" * 20000 + "h hôm qua đến 6h"),
        ("​" * 20000), ("hôm qua " * 2500), ("từ 22h " + "đến " * 5000), ("1 " * 10000), ("(" * 20000), ("어제 " * 5000)]
 for i, x in enumerate(BIG):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     r = run(x, T)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     chk("ReDoS #%d (%d ky tu) < 1 s (%.2f s)" % (i, len(x), dt), dt < 1.0 and not isinstance(r, Exception), (dt, r))
 # chuoi trong gioi han 1000 nhung pathological
 for i, x in enumerate(["từ " + "22h " * 240, "hôm qua " * 120, "1" * 990, "đến " * 240, "từ 22h hôm qua " + "đến 6h " * 120, "10 giờ " * 140]):
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     r = run(x, T)
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     chk("pathological <=1000 #%d < 1 s (%.2f s)" % (i, dt), dt < 1.0 and not isinstance(r, Exception) and (r is None or isinstance(r, dict)), (dt, r))
 
 # fuzz bat bien: ket qua 'moc' luon dung [D gio_tu, D+1 gio_den), 0 < dai <= 24h; khong exception

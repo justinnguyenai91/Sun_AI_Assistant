@@ -11,6 +11,8 @@ import itertools
 import ast
 import os
 import sys
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -140,11 +142,11 @@ for q, mong in NHAM:
 for ten, s in [("serial may", "serial máy " * 1820), ("may", "may " * 5000), ("hon hop", "serial máy lỗi bao nhiêu lô truy vết " * 600),
                ("hon hop2", "serial may dem loi ton kho po lo " * 700), ("a", "a" * 20000), ("han", "시리얼 설비 몇 " * 2000),
                ("khoang", "serial" + " " * 20000 + "may bao nhieu")]:
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     T.dem_serial_plan(s, {})
-    dt = time.perf_counter() - t0
+    dt = time.process_time() - t0
     check("ReDoS %s %d ky tu %.3fs < 1s" % (ten, len(s), dt), dt < 1.0, dt)
-    t0 = time.perf_counter()
+    t0 = time.process_time()
     asyncio.run(T.select(s[:20000], {}, "vi")) if False else None
 
 print("%d ca, %d SAI" % (n_ca, fails))

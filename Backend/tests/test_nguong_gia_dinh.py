@@ -217,11 +217,11 @@ def chay(G, N):
     # Khong phu dinh nham: "không đạt" (fail) co dau / cuoi cau khong dau van la cau cham
     for c in ("target OEE 95% thì bao nhiêu line không đạt", "target OEE 95% thi bao nhieu line khong dat"):
         check("A fail khong bi coi la phu dinh: %r" % c, (P(c) or {}).get("loai") == "dat", P(c))
-    t0 = time.time()
+    t0 = time.process_time()
     check("A 20.000 ky tu -> None", P("target OEE 95% " * 1300) is None)
     P(("target OEE " + "9" * 300 + "% ")[:399])
     P("đặt target " + "OEE " * 95 + "95%")
-    check("A cau dai / lap < 1 s", time.time() - t0 < 1.0, time.time() - t0)
+    check("A cau dai / lap < 1 s", time.process_time() - t0 < 1.0, time.process_time() - t0)
 
     # ---- B. ap_dung / chuan_luu
     l95 = P("đặt target OEE 95%")

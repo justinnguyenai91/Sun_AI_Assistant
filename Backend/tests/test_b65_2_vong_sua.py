@@ -109,11 +109,11 @@ check("B3 so dung khong co, ngay khong co", r["so_la"] == [] and any(x["ly_do"] 
 r = K.kiem("doctor 14, decimal 9, mars 3", "", {})
 check("B4 tu chua 'oct'/'dec'/'mar' khong la ten thang", sorted(x["gia_tri"] for x in r["so_la"]) == ["14", "3", "9"], r)
 # ReDoS / chuoi lon
-t0 = time.time()
+t0 = time.process_time()
 for x in ("Oct " * 20000, "1 Oct " * 10000, "oct" + " ," * 20000 + "1", "Oct" + " " * 20000 + "14",
           "september" * 5000, "1" * 20000 + " Oct", "Oct " + "1" * 20000):
     K.kiem(x, "", {})
-dt = time.time() - t0
+dt = time.process_time() - t0
 check("B5 ReDoS: 7 chuoi lon < 6 s tong (%.2f)" % dt, dt < 6.0, dt)
 # Khong them regex thoi gian vao kiem_so.py: ten thang lay tu bang cua trung tam thoi gian
 src = open(os.path.join(os.path.dirname(__file__), "..", "app", "ai", "kiem_so.py"), encoding="utf-8").read()
@@ -133,9 +133,9 @@ tong_plan = sum(r["totalPlanQty"] for r in rows)
 p = {"chat_text": "Dòng cuối kế hoạch 2.999, tổng kế hoạch %s, có 2.000 dòng." % format(tong_plan, ",").replace(",", "."),
      "planner_result": {"data": rows}}
 K.begin()
-t0 = time.time()
+t0 = time.process_time()
 rec = K.ban_ghi(p, "q", "r")
-dt = time.time() - t0
+dt = time.process_time() - t0
 print("  ban_ghi 2000 dong: %.3f s" % dt)
 check("C1 ban_ghi 2000 dong < 1,2 s (%.3f)" % dt, dt < 1.2, dt)
 check("C2 o so dong 2000 (2.999), tong cot, so dong deu co nguon", rec and rec["so_la_tong"] == 0, rec)

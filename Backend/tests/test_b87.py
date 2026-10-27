@@ -169,9 +169,9 @@ def phan_a():
         except Exception as e:  # noqa: BLE001
             check("A rac %r nem %s" % (str(x)[:20], type(e).__name__), False)
     dai = ("Có 8 lỗi trên MO01. " * 950) + "(kỳ 26/10/2026)"
-    t0 = time.time()
+    t0 = time.process_time()
     kq = kiem_so.kiem_ky(dai, TUAN, None, NGUON_BANG, today=HOM_NAY)
-    check("A 20k ky tu < 2 s (%.2f s)" % (time.time() - t0), time.time() - t0 < 2)
+    check("A 20k ky tu < 2 s (%.2f s)" % (time.process_time() - t0), time.process_time() - t0 < 2)
     check("A 20k ky tu van bat nhan cuoi", [x["loai"] for x in kq] == ["nhan_ky"])
     check("A tran so muc tra ve", len(kiem_so.kiem_ky("Tháng 9/2026. " * 40, TUAN, today=HOM_NAY))
           <= kiem_so.MAX_SO_LA_LOG)

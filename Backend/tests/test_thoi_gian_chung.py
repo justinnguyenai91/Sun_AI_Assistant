@@ -415,9 +415,9 @@ def case_grep():
 def case_redos():
     for L in ("theo tuần " * 1000, "a" * 10000, "lỗi theo tuần " * 700, "hôm nay " * 2500):
         for f in (te.hieu_thoi_gian, te.find):
-            t0 = time.time()
+            t0 = time.process_time()
             f(L, D)
-            dt = time.time() - t0
+            dt = time.process_time() - t0
             check("(7) %s %d ky tu < 0,5 s" % (f.__name__, len(L)), dt < 0.5, round(dt, 3))
     # B65-4b: hai bo lap khoang trang ke nhau ("@KT@[?.!]*@KT@$", "@KT@(?:of)?@KT@") la O(n^2) khi cum
     # khop dau roi gap nhieu khoang trang va mot chu thua. Moi mau ky_mo_ho phai co mot cau mau o day
@@ -430,9 +430,9 @@ def case_redos():
     for a in mau_ky + ["week 5", "wk 5", "month 13", "weeks 3 to 5"]:
         L = a + " " * 10000 + "x"
         for f in (te.hieu_thoi_gian, te.find):
-            t0 = time.time()
+            t0 = time.process_time()
             f(L, D)
-            dt = time.time() - t0
+            dt = time.process_time() - t0
             check("(7) %s %r+10000 khoang trang+x < 0,5 s" % (f.__name__, a), dt < 0.5, round(dt, 3))
     # Gop duoi cau vao mot lop khong duoc doi nghia: van khop khi het cau, khong khop khi con chu
     for cau, ky_vong in (("vừa qua", True), ("vừa qua ?", True), ("số liệu vừa qua.", True),

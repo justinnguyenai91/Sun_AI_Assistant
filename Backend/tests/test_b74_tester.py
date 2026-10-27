@@ -129,11 +129,13 @@ for q, ky in (("lỗi loại nàoxyz", False), ("lỗi loại", False), ("tỷ l
               ("lỗi thuộc loạt nào", False), ("lỗi\tloại\nnào", True), ("máy lỗi loại nào", True), ("", False)):
     check("7b regex %r -> %s" % (q, ky), bool(TS._SYMPTOM_ASK_NOI.search(q)) is ky)
 # ReDoS nhe
+# CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong
+# cham theo tai may (tang 1 song song) -> do gia. Ngu/doi khong tinh, vong lap backtrack van tinh du.
 import time  # noqa: E402
-t0 = time.time()
+t0 = time.process_time()
 TS._SYMPTOM_ASK_NOI.search("lỗi " + " " * 50000 + "x")
 TS._SYMPTOM_ASK_NOI.search("lỗi thuộc " + "loại " * 20000)
-check("7c ReDoS < 2s", time.time() - t0 < 2.0, time.time() - t0)
+check("7c ReDoS < 2s", time.process_time() - t0 < 2.0, time.process_time() - t0)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
