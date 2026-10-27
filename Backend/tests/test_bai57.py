@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """MUSE-BAI57 — MOT nguon duy nhat cho "nha may song".
 
-  (a) AST ratchet: trong Backend/app/**/*.py, khong con tap hop (tuple/list/set/dict)
-      chua ca hai ma song FAC01 + DJVN1, hay ca hai ten nguon TMS + DJVN, ngoai file
-      nguon factory_registry.py va cac ngoai le co ly do trong EXCEPTIONS.
+  (a) AST ratchet (MUSE-BAI57v2, mo rong): trong Backend/app/**/*.py, khong con
+      tap hop (tuple/list/set/dict, LONG bat ky do sau) chua >= 2 ma song hay
+      >= 2 ten nguon song, va khong con chuoi (ke ca SQL, f-string) chua >= 2
+      ma song dang danh sach duoc trich dan lien nhau, ngoai file nguon
+      factory_registry.py va cac ngoai le co ly do trong EXCEPTIONS. Ma/ten
+      song suy tu LIVE_MAP luc chay ratchet, khong ghi cung danh sach moi.
       Ngoai le la anh xa DU LIEU theo nha may (schema / pk rieng tung nha may), khong
       phai danh sach, va khoa cua no da duoc kiem luc nap module (validate_*).
   (b) Gia lap them nha may thu ba vao nguon chung (sua LIVE_MAP tai cho) -> moi cho
@@ -14,9 +17,11 @@
 Chay:  python tests/test_bai57.py          (tu thu muc Backend; khong MES / DB)
 """
 import ast
+import datetime
 import importlib
 import io
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -56,21 +61,80 @@ def _ly_do_hop_le(exceptions):
         isinstance(k, str) and isinstance(v, str) and v.strip() for k, v in exceptions.items())
 
 
-def _tap_hop_vi_pham(path):
-    tree = ast.parse(open(path, encoding="utf-8").read())
+# Ma/ten song suy tu LIVE_MAP (doc truoc khi muc (b) gia lap nha may thu ba).
+# Ratchet cu chi xet con TRUC TIEP cua tap hop nen lot tuple long
+# ((FAC01, tms), (DJVN1, djvn)), va khong xet chuoi nen lot SQL
+# "IN ('FAC01', 'DJVN1')" — ca hai deu la vi pham o day.
+from app.planner import factory_registry as fr  # noqa: E402
+MA_SONG = tuple(fr.LIVE_MAP.values())
+TEN_SONG = tuple(fr.LIVE_MAP.keys())
+
+
+def _la_trong_tap_hop(node):
+    """La chuoi trong tap hop, de quy qua tuple/list/set/dict long bat ky do sau.
+
+    Chi di xuong qua tap hop; khong di vao Call/Name/... (mot tuple doi so
+    ham van duoc walk tham rieng, khong can gom vao day).
+    """
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        out = []
+        for e in node.elts:
+            out.extend(_la_trong_tap_hop(e))
+        return out
+    if isinstance(node, ast.Dict):
+        out = []
+        for k in node.keys:
+            if k is not None:
+                out.extend(_la_trong_tap_hop(k))
+        for v in node.values:
+            out.extend(_la_trong_tap_hop(v))
+        return out
+    return []
+
+
+def _chuoi_co_danh_sach(s, ma_song=MA_SONG):
+    """Chuoi chua >= 2 ma song dang danh sach duoc trich dan lien nhau.
+
+    Cu the: hai ma duoc trich dan ('FAC01', 'DJVN1' — hoac ngoac kep) ma giua
+    chung chi co dau phay / khoang trang / ngoac don, nhu trong SQL IN (...)
+    hay mot doan f-string SQL. Van ban thuong (ma cach nhau bang tu, bang
+    dau '/', bang cau) khong tinh: vi du loi nhan liet ke nha may, hay giai
+    thich hang so factory trong docstring, khong phai danh sach lap.
+    """
+    vi_tri = []
+    for ma in ma_song:
+        for q in ("'", '"'):
+            for m in re.finditer(re.escape(q) + re.escape(ma) + re.escape(q), s):
+                vi_tri.append((m.start(), m.end(), ma))
+    vi_tri.sort()
+    for (a, b, ma1), (c, _d, ma2) in zip(vi_tri, vi_tri[1:]):
+        if ma1 != ma2 and re.fullmatch(r"[\s,()]*", s[b:c]):
+            return True
+    return False
+
+
+def _vi_pham_trong_nguon(nguon, ma_song=MA_SONG, ten_song=TEN_SONG):
+    tree = ast.parse(nguon)
     out = []
     for node in ast.walk(tree):
-        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
-            vals = [e.value for e in node.elts if isinstance(e, ast.Constant) and isinstance(e.value, str)]
-            if ("FAC01" in vals and "DJVN1" in vals) or ("TMS" in vals and "DJVN" in vals):
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
+            la = _la_trong_tap_hop(node)
+            if sum(m in la for m in ma_song) >= 2 or sum(t in la for t in ten_song) >= 2:
                 out.append(node.lineno)
-        elif isinstance(node, ast.Dict):
-            keys = [k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
-            vals = [v.value for v in node.values if isinstance(v, ast.Constant) and isinstance(v.value, str)]
-            if ("FAC01" in keys and "DJVN1" in keys) or ("FAC01" in vals and "DJVN1" in vals) \
-                    or ("TMS" in keys and "DJVN" in keys):
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if _chuoi_co_danh_sach(node.value, ma_song):
                 out.append(node.lineno)
-    return out
+    dedup = []
+    for ln in out:
+        if ln not in dedup:
+            dedup.append(ln)
+    return dedup
+
+
+def _tap_hop_vi_pham(path):
+    return _vi_pham_trong_nguon(open(path, encoding="utf-8").read())
 
 
 # ---------------------------------------------------------------- (a) ratchet
@@ -94,6 +158,26 @@ for rel, lines in sorted(vi_pham_theo_file.items()):
 for rel in sorted(EXCEPTIONS):
     check("ngoai le %s van con vi pham (khong thua)" % rel, rel in vi_pham_theo_file)
 check("ratchet: khong co file vi pham ngoai ngoai le", set(vi_pham_theo_file) <= set(EXCEPTIONS))
+
+# --- (a2) ratchet mo rong, tren doan ma tu viet tay (ma/ten lay tu LIVE_MAP)
+_c0, _c1 = MA_SONG[0], MA_SONG[1]
+_t0, _t1 = TEN_SONG[0], TEN_SONG[1]
+check("ratchet long: tuple long chua 2 ma", bool(_vi_pham_trong_nguon(
+    "X = ((\"%s\", \"x\"), (\"%s\", \"y\"))" % (_c0, _c1))))
+check("ratchet long: tuple long chua 2 ten nguon", bool(_vi_pham_trong_nguon(
+    "X = ((\"%s\", 1), (\"%s\", 2))" % (_t0, _t1))))
+check("ratchet long: dict long chua 2 ma", bool(_vi_pham_trong_nguon(
+    "X = {\"a\": {\"%s\": 1, \"%s\": 2}}" % (_c0, _c1))))
+check("ratchet chuoi: SQL IN 2 ma", bool(_vi_pham_trong_nguon(
+    "S = \"WHERE factory IN ('%s', '%s')\"" % (_c0, _c1))))
+check("ratchet chuoi: f-string SQL IN 2 ma", bool(_vi_pham_trong_nguon(
+    "S = f\"WHERE factory IN ('%s', '%s')\"" % (_c0, _c1))))
+check("ratchet khong bat: mot ma", not _vi_pham_trong_nguon(
+    "X = (\"%s\", \"x\")\nS = \"WHERE factory = '%s'\"" % (_c0, _c0)))
+check("ratchet khong bat: hai ma cach nhau bang tu", not _vi_pham_trong_nguon(
+    "S = \"'%s' hoac '%s'\"" % (_c0, _c1)))
+check("ratchet khong bat: hai ma cach nhau bang /", not _vi_pham_trong_nguon(
+    "S = \"'%s' / '%s'\"" % (_c0, _c1)))
 
 # test_bai59_chap_nhan.py: khong co dong _moi moi (goc co dung 3 dong: 672, 678, 680).
 with open(os.path.join(HERE, "test_bai59_chap_nhan.py"), encoding="utf-8") as fh:
@@ -121,6 +205,18 @@ try:
         check("3 nha may: %s.live_factories()" % mod.__name__, mod.live_factories() == ("FAC01", "DJVN1", "FAC99"))
     importlib.reload(guard)
     check("3 nha may: tra_kho_guard.NHA_MAY sau reload", guard.NHA_MAY == ("FAC01", "DJVN1", "FAC99"))
+    # MUSE-BAI57v2: 2 cho chay luc goi tung lot ratchet cu (tuple long, chuoi SQL).
+    _goc_list, _goc_newest = lr.list_dbs, lr.newest_db
+    try:
+        lr.list_dbs = lambda: ["raw_tms_20260101", "raw_djvn_20260101", "raw_hai_20260101"]
+        lr.newest_db = lambda names, src: ("raw_%s_20260101" % src) if src in ("tms", "djvn", "hai") else None
+        check("3 nha may: raw_mac_dinh thay FAC99", dm.raw_mac_dinh().get("FAC99") == "raw_hai_20260101")
+    finally:
+        lr.list_dbs, lr.newest_db = _goc_list, _goc_newest
+    _d = datetime.date(2026, 10, 20)
+    check("3 nha may: sql_ngay loc ca FAC99", "FAC99" in bt.sql_ngay(_d, _d))
+    check("3 nha may: sql_ngay_moi_nhat loc ca FAC99", "FAC99" in bt.sql_ngay_moi_nhat(datetime.date(2026, 10, 21)))
+
     try:
         fr.validate_factory_mapping(dr.SNAPSHOT_SCHEMA, "dw_reader.SNAPSHOT_SCHEMA")
         check("anh xa thieu khoa FAC99 -> loi ro rang", False)

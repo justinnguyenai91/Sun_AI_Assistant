@@ -144,6 +144,16 @@ def _go_live_sql(cot):
     return " AND ".join(parts) or "TRUE"
 
 
+def _loc_nha_may(cot):
+    """Bo loc nha may dang IN (...) suy tu live_factories() luc goi.
+
+    Moi ma qua _lit() (co che tham so SQL dang co o sql_kiem: thoat dau ',
+    tu choi ky tu dieu khien), khong noi chuoi gia tri chua kiem. Voi 2 nha
+    may hien tai tra dung bo loc cu, theo dung thu tu live_factories().
+    """
+    return "%s.factory IN (%s)" % (cot, ", ".join(_lit(f) for f in live_factories()))
+
+
 # ----------------------------------------------------------------------------- SQL --xuat
 def sql_ngay(tu, den):
     """Moi dong = line x ngay trong [tu - NEN_NGAY, den]. may_co / lk_co: co dong nguon khong (khong co = 0 that, co
@@ -163,9 +173,9 @@ LEFT JOIN (SELECT factory, line_id, date, count(*) AS so_dong,
            FROM {v}.facts_daily_defect
            WHERE level = 'part' AND date BETWEEN DATE '{a}' AND DATE '{b}' AND line_id IS NOT NULL
            GROUP BY 1, 2, 3) d ON d.factory = o.factory AND d.line_id = o.line_id AND d.date = o.date
-WHERE o.date BETWEEN DATE '{a}' AND DATE '{b}' AND o.factory IN ('FAC01', 'DJVN1') AND o.line_id IS NOT NULL
+WHERE o.date BETWEEN DATE '{a}' AND DATE '{b}' AND {loc} AND o.line_id IS NOT NULL
   AND {gl}
-ORDER BY o.factory, o.line_id, o.date""".format(v=V, a=a, b=b, gl=_go_live_sql("o"))
+ORDER BY o.factory, o.line_id, o.date""".format(v=V, a=a, b=b, gl=_go_live_sql("o"), loc=_loc_nha_may("o"))
 
 
 def sql_bo_qua(tu, den):
@@ -551,8 +561,8 @@ def sql_ngay_moi_nhat(truoc):
     out_qty 0 — do 10/10/2026: DJVN1 co dong 10/10 va 11/10) nen 'co lich' khong phai 'co du lieu'; kho co the chua
     co hom qua -> canh bao luon ghi ngay nay."""
     return """SELECT max(o.date) AS ngay FROM {v}.facts_daily_line_oee o
-WHERE o.factory IN ('FAC01', 'DJVN1') AND o.line_id IS NOT NULL AND o.out_qty > 0 AND o.date < DATE '{t}'
-  AND {gl}""".format(v=V, t=truoc, gl=_go_live_sql("o"))
+WHERE {loc} AND o.line_id IS NOT NULL AND o.out_qty > 0 AND o.date < DATE '{t}'
+  AND {gl}""".format(v=V, t=truoc, gl=_go_live_sql("o"), loc=_loc_nha_may("o"))
 
 
 def nha_may_co_san_luong(rows, d):

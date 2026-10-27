@@ -38,7 +38,7 @@ import subprocess
 import sys
 
 from app.dw.ten_goi import boc_o, mo_o
-from app.planner.factory_registry import live_factories  # MUSE-BAI57: nguon duy nhat
+from app.planner.factory_registry import live_display_map, live_factories  # MUSE-BAI57: nguon duy nhat
 
 log = logging.getLogger("danh_muc_man_hinh")
 
@@ -658,8 +658,11 @@ def raw_mac_dinh() -> dict:
     from app.dw import load_raw as lr
     names = lr.list_dbs()
     out = {}
-    for fac, src in (("FAC01", "tms"), ("DJVN1", "djvn")):
-        db = lr.newest_db(names, src)
+    # MUSE-BAI57v2: suy tu live_display_map() luc goi, khong lap cung tuple long.
+    # Ten nguon raw = ten hien thi viet thuong (TMS -> tms, DJVN -> djvn, nha may
+    # moi -> ten hien thi cua no viet thuong); newest_db() tu doi ve thuong nua.
+    for fac, hien_thi in live_display_map().items():
+        db = lr.newest_db(names, hien_thi.lower())
         if db:
             out[fac] = db
     return out
