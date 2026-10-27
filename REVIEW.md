@@ -149,3 +149,92 @@ Ghi nhận (không phải lỗi): ở M2/M3, hai ca Hàn với tên ĐÃ BIẾT 
 
 - `_tu_nha_may_han()` (data_freshness.py:94-122): nếu registry đã nạp mà `tu_loai_han` không có `nha_may` (hoặc rỗng), mã rơi về đọc ontology.yaml mặc định — tester dùng ontology tùy chỉnh cố ý bỏ từ này mới gặp, người dùng nhà máy dùng file mặc định thì không. Cùng họ với ghi nhận GIẢ ĐỊNH ở REVIEW vòng trước về scope_filters.
 
+
+
+---
+
+# REVIEW — MUSE-R-P4-GHEP-V3 (M2 cham cheo bai MUSE-MHM-P4-GHEP-V3 cua M1)
+
+## Ket luan
+
+không còn lỗi
+
+So loi: THẬT 0 / GIẢ ĐỊNH 0. Khong co test do nao tren ma cua bai.
+File test kem theo: `Backend/tests/test_rv_MHM_P4_GHEP_V3.py` (chi them file nay + REVIEW.md;
+khong sua ma san pham, test co san, hay `kem/`).
+
+## Bang kiem (T1-T5, tu kiem lai, khong tin san tu bao)
+
+### T1 — Bo chap nhan: TRUOC do that, SAU xanh (dung so, dung ly do)
+
+Lenh: `cd Backend && ../.venv/bin/python tests/<bo>.py` (.venv tao theo de goc).
+
+| Bo | TRUOC (goc) | SAU (kem/0*.patch, nhanh cham) |
+|---|---|---|
+| test_bai56.py | HONG 1 loi / 1315 ca, SAI duy nhat H1: `('app/planner/thoi_gian_ghep.py', '_gio_tu_chuoi')` | DAT 0 loi (1315 ca), rc=0 |
+| test_bai56_v3_tester.py | Khong chay tron vong truoc theo tu bao (C0 chay lai test_bai56 nen do theo H1); nguoi cham khong tu chay TRUOC bo nay vi no chay lai bai56 tren ban sao, ket qua suy ra tu H1 | DAT 0 loi (307 ca), rc=0 |
+| test_bai59_chap_nhan.py | DAT=284 SAI=1 / 285 ca, ratchet SAI=1; `_moi` gom: docstring .py (1 dong) + comment yaml (1 dong) + 7 dong du lieu yaml | DAT=284 SAI=1 / 285 ca, ratchet SAI=1; `_moi` CHI con 7 dong du lieu yaml, KHONG con .py, KHONG con comment (xem duoi) |
+| test_thoi_gian_ghep.py | DAT (chua co ca moi) | DAT, rc=0 (them 5 ca 11-12: 10am/10pm/8 AM/12 AM + gio Han) |
+| test_mhm_p4_ghep_chap_nhan.py | HONG 1 loi (38 ca), ca H tieng Han | HONG 1 loi (38 ca), DUNG ca H tieng Han da biet, cho 3.2 — khong phai loi cua bai nay |
+
+`_moi` SAU (nguyen van dong SAI ratchet do test_bai59 in, chay sau khi ap patch):
+chi `config/thoi_gian_ghep.yaml` voi 7 dong: 1 dong `ngay_hom_qua` ko (`어제`) + 6 dong mau ko
+(`아침부터 ...까지`, `...시부터 지금까지`, `오늘 아침부터 ...`, `아침부터 지금까지`, `교대 시작부터 ...`, `오늘 아침 지금`).
+Day dung la phan Sun se tu dua `thoi_gian_ghep.yaml` vao danh sach nguon chung khi gop (theo de goc),
+nen bai59 van HONG 1 ca ratchet la trang thai DU KIEN, khong phai loi cua patch nay.
+
+### T2 — Khong hoi quy (cac bo lien quan file bi sua)
+
+| Bo | TRUOC | SAU |
+|---|---|---|
+| test_p4_co_tat.py (co TAT) | OK | OK, rc=0 — co tat thi hanh vi y het sun/job |
+| test_time_expressions.py | 125/125 | 125/125 |
+| test_thoi_gian_chung.py | DAT 0 loi (778 ca, 140 cau bang) | DAT 0 loi (778 ca, 140 cau bang) |
+| test_thoi_gian_ghep.py, test_mhm_p4_ghep_chap_nhan.py | nhu bang T1 | nhu bang T1, khong doi so ca |
+
+Khong co bo nao moi do. `grep -l thoi_gian_ghep Backend/tests/*.py` chi ra dung 3 bo:
+test_thoi_gian_ghep, test_p4_co_tat, test_mhm_p4_ghep_chap_nhan (da chay ca 3 truoc/sau).
+
+### T3 — Cau THAT moi, cung lop, bai khong liet ke (test_rv kem theo)
+
+8 cau parse + 6 gio truc tiep, deu DAT tren SAU (test_rv chay tren nhanh cham: DAT, rc=0):
+en `to 11pm` -> 23:00; en `from 12 PM` -> 12:00; en `from 12:30 AM` -> 00:30;
+en `to 9am` -> 09:00; vi `tu sang den 8h30` -> 08:30; vi `tu sang den 08:00` -> 08:00;
+ko `오늘 아침부터 9시까지` -> 09:00; ko `9시부터 지금까지` -> 09:00;
+gio truc tiep: 11pm->23:00, 12pm->12:00, 12am->00:00, 8h->08:00, 08:00->08:00, 10pm->22:00.
+Tren ma TRUOC (goc, chua co patch bai), test_rv HONG 6 loi — CHI 6 ca gio truc tiep
+(do ham cu doi tham so lang, goi 1 doi so tra None qua lop boc try); 8 ca parse van DAT.
+Day la bang chung test_rv nhay dung o tang ham da sua, khong phai test ao.
+
+### T4 — Dot bien tren ma SAU (trong `mktemp -d`, khong sua goi)
+
+- M1: khoi phuc `lang == "en"` (tham so lang + nhanh cu) -> test_bai56.py HONG 1/1315, dung SAI H1. BAT DUOC.
+- M2: dua lai chu Han vao docstring `_gio_tu_chuoi` -> test_bai59_chap_nhan.py `_moi` quay lai
+  `planner/thoi_gian_ghep.py` (kem 7 dong yaml). BAT DUOC (so DAT/SAI tong van 284/1 vi ratchet SAU da sai do yaml).
+- M3: yaml `hau_to_gio.pm` thanh `['xx']` -> test_thoi_gian_ghep.py HONG 1 (ca 10pm)
+  va test_rv HONG 3 (11pm parse, gio 11pm, gio 10pm). BAT DUOC.
+
+### T5 — Pham vi
+
+`git diff goc..cham`: dung 3 file de cho phep — `Backend/app/planner/thoi_gian_ghep.py`,
+`Backend/app/config/thoi_gian_ghep.yaml`, `Backend/tests/test_thoi_gian_ghep.py` (32 them, 9 xoa).
+Test co san chi them ca 11-12 o cuoi test_thoi_gian_ghep.py, khong doi assertion cu.
+Khong them thu vien. `grep 'lang ==' thoi_gian_ghep.py` rong; quet Hangul trong .py = 0 ky tu;
+comment yaml khong con chu Han.
+
+## Y KIEN (bat buoc)
+
+- Dung TANG: co. Ca 2 hoi quy deu sua o cho sinh ra loi — ham chuyen gio + cau hinh hau to
+  (`thoi_gian_ghep.py:84-92`, `thoi_gian_ghep.yaml:16-19`) va docstring/comment — khong them ngoai le
+  vao test bai56/bai59, khong sua ratchet/BIET_TRUOC, khong sua time_expressions.py hay dem_serial_service.py.
+- TAN GOC: co, trong pham vi de GHEP-V3. Hau to gio doc tu yaml, ap cho moi chuoi gio ma khong
+  so ten ngon ngu; ham khong con tham so lang; khi yaml thieu thi mac dinh am/pm nen hanh vi cu giu nguyen.
+- Phan de lai (KHONG tinh la loi, ly do o duoi): mau vi/ko trong yaml chua bat hau to am/pm.
+  Vi du cau vi `tu sang den 10pm` ra None (khong nhan, khong ra gio sai) ca tren TRUOC lan SAU
+  (da kiem: goc cung None). Day la gioi han cua mau co san — mau vi
+  (`thoi_gian_ghep.yaml:42`) doi gio kem `h`/`gio` hoac `:MM`, mau ko (`:46`, `:57`) chi bat so + `시` —
+  chu khong phai hoi quy do patch nay gay ra, va de GHEP-V3 khong yeu cau mo rong mau.
+  Neu Sun muon ho tro cau tron ngon ngu dang nay thi can mot bai rieng mo rong mau vi/ko, khong nen
+  gop vao patch sua hoi quy nay.
+- Diem chua chac: test_bai56_v3_tester TRUOC khong duoc chay tron (ly do o bang T1);
+  bai59 van HONG 1 ca ratchet cho den khi Sun dua yaml vao nguon chung (da biet, theo de).
