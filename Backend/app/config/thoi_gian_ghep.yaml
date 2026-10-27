@@ -1,0 +1,77 @@
+# THOI GIAN GHEP — mot dong co duy nhat doc 'tu sang toi gio' va cac bien the.
+#
+# Moi cum o day -> mot khung: moc dau (dau_ca | gio cu the) + moc cuoi (bay_gio | gio cu the)
+# + ngay tham chieu (mac dinh hom nay; 'hom qua' dung TRUOC cum trong vong 30 ky tu thi lay hom qua).
+# Khong dat cung trong code: thoi_gian_ghep.py chi doc file nay. Gio mac dinh khi khong co lich
+# MES cung lay tu day (gio_mac_dinh), khong phai so cung trong code moi.
+# Regex viet trong nhay don '...' de dau \ giu nguyen. Nhom ten 'gio' (neu co) la gio cu the
+# dang '8h', '8h30', '08:00', '8am'/'8pm' (en), '10시' (ko); code chuan hoa thanh HH:MM.
+#
+# Thu tu mau: moc cuoi gio cu the truoc, moc dau gio cu the sau, roi moi neo dau_ca toi gio,
+# cuoi cung la dang rut gon 'sang gio'. Thu tu khong anh huong ket qua (cac mau loai tru nhau
+# bang moc cuoi), nhung giu vay de doc de.
+
+gio_mac_dinh: "06:00"
+
+# Dau hieu ngay hom qua (chi xet trong cum + 30 ky tu dung truoc cum).
+ngay_hom_qua:
+  vi:
+    - 'h[oô]m\s*qua'
+    - '\bhqua\b'
+  en:
+    - '\byesterday\b'
+  ko:
+    - '어제'
+
+mau:
+  # --- neo dau_ca, moc cuoi gio cu the: 'tu sang den 10h', 'tu dau ca den 10h30', 'from this morning to 10am'
+  - id: dau_ca_den_gio
+    neo_dau: dau_ca
+    moc_cuoi: gio
+    patterns:
+      vi:
+        - '(?:t[uừ]\s*)?(?:[dđ][aầ]u\s*ca|s[aáâ]ng(?:\s*nay)?)\s*(?:[dđ][eế]n|t[oớ]i)\s*(?P<gio>\d{1,2}(?:\s*(?:h|g|gi[oờ])(?:\s*\d{1,2})?|:\d{2}))(?![\d:])'
+      en:
+        - '\b(?:from\s+this\s+morning|this\s+morning)\s+(?:to|until|till)\s+(?P<gio>\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\b'
+      ko:
+        - '(?:오늘\s*)?아침부터\s*(?P<gio>\d{1,2})\s*시(?:\s*\d{1,2}\s*분)?\s*까지'
+  # --- moc dau gio cu the, moc cuoi bay_gio: 'tu 8h toi gio', 'from 8:00 to now'
+  - id: gio_toi_gio
+    neo_dau: gio
+    moc_cuoi: bay_gio
+    patterns:
+      vi:
+        - 't[uừ]\s*(?P<gio>\d{1,2}(?:\s*(?:h|g|gi[oờ])(?:\s*\d{1,2})?|:\d{2}))\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|b[aâ]y\s*gi[oờ]|hi[eệ]n\s*t[aạ]i)'
+      en:
+        - '\bfrom\s+(?P<gio>\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s+(?:to|until|till)\s+now\b'
+      ko:
+        - '(?P<gio>\d{1,2})\s*시(?:\s*\d{1,2}\s*분)?부터\s*지금까지'
+  # --- neo dau_ca toi gio / den nay: 'tu sang toi gio', 'tu dau ca den nay', 'sang nay toi gio', 'since this morning'
+  - id: dau_ca_toi_gio
+    neo_dau: dau_ca
+    moc_cuoi: bay_gio
+    patterns:
+      vi:
+        - '(?:t[uừ]\s*)?(?:[dđ][aầ]u\s*ca|s[aáâ]ng(?:\s*nay)?)\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay|b[aâ]y\s*gi[oờ]|hi[eệ]n\s*t[aạ]i)'
+        - 's[aáâ]ng\s*nay\s*(?:[dđ][eế]n|t[oớ]i)\s*(?:gi[oờ]|nay)'
+      en:
+        - '\bsince\s+this\s+morning\b'
+        - '\bfrom\s+this\s+morning\s+(?:to|until|till)\s+now\b'
+        - '\bthis\s+morning\s+(?:to|until|till)\s+now\b'
+        - '\bsince\s+(?:the\s+)?start\s+of\s+(?:the\s+)?shift\b'
+        - '\bfrom\s+(?:the\s+)?start\s+of\s+(?:the\s+)?shift\s+(?:to|until|till)\s+now\b'
+      ko:
+        - '오늘\s*아침부터\s*(?:지금까지)?'
+        - '아침부터\s*지금까지'
+        - '교대\s*시작부터\s*(?:지금까지)?'
+  # --- dang rut gon: 'sang gio' (sang = moc dau, gio = moc cuoi)
+  - id: sang_gio
+    neo_dau: dau_ca
+    moc_cuoi: bay_gio
+    patterns:
+      vi:
+        - 's[aáâ]ng\s+gi[oờ](?![^\W\d_])'
+      en:
+        - '\bthis\s+morning\s+so\s+far\b'
+      ko:
+        - '오늘\s*아침\s*지금'

@@ -1103,7 +1103,7 @@ def _gan_ngay_khung(ks: List[Dict[str, Any]], out: List[Dict[str, Any]], today: 
 def _danh_dau_tuong_lai(d: Optional[Dict[str, Any]], today: date) -> None:
     # B65-8 L2: ky HOAN TOAN o tuong lai (from > hom nay) -> co tuong_lai (chi dat khi True, cac lop cu khong doi).
     # Lop goi (app.py) dung co nay de noi "ky chua toi" thay vi di lay so roi ra 0 gia.
-    if d and d.get("from") and str(d["from"]) > today.isoformat():
+    if d and d.get("from") and str(d["from"])[:10] > today.isoformat():
         d["tuong_lai"] = True
 
 
@@ -1144,8 +1144,23 @@ def find(text: str, today: Optional[date] = None) -> Optional[Dict[str, Any]]:
     """
     today = today or today_vn()
     r = _find(text, today)
-    _danh_dau_tuong_lai(r, today)
-    return r
+    if r is not None:
+        _danh_dau_tuong_lai(r, today)
+        return r
+    # P4-GHEP: moc ghep chi them khi bo doc cu khong ra moc nao (giu nguyen moi hanh vi cu
+    # khi da co moc). Neu co cum hoi_lai thi van None theo luat B64-5 v3.
+    try:
+        hs = hieu_thoi_gian(text, today)
+    except Exception:
+        hs = []
+    if any(x.get("loai") == "hoi_lai" for x in hs):
+        return None
+    g = next((x for x in hs if x.get("ghep") and x.get("loai") == "moc"), None)
+    if g is None:
+        return None
+    return {"from": g["from"], "to": g["to"], "key": g["key"], "lang": g.get("lang"),
+            "text": g["text"], "gio_tu": g.get("gio_tu"), "gio_den": g.get("gio_den"),
+            "ghep": True, "neo_dau": g.get("neo_dau"), "moc_cuoi": g.get("moc_cuoi")}
 
 
 def la_moc_thoi_gian_tron(tu: str, today: Optional[date] = None) -> bool:
@@ -1511,11 +1526,42 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
     _after_day_con_can(t, lead, out)
     _gio_le(t, lead, cfg, out, phu, bat_dau, ks)
     _gan_ngay_khung(ks, out, today, t, lead, cfg, phu)
+    # P4-GHEP: danh dau vung cum ghep truoc khi _buoi_bi_bo xet, de 'sang' trong cum
+    # khong bi them thanh hoi_lai time_window (nguyen nhan B94 chan). Chi them moc ghep
+    # khi chua co moc co ngay nao: moc cu da du ky cho lop ngay, them moc nua chi gay
+    # trung lap. Gio trong from/to chi de cong _co_khung_gio (app.py) nhan ra khung
+    # co gio; lop ngay cat [:10], gio that cua dau_ca do dem_serial_service giai qua lich.
+    _ghep = None
+    try:
+        from app.planner import thoi_gian_ghep as _tg
+
+        _ghep = _tg.parse(t, today)
+    except Exception:
+        _ghep = None
+    if _ghep is not None:
+        _danh_dau(phu, _ghep["span"][0], _ghep["span"][1])
     _them_cum_yeu(t, lead, cfg, out, phu)
     _buoi_bi_bo(t, lead, out, phu, cfg)
     for x in out:
         if x["loai"] == "moc":
             _danh_dau_tuong_lai(x, today)
+    if _ghep is not None and not any(x["loai"] == "moc" and x.get("from") and x.get("to") for x in out):
+        try:
+            from app.planner import thoi_gian_ghep as _tg2
+
+            _gio_tu = _ghep["gio_dau"] or _tg2.gio_mac_dinh()
+        except Exception:
+            _gio_tu = ""
+        _gio_den = _ghep["gio_cuoi"] or gio_vn.bay_gio().strftime("%H:%M")
+        _ngay = _ghep["ngay"].isoformat()
+        _s, _e = _ghep["span"]
+        out.append(_phan_tu(t, _s, _e, lead, key="ghep", loai="moc", lang=_ghep["lang"],
+                            **{"from": "%sT%s" % (_ngay, _gio_tu),
+                               "to": "%sT%s" % (_ngay, _gio_den),
+                               "do_chi_tiet": "ngay", "ghep": True,
+                               "neo_dau": _ghep["neo_dau"], "moc_cuoi": _ghep["moc_cuoi"],
+                               "gio_dau": _ghep["gio_dau"], "gio_cuoi": _ghep["gio_cuoi"],
+                               "gio_tu": _gio_tu, "gio_den": _gio_den}))
     out.sort(key=lambda x: x["span"])
     return out
 
