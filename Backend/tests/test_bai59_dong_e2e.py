@@ -1,0 +1,198 @@
+# -*- coding: utf-8 -*-
+# BAI59-dong e2e: cau chat Han -> POST /analyze (TestClient, MES/LLM gia, token GIA) -> nhanh material_coverage (goi MES
+# can doi vat tu/supply) hay khong. Khung dung lai tu test_bai59_chap_nhan (cung cach gia MES). Chay: cd Backend && python tests/test_bai59_dong_e2e.py
+import ast
+import hashlib
+import importlib
+import io
+import itertools
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+API_KEY = "khoa-thu-bai59"
+ENV = {
+    "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
+    "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+    "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+    "EXTERNAL_API_TOKEN": "tokBai59-DichVu", "DATABASE_ENABLED": "false",
+    "DATABASE_URL": "postgresql://bai59:x@127.0.0.1:1/khong_co",
+}
+os.environ.update(ENV)
+
+import httpx  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters import mes_gateway  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.cache import redis_cache  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+import logging  # noqa: E402
+# LLM giả ném lỗi theo thiết kế nên [Schema] warning là nhiễu đã biết: tắt để
+# dòng CASE không bị chèn log; lỗi thật (ERROR) vẫn hiện.
+logging.disable(logging.WARNING)
+
+DAT = 0
+SAI = 0
+NHOM = {}
+
+
+def check(nhom, ten, cond, got=None):
+    global DAT, SAI
+    d, s = NHOM.get(nhom, (0, 0))
+    if cond:
+        DAT += 1
+        NHOM[nhom] = (d + 1, s)
+    else:
+        SAI += 1
+        NHOM[nhom] = (d, s + 1)
+        print("SAI ", ten, "" if got is None else "-> %r" % (str(got)[:900],))
+
+
+class FakeCache:
+    def __init__(self):
+        self.store = {}
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ttl=3600):
+        self.store[key] = json.loads(json.dumps(value, ensure_ascii=False))
+
+    async def delete(self, key):
+        self.store.pop(key, None)
+
+
+class Ctx:
+    async def get_or_create_conversation(self, **kw):
+        return None
+
+    async def save_message(self, **kw):
+        return None
+
+    async def get_context(self, session_id):
+        return {}
+
+    async def update_context(self, *a, **kw):
+        return None
+
+    async def merge_context_with_request(self, session_id, request):
+        return request
+
+    async def extract_and_save_context(self, *a, **kw):
+        return None
+
+
+async def chat_hong(payload, timeout):
+    raise RuntimeError("bai59: LLM khong co, he thong phai di duong du phong tu khoa")
+
+
+async def fake_intent(query):
+    return {"intent": "statistic", "source": "bai59"}
+
+
+async def fake_none(*a, **kw):
+    return None
+
+
+async def fake_analysis(**kw):
+    return "nhan xet gia"
+
+
+def fake_route(messages, *a, **kw):
+    return "TRA LOI GIA"
+
+
+MES = []
+
+
+async def fake_request(method, url, **kw):
+    MES.append((str(url), dict(kw.get("params") or {})))
+    return mes_gateway.CachedResponse(200, json.dumps({"data": {"content": [], "totalPages": 1}}))
+
+
+async def fake_post(self, url, *a, **kw):
+    return httpx.Response(200, json={"data": []}, request=httpx.Request("POST", str(url)))
+
+
+FC = FakeCache()
+RC = redis_cache.cache
+groq_keys.has_keys = lambda: True
+groq_keys.chat_async = chat_hong
+ts.ENABLED = True
+appmod.intent_parser.parse = fake_intent
+appmod.context_manager = Ctx()
+history.record_exchange = fake_none
+llm_router.route_llm = fake_route
+synthesis.generate_analysis = fake_analysis
+mes_gateway.request = fake_request
+httpx.AsyncClient.post = fake_post
+RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+client = TestClient(appmod.app, raise_server_exceptions=False)
+
+
+def clear_caches():
+    FC.store.clear()
+    for mod_name, getter in (("app.adapters.wh_service", "get_wh_service"),
+                            ("app.adapters.oee_service", "get_oee_service"),
+                            ("app.adapters.supply_service", "get_supply_service")):
+        try:
+            svc = getattr(importlib.import_module(mod_name), getter)()
+            cache = getattr(svc, "_cache", None)
+            if isinstance(cache, dict):
+                cache.clear()
+        except Exception:
+            pass
+
+
+_SID = [0]
+
+
+def ask(text, fac, loc):
+    """POST /analyze một câu; trả (status, body, chữ ký MES)."""
+    MES.clear()
+    clear_caches()
+    _SID[0] += 1
+    ctx = {"locale": loc, "session_id": "bai59-%d" % _SID[0], "factoryCode": fac}
+    # BAI59-t2 (B111): luat B1 - /analyze khong mesToken -> "can dang nhap MES" chan truoc dinh tuyen. Token GIA (cung gia tri _goi_analyze.TOKEN_TEST), khong token that.
+    ctx["mesToken"] = "token-mes-test-tang1-gia"
+    r = client.post("/analyze", json={"input": text, "context": ctx},
+                    headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    sig = set()
+    for url, params in MES:
+        path = url.split("/api/rest/v1/")[-1] if "/api/rest/v1/" in url else url
+        ky = params.get("month")
+        if ky is None:
+            ky = (params.get("from"), params.get("to"))
+        sig.add((path, params.get("factoryCode"), ky))
+    return r.status_code, body, sig
+
+
+CAU = ["자재 수급 현황", "3월 자재 수급 현황", "올해 소모품 수급", "금주 수급", "분기 수급", "인력 수급", "올해 인력 수급",
+       "3월 인력 수급", "이번주 인력 수급", "오늘 쌀 수급", "2026년 인력수급"]
+KQ = {}
+for c in CAU:
+    code, body, sig = ask(c, "TMS", "ko")
+    KQ[c] = (code, sorted(p for p, _f, _k in sig), str(body.get("chat_text") or ""))
+    print("E2E", c, KQ[c][0], KQ[c][1][:2], KQ[c][2][:40])
+MC_CAU = CAU[:5]
+for c in CAU:
+    code, paths, txt = KQ[c]
+    # nhanh material_coverage = goi MES can doi vat tu (demand/supply) HOAC hoi ky ("어느 기간") khi cau khong co ky
+    la_supply = any(p.startswith("demand/") for p in paths) or txt.startswith("\uc5b4\ub290 \uae30\uac04")
+    check(("e2e", "ko"), "%s: nhanh material_coverage == %s" % (c, c in MC_CAU), code == 200 and la_supply == (c in MC_CAU), KQ[c])
+print("E2E-DONG DAT=%d SAI=%d" % (DAT, SAI))
+sys.exit(1 if SAI else 0)

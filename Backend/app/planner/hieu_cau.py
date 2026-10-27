@@ -153,6 +153,12 @@ def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
     return list(re.finditer(trai + re.escape(g) + phai, cau))
 
 
+def moc_thoi_gian_them() -> Tuple[str, ...]:
+    """BAI59-dong: tu moc thoi gian tieng Han (nguyen token) tang thoi gian chua giai thanh khoang ngay,
+    doc tu ontology.khung.moc_thoi_gian_them (nguon tu vung Han duy nhat duoc ratchet cho phep)."""
+    return tuple(_chuoi_list(_khung_ontology().get("moc_thoi_gian_them")))
+
+
 def tro_tu_han_nhom() -> str:
     """BAI 45: MOT nguon tro tu Han cho moi noi (ranh tu o day, dau_hieu_ca "1조는", time_expressions "라인은"):
     nhom regex chuoi tro tu doc tu ontology.khung.tro_tu_han (bo nho dem theo noi dung danh sach)."""
