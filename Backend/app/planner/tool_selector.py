@@ -169,16 +169,20 @@ _RULES = (
 # B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Chi noi vao prompt khi HIEU_CAU_KHUNG = bong | bat; thieu /
 # tat / gia tri la -> prompt + payload giong tung byte ban cu. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
 # khong doc "khung" (truong moi nam trong object con). Danh muc gia tri lay tu khoi `khung:` cua ontology.yaml.
+def _che_do_co(ten_co: str) -> str:
+    """Doc co moi lan goi: chi bong/bat moi bat, thieu/tat/gia tri la -> tat."""
+    v = str(os.getenv(ten_co) or "").strip().lower()
+    return v if v in ("bong", "bat") else "tat"
+
+
 def che_do_khung() -> str:
     """Doc moi lan goi (nhu tra_kho_chat_bat): tat bang env la tat ngay."""
-    v = str(os.getenv("HIEU_CAU_KHUNG") or "").strip().lower()
-    return v if v in ("bong", "bat") else "tat"
+    return _che_do_co("HIEU_CAU_KHUNG")
 
 
 # 3.2-G2: co thoi_gian, doc cung cach co khung (tat mac dinh). tat -> prompt + cache key giong tung byte goc.
 def che_do_thoi_gian() -> str:
-    v = str(os.getenv("HIEU_CAU_THOI_GIAN") or "").strip().lower()
-    return v if v in ("bong", "bat") else "tat"
+    return _che_do_co("HIEU_CAU_THOI_GIAN")
 
 
 DEM_THOI_GIAN_BONG: Dict[str, int] = {"khop": 0, "lech": 0, "chi_mot_ben_co": 0}
@@ -207,12 +211,10 @@ def _khoi_thoi_gian_prompt() -> str:
                 dong.append("%s: %s" % (kieu, "; ".join(phan)))
             else:
                 dong.append(str(kieu))
-        return ("thoi_gian (truong moi trong khung, chi khi cau noi ro thoi gian): "
-                "\"thoi_gian\":{\"kieu\":\"<kieu>\",\"nguyen_van\":\"<chuoi con cua cau>\",... cac truong rieng cua kieu}\n"
-                "- Kieu va truong rieng: %s\n"
-                "- Moi *_nguyen_van CHEP DUNG chu trong cau, khong doi, khong dich. Khong co thi bo truong.\n"
-                "- KHONG dien so nao ngoai chu chep tu cau; KHONG dien from/to. Khung con cua khoang / "
-                "tu_moc_den_nay chi la ky_lich hoac ngay_ten.\n" % "; ".join(dong))
+        # Cau chung (chep dung nguyen_van, khong dien so/from/to) da co trong
+        # _RULES_KHUNG ngay truoc khoi nay trong prompt cuoi, nen khoi nay
+        # chi gom schema + cac dong sinh tu ontology, khong them cau moi.
+        return "\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" 
     except Exception:
         logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
         return ""

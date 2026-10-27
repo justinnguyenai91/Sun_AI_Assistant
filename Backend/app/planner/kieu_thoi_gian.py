@@ -15,13 +15,15 @@ nay). Truc ngay theo loai so lay tu ontology khung.truc_ngay_loai_so.
 -> dau ca dau tien theo lich (qua moc_tu_sang, lazy-import de tranh vong lap import),
 bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
 """
-import calendar
 import re
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-VN = timezone(timedelta(hours=7))
+from app.dw import gio_vn
+from . import time_expressions
+
+VN = gio_vn.VN
 _GIO_MAC_DINH = "06:00"
 
 
@@ -178,7 +180,7 @@ def _dich_thang(nam: int, thang: int, delta: int) -> Tuple[int, int]:
 
 
 def _thang_range(nam: int, thang: int) -> Tuple[date, date]:
-    return date(nam, thang, 1), date(nam, thang, calendar.monthrange(nam, thang)[1])
+    return time_expressions._month_range(nam, thang)
 
 
 def _cat_mo(frm: date, to: date, hom_nay: date, cat: bool) -> Tuple[date, date]:
@@ -204,7 +206,7 @@ def _ky_lich_range(don_vi: Any, vi_tri: Any, hom_nay: date) -> Optional[Tuple[da
         thang_dau = ((hom_nay.month - 1) // 3) * 3 + 1
         nam, thang = _dich_thang(hom_nay.year, thang_dau, -3 * buoc)
         cuoi_nam, cuoi_thang = _dich_thang(nam, thang, 2)
-        return date(nam, thang, 1), date(cuoi_nam, cuoi_thang, calendar.monthrange(cuoi_nam, cuoi_thang)[1])
+        return _thang_range(nam, thang)[0], _thang_range(cuoi_nam, cuoi_thang)[1]
     if don_vi == "nam":
         nam = hom_nay.year - buoc
         return date(nam, 1, 1), date(nam, 12, 31)
@@ -537,16 +539,14 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
     don_vi = tg.get("don_vi")
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
-        bat = bg - timedelta(hours=n)
+        bat = bg - timedelta(minutes=n * 60)
         return _ket_qua(bat.date(), bg.date(), "gan_day:gio", "khung", bat.strftime("%H:%M"), bg.strftime("%H:%M"))
     if don_vi == "ngay":
         return _ket_qua(hom_nay - timedelta(days=n), hom_nay, "gan_day:ngay", "khung")
     if don_vi == "tuan":
         return _ket_qua(hom_nay - timedelta(weeks=n), hom_nay, "gan_day:tuan", "khung")
     if don_vi == "thang":
-        nam, thang = _dich_thang(hom_nay.year, hom_nay.month, -n)
-        ngay = min(hom_nay.day, calendar.monthrange(nam, thang)[1])
-        return _ket_qua(date(nam, thang, ngay), hom_nay, "gan_day:thang", "khung")
+        return _ket_qua(time_expressions._shift_months(hom_nay, -n), hom_nay, "gan_day:thang", "khung")
     raise HoiLai("don_vi_la")
 
 

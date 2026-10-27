@@ -2,7 +2,8 @@
 """3.2-G2 - co HIEU_CAU_THOI_GIAN (tat / bong / bat) o tang 1. 0 LLM / MES / DB / Redis.
 - tat: prompt + cache key bang tung byte goc (chuoi goc lay truoc khi sua, luu duoi day).
 - bong: prompt khung co MOT khoi thoi_gian sinh tu ontology; chi ghi log so sanh, tra loi duong cu.
-- bat khi khong co module tang 2 (app.planner.kieu_thoi_gian, goi G1): duong cu.
+- bat khi import module tang 2 that bai (gia lap bang sys.modules=None, vi module nay da co): duong cu.
+- bat + module tang 2 that: dung moc tang 2.
 Chay: python tests/test_hieu_cau_thoi_gian.py (tu Backend, python cua .venv)."""
 import copy
 import hashlib
@@ -64,7 +65,7 @@ check("tat: kiem_khung van giu thoi_gian hop le", r is not None and r.get("thoi_
 # ---------------------------------------------------------------- bong
 dat("bong", "bong")
 pr_bong = ts._build_messages(CAU, {}, "vi", khung=True)[0]["content"]
-check("bong: prompt co MOT khoi thoi_gian", pr_bong.count("thoi_gian (truong moi trong khung") == 1, pr_bong.count("thoi_gian"))
+check("bong: prompt co MOT khoi thoi_gian", pr_bong.count('"thoi_gian"') == 1, pr_bong.count("thoi_gian"))
 check("bong: khoi lay kieu / gia tri tu ontology", "ky_lich" in pr_bong and "don_vi=ngay|tuan|thang|quy|nam" in pr_bong)
 check("bong: prompt dai hon goc", len(pr_bong) > len(GOC_PROMPT))
 
@@ -98,15 +99,24 @@ def rec_ban(tg_env):
 
 check("bong: tra loi giong tat (duong cu)", rec_ban("bong") == rec_ban("tat"), (rec_ban("bong"), rec_ban("tat")))
 
-# ---------------------------------------------------------------- bat, khong co tang 2
+# ---------------------------------------------------------------- bat, import tang 2 that bai (gia lap)
+# Module tang 2 nay da co trong goi, nen gia lap import that bai bang
+# sys.modules = None (ImportError) co khoi phuc, thay vi find_spec is None.
 dat("bong", "bat")
-check("bat: chua co module tang 2", importlib.util.find_spec("app.planner.kieu_thoi_gian") is None)
-ts._khung_luot.set({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}})
-t = ts.tool_by_name("san_luong")
-plan = {"kind": "data", "tool": "san_luong", "entity": t["entity"], "args": {}}
-ra = ts.reconcile_with_text(plan, CAU, {})["args"]
-cu = time_expressions.find(CAU)
-check("bat khong tang 2: duong cu (time_expressions)", (ra.get("from"), ra.get("to")) == (cu["from"], cu["to"]), (ra, cu))
+_mod_goc = sys.modules.get("app.planner.kieu_thoi_gian")
+sys.modules["app.planner.kieu_thoi_gian"] = None
+try:
+    ts._khung_luot.set({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}})
+    t = ts.tool_by_name("san_luong")
+    plan = {"kind": "data", "tool": "san_luong", "entity": t["entity"], "args": {}}
+    ra = ts.reconcile_with_text(plan, CAU, {})["args"]
+    cu = time_expressions.find(CAU)
+    check("bat khong tang 2: duong cu (time_expressions)", (ra.get("from"), ra.get("to")) == (cu["from"], cu["to"]), (ra, cu))
+finally:
+    if _mod_goc is None:
+        sys.modules.pop("app.planner.kieu_thoi_gian", None)
+    else:
+        sys.modules["app.planner.kieu_thoi_gian"] = _mod_goc
 
 # ---------------------------------------------------------------- G2v2: kiem truong theo kieu (ontology)
 def _kk_v2(cau, tg, cum=None):
@@ -170,6 +180,23 @@ ts._khung_luot.set({"thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sang gio"
 ts.reconcile_with_text(_plan2, "san luong sang gio", {})
 check("v2: bat thieu loai_so -> ghi dem", ts.DEM_THOI_GIAN_BAT.get("thieu_loai_so", 0) > _truoc, ts.DEM_THOI_GIAN_BAT)
 del sys.modules["app.planner.kieu_thoi_gian"]
+
+# ---------------------------------------------------------------- bat + module that (tang 2)
+# Khung gan_day 3 thang: moc tang 2 (tu 3 thang truoc den hom nay) khac han
+# duong cu time_expressions cho cau "loi thang truoc" (thang truoc tron thang).
+dat("bong", "bat")
+from app.planner import kieu_thoi_gian as _kt_that
+_tg_that = {"kieu": "gan_day", "nguyen_van": "3 thang gan day", "don_vi": "thang", "so_nguyen_van": "3 thang"}
+ts._khung_luot.set({"thoi_gian": _tg_that})
+_tt = ts.tool_by_name("san_luong")
+_pl = {"kind": "data", "tool": "san_luong", "entity": _tt["entity"], "args": {}}
+_dem_truoc = ts.DEM_THOI_GIAN_BAT.get("dung_moc", 0)
+_ra_that = ts.reconcile_with_text(_pl, CAU, {})["args"]
+_bg_that = gio_vn.bay_gio()
+_moc_that = _kt_that.doi_moc(_tg_that, _bg_that.date(), _bg_that, "san_xuat")
+_cu_that = time_expressions.find(CAU)
+check("bat + module that: dung moc tang 2", isinstance(_moc_that, dict) and (_ra_that.get("from"), _ra_that.get("to")) == (_moc_that["from"], _moc_that["to"]) and ts.DEM_THOI_GIAN_BAT.get("dung_moc", 0) > _dem_truoc, _ra_that)
+check("bat + module that: khac duong cu", (_ra_that.get("from"), _ra_that.get("to")) != (_cu_that["from"], _cu_that["to"]), (_ra_that, _cu_that))
 
 print("TONG: %d kiem, %d sai" % (total, fails))
 sys.exit(1 if fails else 0)
