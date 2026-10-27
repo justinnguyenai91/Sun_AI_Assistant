@@ -528,7 +528,7 @@ ghi_case("ton_kho", "ko", "unseen-ya", cau, mong, sig, ok, "t9", "TMS", "tồn k
 # Baseline = băm SHA-256 (12 hex) của giá trị trên c3607309; khi đỏ in chính giá trị mới. Chỉ hằng MỚI/ĐỔI làm
 # đỏ (xoá / chuyển về nguồn chung không đỏ). Không so số dòng. File .py không parse được AST thì bỏ qua (app
 # không chạy được nếu file đó hỏng cú pháp). Không bắt: chữ Hàn dựng lúc chạy từ biến (reviewer soi tay).
-RATCHET_MIEN = {"config/ontology.yaml"}
+RATCHET_MIEN = {"config/ontology.yaml", "config/thoi_gian_ghep.yaml"}  # chủ SP/S2 27/10: thoi_gian_ghep.yaml = nguồn cấu hình đa ngôn ngữ (như time_expressions.yaml); không miễn file .py
 _HANGUL_RANGES = [(0xAC00, 0xD7A3), (0x1100, 0x11FF), (0x3130, 0x318F),
                   (0xA960, 0xA97F), (0xD7B0, 0xD7FF)]
 
