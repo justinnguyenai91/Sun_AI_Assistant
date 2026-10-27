@@ -5000,7 +5000,7 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         # (dup wrapper gan vao state); chi khi khong co (duong loi) moi doan
         # lai khong co locale_truoc nhu cu.
         _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
-        if isinstance(_loc_state, str) and _loc_state in ("vi", "en", "ko"):
+        if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
             locale = _loc_state
         else:
             locale = _effective_locale(question, str(body_ctx.get("locale") or "vi"))
