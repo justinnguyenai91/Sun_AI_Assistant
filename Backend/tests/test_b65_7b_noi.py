@@ -143,10 +143,15 @@ def phan_a():
           "nhieu_line" not in r and not r.get("hoi") and "group_by" not in plan["args"] and Kho.goi_pk == [], str(r))
     check("A9 1 line van ma_go", r.get("ma_go") == {"CA01": "lineCode"}, str(r))
     # (11) cong cu ngoai pham vi giu ghi chu (a)
-    for tool in ("dung_may", "lich_san_xuat"):
+    # NEN-N3v2 (chu SP 27/10): nhieu_line theo group_by cua tool (co 'line'), khong con allowlist 3 tool
+    # -> dung_may (group_by co line) gio chay nhieu_line; lich_san_xuat (khong co line) van duong cu.
+    for tool in ("lich_san_xuat",):
         r, plan = km("CA01 và RA01 tháng 10", tool=tool)
         check("A11 tool %s giu duong cu" % tool, "nhieu_line" not in r and not r.get("hoi")
               and "group_by" not in plan["args"] and Kho.goi_pk == [], str(r))
+    r, plan = km("CA01 và RA01 tháng 10", tool="dung_may")
+    check("A11 tool dung_may (NEN-N3v2) chay nhieu_line, 2 line, group_by co line",
+          (r.get("nhieu_line") or {}).get("lines") == ["CA01", "RA01"] and "line" in plan["args"].get("group_by", []), str(r))
     r = asyncio.run(appmod._kiem_ma_go("sản lượng CA01 và RA01", "TMS", None, None, "vi"))
     check("A11 khong co tool_plan -> duong cu", "nhieu_line" not in r and bool(r.get("ma_go")))
 

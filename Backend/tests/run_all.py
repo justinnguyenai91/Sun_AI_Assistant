@@ -1523,6 +1523,8 @@ UNIT = [
     ("MUSE P4-GHEP: thời gian ghép (hậu tố am/pm từ yaml)", ["tests/test_thoi_gian_ghep.py"], ""),
     ("MUSE P4: cờ tắt P4 giữ hành vi sun/job", ["tests/test_p4_co_tat.py"], ""),
     ("MUSE P4-GHEP-V3 người chấm", ["tests/test_rv_MHM_P4_GHEP_V3.py"], ""),
+    # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
+    ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
      ["tests/test_bai54_v7_luat_tester.py"], "nang"),
