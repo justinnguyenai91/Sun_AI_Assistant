@@ -18,6 +18,14 @@ hau_to_gio:
   am: ['am']
   pm: ['pm']
 
+# Dau buoi dung TRUOC so gio: cung nghia am/pm nhu hau_to_gio, chi khac vi tri
+# (dau buoi tieng Han dung truoc gio). _parse_gio got dau nay truoc, roi moi got
+# hau to; ca hai dung chung mot duong chuyen am/pm o duoi, khong nhanh rieng
+# theo ngon ngu. thoi_gian_ghep.py khong doc khoa nay nen hau_to_gio giu nguyen.
+dau_buoi_truoc_gio:
+  am: ['am', '오전']
+  pm: ['pm', '오후']
+
 # 3.2 G1: don vi so + ten thang cho kieu_thoi_gian (chi tach chu so + don vi trong chuoi *_nguyen_van,
 # khong mau theo cau). File nay duoc mien ratchet bai59 nen don vi tieng Han nam o day, khong o .py.
 don_vi_gio:

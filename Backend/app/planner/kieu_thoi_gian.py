@@ -63,6 +63,7 @@ def _doc_yaml(path: Path, cache: Dict[str, Any]) -> Dict[str, Any]:
 def _cau_hinh_gio() -> Dict[str, Any]:
     doc = _doc_yaml(_TG_PATH, _TG_CACHE)
     hau = doc.get("hau_to_gio") or {}
+    truoc = doc.get("dau_buoi_truoc_gio") or {}
     don_vi_gio = doc.get("don_vi_gio") or {}
     don_vi_ngay = doc.get("don_vi_ngay") or {}
     thang_ten = {}
@@ -71,7 +72,7 @@ def _cau_hinh_gio() -> Dict[str, Any]:
             thang_ten[str(k).strip().lower()] = int(v)
         except (TypeError, ValueError):
             continue
-    return {"hau": hau, "gio": don_vi_gio, "ngay": don_vi_ngay, "thang_ten": thang_ten}
+    return {"hau": hau, "truoc": truoc, "gio": don_vi_gio, "ngay": don_vi_ngay, "thang_ten": thang_ten}
 
 
 def _truc_loai_so() -> Dict[str, Any]:
@@ -97,15 +98,28 @@ def _parse_gio(s: Any) -> Optional[str]:
     if not t:
         return None
     ap = None
-    hau = cfg["hau"] or {"am": ["am"], "pm": ["pm"]}
-    for kind, vals in (("am", hau.get("am") or ["am"]), ("pm", hau.get("pm") or ["pm"])):
+    # Dau buoi co VI TRI trong cau hinh: got dau dung TRUOC so truoc, roi moi got
+    # hau to dung SAU so; ca hai chi dat bien ap, duong chuyen am/pm o duoi dung chung.
+    truoc = cfg.get("truoc") or {"am": ["am"], "pm": ["pm"]}
+    for kind, vals in (("am", truoc.get("am") or ["am"]), ("pm", truoc.get("pm") or ["pm"])):
         for v in sorted((str(x).strip().lower() for x in vals if str(x).strip()), key=len, reverse=True):
-            tt = t.rstrip()
-            if tt.endswith(v) and len(tt) > len(v):
-                ap, t = kind, tt[: -len(v)].strip()
-                break
+            if t.startswith(v) and len(t) > len(v):
+                rest = t[len(v):].strip()
+                if rest and rest[0].isdigit():
+                    ap, t = kind, rest
+                    break
         if ap:
             break
+    if ap is None:
+        hau = cfg["hau"] or {"am": ["am"], "pm": ["pm"]}
+        for kind, vals in (("am", hau.get("am") or ["am"]), ("pm", hau.get("pm") or ["pm"])):
+            for v in sorted((str(x).strip().lower() for x in vals if str(x).strip()), key=len, reverse=True):
+                tt = t.rstrip()
+                if tt.endswith(v) and len(tt) > len(v):
+                    ap, t = kind, tt[: -len(v)].strip()
+                    break
+            if ap:
+                break
     if ":" in t:
         phan = t.split(":")
         if len(phan) != 2 or not phan[0].isdigit() or not phan[1].isdigit():
