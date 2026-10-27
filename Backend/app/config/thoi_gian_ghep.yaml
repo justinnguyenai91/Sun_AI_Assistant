@@ -18,6 +18,19 @@ hau_to_gio:
   am: ['am']
   pm: ['pm']
 
+# 3.2 G1: don vi so + ten thang cho kieu_thoi_gian (chi tach chu so + don vi trong chuoi *_nguyen_van,
+# khong mau theo cau). File nay duoc mien ratchet bai59 nen don vi tieng Han nam o day, khong o .py.
+don_vi_gio:
+  gio: ['h', 'giờ', 'gio', '시']
+  phut: ['phút', 'phut', '분']
+don_vi_ngay:
+  ngay: ['ngày', 'ngay', '일']
+  thang: ['tháng', 'thang', '월']
+  nam: ['năm', 'nam', '년']
+thang_ten: {jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4, may: 5,
+  jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12}
+
 # Bo nhan cau bang cum tu (mau/ngay_hom_qua ben duoi) la DU PHONG khi LLM loi (luat 2 KE-HOACH-VIEC):
 # mac dinh TAT. Tat -> parse() khong duoc goi o time_expressions.find/hieu_thoi_gian va dem_serial_service.chay.
 bo_nhan_cau_yaml: false

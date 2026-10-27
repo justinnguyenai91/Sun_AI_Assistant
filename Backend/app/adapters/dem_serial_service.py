@@ -278,6 +278,65 @@ def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetim
     return _dt(gio_tu), _dt(gio_den)
 
 
+# ----------------------------------------------------------------------------- giai_khung cap module (3.2 G1)
+# Tach tu _giai_khung long trong chay(): duong args va duong cau chu ghep dung chung ham nay;
+# kieu trong_ngay o kieu_thoi_gian dung chung logic thuan app.planner.kieu_thoi_gian.giai_khung.
+# Ham nay chi them luot lich MES (svc.lich_hom_nay) va doi ngoai le sang HoiLai/KhongThay cua dich vu nay.
+async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
+    """Giai MOT khung tang 1 (bat_dau / ket_thuc) thanh (ngay, gio_tu, gio_den, khung_sang).
+    bat_dau='dau_ca' -> dau ca dau tien hom nay theo lich MES (B99); bat_dau ISO -> khong goi lich.
+    Loi lich -> mac dinh kem ghi ro; chua vao ca -> nem chua_vao_ca, khong quet MES.
+    Luot lich chi goi sau khi da kiem ket_thuc doc duoc va cung ngay hom nay (khong ton luot MES vo ich)."""
+    from app.planner import kieu_thoi_gian as _kt
+    from . import auth_plan
+    bay_gio = gio_vn.bay_gio()
+    if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
+        t_den = bay_gio.astimezone(VN)
+    else:
+        t_den = _doc_dt_vn(kt)
+        if t_den is None:
+            raise _hoi_khung_hong(kt)
+    khung_sang = None
+    lich = None
+    if str(bd).strip().lower() == BAT_DAU_DAU_CA:
+        ngay = bay_gio.astimezone(VN).date()
+        # ket_thuc ISO khac ngay hom nay -> hoi lai TRUOC luot /work-calendar/search (khong ton luot MES)
+        if ngay != t_den.date():
+            raise _hoi_nhieu_ngay()
+        try:
+            lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: loi khai bao noi len, khong doi thanh "lich loi -> 06:00"
+        except Exception as e:  # noqa: BLE001 - lich la phan phu: loi -> 06:00 kem ghi ro
+            logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
+            lich = {"_loi": "mes"}
+        khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+        logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+        if khung_sang["chua_vao_ca"]:
+            raise chua_vao_ca(khung_sang)
+        gio_tu = khung_sang["gio_tu"]
+    else:
+        t_tu = _doc_dt_vn(bd)
+        if t_tu is None:
+            raise _hoi_khung_hong(bd)
+        ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
+    # Logic thuan dung chung o kieu_thoi_gian.giai_khung; cac kiem tren la kiem hieu luc
+    # cua dich vu nay (da_kiem_tra=True de kiem do khong bi che lap, dot bien B99 van bat duoc).
+    try:
+        if t_den.date() != ngay:
+            raise _hoi_nhieu_ngay()
+        gio_den = t_den.strftime("%H:%M")
+        if khung_sang:
+            khung_sang["gio_den"] = gio_den
+        if gio_den <= gio_tu:
+            raise HoiLai("khung_dao")
+        return _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+    except _kt.HoiLai as e:
+        if e.ly_do == "khung_hong":
+            raise _hoi_khung_hong(e.tham_so.get("x", ""))
+        raise HoiLai(e.ly_do, **e.tham_so)
+
+
 # ----------------------------------------------------------------------------- dem (ham thuan)
 # Ngay + gio bat buoc, mot regex neo ^...$ (so [0-9] ASCII, khong lap long nhau);
 # khong phu thuoc fromisoformat de quyet dinh dang.
@@ -528,53 +587,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
 
-    async def _giai_khung(bd: Any, kt: Any):
-        """Giai MỘT khung tang 1 (bat_dau / ket_thuc) thanh (ngay, gio_tu, gio_den).
-
-        Duong args va duong cau chu ghep dung chung ham nay: bat_dau='dau_ca' -> dau ca
-        dau tien hom nay theo lich MES (B99); bat_dau ISO -> khong goi lich. Loi lich ->
-        mac dinh kem ghi ro; chua vao ca -> nem chua_vao_ca, khong quet MES.
-        """
-        nonlocal khung_sang
-        bay_gio = gio_vn.bay_gio()
-        if kt in (None, "") or str(kt).strip().lower() == KET_THUC_BAY_GIO:
-            t_den = bay_gio.astimezone(VN)
-        else:
-            t_den = _doc_dt_vn(kt)
-            if t_den is None:
-                raise _hoi_khung_hong(kt)
-        if str(bd).strip().lower() == BAT_DAU_DAU_CA:
-            ngay = bay_gio.astimezone(VN).date()
-            # ket_thuc ISO khac ngay hom nay -> hoi lai TRUOC luot /work-calendar/search (khong ton luot MES)
-            if ngay != t_den.date():
-                raise _hoi_nhieu_ngay()
-            try:
-                lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
-            except auth_plan.LOI_KHAI_BAO:
-                raise  # BAI 54 v5: loi khai bao noi len, khong doi thanh "lich loi -> 06:00"
-            except Exception as e:  # noqa: BLE001 — lich la phan phu: loi -> 06:00 kem ghi ro
-                logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
-                lich = {"_loi": "mes"}
-            khung_sang = moc_tu_sang(lich, ngay, bay_gio)
-            logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
-            if khung_sang["chua_vao_ca"]:
-                raise chua_vao_ca(khung_sang)
-            gio_tu = khung_sang["gio_tu"]
-        else:
-            t_tu = _doc_dt_vn(bd)
-            if t_tu is None:
-                raise _hoi_khung_hong(bd)
-            ngay, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
-        if t_den.date() != ngay:
-            raise _hoi_nhieu_ngay()
-        gio_den = t_den.strftime("%H:%M")
-        if khung_sang:
-            khung_sang["gio_den"] = gio_den
-        if gio_den <= gio_tu:
-            raise HoiLai("khung_dao")
-        return ngay, gio_tu, gio_den
-
-    # P4-GHEP: args khung tang 1 va cau chu ghep cung qua _giai_khung (mot bo doc).
+    # P4-GHEP: args khung tang 1 va cau chu ghep cung qua giai_khung cap module (mot bo doc).
     # args gio_tu/gio_den (cach cu) van uu tien; khung ghep ngay khac hom nay thi khong
     # dung cho dem serial trong ngay (roi ve duong cu hoi khung) vi moc cuoi 'bay gio'
     # cua ngay do khong xac dinh trong dich vu nay.
@@ -589,10 +602,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         _khung_args, _frame = None, None
     if _khung_args is not None:
-        ngay, gio_tu, gio_den = await _giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"])
+        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
     elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
         _a = _tg.to_args(_frame)
-        ngay, gio_tu, gio_den = await _giai_khung(_a["bat_dau"], _a["ket_thuc"])
+        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_a["bat_dau"], _a["ket_thuc"], svc, routing, token)
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)
