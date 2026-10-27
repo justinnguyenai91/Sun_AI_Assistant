@@ -1294,16 +1294,33 @@ khung:
     mua_hang: {truc: "lich", cat_ky_mo: true}
     ke_hoach: {truc: "lich", cat_ky_mo: false}
   # 3.2-G2: tap kieu thoi gian DONG cho khung.thoi_gian (thiet ke §3). Kieu -> truong rieng -> gia tri cho phep.
-  # Truong *_nguyen_van khong liet ke o day (chep nguyen van tu cau, kiem bang _la_chuoi_con). Moi truong liet ke
-  # trong bang nay deu BAT BUOC voi kieu do; khung con khoang / tu_moc_den_nay va ngay dang ngay_ten chi nhan
-  # ky_lich / ngay_ten (kiem o code, khong phai gia tri liet ke).
+  # Moi truong liet ke trong bang nay deu BAT BUOC voi kieu do, TRU nguyen_van_cho_phep: danh sach cac truong
+  # *_nguyen_van thuoc kieu do (chep nguyen van tu cau, kiem bang _la_chuoi_con). Truong khong co trong tap
+  # truong rieng cua kieu (liet ke + khung con + nguyen_van_cho_phep) thi bo ca thoi_gian (§4.1); code chi doc
+  # bang nay, khong ghi cung tap truong theo ten kieu. Khung con khoang / tu_moc_den_nay chi nhan ky_lich /
+  # ngay_ten (kiem o code, khong phai gia tri liet ke). nguyen_van la truong chung cua moi kieu (§2) nen co
+  # mat trong moi danh sach; khong_co mien yeu cau nguyen_van nhu cu.
   thoi_gian_kieu:
-    ky_lich: {don_vi: [ngay, tuan, thang, quy, nam], vi_tri: [nay, truoc, truoc_nua]}
-    ngay_ten: {}
-    trong_ngay: {bat_dau: [dau_ca, dau_ngay_lam_viec, gio], ket_thuc: [bay_gio, het_ca, gio], ngay: {vi_tri: [nay, truoc]}}
-    ca: {ngay: {vi_tri: [nay, truoc]}}
-    gan_day: {don_vi: [gio, ngay, tuan, thang]}
-    tu_moc_den_nay: {}
-    khoang: {}
-    khong_co: {}
-    khong_ro: {}
+    ky_lich: {don_vi: [ngay, tuan, thang, quy, nam], vi_tri: [nay, truoc, truoc_nua], nguyen_van_cho_phep: [nguyen_van]}
+    ngay_ten: {nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]}
+    trong_ngay: {bat_dau: [dau_ca, dau_ngay_lam_viec, gio], ket_thuc: [bay_gio, het_ca, gio], ngay: {vi_tri: [nay, truoc]}, nguyen_van_cho_phep: [nguyen_van, gio_bat_dau_nguyen_van, gio_ket_thuc_nguyen_van]}
+    ca: {ngay: {vi_tri: [nay, truoc]}, nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]}
+    gan_day: {don_vi: [gio, ngay, tuan, thang], nguyen_van_cho_phep: [nguyen_van, so_nguyen_van]}
+    tu_moc_den_nay: {nguyen_van_cho_phep: [nguyen_van]}
+    khoang: {nguyen_van_cho_phep: [nguyen_van]}
+    khong_co: {nguyen_van_cho_phep: [nguyen_van]}
+    khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
+  # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc
+  # mot loai_so moi co mat; entity khong co trong bang -> khong doan, duong bat roi ve duong cu + ghi dem.
+  thoi_gian_loai_so:
+    production: san_xuat
+    defect: san_xuat
+    oee: san_xuat
+    loss_time: san_xuat
+    serial_count: san_xuat
+    goods_receipt: kho
+    goods_issue: kho
+    inventory: kho
+    inbound_delivery: mua_hang
+    production_schedule: ke_hoach
+    maintenance_schedule: ke_hoach

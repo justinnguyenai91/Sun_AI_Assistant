@@ -915,7 +915,10 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
 
 
 # 3.2-G2: kiem thoi_gian (thiet ke §4). Tap kieu + truong liet ke lay tu ontology.khung.thoi_gian_kieu,
-# khong ghi cung o day. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None (bo ca thoi_gian).
+# khong ghi cung o day. 3.2-G2v2: MOT cong kiem truong duy nhat o dau vong lap: truong phai thuoc tap truong
+# rieng cua kieu do trong ontology (truong liet ke + khung con + nguyen_van_cho_phep), khong thi bo ca
+# thoi_gian (§4.1). Cong nay sua ca hai lo: *_nguyen_van la cua kieu khac va ngay=ngay_ten gan vao kieu
+# khong co truong ngay. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None.
 # cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
 DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0}
 _KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
@@ -939,10 +942,18 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         DEM_THOI_GIAN['bo'] += 1
         return None
     dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
+    # nguyen_van_cho_phep la sieu du lieu, khong phai truong liet ke bat buoc.
+    dac_liet = {k: v for k, v in dac.items() if k != 'nguyen_van_cho_phep'}
+    nv_cho = dac.get('nguyen_van_cho_phep')
+    nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
+    truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
     out: Dict[str, Any] = {'kieu': kieu}
     for khoa, gia in tg.items():
         if khoa == 'kieu':
             continue
+        if khoa not in truong_cho:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
         if khoa in _TG_CON.get(kieu, ()):
             con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _KHUNG_CON_KIEU) if isinstance(gia, dict) else None
             if con is None:
@@ -986,7 +997,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             DEM_THOI_GIAN['bo'] += 1
             return None
         out[khoa] = gia.strip().lower()
-    if any(k not in out for k in dac):
+    if any(k not in out for k in dac_liet):
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:

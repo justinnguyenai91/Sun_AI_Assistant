@@ -182,6 +182,8 @@ def che_do_thoi_gian() -> str:
 
 
 DEM_THOI_GIAN_BONG: Dict[str, int] = {"khop": 0, "lech": 0, "chi_mot_ben_co": 0}
+# 3.2-G2v2: dem duong bat: dung moc tang 2 / thieu loai_so (roi ve duong cu) / tang 2 khong tra moc.
+DEM_THOI_GIAN_BAT: Dict[str, int] = {"dung_moc": 0, "thieu_loai_so": 0, "khong_moc": 0}
 
 
 def _khoi_thoi_gian_prompt() -> str:
@@ -234,6 +236,23 @@ def _log_so_sanh_thoi_gian(khung: Any, text: str) -> Optional[str]:
     DEM_THOI_GIAN_BONG[loai] += 1
     logger.info("[ThoiGianBong] so_sanh=%s kieu=%s cu_co=%s", loai, tg.get("kieu") if isinstance(tg, dict) else "-", bool(cu))
     return loai
+
+
+def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
+    """3.2-G2v2: loai_so cho doi_moc, tu entity cua cong cu DA chon (plan, roi tool), qua bang
+    ontology.khung.thoi_gian_loai_so. Khong co trong bang hoac khong thuoc tap hop dong tang 2
+    thi tra None (khong doan); noi goi roi ve duong cu + ghi dem."""
+    try:
+        bang = ((getattr(reg, "_doc", None) or {}).get("khung") or {}).get("thoi_gian_loai_so") or {}
+        ent = None
+        if isinstance(plan, dict):
+            ent = plan.get("entity")
+        if not ent and isinstance(tool, dict):
+            ent = tool.get("entity")
+        loai = bang.get(ent) if isinstance(bang, dict) else None
+        return loai if loai in ("san_xuat", "kho", "mua_hang", "ke_hoach") else None
+    except Exception:
+        return None
 
 
 KHUNG_CACHE_PREFIX = "khung:"
@@ -841,22 +860,34 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
     #    cau do lai bo trong -> Sun lay ca thang.
     # 3.2-G2 bat: thoi_gian hop le + module tang 2 (goi G1) co -> dung moc tang 2; khong thi duong cu duoi day.
+    # 3.2-G2v2: doi_moc(thoi_gian, hom_nay, bay_gio, loai_so) dung hop dong: bay_gio tu gio_vn.bay_gio()
+    # (cung dong ho gio_vn.hom_nay() ma time_expressions dung o duong cu, lay mot lan de hom_nay va
+    # bay_gio cung ngay); loai_so tu _loai_so_tang2, thieu thi khong goi tang 2, di duong cu + ghi dem.
     moc_bat = None
     if che_do_thoi_gian() == "bat":
         tg_luot = khung_luot()
         tg = tg_luot.get("thoi_gian") if isinstance(tg_luot, dict) else None
         if isinstance(tg, dict):
-            try:
-                from .kieu_thoi_gian import doi_moc
-            except Exception:
-                doi_moc = None
-            if doi_moc is not None:
+            loai_so = _loai_so_tang2(plan, tool, reg)
+            if loai_so is None:
+                DEM_THOI_GIAN_BAT["thieu_loai_so"] += 1
+                logger.info("[ThoiGianBat] thieu loai_so cho entity %s -> duong cu", plan.get("entity"))
+            else:
                 try:
-                    moc_bat = doi_moc(tg, gio_vn.hom_nay(), None, None)
+                    from .kieu_thoi_gian import doi_moc
                 except Exception:
-                    moc_bat = None
-                if not (isinstance(moc_bat, dict) and moc_bat.get("from") and moc_bat.get("to")):
-                    moc_bat = None
+                    doi_moc = None
+                if doi_moc is not None:
+                    try:
+                        bay_gio = gio_vn.bay_gio()
+                        moc_bat = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
+                    except Exception:
+                        moc_bat = None
+                    if isinstance(moc_bat, dict) and moc_bat.get("from") and moc_bat.get("to"):
+                        DEM_THOI_GIAN_BAT["dung_moc"] += 1
+                    else:
+                        moc_bat = None
+                        DEM_THOI_GIAN_BAT["khong_moc"] += 1
     period = None if moc_bat else time_expressions.find(str(text))
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]

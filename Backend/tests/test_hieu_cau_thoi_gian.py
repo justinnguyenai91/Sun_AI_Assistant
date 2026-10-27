@@ -108,5 +108,68 @@ ra = ts.reconcile_with_text(plan, CAU, {})["args"]
 cu = time_expressions.find(CAU)
 check("bat khong tang 2: duong cu (time_expressions)", (ra.get("from"), ra.get("to")) == (cu["from"], cu["to"]), (ra, cu))
 
+# ---------------------------------------------------------------- G2v2: kiem truong theo kieu (ontology)
+def _kk_v2(cau, tg, cum=None):
+    k = {"loai_cau": "data", "chi_so": ["oee"]}
+    if cum is not None:
+        k["cum_ky_nguyen_van"] = cum
+    k["thoi_gian"] = tg
+    return hc.kiem_khung(copy.deepcopy({"kind": "data", "khung": k}), cau)
+
+
+def _bo_v2(ten, cau, tg, cum=None):
+    r = _kk_v2(cau, tg, cum)
+    check(ten, r is not None and "thoi_gian" not in r, r.get("thoi_gian") if r else None)
+
+
+_ky = {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}
+_bo_v2("v2: ky_lich + ca_nguyen_van -> bo", "loi ca 2 thang truoc", dict(_ky, ca_nguyen_van="ca 2"), "thang truoc")
+_bo_v2("v2: gan_day + ca_nguyen_van -> bo", "loi ca 2 3 ngay gan day",
+        {"kieu": "gan_day", "nguyen_van": "3 ngay gan day", "don_vi": "ngay", "so_nguyen_van": "3 ngay", "ca_nguyen_van": "ca 2"}, "3 ngay gan day")
+_bo_v2("v2: ky_lich + ngay=ngay_ten -> bo", "loi ngay 21/10 thang truoc",
+        dict(_ky, ngay={"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}), "thang truoc")
+_bo_v2("v2: khoang + ngay=ngay_ten -> bo", "san luong ngay 21/10",
+        {"kieu": "khoang", "nguyen_van": "ngay 21/10", "ngay": {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21"}}, "ngay 21/10")
+_bo_v2("v2: trong_ngay + ca_nguyen_van -> bo", "san luong ca 2 sang gio",
+        {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio", "ca_nguyen_van": "ca 2"}, "sang gio")
+r = _kk_v2("san luong ca 2 hom qua", {"kieu": "ca", "nguyen_van": "ca 2 hom qua", "ca_nguyen_van": "ca 2", "ngay": {"vi_tri": "truoc"}}, "ca 2 hom qua")
+check("v2: GIU ca + ca_nguyen_van", r is not None and r.get("thoi_gian", {}).get("kieu") == "ca", r)
+r = _kk_v2("loi ngay 21/10", {"kieu": "ngay_ten", "nguyen_van": "ngay 21/10", "ngay_nguyen_van": "21", "thang_nguyen_van": "10"}, "ngay 21/10")
+check("v2: GIU ngay_ten + ngay/thang_nguyen_van", r is not None and r.get("thoi_gian", {}).get("kieu") == "ngay_ten", r)
+
+# ---------------------------------------------------------------- G2v2: bat + tang 2 (stub dung hop dong)
+import datetime as _dt
+import types as _types
+
+
+class _HoiLaiV2(Exception):
+    pass
+
+
+def _doi_moc_v2(tg, hom_nay, bay_gio, loai_so, lich=None):
+    if not isinstance(bay_gio, _dt.datetime) or loai_so not in ("san_xuat", "kho", "mua_hang", "ke_hoach"):
+        return _HoiLaiV2("tham_so_khong_hop_le")
+    ngay = hom_nay.isoformat() if hasattr(hom_nay, "isoformat") else str(hom_nay)
+    return {"from": ngay, "to": ngay}
+
+
+_stub = _types.ModuleType("app.planner.kieu_thoi_gian")
+_stub.doi_moc = _doi_moc_v2
+sys.modules["app.planner.kieu_thoi_gian"] = _stub
+dat("bong", "bat")
+ts._khung_luot.set({"thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}})
+_t = ts.tool_by_name("san_luong")
+_plan = {"kind": "data", "tool": "san_luong", "entity": _t["entity"], "args": {}}
+_ra = ts.reconcile_with_text(_plan, "san luong sang gio", {})["args"]
+_hn = gio_vn.hom_nay().isoformat()
+check("v2: bat + tang 2 cho moc ngay hom nay", (_ra.get("from"), _ra.get("to")) == (_hn, _hn), _ra)
+check("v2: bat + tang 2 ghi dem dung_moc", ts.DEM_THOI_GIAN_BAT.get("dung_moc", 0) >= 1, ts.DEM_THOI_GIAN_BAT)
+_truoc = ts.DEM_THOI_GIAN_BAT.get("thieu_loai_so", 0)
+_plan2 = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {}}
+ts._khung_luot.set({"thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}})
+ts.reconcile_with_text(_plan2, "san luong sang gio", {})
+check("v2: bat thieu loai_so -> ghi dem", ts.DEM_THOI_GIAN_BAT.get("thieu_loai_so", 0) > _truoc, ts.DEM_THOI_GIAN_BAT)
+del sys.modules["app.planner.kieu_thoi_gian"]
+
 print("TONG: %d kiem, %d sai" % (total, fails))
 sys.exit(1 if fails else 0)
