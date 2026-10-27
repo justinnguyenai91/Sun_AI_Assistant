@@ -363,6 +363,18 @@ ca_dp() {
   chay M1
   [ "$(nhat)" = "MUSE-DPB MUSE-DPA" ] || { echo "  M1 khong nhan goi bat ky: $(nhat)"; return 1; }
 }
+# (dp2) chia tai BAT (tai_lan.py ghi m3_tai) -> M3 nhan goi bat ky; CHAT-MODE giao lai gom M3
+ca_dp2() {
+  moi; mkdir -p "$T/home/.cline-m3"; touch "$T/home/.cline-m3/.dang_nhap_ok"
+  echo "BAT 1" > "$T/logc/m3_tai"
+  goi MUSE-DPA "bất kỳ" 1 thuong
+  chay M3
+  [ "$(nhat)" = "MUSE-DPA" ] || { echo "  M3 khong nhan goi bat ky khi BAT: $(nhat)"; return 1; }
+  goi MUSE-G M1 1 gw_dung
+  CHAT_GIAY=0 chay M1
+  grep -qE '^Luồng: M1\|M2\|M3$' "$T/inbox/MUSE-G-L2/de-bai.md" || { echo "  L2 khong gom M3 khi BAT"; return 1; }
+}
+kiem "(dp2) chia tai BAT: M3 nhan goi bat ky, giao lai CHAT-MODE gom M3" ca_dp2
 kiem "(dp) M3 du phong: bo goi bat ky, nhan goi ghi ro M3; M1 van nhan goi bat ky" ca_dp
 kiem "(nl1) file runner bi thay -> nap lai luc ranh, goi dang chay giu XONG/rc, goi sau chay ban moi" ca_nl_moi
 kiem "(nl2) ban moi loi cu phap -> giu ban cu, log 1 lan, van chay tiep" ca_nl_hong
@@ -389,6 +401,7 @@ if [ "${1:-}" = "--dot-bien" ]; then
   dot_bien "khoa khong theo vong (vong_cua luon 1)" 's/^vong_cua() {.*/vong_cua() { echo 1; }/' ca_vong2
   dot_bien "bo khoi kiem co bao tri" 's/if \[ -e "\$CO_BAO_TRI" \]; then/if false; then/' ca_n3a
   dot_bien "lan du phong nhan goi bat ky" 's/la_du_phong "\$LUONG" \&\& return 1; return 0;/return 0;/' ca_dp
+  dot_bien "bo doc trang thai chia tai" 's/^m3_bat() {.*/m3_bat() { false; }/' ca_dp2
   dot_bien "khong tu nap lai" 's/; exec bash "\$TU_THAN" "\$LUONG"$/; :/' ca_nl_moi
   dot_bien "nap ca ban loi cu phap" 's/if bash -n "\$TU_THAN" 2>\/dev\/null; then/if true; then/' ca_nl_hong
 fi

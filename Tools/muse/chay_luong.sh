@@ -66,7 +66,9 @@ dong() {
 # Lan du phong (chu SP 27/10 15:45: M3 chi nhan viec khi M1+M2 deu ban hoac mot lan hong mat cham cheo -> S2 giao
 # dich danh). Lan du phong KHONG nhan goi "bất kỳ"/"any" va khong nam trong MOI_LAN; chi nhan goi ghi ro ten minh.
 DU_PHONG="${MUSE_DU_PHONG:-M3}"
-la_du_phong() { case " $DU_PHONG " in *" $1 "*) return 0;; esac; return 1; }
+# Chia tai theo tai (chu SP 27/10 15:50): tai_lan.py (nap_goi goi 10 phut/lan) ghi "$LOGCHUNG/m3_tai" = BAT|TAT.
+m3_bat() { [ "$(cut -d' ' -f1 "$LOGCHUNG/m3_tai" 2>/dev/null)" = BAT ]; }
+la_du_phong() { m3_bat && return 1; case " $DU_PHONG " in *" $1 "*) return 0;; esac; return 1; }
 co_luong() {  # $1 = gia tri dong (vd "M1|M2", "M2 (cham)", "bất kỳ"); dung neu co luong minh
   local t
   echo "$1" | grep -qiE '^(b.{1,3}t k.{1,3}|any)$' && { la_du_phong "$LUONG" && return 1; return 0; }
@@ -123,8 +125,9 @@ giu_khoa() {
 
 # Goi giao lai uu tien lan kia: chi khi de KHONG co dong "Không giao" (dong do la luat nguoi cham khac nguoi lam, giu
 # nguyen). Dong "Luồng" dau tien -> moi lan trong MUSE_LANES ("M1|M2", khong gom lan du phong), them "Không giao: <luong nay>".
-MOI_LAN="${MUSE_LANES:-M1 M2}"
 doi_lan_kia() {
+  local MOI_LAN="${MUSE_LANES:-M1 M2}"
+  [ -z "${MUSE_LANES:-}" ] && m3_bat && MOI_LAN="M1 M2 M3"
   L="$LUONG" LL="${MOI_LAN// /|}" perl -i -pe 'if (!$xong && /^ *(\*\*)?lu.{1,3}ng(\*\*)? *:/i) { $_ = "Luồng: $ENV{LL}\nKhông giao: $ENV{L}\n"; $xong = 1 }' "$1"
 }
 
@@ -185,6 +188,7 @@ lam_goi() {
   cp -n "$WS/.clinerules" "$WS/$ma/.clinerules" 2>/dev/null
   touch "$WS/$ma/.dang_chay"
   ghi "nhan $ma"
+  tail -200 "$LOG" > "$LOGCHUNG/$LUONG.log" 2>/dev/null   # tai_lan.py do % ban tu log chung: can ca dong "nhan"
   truoc=$(stat -c %s "$WS/$ma/cline.log" 2>/dev/null || echo 0)
   t0=$(date +%s)
   chay_han "muse-$LUONG-$(echo "$ma" | tr -c 'A-Za-z0-9\n-' '_')-$$" "$CLINE" --config "$CFG" --data-dir "$CFG/data" -y --auto-approve true -t 10800 --retries 5 -c "$WS/$ma" "$(echo "$LENH" | sed "s/<ma>/$ma/g")" < /dev/null >> "$WS/$ma/cline.log" 2>&1

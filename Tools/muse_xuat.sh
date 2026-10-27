@@ -14,7 +14,7 @@
 # Không bao giờ kèm câu trả lời / số liệu Sun.
 set -euo pipefail
 MA="${1:?Can ma viec}"; LUONG="${2:?Can M1, M2 hoac M3}"; DEBAI="${3:?Can file noi dung de bai}"; shift 3
-case "$LUONG" in M1|M2|M3) ;; *) echo "Luong phai la M1, M2 hoac M3" >&2; exit 2;; esac
+case "$LUONG" in M1|M2|M3|"M1|M2") ;; *) echo "Luong phai la M1, M2, M3 hoac M1|M2 (lam lan nao ranh; chia tai M3 tu dong — tai_lan.py)" >&2; exit 2;; esac
 [[ "$MA" =~ ^[A-Za-z0-9_-]{2,40}$ ]] || { echo "Ma viec khong hop le" >&2; exit 2; }
 JOB=/home/sun_agent/sun/.claude/worktrees/job
 # MUSE_REF: gốc khác sun/job HEAD (vd làm lại một bài đã gộp, cần gốc trước lần gộp đó — chủ SP 21/10 Laguna)

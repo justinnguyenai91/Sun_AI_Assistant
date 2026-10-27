@@ -22,7 +22,8 @@ HANG="${MUSE_HANG_CHO:-$INBOX/.hang_cho}"
 LOGCHUNG="${MUSE_LOGCHUNG:-/srv/muse/log}"
 LOG="$LOGCHUNG/nap_goi.log"
 TOIDA="${MUSE_TOI_DA:-2}"
-LANES="${MUSE_LANES:-M1 M2}"   # M3 la lan du phong (chu SP 27/10 15:45): khong tu nap, S2 giao dich danh khi M1+M2 ban / mat cham cheo
+LANES="${MUSE_LANES:-M1 M2}"   # M3 la lan du phong (chu SP 27/10 15:45): chi nap khi tai_lan.py bat chia tai (N.9)
+
 
 ghi() {
   echo "$*"
@@ -74,6 +75,12 @@ dem_lan() {  # $1 = lan -> so goi chua xong trong inbox lan do nhan duoc
   done
   echo "$n"
 }
+
+# Do tai + bat/tat chia tai M3 (chu SP 27/10 15:50). Loi do tai khong chan nap goi.
+if [ "$THU" = 0 ]; then
+  python3 "$(dirname "$0")/tai_lan.py" --cap-nhat >/dev/null 2>&1 || ghi "tai_lan.py loi (bo qua)"
+fi
+if [ -z "${MUSE_LANES:-}" ] && [ "$(cut -d' ' -f1 "$LOGCHUNG/m3_tai" 2>/dev/null)" = BAT ]; then LANES="M1 M2 M3"; fi
 
 DA_NAP=" "   # goi da (se) nap trong luot nay (che do --thu khong di chuyen that nen phai nho)
 for lane in $LANES; do

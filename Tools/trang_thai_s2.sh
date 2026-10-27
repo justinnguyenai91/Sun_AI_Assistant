@@ -38,6 +38,7 @@ cho=$(for d in /srv/muse/inbox/*/; do
   echo "$ma($(head -1 "$d/de-bai.md" | sed 's/.*: *//'))"
 done | tr '\n' ' ')
 echo "   goi chua xong: ${cho:-khong}"
+echo "   $(sg muse_share -c "python3 /srv/muse/tools/tai_lan.py --in" 2>/dev/null || echo "tai_lan: ?")"
 
 echo "-- prod:"
 # bo container test tam sun_test_* (tang 1 tao/xoa lien tuc)
