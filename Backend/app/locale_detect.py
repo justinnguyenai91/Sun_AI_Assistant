@@ -21,6 +21,209 @@ _EN_FUNCTION_WORDS = {"the", "is", "are", "what", "which", "how", "show", "me", 
 
 _LOCALE_HOP_LE = ("vi", "en", "ko")
 
+# Am tiet tieng Viet khong dau: phu am dau + am dem + am chinh + am cuoi.
+# Van = am dem + am chinh + am cuoi, SINH tu cau truc chu khong chep tay tung
+# van: am dem (khong / o / u), am chinh don (a, e, i, o, u, y), doi (ia, ie,
+# oa, oe, ua, uo, uy, oo cho oong), ba (ieu, oai, oay, uoi, uya, uye, uyu,
+# uou); am cuoi la ban nguyen am (i, y, o, u), phu am (c, ch, m, n, ng, nh,
+# p, t) hoac khong co. Bang duoi chi ghi am cuoi HOP LE cho tung am chinh
+# theo ngu phap tieng Viet; moi to hop khac deu khong sinh van.
+_ONSET = ("ngh", "gh", "ch", "kh", "ng", "nh", "ph", "qu", "th", "tr", "gi",
+          "b", "c", "d", "g", "h", "k", "l", "m", "n", "p", "r", "s", "t", "v", "x", "y")
+_AM_CUOI_THEO_AM_CHINH = {
+    "a": ("", "c", "ch", "i", "m", "n", "ng", "nh", "o", "p", "t", "u", "y"),
+    "e": ("", "c", "ch", "m", "n", "ng", "nh", "o", "p", "t", "u"),
+    "i": ("", "c", "ch", "m", "n", "nh", "p", "t", "u"),
+    "o": ("", "c", "ch", "i", "m", "n", "ng", "p", "t"),
+    "u": ("", "c", "i", "m", "n", "ng", "p", "t", "u", "y"),
+    "y": ("", "nh", "t", "ch"),
+    "ia": ("", "c", "m", "n", "ng", "p", "t"),
+    "ie": ("c", "m", "n", "ng", "p", "t", "u"),
+    "oa": ("", "c", "ch", "i", "m", "n", "ng", "nh", "p", "t", "y"),
+    "oe": ("", "c", "ch", "m", "n", "nh", "p", "t"),
+    "ua": ("", "c", "ch", "m", "n", "ng", "nh", "p", "t", "y"),
+    "uo": ("", "c", "i", "m", "n", "ng", "p", "t"),
+    "uy": ("", "nh", "t", "ch"),
+    "oo": ("ng",),
+    "ieu": ("",),
+    "oai": ("",),
+    "oay": ("",),
+    "uoi": ("",),
+    "uya": ("",),
+    "uye": ("n", "t"),
+    "uyu": ("",),
+    "uou": ("",),
+}
+# Am dem sinh them van chi khi am dem + am chinh tao thanh van chua co trong
+# bang am chinh o tren. 'o' + a/e/o trung lap voi van oa/oe/oo (dedup, khong
+# them chuoi moi); 'u' + a/i/o trung lap voi van ua/ui/uo (ui = am chinh u +
+# am cuoi i) nen khong sinh lai. Chi 'u' + e va 'u' + y la van moi:
+#   ue = am dem u + am chinh e (tue, due, hue); chi am cuoi phu am, khong
+#        ng/nh (hueng/huenh khong phai van Viet; uen/uet/uech la huen/huet/huech).
+#   uy = am dem u + am chinh y (thuy, tuy); am cuoi nh/t/ch (huynh, huyt, huych).
+# Van 'uy' cung sinh tu bang am chinh o tren (dedup) — hai duong sinh doc lap
+# cung cho mot tap van, chu khong phai them le tung van.
+_AM_DEM = {
+    "u": (("e", ("", "c", "ch", "m", "n", "p", "t")),
+         ("y", ("", "nh", "t", "ch"))),
+    "o": (("a", _AM_CUOI_THEO_AM_CHINH["oa"]),
+         ("e", _AM_CUOI_THEO_AM_CHINH["oe"]),
+         ("o", ("ng",))),
+}
+
+
+def _sinh_van():
+    van = set()
+    for am, cac_cuoi in _AM_CUOI_THEO_AM_CHINH.items():
+        for cuoi in cac_cuoi:
+            van.add(am + cuoi)
+    for dem, cac_am in _AM_DEM.items():
+        for am, cac_cuoi in cac_am:
+            for cuoi in cac_cuoi:
+                van.add(dem + am + cuoi)
+    return tuple(sorted(van, key=lambda v: (-len(v), v)))
+
+
+_VAN = _sinh_van()
+_MOT_AM_TIET_RE = re.compile(
+    "(?:" + "|".join(_ONSET) + ")?(?:" + "|".join(_VAN) + ")")
+_NAM_RE = re.compile(r"(?:19|20)\d\d")
+_TU_VAY_CHUNG = {"line"}
+# Token TRUNG TINH (khong phai tu cua cau, khong duoc tinh vao luat en-cut).
+# Vong 3 liet ke tung dang (co dau gach cheo dau, co chu cai o dia, co
+# www., co scheme) nen dang nao chua nghi toi lai rot. Vong 4 thay bang
+# MOT phan loai khoi theo cau truc ky tu, ap o tang tach token, khong
+# phan biet hoa thuong, khong danh sach duoi, khong regex (khong backtrack):
+# mot khoi khong khoang trang la trung tinh neu no mang 1 trong 3 cau truc:
+# (a) chua @ noi cac doan chu/so (email, dang @);
+# (b) chua gach cheo hoac gach nguoc noi it nhat 2 doan co chu/so
+# (duong dan, URL, moi dang dan, tuong doi, UNC);
+# (c) chua dau cham noi it nhat 2 doan, doan cuoi (phan chu/so dau) la
+# chu cai, dai khong qua 4, va khong co doan sau-dot viet hoa dau cau
+# kieu cau ghep (guard: doan sau-dot viet hoa chu cai dau, con lai thuong,
+# trong khoi khong viet hoa toan bo, thi doc la hai cau dinh nhau, khong
+# phai ten mien/tep).
+# Khoi chi co so + dau cham (so thap phan, phien ban) khong roi vao (c)
+# vi doan cuoi la so: no roi ve tach token thuong (so bi bo qua nhu cu).
+# Khoi trung tinh bi LOAI HOAN TOAN (tinh bang 0 token), khong tinh la ma:
+# neu tinh la ma, mot tu don le + email/tep se thanh en sai, trong khi
+# dung ra phai roi ve locale_truoc.
+def _la_chu_so(c):
+    return ('a' <= c <= 'z') or ('A' <= c <= 'Z') or ('0' <= c <= '9')
+def _la_chu(c):
+    return ('a' <= c <= 'z') or ('A' <= c <= 'Z')
+def _phan_chu_so_dau(doan):
+    i = 0
+    while i < len(doan) and _la_chu_so(doan[i]):
+        i += 1
+    return doan[:i]
+def _phan_chu_dau(doan):
+    i = 0
+    while i < len(doan) and _la_chu(doan[i]):
+        i += 1
+    return doan[:i]
+def _khoi_trung_tinh(khoi):
+    # Tra ve phan giu lai cua khoi: '' neu khoi la trung tinh (loai),
+    # tien to truoc scheme/email neu khoi dinh kem tien to tu, khoi goc
+    # neu khoi la tu thuong.
+    if '://' in khoi:
+        i = khoi.index('://')
+        j = i
+        while j > 0 and _la_chu_so(khoi[j - 1]):
+            j -= 1
+        tien = khoi[:j]
+        while tien and not _la_chu_so(tien[-1]):
+            tien = tien[:-1]
+        return tien
+    if '@' in khoi:
+        i = khoi.index('@')
+        j = i
+        while j > 0 and (_la_chu_so(khoi[j - 1]) or khoi[j - 1] in '._%+-'):
+            j -= 1
+        if j > 0 and khoi[j - 1] == ':':
+            k = j - 1
+            while k > 0 and _la_chu(khoi[k - 1]):
+                k -= 1
+            j = k
+        tien = khoi[:j]
+        while tien and not _la_chu_so(tien[-1]):
+            tien = tien[:-1]
+        return tien
+    gach = chr(92)
+    if '/' in khoi or gach in khoi:
+        doan = khoi.replace(gach, '/').split('/')
+        dem = 0
+        for d in doan:
+            if any(_la_chu_so(c) for c in d):
+                dem += 1
+        return '' if dem >= 2 else khoi
+    if '.' in khoi:
+        doan = khoi.split('.')
+        dem = 0
+        for d in doan:
+            if any(_la_chu_so(c) for c in d):
+                dem += 1
+        if dem < 2:
+            return khoi
+        cuoi = ''
+        for d in reversed(doan):
+            cuoi = _phan_chu_so_dau(d)
+            if cuoi:
+                break
+        if not cuoi or cuoi.isdigit():
+            return khoi
+        if len(cuoi) > 4:
+            return khoi
+        if not khoi.isupper():
+            for d in doan[1:]:
+                tu = _phan_chu_dau(d)
+                if len(tu) >= 2 and tu[0].isupper() and tu[1:].islower():
+                    return khoi
+        return ''
+    return khoi
+def _loai_token_trung_tinh(t):
+    giu = []
+    for k in t.split():
+        g = _khoi_trung_tinh(k)
+        if g:
+            giu.append(g)
+    return ' '.join(giu)
+
+
+def _la_cau_tieng_anh_cut(tokens) -> bool:
+    """Cau cut tieng Anh theo cau truc am tiet, khong theo danh sach tu.
+
+    Moi cum chi co chu cai (tu 2 ky tu tro len, tru tu chuc nang va tu vay
+    chung) duoc xep loai: mot am tiet tieng Viet, hoac khong tach duoc.
+    Cum chu-so (ma) tinh ben khong tach duoc nhung khong du mot minh:
+    can it nhat mot tu chu khong tach duoc thi cau moi dat. Cum chi co so
+    (nam, so thu tu) khong tinh. Tu thang dung ngay truoc nam thi tinh
+    ben khong tach duoc (moc thang-nam cua cau cut).
+    Cau la tieng Anh cut khi co it nhat mot tu chu khong tach duoc, tong
+    so tu khong tach duoc khong it hon so tu Viet, va tong so tu co nghia
+    tu 2 tro len.
+    """
+    viet = khong_tach_chu = khong_tach_ma = 0
+    for i, tok in enumerate(tokens):
+        if tok.isdigit():
+            continue
+        if not tok.isalpha():
+            khong_tach_ma += 1
+            continue
+        if len(tok) < 2:
+            continue
+        if tok in _EN_FUNCTION_WORDS or tok in _TU_VAY_CHUNG:
+            continue
+        if tok == "may" and i + 1 < len(tokens) and _NAM_RE.fullmatch(tokens[i + 1]):
+            khong_tach_chu += 1
+            continue
+        if _MOT_AM_TIET_RE.fullmatch(tok):
+            viet += 1
+        else:
+            khong_tach_chu += 1
+    khong_tach = khong_tach_chu + khong_tach_ma
+    return khong_tach_chu >= 1 and khong_tach >= viet and khong_tach + viet >= 2
+
 
 def effective_locale(text: str, client_locale: str, locale_truoc: str | None = None) -> str:
     """Tra loi theo NGON NGU CAU HOI, khong theo ngon ngu giao dien.
@@ -37,8 +240,15 @@ def effective_locale(text: str, client_locale: str, locale_truoc: str | None = N
         return "ko"
     if _VI_MARK_RE.search(t):
         return "vi"
-    words = [w.lower() for w in re.findall(r"[A-Za-z]+", t)]
+    # Tach token o tang nay, sau khi loai token trung tinh: URL/email/duong dan
+    # khong duoc tinh la tu tieng Anh, cung khong duoc tinh la tu tieng Viet.
+    # Sau khi loai, neu khong con tu co nghia thi roi ve locale_truoc o duoi.
+    t_sach = _loai_token_trung_tinh(t)
+    words = [w.lower() for w in re.findall(r"[A-Za-z]+", t_sach)]
     if len(words) >= 3 and sum(w in _EN_FUNCTION_WORDS for w in words) >= 2:
+        return "en"
+    tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", t_sach)]
+    if _la_cau_tieng_anh_cut(tokens):
         return "en"
     lt = str(locale_truoc or "").strip().lower()
     if lt in _LOCALE_HOP_LE:

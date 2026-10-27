@@ -508,12 +508,20 @@ function App() {
         break;
       }
 
+      // B112: ngon ngu cua KET QUA lay tu backend (data.locale, do backend quyet
+      // mot lan moi luot); locale do FE doan (nextLocale) chi la locale giao dien
+      // gui kem context, khong quyet ngon ngu hien thi cua tin AI / bang.
+      const answerLocale = ["vi", "en", "ko"].includes(String(data?.locale || "").toLowerCase())
+        ? String(data.locale).toLowerCase()
+        : nextLocale;
+      if (answerLocale !== nextLocale) setLocale(answerLocale);
+
       // B59: request_id cua luot gan vao tin AI CUOI -> mot nhom nut 👍/👎 moi luot
-      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, nextLocale), data?.request_id);
+      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, answerLocale), data?.request_id);
 
       // Remember last successful data query so we can refresh it later.
       if (Array.isArray(assistantMsgs) && assistantMsgs.some((m) => m?.type === "table" && Array.isArray(m?.rows) && m.rows.length > 0)) {
-        setLastDataQuery({ text, locale: nextLocale, factoryCodes: codes.length ? codes : null });
+        setLastDataQuery({ text, locale: answerLocale, factoryCodes: codes.length ? codes : null });
       }
 
       // If the user combined data query + "hide column" in one sentence,
