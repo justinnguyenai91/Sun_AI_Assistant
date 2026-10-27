@@ -914,6 +914,111 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
     return out
 
 
+# 3.2-G2: kiem thoi_gian (thiet ke §4). Tap kieu + truong liet ke lay tu ontology.khung.thoi_gian_kieu,
+# khong ghi cung o day. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None (bo ca thoi_gian).
+# cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
+DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0}
+_KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
+_TG_CON = {'khoang': ('tu', 'den'), 'tu_moc_den_nay': ('moc',)}
+
+
+def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
+                     kieu_ok: Any = None) -> Optional[Dict[str, Any]]:
+    if not isinstance(tg, dict):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if {'from', 'to', 'tu_ngay', 'den_ngay'} & set(tg):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    bang = dm.get('thoi_gian_kieu') if isinstance(dm, dict) else None
+    if not isinstance(bang, dict) or not bang:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    kieu = tg.get('kieu')
+    if not isinstance(kieu, str) or kieu not in bang or (kieu_ok is not None and kieu not in kieu_ok):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
+    out: Dict[str, Any] = {'kieu': kieu}
+    for khoa, gia in tg.items():
+        if khoa == 'kieu':
+            continue
+        if khoa in _TG_CON.get(kieu, ()):
+            con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, _KHUNG_CON_KIEU) if isinstance(gia, dict) else None
+            if con is None:
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            out[khoa] = con
+            continue
+        if khoa == 'ngay':
+            if not isinstance(gia, dict):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            if 'kieu' in gia:
+                con = _kiem_thoi_gian(gia, cau_chuan, cau_bo_dau, dm, None, ('ngay_ten',))
+                if con is None:
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = con
+                continue
+            dac_ngay = dac.get('ngay')
+            if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            sub: Dict[str, Any] = {}
+            for sk, sv in gia.items():
+                cho = dac_ngay.get(sk)
+                if not isinstance(cho, list) or not isinstance(sv, str) or sv.strip().lower() not in [str(x) for x in cho]:
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                sub[sk] = sv.strip().lower()
+            out[khoa] = sub
+            continue
+        if khoa.endswith('nguyen_van'):
+            doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
+            if doan is None:
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            out[khoa] = doan
+            continue
+        cho = dac.get(khoa)
+        if not isinstance(cho, list) or not isinstance(gia, str) or gia.strip().lower() not in [str(x) for x in cho]:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+        out[khoa] = gia.strip().lower()
+    if any(k not in out for k in dac):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu != 'khong_co' and 'nguyen_van' not in out:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'ngay_ten' and not any(k in out for k in ('ngay_nguyen_van', 'thang_nguyen_van', 'nam_nguyen_van')):
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'ca' and 'ca_nguyen_van' not in out:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'gan_day' and 'so_nguyen_van' not in out:
+        DEM_THOI_GIAN['bo'] += 1
+        return None
+    if kieu == 'trong_ngay':
+        if out.get('bat_dau') == 'gio' and 'gio_bat_dau_nguyen_van' not in out:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+        if out.get('ket_thuc') == 'gio' and 'gio_ket_thuc_nguyen_van' not in out:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
+    if cum is not None and 'nguyen_van' in out:
+        c, n = _chuan(cum), _chuan(out['nguyen_van'])
+        if c and n and c not in n and n not in c:
+            DEM_THOI_GIAN['khong_khop_cum'] += 1
+            DEM_THOI_GIAN['bo'] += 1
+            logger.info('[HieuCau] bo thoi_gian: nguyen_van khong khop cum_ky')
+            return None
+    DEM_THOI_GIAN['giu'] += 1
+    return out
+
+
 def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Optional[dict] = None
                ) -> Optional[Dict[str, Any]]:
     """JSON tool_select CO object con "khung" -> khung da lam sach (dang ket qua kiem_yeu_cau + doi_tuong, pham_vi,
@@ -970,6 +1075,10 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
                           if out["kind"] == "lenh_nguong" else {})
+    if k.get("thoi_gian") is not None:
+        tg = _kiem_thoi_gian(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"))
+        if tg is not None:
+            out["thoi_gian"] = tg
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT

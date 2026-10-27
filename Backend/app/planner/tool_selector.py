@@ -175,6 +175,67 @@ def che_do_khung() -> str:
     return v if v in ("bong", "bat") else "tat"
 
 
+# 3.2-G2: co thoi_gian, doc cung cach co khung (tat mac dinh). tat -> prompt + cache key giong tung byte goc.
+def che_do_thoi_gian() -> str:
+    v = str(os.getenv("HIEU_CAU_THOI_GIAN") or "").strip().lower()
+    return v if v in ("bong", "bat") else "tat"
+
+
+DEM_THOI_GIAN_BONG: Dict[str, int] = {"khop": 0, "lech": 0, "chi_mot_ben_co": 0}
+
+
+def _khoi_thoi_gian_prompt() -> str:
+    """MOT khoi mo ta thoi_gian cho prompt khung, sinh tu ontology.khung.thoi_gian_kieu (khong ghi cung)."""
+    try:
+        from .domain_registry import get_registry
+
+        k = (getattr(get_registry(), "_doc", None) or {}).get("khung") or {}
+        bang = k.get("thoi_gian_kieu") or {}
+        if not isinstance(bang, dict) or not bang:
+            return ""
+        dong = []
+        for kieu, dac in bang.items():
+            if isinstance(dac, dict) and dac:
+                phan = []
+                for truong, gia in dac.items():
+                    if isinstance(gia, dict):
+                        phan.append("%s.%s" % (truong, ",".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in gia.items() if isinstance(sv, list))))
+                    elif isinstance(gia, list):
+                        phan.append("%s=%s" % (truong, "|".join(str(x) for x in gia)))
+                dong.append("%s: %s" % (kieu, "; ".join(phan)))
+            else:
+                dong.append(str(kieu))
+        return ("thoi_gian (truong moi trong khung, chi khi cau noi ro thoi gian): "
+                "\"thoi_gian\":{\"kieu\":\"<kieu>\",\"nguyen_van\":\"<chuoi con cua cau>\",... cac truong rieng cua kieu}\n"
+                "- Kieu va truong rieng: %s\n"
+                "- Moi *_nguyen_van CHEP DUNG chu trong cau, khong doi, khong dich. Khong co thi bo truong.\n"
+                "- KHONG dien so nao ngoai chu chep tu cau; KHONG dien from/to. Khung con cua khoang / "
+                "tu_moc_den_nay chi la ky_lich hoac ngay_ten.\n" % "; ".join(dong))
+    except Exception:
+        logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
+        return ""
+
+
+def _log_so_sanh_thoi_gian(khung: Any, text: str) -> Optional[str]:
+    """Che do bong: chi GHI LOG so sanh thoi_gian (khung) voi time_expressions.find (duong cu). Khong doi tra loi."""
+    tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+    try:
+        cu = time_expressions.find(str(text))
+    except Exception:
+        cu = None
+    if tg and cu:
+        nv = tg.get("nguyen_van") if isinstance(tg, dict) else None
+        txt = cu.get("text") if isinstance(cu, dict) else None
+        loai = "khop" if (isinstance(nv, str) and isinstance(txt, str) and nv.strip().lower() == txt.strip().lower()) else "lech"
+    elif tg or cu:
+        loai = "chi_mot_ben_co"
+    else:
+        return None
+    DEM_THOI_GIAN_BONG[loai] += 1
+    logger.info("[ThoiGianBong] so_sanh=%s kieu=%s cu_co=%s", loai, tg.get("kieu") if isinstance(tg, dict) else "-", bool(cu))
+    return loai
+
+
 KHUNG_CACHE_PREFIX = "khung:"
 # Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
@@ -246,7 +307,7 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
     }.items() if v}, ensure_ascii=False)
-    sys = _RULES + ((_RULES_KHUNG + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    sys = _RULES + ((_RULES_KHUNG + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
 
@@ -779,8 +840,27 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml),
     #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
     #    cau do lai bo trong -> Sun lay ca thang.
-    period = time_expressions.find(str(text))
-    if period:
+    # 3.2-G2 bat: thoi_gian hop le + module tang 2 (goi G1) co -> dung moc tang 2; khong thi duong cu duoi day.
+    moc_bat = None
+    if che_do_thoi_gian() == "bat":
+        tg_luot = khung_luot()
+        tg = tg_luot.get("thoi_gian") if isinstance(tg_luot, dict) else None
+        if isinstance(tg, dict):
+            try:
+                from .kieu_thoi_gian import doi_moc
+            except Exception:
+                doi_moc = None
+            if doi_moc is not None:
+                try:
+                    moc_bat = doi_moc(tg, gio_vn.hom_nay(), None, None)
+                except Exception:
+                    moc_bat = None
+                if not (isinstance(moc_bat, dict) and moc_bat.get("from") and moc_bat.get("to")):
+                    moc_bat = None
+    period = None if moc_bat else time_expressions.find(str(text))
+    if moc_bat:
+        args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
+    elif period:
         if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
@@ -1273,7 +1353,8 @@ def _khoa_cache(user_input: str, ctx: dict, locale: str) -> str:
          # Danh sach cong cu khac nhau -> khoa khac: ke hoach tra_kho da nho khong duoc tra lai khi dang an tra_kho
          + ("|an_tra_kho" if _an_tra_kho.get() else "")
          # B65-5: ke hoach nho luc co khung bat khong tra cho luc tat va nguoc lai; tat -> khoa giu nguyen tung byte
-         + ("|khung" if che_do_khung() != "tat" else "")).encode("utf-8")).hexdigest()[:24]
+         + ("|khung" if che_do_khung() != "tat" else "")
+         + ("|thoi_gian" if che_do_thoi_gian() != "tat" else "")).encode("utf-8")).hexdigest()[:24]
 
 
 # "429" chi tinh khi la ma HTTP dung rieng ("HTTP 429", "status 429", "429 Too Many"), khong trong "req_id=a4291b"
@@ -1320,6 +1401,8 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
                 if isinstance(kh, dict):
                     out["khung"] = kh
                     _khung_luot.set(kh)
+                    if che_do_thoi_gian() == "bong":
+                        _log_so_sanh_thoi_gian(kh, user_input)
             return out
     except Exception:
         pass
@@ -1358,6 +1441,8 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
         kh = kiem_khung(obj, user_input, ctx)
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
+        if che_do_thoi_gian() == "bong":
+            _log_so_sanh_thoi_gian(kh, user_input)
         if kh:
             out["khung"] = kh
             _khung_luot.set(kh)

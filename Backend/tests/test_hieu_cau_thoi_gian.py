@@ -1,0 +1,112 @@
+# -*- coding: utf-8 -*-
+"""3.2-G2 - co HIEU_CAU_THOI_GIAN (tat / bong / bat) o tang 1. 0 LLM / MES / DB / Redis.
+- tat: prompt + cache key bang tung byte goc (chuoi goc lay truoc khi sua, luu duoi day).
+- bong: prompt khung co MOT khoi thoi_gian sinh tu ontology; chi ghi log so sanh, tra loi duong cu.
+- bat khi khong co module tang 2 (app.planner.kieu_thoi_gian, goi G1): duong cu.
+Chay: python tests/test_hieu_cau_thoi_gian.py (tu Backend, python cua .venv)."""
+import copy
+import hashlib
+import importlib.util
+import io
+import json
+import logging
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+os.environ.update({"TOOL_SCHEMA_ENABLED": "true", "REDIS_ENABLED": "false", "DATABASE_ENABLED": "false"})
+
+fails = total = 0
+
+
+def check(name, cond, got=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("SAI ", name, "->", repr(got)[:300])
+
+
+from app.planner import hieu_cau as hc  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import time_expressions  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+
+GOC_PROMPT = 'Ban la bo dinh tuyen cua mot tro ly du lieu nha may. Chon DUNG MOT cong cu va dien tham so.\nCHI tra ve JSON, khong giai thich.\n{"kind":"data|about_result|chat","tool":"<ten>","args":{...},"missing":["factory"]}\n- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n- kind=about_result: hoi ve / phan ung voi bang VUA nhan (vi sao thap, co the thoi ha, tinh giup ty trong,\n  nen lam gi de khac phuc). Khong can tool.\n- Gop y / phan bien / che cau tra loi truoc (\'sao ban lai ket luan ... khi ...\') -> kind=about_result.\n- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\nQuy tac tham so:\n- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi (config/time_expressions.yaml).\n- factory: chi dien khi nguoi dung GO RO ten nha may, hoac lay tu ngu canh. Tuyet doi khong doan.\n- group_by: chi dung cac chieu duoc liet ke cho cong cu do, va chi khi nguoi dung THUC SU muon tach nho\n  (\'theo line\', \'tung may\', \'theo thang\'). Khong tu them.\n- Giu nguyen ma line/may/model nguoi dung go.\n- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n- Thieu nha may va ngu canh cung khong co -> dat "missing":["factory"].\nTruong tuy chon "phep_tinh" (kind=data hoac about_result), CHI khi nguoi dung XIN mot phep tinh:\n  {"loai":"tong|trung_binh|ty_trong|tren_1000|ppm|chenh_lech|chenh_ky|dem|con_thieu_ke_hoach|can_moi_ngay|du_bao_cuoi_ca|khac","cot":"<ten cot>","dong":["<ten dong>"],"muc_tieu":<so nguoi dung go>}\n- khac: xin mot phep tinh ngoai danh sach. du_bao_cuoi_ca: chi khi nguoi dung hoi \'den cuoi ca / du bao\'.\n- chenh_ky: tang/giam bao nhieu giua cac ky (thang/tuan/ngay) cua bang; chenh_lech: hieu hai dong khac.\n- muc_tieu chi dien so NGUOI DUNG GO; khong co thi bo. cot / dong bo trong neu khong chac.\nThem truong "khung" (object) mo ta cach ban HIEU cau, cac truong tren giu nguyen:\n"khung":{"loai_cau":"data|about_result|gop_y|chat|khai_bao|lenh_nguong","chu_the":"san_xuat|he_thong|xa_giao|cach_dung|khong_ro","chi_so":["<khoa chi so>"],"chieu":["<khoa chieu>"],"cum_ky_nguyen_van":"<chuoi con cua cau>","nha_may_nguyen_van":"<chuoi con>","tham_chieu_cau_truoc":true|false,"doi_tuong":[{"nguyen_van":"<chuoi con>","loai":"<loai>"}],"pham_vi":{"<khoa>":{"gia_tri":"<gia tri>","nguyen_van":"<chuoi con>"}},"hien_thi":{"ten_ma":"ten|ma|ca_hai","bieu_do":"bar|line|pie","cot":["<khoa>"],"an_cot":["<khoa>"]},"sap_xep":{"chieu":"tang|giam","nguyen_van":"<chuoi con>"},"lenh_nguong":{"che_do":"ke_lai|ra_lenh","nguyen_van":"<chuoi con>","nguong":[{"nguyen_van":"<so chep tu cau>"}]},"chua_hieu":[{"nguyen_van":"<chuoi con>","loai":"ky|doi_tuong|pham_vi|khac"}]}\n- Moi truong "nguyen_van" / "cum_ky_nguyen_van" / "nha_may_nguyen_van" CHEP DUNG chu trong cau, khong doi, khong dich. Khong co thi bo truong.\n- KHONG dien so nao ngoai chu chep tu cau; khong doan ngay.\n- chu_the=cach_dung: hoi cach dung / thao tac (vd \'huong dan tra hang\').\n- Phan nao khong hieu (ky la, ten doi tuong khong ro) -> ghi vao chua_hieu, khong doan.\n- loai_cau=khai_bao: nguoi dung khai ho so cua minh (vd \'tôi phụ trách line CAS01\'); doi_tuong loai cua_toi = cum \'của tôi / my / 내\' chep nguyen van.\n- loai_cau=lenh_nguong: cau dat nguong canh bao. che_do=ra_lenh khi nguoi dung YEU CAU dat / bao theo nguong (\'báo khi OEE dưới 80%\'), ke_lai khi chi KE nguong da co / gia dinh. nguong chi chep cum so trong cau.\n- sap_xep: tang = thap nhat truoc (bottom, ít nhất), giam = cao nhat truoc (top, nhiều nhất); nguyen_van chep cum noi huong. hien_thi.an_cot: cot nguoi dung bao bo / an.\n- pham_vi.ca: so ca chep dung tu cau (\'ca 2\' -> ca_2); \'ca đêm\' / \'ca ngày\' khong noi 8h / 12h -> ca_dem / ca_ngay, khong doan ma.\n- doi_tuong loai nhan / lo / serial: ma chep NGUYEN VAN tu cau (ma toan so cung chep dung tung chu so).\nDANH MUC KHUNG: doi_tuong.loai: may, tram, cong_doan, line, model, ncc, vat_tu, nhan, lo, serial, cua_toi | pham_vi: loai_nhap=mua/san_xuat (cong cu nhap_kho); loai_doi_tac=nha_cung_cap/khach_hang/noi_bo (cong cu xuat_kho); loai_kiem_tra=iqc/pqc/oqc (cong cu kiem_tra); ca=ca_1/ca_2/ca_3/ca_1_12h/ca_2_12h/tang_ca/ca_ngay/ca_dem (cong cu san_luong,loi,oee,dung_may); dang_chay=da_bat_dau (cong cu lich_san_xuat); nguon_ton=tren_line/ncc/nxt (cong cu ton_kho); nguon_nhu_cau=giao_hang (cong cu can_doi_vat_tu,nhu_cau) | chi_so them: so_serial, so_luot_quet | loai_cau them: khai_bao, lenh_nguong\nCONG CU:\n- san_luong: San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so lan quet tem | group_by cho phep: line, model, month, date, shift, process | detail: true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)\n- lich_san_xuat: Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt) | group_by cho phep: khong\n- loi: Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom) | group_by cho phep: symptom, line, model, month, date, shift\n- oee: OEE va ba thanh phan OA / OP / OQ | group_by cho phep: line, shift, month, date\n- dung_may: Thoi gian dung may / dung line (loss time), so lan dung | group_by cho phep: equipment, line, shift, month, process\n- nhap_kho: Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay | group_by cho phep: material, partner, partner_type, month, date, status\n- xuat_kho: Xuat kho cho khach / nha cung cap / noi bo | group_by cho phep: material, partner, partner_type, month, date, status\n- ton_kho: Ton kho theo vat tu: trong kho, tren line, o nha cung cap | group_by cho phep: khong\n- can_doi_vat_tu: Voi ton kho + hang dang ve thi co DU cho nhu cau khong, ma nao thieu | group_by cho phep: khong\n- nhu_cau: Ke hoach nhu cau / du kien giao hang theo thanh pham | group_by cho phep: khong\n- kiem_tra: Thong ke kiem tra chat luong IQC / PQC / OQC: so lo, dat, NG | group_by cho phep: qc_type, material, month, date\n- bien_ban_kiem_tra: Danh sach BIEN BAN kiem tra kem file PDF de tai ve | group_by cho phep: khong\n- bao_tri: Thong ke bao tri: da lam, dung han, ty le | group_by cho phep: equipment, month\n- lich_bao_tri: Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam | group_by cho phep: khong\n- hang_dang_ve: Hang dang tren duong ve: ETA, qua han chua ve, da ve trong ky | group_by cho phep: khong\n- hoi_sau: VI SAO loi / dung may cua MOT line tang trong mot ky: nghi pham xep hang kem bang chung (kho ban sao) | group_by cho phep: khong | chi_so: loi | dung — hoi nguyen nhan loi san pham hay dung may\n- truy_vet: TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao | group_by cho phep: khong\n- dem_serial: DEM SO SERIAL da len he thong cua MOT may trong mot khung gio (tu gio den gio), theo ket qua san xuat ghi nhan | group_by cho phep: khong'
+CAU = "loi thang truoc"
+
+
+def dat(khung, tg):
+    os.environ["HIEU_CAU_KHUNG"] = khung
+    os.environ["HIEU_CAU_THOI_GIAN"] = tg
+
+
+# ---------------------------------------------------------------- tat
+dat("bong", "tat")
+pr = ts._build_messages(CAU, {}, "vi", khung=True)[0]["content"]
+check("tat: prompt bang byte goc", pr == GOC_PROMPT, (len(pr), len(GOC_PROMPT) if GOC_PROMPT else None))
+check("tat: prompt sha goc", hashlib.sha256(pr.encode()).hexdigest() == "92a475899d465e212c852cf91933b885e640b76af295c3953e86706d7741b058")
+ctx = {}
+cong_thuc_goc = hashlib.sha1((CAU + "|" + json.dumps({k: ctx.get(k) for k in sorted(ctx)}, ensure_ascii=False, default=str)
+                                + "|vi|" + gio_vn.hom_nay().isoformat()
+                                + ("|an_tra_kho" if ts._an_tra_kho.get() else "")
+                                + ("|khung" if ts.che_do_khung() != "tat" else "")).encode("utf-8")).hexdigest()[:24]
+check("tat: cache key bang cong thuc goc", ts._khoa_cache(CAU, {}, "vi") == cong_thuc_goc, ts._khoa_cache(CAU, {}, "vi"))
+# luat kiem khong phu thuoc co: tat van giu thoi_gian hop le
+o = {"kind": "data", "khung": {"loai_cau": "data", "chi_so": ["oee"], "cum_ky_nguyen_van": "thang truoc",
+                         "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}}}
+r = hc.kiem_khung(copy.deepcopy(o), CAU)
+check("tat: kiem_khung van giu thoi_gian hop le", r is not None and r.get("thoi_gian", {}).get("kieu") == "ky_lich", r)
+
+# ---------------------------------------------------------------- bong
+dat("bong", "bong")
+pr_bong = ts._build_messages(CAU, {}, "vi", khung=True)[0]["content"]
+check("bong: prompt co MOT khoi thoi_gian", pr_bong.count("thoi_gian (truong moi trong khung") == 1, pr_bong.count("thoi_gian"))
+check("bong: khoi lay kieu / gia tri tu ontology", "ky_lich" in pr_bong and "don_vi=ngay|tuan|thang|quy|nam" in pr_bong)
+check("bong: prompt dai hon goc", len(pr_bong) > len(GOC_PROMPT))
+
+
+class _Thu(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.dong = []
+
+    def emit(self, rec):
+        self.dong.append(rec.getMessage())
+
+
+thu = _Thu()
+lg = logging.getLogger("app.planner.tool_selector")
+lg.addHandler(thu)
+lg.setLevel(logging.INFO)
+loai = ts._log_so_sanh_thoi_gian({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc"}}, CAU)
+check("bong: log khop khi cum trung duong cu", loai == "khop" and any("so_sanh=khop" in d for d in thu.dong), (loai, thu.dong))
+loai = ts._log_so_sanh_thoi_gian({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc"}}, "loi oee")
+check("bong: log chi_mot_ben_co khi duong cu khong co moc", loai == "chi_mot_ben_co" and any("so_sanh=chi_mot_ben_co" in d for d in thu.dong), (loai, thu.dong))
+
+
+def rec_ban(tg_env):
+    dat("bong", tg_env)
+    ts._khung_luot.set(None)
+    t = ts.tool_by_name("san_luong")
+    plan = {"kind": "data", "tool": "san_luong", "entity": t["entity"], "args": {}}
+    return ts.reconcile_with_text(plan, CAU, {})["args"]
+
+
+check("bong: tra loi giong tat (duong cu)", rec_ban("bong") == rec_ban("tat"), (rec_ban("bong"), rec_ban("tat")))
+
+# ---------------------------------------------------------------- bat, khong co tang 2
+dat("bong", "bat")
+check("bat: chua co module tang 2", importlib.util.find_spec("app.planner.kieu_thoi_gian") is None)
+ts._khung_luot.set({"thoi_gian": {"kieu": "ky_lich", "nguyen_van": "thang truoc", "don_vi": "thang", "vi_tri": "truoc"}})
+t = ts.tool_by_name("san_luong")
+plan = {"kind": "data", "tool": "san_luong", "entity": t["entity"], "args": {}}
+ra = ts.reconcile_with_text(plan, CAU, {})["args"]
+cu = time_expressions.find(CAU)
+check("bat khong tang 2: duong cu (time_expressions)", (ra.get("from"), ra.get("to")) == (cu["from"], cu["to"]), (ra, cu))
+
+print("TONG: %d kiem, %d sai" % (total, fails))
+sys.exit(1 if fails else 0)

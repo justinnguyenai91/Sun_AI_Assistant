@@ -1293,3 +1293,17 @@ khung:
     kho: {truc: "lich", cat_ky_mo: true}
     mua_hang: {truc: "lich", cat_ky_mo: true}
     ke_hoach: {truc: "lich", cat_ky_mo: false}
+  # 3.2-G2: tap kieu thoi gian DONG cho khung.thoi_gian (thiet ke §3). Kieu -> truong rieng -> gia tri cho phep.
+  # Truong *_nguyen_van khong liet ke o day (chep nguyen van tu cau, kiem bang _la_chuoi_con). Moi truong liet ke
+  # trong bang nay deu BAT BUOC voi kieu do; khung con khoang / tu_moc_den_nay va ngay dang ngay_ten chi nhan
+  # ky_lich / ngay_ten (kiem o code, khong phai gia tri liet ke).
+  thoi_gian_kieu:
+    ky_lich: {don_vi: [ngay, tuan, thang, quy, nam], vi_tri: [nay, truoc, truoc_nua]}
+    ngay_ten: {}
+    trong_ngay: {bat_dau: [dau_ca, dau_ngay_lam_viec, gio], ket_thuc: [bay_gio, het_ca, gio], ngay: {vi_tri: [nay, truoc]}}
+    ca: {ngay: {vi_tri: [nay, truoc]}}
+    gan_day: {don_vi: [gio, ngay, tuan, thang]}
+    tu_moc_den_nay: {}
+    khoang: {}
+    khong_co: {}
+    khong_ro: {}
