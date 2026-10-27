@@ -69,6 +69,33 @@ def _bien_ma(s: str, j: int, n: int) -> bool:
     return bien_chung(s, j, j + n)
 
 
+_SENT_LINE = 'ZZZNAME9'
+
+
+def _tu_line():
+    try:
+        han_fold = _norm_fold('\ub77c\uc778')
+    except Exception:
+        han_fold = ''
+    pats = [r'line|day\s*chuyen|d[\u00e2a]y\s*chuy[\u1ec1e]n', '\ub77c\uc778']
+    if han_fold and han_fold not in pats:
+        pats.append(han_fold)
+    return [(p, 'line') for p in pats]
+
+
+def _cap_line_ke(probe, a_sen, b_sen):
+    # B110: kiem mot cap (tu loai line, ten cam) qua ham chung; chi tinh cap co ten dung la cam.
+    try:
+        from .thuc_the import tim_cap_tu_loai
+    except Exception:
+        return False
+    mau = re.escape(_SENT_LINE) + r'(?![0-9A-Za-z_])'
+    for _loai, _ten, a, b, _ka, _kb in tim_cap_tu_loai(probe, _tu_line(), mau, phan_cach_sau=r'\s*[,;:]?\s*', co=re.IGNORECASE):
+        if (a, b) == (a_sen, b_sen):
+            return True
+    return False
+
+
 def _truoc_line(s: str, j: int) -> bool:
     from .scope_filters import la_latin_hoac_so
 
@@ -84,6 +111,12 @@ def _truoc_line(s: str, j: int) -> bool:
     return False
 
 
+def _sau_line(s: str, j: int, n: int) -> bool:
+    if j < 0 or j + n > len(s):
+        return False
+    return _cap_line_ke(_SENT_LINE + s[j + n:], 0, len(_SENT_LINE))
+
+
 def _gan_line(s: str, tok: str) -> bool:
     if not isinstance(s, str) or not isinstance(tok, str) or not tok:
         return False
@@ -95,7 +128,7 @@ def _gan_line(s: str, tok: str) -> bool:
         j = low.find(tl, start)
         if j < 0:
             return False
-        if _bien_ma(low, j, n) and _truoc_line(s, j):
+        if _bien_ma(low, j, n) and (_truoc_line(s, j) or _sau_line(s, j, n)):
             return True
         start = j + 1
         if start >= len(low):

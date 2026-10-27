@@ -75,7 +75,7 @@ def _chi_la_may_bao_nhieu(text: Any) -> bool:
 
     t = unicodedata.normalize("NFC", str(text or "")).lower()[:MAX_KY_TU]
     return bool(_MAY_BAO_NHIEU_RE.search(t)) and not _MAY_THAT_RE.search(t)
-_TU_TRUOC_RE = [(re.compile(r"(?:^|\W)(?:%s)\s*[:=]?\s*$" % p), loai) for p, loai in _TU_LOAI]
+_SENT_TEN = 'ZZZNAME9'
 
 # Ten chi la mot tu thong dung (co trong cau binh thuong / ten bo phan): bat buoc co tu loai dung truoc.
 # Do tren cau doi chung B07b: "bao cao motor thang 8 co gi" khop nham line MO01.
@@ -162,9 +162,20 @@ def _load() -> Dict[str, Any]:
     return _data
 
 
-def _loai_truoc(prefix: str) -> Optional[str]:
-    for rx, loai in _TU_TRUOC_RE:
-        if rx.search(prefix):
+def _loai_truoc(prefix: str, suffix: str = '') -> Optional[str]:
+    # B110: tu loai ke truoc HOAC sau ten, qua ham chung thuc_the.tim_cap_tu_loai (cam = ten dang xet).
+    # prefix chi (cach cu) van dung: cam chi xuat hien sau prefix nen chi cap tu-loai-truoc-ten moi khop.
+    # _TU_TRUOC_RE cu da bo (chi con _TU_LOAI lam nguon duy nhat) de khong ton tai ban viet cung thu hai.
+    try:
+        from .thuc_the import tim_cap_tu_loai
+    except Exception:
+        return None
+    probe = (prefix or '') + ' ' + _SENT_TEN + (suffix or '')
+    a_sen = len(prefix or '') + 1
+    b_sen = a_sen + len(_SENT_TEN)
+    mau = re.escape(_SENT_TEN) + r'(?![0-9A-Za-z_])'
+    for loai, _ten, a, b, _ka, _kb in tim_cap_tu_loai(probe, list(_TU_LOAI), mau, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE, chi_han_truoc=True):
+        if (a, b) == (a_sen, b_sen):
             return loai
     return None
 
@@ -255,7 +266,7 @@ def tim_ten_goi(text: Any, factory: Any, chon: Any = None) -> Dict[str, Any]:
     for _dai, a, k, muc, b in ung_vien:
             if any(a < y and x < b for x, y in taken):
                 continue
-            loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a])
+            loai = _loai_truoc(s[max(0, a - _CUA_SO_TU_LOAI):a], s[b:b + _CUA_SO_TU_LOAI])
             if loai == "máy" and not any(c["loai"] == loai for c in muc):
                 if may_bao_nhieu is None:
                     may_bao_nhieu = _chi_la_may_bao_nhieu(text)

@@ -246,6 +246,104 @@ def ten_nha_may_go(text: Any) -> List[str]:
         return []
 
 
+_HAN_RE = re.compile('[\u1100-\u11ff\u3130-\u318f\uac00-\ud7a3]')
+
+
+def _co_chu_han(s):
+    return _HAN_RE.search(s) is not None
+
+
+def _la_ky_tu_tu(ch):
+    return ch == '_' or ch.isalnum()
+
+
+def _token_truoc(s, ks, mau_ten):
+    j = ks
+    while j > 0 and s[j - 1].isspace():
+        j -= 1
+    if j <= 0:
+        return None
+    m = re.search('(?:' + mau_ten + r')\s*$', s[:j])
+    if not m or not m.group(0):
+        return None
+    a = m.start()
+    if a > 0 and _la_ky_tu_tu(s[a - 1]):
+        return None
+    return (m.group(0), a, j)
+
+
+def _token_sau(s, ke, mau_ten, phan_cach):
+    m_sep = re.match(phan_cach, s[ke:])
+    if not m_sep:
+        return None
+    pos = ke + m_sep.end()
+    m = re.match(mau_ten, s[pos:])
+    if not m or not m.group(0):
+        return None
+    return (m.group(0), pos, pos + m.end())
+
+
+def tim_cap_tu_loai(s, tu_loai, mau_ten, hop_le=None, da_biet=None, phan_cach_sau=r'\s+', co=0,
+                    chi_han_truoc=False):
+    '''Doc cap (tu loai, ten) hai chieu, dung chung cho moi bo doc (B110).
+
+    s: chuoi da chuan hoa theo cach cua noi goi (thuc_the: NFKD/jamo; data_freshness: NFC/ghep;
+    scope_filters/nhieu_line/ten_goi_map: dang cua rieng chung). tu_loai: [(mau_regex_tu_loai, loai)].
+    mau_ten: regex cho token ten (khong gom nhom dat ten). Tra ve [(loai, ten, a, b, ka, kb)] theo thu
+    tu xuat hien cua tu loai; moi lan xuat hien tu loai chi cho toi da mot cap.
+
+    Luat huong: he chu cua TU LOAI quyet dinh huong chuan — tu loai Han (gom jamo) thi ten TRUOC
+    tu loai, tu loai khac thi ten SAU tu loai. Neu phia chuan khong co token khop mau_ten, hoac token
+    do khong hop le (hop_le tra False) va khong phai ten da biet (da_biet tra True), thi thu phia con lai:
+    cau Han viet ten sau tu loai va cau en viet ten truoc tu loai (ABC factory) van doc duoc, con token
+    da biet o phia chuan se giu cho (khong roi sang phia kia lay token khac, vd 2026nyeon sau congjang).
+    Giua ten va tu loai cho khoang trang tuy y (ke ca dinh lien); phia sau tu loai theo phan_cach_sau
+    cua noi goi. Mau tu loai khong duoc chua nhom dat ten. chi_han_truoc=True (ten_goi_map): tu loai
+    khong phai Han chi doc ten SAU no, khong roi ve phia truoc — tu loai Latin dung sau ung vien (vd
+    'main box line ...') thuoc ve ten dung sau no, khong phai ung vien dung truoc no.'''
+    if not isinstance(s, str) or not s or not tu_loai:
+        return []
+    thu_tu = sorted(range(len(tu_loai)), key=lambda i: -len(tu_loai[i][0]))
+    mau = '|'.join('(?P<g%d>%s)' % (gi, tu_loai[i][0]) for gi, i in enumerate(thu_tu))
+    try:
+        rx = re.compile(mau, co)
+    except re.error:
+        return []
+    out = []
+    thay = set()
+    for m in rx.finditer(s):
+        gi = int(m.lastgroup[1:])
+        _pat, loai = tu_loai[thu_tu[gi]]
+        ka, kb = m.span()
+        han = _co_chu_han(m.group(0))
+        truoc = _token_truoc(s, ka, mau_ten)
+        if chi_han_truoc and not han:
+            truoc = None
+        sau = None
+        if ka == 0 or not _la_ky_tu_tu(s[ka - 1]):
+            sau = _token_sau(s, kb, mau_ten, phan_cach_sau)
+        ung = (truoc, sau) if han else (sau, truoc)
+        chon = None
+        for cand in ung:
+            if cand is None:
+                continue
+            ten, a, b = cand
+            if da_biet is not None and da_biet(ten, a, b):
+                chon = cand
+                break
+            if hop_le is None or hop_le(ten, a, b):
+                chon = cand
+                break
+        if chon is not None:
+            ten, a, b = chon
+            khoa = (loai, a, b)
+            if khoa in thay:
+                continue
+            thay.add(khoa)
+            out.append((loai, ten, a, b, ka, kb))
+    return out
+
+
 def nha_may_trong_cau(text: Any) -> Dict[str, Any]:
     """{"ma": [ma API theo thu tu xuat hien], "ten": [ten nguoi dung go, gon HOA], "tat_ca": bool, "la": [ten la]}.
 
@@ -282,22 +380,30 @@ def nha_may_trong_cau(text: Any) -> Dict[str, Any]:
     tu_all = _cum_re(cfg["nm_tu_tat_ca"])
     if tu_all and re.search(r"(?<![^\W_])(?:%s)\s+(?:%s)(?![^\W_])" % (tu_all, tu_nm), s):
         out["tat_ca"] = True
-    for m in re.finditer(r"(?<![^\W_])(?:%s)\s+([^\W_]+)" % tu_nm, s):
-        a, b = m.span(1)
+    tu_han = [tup for tup in cfg['nm_tu_loai'] if any(_co_chu_han(tok) for tok in tup)]
+    tu_khac = [tup for tup in cfg['nm_tu_loai'] if not any(_co_chu_han(tok) for tok in tup)]
+    ds_cap = [(p, 'nha_may') for p in (_cum_re(tu_khac), _cum_re(tu_han)) if p]
+
+    def _hop_le_la(ten_tok, a, b):
         if any(x <= a < y for x, y in vung) or _la_ma_gach_so(s, b):
-            continue
+            return False
         tok_goc = goc[a:b]
-        if m.group(1) in cfg["nm_tu_bo_qua"] or len(tok_goc) < 2:
-            continue
-        if cfg["ten_la_can_hoa_hoac_so"] and not (sum(c.isupper() for c in tok_goc) >= 2
-                                                   or any(c.isdigit() for c in tok_goc)):
-            continue
-        cand = tok_goc.upper()
-        # go thieu / go sai (thieu ky tu cuoi): de resolver tu sua, khong tu choi (giong app._unknown_factory_in_text)
+        if ten_tok in cfg['nm_tu_bo_qua'] or len(tok_goc) < 2:
+            return False
+        if cfg['ten_la_can_hoa_hoac_so'] and not (sum(c.isupper() for c in tok_goc) >= 2 or any(c.isdigit() for c in tok_goc)):
+            return False
+        return True
+
+    def _da_biet_la(ten_tok, a, b):
+        cand = goc[a:b].upper()
+        return cand in ten or (len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in ten))
+
+    for _loai, _ten_tok, a, b, _ka, _kb in tim_cap_tu_loai(s, ds_cap, r'[^\W_]+', hop_le=_hop_le_la, da_biet=_da_biet_la):
+        cand = goc[a:b].upper()
         if cand in ten or (len(cand) >= 3 and any(k.startswith(cand) or cand.startswith(k) for k in ten)):
             continue
-        if cand not in out["la"]:
-            out["la"].append(cand)
+        if cand not in out['la']:
+            out['la'].append(cand)
     return out
 
 
@@ -696,7 +802,7 @@ def ten_tran_trung_may(text: Any, factory: Any, danh_muc: Any, chon: Any = None)
             a, b = m.span()
             if any(a < y and x < b for x, y in taken):
                 continue
-            loai = tgm._loai_truoc(s[max(0, a - tgm._CUA_SO_TU_LOAI):a])
+            loai = tgm._loai_truoc(s[max(0, a - tgm._CUA_SO_TU_LOAI):a], s[b:b + tgm._CUA_SO_TU_LOAI])
             if loai == "máy" and loai not in loai_muc and tgm._chi_la_may_bao_nhieu(text):
                 loai = None
             if loai and loai not in loai_muc:

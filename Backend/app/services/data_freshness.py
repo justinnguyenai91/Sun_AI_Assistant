@@ -76,7 +76,6 @@ _DATA_WORD = re.compile(
     r"생산|불량|재고|설비|라인|계획|정지|가동)")
 # Ma nha may / line / may (FAC01, DJVN1, TMS-023-0001) va "nha may 1" khong tinh la so trong cau hoi.
 _CODE_TOKEN = re.compile(r"\b[a-z][a-z0-9_]*(?:-[a-z0-9_]+)+\b|\b[a-z][a-z0-9_]*\d[a-z0-9_]*\b")
-_FACTORY_NUM = re.compile(r"(nha\s*may|factory|plant|공장)\s*\d{1,2}\b|\b\d{1,2}\s*공장")
 
 
 def _entity_in(text: str) -> Optional[str]:
@@ -86,6 +85,28 @@ def _entity_in(text: str) -> Optional[str]:
     except Exception as e:  # ontology hong -> coi nhu khong biet, regex _DATA_WORD van chan
         logger.warning("B58: khong doc duoc ontology (%s)", type(e).__name__)
         return None
+
+
+def _bo_cap_so_nha_may(t):
+    # B110: so nha may (nha may 1 / 1 congjang) qua ham chung thay cho _FACTORY_NUM viet cung.
+    try:
+        from app.planner import thuc_the
+        caps = thuc_the.tim_cap_tu_loai(
+            t,
+            [('nha\\s*may|factory|plant', 'nha_may'), ('\uacf5\uc7a5', 'nha_may')],
+            '\\d{1,2}',
+            phan_cach_sau='\\s*')
+    except Exception:
+        return t
+    if not caps:
+        return t
+    chars = list(t)
+    for _loai, _ten, a, b, ka, kb in caps:
+        for i in range(a, b):
+            chars[i] = ' '
+        for i in range(ka, kb):
+            chars[i] = ' '
+    return ''.join(chars)
 
 
 def is_freshness_question(text: Any) -> bool:
@@ -101,13 +122,12 @@ def is_freshness_question(text: Any) -> bool:
     if _DATA_WORD.search(t) or _entity_in(raw):
         return False
     # Con so ngoai ma = cau hoi ve mot ky cu the ("du lieu thang 9 co chua") -> lung chung, di luong thuong.
-    rest = _CODE_TOKEN.sub(" ", _FACTORY_NUM.sub(" ", t))
+    rest = _CODE_TOKEN.sub(" ", _bo_cap_so_nha_may(t))
     if re.search(r"\d", rest):
         return False
     return True
 
 
-_UNKNOWN_FAC = re.compile(r"(nha\s*may|factory|plant)\s+([a-z0-9][a-z0-9_\-]{0,15})|([0-9a-z]+)\s*공장")
 _FAC_WORD_SKIP = {"nao", "khac", "nay", "do", "which", "the", "of", "data", "du", "so"}
 
 
@@ -127,10 +147,13 @@ def factories_in(text: Any) -> Tuple[List[str], Optional[str]]:
     if found:
         return [c for c in FACTORIES if c in found], None
     unknown = None
-    for m in _UNKNOWN_FAC.finditer(_fold(text)):
-        cand = (m.group(2) or m.group(3) or "").strip()
-        if cand and cand not in _FAC_WORD_SKIP:
-            unknown = cand
+    for _loai, cand, _a, _b, _ka, _kb in thuc_the.tim_cap_tu_loai(
+            _fold(text),
+            [(r'nha\s*may|factory|plant', 'nha_may'), ('\uacf5\uc7a5', 'nha_may')],
+            r'[a-z0-9][a-z0-9_\-]*',
+            hop_le=lambda ten, a, b: ten not in _FAC_WORD_SKIP):
+        unknown = cand.strip()
+        if unknown:
             break
     return list(FACTORIES), unknown
 

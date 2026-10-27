@@ -145,6 +145,26 @@ def _ma_dau_tien(rx, s: str):
     return None
 
 
+def _cap_scope(s, loai):
+    # B110: huong ma-truoc-tu-loai (vd LA01 lineHan, PRC01 congHan) qua ham chung thuc_the.tim_cap_tu_loai.
+    # Lazy import: thuc_the nap scope_filters o tang tren nen khong import vong o luc nap module.
+    try:
+        from .thuc_the import tim_cap_tu_loai
+    except Exception:
+        return []
+    if loai == 'line':
+        tu = [(r'(?:line|d[\u00e2a]y\s*chuy[\u1ec1e]n)\s*(?:code\s*|m[\u00e3a]\s*)?', 'lineCode'),
+              ('\ub77c\uc778', 'lineCode')]
+        mau = r'[A-Z]{2,6}\d{1,4}\b'
+        hop = lambda ten, a, b: not is_factory_code(ten)
+    else:
+        tu = [(r'(?:c[\u00f4o]ng\s*[\u0111d]o[\u1ea1a]n|process)', 'processCode'),
+              ('\uacf5\uc815', 'processCode')]
+        mau = r'[A-Z]{2,8}[-_]?\d{1,4}\b'
+        hop = None
+    return tim_cap_tu_loai(s, tu, mau, hop_le=hop, phan_cach_sau=r'\s*[:=]?\s*', co=re.IGNORECASE)
+
+
 def extract_scope_filters(text: str) -> Dict[str, str]:
     out: Dict[str, str] = {}
     s = str(text or "")
@@ -157,6 +177,15 @@ def extract_scope_filters(text: str) -> Dict[str, str]:
     code = _ma_dau_tien(_PROCESS_RE, s)
     if code:
         out["processCode"] = code.upper()
+    # B110: ma-truoc-tu-loai (vd LA01 lineHan) qua ham chung, chi khi regex tu-loai-truoc khong ra.
+    if "lineCode" not in out:
+        for _loai, ten, _a, _b, _ka, _kb in _cap_scope(s, 'line'):
+            out["lineCode"] = ten.upper()
+            break
+    if "processCode" not in out:
+        for _loai, ten, _a, _b, _ka, _kb in _cap_scope(s, 'process'):
+            out["processCode"] = ten.upper()
+            break
     return out
 
 
