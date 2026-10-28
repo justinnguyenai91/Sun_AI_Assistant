@@ -354,7 +354,7 @@ def nap_b(duong_b=None, duong_a=None):
         for k in sorted(kiem.dung - set(ten), key=str):
             kiem.loi.append("ten_loai missing: %s" % k)
         for k in sorted(set(ten) - kiem.dung, key=str):   # ten khong loai nao dung = cau hinh chet / troi lech
-            kiem.loi.append("ten_loai unknown: %s" % k)
+            kiem.loi.append("ten_loai unknown (khong dung): %s" % k)
     if kiem.loi:
         raise MoHinhMienLoi("B mismatch:\n  " + "\n  ".join(kiem.loi))
 
@@ -373,7 +373,7 @@ def nap_b(duong_b=None, duong_a=None):
             k = (e["cha"], e["con"])
             canh_ok(k[0], k[1], "vai_tro_canh.%s" % vai)
             if k in da_khai:
-                loi.append("vai_tro_canh: %s -> %s (%s, %s) twice" % (k[0], k[1], da_khai[k], vai))
+                loi.append("vai_tro_canh: %s -> %s (%s, %s) twice (hai lan)" % (k[0], k[1], da_khai[k], vai))
             da_khai.setdefault(k, vai)
     # Moi canh A (co o MOI nha may) giua hai loai B dung phai co vai tro: B la mo hinh cua cac loai no dung, canh A
     # khong vai tro = mo hinh thieu. Vd bo mot canh 'chua' giua cay (process -> work_station) lam cay to chuc KG dut ma
@@ -386,7 +386,7 @@ def nap_b(duong_b=None, duong_a=None):
     cha_cua, goc, cay_cua = _cay_chua(chua)
     for con, chas in sorted(cha_cua.items()):
         if len(chas) > 1:
-            loi.append("vai_tro_canh.chua: %s x%d (%s)" % (con, len(chas), ", ".join(sorted(chas))))
+            loi.append("vai_tro_canh.chua: %s x%d cha (%s)" % (con, len(chas), ", ".join(sorted(chas))))
 
     # luat: ma duy nhat; cap thuoc mot cay 'chua' (goc suy ra tu canh, khong khai tay)
     luat = b["luat"]
@@ -423,7 +423,7 @@ def nap_b(duong_b=None, duong_a=None):
                 dem.setdefault(ten_chuan(x), set()).add(k)
         for x, ks in sorted(dem.items()):
             if len(ks) > 1:
-                loi.append("ten_loai: %s %r shared %s" % (ng, x, sorted(ks)))
+                loi.append("ten_loai: %s %r shared (trung) %s" % (ng, x, sorted(ks)))
 
     # HQ: quy tac loai tru khong duoc loai het nha may
     if not nha_may_hq(b):
