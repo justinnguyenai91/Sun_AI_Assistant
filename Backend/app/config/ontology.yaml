@@ -1286,6 +1286,8 @@ khung:
     nguon_nhu_cau: {cong_cu: [can_doi_vat_tu, nhu_cau], gia_tri: {giao_hang: shipping}}
   hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie]}
   chi_so_them: [so_serial, so_luot_quet]
+  chua_hieu_loai: [ky, doi_tuong, pham_vi, khac, chi_so]
+  max_metrics_per_question: 3
   # 3.2 G1: truc ngay theo loai so cho kieu_thoi_gian.doi_moc (H59/H67). truc: "06:00" = ngay SX
   # bat dau 06:00, "lich" = ngay lich. cat_ky_mo: ky dang mo cat tai hom nay, false = lay du ky.
   truc_ngay_loai_so:
