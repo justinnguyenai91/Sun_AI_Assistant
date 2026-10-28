@@ -224,5 +224,5 @@ for node in ast.walk(tree):
         imports.add((node.module or "").split(".")[0])
 check("node_resolver does not import re", "re" not in imports, imports)
 
-print("DAT — %d ca" % total if not fails else "CO LOI — %d loi (%d ca)" % (fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)
