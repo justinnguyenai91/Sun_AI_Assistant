@@ -458,14 +458,14 @@ CA_A = [
     ("A process mat final_yn (DJVN)", lambda a: a["nha_may"]["DJVN"]["loai_cap"][PR]["cot"].remove("final_yn"),
      "final_yn"),
     ("A lech: DJVN cot_nha_may khac TMS", lambda a: canh_a(a, "DJVN", WS, PR).update(cot_nha_may=["i_factory_code"]),
-     "khac giua nha may"),
+     "non-unique across factories"),
     ("A lech: DJVN cot khoa khac TMS", lambda a: canh_a(a, "DJVN", "t_md_line", "t_md_part").update(cot=["part_code"]),
      "part"),
     ("A canh cay cot_nha_may rong (ca hai)", lambda a: [canh_a(a, n, "t_md_team", "t_md_plant").update(cot_nha_may=[])
                                                          for n in NM], "team"),
     ("A canh cay 2 cot nha may (ca hai)", lambda a: [canh_a(a, n, "t_md_team", "t_md_plant").update(
         cot_nha_may=["plant_i_factory_code", "x_factory_code"]) for n in NM], "team"),
-    ("A thieu nha may nao (rong)", lambda a: a["nha_may"].clear(), "nha may"),
+    ("A thieu nha may nao (rong)", lambda a: a["nha_may"].clear(), "LIVE"),
 ]
 for ten, sua, chu in CA_A:
     b, l = bien_a(re.sub(r"\W+", "_", ten), sua)

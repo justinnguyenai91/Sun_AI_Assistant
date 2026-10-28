@@ -52,7 +52,7 @@ class _Chat(yaml.SafeLoader):
             m = k_node.start_mark
             if k_node.tag == _TAG_MERGE:
                 if merge is not None:
-                    raise YamlTrungKhoa("%s: khoa '<<' trung (dong %d, cot %d; lan dau o dong %d)" % (
+                    raise YamlTrungKhoa("%s: key '<<' dup (%d, %d; first %d)" % (
                         m.name, m.line + 1, m.column + 1, merge))
                 merge = m.line + 1
                 continue
@@ -62,7 +62,7 @@ class _Chat(yaml.SafeLoader):
             except TypeError:
                 continue                 # de SafeLoader tu bao khoa khong hash duoc (-> YamlCuPhap)
             if k in thay:
-                raise YamlTrungKhoa("%s: khoa %r trung (dong %d, cot %d; lan dau o dong %d)" % (
+                raise YamlTrungKhoa("%s: key %r dup (%d, %d; first %d)" % (
                     m.name, k, m.line + 1, m.column + 1, thay[k]))
             thay[k] = m.line + 1
 
@@ -83,4 +83,4 @@ def nap_chat(f):
     except yaml.YAMLError as e:
         raise YamlCuPhap("%s: %s" % (type(e).__name__, e)) from e
     except UnicodeDecodeError as e:
-        raise YamlCuPhap("%s: khong doc duoc theo UTF-8 (%s)" % (getattr(f, "name", "<stream>"), e)) from e
+        raise YamlCuPhap("%s: unreadable UTF-8 (%s)" % (getattr(f, "name", "<stream>"), e)) from e

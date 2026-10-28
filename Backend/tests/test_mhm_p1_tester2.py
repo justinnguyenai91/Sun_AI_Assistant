@@ -702,7 +702,7 @@ print("KQ=" + json.dumps({"kq": out, "bc": "app.dw.build_core" in sys.modules, "
         ("D20 loai_tram schema bo khoa 'khong'", '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM, "khong": _LOAI_TRAM}),',
          '"loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM}),'),
         ("D21 tien to t_md_ doi", 'TIEN_TO = "t_md_"', 'TIEN_TO = "t_mx_"'),
-        ("D22 ten rong chuoi duoc chap nhan", 'self.loi.append("%s phai la chuoi khong rong" % duong)', "pass"),
+        ("D22 ten rong chuoi duoc chap nhan", 'self.loi.append("%s: non-empty string required" % duong)', "pass"),
         ("D23b khoa la khong bi bao", "            if kk not in bat_buoc and kk not in tuy_chon:", "            if False:"),
         ("D24 kieu list khong kiem (nem ngoai le tran)", '            if not isinstance(v, list):\n                return self.loi.append("%s phai la danh sach" % duong)',
          "            if False:\n                pass"),

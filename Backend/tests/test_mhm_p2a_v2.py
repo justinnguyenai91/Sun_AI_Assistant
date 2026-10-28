@@ -340,9 +340,9 @@ def a_khong_khoa(a):
             v.pop("khoa_nha_may", None)
 
 
-for ten, sua, chu in (("khoa t_md_team DJVN khac TMS", khoa_djvn_khac, "khac giua nha may"),
-                      ("khoa t_md_part 2 cot", khoa_hai_cot, "khong duy nhat"),
-                      ("A (ban truoc) khong giu khoa", a_khong_khoa, "sinh lai A")):
+for ten, sua, chu in (("khoa t_md_team DJVN khac TMS", khoa_djvn_khac, "non-unique across factories"),
+                      ("khoa t_md_part 2 cot", khoa_hai_cot, "non-unique across factories"),
+                      ("A (ban truoc) khong giu khoa", a_khong_khoa, "missing")):
     b, l = bien_a(ten.replace(" ", "_"), sua)
     check("N %s -> MoHinhMienLoi (nhac '%s')" % (ten, chu), b is None and l and chu in l, l or "nap_b KHONG loi")
 
@@ -404,7 +404,7 @@ if KH is not None and b0 is not None:
     i_line = [x[0] for x in KH].index("line")
     i_po = [x[0] for x in KH].index("po")
     for ten, khai, chu in (
-            ("khai tay id cho bang A (line)", khai_sua(i_line, 2, "line_id"), "hai nguon"),
+            ("khai tay id cho bang A (line)", khai_sua(i_line, 2, "line_id"), "manual id"),
             ("cot ma khong co trong A (line.i_code_x)", khai_sua(i_line, 3, "i_code_x"), "i_code_x"),
             ("cot ten khong co trong A (line.ten_x)", khai_sua(i_line, 4, "ten_x"), "ten_x"),
             ("bang ngoai A thieu id (po)", khai_sua(i_po, 2, None), "po"),
@@ -417,7 +417,7 @@ if KH is not None and b0 is not None:
           KC is not None and all(x.startswith("t_md_") if isinstance(x, str) else not x[0].startswith("t_md_")
                                  for x in KC), KC)
     r, l = thu(mhm.khoa_cac_bang, b0, (("t_md_line", "line_id", "i_factory_code"),))
-    check("S khoa_cac_bang: khai tay khoa cho bang t_md_* -> MoHinhMienLoi", r is None and l and "hai nguon" in l, l or r)
+    check("S khoa_cac_bang: khai tay khoa cho bang t_md_* -> MoHinhMienLoi", r is None and l and "manual key" in l, l or r)
     r, l = thu(mhm.khoa_cac_bang, b0, ("t_partner_code",))
     check("S khoa_cac_bang: bang ngoai A chi ghi ten -> MoHinhMienLoi", r is None and l and "t_partner_code" in l, l or r)
     # KG_NODE_SOURCE vong qua sinh_node_source (viet tay, id lech A) / thieu nut -> sinh_kg_tree khong im lang dung no
@@ -425,10 +425,10 @@ if KH is not None and b0 is not None:
     i_ns = [x[0] for x in NS].index("line")
     for ten, ns, chu in (
             ("id nut line viet tay lech A", NS[:i_ns] + ((NS[i_ns][:2] + ("line_cu",) + NS[i_ns][3:]),) + NS[i_ns + 1:],
-             "lech A"),
+             "vs A"),
             ("bang nut line viet tay lech A", NS[:i_ns] + ((NS[i_ns][:1] + ("public.t_md_khac",) + NS[i_ns][2:]),)
-             + NS[i_ns + 1:], "lech A"),
-            ("thieu nut line", NS[:i_ns] + NS[i_ns + 1:], "khong co trong KG_NODE_SOURCE")):
+             + NS[i_ns + 1:], "vs A"),
+            ("thieu nut line", NS[:i_ns] + NS[i_ns + 1:], "unknown")):
         r, l = thu(mhm.sinh_kg_tree, b0, ns)
         check("S sinh_kg_tree: %s -> MoHinhMienLoi (nhac '%s')" % (ten, chu),
               r is None and l and l.startswith("MoHinhMienLoi") and chu in l, l or r)

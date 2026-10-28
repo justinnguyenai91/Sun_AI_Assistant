@@ -86,7 +86,7 @@ MONTH_COLS = (("t_stock_closing_report_closing_qty", "stock_closing_report_closi
                "month"))
 _HINT_LINE = ("  docker exec -i sun_dw psql -U sun_dw -d <db> -Atc \"SELECT %s, %s FROM public.%s "
               "WHERE %s !~ '%s' LIMIT 20\"")
-DATE_HINT = "tim dong ngay hong (thay <db> bang ten DB raw):\n" + "\n".join(
+DATE_HINT = "bad-date rows (<db>):\n" + "\n".join(
     [_HINT_LINE % (key, col, tbl, col, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") for tbl, key, col in DATE_COLS]
     + [_HINT_LINE % (key, col, tbl, col, MONTH_RX) for tbl, key, col in MONTH_COLS])
 
@@ -1326,7 +1326,7 @@ GRANT_TAIL = ("\n-- >>> B27b quyen {r}\n"
 # view/matview/ham SECURITY DEFINER do superuser tao chay bang quyen CHU -> sun_reader doc duoc HR qua chung.
 CORE_FUNCTIONS_OK = {
     # core_05_util.sql (B03d): che email/so may trong chu tu go; SECURITY INVOKER, chi xu ly chuoi dau vao
-    "clean_text(text)": "B03d che thong tin lien lac trong chu tu go",
+    "clean_text(text)": "B03d masks contact info",
 }
 # B03g: DB gop hai nha may (build_sun_core). Khai bao o day chu khong o build_sun_core vi _check_reader_acl cua
 # chinh file nay phai biet sun_reader duoc cap quyen hop le o dau: thieu thi build_core --check SAI ngay khi
@@ -1457,7 +1457,7 @@ def _ghep_sinh(ten: str, txt: str) -> str:
     for dau, sinh in SQL_SINH.get(ten, {}).items():
         dong = [ln for ln in txt.split("\n") if ln.strip() == dau]
         if len(dong) != 1:
-            raise CoreError("%s: dong danh dau %r phai co dung 1 lan (co %d)" % (ten, dau, len(dong)))
+            raise CoreError("%s: marker %r count=%d, expected 1" % (ten, dau, len(dong)))
         txt = txt.replace(dong[0] + "\n", sinh())
     return txt
 

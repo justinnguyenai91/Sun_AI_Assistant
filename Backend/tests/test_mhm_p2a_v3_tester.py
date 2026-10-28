@@ -154,7 +154,7 @@ a = copy.deepcopy(A0)
 for nm in NM:
     for e in a["nha_may"][nm]["canh"]:
         e.pop("cot_nha_may", None)
-phai_loi("2 A ban cu: moi canh mat cot_nha_may", "sinh lai A", a=a)
+phai_loi("2 A ban cu: moi canh mat cot_nha_may", "missing", a=a)
 
 # ============================================================================================ 3. B khong khai cot
 KHOA = "pr_i_factory_code"

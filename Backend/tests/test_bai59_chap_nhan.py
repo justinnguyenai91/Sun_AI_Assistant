@@ -662,6 +662,49 @@ BASELINE_BO_SUNG_B102C1 = {
     'planner/scope_filters.py': {'922d33376535': 1},
     # ten_goi_map.py: 라인 (line) / 모델 (model) = tu vung ten goi cot/doi tuong (bang ten goi chung, da co 2 ban moi chuoi).
     'planner/ten_goi_map.py': {'f3cd692f5481': 1, 'f9f4d4113aa1': 1},
+    # MHM-B1-LOC (S2 duyet): config/mo_hinh_mien.yaml = nguon chung ten vi/en/ko THEO LOAI CAP (tai lieu mo hinh mien
+    # muc 2.2, chu SP duyet 22/10); moi dong ten_ko duoi day la ten tieng Han cua mot loai cap / ten HQ, khong phai
+    # chuoi Hangul rai rac hieu cau. Moi hash co ly do rieng (hash = sha256(dong da strip, utf-8)[:12], dem = 1).
+    'config/mo_hinh_mien.yaml': {
+        # factory: ten_ko 공장 (nha may) — ten loai cap theo muc 2.2.
+        'b169904202ce': 1,
+        # plant: ten_ko 플랜트 (xuong) — ten loai cap theo muc 2.2.
+        '858af7460f88': 1,
+        # team: ten_ko 팀 (to) — ten loai cap theo muc 2.2.
+        'b56dea6ce48f': 1,
+        # group: ten_ko 그룹 (nhom) — ten loai cap theo muc 2.2.
+        'c55d5a40a920': 1,
+        # part: ten_ko 파트 (bo phan) — ten loai cap theo muc 2.2.
+        'abb1d2d9aeca': 1,
+        # line: ten_ko 라인 (line / day chuyen) — ten loai cap theo muc 2.2.
+        'e3f2c87b5bea': 1,
+        # process: ten_ko 공정 (cong doan) — ten loai cap theo muc 2.2.
+        'e8f49bb84508': 1,
+        # work_station: ten_ko 작업장, 스테이션 (tram) — ten loai cap theo muc 2.2.
+        'e5eadcd47725': 1,
+        # equipment_id: ten_ko 설비, 장비 (may / thiet bi) — ten loai cap theo muc 2.2.
+        'f66d7e68f5c4': 1,
+        # equipment_group: ten_ko 설비그룹 (nhom may) — ten loai cap theo muc 2.2.
+        '5422c85d458d': 1,
+        # equipment_code: ten_ko 설비모델 (loai may) — ten loai cap theo muc 2.2 (dong co ghi chu chot SP 24/10).
+        '704556930c95': 1,
+        # stock: ten_ko 창고 (kho) — ten loai cap theo muc 2.2.
+        '5f1006ca583e': 1,
+        # zone: ten_ko 구역 (khu) — ten loai cap theo muc 2.2.
+        '86734635e91a': 1,
+        # bin: ten_ko 빈 (o / bin) — ten loai cap theo muc 2.2.
+        '8470a7a5a32b': 1,
+        # shift_info: ten_ko 근무조, 교대 (ca) — ten loai cap theo muc 2.2.
+        'ffe2dc6f9a71': 1,
+        # work_form: ten_ko 근무형태 (hinh thuc lam viec) — ten loai cap theo muc 2.2.
+        '44b23ea96391': 1,
+        # material_group: ten_ko 자재그룹 (nhom vat tu) — ten loai cap theo muc 2.2.
+        'e77d5ce258f4': 1,
+        # material_master: ten_ko 자재 (vat tu) — ten loai cap theo muc 2.2.
+        'e02a6097ac03': 1,
+        # muc 4 ten HQ: ten_ko [전사] (toan cong ty) — ten chung cua HQ trong cung nguon ten, khong phai loai cap.
+        '904f1669b38a': 1,
+    },
 }
 for _f, _cnt in BASELINE_BO_SUNG_B102C1.items():
     _b = BASELINE_RATCHET.setdefault(_f, {})

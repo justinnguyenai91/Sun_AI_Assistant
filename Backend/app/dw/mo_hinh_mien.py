@@ -131,11 +131,11 @@ def _mot_cot(theo_nm, muc, truong):
     mot ban cho ca hai). MOT luat cho cot canh va cot PK. -> (cot, loi | None)."""
     thieu = [nm for nm, v in theo_nm.items() if v is None]
     if thieu:
-        return None, ("%s: A (%s) khong giu %s — sinh lai A bang python -m app.dw.quet_luoc_do --json"
-                      % (muc, ", ".join(thieu), truong))
+        # Regenerate A with: python -m app.dw.quet_luoc_do --json
+        return None, ("%s: A (%s) missing %s" % (muc, ", ".join(thieu), truong))
     ds = list(theo_nm.values())
     if len(ds[0]) != 1 or any(v != ds[0] for v in ds):
-        return None, ("%s: %s trong A khong duy nhat / khac giua nha may: %s"
+        return None, ("%s: %s non-unique across factories: %s"
                       % (muc, truong, ", ".join("%s %r" % kv for kv in theo_nm.items())))
     return ds[0][0], None
 
@@ -150,7 +150,7 @@ def _thieu_cot(a, loai, cot, vai):
     """KG dung cot `cot` cua loai `loai` (vai tro `vai`) -> cot phai co trong `cot` cua loai o MOI nha may cua A."""
     thieu = [nm for nm, d in sorted(a["nha_may"].items())
              if cot not in ((d["loai_cap"].get(TIEN_TO + loai) or {}).get("cot") or [])]
-    return "loai %s: cot %r (%s) khong co trong cot cua A (%s)" % (loai, cot, vai, ", ".join(thieu)) if thieu else None
+    return "type %s: column %r (%s) missing in A (%s)" % (loai, cot, vai, ", ".join(thieu)) if thieu else None
 
 
 def _cot_khoa_a(a, loai, truong):
@@ -271,7 +271,7 @@ class _Kiem:
                 self.loi.append("%s phai la chuoi" % duong)
         elif loai == "str_ne":
             if not isinstance(v, str) or not v.strip():
-                self.loi.append("%s phai la chuoi khong rong" % duong)
+                self.loi.append("%s: non-empty string required" % duong)
         elif loai == "bool":
             if not isinstance(v, bool):
                 self.loi.append("%s phai la true / false" % duong)
@@ -280,14 +280,14 @@ class _Kiem:
                 self.loi.append("%s phai la mot trong %s" % (duong, list(k[1])))
         elif loai == "bang_a":   # bang t_md_* phai la DUNG bang tai lieu neu va co trong A cua MOI nha may
             if v != k[1]:
-                self.loi.append("%s phai la %s (bang tai lieu neu), khong phai %r" % (duong, k[1], v))
+                self.loi.append("%s: expected %s, got %r" % (duong, k[1], v))
             elif any(v[len(TIEN_TO):] not in tap for tap in self.loai_a.values()):
                 for nm, tap in self.loai_a.items():
                     if v[len(TIEN_TO):] not in tap:
                         self.loi.append("%s: bang %r khong co trong A (%s)" % (duong, v, nm))
         elif loai == "loai":
             if not isinstance(v, str) or not v.strip():
-                return self.loi.append("%s phai la ten loai cap (chuoi khong rong)" % duong)
+                return self.loi.append("%s: level type name required" % duong)
             self.dung.add(v)
             for nm, tap in self.loai_a.items():
                 if v not in tap:
@@ -298,7 +298,7 @@ class _Kiem:
     def _obj(self, v, k, duong):
         bat_buoc, tuy_chon = k[1], k[2]
         if not isinstance(v, dict):
-            return self.loi.append("%s phai la dict co khoa %s" % (duong, sorted(bat_buoc)))
+            return self.loi.append("%s: dict with keys %s required" % (duong, sorted(bat_buoc)))
         for kk in v:
             if kk not in bat_buoc and kk not in tuy_chon:
                 self.loi.append("%s.%s: khoa la (cho phep: %s)" % (duong, kk, sorted(set(bat_buoc) | set(tuy_chon))))
@@ -340,11 +340,11 @@ def nap_b(duong_b=None, duong_a=None):
         except YamlChatLoi as e:            # hop dong loi cua loader (mot lop): trung khoa, cu phap, ma hoa
             raise MoHinhMienLoi("mo_hinh_mien.yaml %s (%s): %s" % (e.loai, f.name, e)) from e
     if not isinstance(b, dict):
-        raise MoHinhMienLoi("B rong hoac khong phai dict")
+        raise MoHinhMienLoi("B empty or not dict")
     a = nap_a(duong_a)
     loai, canh = _loai_a(a)
     if set(a["nha_may"]) != set(load_raw.LIVE):
-        raise MoHinhMienLoi("A co nha may %s nhung load_raw.LIVE la %s" % (sorted(a["nha_may"]), sorted(load_raw.LIVE)))
+        raise MoHinhMienLoi("A factories %s vs LIVE %s" % (sorted(a["nha_may"]), sorted(load_raw.LIVE)))
 
     # ---- pha 1: hinh dang + loai co trong A + ten cho MOI loai dung (tap loai dung do SCHEMA tu gom) ----
     kiem = _Kiem(loai)
@@ -352,11 +352,11 @@ def nap_b(duong_b=None, duong_a=None):
     ten = b.get("ten_loai")
     if isinstance(ten, dict):
         for k in sorted(kiem.dung - set(ten), key=str):
-            kiem.loi.append("ten_loai thieu loai B dung: %s" % k)
+            kiem.loi.append("ten_loai missing: %s" % k)
         for k in sorted(set(ten) - kiem.dung, key=str):   # ten khong loai nao dung = cau hinh chet / troi lech
-            kiem.loi.append("ten_loai co ten cho loai B khong dung o dau: %s" % k)
+            kiem.loi.append("ten_loai unknown: %s" % k)
     if kiem.loi:
-        raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A / schema:\n  " + "\n  ".join(kiem.loi))
+        raise MoHinhMienLoi("B mismatch:\n  " + "\n  ".join(kiem.loi))
 
     # ---- pha 2: ngu nghia (du lieu da dung hinh dang) ----
     loi = []
@@ -373,8 +373,7 @@ def nap_b(duong_b=None, duong_a=None):
             k = (e["cha"], e["con"])
             canh_ok(k[0], k[1], "vai_tro_canh.%s" % vai)
             if k in da_khai:
-                loi.append("vai_tro_canh: canh %s -> %s khai hai lan (%s va %s); moi canh chi mot vai tro"
-                           % (k[0], k[1], da_khai[k], vai))
+                loi.append("vai_tro_canh: %s -> %s (%s, %s) twice" % (k[0], k[1], da_khai[k], vai))
             da_khai.setdefault(k, vai)
     # Moi canh A (co o MOI nha may) giua hai loai B dung phai co vai tro: B la mo hinh cua cac loai no dung, canh A
     # khong vai tro = mo hinh thieu. Vd bo mot canh 'chua' giua cay (process -> work_station) lam cay to chuc KG dut ma
@@ -382,13 +381,12 @@ def nap_b(duong_b=None, duong_a=None):
     # phai noi thang. Canh chi co o mot nha may khong xet o day (B khong khai duoc: canh_ok doi co o moi nha may).
     for k in sorted(set.intersection(*(set(t) for t in canh.values()))):
         if k[0] in kiem.dung and k[1] in kiem.dung and k not in da_khai:
-            loi.append("vai_tro_canh: canh A %s -> %s (hai loai B dung) chua co vai tro (%s)" % (k[0], k[1], "/".join(VAI_TRO)))
+            loi.append("canh A %s -> %s missing" % (k[0], k[1]))
     chua = {(e["cha"], e["con"]) for e in vt["chua"]}
     cha_cua, goc, cay_cua = _cay_chua(chua)
     for con, chas in sorted(cha_cua.items()):
         if len(chas) > 1:
-            loi.append("vai_tro_canh.chua: loai %s co %d cha 'chua' (%s); cong don chi dung khi moi loai co mot cha"
-                       % (con, len(chas), ", ".join(sorted(chas))))
+            loi.append("vai_tro_canh.chua: %s x%d (%s)" % (con, len(chas), ", ".join(sorted(chas))))
 
     # luat: ma duy nhat; cap thuoc mot cay 'chua' (goc suy ra tu canh, khong khai tay)
     luat = b["luat"]
@@ -398,24 +396,24 @@ def nap_b(duong_b=None, duong_a=None):
     for lu in luat:
         for x in lu["cap"]:
             if x not in cay_cua:
-                loi.append("luat.%s: cap %s khong thuoc cay 'chua' nao (cay: goc %s)" % (lu["ma"], x, goc))
+                loi.append("luat.%s: %s not in tree (%s)" % (lu["ma"], x, goc))
 
     # truc ngay: luat L4 phai khai; moi chi so thuoc dung mot truc hoac khai 'khong_gan'
     l4 = [lu for lu in luat if lu["ma"] == LUAT_TRUC]
     if not l4 or "truc" not in l4[0]:
-        loi.append("luat.%s phai co mat va khai `truc` (hai truc ngay %s)" % (LUAT_TRUC, "/".join(TRUC_NGAY)))
+        loi.append("luat.%s needs truc (%s)" % (LUAT_TRUC, "/".join(TRUC_NGAY)))
     else:
         truc = l4[0]["truc"]
         o_dau = {}
         for t, cs in [(t, truc[t]["chi_so"]) for t in TRUC_NGAY] + [("khong_gan", truc.get("khong_gan", []))]:
             for x in cs:
                 if x not in b["chi_so"]:
-                    loi.append("luat.%s.truc.%s: chi so %r khong co trong chi_so cua B" % (LUAT_TRUC, t, x))
+                    loi.append("luat.%s.truc.%s: %r unknown" % (LUAT_TRUC, t, x))
                 if x in o_dau:
-                    loi.append("luat.%s.truc: chi so %s o ca %s va %s" % (LUAT_TRUC, x, o_dau[x], t))
+                    loi.append("luat.%s.truc: %s in %s, %s" % (LUAT_TRUC, x, o_dau[x], t))
                 o_dau.setdefault(x, t)
         for x in sorted(set(b["chi_so"]) - set(o_dau)):
-            loi.append("luat.%s.truc: chi so %s chua gan truc (khai vao san_xuat / lich hoac khong_gan)" % (LUAT_TRUC, x))
+            loi.append("luat.%s.truc: %s unassigned" % (LUAT_TRUC, x))
 
     # ten: khong hai loai chung mot ten (tung ngon ngu)
     for ng in NGON_NGU:
@@ -425,11 +423,11 @@ def nap_b(duong_b=None, duong_a=None):
                 dem.setdefault(ten_chuan(x), set()).add(k)
         for x, ks in sorted(dem.items()):
             if len(ks) > 1:
-                loi.append("ten_loai: %s %r trung giua cac loai %s" % (ng, x, sorted(ks)))
+                loi.append("ten_loai: %s %r shared %s" % (ng, x, sorted(ks)))
 
     # HQ: quy tac loai tru khong duoc loai het nha may
     if not nha_may_hq(b):
-        loi.append("hq.bo_ma_nha_may %r loai het nha may LIVE %r" % (b["hq"]["bo_ma_nha_may"], load_raw.LIVE))
+        loi.append("hq: %r excludes %r" % (b["hq"]["bo_ma_nha_may"], load_raw.LIVE))
 
     # kg.la_cuoi.cot (co final_yn) la cot cua loai -> phai co trong `cot` cua loai do trong A o moi nha may (MHM-P2a).
     # Loai da co trong A (pha 1); A ban cu khong giu cot (None) -> bao sinh lai A, khong doan.
@@ -437,20 +435,20 @@ def nap_b(duong_b=None, duong_a=None):
         if v.get("cot") is not None:
             for nm, tap in sorted(loai.items()):
                 if tap[k] is None:
-                    loi.append("kg.la_cuoi.%s: A (%s) khong giu cot cua loai %s — sinh lai A" % (k, nm, k))
+                    loi.append("kg.la_cuoi.%s: A (%s) missing %s" % (k, nm, k))
                 elif v["cot"] not in tap[k]:
-                    loi.append("kg.la_cuoi.%s: cot %r khong co trong A (%s)" % (k, v["cot"], nm))
+                    loi.append("la_cuoi.%s: %r missing (%s)" % (k, v["cot"], nm))
 
     # kg.to_chuc: goc phai la goc cay 'chua' va co canh
     goc_tc = b["kg"]["to_chuc"]["goc"]
     if goc_tc not in goc:
-        loi.append("kg.to_chuc.goc %r khong phai goc cay 'chua' (goc: %s)" % (goc_tc, goc))
+        loi.append("to_chuc.goc %r (%s)" % (goc_tc, goc))
     elif not canh_to_chuc(b):
-        loi.append("kg.to_chuc.goc %r khong co canh 'chua' nao" % goc_tc)
+        loi.append("to_chuc.goc %r missing" % goc_tc)
     if VAI_TRO[0] not in b["kg"]["rel"]:   # cay to chuc (canh 'chua') la khung cua KG
-        loi.append("kg.rel phai co vai tro %s (cay to chuc)" % VAI_TRO[0])
+        loi.append("kg.rel needs %s" % VAI_TRO[0])
     if loi:
-        raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A / schema:\n  " + "\n  ".join(loi))
+        raise MoHinhMienLoi("B mismatch:\n  " + "\n  ".join(loi))
 
     # ---- pha 3: MOI cot cua cay KG tu A (MHM-P2a), MOT cot, giong nhau o moi nha may, co trong `cot` cua bang:
     #   phia con — cot fk (cot cha trong bang con) va cot ma nha may cua cha trong bang con (canh A);
@@ -477,21 +475,21 @@ def nap_b(duong_b=None, duong_a=None):
     nut_cay = {y for e in cay for y in (e["cha"], e["con"])}
     for x, v in b["kg"].get("cot_nut", {}).items():
         if x not in nut_cay:
-            loi.append("kg.cot_nut.%s: loai %s khong phai nut cay KG (canh co vai tro trong kg.rel)" % (x, x))
+            loi.append("cot_nut.%s: %s off-tree" % (x, x))
             continue
         for vai, cot in v.items():
             qu = COT_NUT_QUY_UOC[vai]
             if cot == qu:
-                loi.append("kg.cot_nut.%s.%s: %r trung quy uoc MES — khai thua, bo di" % (x, vai, cot))
+                loi.append("cot_nut.%s.%s: %r default" % (x, vai, cot))
             elif cot == KHONG_COT:
                 if _thieu_cot(a, x, qu, vai) is None:
-                    loi.append("kg.cot_nut.%s.%s: khai NULL nhung A co cot quy uoc %r" % (x, vai, qu))
+                    loi.append("cot_nut.%s.%s: NULL vs A %r" % (x, vai, qu))
             else:
                 l = _thieu_cot(a, x, cot, "kg.cot_nut.%s.%s" % (x, vai))
                 if l:
                     loi.append(l)
     if loi:
-        raise MoHinhMienLoi("mo_hinh_mien.yaml khong khop luoc do A:\n  " + "\n  ".join(loi))
+        raise MoHinhMienLoi("B mismatch:\n  " + "\n  ".join(loi))
     b["_a"] = a
     return b
 
@@ -512,10 +510,9 @@ def sinh_kg_tree(b, node_source):
         c, p = ten_kg(b, e["con"]), ten_kg(b, e["cha"])
         for t, loai in ((c, e["con"]), (p, e["cha"])):
             if t not in ns:
-                raise MoHinhMienLoi("loai KG %r khong co trong KG_NODE_SOURCE" % t)
+                raise MoHinhMienLoi("KG type %r unknown" % t)
             if ns[t][1:3] != ("public." + TIEN_TO + loai, b["_id"][loai]):
-                raise MoHinhMienLoi("KG_NODE_SOURCE %r %r lech A (public.%s%s, id %s) — sinh bang sinh_node_source"
-                                    % (t, ns[t][1:3], TIEN_TO, loai, b["_id"][loai]))
+                raise MoHinhMienLoi("KG_NODE_SOURCE %r %r vs A" % (t, ns[t][1:3]))
         k = (e["cha"], e["con"])
         kq.append((c, TIEN_TO + e["con"], b["_id"][e["con"]], b["_cot_fk"][k], b["_cot_nha_may_cha"][k], p,
                    TIEN_TO + e["cha"], b["_id"][e["cha"]]))
@@ -560,15 +557,14 @@ def sinh_node_source(b, khai):
         if ten.startswith(TIEN_TO):
             loai = ten[len(TIEN_TO):]
             if cot_id is not None:
-                loi.append("nut %s: khai tay cot id %r cho %s — hai nguon, cot id lay tu PK trong A" % (loai_kg, cot_id,
-                                                                                                     ten))
+                loi.append("node %s: manual id %r for %s" % (loai_kg, cot_id, ten))
             cot_id, l = _cot_khoa_a(b["_a"], loai, "khoa")
             if l:
                 loi.append("nut %s: %s" % (loai_kg, l))
             else:
                 loi += [x for x in (_thieu_cot(b["_a"], loai, c, "nut %s" % loai_kg) for c in khac if c != "NULL") if x]
         elif not cot_id:
-            loi.append("nut %s: bang %s ngoai A (khong phai t_md_*) phai khai cot id" % (loai_kg, bang))
+            loi.append("node %s: %s needs id" % (loai_kg, bang))
         kq.append((loai_kg, bang, cot_id) + tuple(khac))
     # MHM-P2b1: nut cay KG chua co trong `khai` (loai MOI) -> SINH: id = PK trong A, ma / ten / trang thai = quy uoc MES
     # (COT_NUT_QUY_UOC) hoac ngoai le kg.cot_nut (nap_b da kiem co trong A). Loai cu giu khai tay (P5 se doi).
@@ -578,14 +574,14 @@ def sinh_node_source(b, khai):
         loai_kg = ten_kg(b, loai)
         if loai_kg in da_khai:
             if loai in ngoai_le:
-                loi.append("nut %s: vua khai tay (KG_NODE_KHAI) vua co kg.cot_nut — hai nguon" % loai_kg)
+                loi.append("node %s: double source" % loai_kg)
             continue
         cot = []
         for vai, qu in COT_NUT_QUY_UOC.items():
             c = ngoai_le.get(loai, {}).get(vai, qu)
             l = None if c == KHONG_COT else _thieu_cot(b["_a"], loai, c, "nut %s" % loai_kg)
             if l:
-                loi.append(l + " — loai khac quy uoc MES thi khai ngoai le kg.cot_nut.%s.%s" % (loai, vai))
+                loi.append(l + " — see kg.cot_nut.%s.%s" % (loai, vai))
             cot.append(c)
         kq.append((loai_kg, "public." + TIEN_TO + loai, b["_id"][loai]) + tuple(cot))
     _loi_nguon("KG_NODE_SOURCE", loi)
@@ -606,13 +602,13 @@ def khoa_cac_bang(b, khai):
     for x in khai:
         if isinstance(x, str):
             if not x.startswith(TIEN_TO):
-                loi.append("%s: bang ngoai A (khong phai t_md_*) phai khai (bang, cot id, cot nha may)" % x)
+                loi.append("%s: external table needs key" % x)
                 continue
             r = [_cot_khoa_a(b["_a"], x[len(TIEN_TO):], t) for t in ("khoa", "khoa_nha_may")]
             loi += [l for _c, l in r if l]
             kq.append((x, r[0][0], r[1][0]))
         elif x[0].startswith(TIEN_TO):
-            loi.append("%s: khai tay khoa %r — hai nguon, khoa lay tu PK trong A" % (x[0], tuple(x[1:])))
+            loi.append("%s: manual key %r vs A PK" % (x[0], tuple(x[1:])))
         else:
             kq.append(tuple(x))
     _loi_nguon("CATALOG_UNIQUE", loi)

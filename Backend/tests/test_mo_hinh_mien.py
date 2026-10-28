@@ -207,7 +207,7 @@ try:
 
     def a_bo_final_yn(d):
         d["nha_may"]["TMS"]["loai_cap"]["t_md_process"]["cot"].remove("final_yn")
-    do_loi("bo final_yn khoi t_md_process cua A (TMS)", sua_a=a_bo_final_yn, mong="'final_yn' khong co trong A (TMS)")
+    do_loi("bo final_yn khoi t_md_process cua A (TMS)", sua_a=a_bo_final_yn, mong="'final_yn' missing (TMS)")
 
     def b_cot_la(d):
         d["kg"]["la_cuoi"]["process"]["cot"] = "cot_la_xyz"
@@ -220,7 +220,7 @@ try:
     def a_nhieu_cot(d):
         for nm in d["nha_may"]:
             canh_a(d, nm, "t_md_line", "t_md_part")["cot_nha_may"].append("x_factory_code")
-    do_loi("A canh co hai cot nha may", sua_a=a_nhieu_cot, mong="khong duy nhat")
+    do_loi("A canh co hai cot nha may", sua_a=a_nhieu_cot, mong="non-unique")
 
     # MHM-P2a-v3: cau truc P1 cuoi (kg.to_chuc) — khai lai cot nha may cua cha o B, du dung gia tri A, van loi (hai nguon)
     def b_khai_lai(d):
@@ -233,7 +233,7 @@ try:
                 e.pop("cot_nha_may", None)
             for v in nm["loai_cap"].values():
                 v.pop("cot", None)
-    do_loi("A ban cu (truoc P2a, khong giu cot)", sua_a=a_ban_cu, mong="khong giu")
+    do_loi("A ban cu (truoc P2a, khong giu cot)", sua_a=a_ban_cu, mong="missing")
 
     # bo cot nha may cua cha o mot canh cay (A) -> nap_b tu choi va chi dung canh (truoc P2a: bo cot o B)
     def a_bo_canh(d):

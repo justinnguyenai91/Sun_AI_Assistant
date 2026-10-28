@@ -157,13 +157,13 @@ phai_loi("1 A DJVN mat final_yn (TMS con)", "DJVN", a=a)
 a = copy.deepcopy(A0)
 for nm in NM:
     lc(a, nm, "team").pop("khoa")
-phai_loi("1 A ban cu khong giu khoa cua team", "sinh lai A", a=a)
-phai_loi("1 A PK work_station khac giua TMS / DJVN", "khac giua nha may",
+phai_loi("1 A ban cu khong giu khoa cua team", "missing", a=a)
+phai_loi("1 A PK work_station khac giua TMS / DJVN", "non-unique across factories",
          a=doi_pk("work_station", "ws_djvn", chi_nm=("DJVN",))(copy.deepcopy(A0)))
 a = copy.deepcopy(A0)
 for nm in NM:
     lc(a, nm, "line")["khoa"] = ["line_id", "part_id"]
-phai_loi("1 A PK line hai cot (khong phai mot)", "khong duy nhat", a=a)
+phai_loi("1 A PK line hai cot (khong phai mot)", "non-unique", a=a)
 
 # Cot nha may cha khong con o B -> cay dut giua chung (truoc chi lo qua cot_nha_may_cha thua) phai bao truc tiep: moi canh
 # A giua hai loai B dung phai co vai tro
