@@ -392,7 +392,7 @@ def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
 # cho _validate). kiem_khung gop tool/args cu voi khung roi goi hop dong cu (_kiem), sau do kiem cac truong moi theo
 # khoi `khung:` cua ontology.yaml. Truong sai -> bo DUNG truong do (khong bo ca khung), tru loai_cau sai -> None.
 _DOI_TUONG_TOI_DA = 5
-_LOAI_CHUA_HIEU = ("ky", "doi_tuong", "pham_vi", "khac")
+# chua_hieu kinds come from ontology.khung.chua_hieu_loai (see _chua_hieu). 
 # B65-5 schema: loai cau chi khung co -> kind dua vao hop dong cu (_kiem) de kiem tool / args / phep_tinh, roi tra
 # lai loai_cau that. Ten phai co ca o day (cach kiem) LAN trong ontology.khung.loai_cau_them (danh muc).
 _KIND_THAY = {"khai_bao": "chat", "lenh_nguong": "data"}
@@ -907,7 +907,8 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
         loai = x.get("loai")
         loai = loai.strip().lower() if isinstance(loai, str) else ""
         nv = _la_chuoi_con(x.get("nguyen_van"), cau_chuan, cau_bo_dau)
-        if nv and loai in _LOAI_CHUA_HIEU:
+        loai_ok = _chuoi_list(_khung_ontology().get("chua_hieu_loai"))
+        if nv and loai in loai_ok:
             out.append({"nguyen_van": nv, "loai": loai})
         if len(out) >= _DOI_TUONG_TOI_DA:
             break

@@ -716,6 +716,19 @@ for _f, _cnt in BASELINE_BO_SUNG_B102C1.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-35-G2: 6 Korean strings in the shared
+# answer-template source ai/khung_tra_loi.py (not scattered app code).
+# multi_unsupported, multi_reason_no_tool, multi_reason_not_recognized,
+# multi_clarify_no_period, multi_clarify_mixed_periods, multi_clarify_too_many_metrics.
+BASELINE_BO_SUNG_35G2 = {
+    'ai/khung_tra_loi.py': {'eafa0bbc1a83': 1, '69e5f5ecac37': 1, 'c7e28757e652': 1,
+                            'e9f9d9d4fb65': 1, '68906b7c7397': 1, '01ac94010d02': 1},
+}
+for _f, _cnt in BASELINE_BO_SUNG_35G2.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

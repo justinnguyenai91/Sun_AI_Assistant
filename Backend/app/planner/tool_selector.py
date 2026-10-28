@@ -330,6 +330,26 @@ def _khung_danh_muc() -> str:
         return ""
 
 
+def _chua_hieu_loai_prompt() -> str:
+    """Chua_hieu kinds for the tier-1 frame prompt, from the single source shared with hieu_cau
+    (ontology.khung.chua_hieu_loai). No kind is typed here, so adding a kind to the ontology is enough
+    for both the validator and this prompt. Read failure -> a single fallback kind, never a typed list."""
+    try:
+        from .domain_registry import get_registry
+
+        kinds = ((getattr(get_registry(), "_doc", None) or {}).get("khung") or {}).get("chua_hieu_loai")
+        clean = [str(x).strip().lower() for x in (kinds or []) if isinstance(x, str) and str(x).strip()]
+        seen = []
+        for kind in clean:
+            if kind not in seen:
+                seen.append(kind)
+        if seen:
+            return "|".join(seen)
+    except Exception:
+        logger.exception("[Khung] khong doc duoc ontology.khung.chua_hieu_loai cho prompt")
+    return "khac"
+
+
 def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False) -> list:
     ctx_line = json.dumps({k: v for k, v in {
         "factory": ctx.get("factory_code"),
@@ -340,7 +360,11 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
     }.items() if v}, ensure_ascii=False)
-    sys = _RULES + ((_RULES_KHUNG + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    # The constant keeps its original bytes (a ratchet hashes its Hangul example); the effective kind list is
+    # generated from the ontology at build time, replacing the template list below. If the template ever stops
+    # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
+    rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
+    sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
 
@@ -1470,7 +1494,10 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         out["loi"] = _ma_loi(e)
         return out
 
-    choice = ((data or {}).get("choices") or [{}])[0]
+    # Only the real Groq envelope is accepted: choices[0].message.content.
+    # A bare dict or a bare JSON string is not a Groq response, so it
+    # yields no object and falls through to the json_hong path below.
+    choice = ((data or {}).get("choices") or [{}])[0] if isinstance(data, dict) else {}
     if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
         # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
         DEM_KHUNG["length"] += 1

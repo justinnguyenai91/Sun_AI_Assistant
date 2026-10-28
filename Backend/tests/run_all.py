@@ -1545,6 +1545,13 @@ UNIT = [
     ("MUSE BAI57: một nguồn nhà máy sống (factory_registry.LIVE_MAP), ratchet danh sách viết tay", ["tests/test_bai57.py"], ""),
     ("MUSE BAI57 người chấm vòng 1", ["tests/test_rv_BAI57.py"], ""),
     ("MUSE BAI57v2 người chấm vòng 2", ["tests/test_rv_BAI57v2.py"], ""),
+    # MUSE-35-G1: 3.5 nhieu chi so tang 2 plan_metrics + chua_hieu loai chi_so (khong e2e: G2).
+    ("MUSE 3.5 nhieu chi so: plan_metrics tang 2 (36 ca tay + corpus + canary)", ["tests/test_multi_metric_acceptance.py"], ""),
+    ("MUSE 3.5 nhieu chi so: chua_hieu loai chi_so doc tu ontology.khung.chua_hieu_loai", ["tests/test_frame_metric_unknown.py"], ""),
+    ("MUSE 3.5 nhieu chi so: ratchet multi_metric.py khong kien thuc ngon ngu", ["tests/test_multi_metric_ratchet.py"], ""),
+    ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
+    ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
+
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",
      ["tests/test_bai54_v7_luat_tester.py"], "nang"),

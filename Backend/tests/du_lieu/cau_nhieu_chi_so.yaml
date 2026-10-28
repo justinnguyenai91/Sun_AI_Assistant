@@ -1,0 +1,88 @@
+# 3.5 NHIEU acceptance corpus - written BEFORE the code (ATDD). The coding lane must NOT edit it.
+# 66 sentences with several metrics, many surface forms (commas, semicolons, "and/or/hay/hoac", Korean particles,
+# unaccented Vietnamese, mixed languages). Used by the real-LLM eval (when allowed) and the 3.3 shadow run: the LLM must
+# fill the tier-1 frame; the expectations below are what the frame must say, NOT how a parser would split the sentence.
+#
+# Fields:
+#   cau          - user sentence
+#   lang         - vi | en | ko
+#   chi_so       - ontology.metrics keys the frame must list, in sentence order (closed set, Backend/app/config/ontology.yaml)
+#   chua_hieu    - metric-like words NOT in the closed set; each must be a verbatim substring of `cau`
+#                  (they become unsupported / not_recognized in the answer)
+#   ky           - the single shared period phrase (verbatim substring) or null = no period in the sentence
+#   hoi_lai      - present only when the sentence must be asked again: ky_khac_nhau (a different period per metric)
+#                  | thieu_ky (no period and no previous turn)
+# Keys used: defect_count, loss_minutes (dung may), actual_production_qty, plan_qty, oee, defect_percent.
+# test_multi_metric_acceptance.py validates this file (count, languages, substring rule, keys exist in the ontology).
+
+# ===================================================== vi (24)
+- {cau: "lỗi, độ ẩm hôm nay", lang: vi, chi_so: [defect_count], chua_hieu: ["độ ẩm"], ky: "hôm nay"}
+- {cau: "lỗi; độ ẩm hôm nay", lang: vi, chi_so: [defect_count], chua_hieu: ["độ ẩm"], ky: "hôm nay"}
+- {cau: "lỗi hay độ ẩm hôm nay", lang: vi, chi_so: [defect_count], chua_hieu: ["độ ẩm"], ky: "hôm nay"}
+- {cau: "lỗi hoặc độ ẩm hôm nay", lang: vi, chi_so: [defect_count], chua_hieu: ["độ ẩm"], ky: "hôm nay"}
+- {cau: "loi va do am hom nay", lang: vi, chi_so: [defect_count], chua_hieu: ["do am"], ky: "hom nay"}
+- {cau: "lỗi và dừng máy hôm nay", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "hôm nay"}
+- {cau: "dừng máy và lỗi hôm nay", lang: vi, chi_so: [loss_minutes, defect_count], chua_hieu: [], ky: "hôm nay"}
+- {cau: "dung may, loi hom qua", lang: vi, chi_so: [loss_minutes, defect_count], chua_hieu: [], ky: "hom qua"}
+- {cau: "cho tôi lỗi cùng với dừng máy tuần này", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "tuần này"}
+- {cau: "lỗi, dừng máy, oee tháng này", lang: vi, chi_so: [defect_count, loss_minutes, oee], chua_hieu: [], ky: "tháng này"}
+- {cau: "oee với sản lượng thực tế hôm qua", lang: vi, chi_so: [oee, actual_production_qty], chua_hieu: [], ky: "hôm qua"}
+- {cau: "kế hoạch và sản lượng thực tế tuần trước", lang: vi, chi_so: [plan_qty, actual_production_qty], chua_hieu: [], ky: "tuần trước"}
+- {cau: "tỷ lệ lỗi cùng oee tháng trước", lang: vi, chi_so: [defect_percent, oee], chua_hieu: [], ky: "tháng trước"}
+- {cau: "nhiệt độ lò và lỗi hôm nay", lang: vi, chi_so: [defect_count], chua_hieu: ["nhiệt độ lò"], ky: "hôm nay"}
+- {cau: "lỗi, dừng máy, độ ẩm tuần này", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: ["độ ẩm"], ky: "tuần này"}
+- {cau: "độ ẩm, nhiệt độ hôm nay", lang: vi, chi_so: [], chua_hieu: ["độ ẩm", "nhiệt độ"], ky: "hôm nay"}
+- {cau: "lỗi lỗi dừng máy hôm nay", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "hôm nay"}
+- {cau: "cho mình xem lỗi / dừng máy / oee hôm nay nhé", lang: vi, chi_so: [defect_count, loss_minutes, oee], chua_hieu: [], ky: "hôm nay"}
+- {cau: "sản lượng thực tế, oee và lỗi của line 1 hôm nay", lang: vi, chi_so: [actual_production_qty, oee, defect_count], chua_hieu: [], ky: "hôm nay"}
+- {cau: "lỗi và dừng máy", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: null, hoi_lai: thieu_ky}
+- {cau: "lỗi hôm nay và dừng máy tuần trước", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "hôm nay", hoi_lai: ky_khac_nhau}
+- {cau: "oee hôm qua còn sản lượng thực tế tháng này", lang: vi, chi_so: [oee, actual_production_qty], chua_hieu: [], ky: "hôm qua", hoi_lai: ky_khac_nhau}
+- {cau: "ngoài lỗi thì dừng máy hôm nay thế nào", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "hôm nay"}
+- {cau: "lỗi + độ ẩm + dừng máy hôm nay", lang: vi, chi_so: [defect_count, loss_minutes], chua_hieu: ["độ ẩm"], ky: "hôm nay"}
+
+# ===================================================== en (21)
+- {cau: "defect count, humidity today", lang: en, chi_so: [defect_count], chua_hieu: ["humidity"], ky: "today"}
+- {cau: "defect count and humidity today", lang: en, chi_so: [defect_count], chua_hieu: ["humidity"], ky: "today"}
+- {cau: "defect count or humidity today", lang: en, chi_so: [defect_count], chua_hieu: ["humidity"], ky: "today"}
+- {cau: "defects; downtime today", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today"}
+- {cau: "downtime and defects yesterday", lang: en, chi_so: [loss_minutes, defect_count], chua_hieu: [], ky: "yesterday"}
+- {cau: "show me OEE, downtime and defect count this week", lang: en, chi_so: [oee, loss_minutes, defect_count], chua_hieu: [], ky: "this week"}
+- {cau: "plan qty and actual output last week", lang: en, chi_so: [plan_qty, actual_production_qty], chua_hieu: [], ky: "last week"}
+- {cau: "OEE as well as defect rate this month", lang: en, chi_so: [oee, defect_percent], chua_hieu: [], ky: "this month"}
+- {cau: "oven temperature and defects today", lang: en, chi_so: [defect_count], chua_hieu: ["oven temperature"], ky: "today"}
+- {cau: "humidity, temperature today", lang: en, chi_so: [], chua_hieu: ["humidity", "temperature"], ky: "today"}
+- {cau: "defects, downtime, humidity this week", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: ["humidity"], ky: "this week"}
+- {cau: "what are the defects and what is the downtime today", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today"}
+- {cau: "defects/downtime/OEE yesterday", lang: en, chi_so: [defect_count, loss_minutes, oee], chua_hieu: [], ky: "yesterday"}
+- {cau: "actual output plus OEE last month", lang: en, chi_so: [actual_production_qty, oee], chua_hieu: [], ky: "last month"}
+- {cau: "both defects and downtime please, today", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today"}
+- {cau: "defect count, humidity", lang: en, chi_so: [defect_count], chua_hieu: ["humidity"], ky: null, hoi_lai: thieu_ky}
+- {cau: "defects today and downtime last week", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today", hoi_lai: ky_khac_nhau}
+- {cau: "OEE yesterday, actual output this month", lang: en, chi_so: [oee, actual_production_qty], chua_hieu: [], ky: "yesterday", hoi_lai: ky_khac_nhau}
+- {cau: "defects & downtime today", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today"}
+- {cau: "give me OEE or downtime for this week", lang: en, chi_so: [oee, loss_minutes], chua_hieu: [], ky: "this week"}
+- {cau: "defect count, defect count and downtime today", lang: en, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "today"}
+
+# ===================================================== ko (21)
+- {cau: "불량 수량과 온습도 이번 주", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: "이번 주"}
+- {cau: "불량 수량, 온습도 이번 주", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: "이번 주"}
+- {cau: "불량 수량이랑 온습도 오늘", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: "오늘"}
+- {cau: "불량 수량하고 온습도 알려줘 오늘", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: "오늘"}
+- {cau: "불량 수량 또는 온습도 오늘", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: "오늘"}
+- {cau: "불량 수량과 설비 정지 오늘", lang: ko, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "오늘"}
+- {cau: "설비 정지와 불량 수량 어제", lang: ko, chi_so: [loss_minutes, defect_count], chua_hieu: [], ky: "어제"}
+- {cau: "OEE와 불량 수량 이번 달", lang: ko, chi_so: [oee, defect_count], chua_hieu: [], ky: "이번 달"}
+- {cau: "계획 수량과 실제 생산량 지난주", lang: ko, chi_so: [plan_qty, actual_production_qty], chua_hieu: [], ky: "지난주"}
+- {cau: "불량 수량, 설비 정지, OEE 이번 주", lang: ko, chi_so: [defect_count, loss_minutes, oee], chua_hieu: [], ky: "이번 주"}
+- {cau: "불량 수량, 설비 정지, 습도 오늘", lang: ko, chi_so: [defect_count, loss_minutes], chua_hieu: ["습도"], ky: "오늘"}
+- {cau: "온습도와 로 온도 오늘", lang: ko, chi_so: [], chua_hieu: ["온습도", "로 온도"], ky: "오늘"}
+- {cau: "불량 수량과 온습도", lang: ko, chi_so: [defect_count], chua_hieu: ["온습도"], ky: null, hoi_lai: thieu_ky}
+- {cau: "불량 수량은 오늘 설비 정지는 지난주", lang: ko, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "오늘", hoi_lai: ky_khac_nhau}
+- {cau: "OEE 어제 실제 생산량 이번 달", lang: ko, chi_so: [oee, actual_production_qty], chua_hieu: [], ky: "어제", hoi_lai: ky_khac_nhau}
+- {cau: "불량 수량/설비 정지/OEE 어제", lang: ko, chi_so: [defect_count, loss_minutes, oee], chua_hieu: [], ky: "어제"}
+- {cau: "오늘 불량 수량이랑 설비 정지 보여줘", lang: ko, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "오늘"}
+- {cau: "이번 주 OEE 그리고 불량률", lang: ko, chi_so: [oee, defect_percent], chua_hieu: [], ky: "이번 주"}
+- {cau: "불량 수량, 불량 수량 그리고 설비 정지 오늘", lang: ko, chi_so: [defect_count, loss_minutes], chua_hieu: [], ky: "오늘"}
+- {cau: "실제 생산량 및 OEE 지난달", lang: ko, chi_so: [actual_production_qty, oee], chua_hieu: [], ky: "지난달"}
+- {cau: "설비 정지 말고 온습도 오늘", lang: ko, chi_so: [loss_minutes], chua_hieu: ["온습도"], ky: "오늘"}

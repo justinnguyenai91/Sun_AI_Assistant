@@ -455,6 +455,29 @@ _CAU: Dict[str, tuple] = {
         "Could not attach OEE: your account has no permission to view OEE / downtime data in MES; the table shows "
         "output only.",
         "OEE를 결합하지 못했습니다: 계정에 MES의 OEE / 설비 정지 데이터 조회 권한이 없어 표에는 생산량만 표시됩니다."),
+    # MUSE-35-G2: multi-metric answer parts (design section 6). One line names every unsupported item; each item
+    # carries its own reason phrase, so a mixed list still fits on one line. Clarify lines ask again per plan code.
+    "multi_unsupported": ("Chưa trả được: %(names)s.",
+                          "Not covered yet: %(names)s.",
+                          "아직 답변할 수 없습니다: %(names)s."),
+    "multi_reason_no_tool": ("chưa có công cụ", "no tool yet", "도구 없음"),
+    "multi_reason_not_recognized": ("chưa nhận ra chỉ số này", "metric not recognised", "지표를 인식하지 못함"),
+    "multi_clarify_no_period": (
+        "Bạn cho mình mốc thời gian của câu này nhé (ví dụ hôm nay, tuần này, ngày 20/10).",
+        "Please tell me the period for this question (for example today, this week, 20/10).",
+        "이 질문의 기간을 알려 주세요 (예: 오늘, 이번 주, 10/20)."),
+    "multi_clarify_mixed_periods": (
+        "Câu này có nhiều mốc thời gian khác nhau cho từng chỉ số, mình chưa trả chung được. Bạn hỏi từng chỉ số "
+        "với một mốc thời gian, hoặc cho mình một mốc chung nhé.",
+        "This question uses different periods for different metrics, so I cannot answer them together. Please ask "
+        "each metric with one period, or give me a single shared period.",
+        "이 질문은 지표마다 기간이 달라 함께 답변할 수 없습니다. 지표마다 하나의 기간으로 따로 질문해 주시거나, "
+        "공통 기간 하나를 알려 주세요."),
+    "multi_clarify_too_many_metrics": (
+        "Câu này có quá nhiều chỉ số, mình chưa trả hết trong một lần được. Bạn tách thành từng câu ít chỉ số hơn nhé.",
+        "This question has too many metrics for one answer. Please split it into questions with fewer metrics.",
+        "이 질문은 한 번에 답변하기에는 지표가 너무 많습니다. 지표를 줄여 나눠서 질문해 주세요."),
+    "multi_run_error": ("%(ten)s: %(loi)s.", "%(ten)s: %(loi)s.", "%(ten)s: %(loi)s."),
     "ve_bieu_do": ("Biểu đồ %(loai)s theo **%(x)s** cho bảng bạn vừa xem (%(y)s).",
                    "%(loai)s chart by **%(x)s** for the table you just viewed (%(y)s).",
                    "방금 보신 표를 **%(x)s** 기준 %(loai)s 차트로 그렸습니다 (%(y)s)."),

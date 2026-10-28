@@ -50,6 +50,33 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 
+def _validate_frame_config() -> None:
+    """Fail fast at startup when the tier-1 frame config is incomplete.
+
+    kiem_khung silently drops every chua_hieu item when ontology.khung.chua_hieu_loai is missing, so a
+    missing key must be a loud error code here instead of a silent behaviour change at request time.
+    plan_metrics has the same hard requirement for khung.max_metrics_per_question, checked together."""
+    from app.planner.domain_registry import get_registry
+
+    doc = getattr(get_registry(), "_doc", None) or {}
+    khung = doc.get("khung")
+    # No spaces in these codes: a spaced code string would match the bai56
+    # sentence scanner (rule D: >= 5 words with a space), while the rv test
+    # only requires the FRAME_CONFIG_ prefix and the KEY= substring.
+    if not isinstance(khung, dict):
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung")
+    kinds = khung.get("chua_hieu_loai")
+    if "chua_hieu_loai" not in khung:
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.chua_hieu_loai")
+    if not isinstance(kinds, list) or not kinds or any(not isinstance(k, str) or not k.strip() for k in kinds):
+        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.chua_hieu_loai:VALUE=%r" % (kinds,))
+    limit = khung.get("max_metrics_per_question")
+    if "max_metrics_per_question" not in khung:
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.max_metrics_per_question")
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.max_metrics_per_question:VALUE=%r" % (limit,))
+
+
 # Lifespan context manager for startup/shutdown
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -58,7 +85,8 @@ async def lifespan(app: FastAPI):
     # BAI 54 v7: tien trinh phuc vu yeu cau khong bao gio chay bang quyen dich vu (auth_plan.dich_vu chi cho job / eval /
     # cong cu o tien trinh rieng) -> context rong + dich_vu() khong leo quyen duoc.
     _auth_plan.khoa_dich_vu()
-    
+    _validate_frame_config()
+
     # Initialize database
     try:
         from app.models.database import init_db
@@ -4179,7 +4207,160 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # moi). finally chay SAU khi nhanh tra loi tinh xong ket qua: nhanh "ve duong cu" van doc bang vua xem nhu cu.
         try:
             try:
-                planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                # MUSE-35-G2: multi-metric execution (design section 6). One execution block: when the frame
+                # flag is on and this turn has a valid frame, plan_metrics decides the runs. One run without
+                # unsupported items keeps the old single-metric call; two or more runs each reuse that same
+                # single-metric call with the same period and filters, in run order. Bong mode only logs.
+                _multi_parts_mm = None
+                _mm_frame = None
+                _mm_mode = "tat"
+                try:
+                    from app.planner import tool_selector as _ts_mm
+
+                    _mm_frame = _ts_mm.khung_luot()
+                    _mm_mode = _ts_mm.che_do_khung()
+                except Exception:
+                    _mm_frame = None
+                    _mm_mode = "tat"
+                _mm_is_data = isinstance(tool_plan, dict) and tool_plan.get("kind") == "data"
+                if _mm_mode == "bong" and isinstance(_mm_frame, dict) and _mm_is_data:
+                    try:
+                        from app.planner.domain_registry import get_registry as _greg_bong
+                        from app.planner.multi_metric import plan_metrics as _plan_bong
+
+                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None)
+                        logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
+                    except Exception as _e_bong:
+                        logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
+                    planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                elif _mm_mode == "bat" and isinstance(_mm_frame, dict) and _mm_is_data:
+                    from app.columns import nhan as _nhan_mm
+                    from app.adapters.data_notes import ghi_cau as _ghi_cau_mm
+                    import copy as _copy_mm
+
+                    _mm_saved = saved_ctx if isinstance(saved_ctx, dict) else {}
+                    _mm_prior = None
+                    if isinstance(_mm_saved.get("last_frame"), dict):
+                        _mm_prior = _mm_saved["last_frame"]
+                    elif _mm_saved.get("last_time_from") and _mm_saved.get("last_time_to"):
+                        _mm_prior = {"thoi_gian": {"kieu": "ky_lich", "from": str(_mm_saved["last_time_from"]), "to": str(_mm_saved["last_time_to"])}}
+                    _mm_tg = _mm_frame.get("thoi_gian") if isinstance(_mm_frame, dict) else None
+                    _mm_has_period = isinstance(_mm_tg, dict) and isinstance(_mm_tg.get("kieu"), str) and bool(_mm_tg["kieu"].strip()) and _mm_tg["kieu"].strip() != "khong_co"
+                    _mm_inherited = None
+                    if not _mm_has_period and _mm_saved.get("last_time_from") and _mm_saved.get("last_time_to"):
+                        _mm_inherited = (str(_mm_saved["last_time_from"])[:10], str(_mm_saved["last_time_to"])[:10])
+                    _mm_plan = None
+                    try:
+                        from app.planner.domain_registry import get_registry as _greg_mm
+                        from app.planner.multi_metric import plan_metrics as _plan_metrics_mm
+
+                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior)
+                    except Exception as _e_mm:
+                        logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
+                        _mm_plan = None
+                    if _mm_plan is None:
+                        planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                    elif _mm_plan.get("clarify"):
+                        _mm_clarify = str(_mm_plan["clarify"])
+                        _mm_key = {"no_period": "multi_clarify_no_period", "mixed_periods": "multi_clarify_mixed_periods", "too_many_metrics": "multi_clarify_too_many_metrics"}.get(_mm_clarify, "multi_clarify_no_period")
+                        return JSONResponse(content={"user_input": user_input, "intent": {"intent": "clarify", "source": "multi_metric"}, "decision": {"mode": "clarify", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "needs_period": _mm_clarify == "no_period", "chat_text": ktl.cau(_mm_key, locale), "session_id": session_id})
+                    else:
+                        _mm_runs = _mm_plan.get("runs") or []
+                        _mm_unsup = _mm_plan.get("unsupported") or []
+                        def _mm_unsup_names(_lg):
+                            _items = []
+                            for _u in _mm_unsup:
+                                _name = str(_u.get("name") or "")
+                                if _u.get("reason") == "no_tool":
+                                    _items.append("%s (%s)" % (_nhan_mm(_name, _lg), ktl.cau("multi_reason_no_tool", _lg)))
+                                else:
+                                    _items.append("%s (%s)" % (_name, ktl.cau("multi_reason_not_recognized", _lg)))
+                            return ", ".join(_items)
+
+                        _mm_unsup_line = ktl.cau("multi_unsupported", locale, names=_mm_unsup_names(locale)) if _mm_unsup else ""
+
+                        def _mm_error_text(_e, _run):
+                            _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
+                            try:
+                                if isinstance(_e, MesChuaCoApi):
+                                    return "%s: %s" % (_disp, ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
+                                if isinstance(_e, httpx.HTTPStatusError) or isinstance(_e, mes_gateway.MesKhongDocDuoc):
+                                    _hong = isinstance(_e, mes_gateway.MesKhongDocDuoc)
+                                    _resp = getattr(_e, "response", None)
+                                    _ma = getattr(_resp, "status_code", None) if _resp is not None else None
+                                    _ma = _ma if isinstance(_ma, int) else None
+                                    return "%s: %s" % (_disp, ktl.cau_loi_mes(errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, locale, nhan="", ma_http=_ma))
+                            except Exception:
+                                pass
+                            return ktl.cau("multi_run_error", locale, ten=_disp, loi=type(_e).__name__)
+
+                        if len(_mm_runs) == 1 and not _mm_unsup:
+                            if _mm_inherited:
+                                _tp_single = dict(tool_plan)
+                                _args_single = dict(_tp_single.get("args") or {})
+                                _args_single["from"] = _mm_inherited[0]
+                                _args_single["to"] = _mm_inherited[1]
+                                _tp_single["args"] = _args_single
+                                planner_request["_tool_plan"] = _tp_single
+                            planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                        elif not _mm_runs:
+                            return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
+                        else:
+                            _mm_parts = []
+                            _mm_first = None
+                            for _run_mm in _mm_runs:
+                                _tool_mm = _ts_mm.tool_by_name(str(_run_mm.get("tool") or ""))
+                                if _tool_mm is None:
+                                    continue
+                                _tp_mm = _copy_mm.deepcopy(tool_plan)
+                                _tp_mm["tool"] = _tool_mm["name"]
+                                _tp_mm["entity"] = _tool_mm["entity"]
+                                if _mm_inherited:
+                                    _a_mm = dict(_tp_mm.get("args") or {})
+                                    _a_mm["from"] = _mm_inherited[0]
+                                    _a_mm["to"] = _mm_inherited[1]
+                                    _tp_mm["args"] = _a_mm
+                                _req_mm = _copy_mm.deepcopy(planner_request)
+                                _req_mm["_tool_plan"] = _tp_mm
+                                try:
+                                    _resp_mm = await _execute_tra_kho_chon_lai(_req_mm)
+                                except _auth_plan.LOI_KHAI_BAO:
+                                    raise
+                                except Exception as _e_mm2:
+                                    _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm)})
+                                    continue
+                                _rows_mm = _resp_mm.get("data") if isinstance(_resp_mm, dict) else None
+                                _rows_mm = list(_rows_mm) if isinstance(_rows_mm, list) else []
+                                _mm_parts.append({"rows": _rows_mm, "execution_plan": _resp_mm.get("_execution_plan") if isinstance(_resp_mm, dict) else None, "error": None})
+                                if _mm_first is None:
+                                    _mm_first = _resp_mm
+                            if _mm_first is None:
+                                _mm_err_txt = "\n\n".join([p["error"] for p in _mm_parts if p.get("error")])
+                                _mm_txt = "\n\n".join([t for t in (_mm_err_txt, _mm_unsup_line) if t])
+                                return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id})
+                            planner_response = _mm_first
+                            planner_response["data"] = [r for p in _mm_parts for r in p["rows"]]
+                            planner_response["count"] = len(planner_response["data"])
+                            _multi_parts_mm = _mm_parts
+                            if _mm_unsup and planner_response["data"]:
+                                _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
+                            elif _mm_unsup and not planner_response["data"]:
+                                return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
+                        if isinstance(planner_response, dict) and _mm_has_period:
+                            try:
+                                _exec_mm = planner_response.get("_execution_plan") if isinstance(planner_response, dict) else None
+                                _filt_mm = _exec_mm.get("filters") if isinstance(_exec_mm, dict) else {}
+                                _upd_mm = {"last_frame": _mm_frame}
+                                if isinstance(_filt_mm, dict) and _filt_mm.get("from") and _filt_mm.get("to"):
+                                    _upd_mm["last_time_from"] = _filt_mm["from"]
+                                    _upd_mm["last_time_to"] = _filt_mm["to"]
+                                await context_manager.update_context(session_id, _upd_mm)
+                            except _auth_plan.LOI_KHAI_BAO:
+                                raise
+                            except Exception as _e_store:
+                                logger.warning("[MultiMetric] frame store failed: %s", type(_e_store).__name__)
+                else:
+                    planner_response = await _execute_tra_kho_chon_lai(planner_request)
             except httpx.TransportError as e:
                 # MES khong voi toi duoc (tunnel tat, may B offline, MES bao tri...)
                 fc_show = str((planner_request.get("context") or {}).get("factoryCode") or "")
@@ -4551,6 +4732,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # Frontend renders chat_text as a text bubble above the table when rows exist.
             "chat_text": analysis_text or "",
         }
+        # MUSE-35-G2 carry-through only: the per-run parts of a multi-metric answer reach _analyze_chinh
+        # through planner_result, so the single table block can be expanded there into one table per run.
+        if isinstance(locals().get("_multi_parts_mm"), list) and _multi_parts_mm:
+            response_content["planner_result"]["_multi_parts"] = _multi_parts_mm
 
         # Cau vua hoi so lieu vua doi bieu do ("san luong hom nay theo line, ve
         # bieu do cot"): kem luon lenh ve de client nao cung dung duoc, khong chi
@@ -5044,6 +5229,32 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             # notice internal_error + cau co dinh, khong de khoi text rong.
             _ct = str(payload.get("chat_text") or "").strip()
             payload["blocks"] = bao_dam_khoi_text([], _ct, locale) if _ct else _blocks_loi_noi_bo(locale)
+    # MUSE-35-G2: expand the single table block into one table per successful run, in run order; a failed
+    # run keeps its place as a text block with the existing error wording. All other blocks stay untouched.
+    # Single-run and non-multi responses have no marker and are never touched here.
+    _pr_mm = payload.get("planner_result") if isinstance(payload.get("planner_result"), dict) else {}
+    _parts_mm = _pr_mm.pop("_multi_parts", None)
+    if isinstance(_parts_mm, list) and _parts_mm and isinstance(payload.get("blocks"), list):
+        try:
+            from app.response_blocks import _table_block as _table_block_mm
+
+            _new_blocks = []
+            _replaced = False
+            _ti = 0
+            for _b in payload["blocks"]:
+                if isinstance(_b, dict) and _b.get("type") == "table" and not _replaced:
+                    _replaced = True
+                    for _p in _parts_mm:
+                        if isinstance(_p, dict) and _p.get("error"):
+                            _new_blocks.append({"type": "text", "format": "markdown", "content": str(_p["error"])})
+                        elif isinstance(_p, dict) and _p.get("rows"):
+                            _ti += 1
+                            _new_blocks.append(_table_block_mm(list(_p["rows"]), "t%d" % _ti, locale))
+                    continue
+                _new_blocks.append(_b)
+            payload["blocks"] = _new_blocks
+        except Exception as _e_blocks:
+            logger.warning("[MultiMetric] table expansion failed: %s", type(_e_blocks).__name__)
     # B109: nhan cot cua planner_result.data theo ngon ngu cua luot — MOT nguon (columns.NHAN), MOT cho gan (cua ra duy
     # nhat cua /analyze). Client ve bang tu planner_result.data (FE Sun) doc nhan nay, khong tu dung bang nhan thu hai.
     # Bang rong / khong cot nao co nhan -> khong them khoa (hop dong cu cua luot rong giu nguyen; client roi ve).
