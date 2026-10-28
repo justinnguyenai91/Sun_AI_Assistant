@@ -39,7 +39,10 @@ NHA_MAY = ("FAC01", "DJVN1")
 # Loai nut co ten KHONG phai nguoi (doi chieu KG_NODE_SOURCE 09/10): partner la ten cong ty / cua hang (i_national_name),
 # po khong co ten. Them loai moi vao kho ma khong them vao day -> ten bi an, khong lo.
 LOAI_CO_TEN = ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
-               "material", "partner", "po", "symptom", "loss_cause")
+               "material", "partner", "po", "symptom", "loss_cause",
+               # MHM-P2b1 (dev lead P8: them TAY, khong sinh): ten kho / khu / o / hinh thuc lam viec, khong phai nguoi.
+               # shift_info khong co cot ten (NULL) -> khong can (detail_time khong vao KG, chu SP chot Q3=b 24/10).
+               "stock", "zone", "bin", "work_form")
 BUOC_MAC_DINH = 4
 BUOC_TRAN = 4  # dac ta: lan 1-4 buoc; hub da chan nhung 5 buoc qua po/partner van phu gan ca nha may
 DEFAULT_RA = os.path.join(jd.REPO, "_data", "bao_cao", "xem-graph.html")

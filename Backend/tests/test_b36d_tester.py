@@ -129,10 +129,21 @@ def with_sql(pairs, fn):
 
 
 # ---- phan thuan: tim cau goc trong SQL de dot bien co cho bam
-_core_txt = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
+# MHM-P2b1: canh cay KG SINH (bc._kg_cay_canh_sql) ghep vao dong danh dau luc load_sql -> doc SQL DA GHEP (SQL chay that)
+_core_txt = bc._ghep_sinh("core_98_kg.sql", open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read())
+
+
+def build_da_ghep(T, d):
+    """build_db tren ban sao da ghi SQL DA GHEP: tat ghep (bc.SQL_SINH rong) trong luc build, tra lai sau."""
+    sinh = dict(bc.SQL_SINH)
+    bc.SQL_SINH.clear()
+    try:
+        bc.build_db(T, "FAC01", sql_dir=d)
+    finally:
+        bc.SQL_SINH.update(sinh)
 check("core_98_kg: %d CASE cha (moi tang cay)" % _core_txt.count(PARENT_CASE),
       _core_txt.count(PARENT_CASE) == len(bc.KG_TREE))
-_src = bc._kg_edge_src_sql("DJVN1", [bc.KG_TREE_REL])
+_src = bc._kg_edge_src_sql("DJVN1", sorted(set(bc.KG_TREE_RELS.values())))  # MHM-P2b1: moi rel cay (chua + phan_loai)
 check("_kg_edge_src_sql DJVN1: cha doc theo (pk, nha may cua con) o moi tang",
       _src.count("WHERE (y.") >= 2 * len(bc.KG_TREE) and "AND y.i_state = 'DELETED'" in _src)
 try:
@@ -149,12 +160,12 @@ def mutate_build(T, label, old, new, count=None):
         d = os.path.join(tmp, "sql")
         shutil.copytree(bc.SQL_DIR, d)
         p = os.path.join(d, "core_98_kg.sql")
-        txt = open(p, encoding="utf-8").read()
+        txt = bc._ghep_sinh("core_98_kg.sql", open(p, encoding="utf-8").read())
         k = txt.count(old)
         txt2 = txt.replace(old, new) if count is None else txt.replace(old, new, count)
         open(p, "w", encoding="utf-8").write(txt2)
         check("dot bien %s: tim thay %d cho" % (label, k), k >= 1 and txt2 != txt)
-        bc.build_db(T, "FAC01", sql_dir=d)
+        build_da_ghep(T, d)
         e = bc.check_db(T, "FAC01", {})
         check("dot bien %s -> --check SAI (%d loi)" % (label, len(e)), len(e) > 0)
     finally:
@@ -216,7 +227,7 @@ def docker_part():
         check("dot bien tinh lai bo ngay cha: tim %d, --check SAI (%d loi)" % (k, len(e1)), k >= 1 and len(e1) > 0)
 
         # ---- dot bien SQL core (ban chep trong mkdtemp); cuoi cung vi dung lai mes_core
-        mutate_build(T, "core bo least cha ca 8 tang", PARENT_CASE, "NULL::date")
+        mutate_build(T, "core bo least cha moi tang cay", PARENT_CASE, "NULL::date")
         # tang line->process la CASE cha thu 6, tram->may thu 8: bo tung cai
         parts = _core_txt.split(PARENT_CASE)
         for idx, lab in ((5, "line->process"), (7, "tram->may")):
@@ -229,7 +240,7 @@ def docker_part():
                 open(os.path.join(d, "core_98_kg.sql"), "w", encoding="utf-8").write(txt)
                 check("dot bien core chi tang %s: doi dung 1 cho" % lab,
                       txt.count(PARENT_CASE) == len(bc.KG_TREE) - 1)
-                bc.build_db(T, "FAC01", sql_dir=d)
+                build_da_ghep(T, d)
                 e = bc.check_db(T, "FAC01", {})
                 check("dot bien core chi tang %s -> --check SAI (%d loi)" % (lab, len(e)), len(e) > 0)
             finally:

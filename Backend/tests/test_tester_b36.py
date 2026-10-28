@@ -219,14 +219,20 @@ def docker_part():
             d = os.path.join(tmp, "sql_" + str(abs(hash(name))))
             shutil.copytree(bc.SQL_DIR, d)
             f = os.path.join(d, "core_98_kg.sql")
-            s0 = open(f, encoding="utf-8").read()
+            # MHM-P2b1: canh cay KG SINH -> ghi SQL DA GHEP roi sua; build tat ghep (bc.SQL_SINH rong) — xem duoi
+            s0 = bc._ghep_sinh("core_98_kg.sql", open(f, encoding="utf-8").read())
             if s0.count(old) < 1:
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue
             with open(f, "w", encoding="utf-8") as fh:
                 fh.write(s0.replace(old, new, cnt))
+            sinh = dict(bc.SQL_SINH)
+            bc.SQL_SINH.clear()
             try:
-                bc.build_db(DB, "FAC01", sql_dir=d)
+                try:
+                    bc.build_db(DB, "FAC01", sql_dir=d)
+                finally:
+                    bc.SQL_SINH.update(sinh)
                 em = bc.check_db(DB, "FAC01")
                 check("dot bien SQL '%s' -> --check SAI lech tinh lai %s" % (name, em),
                       has(em, "kg_edge lech phep tinh lai doc lap"))

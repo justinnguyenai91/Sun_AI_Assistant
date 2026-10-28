@@ -62,12 +62,19 @@ def check(name, cond):
 
 # --------------------------------------------------------------------------- phan thuan
 check("KG_TABLES nam cuoi ALL_TABLES", bc.KG_TABLES == ("kg_node", "kg_edge") and bc.ALL_TABLES[-2:] == bc.KG_TABLES)
-check("14 loai nut (B38 + symptom, B39 + loss_cause)",
+# MHM-P2b1: detail_time KHONG la loai nut (chu SP chot Q3=b 24/10: gio nghi la thuoc tinh cua ca)
+check("22 loai nut (B38 + symptom, B39 + loss_cause, MHM-P2b1 + cay Kho stock/zone/bin + cay Ca work_form/shift_info"
+      " + Thiet bi/vat tu equipment_group/equipment_class/material_group sinh tu B)",
       bc.KG_NODE_TYPES == ("factory", "plant", "team", "group", "part", "line", "process", "work_station", "equipment",
-                           "material", "partner", "po", "symptom", "loss_cause"))
+                           "material", "partner", "po", "symptom", "loss_cause", "stock", "zone", "bin", "work_form",
+                           "shift_info", "equipment_group", "equipment_class", "material_group"))
 check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi + 4 dung may + 2 xuat kho "
       "+ 2 NCC theo ngay + khieu nai + bao tri + dat mua B40d1 (khong con ncc_cap)",
-      len(bc.KG_RELS) == 31 and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
+      len(bc.KG_RELS) == 37 and {x for x in bc.KG_RELS if x[1] == "phan_loai"} == {  # MHM-P2b1: +3 canh phan_loai
+          ("equipment_group", "phan_loai", "equipment_class"), ("equipment_class", "phan_loai", "equipment"),
+          ("material_group", "phan_loai", "material")}
+      and {x for x in bc.KG_RELS if x[1] == "chua"} >= {  # MHM-P2b1: +3 canh chua cay Kho/Ca (Q3=b: khong shift_info>detail_time)
+          ("stock", "chua", "zone"), ("zone", "chua", "bin"), ("work_form", "chua", "shift_info")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_PUR} == {
           ("partner", "ncc_dat_mua", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_CLAIM_MAINT} == {
           ("partner", "khieu_nai", "material"), ("line", "may_bao_tri", "equipment")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_RECEIPT} == {
           ("partner", "ncc_giao_vat_tu", "material"), ("partner", "ncc_kiem_nhap", "material")} and {x for x in bc.KG_RELS if x[1] in bc.KG_REL_MOVE} == {
@@ -82,7 +89,8 @@ check("quan he: 8 tang cay + bom_con + 2 PO + ncc_da_nhap + po_quet_tram + 7 loi
       and ("partner", "ncc_da_nhap", "material") in bc.KG_RELS
       and not any(r == "ncc_cap" for _s, r, _d in bc.KG_RELS)
       and ("work_station", "chua", "equipment") in bc.KG_RELS and ("material", "bom_con", "material") in bc.KG_RELS)
-_sql98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
+# MHM-P2b1: SQL chay that (doan core_98_kg.sql cua load_sql(), manh cay KG sinh da ghep)
+_sql98 = bc.load_sql().split("-- >>> core_98_kg.sql\n", 1)[1].split("\n-- >>> ", 1)[0]
 _code98 = "\n".join(ln.split("--", 1)[0] for ln in _sql98.lower().splitlines())
 check("core_98 khong jsonb / json", "json" not in _code98)
 # B37: dieu kien "luot nao thanh canh" cua phep cong nguoc GIONG HET WHERE cua core_98_kg_n1
@@ -313,6 +321,15 @@ _GOLD = ("WITH RECURSIVE w(t, i, d) AS (SELECT '{t}'::text, ({i})::bigint, 0 UNI
          "e.src_type = w.t AND e.src_id = w.i UNION ALL SELECT e.src_type, e.src_id FROM \"core\".kg_edge e WHERE "
          "e.factory = '{f}' AND e.dst_type = w.t AND e.dst_id = w.i) n WHERE w.d < {s}) SELECT DISTINCT t || ':' || i "
          "FROM w")
+# MHM-P2b1 (P8, Q8=a): walk bo rel di_walk: false cua B (phan_loai) o CA HAI nhanh; bo loc -> chuoi vang cu tung byte
+_LOC = " AND e.rel NOT IN (%s)" % ", ".join("'%s'" % r for r in bc.KG_WALK_BO_REL)
+check("MHM-P2b1 KG_WALK_BO_REL == ('phan_loai',) (sinh tu B)", bc.KG_WALK_BO_REL == ("phan_loai",))
+_GOLD_CU = _GOLD
+_GOLD = _GOLD_CU.replace("e.src_id = w.i UNION", "e.src_id = w.i%s UNION" % _LOC).replace(
+    "e.dst_id = w.i) n", "e.dst_id = w.i%s) n" % _LOC)
+check("MHM-P2b1 walk_sql: loc rel o dung 2 cho, bo loc == chuoi vang cu",
+      bsc.walk_sql("FAC01", "line", 1).count(_LOC) == 2
+      and bsc.walk_sql("FAC01", "line", 1).replace(_LOC, "") == _GOLD_CU.format(t="line", i=1, f="FAC01", s=4))
 for _a, _k, _g in ((("FAC01", "line", 1), {}, dict(t="line", i=1, f="FAC01", s=4)),
                    (("DJVN1", "po", 500), dict(steps=1), dict(t="po", i=500, f="DJVN1", s=1)),
                    (("FAC01", "material", -9223372036854775808), dict(steps=0),
@@ -383,7 +400,9 @@ TMS_WALK = {"line:1", "part:1", "process:10", "po:500", "group:1", "line:2", "wo
 DJVN_WALK = {"line:1", "process:10", "po:500", "po:501", "work_station:100", "material:40", "partner:60",
              "work_station:105", "equipment:32"}
 TMS_NODES = {"factory": 1, "plant": 2, "team": 2, "group": 1, "part": 1, "line": 2, "process": 4, "work_station": 2,
-             "equipment": 3, "material": 5, "partner": 2, "po": 2, "symptom": 3, "loss_cause": 2}
+             "equipment": 3, "material": 5, "partner": 2, "po": 2, "symptom": 3, "loss_cause": 2,
+             # MHM-P2b1: fixture co 1 bin + 2 shift_info (ca cua luot quet) -> thanh nut cay Kho/Ca (khong cha -> khong canh)
+             "bin": 1, "shift_info": 2}
 TMS_EDGES = {"factory|chua|plant": 2, "plant|chua|team": 2, "team|chua|group": 1, "group|chua|part": 1,
              "part|chua|line": 2, "line|chua|process": 2, "process|chua|work_station": 2,
              "work_station|chua|equipment": 1, "material|bom_con|material": 2, "po|po_tren_line|line": 1,
@@ -1198,7 +1217,8 @@ def docker_part():
         check("5 buoc thi toi factory:1 (moc do sau dung) %s" % err, rc == 0 and "factory:1" in out.splitlines()
               and "factory:1" not in TMS_WALK)
         rc, out, err = H.reader("SELECT count(*) FROM core.kg_node")
-        check("sun_reader doc core.kg_node %s" % err, rc == 0 and int(out) == sum(TMS_NODES.values()) + 11)
+        # MHM-P2b1: DJVN 11 -> 13 nut (+1 bin, +1 shift_info cua fixture thanh nut cay Kho / Ca)
+        check("sun_reader doc core.kg_node %s %s" % (out, err), rc == 0 and int(out) == sum(TMS_NODES.values()) + 13)
         rc, out, err = H.reader("SELECT string_agg(factory || ':' || rel || ':' || level || ':' || count, ',' ORDER BY "
                                 "factory, rel, level) FROM (SELECT factory, rel, level, count(*) FROM core.kg_edge "
                                 "WHERE level IS NOT NULL GROUP BY 1, 2, 3) x")

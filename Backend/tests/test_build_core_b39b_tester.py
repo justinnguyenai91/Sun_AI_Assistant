@@ -65,7 +65,7 @@ def _sql(names):
     out = ""
     for n in names:
         with open(os.path.join(SQL_DIR, n), encoding="utf-8") as f:
-            out += f.read() + "\n"
+            out += bc._ghep_sinh(n, f.read()) + "\n"   # MHM-P2b1: SQL chay that (manh cay KG sinh, nhu load_sql)
     return re.sub(r"--[^\n]*", "", out)
 
 
