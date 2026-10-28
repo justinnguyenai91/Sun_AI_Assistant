@@ -293,7 +293,7 @@ _RULES_KHUNG = (
     "\"sap_xep\":{\"chieu\":\"tang|giam\",\"nguyen_van\":\"<chuoi con>\"},"
     "\"lenh_nguong\":{\"che_do\":\"ke_lai|ra_lenh\",\"nguyen_van\":\"<chuoi con>\","
     "\"nguong\":[{\"nguyen_van\":\"<so chep tu cau>\"}]},"
-    "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"__CHUA_HIEU_LOAI__\"}]}\n"
+    "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"ky|doi_tuong|pham_vi|khac\"}]}\n"
     "- Moi truong \"nguyen_van\" / \"cum_ky_nguyen_van\" / \"nha_may_nguyen_van\" CHEP DUNG chu trong cau, khong doi,"
     " khong dich. Khong co thi bo truong.\n"
     "- KHONG dien so nao ngoai chu chep tu cau; khong doan ngay.\n"
@@ -360,7 +360,10 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
     }.items() if v}, ensure_ascii=False)
-    rules_khung = _RULES_KHUNG.replace("__CHUA_HIEU_LOAI__", _chua_hieu_loai_prompt()) if khung else ""
+    # The constant keeps its original bytes (a ratchet hashes its Hangul example); the effective kind list is
+    # generated from the ontology at build time, replacing the template list below. If the template ever stops
+    # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
+    rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
     sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
