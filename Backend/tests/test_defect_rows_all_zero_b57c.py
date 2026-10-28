@@ -171,18 +171,54 @@ try:
                         ZERO_NEST)
     check("cong khai field hop le qty 0 -> 1 ghi chu DJVN",
           len(notes) == 1 and notes[0][0].startswith("DJVN:") and notes[0][1].startswith("DJVN:"))
-    # Duong cong khai, thieu field, dong qty 0 -> khong ghi chu, khong doc kho.
+    # B57c-V2 public path, missing field, row qty 0 -> note (ii), NOT silence and NOT the old empty/0 note.
+    # The warehouse IS read (span must be 0) exactly as for the old note.
     _, notes = run_pub(plan_pub(None), ZERO_NEST)
-    check("cong khai thieu field dong qty 0 -> khong ghi chu, khong doc kho",
-          notes == [] and KHO.calls == [])
+    check("public missing field row qty 0 -> note (ii), warehouse read",
+          len(notes) == 1 and notes[0][0].startswith("DJVN:")
+          and "kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi" in notes[0][0]
+          and "defect rate cannot be calculated" in notes[0][1]
+          and "rỗng/0" not in notes[0][0] and "empty/0" not in notes[0][1]
+          and len(KHO.calls) == 1)
+    ko_lines = data_notes.warnings(False, False, lang="ko")
+    check("public missing field row qty 0 -> ko note says defect rate cannot be calculated",
+          any("불량률" in line and "계산할 수 없습니다" in line for line in ko_lines))
     # Duong cong khai, thieu field, rows rong -> van co ghi chu (nhanh rows rong).
     _, notes = run_pub(plan_pub(None), [])
     check("cong khai thieu field rows rong -> 1 ghi chu DJVN",
           len(notes) == 1 and notes[0][0].startswith("DJVN:"))
+    # B57c-V2: every undeclared-measure form + a row -> note (ii) in vi/en, never the old note.
+    for label, meas in (("no measure key", None),
+                        ("measure not dict", "sum"), ("measure empty", {}),
+                        ("field empty", {"field": ""}), ("field blank", {"field": "   "}),
+                        ("field empty list", {"field": []}), ("field all blank list", {"field": ["", "   "]}),
+                        ("field number", {"field": 123}), ("field dict", {"field": {"x": 1}}),
+                        ("field non-string list", {"field": [123, None]})):
+        _, notes = run_pub(plan_pub(meas), ZERO_NEST)
+        check("public %s + row -> note (ii) vi/en, not old note" % label,
+              len(notes) == 1 and "kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi" in notes[0][0]
+              and "defect rate cannot be calculated" in notes[0][1]
+              and "rỗng/0" not in notes[0][0])
+    # B57c-V2: declared field + all rows 0 -> the OLD note, not note (ii).
+    _, notes = run_pub(plan_pub({"var": "defect_count", "op": "sum",
+                                 "field": ["processDefect.defectQty", "defectQty", "qty"]}), ZERO_NEST)
+    check("public declared field qty 0 -> old empty/0 note, not note (ii)",
+          len(notes) == 1 and "rỗng/0" in notes[0][0] and "không tính được tỉ lệ lỗi" not in notes[0][0])
+    # B57c-V2: undeclared field + rows, but a non-zero-looking row -> still note (ii):
+    # no column is guessed, so the rate cannot be calculated from any raw value.
+    _, notes = run_pub(plan_pub(None), [{"defectQty": 5}])
+    check("public missing field row qty 5 -> note (ii)",
+          len(notes) == 1 and "kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi" in notes[0][0])
+    _p = plan_pub(None)
+    _p["measure"] = None
+    _, notes = run_pub(_p, ZERO_NEST)
+    check("public measure None + row -> note (ii)",
+          len(notes) == 1 and "kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi" in notes[0][0])
 finally:
     dw_reader._run = REAL["_run"]
     maa.ApiDataAdapter._execute_api = REAL["_execute_api"]
 
-print("B57c (a): %d/%d dat" % (total - fails, total))
+print("%d/%d ca dung" % (total - fails, total))
+print("%s — %d loi" % ("DAT" if not fails else "CO LOI", fails))
 sys.exit(1 if fails else 0)
 

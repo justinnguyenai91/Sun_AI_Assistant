@@ -120,6 +120,15 @@ def has_note(notes, name="DJVN"):
     return len(notes) == 1 and notes[0][0].startswith(name + ":") and notes[0][1].startswith(name + ":")
 
 
+def has_new_note(notes, name="DJVN"):
+    # B57c-V2 note (ii): states the rate cannot be calculated, never claims empty/0.
+    return (len(notes) == 1 and notes[0][0].startswith(name + ":")
+            and "kế hoạch không khai đo lỗi nên không tính được tỉ lệ lỗi" in notes[0][0]
+            and "defect rate cannot be calculated" in notes[0][1]
+            and "rỗng/0" not in notes[0][0] and "empty/0" not in notes[0][1]
+            and "lỗi bằng 0" not in notes[0][0] and "defects are 0" not in notes[0][1])
+
+
 def case_sql():
     s = dw_reader.SQL_PRODUCT_DEFECT_SPAN
     check("(a) trong ALL_SQL, cau cu van con", s in dw_reader.ALL_SQL and all(x in dw_reader.ALL_SQL for x in (
@@ -167,10 +176,10 @@ def case_numbers():
         check("(b) qty %s -> khong ghi chu, rows nguyen" % label, n == [] and out == rows)
     reset()
     _, n = run(plan(measure=False), [{"defectQty": 0}])
-    check("(b) plan khong co measure -> dung truong mac dinh, van ghi chu", has_note(n))
+    check("(b) plan khong co measure, qty 0 -> ghi chu (ii) khong khai do, khong phai ghi chu rong/0", has_new_note(n))
     reset()
     _, n = run(plan(measure=False), [{"defectQty": 5}])
-    check("(b) plan khong co measure, qty 5 -> khong", n == [])
+    check("(b) plan khong co measure, qty 5 -> ghi chu (ii) vi khong khai cot nen khong doan duoc cot do", has_new_note(n))
     # Planner coi dong thieu qty la 1 khi assume_one_if_missing (template loi deu bat) -> cau tra loi khong ra 0
     p1 = plan()
     p1["measure"]["assume_one_if_missing"] = True

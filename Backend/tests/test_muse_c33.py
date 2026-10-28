@@ -43,8 +43,10 @@ def defect(plan, rs):
 AD = fake_adapter()
 PLAN = {}
 check('defect []', defect(PLAN, []) is True, defect(PLAN, []))
+# B57c-V2: PLAN={} declares no measure field, so all-zero-looking rows are NOT proven 0;
+# at note level these cases get note (ii) (rate cannot be calculated), not the old empty/0 note.
 for vs in ([0], ['0'], [0.0], ['0,0'], ['0%'], [0, '0', 0.0, '0,0'], [0, '0', 0.0, '0,0', '0%']):
-    check('defect toan 0 %r' % (vs,), defect(PLAN, rows(*vs)) is True, defect(PLAN, rows(*vs)))
+    check('defect toan 0 %r' % (vs,), defect(PLAN, rows(*vs)) is False, defect(PLAN, rows(*vs)))
 for vs in ([1], ['0.5'], ['1,5'], [-1], ['-0.5'], [-2], [0, 1], [0, -1]):
     check('defect khong toan 0 %r' % (vs,), defect(PLAN, rows(*vs)) is False, defect(PLAN, rows(*vs)))
 for vs in ([True], [False], ['nan'], ['inf'], [10 ** 400], ['abc'], [''], [[]], [0, 'abc'], [0, True], ['0,0', 'nan']):

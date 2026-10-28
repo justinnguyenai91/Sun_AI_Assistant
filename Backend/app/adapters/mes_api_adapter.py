@@ -707,6 +707,18 @@ class ApiDataAdapter:
             await self._enrich_defect_with_line_info(execution_plan, data, headers)
         return rows
 
+    def _measure_field_declared(self, execution_plan: Dict[str, Any]) -> bool:
+        """True only when the plan declares a measure field: a non-empty string, or a list
+        containing at least one non-empty string. Missing / wrong-typed / empty field -> False."""
+        meas = execution_plan.get("measure")
+        meas = meas if isinstance(meas, dict) else {}
+        fields = meas.get("field")
+        if isinstance(fields, str):
+            return bool(fields.strip())
+        if isinstance(fields, list):
+            return any(isinstance(f, str) and f.strip() for f in fields)
+        return False
+
     def _defect_rows_all_zero(self, execution_plan: Dict[str, Any], rows: Any) -> bool:
         """B57: True khi rows rong hoac moi qty doc duoc va deu = 0 (thieu qty coi la 0). Mot qty khong doc duoc /
         NaN / am / > 0 -> False: khong chac la "0" thi khong ghi chu."""
@@ -724,13 +736,8 @@ class ApiDataAdapter:
         # B57c (a): ke hoach khong khai cot do xac dinh (thieu / khong phai chuoi /
         # list toan rong) ma co dong -> khong chac la 0 (planner dem moi dong la 1),
         # nen False. Rows rong da True o tren, khong anh huong nhanh nay.
-        if isinstance(fields, str):
-            co_cot_do = bool(fields.strip())
-        elif isinstance(fields, list):
-            co_cot_do = any(isinstance(f, str) and f.strip() for f in fields)
-        else:
-            co_cot_do = False
-        if not co_cot_do:
+        # B57c-V2: same undeclared test as the new note branch below.
+        if not self._measure_field_declared(execution_plan):
             return False
         if isinstance(fields, str):
             fields = [fields]
@@ -771,7 +778,16 @@ class ApiDataAdapter:
         # Kho la ban sao MES production: so dong cua no khong noi gi ve MES test/cloud
         if not is_production(routing):
             return
-        if not self._defect_rows_all_zero(execution_plan, rows):
+        # B57c-V2: split the two cases before the warehouse check, without guessing
+        # a measure column and without falling back to DEFECT_QTY_FIELDS:
+        # (ii) no declared measure field + at least one row -> the new note saying
+        # the defect rate cannot be calculated; (i) declared field + all rows 0,
+        # or no rows at all -> the old empty/0 note. Anything else -> no note.
+        if not self._measure_field_declared(execution_plan) and isinstance(rows, list) and rows:
+            note_key = "mes_defect_no_measure"
+        elif self._defect_rows_all_zero(execution_plan, rows):
+            note_key = "mes_loi_tp_chua_khai"
+        else:
             return
         from . import dw_reader
 
@@ -789,7 +805,7 @@ class ApiDataAdapter:
         if not isinstance(span, dict) or span.get("count") != 0:
             return
         name = display_name(routing)
-        data_notes.ghi_cau("mes_loi_tp_chua_khai", nm=name)
+        data_notes.ghi_cau(note_key, nm=name)
 
     async def _defect_from_dw(self, execution_plan: Dict[str, Any],
                               effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
