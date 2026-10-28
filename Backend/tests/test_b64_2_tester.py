@@ -419,6 +419,7 @@ GIU = {
     "adapters/views_service.py": 1, "usage/meter.py": 4, "adapters/data_notes.py": 1, "response_blocks.py": 1,
     "dw/chup_api.py": 2, "dw/check_api.py": 0, "dw/job_dem.py": 6, "dw/drive_fetch.py": 4, "dw/load_eq.py": 4,
     "dw/load_raw.py": 5, "dw/gio_vn.py": 3, "dw/don_dep.py": 0,
+    "planner/kieu_thoi_gian.py": 1,
 }
 
 
@@ -452,6 +453,10 @@ def case_grep():
               all("utcnow()" in l for _i, l in dong.get(rel, [])))
     check("GIU app.py: chi _started_at utcnow (uptime/started_at UTC DB)", all("utcnow()" in l for _i, l in dong["app.py"]))
     check("GIU views_service :now(timezone.utc) so voi gio MES Z", "datetime.now(timezone.utc)" in noidung("adapters/views_service.py", 0))
+    # kieu_thoi_gian: the only hit is a relative n-hour lookback subtracted from the caller-supplied anchor (bg), not a timezone
+    check("GIU kieu_thoi_gian: every hit is a relative n-hour window (timedelta(hours=n), subtracted from bg), not a timezone",
+          len(dong["planner/kieu_thoi_gian.py"]) == 1
+          and all("timedelta(hours=n)" in l and "bg -" in l for _i, l in dong["planner/kieu_thoi_gian.py"]))
     for _i, l in dong["ra_soat.py"]:
         check("GIU ra_soat dong %r la cua so 24h hoac now(utc) so created_at" % l, "timedelta(hours=24)" in l or "timezone.utc" in l)
     check("GIU usage/meter: ngay cuoc theo USAGE_TZ_OFFSET_HOURS, con lai now(utc)",
