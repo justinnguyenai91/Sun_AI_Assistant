@@ -582,6 +582,8 @@ UNIT = [
      ["tests/test_dw_reader_b10b3.py"], ""),
     ("Backend đọc kho — B10b3 kiểm thử độc lập (huỷ sát acquire, hết giờ khi chờ lượt, close+terminate cùng lỗi)",
      ["tests/test_dw_reader_b10b3_kiemthu.py"], ""),
+    ("KG index trong dw_reader + tra danh mục luật 6 (MUSE-43-G2, kho/MES giả)",
+     ["tests/test_kg_index_reader.py"], ""),
     # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
     ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
      ["tests/test_dw_reader_b10d.py"], ""),
