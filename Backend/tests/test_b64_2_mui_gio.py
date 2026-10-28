@@ -263,6 +263,7 @@ GIU = {
     "app/ca_nhan.py": 1,                     # utcnow() so voi cot DB UTC
     "app/app.py": 1,                         # _started_at = utcnow(): moc uptime
     "app/ra_soat.py": 2,                     # :69 CUA_SO 24h (do dai cua so); :770 now(utc) so voi created_at UTC
+    "app/planner/kieu_thoi_gian.py": 1,      # relative n-hour window on caller-supplied anchor, not timezone / current time
     "app/adapters/views_service.py": 1,      # now(utc) so voi gio MES "Z"
     # doi timestamp cho truoc sang gio VN — mui gio da la gio_vn.VN, khong phai "bay gio"
     "app/adapters/data_notes.py": 1,         # fromtimestamp(fetched, _TZ=gio_vn.VN)

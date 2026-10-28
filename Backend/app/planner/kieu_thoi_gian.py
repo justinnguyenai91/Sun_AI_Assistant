@@ -582,7 +582,7 @@ def _doi_gan_day(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime) -> Dict[s
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     if don_vi == "gio":
         # Tru khoang thoi gian tren moc bay_gio do caller truyen, khong phai lay gio/mui gio hien tai (khong now()).
-        bat = bg - timedelta(minutes=n * 60)
+        bat = bg - timedelta(hours=n)
         return _ket_qua(bat.date(), bg.date(), "gan_day:gio", "khung", bat.strftime("%H:%M"), bg.strftime("%H:%M"))
     if don_vi == "ngay":
         return _ket_qua(hom_nay - timedelta(days=n), hom_nay, "gan_day:ngay", "khung")
