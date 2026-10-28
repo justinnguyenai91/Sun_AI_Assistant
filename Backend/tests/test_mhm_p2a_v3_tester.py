@@ -214,8 +214,9 @@ for tep in ("mo_hinh_mien.py", "quet_luoc_do.py"):
     check("5 %s khong chua ten cot cay KG viet tay (%d ten kiem)" % (tep, len(COT_CAY)), not thay, thay)
 src_sql = inspect.getsource(bc._kg_edge_src_sql)
 i0 = src_sql.index("for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:")
-# MHM-P2b1: rel cua tung hang tu KG_TREE_RELS; duoi vong = loc nha may cay ngoai to chuc (KG_TREE_LOC)
-i1 = src_sql.index('KG_TREE_LOC else ""))))', i0)
+# MHM-P2b1: rel cua tung hang tu KG_TREE_RELS; duoi vong (tiep theo la canh bom_con) = loc nha may moi canh cay,
+# ke ca cay to chuc (MHM-B1-LOC: khong con tap ngoai le KG_TREE_LOC).
+i1 = src_sql.index('parts.append(("bom_con"', i0)
 vong = src_sql[i0:i1]
 check("5 vong lap canh cay trong _kg_edge_src_sql khong viet tay 'i_factory_code'", "i_factory_code" not in vong
       and "KG_TREE_NHA_MAY" in vong, vong[-400:])

@@ -126,8 +126,12 @@ for (p, c), rel in bc.KG_TREE_RELS.items():
         check("rel %s>%s == %s" % (p, c, REL[k]), rel == REL[k], rel)
 check("rel cay moi du (%d)" % len(MOI), len({k for k in bc.KG_TREE_RELS} & {(TEN_KG[a], TEN_KG[b]) for a, b in MOI})
       == len(MOI))
-check("cay moi deu loc nha may (KG_TREE_LOC), cay to chuc khong",
-      bc.KG_TREE_LOC == {(TEN_KG[a], TEN_KG[b]) for a, b in MOI}, sorted(bc.KG_TREE_LOC))
+# MHM-B1-LOC: moi canh cay (cay moi VA cay to chuc) deu loc nha may trong SQL canh cay KG.
+check("moi canh cay deu loc nha may (cay moi va cay to chuc)",
+      len([c for c in bc._kg_cay_canh_sql().split("    UNION ALL\n") if c.strip()]) == len(bc.KG_TREE) and
+      all("WHERE c.%s = :'factory' AND p.%s = :'factory'" % (bc.KG_TREE_NHA_MAY[c_t], bc.KG_TREE_NHA_MAY[p_t]) in c
+          for (c_t, _ct, _ci, _cp, _pf, p_t, _pt, _pi), c in
+          zip(bc.KG_TREE, [c for c in bc._kg_cay_canh_sql().split("    UNION ALL\n") if c.strip()])))
 check("walk bo dung rel phan_loai (sinh tu B di_walk false)", bc.KG_WALK_BO_REL == ("phan_loai",), bc.KG_WALK_BO_REL)
 
 # ==================================================================================== 2. B khai lai / A doi cot

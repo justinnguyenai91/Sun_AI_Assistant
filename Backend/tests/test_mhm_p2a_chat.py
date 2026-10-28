@@ -58,8 +58,12 @@ from app.planner import tool_selector as ts  # noqa: E402
 
 # Dau van tay do tren ad542f73 (sun/MHM-P1-s2, truoc P2a) bang chinh file nay, IN_DAU=1
 DAU_CHAT_GOC = "adc909cfd844cb7bb2cb679dd97a782d84bb9485fcb6d82417cb393c6ba03383"
-DAU_CAY_GOC = {"FAC01": "9b2d7b7a305be41149097668ed69a6477f7a1a844b3893d8eb3e9604e424f1db",
-               "DJVN1": "9b2d7b7a305be41149097668ed69a6477f7a1a844b3893d8eb3e9604e424f1db"}
+# MHM-B1-LOC (CO CHU Y): DAU_CAY_GOC doi so voi ad542f73 vi SQL canh cay KG phan cay to chuc
+# nay loc nha may (AND (x.<cot nha may con>, x.<cot nha may cha>) = (factory, factory) o moi canh,
+# ke ca cay to chuc) — truoc day phan nay khong loc. Do lai bang chinh file nay, IN_DAU=1, sau sua.
+# Hai nha may khac nhau vi SQL nay mang literal nha may cua DB.
+DAU_CAY_GOC = {"FAC01": "9b604559038f5d03af1b6e5ef44793db69a4f972c9cda76c46b1d3558395d8ad",
+               "DJVN1": "64103f492479e8df57166ea49e7024014cda264f4e3da43aed904248181995f2"}
 
 fails = 0
 total = 0
@@ -230,8 +234,9 @@ try:
           d_chat_bo_loc == DAU_CHAT_GOC)
 
     # ---- 2. SQL dung canh cay KG ---------------------------------------------------------------------------------
-    # MHM-P2b1: rel 'chua' nay gom ca cay Kho / Ca (B kg.rel) -> dau van tay ad542f73 do tren PHAN cay to chuc (8 hang dau
-    # KG_TREE, khong doi tung byte); SQL day du = dung phan do o DAU + canh cay moi phia sau (cay moi kiem o test_mhm_p2b1).
+    # MHM-P2b1: rel 'chua' nay gom ca cay Kho / Ca (B kg.rel) -> dau van tay do tren PHAN cay to chuc (8 hang dau
+    # KG_TREE); MHM-B1-LOC doi co chu y dau nay (xem DAU_CAY_GOC): phan to chuc nay loc nha may, khong con
+    # giong ad542f73 tung byte. SQL day du = dung phan do o DAU + canh cay moi phia sau (cay moi kiem o test_mhm_p2b1).
     _tree = bc.KG_TREE
     try:
         bc.KG_TREE = _tree[:8]
@@ -240,7 +245,7 @@ try:
         bc.KG_TREE = _tree
     d_cay = {f: dau(s_tc[f]) for f in s_tc}
     for f in ("FAC01", "DJVN1"):
-        check("2 SQL canh cay KG %s, phan cay to chuc == ad542f73 (%s)" % (f, d_cay[f]), d_cay[f] == DAU_CAY_GOC[f])
+        check("2 SQL canh cay KG %s, phan cay to chuc == DAU_CAY_GOC (MHM-B1-LOC) (%s)" % (f, d_cay[f]), d_cay[f] == DAU_CAY_GOC[f])
         s_du = bc._kg_edge_src_sql(f, [bc.KG_TREE_REL])
         check("2 SQL canh cay KG %s day du = phan to chuc o dau + canh cay moi" % f,
               s_du.startswith(s_tc[f]) and len(s_du) > len(s_tc[f]) and _tree[:8] == tuple(

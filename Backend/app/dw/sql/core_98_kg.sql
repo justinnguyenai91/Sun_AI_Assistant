@@ -30,7 +30,8 @@
 --    nut loss_cause (ma NULL).
 
 -- Nut. Cay to chuc doc thang public.t_md_* (chi id / ma / ten / trang thai — t_md_factory con co thue, dien thoai,
--- dia chi: khong lay); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
+-- dia chi: khong lay) va CHI dong cua nha may dang dung (MHM-B1-LOC: WHERE i_factory_code = :'factory' o moi
+-- nut to chuc; raw co the chua dong cua nha may kia TRUNG id); may, vat tu, doi tac lay tu dim_* (da chon cot trang); PO tu fact_production_order (da bo DELETED
 -- + moc go-live — PO "khong ton tai" thi cung khong thanh nut).
 CREATE TABLE mes_core_new.kg_node AS
 SELECT :'factory'::text   AS factory,
@@ -44,22 +45,22 @@ FROM (
     -- t_md_factory khong co i_code: ma nha may la i_factory_code (FAC01 / DJVN1)
     SELECT 'factory'::text AS node_type, factory_id::bigint AS node_id, i_factory_code::text AS code,
            i_name::text AS name, i_state::text AS state
-    FROM public.t_md_factory
+    FROM public.t_md_factory WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'plant', plant_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_plant
+    SELECT 'plant', plant_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_plant WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'team', team_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_team
+    SELECT 'team', team_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_team WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'group', group_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_group
+    SELECT 'group', group_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_group WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'part', part_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_part
+    SELECT 'part', part_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_part WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'line', line_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_line
+    SELECT 'line', line_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_line WHERE i_factory_code = :'factory'
     UNION ALL
     -- process ghi ten o cot `name` (khong co i_name)
-    SELECT 'process', process_id::bigint, i_code::text, name::text, i_state::text FROM public.t_md_process
+    SELECT 'process', process_id::bigint, i_code::text, name::text, i_state::text FROM public.t_md_process WHERE i_factory_code = :'factory'
     UNION ALL
-    SELECT 'work_station', workstation_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_work_station
+    SELECT 'work_station', workstation_id::bigint, i_code::text, i_name::text, i_state::text FROM public.t_md_work_station WHERE i_factory_code = :'factory'
     UNION ALL
     SELECT 'equipment', equipment_id::bigint, equipment_code::text, equipment_name::text, state::text
     FROM mes_core_new.dim_equipment

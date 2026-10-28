@@ -1609,7 +1609,8 @@ UNIT = [
     ("MHM-P1 v5c tester — ten_chuan lũy đẳng (chuỗi ngẫu nhiên, casefold không đóng NFKC), Cf mọi vị trí, nap_b báo trùng, đột biến",
      ["tests/test_mhm_p1_v5c_tester.py"], ""),
     # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
-    # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay)
+    # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay); MHM-B1-LOC DOI CO CHU Y dau van tay
+    # phan canh cay to chuc: phan nay nay loc nha may (truoc day khong loc) — xem DAU_CAY_GOC trong test_mhm_p2a_chat.py.
     ("MHM-P2a — câu chat hỏi sâu qua /analyze → hoi_sau → SQL KG giống hệt trước P2a; SQL cạnh cây KG giống hệt",
      ["tests/test_mhm_p2a_chat.py"], ""),
     # MHM-P2a tester S3 (22/10): goc re A doi chieu DDL backup (pg_restore -s) + 13 canh chep tay; tach_cot_nha_may theo
@@ -1637,6 +1638,10 @@ UNIT = [
     ("MHM-P2b1 — cây KG mới (Kho / Ca / Thiết bị) sinh từ A+B: oracle FK từ DDL backup, dữ liệu thật TMS+DJVN đếm nút/cạnh "
      "theo raw, lọc nhà máy (work_form DJVN1 trùng id trong DB TMS), truy vấn kho, đột biến nhà máy con",
      ["tests/test_mhm_p2b1.py"], "nang"),
+    # MHM-B1-LOC (28/10): moi canh cay KG (ke ca cay to chuc) + moi nut to chuc deu loc nha may; du lieu gia 2 nha may
+    # TRUNG id o moi cap cay to chuc -> KG FAC01 chi nut/canh FAC01, KG DJVN1 chi nut/canh DJVN1 (do tren goc, xanh sau sua)
+    ("MHM-B1-LOC — lọc nhà máy toàn bộ cây KG: SQL cạnh cây + nút tổ chức lọc nhà máy; KG giả 2 nhà máy trùng id mỗi cấp",
+     ["tests/test_mhm_b1_factory_filter.py"], "nang"),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

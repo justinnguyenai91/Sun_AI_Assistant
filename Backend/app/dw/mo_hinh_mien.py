@@ -528,7 +528,8 @@ def sinh_kg_rel(b):
 
 
 def sinh_kg_to_chuc(b):
-    """MHM-P2b1: {(loai KG cha, loai KG con)} cua cay to chuc (canh_to_chuc) — phan KG giu hanh vi cu (khong loc nha may)."""
+    """MHM-P2b1: {(loai KG cha, loai KG con)} cua cay to chuc (canh_to_chuc) — chi de phan loai canh,
+    khong phai tap ngoai le loc nha may (MHM-B1-LOC: moi canh cay, ke ca cay to chuc, deu loc nha may)."""
     return {(ten_kg(b, e["cha"]), ten_kg(b, e["con"])) for e in canh_to_chuc(b)}
 
 

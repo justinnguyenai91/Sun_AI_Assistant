@@ -710,12 +710,15 @@ KG_TREE_RELS = mhm.sinh_kg_rel(MO_HINH_MIEN)
 KG_WALK_BO_REL = mhm.rel_khong_walk(MO_HINH_MIEN)
 # MHM-P2b1: nut cay KG loai MOI (sinh tu A + B, khong co dong viet tay trong core_98) — SQL nut sinh boi _kg_cay_nut_sql
 KG_NODE_SINH = mhm.nut_sinh(MO_HINH_MIEN, KG_NODE_KHAI)
-# MHM-P2b1: canh cay NGOAI cay to chuc (Kho / Ca / phan loai) chi lay dong cua nha may cua DB: PK MES la (id, ma nha may) va
-# raw mot nha may co the chua ban sao danh muc nha may khac CUNG id (backup 23/10: TMS co 8 work_form DJVN1 id 12..24 trung
-# id FAC01) -> khong loc thi nut (factory, loai, id) trung va canh cua DJVN1 noi nham nut FAC01. Nut loai SINH cung loc
-# (_kg_cay_nut_sql, _kg_node_keys_sql). Cay to chuc giu hanh vi cu (dong bang; ghi o docs/de-xuat-xu-ly-sau.md).
-KG_TREE_LOC = frozenset(k for k in KG_TREE_RELS if k not in mhm.sinh_kg_to_chuc(MO_HINH_MIEN))
-_KG_SINH_LOAI = frozenset(x[0] for x in KG_NODE_SINH)
+# MHM-B1-LOC: EVERY tree edge (org tree and the new trees alike) takes only
+# rows of the DB factory: the MES PK is (id, factory code) and one factory's
+# raw may hold a copy of the other factory's catalogue with the SAME id
+# (backup 23/10: TMS held 8 DJVN1 work_form rows, id 12..24, duplicating FAC01
+# ids) -> without filtering, a (factory, type, id) node collides and a DJVN1
+# edge lands on a FAC01 node. There is no exception set for the org tree:
+# _kg_cay_canh_sql, _kg_edge_src_sql, _kg_node_keys_sql and the handwritten
+# org nodes in core_98_kg.sql all filter by factory, as do the generated
+# nodes in _kg_cay_nut_sql.
 # Moi quan he (loai nguon, rel, loai dich) hop le. Canh khac (rel la / sai chieu) -> --check SAI.
 KG_RELS = tuple((p, KG_TREE_RELS[(p, c)], c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (
     ("material", "bom_con", "material"), ("po", "po_tren_line", "line"), ("po", "po_lam_model", "material"),
@@ -1500,8 +1503,8 @@ def _kg_cay_canh_sql() -> str:
             "    FROM public.{ctab} c\n"
             "    JOIN public.{ptab} p\n      ON p.{ppk} = c.{pid} AND p.{pnm} = c.{pfc}\n{loc}"
             "    UNION ALL\n".format(
-                loc=("    WHERE c.%s = :'factory' AND p.%s = :'factory'\n" % (KG_TREE_NHA_MAY[c_t], nm_cha)
-                     if (p_t, c_t) in KG_TREE_LOC else ""),
+                # MHM-B1-LOC: every tree edge, org tree included, is factory-filtered.
+                loc="    WHERE c.%s = :'factory' AND p.%s = :'factory'\n" % (KG_TREE_NHA_MAY[c_t], nm_cha),
                 pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(rel), ppk=p_id, cid=c_id, ctab=c_tab, ptab=p_tab,
                 pid=c_pid, pfc=c_pfc, pnm=nm_cha, tk=lr._lit(KG_REL_TIME[rel]),
                 xc=_KG_NGAY_XOA.format(x="c"), xp=_KG_NGAY_XOA.format(x="p")))
@@ -5572,8 +5575,9 @@ def _kg_node_keys_sql(factory: str) -> str:
     k = " UNION ALL ".join(
         "SELECT %s::text AS t, x.%s::bigint AS i, %s::text AS c, %s::text AS nm, x.%s::text AS st FROM %s x%s"
         % (lr._lit(t), i, "NULL" if c == "NULL" else "x." + c, "NULL" if nm == "NULL" else "x." + nm, s, tbl,
-           # MHM-P2b1: nut loai SINH (cay ngoai to chuc) chi dong cua nha may DB — nhu _kg_cay_nut_sql (KG_TREE_LOC)
-           " WHERE x.%s = %s" % (KG_TREE_NHA_MAY[t], lr._lit(factory)) if t in _KG_SINH_LOAI else "")
+           # MHM-B1-LOC: every tree node type (org tree and generated alike)
+           # takes only rows of the DB factory, as _kg_cay_nut_sql does.
+           " WHERE x.%s = %s" % (KG_TREE_NHA_MAY[t], lr._lit(factory)) if t in KG_TREE_NHA_MAY else "")
         for t, tbl, i, c, nm, s in KG_NODE_SOURCE)
     return (
         "WITH k AS MATERIALIZED ({k}), "
@@ -5637,9 +5641,10 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
                      "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.{pnm} FROM public.{ptab} y){loc}"
                      .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(rel), pid=c_pid, pfc=c_pfc, cid=c_id,
                              ctab=c_tab, ptab=p_tab, ppk=p_id, pnm=KG_TREE_NHA_MAY[p_t], tk=_kg_tk(rel),
-                             # MHM-P2b1: cay ngoai to chuc chi dong cua nha may DB (KG_TREE_LOC)
-                             loc=(" AND (x.%s, x.%s) = (%s, %s)" % (KG_TREE_NHA_MAY[c_t], c_pfc, lr._lit(factory),
-                                                                   lr._lit(factory)) if (p_t, c_t) in KG_TREE_LOC else ""))))
+                             # MHM-B1-LOC: every tree edge, org tree included,
+                             # takes only rows of the DB factory.
+                             loc=" AND (x.%s, x.%s) = (%s, %s)" % (KG_TREE_NHA_MAY[c_t], c_pfc, lr._lit(factory),
+                                                                   lr._lit(factory)))))
     # _claim_date_ok: dung dang YYYY-MM-DD VA la ngay co that; truyen qua tham so format (chuoi co {4} khong bi doc lai)
     parts.append(("bom_con", "SELECT 'material', f.material_parent_code_id::bigint, 'bom_con', 'material', "
                  "f.material_child_code_id::bigint, count(DISTINCT f.material_top_model_code_id), "
