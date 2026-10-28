@@ -191,9 +191,17 @@ def docker_part():
             return
         q = lambda s: lr.psql(s, T)  # noqa: E731
 
+        # MHM-B1-LOC: canh cay loc theo nha may — KG FAC01 khong duoc chua canh cua DJVN1 (truoc day ro ri
+        # qua tap ngoai le cay to chuc). Con tro cheo nha may (process 60: FAC01 tro line DJVN1; process 61:
+        # FAC01 tro line DJVN1 qua line_i_factory_code) khong thuoc KG nao: canh chi ton tai khi ca hai dau
+        # deu cua cung nha may. An ngay xoa cua con tro DJVN1 o tang line->process van duoc bao boi cac ca
+        # cung nha may (line 90/95/98) va cac tang khac (part 7, tram 120).
         got = edges(q, "src_type = 'line' AND src_id = 50")
-        check("line 50 chi co o DJVN1: con tro (50, FAC01) khong canh, con tro (50, DJVN1) an ngay xoa %s" % got,
-              got == ["50>61:2026-01-10:2026-03-05"])
+        check("line 50 chi co o DJVN1: KG FAC01 khong canh %s" % got, got == [])
+        bc.build_db(T, "DJVN1")
+        got = edges(q, "src_type = 'line' AND src_id = 50")
+        check("line 50 chi co o DJVN1: KG DJVN1 cung khong canh cheo %s" % got, got == [])
+        bc.build_db(T, "FAC01")
         got = edges(q, "(src_type = 'part' AND src_id = 7) OR (src_type = 'line' AND src_id = 70)")
         check("nhieu tang: part 7 xoa -> 7>70 co ngay, 70>71 NULL (chi cha truc tiep) %s" % got,
               got == ["7>70:2026-01-10:2026-02-20,70>71:2026-01-10:-"])
