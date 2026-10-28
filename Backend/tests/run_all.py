@@ -1675,6 +1675,10 @@ UNIT = [
     # TRUNG id o moi cap cay to chuc -> KG FAC01 chi nut/canh FAC01, KG DJVN1 chi nut/canh DJVN1 (do tren goc, xanh sau sua)
     ("MHM-B1-LOC — lọc nhà máy toàn bộ cây KG: SQL cạnh cây + nút tổ chức lọc nhà máy; KG giả 2 nhà máy trùng id mỗi cấp",
      ["tests/test_mhm_b1_factory_filter.py"], "nang"),
+    # MUSE-43-G1 (28/10): phan giai ten trong khung -> nut KG (ham thuan, khong I/O); KG gia nho vi/en/ko:
+    # nhom/loai -> leaves, mo ho khong doan, nha may khac -> not_found + other_factory, rac khong nem loi
+    ("MUSE-43-G1 — phân giải tên trong khung → nút KG: nhóm/loại → leaves, mơ hồ không đoán, nhà máy khác → not_found + other_factory",
+     ["tests/test_node_resolver.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

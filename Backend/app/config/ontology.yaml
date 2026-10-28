@@ -1216,7 +1216,9 @@ chua_co_cong_cu:
 #   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
 khung:
   doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material,
-                   nhan: null, lo: null, serial: null, cua_toi: null}
+                   nhan: null, lo: null, serial: null, cua_toi: null,
+                   # MUSE-43-G1: anh xa thieu cho phan giai nut (4.3): ca/kho/bin/khu + nhom/loai may
+                   ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code}
   doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
   tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]
   # BAI 40 SUA 2: cau khong dau — ban bo dau ("minh", "toi") ngay sau cac tu nay la ten / moc ("anh minh", "ca toi")
