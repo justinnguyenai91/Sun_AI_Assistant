@@ -199,4 +199,5 @@ check("bat + module that: dung moc tang 2", isinstance(_moc_that, dict) and (_ra
 check("bat + module that: khac duong cu", (_ra_that.get("from"), _ra_that.get("to")) != (_cu_that["from"], _cu_that["to"]), (_ra_that, _cu_that))
 
 print("TONG: %d kiem, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # result line for run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)

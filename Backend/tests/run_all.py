@@ -1530,7 +1530,7 @@ UNIT = [
     ("MUSE NEN-N3v4: chuan_bi_gop không nuốt LOI_KHAI_BAO", ["tests/test_nen_n3v4.py"], ""),
     ("MUSE NEN-N3v4 người chấm", ["tests/test_rv_NEN_N3v4.py"], ""),
     # Gop 27/10 (ung-vien-2810b): 3.2 (kieu thoi gian G1v2/G2v2 + nguoi cham) va BAI 57 (mot nguon nha may song). Moi bo < 5 s,
-    # khong Groq/MES/DB. KHONG dang ky test_hieu_cau_thoi_gian.py (cho goi G3 sua).
+    # khong Groq/MES/DB. 28/10: them test_hieu_cau_thoi_gian + test_rv_32_G3/G4 (goi MUSE-32-G4).
     ("MUSE 3.2 kiểu thời gian: doi_moc tầng 2, 42 kiểm", ["tests/test_kieu_thoi_gian.py"], ""),
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
@@ -1539,6 +1539,9 @@ UNIT = [
     ("MUSE 3.2 G1v2 người chấm", ["tests/test_rv_32_G1v2.py"], ""),
     ("MUSE 3.2 G2 người chấm", ["tests/test_rv_32_G2.py"], ""),
     ("MUSE 3.2 G2v2 người chấm", ["tests/test_rv_32_G2v2.py"], ""),
+    ("MUSE 3.2 G3 reviewer: child-frame prompt limit, thoi_gian block", ["tests/test_rv_32_G3.py"], ""),
+    ("MUSE 3.2 G4 reviewer: missing-year by number kind", ["tests/test_rv_32_G4.py"], ""),
+    ("MUSE 3.2 time-range understanding (hieu_cau) acceptance", ["tests/test_hieu_cau_thoi_gian.py"], ""),
     ("MUSE BAI57: một nguồn nhà máy sống (factory_registry.LIVE_MAP), ratchet danh sách viết tay", ["tests/test_bai57.py"], ""),
     ("MUSE BAI57 người chấm vòng 1", ["tests/test_rv_BAI57.py"], ""),
     ("MUSE BAI57v2 người chấm vòng 2", ["tests/test_rv_BAI57v2.py"], ""),

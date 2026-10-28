@@ -96,4 +96,5 @@ seg = pr_bong[pr_bong.index('"thoi_gian"'):] if '"thoi_gian"' in pr_bong else ""
 check("prompt on carries child limit", "ky_lich hoac ngay_ten" in seg)
 
 print("TONG: %d kiem, %d sai" % (total, fails))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))  # result line for run_all (_SCORE_RES)
 sys.exit(1 if fails else 0)
