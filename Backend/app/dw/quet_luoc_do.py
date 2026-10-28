@@ -216,7 +216,7 @@ def ve_json(ket_qua, nap_kho):
             "ra_ngoai": {b: sorted(v) for b, v in sorted(k["ra_ngoai"].items()) if b in bang_md},
             "bang_lich_su": len(lich_su),
         }
-    return {"phien_ban": PHIEN_BAN_JSON, "nguon": "app.dw.quet_luoc_do (sinh tu file backup, KHONG viet tay)",
+    return {"phien_ban": PHIEN_BAN_JSON, "nguon": "app.dw.quet_luoc_do:generated_from_backup,not_handwritten",
             "nha_may": nha_may}
 
 
@@ -279,16 +279,31 @@ def ve_markdown(ket_qua, nap_kho):
                           for nm in nm_list if b in ket_qua[nm]["bang"]) if any(ket_qua[nm]["dong"] for nm in nm_list) \
             else ""
 
-    ra = ["## Phụ lục A — Lược đồ cây danh mục MES (sinh bằng `app.dw.quet_luoc_do`, KHÔNG viết tay)", "",
-          "Nguồn: %s. Bảng `t_md_*` (%s): %d, trong đó %d bảng lịch sử `*_history` (bản sao kiểm toán, không phải cấp, "
-          "để ngoài cây) → %d bảng xét. Cạnh cha–con trực tiếp: %d (fk %d, suy theo tên %d); bỏ %d cạnh trỏ thẳng tới tổ "
-          "tiên xa (MES khai khoá tới mọi cấp trên — rút gọn bắc cầu). Gốc cây: %d. Bảng lẻ: %d." % (
-              ", ".join("%s `%s`" % (nm, os.path.basename(ket_qua[nm]["file"])) for nm in nm_list), goc_nm,
-              len(tat_ca_md), len(lich_su), len(bang_md), len(canh),
-              sum(1 for v in canh.values() if v["nguon"] == "fk"),
-              sum(1 for v in canh.values() if v["nguon"] == "ten"), len(canh_bo), len(goc), len(le)),
-          "Ký hiệu: `[kho]` = đã nạp vào mes_raw (load_manifest); `(ten)` = quan hệ suy theo tên cột, chưa có FK; "
-          "`↺` = bảng tự trỏ (cây trong một bảng); `⇈` = có nhiều cha (đồ thị, không phải cây thuần).", ""]
+    ra = ["## Appendix A", "",
+          "generator:app.dw.quet_luoc_do,not_handwritten",
+          "sources: %s" % ", ".join("%s `%s`" % (nm, os.path.basename(ket_qua[nm]["file"])) for nm in nm_list),
+          "base-plant: %s" % goc_nm,
+          "t_md_tables: %d" % len(tat_ca_md),
+          "history-tables: %d" % len(lich_su),
+          "excluded: history-tables",
+          "history-tables: audit-copies",
+          "examined-tables: %d" % len(bang_md),
+          "direct-edges: %d" % len(canh),
+          "fk-edges: %d" % sum(1 for v in canh.values() if v["nguon"] == "fk"),
+          "name-inferred-edges: %d" % sum(1 for v in canh.values() if v["nguon"] == "ten"),
+          "dropped-transitive-edges: %d" % len(canh_bo),
+          "note:dropped-edges-point-to-distant-ancestors",
+          "dropped: transitive-reduction",
+          "roots: %d" % len(goc),
+          "orphans: %d" % len(le),
+          "legend: [kho]=loaded",
+          "loaded-into: mes_raw",
+          "loaded-from: load_manifest",
+          "legend: (ten)=name-inferred",
+          "legend: (ten)=no-FK",
+          "legend: ↺=self-referencing",
+          "legend: ⇈=multiple-parents",
+          "legend: ⇈=not-pure-tree", ""]
 
     da_qua = set()
 
@@ -296,55 +311,56 @@ def ve_markdown(ket_qua, nap_kho):
         nhan = "%s%s" % (b, " [kho]" if b in nap_kho else "")
         phu = []
         if cot:
-            phu.append("cha qua `%s`%s" % (",".join(sorted(cot)), " (ten)" if nguon == "ten" else ""))
+            phu.append("via `%s`%s" % (",".join(sorted(cot)), " (name)" if nguon == "ten" else ""))
         if tu_tro.get(b):
             phu.append("↺ `%s`" % ";".join(tu_tro[b]))
         if len(cha_cua[b]) > 1:
-            phu.append("⇈ cha: %s" % ", ".join(sorted(cha_cua[b])))
+            phu.append("⇈ parents: %s" % ", ".join(sorted(cha_cua[b])))
         sd = so_dong(b)
         if sd:
             phu.append(sd)
         ra.append("%s- **%s**%s" % ("  " * sau, nhan, (" — " + "; ".join(phu)) if phu else ""))
         if b in da_qua:
-            ra[-1] += " — *(nhánh con đã liệt kê ở trên)*" if con_cua[b] else ""
+            ra[-1] += " — *(listed-above)*" if con_cua[b] else ""
             return
         da_qua.add(b)
         for c in sorted(con_cua[b]):
             v = canh[(c, b)]
             ve(c, sau + 1, v["cot"], v["nguon"])
 
-    ra += ["### A.1 Các cây (gốc → lá)", ""]
+    ra += ["### A.1 Trees (root-to-leaf)", ""]
     for g in goc:
         ve(g, 0, None, None)
-    ra += ["", "### A.2 Bảng `t_md_*` không nằm trong cây nào (không cha, không con trong t_md_*)", ""]
+    ra += ["", "### A.2 Orphan t_md_* tables", "no-parent, no-child", ""]
     for b in le:
         extra = []
         if tu_tro.get(b):
             extra.append("↺ `%s`" % ";".join(tu_tro[b]))
         if ra_ngoai.get(b):
-            extra.append("trỏ ra: %s" % ", ".join(sorted(ra_ngoai[b])))
+            extra.append("points-out: %s" % ", ".join(sorted(ra_ngoai[b])))
         sd = so_dong(b)
         if sd:
             extra.append(sd)
         ra.append("- %s%s%s" % (b, " [kho]" if b in nap_kho else "", (" — " + "; ".join(extra)) if extra else ""))
-    ra += ["", "### A.3 Khoá ra ngoài `t_md_*` (mã chung, đối tác…) của các bảng trong cây", ""]
+    ra += ["", "### A.3 External keys", "scope: in-tree-tables", "examples: common-codes, partners", ""]
     for b in sorted(set(ra_ngoai) - set(le) - set(lich_su)):
         ra.append("- %s → %s" % (b, ", ".join(sorted(ra_ngoai[b]))))
     if len(nm_list) > 1:
-        ra += ["", "### A.4 Khác biệt lược đồ giữa các nhà máy (chỉ `t_md_*`)", ""]
+        ra += ["", "### A.4 Cross-plant schema differences", "scope: t_md_*-only", ""]
         khac = False
         for nm in nm_list[1:]:
             b2 = {b for b in ket_qua[nm]["bang"] if b.startswith(TIEN_TO) and not b.endswith(HAU_TO_LICH_SU)}
             c2 = set(rut_gon_bac_cau({k: v for k, v in ket_qua[nm]["canh"].items()
                                       if not k[0].endswith(HAU_TO_LICH_SU) and not k[1].endswith(HAU_TO_LICH_SU)})[0])
-            for ten, tap in (("bảng chỉ có ở %s" % goc_nm, set(bang_md) - b2), ("bảng chỉ có ở %s" % nm, b2 - set(bang_md)),
-                             ("cạnh chỉ có ở %s" % goc_nm, set(canh) - c2), ("cạnh chỉ có ở %s" % nm, c2 - set(canh))):
+            for ten, tap in (("tables-only-in %s" % goc_nm, set(bang_md) - b2), ("tables-only-in %s" % nm, b2 - set(bang_md)),
+                             ("edges-only-in %s" % goc_nm, set(canh) - c2), ("edges-only-in %s" % nm, c2 - set(canh))):
                 if tap:
                     khac = True
                     ra.append("- %s: %s" % (ten, ", ".join(sorted("%s→%s" % x if isinstance(x, tuple) else x
                                                                   for x in tap))))
         if not khac:
-            ra.append("- Không khác (cùng bảng, cùng cạnh cha–con).")
+            ra.append("- No difference")
+            ra.append("same-tables,same-edges")
     return "\n".join(ra) + "\n"
 
 
