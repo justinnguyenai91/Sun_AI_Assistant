@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 API_KEY = "khoa-thu-bai59"
@@ -28,6 +29,7 @@ os.environ.update(ENV)
 
 import httpx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
+from _goi_analyze import goi_analyze  # noqa: E402
 
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
@@ -165,7 +167,7 @@ def ask(text, fac, loc):
     ctx = {"locale": loc, "session_id": "bai59-%d" % _SID[0], "factoryCode": fac}
     # BAI59-t2 (B111): luat B1 - /analyze khong mesToken -> "can dang nhap MES" chan truoc dinh tuyen. Token GIA (cung gia tri _goi_analyze.TOKEN_TEST), khong token that.
     ctx["mesToken"] = "token-mes-test-tang1-gia"
-    r = client.post("/analyze", json={"input": text, "context": ctx},
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": ctx},
                     headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()

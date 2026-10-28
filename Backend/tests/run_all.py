@@ -1587,6 +1587,10 @@ UNIT = [
     ("HOTFIX messToken — nhận messToken như mesToken (một nguồn USER_TOKEN_KEYS), che messtoken (tập đóng _SECRET_KEYS), "
      "vân tay/chống gửi dup, người hỏi, mesToken đứng trước khi có cả hai",
      ["tests/test_hotfix_messtoken_chap_nhan.py"], ""),
+    ("CT5 — canh goi_analyze: helper doc khoa token tu nguon chung USER_TOKEN_KEYS, moi file test goi /analyze "
+     "qua helper, ca khoa gia monkeypatch",
+     ["tests/test_canh_goi_analyze.py"], ""),
+
     # GOM1 (27/10): bai Muse da cham cheo sach, test moi dang ky mot lan
     ("B53c2: ghi chú vượt 100% qua _op_vuot duy nhất", ["tests/test_oee_b53c2.py"], ""),
     ("B07e/B03wb: load_raw cột nhà máy không phân biệt hoa/thường", ["tests/test_load_raw_cot_hoa.py"], "docker"),

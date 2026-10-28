@@ -24,7 +24,15 @@ Test canh: tests/test_canh_goi_analyze.py (file test goi /analyze khong qua help
 
 TOKEN_TEST = "token-mes-test-tang1-gia"
 
-_KHOA_TOKEN = ("mesToken", "mes_token", "externalApiToken", "external_api_token", "externalApiBearer")
+# Single source of truth: token key names come from app.adapters.mes_token at call
+# time, never re-declared here, so a new key added there is respected automatically.
+try:
+    from app.adapters import mes_token
+except ImportError:  # caller only put tests/ on sys.path, not Backend/
+    import os as _os
+    import sys as _sys
+    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+    from app.adapters import mes_token  # noqa: E402
 
 
 def them_token(body, khong_token=False, token=TOKEN_TEST):
@@ -35,7 +43,7 @@ def them_token(body, khong_token=False, token=TOKEN_TEST):
     ctx = out.get("context")
     if ctx is None:
         out["context"] = {"mesToken": token}
-    elif isinstance(ctx, dict) and not any(k in ctx for k in _KHOA_TOKEN):
+    elif isinstance(ctx, dict) and not any(k in ctx for k in mes_token.USER_TOKEN_KEYS):
         ctx = dict(ctx)
         ctx["mesToken"] = token
         out["context"] = ctx

@@ -38,6 +38,7 @@ os.environ.update({
 })
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 import httpx  # noqa: E402
@@ -63,6 +64,7 @@ def _client_gia(*a, **kw):
 httpx.AsyncClient = _client_gia
 
 from fastapi.testclient import TestClient  # noqa: E402
+from _goi_analyze import goi_analyze  # noqa: E402
 
 from app import app as appmod  # noqa: E402
 from app import chong_gui_dup, history  # noqa: E402
@@ -186,7 +188,12 @@ def hoi(ctx_them, cau=CAU_SO, xoa=True):
     LOG.dong.clear()
     ctx = {"locale": "vi", "factoryCode": "TMS", "userId": "hotfix@x.invalid"}
     ctx.update(ctx_them)
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    # khong_token=True: this file deliberately controls the token keys itself, including
+    # normalized variants (MessToken, mess-token, ...) that the helper only matches by
+    # exact USER_TOKEN_KEYS name; injecting mesToken here would outrank the variant
+    # under test and change the case, so the body must pass through unchanged.
+    r = goi_analyze(client, "/analyze", khong_token=True, json={"input": cau, "context": ctx},
+                    headers={"Authorization": "Bearer " + API_KEY})
     try:
         b = r.json()
     except Exception:  # noqa: BLE001

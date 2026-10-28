@@ -146,8 +146,8 @@ check("A4 quet thay file dung helper (>= 90; that: %d) — quet khong rong" % _s
 # ---------------------------------------------------------------- B. luat gop cua helper
 from app.adapters import mes_token as MT  # noqa: E402
 
-check("B0 khoa token cua helper == mes_token.USER_TOKEN_KEYS", tuple(GA._KHOA_TOKEN) == tuple(MT.USER_TOKEN_KEYS),
-      "%r vs %r" % (GA._KHOA_TOKEN, MT.USER_TOKEN_KEYS))
+check("B0 helper khong khai lai danh sach khoa (khong co _KHOA_TOKEN)", not hasattr(GA, "_KHOA_TOKEN"))
+check("B0 helper doc khoa tu cung module mes_token", GA.mes_token is MT)
 check("B1 token test la hang gia ro rang", "gia" in GA.TOKEN_TEST and "test" in GA.TOKEN_TEST)
 _b = {"input": "x"}
 _o = GA.them_token(_b)
@@ -163,6 +163,19 @@ for k in MT.USER_TOKEN_KEYS:
     for v in ("tok-rieng", "", "   ", None, "Bearer x"):
         _o = GA.them_token({"input": "x", "context": {k: v}})
         check("B6 test tu dat %s=%r -> giu nguyen, khong de" % (k, v), _o["context"] == {k: v}, repr(_o))
+# Fake key case: monkeypatch USER_TOKEN_KEYS with a key the helper never knew.
+# The helper must respect it at call time; a hand re-declared list (or a
+# binding captured at import time) fails this case.
+_FAKE_KEY = "fakeGuardTokenKey"
+_goc_keys = MT.USER_TOKEN_KEYS
+try:
+    MT.USER_TOKEN_KEYS = _goc_keys + (_FAKE_KEY,)
+    _o = GA.them_token({"input": "x", "context": {_FAKE_KEY: "tok-fake"}})
+    check("B6f fake key added to USER_TOKEN_KEYS is respected, no mesToken injected",
+          _o["context"] == {_FAKE_KEY: "tok-fake"}, repr(_o))
+finally:
+    MT.USER_TOKEN_KEYS = _goc_keys
+check("B6f USER_TOKEN_KEYS restored after fake key case", tuple(MT.USER_TOKEN_KEYS) == tuple(_goc_keys))
 _b = {"input": "x", "context": {}}
 check("B7 khong_token=True -> giu nguyen (cung doi tuong)", GA.them_token(_b, khong_token=True) is _b)
 for hong in ("chuoi", None, 5, ["a"]):

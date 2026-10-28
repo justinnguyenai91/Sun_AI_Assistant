@@ -160,6 +160,7 @@ def con():
     })
     os.chdir(cay)
     sys.path.insert(0, cay)
+    sys.path.insert(0, os.path.join(cay, "tests"))
     import httpx
     CAP = []
 
@@ -188,6 +189,7 @@ def con():
     httpx.HTTPTransport.handle_request = _sync
 
     from fastapi.testclient import TestClient
+    from _goi_analyze import goi_analyze
     from app import app as appmod
     from app import history
     from app.adapters import mes_gateway, oee_service, supply_service
@@ -296,7 +298,7 @@ def con():
         HIEN["tool"] = TOOL[c["cs"]]
         body = {"input": c["cau"], "context": {"locale": c["ng"], "factoryCode": c["ctx"], "mesToken": "tok-b110",
                                                "userId": "nguoi.a@dongjin.vn", "session_id": "s-b110-%d" % i}}
-        r = client.post("/analyze", json=body, headers=HDR)
+        r = goi_analyze(client, "/analyze", json=body, headers=HDR)
         try:
             b = r.json()
         except Exception:  # noqa: BLE001

@@ -46,7 +46,7 @@ from app.cache import redis_cache  # noqa: E402
 from app.dw import gio_vn  # noqa: E402
 from app.planner import thuc_the  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
-from _goi_analyze import TOKEN_TEST  # noqa: E402
+from _goi_analyze import TOKEN_TEST, goi_analyze  # noqa: E402
 
 VN = timezone(timedelta(hours=7))
 HOM_NAY = date(2026, 10, 21)          # thu Tu
@@ -269,7 +269,7 @@ def hoi(cau, loc="vi", fac="TMS", khung=None, ngu_canh=None, sid=None):
         os.environ.pop("HIEU_CAU_KHUNG", None)
     else:
         os.environ["HIEU_CAU_KHUNG"] = khung
-    r = client.post("/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
+    r = goi_analyze(client, "/analyze", json={"input": cau, "context": ctx}, headers={"Authorization": "Bearer " + API_KEY})
     try:
         body = r.json()
     except Exception:
