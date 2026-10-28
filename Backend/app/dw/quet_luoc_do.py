@@ -30,6 +30,7 @@ import sys
 from collections import defaultdict
 
 from app.dw.drive_fetch import default_dest
+from app.planner.factory_registry import LIVE_MAP  # single source of truth for backup source names
 
 TIEN_TO = "t_md_"
 HAU_TO_LICH_SU = "_history"
@@ -379,7 +380,7 @@ def main(argv=None):
     ap.add_argument("--so-sanh", action="store_true",
                     help="voi --json: so voi noi dung cu cua file do (chua co: voi ban trong repo); doi -> ma %d" % 6)
     a = ap.parse_args(argv)
-    nguon = dict(x.split("=", 1) for x in a.backup) or {nm: _backup_moi_nhat(nm) for nm in ("TMS", "DJVN")}
+    nguon = dict(x.split("=", 1) for x in a.backup) or {nm: _backup_moi_nhat(nm) for nm in LIVE_MAP}
     nguon = {nm: f for nm, f in nguon.items() if f}
     if not nguon:
         print("khong co file backup", file=sys.stderr)

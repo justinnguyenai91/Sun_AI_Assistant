@@ -729,6 +729,24 @@ for _f, _cnt in BASELINE_BO_SUNG_35G2.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for B57c-V2 (MUSE-2910-FIX): 2 Korean strings in the
+# shared answer-template source ai/khung_tra_loi.py (not scattered app code).
+BASELINE_BO_SUNG_B57C = {
+    'ai/khung_tra_loi.py': {
+        # mes_defect_no_measure: Korean text of the shared template entry whose
+        # plan declares no defect measure, so no defect rate can be computed.
+        '4057a0b7e339': 1,
+        # defect_note_unusual_column_value: Korean text of the shared template
+        # entry warning that rows with an unusual column value are already
+        # counted in the discarded figure above.
+        '7e7e0d1022a3': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_B57C.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

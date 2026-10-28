@@ -24,15 +24,30 @@ Test canh: tests/test_canh_goi_analyze.py (file test goi /analyze khong qua help
 
 TOKEN_TEST = "token-mes-test-tang1-gia"
 
-# Single source of truth: token key names come from app.adapters.mes_token at call
-# time, never re-declared here, so a new key added there is respected automatically.
-try:
-    from app.adapters import mes_token
-except ImportError:  # caller only put tests/ on sys.path, not Backend/
-    import os as _os
-    import sys as _sys
-    _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
-    from app.adapters import mes_token  # noqa: E402
+# Single source of truth: token key names come from app.adapters.mes_token,
+# never re-declared here, so a new key added there is respected automatically.
+# The module is imported lazily, at call time only: importing it while this
+# helper loads would pin whichever copy of mes_token is first on sys.path
+# into sys.modules, and a later copy (for example a mutated one loaded by a
+# tester child suite) would then never be seen by the code under test.
+def _mes_token_module():
+    """Return the app.adapters.mes_token module as currently loaded."""
+    try:
+        from app.adapters import mes_token
+    except ImportError:  # caller only put tests/ on sys.path, not Backend/
+        import os as _os
+        import sys as _sys
+        _sys.path.insert(0, _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))
+        from app.adapters import mes_token
+    return mes_token
+
+
+def __getattr__(name):
+    # PEP 562: expose mes_token lazily, so helper.mes_token still resolves to
+    # the shared module without importing it when this helper is loaded.
+    if name == "mes_token":
+        return _mes_token_module()
+    raise AttributeError("module %r has no attribute %r" % (__name__, name))
 
 
 def them_token(body, khong_token=False, token=TOKEN_TEST):
@@ -43,7 +58,7 @@ def them_token(body, khong_token=False, token=TOKEN_TEST):
     ctx = out.get("context")
     if ctx is None:
         out["context"] = {"mesToken": token}
-    elif isinstance(ctx, dict) and not any(k in ctx for k in mes_token.USER_TOKEN_KEYS):
+    elif isinstance(ctx, dict) and not any(k in ctx for k in _mes_token_module().USER_TOKEN_KEYS):
         ctx = dict(ctx)
         ctx["mesToken"] = token
         out["context"] = ctx

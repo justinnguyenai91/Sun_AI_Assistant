@@ -25,6 +25,10 @@ from datetime import date
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
+import os as _os_ga, sys as _sys_ga  # B111-t1: helper for calling /analyze (tests/_goi_analyze.py)
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
+
 PROD_TMS = "http://172.17.0.1:19083"
 PROD_DJVN = "http://172.17.0.1:19084"
 BASES = {"TMS": PROD_TMS, "FAC01_PROD": PROD_TMS, "DJVN": PROD_DJVN, "DJVN1_PROD": PROD_DJVN}
@@ -190,9 +194,9 @@ try:
     llm_router.route_llm = lambda *a, **kw: "TRA LOI BANG CU GIA"
 
     client = TestClient(appmod.app, raise_server_exceptions=False)
-    r = client.post("/analyze", json={"input": "vì sao lỗi line FC01 tháng 9/2026 tăng?",
-                                      "context": {"locale": "vi", "session_id": "p2a", "factoryCode": "TMS",
-                                                  "mesToken": USER_TOK}},
+    r = goi_analyze(client, json={"input": "vì sao lỗi line FC01 tháng 9/2026 tăng?",
+                                  "context": {"locale": "vi", "session_id": "p2a", "factoryCode": "TMS",
+                                              "mesToken": USER_TOK}},
                     headers={"Authorization": "Bearer " + API_KEY})
     body = r.json() if r.status_code == 200 else {}
 
