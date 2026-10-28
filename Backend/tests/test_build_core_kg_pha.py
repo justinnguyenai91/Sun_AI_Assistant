@@ -545,8 +545,15 @@ def b39_tester(T, q):
 
 
 def mutated_sql_dir(root, name, old, new, count=1, fname="core_98_kg.sql"):
+    """MHM-P2b1: SQL chay that = load_sql() (manh cay KG SINH ghep vao dong danh dau). Ban sao ghi SQL DA GHEP cua moi file
+    (bc._ghep_sinh) roi moi sua -> dot bien trung ca phan sinh; dung voi build_da_ghep (khong ghep lan hai)."""
     d = os.path.join(root, "sql_" + name)
     shutil.copytree(bc.SQL_DIR, d)
+    for ten in bc.SQL_SINH:
+        q = os.path.join(d, ten)
+        if os.path.exists(q):
+            g = bc._ghep_sinh(ten, open(q, encoding="utf-8").read())
+            open(q, "w", encoding="utf-8").write(g)
     p = os.path.join(d, fname)
     s = open(p, encoding="utf-8").read()
     if s.count(old) < 1:
@@ -554,6 +561,16 @@ def mutated_sql_dir(root, name, old, new, count=1, fname="core_98_kg.sql"):
     with open(p, "w", encoding="utf-8") as f:
         f.write(s.replace(old, new, count))
     return d
+
+
+def build_da_ghep(d):
+    """build_db tren ban sao mutated_sql_dir: file da chua manh sinh -> tat ghep (bc.SQL_SINH rong) trong luc build."""
+    sinh = dict(bc.SQL_SINH)
+    bc.SQL_SINH.clear()
+    try:
+        bc.build_db(DB, "FAC01", sql_dir=d)
+    finally:
+        bc.SQL_SINH.update(sinh)
 
 
 def docker_part():
@@ -770,9 +787,9 @@ def docker_part():
 
         # ---- dot bien core_98_kg.sql -> --check SAI
         smut = [
-            ("bo dieu kien nha may process->line",
-             "JOIN public.t_md_line p ON p.line_id = c.line_id AND p.i_factory_code = c.line_i_factory_code",
-             "JOIN public.t_md_line p ON p.line_id = c.line_id", ("kg_edge line chua process",)),
+            ("bo dieu kien nha may process->line",   # MHM-P2b1: canh cay sinh boi _kg_cay_canh_sql (JOIN / ON hai dong)
+             "JOIN public.t_md_line p\n      ON p.line_id = c.line_id AND p.i_factory_code = c.line_i_factory_code",
+             "JOIN public.t_md_line p\n      ON p.line_id = c.line_id", ("kg_edge line chua process",)),
             ("bom dem count(*) thay DISTINCT top", "count(DISTINCT b.top_material_id)", "count(*)",
              ("kg_edge lech phep tinh lai doc lap",)),
             ("bom level max thay min", "min(b.level)", "max(b.level)", ("kg_edge lech phep tinh lai doc lap",)),
@@ -788,11 +805,11 @@ def docker_part():
             ("PO chi ngay ke hoach", "least(o.plan_date, o.actual_start::date, o.actual_end::date)", "o.plan_date",
              ("kg_edge lech phep tinh lai doc lap",), 2),
             ("cay chi ngay cha", "greatest(c.i_dte_log_i, p.i_dte_log_i)::date", "p.i_dte_log_i::date",
-             ("kg_edge lech phep tinh lai doc lap",), 8),
+             ("kg_edge lech phep tinh lai doc lap",), len(bc.KG_TREE)),   # MHM-P2b1: moi canh cay (8 to chuc + cay moi)
             ("bom max thay min valid_from", "min(f.valid_from)", "max(f.valid_from)",
              ("kg_edge lech phep tinh lai doc lap",)),
             ("bo dieu kien u > i", "c.i_state = 'DELETED' AND c.i_dte_log_u > c.i_dte_log_i", "c.i_state = 'DELETED'",
-             ("kg_edge lech phep tinh lai doc lap",), 8),
+             ("kg_edge lech phep tinh lai doc lap",), len(bc.KG_TREE)),
             ("PO time_kind hieu_luc", "'su_kien', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
              "'hieu_luc', NULL\n    FROM mes_core_new.fact_production_order o\n    WHERE o.line_code",
              ("kg_edge FAC01 po_tren_line: 1 canh time_kind la hieu_luc (khai su_kien)",)),
@@ -812,7 +829,7 @@ def docker_part():
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue
             try:
-                bc.build_db(DB, "FAC01", sql_dir=d)
+                build_da_ghep(d)
                 e = bc.check_db(DB, "FAC01")
                 check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
             except bc.CoreError as ex:
@@ -839,7 +856,7 @@ def docker_part():
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue
             try:
-                bc.build_db(DB, "FAC01", sql_dir=d)
+                build_da_ghep(d)
                 e = bc.check_db(DB, "FAC01")
                 check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
             except bc.CoreError as ex:
@@ -873,7 +890,7 @@ def docker_part():
                 check("dot bien SQL '%s': khong tim thay doan can sua" % name, False)
                 continue
             try:
-                bc.build_db(DB, "FAC01", sql_dir=d)
+                build_da_ghep(d)
                 e = bc.check_db(DB, "FAC01")
                 check("dot bien SQL '%s' -> --check SAI %s" % (name, e), e != [] and has(e, *wants))
             except bc.CoreError as ex:
@@ -883,7 +900,7 @@ def docker_part():
         if d is None:
             check("dot bien SQL 'bo nut loss_cause': khong tim thay doan can sua", False)
         else:
-            bc.build_db(DB, "FAC01", sql_dir=d)
+            build_da_ghep(d)
             e = bc.check_db(DB, "FAC01")
             check("dot bien SQL 'bo nut loss_cause' -> --check SAI %s" % e,
                   has(e, "kg_node loss_cause 0 nut != bang nguon 1 dong", "canh tro nut khong ton tai"))

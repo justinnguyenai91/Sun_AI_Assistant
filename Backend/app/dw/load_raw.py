@@ -135,6 +135,11 @@ CORE_TABLES = (
     # t_serial_label_construction (B27a) het mo coi. DDL hai dump co i_factory_code (pg_restore -s 07/10) -> loc nha
     # may nhu bang thuong; dump thieu bang thi ghi `missing` va build_core hong on ao nhu moi bang loi khac.
     "t_serial_label_verification", "t_serial_label_verification_scan",
+    # MHM, chu SP duyet 22/10 (mo hinh mien, docs/mo-hinh-mien-20261022.md muc 3): nut con thieu cua cay Ca
+    # (work_form -> shift_info) va cay Kho (stock -> zone -> bin) de KG dung du cay; t_md_detail_time van nap (gio nghi
+    # = thuoc tinh cua ca, chu SP chot Q3=b 24/10: KHONG la nut KG, de danh tinh gio ca P2b2). DDL hai dump
+    # co i_factory_code (pg_restore -s 22/10) -> loc nha may nhu bang thuong. KHONG nap *_history.
+    "t_md_work_form", "t_md_detail_time", "t_md_stock", "t_md_zone",
 )
 
 # Moi regex ten deu dung fullmatch: `$` cua re khop ca truoc `\n` cuoi, "raw_tms_20260918\n" se lot.

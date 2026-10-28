@@ -149,9 +149,12 @@ def docker_part():
 
         vals = ", ".join("(%s, %s, %d, %s, %d, %s::date, %s::date)" % (lit(f), lit(a), i, lit(b), j, lit(d0), lit(d1))
                          for f, a, i, b, j, d0, d1 in EDGES)
+        # MHM-P2b1: walk_sql loc e.rel (rel di_walk: false cua B) -> bang tam co cot rel nhu kg_edge that (core_98: moi
+        # nhanh ghi rel hang, khong NULL); canh test deu la rel di duoc ('chua').
         rc, _o, err = q('CREATE SCHEMA "%s"; CREATE TABLE "%s".kg_edge (factory text, src_type text, src_id bigint, '
-                        'dst_type text, dst_id bigint, first_date date, last_date date); INSERT INTO "%s".kg_edge '
-                        'VALUES %s;' % (bsc.VIEW, bsc.VIEW, bsc.VIEW, vals))
+                        'dst_type text, dst_id bigint, first_date date, last_date date, rel text NOT NULL DEFAULT '
+                        '\'chua\'); INSERT INTO "%s".kg_edge (factory, src_type, src_id, dst_type, dst_id, first_date, '
+                        'last_date) VALUES %s;' % (bsc.VIEW, bsc.VIEW, bsc.VIEW, vals))
         check("tao kg_edge tam: %s" % err.strip(), rc == 0)
 
         def walk(*a, **k):

@@ -129,7 +129,12 @@ KG_Q_STEP = "build_sun_core --check"
 # van DU va don_dep van chay — canh bao sang la tien ich, khong duoc lam mat dem nap kho.
 CANH_BAO_TAG = "CANH_BAO_SANG:"
 CANH_BAO_STEP = "bat_thuong --canh-bao"
-BUOC_TUY_CHON = frozenset({CANH_BAO_STEP})
+# MHM-P0 (22/10): quet lai luoc do t_md_* tu backup moi nhat, ghi <log-dir>/luoc_do_mes.json, so voi ban dem truoc
+# (chua co: voi app/config/luoc_do_mes.json). Luoc do doi -> quet_luoc_do ma 6 -> dong "canh bao sang: ..." (cung cach
+# bat_thuong --canh-bao), dem KHONG HONG. Dem so dong 2 nha may ~3,5 phut (do 22/10, may tai 25) -> tran rieng 30 phut.
+LUOC_DO_STEP = "quet_luoc_do"
+LUOC_DO_TIMEOUT = 1800
+BUOC_TUY_CHON = frozenset({CANH_BAO_STEP, LUOC_DO_STEP})
 # Rieng, khong dung STEP_TIMEOUT 4 gio: mot ngay x hai nha may la vai truy van nho; treo lau thi bo canh bao con hon
 # giu khoa job. 900 s la uoc luong (chua do tren sun_dw that) — chinh lai theo cot "Giay" cua buoc nay trong log
 # dem that dau tien.
@@ -155,6 +160,8 @@ STEPS = (
     Buoc("load_eq --check", "load_eq", ("--check",)),
     # B12b: sau moi buoc nap/kiem (doc kho da dung xong), truoc don_dep; tuy chon (BUOC_TUY_CHON)
     Buoc(CANH_BAO_STEP, "bat_thuong", ("--canh-bao",)),
+    # MHM-P0: doc file backup bang pg_restore (khong noi DB), tuy chon; truoc don_dep (don_dep giu ban moi nhat)
+    Buoc(LUOC_DO_STEP, "quet_luoc_do", ("--json", "{log_dir}/luoc_do_mes.json", "--so-sanh")),
     # Buoc CUOI: chi toi day khi moi buoc BUOC_KHO DAT (DB raw/core/sun_core da nap + kiem xong truoc khi xoa backup);
     # nha may co load_eq hong thi don_dep tu giu file cua no (eq_manifest last_run)
     Buoc("don_dep", "don_dep", ("--log-dir", "{log_dir}", "--hom-nay", "{day}")),
@@ -729,7 +736,7 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
         else:
             pos = os.path.getsize(log_path)
             if st.name in BUOC_TUY_CHON:
-                tmo = CANH_BAO_TIMEOUT
+                tmo = LUOC_DO_TIMEOUT if st.name == LUOC_DO_STEP else CANH_BAO_TIMEOUT
             else:
                 tmo = STEP_TIMEOUT + (FETCH_TIMEOUT_THEM if st.module == "drive_fetch" else 0)
             rc, line = run_step([python, "-m", "app.dw." + st.module] + args, step_e, log_path, lock, token, tmo)
@@ -747,6 +754,8 @@ def _run_locked(log_dir, lock, token, dest, chup, reader_env, python, steps, out
                     why_cb = "qua gio %d s" % tmo
                 elif rc != 0:
                     why_cb = "ma %s — %s" % (rc, line or "(khong co KET QUA)")
+                elif st.name == LUOC_DO_STEP:
+                    pass  # ma 0 = luoc do khong doi (hoac chua co ban truoc); khong co dong CANH_BAO_SANG
                 else:
                     cb, why_cb = _canh_bao(seg)
                     if cb is not None:

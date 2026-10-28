@@ -30,6 +30,7 @@ import time
 
 from app.dw import drive_fetch
 from app.dw import load_raw as lr
+from app.dw import mo_hinh_mien as mhm
 from app.planner.factory_registry import validate_source_mapping  # MUSE-BAI57: kiem khoa anh xa theo nguon
 
 log = logging.getLogger("build_core")
@@ -86,7 +87,7 @@ MONTH_COLS = (("t_stock_closing_report_closing_qty", "stock_closing_report_closi
                "month"))
 _HINT_LINE = ("  docker exec -i sun_dw psql -U sun_dw -d <db> -Atc \"SELECT %s, %s FROM public.%s "
               "WHERE %s !~ '%s' LIMIT 20\"")
-DATE_HINT = "tim dong ngay hong (thay <db> bang ten DB raw):\n" + "\n".join(
+DATE_HINT = "bad-date rows (<db>):\n" + "\n".join(
     [_HINT_LINE % (key, col, tbl, col, "^[0-9]{4}-[0-9]{2}-[0-9]{2}$") for tbl, key, col in DATE_COLS]
     + [_HINT_LINE % (key, col, tbl, col, MONTH_RX) for tbl, key, col in MONTH_COLS])
 
@@ -665,43 +666,62 @@ KG_LAYER = "danh_muc"
 # Nguon cua tung loai nut: (loai, bang, cot id, cot ma, cot ten, cot trang thai). Chi --check dung (dem theo loai va
 # tinh lai doc lap): may / vat tu / doi tac doc thang bang raw, KHONG qua dim_* nhu core_98 -> dim noi nham thi lech.
 # PO la nut cua fact_production_order (da bo DELETED + moc go-live, so dong da so voi raw o _check_facts).
-KG_NODE_SOURCE = (
-    ("factory", "public.t_md_factory", "factory_id", "i_factory_code", "i_name", "i_state"),
-    ("plant", "public.t_md_plant", "plant_id", "i_code", "i_name", "i_state"),
-    ("team", "public.t_md_team", "team_id", "i_code", "i_name", "i_state"),
-    ("group", "public.t_md_group", "group_id", "i_code", "i_name", "i_state"),
-    ("part", "public.t_md_part", "part_id", "i_code", "i_name", "i_state"),
-    ("line", "public.t_md_line", "line_id", "i_code", "i_name", "i_state"),
-    ("process", "public.t_md_process", "process_id", "i_code", "name", "i_state"),
-    ("work_station", "public.t_md_work_station", "workstation_id", "i_code", "i_name", "i_state"),
-    ("equipment", "public.t_md_equipment_id", "i_equipment_id_id", "i_code", "i_name", "i_state"),
-    ("material", "public.t_md_material_master", "i_material_master_id", "i_code", "i_name", "i_state"),
+# MHM-P2a vong 2: cot id cua bang t_md_* = PK trong luoc do A (None o day; khai tay la hai nguon -> import loi); cot ma /
+# ten / trang thai la lua chon hien thi (khai tay) nhung phai co trong A. Bang ngoai t_md_* (A chi quet t_md_*) giu id
+# khai tay. Xem mo_hinh_mien.sinh_node_source.
+MO_HINH_MIEN = mhm.nap_b()
+KG_NODE_KHAI = (
+    ("factory", "public.t_md_factory", None, "i_factory_code", "i_name", "i_state"),
+    ("plant", "public.t_md_plant", None, "i_code", "i_name", "i_state"),
+    ("team", "public.t_md_team", None, "i_code", "i_name", "i_state"),
+    ("group", "public.t_md_group", None, "i_code", "i_name", "i_state"),
+    ("part", "public.t_md_part", None, "i_code", "i_name", "i_state"),
+    ("line", "public.t_md_line", None, "i_code", "i_name", "i_state"),
+    ("process", "public.t_md_process", None, "i_code", "name", "i_state"),
+    ("work_station", "public.t_md_work_station", None, "i_code", "i_name", "i_state"),
+    ("equipment", "public.t_md_equipment_id", None, "i_code", "i_name", "i_state"),
+    ("material", "public.t_md_material_master", None, "i_code", "i_name", "i_state"),
     ("partner", "public.t_partner_code", "i_partner_code_id", "i_code", "i_national_name", "i_state"),
     ("po", SCHEMA + ".fact_production_order", "po_id", "po_no", "NULL", "state"),
     # B38: dich cua canh loi_hien_tuong; doc thang raw (core_98 doc dim_defect_symptom), giu ca DELETED / HIDDEN
-    ("symptom", "public.t_md_defect_symptom_detail", "i_symptom_detail_id", "i_code", "name", "i_state"),
+    ("symptom", "public.t_md_defect_symptom_detail", None, "i_code", "name", "i_state"),
     # B39: dich cua canh may_dung_vi / line_dung_vi; doc thang raw (core_98 doc dim_loss_cause). t_loss_cause KHONG co
     # cot ma rieng (chi id + ten, xem core_40) -> ma NULL, ten = loss_cause (NOT NULL trong DDL, raw 28/09 0 dong NULL)
     ("loss_cause", "public.t_loss_cause", "loss_cause_id", "NULL", "loss_cause", "i_state"),
 )
+KG_NODE_SOURCE = mhm.sinh_node_source(MO_HINH_MIEN, KG_NODE_KHAI)
 KG_NODE_TYPES = tuple(x[0] for x in KG_NODE_SOURCE)
 # Cay to chuc cho phep tinh lai doc lap: (loai con, bang con, cot id con, cot id cha, cot nha may cua cha, loai cha,
 # bang cha, cot id cha trong bang cha). Canh = con co (id cha, nha may cha) nam trong bang cha.
-KG_TREE = (
-    ("plant", "t_md_plant", "plant_id", "factory_id", "factory_i_factory_code", "factory", "t_md_factory", "factory_id"),
-    ("team", "t_md_team", "team_id", "plant_id", "plant_i_factory_code", "plant", "t_md_plant", "plant_id"),
-    ("group", "t_md_group", "group_id", "team_id", "team_i_factory_code", "team", "t_md_team", "team_id"),
-    ("part", "t_md_part", "part_id", "group_id", "group_i_factory_code", "group", "t_md_group", "group_id"),
-    ("line", "t_md_line", "line_id", "part_id", "part_i_factory_code", "part", "t_md_part", "part_id"),
-    ("process", "t_md_process", "process_id", "line_id", "line_i_factory_code", "line", "t_md_line", "line_id"),
-    ("work_station", "t_md_work_station", "workstation_id", "process_id", "pr_i_factory_code", "process",
-     "t_md_process", "process_id"),
-    ("equipment", "t_md_equipment_id", "i_equipment_id_id", "i_equipment_workstation_id", "workstation_i_factory_code",
-     "work_station", "t_md_work_station", "workstation_id"),
-)
+# MHM-P1 (22/10): SINH tu luoc do A (cha-con, cot fk) + tep khai tay B (vai tro canh 'chua'), thay ban viet tay; B tham
+# chieu loai khong co trong A thi import loi (app/dw/mo_hinh_mien.py). Test tai hien ban cu: tests/test_mo_hinh_mien.py.
+# MHM-P2a: moi cot cua ca hai phia FK tu A (phia cha = PK cua bang cha); KG_TREE_NHA_MAY = cot ma nha may trong PK cua
+# moi nut (phia cha cua dieu kien (id, nha may) trong _kg_edge_src_sql) — dict rieng de KG_TREE giu dang 8 o.
+KG_TREE = mhm.sinh_kg_tree(MO_HINH_MIEN, KG_NODE_SOURCE)
+KG_TREE_NHA_MAY = mhm.sinh_kg_nha_may(MO_HINH_MIEN)
+# Phan them o P1 (chua noi vao SQL KG): nut HQ ao, co la_cuoi (final_yn), loai tram may / nguoi / khong.
+KG_THEM = mhm.sinh_kg_them(MO_HINH_MIEN)
+KG_HQ = KG_THEM["hq"]
+KG_LA_CUOI = KG_THEM["la_cuoi"]
+KG_LOAI_TRAM = KG_THEM["loai_tram"]
 KG_TREE_REL = "chua"
+# MHM-P2b1: rel cua tung hang KG_TREE = vai tro cua canh trong B (chua / phan_loai...), {(loai cha, loai con): rel}. Dict
+# rieng de KG_TREE giu dang 8 o. KG_WALK_BO_REL: rel cay ma walk bang chung khong di (B kg.rel.<vai>.di_walk: false).
+KG_TREE_RELS = mhm.sinh_kg_rel(MO_HINH_MIEN)
+KG_WALK_BO_REL = mhm.rel_khong_walk(MO_HINH_MIEN)
+# MHM-P2b1: nut cay KG loai MOI (sinh tu A + B, khong co dong viet tay trong core_98) — SQL nut sinh boi _kg_cay_nut_sql
+KG_NODE_SINH = mhm.nut_sinh(MO_HINH_MIEN, KG_NODE_KHAI)
+# MHM-B1-LOC: EVERY tree edge (org tree and the new trees alike) takes only
+# rows of the DB factory: the MES PK is (id, factory code) and one factory's
+# raw may hold a copy of the other factory's catalogue with the SAME id
+# (backup 23/10: TMS held 8 DJVN1 work_form rows, id 12..24, duplicating FAC01
+# ids) -> without filtering, a (factory, type, id) node collides and a DJVN1
+# edge lands on a FAC01 node. There is no exception set for the org tree:
+# _kg_cay_canh_sql, _kg_edge_src_sql, _kg_node_keys_sql and the handwritten
+# org nodes in core_98_kg.sql all filter by factory, as do the generated
+# nodes in _kg_cay_nut_sql.
 # Moi quan he (loai nguon, rel, loai dich) hop le. Canh khac (rel la / sai chieu) -> --check SAI.
-KG_RELS = tuple((p, KG_TREE_REL, c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (
+KG_RELS = tuple((p, KG_TREE_RELS[(p, c)], c) for c, _t, _i, _pi, _pf, p, _pt, _pc in KG_TREE) + (
     ("material", "bom_con", "material"), ("po", "po_tren_line", "line"), ("po", "po_lam_model", "material"),
     ("partner", "ncc_da_nhap", "material"), ("po", "po_quet_tram", "work_station")) + tuple(
     # B38: canh loi tu NOI GHI loi (tram; khong co tram thi cong doan; roi chuyen — KG_DEFECT_PLACE_TYPE). Chuyen cua
@@ -732,7 +752,9 @@ KG_REL_TIME = {KG_TREE_REL: "hieu_luc", "bom_con": "hieu_luc", "po_tren_line": "
                "may_dung_vi": "su_kien", "line_dung": "su_kien", "line_dung_vi": "su_kien",
                "po_nhan_vat_tu": "su_kien", "line_nhan_vat_tu": "su_kien", "ncc_giao_vat_tu": "su_kien",
                "ncc_kiem_nhap": "su_kien", "khieu_nai": "su_kien", "may_bao_tri": "su_kien",
-               "ncc_dat_mua": "su_kien"}
+               "ncc_dat_mua": "su_kien",
+               # MHM-P2b1: moi rel cay KG (vai tro B) la khoang hieu luc danh muc nhu 'chua'
+               **{r: "hieu_luc" for r in KG_TREE_RELS.values()}}
 # B39: bon rel dung may (core_98_kg_n3.sql). n_rows = so LAN DUNG, khong co cot phut: so phut doc tu fact_loss_time
 # (sum(minutes) FILTER is_valid, tach scope) — phut trong graph se bi cong lan qua duong di.
 KG_REL_LOSS = ("may_dung", "may_dung_vi", "line_dung", "line_dung_vi")
@@ -1305,7 +1327,7 @@ GRANT_TAIL = ("\n-- >>> B27b quyen {r}\n"
 # view/matview/ham SECURITY DEFINER do superuser tao chay bang quyen CHU -> sun_reader doc duoc HR qua chung.
 CORE_FUNCTIONS_OK = {
     # core_05_util.sql (B03d): che email/so may trong chu tu go; SECURITY INVOKER, chi xu ly chuoi dau vao
-    "clean_text(text)": "B03d che thong tin lien lac trong chu tu go",
+    "clean_text(text)": "B03d masks contact info",
 }
 # B03g: DB gop hai nha may (build_sun_core). Khai bao o day chu khong o build_sun_core vi _check_reader_acl cua
 # chinh file nay phai biet sun_reader duoc cap quyen hop le o dau: thieu thi build_core --check SAI ngay khi
@@ -1426,6 +1448,24 @@ def sql_files(sql_dir: str = SQL_DIR) -> list:
     return sorted(glob.glob(os.path.join(sql_dir, SQL_GLOB)))
 
 
+# MHM-P2b1: dong danh dau trong file SQL -> manh SQL SINH tu A + B (cay KG). Ghep o load_sql (khong qua psql -v: manh cay
+# khong phu thuoc nha may), nen moi nguoi doc SQL dung (test quet JOIN, do dai dong, dot bien) doc load_sql() la thay
+# dung SQL chay that. {file: {dong danh dau: ham sinh}}; file co mat thi moi dong danh dau phai co DUNG mot lan.
+SQL_SINH = {
+    "core_98_kg.sql": {"-- @@SINH kg_cay_nut@@": lambda: _kg_cay_nut_sql(),
+                       "-- @@SINH kg_cay_canh@@": lambda: _kg_cay_canh_sql()},
+}
+
+
+def _ghep_sinh(ten: str, txt: str) -> str:
+    for dau, sinh in SQL_SINH.get(ten, {}).items():
+        dong = [ln for ln in txt.split("\n") if ln.strip() == dau]
+        if len(dong) != 1:
+            raise CoreError("%s: marker %r count=%d, expected 1" % (ten, dau, len(dong)))
+        txt = txt.replace(dong[0] + "\n", sinh())
+    return txt
+
+
 def load_sql(sql_dir: str = SQL_DIR) -> str:
     files = sql_files(sql_dir)
     if not files:
@@ -1433,8 +1473,46 @@ def load_sql(sql_dir: str = SQL_DIR) -> str:
     parts = []
     for f in files:
         with open(f, "r", encoding="utf-8") as fh:
-            parts.append("-- >>> %s\n%s\n" % (os.path.basename(f), fh.read()))
+            parts.append("-- >>> %s\n%s\n" % (os.path.basename(f), _ghep_sinh(os.path.basename(f), fh.read())))
     return "".join(parts)
+
+
+# MHM-P2b1: khuon SQL cay KG cho core_98 (dung). Bo kiem (_kg_edge_src_sql) giu khuon RIENG (IN-subquery, cha doc bang truy
+# van con) — cung nguon A + B nhung hai cach viet SQL, nen loi khuon (JOIN, least / greatest) van lo o --check.
+_KG_NGAY_XOA = "CASE WHEN {x}.i_state = 'DELETED' AND {x}.i_dte_log_u > {x}.i_dte_log_i THEN {x}.i_dte_log_u::date END"
+
+
+def _kg_cay_nut_sql() -> str:
+    """Nut cay KG loai MOI (KG_NODE_SINH): moi loai mot nhanh UNION ALL doc thang public.t_md_*. Loai cu giu dong viet tay
+    cua core_98 (equipment doc dim_equipment — nguon doc lap voi bo kiem, MHM-P2b1 P10)."""
+    out = []
+    for t, tbl, i, c, nm, st in KG_NODE_SINH:
+        out.append("    UNION ALL\n    SELECT %s, %s::bigint, %s::text, %s::text, %s::text\n    FROM %s\n    WHERE %s = :'factory'\n"
+                   % (lr._lit(t), i, c, nm, st, tbl, KG_TREE_NHA_MAY[t]))
+    return "".join(out)
+
+
+def _kg_cay_canh_sql() -> str:
+    """Canh cay KG (KG_TREE, rel = vai tro B): con noi cha bang JOIN (id, nha may) — moi nhanh ket thuc UNION ALL (nhanh
+    sau la BOM). Hieu luc nhu chu thich core_98: first = ngay tao muon hon, last = least(ngay xoa con, ngay xoa cha)."""
+    out = []
+    for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:
+        rel, nm_cha = KG_TREE_RELS[(p_t, c_t)], KG_TREE_NHA_MAY[p_t]
+        out.append(
+            "    SELECT {pt}::text AS src_type, p.{ppk}::bigint AS src_id, {rel}::text AS rel,\n"
+            "           {ct}::text AS dst_type, c.{cid}::bigint AS dst_id, 1::bigint AS n_rows,\n"
+            "           greatest(c.i_dte_log_i, p.i_dte_log_i)::date AS first_date,\n"
+            "           least({xc},\n                 {xp})\n             AS last_date,\n"
+            "           {tk}::text AS time_kind, NULL::integer AS bom_level\n"
+            "    FROM public.{ctab} c\n"
+            "    JOIN public.{ptab} p\n      ON p.{ppk} = c.{pid} AND p.{pnm} = c.{pfc}\n{loc}"
+            "    UNION ALL\n".format(
+                # MHM-B1-LOC: every tree edge, org tree included, is factory-filtered.
+                loc="    WHERE c.%s = :'factory' AND p.%s = :'factory'\n" % (KG_TREE_NHA_MAY[c_t], nm_cha),
+                pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(rel), ppk=p_id, cid=c_id, ctab=c_tab, ptab=p_tab,
+                pid=c_pid, pfc=c_pfc, pnm=nm_cha, tk=lr._lit(KG_REL_TIME[rel]),
+                xc=_KG_NGAY_XOA.format(x="c"), xp=_KG_NGAY_XOA.format(x="p")))
+    return "".join(out)
 
 
 # ----------------------------------------------------------------------------- goi Postgres
@@ -2002,34 +2080,26 @@ def build(sources) -> dict:
 # danh sach: lap o bon bang nay nhan dong fact (ton theo nhan, phieu bao tri) va phep dem fact cua --check da bat
 # (test_build_core_b39b_tester D6-D9) — them vao day chi ra hai dong SAI cho cung mot loi.
 # Do kho that 28/09 (raw_tms_20260926, raw_djvn_20260927): 0 khoa lap o ca 28 bang. B09a +1 (t_md_period_closing) = 29.
-CATALOG_UNIQUE = (
-    ("t_md_factory", "factory_id", "i_factory_code"), ("t_md_plant", "plant_id", "i_factory_code"),
-    ("t_md_team", "team_id", "i_factory_code"), ("t_md_group", "group_id", "i_factory_code"),
-    ("t_md_part", "part_id", "i_factory_code"), ("t_md_line", "line_id", "i_factory_code"),
-    ("t_md_process", "process_id", "i_factory_code"), ("t_md_work_station", "workstation_id", "i_factory_code"),
-    ("t_md_equipment_id", "i_equipment_id_id", "i_factory_code"),
-    ("t_md_equipment_code", "i_equipment_code_id", "i_factory_code"),
-    ("t_md_equipment_group", "i_equipment_group_id", "i_factory_code"),
-    ("t_md_material_master", "i_material_master_id", "i_factory_code"),
-    ("t_md_material_group", "i_material_group_id", "i_factory_code"), ("t_md_bom", "i_bom_id", "i_factory_code"),
-    ("t_md_uom", "i_uom_id", "i_factory_code"), ("t_md_bin", "i_bin_id", "i_factory_code"),
-    ("t_md_loss_master", "loss_master_id", "i_factory_code"),
-    ("t_md_defect_symptom_detail", "i_symptom_detail_id", "i_factory_code"),
-    ("t_md_good_receipt_plan", "i_gr_plan_id", "i_factory_code"),
-    ("t_md_purchase_gr_plan", "i_gr_plan_id", "i_factory_code"),
-    ("t_md_production_gr_plan", "i_gr_plan_id", "i_factory_code"),
-    ("t_md_good_issue_plan", "i_gi_plan_id", "i_factory_code"),
-    ("t_md_shipping_gi_plan", "i_gi_plan_id", "i_factory_code"),
-    ("t_md_production_gi_plan", "i_gi_plan_id", "i_factory_code"),
-    ("t_md_production_order", "i_prod_order_id", "i_factory_code"),
-    ("t_md_work_calendar", "i_work_calendar_id", "i_factory_code"),
+# MHM-P2a vong 2: bang t_md_* chi ghi TEN — (cot id, cot nha may) = PK trong luoc do A (mo_hinh_mien.khoa_cac_bang; khai
+# tay khoa cho bang t_md_* -> import loi). Bang ngoai t_md_* (A chi quet t_md_*) giu tuple khai tay.
+CATALOG_KHAI = (
+    "t_md_factory", "t_md_plant", "t_md_team", "t_md_group", "t_md_part", "t_md_line", "t_md_process",
+    "t_md_work_station", "t_md_equipment_id", "t_md_equipment_code", "t_md_equipment_group", "t_md_material_master",
+    "t_md_material_group", "t_md_bom", "t_md_uom", "t_md_bin", "t_md_loss_master", "t_md_defect_symptom_detail",
+    "t_md_good_receipt_plan", "t_md_purchase_gr_plan", "t_md_production_gr_plan", "t_md_good_issue_plan",
+    "t_md_shipping_gi_plan", "t_md_production_gi_plan", "t_md_production_order", "t_md_work_calendar",
     ("t_partner_code", "i_partner_code_id", "i_factory_code"), ("t_loss_cause", "loss_cause_id", "i_factory_code"),
     # B09a: loai ky cua dim_period (core_12). Lap (id, nha may) thi nhan doi ky. Dump 28-29/09: id 1..8, 0 lap.
-    ("t_md_period_closing", "i_period_closing_item_id", "i_factory_code"),
+    "t_md_period_closing",
     # B40d1: don PO mua (core_98_kg_n7 JOIN dong -> don). Lap (id, nha may) thi nhan doi canh ncc_dat_mua. Raw 03/10:
     # 0 lap ca hai nha may (TMS 1.119 / DJVN 1.513 dong)
-    ("t_md_purchase_order", "i_purchase_order_id", "i_factory_code"),
+    "t_md_purchase_order",
+    # MHM-P2b1: bang nut / canh cay KG moi (core_98 JOIN (id, nha may) qua _kg_cay_canh_sql). Lap -> nhan doi canh cay.
+    # Backup 23/10 (FAC01 / DJVN1): 0 lap ca bon bang. t_md_detail_time KHONG o day: khong vao KG (chu SP chot Q3=b
+    # 24/10 — gio nghi la thuoc tinh cua ca), core khong JOIN bang nay.
+    "t_md_stock", "t_md_zone", "t_md_work_form", "t_md_shift_info",
 )
+CATALOG_UNIQUE = mhm.khoa_cac_bang(MO_HINH_MIEN, CATALOG_KHAI)
 # B38e: bang ma moi JOIN core deu loc dong chet -> dong chet trung (id, nha may) voi dong song khong nhan dong nao, nen
 # kiem khoa lap cung phai bo qua dong chet (neu khong --check SAI oan). Dung dung dieu kien cua JOIN (`<>`: i_state NULL
 # cung bi loai). Dict rieng, khong them cot vao CATALOG_UNIQUE vi nhieu cho unpack `t, _i, _f`. Bang moi vao day thi
@@ -5502,13 +5572,16 @@ def _kg_tk(rel: str) -> str:
     return "%s::text" % lr._lit(KG_REL_TIME[rel]) if rel in KG_REL_TIME else "NULL::text"
 
 
-def _kg_node_keys_sql() -> str:
+def _kg_node_keys_sql(factory: str) -> str:
     """Tinh lai TUNG nut tu bang nguon (KG_NODE_SOURCE), DOC LAP voi core_98: may / vat tu / doi tac doc thang raw thay
     vi dim_*. EXCEPT ALL hai chieu tren (layer, loai, id, ma, ten, trang thai) — nut lap cung ra dong thua. Kem so nut
     theo loai o core ('k|') va o nguon ('r|'). B39: cot ma cung nhan "NULL" (loss_cause khong co ma)."""
     k = " UNION ALL ".join(
-        "SELECT %s::text AS t, x.%s::bigint AS i, %s::text AS c, %s::text AS nm, x.%s::text AS st FROM %s x"
-        % (lr._lit(t), i, "NULL" if c == "NULL" else "x." + c, "NULL" if nm == "NULL" else "x." + nm, s, tbl)
+        "SELECT %s::text AS t, x.%s::bigint AS i, %s::text AS c, %s::text AS nm, x.%s::text AS st FROM %s x%s"
+        % (lr._lit(t), i, "NULL" if c == "NULL" else "x." + c, "NULL" if nm == "NULL" else "x." + nm, s, tbl,
+           # MHM-B1-LOC: every tree node type (org tree and generated alike)
+           # takes only rows of the DB factory, as _kg_cay_nut_sql does.
+           " WHERE x.%s = %s" % (KG_TREE_NHA_MAY[t], lr._lit(factory)) if t in KG_TREE_NHA_MAY else "")
         for t, tbl, i, c, nm, s in KG_NODE_SOURCE)
     return (
         "WITH k AS MATERIALIZED ({k}), "
@@ -5558,18 +5631,24 @@ def _kg_edge_src_sql(factory: str, rels=None, as_of=None) -> str:
         raise CoreError("ma nha may la: %r" % (factory,))
     mm = "(SELECT i_material_master_id, i_factory_code FROM public.t_md_material_master)"
     parts = []
+    # Phia cha (y.{ppk}, y.{pnm}) = PK cua bang cha trong A (KG_TREE o 8 + KG_TREE_NHA_MAY), khong viet tay
     for c_t, c_tab, c_id, c_pid, c_pfc, p_t, p_tab, p_id in KG_TREE:
-        parts.append((KG_TREE_REL, "SELECT {pt}::text AS st, x.{pid}::bigint AS si, {rel}::text AS r, {ct}::text AS dt, "
+        rel = KG_TREE_RELS[(p_t, c_t)]
+        parts.append((rel, "SELECT {pt}::text AS st, x.{pid}::bigint AS si, {rel}::text AS r, {ct}::text AS dt, "
                      "x.{cid}::bigint AS di, 1::bigint AS n, "
                      "greatest(x.i_dte_log_i, (SELECT max(y.i_dte_log_i) FROM public.{ptab} y "
-                     "WHERE (y.{ppk}, y.i_factory_code) = (x.{pid}, x.{pfc})))::date AS d0, "
+                     "WHERE (y.{ppk}, y.{pnm}) = (x.{pid}, x.{pfc})))::date AS d0, "
                      "least(CASE WHEN x.i_state = 'DELETED' AND x.i_dte_log_u > x.i_dte_log_i THEN x.i_dte_log_u::date "
                      "END, (SELECT max(y.i_dte_log_u) FROM public.{ptab} y "
-                     "WHERE (y.{ppk}, y.i_factory_code) = (x.{pid}, x.{pfc}) AND y.i_state = 'DELETED' "
+                     "WHERE (y.{ppk}, y.{pnm}) = (x.{pid}, x.{pfc}) AND y.i_state = 'DELETED' "
                      "AND y.i_dte_log_u > y.i_dte_log_i)::date) AS d1, {tk} AS tk, NULL::integer AS lv, NULL::text AS sh, NULL::boolean AS sd, NULL::text AS dl "
-                     "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.i_factory_code FROM public.{ptab} y)"
-                     .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(KG_TREE_REL), pid=c_pid, pfc=c_pfc, cid=c_id,
-                             ctab=c_tab, ptab=p_tab, ppk=p_id, tk=_kg_tk(KG_TREE_REL))))
+                     "FROM public.{ctab} x WHERE (x.{pid}, x.{pfc}) IN (SELECT y.{ppk}, y.{pnm} FROM public.{ptab} y){loc}"
+                     .format(pt=lr._lit(p_t), ct=lr._lit(c_t), rel=lr._lit(rel), pid=c_pid, pfc=c_pfc, cid=c_id,
+                             ctab=c_tab, ptab=p_tab, ppk=p_id, pnm=KG_TREE_NHA_MAY[p_t], tk=_kg_tk(rel),
+                             # MHM-B1-LOC: every tree edge, org tree included,
+                             # takes only rows of the DB factory.
+                             loc=" AND (x.%s, x.%s) = (%s, %s)" % (KG_TREE_NHA_MAY[c_t], c_pfc, lr._lit(factory),
+                                                                   lr._lit(factory)))))
     # _claim_date_ok: dung dang YYYY-MM-DD VA la ngay co that; truyen qua tham so format (chuoi co {4} khong bi doc lai)
     parts.append(("bom_con", "SELECT 'material', f.material_parent_code_id::bigint, 'bom_con', 'material', "
                  "f.material_child_code_id::bigint, count(DISTINCT f.material_top_model_code_id), "
@@ -5941,7 +6020,7 @@ def _check_kg(db: str, stats, factory: str, bad_type=frozenset(), bad_col=None) 
     B37: khoa trung them (first_date neu rel muc ngay, shift, shift_defaulted); bat bien muc ngay va phep cong nguoc
     ve fact goc o _check_kg_daily."""
     errs = []
-    node_sql, edge_sql = _kg_node_keys_sql(), _kg_edge_keys_sql(factory, as_of_date(db))
+    node_sql, edge_sql = _kg_node_keys_sql(factory), _kg_edge_keys_sql(factory, as_of_date(db))
     na, nb, nca, ncb, n_core, n_raw = _kg_parse(_psql(node_sql, db))
     ea, eb, eca, ecb, e_core, e_raw = _kg_parse(_psql(KG_CHECK_PLAN + edge_sql, db))
     for t in sorted(set(n_core) | set(n_raw)):

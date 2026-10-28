@@ -386,6 +386,10 @@ def walk_sql(factory: str, node_type: str, node_id: int, steps: int = KG_WALK_ST
                                                                             ", ".join(bc.KG_NODE_TYPES)))
         # sorted: cung tap loai -> cung chuoi SQL (set khong co thu tu)
         stop = " AND (w.d = 0 OR w.t NOT IN (%s))" % ", ".join(lr._lit(x) for x in sorted(set(stop_types)))
+    # MHM-P2b1: rel cay KG ma walk khong di (B kg.rel.<vai>.di_walk: false, vd phan_loai: may cung loai o line khac khong
+    # phai bang chung). Sinh tu B (bc.KG_WALK_BO_REL); rong -> SQL giong het tung byte ban truoc.
+    if bc.KG_WALK_BO_REL:
+        edge += " AND e.rel NOT IN (%s)" % ", ".join(lr._lit(x) for x in bc.KG_WALK_BO_REL)
     # Ngoac quanh so: `::` lien ket chat hon dau tru mot ngoi, -9223372036854775808::bigint la -(9223372036854775808::bigint)
     # -> tran bigint o dung gia tri nho nhat
     return ("WITH RECURSIVE w(t, i, d) AS (SELECT {t}::text, ({i})::bigint, 0 UNION "

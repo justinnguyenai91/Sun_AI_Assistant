@@ -129,10 +129,21 @@ def with_sql(pairs, fn):
 
 
 # ---- phan thuan: tim cau goc trong SQL de dot bien co cho bam
-_core_txt = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
+# MHM-P2b1: canh cay KG SINH (bc._kg_cay_canh_sql) ghep vao dong danh dau luc load_sql -> doc SQL DA GHEP (SQL chay that)
+_core_txt = bc._ghep_sinh("core_98_kg.sql", open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read())
+
+
+def build_da_ghep(T, d):
+    """build_db tren ban sao da ghi SQL DA GHEP: tat ghep (bc.SQL_SINH rong) trong luc build, tra lai sau."""
+    sinh = dict(bc.SQL_SINH)
+    bc.SQL_SINH.clear()
+    try:
+        bc.build_db(T, "FAC01", sql_dir=d)
+    finally:
+        bc.SQL_SINH.update(sinh)
 check("core_98_kg: %d CASE cha (moi tang cay)" % _core_txt.count(PARENT_CASE),
       _core_txt.count(PARENT_CASE) == len(bc.KG_TREE))
-_src = bc._kg_edge_src_sql("DJVN1", [bc.KG_TREE_REL])
+_src = bc._kg_edge_src_sql("DJVN1", sorted(set(bc.KG_TREE_RELS.values())))  # MHM-P2b1: moi rel cay (chua + phan_loai)
 check("_kg_edge_src_sql DJVN1: cha doc theo (pk, nha may cua con) o moi tang",
       _src.count("WHERE (y.") >= 2 * len(bc.KG_TREE) and "AND y.i_state = 'DELETED'" in _src)
 try:
@@ -149,12 +160,12 @@ def mutate_build(T, label, old, new, count=None):
         d = os.path.join(tmp, "sql")
         shutil.copytree(bc.SQL_DIR, d)
         p = os.path.join(d, "core_98_kg.sql")
-        txt = open(p, encoding="utf-8").read()
+        txt = bc._ghep_sinh("core_98_kg.sql", open(p, encoding="utf-8").read())
         k = txt.count(old)
         txt2 = txt.replace(old, new) if count is None else txt.replace(old, new, count)
         open(p, "w", encoding="utf-8").write(txt2)
         check("dot bien %s: tim thay %d cho" % (label, k), k >= 1 and txt2 != txt)
-        bc.build_db(T, "FAC01", sql_dir=d)
+        build_da_ghep(T, d)
         e = bc.check_db(T, "FAC01", {})
         check("dot bien %s -> --check SAI (%d loi)" % (label, len(e)), len(e) > 0)
     finally:
@@ -180,9 +191,17 @@ def docker_part():
             return
         q = lambda s: lr.psql(s, T)  # noqa: E731
 
+        # MHM-B1-LOC: canh cay loc theo nha may — KG FAC01 khong duoc chua canh cua DJVN1 (truoc day ro ri
+        # qua tap ngoai le cay to chuc). Con tro cheo nha may (process 60: FAC01 tro line DJVN1; process 61:
+        # FAC01 tro line DJVN1 qua line_i_factory_code) khong thuoc KG nao: canh chi ton tai khi ca hai dau
+        # deu cua cung nha may. An ngay xoa cua con tro DJVN1 o tang line->process van duoc bao boi cac ca
+        # cung nha may (line 90/95/98) va cac tang khac (part 7, tram 120).
         got = edges(q, "src_type = 'line' AND src_id = 50")
-        check("line 50 chi co o DJVN1: con tro (50, FAC01) khong canh, con tro (50, DJVN1) an ngay xoa %s" % got,
-              got == ["50>61:2026-01-10:2026-03-05"])
+        check("line 50 chi co o DJVN1: KG FAC01 khong canh %s" % got, got == [])
+        bc.build_db(T, "DJVN1")
+        got = edges(q, "src_type = 'line' AND src_id = 50")
+        check("line 50 chi co o DJVN1: KG DJVN1 cung khong canh cheo %s" % got, got == [])
+        bc.build_db(T, "FAC01")
         got = edges(q, "(src_type = 'part' AND src_id = 7) OR (src_type = 'line' AND src_id = 70)")
         check("nhieu tang: part 7 xoa -> 7>70 co ngay, 70>71 NULL (chi cha truc tiep) %s" % got,
               got == ["7>70:2026-01-10:2026-02-20,70>71:2026-01-10:-"])
@@ -216,7 +235,7 @@ def docker_part():
         check("dot bien tinh lai bo ngay cha: tim %d, --check SAI (%d loi)" % (k, len(e1)), k >= 1 and len(e1) > 0)
 
         # ---- dot bien SQL core (ban chep trong mkdtemp); cuoi cung vi dung lai mes_core
-        mutate_build(T, "core bo least cha ca 8 tang", PARENT_CASE, "NULL::date")
+        mutate_build(T, "core bo least cha moi tang cay", PARENT_CASE, "NULL::date")
         # tang line->process la CASE cha thu 6, tram->may thu 8: bo tung cai
         parts = _core_txt.split(PARENT_CASE)
         for idx, lab in ((5, "line->process"), (7, "tram->may")):
@@ -229,7 +248,7 @@ def docker_part():
                 open(os.path.join(d, "core_98_kg.sql"), "w", encoding="utf-8").write(txt)
                 check("dot bien core chi tang %s: doi dung 1 cho" % lab,
                       txt.count(PARENT_CASE) == len(bc.KG_TREE) - 1)
-                bc.build_db(T, "FAC01", sql_dir=d)
+                build_da_ghep(T, d)
                 e = bc.check_db(T, "FAC01", {})
                 check("dot bien core chi tang %s -> --check SAI (%d loi)" % (lab, len(e)), len(e) > 0)
             finally:

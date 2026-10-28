@@ -299,7 +299,8 @@ check("K6 B37b(3): rel muc ngay khong con ghi '(nguon co ngay)' khi chua tinh la
 # --------------------------------------------------------------------------- K7 B36c
 check("K7 ALL_TABLES = DIM_TABLES (co dau cach)", "ALL_TABLES = DIM_TABLES + " in _tsrc
       and "ALL_TABLES =DIM_TABLES" not in _tsrc)
-_k98 = open(os.path.join(bc.SQL_DIR, "core_98_kg.sql"), encoding="utf-8").read()
+# MHM-P2b1: canh cay KG SINH ghep vao dong danh dau -> kiem SQL chay that (doan core_98_kg.sql cua load_sql())
+_k98 = bc.load_sql().split("-- >>> core_98_kg.sql\n", 1)[1].split("\n-- >>> ", 1)[0]
 check("K7 core_98_kg.sql moi dong <= 125 ky tu", max(len(x) for x in _k98.splitlines()) <= 125)
 # B36d: chu san pham chot B36c-1 = a, H12 = a -> chu thich ghi luat moi, last = least(ngay xoa con, ngay xoa cha)
 check("K7 chu thich B36c-1 / H12 (B36d: least(ngay xoa con, ngay xoa cha))", "B36c-1=a" in _k98
