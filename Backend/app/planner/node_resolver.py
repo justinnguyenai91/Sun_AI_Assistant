@@ -353,7 +353,7 @@ def resolve(items, index, factory, b):
                         and node["factory_norm"] != factory_norm:
                     other_factories.add(node["factory"])
                     continue
-                key = (node["node_type"], _id_key(node["node_id"]))
+                key = (node["factory_norm"], node["node_type"], _id_key(node["node_id"]))
                 if key not in found_keys:
                     found_keys.add(key)
                     found.append(pos)
