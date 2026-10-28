@@ -63,8 +63,8 @@ _src = open(os.path.join(bc.SQL_DIR, CORE35), encoding="utf-8").read()
 _code = " ".join("\n".join(ln.split("--", 1)[0] for ln in _src.lower().splitlines()).split())
 check("core_35 chi loc product + MANUAL, cong sum(qty)",
       "f.level = 'product' and f.input_type = 'manual'" in _code and "sum(f.qty)" in _code and "count(" not in _code)
-check("core_35 kiem nha may cua khoa ngoai PO qua fact_defect.po_factory_code (chung voi check_api._LATE)",
-      "f.po_factory_code = f.factory" in _code and "po_factory_code = factory" in ca._LATE)
+check("core_35 kiem nha may cua khoa ngoai PO qua fact_defect.po_factory_code (chung voi check_api.late_sql())",
+      "f.po_factory_code = f.factory" in _code and "po_factory_code = factory" in ca.late_sql())
 _c30 = " ".join(open(os.path.join(bc.SQL_DIR, "core_30_defect.sql"), encoding="utf-8").read().lower().split())
 check("core_30 dat po_factory_code o ca hai nhanh",
       "d.i_prod_order_plan_factory_code as po_factory_code," in _c30

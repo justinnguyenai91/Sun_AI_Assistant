@@ -2072,6 +2072,12 @@ _CAU: Dict[str, tuple] = {
     'df_co_dinh': ('Mình là Sun, trợ lý dữ liệu MES. Mình chỉ nêu ngày và con số khi đọc được từ dữ liệu — bạn hỏi kèm nhà máy (TMS/DJVN), loại số liệu và mốc thời gian giúp mình nhé. Muốn biết dữ liệu cập nhật đến đâu, bạn hỏi "số liệu đến ngày nào?".',
           'I am Sun, the MES data assistant. I only state dates and figures read from the data — please ask with the factory (TMS/DJVN), the kind of data and the period. To see how fresh the data is, ask "data up to when?".',
           '저는 MES 데이터 도우미 Sun입니다. 날짜와 수치는 데이터에서 읽은 것만 말씀드립니다 — 공장(TMS/DJVN), 데이터 종류, 기간을 함께 물어봐 주세요. 데이터가 언제까지 반영됐는지는 "데이터 언제까지?"라고 물어보세요.'),
+    # B04g: check_api._defect_note warning for rows with an unusual column value.
+    "defect_note_unusual_column_value": (
+        "CANH BAO: %(la)s dong co %(cot)s la (khong phai MANUAL/AUTO sau khi chuan hoa, ke ca NULL) \u2014 da nam trong so 'bo' o tren, can kiem tra dinh nghia",
+        "WARNING: %(la)s rows have an unusual %(cot)s (not MANUAL/AUTO after normalization, including NULL) \u2014 already counted in the 'bo' (discarded) figure above, check the definition",
+        "\uacbd\uace0: %(la)s\uac1c \ud589\uc758 %(cot)s \uac12\uc774 \ube44\uc815\uc0c1\uc785\ub2c8\ub2e4 (\uc815\uaddc\ud654 \ud6c4 MANUAL/AUTO\uac00 \uc544\ub2c8\uba70 NULL \ud3ec\ud568) \u2014 \uc704 'bo'(\uc81c\uc678) \uc218\uce58\uc5d0 \uc774\ubbf8 \ud3ec\ud568\ub418\uc5b4 \uc788\uc73c\ub2c8 \uc815\uc758\ub97c \ud655\uc778\ud558\uc138\uc694"),
+
 }
 
 

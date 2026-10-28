@@ -28,7 +28,7 @@ Nguyen tac:
     chup (gio VN). Loi ghi lui ngay khong bat duoc -> LECH kem so that, KHONG noi dung sai.
   * Loi chi MANUAL (B04c, chu san pham duyet 27/09): API /process-defect chi tra loi nguoi nhap, kho giu ca AUTO (may
     ghi; TMS 08: 1.720 / 2.079 dong, khong PO, khong ca). Moi cau co loi — K07..K10 va cot `loi` cua K01/K02/K04..K06
-    (defect_qty cua core_35 + phan tru _LATE) — chi dem/cong dong MANUAL (MANUAL_ONLY). Bo loc nay thi K07 TMS 08 ra
+    (defect_qty cua core_35 + phan tru late_sql()) — chi dem/cong dong MANUAL (MANUAL_ONLY). Bo loc nay thi K07 TMS 08 ra
     2.079 / 359: lech do dinh nghia, khong phai kho sai. Dong AUTO van nam trong fact_defect cho phan tich sau.
 
 Doc lap voi app.settings (giong load_raw / build_core).
@@ -78,7 +78,7 @@ TOTAL = "(tong)"
 EXIT_OK, EXIT_DIFF, EXIT_CANT = 0, 1, 2
 # B08: nguon so kho. core = bang su kien core.fact_*; facts = bang gop theo ngay core.facts_daily_* (G10.3) — cung 20
 # cau, cung snapshot: facts DAT 20/20 nghia la chatbot doc bang gop ra dung so API nhu doc bang goc. Loi ghi sau lan
-# chup cua cot `loi` (_LATE) van tru tu bang loi goc fact_defect (can ngay loi cua tung lenh, bang gop khong co).
+# chup cua cot `loi` (late_sql()) van tru tu bang loi goc fact_defect (can ngay loi cua tung lenh, bang gop khong co).
 NGUON_CORE, NGUON_FACTS = "core", "facts"
 NGUONS = (NGUON_CORE, NGUON_FACTS)
 FACTS_VIEWS = ("facts_daily_po", "facts_daily_defect", "facts_daily_loss", "facts_daily_move")
@@ -557,8 +557,16 @@ MANUAL_ONLY = "input_type = 'MANUAL'"
 # khong noi dung sai (dieu phoi chot 26/09). Ten cot l_* de `factory`/`po_id` trong _where khong mo ho.
 # Loc loi "cua lenh" CUNG dieu kien core_35 (po_factory_code = factory): thieu thi loi cua lenh nha may kia trung
 # po_id bi tru vao lenh nay -> loi am (tester B31b: PO 501 ra -8).
-_LATE = ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
-         "WHERE level = 'product' AND " + MANUAL_ONLY + " AND po_factory_code = factory AND %s GROUP BY 1, 2")
+# B04g: the late-defect SQL is built at call time from the current MANUAL_ONLY,
+# so a change to MANUAL_ONLY propagates to every caller. {m} is MANUAL_ONLY,
+# %s is the snapshot-date condition.
+def late_sql():
+    """Late-defect SQL built from the current MANUAL_ONLY.
+
+    Identical to the old module-time string while MANUAL_ONLY is unchanged.
+    """
+    return ("SELECT factory AS l_fac, po_id AS l_po, count(*) AS l_n, sum(qty) AS l_qty FROM core.fact_defect "
+            "WHERE level = 'product' AND {m} AND po_factory_code = factory AND %s GROUP BY 1, 2").replace("{m}", MANUAL_ONLY)
 
 
 def _snap_day(snap):
@@ -582,17 +590,17 @@ def _po_sql(p, key, day=None):
                 "SELECT %s AS k, plan_qty AS pl, actual_qty AS ac, po_count AS n, defect_qty AS d FROM core.facts_daily_po "
                 "WHERE %s UNION ALL SELECT %s, 0, 0, 0, -late.l_qty FROM core.fact_production_order o JOIN (%s) late "
                 "ON late.l_fac = o.factory AND late.l_po = o.po_id WHERE %s) x GROUP BY 1"
-                % (key, _where(p, "plan_date"), key, _LATE % _late_cond(day), _where(p, "plan_date")))
+                % (key, _where(p, "plan_date"), key, late_sql() % _late_cond(day), _where(p, "plan_date")))
     return ("SELECT %s, sum(plan_qty), sum(actual_qty), count(*), sum(defect_qty - coalesce(late.l_qty, 0)) "
             "FROM core.fact_production_order o LEFT JOIN (%s) late ON late.l_fac = o.factory AND late.l_po = o.po_id "
-            "WHERE %s GROUP BY 1" % (key, _LATE % _late_cond(day), _where(p, "plan_date")))
+            "WHERE %s GROUP BY 1" % (key, late_sql() % _late_cond(day), _where(p, "plan_date")))
 
 
 def _po_note(p, day) -> list:
     rows = reader_sql("SELECT coalesce(sum(late.l_n), 0) || '|' || coalesce(sum(late.l_qty), 0) || '|' "
                       "|| coalesce(sum(o.defect_qty), 0) FROM core.fact_production_order o JOIN (%s) late "
                       "ON late.l_fac = o.factory AND late.l_po = o.po_id WHERE %s"
-                      % (_LATE % _late_cond(day), _where(p, "plan_date")))
+                      % (late_sql() % _late_cond(day), _where(p, "plan_date")))
     # Ghi chu khong duoc lam do ca cau (IndexError = traceback = ma 1, trung ma 'lech'): khong co dong -> 0
     r = (rows[0] if rows else "0|0|0").split("|") + ["0", "0"]
     if not day:
@@ -654,15 +662,38 @@ def _defect_sql(p, key):
             "AND %s GROUP BY 1" % (key, MANUAL_ONLY, _where(p, "date")))
 
 
+# B04g: gia tri 'chuan' la MANUAL/AUTO sau khi chuan hoa (luat chung, khong liet ke bien the loi):
+# - translate: chu cai Latin toan chieu rong (U+FF21-FF5A) -> ASCII (anh xa NFKC cho bang chu cai);
+# - btrim: khoang trang ASCII + U+3000 (chr(12288), khoang trang toan chieu rong) + U+00A0 (chr(160));
+# - upper: chu thuong -> chu hoa. NULL khong chuan hoa duoc -> la.
+# Ten cot va gia tri MANUAL suy ra tu MANUAL_ONLY (khong viet tay lai) de moi dieu kien
+# ve cot nay chi co mot dinh nghia goc.
+_COT_INPUT_TYPE = MANUAL_ONLY.split(" = ", 1)[0]
+_GT_MANUAL = MANUAL_ONLY.split("'")[1]
+_FULLWIDTH_LETTERS = "".join(chr(0xFF21 + i) for i in range(26)) + "".join(chr(0xFF41 + i) for i in range(26))
+_ASCII_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+_CHUAN_INPUT_TYPE = ("upper(btrim(translate(%s, '%s', '%s'), %s))"
+                     % (_COT_INPUT_TYPE, _FULLWIDTH_LETTERS, _ASCII_LETTERS,
+                        "' ' || chr(12288) || chr(160)"))
+_LA_INPUT_TYPE = "(%s IS NULL OR %s NOT IN ('%s', 'AUTO'))" % (_COT_INPUT_TYPE, _CHUAN_INPUT_TYPE, _GT_MANUAL)
+
+
 def _defect_note(p):
     # NOT coalesce(...) thay vi IS DISTINCT FROM: dong input_type NULL (khong co o product, phong xa) van vao cot 'bo'.
     # Bang gop: moi nhom mang so dong (rows) -> cong rows thay vi dem nhom; coalesce vi ky khong co nhom -> sum() NULL
+    # B04g: dem rieng dong input_type la (cot thu ba). La = 0 -> tra dung 1 dong cu; la > 0 -> them dong canh bao.
+    # So la da nam trong so 'bo' cua dong dau (bo = moi dong khong phai MANUAL), khong cong them.
     t, n = ("core.facts_daily_defect", "rows") if _nguon == NGUON_FACTS else ("core.fact_defect", "1")
-    r = reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
-                   "coalesce({m}, false)), 0) FROM {t} WHERE level = 'product' AND {w}"
-                   .format(n=n, m=MANUAL_ONLY, t=t, w=_where(p, "date")))[0].split("|")
+    r = (reader_sql("SELECT coalesce(sum({n}) FILTER (WHERE {m}), 0) || '|' || coalesce(sum({n}) FILTER (WHERE NOT "
+                    "coalesce({m}, false)), 0) || '|' || coalesce(sum({n}) FILTER (WHERE {la}), 0) "
+                    "FROM {t} WHERE level = 'product' AND {w}"
+                    .format(n=n, m=MANUAL_ONLY, la=_LA_INPUT_TYPE, t=t, w=_where(p, "date")))[0].split("|")
+           + ["0", "0"])
+    # Warning text lives in the shared phrase catalog (BAI56): check_api must
+    # not hard-code a new user-facing Vietnamese sentence here.
+    from app.ai import khung_tra_loi as ktl
     return ["kho loc input_type='MANUAL' (API chi tra MANUAL, B04c): %s dong MANUAL, bo %s dong AUTO/khac"
-            % (r[0], r[1])]
+            % (r[0], r[1])] + ([] if r[2] == "0" else [ktl.cau("defect_note_unusual_column_value", "vi", la=r[2], cot=_COT_INPUT_TYPE)])
 
 
 def c_defect(key_api, key_kho):

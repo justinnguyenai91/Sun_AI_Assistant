@@ -104,9 +104,9 @@ check("newer: chup 21/09 > raw TMS 20/09, 17:30Z 20/09 = 00:30 VN 21/09 cung moi
 check("_late_cond: co ngay chup -> date > ngay; khong co -> false",
       ca._late_cond("2026-09-18") == "date > '2026-09-18'" and ca._late_cond(None) == "false")
 # B04c: moi SQL so loi voi API loc MANUAL (chu san pham 27/09) — ca khong can docker, bat nguoi xoa bo loc o mot cho
-check("B04c: MANUAL_ONLY = input_type = 'MANUAL', co trong _defect_sql, _LATE, _po_sql",
+check("B04c: MANUAL_ONLY = input_type = 'MANUAL', co trong _defect_sql, late_sql, _po_sql",
       ca.MANUAL_ONLY == "input_type = 'MANUAL'" and ca.MANUAL_ONLY in ca._defect_sql(ca.TMS08, "line_code")
-      and ca.MANUAL_ONLY in ca._LATE and ca.MANUAL_ONLY in ca._po_sql(ca.TMS08, "line_code", "2026-09-18"))
+      and ca.MANUAL_ONLY in ca.late_sql() and ca.MANUAL_ONLY in ca._po_sql(ca.TMS08, "line_code", "2026-09-18"))
 check("B04c: ten cau co loi deu ghi MANUAL (K01, K02, K04..K10)",
       all("MANUAL" in c.title for c in ca.CAU if c.code in ("K01", "K02", "K04", "K05", "K06", "K07", "K08", "K09",
                                                            "K10")))
@@ -543,15 +543,14 @@ def docker_part():
         check("B04c: kho van GIU dong AUTO trong fact_defect (2102, 2105, 2106)",
               lr.psql("SELECT string_agg(src_id::text, ',' ORDER BY src_id) FROM mes_core.fact_defect "
                       "WHERE level = 'product' AND input_type = 'AUTO'", DB) == ["2102,2105,2106"])
-        # ---- B04c dot bien: bo loc MANUAL (ca MANUAL_ONLY lan _LATE da dung san) -> moi cau co loi phai SAI.
+        # ---- B04c dot bien: bo loc MANUAL (MANUAL_ONLY; late_sql dung luc goi nen doi theo) -> moi cau co loi phai SAI.
         # Neu mot cau van DAT thi cau do khong con kiem bo loc
-        real_only, real_late = ca.MANUAL_ONLY, ca._LATE
+        real_only = ca.MANUAL_ONLY
         try:
             ca.MANUAL_ONLY = "true"
-            ca._LATE = real_late.replace("input_type = 'MANUAL'", "true")
             rc, mlines = run_capture(snap)
         finally:
-            ca.MANUAL_ONLY, ca._LATE = real_only, real_late
+            ca.MANUAL_ONLY = real_only
         sai = [ln[:3] for ln in mlines if ln[:3] in CODES and " SAI " in ln]
         check("dot bien bo loc MANUAL -> ma 1, SAI K01/K04/K05 (tru AUTO sau chup) + K07/K08/K09 (dem AUTO) (%s)" % sai,
               rc == 1 and sai == ["K01", "K04", "K05", "K07", "K08", "K09"])

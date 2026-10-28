@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""B31b vong 2 — kiem thu doc lap (tester): cot moi fact_defect.po_factory_code (core_30), core_35 va check_api._LATE
+"""B31b vong 2 — kiem thu doc lap (tester): cot moi fact_defect.po_factory_code (core_30), core_35 va check_api.late_sql()
 cung dieu kien po_factory_code = factory; --check defect_qty van doc lap tu raw.
 
 Ca co tinh lam hong:
-  * tinh: _po_defect_raw_sql (ca hai nha may) khong doc po_factory_code / fact_defect / mes_core; _LATE giu du ba loc.
+  * tinh: _po_defect_raw_sql (ca hai nha may) khong doc po_factory_code / fact_defect / mes_core; late_sql() giu du ba loc.
   * docker: khoa ngoai PO NULL (po_id co), ma nha may chu thuong 'fac01', AUTO cung PO, loi vat tu cung PO
     (prod_order_factory_code = nha may / NULL / khong PO), loi ghi sau lan chup qua ranh gioi 31/12 -> 01/01 voi
     khoa ngoai NULL; dot bien core_30 (po_factory_code = hang so nha may / NULL / coalesce) va core_35 (upper()),
-    dot bien check_api._LATE bo loc nha may -> so am.
+    dot bien check_api.late_sql() bo loc nha may -> so am.
 
 Chay:  python tests/test_tester_b31b_v2.py   (tu thu muc Backend). Khong goi Groq / MES.
 Container tam `sun_test_<ngau nhien>`, xong `docker rm -f -v` dung ten do; thu muc tam mkdtemp xoa qua dung bien do.
@@ -47,9 +47,9 @@ for _f in ("FAC01", "DJVN1"):
     check("--check %s doc lap: khong doc po_factory_code / fact_defect / mes_core" % _f,
           "po_factory_code" not in _r and "fact_defect" not in _r and "mes_core" not in _r
           and "d.i_prod_order_plan_factory_code = '%s'" % _f in _r)
-check("_LATE giu ca ba loc: product, MANUAL, po_factory_code = factory",
-      "level = 'product'" in ca._LATE and "input_type = 'MANUAL'" in ca._LATE
-      and "po_factory_code = factory" in ca._LATE)
+check("late_sql giu ca ba loc: product, MANUAL, po_factory_code = factory",
+      "level = 'product'" in ca.late_sql() and "input_type = 'MANUAL'" in ca.late_sql()
+      and "po_factory_code = factory" in ca.late_sql())
 
 CORE35, CORE30 = "core_35_po_defect.sql", "core_30_defect.sql"
 PF_PROD = "       d.i_prod_order_plan_factory_code AS po_factory_code,\n"
@@ -137,15 +137,15 @@ def docker_part():
         check("check_api 502 = 3 - 2 = 1 (khong tru loi khoa ngoai NULL) %s" % rows.get("502"),
               rows.get("502") in ("1", "1.0"))
         check("check_api 500 = 3, 501 = 0 %s" % rows, rows.get("500") == "3" and rows.get("501") in ("0", "0.0"))
-        old = ca._LATE
+        old_late = ca.late_sql
         try:
-            ca._LATE = old.replace(" AND po_factory_code = factory", "")
+            ca.late_sql = lambda: old_late().replace(" AND po_factory_code = factory", "")
             sql = ca._po_sql(p, "po_id", "2026-12-31").replace("core.", "mes_core.")
             r2 = {r.split("|")[0]: r.split("|")[4] for r in q(sql)}
-            check("dot bien _LATE bo loc nha may -> 502 am (-4), chung to ca tren co y nghia %s" % r2.get("502"),
+            check("dot bien late_sql bo loc nha may -> 502 am (-4), chung to ca tren co y nghia %s" % r2.get("502"),
                   r2.get("502") in ("-4", "-4.0"))
         finally:
-            ca._LATE = old
+            ca.late_sql = old_late
 
         # ---- dot bien: --check (doc lap tu raw) phai SAI
         def mutant(name, fname, pairs, want):
