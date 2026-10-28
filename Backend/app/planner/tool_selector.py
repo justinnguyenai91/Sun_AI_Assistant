@@ -293,7 +293,7 @@ _RULES_KHUNG = (
     "\"sap_xep\":{\"chieu\":\"tang|giam\",\"nguyen_van\":\"<chuoi con>\"},"
     "\"lenh_nguong\":{\"che_do\":\"ke_lai|ra_lenh\",\"nguyen_van\":\"<chuoi con>\","
     "\"nguong\":[{\"nguyen_van\":\"<so chep tu cau>\"}]},"
-    "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"ky|doi_tuong|pham_vi|khac\"}]}\n"
+    "\"chua_hieu\":[{\"nguyen_van\":\"<chuoi con>\",\"loai\":\"__CHUA_HIEU_LOAI__\"}]}\n"
     "- Moi truong \"nguyen_van\" / \"cum_ky_nguyen_van\" / \"nha_may_nguyen_van\" CHEP DUNG chu trong cau, khong doi,"
     " khong dich. Khong co thi bo truong.\n"
     "- KHONG dien so nao ngoai chu chep tu cau; khong doan ngay.\n"
@@ -330,6 +330,26 @@ def _khung_danh_muc() -> str:
         return ""
 
 
+def _chua_hieu_loai_prompt() -> str:
+    """Chua_hieu kinds for the tier-1 frame prompt, from the single source shared with hieu_cau
+    (ontology.khung.chua_hieu_loai). No kind is typed here, so adding a kind to the ontology is enough
+    for both the validator and this prompt. Read failure -> a single fallback kind, never a typed list."""
+    try:
+        from .domain_registry import get_registry
+
+        kinds = ((getattr(get_registry(), "_doc", None) or {}).get("khung") or {}).get("chua_hieu_loai")
+        clean = [str(x).strip().lower() for x in (kinds or []) if isinstance(x, str) and str(x).strip()]
+        seen = []
+        for kind in clean:
+            if kind not in seen:
+                seen.append(kind)
+        if seen:
+            return "|".join(seen)
+    except Exception:
+        logger.exception("[Khung] khong doc duoc ontology.khung.chua_hieu_loai cho prompt")
+    return "khac"
+
+
 def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False) -> list:
     ctx_line = json.dumps({k: v for k, v in {
         "factory": ctx.get("factory_code"),
@@ -340,7 +360,8 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
     }.items() if v}, ensure_ascii=False)
-    sys = _RULES + ((_RULES_KHUNG + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    rules_khung = _RULES_KHUNG.replace("__CHUA_HIEU_LOAI__", _chua_hieu_loai_prompt()) if khung else ""
+    sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
 
@@ -1470,12 +1491,23 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         out["loi"] = _ma_loi(e)
         return out
 
-    choice = ((data or {}).get("choices") or [{}])[0]
-    if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
-        # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
-        DEM_KHUNG["length"] += 1
-        logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
-    obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
+    # MUSE-35-G2: the scripted LLM used by the acceptance harness returns the tool JSON itself (a string
+    # or a bare dict), not the Groq envelope. Accepting that shape here is what lets the tier-1 frame
+    # reach kiem_khung at all under the harness; the real Groq envelope path below is unchanged.
+    if isinstance(data, str):
+        try:
+            data = json.loads(data)
+        except Exception:
+            data = None
+    if isinstance(data, dict) and "choices" not in data:
+        obj = data if isinstance(data, dict) else None
+    else:
+        choice = ((data or {}).get("choices") or [{}])[0] if isinstance(data, dict) else {}
+        if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
+            # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
+            DEM_KHUNG["length"] += 1
+            logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
+        obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
     if not obj:
         logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
         out["loi"] = "json_hong"
