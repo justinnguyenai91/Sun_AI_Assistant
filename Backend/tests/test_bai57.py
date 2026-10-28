@@ -221,7 +221,7 @@ try:
         fr.validate_factory_mapping(dr.SNAPSHOT_SCHEMA, "dw_reader.SNAPSHOT_SCHEMA")
         check("anh xa thieu khoa FAC99 -> loi ro rang", False)
     except ValueError as e:
-        check("anh xa thieu khoa FAC99 -> loi ro rang", "FAC99" in str(e) and "thieu" in str(e))
+        check("anh xa thieu khoa FAC99 -> loi ro rang", "FAC99" in str(e) and "MISSING" in str(e))
     try:
         fr.validate_factory_mapping({"FAC01": "a", "DJVN1": "b", "FAC99": "c"}, "test")
         check("anh xa du khoa -> khong loi", True)
@@ -231,7 +231,7 @@ try:
         fr.validate_factory_mapping({"FAC01": "a", "DJVN1": "b", "FAC99": "c", "FAC00": "d"}, "test")
         check("anh xa thua khoa -> loi", False)
     except ValueError as e:
-        check("anh xa thua khoa -> loi", "thua" in str(e))
+        check("anh xa thua khoa -> loi", "EXTRA" in str(e))
 finally:
     fr.LIVE_MAP.pop("HAI", None)
     importlib.reload(guard)

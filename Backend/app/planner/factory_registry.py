@@ -40,29 +40,29 @@ def live_display_map() -> Dict[str, str]:
 
 
 def validate_factory_mapping(mapping: object, ten: str) -> None:
-    """Khoa anh xa theo nha may phai == tap nha may song; thieu/thua -> ValueError ro rang.
+    """Factory mapping keys must equal the set of live factories; missing or extra keys raise a clear ValueError.
 
-    Goi luc nap module chua anh xa do, khong de thieu khoa roi im lang tra mac dinh sai.
+    Called at module load for a mapping defined there, so a missing key is not silently answered with a wrong default.
     """
     if not isinstance(mapping, dict):
-        raise ValueError("%s: anh xa theo nha may phai la dict, nhan %r" % (ten, type(mapping).__name__))
+        raise ValueError("%s: FACTORY_MAPPING_NOT_DICT: %r" % (ten, type(mapping).__name__))
     song = set(live_factories())
     khoa = {str(k).strip().upper() for k in mapping.keys()}
     thieu = sorted(song - khoa)
     thua = sorted(khoa - song)
     if thieu or thua:
-        raise ValueError("%s: khoa anh xa %s khong khop nha may song %s (thieu %s, thua %s)"
+        raise ValueError("%s: FACTORY_KEYS_MISMATCH: KEYS=%s LIVE=%s MISSING=%s EXTRA=%s"
                          % (ten, sorted(khoa), sorted(song), thieu, thua))
 
 
 def validate_source_mapping(mapping: object, ten: str) -> None:
-    """Anh xa khoa = ten nguon (TMS/DJVN) phai == tap khoa LIVE_MAP; thieu/thua -> ValueError."""
+    """Source mapping keys (source names, TMS/DJVN) must equal the LIVE_MAP key set; missing or extra keys raise ValueError."""
     if not isinstance(mapping, dict):
-        raise ValueError("%s: anh xa theo nguon phai la dict, nhan %r" % (ten, type(mapping).__name__))
+        raise ValueError("%s: SOURCE_MAPPING_NOT_DICT: %r" % (ten, type(mapping).__name__))
     song = set(LIVE_MAP.keys())
     khoa = {str(k).strip().upper() for k in mapping.keys()}
     if khoa != song:
-        raise ValueError("%s: khoa anh xa %s khong khop nguon song %s (thieu %s, thua %s)"
+        raise ValueError("%s: SOURCE_KEYS_MISMATCH: KEYS=%s LIVE_SOURCES=%s MISSING=%s EXTRA=%s"
                          % (ten, sorted(khoa), sorted(song), sorted(song - khoa), sorted(khoa - song)))
 
 
