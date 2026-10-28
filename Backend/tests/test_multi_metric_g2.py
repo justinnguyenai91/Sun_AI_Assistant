@@ -4,12 +4,12 @@
 - Tier-1 prompt: the chua_hieu kind list in the frame prompt comes from ontology.khung.chua_hieu_loai
   (one source with hieu_cau), not from a typed list in tool_selector. Changing the ontology list must
   change the prompt; typing the old list back must fail this test (mutation M5).
-- Startup validation: a missing khung.chua_hieu_loai must raise a clear English error at startup, instead
+- Startup validation: a missing khung.chua_hieu_loai must raise an error code at startup, instead
   of kiem_khung silently dropping every chua_hieu item.
 - Display names for no_tool items come from the shared columns.NHAN table (vi/en/ko); plan_metrics itself
   still returns the key, so the conversion is an answer-layer concern.
-- Scripted-LLM reachability: goi_tool_select must accept the tool JSON itself (string or bare dict), the
-  shape the acceptance harness scripts, so the tier-1 frame can reach kiem_khung at all.
+- Bare tool JSON is not a Groq envelope: goi_tool_select must reject a bare dict, so it cannot
+  become a frame; only choices[0].message.content is parsed.
 
 Run (from Backend): ../.venv/bin/python tests/test_multi_metric_g2.py
 """
@@ -97,7 +97,7 @@ check("T5 unsupported line carries the name", "Số lỗi" in ktl.cau("multi_uns
 check("T5 reason phrases exist in vi/en/ko", all(ktl.cau("multi_reason_no_tool", loc) for loc in ("vi", "en", "ko")))
 check("T5 clarify lines exist in vi/en/ko", all(ktl.cau("multi_clarify_%s" % code, loc) for code in ("no_period", "mixed_periods", "too_many_metrics") for loc in ("vi", "en", "ko")))
 
-# ---- scripted-LLM reachability of the frame
+# ---- bare tool JSON is not a Groq response
 from app.ai import groq_keys  # noqa: E402
 
 scripted = {"kind": "data", "tool": "loi", "args": {}, "khung": {"loai_cau": "data", "chi_so": ["defect_count"], "cum_ky_nguyen_van": "hôm nay", "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"}}}
@@ -106,14 +106,14 @@ orig_has = groq_keys.has_keys
 
 
 async def _scripted(payload, timeout=None, *a, **kw):
-    return json.dumps(scripted, ensure_ascii=False)
+    return scripted
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _scripted
 try:
     out = asyncio.run(ts.goi_tool_select("lỗi hôm nay", {}, "vi"))
-    check("T6 scripted string tool JSON is accepted", isinstance(out, dict) and (out.get("obj") or {}).get("tool") == "loi", out)
-    check("T6 scripted frame survives kiem_khung", isinstance(out.get("khung"), dict) and "defect_count" in (out["khung"].get("chi_so") or []), out.get("khung"))
+    check("T6 bare dict tool JSON is not accepted", isinstance(out, dict) and not out.get("obj") and out.get("loi") == "json_hong", out)
+    check("T6 bare dict produces no frame", out.get("khung") is None, out.get("khung"))
 finally:
     groq_keys.chat_async = orig_chat
     groq_keys.has_keys = orig_has

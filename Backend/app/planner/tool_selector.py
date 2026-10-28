@@ -1494,23 +1494,15 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         out["loi"] = _ma_loi(e)
         return out
 
-    # MUSE-35-G2: the scripted LLM used by the acceptance harness returns the tool JSON itself (a string
-    # or a bare dict), not the Groq envelope. Accepting that shape here is what lets the tier-1 frame
-    # reach kiem_khung at all under the harness; the real Groq envelope path below is unchanged.
-    if isinstance(data, str):
-        try:
-            data = json.loads(data)
-        except Exception:
-            data = None
-    if isinstance(data, dict) and "choices" not in data:
-        obj = data if isinstance(data, dict) else None
-    else:
-        choice = ((data or {}).get("choices") or [{}])[0] if isinstance(data, dict) else {}
-        if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
-            # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
-            DEM_KHUNG["length"] += 1
-            logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
-        obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
+    # Only the real Groq envelope is accepted: choices[0].message.content.
+    # A bare dict or a bare JSON string is not a Groq response, so it
+    # yields no object and falls through to the json_hong path below.
+    choice = ((data or {}).get("choices") or [{}])[0] if isinstance(data, dict) else {}
+    if che_do != "tat" and isinstance(choice, dict) and choice.get("finish_reason") == "length":
+        # JSON co the bi cat (prompt khung dai hon) — chi dem, khong in cau hoi
+        DEM_KHUNG["length"] += 1
+        logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
+    obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
     if not obj:
         logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
         out["loi"] = "json_hong"

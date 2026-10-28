@@ -173,7 +173,10 @@ class LLM:
         cls.LUOT.append(txt[:80])
         for cau_con, tra in cls.KB:
             if cau_con in txt:
-                return tra if isinstance(tra, str) else json.dumps(tra, ensure_ascii=False)
+                # Wrap the scripted tool JSON as a real Groq envelope, so
+                # product code only ever parses choices[0].message.content.
+                content = tra if isinstance(tra, str) else json.dumps(tra, ensure_ascii=False)
+                return {"choices": [{"message": {"content": content}}]}
         raise RuntimeError("mhm-p4p5: khong co kich ban LLM cho luot nay")
 
 

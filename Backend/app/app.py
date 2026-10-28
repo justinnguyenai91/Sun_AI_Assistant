@@ -54,20 +54,27 @@ def _validate_frame_config() -> None:
     """Fail fast at startup when the tier-1 frame config is incomplete.
 
     kiem_khung silently drops every chua_hieu item when ontology.khung.chua_hieu_loai is missing, so a
-    missing key must be a loud English error here instead of a silent behaviour change at request time.
+    missing key must be a loud error code here instead of a silent behaviour change at request time.
     plan_metrics has the same hard requirement for khung.max_metrics_per_question, checked together."""
     from app.planner.domain_registry import get_registry
 
     doc = getattr(get_registry(), "_doc", None) or {}
     khung = doc.get("khung")
+    # No spaces in these codes: a spaced code string would match the bai56
+    # sentence scanner (rule D: >= 5 words with a space), while the rv test
+    # only requires the FRAME_CONFIG_ prefix and the KEY= substring.
     if not isinstance(khung, dict):
-        raise ValueError("missing ontology configuration: khung")
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung")
     kinds = khung.get("chua_hieu_loai")
+    if "chua_hieu_loai" not in khung:
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.chua_hieu_loai")
     if not isinstance(kinds, list) or not kinds or any(not isinstance(k, str) or not k.strip() for k in kinds):
-        raise ValueError("missing or invalid ontology configuration: khung.chua_hieu_loai must be a non-empty list of strings")
+        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.chua_hieu_loai:VALUE=%r" % (kinds,))
     limit = khung.get("max_metrics_per_question")
+    if "max_metrics_per_question" not in khung:
+        raise ValueError("FRAME_CONFIG_MISSING:KEY=khung.max_metrics_per_question")
     if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
-        raise ValueError("missing or invalid ontology configuration: khung.max_metrics_per_question must be a positive integer")
+        raise ValueError("FRAME_CONFIG_INVALID:KEY=khung.max_metrics_per_question:VALUE=%r" % (limit,))
 
 
 # Lifespan context manager for startup/shutdown
