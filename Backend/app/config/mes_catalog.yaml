@@ -1,0 +1,20 @@
+# MES catalogue search endpoints, one per node type (design 4.3 section 8).
+# Values are paths appended after the factory base URL and the API prefix;
+# no full URL lives here or in code. Only search-v2 endpoints are listed:
+# a type without a code-search endpoint has no entry, and its lookup
+# reports no catalogue endpoint instead of guessing one.
+mes_catalog:
+  line: {path: /operation/line/search-v2}
+  process: {path: /operation/process/search-v2}
+  work_station: {path: /operation/workstation/search-v2}
+  part: {path: /operation/part/search-v2}
+  factory: {path: /operation/factory/search-v2}
+  equipment_id: {path: /equipment-id/search-v2}
+  equipment_group: {path: /equipment-group/search-v2}
+  equipment_code: {path: /equipment-code/search-v2}
+  stock: {path: /stock-management/stock/search-v2}
+  zone: {path: /stock-management/zone/search-v2}
+  bin: {path: /stock-management/bin/search-v2}
+  material_master: {path: /material/search-v2}
+  material_group: {path: /material-group/search-v2}
+  partner: {path: /partner/code/search-v2}

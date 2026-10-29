@@ -1686,6 +1686,10 @@ UNIT = [
      ["tests/test_node_resolver_acceptance.py", "tests/test_node_resolver_ratchet.py", "tests/test_rv_43_ACC_V2.py",
       "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
     ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
+    # MUSE-43-G3 (29/10): noi node_resolver vao _kiem_ma_go sau co HIEU_CAU_KHUNG (tat/bong/bat);
+    # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
+    ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
+     ["tests/test_43_g3_noi.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
