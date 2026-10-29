@@ -584,7 +584,7 @@ except Exception as ex:  # noqa: BLE001
 # ------------------------------------------------------------------ ratchet (AST)
 _FORBIDDEN_TYPES = {"line", "process", "work_station", "equipment_id", "equipment_group", "equipment_code",
                     "stock", "zone", "bin", "shift_info", "material_master", "material_group", "partner",
-                    "model", "factory"}
+                    "model"}  # "factory" is a required dict key of the old cau_ma_nha_may_khac, not a level table (S2 29/10)
 _FORBIDDEN_WORDS = {"machine", "may", "line", "ca", "shift", "bin", "kho", "cong doan", "설비", "라인", "공정"}
 
 
