@@ -1215,9 +1215,9 @@ chua_co_cong_cu:
 #   - cua_toi: tham chieu "cua toi" (ho so ca nhan, app.ca_nhan) — nguyen_van phai chua mot tu trong tham_chieu_toi.
 #   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
 khung:
-  doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material,
+  doi_tuong_loai: {may: equipment_id, tram: work_station, cong_doan: process, line: line, model: model, ncc: partner, vat_tu: material,
                    nhan: null, lo: null, serial: null, cua_toi: null,
-                   # MUSE-43-G1: anh xa thieu cho phan giai nut (4.3): ca/kho/bin/khu + nhom/loai may
+                   # MUSE-43-G1-V2: node-resolver mapping (4.3 section 7), aligned with 42-NO
                    ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code}
   doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
   tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]
