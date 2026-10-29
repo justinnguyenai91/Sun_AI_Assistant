@@ -65,22 +65,32 @@ _LEVEL = {"equipment": "equipment_id", "equipment_class": "equipment_code",
           "material": "material_master"}
 
 
+_KG = {v: k for k, v in _LEVEL.items()}
+
+
+def _fac01_rows():
+    # The fixture is either flat (rows carry "factory", KG type names) or
+    # per factory ({code: {nodes, edges}}, B level type names, section 7).
+    if "nodes" in FIXTURE:
+        nodes = [n for n in FIXTURE["nodes"] if n.get("factory") == "FAC01"]
+        edges = [e for e in FIXTURE["edges"] if e.get("factory") == "FAC01"]
+    else:
+        nodes, edges = FIXTURE["FAC01"]["nodes"], FIXTURE["FAC01"]["edges"]
+    return nodes, edges
+
+
 def build_index(level_names):
+    mapping = _LEVEL if level_names else _KG
     nodes, edges = [], []
-    for n in FIXTURE["nodes"]:
-        if n["factory"] != "FAC01":
-            continue
+    src_nodes, src_edges = _fac01_rows()
+    for n in src_nodes:
         n = dict(n)
-        if level_names:
-            n["node_type"] = _LEVEL.get(n["node_type"], n["node_type"])
+        n["node_type"] = mapping.get(n["node_type"], n["node_type"])
         nodes.append(n)
-    for e in FIXTURE["edges"]:
-        if e["factory"] != "FAC01":
-            continue
+    for e in src_edges:
         e = dict(e)
-        if level_names:
-            e["src_type"] = _LEVEL.get(e["src_type"], e["src_type"])
-            e["dst_type"] = _LEVEL.get(e["dst_type"], e["dst_type"])
+        e["src_type"] = mapping.get(e["src_type"], e["src_type"])
+        e["dst_type"] = mapping.get(e["dst_type"], e["dst_type"])
         edges.append(e)
     return {"factory": "FAC01", "version": 1, "nodes": nodes, "edges": edges}
 
