@@ -1,0 +1,60 @@
+{
+  "FAC01": {
+    "factory": "FAC01",
+    "version": "fake-g3-v1",
+    "nodes": [
+      {"node_type": "factory", "node_id": 1, "code": "FAC01", "name": "TMS", "aliases": []},
+      {"node_type": "line", "node_id": 101, "code": "FC01", "name": "Alpha Line", "aliases": ["day chuyen Alpha", "Alpha line"]},
+      {"node_type": "line", "node_id": 102, "code": "FC02", "name": "Beta Line", "aliases": ["day chuyen Beta"]},
+      {"node_type": "line", "node_id": 103, "code": "FC03", "name": "Gamma Line", "aliases": []},
+      {"node_type": "process", "node_id": 110, "code": "PR-A", "name": "Process A", "aliases": []},
+      {"node_type": "work_station", "node_id": 201, "code": "WS-A1", "name": "Station A1", "aliases": []},
+      {"node_type": "equipment_group", "node_id": 401, "code": "AIRG", "name": "Air Leak", "aliases": ["air leak machines"]},
+      {"node_type": "equipment_code", "node_id": 411, "code": "ALT", "name": "Air Leak Tester", "aliases": []},
+      {"node_type": "equipment_id", "node_id": 301, "code": "AL-01", "name": "Air Leak Tester 1", "aliases": []},
+      {"node_type": "equipment_id", "node_id": 302, "code": "AL-02", "name": "Air Leak Tester 2", "aliases": []},
+      {"node_type": "equipment_id", "node_id": 321, "code": "CM-01", "name": "Camera Tester", "aliases": []},
+      {"node_type": "equipment_id", "node_id": 322, "code": "CM-02", "name": "Camera Tester", "aliases": []},
+      {"node_type": "stock", "node_id": 601, "code": "WH-01", "name": "Main Warehouse", "aliases": []},
+      {"node_type": "zone", "node_id": 611, "code": "Z-A", "name": "Zone A", "aliases": []},
+      {"node_type": "zone", "node_id": 612, "code": "Z-B", "name": "Zone B", "aliases": []},
+      {"node_type": "bin", "node_id": 621, "code": "A01-01", "name": "Bin A01-01", "aliases": []},
+      {"node_type": "bin", "node_id": 622, "code": "A01-02", "name": "Bin A01-02", "aliases": []},
+      {"node_type": "bin", "node_id": 623, "code": "B01-01", "name": "Bin B01-01", "aliases": []}
+    ],
+    "edges": [
+      {"rel": "chua", "src_type": "factory", "src_id": 1, "dst_type": "line", "dst_id": 101},
+      {"rel": "chua", "src_type": "factory", "src_id": 1, "dst_type": "line", "dst_id": 102},
+      {"rel": "chua", "src_type": "factory", "src_id": 1, "dst_type": "line", "dst_id": 103},
+      {"rel": "chua", "src_type": "line", "src_id": 101, "dst_type": "process", "dst_id": 110},
+      {"rel": "chua", "src_type": "process", "src_id": 110, "dst_type": "work_station", "dst_id": 201},
+      {"rel": "phan_loai", "src_type": "equipment_group", "src_id": 401, "dst_type": "equipment_code", "dst_id": 411},
+      {"rel": "phan_loai", "src_type": "equipment_code", "src_id": 411, "dst_type": "equipment_id", "dst_id": 301},
+      {"rel": "phan_loai", "src_type": "equipment_code", "src_id": 411, "dst_type": "equipment_id", "dst_id": 302},
+      {"rel": "chua", "src_type": "stock", "src_id": 601, "dst_type": "zone", "dst_id": 611},
+      {"rel": "chua", "src_type": "stock", "src_id": 601, "dst_type": "zone", "dst_id": 612},
+      {"rel": "chua", "src_type": "zone", "src_id": 611, "dst_type": "bin", "dst_id": 621},
+      {"rel": "chua", "src_type": "zone", "src_id": 611, "dst_type": "bin", "dst_id": 622},
+      {"rel": "chua", "src_type": "zone", "src_id": 612, "dst_type": "bin", "dst_id": 623}
+    ]
+  },
+  "DJVN1": {
+    "factory": "DJVN1",
+    "version": "fake-g3-v1",
+    "nodes": [
+      {"node_type": "factory", "node_id": 2, "code": "DJVN1", "name": "DJVN", "aliases": []},
+      {"node_type": "line", "node_id": 151, "code": "DJ01", "name": "Delta Line", "aliases": []},
+      {"node_type": "line", "node_id": 152, "code": "FC01", "name": "Alpha Line", "aliases": []},
+      {"node_type": "equipment_id", "node_id": 351, "code": "SP-01", "name": "Solder Printer", "aliases": []},
+      {"node_type": "stock", "node_id": 651, "code": "WH-DJ", "name": "DJVN Warehouse", "aliases": []},
+      {"node_type": "zone", "node_id": 661, "code": "Z-D", "name": "Zone D", "aliases": []},
+      {"node_type": "bin", "node_id": 671, "code": "D01-01", "name": "Bin D01-01", "aliases": []}
+    ],
+    "edges": [
+      {"rel": "chua", "src_type": "factory", "src_id": 2, "dst_type": "line", "dst_id": 151},
+      {"rel": "chua", "src_type": "factory", "src_id": 2, "dst_type": "line", "dst_id": 152},
+      {"rel": "chua", "src_type": "stock", "src_id": 651, "dst_type": "zone", "dst_id": 661},
+      {"rel": "chua", "src_type": "zone", "src_id": 661, "dst_type": "bin", "dst_id": 671}
+    ]
+  }
+}
