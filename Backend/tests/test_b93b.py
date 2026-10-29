@@ -50,6 +50,7 @@ def chay_probe(backend, chon=None):
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
+from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 
 
 def _kiem_cu_sang_moi_c34():
@@ -86,6 +87,7 @@ def chuan(raw):
         return raw
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
+    d, _ = strip_answer_locale(d)
 
     def _bo(x):
         if isinstance(x, str):
@@ -174,6 +176,9 @@ try:
         for ten in chon_cu:
             moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
             check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
+            _case_loc = next(c[2] for c in CA if c[0] == ten)
+            _got_loc = strip_answer_locale(json.loads(moi.get("raw") or "{}"))[1]
+            check("%s: B112 locale = %s (got %r)" % (ten, _case_loc, _got_loc), _got_loc == _case_loc)
             # B98+B101 (co chu y): MES 200 co du lieu -> mo dau bang dong khung; bo khung roi so y het ban goc
             if ten in chon_ok:
                 check("%s: co dong khung (B98)" % ten, co_khung(moi.get("chat_text")))
@@ -189,7 +194,8 @@ try:
                 # CAU VI TUONG DUONG (loi_vi_ok_user: defect, 0 dong, khong co "insights"), khong con khoa cua nhanh Production sai
                 _ref = (kq.get("loi_vi_ok_user") or {}) if ten == "loi_ko_ok_user" else cu
                 check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
-                      sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(_ref.get("raw") or "{}")).keys()))
+                      sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys()) ==
+                      sorted(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys()))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
                 # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong planner thieu so 0.0 -> None; dich DUNG phan

@@ -3030,7 +3030,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B53e234: ngu canh giua cac luot (ngon ngu luot truoc + doi tuong vua chi ra). Redis tat / loi -> {} = nhu cu
         _nc_key = _ngu_canh_key(session_id, user_id)
         _nc = await _ngu_canh_doc(_nc_key, _rc_ck)
-        locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        # B112: mot luot chi co MOT locale: neu dup wrapper da quyet (cung dau
+        # vao, cung locale_truoc) thi dung luon, khong doan lai; neu khong thi
+        # doan nhu cu. Gia tri nay sau do duoc luu vao _nc nhu cu.
+        _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
+        if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
+            locale = _loc_state
+        else:
+            locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
         if str(locale) in ktl.MA_NGON_NGU and _nc.get("locale") != locale:
             _nc["locale"] = locale
             await _ngu_canh_ghi(_nc_key, _rc_ck, _nc)
@@ -5348,7 +5355,19 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             sid = _c.get("session_id") or _c.get("sessionId")
             user = _ctx_user_id(_c)
             cau = _b["input"]
-            loc = _effective_locale(cau, str(_c.get("locale") or "vi"))
+            # B112: khoa dup dung DUNG locale cua luot (co locale_truoc), giong
+            # quyet dinh trong _analyze_impl; gia tri nay di theo luot qua state.
+            try:
+                from app.cache.redis_cache import cache as _rc_dup
+            except Exception:
+                _rc_dup = None
+            _nc_dup = await _ngu_canh_doc(_ngu_canh_key(sid, user), _rc_dup)
+            _cau_chuan = unicodedata.normalize("NFC", cau) if isinstance(cau, str) else cau
+            loc = _effective_locale(_cau_chuan, str(_c.get("locale") or "vi"), _nc_dup.get("locale"))
+            try:
+                request.state.locale_luot = loc
+            except Exception:
+                pass
             # Moi dau vao khac lam doi ket qua (nha may, locale, token/quyen MES, ten_goi...) phai vao khoa dup,
             # neu khong luot DJVN / token Y nhan lai ket qua cua luot TMS / token X (B68b vong 2).
             # Phan ngoai context cua body (neu FE gui them) cung tinh.
@@ -5423,8 +5442,14 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         body = await request.json()
         body_ctx = ((body or {}).get("context") or {}) if isinstance(body, dict) else {}
         question = _sua_surrogate(str((body or {}).get("input") or ""))
-        # Cung quy tac voi phan tra loi: theo ngon ngu CAU HOI (nhan cot, goi y)
-        locale = _effective_locale(question, str(body_ctx.get("locale") or "vi"))
+        # B112: blocks / column_labels dung DUNG locale da quyet cua luot
+        # (dup wrapper gan vao state); chi khi khong co (duong loi) moi doan
+        # lai khong co locale_truoc nhu cu.
+        _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
+        if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
+            locale = _loc_state
+        else:
+            locale = _effective_locale(question, str(body_ctx.get("locale") or "vi"))
     except Exception:
         pass
     session_id = payload.get("session_id") or ctx.get("session_id")
@@ -5548,6 +5573,8 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             locale=locale, question=question, payload=payload,
             started_at=_started_at, request_id=ctx.get("request_id"), kiem_so=_kiem,
         )
+    # B112: backend tra locale DA QUYET cua luot de FE dung lai, khong tu doan lai.
+    payload["locale"] = locale
     return JSONResponse(status_code=status, content=payload)
 
 

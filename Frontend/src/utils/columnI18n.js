@@ -57,6 +57,10 @@ const KEY_TO_TERM = {
   processTypeCount: "processCount",
 };
 
+// B112: ham nay CHI dung de chon locale giao dien gui kem request (context.locale).
+// Ngon ngu cua ket qua tra ve (tin AI, nhan cot) lay tu backend (payload.locale,
+// do backend quyet mot lan moi luot) — xem App.jsx; khong dung ham nay de
+// dich nhan cot hay chon ngon ngu hien thi cua ket qua.
 export function detectLocaleFromText(text) {
   const t = String(text || "");
   // Very small heuristic: Vietnamese diacritics or common particles
