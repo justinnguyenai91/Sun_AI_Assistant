@@ -14,6 +14,9 @@ import tempfile
 BACKEND = os.getcwd()
 sys.path.insert(0, BACKEND)
 sys.path.insert(0, os.path.join(BACKEND, "tests"))
+# These suites test kg_index on a fake warehouse; since G3 round 3 kg_index refuses to read
+# when the warehouse switch is off, so the suite turns it on itself (S2 29/10).
+os.environ["DW_READ_ENABLED"] = "true"
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.adapters import dw_reader  # noqa: E402
