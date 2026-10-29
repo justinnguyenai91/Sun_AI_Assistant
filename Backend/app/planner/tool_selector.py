@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from . import time_expressions
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
@@ -55,7 +55,8 @@ def _doc() -> dict:
     except OSError:
         return {"tools": []}
     if _DOC is None or stamp != _STAMP:
-        _DOC = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+        with _CONFIG.open("r", encoding="utf-8") as f:
+            _DOC = nap_chat(f) or {}
         _STAMP = stamp
     return _DOC
 

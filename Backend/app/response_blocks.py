@@ -458,17 +458,20 @@ def _safe_int(v: Any) -> Optional[int]:
 
 
 def _ontology_metrics() -> Dict[str, Any]:
-    """Doc metrics cua ontology.yaml MOT lan. Loi doc -> {} (block khong co method, khong bia cong thuc)."""
+    """Read ontology.yaml metrics once. Missing file -> {} (block has no
+    method, never invents a formula); a syntax error or duplicate key
+    raises YamlChatLoi."""
     global _ONTOLOGY_METRICS
     if _ONTOLOGY_METRICS is None:
         try:
-            import yaml
+            from app.yaml_chat import nap_chat
+
             path = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
             with open(path, "r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f) or {}
+                doc = nap_chat(f) or {}
             m = doc.get("metrics")
             _ONTOLOGY_METRICS = m if isinstance(m, dict) else {}
-        except Exception:
+        except OSError:
             _ONTOLOGY_METRICS = {}
     return _ONTOLOGY_METRICS
 

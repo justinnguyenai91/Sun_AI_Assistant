@@ -1643,6 +1643,10 @@ UNIT = [
     # MHM-P1 vong 5c tester: ten_chuan luy dang tren 6000 chuoi ngau nhien, casefold-khong-dong, Cf moi vi tri, dot bien thu tu
     ("MHM-P1 v5c tester — ten_chuan lũy đẳng (chuỗi ngẫu nhiên, casefold không đóng NFKC), Cf mọi vị trí, nap_b báo trùng, đột biến",
      ["tests/test_mhm_p1_v5c_tester.py"], ""),
+    # BAI58 v3: config YAML loads through yaml_chat.nap_chat, check_all at startup, ratchet on yaml.safe_load/load
+    ("BAI58 v3 — every config YAML file loads through yaml_chat.nap_chat (duplicate key / syntax error -> YamlChatLoi, check_all in lifespan, AST ratchet bans safe_load/load outside yaml_chat.py)",
+     ["tests/test_bai58_v3.py"], ""),
+
     # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
     # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay); MHM-B1-LOC DOI CO CHU Y dau van tay
     # phan canh cay to chuc: phan nay nay loc nha may (truoc day khong loc) — xem DAU_CAY_GOC trong test_mhm_p2a_chat.py.

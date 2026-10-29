@@ -301,18 +301,21 @@ def _chuan_muc(ten: str, m: Any) -> Optional[Dict[str, Any]]:
 
 
 def so_chi_so(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
-    """So chi so {ten: muc} theo thu tu trong YAML. Thieu file / YAML hong / `chi_so` sai kieu -> {} (khong cham gi,
-    chi ghi log); tung muc sai kieu bi bo rieng. Doc lai moi lan goi — dung ban da nap `SO` khi khong can doc lai."""
+    """Metric definitions {name: entry} in YAML order. Missing file or a
+    non-dict `chi_so` section -> {} (no scoring, logged); a syntax error or
+    duplicate key raises YamlChatLoi. Bad entries are dropped individually.
+    Reloaded on every call — use the cached `SO` when no reload is needed."""
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
+
         with open(path or _DUONG_DAN_SO, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
-        raw = data.get("chi_so") if isinstance(data, dict) else None
-        if not isinstance(raw, dict):
-            logger.warning("danh_gia.yaml khong co muc chi_so hop le -> so rong, khong cham")
-            return {}
-    except Exception as e:  # noqa: BLE001 — so hong khong duoc lam hong cau tra loi
+            data = nap_chat(fh) or {}
+    except OSError as e:  # noqa: BLE001 — missing file must not break the answer
         logger.warning("Khong doc duoc so chi so (%s) -> so rong, khong cham", type(e).__name__)
+        return {}
+    raw = data.get("chi_so") if isinstance(data, dict) else None
+    if not isinstance(raw, dict):
+        logger.warning("danh_gia.yaml khong co muc chi_so hop le -> so rong, khong cham")
         return {}
     out: Dict[str, Dict[str, Any]] = {}
     for ten, m in raw.items():

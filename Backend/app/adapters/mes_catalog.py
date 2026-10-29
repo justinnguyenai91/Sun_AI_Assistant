@@ -15,14 +15,12 @@ def _load_endpoints() -> Dict[str, str]:
     files; no endpoint path is written in code, and a type with no entry
     simply has no catalogue endpoint.
     """
-    try:
-        import yaml
-    except Exception:
-        return {}
+    from app.yaml_chat import nap_chat
+
     try:
         with open(_config_path(), encoding="utf-8") as handle:
-            doc = yaml.safe_load(handle) or {}
-    except Exception:
+            doc = nap_chat(handle) or {}
+    except OSError:
         return {}
     raw = doc.get("mes_catalog") if isinstance(doc, dict) else None
     out: Dict[str, str] = {}

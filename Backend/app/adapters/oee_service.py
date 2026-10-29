@@ -93,15 +93,18 @@ _LINE_TIN_CAY: Optional[Dict[str, frozenset]] = None
 
 
 def _doc_line_tin_cay() -> Dict[str, frozenset]:
-    """Doc khoa line_san_luong_sat_thuc_te MOT lan. Loi / sai kieu -> {} (moi line roi vao nhom 'lech gio' — ghi chu
-    than trong hon, khong bao gio noi mot line la tin cay khi khong doc duoc danh sach)."""
+    """Read the line_san_luong_sat_thuc_te key once. Missing file or wrong
+    type -> {} (every line falls into the 'lech gio' group — the cautious
+    note, never claiming a line is trusted when the list cannot be read).
+    A syntax error or duplicate key raises YamlChatLoi."""
     global _LINE_TIN_CAY
     if _LINE_TIN_CAY is None:
         out: Dict[str, frozenset] = {}
         try:
-            import yaml
+            from app.yaml_chat import YamlChatLoi, nap_chat
+
             with open(_ONTOLOGY_PATH, "r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f) or {}
+                doc = nap_chat(f) or {}
             raw = doc.get("line_san_luong_sat_thuc_te") if isinstance(doc, dict) else None
             if not isinstance(raw, dict):
                 raise ValueError("line_san_luong_sat_thuc_te")
@@ -110,6 +113,8 @@ def _doc_line_tin_cay() -> Dict[str, frozenset]:
                     continue
                 out[fac.strip().upper()] = frozenset(
                     x.strip().upper() for x in lines if isinstance(x, str) and x.strip())
+        except YamlChatLoi:
+            raise
         except Exception as e:
             logger.warning("[OEE] khong doc duoc danh sach line san luong sat thuc te (%s) -> coi moi line la lech gio",
                            type(e).__name__)

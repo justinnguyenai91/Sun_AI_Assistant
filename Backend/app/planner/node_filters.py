@@ -30,11 +30,11 @@ def _ontology_khung() -> Dict[str, Any]:
     except Exception:
         pass
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
 
         with open(_ontology_path(), encoding="utf-8") as handle:
-            doc = yaml.safe_load(handle) or {}
-    except Exception:
+            doc = nap_chat(handle) or {}
+    except OSError:
         return {}
     khung = doc.get("khung") if isinstance(doc, dict) else None
     return khung if isinstance(khung, dict) else {}

@@ -21,7 +21,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from app.dw import gio_vn
 
@@ -40,7 +40,8 @@ def _load() -> Dict[str, Any]:
         return _CACHE["doc"] or {"gio_mac_dinh": None, "ngay_hom_qua": [], "mau": []}
     if _CACHE["stamp"] == stamp and _CACHE["doc"] is not None:
         return _CACHE["doc"]
-    doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+    with _CONFIG.open("r", encoding="utf-8") as f:
+        doc = nap_chat(f) or {}
     hau: Dict[str, Any] = {}
     for _kind, _mac in (("am", ["am"]), ("pm", ["pm"])):
         _vals = [str(v).strip().lower() for v in ((doc.get("hau_to_gio") or {}).get(_kind) or []) if str(v).strip()]

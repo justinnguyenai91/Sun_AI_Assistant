@@ -28,7 +28,7 @@ import unicodedata
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from app.adapters import tra_kho
 from app.dw import gio_vn
@@ -72,7 +72,7 @@ class SchemaLoi(ValueError):
 
 def nap_schema(path: str = SCHEMA_PATH) -> Dict[str, Any]:
     with open(path, encoding="utf-8") as f:
-        sc = yaml.safe_load(f)
+        sc = nap_chat(f)
     if not isinstance(sc, dict) or not isinstance(sc.get("bang"), dict) or not sc["bang"]:
         raise SchemaLoi("thieu muc bang")
     for ten, b in sc["bang"].items():

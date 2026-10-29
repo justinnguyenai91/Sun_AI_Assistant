@@ -7,12 +7,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-import yaml
+from app.yaml_chat import nap_chat
 
 
 def _read_yaml(path: Path) -> Dict[str, Any]:
     with path.open("r", encoding="utf-8") as f:
-        doc = yaml.safe_load(f)
+        doc = nap_chat(f)
     return doc if isinstance(doc, dict) else {}
 
 

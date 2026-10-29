@@ -889,12 +889,15 @@ def bo_dau(s: Any) -> str:
 
 
 def nap_tu_khoa(path: Optional[str] = None) -> List[Tuple[str, List["re.Pattern[str]"]]]:
-    """[(loai, [regex...])] theo thu tu uu tien trong yaml. File thieu / hong / regex sai -> bo phan do, log."""
+    """[(type, [regex...])] in yaml priority order. Missing file -> no
+    fallback keywords, logged; a syntax error or duplicate key raises
+    YamlChatLoi; bad regexes are dropped individually."""
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
+
         with open(path or _DUONG_DAN_YAML, encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh) or {}
-    except Exception as e:  # noqa: BLE001
+            doc = nap_chat(fh) or {}
+    except OSError as e:  # noqa: BLE001
         logger.warning("Khong doc duoc phep_tinh.yaml (%s) -> khong co tu khoa du phong", type(e).__name__)
         return []
     ds = doc.get("tu_khoa") if isinstance(doc, dict) else None
@@ -1012,12 +1015,15 @@ _phu_cache: Optional[Dict[str, Any]] = None
 
 
 def _nap_phu(path: Optional[str] = None) -> Dict[str, Any]:
-    """{"so_kh": [regex], "cot": [(cot..., [regex])]} tu phep_tinh.yaml. Hong / thieu -> rong (khong doi gi)."""
+    """{"so_kh": [regex], "cot": [(cot..., [regex])]} from phep_tinh.yaml.
+    Missing file -> empty (nothing changes); a syntax error or duplicate
+    key raises YamlChatLoi."""
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
+
         with open(path or _DUONG_DAN_YAML, encoding="utf-8") as fh:
-            doc = yaml.safe_load(fh) or {}
-    except Exception as e:  # noqa: BLE001
+            doc = nap_chat(fh) or {}
+    except OSError as e:  # noqa: BLE001
         logger.warning("Khong doc duoc phep_tinh.yaml (%s)", type(e).__name__)
         return {"so_kh": [], "cot": [], "db_can_g": [], "db_can": [], "db_tru": []}
 

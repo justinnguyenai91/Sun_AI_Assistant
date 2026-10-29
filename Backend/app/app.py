@@ -82,6 +82,8 @@ def _validate_frame_config() -> None:
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Sun Gateway...")
+    from app.yaml_chat import check_all
+    check_all()  # BAI58: fail fast on broken or duplicate-key config YAML
     # BAI 54 v7: tien trinh phuc vu yeu cau khong bao gio chay bang quyen dich vu (auth_plan.dich_vu chi cho job / eval /
     # cong cu o tien trinh rieng) -> context rong + dich_vu() khong leo quyen duoc.
     _auth_plan.khoa_dich_vu()

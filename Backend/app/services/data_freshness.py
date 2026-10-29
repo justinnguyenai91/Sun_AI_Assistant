@@ -97,7 +97,9 @@ _TU_NHA_MAY_HAN_CACHE = None
 def _tu_nha_may_han():
     """[tu loai tieng Han cho nha may] tu ontology.yaml khung.tu_loai_han['nha_may'], cache 1 lan.
     Dung registry neu da nap (ton trong doc cua no); khong thi doc truc tiep file yaml mac dinh
-    de tranh nap toan bo registry chi cho tu nay. Hong / thieu -> [] (khong khop Han)."""
+    de tranh nap toan bo registry chi cho tu nay. Missing file or missing
+    key -> [] (no Korean match); a syntax error or duplicate key raises
+    YamlChatLoi."""
     global _TU_NHA_MAY_HAN_CACHE
     if _TU_NHA_MAY_HAN_CACHE is not None:
         return _TU_NHA_MAY_HAN_CACHE
@@ -111,11 +113,14 @@ def _tu_nha_may_han():
         raw = {}
     if not isinstance(raw, dict) or not raw.get("nha_may"):
         try:
-            import yaml as _yaml
+            from app.yaml_chat import YamlChatLoi, nap_chat
+
             _p = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
             with open(_p, "r", encoding="utf-8") as _f:
-                _doc = _yaml.safe_load(_f) or {}
+                _doc = nap_chat(_f) or {}
             raw = ((_doc.get("khung") or {}).get("tu_loai_han") or {})
+        except YamlChatLoi:
+            raise
         except Exception:
             raw = {}
     ds = raw.get("nha_may") if isinstance(raw, dict) else None
