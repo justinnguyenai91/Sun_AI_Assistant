@@ -1693,7 +1693,7 @@ UNIT = [
     # MUSE-44-G1 (29/10): pure two-source scan comparison (design 4.4 section 4);
     # compare C1-C6, split_period boundaries, merge_parts sums/boundary/contiguity
     ("MUSE-44-G1 — pure two-source scan comparison: compare, split_period, merge_parts (design 4.4 section 4)",
-     ["tests/test_44_g1_scan_compare.py"], ""),
+     ["tests/test_44_g1_scan_compare.py", "tests/test_rv_44_G1.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
