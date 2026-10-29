@@ -379,9 +379,24 @@ def nap_b(duong_b=None, duong_a=None):
     # khong vai tro = mo hinh thieu. Vd bo mot canh 'chua' giua cay (process -> work_station) lam cay to chuc KG dut ma
     # hai nua van "hop le"; truoc MHM-P2a chi lo ra gian tiep qua cot_nha_may_cha thua — nay cot do lay tu A nen luat
     # phai noi thang. Canh chi co o mot nha may khong xet o day (B khong khai duoc: canh_ok doi co o moi nha may).
+    # An A edge with no role: if its child is an org-tree node that lost
+    # its only chua parent, the missing role is chua (dropping a chua edge
+    # orphans exactly that child); otherwise name the vai_tro_canh section
+    # and its roles so the fixer knows where to restore the edge.
+    chua_canh = {(e["cha"], e["con"]) for e in vt["chua"]}
+    chua_con = {con for _cha, con in chua_canh}
+    chua_cha = {cha for cha, _con in chua_canh}
+    chua_nut = {x for e in chua_canh for x in e}
+    # Nodes still assigned any role: a missing edge whose endpoints both
+    # vanished from every role was the single edge of its own tree (in
+    # this B, the work_form -> shift_info shift tree, which is chua).
+    nut_co_vai = {x for k2 in da_khai for x in k2}
     for k in sorted(set.intersection(*(set(t) for t in canh.values()))):
         if k[0] in kiem.dung and k[1] in kiem.dung and k not in da_khai:
-            loi.append("canh A %s -> %s missing" % (k[0], k[1]))
+            if k[1] not in chua_con and (k[1] in chua_nut or (k[0] in chua_nut and k[0] not in chua_cha) or not ({k[0], k[1]} & nut_co_vai)):
+                loi.append("canh A %s -> %s missing (vai_tro_canh.chua: %s has no chua parent)" % (k[0], k[1], k[1]))
+            else:
+                loi.append("canh A %s -> %s missing (vai_tro_canh: assign one role: chua, phan_loai or tham_chieu)" % (k[0], k[1]))
     chua = {(e["cha"], e["con"]) for e in vt["chua"]}
     cha_cua, goc, cay_cua = _cay_chua(chua)
     for con, chas in sorted(cha_cua.items()):
@@ -442,9 +457,9 @@ def nap_b(duong_b=None, duong_a=None):
     # kg.to_chuc: goc phai la goc cay 'chua' va co canh
     goc_tc = b["kg"]["to_chuc"]["goc"]
     if goc_tc not in goc:
-        loi.append("to_chuc.goc %r (%s)" % (goc_tc, goc))
+        loi.append("to_chuc.goc %r not a vai_tro_canh.chua root (%s)" % (goc_tc, goc))
     elif not canh_to_chuc(b):
-        loi.append("to_chuc.goc %r missing" % goc_tc)
+        loi.append("to_chuc.goc %r missing (vai_tro_canh.chua tree under this root is empty)" % goc_tc)
     if VAI_TRO[0] not in b["kg"]["rel"]:   # cay to chuc (canh 'chua') la khung cua KG
         loi.append("kg.rel needs %s" % VAI_TRO[0])
     if loi:

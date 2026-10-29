@@ -93,8 +93,10 @@ for t in ORG_TYPES[:-1]:
 check("core_98: every handwritten org node has a factory WHERE", ok)
 
 # ------------------------------------------------------------------------------------------------- 2. Real KG build
+docker_bo_qua = False
 if not fb.docker_ok():
     print("BO QUA phan docker: khong co docker / image sun-postgres")
+    docker_bo_qua = True
 else:
     env0 = {k: os.environ.get(k) for k in fb.ENV_KEYS}
     cname = "sun_test_" + secrets.token_hex(5)
@@ -160,6 +162,14 @@ else:
             else:
                 os.environ[k] = v
 
-print("DAT — %d ca" % total if not fails else "CO LOI — %d loi (%d ca)" % (fails, total))
+# Result line must match the run_all score pattern (DAT/CO LOI/HONG — N loi).
+# When the docker part was skipped, say so on the result line itself
+# instead of a bare DAT: the skipped part did not pass, it did not run.
+if fails:
+    print("CO LOI — %d loi (%d ca)" % (fails, total))
+elif docker_bo_qua:
+    print("HONG — 0 loi (BO QUA phan docker, %d ca) — khong phai DAT day du" % total)
+else:
+    print("DAT — 0 loi (%d ca)" % total)
 sys.exit(1 if fails else 0)
 

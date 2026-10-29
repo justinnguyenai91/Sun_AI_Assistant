@@ -745,25 +745,24 @@ dimensions:
       - what defect
       - kind of defect
       - kinds of defects
-  # MUSE-42-NO (luoc_do 5.4): cap bat buoc cua A chua co chieu nguoi dung goi duoc ten.
-  # Chi khai canonical, khong synonyms: domain_registry._compile_synonyms bo qua muc
-  # khong co synonyms, nen planner khong doi hanh vi; test_luoc_do thi gan cap qua ten chieu.
-  factory:
-    canonical: factory
-  plant:
-    canonical: plant
-  team:
-    canonical: team
-  group:
-    canonical: group
-  part:
-    canonical: part
-  work_station:
-    canonical: work_station
-  stock:
-    canonical: stock
-  shift_info:
-    canonical: shift_info
+  # MUSE-42-NO-V2: the levels below were removed from dimensions on purpose.
+  # A dimension key here widened the planner whitelist in hieu_cau
+  # (_khoa_ontology('dimensions')), even with no synonyms, so a level with
+  # no user-callable dimension must NOT live under dimensions. See
+  # cap_khong_chieu below, which hieu_cau and domain_registry never read.
+# Levels of A with no user-callable dimension: listed here ONLY so
+# test_luoc_do can check that every required level is covered. This block
+# is not a dimension source for the planner (no synonyms, no canonical
+# mapping); shift_info is covered by the shift dimension above, so it is
+# intentionally not listed here.
+cap_khong_chieu:
+  - factory
+  - plant
+  - team
+  - group
+  - part
+  - work_station
+  - stock
 slots:
   time_range:
     type: period

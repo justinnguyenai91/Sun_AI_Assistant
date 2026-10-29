@@ -94,6 +94,7 @@ def fk_ddl(nm):
 
 
 co_backup = all(os.path.exists(BACKUP % nm) for nm in NHA_MAY) and shutil.which("pg_restore")
+du_lieu_that_bo_qua = not co_backup
 if not co_backup:
     print("BO QUA phan oracle/du lieu that: thieu backup 23/10 hoac pg_restore (%s)" % (BACKUP % "*"))
 FK = {nm: fk_ddl(nm) for nm in NHA_MAY} if co_backup else {}
@@ -393,7 +394,16 @@ if co_backup and fb.docker_ok():
                 os.environ[k] = v
 elif co_backup:
     print("BO QUA phan du lieu that: khong co docker")
+    du_lieu_that_bo_qua = True
 
 shutil.rmtree(tmp, ignore_errors=True)
-print("DAT — %d ca" % total if not fails else "CO LOI — %d loi (%d ca)" % (fails, total))
+# Result line must match the run_all score pattern (DAT/CO LOI/HONG — N loi).
+# When the real-data part was skipped, say so on the result line itself
+# instead of a bare DAT: the skipped part did not pass, it did not run.
+if fails:
+    print("CO LOI — %d loi (%d ca)" % (fails, total))
+elif du_lieu_that_bo_qua:
+    print("HONG — 0 loi (BO QUA phan du lieu that, %d ca) — khong phai DAT day du" % total)
+else:
+    print("DAT — 0 loi (%d ca)" % total)
 sys.exit(1 if fails else 0)
