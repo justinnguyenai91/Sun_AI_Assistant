@@ -1681,6 +1681,10 @@ UNIT = [
     # nhom/loai -> leaves, mo ho khong doan, nha may khac -> not_found + other_factory, rac khong nem loi
     ("MUSE-43-G1 — phân giải tên trong khung → nút KG: nhóm/loại → leaves, mơ hồ không đoán, nhà máy khác → not_found + other_factory",
      ["tests/test_node_resolver.py"], ""),
+    # 4.3 round 1-3 (29/10): acceptance suite + AST ratchet (MUSE-43-ACC/-V2) and cross-review tests of ACC/G1/G2
+    ("4.3 — node_resolver acceptance + ratchet, cross-review tests ACC-V2 / G1-V2 / G1-V3 / G2-V2 (section-7 contract)",
+     ["tests/test_node_resolver_acceptance.py", "tests/test_node_resolver_ratchet.py", "tests/test_rv_43_ACC_V2.py",
+      "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
