@@ -287,11 +287,11 @@ r = resolve([{"nguyen_van": "line A", "loai": "line"},
              {"nguyen_van": "ca 1", "loai": "ca"}], INDEXES, "ZZZ", B)
 check("missing factory index is not found with a reason, never raises",
       len(r["resolved"]) == 0 and len(r["ambiguous"]) == 0
-      and _not_found(r, "line A") == [{"nguyen_van": "line A", "reason": "missing_index"}]
-      and _not_found(r, "ca 1") == [{"nguyen_van": "ca 1", "reason": "missing_index"}], r)
+      and _not_found(r, "line A") == [{"nguyen_van": "line A", "reason": "missing_factory_index"}]
+      and _not_found(r, "ca 1") == [{"nguyen_van": "ca 1", "reason": "missing_factory_index"}], r)
 r = resolve([{"nguyen_van": "line A", "loai": "line"}], None, "FAC01", B)
 check("indexes None is a missing index with a reason",
-      _not_found(r, "line A") == [{"nguyen_van": "line A", "reason": "missing_index"}], r)
+      _not_found(r, "line A") == [{"nguyen_van": "line A", "reason": "missing_factory_index"}], r)
 
 # Ratchet: the resolver module must not import re.
 with open(os.path.join(BACKEND, "app", "planner", "node_resolver.py"),

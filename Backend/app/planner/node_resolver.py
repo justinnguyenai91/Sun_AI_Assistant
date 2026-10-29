@@ -15,7 +15,7 @@ shape: the object returned by ``mo_hinh_mien.nap_b()`` plus the
 ``doi_tuong_loai`` mapping from ontology ``khung``. No other shape
 of ``b`` or of an index is probed.
 
-Matching uses only ``mo_hinh_mien.ten_chuan``: a node matches when
+The allowed node types for a frame kind start from ``doi_tuong_loai``; every type also contributes its knowledge-graph name from ``b`` ``kg.ten_loai_kg`` and vice versa, and every parent reached through ``phan_loai``, so a kind resolves in both the level-name and the knowledge-graph-name shape of an index. Matching uses only ``mo_hinh_mien.ten_chuan``: a node matches when
 its code, name, or alias, as a token tuple, equals the normalized raw
 text, or equals the text left after a leading type name taken from
 ``b`` (a type name may follow other leading words, so the stripped
@@ -96,18 +96,49 @@ def _parent_types(b):
     return parents
 
 
+def _kg_type_names(b):
+    if not isinstance(b, dict):
+        return {}
+    graph = b.get("kg")
+    mapping = graph.get("ten_loai_kg") if isinstance(graph, dict) else None
+    if not isinstance(mapping, dict):
+        return {}
+    return {k: v for k, v in mapping.items()
+            if isinstance(k, str) and k and isinstance(v, str) and v}
+
+
+def _equivalent_types(name, kg_names):
+    equivalents = [name]
+    kg_name = kg_names.get(name)
+    if kg_name is not None and kg_name not in equivalents:
+        equivalents.append(kg_name)
+    for level, kg_name in kg_names.items():
+        if kg_name == name and level not in equivalents:
+            equivalents.append(level)
+    return equivalents
+
+
+def _level_form(name, kg_names):
+    for level, kg_name in kg_names.items():
+        if kg_name == name:
+            return level
+    return name
+
+
 def _expand_types(base_types, b):
     parents = _parent_types(b)
+    kg_names = _kg_type_names(b)
     ordered = []
     seen = set()
     queue = list(base_types)
     while queue:
         current = queue.pop(0)
-        if current in seen:
-            continue
-        seen.add(current)
-        ordered.append(current)
-        queue.extend(parents.get(current, []))
+        for name in _equivalent_types(current, kg_names):
+            if name in seen:
+                continue
+            seen.add(name)
+            ordered.append(name)
+        queue.extend(parents.get(_level_form(current, kg_names), []))
     return ordered
 
 
@@ -291,7 +322,7 @@ def resolve(items, indexes, factory, b):
         for item in items:
             text = item.get("nguyen_van") if isinstance(item, dict) else None
             not_found.append({"nguyen_van": _text(text),
-                              "reason": "missing_index"})
+                              "reason": "missing_factory_index"})
         return {"resolved": [], "ambiguous": [], "not_found": not_found}
     allowed_rels = _allowed_rels(b)
     nodes, children = _parse_index(index, allowed_rels)
