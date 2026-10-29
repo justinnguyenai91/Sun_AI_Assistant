@@ -34,12 +34,24 @@ CONTRACT PINNED HERE (design 4.4):
   - raw_serials returns exactly {serials, by_equipment, unlabeled, cutoff, snapshot}:
     serials counts DISTINCT serial_no over the WHOLE equipment set (never the sum of
     by_equipment); unlabeled counts rows whose serial_no is NULL or empty (they never
-    enter serials); cutoff is max(thoi_gian_vn) of the factory in the view; empty
-    equipment list -> ValueError; reader disabled -> DwUnavailable before any connection;
-    SQL is parameterized (no argument value appears in the SQL text); no serial value
-    is ever logged.
-  - Section 7: scan_compare imports no error/OEE/loss module (AST), and neither new part
-    (scan_compare module, raw_serials function) holds a string with Vietnamese diacritics.
+    enter serials); empty equipment list -> ValueError; reader disabled -> DwUnavailable
+    before any connection; SQL is parameterized (no argument value appears in the SQL
+    text) and its text counts with count(DISTINCT ... serial_no); no serial value is
+    ever logged.
+  - Round-2 pins (design section 8, C7-C11): C7 cutoff comes from the table comment
+    'cutoff=<ISO 8601 with +07:00>' written at load time and read with obj_description
+    in the SAME statement; a missing comment or one that does not match the pattern
+    gives cutoff None, and the SQL never computes the cutoff with max( over the view.
+    C8 the SQL_RAW_SERIALS rows carry exactly the columns is_total (GROUPING = 1 on the
+    total row), equipment_id, serials, unlabeled, cutoff (raw comment string) and
+    snapshot; the fake warehouse below answers in exactly that shape. C9 one call runs
+    exactly ONE SQL statement, the one touching eq.thong_so (comment reads included).
+    C10 the C5 serial validation applies on every node and every missing-source
+    combination. C11 partial_no_machine is [] for a node without machines, and
+    merge_parts([]) raises ValueError.
+  - Section 7: scan_compare imports no error/OEE/loss module or imported NAME (AST),
+    and neither new part (scan_compare module, raw_serials function) holds a string
+    with Vietnamese diacritics.
 
 MUTATIONS FOR THE GRADER (each must turn this suite red against a correct reference):
   1. raw_serials totals by summing by_equipment instead of DISTINCT over the whole set.
@@ -47,6 +59,13 @@ MUTATIONS FOR THE GRADER (each must turn this suite red against a correct refere
   3. split_period treats the cutoff boundary as closed on the api side (t1 == cutoff
      yields an api part, or t0 == cutoff yields a dw part).
   4. compare fills gap with 0 instead of None for a no-machine node.
+  5. raw_serials runs a second statement (a separate snapshot/comment query) instead
+     of the single C9 statement.
+  6. compare validates serials only when both sources are present (C5 skipped for a
+     no-machine node or when a source is missing).
+  7. raw_serials SQL counts serial_no without DISTINCT (count(serial_no)).
+  8. raw_serials takes the cutoff from a max(thoi_gian_vn) scan of the view instead
+     of the table comment.
 
 Run (from Backend): python tests/test_44_acceptance.py
 """
@@ -57,6 +76,7 @@ import io
 import logging
 import math
 import os
+import re
 import sys
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -165,6 +185,9 @@ def compare_cases():
     check("C1 no-machine node: source1 still returned", r["source1"] is not None and r["source1"]["serials"] == 12, r["source1"])
     expect_value_error("C1 no-machine node with a source2 raises ValueError",
                        lambda: cmp_(make_node(False), make_source(12), make_source(3)))
+    r = cmp_(make_node(False, ["ST-A", "ST-B"]), make_source(12), None)
+    check("C11 no-machine node: partial_no_machine is [] even when stations are listed",
+          r["partial_no_machine"] == [], r["partial_no_machine"])
     # C2: machine node, source2 missing
     r = cmp_(make_node(True), make_source(12), None)
     check("C2 missing source2: reason unavailable, gap None (never 0)", r["source2_reason"] == "unavailable" and r["gap"] is None and r["gap_pct"] is None, (r["source2_reason"], r["gap"]))
@@ -183,6 +206,15 @@ def compare_cases():
                            lambda b=bad: cmp_(make_node(True), make_source(b), make_source(1)))
         expect_value_error("C5 source2 serials %s raises ValueError" % label,
                            lambda b=bad: cmp_(make_node(True), make_source(1), make_source(b)))
+    # C10 (round 2): C5 applies on every node and every missing-source combination.
+    for label, bad in (("negative", -1), ("NaN", math.nan), ("Infinity", math.inf),
+                       ("-Infinity", -math.inf), ("bool", True), ("string", "12")):
+        expect_value_error("C10 invalid source1 serials %s on a no-machine node raises ValueError" % label,
+                           lambda b=bad: cmp_(make_node(False), make_source(b), None))
+        expect_value_error("C10 invalid source1 serials %s with source2 missing raises ValueError" % label,
+                           lambda b=bad: cmp_(make_node(True), make_source(b), None))
+        expect_value_error("C10 invalid source2 serials %s with source1 missing raises ValueError" % label,
+                           lambda b=bad: cmp_(make_node(True), None, make_source(b)))
     # C6: no pass/fail key anywhere, verdict always None
     for args in ((make_node(True), make_source(5), make_source(5)),
                  (make_node(True), make_source(5), make_source(9)),
@@ -266,6 +298,7 @@ def merge_cases():
                        lambda: mp([p1, make_part("api", at(1, 20), c, 1)]))
     expect_value_error("merge out-of-order parts raises ValueError",
                        lambda: mp([p2, p1]))
+    expect_value_error("C11 merge_parts of an empty list raises ValueError", lambda: mp([]))
 
 
 # ---------------------------------------------------------------- G2 fake warehouse
@@ -301,6 +334,10 @@ class FakeRawWarehouse:
     def __init__(self):
         self.connects = 0
         self.queries = []  # (sql, args) in call order
+        # C7: the load-time table comment per factory (raw string, as obj_description
+        # would return it); a test may replace a value with None or a bad pattern.
+        self.comments = {"FAC01": "cutoff=2026-10-25T09:00:00+07:00",
+                         "DJVN1": "cutoff=2026-10-22T08:00:00+07:00"}
 
     async def connect(self, dsn, **kw):
         self.connects += 1
@@ -335,13 +372,17 @@ class FakeRawConn:
                 per_eq[eq] = len(serials)
         total = len({r[2] for r in labeled})
         unlabeled = len(in_window) - len(labeled)
-        cutoff = max((r[3] for r in rows), default=None)
-        low = sql.lower()
-        if "group by" in low:
-            return [{"equipment_id": eq, "serials": n, "total_serials": total,
-                     "unlabeled": unlabeled, "cutoff": cutoff} for eq, n in sorted(per_eq.items())]
-        return [{"equipment_id": None, "serials": total, "total_serials": total,
-                 "by_equipment": dict(per_eq), "unlabeled": unlabeled, "cutoff": cutoff}]
+        # C8 row shape: is_total / equipment_id / serials / unlabeled / cutoff (the RAW
+        # comment string of this factory) / snapshot, one row per equipment present in
+        # the window plus the GROUPING total row (is_total = 1, equipment_id None).
+        comment = w.comments.get(factory)
+        present = [eq for eq in ids if any(r[1] == eq for r in in_window)]
+        out = [{"is_total": 0, "equipment_id": eq, "serials": per_eq.get(eq, 0),
+                "unlabeled": sum(1 for r in in_window if r[1] == eq and not r[2]),
+                "cutoff": comment, "snapshot": SNAPSHOT_VERSION} for eq in present]
+        out.append({"is_total": 1, "equipment_id": None, "serials": total,
+                    "unlabeled": unlabeled, "cutoff": comment, "snapshot": SNAPSHOT_VERSION})
+        return out
 
     async def fetch(self, sql, *args):
         return self._answer(sql, args)
@@ -404,17 +445,35 @@ def raw_cases():
         check("raw_serials serials is NOT the sum of by_equipment (4 != 5)",
               r["serials"] != sum(by_eq.values()), (r["serials"], by_eq))
         check("raw_serials unlabeled counts NULL and empty serial rows", r["unlabeled"] == 2, r["unlabeled"])
-        check("raw_serials cutoff is the factory max time in the view",
+        check("C7 raw_serials cutoff is parsed from the table comment, not scanned from the view",
               r["cutoff"] == datetime(2026, 10, 25, 9, 0, tzinfo=VN), r["cutoff"])
         check("raw_serials snapshot follows the other readers (dd/mm)", r["snapshot"] == "20/10", r["snapshot"])
+        check("C9 one raw_serials call runs exactly one SQL statement, touching eq.thong_so once",
+              len(warehouse.queries) == 1 and "thong_so" in warehouse.queries[0][0], warehouse.queries)
         r_dj = run(RAW_SERIALS("DJVN1", [101], T0, T1))
         check("raw_serials other factory is isolated (1 serial, its own cutoff)",
               r_dj["serials"] == 1 and r_dj["cutoff"] == datetime(2026, 10, 22, 8, 0, tzinfo=VN), r_dj)
+        saved_comment = warehouse.comments.get("FAC01")
+        warehouse.comments["FAC01"] = None
+        r_nc = run(RAW_SERIALS("FAC01", [101, 102], T0, T1))
+        check("C7 missing table comment: cutoff None and the counts are still returned",
+              r_nc["cutoff"] is None and r_nc["serials"] == 4, r_nc)
+        warehouse.comments["FAC01"] = "loaded nightly, no marker"
+        r_bc = run(RAW_SERIALS("FAC01", [101, 102], T0, T1))
+        check("C7 comment without the cutoff pattern: cutoff None", r_bc["cutoff"] is None, r_bc["cutoff"])
+        warehouse.comments["FAC01"] = "cutoff=not-a-date"
+        r_mc = run(RAW_SERIALS("FAC01", [101, 102], T0, T1))
+        check("C7 malformed cutoff value in the comment: cutoff None", r_mc["cutoff"] is None, r_mc["cutoff"])
+        warehouse.comments["FAC01"] = saved_comment
         raw_sql = [sql for sql, _ in warehouse.queries if "thong_so" in sql]
         check("raw_serials reads eq.thong_so in parameterized SQL",
               bool(raw_sql) and all("$" in sql for sql in raw_sql), raw_sql)
         leaked = [sql for sql in raw_sql if "FAC01" in sql or TRACE_SERIAL in sql or "SN-A" in sql]
         check("raw_serials SQL text holds no argument value (no string-built query)", not leaked, leaked)
+        check("raw_serials SQL counts serials with count(DISTINCT ... serial_no) in the statement text",
+              bool(raw_sql) and all(re.search(r"count\s*\(\s*distinct\s+[\w.]*serial_no", " ".join(sql.lower().split())) for sql in raw_sql), raw_sql)
+        check("C7 raw_serials SQL never takes the cutoff from a max( scan of the view",
+              bool(raw_sql) and all("max(" not in sql.lower().replace(" ", "") for sql in raw_sql), raw_sql)
         check("raw_serials never logs a serial value",
               not any(TRACE_SERIAL in m or "SN-A" in m for m in handler.messages), handler.messages[:3])
         connects_before = warehouse.connects
@@ -465,11 +524,12 @@ def invariant_cases():
         imported = []
         for node_ in ast.walk(tree):
             if isinstance(node_, ast.Import):
-                imported += [a.name for a in node_.names]
+                imported += [a.name for a in node_.names] + [a.asname for a in node_.names if a.asname]
             elif isinstance(node_, ast.ImportFrom):
                 imported.append(node_.module or "")
+                imported += [a.name for a in node_.names] + [a.asname for a in node_.names if a.asname]  # imported NAMES too (round 2)
         bad = [m for m in imported if any(w in m.lower() for w in ("loss", "oee", "error", "defect", "downtime"))]
-        check("section 7: scan_compare imports no error/OEE/loss module (AST)", not bad, bad)
+        check("section 7: scan_compare imports no error/OEE/loss module or name (AST)", not bad, bad)
         strings = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)]
         check("section 7: no scan_compare string holds Vietnamese diacritics",
               not any(_has_diacritics(s) for s in strings),
