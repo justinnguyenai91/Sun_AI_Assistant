@@ -1276,7 +1276,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 _g3_cfg = {"filter_keys": _g3_filter_keys, "b": _g3_b, "doi_tuong_loai": _g3_ban_do,
                            "locale": locale, "factory_name": nm,
                            "group_by": (_g3_cong_cu.get("group_by") if isinstance(_g3_cong_cu, dict) else []),
-                           "multi_line_filter_key": "lineCode"}
+                           "multi_line_filter_key": (_g3_filter_keys.get("line") if isinstance(_g3_filter_keys, dict) else None) or "lineCode"}
                 _g3_ket_qua = _nf_g3.to_filters(_g3_r, _g3_cfg)
                 if _g3_che_do == "bong":
                     import hashlib as _hl_g3
@@ -1396,7 +1396,12 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("nhieu_line"):
             _g3_nl = _g3_ket_qua["nhieu_line"]
             _g3_gb = _g3_cfg.get("group_by") if isinstance(_g3_cfg, dict) else []
+            _g3_ma_go_day = _g3_ket_qua.get("ma_go") if isinstance(_g3_ket_qua.get("ma_go"), dict) else {}
+            _g3_lines_day = _g3_nl.get("lines") if isinstance(_g3_nl, dict) else []
+            _g3_khoa_line_day = (_g3_filter_keys.get("line") if isinstance(_g3_filter_keys, dict) else None) or "lineCode"
             if _g3_cong_cu is not None and "line" not in [str(g) for g in (_g3_gb or [])]:
+                _g3_ket_qua.pop("nhieu_line", None)
+            elif len(_g3_lines_day) < 2 or any(_g3_ma_go_day.get(m) != _g3_khoa_line_day for m in _g3_lines_day):
                 _g3_ket_qua.pop("nhieu_line", None)
             else:
                 _g3_nl_day = await _nf_g3.fill_multi_line(_g3_nl, _g3_fc_api)

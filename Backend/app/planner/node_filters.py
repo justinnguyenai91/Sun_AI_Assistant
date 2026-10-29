@@ -171,9 +171,21 @@ def _dimension(filter_key: str) -> str:
 
 
 def _multi_line_key(multi: Dict[str, List[str]], group_by: Any, cfg: Any) -> Optional[str]:
+    """The only key that may become a multi-line result.
+
+    When the caller declares the multi-line filter key (the app path
+    sets it from the configured line filter key), only that key may
+    produce a multi-line result: a tool grouping by equipment, or by
+    nothing known, must not turn machine, process, or any other
+    multi-code key into lines. Other multi-code keys stay in ``ma_go``
+    for the caller, which routes machines through the shared machine
+    block and asks again for the rest. Without a declared key, the
+    legacy dimension rule applies: a key whose dimension the tool
+    groups by, or the sole key when no dimensions are known.
+    """
     explicit = _cfg_value(cfg, "multi_line_filter_key")
-    if isinstance(explicit, str) and explicit in multi:
-        return explicit
+    if isinstance(explicit, str) and explicit:
+        return explicit if explicit in multi else None
     dimensions = {str(g) for g in (group_by or []) if isinstance(g, str)}
     if not dimensions:
         if len(multi) == 1:
@@ -201,10 +213,12 @@ def to_filters(result: Any, cfg: Any = None) -> Dict[str, Any]:
     items become the same ask-again tuples the old path returns; items
     still unresolved are passed through under ``not_found`` for the
     catalogue step, which the caller runs before anything reaches the
-    planner. Multi-leaf items for one filter key whose dimension the
-    tool groups by are additionally reported as ``nhieu_line``; the
-    caller fills its catalogue and primary-key fields with the old
-    helpers and rewrites the tool dimensions with the shared helper.
+    planner. Only two or more line codes are additionally reported as
+    ``nhieu_line``; other multi-code keys stay in ``ma_go`` for the
+    caller (shared machine block, or ask-again), and are never
+    rewritten as lines. The caller fills the multi-line catalogue and
+    primary-key fields with the old helpers and rewrites the tool
+    dimensions with the shared helper.
     """
     if not isinstance(result, dict):
         return {"fallback": "chua_loc"}

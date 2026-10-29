@@ -914,7 +914,12 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     cached, so a later build is never hidden behind a stale index. A wider
     node_types request is never served from a narrower cached index.
     Warehouse errors become DwUnavailable, like every other reader here.
+    The warehouse switch is checked first, before any cache lookup or
+    connection: when reading is switched off this loader never connects,
+    never serves a cached index, and every caller falls back instead.
     """
+    if not enabled():
+        raise DwUnavailable("warehouse reading is switched off")
     from app.planner.factory_registry import api_code
 
     fac = api_code(factory)
