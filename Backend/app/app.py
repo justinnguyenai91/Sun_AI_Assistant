@@ -1118,6 +1118,79 @@ def _tgm_rg(dong, locale):
     return rut_gon_dong(dong, locale)
 
 
+
+def _dat_nhieu_line_chung(out: dict, tool_plan, nlr) -> bool:
+    """Shared multi-item setter, extracted from _kiem_ma_go without copying.
+
+    Sets out["nhieu_line"] and rewrites the tool dimensions (dimension
+    first, at most two dimensions), noting any dropped dimension the
+    same way the old nested helper did. Returns True when the caller
+    must return out immediately (ask-again).
+    """
+    if nlr.get("hoi"):
+        out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
+        return True
+    if nlr.get("lines"):
+        out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}, "danh_muc": nlr.get("danh_muc") or []}
+        _a = tool_plan.get("args") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("args"), dict) else None
+        if _a is not None:
+            _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
+            _moi = (["line"] + _gb)[:2]
+            _rot = [g for g in _gb if g not in _moi]
+            if _rot:
+                from app.adapters import data_notes as _dn_gb
+
+                _giu = ", ".join(str(g) for g in _moi if g != "line")
+                _mat = ", ".join(str(g) for g in _rot)
+                _dn_gb.ghi_cau("nlc_gom_line", giu=_giu, mat=_mat)
+            _a["group_by"] = _moi
+    return False
+
+
+def _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out) -> bool:
+    """Shared machine handling, extracted from _kiem_ma_go without copying.
+
+    The caller owns ``may`` ([{"ma", "ten"}]) and ``ma_go``; this helper
+    only applies the old block: a tool that cannot filter by machine
+    answers with the unsupported-machine question (True), a single
+    machine becomes the machine filter, and several machines are removed
+    from ``ma_go`` (False). Labels for other tools come from the tool
+    registry, not from a hard-coded list.
+    """
+    if not may:
+        return False
+    from app.planner import thuc_the as _tt_may
+
+    tool = None
+    if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
+        from app.planner.tool_selector import tool_by_name
+
+        tool = tool_by_name(str(tool_plan["tool"])) or None
+    if tool is not None and "equipment" not in [str(x) for x in (tool.get("group_by") or [])]:
+        from app.planner.tool_selector import tools as _tools_m
+
+        ten_m = ", ".join("**%s**%s" % (x["ma"], (" (%s)" % x["ten"]) if x["ten"] else "") for x in may)
+        duoc = []
+        for t in _tools_m():
+            if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
+                lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
+                if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
+                    duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
+        cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
+        if duoc:
+            cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
+        out["hoi"] = ("may_chua_ho_tro", cau, None)
+        return True
+    if len(may) == 1:
+        ma_go[may[0]["ma"]] = _tt_may.KHOA_MAY
+        if tool is not None and isinstance(tool_plan.get("args"), dict):
+            tool_plan["args"]["equipment"] = may[0]["ma"]
+    else:
+        for x in may:
+            ma_go.pop(x["ma"], None)
+    return False
+
+
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
@@ -1134,8 +1207,11 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
 
     out: dict = {}
     fc = str(factory or "").strip()
-    # Danh muc la ban sao trong kho: cau hinh tat doc kho thi khong doc (hanh vi cu), khong mo ket noi moi cau hoi
-    if not fc or not dw_reader.enabled():
+    # G3 runs before the warehouse-enabled gate below: the new path reads
+    # its index through kg_index itself (which raises DwUnavailable when
+    # the warehouse cannot be read), so a patched index in tests still
+    # answers in bat mode; the old path keeps its enabled gate below.
+    if not fc:
         return out
     nm = tt.ten_hien_thi(tt.api_code(fc))
     fac_api = tt.api_code(fc)
@@ -1148,32 +1224,214 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             _quyen.append(await _nha_may_co_quyen(fac_api, tool_plan))
         return _quyen[0]
 
+    # MUSE-43-G3: new path after the frame flag (design 4.3 section 8).
+    # tat: nothing below runs before the old path, so its payload and MES
+    # calls stay byte-identical to the base commit (no index, no resolve).
+    # bong: the new path is computed for the comparison log only, then the
+    # old path answers. bat: the new path answers when it can, else the
+    # old path runs (counters in node_filters.DEM_G3, no user text logged).
+    _g3_ket_qua = None
+    _g3_ban_do: dict = {}
+    _g3_items: list = []
+    _g3_filter_keys: dict = {}
+    _g3_b: dict = {}
+    _g3_fc_api = tt.api_code(fc)
+    try:
+        from app.planner import node_filters as _nf_g3
+        from app.planner.tool_selector import che_do_khung as _che_do_khung_g3
+        from app.planner.tool_selector import khung_luot as _khung_luot_g3
+
+        _g3_che_do = _che_do_khung_g3()
+    except Exception:
+        _g3_che_do = "tat"
+    if _g3_che_do in ("bong", "bat"):
+        try:
+            _g3_khung = _khung_luot_g3()
+            _g3_tho = _g3_khung.get("doi_tuong") if isinstance(_g3_khung, dict) else None
+            _g3_ban_do = _nf_g3.load_frame_mapping()
+            _g3_items = [it for it in (_g3_tho or []) if isinstance(it, dict) and _g3_ban_do.get(it.get("loai")) is not None]
+        except Exception:
+            _g3_items = []
+        if not _g3_items:
+            _nf_g3.DEM_G3["khong_khung"] += 1
+        else:
+            try:
+                _g3_b = _nf_g3.load_b()
+                _g3_filter_keys = _nf_g3.load_filter_keys()
+                _g3_chi_so = await _nf_g3.load_indexes(_g3_fc_api)
+                from app.planner import node_resolver as _nr_g3
+
+                _g3_r = _nr_g3.resolve(_g3_items, _g3_chi_so, _g3_fc_api, _g3_b)
+                _g3_nf = _g3_r.get("not_found") if isinstance(_g3_r, dict) else []
+                if _g3_che_do == "bat" and any(isinstance(e, dict) and not e.get("other_factory") for e in (_g3_nf or [])):
+                    _g3_khac = await co_quyen()
+                    if _g3_khac:
+                        _g3_chi_so.update(await _nf_g3.load_indexes(_g3_fc_api, _g3_khac))
+                        _g3_r = _nr_g3.resolve(_g3_items, _g3_chi_so, _g3_fc_api, _g3_b)
+                _g3_cong_cu = None
+                if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
+                    from app.planner.tool_selector import tool_by_name as _tbn_g3
+
+                    _g3_cong_cu = _tbn_g3(str(tool_plan["tool"])) or None
+                _g3_cfg = {"filter_keys": _g3_filter_keys, "b": _g3_b, "doi_tuong_loai": _g3_ban_do,
+                           "locale": locale, "factory_name": nm,
+                           "group_by": (_g3_cong_cu.get("group_by") if isinstance(_g3_cong_cu, dict) else []),
+                           "multi_line_filter_key": (_g3_filter_keys.get("line") if isinstance(_g3_filter_keys, dict) else None) or "lineCode"}
+                _g3_ket_qua = _nf_g3.to_filters(_g3_r, _g3_cfg)
+                if _g3_che_do == "bong":
+                    import hashlib as _hl_g3
+
+                    _g3_ma = _g3_ket_qua.get("ma_go") if isinstance(_g3_ket_qua, dict) else None
+                    _g3_bam = _hl_g3.sha256(",".join(sorted(_g3_ma or {})).encode("utf-8")).hexdigest()[:12] if _g3_ma else "-"
+                    _g3_hoi = (_g3_ket_qua.get("hoi") or (None,))[0] if isinstance(_g3_ket_qua, dict) else None
+                    logger.propagate = True
+                    logger.info("[G3] bong filters=%d hash=%s hoi=%s not_found=%d", len(_g3_ma or {}), _g3_bam, _g3_hoi,
+                                len(_g3_ket_qua.get("not_found") or []) if isinstance(_g3_ket_qua, dict) else 0)
+                    _nf_g3.DEM_G3["bong"] += 1
+                    _g3_ket_qua = None
+                elif isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("hoi"):
+                    _nf_g3.DEM_G3["duong_moi"] += 1
+                    return _g3_ket_qua
+                elif isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("fallback"):
+                    _nf_g3.DEM_G3["chua_loc"] += 1
+                    _nf_g3.DEM_G3["duong_cu"] += 1
+                    _g3_ket_qua = None
+            except Exception as _e_g3:
+                from app.adapters import auth_plan as _ap_g3
+
+                if isinstance(_e_g3, _ap_g3.LOI_KHAI_BAO):
+                    raise
+                logger.warning("[G3] new path failed, old path answers: %s", type(_e_g3).__name__)
+                _nf_g3.DEM_G3["duong_cu"] += 1
+                _g3_ket_qua = None
+    if _g3_che_do == "bat" and isinstance(_g3_ket_qua, dict) and _g3_ket_qua:
+        # Catalogue step for items the warehouse index did not hold, then
+        # the multi-item step. Any branch that cannot produce a filter
+        # asks again or says so clearly; it never falls through to a
+        # silent factory-wide answer, and a null filter key sends the
+        # whole sentence back to the old path.
+        _g3_ve_cu = False
+        _g3_khong = _g3_ket_qua.get("not_found") or []
+        if _g3_khong:
+            from app.adapters import dw_reader as _dw_g3
+            from app.adapters import mes_catalog as _mc_g3
+
+            _g3_theo_van = {}
+            for _it_g3 in _g3_items:
+                _g3_theo_van.setdefault(str(_it_g3.get("nguyen_van") or ""), _it_g3.get("loai"))
+            _g3_ten_kg = ((_g3_b.get("kg") or {}).get("ten_loai_kg") or {}) if isinstance(_g3_b, dict) else {}
+            _g3_nguon: dict = {}
+            for _nf_e in _g3_khong:
+                if not isinstance(_nf_e, dict):
+                    continue
+                _g3_van = str(_nf_e.get("nguyen_van") or "")
+                _g3_loai = _g3_theo_van.get(_g3_van)
+                _g3_cap = _g3_ban_do.get(_g3_loai) if _g3_loai is not None else None
+                _g3_khoa = _g3_filter_keys.get(_g3_cap) if _g3_cap else None
+                if _g3_khoa is None and _g3_cap:
+                    _g3_khoa = _g3_filter_keys.get(_g3_ten_kg.get(_g3_cap, _g3_cap))
+                if _g3_khoa is None:
+                    _nf_g3.DEM_G3["chua_loc"] += 1
+                    _nf_g3.DEM_G3["duong_cu"] += 1
+                    _g3_ve_cu = True
+                    break
+                if not _mc_g3.has_endpoint(_g3_cap):
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
+                    break
+                _g3_cat = await _dw_g3.lookup_catalog_element(_g3_fc_api, _g3_van, adapter=_mc_g3.adapter_for(_g3_cap))
+                if _g3_cat.get("available") and _g3_cat.get("found"):
+                    _g3_ket_qua.setdefault("ma_go", {})[str(_g3_cat.get("code") or _g3_van)] = _g3_khoa
+                    _g3_nguon[str(_g3_cat.get("code") or _g3_van)] = "mes_api"
+                elif _g3_cat.get("available"):
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
+                    break
+                else:
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_kiem_duoc", ktl.cau_loi_mes_unreachable(locale), None)}
+                    break
+            else:
+                _g3_ket_qua.pop("not_found", None)
+                if _g3_nguon:
+                    _g3_ket_qua["ma_go_nguon"] = _g3_nguon
+            if _g3_ve_cu:
+                _g3_ket_qua = None
+            elif _g3_ket_qua.get("hoi"):
+                _nf_g3.DEM_G3["duong_moi"] += 1
+                return _g3_ket_qua
+        # C2: several codes under one non-line key never go straight to
+        # the planner (it applies only one code per key). Machine codes go
+        # through the shared machine block above; if it answers, that
+        # answer wins, otherwise the original codes stay so the planner
+        # marks the multi-code note instead of a silent factory figure.
+        # Any other key asks the user to pick one, with the existing
+        # ambiguous-code question, rather than answering factory-wide.
+        if isinstance(_g3_ket_qua, dict) and isinstance(_g3_ket_qua.get("ma_go"), dict):
+            _g3_theo_khoa: dict = {}
+            for _mc_g3, _mk_g3 in _g3_ket_qua["ma_go"].items():
+                _g3_theo_khoa.setdefault(_mk_g3, []).append(_mc_g3)
+            _g3_khoa_line = (_g3_cfg.get("multi_line_filter_key") if isinstance(_g3_cfg, dict) else None) or "lineCode"
+            for _mk_g3, _codes_g3 in _g3_theo_khoa.items():
+                if len(_codes_g3) < 2 or _mk_g3 == _g3_khoa_line:
+                    continue
+                if _mk_g3 == tt.KHOA_MAY and _g3_cong_cu is not None:
+                    _g3_ten_theo_ma: dict = {}
+                    for _chi_so_g3 in (_g3_chi_so or {}).values():
+                        for _nut_g3 in (isinstance(_chi_so_g3, dict) and _chi_so_g3.get("nodes")) or []:
+                            if isinstance(_nut_g3, dict) and _nut_g3.get("code"):
+                                _g3_ten_theo_ma.setdefault(str(_nut_g3["code"]), str(_nut_g3.get("name") or ""))
+                    _g3_may = [{"ma": c, "ten": _g3_ten_theo_ma.get(c, "")} for c in _codes_g3]
+                    _g3_out_may: dict = {}
+                    _g3_ma_go_may = dict(_g3_ket_qua["ma_go"])
+                    if _xu_ly_may_chung(_g3_may, tool_plan, locale, nm, _g3_ma_go_may, _g3_out_may):
+                        _nf_g3.DEM_G3["duong_moi"] += 1
+                        return _g3_out_may
+                elif _g3_cong_cu is not None:
+                    from app.planner.ten_goi_map import rut_gon_dong as _rg_g3
+
+                    _g3_choices = [{"value": ("%s=%s" % (_mk_g3, c)), "label": "%s (%s)" % (c, _mk_g3), "group": _mk_g3} for c in _codes_g3]
+                    _g3_cau = ktl.cau("ma_nhieu_danh_muc", locale, ma=", ".join(_codes_g3), nm=nm, ds=_mk_g3)
+                    _g3_cau += "\n" + _rg_g3(["\u2022 **%s**" % c for c in _codes_g3], locale)
+                    _nf_g3.DEM_G3["duong_moi"] += 1
+                    return {"hoi": ("ma_go_mo_ho", _g3_cau, _g3_choices)}
+                break
+        if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("nhieu_line"):
+            _g3_nl = _g3_ket_qua["nhieu_line"]
+            _g3_gb = _g3_cfg.get("group_by") if isinstance(_g3_cfg, dict) else []
+            _g3_ma_go_day = _g3_ket_qua.get("ma_go") if isinstance(_g3_ket_qua.get("ma_go"), dict) else {}
+            _g3_lines_day = _g3_nl.get("lines") if isinstance(_g3_nl, dict) else []
+            _g3_khoa_line_day = (_g3_filter_keys.get("line") if isinstance(_g3_filter_keys, dict) else None) or "lineCode"
+            if _g3_cong_cu is not None and "line" not in [str(g) for g in (_g3_gb or [])]:
+                _g3_ket_qua.pop("nhieu_line", None)
+            elif len(_g3_lines_day) < 2 or any(_g3_ma_go_day.get(m) != _g3_khoa_line_day for m in _g3_lines_day):
+                _g3_ket_qua.pop("nhieu_line", None)
+            else:
+                _g3_nl_day = await _nf_g3.fill_multi_line(_g3_nl, _g3_fc_api)
+                _g3_vitri = {}
+                for _i_g3, _ma_g3 in enumerate(_g3_nl_day.get("lines") or []):
+                    _g3_pos = user_input.lower().find(str(_ma_g3).lower()) if isinstance(user_input, str) else -1
+                    _g3_vitri[_ma_g3] = (_g3_pos if _g3_pos >= 0 else 10 ** 9, _i_g3)
+                if all(v[0] < 10 ** 9 for v in _g3_vitri.values()):
+                    _g3_nl_day["lines"] = sorted(_g3_nl_day["lines"], key=lambda m: _g3_vitri[m])
+                _g3_out = {}
+                if _dat_nhieu_line_chung(_g3_out, tool_plan, _g3_nl_day):
+                    _nf_g3.DEM_G3["duong_moi"] += 1
+                    return _g3_out
+                _g3_ket_qua["nhieu_line"] = _g3_out["nhieu_line"]
+        if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("ma_go"):
+            _nf_g3.DEM_G3["duong_moi"] += 1
+            return _g3_ket_qua
+        _nf_g3.DEM_G3["duong_cu"] += 1
+        _g3_ket_qua = None
+    # Old path keeps its warehouse-enabled gate (original behaviour when
+    # reading from the warehouse is switched off): nothing below reads it.
+    if not dw_reader.enabled():
+        return out
     ma_go: dict = {}
     may: list = []           # [{"ma", "ten"}] may cau nhac, da chot
     _da_nhieu_line = False
 
     def _dat_nhieu_line(nlr):
-        # NEN-N3v2: dat nhieu_line + viet lai group_by (line dung dau, toi da 2 chieu) tu ket qua
-        # chuan_bi_gop; tra True neu phai tra out ngay (hoi lai). Dung chung cho nhanh ma go thang
-        # va nhanh ten goi (gop L2).
-        if nlr.get("hoi"):
-            out["hoi"] = ("nhieu_line_hoi_lai", nlr["hoi"], None)
-            return True
-        if nlr.get("lines"):
-            out["nhieu_line"] = {"lines": nlr["lines"], "pk": nlr.get("pk") or {}, "danh_muc": nlr.get("danh_muc") or []}
-            _a = tool_plan.get("args") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("args"), dict) else None
-            if _a is not None:
-                _gb = [g for g in (_a.get("group_by") or []) if g != "line"] if isinstance(_a.get("group_by"), list) else []
-                _moi = (["line"] + _gb)[:2]
-                _rot = [g for g in _gb if g not in _moi]
-                if _rot:
-                    # NEN-N3v2 (dieu kien S2-2): chieu nguoi hoi bi cat khoi bang phai noi ro, khong im lang.
-                    from app.adapters import data_notes as _dn_gb
-                    _giu = ", ".join(str(g) for g in _moi if g != "line")
-                    _mat = ", ".join(str(g) for g in _rot)
-                    _dn_gb.ghi_cau("nlc_gom_line", giu=_giu, mat=_mat)
-                _a["group_by"] = _moi
-        return False
+        # NEN-N3v2: delegate to the shared setter (same behaviour, one copy).
+        return _dat_nhieu_line_chung(out, tool_plan, nlr)
     # 1) ma go thang
     if tt.ma_go_trong_cau(user_input):
         cm = await tt.nap_danh_muc_ma(fc)
@@ -1276,36 +1534,11 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], locale)
             out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
             return out
-    if may:
-        tool = None
-        if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
-            from app.planner.tool_selector import tool_by_name
-            tool = tool_by_name(str(tool_plan["tool"])) or None
-        if tool is not None and "equipment" not in [str(x) for x in (tool.get("group_by") or [])]:
-            # Cong cu da chon khong loc duoc theo may -> noi chua ho tro (luat B65-4d), KHONG tra tong nha may thay
-            # cho so cua mot may (1860).
-            from app.planner.tool_selector import tools as _tools_m
-            ten_m = ", ".join("**%s**%s" % (x["ma"], (" (%s)" % x["ten"]) if x["ten"] else "") for x in may)
-            # cai lam duoc theo may doc tu tools.yaml (cong cu co chieu equipment), khong viet cung
-            duoc = []
-            for t in _tools_m():
-                if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
-                    lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
-                    if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
-                        duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
-            cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
-            if duoc:
-                cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
-            out["hoi"] = ("may_chua_ho_tro", cau, None)
-            return out
-        if len(may) == 1:
-            ma_go[may[0]["ma"]] = tt.KHOA_MAY
-            if tool is not None and isinstance(tool_plan.get("args"), dict):
-                tool_plan["args"]["equipment"] = may[0]["ma"]
-        else:
-            # >= 2 may: khong lay mot may lang le; bo khoa may khoi ma_go (de duong cu / ghi chu nhieu ma lo)
-            for x in may:
-                ma_go.pop(x["ma"], None)
+    # Shared machine block (same behaviour as before, one copy): a tool
+    # that cannot filter by machine answers unsupported instead of
+    # returning whole-factory figures for one machine (1860).
+    if _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out):
+        return out
     if ma_go:
         out["ma_go"] = ma_go
     return out

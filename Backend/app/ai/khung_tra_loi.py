@@ -457,6 +457,11 @@ _CAU: Dict[str, tuple] = {
         "OEE를 결합하지 못했습니다: 계정에 MES의 OEE / 설비 정지 데이터 조회 권한이 없어 표에는 생산량만 표시됩니다."),
     # MUSE-35-G2: multi-metric answer parts (design section 6). One line names every unsupported item; each item
     # carries its own reason phrase, so a mixed list still fits on one line. Clarify lines ask again per plan code.
+    # Design 4.3 law 6: an element missing from the warehouse and not found in
+    # the MES catalogue (or with no catalogue endpoint available at all).
+    "kg_not_in_catalog": ("Phần tử này chưa có trong danh mục tới tối qua.",
+                          "This item was not in the catalogue as of last night.",
+                          "이 항목은 어젯밤 기준으로 목록에 없었습니다."),
     "multi_unsupported": ("Chưa trả được: %(names)s.",
                           "Not covered yet: %(names)s.",
                           "아직 답변할 수 없습니다: %(names)s."),

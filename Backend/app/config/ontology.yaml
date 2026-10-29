@@ -1240,7 +1240,19 @@ chua_co_cong_cu:
 #   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
 khung:
   doi_tuong_loai: {may: equipment_id, tram: work_station, cong_doan: process, line: line, model: model, ncc: partner, vat_tu: material,
-                   nhan: null, lo: null, serial: null, cua_toi: null}
+                   nhan: null, lo: null, serial: null, cua_toi: null,
+                   # MUSE-43-G1-V2: node-resolver mapping (4.3 section 7), aligned with 42-NO
+                   ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code}
+  # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
+  # A non-null value must be a filter key the layers below already accept; null means the new path
+  # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph
+  # spellings of a type share the key of the level spelling (see mo_hinh_mien kg.ten_loai_kg).
+  loc_theo_cap: {line: lineCode, equipment_id: equipmentCode, equipment: equipmentCode,
+                 equipment_group: null, equipment_code: equipmentCode, equipment_class: equipmentCode,
+                 process: processCode, work_station: null, model: modelCode,
+                 material: materialCode, material_master: materialCode, material_group: null,
+                 partner: partnerCode, stock: null, zone: null, bin: null,
+                 shift_info: null, work_form: null, part: null, factory: null}
   doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
   tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]
   # BAI 40 SUA 2: cau khong dau — ban bo dau ("minh", "toi") ngay sau cac tu nay la ten / moc ("anh minh", "ca toi")

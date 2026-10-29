@@ -582,6 +582,8 @@ UNIT = [
      ["tests/test_dw_reader_b10b3.py"], ""),
     ("Backend đọc kho — B10b3 kiểm thử độc lập (huỷ sát acquire, hết giờ khi chờ lượt, close+terminate cùng lỗi)",
      ["tests/test_dw_reader_b10b3_kiemthu.py"], ""),
+    ("KG index trong dw_reader + tra danh mục luật 6 (MUSE-43-G2, kho/MES giả)",
+     ["tests/test_kg_index_reader.py"], ""),
     # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
     ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
      ["tests/test_dw_reader_b10d.py"], ""),
@@ -1675,6 +1677,19 @@ UNIT = [
     # TRUNG id o moi cap cay to chuc -> KG FAC01 chi nut/canh FAC01, KG DJVN1 chi nut/canh DJVN1 (do tren goc, xanh sau sua)
     ("MHM-B1-LOC — lọc nhà máy toàn bộ cây KG: SQL cạnh cây + nút tổ chức lọc nhà máy; KG giả 2 nhà máy trùng id mỗi cấp",
      ["tests/test_mhm_b1_factory_filter.py"], "nang"),
+    # MUSE-43-G1 (28/10): phan giai ten trong khung -> nut KG (ham thuan, khong I/O); KG gia nho vi/en/ko:
+    # nhom/loai -> leaves, mo ho khong doan, nha may khac -> not_found + other_factory, rac khong nem loi
+    ("MUSE-43-G1 — phân giải tên trong khung → nút KG: nhóm/loại → leaves, mơ hồ không đoán, nhà máy khác → not_found + other_factory",
+     ["tests/test_node_resolver.py"], ""),
+    # 4.3 round 1-3 (29/10): acceptance suite + AST ratchet (MUSE-43-ACC/-V2) and cross-review tests of ACC/G1/G2
+    ("4.3 — node_resolver acceptance + ratchet, cross-review tests ACC-V2 / G1-V2 / G1-V3 / G2-V2 (section-7 contract)",
+     ["tests/test_node_resolver_acceptance.py", "tests/test_node_resolver_ratchet.py", "tests/test_rv_43_ACC_V2.py",
+      "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
+    ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
+    # MUSE-43-G3 (29/10): noi node_resolver vao _kiem_ma_go sau co HIEU_CAU_KHUNG (tat/bong/bat);
+    # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
+    ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
+     ["tests/test_43_g3_noi.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

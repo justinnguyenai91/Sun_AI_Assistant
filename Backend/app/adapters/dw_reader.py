@@ -71,6 +71,18 @@ SQL_STOCK_MONTH = (
 # Ngay ban sao: build_sun_core ghi ten DB raw nguon (vd raw_tms_20260918) vao COMMENT cua schema core_tms/core_djvn.
 # Khong doc quan he nao (khong FROM) — chi ham danh muc chuan, role nao cung goi duoc.
 SQL_SNAPSHOT = "SELECT obj_description(to_regnamespace($1)::oid, 'pg_namespace')"
+
+# KG index (design 4.3 section 7): nodes of the node types declared in B, plus
+# edges for every rel declared in B kg.rel (one fixed query per rel, rel as a
+# parameter). Fixed SQL with parameters only, like every other query here.
+SQL_KG_NODES = (
+    "SELECT node_type, node_id, code, name, state FROM core.kg_node "
+    "WHERE factory = $1 AND node_type = ANY($2::text[]) ORDER BY node_type, node_id"
+)
+SQL_KG_EDGES = (
+    "SELECT src_type, src_id, rel, dst_type, dst_id FROM core.kg_edge "
+    "WHERE factory = $1 AND rel = $2"
+)
 # Anh xa theo nha may (du lieu rieng tung nha may, khong phai danh sach): khoa phai == nha may song.
 SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
 validate_factory_mapping(SNAPSHOT_SCHEMA, "dw_reader.SNAPSHOT_SCHEMA")
@@ -185,7 +197,8 @@ SQL_OEE_RANGE = (
 OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty")
 
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
-           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE)
+           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE,
+           SQL_KG_NODES, SQL_KG_EDGES)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 # B64-2: mot nguon o gio_vn; giu ten VN_TZ vi nhieu module/test dung dw_reader.VN_TZ
@@ -801,3 +814,185 @@ async def oee_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
         rec.setdefault("work_minutes", None)
         out.append(rec)
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+# ------------------------------------------------------------------ KG index (design 4.3 section 3)
+CATALOG_TIMEOUT_S = 5
+_kg_index_cache: Dict[Tuple[str, str, Tuple[str, ...]], Dict[str, Any]] = {}
+_TEN_GOI_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "ten_goi.yaml")
+
+
+def _kg_node_types_from_b() -> Tuple[str, ...]:
+    """KG node types declared in B: every type in B, mapped through B kg.ten_loai_kg."""
+    try:
+        from app.dw import mo_hinh_mien as _mhm
+
+        b = _mhm.nap_b()
+        mapping = (b.get("kg") or {}).get("ten_loai_kg") or {}
+        types = sorted({str(mapping.get(loai, loai)) for loai in (b.get("ten_loai") or {})})
+    except Exception as e:  # noqa: BLE001 -- B unreadable means the index cannot be built
+        raise DwUnavailable("kg node types from B unavailable") from e
+    if not types:
+        raise DwUnavailable("kg node types from B empty")
+    return tuple(types)
+
+
+def _kg_rels_from_b() -> Tuple[str, ...]:
+    """Edge rels declared in B: every key of B kg.rel, in sorted order."""
+    try:
+        from app.dw import mo_hinh_mien as _mhm
+
+        b = _mhm.nap_b()
+        rels = (b.get("kg") or {}).get("rel") or {}
+        out = sorted({str(rel).strip() for rel in rels if str(rel).strip()})
+    except Exception as e:  # noqa: BLE001 -- B unreadable means the index cannot be built
+        raise DwUnavailable("kg edge rels from B unavailable") from e
+    if not out:
+        raise DwUnavailable("kg edge rels from B empty")
+    return tuple(out)
+
+
+def _kg_aliases(factory: str, alias_path: Any = None) -> List[Dict[str, Any]]:
+    """Checked alias entries for one factory from ten_goi.yaml (read-only)."""
+    path = str(alias_path) if alias_path else _TEN_GOI_PATH
+    try:
+        from app.yaml_chat import nap_chat
+
+        with open(path, encoding="utf-8") as f:
+            items = (nap_chat(f) or {}).get("ten_goi") or []
+    except Exception as e:  # noqa: BLE001 -- aliases are an addition, never a reason to lose the nodes
+        logger.warning("kg aliases unavailable: %s", type(e).__name__)
+        return []
+    out = []
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        if str(it.get("nha_may") or "").strip().upper() != factory:
+            continue
+        alias = str(it.get("ten_goi") or "").strip()
+        code = str(it.get("ma") or "").strip()
+        if not alias or not code:
+            continue
+        out.append({"alias": alias, "code": code, "type_label": str(it.get("loai") or "").strip(),
+                    "name": str(it.get("ten_danh_muc") or "").strip(), "factory": factory})
+    return out
+
+
+def _kg_node(row: Any, aliases: Any = ()) -> Dict[str, Any]:
+    node_type = str(row["node_type"] or "").strip()
+    node_id = row["node_id"]
+    if not node_type or isinstance(node_id, bool) or not isinstance(node_id, int):
+        raise DwUnavailable("kg node row invalid")
+    return {"node_type": node_type, "node_id": node_id, "code": str(row["code"] or ""),
+            "name": str(row["name"] or ""), "state": str(row["state"] or ""),
+            "aliases": list(aliases)}
+
+
+def _kg_edge(row: Any, rels: Any = None) -> Dict[str, Any]:
+    src_id, dst_id = row["src_id"], row["dst_id"]
+    if isinstance(src_id, bool) or isinstance(dst_id, bool) or not isinstance(src_id, int) or not isinstance(dst_id, int):
+        raise DwUnavailable("kg edge row invalid")
+    rel = str(row["rel"] or "").strip()
+    if not rel or (rels is not None and rel not in rels):
+        raise DwUnavailable("kg edge rel not declared in B")
+    return {"src_type": str(row["src_type"] or ""), "src_id": src_id, "rel": rel,
+            "dst_type": str(row["dst_type"] or ""), "dst_id": dst_id}
+
+
+async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = None) -> Dict[str, Any]:
+    """KG index for one factory: {factory, version, nodes, edges}.
+
+    Nodes are (node_type, node_id, code, name, state, aliases) of the node
+    types declared in B (or the explicit node_types given); aliases are the
+    checked alias entries whose code matches the node, inside the node, and
+    there is no separate top-level aliases list. Edges are every rel declared
+    in B kg.rel, each edge keeping its rel. The cache key is (factory,
+    version, node_types): the version is the full schema comment of the
+    factory schema (the raw database name, for example raw_tms_20260918),
+    read with the same SQL_SNAPSHOT every other reader uses. When the version
+    changes, the index is reloaded; when the comment is empty, nothing is
+    cached, so a later build is never hidden behind a stale index. A wider
+    node_types request is never served from a narrower cached index.
+    Warehouse errors become DwUnavailable, like every other reader here.
+    The warehouse switch is checked first, before any cache lookup or
+    connection: when reading is switched off this loader never connects,
+    never serves a cached index, and every caller falls back instead.
+    """
+    if not enabled():
+        raise DwUnavailable("warehouse reading is switched off")
+    from app.planner.factory_registry import api_code
+
+    fac = api_code(factory)
+    if fac not in SNAPSHOT_SCHEMA:
+        raise DwUnavailable("kg index: unknown factory")
+    if node_types is None:
+        types = _kg_node_types_from_b()
+    else:
+        types = tuple(sorted({str(t).strip() for t in node_types if str(t).strip()}))
+        if not types:
+            raise DwUnavailable("kg index: no node types")
+    snap = (await _run((SQL_SNAPSHOT, (SNAPSHOT_SCHEMA[fac],))))[0]
+    version = str(snap[0][0] if snap else "")
+    cache_key = (fac, version, types) if version else None
+    if cache_key is not None:
+        cached = _kg_index_cache.get(cache_key)
+        if cached is not None:
+            return cached
+    rels = _kg_rels_from_b()
+    results = await _run((SQL_KG_NODES, (fac, list(types))),
+                         *[(SQL_KG_EDGES, (fac, rel)) for rel in rels])
+    node_rows = results[0]
+    edge_rows = [row for rows in results[1:] for row in rows]
+    aliases_by_code: Dict[str, List[str]] = {}
+    for entry in _kg_aliases(fac, alias_path):
+        aliases = aliases_by_code.setdefault(entry["code"], [])
+        if entry["alias"] not in aliases:
+            aliases.append(entry["alias"])
+    index = {"factory": fac, "version": version,
+             "nodes": [_kg_node(r, aliases_by_code.get(str(r["code"] or ""), [])) for r in node_rows],
+             "edges": [_kg_edge(r, rels) for r in edge_rows]}
+    if cache_key is not None:
+        _kg_index_cache[cache_key] = index
+    return index
+
+
+
+async def lookup_catalog_element(factory: str, code: str, adapter: Any = None, *, timeout_s: float = CATALOG_TIMEOUT_S) -> Dict[str, Any]:
+    """Look up one code in the MES catalogue for an element missing from the warehouse.
+
+    Returns {found, available, source, code, name, reason}. No MES URL is called
+    here: no shipped adapter offers a generic catalogue lookup by code. The MES
+    report adapter only runs report plans, and the equipment master endpoint
+    only covers equipment, so neither can answer for a line, bin, zone, shift,
+    material or any other node type. Adding a guessed endpoint is out of scope,
+    so with no adapter that implements lookup_code the result is available=False
+    and the caller must use the law-6 catalogue sentence. When an adapter that
+    does implement lookup_code is supplied, its answer is used with a short
+    timeout, and any error or timeout is reported as unavailable, never as
+    "not found", because an error is not evidence that the code is absent.
+    """
+    from app.planner.factory_registry import api_code
+
+    fac = api_code(factory)
+    code_str = str(code or "").strip()
+    base = {"found": False, "available": False, "source": "unavailable", "code": code_str, "name": None}
+    if not code_str:
+        return dict(base, reason="empty_code")
+    lookup = getattr(adapter, "lookup_code", None) if adapter is not None else None
+    if not callable(lookup):
+        return dict(base, reason="no_catalog_endpoint")
+    try:
+        result = lookup(fac, code_str)
+        if asyncio.iscoroutine(result):
+            result = await asyncio.wait_for(result, timeout_s)
+    except Exception as e:  # noqa: BLE001 -- any adapter failure is unavailability, not absence
+        return dict(base, reason=type(e).__name__)
+    rows = result if isinstance(result, list) else [result]
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("code") or "").strip() == code_str:
+            return {"found": True, "available": True, "source": "mes_api", "code": code_str,
+                    "name": str(row.get("name") or ""), "reason": ""}
+    return {"found": False, "available": True, "source": "mes_api", "code": code_str, "name": None, "reason": ""}
+
