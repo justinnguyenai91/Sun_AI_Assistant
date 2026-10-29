@@ -178,6 +178,9 @@ KENH_OK = {
     ("app/dw/ten_goi.py", "<module>", "import subprocess"): _PSQL,
     ("app/dw/ten_goi.py", "doc_chat", "subprocess.run"): _PSQL,
     ("app/dw/ten_goi.py", "doc_tu_khoa", "subprocess.run"): _PSQL,
+    ("app/dw/quet_luoc_do.py", "<module>", "import subprocess"): "quet luoc do: pg_restore -s/-a tren file backup cuc bo de sinh A, khong noi DB, khong mang",
+    ("app/dw/quet_luoc_do.py", "dem_dong", "subprocess.run"): "quet luoc do: pg_restore -a -t tren file backup cuc bo de dem dong, khong noi DB",
+    ("app/dw/quet_luoc_do.py", "doc_luoc_do", "subprocess.run"): "quet luoc do: pg_restore -s tren file backup cuc bo de doc luoc do, khong noi DB",
 }
 
 

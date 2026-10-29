@@ -116,8 +116,11 @@ if b0 is not None:
         "KG_TREE": "f8893ccd93b371d33be07d8ee13f3ab919192446da3592068d35bcbb8277184e",
         "NS": "e1b7670bdb89d94704c79a825e922fdd82d8322f257b5dfd6689c751e7bac482",
         "CAT": "ceb6100f867aa232294030ecf8fb341d411a337e2db7146859c7dd1fd83527cd",
-        "FAC01": "4aa7e29732f8b28056de0c797bfe2ef375ce8dea16c91b8ffdb7bd44c1ab590d",
-        "DJVN1": "170808f90633bbd1451ff38bb65a0cf4fb7f7b682feab6f1ea58967966349376",
+        # MUSE-42-NO (GHIM-CU): FAC01/DJVN1 updated from 16b89d6c values by MHM-B1-LOC,
+        # which added factory WHERE to org-tree edges in _kg_edge_src_sql; KG_TREE, NS
+        # and CAT hashes are unchanged, so only the B1-LOC WHERE is the difference.
+        "FAC01": "e119f2c977f3a660c339166f5daf57a97fa8af9f09be08acdcc18da140c999e5",
+        "DJVN1": "bb259d786c8dc18d2066f9fd42925cd329a302b9d68235f7afba2685c16a9306",
     }
     # MHM-P2b1: KG them cay moi theo B kg.rel (Kho / Ca ...): dau van tay 16b89d6c do tren PHAN CU (cay to chuc 8 hang dau,
     # 14 nut dau, catalog tru 4 bang cay moi, SQL kg_edge dung KG_TREE[:8]); phan them kiem doi chieu DDL o test_mhm_p2b1.

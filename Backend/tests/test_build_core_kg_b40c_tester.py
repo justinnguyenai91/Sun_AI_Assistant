@@ -232,14 +232,28 @@ def columns(q):
     return {r.split("|")[0]: r.split("|")[1].split(",") for r in rows}
 
 
+def build_db_old(root, db, fac, sql_dir):
+    # Build with build_core from the old commit checkout (root), not this
+    # checkout's build_core: old SQL has no @@SINH markers and the current
+    # loader requires exactly one of each, so current loader + old SQL
+    # fails with marker count=0.
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from app.dw import build_core as _bc; "
+            "_bc.build_db(sys.argv[2], sys.argv[3], sql_dir=sys.argv[4])")
+    r = subprocess.run([sys.executable, "-c", code, root, db, fac, sql_dir],
+                       capture_output=True, text=True, cwd=root)
+    check("build_db old commit %s %s: %s" % (db, fac, r.stderr[-200:]),
+          r.returncode == 0)
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     saved = {k: os.environ.get(k) for k in ENV_KEYS}
     old_dir = tempfile.mkdtemp(prefix="sun_test_b40c_old_")
     try:
         # SQL cua commit nen (truoc B40c) -> thu muc tam
-        arc = subprocess.run(["git", "-C", BACKEND, "archive", BASE_COMMIT, "app/dw/sql"], capture_output=True)
-        check("git archive %s app/dw/sql" % BASE_COMMIT, arc.returncode == 0)
+        arc = subprocess.run(["git", "-C", BACKEND, "archive", BASE_COMMIT, "app"], capture_output=True)
+        check("git archive %s app" % BASE_COMMIT, arc.returncode == 0)
         subprocess.run(["tar", "-x", "-C", old_dir], input=arc.stdout, check=True)
         old_sql = os.path.join(old_dir, "app", "dw", "sql")
         check("SQL cu khong co core_98_kg_n6", not os.path.exists(os.path.join(old_sql, "core_98_kg_n6.sql")))
@@ -257,7 +271,7 @@ def docker_part():
         # ---- T10: SQL cu vs SQL moi, cung DB
         for fac, db in dbs.items():
             q = lambda s, db=db: lr.psql(s, db)  # noqa: E731
-            bc.build_db(db, fac, sql_dir=old_sql)
+            build_db_old(old_dir, db, fac, old_sql)
             cold = columns(q)
             # B40g3 doi CO Y luat fact_inspection.first_ng (ng_qty > 0, luat chu SP 30/09) -> bo rieng cot do khoi
             # phep so md5; moi cot / bang khac van phai trung SQL cu

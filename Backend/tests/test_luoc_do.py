@@ -88,10 +88,18 @@ def doc_yaml(thu_muc):
     return {f: yaml.safe_load(open(os.path.join(thu_muc, f), encoding="utf-8")) for f in FILES}
 
 
-def gan_cap(token, a_loai, cap=None):
-    """'A:<loai>' | 'B' | None. `cap` = gia tri khai tren muc (neu co) uu tien."""
+def gan_cap(token, a_loai, cap=None, ont_cap=None):
+    """'A:<loai>' | 'B' | None. `cap` = gia tri khai tren muc (neu co) uu tien.
+    Single source for tools/templates tokens: `ont_cap` maps an ontology
+    dimension name (key or canonical) to its declared `cap`. A token that
+    matches a dimension resolves through that cap, so tools/templates never
+    redeclare a cap and this test never keeps its own name list."""
     if cap:
         return "A:" + cap if cap in a_loai else None
+    if ont_cap:
+        for ten in (str(token), chuan(token)):
+            if ten in ont_cap:
+                return "A:" + ont_cap[ten]
     t = chuan(token)
     if t in a_loai:
         return "A:" + t
@@ -155,6 +163,15 @@ def kiem(cfg, a_json, a_loai):
         for c in v["canh"]:
             if c["con"] not in bang or c["cha"] not in bang:
                 loi.append("A hong: canh %s>%s (%s) tro toi loai cap khong co" % (c["con"], c["cha"], nm))
+    # Ontology dimension -> cap map (single source, built from ontology.yaml
+    # itself; only caps that exist in A count). Tools/templates tokens
+    # resolve through this map, not through a cap redeclared in them.
+    ont_cap = {}
+    for k, v in ((cfg["ontology.yaml"].get("dimensions") or {}).items()):
+        if isinstance(v, dict) and v.get("cap") in a_loai:
+            ont_cap[k] = v["cap"]
+            if v.get("canonical"):
+                ont_cap[v["canonical"]] = v["cap"]
     # 1) chieu / group_by / bo loc / tham so
     da = {}
     for f, noi, token, cap in thu_chieu(cfg):
@@ -162,7 +179,7 @@ def kiem(cfg, a_json, a_loai):
         da[(f, noi, str(token), cap)] += 1
     gan = set()
     for (f, noi, token, cap), n in sorted(da.items(), key=lambda x: tuple(map(str, x[0]))):
-        g = gan_cap(token, a_loai, cap)
+        g = gan_cap(token, a_loai, cap, ont_cap)
         if g is None:
             ghi = LOAI_CUA_5_4.get(token)
             loi.append("[%s] %s `%s` (%d cho) khong tro toi loai cap nao trong A va khong co trong B%s" % (
@@ -185,17 +202,22 @@ def kiem(cfg, a_json, a_loai):
         elif not mong and gan_cap(v, a_loai) is None:
             loi.append("[ontology.yaml] khung.doi_tuong_loai.%s: %s khong tro toi A / B" % (k, v))
     # 3) cap bat buoc phai co chieu (chieu ontology/tools nguoi dung goi duoc)
+    # hoac nam trong ontology.cap_khong_chieu (cap khong co chieu, doc tu
+    # khoi rieng khong phai dimensions de planner khong doi hanh vi).
     co = set(gan)
     for f, noi, token, cap in thu_chieu(cfg):
         if f == "tools.yaml":
-            g = gan_cap(token, a_loai, cap)
+            g = gan_cap(token, a_loai, cap, ont_cap)
             if g and g.startswith("A:"):
                 co.add(g[2:])
+    for cap in (cfg["ontology.yaml"].get("cap_khong_chieu") or []):
+        if cap in a_loai:
+            co.add(cap)
     for cap, ten in CAP_BAT_BUOC.items():
         if cap not in a_loai:
             loi.append("A thieu loai cap bat buoc `%s` (%s)" % (cap, ten))
         elif cap not in co:
-            loi.append("thieu chieu cho cap `%s` (%s): ontology.dimensions / tools.group_by khong co chieu nao gan cap nay%s"
+            loi.append("thieu chieu cho cap `%s` (%s): ontology.dimensions / tools.group_by / ontology.cap_khong_chieu khong co chieu nao gan cap nay%s"
                        % (cap, ten, " — loi 5.4" if cap in ("work_station", "plant", "team", "group", "part", "stock",
                                                                "shift_info") else ""))
     # 4) ten vi/en/ko

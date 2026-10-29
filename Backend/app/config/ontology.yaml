@@ -592,6 +592,7 @@ dimensions:
       - per day
   shift:
     canonical: shift
+    cap: shift_info
     synonyms:
       - shift
       - ca
@@ -624,6 +625,7 @@ dimensions:
       - 모델
   processType:
     canonical: processType
+    cap: process
     synonyms:
       - công đoạn
       - process
@@ -635,6 +637,7 @@ dimensions:
 
   equipment:
     canonical: equipment
+    cap: equipment_id
     synonyms:
       # Tu TRAN: parse_group_by chi xet doan SAU chu "theo", nen "theo may"
       # khong bao gio khop o do. Thieu no thi "dung may ... theo may" bi gom
@@ -742,6 +745,24 @@ dimensions:
       - what defect
       - kind of defect
       - kinds of defects
+  # MUSE-42-NO-V2: the levels below were removed from dimensions on purpose.
+  # A dimension key here widened the planner whitelist in hieu_cau
+  # (_khoa_ontology('dimensions')), even with no synonyms, so a level with
+  # no user-callable dimension must NOT live under dimensions. See
+  # cap_khong_chieu below, which hieu_cau and domain_registry never read.
+# Levels of A with no user-callable dimension: listed here ONLY so
+# test_luoc_do can check that every required level is covered. This block
+# is not a dimension source for the planner (no synonyms, no canonical
+# mapping); shift_info is covered by the shift dimension above, so it is
+# intentionally not listed here.
+cap_khong_chieu:
+  - factory
+  - plant
+  - team
+  - group
+  - part
+  - work_station
+  - stock
 slots:
   time_range:
     type: period
@@ -1141,6 +1162,7 @@ chua_co_cong_cu:
     loai: measure
     ten_vi: "đếm số serial / số lượt sản phẩm đi qua một máy"
     ten_en: "counting serial numbers / units passing through a machine"
+    ten_ko: "시리얼 개수 세기 / 기계를 통과한 제품 수 세기"
     goi_y_vi: "sản lượng ghi nhận theo line hoặc theo ngày (vd \"sản lượng line CA01 hôm nay\"), hoặc lỗi / dừng máy của line đó"
     goi_y_en: "recorded output per line or per day (e.g. \"output of line CA01 today\"), or defects / downtime of that line"
     khop:
@@ -1159,6 +1181,7 @@ chua_co_cong_cu:
     loai: filter
     ten_vi: "lọc theo khung giờ trong ngày (từ giờ này đến giờ kia)"
     ten_en: "filtering by a time window within a day (from one clock time to another)"
+    ten_ko: "하루 중 시간대별 필터 (이 시간부터 저 시간까지)"
     goi_y_vi: "số liệu theo ngày hoặc theo ca (vd \"sản lượng theo ca hôm nay\")"
     goi_y_en: "figures per day or per shift (e.g. \"output by shift today\")"
     khop:
@@ -1177,6 +1200,7 @@ chua_co_cong_cu:
     loai: measure
     ten_vi: "thông số vận hành của máy (nhiệt độ, áp suất, tốc độ...)"
     ten_en: "machine operating parameters (temperature, pressure, speed...)"
+    ten_ko: "설비 운전 파라미터 (온도, 압력, 속도 등)"
     goi_y_vi: "thời gian dừng máy, OEE hoặc lịch bảo trì của máy / line đó"
     goi_y_en: "downtime, OEE or the maintenance schedule of that machine / line"
     khop:
@@ -1215,7 +1239,7 @@ chua_co_cong_cu:
 #   - cua_toi: tham chieu "cua toi" (ho so ca nhan, app.ca_nhan) — nguyen_van phai chua mot tu trong tham_chieu_toi.
 #   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
 khung:
-  doi_tuong_loai: {may: equipment, tram: equipment, cong_doan: null, line: line, model: model, ncc: partner, vat_tu: material,
+  doi_tuong_loai: {may: equipment_id, tram: work_station, cong_doan: process, line: line, model: model, ncc: partner, vat_tu: material,
                    nhan: null, lo: null, serial: null, cua_toi: null}
   doi_tuong_toan_so: {loai: [nhan, lo, serial], so_toi_thieu: 5}
   tham_chieu_toi: [tôi, mình, tớ, em, my, mine, "내", "제", "저의", "우리"]

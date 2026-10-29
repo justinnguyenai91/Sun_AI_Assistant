@@ -5581,7 +5581,10 @@ def _kg_node_keys_sql(factory: str) -> str:
         % (lr._lit(t), i, "NULL" if c == "NULL" else "x." + c, "NULL" if nm == "NULL" else "x." + nm, s, tbl,
            # MHM-B1-LOC: every tree node type (org tree and generated alike)
            # takes only rows of the DB factory, as _kg_cay_nut_sql does.
-           " WHERE x.%s = %s" % (KG_TREE_NHA_MAY[t], lr._lit(factory)) if t in KG_TREE_NHA_MAY else "")
+           # MUSE-42-NO: catalogue nodes from dim_* in core_98 (equipment, material)
+           # are not factory-filtered there, so counting them filtered would break
+           # cross-factory claim edges (B40c3: FAC01 claim to FAC02 material).
+           " WHERE x.%s = %s" % (KG_TREE_NHA_MAY[t], lr._lit(factory)) if t in KG_TREE_NHA_MAY and t not in ("equipment", "material") else "")
         for t, tbl, i, c, nm, s in KG_NODE_SOURCE)
     return (
         "WITH k AS MATERIALIZED ({k}), "

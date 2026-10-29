@@ -751,5 +751,10 @@ if not LA_CON:
             shutil.rmtree(d, ignore_errors=True)
 
 shutil.rmtree(TAM, ignore_errors=True)
-print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+# When the backup is missing, R/J/K sections were skipped: say so on the
+# result line itself (run_all only shows the tail), never as a bare DAT.
+if DDL is None:
+    print("%s — %d loi / %d ca (BO QUA R/J/K: thieu backup)" % ("DAT" if not fails else "HONG", fails, total))
+else:
+    print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

@@ -17,6 +17,7 @@ import copy
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -113,8 +114,14 @@ try:
         finally:
             bc.KG_TREE = _tree
         s_du = bc._kg_edge_src_sql(fac, rels, asof)
-        check("_kg_edge_src_sql(%s,%s,%s) bo cay moi == cu tung byte (%d ky tu), day du dai hon" % (fac, rels, asof, len(s_cu)),
-              s_moi == s_cu and s_moi.encode("utf-8") == s_cu.encode("utf-8") and len(s_du) > len(s_cu))
+        # MUSE-42-NO (GHIM-CU): MHM-B1-LOC deliberately added one factory filter
+        # to every tree edge, so the new SQL differs from the old one ONLY by those
+        # fragments; stripping exactly them must restore the old SQL byte-for-byte,
+        # and at least one must be present (old code without the filter must fail).
+        _pat = re.compile(r" AND \(x\.\w+, x\.\w+\) = \('%s', '%s'\)" % (fac, fac))
+        s_moi_bo_loc, _n_loc = _pat.subn("", s_moi)
+        check("_kg_edge_src_sql(%s,%s,%s) bo cay moi == cu tung byte tru loc nha may B1-LOC (%d loc, %d ky tu), day du dai hon" % (fac, rels, asof, _n_loc, len(s_cu)),
+              s_moi_bo_loc == s_cu and s_moi_bo_loc.encode("utf-8") == s_cu.encode("utf-8") and _n_loc > 0 and len(s_du) > len(s_cu))
     check("SQL canh cay khong rong (chong so sanh rong == rong)", len(bc._kg_edge_src_sql("FAC01", [bc.KG_TREE_REL])) > 500)
 
     # ---- 2. B doi chieu tai lieu (bang chep tay DOC LAP) ------------------------------------------------------

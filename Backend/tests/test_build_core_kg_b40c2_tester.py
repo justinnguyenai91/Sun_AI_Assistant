@@ -144,6 +144,20 @@ def mutate(sql_dir, name, old, new):
     return k
 
 
+def build_db_old(root, db, fac, sql_dir):
+    # Build with build_core from the old commit checkout (root), not this
+    # checkout's build_core: old SQL has no @@SINH markers and the current
+    # loader requires exactly one of each, so current loader + old SQL
+    # fails with marker count=0. Same subprocess pattern as probe().
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); "
+            "from app.dw import build_core as _bc; "
+            "_bc.build_db(sys.argv[2], sys.argv[3], sql_dir=sys.argv[4])")
+    r = subprocess.run([sys.executable, "-c", code, root, db, fac, sql_dir],
+                       capture_output=True, text=True, cwd=root)
+    check("build_db old commit %s %s: %s" % (db, fac, r.stderr[-200:]),
+          r.returncode == 0)
+
+
 def docker_part():
     cname = "sun_test_" + secrets.token_hex(5)
     saved = {k: os.environ.get(k) for k in ENV_KEYS}
@@ -185,7 +199,7 @@ def docker_part():
         for fac, db in dbs.items():
             q = lambda s, db=db: lr.psql(s, db)  # noqa: E731
             # ---- R: SQL 0f0ffac vs moi tren cung DB
-            bc.build_db(db, fac, sql_dir=old_sql)
+            build_db_old(old_dir, db, fac, old_sql)
             cold = columns(q)
             # B40g3 doi CO Y luat fact_inspection.first_ng (ng_qty > 0, luat chu SP 30/09) -> bo rieng cot do khoi
             # phep so md5; moi cot / bang khac van phai trung 0f0ffac
@@ -220,7 +234,7 @@ def docker_part():
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             check("R %s khieu_nai pqc/market trung 0f0ffac (%d canh)" % (fac, len(k_new)), k_old == k_new and len(k_new) == 2)
             # kg_edge rel khac: dung lai SQL cu de lay md5 tru khieu_nai (md5 m_old tren da gom khieu_nai)
-            bc.build_db(db, fac, sql_dir=old_sql)
+            build_db_old(old_dir, db, fac, old_sql)
             e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel <> 'khieu_nai'"})["kg_edge"]
             mb_old = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
             bc.build_db(db, fac)
