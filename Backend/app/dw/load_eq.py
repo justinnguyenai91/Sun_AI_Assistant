@@ -500,6 +500,64 @@ def swap_sql(src: str, attach, drop) -> str:
     return sql + "DROP TABLE IF EXISTS %s;\n" % _qual(schema, STAGE)
 
 
+# Vietnam time is fixed at +07:00 (no daylight saving). This is deliberately
+# NOT named VN_TZ: that name already holds the SQL time zone name used by
+# thoi_gian_sql, and redefining it broke the loaded timestamps.
+CUTOFF_TZ = dt.timezone(dt.timedelta(hours=7))
+
+
+def cutoff_comment_sql(src: str, cutoff) -> str:
+    """Return the COMMENT statement stamping a source parent table with its cutoff.
+
+    The comment is exactly cutoff=<ISO 8601 timestamp in +07:00>, where the
+    value is max(thoi_gian_vn) of that source, computed once at load time.
+    A None (or blank) cutoff clears the comment, so a reader that finds no
+    comment reports cutoff None instead of a stale value. The input may be a
+    datetime or ISO 8601 text (as psql prints it, including a bare +07
+    offset); anything else is a load error, never a guessed comment.
+    """
+    if src not in SRC:
+        raise LoadError("unknown eq source %r" % (src,))
+    if cutoff is None:
+        return "COMMENT ON TABLE %s IS NULL;\n" % _qual(SRC[src], PARENT)
+    if isinstance(cutoff, str):
+        text = cutoff.strip()
+        if not text:
+            return "COMMENT ON TABLE %s IS NULL;\n" % _qual(SRC[src], PARENT)
+        try:
+            value = dt.datetime.fromisoformat(text)
+        except ValueError:
+            if re.search(r"[+-][0-9]{2}$", text):
+                try:
+                    value = dt.datetime.fromisoformat(text + ":00")
+                except ValueError:
+                    raise LoadError("cutoff is not ISO 8601: %r" % (cutoff,)) from None
+            else:
+                raise LoadError("cutoff is not ISO 8601: %r" % (cutoff,)) from None
+    elif isinstance(cutoff, dt.datetime):
+        value = cutoff
+    else:
+        raise LoadError("cutoff must be a datetime or ISO 8601 text, got %r" % (type(cutoff).__name__,))
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=CUTOFF_TZ)
+    else:
+        value = value.astimezone(CUTOFF_TZ)
+    return "COMMENT ON TABLE %s IS %s;\n" % (_qual(SRC[src], PARENT), lr._lit("cutoff=" + value.isoformat()))
+
+
+def _set_cutoff_comment(src: str) -> None:
+    """Stamp the parent-table cutoff comment for one source after its partitions attach.
+
+    The maximum is read once here, at load time; question-time readers only
+    read the comment, so they never scan the partitions for it.
+    """
+    rows = _check_q("SELECT max(thoi_gian_vn) FROM %s" % _qual(SRC[src], PARENT))
+    value = rows[0] if rows else None
+    if isinstance(value, str) and not value.strip():
+        value = None
+    _sql(cutoff_comment_sql(src, value), "cutoff %s" % SRC[src])
+
+
 def load_source(src: str, entry: dict, rec: dict, old: dict, force: bool = False) -> None:
     """Nap nguon `src` tu file `entry`; ghi dan ket qua vao `rec`. Loi -> LoadError, ban trong kho giu nguyen.
     `force`: nap lai ca thang da dong van tay khong doi."""
@@ -547,6 +605,7 @@ def load_source(src: str, entry: dict, rec: dict, old: dict, force: bool = False
     rec["window"] = sorted(window)
     t0 = time.time()
     _sql(swap_sql(src, attach, drop), "doi ban %s" % schema)
+    _set_cutoff_comment(src)
     rec["swap_secs"] = round(time.time() - t0, 1)
     rec["attached"] = sorted(attach)
     rec["dropped"] = sorted(m for m in drop if m not in attach)

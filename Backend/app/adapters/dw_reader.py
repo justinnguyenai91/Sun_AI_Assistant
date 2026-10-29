@@ -87,6 +87,45 @@ SQL_KG_EDGES = (
 SNAPSHOT_SCHEMA = {"FAC01": "core_tms", "DJVN1": "core_djvn"}
 validate_factory_mapping(SNAPSHOT_SCHEMA, "dw_reader.SNAPSHOT_SCHEMA")
 
+
+def _sql_literal(value: str) -> str:
+    """Quote a trusted internal string as an SQL literal (single quotes doubled)."""
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+# Parent table of each factory branch of the eq.thong_so view (same shape as
+# SNAPSHOT_SCHEMA: API factory code -> eq schema). The cutoff comment is read
+# from this parent table, never from a scan of the view itself.
+EQ_PARENT_SCHEMA = {"FAC01": "eq_tms", "DJVN1": "eq_djvn"}
+validate_factory_mapping(EQ_PARENT_SCHEMA, "dw_reader.EQ_PARENT_SCHEMA")
+_EQ_CUTOFF_CASE = (
+    "CASE $1 "
+    + " ".join("WHEN %s THEN obj_description(%s::regclass, %s)" % (_sql_literal(api), _sql_literal(schema + ".thong_so"), _sql_literal("pg_class")) for api, schema in EQ_PARENT_SCHEMA.items())
+    + " ELSE NULL END"
+)
+_EQ_SNAPSHOT_CASE = (
+    "CASE $1 "
+    + " ".join("WHEN %s THEN obj_description(to_regnamespace(%s)::oid, %s)" % (_sql_literal(api), _sql_literal(schema), _sql_literal("pg_namespace")) for api, schema in EQ_PARENT_SCHEMA.items())
+    + " ELSE NULL END"
+)
+# Design 4.4 section 5 as fixed in section 8 (round 2): one parameterised query
+# over eq.thong_so. GROUPING SETS returns one total row (GROUPING = 1, the
+# DISTINCT count over the whole equipment set, never the sum of the per
+# equipment rows) plus one row per equipment. Serials exclude NULL and empty
+# serials; those rows are counted separately as unlabeled. The cutoff is the
+# raw parent-table comment stamped at load time (obj_description, same
+# query); there is deliberately no max() over the view here, so answering a
+# question never scans every monthly partition. The window is half-open.
+SQL_RAW_SERIALS = (
+    "SELECT GROUPING(equipment_id) AS is_total, equipment_id, "
+    "count(DISTINCT NULLIF(serial_no, " + _sql_literal("") + ")) AS serials, "
+    "count(*) FILTER (WHERE serial_no IS NULL OR serial_no = " + _sql_literal("") + ") AS unlabeled, "
+    + _EQ_CUTOFF_CASE + " AS cutoff, " + _EQ_SNAPSHOT_CASE + " AS snapshot "
+    "FROM eq.thong_so WHERE factory = $1 AND equipment_id = ANY($2::bigint[]) "
+    "AND thoi_gian_vn >= $3 AND thoi_gian_vn < $4 "
+    "GROUP BY GROUPING SETS ((), (equipment_id))"
+)
+
 # B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
 # vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,
 # cung cach chon voi SQL_CLOSED_PERIOD, de khong cong hai ky vao nhau. Ten vat tu: dim_material co the lap ma (dong
@@ -198,7 +237,7 @@ OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minu
 
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
            SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE,
-           SQL_KG_NODES, SQL_KG_EDGES)
+           SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 # B64-2: mot nguon o gio_vn; giu ten VN_TZ vi nhieu module/test dung dw_reader.VN_TZ
@@ -954,6 +993,127 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     if cache_key is not None:
         _kg_index_cache[cache_key] = index
     return index
+
+
+def _raw_count(row: Any, col: str) -> int:
+    """A non-negative integer count from a raw_serials row; anything else is a broken warehouse."""
+    try:
+        value = row[col]
+    except Exception as e:  # noqa: BLE001 -- any unreadable count is unavailability
+        raise DwUnavailable("raw_serials: unreadable %s" % col) from None
+    if isinstance(value, bool):
+        raise DwUnavailable("raw_serials: unreadable %s" % col)
+    if isinstance(value, int):
+        count = value
+    elif isinstance(value, float):
+        if not math.isfinite(value) or value != int(value):
+            raise DwUnavailable("raw_serials: unreadable %s" % col)
+        count = int(value)
+    else:
+        try:
+            count = int(value)
+        except (TypeError, ValueError):
+            raise DwUnavailable("raw_serials: unreadable %s" % col) from None
+    if count < 0:
+        raise DwUnavailable("raw_serials: negative %s" % col)
+    return count
+
+
+def _parse_cutoff(comment: Any) -> Optional[datetime]:
+    """Parse a parent-table comment of the form cutoff=<ISO 8601 timestamp with offset>.
+
+    A missing comment, a comment in any other shape, a timestamp without an
+    offset, or an unparsable timestamp all mean cutoff is None: the reader
+    never falls back to scanning the view to fill it in.
+    """
+    if not isinstance(comment, str):
+        return None
+    match = re.fullmatch(r"cutoff=(\S+)", comment.strip())
+    if match is None:
+        return None
+    try:
+        value = datetime.fromisoformat(match.group(1))
+    except ValueError:
+        return None
+    if value.tzinfo is None:
+        return None
+    return value
+
+
+async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: datetime) -> Dict[str, Any]:
+    """Distinct serial counts from the equipment warehouse (source (ii)) for one factory.
+
+    Runs exactly one parameterised query (SQL_RAW_SERIALS) over eq.thong_so
+    in the half-open window [t0, t1): the total row is the DISTINCT count
+    over the whole equipment set, by_equipment holds one DISTINCT count per
+    equipment, and unlabeled counts the rows whose serial is NULL or empty
+    (they never enter serials). The cutoff is the load-time parent-table
+    comment parsed from the same query; None when the comment is missing or
+    malformed. The snapshot is the schema comment in the same query, in the
+    dd/mm form the other readers return, or the raw value when it is
+    already in another readable form. Serial values are never logged.
+
+    The warehouse switch is checked first, before any connection, like
+    kg_index. An empty equipment list is a caller error (ValueError); an
+    unknown factory or any unreadable or negative count is DwUnavailable.
+    """
+    if not enabled():
+        raise DwUnavailable("warehouse reading is switched off")
+    if isinstance(equipment_ids, (str, bytes)):
+        raise ValueError("raw_serials: equipment_ids must be a list of ids")
+    try:
+        ids = list(equipment_ids)
+    except TypeError:
+        raise ValueError("raw_serials: equipment_ids must be a list of ids") from None
+    if not ids:
+        raise ValueError("raw_serials: no equipment ids")
+    from app.planner.factory_registry import api_code
+
+    fac = api_code(factory)
+    if fac not in EQ_PARENT_SCHEMA:
+        raise DwUnavailable("raw_serials: unknown factory")
+    rows = (await _run((SQL_RAW_SERIALS, (fac, ids, t0, t1))))[0]
+    total_serials = None
+    total_unlabeled = None
+    total_cutoff = None
+    total_snapshot = None
+    by_equipment: Dict[int, int] = {}
+    for row in rows:
+        try:
+            is_total = int(row["is_total"]) == 1
+        except (KeyError, TypeError, ValueError):
+            raise DwUnavailable("raw_serials: unreadable is_total") from None
+        serials = _raw_count(row, "serials")
+        unlabeled = _raw_count(row, "unlabeled")
+        if is_total:
+            if total_serials is not None:
+                raise DwUnavailable("raw_serials: duplicate total row")
+            total_serials = serials
+            total_unlabeled = unlabeled
+            try:
+                total_cutoff = row["cutoff"]
+            except Exception:  # noqa: BLE001 -- a missing comment column reads as no cutoff
+                total_cutoff = None
+            try:
+                total_snapshot = row["snapshot"]
+            except Exception:  # noqa: BLE001 -- a missing snapshot column reads as empty
+                total_snapshot = None
+        else:
+            equipment_id = row["equipment_id"]
+            if isinstance(equipment_id, bool) or equipment_id is None:
+                raise DwUnavailable("raw_serials: unreadable equipment_id")
+            try:
+                equipment_id = int(equipment_id)
+            except (TypeError, ValueError):
+                raise DwUnavailable("raw_serials: unreadable equipment_id") from None
+            by_equipment[equipment_id] = serials
+    if total_serials is None:
+        raise DwUnavailable("raw_serials: no total row")
+    snapshot = _snapshot(total_snapshot)
+    if not snapshot and total_snapshot:
+        snapshot = str(total_snapshot)
+    return {"serials": total_serials, "by_equipment": by_equipment, "unlabeled": total_unlabeled,
+            "cutoff": _parse_cutoff(total_cutoff), "snapshot": snapshot}
 
 
 
