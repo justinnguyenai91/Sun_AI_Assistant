@@ -36,10 +36,12 @@ NODES_V1 = [
     {"node_type": "equipment", "node_id": 10, "code": "EQ-1", "name": "Air Leak 1", "state": "RUNNING"},
     {"node_type": "zone", "node_id": 2, "code": "ZONE-1", "name": "Zone 1", "state": "RUNNING"},
     {"node_type": "bin", "node_id": 3, "code": "BIN-1", "name": "Bin 1", "state": "RUNNING"},
+    {"node_type": "equipment_group", "node_id": 20, "code": "GRP-1", "name": "Group 1", "state": "RUNNING"},
 ]
 EDGES_V1 = [
     {"src_type": "stock", "src_id": 1, "rel": "chua", "dst_type": "zone", "dst_id": 2},
     {"src_type": "zone", "src_id": 2, "rel": "chua", "dst_type": "bin", "dst_id": 3},
+    {"src_type": "equipment_group", "src_id": 20, "rel": "phan_loai", "dst_type": "equipment", "dst_id": 10},
 ]
 ALIAS_YAML = """ten_goi:
 - nha_may: FAC01
@@ -92,9 +94,9 @@ class FakeConn:
             return [dict(r) for r in w.nodes]
         if sql == dw_reader.SQL_KG_EDGES:
             w.calls["edges"] += 1
-            if tuple(args) != ("FAC01", "chua"):
-                raise ValueError("edges args must be parameters, got %r" % (args,))
-            return [dict(r) for r in w.edges]
+            if args[0] != "FAC01":
+                raise ValueError("edges factory must be a parameter, got %r" % (args,))
+            return [dict(r) for r in w.edges if r["rel"] == args[1]]
         if sql == dw_reader.SQL_SNAPSHOT:
             w.calls["snapshot"] += 1
             return [(w.version,)]
@@ -126,6 +128,7 @@ def main():
     try:
         shape_cases(tmp.name)
         cache_cases(tmp.name)
+        wider_cache_cases(tmp.name)
         error_cases(tmp.name)
         catalog_cases()
     finally:
@@ -148,11 +151,14 @@ def shape_cases(alias_path):
     index = run(dw_reader.kg_index("TMS", ["line", "equipment", "zone", "bin"], alias_path=alias_path))
     check("index factory is the warehouse code", index["factory"] == "FAC01")
     check("index version is the schema comment", index["version"] == "raw_tms_20260918")
-    check("index node keys are exactly the contract", all(set(r) == {"node_type", "node_id", "code", "name", "state"} for r in index["nodes"]))
+    check("index node keys are exactly the contract", all(set(r) == {"node_type", "node_id", "code", "name", "state", "aliases"} for r in index["nodes"]))
     check("index contains the fake line and equipment nodes", {(r["node_type"], r["code"]) for r in index["nodes"]} >= {("line", "LINE-A"), ("equipment", "EQ-1")})
     check("index edge keys are exactly the contract", all(set(r) == {"src_type", "src_id", "rel", "dst_type", "dst_id"} for r in index["edges"]))
-    check("index edges are only chua edges", all(r["rel"] == "chua" for r in index["edges"]) and len(index["edges"]) == 2)
-    check("index aliases come from the alias file for this factory", {(a["alias"], a["code"]) for a in index["aliases"]} == {("Line A", "LINE-A"), ("Air Leak 1", "EQ-1")})
+    check("index edges cover every rel declared in B", {r["rel"] for r in index["edges"]} == {"chua", "phan_loai"} and len(index["edges"]) == 3)
+    check("index phan_loai edge is present with its rel", ("equipment_group", "phan_loai", "equipment") in {(r["src_type"], r["rel"], r["dst_type"]) for r in index["edges"]})
+    check("index has no separate top-level aliases list", "aliases" not in index)
+    by_code = {r["code"]: r for r in index["nodes"]}
+    check("index aliases live inside their node", by_code["LINE-A"]["aliases"] == ["Line A"] and by_code["EQ-1"]["aliases"] == ["Air Leak 1"])
     check("index SQL statements are registered", dw_reader.SQL_KG_NODES in dw_reader.ALL_SQL and dw_reader.SQL_KG_EDGES in dw_reader.ALL_SQL)
     check("index SQL carries no factory or code literal", "FAC01" not in dw_reader.SQL_KG_NODES and "LINE-A" not in dw_reader.SQL_KG_NODES and "$1" in dw_reader.SQL_KG_NODES and "$2" in dw_reader.SQL_KG_NODES)
     dw_reader._kg_index_cache.clear()
@@ -179,6 +185,17 @@ def cache_cases(alias_path):
     calls_before = WAREHOUSE.calls["nodes"]
     run(dw_reader.kg_index("FAC01", ["line", "equipment", "zone", "bin"], alias_path=alias_path))
     check("empty version is never cached", WAREHOUSE.calls["nodes"] == calls_before + 1)
+
+
+def wider_cache_cases(alias_path):
+    WAREHOUSE.reset()
+    dw_reader._kg_index_cache.clear()
+    dw_reader._sem = None
+    run(dw_reader.kg_index("FAC01", ["line"], alias_path=alias_path))
+    check("narrow request loads nodes once", WAREHOUSE.calls["nodes"] == 1)
+    index = run(dw_reader.kg_index("FAC01", ["line", "equipment"], alias_path=alias_path))
+    check("wider node_types request is not served from the narrow cache", WAREHOUSE.calls["nodes"] == 2)
+    check("wider index contains the equipment node", any(r["code"] == "EQ-1" for r in index["nodes"]))
 
 
 def error_cases(alias_path):

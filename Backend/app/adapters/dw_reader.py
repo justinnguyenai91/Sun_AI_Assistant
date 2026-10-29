@@ -72,8 +72,9 @@ SQL_STOCK_MONTH = (
 # Khong doc quan he nao (khong FROM) — chi ham danh muc chuan, role nao cung goi duoc.
 SQL_SNAPSHOT = "SELECT obj_description(to_regnamespace($1)::oid, 'pg_namespace')"
 
-# KG index (design 4.3 section 3): nodes of the node types declared in B, plus
-# 'chua' edges. Fixed SQL with parameters only, like every other query here.
+# KG index (design 4.3 section 7): nodes of the node types declared in B, plus
+# edges for every rel declared in B kg.rel (one fixed query per rel, rel as a
+# parameter). Fixed SQL with parameters only, like every other query here.
 SQL_KG_NODES = (
     "SELECT node_type, node_id, code, name, state FROM core.kg_node "
     "WHERE factory = $1 AND node_type = ANY($2::text[]) ORDER BY node_type, node_id"
@@ -817,7 +818,7 @@ async def oee_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
 
 # ------------------------------------------------------------------ KG index (design 4.3 section 3)
 CATALOG_TIMEOUT_S = 5
-_kg_index_cache: Dict[str, Tuple[str, Dict[str, Any]]] = {}
+_kg_index_cache: Dict[Tuple[str, str, Tuple[str, ...]], Dict[str, Any]] = {}
 _TEN_GOI_PATH = os.path.join(os.path.dirname(__file__), "..", "config", "ten_goi.yaml")
 
 
@@ -834,6 +835,21 @@ def _kg_node_types_from_b() -> Tuple[str, ...]:
     if not types:
         raise DwUnavailable("kg node types from B empty")
     return tuple(types)
+
+
+def _kg_rels_from_b() -> Tuple[str, ...]:
+    """Edge rels declared in B: every key of B kg.rel, in sorted order."""
+    try:
+        from app.dw import mo_hinh_mien as _mhm
+
+        b = _mhm.nap_b()
+        rels = (b.get("kg") or {}).get("rel") or {}
+        out = sorted({str(rel).strip() for rel in rels if str(rel).strip()})
+    except Exception as e:  # noqa: BLE001 -- B unreadable means the index cannot be built
+        raise DwUnavailable("kg edge rels from B unavailable") from e
+    if not out:
+        raise DwUnavailable("kg edge rels from B empty")
+    return tuple(out)
 
 
 def _kg_aliases(factory: str, alias_path: Any = None) -> List[Dict[str, Any]]:
@@ -862,37 +878,42 @@ def _kg_aliases(factory: str, alias_path: Any = None) -> List[Dict[str, Any]]:
     return out
 
 
-def _kg_node(row: Any) -> Dict[str, Any]:
+def _kg_node(row: Any, aliases: Any = ()) -> Dict[str, Any]:
     node_type = str(row["node_type"] or "").strip()
     node_id = row["node_id"]
     if not node_type or isinstance(node_id, bool) or not isinstance(node_id, int):
         raise DwUnavailable("kg node row invalid")
     return {"node_type": node_type, "node_id": node_id, "code": str(row["code"] or ""),
-            "name": str(row["name"] or ""), "state": str(row["state"] or "")}
+            "name": str(row["name"] or ""), "state": str(row["state"] or ""),
+            "aliases": list(aliases)}
 
 
-def _kg_edge(row: Any) -> Dict[str, Any]:
+def _kg_edge(row: Any, rels: Any = None) -> Dict[str, Any]:
     src_id, dst_id = row["src_id"], row["dst_id"]
     if isinstance(src_id, bool) or isinstance(dst_id, bool) or not isinstance(src_id, int) or not isinstance(dst_id, int):
         raise DwUnavailable("kg edge row invalid")
-    if str(row["rel"] or "") != "chua":
-        raise DwUnavailable("kg edge rel is not chua")
-    return {"src_type": str(row["src_type"] or ""), "src_id": src_id, "rel": "chua",
+    rel = str(row["rel"] or "").strip()
+    if not rel or (rels is not None and rel not in rels):
+        raise DwUnavailable("kg edge rel not declared in B")
+    return {"src_type": str(row["src_type"] or ""), "src_id": src_id, "rel": rel,
             "dst_type": str(row["dst_type"] or ""), "dst_id": dst_id}
 
 
 async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = None) -> Dict[str, Any]:
-    """KG index for one factory: {factory, version, nodes, edges, aliases}.
+    """KG index for one factory: {factory, version, nodes, edges}.
 
-    Nodes are (node_type, node_id, code, name, state) of the node types declared
-    in B (or the explicit node_types given), edges are the 'chua' edges, and
-    aliases are the checked alias entries for this factory. The cache key is
-    the warehouse build version: the full schema comment of the factory schema
-    (the raw database name, for example raw_tms_20260918), read with the same
-    SQL_SNAPSHOT every other reader uses. When the version changes, the index
-    is reloaded; when the comment is empty, nothing is cached, so a later
-    build is never hidden behind a stale index. Warehouse errors become
-    DwUnavailable, like every other reader here.
+    Nodes are (node_type, node_id, code, name, state, aliases) of the node
+    types declared in B (or the explicit node_types given); aliases are the
+    checked alias entries whose code matches the node, inside the node, and
+    there is no separate top-level aliases list. Edges are every rel declared
+    in B kg.rel, each edge keeping its rel. The cache key is (factory,
+    version, node_types): the version is the full schema comment of the
+    factory schema (the raw database name, for example raw_tms_20260918),
+    read with the same SQL_SNAPSHOT every other reader uses. When the version
+    changes, the index is reloaded; when the comment is empty, nothing is
+    cached, so a later build is never hidden behind a stale index. A wider
+    node_types request is never served from a narrower cached index.
+    Warehouse errors become DwUnavailable, like every other reader here.
     """
     from app.planner.factory_registry import api_code
 
@@ -907,15 +928,26 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
             raise DwUnavailable("kg index: no node types")
     snap = (await _run((SQL_SNAPSHOT, (SNAPSHOT_SCHEMA[fac],))))[0]
     version = str(snap[0][0] if snap else "")
-    if version:
-        cached = _kg_index_cache.get(fac)
-        if cached is not None and cached[0] == version:
-            return cached[1]
-    node_rows, edge_rows = await _run((SQL_KG_NODES, (fac, list(types))), (SQL_KG_EDGES, (fac, "chua")))
-    index = {"factory": fac, "version": version, "nodes": [_kg_node(r) for r in node_rows],
-             "edges": [_kg_edge(r) for r in edge_rows], "aliases": _kg_aliases(fac, alias_path)}
-    if version:
-        _kg_index_cache[fac] = (version, index)
+    cache_key = (fac, version, types) if version else None
+    if cache_key is not None:
+        cached = _kg_index_cache.get(cache_key)
+        if cached is not None:
+            return cached
+    rels = _kg_rels_from_b()
+    results = await _run((SQL_KG_NODES, (fac, list(types))),
+                         *[(SQL_KG_EDGES, (fac, rel)) for rel in rels])
+    node_rows = results[0]
+    edge_rows = [row for rows in results[1:] for row in rows]
+    aliases_by_code: Dict[str, List[str]] = {}
+    for entry in _kg_aliases(fac, alias_path):
+        aliases = aliases_by_code.setdefault(entry["code"], [])
+        if entry["alias"] not in aliases:
+            aliases.append(entry["alias"])
+    index = {"factory": fac, "version": version,
+             "nodes": [_kg_node(r, aliases_by_code.get(str(r["code"] or ""), [])) for r in node_rows],
+             "edges": [_kg_edge(r, rels) for r in edge_rows]}
+    if cache_key is not None:
+        _kg_index_cache[cache_key] = index
     return index
 
 
