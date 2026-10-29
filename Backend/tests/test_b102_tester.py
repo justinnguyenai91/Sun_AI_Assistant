@@ -353,6 +353,19 @@ def _l(kq, ten, i):
     return ls[i] if i < len(ls) else {}
 
 
+_VI_LETTERS = re.compile("[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", re.I)
+
+
+def b112_en_fix(ten, new_text, old_text):
+    """B112 (deliberate): short English questions used to fall back to a Vietnamese answer in
+    16eff9e; now the answer stays English. Accept that difference only for an en chain whose old
+    answer was Vietnamese and whose new answer is non-empty and has no Vietnamese letters."""
+    lang = next((x[1] for x in CHUOI if x[0] == ten), None)
+    return (lang == "en" and isinstance(old_text, str) and isinstance(new_text, str)
+            and bool(_VI_LETTERS.search(old_text)) and bool(new_text.strip())
+            and not _VI_LETTERS.search(new_text))
+
+
 def ca_hanh_vi(kq):
     """{ten ca: bool} — moi ca hanh vi tren ket qua probe."""
     ca = {}
@@ -597,8 +610,9 @@ try:
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
                     ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
                     (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
-                      bool(b) and (a.get("http"), a.get("error"), a.get("chat_text")) ==
-                      (b.get("http"), b.get("error"), b.get("chat_text")))
+                      bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
+                      (a.get("chat_text") == b.get("chat_text")
+                       or b112_en_fix(ten, a.get("chat_text"), b.get("chat_text"))))
                 check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
         # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
         for ten in CHUOI_SO_OK:
@@ -645,7 +659,9 @@ try:
                                 vb = vb.replace("**Production**", "**Defects**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
-                        check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and va == vb)
+                        check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and (
+                            va == vb or (k == "chat_text" and b112_en_fix(ten, va, vb))),
+                              "(moi %r / cu %r)" % (str(va)[:160], str(vb)[:160]))
                 check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),
                       isinstance(a.get("chua_co_so"), dict) == (not a.get("bang") or (ten == "g_rong" and i >= 1)))
         # Khac biet DA GHI RO: luot loi sau chot nay luu ngu canh (ban cu khong) -> cau tiep khac

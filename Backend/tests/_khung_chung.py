@@ -54,6 +54,15 @@ def bo_khoi_text_b106(payload):
     return d, da_bo
 
 
+def strip_answer_locale(payload):
+    """B112 (deliberate): /analyze now returns the turn's decided locale at top level so the FE
+    reuses it. -> (shallow copy without that key, its value or None); callers check the value."""
+    if not isinstance(payload, dict) or "locale" not in payload:
+        return payload, None
+    d = dict(payload)
+    return d, d.pop("locale")
+
+
 def loi_khoi_text_b106(raw, can_co=True):
     """Danh sach loi cua phan B106 them trong body JSON `raw`: moi khoi tro (text_ref) phai tro toi khoi text DUNG TRUOC
     no, chu = message (notice) / question (clarify); can_co=True: phai co >= 1 cap neu body co notice."""

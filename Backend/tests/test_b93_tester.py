@@ -312,6 +312,7 @@ def chay_probe(backend, chon=None):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
+from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 
 
 def chuan(raw):
@@ -321,6 +322,7 @@ def chuan(raw):
         return raw
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
+    d, _ = strip_answer_locale(d)
 
     def _bo(x):
         if isinstance(x, str):
@@ -582,6 +584,11 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
         if m is None or g is None:
             check("%s%s co ket qua ca hai ban" % (nhan, ten), False)
             continue
+        try:
+            _got_loc = strip_answer_locale(json.loads(m["raw"]))[1]
+        except Exception:  # noqa: BLE001
+            _got_loc = None
+        check("%s%s B112 locale = %s (got %r)" % (nhan, ten, loc, _got_loc), _got_loc == loc)
         if kieu == "http":
             if m["http"] == 200 and m["error"] == "mes_http_error":
                 check("%s%s cau than thien (chi ma %d)" % (nhan, ten, gt), la_than_thien(m, loc, gt), m["chat_text"])
