@@ -14,8 +14,10 @@ Rules enforced by AST scan of the module:
     hard-coded table / word list the design forbids.
   - every string constant must be a plain ASCII identifier (or empty): no vi/en/ko type word, no phrase with
     spaces, no punctuation separator can pass.
-  - no "import re" (and no "from re import ..."); string matching goes through mo_hinh_mien.ten_chuan only.
-  - a top-level function resolve(items, index, factory, b) exists (the design section 2 signature).
+  - no "import re" (and no "from re import ..."); string matching goes through mo_hinh_mien.ten_chuan only,
+    and the module must actually reference ten_chuan (a resolver normalizing with plain casefold fails).
+  - a top-level function resolve(items, indexes, factory, b) exists (the design section 7 signature:
+    indexes is {factory code: one single-factory index}).
   - the file has no non-ASCII bytes at all (no Hangul / accented Vietnamese, comments included).
   - module missing -> the module checks below all fail with that reason (no crash), final line stays in the
     _SCORE_RES form "HONG - n loi / N ca".
@@ -58,7 +60,7 @@ PATH = os.environ.get("NODE_RESOLVER_PATH") or os.path.join(BACKEND, "app", "pla
 FIELD_NAMES = {
     "", "utf-8",
     "resolved", "ambiguous", "not_found", "other_factory", "candidates", "leaves",
-    "nguyen_van", "loai", "items", "index", "factory",
+    "nguyen_van", "loai", "items", "indexes", "factory", "version", "reason", "missing_factory_index",
     "nodes", "edges", "node_type", "node_id", "code", "name", "aliases",
     "rel", "src_type", "src_id", "dst_type", "dst_id", "source",
     # Tier-1 frame kinds for shift / stock / zone / bin, pinned by the acceptance contract: they are not
@@ -117,8 +119,9 @@ def string_constants(tree):
 if not os.path.isfile(PATH):
     for _label in ("node_resolver.py exists (app/planner/node_resolver.py)",
                    "node_resolver.py parses",
-                   "module has resolve(items, index, factory, b)",
+                   "module has resolve(items, indexes, factory, b)",
                    "no regex in tier 2 (no `import re`)",
+                   "normalization goes through mo_hinh_mien.ten_chuan",
                    "every string constant is a config key or a field name"):
         check(_label, False, "module missing: %s" % PATH)
 else:
@@ -132,8 +135,8 @@ else:
         check("node_resolver.py parses", True)
         names = config_keys() | FIELD_NAMES
         sig = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "resolve"]
-        check("module has resolve(items, index, factory, b)",
-              len(sig) == 1 and [a.arg for a in sig[0].args.args] == ["items", "index", "factory", "b"],
+        check("module has resolve(items, indexes, factory, b)",
+              len(sig) == 1 and [a.arg for a in sig[0].args.args] == ["items", "indexes", "factory", "b"],
               [a.arg for n in sig for a in n.args.args])
         for ln, v in string_constants(tree):
             check("line %d: string %r is a config key or a field name" % (ln, v), v in names, v)
@@ -142,6 +145,15 @@ else:
         imported = {a.name.split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
         imported |= {(n.module or "").split(".")[0] for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
         check("no regex in tier 2 (no `import re`)", "re" not in imported and "regex" not in imported, imported)
+        imports_ten_chuan = any(isinstance(n, ast.ImportFrom)
+                                and (n.module or "").endswith("mo_hinh_mien")
+                                and any(a.name == "ten_chuan" for a in n.names)
+                                for n in ast.walk(tree))
+        uses_ten_chuan = any(isinstance(n, ast.Name) and n.id == "ten_chuan" for n in ast.walk(tree))
+        uses_ten_chuan_attr = any(isinstance(n, ast.Attribute) and n.attr == "ten_chuan"
+                                  for n in ast.walk(tree))
+        check("normalization goes through mo_hinh_mien.ten_chuan",
+              (imports_ten_chuan and uses_ten_chuan) or uses_ten_chuan_attr)
     check("module has no non-ASCII bytes (no Hangul / Vietnamese in the file at all, comments included)",
           all(b < 128 for b in open(PATH, "rb").read()))
 

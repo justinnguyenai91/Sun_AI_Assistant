@@ -1,86 +1,598 @@
 {
-  "comment": "Fake KG index for design 4.3 section 3 (fake data only, no real catalog values). Shape: nodes carry factory/node_type/node_id/code/name plus aliases (other names for the same node); edges carry factory/rel/src_type/src_id/dst_type/dst_id. rel 'chua' = organisation / stock / shift trees, rel 'phan_loai' = equipment_group -> equipment_class -> equipment and material_group -> material (the two roles declared as KG edges in B kg.rel). Factories: FAC01 (TMS) and DJVN1 (DJVN).",
-  "nodes": [
-    {"factory": "FAC01", "node_type": "factory", "node_id": 1, "code": "FAC01", "name": "TMS", "aliases": []},
-    {"factory": "FAC01", "node_type": "line", "node_id": 101, "code": "CA01", "name": "Line A", "aliases": ["dây chuyền A", "라인 A"]},
-    {"factory": "FAC01", "node_type": "line", "node_id": 102, "code": "CA02", "name": "Line B", "aliases": ["dây chuyền B"]},
-    {"factory": "FAC01", "node_type": "process", "node_id": 110, "code": "PR-A", "name": "Process A", "aliases": []},
-    {"factory": "FAC01", "node_type": "process", "node_id": 111, "code": "PR-B", "name": "Process B", "aliases": []},
-    {"factory": "FAC01", "node_type": "work_station", "node_id": 201, "code": "WS-A1", "name": "Station A1", "aliases": []},
-    {"factory": "FAC01", "node_type": "work_station", "node_id": 202, "code": "WS-B1", "name": "Station B1", "aliases": []},
-    {"factory": "FAC01", "node_type": "work_station", "node_id": 203, "code": "WS-A2", "name": "Station A2", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 301, "code": "AL-01", "name": "Air Leak Tester 1", "aliases": ["máy kiểm tra rò rỉ 1"]},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 302, "code": "AL-02", "name": "Air Leak Tester 2", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 311, "code": "FT-01", "name": "Final Tester 1", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 312, "code": "FT-02", "name": "Final Tester 2", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 321, "code": "CM-01", "name": "Camera Tester", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 322, "code": "CM-02", "name": "Camera Tester", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 332, "code": "VT-01", "name": "Vision​ Tester", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment", "node_id": 333, "code": "ALC-01", "name": "AirLeak Checker", "aliases": ["air leak checker"]},
-    {"factory": "FAC01", "node_type": "equipment_group", "node_id": 401, "code": "AIR LEAK", "name": "Air Leak", "aliases": ["air leak machines", "에어리크"]},
-    {"factory": "FAC01", "node_type": "equipment_group", "node_id": 402, "code": "TESTER", "name": "Tester Group", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment_class", "node_id": 411, "code": "ALT", "name": "Air Leak Tester", "aliases": []},
-    {"factory": "FAC01", "node_type": "equipment_class", "node_id": 412, "code": "FTC", "name": "Final Tester", "aliases": []},
-    {"factory": "FAC01", "node_type": "work_form", "node_id": 501, "code": "WF-01", "name": "Standard Work Form", "aliases": []},
-    {"factory": "FAC01", "node_type": "shift_info", "node_id": 511, "code": "D001001", "name": "SHIFT 1", "aliases": ["ca 1", "shift 1", "1조"]},
-    {"factory": "FAC01", "node_type": "shift_info", "node_id": 512, "code": "D001002", "name": "SHIFT 2", "aliases": ["ca 2", "shift 2", "2조"]},
-    {"factory": "FAC01", "node_type": "stock", "node_id": 601, "code": "WH-01", "name": "Kho Chính", "aliases": ["kho chinh", "main warehouse"]},
-    {"factory": "FAC01", "node_type": "zone", "node_id": 611, "code": "Z-A", "name": "Zone A", "aliases": []},
-    {"factory": "FAC01", "node_type": "zone", "node_id": 612, "code": "Z-B", "name": "Zone B", "aliases": []},
-    {"factory": "FAC01", "node_type": "bin", "node_id": 621, "code": "A01-01", "name": "Bin A01-01", "aliases": []},
-    {"factory": "FAC01", "node_type": "bin", "node_id": 622, "code": "A01-02", "name": "Bin A01-02", "aliases": []},
-    {"factory": "FAC01", "node_type": "bin", "node_id": 623, "code": "B01-01", "name": "Bin B01-01", "aliases": []},
-    {"factory": "FAC01", "node_type": "material", "node_id": 701, "code": "MAT-001", "name": "Lower Gasket", "aliases": ["gioăng dưới"]},
-    {"factory": "FAC01", "node_type": "material_group", "node_id": 702, "code": "SEAL", "name": "Sealing Materials", "aliases": []},
-    {"factory": "DJVN1", "node_type": "factory", "node_id": 2, "code": "DJVN1", "name": "DJVN", "aliases": []},
-    {"factory": "DJVN1", "node_type": "line", "node_id": 151, "code": "CA01", "name": "Line A", "aliases": []},
-    {"factory": "DJVN1", "node_type": "line", "node_id": 152, "code": "CA03", "name": "Line C", "aliases": []},
-    {"factory": "DJVN1", "node_type": "process", "node_id": 161, "code": "PR-C", "name": "Process C", "aliases": []},
-    {"factory": "DJVN1", "node_type": "work_station", "node_id": 251, "code": "WS-C1", "name": "Station C1", "aliases": []},
-    {"factory": "DJVN1", "node_type": "equipment", "node_id": 351, "code": "SP-01", "name": "Solder Printer", "aliases": []},
-    {"factory": "DJVN1", "node_type": "equipment", "node_id": 352, "code": "AL-09", "name": "Air Leak Tester 1", "aliases": []},
-    {"factory": "DJVN1", "node_type": "shift_info", "node_id": 551, "code": "D001001", "name": "SHIFT 1", "aliases": ["ca 1"]},
-    {"factory": "DJVN1", "node_type": "stock", "node_id": 651, "code": "WH-DJ", "name": "DJVN Warehouse", "aliases": []},
-    {"factory": "DJVN1", "node_type": "zone", "node_id": 661, "code": "Z-D", "name": "Zone D", "aliases": []},
-    {"factory": "DJVN1", "node_type": "bin", "node_id": 671, "code": "D01-01", "name": "Bin D01-01", "aliases": []}
-  ],
-  "edges": [
-    {"factory": "FAC01", "rel": "chua", "src_type": "factory", "src_id": 1, "dst_type": "line", "dst_id": 101},
-    {"factory": "FAC01", "rel": "chua", "src_type": "factory", "src_id": 1, "dst_type": "line", "dst_id": 102},
-    {"factory": "FAC01", "rel": "chua", "src_type": "line", "src_id": 101, "dst_type": "process", "dst_id": 110},
-    {"factory": "FAC01", "rel": "chua", "src_type": "line", "src_id": 102, "dst_type": "process", "dst_id": 111},
-    {"factory": "FAC01", "rel": "chua", "src_type": "process", "src_id": 110, "dst_type": "work_station", "dst_id": 201},
-    {"factory": "FAC01", "rel": "chua", "src_type": "process", "src_id": 110, "dst_type": "work_station", "dst_id": 203},
-    {"factory": "FAC01", "rel": "chua", "src_type": "process", "src_id": 111, "dst_type": "work_station", "dst_id": 202},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 201, "dst_type": "equipment", "dst_id": 301},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 201, "dst_type": "equipment", "dst_id": 321},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 203, "dst_type": "equipment", "dst_id": 302},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 203, "dst_type": "equipment", "dst_id": 332},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 202, "dst_type": "equipment", "dst_id": 311},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 202, "dst_type": "equipment", "dst_id": 312},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 202, "dst_type": "equipment", "dst_id": 322},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_station", "src_id": 202, "dst_type": "equipment", "dst_id": 333},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_group", "src_id": 401, "dst_type": "equipment_class", "dst_id": 411},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_class", "src_id": 411, "dst_type": "equipment", "dst_id": 301},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_class", "src_id": 411, "dst_type": "equipment", "dst_id": 302},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_group", "src_id": 402, "dst_type": "equipment_class", "dst_id": 412},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_class", "src_id": 412, "dst_type": "equipment", "dst_id": 311},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "equipment_class", "src_id": 412, "dst_type": "equipment", "dst_id": 312},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_form", "src_id": 501, "dst_type": "shift_info", "dst_id": 511},
-    {"factory": "FAC01", "rel": "chua", "src_type": "work_form", "src_id": 501, "dst_type": "shift_info", "dst_id": 512},
-    {"factory": "FAC01", "rel": "chua", "src_type": "stock", "src_id": 601, "dst_type": "zone", "dst_id": 611},
-    {"factory": "FAC01", "rel": "chua", "src_type": "stock", "src_id": 601, "dst_type": "zone", "dst_id": 612},
-    {"factory": "FAC01", "rel": "chua", "src_type": "zone", "src_id": 611, "dst_type": "bin", "dst_id": 621},
-    {"factory": "FAC01", "rel": "chua", "src_type": "zone", "src_id": 611, "dst_type": "bin", "dst_id": 622},
-    {"factory": "FAC01", "rel": "chua", "src_type": "zone", "src_id": 612, "dst_type": "bin", "dst_id": 623},
-    {"factory": "FAC01", "rel": "phan_loai", "src_type": "material_group", "src_id": 702, "dst_type": "material", "dst_id": 701},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "factory", "src_id": 2, "dst_type": "line", "dst_id": 151},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "factory", "src_id": 2, "dst_type": "line", "dst_id": 152},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "line", "src_id": 152, "dst_type": "process", "dst_id": 161},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "process", "src_id": 161, "dst_type": "work_station", "dst_id": 251},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "work_station", "src_id": 251, "dst_type": "equipment", "dst_id": 351},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "work_station", "src_id": 251, "dst_type": "equipment", "dst_id": 352},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "stock", "src_id": 651, "dst_type": "zone", "dst_id": 661},
-    {"factory": "DJVN1", "rel": "chua", "src_type": "zone", "src_id": 661, "dst_type": "bin", "dst_id": 671}
-  ]
+  "FAC01": {
+    "factory": "FAC01",
+    "version": "fake-v1",
+    "nodes": [
+      {
+        "node_type": "factory",
+        "node_id": 1,
+        "code": "FAC01",
+        "name": "TMS",
+        "aliases": []
+      },
+      {
+        "node_type": "line",
+        "node_id": 101,
+        "code": "CA01",
+        "name": "Line A",
+        "aliases": [
+          "dây chuyền A",
+          "라인 A"
+        ]
+      },
+      {
+        "node_type": "line",
+        "node_id": 102,
+        "code": "CA02",
+        "name": "Line B",
+        "aliases": [
+          "dây chuyền B"
+        ]
+      },
+      {
+        "node_type": "process",
+        "node_id": 110,
+        "code": "PR-A",
+        "name": "Process A",
+        "aliases": []
+      },
+      {
+        "node_type": "process",
+        "node_id": 111,
+        "code": "PR-B",
+        "name": "Process B",
+        "aliases": []
+      },
+      {
+        "node_type": "work_station",
+        "node_id": 201,
+        "code": "WS-A1",
+        "name": "Station A1",
+        "aliases": []
+      },
+      {
+        "node_type": "work_station",
+        "node_id": 202,
+        "code": "WS-B1",
+        "name": "Station B1",
+        "aliases": []
+      },
+      {
+        "node_type": "work_station",
+        "node_id": 203,
+        "code": "WS-A2",
+        "name": "Station A2",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 301,
+        "code": "AL-01",
+        "name": "Air Leak Tester 1",
+        "aliases": [
+          "máy kiểm tra rò rỉ 1"
+        ]
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 302,
+        "code": "AL-02",
+        "name": "Air Leak Tester 2",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 311,
+        "code": "FT-01",
+        "name": "Final Tester 1",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 312,
+        "code": "FT-02",
+        "name": "Final Tester 2",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 321,
+        "code": "CM-01",
+        "name": "Camera Tester",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 322,
+        "code": "CM-02",
+        "name": "Camera Tester",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 332,
+        "code": "VT-01",
+        "name": "Vision​ Tester",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 333,
+        "code": "ALC-01",
+        "name": "AirLeak Checker",
+        "aliases": [
+          "air leak checker"
+        ]
+      },
+      {
+        "node_type": "equipment_group",
+        "node_id": 401,
+        "code": "AIR LEAK",
+        "name": "Air Leak",
+        "aliases": [
+          "air leak machines",
+          "에어리크"
+        ]
+      },
+      {
+        "node_type": "equipment_group",
+        "node_id": 402,
+        "code": "TESTER",
+        "name": "Tester Group",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_code",
+        "node_id": 411,
+        "code": "ALT",
+        "name": "Air Leak Tester",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_code",
+        "node_id": 412,
+        "code": "FTC",
+        "name": "Final Tester",
+        "aliases": []
+      },
+      {
+        "node_type": "work_form",
+        "node_id": 501,
+        "code": "WF-01",
+        "name": "Standard Work Form",
+        "aliases": []
+      },
+      {
+        "node_type": "shift_info",
+        "node_id": 511,
+        "code": "D001001",
+        "name": "SHIFT 1",
+        "aliases": [
+          "ca 1",
+          "shift 1",
+          "1조"
+        ]
+      },
+      {
+        "node_type": "shift_info",
+        "node_id": 512,
+        "code": "D001002",
+        "name": "SHIFT 2",
+        "aliases": [
+          "ca 2",
+          "shift 2",
+          "2조"
+        ]
+      },
+      {
+        "node_type": "stock",
+        "node_id": 601,
+        "code": "WH-01",
+        "name": "Kho Chính",
+        "aliases": [
+          "kho chinh",
+          "main warehouse"
+        ]
+      },
+      {
+        "node_type": "zone",
+        "node_id": 611,
+        "code": "Z-A",
+        "name": "Zone A",
+        "aliases": []
+      },
+      {
+        "node_type": "zone",
+        "node_id": 612,
+        "code": "Z-B",
+        "name": "Zone B",
+        "aliases": []
+      },
+      {
+        "node_type": "bin",
+        "node_id": 621,
+        "code": "A01-01",
+        "name": "Bin A01-01",
+        "aliases": []
+      },
+      {
+        "node_type": "bin",
+        "node_id": 622,
+        "code": "A01-02",
+        "name": "Bin A01-02",
+        "aliases": []
+      },
+      {
+        "node_type": "bin",
+        "node_id": 623,
+        "code": "B01-01",
+        "name": "Bin B01-01",
+        "aliases": []
+      },
+      {
+        "node_type": "material_master",
+        "node_id": 701,
+        "code": "MAT-001",
+        "name": "Lower Gasket",
+        "aliases": [
+          "gioăng dưới"
+        ]
+      },
+      {
+        "node_type": "material_group",
+        "node_id": 702,
+        "code": "SEAL",
+        "name": "Sealing Materials",
+        "aliases": []
+      }
+    ],
+    "edges": [
+      {
+        "rel": "chua",
+        "src_type": "factory",
+        "src_id": 1,
+        "dst_type": "line",
+        "dst_id": 101
+      },
+      {
+        "rel": "chua",
+        "src_type": "factory",
+        "src_id": 1,
+        "dst_type": "line",
+        "dst_id": 102
+      },
+      {
+        "rel": "chua",
+        "src_type": "line",
+        "src_id": 101,
+        "dst_type": "process",
+        "dst_id": 110
+      },
+      {
+        "rel": "chua",
+        "src_type": "line",
+        "src_id": 102,
+        "dst_type": "process",
+        "dst_id": 111
+      },
+      {
+        "rel": "chua",
+        "src_type": "process",
+        "src_id": 110,
+        "dst_type": "work_station",
+        "dst_id": 201
+      },
+      {
+        "rel": "chua",
+        "src_type": "process",
+        "src_id": 110,
+        "dst_type": "work_station",
+        "dst_id": 203
+      },
+      {
+        "rel": "chua",
+        "src_type": "process",
+        "src_id": 111,
+        "dst_type": "work_station",
+        "dst_id": 202
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 201,
+        "dst_type": "equipment_id",
+        "dst_id": 301
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 201,
+        "dst_type": "equipment_id",
+        "dst_id": 321
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 203,
+        "dst_type": "equipment_id",
+        "dst_id": 302
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 203,
+        "dst_type": "equipment_id",
+        "dst_id": 332
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 202,
+        "dst_type": "equipment_id",
+        "dst_id": 311
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 202,
+        "dst_type": "equipment_id",
+        "dst_id": 312
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 202,
+        "dst_type": "equipment_id",
+        "dst_id": 322
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 202,
+        "dst_type": "equipment_id",
+        "dst_id": 333
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_group",
+        "src_id": 401,
+        "dst_type": "equipment_code",
+        "dst_id": 411
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_code",
+        "src_id": 411,
+        "dst_type": "equipment_id",
+        "dst_id": 301
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_code",
+        "src_id": 411,
+        "dst_type": "equipment_id",
+        "dst_id": 302
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_group",
+        "src_id": 402,
+        "dst_type": "equipment_code",
+        "dst_id": 412
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_code",
+        "src_id": 412,
+        "dst_type": "equipment_id",
+        "dst_id": 311
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "equipment_code",
+        "src_id": 412,
+        "dst_type": "equipment_id",
+        "dst_id": 312
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_form",
+        "src_id": 501,
+        "dst_type": "shift_info",
+        "dst_id": 511
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_form",
+        "src_id": 501,
+        "dst_type": "shift_info",
+        "dst_id": 512
+      },
+      {
+        "rel": "chua",
+        "src_type": "stock",
+        "src_id": 601,
+        "dst_type": "zone",
+        "dst_id": 611
+      },
+      {
+        "rel": "chua",
+        "src_type": "stock",
+        "src_id": 601,
+        "dst_type": "zone",
+        "dst_id": 612
+      },
+      {
+        "rel": "chua",
+        "src_type": "zone",
+        "src_id": 611,
+        "dst_type": "bin",
+        "dst_id": 621
+      },
+      {
+        "rel": "chua",
+        "src_type": "zone",
+        "src_id": 611,
+        "dst_type": "bin",
+        "dst_id": 622
+      },
+      {
+        "rel": "chua",
+        "src_type": "zone",
+        "src_id": 612,
+        "dst_type": "bin",
+        "dst_id": 623
+      },
+      {
+        "rel": "phan_loai",
+        "src_type": "material_group",
+        "src_id": 702,
+        "dst_type": "material_master",
+        "dst_id": 701
+      }
+    ]
+  },
+  "DJVN1": {
+    "factory": "DJVN1",
+    "version": "fake-v1",
+    "nodes": [
+      {
+        "node_type": "factory",
+        "node_id": 2,
+        "code": "DJVN1",
+        "name": "DJVN",
+        "aliases": []
+      },
+      {
+        "node_type": "line",
+        "node_id": 151,
+        "code": "CA01",
+        "name": "Line A",
+        "aliases": []
+      },
+      {
+        "node_type": "line",
+        "node_id": 152,
+        "code": "CA03",
+        "name": "Line C",
+        "aliases": []
+      },
+      {
+        "node_type": "process",
+        "node_id": 161,
+        "code": "PR-C",
+        "name": "Process C",
+        "aliases": []
+      },
+      {
+        "node_type": "work_station",
+        "node_id": 251,
+        "code": "WS-C1",
+        "name": "Station C1",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 351,
+        "code": "SP-01",
+        "name": "Solder Printer",
+        "aliases": []
+      },
+      {
+        "node_type": "equipment_id",
+        "node_id": 352,
+        "code": "AL-09",
+        "name": "Air Leak Tester 1",
+        "aliases": []
+      },
+      {
+        "node_type": "shift_info",
+        "node_id": 551,
+        "code": "D001001",
+        "name": "SHIFT 1",
+        "aliases": [
+          "ca 1"
+        ]
+      },
+      {
+        "node_type": "stock",
+        "node_id": 651,
+        "code": "WH-DJ",
+        "name": "DJVN Warehouse",
+        "aliases": []
+      },
+      {
+        "node_type": "zone",
+        "node_id": 661,
+        "code": "Z-D",
+        "name": "Zone D",
+        "aliases": []
+      },
+      {
+        "node_type": "bin",
+        "node_id": 671,
+        "code": "D01-01",
+        "name": "Bin D01-01",
+        "aliases": []
+      }
+    ],
+    "edges": [
+      {
+        "rel": "chua",
+        "src_type": "factory",
+        "src_id": 2,
+        "dst_type": "line",
+        "dst_id": 151
+      },
+      {
+        "rel": "chua",
+        "src_type": "factory",
+        "src_id": 2,
+        "dst_type": "line",
+        "dst_id": 152
+      },
+      {
+        "rel": "chua",
+        "src_type": "line",
+        "src_id": 152,
+        "dst_type": "process",
+        "dst_id": 161
+      },
+      {
+        "rel": "chua",
+        "src_type": "process",
+        "src_id": 161,
+        "dst_type": "work_station",
+        "dst_id": 251
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 251,
+        "dst_type": "equipment_id",
+        "dst_id": 351
+      },
+      {
+        "rel": "chua",
+        "src_type": "work_station",
+        "src_id": 251,
+        "dst_type": "equipment_id",
+        "dst_id": 352
+      },
+      {
+        "rel": "chua",
+        "src_type": "stock",
+        "src_id": 651,
+        "dst_type": "zone",
+        "dst_id": 661
+      },
+      {
+        "rel": "chua",
+        "src_type": "zone",
+        "src_id": 661,
+        "dst_type": "bin",
+        "dst_id": 671
+      }
+    ]
+  }
 }
