@@ -202,12 +202,17 @@ finally:
 
 # ---- 6. Startup wiring ----
 app_src = open(os.path.join(APP_DIR, "app.py"), encoding="utf-8").read()
-life = app_src.index("async def lifespan")
-call = app_src.index("check_all()", life)
-frame = app_src.index("_validate_frame_config()", life)
-check("app lifespan calls check_all() before frame-config validation", life < call < frame,
-      (life, call, frame))
-check("check_all() in lifespan is not inside a try block", "try:" not in app_src[life:call])
+try:
+    life = app_src.index("async def lifespan")
+    call = app_src.index("check_all()", life)
+    frame = app_src.index("_validate_frame_config()", life)
+except ValueError as e:
+    check("app lifespan calls check_all() before frame-config validation", False, e)
+    check("check_all() in lifespan is not inside a try block", False, e)
+else:
+    check("app lifespan calls check_all() before frame-config validation", life < call < frame,
+          (life, call, frame))
+    check("check_all() in lifespan is not inside a try block", "try:" not in app_src[life:call])
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
