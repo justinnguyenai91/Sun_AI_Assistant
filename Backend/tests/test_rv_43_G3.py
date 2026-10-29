@@ -287,9 +287,130 @@ def kiem_cases():
         os.environ.pop("HIEU_CAU_KHUNG", None)
 
 
+def v3_probes():
+    """MUSE-R-43-G3-V3 cross-review probes (reviewer M2, round 3 of G3).
+
+    The 21 cases above are kept unchanged. These 7 cases cover only
+    classes the round-2 suite does not list, with expectations written
+    from design 4.3 section 8 and the round-3 rulings, never from the
+    code under test: three lines in one multi-line result; two
+    processes in ko, two materials in en and two partners in ko asking
+    again naming both codes; a tool with no line dimension keeps both
+    line filters in ma_go without a multi-line result (section 8 only
+    promises nhieu_line for tools with a line dimension); and the
+    warehouse switch off in bat mode with two lines attempts no
+    connection and falls back to the old path.
+    """
+    try:
+        from app import app as appmod
+        from app.adapters import dw_reader as dw
+        from app.planner import node_filters as nf
+        from app.planner import tool_selector as ts
+        from app.planner import thuc_the as tt
+        from app.planner import node_resolver as nr
+    except Exception as exc:  # noqa: BLE001
+        check("V3 wiring: app modules importable", False, "%s: %s" % (type(exc).__name__, exc))
+        return
+
+    def node(t, i, c, n):
+        return {"node_type": t, "node_id": i, "code": c, "name": n, "aliases": []}
+
+    idx = {"factory": "FAC01", "version": "v1", "nodes": [
+        node("line", 1, "FC01", "Alpha Line"), node("line", 2, "FC02", "Beta Line"),
+        node("line", 3, "FC03", "Gamma Line"), node("process", 110, "PR-A", "Process A"),
+        node("process", 111, "PR-B", "Process B"), node("model", 210, "MD-1", "Model One"),
+        node("model", 211, "MD-2", "Model Two"), node("material", 310, "MT-1", "Material One"),
+        node("material", 311, "MT-2", "Material Two"), node("partner", 410, "PT-1", "Partner One"),
+        node("partner", 411, "PT-2", "Partner Two")], "edges": []}
+    saved = {"frame": ts.khung_luot, "indexes": nf.load_indexes, "tool": ts.tool_by_name,
+             "fill": nf.fill_multi_line, "may": tt.nap_danh_muc_may, "code": tt.ma_go_trong_cau,
+             "tu": tt.co_tu_loai_may, "quyen": appmod._nha_may_co_quyen, "lookup": dw.lookup_catalog_element}
+
+    async def fake_indexes(factory, extras=()):
+        return {factory: idx}
+
+    async def fake_fill(result, factory):
+        out = dict(result)
+        out["pk"] = {}
+        out["danh_muc"] = ["FC01", "FC02", "FC03"]
+        return out
+
+    async def cat_miss(factory, code, adapter=None, timeout_s=30):
+        return {"found": False, "available": True, "source": "mes_api", "code": code, "name": None, "reason": ""}
+
+    tt.nap_danh_muc_may = lambda factory: _coro([])
+    tt.ma_go_trong_cau = lambda text: False
+    tt.co_tu_loai_may = lambda text: False
+    nf.fill_multi_line = fake_fill
+    dw.lookup_catalog_element = cat_miss
+    appmod._nha_may_co_quyen = lambda fac, plan: _coro([])
+    os.environ["HIEU_CAU_KHUNG"] = "bat"
+    os.environ["DW_READ_ENABLED"] = "true"
+
+    def call(text, items, plan, locale="vi"):
+        ts.khung_luot = lambda: {"doi_tuong": items}
+        return run(appmod._kiem_ma_go(text, "TMS", plan, None, locale))
+
+    def data_plan():
+        return {"kind": "data", "tool": "san_luong", "args": {"group_by": ["model"]}}
+
+    try:
+        nf.load_indexes = fake_indexes
+        ts.tool_by_name = lambda name: {"group_by": ["line", "model"]}
+        resolved = nr.resolve([{"loai": "line", "nguyen_van": "FC01"}, {"loai": "line", "nguyen_van": "FC02"}, {"loai": "line", "nguyen_van": "FC03"}], {"FAC01": idx}, "FAC01", nf.load_b())
+        cfg = {"filter_keys": nf.load_filter_keys(), "b": nf.load_b(), "doi_tuong_loai": nf.load_frame_mapping(), "locale": "vi", "factory_name": "TMS", "group_by": ["line", "model"], "multi_line_filter_key": "lineCode"}
+        out = nf.to_filters(resolved, cfg)
+        check("V3 three lines -> one multi-line list of three", (out.get("nhieu_line") or {}).get("lines") == ["FC01", "FC02", "FC03"], str(out))
+
+        def ask_again(name, text, items, codes, locale):
+            r = call(text, items, data_plan(), locale=locale)
+            cau = (r.get("hoi") or (None, ""))[1]
+            check(name, (r.get("hoi") or (None,))[0] == "ma_go_mo_ho" and "ma_go" not in r and all(c in cau for c in codes), str(r))
+
+        ask_again("V3 two processes (ko) -> ambiguous question naming both", "Process A \uc640 Process B \uc0dd\uc0b0\ub7c9", [{"nguyen_van": "Process A", "loai": "cong_doan"}, {"nguyen_van": "Process B", "loai": "cong_doan"}], ["PR-A", "PR-B"], "ko")
+        ask_again("V3 two materials (en) -> ambiguous question naming both", "inventory of Material One and Material Two", [{"nguyen_van": "Material One", "loai": "vat_tu"}, {"nguyen_van": "Material Two", "loai": "vat_tu"}], ["MT-1", "MT-2"], "en")
+        ask_again("V3 two partners (ko) -> ambiguous question naming both", "Partner One \uc640 Partner Two \uc785\uace0", [{"nguyen_van": "Partner One", "loai": "ncc"}, {"nguyen_van": "Partner Two", "loai": "ncc"}], ["PT-1", "PT-2"], "ko")
+        r = call("san luong FC01 va FC02 va FC03 hom nay", [{"nguyen_van": "FC01", "loai": "line"}, {"nguyen_van": "FC02", "loai": "line"}, {"nguyen_van": "FC03", "loai": "line"}], data_plan())
+        check("V3 three lines via _kiem_ma_go -> multi-line list of three", (r.get("nhieu_line") or {}).get("lines") == ["FC01", "FC02", "FC03"], str(r))
+        ts.tool_by_name = lambda name: {"group_by": []}
+        r = call("lich san xuat FC01 va FC02 hom nay", [{"nguyen_van": "FC01", "loai": "line"}, {"nguyen_van": "FC02", "loai": "line"}], {"kind": "data", "tool": "lich_san_xuat", "args": {}})
+        check("V3 tool with no line dimension, two lines -> no multi-line, both line filters kept", "nhieu_line" not in r and r.get("ma_go") == {"FC01": "lineCode", "FC02": "lineCode"}, str(r))
+        import contextlib
+        nf.load_indexes = saved["indexes"]
+        conn_attempts = []
+        real_ket_noi = dw._ket_noi
+
+        @contextlib.asynccontextmanager
+        async def counting_ket_noi():
+            conn_attempts.append(1)
+            raise dw.DwUnavailable("review probe: connection attempt intercepted")
+            yield None
+
+        dw._ket_noi = counting_ket_noi
+        os.environ["DW_READ_ENABLED"] = "false"
+        ts.tool_by_name = lambda name: {"group_by": ["line", "model"]}
+        r = call("san luong FC01 va FC02 hom nay", [{"nguyen_van": "FC01", "loai": "line"}, {"nguyen_van": "FC02", "loai": "line"}], data_plan())
+        check("V3 warehouse OFF, bat, two lines -> no connection attempted, old path answers (empty)", conn_attempts == [] and r == {}, "conn=%s r=%s" % (len(conn_attempts), r))
+        dw._ket_noi = real_ket_noi
+    finally:
+        ts.khung_luot = saved["frame"]
+        nf.load_indexes = saved["indexes"]
+        ts.tool_by_name = saved["tool"]
+        nf.fill_multi_line = saved["fill"]
+        tt.nap_danh_muc_may = saved["may"]
+        tt.ma_go_trong_cau = saved["code"]
+        tt.co_tu_loai_may = saved["tu"]
+        appmod._nha_may_co_quyen = saved["quyen"]
+        dw.lookup_catalog_element = saved["lookup"]
+        os.environ["DW_READ_ENABLED"] = "true"
+        os.environ.pop("HIEU_CAU_KHUNG", None)
+
+
+
 def main():
     pure_cases()
     kiem_cases()
+    v3_probes()
     print("DAT - 0 loi / %d ca" % total if fails == 0 else "HONG - %d loi / %d ca" % (fails, total))
     return 0 if fails == 0 else 1
 
