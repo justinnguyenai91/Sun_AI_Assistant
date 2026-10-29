@@ -1147,6 +1147,50 @@ def _dat_nhieu_line_chung(out: dict, tool_plan, nlr) -> bool:
     return False
 
 
+def _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out) -> bool:
+    """Shared machine handling, extracted from _kiem_ma_go without copying.
+
+    The caller owns ``may`` ([{"ma", "ten"}]) and ``ma_go``; this helper
+    only applies the old block: a tool that cannot filter by machine
+    answers with the unsupported-machine question (True), a single
+    machine becomes the machine filter, and several machines are removed
+    from ``ma_go`` (False). Labels for other tools come from the tool
+    registry, not from a hard-coded list.
+    """
+    if not may:
+        return False
+    from app.planner import thuc_the as _tt_may
+
+    tool = None
+    if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
+        from app.planner.tool_selector import tool_by_name
+
+        tool = tool_by_name(str(tool_plan["tool"])) or None
+    if tool is not None and "equipment" not in [str(x) for x in (tool.get("group_by") or [])]:
+        from app.planner.tool_selector import tools as _tools_m
+
+        ten_m = ", ".join("**%s**%s" % (x["ma"], (" (%s)" % x["ten"]) if x["ten"] else "") for x in may)
+        duoc = []
+        for t in _tools_m():
+            if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
+                lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
+                if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
+                    duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
+        cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
+        if duoc:
+            cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
+        out["hoi"] = ("may_chua_ho_tro", cau, None)
+        return True
+    if len(may) == 1:
+        ma_go[may[0]["ma"]] = _tt_may.KHOA_MAY
+        if tool is not None and isinstance(tool_plan.get("args"), dict):
+            tool_plan["args"]["equipment"] = may[0]["ma"]
+    else:
+        for x in may:
+            ma_go.pop(x["ma"], None)
+    return False
+
+
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
@@ -1163,8 +1207,11 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
 
     out: dict = {}
     fc = str(factory or "").strip()
-    # Danh muc la ban sao trong kho: cau hinh tat doc kho thi khong doc (hanh vi cu), khong mo ket noi moi cau hoi
-    if not fc or not dw_reader.enabled():
+    # G3 runs before the warehouse-enabled gate below: the new path reads
+    # its index through kg_index itself (which raises DwUnavailable when
+    # the warehouse cannot be read), so a patched index in tests still
+    # answers in bat mode; the old path keeps its enabled gate below.
+    if not fc:
         return out
     nm = tt.ten_hien_thi(tt.api_code(fc))
     fac_api = tt.api_code(fc)
@@ -1237,7 +1284,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     _g3_ma = _g3_ket_qua.get("ma_go") if isinstance(_g3_ket_qua, dict) else None
                     _g3_bam = _hl_g3.sha256(",".join(sorted(_g3_ma or {})).encode("utf-8")).hexdigest()[:12] if _g3_ma else "-"
                     _g3_hoi = (_g3_ket_qua.get("hoi") or (None,))[0] if isinstance(_g3_ket_qua, dict) else None
-                    logger.info("[G3Bong] filters=%d hash=%s hoi=%s not_found=%d", len(_g3_ma or {}), _g3_bam, _g3_hoi,
+                    logger.propagate = True
+                    logger.info("[G3] bong filters=%d hash=%s hoi=%s not_found=%d", len(_g3_ma or {}), _g3_bam, _g3_hoi,
                                 len(_g3_ket_qua.get("not_found") or []) if isinstance(_g3_ket_qua, dict) else 0)
                     _nf_g3.DEM_G3["bong"] += 1
                     _g3_ket_qua = None
@@ -1309,6 +1357,42 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             elif _g3_ket_qua.get("hoi"):
                 _nf_g3.DEM_G3["duong_moi"] += 1
                 return _g3_ket_qua
+        # C2: several codes under one non-line key never go straight to
+        # the planner (it applies only one code per key). Machine codes go
+        # through the shared machine block above; if it answers, that
+        # answer wins, otherwise the original codes stay so the planner
+        # marks the multi-code note instead of a silent factory figure.
+        # Any other key asks the user to pick one, with the existing
+        # ambiguous-code question, rather than answering factory-wide.
+        if isinstance(_g3_ket_qua, dict) and isinstance(_g3_ket_qua.get("ma_go"), dict):
+            _g3_theo_khoa: dict = {}
+            for _mc_g3, _mk_g3 in _g3_ket_qua["ma_go"].items():
+                _g3_theo_khoa.setdefault(_mk_g3, []).append(_mc_g3)
+            _g3_khoa_line = (_g3_cfg.get("multi_line_filter_key") if isinstance(_g3_cfg, dict) else None) or "lineCode"
+            for _mk_g3, _codes_g3 in _g3_theo_khoa.items():
+                if len(_codes_g3) < 2 or _mk_g3 == _g3_khoa_line:
+                    continue
+                if _mk_g3 == tt.KHOA_MAY and _g3_cong_cu is not None:
+                    _g3_ten_theo_ma: dict = {}
+                    for _chi_so_g3 in (_g3_chi_so or {}).values():
+                        for _nut_g3 in (isinstance(_chi_so_g3, dict) and _chi_so_g3.get("nodes")) or []:
+                            if isinstance(_nut_g3, dict) and _nut_g3.get("code"):
+                                _g3_ten_theo_ma.setdefault(str(_nut_g3["code"]), str(_nut_g3.get("name") or ""))
+                    _g3_may = [{"ma": c, "ten": _g3_ten_theo_ma.get(c, "")} for c in _codes_g3]
+                    _g3_out_may: dict = {}
+                    _g3_ma_go_may = dict(_g3_ket_qua["ma_go"])
+                    if _xu_ly_may_chung(_g3_may, tool_plan, locale, nm, _g3_ma_go_may, _g3_out_may):
+                        _nf_g3.DEM_G3["duong_moi"] += 1
+                        return _g3_out_may
+                elif _g3_cong_cu is not None:
+                    from app.planner.ten_goi_map import rut_gon_dong as _rg_g3
+
+                    _g3_choices = [{"value": ("%s=%s" % (_mk_g3, c)), "label": "%s (%s)" % (c, _mk_g3), "group": _mk_g3} for c in _codes_g3]
+                    _g3_cau = ktl.cau("ma_nhieu_danh_muc", locale, ma=", ".join(_codes_g3), nm=nm, ds=_mk_g3)
+                    _g3_cau += "\n" + _rg_g3(["\u2022 **%s**" % c for c in _codes_g3], locale)
+                    _nf_g3.DEM_G3["duong_moi"] += 1
+                    return {"hoi": ("ma_go_mo_ho", _g3_cau, _g3_choices)}
+                break
         if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("nhieu_line"):
             _g3_nl = _g3_ket_qua["nhieu_line"]
             _g3_gb = _g3_cfg.get("group_by") if isinstance(_g3_cfg, dict) else []
@@ -1332,6 +1416,10 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             return _g3_ket_qua
         _nf_g3.DEM_G3["duong_cu"] += 1
         _g3_ket_qua = None
+    # Old path keeps its warehouse-enabled gate (original behaviour when
+    # reading from the warehouse is switched off): nothing below reads it.
+    if not dw_reader.enabled():
+        return out
     ma_go: dict = {}
     may: list = []           # [{"ma", "ten"}] may cau nhac, da chot
     _da_nhieu_line = False
@@ -1441,36 +1529,11 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], locale)
             out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
             return out
-    if may:
-        tool = None
-        if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("tool"):
-            from app.planner.tool_selector import tool_by_name
-            tool = tool_by_name(str(tool_plan["tool"])) or None
-        if tool is not None and "equipment" not in [str(x) for x in (tool.get("group_by") or [])]:
-            # Cong cu da chon khong loc duoc theo may -> noi chua ho tro (luat B65-4d), KHONG tra tong nha may thay
-            # cho so cua mot may (1860).
-            from app.planner.tool_selector import tools as _tools_m
-            ten_m = ", ".join("**%s**%s" % (x["ma"], (" (%s)" % x["ten"]) if x["ten"] else "") for x in may)
-            # cai lam duoc theo may doc tu tools.yaml (cong cu co chieu equipment), khong viet cung
-            duoc = []
-            for t in _tools_m():
-                if "equipment" in [str(g) for g in (t.get("group_by") or [])]:
-                    lp = _EVENT_ENTITY_LABELS.get(str(t.get("entity"))) or _DATA_ENTITY_LABELS.get(str(t.get("entity")))
-                    if lp and ktl.chon_cap(lp[0], lp[1], locale) not in duoc:
-                        duoc.append(ktl.chon_cap(lp[0], lp[1], locale))
-            cau = ktl.cau("may_chua_ho_tro", locale, ten=ten_m)
-            if duoc:
-                cau += ktl.cau("may_duoc_theo_may", locale, ds=", ".join(duoc))
-            out["hoi"] = ("may_chua_ho_tro", cau, None)
-            return out
-        if len(may) == 1:
-            ma_go[may[0]["ma"]] = tt.KHOA_MAY
-            if tool is not None and isinstance(tool_plan.get("args"), dict):
-                tool_plan["args"]["equipment"] = may[0]["ma"]
-        else:
-            # >= 2 may: khong lay mot may lang le; bo khoa may khoi ma_go (de duong cu / ghi chu nhieu ma lo)
-            for x in may:
-                ma_go.pop(x["ma"], None)
+    # Shared machine block (same behaviour as before, one copy): a tool
+    # that cannot filter by machine answers unsupported instead of
+    # returning whole-factory figures for one machine (1860).
+    if _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out):
+        return out
     if ma_go:
         out["ma_go"] = ma_go
     return out

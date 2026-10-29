@@ -263,6 +263,14 @@ def kiem_cases():
         set_frame([{"nguyen_van": "c\u00e1c m\u00e1y air leak", "loai": "nhom_may"}])
         r = call("dung may air leak hom qua")
         check("flag on group -> leaves", r.get("ma_go") == {"AL01": "equipmentCode", "AL02": "equipmentCode"}, str(r))
+        # C2 (v2): the same group through a known tool that cannot filter
+        # by machine goes through the shared machine block, not to a
+        # silent factory-wide plan: it asks again, naming both machines.
+        set_frame([{"nguyen_van": "c\u00e1c m\u00e1y air leak", "loai": "nhom_may"}])
+        r = call("san luong cac may air leak hom nay", {"kind": "data", "tool": "san_luong", "args": {"group_by": ["model"]}})
+        check("C2 group via unsupported tool -> machine question, no data filter", r.get("hoi", (None,))[0] == "may_chua_ho_tro"
+              and "AL01" in (r.get("hoi") or (None, ""))[1] and "AL02" in (r.get("hoi") or (None, ""))[1]
+              and "ma_go" not in r, str(r))
         # Ambiguous -> ask again.
         amb_index = index([node("line", 1, "LX1", "Line X"), node("line", 2, "LX2", "Line X")])
         set_indexes({"FAC01": amb_index})

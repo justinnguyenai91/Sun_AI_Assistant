@@ -257,7 +257,20 @@ def to_filters(result: Any, cfg: Any = None) -> Dict[str, Any]:
     for entry in resolved:
         if not isinstance(entry, dict):
             continue
+        # C1: a node whose own type has a filter key uses its own code
+        # with that key and does not expand. Only a node type without
+        # a key expands to its leaves; a leaf without a key, or a node
+        # without a key and without leaves, cannot be filtered.
+        own_key = _filter_key(entry.get("node_type"), filter_keys, aliases)
+        own_code = str(entry.get("code") or "").strip()
+        if own_key is not None and own_code:
+            filters[own_code] = own_key
+            if own_code not in by_key.setdefault(own_key, []):
+                by_key[own_key].append(own_code)
+            continue
         leaves = entry.get("leaves") if isinstance(entry.get("leaves"), list) else []
+        if not leaves:
+            return {"fallback": "chua_loc"}
         for leaf in leaves:
             if not isinstance(leaf, dict):
                 continue
