@@ -234,9 +234,15 @@ try:
               [{"loai": "may", "nguyen_van": "air leak"}], "h\u00f4m nay")
     fs = plan_filters()
     txt = str(fs)
-    check("rv e2e: machine group 'air leak' -> one plan whose filters carry every leaf equipment_id (AL-01, AL-02)",
-          res["status"] == 200 and len(PLANS) == 1 and "AL-01" in txt and "AL-02" in txt,
-          {"status": res["status"], "plans": fs})
+    # Design 4.3 section 8, ruling C2 (after R-43-G3): >=2 machine codes go through the old
+    # `may` block, never a silent whole-factory answer. Either no plan and the reply names
+    # both leaves, or a plan that carries both leaves in its filters.
+    reply = res.get("text") or ""
+    blocked = len(PLANS) == 0 and "AL-01" in reply and "AL-02" in reply
+    filtered = len(PLANS) == 1 and "AL-01" in txt and "AL-02" in txt
+    check("rv e2e: machine group 'air leak' -> may block naming AL-01/AL-02, or one plan filtered by both",
+          res["status"] == 200 and (blocked or filtered),
+          {"status": res["status"], "plans": fs, "text": reply[:300]})
 except Exception as ex:  # noqa: BLE001
     check("rv e2e: machine group air leak", False, "%s: %s" % (type(ex).__name__, ex))
 
