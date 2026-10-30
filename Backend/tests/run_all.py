@@ -1690,6 +1690,11 @@ UNIT = [
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
      ["tests/test_43_g3_noi.py"], ""),
+    # MUSE-43-FIX-L2 (30/10): ghim 4 sua ratchet cua 4.3 — LOI_KHAI_BAO noi len o node_filters (BAI 54 R4),
+    # cau kg_not_in_catalog tu nguon chu chung ontology (BAI 59), nhan dw_reader ngan kieu nhan cu (BAI 56 I1),
+    # danh muc khung chi them loai 4.3 khi co thoi gian khong tat (MUSE 3.2 byte goc)
+    ("MUSE-43-FIX-L2 — 4 ghim hồi quy ratchet 4.3: LOI_KHAI_BAO nổi lên, câu chung ontology, nhãn dw_reader, cổng prompt theo cờ thời gian",
+     ["tests/test_43_fix_l2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
