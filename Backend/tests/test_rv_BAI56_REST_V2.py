@@ -79,5 +79,6 @@ for goc in ("team", "group", "shift_info"):
     check("to_chuc.goc=%s message names chua" % goc,
           "to_chuc.goc" in msg and "chua" in msg, msg)
 
-print("%s - %d loi / %d ca" % ("HONG" if FAILS else "DAT", len(FAILS), TOTAL[0]))
+print("%d/%d ca dung" % (TOTAL[0] - len(FAILS), TOTAL[0]))
+print("DAT — 0 loi" if not FAILS else "CO LOI — %d loi" % len(FAILS))
 sys.exit(1 if FAILS else 0)

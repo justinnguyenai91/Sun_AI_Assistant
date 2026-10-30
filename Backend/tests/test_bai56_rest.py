@@ -173,5 +173,6 @@ check("nap_b two parents: reports 'process x2'", "process x2" in msg, msg[:200])
 msg = broken_b(lambda d: d["kg"]["to_chuc"].update(goc="zone"))
 check("nap_b wrong org root: 'to_chuc.goc zone invalid'", "to_chuc.goc 'zone' invalid" in msg, msg[:200])
 
-print("%s - %d loi / %d ca" % ("HONG" if FAILS else "DAT", len(FAILS), TOTAL[0]))
+print("%d/%d ca dung" % (TOTAL[0] - len(FAILS), TOTAL[0]))
+print("DAT — 0 loi" if not FAILS else "CO LOI — %d loi" % len(FAILS))
 sys.exit(1 if FAILS else 0)

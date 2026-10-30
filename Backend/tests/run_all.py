@@ -1570,6 +1570,8 @@ UNIT = [
      ["tests/test_rv_BAI56_REST.py"], ""),
     ("RV 42 NO V2 - nap_b role messages for every chua edge + planner canonical-only whitelist + luoc_do ontology",
      ["tests/test_rv_42_NO_V2.py"], ""),
+    ("MUSE-R-BAI56-REST-V2 - reviewer probes for nap_b contract tokens round 2",
+     ["tests/test_rv_BAI56_REST_V2.py"], ""),
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
