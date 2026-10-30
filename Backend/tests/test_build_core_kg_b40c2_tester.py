@@ -214,6 +214,8 @@ def docker_part():
                 s = s.replace(
                     ", (SELECT max(y.i_dte_log_u) FROM public.%s y WHERE (y.%s, y.i_factory_code) = (x.%s, x.%s) "
                     "AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i)::date)" % (_ptab, _ppk, _pid, _pfc), "")
+            # MHM-B1-LOC (6e709053) INTENTIONALLY scopes every tree edge, org tree included, to the DB factory
+            s = re.sub(r" AND \(x\.\w+, x\.\w+\) = \('\w+', '\w+'\)", "", s)
             return s.replace("least(CASE WHEN x.i_state = 'DELETED'", "CASE WHEN x.i_state = 'DELETED'")
 
         def _branch_pair(branch):
@@ -257,13 +259,17 @@ def docker_part():
                         else:
                             _extra.append(_br)
                     if _idx != len(_old_br):
-                        _r_ok, _r_detail = False, _r_detail + [_fac + " chua: nhanh cu mat/thu tu doi"]
+                        _miss = _old_br[_idx]
+                        _twin = next((b for b in _extra if _branch_pair(b) == _branch_pair(_miss)), "")
+                        _k = next((i for i, (a, b) in enumerate(zip(_miss, _twin)) if a != b), min(len(_miss), len(_twin)))
+                        _r_ok, _r_detail = False, _r_detail + [_fac + " chua: nhanh cu mat/thu tu doi %s: cu ...%s | moi ...%s" % (
+                            _branch_pair(_miss), _miss[max(0, _k - 60):_k + 120], _twin[max(0, _k - 60):_k + 120])]
                     _new_edges = set(tuple(x) for x in _n["tree"]) - set(tuple(x) for x in _o["tree"])
                     for _br in _extra:
                         if _branch_pair(_br) not in _new_edges:
                             _r_ok, _r_detail = False, _r_detail + [_fac + " chua: nhanh moi khong thuoc canh cay moi: %s" % (_branch_pair(_br),)]
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
-              ro == 0 and rn == 0 and _r_ok, _r_detail[:3])
+              ro == 0 and rn == 0 and _r_ok, _r_detail[:1])
 
         if not start_container(cname, check):
             return
