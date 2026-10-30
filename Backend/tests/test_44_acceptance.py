@@ -49,6 +49,12 @@ CONTRACT PINNED HERE (design 4.4):
     C10 the C5 serial validation applies on every node and every missing-source
     combination. C11 partial_no_machine is [] for a node without machines, and
     merge_parts([]) raises ValueError.
+  - Round-3 pins (cross-review MUSE-R-44-ACC-V2): the fake warehouse applies ONLY the
+    filters whose condition is present in the SQL text it received (factory =,
+    equipment_id = ANY(...), thoi_gian_vn >=, thoi_gian_vn <), never the call arguments
+    alone, so dropping any one WHERE condition from the statement changes the rows a
+    real database would return and turns this suite red. split_period validation is
+    unconditional: naive t0/t1 and t0 >= t1 raise ValueError even when cutoff is None.
   - Section 7: scan_compare imports no error/OEE/loss module or imported NAME (AST),
     and neither new part (scan_compare module, raw_serials function) holds a string
     with Vietnamese diacritics.
@@ -251,6 +257,11 @@ def split_cases():
     check("split boundary t0 == cutoff is a single api part", parts == [{"src": "api", "t0": cut, "t1": t1}], parts)
     parts = sp(t0, t1, None)
     check("split cutoff None is a single api part", parts == [{"src": "api", "t0": t0, "t1": t1}], parts)
+    naive_none = datetime(2026, 10, 1, 6, 0)
+    expect_value_error("split naive t0 with cutoff None raises ValueError", lambda: sp(naive_none, t1, None))
+    expect_value_error("split naive t1 with cutoff None raises ValueError", lambda: sp(t0, naive_none, None))
+    expect_value_error("split t0 == t1 with cutoff None raises ValueError", lambda: sp(t0, t0, None))
+    expect_value_error("split t0 > t1 with cutoff None raises ValueError", lambda: sp(t1, t0, None))
     cut_utc = cut.astimezone(UTC)
     parts = sp(t0, t1, cut_utc)
     check("split cutoff in another timezone at the same instant still cuts there",
@@ -361,9 +372,30 @@ class FakeRawConn:
             if isinstance(a, (list, tuple)) and a and all(isinstance(x, int) and not isinstance(x, bool) for x in a):
                 ids = list(a)
         stamps = [a for a in args if isinstance(a, datetime)]
-        t0, t1 = stamps[0], stamps[1]
-        rows = [r for r in RAW_ROWS if r[0] == factory]
-        in_window = [r for r in rows if r[1] in ids and t0 <= r[3] < t1]
+        # Round 3: like a real database, the fake applies ONLY the filters whose
+        # condition is present in the SQL text it received -- never the call arguments
+        # alone. Dropping factory =, equipment_id = ANY(...), thoi_gian_vn >= or
+        # thoi_gian_vn < from the statement therefore changes the returned rows.
+        sql_low = " ".join(sql.lower().split())
+        rows = list(RAW_ROWS)
+        if "factory =" in sql_low or "factory in" in sql_low:
+            rows = [r for r in rows if r[0] == factory]
+        if "equipment_id = any" in sql_low or "equipment_id in" in sql_low or "equipment_id = $" in sql_low:
+            rows = [r for r in rows if r[1] in ids]
+        if len(stamps) >= 2:
+            t0, t1 = stamps[0], stamps[1]
+            if "thoi_gian_vn between" in sql_low:
+                rows = [r for r in rows if t0 <= r[3] <= t1]
+            else:
+                if "thoi_gian_vn >=" in sql_low:
+                    rows = [r for r in rows if r[3] >= t0]
+                elif "thoi_gian_vn >" in sql_low:
+                    rows = [r for r in rows if r[3] > t0]
+                if "thoi_gian_vn <=" in sql_low:
+                    rows = [r for r in rows if r[3] <= t1]
+                elif "thoi_gian_vn <" in sql_low:
+                    rows = [r for r in rows if r[3] < t1]
+        in_window = rows
         labeled = [r for r in in_window if r[2]]
         per_eq = {}
         for eq in ids:
@@ -376,7 +408,10 @@ class FakeRawConn:
         # comment string of this factory) / snapshot, one row per equipment present in
         # the window plus the GROUPING total row (is_total = 1, equipment_id None).
         comment = w.comments.get(factory)
-        present = [eq for eq in ids if any(r[1] == eq for r in in_window)]
+        present = []
+        for r in in_window:
+            if r[1] not in present:
+                present.append(r[1])
         out = [{"is_total": 0, "equipment_id": eq, "serials": per_eq.get(eq, 0),
                 "unlabeled": sum(1 for r in in_window if r[1] == eq and not r[2]),
                 "cutoff": comment, "snapshot": SNAPSHOT_VERSION} for eq in present]
