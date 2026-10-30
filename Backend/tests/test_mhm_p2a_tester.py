@@ -487,6 +487,17 @@ for ten, sua, chu in (
     b, l = nap_loi(duong_b=ghi_b(bb, re.sub(r"\W+", "_", ten)))
     check("N %s -> MoHinhMienLoi" % ten, b is None and l and chu in l, (l or "")[:300])
 
+# MUSE-42-FIX round 3: exactly one extra change is allowed in dem 1, and
+# only as a whole item: the MES schema change after 2026-10-22 added
+# i_work_form_id / i_work_form_factory_code to t_md_daily_workforce_info,
+# which adds this name-derived edge in both factories. Any other added /
+# removed table, edge or column still fails the check below.
+DEM1_ALLOWED_EXTRA = {
+    "DJVN: them canh t_md_daily_workforce_info>t_md_work_form(ten)",
+    "TMS: them canh t_md_daily_workforce_info>t_md_work_form(ten)",
+}
+
+
 # ================================================================================== J. job dem (fixture)
 LENH = [sys.executable, "-m", "app.dw.quet_luoc_do", "--json", "{log}/luoc_do_mes.json", "--so-sanh"]
 
@@ -545,7 +556,9 @@ if DDL is not None:
                     gop.append(cur)
                     cur = ""
             check("J dem 1 %s: doi cot canh DUNG 4 canh S1 (%d)" % (nm, len(gop)), sorted(gop) == mong, gop)
-        lot = [x for x in m if not (x.startswith("phien ban") or " doi cot canh " in x)]
+        lot = [x for x in m if not (x.startswith("phien ban") or " doi cot canh " in x or x in DEM1_ALLOWED_EXTRA)]
+        check("J dem 1: MES 2026-10-22 workforce>work_form(ten) edge present in both factories",
+              all(x in m for x in DEM1_ALLOWED_EXTRA), m)
         check("J dem 1: khong bao gi khac (them/mat bang, canh, cot)", not lot, lot[:3])
         rc, line = dem()
         check("J dem 2: ma 0, 'luoc do khong doi' (%s)" % rc, rc == 0 and "luoc do khong doi" in line, line[:200])
