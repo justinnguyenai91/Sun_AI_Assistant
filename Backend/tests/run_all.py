@@ -1695,6 +1695,8 @@ UNIT = [
     # danh muc khung chi them loai 4.3 khi co thoi gian khong tat (MUSE 3.2 byte goc)
     ("MUSE-43-FIX-L2 — 4 ghim hồi quy ratchet 4.3: LOI_KHAI_BAO nổi lên, câu chung ontology, nhãn dw_reader, cổng prompt theo cờ thời gian",
      ["tests/test_43_fix_l2.py"], ""),
+    ("MUSE-R-43-FIX-L2 — reviewer probes for the 4.3 ratchet fixes",
+     ["tests/test_rv_43_FIX_L2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay
