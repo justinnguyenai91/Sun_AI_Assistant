@@ -1564,7 +1564,12 @@ UNIT = [
     ("BAI 56 REST - remaining scanner-counted functions (dw_reader.kg_index/_kg_*, mes_catalog.lookup_code, "
      "mo_hinh_mien.nap_b, yaml_chat._kiem_trung): short English internal messages, exception types unchanged, "
      "no new scanner exception entries",
-     ["tests/test_bai56_rest.py"], ""), 
+     ["tests/test_bai56_rest.py"], ""),
+    ("BAI 56 REST reviewer (M1 cross-review) - nap_b messages keep contract tokens: vai_tro_canh.chua: for a "
+     "dropped chua edge, generic assign one role for other roles, to_chuc.goc names the chua tree",
+     ["tests/test_rv_BAI56_REST.py"], ""),
+    ("RV 42 NO V2 - nap_b role messages for every chua edge + planner canonical-only whitelist + luoc_do ontology",
+     ["tests/test_rv_42_NO_V2.py"], ""),
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
