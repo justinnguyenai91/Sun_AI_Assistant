@@ -1561,6 +1561,10 @@ UNIT = [
      "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
      "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
      ["tests/test_bai56.py"], ""),
+    ("BAI 56 REST - remaining scanner-counted functions (dw_reader.kg_index/_kg_*, mes_catalog.lookup_code, "
+     "mo_hinh_mien.nap_b, yaml_chat._kiem_trung): short English internal messages, exception types unchanged, "
+     "no new scanner exception entries",
+     ["tests/test_bai56_rest.py"], ""), 
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
