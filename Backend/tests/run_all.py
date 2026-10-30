@@ -585,7 +585,7 @@ UNIT = [
     ("KG index trong dw_reader + tra danh mục luật 6 (MUSE-43-G2, kho/MES giả)",
      ["tests/test_kg_index_reader.py"], ""),
     ("Bộ đọc kho nguồn (ii) raw_serials (MUSE-44-G2, kho giả)",
-     ["tests/test_44_g2_raw_serials.py"], ""),
+     ["tests/test_44_g2_raw_serials.py", "tests/test_rv_44_G2_L2.py", "tests/test_rv_44_G2_L2_V3.py"], ""),
     # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
     ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
      ["tests/test_dw_reader_b10d.py"], ""),
