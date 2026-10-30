@@ -62,7 +62,11 @@ _PROBE = (
     "    out[f + '|other'] = b._kg_edge_src_sql(f, tuple(r for r in [x[1] for x in b.KG_RELS] "
     # B40d1: ncc_dat_mua la rel moi (khong co o 0f0ffac) -> ngoai phep so tung byte, kiem o test_build_core_kg_b40d1
     # B42b (B37b): po_quet_tram co y bo luot quet ngay NULL -> ngoai phep so tung byte, kiem o test_build_core_golive_hong
-    "if r not in ('khieu_nai', 'ncc_dat_mua', 'po_quet_tram')), as_of='2026-12-31')\n"
+    # MUSE-42-FIX: phan_loai is a new tree rel (classification, from KG_TREE_RELS / B role),
+    # absent from the old build; covered by test_mo_hinh_mien and test_mhm_p2a_v2, so it is out of
+    # this byte-for-byte comparison like ncc_dat_mua. core_97_workforce.sql creates only
+    # fact_line_workforce and no kg_edge rel.
+    "if r not in ('khieu_nai', 'ncc_dat_mua', 'po_quet_tram', 'phan_loai')), as_of='2026-12-31')\n"
     "print(json.dumps(out, sort_keys=True))\n")
 
 
@@ -116,6 +120,16 @@ WANT = sorted(["partner|60|material|44|2026-09-20|1|iqc",
 def edges(q):
     return sorted(q("SELECT concat_ws('|', src_type, src_id, dst_type, dst_id, first_date, n_rows, level) "
                     "FROM mes_core.kg_edge WHERE rel = 'khieu_nai' AND level = 'iqc' AND first_date >= '2026-09-20'"))
+
+
+# New node types of the phan_loai tree: types on a phan_loai pair in KG_TREE_RELS
+# that are generated nodes (KG_NODE_SINH), not handwritten ones. Derived at runtime,
+# never typed by hand, so a future tree change moves the filter with it. Old nodes
+# (equipment, material) stay in the comparison byte-for-byte.
+_NEW_TREE_NODE_TYPES = sorted(
+    {t for (p, c), r in bc.KG_TREE_RELS.items() if r == "phan_loai" for t in (p, c)}
+    & {x[0] for x in bc.KG_NODE_SINH})
+_NEW_NODE_FILTER = "WHERE node_type NOT IN (%s)" % ", ".join("'%s'" % t for t in _NEW_TREE_NODE_TYPES)
 
 
 def table_md5(q, cols_by_table, extra_where=None):
@@ -207,7 +221,7 @@ def docker_part():
             # fact_stock_month.material_code (gop nhom doi theo thi cac cot con lai van lech -> van bat)
             bo = (("fact_inspection", "first_ng"), ("fact_stock_month", "material_code"))
             cmp = {t: [c for c in v if (t, c) not in bo] for t, v in cold.items()}
-            m_old = table_md5(q, cmp)
+            m_old = table_md5(q, cmp, {"kg_node": _NEW_NODE_FILTER})
             k_old = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             bc.build_db(db, fac)
@@ -226,7 +240,9 @@ def docker_part():
                                                        # B09d4b them CO Y tu / mau avgTactTime (o cuoi bang)
                                                        "facts_daily_po": ["tact_sum", "tact_po_count"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel <> 'khieu_nai'"})
+            # MUSE-42-FIX: exclude the new tree rel phan_loai from the new-build kg_edge md5 as well.
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai')",
+                                   "kg_node": _NEW_NODE_FILTER})
             diff = sorted(t for t in cold if t != "kg_edge" and m_old[t] != m_new[t])
             check("R %s md5 moi bang (cot cu) trung 0f0ffac, tru kg_edge %s" % (fac, diff),
                   diff == [] and len(cold) > 20)
@@ -235,7 +251,9 @@ def docker_part():
             check("R %s khieu_nai pqc/market trung 0f0ffac (%d canh)" % (fac, len(k_new)), k_old == k_new and len(k_new) == 2)
             # kg_edge rel khac: dung lai SQL cu de lay md5 tru khieu_nai (md5 m_old tren da gom khieu_nai)
             build_db_old(old_dir, db, fac, old_sql)
-            e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel <> 'khieu_nai'"})["kg_edge"]
+            # MUSE-42-FIX: same filter on the old-build side (old build has no phan_loai, so this
+            # only keeps both sides identical).
+            e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai')"})["kg_edge"]
             mb_old = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
             bc.build_db(db, fac)
             mb_new = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")

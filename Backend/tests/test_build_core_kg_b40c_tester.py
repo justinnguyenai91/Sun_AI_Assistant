@@ -216,6 +216,16 @@ MAINT_T = sorted(["line|1|equipment|30|2026-12-31|2|-|f|D018003",
 MAINT_D = [x for x in MAINT_T if "2026-05-31" not in x]
 
 
+# New node types of the phan_loai tree: types on a phan_loai pair in KG_TREE_RELS
+# that are generated nodes (KG_NODE_SINH), not handwritten ones. Derived at runtime,
+# never typed by hand, so a future tree change moves the filter with it. Old nodes
+# (equipment, material) stay in the comparison byte-for-byte.
+_NEW_TREE_NODE_TYPES = sorted(
+    {t for (p, c), r in bc.KG_TREE_RELS.items() if r == "phan_loai" for t in (p, c)}
+    & {x[0] for x in bc.KG_NODE_SINH})
+_NEW_NODE_FILTER = "WHERE node_type NOT IN (%s)" % ", ".join("'%s'" % t for t in _NEW_TREE_NODE_TYPES)
+
+
 def table_md5(q, cols_by_table, extra_where=None):
     out = {}
     for t, cols in sorted(cols_by_table.items()):
@@ -279,7 +289,7 @@ def docker_part():
             # fact_stock_month.material_code (gop nhom doi theo thi cac cot con lai van lech -> van bat)
             bo = (("fact_inspection", "first_ng"), ("fact_stock_month", "material_code"))
             cmp = {t: [c for c in v if (t, c) not in bo] for t, v in cold.items()}
-            m_old = table_md5(q, cmp)
+            m_old = table_md5(q, cmp, {"kg_node": _NEW_NODE_FILTER})
             bc.build_db(db, fac)
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay
             # B10b-0c them CO Y bang fact_serial_verification (xac nhan lap rap) — cung ngoai pham vi phep so nay
@@ -298,7 +308,12 @@ def docker_part():
                                                        # B09d4b them CO Y tu / mau avgTactTime (o cuoi bang)
                                                        "facts_daily_po": ["tact_sum", "tact_po_count"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
+            # MUSE-42-FIX: phan_loai is a new tree rel (classification, from KG_TREE_RELS / B role),
+            # absent from the old build; its edges are covered by test_mo_hinh_mien and test_mhm_p2a_v2,
+            # so exclude it from the old-vs-new md5 like the B40c rels. core_97_workforce.sql creates
+            # only fact_line_workforce and no kg_edge rel.
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri', 'phan_loai')",
+                                   "kg_node": _NEW_NODE_FILTER})
             m_old_kg = m_old.get("kg_edge")
             diff = sorted(t for t in cold if m_old[t] != m_new[t])
             check("T10 %s: md5 moi bang (cot cu) trung SQL cu; kg_edge tru rel moi trung (%s -> %s) %s"
