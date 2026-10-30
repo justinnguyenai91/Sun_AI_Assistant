@@ -342,6 +342,21 @@ def nap_b(duong_b=None, duong_a=None):
     if not isinstance(b, dict):
         raise MoHinhMienLoi("B empty or not dict")
     a = nap_a(duong_a)
+    # Old A is reported before any B matching: a pre-P2a A (JSON version
+    # below the current one, 2 in app.dw.quet_luoc_do, or no level column
+    # list anywhere) cannot be judged against B at all, it must be
+    # regenerated from the MES backup. A single missing column is NOT old
+    # A: it stays a specific B-mismatch error below, so this check requires
+    # every level in every factory to lack "cot" (or a lower version),
+    # never one missing entry.
+    if isinstance(a, dict) and isinstance(a.get("nha_may"), dict):
+        _old_version = a.get("phien_ban")
+        _levels = [v for d in a["nha_may"].values() if isinstance(d, dict)
+                   for v in (d.get("loai_cap") or {}).values()]
+        _all_missing_cols = bool(_levels) and all("cot" not in v for v in _levels if isinstance(v, dict))
+        if (isinstance(_old_version, (int, float)) and _old_version < 2) or _all_missing_cols:
+            raise MoHinhMienLoi("A cu (phien ban JSON %s) -> sinh lai A: python -m app.dw.quet_luoc_do "
+                                 "--json app/config/luoc_do_mes.json --so-sanh" % (_old_version if _old_version is not None else "khong co"))
     loai, canh = _loai_a(a)
     if set(a["nha_may"]) != set(load_raw.LIVE):
         raise MoHinhMienLoi("A factories %s vs LIVE %s" % (sorted(a["nha_may"]), sorted(load_raw.LIVE)))
