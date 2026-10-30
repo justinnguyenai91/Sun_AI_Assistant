@@ -124,6 +124,7 @@ UNIT = [
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
+    ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py", "tests/test_rv_B112_FIX.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
      ["tests/test_b11c_lop_d.py"], ""),

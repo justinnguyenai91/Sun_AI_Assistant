@@ -3030,14 +3030,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B53e234: ngu canh giua cac luot (ngon ngu luot truoc + doi tuong vua chi ra). Redis tat / loi -> {} = nhu cu
         _nc_key = _ngu_canh_key(session_id, user_id)
         _nc = await _ngu_canh_doc(_nc_key, _rc_ck)
-        # B112: mot luot chi co MOT locale: neu dup wrapper da quyet (cung dau
-        # vao, cung locale_truoc) thi dung luon, khong doan lai; neu khong thi
-        # doan nhu cu. Gia tri nay sau do duoc luu vao _nc nhu cu.
-        _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
-        if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
-            locale = _loc_state
-        else:
-            locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        # B112-FIX (B68): one locale per turn, decided HERE, after the
+        # session ownership check above and after reading this session's own
+        # context. The dedup wrapper no longer decides it, so this code must
+        # not trust any locale the wrapper may have set. The decided locale
+        # is then recorded on request state so _analyze_chinh reuses exactly
+        # this decision instead of detecting a second time without a previous
+        # locale. The value is saved into _nc as before.
+        locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        try:
+            request.state.locale_luot = locale
+        except Exception:
+            pass
         if str(locale) in ktl.MA_NGON_NGU and _nc.get("locale") != locale:
             _nc["locale"] = locale
             await _ngu_canh_ghi(_nc_key, _rc_ck, _nc)
@@ -5355,19 +5359,15 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             sid = _c.get("session_id") or _c.get("sessionId")
             user = _ctx_user_id(_c)
             cau = _b["input"]
-            # B112: khoa dup dung DUNG locale cua luot (co locale_truoc), giong
-            # quyet dinh trong _analyze_impl; gia tri nay di theo luot qua state.
-            try:
-                from app.cache.redis_cache import cache as _rc_dup
-            except Exception:
-                _rc_dup = None
-            _nc_dup = await _ngu_canh_doc(_ngu_canh_key(sid, user), _rc_dup)
+            # B112-FIX (B68): the dedup locale is derived from this request only
+            # (question + declared locale), never from stored session context.
+            # Reading stored context here would touch another user's session
+            # before session ownership is checked. The final locale, which may
+            # use the previous turn's locale, is decided only inside
+            # _analyze_impl, after the ownership check. Two copies of the same
+            # request therefore always get the same dedup locale.
             _cau_chuan = unicodedata.normalize("NFC", cau) if isinstance(cau, str) else cau
-            loc = _effective_locale(_cau_chuan, str(_c.get("locale") or "vi"), _nc_dup.get("locale"))
-            try:
-                request.state.locale_luot = loc
-            except Exception:
-                pass
+            loc = _effective_locale(_cau_chuan, str(_c.get("locale") or "vi"))
             # Moi dau vao khac lam doi ket qua (nha may, locale, token/quyen MES, ten_goi...) phai vao khoa dup,
             # neu khong luot DJVN / token Y nhan lai ket qua cua luot TMS / token X (B68b vong 2).
             # Phan ngoai context cua body (neu FE gui them) cung tinh.
@@ -5442,9 +5442,10 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         body = await request.json()
         body_ctx = ((body or {}).get("context") or {}) if isinstance(body, dict) else {}
         question = _sua_surrogate(str((body or {}).get("input") or ""))
-        # B112: blocks / column_labels dung DUNG locale da quyet cua luot
-        # (dup wrapper gan vao state); chi khi khong co (duong loi) moi doan
-        # lai khong co locale_truoc nhu cu.
+        # B112-FIX: blocks / column_labels use the turn locale decided by
+        # _analyze_impl (recorded on state after the ownership check); only
+        # when it is absent (an error path that returned before that
+        # decision) detect again without a previous locale, as before.
         _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
         if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
             locale = _loc_state

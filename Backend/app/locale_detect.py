@@ -87,8 +87,8 @@ def _sinh_van():
 _VAN = _sinh_van()
 _MOT_AM_TIET_RE = re.compile(
     "(?:" + "|".join(_ONSET) + ")?(?:" + "|".join(_VAN) + ")")
-_NAM_RE = re.compile(r"(?:19|20)\d\d")
-_TU_VAY_CHUNG = {"line"}
+# Shared factory loanwords, like line: target is used in Vietnamese threshold commands.
+_TU_VAY_CHUNG = {"line", "target"}
 # Token TRUNG TINH (khong phai tu cua cau, khong duoc tinh vao luat en-cut).
 # Vong 3 liet ke tung dang (co dau gach cheo dau, co chu cai o dia, co
 # www., co scheme) nen dang nao chua nghi toi lai rot. Vong 4 thay bang
@@ -214,9 +214,15 @@ def _la_cau_tieng_anh_cut(tokens) -> bool:
             continue
         if tok in _EN_FUNCTION_WORDS or tok in _TU_VAY_CHUNG:
             continue
-        if tok == "may" and i + 1 < len(tokens) and _NAM_RE.fullmatch(tokens[i + 1]):
-            khong_tach_chu += 1
-            continue
+        # B112-FIX (B64-0): a calendar name before a 4-digit number is not a
+        # Vietnamese syllable. This is a plain digit check, not a time pattern:
+        # period parsing stays in time_expressions, and no time regex is added
+        # here. A lone number alone is not a period, so it cannot replace this.
+        if tok == "may" and i + 1 < len(tokens):
+            nxt = tokens[i + 1]
+            if len(nxt) == 4 and nxt.isdigit() and nxt[:2] in ("19", "20"):
+                khong_tach_chu += 1
+                continue
         if _MOT_AM_TIET_RE.fullmatch(tok):
             viet += 1
         else:
