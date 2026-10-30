@@ -44,10 +44,10 @@ n = 0
 BASE_COMMIT = "f6c3493"
 
 
-def check(name, cond):
+def check(name, cond, detail=None):
     global fails, n
     n += 1
-    print(("DAT  " if cond else "SAI  ") + name)
+    print(("DAT  " if cond else "SAI  ") + name + ("" if cond or detail is None else " | %s" % (detail,)))
     if not cond:
         fails += 1
 
