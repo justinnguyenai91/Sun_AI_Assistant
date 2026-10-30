@@ -919,7 +919,7 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     never serves a cached index, and every caller falls back instead.
     """
     if not enabled():
-        raise DwUnavailable("warehouse reading is switched off")
+        raise DwUnavailable("warehouse reading switched off")
     from app.planner.factory_registry import api_code
 
     fac = api_code(factory)
@@ -930,7 +930,7 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     else:
         types = tuple(sorted({str(t).strip() for t in node_types if str(t).strip()}))
         if not types:
-            raise DwUnavailable("kg index: no node types")
+            raise DwUnavailable("kg index: types empty")
     snap = (await _run((SQL_SNAPSHOT, (SNAPSHOT_SCHEMA[fac],))))[0]
     version = str(snap[0][0] if snap else "")
     cache_key = (fac, version, types) if version else None
