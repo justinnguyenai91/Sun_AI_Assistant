@@ -121,9 +121,9 @@ try:
     phai_loi("luat.cap chua None", "cap", sua_b=lambda d: lu(d, "L5").update(cap=[None]))
     phai_loi("can_kiem la chuoi 'false'", "can_kiem", sua_b=lambda d: d["chi_so"]["ton_kho"].update(can_kiem="false"))
     phai_loi("gop_len_cha.so_dem sai gia tri", "so_dem", sua_b=lambda d: d["gop_len_cha"].update(so_dem="trung_binh"))
-    phai_loi("ten_loai co loai mo coi (khong ai dung)", "khong dung",
+    phai_loi("ten_loai co loai mo coi (khong ai dung)", "unknown",
              sua_b=lambda d: d["ten_loai"].update(zone_x=d["ten_loai"]["zone"]))
-    phai_loi("chua co 2 cha cho process", "cha", sua_b=lambda d: d["vai_tro_canh"]["chua"].append({"cha": "team", "con": "process"}))
+    phai_loi("chua co 2 cha cho process", "x2", sua_b=lambda d: d["vai_tro_canh"]["chua"].append({"cha": "team", "con": "process"}))
 
     # ---- 1b. YAML trung khoa: PyYAML nuot khoa trung (khoa sau thang) ----
     with open(mhm.DUONG_B, encoding="utf-8") as f:

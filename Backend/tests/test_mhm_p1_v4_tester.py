@@ -160,8 +160,8 @@ KQ_CHUA = [
     ("tu tro: stock->stock", dict(sua_b=lambda d: chua(d).append({"cha": "stock", "con": "stock"}),
                                   sua_a=THEM_A("stock", "stock")), None),
     ("tu tro khong co trong A", dict(sua_b=lambda d: chua(d).append({"cha": "line", "con": "line"})), "line -> line"),
-    ("canh lap hai lan", dict(sua_b=lambda d: chua(d).append(dict(chua(d)[3]))), "hai lan"),
-    ("hai cha chua", dict(sua_b=lambda d: chua(d).append({"cha": "team", "con": "line"}), sua_a=THEM_A("team", "line")), "cha"),
+    ("canh lap hai lan", dict(sua_b=lambda d: chua(d).append(dict(chua(d)[3]))), "twice"), 
+    ("hai cha chua", dict(sua_b=lambda d: chua(d).append({"cha": "team", "con": "line"}), sua_a=THEM_A("team", "line")), "x2"), 
     ("chua rong", dict(sua_b=lambda d: d["vai_tro_canh"].update(chua=[])), None),
     ("goc to chuc ghi nham (zone)", dict(sua_b=lambda d: d["kg"]["to_chuc"].update(goc="zone")), None),
 ]
