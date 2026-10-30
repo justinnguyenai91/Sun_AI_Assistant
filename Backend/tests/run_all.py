@@ -521,6 +521,8 @@ UNIT = [
      ["tests/test_build_core_kg_b40c2_tester.py"], "docker"),
     ("4.2 fix cross-review — B40c T10 / B40c2 R exclude only the new tree rel phan_loai, old rels still byte-equal",
      ["tests/test_rv_42_FIX.py"], ""),
+    ("4.2 fix cross-review round 3 — kg_node/kg_edge on old types and rels, J allows only the MES workforce change, old A asks to regenerate",
+     ["tests/test_rv_42_FIX_V3.py"], ""),
     ("B40g — lần kiểm đầu (first_date/action/sorted_qty, kết quả cuối, GR vượt sorted, lệch mốc go-live)",
      ["tests/test_build_core_b40g.py"], "docker"),
     ("B40g — kiểm thử độc lập (qc NULL có action, i_dte_log_i NULL, UTC+7 31/12, moc DJVN, cột mới không đổi số/cạnh)",
