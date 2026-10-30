@@ -135,5 +135,6 @@ if __name__ == "__main__":
         docker_part()
     else:
         check("docker available", False)
-    print("%s - %d failures (%d checks)" % ("DAT" if fails == 0 else "HONG", fails, n))
+    print("%d/%d ca dung" % (n - fails, n))
+    print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails)
     sys.exit(1 if fails else 0)
