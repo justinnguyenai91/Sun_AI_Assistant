@@ -355,8 +355,9 @@ def nap_b(duong_b=None, duong_a=None):
                    for v in (d.get("loai_cap") or {}).values()]
         _all_missing_cols = bool(_levels) and all("cot" not in v for v in _levels if isinstance(v, dict))
         if (isinstance(_old_version, (int, float)) and _old_version < 2) or _all_missing_cols:
-            raise MoHinhMienLoi("A cu (phien ban JSON %s) -> sinh lai A: python -m app.dw.quet_luoc_do "
-                                 "--json app/config/luoc_do_mes.json --so-sanh" % (_old_version if _old_version is not None else "khong co"))
+            raise MoHinhMienLoi("A cu -> sinh lai A: python -m app.dw.quet_luoc_do "
+                                 "--json app/config/luoc_do_mes.json --so-sanh (missing cot loai cap / cot_nha_may; "
+                                 "phien ban JSON %s)" % (_old_version if _old_version is not None else "khong co"))
     loai, canh = _loai_a(a)
     if set(a["nha_may"]) != set(load_raw.LIVE):
         raise MoHinhMienLoi("A factories %s vs LIVE %s" % (sorted(a["nha_may"]), sorted(load_raw.LIVE)))
