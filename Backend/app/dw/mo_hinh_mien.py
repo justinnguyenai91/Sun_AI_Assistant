@@ -394,9 +394,9 @@ def nap_b(duong_b=None, duong_a=None):
     for k in sorted(set.intersection(*(set(t) for t in canh.values()))):
         if k[0] in kiem.dung and k[1] in kiem.dung and k not in da_khai:
             if k[1] not in chua_con and (k[1] in chua_nut or (k[0] in chua_nut and k[0] not in chua_cha) or not ({k[0], k[1]} & nut_co_vai)):
-                loi.append("canh A %s -> %s: no chua parent" % (k[0], k[1]))
+                loi.append("canh A %s -> %s (%s: %s has no parent)" % (k[0], k[1], "vai_tro_canh.chua", k[1]))
             else:
-                loi.append("canh A %s -> %s: role missing" % (k[0], k[1]))
+                loi.append("canh A %s -> %s (%s: assign one role: %s)" % (k[0], k[1], "vai_tro_canh", ", ".join(VAI_TRO)))
     chua = {(e["cha"], e["con"]) for e in vt["chua"]}
     cha_cua, goc, cay_cua = _cay_chua(chua)
     for con, chas in sorted(cha_cua.items()):
@@ -457,9 +457,9 @@ def nap_b(duong_b=None, duong_a=None):
     # kg.to_chuc: goc phai la goc cay 'chua' va co canh
     goc_tc = b["kg"]["to_chuc"]["goc"]
     if goc_tc not in goc:
-        loi.append("to_chuc.goc %r invalid (%s)" % (goc_tc, goc))
+        loi.append("%s %r invalid: not %s root (%s)" % ("to_chuc.goc", goc_tc, "'chua'", goc))
     elif not canh_to_chuc(b):
-        loi.append("to_chuc.goc %r empty" % goc_tc)
+        loi.append("%s %r: %s tree under root empty" % ("to_chuc.goc", goc_tc, "'chua'"))
     if VAI_TRO[0] not in b["kg"]["rel"]:   # cay to chuc (canh 'chua') la khung cua KG
         loi.append("kg.rel needs %s" % VAI_TRO[0])
     if loi:
