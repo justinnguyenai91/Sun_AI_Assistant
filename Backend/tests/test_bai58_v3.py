@@ -7,10 +7,14 @@ Checks, with expectations taken from the task statement only:
      yaml.safe_load (valid YAML must load identically).
   3. Duplicate keys and syntax errors raise YamlChatLoi carrying the
      file name and a line (fail fast, no silent {} fallback).
-  4. Ratchet (AST): no yaml.safe_load / yaml.load call in app/ outside
-     yaml_chat.py, including `from yaml import safe_load` and aliases
-     such as `import yaml as y`. Exceptions are declared by file with
-     a reason, never by function name.
+  4. Ratchet (AST): no PyYAML load entry point in app/ outside
+     yaml_chat.py: load / safe_load / full_load / unsafe_load and
+     their *_load_all variants, including `from yaml import <func>`,
+     aliases such as `import yaml as y`, `getattr(yaml, <name>)`
+     (a non-constant name is also rejected), and
+     `yaml.__dict__[<name>]`. The entry-point list lives in the
+     single LOAD_FUNCS constant below. Exceptions are declared by
+     file with a reason, never by function name.
   5. Migrated loaders propagate YamlChatLoi for broken YAML while
      keeping their documented fallbacks for a missing file, a missing
      key, or a wrong type.
@@ -117,9 +121,18 @@ if isinstance(err, YamlChatLoi):
 EXCEPTIONS = {}
 
 
+# Single source of truth for every PyYAML load entry point the ratchet
+# must keep out of app/ outside yaml_chat.py (S2 round 2).
+LOAD_FUNCS = frozenset({
+    "load", "safe_load", "full_load", "unsafe_load",
+    "load_all", "safe_load_all", "full_load_all", "unsafe_load_all",
+})
+
+
 def _yaml_load_lines(tree):
     aliases = set()
     imported = set()
+    bad = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for a in node.names:
@@ -127,18 +140,35 @@ def _yaml_load_lines(tree):
                     aliases.add(a.asname or "yaml")
         elif isinstance(node, ast.ImportFrom) and node.module == "yaml":
             for a in node.names:
-                if a.name in ("safe_load", "load"):
+                if a.name == "*":
+                    bad.add(node.lineno)
+                elif a.name in LOAD_FUNCS:
                     imported.add(a.asname or a.name)
-    bad = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call):
+        if isinstance(node, ast.Attribute) and node.attr in LOAD_FUNCS:
+            if isinstance(node.value, ast.Name) and node.value.id in aliases:
+                bad.add(node.lineno)
+        elif isinstance(node, ast.Name) and node.id in imported:
+            bad.add(node.lineno)
+        elif isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Attribute) and func.attr in ("safe_load", "load"):
-                if isinstance(func.value, ast.Name) and func.value.id in aliases:
-                    bad.append(node.lineno)
-            elif isinstance(func, ast.Name) and func.id in imported:
-                bad.append(node.lineno)
-    return bad
+            if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
+                target, name = node.args[0], node.args[1]
+                if isinstance(target, ast.Name) and target.id in aliases:
+                    if not isinstance(name, ast.Constant):
+                        bad.add(node.lineno)
+                    elif isinstance(name.value, str) and name.value in LOAD_FUNCS:
+                        bad.add(node.lineno)
+        elif isinstance(node, ast.Subscript):
+            value = node.value
+            if (isinstance(value, ast.Attribute) and value.attr == "__dict__"
+                    and isinstance(value.value, ast.Name) and value.value.id in aliases):
+                key = node.slice
+                if not isinstance(key, ast.Constant):
+                    bad.add(node.lineno)
+                elif isinstance(key.value, str) and key.value in LOAD_FUNCS:
+                    bad.add(node.lineno)
+    return sorted(bad)
 
 
 ratchet_bad = []
@@ -157,7 +187,7 @@ for root, dirs, files in os.walk(APP_DIR):
             continue
         if lines and rel not in EXCEPTIONS:
             ratchet_bad.append((rel, lines))
-check("no yaml.safe_load / yaml.load in app/ outside yaml_chat.py", not ratchet_bad,
+check("no PyYAML load entry point in app/ outside yaml_chat.py", not ratchet_bad,
       ratchet_bad)
 check("every ratchet exception has a reason",
       all(isinstance(v, str) and v.strip() for v in EXCEPTIONS.values()), EXCEPTIONS)
