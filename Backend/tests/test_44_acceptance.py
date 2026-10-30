@@ -503,10 +503,14 @@ def raw_cases():
         raw_sql = [sql for sql, _ in warehouse.queries if "thong_so" in sql]
         check("raw_serials reads eq.thong_so in parameterized SQL",
               bool(raw_sql) and all("$" in sql for sql in raw_sql), raw_sql)
-        leaked = [sql for sql in raw_sql if "FAC01" in sql or TRACE_SERIAL in sql or "SN-A" in sql]
-        check("raw_serials SQL text holds no argument value (no string-built query)", not leaked, leaked)
+        # A string-built query changes text with its arguments; calls above differ in factory, ids and
+        # comment, so a parameterized statement has ONE text. Fixed factory->schema constants (C9) may
+        # appear in that text; serial values never may.
+        leaked = [sql for sql in raw_sql if TRACE_SERIAL in sql or "SN-A" in sql]
+        check("raw_serials SQL text holds no argument value (no string-built query)",
+              not leaked and len(set(raw_sql)) == 1, leaked or sorted(set(raw_sql)))
         check("raw_serials SQL counts serials with count(DISTINCT ... serial_no) in the statement text",
-              bool(raw_sql) and all(re.search(r"count\s*\(\s*distinct\s+[\w.]*serial_no", " ".join(sql.lower().split())) for sql in raw_sql), raw_sql)
+              bool(raw_sql) and all(re.search(r"count\s*\(\s*distinct\s+(nullif\s*\(\s*)?[\w.]*serial_no", " ".join(sql.lower().split())) for sql in raw_sql), raw_sql)
         check("C7 raw_serials SQL never takes the cutoff from a max( scan of the view",
               bool(raw_sql) and all("max(" not in sql.lower().replace(" ", "") for sql in raw_sql), raw_sql)
         check("raw_serials never logs a serial value",

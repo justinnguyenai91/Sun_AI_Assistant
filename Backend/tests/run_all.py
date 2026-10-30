@@ -1689,7 +1689,7 @@ UNIT = [
       "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
     ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
     # MUSE-44-ACC (29/10): acceptance for 4.4 G1 scan_compare + G2 dw_reader.raw_serials (design 4.4 sections 4, 5, 7)
-    ("MUSE-44-ACC — 4.4 acceptance: scan_compare compare/split_period/merge_parts + dw_reader.raw_serials DISTINCT/half-open/unlabeled + cross-review rv cases (SQL-driven fake, split validation with cutoff None)", ["tests/test_44_acceptance.py", "tests/test_rv_44_ACC.py"], ""),
+    ("MUSE-44-ACC — 4.4 acceptance: scan_compare compare/split_period/merge_parts + dw_reader.raw_serials DISTINCT/half-open/unlabeled + cross-review rv cases (SQL-driven fake, split validation with cutoff None)", ["tests/test_44_acceptance.py", "tests/test_rv_44_ACC.py", "tests/test_rv_44_ACC_V3.py"], ""),
     # MUSE-43-G3 (29/10): noi node_resolver vao _kiem_ma_go sau co HIEU_CAU_KHUNG (tat/bong/bat);
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
