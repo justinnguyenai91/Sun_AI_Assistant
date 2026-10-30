@@ -516,8 +516,12 @@ function App() {
         : nextLocale;
       if (answerLocale !== nextLocale) setLocale(answerLocale);
 
-      // B59: request_id cua luot gan vao tin AI CUOI -> mot nhom nut 👍/👎 moi luot
-      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, answerLocale), data?.request_id);
+      // B112-FIX (B59): the turn locale is the backend answer locale, not the
+      // frontend guess, so from here on this turn uses it for its messages.
+      // The reply still gets its request_id through attachRequestId, as before,
+      // so one feedback button group belongs to this turn.
+      nextLocale = answerLocale;
+      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, nextLocale), data?.request_id);
 
       // Remember last successful data query so we can refresh it later.
       if (Array.isArray(assistantMsgs) && assistantMsgs.some((m) => m?.type === "table" && Array.isArray(m?.rows) && m.rows.length > 0)) {
