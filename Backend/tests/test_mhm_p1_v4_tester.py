@@ -84,7 +84,7 @@ for ten, raw in KHOA_TRUNG:
     kq, msg = thu(raw=raw)
     check("khoa trung [%s] -> MoHinhMienLoi" % ten, kq == "loi", (kq, str(msg)[:150]))
     if kq == "loi":
-        check("khoa trung [%s]: thong bao 'trung khoa' + dong" % ten, "trung khoa" in msg and "dong" in msg, msg[:200])
+        check("khoa trung [%s]: thong bao 'trung khoa' + dong" % ten, "trung khoa" in msg and "line" in msg, msg[:200])
 
 # yaml_chat truc tiep
 for ten, doc in (("so nguyen", "1: a\n1: b\n"), ("bool true/True", "true: a\nTrue: b\n"), ("cung gia tri", "a: 1\na: 1\n"),

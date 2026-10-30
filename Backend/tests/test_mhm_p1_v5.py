@@ -106,7 +106,7 @@ for ten, doc, khoa in MERGE_TRUNG:
     kq, v = nap(doc)
     check("trung quanh merge [%s] -> YamlTrungKhoa" % ten, kq == "loi" and isinstance(v, yaml_chat.YamlTrungKhoa), (kq, str(v)[:160]))
     if kq == "loi":
-        check("trung quanh merge [%s]: thong bao co khoa %s + dong" % (ten, khoa), khoa in str(v) and "dong" in str(v), str(v)[:200])
+        check("trung quanh merge [%s]: thong bao co khoa %s + dong" % (ten, khoa), khoa in str(v) and "line" in str(v), str(v)[:200])
 
 # ---------------------------------------------------------------- 2. hop dong loi: moi loi nap -> YamlChatLoi (ten tep + dong)
 CU_PHAP = [
@@ -157,7 +157,7 @@ kq, msg, jb = thu_b(VB.encode("utf-8").replace(b"x\xc6\xb0\xe1\xbb\x9fng", b"x\x
 check("nap_b B khong UTF-8 -> MoHinhMienLoi co ten tep", kq == "loi" and os.path.basename(jb) in msg, (kq, str(msg)[:200]))
 kq, msg, jb = thu_b(sua_van_ban("  so_dem: cong\n", "  so_dem: cong\n  so_dem: cong\n"))
 check("nap_b trung khoa -> MoHinhMienLoi 'trung khoa' + ten tep + dong",
-      kq == "loi" and "trung khoa" in msg and os.path.basename(jb) in msg and "dong" in msg, (kq, str(msg)[:200]))
+      kq == "loi" and "trung khoa" in msg and os.path.basename(jb) in msg and "line" in msg, (kq, str(msg)[:200]))
 _mb = sua_van_ban("  factory: {ten_vi: [nhà máy], ten_en: [factory], ten_ko: [공장]}\n",
                   "  factory: &tl {ten_vi: [nhà máy], ten_en: [factory], ten_ko: [공장]}\n")
 _mb = _mb.replace("  plant: {ten_vi: [xưởng], ten_en: [plant], ten_ko: [플랜트]}\n",
