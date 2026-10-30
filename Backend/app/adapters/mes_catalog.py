@@ -103,7 +103,7 @@ class MesCatalogAdapter:
                     break
         base = (base or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
         if not base:
-            raise RuntimeError("catalogue: no factory base URL")
+            raise RuntimeError("catalogue: factory base missing")
         prefix = (os.getenv("EXTERNAL_API_PREFIX") or "").rstrip("/")
         endpoints = _load_endpoints()
         if self.node_type is not None:
