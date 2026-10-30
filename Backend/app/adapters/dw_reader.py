@@ -831,9 +831,9 @@ def _kg_node_types_from_b() -> Tuple[str, ...]:
         mapping = (b.get("kg") or {}).get("ten_loai_kg") or {}
         types = sorted({str(mapping.get(loai, loai)) for loai in (b.get("ten_loai") or {})})
     except Exception as e:  # noqa: BLE001 -- B unreadable means the index cannot be built
-        raise DwUnavailable("kg node types from B unavailable") from e
+        raise DwUnavailable("kg node types unavailable") from e
     if not types:
-        raise DwUnavailable("kg node types from B empty")
+        raise DwUnavailable("kg node types empty")
     return tuple(types)
 
 
@@ -846,9 +846,9 @@ def _kg_rels_from_b() -> Tuple[str, ...]:
         rels = (b.get("kg") or {}).get("rel") or {}
         out = sorted({str(rel).strip() for rel in rels if str(rel).strip()})
     except Exception as e:  # noqa: BLE001 -- B unreadable means the index cannot be built
-        raise DwUnavailable("kg edge rels from B unavailable") from e
+        raise DwUnavailable("kg edge rels unavailable") from e
     if not out:
-        raise DwUnavailable("kg edge rels from B empty")
+        raise DwUnavailable("kg edge rels empty")
     return tuple(out)
 
 
@@ -894,7 +894,7 @@ def _kg_edge(row: Any, rels: Any = None) -> Dict[str, Any]:
         raise DwUnavailable("kg edge row invalid")
     rel = str(row["rel"] or "").strip()
     if not rel or (rels is not None and rel not in rels):
-        raise DwUnavailable("kg edge rel not declared in B")
+        raise DwUnavailable("kg edge rel undeclared")
     return {"src_type": str(row["src_type"] or ""), "src_id": src_id, "rel": rel,
             "dst_type": str(row["dst_type"] or ""), "dst_id": dst_id}
 
@@ -919,7 +919,7 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     never serves a cached index, and every caller falls back instead.
     """
     if not enabled():
-        raise DwUnavailable("warehouse reading is switched off")
+        raise DwUnavailable("warehouse reading switched off")
     from app.planner.factory_registry import api_code
 
     fac = api_code(factory)
@@ -930,7 +930,7 @@ async def kg_index(factory: str, node_types: Any = None, *, alias_path: Any = No
     else:
         types = tuple(sorted({str(t).strip() for t in node_types if str(t).strip()}))
         if not types:
-            raise DwUnavailable("kg index: no node types")
+            raise DwUnavailable("kg index: types empty")
     snap = (await _run((SQL_SNAPSHOT, (SNAPSHOT_SCHEMA[fac],))))[0]
     version = str(snap[0][0] if snap else "")
     cache_key = (fac, version, types) if version else None

@@ -1243,6 +1243,10 @@ khung:
                    nhan: null, lo: null, serial: null, cua_toi: null,
                    # MUSE-43-G1-V2: node-resolver mapping (4.3 section 7), aligned with 42-NO
                    ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code}
+  # MUSE-43-FIX-L2 item 2: shared answer sentences (vi, en, ko) whose text lives in this common
+  # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
+  cau_chung:
+    kg_not_in_catalog: {vi: "Phần tử này chưa có trong danh mục tới tối qua.", en: "This item was not in the catalogue as of last night.", ko: "이 항목은 어젯밤 기준으로 목록에 없었습니다."}
   # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
   # A non-null value must be a filter key the layers below already accept; null means the new path
   # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph

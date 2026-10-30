@@ -1562,6 +1562,17 @@ UNIT = [
      "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
      "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
      ["tests/test_bai56.py"], ""),
+    ("BAI 56 REST - remaining scanner-counted functions (dw_reader.kg_index/_kg_*, mes_catalog.lookup_code, "
+     "mo_hinh_mien.nap_b, yaml_chat._kiem_trung): short English internal messages, exception types unchanged, "
+     "no new scanner exception entries",
+     ["tests/test_bai56_rest.py"], ""),
+    ("BAI 56 REST reviewer (M1 cross-review) - nap_b messages keep contract tokens: vai_tro_canh.chua: for a "
+     "dropped chua edge, generic assign one role for other roles, to_chuc.goc names the chua tree",
+     ["tests/test_rv_BAI56_REST.py"], ""),
+    ("RV 42 NO V2 - nap_b role messages for every chua edge + planner canonical-only whitelist + luoc_do ontology",
+     ["tests/test_rv_42_NO_V2.py"], ""),
+    ("MUSE-R-BAI56-REST-V2 - reviewer probes for nap_b contract tokens round 2",
+     ["tests/test_rv_BAI56_REST_V2.py"], ""),
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
@@ -1691,6 +1702,13 @@ UNIT = [
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
      ["tests/test_43_g3_noi.py"], ""),
+    # MUSE-43-FIX-L2 (30/10): ghim 4 sua ratchet cua 4.3 — LOI_KHAI_BAO noi len o node_filters (BAI 54 R4),
+    # cau kg_not_in_catalog tu nguon chu chung ontology (BAI 59), nhan dw_reader ngan kieu nhan cu (BAI 56 I1),
+    # danh muc khung chi them loai 4.3 khi co thoi gian khong tat (MUSE 3.2 byte goc)
+    ("MUSE-43-FIX-L2 — 4 ghim hồi quy ratchet 4.3: LOI_KHAI_BAO nổi lên, câu chung ontology, nhãn dw_reader, cổng prompt theo cờ thời gian",
+     ["tests/test_43_fix_l2.py"], ""),
+    ("MUSE-R-43-FIX-L2 — reviewer probes for the 4.3 ratchet fixes",
+     ["tests/test_rv_43_FIX_L2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

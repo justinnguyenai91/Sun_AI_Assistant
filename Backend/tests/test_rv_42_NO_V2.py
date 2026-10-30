@@ -130,5 +130,6 @@ sql_path = os.path.join(BACKEND, "app", "dw", "sql", "core_98_kg.sql")
 long_lines = [(i + 1, len(l.rstrip("\n"))) for i, l in enumerate(open(sql_path, encoding="utf-8")) if len(l.rstrip("\n")) > 125]
 check("core_98_kg.sql: no line > 125 chars", not long_lines, long_lines[:3])
 
-print("%s - %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("%d/%d ca dung" % (total - fails, total))
+print("DAT — 0 loi" if not fails else "CO LOI — %d loi" % fails)
 sys.exit(1 if fails else 0)

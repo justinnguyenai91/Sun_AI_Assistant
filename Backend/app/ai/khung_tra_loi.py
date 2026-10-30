@@ -411,6 +411,23 @@ def ten_loai_bieu_do(loai: Any, locale: Any) -> str:
     return b[ngon_ngu(locale)] if b else str(loai)
 
 
+def _cau_chung(ma: str) -> tuple:
+    """Cau (vi, en, ko) doc tu nguon chu chung: ontology.yaml, muc khung.cau_chung.
+
+    MUSE-43-FIX-L2 item 2: the Korean text of a shared sentence lives in the
+    common text source, not as a literal in this module (BAI 59 ratchet).
+    """
+    import os
+
+    import yaml
+
+    path = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+    with open(path, encoding="utf-8") as handle:
+        doc = yaml.safe_load(handle) or {}
+    entry = (((doc.get("khung") or {}).get("cau_chung") or {}).get(ma)) or {}
+    return (str(entry["vi"]), str(entry["en"]), str(entry["ko"]))
+
+
 _CAU: Dict[str, tuple] = {
     # ---- tra loi khong qua LLM trong app.py
     "xep_hang_thap": ("**%(ten)s** có **%(chi_so)s = %(gt)s** — thấp nhất trong %(n)d dòng của bảng vừa xem.",
@@ -459,9 +476,7 @@ _CAU: Dict[str, tuple] = {
     # carries its own reason phrase, so a mixed list still fits on one line. Clarify lines ask again per plan code.
     # Design 4.3 law 6: an element missing from the warehouse and not found in
     # the MES catalogue (or with no catalogue endpoint available at all).
-    "kg_not_in_catalog": ("Phần tử này chưa có trong danh mục tới tối qua.",
-                          "This item was not in the catalogue as of last night.",
-                          "이 항목은 어젯밤 기준으로 목록에 없었습니다."),
+    "kg_not_in_catalog": _cau_chung("kg_not_in_catalog"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",
                           "Not covered yet: %(names)s.",
                           "아직 답변할 수 없습니다: %(names)s."),
