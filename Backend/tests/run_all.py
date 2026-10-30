@@ -1649,6 +1649,9 @@ UNIT = [
     # BAI58 v3 round 2 (S2 review): dw_reader._kg_aliases must not swallow YamlChatLoi; ratchet must catch every PyYAML load entry point
     ("BAI58 v3 review — kg_aliases raises YamlChatLoi on broken alias YAML, ratchet rejects full_load / unsafe_load / *_load_all / getattr / from-import bypasses",
      ["tests/test_rv_BAI58_V3.py"], ""),
+    # BAI58 v3 round 2 cross-review (M2): 11 probe cases, duplicate key / syntax error on loaders not covered by the task tests
+    ("BAI58 v3 cross-review probes — registry, metrics, tra_kho schema, mes_catalog endpoints, nhan_dinh, phep_tinh, query_builder raise YamlChatLoi; valid files still load",
+     ["tests/test_rv_BAI58_V3_v2.py"], ""),
 
     # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
     # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay); MHM-B1-LOC DOI CO CHU Y dau van tay
