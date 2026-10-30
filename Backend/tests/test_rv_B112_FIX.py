@@ -61,5 +61,6 @@ check("same request gives same dedup key", khoa_dup("s-rv", "user-a", "target OE
 vt_other = van_tay_ngu_canh(dict(ctx, factoryCode="DJVN"), loc, None, "Bearer token-rv")
 check("different factory gives different dedup key", khoa_dup("s-rv", "user-a", "target OEE 90%", vt1) != khoa_dup("s-rv", "user-a", "target OEE 90%", vt_other))
 
-print("RV-B112-FIX DAT %d / LOI %d / %d ca" % (total - fails, fails, total))
+print("RV-B112-FIX %d/%d ca dung" % (total - fails, total))
+print(("DAT — 0 loi" if not fails else "CO LOI — %d loi" % fails))
 sys.exit(1 if fails else 0)

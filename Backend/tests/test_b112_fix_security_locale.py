@@ -79,5 +79,6 @@ check("FE attaches request_id to the reply", "attachRequestId(normalizeAnalyzeRe
 check("FE turn locale becomes the backend answer locale", "nextLocale = answerLocale;" in app_jsx)
 check("FE still syncs the global locale to the answer locale", "setLocale(answerLocale)" in app_jsx)
 
-print("B112-FIX DAT %d / LOI %d / %d ca" % (total - fails, fails, total))
+print("B112-FIX %d/%d ca dung" % (total - fails, total))
+print(("DAT — 0 loi" if not fails else "CO LOI — %d loi" % fails))
 sys.exit(1 if fails else 0)
