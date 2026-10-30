@@ -103,9 +103,12 @@ _EQ_CUTOFF_CASE = (
     + " ".join("WHEN %s THEN obj_description(%s::regclass, %s)" % (_sql_literal(api), _sql_literal(schema + ".thong_so"), _sql_literal("pg_class")) for api, schema in EQ_PARENT_SCHEMA.items())
     + " ELSE NULL END"
 )
-_EQ_SNAPSHOT_CASE = (
+# The snapshot is the core-schema comment, like every other reader here
+# (SQL_SNAPSHOT with SNAPSHOT_SCHEMA): on a real warehouse the eq-schema
+# comment is empty, so reading it would always answer an empty snapshot.
+_SNAPSHOT_CASE = (
     "CASE $1 "
-    + " ".join("WHEN %s THEN obj_description(to_regnamespace(%s)::oid, %s)" % (_sql_literal(api), _sql_literal(schema), _sql_literal("pg_namespace")) for api, schema in EQ_PARENT_SCHEMA.items())
+    + " ".join("WHEN %s THEN obj_description(to_regnamespace(%s)::oid, %s)" % (_sql_literal(api), _sql_literal(schema), _sql_literal("pg_namespace")) for api, schema in SNAPSHOT_SCHEMA.items())
     + " ELSE NULL END"
 )
 # Design 4.4 section 5 as fixed in section 8 (round 2): one parameterised query
@@ -120,7 +123,7 @@ SQL_RAW_SERIALS = (
     "SELECT GROUPING(equipment_id) AS is_total, equipment_id, "
     "count(DISTINCT NULLIF(serial_no, " + _sql_literal("") + ")) AS serials, "
     "count(*) FILTER (WHERE serial_no IS NULL OR serial_no = " + _sql_literal("") + ") AS unlabeled, "
-    + _EQ_CUTOFF_CASE + " AS cutoff, " + _EQ_SNAPSHOT_CASE + " AS snapshot "
+    + _EQ_CUTOFF_CASE + " AS cutoff, " + _SNAPSHOT_CASE + " AS snapshot "
     "FROM eq.thong_so WHERE factory = $1 AND equipment_id = ANY($2::bigint[]) "
     "AND thoi_gian_vn >= $3 AND thoi_gian_vn < $4 "
     "GROUP BY GROUPING SETS ((), (equipment_id))"
@@ -1049,7 +1052,7 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
     equipment, and unlabeled counts the rows whose serial is NULL or empty
     (they never enter serials). The cutoff is the load-time parent-table
     comment parsed from the same query; None when the comment is missing or
-    malformed. The snapshot is the schema comment in the same query, in the
+    malformed. The snapshot is the core-schema comment in the same query, in the
     dd/mm form the other readers return, or the raw value when it is
     already in another readable form. Serial values are never logged.
 
@@ -1094,10 +1097,10 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
                 total_cutoff = row["cutoff"]
             except Exception:  # noqa: BLE001 -- a missing comment column reads as no cutoff
                 total_cutoff = None
-            try:
-                total_snapshot = row["snapshot"]
-            except Exception:  # noqa: BLE001 -- a missing snapshot column reads as empty
-                total_snapshot = None
+            # No fallback here: a missing snapshot column is a programming
+            # error and must surface, while a genuinely empty comment
+            # still reads as "" through _snapshot below.
+            total_snapshot = row["snapshot"]
         else:
             equipment_id = row["equipment_id"]
             if isinstance(equipment_id, bool) or equipment_id is None:

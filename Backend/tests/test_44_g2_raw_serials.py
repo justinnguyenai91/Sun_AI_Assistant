@@ -9,6 +9,7 @@ import asyncio
 import io
 import math
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 
@@ -221,6 +222,69 @@ def comment_sql_cases():
     check("the view definition gains no cutoff column", "cutoff" not in le.view_sql())
 
 
+# Round 3 (C8): the snapshot CASE must point at the core schemas, not the
+# eq schemas. This fake evaluates the CASE expressions in the fixed SQL
+# against an independent catalog instead of returning a preset snapshot,
+# so pointing the CASE back at an eq schema answers "" and fails here.
+SCHEMA_COMMENTS = {"core_tms": "raw_tms_20260918", "core_djvn": "raw_djvn_20260918",
+                  "eq_tms": None, "eq_djvn": None}
+_SNAPSHOT_CASE_RE = re.compile(r"WHEN '([^']+)' THEN obj_description\(to_regnamespace\('([^']+)'\)")
+
+
+class SchemaFakeConn:
+    def __init__(self, warehouse):
+        self.warehouse = warehouse
+
+    async def fetch(self, sql, *args):
+        if sql != dw_reader.SQL_RAW_SERIALS:
+            raise ValueError("unexpected SQL (not the fixed raw_serials statement)")
+        self.warehouse.fetches += 1
+        fac = args[0]
+        schema = dict(_SNAPSHOT_CASE_RE.findall(sql)).get(fac)
+        snapshot = SCHEMA_COMMENTS.get(schema) if schema else None
+        cutoff = "cutoff=2026-10-28T23:59:00+07:00"
+        return [{"is_total": 1, "equipment_id": None, "serials": 3, "unlabeled": 2,
+                 "cutoff": cutoff, "snapshot": snapshot},
+                {"is_total": 0, "equipment_id": 10, "serials": 2, "unlabeled": 1,
+                 "cutoff": cutoff, "snapshot": snapshot},
+                {"is_total": 0, "equipment_id": 20, "serials": 2, "unlabeled": 1,
+                 "cutoff": cutoff, "snapshot": snapshot}]
+
+    async def close(self):
+        return None
+
+    def terminate(self):
+        return None
+
+
+class SchemaFakeWarehouse:
+    def __init__(self):
+        self.fetches = 0
+
+    async def connect(self, dsn, **kw):
+        return SchemaFakeConn(self)
+
+
+def snapshot_schema_cases():
+    warehouse = SchemaFakeWarehouse()
+    check("snapshot CASE points at the core schemas, not the eq schemas",
+          "WHEN 'FAC01' THEN obj_description(to_regnamespace('core_tms')" in dw_reader.SQL_RAW_SERIALS
+          and "WHEN 'DJVN1' THEN obj_description(to_regnamespace('core_djvn')" in dw_reader.SQL_RAW_SERIALS)
+    dw_reader.asyncpg.connect = warehouse.connect
+    try:
+        for factory in ("TMS", "DJVN"):
+            dw_reader._sem = None
+            warehouse.fetches = 0
+            out = run(dw_reader.raw_serials(factory, [10, 20], T0, T1))
+            check("%s snapshot is the core-schema comment in dd/mm form" % factory, out["snapshot"] == "18/09")
+            check("%s cutoff still parses from the parent-table comment" % factory, out["cutoff"] is not None)
+            check("%s serials and by_equipment are unchanged" % factory,
+                  out["serials"] == 3 and out["by_equipment"] == {10: 2, 20: 2})
+            check("%s uses exactly one fetch" % factory, warehouse.fetches == 1)
+    finally:
+        dw_reader.asyncpg.connect = WAREHOUSE.connect
+
+
 def main():
     saved = {k: os.environ.get(k) for k in ("DW_READ_DSN", "DW_READ_TIMEOUT_S")}
     os.environ["DW_READ_DSN"] = "postgresql://sun_reader@sun_dw:5432/sun_core"
@@ -231,6 +295,7 @@ def main():
         error_cases()
         cutoff_cases()
         comment_sql_cases()
+        snapshot_schema_cases()
     finally:
         dw_reader.asyncpg.connect = REAL_CONNECT
         for k, v in saved.items():
