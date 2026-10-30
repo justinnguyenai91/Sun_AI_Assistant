@@ -20,8 +20,10 @@ Ca pha:
 Chay: python tests/test_build_core_kg_b40c2_tester.py (tu Backend).
 """
 import io
+import json
 import logging
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -53,20 +55,25 @@ def check(name, cond):
 
 
 # ---- R (khong can DB): SQL bao tri / pm keys cua module cu vs moi trung tung byte
+# MUSE-42-FIX round 3: the probe returns one SQL string PER rel name, plus the
+# KG tree pairs, so the tester can compare byte-for-byte per rel that the old
+# build already had. A single 'other' string cannot do that: 'chua' is one rel
+# name shared by the old org tree and the new 4.2 trees, so its branches must
+# be compared per tree edge (see the R check in docker_part), not as a whole.
+# B40d1: ncc_dat_mua la rel moi (khong co o 0f0ffac) -> ngoai phep so tung byte, kiem o test_build_core_kg_b40d1
+# B42b (B37b): po_quet_tram co y bo luot quet ngay NULL -> ngoai phep so tung byte, kiem o test_build_core_golive_hong
+# phan_loai is a new tree rel, absent from the old build; covered by
+# test_mo_hinh_mien and test_mhm_p2a_v2, so it is out of this comparison like
+# ncc_dat_mua. core_97_workforce.sql creates only fact_line_workforce and no kg_edge rel.
 _PROBE = (
     "import sys, json; sys.path.insert(0, sys.argv[1]); from app.dw import build_core as b; "
     "out = {}\n"
     "for f in ('FAC01', 'DJVN1'):\n"
-    "    out[f + '|pm_edge'] = b._kg_edge_src_sql(f, ('may_bao_tri',), as_of='2026-12-31')\n"
-    "    out[f + '|pm_keys'] = b._pm_keys_sql(f, '2026-12-31')\n"
-    "    out[f + '|other'] = b._kg_edge_src_sql(f, tuple(r for r in [x[1] for x in b.KG_RELS] "
-    # B40d1: ncc_dat_mua la rel moi (khong co o 0f0ffac) -> ngoai phep so tung byte, kiem o test_build_core_kg_b40d1
-    # B42b (B37b): po_quet_tram co y bo luot quet ngay NULL -> ngoai phep so tung byte, kiem o test_build_core_golive_hong
-    # MUSE-42-FIX: phan_loai is a new tree rel (classification, from KG_TREE_RELS / B role),
-    # absent from the old build; covered by test_mo_hinh_mien and test_mhm_p2a_v2, so it is out of
-    # this byte-for-byte comparison like ncc_dat_mua. core_97_workforce.sql creates only
-    # fact_line_workforce and no kg_edge rel.
-    "if r not in ('khieu_nai', 'ncc_dat_mua', 'po_quet_tram', 'phan_loai')), as_of='2026-12-31')\n"
+    "    _rels = sorted({x[1] for x in b.KG_RELS} - {'khieu_nai', 'ncc_dat_mua', 'po_quet_tram', 'phan_loai'})\n"
+    "    out[f] = {'pm_edge': b._kg_edge_src_sql(f, ('may_bao_tri',), as_of='2026-12-31'), "
+    "'pm_keys': b._pm_keys_sql(f, '2026-12-31'), "
+    "'other': {r: b._kg_edge_src_sql(f, (r,), as_of='2026-12-31') for r in _rels}, "
+    "'tree': [[row[5], row[0]] for row in b.KG_TREE]}\n"
     "print(json.dumps(out, sort_keys=True))\n")
 
 
@@ -190,24 +197,73 @@ def docker_part():
         subprocess.run(["tar", "-x", "-C", old_dir], input=arc.stdout, check=True)
         old_sql = os.path.join(old_dir, "app", "dw", "sql")
 
-        # R: module cu vs moi (khong DB)
+        # R: module cu vs moi (khong DB), so tung rel co o cu
         ro, so, eo = probe(old_dir)
         rn, sn, en = probe(BACKEND)
         check("R probe module cu/moi chay duoc %s %s" % (eo, en), ro == 0 and rn == 0)
-        # B09c2b6 doi CO Y INSP_FILTER (bo lan kiem theo nhan cua nhan / dot in DELETED). Canh kiem nhap cua graph chi
-        # lay lan kiem CO dong ke hoach nen dieu kien them khong doi so -> thay lai bo loc cu roi so tung byte
-        sn_cmp = sn.replace(bc.INSP_FILTER, "i." + bc.STATE_LIVE)
-        # ... va move_filter (ca ba nhanh them bo nhan / dot in DELETED)
-        for _a in ("r", "g", "h"):
-            sn_cmp = sn_cmp.replace(" AND " + bc.label_live(_a), "")
-        # B36d doi CO Y last cua canh cay = least(ngay xoa con, ngay xoa cha) (chu SP H12=a) -> bo phan ngay cha roi so
-        for _c, _ct, _ci, _pid, _pfc, _p, _ptab, _ppk in bc.KG_TREE:
-            sn_cmp = sn_cmp.replace(
-                ", (SELECT max(y.i_dte_log_u) FROM public.%s y WHERE (y.%s, y.i_factory_code) = (x.%s, x.%s) "
-                "AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i)::date)" % (_ptab, _ppk, _pid, _pfc), "")
-        sn_cmp = sn_cmp.replace("least(CASE WHEN x.i_state = 'DELETED'", "CASE WHEN x.i_state = 'DELETED'")
+
+        def _adjust(sql):
+            # B09c2b6 doi CO Y INSP_FILTER (bo lan kiem theo nhan cua nhan / dot in DELETED). Canh kiem nhap cua graph chi
+            # lay lan kiem CO dong ke hoach nen dieu kien them khong doi so -> thay lai bo loc cu roi so tung byte
+            s = sql.replace(bc.INSP_FILTER, "i." + bc.STATE_LIVE)
+            # ... va move_filter (ca ba nhanh them bo nhan / dot in DELETED)
+            for _a in ("r", "g", "h"):
+                s = s.replace(" AND " + bc.label_live(_a), "")
+            # B36d doi CO Y last cua canh cay = least(ngay xoa con, ngay xoa cha) (chu SP H12=a) -> bo phan ngay cha roi so
+            for _c, _ct, _ci, _pid, _pfc, _p, _ptab, _ppk in bc.KG_TREE:
+                s = s.replace(
+                    ", (SELECT max(y.i_dte_log_u) FROM public.%s y WHERE (y.%s, y.i_factory_code) = (x.%s, x.%s) "
+                    "AND y.i_state = 'DELETED' AND y.i_dte_log_u > y.i_dte_log_i)::date)" % (_ptab, _ppk, _pid, _pfc), "")
+            return s.replace("least(CASE WHEN x.i_state = 'DELETED'", "CASE WHEN x.i_state = 'DELETED'")
+
+        def _branch_pair(branch):
+            # One chua branch starts with its parent type and names its child
+            # type; both are SQL string literals in the generated SELECT.
+            st = re.search(r"'([^']+)'::text AS st", branch)
+            dt = re.search(r"'([^']+)'::text AS dt", branch)
+            return (st.group(1), dt.group(1)) if st and dt else None
+
+        _r_ok, _r_detail = True, []
+        try:
+            _so, _sn = json.loads(so), json.loads(sn)
+        except ValueError:
+            _so = _sn = None
+        if _so is None or _sn is None:
+            _r_ok, _r_detail = False, ["probe JSON khong doc duoc"]
+        else:
+            for _fac in ("FAC01", "DJVN1"):
+                _o, _n = _so[_fac], _sn[_fac]
+                # may_bao_tri / _pm_keys_sql must keep their bytes exactly:
+                # a mismatch here is a product regression, never loosened.
+                if _o["pm_edge"] != _n["pm_edge"]:
+                    _r_ok, _r_detail = False, _r_detail + [_fac + " pm_edge lech"]
+                if _o["pm_keys"] != _n["pm_keys"]:
+                    _r_ok, _r_detail = False, _r_detail + [_fac + " pm_keys lech"]
+                if set(_o["other"]) != set(_n["other"]):
+                    _r_ok, _r_detail = False, _r_detail + [_fac + " rel moi/mat: %s" % sorted(set(_n["other"]) ^ set(_o["other"]))]
+                    continue
+                for _rel, _old_sql in _o["other"].items():
+                    _new_sql = _adjust(_n["other"][_rel])
+                    if _rel != "chua":
+                        if _new_sql != _old_sql:
+                            _r_ok, _r_detail = False, _r_detail + [_fac + " " + _rel + " lech"]
+                        continue
+                    _old_br = _old_sql.split(" UNION ALL ") if _old_sql else []
+                    _new_br = _new_sql.split(" UNION ALL ") if _new_sql else []
+                    _idx, _extra = 0, []
+                    for _br in _new_br:
+                        if _idx < len(_old_br) and _br == _old_br[_idx]:
+                            _idx += 1
+                        else:
+                            _extra.append(_br)
+                    if _idx != len(_old_br):
+                        _r_ok, _r_detail = False, _r_detail + [_fac + " chua: nhanh cu mat/thu tu doi"]
+                    _new_edges = set(tuple(x) for x in _n["tree"]) - set(tuple(x) for x in _o["tree"])
+                    for _br in _extra:
+                        if _branch_pair(_br) not in _new_edges:
+                            _r_ok, _r_detail = False, _r_detail + [_fac + " chua: nhanh moi khong thuoc canh cay moi: %s" % (_branch_pair(_br),)]
         check("R SQL tinh lai may_bao_tri / _pm_keys_sql / moi rel tru khieu_nai: cu == moi tung byte",
-              ro == 0 and so == sn_cmp)
+              ro == 0 and rn == 0 and _r_ok, _r_detail[:3])
 
         if not start_container(cname, check):
             return
