@@ -20,6 +20,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.adapters import data_notes  # noqa: E402
 from app.adapters import oee_service as osv  # noqa: E402
+from app.yaml_chat import YamlChatLoi  # noqa: E402  # BAI58 policy (a): broken config YAML raises, it does not fall back
 from app.adapters.oee_service import OeeService, SCAN_PATH, _Rows  # noqa: E402
 
 fails = 0
@@ -143,10 +144,20 @@ n = notes_of([{"line": "?", "op_pct": 130}, {"line": "BA00", "op_pct": 130}])
 check("line ? + BA00 -> 1 ghi chu lech co BA00", len(n) == 1 and "BA00" in n[0][0], n)
 
 # (11) yaml loi / thieu khoa / sai kieu / khong ton tai -> moi line (ke ca RA01) la lech, khong vo
+# BAI58 policy (a): rieng yaml LOI CU PHAP thi khong con "-> lech" ma phai nem YamlChatLoi kem ten tep + dong.
 t = tempfile.mkdtemp()
 try:
+    p_hong = os.path.join(t, "hong.yaml")
+    with open(p_hong, "w", encoding="utf-8") as f:
+        f.write("line_san_luong_sat_thuc_te: [RA01\n  : : :")
+    reset_cache(p_hong)
+    try:
+        notes_of([{"line": "RA01", "op_pct": 130}])
+        err_hong = None
+    except YamlChatLoi as e:
+        err_hong = e
+    check("yaml hong.yaml -> nem YamlChatLoi kem ten tep + dong", isinstance(err_hong, YamlChatLoi) and "hong.yaml" in str(err_hong) and ("dong" in str(err_hong) or "line" in str(err_hong)), err_hong)
     cases = {
-        "hong.yaml": "line_san_luong_sat_thuc_te: [RA01\n  : : :",
         "thieu.yaml": "metrics: {}\n",
         "kieu.yaml": "line_san_luong_sat_thuc_te: [RA01, CA01]\n",
         "list_goc.yaml": "- a\n- b\n",

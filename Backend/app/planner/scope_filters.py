@@ -166,13 +166,13 @@ def _tu_loai_han():
         raw = {}
     if not raw:
         try:
-            import yaml as _yaml
+            from app.yaml_chat import nap_chat
 
             _p = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
             with open(_p, "r", encoding="utf-8") as _f:
-                _doc = _yaml.safe_load(_f) or {}
+                _doc = nap_chat(_f) or {}
             raw = ((_doc.get("khung") or {}).get("tu_loai_han") or {})
-        except Exception:
+        except OSError:
             raw = {}
     out = {}
     if isinstance(raw, dict):

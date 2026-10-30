@@ -4,10 +4,7 @@ import logging
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import time_expressions  # B64-1: "N don vi gan nhat" tinh mot cho
 
-try:
-    import yaml
-except Exception:
-    yaml = None
+from app.yaml_chat import nap_chat
 
 logger = logging.getLogger(__name__)
 
@@ -25,14 +22,11 @@ class QueryBuilder:
             QueryBuilder._templates = self._load_templates()
 
     def _load_templates(self):
-        if yaml is None:
-            logger.warning("PyYAML not available; templates cannot be loaded from YAML")
-            return []
         try:
             with open(self.templates_path, "r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f)
+                doc = nap_chat(f)
                 return doc.get("templates", []) if isinstance(doc, dict) else []
-        except Exception as e:
+        except OSError as e:
             logger.exception("Failed to load templates: %s", e)
             return []
 

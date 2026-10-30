@@ -24,10 +24,7 @@ import re
 import unicodedata
 from typing import Any, Dict, List, Optional
 
-try:
-    import yaml
-except Exception:  # pragma: no cover
-    yaml = None
+from app.yaml_chat import nap_chat
 
 from app.ai import khung_tra_loi as ktl  # cau nguoi dung chi dung o khung_tra_loi (BAI56)
 from . import lookup as _lookup_mod
@@ -138,15 +135,12 @@ def _load() -> Dict[str, Any]:
     if _data is not None:
         return _data
     items: List[Dict[str, Any]] = []
-    if yaml is None:
-        logger.warning("PyYAML chua cai; khong co ten goi")
-    else:
-        try:
-            with open(_PATH, "r", encoding="utf-8") as f:
-                items = (yaml.safe_load(f) or {}).get("ten_goi") or []
-        except Exception as e:
-            logger.exception("Khong nap duoc ten_goi.yaml: %s", e)
-            items = []
+    try:
+        with open(_PATH, "r", encoding="utf-8") as f:
+            items = (nap_chat(f) or {}).get("ten_goi") or []
+    except OSError as e:
+        logger.exception("Khong nap duoc ten_goi.yaml: %s", e)
+        items = []
     by_fac: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
     for it in items:
         if not isinstance(it, dict) or it.get("loai") not in KHOA_LOC:

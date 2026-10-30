@@ -102,22 +102,16 @@ def _safe_eval_formula(formula: str, variables: Dict[str, Any]) -> float | None:
 
 
 def _load_ontology_metrics() -> Dict[str, Any]:
-    try:
-        import yaml
-    except Exception:
-        yaml = None
-
-    if yaml is None:
-        return {}
+    from app.yaml_chat import nap_chat
 
     path = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
     try:
         with open(path, "r", encoding="utf-8") as f:
-            doc = yaml.safe_load(f) or {}
-        metrics = doc.get("metrics")
-        return metrics if isinstance(metrics, dict) else {}
-    except Exception:
+            doc = nap_chat(f) or {}
+    except OSError:
         return {}
+    metrics = doc.get("metrics")
+    return metrics if isinstance(metrics, dict) else {}
 
 
 def _is_computed_metric(metric_def: Any) -> bool:

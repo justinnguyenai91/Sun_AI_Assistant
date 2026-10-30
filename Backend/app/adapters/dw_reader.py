@@ -856,11 +856,15 @@ def _kg_aliases(factory: str, alias_path: Any = None) -> List[Dict[str, Any]]:
     """Checked alias entries for one factory from ten_goi.yaml (read-only)."""
     path = str(alias_path) if alias_path else _TEN_GOI_PATH
     try:
-        from app.yaml_chat import nap_chat
+        from app.yaml_chat import YamlChatLoi, nap_chat
 
         with open(path, encoding="utf-8") as f:
             items = (nap_chat(f) or {}).get("ten_goi") or []
-    except Exception as e:  # noqa: BLE001 -- aliases are an addition, never a reason to lose the nodes
+    except YamlChatLoi:
+        # BAI58 policy (a): a syntax error or duplicate key in the alias
+        # config must fail fast, never fall back to [] + a warning.
+        raise
+    except Exception as e:  # noqa: BLE001 -- a missing alias file is an addition, never a reason to lose the nodes
         logger.warning("kg aliases unavailable: %s", type(e).__name__)
         return []
     out = []

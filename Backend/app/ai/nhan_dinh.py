@@ -70,16 +70,19 @@ def nguong_luot() -> Optional[Dict[str, Any]]:
 
 # ------------------------------------------------------------------ nguong
 def nap_nguong(path: Optional[str] = None) -> Dict[str, Any]:
-    """Doc `nguong` trong danh_gia.yaml. Thieu file / YAML hong / sai kieu -> {} (= khong co nguong, khong cham)."""
+    """Read the `nguong` section of danh_gia.yaml. Missing file or a
+    non-dict section -> {} (= no thresholds, no scoring); a syntax error
+    or duplicate key raises YamlChatLoi."""
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
+
         with open(path or _DUONG_DAN_NGUONG, encoding="utf-8") as fh:
-            data = yaml.safe_load(fh) or {}
-        ng = data.get("nguong") if isinstance(data, dict) else None
-        return ng if isinstance(ng, dict) else {}
-    except Exception as e:  # noqa: BLE001 — thieu nguong khong duoc lam hong cau tra loi
+            data = nap_chat(fh) or {}
+    except OSError as e:  # noqa: BLE001 — missing thresholds must not break the answer
         logger.warning("Khong doc duoc danh_gia.yaml (%s) -> coi nhu khong co nguong", type(e).__name__)
         return {}
+    ng = data.get("nguong") if isinstance(data, dict) else None
+    return ng if isinstance(ng, dict) else {}
 
 
 def _chuan_nguong(n: Any, ten: str) -> Optional[Dict[str, float]]:
