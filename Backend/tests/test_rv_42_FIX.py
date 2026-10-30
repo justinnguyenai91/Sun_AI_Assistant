@@ -73,7 +73,7 @@ def static_s3_checks():
     for fac in ("TMS", "DJVN"):
         a_cols = sorted(model["nha_may"][fac]["loai_cap"]["t_md_daily_workforce_info"]["cot"])
         check("S3 %s workforce columns match DDL fixture (%d cols)" % (fac, len(ddl_cols)),
-              a_cols == ddl_cols and len(ddl_cols) == 23)
+              a_cols == ddl_cols and len(ddl_cols) == 29)  # 29 since MES added i_work_form_* after 22/10
 
 def docker_part():
     cname = "sun_test_rv42_" + secrets.token_hex(5)
