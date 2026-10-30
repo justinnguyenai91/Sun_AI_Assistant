@@ -122,14 +122,22 @@ def edges(q):
                     "FROM mes_core.kg_edge WHERE rel = 'khieu_nai' AND level = 'iqc' AND first_date >= '2026-09-20'"))
 
 
-# New node types of the phan_loai tree: types on a phan_loai pair in KG_TREE_RELS
-# that are generated nodes (KG_NODE_SINH), not handwritten ones. Derived at runtime,
-# never typed by hand, so a future tree change moves the filter with it. Old nodes
-# (equipment, material) stay in the comparison byte-for-byte.
-_NEW_TREE_NODE_TYPES = sorted(
-    {t for (p, c), r in bc.KG_TREE_RELS.items() if r == "phan_loai" for t in (p, c)}
-    & {x[0] for x in bc.KG_NODE_SINH})
-_NEW_NODE_FILTER = "WHERE node_type NOT IN (%s)" % ", ".join("'%s'" % t for t in _NEW_TREE_NODE_TYPES)
+# MUSE-42-FIX round 3: kg_node / kg_edge are compared ONLY on what the old
+# build already had, taken from the old build's own rows (never a handwritten
+# list). The 4.2 trees add both phan_loai edges and new chua edges, so
+# filtering by one rel name or one tree role is not enough. A node type that
+# appears only in the new build must still be a KG tree type, i.e. an endpoint
+# of a chua/phan_loai pair in KG_TREE_RELS, otherwise the check below fails.
+_TREE_NODE_TYPES = {t for (p, c) in bc.KG_TREE_RELS for t in (p, c)}
+
+
+def _node_filter(types):
+    return "WHERE node_type IN (%s)" % ", ".join("'%s'" % t.replace("'", "''") for t in sorted(types))
+
+
+def _triple_clause(triples):
+    return "(src_type, rel, dst_type) IN (%s)" % ", ".join(
+        "('%s', '%s', '%s')" % tuple(x.replace("'", "''") for x in tr) for tr in sorted(triples))
 
 
 def table_md5(q, cols_by_table, extra_where=None):
@@ -221,7 +229,11 @@ def docker_part():
             # fact_stock_month.material_code (gop nhom doi theo thi cac cot con lai van lech -> van bat)
             bo = (("fact_inspection", "first_ng"), ("fact_stock_month", "material_code"))
             cmp = {t: [c for c in v if (t, c) not in bo] for t, v in cold.items()}
-            m_old = table_md5(q, cmp, {"kg_node": _NEW_NODE_FILTER})
+            old_types = set(q("SELECT DISTINCT node_type FROM mes_core.kg_node ORDER BY 1"))
+            old_triples = set(tuple(r.split("|")) for r in q("SELECT DISTINCT src_type || '|' || rel || '|' || dst_type FROM mes_core.kg_edge ORDER BY 1"))
+            old_node_filter = _node_filter(old_types)
+            old_triple = _triple_clause(old_triples)
+            m_old = table_md5(q, cmp, {"kg_node": old_node_filter, "kg_edge": "WHERE " + old_triple})
             k_old = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             bc.build_db(db, fac)
@@ -240,20 +252,26 @@ def docker_part():
                                                        # B09d4b them CO Y tu / mau avgTactTime (o cuoi bang)
                                                        "facts_daily_po": ["tact_sum", "tact_po_count"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            # MUSE-42-FIX: exclude the new tree rel phan_loai from the new-build kg_edge md5 as well.
-            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai')",
-                                   "kg_node": _NEW_NODE_FILTER})
+            # MUSE-42-FIX round 3: the new build is compared on the old types /
+            # old triples only (same filters as m_old); new tree edges are
+            # covered by test_mo_hinh_mien and test_mhm_p2a_v2, not here.
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai') AND " + old_triple,
+                                   "kg_node": old_node_filter})
+            new_types = set(q("SELECT DISTINCT node_type FROM mes_core.kg_node ORDER BY 1"))
+            check("R %s: new kg_node types only KG tree types %s" % (fac, sorted(new_types - old_types)),
+                  bool(old_types) and bool(old_triples) and (new_types - old_types) <= _TREE_NODE_TYPES,
+                  sorted(new_types - old_types))
             diff = sorted(t for t in cold if t != "kg_edge" and m_old[t] != m_new[t])
             check("R %s md5 moi bang (cot cu) trung 0f0ffac, tru kg_edge %s" % (fac, diff),
-                  diff == [] and len(cold) > 20)
+                  diff == [] and len(cold) > 20 and bool(old_types))
             k_new = q("SELECT concat_ws('|', src_id, dst_id, first_date, n_rows, level) FROM mes_core.kg_edge "
                       "WHERE rel = 'khieu_nai' AND level <> 'iqc' ORDER BY 1")
             check("R %s khieu_nai pqc/market trung 0f0ffac (%d canh)" % (fac, len(k_new)), k_old == k_new and len(k_new) == 2)
             # kg_edge rel khac: dung lai SQL cu de lay md5 tru khieu_nai (md5 m_old tren da gom khieu_nai)
             build_db_old(old_dir, db, fac, old_sql)
-            # MUSE-42-FIX: same filter on the old-build side (old build has no phan_loai, so this
-            # only keeps both sides identical).
-            e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai')"})["kg_edge"]
+            # MUSE-42-FIX round 3: same old-triple filter on the old-build side
+            # (identity there) so the comparison is old triples only on both sides.
+            e_old = table_md5(q, {"kg_edge": cold["kg_edge"]}, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'phan_loai') AND " + old_triple})["kg_edge"]
             mb_old = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
             bc.build_db(db, fac)
             mb_new = q("SELECT count(*) FROM mes_core.kg_edge WHERE rel = 'may_bao_tri'")
