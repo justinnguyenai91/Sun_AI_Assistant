@@ -19,15 +19,16 @@ Tham so thieu khac "khung_gio" khong duoc doan bang gio o day: tra None,
 cong cu tuong lai can bo doc rieng cho tham so do.
 """
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from app.dw import gio_vn
 from app.yaml_chat import nap_chat
 
 logger = logging.getLogger(__name__)
 
-VN = timezone(timedelta(hours=7))
+VN = gio_vn.VN
 _CONFIG = Path(__file__).resolve().parents[1] / "config" / "cho_bo_sung.yaml"
 _CACHE: Dict[str, Any] = {"stamp": None, "han": None}
 
@@ -52,16 +53,8 @@ def het_han_phut() -> float:
 
 
 def _bay_gio_mac_dinh() -> datetime:
-    """Gio hien tai theo dong ho cua he thong (gio_vn, de test gia duoc)."""
-    try:
-        from app.dw import gio_vn
-
-        now = gio_vn.bay_gio()
-    except Exception:  # noqa: BLE001 — khong co gio_vn thi gio he thong
-        now = datetime.now(VN)
-    if not isinstance(now, datetime):
-        return datetime.now(VN)
-    return now if now.tzinfo is not None else now.replace(tzinfo=VN)
+    """Current time from the single product clock (gio_vn), so tests can fake it."""
+    return gio_vn.bay_gio()
 
 
 def _parse_luc(raw: Any) -> Optional[datetime]:

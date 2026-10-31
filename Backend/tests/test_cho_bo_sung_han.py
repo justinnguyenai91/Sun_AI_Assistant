@@ -129,7 +129,7 @@ def main():
             kiem("P4 bat: %s %r qua han khong ghep" % (ten, dap), thu(dap, 11) is None)
     kiem("P4 tat (mac dinh): 'Từ sáng tới giờ' chua doc -> khong ghep", thu("Từ sáng tới giờ", 1) is None)
 
-    print(("DAT" if not LOI else "CO LOI") + " — %d loi / %d ca" % (len(LOI), SO_CA[0]))
+    print("%s — %d loi / %d ca" % ("DAT" if not LOI else "HONG", len(LOI), SO_CA[0]))
     sys.exit(1 if LOI else 0)
 
 

@@ -131,8 +131,8 @@ err = _raised(_load_nested)
 check("duplicate key inside list-of-dict raises YamlTrungKhoa", isinstance(err, YamlTrungKhoa), err)
 
 loaded = check_all()
-check("check_all loads every app/config yaml (14 files)",
-      len(loaded) == 14 and loaded == sorted(loaded), len(loaded))
+check("check_all loads every app/config yaml (15 files)",
+      len(loaded) == 15 and loaded == sorted(loaded), len(loaded))
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

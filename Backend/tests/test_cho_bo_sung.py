@@ -69,7 +69,7 @@ def main():
           thu_ghep(None, "từ 8h đến 9h30", bay_gio=BAY_GIO) is None
           and thu_ghep({}, "từ 8h đến 9h30", bay_gio=BAY_GIO) is None
           and thu_ghep(_muc(luc="khong-phai-ngay"), "từ 8h đến 9h30", bay_gio=BAY_GIO) is None)
-    print(("DAT" if not LOI else "CO LOI") + " — %d loi / %d ca" % (len(LOI), SO_CA[0]))
+    print("%s — %d loi / %d ca" % ("DAT" if not LOI else "HONG", len(LOI), SO_CA[0]))
     sys.exit(1 if LOI else 0)
 
 
