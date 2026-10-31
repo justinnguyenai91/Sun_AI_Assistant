@@ -472,7 +472,8 @@ for ten, sua, chu in CA_A:
     check("N %s -> MoHinhMienLoi (nhac '%s')" % (ten, chu), b is None and l and chu in l, (l or "")[:300])
 if V1 is not None:
     b, l = nap_loi(duong_a=ghi_a(V1, "v1"))
-    check("N A ban cu v1 (ad542f73) -> MoHinhMienLoi kem lenh sinh lai", b is None and l and "sinh lai" in l, (l or "")[:200])
+    # BAI 56 REST: internal error messages are short English ("old A, regenerate: ...")
+    check("N A ban cu v1 (ad542f73) -> MoHinhMienLoi kem lenh sinh lai", b is None and l and "regenerate" in l, (l or "")[:200])
 for ten, sua, chu in (
         ("B khai lai cot_nha_may_cha (dung gia tri A)", lambda b: b["kg"]["to_chuc"].update(
             cot_nha_may_cha={"process": "pr_i_factory_code"}), "cot_nha_may_cha"),
@@ -746,7 +747,16 @@ if not LA_CON:
 
     # ---- D: dot bien ma + du lieu -> tester (R/T/N/J) phai do
     con_env = dict(os.environ, P2A_CON="1")
+    # Only section R (A vs backup DDL) can catch these: scanner mutations and A drifting from the DDL.
+    # Without a backup R is skipped, so they are skipped too and named on a note (never a silent DAT).
+    need_ddl = {"ve_json bo cot loai cap", "so_sanh bo so cot_nha_may", "so_sanh bo them/mat cot",
+                "so_sanh khong bao doi phien ban", "A: line mat 1 cot (lech DDL)"} & set(DOT)
+    if DDL is None and need_ddl:
+        print("GHI-CHU (khong tinh HONG): thieu backup -> bo qua %d dot bien chi R bat duoc: %s"
+              % (len(need_ddl), sorted(need_ddl)))
     for ten, sua in DOT.items():
+        if DDL is None and ten in need_ddl:
+            continue
         d, dst = ban_sao("sun_p2a_db_")
         try:
             loi = ap(dst, sua)
