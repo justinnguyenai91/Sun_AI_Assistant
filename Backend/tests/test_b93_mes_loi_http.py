@@ -57,6 +57,7 @@ def chay_probe(backend, chon=None):
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101: dong khung moi, dung chung voi test_b93_tester
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
+from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 
 
 def chuan(raw):
@@ -65,6 +66,8 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
+    # B112 (deliberate): top-level locale is new; its value is checked per case in section 1
+    d, _ = strip_answer_locale(d)
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
 
@@ -104,6 +107,11 @@ for ten, loai, loc, kieu, gt, tok in CA:
     check("%s: HTTP 200 (duoc %s)" % (ten, v.get("http")), v.get("http") == 200)
     check("%s: khong Traceback" % ten, "Traceback" not in raw and "traceback" not in raw.lower())
     check("%s: khong lo token" % ten, TOK not in raw and SVC not in raw)
+    try:
+        _top_loc = strip_answer_locale(json.loads(raw))[1]
+    except Exception:  # noqa: BLE001
+        _top_loc = None
+    check("%s: top-level locale = %s (B112, got %s)" % (ten, loc, _top_loc), _top_loc == loc)
     if not tok:
         check("%s: khong token -> 0 luot MES (%s)" % (ten, v.get("goi")), not v.get("goi"))
         check("%s: khong token -> mes_login_required (duoc %s)" % (ten, v.get("error")),
@@ -168,7 +176,8 @@ try:
                 check("%s: ko -> cau tieng Han (BAI56, ban goc tra tieng Anh)" % ten,
                       bool(re.search("[\uac00-\ud7a3]", moi.get("chat_text") or "")))
                 check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
-                      sorted((json.loads(moi.get("raw") or "{}")).keys()) == sorted((json.loads(cu.get("raw") or "{}")).keys()))
+                      sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys())
+                      == sorted((json.loads(cu.get("raw") or "{}")).keys()))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
