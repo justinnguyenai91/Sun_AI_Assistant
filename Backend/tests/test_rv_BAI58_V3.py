@@ -131,8 +131,10 @@ err = _raised(_load_nested)
 check("duplicate key inside list-of-dict raises YamlTrungKhoa", isinstance(err, YamlTrungKhoa), err)
 
 loaded = check_all()
-check("check_all loads every app/config yaml (15 files)",
-      len(loaded) == 15 and loaded == sorted(loaded), len(loaded))
+# MUSE-B108: 16 files, not 15 — the 16th is app/config/thu_lai.yaml,
+# added by MUSE-B108 v1 for the closed retry-phrase set.
+check("check_all loads every app/config yaml (16 files)",
+      len(loaded) == 16 and loaded == sorted(loaded), len(loaded))
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

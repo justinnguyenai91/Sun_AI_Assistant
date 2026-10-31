@@ -3673,12 +3673,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _thu_lai_cau:
                 _thu_lai_note = ktl.cau("thu_lai_chay_lai", locale, cau=_thu_lai_cau)
                 logger.info("[ThuLai] chay lai: %s", _thu_lai_cau[:160])
+                # MUSE-B108 v2: only record the note on request state; the
+                # single attachment point in _analyze_chinh applies it to
+                # every dict answer (same pattern as locale_luot above).
+                try:
+                    request.state.thu_lai_note = _thu_lai_note
+                    request.state.thu_lai_cau = _thu_lai_cau
+                except Exception:
+                    pass
         except _auth_plan.LOI_KHAI_BAO:
             raise
         except Exception as _e_tl:
             logger.warning("[ThuLai] bo qua: %s", type(_e_tl).__name__)
             _thu_lai_cau = None
             _thu_lai_note = None
+            try:
+                request.state.thu_lai_note = None
+                request.state.thu_lai_cau = None
+            except Exception:
+                pass
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
@@ -4372,10 +4385,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning("MES tra loi HTTP %s tai %s", "du lieu khong doc duoc" if _hong else (_ma if _ma else "?"),
                            _scrub_log_text(_ep or _path or "?", request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id,
-                    "chat_text": ((_thu_lai_note + "\n\n" + msg) if _thu_lai_note else msg),
-                    "planner_result": {"data": [], "count": 0},
-                    **({"rerun_note": _thu_lai_note, "rerun_question": _thu_lai_cau} if _thu_lai_note else {}),
+            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     "error": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, **({"mes_status": _ma} if _ma else {})}
 
@@ -4694,8 +4704,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
                 "decision": _dec_ds,
                 "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
-                "chat_text": ((_thu_lai_note + "\n\n" + _ds_txt) if _thu_lai_note else _ds_txt),
-                **({"rerun_note": _thu_lai_note, "rerun_question": _thu_lai_cau} if _thu_lai_note else {}),
+                "chat_text": _ds_txt,
                 "session_id": session_id,
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_ds, locale)}} if _ds_rows else {}),
             })
@@ -5748,12 +5757,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Cau chinh giu trong chat_text; cac phan khac lap o MOT cho (khung_tra_loi.lap_payload trong _analyze_chinh,
         # SAU tang chan so — chan / viet lai chi ap len cau chinh, khung + ghi chu khong bao gio bi thay mat).
-        # MUSE-B108: ghi chu chay lai dat truoc cau chinh (qua _phan_tl, nhu cac ghi
-        # chu khac) + truong rieng de client / test doc duoc cau da chay lai.
-        if _thu_lai_note:
-            _truoc_chinh.insert(0, _thu_lai_note)
-            response_content["rerun_note"] = _thu_lai_note
-            response_content["rerun_question"] = _thu_lai_cau
         response_content[_ktl.KHOA_PHAN] = {"khung": _khung_tl, "mac_dinh_ky": _mac_dinh_ky,
                                             "truoc_chinh": _truoc_chinh, "ghi_chu": _ghi_chu_tl, "cuoi": _cuoi_tl}
 
@@ -6223,6 +6226,33 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     )
     payload["usage"] = usage
 
+    # MUSE-B108 v2: the rerun note is attached HERE, once, for every dict
+    # answer of /analyze — after lap_payload and build_blocks, so chat_text
+    # and blocks are both final. _analyze_impl only records the note on
+    # request state (same pattern as locale_luot); no outlet of
+    # _analyze_impl attaches it itself, so no answer can miss it and none
+    # can get it twice (guarded by the rerun_note key). Answers that never
+    # become a dict payload here (unparseable / non-dict raw, re-raised
+    # HTTPException) cannot carry a chat_text note — see XONG.txt.
+    try:
+        _rl_state = getattr(request, "state", None)
+        _rl_note = getattr(_rl_state, "thu_lai_note", None)
+        _rl_cau = getattr(_rl_state, "thu_lai_cau", None)
+    except Exception:
+        _rl_note = _rl_cau = None
+    if isinstance(_rl_note, str) and _rl_note and isinstance(_rl_cau, str) and _rl_cau and not payload.get("rerun_note"):
+        payload["rerun_note"] = _rl_note
+        payload["rerun_question"] = _rl_cau
+        _rl_chat = str(payload.get("chat_text") or "")
+        payload["chat_text"] = (_rl_note + "\n\n" + _rl_chat) if _rl_chat else _rl_note
+        _rl_blocks = payload.get("blocks")
+        if isinstance(_rl_blocks, list):
+            for _rl_b in _rl_blocks:
+                if isinstance(_rl_b, dict) and _rl_b.get("type") == "text" and isinstance(_rl_b.get("content"), str):
+                    _rl_b["content"] = (_rl_note + "\n\n" + _rl_b["content"]) if _rl_b["content"] else _rl_note
+                    break
+            else:
+                _rl_blocks.insert(0, {"type": "text", "format": "markdown", "content": _rl_note})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)

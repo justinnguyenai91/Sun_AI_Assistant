@@ -128,11 +128,11 @@ def restore():
             os.environ[k] = v
 client = TestClient(appmod.app, raise_server_exceptions=False)
 P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
-def ask(text, plan, sid, factory="TMS"):
+def ask(text, plan, sid, factory="TMS", locale="vi"):
     Groq.plan, Groq.asked = plan, []
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
         FC.store.pop(k, None)
-    ctx = {"locale": "vi", "session_id": sid}
+    ctx = {"locale": locale, "session_id": sid}
     if factory:
         ctx["factoryCode"] = factory
     r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-b111-gia", **ctx}}, headers={"Authorization": "Bearer " + API_KEY})
@@ -146,6 +146,12 @@ def _asked():
     return Groq.asked[0] if Groq.asked else ""
 def _note(body):
     return str(body.get("rerun_note") or "") + " " + str(body.get("chat_text") or "")
+def _blocks_text(body):
+    out = []
+    for b in body.get("blocks") or []:
+        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("content"), str):
+            out.append(b["content"])
+    return " ".join(out)
 def _reset(sid):
     Ctx.by_sid.pop(sid, None)
     FC.store.clear()
@@ -242,6 +248,44 @@ def sc_cho_ko():
     MES_STATUS[0] = 200
     code, b = ask("try again", P_SL_LINE, sid)
     check("C3 thu lai sau MES loi goi lai MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1 and q in _asked())
+def sc_vong2():
+    sid = "b108-v2-hoilai"
+    _reset(sid)
+    q = "sản lượng line BA01"
+    ask(q, P_SL_LINE, sid)
+    code, b = ask("thử lại", P_SL_LINE, sid)
+    check("V1 thu lai -> hoi lai thieu ky co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    check("V2 thu lai -> hoi lai thieu ky co ghi chu trong blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
+    sid = "b108-v2-khongdulieu"
+    _reset(sid)
+    q = "sản lượng line BA01 tháng 8/2026"
+    MES_ROWS[0] = []
+    ask(q, P_SL_LINE, sid)
+    code, b = ask("thử lại", P_SL_LINE, sid)
+    check("V3 thu lai -> khong du lieu co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    check("V4 thu lai -> khong du lieu co ghi chu trong blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
+    sid = "b108-v2-loimes"
+    _reset(sid)
+    ask(q, P_SL_LINE, sid)
+    MES_STATUS[0] = 500
+    code, b = ask("thử lại", P_SL_LINE, sid)
+    MES_STATUS[0] = 200
+    check("V5 thu lai -> loi MES co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    sid = "b108-v2-thuong"
+    _reset(sid)
+    code, b = ask(q, P_SL_LINE, sid)
+    check("V6 cau thuong khong co ghi chu", not b.get("rerun_note") and "rerun_question" not in b)
+    sid = "b108-v2-en"
+    _reset(sid)
+    q = "sản lượng line BA01"
+    ask(q, P_SL_LINE, sid, locale="en")
+    code, b = ask("try again", P_SL_LINE, sid, locale="en")
+    check("V7 thu lai en co ghi chu tieng Anh (%s)" % _note(b)[:120], "Re-running" in str(b.get("rerun_note") or "") and q in _note(b))
+    sid = "b108-v2-ko"
+    _reset(sid)
+    ask(q, P_SL_LINE, sid, locale="ko")
+    code, b = ask("다시 해줘", P_SL_LINE, sid, locale="ko")
+    check("V8 thu lai ko co ghi chu tieng Han (%s)" % _note(b)[:120], "다시 실행" in str(b.get("rerun_note") or "") and q in _note(b))
 try:
     logging.getLogger().setLevel(logging.WARNING)
     install()
@@ -250,6 +294,7 @@ try:
     sc_sua()
     sc_khac()
     sc_cho_ko()
+    sc_vong2()
 finally:
     restore()
 print("DAT — 0 loi / %d ca" % total if not fails else "CO LOI — %d loi / %d ca" % (fails, total))
