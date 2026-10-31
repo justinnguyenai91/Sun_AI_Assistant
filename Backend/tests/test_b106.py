@@ -610,8 +610,8 @@ import logging  # noqa: E402
 logging.disable(logging.WARNING)  # ban dot bien log "[B106] khong co khoi text" — dung, nhung lam roi log
 DOT_BIEN = {
     "build_blocks bo buoc bat bien": [(
-        "    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
-        "    return _dung_khoi(resp, locale, session_id, user_id)")],
+        "    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
+        "    blocks = _dung_khoi(resp, locale, session_id, user_id)")],
     "clarify khong con la khoi mang chu": [('_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("notice",)')],
     "notice khong con la khoi mang chu": [('_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("clarify",)')],
     "dat text_ref nhung khong chen khoi text": [("                    san = _khoi_text(chu)\n                    out.append(san)\n",

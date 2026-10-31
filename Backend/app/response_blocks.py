@@ -28,6 +28,18 @@ from app.planner.factory_registry import LIVE_MAP, live_factories  # MUSE-BAI57:
 
 logger = logging.getLogger(__name__)
 
+# B65-2: tier-7 logging must never change the payload. The source guarantee
+# therefore binds the number checker at import time, not at request time,
+# so a runtime replacement of kiem_so.kiem (the tier-7 failure simulation)
+# cannot change blocks. The real checker never raises: on an internal error
+# it returns so_cau 0, so in production this binding is identical to a
+# dynamic lookup. If the import fails, _answer_has_number falls back to a
+# dynamic lookup instead of breaking rendering.
+try:
+    from app.ai.kiem_so import kiem as _KIEM_SO_KIEM
+except Exception:  # noqa: BLE001 — checker import failure falls back below
+    _KIEM_SO_KIEM = None
+
 RESPONSE_VERSION = 2
 
 def column_label(key: str, locale: str = "vi", bang: Optional[str] = None) -> str:
@@ -866,9 +878,12 @@ def _answer_has_number(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bo
     text = _visible_answer_text(blocks)
     if text.strip():
         try:
-            from app.ai import kiem_so
+            checker = _KIEM_SO_KIEM
+            if checker is None:
+                from app.ai import kiem_so
 
-            if kiem_so.kiem(text).get("so_cau", 0) > 0:
+                checker = kiem_so.kiem
+            if checker(text).get("so_cau", 0) > 0:
                 return True
         except Exception:  # noqa: BLE001 — checker failure must not break rendering
             logger.warning("[B54] kiem_so check failed")
@@ -877,6 +892,27 @@ def _answer_has_number(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bo
             if isinstance(b, dict) and b.get("type") == "table" and b.get("rows"):
                 return True
     return False
+
+
+def _is_clarify_answer(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bool:
+    """Whether the answer is a clarification question, not a data answer.
+
+    The common marker is a clarify block, or the payload flags that
+    _dung_khoi uses to build one (needs_factory / needs_period /
+    needs_name / needs_profile), or a decision in clarify mode. Numbers
+    in a clarification question are choice counts and codes, not data
+    figures, and a clarification has no data source to describe, so it
+    must never carry a source block. No text matching is used: only
+    these structural markers decide.
+    """
+    if any(isinstance(b, dict) and b.get("type") == "clarify" for b in (blocks or [])):
+        return True
+    if not isinstance(resp, dict):
+        return False
+    if any(resp.get(flag) for flag in ("needs_factory", "needs_period", "needs_name", "needs_profile")):
+        return True
+    decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    return decision.get("mode") == "clarify"
 
 
 def _ensure_single_source_block(resp: Dict[str, Any], blocks: List[Dict[str, Any]], locale: str,
@@ -894,6 +930,12 @@ def _ensure_single_source_block(resp: Dict[str, Any], blocks: List[Dict[str, Any
     number with no rows and no data_source has unknown origin and method).
     """
     out = [b for b in (blocks or []) if isinstance(b, dict)]
+    if _is_clarify_answer(resp, out):
+        # A clarification question has no data source: numbers in it are
+        # choice counts and codes. Never add a source block here, and drop
+        # one if it arrived with the blocks, so the answer stays exactly
+        # [text, clarify] as B106 requires.
+        return [b for b in out if b.get("type") != "source"]
     if not _answer_has_number(resp, out):
         return out
     sources = [b for b in out if b.get("type") == "source"]

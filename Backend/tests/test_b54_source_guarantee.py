@@ -216,5 +216,5 @@ def _patch_swap_origin():
 
 mutation_caught("swapped kho/api origin", _patch_swap_origin, _accept_kho_origin)
 
-print("%s \u2014 %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
+print("DAT — 0 loi / %d ca" % total if not fails else "CO LOI — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
