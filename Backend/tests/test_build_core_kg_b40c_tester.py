@@ -284,8 +284,9 @@ def docker_part():
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay
             # B10b-0c them CO Y bang fact_serial_verification (xac nhan lap rap) — cung ngoai pham vi phep so nay
             # B10b-1a them CO Y hai bang kg_tt_node / kg_tt_edge (graph thuc the) — cung ngoai pham vi phep so nay
+            # LEAD-44 them CO Y bang fact_scan_all_process (quet moi cong doan) — cung ngoai pham vi phep so nay
             cnew = {t: v for t, v in columns(q).items()
-                    if t not in (bc.STOCK_PERIOD_TABLE, bc.SV_TABLE) + bc.KG_TT_TABLES}
+                    if t not in (bc.STOCK_PERIOD_TABLE, bc.SV_TABLE) + bc.KG_TT_TABLES + bc.SCAN_ALL_TABLES}
             added = {t: [c for c in cnew.get(t, []) if c not in cold.get(t, [])] for t in cnew}
             added = {t: v for t, v in added.items() if v}
             check("T10 %s: chi them cot partner_id + part_id (B40c2) / line_id, o CUOI bang, khong bang moi / mat bang %s"

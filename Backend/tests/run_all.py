@@ -1700,8 +1700,13 @@ UNIT = [
      ["tests/test_44_g1_scan_compare.py", "tests/test_rv_44_G1.py"], ""),
     # MUSE-M3-LEAD-44 (31/10): 4.4 round 2 - G3 scan_count service + app routing, G4 all-process
     # scan table + scan_all_serials reader, lead acceptance (both sources, gap, axis, no-machine)
-    ("MUSE-44V2 — 4.4 round 2: scan_count service/routing + fact_scan_all_process/scan_all_serials + acceptance",
-     ["tests/test_44v2_g3_scan_count.py", "tests/test_44v2_g4_scan_all.py", "tests/test_44v2_acceptance.py"], ""),
+    # run_all chuan: moi bo dang ky dung MOT file (bo gop 3 file bi S2 bat o vong 4 — file sau bi bo qua)
+    ("MUSE-44V2-G3 — 4.4 round 2: scan_count service + routing",
+     ["tests/test_44v2_g3_scan_count.py"], ""),
+    ("MUSE-44V2-G4 — 4.4 round 2: fact_scan_all_process + scan_all_serials reader",
+     ["tests/test_44v2_g4_scan_all.py"], ""),
+    ("MUSE-44V2-CHAP-NHAN — 4.4 round 2: lead acceptance (both sources, gap, axis, no-machine)",
+     ["tests/test_44v2_acceptance.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

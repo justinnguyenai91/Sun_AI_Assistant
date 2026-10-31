@@ -1164,23 +1164,23 @@ async def scan_all_serials(factory: str, workstation_codes: Any, t0: datetime, t
     unknown factory or any unreadable or negative count is DwUnavailable.
     """
     if not enabled():
-        raise DwUnavailable("warehouse reading is switched off")
+        raise DwUnavailable("scan_all_serials_warehouse_off")
     if isinstance(workstation_codes, (str, bytes)):
-        raise ValueError("scan_all_serials: workstation_codes must be a list of codes")
+        raise ValueError("scan_all_serials_bad_workstation_codes")
     try:
         codes = [str(code) for code in workstation_codes]
     except TypeError:
-        raise ValueError("scan_all_serials: workstation_codes must be a list of codes") from None
+        raise ValueError("scan_all_serials_bad_workstation_codes") from None
     if not codes or any(not code.strip() for code in codes):
-        raise ValueError("scan_all_serials: no workstation codes")
+        raise ValueError("scan_all_serials_no_workstation_codes")
     from app.planner.factory_registry import api_code
 
     fac = api_code(factory)
     if fac not in SNAPSHOT_SCHEMA:
-        raise DwUnavailable("scan_all_serials: unknown factory")
+        raise DwUnavailable("scan_all_serials_unknown_factory")
     rows = (await _run((SQL_SCAN_ALL_SERIALS, (fac, codes, t0, t1))))[0]
     if len(rows) != 1:
-        raise DwUnavailable("scan_all_serials: expected exactly one row")
+        raise DwUnavailable("scan_all_serials_bad_row_count")
     row = rows[0]
     serials = _raw_count(row, "serials")
     unlabeled = _raw_count(row, "unlabeled")
@@ -1189,14 +1189,14 @@ async def scan_all_serials(factory: str, workstation_codes: Any, t0: datetime, t
     try:
         manual_qty = row["manual_qty"]
     except Exception:  # noqa: BLE001 -- an unreadable quantity is unavailability
-        raise DwUnavailable("scan_all_serials: unreadable manual_qty") from None
+        raise DwUnavailable("scan_all_serials_bad_manual_qty") from None
     if isinstance(manual_qty, bool) or not isinstance(manual_qty, (int, float)):
         try:
             manual_qty = float(manual_qty)
         except (TypeError, ValueError):
-            raise DwUnavailable("scan_all_serials: unreadable manual_qty") from None
+            raise DwUnavailable("scan_all_serials_bad_manual_qty") from None
     if not math.isfinite(float(manual_qty)) or float(manual_qty) < 0:
-        raise DwUnavailable("scan_all_serials: negative manual_qty")
+        raise DwUnavailable("scan_all_serials_negative_manual_qty")
     manual_qty = int(manual_qty) if float(manual_qty) == int(float(manual_qty)) else float(manual_qty)
     try:
         cutoff_raw = row["cutoff"]

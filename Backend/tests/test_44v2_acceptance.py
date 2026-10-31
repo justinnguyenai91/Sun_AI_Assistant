@@ -106,6 +106,15 @@ def routing_cases():
           bool(ts.dem_serial_plan("Máy EQ10 quét bao nhiêu serial hôm nay?", {})))
     check("production-output question does not route to scan_count",
           ts.scan_count_plan("Sản lượng line L1 hôm nay bao nhiêu?", {}) is None)
+    # Round 4 boundary (PHAN-HOI-v4 item 1): topic-level scan questions keep their root paths.
+    check("per-shift scan statistic does not route to scan_count (tra_kho)",
+          ts.scan_count_plan("Thống kê số lượt quét mỗi ca", {}) is None)
+    check("month-only scan question does not route to scan_count (chu_de_chi_kho)",
+          ts.scan_count_plan("số lượt quét tháng 9/2026", {}) is None)
+    check("factory-only scan question does not route to scan_count",
+          ts.scan_count_plan("Số lượt quét tại FAC01 ngày 2026-10-01", {}) is None)
+    check("per-shift grouping wins even with a node code (tra_kho)",
+          ts.scan_count_plan("lượt quét line L1 mỗi ca ngày 2026-10-01", {}) is None)
 
 
 def end_to_end_cases():
@@ -144,6 +153,6 @@ def warehouse_cases():
 routing_cases()
 end_to_end_cases()
 warehouse_cases()
-print("DAT - 0 loi / %d ca" % n if fails == 0 else "SAI - %d loi / %d ca" % (fails, n))
+print("DAT — 0 loi / %d/%d ca dung" % (n, n) if fails == 0 else "CO LOI — %d loi / %d/%d ca dung" % (fails, n - fails, n))
 sys.exit(1 if fails else 0)
 

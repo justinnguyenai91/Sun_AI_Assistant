@@ -45,12 +45,6 @@ CREATE INDEX ON mes_core_new.fact_scan_all_process (serial_no);
 -- at build time, and stored in the table comment. Readers read the comment inside their single
 -- query and never scan the table to recompute it per question. Empty table -> no comment ->
 -- readers report cutoff None (warehouse has no source (i) yet), never a guessed date.
-DO $$
-DECLARE mx timestamp;
-BEGIN
+DO $$DECLARE mx timestamp; BEGIN
     SELECT max(scan_time_vn) INTO mx FROM mes_core_new.fact_scan_all_process;
-    IF mx IS NOT NULL THEN
-        EXECUTE format('COMMENT ON TABLE mes_core_new.fact_scan_all_process IS %L',
-                       'cutoff=' || to_char(mx, 'YYYY-MM-DD"T"HH24:MI:SS+07:00'));
-    END IF;
-END $$;
+    IF mx IS NOT NULL THEN EXECUTE format('COMMENT ON TABLE mes_core_new.fact_scan_all_process IS %L', 'cutoff=' || to_char(mx, 'YYYY-MM-DD"T"HH24:MI:SS+07:00')); END IF; END$$;

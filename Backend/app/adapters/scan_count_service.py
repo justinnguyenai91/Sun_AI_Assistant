@@ -21,35 +21,40 @@ never answered from those (rule L5). Node resolution (KG leaves, station
 codes, equipment ids) is the caller's job; this service receives them.
 """
 
-import inspect
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
 
 from app.adapters import dw_reader, eq_raw_api
+from app.ai import khung_tra_loi as ktl
+from app.dw import gio_vn
 from app.planner import scan_compare
 
-VN = timezone(timedelta(hours=7))
+VN = gio_vn.VN
 DEFAULT_DAY_START_HOUR = 6
+
+
+def _lang(locale):
+    """App language code from ktl (BAI 56: language is decided in ONE place, khung_tra_loi.ngon_ngu)."""
+    return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
 
 
 def production_day_window(day, day_start_hour=DEFAULT_DAY_START_HOUR):
     """Half-open production-day window [day at day_start_hour, next day at day_start_hour) in VN time."""
     if isinstance(day_start_hour, bool) or not isinstance(day_start_hour, int) or not 0 <= day_start_hour <= 23:
-        raise ValueError("day_start_hour must be an int in 0..23")
+        raise ValueError("scan_count_day_start_hour_out_of_range")
     start = datetime.combine(day, time(day_start_hour, 0), tzinfo=VN)
     return start, start + timedelta(days=1)
 
 
 def _aware(value, key):
     if not isinstance(value, datetime) or value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError("%s must be a timezone-aware datetime" % key)
+        raise ValueError("scan_count_%s_not_aware" % key)
     return value
 
 
 async def _call(fn, *args):
-    result = fn(*args)
-    if inspect.isawaitable(result):
-        result = await result
-    return result
+    """Call a reader directly (BAI 54 S law: no reflective door). Every reader of this service is
+    a coroutine function (dw_reader / eq_raw_api and the test fakes alike), so await it."""
+    return await fn(*args)
 
 
 def _source_part(src, t0, t1, counted):
@@ -114,7 +119,7 @@ async def count_scans(factory, node, workstation_codes, equipment_ids, t0, t1,
     _aware(t0, "t0")
     _aware(t1, "t1")
     if t0 >= t1:
-        raise ValueError("t0 must be before t1")
+        raise ValueError("scan_count_t0_not_before_t1")
     if source1_dw is None:
         source1_dw = lambda a, b: dw_reader.scan_all_serials(factory, workstation_codes, a, b)  # noqa: E731
     if source2_dw is None:
@@ -134,83 +139,43 @@ async def count_scans(factory, node, workstation_codes, equipment_ids, t0, t1,
     return result
 
 
-_T = {
-    "vi": {
-        "head": "Lượt quét tại {code} từ {t0} đến {t1} (ngày sản xuất tính từ {axis:02d}:00 đến {axis:02d}:00 hôm sau):",
-        "s1": "- Nguồn (i) kết quả sản xuất: {n} serial khác nhau.",
-        "s1_none": "- Nguồn (i) kết quả sản xuất: không có số (nguồn này hiện không trả lời được cho kỳ này).",
-        "s2": "- Nguồn (ii) dữ liệu thô từ máy: {n} serial khác nhau.",
-        "s2_no_machine": "- Nguồn (ii) dữ liệu thô từ máy: nút này không có máy nên chỉ có nguồn (i).",
-        "s2_none": "- Nguồn (ii) dữ liệu thô từ máy: không có số (nguồn này hiện không trả lời được cho kỳ này).",
-        "gap": "- Mức lệch: nguồn (ii) {sign}{gap} serial so với nguồn (i){pct}.",
-        "gap_pct": " ({pct}% so với nguồn (i))",
-        "boundary": "- Kỳ cắt ngang mốc kho tại {when}: số đã ghép hai phần trước và sau mốc, serial quét ở cả hai phía mốc được tính ở mỗi phía.",
-        "partial": "- Các trạm không có máy trong nút (chỉ có trong nguồn (i)): {codes}.",
-    },
-    "en": {
-        "head": "Scan count at {code} from {t0} to {t1} (production day runs {axis:02d}:00 to {axis:02d}:00 next day):",
-        "s1": "- Source (i) production result: {n} distinct serials.",
-        "s1_none": "- Source (i) production result: no figure (this source cannot answer for this period).",
-        "s2": "- Source (ii) equipment raw data: {n} distinct serials.",
-        "s2_no_machine": "- Source (ii) equipment raw data: this node has no machine, so only source (i) applies.",
-        "s2_none": "- Source (ii) equipment raw data: no figure (this source cannot answer for this period).",
-        "gap": "- Gap: source (ii) is {sign}{gap} serials versus source (i){pct}.",
-        "gap_pct": " ({pct}% versus source (i))",
-        "boundary": "- The period straddles the warehouse cutoff at {when}: the figure merges the parts before and after the cutoff, and a serial scanned on both sides is counted on each side.",
-        "partial": "- Stations without a machine inside this node (present only in source (i)): {codes}.",
-    },
-
-    "ko": {
-        "head": "{code} 스캔 횟수, {t0}부터 {t1}까지 (생산일은 {axis:02d}:00부터 다음 날 {axis:02d}:00까지입니다):",
-        "s1": "- 출처 (i) 생산 결과: 서로 다른 시리얼 {n}개.",
-        "s1_none": "- 출처 (i) 생산 결과: 수치 없음 (이 기간에는 이 출처가 응답할 수 없습니다).",
-        "s2": "- 출처 (ii) 장비 원시 데이터: 서로 다른 시리얼 {n}개.",
-        "s2_no_machine": "- 출처 (ii) 장비 원시 데이터: 이 노드에는 장비가 없어 출처 (i)만 있습니다.",
-        "s2_none": "- 출처 (ii) 장비 원시 데이터: 수치 없음 (이 기간에는 이 출처가 응답할 수 없습니다).",
-        "gap": "- 차이: 출처 (ii)가 출처 (i)보다 {sign}{gap}개{pct}.",
-        "gap_pct": " (출처 (i) 대비 {pct}%)",
-        "boundary": "- 기간이 {when}의 창고 기준점을 가로지릅니다: 수치는 기준점 전후 두 부분을 합친 것이며, 양쪽에서 모두 스캔된 시리얼은 각 쪽에서 셉니다.",
-        "partial": "- 이 노드 안에서 장비가 없는 작업장 (출처 (i)에만 있음): {codes}.",
-    },
-}
-
-
 def _fmt_dt(value):
     return value.astimezone(VN).strftime("%d/%m/%Y %H:%M")
 
 
 def render(result, locale="vi"):
-    """Render a count_scans result as answer text. Only numbers already in the result are printed."""
-    lang = str(locale or "vi").lower()[:2]
-    if lang not in _T:
-        lang = "vi"
-    tpl = _T[lang]
+    """Render a count_scans result as answer text via khung_tra_loi (sc_* templates).
+
+    Only numbers already in the result are printed.
+    """
+    lang = _lang(locale)
     node = result["node"]
     period = result["period"]
     axis = int(result.get("axis_start_hour", DEFAULT_DAY_START_HOUR))
-    lines = [tpl["head"].format(code=node.get("code", ""), t0=_fmt_dt(period["t0"]), t1=_fmt_dt(period["t1"]), axis=axis)]
+    lines = [ktl.cau("sc_head", lang, code=node.get("code", ""), t0=_fmt_dt(period["t0"]),
+                     t1=_fmt_dt(period["t1"]), axis=axis)]
     source1 = result.get("source1")
-    lines.append(tpl["s1"].format(n=source1["serials"]) if source1 is not None else tpl["s1_none"])
+    lines.append(ktl.cau("sc_s1", lang, n=source1["serials"]) if source1 is not None
+                 else ktl.cau("sc_s1_none", lang))
     reason2 = result.get("source2_reason")
     source2 = result.get("source2")
     if reason2 == "no_machine":
-        lines.append(tpl["s2_no_machine"])
+        lines.append(ktl.cau("sc_s2_no_machine", lang))
     elif source2 is not None:
-        lines.append(tpl["s2"].format(n=source2["serials"]))
+        lines.append(ktl.cau("sc_s2", lang, n=source2["serials"]))
     else:
-        lines.append(tpl["s2_none"])
+        lines.append(ktl.cau("sc_s2_none", lang))
     if result.get("gap") is not None:
-        pct = tpl["gap_pct"].format(pct=result["gap_pct"]) if result.get("gap_pct") is not None else ""
+        pct = ktl.cau("sc_gap_pct", lang, pct=result["gap_pct"]) if result.get("gap_pct") is not None else ""
         gap = result["gap"]
-        lines.append(tpl["gap"].format(sign="+" if gap > 0 else "", gap=gap, pct=pct))
+        lines.append(ktl.cau("sc_gap", lang, sign="+" if gap > 0 else "", gap=gap, pct=pct))
     for key in ("source1", "source2"):
         boundary = (result.get("boundaries") or {}).get(key)
         if boundary is not None:
-            lines.append(tpl["boundary"].format(when=_fmt_dt(boundary)))
+            lines.append(ktl.cau("sc_boundary", lang, when=_fmt_dt(boundary)))
     if result.get("partial_no_machine"):
-        lines.append(tpl["partial"].format(codes=", ".join(result["partial_no_machine"])))
+        lines.append(ktl.cau("sc_partial", lang, codes=", ".join(result["partial_no_machine"])))
     return "\n".join(lines)
-
 
 
 class ScanClarify(Exception):
@@ -221,31 +186,7 @@ class ScanClarify(Exception):
         self.reason = reason
 
     def text(self, locale="vi"):
-        messages = {
-            "missing_period": {
-                "vi": "Bạn muốn xem lượt quét của ngày nào? Hãy cho tôi biết ngày (ngày sản xuất tính từ 06:00 đến 06:00 hôm sau).",
-                "en": "Which day should I count scans for? Please give me the date (the production day runs 06:00 to 06:00 next day).",
-                "ko": "어느 날짜의 스캔 횟수를 볼까요? 날짜를 알려 주세요 (생산일은 06:00부터 다음 날 06:00까지입니다).",
-            },
-            "node_not_found": {
-                "vi": "Tôi không tìm thấy nút (line / công đoạn / trạm / máy) này trong danh mục của nhà máy. Bạn kiểm tra lại mã giúp tôi.",
-                "en": "I cannot find this node (line / process / station / machine) in the factory catalogue. Please check the code.",
-                "ko": "공장 카탈로그에서 이 노드(라인 / 공정 / 작업장 / 장비)를 찾을 수 없습니다. 코드를 확인해 주세요.",
-            },
-            "node_ambiguous": {
-                "vi": "Mã này khớp nhiều nút trong nhà máy. Bạn nói rõ line / công đoạn / trạm / máy giúp tôi.",
-                "en": "This code matches several nodes in the factory. Please say which line / process / station / machine you mean.",
-                "ko": "이 코드와 일치하는 노드가 여러 개입니다. 라인 / 공정 / 작업장 / 장비 중 어느 것인지 알려 주세요.",
-            },
-            "warehouse_unavailable": {
-                "vi": "Kho dữ liệu hiện không truy cập được nên tôi chưa đếm được lượt quét. Bạn thử lại sau giúp tôi.",
-                "en": "The data warehouse is not reachable right now, so I cannot count scans yet. Please try again later.",
-                "ko": "지금은 데이터 웨어하우스에 연결할 수 없어 스캔 횟수를 셀 수 없습니다. 나중에 다시 시도해 주세요.",
-            },
-        }
-        lang = str(locale or "vi").lower()[:2]
-        entry = messages.get(self.reason, messages["node_not_found"])
-        return entry.get(lang, entry["vi"])
+        return ktl.cau("sc_" + self.reason, _lang(locale))
 
 
 _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_station",

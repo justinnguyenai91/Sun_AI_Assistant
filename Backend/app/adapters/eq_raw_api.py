@@ -29,4 +29,4 @@ async def fetch_raw_serials(factory, equipment_ids, t0, t1):
     records it (see module docstring). Raising is the honest answer; turning
     this into a zero count would fabricate a number.
     """
-    raise EqRawApiUnavailable("equipment raw data API response shape is not recorded yet")
+    raise EqRawApiUnavailable("eq_raw_api_shape_unknown")

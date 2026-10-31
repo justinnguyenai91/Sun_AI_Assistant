@@ -154,7 +154,7 @@ SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL AND s.i_ref
 # Same live/cancel/reflect conditions as SCAN_FILTER; only the final-step filter is dropped, so a
 # scan at an intermediate process is kept. The go-live cut reuses fact_filter (FACT_DATE/_FACT_BASE).
 SCAN_ALL_TABLE = "fact_scan_all_process"
-SCAN_ALL_FILTER = "s.%s AND s.i_cancel_time IS NULL AND s.i_reflect = 'Y'" % STATE_LIVE
+SCAN_ALL_FILTER = SCAN_FILTER.split(" AND ", 1)[1]  # SCAN_FILTER minus the final-step clause
 SCAN_ALL_TABLES = (SCAN_ALL_TABLE,)
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
@@ -310,7 +310,7 @@ GO_LIVE_MONTH = {"DJVN1": "2026-06"}
 FACT_DATE = {
     "fact_production_order": "o.i_plan_date::date",
     "fact_production_scan": "s.i_scan_date::date",
-    SCAN_ALL_TABLE: "s.i_scan_date::date",
+    SCAN_ALL_TABLE: "(s.i_scan_time + interval '7 hours')::date",
     "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
     "fact_loss_time": "l.loss_date::date",
     "fact_work_calendar": "c.work_date::date",

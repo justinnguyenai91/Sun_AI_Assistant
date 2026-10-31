@@ -1409,13 +1409,29 @@ def _sc_triggers() -> list:
     return _SC_TRIGGERS
 
 
+_SC_NODE_CODE_RE = re.compile(r"(?<![\w-])([A-Za-z]{1,5}\d{1,5}(?:-\d{1,5})?)(?![\w-])")
+_SC_FACTORY_TOKENS = {"FAC01", "DJVN1", "FAC01_CLOUD", "DJVN1_CLOUD"}
+_SC_PER_SHIFT_RE = re.compile(r"moi\s+ca|theo\s+ca|per\s+shift|by\s+shift", re.IGNORECASE)
+
+
+def _sc_has_node_code(t: str) -> bool:
+    """A concrete node code (L1, WS1, CA01, TMS-012-0001): letters then digits, not a date fragment
+    (dates start with digits and inner parts are blocked by the '-' lookbehind) and not a factory
+    code (FAC01 / DJVN1 name the factory, not a node inside it)."""
+    return any(m.group(1).upper() not in _SC_FACTORY_TOKENS for m in _SC_NODE_CODE_RE.finditer(t))
+
+
 def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
     """Scan-count question (design 4.4 round 2) -> plan for the two-source scan_count service.
 
-    Matches only when a trigger phrase from tools.yaml is present; a plain
-    'how many serials on machine X' question has no trigger and keeps the
-    B66 dem_serial path. A question carrying a concrete label code yields to
-    traceability, like dem_serial_plan.
+    Boundary with tra_kho / dem_serial (round 4, PHAN-HOI-v4 item 1): this service answers a
+    scan-count question AT ONE NODE, so a plan is made only when the question carries BOTH a
+    trigger phrase from tools.yaml AND a concrete node code. A topic-level scan question with
+    no node (per shift, per period, whole factory) stays with the older paths exactly as on the
+    root: tra_kho for open/closed periods (chu_de_chi_kho), dem_serial for 'how many serials on
+    machine X' (which has no trigger phrase anyway). A per-shift grouping is tra_kho's even
+    when a node code happens to be present. A question carrying a concrete label code yields
+    to traceability, like dem_serial_plan.
     """
     import unicodedata
 
@@ -1423,6 +1439,10 @@ def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dic
     kd = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
     kd = "".join(c for c in kd if unicodedata.category(c) != "Mn")
     if not any(r.search(kd) or r.search(t) for r in _sc_triggers()):
+        return None
+    if _SC_PER_SHIFT_RE.search(kd) or _SC_PER_SHIFT_RE.search(t):
+        return None
+    if not _sc_has_node_code(t):
         return None
     tv = truy_vet_plan(t, ctx or {})
     if tv and (tv.get("args") or {}).get("ma"):

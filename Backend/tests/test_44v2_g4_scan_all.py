@@ -199,6 +199,6 @@ def build_cases():
 
 reader_cases()
 build_cases()
-print("DAT - 0 loi / %d ca" % n if fails == 0 else "SAI - %d loi / %d ca" % (fails, n))
+print("DAT — 0 loi / %d/%d ca dung" % (n, n) if fails == 0 else "CO LOI — %d loi / %d/%d ca dung" % (fails, n - fails, n))
 sys.exit(1 if fails else 0)
 
