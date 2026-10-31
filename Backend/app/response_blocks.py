@@ -826,11 +826,112 @@ def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: st
     return bao_dam_khoi_text([notice_loi_noi_bo(ngon)], "", locale)
 
 
+def _visible_answer_text(blocks: List[Dict[str, Any]]) -> str:
+    """User-visible answer text, excluding block metadata.
+
+    Link, file and suggestion blocks are not answer text: their screen codes,
+    file names and follow-up questions must never trigger a source block.
+    Clarify options are excluded for the same reason (factory codes such as
+    FAC01 are identifiers, not answer numbers); only the question counts.
+    """
+    parts: List[str] = []
+    for b in blocks or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text":
+            parts.append(str(b.get("content") or ""))
+        elif b.get("type") == "notice":
+            parts.append(str(b.get("message") or ""))
+        elif b.get("type") == "clarify":
+            parts.append(str(b.get("question") or ""))
+    return "\n".join(p for p in parts if p.strip())
+
+
+def _answer_has_number(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bool:
+    """Whether the guarantee must add a source block, per ai.kiem_so.
+
+    Text numbers come from kiem_so.kiem on the visible answer text, so dates,
+    years, codes and zero are excluded exactly as kiem_so excludes them, and
+    no second definition of "a number" is invented here. This function only
+    decides whether to ADD a block: the pre-existing branch in _dung_khoi
+    (rows plus factory or period) already supplies a source block for scoped
+    data answers, and an existing block is never removed by the guarantee,
+    so a scoped table answer keeps its block even when its prose has no
+    number. Conversely, a table alone, without scope and without numeric
+    prose, keeps the B54a1 condition (no block): such a block would have no
+    factory, period or origin to describe. Finally, when there is no text
+    block at all but a table has rows, bao_dam_co_chu downstream synthesises
+    a sentence stating the row count, so that final answer is numeric.
+    """
+    text = _visible_answer_text(blocks)
+    if text.strip():
+        try:
+            from app.ai import kiem_so
+
+            if kiem_so.kiem(text).get("so_cau", 0) > 0:
+                return True
+        except Exception:  # noqa: BLE001 — checker failure must not break rendering
+            logger.warning("[B54] kiem_so check failed")
+    if not co_khoi_text_co_chu(blocks):
+        for b in blocks or []:
+            if isinstance(b, dict) and b.get("type") == "table" and b.get("rows"):
+                return True
+    return False
+
+
+def _ensure_single_source_block(resp: Dict[str, Any], blocks: List[Dict[str, Any]], locale: str,
+                                session_id: Optional[str], user_id: Optional[str]) -> List[Dict[str, Any]]:
+    """B54 single guarantee: a numeric final answer carries exactly one
+    source block; a number-free answer gets no new block.
+
+    An existing source block is kept untouched (position and content), even
+    when the prose has no number, because the pre-existing _dung_khoi branch
+    supplies it for scoped data answers. A new
+    block is built with _source_block, so its origin, snapshot date, fetch
+    time, scope, method and coverage come from the real data source, never
+    invented. When a part of that description is unknown, it stays None and
+    is listed in "unknown" instead of being guessed (for example, a computed
+    number with no rows and no data_source has unknown origin and method).
+    """
+    out = [b for b in (blocks or []) if isinstance(b, dict)]
+    if not _answer_has_number(resp, out):
+        return out
+    sources = [b for b in out if b.get("type") == "source"]
+    if len(sources) == 1:
+        return out
+    if len(sources) > 1:
+        first = sources[0]
+        return [b for b in out if b.get("type") != "source" or b is first]
+    decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    filters = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
+    pr = resp.get("planner_result") if isinstance(resp.get("planner_result"), dict) else {}
+    rows = [r for r in (pr.get("data") or []) if isinstance(r, dict)]
+    entity = str(decision.get("entity") or "")
+    src = _source_block(resp, decision, filters, entity, rows)
+    src["data_url"] = export_url_for(session_id, user_id, locale)
+    unknown: List[str] = []
+    if not src.get("origin"):
+        unknown.append("origin")
+    if not filters.get("factoryCode"):
+        unknown.append("factory")
+    if not filters.get("from") and not filters.get("to"):
+        unknown.append("period")
+    if not src.get("method"):
+        unknown.append("method")
+    if unknown:
+        src["unknown"] = unknown
+    index = next((i for i, b in enumerate(out) if b.get("type") in ("link", "suggestions")), len(out))
+    out.insert(index, src)
+    return out
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
                  user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Khoi hien thi cua mot phan hoi /analyze. Moi nhanh di qua bao_dam_khoi_text (B106) — khong nhanh nao tu them
-    khoi text cho rieng minh."""
-    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get("chat_text"), locale)
+    """Display blocks for one /analyze response. Every branch goes through
+    bao_dam_khoi_text (B106) — no branch adds its own text block — and the
+    result goes through the single B54 source guarantee."""
+    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get("chat_text"), locale)
+    return _ensure_single_source_block(resp, blocks, locale, session_id, user_id)
 
 
 def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],

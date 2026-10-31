@@ -137,6 +137,8 @@ UNIT = [
      ["tests/test_source_block_b54a1_integration.py"], ""),
     ("Block source chuẩn — tester độc lập: metric trùng/đồng nghĩa, biên scope 50/100, nhà máy lạ, Anh/Hàn (B54a1)",
      ["tests/test_source_block_b54a1_pha.py"], ""),
+    ("Mọi câu trả lời có số đều kèm đúng một khối source, câu không số không có source (B54)",
+     ["tests/test_b54_source_guarantee.py"], ""), 
     ("Che bí mật trong response /analyze + bản lưu DB, bỏ data_source/URL nội bộ (B54s)",
      ["tests/test_scrub_b54s.py"], ""),
     ("Che bí mật — tester độc lập: nhánh lỗi 500/503/504/502, dữ liệu lồng sâu, /export cùng luật /history, link ký tự đặc biệt (B54s)",
