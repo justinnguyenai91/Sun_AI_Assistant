@@ -583,8 +583,10 @@ for loc in LOCALES:
           len(GHI) == 1 and GHI[0]["content"] == LOI, GHI)
     r = goi(loc, {"chat_text": "Sản lượng TMS hôm nay: 90.", "decision": {"mode": "chat"}}, hong_bb=True)
     bl = (r.json() or {}).get("blocks") or []
-    check("F build_blocks hong + co chat_text (%s): khoi text = chat_text, khong bao loi gia" % loc,
-          r.status_code == 200 and [b.get("type") for b in bl] == ["text"]
+    # B54 round 2 (deliberate): the answer has a number, so the shared choke point adds exactly one source block
+    check("F build_blocks hong + co chat_text (%s): khoi text = chat_text, khong bao loi gia, dung 1 khoi source" % loc,
+          r.status_code == 200 and [b.get("type") for b in bl if b.get("type") != "source"] == ["text"]
+          and [b.get("type") for b in bl].count("source") == 1
           and bl[0].get("content") == "Sản lượng TMS hôm nay: 90.", bl)
     check("F build_blocks hong + co chat_text (%s): lich su content = chat_text" % loc,
           len(GHI) == 1 and GHI[0]["content"] == "Sản lượng TMS hôm nay: 90.", GHI)
