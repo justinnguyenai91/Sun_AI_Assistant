@@ -1,7 +1,9 @@
 import uiEn from "../i18n/ui.en.json";
 import uiVi from "../i18n/ui.vi.json";
+import uiKo from "../i18n/ui.ko.json";
 import termsEn from "../i18n/terms.en.json";
 import termsVi from "../i18n/terms.vi.json";
+import termsKo from "../i18n/terms.ko.json";
 
 const BUNDLES = {
   en: {
@@ -12,11 +14,16 @@ const BUNDLES = {
     ui: uiVi,
     terms: termsVi,
   },
+  ko: {
+    ui: uiKo,
+    terms: termsKo,
+  },
 };
 
 function normalizeLocale(locale) {
   const lc = String(locale || "en").toLowerCase();
   if (lc.startsWith("vi")) return "vi";
+  if (lc.startsWith("ko")) return "ko";
   return "en";
 }
 

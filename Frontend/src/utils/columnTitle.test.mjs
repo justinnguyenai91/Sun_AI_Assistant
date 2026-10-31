@@ -53,3 +53,30 @@ test('bang nhan that tu backend (B109_NHAN): moi khoa x moi ngon ngu -> dung nha
   }
   assert.ok(n > 100, 'bang nhan qua nho: ' + n)
 })
+
+// B109C: dimTitle + mergeColumnLabels
+import { dimTitle, mergeColumnLabels } from './columnTitle.js'
+import { DIM_KEYS } from './aggregateRows.js'
+
+test('dimTitle: backend label of the dimension column wins (ko)', () => {
+  const labels = { month: '월', lineCode: '라인', modelCode: '모델 코드' }
+  assert.equal(dimTitle('month', labels, () => 'FALLBACK'), '월')
+  assert.equal(dimTitle('line', labels, () => 'FALLBACK'), '라인')
+  assert.equal(dimTitle('model', labels, () => 'FALLBACK'), '모델 코드')
+  assert.equal(dimTitle('prodstatus', { productionStatusLabel: '상태' }, () => 'FALLBACK'), '상태')
+  assert.equal(dimTitle('process', { processTypeCode: '공정 코드' }, () => 'FALLBACK'), '공정 코드')
+})
+
+test('dimTitle: no label -> fallback; DIM_KEYS matches aggregateRows dims', () => {
+  assert.equal(dimTitle('month', {}, (d) => 'FB:' + d), 'FB:month')
+  assert.equal(dimTitle('unknown_dim', {}, (d) => 'FB:' + d), 'FB:unknown_dim')
+  assert.deepEqual(Object.keys(DIM_KEYS).sort(), ['date', 'line', 'model', 'month', 'processType', 'quarter', 'status', 'week', 'year'])
+})
+
+test('mergeColumnLabels: base wins, extra fills gaps, junk dropped', () => {
+  const merged = mergeColumnLabels({ a: 'BASE', b: '' }, { a: 'EXTRA', c: 'C', d: null, e: '  ' })
+  assert.deepEqual(merged, { a: 'BASE', c: 'C' })
+  assert.deepEqual(mergeColumnLabels(null, null), {})
+  assert.deepEqual(mergeColumnLabels({ x: 'X' }, 'not-an-object'), { x: 'X' })
+})
+

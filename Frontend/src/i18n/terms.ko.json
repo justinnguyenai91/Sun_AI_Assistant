@@ -1,0 +1,43 @@
+{
+  "date": "날짜",
+  "week": "주",
+  "quarter": "분기",
+  "year": "연도",
+  "month": "월",
+  "lineName": "라인명",
+  "lineId": "라인 ID",
+  "lineCode": "라인 코드",
+  "model": "모델",
+  "modelCode": "모델 코드",
+  "modelName": "모델명",
+  "orders": "지시 수",
+
+  "factoryCode": "공장",
+  "shift": "근무조",
+
+  "plannedQty": "계획 수량",
+  "actualQty": "실적 수량",
+  "defectQty": "불량 수량",
+  "avgTactTime": "평균 택트",
+
+  "yield": "수율",
+  "defectRate": "불량률",
+
+  "defectPpm": "불량 PPM",
+
+  "attainmentPct": "달성률 %",
+  "defectPct": "불량 %",
+  "yieldPct": "수율 %",
+  "oaPct": "OA %",
+  "opPct": "OP %",
+  "oqPct": "OQ %",
+  "oeePct": "OEE %",
+
+  "productionStatus": "생산 상태",
+  "productionStatusCode": "생산 상태 코드",
+  "statusCount": "상태 수",
+
+  "processType": "공정 유형",
+  "processTypeCode": "공정 유형 코드",
+  "processCount": "공정 수"
+}
