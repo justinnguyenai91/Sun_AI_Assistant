@@ -139,6 +139,8 @@ UNIT = [
      ["tests/test_source_block_b54a1_pha.py"], ""),
     ("Mọi câu trả lời có số đều kèm đúng một khối source, câu không số không có source (B54)",
      ["tests/test_b54_source_guarantee.py"], ""), 
+    ("Điểm chung cuối /analyze vòng 2 B54: nhánh except build_blocks và mở rộng nhiều phần vẫn có đúng một khối source, idempotent",
+     ["tests/test_b54_finalize.py"], ""), 
     ("Che bí mật trong response /analyze + bản lưu DB, bỏ data_source/URL nội bộ (B54s)",
      ["tests/test_scrub_b54s.py"], ""),
     ("Che bí mật — tester độc lập: nhánh lỗi 500/503/504/502, dữ liệu lồng sâu, /export cùng luật /history, link ký tự đặc biệt (B54s)",

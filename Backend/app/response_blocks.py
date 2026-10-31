@@ -925,6 +925,64 @@ def _ensure_single_source_block(resp: Dict[str, Any], blocks: List[Dict[str, Any
     return out
 
 
+def _expand_multi_metric_blocks(blocks: List[Dict[str, Any]], multi_parts: Any, locale: str) -> List[Dict[str, Any]]:
+    """MUSE-35-G2 table expansion, moved here from _analyze_chinh so the
+    finalization below can run after it. One table per successful run,
+    in run order; a failed run keeps its place as a text block with the
+    existing error wording. All other blocks stay untouched. A failure
+    of the expansion itself keeps the input blocks unchanged, exactly
+    as _analyze_chinh did when the expansion raised."""
+    if not isinstance(multi_parts, list) or not multi_parts:
+        return blocks
+    try:
+        new_blocks: List[Dict[str, Any]] = []
+        replaced = False
+        counter = 0
+        for block in blocks:
+            if isinstance(block, dict) and block.get("type") == "table" and not replaced:
+                replaced = True
+                for part in multi_parts:
+                    if isinstance(part, dict) and part.get("error"):
+                        new_blocks.append({"type": "text", "format": "markdown",
+                                           "content": str(part["error"])})
+                    elif isinstance(part, dict) and part.get("rows"):
+                        counter += 1
+                        new_blocks.append(_table_block(list(part["rows"]), "t%d" % counter, locale))
+                continue
+            new_blocks.append(block)
+        return new_blocks
+    except Exception as exc:  # noqa: BLE001 — expansion failure must not break the answer
+        logger.warning("[MultiMetric] table expansion failed: %s", type(exc).__name__)
+        return blocks
+
+
+def finalize_analyze_blocks(resp: Any, blocks: Any, multi_parts: Any, locale: str = "vi",
+                            session_id: Optional[str] = None, user_id: Optional[str] = None) -> Any:
+    """B54 round 2 single choke point for /analyze final blocks.
+
+    _analyze_chinh calls this exactly once, after both the try branch
+    (build_blocks) and the except branch (bao_dam_khoi_text fallback)
+    have produced blocks, and before data_source is popped, so a real
+    origin survives when one is available. Inside, the MUSE-35-G2
+    expansion runs first and the source guarantee second: expansion
+    therefore can neither drop an existing source block (non-table
+    blocks are copied unchanged, and the guarantee keeps a single
+    existing block) nor create a second one (the guarantee dedupes),
+    and a number introduced by an expanded failed-run text is still
+    covered. Non-list blocks are returned unchanged, so error
+    responses without blocks gain no blocks here. Calling this twice
+    with no further parts returns the same blocks, because the
+    guarantee keeps a single existing source block untouched.
+    """
+    if not isinstance(blocks, list):
+        return blocks
+    if not isinstance(resp, dict):
+        return blocks
+    expanded = _expand_multi_metric_blocks(blocks, multi_parts, locale)
+    return _ensure_single_source_block(resp, expanded, locale, session_id, user_id)
+
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
                  user_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Display blocks for one /analyze response. Every branch goes through

@@ -6068,32 +6068,22 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             # notice internal_error + cau co dinh, khong de khoi text rong.
             _ct = str(payload.get("chat_text") or "").strip()
             payload["blocks"] = bao_dam_khoi_text([], _ct, locale) if _ct else _blocks_loi_noi_bo(locale)
-    # MUSE-35-G2: expand the single table block into one table per successful run, in run order; a failed
-    # run keeps its place as a text block with the existing error wording. All other blocks stay untouched.
-    # Single-run and non-multi responses have no marker and are never touched here.
+    # B54 v2: SINGLE choke point for /analyze final blocks. This runs after BOTH the try branch
+    # (build_blocks) and the except branch (bao_dam_khoi_text fallback) above, so a build_blocks
+    # failure no longer bypasses the source guarantee. Inside finalize_analyze_blocks the
+    # MUSE-35-G2 expansion runs first (single table block -> one table per successful run, in run
+    # order; a failed run keeps its place as a text block with the existing error wording; all
+    # other blocks stay untouched) and the source guarantee second, so expansion can neither
+    # drop nor duplicate a source block. It runs BEFORE data_source is popped below, so a real
+    # origin is kept when one is available. Non-list blocks (error responses without blocks)
+    # are returned unchanged by the helper.
     _pr_mm = payload.get("planner_result") if isinstance(payload.get("planner_result"), dict) else {}
     _parts_mm = _pr_mm.pop("_multi_parts", None)
-    if isinstance(_parts_mm, list) and _parts_mm and isinstance(payload.get("blocks"), list):
-        try:
-            from app.response_blocks import _table_block as _table_block_mm
+    if isinstance(payload.get("blocks"), list):
+        from app.response_blocks import finalize_analyze_blocks
 
-            _new_blocks = []
-            _replaced = False
-            _ti = 0
-            for _b in payload["blocks"]:
-                if isinstance(_b, dict) and _b.get("type") == "table" and not _replaced:
-                    _replaced = True
-                    for _p in _parts_mm:
-                        if isinstance(_p, dict) and _p.get("error"):
-                            _new_blocks.append({"type": "text", "format": "markdown", "content": str(_p["error"])})
-                        elif isinstance(_p, dict) and _p.get("rows"):
-                            _ti += 1
-                            _new_blocks.append(_table_block_mm(list(_p["rows"]), "t%d" % _ti, locale))
-                    continue
-                _new_blocks.append(_b)
-            payload["blocks"] = _new_blocks
-        except Exception as _e_blocks:
-            logger.warning("[MultiMetric] table expansion failed: %s", type(_e_blocks).__name__)
+        payload["blocks"] = finalize_analyze_blocks(payload, payload["blocks"], _parts_mm, locale,
+                                                    session_id, _ctx_user_id(body_ctx))
     # B109: nhan cot cua planner_result.data theo ngon ngu cua luot — MOT nguon (columns.NHAN), MOT cho gan (cua ra duy
     # nhat cua /analyze). Client ve bang tu planner_result.data (FE Sun) doc nhan nay, khong tu dung bang nhan thu hai.
     # Bang rong / khong cot nao co nhan -> khong them khoa (hop dong cu cua luot rong giu nguyen; client roi ve).
