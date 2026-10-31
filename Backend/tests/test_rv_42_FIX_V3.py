@@ -80,8 +80,9 @@ for label, a in [("version 1 without columns", old_a(1, True)),
                  ("version 2 without columns", old_a(2, True)),
                  ("no version without columns", old_a(None, True))]:
     err = nap_error(a)
+    # BAI 56 REST (deliberate): the old-A message is short English ("regenerate"), no longer "sinh lai"
     check("nap_b old A %s reports regenerate before B checks" % label,
-          err is not None and "sinh lai" in err and "quet_luoc_do" in err, (err or "")[:200])
+          err is not None and "regenerate" in err and "quet_luoc_do" in err, (err or "")[:200])
 
 a = copy.deepcopy(A)
 a["nha_may"]["TMS"]["loai_cap"]["t_md_process"].pop("cot", None)
