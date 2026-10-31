@@ -3619,6 +3619,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
+        # MUSE-B108: rerun note / question of this turn (None = ordinary turn).
+        _thu_lai_note = None
+        _thu_lai_cau = None
+        _muc_cho_thu_lai = None
         # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
         # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
         # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
@@ -3626,6 +3630,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ctx_cho = await context_manager.get_context(session_id) or {}
             _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
             if isinstance(_muc_cho, dict):
+                # MUSE-B108: keep the pending question for a retry/correction turn:
+                # the block below clears the key before the retry logic runs.
+                _muc_cho_thu_lai = _muc_cho
                 from app.planner import cho_bo_sung as _cho_bs
 
                 _ghep_cho = _cho_bs.thu_ghep(
@@ -3646,6 +3653,32 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             raise
         except Exception as _e_cho:
             logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
+        # MUSE-B108 (2) dau luot: thu lai / sua cau cho luot ngay truoc, TRUOC moi bo
+        # dinh tuyen (nhu cho_bo_sung). Muc tieu = cau dang cho (neu co) neu khong thi
+        # cau du lieu gan nhat trong ngu canh; qua han / khong co muc tieu -> cau moi.
+        # Sua khong ro chieu tra None -> khong doan, luot di nhu cau moi (luat cung 6).
+        try:
+            from app.planner import thu_lai as _tl
+            _ctx_tl = await context_manager.get_context(session_id) or {}
+            if _tl.la_thu_lai(user_input):
+                _muc_tl = _tl.cau_muc_tieu(_ctx_tl, _muc_cho_thu_lai)
+                if _muc_tl:
+                    _thu_lai_cau = _muc_tl
+                    user_input = _muc_tl
+            else:
+                _sua_tl = _tl.sua_cau(_tl.cau_muc_tieu(_ctx_tl, _muc_cho_thu_lai), user_input)
+                if _sua_tl:
+                    _thu_lai_cau = _sua_tl
+                    user_input = _sua_tl
+            if _thu_lai_cau:
+                _thu_lai_note = ktl.cau("thu_lai_chay_lai", locale, cau=_thu_lai_cau)
+                logger.info("[ThuLai] chay lai: %s", _thu_lai_cau[:160])
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _e_tl:
+            logger.warning("[ThuLai] bo qua: %s", type(_e_tl).__name__)
+            _thu_lai_cau = None
+            _thu_lai_note = None
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
@@ -3997,6 +4030,19 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
                 # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
                 tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
+                # MUSE-B108: chi luu cau hoi DU LIEU lam cau truoc (kind=data). Chat /
+                # about_result / cam on khong qua day voi kind=data nen khong ghi de;
+                # loi khai bao noi len truoc khi chon cong cu nen cung khong luu.
+                # Luu truoc khi chay MES: luot MES loi van co cau de thu lai sau.
+                if isinstance(tool_plan, dict) and str(tool_plan.get("kind") or "").strip().lower() == "data":
+                    try:
+                        from app.planner import thu_lai as _tl_luu
+                        await context_manager.update_context(
+                            session_id, {"cau_truoc": _tl_luu.ghi(user_input)})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_tl_luu:
+                        logger.warning("[ThuLai] luu cau truoc loi: %s", type(_e_tl_luu).__name__)
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -4326,7 +4372,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.warning("MES tra loi HTTP %s tai %s", "du lieu khong doc duoc" if _hong else (_ma if _ma else "?"),
                            _scrub_log_text(_ep or _path or "?", request, authorization, context))
             await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
-            return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
+            return {"session_id": session_id,
+                    "chat_text": ((_thu_lai_note + "\n\n" + msg) if _thu_lai_note else msg),
+                    "planner_result": {"data": [], "count": 0},
+                    **({"rerun_note": _thu_lai_note, "rerun_question": _thu_lai_cau} if _thu_lai_note else {}),
                     "rewritten_input": effective_input if effective_input != user_input else None,
                     "error": errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, **({"mes_status": _ma} if _ma else {})}
 
@@ -4645,7 +4694,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _ds_int, "source": "dem_serial"},
                 "decision": _dec_ds,
                 "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
-                "chat_text": _ds_txt,
+                "chat_text": ((_thu_lai_note + "\n\n" + _ds_txt) if _thu_lai_note else _ds_txt),
+                **({"rerun_note": _thu_lai_note, "rerun_question": _thu_lai_cau} if _thu_lai_note else {}),
                 "session_id": session_id,
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_ds, locale)}} if _ds_rows else {}),
             })
@@ -5698,6 +5748,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Cau chinh giu trong chat_text; cac phan khac lap o MOT cho (khung_tra_loi.lap_payload trong _analyze_chinh,
         # SAU tang chan so — chan / viet lai chi ap len cau chinh, khung + ghi chu khong bao gio bi thay mat).
+        # MUSE-B108: ghi chu chay lai dat truoc cau chinh (qua _phan_tl, nhu cac ghi
+        # chu khac) + truong rieng de client / test doc duoc cau da chay lai.
+        if _thu_lai_note:
+            _truoc_chinh.insert(0, _thu_lai_note)
+            response_content["rerun_note"] = _thu_lai_note
+            response_content["rerun_question"] = _thu_lai_cau
         response_content[_ktl.KHOA_PHAN] = {"khung": _khung_tl, "mac_dinh_ky": _mac_dinh_ky,
                                             "truoc_chinh": _truoc_chinh, "ghi_chu": _ghi_chu_tl, "cuoi": _cuoi_tl}
 

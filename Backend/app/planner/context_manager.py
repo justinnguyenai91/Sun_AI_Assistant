@@ -20,6 +20,11 @@ CONTEXT_STALE_HOURS = float(os.getenv("CONTEXT_STALE_HOURS", "8"))
 _FACTORY_KEYS = ("factory_code", "factory_codes")
 # B65-3b (H53): nguong anh dat song het hoi thoai (hoac den khi "bo nguong"), khong mat theo ngu canh cu 8 gio
 _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
+# MUSE-B108: keys that live only in the session-context cache (no DB column).
+# An update that rebuilds the cache from the DB row must carry them over, or the
+# previous question (and the pending supplement) would vanish on the next turn
+# that saves ordinary context — exactly the turn after the one that stored them.
+_CACHE_ONLY_KEYS = ("cau_truoc", "cho_bo_sung")
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -243,6 +248,14 @@ class ContextManager:
         """Update session context. Tra True khi da commit vao DB (B65-3b: nguoi goi bao that "chua luu duoc"
         khi DB tat / khong co phien / loi); nguoi goi cu bo qua gia tri tra ve nhu truoc."""
         da_luu = False
+        # MUSE-B108: snapshot the cache-only keys BEFORE this update rebuilds the
+        # cache from the DB row, so an unrelated update does not drop them.
+        _cu: Dict[str, Any] = {}
+        if self.use_cache:
+            try:
+                _cu = await cache.get_session_context(session_id) or {}
+            except Exception:
+                _cu = {}
         try:
             async with get_db_session() as db:
                 if db is None:
@@ -306,14 +319,17 @@ class ContextManager:
                         "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
                         "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                     }
-                    # MHM P5-CHO: cho_bo_sung khong co cot DB rieng nen ban xay
-                    # lai cache nay (chi cac khoa tren) se lam mat no ngay sau khi
-                    # update_context ghi. Chi cho phep khoa nay di qua cache khi
-                    # chinh luot update co no (ghi hoac xoa bang None); khong doi
-                    # cho khac, khong them cot DB (ngoai pham vi goi). Het han 10
-                    # phut do cho_bo_sung.thu_ghep kiem, khong phu thuoc cache.
-                    if "cho_bo_sung" in updates:
-                        context_data["cho_bo_sung"] = updates["cho_bo_sung"]
+                    # MHM P5-CHO + MUSE-B108: cache-only keys have no DB column, so
+                    # this rebuild (DB fields only) would drop them right after the
+                    # update that wrote them. The update's own value wins (write or
+                    # clear with None); otherwise the previous cached value carries
+                    # over. No new DB column (out of scope). Expiry is checked by
+                    # cho_bo_sung.thu_ghep / thu_lai.cau_muc_tieu, not by the cache.
+                    for _k in _CACHE_ONLY_KEYS:
+                        if _k in updates:
+                            context_data[_k] = updates[_k]
+                        elif _k in _cu:
+                            context_data[_k] = _cu[_k]
                     await cache.set_session_context(session_id, context_data)
                 
                 logger.debug(f"Updated context for session: {session_id}")
