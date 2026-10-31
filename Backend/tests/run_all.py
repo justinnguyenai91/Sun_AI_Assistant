@@ -376,6 +376,10 @@ UNIT = [
     ("4.5 lead merge — the app gate loader bridges to the G2 async warehouse reader "
      "(name, ISO date -> date, line code -> line_id via dim_org, async -> sync)",
      ["tests/test_45_lead_merge.py"], ""),
+    ("4.5 round 5 — reading assignment to the nearest started shift (owner law 31/10: "
+     "look back at most one day, invalid segments still build a shift, counting frame "
+     "[shift start, next shift start))",
+     ["tests/test_45_v5_shift_assignment.py"], ""),
     # run_all chi chay FILE DAU cua moi bo (cac file sau thanh doi so bi bo qua) -> tester tach bo rieng
     ("B70a tester vòng 1 — thêm ca phá: ngưỡng/dự báo có tên ca/rewriter/khung giờ/từ vựng", ["tests/test_b70a_tester.py"], ""),
     ("B70a tester vòng 2 — truy vết 'ca nào' không bị chặn, khung giờ một đầu đơn vị, reconcile giữ shift",

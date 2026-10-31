@@ -143,10 +143,12 @@ f = resolve(excluded_night, {"kind": "night"})
 check("excluded segments do not build a frame", f["status"] == "no_calendar")
 invalid_day = [dict(r, is_valid=False) if r["shift"] == "B1" else r for r in CAL_B]
 f = resolve(invalid_day, {"kind": "day"}, factory_code="DJVN1")
-check("is_valid=False segments do not build a frame", f["status"] == "no_calendar")
+check("is_valid=False segments still build a frame (owner law 31/10: invalid drops minutes, not the shift)",
+      f["status"] == "ok" and f["shift"] == "B1" and f["start"] == datetime(2026, 11, 3, 7, 0) and f["end"] == datetime(2026, 11, 3, 19, 0))
 invalid_fixed = [dict(r, fixed_is_valid=False) if r["shift"] == "B2" else r for r in CAL_B]
 f = resolve(invalid_fixed, {"kind": "night"}, factory_code="DJVN1")
-check("fixed_is_valid=False segments do not build a frame", f["status"] == "no_calendar")
+check("fixed_is_valid=False segments still build a frame (owner law 31/10)",
+      f["status"] == "ok" and f["shift"] == "B2" and f["start"] == datetime(2026, 11, 3, 19, 0) and f["end"] == datetime(2026, 11, 4, 5, 30))
 
 # ---- Invariant: vague shift / bad input -> ambiguous (ask again, never guess) ----
 f = resolve(CAL_A, {"kind": "day"})

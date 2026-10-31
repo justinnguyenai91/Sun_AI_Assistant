@@ -11,7 +11,15 @@ Rules (docs/kho-du-lieu-MES.md H59/H69/M6, BACKLOG B70):
     calendar itself (night = crosses midnight or starts at/after 18:00 that day).
   - A workday runs 06:00 -> 06:00. A frame outside that window is ambiguous,
     never trimmed.
-  - Rows flagged invalid or excluded do not build a frame.
+  - Excluded rows do not build a frame. Rows flagged invalid still do
+    (owner law, 31/10): an invalid segment is still a shift segment — its
+    start still opens the shift; invalid only drops its minutes from
+    minute totals, which are counted in other layers.
+  - Reading assignment (owner law, 31/10): a reading belongs to the
+    nearest shift whose start is <= the reading time, on the same line,
+    looking back at most one calendar day; if there is no such shift it
+    belongs to the first shift of the reading's own day. The counting
+    frame of a shift is therefore [its start, the next shift's start).
   - Factory is part of the key: two factories can share a line id.
   - No matching calendar -> status "no_calendar"; the caller must say there is
     no shift calendar and must not fall back to whole-day numbers.
@@ -76,36 +84,39 @@ def _as_datetime(value: Any) -> Optional[datetime]:
 
 
 def _row_usable(row: Dict[str, Any]) -> bool:
+    """A calendar segment builds a frame unless it is excluded.
+
+    Owner law (31/10): a segment flagged invalid (is_valid or
+    fixed_is_valid false, but not excluded) is still a shift segment —
+    its start still opens the shift and its span still belongs to the
+    shift; invalid only drops the segment's minutes from minute totals,
+    which are counted elsewhere. A segment still needs a parseable,
+    forward start/end pair to define a boundary."""
     if row.get("excluded") is True:
         return False
-    if row.get("is_valid") is False or row.get("fixed_is_valid") is False:
-        return False
-    return _as_datetime(row.get("fixed_start_at")) is not None and _as_datetime(row.get("fixed_end_at")) is not None
+    start = _as_datetime(row.get("fixed_start_at"))
+    end = _as_datetime(row.get("fixed_end_at"))
+    return start is not None and end is not None and end > start
 
 
 def _is_night(start: datetime, end: datetime) -> bool:
     return end.date() > start.date() or start.hour >= NIGHT_START_HOUR
 
 
-def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id=None, process_id=None):
-    """Resolve one shift frame from calendar rows.
+def _collect_frames(rows, factory_code=None, line_id=None, process_id=None):
+    """Group usable segments into one frame per (calendar date, shift code).
 
-    selector: {"kind": "code", "value": "<shift code>"} |
-              {"kind": "ordinal", "value": 1|2|3} (by start time in the workday) |
-              {"kind": "day"} | {"kind": "night"}
-    Returns {"status", "shift", "start", "end"}; start/end are naive local
-    datetimes when status is "ok", else None.
-    """
-    day = _as_date(work_date)
-    if day is None or not isinstance(selector, dict):
-        return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-    window_start = datetime.combine(day, WORKDAY_START)
-    window_end = window_start + timedelta(days=1)
-    groups: Dict[str, List[Dict[str, Any]]] = {}
+    Returns {date: [frame, ...]}, frames sorted by (start, shift). Each
+    frame carries its own segment bounds under "start"/"end" and its
+    calendar date under "date"; counting bounds are derived separately
+    by _counting_bounds. Rows of any date are collected: the resolver
+    needs the neighbouring days to find the next shift's start."""
+    groups: Dict[Any, List[Dict[str, Any]]] = {}
     for row in rows or []:
         if not isinstance(row, dict) or not _row_usable(row):
             continue
-        if _as_date(row.get("date")) != day:
+        day = _as_date(row.get("date"))
+        if day is None:
             continue
         if factory_code is not None and row.get("factory_code") != factory_code:
             continue
@@ -116,38 +127,152 @@ def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id
         shift = str(row.get("shift") or "").strip()
         if not shift:
             continue
-        groups.setdefault(shift, []).append(row)
-    if not groups:
+        groups.setdefault((day, shift), []).append(row)
+    by_date: Dict[Any, List[Dict[str, Any]]] = {}
+    for (day, shift), members in groups.items():
+        frame = {"shift": shift,
+                 "start": min(_as_datetime(r.get("fixed_start_at")) for r in members),
+                 "end": max(_as_datetime(r.get("fixed_end_at")) for r in members),
+                 "date": day}
+        by_date.setdefault(day, []).append(frame)
+    for frames in by_date.values():
+        frames.sort(key=lambda f: (f["start"], f["shift"]))
+    return by_date
+
+
+def _day_flag(by_date, rows, day, explicit):
+    """Whether one calendar date has a shift calendar, as far as the
+    caller can know: the explicit argument wins; otherwise a date with
+    frames has one, a date whose rows were supplied but built no frame
+    has none, and a date that was never supplied stays unknown (None)."""
+    if explicit is not None:
+        return bool(explicit)
+    if by_date.get(day):
+        return True
+    for row in rows or []:
+        if isinstance(row, dict) and _as_date(row.get("date")) == day:
+            return False
+    return None
+
+
+def _counting_bounds(by_date, rows, frame, prev_day_has_calendar=None, next_day_has_calendar=None):
+    """Counting bounds of one frame under the reading-assignment law.
+
+    The frame counts readings in [its start, the next shift's start) on
+    the same line, so a gap between two shifts belongs to the earlier
+    one and the tail after the last shift belongs to the last one. Two
+    edges need the neighbouring day's calendar state:
+      - the day's first shift, when the previous day has NO calendar,
+        also counts the readings of its own date before its start (they
+        fall back to it), so its lower bound is 00:00 of its own date.
+        Readings of the previous date never belong to it: from their own
+        date the look-back reaches the day before that, not this shift.
+      - the last known shift, when the next day has NO calendar, keeps
+        counting the next day's readings (from that day it is the
+        nearest previous shift), so its upper bound is 00:00 two days
+        after its own date; the day after that looks back only one day
+        and no longer reaches it.
+    When a neighbouring day was never loaded (flag unknown), the frame
+    keeps its own segment bounds — nothing is invented."""
+    day = frame["date"]
+    start, end = frame["start"], frame["end"]
+    day_frames = by_date.get(day) or []
+    if day_frames and frame["start"] == day_frames[0]["start"] and frame["shift"] == day_frames[0]["shift"]:
+        if _day_flag(by_date, rows, day - timedelta(days=1), prev_day_has_calendar) is False:
+            start = datetime.combine(day, time(0, 0))
+    later = [f["start"] for frames in by_date.values() for f in frames if f["start"] > frame["start"]]
+    if later:
+        end = min(later)
+    elif _day_flag(by_date, rows, day + timedelta(days=1), next_day_has_calendar) is False:
+        end = datetime.combine(day + timedelta(days=2), time(0, 0))
+    return start, end
+
+
+def resolve_shift_frame(rows, *, work_date, selector, factory_code=None, line_id=None, process_id=None,
+                        prev_day_has_calendar=None, next_day_has_calendar=None):
+    """Resolve one shift frame from calendar rows.
+
+    selector: {"kind": "code", "value": "<shift code>"} |
+              {"kind": "ordinal", "value": 1|2|3} (by start time in the workday) |
+              {"kind": "day"} | {"kind": "night"}
+    Returns {"status", "shift", "start", "end"}; start/end are the
+    counting bounds (see _counting_bounds) as naive local datetimes when
+    status is "ok", else None. Rows may span neighbouring dates so the
+    next shift's start can be found; prev_day_has_calendar /
+    next_day_has_calendar state the neighbouring days' calendar state
+    when the caller loaded them separately."""
+    day = _as_date(work_date)
+    if day is None or not isinstance(selector, dict):
+        return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
+    window_start = datetime.combine(day, WORKDAY_START)
+    window_end = window_start + timedelta(days=1)
+    by_date = _collect_frames(rows, factory_code, line_id, process_id)
+    frames = by_date.get(day) or []
+    if not frames:
         return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
-    frames = []
-    for shift, members in groups.items():
-        start = min(_as_datetime(r.get("fixed_start_at")) for r in members)
-        end = max(_as_datetime(r.get("fixed_end_at")) for r in members)
-        if end <= start or start < window_start or end > window_end:
-            return {"status": STATUS_AMBIGUOUS, "shift": shift, "start": None, "end": None}
-        frames.append({"status": STATUS_OK, "shift": shift, "start": start, "end": end})
-    frames.sort(key=lambda f: (f["start"], f["shift"]))
+    for frame in frames:
+        if frame["end"] <= frame["start"] or frame["start"] < window_start or frame["end"] > window_end:
+            return {"status": STATUS_AMBIGUOUS, "shift": frame["shift"], "start": None, "end": None}
     kind = selector.get("kind")
+    selected = None
     if kind == "code":
         wanted = str(selector.get("value") or "").strip()
         for frame in frames:
             if frame["shift"] == wanted:
-                return frame
-        return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
-    if kind == "ordinal":
+                selected = frame
+                break
+        if selected is None:
+            return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
+    elif kind == "ordinal":
         try:
             index = int(selector.get("value"))
         except (TypeError, ValueError):
             return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-        if 1 <= index <= len(frames):
-            return frames[index - 1]
-        return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
-    if kind in ("day", "night"):
+        if not 1 <= index <= len(frames):
+            return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
+        selected = frames[index - 1]
+    elif kind in ("day", "night"):
         matches = [f for f in frames if _is_night(f["start"], f["end"]) == (kind == "night")]
-        if len(matches) == 1:
-            return matches[0]
         if not matches:
             return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None}
+        if len(matches) > 1:
+            return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
+        selected = matches[0]
+    else:
         return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
-    return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None}
+    start, end = _counting_bounds(by_date, rows, selected, prev_day_has_calendar, next_day_has_calendar)
+    return {"status": STATUS_OK, "shift": selected["shift"], "start": start, "end": end}
+
+
+def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
+    """Assign one reading time to its shift (owner law, 31/10).
+
+    The reading belongs to the nearest shift of the same line whose
+    start is <= the reading time, looking back at most one calendar day
+    from the reading's own date; when no shift has started yet in that
+    horizon it belongs to the first shift of the reading's own day.
+    Returns {"status", "shift", "start", "end", "work_date"}: start/end
+    are the assigned shift's counting bounds and work_date its calendar
+    date as ISO text. No calendar in the horizon -> "no_calendar"."""
+    when = _as_datetime(moment)
+    if when is None:
+        return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None, "work_date": None}
+    by_date = _collect_frames(rows, factory_code, line_id, process_id)
+    day = when.date()
+    horizon = {day, day - timedelta(days=1)}
+    candidates = [f for d, frames in by_date.items() if d in horizon for f in frames if f["start"] <= when]
+    if candidates:
+        latest = max(f["start"] for f in candidates)
+        top = [f for f in candidates if f["start"] == latest]
+        if len({f["shift"] for f in top}) > 1:
+            return {"status": STATUS_AMBIGUOUS, "shift": None, "start": None, "end": None, "work_date": None}
+        chosen = top[0]
+    else:
+        today_frames = by_date.get(day) or []
+        if not today_frames:
+            return {"status": STATUS_NO_CALENDAR, "shift": None, "start": None, "end": None, "work_date": None}
+        chosen = today_frames[0]
+    start, end = _counting_bounds(by_date, rows, chosen)
+    return {"status": STATUS_OK, "shift": chosen["shift"], "start": start, "end": end,
+            "work_date": chosen["date"].isoformat()}
 

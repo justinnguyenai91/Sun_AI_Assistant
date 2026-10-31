@@ -80,7 +80,8 @@ f = shift_frame.resolve_shift_frame(excluded_night, work_date="2026-10-29", sele
 check("excluded segments do not build a frame", f["status"] == "no_calendar")
 invalid_day = [dict(r, fixed_is_valid=False) if r["shift"] == "D001001" else r for r in CAL2]
 f = shift_frame.resolve_shift_frame(invalid_day, work_date="2026-10-29", selector={"kind": "day"}, factory_code="FAC01", line_id=7)
-check("invalid segments do not build a frame", f["status"] == "no_calendar")
+check("invalid segments still build a frame (owner law 31/10: only excluded segments leave the calendar)",
+      f["status"] == "ok" and f["shift"] == "D001001" and f["start"] == datetime(2026, 10, 29, 6, 0) and f["end"] == datetime(2026, 10, 29, 18, 0))
 early = [row("D001001", "2026-10-29 05:00", "2026-10-29 13:00")]
 f = shift_frame.resolve_shift_frame(early, work_date="2026-10-29", selector={"kind": "code", "value": "D001001"}, factory_code="FAC01", line_id=7)
 check("frame starting before 06:00 is ambiguous, not trimmed", f["status"] == "ambiguous" and f["start"] is None)

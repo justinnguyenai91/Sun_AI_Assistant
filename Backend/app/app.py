@@ -1080,7 +1080,8 @@ def _shift_question_setup(texts, tool_plan=None, saved_ctx=None, route=None, fac
     return None, (out, selector, work_date, line, factory)
 
 
-def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows):
+def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                prev_day_has_calendar=None, next_day_has_calendar=None):
     """Second half of the shift resolution, shared by the sync and async
     entry points: turn already-loaded calendar rows into the gate result."""
     out["loader_used"] = True
@@ -1097,7 +1098,9 @@ def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows):
             # pass instead of dropping every row on a code/id mismatch.
             effective_line = next(iter(row_line_ids))
         resolved = _sf_shift.resolve_shift_frame(rows or [], work_date=work_date, selector=selector,
-                                                 factory_code=factory, line_id=effective_line)
+                                                 factory_code=factory, line_id=effective_line,
+                                                 prev_day_has_calendar=prev_day_has_calendar,
+                                                 next_day_has_calendar=next_day_has_calendar)
     except Exception:
         out["status"] = "ambiguous"
         return out
@@ -1108,6 +1111,39 @@ def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows):
                         "end": resolved["end"].isoformat() if resolved.get("end") else None,
                         "work_date": work_date}
     return out
+
+
+def _shift_neighbor_dates(work_date):
+    """(previous, next) ISO dates around a work date, or (None, None)
+    when the work date does not parse."""
+    try:
+        from datetime import date as _date_shift
+        from datetime import timedelta as _delta_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return None, None
+    return (day - _delta_shift(days=1)).isoformat(), (day + _delta_shift(days=1)).isoformat()
+
+
+def _shift_rows_with_neighbors(rows, rows_prev, rows_next):
+    """Combine one workday's calendar rows with its neighbours' rows.
+
+    Returns (combined_rows, prev_day_has_calendar, next_day_has_calendar):
+    a neighbour day that was loaded and returned rows has a calendar, a
+    loaded day that returned none has none, and a neighbour that could
+    not be loaded (None / "__loader_failed__") stays unknown (None) so
+    the resolver invents no bound from it. Only the default loader path
+    loads neighbours; a custom rows_loader keeps its one-call contract."""
+    combined = list(rows or [])
+    flags = []
+    for extra in (rows_prev, rows_next):
+        if isinstance(extra, list):
+            combined.extend(extra)
+            flags.append(bool(extra))
+        else:
+            flags.append(None)
+    return combined, flags[0], flags[1]
 
 
 def resolve_shift_for_question(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
@@ -1139,6 +1175,19 @@ def resolve_shift_for_question(texts, tool_plan=None, saved_ctx=None, route=None
         out["status"] = "ambiguous"
         out["loader_used"] = True
         return out
+    if rows_loader is None:
+        prev_iso, next_iso = _shift_neighbor_dates(work_date)
+        try:
+            rows_prev = loader(factory, line, prev_iso) if prev_iso else None
+            rows_next = loader(factory, line, next_iso) if next_iso else None
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            rows_prev, rows_next = None, None
+        rows, prev_flag, next_flag = _shift_rows_with_neighbors(rows, rows_prev, rows_next)
+        return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                           prev_day_has_calendar=prev_flag,
+                                           next_day_has_calendar=next_flag)
     return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
 
 
@@ -1170,6 +1219,19 @@ async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None
         out["status"] = "ambiguous"
         out["loader_used"] = True
         return out
+    if rows_loader is None:
+        prev_iso, next_iso = _shift_neighbor_dates(work_date)
+        try:
+            rows_prev = await load_shift_calendar_rows_async(factory, line, prev_iso) if prev_iso else None
+            rows_next = await load_shift_calendar_rows_async(factory, line, next_iso) if next_iso else None
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            rows_prev, rows_next = None, None
+        rows, prev_flag, next_flag = _shift_rows_with_neighbors(rows, rows_prev, rows_next)
+        return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                           prev_day_has_calendar=prev_flag,
+                                           next_day_has_calendar=next_flag)
     return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
 
 
