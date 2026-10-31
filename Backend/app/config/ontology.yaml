@@ -1272,6 +1272,19 @@ khung:
   # B110-V3: tu loai tieng Han cho scope_filters._cap_scope / nhieu_line (chuyen tu code B110-V2
   # sang cau hinh theo luat BAI59; ratchet mien file nay). Them tu loai moi o day, khong them literal o code.
   tu_loai_han: {lineCode: [라인], processCode: [공정], nha_may: [공장]}
+  # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
+  # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
+  # are matched against diacritic-stripped lowercase text; raw lists against the original text.
+  # Add new shift words HERE, never as literals in code.
+  tu_khoa_ca:
+    dem_plain: [ca dem, night, graveyard, ca toi, evening shift]
+    dem_raw: [야간]
+    ngay_plain: [ca ngay, day shift, ca sang, ca chieu, morning shift, afternoon shift]
+    ngay_raw: [주간조, 오전조, 오후조]
+    sang_plain: [sang, morning]
+    sang_raw: [아침]
+    qua_khu_plain: [hom qua, yesterday]
+    qua_khu_raw: [어제]
   # B102c1-dong: tu CHUC NANG cat ung vien "ten la" sau tu loai (line/model...). Chi liet ke tu KHONG co nguon
   # khac: gioi tu moc o time_expressions.yaml (gioi_tu_moc), tu dem/hoi _DUOI_DEM/_DAU_DEM, don vi/chi so
   # cua registry (parse_group_by/parse_metrics) va cum thoi gian (hieu_thoi_gian) da duoc dung truoc. Them

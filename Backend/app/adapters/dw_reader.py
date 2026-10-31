@@ -184,6 +184,21 @@ SQL_LOSS_CAL = (
     "WHERE factory = $1 AND date BETWEEN $2 AND $3 AND process_code IS NOT NULL "
     "GROUP BY process_code, line_code, date, shift"
 )
+
+# 4.5 G2: one workday of the shift calendar for one (factory, line). The
+# warehouse column is `factory`; the reader maps it to `factory_code`, the
+# key name shift_frame.resolve_shift_frame expects. Only this key is read:
+# factory, line_id and one date are bound parameters ($1/$2/$3), never
+# interpolated from a question. Rows are returned unfiltered (including
+# excluded/invalid segments) so the resolver, not the reader, decides
+# which segments build a frame.
+SQL_SHIFT_CALENDAR = (
+    "SELECT factory, line_id, process_id, date, shift, fixed_start_at, fixed_end_at, "
+    "fixed_is_valid, is_valid, excluded "
+    "FROM core.fact_work_calendar "
+    "WHERE factory = $1 AND line_id = $2 AND date = $3 "
+    "ORDER BY shift, fixed_start_at NULLS LAST, fixed_end_at NULLS LAST"
+)
 LOSS_SCOPES = ("machine", "production")
 
 # B09d4: OEE line x ngay tu bang gop facts_daily_line_oee (B08, tact lenh SX B08b). Chi tu / mau cong duoc, khong ty le:
@@ -197,7 +212,7 @@ SQL_OEE_RANGE = (
 OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty")
 
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
-           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE,
+           SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_SHIFT_CALENDAR, SQL_OEE_RANGE,
            SQL_KG_NODES, SQL_KG_EDGES)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
@@ -485,6 +500,85 @@ async def calendar_range_closed(factory: str, frm: date, to: date,
         return None
     return {"start_vn": frm, "end_vn": to, "months": months,
             "snapshot": "%02d/%02d" % (snap.day, snap.month) if snap else ""}
+
+
+# ------------------------------------------------------------------ 4.5 G2: shift calendar + shift-frame filter
+def _as_shift_timestamp(value: Any) -> Optional[datetime]:
+    """Parse a timestamp value to a naive local datetime, or None. Aware
+    values are stripped of tzinfo, the same rule shift_frame uses, so a
+    frame and a fact row are compared on one axis."""
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=None) if value.tzinfo is not None else value
+    if isinstance(value, date):
+        return datetime.combine(value, time(0, 0))
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = datetime.fromisoformat(text[:-1] + "+00:00" if text.endswith("Z") else text)
+        except ValueError:
+            return None
+        return parsed.replace(tzinfo=None) if parsed.tzinfo is not None else parsed
+    return None
+
+
+def rows_in_shift_frame(rows: Any, frame: Any, timestamp_key: str = "timestamp") -> List[Any]:
+    """Keep only the rows whose timestamp falls in the half-open frame
+    [start, end) returned by shift_frame.resolve_shift_frame.
+
+    A row without a parseable timestamp is skipped, never guessed into
+    the frame; input order is preserved and rows are not mutated. A
+    frame that is not resolved (status other than "ok", missing or
+    inverted bounds) raises ValueError instead of silently returning
+    an empty, whole-day, or partial set of numbers."""
+    if not isinstance(frame, dict) or frame.get("status") != "ok":
+        raise ValueError("shift_frame_not_resolved")
+    start = _as_shift_timestamp(frame.get("start"))
+    end = _as_shift_timestamp(frame.get("end"))
+    if start is None or end is None or end <= start:
+        raise ValueError("shift_frame_bad_bounds")
+    kept: List[Any] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        moment = _as_shift_timestamp(row.get(timestamp_key))
+        if moment is not None and start <= moment < end:
+            kept.append(row)
+    return kept
+
+
+async def shift_calendar(factory: str, line_id: Any, work_date: date) -> List[Dict[str, Any]]:
+    """Shift-calendar rows for one (factory, line, work date).
+
+    Returns rows with the column names shift_frame expects
+    (factory_code, line_id, process_id, date, shift, fixed_start_at,
+    fixed_end_at, fixed_is_valid, is_valid, excluded), in the SQL
+    order (shift, then segment start). Invalid or excluded segments
+    are kept: the resolver filters them. Bad keys raise DwUnavailable
+    before any warehouse connection is taken, like other readers here."""
+    factory_code = str(factory or "").strip()
+    if not factory_code:
+        raise DwUnavailable("shift_calendar_bad_factory")
+    if isinstance(line_id, bool):
+        raise DwUnavailable("shift_calendar_bad_line_id")
+    if isinstance(line_id, int):
+        line = line_id
+    elif isinstance(line_id, str) and re.fullmatch(r"-?\d+", line_id.strip()):
+        line = int(line_id.strip())
+    else:
+        raise DwUnavailable("shift_calendar_bad_line_id")
+    if not isinstance(work_date, date) or isinstance(work_date, datetime):
+        raise DwUnavailable("shift_calendar_bad_work_date")
+    rows = (await _run((SQL_SHIFT_CALENDAR, (factory_code, line, work_date))))[0]
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        out.append({"factory_code": str(r["factory"] or ""), "line_id": r["line_id"],
+                    "process_id": r["process_id"], "date": _iso(r["date"]),
+                    "shift": str(r["shift"] or ""), "fixed_start_at": r["fixed_start_at"],
+                    "fixed_end_at": r["fixed_end_at"], "fixed_is_valid": r["fixed_is_valid"],
+                    "is_valid": r["is_valid"], "excluded": r["excluded"]})
+    return out
 
 
 async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:

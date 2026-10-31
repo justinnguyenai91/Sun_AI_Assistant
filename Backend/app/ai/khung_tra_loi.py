@@ -1428,6 +1428,16 @@ _CAU: Dict[str, tuple] = {
                      "Sun은 아직 시간대(몇 시부터 몇 시까지)로 수치를 거르지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
                      "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
                      "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*"),
+    # --- 4.5 G3: shift frame notes (shared source, no hardcoding in app.py)
+    "shift_frame_note": ("Số dưới đây chỉ tính trong ca %(shift)s, khung %(start)s–%(end)s, ngày làm việc %(work)s.",
+                         "Figures below cover only shift %(shift)s, frame %(start)s–%(end)s, workday %(work)s.",
+                         "아래 수치는 %(shift)s 교대, %(start)s–%(end)s 시간대, 작업일 %(work)s에 대해서만 계산한 것입니다."),
+    "shift_no_calendar": ("Không có lịch ca cho line %(line)s ngày làm việc %(work)s nên Sun không trả số cả ngày thay cho ca.",
+                          "There is no shift calendar for line %(line)s on workday %(work)s, so Sun will not give whole-day figures in place of a shift.",
+                          "%(work)s 작업일 %(line)s 라인에 대한 교대 일정이 없어 하루 전체 수치로 대신 답하지 않습니다."),
+    "shift_ambiguous": ("Ca hỏi cho line %(line)s ngày làm việc %(work)s mơ hồ, không xác định được duy nhất một khung ca nên Sun không trả số cả ngày thay cho ca.",
+                        "The shift asked for line %(line)s on workday %(work)s is ambiguous and does not identify a single frame, so Sun will not give whole-day figures in place of a shift.",
+                        "%(work)s 작업일 %(line)s 라인에 대해 물은 교대가 모호해 단일 시간대를 특정할 수 없어 하루 전체 수치로 대신 답하지 않습니다."),
     # --- BAI56 vong 3: phep_tinh (cau ket qua / ly do / ghi chu), pN = tham so vi tri cu
     'pt_01': ('dòng %(p0)d',
           'row %(p0)d',

@@ -747,6 +747,26 @@ for _f, _cnt in BASELINE_BO_SUNG_B57C.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for 4.5 LEAD-45 (source: 4.5 LEAD-45, S2 duyệt 31/10): 3 Korean
+# strings in the shared answer-template source ai/khung_tra_loi.py (not scattered app code).
+BASELINE_BO_SUNG_LEAD45 = {
+    'ai/khung_tra_loi.py': {
+        # shift_frame_note: Korean text of the shared template entry stating the figures
+        # cover only the named shift frame of the workday.
+        'd553d04b512a': 1,
+        # shift_no_calendar: Korean text of the shared template entry stating there is no
+        # shift calendar for the line/workday, so no whole-day figures are given instead.
+        'a0a666e752f7': 1,
+        # shift_ambiguous: Korean text of the shared template entry stating the asked shift
+        # is ambiguous, so no whole-day figures are given instead.
+        'fa9defc87e0c': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_LEAD45.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

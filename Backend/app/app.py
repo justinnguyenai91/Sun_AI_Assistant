@@ -748,6 +748,478 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     return None
 
 
+# 4.5 G3: wire a specific shift question to its calendar frame. English only.
+# The frame itself comes from app.planner.shift_frame (G1); this gate only
+# picks the selector, the workday, the factory and the line, loads calendar
+# rows through a loader, and rewrites the query plan. It never invents hours.
+import re as _re_shift
+import unicodedata as _ud_shift
+
+
+def _shift_keywords(key):
+    """One shift keyword list from the shared vocabulary source (ontology
+    khung.tu_khoa_ca, read through the domain registry). This gate is the
+    only reader; planner/shift_frame stays pure and receives the markers
+    as arguments. Missing or unreadable vocabulary -> empty tuple."""
+    try:
+        from app.planner.domain_registry import get_registry as _greg_shift_kw
+
+        khung = (getattr(_greg_shift_kw(), "_doc", None) or {}).get("khung")
+        table = khung.get("tu_khoa_ca") if isinstance(khung, dict) else None
+        values = table.get(key) if isinstance(table, dict) else None
+    except Exception:
+        return ()
+    return tuple(str(v) for v in values) if isinstance(values, list) else ()
+
+
+def _shift_markers():
+    """The full ontology khung.tu_khoa_ca mapping for the pure planner helpers."""
+    try:
+        from app.planner.domain_registry import get_registry as _greg_shift_mk
+
+        khung = (getattr(_greg_shift_mk(), "_doc", None) or {}).get("khung")
+        table = khung.get("tu_khoa_ca") if isinstance(khung, dict) else None
+    except Exception:
+        return {}
+    return table if isinstance(table, dict) else {}
+
+
+def shift_selector_for_question(text):
+    """Selector for shift_frame.resolve_shift_frame, or None when the shift
+    named in the question does not identify one frame."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    raw = text.strip().lower()
+    plain = "".join(c for c in _ud_shift.normalize("NFD", raw.replace("\u0111", "d")) if not _ud_shift.combining(c))
+    m = _re_shift.search(r"(?:ca|shift)\s*([1-9])\b", plain)
+    if m:
+        return {"kind": "ordinal", "value": int(m.group(1))}
+    m = _re_shift.search(r"([1-9])\s*\uC870", raw)
+    if m:
+        return {"kind": "ordinal", "value": int(m.group(1))}
+    if any(m in plain for m in _shift_keywords("dem_plain")) or any(m in raw for m in _shift_keywords("dem_raw")):
+        return {"kind": "night"}
+    if any(m in plain for m in _shift_keywords("ngay_plain")) or any(m in raw for m in _shift_keywords("ngay_raw")):
+        return {"kind": "day"}
+    m = _re_shift.search(r"(?:ca|shift)\s*([a-z])\b", plain)
+    if m:
+        return {"kind": "code", "value": m.group(1).upper()}
+    m = _re_shift.search(r"([a-z])\s*\uC870", raw)
+    if m:
+        return {"kind": "code", "value": m.group(1).upper()}
+    return None
+
+
+def _shift_work_date(text, selector):
+    """Workday for one specific shift question, or None when the question
+    has no single-day period. Rule H69: a night shift named in the morning
+    belongs to the previous workday, because the workday runs 06:00->06:00
+    and that night frame ends this morning."""
+    try:
+        period = _time_expressions_find(text)
+    except Exception:
+        return None
+    if not isinstance(period, dict) or not period.get("from") or not period.get("to"):
+        return None
+    start = str(period["from"])[:10]
+    end = str(period["to"])[:10]
+    if start != end:
+        return None
+    try:
+        from datetime import date as _date_shift
+        from datetime import timedelta as _delta_shift
+
+        day = _date_shift.fromisoformat(start)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(selector, dict) and selector.get("kind") == "night":
+        plain = "".join(c for c in _ud_shift.normalize("NFD", str(text or "").lower().replace("\u0111", "d"))
+                         if not _ud_shift.combining(c))
+        from app.planner import shift_frame as _sf_wd_shift
+
+        if _sf_wd_shift.night_named_in_morning(plain, str(text or ""), _shift_markers()):
+            day = day - _delta_shift(days=1)
+    return day.isoformat()
+
+
+def _run_coro_sync(coro_factory):
+    """Drive an async warehouse call from this synchronous gate.
+
+    dw_reader opens one connection per call (no pool) and binds its
+    semaphore to the running loop, so running the coroutine on a fresh
+    loop is safe: directly when this thread has no loop, otherwise on a
+    worker thread whose loop is its own. Raises on timeout or failure."""
+    import asyncio as _asyncio_shift
+    import threading as _threading_shift
+
+    try:
+        _asyncio_shift.get_running_loop()
+    except RuntimeError:
+        return _asyncio_shift.run(coro_factory())
+    box = {}
+
+    def _target():
+        try:
+            box["value"] = _asyncio_shift.run(coro_factory())
+        except Exception as exc:  # noqa: BLE001 - re-raised to the caller below
+            box["error"] = exc
+
+    thread = _threading_shift.Thread(target=_target, daemon=True)
+    thread.start()
+    thread.join(40)
+    if thread.is_alive():
+        raise TimeoutError("shift_calendar_timeout")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def _shift_line_id(factory_code, line_code):
+    """Integer line_id for a question line key, or None when unmappable.
+
+    A numeric key passes through. A line code (e.g. MO01) is mapped through
+    the dim_org catalog owned by nhieu_line_noi (warm cache first, then its
+    async loader). Zero or several matches -> None: never guess an id."""
+    if isinstance(line_code, bool):
+        return None
+    if isinstance(line_code, int):
+        return line_code
+    text = str(line_code or "").strip()
+    if not text:
+        return None
+    if text.lstrip("-").isdigit():
+        return int(text)
+    try:
+        import time as _time_shift
+
+        from app.planner import nhieu_line_noi as _nl_shift
+    except Exception:
+        return None
+    rows = None
+    try:
+        hit = _nl_shift._PK_CACHE.get(factory_code)
+        if hit and hit[0] > _time_shift.monotonic():
+            rows = hit[1]
+    except Exception:
+        rows = None
+    if rows is None:
+        try:
+            rows = _run_coro_sync(lambda: _nl_shift.nap_danh_muc_line_pk(factory_code))
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return None
+    return _line_id_from_catalog_rows(rows, text)
+
+
+def _line_id_from_catalog_rows(rows, text):
+    """The single line_id whose line_code equals text, or None when the
+    catalog gives zero or several ids: never guess an id."""
+    ids = {r.get("line_id") for r in (rows or [])
+           if isinstance(r, dict) and str(r.get("line_code") or "") == text
+           and r.get("line_id") is not None}
+    if len(ids) != 1:
+        return None
+    return ids.pop()
+
+
+async def _shift_line_id_async(factory_code, line_code):
+    """Async twin of _shift_line_id for the async request path: the catalog
+    loader is awaited directly, so the event loop is never blocked waiting
+    for a worker thread. Same mapping rule and same R4 behaviour."""
+    if isinstance(line_code, bool):
+        return None
+    if isinstance(line_code, int):
+        return line_code
+    text = str(line_code or "").strip()
+    if not text:
+        return None
+    if text.lstrip("-").isdigit():
+        return int(text)
+    try:
+        import time as _time_shift
+
+        from app.planner import nhieu_line_noi as _nl_shift
+    except Exception:
+        return None
+    rows = None
+    try:
+        hit = _nl_shift._PK_CACHE.get(factory_code)
+        if hit and hit[0] > _time_shift.monotonic():
+            rows = hit[1]
+    except Exception:
+        rows = None
+    if rows is None:
+        try:
+            rows = await _nl_shift.nap_danh_muc_line_pk(factory_code)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return None
+    return _line_id_from_catalog_rows(rows, text)
+
+
+def load_shift_calendar_rows(factory_code, line_code, work_date):
+    """Calendar rows for one (factory, line, workday) through dw_reader.
+    Returns None when no calendar reader has landed yet (the gate then keeps
+    the old B70a block verbatim). A synchronous reader named
+    shift_calendar_rows(factory_code, line_code, work_date_iso) wins when
+    present; otherwise the G2 reader shift_calendar(factory, line_id,
+    work_date) is bridged: the ISO work date becomes a date, the line key
+    becomes the integer line_id, and the coroutine is driven synchronously.
+    Any bridge failure returns "__loader_failed__" (the gate then keeps the
+    block and asks again) instead of guessing a frame."""
+    try:
+        from app.adapters import dw_reader as _dw_shift
+    except Exception:
+        return None
+    sync_reader = getattr(_dw_shift, "shift_calendar_rows", None)
+    if callable(sync_reader):
+        try:
+            return sync_reader(factory_code, line_code, work_date)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return "__loader_failed__"
+    async_reader = getattr(_dw_shift, "shift_calendar", None)
+    if not callable(async_reader):
+        return None
+    try:
+        from datetime import date as _date_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return "__loader_failed__"
+    line_id = _shift_line_id(factory_code, line_code)
+    if line_id is None:
+        return "__loader_failed__"
+    try:
+        return _run_coro_sync(lambda: async_reader(factory_code, line_id, day))
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        return "__loader_failed__"
+
+
+async def load_shift_calendar_rows_async(factory_code, line_code, work_date):
+    """Async twin of load_shift_calendar_rows for the async request path.
+    The G2 warehouse reader and the dim_org catalog loader are awaited
+    directly on the caller's loop; no worker thread and no sync-to-async
+    bridge ever blocks the event loop. Same return contract: rows, None
+    when no calendar reader has landed, or "__loader_failed__"."""
+    try:
+        from app.adapters import dw_reader as _dw_shift
+    except Exception:
+        return None
+    sync_reader = getattr(_dw_shift, "shift_calendar_rows", None)
+    if callable(sync_reader):
+        try:
+            return sync_reader(factory_code, line_code, work_date)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return "__loader_failed__"
+    async_reader = getattr(_dw_shift, "shift_calendar", None)
+    if not callable(async_reader):
+        return None
+    try:
+        from datetime import date as _date_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return "__loader_failed__"
+    line_id = await _shift_line_id_async(factory_code, line_code)
+    if line_id is None:
+        return "__loader_failed__"
+    try:
+        return await async_reader(factory_code, line_id, day)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        return "__loader_failed__"
+
+
+def _shift_question_setup(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None):
+    """First half of the shift resolution, shared by the sync and async
+    entry points: pick the specific-shift candidate, its selector, its
+    workday, its line and its factory. Returns (final, ctx): final is a
+    complete result dict when no calendar load may happen (ctx is None);
+    otherwise ctx is (out, selector, work_date, line, factory) and the
+    caller loads the calendar rows, sync or async as its path requires."""
+    base = {"status": "not_applicable", "selector": None, "work_date": None,
+            "line": None, "frame": None, "loader_used": False}
+    candidates = [texts] if isinstance(texts, str) else [c for c in (texts or []) if isinstance(c, str)]
+    question = None
+    for candidate in candidates:
+        if dau_hieu_ca.loai_ca(candidate) != dau_hieu_ca.CA_CU_THE:
+            continue
+        if _chan_vi_ca(candidate, tool_plan, saved_ctx or {}, route) is None:
+            continue
+        question = candidate
+        break
+    if question is None:
+        return base, None
+    selector = shift_selector_for_question(question)
+    work_date = _shift_work_date(question, selector) if selector else None
+    args = (tool_plan or {}).get("args") if isinstance(tool_plan, dict) else None
+    line = args.get("line") if isinstance(args, dict) and args.get("line") else None
+    if not line:
+        match = _re_shift.search(r"\b[A-Z]{2,}[0-9]{2,}\b", str(question or "").upper())
+        line = match.group(0) if match else None
+    raw_factory = factory_code or _first_factory_code(question) or (saved_ctx or {}).get("factory_code")
+    try:
+        from app.planner.factory_registry import api_code as _api_code_shift
+
+        factory = _api_code_shift(raw_factory) if raw_factory else None
+    except Exception:
+        factory = str(raw_factory).strip().upper() if raw_factory else None
+    out = dict(base, selector=selector, work_date=work_date, line=line)
+    if selector is None or work_date is None or not line or not factory:
+        out["status"] = "ambiguous"
+        return out, None
+    return None, (out, selector, work_date, line, factory)
+
+
+def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows):
+    """Second half of the shift resolution, shared by the sync and async
+    entry points: turn already-loaded calendar rows into the gate result."""
+    out["loader_used"] = True
+    try:
+        from app.planner import shift_frame as _sf_shift
+
+        effective_line = line
+        row_line_ids = {r.get("line_id") for r in (rows or [])
+                        if isinstance(r, dict) and r.get("line_id") is not None}
+        if line not in row_line_ids and len(row_line_ids) == 1:
+            # The loader already scoped the rows to one line (the warehouse
+            # reader filters by integer line_id while the question names the
+            # line by code): use that single id for the resolver's second
+            # pass instead of dropping every row on a code/id mismatch.
+            effective_line = next(iter(row_line_ids))
+        resolved = _sf_shift.resolve_shift_frame(rows or [], work_date=work_date, selector=selector,
+                                                 factory_code=factory, line_id=effective_line)
+    except Exception:
+        out["status"] = "ambiguous"
+        return out
+    out["status"] = resolved.get("status") or "ambiguous"
+    if out["status"] == "ok":
+        out["frame"] = {"shift": resolved.get("shift"),
+                        "start": resolved["start"].isoformat() if resolved.get("start") else None,
+                        "end": resolved["end"].isoformat() if resolved.get("end") else None,
+                        "work_date": work_date}
+    return out
+
+
+def resolve_shift_for_question(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
+    """Resolve the frame for a specific-shift question. texts may be one
+    question or the gate list (original + rewritten). Status is "ok" |
+    "no_calendar" | "ambiguous" | "not_applicable". "not_applicable"
+    covers non-shift questions, split-by-shift questions and questions the
+    existing gate already lets through. No loader call happens when the
+    selector, workday, factory or line is missing. Synchronous entry
+    point for synchronous callers; the async request path uses
+    resolve_shift_for_question_async so it never blocks its loop."""
+    final, ctx = _shift_question_setup(texts, tool_plan, saved_ctx, route, factory_code)
+    if ctx is None:
+        return final
+    out, selector, work_date, line, factory = ctx
+    loader = rows_loader if rows_loader is not None else load_shift_calendar_rows
+    try:
+        rows = loader(factory, line, work_date)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows is None and rows_loader is None:
+        out["status"] = "ambiguous"
+        return out
+    if rows == "__loader_failed__":
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
+
+
+async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
+    """Async twin of resolve_shift_for_question for the async request
+    path: the default calendar load is awaited through
+    load_shift_calendar_rows_async, and a custom rows_loader must be an
+    async callable (it is awaited directly). The event loop is never blocked on a
+    worker thread for a shift-calendar read."""
+    final, ctx = _shift_question_setup(texts, tool_plan, saved_ctx, route, factory_code)
+    if ctx is None:
+        return final
+    out, selector, work_date, line, factory = ctx
+    try:
+        if rows_loader is not None:
+            rows = await rows_loader(factory, line, work_date)
+        else:
+            rows = await load_shift_calendar_rows_async(factory, line, work_date)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows is None and rows_loader is None:
+        out["status"] = "ambiguous"
+        return out
+    if rows == "__loader_failed__":
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
+
+
+def apply_shift_frame_to_tool_plan(tool_plan, resolution):
+    """Replace the day period in a query plan with a resolved shift frame.
+    The date range covers the frame dates (a night frame spans two calendar
+    dates); the exact timestamps ride in "shift_frame" for the query layer,
+    so a date-only plan can never silently widen to a whole day."""
+    if not isinstance(tool_plan, dict) or not isinstance(resolution, dict):
+        return False
+    if resolution.get("status") != "ok" or not isinstance(resolution.get("frame"), dict):
+        return False
+    frame = dict(resolution["frame"])
+    if not frame.get("start") or not frame.get("end"):
+        return False
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    tool_plan["args"] = args
+    args["from"] = str(frame["start"])[:10]
+    args["to"] = str(frame["end"])[:10]
+    args["shift_frame"] = frame
+    tool_plan["shift_frame"] = frame
+    return True
+
+
+def shift_frame_note(resolution, locale):
+    """User-facing note for a resolved frame, or for a failed resolution
+    that consulted a calendar loader. Returns "" otherwise."""
+    if not isinstance(resolution, dict):
+        return ""
+    from app.ai import khung_tra_loi as _ktl_shift
+
+    if resolution.get("status") == "ok" and isinstance(resolution.get("frame"), dict):
+        frame = resolution["frame"]
+        def _fmt(v):
+            return "%s %s/%s/%s" % (str(v)[11:16], str(v)[8:10], str(v)[5:7], str(v)[:4]) if v else ""
+        work = resolution.get("work_date") or ""
+        work_fmt = "%s/%s/%s" % (work[8:10], work[5:7], work[:4]) if len(work) == 10 else work
+        return _ktl_shift.cau("shift_frame_note", locale, shift=frame.get("shift") or "",
+                              start=_fmt(frame.get("start")), end=_fmt(frame.get("end")), work=work_fmt)
+    if not resolution.get("loader_used"):
+        return ""
+    _work = resolution.get("work_date") or ""
+    _work_fmt = "%s/%s/%s" % (_work[8:10], _work[5:7], _work[:4]) if len(_work) == 10 else _work
+    if resolution.get("status") == "no_calendar":
+        return _ktl_shift.cau("shift_no_calendar", locale, line=resolution.get("line") or "", work=_work_fmt)
+    if resolution.get("status") == "ambiguous":
+        return _ktl_shift.cau("shift_ambiguous", locale, line=resolution.get("line") or "", work=_work_fmt)
+    return ""
+
+
 def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
     """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
     t = str(text or "")
@@ -3646,8 +4118,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _ly_do_ca = _ly_do_chan_ca(
             [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
             tool_plan, saved_ctx or {}, _tuyen, _chi_kho)
+        # 4.5 G3: a specific shift that resolves to a calendar frame passes
+        # the gate with its query plan rewritten; an unresolved shift keeps
+        # the block, with a specific note only when a loader was consulted
+        # (no loader -> the B70a message stays byte-identical).
+        _shift_note = ""
+        if _ly_do_ca == "ca_chua_tach":
+            _shift_res = await resolve_shift_for_question_async(
+                [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
+                tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code)
+            if _shift_res.get("status") == "ok":
+                apply_shift_frame_to_tool_plan(tool_plan, _shift_res)
+                _ly_do_ca = None
+                if isinstance(tool_plan, dict):
+                    tool_plan["shift_frame_note"] = shift_frame_note(_shift_res, locale)
+            elif _shift_res.get("loader_used"):
+                _shift_note = shift_frame_note(_shift_res, locale)
         if _ly_do_ca:
-            return await _tra_chan_ca(_ly_do_ca, _xn_ng)
+            _dau_chan = (_xn_ng + "\n\n" + _shift_note) if (_xn_ng and _shift_note) else (_shift_note or _xn_ng)
+            return await _tra_chan_ca(_ly_do_ca, _dau_chan)
 
         if _tuyen == "about_result":
             # Duong hoi ve bang cu ben duoi (_tra_loi_bang_cu) doc rewrite_meta.kind
@@ -5018,6 +5507,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             note = ktl.cau("cat_pham_vi", locale, thang=rc["months"], tu=rc["applied_from"], yeu_cau=rc["requested_from"])
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
+
+        # 4.5 G3: a resolved shift frame narrows the figures, so the frame
+        # note goes before the main answer, in the same slot as range notes.
+        _note_ca = (tool_plan or {}).get("shift_frame_note") if isinstance(tool_plan, dict) else None
+        if _note_ca:
+            kiem_so.ghi_nguon(van_ban=_note_ca)
+            _truoc_chinh.append(_note_ca)
 
         # B55a: ghi chu ho so ("Chuyen cua ban: RA01") — chi khi bang rong ("Chua co du lieu ... TMS") de nguoi dung
         # biet Sun da loc theo ho so; co dong thi canh bao du lieu ben duoi da du.

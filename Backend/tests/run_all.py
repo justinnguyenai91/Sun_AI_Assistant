@@ -360,6 +360,22 @@ UNIT = [
     ("B70a — câu nêu ca ('ca đêm', 'night shift', '야간', 'theo ca' mà công cụ không chia ca) -> hỏi lại có "
      "hướng dẫn, không trả số cả ngày; câu không nêu ca giữ nguyên định tuyến",
      ["tests/test_b70a_ca.py"], ""),
+    ("4.5 G1 — shift frame resolution from the registered calendar (workday 06:00->06:00, "
+     "night shift crossing midnight, no calendar -> no frame, factory is part of the key)",
+     ["tests/test_45_shift_frame.py"], ""),
+    ("4.5 G2 - warehouse shift-calendar read by (factory, line_id, date) + [start, end) frame filter",
+     ["tests/test_45_g2_shift_calendar.py"], ""),
+    ("4.5 G3 — specific shift question wired to its calendar frame (resolved frame rewrites "
+     "the query plan, unresolved keeps the B70a block with a specific note, non-shift "
+     "questions never touch the calendar loader)",
+     ["tests/test_45_g3_shift_gate.py"], ""),
+    ("MUSE-45-ACC — 4.5 independent acceptance: section-1 invariants in vi/en/ko "
+     "(specific-shift frame only, no_calendar never whole-day, H69 night of yesterday "
+     "workday, factory key FAC01/DJVN1, trace not blocked, comparisons not exempt)",
+     ["tests/test_45_acceptance.py"], ""),
+    ("4.5 lead merge — the app gate loader bridges to the G2 async warehouse reader "
+     "(name, ISO date -> date, line code -> line_id via dim_org, async -> sync)",
+     ["tests/test_45_lead_merge.py"], ""),
     # run_all chi chay FILE DAU cua moi bo (cac file sau thanh doi so bi bo qua) -> tester tach bo rieng
     ("B70a tester vòng 1 — thêm ca phá: ngưỡng/dự báo có tên ca/rewriter/khung giờ/từ vựng", ["tests/test_b70a_tester.py"], ""),
     ("B70a tester vòng 2 — truy vết 'ca nào' không bị chặn, khung giờ một đầu đơn vị, reconcile giữ shift",
