@@ -6,10 +6,16 @@
 -- conditions (live state, not cancelled, reflect = 'Y', go-live cut) WITHOUT the
 -- final-step-only condition, so scans at intermediate processes are kept,
 -- unlike fact_production_scan.
--- serial_no is the product label number: t_production_scan.serial_label_id points at
--- t_label.label_id (same join the B10b measurement file do_b10b0b_po_gi.sql documents);
--- a label whose own row is DELETED does not give a serial. Rows without a label keep
--- serial_no NULL so the reader can count them as unlabeled instead of inventing a serial.
+-- serial_no is the product label number. The label join key is the PAIR
+-- (serial_label_id, serial_label_factory_code) of the scan row matched against the
+-- label row's own id and factory columns (S2 answer in TRA-LOI.md, 31/10): factory
+-- ids collide across factories (FAC01/DJVN1), so joining on the scan row's own
+-- i_factory_code would attach another factory's label. ASSUMPTION pending S2
+-- verification on the real copy at acceptance: the label table's id, factory and
+-- number columns are named label_id, i_factory_code and label_no (its schema is
+-- not in the test fixtures). A label whose own row is DELETED does not give a
+-- serial. Rows without a label keep serial_no NULL so the reader can count them
+-- as unlabeled instead of inventing a serial.
 -- scan_time_vn: i_scan_time is stored in UTC in the scan fact (see core_20 notes), so
 -- Vietnam time is + 7 hours, the same conversion fact_serial_verification uses for its date.
 CREATE TABLE mes_core_new.fact_scan_all_process AS

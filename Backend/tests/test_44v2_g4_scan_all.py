@@ -187,6 +187,9 @@ def build_cases():
     sql = open(path, encoding="utf-8").read()
     check("load SQL uses the shared filter variable", ":scan_all_filter" in sql)
     check("load SQL takes the serial from the label join", "serial_label_id" in sql and "label_no" in sql)
+    check("load SQL joins the label on the (serial_label_id, serial_label_factory_code) pair",
+          "lb.label_id = s.serial_label_id AND lb.i_factory_code = s.serial_label_factory_code" in sql
+          and "lb.i_factory_code = s.i_factory_code" not in sql)
     check("load SQL converts scan time to Vietnam time", "interval '7 hours'" in sql)
     check("load SQL has no final_yn condition", "final_yn" not in sql)
     check("load SQL indexes the reader access paths",
