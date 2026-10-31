@@ -104,9 +104,14 @@ def bo_nhan_v5(d):
             if isinstance(x, dict):
                 x.pop("label", None)
     # B109: planner_result.column_labels cung la nhan (kiem rieng o loi_nhan_v5), khong thuoc phan so "y het"
+    # B109C: planner_result.derived_column_labels is labels only, from the same
+    # backend label table (labels for client-derived columns); it is likewise
+    # not part of the "identical" comparison. Only exactly this key is stripped:
+    # any other planner_result key still differs, so a stray key still fails.
     pr = d.get("planner_result") if isinstance(d, dict) else None
     if isinstance(pr, dict):
         pr.pop("column_labels", None)
+        pr.pop("derived_column_labels", None)
     return d
 
 

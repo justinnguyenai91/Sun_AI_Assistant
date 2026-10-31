@@ -164,7 +164,10 @@ VIET_NGOAI_LE = {
     ('app/cache/redis_cache.py', 'khoa_chua_co_so'): (1, 'LOG'),
     ('app/cache/redis_cache.py', 'khoa_phien'): (1, 'LOG'),
     # v5: bang nhan cot 3 ngon ngu (columns._NHAN / NHAN_THEO_BANG) — chuoi Viet la thanh phan vi cua bo vi/en/ko
-    ('app/columns.py', '<module>'): (55, 'NHAN'),
+    # B109C: +5 counted Vietnamese labels added to columns._NHAN (the 7 new
+    # tuples add only 5 counted strings: quarter/year labels are below the
+    # counting threshold, so they do not change this count).
+    ('app/columns.py', '<module>'): (60, 'NHAN'),
     ('app/dw/bat_thuong.py', '<module>'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', '_go_live_sql'): (1, 'LOG'),
     ('app/dw/bat_thuong.py', '_lit'): (1, 'LOG'),

@@ -96,4 +96,4 @@ app_src = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 check("WIRE app.py uses table_for_entity", "table_for_entity" in app_src)
 check("WIRE app.py publishes derived_column_labels", "derived_column_labels" in app_src)
 
-print("DAT" if fails == 0 else "CO LOI", "- %d loi / %d ca" % (fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "CO LOI", fails, total))

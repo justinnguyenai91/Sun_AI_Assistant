@@ -93,4 +93,4 @@ if shutil.which("node"):
 else:
     check("FE node available", False, "node not found")
 
-print("DAT" if fails == 0 else "CO LOI", "- %d loi / %d ca" % (fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "CO LOI", fails, total))
