@@ -124,7 +124,8 @@ UNIT = [
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
-    ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py", "tests/test_rv_B112_FIX.py"], ""),
+    ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py"], ""),
+    ("B112 fix người chấm", ["tests/test_rv_B112_FIX.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
      ["tests/test_b11c_lop_d.py"], ""),
@@ -1732,9 +1733,12 @@ UNIT = [
     ("MUSE-43-G1 — phân giải tên trong khung → nút KG: nhóm/loại → leaves, mơ hồ không đoán, nhà máy khác → not_found + other_factory",
      ["tests/test_node_resolver.py"], ""),
     # 4.3 round 1-3 (29/10): acceptance suite + AST ratchet (MUSE-43-ACC/-V2) and cross-review tests of ACC/G1/G2
-    ("4.3 — node_resolver acceptance + ratchet, cross-review tests ACC-V2 / G1-V2 / G1-V3 / G2-V2 (section-7 contract)",
-     ["tests/test_node_resolver_acceptance.py", "tests/test_node_resolver_ratchet.py", "tests/test_rv_43_ACC_V2.py",
-      "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
+    ("4.3 — node_resolver acceptance (section-7 contract)", ["tests/test_node_resolver_acceptance.py"], ""),
+    ("4.3 — node_resolver AST ratchet", ["tests/test_node_resolver_ratchet.py"], ""),
+    ("4.3 người chấm ACC-V2", ["tests/test_rv_43_ACC_V2.py"], ""),
+    ("4.3 người chấm G1-V2", ["tests/test_rv_43_G1_V2.py"], ""),
+    ("4.3 người chấm G1-V3", ["tests/test_rv_43_G1_V3.py"], ""),
+    ("4.3 người chấm G2-V2", ["tests/test_rv_43_G2_V2.py"], ""),
     ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
     # MUSE-43-G3 (29/10): noi node_resolver vao _kiem_ma_go sau co HIEU_CAU_KHUNG (tat/bong/bat);
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may

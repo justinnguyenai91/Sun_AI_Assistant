@@ -362,7 +362,7 @@ def main():
     catalog_cases()
     fill_cases()
     kiem_cases()
-    print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))
+    print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
     return 0 if fails == 0 else 1
 
 

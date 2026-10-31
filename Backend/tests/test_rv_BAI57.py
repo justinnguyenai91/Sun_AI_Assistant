@@ -92,5 +92,5 @@ else:
     finally:
         fr.LIVE_MAP.pop("HAI", None)
 
-print("DAT — 0 loi" if fails == 0 else "SAI — %d loi" % fails, "(%d ca)" % total)
+print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails, "(%d ca)" % total)
 sys.exit(1 if fails else 0)

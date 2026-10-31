@@ -259,6 +259,6 @@ check("goc: dw scripts", tg.FACTORIES == ("FAC01", "DJVN1") and dm.FACTORIES == 
 from app.planner import nhieu_line as nl  # noqa: E402
 check("goc: nhieu_line._nha_may_biet", nl._nha_may_biet() == {"FAC01", "DJVN1"})
 
-print("DAT — 0 loi" if fails == 0 else "SAI — %d loi" % fails, "(%d ca)" % total)
+print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails, "(%d ca)" % total)
 sys.exit(1 if fails else 0)
 

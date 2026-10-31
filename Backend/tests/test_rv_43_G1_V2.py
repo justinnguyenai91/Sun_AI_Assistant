@@ -172,5 +172,5 @@ expect_resolved("vat_tu S7 leaf with ko type name", "자재 Lower Gasket",
                 "vat_tu", S7_INDEXES, "material_master", 701,
                 {("material_master", 701)})
 
-print("%s - %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

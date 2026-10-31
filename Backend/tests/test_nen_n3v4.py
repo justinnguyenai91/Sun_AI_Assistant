@@ -98,5 +98,5 @@ check("ktl-vi-en-khong-hangul", not co_hangul(vi) and not co_hangul(en), (vi, en
 # 4) CancelledError cung khong bi nuot (mau chuan cua ham anh em nap_danh_muc_line_pk)
 kq, loi = _chay(_nem_huy)
 check("huy-khong-bi-nuot", isinstance(loi, asyncio.CancelledError), repr(loi))
-print("DAT" if not fails else "HONG", "— %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
