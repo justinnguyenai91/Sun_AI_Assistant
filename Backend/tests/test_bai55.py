@@ -501,8 +501,20 @@ for cau, loc in (("total loss quantity by line TMS yesterday", "en"), ("tổng l
         _ma = "mes_chua_co_api" if ctx.get("mesToken") else "mes_login_required"
         check(nhan + ": /analyze 200, error " + _ma, r.status_code == 200 and b.get("error") == _ma,
               (r.status_code, b.get("error"), [(c["method"], c["path"]) for c in CAP]))
-        check(nhan + ": chat_text = cau CAU_THEO_MA dung ngon ngu",
-              b.get("chat_text") == response_blocks.cau_theo_ma(_ma, loc), b.get("chat_text"))
+        if _ma == "mes_chua_co_api":
+            # MUSE-B105: cau khong con la cau chung CAU_THEO_MA nua ma la cau cua mot cho dung cau
+            # (planner/khong_tuyen.py) theo khong_khop do tang biet ly do ghi; 5 cau o day deu lech
+            # chi_tieu (chi so khong template nao provides) nen cau phai neu dung loai lech do, khong
+            # lo khoa ky thuat. Cac bao dam khac (error, 0 /report, token, khong 404) giu nguyen.
+            _dau_b105 = {"vi": "chỉ tiêu bạn hỏi", "en": "requested figure", "ko": "요청하신 지표"}[loc]
+            check(nhan + ": chat_text = cau B105 (neu chi_tieu, khong phai cau chung cu)",
+                  bool(b.get("chat_text")) and _dau_b105 in b.get("chat_text")
+                  and b.get("chat_text") != response_blocks.cau_theo_ma(_ma, loc)
+                  and not any(k in b.get("chat_text") for k in ("takt_time", "scrap_qty", "warehouse_query")),
+                  b.get("chat_text"))
+        else:
+            check(nhan + ": chat_text = cau CAU_THEO_MA dung ngon ngu",
+                  b.get("chat_text") == response_blocks.cau_theo_ma(_ma, loc), b.get("chat_text"))
         if not ctx.get("mesToken"):
             check(nhan + ": khong token -> 0 luot MES", not CAP and not GW, (len(CAP), GW))
         check(nhan + ": 0 luot /report toi MES", not rep, [(c["method"], c["path"]) for c in rep])

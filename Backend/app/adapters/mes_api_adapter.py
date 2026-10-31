@@ -147,11 +147,25 @@ def _la_report(url: Any) -> bool:
 
 
 def _chua_co_api(execution_plan: Dict[str, Any]) -> MesChuaCoApi:
-    """BAI 55: MOT cach dung loi "chua co API MES cho ke hoach nay" (khong goi MES); log chi entity / metrics."""
+    """BAI 55: MOT cach dung loi "chua co API MES cho ke hoach nay" (khong goi MES); log chi entity / metrics.
+    B105: the mismatch kind travels with the error: prefer the plan's khong_khop
+    (recorded by QueryBuilder, the layer that knows the reason); a plan that never
+    went through QueryBuilder and has no template gets a fresh diagnosis, otherwise
+    the reason stays unknown and the caller uses the generic sentence."""
     plan = execution_plan or {}
     logger.warning("Chua co API MES cho ke hoach nay (entity=%s, metrics=%s, action=%s) -> khong goi MES",
                    plan.get("entity"), plan.get("metrics"), plan.get("action"))
-    return MesChuaCoApi(plan.get("entity"), plan.get("metrics"))
+    kk = plan.get("khong_khop")
+    if not kk and not plan.get("template_id") and plan.get("entity"):
+        try:
+            from app.planner.query_builder import QueryBuilder
+            _act = plan.get("action")
+            _hd = [_act] + (["statistic"] if str(_act).lower() == "query" else [])
+            kk = QueryBuilder().chan_doan(plan.get("entity"), _hd, plan.get("group_by"), plan.get("metrics"))
+        except Exception:
+            kk = []
+    return MesChuaCoApi(plan.get("entity"), plan.get("metrics"), khong_khop=kk,
+                        chieu=plan.get("group_by"), hanh_dong=plan.get("action"))
 
 
 def _hang_tu_than(than: Any, url: Any, method: str) -> List[Dict[str, Any]]:

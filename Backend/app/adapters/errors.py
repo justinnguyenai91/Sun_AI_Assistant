@@ -85,10 +85,23 @@ class MesChuaCoApi(Exception):
     -> nguoi hoi nhan "MES loi 404" (sai: MES khong loi, Sun chua co API cho cau nay) va plan di ra ngoai.
     app.py tra cau CAU_THEO_MA["mes_chua_co_api"]; entity / metrics chi de ghi log."""
 
-    def __init__(self, entity=None, metrics=None):
+    def __init__(self, entity=None, metrics=None, khong_khop=None, chieu=None, hanh_dong=None):
         self.entity = entity
         self.metrics = metrics
+        # B105: the mismatch kind recorded by the layer that knows it
+        # (QueryBuilder.chan_doan -> execution_plan["khong_khop"]), carried with the
+        # error to the single answer builder; never re-derived from text or group_by.
+        _kk = khong_khop if isinstance(khong_khop, (list, tuple)) else []
+        self.khong_khop = [k for k in ("hanh_dong", "chi_tieu", "chieu") if k in _kk]
+        if isinstance(chieu, str):
+            chieu = [c.strip() for c in chieu.split(",") if c.strip()]
+        self.chieu = [str(c) for c in (chieu or []) if str(c).strip()]
+        self.hanh_dong = str(hanh_dong) if hanh_dong else None
         super().__init__("chua co API MES cho ke hoach nay (entity=%s)" % (entity,))
+
+    def to_dict(self) -> dict:
+        return {"entity": self.entity, "metrics": list(self.metrics) if isinstance(self.metrics, list) else self.metrics,
+                "khong_khop": list(self.khong_khop), "chieu": list(self.chieu), "hanh_dong": self.hanh_dong}
 
 
 class ThieuNhaMay(Exception):
