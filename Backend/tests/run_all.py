@@ -1572,6 +1572,10 @@ UNIT = [
     ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "
      "không mở token dịch vụ, dich_vu chỉ lý do khai báo, /files/mes + /export 401",
      ["tests/test_b111_khong_token.py"], ""),
+    # HF-B1: MES rejects the asker's token on one endpoint -> whole turn refused, no numbers, rows not kept
+    ("HF-B1 — MES từ chối token người hỏi ở 1 endpoint → cả lượt dừng, câu đăng nhập lại vi/en/ko, không số, "
+     "không giữ bảng, không token dịch vụ",
+     ["tests/test_hf_b1_token_rejected.py"], ""),
     # gop-2610-fix: bo cua MUSE-C34/C35/C36 truoc day khong vao tang 1 -> C35 do vi B111 ma khong ai thay
     ("MUSE-C34 — tổng planner thiếu số → None, đếm thiếu N/M (_cong_tong)", ["tests/test_muse_c34.py"], ""),
     ("MUSE-C34 tester — so planner cũ 1777b95c, ca thiếu/rác, đếm N/M", ["tests/test_muse_c34_tester.py"], ""),

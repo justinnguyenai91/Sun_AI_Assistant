@@ -321,6 +321,9 @@ async def request(
                     resp = CachedResponse(r.status_code, "", url=url, content=r.content, headers=dict(r.headers))
                 else:
                     resp = CachedResponse(r.status_code, r.text, url=url)
+                # HF-B1: MES rejected the asker's token -> the token is invalid for the whole turn
+                if r.status_code in (401, 601) and not la_ma_cau_hinh(_than_loi(resp)[0]):
+                    auth_plan.mark_token_rejected()
                 data_notes.mark_fetch(time.time())
                 # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
                 if cacheable:
