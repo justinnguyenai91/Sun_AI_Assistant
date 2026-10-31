@@ -51,6 +51,7 @@ sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
+from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 
 def _kiem_cu_sang_moi_c34():
@@ -175,6 +176,13 @@ try:
               len(kq_cu) == len(chon_cu) + len(TAI_HIEN))
         for ten in chon_cu:
             moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
+            # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence; swap it back to
+            # GOC's sentence so everything else must still be identical
+            _c = next(c for c in CA if c[0] == ten)
+            if _c[3] == "quyen" and _c[4][0] == 401 and "_ko_" not in ten:
+                _new = sign_in_sentence(_c[2])
+                check("%s: sign-in sentence (HF-B1)" % ten, bo_khung(moi.get("chat_text")) == _new)
+                moi = swap_sentence(moi, _new, cu.get("chat_text"))
             check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
             _case_loc = next(c[2] for c in CA if c[0] == ten)
             _got_loc = strip_answer_locale(json.loads(moi.get("raw") or "{}"))[1]

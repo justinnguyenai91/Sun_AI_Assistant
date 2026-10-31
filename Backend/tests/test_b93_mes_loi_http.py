@@ -56,6 +56,7 @@ def chay_probe(backend, chon=None):
 
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101: dong khung moi, dung chung voi test_b93_tester
+from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 
 def chuan(raw):
@@ -147,6 +148,13 @@ try:
         check("ban %s tra du %d ca (duoc %d)" % (GOC, len(chon_cu), len(kq_cu)), len(kq_cu) == len(chon_cu))
         for ten in chon_cu:
             moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
+            # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence; swap it back to
+            # GOC's sentence so everything else must still be identical
+            _c = next(c for c in CA if c[0] == ten)
+            if _c[3] == "quyen" and _c[4][0] == 401 and "_ko_" not in ten:
+                _new = sign_in_sentence(_c[2])
+                check("%s: sign-in sentence (HF-B1)" % ten, bo_khung(moi.get("chat_text")) == _new)
+                moi = swap_sentence(moi, _new, cu.get("chat_text"))
             check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
             # B98+B101 (co chu y): MES 200 co du lieu -> mo dau bang dong khung; bo khung roi so y het ban goc
             if ten in chon_ok:

@@ -313,6 +313,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
+from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 
 def chuan(raw):
@@ -647,6 +648,13 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                       _han and m["luu"] == [m["chat_text"]] and m["http"] == g["http"] and m["setlr"] == g["setlr"],
                       (m["http"], m["raw"][:300], g["http"], g["raw"][:300]))
             else:
+                if gt[0] == 401:
+                    # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence; swap it back
+                    # to 02cfdfa's sentence so everything else must still be identical
+                    _new = sign_in_sentence(loc)
+                    check("%s%s sign-in sentence (HF-B1)" % (nhan, ten), bo_khung(m["chat_text"]) == _new,
+                          m["chat_text"][:200])
+                    m = swap_sentence(m, _new, g["chat_text"])
                 check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
                       (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
                        m["setlr"]) ==

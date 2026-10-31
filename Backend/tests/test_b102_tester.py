@@ -602,17 +602,23 @@ try:
         check("ban %s tra du chuoi" % GOC, set(kq_cu) == set(CHUOI_SO_LOI + CHUOI_SO_OK))
         # F. luot loi (luot dau tien gap loi trong chuoi): http/error/chat_text y het
         for ten in CHUOI_SO_LOI:
-            luot = [x for x in CHUOI if x[0] == ten][0][2]
+            _loc_c, luot = [x for x in CHUOI if x[0] == ten][0][1:3]
             for i, (_c, mes) in enumerate(luot):
                 if mes in (OK, RONG):
                     continue
                 a, b = _l(kq, ten, i), _l(kq_cu, ten, i)
+                # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence instead of
+                # GOC's "no permission, ask the admin"; http/error stay as GOC
+                _want_txt = b.get("chat_text")
+                if mes == Q401:
+                    from app.ai import khung_tra_loi as _ktl
+                    _want_txt = _ktl.cau("token_het_han", _loc_c)
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
                     ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
                     (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
                       bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
-                      (a.get("chat_text") == b.get("chat_text")
-                       or b112_en_fix(ten, a.get("chat_text"), b.get("chat_text"))))
+                      (a.get("chat_text") == _want_txt
+                       or b112_en_fix(ten, a.get("chat_text"), _want_txt)))
                 check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
         # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
         for ten in CHUOI_SO_OK:

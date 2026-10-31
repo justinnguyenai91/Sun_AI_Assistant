@@ -3335,6 +3335,19 @@ async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, lo
             "error": errors.NO_PERMISSION, "error_ly_do": "token_hong", "rewritten_input": None}
 
 
+def _rejected_token_answer(raw, locale):
+    """HF-B1: MES rejected the asker's token somewhere in this turn (mes_gateway marked it). The turn's own answer is
+    kept only when it already is that rejection (no_permission:token_het_han); anything else - numbers fetched from an
+    endpoint that does not validate the token, a partial table, another error - is replaced by the fixed
+    "sign in to MES again" answer with no data."""
+    if isinstance(raw, dict) and raw.get("error") == errors.NO_PERMISSION and raw.get("error_ly_do") == "token_het_han":
+        return raw
+    logger.info("[MES] token rejected earlier in the turn -> answer replaced by sign-in answer, no data")
+    sid = raw.get("session_id") if isinstance(raw, dict) else None
+    return {"session_id": sid, "chat_text": ktl.cau("token_het_han", locale), "planner_result": {"data": [], "count": 0},
+            "error": errors.NO_PERMISSION, "error_ly_do": "token_het_han", "rewritten_input": None}
+
+
 async def _analyze_impl(request: Request, authorization: str | None = Header(None)):
     """
     Endpoint nhận input từ User/UI (chat text, query, action request),
@@ -4248,6 +4261,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _cfg_err:
                 msg = ktl.cau_loi_quyen("cau_hinh", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
+            elif _ly == "token_het_han":
+                # HF-B1: the asker's token was rejected (expired / invalid) -> sign in again, not "ask for access"
+                msg = ktl.cau("token_het_han", locale)
+                logger.info("MES tu choi token cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             elif _user_token:
                 msg = ktl.cau_loi_quyen("user", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
@@ -5978,6 +5995,9 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
                     context=_ctx_nh if isinstance(_ctx_nh, dict) else None, request_id=ctx.get("request_id"),
                     locale=str((_ctx_nh if isinstance(_ctx_nh, dict) else {}).get("locale") or "vi"),
                     session_id=None, user_id=None, factory_code=None, cau=None, _da_luu_cau={"v": True})
+            elif _auth_plan_nh.token_rejected():
+                raw = _rejected_token_answer(raw, str((_ctx_nh if isinstance(_ctx_nh, dict) else {}).get("locale")
+                                                      or "vi"))
     except HTTPException as he:
         meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
         raise

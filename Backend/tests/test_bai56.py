@@ -328,9 +328,15 @@ try:
         check("D11 ban goc %s chay du ca" % GOC, len(kq_cu) == len(kq))
         # B111: ca _svc (khong token) doi co chu y -> mes_login_required, khong so voi ban goc
         khac = [n for n in kq if n in kq_cu and "_ko_" not in n and not n.endswith("_svc") and not n.endswith("_ko") and "_fr_" not in n
-                and "_ja_" not in n and not n.endswith(("_fr", "_ja"))
+                and "_ja_" not in n and not n.endswith(("_fr", "_ja")) and not n.endswith("_q401_user")
                 and (kq[n]["chat_text"], kq[n]["error"]) != (kq_cu[n]["chat_text"], kq_cu[n]["error"])]
         check("D12 vi/en KHONG doi chu so voi %s (lech: %s)" % (GOC, khac[:3]), not khac)
+        # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence, error as GOC
+        q401 = [n for n in kq if n in kq_cu and n.endswith("_q401_user") and n.split("_")[1] in ("vi", "en")]
+        lech401 = [n for n in q401 if (kq[n]["chat_text"], kq[n]["error"])
+                   != (ktl.cau("token_het_han", n.split("_")[1]), kq_cu[n]["error"])]
+        check("D12b vi/en q401_user: sign-in sentence, error nhu %s (%d ca, lech: %s)" % (GOC, len(q401), lech401[:3]),
+              q401 and not lech401)
         ko_cu = [n for n in kq_cu if "_ko_" in n and not n.startswith("chanso") and _HAN.search(kq_cu[n]["chat_text"])]
         ko_moi = [n for n in kq if "_ko_" in n and not n.startswith("chanso") and _HAN.search(kq[n]["chat_text"])]
         n_ko = len([n for n in kq if "_ko_" in n and not n.startswith("chanso")])
