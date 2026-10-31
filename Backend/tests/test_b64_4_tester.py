@@ -170,6 +170,9 @@ p = subprocess.run(["git", "diff", "--stat", "55c7489", "HEAD", "--", "app/adapt
 p2 = subprocess.run(["git", "diff", "-U0", "55c7489", "HEAD", "--", "app/adapters/tra_kho_llm.py"],
                     cwd=BACKEND, capture_output=True, text=True)
 doi = [l for l in p2.stdout.splitlines() if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+# BAI58-v3 (deliberate): the YAML load in tra_kho_llm.py goes through yaml_chat.nap_chat (import + one call)
+_BAI58 = ("-import yaml", "+from app.yaml_chat import nap_chat", "-        sc = yaml.safe_load(f)", "+        sc = nap_chat(f)")
+doi = [l for l in doi if l not in _BAI58]
 chi_gio = all(("gio_vn" in l or "_VN" in l or "timedelta" in l or "datetime" in l or "timezone" in l) for l in doi)
 check("tra_kho_llm.py khong doi so voi 55c7489 ngoai dong gio_vn cua B64-2 (hoac khong co git)",
       p.returncode != 0 or p.stdout.strip() == "" or (chi_gio and len(doi) <= 12), p.stdout)
