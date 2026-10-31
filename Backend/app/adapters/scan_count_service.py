@@ -237,6 +237,11 @@ class ScanClarify(Exception):
                 "en": "This code matches several nodes in the factory. Please say which line / process / station / machine you mean.",
                 "ko": "이 코드와 일치하는 노드가 여러 개입니다. 라인 / 공정 / 작업장 / 장비 중 어느 것인지 알려 주세요.",
             },
+            "warehouse_unavailable": {
+                "vi": "Kho dữ liệu hiện không truy cập được nên tôi chưa đếm được lượt quét. Bạn thử lại sau giúp tôi.",
+                "en": "The data warehouse is not reachable right now, so I cannot count scans yet. Please try again later.",
+                "ko": "지금은 데이터 웨어하우스에 연결할 수 없어 스캔 횟수를 셀 수 없습니다. 나중에 다시 시도해 주세요.",
+            },
         }
         lang = str(locale or "vi").lower()[:2]
         entry = messages.get(self.reason, messages["node_not_found"])
@@ -326,7 +331,10 @@ async def chay(plan, index_loader=None):
     t0, t1 = _period_from_args(args, text)
     if index_loader is None:
         index_loader = dw_reader.kg_index
-    index = await _call(index_loader, factory)
+    try:
+        index = await _call(index_loader, factory)
+    except dw_reader.DwUnavailable:
+        raise ScanClarify("warehouse_unavailable")
     code = str(args.get("node_code") or "").strip()
     candidates = _find_node(index, code) if code else []
     if not candidates and text:

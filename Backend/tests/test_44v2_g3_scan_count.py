@@ -22,7 +22,7 @@ sys.path.insert(0, BACKEND)
 sys.path.insert(0, os.path.join(BACKEND, "tests"))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
-from app.adapters import eq_raw_api, scan_count_service as scs  # noqa: E402
+from app.adapters import dw_reader, eq_raw_api, scan_count_service as scs  # noqa: E402
 
 fails = 0
 n = 0
@@ -153,12 +153,25 @@ def validation_cases():
           not any(any(k in name for k in ("oee", "loss", "defect", "dung_may")) for name in imported))
 
 
+def warehouse_down_cases():
+    async def down_index(factory):
+        raise dw_reader.DwUnavailable("dw off")
+    try:
+        run(scs.chay({"filters": {"factoryCode": "FAC01"}, "args": {"node_code": "WS1", "day": "2026-10-01"},
+                      "text": "scan count WS1 2026-10-01", "locale": "en"}, index_loader=down_index))
+        check("warehouse down raises ScanClarify, not a raw error", False)
+    except scs.ScanClarify as e:
+        check("warehouse down raises ScanClarify, not a raw error", e.reason == "warehouse_unavailable")
+        check("warehouse-down text renders in en", "not reachable" in e.text("en"))
+
+
 window_cases()
 both_sources_cases()
 unavailable_cases()
 no_machine_cases()
 straddle_cases()
 validation_cases()
+warehouse_down_cases()
 print("DAT - 0 loi / %d ca" % n if fails == 0 else "SAI - %d loi / %d ca" % (fails, n))
 sys.exit(1 if fails else 0)
 
