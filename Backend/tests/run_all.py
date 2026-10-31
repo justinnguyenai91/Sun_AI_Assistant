@@ -1565,6 +1565,10 @@ UNIT = [
     ("MUSE P4-GHEP: thời gian ghép (hậu tố am/pm từ yaml)", ["tests/test_thoi_gian_ghep.py"], ""),
     ("MUSE P4: cờ tắt P4 giữ hành vi sun/job", ["tests/test_p4_co_tat.py"], ""),
     ("MUSE P4-GHEP-V3 người chấm", ["tests/test_rv_MHM_P4_GHEP_V3.py"], ""),
+    # 3.4 MHM-P5-CHO: trang thai cho bo sung (cho_bo_sung.py). KHONG dang ky test_mhm_p5_cho_bo_sung_chap_nhan (A3/A4 do den khi bat co P4 bo_nhan_cau_yaml).
+    ("MUSE P5-CHO: cho_bo_sung.ghi/thu_ghep, 11 ca", ["tests/test_cho_bo_sung.py"], ""),
+    ("MUSE P5-CHO người chấm: khung gio chu/EN, bien 10 phut, 11 ca", ["tests/test_rv_MHM_P5_CHO.py"], ""),
+    ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),

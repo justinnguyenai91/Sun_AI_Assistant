@@ -6,7 +6,7 @@ THIEU THAM SO cua mot cong cu du lieu, he thong ghi vao ngu canh phien, qua
 context_manager.update_context(session_id, {...}), khoa "cho_bo_sung" =
     {"tool": ..., "cau_goc": "<cau goc>", "thieu": ..., "luc": "<ISO8601 co mui gio>"}
 
-Luot ke tiep CUNG phien, trong 10 phut, ma loi dap HOP LE cho tham so thieu
+Luot ke tiep CUNG phien, trong het_han_phut (config/cho_bo_sung.yaml), ma loi dap HOP LE cho tham so thieu
 -> ghep voi cau goc va chay cong cu do; xong thi xoa khoa (dat null).
 Loi dap KHONG phai cau tra loi cho tham so thieu (doi chu de, cam on, cau
 moi du y) -> KHONG ghep, xu ly nhu cau moi, va khoa bi xoa o luot ke.
@@ -18,11 +18,37 @@ CHUNG (time_expressions.hieu_thoi_gian) — khong so chuoi "sang"/"gio" rieng.
 Tham so thieu khac "khung_gio" khong duoc doan bang gio o day: tra None,
 cong cu tuong lai can bo doc rieng cho tham so do.
 """
+import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any, Dict, Optional
 
+from app.yaml_chat import nap_chat
+
+logger = logging.getLogger(__name__)
+
 VN = timezone(timedelta(hours=7))
-HET_HAN_PHUT = 10
+_CONFIG = Path(__file__).resolve().parents[1] / "config" / "cho_bo_sung.yaml"
+_CACHE: Dict[str, Any] = {"stamp": None, "han": None}
+
+
+def het_han_phut() -> float:
+    """Expiry in minutes, read from config/cho_bo_sung.yaml (chu SP 27/10: a parameter).
+
+    A missing or invalid value raises: a silent default would hide a broken config,
+    and the caller in app.py already turns any exception into a logged no-merge.
+    """
+    st = _CONFIG.stat()
+    stamp = (st.st_mtime, st.st_size)
+    if _CACHE["stamp"] == stamp and _CACHE["han"] is not None:
+        return _CACHE["han"]
+    with _CONFIG.open("r", encoding="utf-8") as f:
+        doc = nap_chat(f) or {}
+    han = doc.get("het_han_phut")
+    if isinstance(han, bool) or not isinstance(han, (int, float)) or han <= 0:
+        raise ValueError("cho_bo_sung.yaml: het_han_phut must be a positive number")
+    _CACHE["stamp"], _CACHE["han"] = stamp, han
+    return han
 
 
 def _bay_gio_mac_dinh() -> datetime:
@@ -77,7 +103,10 @@ def _co_khung_gio(loi_dap: str, today) -> bool:
         items = time_expressions.hieu_thoi_gian(str(loi_dap or ""), today)
     except Exception:  # noqa: BLE001 — doc hong = khong chac co khung gio
         return False
-    return any(isinstance(x, dict) and x.get("key") == "time_window" and x.get("loai") == "moc"
+    # key "ghep" = the composite reader (thoi_gian_ghep, "tu sang toi gio"); it marks
+    # its item with ghep=True and a from/to, so it is a clear frame like time_window.
+    return any(isinstance(x, dict) and x.get("loai") == "moc"
+               and (x.get("key") == "time_window" or (x.get("ghep") is True and x.get("from") and x.get("to")))
                for x in items or [])
 
 
@@ -105,7 +134,7 @@ def thu_ghep(muc: Any, loi_dap: str, bay_gio: Any = None,
     Tra cau da ghep "<cau_goc> <loi_dap>" khi tat ca dung, neu khong tra None:
     - muc phai la dict co tool, cau_goc, thieu, luc;
     - thieu == "khung_gio" (tham so khac khong doan bang gio);
-    - luc doc duoc va tuoi <= 10 phut (luc tuong lai = chua het han);
+    - luc doc duoc va tuoi <= het_han_phut (luc tuong lai = chua het han);
     - nha_may va nha_may_goc deu co va khac nhau -> khong ghep;
     - loi dap co khung gio theo bo doc chung;
     - loi dap khong phai cau moi du y cho chinh cong cu do.
@@ -123,7 +152,19 @@ def thu_ghep(muc: Any, loi_dap: str, bay_gio: Any = None,
     if luc is None:
         return None
     now = _parse_luc(bay_gio) if bay_gio is not None else _bay_gio_mac_dinh()
-    if now is None or (now - luc).total_seconds() > HET_HAN_PHUT * 60:
+    if now is None:
+        return None
+    han = het_han_phut()
+    tuoi_phut = (now - luc).total_seconds() / 60.0
+    if tuoi_phut > han:
+        # Expiry is only observable at the next turn (no timer), so both events are
+        # logged here: the wait expired, and a reply arrived after it (+ whether that
+        # reply carried a frame, i.e. would have merged had it come in time).
+        dap_muon = str(loi_dap or "").strip()
+        logger.info("[ChoBoSung] het han cho: tool=%s tuoi=%.1f phut han=%s phut", tool, tuoi_phut, han)
+        logger.info("[ChoBoSung] tra loi sau het han -> xu ly nhu cau moi: co_khung_gio=%s loi_dap=%s",
+                    _co_khung_gio(dap_muon, now.astimezone(VN).date()) if dap_muon else False,
+                    dap_muon[:120])
         return None
     fm = str(nha_may or "").strip().upper()
     fg = str(nha_may_goc or "").strip().upper()

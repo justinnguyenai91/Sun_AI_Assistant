@@ -27,9 +27,17 @@ def _muc(**kw):
     return d
 
 
+LOI = []
+SO_CA = [0]
+
+
 def _kiem(ten, dk):
-    assert dk, ten
-    print("DAT", ten)
+    SO_CA[0] += 1
+    if dk:
+        print("OK  ", ten)
+    else:
+        print("SAI ", ten)
+        LOI.append(ten)
 
 
 def main():
@@ -61,7 +69,8 @@ def main():
           thu_ghep(None, "từ 8h đến 9h30", bay_gio=BAY_GIO) is None
           and thu_ghep({}, "từ 8h đến 9h30", bay_gio=BAY_GIO) is None
           and thu_ghep(_muc(luc="khong-phai-ngay"), "từ 8h đến 9h30", bay_gio=BAY_GIO) is None)
-    print("test_cho_bo_sung: DAT")
+    print(("DAT" if not LOI else "CO LOI") + " — %d loi / %d ca" % (len(LOI), SO_CA[0]))
+    sys.exit(1 if LOI else 0)
 
 
 if __name__ == "__main__":

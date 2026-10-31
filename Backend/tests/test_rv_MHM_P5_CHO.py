@@ -29,9 +29,17 @@ def _muc():
             "luc": BAY_GIO.isoformat()}
 
 
+LOI = []
+SO_CA = [0]
+
+
 def _kiem(ten, dk):
-    assert dk, ten
-    print("DAT", ten)
+    SO_CA[0] += 1
+    if dk:
+        print("OK  ", ten)
+    else:
+        print("SAI ", ten)
+        LOI.append(ten)
 
 
 def main():
@@ -74,7 +82,8 @@ def main():
           "cau truc tiep cung may cung hoi lai khung gio)",
           thu_ghep(_muc(), "sáng nay", bay_gio=BAY_GIO,
                      nha_may="TMS", nha_may_goc="TMS") is None)
-    print("test_rv_MHM_P5_CHO: DAT")
+    print(("DAT" if not LOI else "CO LOI") + " — %d loi / %d ca" % (len(LOI), SO_CA[0]))
+    sys.exit(1 if LOI else 0)
 
 
 if __name__ == "__main__":
