@@ -67,14 +67,16 @@ def _record():
 
 
 def _run_unit():
-    """Gateway level: one 601 to the asker's token -> later calls of the same turn raise TokenHong, recorded in the
-    turn's error log; FeatureCode 601 / 403 / service runs do not mark the turn."""
+    """Gateway level: one 601 to the asker's token -> later calls of the same turn answer a local 401 without reaching
+    MES (adapters raise MesAuthError as for a real rejection); FeatureCode 601 / 403 / service runs do not mark."""
     import httpx
     from app.adapters import auth_plan, mes_gateway, mes_token
 
     STATUS = {}
+    HITS = []
 
     async def handler(req):
+        HITS.append(req.url.path)
         st, body = STATUS.get(req.url.path, (200, {"data": {"content": [_record()]}}))
         return httpx.Response(st, json=body)
 
@@ -95,34 +97,34 @@ def _run_unit():
             STATUS.clear()
             STATUS["/production/search-v2"] = (first_status, first_body)
             out = {}
+            HITS.clear()
             with auth_plan.nguoi_hoi({"mesToken": TOK_USER}):
                 r1 = await mes_gateway.request("POST", "http://mes-b.invalid/production/search-v2", json_body={},
                                                headers=dict(hdr), cacheable=False)
                 out["first"] = r1.status_code
-                try:
-                    r2 = await mes_gateway.request("POST", "http://mes-b.invalid/productionOrder/search",
-                                                   json_body={}, headers=dict(hdr), cacheable=False)
-                    out["second"] = r2.status_code
-                except mes_token.TokenHong:
-                    out["second"] = "TokenHong"
+                r2 = await mes_gateway.request("POST", "http://mes-b.invalid/productionOrder/search",
+                                               json_body={}, headers=dict(hdr), cacheable=False)
+                out["second"] = r2.status_code
+                out["rejected"] = auth_plan.token_rejected()
                 out["swallowed"] = auth_plan.loi_khai_bao_bi_nuot()
+            out["hits"] = list(HITS)
             return out
 
         o = asyncio.run(turn(601, BAD_BODY))
         check("u1 601 invalid_token: first response returned to the adapter (%s)" % o, o["first"] == 601)
-        check("u1 601 invalid_token: next MES call of the turn refused (%s)" % o, o["second"] == "TokenHong")
-        check("u1 601 invalid_token: TokenHong recorded for the /analyze exit (%s)" % o,
-              isinstance(o["swallowed"], mes_token.TokenHong))
+        check("u1 601 invalid_token: next call of the turn answers 401 locally (%s)" % o, o["second"] == 401
+              and o["rejected"] is True)
+        check("u1 601 invalid_token: next call never reaches MES (%s)" % o, o["hits"] == ["/production/search-v2"])
+        check("u1 not a declaration error: no 500 path (%s)" % o, o["swallowed"] is None)
         o = asyncio.run(turn(401, BAD_BODY))
-        check("u2 401: next call refused (%s)" % o, o["second"] == "TokenHong"
-              and isinstance(o["swallowed"], mes_token.TokenHong))
+        check("u2 401: next call answers 401 locally (%s)" % o, o["second"] == 401 and len(o["hits"]) == 1)
         o = asyncio.run(turn(601, CFG_BODY))
         check("u3 601 FeatureCode config error: turn not marked (%s)" % o, o["second"] == 200
-              and o["swallowed"] is None)
+              and not o["rejected"] and len(o["hits"]) == 2)
         o = asyncio.run(turn(403, {"statusCode": "FORBIDDEN"}))
-        check("u4 403 missing permission: turn not marked (%s)" % o, o["second"] == 200 and o["swallowed"] is None)
+        check("u4 403 missing permission: turn not marked (%s)" % o, o["second"] == 200 and not o["rejected"])
         o = asyncio.run(turn(200, {"data": {"content": []}}))
-        check("u5 200: turn not marked (%s)" % o, o["second"] == 200 and o["swallowed"] is None)
+        check("u5 200: turn not marked (%s)" % o, o["second"] == 200 and not o["rejected"])
 
         # service run (job process, not serving requests): a 601 never marks anything
         async def service_turn():
@@ -252,8 +254,7 @@ def _run_analyze():
     llm_router.route_llm = lambda *a, **k: "FAKE ANSWER"
     client = TestClient(appmod.app, raise_server_exceptions=False)
     key = os.environ["API_KEYS"]
-    expected = {"vi": khung_tra_loi.cau("token_hong", "vi"), "en": khung_tra_loi.cau("token_hong", "en"),
-                "ko": khung_tra_loi.cau("token_hong", "ko")}
+    expected = {loc: khung_tra_loi.cau("token_het_han", loc) for loc in ("vi", "en", "ko")}
     questions = [
         ("vi", "sản lượng theo line DJVN từ 01/10/2026 đến 05/10/2026", "DJVN"),
         ("vi", "OEE theo line DJVN ngày 30/10/2026", "DJVN"),
@@ -282,7 +283,8 @@ def _run_analyze():
             # the route never touched a token-checking endpoint: nothing to refuse, only check no service token
             check(tag + ": no service token on the wire", all(c["auth"] == "Bearer " + TOK_USER for c in CAP))
             continue
-        check(tag + ": error no_permission (got %s)" % b.get("error"), b.get("error") == "no_permission")
+        check(tag + ": error no_permission (got %s)" % b.get("error"), b.get("error") == "no_permission"
+              and "error_ly_do" not in b)
         check(tag + ": fixed sign-in sentence (got %r)" % (b.get("chat_text") or "")[:120],
               b.get("chat_text") == expected[loc])
         check(tag + ": no number from MES in the answer", str(BIG) not in txt and "319.227" not in txt
@@ -301,8 +303,9 @@ def main():
         _run_unit()
         _run_analyze()
     for w in WRONG:
-        print("  FAIL:", w)
-    print("HF-B1: %d/%d PASS" % (total - fails, total))
+        print("SAI ", w)
+    # run_all reads the last "DAT/CO LOI — n loi / m ca" line as the suite result
+    print("%s — %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
     sys.exit(1 if fails else 0)
 
 

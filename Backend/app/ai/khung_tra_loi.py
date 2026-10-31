@@ -444,6 +444,14 @@ _CAU: Dict[str, tuple] = {
         "to the MES again and retry.",
         "함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
         "MES에 다시 로그인한 후 다시 질문해 주세요."),
+    # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
+    "token_het_han": (
+        "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. "
+        "Bạn đăng nhập lại MES rồi hỏi lại.",
+        "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in "
+        "to the MES again and retry.",
+        "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. "
+        "MES에 다시 로그인한 후 다시 질문해 주세요."),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",

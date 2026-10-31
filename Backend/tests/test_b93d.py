@@ -60,6 +60,7 @@ from app.adapters import errors, mes_api_adapter, mes_gateway as mg  # noqa: E40
 
 sys.path.insert(0, os.path.join(BACKEND, "tests"))
 import _b93d_hanh_vi as P  # noqa: E402
+from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 URL_Q = "http://mes-a.invalid/api/rest/v1/report/production?token=%s&from=1#frag" % BI_MAT[3]
 
@@ -239,6 +240,14 @@ if not DOT_BIEN_CON and kq:
                 check("C %s: error_code meter y het" % ten, _error_code(v) == _error_code(o), (_error_code(v), _error_code(o)))
                 check("C %s: so tin luu y het" % ten, len(v["luu"]) == len(o["luu"]), (len(v["luu"]), len(o["luu"])))
                 svc_token = ten.startswith("q") and v["error"] == "mes_unauthorized" and not ten.split("_")[1].startswith("fc")
+                _p = ten.split("_")
+                if _p[0] in ("q401", "q601") and _p[2] == "user" and not _p[1].startswith("fc"):
+                    # HF-B1 (owner 31/10, intentional): MES 401/601 (not FeatureCode) to the user token -> fixed sign-in
+                    # sentence; swap it back to GOC's sentence so everything else must still be identical
+                    _new = sign_in_sentence(_p[-1])
+                    check("C %s: sign-in sentence (HF-B1)" % ten, v["chat_text"] == _new and v["luu"] == [_new],
+                          (v["chat_text"][:120], v["luu"][:1]))
+                    v = swap_sentence(v, _new, o["chat_text"])
                 if not svc_token:
                     check("C %s: chat_text + tin luu y het %s" % (ten, GOC), v["chat_text"] == o["chat_text"] and v["luu"] == o["luu"],
                           (v["chat_text"][:120], o["chat_text"][:120]))

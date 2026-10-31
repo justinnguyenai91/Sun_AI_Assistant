@@ -218,7 +218,9 @@ def _chay_chinh():
             for m in _ms:
                 m.MesAuthError = (lambda s: (lambda ep, d="", status=None, **kw: errors.MesAuthError(ep, d, s, **kw)))(st)
             try:
-                b = _hoi(TOK_OK, 401)
+                # HF-B1: a wire 401 to the user token now ends the turn as token_het_han whatever the exception carries;
+                # wire 403 keeps this case about mapping the exception's status
+                b = _hoi(TOK_OK, 403)
             finally:
                 for m, c in zip(_ms, _cu):
                     m.MesAuthError = c
