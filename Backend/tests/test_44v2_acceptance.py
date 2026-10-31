@@ -116,7 +116,7 @@ def end_to_end_cases():
     check("answer prints source (i) = 7 distinct serials", "7 serial" in txt)
     check("answer prints source (ii) = 9 distinct serials", "9 serial" in txt)
     check("answer prints the signed gap +2", "+2 serial" in txt)
-    check("answer states the 06:00 -> 06:00 axis", "06:00" in txt)
+    check("answer states the 06:00 -> 06:00 axis", "tính từ 06:00" in txt and "đến 06:00" in txt)
     check("answer names the station without a machine (WS2)", "WS2" in txt)
     check("result verdict is None", out["result"]["verdict"] is None)
     for locale, needle in (("en", "distinct serials"), ("ko", "시리얼")):
