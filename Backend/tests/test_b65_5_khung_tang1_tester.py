@@ -397,8 +397,13 @@ for khoa, (tool, ent) in CC.items():
           and re.search(r"name:\s*%s\s*\n\s*entity:\s*%s\b" % (tool, ent), ty) is not None, (pv.get(khoa) or {}).get("cong_cu"))
 dims = set((get_registry()._doc or {}).get("dimensions") or {})
 mets = set((get_registry()._doc or {}).get("metrics") or {})
+# 4.3 section 7 (MUSE-43-G1-V2, deliberate): values are domain-model level types (mo_hinh_mien ten_loai) for node_resolver
+from app.yaml_chat import nap_chat
+with open(os.path.join(BACKEND, "app", "config", "mo_hinh_mien.yaml"), encoding="utf-8") as _f:
+    _b_types = set((nap_chat(_f) or {}).get("ten_loai") or {})
 for loai, chieu in (dm.get("doi_tuong_loai") or {}).items():
-    check("F doi_tuong_loai %s -> %r la chieu ontology hoac null" % (loai, chieu), chieu is None or chieu in dims, chieu)
+    check("F doi_tuong_loai %s -> %r is an ontology dimension, a domain-model level type, or null" % (loai, chieu),
+          chieu is None or chieu in dims or chieu in _b_types, chieu)
 check("F chi_so_them KHONG nam trong metrics", not (set(dm.get("chi_so_them") or []) & mets), dm.get("chi_so_them"))
 # B65-5 schema: "dang chay" LA bo loc o views_service._schedule (_RUNNING_RE) -> pham_vi chi cho lich_san_xuat
 check("F 'dang chay' la pham_vi chi cua lich_san_xuat", (pv.get("dang_chay") or {}).get("cong_cu") == ["lich_san_xuat"])
