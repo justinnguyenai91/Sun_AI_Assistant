@@ -1498,10 +1498,11 @@ UNIT = [
      "trị bí mật của lượt; production_order_search + làm giàu PO + tải file qua gateway; lỗi nói ra (không []); "
      "đầu-cuối /analyze; mes_source.py đã xoá. Đỏ trên 04530792 (67/125)",
      ["tests/test_bai55.py"], ""),
-    ("MUSE-B105 (3.7): câu 'chưa hỗ trợ' nói đúng phần chưa làm được — lý do do QueryBuilder.chan_doan ghi "
-     "(hanh_dong / chi_tieu / chieu), một chỗ dựng câu duy nhất (planner/khong_tuyen.py), nhãn vi/en/ko chỉ trong "
-     "ontology (nhan / khung.cau_chung); 4 loại lệch × vi/en/ko qua /analyze thật + nhãn đủ + không lộ khoá kỹ "
-     "thuật + lý do không rõ → câu chung + 3 đột biến",
+    ("MUSE-B105 (3.7): the 'not supported' sentence names the part that really mismatches - reason recorded "
+     "by QueryBuilder.diagnose (action / metric / dimension), one sentence builder only "
+     "(planner/unsupported_reason.py), vi/en/ko labels only in ontology (labels / khung.cau_chung); "
+     "4 mismatch kinds x vi/en/ko through the real /analyze + full labels + no technical key leaked + "
+     "unknown reason -> generic sentence + 3 mutations + guard-scope table (443 rows) + English-name ratchet",
      ["tests/test_b105.py"], ""),
     ("BÀI 55 tester độc lập: token ở tuple/list lồng/chuỗi lạ, MES lỗi (500/404/599, ReadError/ConnectTimeout/"
      "WriteError/PoolTimeout, 200 HTML/chuỗi/số) × 4 câu chat → /analyze: HTTP 200 + câu B93, không 500, không "

@@ -502,13 +502,15 @@ for cau, loc in (("total loss quantity by line TMS yesterday", "en"), ("tổng l
         check(nhan + ": /analyze 200, error " + _ma, r.status_code == 200 and b.get("error") == _ma,
               (r.status_code, b.get("error"), [(c["method"], c["path"]) for c in CAP]))
         if _ma == "mes_chua_co_api":
-            # MUSE-B105: cau khong con la cau chung CAU_THEO_MA nua ma la cau cua mot cho dung cau
-            # (planner/khong_tuyen.py) theo khong_khop do tang biet ly do ghi; 5 cau o day deu lech
-            # chi_tieu (chi so khong template nao provides) nen cau phai neu dung loai lech do, khong
-            # lo khoa ky thuat. Cac bao dam khac (error, 0 /report, token, khong 404) giu nguyen.
-            _dau_b105 = {"vi": "chỉ tiêu bạn hỏi", "en": "requested figure", "ko": "요청하신 지표"}[loc]
-            check(nhan + ": chat_text = cau B105 (neu chi_tieu, khong phai cau chung cu)",
-                  bool(b.get("chat_text")) and _dau_b105 in b.get("chat_text")
+            # MUSE-B105: the sentence is no longer the generic CAU_THEO_MA one but the
+            # single-builder sentence (planner/unsupported_reason.py) following the mismatch
+            # recorded by the layer that knows the reason; the 5 questions here all mismatch
+            # on the metric (no template provides the metric), so the sentence must name that
+            # mismatch kind and never leak a technical key. Other guarantees (error,
+            # 0 /report, token, no 404) stay unchanged.
+            _marker_b105 = {"vi": "chỉ tiêu bạn hỏi", "en": "requested figure", "ko": "요청하신 지표"}[loc]
+            check(nhan + ": chat_text = B105 sentence (metric mismatch, not the old generic sentence)",
+                  bool(b.get("chat_text")) and _marker_b105 in b.get("chat_text")
                   and b.get("chat_text") != response_blocks.cau_theo_ma(_ma, loc)
                   and not any(k in b.get("chat_text") for k in ("takt_time", "scrap_qty", "warehouse_query")),
                   b.get("chat_text"))
