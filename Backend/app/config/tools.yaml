@@ -18,6 +18,13 @@ dem_serial_loai_tru:
   - '(?<!\w)(?:oee|san\s*luong|output|yield|ty\s*le)(?!\w)'                       # OEE / san luong
   - '(?<!\w)(?:trung|duplicates?|duplicated)(?!\w)|중복'                          # serial trung
 
+# 4.4 round 2 (G3): scan-count questions (two sources) are routed by rule to the scan_count
+# service, not to dem_serial (one machine, source (i) only). Each entry is a regex matched on
+# the NFC text and on the diacritic-stripped lowercase text (Korean matched on NFC). A question
+# must ALSO name a node; the service resolves it against the KG index and asks again otherwise.
+scan_count_triggers:
+  - '(?<!\w)(?:luot\s*quet|so\s*lan\s*quet|scan\s*count|scans?\s*counted)(?!\w)|스캔\s*횟수|스캔\s*수'
+
 common_args:
   factory: "Ma nha may: TMS | DJVN | FAC01_CLOUD | DJVN1_CLOUD"
   from: "Ngay bat dau YYYY-MM-DD"

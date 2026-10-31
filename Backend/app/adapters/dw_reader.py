@@ -129,6 +129,33 @@ SQL_RAW_SERIALS = (
     "GROUP BY GROUPING SETS ((), (equipment_id))"
 )
 
+# The build-time cutoff comment lives on the per-factory core table (core_tms /
+# core_djvn), not on the unified core view, so it is read with a CASE on $1 like
+# the eq cutoff above.
+_SCAN_ALL_CUTOFF_CASE = (
+    "CASE $1 "
+    + " ".join("WHEN %s THEN obj_description(%s::regclass, %s)" % (_sql_literal(api), _sql_literal(schema + ".fact_scan_all_process"), _sql_literal("pg_class")) for api, schema in SNAPSHOT_SCHEMA.items())
+    + " ELSE NULL END"
+)
+# 4.4 round 2 (G4): one parameterised query over the lean all-process scan table
+# (source (i), build_core.fact_scan_all_process). serials counts DISTINCT serial_no
+# over the whole station set, only for serial rows (serial_qty = 1, the dem rule:
+# serialQty == 1 is a serial scan, > 1 is a MANUAL row kept separate). Unlabeled
+# counts serial rows without a label; dropped counts rows whose qty is missing or
+# not positive. The cutoff is the build-time table comment read in the SAME query
+# (obj_description), never a max() scan of the table. The window is half-open and
+# scan_time_vn is already Vietnam time in the table.
+SQL_SCAN_ALL_SERIALS = (
+    "SELECT count(DISTINCT NULLIF(serial_no, " + _sql_literal("") + ")) FILTER (WHERE serial_qty = 1) AS serials, "
+    "count(*) FILTER (WHERE serial_qty = 1 AND (serial_no IS NULL OR serial_no = " + _sql_literal("") + ")) AS unlabeled, "
+    "count(*) FILTER (WHERE serial_qty > 1) AS manual_rows, "
+    "coalesce(sum(serial_qty) FILTER (WHERE serial_qty > 1), 0) AS manual_qty, "
+    "count(*) FILTER (WHERE serial_qty IS NULL OR serial_qty <= 0) AS dropped_rows, "
+    + _SCAN_ALL_CUTOFF_CASE + " AS cutoff, " + _SNAPSHOT_CASE + " AS snapshot "
+    "FROM core.fact_scan_all_process WHERE factory = $1 AND workstation_code = ANY($2::text[]) "
+    "AND scan_time_vn >= $3 AND scan_time_vn < $4"
+)
+
 # B09c2b1: nhap/xuat/ton theo ky INVENTORY da dong (fact_stock_period, 10 cot nhu /stock-closing-report). Mot dong =
 # vat tu (ton gop moi don vi / noi nhu API). Nhieu ky cung thang la loi du lieu -> chi lay ky ket thuc muon nhat,
 # cung cach chon voi SQL_CLOSED_PERIOD, de khong cong hai ky vao nhau. Ten vat tu: dim_material co the lap ma (dong
@@ -240,7 +267,7 @@ OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minu
 
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
            SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_OEE_RANGE,
-           SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS)
+           SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS, SQL_SCAN_ALL_SERIALS)
 
 # Gio VN co dinh +7 (khong DST); 113 chay UTC nen "thang da qua chua" phai tinh theo gio nay, khong theo gio may.
 # B64-2: mot nguon o gio_vn; giu ten VN_TZ vi nhieu module/test dung dw_reader.VN_TZ
@@ -1118,6 +1145,69 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
     return {"serials": total_serials, "by_equipment": by_equipment, "unlabeled": total_unlabeled,
             "cutoff": _parse_cutoff(total_cutoff), "snapshot": snapshot}
 
+
+
+async def scan_all_serials(factory: str, workstation_codes: Any, t0: datetime, t1: datetime) -> Dict[str, Any]:
+    """Distinct serial counts from the all-process scan table (source (i)) for one factory.
+
+    Runs exactly one parameterised query (SQL_SCAN_ALL_SERIALS) over
+    core.fact_scan_all_process in the half-open window [t0, t1): serials is the
+    DISTINCT serial count over the whole station set for serial rows
+    (serial_qty = 1), unlabeled counts serial rows without a label, manual
+    rows (serial_qty > 1) are reported separately and never enter serials, and
+    dropped_rows counts rows whose quantity is missing or not positive. The
+    cutoff is the build-time table comment parsed from the same query; None
+    when the comment is missing or malformed. Serial values are never logged.
+
+    The warehouse switch is checked first, before any connection, like
+    raw_serials. An empty station list is a caller error (ValueError); an
+    unknown factory or any unreadable or negative count is DwUnavailable.
+    """
+    if not enabled():
+        raise DwUnavailable("warehouse reading is switched off")
+    if isinstance(workstation_codes, (str, bytes)):
+        raise ValueError("scan_all_serials: workstation_codes must be a list of codes")
+    try:
+        codes = [str(code) for code in workstation_codes]
+    except TypeError:
+        raise ValueError("scan_all_serials: workstation_codes must be a list of codes") from None
+    if not codes or any(not code.strip() for code in codes):
+        raise ValueError("scan_all_serials: no workstation codes")
+    from app.planner.factory_registry import api_code
+
+    fac = api_code(factory)
+    if fac not in SNAPSHOT_SCHEMA:
+        raise DwUnavailable("scan_all_serials: unknown factory")
+    rows = (await _run((SQL_SCAN_ALL_SERIALS, (fac, codes, t0, t1))))[0]
+    if len(rows) != 1:
+        raise DwUnavailable("scan_all_serials: expected exactly one row")
+    row = rows[0]
+    serials = _raw_count(row, "serials")
+    unlabeled = _raw_count(row, "unlabeled")
+    manual_rows = _raw_count(row, "manual_rows")
+    dropped_rows = _raw_count(row, "dropped_rows")
+    try:
+        manual_qty = row["manual_qty"]
+    except Exception:  # noqa: BLE001 -- an unreadable quantity is unavailability
+        raise DwUnavailable("scan_all_serials: unreadable manual_qty") from None
+    if isinstance(manual_qty, bool) or not isinstance(manual_qty, (int, float)):
+        try:
+            manual_qty = float(manual_qty)
+        except (TypeError, ValueError):
+            raise DwUnavailable("scan_all_serials: unreadable manual_qty") from None
+    if not math.isfinite(float(manual_qty)) or float(manual_qty) < 0:
+        raise DwUnavailable("scan_all_serials: negative manual_qty")
+    manual_qty = int(manual_qty) if float(manual_qty) == int(float(manual_qty)) else float(manual_qty)
+    try:
+        cutoff_raw = row["cutoff"]
+    except Exception:  # noqa: BLE001 -- a missing comment column reads as no cutoff
+        cutoff_raw = None
+    snapshot = _snapshot(row["snapshot"])
+    if not snapshot and row["snapshot"]:
+        snapshot = str(row["snapshot"])
+    return {"serials": serials, "unlabeled": unlabeled, "manual_rows": manual_rows,
+            "manual_qty": manual_qty, "dropped_rows": dropped_rows,
+            "cutoff": _parse_cutoff(cutoff_raw), "snapshot": snapshot}
 
 
 async def lookup_catalog_element(factory: str, code: str, adapter: Any = None, *, timeout_s: float = CATALOG_TIMEOUT_S) -> Dict[str, Any]:

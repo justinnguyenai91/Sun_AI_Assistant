@@ -150,6 +150,12 @@ def label_live(alias: str) -> str:
 
 
 SCAN_FILTER = "s.final_yn = 'Y' AND s.%s AND s.i_cancel_time IS NULL AND s.i_reflect = 'Y'" % STATE_LIVE
+# 4.4 round 2 (G4, design kem/thiet-ke-4.4-vong2-g3-g4.md): all-process scan table for source (i).
+# Same live/cancel/reflect conditions as SCAN_FILTER; only the final-step filter is dropped, so a
+# scan at an intermediate process is kept. The go-live cut reuses fact_filter (FACT_DATE/_FACT_BASE).
+SCAN_ALL_TABLE = "fact_scan_all_process"
+SCAN_ALL_FILTER = "s.%s AND s.i_cancel_time IS NULL AND s.i_reflect = 'Y'" % STATE_LIVE
+SCAN_ALL_TABLES = (SCAN_ALL_TABLE,)
 DEFECT_FILTER = "d." + STATE_LIVE
 PO_FILTER = "o." + STATE_LIVE
 LOSS_FILTER = "l." + STATE_LIVE
@@ -304,6 +310,7 @@ GO_LIVE_MONTH = {"DJVN1": "2026-06"}
 FACT_DATE = {
     "fact_production_order": "o.i_plan_date::date",
     "fact_production_scan": "s.i_scan_date::date",
+    SCAN_ALL_TABLE: "s.i_scan_date::date",
     "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
     "fact_loss_time": "l.loss_date::date",
     "fact_work_calendar": "c.work_date::date",
@@ -325,6 +332,7 @@ FACT_DATE = {
 _FACT_BASE = {
     "fact_production_order": "PO_FILTER",
     "fact_production_scan": "SCAN_FILTER",
+    SCAN_ALL_TABLE: "SCAN_ALL_FILTER",
     "fact_defect": "DEFECT_FILTER",
     "fact_loss_time": "LOSS_FILTER",
     "fact_work_calendar": "CAL_FILTER",
@@ -975,7 +983,7 @@ KG_TT_EXPECTED_TYPES = {
 }
 # Do phu M1 / M4 duoi nguong nay (%) -> WARNING (khong SAI): DJVN nhan truoc go-live khong co PO / xuat trong kho
 KG_TT_COVER_WARN = 50.0
-ALL_TABLES = DIM_TABLES + FACT_TABLES + KG_TT_TABLES + KG_TABLES
+ALL_TABLES = DIM_TABLES + FACT_TABLES + SCAN_ALL_TABLES + KG_TT_TABLES + KG_TABLES
 # Luat moc go-live cua TUNG fact, khai bao tuong minh (B03o): moi bang FACT_TABLES nam trong DUNG MOT nhom, bang moi
 # chua khai bao thi --check SAI (khong duoc lot khoi phep kiem moc chi vi quen them ten vao mot tuple).
 # GO_LIVE_CUT: cat theo ngay cua chinh dong -> core khong duoc con dong `date` truoc moc (_check_go_live).
@@ -1079,6 +1087,13 @@ PO_DONE_STATUS = "D019003"
 _TS = frozenset({"timestamp without time zone", "timestamp with time zone"})
 _NUM = frozenset({"double precision", "numeric"})
 EXPECTED_TYPES = {
+    # 4.4 round 2 (G4): lean all-process scan table; serial_qty mirrors fact_production_scan.qty.
+    "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
+    "fact_scan_all_process.scan_time_vn": _TS,
+    "fact_scan_all_process.serial_no": frozenset({"character varying", "text"}),
+    "fact_scan_all_process.workstation_code": frozenset({"character varying", "text"}),
+    "fact_scan_all_process.process_code": frozenset({"character varying", "text"}),
+    "fact_scan_all_process.line_code": frozenset({"character varying", "text"}),
     "fact_production_scan.qty": frozenset({"numeric"}),
     "fact_production_scan.date": frozenset({"date"}),
     "fact_production_scan.scan_time": _TS,
@@ -1564,6 +1579,7 @@ def _psql_script(sql: str, db: str, factory: str) -> str:
     # Loc theo NHA MAY (moc go-live DJVN) nen tinh sau khi da kiem factory o tren.
     fv = []
     for var, table in (("po_filter", "fact_production_order"), ("scan_filter", "fact_production_scan"),
+                       ("scan_all_filter", SCAN_ALL_TABLE),
                        ("defect_filter", "fact_defect"), ("loss_filter", "fact_loss_time"),
                        ("cal_filter", "fact_work_calendar"), ("insp_filter", "fact_inspection"),
                        ("ua_filter", "fact_user_action"), ("pm_filter", "fact_maintenance"),
