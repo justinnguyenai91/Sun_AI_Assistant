@@ -3620,9 +3620,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
         # MUSE-B108: rerun note / question of this turn (None = ordinary turn).
-        _thu_lai_note = None
-        _thu_lai_cau = None
-        _muc_cho_thu_lai = None
+        _rerun_note = None
+        _rerun_question = None
+        _pending_for_rerun = None
         # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
         # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
         # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
@@ -3632,7 +3632,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if isinstance(_muc_cho, dict):
                 # MUSE-B108: keep the pending question for a retry/correction turn:
                 # the block below clears the key before the retry logic runs.
-                _muc_cho_thu_lai = _muc_cho
+                _pending_for_rerun = _muc_cho
                 from app.planner import cho_bo_sung as _cho_bs
 
                 _ghep_cho = _cho_bs.thu_ghep(
@@ -3653,43 +3653,44 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             raise
         except Exception as _e_cho:
             logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
-        # MUSE-B108 (2) dau luot: thu lai / sua cau cho luot ngay truoc, TRUOC moi bo
-        # dinh tuyen (nhu cho_bo_sung). Muc tieu = cau dang cho (neu co) neu khong thi
-        # cau du lieu gan nhat trong ngu canh; qua han / khong co muc tieu -> cau moi.
-        # Sua khong ro chieu tra None -> khong doan, luot di nhu cau moi (luat cung 6).
+        # MUSE-B108 (2) start of turn: retry / correction of the previous turn,
+        # BEFORE any routing (like cho_bo_sung). Target = the pending question
+        # if any, otherwise the latest data question in context; expired /
+        # no target -> a new question. A vague correction returns None ->
+        # no guessing, the turn goes on as a new question (hard rule 6).
         try:
-            from app.planner import thu_lai as _tl
-            _ctx_tl = await context_manager.get_context(session_id) or {}
-            if _tl.la_thu_lai(user_input):
-                _muc_tl = _tl.cau_muc_tieu(_ctx_tl, _muc_cho_thu_lai)
-                if _muc_tl:
-                    _thu_lai_cau = _muc_tl
-                    user_input = _muc_tl
+            from app.planner import rerun as _rerun
+            _rerun_context = await context_manager.get_context(session_id) or {}
+            if _rerun.is_rerun(user_input):
+                _rerun_target = _rerun.target_question(_rerun_context, _pending_for_rerun)
+                if _rerun_target:
+                    _rerun_question = _rerun_target
+                    user_input = _rerun_target
             else:
-                _sua_tl = _tl.sua_cau(_tl.cau_muc_tieu(_ctx_tl, _muc_cho_thu_lai), user_input)
-                if _sua_tl:
-                    _thu_lai_cau = _sua_tl
-                    user_input = _sua_tl
-            if _thu_lai_cau:
-                _thu_lai_note = ktl.cau("thu_lai_chay_lai", locale, cau=_thu_lai_cau)
-                logger.info("[ThuLai] chay lai: %s", _thu_lai_cau[:160])
+                _corrected_question = _rerun.correct_question(_rerun.target_question(_rerun_context, _pending_for_rerun), user_input)
+                if _corrected_question:
+                    _rerun_question = _corrected_question
+                    user_input = _corrected_question
+            if _rerun_question:
+                _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
+                logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
                 # MUSE-B108 v2: only record the note on request state; the
                 # single attachment point in _analyze_chinh applies it to
                 # every dict answer (same pattern as locale_luot above).
                 try:
-                    request.state.thu_lai_note = _thu_lai_note
-                    request.state.thu_lai_cau = _thu_lai_cau
+                    request.state.rerun_note = _rerun_note
+                    request.state.rerun_question = _rerun_question
                 except Exception:
                     pass
         except _auth_plan.LOI_KHAI_BAO:
             raise
-        except Exception as _e_tl:
-            logger.warning("[ThuLai] bo qua: %s", type(_e_tl).__name__)
-            _thu_lai_cau = None
-            _thu_lai_note = None
+        except Exception as _rerun_error:
+            logger.warning("[Rerun] skipped: %s", type(_rerun_error).__name__)
+            _rerun_question = None
+            _rerun_note = None
             try:
-                request.state.thu_lai_note = None
-                request.state.thu_lai_cau = None
+                request.state.rerun_note = None
+                request.state.rerun_question = None
             except Exception:
                 pass
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
@@ -4043,19 +4044,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
                 # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
                 tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
-                # MUSE-B108: chi luu cau hoi DU LIEU lam cau truoc (kind=data). Chat /
-                # about_result / cam on khong qua day voi kind=data nen khong ghi de;
-                # loi khai bao noi len truoc khi chon cong cu nen cung khong luu.
-                # Luu truoc khi chay MES: luot MES loi van co cau de thu lai sau.
+                # MUSE-B108: only store a DATA question as the previous
+                # question (kind=data). Chat / about_result / thanks never
+                # reach here with kind=data, so they cannot overwrite it;
+                # a declaration error raised before tool selection is not stored.
+                # Store before calling MES: an MES-error turn still has a
+                # question to retry afterwards.
                 if isinstance(tool_plan, dict) and str(tool_plan.get("kind") or "").strip().lower() == "data":
                     try:
-                        from app.planner import thu_lai as _tl_luu
+                        from app.planner import rerun as _rerun_save
                         await context_manager.update_context(
-                            session_id, {"cau_truoc": _tl_luu.ghi(user_input)})
+                            session_id, {"previous_question": _rerun_save.record(user_input)})
                     except _auth_plan.LOI_KHAI_BAO:
                         raise
-                    except Exception as _e_tl_luu:
-                        logger.warning("[ThuLai] luu cau truoc loi: %s", type(_e_tl_luu).__name__)
+                    except Exception as _rerun_save_error:
+                        logger.warning("[Rerun] saving previous question failed: %s", type(_rerun_save_error).__name__)
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -6235,24 +6238,24 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     # become a dict payload here (unparseable / non-dict raw, re-raised
     # HTTPException) cannot carry a chat_text note — see XONG.txt.
     try:
-        _rl_state = getattr(request, "state", None)
-        _rl_note = getattr(_rl_state, "thu_lai_note", None)
-        _rl_cau = getattr(_rl_state, "thu_lai_cau", None)
+        _attach_state = getattr(request, "state", None)
+        _attach_note = getattr(_attach_state, "rerun_note", None)
+        _attach_question = getattr(_attach_state, "rerun_question", None)
     except Exception:
-        _rl_note = _rl_cau = None
-    if isinstance(_rl_note, str) and _rl_note and isinstance(_rl_cau, str) and _rl_cau and not payload.get("rerun_note"):
-        payload["rerun_note"] = _rl_note
-        payload["rerun_question"] = _rl_cau
-        _rl_chat = str(payload.get("chat_text") or "")
-        payload["chat_text"] = (_rl_note + "\n\n" + _rl_chat) if _rl_chat else _rl_note
-        _rl_blocks = payload.get("blocks")
-        if isinstance(_rl_blocks, list):
-            for _rl_b in _rl_blocks:
-                if isinstance(_rl_b, dict) and _rl_b.get("type") == "text" and isinstance(_rl_b.get("content"), str):
-                    _rl_b["content"] = (_rl_note + "\n\n" + _rl_b["content"]) if _rl_b["content"] else _rl_note
+        _attach_note = _attach_question = None
+    if isinstance(_attach_note, str) and _attach_note and isinstance(_attach_question, str) and _attach_question and not payload.get("rerun_note"):
+        payload["rerun_note"] = _attach_note
+        payload["rerun_question"] = _attach_question
+        _attach_chat = str(payload.get("chat_text") or "")
+        payload["chat_text"] = (_attach_note + "\n\n" + _attach_chat) if _attach_chat else _attach_note
+        _attach_blocks = payload.get("blocks")
+        if isinstance(_attach_blocks, list):
+            for _attach_block in _attach_blocks:
+                if isinstance(_attach_block, dict) and _attach_block.get("type") == "text" and isinstance(_attach_block.get("content"), str):
+                    _attach_block["content"] = (_attach_note + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_note
                     break
             else:
-                _rl_blocks.insert(0, {"type": "text", "format": "markdown", "content": _rl_note})
+                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_note})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)

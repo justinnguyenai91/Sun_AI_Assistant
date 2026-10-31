@@ -24,7 +24,7 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 # An update that rebuilds the cache from the DB row must carry them over, or the
 # previous question (and the pending supplement) would vanish on the next turn
 # that saves ordinary context — exactly the turn after the one that stored them.
-_CACHE_ONLY_KEYS = ("cau_truoc", "cho_bo_sung")
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung")
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -250,12 +250,12 @@ class ContextManager:
         da_luu = False
         # MUSE-B108: snapshot the cache-only keys BEFORE this update rebuilds the
         # cache from the DB row, so an unrelated update does not drop them.
-        _cu: Dict[str, Any] = {}
+        _before: Dict[str, Any] = {}
         if self.use_cache:
             try:
-                _cu = await cache.get_session_context(session_id) or {}
+                _before = await cache.get_session_context(session_id) or {}
             except Exception:
-                _cu = {}
+                _before = {}
         try:
             async with get_db_session() as db:
                 if db is None:
@@ -324,12 +324,12 @@ class ContextManager:
                     # update that wrote them. The update's own value wins (write or
                     # clear with None); otherwise the previous cached value carries
                     # over. No new DB column (out of scope). Expiry is checked by
-                    # cho_bo_sung.thu_ghep / thu_lai.cau_muc_tieu, not by the cache.
-                    for _k in _CACHE_ONLY_KEYS:
-                        if _k in updates:
-                            context_data[_k] = updates[_k]
-                        elif _k in _cu:
-                            context_data[_k] = _cu[_k]
+                    # cho_bo_sung.thu_ghep / rerun.target_question, not by the cache.
+                    for _key in _CACHE_ONLY_KEYS:
+                        if _key in updates:
+                            context_data[_key] = updates[_key]
+                        elif _key in _before:
+                            context_data[_key] = _before[_key]
                     await cache.set_session_context(session_id, context_data)
                 
                 logger.debug(f"Updated context for session: {session_id}")

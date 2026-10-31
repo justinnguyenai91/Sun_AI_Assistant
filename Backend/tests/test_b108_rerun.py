@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""MUSE-B108: thu lai va sua cau cho luot ngay truoc, qua /analyze that.
-Ky vong tu de bai: thu lai chay lai dung cau truoc va goi lai MES; sua nha may /
-ky / line chi doi phan do; sua mo ho khong doan; khong luot truoc / qua han thi
-la cau moi; cam on khong ghi de cau truoc; dang cho bo sung ma thu lai thi chay
-lai cau dang cho. Chay: python tests/test_b108_thu_lai.py (tu Backend)."""
+"""MUSE-B108: retry and correction of the previous turn, through a real /analyze.
+Expectations from the assignment: a retry reruns the previous question and calls
+MES again; a factory / period / line correction changes only that part; a vague
+correction is not guessed; no previous turn / expired means a new question;
+thanks does not overwrite the previous question; a retry during a pending supplement runs the pending question. Run: python tests/test_b108_rerun.py (from Backend)."""
 import os as _os_ga, sys as _sys_ga
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
@@ -76,7 +76,7 @@ class Groq:
         if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
             Groq.asked.append(str(msgs[-1].get("content")))
             return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
-        raise RuntimeError("b108: khong goi LLM ngoai chon cong cu")
+        raise RuntimeError("b108: no LLM call except tool selection")
 MES_CALLS = [0]
 MES_ROWS = [[]]
 MES_STATUS = [200]
@@ -90,9 +90,9 @@ async def fake_intent(query):
 async def fake_none(*a, **kw):
     return None
 async def fake_analysis(**kw):
-    return "nhan xet gia"
+    return "fake comment"
 def fake_route(messages, *a, **kw):
-    return "TRA LOI GIA"
+    return "FAKE ANSWER"
 FC = FakeCache()
 RC = redis_cache.cache
 REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
@@ -164,13 +164,13 @@ def sc_retry():
     q = "sản lượng line BA01 tháng 8/2026"
     code, b1 = ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
-    check("R1 luot 1 co MES (%s %s)" % (code, c1), code == 200 and c1 >= 1)
+    check("R1 first turn calls MES (%s %s)" % (code, c1), code == 200 and c1 >= 1)
     code, b2 = ask("thử lại", P_SL_LINE, sid)
-    check("R2 thu lai chay lai dung cau (%s)" % _asked(), q in _asked())
-    check("R3 thu lai goi lai MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
-    check("R4 thu lai noi ro cau chay lai (%s)" % _note(b2)[:120], q in _note(b2))
+    check("R2 rerun runs the same question (%s)" % _asked(), q in _asked())
+    check("R3 rerun calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
+    check("R4 rerun states the question it reruns (%s)" % _note(b2)[:120], q in _note(b2))
     f1, f2 = _filters(b1), _filters(b2)
-    check("R5 thu lai giu loc (%s %s)" % (f1, f2), f2.get("factoryCode") == f1.get("factoryCode") and str(f2.get("from"))[:7] == "2026-08")
+    check("R5 rerun keeps filters (%s %s)" % (f1, f2), f2.get("factoryCode") == f1.get("factoryCode") and str(f2.get("from"))[:7] == "2026-08")
 def sc_fresh():
     sid = "b108-fresh"
     _reset(sid)
@@ -182,64 +182,64 @@ def sc_fresh():
     rows = (b2.get("planner_result") or {}).get("data") or []
     ke = [r for r in rows if isinstance(r, dict) and r.get("lineCode") == "BA01"]
     ke_hoach = ke[0].get("totalPlanQty") if ke else None
-    check("F1 thu lai lay so moi, khong phat lai cu (%s)" % (ke_hoach,), ke_hoach == 200.0)
-def sc_sua():
-    sid = "b108-sua"
+    check("F1 rerun fetches fresh numbers, no replay (%s)" % (ke_hoach,), ke_hoach == 200.0)
+def sc_correct():
+    sid = "b108-correct"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
     ask(q, P_SL_LINE, sid)
     code, b = ask("ý tôi là DJVN", P_SL_LINE, sid)
-    check("S1 sua nha may -> DJVN (%s %s)" % (_asked(), _filters(b)), "DJVN" in _asked() and _filters(b).get("factoryCode") == "DJVN")
-    check("S2 sua nha may giu ky thang 8 (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
+    check("S1 correct factory -> DJVN (%s %s)" % (_asked(), _filters(b)), "DJVN" in _asked() and _filters(b).get("factoryCode") == "DJVN")
+    check("S2 correct factory keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
     _reset(sid)
     ask(q, P_SL_LINE, sid)
     code, b = ask("không, tháng 9", P_SL_LINE, sid)
-    check("S3 sua ky -> thang 9 (%s %s)" % (_asked(), _filters(b)), "tháng 9" in _asked() and str(_filters(b).get("from"))[:7] == "2026-09")
-    check("S4 sua ky giu line BA01 (%s)" % _filters(b), "BA01" in str(_filters(b)))
+    check("S3 correct period -> September (%s %s)" % (_asked(), _filters(b)), "tháng 9" in _asked() and str(_filters(b).get("from"))[:7] == "2026-09")
+    check("S4 correct period keeps line BA01 (%s)" % _filters(b), "BA01" in str(_filters(b)))
     _reset(sid)
     ask(q, P_SL_LINE, sid)
     code, b = ask("I meant line BA02", P_SL_LINE, sid)
-    check("S5 sua line -> BA02 (%s %s)" % (_asked(), _filters(b)), "BA02" in _asked() and "BA02" in str(_filters(b)))
-    check("S6 sua line giu ky thang 8 (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
-def sc_khac():
-    sid = "b108-khac"
+    check("S5 correct line -> BA02 (%s %s)" % (_asked(), _filters(b)), "BA02" in _asked() and "BA02" in str(_filters(b)))
+    check("S6 correct line keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
+def sc_other():
+    sid = "b108-other"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
     ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
     ask("cảm ơn", {"kind": "chat"}, sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("K1 cam on khong ghi de: thu lai van chay Q (%s)" % _asked(), q in _asked())
-    check("K2 cam on khong goi MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
+    check("K1 thanks does not overwrite: rerun still runs Q (%s)" % _asked(), q in _asked())
+    check("K2 after thanks, rerun still calls MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
     _reset(sid)
     ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
     code, b = ask("không phải", {"kind": "chat"}, sid)
-    check("K3 sua mo ho khong chay lai MES (%s)" % MES_CALLS[0], MES_CALLS[0] == c1)
-    check("K4 sua mo ho khong ghi chu chay lai (%s)" % _note(b)[:80], q not in _note(b))
+    check("K3 vague correction does not rerun MES (%s)" % MES_CALLS[0], MES_CALLS[0] == c1)
+    check("K4 vague correction has no rerun note (%s)" % _note(b)[:80], q not in _note(b))
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("K5 sau sua mo ho, thu lai van chay Q (%s)" % _asked(), q in _asked())
+    check("K5 after vague correction, rerun still runs Q (%s)" % _asked(), q in _asked())
     _reset(sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("K6 khong luot truoc thi la cau moi (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
+    check("K6 no previous turn means a new question (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
     _reset(sid)
-    Ctx.by_sid[sid] = {"cau_truoc": {"cau": q, "luc": "2020-01-01T00:00:00+07:00"}}
+    Ctx.by_sid[sid] = {"previous_question": {"question": q, "recorded_at": "2020-01-01T00:00:00+07:00"}}
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("K7 qua han thi la cau moi (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
-def sc_cho_ko():
+    check("K7 expired means a new question (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
+def sc_pending_ko():
     from datetime import datetime, timedelta, timezone
-    sid = "b108-cho"
+    sid = "b108-pending"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
     now = datetime.now(timezone(timedelta(hours=7))).isoformat()
     Ctx.by_sid[sid] = {"cho_bo_sung": {"tool": "san_luong", "cau_goc": q, "thieu": "khung_gio", "luc": now}, "factory_code": "TMS"}
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("C1 dang cho ma thu lai -> chay cau dang cho (%s)" % _asked(), q in _asked())
+    check("C1 pending turn: rerun runs the pending question (%s)" % _asked(), q in _asked())
     sid = "b108-ko"
     _reset(sid)
     ask(q, P_SL_LINE, sid)
     code, b = ask("다시 해줘", P_SL_LINE, sid)
-    check("C2 thu lai tieng Han chay lai Q (%s)" % _asked(), q in _asked())
+    check("C2 Korean rerun runs Q (%s)" % _asked(), q in _asked())
     sid = "b108-loi"
     _reset(sid)
     MES_STATUS[0] = 500
@@ -247,54 +247,54 @@ def sc_cho_ko():
     c1 = MES_CALLS[0]
     MES_STATUS[0] = 200
     code, b = ask("try again", P_SL_LINE, sid)
-    check("C3 thu lai sau MES loi goi lai MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1 and q in _asked())
-def sc_vong2():
+    check("C3 rerun after MES error calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1 and q in _asked())
+def sc_round2():
     sid = "b108-v2-hoilai"
     _reset(sid)
     q = "sản lượng line BA01"
     ask(q, P_SL_LINE, sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("V1 thu lai -> hoi lai thieu ky co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
-    check("V2 thu lai -> hoi lai thieu ky co ghi chu trong blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
+    check("V1 rerun -> missing-period clarification has note (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    check("V2 rerun -> missing-period clarification has note in blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
     sid = "b108-v2-khongdulieu"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
     MES_ROWS[0] = []
     ask(q, P_SL_LINE, sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("V3 thu lai -> khong du lieu co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
-    check("V4 thu lai -> khong du lieu co ghi chu trong blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
+    check("V3 rerun -> no-data answer has note (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    check("V4 rerun -> no-data answer has note in blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
     sid = "b108-v2-loimes"
     _reset(sid)
     ask(q, P_SL_LINE, sid)
     MES_STATUS[0] = 500
     code, b = ask("thử lại", P_SL_LINE, sid)
     MES_STATUS[0] = 200
-    check("V5 thu lai -> loi MES co ghi chu (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    check("V5 rerun -> MES-error answer has note (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
     sid = "b108-v2-thuong"
     _reset(sid)
     code, b = ask(q, P_SL_LINE, sid)
-    check("V6 cau thuong khong co ghi chu", not b.get("rerun_note") and "rerun_question" not in b)
+    check("V6 ordinary question has no note", not b.get("rerun_note") and "rerun_question" not in b)
     sid = "b108-v2-en"
     _reset(sid)
     q = "sản lượng line BA01"
     ask(q, P_SL_LINE, sid, locale="en")
     code, b = ask("try again", P_SL_LINE, sid, locale="en")
-    check("V7 thu lai en co ghi chu tieng Anh (%s)" % _note(b)[:120], "Re-running" in str(b.get("rerun_note") or "") and q in _note(b))
+    check("V7 rerun en has English note (%s)" % _note(b)[:120], "Re-running" in str(b.get("rerun_note") or "") and q in _note(b))
     sid = "b108-v2-ko"
     _reset(sid)
     ask(q, P_SL_LINE, sid, locale="ko")
     code, b = ask("다시 해줘", P_SL_LINE, sid, locale="ko")
-    check("V8 thu lai ko co ghi chu tieng Han (%s)" % _note(b)[:120], "다시 실행" in str(b.get("rerun_note") or "") and q in _note(b))
+    check("V8 rerun ko has Korean note (%s)" % _note(b)[:120], "다시 실행" in str(b.get("rerun_note") or "") and q in _note(b))
 try:
     logging.getLogger().setLevel(logging.WARNING)
     install()
     sc_retry()
     sc_fresh()
-    sc_sua()
-    sc_khac()
-    sc_cho_ko()
-    sc_vong2()
+    sc_correct()
+    sc_other()
+    sc_pending_ko()
+    sc_round2()
 finally:
     restore()
 print("DAT — 0 loi / %d ca" % total if not fails else "CO LOI — %d loi / %d ca" % (fails, total))
