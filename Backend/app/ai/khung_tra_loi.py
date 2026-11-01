@@ -2213,6 +2213,10 @@ _CAU: Dict[str, tuple] = {
 # total appended.
 _CAU["pi_window_calendar"] = (_CAU["pi_window_calendar"][0], _CAU["pi_window_calendar"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
 _CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["pi_window_calendar_error"][1], _CAU["ds_khung_loi_lich"][2] + " %(tong)s")
+# Tier-4 het_ca ask-back renders through dem_serial_service HoiLai,
+# which looks up "ds_" + reason, so reuse the existing tier-2
+# question text here. No new Korean literal is added (bai59 ratchet).
+_CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
 
 
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:

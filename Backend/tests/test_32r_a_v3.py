@@ -3,16 +3,15 @@
 Tier 1 keeps the symbolic window (no hoi_lai) and tier 4 resolves het_ca
 from the MES calendar, with a fake MES replay. No Groq / MES / DB.
 
-Two deviations from PHAN-HOI-v3, recorded here and in XONG (code b is
-NOT changed in this round, so they are reported, not fixed):
- (b) yesterday: tier 1 hands over the symbolic window (day = yesterday)
-     but tier 4 raises khung_nhieu_ngay - production_intraday.py
-     refuses any dau_ca start on a past day, even when het_ca is
-     resolved from that day's calendar. The test records that current
-     behaviour instead of claiming a full yesterday window.
- (c) no calendar: tier 4 raises khung_hong (asks back, no numbers, no
-     menu), not the ca_chua_co_lich template - that template is tier 2's
-     kieu=ca path, tier 4's het_ca path raises khung_hong.
+Round 3 (PHAN-HOI-v3, tier-4 fix by MUSE-32R-b): the two deviations
+recorded in round 3 are fixed here, and the two checks below now
+expect the fixed behaviour:
+ (b) yesterday: tier 4 takes dau_ca from the resolved shift start, so
+     a past day's full shift sums [shift start, shift end) with no
+     "still running" note.
+ (c) no calendar: tier 4 raises ca_chua_co_lich (asks back which
+     shift and which day, no numbers, no rows); a calendar call
+     failure is a MES error answer instead (see test_32r_b_v3.py). 
 Run from Backend: python3 tests/test_32r_a_v3.py
 """
 import asyncio
@@ -106,9 +105,9 @@ try:
     wy = (py.get("args") or {}).get("time_window") or {}
     check("v3-5 (b) tier1 yesterday: symbolic window, day = yesterday, no hoi_lai", wy == {"start": "dau_ca", "end": "het_ca", "day": Y.isoformat(), "detail": "trong_ngay:dau_ca-het_ca", "phrase": "từ đầu ca hôm qua tới hết ca"} and not (py.get("time_result") or {}).get("hoi_lai"), (wy, py.get("time_result")))
     kind, res, ly = asyncio.run(tier4(Mes([seg("L1", "06:00", "14:00", Y)], [scan(Y, "07:00", 5), scan(Y, "09:00", 7), scan(Y, "13:00", 3)]), wy))
-    check("v3-6 (b) tier4 yesterday, AS IN CODE b: asks back khung_nhieu_ngay (see header)", kind == "raise" and ly == "khung_nhieu_ngay", str((kind, res, ly)))
+    check("v3-6 (b) tier4 yesterday: full shift total 15, no running note", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 15 and res["rows"][0]["day"] == Y.isoformat() and res["rows"][0]["start"] == "06:00" and res["rows"][0]["end"] == "14:00" and "06:00" in res["chat_text"] and "14:00" in res["chat_text"] and "ca còn đang chạy" not in res["chat_text"], str((kind, res, ly))[:300])
     kind, res, ly = asyncio.run(tier4(Mes([], [scan(D, "07:00", 5)]), w))
-    check("v3-7 (c) tier4 no calendar: raises khung_hong, no rows", kind == "raise" and ly == "khung_hong", str((kind, res, ly)))
+    check("v3-7 (c) tier4 no calendar: raises ca_chua_co_lich, no rows", kind == "raise" and ly == "ca_chua_co_lich", str((kind, res, ly)))
 finally:
     gio_vn.bay_gio = REAL_BAY
 print("DAT %d / %d, SAI %d" % (total - fails, total, fails))

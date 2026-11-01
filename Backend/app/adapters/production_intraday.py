@@ -175,25 +175,33 @@ async def _shift_day(svc: Any, routing: str, token: Any, day: date) -> Tuple[boo
         items = await svc._fetch_all(routing, "/work-calendar/search", params, token)
     except auth_plan.LOI_KHAI_BAO:
         raise
+    except MesAuthError:
+        # Token / permission errors propagate: run() lets MesAuthError
+        # through to the app auth answer, exactly like the scan path.
+        raise
     except Exception:
         return True, []
     return False, _shift_segments(items, day)
 
 
-async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: datetime) -> Tuple[datetime, datetime, str]:
-    """(start, end, shift name) for an end symbol of het_ca.
-    The shift containing `now` wins over the earliest shift of the
-    day, so a night shift that started yesterday and ends after
-    midnight is one shift, not a multi-day window. Only when the
-    requested day has no segment at all is the previous day checked,
-    and only for a shift still running at `now`. Otherwise the
-    earliest shift of the requested day is returned, as before, and
-    the resolved ISO end is handed back to giai_khung, so the start
-    and the window checks still go through that one resolver (except
-    for an overnight shift, which run() resolves at layer 4)."""
+async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: datetime) -> Optional[Tuple[datetime, datetime, str]]:
+    """(start, end, shift name) for an end symbol of het_ca, or None
+    when the calendar call itself failed (the caller answers with the
+    MES error text and no numbers). The shift containing `now` wins
+    over the earliest shift of the day, so a night shift that started
+    yesterday and ends after midnight is one shift, not a multi-day
+    window. Only when the requested day has no segment at all is the
+    previous day checked, and only for a shift still running at `now`.
+    Otherwise the earliest shift of the requested day is returned, as
+    before. When the calendar answers but neither day has any shift,
+    the caller asks back with ca_chua_co_lich: the user is asked
+    which shift and which day, not told the period is unclear.
+    run() takes a dau_ca start from the returned shift start for
+    every shift (giai_khung only knows today's shift start, so it
+    cannot resolve a past day's shift)."""
     error, candidates = await _shift_day(svc, routing, token, day)
     if error:
-        raise dss.HoiLai("khung_hong", x="het_ca")
+        return None
     containing = [c for c in candidates if c[0] <= now < c[1]]
     if containing:
         return min(containing, key=lambda pair: pair[0])
@@ -202,11 +210,11 @@ async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: date
     prev = day - timedelta(days=1)
     prev_error, prev_candidates = await _shift_day(svc, routing, token, prev)
     if prev_error:
-        raise dss.HoiLai("khung_hong", x="het_ca")
+        return None
     prev_containing = [c for c in prev_candidates if c[0] <= now < c[1]]
     if prev_containing:
         return min(prev_containing, key=lambda pair: pair[0])
-    raise dss.HoiLai("khung_hong", x="het_ca")
+    raise dss.HoiLai("ca_chua_co_lich")
 
 
 async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
@@ -244,36 +252,52 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     if isinstance(end, str) and end.strip().lower() == "het_ca":
         hint_day = _parse_day(window.get("day")) or now.date()
         shift = await _shift_window(svc, routing, token, hint_day, now)
+        if shift is None:
+            # Calendar call failed (MES 5xx / network): same error
+            # answer as the scan path, with no numbers. Token and
+            # permission errors propagate instead (see _shift_day).
+            return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
         end = shift[1].isoformat()
     overnight = shift is not None and shift[0].date() != shift[1].date()
-    if overnight:
+    if shift is not None and start.lower() == "dau_ca":
+        # One resolved-shift path for every shift, same-day and
+        # overnight alike: the start comes from the resolved shift,
+        # never from today's calendar, so a past day's full shift is
+        # a finished shift, not a multi-day window. The sum is capped
+        # at now while the shift still runs; a past shift is whole
+        # and gets no "still running" note (t1 < now, see below).
+        if now < shift[0]:
+            raise dss.chua_vao_ca({"gio_tu": shift[0].strftime("%H:%M"),
+                                    "gio_den": now.strftime("%H:%M"),
+                                    "nguon": "lich", "ten_ca": shift[2],
+                                    "ngay": shift[0].date(), "rang_sang": False})
+        ngay = shift[0].date()
+        gio_tu = shift[0].strftime("%H:%M")
+        t0 = shift[0]
+        khung_sang = {"nguon": "lich", "ten_ca": shift[2]}
+        gio_den = shift[1].strftime("%H:%M")
+        t1 = min(shift[1], now)
+    elif overnight:
         # Layer-4 shift-boundary window: giai_khung is a single
         # calendar-day resolver and must not be changed for its other
         # callers, so a shift crossing midnight is resolved here.
         # The sum is capped at now while the shift still runs (future
         # output does not exist yet); the answer still names the
         # shift end, and the scan range covers both calendar days.
-        if start.lower() == "dau_ca":
-            if now < shift[0]:
-                raise dss.chua_vao_ca({"gio_tu": shift[0].strftime("%H:%M"),
-                                        "gio_den": now.strftime("%H:%M"),
-                                        "nguon": "lich", "ten_ca": shift[2],
-                                        "ngay": shift[0].date(), "rang_sang": False})
-            ngay = shift[0].date()
-            gio_tu = shift[0].strftime("%H:%M")
-            t0 = shift[0]
-            khung_sang = {"nguon": "lich", "ten_ca": shift[2]}
-        else:
-            parsed_start = dss._doc_dt_vn(start)
-            if parsed_start is None:
-                raise dss.HoiLai("khung_hong", x=str(start)[:40])
-            ngay = parsed_start.date()
-            gio_tu = parsed_start.strftime("%H:%M")
-            t0 = parsed_start
-            khung_sang = None
+        # (A dau_ca start never reaches this branch: the branch
+        # above handles it for every shift.)
+        parsed_start = dss._doc_dt_vn(start)
+        if parsed_start is None:
+            raise dss.HoiLai("khung_hong", x=str(start)[:40])
+        ngay = parsed_start.date()
+        gio_tu = parsed_start.strftime("%H:%M")
+        t0 = parsed_start
+        khung_sang = None
         gio_den = shift[1].strftime("%H:%M")
         t1 = min(shift[1], now)
     else:
+        # No resolved shift here (end is bay_gio or an ISO time):
+        # a dau_ca start on a past day is still a multi-day ask-back.
         if start.lower() == "dau_ca":
             day = _parse_day(window.get("day"))
             if day is not None and day != now.date():
