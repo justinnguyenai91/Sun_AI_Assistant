@@ -1389,6 +1389,13 @@ khung:
     ngay_ten_la: hoi_ky_ngay_ten_la
     so_la: hoi_ky_khong_ro
     tuong_lai: hoi_ky_tuong_lai
+  # 3.2-R v3: tier-2 HoiLai reasons that only mean "tier 1 has no shift
+  # calendar". Tier 1 calls doi_moc without lich, so it can never resolve
+  # them; tier 4 resolves them from the MES calendar. When such a reason
+  # occurs AND the frame alone builds a complete symbolic window, tier 1
+  # keeps the window and sets no hoi_lai (see tool_selector). A reason
+  # NOT listed here (gio_la, khung_dao, ...) still asks back as in v2.
+  thoi_gian_lich_phu_thuoc: [het_ca_la]
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]

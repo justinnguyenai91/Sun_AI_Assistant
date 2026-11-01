@@ -839,6 +839,36 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
     return plan, None
 
 
+_ONTOLOGY = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
+_ONT_DOC: Optional[dict] = None
+_ONT_STAMP = None
+
+
+def _ly_do_lich_phu_thuoc() -> set:
+    """Tier-2 HoiLai reasons that only mean tier 1 has no shift calendar,
+    from ontology.khung.thoi_gian_lich_phu_thuoc (cached by file stamp,
+    like _doc). Tier 4 resolves these from the MES calendar, so tier 1
+    must not turn them into a question when a symbolic window exists."""
+    global _ONT_DOC, _ONT_STAMP
+    try:
+        st = _ONTOLOGY.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return set()
+    if _ONT_DOC is None or stamp != _ONT_STAMP:
+        try:
+            with _ONTOLOGY.open("r", encoding="utf-8") as f:
+                _ONT_DOC = nap_chat(f) or {}
+        except Exception:
+            return set()
+        _ONT_STAMP = stamp
+    khung = _ONT_DOC.get("khung") if isinstance(_ONT_DOC, dict) else None
+    raw = khung.get("thoi_gian_lich_phu_thuoc") if isinstance(khung, dict) else None
+    if not isinstance(raw, list):
+        return set()
+    return {str(x).strip() for x in raw if str(x).strip()}
+
+
 def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
     """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM."""
     if not isinstance(frame, dict):
@@ -971,6 +1001,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     tg = None
     time_result = None
     bay_gio = None
+    symbolic_time = None
     if che_do_thoi_gian() == "bat":
         tg_luot = thoi_gian_luot()
         if isinstance(tg_luot, dict) and tg_luot.get("kieu"):
@@ -1010,8 +1041,33 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["dung_moc"] += 1
                     elif raw is not None and hasattr(raw, "ly_do"):
                         phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
-                        time_result = {"hoi_lai": str(raw.ly_do), "nguyen_van": phrase, "phrase": phrase}
-                        DEM_THOI_GIAN_BAT["khong_moc"] += 1
+                        ly_do = str(raw.ly_do)
+                        # 3.2-R v3: a schedule-dependent reason is NOT a
+                        # question when the frame alone builds a complete
+                        # symbolic window (dau_ca -> het_ca, with or
+                        # without a calendar, same-day or overnight:
+                        # tier 4 resolves het_ca from the MES calendar).
+                        # The mark-like time_result carries only the day
+                        # (from/to), so the gate sees a valid mark and
+                        # does not ask; HH:MM stays symbolic in the
+                        # window. If no symbolic window can be built
+                        # (e.g. gio -> het_ca, whose start needs a mark),
+                        # the reason stays a question, as in v2.
+                        _win0 = None
+                        if ly_do in _ly_do_lich_phu_thuoc():
+                            try:
+                                _win0 = _time_window_for_frame(tg, None, bay_gio.date())
+                            except Exception:
+                                _win0 = None
+                        if _win0 is not None:
+                            symbolic_time = _win0
+                            time_result = {"from": _win0["day"], "to": _win0["day"],
+                                           "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
+                                           "nguyen_van": phrase, "phrase": phrase}
+                            logger.info("[ThoiGianBat] ly do lich %s -> cua so ky hieu %s", ly_do, _win0)
+                        else:
+                            time_result = {"hoi_lai": ly_do, "nguyen_van": phrase, "phrase": phrase}
+                            DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     period = None if moc_bat else time_expressions.find(str(text))
@@ -1034,11 +1090,17 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             args["from"], args["to"] = str(c_from)[:10], str(c_to)[:10]
     if time_result is not None:
         plan["time_result"] = time_result
-    # 3.2-R v2: a single state — when doi_moc failed (time_result has hoi_lai),
-    # no time_window may be written, even if the frame alone would build one
-    # (e.g. dau_ca -> het_ca yesterday). The gate then asks, it never answers
-    # from a half-built window.
-    if che_do_thoi_gian() == "bat" and isinstance(tg, dict) and not (isinstance(time_result, dict) and time_result.get("hoi_lai")):
+    # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
+    # overrides the old find / inherited dates: its day IS the day asked.
+    if symbolic_time is not None:
+        args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
+        args["time_window"] = symbolic_time
+    # 3.2-R v2: a single state — when doi_moc failed with a USER reason
+    # (time_result has hoi_lai), no time_window may be written, even if
+    # the frame alone would build one. The gate then asks, it never
+    # answers from a half-built window. Schedule-dependent reasons are
+    # the v3 exception above: they carry no hoi_lai and a symbolic window.
+    elif che_do_thoi_gian() == "bat" and isinstance(tg, dict) and not (isinstance(time_result, dict) and time_result.get("hoi_lai")):
         try:
             today = bay_gio.date() if bay_gio is not None else gio_vn.bay_gio().date()
         except Exception:
