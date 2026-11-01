@@ -105,6 +105,15 @@ def probe(backend, chon, che_do):
     import httpx
     from fastapi.testclient import TestClient
 
+    # Fixed clock shared with the product (gio_vn), applied on both sides (current tree and the pinned
+    # commit): September 2026 stays "last month" whatever the real run date is, so the frame line (with
+    # its Hangul period label for ko) is the same as when the pin was taken.
+    import datetime as _dt
+    from app.dw import gio_vn as _gio_vn
+    _fixed_now = _dt.datetime(2026, 10, 31, 10, 0, tzinfo=_gio_vn.VN)
+    _orig_bay_gio = _gio_vn.bay_gio
+    _gio_vn.bay_gio = lambda now=None: _orig_bay_gio(now if now is not None else _fixed_now)
+
     from app.adapters import mes_gateway, oee_service, mes_api_adapter
     from app import app as appmod
     from app import history
