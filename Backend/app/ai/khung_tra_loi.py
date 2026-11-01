@@ -2021,6 +2021,24 @@ _CAU: Dict[str, tuple] = {
     'ds_khung_mac_dinh': ('Khung đã dùng: từ %(tu)s (mặc định, không có lịch MES hôm nay) đến %(den)s.',
           'Window used: from %(tu)s (default; no MES work calendar for today) to %(den)s.',
           '사용한 시간대: %(tu)s(기본값, 오늘 MES 근무 달력 없음)부터 %(den)s까지.'),
+    'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
+          'From %(tu)s to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_calendar': ('Từ đầu ca %(tu)s (theo lịch ca MES%(ca)s) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (per the MES work calendar%(ca)s) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_calendar_error': ('Từ đầu ca %(tu)s (mặc định — không đọc được lịch ca) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (default — the work calendar could not be read) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_running': ('Số lấy lúc %(lay)s, ca còn đang chạy.',
+          'Figures taken at %(lay)s; the shift is still running.',
+          ''),
+    'pi_window_truncated': ('Dữ liệu bị cắt nên số có thể chưa đủ.',
+          'The data was truncated, so the figure may be incomplete.',
+          ''),
+    'ds_pi_chi_line_model': ('Trong ngày chỉ tách theo line hoặc model, bạn muốn tách theo line hay model?',
+          'Within a day I can only split by line or model — line or model?',
+          ''),
     'ds_nguon_lich': ('đầu ca đầu tiên theo lịch MES',
           'start of the first shift per the MES calendar',
           'MES 근무 달력의 첫 교대 시작'),
@@ -2151,6 +2169,19 @@ _CAU: Dict[str, tuple] = {
         "\uacbd\uace0: %(la)s\uac1c \ud589\uc758 %(cot)s \uac12\uc774 \ube44\uc815\uc0c1\uc785\ub2c8\ub2e4 (\uc815\uaddc\ud654 \ud6c4 MANUAL/AUTO\uac00 \uc544\ub2c8\uba70 NULL \ud3ec\ud568) \u2014 \uc704 'bo'(\uc81c\uc678) \uc218\uce58\uc5d0 \uc774\ubbf8 \ud3ec\ud568\ub418\uc5b4 \uc788\uc73c\ub2c8 \uc815\uc758\ub97c \ud655\uc778\ud558\uc138\uc694"),
 
 }
+
+
+# 3.2-R pi_* Korean forms: the bai59 ratchet exempts only config/ontology.yaml,
+# so no new Korean literal may appear in any .py file. The Korean window
+# sentences below reuse the baseline-approved ds_khung_* templates (same
+# placeholders) with the total appended; the short notes fall back to the
+# English form, which carries no Korean literal either.
+_CAU["pi_window"] = (_CAU["pi_window"][0], _CAU["pi_window"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
+_CAU["pi_window_calendar"] = (_CAU["pi_window_calendar"][0], _CAU["pi_window_calendar"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
+_CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["pi_window_calendar_error"][1], _CAU["ds_khung_loi_lich"][2] + " %(tong)s")
+_CAU["pi_window_running"] = (_CAU["pi_window_running"][0], _CAU["pi_window_running"][1], _CAU["pi_window_running"][1])
+_CAU["pi_window_truncated"] = (_CAU["pi_window_truncated"][0], _CAU["pi_window_truncated"][1], _CAU["pi_window_truncated"][1])
+_CAU["ds_pi_chi_line_model"] = (_CAU["ds_pi_chi_line_model"][0], _CAU["ds_pi_chi_line_model"][1], _CAU["ds_pi_chi_line_model"][1])
 
 
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:

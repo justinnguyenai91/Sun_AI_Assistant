@@ -4581,6 +4581,52 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
             })
 
+        # 3.2-R layer 4: intraday production output, ONLY when args.time_window is present.
+        # Without time_window this branch never runs and the old path is byte-identical.
+        if (isinstance(tool_plan, dict) and tool_plan.get("tool") == "san_luong"
+                and isinstance(tool_plan.get("args"), dict) and tool_plan["args"].get("time_window")):
+            from app.adapters import dem_serial_service as _pi_dss
+            from app.adapters import production_intraday as _pi
+
+            _fc_pi = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
+            if not _fc_pi or not _is_fc(_fc_pi):
+                ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_pi = str(_fc_pi).strip().upper()
+            _args_pi = dict(tool_plan.get("args") or {})
+            if tool_plan.get("group_by") and not _args_pi.get("group_by"):
+                _args_pi["group_by"] = tool_plan.get("group_by")
+            try:
+                _kq_pi = await _pi.run({"filters": {"factoryCode": _fc_pi}, "args": _args_pi,
+                                        "group_by": tool_plan.get("group_by"),
+                                        "text": user_input, "locale": locale})
+                _pi_txt, _pi_rows, _pi_int = _kq_pi["chat_text"], _kq_pi["rows"], "query"
+            except _auth_plan.LOI_KHAI_BAO:
+                raise
+            except MesAuthError as e:
+                return await _tra_loi_mes_auth(e)
+            except (_pi_dss.HoiLai, _pi_dss.KhongThay) as e:
+                _pi_txt, _pi_rows = e.text(locale), []
+                _pi_int = "clarify" if isinstance(e, _pi_dss.HoiLai) else "chat"
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_pi_txt[:4000])
+            _dec_pi = {"mode": "table" if _pi_rows else _pi_int, "viz": "table" if _pi_rows else None,
+                       "target": None, "entity": "production", "filters": {"factoryCode": _fc_pi}}
+            _ngay_pi = str((_pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}).get("day") or "")[:10]
+            _ke_pi = dict(_dec_pi, filters=dict(_dec_pi["filters"], **({"from": _ngay_pi, "to": _ngay_pi}
+                                                                         if _ngay_pi else {})))
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": _pi_int, "source": "san_luong"},
+                "decision": _dec_pi,
+                "planner_result": {"data": _pi_rows, "count": len(_pi_rows)},
+                "chat_text": _pi_txt,
+                "session_id": session_id,
+                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),
+            })
+
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
         # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
