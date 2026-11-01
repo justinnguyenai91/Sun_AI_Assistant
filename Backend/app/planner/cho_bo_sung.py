@@ -47,7 +47,7 @@ def het_han_phut() -> float:
         doc = nap_chat(f) or {}
     han = doc.get("het_han_phut")
     if isinstance(han, bool) or not isinstance(han, (int, float)) or han <= 0:
-        raise ValueError("cho_bo_sung.yaml: het_han_phut must be a positive number")
+        raise ValueError("cho_bo_sung_yaml_het_han_phut_invalid")
     _CACHE["stamp"], _CACHE["han"] = stamp, han
     return han
 

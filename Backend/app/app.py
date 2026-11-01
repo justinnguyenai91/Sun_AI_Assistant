@@ -6202,16 +6202,16 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     _pr_nhan = payload.get("planner_result")
     if isinstance(_pr_nhan, dict):
         from app.columns import all_labels as _all_labels, nhan_cot as _nhan_cot, table_for_entity as _table_for_entity
-        _dec_nhan = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
-        _bang_nhan = _table_for_entity(_dec_nhan.get("entity"))
-        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale, _bang_nhan)
+        _label_decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+        _label_table = _table_for_entity(_label_decision.get("entity"))
+        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale, _label_table)
         if _nhan_luot:
             _pr_nhan["column_labels"] = _nhan_luot
             # B109C: labels for columns the client derives itself (aggregateRows:
             # month/total*/avg*), from the same backend table; the client merges
             # these under column_labels, so column_labels itself keeps its B109
             # contract (exactly the data keys, per-table labels for its table).
-            _pr_nhan["derived_column_labels"] = _all_labels(locale, _bang_nhan)
+            _pr_nhan["derived_column_labels"] = _all_labels(locale, _label_table)
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
     # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup

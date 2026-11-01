@@ -42,7 +42,7 @@ def _load_config() -> Dict[str, Any]:
     with _CONFIG.open("r", encoding="utf-8") as f:
         doc = nap_chat(f) or {}
     if not isinstance(doc, dict):
-        raise ValueError("rerun.yaml: document must be a mapping")
+        raise ValueError("rerun_yaml_not_mapping")
     _CACHE["stamp"], _CACHE["doc"] = stamp, doc
     return doc
 
@@ -51,7 +51,7 @@ def expiry_minutes() -> float:
     """Expiry in minutes for the stored previous question (config, not code)."""
     expiry = _load_config().get("expiry_minutes")
     if isinstance(expiry, bool) or not isinstance(expiry, (int, float)) or expiry <= 0:
-        raise ValueError("rerun.yaml: expiry_minutes must be a positive number")
+        raise ValueError("rerun_yaml_expiry_minutes_invalid")
     return float(expiry)
 
 
@@ -65,11 +65,11 @@ def _normalize(text: Any) -> str:
 def _rerun_phrases() -> List[str]:
     raw = _load_config().get("phrases")
     if not isinstance(raw, list) or not raw:
-        raise ValueError("rerun.yaml: phrases must be a non-empty list")
+        raise ValueError("rerun_yaml_phrases_not_list")
     result = []
     for item in raw:
         if not isinstance(item, str) or not _normalize(item):
-            raise ValueError("rerun.yaml: phrases entries must be non-empty strings")
+            raise ValueError("rerun_yaml_phrase_not_string")
         result.append(_normalize(item))
     return result
 
