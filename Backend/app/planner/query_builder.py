@@ -53,38 +53,84 @@ class QueryBuilder:
                 return t
         return None
 
-    def find_template_with_metrics(self, entity: str, action: str, group_by: Optional[str], metrics: Optional[list[str]]):
-        def normalize_gb(gb):
-            if gb is None:
-                return None
-            # accept list, comma-separated string, or single string
-            if isinstance(gb, list):
-                parts = [str(x).strip() for x in gb if x]
-                return tuple(sorted(parts)) if parts else None
-            if isinstance(gb, str):
-                if "," in gb:
-                    parts = [p.strip() for p in gb.split(",") if p.strip()]
-                    return tuple(sorted(parts)) if parts else None
-                return (gb.strip(),)
+    @staticmethod
+    def _normalize_gb(gb):
+        """Group-by set as a sorted tuple (order-insensitive), or None. Accepts a list,
+        a comma-separated string, or a single string."""
+        if gb is None:
             return None
+        if isinstance(gb, list):
+            parts = [str(x).strip() for x in gb if x]
+            return tuple(sorted(parts)) if parts else None
+        if isinstance(gb, str):
+            if "," in gb:
+                parts = [p.strip() for p in gb.split(",") if p.strip()]
+                return tuple(sorted(parts)) if parts else None
+            return (gb.strip(),)
+        return None
 
-        requested = normalize_gb(group_by)
-
-        requested_metrics = None
+    @staticmethod
+    def _requested_metrics(metrics) -> Optional[list]:
         if isinstance(metrics, list):
-            requested_metrics = [str(m).strip() for m in metrics if str(m).strip()]
-            if not requested_metrics:
-                requested_metrics = None
+            out = [str(m).strip() for m in metrics if str(m).strip()]
+            return out or None
+        return None
+
+    @staticmethod
+    def _provides(tpl: dict, requested_metrics: Optional[list]) -> bool:
+        if not requested_metrics:
+            return True
+        provides = tpl.get("provides")
+        if not isinstance(provides, list) or not provides:
+            return False
+        provides_set = {str(x).strip() for x in provides if str(x).strip()}
+        # if any requested metric is provided, consider it a match (planner can request 1 primary metric)
+        return any(m in provides_set for m in requested_metrics)
+
+    def diagnose(self, entity, actions, group_by, metrics) -> list:
+        """B105: when NO template matches, WHICH part really mismatches, using the same
+        tiers as find_template_with_metrics (same _normalize_gb / _provides):
+          - "action": the entity has no template for any of the tried actions;
+          - "metric": templates exist but none provides the requested metric;
+          - "dimension": templates provide the metric but none has exactly the requested
+            group-by set and none is generic (no group_by) to fall back to.
+        Empty = matched (nothing to report). This is the ONLY place that decides the
+        mismatch kind; the answer builder only reads this list, never re-derives it."""
+        ds = [t for t in self._mau() if isinstance(t, dict) and t.get("entity") == entity and t.get("action") in actions]
+        if not ds:
+            return ["action"]
+        requested = self._requested_metrics(metrics)
+        with_metric = [t for t in ds if self._provides(t, requested)]
+        if not with_metric:
+            return ["metric"]
+        wanted = self._normalize_gb(group_by)
+        if wanted is not None:
+            gbs = [self._normalize_gb(t.get("group_by")) for t in with_metric]
+            if wanted not in gbs and None not in gbs:
+                return ["dimension"]
+        return []
+
+    def _can_represent_dimensions(self, template: dict, requested) -> bool:
+        """True when a fallback template (different group_by, not generic) can still express
+        the requested dimensions: its own group_by, its dimension_fields, or a date grain
+        (daily rows regroup into month / week / quarter / year). Otherwise the fallback
+        would silently substitute a differently-grouped figure, so it must not be used."""
+        available = set(self._normalize_gb(template.get("group_by")) or ())
+        fields = template.get("dimension_fields")
+        if isinstance(fields, dict):
+            available.update(str(k).strip() for k in fields if str(k).strip())
+        available.update({"processType": "process", "process": "processType"}.get(c, c) for c in list(available))
+        if "date" in available:
+            available.update({"month", "week", "quarter", "year"})
+        return set(requested) <= available
+
+    def find_template_with_metrics(self, entity: str, action: str, group_by: Optional[str], metrics: Optional[list[str]]):
+        normalize_gb = self._normalize_gb
+        requested = normalize_gb(group_by)
+        requested_metrics = self._requested_metrics(metrics)
 
         def provides_requested(tpl: dict) -> bool:
-            if not requested_metrics:
-                return True
-            provides = tpl.get("provides")
-            if not isinstance(provides, list) or not provides:
-                return False
-            provides_set = {str(x).strip() for x in provides if str(x).strip()}
-            # if any requested metric is provided, consider it a match (planner can request 1 primary metric)
-            return any(m in provides_set for m in requested_metrics)
+            return self._provides(tpl, requested_metrics)
 
         # prefer exact (order-insensitive) match on group_by
         for t in self._mau():
@@ -133,6 +179,23 @@ class QueryBuilder:
                 or self.find_template_with_metrics(entity, "statistic", None, metrics=None)
             if template:
                 execution_plan["action"] = "statistic"
+        # B105: a fallback template grouped differently from the request must not silently
+        # substitute its grouping (only when a metric is requested: with no metric the
+        # plan is a generic production/defect view). If the fallback template cannot
+        # express the requested dimensions (its group_by / dimension_fields / date grain),
+        # drop it and record the real mismatch instead of returning wrongly-grouped data.
+        if template is None or forced:
+            pass
+        elif self._requested_metrics(metrics) and self._normalize_gb(group_by):
+            _template_gb = self._normalize_gb(template.get("group_by"))
+            _requested_gb = self._normalize_gb(group_by)
+            if _template_gb is not None and _template_gb != _requested_gb and not self._can_represent_dimensions(template, _requested_gb):
+                template = None
+        if template is None and entity:
+            # B105: the layer that knows the reason records it on the plan; the answer
+            # builder downstream only reads mismatch, never re-derives it.
+            _actions = [action] + (["statistic"] if str(action).lower() == "query" else [])
+            execution_plan["mismatch"] = self.diagnose(entity, _actions, group_by, metrics)
         if template:
             execution_plan["template_id"] = template.get("id")
             execution_plan["adapter"] = template.get("adapter")

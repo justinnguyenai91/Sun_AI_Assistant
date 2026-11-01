@@ -5097,7 +5097,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
                             try:
                                 if isinstance(_e, MesChuaCoApi):
-                                    return "%s: %s" % (_disp, ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
+                                    from app.planner import unsupported_reason as _unsupported_mm
+                                    _msg_mm = _unsupported_mm.answer_text(_e, locale)
+                                    return "%s: %s" % (_disp, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
                                 if isinstance(_e, httpx.HTTPStatusError) or isinstance(_e, mes_gateway.MesKhongDocDuoc):
                                     _hong = isinstance(_e, mes_gateway.MesKhongDocDuoc)
                                     _resp = getattr(_e, "response", None)
@@ -5228,14 +5230,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 raise
             except MesAuthError as e:
                 return await _tra_loi_mes_auth(e)
-            except MesChuaCoApi:
-                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
+            except MesChuaCoApi as e:
+                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES, khong "MES loi 404".
+                # B105: ONE place builds the sentence: unsupported_reason only reads the mismatch
+                # recorded by the layer that knows the reason; unknown reason -> the generic sentence as before.
+                from app.planner import unsupported_reason as _unsupported
                 from app.response_blocks import cau_theo_ma
-                msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
+                msg = _unsupported.answer_text(e, locale) or cau_theo_ma(errors.MES_CHUA_CO_API, locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
                 return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                         "rewritten_input": effective_input if effective_input != user_input else None,
-                        "error": errors.MES_CHUA_CO_API}
+                        "error": errors.MES_CHUA_CO_API, "unsupported": e.to_dict()}
             except httpx.HTTPStatusError as e:
                 # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
                 return await _tra_loi_mes_http(e)
