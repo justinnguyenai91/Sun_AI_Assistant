@@ -310,7 +310,7 @@ GO_LIVE_MONTH = {"DJVN1": "2026-06"}
 FACT_DATE = {
     "fact_production_order": "o.i_plan_date::date",
     "fact_production_scan": "s.i_scan_date::date",
-    SCAN_ALL_TABLE: "(s.i_scan_time + interval '07:00')::date",
+    SCAN_ALL_TABLE: "(s.i_scan_time + interval '7 hours')::date",
     "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
     "fact_loss_time": "l.loss_date::date",
     "fact_work_calendar": "c.work_date::date",
