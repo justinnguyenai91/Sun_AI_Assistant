@@ -142,4 +142,5 @@ check("v2-16 khung_dao (user reason): time_result carries hoi_lai", (p3.get("tim
 check("v2-17 khung_dao (user reason): no time_window alongside hoi_lai", "time_window" not in (p3.get("args") or {}), p3.get("args"))
 
 print("DAT %d / %d, SAI %d" % (total - fails, total, fails))
+print("%d/%d ca dung" % (total - fails, total))
 raise SystemExit(1 if fails else 0)

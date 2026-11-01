@@ -159,9 +159,10 @@ def _shift_segments(items: Any, day: date) -> List[Tuple[datetime, datetime, str
     return candidates
 
 
-async def _shift_day(svc: Any, routing: str, token: Any, day: date) -> Tuple[bool, List[Tuple[datetime, datetime, str]]]:
+async def _shift_day(svc: Any, routing: str, day: date) -> Tuple[bool, List[Tuple[datetime, datetime, str]]]:
     """(calendar_error, segments) for one calendar day from the raw
-    /work-calendar/search reply. A token declaration error
+    /work-calendar/search reply, with the asker's token read from
+    the declaration here (never passed in). A token declaration error
     propagates; any other calendar failure is an error, not an empty
     day, so the caller does not silently fall back to another day's
     shift."""
@@ -172,7 +173,7 @@ async def _shift_day(svc: Any, routing: str, token: Any, day: date) -> Tuple[boo
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
               "from": day.isoformat(), "to": day.isoformat()}
     try:
-        items = await svc._fetch_all(routing, "/work-calendar/search", params, token)
+        items = await svc._fetch_all(routing, "/work-calendar/search", params, auth_plan.token_nguoi_hoi())
     except auth_plan.LOI_KHAI_BAO:
         raise
     except MesAuthError:
@@ -184,7 +185,7 @@ async def _shift_day(svc: Any, routing: str, token: Any, day: date) -> Tuple[boo
     return False, _shift_segments(items, day)
 
 
-async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: datetime) -> Optional[Tuple[datetime, datetime, str]]:
+async def _shift_window(svc: Any, routing: str, day: date, now: datetime) -> Optional[Tuple[datetime, datetime, str]]:
     """(start, end, shift name) for an end symbol of het_ca, or None
     when the calendar call itself failed (the caller answers with the
     MES error text and no numbers). The shift containing `now` wins
@@ -199,7 +200,7 @@ async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: date
     run() takes a dau_ca start from the returned shift start for
     every shift (giai_khung only knows today's shift start, so it
     cannot resolve a past day's shift)."""
-    error, candidates = await _shift_day(svc, routing, token, day)
+    error, candidates = await _shift_day(svc, routing, day)
     if error:
         return None
     containing = [c for c in candidates if c[0] <= now < c[1]]
@@ -208,7 +209,7 @@ async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: date
     if candidates:
         return min(candidates, key=lambda pair: pair[0])
     prev = day - timedelta(days=1)
-    prev_error, prev_candidates = await _shift_day(svc, routing, token, prev)
+    prev_error, prev_candidates = await _shift_day(svc, routing, prev)
     if prev_error:
         return None
     prev_containing = [c for c in prev_candidates if c[0] <= now < c[1]]
@@ -251,7 +252,7 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     shift = None
     if isinstance(end, str) and end.strip().lower() == "het_ca":
         hint_day = _parse_day(window.get("day")) or now.date()
-        shift = await _shift_window(svc, routing, token, hint_day, now)
+        shift = await _shift_window(svc, routing, hint_day, now)
         if shift is None:
             # Calendar call failed (MES 5xx / network): same error
             # answer as the scan path, with no numbers. Token and

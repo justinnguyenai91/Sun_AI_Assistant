@@ -2322,6 +2322,8 @@ def _bang_hoi_lai_thoi_gian() -> dict:
         raw = khung.get("thoi_gian_hoi_lai") if isinstance(khung, dict) else None
         if isinstance(raw, dict):
             bang = {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
+    except _auth_plan.LOI_KHAI_BAO:
+        raise
     except Exception:
         bang = {}
     _THOI_GIAN_HOI_LAI_CACHE["stamp"] = stamp

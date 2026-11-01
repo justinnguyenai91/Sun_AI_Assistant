@@ -67,6 +67,17 @@ JOBS = [
     ("production schedule this week", "en", "DJVN", False),                                             # views
     ("tổng sản lượng G5095-A00-002 tháng 9/2026", "vi", "TMS", True, {"gia": ["danh_muc"]}),           # quyen nha may
     ("output of G5592-RA0-CW in September 2026", "en", "DJVN", True, {"gia": ["danh_muc"]}),          # quyen nha may
+    # 3.2-R: intraday production output (production_intraday, flag HIEU_CAU_THOI_GIAN on, time_window from the
+    # understand_time reply "thoi_gian"): scan path, and the shift calendar for het_ca
+    ("Từ 6h sáng tới giờ TMS sản lượng bao nhiêu", "vi", "TMS", False,
+     {"cong_cu": "san_luong", "env": {"HIEU_CAU_THOI_GIAN": "bat"},
+      "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "Từ 6h sáng tới giờ", "ngay": {"vi_tri": "nay"},
+                    "bat_dau": "gio", "gio_bat_dau_nguyen_van": "6h", "ket_thuc": "bay_gio"}}),     # production_intraday
+    # (no "ca" word: the B70a shift guard runs before layer 4; the frame alone carries dau_ca -> het_ca)
+    ("sản lượng TMS sáng nay tới hết giờ làm", "vi", "TMS", False,
+     {"cong_cu": "san_luong", "env": {"HIEU_CAU_THOI_GIAN": "bat"},
+      "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sáng nay tới hết giờ làm", "ngay": {"vi_tri": "nay"},
+                    "bat_dau": "dau_ca", "ket_thuc": "het_ca"}}),                                      # production_intraday
 ]
 
 # Phan loai ham doc khai bao cua auth_plan (ham co ten _NGUOI_HOI trong ma; worker kiem tap tu dong == tap nay - ham doc
@@ -740,6 +751,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         if OPTS.get("cong_cu") and "bo dinh tuyen" in sys_msg:
             obj = {"kind": "data", "tool": OPTS["cong_cu"], "args": OPTS.get("args") or {}}
             return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+        if OPTS.get("thoi_gian"):
+            # understand_time (3.2-R): the job's fixed time frame
+            return {"choices": [{"message": {"content": json.dumps({"thoi_gian": OPTS["thoi_gian"]})}}]}
         raise RuntimeError("b54qd: khong Groq")
 
     async def _intent(query):

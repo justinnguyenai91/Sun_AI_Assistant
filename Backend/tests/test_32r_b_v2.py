@@ -101,5 +101,6 @@ finally:
     PI.sum_window = orig_sum
 check("unforeseen error: error answer, no rows, no exception", kind == "ok" and res["rows"] == [] and res["chat_text"] == ktl.cau("ds_loi_mes", "vi"), str((kind, res))[:300])
 print("TONG: %d kiem, %d sai" % (n, fails))
+print("%d/%d ca dung" % (n - fails, n))
 print("HONG" if fails else "XANH")
 sys.exit(1 if fails else 0)

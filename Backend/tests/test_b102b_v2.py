@@ -182,7 +182,7 @@ src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 for m in re.finditer(r'"needs_(factory|period)": True', src):
     truoc = src[max(0, m.start() - 1800):m.start()]
     check("S1 cong needs_%s o vi tri %d goi _cho_lam_ro_luu truoc khi tra" % (m.group(1), m.start()), "_cho_lam_ro_luu(" in truoc)
-check("S2 co du 5 cong (4 nha may + 1 ky)", len(re.findall(r'"needs_(?:factory|period)": True', src)) == 5)
+check("S2 co du 6 cong (5 nha may, incl. 3.2-R intraday + 1 ky)", len(re.findall(r'"needs_(?:factory|period)": True', src)) == 6)
 check("S3 khong con noi nao goi _cho_ky_luu ngoai dinh nghia", src.count("_cho_ky_luu(") == 1)
 
 # ---------------------------------------------------------------- ban goc 61f4bd48 phai DO

@@ -111,4 +111,5 @@ try:
 finally:
     gio_vn.bay_gio = REAL_BAY
 print("DAT %d / %d, SAI %d" % (total - fails, total, fails))
+print("%d/%d ca dung" % (total - fails, total))
 raise SystemExit(1 if fails else 0)
