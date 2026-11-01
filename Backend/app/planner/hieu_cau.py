@@ -1077,6 +1077,63 @@ def _has_stray_digits(frame: Any) -> bool:
     return True
 
 
+def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
+    """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
+    sentence (this checker is the only tier that ever sees it). Three shapes
+    a real LLM produces that the frame alone cannot settle:
+    - an empty frame (khong_ro / khong_co) although the shared word tables
+      read a time phrase in the sentence with certainty -> the deterministic
+      fallback frame; no certain phrase -> the empty frame stays (ask back).
+    - a calendar-day frame whose position disagrees with the relative-day
+      word in the sentence -> the word in the sentence decides.
+    - a calendar-day frame although the sentence names a day-part -> an
+      intraday frame for the morning part, an ask-back for any other part;
+      and a relative position with no day anchor anywhere -> invented
+      frame, downgraded to khong_ro. Never raises."""
+    try:
+        from . import kieu_thoi_gian as _kt
+        texts = [t for t in (cau_chuan, cau_bo_dau) if t]
+        kieu = cleaned.get('kieu')
+        # The fallback covers an EMPTY verdict: khong_co, or khong_ro with
+        # no phrase kept (the bare {"kieu": "khong_ro"} shape the real model
+        # returns). A khong_ro that still carries its phrase is the model's
+        # explicit cannot-classify verdict on that phrase and stays an
+        # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
+        if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
+            fb = _kt.deterministic_fallback_frame(texts)
+            return fb if fb is not None else cleaned
+        if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
+            return cleaned
+        rel = None
+        for t in texts:
+            rel = _kt.relative_day_position(t)
+            if rel:
+                break
+        if rel is None:
+            rel = _kt.relative_day_position(cleaned.get('nguyen_van'))
+        part = None
+        for t in texts:
+            part = _kt.day_part_kind(t)
+            if part:
+                break
+        if part == 'sang':
+            vt = rel or cleaned.get('vi_tri') or 'nay'
+            return {'kieu': 'trong_ngay', 'nguyen_van': cleaned.get('nguyen_van'),
+                    'ngay': {'vi_tri': vt}, 'bat_dau': 'dau_ca',
+                    'ket_thuc': 'bay_gio' if vt == 'nay' else 'het_ca'}
+        if part == 'khac':
+            return {'kieu': 'khong_ro'}
+        if rel is not None:
+            out = dict(cleaned)
+            out['vi_tri'] = rel
+            return out
+        if cleaned.get('vi_tri') in ('nay', 'truoc', 'truoc_nua') and not _kt.has_day_anchor(cleaned):
+            return {'kieu': 'khong_ro'}
+        return cleaned
+    except Exception:
+        return cleaned
+
+
 def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
     """3.2-R tier-1 output check (contract C1): a model time frame -> a cleaned frame, always a dict. Accepts a bare frame or a {"thoi_gian": frame} wrapper. Any bad input, unknown kind or enum value, non-substring *_nguyen_van, stray digit outside *_nguyen_van, or invented field -> {"kieu": "khong_ro"}. Never raises."""
     try:
@@ -1102,8 +1159,13 @@ def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
             return {"kieu": "khong_ro"}
         cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
         if cleaned is None:
+            # An empty model frame (khong_ro without its phrase, khong_co)
+            # fails the field check above; it still gets the deterministic
+            # fallback against the original sentence before asking back.
+            if isinstance(frame, dict) and frame.get('kieu') in ('khong_ro', 'khong_co'):
+                return _chuan_hoa_khung_that({'kieu': frame['kieu']}, cau_chuan, cau_bo_dau)
             return {"kieu": "khong_ro"}
-        return cleaned
+        return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung thoi_gian -> khong_ro")
         return {"kieu": "khong_ro"}

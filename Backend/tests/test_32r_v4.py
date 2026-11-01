@@ -20,6 +20,9 @@ Parts:
      prompt, and the prompt carries the classification rules
   R3 hand-built dirty-string cases for the shared parsers (part B)
   R4 determinism: same frame twice -> same result (part C)
+  R5 round 2 (S2 real re-measurement): relative-day words decide vi_tri,
+     day-parts missing from the frame, empty frames with a certain phrase,
+     invented calendar-day frames, and the 00:09 not-yet-in-shift ask-back
 
 Run: python tests/test_32r_v4.py (from Backend). Prints "SAI <name>" per red case.
 """
@@ -129,12 +132,14 @@ PROMPT_DEPENDENT = {
     "san luong ngay 22/10",           # frame was khong_ro
     "doanh số ngày 21/12",            # frame was khong_ro
     "lỗi từ 25/12 tới giờ",           # frame was khong_ro
-    "sản lượng sáng giờ",             # frame was khong_co (oscillation twin of the trong_ngay frame)
-    "sản lượng từ đầu ca tới giờ",    # frame was khong_ro
-    "output since the beginning of the year",  # frame was khong_ro
     "output from 15/10 to 1/10",      # frame was khong_ro (ask-back reason may differ)
     "10월 1일부터 지금까지 생산량",      # tu_moc frame without its moc sub-frame
 }
+# Round 2 removed three sentences from this list: their empty frames are now
+# repaired deterministically from the sentence itself (a morning phrase, a
+# shift-start phrase, a period-start phrase), so they are checked against
+# the yaml ket_qua like every other sentence: "sản lượng sáng giờ",
+# "sản lượng từ đầu ca tới giờ", "output since the beginning of the year".
 
 
 def case_replay():
@@ -273,10 +278,106 @@ def case_determinism():
         check("R4 deterministic: " + cau, norm(r1) == norm(r2), (norm(r1), norm(r2)))
 
 
+# ---------------------------------------------------------------- R5: round 2 (S2 real re-measurement frames)
+def case_round2():
+    hn, bg = HOM_NAY, _hh(HOM_NAY, BAY_GIO)
+    # Raw frames exactly as the S2 Groq re-run produced them (PHAN-HOI-v2).
+    raw = [
+        # Class 7: vi_tri contradicts the relative-day word (deterministic).
+        ("10 word only", {"kieu": "ky_lich", "nguyen_van": "yesterday", "don_vi": "ngay", "vi_tri": "truoc_nua"},
+         "production yesterday", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "06:00"}),
+        ("10 whole phrase", {"kieu": "ky_lich", "nguyen_van": "production yesterday", "don_vi": "ngay", "vi_tri": "truoc_nua"},
+         "production yesterday", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "06:00"}),
+        # Class 8: the model dropped the morning day-part from the frame.
+        ("51 morning dropped", {"kieu": "ky_lich", "nguyen_van": "오늘", "don_vi": "ngay", "vi_tri": "nay"},
+         "오늘 오전 생산량", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "06:00", "gio_den": "10:30"}),
+        # Class 5: empty frame, but the sentence reads with certainty.
+        ("88 empty since period start", {"kieu": "khong_ro"},
+         "scrap since the start of the quarter", {"from": "2026-10-01", "to": "2026-10-21"}),
+        ("42 empty since morning", {"kieu": "khong_ro"},
+         "output since morning", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "06:00", "gio_den": "10:30"}),
+    ]
+    for name, frame, cau, exp in raw:
+        r = _run_frame(frame, cau, {})
+        check("R5 raw frame " + name, _matches(r, exp), r)
+    # Class 5 twin: an invented calendar-day frame for a phrase with no
+    # relative-day word anywhere -> ask back, never a silent day.
+    r = _run_frame({"kieu": "ky_lich", "nguyen_van": "추석 즈음", "don_vi": "ngay", "vi_tri": "truoc_nua"},
+                   "추석 즈음 생산량", {})
+    check("R5 invented day frame asks back", isinstance(r, KT.HoiLai), r)
+    # A khong_ro that still carries its phrase is an explicit verdict on
+    # that phrase (3.2-R-c contract): it stays an ask-back, no fallback.
+    r = _run_frame({"kieu": "khong_ro", "nguyen_van": "từ đầu ca tới giờ"},
+                   "sản lượng từ đầu ca tới giờ", {})
+    check("R5 phrased khong_ro stays ask-back", isinstance(r, KT.HoiLai), r)
+    # Relative-day table: vi / en / ko, accented and unaccented. The frame
+    # always carries the WRONG position; the word in the sentence decides.
+    table = [
+        ("sản lượng hôm nay", "hôm nay", "truoc", "2026-10-21"),
+        ("sản lượng hôm qua", "hôm qua", "nay", "2026-10-20"),
+        ("sản lượng hôm kia", "hôm kia", "truoc", "2026-10-19"),
+        ("san luong hom nay", "hom nay", "truoc", "2026-10-21"),
+        ("san luong hom qua", "hom qua", "nay", "2026-10-20"),
+        ("san luong hom kia", "hom kia", "truoc", "2026-10-19"),
+        ("production today", "today", "truoc", "2026-10-21"),
+        ("production yesterday", "yesterday", "truoc_nua", "2026-10-20"),
+        ("production day before yesterday", "day before yesterday", "truoc", "2026-10-19"),
+        ("오늘 생산량", "오늘", "truoc", "2026-10-21"),
+        ("어제 생산량", "어제", "nay", "2026-10-20"),
+        ("그저께 생산량", "그저께", "truoc", "2026-10-19"),
+    ]
+    for cau, nv, wrong, day in table:
+        r = _run_frame({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "ngay", "vi_tri": wrong}, cau, {})
+        check("R5 relative day word decides: " + cau,
+              _matches(r, {"from": day, "to": day, "gio_tu": "06:00"}), r)
+    # Day-part table: a morning part missing from the frame -> intraday
+    # shift-start frame; another day-part -> ask back, never the whole day.
+    mornings = [
+        ("sản lượng sáng nay", "sáng nay"),
+        ("production this morning", "this morning"),
+        ("오늘 오전 생산량", "오늘"),
+    ]
+    for cau, nv in mornings:
+        r = _run_frame({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "ngay", "vi_tri": "nay"}, cau, {})
+        check("R5 morning part restored: " + cau,
+              _matches(r, {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "06:00", "gio_den": "10:30"}), r)
+    others = [
+        ("sản lượng chiều nay", "chiều nay"),
+        ("production this afternoon", "this afternoon"),
+        ("오늘 오후 생산량", "오늘"),
+    ]
+    for cau, nv in others:
+        r = _run_frame({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "ngay", "vi_tri": "nay"}, cau, {})
+        check("R5 other day-part asks back: " + cau, isinstance(r, KT.HoiLai), r)
+    # Item 4 (B1 at 00:09): all three owner sentences ask "not in shift yet",
+    # never "reversed range".
+    night = {"bay_gio": "00:09"}
+    night_cases = [
+        ("from 6am", {"kieu": "trong_ngay", "nguyen_van": "Từ 6h sáng tới giờ", "ngay": {"vi_tri": "nay"},
+                       "bat_dau": "gio", "gio_bat_dau_nguyen_van": "6h sáng", "ket_thuc": "bay_gio"},
+         "Từ 6h sáng tới giờ sản lượng"),
+        ("morning so far", {"kieu": "trong_ngay", "nguyen_van": "sáng giờ", "ngay": {"vi_tri": "nay"},
+                             "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}, "sáng giờ sản lượng"),
+        ("early morning", {"kieu": "trong_ngay", "nguyen_van": "sáng sớm tới giờ", "ngay": {"vi_tri": "nay"},
+                            "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}, "sáng sớm tới giờ sản lượng"),
+    ]
+    for name, frame, cau in night_cases:
+        r = _run_frame(frame, cau, night)
+        check("R5 00:09 not-yet-in-shift: " + name,
+              isinstance(r, KT.HoiLai) and r.ly_do == "chua_vao_ca", r)
+    # An explicitly reversed pair the user named still asks khung_dao.
+    r = KT.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 10h toi 6h", "ngay": {"vi_tri": "nay"},
+                    "bat_dau": "gio", "gio_bat_dau_nguyen_van": "10h", "ket_thuc": "gio",
+                    "gio_ket_thuc_nguyen_van": "6h"}, hn, bg, "san_xuat")
+    check("R5 named reversed hours still khung_dao",
+          isinstance(r, KT.HoiLai) and r.ly_do == "khung_dao", r)
+
+
 case_replay()
 case_prompt()
 case_dirty_strings()
 case_determinism()
+case_round2()
 print("TONG: %d kiem, %d sai" % (total, fails))
 print("%d/%d ca dung" % (total - fails, total))
 print("DAT" if fails == 0 else "HONG")

@@ -91,7 +91,9 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "thang_ten": thang_ten, "buoi_sang": doc.get("buoi_sang") or [],
            "tu_bay_gio": doc.get("tu_bay_gio") or [], "tu_hom_nay": doc.get("tu_hom_nay") or [],
            "dau_ky": doc.get("dau_ky") or {}, "ten_thu": ten_thu,
-           "dau_truoc_nua": doc.get("dau_truoc_nua") or [], "don_vi_dem": doc.get("don_vi_dem") or {}}
+           "dau_truoc_nua": doc.get("dau_truoc_nua") or [], "don_vi_dem": doc.get("don_vi_dem") or {},
+           "ngay_tuong_doi": doc.get("ngay_tuong_doi") or {}, "buoi_khac": doc.get("buoi_khac") or [],
+           "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or []}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -483,6 +485,134 @@ def _co_dau_truoc_nua(s: Any) -> bool:
     return bool(t) and any(str(v).strip().lower() in t for v in (_cau_hinh_gio().get("dau_truoc_nua") or []) if str(v).strip())
 
 
+def _cac_khop(t: str, words: Any) -> List[Tuple[str, int, int]]:
+    """Every occurrence of each configured word in text t, as (word, start, end).
+    Pure-ASCII words match on letter boundaries; other words match as plain
+    substrings (their letters already separate them from neighbours)."""
+    out: List[Tuple[str, int, int]] = []
+    for v in (words or []):
+        w = str(v).strip().lower()
+        if not w:
+            continue
+        if w.isascii():
+            for m in re.finditer(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", t):
+                out.append((w, m.start(), m.end()))
+        else:
+            i = t.find(w)
+            while i >= 0:
+                out.append((w, i, i + len(w)))
+                i = t.find(w, i + 1)
+    return out
+
+
+def _tim_tu(t: str, words: Any) -> Optional[Tuple[str, int, int]]:
+    """Best occurrence of a configured word in t: longest word wins, then earliest."""
+    hits = _cac_khop(t, words)
+    if not hits:
+        return None
+    return max(hits, key=lambda h: (len(h[0]), -h[1]))
+
+
+def relative_day_position(text: Any) -> Optional[str]:
+    """Position (nay / truoc / truoc_nua) named by a relative-day word in the
+    text, from the shared ngay_tuong_doi table, else None. The word in the
+    text decides; an LLM-written vi_tri that disagrees is not trusted."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    bang = _cau_hinh_gio().get("ngay_tuong_doi") or {}
+    hits: List[Tuple[int, int, str]] = []
+    for vi_tri in ("nay", "truoc", "truoc_nua"):
+        for w, s, _e in _cac_khop(t, bang.get(vi_tri) or []):
+            hits.append((len(w), -s, vi_tri))
+    if not hits:
+        return None
+    return max(hits)[2]
+
+
+def day_part_kind(text: Any) -> Optional[str]:
+    """'sang' when the text names the morning day-part, 'khac' for another
+    day-part (afternoon / evening), else None. Word lists live in the shared
+    config (buoi_sang / buoi_khac)."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    cfg = _cau_hinh_gio()
+    if _tim_tu(t, cfg.get("buoi_sang") or []):
+        return "sang"
+    if _tim_tu(t, cfg.get("buoi_khac") or []):
+        return "khac"
+    return None
+
+
+def has_day_anchor(frame: Any) -> bool:
+    """True when a calendar-day frame's own phrase carries real day evidence:
+    a weekday name, an absolute date part, a period-start phrase, a counted
+    span, or a morning-only phrase. A frame with none of these but a relative
+    position was invented by the model, not read from the text."""
+    if not isinstance(frame, dict):
+        return False
+    return (_thu_cua_cum(frame.get("nguyen_van")) is not None
+            or bool(_phan_tuyet_doi(frame))
+            or _don_vi_dau_ky(frame.get("nguyen_van")) is not None
+            or _la_khoang_dem(frame)
+            or _la_cum_buoi_sang(frame.get("nguyen_van")))
+
+
+def _span_quanh(t: str, core: Tuple[int, int], before_words: Any, after_words: Any,
+                gap: int = 12) -> Tuple[int, int]:
+    """Widen a (start, end) span to a neighbouring marker word on either side
+    when one sits within `gap` characters, keeping the text between them."""
+    s, e = core
+    for _w, bs, be in _cac_khop(t, before_words):
+        if be <= s and s - be <= gap:
+            s = min(s, bs)
+    for _w, bs, be in _cac_khop(t, after_words):
+        if bs >= e and bs - e <= gap:
+            e = max(e, be)
+    return s, e
+
+
+def _khung_trong_ngay_tu(nguyen_van: str, rel: Optional[str]) -> Dict[str, Any]:
+    vt = rel or "nay"
+    return {"kieu": "trong_ngay", "nguyen_van": nguyen_van, "ngay": {"vi_tri": vt},
+            "bat_dau": "dau_ca", "ket_thuc": "bay_gio" if vt == "nay" else "het_ca"}
+
+
+def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
+    """Deterministic frame for a sentence whose model frame came back empty
+    (khong_ro / khong_co) although the shared word tables read a time phrase
+    in it with certainty: a period-start phrase, a shift-start phrase with a
+    span marker, or a morning phrase with a span marker. None when no phrase
+    reads with certainty (the caller then asks back, as before)."""
+    cfg = _cau_hinh_gio()
+    markers = cfg.get("dau_moc_keo_dai") or []
+    now_words = cfg.get("tu_bay_gio") or []
+    for t in texts:
+        if not t:
+            continue
+        dau_ky = cfg.get("dau_ky") or {}
+        for don_vi in ("tuan", "thang", "quy", "nam"):
+            hit = _tim_tu(t, dau_ky.get(don_vi) or [])
+            if hit:
+                _w, s, e = hit
+                bs, _be = _span_quanh(t, (s, e), markers, [])
+                return {"kieu": "tu_moc_den_nay", "nguyen_van": t[bs:e],
+                        "moc": {"kieu": "ky_lich", "nguyen_van": t[s:e], "don_vi": don_vi, "vi_tri": "nay"}}
+        hit = _tim_tu(t, cfg.get("dau_ca_cum") or [])
+        if hit and (_tim_tu(t, markers) or _tim_tu(t, now_words)):
+            _w, s, e = hit
+            bs, be = _span_quanh(t, (s, e), markers, now_words)
+            return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t))
+        hit = _tim_tu(t, cfg.get("buoi_sang") or [])
+        if hit:
+            _w, s, e = hit
+            bs, be = _span_quanh(t, (s, e), markers, now_words)
+            if (bs, be) != (s, e):
+                return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t))
+    return None
+
+
 def _la_khoang_dem(frame: Any) -> bool:
     """True for a counted past span squeezed into ky_lich: the phrase holds a
     count plus the unit word of its own don_vi ('last 2 weeks', 'last 1 month').
@@ -525,6 +655,9 @@ def _pham_vi_ky_lich(frame: Dict[str, Any], hom_nay: date, cat: bool, nam_thieu:
         if wd is not None:
             d = hom_nay - timedelta(days=(hom_nay.weekday() - wd) % 7)
             return d, d
+        rel = relative_day_position(frame.get("nguyen_van"))
+        if rel is not None:
+            vi_tri = rel
     if _phan_tuyet_doi(frame):
         return _ngay_ten_range(_khung_ngay_ten(frame), hom_nay, cat, nam_thieu)
     dv_dau = _don_vi_dau_ky(frame.get("nguyen_van"))
@@ -721,6 +854,12 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
         else:
             raise HoiLai("ket_thuc_la")
         if gio_den <= gio_tu:
+            # End is "now" and the start the user named is still ahead today:
+            # the shift has not started yet, the same ask-back as the
+            # dau_ngay_lam_viec branch above. khung_dao is only for two marks
+            # the user named themselves in the wrong order.
+            if kt in ("", "bay_gio") and ngay == hom_nay:
+                raise HoiLai("chua_vao_ca")
             raise HoiLai("khung_dao")
         if ngay == hom_nay and gio_tu >= gio_bay_gio:
             raise HoiLai("tuong_lai")
