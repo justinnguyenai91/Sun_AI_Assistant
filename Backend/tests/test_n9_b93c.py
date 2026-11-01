@@ -197,5 +197,44 @@ ask("tỷ lệ lỗi theo công đoạn TMS tháng 9/2026", "vi")
 MODE[0] = "ok"
 defect_branch("E cache second call vi process", "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026", "vi")
 
+# F. round 2: new time_expressions grouping clusters. Each standalone
+# frequency word must yield exactly one chia_nhom with the right key,
+# so the semantic layer keeps it instead of dropping it as a bare
+# filter; a bare month filter must yield no chia_nhom at all.
+from app.planner import time_expressions as _te  # noqa: E402
+_F_GROUPS = [
+    ("monthly defects by line", "month"), ("weekly defects by line", "week"),
+    ("daily defects by line", "day"), ("quarterly defects by line", "quarter"),
+    ("yearly defects by line", "year"),
+    ("loi hang thang theo line", "month"), ("lỗi hàng tháng theo line", "month"),
+    ("lỗi hàng tuần theo line", "week"), ("lỗi hàng ngày theo line", "day"),
+    ("lỗi hàng quý theo line", "quarter"), ("lỗi hàng năm theo line", "year"),
+    # Korean: no new standalone word is added (see the YAML note: the
+    # BAI59 ratchet forbids new Hangul outside the common source, and
+    # Korean questions parse to a single spatial dimension anyway).
+    # The pre-existing suffix grouping still yields chia_nhom:
+    ("TMS 2026년 9월 월별 공정별 불량률 보여줘", "month"),
+    ("lỗi cho tháng và công đoạn", "month"), ("defects by date and line", "day"), 
+]
+for _q, _k in _F_GROUPS:
+    _chia = [(x.get("loai"), x.get("key")) for x in _te.hieu_thoi_gian(_q)]
+    check("F time grouping %r -> %s" % (_q, _k), ("chia_nhom", _k) in _chia, _chia)
+_chia_bare = [x for x in _te.hieu_thoi_gian("tỷ lệ lỗi theo công đoạn tháng 9/2026")
+              if x.get("loai") == "chia_nhom"]
+check("F bare month filter has no grouping", _chia_bare == [], _chia_bare)
+
+# G. round 2: an explicitly monthly grouping is kept, not dropped.
+# Vietnamese 'hang thang' + process parses as [month, processType], so
+# keeping month must stay unsupported (no [month, processType] template);
+# dropping it would wrongly reach the defect branch. Monthly by line
+# keeps [month, line] and stays on the defect branch in both cases,
+# so it is only a sanity check here; F proves the grouping is kept.
+_code, _b, _cap = ask("lỗi hàng tháng theo công đoạn TMS tháng 9/2026", "vi")
+_uns = _b.get("unsupported") or {}
+check("G hang thang by process vi still unsupported",
+      _code == 200 and _b.get("error") == "mes_chua_co_api" and _uns.get("mismatch") == ["dimension"] and set(_uns.get("dimensions") or []) == {"month", "processType"} and "/productionOrder/search" not in _cap, (_code, _b.get("error"), _uns, _cap))
+defect_branch("G monthly by line en", "show monthly defect rate by line at TMS for September 2026", "en")
+defect_branch("G hang thang by line vi", "lỗi hàng tháng theo line TMS tháng 9/2026", "vi")
+
 print("%d/%d ca dung" % (total - fails, total))
 raise SystemExit(1 if fails else 0)

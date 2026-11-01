@@ -188,6 +188,18 @@ def _load_groups(g: dict) -> dict:
         parts.append(r"\b(?:%s)\s+(?:%s)\b" % (_alt(leaders), "|".join(pre)))
     if suffixes and suf:
         parts.append(r"(?:%s)\s*(?:%s)" % ("|".join(suf), _alt(suffixes)))
+    # Standalone frequency words (group_units.standalone): one f_<key> group
+    # per unit, combining vi/en spellings. Word boundaries around each
+    # spelling; ko spellings, if ever added, stay bare (no reliable \b
+    # when glued to the next syllable block) — see the YAML note.
+    for u in g.get("standalone") or []:
+        k = str(u.get("key") or "")
+        if not re.fullmatch(r"[a-z]+", k):
+            continue
+        _alts = [r"\b(?:%s)\b" % p for lang in ("vi", "en") for p in (u.get(lang) or [])]
+        _alts += [p for p in (u.get("ko") or [])]
+        if _alts:
+            parts.append("(?P<f_%s>%s)" % (k, "|".join(_alts)))
     moc = [p for lang in _LANGS for p in ((g.get("moc_after_unit") or {}).get(lang) or [])]
     ts = g.get("tan_suat_sau") or {}
     ts_sau = [p for lang in _LANGS for p in (ts.get(lang) or [])]
@@ -2004,7 +2016,7 @@ def _chia_nhom(t: str, lead: int, gr: dict, phu: bytearray, bat_dau: Dict[int, t
         return []
     out: List[Dict[str, Any]] = []
     for m in gr["re"].finditer(t):
-        ten = next((n for n, v in m.groupdict().items() if v is not None and n[:2] in ("u_", "k_")), None)
+        ten = next((n for n, v in m.groupdict().items() if v is not None and n[:2] in ("u_", "k_", "f_")), None)
         if not ten:
             continue
         k = ten[2:]

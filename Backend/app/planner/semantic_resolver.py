@@ -303,19 +303,13 @@ class SemanticResolver:
         # by that dimension. Explicit month+process questions therefore
         # keep [month, processType] and stay unsupported, as before.
         if isinstance(group_by, list) and len(group_by) > 1 and isinstance(time_range, dict):
-            # BAI59 ratchet: no Hangul literal may live in code. Explicit
-            # grouping in Korean is therefore read from the time layer:
-            # hieu_thoi_gian() marks a grouping request as loai
-            # 'chia_nhom' (key day/week/month/quarter/year), while a
-            # plain time filter is loai 'moc'. The regexes below cover
-            # Vietnamese and English grouping phrasing only.
-            _explicit_time_group = {
-                'month': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?(th[aá]ng|thang)|by\s+(each\s+)?month|per\s+month|monthly|h[aà]ng\s*th[aá]ng',
-                'week': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?tu[aầ]n|by\s+week|per\s+week|weekly|h[aà]ng\s*tu[aầ]n',
-                'quarter': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?qu[yý]|by\s+quarter|per\s+quarter|quarterly',
-                'year': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?n[aă]m|by\s+year|per\s+year|yearly',
-                'date': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?ng[aà]y|by\s+(day|date)|per\s+day|daily|h[aà]ng\s*ng[aà]y',
-            }
+            # Time-grouping law: explicit grouping is read ONLY from the
+            # shared time layer. hieu_thoi_gian() marks a grouping request
+            # as loai 'chia_nhom' (key day/week/month/quarter/year),
+            # while a plain time filter is loai 'moc'. No local time
+            # regex lives here: every grouping phrase, including
+            # standalone frequency words (monthly, hang thang),
+            # must come from config/time_expressions.yaml group_units.
             _explicit_groups = set()
             try:
                 _chia_map = {'day': 'date', 'week': 'week', 'month': 'month', 'quarter': 'quarter', 'year': 'year'}
@@ -351,10 +345,9 @@ class SemanticResolver:
             if _non_time:
                 _dropped = []
                 for _dim in list(group_by):
-                    if _dim not in _explicit_time_group or not _single_bucket.get(_dim):
+                    if _dim not in _time_dims or not _single_bucket.get(_dim):
                         continue
-                    _texts = [t for t in (raw, _o_txt) if t]
-                    if _dim in _explicit_groups or any(re.search(_explicit_time_group[_dim], t, re.IGNORECASE) for t in _texts):
+                    if _dim in _explicit_groups:
                         continue
                     _dropped.append(_dim)
                 if _dropped:

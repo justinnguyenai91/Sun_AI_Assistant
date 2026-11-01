@@ -1129,7 +1129,7 @@ unmatched_hints:
 group_units:
   # tu dan dung TRUOC don vi
   leaders:
-    vi: ['theo', 't[uừ]ng', 'm[oỗ]i']
+    vi: ['theo', 't[uừ]ng', 'm[oỗ]i', 'cho']
     en: ['by', 'per', 'each']
   # hau to dung SAU don vi (tieng Han: 주별 = theo tuan)
   suffixes:
@@ -1137,7 +1137,7 @@ group_units:
   units:
     - key: day
       vi: ['ng[aà]y']
-      en: ['days?']
+      en: ['days?', 'dates?']
       ko: ['일']
     - key: week
       vi: ['tu[aầ]n']
@@ -1155,6 +1155,27 @@ group_units:
       vi: ['n[aă]m']
       en: ['years?']
       ko: ['년']
+  # Tu tan suat DUNG MOT MINH, khong can tu dan: "monthly defects", "hang thang theo line".
+  # Moi muc la mot don vi gom; loader xay mot nhom rieng (f_<key>) cho moi muc.
+  # Khong co muc ko o day: cau ko chi parse ra 1 chieu khong gian nen khoi bo chieu
+  # thoi gian trong semantic khong chay, va hau to ko da co san (xem units/suffixes);
+  # them tu ko moi se do ratchet BAI59 (Hangul moi ngoai nguon chung).
+  standalone:
+    - key: day
+      vi: ['h[aà]ng\s*ng[aà]y']
+      en: ['daily']
+    - key: week
+      vi: ['h[aà]ng\s*tu[aầ]n']
+      en: ['weekly']
+    - key: month
+      vi: ['h[aà]ng\s*th[aá]ng']
+      en: ['monthly']
+    - key: quarter
+      vi: ['h[aà]ng\s*qu[yý]']
+      en: ['quarterly']
+    - key: year
+      vi: ['h[aà]ng\s*n[aă]m']
+      en: ['yearly']
   # Chu dung sau "theo" nhung KHONG phai don vi: "theo quy trinh", "theo tuan tu", "theo nam nu".
   not_units:
     - 'qu[yý]\s+(?:tr[iì]nh|[dđ][iị]nh|c[aá]ch|chu[aẩ]n|t[aắ]c|ho[aạ]ch|m[oô])\b'
