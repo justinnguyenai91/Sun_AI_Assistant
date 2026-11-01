@@ -944,7 +944,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         return None
     dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
     # nguyen_van_cho_phep va khung_con la sieu du lieu, khong phai truong liet ke bat buoc.
-    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con')}
+    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples')}
     nv_cho = dac.get('nguyen_van_cho_phep')
     nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
     truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
@@ -1032,6 +1032,203 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             return None
     DEM_THOI_GIAN['giu'] += 1
     return out
+
+
+_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
+
+
+def _fold_enum(value: Any) -> Any:
+    """Fold one enum value to its ontology key: NFKD, strip accents, lower case. Only enum values are folded, never user text."""
+    if not isinstance(value, str):
+        return value
+    folded = unicodedata.normalize("NFD", value.strip().lower()).replace("\u0111", "d")
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return unicodedata.normalize("NFC", folded)
+
+
+def _fold_frame_enums(frame: Any) -> Any:
+    """Recursively fold enum values in a time frame; *_nguyen_van values are left untouched."""
+    if isinstance(frame, dict):
+        out: Dict[str, Any] = {}
+        for key, val in frame.items():
+            if key in _ENUM_KEYS:
+                out[key] = _fold_enum(val)
+            elif isinstance(val, dict):
+                out[key] = _fold_frame_enums(val)
+            else:
+                out[key] = val
+        return out
+    return frame
+
+
+def _has_stray_digits(frame: Any) -> bool:
+    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5)."""
+    if isinstance(frame, dict):
+        for key, val in frame.items():
+            if key.endswith("nguyen_van"):
+                continue
+            if isinstance(val, str) and any(c.isdigit() for c in val):
+                return True
+            if isinstance(val, dict) and _has_stray_digits(val):
+                return True
+            if not isinstance(val, (str, dict)) and val is not None:
+                return True
+        return False
+    return True
+
+
+def _cum_ca_co_so(texts) -> Any:
+    """Numbered shift phrase in a sentence, or None. Found by sliding word
+    windows (shortest first) over the shared shift detector: a window holding
+    exactly one number in 1..4 that dau_hieu_ca.loai_ca itself calls a
+    specific shift. No shift pattern is written here; the detector is the
+    only oracle (round 3, class 9)."""
+    try:
+        from . import dau_hieu_ca as _dc
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return None
+    for t in texts:
+        words = [w for w in str(t).split() if w]
+        for width in (1, 2, 3):
+            for i in range(0, len(words) - width + 1):
+                win = words[i:i + width]
+                nums = [n for w in win for n in _kt._ints(w.strip(',.'))]
+                if len(nums) != 1 or not 1 <= nums[0] <= 4:
+                    continue
+                phrase = ' '.join(win)
+                if _dc.loai_ca(phrase) == _dc.CA_CU_THE:
+                    return phrase
+    return None
+
+
+def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
+    """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
+    sentence (this checker is the only tier that ever sees it). Three shapes
+    a real LLM produces that the frame alone cannot settle:
+    - an empty frame (khong_ro / khong_co) although the shared word tables
+      read a time phrase in the sentence with certainty -> the deterministic
+      fallback frame; no certain phrase -> the empty frame stays (ask back).
+    - a calendar-day frame whose position disagrees with the relative-day
+      word in the sentence -> the word in the sentence decides.
+    - a calendar-day frame although the sentence names a day-part -> an
+      intraday frame for the morning part, an ask-back for any other part;
+      and a relative position with no day anchor anywhere -> invented
+      frame, downgraded to khong_ro. Never raises."""
+    try:
+        from . import kieu_thoi_gian as _kt
+        texts = [t for t in (cau_chuan, cau_bo_dau) if t]
+        kieu = cleaned.get('kieu')
+        # The fallback covers an EMPTY verdict: khong_co, or khong_ro with
+        # no phrase kept (the bare {"kieu": "khong_ro"} shape the real model
+        # returns). A khong_ro that still carries its phrase is the model's
+        # explicit cannot-classify verdict on that phrase and stays an
+        # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
+        if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
+            fb = _kt.deterministic_fallback_frame(texts)
+            return fb if fb is not None else cleaned
+        if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
+            return cleaned
+        rel = None
+        for t in texts:
+            rel = _kt.relative_day_position(t)
+            if rel:
+                break
+        if rel is None:
+            rel = _kt.relative_day_position(cleaned.get('nguyen_van'))
+        part = None
+        for t in texts:
+            part = _kt.day_part_kind(t)
+            if part:
+                break
+        # Class 9 (round 3): the sentence carries shift or clock evidence
+        # the calendar-day frame dropped, so the frame is poorer than the
+        # sentence and must not answer the whole day silently. Shift signs
+        # come from the shared detector (dau_hieu_ca, the B70a / 3.2-R-c
+        # source): a numbered shift resolves onto the shift path, anything
+        # else shift-like asks back. A certain clock range resolves to that
+        # range; a lone clock time asks back.
+        shift_kind = None
+        try:
+            from . import dau_hieu_ca as _dc
+            for t in texts:
+                shift_kind = _dc.loai_ca(t)
+                if shift_kind:
+                    break
+        except Exception:
+            shift_kind = None
+        if shift_kind is not None:
+            phrase = _cum_ca_co_so(texts) if shift_kind == _dc.CA_CU_THE else None
+            if phrase:
+                vt = rel or cleaned.get('vi_tri') or 'nay'
+                return {'kieu': 'ca', 'nguyen_van': phrase, 'ca_nguyen_van': phrase,
+                        'ngay': {'vi_tri': vt}}
+            return {'kieu': 'khong_ro'}
+        for t in texts:
+            rng = _kt.hour_range_in_text(t)
+            if rng is not None:
+                return rng
+        if _kt.has_clock_hour(texts):
+            return {'kieu': 'khong_ro'}
+        try:
+            from . import dau_hieu_ca as _dc2
+            if any(_dc2.co_khung_gio(t) for t in texts):
+                return {'kieu': 'khong_ro'}
+        except Exception:
+            pass
+        if part == 'sang':
+            vt = rel or cleaned.get('vi_tri') or 'nay'
+            return {'kieu': 'trong_ngay', 'nguyen_van': cleaned.get('nguyen_van'),
+                    'ngay': {'vi_tri': vt}, 'bat_dau': 'dau_ca',
+                    'ket_thuc': 'bay_gio' if vt == 'nay' else 'het_ca'}
+        if part == 'khac':
+            return {'kieu': 'khong_ro'}
+        if rel is not None:
+            out = dict(cleaned)
+            out['vi_tri'] = rel
+            return out
+        if cleaned.get('vi_tri') in ('nay', 'truoc', 'truoc_nua') and not _kt.has_day_anchor(cleaned):
+            return {'kieu': 'khong_ro'}
+        return cleaned
+    except Exception:
+        return cleaned
+
+
+def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
+    """3.2-R tier-1 output check (contract C1): a model time frame -> a cleaned frame, always a dict. Accepts a bare frame or a {"thoi_gian": frame} wrapper. Any bad input, unknown kind or enum value, non-substring *_nguyen_van, stray digit outside *_nguyen_van, or invented field -> {"kieu": "khong_ro"}. Never raises."""
+    try:
+        if isinstance(obj, (str, bytes)):
+            try:
+                obj = json.loads(obj)
+            except (ValueError, TypeError):
+                return {"kieu": "khong_ro"}
+        if not isinstance(obj, dict):
+            return {"kieu": "khong_ro"}
+        frame = obj.get("thoi_gian") if isinstance(obj.get("thoi_gian"), dict) else obj
+        if not isinstance(frame, dict):
+            return {"kieu": "khong_ro"}
+        if _has_stray_digits(frame):
+            return {"kieu": "khong_ro"}
+        frame = _fold_frame_enums(frame)
+        _dat_cau_hoa(cau)
+        cau_chuan = _chuan(cau if isinstance(cau, str) else "")
+        cau_bo_dau = _bo_dau(cau_chuan)
+        dm = _khung_ontology()
+        bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
+        if not isinstance(bang, dict) or not bang:
+            return {"kieu": "khong_ro"}
+        cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
+        if cleaned is None:
+            # An empty model frame (khong_ro without its phrase, khong_co)
+            # fails the field check above; it still gets the deterministic
+            # fallback against the original sentence before asking back.
+            if isinstance(frame, dict) and frame.get('kieu') in ('khong_ro', 'khong_co'):
+                return _chuan_hoa_khung_that({'kieu': frame['kieu']}, cau_chuan, cau_bo_dau)
+            return {"kieu": "khong_ro"}
+        return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
+    except Exception:
+        logger.exception("[HieuCau] loi khi kiem khung thoi_gian -> khong_ro")
+        return {"kieu": "khong_ro"}
 
 
 def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Optional[dict] = None
