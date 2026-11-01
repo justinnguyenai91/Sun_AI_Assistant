@@ -268,7 +268,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 2
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q2 owner 16/10: G5592-RA0-CW is a model; empty answer guessed ''not entered / no permission'' unchecked'
   ly_do: 'Ky dung (01/10-16/10). Ma g5592-ra0-cw bi loc thanh lineCode -> ''chua co du lieu''. CHUA CHAC: ma la model (S2 doan theo dang ma) —
     can xac nhan.'
 - id: b6dfd93757d146a9
@@ -1599,7 +1600,8 @@ luot:
   tang_sai:
   - 1
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q6 M5 22/10: until 4.4 say serial-by-line is not counted yet; never label production as serial count'
   ly_do: 'Hoi so SERIAL theo line; Sun lay san luong va dat tieu de ''So serial''. Dap an de nghi: dem_serial (neu chia line duoc) hoac noi ro
     chua dem serial theo line + hoi may — KHONG gan nhan san luong la serial.'
 - id: 5a228fc539994556
@@ -1652,7 +1654,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q6 M5 22/10: same as previous turn'
   ly_do: Nguoi dung nhan manh serial; Sun van chay san luong.
 - id: 12d9d511ea264632
   hoi_thoai: 1873
@@ -2208,8 +2211,9 @@ luot:
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
-  ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  ket_qua_that: DUNG
+  dap_an: duyet
+  review_note: 'A19 checked 01/11: warehouse fact_loss_time TMS 19-21/10 machine 69 rows, minutes == end-start on 68/69, 2220.2 min; Sun 2154 min to 13:23 -> unit is minutes, numbers right'
   ly_do: 'Dinh tuyen + ky dung. Phan hoi ''down'': ''bang hien giay nhung tieu de phut''. Tester S1 doi chieu DB 21/10: cot ghi ''(phut)'', OA
     khop 18/18 dong theo phut, oee_service doi giay->phut -> CHUA XAC NHAN loi don vi; co the nguoi dung so voi man MES don vi giay.'
 - id: b1895cd97b79468c
@@ -2750,7 +2754,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q10: catalog lookup for station ''final'' on CA01; saying ''no tool'' is wrong'
   ly_do: 'Sun co dem_serial (B66) nhung tra ''chua ho tro'' (giong 6314caaa5e5a467e). Tram ''final'' cua CA01 khong co trong ten_goi.yaml -> hoi lai dung
     cum. CHUA CHAC: danh muc may MES co tram final o CA01 khong.'
 - id: a794369c9fd5480c
@@ -3188,7 +3193,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q9 owner 27/10: MES login error -> integration/auth section (item 1.3), not understanding score'
   ly_do: 'Phien chu-sp (kenh internal) khong co token MES -> Sun tra ''Bạn cần đăng nhập MES'' (B111, tang 0). Hoi thoai cu 437, chi luu cau hoi + ket qua.
     CHUA CHAC (Q9): voi cau chua dang nhap, dap an dung la yeu cau dang nhap (khong tinh) hay van tinh la lech?'
 - id: 802739a9cb834e01
@@ -3231,7 +3237,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q10 + Q11: look up station in catalog (1 match -> dem_serial, many -> ask, 0 -> say not found); ''sang gio'' = shift start -> now'
   ly_do: 'Cau da co nha may + ky (''sang gio'' = hom nay, B99) nhung Sun hien menu ky chung. CHUA CHAC (Q10): cong cu dem_serial dem theo MAY trong khung
     gio; ''Line Motor ... tai Final'' la line hay tram/may? neu khong phan giai duoc ra 1 may thi hoi lai dung cum la dap an dung.'
 - id: 9597af47a36b44c9
@@ -3287,7 +3294,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q9 owner 27/10: MES login error -> integration/auth section (item 1.3)'
   ly_do: 'Phien chu-sp (internal) khong co token MES -> ''Bạn cần đăng nhập MES'' (B111, tang 0). Kỳ vọng ghi theo cau (san luong TMS hom nay). CHUA CHAC
     (Q9): cau chua dang nhap tinh hay bo khoi thuoc do?'
 - id: 48e45fa66f014ed4
@@ -3345,7 +3353,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q9 owner 27/10: MES login error -> integration/auth section (item 1.3)'
   ly_do: Khong co token MES (kenh mes, aidev, 26/10 09:45) -> 'Bạn cần đăng nhập MES' (tang 0). CHUA CHAC (Q9).
 - id: bd0380a6379d41af
   hoi_thoai: 1934
@@ -3382,7 +3391,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q9 owner 27/10: MES login error -> integration/auth section (item 1.3)'
   ly_do: Nhu 7e46e777 (lap lai cau 6 phut sau, van khong token). CHUA CHAC (Q9).
 - id: 489eb403bc3644eb
   hoi_thoai: 1935
@@ -3534,7 +3544,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q11 B99 + 3.2-Q2 28/10: ''tu sang toi gio'' = shift start -> now, answer today''s number with the time span'
   ly_do: 'Sun tra loi chat ''chua ho tro hien thi san luong thuc te theo thoi gian trong ngay'' (tu choi tinh nang). CHUA CHAC (Q11): B99 chot ''tu sang
     toi gio'' = hom nay tu dau ca; nhung cong cu san_luong co loc theo khung gio khong? Neu chua, dap an dung la tra so ca ngay nhu ''hom nay'' kem ghi
     chu ''tinh den HH:MM'', hay tu choi nhu Sun?'
@@ -3583,7 +3594,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q11: period menu for ''tu sang toi gio'' is wrong'
   ly_do: 'Cau day du (''tu sang toi gio san luong TMS'') van hien menu ky chung. CHUA CHAC (Q11): cung van de khung gio nhu efb0ab49.'
 - id: 349d1cddbaf246dd
   hoi_thoai: 1934
@@ -3634,7 +3646,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q11: refusing a time-window for ''today'' is wrong'
   ly_do: 'Nguoi dung bam ''Hôm nay'' tra loi menu; Sun tu choi ''chua loc duoc theo khung gio'' va khong tra so ngay. CHUA CHAC (Q11): tra so ca ngay (kem
     ''tinh den HH:MM'') hay tu choi nhu Sun?'
 - id: 8edcd89c4d964f6a
@@ -3735,7 +3748,8 @@ luot:
   tang_sai:
   - 1
   - 3
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q10: dem_serial exists in tools.yaml; saying ''no tool'' is wrong'
   ly_do: 'Sun noi ''chua ho tro dem so serial... chua co cong cu'' trong khi tools.yaml co dem_serial (B66). CHUA CHAC (Q10): ''trạm Laser Marking'' co
     phai MAY (dem_serial dem theo may) khong; neu dem_serial khong ap cho tram thi tu choi dung la dap an hop le.'
 - id: 9c3a3d6f3c2e4df5
@@ -3828,8 +3842,9 @@ luot:
     ma: 0
     ghi_chu: '''the con ti le loi'' -> ke thua DJVN + hom nay cau truoc'
   cham: day_du
-  ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  ket_qua_that: DUNG
+  dap_an: duyet
+  review_note: 'Q12 checked 01/11: DJVN 27/10 has 0 t_process_defect rows (only 110 part-level rows, not read live) -> 0 product defects is right'
   ly_do: 'Ke hoach dung (loi, DJVN, hom nay). Sun tra ''khong co loi nao'' (answer_kind empty, 0 dong) trong khi 12.271-16.896 pcs da san xuat; khong kiem
     duoc so qua MES nen CHUA_RO. CHUA CHAC (Q12): ngay co san xuat ma loi = 0 la thuc te hay do nguon loi chua cap nhat?'
 - id: 33eb0056ff764786
@@ -3879,8 +3894,9 @@ luot:
     ma: 0
     ghi_chu: '''the con TMS'' -> ke thua loi + hom nay, doi nha may sang TMS'
   cham: day_du
-  ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  ket_qua_that: DUNG
+  dap_an: duyet
+  review_note: 'Q12 checked 01/11: TMS 27/10 MANUAL rows 5, only SA01 timed before 10:05, others no time -> SA01 only is consistent'
   ly_do: 'Ke hoach dung (loi, TMS, hom nay). Tra loi chi neu line SA01 (1 dong, 0 loi / 526): khong kiem duoc 3 line con lai (CA01/MO01/RA01) co du lieu
     loi hom nay hay khong -> CHUA_RO. CHUA CHAC (Q12).'
 - id: 2744ecd613b34cb1
@@ -4073,7 +4089,8 @@ luot:
     ghi_chu: '''ly do Chong day nhieu the'' = hoi nguyen nhan; neu khong co du lieu nguyen nhan thi noi that, khong bia (co the dung hoi_sau cho line)'
   cham: day_du
   ket_qua_that: DUNG
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q14: hoi_sau not wired into chat yet; saying the table has no cause is right for now (revisit at phase 5)'
   ly_do: 'Sun noi that ''bang khong co thong tin nguyen nhan''. CHUA CHAC (Q14): co cong cu hoi_sau (nguyen nhan loi theo line) -> dap an dung la dung hoi_sau/hoi
     lai line, hay noi khong co du lieu nguyen nhan nhu Sun?'
 - id: a269fa0918ce4149
@@ -4285,7 +4302,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q16 checked 01/11: pm_schedule reads pm_no/type/cycle/equipment/dates; expected: show what is known for PR0535 + say detail content not readable; general menu is wrong'
   ly_do: 'Sun tra cau gioi thieu chung (''Mình là Sun… hỏi kèm nhà máy…'', menu_chung) cho cau hoi ro rang ve PM vua liet ke. CHUA CHAC (Q16): noi dung
     PM PR0535 co doc duoc qua cong cu bao_tri/lich_bao_tri khong; neu khong thi dap an dung la noi that khong co.'
 - id: 8877005dc9dd434f
@@ -4328,8 +4346,9 @@ luot:
     cum: chi tiet noi dung PM PR0535
     hanh_vi: noi that chua doc duoc chi tiet noi dung PM (neu khong co cong cu)
   cham: day_du
-  ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  ket_qua_that: DUNG
+  dap_an: duyet
+  review_note: 'Q16 checked 01/11: no tool reads PM detail content (pm-result/search only); honest ''not supported'' is right'
   ly_do: 'Sun tra ''chua co API MES de lay du lieu cho cau nay'' (error mes_chua_co_api, tu choi that). CHUA CHAC (Q16): dung neu that su khong co API;
     cau chu tho (''API MES'') lo chi tiet ky thuat voi nguoi dung cuoi?'
 - id: dung-tt2-01
