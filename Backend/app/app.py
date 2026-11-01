@@ -1282,8 +1282,13 @@ def shift_frame_note(resolution, locale):
     return ""
 
 
-def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
-    """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
+def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "", time_result=None) -> bool:
+    """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai. 3.2-R: khi co time_result cua tang 2, moc hop le thi khong hoi, hoi_lai thi hoi; loi tang 1 hoac khong_co thi theo duong cu."""
+    if isinstance(time_result, dict) and time_result.get("hoi_lai") and not (
+            isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")):
+        return True
+    if isinstance(time_result, dict) and time_result.get("from") and time_result.get("to") and not time_result.get("hoi_lai"):
+        return False
     t = str(text or "")
     # B64-5 v3: cau goc (hoac ban viet lai) co cum hoi_lai -> resolver bo ky (time_range None) va KHONG
     # ke thua ky cu. Neu khong hoi o day thi MES bi goi khong from/to (tra toan bo du lieu).
@@ -2292,10 +2297,23 @@ def _hoi_nha_may(locale: str) -> str:
     return "\n".join(dong)
 
 
-def _hoi_ky(locale: str) -> str:
+def _hoi_ky(locale: str, time_result=None) -> str:
     """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale. Cau hoi va 5 nhan ky lay tu MOT nguon
     o response_blocks (cau_hoi_mac_dinh, nhan_ky — cung nhan tren nut clarify period); o day chi co goi y ghi ro ky
-    (vi du doc duoc boi time_expressions)."""
+    (vi du doc duoc boi time_expressions). 3.2-R: moi ly do HoiLai cua tang 2 co cau rieng o khung_tra_loi."""
+    if isinstance(time_result, dict) and time_result.get("hoi_lai"):
+        ly_do = str(time_result["hoi_lai"])
+        if ly_do == "khong_ro":
+            phrase = time_result.get("phrase") or time_result.get("nguyen_van") or ""
+            try:
+                return ktl.cau("hoi_ky_khong_ro", locale, phrase=phrase)
+            except Exception:
+                pass
+        elif ly_do in ("gio_la", "khung_dao", "ca_chua_co_lich"):
+            try:
+                return ktl.cau("hoi_ky_%s" % ly_do, locale)
+            except Exception:
+                pass
     from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
 
     ngon = ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
@@ -4838,8 +4856,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
-        if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):
-            ask_p = _hoi_ky(locale)
+        time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
+        if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input, time_result=time_result):
+            ask_p = _hoi_ky(locale, time_result=time_result)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
             # Cau cho bo cum hoi_lai ("tuan 3"): khong thi luot sau ghep "loi tuan 3 thang 8/2026" van hoi_lai
             # va Sun hoi ky mai khong dut.
