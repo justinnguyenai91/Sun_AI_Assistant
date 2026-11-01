@@ -23,6 +23,9 @@ Parts:
   R5 round 2 (S2 real re-measurement): relative-day words decide vi_tri,
      day-parts missing from the frame, empty frames with a certain phrase,
      invented calendar-day frames, and the 00:09 not-yet-in-shift ask-back
+  R6 round 3 (S2 real re-measurement): shift evidence the frame dropped
+     (class 9), hour ranges behind empty frames (class 5b), and the prompt
+     instructions assembled from the ontology declaration
 
 Run: python tests/test_32r_v4.py (from Backend). Prints "SAI <name>" per red case.
 """
@@ -373,11 +376,95 @@ def case_round2():
           isinstance(r, KT.HoiLai) and r.ly_do == "khung_dao", r)
 
 
+# ---------------------------------------------------------------- R6: round 3 (S2 real re-measurement)
+def case_round3():
+    # Raw frames exactly as the S2 Groq re-run produced them (PHAN-HOI-v3).
+    r = _run_frame({"kieu": "ky_lich", "nguyen_van": "yesterday", "don_vi": "ngay", "vi_tri": "truoc"},
+                   "output of shift 2 yesterday", {"lich": "LICH_8H"})
+    check("R6 raw frame 61 shift dropped from frame",
+          _matches(r, {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}), r)
+    r = _run_frame({"kieu": "khong_co"}, "어제 8시부터 10시까지 생산량", {})
+    check("R6 raw frame 50 empty frame with hour range",
+          _matches(r, {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}), r)
+    # Shift table: vi / en / ko x (calendar-day frame that dropped the shift,
+    # correct shift frame). Both must land on the same calendar window.
+    shifts = [
+        ("sản lượng ca 1 hôm qua", "hôm qua", "ca 1", "ca 1 hôm qua",
+         {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "17:00"}),
+        ("sản lượng ca 2 hôm qua", "hôm qua", "ca 2", "ca 2 hôm qua",
+         {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}),
+        ("output of shift 1 yesterday", "yesterday", "shift 1", "shift 1 yesterday",
+         {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "17:00"}),
+        ("output of shift 2 yesterday", "yesterday", "shift 2", "shift 2 yesterday",
+         {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}),
+        ("어제 1조 생산량", "어제", "1조", "어제 1조",
+         {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "17:00"}),
+        ("어제 2조 생산량", "어제", "2조", "어제 2조",
+         {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}),
+    ]
+    for cau, nv, ca_nv, full_nv, exp in shifts:
+        r = _run_frame({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "ngay", "vi_tri": "truoc"},
+                       cau, {"lich": "LICH_8H"})
+        check("R6 shift restored from sentence: " + cau, _matches(r, exp), r)
+        r = _run_frame({"kieu": "ca", "nguyen_van": full_nv, "ca_nguyen_van": ca_nv,
+                        "ngay": {"vi_tri": "truoc"}}, cau, {"lich": "LICH_8H"})
+        check("R6 correct shift frame kept: " + cau, _matches(r, exp), r)
+    # Shift evidence that cannot name a numbered shift -> ask back, never
+    # the whole day: a named night shift and a split-by-shift question.
+    unresolvable = [
+        ("output for the night shift yesterday", "yesterday"),
+        ("sản lượng ca đêm hôm qua", "hôm qua"),
+        ("어제 야간 교대 생산량", "어제"),
+        ("sản lượng theo ca hôm qua", "hôm qua"),
+        ("output by shift yesterday", "yesterday"),
+    ]
+    for cau, nv in unresolvable:
+        r = _run_frame({"kieu": "ky_lich", "nguyen_van": nv, "don_vi": "ngay", "vi_tri": "truoc"},
+                       cau, {"lich": "LICH_8H"})
+        check("R6 unresolvable shift asks back: " + cau, isinstance(r, KT.HoiLai), r)
+    # Hour-range table: vi / en / ko x (no day word, relative-day word,
+    # reversed marks) behind an empty frame; 0 silent-wrong allowed.
+    ranges = [
+        ("sản lượng từ 8 giờ đến 10 giờ", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("sản lượng hôm qua từ 8 giờ đến 10 giờ", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("output from 8 to 10", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("output 8am-10am", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("output yesterday from 8 to 10", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("8시부터 10시까지 생산량", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "08:00", "gio_den": "10:00"}),
+        ("어제 8시부터 10시까지 생산량", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}),
+    ]
+    for cau, exp in ranges:
+        for empty in ({"kieu": "khong_co"}, {"kieu": "khong_ro"}):
+            r = _run_frame(empty, cau, {})
+            check("R6 hour range behind empty frame: " + cau, _matches(r, exp), r)
+    for cau in ("sản lượng từ 10 giờ đến 8 giờ", "output from 10 to 8", "어제 10시부터 8시까지 생산량"):
+        r = _run_frame({"kieu": "khong_co"}, cau, {})
+        check("R6 reversed hour range asks back: " + cau, isinstance(r, KT.HoiLai), r)
+    # Class 9 hour evidence on a calendar-day frame: a certain range
+    # resolves; a lone clock time asks back instead of the whole day.
+    r = _run_frame({"kieu": "ky_lich", "nguyen_van": "hôm qua", "don_vi": "ngay", "vi_tri": "truoc"},
+                   "sản lượng hôm qua từ 8 giờ đến 10 giờ", {})
+    check("R6 hour range beats calendar-day frame",
+          _matches(r, {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}), r)
+    r = _run_frame({"kieu": "ky_lich", "nguyen_van": "hôm qua", "don_vi": "ngay", "vi_tri": "truoc"},
+                   "sản lượng lúc 8 giờ hôm qua", {})
+    check("R6 lone clock time asks back", isinstance(r, KT.HoiLai), r)
+    # The prompt is assembled from the ontology declaration: its first lines
+    # are exactly khung.thoi_gian_huong_dan, in order (test_bai56 I1 fix).
+    from app.planner.domain_registry import get_registry
+    doc = getattr(get_registry(), "_doc", None) or {}
+    declared = (doc.get("khung") or {}).get("thoi_gian_huong_dan") or []
+    prompt = TU.build_prompt("san luong", "vi")
+    check("R6 prompt instructions come from the ontology",
+          bool(declared) and prompt.startswith("\n".join(str(x) for x in declared)), declared)
+
+
 case_replay()
 case_prompt()
 case_dirty_strings()
 case_determinism()
 case_round2()
+case_round3()
 print("TONG: %d kiem, %d sai" % (total, fails))
 print("%d/%d ca dung" % (total - fails, total))
 print("DAT" if fails == 0 else "HONG")

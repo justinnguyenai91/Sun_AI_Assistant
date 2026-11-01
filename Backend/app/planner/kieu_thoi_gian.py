@@ -93,7 +93,8 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "dau_ky": doc.get("dau_ky") or {}, "ten_thu": ten_thu,
            "dau_truoc_nua": doc.get("dau_truoc_nua") or [], "don_vi_dem": doc.get("don_vi_dem") or {},
            "ngay_tuong_doi": doc.get("ngay_tuong_doi") or {}, "buoi_khac": doc.get("buoi_khac") or [],
-           "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or []}
+           "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or [],
+           "dau_khoang_gio": doc.get("dau_khoang_gio") or []}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -579,18 +580,145 @@ def _khung_trong_ngay_tu(nguyen_van: str, rel: Optional[str]) -> Dict[str, Any]:
             "bat_dau": "dau_ca", "ket_thuc": "bay_gio" if vt == "nay" else "het_ca"}
 
 
+def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
+    """Read one clock hour whose number starts at pos: the number, an optional
+    hour unit and minutes (config don_vi_gio), an optional am/pm suffix or
+    day-part suffix (config). Returns (HH:MM, end, marked) where marked says
+    the hour carried a unit / colon / suffix (a bare number is unmarked), or
+    None when the shared hour parser cannot read it with certainty."""
+    cfg = _cau_hinh_gio()
+    m = re.match(r"\d{1,2}(?::\d{2})?", t[pos:])
+    if not m:
+        return None
+    core = m.group(0)
+    end = pos + len(core)
+    marked = ":" in core
+    if not marked:
+        gio_cfg = cfg.get("gio") or {}
+        units = sorted((str(x).strip().lower() for x in (gio_cfg.get("gio") or []) if str(x).strip()),
+                       key=len, reverse=True)
+        seg = t[end:end + 6]
+        body = seg.lstrip()
+        for u in units:
+            if body.startswith(u):
+                end += (len(seg) - len(body)) + len(u)
+                marked = True
+                break
+        if marked:
+            seg = t[end:end + 6]
+            body = seg.lstrip()
+            m2 = re.match(r"\d{1,2}", body)
+            if m2:
+                end += (len(seg) - len(body)) + len(m2.group(0))
+                seg = t[end:end + 5]
+                body = seg.lstrip()
+                for u in (str(x).strip().lower() for x in (gio_cfg.get("phut") or []) if str(x).strip()):
+                    if body.startswith(u):
+                        end += (len(seg) - len(body)) + len(u)
+                        break
+    seg = t[end:end + 8]
+    body = seg.lstrip()
+    suffixes = [str(x).strip().lower() for grp in ((cfg.get("hau") or {}), (cfg.get("hau_buoi") or {}))
+                for vals in grp.values() for x in (vals or []) if str(x).strip()]
+    for v in sorted(suffixes, key=len, reverse=True):
+        if body.startswith(v):
+            end += (len(seg) - len(body)) + len(v)
+            marked = True
+            break
+    raw = t[pos:end]
+    for w in sorted((str(x).strip().lower() for x in (cfg.get("dau_moc_keo_dai") or []) if str(x).strip()),
+                    key=len, reverse=True):
+        while raw.rstrip().endswith(w):
+            raw = raw.rstrip()[: -len(w)]
+    gio = _parse_gio(raw.strip())
+    if gio is None:
+        return None
+    return gio, end, marked
+
+
+def _tien_to_buoi(t: str, pos: int) -> int:
+    """Start of a day-part prefix word (config dau_buoi_truoc_gio) sitting
+    directly before pos, else pos itself."""
+    truoc = _cau_hinh_gio().get("truoc") or {}
+    head = t[:pos].rstrip()
+    for vals in truoc.values():
+        for v in (str(x).strip().lower() for x in (vals or []) if str(x).strip()):
+            if head.endswith(v) and (len(head) == len(v) or head[-len(v) - 1] == " "):
+                return len(head) - len(v)
+    return pos
+
+
+def has_clock_hour(texts: List[str]) -> bool:
+    """True when any text carries a marked clock hour (a number the shared
+    parser reads as an hour because it carries a unit, a colon, or an am/pm
+    or day-part suffix). A bare number is not clock evidence."""
+    num_re = r"(?<![\d/])\d{1,2}(?::\d{2})?(?![\d/])"
+    for text in texts:
+        t = _van_ban(text)
+        if not t:
+            continue
+        for m in re.finditer(num_re, t):
+            got = _gio_tai(t, m.start())
+            if got is not None and got[2]:
+                return True
+    return False
+
+
+def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
+    """Intraday frame for a certain clock range in the text (round 3, class
+    5b): two hours joined by a range separator (config dau_khoang_gio, or a
+    dash when both hours are marked). Hours are read with the shared parser
+    (_gio_tai / _parse_gio); a bare hour counts only next to a word
+    separator. A reversed pair, a date part next to a slash, or anything
+    unreadable returns None, so the caller asks back instead of guessing."""
+    t = _van_ban(text)
+    if not t:
+        return None
+    cfg = _cau_hinh_gio()
+    seps = _cac_khop(t, cfg.get("dau_khoang_gio") or [])
+    starts = [str(x).strip().lower() for x in (cfg.get("dau_moc_keo_dai") or []) if str(x).strip()]
+    ends = [str(x).strip().lower() for x in (cfg.get("dau_khoang_gio") or []) if str(x).strip()]
+    num_re = r"(?<![\d/])\d{1,2}(?::\d{2})?(?![\d/])"
+    hours = []
+    for m in re.finditer(num_re, t):
+        got = _gio_tai(t, m.start())
+        if got is not None:
+            hours.append((m.start(), got))
+    for (p1, g1), (p2, g2) in zip(hours, hours[1:]):
+        between = t[g1[1]:p2]
+        word_sep = any(g1[1] <= s and e <= p2 for _w, s, e in seps)
+        dash_sep = any(ch in "-\u2013~" for ch in between)
+        # Korean form: the start marker hangs on the first hour and the end
+        # marker on the second one, with nothing but that marker between.
+        ko_form = (g1[2] and between.strip() in starts
+                   and any(t[g2[1]:].lstrip().startswith(w) for w in ends))
+        if not (word_sep or ko_form or (dash_sep and g1[2] and g2[2])):
+            continue
+        if not g1[0] < g2[0]:
+            return None
+        ls = _tien_to_buoi(t, p1)
+        return {"kieu": "trong_ngay", "nguyen_van": t[ls:g2[1]],
+                "ngay": {"vi_tri": relative_day_position(t) or "nay"},
+                "bat_dau": "gio", "gio_bat_dau_nguyen_van": t[ls:g1[1]],
+                "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": t[p2:g2[1]]}
+    return None
+
+
 def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
     """Deterministic frame for a sentence whose model frame came back empty
     (khong_ro / khong_co) although the shared word tables read a time phrase
-    in it with certainty: a period-start phrase, a shift-start phrase with a
-    span marker, or a morning phrase with a span marker. None when no phrase
-    reads with certainty (the caller then asks back, as before)."""
+    in it with certainty: a clock range, a period-start phrase, a shift-start
+    phrase with a span marker, or a morning phrase with a span marker. None
+    when no phrase reads with certainty (the caller then asks back, as before)."""
     cfg = _cau_hinh_gio()
     markers = cfg.get("dau_moc_keo_dai") or []
     now_words = cfg.get("tu_bay_gio") or []
     for t in texts:
         if not t:
             continue
+        rng = hour_range_in_text(t)
+        if rng is not None:
+            return rng
         dau_ky = cfg.get("dau_ky") or {}
         for don_vi in ("tuan", "thang", "quy", "nam"):
             hit = _tim_tu(t, dau_ky.get(don_vi) or [])

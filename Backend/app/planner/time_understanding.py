@@ -4,7 +4,7 @@ The tool-select prompt is long and the model drops the optional time fields, so 
 import hashlib
 import json
 import logging
-from typing import Any, Dict
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +22,20 @@ def _ontology_table() -> Dict[str, Any]:
     except Exception:
         logger.exception("[TimeUnderstanding] cannot read ontology time table")
         return {}
+
+
+def _ontology_instructions() -> List[str]:
+    """Classification rules for the prompt, from the ontology declaration
+    (khung.thoi_gian_huong_dan, the same source as the examples). This file
+    holds no rule text of its own: the prompt is assembled only."""
+    try:
+        from .domain_registry import get_registry
+        doc = getattr(get_registry(), "_doc", None) or {}
+        items = (doc.get("khung") or {}).get("thoi_gian_huong_dan") or []
+        return [str(x) for x in items if isinstance(x, str) and x.strip()]
+    except Exception:
+        logger.exception("[TimeUnderstanding] cannot read ontology instructions")
+        return []
 
 
 def build_prompt(text: str, locale: str = "vi") -> str:
@@ -45,21 +59,7 @@ def build_prompt(text: str, locale: str = "vi") -> str:
         for example in spec.get("examples") or []:
             if isinstance(example, dict) and example.get("text") and isinstance(example.get("frame"), dict):
                 example_lines.append("%s -> %s" % (example["text"], json.dumps(example["frame"], ensure_ascii=False)))
-    instructions = [
-        "classify time phrase only",
-        "return JSON frame",
-        "copy *_nguyen_van exactly",
-        "never invent numbers",
-        "enum values only",
-        "no time: khong_co",
-        "absolute day/month/year numbers (5/10, month 9, year 2025): ngay_ten, never ky_lich",
-        "start of week/month/quarter/year: ky_lich with vi_tri=nay",
-        "weekday name (Monday, Tuesday): ky_lich don_vi=tuan vi_tri=nay",
-        "counted past span (last 2 weeks, last 1 month): gan_day, so_nguyen_van keeps its unit",
-        "morning until now (sang gio, this morning): trong_ngay bat_dau=dau_ca ket_thuc=bay_gio",
-        "hour with day-part (6h sang, 7am, 8am): bat_dau=gio, copy the whole hour phrase",
-        "before last (the month before last, hom kia): vi_tri=truoc_nua",
-    ]
+    instructions = _ontology_instructions()
     return ("\n".join(instructions) + "\nLanguage: %s\nSchema:\n%s\nExamples:\n%s" % (locale, "\n".join(schema_lines), "\n".join(example_lines)))
 
 

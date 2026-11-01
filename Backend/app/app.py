@@ -768,7 +768,7 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
         # 3.2-R-c: the same shift-window pass as _chan_vi_ca. A shift
         # question already resolved by the time tier must not be re-blocked
         # here just because the text reader also sees a clock-time item
-        # (for example "night" in "night shift yesterday"). Non-shift
+        # (for example "night" in a night-shift question about the day before). Non-shift
         # questions keep the old block exactly.
         if dau_hieu_ca.loai_ca(c) and _shift_window_pass(c, tool_plan):
             continue

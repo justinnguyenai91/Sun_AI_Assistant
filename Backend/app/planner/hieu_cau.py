@@ -1077,6 +1077,31 @@ def _has_stray_digits(frame: Any) -> bool:
     return True
 
 
+def _cum_ca_co_so(texts) -> Any:
+    """Numbered shift phrase in a sentence, or None. Found by sliding word
+    windows (shortest first) over the shared shift detector: a window holding
+    exactly one number in 1..4 that dau_hieu_ca.loai_ca itself calls a
+    specific shift. No shift pattern is written here; the detector is the
+    only oracle (round 3, class 9)."""
+    try:
+        from . import dau_hieu_ca as _dc
+        from . import kieu_thoi_gian as _kt
+    except Exception:
+        return None
+    for t in texts:
+        words = [w for w in str(t).split() if w]
+        for width in (1, 2, 3):
+            for i in range(0, len(words) - width + 1):
+                win = words[i:i + width]
+                nums = [n for w in win for n in _kt._ints(w.strip(',.'))]
+                if len(nums) != 1 or not 1 <= nums[0] <= 4:
+                    continue
+                phrase = ' '.join(win)
+                if _dc.loai_ca(phrase) == _dc.CA_CU_THE:
+                    return phrase
+    return None
+
+
 def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: str) -> Dict[str, Any]:
     """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
     sentence (this checker is the only tier that ever sees it). Three shapes
@@ -1116,6 +1141,41 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
             part = _kt.day_part_kind(t)
             if part:
                 break
+        # Class 9 (round 3): the sentence carries shift or clock evidence
+        # the calendar-day frame dropped, so the frame is poorer than the
+        # sentence and must not answer the whole day silently. Shift signs
+        # come from the shared detector (dau_hieu_ca, the B70a / 3.2-R-c
+        # source): a numbered shift resolves onto the shift path, anything
+        # else shift-like asks back. A certain clock range resolves to that
+        # range; a lone clock time asks back.
+        shift_kind = None
+        try:
+            from . import dau_hieu_ca as _dc
+            for t in texts:
+                shift_kind = _dc.loai_ca(t)
+                if shift_kind:
+                    break
+        except Exception:
+            shift_kind = None
+        if shift_kind is not None:
+            phrase = _cum_ca_co_so(texts) if shift_kind == _dc.CA_CU_THE else None
+            if phrase:
+                vt = rel or cleaned.get('vi_tri') or 'nay'
+                return {'kieu': 'ca', 'nguyen_van': phrase, 'ca_nguyen_van': phrase,
+                        'ngay': {'vi_tri': vt}}
+            return {'kieu': 'khong_ro'}
+        for t in texts:
+            rng = _kt.hour_range_in_text(t)
+            if rng is not None:
+                return rng
+        if _kt.has_clock_hour(texts):
+            return {'kieu': 'khong_ro'}
+        try:
+            from . import dau_hieu_ca as _dc2
+            if any(_dc2.co_khung_gio(t) for t in texts):
+                return {'kieu': 'khong_ro'}
+        except Exception:
+            pass
         if part == 'sang':
             vt = rel or cleaned.get('vi_tri') or 'nay'
             return {'kieu': 'trong_ngay', 'nguyen_van': cleaned.get('nguyen_van'),

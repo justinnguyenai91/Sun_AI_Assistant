@@ -83,6 +83,10 @@ buoi_khac: ['chiều', 'chieu', 'afternoon', '오후', 'tối', 'evening', '저�
 # dau_moc_keo_dai: tu mo dau mot khoang keo dai toi bay gio (since/from/tu...),
 # dung de nhan cum doc chac cho du phong tat dinh cua khung khong_ro (lop 5).
 dau_moc_keo_dai: ['since', 'from', 'từ', 'tu', '부터']
+# dau_khoang_gio: dau phan cach hai moc gio trong mot khoang gio (lop 5b vong 3:
+# du phong tat dinh cho khung khong_co/khong_ro co khoang gio). '-' va cac dau
+# gach xu ly rieng trong code (khong phai tu).
+dau_khoang_gio: ['đến', 'den', 'tới', 'toi', 'to', 'until', 'till', '까지']
 # dau_ca_cum: cum chi moc dau ca (kem dau_moc_keo_dai / tu_bay_gio thi doc chac
 # thanh trong_ngay dau_ca -> bay_gio).
 dau_ca_cum: ['đầu ca', 'dau ca', 'start of the shift', 'start of shift', '교대 시작']
