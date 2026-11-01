@@ -898,6 +898,7 @@ UNIT = [
     # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
     ("MUSE-N9-B93C - defect rate by process/line/model x vi/en/ko for a single month reaches the defect branch (no mes_chua_co_api); explicitly by month and process stays unsupported; by machine stays unsupported by equipment only; HTML-then-ok cache case stays defect", ["tests/test_n9_b93c.py"], ""),
+    ("MUSE-N9-B93C round 3 - lock migration for test_b93b (dung_vi_ok_user, loi_vi_ok_user) and test_b102_tester (b_nhom_ok, g_rong): named old-to-new conversions with self-checks, live probe checks for the new group_by/ctx", ["tests/test_n9_b93c_v3.py"], ""),
 
     # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
     ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
