@@ -767,6 +767,17 @@ for _f, _cnt in BASELINE_BO_SUNG_LEAD45.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for B108 rerun (S2 approved 01/11 when merging lot B108-m1): the 4 Korean
+# retry phrases of the closed set in config/rerun.yaml. Pinned by hash, so any further Korean line in
+# that file still trips the ratchet.
+BASELINE_BO_SUNG_B108 = {
+    'config/rerun.yaml': {'41096309e353': 1, '833fe46c643b': 1, '3b5d506bf6c7': 1, 'e0870d6536d6': 1},
+}
+for _f, _cnt in BASELINE_BO_SUNG_B108.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():
