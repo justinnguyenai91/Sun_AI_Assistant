@@ -810,6 +810,25 @@ for _f, _cnt in BASELINE_BO_SUNG_32R_A.items():
         _b[_h] = _b.get(_h, 0) + _n
 
 
+# Supplementary baseline for MUSE-32R-b v2: 4 Korean strings in the
+# shared answer-template source ai/khung_tra_loi.py (not scattered app code).
+BASELINE_BO_SUNG_32R_B = {
+    'ai/khung_tra_loi.py': {
+        # pi_window: Korean text of the bare window sentence, from a time to a time with a total.
+        'c052c48fb405': 1,
+        # pi_window_running: Korean text of the note that figures were taken at a time and the shift is still running.
+        'e0ebe59fc454': 1,
+        # pi_window_truncated: Korean text of the note that data was truncated so the figure may be incomplete.
+        'ab4472025311': 1,
+        # ds_pi_chi_line_model: Korean text of the question asking whether to split by line or model within a day.
+        'a11663d9c21e': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_32R_B.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

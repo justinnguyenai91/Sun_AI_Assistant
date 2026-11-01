@@ -121,36 +121,98 @@ def _parse_day(value: Any) -> Optional[date]:
         return None
 
 
-async def _shift_end(svc: Any, routing: str, token: Any, day: date) -> datetime:
-    """End of the earliest shift of `day` from the work calendar, for an
-    end symbol of het_ca (giai_khung only understands bay_gio / ISO).
-    The resolved ISO end is then handed back to giai_khung, so the
-    start and the window checks still go through that one resolver."""
+def _shift_segments(items: Any, day: date) -> List[Tuple[datetime, datetime, str]]:
+    """Raw /work-calendar/search segments for calendar day `day` as
+    (start, end, shift name). The converted production-day `doan` must
+    not be used here: it drops a shift starting before the 06:00
+    production-day boundary (for example 05:00-14:00), while dau_ca
+    still takes that shift as the first shift of the day, so pairing
+    dau_ca with a `doan` end would mix two different shifts. The raw
+    absolute startDateTime / endDateTime of the same segment give the
+    true end. An end not after its start is read as the next day
+    (overnight shift written with same-day clock times)."""
+    candidates: List[Tuple[datetime, datetime, str]] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("state") or "").strip().upper() == "DELETED":
+            continue
+        proc = item.get("process") if isinstance(item.get("process"), dict) else {}
+        line = proc.get("line") if isinstance(proc.get("line"), dict) else {}
+        if not str(line.get("code") or "").strip():
+            continue
+        if str(proc.get("finalYn") or "").strip().upper() != "Y":
+            continue
+        work_date = str(item.get("workDate") or "").strip()
+        if work_date and work_date != day.isoformat():
+            continue
+        start = _time_vn(item.get("startDateTime"))
+        end = _time_vn(item.get("endDateTime"))
+        if start is None or end is None:
+            continue
+        if not work_date and start.date() != day:
+            continue
+        if end <= start:
+            end = end + timedelta(days=1)
+        shift = item.get("shift") if isinstance(item.get("shift"), dict) else {}
+        candidates.append((start, end, str(shift.get("name") or shift.get("code") or "")))
+    return candidates
+
+
+async def _shift_day(svc: Any, routing: str, token: Any, day: date) -> Tuple[bool, List[Tuple[datetime, datetime, str]]]:
+    """(calendar_error, segments) for one calendar day from the raw
+    /work-calendar/search reply. A token declaration error
+    propagates; any other calendar failure is an error, not an empty
+    day, so the caller does not silently fall back to another day's
+    shift."""
+    from app.planner.factory_registry import api_code
+
+    fac_api = api_code(routing)
+    fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
+    params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
+              "from": day.isoformat(), "to": day.isoformat()}
     try:
-        lich = await svc.lich_hom_nay(routing, day, token, bao_loi=True)
+        items = await svc._fetch_all(routing, "/work-calendar/search", params, token)
     except auth_plan.LOI_KHAI_BAO:
         raise
     except Exception:
-        lich = None
-    segments = lich.get("doan") if isinstance(lich, dict) else None
-    if isinstance(lich, dict) and lich.get("_loi"):
-        segments = None
-    candidates: List[Tuple[datetime, datetime]] = []
-    for seg in segments if isinstance(segments, list) else []:
-        if not isinstance(seg, dict):
-            continue
-        start = _time_vn(seg.get("bat_dau"))
-        end = _time_vn(seg.get("ket_thuc"))
-        if start is not None and end is not None and start.date() == day:
-            candidates.append((start, end))
-    if not candidates:
+        return True, []
+    return False, _shift_segments(items, day)
+
+
+async def _shift_window(svc: Any, routing: str, token: Any, day: date, now: datetime) -> Tuple[datetime, datetime, str]:
+    """(start, end, shift name) for an end symbol of het_ca.
+    The shift containing `now` wins over the earliest shift of the
+    day, so a night shift that started yesterday and ends after
+    midnight is one shift, not a multi-day window. Only when the
+    requested day has no segment at all is the previous day checked,
+    and only for a shift still running at `now`. Otherwise the
+    earliest shift of the requested day is returned, as before, and
+    the resolved ISO end is handed back to giai_khung, so the start
+    and the window checks still go through that one resolver (except
+    for an overnight shift, which run() resolves at layer 4)."""
+    error, candidates = await _shift_day(svc, routing, token, day)
+    if error:
         raise dss.HoiLai("khung_hong", x="het_ca")
-    return min(candidates, key=lambda pair: pair[0])[1]
+    containing = [c for c in candidates if c[0] <= now < c[1]]
+    if containing:
+        return min(containing, key=lambda pair: pair[0])
+    if candidates:
+        return min(candidates, key=lambda pair: pair[0])
+    prev = day - timedelta(days=1)
+    prev_error, prev_candidates = await _shift_day(svc, routing, token, prev)
+    if prev_error:
+        raise dss.HoiLai("khung_hong", x="het_ca")
+    prev_containing = [c for c in prev_candidates if c[0] <= now < c[1]]
+    if prev_containing:
+        return min(prev_containing, key=lambda pair: pair[0])
+    raise dss.HoiLai("khung_hong", x="het_ca")
 
 
-async def run(plan: Dict[str, Any]) -> Dict[str, Any]:
-    """plan {'filters': {'factoryCode': routing}, 'args': {'time_window':
-    {...}, 'group_by': [...]}, 'locale'} -> {'chat_text', 'rows'}.
+async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Inner run (see run for the error contract). plan {'filters':
+    {'factoryCode': routing}, 'args': {'time_window': {...},
+    'group_by': [...]}, 'locale'} -> {'chat_text', 'rows'}.
     HoiLai / KhongThay are raised exactly like dem_serial_service;
     a token declaration error propagates; other MES failures return
     an error answer with no numbers."""
@@ -178,22 +240,53 @@ async def run(plan: Dict[str, Any]) -> Dict[str, Any]:
     now = gio_vn.bay_gio()
     start = str(window.get("start")).strip()
     end = window.get("end")
+    shift = None
     if isinstance(end, str) and end.strip().lower() == "het_ca":
-        day = _parse_day(window.get("day")) or now.date()
-        end = _shift_end(svc, routing, token, day).isoformat()
-    if start.lower() == "dau_ca":
-        day = _parse_day(window.get("day"))
-        if day is not None and day != now.date():
-            raise dss.HoiLai("khung_nhieu_ngay")
-    ngay, gio_tu, gio_den, khung_sang = await dss.giai_khung(
-        start, end if end not in (None, "") else "bay_gio", svc, routing, token)
-    t0 = datetime(ngay.year, ngay.month, ngay.day, int(gio_tu[:2]), int(gio_tu[3:5]), tzinfo=VN)
-    t1 = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
+        hint_day = _parse_day(window.get("day")) or now.date()
+        shift = await _shift_window(svc, routing, token, hint_day, now)
+        end = shift[1].isoformat()
+    overnight = shift is not None and shift[0].date() != shift[1].date()
+    if overnight:
+        # Layer-4 shift-boundary window: giai_khung is a single
+        # calendar-day resolver and must not be changed for its other
+        # callers, so a shift crossing midnight is resolved here.
+        # The sum is capped at now while the shift still runs (future
+        # output does not exist yet); the answer still names the
+        # shift end, and the scan range covers both calendar days.
+        if start.lower() == "dau_ca":
+            if now < shift[0]:
+                raise dss.chua_vao_ca({"gio_tu": shift[0].strftime("%H:%M"),
+                                        "gio_den": now.strftime("%H:%M"),
+                                        "nguon": "lich", "ten_ca": shift[2],
+                                        "ngay": shift[0].date(), "rang_sang": False})
+            ngay = shift[0].date()
+            gio_tu = shift[0].strftime("%H:%M")
+            t0 = shift[0]
+            khung_sang = {"nguon": "lich", "ten_ca": shift[2]}
+        else:
+            parsed_start = dss._doc_dt_vn(start)
+            if parsed_start is None:
+                raise dss.HoiLai("khung_hong", x=str(start)[:40])
+            ngay = parsed_start.date()
+            gio_tu = parsed_start.strftime("%H:%M")
+            t0 = parsed_start
+            khung_sang = None
+        gio_den = shift[1].strftime("%H:%M")
+        t1 = min(shift[1], now)
+    else:
+        if start.lower() == "dau_ca":
+            day = _parse_day(window.get("day"))
+            if day is not None and day != now.date():
+                raise dss.HoiLai("khung_nhieu_ngay")
+        ngay, gio_tu, gio_den, khung_sang = await dss.giai_khung(
+            start, end if end not in (None, "") else "bay_gio", svc, routing, token)
+        t0 = datetime(ngay.year, ngay.month, ngay.day, int(gio_tu[:2]), int(gio_tu[3:5]), tzinfo=VN)
+        t1 = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
     from_day = ngay - timedelta(days=1) if int(gio_tu[:2]) < PRODUCTION_DAY_START_HOUR else ngay
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
-              "from": from_day.isoformat(), "to": ngay.isoformat(),
+              "from": from_day.isoformat(), "to": t1.date().isoformat(),
               "displayType": "actual", "finalYn": "Y", "reflect": "Y", "state": "RUNNING"}
     try:
         items = await svc._fetch_all(routing, SCAN_PATH, params, token)
@@ -227,3 +320,24 @@ async def run(plan: Dict[str, Any]) -> Dict[str, Any]:
     return {"chat_text": "\n".join(lines),
             "rows": [{"factory": routing, "day": ngay.isoformat(), "start": gio_tu, "end": gio_den,
                       "total": total, "groups": result["groups"]}]}
+
+
+async def run(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Public entry for production_intraday. HoiLai / KhongThay, a
+    token declaration error and MesAuthError propagate exactly like
+    dem_serial_service (the /analyze branch turns the first two into
+    answers and the token errors into auth handling). Any other
+    unforeseen error returns the MES error answer with no numbers
+    instead of leaking an exception to /analyze."""
+    try:
+        return await _run_impl(plan)
+    except (dss.HoiLai, dss.KhongThay):
+        raise
+    except auth_plan.LOI_KHAI_BAO:
+        raise
+    except MesAuthError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - safety net for unforeseen errors only
+        logger.warning("[ProductionIntraday] unexpected error %s", type(exc).__name__)
+        locale = plan.get("locale") if isinstance(plan, dict) else "vi"
+        return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}

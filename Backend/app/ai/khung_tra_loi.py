@@ -2057,7 +2057,7 @@ _CAU: Dict[str, tuple] = {
           '사용한 시간대: %(tu)s(기본값, 오늘 MES 근무 달력 없음)부터 %(den)s까지.'),
     'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
           'From %(tu)s to %(den)s: %(tong)s products.',
-          ''),
+          '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),
     'pi_window_calendar': ('Từ đầu ca %(tu)s (theo lịch ca MES%(ca)s) đến %(den)s: %(tong)s sản phẩm.',
           'From the start of shift %(tu)s (per the MES work calendar%(ca)s) to %(den)s: %(tong)s products.',
           ''),
@@ -2066,13 +2066,13 @@ _CAU: Dict[str, tuple] = {
           ''),
     'pi_window_running': ('Số lấy lúc %(lay)s, ca còn đang chạy.',
           'Figures taken at %(lay)s; the shift is still running.',
-          ''),
+          '%(lay)s에 집계한 수치이며, 교대는 아직 진행 중입니다.'),
     'pi_window_truncated': ('Dữ liệu bị cắt nên số có thể chưa đủ.',
           'The data was truncated, so the figure may be incomplete.',
-          ''),
+          '데이터가 잘려서 수치가 부족할 수 있습니다.'),
     'ds_pi_chi_line_model': ('Trong ngày chỉ tách theo line hoặc model, bạn muốn tách theo line hay model?',
           'Within a day I can only split by line or model — line or model?',
-          ''),
+          '하루 내에서는 라인 또는 모델로만 나눌 수 있습니다. 라인으로 나눌까요, 모델로 나눌까요?'),
     'ds_nguon_lich': ('đầu ca đầu tiên theo lịch MES',
           'start of the first shift per the MES calendar',
           'MES 근무 달력의 첫 교대 시작'),
@@ -2205,17 +2205,14 @@ _CAU: Dict[str, tuple] = {
 }
 
 
-# 3.2-R pi_* Korean forms: the bai59 ratchet exempts only config/ontology.yaml,
-# so no new Korean literal may appear in any .py file. The Korean window
-# sentences below reuse the baseline-approved ds_khung_* templates (same
-# placeholders) with the total appended; the short notes fall back to the
-# English form, which carries no Korean literal either.
-_CAU["pi_window"] = (_CAU["pi_window"][0], _CAU["pi_window"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
+# 3.2-R pi_* Korean forms: the bare pi_window sentence and the short
+# pi_* notes now carry real Korean in the main table above (pinned by
+# the BASELINE_BO_SUNG_32R_B block in test_bai59_chap_nhan.py). Only
+# the two calendar window sentences below still reuse the
+# baseline-approved ds_khung_* templates (same placeholders) with the
+# total appended.
 _CAU["pi_window_calendar"] = (_CAU["pi_window_calendar"][0], _CAU["pi_window_calendar"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
 _CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["pi_window_calendar_error"][1], _CAU["ds_khung_loi_lich"][2] + " %(tong)s")
-_CAU["pi_window_running"] = (_CAU["pi_window_running"][0], _CAU["pi_window_running"][1], _CAU["pi_window_running"][1])
-_CAU["pi_window_truncated"] = (_CAU["pi_window_truncated"][0], _CAU["pi_window_truncated"][1], _CAU["pi_window_truncated"][1])
-_CAU["ds_pi_chi_line_model"] = (_CAU["ds_pi_chi_line_model"][0], _CAU["ds_pi_chi_line_model"][1], _CAU["ds_pi_chi_line_model"][1])
 
 
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:
