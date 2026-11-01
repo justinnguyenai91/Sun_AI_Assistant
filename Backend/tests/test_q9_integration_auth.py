@@ -173,6 +173,6 @@ finally:
     _shutil.rmtree(TMP2, ignore_errors=True)
 
 print("%d/%d cases passed" % (cases - fails, cases))
-print("DAT \u2014 %d loi / %d ca" % (fails, cases) if not fails else "HONG \u2014 %d loi / %d ca" % (fails, cases))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, cases))
 sys.exit(1 if fails else 0)
 
