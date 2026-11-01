@@ -310,7 +310,7 @@ GO_LIVE_MONTH = {"DJVN1": "2026-06"}
 FACT_DATE = {
     "fact_production_order": "o.i_plan_date::date",
     "fact_production_scan": "s.i_scan_date::date",
-    SCAN_ALL_TABLE: "(s.i_scan_time + interval '7 hours')::date",
+    SCAN_ALL_TABLE: "(s.i_scan_time + interval '07:00')::date",
     "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)",
     "fact_loss_time": "l.loss_date::date",
     "fact_work_calendar": "c.work_date::date",
@@ -1361,6 +1361,12 @@ EQ_VIEW = "eq"
 EQ_SRC = {"TMS": "eq_tms", "DJVN": "eq_djvn"}
 validate_source_mapping(EQ_SRC, "build_core.EQ_SRC")
 EQ_SCHEMAS = (EQ_VIEW,) + tuple(EQ_SRC.values())
+# Round 7 (group 3, direction (a)): load_eq also exposes the eq union as a view named
+# EQ_CORE_VIEW inside the SUN_CORE_VIEW schema (core.thong_so), because Backend readers
+# may only touch core.* relations. It is NOT part of ALL_TABLES: it is not built from
+# mes_core, it is (re)created by load_eq.base_sql on the nightly load path, after
+# build_sun_core has rebuilt the core schemas.
+EQ_CORE_VIEW = "thong_so"
 # Bang dung do cua load_eq (bang tam COPY, phan vung thang chua gan). Nap bi giet giua chung de lai chung toi lan nap
 # sau; sun_reader khong duoc cap quyen tren chung nen --check bo qua "khong SELECT duoc" rieng cac ten nay (khong thi
 # build_sun_core --check cua dem sau hong truoc khi load_eq kip don).

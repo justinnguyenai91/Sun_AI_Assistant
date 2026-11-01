@@ -1410,15 +1410,30 @@ def _sc_triggers() -> list:
 
 
 _SC_NODE_CODE_RE = re.compile(r"(?<![\w-])([A-Za-z]{1,5}\d{1,5}(?:-\d{1,5})?)(?![\w-])")
-_SC_FACTORY_TOKENS = {"FAC01", "DJVN1", "FAC01_CLOUD", "DJVN1_CLOUD"}
 _SC_PER_SHIFT_RE = re.compile(r"moi\s+ca|theo\s+ca|per\s+shift|by\s+shift", re.IGNORECASE)
+
+
+def _sc_factory_tokens() -> set:
+    """Factory codes that name a factory, not a node inside it (round 7, group 5):
+    derived at call time from the single live-factory source,
+    factory_registry.LIVE_MAP (law BAI57: no hand-written factory list) --
+    each live API code plus its _CLOUD alias, the same set the round-4
+    hand-written list held."""
+    from .factory_registry import LIVE_MAP
+
+    tokens = set()
+    for api in LIVE_MAP.values():
+        tokens.add(api)
+        tokens.add(api + "_CLOUD")
+    return tokens
 
 
 def _sc_has_node_code(t: str) -> bool:
     """A concrete node code (L1, WS1, CA01, TMS-012-0001): letters then digits, not a date fragment
     (dates start with digits and inner parts are blocked by the '-' lookbehind) and not a factory
-    code (FAC01 / DJVN1 name the factory, not a node inside it)."""
-    return any(m.group(1).upper() not in _SC_FACTORY_TOKENS for m in _SC_NODE_CODE_RE.finditer(t))
+    code (a live factory code names the factory, not a node inside it)."""
+    tokens = _sc_factory_tokens()
+    return any(m.group(1).upper() not in tokens for m in _SC_NODE_CODE_RE.finditer(t))
 
 
 def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:

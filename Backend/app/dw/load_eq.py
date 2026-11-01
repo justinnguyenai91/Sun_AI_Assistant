@@ -48,6 +48,7 @@ import time
 from app.dw import build_core as bc
 from app.dw import build_sun_core as bsc
 from app.dw import drive_fetch
+from app.dw import gio_vn
 from app.dw import load_raw as lr
 
 log = logging.getLogger("load_eq")
@@ -233,7 +234,7 @@ def last_state(dest: str, src: str):
 
 
 def write_manifest(dest: str, data: dict) -> None:
-    data["updated_at"] = dt.datetime.now().isoformat(timespec="seconds")
+    data["updated_at"] = dt.datetime.now(VN).isoformat(timespec="seconds")
     path = os.path.join(dest, MANIFEST_NAME)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -395,6 +396,16 @@ def base_sql() -> str:
                    for s in SRC.values() for c in DROPPED_COLS)
     # DROP + CREATE (khong CREATE OR REPLACE): doi cot/thu tu cot cua view thi REPLACE loi
     sql += "DROP VIEW IF EXISTS %s;\n" % _qual(VIEW, PARENT) + view_sql()
+    # Round 7 (group 3, direction (a) approved by S2 in PHAN-HOI-v7): Backend readers may only
+    # touch core.* relations (common law wins over design 4.4, no exception), so the same union
+    # is also exposed as core.thong_so, built here on the existing nightly load path. Nightly
+    # order is build_sun_core BEFORE load_eq, so this view is recreated after every core
+    # rebuild; eq.thong_so remains the load-side view and dw_reader reads core.thong_so.
+    sql += "CREATE SCHEMA IF NOT EXISTS %s;\n" % _q(bc.SUN_CORE_VIEW)
+    sql += "DROP VIEW IF EXISTS %s.%s;\n" % (_q(bc.SUN_CORE_VIEW), _q(bc.EQ_CORE_VIEW))
+    sql += view_sql(bc.SUN_CORE_VIEW)
+    sql += "GRANT USAGE ON SCHEMA %s TO %s;\n" % (_q(bc.SUN_CORE_VIEW), r)
+    sql += "GRANT SELECT ON %s.%s TO %s;\n" % (_q(bc.SUN_CORE_VIEW), _q(bc.EQ_CORE_VIEW), r)
     sql += "REVOKE ALL ON ALL TABLES IN SCHEMA %s FROM PUBLIC, %s;\n" % (names, r)
     sql += "REVOKE ALL ON SCHEMA %s FROM PUBLIC, %s;\n" % (names, r)
     sql += "GRANT USAGE ON SCHEMA %s TO %s;\n" % (names, r)
@@ -500,10 +511,12 @@ def swap_sql(src: str, attach, drop) -> str:
     return sql + "DROP TABLE IF EXISTS %s;\n" % _qual(schema, STAGE)
 
 
-# Vietnam time is fixed at +07:00 (no daylight saving). This is deliberately
-# NOT named VN_TZ: that name already holds the SQL time zone name used by
-# thoi_gian_sql, and redefining it broke the loaded timestamps.
-CUTOFF_TZ = dt.timezone(dt.timedelta(hours=7))
+# Vietnam time is fixed at +07:00 (no daylight saving). The tz object is the
+# shared one from gio_vn (law B64-2: no hand-rolled +7 in this module). This
+# is deliberately NOT named VN_TZ: that name already holds the SQL time zone
+# name used by thoi_gian_sql, and redefining it broke the loaded timestamps.
+VN = gio_vn.VN
+CUTOFF_TZ = VN
 
 
 def cutoff_comment_sql(src: str, cutoff) -> str:
@@ -517,7 +530,7 @@ def cutoff_comment_sql(src: str, cutoff) -> str:
     offset); anything else is a load error, never a guessed comment.
     """
     if src not in SRC:
-        raise LoadError("unknown eq source %r" % (src,))
+        raise LoadError("load_eq_unknown_source")
     if cutoff is None:
         return "COMMENT ON TABLE %s IS NULL;\n" % _qual(SRC[src], PARENT)
     if isinstance(cutoff, str):
@@ -531,13 +544,13 @@ def cutoff_comment_sql(src: str, cutoff) -> str:
                 try:
                     value = dt.datetime.fromisoformat(text + ":00")
                 except ValueError:
-                    raise LoadError("cutoff is not ISO 8601: %r" % (cutoff,)) from None
+                    raise LoadError("load_eq_cutoff_not_iso8601") from None
             else:
-                raise LoadError("cutoff is not ISO 8601: %r" % (cutoff,)) from None
+                raise LoadError("load_eq_cutoff_not_iso8601") from None
     elif isinstance(cutoff, dt.datetime):
         value = cutoff
     else:
-        raise LoadError("cutoff must be a datetime or ISO 8601 text, got %r" % (type(cutoff).__name__,))
+        raise LoadError("load_eq_cutoff_bad_type")
     if value.tzinfo is None:
         value = value.replace(tzinfo=CUTOFF_TZ)
     else:
@@ -674,7 +687,7 @@ def _run_locked(dest: str, sources, force: bool) -> dict:
             continue
         rec = {"source": src, "file": entry["name"], "id": entry["id"], "live_factory": lr.LIVE[src],
                "go_live": go_live(src), "status": "loading", "error": None,
-               "started_at": dt.datetime.now().isoformat(timespec="seconds")}
+               "started_at": dt.datetime.now(VN).isoformat(timespec="seconds")}
         t0 = time.time()
         try:
             load_source(src, entry, rec, old, force)
@@ -691,14 +704,14 @@ def _run_locked(dest: str, sources, force: bool) -> dict:
             except (LoadError, OSError) as e2:
                 log.error("%s: khong don duoc bang dung do: %s", src, e2)
         rec["secs"] = round(time.time() - t0, 1)
-        rec["finished_at"] = dt.datetime.now().isoformat(timespec="seconds")
+        rec["finished_at"] = dt.datetime.now(VN).isoformat(timespec="seconds")
         if rec["status"] == "ok" or not old:
             em["sources"][src] = rec
         else:
             # Ban cu con nguyen trong kho -> giu ban ghi cu (--check so voi no), kem loi lan nay
             em["sources"][src] = dict(old, last_error=rec["error"], last_error_file=entry["name"])
         write_manifest(dest, em)
-    em["last_run"] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "ok": result["ok"],
+    em["last_run"] = {"at": dt.datetime.now(VN).isoformat(timespec="seconds"), "ok": result["ok"],
                       "sources": dict(result["sources"]), "canh_bao": list(result["canh_bao"])}
     write_manifest(dest, em)
     return result

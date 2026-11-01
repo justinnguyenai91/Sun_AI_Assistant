@@ -205,7 +205,9 @@ raises_valueerror("merge: naive datetime raises",
                    lambda: merge_parts([_part("dw", T0.replace(tzinfo=None),
                                                  CUT, 1)]))
 
-# Ratchet (section 7): pure module, no error/OEE/loss/app/yaml/LLM imports.
+# Ratchet (section 7, amended round 7 per S2 ruling: common law B65-1 wins over the
+# design's stdlib-only invariant): pure module, no error/OEE/loss/yaml/LLM imports;
+# the single allowed app import is app.planner.chi_so (the one ratio source).
 with open(os.path.join(BACKEND, "app", "planner", "scan_compare.py"),
       encoding="utf-8") as f:
     tree = ast.parse(f.read())
@@ -215,7 +217,8 @@ for node in ast.walk(tree):
         imports.update(a.name.split(".")[0] for a in node.names)
     elif isinstance(node, ast.ImportFrom):
         imports.add((node.module or "").split(".")[0])
-check("scan_compare imports stdlib datetime/math only", imports <= {"datetime", "math"}, imports)
+check("scan_compare imports stdlib datetime/math + app.planner.chi_so only",
+      imports <= {"datetime", "math", "app"}, imports)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)

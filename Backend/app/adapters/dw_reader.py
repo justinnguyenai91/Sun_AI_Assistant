@@ -111,8 +111,10 @@ _SNAPSHOT_CASE = (
     + " ".join("WHEN %s THEN obj_description(to_regnamespace(%s)::oid, %s)" % (_sql_literal(api), _sql_literal(schema), _sql_literal("pg_namespace")) for api, schema in SNAPSHOT_SCHEMA.items())
     + " ELSE NULL END"
 )
-# Design 4.4 section 5 as fixed in section 8 (round 2): one parameterised query
-# over eq.thong_so. GROUPING SETS returns one total row (GROUPING = 1, the
+# Design 4.4 section 5 as fixed in section 8 (round 2), amended round 7 (group 3,
+# direction (a)): one parameterised query over core.thong_so, the core.* view of
+# the eq union that load_eq builds (common law: Backend readers touch core.*
+# only; the eq.* union stays on the load side). GROUPING SETS returns one total row (GROUPING = 1, the
 # DISTINCT count over the whole equipment set, never the sum of the per
 # equipment rows) plus one row per equipment. Serials exclude NULL and empty
 # serials; those rows are counted separately as unlabeled. The cutoff is the
@@ -124,7 +126,7 @@ SQL_RAW_SERIALS = (
     "count(DISTINCT NULLIF(serial_no, " + _sql_literal("") + ")) AS serials, "
     "count(*) FILTER (WHERE serial_no IS NULL OR serial_no = " + _sql_literal("") + ") AS unlabeled, "
     + _EQ_CUTOFF_CASE + " AS cutoff, " + _SNAPSHOT_CASE + " AS snapshot "
-    "FROM eq.thong_so WHERE factory = $1 AND equipment_id = ANY($2::bigint[]) "
+    "FROM core.thong_so WHERE factory = $1 AND equipment_id = ANY($2::bigint[]) "
     "AND thoi_gian_vn >= $3 AND thoi_gian_vn < $4 "
     "GROUP BY GROUPING SETS ((), (equipment_id))"
 )
@@ -1030,22 +1032,22 @@ def _raw_count(row: Any, col: str) -> int:
     try:
         value = row[col]
     except Exception as e:  # noqa: BLE001 -- any unreadable count is unavailability
-        raise DwUnavailable("raw_serials: unreadable %s" % col) from None
+        raise DwUnavailable("raw_serials_unreadable_%s" % col) from None
     if isinstance(value, bool):
-        raise DwUnavailable("raw_serials: unreadable %s" % col)
+        raise DwUnavailable("raw_serials_unreadable_%s" % col)
     if isinstance(value, int):
         count = value
     elif isinstance(value, float):
         if not math.isfinite(value) or value != int(value):
-            raise DwUnavailable("raw_serials: unreadable %s" % col)
+            raise DwUnavailable("raw_serials_unreadable_%s" % col)
         count = int(value)
     else:
         try:
             count = int(value)
         except (TypeError, ValueError):
-            raise DwUnavailable("raw_serials: unreadable %s" % col) from None
+            raise DwUnavailable("raw_serials_unreadable_%s" % col) from None
     if count < 0:
-        raise DwUnavailable("raw_serials: negative %s" % col)
+        raise DwUnavailable("raw_serials_negative_%s" % col)
     return count
 
 
@@ -1073,7 +1075,7 @@ def _parse_cutoff(comment: Any) -> Optional[datetime]:
 async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: datetime) -> Dict[str, Any]:
     """Distinct serial counts from the equipment warehouse (source (ii)) for one factory.
 
-    Runs exactly one parameterised query (SQL_RAW_SERIALS) over eq.thong_so
+    Runs exactly one parameterised query (SQL_RAW_SERIALS) over core.thong_so
     in the half-open window [t0, t1): the total row is the DISTINCT count
     over the whole equipment set, by_equipment holds one DISTINCT count per
     equipment, and unlabeled counts the rows whose serial is NULL or empty
@@ -1088,20 +1090,20 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
     unknown factory or any unreadable or negative count is DwUnavailable.
     """
     if not enabled():
-        raise DwUnavailable("warehouse reading is switched off")
+        raise DwUnavailable("warehouse_reading_switched_off")
     if isinstance(equipment_ids, (str, bytes)):
-        raise ValueError("raw_serials: equipment_ids must be a list of ids")
+        raise ValueError("raw_serials_equipment_ids_must_be_list")
     try:
         ids = list(equipment_ids)
     except TypeError:
-        raise ValueError("raw_serials: equipment_ids must be a list of ids") from None
+        raise ValueError("raw_serials_equipment_ids_must_be_list") from None
     if not ids:
-        raise ValueError("raw_serials: no equipment ids")
+        raise ValueError("raw_serials_no_equipment_ids")
     from app.planner.factory_registry import api_code
 
     fac = api_code(factory)
     if fac not in EQ_PARENT_SCHEMA:
-        raise DwUnavailable("raw_serials: unknown factory")
+        raise DwUnavailable("raw_serials_unknown_factory")
     rows = (await _run((SQL_RAW_SERIALS, (fac, ids, t0, t1))))[0]
     total_serials = None
     total_unlabeled = None
@@ -1112,12 +1114,12 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
         try:
             is_total = int(row["is_total"]) == 1
         except (KeyError, TypeError, ValueError):
-            raise DwUnavailable("raw_serials: unreadable is_total") from None
+            raise DwUnavailable("raw_serials_unreadable_is_total") from None
         serials = _raw_count(row, "serials")
         unlabeled = _raw_count(row, "unlabeled")
         if is_total:
             if total_serials is not None:
-                raise DwUnavailable("raw_serials: duplicate total row")
+                raise DwUnavailable("raw_serials_duplicate_total_row")
             total_serials = serials
             total_unlabeled = unlabeled
             try:
@@ -1131,14 +1133,14 @@ async def raw_serials(factory: str, equipment_ids: Any, t0: datetime, t1: dateti
         else:
             equipment_id = row["equipment_id"]
             if isinstance(equipment_id, bool) or equipment_id is None:
-                raise DwUnavailable("raw_serials: unreadable equipment_id")
+                raise DwUnavailable("raw_serials_unreadable_equipment_id")
             try:
                 equipment_id = int(equipment_id)
             except (TypeError, ValueError):
-                raise DwUnavailable("raw_serials: unreadable equipment_id") from None
+                raise DwUnavailable("raw_serials_unreadable_equipment_id") from None
             by_equipment[equipment_id] = serials
     if total_serials is None:
-        raise DwUnavailable("raw_serials: no total row")
+        raise DwUnavailable("raw_serials_no_total_row")
     snapshot = _snapshot(total_snapshot)
     if not snapshot and total_snapshot:
         snapshot = str(total_snapshot)

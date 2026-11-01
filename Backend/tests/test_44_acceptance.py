@@ -365,7 +365,7 @@ class FakeRawConn:
         if sql == dw_reader.SQL_SNAPSHOT:
             return [(SNAPSHOT_VERSION,)]
         if "thong_so" not in sql:
-            raise ValueError("unexpected SQL (not the snapshot or the eq.thong_so read): %r" % (sql,))
+            raise ValueError("unexpected SQL (not the snapshot or the core.thong_so read): %r" % (sql,))
         factory = next((_norm_factory(a) for a in args if isinstance(a, str)), None)
         ids = []
         for a in args:
@@ -483,8 +483,8 @@ def raw_cases():
         check("C7 raw_serials cutoff is parsed from the table comment, not scanned from the view",
               r["cutoff"] == datetime(2026, 10, 25, 9, 0, tzinfo=VN), r["cutoff"])
         check("raw_serials snapshot follows the other readers (dd/mm)", r["snapshot"] == "20/10", r["snapshot"])
-        check("C9 one raw_serials call runs exactly one SQL statement, touching eq.thong_so once",
-              len(warehouse.queries) == 1 and "thong_so" in warehouse.queries[0][0], warehouse.queries)
+        check("C9 one raw_serials call runs exactly one SQL statement, touching core.thong_so once",
+              len(warehouse.queries) == 1 and "core.thong_so" in warehouse.queries[0][0], warehouse.queries)
         r_dj = run(RAW_SERIALS("DJVN1", [101], T0, T1))
         check("raw_serials other factory is isolated (1 serial, its own cutoff)",
               r_dj["serials"] == 1 and r_dj["cutoff"] == datetime(2026, 10, 22, 8, 0, tzinfo=VN), r_dj)
@@ -501,7 +501,7 @@ def raw_cases():
         check("C7 malformed cutoff value in the comment: cutoff None", r_mc["cutoff"] is None, r_mc["cutoff"])
         warehouse.comments["FAC01"] = saved_comment
         raw_sql = [sql for sql, _ in warehouse.queries if "thong_so" in sql]
-        check("raw_serials reads eq.thong_so in parameterized SQL",
+        check("raw_serials reads core.thong_so in parameterized SQL",
               bool(raw_sql) and all("$" in sql for sql in raw_sql), raw_sql)
         # A string-built query changes text with its arguments; calls above differ in factory, ids and
         # comment, so a parameterized statement has ONE text. Fixed factory->schema constants (C9) may

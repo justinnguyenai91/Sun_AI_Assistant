@@ -101,5 +101,5 @@ raises_valueerror("rv merge gapped parts raises",
                    lambda: merge_parts([_part("dw", T0, T8, 5),
                                          _part("api", CUT, T12, 7)]))
 
-print("%s - %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "CO LOI", fails, total))
 sys.exit(1 if fails else 0)

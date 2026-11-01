@@ -110,8 +110,9 @@ def shape_cases():
           WAREHOUSE.last_args[0] == "FAC01" and list(WAREHOUSE.last_args[1]) == [10, 20]
           and WAREHOUSE.last_args[2] == T0 and WAREHOUSE.last_args[3] == T1)
     check("SQL is registered for _run", dw_reader.SQL_RAW_SERIALS in dw_reader.ALL_SQL)
-    check("SQL touches eq.thong_so with GROUPING SETS and DISTINCT",
-          "eq.thong_so" in dw_reader.SQL_RAW_SERIALS and "GROUPING SETS" in dw_reader.SQL_RAW_SERIALS
+    check("SQL touches core.thong_so with GROUPING SETS and DISTINCT (round 7 group 3: core.* only)",
+          "core.thong_so" in dw_reader.SQL_RAW_SERIALS and "FROM eq." not in dw_reader.SQL_RAW_SERIALS
+          and "GROUPING SETS" in dw_reader.SQL_RAW_SERIALS
           and "count(DISTINCT" in dw_reader.SQL_RAW_SERIALS)
     check("SQL window is half-open [t0, t1)", "thoi_gian_vn >= $3 AND thoi_gian_vn < $4" in dw_reader.SQL_RAW_SERIALS)
     check("SQL reads the cutoff comment and never scans for max", "obj_description" in dw_reader.SQL_RAW_SERIALS
