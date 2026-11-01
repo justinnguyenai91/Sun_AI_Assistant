@@ -142,6 +142,21 @@ function asNumber(v) {
   return Number.isFinite(n) ? n : 0;
 }
 
+// B109C: grouping dimension -> the column keys aggregateRows creates for it.
+// The display name of a dimension is the backend label of these keys
+// (columnTitle.dimTitle); keep this in sync with the dims.forEach below.
+export const DIM_KEYS = Object.freeze({
+  date: ["date"],
+  week: ["week"],
+  quarter: ["quarter"],
+  year: ["year"],
+  month: ["month"],
+  line: ["lineCode", "lineId", "lineName"],
+  model: ["modelCode", "modelName"],
+  status: ["productionStatusCode", "productionStatusLabel"],
+  processType: ["processTypeCode", "processTypeLabel"],
+});
+
 export function aggregateRows(rows, groupBy = []) {
   if (!Array.isArray(rows) || rows.length === 0) return [];
   const dims = Array.isArray(groupBy) ? groupBy.filter(Boolean) : [];

@@ -1,0 +1,64 @@
+luot:
+  - id: SYN-AUTH-SAI-1
+    cau: synthetic question 1
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: du_lieu}
+    that: {loai: chat, tra_loi: synthetic answer, error_code: mes_login_required}
+    ket_qua_that: SAI
+  - id: SYN-AUTH-SAI-2
+    cau: synthetic question 2
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: du_lieu}
+    that: {loai: chat, tra_loi: synthetic answer, error_code: mes_unauthorized}
+    ket_qua_that: SAI
+  - id: SYN-AUTH-DUNG
+    cau: synthetic question 3
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: chat}
+    that: {loai: chat, tra_loi: synthetic answer, error_code: mes_login_required}
+    ket_qua_that: DUNG
+  - id: SYN-UNKNOWN-SAI
+    cau: synthetic question 4
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: du_lieu}
+    that: {loai: chat, tra_loi: synthetic answer, error_code: internal_error}
+    ket_qua_that: SAI
+  - id: SYN-NOCODE-SAI
+    cau: synthetic question 5
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: du_lieu}
+    that: {loai: chat, tra_loi: synthetic answer}
+    ket_qua_that: SAI
+  - id: SYN-NOCODE-DUNG
+    cau: synthetic question 6
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: chat}
+    that: {loai: chat, tra_loi: synthetic answer}
+    ket_qua_that: DUNG
+  - id: SYN-PASS-1
+    cau: synthetic question 7
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: chat}
+    that: {loai: chat, tra_loi: synthetic answer}
+    ket_qua_that: DUNG
+  - id: SYN-PASS-2
+    cau: synthetic question 8
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: chat}
+    that: {loai: chat, tra_loi: synthetic answer}
+    ket_qua_that: DUNG
+  - id: SYN-FAIL-1
+    cau: synthetic question 9
+    cham: day_du
+    phien_ban_prod: prod
+    ky_vong: {loai: du_lieu}
+    that: {loai: chat, tra_loi: synthetic answer}
+    ket_qua_that: SAI

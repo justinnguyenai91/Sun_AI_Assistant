@@ -1044,6 +1044,8 @@ UNIT = [
      ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
     ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
+    ("Eval Q9 — failed integration/auth turns leave the understanding score, listed separately, separate gate (MUSE-13-Q9)", ["tests/test_q9_integration_auth.py"], ""),
+    ("L0 Q9 — hoi_quy_chat_that splits integration/auth turns out of the understanding score, both measures, separate gate (MUSE-13-Q9 round 2)", ["tests/test_q9_l0_integration_auth.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
@@ -1498,6 +1500,12 @@ UNIT = [
      "trị bí mật của lượt; production_order_search + làm giàu PO + tải file qua gateway; lỗi nói ra (không []); "
      "đầu-cuối /analyze; mes_source.py đã xoá. Đỏ trên 04530792 (67/125)",
      ["tests/test_bai55.py"], ""),
+    ("MUSE-B105 (3.7): the 'not supported' sentence names the part that really mismatches - reason recorded "
+     "by QueryBuilder.diagnose (action / metric / dimension), one sentence builder only "
+     "(planner/unsupported_reason.py), vi/en/ko labels only in ontology (labels / khung.cau_chung); "
+     "4 mismatch kinds x vi/en/ko through the real /analyze + full labels + no technical key leaked + "
+     "unknown reason -> generic sentence + 3 mutations + guard-scope table (443 rows) + English-name ratchet",
+     ["tests/test_b105.py"], ""),
     ("BÀI 55 tester độc lập: token ở tuple/list lồng/chuỗi lạ, MES lỗi (500/404/599, ReadError/ConnectTimeout/"
      "WriteError/PoolTimeout, 200 HTML/chuỗi/số) × 4 câu chat → /analyze: HTTP 200 + câu B93, không 500, không "
      "lộ token (response + log); lỗi lạ cùng 500 internal_error ở mọi cửa; template trỏ /report không gọi MES; "
@@ -1557,6 +1565,12 @@ UNIT = [
     ("MUSE P4-GHEP: thời gian ghép (hậu tố am/pm từ yaml)", ["tests/test_thoi_gian_ghep.py"], ""),
     ("MUSE P4: cờ tắt P4 giữ hành vi sun/job", ["tests/test_p4_co_tat.py"], ""),
     ("MUSE P4-GHEP-V3 người chấm", ["tests/test_rv_MHM_P4_GHEP_V3.py"], ""),
+    # 3.4 MHM-P5-CHO: trang thai cho bo sung (cho_bo_sung.py). KHONG dang ky test_mhm_p5_cho_bo_sung_chap_nhan (A3/A4 do den khi bat co P4 bo_nhan_cau_yaml).
+    ("MUSE P5-CHO: cho_bo_sung.ghi/thu_ghep, 11 ca", ["tests/test_cho_bo_sung.py"], ""),
+    ("MUSE P5-CHO người chấm: khung gio chu/EN, bien 10 phut, 11 ca", ["tests/test_rv_MHM_P5_CHO.py"], ""),
+    ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
+    ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
+    ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun/correct_question + English-name ratchet, 36 cases", ["tests/test_b108_rerun_unit.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),
@@ -1624,6 +1638,10 @@ UNIT = [
     ("B109 — tiêu đề cột giao diện lấy từ columns.NHAN: planner_result.column_labels mọi view × vi/en/ko, khoá phái "
      "sinh, bảng rỗng; FE dùng nhãn backend trước (node --test + kiểm tĩnh); eval A11b/c/d required_labels",
      ["tests/test_b109_nhan_cot.py"], ""),
+    ("MUSE-B109C — nhãn theo bảng (truy_vet) + nhãn cột dẫn xuất FE, mọi bảng × vi/en/ko, ca âm khoá lạ",
+     ["tests/test_b109c_labels.py"], ""),
+    ("MUSE-B109C — FE: nhãn ko từ nguồn chung (terms/ui ko), dimTitle/merge, ba hàm D3 qua t()/dimTitle",
+     ["tests/test_b109c_frontend.py"], ""),
     # B111 (luat B1): /analyze khong token -> "can dang nhap MES" vi/en/ko, 0 luot MES, khong token dich vu tren luot
     # HTTP (ke ca X-API-Key dung); dich_vu(ly_do) chi voi ly do khai bao; /files/mes + /export 401 khi khong token
     ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "

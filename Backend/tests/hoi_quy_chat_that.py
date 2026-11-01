@@ -22,7 +22,8 @@ Map phan hoi -> dang `that` (suy tu app.py / response_blocks.answer_kind, KHONG 
   entity: decision.entity. ke_hoach: tu decision (entity, filters.from/to, group_by, filters con lai -> bo_loc_khac);
         nha_may: decision.nha_may / decision.factory / filters.factory neu co, khong thi None; template_id: None neu thieu.
         pham_vi / hien_thi: None (he thong chua co khung nay).
-  tra_loi: chat_text. Truong khong suy duoc de None; cham() khi thieu ke_hoach/tra_loi chi cham loai + entity.
+  tra_loi: chat_text. error_code: truong `error` co cau truc cua phan hoi (khong doc chat_text).
+  Truong khong suy duoc de None; cham() khi thieu ke_hoach/tra_loi chi cham loai + entity.
 NGAY: ky vong from/to co dinh theo thoi_diem_vn goc. Khi ngay chay != ngay goc cua luot -> BO so from/to
 (ghi chu "khac ngay"); KHONG tu doi ngay.
 """
@@ -36,6 +37,14 @@ import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import yaml
+
+try:
+    import integration_auth
+except ImportError:  # run from another directory: load the sibling module
+    _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
+    if _TESTS_DIR not in sys.path:
+        sys.path.insert(0, _TESTS_DIR)
+    import integration_auth
 
 _TESTS = os.path.dirname(os.path.abspath(__file__))
 _BACKEND = os.path.dirname(_TESTS)
@@ -298,9 +307,38 @@ def bao_cao_that(luot, ra=print):
     cr = sum(1 for r in dd_dong if _tim_tay(r[0]) == "CHUA_RO")
     mp_d = sum(1 for r in mp_dong if _tim_tay(r[0]) == "DUNG")
     mp_cr = sum(1 for r in mp_dong if _tim_tay(r[0]) == "CHUA_RO")
+    # Q9: failed turns whose stored `that.error_code` is an integration/auth
+    # code leave the understanding score and form their own section. The
+    # section and the understanding turns partition every scored turn, so
+    # a turn can never disappear from both scores.
+    auth_entries = []
+    auth_obj = set()
+    for l, dat, _ld in dong:
+        reason = integration_auth.l0_integration_auth_reason(l, auto_pass=dat)
+        if reason is not None:
+            auth_entries.append({"id": l["id"], "reason": reason})
+            auth_obj.add(id(l))
+    non_auth = [r for r in dong if id(r[0]) not in auth_obj]
+    dd_non = [r for r in non_auth if r[0]["cham"] == "day_du"]
+    mp_non = [r for r in non_auth if r[0]["cham"] == "mot_phan"]
+    nd_new = len(dd_non)
+    d_new = sum(1 for r in dd_non if _tim_tay(r[0]) == "DUNG")
+    cr_new = sum(1 for r in dd_non if _tim_tay(r[0]) == "CHUA_RO")
+    mp_d_new = sum(1 for r in mp_non if _tim_tay(r[0]) == "DUNG")
+    mp_cr_new = sum(1 for r in mp_non if _tim_tay(r[0]) == "CHUA_RO")
+    auto_new_passed = sum(1 for r in non_auth if r[1])
+    auto_dd_new_passed = sum(1 for r in dd_non if r[1])
     ra("TAY DUNG / day_du             : " + pc(d, nd))
     ra("TAY DUNG / (day_du - CHUA_RO) : " + pc(d, nd - cr))
     ra("TAY DUNG / (mot_phan - CHUA_RO), rieng: " + pc(mp_d, len(mp_dong) - mp_cr))
+    ra("")
+    ra("HIEU CAU (moi, tru INTEGRATION_AUTH):")
+    ra("  TAY DUNG / day_du (moi)             : " + pc(d_new, nd_new))
+    ra("  TAY DUNG / (day_du - CHUA_RO) (moi) : " + pc(d_new, nd_new - cr_new))
+    ra("  TAY DUNG / (mot_phan - CHUA_RO) (moi), rieng: " + pc(mp_d_new, len(mp_non) - mp_cr_new))
+    ra("  TU DONG dat, toan bo (moi)        : " + pc(auto_new_passed, len(non_auth)))
+    ra("  TU DONG dat, cham=day_du (moi)    : " + pc(auto_dd_new_passed, nd_new))
+    ra("INTEGRATION_AUTH = %d: %s" % (len(auth_entries), integration_auth.format_integration_auth(auth_entries)))
     ra("theo phien ban prod (tay DUNG / tong ; tu dong dat):")
     pb = {}
     for l, dat, _ in dong:
@@ -350,12 +388,25 @@ def bao_cao_that(luot, ra=print):
     ra("  dung_tay (day_du, bo CHUA_RO): " + pc(d, nd - cr))
     ra("  dung_tay mot_phan (rieng)    : " + pc(mp_d, len(mp_dong) - mp_cr))
     ra("  tu_dong (tong, day_du)       : " + pc(*tl([r for r in dong if r[0]["cham"] == "day_du"], lambda r: r[1])))
+    ra("  dung_tay_hieu_cau (day_du, bo CHUA_RO) : " + pc(d_new, nd_new - cr_new))
+    ra("  dung_tay_hieu_cau mot_phan (rieng)    : " + pc(mp_d_new, len(mp_non) - mp_cr_new))
+    ra("  tu_dong_hieu_cau (tong)              : " + pc(auto_new_passed, len(non_auth)))
+    ra("  tu_dong_hieu_cau (day_du)            : " + pc(auto_dd_new_passed, nd_new))
+    ra("  integration_auth = %d" % len(auth_entries))
+    ra("  integration_auth (id=code)           : %s" % integration_auth.format_integration_auth(auth_entries))
     ra("  tra_so_khi_khung_chua_chac = %d" % len(ts_ids))
     ra("  menu_chung = %d" % len(mc_ids))
     ra("  dap_an can_duyet = %d%s" % (cd, " -> TAM" if cd else ""))
     ra("  (ca dung bo qua: %d)" % len(ca_dung))
     tong.update(n=n, dat=sum(1 for r in dong if r[1]), tay_dung=d, chua_ro=cr, day_du=nd, mot_phan=len(mp_dong), tay_dung_mot_phan=mp_d, lech=len(lech), can_duyet=cd,
-                ca_dung=len(ca_dung), tra_so=ts_ids, menu_chung=mc_ids, menu_khong_dem=mc_khong_dem, ty_le_ma=ty_le_ma)
+                ca_dung=len(ca_dung), tra_so=ts_ids, menu_chung=mc_ids, menu_khong_dem=mc_khong_dem, ty_le_ma=ty_le_ma,
+                integration_auth=auth_entries, integration_auth_count=len(auth_entries),
+                legacy_tay_dung=d, legacy_tay_total=nd - cr, legacy_auto_passed=sum(1 for r in dong if r[1]), legacy_auto_total=n,
+                understanding_tay_dung=d_new, understanding_tay_total=nd_new - cr_new,
+                understanding_day_du=nd_new, understanding_chua_ro=cr_new,
+                understanding_tay_dung_mot_phan=mp_d_new, understanding_mot_phan_total=len(mp_non) - mp_cr_new,
+                understanding_auto_passed=auto_new_passed, understanding_auto_total=len(non_auth),
+                understanding_auto_day_du_passed=auto_dd_new_passed, understanding_auto_day_du_total=nd_new)
     return tong
 
 
@@ -388,7 +439,9 @@ def phan_hoi_sang_that(resp):
               "nha_may": dec.get("nha_may") or dec.get("factory") or flt.get("factory"),
               "from": flt.get("from") or dec.get("from"), "to": flt.get("to") or dec.get("to"),
               "group_by": dec.get("group_by"), "bo_loc_khac": khac or None}
-    return {"loai": loai, "entity": ent, "ke_hoach": kh, "tra_loi": resp.get("chat_text")}
+    _err = resp.get("error")
+    return {"loai": loai, "entity": ent, "ke_hoach": kh, "tra_loi": resp.get("chat_text"),
+            "error_code": _err if isinstance(_err, str) else None}
 
 
 def _goi(url, key, cau, sid, nha_may):
@@ -402,7 +455,7 @@ def _goi(url, key, cau, sid, nha_may):
         return json.loads(r.read().decode("utf-8"))
 
 
-def chay(gioi_han=None):
+def chay(gioi_han=None, prod_integration_count=None):
     url = os.environ.get("HOI_QUY_URL")
     key = (os.environ.get("HOI_QUY_API_KEY") or "").strip()
     if not (url or "").strip() or not key:
@@ -434,7 +487,12 @@ def chay(gioi_han=None):
         l["_cham"] = (dat, ld)  # tong ket dung dung ket qua nay, khong cham lai voi so_ngay=True
         print("%-16s %-50s %s %s" % (l["id"], str(l["cau"])[:50], "DAT" if dat else "KHONG", "; ".join(ld)))
     print("khong chay cong cu khi trang thai 1-4: %d luot vi pham (muc tieu 0)" % khong_cc)
-    bao_cao_that(kq)
+    tong = bao_cao_that(kq)
+    if prod_integration_count is not None:
+        ok = integration_auth.integration_gate_ok(tong["integration_auth_count"], prod_integration_count)
+        print("GATE integration_auth: %d vs prod %d -> %s"
+              % (tong["integration_auth_count"], prod_integration_count, "PASS" if ok else "FAIL"))
+        return 0 if ok else 1
     return 0
 
 
@@ -443,13 +501,20 @@ def main(argv=None):
     ap.add_argument("--that", action="store_true", help="cham `that` da luu (mac dinh, 0 mang)")
     ap.add_argument("--chay", action="store_true", help="TON GROQ: gui toi HOI_QUY_URL")
     ap.add_argument("--gioi-han", type=int, default=None)
+    ap.add_argument("--prod-integration-count", type=int, default=None,
+                    help="prod integration/auth turn count; higher current count -> exit 1")
     a = ap.parse_args(argv)
     if a.chay:
-        return chay(a.gioi_han)
+        return chay(a.gioi_han, a.prod_integration_count)
     luot = doc_fixture()
     if a.gioi_han:
         luot = luot[:a.gioi_han]
-    bao_cao_that(luot)
+    tong = bao_cao_that(luot)
+    if a.prod_integration_count is not None:
+        ok = integration_auth.integration_gate_ok(tong["integration_auth_count"], a.prod_integration_count)
+        print("GATE integration_auth: %d vs prod %d -> %s"
+              % (tong["integration_auth_count"], a.prod_integration_count, "PASS" if ok else "FAIL"))
+        return 0 if ok else 1
     return 0
 
 

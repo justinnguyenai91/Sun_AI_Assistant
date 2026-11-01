@@ -21,6 +21,16 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 import run_eval  # noqa: E402
 from app.planner import time_expressions  # noqa: E402
 
+import datetime as _dt
+from app.dw import gio_vn as _gio_vn
+
+# Fixed clock shared with the product (gio_vn): October 2026 stays the
+# open period whatever the real run date is, so T04/T05/T06/T13/T14 keep
+# their open-period meaning and T01-T03 keep their closed-period meaning.
+_FIXED_NOW = _dt.datetime(2026, 10, 31, 10, 0, tzinfo=_gio_vn.VN)
+_ORIG_BAY_GIO = _gio_vn.bay_gio
+_gio_vn.bay_gio = lambda now=None: _ORIG_BAY_GIO(now if now is not None else _FIXED_NOW)
+
 WH = run_eval.WAREHOUSE_ENTITY
 fails = 0
 total = 0

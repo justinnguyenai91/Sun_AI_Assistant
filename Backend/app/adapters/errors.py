@@ -85,10 +85,23 @@ class MesChuaCoApi(Exception):
     -> nguoi hoi nhan "MES loi 404" (sai: MES khong loi, Sun chua co API cho cau nay) va plan di ra ngoai.
     app.py tra cau CAU_THEO_MA["mes_chua_co_api"]; entity / metrics chi de ghi log."""
 
-    def __init__(self, entity=None, metrics=None):
+    def __init__(self, entity=None, metrics=None, mismatch=None, dimensions=None, action=None):
         self.entity = entity
         self.metrics = metrics
+        # B105: the mismatch kind recorded by the layer that knows it
+        # (QueryBuilder.diagnose -> execution_plan["mismatch"]), carried with the
+        # error to the single answer builder; never re-derived from text or group_by.
+        _kinds = mismatch if isinstance(mismatch, (list, tuple)) else []
+        self.mismatch = [k for k in ("action", "metric", "dimension") if k in _kinds]
+        if isinstance(dimensions, str):
+            dimensions = [c.strip() for c in dimensions.split(",") if c.strip()]
+        self.dimensions = [str(c) for c in (dimensions or []) if str(c).strip()]
+        self.action = str(action) if action else None
         super().__init__("chua co API MES cho ke hoach nay (entity=%s)" % (entity,))
+
+    def to_dict(self) -> dict:
+        return {"entity": self.entity, "metrics": list(self.metrics) if isinstance(self.metrics, list) else self.metrics,
+                "mismatch": list(self.mismatch), "dimensions": list(self.dimensions), "action": self.action}
 
 
 class ThieuNhaMay(Exception):

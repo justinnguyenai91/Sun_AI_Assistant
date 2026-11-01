@@ -19,5 +19,8 @@
   "feedbackSend": "Gửi",
   "feedbackCancel": "Huỷ",
   "feedbackSaved": "Đã ghi nhận, cảm ơn bạn.",
-  "feedbackError": "Chưa gửi được đánh giá, bạn thử bấm lại sau nhé."
+  "feedbackError": "Chưa gửi được đánh giá, bạn thử bấm lại sau nhé.",
+  "dataBy": "Dữ liệu theo {dims}",
+  "dataTable": "Bảng dữ liệu",
+  "groupHideWarning": "Lưu ý: bạn đã ẩn cột thuộc group by ({titles}) nên có thể gây hiểu nhầm khi đọc bảng."
 }

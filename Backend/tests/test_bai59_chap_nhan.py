@@ -809,6 +809,17 @@ for _f, _cnt in BASELINE_BO_SUNG_32R_A.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for B108 rerun (S2 approved 01/11 when merging lot B108-m1): the 4 Korean
+# retry phrases of the closed set in config/rerun.yaml. Pinned by hash, so any further Korean line in
+# that file still trips the ratchet.
+BASELINE_BO_SUNG_B108 = {
+    'config/rerun.yaml': {'41096309e353': 1, '833fe46c643b': 1, '3b5d506bf6c7': 1, 'e0870d6536d6': 1},
+}
+for _f, _cnt in BASELINE_BO_SUNG_B108.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 # Supplementary baseline for MUSE-32R-b v2: 4 Korean strings in the
 # shared answer-template source ai/khung_tra_loi.py (not scattered app code).
@@ -825,6 +836,34 @@ BASELINE_BO_SUNG_32R_B = {
     },
 }
 for _f, _cnt in BASELINE_BO_SUNG_32R_B.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
+# Supplementary baseline for MUSE-B109C: 7 Korean labels in the shared
+# column-label source app/columns.py (columns._NHAN, the allowed shared
+# label source per the B109C task item 2), not scattered app code. Each
+# hash is one new ko label; 공정 유형 already existed once, so its count
+# rises by exactly 1 (1 -> 2). Any other new Hangul string still fails.
+BASELINE_BO_SUNG_B109C = {
+    'columns.py': {
+        # quarter: 분기
+        '22e0133718e8': 1,
+        # year: 연도
+        'afd218a26904': 1,
+        # lineId: 라인 ID
+        'd10a8dac176a': 1,
+        # productionStatusCode: 생산 상태 코드
+        '6174e273f14b': 1,
+        # productionStatusLabel: 생산 상태
+        'c7a35e142b96': 1,
+        # processTypeCode: 공정 유형 코드
+        '258c53f6b1ba': 1,
+        # processTypeLabel: 공정 유형 (second occurrence)
+        'a26df24999e1': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_B109C.items():
     _b = BASELINE_RATCHET.setdefault(_f, {})
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n

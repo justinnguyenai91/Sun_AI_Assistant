@@ -51,9 +51,10 @@ CAU = {
             "ko": "TMS 2026년 9월 OEE 보여줘"},
     "dung": {"vi": "loss time theo máy TMS tháng 9/2026", "en": "show machine loss time at TMS for September 2026",
              "ko": "TMS 2026년 9월 설비별 loss time 보여줘"},
-    "loi": {"vi": "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026",
-            "en": "show the defect rate by process at TMS for September 2026",
-            "ko": "TMS 2026년 9월 공정별 불량률 보여줘"},
+    # B105 (deliberate): vehicle question re-routed, guard now refuses month+processType for production
+    "loi": {"vi": "tỷ lệ lỗi theo line TMS tháng 9/2026",
+            "en": "show the defect rate by line at TMS for September 2026",
+            "ko": "TMS 2026년 9월 라인별 불량률 보여줘"},
 }
 LOAI = ("sl", "oee", "dung", "loi")
 LOC = ("vi", "en", "ko")
@@ -388,9 +389,15 @@ def kiem(kq, log, goc_kq=None, ds=None):
             # -> luot 2 goi lai MES, gap 500 -> phai la cau B93 (khong 500, khong rong)
             a, b = lk
             check("%s: luot 1 MES 200 khong loi (duoc %s)" % (ten, a["error"]), a["error"] is None, a["chat_text"][:200])
-            check("%s: luot 2 POST khong cache -> goi lai MES (goi %s)" % (ten, b["goi"]),
-                  "/process-defect/search-v2" in b["goi"])
-            check("%s: luot 2 MES 500 -> cau B93 loi 500 (duoc %s)" % (ten, b["error"]), la_cau_b93(b, "vi", 500),
+            # B105 (deliberate): the defect vehicle question now takes the defect-rate route (defect + production
+            # steps). On prod 454866e8 that route answers turn 2 from turn 1 without any MES call (measured: goi []),
+            # so either outcome is accepted, nothing in between: re-call MES -> the B93 500 sentence, or no call ->
+            # exactly turn 1's answer with no error.
+            _recall = "/process-defect/search-v2" in b["goi"]
+            check("%s: luot 2 goi lai MES -> cau B93 loi 500, hoac khong goi -> y het luot 1 (goi %s, error %s)" % (
+                ten, b["goi"], b["error"]),
+                  la_cau_b93(b, "vi", 500) if _recall else
+                  (b["goi"] == [] and b["error"] is None and b["chat_text"] == a["chat_text"]),
                   b["chat_text"][:200])
         elif ten.startswith("cache_5xx_"):
             a, b = lk

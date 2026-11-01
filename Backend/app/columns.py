@@ -46,6 +46,15 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "month": ("Tháng", "Month", "월"),
     "date": ("Ngày", "Date", "날짜"),
     "week": ("Tuần", "Week", "주"),
+    # B109C: keys aggregateRows creates as grouping columns (were missing here,
+    # so their titles fell back to the FE terms table in en for ko).
+    "quarter": ("Quý", "Quarter", "분기"),
+    "year": ("Năm", "Year", "연도"),
+    "lineId": ("Mã line (ID)", "Line ID", "라인 ID"),
+    "productionStatusCode": ("Mã trạng thái sản xuất", "Production status code", "생산 상태 코드"),
+    "productionStatusLabel": ("Trạng thái sản xuất", "Production status", "생산 상태"),
+    "processTypeCode": ("Mã loại công đoạn", "Process type code", "공정 유형 코드"),
+    "processTypeLabel": ("Loại công đoạn", "Process type", "공정 유형"),
     "shift": ("Ca", "Shift", "근무조"),
     "model": ("Model", "Model", "모델"),
     "modelCode": ("Mã model", "Model code", "모델 코드"),
@@ -229,6 +238,17 @@ NHAN_THEO_BANG: Dict[str, Dict[str, Dict[str, str]]] = {
     },
 }
 
+# B109C: which decision entity uses a per-table label set. Single mapping
+# shared by app.py (planner_result.column_labels) and response_blocks
+# (blocks.columns for trace tables). Every table in NHAN_THEO_BANG must
+# have an entity here, otherwise its per-table labels never reach the client.
+TABLE_BY_ENTITY: Dict[str, str] = {"trace": "truy_vet"}
+
+
+def table_for_entity(entity: Any) -> Optional[str]:
+    """Per-table label set for a decision entity (None = shared labels)."""
+    return TABLE_BY_ENTITY.get(str(entity or ""))
+
 # Khoa phai sinh (synthesis._summarize_by_line): "<khoa>__<hau to>" -> nhan goc + hau to theo ngon ngu.
 HAU_TO: Dict[str, Tuple[str, str, str]] = {
     "gop": (" (Σtử÷Σmẫu)", " (Σnum÷Σden)", " (Σ분자÷Σ분모)"),
@@ -270,11 +290,12 @@ def co_nhan(khoa: Any) -> bool:
     return bool(goc) and hau in HAU_TO and co_nhan(goc)
 
 
-def nhan_cot(rows: Any, locale: Any = "vi") -> Dict[str, str]:
+def nhan_cot(rows: Any, locale: Any = "vi", table: Optional[str] = None) -> Dict[str, str]:
     """B109: {khoa: nhan theo ngon ngu cua luot} cho MOI cot co nhan cua bang `rows` (planner_result.data).
 
     Client ve bang tu planner_result.data (FE Sun) doc nhan o day thay vi tu dung bang nhan thu hai; khoa khong co nhan
-    thi KHONG co mat (client tu xu ly). rows rong / khong phai list -> {}."""
+    thi KHONG co mat (client tu xu ly). rows rong / khong phai list -> {}. B109C: `table` la bang nhan rieng
+    (NHAN_THEO_BANG) cua bang nay; nhan rieng thang nhan chung cho cung khoa, giong blocks.columns."""
     out: Dict[str, str] = {}
     if not isinstance(rows, list):
         return out
@@ -284,7 +305,23 @@ def nhan_cot(rows: Any, locale: Any = "vi") -> Dict[str, str]:
         for k in r:
             k = str(k)
             if k not in out and co_nhan(k):
-                out[k] = nhan(k, locale)
+                out[k] = nhan(k, locale, table)
+    return out
+
+
+def all_labels(locale: Any = "vi", table: Optional[str] = None) -> Dict[str, str]:
+    """B109C: {khoa: nhan} cho MOI khoa co nhan (NHAN + nhan rieng cua `table`).
+
+    Source for the labels of columns the client derives itself (aggregateRows:
+    month/total*/avg*...): those keys are not in planner_result.data, so they
+    are absent from nhan_cot, but their labels live in this same table. The
+    client merges these under column_labels (which wins on shared keys), so
+    no second hand-written label table is needed on the client."""
+    out: Dict[str, str] = {}
+    for k in NHAN:
+        out[k] = nhan(k, locale, table)
+    for k in NHAN_THEO_BANG.get(table or "", {}):
+        out[k] = nhan(k, locale, table)
     return out
 
 

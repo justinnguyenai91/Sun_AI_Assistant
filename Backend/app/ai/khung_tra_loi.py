@@ -480,6 +480,8 @@ _CAU: Dict[str, tuple] = {
     # Design 4.3 law 6: an element missing from the warehouse and not found in
     # the MES catalogue (or with no catalogue endpoint available at all).
     "kg_not_in_catalog": _cau_chung("kg_not_in_catalog"),
+    # MUSE-B108: rerun / corrected-question note, via the shared text source.
+    "rerun_previous": _cau_chung("rerun_previous"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",
                           "Not covered yet: %(names)s.",
                           "아직 답변할 수 없습니다: %(names)s."),

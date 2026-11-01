@@ -19,5 +19,8 @@
   "feedbackSend": "Send",
   "feedbackCancel": "Cancel",
   "feedbackSaved": "Saved, thank you.",
-  "feedbackError": "Couldn't send your feedback, please try again later."
+  "feedbackError": "Couldn't send your feedback, please try again later.",
+  "dataBy": "Data by {dims}",
+  "dataTable": "Data Table",
+  "groupHideWarning": "Note: you've hidden group-by key columns ({titles}), which may be misleading."
 }

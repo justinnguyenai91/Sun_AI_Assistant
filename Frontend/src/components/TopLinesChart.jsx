@@ -9,10 +9,13 @@ import {
   Legend,
 } from 'chart.js';
 import { t } from '../utils/i18n.js';
+import { chooseColumnTitle } from '../utils/columnTitle.js';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip, Legend);
 
-export default function TopLinesChart({ rows = [], topN = 10, locale = 'en' }) {
+// B109C: legend = backend label of totalPlanQty/totalActualQty (column_labels);
+// terms.* is only the fallback.
+export default function TopLinesChart({ rows = [], topN = 10, locale = 'en', columnLabels = null }) {
   const data = useMemo(() => {
     // aggregate by lineName or lineId
     const map = new Map();
@@ -32,14 +35,14 @@ export default function TopLinesChart({ rows = [], topN = 10, locale = 'en' }) {
       labels: top.map((t) => t.line),
       datasets: [
         {
-          label: t('terms.plannedQty', locale),
+          label: chooseColumnTitle('totalPlanQty', columnLabels, () => t('terms.plannedQty', locale)),
           backgroundColor: 'rgba(54,162,235,0.6)',
           borderColor: 'rgba(54,162,235,1)',
           borderWidth: 1,
           data: top.map((t) => t.plan),
         },
         {
-          label: t('terms.actualQty', locale),
+          label: chooseColumnTitle('totalActualQty', columnLabels, () => t('terms.actualQty', locale)),
           backgroundColor: 'rgba(75,192,192,0.6)',
           borderColor: 'rgba(75,192,192,1)',
           borderWidth: 1,
@@ -47,7 +50,7 @@ export default function TopLinesChart({ rows = [], topN = 10, locale = 'en' }) {
         },
       ],
     };
-  }, [rows, topN, locale]);
+  }, [rows, topN, locale, columnLabels]);
 
   const options = {
     responsive: true,

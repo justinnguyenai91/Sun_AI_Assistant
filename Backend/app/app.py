@@ -3670,6 +3670,80 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
+        # MUSE-B108: rerun note / question of this turn (None = ordinary turn).
+        _rerun_note = None
+        _rerun_question = None
+        _pending_for_rerun = None
+        # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
+        # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
+        # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
+        try:
+            _ctx_cho = await context_manager.get_context(session_id) or {}
+            _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
+            if isinstance(_muc_cho, dict):
+                # MUSE-B108: keep the pending question for a retry/correction turn:
+                # the block below clears the key before the retry logic runs.
+                _pending_for_rerun = _muc_cho
+                from app.planner import cho_bo_sung as _cho_bs
+
+                _ghep_cho = _cho_bs.thu_ghep(
+                    _muc_cho, user_input, nha_may=factory_code,
+                    nha_may_goc=(_ctx_cho.get("factory_code") or factory_code))
+                try:
+                    _xoa_cho = await context_manager.update_context(session_id, {"cho_bo_sung": None})
+                    if _xoa_cho is False:
+                        logger.warning("[ChoBoSung] xoa khoa khong commit (DB tat / khong phien)")
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_cho:
+                    logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
+                if _ghep_cho:
+                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
+                    user_input = _ghep_cho
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _e_cho:
+            logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
+        # MUSE-B108 (2) start of turn: retry / correction of the previous turn,
+        # BEFORE any routing (like cho_bo_sung). Target = the pending question
+        # if any, otherwise the latest data question in context; expired /
+        # no target -> a new question. A vague correction returns None ->
+        # no guessing, the turn goes on as a new question (hard rule 6).
+        try:
+            from app.planner import rerun as _rerun
+            _rerun_context = await context_manager.get_context(session_id) or {}
+            if _rerun.is_rerun(user_input):
+                _rerun_target = _rerun.target_question(_rerun_context, _pending_for_rerun)
+                if _rerun_target:
+                    _rerun_question = _rerun_target
+                    user_input = _rerun_target
+            else:
+                _corrected_question = _rerun.correct_question(_rerun.target_question(_rerun_context, _pending_for_rerun), user_input)
+                if _corrected_question:
+                    _rerun_question = _corrected_question
+                    user_input = _corrected_question
+            if _rerun_question:
+                _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
+                logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
+                # MUSE-B108 v2: only record the note on request state; the
+                # single attachment point in _analyze_chinh applies it to
+                # every dict answer (same pattern as locale_luot above).
+                try:
+                    request.state.rerun_note = _rerun_note
+                    request.state.rerun_question = _rerun_question
+                except Exception:
+                    pass
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _rerun_error:
+            logger.warning("[Rerun] skipped: %s", type(_rerun_error).__name__)
+            _rerun_question = None
+            _rerun_note = None
+            try:
+                request.state.rerun_note = None
+                request.state.rerun_question = None
+            except Exception:
+                pass
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
@@ -4021,6 +4095,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
                 # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
                 tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
+                # MUSE-B108: only store a DATA question as the previous
+                # question (kind=data). Chat / about_result / thanks never
+                # reach here with kind=data, so they cannot overwrite it;
+                # a declaration error raised before tool selection is not stored.
+                # Store before calling MES: an MES-error turn still has a
+                # question to retry afterwards.
+                if isinstance(tool_plan, dict) and str(tool_plan.get("kind") or "").strip().lower() == "data":
+                    try:
+                        from app.planner import rerun as _rerun_save
+                        await context_manager.update_context(
+                            session_id, {"previous_question": _rerun_save.record(user_input)})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _rerun_save_error:
+                        logger.warning("[Rerun] saving previous question failed: %s", type(_rerun_save_error).__name__)
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -4685,6 +4774,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_dss.HoiLai, _dss.KhongThay) as e:
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
+                # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
+                # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
+                # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /
+                # nhieu ngay / chua toi / tuong lai / hoi ngay); may mo ho va
+                # thieu nha may khong phai khung_gio nen khong ghi muc nay.
+                if isinstance(e, _dss.HoiLai) and getattr(e, "ly_do", None) in (
+                        "thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                        "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay"):
+                    try:
+                        from app.planner import cho_bo_sung as _cho_bs_ds
+
+                        await context_manager.update_context(
+                            session_id, {"cho_bo_sung": _cho_bs_ds.ghi(
+                                str(tool_plan.get("tool") or "dem_serial"), user_input, "khung_gio")})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_cho:
+                        logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho).__name__)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
             _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
@@ -5195,7 +5302,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
                             try:
                                 if isinstance(_e, MesChuaCoApi):
-                                    return "%s: %s" % (_disp, ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
+                                    from app.planner import unsupported_reason as _unsupported_mm
+                                    _msg_mm = _unsupported_mm.answer_text(_e, locale)
+                                    return "%s: %s" % (_disp, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
                                 if isinstance(_e, httpx.HTTPStatusError) or isinstance(_e, mes_gateway.MesKhongDocDuoc):
                                     _hong = isinstance(_e, mes_gateway.MesKhongDocDuoc)
                                     _resp = getattr(_e, "response", None)
@@ -5326,14 +5435,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 raise
             except MesAuthError as e:
                 return await _tra_loi_mes_auth(e)
-            except MesChuaCoApi:
-                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
+            except MesChuaCoApi as e:
+                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES, khong "MES loi 404".
+                # B105: ONE place builds the sentence: unsupported_reason only reads the mismatch
+                # recorded by the layer that knows the reason; unknown reason -> the generic sentence as before.
+                from app.planner import unsupported_reason as _unsupported
                 from app.response_blocks import cau_theo_ma
-                msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
+                msg = _unsupported.answer_text(e, locale) or cau_theo_ma(errors.MES_CHUA_CO_API, locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
                 return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                         "rewritten_input": effective_input if effective_input != user_input else None,
-                        "error": errors.MES_CHUA_CO_API}
+                        "error": errors.MES_CHUA_CO_API, "unsupported": e.to_dict()}
             except httpx.HTTPStatusError as e:
                 # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
                 return await _tra_loi_mes_http(e)
@@ -6187,10 +6299,17 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     # Bang rong / khong cot nao co nhan -> khong them khoa (hop dong cu cua luot rong giu nguyen; client roi ve).
     _pr_nhan = payload.get("planner_result")
     if isinstance(_pr_nhan, dict):
-        from app.columns import nhan_cot as _nhan_cot
-        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale)
+        from app.columns import all_labels as _all_labels, nhan_cot as _nhan_cot, table_for_entity as _table_for_entity
+        _label_decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+        _label_table = _table_for_entity(_label_decision.get("entity"))
+        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale, _label_table)
         if _nhan_luot:
             _pr_nhan["column_labels"] = _nhan_luot
+            # B109C: labels for columns the client derives itself (aggregateRows:
+            # month/total*/avg*), from the same backend table; the client merges
+            # these under column_labels, so column_labels itself keeps its B109
+            # contract (exactly the data keys, per-table labels for its table).
+            _pr_nhan["derived_column_labels"] = _all_labels(locale, _label_table)
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
     # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup
@@ -6215,6 +6334,33 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     )
     payload["usage"] = usage
 
+    # MUSE-B108 v2: the rerun note is attached HERE, once, for every dict
+    # answer of /analyze — after lap_payload and build_blocks, so chat_text
+    # and blocks are both final. _analyze_impl only records the note on
+    # request state (same pattern as locale_luot); no outlet of
+    # _analyze_impl attaches it itself, so no answer can miss it and none
+    # can get it twice (guarded by the rerun_note key). Answers that never
+    # become a dict payload here (unparseable / non-dict raw, re-raised
+    # HTTPException) cannot carry a chat_text note — see XONG.txt.
+    try:
+        _attach_state = getattr(request, "state", None)
+        _attach_note = getattr(_attach_state, "rerun_note", None)
+        _attach_question = getattr(_attach_state, "rerun_question", None)
+    except Exception:
+        _attach_note = _attach_question = None
+    if isinstance(_attach_note, str) and _attach_note and isinstance(_attach_question, str) and _attach_question and not payload.get("rerun_note"):
+        payload["rerun_note"] = _attach_note
+        payload["rerun_question"] = _attach_question
+        _attach_chat = str(payload.get("chat_text") or "")
+        payload["chat_text"] = (_attach_note + "\n\n" + _attach_chat) if _attach_chat else _attach_note
+        _attach_blocks = payload.get("blocks")
+        if isinstance(_attach_blocks, list):
+            for _attach_block in _attach_blocks:
+                if isinstance(_attach_block, dict) and _attach_block.get("type") == "text" and isinstance(_attach_block.get("content"), str):
+                    _attach_block["content"] = (_attach_note + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_note
+                    break
+            else:
+                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_note})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)

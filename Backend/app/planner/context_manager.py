@@ -20,6 +20,11 @@ CONTEXT_STALE_HOURS = float(os.getenv("CONTEXT_STALE_HOURS", "8"))
 _FACTORY_KEYS = ("factory_code", "factory_codes")
 # B65-3b (H53): nguong anh dat song het hoi thoai (hoac den khi "bo nguong"), khong mat theo ngu canh cu 8 gio
 _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
+# MUSE-B108: keys that live only in the session-context cache (no DB column).
+# An update that rebuilds the cache from the DB row must carry them over, or the
+# previous question (and the pending supplement) would vanish on the next turn
+# that saves ordinary context — exactly the turn after the one that stored them.
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung")
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -243,6 +248,14 @@ class ContextManager:
         """Update session context. Tra True khi da commit vao DB (B65-3b: nguoi goi bao that "chua luu duoc"
         khi DB tat / khong co phien / loi); nguoi goi cu bo qua gia tri tra ve nhu truoc."""
         da_luu = False
+        # MUSE-B108: snapshot the cache-only keys BEFORE this update rebuilds the
+        # cache from the DB row, so an unrelated update does not drop them.
+        _before: Dict[str, Any] = {}
+        if self.use_cache:
+            try:
+                _before = await cache.get_session_context(session_id) or {}
+            except Exception:
+                _before = {}
         try:
             async with get_db_session() as db:
                 if db is None:
@@ -306,6 +319,17 @@ class ContextManager:
                         "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
                         "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                     }
+                    # MHM P5-CHO + MUSE-B108: cache-only keys have no DB column, so
+                    # this rebuild (DB fields only) would drop them right after the
+                    # update that wrote them. The update's own value wins (write or
+                    # clear with None); otherwise the previous cached value carries
+                    # over. No new DB column (out of scope). Expiry is checked by
+                    # cho_bo_sung.thu_ghep / rerun.target_question, not by the cache.
+                    for _key in _CACHE_ONLY_KEYS:
+                        if _key in updates:
+                            context_data[_key] = updates[_key]
+                        elif _key in _before:
+                            context_data[_key] = _before[_key]
                     await cache.set_session_context(session_id, context_data)
                 
                 logger.debug(f"Updated context for session: {session_id}")
