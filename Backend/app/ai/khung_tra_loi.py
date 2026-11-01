@@ -640,6 +640,53 @@ _CAU: Dict[str, tuple] = {
     "nhom_production": ("hệ thống production", "production", "production 시스템"),
     "nhom_test": ("hệ thống test trên cloud", "cloud test", "클라우드 test 시스템"),
     "goi_y_ky": ("hoặc ghi rõ, ví dụ *tháng 8/2026*", "or name it, e.g. *August 2026*", "또는 직접 적어 주세요, 예: *2026년 8월*"),
+    # 3.2-R: one period question per tier-2 HoiLai reason, used by app._hoi_ky.
+    "hoi_ky_gio_la": ("Giờ đó là mấy giờ? Bạn ghi rõ giờ giúp mình, ví dụ 8 giờ sáng.",
+                     "What time is that? Please name the hour, e.g. 8 in the morning.",
+                     "그 시간이 몇 시인가요? 시간을 적어 주세요, 예: 오전 8시."),
+    "hoi_ky_khung_dao": ("Khoảng thời gian bị đảo (mốc sau trước mốc trước) — bạn ghi lại thứ tự giúp mình nhé, ví dụ từ tháng 8 đến tháng 9/2026.",
+                        "That period is reversed (the end comes before the start) — please name it again in order, e.g. from August to September 2026.",
+                        "기간 순서가 뒤바뀌었습니다 (끝이 시작보다 앞섭니다) — 순서대로 다시 적어 주세요, 예: 2026년 8월부터 9월까지."),
+    "hoi_ky_ca_chua_co_lich": ("Ca này chưa có lịch ca — bạn cho mình biết ca nào và ngày nào giúp mình nhé?",
+                               "No shift calendar is available for this shift — please tell me which shift and which day.",
+                               "이 교대에 대한 근무 달력이 없습니다 — 어느 교대, 어느 날짜인지 알려 주세요."),
+    "hoi_ky_khong_ro": ("Mình chưa hiểu rõ mốc thời gian “%(phrase)s” — bạn ghi rõ lại giúp mình nhé, ví dụ tháng 8/2026.",
+                        "I could not pin down the period “%(phrase)s” — please name it again, e.g. August 2026.",
+                        "기간 “%(phrase)s”을(를) 정확히 이해하지 못했습니다 — 다시 적어 주세요, 예: 2026년 8월."),
+    # 3.2-R v2: one question per user-understandable tier-2 HoiLai reason (ontology khung.thoi_gian_hoi_lai).
+    "hoi_ky_bat_dau_la": ("Mốc bắt đầu chưa rõ — bạn ghi rõ bắt đầu từ đâu giúp mình nhé, ví dụ từ đầu ca hoặc từ 8 giờ sáng.",
+                          "The start is unclear — please name where it starts, e.g. from shift start or from 8 in the morning.",
+                          "시작 시점이 불분명합니다 — 교대 시작부터 또는 오전 8시부터처럼 시작 시점을 적어 주세요."),
+    "hoi_ky_het_ca_la": ("Mốc hết ca chưa rõ — bạn ghi rõ ca nào giúp mình nhé, ví dụ ca 1 hôm nay, và xác nhận muốn xem tới hết ca đó.",
+                         "The shift end is unclear — please name the shift, e.g. shift 1 today, and confirm you want up to its end.",
+                         "교대 종료 시점이 불분명합니다 — 오늘 1교대처럼 어느 교대인지 적어 주세요."),
+    "hoi_ky_ket_thuc_la": ("Mốc kết thúc chưa rõ — bạn ghi rõ kết thúc lúc nào giúp mình nhé, ví dụ tới 12 giờ trưa hoặc tới hết ca.",
+                           "The end is unclear — please name when it ends, e.g. until noon or until the end of the shift.",
+                           "종료 시점이 불분명합니다 — 정오까지 또는 교대 끝까지처럼 종료 시점을 적어 주세요."),
+    "hoi_ky_chua_vao_ca": ("Hôm nay chưa vào ca — bạn muốn xem ca hôm qua không?",
+                            "Today's shift has not started yet — do you want yesterday's shift instead?",
+                            "오늘 교대가 아직 시작되지 않았습니다 — 어제 교대를 보시겠습니까?"),
+    "hoi_ky_khung_nhieu_ngay": ("Khung giờ trong ngày chỉ tính trong một ngày sản xuất — bạn muốn xem ngày nào?",
+                                "An intraday window covers only one production day — which day do you want?",
+                                "하루 중 시간 범위는 하나의 생산일에만 해당합니다 — 어느 날짜를 보시겠습니까?"),
+    "hoi_ky_tuong_lai": ("Mốc đó nằm ở tương lai nên chưa có số thực tế — bạn muốn xem ngày đã qua nào?",
+                         "That period is in the future, so there are no actual figures yet — which past day do you want?",
+                         "해당 기간은 미래라 실제 수치가 아직 없습니다 — 어느 지난 날짜를 보시겠습니까?"),
+    "hoi_ky_nam_mo_ho": ("Năm chưa rõ (có hai năm gần hôm nay ngang nhau) — bạn ghi rõ năm giúp mình nhé, ví dụ 2025 hay 2026.",
+                         "The year is ambiguous (two years are equally near today) — please name the year, e.g. 2025 or 2026.",
+                         "연도가 모호합니다 (오늘에서 같은 거리의 두 연도) — 2025년 또는 2026년처럼 연도를 적어 주세요."),
+    "hoi_ky_ca_la": ("Ca chưa rõ — bạn ghi rõ ca nào giúp mình nhé, ví dụ ca 1, ca 2 hay ca đêm.",
+                     "The shift is unclear — please name the shift, e.g. shift 1, shift 2, or the night shift.",
+                     "교대가 불분명합니다 — 1교대, 2교대, 야간 교대처럼 교대를 적어 주세요."),
+    "hoi_ky_ngay_la": ("Ngày chưa rõ — bạn ghi rõ ngày nào giúp mình nhé, ví dụ hôm nay hay hôm qua.",
+                       "The day is unclear — please name the day, e.g. today or yesterday.",
+                       "날짜가 불분명합니다 — 오늘 또는 어제처럼 날짜를 적어 주세요."),
+    "hoi_ky_ngay_ten_la": ("Ngày tháng chưa rõ — bạn ghi rõ ngày tháng giúp mình nhé, ví dụ ngày 3 tháng 4.",
+                           "The calendar date is unclear — please name it, e.g. April 3.",
+                           "날짜가 불분명합니다 — 4월 3일처럼 날짜를 적어 주세요."),
+    "hoi_ky_khoang_la": ("Khoảng thời gian chưa rõ ở một đầu — bạn ghi rõ cả hai đầu giúp mình nhé, ví dụ từ tháng 8 đến tháng 9/2026.",
+                         "One end of the range is unclear — please name both ends, e.g. from August to September 2026.",
+                         "기간의 한쪽 끝이 불분명합니다 — 2026년 8월부터 9월까지처럼 양쪽 끝을 적어 주세요."),
     # ---- ngoai pham vi (app._OUT_OF_SCOPE_RULES khoa theo ma luat)
     "oos_hr_data": ("Sun không có dữ liệu nhân sự (lương, chấm công, nghỉ phép) — MES không cung cấp phần này.",
                     "Sun has no HR data (salary, attendance, leave); the MES does not expose it.",
@@ -2010,6 +2057,24 @@ _CAU: Dict[str, tuple] = {
     'ds_khung_mac_dinh': ('Khung đã dùng: từ %(tu)s (mặc định, không có lịch MES hôm nay) đến %(den)s.',
           'Window used: from %(tu)s (default; no MES work calendar for today) to %(den)s.',
           '사용한 시간대: %(tu)s(기본값, 오늘 MES 근무 달력 없음)부터 %(den)s까지.'),
+    'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
+          'From %(tu)s to %(den)s: %(tong)s products.',
+          '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),
+    'pi_window_calendar': ('Từ đầu ca %(tu)s (theo lịch ca MES%(ca)s) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (per the MES work calendar%(ca)s) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_calendar_error': ('Từ đầu ca %(tu)s (mặc định — không đọc được lịch ca) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (default — the work calendar could not be read) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_running': ('Số lấy lúc %(lay)s, ca còn đang chạy.',
+          'Figures taken at %(lay)s; the shift is still running.',
+          '%(lay)s에 집계한 수치이며, 교대는 아직 진행 중입니다.'),
+    'pi_window_truncated': ('Dữ liệu bị cắt nên số có thể chưa đủ.',
+          'The data was truncated, so the figure may be incomplete.',
+          '데이터가 잘려서 수치가 부족할 수 있습니다.'),
+    'ds_pi_chi_line_model': ('Trong ngày chỉ tách theo line hoặc model, bạn muốn tách theo line hay model?',
+          'Within a day I can only split by line or model — line or model?',
+          '하루 내에서는 라인 또는 모델로만 나눌 수 있습니다. 라인으로 나눌까요, 모델로 나눌까요?'),
     'ds_nguon_lich': ('đầu ca đầu tiên theo lịch MES',
           'start of the first shift per the MES calendar',
           'MES 근무 달력의 첫 교대 시작'),
@@ -2184,6 +2249,20 @@ _CAU: Dict[str, tuple] = {
           '지금은 데이터 웨어하우스에 연결할 수 없어 스캔 횟수를 셀 수 없습니다. 나중에 다시 시도해 주세요.'),
 
 }
+
+
+# 3.2-R pi_* Korean forms: the bare pi_window sentence and the short
+# pi_* notes now carry real Korean in the main table above (pinned by
+# the BASELINE_BO_SUNG_32R_B block in test_bai59_chap_nhan.py). Only
+# the two calendar window sentences below still reuse the
+# baseline-approved ds_khung_* templates (same placeholders) with the
+# total appended.
+_CAU["pi_window_calendar"] = (_CAU["pi_window_calendar"][0], _CAU["pi_window_calendar"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
+_CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["pi_window_calendar_error"][1], _CAU["ds_khung_loi_lich"][2] + " %(tong)s")
+# Tier-4 het_ca ask-back renders through dem_serial_service HoiLai,
+# which looks up "ds_" + reason, so reuse the existing tier-2
+# question text here. No new Korean literal is added (bai59 ratchet).
+_CAU["ds_ca_chua_co_lich"] = _CAU["hoi_ky_ca_chua_co_lich"]
 
 
 def cau(ma: str, locale: Any, /, **tham_so: Any) -> str:

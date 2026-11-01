@@ -944,7 +944,7 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         return None
     dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
     # nguyen_van_cho_phep va khung_con la sieu du lieu, khong phai truong liet ke bat buoc.
-    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con')}
+    dac_liet = {k: v for k, v in dac.items() if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples')}
     nv_cho = dac.get('nguyen_van_cho_phep')
     nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
     truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
@@ -1032,6 +1032,81 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             return None
     DEM_THOI_GIAN['giu'] += 1
     return out
+
+
+_ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
+
+
+def _fold_enum(value: Any) -> Any:
+    """Fold one enum value to its ontology key: NFKD, strip accents, lower case. Only enum values are folded, never user text."""
+    if not isinstance(value, str):
+        return value
+    folded = unicodedata.normalize("NFD", value.strip().lower()).replace("\u0111", "d")
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return unicodedata.normalize("NFC", folded)
+
+
+def _fold_frame_enums(frame: Any) -> Any:
+    """Recursively fold enum values in a time frame; *_nguyen_van values are left untouched."""
+    if isinstance(frame, dict):
+        out: Dict[str, Any] = {}
+        for key, val in frame.items():
+            if key in _ENUM_KEYS:
+                out[key] = _fold_enum(val)
+            elif isinstance(val, dict):
+                out[key] = _fold_frame_enums(val)
+            else:
+                out[key] = val
+        return out
+    return frame
+
+
+def _has_stray_digits(frame: Any) -> bool:
+    """True when a digit appears outside a *_nguyen_van value (design 3.2-R section 1, rule 5)."""
+    if isinstance(frame, dict):
+        for key, val in frame.items():
+            if key.endswith("nguyen_van"):
+                continue
+            if isinstance(val, str) and any(c.isdigit() for c in val):
+                return True
+            if isinstance(val, dict) and _has_stray_digits(val):
+                return True
+            if not isinstance(val, (str, dict)) and val is not None:
+                return True
+        return False
+    return True
+
+
+def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
+    """3.2-R tier-1 output check (contract C1): a model time frame -> a cleaned frame, always a dict. Accepts a bare frame or a {"thoi_gian": frame} wrapper. Any bad input, unknown kind or enum value, non-substring *_nguyen_van, stray digit outside *_nguyen_van, or invented field -> {"kieu": "khong_ro"}. Never raises."""
+    try:
+        if isinstance(obj, (str, bytes)):
+            try:
+                obj = json.loads(obj)
+            except (ValueError, TypeError):
+                return {"kieu": "khong_ro"}
+        if not isinstance(obj, dict):
+            return {"kieu": "khong_ro"}
+        frame = obj.get("thoi_gian") if isinstance(obj.get("thoi_gian"), dict) else obj
+        if not isinstance(frame, dict):
+            return {"kieu": "khong_ro"}
+        if _has_stray_digits(frame):
+            return {"kieu": "khong_ro"}
+        frame = _fold_frame_enums(frame)
+        _dat_cau_hoa(cau)
+        cau_chuan = _chuan(cau if isinstance(cau, str) else "")
+        cau_bo_dau = _bo_dau(cau_chuan)
+        dm = _khung_ontology()
+        bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
+        if not isinstance(bang, dict) or not bang:
+            return {"kieu": "khong_ro"}
+        cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
+        if cleaned is None:
+            return {"kieu": "khong_ro"}
+        return cleaned
+    except Exception:
+        logger.exception("[HieuCau] loi khi kiem khung thoi_gian -> khong_ro")
+        return {"kieu": "khong_ro"}
 
 
 def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Optional[dict] = None

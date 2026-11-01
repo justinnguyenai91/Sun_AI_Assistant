@@ -211,7 +211,7 @@ def _khoi_thoi_gian_prompt() -> str:
                     nhom_khung_con.setdefault(tuple(kc), []).append(str(kieu))
                 phan = []
                 for truong, gia in dac.items():
-                    if truong == "khung_con":
+                    if truong in ("khung_con", "examples"):
                         continue
                     if isinstance(gia, dict):
                         phan.append("%s.%s" % (truong, ",".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in gia.items() if isinstance(sv, list))))
@@ -275,10 +275,15 @@ KHUNG_CACHE_PREFIX = "khung:"
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
 # Khung da kiem cua luot tool_select gan nhat trong context request nay (ContextVar: request song song khong lan)
 _khung_luot: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_khung_luot", default=None)
+_thoi_gian_luot: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_thoi_gian_luot", default=None)
 
 
 def khung_luot() -> Optional[dict]:
     return _khung_luot.get()
+
+
+def thoi_gian_luot() -> Optional[dict]:
+    return _thoi_gian_luot.get()
 
 
 _RULES_KHUNG = (
@@ -361,7 +366,8 @@ def _chua_hieu_loai_prompt() -> str:
     return "khac"
 
 
-def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False) -> list:
+def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False, thoi_gian: bool = True) -> list:
+    # 3.2-R: thoi_gian=False drops the time schema from the built prompt. goi_tool_select passes False when the time flag is on (time is understood by a separate call); direct callers keep the original behaviour.
     ctx_line = json.dumps({k: v for k, v in {
         "factory": ctx.get("factory_code"),
         "tool_truoc": ctx.get("last_tool"),
@@ -375,7 +381,7 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
     # generated from the ontology at build time, replacing the template list below. If the template ever stops
     # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
     rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
-    sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if thoi_gian and che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
 
@@ -833,6 +839,85 @@ def chinh_theo_bang_cu(plan: Optional[dict], text: str, ctx: Optional[dict], cot
     return plan, None
 
 
+_ONTOLOGY = Path(__file__).resolve().parents[1] / "config" / "ontology.yaml"
+_ONT_DOC: Optional[dict] = None
+_ONT_STAMP = None
+
+
+def _schedule_dependent_reasons() -> set:
+    """Tier-2 HoiLai reasons that only mean tier 1 has no shift calendar,
+    from ontology.khung.schedule_dependent_time_reasons (cached by file stamp,
+    like _doc). Tier 4 resolves these from the MES calendar, so tier 1
+    must not turn them into a question when a symbolic window exists."""
+    global _ONT_DOC, _ONT_STAMP
+    try:
+        st = _ONTOLOGY.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return set()
+    if _ONT_DOC is None or stamp != _ONT_STAMP:
+        try:
+            with _ONTOLOGY.open("r", encoding="utf-8") as f:
+                _ONT_DOC = nap_chat(f) or {}
+        except Exception:
+            return set()
+        _ONT_STAMP = stamp
+    khung = _ONT_DOC.get("khung") if isinstance(_ONT_DOC, dict) else None
+    raw = khung.get("schedule_dependent_time_reasons") if isinstance(khung, dict) else None
+    if not isinstance(raw, list):
+        return set()
+    return {str(x).strip() for x in raw if str(x).strip()}
+
+
+def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
+    """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM."""
+    if not isinstance(frame, dict):
+        return None
+    kind = frame.get("kieu")
+    if kind not in ("trong_ngay", "ca"):
+        return None
+    phrase = frame.get("nguyen_van") if isinstance(frame.get("nguyen_van"), str) else ""
+    if kind == "ca":
+        if not isinstance(mark, dict) or not mark.get("from") or not mark.get("gio_tu") or not mark.get("gio_den"):
+            return None
+        return {"start": "%sT%s+07:00" % (mark["from"], mark["gio_tu"]),
+                "end": "%sT%s+07:00" % (mark["to"], mark["gio_den"]),
+                "day": str(mark["from"]), "detail": "ca", "phrase": phrase}
+    bat = frame.get("bat_dau")
+    ket = frame.get("ket_thuc")
+    if isinstance(mark, dict) and mark.get("from"):
+        day = str(mark["from"])
+        detail = str(mark.get("do_chi_tiet") or "")
+    else:
+        try:
+            from datetime import timedelta as _td
+            pos = (frame.get("ngay") or {}).get("vi_tri") if isinstance(frame.get("ngay"), dict) else None
+            day = (today - _td(days=1)).isoformat() if pos == "truoc" else today.isoformat()
+        except Exception:
+            return None
+        detail = ""
+    if not detail:
+        detail = "trong_ngay:%s" % bat if ket != "het_ca" else "trong_ngay:%s-het_ca" % bat
+    if bat == "dau_ca":
+        start = "dau_ca"
+    elif bat == "gio" and isinstance(mark, dict) and mark.get("gio_tu"):
+        start = "%sT%s+07:00" % (day, mark["gio_tu"])
+    elif bat == "dau_ngay_lam_viec":
+        start = "%sT06:00+07:00" % day
+    else:
+        return None
+    if ket in ("", "bay_gio", None):
+        end = "bay_gio"
+    elif ket == "het_ca":
+        end = "het_ca"
+    elif ket == "gio" and isinstance(mark, dict) and mark.get("gio_den"):
+        end_day = str(mark.get("to") or day)
+        end = "%sT%s+07:00" % (end_day, mark["gio_den"])
+    else:
+        return None
+    return {"start": start, "end": end, "day": day, "detail": detail, "phrase": phrase}
+
+
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Doi chieu ket qua cua LLM voi LOI GOC cua nguoi dung.
 
@@ -913,10 +998,28 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     # (cung dong ho gio_vn.hom_nay() ma time_expressions dung o duong cu, lay mot lan de hom_nay va
     # bay_gio cung ngay); loai_so tu _loai_so_tang2, thieu thi khong goi tang 2, di duong cu + ghi dem.
     moc_bat = None
+    tg = None
+    time_result = None
+    bay_gio = None
+    symbolic_time = None
     if che_do_thoi_gian() == "bat":
-        tg_luot = khung_luot()
-        tg = tg_luot.get("thoi_gian") if isinstance(tg_luot, dict) else None
-        if isinstance(tg, dict):
+        tg_luot = thoi_gian_luot()
+        if isinstance(tg_luot, dict) and tg_luot.get("kieu"):
+            tg = tg_luot
+        else:
+            khung = khung_luot()
+            tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+        if isinstance(tg, dict) and tg.get("loi"):
+            time_result = dict(tg)
+            tg = None
+        elif isinstance(tg, dict) and tg.get("kieu") == "khong_co":
+            time_result = {"kieu": "khong_co"}
+            tg = None
+        elif isinstance(tg, dict) and tg.get("kieu") == "khong_ro":
+            phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
+            time_result = {"hoi_lai": "khong_ro", "nguyen_van": phrase, "phrase": phrase}
+            tg = None
+        elif isinstance(tg, dict):
             loai_so = _loai_so_tang2(plan, tool, reg)
             if loai_so is None:
                 DEM_THOI_GIAN_BAT["thieu_loai_so"] += 1
@@ -929,13 +1032,43 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 if doi_moc is not None:
                     try:
                         bay_gio = gio_vn.bay_gio()
-                        moc_bat = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
+                        raw = doi_moc(tg, bay_gio.date(), bay_gio, loai_so)
                     except Exception:
-                        moc_bat = None
-                    if isinstance(moc_bat, dict) and moc_bat.get("from") and moc_bat.get("to"):
+                        raw = None
+                    if isinstance(raw, dict) and raw.get("from") and raw.get("to"):
+                        moc_bat = raw
+                        time_result = dict(raw)
                         DEM_THOI_GIAN_BAT["dung_moc"] += 1
+                    elif raw is not None and hasattr(raw, "ly_do"):
+                        phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
+                        reason = str(raw.ly_do)
+                        # 3.2-R v3: a schedule-dependent reason is NOT a
+                        # question when the frame alone builds a complete
+                        # symbolic window (dau_ca -> het_ca, with or
+                        # without a calendar, same-day or overnight:
+                        # tier 4 resolves het_ca from the MES calendar).
+                        # The mark-like time_result carries only the day
+                        # (from/to), so the gate sees a valid mark and
+                        # does not ask; HH:MM stays symbolic in the
+                        # window. If no symbolic window can be built
+                        # (e.g. gio -> het_ca, whose start needs a mark),
+                        # the reason stays a question, as in v2.
+                        _win0 = None
+                        if reason in _schedule_dependent_reasons():
+                            try:
+                                _win0 = _time_window_for_frame(tg, None, bay_gio.date())
+                            except Exception:
+                                _win0 = None
+                        if _win0 is not None:
+                            symbolic_time = _win0
+                            time_result = {"from": _win0["day"], "to": _win0["day"],
+                                           "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
+                                           "nguyen_van": phrase, "phrase": phrase}
+                            logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
+                        else:
+                            time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
+                            DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
-                        moc_bat = None
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     period = None if moc_bat else time_expressions.find(str(text))
     if moc_bat:
@@ -955,6 +1088,26 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         if c_from and c_to:
             logger.info("[Schema] giu ky cua cau truoc: %s..%s", c_from, c_to)
             args["from"], args["to"] = str(c_from)[:10], str(c_to)[:10]
+    if time_result is not None:
+        plan["time_result"] = time_result
+    # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
+    # overrides the old find / inherited dates: its day IS the day asked.
+    if symbolic_time is not None:
+        args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
+        args["time_window"] = symbolic_time
+    # 3.2-R v2: a single state — when doi_moc failed with a USER reason
+    # (time_result has hoi_lai), no time_window may be written, even if
+    # the frame alone would build one. The gate then asks, it never
+    # answers from a half-built window. Schedule-dependent reasons are
+    # the v3 exception above: they carry no hoi_lai and a symbolic window.
+    elif che_do_thoi_gian() == "bat" and isinstance(tg, dict) and not (isinstance(time_result, dict) and time_result.get("hoi_lai")):
+        try:
+            today = bay_gio.date() if bay_gio is not None else gio_vn.bay_gio().date()
+        except Exception:
+            today = None
+        window = _time_window_for_frame(tg, moc_bat, today) if today is not None else None
+        if window:
+            args["time_window"] = window
 
     gb = [g for g in (args.get("group_by") or []) if g in allowed]
 
@@ -1565,7 +1718,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
     payload = {
         "model": MODEL,
-        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat"),
+        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat", thoi_gian=che_do_thoi_gian() == "tat"),
         "temperature": 0,
         "max_tokens": 1024 if che_do != "tat" else 512,
         "reasoning_effort": "low",
@@ -1659,7 +1812,21 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         return {"kind": "about_result"}
     ctx = saved_context if isinstance(saved_context, dict) else {}
     # B65-5 L2a: luot = ket qua goi_tool_select da goi truoc (L3a goi truoc 8 cong) -> KHONG goi LLM lan hai
-    kq = luot if isinstance(luot, dict) else await goi_tool_select(user_input, ctx, locale)
+    if isinstance(luot, dict):
+        kq = luot
+    elif che_do_thoi_gian() != "tat":
+        _thoi_gian_luot.set(None)
+        try:
+            import asyncio as _asyncio
+            from .time_understanding import understand_time as _understand_time
+            kq, _time_frame = await _asyncio.gather(goi_tool_select(user_input, ctx, locale), _understand_time(user_input, locale))
+        except Exception:
+            kq = await goi_tool_select(user_input, ctx, locale)
+            _time_frame = None
+        if isinstance(_time_frame, dict) and (_time_frame.get("kieu") or _time_frame.get("loi")):
+            _thoi_gian_luot.set(_time_frame)
+    else:
+        kq = await goi_tool_select(user_input, ctx, locale)
     if isinstance(kq.get("plan_cache"), dict):
         return kq["plan_cache"]
     obj = kq.get("obj")
@@ -1828,6 +1995,8 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
         params["time_range"] = {"from": args["from"], "to": args["to"]}
     if args.get("group_by"):
         params["group_by"] = list(args["group_by"])
+    if isinstance(args.get("time_window"), dict):
+        params["time_window"] = dict(args["time_window"])
     if args.get("line"):
         params["lineCode"] = args["line"]
     if args.get("model"):
