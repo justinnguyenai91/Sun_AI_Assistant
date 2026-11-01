@@ -52,6 +52,13 @@ def build_prompt(text: str, locale: str = "vi") -> str:
         "never invent numbers",
         "enum values only",
         "no time: khong_co",
+        "absolute day/month/year numbers (5/10, month 9, year 2025): ngay_ten, never ky_lich",
+        "start of week/month/quarter/year: ky_lich with vi_tri=nay",
+        "weekday name (Monday, Tuesday): ky_lich don_vi=tuan vi_tri=nay",
+        "counted past span (last 2 weeks, last 1 month): gan_day, so_nguyen_van keeps its unit",
+        "morning until now (sang gio, this morning): trong_ngay bat_dau=dau_ca ket_thuc=bay_gio",
+        "hour with day-part (6h sang, 7am, 8am): bat_dau=gio, copy the whole hour phrase",
+        "before last (the month before last, hom kia): vi_tri=truoc_nua",
     ]
     return ("\n".join(instructions) + "\nLanguage: %s\nSchema:\n%s\nExamples:\n%s" % (locale, "\n".join(schema_lines), "\n".join(example_lines)))
 
