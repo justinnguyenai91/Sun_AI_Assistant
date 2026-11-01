@@ -52,6 +52,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import dw_reader, mes_gateway  # noqa: E402
+from app.adapters import oee_service  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters import tra_kho_llm  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
@@ -146,8 +148,16 @@ def needs_period_cases():
 
 
 # ============================================================================ (c) /analyze
+# Fixed clock shared with the product (gio_vn): 31/10/2026 stays today
+# whatever the real run date is, so the previous month stays closed and
+# the current month stays open for every case below.
+_FIXED_NOW = datetime(2026, 10, 31, 10, 0, tzinfo=gio_vn.VN)
+_ORIG_BAY_GIO = gio_vn.bay_gio
+gio_vn.bay_gio = lambda now=None: _ORIG_BAY_GIO(now if now is not None else _FIXED_NOW)
 VN = timezone(timedelta(hours=7))
-HOM_NAY = datetime.now(VN).date()
+# Today comes from the shared fake clock, not the wall clock, so the
+# previous/current month labels below stay fixed across run dates.
+HOM_NAY = gio_vn.hom_nay()
 SNAP = HOM_NAY.replace(day=1)          # thang truoc dong, thang nay mo
 _TT = SNAP - timedelta(days=1)
 THANG_TRUOC = "tháng %d/%d" % (_TT.month, _TT.year)
@@ -180,6 +190,16 @@ async def fake_sinh(cau, factory, **kw):
 
 async def fake_snap(code):
     return SNAP
+
+
+class FakeShiftCalendar:
+    # Fake for the shift calendar the table-rhythm step loads through
+    # oee_service.lich_hom_nay (one /work-calendar/search call in prod).
+    # Returning no segments makes that step skip the rhythm, the same
+    # fallback the product uses when no calendar is available, and it
+    # keeps this suite at 0 real MES calls without changing the product.
+    async def lich_hom_nay(self, factory, ngay_sx, token=None, bao_loi=False):
+        return None
 
 
 class Svc:
@@ -249,6 +269,7 @@ REAL = {
     "analysis": synthesis.generate_analysis, "ctx": appmod.context_manager, "record": history.record_exchange,
     "route": llm_router.route_llm, "sinh": tra_kho_llm.sinh_va_chay, "snap": dw_reader.snapshot_date,
     "enabled": dw_reader.enabled, "svc": ss.get_supply_service, "exec": appmod.planner.data_adapter.execute,
+    "oee_get": oee_service.get_oee_service,
 }
 
 
@@ -268,6 +289,7 @@ def install():
     dw_reader.enabled = lambda: True
     ss.get_supply_service = lambda: Svc()
     appmod.planner.data_adapter.execute = fake_exec
+    oee_service.get_oee_service = lambda: FakeShiftCalendar()
 
 
 def restore():
@@ -286,6 +308,8 @@ def restore():
     dw_reader.enabled = REAL["enabled"]
     ss.get_supply_service = REAL["svc"]
     appmod.planner.data_adapter.execute = REAL["exec"]
+    oee_service.get_oee_service = REAL["oee_get"]
+    gio_vn.bay_gio = _ORIG_BAY_GIO
 
 
 client = TestClient(appmod.app, raise_server_exceptions=False)
