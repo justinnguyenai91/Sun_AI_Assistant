@@ -651,6 +651,85 @@ MES_LOI = ERR.MA_MES_KHONG_TRA_DU_LIEU
 MA_PROXY_KHONG_PHUC_VU = 599
 
 
+# Q9: error codes that classify a failed turn as integration/auth instead of
+# understanding. The single source for the codes is app/adapters/errors.py;
+# this set only selects which of those codes move a turn out of the
+# understanding score. MES transport failures (mes_http_error and friends)
+# stay out: they are environment failures already tracked separately.
+INTEGRATION_AUTH_ERRORS = frozenset({
+    ERR.MES_CAN_DANG_NHAP,
+    ERR.MES_UNAUTHORIZED,
+    ERR.MES_MISSING_ACCESS_TOKEN,
+    ERR.NO_PERMISSION,
+})
+
+
+def integration_auth_reason(result):
+    """Return the integration/auth error code of a failed turn, else None.
+
+    Classification reads only the structured ``error`` field of the stored
+    answer: the top-level field when present, otherwise the stored ``raw``
+    copy produced by ``_raw``. It never reads turn ids, questions, chat text,
+    or error message strings, so a new turn with the same code classifies
+    itself. A passing turn never moves, and an unknown or missing code stays
+    in the understanding score.
+    """
+    if not isinstance(result, dict) or result.get("ok"):
+        return None
+    code = result.get("error")
+    if not isinstance(code, str):
+        raw = result.get("raw")
+        code = raw.get("error") if isinstance(raw, dict) else None
+    if not isinstance(code, str):
+        return None
+    code = code.strip()
+    return code if code in INTEGRATION_AUTH_ERRORS else None
+
+
+def summarize_scores(results):
+    """Split a report into understanding score, legacy score, and the
+    integration/auth section. The three new buckets (understanding turns,
+    integration/auth turns, other unscored turns) partition every turn, so
+    an integration/auth turn can never disappear from both scores. The
+    legacy score keeps the old rule (all scored turns, integration/auth
+    included) for comparison only.
+    """
+    items = [r for r in (results or []) if isinstance(r, dict)]
+    auth = []
+    auth_ids = set()
+    for r in items:
+        reason = integration_auth_reason(r)
+        if reason is not None:
+            auth.append({"id": r.get("id"), "reason": reason})
+            auth_ids.add(id(r))
+    legacy = [r for r in items if not is_unscored(r)]
+    legacy_passed = sum(1 for r in legacy if r.get("ok"))
+    understanding = [r for r in legacy if id(r) not in auth_ids]
+    understanding_passed = sum(1 for r in understanding if r.get("ok"))
+    return {"total": len(items),
+            "legacy_passed": legacy_passed, "legacy_total": len(legacy),
+            "legacy_score": _pct(legacy_passed, len(legacy)),
+            "legacy_unscored": len(items) - len(legacy),
+            "understanding_passed": understanding_passed,
+            "understanding_total": len(understanding),
+            "understanding_score": _pct(understanding_passed, len(understanding)),
+            "integration_auth": auth,
+            "unscored": len(items) - len(understanding) - len(auth)}
+
+
+def integration_gate_ok(count, prod_count):
+    """Separate integration/auth gate: True when no prod baseline was
+    given, or when the current count did not rise above the prod count."""
+    return prod_count is None or count <= prod_count
+
+
+def format_integration_auth(entries):
+    """Compact listing of the integration/auth section: id=reason pairs."""
+    if not entries:
+        return "none"
+    return ", ".join("%s=%s" % (e.get("id"), e.get("reason")) for e in entries)
+
+
 def loi_mes(resp: dict) -> dict | None:
     """B104: luot loi MES doc tu truong CO CAU TRUC cua payload Sun: `error` (mes_http_error / mes_unreachable) va
     ma HTTP `mes_status` (chi co khi MES tra ma, B93). Khong do chuoi trong chat_text. None = khong phai loi MES."""
@@ -819,6 +898,9 @@ def _print_result(r: dict) -> None:
     tag = "OK  " if r["ok"] else ("CHUA" if is_unscored(r) else "SAI ")
     note = ((" [thieu ban ghi%s]" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
         + (" [proxy chan]" if r.get("proxy_chan") else "") + (" [429]" if r.get("rate_limited") else "")
+    _auth_reason = integration_auth_reason(r)
+    if _auth_reason is not None:
+        note += " [integration_auth:%s]" % _auth_reason
     print("%s %-8s %-56s %4.1fs%s%s" % (tag, r["id"], r["question"][:56], r["seconds"], note,
                                        "" if r["ok"] else "\n      - " + "\n      - ".join(r["errors"])))
 
@@ -833,6 +915,11 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=300)
     ap.add_argument("--delay", type=float, default=0.0)
     ap.add_argument("--min-score", type=float, default=0.0, help="duoi nguong nay -> ma thoat 1")
+    # Q9: the L0 gate scores the understanding score (see _report), while
+    # this separate gate fails when the integration/auth count rises above
+    # the prod count. Without a baseline the separate gate stays open.
+    ap.add_argument("--prod-integration-count", type=int, default=None,
+                    help="prod integration/auth turn count; higher current count -> exit 1")
     ap.add_argument("--rescore", default=None,
                     help="cham lai offline tu reports/eval_*.json da luu (khong goi Sun / Groq / MES)")
     args = ap.parse_args()
@@ -846,7 +933,7 @@ def main() -> int:
         print("khong co cau nao de cham")
         return 1
     if args.rescore:
-        return rescore(args.rescore, cases, chains)
+        return rescore(args.rescore, cases, chains, args.prod_integration_count)
     if not args.api_key:
         print("thieu khoa API: dat bien SUN_API_KEY (hoac --api-key) = mot khoa trong API_KEYS cua backend dang cham")
         return 2
@@ -878,10 +965,15 @@ def main() -> int:
             return 2
 
     score = _report(stamp, args.base_url, results, chain_results)
-    return 1 if score < args.min_score else 0
+    _gate_count = len(summarize_scores(results)["integration_auth"])
+    _gate_ok = integration_gate_ok(_gate_count, args.prod_integration_count)
+    if args.prod_integration_count is not None:
+        print("GATE integration_auth: %d vs prod %d -> %s"
+              % (_gate_count, args.prod_integration_count, "PASS" if _gate_ok else "FAIL"))
+    return 1 if score < args.min_score or not _gate_ok else 0
 
 
-def rescore(path: str, cases: list, chains: list) -> int:
+def rescore(path: str, cases: list, chains: list, prod_integration_count=None) -> int:
     """Cham lai offline tu bao cao json da luu (truong `raw` cua tung luot) bang bo cham + YAML hien tai.
     Luot khong co `raw` (bao cao cu, truoc B53a vong 1) -> giu ket qua cu, danh dau 'raw_missing'."""
     p = path if os.path.isabs(path) or os.path.exists(path) else os.path.join(REPORT_DIR, path)
@@ -922,7 +1014,12 @@ def rescore(path: str, cases: list, chains: list) -> int:
     n_raw = sum(1 for r in results if not r.get("raw_missing"))
     print("CHAM LAI offline %s: %d/%d luot co phan hoi luu (raw)" % (os.path.basename(p), n_raw, len(results)))
     _report(stamp, "rescore:" + os.path.basename(p), results, chain_results)
-    return 0
+    _gate_count = len(summarize_scores(results)["integration_auth"])
+    _gate_ok = integration_gate_ok(_gate_count, prod_integration_count)
+    if prod_integration_count is not None:
+        print("GATE integration_auth: %d vs prod %d -> %s"
+              % (_gate_count, prod_integration_count, "PASS" if _gate_ok else "FAIL"))
+    return 0 if _gate_ok else 1
 
 
 def dong_moi_truong(sc: dict) -> str:
@@ -944,6 +1041,15 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
     avg = sum(r.get("seconds") or 0 for r in results) / len(results) if results else 0.0
     print("\nDIEM: %d/%d = %.1f%% · chua cham %d · token: %d · thoi gian trung binh: %.1fs"
           % (passed, len(scored), score, unscored, tok, avg))
+    # Q9: _report returns the understanding score below, so --min-score is
+    # the L0 gate on understanding. The legacy score stays printed and in
+    # the JSON/md reports for comparison, and the integration/auth turns
+    # are listed, never silently dropped.
+    summary = summarize_scores(results)
+    print("UNDERSTANDING: %d/%d = %.1f%% · integration_auth %d · unscored %d"
+          % (summary["understanding_passed"], summary["understanding_total"],
+             summary["understanding_score"], len(summary["integration_auth"]), summary["unscored"]))
+    print("INTEGRATION_AUTH: %s" % format_integration_auth(summary["integration_auth"]))
     dt_tong, dt_dung = score_tuyen(results, chain_results)
     if dt_tong:
         print("DINH TUYEN: %d/%d = %.1f%% dung tuyen (data / about_result / chat)"
@@ -958,14 +1064,22 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
         print("  " + dong_moi_truong(sc))
 
     rep = {"time": stamp, "base_url": base_url, "score": score, "passed": passed,
-           "total": len(scored), "unscored": unscored, "tokens": tok, "results": results}
+           "total": len(scored), "unscored": unscored, "tokens": tok, "results": results,
+           "understanding_score": summary["understanding_score"],
+           "understanding_passed": summary["understanding_passed"],
+           "understanding_total": summary["understanding_total"],
+           "integration_auth": summary["integration_auth"]}
     if sc:
         rep["chains"] = {"summary": sc, "results": [{k: v for k, v in c.items() if k != "turns"}
                                                     for c in chain_results]}
     with open(os.path.join(REPORT_DIR, "eval_%s.json" % stamp), "w", encoding="utf-8") as f:
         json.dump(rep, f, ensure_ascii=False, indent=1)
     lines = ["# Ket qua eval %s" % stamp, "",
-             "**Diem: %.1f%%** (%d/%d) · chua cham %d · token %d" % (score, passed, len(scored), unscored, tok), ""]
+             "**Diem: %.1f%%** (%d/%d) · chua cham %d · token %d" % (score, passed, len(scored), unscored, tok),
+             "**Understanding: %.1f%%** (%d/%d) · integration_auth %d (%s) · unscored %d"
+             % (summary["understanding_score"], summary["understanding_passed"],
+                summary["understanding_total"], len(summary["integration_auth"]),
+                format_integration_auth(summary["integration_auth"]), summary["unscored"]), ""]
     if sc:
         lines += ["**Hoi thoai:** luot %.1f%% (%d/%d) · luot 2-4 %.1f%% (%d/%d) · chuoi %.1f%% (%d/%d) · "
                   "chua cham %d luot, %d chuoi · %s"
@@ -988,13 +1102,16 @@ def _report(stamp: str, base_url: str, results: list, chain_results: list) -> fl
     for r in results:
         flag = ((" (thieu ban ghi%s)" % ("" if not r["ok"] else " - phu")) if r.get("missing") else "") \
             + (" (proxy chan)" if r.get("proxy_chan") else "") + (" (429)" if r.get("rate_limited") else "")
+        _reason = integration_auth_reason(r)
+        if _reason is not None:
+            flag += " (integration_auth: %s)" % _reason
         kq = "dat" if r["ok"] else ("chua cham" if is_unscored(r) else "**sai**")
         lines.append("| %s | %s | %s%s | %s |" % (r["id"], r["question"][:60], kq, flag,
                                                   "<br>".join(r["errors"])[:300]))
     with open(os.path.join(REPORT_DIR, "eval_%s.md" % stamp), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     print("Bao cao: reports/eval_%s.md" % stamp)
-    return score
+    return summary["understanding_score"]
 
 
 if __name__ == "__main__":

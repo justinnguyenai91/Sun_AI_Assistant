@@ -1044,6 +1044,7 @@ UNIT = [
      ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
     ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
+    ("Eval Q9 — failed integration/auth turns leave the understanding score, listed separately, separate gate (MUSE-13-Q9)", ["tests/test_q9_integration_auth.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
