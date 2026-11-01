@@ -234,7 +234,7 @@ def last_state(dest: str, src: str):
 
 
 def write_manifest(dest: str, data: dict) -> None:
-    data["updated_at"] = dt.datetime.now(VN).isoformat(timespec="seconds")
+    data["updated_at"] = dt.datetime.now().isoformat(timespec="seconds")
     path = os.path.join(dest, MANIFEST_NAME)
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -687,7 +687,7 @@ def _run_locked(dest: str, sources, force: bool) -> dict:
             continue
         rec = {"source": src, "file": entry["name"], "id": entry["id"], "live_factory": lr.LIVE[src],
                "go_live": go_live(src), "status": "loading", "error": None,
-               "started_at": dt.datetime.now(VN).isoformat(timespec="seconds")}
+               "started_at": dt.datetime.now().isoformat(timespec="seconds")}
         t0 = time.time()
         try:
             load_source(src, entry, rec, old, force)
@@ -704,14 +704,14 @@ def _run_locked(dest: str, sources, force: bool) -> dict:
             except (LoadError, OSError) as e2:
                 log.error("%s: khong don duoc bang dung do: %s", src, e2)
         rec["secs"] = round(time.time() - t0, 1)
-        rec["finished_at"] = dt.datetime.now(VN).isoformat(timespec="seconds")
+        rec["finished_at"] = dt.datetime.now().isoformat(timespec="seconds")
         if rec["status"] == "ok" or not old:
             em["sources"][src] = rec
         else:
             # Ban cu con nguyen trong kho -> giu ban ghi cu (--check so voi no), kem loi lan nay
             em["sources"][src] = dict(old, last_error=rec["error"], last_error_file=entry["name"])
         write_manifest(dest, em)
-    em["last_run"] = {"at": dt.datetime.now(VN).isoformat(timespec="seconds"), "ok": result["ok"],
+    em["last_run"] = {"at": dt.datetime.now().isoformat(timespec="seconds"), "ok": result["ok"],
                       "sources": dict(result["sources"]), "canh_bao": list(result["canh_bao"])}
     write_manifest(dest, em)
     return result

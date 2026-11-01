@@ -1981,9 +1981,11 @@ def _check_core_objects(db: str, schemas=(SCHEMA,), views=()) -> list:
     B03g: `schemas` = cac schema chua BANG (DB raw: mes_core; sun_core: core_tms, core_djvn); `views` = schema chi
     chua VIEW ten ALL_TABLES, bat buoc security_invoker (view thuong chay bang quyen chu = superuser) va khong ham."""
     errs = []
-    names = ", ".join(lr._lit(t) for t in ALL_TABLES)
     for s in tuple(schemas) + tuple(views):
         is_view = s in views
+        # Round 7: the view schema SUN_CORE_VIEW also holds load_eq's EQ_CORE_VIEW (still security_invoker-checked below)
+        allowed = tuple(ALL_TABLES) + ((EQ_CORE_VIEW,) if is_view and s == SUN_CORE_VIEW else ())
+        names = ", ".join(lr._lit(t) for t in allowed)
         ns = "(SELECT oid FROM pg_namespace WHERE nspname = %s)" % lr._lit(s)
         odd = _psql("SELECT relname || ' (' || relkind::text || ')' FROM pg_class WHERE relnamespace = %s "
                     "AND relkind IN ('r', 'v', 'm', 'p', 'f', 'S') AND NOT (relkind = %s AND relname IN (%s)) ORDER BY 1"
