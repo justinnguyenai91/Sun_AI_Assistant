@@ -616,6 +616,14 @@ UNIT = [
      ["tests/test_dw_reader_b10b3_kiemthu.py"], ""),
     ("KG index trong dw_reader + tra danh mục luật 6 (MUSE-43-G2, kho/MES giả)",
      ["tests/test_kg_index_reader.py"], ""),
+    ("Bộ đọc kho nguồn (ii) raw_serials (MUSE-44-G2, kho giả)",
+     ["tests/test_44_g2_raw_serials.py"], ""),
+    # Round 7 (group 6): each suite registers exactly ONE file (test_run_all case 17/5d);
+    # the rv files of round 1 are separate suites now, no case is dropped.
+    ("MUSE-44-G2 rv L2 — raw_serials cross-review round 2 (fake warehouse)",
+     ["tests/test_rv_44_G2_L2.py"], ""),
+    ("MUSE-44-G2 rv L2 v3 — raw_serials cross-review round 3 (fake warehouse)",
+     ["tests/test_rv_44_G2_L2_V3.py"], ""),
     # vai giay, Python thuan (MES/kho gia): B10d — kho la ban sao PRODUCTION, chi routing key prod doc kho
     ("Backend đọc kho — chỉ mã production (TMS/DJVN/*_PROD) đọc kho bằng mã gốc; mã test/cloud đi API (B10d)",
      ["tests/test_dw_reader_b10d.py"], ""),
@@ -1770,10 +1778,30 @@ UNIT = [
     ("4.3 người chấm G1-V3", ["tests/test_rv_43_G1_V3.py"], ""),
     ("4.3 người chấm G2-V2", ["tests/test_rv_43_G2_V2.py"], ""),
     ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
+    # MUSE-44-ACC (29/10): acceptance for 4.4 G1 scan_compare + G2 dw_reader.raw_serials (design 4.4 sections 4, 5, 7)
+    ("MUSE-44-ACC — 4.4 acceptance: scan_compare compare/split_period/merge_parts + dw_reader.raw_serials DISTINCT/half-open/unlabeled + cross-review rv cases (SQL-driven fake, split validation with cutoff None)", ["tests/test_44_acceptance.py"], ""),
+    # Round 7 (group 6): rv files as separate one-file suites (see MUSE-44-G2 note above).
+    ("MUSE-44-ACC rv — 4.4 acceptance cross-review cases", ["tests/test_rv_44_ACC.py"], ""),
+    ("MUSE-44-ACC rv v3 — 4.4 acceptance cross-review cases round 3", ["tests/test_rv_44_ACC_V3.py"], ""),
     # MUSE-43-G3 (29/10): noi node_resolver vao _kiem_ma_go sau co HIEU_CAU_KHUNG (tat/bong/bat);
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
      ["tests/test_43_g3_noi.py"], ""),
+    # MUSE-44-G1 (29/10): pure two-source scan comparison (design 4.4 section 4);
+    # compare C1-C6, split_period boundaries, merge_parts sums/boundary/contiguity
+    ("MUSE-44-G1 — pure two-source scan comparison: compare, split_period, merge_parts (design 4.4 section 4)",
+     ["tests/test_44_g1_scan_compare.py"], ""),
+    # Round 7 (group 6): rv file as a separate one-file suite (see MUSE-44-G2 note above).
+    ("MUSE-44-G1 rv — scan comparison cross-review cases", ["tests/test_rv_44_G1.py"], ""),
+    # MUSE-M3-LEAD-44 (31/10): 4.4 round 2 - G3 scan_count service + app routing, G4 all-process
+    # scan table + scan_all_serials reader, lead acceptance (both sources, gap, axis, no-machine)
+    # run_all chuan: moi bo dang ky dung MOT file (bo gop 3 file bi S2 bat o vong 4 — file sau bi bo qua)
+    ("MUSE-44V2-G3 — 4.4 round 2: scan_count service + routing",
+     ["tests/test_44v2_g3_scan_count.py"], ""),
+    ("MUSE-44V2-G4 — 4.4 round 2: fact_scan_all_process + scan_all_serials reader",
+     ["tests/test_44v2_g4_scan_all.py"], ""),
+    ("MUSE-44V2-CHAP-NHAN — 4.4 round 2: lead acceptance (both sources, gap, axis, no-machine)",
+     ["tests/test_44v2_acceptance.py"], ""),
     # MUSE-43-FIX-L2 (30/10): ghim 4 sua ratchet cua 4.3 — LOI_KHAI_BAO noi len o node_filters (BAI 54 R4),
     # cau kg_not_in_catalog tu nguon chu chung ontology (BAI 59), nhan dw_reader ngan kieu nhan cu (BAI 56 I1),
     # danh muc khung chi them loai 4.3 khi co thoi gian khong tat (MUSE 3.2 byte goc)

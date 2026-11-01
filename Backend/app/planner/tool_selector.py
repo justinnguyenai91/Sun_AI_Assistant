@@ -1553,6 +1553,82 @@ def _ds_loai_tru() -> list:
     return _DS_LOAI_TRU
 
 
+_SC_TRIGGERS: Optional[list] = None
+_SC_TRIGGERS_STAMP = None
+
+
+def _sc_triggers() -> list:
+    """Trigger table for scan-count questions (tools.yaml: scan_count_triggers); reloaded when the file changes."""
+    global _SC_TRIGGERS, _SC_TRIGGERS_STAMP
+    doc = _doc()
+    stamp = _STAMP
+    if _SC_TRIGGERS is None or stamp != _SC_TRIGGERS_STAMP:
+        out = []
+        for p in doc.get("scan_count_triggers") or []:
+            try:
+                out.append(re.compile(str(p), re.IGNORECASE))
+            except re.error:
+                logger.warning("[Schema] scan_count_triggers: regex hong bi bo qua")
+        _SC_TRIGGERS, _SC_TRIGGERS_STAMP = out, stamp
+    return _SC_TRIGGERS
+
+
+_SC_NODE_CODE_RE = re.compile(r"(?<![\w-])([A-Za-z]{1,5}\d{1,5}(?:-\d{1,5})?)(?![\w-])")
+_SC_PER_SHIFT_RE = re.compile(r"moi\s+ca|theo\s+ca|per\s+shift|by\s+shift", re.IGNORECASE)
+
+
+def _sc_factory_tokens() -> set:
+    """Factory codes that name a factory, not a node inside it (round 7, group 5):
+    derived at call time from the single live-factory source,
+    factory_registry.LIVE_MAP (law BAI57: no hand-written factory list) --
+    each live API code plus its _CLOUD alias, the same set the round-4
+    hand-written list held."""
+    from .factory_registry import LIVE_MAP
+
+    tokens = set()
+    for api in LIVE_MAP.values():
+        tokens.add(api)
+        tokens.add(api + "_CLOUD")
+    return tokens
+
+
+def _sc_has_node_code(t: str) -> bool:
+    """A concrete node code (L1, WS1, CA01, TMS-012-0001): letters then digits, not a date fragment
+    (dates start with digits and inner parts are blocked by the '-' lookbehind) and not a factory
+    code (a live factory code names the factory, not a node inside it)."""
+    tokens = _sc_factory_tokens()
+    return any(m.group(1).upper() not in tokens for m in _SC_NODE_CODE_RE.finditer(t))
+
+
+def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
+    """Scan-count question (design 4.4 round 2) -> plan for the two-source scan_count service.
+
+    Boundary with tra_kho / dem_serial (round 4, PHAN-HOI-v4 item 1): this service answers a
+    scan-count question AT ONE NODE, so a plan is made only when the question carries BOTH a
+    trigger phrase from tools.yaml AND a concrete node code. A topic-level scan question with
+    no node (per shift, per period, whole factory) stays with the older paths exactly as on the
+    root: tra_kho for open/closed periods (chu_de_chi_kho), dem_serial for 'how many serials on
+    machine X' (which has no trigger phrase anyway). A per-shift grouping is tra_kho's even
+    when a node code happens to be present. A question carrying a concrete label code yields
+    to traceability, like dem_serial_plan.
+    """
+    import unicodedata
+
+    t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
+    kd = unicodedata.normalize("NFD", t.replace("đ", "d").replace("Đ", "D"))
+    kd = "".join(c for c in kd if unicodedata.category(c) != "Mn")
+    if not any(r.search(kd) or r.search(t) for r in _sc_triggers()):
+        return None
+    if _SC_PER_SHIFT_RE.search(kd) or _SC_PER_SHIFT_RE.search(t):
+        return None
+    if not _sc_has_node_code(t):
+        return None
+    tv = truy_vet_plan(t, ctx or {})
+    if tv and (tv.get("args") or {}).get("ma"):
+        return None
+    return {"kind": "data", "tool": "scan_count", "entity": "scan_count", "args": {}}
+
+
 def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
     """Cau 'bao nhieu serial' -> ke hoach dem_serial (kind=data, 0 LLM, args rong: gio / may do dich vu doc tu cau);
     None neu thieu 'serial' / tu hoi so luong / tin hieu MAY, neu cau thuoc chu de khac (bang loai tru trong tools.yaml:
@@ -1702,6 +1778,15 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         # Cau di luat (khong qua goi_tool_select) khong duoc thay khung cua cau truoc trong cung context
         _khung_luot.set(None)
     _ctx0 = saved_context if isinstance(saved_context, dict) else {}
+    # 4.4 round 2: scan-count questions (trigger phrase in tools.yaml) go to the two-source
+    # scan_count service before dem_serial; without a trigger nothing changes here.
+    _sc = scan_count_plan(user_input, _ctx0)
+    if _sc:
+        _tv_sc = truy_vet_plan(user_input, _ctx0)
+        if _tv_sc and not _tv_sc.get("missing"):
+            return _tv_sc
+        logger.info("[Schema] scan count (nhan bang luat, khong goi LLM)")
+        return _sc
     # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
     # Truy vet co ma cu the thang khi hai luat cung khop (dem_serial_plan da nhuong, day la chot lan nua)
     _ds = dem_serial_plan(user_input, _ctx0)

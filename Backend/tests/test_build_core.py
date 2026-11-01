@@ -88,17 +88,18 @@ check("22 bang fact", bc.FACT_TABLES == ("fact_production_order", "fact_producti
                                          "facts_daily_output", "facts_daily_po", "facts_daily_defect",
                                          "facts_daily_loss", "facts_daily_move", "facts_daily_line_oee"))
 # B10b-0c: + fact_serial_verification (bang moi, 31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34)
-check("34 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
-      "+ fact_stock_period, B10b-0c: + fact_serial_verification)",
-      len(bc.ALL_TABLES) == 34 and len(set(bc.ALL_TABLES)) == 34 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
+check("35 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
+      "+ fact_stock_period, B10b-0c: + fact_serial_verification, LEAD-44: + fact_scan_all_process)",
+      len(bc.ALL_TABLES) == 35 and len(set(bc.ALL_TABLES)) == 35 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
 check("cot cam co du 7 ten HR/sua chua", {"i_user_last_name", "i_user_sex", "i_user_hire_day", "i_user_enroll_name",
                                           "i_user_enroll_no", "employee_name", "repair_attached_file_pks"}
       <= bc.FORBIDDEN_COLUMNS)
+# LEAD-44: EXPECTED_TYPES co them khoa cua fact_scan_all_process (bc.SCAN_ALL_TABLES) — bang fact nguon (i)
 check("EXPECTED_TYPES chi tro bang fact / graph co that",
-      all(k.split(".", 1)[0] in bc.FACT_TABLES + bc.KG_TABLES for k in bc.EXPECTED_TYPES))
+      all(k.split(".", 1)[0] in bc.FACT_TABLES + bc.SCAN_ALL_TABLES + bc.KG_TABLES for k in bc.EXPECTED_TYPES))
 check("scan qty/date/shift bat buoc khac NULL",
       {"qty", "date", "shift"} <= set(bc.FACT_NOT_NULL["fact_production_scan"]))
 check("defect khoa nguon bat buoc khac NULL",
@@ -178,6 +179,7 @@ check("newest_db khong chon ten chu so Unicode",
 files = [os.path.basename(f) for f in bc.sql_files()]
 check("file SQL theo thu tu %s" % files,
       files == ["core_00_begin.sql", "core_05_util.sql", "core_10_dim.sql", "core_12_period.sql", "core_20_production.sql",
+                "core_21_scan_all.sql",  # LEAD-44: bang quet moi cong doan (nguon (i))
                 "core_30_defect.sql", "core_35_po_defect.sql", "core_40_loss.sql", "core_50_calendar.sql", "core_55_line_minutes.sql",
                 "core_60_inspection.sql",
                 "core_65_maintenance.sql", "core_70_stock.sql", "core_75_stock_period.sql", "core_80_move.sql",
@@ -194,11 +196,11 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 31 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+check("SQL co du 32 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
       "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5, B40c core_98_kg_n6, B40d1 core_98_kg_n7 sau core_98_kg, "
       "B09a core_12_period, B09c2a core_75_stock_period, B10b-0c core_96_serial_verification, B10b-1a core_98_kg_tt "
-      "sau n7)",
-      len(files) == 31
+      "sau n7, LEAD-44 core_21_scan_all sau core_20)",
+      len(files) == 32
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
       == files.index("core_98_kg_n3.sql") - 2 == files.index("core_98_kg_n4.sql") - 3
       == files.index("core_98_kg_n5.sql") - 4 == files.index("core_98_kg_n6.sql") - 5
@@ -255,7 +257,7 @@ check("moi bang tao trong mes_core_new %s" % created,
 # (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang; B40c 2 INSERT canh khieu nai /
 # bao tri (core_98_kg_n6) -> 46 lan; B40d1 1 INSERT canh dat mua (core_98_kg_n7) -> +1; B10b-0c fact_serial_verification
 # (core_96, bang moi) -> +1; B10b-1a kg_tt_node, kg_tt_edge (core_98_kg_tt, hai bang moi) -> +2
-check("34 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 51)
+check("35 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 52)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
@@ -896,22 +898,30 @@ bc.GO_LIVE_MONTH.update(_gl0)
 _BASE = {"fact_production_order": bc.PO_FILTER, "fact_production_scan": bc.SCAN_FILTER,
          "fact_defect": bc.DEFECT_FILTER, "fact_loss_time": bc.LOSS_FILTER, "fact_work_calendar": bc.CAL_FILTER,
          "fact_inspection": bc.INSP_FILTER, "fact_user_action": bc.UA_FILTER, "fact_maintenance": bc.PM_FILTER,
-         "fact_line_workforce": bc.WF_FILTER, "fact_serial_verification": bc.SV_FILTER}
+         "fact_line_workforce": bc.WF_FILTER, "fact_serial_verification": bc.SV_FILTER,
+         "fact_scan_all_process": bc.SCAN_ALL_FILTER}  # LEAD-44: + fact_scan_all_process (fact moi, 10 -> 11)
 # B10b-0c: + fact_serial_verification (fact moi, 9 -> 10)
 _sv = re.sub(r"\s+", " ", _code_of("core_96_serial_verification.sql"))
+_sa = re.sub(r"\s+", " ", _code_of("core_21_scan_all.sql"))
 _DATE = {"fact_production_order": "o.i_plan_date::date", "fact_production_scan": "s.i_scan_date::date",
          "fact_defect": "coalesce(d.defect_date::date, d.defect_time::date)", "fact_loss_time": "l.loss_date::date",
          "fact_work_calendar": "c.work_date::date", "fact_inspection": "(i.inspection_time + interval '7 hours')::date",
          "fact_user_action": "u.i_action_date::date", "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
          "fact_line_workforce": "w.i_work_date::date",
-         "fact_serial_verification": "(v.i_dte_log_i + interval '7 hours')::date"}
-check("go-live: du 10 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
+         "fact_serial_verification": "(v.i_dte_log_i + interval '7 hours')::date",
+         "fact_scan_all_process": "(s.i_scan_time + interval '7 hours')::date"}
+check("go-live: du 11 fact, bieu thuc ngay da chot", bc.FACT_DATE == _DATE and set(_BASE) == set(bc.FACT_DATE))
 _sql_of = {"fact_production_order": _prod, "fact_production_scan": _prod, "fact_defect": _def,
            "fact_loss_time": _loss, "fact_work_calendar": _cal, "fact_inspection": _insp, "fact_user_action": _ua,
-           "fact_maintenance": _pm, "fact_line_workforce": _wf, "fact_serial_verification": _sv}
+           "fact_maintenance": _pm, "fact_line_workforce": _wf, "fact_serial_verification": _sv,
+           "fact_scan_all_process": _sa}
 for _t, _e in _DATE.items():
     _col = "plan_date" if _t == "fact_production_order" else "date"
-    check("go-live: %s cat theo dung bieu thuc cot %s trong SQL" % (_t, _col), ("%s as %s" % (_e, _col)) in _sql_of[_t])
+    # LEAD-44: fact_scan_all_process giu moc thoi gian day du trong cot scan_time_vn; FACT_DATE chi ep ::date
+    # khi so moc go-live, nen bieu thuc trong SQL la ban chua ep ngay cua cung mot bieu thuc.
+    _e_sql = "(s.i_scan_time + interval '7 hours')" if _t == "fact_scan_all_process" else _e
+    _col_sql = "scan_time_vn" if _t == "fact_scan_all_process" else _col
+    check("go-live: %s cat theo dung bieu thuc cot %s trong SQL" % (_t, _col), ("%s as %s" % (_e_sql, _col_sql)) in _sql_of[_t])
     check("go-live: TMS %s giu bo loc cu" % _t, bc.fact_filter(_t, "FAC01") == _BASE[_t])
     _dj = bc.fact_filter(_t, "DJVN1")
     _mark = "(%s IS NULL OR %s >= DATE '2026-06-01'" % (_e, _e)

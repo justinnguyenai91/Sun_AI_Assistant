@@ -182,7 +182,7 @@ VIET_NGOAI_LE = {
     ('app/dw/bat_thuong.py', 'kiem_ky'): (4, 'LOG'),
     ('app/dw/bat_thuong.py', 'kiem_rows'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', 'main'): (2, 'LOG'),
-    ('app/dw/build_core.py', '<module>'): (41, 'LOG'),
+    ('app/dw/build_core.py', '<module>'): (42, 'LOG'),  # 4.4: + SQL date expr of fact_scan_all_process
     ('app/dw/build_core.py', '_cal_fix_check'): (3, 'LOG'),
     ('app/dw/build_core.py', '_cal_fix_keys_sql'): (1, 'LOG'),
     ('app/dw/build_core.py', '_check_calendar'): (1, 'LOG'),

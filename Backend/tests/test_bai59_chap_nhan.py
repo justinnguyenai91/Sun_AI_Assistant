@@ -747,6 +747,36 @@ for _f, _cnt in BASELINE_BO_SUNG_B57C.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-M3-LEAD-44 (4.4 round 2): 14 Korean strings of the sc_*
+# scan-count templates in the shared answer-template source ai/khung_tra_loi.py (the BAI 56
+# single home for user-visible sentences; scan_count_service itself keeps no language strings).
+BASELINE_BO_SUNG_LEAD44 = {
+    'ai/khung_tra_loi.py': {
+        'c388b15e5f63': 1,  # sc_head
+        'ddf1561014a9': 1,  # sc_s1
+        '05dfd03be766': 1,  # sc_s1_none
+        '74efc6e31f06': 1,  # sc_s2
+        '5f35970e41ba': 1,  # sc_s2_no_machine
+        'b7a312292a34': 1,  # sc_s2_none
+        '2ed44a1de0cf': 1,  # sc_gap
+        'a6d550bd214d': 1,  # sc_gap_pct
+        'ddd5ae554ff3': 1,  # sc_boundary
+        '92b176c17942': 1,  # sc_partial
+        '3ca178b12317': 1,  # sc_missing_period
+        '837107bd7741': 1,  # sc_node_not_found
+        '456f501ed12a': 1,  # sc_node_ambiguous
+        '73c9a6f708f3': 1,  # sc_warehouse_unavailable
+        '8753fc2b6e67': 1,  # kg_not_in_catalog ko string: pre-exists on the package root (MUSE-35-G2) but was missing from BASELINE_RATCHET; surfaced only because this suite's SAI line changed when the tools.yaml entry below was added
+    },
+    'config/tools.yaml': {
+        'd7ae949675ed': 1,  # LEAD-44 scan_count_triggers line (trigger patterns live in config like the 4 baselined trigger lines above; user-visible sentences stay in khung_tra_loi)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_LEAD44.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 # Supplementary baseline for 4.5 LEAD-45 (source: 4.5 LEAD-45, S2 duyệt 31/10): 3 Korean
 # strings in the shared answer-template source ai/khung_tra_loi.py (not scattered app code).
 BASELINE_BO_SUNG_LEAD45 = {

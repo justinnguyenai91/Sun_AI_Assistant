@@ -4743,6 +4743,38 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
             })
 
+        # 4.4 round 2 (G3): scan-count question at a node -> two-source scan_count service, 0 LLM.
+        # Missing period / unknown or ambiguous node -> the service raises ScanClarify and the
+        # user is asked again; numbers come only from the service (warehouse readers + compare).
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "scan_count":
+            from app.adapters import scan_count_service as _scs
+
+            _fc_sc = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
+            if not _fc_sc or not _is_fc(_fc_sc):
+                ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_sc = str(_fc_sc).strip().upper()
+            try:
+                _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
+                                          "text": user_input, "locale": locale})
+                _sc_txt, _sc_rows, _sc_int = _kq_sc["chat_text"], _kq_sc["rows"], "query"
+            except _scs.ScanClarify as e:
+                _sc_txt, _sc_rows, _sc_int = e.text(locale), [], "clarify"
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_sc_txt[:4000])
+            _dec_sc = {"mode": "table" if _sc_rows else _sc_int, "viz": "table" if _sc_rows else None,
+                       "target": None, "entity": "scan_count", "filters": {"factoryCode": _fc_sc}}
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": _sc_int, "source": "scan_count"},
+                "decision": _dec_sc,
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _sc_txt,
+                "session_id": session_id,
+            })
+
         # 3.2-R layer 4: intraday production output, ONLY when args.time_window is present.
         # Without time_window this branch never runs and the old path is byte-identical.
         if (isinstance(tool_plan, dict) and tool_plan.get("tool") == "san_luong"
