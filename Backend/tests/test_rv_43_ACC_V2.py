@@ -138,5 +138,5 @@ try:
 except Exception as ex:  # noqa: BLE001
     check("sorted multi-factory other_factory for line C", False, "%s: %s" % (type(ex).__name__, ex))
 
-print("DAT \u2014 0 loi / %d ca" % total if fails == 0 else "HONG \u2014 %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

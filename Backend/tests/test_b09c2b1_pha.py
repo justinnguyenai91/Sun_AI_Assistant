@@ -36,6 +36,14 @@ from app.adapters import data_notes, dw_reader, mes_gateway  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
 from app.adapters.errors import MesAuthError  # noqa: E402
 from app.dw import check_api  # noqa: E402
+from app.dw import gio_vn as _gio_vn
+
+# Fixed clock shared with the product (gio_vn): October 2026 stays the
+# open period whatever the real run date is, so the 2026-10 cases keep
+# their open-period notes and 2025-12 keeps its closed-period behaviour.
+_FIXED_NOW = datetime(2026, 10, 31, 10, 0, tzinfo=_gio_vn.VN)
+_ORIG_BAY_GIO = _gio_vn.bay_gio
+_gio_vn.bay_gio = lambda now=None: _ORIG_BAY_GIO(now if now is not None else _FIXED_NOW)
 
 fails = 0
 total = 0
@@ -482,6 +490,7 @@ try:
     main()
 finally:
     dw_reader.asyncpg.connect = REAL_CONNECT
+    _gio_vn.bay_gio = _ORIG_BAY_GIO
     mes_gateway.request = REAL_REQUEST
     dw_reader.stock_period = REAL_STOCK_PERIOD
     for k, v in SAVED.items():

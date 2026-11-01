@@ -65,6 +65,8 @@ class _Khai(_KhaiGoc):
         o = super().__new__(cls, *a, **k)
         o.loi = []
         o.da_tra_loi = False
+        # HF-B1: MES rejected the asker's token once in this turn -> later MES calls of the turn answer 401 locally
+        o.rejected = False
         return o
 
 
@@ -390,6 +392,26 @@ def _cai_chot_requests() -> None:
         return goc(self, request, *a, **k)
     send._b54_chot = True  # type: ignore[attr-defined]
     HTTPAdapter.send = send  # type: ignore[method-assign]
+
+
+def mark_token_rejected() -> None:
+    """HF-B1: MES answered 401/601 (not a FeatureCode config error) to the asker's own token. The token is invalid for
+    the whole turn, not just for that endpoint: some MES endpoints (/productionOrder/search) do not validate the token
+    and would still return data. After this, mes_gateway answers every later MES call of the turn with a local 401
+    (adapters raise MesAuthError as for a real rejection) and the /analyze exit replaces any answer that still carries
+    data with the fixed "sign in to MES again" answer. Only for a declared asker with a token; service runs and
+    token-less turns are unchanged."""
+    k = _NGUOI_HOI.get()
+    if not (isinstance(k, _Khai) and k.nguon == "yeu_cau" and k.token) or k.rejected:
+        return
+    logger.info("[MES] MES rejected the asker's token -> rest of the turn refused, sign-in required")
+    k.rejected = True
+
+
+def token_rejected() -> bool:
+    """HF-B1: MES rejected the asker's token earlier in this turn (never raises; False outside a declared turn)."""
+    k = _NGUOI_HOI.get()
+    return bool(isinstance(k, _Khai) and k.rejected)
 
 
 def loi_khai_bao_bi_nuot() -> Optional[BaseException]:

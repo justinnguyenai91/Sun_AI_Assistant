@@ -130,6 +130,6 @@ try:
     check("missing factory index reason", r.get("not_found") == [{"nguyen_van": "Line A", "reason": "missing_factory_index"}], r)
 except Exception as exc:  # noqa: BLE001
     check("missing factory index reason", False, "%s: %s" % (type(exc).__name__, exc))
-print("%s - %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("DAT — 0 loi / %d ca" % total if fails == 0 else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
 

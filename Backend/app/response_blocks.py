@@ -28,6 +28,18 @@ from app.planner.factory_registry import LIVE_MAP, live_factories  # MUSE-BAI57:
 
 logger = logging.getLogger(__name__)
 
+# B65-2: tier-7 logging must never change the payload. The source guarantee
+# therefore binds the number checker at import time, not at request time,
+# so a runtime replacement of kiem_so.kiem (the tier-7 failure simulation)
+# cannot change blocks. The real checker never raises: on an internal error
+# it returns so_cau 0, so in production this binding is identical to a
+# dynamic lookup. If the import fails, _answer_has_number falls back to a
+# dynamic lookup instead of breaking rendering.
+try:
+    from app.ai.kiem_so import kiem as _KIEM_SO_KIEM
+except Exception:  # noqa: BLE001 — checker import failure falls back below
+    _KIEM_SO_KIEM = None
+
 RESPONSE_VERSION = 2
 
 def column_label(key: str, locale: str = "vi", bang: Optional[str] = None) -> str:
@@ -458,17 +470,20 @@ def _safe_int(v: Any) -> Optional[int]:
 
 
 def _ontology_metrics() -> Dict[str, Any]:
-    """Doc metrics cua ontology.yaml MOT lan. Loi doc -> {} (block khong co method, khong bia cong thuc)."""
+    """Read ontology.yaml metrics once. Missing file -> {} (block has no
+    method, never invents a formula); a syntax error or duplicate key
+    raises YamlChatLoi."""
     global _ONTOLOGY_METRICS
     if _ONTOLOGY_METRICS is None:
         try:
-            import yaml
+            from app.yaml_chat import nap_chat
+
             path = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
             with open(path, "r", encoding="utf-8") as f:
-                doc = yaml.safe_load(f) or {}
+                doc = nap_chat(f) or {}
             m = doc.get("metrics")
             _ONTOLOGY_METRICS = m if isinstance(m, dict) else {}
-        except Exception:
+        except OSError:
             _ONTOLOGY_METRICS = {}
     return _ONTOLOGY_METRICS
 
@@ -823,11 +838,200 @@ def bao_dam_co_chu(blocks: List[Dict[str, Any]], chat_text: Any = "", locale: st
     return bao_dam_khoi_text([notice_loi_noi_bo(ngon)], "", locale)
 
 
+def _visible_answer_text(blocks: List[Dict[str, Any]]) -> str:
+    """User-visible answer text, excluding block metadata.
+
+    Link, file and suggestion blocks are not answer text: their screen codes,
+    file names and follow-up questions must never trigger a source block.
+    Clarify options are excluded for the same reason (factory codes such as
+    FAC01 are identifiers, not answer numbers); only the question counts.
+    """
+    parts: List[str] = []
+    for b in blocks or []:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text":
+            parts.append(str(b.get("content") or ""))
+        elif b.get("type") == "notice":
+            parts.append(str(b.get("message") or ""))
+        elif b.get("type") == "clarify":
+            parts.append(str(b.get("question") or ""))
+    return "\n".join(p for p in parts if p.strip())
+
+
+def _answer_has_number(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bool:
+    """Whether the guarantee must add a source block, per ai.kiem_so.
+
+    Text numbers come from kiem_so.kiem on the visible answer text, so dates,
+    years, codes and zero are excluded exactly as kiem_so excludes them, and
+    no second definition of "a number" is invented here. This function only
+    decides whether to ADD a block: the pre-existing branch in _dung_khoi
+    (rows plus factory or period) already supplies a source block for scoped
+    data answers, and an existing block is never removed by the guarantee,
+    so a scoped table answer keeps its block even when its prose has no
+    number. Conversely, a table alone, without scope and without numeric
+    prose, keeps the B54a1 condition (no block): such a block would have no
+    factory, period or origin to describe. Finally, when there is no text
+    block at all but a table has rows, bao_dam_co_chu downstream synthesises
+    a sentence stating the row count, so that final answer is numeric.
+    """
+    text = _visible_answer_text(blocks)
+    if text.strip():
+        try:
+            checker = _KIEM_SO_KIEM
+            if checker is None:
+                from app.ai import kiem_so
+
+                checker = kiem_so.kiem
+            if checker(text).get("so_cau", 0) > 0:
+                return True
+        except Exception:  # noqa: BLE001 — checker failure must not break rendering
+            logger.warning("[B54] kiem_so check failed")
+    if not co_khoi_text_co_chu(blocks):
+        for b in blocks or []:
+            if isinstance(b, dict) and b.get("type") == "table" and b.get("rows"):
+                return True
+    return False
+
+
+def _is_clarify_answer(resp: Dict[str, Any], blocks: List[Dict[str, Any]]) -> bool:
+    """Whether the answer is a clarification question, not a data answer.
+
+    The common marker is a clarify block, or the payload flags that
+    _dung_khoi uses to build one (needs_factory / needs_period /
+    needs_name / needs_profile), or a decision in clarify mode. Numbers
+    in a clarification question are choice counts and codes, not data
+    figures, and a clarification has no data source to describe, so it
+    must never carry a source block. No text matching is used: only
+    these structural markers decide.
+    """
+    if any(isinstance(b, dict) and b.get("type") == "clarify" for b in (blocks or [])):
+        return True
+    if not isinstance(resp, dict):
+        return False
+    if any(resp.get(flag) for flag in ("needs_factory", "needs_period", "needs_name", "needs_profile")):
+        return True
+    decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    return decision.get("mode") == "clarify"
+
+
+def _ensure_single_source_block(resp: Dict[str, Any], blocks: List[Dict[str, Any]], locale: str,
+                                session_id: Optional[str], user_id: Optional[str]) -> List[Dict[str, Any]]:
+    """B54 single guarantee: a numeric final answer carries exactly one
+    source block; a number-free answer gets no new block.
+
+    An existing source block is kept untouched (position and content), even
+    when the prose has no number, because the pre-existing _dung_khoi branch
+    supplies it for scoped data answers. A new
+    block is built with _source_block, so its origin, snapshot date, fetch
+    time, scope, method and coverage come from the real data source, never
+    invented. When a part of that description is unknown, it stays None and
+    is listed in "unknown" instead of being guessed (for example, a computed
+    number with no rows and no data_source has unknown origin and method).
+    """
+    out = [b for b in (blocks or []) if isinstance(b, dict)]
+    if _is_clarify_answer(resp, out):
+        # A clarification question has no data source: numbers in it are
+        # choice counts and codes. Never add a source block here, and drop
+        # one if it arrived with the blocks, so the answer stays exactly
+        # [text, clarify] as B106 requires.
+        return [b for b in out if b.get("type") != "source"]
+    if not _answer_has_number(resp, out):
+        return out
+    sources = [b for b in out if b.get("type") == "source"]
+    if len(sources) == 1:
+        return out
+    if len(sources) > 1:
+        first = sources[0]
+        return [b for b in out if b.get("type") != "source" or b is first]
+    decision = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
+    filters = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
+    pr = resp.get("planner_result") if isinstance(resp.get("planner_result"), dict) else {}
+    rows = [r for r in (pr.get("data") or []) if isinstance(r, dict)]
+    entity = str(decision.get("entity") or "")
+    src = _source_block(resp, decision, filters, entity, rows)
+    src["data_url"] = export_url_for(session_id, user_id, locale)
+    unknown: List[str] = []
+    if not src.get("origin"):
+        unknown.append("origin")
+    if not filters.get("factoryCode"):
+        unknown.append("factory")
+    if not filters.get("from") and not filters.get("to"):
+        unknown.append("period")
+    if not src.get("method"):
+        unknown.append("method")
+    if unknown:
+        src["unknown"] = unknown
+    index = next((i for i, b in enumerate(out) if b.get("type") in ("link", "suggestions")), len(out))
+    out.insert(index, src)
+    return out
+
+
+def _expand_multi_metric_blocks(blocks: List[Dict[str, Any]], multi_parts: Any, locale: str) -> List[Dict[str, Any]]:
+    """MUSE-35-G2 table expansion, moved here from _analyze_chinh so the
+    finalization below can run after it. One table per successful run,
+    in run order; a failed run keeps its place as a text block with the
+    existing error wording. All other blocks stay untouched. A failure
+    of the expansion itself keeps the input blocks unchanged, exactly
+    as _analyze_chinh did when the expansion raised."""
+    if not isinstance(multi_parts, list) or not multi_parts:
+        return blocks
+    try:
+        new_blocks: List[Dict[str, Any]] = []
+        replaced = False
+        counter = 0
+        for block in blocks:
+            if isinstance(block, dict) and block.get("type") == "table" and not replaced:
+                replaced = True
+                for part in multi_parts:
+                    if isinstance(part, dict) and part.get("error"):
+                        new_blocks.append({"type": "text", "format": "markdown",
+                                           "content": str(part["error"])})
+                    elif isinstance(part, dict) and part.get("rows"):
+                        counter += 1
+                        new_blocks.append(_table_block(list(part["rows"]), "t%d" % counter, locale))
+                continue
+            new_blocks.append(block)
+        return new_blocks
+    except Exception as exc:  # noqa: BLE001 — expansion failure must not break the answer
+        logger.warning("[MultiMetric] table expansion failed: %s", type(exc).__name__)
+        return blocks
+
+
+def finalize_analyze_blocks(resp: Any, blocks: Any, multi_parts: Any, locale: str = "vi",
+                            session_id: Optional[str] = None, user_id: Optional[str] = None) -> Any:
+    """B54 round 2 single choke point for /analyze final blocks.
+
+    _analyze_chinh calls this exactly once, after both the try branch
+    (build_blocks) and the except branch (bao_dam_khoi_text fallback)
+    have produced blocks, and before data_source is popped, so a real
+    origin survives when one is available. Inside, the MUSE-35-G2
+    expansion runs first and the source guarantee second: expansion
+    therefore can neither drop an existing source block (non-table
+    blocks are copied unchanged, and the guarantee keeps a single
+    existing block) nor create a second one (the guarantee dedupes),
+    and a number introduced by an expanded failed-run text is still
+    covered. Non-list blocks are returned unchanged, so error
+    responses without blocks gain no blocks here. Calling this twice
+    with no further parts returns the same blocks, because the
+    guarantee keeps a single existing source block untouched.
+    """
+    if not isinstance(blocks, list):
+        return blocks
+    if not isinstance(resp, dict):
+        return blocks
+    expanded = _expand_multi_metric_blocks(blocks, multi_parts, locale)
+    return _ensure_single_source_block(resp, expanded, locale, session_id, user_id)
+
+
+
 def build_blocks(resp: Dict[str, Any], locale: str = "vi", session_id: Optional[str] = None,
                  user_id: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Khoi hien thi cua mot phan hoi /analyze. Moi nhanh di qua bao_dam_khoi_text (B106) — khong nhanh nao tu them
-    khoi text cho rieng minh."""
-    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get("chat_text"), locale)
+    """Display blocks for one /analyze response. Every branch goes through
+    bao_dam_khoi_text (B106) — no branch adds its own text block — and the
+    result goes through the single B54 source guarantee."""
+    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get("chat_text"), locale)
+    return _ensure_single_source_block(resp, blocks, locale, session_id, user_id)
 
 
 def _dung_khoi(resp: Dict[str, Any], locale: str, session_id: Optional[str],

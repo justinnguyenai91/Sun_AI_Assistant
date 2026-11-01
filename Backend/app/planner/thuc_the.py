@@ -25,10 +25,7 @@ import time
 import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
-try:
-    import yaml
-except Exception:  # pragma: no cover
-    yaml = None
+from app.yaml_chat import nap_chat
 
 from .factory_registry import api_code
 from .scope_filters import _fold
@@ -52,20 +49,18 @@ _cfg: Optional[Dict[str, Any]] = None
 
 
 def _cfg_load() -> Dict[str, Any]:
-    """yaml hong / thieu -> luat rong (khong khop gi them), khong nem loi: thieu luat thi hoi lai con hon doan."""
+    """Missing file -> empty rules (no extra match). A syntax error or
+    duplicate key raises YamlChatLoi (fail fast, checked at startup)."""
     global _cfg
     if _cfg is not None:
         return _cfg
     raw: Dict[str, Any] = {}
-    if yaml is None:
-        logger.warning("PyYAML chua cai; thuc_the khong co luat chuan hoa ten")
-    else:
-        try:
-            with open(_PATH, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
-        except Exception as e:  # noqa: BLE001
-            logger.exception("Khong nap duoc chuan_hoa_ten.yaml: %s", e)
-            raw = {}
+    try:
+        with open(_PATH, "r", encoding="utf-8") as f:
+            raw = nap_chat(f) or {}
+    except OSError as e:  # noqa: BLE001
+        logger.exception("Khong nap duoc chuan_hoa_ten.yaml: %s", e)
+        raw = {}
     may = raw.get("may") if isinstance(raw.get("may"), dict) else {}
     nm = raw.get("nha_may") if isinstance(raw.get("nha_may"), dict) else {}
 

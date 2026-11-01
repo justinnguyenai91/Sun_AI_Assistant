@@ -79,5 +79,5 @@ for giu, mat in CAP:
         else:
             check("dn-ko-dung-ngon-ngu " + ten, co_hangul(txt) and not co_dau_viet(txt), txt)
 
-print("DAT" if not fails else "HONG", "— %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

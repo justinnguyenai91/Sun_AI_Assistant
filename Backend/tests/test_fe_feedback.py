@@ -120,7 +120,8 @@ check("FE goi duong dan /feedback (tuong doi khi baseUrl rong)", "`${baseUrl || 
 # i18n: vi/en du khoa, khong rong; ko dung en (utils/i18n.js)
 KHOA = ("feedbackUp", "feedbackDown", "feedbackReasonPlaceholder", "feedbackSend", "feedbackCancel",
         "feedbackSaved", "feedbackError")
-for lg in ("vi", "en"):
+# B109C: ui.ko.json now exists (D3), so ko feedback keys are checked too.
+for lg in ("vi", "en", "ko"):
     d = json.loads(doc(SRC, "i18n", "ui.%s.json" % lg))
     thieu = [k for k in KHOA if not isinstance(d.get(k), str) or not d[k].strip()]
     check("ui.%s.json du khoa feedback (thieu: %s)" % (lg, thieu), not thieu)
@@ -128,8 +129,13 @@ check("placeholder vi dung chu ke hoach", json.loads(doc(SRC, "i18n", "ui.vi.jso
       == "Sai ở đâu? (không bắt buộc)")
 _khoa_mb = set(re.findall(r't\("ui\.(feedback\w+)"', MB))
 check("MessageBubble chi dung khoa da khai bao (%s)" % sorted(_khoa_mb - set(KHOA)), _khoa_mb and _khoa_mb <= set(KHOA))
-check("i18n.js: ko roi ve en", re.search(r'if \(lc\.startsWith\("vi"\)\) return "vi";\s*return "en";',
-                                         doc(SRC, "utils", "i18n.js")) is not None)
+# B109C: ko no longer falls back to en as a whole locale (ui.ko.json added
+# for D3). normalizeLocale returns "ko" for ko, and t() falls back to en
+# only per missing key (dict?.[k] ?? fallbackDict?.[k] ?? k).
+check("i18n.js: ko uses ko bundle", re.search(r'if \(lc\.startsWith\("ko"\)\) return "ko";',
+                                              doc(SRC, "utils", "i18n.js")) is not None)
+check("i18n.js: missing ko key falls back to en", re.search(r"dict\?\.\[k\] \?\? fallbackDict\?\.\[k\]",
+                                                             doc(SRC, "utils", "i18n.js")) is not None)
 
 # Khong them goi npm
 PKG = json.loads(doc(FE, "package.json"))

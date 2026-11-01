@@ -210,7 +210,9 @@ def _chay_chinh():
         for m in _ms:
             m.MesAuthError = lambda ep, d="", status=None, **_kw: errors.MesAuthError(ep, d)
         try:
-            b = _hoi(TOK_OK, 401)
+            # HF-B1: a wire 401 to the user token now ends the turn as token_het_han whatever the exception carries;
+            # wire 403 keeps this case about an exception without status
+            b = _hoi(TOK_OK, 403)
         finally:
             for m, c in zip(_ms, _cu):
                 m.MesAuthError = c
@@ -235,6 +237,8 @@ def _chay_chinh():
               n1 == 1 and len(FINISH) <= 1, "g")
 
         # h: tung adapter mang dung .status
+        from app.adapters import auth_plan as _ap  # BAI 54 v4: token nguoi hoi qua KHAI bao (nguon duy nhat)
+        # HF-B1: a 401/601 marks the declaration rejected for the rest of the turn -> one declaration per status
         async def _adapter(dv_goi):
             kq = {}
             for st in (401, 403, 601):
@@ -243,7 +247,8 @@ def _chay_chinh():
                 mes_gateway._mem_cache.clear()
                 mes_gateway._flight_locks.clear()
                 try:
-                    await dv_goi()
+                    with _ap.nguoi_hoi({"mes_token": TOK_OK}):
+                        await dv_goi()
                     kq[st] = "khong-nem"
                 except errors.MesAuthError as e:
                     kq[st] = getattr(e, "status", "thieu")
@@ -259,17 +264,14 @@ def _chay_chinh():
             "wh": lambda: wh._fetch("TMS", "/x", {}, TOK_OK),
             "supply_fetch": lambda: sup._fetch("TMS", "/x", {}, TOK_OK),
         }
-        from app.adapters import auth_plan as _ap  # BAI 54 v4: token nguoi hoi qua KHAI bao (nguon duy nhat)
         for ten, f in goi.items():
-            with _ap.nguoi_hoi({"mes_token": TOK_OK}):
-                kq = asyncio.run(_adapter(f))
+            kq = asyncio.run(_adapter(f))
             check("h %s mang status 401/403/601 (%s)" % (ten, kq), kq == {401: 401, 403: 403, 601: 601}, "h")
 
         async def _tok():
             supply_service._token_cache.clear()
             return await sup._token_ok("TMS", TOK_OK, "2026-10")
-        with _ap.nguoi_hoi({"mes_token": TOK_OK}):
-            kq = asyncio.run(_adapter(_tok))
+        kq = asyncio.run(_adapter(_tok))
         check("h supply_token_ok mang status (%s)" % kq, kq == {401: 401, 403: 403, 601: 601}, "h")
 
         async def _api():
@@ -337,7 +339,9 @@ def _chay_chinh():
 
 MUT = {
     "m1 bo status o mes_gateway.loi_quyen (B93d: cho dung loi quyen chung)": (
-        [("app/adapters/mes_gateway.py", "str(status), status=status,", "str(status),")], "a"),
+        # HF-B1: a wire 401 now ends the turn as het_han at the gateway whatever the exception carries -> this mutation
+        # shows at h (adapters carry .status), no longer at a
+        [("app/adapters/mes_gateway.py", "str(status), status=status,", "str(status),")], "h"),
     # BAI 54 v5b: nhanh TokenHong roi _tra_loi_mes_auth (sang _tra_loi_loi_khai_bao) -> dieu kien gop mot dong
     # B111: m2 "bo dieu kien _user_token" bo khoi danh sach — thanh dot bien TUONG DUONG: luot hoi khong token bi
     # chan o auth_plan (CanDangNhapMes) truoc moi luot MES, nen MesAuthError chi con xay ra khi CO token nguoi hoi

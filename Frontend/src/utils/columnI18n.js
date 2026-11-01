@@ -1,5 +1,6 @@
 import termsEn from "../i18n/terms.en.json";
 import termsVi from "../i18n/terms.vi.json";
+import termsKo from "../i18n/terms.ko.json";
 import glossaryVi from "../i18n/glossary.vi.json";
 import { chooseColumnTitle } from "./columnTitle.js";
 
@@ -120,12 +121,17 @@ function titleFromFrontendTerms(key, locale) {
   const termKey = KEY_TO_TERM[rawKey] || inferredTermKey || rawKey;
   const englishLabel = termsEn[termKey] || humanizeKeyToEnglishLabel(key);
 
-  // 2) Translate to target locale (currently vi/en; others fallback en)
+  // 2) Translate to target locale (vi/en/ko; others fallback en)
   if (lc.startsWith("vi")) {
     // Prefer term->vi mapping (best quality)
     if (termsVi[termKey]) return termsVi[termKey];
     // Otherwise, attempt word-by-word glossary translation
     return translateEnglishToVietnamese(englishLabel);
+  }
+
+  if (lc.startsWith("ko")) {
+    // B109C: ko fallback uses the shared terms.ko bundle, not English.
+    if (termsKo[termKey]) return termsKo[termKey];
   }
 
   return englishLabel;

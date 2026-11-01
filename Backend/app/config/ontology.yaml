@@ -1243,6 +1243,25 @@ khung:
                    nhan: null, lo: null, serial: null, cua_toi: null,
                    # MUSE-43-G1-V2: node-resolver mapping (4.3 section 7), aligned with 42-NO
                    ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code}
+  # MUSE-43-FIX-L2 item 2: shared answer sentences (vi, en, ko) whose text lives in this common
+  # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
+  cau_chung:
+    kg_not_in_catalog: {vi: "Phần tử này chưa có trong danh mục tới tối qua.", en: "This item was not in the catalogue as of last night.", ko: "이 항목은 어젯밤 기준으로 목록에 없었습니다."}
+    # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
+    token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}
+    # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
+    # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
+    # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =
+    # suggested metrics. Unknown reason -> do not use these sentences, use the generic one.
+    unsupported_dimension: {vi: "Sun chưa hỗ trợ xem %(name)s theo %(dimensions)s nên chưa lấy dữ liệu.", en: "Sun does not support %(name)s by %(dimensions)s yet, so no data was fetched.", ko: "Sun은 아직 %(name)s을(를) %(dimensions)s 기준으로 보는 기능을 지원하지 않아 데이터를 조회하지 않았습니다."}
+    unsupported_metric: {vi: "Sun chưa hỗ trợ chỉ tiêu bạn hỏi cho %(name)s nên chưa lấy dữ liệu.", en: "Sun does not support the requested figure for %(name)s yet, so no data was fetched.", ko: "Sun은 아직 %(name)s에 대해 요청하신 지표를 지원하지 않아 데이터를 조회하지 않았습니다."}
+    unsupported_action: {vi: "Sun chưa hỗ trợ yêu cầu này cho %(name)s nên chưa lấy dữ liệu.", en: "Sun does not support this request for %(name)s yet, so no data was fetched.", ko: "Sun은 아직 %(name)s에 대한 이 요청을 지원하지 않아 데이터를 조회하지 않았습니다."}
+    unsupported_available: {vi: " %(capitalized_name)s hiện xem được theo: %(available)s.", en: " Available breakdowns for %(name)s: %(available)s.", ko: " %(name)s은(는) 현재 다음 기준으로 볼 수 있습니다: %(available)s."}
+    unsupported_missing_metric: {vi: "Mình chưa rõ bạn muốn xem chỉ số nào nên chưa lấy dữ liệu. Bạn nói rõ giúp mình chỉ số cần xem — ví dụ %(examples)s — kèm cách nhóm nếu cần (theo line, theo model…).", en: "I could not tell which metric you want, so no data was fetched. Please name the metric — for example %(examples)s — and the breakdown if needed (by line, by model…).", ko: "어떤 지표를 보실지 알 수 없어 데이터를 조회하지 않았습니다. 보실 지표를 알려 주세요 — 예: %(examples)s — 필요하면 라인별, 모델별 같은 기준도 함께 알려 주세요."}
+    # B105: generic phrases used when a label is missing (never show a technical key).
+    unsupported_metric_generic: {vi: "dữ liệu này", en: "this data", ko: "이 데이터"}
+    unsupported_dimension_generic: {vi: "cách nhóm này", en: "this breakdown", ko: "이 기준"}
+    rerun_previous: {vi: "Chạy lại câu trước: %(cau)s", en: "Re-running the previous question: %(cau)s", ko: "이전 질문을 다시 실행합니다: %(cau)s"}
   # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
   # A non-null value must be a filter key the layers below already accept; null means the new path
   # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph
@@ -1268,6 +1287,19 @@ khung:
   # B110-V3: tu loai tieng Han cho scope_filters._cap_scope / nhieu_line (chuyen tu code B110-V2
   # sang cau hinh theo luat BAI59; ratchet mien file nay). Them tu loai moi o day, khong them literal o code.
   tu_loai_han: {lineCode: [라인], processCode: [공정], nha_may: [공장]}
+  # 4.5 LEAD-45 v4 (BAI 59 ratchet): shift-name keywords for the 4.5 shift gate, one shared
+  # vocabulary source for app.py (selector) and planner/shift_frame.py (rule H69). plain lists
+  # are matched against diacritic-stripped lowercase text; raw lists against the original text.
+  # Add new shift words HERE, never as literals in code.
+  tu_khoa_ca:
+    dem_plain: [ca dem, night, graveyard, ca toi, evening shift]
+    dem_raw: [야간]
+    ngay_plain: [ca ngay, day shift, ca sang, ca chieu, morning shift, afternoon shift]
+    ngay_raw: [주간조, 오전조, 오후조]
+    sang_plain: [sang, morning]
+    sang_raw: [아침]
+    qua_khu_plain: [hom qua, yesterday]
+    qua_khu_raw: [어제]
   # B102c1-dong: tu CHUC NANG cat ung vien "ten la" sau tu loai (line/model...). Chi liet ke tu KHONG co nguon
   # khac: gioi tu moc o time_expressions.yaml (gioi_tu_moc), tu dem/hoi _DUOI_DEM/_DAU_DEM, don vi/chi so
   # cua registry (parse_group_by/parse_metrics) va cum thoi gian (hieu_thoi_gian) da duoc dung truoc. Them
@@ -1366,3 +1398,41 @@ khung:
     inbound_delivery: mua_hang
     production_schedule: ke_hoach
     maintenance_schedule: ke_hoach
+
+# B105 - reader labels (vi / en / ko) for template entities and group-by
+# dimensions, for the unsupported sentence (app/planner/unsupported_reason.py).
+# Every entity and every dimension in templates.yaml must have a label here
+# (test_b105 checks); a missing label -> the generic phrase, never a technical key.
+# Add a label here when adding a template with a new entity or dimension.
+# NOTE: this block must stay at the end of the file: it was once inserted in the
+# middle of khung.thoi_gian_loai_so and swallowed its last three entries.
+labels:
+  metric:
+    production: {vi: "sản lượng", en: "production output", ko: "생산량"}
+    defect: {vi: "lỗi chất lượng", en: "quality defects", ko: "품질 불량"}
+    oee: {vi: "OEE", en: "OEE", ko: "OEE"}
+    loss_time: {vi: "thời gian dừng máy", en: "machine downtime", ko: "설비 정지 시간"}
+    goods_receipt: {vi: "nhập kho", en: "goods receipt", ko: "입고"}
+    goods_issue: {vi: "xuất kho", en: "goods issue", ko: "출고"}
+    inventory: {vi: "tồn kho", en: "inventory", ko: "재고"}
+    inspection: {vi: "kiểm tra chất lượng", en: "quality inspection", ko: "품질 검사"}
+    inspection_report: {vi: "biên bản kiểm tra", en: "inspection reports", ko: "검사 보고서"}
+    maintenance: {vi: "bảo trì", en: "maintenance", ko: "보전"}
+    maintenance_schedule: {vi: "lịch bảo trì", en: "maintenance schedule", ko: "보전 일정"}
+    material_coverage: {vi: "cân đối vật tư", en: "material coverage", ko: "자재 수급"}
+    material_demand: {vi: "nhu cầu vật tư", en: "material demand", ko: "자재 수요"}
+    production_schedule: {vi: "lịch sản xuất", en: "production schedule", ko: "생산 일정"}
+    inbound_delivery: {vi: "hàng đang về", en: "inbound deliveries", ko: "입고 예정"}
+    root_cause: {vi: "nguyên nhân gốc", en: "root cause", ko: "근본 원인"}
+    warehouse_query: {vi: "tra cứu kho", en: "warehouse lookup", ko: "창고 조회"}
+  dimension:
+    line: {vi: "line", en: "line", ko: "라인"}
+    model: {vi: "model", en: "model", ko: "모델"}
+    date: {vi: "ngày", en: "day", ko: "일"}
+    week: {vi: "tuần", en: "week", ko: "주"}
+    month: {vi: "tháng", en: "month", ko: "월"}
+    shift: {vi: "ca", en: "shift", ko: "근무조"}
+    symptom: {vi: "dạng lỗi", en: "defect type", ko: "불량 유형"}
+    processType: {vi: "công đoạn", en: "process", ko: "공정"}
+    equipment: {vi: "máy", en: "machine", ko: "설비"}
+    prodStatus: {vi: "trạng thái lệnh", en: "order status", ko: "지시 상태"}

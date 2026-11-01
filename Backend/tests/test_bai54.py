@@ -4,8 +4,9 @@
   A  Dau-cuoi: cau chat -> /analyze (TestClient) -> planner + OeeService THAT -> MES gia (httpx.MockTransport ghi header
      Authorization tung luot). 2 cau co ghep cot OEE ("total loss quantity by line", "san luong theo line") x 3 ngu canh
      (mesToken, mes_token "Bearer x", che do dich vu): phai CO luot ghep OEE, va MOI luot (chinh + phu) mang dung token.
-  B  MES tu choi (403 / 401) luot phu voi token nguoi hoi: bang chinh giu nguyen (HTTP 200, co du lieu, khong cot OEE),
-     co ghi chu "Khong ghep duoc OEE ... quyen / token", va KHONG co luot nao lui ve token dich vu (sau luot bi tu choi).
+  B  MES tu choi (403) luot phu voi token nguoi hoi: bang chinh giu nguyen (HTTP 200, co du lieu, khong cot OEE),
+     co ghi chu "Khong ghep duoc OEE ... quyen", va KHONG co luot nao lui ve token dich vu (sau luot bi tu choi).
+     HF-B1: 401 (token rejected) on the side call ends the whole turn -> sign-in sentence, no rows.
   C  Don vi auth_plan: gan / ha ngu canh, plan co token thang ngu canh, token hong khong xuong ngu canh, yeu cau song
      song khong lan, tac vu con (create_task) thua huong, het yeu cau thi sach.
   D  Dot bien (ban chep app/ trong mkdtemp, chay lai file nay o tien trinh con) — moi cai phai HONG.
@@ -247,6 +248,18 @@ for ma in (403, 401):
         pr = b.get("planner_result") if isinstance(b, dict) else None
         rows = (pr or {}).get("data") if isinstance(pr, dict) else None
         txt = json.dumps(b, ensure_ascii=False)
+        if ma == 401:
+            # HF-B1 (owner 31/10): MES rejecting the asker's token on a side call ends the whole turn -> sign-in
+            # sentence, no rows (before: main table kept + "Khong ghep duoc OEE" note, i.e. data on a rejected token)
+            from app.ai import khung_tra_loi as _ktl
+            check(nhan + ": /analyze 200 + no_permission + sign-in sentence, no rows (HF-B1)",
+                  code == 200 and b.get("error") == "no_permission" and b.get("chat_text") == _ktl.cau("token_het_han", "vi")
+                  and not rows, (code, b.get("error"), str(pr)[:200]))
+            check(nhan + ": CO luot ghep OEE bi tu choi (de test co nghia)", bool(ghep), tom(cap))
+            check(nhan + ": MOI luot mang token nguoi hoi, KHONG lui ve token dich vu",
+                  cap and all(c["auth"] == "Bearer " + mong for c in cap), tom(cap))
+            check(nhan + ": response KHONG chua token", USER not in txt and SVC not in txt)
+            continue
         check(nhan + ": /analyze 200, bang chinh con nguyen (co dong, co lineCode)",
               code == 200 and isinstance(rows, list) and rows and "lineCode" in rows[0], (code, str(pr)[:200]))
         check(nhan + ": khong cot OEE (oee_pct / oa_pct) trong bang",

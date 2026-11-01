@@ -1809,7 +1809,13 @@ CREATE TABLE public.t_md_daily_workforce_info (
     process_id bigint,
     i_process_id_factory_code character varying(255),
     workstation_id bigint,
-    i_workstation_factory_code character varying(255)
+    i_workstation_factory_code character varying(255),
+    i_work_form_id bigint,
+    i_work_form_factory_code character varying(255),
+    i_work_from character varying(255),
+    i_work_to character varying(255),
+    i_workfrom character varying(255),
+    i_workto character varying(255)
 );
 
 

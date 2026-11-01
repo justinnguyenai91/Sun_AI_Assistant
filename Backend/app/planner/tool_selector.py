@@ -24,7 +24,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from . import time_expressions
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
@@ -55,7 +55,8 @@ def _doc() -> dict:
     except OSError:
         return {"tools": []}
     if _DOC is None or stamp != _STAMP:
-        _DOC = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+        with _CONFIG.open("r", encoding="utf-8") as f:
+            _DOC = nap_chat(f) or {}
         _STAMP = stamp
     return _DOC
 
@@ -311,6 +312,13 @@ _RULES_KHUNG = (
 )
 
 
+# MUSE-43-G1-V2 kinds in ontology khung.doi_tuong_loai. The 3.2-G2 law (see
+# che_do_thoi_gian) is that with the time flag off the prompt stays byte-identical
+# to the original, so these 4.3 additions join the catalogue line only when the
+# flag is not off — the same gate _build_messages applies to the time block.
+_LOAI_THEM_43 = ("ca", "kho", "bin", "khu", "nhom_may", "loai_may")
+
+
 def _khung_danh_muc() -> str:
     """Danh muc khoa cho prompt khung tu ontology.khung (doc moi lan; loi -> chuoi rong, prompt van hop le)."""
     try:
@@ -318,8 +326,11 @@ def _khung_danh_muc() -> str:
 
         k = (getattr(get_registry(), "_doc", None) or {}).get("khung") or {}
         pv = k.get("pham_vi") or {}
+        loai = [str(x) for x in (k.get("doi_tuong_loai") or {})]
+        if che_do_thoi_gian() == "tat":
+            loai = [x for x in loai if x not in _LOAI_THEM_43]
         return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s | loai_cau them: %s\n" % (
-            ", ".join(str(x) for x in (k.get("doi_tuong_loai") or {})),
+            ", ".join(loai),
             "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
                                                 ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])))
                       for kk, vv in pv.items() if isinstance(vv, dict)),

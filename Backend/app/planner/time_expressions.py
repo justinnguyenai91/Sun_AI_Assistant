@@ -21,7 +21,7 @@ from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from app.dw import gio_vn  # B64-0: "hom nay" chi tu mot cho (ngay VN, +07)
 
@@ -91,7 +91,8 @@ def _load() -> Dict[str, Any]:
         return _CACHE
     if _CACHE["stamp"] == stamp:
         return _CACHE
-    doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+    with _CONFIG.open("r", encoding="utf-8") as f:
+        doc = nap_chat(f) or {}
     macros = {str(k): str(v) for k, v in (doc.get("macros") or {}).items()}
     entries = []
     for e in doc.get("expressions") or []:

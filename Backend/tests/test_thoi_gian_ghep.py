@@ -75,6 +75,5 @@ check('en from 12 AM to now', f is not None and f['neo_dau'] == '00:00', f)
 f = tg.parse('TMS \uc624\ub298 \uc544\uce68\ubd80\ud130 10\uc2dc\uae4c\uc9c0', today=HOM)
 check('ko den 10 gio', f is not None and f['neo_dau'] == 'dau_ca' and f['moc_cuoi'] == '10:00', f)
 
-print('DAT' if not LOI else 'HONG - %d loi' % len(LOI))
-print('%s %s %d loi' % ('CO LOI' if LOI else 'DAT', '—', len(LOI)))
+print('DAT — 0 loi' if not LOI else 'CO LOI — %d loi' % len(LOI))
 sys.exit(1 if LOI else 0)

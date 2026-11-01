@@ -53,10 +53,11 @@ def _doc_yaml(path: Path, cache: Dict[str, Any]) -> Dict[str, Any]:
     if cache.get("stamp") == stamp and isinstance(cache.get("doc"), dict):
         return cache["doc"]
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
 
-        doc = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except Exception:
+        with path.open("r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
+    except OSError:
         doc = {}
     cache["stamp"], cache["doc"] = stamp, doc if isinstance(doc, dict) else {}
     return cache["doc"]

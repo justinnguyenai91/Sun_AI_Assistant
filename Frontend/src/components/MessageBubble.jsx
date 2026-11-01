@@ -8,6 +8,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import CollapsibleTable from "./CollapsibleTable.jsx";
 import { DEFAULT_COLUMN_ORDER, getColumnTitle } from "../utils/columnI18n.js";
+import { dimTitle } from "../utils/columnTitle.js";
 import { getMetricColorClass, detectMetricType } from "../utils/tableHelpers.js";
 import { IconTrash } from "./Icons.jsx";
 
@@ -176,10 +177,8 @@ function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy, co
     if (!blocked.length) return null;
 
     const titles = blocked.map((k) => getColumnTitle(k, locale, columnLabels)).join(", ");
-    const isVi = String(locale || "en").toLowerCase().startsWith("vi");
-    return isVi
-      ? `Lưu ý: bạn đã ẩn cột thuộc group by (${titles}) nên có thể gây hiểu nhầm khi đọc bảng.`
-      : `Note: you've hidden group-by key columns (${titles}), which may be misleading.`;
+    // B109C: frame from the shared ui bundle (vi/en/ko); titles are backend labels.
+    return t("ui.groupHideWarning", locale, { titles });
   }, [hiddenColumns, groupBy, locale, columnLabels]);
 
   if (!Array.isArray(rows) || rows.length === 0) {
@@ -255,12 +254,12 @@ function TableMessage({ rows, locale, hiddenColumns, visibleColumns, groupBy, co
 
   const getTableTitle = () => {
     if (groupBy && Array.isArray(groupBy) && groupBy.length > 0) {
-      const dims = groupBy.join(', ');
-      return locale === 'vi' 
-        ? `Dữ liệu theo ${dims}` 
-        : `Data by ${dims}`;
+      // B109C: dimension names are backend labels (dimTitle); the frame
+      // comes from the shared ui bundle, so ko no longer falls back to en.
+      const dims = groupBy.map((d) => dimTitle(d, columnLabels, (x) => titleOf(x))).join(', ');
+      return t("ui.dataBy", locale, { dims });
     }
-    return locale === 'vi' ? 'Bảng dữ liệu' : 'Data Table';
+    return t("ui.dataTable", locale);
   };
 
   return (
@@ -330,7 +329,7 @@ function ChartMessage({ rows, decision, locale, chartSpec, columnLabels }) {
   if (canUseTopLines && hasNumeric) {
     return (
       <div className="message-chart">
-        <TopLinesChart rows={normalizedRows} locale={locale} />
+        <TopLinesChart rows={normalizedRows} locale={locale} columnLabels={columnLabels} />
       </div>
     );
   }

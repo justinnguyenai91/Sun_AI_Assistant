@@ -342,6 +342,23 @@ def nap_b(duong_b=None, duong_a=None):
     if not isinstance(b, dict):
         raise MoHinhMienLoi("B empty or not dict")
     a = nap_a(duong_a)
+    # Old A is reported before any B matching: a pre-P2a A (JSON version
+    # below the current one, 2 in app.dw.quet_luoc_do, or no level column
+    # list anywhere) cannot be judged against B at all, it must be
+    # regenerated from the MES backup. A single missing column is NOT old
+    # A: it stays a specific B-mismatch error below, so this check requires
+    # every level in every factory to lack "cot" (or a lower version),
+    # never one missing entry.
+    if isinstance(a, dict) and isinstance(a.get("nha_may"), dict):
+        _old_version = a.get("phien_ban")
+        _levels = [v for d in a["nha_may"].values() if isinstance(d, dict)
+                   for v in (d.get("loai_cap") or {}).values()]
+        _all_missing_cols = bool(_levels) and all("cot" not in v for v in _levels if isinstance(v, dict))
+        if (isinstance(_old_version, (int, float)) and _old_version < 2) or _all_missing_cols:
+            _regen = " ".join(("python", "-m", "app.dw.quet_luoc_do", "--json", "app/config/luoc_do_mes.json",
+                               "--so-sanh"))
+            raise MoHinhMienLoi("old A v%s, missing cot; regenerate: %s"
+                                % (_old_version if _old_version is not None else "none", _regen))
     loai, canh = _loai_a(a)
     if set(a["nha_may"]) != set(load_raw.LIVE):
         raise MoHinhMienLoi("A factories %s vs LIVE %s" % (sorted(a["nha_may"]), sorted(load_raw.LIVE)))
@@ -354,7 +371,7 @@ def nap_b(duong_b=None, duong_a=None):
         for k in sorted(kiem.dung - set(ten), key=str):
             kiem.loi.append("ten_loai missing: %s" % k)
         for k in sorted(set(ten) - kiem.dung, key=str):   # ten khong loai nao dung = cau hinh chet / troi lech
-            kiem.loi.append("ten_loai unknown (khong dung): %s" % k)
+            kiem.loi.append("ten_loai unknown: %s" % k)
     if kiem.loi:
         raise MoHinhMienLoi("B mismatch:\n  " + "\n  ".join(kiem.loi))
 
@@ -373,7 +390,7 @@ def nap_b(duong_b=None, duong_a=None):
             k = (e["cha"], e["con"])
             canh_ok(k[0], k[1], "vai_tro_canh.%s" % vai)
             if k in da_khai:
-                loi.append("vai_tro_canh: %s -> %s (%s, %s) twice (hai lan)" % (k[0], k[1], da_khai[k], vai))
+                loi.append("vai_tro_canh: %s -> %s twice (%s, %s)" % (k[0], k[1], da_khai[k], vai))
             da_khai.setdefault(k, vai)
     # Moi canh A (co o MOI nha may) giua hai loai B dung phai co vai tro: B la mo hinh cua cac loai no dung, canh A
     # khong vai tro = mo hinh thieu. Vd bo mot canh 'chua' giua cay (process -> work_station) lam cay to chuc KG dut ma
@@ -394,14 +411,14 @@ def nap_b(duong_b=None, duong_a=None):
     for k in sorted(set.intersection(*(set(t) for t in canh.values()))):
         if k[0] in kiem.dung and k[1] in kiem.dung and k not in da_khai:
             if k[1] not in chua_con and (k[1] in chua_nut or (k[0] in chua_nut and k[0] not in chua_cha) or not ({k[0], k[1]} & nut_co_vai)):
-                loi.append("canh A %s -> %s missing (vai_tro_canh.chua: %s has no chua parent)" % (k[0], k[1], k[1]))
+                loi.append("canh A %s -> %s (%s: %s has no parent)" % (k[0], k[1], "vai_tro_canh.chua", k[1]))
             else:
-                loi.append("canh A %s -> %s missing (vai_tro_canh: assign one role: chua, phan_loai or tham_chieu)" % (k[0], k[1]))
+                loi.append("canh A %s -> %s (%s: assign one role: %s)" % (k[0], k[1], "vai_tro_canh", ", ".join(VAI_TRO)))
     chua = {(e["cha"], e["con"]) for e in vt["chua"]}
     cha_cua, goc, cay_cua = _cay_chua(chua)
     for con, chas in sorted(cha_cua.items()):
         if len(chas) > 1:
-            loi.append("vai_tro_canh.chua: %s x%d cha (%s)" % (con, len(chas), ", ".join(sorted(chas))))
+            loi.append("vai_tro_canh.chua: %s x%d (%s)" % (con, len(chas), ", ".join(sorted(chas))))
 
     # luat: ma duy nhat; cap thuoc mot cay 'chua' (goc suy ra tu canh, khong khai tay)
     luat = b["luat"]
@@ -457,9 +474,9 @@ def nap_b(duong_b=None, duong_a=None):
     # kg.to_chuc: goc phai la goc cay 'chua' va co canh
     goc_tc = b["kg"]["to_chuc"]["goc"]
     if goc_tc not in goc:
-        loi.append("to_chuc.goc %r not a vai_tro_canh.chua root (%s)" % (goc_tc, goc))
+        loi.append("%s %r invalid: not %s root (%s)" % ("to_chuc.goc", goc_tc, "'chua'", goc))
     elif not canh_to_chuc(b):
-        loi.append("to_chuc.goc %r missing (vai_tro_canh.chua tree under this root is empty)" % goc_tc)
+        loi.append("%s %r: %s tree under root empty" % ("to_chuc.goc", goc_tc, "'chua'"))
     if VAI_TRO[0] not in b["kg"]["rel"]:   # cay to chuc (canh 'chua') la khung cua KG
         loi.append("kg.rel needs %s" % VAI_TRO[0])
     if loi:

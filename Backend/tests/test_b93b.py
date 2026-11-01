@@ -51,6 +51,7 @@ sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
+from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 
 def _kiem_cu_sang_moi_c34():
@@ -77,6 +78,35 @@ def _kiem_cu_sang_moi_c34():
 
 
 _kiem_cu_sang_moi_c34()
+
+# B105 (deliberate): the defect vehicle question is now "by line". On it the pinned commit read the factory
+# name as a line filter (filters.lineName == "TMS", "tên line TMS" in the filter sentence); current code
+# drops that wrong filter. Map exactly that out of the pin for the defect cases; everything else stays exact.
+_B105_WRONG_LINE = " · tên line TMS"
+
+
+def old_to_new_b105(name, old):
+    if not name.startswith("loi_"):
+        return old
+    if isinstance(old, str):
+        return old.replace(_B105_WRONG_LINE, "")
+    if isinstance(old, dict):
+        return {k: old_to_new_b105(name, v) for k, v in old.items()
+                if not (k == "lineName" and v == "TMS" and "from" in old and "to" in old)}
+    if isinstance(old, list):
+        return [old_to_new_b105(name, v) for v in old]
+    return old
+
+
+def _check_old_to_new_b105():
+    pin = {"filters": {"from": "a", "to": "b", "lineName": "TMS"}, "t": "x · tên line TMS · y"}
+    assert old_to_new_b105("loi_vi_ok_user", pin) == {"filters": {"from": "a", "to": "b"}, "t": "x · y"}
+    assert old_to_new_b105("sl_vi_ok_user", pin) == pin
+    other = {"filters": {"from": "a", "to": "b", "lineName": "CA01"}}
+    assert old_to_new_b105("loi_vi_ok_user", other) == other
+
+
+_check_old_to_new_b105()
 
 
 def chuan(raw):
@@ -175,6 +205,13 @@ try:
               len(kq_cu) == len(chon_cu) + len(TAI_HIEN))
         for ten in chon_cu:
             moi, cu = kq.get(ten) or {}, kq_cu.get(ten) or {}
+            # HF-B1 (owner 31/10, intentional): MES 401 to the user token -> fixed sign-in sentence; swap it back to
+            # GOC's sentence so everything else must still be identical
+            _c = next(c for c in CA if c[0] == ten)
+            if _c[3] == "quyen" and _c[4][0] == 401 and "_ko_" not in ten:
+                _new = sign_in_sentence(_c[2])
+                check("%s: sign-in sentence (HF-B1)" % ten, bo_khung(moi.get("chat_text")) == _new)
+                moi = swap_sentence(moi, _new, cu.get("chat_text"))
             check("%s: http nhu %s" % (ten, GOC), moi.get("http") == cu.get("http") and cu.get("http") is not None)
             _case_loc = next(c[2] for c in CA if c[0] == ten)
             _got_loc = strip_answer_locale(json.loads(moi.get("raw") or "{}"))[1]
@@ -197,12 +234,13 @@ try:
                       sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys()) ==
                       sorted(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys()))
             else:
-                check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
+                check("%s: chat_text (bo khung) nhu %s" % (ten, GOC),
+                      bo_khung(moi.get("chat_text")) == old_to_new_b105(ten, cu.get("chat_text")))
                 # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong planner thieu so 0.0 -> None; dich DUNG phan
                 # do o ban goc (cu_sang_moi_c34), con lai y het
                 _m = chuan(moi.get("raw") or "")
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
-                      _m == cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m))
+                      _m == old_to_new_b105(ten, cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m)))
             # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
             if ten not in chon_ok:
                 check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,

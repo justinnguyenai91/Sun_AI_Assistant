@@ -83,7 +83,7 @@ for ten, doc in MERGE_TRUNG:
     kq, v = nap(doc)
     check("merge/khoa trung [%s] -> YamlTrungKhoa" % ten, kq == "trung", (kq, str(v)[:140]))
     if kq == "trung":
-        check("thong bao trung [%s] co dong" % ten, "dong" in v, v[:140])
+        check("thong bao trung [%s] co dong" % ten, "line" in v, v[:140])
 CUPHAP = [
     ("<<: 5", "c:\n  <<: 5\n"), ("<<: [1]", "c:\n  <<: [1]\n"), ("<<: [[...]]", "c:\n  <<: [[{p: 1}]]\n"),
     ("alias la", "c: *khong_co\n"), ("ngoac mo", "c: [\n"), ("tab thut le", "a:\n\tb: 1\n"), ("khoa phuc hop trung", "? [a]\n: 1\n? [a]\n: 2\n"),

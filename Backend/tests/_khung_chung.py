@@ -104,9 +104,14 @@ def bo_nhan_v5(d):
             if isinstance(x, dict):
                 x.pop("label", None)
     # B109: planner_result.column_labels cung la nhan (kiem rieng o loi_nhan_v5), khong thuoc phan so "y het"
+    # B109C: planner_result.derived_column_labels is labels only, from the same
+    # backend label table (labels for client-derived columns); it is likewise
+    # not part of the "identical" comparison. Only exactly this key is stripped:
+    # any other planner_result key still differs, so a stray key still fails.
     pr = d.get("planner_result") if isinstance(d, dict) else None
     if isinstance(pr, dict):
         pr.pop("column_labels", None)
+        pr.pop("derived_column_labels", None)
     return d
 
 
@@ -205,3 +210,39 @@ def cu_sang_moi_c34(cu, moi):
                     and (cm.get("type"), cm.get("align")) == ("text", "left"):
                 cg["type"], cg["align"] = "text", "left"
     return g
+
+
+# ---------------------------------------------------------------- HF-B1 (owner 31/10): intentional sentence change
+# MES rejecting the asker's own token (401, or 601 that is not a FeatureCode config error) now answers ONE fixed
+# sign-in sentence (khung_tra_loi "token_het_han") instead of the old "your account has no permission, ask the MES
+# admin" sentence. Tests comparing with an older commit swap the new sentence back to the old one, then everything
+# else (http, error, body shape, saved messages) must still be identical.
+def sign_in_sentence(loc):
+    """The fixed HF-B1 sentence in `loc`, read from the tree under test (this file's Backend)."""
+    import os
+    import sys
+    backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    from app.ai import khung_tra_loi
+    return khung_tra_loi.cau("token_het_han", loc)
+
+
+def swap_sentence(x, new, old):
+    """Copy of x (str / dict / list, JSON text too) with every occurrence of `new` inside strings replaced by `old`."""
+    import json
+    if isinstance(x, str):
+        if new and old is not None and new in x:
+            return x.replace(new, old)
+        try:
+            d = json.loads(x)
+        except Exception:  # noqa: BLE001
+            return x
+        if isinstance(d, (dict, list)):
+            return json.dumps(swap_sentence(d, new, old), ensure_ascii=False)
+        return x
+    if isinstance(x, dict):
+        return {k: swap_sentence(v, new, old) for k, v in x.items()}
+    if isinstance(x, list):
+        return [swap_sentence(v, new, old) for v in x]
+    return x

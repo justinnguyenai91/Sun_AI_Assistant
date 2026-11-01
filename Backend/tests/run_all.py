@@ -124,6 +124,8 @@ UNIT = [
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
+    ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py"], ""),
+    ("B112 fix người chấm", ["tests/test_rv_B112_FIX.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
     ("Eval lớp D: 30 câu theo vai trò, luật SQL chỉ đọc, CSV dựng lại đúng byte, kiểm lại kho khác/lệch số (B11c)",
      ["tests/test_b11c_lop_d.py"], ""),
@@ -135,6 +137,12 @@ UNIT = [
      ["tests/test_source_block_b54a1_integration.py"], ""),
     ("Block source chuẩn — tester độc lập: metric trùng/đồng nghĩa, biên scope 50/100, nhà máy lạ, Anh/Hàn (B54a1)",
      ["tests/test_source_block_b54a1_pha.py"], ""),
+    ("Mọi câu trả lời có số đều kèm đúng một khối source, câu không số không có source (B54)",
+     ["tests/test_b54_source_guarantee.py"], ""),
+    ("Điểm chung cuối /analyze vòng 2 B54: nhánh except build_blocks và mở rộng nhiều phần vẫn có đúng một khối source, idempotent",
+     ["tests/test_b54_finalize.py"], ""),
+    ("B54 vòng 3: hỏi lại có số vẫn [text, clarify] 0 source, vá kiem lúc chạy không đổi blocks",
+     ["tests/test_b54_vong3.py"], ""),
     ("Che bí mật trong response /analyze + bản lưu DB, bỏ data_source/URL nội bộ (B54s)",
      ["tests/test_scrub_b54s.py"], ""),
     ("Che bí mật — tester độc lập: nhánh lỗi 500/503/504/502, dữ liệu lồng sâu, /export cùng luật /history, link ký tự đặc biệt (B54s)",
@@ -359,6 +367,26 @@ UNIT = [
     ("B70a — câu nêu ca ('ca đêm', 'night shift', '야간', 'theo ca' mà công cụ không chia ca) -> hỏi lại có "
      "hướng dẫn, không trả số cả ngày; câu không nêu ca giữ nguyên định tuyến",
      ["tests/test_b70a_ca.py"], ""),
+    ("4.5 G1 — shift frame resolution from the registered calendar (workday 06:00->06:00, "
+     "night shift crossing midnight, no calendar -> no frame, factory is part of the key)",
+     ["tests/test_45_shift_frame.py"], ""),
+    ("4.5 G2 - warehouse shift-calendar read by (factory, line_id, date) + [start, end) frame filter",
+     ["tests/test_45_g2_shift_calendar.py"], ""),
+    ("4.5 G3 — specific shift question wired to its calendar frame (resolved frame rewrites "
+     "the query plan, unresolved keeps the B70a block with a specific note, non-shift "
+     "questions never touch the calendar loader)",
+     ["tests/test_45_g3_shift_gate.py"], ""),
+    ("MUSE-45-ACC — 4.5 independent acceptance: section-1 invariants in vi/en/ko "
+     "(specific-shift frame only, no_calendar never whole-day, H69 night of yesterday "
+     "workday, factory key FAC01/DJVN1, trace not blocked, comparisons not exempt)",
+     ["tests/test_45_acceptance.py"], ""),
+    ("4.5 lead merge — the app gate loader bridges to the G2 async warehouse reader "
+     "(name, ISO date -> date, line code -> line_id via dim_org, async -> sync)",
+     ["tests/test_45_lead_merge.py"], ""),
+    ("4.5 round 5 — reading assignment to the nearest started shift (owner law 31/10: "
+     "look back at most one day, invalid segments still build a shift, counting frame "
+     "[shift start, next shift start))",
+     ["tests/test_45_v5_shift_assignment.py"], ""),
     # run_all chi chay FILE DAU cua moi bo (cac file sau thanh doi so bi bo qua) -> tester tach bo rieng
     ("B70a tester vòng 1 — thêm ca phá: ngưỡng/dự báo có tên ca/rewriter/khung giờ/từ vựng", ["tests/test_b70a_tester.py"], ""),
     ("B70a tester vòng 2 — truy vết 'ca nào' không bị chặn, khung giờ một đầu đơn vị, reconcile giữ shift",
@@ -519,6 +547,10 @@ UNIT = [
     ("B40c2 — kiểm thử độc lập (iqc → linh kiện: linh kiện nhà máy khác/DELETED/trùng mã, part NULL không lùi về "
      "vật tư, ranh 31/12–01/01, đột biến coalesce / bỏ điều kiện nhà máy, hồi quy md5 so 0f0ffac)",
      ["tests/test_build_core_kg_b40c2_tester.py"], "docker"),
+    ("4.2 fix cross-review — B40c T10 / B40c2 R exclude only the new tree rel phan_loai, old rels still byte-equal",
+     ["tests/test_rv_42_FIX.py"], ""),
+    ("4.2 fix cross-review round 3 — kg_node/kg_edge on old types and rels, J allows only the MES workforce change, old A asks to regenerate",
+     ["tests/test_rv_42_FIX_V3.py"], ""),
     ("B40g — lần kiểm đầu (first_date/action/sorted_qty, kết quả cuối, GR vượt sorted, lệch mốc go-live)",
      ["tests/test_build_core_b40g.py"], "docker"),
     ("B40g — kiểm thử độc lập (qc NULL có action, i_dte_log_i NULL, UTC+7 31/12, moc DJVN, cột mới không đổi số/cạnh)",
@@ -1020,6 +1052,8 @@ UNIT = [
      ["tests/test_b104_co_thieu.py"], ""),
     # ~2 s, Python thuan (Sun gia, proxy phat lai that tren 127.0.0.1 cong ngau nhien, dot bien trong mkdtemp)
     ("Eval — cờ thiếu bản ghi / proxy chặn — kiểm thử độc lập (B104)", ["tests/test_b104_tester.py"], ""),
+    ("Eval Q9 — failed integration/auth turns leave the understanding score, listed separately, separate gate (MUSE-13-Q9)", ["tests/test_q9_integration_auth.py"], ""),
+    ("L0 Q9 — hoi_quy_chat_that splits integration/auth turns out of the understanding score, both measures, separate gate (MUSE-13-Q9 round 2)", ["tests/test_q9_l0_integration_auth.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)
@@ -1474,6 +1508,12 @@ UNIT = [
      "trị bí mật của lượt; production_order_search + làm giàu PO + tải file qua gateway; lỗi nói ra (không []); "
      "đầu-cuối /analyze; mes_source.py đã xoá. Đỏ trên 04530792 (67/125)",
      ["tests/test_bai55.py"], ""),
+    ("MUSE-B105 (3.7): the 'not supported' sentence names the part that really mismatches - reason recorded "
+     "by QueryBuilder.diagnose (action / metric / dimension), one sentence builder only "
+     "(planner/unsupported_reason.py), vi/en/ko labels only in ontology (labels / khung.cau_chung); "
+     "4 mismatch kinds x vi/en/ko through the real /analyze + full labels + no technical key leaked + "
+     "unknown reason -> generic sentence + 3 mutations + guard-scope table (443 rows) + English-name ratchet",
+     ["tests/test_b105.py"], ""),
     ("BÀI 55 tester độc lập: token ở tuple/list lồng/chuỗi lạ, MES lỗi (500/404/599, ReadError/ConnectTimeout/"
      "WriteError/PoolTimeout, 200 HTML/chuỗi/số) × 4 câu chat → /analyze: HTTP 200 + câu B93, không 500, không "
      "lộ token (response + log); lỗi lạ cùng 500 internal_error ở mọi cửa; template trỏ /report không gọi MES; "
@@ -1533,6 +1573,12 @@ UNIT = [
     ("MUSE P4-GHEP: thời gian ghép (hậu tố am/pm từ yaml)", ["tests/test_thoi_gian_ghep.py"], ""),
     ("MUSE P4: cờ tắt P4 giữ hành vi sun/job", ["tests/test_p4_co_tat.py"], ""),
     ("MUSE P4-GHEP-V3 người chấm", ["tests/test_rv_MHM_P4_GHEP_V3.py"], ""),
+    # 3.4 MHM-P5-CHO: trang thai cho bo sung (cho_bo_sung.py). KHONG dang ky test_mhm_p5_cho_bo_sung_chap_nhan (A3/A4 do den khi bat co P4 bo_nhan_cau_yaml).
+    ("MUSE P5-CHO: cho_bo_sung.ghi/thu_ghep, 11 ca", ["tests/test_cho_bo_sung.py"], ""),
+    ("MUSE P5-CHO người chấm: khung gio chu/EN, bien 10 phut, 11 ca", ["tests/test_rv_MHM_P5_CHO.py"], ""),
+    ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
+    ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
+    ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun/correct_question + English-name ratchet, 36 cases", ["tests/test_b108_rerun_unit.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),
@@ -1569,6 +1615,17 @@ UNIT = [
      "ngoại lệ có lý do; danh mục câu 3 ngữ; CAU_THEO_MA khóa errors.*; /analyze lỗi MES ×3 mã, không quyền, chặn số × "
      "4 loại câu × vi/en/ko; vi/en y hệt 552ba3f3, ko đỏ trên bản cũ; 8 đột biến",
      ["tests/test_bai56.py"], ""),
+    ("BAI 56 REST - remaining scanner-counted functions (dw_reader.kg_index/_kg_*, mes_catalog.lookup_code, "
+     "mo_hinh_mien.nap_b, yaml_chat._kiem_trung): short English internal messages, exception types unchanged, "
+     "no new scanner exception entries",
+     ["tests/test_bai56_rest.py"], ""),
+    ("BAI 56 REST reviewer (M1 cross-review) - nap_b messages keep contract tokens: vai_tro_canh.chua: for a "
+     "dropped chua edge, generic assign one role for other roles, to_chuc.goc names the chua tree",
+     ["tests/test_rv_BAI56_REST.py"], ""),
+    ("RV 42 NO V2 - nap_b role messages for every chua edge + planner canonical-only whitelist + luoc_do ontology",
+     ["tests/test_rv_42_NO_V2.py"], ""),
+    ("MUSE-R-BAI56-REST-V2 - reviewer probes for nap_b contract tokens round 2",
+     ["tests/test_rv_BAI56_REST_V2.py"], ""),
     ("BÀI 56 vòng 4 — đầu-cuối qua /analyze vi/en/ko: locale thô (ko-KR, ' KO ', ký tự rộng, fr/ja, số, rỗng) đi thẳng vào "
      "ktl.ngon_ngu; câu cố định data_freshness nằm ở khung_tra_loi; nhan_loai không str() trước",
      ["tests/test_bai56_v4.py"], ""),
@@ -1584,11 +1641,19 @@ UNIT = [
     ("B109 — tiêu đề cột giao diện lấy từ columns.NHAN: planner_result.column_labels mọi view × vi/en/ko, khoá phái "
      "sinh, bảng rỗng; FE dùng nhãn backend trước (node --test + kiểm tĩnh); eval A11b/c/d required_labels",
      ["tests/test_b109_nhan_cot.py"], ""),
+    ("MUSE-B109C — nhãn theo bảng (truy_vet) + nhãn cột dẫn xuất FE, mọi bảng × vi/en/ko, ca âm khoá lạ",
+     ["tests/test_b109c_labels.py"], ""),
+    ("MUSE-B109C — FE: nhãn ko từ nguồn chung (terms/ui ko), dimTitle/merge, ba hàm D3 qua t()/dimTitle",
+     ["tests/test_b109c_frontend.py"], ""),
     # B111 (luat B1): /analyze khong token -> "can dang nhap MES" vi/en/ko, 0 luot MES, khong token dich vu tren luot
     # HTTP (ke ca X-API-Key dung); dich_vu(ly_do) chi voi ly do khai bao; /files/mes + /export 401 khi khong token
     ("B111 — bỏ chế độ dịch vụ trên /analyze: không token → cần đăng nhập MES (vi/en/ko), 0 lượt MES, khoá API "
      "không mở token dịch vụ, dich_vu chỉ lý do khai báo, /files/mes + /export 401",
      ["tests/test_b111_khong_token.py"], ""),
+    # HF-B1: MES rejects the asker's token on one endpoint -> whole turn refused, no numbers, rows not kept
+    ("HF-B1 — MES từ chối token người hỏi ở 1 endpoint → cả lượt dừng, câu đăng nhập lại vi/en/ko, không số, "
+     "không giữ bảng, không token dịch vụ",
+     ["tests/test_hf_b1_token_rejected.py"], ""),
     # gop-2610-fix: bo cua MUSE-C34/C35/C36 truoc day khong vao tang 1 -> C35 do vi B111 ma khong ai thay
     ("MUSE-C34 — tổng planner thiếu số → None, đếm thiếu N/M (_cong_tong)", ["tests/test_muse_c34.py"], ""),
     ("MUSE-C34 tester — so planner cũ 1777b95c, ca thiếu/rác, đếm N/M", ["tests/test_muse_c34_tester.py"], ""),
@@ -1651,6 +1716,16 @@ UNIT = [
     # MHM-P1 vong 5c tester: ten_chuan luy dang tren 6000 chuoi ngau nhien, casefold-khong-dong, Cf moi vi tri, dot bien thu tu
     ("MHM-P1 v5c tester — ten_chuan lũy đẳng (chuỗi ngẫu nhiên, casefold không đóng NFKC), Cf mọi vị trí, nap_b báo trùng, đột biến",
      ["tests/test_mhm_p1_v5c_tester.py"], ""),
+    # BAI58 v3: config YAML loads through yaml_chat.nap_chat, check_all at startup, ratchet on yaml.safe_load/load
+    ("BAI58 v3 — every config YAML file loads through yaml_chat.nap_chat (duplicate key / syntax error -> YamlChatLoi, check_all in lifespan, AST ratchet bans safe_load/load outside yaml_chat.py)",
+     ["tests/test_bai58_v3.py"], ""),
+    # BAI58 v3 round 2 (S2 review): dw_reader._kg_aliases must not swallow YamlChatLoi; ratchet must catch every PyYAML load entry point
+    ("BAI58 v3 review — kg_aliases raises YamlChatLoi on broken alias YAML, ratchet rejects full_load / unsafe_load / *_load_all / getattr / from-import bypasses",
+     ["tests/test_rv_BAI58_V3.py"], ""),
+    # BAI58 v3 round 2 cross-review (M2): 11 probe cases, duplicate key / syntax error on loaders not covered by the task tests
+    ("BAI58 v3 cross-review probes — registry, metrics, tra_kho schema, mes_catalog endpoints, nhan_dinh, phep_tinh, query_builder raise YamlChatLoi; valid files still load",
+     ["tests/test_rv_BAI58_V3_v2.py"], ""),
+
     # MHM-P2a (22/10): A giu cot ma nha may cua cha + cot loai cap (final_yn); B chi tham chieu. Luat H: cau chat cham KG
     # qua /analyze ra cung SQL kho + SQL canh cay KG nhu ad542f73 (dau van tay); MHM-B1-LOC DOI CO CHU Y dau van tay
     # phan canh cay to chuc: phan nay nay loc nha may (truoc day khong loc) — xem DAU_CAY_GOC trong test_mhm_p2a_chat.py.
@@ -1690,9 +1765,12 @@ UNIT = [
     ("MUSE-43-G1 — phân giải tên trong khung → nút KG: nhóm/loại → leaves, mơ hồ không đoán, nhà máy khác → not_found + other_factory",
      ["tests/test_node_resolver.py"], ""),
     # 4.3 round 1-3 (29/10): acceptance suite + AST ratchet (MUSE-43-ACC/-V2) and cross-review tests of ACC/G1/G2
-    ("4.3 — node_resolver acceptance + ratchet, cross-review tests ACC-V2 / G1-V2 / G1-V3 / G2-V2 (section-7 contract)",
-     ["tests/test_node_resolver_acceptance.py", "tests/test_node_resolver_ratchet.py", "tests/test_rv_43_ACC_V2.py",
-      "tests/test_rv_43_G1_V2.py", "tests/test_rv_43_G1_V3.py", "tests/test_rv_43_G2_V2.py"], ""),
+    ("4.3 — node_resolver acceptance (section-7 contract)", ["tests/test_node_resolver_acceptance.py"], ""),
+    ("4.3 — node_resolver AST ratchet", ["tests/test_node_resolver_ratchet.py"], ""),
+    ("4.3 người chấm ACC-V2", ["tests/test_rv_43_ACC_V2.py"], ""),
+    ("4.3 người chấm G1-V2", ["tests/test_rv_43_G1_V2.py"], ""),
+    ("4.3 người chấm G1-V3", ["tests/test_rv_43_G1_V3.py"], ""),
+    ("4.3 người chấm G2-V2", ["tests/test_rv_43_G2_V2.py"], ""),
     ("MUSE-43-G3-ACC — 4.3 G3 acceptance: /analyze wiring, to_filters, MES catalog adapter, tat/bong (section-8 contract)", ["tests/test_43_g3_acceptance.py"], ""),
     # MUSE-44-ACC (29/10): acceptance for 4.4 G1 scan_compare + G2 dw_reader.raw_serials (design 4.4 sections 4, 5, 7)
     ("MUSE-44-ACC — 4.4 acceptance: scan_compare compare/split_period/merge_parts + dw_reader.raw_serials DISTINCT/half-open/unlabeled + cross-review rv cases (SQL-driven fake, split validation with cutoff None)", ["tests/test_44_acceptance.py"], ""),
@@ -1718,6 +1796,13 @@ UNIT = [
      ["tests/test_44v2_g4_scan_all.py"], ""),
     ("MUSE-44V2-CHAP-NHAN — 4.4 round 2: lead acceptance (both sources, gap, axis, no-machine)",
      ["tests/test_44v2_acceptance.py"], ""),
+    # MUSE-43-FIX-L2 (30/10): ghim 4 sua ratchet cua 4.3 — LOI_KHAI_BAO noi len o node_filters (BAI 54 R4),
+    # cau kg_not_in_catalog tu nguon chu chung ontology (BAI 59), nhan dw_reader ngan kieu nhan cu (BAI 56 I1),
+    # danh muc khung chi them loai 4.3 khi co thoi gian khong tat (MUSE 3.2 byte goc)
+    ("MUSE-43-FIX-L2 — 4 ghim hồi quy ratchet 4.3: LOI_KHAI_BAO nổi lên, câu chung ontology, nhãn dw_reader, cổng prompt theo cờ thời gian",
+     ["tests/test_43_fix_l2.py"], ""),
+    ("MUSE-R-43-FIX-L2 — reviewer probes for the 4.3 ratchet fixes",
+     ["tests/test_rv_43_FIX_L2.py"], ""),
 ]
 # Thoi han mac dinh (giay) theo nhom: Python thuan chi vai giay nen 5 phut da rat rong. Docker/nang 25 -> 40 phut
 # (B05q): luc 113 tai nang, fact_hong_ij mat 1.495 s = 99,7% han 25 phut; moi check_db 25-36 s khi cac bo chay

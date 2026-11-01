@@ -1,0 +1,6 @@
+# CHO BO SUNG — tham so cua trang thai cho cau tra loi bo sung (MHM-CHO-HAN, chu SP 27/10).
+# cho_bo_sung.py chi doc file nay, khong dat cung so phut trong code.
+#
+# het_han_phut: loi dap den muon hon so phut nay ke tu luc he thong hoi lai thi KHONG ghep
+# vao cau goc (xu ly nhu cau moi). Dung bien: dung bang han van con ghep.
+het_han_phut: 10

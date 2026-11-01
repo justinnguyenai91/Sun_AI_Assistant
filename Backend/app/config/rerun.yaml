@@ -1,0 +1,26 @@
+# RERUN (MUSE-B108) — parameters for rerunning the previous question.
+# rerun.py only reads this file via yaml_chat.nap_chat; no value is hard-coded in code.
+#
+# expiry_minutes: a previous question stored longer than this many minutes
+# is no longer rerun (treated as a new question). Proposed in CAU-HOI.md for the product owner, default 60 minutes.
+expiry_minutes: 60
+#
+# phrases: the CLOSED set of retry phrases (vi / en / ko). This is the only
+# exception under B108 item 3: retry recognition does not go through the shared
+# understanding layer, because the phrase itself carries no data content; every
+# other phrasing (a correction) still goes through the shared readers (factory /
+# period / line) in rerun.py. Matching is after normalisation: extra spaces and final punctuation removed, case-insensitive.
+phrases:
+  - "thử lại"
+  - "thử lại đi"
+  - "làm lại"
+  - "chạy lại"
+  - "chạy lại đi"
+  - "try again"
+  - "try it again"
+  - "run it again"
+  - "retry"
+  - "다시 해줘"
+  - "다시 해주세요"
+  - "다시 실행해줘"
+  - "다시 실행해 주세요"

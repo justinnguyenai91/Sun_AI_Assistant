@@ -16,6 +16,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.dw import gio_vn  # noqa: E402
 from app.ai import nhan_dinh as N  # noqa: E402
 from app.planner import chi_so as C  # noqa: E402
+from app.yaml_chat import YamlChatLoi  # noqa: E402  # BAI58 policy (a): broken config YAML raises, it does not fall back
 from app import response_blocks as RB  # noqa: E402
 
 fails = 0
@@ -221,7 +222,7 @@ nd = N.nhan_dinh([L("A", 100, 50)], ky=("2026-12-01", "2026-12-31"), nguong={}, 
 check("11 31/12 23:59: ky T12 con mo", nd["ky_mo"] is True)
 dat_gio(2026, 10, 15, 14, 0)
 
-# ---- 12. so YAML hong / thieu khoa -> khong cham, khong nem loi
+# ---- 12. so YAML hong -> nem YamlChatLoi (BAI58 policy (a)); thieu khoa / sai kieu -> khong cham, khong nem loi
 tmp = tempfile.mkdtemp()
 try:
     def so_tu(noi_dung):
@@ -231,7 +232,16 @@ try:
         return C.so_chi_so(p)
 
     check("12 file khong ton tai -> {}", C.so_chi_so(os.path.join(tmp, "khongco.yaml")) == {})
-    check("12 YAML hong -> {}", so_tu("chi_so: [\n  : :") == {})
+    # BAI58 policy (a): YAML hong khong con "-> {}" ma nem YamlChatLoi kem ten tep + dong.
+    _hong = os.path.join(tmp, "hong.yaml")
+    with open(_hong, "w", encoding="utf-8") as _fh:
+        _fh.write("chi_so: [\n  : :")
+    try:
+        C.so_chi_so(_hong)
+        err_hong = None
+    except YamlChatLoi as e:
+        err_hong = e
+    check("12 YAML hong -> nem YamlChatLoi kem ten tep + dong", isinstance(err_hong, YamlChatLoi) and "hong.yaml" in str(err_hong) and ("dong" in str(err_hong) or "line" in str(err_hong)), err_hong)
     check("12 chi_so la list -> {}", so_tu("chi_so: [1,2]") == {})
     check("12 file rong -> {}", so_tu("") == {})
     check("12 YAML la scalar -> {}", so_tu("abc") == {})

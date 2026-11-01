@@ -44,10 +44,10 @@ n = 0
 BASE_COMMIT = "f6c3493"
 
 
-def check(name, cond):
+def check(name, cond, detail=None):
     global fails, n
     n += 1
-    print(("DAT  " if cond else "SAI  ") + name)
+    print(("DAT  " if cond else "SAI  ") + name + ("" if cond or detail is None else " | %s" % (detail,)))
     if not cond:
         fails += 1
 
@@ -216,6 +216,25 @@ MAINT_T = sorted(["line|1|equipment|30|2026-12-31|2|-|f|D018003",
 MAINT_D = [x for x in MAINT_T if "2026-05-31" not in x]
 
 
+# MUSE-42-FIX round 3: kg_node / kg_edge are compared ONLY on what the old
+# build already had, taken from the old build's own rows (never a handwritten
+# list). The 4.2 trees add both phan_loai edges and new chua edges
+# (stock>zone>bin, work_form>shift_info, work_station>equipment), so filtering
+# by one rel name or one tree role is not enough. A node type that appears
+# only in the new build must still be a KG tree type, i.e. an endpoint of a
+# chua/phan_loai pair in KG_TREE_RELS, otherwise the check below fails.
+_TREE_NODE_TYPES = {t for (p, c) in bc.KG_TREE_RELS for t in (p, c)}
+
+
+def _node_filter(types):
+    return "WHERE node_type IN (%s)" % ", ".join("'%s'" % t.replace("'", "''") for t in sorted(types))
+
+
+def _triple_clause(triples):
+    return "(src_type, rel, dst_type) IN (%s)" % ", ".join(
+        "('%s', '%s', '%s')" % tuple(x.replace("'", "''") for x in tr) for tr in sorted(triples))
+
+
 def table_md5(q, cols_by_table, extra_where=None):
     out = {}
     for t, cols in sorted(cols_by_table.items()):
@@ -279,7 +298,11 @@ def docker_part():
             # fact_stock_month.material_code (gop nhom doi theo thi cac cot con lai van lech -> van bat)
             bo = (("fact_inspection", "first_ng"), ("fact_stock_month", "material_code"))
             cmp = {t: [c for c in v if (t, c) not in bo] for t, v in cold.items()}
-            m_old = table_md5(q, cmp)
+            old_types = set(q("SELECT DISTINCT node_type FROM mes_core.kg_node ORDER BY 1"))
+            old_triples = set(tuple(r.split("|")) for r in q("SELECT DISTINCT src_type || '|' || rel || '|' || dst_type FROM mes_core.kg_edge ORDER BY 1"))
+            old_node_filter = _node_filter(old_types)
+            old_triple = _triple_clause(old_triples)
+            m_old = table_md5(q, cmp, {"kg_node": old_node_filter, "kg_edge": "WHERE " + old_triple})
             bc.build_db(db, fac)
             # B09c2a them CO Y bang fact_stock_period (ton theo ky) — ngoai pham vi phep so SQL cu / moi nay
             # B10b-0c them CO Y bang fact_serial_verification (xac nhan lap rap) — cung ngoai pham vi phep so nay
@@ -299,11 +322,19 @@ def docker_part():
                                                        # B09d4b them CO Y tu / mau avgTactTime (o cuoi bang)
                                                        "facts_daily_po": ["tact_sum", "tact_po_count"]}
                   and all(cnew[t][:len(cold[t])] == cold[t] for t in cold))
-            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri')"})
+            # MUSE-42-FIX round 3: the new build is compared on the old types /
+            # old triples only (same filters as m_old); new tree edges are
+            # covered by test_mo_hinh_mien and test_mhm_p2a_v2, not here.
+            m_new = table_md5(q, cmp, {"kg_edge": "WHERE rel NOT IN ('khieu_nai', 'may_bao_tri', 'phan_loai') AND " + old_triple,
+                                   "kg_node": old_node_filter})
+            new_types = set(q("SELECT DISTINCT node_type FROM mes_core.kg_node ORDER BY 1"))
+            check("T10 %s: new kg_node types only KG tree types %s" % (fac, sorted(new_types - old_types)),
+                  bool(old_types) and bool(old_triples) and (new_types - old_types) <= _TREE_NODE_TYPES,
+                  sorted(new_types - old_types))
             m_old_kg = m_old.get("kg_edge")
             diff = sorted(t for t in cold if m_old[t] != m_new[t])
             check("T10 %s: md5 moi bang (cot cu) trung SQL cu; kg_edge tru rel moi trung (%s -> %s) %s"
-                  % (fac, m_old_kg, m_new.get("kg_edge"), diff), diff == [] and len(cold) > 20)
+                  % (fac, m_old_kg, m_new.get("kg_edge"), diff), diff == [] and len(cold) > 20 and bool(old_types))
 
         # ---- canh
         for fac, db, maint in (("FAC01", T, MAINT_T), ("DJVN1", D, MAINT_D)):

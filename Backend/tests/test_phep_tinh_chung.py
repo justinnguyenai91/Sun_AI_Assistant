@@ -31,6 +31,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from app.ai import lich_ca as L  # noqa: E402
 from app.ai import phep_tinh as P  # noqa: E402
+from app.yaml_chat import YamlChatLoi  # noqa: E402  # BAI58 policy (a): broken config YAML raises, it does not fall back
 from app.planner import chi_so as C  # noqa: E402
 from app.response_blocks import column_label  # noqa: E402
 
@@ -617,7 +618,13 @@ def phan_e():
         hong = os.path.join(t, "hong.yaml")
         with open(hong, "w", encoding="utf-8") as f:
             f.write("tu_khoa: [\n  - loai: tong\n")
-        check("E3 yaml hong -> None, khong nem", P.doan_loai("tổng", path=hong) is None)
+        # BAI58 policy (a): yaml hong khong con "-> None, khong nem" ma nem YamlChatLoi kem ten tep + dong.
+        try:
+            P.doan_loai("tổng", path=hong)
+            err_hong = None
+        except YamlChatLoi as e:
+            err_hong = e
+        check("E3 yaml hong -> nem YamlChatLoi kem ten tep + dong", isinstance(err_hong, YamlChatLoi) and "hong.yaml" in str(err_hong) and ("dong" in str(err_hong) or "line" in str(err_hong)), err_hong)
         sai = os.path.join(t, "sai.yaml")
         with open(sai, "w", encoding="utf-8") as f:
             f.write("tu_khoa:\n  - loai: tong\n    mau: ['(', 'tong']\n  - loai: la\n    mau: ['x']\n")

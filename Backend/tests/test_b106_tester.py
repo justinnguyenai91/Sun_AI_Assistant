@@ -504,10 +504,12 @@ check("answer_kind clarify / error khong doi", RB.answer_kind({"needs_period": T
 # ------------------------------------------------------------------ E. dot bien (ban sao trong mkdtemp)
 APP = os.path.join(BACKEND, "app")
 DOT_BIEN = [
+    # B54 round 3 (deliberate): build_blocks now assigns `blocks = bao_dam_khoi_text(...)` before the
+    # single-source guard; same mutation idea (the period-question branch returns early, skipping the invariant)
     ("nhanh hoi ky return som, bo bat bien", "response_blocks.py", [(
-        "    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
+        "    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
         "    if resp.get(\"needs_period\"):\n        return _dung_khoi(resp, locale, session_id, user_id)\n"
-        "    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)")]),
+        "    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)")]),
     ("text_ref tro sai id", "response_blocks.py", [('        b["text_ref"] = san["id"]', '        b["text_ref"] = "txt0"')]),
     ("khoi text chen vao rong", "response_blocks.py", [("                    san = _khoi_text(chu)\n",
                                                        "                    san = _khoi_text(\"\")\n")]),

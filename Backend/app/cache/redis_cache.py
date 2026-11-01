@@ -174,6 +174,9 @@ class RedisCache:
 
     async def set_last_result(self, session_id: str, rows: list):
         """Cache the latest result rows so follow-up questions can be answered without re-querying MES."""
+        from app.adapters import auth_plan as _ap
+        if _ap.token_rejected():  # HF-B1: rows of a turn whose token MES rejected are never kept (follow-up / CSV)
+            return
         await self.set(f"session:{session_id}:last_result", rows, ttl=SESSION_TTL)
         # B102: bang moi la so cua ngu canh hien tai -> bo dau "chua co so" (SAU khi ghi bang: xoa loi thi bang
         # moi bi an, khong bao gio lo bang cu)

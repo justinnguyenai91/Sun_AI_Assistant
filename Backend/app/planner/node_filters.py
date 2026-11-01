@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 from typing import Any, Dict, List, Optional
 
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO propagates
 from app.ai import khung_tra_loi as ktl
 
 DEM_G3: Dict[str, int] = {
@@ -30,11 +31,11 @@ def _ontology_khung() -> Dict[str, Any]:
     except Exception:
         pass
     try:
-        import yaml
+        from app.yaml_chat import nap_chat
 
         with open(_ontology_path(), encoding="utf-8") as handle:
-            doc = yaml.safe_load(handle) or {}
-    except Exception:
+            doc = nap_chat(handle) or {}
+    except OSError:
         return {}
     khung = doc.get("khung") if isinstance(doc, dict) else None
     return khung if isinstance(khung, dict) else {}
@@ -91,6 +92,8 @@ async def load_indexes(factory: str, extra_factories: Any = ()) -> Dict[str, Any
             continue
         try:
             indexes[other] = await dw_reader.kg_index(other)
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors propagate, never swallowed
+            raise
         except Exception:
             continue
     return indexes
@@ -333,6 +336,8 @@ async def fill_multi_line(nhieu_line: Any, factory: Any) -> Dict[str, Any]:
 
         try:
             danh_muc = nl_noi._ma_line_danh_muc(await tt.nap_danh_muc_ma(factory))
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors propagate, never swallowed
+            raise
         except Exception:
             danh_muc = []
     out = dict(nhieu_line)

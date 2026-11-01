@@ -118,6 +118,15 @@
      "nguon": "ten"
     },
     {
+     "cha": "t_md_work_form",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "i_work_form_id"
+     ],
+     "cot_nha_may": [],
+     "nguon": "ten"
+    },
+    {
      "cha": "t_md_defect_cause_class",
      "con": "t_md_defect_cause_detail",
      "cot": [
@@ -1213,7 +1222,7 @@
      "nguon": "fk"
     }
    ],
-   "file": "DJVN_backup_2026-10-22_2200.sql",
+   "file": "DJVN_backup_2026-10-29_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
      "cot": [
@@ -1315,7 +1324,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 8598
+     "so_dong": 8601
     },
     "t_md_camera_area_layout": {
      "cot": [
@@ -1535,7 +1544,13 @@
       "i_usr_log_u",
       "i_version",
       "i_work_date",
+      "i_work_form_factory_code",
+      "i_work_form_id",
+      "i_work_from",
+      "i_work_to",
+      "i_workfrom",
       "i_workstation_factory_code",
+      "i_workto",
       "process_id",
       "workstation_id"
      ],
@@ -1548,7 +1563,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 2823
+     "so_dong": 3159
     },
     "t_md_defect_cause_class": {
      "cot": [
@@ -1933,7 +1948,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3365
+     "so_dong": 3381
     },
     "t_md_employee_info": {
      "cot": [
@@ -2534,7 +2549,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 8145
+     "so_dong": 8413
     },
     "t_md_factory_maintenance_item": {
      "cot": [
@@ -2612,7 +2627,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 11634
+     "so_dong": 11635
     },
     "t_md_good_issue_plan": {
      "cot": [
@@ -2651,7 +2666,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 71616
+     "so_dong": 73527
     },
     "t_md_good_receipt_plan": {
      "cot": [
@@ -2690,7 +2705,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 20417
+     "so_dong": 20966
     },
     "t_md_good_receipt_slip_no": {
      "cot": [
@@ -2728,7 +2743,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5745
+     "so_dong": 5937
     },
     "t_md_gr_planning": {
      "cot": [
@@ -2773,7 +2788,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 8720
+     "so_dong": 8909
     },
     "t_md_group": {
      "cot": [
@@ -2828,7 +2843,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 708
+     "so_dong": 710
     },
     "t_md_inspection_item_detail": {
      "cot": [
@@ -2856,7 +2871,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 8229
+     "so_dong": 8322
     },
     "t_md_line": {
      "cot": [
@@ -2959,7 +2974,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 82
+     "so_dong": 89
     },
     "t_md_maintenance_gr": {
      "cot": [
@@ -3000,7 +3015,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 234
+     "so_dong": 236
     },
     "t_md_maintenance_items_class": {
      "cot": [
@@ -3172,7 +3187,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 234
+     "so_dong": 236
     },
     "t_md_maintenance_stock_daily_closing": {
      "cot": [
@@ -3320,7 +3335,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 7589
+     "so_dong": 7612
     },
     "t_md_mold_model_mapping": {
      "cot": [
@@ -3512,7 +3527,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 65800
+     "so_dong": 67586
     },
     "t_md_production_gi_plan_slip": {
      "cot": [
@@ -3540,7 +3555,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3381
+     "so_dong": 3414
     },
     "t_md_production_gr_plan": {
      "cot": [
@@ -3560,7 +3575,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 10356
+     "so_dong": 10661
     },
     "t_md_production_order": {
      "cot": [
@@ -3620,7 +3635,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 8755
+     "so_dong": 9002
     },
     "t_md_purchase_gr_plan": {
      "cot": [
@@ -3646,7 +3661,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 10006
+     "so_dong": 10250
     },
     "t_md_purchase_order": {
      "cot": [
@@ -3690,7 +3705,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 2460
+     "so_dong": 2509
     },
     "t_md_purchase_order_convert": {
      "cot": [
@@ -3794,7 +3809,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5891
+     "so_dong": 6024
     },
     "t_md_quotation_record": {
      "cot": [
@@ -3829,7 +3844,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3236
+     "so_dong": 3275
     },
     "t_md_sales_price": {
      "cot": [
@@ -3948,7 +3963,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5816
+     "so_dong": 5941
     },
     "t_md_shipping_gi_plan_slip": {
      "cot": [
@@ -3981,7 +3996,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 4022
+     "so_dong": 4095
     },
     "t_md_simulation_detail_parameters": {
      "cot": [
@@ -4463,7 +4478,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 10402
+     "so_dong": 10849
     },
     "t_md_work_calendar_detail_time": {
      "cot": [
@@ -4490,7 +4505,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 32576
+     "so_dong": 34010
     },
     "t_md_work_calendar_shift_info": {
      "cot": [
@@ -4517,7 +4532,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 10719
+     "so_dong": 11200
     },
     "t_md_work_calendar_summary": {
      "cot": [
@@ -4559,7 +4574,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 31765
+     "so_dong": 33117
     },
     "t_md_work_form": {
      "cot": [
@@ -5099,6 +5114,15 @@
      "con": "t_md_daily_workforce_info",
      "cot": [
       "process_id"
+     ],
+     "cot_nha_may": [],
+     "nguon": "ten"
+    },
+    {
+     "cha": "t_md_work_form",
+     "con": "t_md_daily_workforce_info",
+     "cot": [
+      "i_work_form_id"
      ],
      "cot_nha_may": [],
      "nguon": "ten"
@@ -6199,7 +6223,7 @@
      "nguon": "fk"
     }
    ],
-   "file": "TMS_backup_2026-10-22_2200.sql",
+   "file": "TMS_backup_2026-10-29_2200.sql",
    "loai_cap": {
     "t_md_assign_group": {
      "cot": [
@@ -6521,7 +6545,13 @@
       "i_usr_log_u",
       "i_version",
       "i_work_date",
+      "i_work_form_factory_code",
+      "i_work_form_id",
+      "i_work_from",
+      "i_work_to",
+      "i_workfrom",
       "i_workstation_factory_code",
+      "i_workto",
       "process_id",
       "workstation_id"
      ],
@@ -6534,7 +6564,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5949
+     "so_dong": 6274
     },
     "t_md_defect_cause_class": {
      "cot": [
@@ -7520,7 +7550,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5463
+     "so_dong": 5464
     },
     "t_md_factory_maintenance_item": {
      "cot": [
@@ -7637,7 +7667,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 27786
+     "so_dong": 28172
     },
     "t_md_good_receipt_plan": {
      "cot": [
@@ -7676,7 +7706,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 7820
+     "so_dong": 7914
     },
     "t_md_good_receipt_slip_no": {
      "cot": [
@@ -7714,7 +7744,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 1929
+     "so_dong": 1969
     },
     "t_md_gr_planning": {
      "cot": [
@@ -7759,7 +7789,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3050
+     "so_dong": 3088
     },
     "t_md_group": {
      "cot": [
@@ -7945,7 +7975,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 33
+     "so_dong": 34
     },
     "t_md_maintenance_gr": {
      "cot": [
@@ -7986,7 +8016,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 56
+     "so_dong": 58
     },
     "t_md_maintenance_items_class": {
      "cot": [
@@ -8158,7 +8188,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 56
+     "so_dong": 58
     },
     "t_md_maintenance_stock_daily_closing": {
      "cot": [
@@ -8306,7 +8336,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 5261
+     "so_dong": 5270
     },
     "t_md_mold_model_mapping": {
      "cot": [
@@ -8498,7 +8528,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 23552
+     "so_dong": 23897
     },
     "t_md_production_gi_plan_slip": {
      "cot": [
@@ -8526,7 +8556,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3650
+     "so_dong": 3690
     },
     "t_md_production_gr_plan": {
      "cot": [
@@ -8546,7 +8576,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3893
+     "so_dong": 3939
     },
     "t_md_production_order": {
      "cot": [
@@ -8606,7 +8636,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3445
+     "so_dong": 3488
     },
     "t_md_purchase_gr_plan": {
      "cot": [
@@ -8632,7 +8662,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3872
+     "so_dong": 3920
     },
     "t_md_purchase_order": {
      "cot": [
@@ -8676,7 +8706,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 1158
+     "so_dong": 1163
     },
     "t_md_purchase_order_convert": {
      "cot": [
@@ -8734,7 +8764,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 7706
+     "so_dong": 7710
     },
     "t_md_purchase_order_detail": {
      "cot": [
@@ -8780,7 +8810,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 2804
+     "so_dong": 2811
     },
     "t_md_quotation_record": {
      "cot": [
@@ -8815,7 +8845,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 1234
+     "so_dong": 1242
     },
     "t_md_sales_price": {
      "cot": [
@@ -8934,7 +8964,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 4234
+     "so_dong": 4275
     },
     "t_md_shipping_gi_plan_slip": {
      "cot": [
@@ -8967,7 +8997,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 3237
+     "so_dong": 3264
     },
     "t_md_simulation_detail_parameters": {
      "cot": [
@@ -9449,7 +9479,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 30493
+     "so_dong": 30866
     },
     "t_md_work_calendar_detail_time": {
      "cot": [
@@ -9476,7 +9506,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 195453
+     "so_dong": 196564
     },
     "t_md_work_calendar_shift_info": {
      "cot": [
@@ -9503,7 +9533,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 31457
+     "so_dong": 31830
     },
     "t_md_work_calendar_summary": {
      "cot": [
@@ -9545,7 +9575,7 @@
       "i_factory_code"
      ],
      "le": false,
-     "so_dong": 80938
+     "so_dong": 82049
     },
     "t_md_work_form": {
      "cot": [

@@ -23,9 +23,10 @@ P.CAU = {
             "ko": "TMS 2026년 9월 OEE 보여줘"},
     "dung": {"vi": "loss time theo máy TMS tháng 9/2026", "en": "show machine loss time at TMS for September 2026",
              "ko": "TMS 2026년 9월 설비별 loss time 보여줘"},
-    "loi": {"vi": "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026",
-            "en": "show the defect rate by process at TMS for September 2026",
-            "ko": "TMS 2026년 9월 공정별 불량률 보여줘"},
+    # B105 (deliberate): vehicle question re-routed, guard now refuses month+processType for production
+    "loi": {"vi": "tỷ lệ lỗi theo line TMS tháng 9/2026",
+            "en": "show the defect rate by line at TMS for September 2026",
+            "ko": "TMS 2026년 9월 라인별 불량률 보여줘"}, 
 }
 LOAI = ("sl", "oee", "dung", "loi")
 

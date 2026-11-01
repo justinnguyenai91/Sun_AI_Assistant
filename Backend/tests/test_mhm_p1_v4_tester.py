@@ -84,7 +84,7 @@ for ten, raw in KHOA_TRUNG:
     kq, msg = thu(raw=raw)
     check("khoa trung [%s] -> MoHinhMienLoi" % ten, kq == "loi", (kq, str(msg)[:150]))
     if kq == "loi":
-        check("khoa trung [%s]: thong bao 'trung khoa' + dong" % ten, "trung khoa" in msg and "dong" in msg, msg[:200])
+        check("khoa trung [%s]: thong bao 'trung khoa' + dong" % ten, "trung khoa" in msg and "line" in msg, msg[:200])
 
 # yaml_chat truc tiep
 for ten, doc in (("so nguyen", "1: a\n1: b\n"), ("bool true/True", "true: a\nTrue: b\n"), ("cung gia tri", "a: 1\na: 1\n"),
@@ -160,8 +160,8 @@ KQ_CHUA = [
     ("tu tro: stock->stock", dict(sua_b=lambda d: chua(d).append({"cha": "stock", "con": "stock"}),
                                   sua_a=THEM_A("stock", "stock")), None),
     ("tu tro khong co trong A", dict(sua_b=lambda d: chua(d).append({"cha": "line", "con": "line"})), "line -> line"),
-    ("canh lap hai lan", dict(sua_b=lambda d: chua(d).append(dict(chua(d)[3]))), "hai lan"),
-    ("hai cha chua", dict(sua_b=lambda d: chua(d).append({"cha": "team", "con": "line"}), sua_a=THEM_A("team", "line")), "cha"),
+    ("canh lap hai lan", dict(sua_b=lambda d: chua(d).append(dict(chua(d)[3]))), "twice"), 
+    ("hai cha chua", dict(sua_b=lambda d: chua(d).append({"cha": "team", "con": "line"}), sua_a=THEM_A("team", "line")), "x2"), 
     ("chua rong", dict(sua_b=lambda d: d["vai_tro_canh"].update(chua=[])), None),
     ("goc to chuc ghi nham (zone)", dict(sua_b=lambda d: d["kg"]["to_chuc"].update(goc="zone")), None),
 ]

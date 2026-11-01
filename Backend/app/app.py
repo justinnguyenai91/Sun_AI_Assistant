@@ -82,6 +82,8 @@ def _validate_frame_config() -> None:
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Starting up Sun Gateway...")
+    from app.yaml_chat import check_all
+    check_all()  # BAI58: fail fast on broken or duplicate-key config YAML
     # BAI 54 v7: tien trinh phuc vu yeu cau khong bao gio chay bang quyen dich vu (auth_plan.dich_vu chi cho job / eval /
     # cong cu o tien trinh rieng) -> context rong + dich_vu() khong leo quyen duoc.
     _auth_plan.khoa_dich_vu()
@@ -744,6 +746,540 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
                 pass
             return "chua_co_cong_cu:khung_gio"
     return None
+
+
+# 4.5 G3: wire a specific shift question to its calendar frame. English only.
+# The frame itself comes from app.planner.shift_frame (G1); this gate only
+# picks the selector, the workday, the factory and the line, loads calendar
+# rows through a loader, and rewrites the query plan. It never invents hours.
+import re as _re_shift
+import unicodedata as _ud_shift
+
+
+def _shift_keywords(key):
+    """One shift keyword list from the shared vocabulary source (ontology
+    khung.tu_khoa_ca, read through the domain registry). This gate is the
+    only reader; planner/shift_frame stays pure and receives the markers
+    as arguments. Missing or unreadable vocabulary -> empty tuple."""
+    try:
+        from app.planner.domain_registry import get_registry as _greg_shift_kw
+
+        khung = (getattr(_greg_shift_kw(), "_doc", None) or {}).get("khung")
+        table = khung.get("tu_khoa_ca") if isinstance(khung, dict) else None
+        values = table.get(key) if isinstance(table, dict) else None
+    except Exception:
+        return ()
+    return tuple(str(v) for v in values) if isinstance(values, list) else ()
+
+
+def _shift_markers():
+    """The full ontology khung.tu_khoa_ca mapping for the pure planner helpers."""
+    try:
+        from app.planner.domain_registry import get_registry as _greg_shift_mk
+
+        khung = (getattr(_greg_shift_mk(), "_doc", None) or {}).get("khung")
+        table = khung.get("tu_khoa_ca") if isinstance(khung, dict) else None
+    except Exception:
+        return {}
+    return table if isinstance(table, dict) else {}
+
+
+def shift_selector_for_question(text):
+    """Selector for shift_frame.resolve_shift_frame, or None when the shift
+    named in the question does not identify one frame."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    raw = text.strip().lower()
+    plain = "".join(c for c in _ud_shift.normalize("NFD", raw.replace("\u0111", "d")) if not _ud_shift.combining(c))
+    m = _re_shift.search(r"(?:ca|shift)\s*([1-9])\b", plain)
+    if m:
+        return {"kind": "ordinal", "value": int(m.group(1))}
+    m = _re_shift.search(r"([1-9])\s*\uC870", raw)
+    if m:
+        return {"kind": "ordinal", "value": int(m.group(1))}
+    if any(m in plain for m in _shift_keywords("dem_plain")) or any(m in raw for m in _shift_keywords("dem_raw")):
+        return {"kind": "night"}
+    if any(m in plain for m in _shift_keywords("ngay_plain")) or any(m in raw for m in _shift_keywords("ngay_raw")):
+        return {"kind": "day"}
+    m = _re_shift.search(r"(?:ca|shift)\s*([a-z])\b", plain)
+    if m:
+        return {"kind": "code", "value": m.group(1).upper()}
+    m = _re_shift.search(r"([a-z])\s*\uC870", raw)
+    if m:
+        return {"kind": "code", "value": m.group(1).upper()}
+    return None
+
+
+def _shift_work_date(text, selector):
+    """Workday for one specific shift question, or None when the question
+    has no single-day period. Rule H69: a night shift named in the morning
+    belongs to the previous workday, because the workday runs 06:00->06:00
+    and that night frame ends this morning."""
+    try:
+        period = _time_expressions_find(text)
+    except Exception:
+        return None
+    if not isinstance(period, dict) or not period.get("from") or not period.get("to"):
+        return None
+    start = str(period["from"])[:10]
+    end = str(period["to"])[:10]
+    if start != end:
+        return None
+    try:
+        from datetime import date as _date_shift
+        from datetime import timedelta as _delta_shift
+
+        day = _date_shift.fromisoformat(start)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(selector, dict) and selector.get("kind") == "night":
+        plain = "".join(c for c in _ud_shift.normalize("NFD", str(text or "").lower().replace("\u0111", "d"))
+                         if not _ud_shift.combining(c))
+        from app.planner import shift_frame as _sf_wd_shift
+
+        if _sf_wd_shift.night_named_in_morning(plain, str(text or ""), _shift_markers()):
+            day = day - _delta_shift(days=1)
+    return day.isoformat()
+
+
+def _run_coro_sync(coro_factory):
+    """Drive an async warehouse call from this synchronous gate.
+
+    dw_reader opens one connection per call (no pool) and binds its
+    semaphore to the running loop, so running the coroutine on a fresh
+    loop is safe: directly when this thread has no loop, otherwise on a
+    worker thread whose loop is its own. Raises on timeout or failure."""
+    import asyncio as _asyncio_shift
+    import threading as _threading_shift
+
+    try:
+        _asyncio_shift.get_running_loop()
+    except RuntimeError:
+        return _asyncio_shift.run(coro_factory())
+    box = {}
+
+    def _target():
+        try:
+            box["value"] = _asyncio_shift.run(coro_factory())
+        except Exception as exc:  # noqa: BLE001 - re-raised to the caller below
+            box["error"] = exc
+
+    thread = _threading_shift.Thread(target=_target, daemon=True)
+    thread.start()
+    thread.join(40)
+    if thread.is_alive():
+        raise TimeoutError("shift_calendar_timeout")
+    if "error" in box:
+        raise box["error"]
+    return box.get("value")
+
+
+def _shift_line_id(factory_code, line_code):
+    """Integer line_id for a question line key, or None when unmappable.
+
+    A numeric key passes through. A line code (e.g. MO01) is mapped through
+    the dim_org catalog owned by nhieu_line_noi (warm cache first, then its
+    async loader). Zero or several matches -> None: never guess an id."""
+    if isinstance(line_code, bool):
+        return None
+    if isinstance(line_code, int):
+        return line_code
+    text = str(line_code or "").strip()
+    if not text:
+        return None
+    if text.lstrip("-").isdigit():
+        return int(text)
+    try:
+        import time as _time_shift
+
+        from app.planner import nhieu_line_noi as _nl_shift
+    except Exception:
+        return None
+    rows = None
+    try:
+        hit = _nl_shift._PK_CACHE.get(factory_code)
+        if hit and hit[0] > _time_shift.monotonic():
+            rows = hit[1]
+    except Exception:
+        rows = None
+    if rows is None:
+        try:
+            rows = _run_coro_sync(lambda: _nl_shift.nap_danh_muc_line_pk(factory_code))
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return None
+    return _line_id_from_catalog_rows(rows, text)
+
+
+def _line_id_from_catalog_rows(rows, text):
+    """The single line_id whose line_code equals text, or None when the
+    catalog gives zero or several ids: never guess an id."""
+    ids = {r.get("line_id") for r in (rows or [])
+           if isinstance(r, dict) and str(r.get("line_code") or "") == text
+           and r.get("line_id") is not None}
+    if len(ids) != 1:
+        return None
+    return ids.pop()
+
+
+async def _shift_line_id_async(factory_code, line_code):
+    """Async twin of _shift_line_id for the async request path: the catalog
+    loader is awaited directly, so the event loop is never blocked waiting
+    for a worker thread. Same mapping rule and same R4 behaviour."""
+    if isinstance(line_code, bool):
+        return None
+    if isinstance(line_code, int):
+        return line_code
+    text = str(line_code or "").strip()
+    if not text:
+        return None
+    if text.lstrip("-").isdigit():
+        return int(text)
+    try:
+        import time as _time_shift
+
+        from app.planner import nhieu_line_noi as _nl_shift
+    except Exception:
+        return None
+    rows = None
+    try:
+        hit = _nl_shift._PK_CACHE.get(factory_code)
+        if hit and hit[0] > _time_shift.monotonic():
+            rows = hit[1]
+    except Exception:
+        rows = None
+    if rows is None:
+        try:
+            rows = await _nl_shift.nap_danh_muc_line_pk(factory_code)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return None
+    return _line_id_from_catalog_rows(rows, text)
+
+
+def load_shift_calendar_rows(factory_code, line_code, work_date):
+    """Calendar rows for one (factory, line, workday) through dw_reader.
+    Returns None when no calendar reader has landed yet (the gate then keeps
+    the old B70a block verbatim). A synchronous reader named
+    shift_calendar_rows(factory_code, line_code, work_date_iso) wins when
+    present; otherwise the G2 reader shift_calendar(factory, line_id,
+    work_date) is bridged: the ISO work date becomes a date, the line key
+    becomes the integer line_id, and the coroutine is driven synchronously.
+    Any bridge failure returns "__loader_failed__" (the gate then keeps the
+    block and asks again) instead of guessing a frame."""
+    try:
+        from app.adapters import dw_reader as _dw_shift
+    except Exception:
+        return None
+    sync_reader = getattr(_dw_shift, "shift_calendar_rows", None)
+    if callable(sync_reader):
+        try:
+            return sync_reader(factory_code, line_code, work_date)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return "__loader_failed__"
+    async_reader = getattr(_dw_shift, "shift_calendar", None)
+    if not callable(async_reader):
+        return None
+    try:
+        from datetime import date as _date_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return "__loader_failed__"
+    line_id = _shift_line_id(factory_code, line_code)
+    if line_id is None:
+        return "__loader_failed__"
+    try:
+        return _run_coro_sync(lambda: async_reader(factory_code, line_id, day))
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        return "__loader_failed__"
+
+
+async def load_shift_calendar_rows_async(factory_code, line_code, work_date):
+    """Async twin of load_shift_calendar_rows for the async request path.
+    The G2 warehouse reader and the dim_org catalog loader are awaited
+    directly on the caller's loop; no worker thread and no sync-to-async
+    bridge ever blocks the event loop. Same return contract: rows, None
+    when no calendar reader has landed, or "__loader_failed__"."""
+    try:
+        from app.adapters import dw_reader as _dw_shift
+    except Exception:
+        return None
+    sync_reader = getattr(_dw_shift, "shift_calendar_rows", None)
+    if callable(sync_reader):
+        try:
+            return sync_reader(factory_code, line_code, work_date)
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            return "__loader_failed__"
+    async_reader = getattr(_dw_shift, "shift_calendar", None)
+    if not callable(async_reader):
+        return None
+    try:
+        from datetime import date as _date_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return "__loader_failed__"
+    line_id = await _shift_line_id_async(factory_code, line_code)
+    if line_id is None:
+        return "__loader_failed__"
+    try:
+        return await async_reader(factory_code, line_id, day)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        return "__loader_failed__"
+
+
+def _shift_question_setup(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None):
+    """First half of the shift resolution, shared by the sync and async
+    entry points: pick the specific-shift candidate, its selector, its
+    workday, its line and its factory. Returns (final, ctx): final is a
+    complete result dict when no calendar load may happen (ctx is None);
+    otherwise ctx is (out, selector, work_date, line, factory) and the
+    caller loads the calendar rows, sync or async as its path requires."""
+    base = {"status": "not_applicable", "selector": None, "work_date": None,
+            "line": None, "frame": None, "loader_used": False}
+    candidates = [texts] if isinstance(texts, str) else [c for c in (texts or []) if isinstance(c, str)]
+    question = None
+    for candidate in candidates:
+        if dau_hieu_ca.loai_ca(candidate) != dau_hieu_ca.CA_CU_THE:
+            continue
+        if _chan_vi_ca(candidate, tool_plan, saved_ctx or {}, route) is None:
+            continue
+        question = candidate
+        break
+    if question is None:
+        return base, None
+    selector = shift_selector_for_question(question)
+    work_date = _shift_work_date(question, selector) if selector else None
+    args = (tool_plan or {}).get("args") if isinstance(tool_plan, dict) else None
+    line = args.get("line") if isinstance(args, dict) and args.get("line") else None
+    if not line:
+        match = _re_shift.search(r"\b[A-Z]{2,}[0-9]{2,}\b", str(question or "").upper())
+        line = match.group(0) if match else None
+    raw_factory = factory_code or _first_factory_code(question) or (saved_ctx or {}).get("factory_code")
+    try:
+        from app.planner.factory_registry import api_code as _api_code_shift
+
+        factory = _api_code_shift(raw_factory) if raw_factory else None
+    except Exception:
+        factory = str(raw_factory).strip().upper() if raw_factory else None
+    out = dict(base, selector=selector, work_date=work_date, line=line)
+    if selector is None or work_date is None or not line or not factory:
+        out["status"] = "ambiguous"
+        return out, None
+    return None, (out, selector, work_date, line, factory)
+
+
+def _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                prev_day_has_calendar=None, next_day_has_calendar=None):
+    """Second half of the shift resolution, shared by the sync and async
+    entry points: turn already-loaded calendar rows into the gate result."""
+    out["loader_used"] = True
+    try:
+        from app.planner import shift_frame as _sf_shift
+
+        effective_line = line
+        row_line_ids = {r.get("line_id") for r in (rows or [])
+                        if isinstance(r, dict) and r.get("line_id") is not None}
+        if line not in row_line_ids and len(row_line_ids) == 1:
+            # The loader already scoped the rows to one line (the warehouse
+            # reader filters by integer line_id while the question names the
+            # line by code): use that single id for the resolver's second
+            # pass instead of dropping every row on a code/id mismatch.
+            effective_line = next(iter(row_line_ids))
+        resolved = _sf_shift.resolve_shift_frame(rows or [], work_date=work_date, selector=selector,
+                                                 factory_code=factory, line_id=effective_line,
+                                                 prev_day_has_calendar=prev_day_has_calendar,
+                                                 next_day_has_calendar=next_day_has_calendar)
+    except Exception:
+        out["status"] = "ambiguous"
+        return out
+    out["status"] = resolved.get("status") or "ambiguous"
+    if out["status"] == "ok":
+        out["frame"] = {"shift": resolved.get("shift"),
+                        "start": resolved["start"].isoformat() if resolved.get("start") else None,
+                        "end": resolved["end"].isoformat() if resolved.get("end") else None,
+                        "work_date": work_date}
+    return out
+
+
+def _shift_neighbor_dates(work_date):
+    """(previous, next) ISO dates around a work date, or (None, None)
+    when the work date does not parse."""
+    try:
+        from datetime import date as _date_shift
+        from datetime import timedelta as _delta_shift
+
+        day = _date_shift.fromisoformat(str(work_date)[:10])
+    except (TypeError, ValueError):
+        return None, None
+    return (day - _delta_shift(days=1)).isoformat(), (day + _delta_shift(days=1)).isoformat()
+
+
+def _shift_rows_with_neighbors(rows, rows_prev, rows_next):
+    """Combine one workday's calendar rows with its neighbours' rows.
+
+    Returns (combined_rows, prev_day_has_calendar, next_day_has_calendar):
+    a neighbour day that was loaded and returned rows has a calendar, a
+    loaded day that returned none has none, and a neighbour that could
+    not be loaded (None / "__loader_failed__") stays unknown (None) so
+    the resolver invents no bound from it. Only the default loader path
+    loads neighbours; a custom rows_loader keeps its one-call contract."""
+    combined = list(rows or [])
+    flags = []
+    for extra in (rows_prev, rows_next):
+        if isinstance(extra, list):
+            combined.extend(extra)
+            flags.append(bool(extra))
+        else:
+            flags.append(None)
+    return combined, flags[0], flags[1]
+
+
+def resolve_shift_for_question(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
+    """Resolve the frame for a specific-shift question. texts may be one
+    question or the gate list (original + rewritten). Status is "ok" |
+    "no_calendar" | "ambiguous" | "not_applicable". "not_applicable"
+    covers non-shift questions, split-by-shift questions and questions the
+    existing gate already lets through. No loader call happens when the
+    selector, workday, factory or line is missing. Synchronous entry
+    point for synchronous callers; the async request path uses
+    resolve_shift_for_question_async so it never blocks its loop."""
+    final, ctx = _shift_question_setup(texts, tool_plan, saved_ctx, route, factory_code)
+    if ctx is None:
+        return final
+    out, selector, work_date, line, factory = ctx
+    loader = rows_loader if rows_loader is not None else load_shift_calendar_rows
+    try:
+        rows = loader(factory, line, work_date)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows is None and rows_loader is None:
+        out["status"] = "ambiguous"
+        return out
+    if rows == "__loader_failed__":
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows_loader is None:
+        prev_iso, next_iso = _shift_neighbor_dates(work_date)
+        try:
+            rows_prev = loader(factory, line, prev_iso) if prev_iso else None
+            rows_next = loader(factory, line, next_iso) if next_iso else None
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            rows_prev, rows_next = None, None
+        rows, prev_flag, next_flag = _shift_rows_with_neighbors(rows, rows_prev, rows_next)
+        return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                           prev_day_has_calendar=prev_flag,
+                                           next_day_has_calendar=next_flag)
+    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
+
+
+async def resolve_shift_for_question_async(texts, tool_plan=None, saved_ctx=None, route=None, factory_code=None, rows_loader=None):
+    """Async twin of resolve_shift_for_question for the async request
+    path: the default calendar load is awaited through
+    load_shift_calendar_rows_async, and a custom rows_loader must be an
+    async callable (it is awaited directly). The event loop is never blocked on a
+    worker thread for a shift-calendar read."""
+    final, ctx = _shift_question_setup(texts, tool_plan, saved_ctx, route, factory_code)
+    if ctx is None:
+        return final
+    out, selector, work_date, line, factory = ctx
+    try:
+        if rows_loader is not None:
+            rows = await rows_loader(factory, line, work_date)
+        else:
+            rows = await load_shift_calendar_rows_async(factory, line, work_date)
+    except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+        raise
+    except Exception:
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows is None and rows_loader is None:
+        out["status"] = "ambiguous"
+        return out
+    if rows == "__loader_failed__":
+        out["status"] = "ambiguous"
+        out["loader_used"] = True
+        return out
+    if rows_loader is None:
+        prev_iso, next_iso = _shift_neighbor_dates(work_date)
+        try:
+            rows_prev = await load_shift_calendar_rows_async(factory, line, prev_iso) if prev_iso else None
+            rows_next = await load_shift_calendar_rows_async(factory, line, next_iso) if next_iso else None
+        except _auth_plan.LOI_KHAI_BAO:  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        except Exception:
+            rows_prev, rows_next = None, None
+        rows, prev_flag, next_flag = _shift_rows_with_neighbors(rows, rows_prev, rows_next)
+        return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows,
+                                           prev_day_has_calendar=prev_flag,
+                                           next_day_has_calendar=next_flag)
+    return _shift_resolution_from_rows(out, selector, work_date, line, factory, rows)
+
+
+def apply_shift_frame_to_tool_plan(tool_plan, resolution):
+    """Replace the day period in a query plan with a resolved shift frame.
+    The date range covers the frame dates (a night frame spans two calendar
+    dates); the exact timestamps ride in "shift_frame" for the query layer,
+    so a date-only plan can never silently widen to a whole day."""
+    if not isinstance(tool_plan, dict) or not isinstance(resolution, dict):
+        return False
+    if resolution.get("status") != "ok" or not isinstance(resolution.get("frame"), dict):
+        return False
+    frame = dict(resolution["frame"])
+    if not frame.get("start") or not frame.get("end"):
+        return False
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    tool_plan["args"] = args
+    args["from"] = str(frame["start"])[:10]
+    args["to"] = str(frame["end"])[:10]
+    args["shift_frame"] = frame
+    tool_plan["shift_frame"] = frame
+    return True
+
+
+def shift_frame_note(resolution, locale):
+    """User-facing note for a resolved frame, or for a failed resolution
+    that consulted a calendar loader. Returns "" otherwise."""
+    if not isinstance(resolution, dict):
+        return ""
+    from app.ai import khung_tra_loi as _ktl_shift
+
+    if resolution.get("status") == "ok" and isinstance(resolution.get("frame"), dict):
+        frame = resolution["frame"]
+        def _fmt(v):
+            return "%s %s/%s/%s" % (str(v)[11:16], str(v)[8:10], str(v)[5:7], str(v)[:4]) if v else ""
+        work = resolution.get("work_date") or ""
+        work_fmt = "%s/%s/%s" % (work[8:10], work[5:7], work[:4]) if len(work) == 10 else work
+        return _ktl_shift.cau("shift_frame_note", locale, shift=frame.get("shift") or "",
+                              start=_fmt(frame.get("start")), end=_fmt(frame.get("end")), work=work_fmt)
+    if not resolution.get("loader_used"):
+        return ""
+    _work = resolution.get("work_date") or ""
+    _work_fmt = "%s/%s/%s" % (_work[8:10], _work[5:7], _work[:4]) if len(_work) == 10 else _work
+    if resolution.get("status") == "no_calendar":
+        return _ktl_shift.cau("shift_no_calendar", locale, line=resolution.get("line") or "", work=_work_fmt)
+    if resolution.get("status") == "ambiguous":
+        return _ktl_shift.cau("shift_ambiguous", locale, line=resolution.get("line") or "", work=_work_fmt)
+    return ""
 
 
 def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
@@ -2799,6 +3335,19 @@ async def _tra_loi_loi_khai_bao(e, *, request, auth_api, context, request_id, lo
             "error": errors.NO_PERMISSION, "error_ly_do": "token_hong", "rewritten_input": None}
 
 
+def _rejected_token_answer(raw, locale):
+    """HF-B1: MES rejected the asker's token somewhere in this turn (mes_gateway marked it). The turn's own answer is
+    kept only when it already is that rejection (no_permission:token_het_han); anything else - numbers fetched from an
+    endpoint that does not validate the token, a partial table, another error - is replaced by the fixed
+    "sign in to MES again" answer with no data."""
+    if isinstance(raw, dict) and raw.get("error") == errors.NO_PERMISSION and raw.get("error_ly_do") == "token_het_han":
+        return raw
+    logger.info("[MES] token rejected earlier in the turn -> answer replaced by sign-in answer, no data")
+    sid = raw.get("session_id") if isinstance(raw, dict) else None
+    return {"session_id": sid, "chat_text": ktl.cau("token_het_han", locale), "planner_result": {"data": [], "count": 0},
+            "error": errors.NO_PERMISSION, "error_ly_do": "token_het_han", "rewritten_input": None}
+
+
 async def _analyze_impl(request: Request, authorization: str | None = Header(None)):
     """
     Endpoint nhận input từ User/UI (chat text, query, action request),
@@ -3030,14 +3579,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B53e234: ngu canh giua cac luot (ngon ngu luot truoc + doi tuong vua chi ra). Redis tat / loi -> {} = nhu cu
         _nc_key = _ngu_canh_key(session_id, user_id)
         _nc = await _ngu_canh_doc(_nc_key, _rc_ck)
-        # B112: mot luot chi co MOT locale: neu dup wrapper da quyet (cung dau
-        # vao, cung locale_truoc) thi dung luon, khong doan lai; neu khong thi
-        # doan nhu cu. Gia tri nay sau do duoc luu vao _nc nhu cu.
-        _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
-        if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
-            locale = _loc_state
-        else:
-            locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        # B112-FIX (B68): one locale per turn, decided HERE, after the
+        # session ownership check above and after reading this session's own
+        # context. The dedup wrapper no longer decides it, so this code must
+        # not trust any locale the wrapper may have set. The decided locale
+        # is then recorded on request state so _analyze_chinh reuses exactly
+        # this decision instead of detecting a second time without a previous
+        # locale. The value is saved into _nc as before.
+        locale = _effective_locale(user_input, context.get("locale", "vi"), _nc.get("locale"))
+        try:
+            request.state.locale_luot = locale
+        except Exception:
+            pass
         if str(locale) in ktl.MA_NGON_NGU and _nc.get("locale") != locale:
             _nc["locale"] = locale
             await _ngu_canh_ghi(_nc_key, _rc_ck, _nc)
@@ -3066,6 +3619,80 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # dinh tuyen ("August 2026" mot minh bi xep la tro chuyen). Lich su luu cau nguoi dung go that
         # (_cau_goc_luot); Redis tat -> cache.get tra None -> chay nhu cu.
         _cau_goc_luot = user_input
+        # MUSE-B108: rerun note / question of this turn (None = ordinary turn).
+        _rerun_note = None
+        _rerun_question = None
+        _pending_for_rerun = None
+        # MHM P5-CHO (B100) (1) dau luot: thu ghep loi dap vao cau dang cho bo sung
+        # TRUOC moi bo dinh tuyen. Co muc cho thi luot ke LUON xoa khoa (dat null),
+        # du ghep hay khong — cau moi thang, khong ghep lai o luot sau.
+        try:
+            _ctx_cho = await context_manager.get_context(session_id) or {}
+            _muc_cho = _ctx_cho.get("cho_bo_sung") if isinstance(_ctx_cho, dict) else None
+            if isinstance(_muc_cho, dict):
+                # MUSE-B108: keep the pending question for a retry/correction turn:
+                # the block below clears the key before the retry logic runs.
+                _pending_for_rerun = _muc_cho
+                from app.planner import cho_bo_sung as _cho_bs
+
+                _ghep_cho = _cho_bs.thu_ghep(
+                    _muc_cho, user_input, nha_may=factory_code,
+                    nha_may_goc=(_ctx_cho.get("factory_code") or factory_code))
+                try:
+                    _xoa_cho = await context_manager.update_context(session_id, {"cho_bo_sung": None})
+                    if _xoa_cho is False:
+                        logger.warning("[ChoBoSung] xoa khoa khong commit (DB tat / khong phien)")
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_cho:
+                    logger.warning("[ChoBoSung] xoa khoa loi: %s", type(_e_cho).__name__)
+                if _ghep_cho:
+                    logger.info("[ChoBoSung] ghep loi dap vao cau cho: %s", _ghep_cho[:160])
+                    user_input = _ghep_cho
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _e_cho:
+            logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
+        # MUSE-B108 (2) start of turn: retry / correction of the previous turn,
+        # BEFORE any routing (like cho_bo_sung). Target = the pending question
+        # if any, otherwise the latest data question in context; expired /
+        # no target -> a new question. A vague correction returns None ->
+        # no guessing, the turn goes on as a new question (hard rule 6).
+        try:
+            from app.planner import rerun as _rerun
+            _rerun_context = await context_manager.get_context(session_id) or {}
+            if _rerun.is_rerun(user_input):
+                _rerun_target = _rerun.target_question(_rerun_context, _pending_for_rerun)
+                if _rerun_target:
+                    _rerun_question = _rerun_target
+                    user_input = _rerun_target
+            else:
+                _corrected_question = _rerun.correct_question(_rerun.target_question(_rerun_context, _pending_for_rerun), user_input)
+                if _corrected_question:
+                    _rerun_question = _corrected_question
+                    user_input = _corrected_question
+            if _rerun_question:
+                _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
+                logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
+                # MUSE-B108 v2: only record the note on request state; the
+                # single attachment point in _analyze_chinh applies it to
+                # every dict answer (same pattern as locale_luot above).
+                try:
+                    request.state.rerun_note = _rerun_note
+                    request.state.rerun_question = _rerun_question
+                except Exception:
+                    pass
+        except _auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as _rerun_error:
+            logger.warning("[Rerun] skipped: %s", type(_rerun_error).__name__)
+            _rerun_question = None
+            _rerun_note = None
+            try:
+                request.state.rerun_note = None
+                request.state.rerun_question = None
+            except Exception:
+                pass
         _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
         if _cau_ghep:
             logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
@@ -3417,6 +4044,21 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
                 # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
                 tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
+                # MUSE-B108: only store a DATA question as the previous
+                # question (kind=data). Chat / about_result / thanks never
+                # reach here with kind=data, so they cannot overwrite it;
+                # a declaration error raised before tool selection is not stored.
+                # Store before calling MES: an MES-error turn still has a
+                # question to retry afterwards.
+                if isinstance(tool_plan, dict) and str(tool_plan.get("kind") or "").strip().lower() == "data":
+                    try:
+                        from app.planner import rerun as _rerun_save
+                        await context_manager.update_context(
+                            session_id, {"previous_question": _rerun_save.record(user_input)})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _rerun_save_error:
+                        logger.warning("[Rerun] saving previous question failed: %s", type(_rerun_save_error).__name__)
                 # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
                 # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
                 _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
@@ -3640,8 +4282,25 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _ly_do_ca = _ly_do_chan_ca(
             [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
             tool_plan, saved_ctx or {}, _tuyen, _chi_kho)
+        # 4.5 G3: a specific shift that resolves to a calendar frame passes
+        # the gate with its query plan rewritten; an unresolved shift keeps
+        # the block, with a specific note only when a loader was consulted
+        # (no loader -> the B70a message stays byte-identical).
+        _shift_note = ""
+        if _ly_do_ca == "ca_chua_tach":
+            _shift_res = await resolve_shift_for_question_async(
+                [user_input, effective_input, (rewrite_meta or {}).get("rewritten") if isinstance(rewrite_meta, dict) else None],
+                tool_plan=tool_plan, saved_ctx=saved_ctx or {}, route=_tuyen, factory_code=factory_code)
+            if _shift_res.get("status") == "ok":
+                apply_shift_frame_to_tool_plan(tool_plan, _shift_res)
+                _ly_do_ca = None
+                if isinstance(tool_plan, dict):
+                    tool_plan["shift_frame_note"] = shift_frame_note(_shift_res, locale)
+            elif _shift_res.get("loader_used"):
+                _shift_note = shift_frame_note(_shift_res, locale)
         if _ly_do_ca:
-            return await _tra_chan_ca(_ly_do_ca, _xn_ng)
+            _dau_chan = (_xn_ng + "\n\n" + _shift_note) if (_xn_ng and _shift_note) else (_shift_note or _xn_ng)
+            return await _tra_chan_ca(_ly_do_ca, _dau_chan)
 
         if _tuyen == "about_result":
             # Duong hoi ve bang cu ben duoi (_tra_loi_bang_cu) doc rewrite_meta.kind
@@ -3691,6 +4350,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _cfg_err:
                 msg = ktl.cau_loi_quyen("cau_hinh", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.error("MES 601 thieu/sai FeatureCode tai %s: %s (loi cau hinh Sun)", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
+            elif _ly == "token_het_han":
+                # HF-B1: the asker's token was rejected (expired / invalid) -> sign in again, not "ask for access"
+                msg = ktl.cau("token_het_han", locale)
+                logger.info("MES tu choi token cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
             elif _user_token:
                 msg = ktl.cau_loi_quyen("user", locale, nhan=_endpoint_label(e.endpoint, locale))
                 logger.info("MES tu choi quyen cua user tai %s: %s", _scrub_log_text(str(e.endpoint), request, authorization, context), _scrub_log_text(str(e.detail), request, authorization, context))
@@ -4046,6 +4709,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_dss.HoiLai, _dss.KhongThay) as e:
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
+                # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
+                # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
+                # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /
+                # nhieu ngay / chua toi / tuong lai / hoi ngay); may mo ho va
+                # thieu nha may khong phai khung_gio nen khong ghi muc nay.
+                if isinstance(e, _dss.HoiLai) and getattr(e, "ly_do", None) in (
+                        "thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                        "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay"):
+                    try:
+                        from app.planner import cho_bo_sung as _cho_bs_ds
+
+                        await context_manager.update_context(
+                            session_id, {"cho_bo_sung": _cho_bs_ds.ghi(
+                                str(tool_plan.get("tool") or "dem_serial"), user_input, "khung_gio")})
+                    except _auth_plan.LOI_KHAI_BAO:
+                        raise
+                    except Exception as _e_cho:
+                        logger.warning("[ChoBoSung] ghi muc cho loi: %s", type(_e_cho).__name__)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_ds_txt[:4000])
             _dec_ds = {"mode": "table" if _ds_rows else _ds_int, "viz": "table" if _ds_rows else None,
                        "target": None, "entity": "serial_count", "filters": {"factoryCode": _fc_ds}}
@@ -4555,7 +5236,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
                             try:
                                 if isinstance(_e, MesChuaCoApi):
-                                    return "%s: %s" % (_disp, ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
+                                    from app.planner import unsupported_reason as _unsupported_mm
+                                    _msg_mm = _unsupported_mm.answer_text(_e, locale)
+                                    return "%s: %s" % (_disp, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
                                 if isinstance(_e, httpx.HTTPStatusError) or isinstance(_e, mes_gateway.MesKhongDocDuoc):
                                     _hong = isinstance(_e, mes_gateway.MesKhongDocDuoc)
                                     _resp = getattr(_e, "response", None)
@@ -4686,14 +5369,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 raise
             except MesAuthError as e:
                 return await _tra_loi_mes_auth(e)
-            except MesChuaCoApi:
-                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES; cau theo ma (vi/en/ko), khong "MES loi 404"
+            except MesChuaCoApi as e:
+                # BAI 55: ke hoach khong khop API MES nao -> Sun KHONG goi MES, khong "MES loi 404".
+                # B105: ONE place builds the sentence: unsupported_reason only reads the mismatch
+                # recorded by the layer that knows the reason; unknown reason -> the generic sentence as before.
+                from app.planner import unsupported_reason as _unsupported
                 from app.response_blocks import cau_theo_ma
-                msg = cau_theo_ma(errors.MES_CHUA_CO_API, locale)
+                msg = _unsupported.answer_text(e, locale) or cau_theo_ma(errors.MES_CHUA_CO_API, locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=msg)
                 return {"session_id": session_id, "chat_text": msg, "planner_result": {"data": [], "count": 0},
                         "rewritten_input": effective_input if effective_input != user_input else None,
-                        "error": errors.MES_CHUA_CO_API}
+                        "error": errors.MES_CHUA_CO_API, "unsupported": e.to_dict()}
             except httpx.HTTPStatusError as e:
                 # B93: MES 404/5xx/599... (khong phai quyen) -> cau than thien, khong 500 + traceback
                 return await _tra_loi_mes_http(e)
@@ -5045,6 +5731,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
+        # 4.5 G3: a resolved shift frame narrows the figures, so the frame
+        # note goes before the main answer, in the same slot as range notes.
+        _note_ca = (tool_plan or {}).get("shift_frame_note") if isinstance(tool_plan, dict) else None
+        if _note_ca:
+            kiem_so.ghi_nguon(van_ban=_note_ca)
+            _truoc_chinh.append(_note_ca)
+
         # B55a: ghi chu ho so ("Chuyen cua ban: RA01") — chi khi bang rong ("Chua co du lieu ... TMS") de nguoi dung
         # biet Sun da loc theo ho so; co dong thi canh bao du lieu ben duoi da du.
         if _ho_so.get("ghi_chu") and not (isinstance(result, list) and result):
@@ -5387,19 +6080,15 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
             sid = _c.get("session_id") or _c.get("sessionId")
             user = _ctx_user_id(_c)
             cau = _b["input"]
-            # B112: khoa dup dung DUNG locale cua luot (co locale_truoc), giong
-            # quyet dinh trong _analyze_impl; gia tri nay di theo luot qua state.
-            try:
-                from app.cache.redis_cache import cache as _rc_dup
-            except Exception:
-                _rc_dup = None
-            _nc_dup = await _ngu_canh_doc(_ngu_canh_key(sid, user), _rc_dup)
+            # B112-FIX (B68): the dedup locale is derived from this request only
+            # (question + declared locale), never from stored session context.
+            # Reading stored context here would touch another user's session
+            # before session ownership is checked. The final locale, which may
+            # use the previous turn's locale, is decided only inside
+            # _analyze_impl, after the ownership check. Two copies of the same
+            # request therefore always get the same dedup locale.
             _cau_chuan = unicodedata.normalize("NFC", cau) if isinstance(cau, str) else cau
-            loc = _effective_locale(_cau_chuan, str(_c.get("locale") or "vi"), _nc_dup.get("locale"))
-            try:
-                request.state.locale_luot = loc
-            except Exception:
-                pass
+            loc = _effective_locale(_cau_chuan, str(_c.get("locale") or "vi"))
             # Moi dau vao khac lam doi ket qua (nha may, locale, token/quyen MES, ten_goi...) phai vao khoa dup,
             # neu khong luot DJVN / token Y nhan lai ket qua cua luot TMS / token X (B68b vong 2).
             # Phan ngoai context cua body (neu FE gui them) cung tinh.
@@ -5450,6 +6139,9 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
                     context=_ctx_nh if isinstance(_ctx_nh, dict) else None, request_id=ctx.get("request_id"),
                     locale=str((_ctx_nh if isinstance(_ctx_nh, dict) else {}).get("locale") or "vi"),
                     session_id=None, user_id=None, factory_code=None, cau=None, _da_luu_cau={"v": True})
+            elif _auth_plan_nh.token_rejected():
+                raw = _rejected_token_answer(raw, str((_ctx_nh if isinstance(_ctx_nh, dict) else {}).get("locale")
+                                                      or "vi"))
     except HTTPException as he:
         meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
         raise
@@ -5474,9 +6166,10 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
         body = await request.json()
         body_ctx = ((body or {}).get("context") or {}) if isinstance(body, dict) else {}
         question = _sua_surrogate(str((body or {}).get("input") or ""))
-        # B112: blocks / column_labels dung DUNG locale da quyet cua luot
-        # (dup wrapper gan vao state); chi khi khong co (duong loi) moi doan
-        # lai khong co locale_truoc nhu cu.
+        # B112-FIX: blocks / column_labels use the turn locale decided by
+        # _analyze_impl (recorded on state after the ownership check); only
+        # when it is absent (an error path that returned before that
+        # decision) detect again without a previous locale, as before.
         _loc_state = getattr(getattr(request, "state", None), "locale_luot", None)
         if isinstance(_loc_state, str) and _loc_state in ktl.MA_NGON_NGU:
             locale = _loc_state
@@ -5519,41 +6212,38 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             # notice internal_error + cau co dinh, khong de khoi text rong.
             _ct = str(payload.get("chat_text") or "").strip()
             payload["blocks"] = bao_dam_khoi_text([], _ct, locale) if _ct else _blocks_loi_noi_bo(locale)
-    # MUSE-35-G2: expand the single table block into one table per successful run, in run order; a failed
-    # run keeps its place as a text block with the existing error wording. All other blocks stay untouched.
-    # Single-run and non-multi responses have no marker and are never touched here.
+    # B54 v2: SINGLE choke point for /analyze final blocks. This runs after BOTH the try branch
+    # (build_blocks) and the except branch (bao_dam_khoi_text fallback) above, so a build_blocks
+    # failure no longer bypasses the source guarantee. Inside finalize_analyze_blocks the
+    # MUSE-35-G2 expansion runs first (single table block -> one table per successful run, in run
+    # order; a failed run keeps its place as a text block with the existing error wording; all
+    # other blocks stay untouched) and the source guarantee second, so expansion can neither
+    # drop nor duplicate a source block. It runs BEFORE data_source is popped below, so a real
+    # origin is kept when one is available. Non-list blocks (error responses without blocks)
+    # are returned unchanged by the helper.
     _pr_mm = payload.get("planner_result") if isinstance(payload.get("planner_result"), dict) else {}
     _parts_mm = _pr_mm.pop("_multi_parts", None)
-    if isinstance(_parts_mm, list) and _parts_mm and isinstance(payload.get("blocks"), list):
-        try:
-            from app.response_blocks import _table_block as _table_block_mm
+    if isinstance(payload.get("blocks"), list):
+        from app.response_blocks import finalize_analyze_blocks
 
-            _new_blocks = []
-            _replaced = False
-            _ti = 0
-            for _b in payload["blocks"]:
-                if isinstance(_b, dict) and _b.get("type") == "table" and not _replaced:
-                    _replaced = True
-                    for _p in _parts_mm:
-                        if isinstance(_p, dict) and _p.get("error"):
-                            _new_blocks.append({"type": "text", "format": "markdown", "content": str(_p["error"])})
-                        elif isinstance(_p, dict) and _p.get("rows"):
-                            _ti += 1
-                            _new_blocks.append(_table_block_mm(list(_p["rows"]), "t%d" % _ti, locale))
-                    continue
-                _new_blocks.append(_b)
-            payload["blocks"] = _new_blocks
-        except Exception as _e_blocks:
-            logger.warning("[MultiMetric] table expansion failed: %s", type(_e_blocks).__name__)
+        payload["blocks"] = finalize_analyze_blocks(payload, payload["blocks"], _parts_mm, locale,
+                                                    session_id, _ctx_user_id(body_ctx))
     # B109: nhan cot cua planner_result.data theo ngon ngu cua luot — MOT nguon (columns.NHAN), MOT cho gan (cua ra duy
     # nhat cua /analyze). Client ve bang tu planner_result.data (FE Sun) doc nhan nay, khong tu dung bang nhan thu hai.
     # Bang rong / khong cot nao co nhan -> khong them khoa (hop dong cu cua luot rong giu nguyen; client roi ve).
     _pr_nhan = payload.get("planner_result")
     if isinstance(_pr_nhan, dict):
-        from app.columns import nhan_cot as _nhan_cot
-        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale)
+        from app.columns import all_labels as _all_labels, nhan_cot as _nhan_cot, table_for_entity as _table_for_entity
+        _label_decision = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+        _label_table = _table_for_entity(_label_decision.get("entity"))
+        _nhan_luot = _nhan_cot(_pr_nhan.get("data"), locale, _label_table)
         if _nhan_luot:
             _pr_nhan["column_labels"] = _nhan_luot
+            # B109C: labels for columns the client derives itself (aggregateRows:
+            # month/total*/avg*), from the same backend table; the client merges
+            # these under column_labels, so column_labels itself keeps its B109
+            # contract (exactly the data keys, per-table labels for its table).
+            _pr_nhan["derived_column_labels"] = _all_labels(locale, _label_table)
     # B54s: data_source chi la dau vao cho block source; da dung xong thi bo, khong de lot ra body.
     payload.pop("data_source", None)
     # B62b: ly do chi tiet cua loi chi cho meter (error_code), khong lot ra body / cache chong gui dup
@@ -5578,6 +6268,33 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     )
     payload["usage"] = usage
 
+    # MUSE-B108 v2: the rerun note is attached HERE, once, for every dict
+    # answer of /analyze — after lap_payload and build_blocks, so chat_text
+    # and blocks are both final. _analyze_impl only records the note on
+    # request state (same pattern as locale_luot); no outlet of
+    # _analyze_impl attaches it itself, so no answer can miss it and none
+    # can get it twice (guarded by the rerun_note key). Answers that never
+    # become a dict payload here (unparseable / non-dict raw, re-raised
+    # HTTPException) cannot carry a chat_text note — see XONG.txt.
+    try:
+        _attach_state = getattr(request, "state", None)
+        _attach_note = getattr(_attach_state, "rerun_note", None)
+        _attach_question = getattr(_attach_state, "rerun_question", None)
+    except Exception:
+        _attach_note = _attach_question = None
+    if isinstance(_attach_note, str) and _attach_note and isinstance(_attach_question, str) and _attach_question and not payload.get("rerun_note"):
+        payload["rerun_note"] = _attach_note
+        payload["rerun_question"] = _attach_question
+        _attach_chat = str(payload.get("chat_text") or "")
+        payload["chat_text"] = (_attach_note + "\n\n" + _attach_chat) if _attach_chat else _attach_note
+        _attach_blocks = payload.get("blocks")
+        if isinstance(_attach_blocks, list):
+            for _attach_block in _attach_blocks:
+                if isinstance(_attach_block, dict) and _attach_block.get("type") == "text" and isinstance(_attach_block.get("content"), str):
+                    _attach_block["content"] = (_attach_note + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_note
+                    break
+            else:
+                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_note})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)

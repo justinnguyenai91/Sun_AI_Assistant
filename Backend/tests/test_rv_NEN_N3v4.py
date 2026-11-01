@@ -110,5 +110,5 @@ cm_san = {"theo_khoa": {"k1": {"line": ["CA01", "RA01"]}}}
 kq, loi = _chay(_nem(TokenHong), cm=cm_san)
 check("cm-san-khong-loi", loi is None, repr(loi))
 check("cm-san-danh-muc", isinstance(kq, dict) and kq.get("danh_muc") == ["CA01", "RA01"], repr(kq))
-print("DAT" if not fails else "HONG", "— %d loi / %d ca" % (fails, total))
+print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

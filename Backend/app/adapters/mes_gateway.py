@@ -161,6 +161,10 @@ def loi_quyen(resp: Any, endpoint: str) -> MesAuthError:
                         cau_hinh=la_ma_cau_hinh(phan_loai))
 
 
+# HF-B1: body of the local 401 for MES calls after the asker's token was rejected in the same turn
+_REJECTED_BODY = json.dumps({"statusCode": "unauthorized_invalid_token"})
+
+
 class CachedResponse:
     """Duck-types the parts of httpx.Response the adapters use."""
 
@@ -288,6 +292,9 @@ async def request(
     # bao cua yeu cau (chua khai / token hong / header khac token nguoi hoi / quyen dich vu trong tien trinh phuc vu)
     # -> nem truoc cache va truoc khi gui. Doc / nuot khai bao o tang tren bang duong nao cung khong doi duoc quyen.
     auth_plan.kiem_luot_mes(headers)
+    # HF-B1: MES already rejected the asker's token in this turn -> no MES call, no cache: answer as MES did
+    if auth_plan.token_rejected():
+        return CachedResponse(401, _REJECTED_BODY, url=url)
     # BAI 53: token MES chi di trong header Authorization. Body / tham so URL qua CUNG bo loc bi mat voi response
     # (mes_token.scrub_secrets, B54s): ban sao bo khoa ten bi mat / "auth" la dict, che chuoi dang token. Plan mang
     # auth.mes_token cua nguoi hoi -> khong bao gio vao body / URL du ben goi dung payload tu plan.
@@ -321,6 +328,9 @@ async def request(
                     resp = CachedResponse(r.status_code, "", url=url, content=r.content, headers=dict(r.headers))
                 else:
                     resp = CachedResponse(r.status_code, r.text, url=url)
+                # HF-B1: MES rejected the asker's token -> the token is invalid for the whole turn
+                if r.status_code in (401, 601) and not la_ma_cau_hinh(_than_loi(resp)[0]):
+                    auth_plan.mark_token_rejected()
                 data_notes.mark_fetch(time.time())
                 # cacheable=False chi dung cho lenh kiem token truoc khi doc kho -> khong phai so lieu tu API
                 if cacheable:

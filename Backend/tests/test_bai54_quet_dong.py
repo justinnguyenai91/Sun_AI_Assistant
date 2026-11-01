@@ -80,7 +80,10 @@ PHAN_LOAI = {"token_nguoi_hoi": "tiem", "gan_nguoi_hoi": "khai", "ha_nguoi_hoi":
              "da_tra_loi_khai_bao": "chon_cau",
              # B111: token_neu_co = "ai hoi" cho buoc khong goi MES (khong token -> None, con lai nhu token_nguoi_hoi);
              # kiem_doc_du_lieu_mes = chot doc last_result da luu (du lieu MES) -> ca hai la cau tra loi "ai hoi": tiem
-             "token_neu_co": "tiem", "kiem_doc_du_lieu_mes": "tiem"}
+             "token_neu_co": "tiem", "kiem_doc_du_lieu_mes": "tiem",
+             # HF-B1: mark_token_rejected records MES's rejection of the asker's token on the declaration (khai);
+             # token_rejected is read to pick the local 401 / sign-in answer (chon_cau)
+             "mark_token_rejected": "khai", "token_rejected": "chon_cau"}
 # Mien phu (vi tri doc khai bao trong app/ khong can quet dong cham toi): MOI dong phai co ly do VA khong nam tren
 # /analyze. Hien rong: moi vi tri doc deu phai duoc /analyze cham toi va tiem.
 MIEN_PHU = {

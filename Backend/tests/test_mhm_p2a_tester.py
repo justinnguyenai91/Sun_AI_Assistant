@@ -472,7 +472,8 @@ for ten, sua, chu in CA_A:
     check("N %s -> MoHinhMienLoi (nhac '%s')" % (ten, chu), b is None and l and chu in l, (l or "")[:300])
 if V1 is not None:
     b, l = nap_loi(duong_a=ghi_a(V1, "v1"))
-    check("N A ban cu v1 (ad542f73) -> MoHinhMienLoi kem lenh sinh lai", b is None and l and "sinh lai" in l, (l or "")[:200])
+    # BAI 56 REST: internal error messages are short English ("old A, regenerate: ...")
+    check("N A ban cu v1 (ad542f73) -> MoHinhMienLoi kem lenh sinh lai", b is None and l and "regenerate" in l, (l or "")[:200])
 for ten, sua, chu in (
         ("B khai lai cot_nha_may_cha (dung gia tri A)", lambda b: b["kg"]["to_chuc"].update(
             cot_nha_may_cha={"process": "pr_i_factory_code"}), "cot_nha_may_cha"),
@@ -486,6 +487,17 @@ for ten, sua, chu in (
     sua(bb)
     b, l = nap_loi(duong_b=ghi_b(bb, re.sub(r"\W+", "_", ten)))
     check("N %s -> MoHinhMienLoi" % ten, b is None and l and chu in l, (l or "")[:300])
+
+# MUSE-42-FIX round 3: exactly one extra change is allowed in dem 1, and
+# only as a whole item: the MES schema change after 2026-10-22 added
+# i_work_form_id / i_work_form_factory_code to t_md_daily_workforce_info,
+# which adds this name-derived edge in both factories. Any other added /
+# removed table, edge or column still fails the check below.
+DEM1_ALLOWED_EXTRA = {
+    "DJVN: them canh t_md_daily_workforce_info>t_md_work_form(ten)",
+    "TMS: them canh t_md_daily_workforce_info>t_md_work_form(ten)",
+}
+
 
 # ================================================================================== J. job dem (fixture)
 LENH = [sys.executable, "-m", "app.dw.quet_luoc_do", "--json", "{log}/luoc_do_mes.json", "--so-sanh"]
@@ -545,7 +557,9 @@ if DDL is not None:
                     gop.append(cur)
                     cur = ""
             check("J dem 1 %s: doi cot canh DUNG 4 canh S1 (%d)" % (nm, len(gop)), sorted(gop) == mong, gop)
-        lot = [x for x in m if not (x.startswith("phien ban") or " doi cot canh " in x)]
+        lot = [x for x in m if not (x.startswith("phien ban") or " doi cot canh " in x or x in DEM1_ALLOWED_EXTRA)]
+        check("J dem 1: MES 2026-10-22 workforce>work_form(ten) edge present in both factories",
+              all(x in m for x in DEM1_ALLOWED_EXTRA), m)
         check("J dem 1: khong bao gi khac (them/mat bang, canh, cot)", not lot, lot[:3])
         rc, line = dem()
         check("J dem 2: ma 0, 'luoc do khong doi' (%s)" % rc, rc == 0 and "luoc do khong doi" in line, line[:200])
@@ -733,7 +747,16 @@ if not LA_CON:
 
     # ---- D: dot bien ma + du lieu -> tester (R/T/N/J) phai do
     con_env = dict(os.environ, P2A_CON="1")
+    # Only section R (A vs backup DDL) can catch these: scanner mutations and A drifting from the DDL.
+    # Without a backup R is skipped, so they are skipped too and named on a note (never a silent DAT).
+    need_ddl = {"ve_json bo cot loai cap", "so_sanh bo so cot_nha_may", "so_sanh bo them/mat cot",
+                "so_sanh khong bao doi phien ban", "A: line mat 1 cot (lech DDL)"} & set(DOT)
+    if DDL is None and need_ddl:
+        print("GHI-CHU (khong tinh HONG): thieu backup -> bo qua %d dot bien chi R bat duoc: %s"
+              % (len(need_ddl), sorted(need_ddl)))
     for ten, sua in DOT.items():
+        if DDL is None and ten in need_ddl:
+            continue
         d, dst = ban_sao("sun_p2a_db_")
         try:
             loi = ap(dst, sua)

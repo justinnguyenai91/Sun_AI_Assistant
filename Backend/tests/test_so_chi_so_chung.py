@@ -4,7 +4,8 @@
   A. So that: chieu tot dung bang chu SP 16/10 (H47), vuot 100 (H48), ton kho khong cham (H49), so tuyet doi chi
      cham khi nguoi dung dat nguong (H50); nguong chinh thuc van rong (H36 c); cot tu / mau khop chi_so; _TEN sinh tu
      so giu dung anh xa cu.
-  B. So loi / thieu -> rong, khong cham (khong doan): thieu file, YAML hong, chi_so sai kieu, muc sai chieu, thanh phan
+  B. So loi / thieu -> rong, khong cham (khong doan): thieu file, chi_so sai kieu, muc sai chieu, thanh phan
+     (BAI58 policy (a): rieng YAML hong -> nem YamlChatLoi, khong con -> rong);
      la, ten goi trung; so rong -> nhan_dinh khong trang thai, gop "khong gop", heatmap khong dao mau.
   C. nhan_dinh: chi so x co / khong nguong x ky mo / dong x vuot 100 x bat thuong / khong san luong; nguong lech chieu,
      khoang, nguong rac; ca 7383 (DJVN: ARMC OEE 26,6%; ARMA OEE null KH 0 TT 0; PR01 OP 2319,91%) voi oee >= 95.
@@ -28,6 +29,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 from app.dw import gio_vn  # noqa: E402
 from app.ai import nhan_dinh as N  # noqa: E402
 from app.planner import chi_so as C  # noqa: E402
+from app.yaml_chat import YamlChatLoi  # noqa: E402  # BAI58 policy (a): broken config YAML raises, it does not fall back
 from app import response_blocks as RB  # noqa: E402
 
 fails = 0
@@ -133,7 +135,13 @@ try:
             fh.write(noi_dung)
         return p
     check("B thieu file -> {}", C.so_chi_so(os.path.join(t, "khong_co.yaml")) == {})
-    check("B YAML hong -> {}", C.so_chi_so(ghi("hong.yaml", "chi_so: [a, b\n  : x")) == {})
+    # BAI58 policy (a): YAML hong khong con "-> {}" ma nem YamlChatLoi kem ten tep + dong.
+    try:
+        C.so_chi_so(ghi("hong.yaml", "chi_so: [a, b\n  : x"))
+        err_hong = None
+    except YamlChatLoi as e:
+        err_hong = e
+    check("B YAML hong -> nem YamlChatLoi kem ten tep + dong", isinstance(err_hong, YamlChatLoi) and "hong.yaml" in str(err_hong) and ("dong" in str(err_hong) or "line" in str(err_hong)), err_hong)
     check("B chi_so la list -> {}", C.so_chi_so(ghi("list.yaml", "chi_so: [a, b]\n")) == {})
     check("B khong co muc chi_so -> {}", C.so_chi_so(ghi("rong.yaml", "nguong: {}\n")) == {})
     p = ghi("le.yaml", "\n".join([

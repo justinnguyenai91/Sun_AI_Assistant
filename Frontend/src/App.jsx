@@ -12,7 +12,7 @@ import LoadingSpinner from "./components/LoadingSpinner";
 import VoiceInput from "./components/VoiceInput";
 import PromptChips from "./components/PromptChips";
 import { detectLocaleFromText } from "./utils/columnI18n.js";
-import { keysForLabel } from "./utils/columnTitle.js";
+import { dimTitle, keysForLabel, mergeColumnLabels } from "./utils/columnTitle.js";
 import { t } from "./utils/i18n.js";
 import { aggregateRows } from "./utils/aggregateRows.js";
 import { attachRequestId, getUserId, patchByRequestId, sendFeedback } from "./utils/feedback.js";
@@ -246,10 +246,21 @@ function App() {
     return affected;
   };
 
-  const dimsToPhrase = (dims, nextLocale) => {
-    const isVi = String(nextLocale || "en").toLowerCase().startsWith("vi");
-    const names = (dims || []).map((d) => {
+  // B109C: `labels` (column_labels of the table) present -> dimension names
+  // are backend labels (dimTitle, same source as column titles), so ko works.
+  // Without labels, the fallback below is the old vi/en wording, plus ko
+  // from the shared terms bundle. The refresh command (no labels) keeps the
+  // old wording on purpose: it is a command for the planner, not a display.
+  const dimsToPhrase = (dims, nextLocale, labels = null) => {
+    const lc = String(nextLocale || "en").toLowerCase();
+    const isVi = lc.startsWith("vi");
+    const isKo = lc.startsWith("ko");
+    const fallbackDim = (d) => {
       const dim = String(d || "").toLowerCase();
+      if (isKo) {
+        const term = { date: "date", week: "week", month: "month", quarter: "quarter", year: "year", line: "lineName", model: "model", status: "productionStatus", prodstatus: "productionStatus", processtype: "processType", process: "processType" }[dim];
+        return term ? t(`terms.${term}`, nextLocale) : dim;
+      }
       if (dim === "date") return isVi ? "ngày" : "date";
       if (dim === "week") return isVi ? "tuần" : "week";
       if (dim === "month") return isVi ? "tháng" : "month";
@@ -260,11 +271,13 @@ function App() {
       if (dim === "status" || dim === "prodstatus") return isVi ? "trạng thái" : "status";
       if (dim === "processtype" || dim === "process") return isVi ? "process type" : "process type";
       return dim;
-    });
+    };
+    const names = (dims || []).map((d) => dimTitle(d, labels, fallbackDim));
     if (names.length === 0) return "";
+    const joiner = isVi ? "và" : isKo ? "및" : "and";
     if (names.length === 1) return names[0];
-    if (names.length === 2) return `${names[0]} ${isVi ? "và" : "and"} ${names[1]}`;
-    return `${names.slice(0, -1).join(", ")}${isVi ? ", và " : ", and "}${names[names.length - 1]}`;
+    if (names.length === 2) return `${names[0]} ${joiner} ${names[1]}`;
+    return `${names.slice(0, -1).join(", ")}, ${joiner} ${names[names.length - 1]}`;
   };
 
   const findLastTableMessage = (msgs) => {
@@ -516,8 +529,12 @@ function App() {
         : nextLocale;
       if (answerLocale !== nextLocale) setLocale(answerLocale);
 
-      // B59: request_id cua luot gan vao tin AI CUOI -> mot nhom nut 👍/👎 moi luot
-      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, answerLocale), data?.request_id);
+      // B112-FIX (B59): the turn locale is the backend answer locale, not the
+      // frontend guess, so from here on this turn uses it for its messages.
+      // The reply still gets its request_id through attachRequestId, as before,
+      // so one feedback button group belongs to this turn.
+      nextLocale = answerLocale;
+      const assistantMsgs = attachRequestId(normalizeAnalyzeResponseToMessages(text, data, nextLocale), data?.request_id);
 
       // Remember last successful data query so we can refresh it later.
       if (Array.isArray(assistantMsgs) && assistantMsgs.some((m) => m?.type === "table" && Array.isArray(m?.rows) && m.rows.length > 0)) {
@@ -549,7 +566,7 @@ function App() {
             });
 
             const isVi = String(nextLocale || "en").toLowerCase().startsWith("vi");
-            const dimsPhrase = dimsToPhrase(affectedDims, nextLocale);
+            const dimsPhrase = dimsToPhrase(affectedDims, nextLocale, firstTable?.columnLabels || null);
             setMessages((prev) => [
               ...prev,
               {
@@ -741,7 +758,11 @@ function App() {
     const decision = payload?.decision || {};
     const rows = payload?.planner_result?.data;
     // B109: nhan cot theo ngon ngu cua luot do backend gan (columns.nhan) — bang hien thi doc nhan nay truoc
-    const columnLabels = payload?.planner_result?.column_labels || null;
+    // B109C: merge derived-column labels (backend, same source) under
+    // column_labels, so columns aggregateRows derives (total*/month/avg*)
+    // also carry a backend label in every language.
+    const mergedLabels = mergeColumnLabels(payload?.planner_result?.column_labels, payload?.planner_result?.derived_column_labels);
+    const columnLabels = Object.keys(mergedLabels).length ? mergedLabels : null;
     const hasRows = Array.isArray(rows) && rows.length > 0;
     const chatText = payload?.chat_text;
 

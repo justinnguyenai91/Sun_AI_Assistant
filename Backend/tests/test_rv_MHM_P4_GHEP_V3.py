@@ -58,6 +58,5 @@ for chuoi, ky in [('11pm', '23:00'), ('12pm', '12:00'), ('12am', '00:00'),
                    ('8h', '08:00'), ('08:00', '08:00'), ('10pm', '22:00')]:
     check('rv gio %s' % chuoi, gio(chuoi) == ky, gio(chuoi))
 
-print('DAT' if not LOI else 'HONG - %d loi' % len(LOI))
-print('%s %s %d loi' % ('CO LOI' if LOI else 'DAT', '—', len(LOI)))
+print('DAT — 0 loi' if not LOI else 'CO LOI — %d loi' % len(LOI))
 sys.exit(1 if LOI else 0)

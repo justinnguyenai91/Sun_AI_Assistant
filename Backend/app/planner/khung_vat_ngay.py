@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import yaml
+from app.yaml_chat import nap_chat
 
 from app.dw import gio_vn
 from app.planner import time_expressions as te
@@ -53,7 +53,8 @@ def _load_moi():
     if _CACHE["stamp"] == stamp:
         return _CACHE
     try:
-        doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+        with _CONFIG.open("r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
     except OSError:
         return _CACHE
     macros = _macros(doc)
@@ -96,7 +97,8 @@ def _mau_gio_le():
     if _MAU_GIO_CACHE["stamp"] == stamp:
         return _MAU_GIO_CACHE["out"]
     try:
-        doc = yaml.safe_load(_CONFIG.read_text(encoding="utf-8")) or {}
+        with _CONFIG.open("r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
     except OSError:
         return []
     macros = _macros(doc)

@@ -411,6 +411,23 @@ def ten_loai_bieu_do(loai: Any, locale: Any) -> str:
     return b[ngon_ngu(locale)] if b else str(loai)
 
 
+def _cau_chung(ma: str) -> tuple:
+    """Cau (vi, en, ko) doc tu nguon chu chung: ontology.yaml, muc khung.cau_chung.
+
+    MUSE-43-FIX-L2 item 2: the Korean text of a shared sentence lives in the
+    common text source, not as a literal in this module (BAI 59 ratchet).
+    """
+    import os
+
+    from ..yaml_chat import nap_chat  # BAI58: every config YAML loads through yaml_chat
+
+    path = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+    with open(path, encoding="utf-8") as handle:
+        doc = nap_chat(handle) or {}
+    entry = (((doc.get("khung") or {}).get("cau_chung") or {}).get(ma)) or {}
+    return (str(entry["vi"]), str(entry["en"]), str(entry["ko"]))
+
+
 _CAU: Dict[str, tuple] = {
     # ---- tra loi khong qua LLM trong app.py
     "xep_hang_thap": ("**%(ten)s** có **%(chi_so)s = %(gt)s** — thấp nhất trong %(n)d dòng của bảng vừa xem.",
@@ -444,6 +461,9 @@ _CAU: Dict[str, tuple] = {
         "to the MES again and retry.",
         "함께 전송된 MES 토큰이 유효하지 않아 Sun은 사용자 대신 MES를 조회하지 않았습니다. "
         "MES에 다시 로그인한 후 다시 질문해 주세요."),
+    # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
+    # Text lives in ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul literals here)
+    "token_het_han": _cau_chung("token_het_han"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
@@ -459,9 +479,9 @@ _CAU: Dict[str, tuple] = {
     # carries its own reason phrase, so a mixed list still fits on one line. Clarify lines ask again per plan code.
     # Design 4.3 law 6: an element missing from the warehouse and not found in
     # the MES catalogue (or with no catalogue endpoint available at all).
-    "kg_not_in_catalog": ("Phần tử này chưa có trong danh mục tới tối qua.",
-                          "This item was not in the catalogue as of last night.",
-                          "이 항목은 어젯밤 기준으로 목록에 없었습니다."),
+    "kg_not_in_catalog": _cau_chung("kg_not_in_catalog"),
+    # MUSE-B108: rerun / corrected-question note, via the shared text source.
+    "rerun_previous": _cau_chung("rerun_previous"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",
                           "Not covered yet: %(names)s.",
                           "아직 답변할 수 없습니다: %(names)s."),
@@ -1413,6 +1433,16 @@ _CAU: Dict[str, tuple] = {
                      "Sun은 아직 시간대(몇 시부터 몇 시까지)로 수치를 거르지 못해서, 하루 전체 수치로 대신 답하지 않습니다.\n"
                      "• 하루를 교대별로 나눠 물어봐 주세요. 예: *어제 교대별 생산량*\n"
                      "• 또는 하루 단위로 물어봐 주세요. 예: *어제 생산량*"),
+    # --- 4.5 G3: shift frame notes (shared source, no hardcoding in app.py)
+    "shift_frame_note": ("Số dưới đây chỉ tính trong ca %(shift)s, khung %(start)s–%(end)s, ngày làm việc %(work)s.",
+                         "Figures below cover only shift %(shift)s, frame %(start)s–%(end)s, workday %(work)s.",
+                         "아래 수치는 %(shift)s 교대, %(start)s–%(end)s 시간대, 작업일 %(work)s에 대해서만 계산한 것입니다."),
+    "shift_no_calendar": ("Không có lịch ca cho line %(line)s ngày làm việc %(work)s nên Sun không trả số cả ngày thay cho ca.",
+                          "There is no shift calendar for line %(line)s on workday %(work)s, so Sun will not give whole-day figures in place of a shift.",
+                          "%(work)s 작업일 %(line)s 라인에 대한 교대 일정이 없어 하루 전체 수치로 대신 답하지 않습니다."),
+    "shift_ambiguous": ("Ca hỏi cho line %(line)s ngày làm việc %(work)s mơ hồ, không xác định được duy nhất một khung ca nên Sun không trả số cả ngày thay cho ca.",
+                        "The shift asked for line %(line)s on workday %(work)s is ambiguous and does not identify a single frame, so Sun will not give whole-day figures in place of a shift.",
+                        "%(work)s 작업일 %(line)s 라인에 대해 물은 교대가 모호해 단일 시간대를 특정할 수 없어 하루 전체 수치로 대신 답하지 않습니다."),
     # --- BAI56 vong 3: phep_tinh (cau ket qua / ly do / ghi chu), pN = tham so vi tri cu
     'pt_01': ('dòng %(p0)d',
           'row %(p0)d',

@@ -3,9 +3,7 @@
 
 yaml.safe_load cua PyYAML bo qua khoa trung (khoa sau de len khoa truoc) nen mot dong chep thua / sua nham o file cau hinh
 thanh gia tri sai ma khong ai thay. Mot loader dung chung o day; moi file cau hinh khai tay nen nap qua `nap_chat`
-(hien chi app/dw/mo_hinh_mien.py dung; cac noi con lai dang yaml.safe_load: response_blocks, planner/{domain_registry,lookup,
-ten_goi_map,tool_selector,query_builder,chi_so,thuc_the,time_expressions,planner,khung_vat_ngay}, semantic/loader,
-adapters/{oee_service,tra_kho_llm}, ai/{nhan_dinh,phep_tinh} — nen chuyen sang day, ngoai pham vi MHM P1).
+(BAI58: every config file load in app/ now goes through nap_chat, and check_all() validates app/config/ at startup).
 
 HOP DONG LOI (mot cho duy nhat): moi loi khi nap mot tai lieu qua `nap_chat` la `YamlChatLoi` (ValueError), thong bao
 co ten tep (hoac "<unicode string>") va vi tri. Noi goi chi bat `YamlChatLoi`, khong tu liet ke loai ngoai le cua PyYAML.
@@ -20,6 +18,7 @@ Moi mapping — ca node thuong lan nguon merge viet tai cho / co anchor — deu 
 .construct_mapping goi no; no goi de quy cho nguon merge), nen moc o day phu het.
 """
 import yaml
+from pathlib import Path
 
 _TAG_MERGE = "tag:yaml.org,2002:merge"
 
@@ -52,7 +51,7 @@ class _Chat(yaml.SafeLoader):
             m = k_node.start_mark
             if k_node.tag == _TAG_MERGE:
                 if merge is not None:
-                    raise YamlTrungKhoa("%s: key '<<' dup (dong %d, cot %d; first %d)" % (
+                    raise YamlTrungKhoa("%s: key '<<' dup (line %d:%d, first %d)" % (
                         m.name, m.line + 1, m.column + 1, merge))
                 merge = m.line + 1
                 continue
@@ -62,7 +61,7 @@ class _Chat(yaml.SafeLoader):
             except TypeError:
                 continue                 # de SafeLoader tu bao khoa khong hash duoc (-> YamlCuPhap)
             if k in thay:
-                raise YamlTrungKhoa("%s: key %r dup (dong %d, cot %d; first %d)" % (
+                raise YamlTrungKhoa("%s: key %r dup (line %d:%d, first %d)" % (
                     m.name, k, m.line + 1, m.column + 1, thay[k]))
             thay[k] = m.line + 1
 
@@ -84,3 +83,20 @@ def nap_chat(f):
         raise YamlCuPhap("%s: %s" % (type(e).__name__, e)) from e
     except UnicodeDecodeError as e:
         raise YamlCuPhap("%s: unreadable UTF-8 (%s)" % (getattr(f, "name", "<stream>"), e)) from e
+
+
+def check_all():
+    """Load every YAML config file under app/config/ with nap_chat.
+
+    Fail-fast startup check: a syntax error or duplicate key in any
+    config file raises YamlChatLoi carrying the file name and line,
+    instead of silently falling back to an empty config. Returns the
+    sorted list of config paths that were loaded.
+    """
+    config_dir = Path(__file__).resolve().parent / "config"
+    loaded = []
+    for path in sorted(config_dir.glob("*.yaml")):
+        with path.open("r", encoding="utf-8") as f:
+            nap_chat(f)
+        loaded.append(path)
+    return loaded

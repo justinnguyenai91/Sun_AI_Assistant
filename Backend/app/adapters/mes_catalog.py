@@ -15,14 +15,12 @@ def _load_endpoints() -> Dict[str, str]:
     files; no endpoint path is written in code, and a type with no entry
     simply has no catalogue endpoint.
     """
-    try:
-        import yaml
-    except Exception:
-        return {}
+    from app.yaml_chat import nap_chat
+
     try:
         with open(_config_path(), encoding="utf-8") as handle:
-            doc = yaml.safe_load(handle) or {}
-    except Exception:
+            doc = nap_chat(handle) or {}
+    except OSError:
         return {}
     raw = doc.get("mes_catalog") if isinstance(doc, dict) else None
     out: Dict[str, str] = {}
@@ -103,7 +101,7 @@ class MesCatalogAdapter:
                     break
         base = (base or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
         if not base:
-            raise RuntimeError("catalogue: no factory base URL")
+            raise RuntimeError("catalogue: factory base missing")
         prefix = (os.getenv("EXTERNAL_API_PREFIX") or "").rstrip("/")
         endpoints = _load_endpoints()
         if self.node_type is not None:

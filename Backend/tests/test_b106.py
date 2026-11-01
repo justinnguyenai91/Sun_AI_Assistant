@@ -583,8 +583,10 @@ for loc in LOCALES:
           len(GHI) == 1 and GHI[0]["content"] == LOI, GHI)
     r = goi(loc, {"chat_text": "Sản lượng TMS hôm nay: 90.", "decision": {"mode": "chat"}}, hong_bb=True)
     bl = (r.json() or {}).get("blocks") or []
-    check("F build_blocks hong + co chat_text (%s): khoi text = chat_text, khong bao loi gia" % loc,
-          r.status_code == 200 and [b.get("type") for b in bl] == ["text"]
+    # B54 round 2 (deliberate): the answer has a number, so the shared choke point adds exactly one source block
+    check("F build_blocks hong + co chat_text (%s): khoi text = chat_text, khong bao loi gia, dung 1 khoi source" % loc,
+          r.status_code == 200 and [b.get("type") for b in bl if b.get("type") != "source"] == ["text"]
+          and [b.get("type") for b in bl].count("source") == 1
           and bl[0].get("content") == "Sản lượng TMS hôm nay: 90.", bl)
     check("F build_blocks hong + co chat_text (%s): lich su content = chat_text" % loc,
           len(GHI) == 1 and GHI[0]["content"] == "Sản lượng TMS hôm nay: 90.", GHI)
@@ -608,8 +610,8 @@ import logging  # noqa: E402
 logging.disable(logging.WARNING)  # ban dot bien log "[B106] khong co khoi text" — dung, nhung lam roi log
 DOT_BIEN = {
     "build_blocks bo buoc bat bien": [(
-        "    return bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
-        "    return _dung_khoi(resp, locale, session_id, user_id)")],
+        "    blocks = bao_dam_khoi_text(_dung_khoi(resp, locale, session_id, user_id), resp.get(\"chat_text\"), locale)",
+        "    blocks = _dung_khoi(resp, locale, session_id, user_id)")],
     "clarify khong con la khoi mang chu": [('_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("notice",)')],
     "notice khong con la khoi mang chu": [('_KHOI_MANG_CHU = ("clarify", "notice")', '_KHOI_MANG_CHU = ("clarify",)')],
     "dat text_ref nhung khong chen khoi text": [("                    san = _khoi_text(chu)\n                    out.append(san)\n",
