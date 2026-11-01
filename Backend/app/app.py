@@ -667,6 +667,35 @@ def _bo_doc_co_khung_gio(text) -> bool:
         return False
 
 
+def _shift_window_pass(text, tool_plan):
+    """3.2-R-c: one decision predicate for the B70a gate. True only when the
+    time flag is on, the question is not overtime, and the final plan
+    carries a complete shift window: a shift-start window, or a named-shift
+    window. Any other window, a missing window, or flag off returns False,
+    so every other caller keeps the old behaviour byte for byte."""
+    try:
+        from app.planner import tool_selector as _ts_ca
+
+        if _ts_ca.che_do_thoi_gian() != "bat":
+            return False
+    except Exception:  # noqa: BLE001 - flag unreadable means old behaviour
+        return False
+    try:
+        import re as _re_ca
+        import unicodedata as _ud_ca
+
+        _low_ca = "".join(c for c in _ud_ca.normalize("NFD", str(text or "")) if not _ud_ca.combining(c)).lower()
+        if _re_ca.search(r"\btang ca\b|\bovertime\b", _low_ca) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - unreadable text means no pass
+        return False
+    _args_ca = tool_plan.get("args") if isinstance(tool_plan, dict) else None
+    _win_ca = _args_ca.get("time_window") if isinstance(_args_ca, dict) else None
+    if not isinstance(_win_ca, dict) or not _win_ca.get("start") or not _win_ca.get("end") or not _win_ca.get("day"):
+        return False
+    return str(_win_ca.get("start")) == "dau_ca" or str(_win_ca.get("detail")) == "ca"
+
+
 def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     """B70a (luat H59): cau NEU CA ma Sun chua loc duoc theo khung ca -> "ca_chua_tach" (app tra cau hoi lai, khong
     goi cong cu); None = cho qua. Truoc day bo doc chi lay phan ngay -> tra SO CA NGAY cho cau hoi mot ca.
@@ -690,6 +719,8 @@ def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
         except Exception:  # noqa: BLE001 — khong chac la du bao -> chan
             pass
     if _co_khung_gio(text):
+        return None
+    if _shift_window_pass(text, tool_plan):
         return None
     if loai == dau_hieu_ca.CHIA_THEO_CA:
         # B70a v3: "lô X chạy máy nào, ca nào?" = thuoc tinh truy vet, khong phai chia so theo ca -> de duong truy vet
@@ -734,6 +765,13 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     # Khung gio ma bo doc chua doc ra moc co gio (vat ngay "22h hôm qua đến 6h sáng nay") -> tra so ca ngay. Cau trong
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
     for c in ds:
+        # 3.2-R-c: the same shift-window pass as _chan_vi_ca. A shift
+        # question already resolved by the time tier must not be re-blocked
+        # here just because the text reader also sees a clock-time item
+        # (for example "night" in "night shift yesterday"). Non-shift
+        # questions keep the old block exactly.
+        if dau_hieu_ca.loai_ca(c) and _shift_window_pass(c, tool_plan):
+            continue
         if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c):
             # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
             # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.

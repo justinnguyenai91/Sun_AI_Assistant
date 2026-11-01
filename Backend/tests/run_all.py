@@ -1588,6 +1588,7 @@ UNIT = [
     ("MUSE 3.2-R vòng 3: nối tầng 1 -> tầng 4 cho dau_ca -> het_ca", ["tests/test_32r_a_v3.py"], ""),
     ("MUSE 3.2-R v2: ca qua đêm het_ca, pi_window Hàn trần, lỗi lạ ra câu báo lỗi", ["tests/test_32r_b_v2.py"], ""), 
     ("MUSE 3.2-R v3: dau_ca -> het_ca past-day full shift, no calendar -> ca_chua_co_lich, calendar failure -> MES error", ["tests/test_32r_b_v3.py"], ""), 
+    ("MUSE 3.2-R-c: shift question with a time-tier time_window passes B70a to production_intraday", ["tests/test_32r_c.py"], ""), 
     ("MUSE 3.2 G1 người chấm vòng 2", ["tests/test_rv_32_G1_L2.py"], ""),
     ("MUSE 3.2 G1v2 người chấm", ["tests/test_rv_32_G1v2.py"], ""),
     ("MUSE 3.2 G2 người chấm", ["tests/test_rv_32_G2.py"], ""),
