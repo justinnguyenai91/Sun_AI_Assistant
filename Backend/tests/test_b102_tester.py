@@ -19,6 +19,7 @@ Kiem:
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+from _n9_b93c_lock_map import old_to_new_b93c_b102  # noqa: E402
 import asyncio
 import contextlib
 import io
@@ -638,6 +639,8 @@ try:
                     check("G g_rong.2: error y het %s" % GOC, bool(b) and a.get("error") == b.get("error"),
                           (a.get("error"), b.get("error") if b else None))
                 else:
+                    # MUSE-N9-B93C: single month is a filter, not a grouping (named map, only b_nhom_ok / g_rong)
+                    b = old_to_new_b93c_b102(b, ten) if b else b
                     for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
                         va, vb = a.get(k), b.get(k) if b else None
                         if k == "chat_text" and ten == "g_rong" and i == 1 and isinstance(vb, str):

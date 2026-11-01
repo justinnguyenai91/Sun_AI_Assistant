@@ -50,6 +50,7 @@ def chay_probe(backend, chon=None):
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101 (gop S1 22/10): dong khung moi, dung chung
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
+from _n9_b93c_lock_map import old_to_new_b93c_b93b  # noqa: E402  MUSE-N9-B93C single-month lock map
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
@@ -240,7 +241,7 @@ try:
                 # do o ban goc (cu_sang_moi_c34), con lai y het
                 _m = chuan(moi.get("raw") or "")
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
-                      _m == old_to_new_b105(ten, cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m)))
+                      _m == old_to_new_b93c_b93b(old_to_new_b105(ten, cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m)), ten))
             # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
             if ten not in chon_ok:
                 check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,
