@@ -70,7 +70,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == probe.LOGIN_PATH:
             State.login_bodies.append(body)
             State.login_headers.append({k: self.headers.get(k) for k in ("FeatureCode", "ScreenId")})
-            if State.login_mode == "already":
+            if State.login_mode == "always_already" or (State.login_mode == "already" and not body.get("removeSession")):
                 self._send(401, {"statusCode": "unauthorized_user_already_logged_in"})
             elif body.get("email") == USER and body.get("password") == PASSWORD:
                 self._send(200, {"statusCode": "success", "data": {"accessToken": TOKEN, "roles": [{"name": "OPERATOR"}]}})
@@ -128,21 +128,44 @@ try:
     check("ok: analyze uses the first API key", State.analyze_auth == ["Bearer " + API_KEY] * 3, str(State.analyze_auth))
     check("ok: login file kept", os.path.exists(login_file))
 
-    # 2. already logged in: stop, one login only, never removeSession
+    # 2. already logged in: one retry with removeSession true (owner 01/11), then proceed
     reset()
     State.login_mode = "already"
     code, out = run()
-    check("already: exit 3", code == probe.EXIT_LOGIN, out)
-    check("already: exactly one login, no removeSession", len(State.login_bodies) == 1
-          and "removeSession" not in json.dumps(State.login_bodies), str(State.login_bodies))
-    check("already: no question sent", State.analyze_bodies == [])
+    check("already: exit 0 after one removeSession retry", code == 0, out)
+    check("already: exactly 2 logins, only the second with removeSession",
+          len(State.login_bodies) == 2 and "removeSession" not in State.login_bodies[0]
+          and State.login_bodies[1].get("removeSession") is True, str(State.login_bodies))
+    check("already: no secret in output", not any(x in out for x in (USER, PASSWORD, TOKEN, API_KEY)), out)
     check("already: login file kept", os.path.exists(login_file))
+
+    # 2b. still refused after the retry: stop, no third login, no question
+    reset()
+    State.login_mode = "always_already"
+    code, out = run()
+    check("always already: exit 3, 2 logins, no question", code == probe.EXIT_LOGIN and len(State.login_bodies) == 2
+          and State.analyze_bodies == [], out)
+
+    # 2c. --no-remove-session: stop after the first refusal
+    reset()
+    State.login_mode = "already"
+    code, out = run("--no-remove-session")
+    check("no-remove-session: exit 3, one login, no removeSession", code == probe.EXIT_LOGIN
+          and len(State.login_bodies) == 1 and "removeSession" not in json.dumps(State.login_bodies), out)
 
     # 3. traceback in an answer fails the probe
     reset()
     State.answer = "Traceback (most recent call last): boom"
     code, out = run()
     check("traceback: exit 1", code == probe.EXIT_FAIL and "traceback_in_answer" in out, out)
+
+    # 3b. an MES-error template answer is not a pass (all locales of the shared template)
+    from app.ai import khung_tra_loi as ktl
+    for loc in ("vi", "en"):
+        reset()
+        State.answer = ktl.cau("ds_loi_mes", loc)
+        code, out = run()
+        check("error answer %s: exit 1" % loc, code == probe.EXIT_FAIL and "error_answer" in out, out)
 
     # 4. wrong token path
     reset()

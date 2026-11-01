@@ -10,14 +10,15 @@ Safety:
   - No password, token or API key is ever printed or written; the final secret scan
     checks everything this script printed.
   - MES answers 401 unauthorized_user_already_logged_in when the account has a live
-    session elsewhere: the probe STOPS (exit 3). It never sends removeSession, so it
-    cannot kick the owner's session.
+    session elsewhere: the probe signs in again ONCE with removeSession: true (owner
+    01/11: aidev is the owner's own account, kicking its old session is fine). Pass
+    --no-remove-session to stop with exit 3 instead.
 
 Run from the repo root with the venv python:
   .venv/bin/python Tools/aidev_probe.py --token-path data.accessToken [--role-path data.roles.*.name]
 
 Exit codes: 0 all checks passed; 1 a check failed; 2 bad setup (args, files, URL);
-3 MES refused the login (already logged in / 401 / 403); 5 the secret scan matched.
+3 MES refused the login (401 / 403, or already logged in with --no-remove-session); 5 the secret scan matched.
 """
 import argparse
 import io
@@ -32,11 +33,16 @@ from urllib.parse import urlsplit
 LOGIN_FILE = os.path.expanduser("~/.sun_ct9_mes_login")
 LOGIN_PATH = "/api/rest/authentication/login"
 LOGIN_HEADERS = {"FeatureCode": "user.create", "ScreenId": "login"}
+ALREADY_LOGGED_IN = "unauthorized_user_already_logged_in"
 DEFAULT_ENV = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                            ".claude", "worktrees", "deploy", "Backend", ".env.docker")
 DEFAULT_FE = "http://127.0.0.1:18081"
 DEFAULT_QUESTIONS = ("xin chào", "sản lượng hôm nay của TMS", "today's output at TMS")
 TIMEOUT = 120
+# Answers that mean the probe did NOT reach real data: MES down, permission refused,
+# token refused. Taken from the shared answer-template source (all locales), so a
+# wording change there needs no change here.
+ERROR_TEMPLATES = ("ds_loi_mes", "ds_khong_quyen", "token_het_han")
 EXIT_OK, EXIT_FAIL, EXIT_SETUP, EXIT_LOGIN, EXIT_SECRET = 0, 1, 2, 3, 5
 
 
@@ -115,13 +121,21 @@ def post_json(url, payload, headers):
         return code, None
 
 
-def login(base, user, password, token_path, role_path):
+def _status(body):
+    return body.get("statusCode") if isinstance(body, dict) else None
+
+
+def login(base, user, password, token_path, role_path, remove_session=True, out=None):
     code, body = post_json(base + LOGIN_PATH, {"email": user, "password": password}, LOGIN_HEADERS)
-    status = (body or {}).get("statusCode") if isinstance(body, dict) else None
+    if code != 200 and _status(body) == ALREADY_LOGGED_IN:
+        if not remove_session:
+            raise Stop(EXIT_LOGIN, "MES: aidev already logged in elsewhere; stopped (--no-remove-session)")
+        if out is not None:
+            out.write("LOGIN: already logged in elsewhere, retrying once with removeSession\n")
+        code, body = post_json(base + LOGIN_PATH, {"email": user, "password": password, "removeSession": True},
+                               LOGIN_HEADERS)
     if code != 200:
-        if status == "unauthorized_user_already_logged_in":
-            raise Stop(EXIT_LOGIN, "MES: aidev already logged in elsewhere; stopped without removeSession")
-        raise Stop(EXIT_LOGIN, "MES login refused: HTTP %d %s" % (code, status))
+        raise Stop(EXIT_LOGIN, "MES login refused: HTTP %d %s" % (code, _status(body)))
     tokens = [t for t in by_path(body, token_path) if isinstance(t, str) and t.strip()]
     if len(tokens) != 1:
         raise Stop(EXIT_FAIL, "expected exactly one token string at --token-path, found %d" % len(tokens))
@@ -129,7 +143,24 @@ def login(base, user, password, token_path, role_path):
     return tokens[0].strip(), roles
 
 
-def ask(fe, api_key, token, question):
+def error_texts():
+    """Every locale's text of ERROR_TEMPLATES; empty when the Backend source is not importable."""
+    backend = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Backend")
+    if backend not in sys.path:
+        sys.path.insert(0, backend)
+    try:
+        from app.ai import khung_tra_loi as ktl
+    except Exception:  # noqa: BLE001
+        return []
+    texts = []
+    for key in ERROR_TEMPLATES:
+        for t in ktl._CAU.get(key, ()):
+            if isinstance(t, str) and t.strip():
+                texts.append(t.split("%(")[0].strip())
+    return [t for t in texts if len(t) >= 12]
+
+
+def ask(fe, api_key, token, question, errors=()):
     """One /analyze call through nginx; returns a list of failed check names."""
     code, body = post_json(fe + "/analyze", {"input": question, "context": {
         "factoryCode": "FAC01", "mesToken": token, "locale": "vi"}}, {"Authorization": "Bearer " + api_key})
@@ -144,6 +175,8 @@ def ask(fe, api_key, token, question):
             fails.append("empty_chat_text")
         elif "Traceback" in text:
             fails.append("traceback_in_answer")
+        elif any(e in text for e in errors):
+            fails.append("error_answer")
     return fails
 
 
@@ -166,7 +199,7 @@ def run(args, out, secrets):
     base = mes_prod_url(env)
     user, password = read_login(args.login_file)
     secrets.extend([user, password])
-    token, roles = login(base, user, password, args.token_path, args.role_path)
+    token, roles = login(base, user, password, args.token_path, args.role_path, not args.no_remove_session, out)
     secrets.append(token)
     if args.role_path:
         out.write("ROLES: %s\n" % (", ".join(roles) or "(none)"))
@@ -175,8 +208,11 @@ def run(args, out, secrets):
     out.write("HEALTHZ via FE: %d\n" % hz)
     if hz != 200:
         failed += 1
+    errors = error_texts()
+    if not errors:
+        out.write("NOTE: error templates not loaded, error answers are not detected\n")
     for i, q in enumerate(args.question or DEFAULT_QUESTIONS, 1):
-        fails = ask(args.fe_url, keys[0], token, q)
+        fails = ask(args.fe_url, keys[0], token, q, errors)
         out.write("Q%d %s%s\n" % (i, "OK" if not fails else "FAIL ", ",".join(fails)))
         failed += bool(fails)
     out.write("SUMMARY: %d failed\n" % failed)
@@ -195,6 +231,7 @@ def main(argv=None):
     ap.add_argument("--fe-url", default=DEFAULT_FE)
     ap.add_argument("--env-file", default=DEFAULT_ENV)
     ap.add_argument("--login-file", default=LOGIN_FILE)
+    ap.add_argument("--no-remove-session", action="store_true", help="stop instead of kicking an existing session")
     ap.add_argument("--question", action="append", help="question to ask (repeatable); default 3 fixed questions")
     args = ap.parse_args(argv)
     out, secrets = io.StringIO(), []
