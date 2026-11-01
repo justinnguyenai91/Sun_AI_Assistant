@@ -1034,7 +1034,11 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             args["from"], args["to"] = str(c_from)[:10], str(c_to)[:10]
     if time_result is not None:
         plan["time_result"] = time_result
-    if che_do_thoi_gian() == "bat" and isinstance(tg, dict):
+    # 3.2-R v2: a single state — when doi_moc failed (time_result has hoi_lai),
+    # no time_window may be written, even if the frame alone would build one
+    # (e.g. dau_ca -> het_ca yesterday). The gate then asks, it never answers
+    # from a half-built window.
+    if che_do_thoi_gian() == "bat" and isinstance(tg, dict) and not (isinstance(time_result, dict) and time_result.get("hoi_lai")):
         try:
             today = bay_gio.date() if bay_gio is not None else gio_vn.bay_gio().date()
         except Exception:

@@ -1361,6 +1361,34 @@ khung:
   # truong khung_con cua chinh kieu do (khung_con la sieu du lieu, khong phai truong bat buoc cua khung).
   # nguyen_van la truong chung cua moi kieu (§2) nen co
   # mat trong moi danh sach; khong_co mien yeu cau nguyen_van nhu cu.
+  # 3.2-R v2: tier-2 HoiLai reason -> khung_tra_loi template key, read by app._hoi_ky.
+  # User-understandable reasons have their own question; broken-frame reasons share
+  # hoi_ky_khong_ro (shown with the user's phrase). A reason missing here falls back
+  # to hoi_ky_khong_ro in code, never to the generic period menu.
+  thoi_gian_hoi_lai:
+    bat_dau_la: hoi_ky_bat_dau_la
+    ca_chua_co_lich: hoi_ky_ca_chua_co_lich
+    ca_la: hoi_ky_ca_la
+    chua_vao_ca: hoi_ky_chua_vao_ca
+    don_vi_la: hoi_ky_khong_ro
+    gio_la: hoi_ky_gio_la
+    het_ca_la: hoi_ky_het_ca_la
+    ket_thuc_la: hoi_ky_ket_thuc_la
+    khoang_la: hoi_ky_khoang_la
+    khong_ro: hoi_ky_khong_ro
+    khung_dao: hoi_ky_khung_dao
+    khung_hong: hoi_ky_khong_ro
+    khung_la: hoi_ky_khong_ro
+    khung_nhieu_ngay: hoi_ky_khung_nhieu_ngay
+    kieu_la: hoi_ky_khong_ro
+    ky_lich_la: hoi_ky_khong_ro
+    loai_so_la: hoi_ky_khong_ro
+    moc_la: hoi_ky_khong_ro
+    nam_mo_ho: hoi_ky_nam_mo_ho
+    ngay_la: hoi_ky_ngay_la
+    ngay_ten_la: hoi_ky_ngay_ten_la
+    so_la: hoi_ky_khong_ro
+    tuong_lai: hoi_ky_tuong_lai
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]

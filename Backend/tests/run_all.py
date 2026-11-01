@@ -1570,6 +1570,7 @@ UNIT = [
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2 kiểm khung thời gian: đột biến trên 120 câu YAML", ["tests/test_kiem_khung_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2-R chấp nhận (ATDD): understand_time, cổng, time_window, sản lượng trong ngày, 3 câu thật", ["tests/test_32r_acceptance.py"], ""),
+    ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""), 
     ("MUSE 3.2 G1 người chấm vòng 2", ["tests/test_rv_32_G1_L2.py"], ""),
     ("MUSE 3.2 G1v2 người chấm", ["tests/test_rv_32_G1v2.py"], ""),
     ("MUSE 3.2 G2 người chấm", ["tests/test_rv_32_G2.py"], ""),

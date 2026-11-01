@@ -767,6 +767,49 @@ for _f, _cnt in BASELINE_BO_SUNG_LEAD45.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-32R-a round 1 + round 2: 15 Korean strings in the
+# shared answer-template source ai/khung_tra_loi.py (period re-ask questions per
+# tier-2 HoiLai reason, ontology khung.thoi_gian_hoi_lai).
+BASELINE_BO_SUNG_32R_A = {
+    'ai/khung_tra_loi.py': {
+        # hoi_ky_gio_la: Korean text asking what hour the unclear time is.
+        '960ce3973eaf': 1,
+        # hoi_ky_khung_dao: Korean text saying the period is reversed, re-state it in order.
+        'ca873f9fd280': 1,
+        # hoi_ky_ca_chua_co_lich: Korean text saying no shift calendar for this shift.
+        '4f0ef89d00e7': 1,
+        # hoi_ky_khong_ro: Korean text saying the period phrase was not understood.
+        '8666312068a3': 1,
+        # hoi_ky_bat_dau_la: Korean text asking where the unclear start is.
+        '7700f4ff9956': 1,
+        # hoi_ky_het_ca_la: Korean text asking which shift's end is meant.
+        '80ed72122c84': 1,
+        # hoi_ky_ket_thuc_la: Korean text asking when the unclear end is.
+        'baa9f97e89ef': 1,
+        # hoi_ky_chua_vao_ca: Korean text saying today's shift has not started yet.
+        '18aa4973df3c': 1,
+        # hoi_ky_khung_nhieu_ngay: Korean text saying an intraday window covers one production day.
+        '866b7e9600a9': 1,
+        # hoi_ky_tuong_lai: Korean text saying the period is in the future, no actuals yet.
+        '5061b1beb16e': 1,
+        # hoi_ky_nam_mo_ho: Korean text asking which of two equally near years is meant.
+        '5287c2a92492': 1,
+        # hoi_ky_ca_la: Korean text asking which shift is meant.
+        'ec6cb81f993c': 1,
+        # hoi_ky_ngay_la: Korean text asking which day is meant.
+        '96b9899fc12c': 1,
+        # hoi_ky_ngay_ten_la: Korean text asking for the calendar date.
+        'b61aac875cc9': 1,
+        # hoi_ky_khoang_la: Korean text asking for both ends of the range.
+        '585802266320': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_32R_A.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

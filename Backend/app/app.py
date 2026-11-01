@@ -2297,23 +2297,56 @@ def _hoi_nha_may(locale: str) -> str:
     return "\n".join(dong)
 
 
+# 3.2-R v2: tier-2 HoiLai reason -> khung_tra_loi template key, declared in
+# ontology.yaml khung.thoi_gian_hoi_lai (one table, no name if-chain here).
+# Cache is keyed by the ontology file stamp, like planner/kieu_thoi_gian.
+_THOI_GIAN_HOI_LAI_CACHE = {"stamp": None, "bang": {}}
+
+
+def _bang_hoi_lai_thoi_gian() -> dict:
+    try:
+        path = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
+        st = os.stat(path)
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if _THOI_GIAN_HOI_LAI_CACHE.get("stamp") == stamp:
+        return _THOI_GIAN_HOI_LAI_CACHE.get("bang") or {}
+    bang = {}
+    try:
+        from app.yaml_chat import nap_chat
+
+        with open(path, "r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
+        khung = doc.get("khung") if isinstance(doc, dict) else None
+        raw = khung.get("thoi_gian_hoi_lai") if isinstance(khung, dict) else None
+        if isinstance(raw, dict):
+            bang = {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
+    except Exception:
+        bang = {}
+    _THOI_GIAN_HOI_LAI_CACHE["stamp"] = stamp
+    _THOI_GIAN_HOI_LAI_CACHE["bang"] = bang
+    return bang
+
+
 def _hoi_ky(locale: str, time_result=None) -> str:
     """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale. Cau hoi va 5 nhan ky lay tu MOT nguon
     o response_blocks (cau_hoi_mac_dinh, nhan_ky — cung nhan tren nut clarify period); o day chi co goi y ghi ro ky
-    (vi du doc duoc boi time_expressions). 3.2-R: moi ly do HoiLai cua tang 2 co cau rieng o khung_tra_loi."""
+    (vi du doc duoc boi time_expressions). 3.2-R v2: every tier-2 HoiLai reason maps through the ontology
+    table to its khung_tra_loi question; an unmapped reason falls back to hoi_ky_khong_ro with the
+    user's phrase. The generic period menu below is only for kieu=khong_co (old path, rule 6)."""
     if isinstance(time_result, dict) and time_result.get("hoi_lai"):
         ly_do = str(time_result["hoi_lai"])
-        if ly_do == "khong_ro":
-            phrase = time_result.get("phrase") or time_result.get("nguyen_van") or ""
-            try:
-                return ktl.cau("hoi_ky_khong_ro", locale, phrase=phrase)
-            except Exception:
-                pass
-        elif ly_do in ("gio_la", "khung_dao", "ca_chua_co_lich"):
-            try:
-                return ktl.cau("hoi_ky_%s" % ly_do, locale)
-            except Exception:
-                pass
+        phrase = time_result.get("phrase") or time_result.get("nguyen_van") or ""
+        ma = _bang_hoi_lai_thoi_gian().get(ly_do) or "hoi_ky_khong_ro"
+        try:
+            return ktl.cau(ma, locale, phrase=phrase) if ma == "hoi_ky_khong_ro" else ktl.cau(ma, locale)
+        except Exception:
+            pass
+        try:
+            return ktl.cau("hoi_ky_khong_ro", locale, phrase=phrase)
+        except Exception:
+            pass
     from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
 
     ngon = ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
