@@ -155,7 +155,8 @@ class DecisionEngine:
 
         if entity == "defect" and not metrics:
             _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
-            if any(g in ("line", "model", "process") for g in _gb) and "symptom" not in _gb:
+            # N9-B93C: the canonical dimension name is processType, not process.
+            if any(g in ("line", "model", "process", "processType") for g in _gb) and "symptom" not in _gb:
                 metrics = ["defect_percent"]
                 import logging
                 logging.getLogger(__name__).info(

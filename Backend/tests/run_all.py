@@ -897,6 +897,8 @@ UNIT = [
     ("B93c — MES trả 200 không đọc được (HTML/JSON hỏng) → MesKhongDocDuoc dùng chung, câu B93 vi/en/ko; log MES che URL/body; không cache thân hỏng; đột biến", ["tests/test_b93c.py"], ""),
     # ~50 s, khong Groq/MES/DB: gateway that + httpx.MockTransport, 6 cua (ca nhap/xuat kho), log DEBUG tach theo ca
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
+    ("MUSE-N9-B93C - defect rate by process/line/model x vi/en/ko for a single month reaches the defect branch (no mes_chua_co_api); explicitly by month and process stays unsupported; by machine stays unsupported by equipment only; HTML-then-ok cache case stays defect", ["tests/test_n9_b93c.py"], ""),
+
     # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
     ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
     ("B62b S3 tester: token hỏng/hết hạn × ngôn ngữ, đếm save_message",["tests/test_b62b_s3_tester.py"], ""),

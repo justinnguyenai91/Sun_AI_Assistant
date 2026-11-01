@@ -288,6 +288,79 @@ class SemanticResolver:
             if _f and _f == _t and not _explicit:
                 group_by = []
 
+        # N9-B93C: a bare time word inside a single-bucket time filter is
+        # not a grouping dimension, even when combined with a spatial
+        # dimension. Example: Vietnamese 'thang' matches the month synonym,
+        # so 'defect rate by process ... September 2026' parses as
+        # [month, processType], while the English/Korean equivalents parse
+        # as [processType] only. The production join for defect_percent
+        # then looks for a [month, processType] production template,
+        # finds none, and the whole defect question falls back to the
+        # unsupported-production sentence. Drop a time dimension only
+        # when the time range covers exactly one bucket of that dimension,
+        # at least one non-time dimension remains, and neither the
+        # rewritten nor the original question explicitly requests grouping
+        # by that dimension. Explicit month+process questions therefore
+        # keep [month, processType] and stay unsupported, as before.
+        if isinstance(group_by, list) and len(group_by) > 1 and isinstance(time_range, dict):
+            # BAI59 ratchet: no Hangul literal may live in code. Explicit
+            # grouping in Korean is therefore read from the time layer:
+            # hieu_thoi_gian() marks a grouping request as loai
+            # 'chia_nhom' (key day/week/month/quarter/year), while a
+            # plain time filter is loai 'moc'. The regexes below cover
+            # Vietnamese and English grouping phrasing only.
+            _explicit_time_group = {
+                'month': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?(th[aá]ng|thang)|by\s+(each\s+)?month|per\s+month|monthly|h[aà]ng\s*th[aá]ng',
+                'week': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?tu[aầ]n|by\s+week|per\s+week|weekly|h[aà]ng\s*tu[aầ]n',
+                'quarter': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?qu[yý]|by\s+quarter|per\s+quarter|quarterly',
+                'year': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?n[aă]m|by\s+year|per\s+year|yearly',
+                'date': r'(theo|cho)\s+(t[uừ]ng\s+|m[oỗ]i\s+)?ng[aà]y|by\s+(day|date)|per\s+day|daily|h[aà]ng\s*ng[aà]y',
+            }
+            _explicit_groups = set()
+            try:
+                _chia_map = {'day': 'date', 'week': 'week', 'month': 'month', 'quarter': 'quarter', 'year': 'year'}
+                for _src in (raw, _o_txt):
+                    for _el in time_expressions.hieu_thoi_gian(_src or ''):
+                        if _el.get('loai') == 'chia_nhom' and _el.get('key') in _chia_map:
+                            _explicit_groups.add(_chia_map[_el['key']])
+            except Exception:
+                _explicit_groups = set()
+            _range_from = str(time_range.get('from') or '')[:10]
+            _range_to = str(time_range.get('to') or '')[:10]
+            try:
+                from datetime import date as _bucket_date
+                _d_from = _bucket_date.fromisoformat(_range_from)
+                _d_to = _bucket_date.fromisoformat(_range_to)
+                _single_bucket = {
+                    'month': (_d_from.year, _d_from.month) == (_d_to.year, _d_to.month),
+                    'week': _d_from.isocalendar()[:2] == _d_to.isocalendar()[:2],
+                    'quarter': (_d_from.year, (_d_from.month - 1) // 3) == (_d_to.year, (_d_to.month - 1) // 3),
+                    'year': _d_from.year == _d_to.year,
+                    'date': _d_from == _d_to,
+                }
+            except Exception:
+                _single_bucket = {
+                    'month': bool(_range_from[:7] and _range_from[:7] == _range_to[:7]),
+                    'year': bool(_range_from[:4] and _range_from[:4] == _range_to[:4]),
+                    'date': bool(_range_from and _range_from == _range_to),
+                    'week': False,
+                    'quarter': False,
+                }
+            _time_dims = ('month', 'week', 'quarter', 'year', 'date')
+            _non_time = [g for g in group_by if g not in _time_dims]
+            if _non_time:
+                _dropped = []
+                for _dim in list(group_by):
+                    if _dim not in _explicit_time_group or not _single_bucket.get(_dim):
+                        continue
+                    _texts = [t for t in (raw, _o_txt) if t]
+                    if _dim in _explicit_groups or any(re.search(_explicit_time_group[_dim], t, re.IGNORECASE) for t in _texts):
+                        continue
+                    _dropped.append(_dim)
+                if _dropped:
+                    group_by = [g for g in group_by if g not in _dropped]
+                    logging.getLogger(__name__).info('Dropped single-bucket time dimensions %s -> %s', _dropped, group_by)
+
         # Tuong tu cho tuan/ngay/quy: "tuan nay nhe" la BO LOC thoi gian, khong
         # phai chieu nhom. Khong chan thi cau tiep noi bi gom theo tuan va mat
         # chieu "theo line" dang ke thua (hoi quy 18/09, luc ca hai lop LLM ban).

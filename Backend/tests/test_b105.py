@@ -411,7 +411,9 @@ except Exception as _e:
 # production by month and process in September 2026 (group month+processType) must
 # answer unsupported for the dimension, never call the production route
 # (the defect join may still call MES during planning, as in section A),
-# and carry no digit in vi/en/ko (the question's own digits are not repeated).
+# and carry no digit in en/ko (the question's own digits are not repeated).
+# N9-B93C exception: the Vietnamese question only names September 2026 as a
+# time filter, not as a grouping, so it reaches the defect branch instead.
 _src_ur = open(os.path.join(BACKEND, "app", "planner", "unsupported_reason.py"), encoding="utf-8").read()
 check("H no getattr in unsupported_reason", "getattr(" not in _src_ur, [l for l in _src_ur.splitlines() if "getattr(" in l])
 check("H no _get helper left", "def _get(" not in _src_ur)
@@ -424,6 +426,14 @@ for _loc in LOC:
     _code, _b = ask(_GUARD_Q[_loc], _loc)
     _text = _b.get("chat_text") or ""
     _head = _text.split(MARK[_loc]["available"])[0] if MARK[_loc]["available"] in _text else _text
+    # N9-B93C: the Vietnamese question does NOT request grouping by month:
+    # 'thang 9/2026' is only the time filter, so it now reaches the defect
+    # branch (see test_n9_b93c.py). The English/Korean questions DO request
+    # grouping by month ('by month', '월별'), so their lock stays.
+    if _loc == "vi":
+        check("H guard vi: defect branch, not unsupported",
+              _code == 200 and _b.get("error") is None and "**Lỗi**" in _text and any(c["path"] == "/productionOrder/search" for c in CAP), (_code, _b.get("error"), CAP, _text[:160]))
+        continue
     check("H guard %s: 200 + mes_chua_co_api + production route not called" % _loc,
           _code == 200 and _b.get("error") == "mes_chua_co_api" and not any(c["path"] == "/productionOrder/search" for c in CAP), (_code, _b.get("error"), CAP))
     check("H guard %s: names month + process dimensions" % _loc,
