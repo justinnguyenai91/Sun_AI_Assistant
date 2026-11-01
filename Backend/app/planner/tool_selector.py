@@ -844,9 +844,9 @@ _ONT_DOC: Optional[dict] = None
 _ONT_STAMP = None
 
 
-def _ly_do_lich_phu_thuoc() -> set:
+def _schedule_dependent_reasons() -> set:
     """Tier-2 HoiLai reasons that only mean tier 1 has no shift calendar,
-    from ontology.khung.thoi_gian_lich_phu_thuoc (cached by file stamp,
+    from ontology.khung.schedule_dependent_time_reasons (cached by file stamp,
     like _doc). Tier 4 resolves these from the MES calendar, so tier 1
     must not turn them into a question when a symbolic window exists."""
     global _ONT_DOC, _ONT_STAMP
@@ -863,7 +863,7 @@ def _ly_do_lich_phu_thuoc() -> set:
             return set()
         _ONT_STAMP = stamp
     khung = _ONT_DOC.get("khung") if isinstance(_ONT_DOC, dict) else None
-    raw = khung.get("thoi_gian_lich_phu_thuoc") if isinstance(khung, dict) else None
+    raw = khung.get("schedule_dependent_time_reasons") if isinstance(khung, dict) else None
     if not isinstance(raw, list):
         return set()
     return {str(x).strip() for x in raw if str(x).strip()}
@@ -1041,7 +1041,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["dung_moc"] += 1
                     elif raw is not None and hasattr(raw, "ly_do"):
                         phrase = tg.get("nguyen_van") if isinstance(tg.get("nguyen_van"), str) else ""
-                        ly_do = str(raw.ly_do)
+                        reason = str(raw.ly_do)
                         # 3.2-R v3: a schedule-dependent reason is NOT a
                         # question when the frame alone builds a complete
                         # symbolic window (dau_ca -> het_ca, with or
@@ -1054,7 +1054,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         # (e.g. gio -> het_ca, whose start needs a mark),
                         # the reason stays a question, as in v2.
                         _win0 = None
-                        if ly_do in _ly_do_lich_phu_thuoc():
+                        if reason in _schedule_dependent_reasons():
                             try:
                                 _win0 = _time_window_for_frame(tg, None, bay_gio.date())
                             except Exception:
@@ -1064,9 +1064,9 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                             time_result = {"from": _win0["day"], "to": _win0["day"],
                                            "do_chi_tiet": _win0["detail"], "nguon": "ky_hieu",
                                            "nguyen_van": phrase, "phrase": phrase}
-                            logger.info("[ThoiGianBat] ly do lich %s -> cua so ky hieu %s", ly_do, _win0)
+                            logger.info("[ThoiGianBat] schedule reason %s -> symbolic window %s", reason, _win0)
                         else:
-                            time_result = {"hoi_lai": ly_do, "nguyen_van": phrase, "phrase": phrase}
+                            time_result = {"hoi_lai": reason, "nguyen_van": phrase, "phrase": phrase}
                             DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1

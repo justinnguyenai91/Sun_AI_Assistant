@@ -2,7 +2,7 @@
 """MUSE-32R-a round 2 (PHAN-HOI-v2) + round 3 (PHAN-HOI-v3): every tier-2
 HoiLai reason gets its own period question, and a failed doi_moc never
 leaves a time_window behind — EXCEPT a schedule-dependent reason
-(ontology khung.thoi_gian_lich_phu_thuoc, currently only het_ca_la)
+(ontology khung.schedule_dependent_time_reasons, currently only het_ca_la)
 whose frame alone builds a complete symbolic window: tier 4 resolves
 het_ca from the MES calendar, so tier 1 keeps the window, no hoi_lai.
 

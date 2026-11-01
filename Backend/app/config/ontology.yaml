@@ -1395,7 +1395,7 @@ khung:
   # occurs AND the frame alone builds a complete symbolic window, tier 1
   # keeps the window and sets no hoi_lai (see tool_selector). A reason
   # NOT listed here (gio_la, khung_dao, ...) still asks back as in v2.
-  thoi_gian_lich_phu_thuoc: [het_ca_la]
+  schedule_dependent_time_reasons: [het_ca_la]
   thoi_gian_kieu:
     ky_lich:
       don_vi: [ngay, tuan, thang, quy, nam]
