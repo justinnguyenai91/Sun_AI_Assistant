@@ -73,10 +73,13 @@ def _locale_index(locale) -> int:
     return _ktl.ngon_ngu(locale)
 
 
-def _get(obj, key):
+def _fields(obj):
+    # BAI 54: no dynamic attribute access. A dict is read by key; an error
+    # object is read only through its fixed attributes (entity, mismatch,
+    # dimensions). Only a dict can carry "reason" (the missing_metric case).
     if isinstance(obj, dict):
-        return obj.get(key)
-    return getattr(obj, key, None)
+        return obj.get("reason"), obj.get("entity"), obj.get("mismatch"), obj.get("dimensions")
+    return None, obj.entity, obj.mismatch, obj.dimensions
 
 
 def _group_by_values(value) -> Optional[Tuple[str, ...]]:
@@ -118,7 +121,7 @@ def answer_text(obj, locale) -> Optional[str]:
     never a technical key."""
     i = _locale_index(locale)
     lang = _LOCALES[i]
-    reason = _get(obj, "reason")
+    reason, entity, mismatch, dimensions = _fields(obj)
     if reason == "missing_metric":
         entities = {str(t.get("entity")) for t in _all_templates()}
         examples = ", ".join(x for x in (label("metric", k, i) for k in _SUGGESTED_ENTITIES if k in entities) if x)
@@ -126,14 +129,13 @@ def answer_text(obj, locale) -> Optional[str]:
         if not template_text:
             return None
         return template_text % {"examples": examples}
-    entity = _get(obj, "entity")
-    kinds = [k for k in (_get(obj, "mismatch") or []) if k in MISMATCH_KINDS]
+    kinds = [k for k in (mismatch or []) if k in MISMATCH_KINDS]
     if not kinds:
         return None
     name = label("metric", entity, i) or _generic_sentence("unsupported_metric_generic").get(lang) or ""
     if not name:
         return None
-    dimensions = _get(obj, "dimensions") or []
+    dimensions = dimensions or []
     if isinstance(dimensions, str):
         dimensions = [c.strip() for c in dimensions.split(",") if c.strip()]
     generic_dimension = _generic_sentence("unsupported_dimension_generic").get(lang) or ""

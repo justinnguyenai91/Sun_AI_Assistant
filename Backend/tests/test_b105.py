@@ -29,6 +29,9 @@ Coverage (all through the real /analyze with fake MES / LLM, 0 real data):
      statistic metrics x 1- and 2-dimension label combinations (443 rows,
      fingerprint-locked), every row losing its template through build(), and
      the 19 representable combinations keeping theirs.
+  H. Round 3: no getattr in unsupported_reason, dict input works, and
+     production by month and process in September 2026 is locked as unsupported
+     (dimension, production route not called, no digit) in vi/en/ko.
 Run from Backend: python tests/test_b105.py
 """
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
@@ -400,6 +403,35 @@ try:
 except Exception as _e:
     check("F mutation ratchet runs", False, _e)
 
+
+
+# ------------------------------------------------------------------ H. round 3
+# BAI 54: unsupported_reason must not use dynamic getattr; it reads a dict
+# by key or an error object through fixed attributes only. B105 guard lock:
+# production by month and process in September 2026 (group month+processType) must
+# answer unsupported for the dimension, never call the production route
+# (the defect join may still call MES during planning, as in section A),
+# and carry no digit in vi/en/ko (the question's own digits are not repeated).
+_src_ur = open(os.path.join(BACKEND, "app", "planner", "unsupported_reason.py"), encoding="utf-8").read()
+check("H no getattr in unsupported_reason", "getattr(" not in _src_ur, [l for l in _src_ur.splitlines() if "getattr(" in l])
+check("H no _get helper left", "def _get(" not in _src_ur)
+_s_dict = ur.answer_text({"entity": "defect", "mismatch": ["dimension"], "dimensions": ["model"]}, "vi") or ""
+check("H dict input reads fixed fields", "model" in _s_dict and "defect" not in _s_dict, _s_dict)
+_GUARD_Q = {"vi": "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026",
+             "en": "show defect rate by month and process at TMS for September 2026",
+             "ko": "TMS 2026년 9월 월별 공정별 불량률 보여줘"}
+for _loc in LOC:
+    _code, _b = ask(_GUARD_Q[_loc], _loc)
+    _text = _b.get("chat_text") or ""
+    _head = _text.split(MARK[_loc]["available"])[0] if MARK[_loc]["available"] in _text else _text
+    check("H guard %s: 200 + mes_chua_co_api + production route not called" % _loc,
+          _code == 200 and _b.get("error") == "mes_chua_co_api" and not any(c["path"] == "/productionOrder/search" for c in CAP), (_code, _b.get("error"), CAP))
+    check("H guard %s: names month + process dimensions" % _loc,
+          DIM[_loc]["month"] in _head and DIM[_loc]["processType"] in _head, _head)
+    check("H guard %s: mismatch is dimension" % _loc,
+          (_b.get("unsupported") or {}).get("mismatch") == ["dimension"], _b.get("unsupported"))
+    check("H guard %s: no digit, no technical key" % _loc,
+          not re.search(r"\d", _text) and not any(k in _text for k in KEYS), _text)
 
 
 # ------------------------------------------------------------------ G. guard scope table
