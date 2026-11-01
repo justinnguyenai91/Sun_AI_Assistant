@@ -470,24 +470,45 @@ src = open(df.__file__, "r", encoding="utf-8").read()
 mods = set()
 for line in src.splitlines():
     mm = re.match(r"^(?:import|from)\s+([\w.]+)", line)
-    if mm and not line.startswith("from app.dw import gio_vn"):
+    if mm and not line.startswith(("from app.dw import gio_vn",
+                                   "from app.planner.factory_registry import LIVE_MAP")):
         mods.add(mm.group(1).split(".")[0])
 STDLIB = {"argparse", "datetime", "json", "logging", "os", "re", "sys", "time"}
 check("7l import chi stdlib + httpx (%s)" % sorted(mods - STDLIB - {"httpx"}), mods <= STDLIB | {"httpx"})
 # B05g: ngoai le la load_raw (trong _loaded_db, lay chu ky CORE_TABLES) — load_raw chi can stdlib + module
 # nay, nen drive_fetch van chay duoc voi rieng httpx; moi import app.* khac (app.settings...) van cam.
 # B05j: them gio_vn (han chot thu lai quota theo gio VN) — chi import datetime
+# MUSE-N9-DRIVE option (b), measured 2026-11-01: factory_registry top-level imports are only
+# json/os/typing (app/planner/factory_registry.py:22-26); app and app.planner are namespace packages
+# (no __init__.py runs on import); importing drive_fetch + load_raw in an empty tree holding only
+# app/dw + app/planner/factory_registry.py loaded no app.settings and no key/network module, and
+# LIVE_MAP was the same object in both. Only LIVE_MAP is used here; routing_key_bat_buoc (the one
+# function lazily importing app.adapters.errors) is never called by drive_fetch/load_raw.
 app_imp = re.findall(r"^\s*((?:from|import)\s+app\b.*)$", src, re.M)
-check("7l khong import app.settings / app. (tru gio_vn, load_raw) (%s)" % app_imp,
-      [x.strip() for x in app_imp] == ["from app.dw import gio_vn", "from app.dw import load_raw as lr"])
+check("7l khong import app.settings / app. (tru gio_vn, load_raw, factory_registry) (%s)" % app_imp,
+      [x.strip() for x in app_imp] == ["from app.dw import gio_vn",
+                                       "from app.planner.factory_registry import LIVE_MAP  # MUSE-BAI57: nguon duy nhat (khong vong: planner chi stdlib)",
+                                       "from app.dw import load_raw as lr"])
+# Guard for the option-(b) exemption above: the full dotted app.* module set of drive_fetch must stay
+# exactly these two; any other app.* import (app.settings, another app.planner module, ...) fails here.
+df_app_mods = {m.group(1) for m in re.finditer(r"^\s*(?:from|import)\s+(app(?:\.[\w]+)*)", src, re.M)}
+check("7l guard drive_fetch app modules exact (%s)" % sorted(df_app_mods),
+      df_app_mods == {"app.dw", "app.planner.factory_registry"})
 gv_src = open(os.path.join(os.path.dirname(df.__file__), "gio_vn.py"), "r", encoding="utf-8").read()
 check("7l gio_vn chi import datetime",
       re.findall(r"^\s*((?:from|import)\s+\S+)", gv_src, re.M) == ["import datetime"])
 lr_src = open(os.path.join(os.path.dirname(df.__file__), "load_raw.py"), "r", encoding="utf-8").read()
 lr_mods = {m.group(1) for m in re.finditer(r"^(?:import|from)\s+([\w.]+)", lr_src, re.M)}
-check("7l load_raw chi import stdlib + app.dw.drive_fetch (%s)" % sorted(lr_mods),
+check("7l load_raw chi import stdlib + app.dw.drive_fetch + app.planner.factory_registry (%s)" % sorted(lr_mods),
       {m for m in lr_mods if m.split(".")[0] not in STDLIB | {"hashlib", "secrets", "shlex", "shutil", "subprocess"}}
-      == {"app.dw"} and re.findall(r"^from app\.dw import (\w+)", lr_src, re.M) == ["drive_fetch"])
+      == {"app.dw", "app.planner.factory_registry"}
+      and re.findall(r"^from app\.dw import (\w+)", lr_src, re.M) == ["drive_fetch"]
+      and re.findall(r"^from app\.planner\.factory_registry import (.*)$", lr_src, re.M)
+      == ["LIVE_MAP as LIVE  # MUSE-BAI57: alias nguon duy nhat, khong khai lai"])
+# Guard: load_raw may not import any other app.* module; the exact dotted set fails on app.settings etc.
+lr_app_mods = {m for m in lr_mods if m == "app" or m.startswith("app.")}
+check("7l guard load_raw app modules exact (%s)" % sorted(lr_app_mods),
+      lr_app_mods == {"app.dw", "app.planner.factory_registry"})
 t = tempfile.mkdtemp(prefix="sun_drive_ct_")
 try:
     df.run(t, client=client)
