@@ -197,6 +197,5 @@ ask("tỷ lệ lỗi theo công đoạn TMS tháng 9/2026", "vi")
 MODE[0] = "ok"
 defect_branch("E cache second call vi process", "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026", "vi")
 
-print("%d/%d cases passed" % (total - fails, total))
+print("%d/%d ca dung" % (total - fails, total))
 raise SystemExit(1 if fails else 0)
-
