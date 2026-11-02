@@ -439,18 +439,18 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             entries = [lich_truoc, lich] if isinstance(lich, dict) else []
             khung_sang = current_shift_moc(entries, ngay, bay_gio)
             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
-            if khung_sang["chua_vao_ca"]:
-                raise chua_vao_ca(khung_sang)
+        else:
+            khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+            logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+        if khung_sang["chua_vao_ca"]:
+            raise chua_vao_ca(khung_sang)
+        if _current:
             try:
                 return _kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True)
             except _kt.HoiLai as e:
                 if e.ly_do == "khung_hong":
                     raise _hoi_khung_hong(e.tham_so.get("x", ""))
                 raise HoiLai(e.ly_do, **e.tham_so)
-        khung_sang = moc_tu_sang(lich, ngay, bay_gio)
-        logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
-        if khung_sang["chua_vao_ca"]:
-            raise chua_vao_ca(khung_sang)
         gio_tu = khung_sang["gio_tu"]
     else:
         t_tu = _doc_dt_vn(bd)
