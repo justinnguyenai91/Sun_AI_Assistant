@@ -170,7 +170,7 @@ for lang_key in ("ten_vi", "ten_en", "ten_ko"):
 # ------------------------------------------------------------------ A13b (T1B): unaccented headquarters name
 # Measured on the root commit: ten_chuan alone does NOT match "toan cong ty" against the B name
 # "toàn công ty"; only the diacritic-stripped comparison did. That comparison now lives in the
-# domain model (ten_chuan with bo_dau=True), so the behaviour stays and the second normalizer is gone.
+# domain model (ten_chuan with strip_diacritics=True), so the behaviour stays and the second normalizer is gone.
 _hq_names_t1b = tuple(x for _k in ("ten_vi", "ten_en", "ten_ko") for x in (hq.get(_k) or []))
 out = frame("san luong toan cong ty hom nay", "toan cong ty")
 check("A13b unaccented verbatim resolves to the headquarters code", (out or {}).get("nha_may") == [hq_code], out)

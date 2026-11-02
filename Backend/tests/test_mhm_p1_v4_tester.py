@@ -141,27 +141,27 @@ check("ten_chuan: idempotent", all(mhm.ten_chuan(mhm.ten_chuan(x)) == mhm.ten_ch
 print("INFO ten_chuan('work  form') == ten_chuan('work form')?", mhm.ten_chuan("work  form") == mhm.ten_chuan("work form"),
       "| zero-width '\\u200b' bi bo?", mhm.ten_chuan("may\u200b") == mhm.ten_chuan("may"))
 
-# ---------------------------------------------------------------- T1B: ten_chuan bo_dau variant (the single B-name comparison)
+# ---------------------------------------------------------------- T1B: ten_chuan strip_diacritics variant (the single B-name comparison)
 try:
-    check("T1B ten_chuan bo_dau: unaccented equals accented headquarters name",
-          mhm.ten_chuan("toan cong ty", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
-    check("T1B ten_chuan bo_dau: upper-case unaccented equals accented",
-          mhm.ten_chuan("TOAN CONG TY", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
-    check("T1B ten_chuan bo_dau: partially accented equals accented",
-          mhm.ten_chuan("toàn cong ty", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
+    check("T1B ten_chuan strip_diacritics: unaccented equals accented headquarters name",
+          mhm.ten_chuan("toan cong ty", strip_diacritics=True) == mhm.ten_chuan("toàn công ty", strip_diacritics=True))
+    check("T1B ten_chuan strip_diacritics: upper-case unaccented equals accented",
+          mhm.ten_chuan("TOAN CONG TY", strip_diacritics=True) == mhm.ten_chuan("toàn công ty", strip_diacritics=True))
+    check("T1B ten_chuan strip_diacritics: partially accented equals accented",
+          mhm.ten_chuan("toàn cong ty", strip_diacritics=True) == mhm.ten_chuan("toàn công ty", strip_diacritics=True))
     check("T1B ten_chuan default still distinguishes accents",
           mhm.ten_chuan("toan cong ty") != mhm.ten_chuan("toàn công ty"))
-    check("T1B ten_chuan bo_dau: different names stay different",
-          mhm.ten_chuan("toan cong tys", bo_dau=True) != mhm.ten_chuan("toàn công ty", bo_dau=True)
-          and mhm.ten_chuan("cong ty", bo_dau=True) != mhm.ten_chuan("toàn công ty", bo_dau=True))
-    check("T1B ten_chuan bo_dau: idempotent",
-          all(mhm.ten_chuan(mhm.ten_chuan(x, bo_dau=True), bo_dau=True) == mhm.ten_chuan(x, bo_dau=True)
+    check("T1B ten_chuan strip_diacritics: different names stay different",
+          mhm.ten_chuan("toan cong tys", strip_diacritics=True) != mhm.ten_chuan("toàn công ty", strip_diacritics=True)
+          and mhm.ten_chuan("cong ty", strip_diacritics=True) != mhm.ten_chuan("toàn công ty", strip_diacritics=True))
+    check("T1B ten_chuan strip_diacritics: idempotent",
+          all(mhm.ten_chuan(mhm.ten_chuan(x, strip_diacritics=True), strip_diacritics=True) == mhm.ten_chuan(x, strip_diacritics=True)
               for x in ("toàn công ty", "TOAN CONG TY", "전사", "company-wide")))
-    check("T1B ten_chuan bo_dau: Korean and English headquarters names still match themselves",
-          mhm.ten_chuan("전사", bo_dau=True) == mhm.ten_chuan("전사")
-          and mhm.ten_chuan("COMPANY-WIDE", bo_dau=True) == mhm.ten_chuan("company-wide", bo_dau=True))
+    check("T1B ten_chuan strip_diacritics: Korean and English headquarters names still match themselves",
+          mhm.ten_chuan("전사", strip_diacritics=True) == mhm.ten_chuan("전사")
+          and mhm.ten_chuan("COMPANY-WIDE", strip_diacritics=True) == mhm.ten_chuan("company-wide", strip_diacritics=True))
 except TypeError as _e_t1b:
-    check("T1B ten_chuan accepts the bo_dau parameter", False, _e_t1b)
+    check("T1B ten_chuan accepts the strip_diacritics parameter", False, _e_t1b)
 
 # ---------------------------------------------------------------- 3. canh chua
 THEM_A = lambda cha, con: (lambda a: [a["nha_may"][nm]["canh"].append(  # noqa: E731

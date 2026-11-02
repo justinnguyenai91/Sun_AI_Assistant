@@ -125,7 +125,7 @@ def is_headquarters_name(verbatim: str, names: Tuple[str, ...]) -> bool:
         return False
     from app.dw.mo_hinh_mien import ten_chuan
 
-    return any(ten_chuan(verbatim, bo_dau=True) == ten_chuan(name, bo_dau=True) for name in names)
+    return any(ten_chuan(verbatim, strip_diacritics=True) == ten_chuan(name, strip_diacritics=True) for name in names)
 
 
 async def load_indexes(factory: str, extra_factories: Any = ()) -> Dict[str, Any]:

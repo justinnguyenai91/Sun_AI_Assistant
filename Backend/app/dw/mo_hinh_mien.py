@@ -180,7 +180,7 @@ class _BoVoHinh:
 _BO_VO_HINH = _BoVoHinh()
 
 
-def ten_chuan(x, bo_dau=False):
+def ten_chuan(x, strip_diacritics=False):
     """Dang so sanh cua mot ten hien thi: NFKC (gop NFC/NFD, ky tu tuong thich: full-width, NBSP, U+3000...) + bo ky tu rong 0
     (moi ky tu Unicode loai Cf + U+034F, xem _BoVoHinh) + gop moi doan khoang trang (Unicode) thanh MOT dau cach va cat hai dau + casefold (khong phan
     biet hoa thuong, ss/ß...). Ten chi khac nhau o khoang trang / ky tu vo hinh la MOT ten. MOT ham cho moi phep so sanh ten
@@ -188,12 +188,12 @@ def ten_chuan(x, bo_dau=False):
     THU TU la mot phan cua luat: bo vo hinh TRUOC (ky tu Cf chen giua chu va dau ket hop / giua jamo chan phep ghep NFC; NFKC
     khong bao gio sinh ra Cf) -> NFKC -> casefold -> NFKC lai (casefold khong dong voi NFKC: U+01F0, U+0390... casefold ra
     dang tach) => ham luy dang (ap dung hai lan = mot lan).
-    With bo_dau=True the input is first stripped of diacritics (NFD, drop every combining mark; the letter with
+    With strip_diacritics=True the input is first stripped of diacritics (NFD, drop every combining mark; the letter with
     stroke maps to plain d first) and then goes through the standard pipeline above, so a name typed without
     diacritics compares equal to the accented name. This
     variant lives here, in the single comparison function, so no caller ever builds a second normalizer for a B name;
     the default form keeps diacritics, so accented and unaccented names stay distinct everywhere else."""
-    if bo_dau:
+    if strip_diacritics:
         x = "".join(c for c in unicodedata.normalize("NFD", x.replace("đ", "d").replace("Đ", "D")) if not unicodedata.combining(c))
     return " ".join(unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", x.translate(_BO_VO_HINH)).casefold()).split())
 
