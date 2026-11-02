@@ -464,6 +464,36 @@ class OeeService:
         logger.info(f"[OEE] {path} factory={factory} -> {len(items)} records")
         return items
 
+    async def factory_start_hour(self, factory: str, token: Optional[str] = None) -> Optional[str]:
+        """Production-day start hour 'HH:MM' of one factory from the MES
+        Factory Configuration (GET /factory-configuration/search, row code
+        ST00000001 'Factory Start Hour of Day', paramValue 'HH:MM:SS').
+        Read once per factory and cached in memory on this instance (the
+        value rarely changes); failures are not cached. None on any error
+        or when the row is missing — callers fall back to the yaml default
+        (dem_serial_service.factory_day_start)."""
+        key = str(factory or "").strip().upper()
+        cache = self.__dict__.setdefault("_factory_start_hour_cache", {})
+        if key in cache:
+            return cache[key]
+        from app.adapters import dem_serial_service as _dss
+        from app.planner.factory_registry import api_code
+
+        mes_code = api_code(factory)
+        fdef = self._defaults.get(key) or {}
+        params = {"factoryCode": mes_code, "factoryPks": fdef.get("factoryPks") or f"{mes_code}-6"}
+        try:
+            items = await self._fetch_all(factory, _dss.FACTORY_CONFIG_PATH, params, token=token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise
+        except Exception as e:  # noqa: BLE001 — configuration is auxiliary: error -> caller fallback
+            logger.info("[FactoryConfig] %s: could not read (%s)", factory, type(e).__name__)
+            return None
+        hour = _dss.parse_factory_start_hour(list(items or []))
+        if hour:
+            cache[key] = hour
+        return hour
+
     async def lich_hom_nay(self, factory: str, ngay_sx: Any, token: Optional[str] = None,
                        bao_loi: bool = False) -> Optional[Dict[str, Any]]:
         """B65-3: lich ca cua MOT ngay SX (lich_ca.doan_tu_api) cho du bao cuoi ca. Mot luot /work-calendar/search

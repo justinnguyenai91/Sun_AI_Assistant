@@ -252,11 +252,20 @@ CAU_LC = {"vi": ["Đếm số serial đi qua máy EOLE 1 từ sáng tới giờ 
 MONG = {"vi": "từ 08:00 (đầu ca đầu tiên hôm nay — SHIFT 1 theo lịch MES) đến 21:37",
         "en": "from 08:00 (start of today's first shift — SHIFT 1 per the MES work calendar) to 21:37",
         "ko": "08:00(MES 근무 달력 기준 오늘 첫 교대 — SHIFT 1 시작)부터 21:37까지"}
+MONG_CA_DANG_CHAY = "từ 20:00 (đầu ca đầu tiên hôm nay — SHIFT 2 theo lịch MES) đến 21:37"
 for lc, ds in CAU_LC.items():
     for c in ds:
         for a in ({"bat_dau": "dau_ca"}, {"bat_dau": "DAU_CA", "ket_thuc": "bay_gio"}, {"bat_dau": "dau_ca", "ket_thuc": ""}):
             e = Env(LICH_8H)
             r = e.run(c, locale=lc, args=a)
+            if c == "máy EOLE 1 từ đầu ca tới giờ có bao nhiêu serial":
+                # MUSE-32S: shift start = current running shift (owner 02/11)
+                check("E dau_ca 08:00-21:37 [%s] %s %s" % (lc, a, c),
+                      r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("20:00", "21:37") and so(r) == 1,
+                      r.get("rows") or r.get("chat_text"))
+                # MUSE-32S: shift start = current running shift (owner 02/11)
+                check("E cau neu khung dung ngon ngu [%s] %s" % (lc, c), MONG_CA_DANG_CHAY in r["chat_text"], r["chat_text"])
+                continue
             check("E dau_ca 08:00-21:37 [%s] %s %s" % (lc, a, c),
                   r.get("rows") and (r["rows"][0]["gio_tu"], r["rows"][0]["gio_den"]) == ("08:00", "21:37") and so(r) == 3,
                   r.get("rows") or r.get("chat_text"))

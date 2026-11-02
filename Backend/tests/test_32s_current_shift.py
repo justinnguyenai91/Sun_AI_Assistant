@@ -360,8 +360,8 @@ check("r2 output start==end segment dropped: line falls to K1 06:00, total 5",
       kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5, (kind, why, str(res)[:200]))
 try:
     _m = dss.current_shift_start(entries(lambda d: [degenerate_seg("DJ01", d)]), DAY, at(DAY, "22:00"))
-    _pl = {f.get("line"): (f.get("gio_tu"), f.get("ten_ca")) for f in _m.get("per_line", [])}
-    check("r2 resolver start==end segment dropped: DJ01 K1 06:00 SHIFT 1", _pl.get("DJ01") == ("06:00", "SHIFT 1"), _m)
+    check("r2 resolver start==end segment dropped: DJ01 K1 06:00 SHIFT 1",
+          _m.get("gio_tu") == "06:00" and _m.get("ten_ca") == "SHIFT 1" and _m.get("k1") is True, _m)
 except Exception as e:
     check("r2 resolver start==end segment dropped: DJ01 K1 06:00 SHIFT 1", False, repr(e))
 # Factory Configuration through the fake MES

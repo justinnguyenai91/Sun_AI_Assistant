@@ -812,7 +812,7 @@ def _pham_vi_ky_lich(frame: Dict[str, Any], hom_nay: date, cat: bool, nam_thieu:
 
 
 # ------------------------------------------------------------------ giai_khung dung chung
-def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None, ngay: Any = None, da_kiem_tra: bool = False):
+def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None, ngay: Any = None, da_kiem_tra: bool = False, day_start: Any = None):
     """Giai MOT khung thanh (ngay, gio_tu, gio_den, khung_sang). Ham cap module dung chung
     voi dem_serial_service (ban goc long trong chay()).
     bat_dau: "dau_ca" | datetime ISO | datetime; ket_thuc: "bay_gio" | trong | ISO | datetime.
@@ -850,11 +850,11 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
     elif str(bat_dau or "").strip().lower() == "current_shift":
         ngay_out = ngay if isinstance(ngay, date) else bg.date()
         try:
-            from app.adapters.dem_serial_service import current_shift_moc as _moc_current
+            from app.adapters.dem_serial_service import current_shift_start as _moc_current
         except Exception:
             _moc_current = None
         if _moc_current is not None:
-            khung_sang = _moc_current(lich, ngay_out, bg)
+            khung_sang = _moc_current(lich, ngay_out, bg, day_start)
         else:
             gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
             khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
@@ -964,7 +964,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             if bd == "current_shift" and ngay == hom_nay:
                 moc = None
                 try:
-                    from app.adapters.dem_serial_service import current_shift_moc as _moc_current
+                    from app.adapters.dem_serial_service import current_shift_start as _moc_current
 
                     _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry,
                                 _lich_ngay(lich, ngay + timedelta(days=1))] if isinstance(lich, dict) else [entry]
@@ -1006,7 +1006,14 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry] if isinstance(lich, dict) else [entry]
             d, gio_tu, gio_den, khung = giai_khung("current_shift", ket_dt, bg, lich=_entries, ngay=ngay)
             _to = ket_dt.date() if isinstance(ket_dt, datetime) else bg.date()
-            return _ket_qua(d, max(d, _to), "trong_ngay:current_shift", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
+            _out = _ket_qua(d, max(d, _to), "trong_ngay:current_shift", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
+            # MUSE-32S round 2: per-line running-shift frames ride along so
+            # callers can count each line from its own shift start.
+            _lf = [{"line": f.get("line"), "gio_tu": f.get("gio_tu"), "gio_den": gio_den}
+                   for f in ((khung or {}).get("per_line") or []) if isinstance(f, dict) and f.get("line")]
+            if _lf:
+                _out["line_frames"] = _lf
+            return _out
         d, gio_tu, gio_den, khung = giai_khung("dau_ca", ket_dt, bg, lich=entry, ngay=ngay)
         return _ket_qua(d, d, "trong_ngay:dau_ca", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
     if bd == "dau_ngay_lam_viec":

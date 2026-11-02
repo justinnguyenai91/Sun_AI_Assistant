@@ -280,6 +280,12 @@ def doan_tu_api(items: Any, ngay_sx: Any) -> Dict[str, Any]:
             continue
         if _chuoi(s.get("state")).upper() == "DELETED":
             continue
+        _bd_raw, _kt_raw = _doc_dt(s.get("startDateTime")), _doc_dt(s.get("endDateTime"))
+        if _bd_raw is not None and _kt_raw is not None and _bd_raw == _kt_raw:
+            # Degenerate segment (start == end, DJVN 'SHIFT 1 -' 02/11): dropped;
+            # the line falls back to the K1 rule instead of a fake 24h shift.
+            bo_vuot += 1
+            continue
         p = s.get("process") if isinstance(s.get("process"), dict) else {}
         line = _chuoi((p.get("line") or {}).get("code") if isinstance(p.get("line"), dict) else None)
         if not line:

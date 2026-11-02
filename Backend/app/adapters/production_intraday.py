@@ -122,17 +122,19 @@ def _parse_day(value: Any) -> Optional[date]:
         return None
 
 
-def _shift_segments(items: Any, day: date) -> List[Tuple[datetime, datetime, str]]:
+def _shift_segments(items: Any, day: date) -> List[Tuple[datetime, datetime, str, str]]:
     """Raw /work-calendar/search segments for calendar day `day` as
-    (start, end, shift name). The converted production-day `doan` must
+    (start, end, shift name, line code). The converted production-day `doan` must
     not be used here: it drops a shift starting before the 06:00
     production-day boundary (for example 05:00-14:00), while dau_ca
     still takes that shift as the first shift of the day, so pairing
     dau_ca with a `doan` end would mix two different shifts. The raw
     absolute startDateTime / endDateTime of the same segment give the
-    true end. An end not after its start is read as the next day
-    (overnight shift written with same-day clock times)."""
-    candidates: List[Tuple[datetime, datetime, str]] = []
+    true end. An end before its start is read as the next day
+    (overnight shift written with same-day clock times); a segment whose
+    end equals its start is degenerate (DJVN 'SHIFT 1 -' on 02/11) and is
+    dropped, so its line falls back to the K1 rule."""
+    candidates: List[Tuple[datetime, datetime, str, str]] = []
     for item in items or []:
         if not isinstance(item, dict):
             continue
@@ -153,10 +155,13 @@ def _shift_segments(items: Any, day: date) -> List[Tuple[datetime, datetime, str
             continue
         if not work_date and start.date() != day:
             continue
-        if end <= start:
+        if end == start:
+            continue  # degenerate segment: dropped (K1 fallback applies)
+        if end < start:
             end = end + timedelta(days=1)
         shift = item.get("shift") if isinstance(item.get("shift"), dict) else {}
-        candidates.append((start, end, str(shift.get("name") or shift.get("code") or "")))
+        candidates.append((start, end, str(shift.get("name") or shift.get("code") or ""),
+                           str(line.get("code") or "").strip()))
     return candidates
 
 
@@ -246,6 +251,81 @@ async def _current_shift_window(svc: Any, routing: str, day: date, now: datetime
         return None
 
 
+async def _per_line_shift_windows(svc: Any, routing: str, day: date, now: datetime):
+    """(calendar_error, {line: (start, end, shift name)}) — the running
+    shift of EACH line at `now` (MUSE-32S round 2): a line's shift is the
+    segment of that same line with the latest start <= now across `day`
+    and the previous day (at 02:00 the running shift started yesterday);
+    its counting end is the earlier of the segment end and the next
+    segment start on the same line. Lines whose segments all start after
+    `now` keep their earliest segment of `day` (nothing of theirs counts
+    yet). Lines with no segment at all are absent — the caller gives them
+    the K1 window. A calendar failure on either day is an error, exactly
+    like _shift_day, so the caller can use the legacy fallback path."""
+    error, today = await _shift_day(svc, routing, day)
+    if error:
+        return True, {}
+    prev_error, prev = await _shift_day(svc, routing, day - timedelta(days=1))
+    if prev_error:
+        return True, {}
+    by_line: Dict[str, List[Tuple[datetime, datetime, str, str]]] = {}
+    for seg in today + prev:
+        by_line.setdefault(seg[3], []).append(seg)
+    out: Dict[str, Tuple[datetime, datetime, str]] = {}
+    for line, segs in by_line.items():
+        segs.sort(key=lambda s: s[0])
+        started = [s for s in segs if s[0] <= now]
+        if started:
+            chosen = started[-1]
+        else:
+            same_day = [s for s in segs if s[0].date() == day]
+            if not same_day:
+                continue
+            chosen = same_day[0]
+        end = chosen[1]
+        later = [s[0] for s in segs if s[0] > chosen[0]]
+        if later:
+            end = min(end, min(later))
+        out[line] = (chosen[0], end, chosen[2])
+    return False, out
+
+
+def _sum_per_line(rows: Any, windows: Dict[str, Tuple[datetime, datetime, str]],
+                  default_window: Optional[Tuple[datetime, datetime, str]], now: datetime,
+                  group_by: Any) -> Dict[str, Any]:
+    """Sum like sum_window, but each row is counted in the window of ITS
+    line (row 'lineCode'); rows of a line without a window use
+    default_window (the K1 window). A running window is capped at `now`;
+    a finished one keeps its own end."""
+    dims = [str(g).strip().lower() for g in (group_by or []) if str(g).strip()]
+    total = 0.0
+    groups: Dict[str, float] = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        moment = _time_vn(row.get("productionTime"))
+        if moment is None:
+            continue
+        win = windows.get(str(row.get("lineCode") or "").strip(), default_window)
+        if win is None:
+            continue
+        start, end = win[0], win[1]
+        if start > now:
+            continue
+        if end > now:
+            end = now
+        if not (start <= moment < end):
+            continue
+        qty = _num(row.get("serialQty"))
+        if qty is None:
+            continue
+        total += qty
+        if dims:
+            key = " / ".join(_group_key(row, dim) for dim in dims)
+            groups[key] = groups.get(key, 0.0) + qty
+    return {"total": _whole(total), "groups": {k: _whole(v) for k, v in groups.items()}}
+
+
 async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     """Inner run (see run for the error contract). plan {'filters':
     {'factoryCode': routing}, 'args': {'time_window': {...},
@@ -277,21 +357,36 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     now = gio_vn.bay_gio()
     start = str(window.get("start")).strip()
     end = window.get("end")
+    # MUSE-32S round 2: a current_shift start resolves PER LINE first. On a
+    # calendar error the per-line resolution reports it and the legacy
+    # single-window paths below run unchanged (calendar-error answer).
+    line_windows = None
+    line_default = None
+    frame_source = None
+    if start.lower() == "current_shift":
+        _err, _wins = await _per_line_shift_windows(svc, routing, _parse_day(window.get("day")) or now.date(), now)
+        if not _err:
+            _ds = await dss.factory_day_start(svc, routing, token)
+            _k1 = dss._k1_frame("", now, _ds)
+            line_default = (_k1["bat_dau_dt"], _k1["ket_thuc_dt"], dss.SHIFT_1_NAME)
+            line_windows = _wins
+            frame_source = "lich" if _wins else _k1["nguon"]
     shift = None
     if isinstance(end, str) and end.strip().lower() == "het_ca":
         hint_day = _parse_day(window.get("day")) or now.date()
-        if start.lower() == "current_shift":
+        if start.lower() == "current_shift" and line_windows is None:
             shift = await _current_shift_window(svc, routing, hint_day, now)
-        else:
+        elif start.lower() != "current_shift":
             shift = await _shift_window(svc, routing, hint_day, now)
-        if shift is None:
+        if shift is None and line_windows is None:
             # Calendar call failed (MES 5xx / network): same error
             # answer as the scan path, with no numbers. Token and
             # permission errors propagate instead (see _shift_day).
             return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
-        end = shift[1].isoformat()
+        if shift is not None:
+            end = shift[1].isoformat()
     current = None
-    if shift is None and start.lower() == "current_shift":
+    if shift is None and start.lower() == "current_shift" and line_windows is None:
         current = await _current_shift_window(svc, routing, _parse_day(window.get("day")) or now.date(), now)
     overnight = shift is not None and shift[0].date() != shift[1].date()
     if shift is not None and start.lower() in ("dau_ca", "current_shift"):
@@ -327,6 +422,27 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         khung_sang = {"nguon": "lich", "ten_ca": current[2]}
         gio_den = now.strftime("%H:%M")
         t1 = now
+    elif line_windows is not None:
+        # Per-line current_shift window: every line counts from its own
+        # running shift start; lines without a calendar use the K1 window
+        # (line_default). The fetch window spans the earliest start to the
+        # latest end; the sum itself is per line (_sum_per_line).
+        _all = list(line_windows.values()) + ([line_default] if line_default else [])
+        t0 = min(w[0] for w in _all)
+        # Displayed frame: the earliest CALENDAR line when any line has a
+        # calendar (the K1 window only fills lines without one); with no
+        # calendar at all the K1 window is the frame.
+        _cal = list(line_windows.values())
+        _earliest = min(_cal, key=lambda w: w[0]) if _cal else line_default
+        ngay = _earliest[0].date()
+        gio_tu = _earliest[0].strftime("%H:%M")
+        if isinstance(end, str) and end.strip().lower() == "het_ca":
+            t1 = max(w[1] for w in _all)
+            gio_den = (max(w[1] for w in _cal) if _cal else line_default[1]).strftime("%H:%M")
+        else:
+            t1 = now
+            gio_den = now.strftime("%H:%M")
+        khung_sang = {"nguon": frame_source, "ten_ca": _earliest[2]}
     elif overnight:
         # Layer-4 shift-boundary window: giai_khung is a single
         # calendar-day resolver and must not be changed for its other
@@ -376,17 +492,34 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - MES 5xx / network: error answer, no numbers
         logger.warning("[ProductionIntraday] MES error %s", type(exc).__name__)
         return {"chat_text": ktl.cau("ds_loi_mes", locale), "rows": []}
-    result = sum_window(items, t0, t1, dims)
+    if line_windows is not None:
+        result = _sum_per_line(items, line_windows, line_default, now, dims)
+    else:
+        result = sum_window(items, t0, t1, dims)
     total = result["total"]
     if khung_sang is not None and khung_sang.get("nguon") == "lich":
         ten = khung_sang.get("ten_ca") or ""
         head = ktl.cau("pi_window_calendar", locale, tu=gio_tu, den=gio_den,
                       ca=" \u2014 %s" % ten if ten else "", tong=_fmt(total))
+    elif khung_sang is not None and khung_sang.get("nguon") == dss.SOURCE_FACTORY_CONFIG:
+        head = ktl.cau("pi_window_no_calendar", locale, tu=gio_tu, den=gio_den, tong=_fmt(total))
+    elif khung_sang is not None and line_windows is not None:
+        head = ktl.cau("pi_window_no_calendar_default", locale, tu=gio_tu, den=gio_den, tong=_fmt(total))
     elif khung_sang is not None:
         head = ktl.cau("pi_window_calendar_error", locale, tu=gio_tu, den=gio_den, tong=_fmt(total))
     else:
         head = ktl.cau("pi_window", locale, tu=gio_tu, den=gio_den, tong=_fmt(total))
     lines = [head]
+    if line_windows:
+        _starts = {w[0].strftime("%H:%M") for w in line_windows.values()}
+        if len(_starts) > 1:
+            _detail = ", ".join("%s %s" % (ln, line_windows[ln][0].strftime("%H:%M")) for ln in sorted(line_windows))
+            lines.append(ktl.cau("pi_line_starts", locale, chi_tiet=_detail))
+    if line_windows is not None and line_default:
+        _unknown = sorted({str(r.get("lineCode") or "").strip() for r in items if isinstance(r, dict)} - set(line_windows) - {""})
+        if _unknown:
+            lines.append(ktl.cau("pi_line_starts", locale, chi_tiet=", ".join(
+                "%s %s" % (ln, line_default[0].strftime("%H:%M")) for ln in _unknown)))
     if result["groups"]:
         lines.append(", ".join("%s: %s" % (key, _fmt(val)) for key, val in result["groups"].items()))
     end_is_now = (isinstance(end, str) and end.strip().lower() == "bay_gio") or t1.strftime("%H:%M") == now.strftime("%H:%M")

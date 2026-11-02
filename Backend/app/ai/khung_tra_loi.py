@@ -2091,6 +2091,12 @@ _CAU: Dict[str, tuple] = {
     'ds_khung_mac_dinh': ('Khung đã dùng: từ %(tu)s (mặc định, không có lịch MES hôm nay) đến %(den)s.',
           'Window used: from %(tu)s (default; no MES work calendar for today) to %(den)s.',
           '사용한 시간대: %(tu)s(기본값, 오늘 MES 근무 달력 없음)부터 %(den)s까지.'),
+    'ds_khung_factory_config': ('Khung đã dùng: từ %(tu)s (đầu ca 1 — K1, không có lịch ca nên dùng giờ bắt đầu ngày từ cấu hình nhà máy) đến %(den)s.',
+          'Window used: from %(tu)s (start of shift 1 — K1; no work calendar, so the day-start hour comes from the factory configuration) to %(den)s.',
+          '사용한 시간대: %(tu)s(1교대 — K1 시작, 근무 달력이 없어 공장 설정의 하루 시작 시각 사용)부터 %(den)s까지.'),
+    'ds_khung_theo_line': ('Giờ đầu ca theo từng line: %(chi_tiet)s.',
+          'Shift start by line: %(chi_tiet)s.',
+          '라인별 교대 시작: %(chi_tiet)s.'),
     'pi_window': ('Từ %(tu)s đến %(den)s: %(tong)s sản phẩm.',
           'From %(tu)s to %(den)s: %(tong)s products.',
           '%(tu)s부터 %(den)s까지 %(tong)s개 제품입니다.'),
@@ -2099,6 +2105,15 @@ _CAU: Dict[str, tuple] = {
           ''),
     'pi_window_calendar_error': ('Từ đầu ca %(tu)s (mặc định — không đọc được lịch ca) đến %(den)s: %(tong)s sản phẩm.',
           'From the start of shift %(tu)s (default — the work calendar could not be read) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_no_calendar': ('Từ đầu ca %(tu)s (ca 1 — SHIFT 1, không có lịch ca, giờ bắt đầu ngày từ cấu hình nhà máy) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (shift 1 — SHIFT 1; no work calendar, day-start hour from the factory configuration) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_window_no_calendar_default': ('Từ đầu ca %(tu)s (ca 1 — SHIFT 1, không có lịch ca, dùng giờ bắt đầu ngày mặc định) đến %(den)s: %(tong)s sản phẩm.',
+          'From the start of shift %(tu)s (shift 1 — SHIFT 1; no work calendar, using the default day-start hour) to %(den)s: %(tong)s products.',
+          ''),
+    'pi_line_starts': ('Giờ đầu ca theo từng line: %(chi_tiet)s.',
+          'Shift start by line: %(chi_tiet)s.',
           ''),
     'pi_window_running': ('Số lấy lúc %(lay)s, ca còn đang chạy.',
           'Figures taken at %(lay)s; the shift is still running.',
@@ -2293,6 +2308,9 @@ _CAU: Dict[str, tuple] = {
 # total appended.
 _CAU["pi_window_calendar"] = (_CAU["pi_window_calendar"][0], _CAU["pi_window_calendar"][1], _CAU["ds_khung_lich"][2] + " %(tong)s")
 _CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["pi_window_calendar_error"][1], _CAU["ds_khung_loi_lich"][2] + " %(tong)s")
+_CAU["pi_window_no_calendar"] = (_CAU["pi_window_no_calendar"][0], _CAU["pi_window_no_calendar"][1], _CAU["ds_khung_factory_config"][2] + " %(tong)s")
+_CAU["pi_window_no_calendar_default"] = (_CAU["pi_window_no_calendar_default"][0], _CAU["pi_window_no_calendar_default"][1], _CAU["ds_khung_mac_dinh"][2] + " %(tong)s")
+_CAU["pi_line_starts"] = (_CAU["pi_line_starts"][0], _CAU["pi_line_starts"][1], _CAU["ds_khung_theo_line"][2])
 # Tier-4 het_ca ask-back renders through dem_serial_service HoiLai,
 # which looks up "ds_" + reason, so reuse the existing tier-2
 # question text here. No new Korean literal is added (bai59 ratchet).
