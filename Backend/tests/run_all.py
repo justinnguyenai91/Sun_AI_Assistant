@@ -1604,6 +1604,7 @@ UNIT = [
     ("MUSE 3.2 G4 reviewer: missing-year by number kind", ["tests/test_rv_32_G4.py"], ""),
     ("MUSE 3.2 time-range understanding (hieu_cau) acceptance", ["tests/test_hieu_cau_thoi_gian.py"], ""),
     ("MUSE BAI57: một nguồn nhà máy sống (factory_registry.LIVE_MAP), ratchet danh sách viết tay", ["tests/test_bai57.py"], ""),
+    ("MUSE-M1B-KENH: LLM channel in groq_keys.chat_async (groq default, muse gateway, fallback, provider counts)", ["tests/test_m1_llm_channel.py"], ""),
     ("MUSE BAI57 người chấm vòng 1", ["tests/test_rv_BAI57.py"], ""),
     ("MUSE BAI57v2 người chấm vòng 2", ["tests/test_rv_BAI57v2.py"], ""),
     # MUSE-35-G1: 3.5 nhieu chi so tang 2 plan_metrics + chua_hieu loai chi_so (khong e2e: G2).

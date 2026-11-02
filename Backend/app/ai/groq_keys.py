@@ -257,14 +257,166 @@ def _headers(key: str) -> dict:
     }
 
 
+# ----------------------------------------------------------------------
+# LLM channel selection (MUSE-M1B-KENH)
+# ----------------------------------------------------------------------
+# Single interception point: every LLM call in the product goes through
+# chat_async below, so channel selection lives only here and no call site
+# changes. When LLM_PROVIDER is not exactly "muse", the original Groq
+# path runs untouched (same payload, same headers, same call order).
+# When it is "muse", the request goes to an OpenAI-compatible gateway
+# with a trimmed body, and any gateway failure falls back to the original
+# Groq payload. The gateway key is read from a file at call time and is
+# never logged, printed, put in an exception, or stored in a counter.
+PROVIDER_COUNTS: dict[str, int] = {}
+_MUSE_ALLOWED_FIELDS = ("model", "messages", "tools", "tool_choice")
+# Test-only transport injection. None in production, so the Groq path
+# constructs httpx.AsyncClient exactly as before. Tests set this to an
+# httpx.MockTransport to capture both Groq and gateway requests.
+_TEST_TRANSPORT = None
+
+
+def _count(name: str) -> None:
+    PROVIDER_COUNTS[name] = PROVIDER_COUNTS.get(name, 0) + 1
+
+
+def _current_purpose() -> str:
+    try:
+        from app.usage import meter
+
+        return str(meter._PURPOSE.get() or "other")
+    except Exception:
+        return "other"
+
+
+def _record(provider: str, fallback: str | None, ms: int) -> None:
+    _count(provider)
+    if fallback is not None:
+        _count("fallback_" + fallback)
+    logger.info("[LLM] provider=%s fallback=%s ms=%d purpose=%s",
+                provider, fallback if fallback is not None else "None",
+                ms, _current_purpose())
+
+
+def _async_client(timeout: float):
+    if _TEST_TRANSPORT is not None:
+        return httpx.AsyncClient(timeout=timeout, transport=_TEST_TRANSPORT)
+    return httpx.AsyncClient(timeout=timeout)
+
+
+def _muse_timeout() -> float:
+    try:
+        value = float(os.getenv("MUSE_TIMEOUT", "60") or "60")
+    except (TypeError, ValueError):
+        return 60.0
+    return value if value > 0 else 60.0
+
+
+def _read_muse_key() -> str | None:
+    path = os.getenv("MUSE_GW_KEY_FILE") or ""
+    if not path:
+        return None
+    try:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            key = line.strip()
+            if key:
+                return key
+    except OSError:
+        return None
+    return None
+
+
+def _muse_body(payload: dict) -> dict:
+    body: dict = {"model": os.getenv("MUSE_GW_MODEL") or "muse-spark",
+               "messages": payload.get("messages")}
+    for field in ("tools", "tool_choice"):
+        if field in payload:
+            body[field] = payload[field]
+    for field in payload:
+        if field not in _MUSE_ALLOWED_FIELDS:
+            _count("dropped_" + str(field))
+    return body
+
+
+def _muse_answer_is_empty(data) -> bool:
+    if not isinstance(data, dict):
+        return True
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        return True
+    message = choices[0].get("message") if isinstance(choices[0], dict) else None
+    if not isinstance(message, dict):
+        return True
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return False
+    tool_calls = message.get("tool_calls")
+    return not (isinstance(tool_calls, list) and tool_calls)
+
+
+async def _chat_muse(payload: dict) -> tuple[dict | None, str | None]:
+    """Try the Muse gateway. Return (data, None) on success, else (None, reason)."""
+    url = (os.getenv("MUSE_GW_URL") or "").strip()
+    if not url:
+        return None, "net"
+    key = _read_muse_key()
+    if key is None:
+        return None, "no_key"
+    body = _muse_body(payload)
+    try:
+        async with _async_client(_muse_timeout()) as client:
+            resp = await client.post(url, headers=_headers(key), json=body)
+    except httpx.TimeoutException:
+        return None, "timeout"
+    except Exception:
+        return None, "net"
+    if resp.status_code != 200:
+        return None, f"http_{resp.status_code}"
+    try:
+        data = resp.json()
+    except Exception:
+        return None, "bad_json"
+    if not isinstance(data, dict):
+        return None, "bad_json"
+    if _muse_answer_is_empty(data):
+        return None, "empty"
+    return data, None
+
+
 async def chat_async(payload: dict, timeout: float) -> dict:
-    """POST len Groq, tu doi key khi 429/401. Nem loi neu moi key deu hong."""
+    """POST len Groq, tu doi key khi 429/401. Nem loi neu moi key deu hong.
+
+    Channel selection (MUSE-M1B-KENH): LLM_PROVIDER=muse routes to the
+    Muse gateway first and falls back to the original Groq path below
+    on any gateway failure; any other value keeps the Groq path.
+    """
+    _t0 = time.monotonic()
+    provider = (os.getenv("LLM_PROVIDER") or "").strip().lower()
+    if provider == "muse":
+        data, reason = await _chat_muse(payload)
+        if data is not None:
+            _record("muse", None, int((time.monotonic() - _t0) * 1000))
+            return data
+        try:
+            result = await _chat_async_groq(payload, timeout)
+        except Exception:
+            _record("groq", reason, int((time.monotonic() - _t0) * 1000))
+            raise
+        _record("groq", reason, int((time.monotonic() - _t0) * 1000))
+        return result
+    result = await _chat_async_groq(payload, timeout)
+    _record("groq", None, int((time.monotonic() - _t0) * 1000))
+    return result
+
+
+async def _chat_async_groq(payload: dict, timeout: float) -> dict:
+    """Original Groq path, unchanged: POST, rotate keys on 429/401."""
     _load()
     if not _keys:
         raise RuntimeError("Chua cau hinh key Groq nao")
 
     last_err = "khong ro"
-    async with httpx.AsyncClient(timeout=timeout) as client:
+    async with _async_client(timeout) as client:
         for round_no in range(2):
             now = time.monotonic()
             candidates = _usable(now)
