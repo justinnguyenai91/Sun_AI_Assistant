@@ -19,7 +19,7 @@ def _read_yaml(path: Path) -> Dict[str, Any]:
 @dataclass(frozen=True)
 class _Matcher:
     canonical: str
-    pattern: re.Pattern
+    pattern: Any  # re.Pattern before MUSE-N9-REG; now _SynonymPattern (same search/finditer surface)
     gate_bare: str = ""
     gate_material: Tuple[str, ...] = ()
 
@@ -114,51 +114,281 @@ def _matcher_matches(matcher: _Matcher, text: str) -> bool:
     return matcher.pattern.search(text) is not None
 
 
+# --- Fast synonym patterns (MUSE-N9-REG) -----------------------------------
+# Boundary semantics are EXACTLY the ones the old regexes encoded (BAI59):
+# one shared boundary definition, symmetric on both sides, chosen by the
+# synonym's own first/last character.
+# - starts with Hangul: anything may precede except a digit or "_" (a digit
+#   before is a date value, not a boundary; Latin or Hangul may precede).
+# - starts with ASCII letter/digit: classic \b behaviour, plus a Hangul
+#   syllable before (script change is a boundary).
+# - starts with anything else: (?:^|\b), the old vi/en behaviour.
+# - ends with Hangul: end, \b, a following Hangul syllable, or a following
+#   ASCII letter/digit all close the match; ends otherwise: \b, end, or a
+#   following Hangul syllable.
+# - excluded_before stems block a synonym when one of them (optionally
+#   followed by one space) stands immediately before it.
+# - synonyms are tried longest-first, so a longer compound form wins over
+#   its own stem at the same position.
+#
+# The old code compiled ONE regex per spec with the guards and lookbehinds
+# repeated inside every alternative, all under re.IGNORECASE. That cost
+# ~2.7 s of cold start: re._compiler._optimize_charset re-processed the
+# repeated large charsets (\w, the Hangul range) once per alternative
+# (measured: guarded+IGNORECASE 1.80 s vs plain alternation 0.03 s for the
+# same synonym sets). _SynonymPattern instead compiles ONE plain
+# alternation (escaped synonyms, longest first, re.IGNORECASE) to find
+# candidate positions, then tries the branches at each candidate position
+# in the original order and checks the guards in Python. Group 1 of the
+# old pattern always covered exactly the synonym (the guards are
+# zero-width), so _SynonymMatch reports span(1) == span(0) == the synonym
+# span, as the old grouped pattern did.
+_LEFT_HANGUL_START = 0
+_LEFT_ASCII_START = 1
+_LEFT_OTHER_START = 2
+_RIGHT_HANGUL_END = 0
+_RIGHT_OTHER_END = 1
+
+# Characters that [A-Za-z0-9] also matches under re.IGNORECASE (the Unicode
+# case mates of ASCII letters), written as escapes: long s, Kelvin sign,
+# dotless i, dotted capital I. Verified against the root interpreter.
+_ASCII_CLASS_EXTRA = frozenset("\u017f\u212a\u0131\u0130")
+
+
+def _is_hangul_char(ch: str) -> bool:
+    return 0xAC00 <= ord(ch) <= 0xD7A3
+
+
+def _is_word_char(ch: str) -> bool:
+    # re \w for str patterns: alphanumeric (str.isalnum) or underscore.
+    return ch == "_" or ch.isalnum()
+
+
+def _chars_equal(a: str, b: str) -> bool:
+    """One-character equality under re.IGNORECASE (Unicode rules).
+
+    Two characters match when they are equal, share a one-character
+    lowercase, or share a one-character uppercase. U+0130 (dotted capital
+    I) is special: its full lowercase is two characters, but the regex
+    engine's simple mapping pairs it with "i"/"I", so it is handled
+    explicitly. Multi-character folds (e.g. sharp s -> "SS") never make
+    two single characters equal here, exactly as in the regex engine.
+    """
+    if a == b:
+        return True
+    if a == "\u0130" or b == "\u0130":
+        other = b if a == "\u0130" else a
+        return other == "i" or other == "I"
+    la, lb = a.lower(), b.lower()
+    if len(la) == 1 and la == lb:
+        return True
+    ua, ub = a.upper(), b.upper()
+    if len(ua) == 1 and ua == ub:
+        return True
+    return False
+
+
+def _literal_at(text: str, pos: int, lit: str) -> bool:
+    if pos < 0 or pos + len(lit) > len(text):
+        return False
+    for i, ch in enumerate(lit):
+        if not _chars_equal(text[pos + i], ch):
+            return False
+    return True
+
+
+def _left_guard_ok(kind: int, text: str, pos: int) -> bool:
+    if pos == 0:
+        return True
+    prev = text[pos - 1]
+    if kind == _LEFT_HANGUL_START:
+        return prev not in "0123456789_"
+    if kind == _LEFT_ASCII_START:
+        return _is_hangul_char(prev) or not _is_word_char(prev)
+    return _is_word_char(prev) != _is_word_char(text[pos])
+
+
+def _right_guard_ok(kind: int, text: str, end: int) -> bool:
+    if end == len(text):
+        return True
+    nxt = text[end]
+    if _is_hangul_char(nxt):
+        return True
+    if kind == _RIGHT_HANGUL_END:
+        if nxt.isascii() and nxt.isalnum():
+            return True
+        if nxt in _ASCII_CLASS_EXTRA:
+            return True
+    return _is_word_char(text[end - 1]) != _is_word_char(nxt)
+
+
+def _excluded_at(text: str, pos: int, stems: Tuple[str, ...]) -> bool:
+    for e in stems:
+        if _literal_at(text, pos - len(e), e):
+            return True
+        if _literal_at(text, pos - len(e) - 1, e + " "):
+            return True
+    return False
+
+
+def _fold_key(ch: str) -> str:
+    # First-character index key: characters that can be equal under
+    # _chars_equal share a key, except pairs joined only by a shared
+    # uppercase (dotless i vs i), which the second index covers.
+    if ch == "\u0130":
+        return "i"
+    return ch.casefold()
+
+
+class _SynonymMatch:
+    """Match object with the surface callers use: span/start/end/group.
+
+    The old pattern had exactly one group covering the whole match, so
+    group 0 and group 1 are the same span.
+    """
+
+    __slots__ = ("_text", "_start", "_end")
+
+    def __init__(self, text: str, start: int, end: int):
+        self._text = text
+        self._start = start
+        self._end = end
+
+    def _check(self, group: int) -> None:
+        if group not in (0, 1):
+            raise IndexError("no such group")
+
+    def span(self, group: int = 0) -> Tuple[int, int]:
+        self._check(group)
+        return (self._start, self._end)
+
+    def start(self, group: int = 0) -> int:
+        self._check(group)
+        return self._start
+
+    def end(self, group: int = 0) -> int:
+        self._check(group)
+        return self._end
+
+    def group(self, *groups: int):
+        if not groups:
+            groups = (0,)
+        out = []
+        for g in groups:
+            self._check(g)
+            out.append(self._text[self._start:self._end])
+        return out[0] if len(out) == 1 else tuple(out)
+
+    def __getitem__(self, group: int) -> str:
+        return self.group(group)
+
+
+class _SynonymPattern:
+    """Drop-in replacement for the per-spec guarded regex.
+
+    branches: list of (synonym, left_guard_kind, right_guard_kind) in the
+    original trial order (longest first). excluded: the spec's
+    excluded_before stems (lowercased). search/finditer/match reproduce
+    the old pattern's results; the plain alternation regex is only used
+    to locate candidate positions quickly.
+    """
+
+    def __init__(self, branches: List[Tuple[str, int, int]], excluded: Tuple[str, ...]):
+        self._branches = list(branches)
+        self._excluded = tuple(excluded)
+        self.pattern = "(" + "|".join(re.escape(b[0]) for b in self._branches) + ")"
+        self.flags = re.IGNORECASE
+        self._plain = re.compile(self.pattern, re.IGNORECASE)
+        self._by_fold: Dict[str, List[int]] = {}
+        self._by_upper: Dict[str, List[int]] = {}
+        for i, b in enumerate(self._branches):
+            first = b[0][0]
+            self._by_fold.setdefault(_fold_key(first), []).append(i)
+            up = first.upper()
+            if len(up) == 1:
+                self._by_upper.setdefault(up, []).append(i)
+
+    def _candidate_indices(self, ch: str) -> List[int]:
+        idx = set(self._by_fold.get(_fold_key(ch), ()))
+        up = ch.upper()
+        if len(up) == 1:
+            idx.update(self._by_upper.get(up, ()))
+        return sorted(idx)
+
+    def _match_at(self, text: str, pos: int) -> Optional[_SynonymMatch]:
+        if pos >= len(text):
+            return None
+        if self._excluded and _excluded_at(text, pos, self._excluded):
+            return None
+        for i in self._candidate_indices(text[pos]):
+            syn, left_kind, right_kind = self._branches[i]
+            if not _literal_at(text, pos, syn):
+                continue
+            if not _left_guard_ok(left_kind, text, pos):
+                continue
+            if not _right_guard_ok(right_kind, text, pos + len(syn)):
+                continue
+            return _SynonymMatch(text, pos, pos + len(syn))
+        return None
+
+    def search(self, text: str, pos: int = 0, endpos: Optional[int] = None) -> Optional[_SynonymMatch]:
+        if endpos is not None:
+            text = text[:endpos]
+        start = max(pos, 0)
+        while start <= len(text):
+            cand = self._plain.search(text, start)
+            if cand is None:
+                return None
+            m = self._match_at(text, cand.start())
+            if m is not None:
+                return m
+            start = cand.start() + 1
+        return None
+
+    def match(self, text: str, pos: int = 0, endpos: Optional[int] = None) -> Optional[_SynonymMatch]:
+        if endpos is not None:
+            text = text[:endpos]
+        if pos < 0:
+            pos = 0
+        if pos > len(text):
+            return None
+        return self._match_at(text, pos)
+
+    def fullmatch(self, text: str, pos: int = 0, endpos: Optional[int] = None) -> Optional[_SynonymMatch]:
+        if endpos is not None:
+            text = text[:endpos]
+        m = self.match(text, pos)
+        if m is not None and m.end() == len(text):
+            return m
+        return None
+
+    def finditer(self, text: str, pos: int = 0, endpos: Optional[int] = None):
+        if endpos is not None:
+            text = text[:endpos]
+        start = max(pos, 0)
+        while start <= len(text):
+            m = self.search(text, start)
+            if m is None:
+                return
+            yield m
+            start = m.end() if m.end() > start else start + 1
+
+    def __repr__(self) -> str:
+        return "_SynonymPattern(%r)" % (self.pattern,)
+
+
+def _synonym_branch(s: str) -> Tuple[str, int, int]:
+    if _is_hangul_char(s[0]):
+        left = _LEFT_HANGUL_START
+    elif s[0].isascii() and s[0].isalnum():
+        left = _LEFT_ASCII_START
+    else:
+        left = _LEFT_OTHER_START
+    right = _RIGHT_HANGUL_END if _is_hangul_char(s[-1]) else _RIGHT_OTHER_END
+    return (s, left, right)
+
+
 def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
-    # BAI59v3: ONE shared boundary definition, symmetric on both sides, per
-    # synonym (the guard depends on the synonym's own first/last character).
-    # Hangul is a word character, so plain \b never fires between two Hangul
-    # syllables, between a Latin code and a Hangul syllable, or vice versa.
-    # Script change IS a boundary; "_" (and a Latin/digit continuation) is not.
-    # - starts with Hangul: anything may precede except "_" (compound noun,
-    #   e.g. a stem after another stem, or a Latin/digit code before it).
-    # - starts with ASCII letter/digit: classic \b behaviour, plus a Hangul
-    #   syllable before (script change, e.g. a Korean word before a Latin stem).
-    # - starts with anything else (accented letter, "%", ...): keep (?:^|\b),
-    #   i.e. exactly the old behaviour for vi/en.
-    # - ends with Hangul: also allow a following Latin letter/digit (script
-    #   change the other way); ends otherwise: keep the old right guard.
-    # The range is written as raw \u escapes so this file holds no Hangul
-    # character (ratchet scans .py AST constants for Hangul; raw escapes
-    # are ASCII). Synonyms are tried longest-first inside one matcher so a
-    # longer compound form wins over its own stem at the same position.
-    # A spec may also list excluded_before stems: a synonym is then blocked
-    # when one of those stems (optionally followed by one space) stands
-    # immediately before it, e.g. a personnel subject before bare supply.
-    # The stems come from YAML at runtime, so this file still holds no
-    # Hangul literal.
-    _HAN = r"\uAC00-\uD7A3"
-
-    def _is_hangul(ch: str) -> bool:
-        # So sanh ma diem (ord), khong dung ky tu Hangul that: ratchet quet
-        # AST constants cua .py va se bat ky tu Hangul nao xuat hien o day.
-        return 0xAC00 <= ord(ch) <= 0xD7A3
-
-    def _guard_left(s: str) -> str:
-        if _is_hangul(s[0]):
-            # Chu so dung truoc (9월, 2026년) la gia tri ngay/thang, khong
-            # phai bien: chan so va '_' , van cho Latin (TMS입고) va Hangul
-            # (자재입고, 9월재고: truoc 재고 la 월) dung truoc.
-            return r"(?<![0-9_])"
-        if s[0].isascii() and s[0].isalnum():
-            return r"(?:(?<![\w])|(?<=[%s]))" % _HAN
-        return r"(?:^|\b)"
-
-    def _guard_right(s: str) -> str:
-        if _is_hangul(s[-1]):
-            return r"(?:\b|$|(?=[%s])|(?=[A-Za-z0-9]))" % _HAN
-        return r"(?:\b|$|(?=[%s]))" % _HAN
-
     matchers: List[_Matcher] = []
     for _, spec in (mapping or {}).items():
         canonical = str(spec.get("canonical") or "").strip()
@@ -174,16 +404,12 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
         if not parts:
             continue
         parts.sort(key=len, reverse=True)
-        _excl_branches: List[str] = []
+        _excl: List[str] = []
         for _e in (spec.get("excluded_before") or []):
             _e = str(_e or "").strip().lower()
             if not _e:
                 continue
-            _excl_branches.append(re.escape(_e))
-            _excl_branches.append(re.escape(_e + " "))
-        # Moi nhanh mot lookbehind rieng: Python bat lookbehind co dinh,
-        # khong chap nhan luan phien dai khac nhau trong cung mot cap.
-        _excl = "".join(r"(?<!%s)" % _b for _b in _excl_branches)
+            _excl.append(_e)
         # BAI59v4: subject-class gate, read from YAML (subject_gate: bare +
         # material class). The bare stem leaves the shared alternation and
         # gets its own matcher so the gate is checked per occurrence;
@@ -197,16 +423,10 @@ def _compile_synonyms(mapping: Dict[str, Any]) -> List[_Matcher]:
         )
         _normal = [s for s in parts if s != _gate_bare] if _gate_bare else parts
         if _normal:
-            alts = "|".join("%s%s%s%s" % (_guard_left(s), _excl, re.escape(s), _guard_right(s)) for s in _normal)
-            # Nhom bat 1 = phan khop (nhu truoc BAI59v3): tool_selector._metric_cua_cau doc hit.span(1). Guard la
-            # lookaround do rong 0 nen span(1) = dung phan khop.
-            pat = re.compile("(" + alts + ")", re.IGNORECASE)
+            pat = _SynonymPattern([_synonym_branch(s) for s in _normal], tuple(_excl))
             matchers.append(_Matcher(canonical=canonical, pattern=pat))
         if _gate_bare and _gate_bare in parts:
-            _gpat = re.compile(
-                "(%s%s%s%s)" % (_guard_left(_gate_bare), _excl, re.escape(_gate_bare), _guard_right(_gate_bare)),
-                re.IGNORECASE,
-            )
+            _gpat = _SynonymPattern([_synonym_branch(_gate_bare)], tuple(_excl))
             matchers.append(_Matcher(canonical=canonical, pattern=_gpat, gate_bare=_gate_bare, gate_material=_gate_material))
     return matchers
 
