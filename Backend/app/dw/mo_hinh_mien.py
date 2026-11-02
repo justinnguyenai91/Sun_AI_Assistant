@@ -87,7 +87,7 @@ SCHEMA = OBJ({
     "vai_tro_canh": OBJ({v: LIST(_CANH, True) for v in VAI_TRO}),
     "ten_loai": DICT(STR_NE, _TEN, True),   # khoa la ten loai: phai khop tap loai B dung (kiem o nap_b), nen khong gom
     "chi_so": DICT(STR_NE, OBJ({"cap_thap_nhat": LIST(LOAI, True), "cap_loc_api": LIST(LOAI)},
-                               {"nguon": STR, "ghi_chu": STR, "can_kiem": BOOL}), True),
+                               {"nguon": STR, "ghi_chu": STR, "can_kiem": BOOL, "metrics": LIST(STR_NE)}), True), 
     "gop_len_cha": OBJ({"so_dem": ENUM("cong"), "ti_le": ENUM("tinh_lai_tu_tu_mau")}),
     "luat": LIST(OBJ({"ma": STR_NE, "cap": LIST(LOAI), "noi_dung": STR_NE}, {
         "truc": OBJ({
@@ -107,7 +107,7 @@ SCHEMA = OBJ({
         "la_cuoi": DICT(LOAI, OBJ({}, {"cot": STR_NE, "gia_tri": STR_NE, "tu_cap_cha": LOAI, "va_khong_co": LIST(LOAI)})),
         "loai_tram": OBJ({"may": _LOAI_TRAM, "nguoi": _LOAI_TRAM, "khong": _LOAI_TRAM}),
     }),
-})
+}, {"unmapped": LIST(STR_NE)})
 
 
 def nap_a(duong_a=None):
@@ -331,6 +331,34 @@ def _cay_chua(chua):
     return cha_cua, goc, cay_cua
 
 
+def _allowed_metrics(duong_b=None):
+    """Allowed metric keys for B chi_so metrics / unmapped: ontology.metrics
+    keys plus khung.chi_so_them. Read from the ontology.yaml next to the B
+    file, else from the shipped config dir. None when unreadable: the
+    caller then still checks duplicates, but not membership."""
+    base = os.path.dirname(os.path.abspath(duong_b or DUONG_B))
+    for path in (os.path.join(base, "ontology.yaml"), os.path.join(CONFIG, "ontology.yaml")):
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                ont = nap_chat(f)
+        except YamlChatLoi:
+            return None
+        if not isinstance(ont, dict):
+            return None
+        khung = ont.get("khung")
+        them = khung.get("chi_so_them") if isinstance(khung, dict) else None
+        metrics = ont.get("metrics")
+        if not isinstance(metrics, dict):
+            return None
+        allowed = set(metrics)
+        if isinstance(them, list):
+            allowed.update(x for x in them if isinstance(x, str))
+        return allowed
+    return None
+
+
 def nap_b(duong_b=None, duong_a=None):
     """Nap B, kiem hinh dang theo SCHEMA va moi tham chieu loai cap / canh voi A cua TUNG nha may.
     Loi -> MoHinhMienLoi (liet ke het trong mot pha)."""
@@ -477,6 +505,28 @@ def nap_b(duong_b=None, duong_a=None):
         loi.append("%s %r invalid: not %s root (%s)" % ("to_chuc.goc", goc_tc, "'chua'", goc))
     elif not canh_to_chuc(b):
         loi.append("%s %r: %s tree under root empty" % ("to_chuc.goc", goc_tc, "'chua'"))
+    # Design 5.1 section 3.1: a metric belongs to at most one B item, and
+    # every listed metric must be an ontology metric or a khung extra;
+    # unmapped keys must be known too and must not overlap any item.
+    allowed = _allowed_metrics(duong_b)
+    owner = {}
+    for item, spec in sorted(b["chi_so"].items()):
+        for metric in spec.get("metrics") or []:
+            if allowed is not None and metric not in allowed:
+                loi.append("chi_so.%s.metrics: metric %r not in ontology.metrics or khung.chi_so_them" % (item, metric))
+            if metric in owner:
+                loi.append("metric %r in chi_so.%s and chi_so.%s" % (metric, owner[metric], item))
+            else:
+                owner[metric] = item
+    seen_unmapped = set()
+    for metric in b.get("unmapped") or []:
+        if allowed is not None and metric not in allowed:
+            loi.append("unmapped: metric %r not in ontology.metrics or khung.chi_so_them" % metric)
+        if metric in owner:
+            loi.append("unmapped metric %r also in chi_so.%s" % (metric, owner[metric]))
+        if metric in seen_unmapped:
+            loi.append("unmapped metric %r twice" % metric)
+        seen_unmapped.add(metric)
     if VAI_TRO[0] not in b["kg"]["rel"]:   # cay to chuc (canh 'chua') la khung cua KG
         loi.append("kg.rel needs %s" % VAI_TRO[0])
     if loi:
