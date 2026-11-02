@@ -5437,6 +5437,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _blocked_metrics_mm = {str(b.get("metric")) for b in _f51_blocked_mm if isinstance(b, dict)}
                             _mm_runs = [r for r in _mm_runs if str(r.get("metric")) not in _blocked_metrics_mm]
 
+                        # MUSE-51-G5: factories asked for that added no rows to the
+                        # cross-factory total, as (factory, reason) with reason
+                        # "error" or "empty"; filled after the per-factory runs.
+                        _f51_missing_mm = []
+
                         def _f51_note_lines_mm(_lg):
                             from app.planner import thuc_the as _tt_f51
 
@@ -5446,6 +5451,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             if _f51_blocked_mm:
                                 _lines.append(_f51_blocked_text(_f51_blocked_mm, _lg))
                             _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_tt_f51.ten_hien_thi(f)) for f in _f51_denied_mm]
+                            _lines += [ktl.cau("frame_51_total_missing", _lg, factory=_tt_f51.ten_hien_thi(f), reason=ktl.cau("frame_51_total_missing_" + why, _lg)) for f, why in _f51_missing_mm]
                             return "\n".join([x for x in _lines if x])
 
                         def _f51_has_note():
@@ -5553,7 +5559,15 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             planner_response["data"] = [r for p in _mm_parts for r in p["rows"]]
                             planner_response["count"] = len(planner_response["data"])
                             _multi_parts_mm = _mm_parts
+                            # MUSE-51-G5: a total needs at least two factories that
+                            # returned rows; the others are named in the note.
+                            _contrib_mm = [f for f in _f51_factories_mm if any(p.get("factory") == f and p.get("rows") for p in _mm_parts)]
                             if len(_f51_factories_mm) > 1:
+                                for _fac_miss_mm in _f51_factories_mm:
+                                    if _fac_miss_mm not in _contrib_mm:
+                                        _failed_mm = any(p.get("factory") == _fac_miss_mm and p.get("error") for p in _mm_parts)
+                                        _f51_missing_mm.append((_fac_miss_mm, "error" if _failed_mm else "empty"))
+                            if len(_contrib_mm) > 1:
                                 # MUSE-51-G3-V3 total begin
                                 # Totals use only columns declared in the ontology. A column
                                 # adds up only when the metric it maps to, by its own key or

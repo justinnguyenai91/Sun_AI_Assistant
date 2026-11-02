@@ -627,11 +627,15 @@ _G5_TIMEOUT = httpx.ReadTimeout("slow", request=_G5_REQ)
 _G5_ROWS = {"FAC01": [{"lineCode": "L1", "planQty": 200, "actualQty": 100, "factoryCode": "FAC01"}],
             "DJVN1": [{"lineCode": "L1", "planQty": 250, "actualQty": 200, "factoryCode": "DJVN1"}]}
 
+# The reply follows the language of the question, so each locale asks in its own language.
+_G5_QUESTION = {"vi": "san luong TMS va DJVN hom nay", "en": "production of TMS and DJVN today", "ko": "TMS 와 DJVN 오늘 생산량"}
+_G5_PERIOD = {"vi": "hom nay", "en": "today", "ko": "오늘"}
+
 
 def _g5_ask(loc, fail=None, rows=None):
     FAIL_BY_FACTORY[0] = fail
     try:
-        return ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat",
+        return ask(_G5_QUESTION[loc], "tms", "san_luong", ["actual_production_qty"], [], _G5_PERIOD[loc], "bat",
                    factories=["TMS", "DJVN"], loc=loc, rows=rows)
     finally:
         FAIL_BY_FACTORY[0] = None
