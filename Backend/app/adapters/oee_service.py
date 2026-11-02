@@ -43,6 +43,7 @@ import json
 import time
 import logging
 import asyncio
+import weakref
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -324,6 +325,11 @@ def _qty(v: Any) -> Optional[float]:
     return f if math.isfinite(f) else None
 
 
+# Per-instance cache of factory start hours: {service: {factory: 'HH:MM'}};
+# weak keys so a dropped service object takes its cache with it.
+_FACTORY_START_HOUR_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, str]]" = weakref.WeakKeyDictionary()
+
+
 class OeeService:
     def __init__(self) -> None:
         self._cache: Dict[Tuple, Tuple[float, Any]] = {}
@@ -473,7 +479,7 @@ class OeeService:
         or when the row is missing — callers fall back to the yaml default
         (dem_serial_service.factory_day_start)."""
         key = str(factory or "").strip().upper()
-        cache = self.__dict__.setdefault("_factory_start_hour_cache", {})
+        cache = _FACTORY_START_HOUR_CACHE.setdefault(self, {})
         if key in cache:
             return cache[key]
         from app.adapters import dem_serial_service as _dss

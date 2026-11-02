@@ -18,6 +18,7 @@ import logging
 import math
 import re
 import unicodedata
+import weakref
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -309,7 +310,11 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             if bdv in known:
                 continue
             later = [s for s in all_starts if s > bdv]
-            end = later[0] if later else bdv + timedelta(hours=12)
+            # No later start on this line: the shift end is unknown, so no
+            # segment is invented (no guessed shift length).
+            if not later:
+                continue
+            end = later[0]
             if end > bdv:
                 rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
                              "fixed_start_at": bdv, "fixed_end_at": end, "excluded": False})
@@ -324,6 +329,9 @@ FACTORY_START_CODE = "ST00000001"  # "Factory Start Hour of Day" in Factory Conf
 SHIFT_1_NAME = "SHIFT 1"
 SOURCE_FACTORY_CONFIG = "factory_config"
 SOURCE_DEFAULT = "mac_dinh"
+# Per-service cache of resolved production-day starts: {service: {routing: (hour, source)}};
+# weak keys so a dropped service object takes its cache with it.
+_FACTORY_DAY_START_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, Tuple[str, str]]]" = weakref.WeakKeyDictionary()
 
 
 def parse_factory_start_hour(rows: Any) -> Optional[str]:
@@ -360,10 +368,9 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
     A service may implement factory_start_hour itself (OeeService does);
     otherwise its _fetch_all is called with the configuration path."""
     key = str(routing or "").strip().upper()
-    cache = None
     try:
-        cache = svc.__dict__.setdefault("_factory_day_start_cache", {})
-    except Exception:
+        cache = _FACTORY_DAY_START_CACHE.setdefault(svc, {})
+    except TypeError:  # not weak-referenceable / not hashable: no cache
         cache = None
     if cache is not None and key in cache:
         return cache[key]
