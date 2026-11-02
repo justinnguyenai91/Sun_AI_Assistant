@@ -6,6 +6,10 @@ tier (flag on) reaches production_intraday; flag off, no window, a non-shift
 window, an incomplete window, or overtime (tang ca / overtime) stays blocked
 with dh_huong_dan. No Groq / MES / DB / Redis: fake LLM, fake MES replay,
 in-memory cache, fixed clock. Run from Backend: python3 tests/test_32r_c.py
+MUSE-32S-V3C update: with several lines, each line counts from the start of
+its own running shift (fixture calendar on Mes.lich); WANT, END_LATEST and
+LINE_STARTS below are computed from that fixture, never copied from product
+output.
 """
 import os as _os_ga, sys as _sys_ga
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
@@ -241,7 +245,8 @@ def scan(vn_hhmm, qty, line="L1", final="Y", day=D):
 
 
 SCANS = [scan("04:59", 7), scan("05:00", 11, "L2"), scan("05:59", 13), scan("06:00", 17), scan("08:15", 100), scan("09:00", 25, "L2"), scan("09:30", 400, final="N"), scan("10:29", 3), scan("10:30", 1000), scan("10:45", 5000)]
-WANT = 11 + 13 + 17 + 100 + 25 + 3
+# WANT is no longer a hand-summed constant: it is computed independently
+# from the fixture (SCANS + Mes.lich) by expected_total() below.
 
 
 class Mes:
@@ -270,6 +275,50 @@ class Mes:
 
     def uninstall(self):
         get_oee_service()._fetch_all = self._saved
+
+
+def _instant(text):
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S.000Z").replace(tzinfo=timezone.utc)
+
+
+def _line_windows(lich):
+    wins = {}
+    for entry in lich:
+        line = entry["process"]["line"]["code"]
+        wins[line] = (_instant(entry["startDateTime"]), _instant(entry["endDateTime"]))
+    return wins
+
+
+def expected_total(rows, lich, now):
+    """Independent expectation from the fixture alone (de-bai rule: each
+    line counts from the start of ITS OWN running shift; the factory total
+    is the sum over the lines). A row counts when it is final
+    (finalYn == "Y") and its productionTime lies in [the line's shift
+    start, the earlier of the line's shift end and `now`): a shift that is
+    still running is counted up to now."""
+    wins = _line_windows(lich)
+    now_utc = now.astimezone(timezone.utc)
+    total = 0
+    for row in rows:
+        if row.get("finalYn") != "Y":
+            continue
+        win = wins.get(row.get("lineCode"))
+        if win is None:
+            continue
+        start, end = win
+        if start <= _instant(row["productionTime"]) < min(end, now_utc):
+            total += row["serialQty"]
+    return total
+
+
+_FIXTURE = Mes()
+WANT = expected_total(SCANS, _FIXTURE.lich, NOW)
+# Latest shift end in the fixture calendar (Vietnam time): the endmark a
+# "to the end of the shift" answer must name.
+END_LATEST = max(end for _, end in _line_windows(_FIXTURE.lich).values()).astimezone(VN).strftime("%H:%M")
+# Per-line shift starts the answer must name, from the fixture calendar
+# ("L1 05:00", "L2 07:00" on this fixture).
+LINE_STARTS = ["%s %s" % (line, win[0].astimezone(VN).strftime("%H:%M")) for line, win in sorted(_line_windows(_FIXTURE.lich).items())]
 
 
 class Ctx:
@@ -306,11 +355,11 @@ def frame(phrase, end):
 
 RUNS = [
     ("sản lượng từ đầu ca tới giờ", "vi", frame("từ đầu ca tới giờ", "bay_gio"), "10:30"),
-    ("sản lượng từ đầu ca đến hết ca hôm nay", "vi", frame("từ đầu ca đến hết ca hôm nay", "het_ca"), "14:00"),
+    ("sản lượng từ đầu ca đến hết ca hôm nay", "vi", frame("từ đầu ca đến hết ca hôm nay", "het_ca"), END_LATEST),
     ("output since the start of the shift", "en", frame("since the start of the shift", "bay_gio"), "10:30"),
-    ("output from the start of the shift to the end of the shift today", "en", frame("from the start of the shift to the end of the shift today", "het_ca"), "14:00"),
+    ("output from the start of the shift to the end of the shift today", "en", frame("from the start of the shift to the end of the shift today", "het_ca"), END_LATEST),
     ("오늘 교대 시작부터 지금까지 생산량", "ko", frame("교대 시작부터 지금까지", "bay_gio"), "10:30"),
-    ("오늘 교대 시작부터 교대 끝까지 생산량", "ko", frame("교대 시작부터 교대 끝까지", "het_ca"), "14:00"),
+    ("오늘 교대 시작부터 교대 끝까지 생산량", "ko", frame("교대 시작부터 교대 끝까지", "het_ca"), END_LATEST),
 ]
 
 
@@ -363,7 +412,7 @@ def e2e_checks():
                     set_flag(False)
                 txt = str(body.get("chat_text") or "")
                 guide = dau_hieu_ca.cau_huong_dan(locale)
-                check("e2e reaches intraday [%s]" % tag, r.status_code == 200 and len(mes.scan_calls()) == 1 and WANT in nums(txt) and "05:00" in txt, (r.status_code, txt[:200], mes.scan_calls()[:1]))
+                check("e2e reaches intraday [%s]" % tag, r.status_code == 200 and len(mes.scan_calls()) == 1 and WANT in nums(txt) and all(s in txt for s in LINE_STARTS), (r.status_code, txt[:200], mes.scan_calls()[:1]))
                 check("e2e correct end and no guidance [%s]" % tag, endmark in txt and body.get("abstain") is None and guide not in txt, (txt[:200], body.get("abstain")))
 
         cache.store.clear()
