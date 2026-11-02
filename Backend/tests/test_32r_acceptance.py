@@ -343,6 +343,13 @@ guarded("G1", g1)
 def g2():
     # --- hieu_cau.kiem_khung_thoi_gian
     K = getattr(hc, "kiem_khung_thoi_gian", None)
+    # 3.2-R v4 (S2 02/11): a rejected model frame keeps nothing of itself and
+    # gets the same sentence-only deterministic fallback as an empty frame, so
+    # "rejected" means: result == what {"kieu": "khong_ro"} gives for the same
+    # sentence (khong_ro when the sentence holds no certain phrase).
+    def _empty(cau):
+        return frame_of(K({"kieu": "khong_ro"}, cau)) if K is not None else {"kieu": "khong_ro"}
+    E1, E3 = _empty(SENT1), _empty(SENT3)
     cases = [
         ("G2-1 bare frame accepted", SENT1, FRAME_SANG_GIO, lambda r: r.get("kieu") == "trong_ngay" and r.get("bat_dau") == "dau_ca"),
         ("G2-2 wrapped {thoi_gian:{...}} accepted", SENT1, {"thoi_gian": FRAME_SANG_GIO},
@@ -353,19 +360,19 @@ def g2():
         ("G2-4 upper case + accent in nested ngay.vi_tri folded", SENT1,
          dict(FRAME_SANG_GIO, bat_dau="Đầu_Ca", ngay={"vi_tri": "Nay"}),
          lambda r: r.get("bat_dau") == "dau_ca" and (r.get("ngay") or {}).get("vi_tri") == "nay"),
-        ("G2-5 unknown kind -> khong_ro", SENT1, dict(FRAME_SANG_GIO, kieu="luc_nao_do"), lambda r: r.get("kieu") == "khong_ro"),
+        ("G2-5 unknown kind -> khong_ro", SENT1, dict(FRAME_SANG_GIO, kieu="luc_nao_do"), lambda r: r == E1),
         ("G2-6 unknown enum value (ket_thuc) -> khong_ro", SENT1, dict(FRAME_SANG_GIO, ket_thuc="luc_xe_chieu"),
-         lambda r: r.get("kieu") == "khong_ro"),
+         lambda r: r == E1),
         ("G2-7 unknown ngay.vi_tri -> khong_ro", SENT1, dict(FRAME_SANG_GIO, ngay={"vi_tri": "tuong_lai"}),
-         lambda r: r.get("kieu") == "khong_ro"),
+         lambda r: r == E1),
         ("G2-8 nguyen_van not a substring of the sentence -> khong_ro", SENT1, dict(FRAME_SANG_GIO, nguyen_van="chieu hom qua"),
-         lambda r: r.get("kieu") == "khong_ro" and "chieu hom qua" not in json.dumps(r, ensure_ascii=False)),
+         lambda r: r == E1 and "chieu hom qua" not in json.dumps(r, ensure_ascii=False)),
         ("G2-9 gio_bat_dau_nguyen_van not in sentence -> khong_ro", SENT3, dict(FRAME_6H, gio_bat_dau_nguyen_van="7h"),
-         lambda r: r.get("kieu") == "khong_ro"),
+         lambda r: r == E3 and "7h" not in json.dumps(r, ensure_ascii=False)),
         ("G2-10 digits outside *_nguyen_van (bat_dau='06:00') -> khong_ro", SENT3, dict(FRAME_6H, bat_dau="06:00"),
-         lambda r: r.get("kieu") == "khong_ro"),
+         lambda r: r == E3 and "06:00" not in json.dumps(r, ensure_ascii=False)),
         ("G2-11 model-invented from/to -> khong_ro", SENT1, dict(FRAME_SANG_GIO, **{"from": "2026-10-21"}),
-         lambda r: r.get("kieu") == "khong_ro"),
+         lambda r: r == E1 and "2026-10-21" not in json.dumps(r, ensure_ascii=False)),
         ("G2-12 valid hour frame keeps the copied phrase", SENT3, FRAME_6H,
          lambda r: r.get("kieu") == "trong_ngay" and r.get("gio_bat_dau_nguyen_van") == "6h"),
         ("G2-13 non-dict garbage -> khong_ro, no raise", SENT1, "not json at all", lambda r: r.get("kieu") == "khong_ro"),
@@ -390,9 +397,10 @@ def g2():
         ("G2-17 understand_time: accented enum folded", lambda p: jtxt(dict(FRAME_SANG_GIO, kieu="trong_ngày", ket_thuc="bay_giờ")), SENT1,
          lambda r: frame_of(r).get("kieu") == "trong_ngay" and frame_of(r).get("ket_thuc") == "bay_gio"),
         ("G2-18 understand_time: invented enum -> khong_ro", lambda p: jtxt(dict(FRAME_SANG_GIO, bat_dau="luc_nao")), SENT1,
-         lambda r: frame_of(r).get("kieu") == "khong_ro"),
+         lambda r: frame_of(r) == E1),
         ("G2-19 understand_time: model copies a phrase not in the sentence -> khong_ro",
-         lambda p: jtxt(dict(FRAME_SANG_GIO, nguyen_van="chieu qua")), SENT1, lambda r: frame_of(r).get("kieu") == "khong_ro"),
+         lambda p: jtxt(dict(FRAME_SANG_GIO, nguyen_van="chieu qua")), SENT1,
+         lambda r: frame_of(r) == E1 and "chieu qua" not in json.dumps(frame_of(r), ensure_ascii=False)),
         ("G2-20 understand_time: 429 -> {'loi': code}, no raise", lambda p: RuntimeError("HTTP 429 Too Many Requests"), SENT1,
          lambda r: isinstance(r, dict) and bool(r.get("loi"))),
         ("G2-21 understand_time: broken JSON -> {'loi': code}", lambda p: "{not json", SENT1,
