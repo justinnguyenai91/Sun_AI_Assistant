@@ -2128,6 +2128,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
             _f51_indexes = _g3_chi_so if _g3_chi_so else {}
             if isinstance(_f51_frame, dict) and _f51_frame.get("chi_so"):
                 _f51_plan = await _frame_51_plan(_f51_frame, _f51_resolved, _f51_indexes, _f51_b, _g3_filter_keys, _g3_fc_api, tool_plan)
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): declaration errors propagate, never swallowed
+            raise
         except Exception as _e_f51:
             logger.warning("[F51] plan failed, old path answers: %s", type(_e_f51).__name__)
             _f51_plan = None
@@ -5494,7 +5496,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _tp_single["args"] = _args_single
                                 planner_request["_tool_plan"] = _tp_single
                             planner_response = await _execute_tra_kho_chon_lai(planner_request)
-                            if _f51_note_lines_mm(locale):
+                            _f51_note_cur = _f51_note_lines_mm(locale)
+                            if _f51_note_cur:
                                 _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         elif not _mm_runs:
                             return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
@@ -5729,7 +5732,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
                             elif _mm_unsup and not planner_response["data"]:
                                 return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
-                            if _f51_note_lines_mm(locale):
+                            _f51_note_cur = _f51_note_lines_mm(locale)
+                            if _f51_note_cur:
                                 _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         if isinstance(planner_response, dict) and _mm_has_period:
                             try:

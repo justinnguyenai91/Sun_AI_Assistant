@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import logging
 import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO propagates
 from app.ai import khung_tra_loi as ktl
+
+logger = logging.getLogger(__name__)
 
 DEM_G3: Dict[str, int] = {
     "khong_khung": 0,
@@ -75,6 +78,53 @@ def load_b() -> Dict[str, Any]:
     out = dict(model)
     out["doi_tuong_loai"] = load_frame_mapping()
     return out
+
+
+_HQ_CACHE: Optional[Tuple[str, Tuple[str, ...]]] = None
+
+
+def headquarters() -> Tuple[str, Tuple[str, ...]]:
+    """(headquarters code, headquarters names) of B, cached after the first successful load.
+
+    A failed load is not cached and yields ("", ()): no element can then match a headquarters name.
+    Moved here from hieu_cau (MUSE-51-T1): B access and B name comparison belong with the
+    other B loading in this module, and the name comparison itself uses the single
+    normalizer of the domain model.
+    """
+    global _HQ_CACHE
+    if _HQ_CACHE is not None:
+        return _HQ_CACHE
+    try:
+        from app.dw import mo_hinh_mien
+
+        b = mo_hinh_mien.nap_b()
+        hq = b.get("hq") if isinstance(b, dict) else None
+        if not isinstance(hq, dict):
+            return "", ()
+        names: List[str] = []
+        for key in ("ten_vi", "ten_en", "ten_ko"):
+            value = hq.get(key)
+            names.extend(str(x) for x in value if isinstance(value, list))
+        code = hq.get("ma")
+        out = (code if isinstance(code, str) and code else "", tuple(names))
+    except Exception:
+        logger.exception("[NodeFilters] could not read the headquarters entry of the domain model")
+        return "", ()
+    _HQ_CACHE = out
+    return out
+
+
+def is_headquarters_name(verbatim: str, names: Tuple[str, ...]) -> bool:
+    """True when the verbatim element is a headquarters name of B (exact name, case/diacritic-insensitive)."""
+    if not names:
+        return False
+    from app.dw.mo_hinh_mien import ten_chuan
+    from app.planner.hieu_cau import _bo_dau, _chuan
+
+    for name in names:
+        if ten_chuan(verbatim) == ten_chuan(name) or _bo_dau(_chuan(verbatim)) == _bo_dau(_chuan(name)):
+            return True
+    return False
 
 
 async def load_indexes(factory: str, extra_factories: Any = ()) -> Dict[str, Any]:

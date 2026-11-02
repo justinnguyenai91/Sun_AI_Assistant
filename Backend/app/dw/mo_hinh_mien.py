@@ -513,17 +513,17 @@ def nap_b(duong_b=None, duong_a=None):
     for item, spec in sorted(b["chi_so"].items()):
         for metric in spec.get("metrics") or []:
             if allowed is not None and metric not in allowed:
-                loi.append("chi_so.%s.metrics: metric %r not in ontology.metrics or khung.chi_so_them" % (item, metric))
+                loi.append("chi_so.%s.metrics: %r unknown" % (item, metric))
             if metric in owner:
-                loi.append("metric %r in chi_so.%s and chi_so.%s" % (metric, owner[metric], item))
+                loi.append("metric %r twice: %s, %s" % (metric, owner[metric], item))
             else:
                 owner[metric] = item
     seen_unmapped = set()
     for metric in b.get("unmapped") or []:
         if allowed is not None and metric not in allowed:
-            loi.append("unmapped: metric %r not in ontology.metrics or khung.chi_so_them" % metric)
+            loi.append("unmapped: metric %r unknown" % metric)
         if metric in owner:
-            loi.append("unmapped metric %r also in chi_so.%s" % (metric, owner[metric]))
+            loi.append("unmapped metric %r twice: %s" % (metric, owner[metric]))
         if metric in seen_unmapped:
             loi.append("unmapped metric %r twice" % metric)
         seen_unmapped.add(metric)

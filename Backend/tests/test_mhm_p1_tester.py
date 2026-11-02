@@ -235,8 +235,12 @@ try:
           not lech_a and len(b_nap["_cot_fk"]) == len(bc.KG_TREE) and len(b_nap["_id"]) == len({y for x in bc.KG_TREE for y in (x[0], x[5])}),
           lech_a)   # MHM-P2b1: moi canh / nut cay KG (cu + cay moi)
     # khoa cap 1 cua B ngoai tai lieu = thong tin (kg la phan P1 hop le; gop_len_cha la 2.3)
-    ngoai = sorted(set(b_that) - {"vai_tro_canh", "ten_loai", "chi_so", "luat", "hq", "gop_len_cha", "kg"})
-    check("B khong co muc cap 1 la ngoai {vai_tro_canh, ten_loai, chi_so, luat, hq, gop_len_cha, kg}", not ngoai, ngoai)
+    # MUSE-51-T1 (noi tap khoa co ly do, S2 cham rieng): unmapped la khai bao cua thiet ke 5.1 muc 3.1 — metric
+    # KHONG thuoc mot muc 2.3 nao (khong cap / khong nguon don), nen khong the la muc chi_so (tap chi_so phai
+    # dung bang 2.3, va muc chi_so phai co cap_thap_nhat khac rong); nap_b kiem unmapped theo ontology.metrics +
+    # khung.chi_so_them va khong trung muc nao, test_luoc_do doc unmapped de khep du metric ontology.
+    ngoai = sorted(set(b_that) - {"vai_tro_canh", "ten_loai", "chi_so", "luat", "hq", "gop_len_cha", "kg", "unmapped"})
+    check("B khong co muc cap 1 la ngoai {vai_tro_canh, ten_loai, chi_so, luat, hq, gop_len_cha, kg, unmapped}", not ngoai, ngoai)
     # tai lieu 2.3: khong chi so nao tu nghi ra
     check("la_cuoi: process cot final_yn gia tri 'Y'; tram = tu process va khong co equipment_id",
           b_that["kg"]["la_cuoi"] == {"process": {"cot": "final_yn", "gia_tri": "Y"},

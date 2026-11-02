@@ -836,6 +836,29 @@ for _f, _cnt in BASELINE_BO_SUNG_B109C.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-51-G3 (recorded by MUSE-51-T1): the 5 Korean
+# strings of the new frame-51 entries in the shared answer-frame source
+# ai/khung_tra_loi.py, the one common source for user-facing sentences.
+# Pinned by hash, so any further Korean string in that file still trips the ratchet.
+BASELINE_BO_SUNG_51G3 = {
+    'ai/khung_tra_loi.py': {
+        # multi_run_error_detail: the data could not be fetched, retry in a few minutes
+        '27222fd2e477': 1,
+        # frame_51_blocked: the metric only reaches the given level
+        'e39d9dbf9b02': 1,
+        # frame_51_no_permission: no permission for that factory's data, not queried
+        '4dd063f90a70': 1,
+        # frame_51_factory_title: per-factory section title
+        'fd561665669f': 1,
+        # frame_51_no_total: metric kind not declared, no cross-factory total added
+        'cd90a109d42f': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_51G3.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

@@ -1052,52 +1052,10 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
 # ------------------------------------------------------------------ MUSE-51-G2: factories in the frame
 # Design 5.1 section 3.4: nha_may_nguyen_van may be a string or a list of strings; each element must be
 # a substring of the sentence (the same rule _kiem applies) and is then resolved deterministically: a
-# headquarters name of B (hq ten_vi / ten_en / ten_ko, read through mo_hinh_mien.nap_b) yields the B
+# headquarters name of B (hq ten_vi / ten_en / ten_ko, read through node_filters.headquarters) yields the B
 # headquarters code; any other element goes through thuc_the.nha_may_trong_cau and
 # factory_registry.api_code. An element that resolves to no code is dropped from nha_may and reported
 # in chua_hieu as a doi_tuong item. No headquarters name is ever written in code.
-_HQ_CACHE: Optional[Tuple[str, Tuple[str, ...]]] = None
-
-
-def _hq_b() -> Tuple[str, Tuple[str, ...]]:
-    """(headquarters code, headquarters names) of B, cached after the first successful load.
-
-    A failed load is not cached and yields ("", ()): no element can then match a headquarters name.
-    """
-    global _HQ_CACHE
-    if _HQ_CACHE is not None:
-        return _HQ_CACHE
-    try:
-        from app.dw import mo_hinh_mien
-
-        b = mo_hinh_mien.nap_b()
-        hq = b.get("hq") if isinstance(b, dict) else None
-        if not isinstance(hq, dict):
-            return "", ()
-        names: List[str] = []
-        for key in ("ten_vi", "ten_en", "ten_ko"):
-            names.extend(_chuoi_list(hq.get(key)))
-        code = hq.get("ma")
-        out = (code if isinstance(code, str) and code else "", tuple(names))
-    except Exception:
-        logger.exception("[HieuCau] could not read the headquarters entry of the domain model")
-        return "", ()
-    _HQ_CACHE = out
-    return out
-
-
-def _la_ten_hq(nv: str, names: Tuple[str, ...]) -> bool:
-    """True when the verbatim element is a headquarters name of B (exact name, case/diacritic-insensitive)."""
-    if not names:
-        return False
-    from app.dw.mo_hinh_mien import ten_chuan
-
-    for name in names:
-        if ten_chuan(nv) == ten_chuan(name) or _bo_dau(_chuan(nv)) == _bo_dau(_chuan(name)):
-            return True
-    return False
-
-
 def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[List[str], List[dict], List[str]]]:
     """Resolve nha_may_nguyen_van -> (api codes, chua_hieu items, verbatim elements), or None.
 
@@ -1112,7 +1070,9 @@ def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[
         return None
     if not elements:
         return None
-    code_hq, names_hq = _hq_b()
+    from app.planner import node_filters as _nf_hq
+
+    code_hq, names_hq = _nf_hq.headquarters()
     codes: List[str] = []
     chua: List[dict] = []
     verbatim: List[str] = []
@@ -1121,7 +1081,7 @@ def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[
         if nv is None:
             continue
         verbatim.append(nv)
-        if code_hq and _la_ten_hq(nv, names_hq):
+        if code_hq and _nf_hq.is_headquarters_name(nv, names_hq):
             found = [code_hq]
         else:
             found = []
