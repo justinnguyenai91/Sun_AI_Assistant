@@ -494,8 +494,25 @@ def case_rejected_frame():
     check("R7 rejected frame without sentence phrase asks back", isinstance(r, KT.HoiLai), r)
 
 
+def case_intraday_number_types():
+    # MES sends serialQty as JSON int. The image runs Python 3.11, where int
+    # has no is_integer(); tier 1 runs 3.12, so check the type, not only the
+    # text (B1 real MES 02/11: AttributeError in _fmt on every answer).
+    from app.adapters import production_intraday as PI
+    for v in (5, 5.0, "5", 7.5, "7.5"):
+        check("R8 _num gives float for %r" % (v,), type(PI._num(v)) is float, PI._num(v))
+    check("R8 _fmt int", PI._fmt(12) == "12", PI._fmt(12))
+    check("R8 _fmt float", PI._fmt(7.5) == "7.5", PI._fmt(7.5))
+    t0 = datetime(2026, 11, 2, 6, 0, tzinfo=timezone(timedelta(hours=7)))
+    rows = [{"productionTime": "2026-11-02T00:30:00Z", "serialQty": 3, "lineCode": "L1"},
+            {"productionTime": "2026-11-02T01:30:00Z", "serialQty": 4, "lineCode": "L1"}]
+    out = PI.sum_window(rows, t0, t0 + timedelta(hours=3), None)
+    check("R8 sum_window int rows", PI._fmt(out.get("total")) == "7", out)
+
+
 case_replay()
 case_prompt()
+case_intraday_number_types()
 case_dirty_strings()
 case_determinism()
 case_round2()
