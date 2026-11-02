@@ -8,7 +8,7 @@ with dh_huong_dan. No Groq / MES / DB / Redis: fake LLM, fake MES replay,
 in-memory cache, fixed clock. Run from Backend: python3 tests/test_32r_c.py
 MUSE-32S-V3C update: with several lines, each line counts from the start of
 its own running shift (fixture calendar on Mes.lich); WANT, END_LATEST and
-LINE_STARTS below are computed from that fixture, never copied from product
+START_MENTIONS below are computed from that fixture, never copied from product
 output.
 """
 import os as _os_ga, sys as _sys_ga
@@ -316,9 +316,19 @@ WANT = expected_total(SCANS, _FIXTURE.lich, NOW)
 # Latest shift end in the fixture calendar (Vietnam time): the endmark a
 # "to the end of the shift" answer must name.
 END_LATEST = max(end for _, end in _line_windows(_FIXTURE.lich).values()).astimezone(VN).strftime("%H:%M")
-# Per-line shift starts the answer must name, from the fixture calendar
-# ("L1 05:00", "L2 07:00" on this fixture).
-LINE_STARTS = ["%s %s" % (line, win[0].astimezone(VN).strftime("%H:%M")) for line, win in sorted(_line_windows(_FIXTURE.lich).items())]
+def expected_start_mentions(lich):
+    """Start times the answer must name, derived from the fixture calendar
+    and the de-bai rule (the answer states the lines' DIFFERENT shift
+    starts): with several distinct starts, one "line HH:MM" mention per
+    line ("L1 05:00", "L2 07:00" on this fixture); with a single shared
+    start, that one start time."""
+    starts = {line: win[0].astimezone(VN).strftime("%H:%M") for line, win in _line_windows(lich).items()}
+    if len(set(starts.values())) > 1:
+        return ["%s %s" % (line, hhmm) for line, hhmm in sorted(starts.items())]
+    return sorted(set(starts.values()))
+
+
+START_MENTIONS = expected_start_mentions(_FIXTURE.lich)
 
 
 class Ctx:
@@ -412,7 +422,7 @@ def e2e_checks():
                     set_flag(False)
                 txt = str(body.get("chat_text") or "")
                 guide = dau_hieu_ca.cau_huong_dan(locale)
-                check("e2e reaches intraday [%s]" % tag, r.status_code == 200 and len(mes.scan_calls()) == 1 and WANT in nums(txt) and all(s in txt for s in LINE_STARTS), (r.status_code, txt[:200], mes.scan_calls()[:1]))
+                check("e2e reaches intraday [%s]" % tag, r.status_code == 200 and len(mes.scan_calls()) == 1 and WANT in nums(txt) and all(s in txt for s in START_MENTIONS), (r.status_code, txt[:200], mes.scan_calls()[:1]))
                 check("e2e correct end and no guidance [%s]" % tag, endmark in txt and body.get("abstain") is None and guide not in txt, (txt[:200], body.get("abstain")))
 
         cache.store.clear()
