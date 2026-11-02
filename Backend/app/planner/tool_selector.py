@@ -318,6 +318,12 @@ _RULES_KHUNG = (
 # flag is not off — the same gate _build_messages applies to the time block.
 _LOAI_THEM_43 = ("ca", "kho", "bin", "khu", "nhom_may", "loai_may")
 
+# MUSE-51-G2 kinds in ontology khung.doi_tuong_loai (design 5.1 section 3.3). They follow the
+# _LOAI_THEM_43 pattern, gated more conservatively: they join the catalogue line only when BOTH
+# the frame flag and the time flag are not off, so every already-pinned prompt (frame-off sha,
+# frame-on/time-off sha, the 4.3 catalogue segments) stays byte-identical.
+_LOAI_THEM_51 = ("xuong", "to", "nhom", "bo_phan")
+
 
 def _khung_danh_muc() -> str:
     """Danh muc khoa cho prompt khung tu ontology.khung (doc moi lan; loi -> chuoi rong, prompt van hop le)."""
@@ -329,6 +335,8 @@ def _khung_danh_muc() -> str:
         loai = [str(x) for x in (k.get("doi_tuong_loai") or {})]
         if che_do_thoi_gian() == "tat":
             loai = [x for x in loai if x not in _LOAI_THEM_43]
+        if che_do_khung() == "tat" or che_do_thoi_gian() == "tat":
+            loai = [x for x in loai if x not in _LOAI_THEM_51]
         return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s | loai_cau them: %s\n" % (
             ", ".join(loai),
             "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
