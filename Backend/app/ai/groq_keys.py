@@ -304,6 +304,17 @@ def _async_client(timeout: float):
     return httpx.AsyncClient(timeout=timeout)
 
 
+def _sync_client(timeout: float):
+    if _TEST_TRANSPORT is not None:
+        return httpx.Client(timeout=timeout, transport=_TEST_TRANSPORT)
+    return httpx.Client(timeout=timeout)
+
+
+def _is_muse_provider() -> bool:
+    """Shared channel decision for chat_async and chat_sync."""
+    return (os.getenv("LLM_PROVIDER") or "").strip().lower() == "muse"
+
+
 def _muse_timeout() -> float:
     try:
         value = float(os.getenv("MUSE_TIMEOUT", "60") or "60")
@@ -391,8 +402,7 @@ async def chat_async(payload: dict, timeout: float) -> dict:
     on any gateway failure; any other value keeps the Groq path.
     """
     _t0 = time.monotonic()
-    provider = (os.getenv("LLM_PROVIDER") or "").strip().lower()
-    if provider == "muse":
+    if _is_muse_provider():
         data, reason = await _chat_muse(payload)
         if data is not None:
             _record("muse", None, int((time.monotonic() - _t0) * 1000))
