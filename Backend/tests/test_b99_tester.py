@@ -379,7 +379,9 @@ check("T11 dau_ca (06:00) va ISO 06:00 cung so", r2.get("rows") and {k: v for k,
 r3 = Env([seg("CA01", "SHIFT 1", "07:00", "15:00")]).run(DC)
 check("T11 lich 07:00 -> so 3 (B3, B4, B5)", so(r3) == 3, r3.get("rows"))
 qp = [c[1] for c in e.calls if c[0] == SCAN_PATH]
-check("T11 quet MES 1 lan, from = to = hom nay (06:00 khong lui ngay)", len(qp) == 1 and qp[0].get("from") == "2026-10-21",
+# S2 02/11: scan fetch starts one day before the window day (MES filters by MES day, not scan time)
+check("T11 quet MES 1 lan, from = hom qua, to = hom nay", len(qp) == 1 and qp[0].get("from") == "2026-10-20"
+      and qp[0].get("to") == "2026-10-21",
       qp)
 
 # ============================================================== T12 ca 1 bat dau 05:00 VN (truoc moc ngay SX 06:00)
