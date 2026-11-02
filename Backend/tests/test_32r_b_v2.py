@@ -78,7 +78,8 @@ kind, res, _ = asyncio.run(run_case(mes, {"start": "dau_ca", "end": "het_ca", "d
 check("overnight het_ca: total 30 (rows after now excluded)", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 30, str((kind, res))[:300])
 check("overnight het_ca: text names 22:00 start and 06:00 shift end", kind == "ok" and "22:00" in res["chat_text"] and "06:00" in res["chat_text"], str(res)[:300])
 check("overnight het_ca: row day is shift start day D", kind == "ok" and res["rows"][0]["day"] == D.isoformat(), str(res)[:300])
-check("overnight het_ca: scan from is D", mes.scan_params and mes.scan_params.get("from") == D.isoformat(), str(mes.scan_params))
+# S2 02/11: the scan fetch always starts one day before the window day (real MES DJVN files early scans under the previous date).
+check("overnight het_ca: scan from is D-1", mes.scan_params and mes.scan_params.get("from") == (D - timedelta(days=1)).isoformat(), str(mes.scan_params))
 check("overnight het_ca: scan to covers D+1", mes.scan_params and mes.scan_params.get("to") == D1.isoformat(), str(mes.scan_params))
 # Daytime het_ca control with different values from the cross-review file.
 CAL_DAY = [seg("L3", "06:00", "15:00", D1, name="DAY")]

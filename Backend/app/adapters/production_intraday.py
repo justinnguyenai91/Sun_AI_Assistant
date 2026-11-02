@@ -310,7 +310,10 @@ async def _run_impl(plan: Dict[str, Any]) -> Dict[str, Any]:
         t1 = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
-    from_day = ngay - timedelta(days=1) if int(gio_tu[:2]) < PRODUCTION_DAY_START_HOUR else ngay
+    # Always ask MES from the previous day: its from/to filter is not the scan's own time
+    # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday).
+    # The window itself is cut by productionTime in sum_window, so the extra day only widens the fetch.
+    from_day = ngay - timedelta(days=1)
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
               "from": from_day.isoformat(), "to": t1.date().isoformat(),
               "displayType": "actual", "finalYn": "Y", "reflect": "Y", "state": "RUNNING"}

@@ -758,7 +758,7 @@ def tot(r):
 def g6():
     names = ["G6-1 calendar 05:00: sum over [05:00, now) = %d" % S_0500, "G6-2 calendar 05:00: text names 05:00 and 10:30",
              "G6-3 calendar 06:00: 05:59 out, 06:00 in = %d" % S_0600, "G6-4 calendar 05:00: from = D-1 (before-06:00 start)",
-             "G6-5 calendar 06:00: from = D", "G6-6 calendar error: default 06:00 and the answer says the calendar was unreadable",
+             "G6-5 calendar 06:00: from = D-1 (MES files early scans under the previous date, S2 02/11)", "G6-6 calendar error: default 06:00 and the answer says the calendar was unreadable",
              "G6-7 before shift (04:30 < 05:00): no scan call, no number", "G6-8 half-open end: scan at 10:30 not counted",
              "G6-9 MANUAL serialQty>1 summed", "G6-10 finalYn=N never counted; params displayType=actual finalYn=Y reflect=Y",
              "G6-11 MES 5xx: error text, no number", "G6-12 truncated: stated in the answer",
@@ -780,7 +780,7 @@ def g6():
     m05 = Mes()
     run_tool(m05)
     check(names[3], m05.scan_calls() and m05.scan_calls()[0][1].get("from") == "2026-10-20", m05.scan_calls())
-    check(names[4], m06.scan_calls() and m06.scan_calls()[0][1].get("from") == "2026-10-21", m06.scan_calls())
+    check(names[4], m06.scan_calls() and m06.scan_calls()[0][1].get("from") == "2026-10-20", m06.scan_calls())
     me = Mes(lich_err=True)
     t_e = run_tool(me)
     check(names[5], S_0600 in nums(t_e[0]) and "06:00" in t_e[0] and t_e[0] != t_06[0], t_e[0])

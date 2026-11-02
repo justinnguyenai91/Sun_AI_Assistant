@@ -1604,6 +1604,7 @@ UNIT = [
     ("MUSE 3.2-R v3: dau_ca -> het_ca past-day full shift, no calendar -> ca_chua_co_lich, calendar failure -> MES error", ["tests/test_32r_b_v3.py"], ""), 
     ("MUSE 3.2-R-c: shift question with a time-tier time_window passes B70a to production_intraday", ["tests/test_32r_c.py"], ""), 
     ("MUSE 3.2-R v4: real-LLM frames replay (0 silent-wrong), prompt shapes vi/en/ko, dirty strings, determinism", ["tests/test_32r_v4.py"], ""),
+    ("S2 02/11: intraday scan fetch starts one day early (DJVN 06:xx scans filed under the previous MES date)", ["tests/test_scan_from_prev_day.py"], ""),
     ("MUSE 3.2 G1 người chấm vòng 2", ["tests/test_rv_32_G1_L2.py"], ""),
     ("MUSE 3.2 G1v2 người chấm", ["tests/test_rv_32_G1v2.py"], ""),
     ("MUSE 3.2 G2 người chấm", ["tests/test_rv_32_G2.py"], ""),

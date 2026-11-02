@@ -94,7 +94,8 @@ check("yesterday het_ca: total 15", kind == "ok" and res["rows"] and res["rows"]
 check("yesterday het_ca: row day/start/end are the shift", kind == "ok" and res["rows"][0]["day"] == Y.isoformat() and res["rows"][0]["start"] == "06:00" and res["rows"][0]["end"] == "14:00", str(res)[:300])
 check("yesterday het_ca: text names 06:00 and 14:00", kind == "ok" and "06:00" in res["chat_text"] and "14:00" in res["chat_text"], str(res)[:300])
 check("yesterday het_ca: no running note for a finished shift", kind == "ok" and "ca còn đang chạy" not in res["chat_text"], str(res)[:300])
-check("yesterday het_ca: scan range is the shift day", kind == "ok" and mes.scan_params and mes.scan_params.get("from") == Y.isoformat() and mes.scan_params.get("to") == Y.isoformat(), str(mes.scan_params))
+# S2 02/11: from starts one day early (real MES DJVN files early scans under the previous date); to stays the shift day.
+check("yesterday het_ca: scan range ends on the shift day, from one day early", kind == "ok" and mes.scan_params and mes.scan_params.get("from") == (Y - timedelta(days=1)).isoformat() and mes.scan_params.get("to") == Y.isoformat(), str(mes.scan_params))
 # Today running shift (control): total 12, running note present.
 mes = Mes([seg("L1", "06:00", "14:00", D)], [scan(D, "07:00", 5), scan(D, "09:00", 7), scan(D, "15:00", 100)])
 kind, res, _ = asyncio.run(run_case(mes, {"start": "dau_ca", "end": "het_ca", "day": D.isoformat()}, NOW))
