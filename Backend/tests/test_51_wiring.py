@@ -74,6 +74,8 @@ RIGHTS = [[]]
 LOG_RECORDS = []
 EMPTY_ROWS = [False]
 ROWS_BY_FACTORY = [None]
+FAIL_BY_FACTORY = [None]
+G5_BASE_SHA = "4d508b45f9ead416a625c47e4d6da780ffd497d937a43b4b4dcdd23c41f2fba9"
 
 
 class _LogSink(logging.Handler):
@@ -96,6 +98,8 @@ async def _fake_adapter(plan):
     PLANS.append(copy.deepcopy(plan))
     filters = plan.get("filters") if isinstance(plan, dict) else {}
     fac = (filters or {}).get("factoryCode") or (filters or {}).get("factory") or "?"
+    if FAIL_BY_FACTORY[0] and str(fac) in FAIL_BY_FACTORY[0]:
+        raise FAIL_BY_FACTORY[0][str(fac)]
     if EMPTY_ROWS[0]:
         return []
     if ROWS_BY_FACTORY[0] is not None:
@@ -611,6 +615,57 @@ try:
           and _cau("frame_51_factory_title", "vi", factory="DJVN") in text_all(res), text_all(res)[:400])
 except Exception as ex:
     check("T1B has-note counting", False, "%s: %s" % (type(ex).__name__, ex))
+
+# ------------------------------------------------------------------ G5 missing factory: total only from >= 2 contributing factories
+import hashlib  # noqa: E402
+
+import httpx  # noqa: E402
+
+_G5_REQ = httpx.Request("GET", "http://mes.invalid/x")
+_G5_500 = httpx.HTTPStatusError("boom", request=_G5_REQ, response=httpx.Response(500, request=_G5_REQ))
+_G5_TIMEOUT = httpx.ReadTimeout("slow", request=_G5_REQ)
+_G5_ROWS = {"FAC01": [{"lineCode": "L1", "planQty": 200, "actualQty": 100, "factoryCode": "FAC01"}],
+            "DJVN1": [{"lineCode": "L1", "planQty": 250, "actualQty": 200, "factoryCode": "DJVN1"}]}
+
+
+def _g5_ask(loc, fail=None, rows=None):
+    FAIL_BY_FACTORY[0] = fail
+    try:
+        return ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat",
+                   factories=["TMS", "DJVN"], loc=loc, rows=rows)
+    finally:
+        FAIL_BY_FACTORY[0] = None
+
+
+for _loc_g5 in ("vi", "en", "ko"):
+    for _why_g5, _fail_g5, _rows_g5 in (("error", {"DJVN1": _G5_500}, _G5_ROWS),
+                                        ("timeout", {"DJVN1": _G5_TIMEOUT}, _G5_ROWS),
+                                        ("empty", None, {"FAC01": _G5_ROWS["FAC01"], "DJVN1": []})):
+        _name_g5 = "G5 %s DJVN %s" % (_loc_g5, _why_g5)
+        try:
+            RIGHTS[0] = ["DJVN1"]
+            res = _g5_ask(_loc_g5, _fail_g5, _rows_g5)
+            _txt_g5 = text_all(res)
+            _reason_g5 = "empty" if _why_g5 == "empty" else "error"
+            _want_g5 = _cau("frame_51_total_missing", _loc_g5, factory="DJVN", reason=_cau("frame_51_total_missing_" + _reason_g5, _loc_g5))
+            check(_name_g5 + " answers 200", res["status"] == 200, res["status"])
+            check(_name_g5 + " keeps the TMS table", any(r.get("factoryCode") == "FAC01" for t in tables_of(res) for r in (t.get("rows") or []) if isinstance(r, dict)), tables_of(res))
+            check(_name_g5 + " prints no total row", total_rows_of(res) == [], total_rows_of(res))
+            check(_name_g5 + " note names the missing factory and reason", bool(_want_g5) and _want_g5 in _txt_g5, _txt_g5[:600])
+        except Exception as ex:
+            check(_name_g5, False, "%s: %s" % (type(ex).__name__, ex))
+
+# Both factories contribute: chat text and total row stay byte-identical to the base 4f41f472.
+try:
+    RIGHTS[0] = ["DJVN1"]
+    res = _g5_ask("vi", None, _G5_ROWS)
+    _tot_g5 = total_rows_of(res)
+    check("G5 full total unchanged", len(_tot_g5) == 1 and _tot_g5[0].get("totalActualQty") == 300, _tot_g5)
+    _sha_g5 = hashlib.sha256(((res.get("body") or {}).get("chat_text") or "").encode("utf-8")).hexdigest()
+    check("G5 full chat_text byte-identical to base", _sha_g5 == G5_BASE_SHA, _sha_g5)
+    check("G5 full has no missing note", _cau("frame_51_total_missing", "vi", factory="DJVN", reason="") not in text_all(res) or not _cau("frame_51_total_missing", "vi", factory="DJVN", reason=""), text_all(res)[:400])
+except Exception as ex:
+    check("G5 full total", False, "%s: %s" % (type(ex).__name__, ex))
 
 # ------------------------------------------------------------------ templates vi/en/ko
 for loc, blocked_word, denied_word in (("vi", "chỉ có tới cấp", "không có quyền"), ("en", "only reaches", "do not have permission"), ("ko", "수준까지만", "권한이 없습니다")):
