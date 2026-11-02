@@ -46,7 +46,8 @@ def _num(value: Any) -> Optional[float]:
     if isinstance(value, bool):
         return None
     if isinstance(value, (int, float)):
-        return value if math.isfinite(value) else None
+        # Always a float: int.is_integer() only exists from Python 3.12 and the image runs 3.11.
+        return float(value) if math.isfinite(value) else None
     if isinstance(value, str):
         try:
             parsed = float(value.strip())
