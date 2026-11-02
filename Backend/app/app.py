@@ -1841,6 +1841,22 @@ async def _frame_51_plan(frame, resolved, indexes, b, loc, sentence_factory, too
         for candidate in candidates:
             if candidate and candidate not in factories and not any(fnmatch.fnmatchcase(candidate, pattern) for pattern in patterns):
                 factories.append(candidate)
+        # MUSE-51-G3-FIX N1: like the multi-code branch below, the HQ branch
+        # must state the factories it drops. Denied = every live factory
+        # from factory_registry, except pattern-excluded codes, that the
+        # requester does not reach (factories above, compared by API code,
+        # since candidates may carry routing keys such as TMS).
+        try:
+            from app.planner.factory_registry import api_code as _api_code_f51
+            from app.planner.factory_registry import live_factories as _live_f51
+
+            _have_f51 = {_api_code_f51(f) for f in factories if isinstance(f, str) and f}
+            for _live_f51 in _live_f51():
+                _code_f51 = _api_code_f51(_live_f51)
+                if _code_f51 and not any(fnmatch.fnmatchcase(_code_f51, pattern) for pattern in patterns) and _code_f51 not in _have_f51 and _code_f51 not in denied:
+                    denied.append(_code_f51)
+        except Exception as _e_f51:
+            logger.warning("[F51] live factories unavailable for denied list: %s", type(_e_f51).__name__)
     elif len(codes) > 1:
         permitted = await _nha_may_co_quyen(sentence_factory, tool_plan) if sentence_factory else []
         permitted = [c for c in (permitted or []) if isinstance(c, str)]
@@ -5434,22 +5450,40 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         if _f51_note_mm:
                             _mm_unsup_line = "\n\n".join([t for t in (_f51_note_mm, _mm_unsup_line) if t])
 
-                        def _mm_error_text(_e, _run):
+                        def _mm_error_text(_e, _run, _factory=None):
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
+                            # MUSE-51-G3-FIX N3: the failed run's factory, displayed
+                            # from factory_registry like the per-factory titles.
+                            _fac_disp = ""
+                            if _factory:
+                                try:
+                                    from app.planner import thuc_the as _tt_mm
+
+                                    _fac_disp = _tt_mm.ten_hien_thi(_factory)
+                                except Exception:
+                                    _fac_disp = str(_factory)
+                            _disp_fac = "%s (%s)" % (_disp, _fac_disp) if _fac_disp else _disp
                             try:
                                 if isinstance(_e, MesChuaCoApi):
                                     from app.planner import unsupported_reason as _unsupported_mm
                                     _msg_mm = _unsupported_mm.answer_text(_e, locale)
-                                    return "%s: %s" % (_disp, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
+                                    return "%s: %s" % (_disp_fac, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale))
                                 if isinstance(_e, httpx.HTTPStatusError) or isinstance(_e, mes_gateway.MesKhongDocDuoc):
                                     _hong = isinstance(_e, mes_gateway.MesKhongDocDuoc)
                                     _resp = getattr(_e, "response", None)
                                     _ma = getattr(_resp, "status_code", None) if _resp is not None else None
                                     _ma = _ma if isinstance(_ma, int) else None
-                                    return "%s: %s" % (_disp, ktl.cau_loi_mes(errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, locale, nhan="", ma_http=_ma))
+                                    return "%s: %s" % (_disp_fac, ktl.cau_loi_mes(errors.MES_DU_LIEU_HONG if _hong else errors.MES_HTTP_ERROR, locale, nhan="", ma_http=_ma))
+                                if isinstance(_e, httpx.TransportError):
+                                    # MUSE-51-G3-FIX N4: same MES-unreachable sentence
+                                    # as the outer handler; subclasses included.
+                                    return "%s: %s" % (_disp_fac, ktl.cau_loi_mes_unreachable(locale, _fac_disp or None))
                             except Exception:
                                 pass
-                            return ktl.cau("multi_run_error", locale, ten=_disp, loi=type(_e).__name__)
+                            # MUSE-51-G3-FIX N4: the exception class name goes
+                            # to the log only, never to the user sentence.
+                            logger.warning("[MultiMetric] run failed: %s", type(_e).__name__)
+                            return ktl.cau("multi_run_error", locale, ten=_disp_fac, loi=ktl.cau("multi_run_error_detail", locale))
 
                         if len(_mm_runs) == 1 and not _mm_unsup and len(_f51_factories_mm) <= 1:
                             if _mm_inherited:
@@ -5495,7 +5529,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     except _auth_plan.LOI_KHAI_BAO:
                                         raise
                                     except Exception as _e_mm2:
-                                        _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm), "factory": _fac_mm})
+                                        _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm, _fac_mm), "factory": _fac_mm})
                                         continue
                                     _rows_mm = _resp_mm.get("data") if isinstance(_resp_mm, dict) else None
                                     _rows_mm = list(_rows_mm) if isinstance(_rows_mm, list) else []

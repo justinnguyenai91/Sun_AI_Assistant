@@ -503,6 +503,11 @@ _CAU: Dict[str, tuple] = {
         "This question has too many metrics for one answer. Please split it into questions with fewer metrics.",
         "이 질문은 한 번에 답변하기에는 지표가 너무 많습니다. 지표를 줄여 나눠서 질문해 주세요."),
     "multi_run_error": ("%(ten)s: %(loi)s.", "%(ten)s: %(loi)s.", "%(ten)s: %(loi)s."),
+    # MUSE-51-G3-FIX N4: generic detail for the multi_run_error fallback,
+    # used instead of the exception class name (which goes to the log only).
+    "multi_run_error_detail": ("chưa trả được dữ liệu, bạn thử lại sau ít phút",
+                               "the data could not be returned; please try again in a few minutes",
+                               "데이터를 가져오지 못했습니다. 잠시 후 다시 시도해 주세요"),
     # MUSE-51-G3: frame scope wiring (design 5.1 section 3.5). Blocked metric:
     # metric key, lowest level key, parent node name from the KG index.
     "frame_51_blocked": ("%(metric)s chỉ có tới cấp %(level)s (%(parent)s).",

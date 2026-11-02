@@ -2049,6 +2049,32 @@ class Planner:
             else:
                 item[truong] += v
 
+        # MUSE-51-G3-FIX N2: per-factory aggregation must accept every
+        # source-field name of a metric, not one hard-coded column. The
+        # total field of a metric is the source field starting with
+        # "total" in its ontology source_fields (same source the total
+        # block in app.py reads); the first field carrying a readable
+        # number wins, so a row is never summed twice.
+        _total_source_fields = {}
+        try:
+            for _spec in _load_ontology_metrics().values():
+                _src = _spec.get("source_fields") if isinstance(_spec, dict) else None
+                if not isinstance(_src, list):
+                    continue
+                _fields = [str(s) for s in _src if isinstance(s, str) and s]
+                for _total_field in [f for f in _fields if f.startswith("total")]:
+                    _total_source_fields[_total_field] = _fields
+        except Exception:
+            _total_source_fields = {}
+
+        def _cong_tong_source(item, truong, row):
+            _value = None
+            for _field in _total_source_fields.get(truong, [truong]):
+                if isinstance(row, dict) and _field in row and _chi_so.so(row.get(_field)) is not None:
+                    _value = row.get(_field)
+                    break
+            _cong_tong(item, truong, _value)
+
         def _thieu_ket_qua(agg):
             """Gop bo dem __thieu cua moi nhom thanh khoa thieu_du_lieu cap ket qua; chi giu truong co N > 0."""
             out = {}
@@ -2145,24 +2171,23 @@ class Planner:
                     ts, tc = _row_tact(row, po_count)
                     item["sumTactTime"] += ts
                     item["__tactCount"] += tc
-                    for fld, col in (("totalPlanQty", "planQty"), ("totalDefectQty", "defectQty"),
-                                     ("totalActualQty", "actualQty")):
-                        _cong_tong(item, fld, row.get(col))
+                    for fld in ("totalPlanQty", "totalDefectQty", "totalActualQty"):
+                        _cong_tong_source(item, fld, row)
                 elif order_key is not None:
                     if order_key not in item["__seenOrders"]:
                         item["__seenOrders"].add(order_key)
                         item["orderCount"] += 1
-                        _cong_tong(item, "totalPlanQty", row.get("planQty"))
-                        _cong_tong(item, "totalDefectQty", row.get("defectQty"))
-                        _cong_tong(item, "totalActualQty", row.get("actualQty"))
+                        _cong_tong_source(item, "totalPlanQty", row)
+                        _cong_tong_source(item, "totalDefectQty", row)
+                        _cong_tong_source(item, "totalActualQty", row)
                         ts, tc = _row_tact(row, None)
                         item["sumTactTime"] += ts
                         item["__tactCount"] += tc
                 else:
                     item["orderCount"] += 1
-                    _cong_tong(item, "totalPlanQty", row.get("planQty"))
-                    _cong_tong(item, "totalDefectQty", row.get("defectQty"))
-                    _cong_tong(item, "totalActualQty", row.get("actualQty"))
+                    _cong_tong_source(item, "totalPlanQty", row)
+                    _cong_tong_source(item, "totalDefectQty", row)
+                    _cong_tong_source(item, "totalActualQty", row)
                     ts, tc = _row_tact(row, None)
                     item["sumTactTime"] += ts
                     item["__tactCount"] += tc
@@ -2611,9 +2636,9 @@ class Planner:
                 ts, tc = _row_tact(row, po_count)
                 item["sumTactTime"] += ts
                 item["__tactCount"] += tc
-                _cong_tong(item, "totalPlanQty", row.get("planQty"))
-                _cong_tong(item, "totalActualQty", row.get("actualQty"))
-                _cong_tong(item, "totalDefectQty", row.get("defectQty"))
+                _cong_tong_source(item, "totalPlanQty", row)
+                _cong_tong_source(item, "totalActualQty", row)
+                _cong_tong_source(item, "totalDefectQty", row)
 
             # MUSE-C34: gop dem thieu TRUOC khi pop khoa tam; dem tinh tren toan bo nhom da gop, khong phu
             # thuoc vao viec cat top N sau do.
