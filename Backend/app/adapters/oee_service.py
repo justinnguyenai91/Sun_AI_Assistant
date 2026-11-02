@@ -479,8 +479,11 @@ class OeeService:
         or when the row is missing — callers fall back to the yaml default
         (dem_serial_service.factory_day_start)."""
         key = str(factory or "").strip().upper()
-        cache = _FACTORY_START_HOUR_CACHE.setdefault(self, {})
-        if key in cache:
+        try:
+            cache = _FACTORY_START_HOUR_CACHE.setdefault(self, {})
+        except TypeError:  # not weak-referenceable / not hashable: no cache
+            cache = None
+        if cache is not None and key in cache:
             return cache[key]
         from app.adapters import dem_serial_service as _dss
         from app.planner.factory_registry import api_code
@@ -496,7 +499,7 @@ class OeeService:
             logger.info("[FactoryConfig] %s: could not read (%s)", factory, type(e).__name__)
             return None
         hour = _dss.parse_factory_start_hour(list(items or []))
-        if hour:
+        if hour and cache is not None:
             cache[key] = hour
         return hour
 

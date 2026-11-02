@@ -310,9 +310,14 @@ def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[st
             if bdv in known:
                 continue
             later = [s for s in all_starts if s > bdv]
-            # No later start on this line: the shift end is unknown, so no
-            # segment is invented (no guessed shift length).
+            # No later start on this line: the shift end is unknown. The start
+            # is kept as an open-ended row (fixed_end_at None, no guessed shift
+            # length); shift_frame ignores it, current_shift_start resolves it.
             if not later:
+                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": None, "excluded": False,
+                             "open_end": True})
+                known.add(bdv)
                 continue
             end = later[0]
             if end > bdv:
@@ -417,6 +422,25 @@ def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> 
 
 
 
+def _with_open_start(resolved: Dict[str, Any], rows: List[Dict[str, Any]], moment: datetime) -> Dict[str, Any]:
+    """Apply the running-shift law (nearest start <= now, looking back at most
+    one calendar day) to the line's open-ended starts too: a calendar start
+    with no known end still opens a shift. When such a start is later than the
+    shift shift_frame resolved (or shift_frame resolved none), it wins and its
+    end stays unknown (None) — nothing is invented."""
+    horizon = {moment.date(), moment.date() - timedelta(days=1)}
+    opens = [r for r in rows if r.get("open_end") and isinstance(r.get("fixed_start_at"), datetime)
+             and r["fixed_start_at"] <= moment and r["fixed_start_at"].date() in horizon]
+    if not opens:
+        return resolved
+    best = max(opens, key=lambda r: r["fixed_start_at"])
+    current = resolved.get("start") if resolved.get("status") == "ok" else None
+    if current is not None and current >= best["fixed_start_at"]:
+        return resolved
+    return {"status": "ok", "shift": best.get("shift") or "", "start": best["fixed_start_at"], "end": None,
+            "work_date": best["fixed_start_at"].date().isoformat()}
+
+
 def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
                         day_start: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
     """Pure. Resolve the running shift PER LINE at `bay_gio` from calendar
@@ -445,6 +469,7 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             moment = bg.replace(tzinfo=None)
             for line in sorted(by_line):
                 r = _sf.shift_at(by_line[line], moment, line_id=line)
+                r = _with_open_start(r, by_line[line], moment)
                 if r.get("status") == "ok" and r.get("start") is not None:
                     start = r["start"].replace(tzinfo=VN)
                     end = r["end"].replace(tzinfo=VN) if r.get("end") is not None else None

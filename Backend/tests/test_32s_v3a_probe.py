@@ -92,7 +92,7 @@ NORMAL = entry(doan=[seg("NORM1", "SHIFT 1", "06:00", "18:00"),
 
 rows_by_line = dss._shift_rows_by_line([SINGLE])
 check("guard: single start with no next start invents no segment (no guessed end)",
-      not rows_by_line.get("ONE1"), rows_by_line)
+      all(r.get("fixed_end_at") is None for r in rows_by_line.get("ONE1") or []), rows_by_line)
 
 frame = dss.current_shift_start([NORMAL, SINGLE], DAY, at(DAY, "10:00"), ("06:00", "factory_config"))
 per_lines = {f.get("line") for f in frame.get("per_line") or []}
