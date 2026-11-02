@@ -1049,6 +1049,102 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
         return None
 
 
+# ------------------------------------------------------------------ MUSE-51-G2: factories in the frame
+# Design 5.1 section 3.4: nha_may_nguyen_van may be a string or a list of strings; each element must be
+# a substring of the sentence (the same rule _kiem applies) and is then resolved deterministically: a
+# headquarters name of B (hq ten_vi / ten_en / ten_ko, read through mo_hinh_mien.nap_b) yields the B
+# headquarters code; any other element goes through thuc_the.nha_may_trong_cau and
+# factory_registry.api_code. An element that resolves to no code is dropped from nha_may and reported
+# in chua_hieu as a doi_tuong item. No headquarters name is ever written in code.
+_HQ_CACHE: Optional[Tuple[str, Tuple[str, ...]]] = None
+
+
+def _hq_b() -> Tuple[str, Tuple[str, ...]]:
+    """(headquarters code, headquarters names) of B, cached after the first successful load.
+
+    A failed load is not cached and yields ("", ()): no element can then match a headquarters name.
+    """
+    global _HQ_CACHE
+    if _HQ_CACHE is not None:
+        return _HQ_CACHE
+    try:
+        from app.dw import mo_hinh_mien
+
+        b = mo_hinh_mien.nap_b()
+        hq = b.get("hq") if isinstance(b, dict) else None
+        if not isinstance(hq, dict):
+            return "", ()
+        names: List[str] = []
+        for key in ("ten_vi", "ten_en", "ten_ko"):
+            names.extend(_chuoi_list(hq.get(key)))
+        code = hq.get("ma")
+        out = (code if isinstance(code, str) and code else "", tuple(names))
+    except Exception:
+        logger.exception("[HieuCau] could not read the headquarters entry of the domain model")
+        return "", ()
+    _HQ_CACHE = out
+    return out
+
+
+def _la_ten_hq(nv: str, names: Tuple[str, ...]) -> bool:
+    """True when the verbatim element is a headquarters name of B (exact name, case/diacritic-insensitive)."""
+    if not names:
+        return False
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    for name in names:
+        if ten_chuan(nv) == ten_chuan(name) or _bo_dau(_chuan(nv)) == _bo_dau(_chuan(name)):
+            return True
+    return False
+
+
+def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[List[str], List[dict], List[str]]]:
+    """Resolve nha_may_nguyen_van -> (api codes, chua_hieu items, verbatim elements), or None.
+
+    None when the field is absent or holds no string element at all. Codes keep first-appearance
+    order with duplicates dropped; verbatim elements are the actual sentence substrings.
+    """
+    if isinstance(raw, str):
+        elements = [raw]
+    elif isinstance(raw, list):
+        elements = [x for x in raw if isinstance(x, str)]
+    else:
+        return None
+    if not elements:
+        return None
+    code_hq, names_hq = _hq_b()
+    codes: List[str] = []
+    chua: List[dict] = []
+    verbatim: List[str] = []
+    for el in elements:
+        nv = _la_chuoi_con(el, cau_chuan, cau_bo_dau)
+        if nv is None:
+            continue
+        verbatim.append(nv)
+        if code_hq and _la_ten_hq(nv, names_hq):
+            found = [code_hq]
+        else:
+            found = []
+            try:
+                from .factory_registry import api_code
+                from .thuc_the import nha_may_trong_cau
+
+                for ma in nha_may_trong_cau(nv).get("ma") or []:
+                    c = api_code(str(ma))
+                    if c:
+                        found.append(c)
+            except Exception:
+                logger.exception("[HieuCau] could not resolve factory element %r", nv)
+                found = []
+        if found:
+            for c in found:
+                if c not in codes:
+                    codes.append(c)
+        else:
+            chua.append({"nguyen_van": nv, "loai": "doi_tuong"})
+    return codes, chua, verbatim
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1097,4 +1193,21 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
         if not out[f]:
             del out[f]   # cung quy uoc kiem_yeu_cau: truong bi bo thi VANG MAT
+    # MUSE-51-G2 (design 5.1 section 3.4): resolved factory codes of the frame. This only ADDS
+    # out["nha_may"] (and chua_hieu items for unresolved elements); _kiem above and args.factory
+    # keep the old contract byte for byte.
+    nm = _nha_may_khung(k.get("nha_may_nguyen_van"), cau_chuan, cau_bo_dau)
+    if nm is not None:
+        codes, chua, verbatim = nm
+        if codes:
+            out["nha_may"] = codes
+        if isinstance(k.get("nha_may_nguyen_van"), list) and verbatim:
+            out["nha_may_nguyen_van"] = verbatim
+        if chua:
+            co = out.get("chua_hieu") if isinstance(out.get("chua_hieu"), list) else []
+            for item in chua:
+                if item not in co and len(co) < _DOI_TUONG_TOI_DA:
+                    co.append(item)
+            if co:
+                out["chua_hieu"] = co
     return out
