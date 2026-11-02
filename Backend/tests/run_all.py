@@ -899,6 +899,7 @@ UNIT = [
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
     ("MUSE-N9-B93C - defect rate by process/line/model x vi/en/ko for a single month reaches the defect branch (no mes_chua_co_api); explicitly by month and process stays unsupported; by machine stays unsupported by equipment only; HTML-then-ok cache case stays defect", ["tests/test_n9_b93c.py"], ""),
     ("MUSE-N9-B93C round 3 - lock migration for test_b93b (dung_vi_ok_user, loi_vi_ok_user) and test_b102_tester (b_nhom_ok, g_rong): named old-to-new conversions with self-checks, live probe checks for the new group_by/ctx", ["tests/test_n9_b93c_v3.py"], ""),
+    ("MUSE-N9-REG - domain_registry cold start <= 0.8 s (median of 3 subprocess runs: get_registry + first tim_cac_line); synonym matching identical to root fixture over every ontology synonym (vi/en/ko, boundary/excluded_before/subject_gate contexts); recompile-in-a-loop mutation breaks the gate", ["tests/test_n9_registry_cold.py"], ""),
 
     # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
     ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
@@ -1890,6 +1891,7 @@ TUAN_TU = {
     "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
     "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
+    "tests/test_n9_registry_cold.py": "do thoi gian: khoi dong lanh registry <= 0,8 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
     "tests/test_b65_7b_nhieu_line_muse.py": "do thoi gian: perf < 1 s",
