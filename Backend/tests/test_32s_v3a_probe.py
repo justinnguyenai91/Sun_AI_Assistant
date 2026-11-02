@@ -130,4 +130,84 @@ seg_frames = [f for f in frame3.get("per_line") or [] if f.get("line") == "SEG1"
 check("control: single real segment line keeps its 06:00 frame",
       bool(seg_frames) and seg_frames[0].get("gio_tu") == "06:00", frame3.get("per_line"))
 
+# ------------------------------------------------- 2. weak-key cache TypeError
+CFG_0700 = [{"code": "ST00000001", "paramValue": "07:00:00"}]
+CFG_0800 = [{"code": "ST00000001", "paramValue": "08:00:00"}]
+
+
+def bare_oee(fetch):
+    """An OeeService without __init__ (no env/DB): only what factory_start_hour uses."""
+    svc = oee_service.OeeService.__new__(oee_service.OeeService)
+    svc._defaults = {}
+    svc._fetch_all = fetch
+    return svc
+
+
+def ok_fetch(rows, counter):
+    async def fetch(factory, path, params, token=None):
+        counter[0] += 1
+        return [dict(r) for r in rows]
+    return fetch
+
+
+class UnhashableOee(oee_service.OeeService):
+    """Defining __eq__ without __hash__ makes instances unhashable: a
+    WeakKeyDictionary cannot key them and raises TypeError."""
+    def __eq__(self, other):
+        return self is other
+
+
+_unh_counter = [0]
+_unh = UnhashableOee.__new__(UnhashableOee)
+_unh._defaults = {}
+_unh._fetch_all = ok_fetch(CFG_0700, _unh_counter)
+try:
+    got = asyncio.run(_unh.factory_start_hour("TMS"))
+    check("oee factory_start_hour on an unhashable service returns the hour (or None), never raises",
+          got == "07:00", got)
+except Exception as e:
+    check("oee factory_start_hour on an unhashable service returns the hour (or None), never raises",
+          False, "%s: %s" % (type(e).__name__, e))
+
+
+class SlottedSvc:
+    """No __dict__ and no __weakref__ slot: instances cannot be weak-referenced."""
+    __slots__ = ("calls",)
+
+    def __init__(self):
+        self.calls = 0
+
+    async def _fetch_all(self, routing, path, params, token=None):
+        self.calls += 1
+        return [dict(r) for r in CFG_0700]
+
+
+_slot = SlottedSvc()
+try:
+    first = asyncio.run(dss.factory_day_start(_slot, "TMS"))
+    second = asyncio.run(dss.factory_day_start(_slot, "TMS"))
+    check("dem_serial factory_day_start on a non-weakref-able service: no raise, hour read, no cache possible",
+          first == ("07:00", "factory_config") and second == first and _slot.calls == 2,
+          (first, second, _slot.calls))
+except Exception as e:
+    check("dem_serial factory_day_start on a non-weakref-able service: no raise, hour read, no cache possible",
+          False, "%s: %s" % (type(e).__name__, e))
+
+
+class UnhashableFake:
+    def __eq__(self, other):
+        return self is other
+
+    async def factory_start_hour(self, routing, token=None):
+        return "07:00"
+
+
+try:
+    got = asyncio.run(dss.factory_day_start(UnhashableFake(), "TMS"))
+    check("dem_serial factory_day_start on an unhashable service: no raise, config hour returned",
+          got == ("07:00", "factory_config"), got)
+except Exception as e:
+    check("dem_serial factory_day_start on an unhashable service: no raise, config hour returned",
+          False, "%s: %s" % (type(e).__name__, e))
+
 # === APPEND POINT ===
