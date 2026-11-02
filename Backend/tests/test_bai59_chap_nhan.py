@@ -920,6 +920,10 @@ BASELINE_BO_SUNG_51G3 = {
         'bee0ac326a9f': 1,
         # 5.1 G5 frame_51_total_missing_empty: no data for this period
         '9c6be39235e4': 1,
+        # 5.1 G5 v2 frame_51_total_missing_no_numbers: rows but no addable number
+        'ec0d500972ff': 1,
+        # 5.1 G5 v2 frame_51_total_missing_metric: factory left out of one metric's total
+        'c1f136948c7f': 1,
     },
 }
 for _f, _cnt in BASELINE_BO_SUNG_51G3.items():

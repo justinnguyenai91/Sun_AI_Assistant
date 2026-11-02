@@ -5589,7 +5589,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             if _f51_blocked_mm:
                                 _lines.append(_f51_blocked_text(_f51_blocked_mm, _lg))
                             _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_tt_f51.ten_hien_thi(f)) for f in _f51_denied_mm]
-                            _lines += [ktl.cau("frame_51_total_missing", _lg, factory=_tt_f51.ten_hien_thi(f), reason=ktl.cau("frame_51_total_missing_" + why, _lg)) for f, why in _f51_missing_mm]
+                            for f, why, metric in _f51_missing_mm:
+                                _reason = ktl.cau("frame_51_total_missing_" + why, _lg)
+                                if metric:
+                                    _lines.append(ktl.cau("frame_51_total_missing_metric", _lg, factory=_tt_f51.ten_hien_thi(f), metric=_nhan_mm(metric, _lg), reason=_reason))
+                                else:
+                                    _lines.append(ktl.cau("frame_51_total_missing", _lg, factory=_tt_f51.ten_hien_thi(f), reason=_reason))
                             return "\n".join([x for x in _lines if x])
 
                         def _f51_has_note():
@@ -5599,6 +5604,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             # sentences are built only through the note channel.
                             return len(_f51_factories_mm) > 1 or bool(_f51_blocked_mm) or bool(_f51_denied_mm)
 
+                        _mm_unsup_only_mm = _mm_unsup_line
                         _f51_note_mm = _f51_note_lines_mm(locale)
                         if _f51_note_mm:
                             _mm_unsup_line = "\n\n".join([t for t in (_f51_note_mm, _mm_unsup_line) if t])
@@ -5655,7 +5661,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _mm_parts = []
                             _mm_first = None
                             for _fac_mm in (_f51_factories_mm if len(_f51_factories_mm) > 1 else [None]):
-                                for _run_mm in _mm_runs:
+                                for _run_idx_mm, _run_mm in enumerate(_mm_runs):
                                     _tool_mm = _ts_mm.tool_by_name(str(_run_mm.get("tool") or ""))
                                     if _tool_mm is None:
                                         continue
@@ -5682,11 +5688,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     except _auth_plan.LOI_KHAI_BAO:
                                         raise
                                     except Exception as _e_mm2:
-                                        _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm, _fac_mm), "factory": _fac_mm})
+                                        _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm, _fac_mm), "factory": _fac_mm, "run": _run_idx_mm})
                                         continue
                                     _rows_mm = _resp_mm.get("data") if isinstance(_resp_mm, dict) else None
                                     _rows_mm = list(_rows_mm) if isinstance(_rows_mm, list) else []
-                                    _mm_parts.append({"rows": _rows_mm, "execution_plan": _resp_mm.get("_execution_plan") if isinstance(_resp_mm, dict) else None, "error": None, "factory": _fac_mm})
+                                    _mm_parts.append({"rows": _rows_mm, "execution_plan": _resp_mm.get("_execution_plan") if isinstance(_resp_mm, dict) else None, "error": None, "factory": _fac_mm, "run": _run_idx_mm})
                                     if _mm_first is None:
                                         _mm_first = _resp_mm
                             if _mm_first is None:
@@ -5697,15 +5703,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             planner_response["data"] = [r for p in _mm_parts for r in p["rows"]]
                             planner_response["count"] = len(planner_response["data"])
                             _multi_parts_mm = _mm_parts
-                            # MUSE-51-G5: a total needs at least two factories that
-                            # returned rows; the others are named in the note.
-                            _contrib_mm = [f for f in _f51_factories_mm if any(p.get("factory") == f and p.get("rows") for p in _mm_parts)]
                             if len(_f51_factories_mm) > 1:
-                                for _fac_miss_mm in _f51_factories_mm:
-                                    if _fac_miss_mm not in _contrib_mm:
-                                        _failed_mm = any(p.get("factory") == _fac_miss_mm and p.get("error") for p in _mm_parts)
-                                        _f51_missing_mm.append((_fac_miss_mm, "error" if _failed_mm else "empty"))
-                            if len(_contrib_mm) > 1:
                                 # MUSE-51-G3-V3 total begin
                                 # Totals use only columns declared in the ontology. A column
                                 # adds up only when the metric it maps to, by its own key or
@@ -5769,12 +5767,44 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     _ratio_mm = {}
                                     _operand_cols_mm = {}
                                     _ratio_names_mm = set()
+                                # MUSE-51-G5: contribution is per metric run. A factory
+                                # contributes to a run only when its rows for that run
+                                # carry at least one addable number. A run is totalled
+                                # only when at least two factories contribute to it.
+                                # Runs where factories returned rows but nobody had an
+                                # addable number get the no-total note and no missing
+                                # note; runs with no rows anywhere name every factory.
+                                def _adds_mm(_rows):
+                                    return any(isinstance(_r, dict) and any(_count_mm.get(str(_k)) and isinstance(_v, (int, float)) and not isinstance(_v, bool) for _k, _v in _r.items()) for _r in (_rows or []))
+
+                                _total_runs_mm = set()
+                                _no_total_mm = False
+                                _many_runs_mm = len(_mm_runs) > 1
+                                for _run_idx_mm, _run_mm in enumerate(_mm_runs):
+                                    _run_parts_mm = [p for p in _mm_parts if p.get("run") == _run_idx_mm and p.get("factory") in _f51_factories_mm]
+                                    _contrib_mm = [f for f in _f51_factories_mm if any(p.get("factory") == f and _adds_mm(p.get("rows")) for p in _run_parts_mm)]
+                                    if not _contrib_mm and any(p.get("rows") for p in _run_parts_mm):
+                                        _no_total_mm = True
+                                        continue
+                                    if len(_contrib_mm) > 1:
+                                        _total_runs_mm.add(_run_idx_mm)
+                                    for _fac_miss_mm in _f51_factories_mm:
+                                        if _fac_miss_mm in _contrib_mm:
+                                            continue
+                                        _fparts_mm = [p for p in _run_parts_mm if p.get("factory") == _fac_miss_mm]
+                                        if any(p.get("error") for p in _fparts_mm):
+                                            _why_mm = "error"
+                                        elif any(p.get("rows") for p in _fparts_mm):
+                                            _why_mm = "no_numbers"
+                                        else:
+                                            _why_mm = "empty"
+                                        _f51_missing_mm.append((_fac_miss_mm, _why_mm, str(_run_mm.get("metric") or "") if _many_runs_mm else ""))
                                 _groups_mm = {}
                                 _order_mm = []
                                 _group_sources_mm = {}
                                 _group_ratio_names_mm = {}
                                 for _part_mm in _mm_parts:
-                                    if _part_mm.get("factory") is None:
+                                    if _part_mm.get("factory") is None or _part_mm.get("run") not in _total_runs_mm:
                                         continue
                                     for _row_mm in _part_mm.get("rows") or []:
                                         if not isinstance(_row_mm, dict):
@@ -5883,9 +5913,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 if _total_rows_mm:
                                     _mm_parts.append({"rows": _total_rows_mm, "execution_plan": None, "error": None, "factory": "total", "total_for_counts": True})
                                     _multi_parts_mm = _mm_parts
-                                else:
+                                elif _total_runs_mm or _no_total_mm:
                                     _ghi_cau_mm("frame_51_no_total")
                                 # MUSE-51-G3-V3 total end
+                                # MUSE-51-G5: no rows from any factory. The empty-result
+                                # path would speak for the first factory only and drop
+                                # the note, so answer here: errors, then the factory note.
+                                if not planner_response["data"]:
+                                    _mm_err_txt = "\n\n".join([p["error"] for p in _mm_parts if p.get("error")])
+                                    _mm_txt = "\n\n".join([t for t in (_mm_err_txt, _f51_note_lines_mm(locale), _mm_unsup_only_mm) if t])
+                                    return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id})
                             if _mm_unsup and planner_response["data"]:
                                 _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
                             elif _mm_unsup and not planner_response["data"]:
