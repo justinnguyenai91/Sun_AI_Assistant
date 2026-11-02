@@ -587,7 +587,7 @@ try:
           _src_t1b.count("if _f51_has_note():"))
     check("T1B the old build-then-test variable is gone", "_f51_note_cur" not in _src_t1b)
     check("T1B note lines are built only for the merged line and inside _ghi_cau_mm",
-          _src_t1b.count("_f51_note_lines_mm(") == 4, _src_t1b.count("_f51_note_lines_mm("))
+          _src_t1b.count("_f51_note_lines_mm(") == 5, _src_t1b.count("_f51_note_lines_mm("))  # G5 v2: +1 for the no-rows answer
 except Exception as ex:
     check("T1B has-note source", False, "%s: %s" % (type(ex).__name__, ex))
 try:

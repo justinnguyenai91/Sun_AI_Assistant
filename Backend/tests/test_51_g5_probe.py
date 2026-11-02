@@ -28,6 +28,11 @@ ROWS = {"FAC01": [{"lineCode": "L1", "planQty": 200, "actualQty": 100, "factoryC
 Q2 = "san luong TMS va DJVN hom nay"
 
 
+def appmod_nhan(metric):
+    from app.columns import nhan
+    return nhan(metric, "vi")
+
+
 def miss(fac, why):
     return _cau("frame_51_total_missing", "vi", factory=fac, reason=_cau("frame_51_total_missing_" + why, "vi"))
 
@@ -118,6 +123,8 @@ try:
     tot = total_rows_of(res)
     check("P7 DJVN row without numbers is not silently counted as contributing",
           tot == [] or miss("DJVN", "empty") in txt or miss("DJVN", "error") in txt, tot)
+    check("P7 DJVN is named with the no-numbers reason",
+          _cau("frame_51_total_missing", "vi", factory="DJVN", reason=_cau("frame_51_total_missing_no_numbers", "vi")) in txt, txt[:600])
     check("P7 any printed total is not the TMS-only figure 100",
           all(r.get("totalActualQty") != 100 for r in tot), tot)
 except Exception as ex:
@@ -148,8 +155,11 @@ try:
     txt = text_all(res)
     tot = total_rows_of(res)
     _prod_tot = [r for r in tot if r.get("totalActualQty") is not None]
+    # S2 (G5 v2): with several metrics the note names the metric total DJVN is missing from.
+    _miss_metric = _cau("frame_51_total_missing_metric", "vi", factory="DJVN", metric=appmod_nhan("actual_production_qty"),
+                        reason=_cau("frame_51_total_missing_error", "vi"))
     check("P8 DJVN failed production run is noted missing from the total",
-          miss("DJVN", "error") in txt, txt[:600])
+          _miss_metric in txt and miss("DJVN", "error") not in txt, txt[:600])
     check("P8 no production total is printed from TMS alone",
           all(r.get("totalActualQty") != 100 for r in _prod_tot), tot)
 except Exception as ex:
