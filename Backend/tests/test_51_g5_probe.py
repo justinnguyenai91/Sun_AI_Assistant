@@ -186,5 +186,5 @@ try:
 except Exception as ex:
     check("P10 both contribute", False, "%s: %s" % (type(ex).__name__, ex))
 
-print("%s - %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, total))
+print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

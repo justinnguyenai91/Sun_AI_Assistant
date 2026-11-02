@@ -680,5 +680,5 @@ for loc, blocked_word, denied_word in (("vi", "chỉ có tới cấp", "không c
     check("template %s denied" % loc, denied_word in denied and "DJVN" in denied, denied)
     check("template %s factory title" % loc, "DJVN" in title, title)
 
-print("%s - %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, total))
+print("%s — %d loi (%d ca)" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

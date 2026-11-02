@@ -98,6 +98,11 @@ def _env_probe():
     })
 
 
+# Fixture quantities of the MES 200 body (_body_ok); G3-FIX N2 total = their sum, computed here from the fixture.
+FIXTURE_QTY = [7 * (i + 1) for i in range(3)]
+FIXTURE_TOTAL = float(sum(FIXTURE_QTY))
+
+
 def probe(backend, chon):
     _env_probe()
     sys.path.insert(0, backend)
@@ -117,7 +122,7 @@ def probe(backend, chon):
         rows = [{"grDate": "2026-09-0%d" % (i + 1), "giDate": "2026-09-0%d" % (i + 1),
                  "material": {"code": "MAT-%d" % i, "name": "VT %d" % i},
                  "supplier": {"code": "SUP-%d" % i, "name": "NCC %d" % i},
-                 "qty": 7 * (i + 1), "quantity": 7 * (i + 1), "grQty": 7 * (i + 1)} for i in range(3)]
+                 "qty": FIXTURE_QTY[i], "quantity": FIXTURE_QTY[i], "grQty": FIXTURE_QTY[i]} for i in range(3)]
         return json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": 3}})
 
     def _resp(code, body, url):
@@ -312,6 +317,7 @@ def chay_probe(backend, chon=None):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
+from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
@@ -378,7 +384,8 @@ def _khoa_cu_sang_moi(goc, moi):
 def _goc_sang_moi(g_raw, m_raw):
     """Body 02cfdfa da chuan, dich sang ban moi o hai doi CO CHU Y: khoa cot (BAI56 v5) va tong thieu -> None (MUSE-C34)."""
     m = chuan(m_raw)
-    return cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m)
+    # G3-FIX N2 (5.1, intentional): old total 0.0 -> fixture sum (old_to_new_g3_total)
+    return old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL)
 
 
 def _dif(a, b, path=""):

@@ -246,3 +246,38 @@ def swap_sentence(x, new, old):
     if isinstance(x, list):
         return [swap_sentence(v, new, old) for v in x]
     return x
+
+
+# G3-FIX N2 (5.1, intentional): the planner total now sums the ontology source fields of the fetched rows
+# (qty / quantity / ...), where the older commit had no countable column and wrote 0.0. Tests comparing with an
+# older body translate ONLY that cell: old 0 / 0.0 -> `expected`, where `expected` is computed by the caller from
+# its own fixture rows (never copied from the new answer), and only when the new body carries exactly that value.
+G3_TOTAL_KEY = "totalActualQty"
+
+
+def old_to_new_g3_total(old, new, expected):
+    """Copy of the normalised old body with totalActualQty 0 -> `expected` in each table row / planner row whose
+    counterpart in `new` (same block, same index) equals `expected`. Anything else stays, so the compare still fails."""
+    import copy
+    g = copy.deepcopy(old)
+    if not (isinstance(g, dict) and isinstance(new, dict)):
+        return g
+
+    def _rows(rows_old, rows_new):
+        out = []
+        for i, r in enumerate(rows_old or []):
+            m = (rows_new or [])[i] if i < len(rows_new or []) else None
+            if isinstance(r, dict) and isinstance(m, dict) and _la_so_0(r.get(G3_TOTAL_KEY)) \
+                    and m.get(G3_TOTAL_KEY) == expected:
+                r = dict(r)
+                r[G3_TOTAL_KEY] = m[G3_TOTAL_KEY]
+            out.append(r)
+        return out if isinstance(rows_old, list) else rows_old
+
+    pg, pm = g.get("planner_result"), new.get("planner_result")
+    if isinstance(pg, dict) and isinstance(pm, dict) and isinstance(pg.get("data"), list):
+        pg["data"] = _rows(pg.get("data"), pm.get("data"))
+    for bg, bm in zip(g.get("blocks") or [], new.get("blocks") or []):
+        if isinstance(bg, dict) and isinstance(bm, dict) and bg.get("type") == "table" == bm.get("type"):
+            bg["rows"] = _rows(bg.get("rows"), bm.get("rows"))
+    return g
