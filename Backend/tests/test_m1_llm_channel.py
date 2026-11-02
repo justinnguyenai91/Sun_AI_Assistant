@@ -324,9 +324,9 @@ os.environ["LLM_PROVIDER"] = "muse"
 _out = _run_sync(dict(PAYLOAD))
 _m = _muse_reqs()
 check("b-sync one muse call, no groq call", len(_m) == 1 and len(_GROQ_CALLS) == 0)
-check("b-sync muse body keys only", set(_body_json(_m[0]).keys()) == {"model", "messages", "tools", "tool_choice"})
-check("b-sync muse model default", _body_json(_m[0])["model"] == "muse-spark")
-check("b-sync muse bearer", _m[0][1].get("authorization") == "Bearer " + SECRET)
+check("b-sync muse body keys only", len(_m) == 1 and set(_body_json(_m[0]).keys()) == {"model", "messages", "tools", "tool_choice"})
+check("b-sync muse model default", len(_m) == 1 and _body_json(_m[0])["model"] == "muse-spark")
+check("b-sync muse bearer", len(_m) == 1 and _m[0][1].get("authorization") == "Bearer " + SECRET)
 check("b-sync muse result shape", _out.get("choices", [{}])[0].get("message", {}).get("content") == "muse-answer")
 check("b-sync provider count muse", getattr(gk, "PROVIDER_COUNTS", {}).get("muse", 0) == 1)
 check("b-sync log provider muse", any("[LLM]" in line and "provider=muse" in line and "fallback=None" in line for line in LOGS))
@@ -338,7 +338,7 @@ os.environ["MUSE_GW_MODEL"] = "custom-model"
 _out = _run_sync({"model": "groq-model", "messages": PAYLOAD["messages"], "temperature": 0})
 _m = _muse_reqs()
 check("b2-sync body keys without tools", len(_m) == 1 and set(_body_json(_m[0]).keys()) == {"model", "messages"})
-check("b2-sync custom model", _body_json(_m[0])["model"] == "custom-model")
+check("b2-sync custom model", len(_m) == 1 and _body_json(_m[0])["model"] == "custom-model")
 
 # (c-sync) every fallback reason returns the ORIGINAL Groq payload result.
 for _mode, _reason in (("timeout", "timeout"), ("http500", "http_500"), ("net", "net"), ("bad_json", "bad_json"), ("empty", "empty")):
