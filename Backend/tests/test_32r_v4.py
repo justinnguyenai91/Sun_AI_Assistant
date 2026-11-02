@@ -459,12 +459,48 @@ def case_round3():
           bool(declared) and prompt.startswith("\n".join(str(x) for x in declared)), declared)
 
 
+# ---------------------------------------------------------------- R7: S2 round-3 grading (rejected frame)
+def case_rejected_frame():
+    # Raw Groq frames of round-3 grading: the model got the meaning right but
+    # paraphrased or translated a *_nguyen_van, so the checker rejects the
+    # frame. A rejected frame must still get the sentence-only fallback.
+    month = {"from": "2026-10-01", "to": "2026-10-21"}
+    quarter = {"from": "2026-10-01", "to": "2026-10-21"}
+    raw = [
+        ({"kieu": "tu_moc_den_nay", "nguyen_van": "since the start of the month",
+          "moc": {"kieu": "ky_lich", "nguyen_van": "start of month", "don_vi": "thang", "vi_tri": "nay"}},
+         "output since the start of the month", month),
+        ({"kieu": "tu_moc_den_nay", "nguyen_van": "since the start of the quarter",
+          "moc": {"kieu": "ky_lich", "nguyen_van": "đầu quý", "don_vi": "quy", "vi_tri": "nay"}},
+         "scrap since the start of the quarter", quarter),
+        ({"kieu": "tu_moc_den_nay", "nguyen_van": "từ đầu tháng tới giờ",
+          "moc": {"kieu": "ky_lich", "nguyen_van": "start of the month", "don_vi": "thang", "vi_tri": "nay"}},
+         "sản lượng từ đầu tháng tới giờ", month),
+    ]
+    for frame, cau, exp in raw:
+        r = _run_frame(frame, cau, {})
+        check("R7 rejected frame gets sentence fallback: " + cau, _matches(r, exp), r)
+    # A phrase the shared tables do not read: right window or ask back, never
+    # a silently wrong window.
+    r = _run_frame({"kieu": "tu_moc_den_nay", "nguyen_van": "이번 달 초부터 지금까지",
+                    "moc": {"kieu": "ky_lich", "nguyen_van": "start of month", "don_vi": "thang", "vi_tri": "nay"}},
+                   "이번 달 초부터 지금까지 생산량", {})
+    check("R7 rejected frame, unread phrase: right or ask back",
+          isinstance(r, KT.HoiLai) or _matches(r, month), r)
+    # A rejected frame keeps nothing of itself: invented digits with no
+    # certain phrase in the sentence still ask back.
+    r = _run_frame({"kieu": "ky_lich", "nguyen_van": "tháng 9", "don_vi": "thang", "vi_tri": "nay"},
+                   "sản lượng EOLE", {})
+    check("R7 rejected frame without sentence phrase asks back", isinstance(r, KT.HoiLai), r)
+
+
 case_replay()
 case_prompt()
 case_dirty_strings()
 case_determinism()
 case_round2()
 case_round3()
+case_rejected_frame()
 print("TONG: %d kiem, %d sai" % (total, fails))
 print("%d/%d ca dung" % (total - fails, total))
 print("DAT" if fails == 0 else "HONG")

@@ -1207,24 +1207,25 @@ def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
         frame = obj.get("thoi_gian") if isinstance(obj.get("thoi_gian"), dict) else obj
         if not isinstance(frame, dict):
             return {"kieu": "khong_ro"}
-        if _has_stray_digits(frame):
-            return {"kieu": "khong_ro"}
-        frame = _fold_frame_enums(frame)
         _dat_cau_hoa(cau)
         cau_chuan = _chuan(cau if isinstance(cau, str) else "")
         cau_bo_dau = _bo_dau(cau_chuan)
+        # Any rejected model frame (stray digit, non-verbatim *_nguyen_van such
+        # as a paraphrased 'start of month' or a translated phrase, unknown
+        # value, empty khong_ro/khong_co) is dropped as a whole and replaced by
+        # the deterministic fallback read from the original sentence only;
+        # nothing of the rejected frame is kept. No certain phrase -> ask back.
+        rejected = {"kieu": "khong_co" if frame.get("kieu") == "khong_co" else "khong_ro"}
+        if _has_stray_digits(frame):
+            return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
+        frame = _fold_frame_enums(frame)
         dm = _khung_ontology()
         bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
         if not isinstance(bang, dict) or not bang:
             return {"kieu": "khong_ro"}
         cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
         if cleaned is None:
-            # An empty model frame (khong_ro without its phrase, khong_co)
-            # fails the field check above; it still gets the deterministic
-            # fallback against the original sentence before asking back.
-            if isinstance(frame, dict) and frame.get('kieu') in ('khong_ro', 'khong_co'):
-                return _chuan_hoa_khung_that({'kieu': frame['kieu']}, cau_chuan, cau_bo_dau)
-            return {"kieu": "khong_ro"}
+            return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
         return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung thoi_gian -> khong_ro")
