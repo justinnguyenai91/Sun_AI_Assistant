@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
@@ -63,6 +64,7 @@ _gk_logger.setLevel(logging.INFO)
 _gk_logger.addHandler(_ListHandler())
 
 CAPTURED = []  # (host, headers dict, body bytes)
+REQ_TIMEOUTS = []  # per-request httpx timeout extension, parallel to CAPTURED
 STATE = {"muse_mode": "ok", "groq_mode": "ok"}
 
 
@@ -78,6 +80,7 @@ def _muse_body(content=None, tool_calls=None):
 def _handler(request):
     body = request.content or b""
     CAPTURED.append((request.url.host, dict(request.headers), body))
+    REQ_TIMEOUTS.append(request.extensions.get("timeout") or {})
     if request.url.host == "muse-gw.test":
         mode = STATE["muse_mode"]
         if mode == "net":
@@ -100,6 +103,12 @@ def _handler(request):
     mode = STATE["groq_mode"]
     if mode == "http500":
         return httpx.Response(500, text="groq error")
+    if mode == "http400":
+        return httpx.Response(400, text="groq bad request")
+    if mode == "http429":
+        return httpx.Response(429, text="groq rate limited")
+    if mode == "net":
+        raise httpx.ConnectError("fake groq connect", request=request)
     return httpx.Response(200, json={"choices": [{"message": {"content": "groq-answer"}}], "model": "groq-model"})
 
 
@@ -107,8 +116,9 @@ def _reset(muse_mode="ok", groq_mode="ok"):
     STATE["muse_mode"] = muse_mode
     STATE["groq_mode"] = groq_mode
     CAPTURED.clear()
+    REQ_TIMEOUTS.clear()
     LOGS.clear()
-    for key in ("LLM_PROVIDER", "MUSE_GW_URL", "MUSE_GW_MODEL", "MUSE_GW_KEY_FILE", "MUSE_TIMEOUT"):
+    for key in ("LLM_PROVIDER", "LLM_FALLBACK", "MUSE_FALLBACK_TIMEOUT", "MUSE_GW_URL", "MUSE_GW_MODEL", "MUSE_GW_KEY_FILE", "MUSE_TIMEOUT"):
         os.environ.pop(key, None)
     os.environ["MUSE_GW_URL"] = MUSE_URL
     os.environ["MUSE_GW_KEY_FILE"] = _MUSE_KEY_FILE.name
@@ -264,6 +274,12 @@ def _fake_groq_post(url, headers=None, json=None, timeout=None):
     _GROQ_CALLS.append((url, dict(headers or {}), json))
     if STATE["groq_mode"] == "http500":
         return _FakeResp(500, text="groq error")
+    if STATE["groq_mode"] == "http400":
+        return _FakeResp(400, text="groq bad request")
+    if STATE["groq_mode"] == "http429":
+        return _FakeResp(429, text="groq rate limited")
+    if STATE["groq_mode"] == "net":
+        raise _requests_mod.ConnectionError("fake sync connect")
     return _FakeResp(200, data={"choices": [{"message": {"content": "groq-answer"}}], "model": "groq-model"})
 
 
@@ -416,6 +432,147 @@ check("h muse via call_llm", _text == "muse-answer" and len(_muse_reqs()) == 1 a
 _reset_sync()
 _text = _clo.call_llm([{"role": "user", "content": "hello"}])
 check("h groq via call_llm no flag", _text == "groq-answer" and len(_muse_reqs()) == 0 and len(_GROQ_CALLS) == 1)
+
+# --- DUPHONG: Groq primary, Muse fallback only when LLM_FALLBACK=muse ---
+def _groq_meter():
+    return [c for c in _METER_CALLS if c["provider"] == "groq"]
+
+
+def _muse_timeouts():
+    return [REQ_TIMEOUTS[i] for i, c in enumerate(CAPTURED) if c[0] == "muse-gw.test"]
+
+
+def _setup_none():
+    pass
+
+
+def _setup_all_limited():
+    gk._cooldown[GROQ_KEY] = time.monotonic() + 3600.0
+
+
+def _setup_short_cool():
+    gk._cooldown[GROQ_KEY] = time.monotonic() + 0.05
+
+
+def _setup_no_key():
+    os.environ["GROQ_API_KEYS"] = ""
+    os.environ.pop("GROQ_API_KEY", None)
+
+
+# (fb-i) fallback flag missing/other: byte-identical Groq path, zero gateway requests.
+for _value in (None, "bogus"):
+    _reset_sync()
+    if _value is not None:
+        os.environ["LLM_FALLBACK"] = _value
+    _out = _run(dict(PAYLOAD))
+    _g = _groq_reqs()
+    check("fb-i async groq-only for %r" % (_value,), len(_g) == 1 and len(_muse_reqs()) == 0 and _body_json(_g[0]) == PAYLOAD and _out.get("choices", [{}])[0].get("message", {}).get("content") == "groq-answer")
+    _reset_sync()
+    if _value is not None:
+        os.environ["LLM_FALLBACK"] = _value
+    _out = _run_sync(dict(PAYLOAD))
+    check("fb-i sync groq-only for %r" % (_value,), len(_GROQ_CALLS) == 1 and _GROQ_CALLS[0][2] == PAYLOAD and len(_muse_reqs()) == 0 and _out.get("choices", [{}])[0].get("message", {}).get("content") == "groq-answer")
+    _reset_sync(groq_mode="http500")
+    if _value is not None:
+        os.environ["LLM_FALLBACK"] = _value
+    _exc = None
+    try:
+        _run(dict(PAYLOAD))
+    except Exception as _e:  # noqa: BLE001
+        _exc = _e
+    check("fb-i async flag off 500 raises, no gw for %r" % (_value,), _exc is not None and "Groq HTTP 500" in str(_exc) and len(_muse_reqs()) == 0)
+
+# (fb-ii) every eligible Groq failure class falls back to Muse, async and sync.
+_FB_CASES = (
+    ("all_limited", "ok", _setup_all_limited, "groq_all_limited"),
+    ("keys_exhausted", "http429", _setup_short_cool, "groq_keys_exhausted"),
+    ("network", "net", _setup_none, "groq_network"),
+    ("http_5xx", "http500", _setup_none, "groq_http_5xx"),
+    ("no_key", "ok", _setup_no_key, "groq_no_key"),
+)
+for _label, _gmode, _setup, _reason in _FB_CASES:
+    _reset_sync(groq_mode=_gmode)
+    os.environ["LLM_FALLBACK"] = "muse"
+    _setup()
+    _out = _run(dict(PAYLOAD))
+    check("fb-ii async %s returns muse" % _label, _out.get("choices", [{}])[0].get("message", {}).get("content") == "muse-answer" and len(_muse_reqs()) == 1)
+    check("fb-ii async %s reason recorded" % _label, getattr(gk, "PROVIDER_COUNTS", {}).get("fallback_" + _reason, 0) == 1 and any("[LLM]" in line and "provider=muse" in line and ("fallback=" + _reason) in line for line in LOGS))
+    _mm = _muse_meter()
+    check("fb-ii async %s muse meter success" % _label, len(_mm) == 1 and _mm[0]["success"] is True and _mm[0]["key_ref"] is None)
+    os.environ["GROQ_API_KEYS"] = GROQ_KEY
+    _reset_sync(groq_mode=_gmode)
+    os.environ["LLM_FALLBACK"] = "muse"
+    _setup()
+    _out = _run_sync(dict(PAYLOAD))
+    check("fb-ii sync %s returns muse" % _label, _out.get("choices", [{}])[0].get("message", {}).get("content") == "muse-answer" and len(_muse_reqs()) == 1)
+    check("fb-ii sync %s reason recorded" % _label, getattr(gk, "PROVIDER_COUNTS", {}).get("fallback_" + _reason, 0) == 1)
+    _mm = _muse_meter()
+    check("fb-ii sync %s muse meter success" % _label, len(_mm) == 1 and _mm[0]["success"] is True and _mm[0]["key_ref"] is None)
+    os.environ["GROQ_API_KEYS"] = GROQ_KEY
+
+# (fb-iii) HTTP 400: no gateway call, original Groq error re-raised, async and sync.
+for _sync in (False, True):
+    _reset_sync(groq_mode="http400")
+    os.environ["LLM_FALLBACK"] = "muse"
+    _exc = None
+    try:
+        _run_sync(dict(PAYLOAD)) if _sync else _run(dict(PAYLOAD))
+    except Exception as _e:  # noqa: BLE001
+        _exc = _e
+    check("fb-iii %s 400 raises groq, no gw" % ("sync" if _sync else "async"), _exc is not None and "Groq HTTP 400" in str(_exc) and len(_muse_reqs()) == 0 and len(_muse_meter()) == 0)
+
+# (fb-iv) Groq fails and Muse fails: original Groq error, meter holds both turns.
+for _sync in (False, True):
+    _reset_sync(muse_mode="http500", groq_mode="http500")
+    os.environ["LLM_FALLBACK"] = "muse"
+    _exc = None
+    try:
+        _run_sync(dict(PAYLOAD)) if _sync else _run(dict(PAYLOAD))
+    except Exception as _e:  # noqa: BLE001
+        _exc = _e
+    _mm = _muse_meter()
+    _gm = _groq_meter()
+    check("fb-iv %s both fail raises groq" % ("sync" if _sync else "async"), _exc is not None and "Groq HTTP 500" in str(_exc))
+    check("fb-iv %s meter both turns" % ("sync" if _sync else "async"), len(_mm) == 1 and _mm[0]["success"] is False and _mm[0]["error"] == "http_500" and _mm[0]["key_ref"] is None and len(_gm) >= 1 and _gm[0]["success"] is False)
+
+# (fb-v) LLM_PROVIDER=muse plus LLM_FALLBACK=muse: exactly the V2B behaviour.
+_reset_sync()
+os.environ["LLM_PROVIDER"] = "muse"
+os.environ["LLM_FALLBACK"] = "muse"
+_out = _run(dict(PAYLOAD))
+check("fb-v async muse primary wins", _out.get("choices", [{}])[0].get("message", {}).get("content") == "muse-answer" and len(_muse_reqs()) == 1 and len(_groq_reqs()) == 0)
+_reset_sync(muse_mode="http500")
+os.environ["LLM_PROVIDER"] = "muse"
+os.environ["LLM_FALLBACK"] = "muse"
+_out = _run_sync(dict(PAYLOAD))
+check("fb-v sync muse fail falls to groq original payload", _out.get("choices", [{}])[0].get("message", {}).get("content") == "groq-answer" and len(_GROQ_CALLS) == 1 and _GROQ_CALLS[0][2] == PAYLOAD)
+
+# (fb-vi) fallback Muse turn uses MUSE_FALLBACK_TIMEOUT, not MUSE_TIMEOUT.
+_reset_sync(groq_mode="http500")
+os.environ["LLM_FALLBACK"] = "muse"
+os.environ["MUSE_TIMEOUT"] = "11"
+os.environ["MUSE_FALLBACK_TIMEOUT"] = "33"
+_out = _run(dict(PAYLOAD))
+_mt = _muse_timeouts()
+check("fb-vi async fallback timeout 33", len(_mt) == 1 and len(_mt[0]) > 0 and set(_mt[0].values()) == {33.0})
+_reset_sync(groq_mode="http500")
+os.environ["LLM_FALLBACK"] = "muse"
+os.environ["MUSE_TIMEOUT"] = "11"
+os.environ["MUSE_FALLBACK_TIMEOUT"] = "33"
+_out = _run_sync(dict(PAYLOAD))
+_mt = _muse_timeouts()
+check("fb-vi sync fallback timeout 33", len(_mt) == 1 and len(_mt[0]) > 0 and set(_mt[0].values()) == {33.0})
+_reset_sync(groq_mode="http500")
+os.environ["LLM_FALLBACK"] = "muse"
+_out = _run(dict(PAYLOAD))
+_mt = _muse_timeouts()
+check("fb-vi default fallback timeout 90", len(_mt) == 1 and len(_mt[0]) > 0 and set(_mt[0].values()) == {90.0})
+
+# (fb-vii) end to end via call_llm_online.call_llm: Groq 429 on every key -> gateway answer.
+_reset_sync(groq_mode="http429")
+os.environ["LLM_FALLBACK"] = "muse"
+_text = _clo.call_llm([{"role": "user", "content": "hello"}])
+check("fb-vii call_llm groq 429 exhausted returns muse", _text == "muse-answer" and len(_muse_reqs()) == 1)
 
 _requests_mod.post = _ORIG_POST
 meter.record = _ORIG_RECORD

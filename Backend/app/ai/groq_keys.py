@@ -315,6 +315,45 @@ def _is_muse_provider() -> bool:
     return (os.getenv("LLM_PROVIDER") or "").strip().lower() == "muse"
 
 
+# Groq failure kinds that may fall back to Muse (MUSE-M1B-DUPHONG).
+_FALLBACK_KINDS = frozenset({"all_limited", "keys_exhausted", "network", "http_5xx", "no_key"})
+
+
+def _groq_error(message: str, kind: str) -> RuntimeError:
+    """Original Groq RuntimeError plus a machine-readable failure kind."""
+    err = RuntimeError(message)
+    err.failure_kind = kind  # type: ignore[attr-defined]
+    return err
+
+
+def _use_muse_fallback() -> bool:
+    """Shared fallback decision for chat_async and chat_sync.
+
+    LLM_FALLBACK=muse enables the reverse fallback only when the primary
+    channel is Groq; LLM_PROVIDER=muse keeps the V2B behaviour untouched.
+    """
+    return not _is_muse_provider() and (os.getenv("LLM_FALLBACK") or "").strip().lower() == "muse"
+
+
+def _muse_fallback_reason(exc: BaseException) -> str | None:
+    """Fallback reason for a classified Groq failure, else None."""
+    if not _use_muse_fallback():
+        return None
+    kind = getattr(exc, "failure_kind", None)
+    if kind in _FALLBACK_KINDS:
+        return "groq_" + str(kind)
+    return None
+
+
+def _muse_fallback_timeout() -> float:
+    """Timeout for a fallback Muse turn only; default 90 seconds."""
+    try:
+        value = float(os.getenv("MUSE_FALLBACK_TIMEOUT", "90") or "90")
+    except (TypeError, ValueError):
+        return 90.0
+    return value if value > 0 else 90.0
+
+
 def _muse_timeout() -> float:
     try:
         value = float(os.getenv("MUSE_TIMEOUT", "60") or "60")
@@ -365,7 +404,7 @@ def _muse_answer_is_empty(data) -> bool:
     return not (isinstance(tool_calls, list) and tool_calls)
 
 
-async def _chat_muse(payload: dict) -> tuple[dict | None, str | None]:
+async def _chat_muse(payload: dict, timeout: float | None = None) -> tuple[dict | None, str | None]:
     """Try the Muse gateway. Return (data, None) on success, else (None, reason)."""
     url = (os.getenv("MUSE_GW_URL") or "").strip()
     if not url:
@@ -375,7 +414,7 @@ async def _chat_muse(payload: dict) -> tuple[dict | None, str | None]:
         return None, "no_key"
     body = _muse_body(payload)
     try:
-        async with _async_client(_muse_timeout()) as client:
+        async with _async_client(_muse_timeout() if timeout is None else timeout) as client:
             resp = await client.post(url, headers=_headers(key), json=body)
     except httpx.TimeoutException:
         return None, "timeout"
@@ -394,7 +433,7 @@ async def _chat_muse(payload: dict) -> tuple[dict | None, str | None]:
     return data, None
 
 
-def _chat_muse_sync(payload: dict) -> tuple[dict | None, str | None]:
+def _chat_muse_sync(payload: dict, timeout: float | None = None) -> tuple[dict | None, str | None]:
     """Sync mirror of _chat_muse: same body, key, timeout, fallback reasons."""
     url = (os.getenv("MUSE_GW_URL") or "").strip()
     if not url:
@@ -404,7 +443,7 @@ def _chat_muse_sync(payload: dict) -> tuple[dict | None, str | None]:
         return None, "no_key"
     body = _muse_body(payload)
     try:
-        with _sync_client(_muse_timeout()) as client:
+        with _sync_client(_muse_timeout() if timeout is None else timeout) as client:
             resp = client.post(url, headers=_headers(key), json=body)
     except httpx.TimeoutException:
         return None, "timeout"
@@ -445,7 +484,20 @@ async def chat_async(payload: dict, timeout: float) -> dict:
             raise
         _record("groq", reason, int((time.monotonic() - _t0) * 1000))
         return result
-    result = await _chat_async_groq(payload, timeout)
+    try:
+        result = await _chat_async_groq(payload, timeout)
+    except Exception as exc:
+        reason = _muse_fallback_reason(exc)
+        if reason is None:
+            raise
+        data, muse_reason = await _chat_muse(payload, timeout=_muse_fallback_timeout())
+        if data is not None:
+            _record("muse", reason, int((time.monotonic() - _t0) * 1000))
+            _meter_muse_ok(data, _t0)
+            return data
+        _meter_muse_fail(_t0, muse_reason)
+        _record("muse", reason, int((time.monotonic() - _t0) * 1000))
+        raise exc
     _record("groq", None, int((time.monotonic() - _t0) * 1000))
     return result
 
@@ -454,7 +506,7 @@ async def _chat_async_groq(payload: dict, timeout: float) -> dict:
     """Original Groq path, unchanged: POST, rotate keys on 429/401."""
     _load()
     if not _keys:
-        raise RuntimeError("Chua cau hinh key Groq nao")
+        raise _groq_error("Chua cau hinh key Groq nao", "no_key")
 
     last_err = "khong ro"
     async with _async_client(timeout) as client:
@@ -467,16 +519,17 @@ async def _chat_async_groq(payload: dict, timeout: float) -> dict:
                     # Tat ca key deu dinh gioi han theo PHUT -> cho mot nhip ngan
                     await asyncio.sleep(wait + 0.2)
                     continue
-                raise RuntimeError(
+                raise _groq_error(
                     f"Toan bo {len(_keys)} key Groq dang bi gioi han "
-                    f"(key som nhat con {wait:.0f}s): {last_err}"
+                    f"(key som nhat con {wait:.0f}s): {last_err}",
+                    "all_limited",
                 )
             for key in candidates:
                 _t0 = time.monotonic()
                 try:
                     resp = await client.post(GROQ_URL, headers=_headers(key), json=payload)
                 except Exception as e:  # loi mang: doi key khong giup, nem luon
-                    raise RuntimeError(f"Khong goi duoc Groq: {type(e).__name__}: {e}") from e
+                    raise _groq_error(f"Khong goi duoc Groq: {type(e).__name__}: {e}", "network") from e
                 if resp.status_code == 429:
                     last_err = "rate limit"
                     penalize(key, _retry_after(resp), "429")
@@ -487,12 +540,12 @@ async def _chat_async_groq(payload: dict, timeout: float) -> dict:
                     continue
                 if resp.status_code >= 400:
                     _meter_fail(payload, _t0, f"HTTP {resp.status_code}", key)
-                    raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text[:300]}")
+                    raise _groq_error(f"Groq HTTP {resp.status_code}: {resp.text[:300]}", "http_5xx" if resp.status_code >= 500 else "http_4xx")
                 _promote(key)
                 data = resp.json()
                 _meter_ok(payload, data, _t0, key)
                 return data
-    raise RuntimeError(f"Groq that bai tren moi key: {last_err}")
+    raise _groq_error(f"Groq that bai tren moi key: {last_err}", "keys_exhausted")
 
 
 def _muse_model(data: dict | None) -> str:
@@ -551,7 +604,7 @@ def _chat_sync_groq(payload: dict, timeout: float = 60.0) -> dict:
 
     _load()
     if not _keys:
-        raise RuntimeError("Chua cau hinh key Groq nao")
+        raise _groq_error("Chua cau hinh key Groq nao", "no_key")
 
     last_err = "khong ro"
     for round_no in range(2):
@@ -562,13 +615,18 @@ def _chat_sync_groq(payload: dict, timeout: float = 60.0) -> dict:
             if round_no == 0 and wait <= 5.0:
                 time.sleep(wait + 0.2)
                 continue
-            raise RuntimeError(
+            raise _groq_error(
                 f"Toan bo {len(_keys)} key Groq dang bi gioi han "
-                f"(key som nhat con {wait:.0f}s): {last_err}"
+                f"(key som nhat con {wait:.0f}s): {last_err}",
+                "all_limited",
             )
         for key in candidates:
             _t0 = time.monotonic()
-            resp = requests.post(GROQ_URL, headers=_headers(key), json=payload, timeout=timeout)
+            try:
+                resp = requests.post(GROQ_URL, headers=_headers(key), json=payload, timeout=timeout)
+            except Exception as e:  # network failure: tag the kind, re-raise unchanged
+                e.failure_kind = "network"  # type: ignore[attr-defined]
+                raise
             if resp.status_code == 429:
                 last_err = "rate limit"
                 penalize(key, _retry_after(resp), "429")
@@ -579,12 +637,12 @@ def _chat_sync_groq(payload: dict, timeout: float = 60.0) -> dict:
                 continue
             if resp.status_code >= 400:
                 _meter_fail(payload, _t0, f"HTTP {resp.status_code}", key)
-                raise RuntimeError(f"Groq HTTP {resp.status_code}: {resp.text[:300]}")
+                raise _groq_error(f"Groq HTTP {resp.status_code}: {resp.text[:300]}", "http_5xx" if resp.status_code >= 500 else "http_4xx")
             _promote(key)
             data = resp.json()
             _meter_ok(payload, data, _t0, key)
             return data
-    raise RuntimeError(f"Groq that bai tren moi key: {last_err}")
+    raise _groq_error(f"Groq that bai tren moi key: {last_err}", "keys_exhausted")
 
 
 def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
@@ -610,4 +668,17 @@ def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
             raise
         _record("groq", reason, int((time.monotonic() - _t0) * 1000))
         return result
-    return _chat_sync_groq(payload, timeout)
+    try:
+        return _chat_sync_groq(payload, timeout)
+    except Exception as exc:
+        reason = _muse_fallback_reason(exc)
+        if reason is None:
+            raise
+        data, muse_reason = _chat_muse_sync(payload, timeout=_muse_fallback_timeout())
+        if data is not None:
+            _record("muse", reason, int((time.monotonic() - _t0) * 1000))
+            _meter_muse_ok(data, _t0)
+            return data
+        _meter_muse_fail(_t0, muse_reason)
+        _record("muse", reason, int((time.monotonic() - _t0) * 1000))
+        raise exc
