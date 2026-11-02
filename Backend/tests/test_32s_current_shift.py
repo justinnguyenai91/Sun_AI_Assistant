@@ -143,7 +143,9 @@ check("doi_moc guard: dau_ca at 20:30 still starts 06:00", isinstance(r, dict) a
 r = doi(frame("current_shift", "het_ca", "từ đầu ca đến hết ca"), DAY, at(DAY, "20:30"), LICH)
 check("doi_moc het_ca 20:30: [18:00 today, 06:00 tomorrow)", isinstance(r, dict) and r.get("from") == "2026-11-02" and r.get("to") == "2026-11-03" and r.get("gio_tu") == "18:00" and r.get("gio_den") == "06:00", getattr(r, "ly_do", r))
 r = doi(frame("current_shift", nguyen_van="từ đầu ca đến giờ"), DAY, at(DAY, "18:30"), LICH_2L)
-check("doi_moc two lines 18:30: earliest running start wins (07:00)", isinstance(r, dict) and r.get("gio_tu") == "07:00", r)
+# MUSE-32S round 2 (owner 02/11): no shared earliest start — each line keeps its own running-shift frame.
+_lf = {f.get("line"): f.get("gio_tu") for f in r.get("line_frames", [])} if isinstance(r, dict) else {}
+check("doi_moc two lines 18:30: per-line frames CA01 18:00 / LI02 07:00", _lf == {"CA01": "18:00", "LI02": "07:00"}, r)
 r = doi(frame("current_shift", nguyen_van="từ đầu ca đến giờ"), DAY, at(DAY, "20:30"), {DAY: {"_loi": "mes"}})
 check("doi_moc calendar error: 06:00 default, calendar source kept", isinstance(r, dict) and r.get("gio_tu") == "06:00", getattr(r, "ly_do", r))
 
@@ -287,11 +289,169 @@ check("output 10:00: running shift 1, window from 06:00", kind == "ok" and res["
 kind, res, why = asyncio.run(run_pi(Mes(CAL_ALL, [pscan(DAY, "19:00", 2), pscan(DAY, "21:00", 50), pscan(NEXT, "05:00", 60)]), {"start": "current_shift", "end": "het_ca", "day": DAY.isoformat()}, at(DAY, "20:30")))
 check("output het_ca 20:30: [18:00, 06:00 next day) capped at now", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 2 and "18:00" in res["chat_text"] and "06:00" in res["chat_text"], (kind, why, str(res)[:200]))
 CAL_2L = two_line_segs(PREV) + two_line_segs(DAY) + two_line_segs(NEXT)
-kind, res, why = asyncio.run(run_pi(Mes(CAL_2L, [pscan(DAY, "06:30", 9), pscan(DAY, "08:00", 2, "LI02"), pscan(DAY, "18:15", 3)]), WIN, at(DAY, "18:30")))
-check("output two lines 18:30: earliest running start 07:00 keeps both lines' scans", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5 and res["rows"][0]["start"] == "07:00", (kind, why, str(res)[:200]))
+kind, res, why = asyncio.run(run_pi(Mes(CAL_2L, [pscan(DAY, "06:30", 9), pscan(DAY, "07:30", 4), pscan(DAY, "08:00", 2, "LI02"), pscan(DAY, "18:15", 3)]), WIN, at(DAY, "18:30")))
+# MUSE-32S round 2 (owner 02/11): per-line frames — the CA01 scan at 07:30 is before CA01's running
+# shift (18:00) and must NOT count, while LI02's 08:00 scan counts from LI02's own 07:00 start.
+check("output two lines 18:30: per-line frames, total = sum of lines", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5, (kind, why, str(res)[:200]))
+check("output two lines 18:30: answer names both shift starts 18:00 and 07:00", kind == "ok" and "18:00" in res["chat_text"] and "07:00" in res["chat_text"], str(res)[:300])
 mes = Mes(CAL_ALL, [pscan(DAY, "07:00", 2), pscan(DAY, "19:00", 3)], loi_lich=True)
 kind, res, why = asyncio.run(run_pi(mes, WIN, at(DAY, "20:30")))
 check("output calendar error: 06:00 default with calendar-error note", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5 and res["rows"][0]["start"] == "06:00" and "không đọc được lịch ca" in res["chat_text"], (kind, why, str(res)[:300]))
+
+# ================================================================ round 2 (owner law 02/11 21:0x)
+# Per-line running shifts; no calendar -> K1 from Factory Configuration.
+
+
+def split_line_segs(day):
+    return [raw_seg("LA01", "D001001", "SHIFT 1", "05:00", "17:00", day),
+            raw_seg("LA01", "D001002", "SHIFT 2", "17:00", "05:00", day),
+            raw_seg("LB01", "D001001", "SHIFT 1", "06:00", "18:00", day),
+            raw_seg("LB01", "D001002", "SHIFT 2", "18:00", "06:00", day)]
+
+
+CAL_SPLIT = split_line_segs(PREV) + split_line_segs(DAY) + split_line_segs(NEXT)
+kind, res, why = asyncio.run(run_pi(Mes(CAL_SPLIT, [pscan(DAY, "04:30", 10, "LA01"), pscan(DAY, "05:30", 2, "LA01"),
+                                                    pscan(DAY, "05:30", 10, "LB01"), pscan(DAY, "06:30", 3, "LB01"),
+                                                    pscan(DAY, "09:00", 1, "LA01")]), WIN, at(DAY, "10:00")))
+check("r2 output split lines 10:00: each line from its own start (05:00 / 06:00), total 6",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 6, (kind, why, str(res)[:200]))
+check("r2 output split lines 10:00: answer names both starts 05:00 and 06:00",
+      kind == "ok" and "05:00" in res["chat_text"] and "06:00" in res["chat_text"], str(res)[:300])
+try:
+    _m = dss.current_shift_start(entries(split_line_segs), DAY, at(DAY, "10:00"))
+    _pl = {f.get("line"): f.get("gio_tu") for f in _m.get("per_line", [])}
+    check("r2 resolver per-line frames: LA01 05:00 / LB01 06:00", _pl == {"LA01": "05:00", "LB01": "06:00"}, _m)
+except Exception as e:
+    check("r2 resolver per-line frames: LA01 05:00 / LB01 06:00", False, repr(e))
+# line with no calendar of its own -> K1 from the production-day start (06:00 here)
+kind, res, why = asyncio.run(run_pi(Mes(CAL_ALL, [pscan(DAY, "05:00", 9, "NL01"), pscan(DAY, "07:00", 2, "NL01"),
+                                                  pscan(DAY, "10:00", 7), pscan(DAY, "19:00", 3)]), WIN, at(DAY, "22:00")))
+check("r2 output line without calendar 22:00: K1 06:00 for that line, total 5",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5, (kind, why, str(res)[:200]))
+check("r2 output line without calendar 22:00: answer names the K1 start 06:00",
+      kind == "ok" and "06:00" in res["chat_text"], str(res)[:300])
+# whole factory without calendar at 18:30 -> K1 06:00, never clock-based shift 2
+kind, res, why = asyncio.run(run_pi(Mes([], [pscan(DAY, "05:00", 9), pscan(DAY, "07:00", 2), pscan(DAY, "17:00", 3)]), WIN, at(DAY, "18:30")))
+check("r2 output no calendar 18:30: K1 window [06:00, 18:30), total 5",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5 and res["rows"][0]["start"] == "06:00", (kind, why, str(res)[:200]))
+check("r2 output no calendar 18:30: answer names SHIFT 1 (K1)", kind == "ok" and "SHIFT 1" in res["chat_text"], str(res)[:300])
+try:
+    r = doi(frame("current_shift", nguyen_van="từ đầu ca đến giờ"), NEXT, at(NEXT, "02:00"), {})
+    check("r2 doi_moc no calendar 02:00: K1 starts yesterday 06:00",
+          isinstance(r, dict) and r.get("from") == "2026-11-02" and r.get("gio_tu") == "06:00" and r.get("gio_den") == "02:00", r)
+except Exception as e:
+    check("r2 doi_moc no calendar 02:00: K1 starts yesterday 06:00", False, repr(e))
+
+# segment with start == end is dropped; that line falls back to K1
+def degenerate_seg(line, day, hhmm="06:00"):
+    t = _utc(day, hhmm)
+    s = t.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return {"workDate": day.isoformat(), "state": "RUNNING",
+            "process": {"code": "P-" + line, "finalYn": "Y", "line": {"code": line}},
+            "shift": {"code": "D001001", "name": "SHIFT 1 -"},
+            "startDateTime": s, "endDateTime": s,
+            "startTime": t.strftime("%H:%M:%S"), "endTime": t.strftime("%H:%M:%S"), "workTime": 0}
+
+
+CAL_DEGEN = CAL_ALL + [degenerate_seg("DJ01", d) for d in (PREV, DAY, NEXT)]
+kind, res, why = asyncio.run(run_pi(Mes(CAL_DEGEN, [pscan(DAY, "05:30", 9, "DJ01"), pscan(DAY, "07:00", 2, "DJ01"),
+                                                    pscan(DAY, "10:00", 7), pscan(DAY, "19:00", 3)]), WIN, at(DAY, "22:00")))
+check("r2 output start==end segment dropped: line falls to K1 06:00, total 5",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5, (kind, why, str(res)[:200]))
+try:
+    _m = dss.current_shift_start(entries(lambda d: [degenerate_seg("DJ01", d)]), DAY, at(DAY, "22:00"))
+    _pl = {f.get("line"): (f.get("gio_tu"), f.get("ten_ca")) for f in _m.get("per_line", [])}
+    check("r2 resolver start==end segment dropped: DJ01 K1 06:00 SHIFT 1", _pl.get("DJ01") == ("06:00", "SHIFT 1"), _m)
+except Exception as e:
+    check("r2 resolver start==end segment dropped: DJ01 K1 06:00 SHIFT 1", False, repr(e))
+# Factory Configuration through the fake MES
+class MesCfg(Mes):
+    def __init__(self, lich, rows, cfg=None, cfg_loi=False):
+        super().__init__(lich, rows)
+        self.cfg, self.cfg_loi, self.cfg_calls = cfg, cfg_loi, 0
+
+    async def fetch(self, factory, path, params, token=None):
+        if path == "/factory-configuration/search":
+            self.cfg_calls += 1
+            if self.cfg_loi:
+                raise RuntimeError("fake factory configuration failure")
+            return _Rows(self.cfg or [])
+        return await super().fetch(factory, path, params, token)
+
+
+async def run_pi_fac(mes, window, now, fac):
+    svc = get_oee_service()
+    saved = svc._fetch_all
+    svc._fetch_all = mes.fetch
+    gio_vn.bay_gio = lambda x=None: now if x is None else REAL_BAY(x)
+    try:
+        with auth_plan.nguoi_hoi({"mes_token": "tok-gia"}):
+            try:
+                return "ok", await pi.run({"filters": {"factoryCode": fac}, "args": {"time_window": window}, "text": "x", "locale": "vi"}), ""
+            except Exception as e:
+                return "raise", type(e).__name__, getattr(e, "ly_do", "")
+    finally:
+        svc._fetch_all = saved
+        gio_vn.bay_gio = REAL_BAY
+
+
+mes = MesCfg([], [pscan(DAY, "05:00", 9), pscan(DAY, "07:00", 2), pscan(DAY, "17:00", 3)], cfg_loi=True)
+kind, res, why = asyncio.run(run_pi_fac(mes, WIN, at(DAY, "18:30"), "DJVN"))
+check("r2 output factory config error: yaml default 06:00 K1, total 5, answer says default",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5 and res["rows"][0]["start"] == "06:00"
+      and "SHIFT 1" in res["chat_text"] and "mặc định" in res["chat_text"], (kind, why, str(res)[:300]))
+mes = MesCfg([], [pscan(DAY, "06:30", 9), pscan(DAY, "07:30", 2), pscan(DAY, "12:00", 3)],
+             cfg=[{"code": "ST00000001", "paramValue": "07:00:00"}, {"code": "ST99999999", "paramValue": "03:00:00"}])
+kind, res, why = asyncio.run(run_pi_fac(mes, WIN, at(DAY, "18:30"), "DJVN"))
+check("r2 output factory config 07:00: K1 starts 07:00 (not hardcoded), total 5",
+      kind == "ok" and res["rows"] and res["rows"][0]["total"] == 5 and res["rows"][0]["start"] == "07:00"
+      and "SHIFT 1" in res["chat_text"], (kind, why, str(res)[:300]))
+check("r2 factory configuration read once for the factory", mes.cfg_calls == 1, mes.cfg_calls)
+
+# serial frame layer with a factory-configuration-aware fake service
+class CalSvcCfg(CalSvc):
+    def __init__(self, lich, hour=None, cfg_loi=False):
+        super().__init__(lich)
+        self.hour, self.cfg_loi, self.cfg_calls = hour, cfg_loi, 0
+
+    async def factory_start_hour(self, routing, token=None):
+        self.cfg_calls += 1
+        if self.cfg_loi:
+            raise RuntimeError("fake factory configuration failure")
+        return self.hour
+
+
+try:
+    ngay, gio_tu, gio_den, khung = giai("current_shift", "bay_gio", CalSvcCfg({}, hour="07:00"), at(DAY, "18:30"))
+    check("r2 serial frame factory config 07:00: K1 07:00 SHIFT 1, factory_config source",
+          (ngay, gio_tu, gio_den) == (DAY, "07:00", "18:30") and khung.get("ten_ca") == "SHIFT 1" and khung.get("nguon") == "factory_config",
+          (ngay, gio_tu, gio_den, khung))
+except Exception as e:
+    check("r2 serial frame factory config 07:00: K1 07:00 SHIFT 1, factory_config source", False, repr(e))
+try:
+    ngay, gio_tu, gio_den, khung = giai("current_shift", "bay_gio", CalSvcCfg({}, cfg_loi=True), at(DAY, "22:00"))
+    check("r2 serial frame factory config error: yaml default 06:00 K1 SHIFT 1",
+          (ngay, gio_tu) == (DAY, "06:00") and khung.get("ten_ca") == "SHIFT 1" and khung.get("nguon") == "mac_dinh",
+          (ngay, gio_tu, gio_den, khung))
+except Exception as e:
+    check("r2 serial frame factory config error: yaml default 06:00 K1 SHIFT 1", False, repr(e))
+_svc_cache = CalSvcCfg({}, hour="07:00")
+try:
+    giai("current_shift", "bay_gio", _svc_cache, at(DAY, "18:30"))
+    giai("current_shift", "bay_gio", _svc_cache, at(DAY, "18:30"))
+    check("r2 factory configuration cached per factory (read once)", _svc_cache.cfg_calls == 1, _svc_cache.cfg_calls)
+except Exception as e:
+    check("r2 factory configuration cached per factory (read once)", False, repr(e))
+# serial counting is per line: CA01 counts from 18:00, LI02 from 07:00
+ROWS_PL = [scan_row(DAY, "07:30"), scan_row(DAY, "18:15"),
+           dict(scan_row(DAY, "08:00"), lineCode="LI02"), dict(scan_row(DAY, "06:30"), lineCode="LI02")]
+try:
+    out = chay_serial(ScanSvc(LICH_2L, ROWS_PL), at(DAY, "18:30"), "may M1 tu dau ca den gio")
+    rows = out.get("rows") or []
+    check("r2 serial count per line 18:30: CA01 from 18:00 + LI02 from 07:00 = 2 scans",
+          rows and rows[0].get("so_luot") == 2, (rows, out.get("chat_text")))
+except Exception as e:
+    check("r2 serial count per line 18:30: CA01 from 18:00 + LI02 from 07:00 = 2 scans", False, repr(e))
 
 print("%s — %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), COUNT[0]))
 if FAILS:
