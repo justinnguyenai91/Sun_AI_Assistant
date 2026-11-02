@@ -769,7 +769,10 @@ def _pham_vi(rel):
     return rel.startswith(("app/adapters/", "app/planner/")) or rel in ("app/app.py", "app/ca_nhan.py")
 
 
-KIEM_LECH = {"authorization", "_headers", "_fetch_all", "_fetch", "lich_hom_nay", "_token_ok"}
+# factory_start_hour / factory_day_start (3.2-S): pass-through helpers under the same rule (both have a
+# `token` parameter, so R5 scans their bodies too; they only hand it on to _fetch_all / factory_start_hour).
+KIEM_LECH = {"authorization", "_headers", "_fetch_all", "_fetch", "lich_hom_nay", "_token_ok",
+             "factory_start_hour", "factory_day_start"}
 NGOAI_LE_R5 = {("app/planner/tool_selector.py", "bo_an_tra_kho")}
 
 

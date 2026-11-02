@@ -379,11 +379,14 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
         cache = None
     if cache is not None and key in cache:
         return cache[key]
+    from . import auth_plan
+
     hour = None
-    fn = getattr(svc, "factory_start_hour", None)
-    if callable(fn):
+    if callable(getattr(svc, "factory_start_hour", None)):
         try:
-            hour = await fn(routing, token)
+            hour = await svc.factory_start_hour(routing, token)
+        except auth_plan.LOI_KHAI_BAO:
+            raise  # BAI 54 v5: a declaration error surfaces, never becomes the default hour
         except Exception:
             hour = None
     elif callable(getattr(svc, "_fetch_all", None)):
@@ -396,6 +399,8 @@ async def factory_day_start(svc: Any, routing: str, token: Any = None) -> Tuple[
                                          {"factoryCode": fac_api,
                                           "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api}, token)
             hour = parse_factory_start_hour(rows)
+        except auth_plan.LOI_KHAI_BAO:
+            raise
         except Exception:
             hour = None
     hour = _chuan_gio(hour) if hour else None
