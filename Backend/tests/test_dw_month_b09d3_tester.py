@@ -620,8 +620,11 @@ def case_fake():
         check("(F) %s -> khong doc kho dung" % name,
               not p.get("dw_source") and not any(s == dw_reader.SQL_LOSS_RANGE for s in k.calls))
 
-    # ky vat sang thang con mo (09..10/2026, hom nay 05/10) -> 0 cau SQL
-    p = plan("loss_machine", "equipment", "TMS", "2026-09-15", "2026-10-03")
+    # period spanning into the still-open month (15th of last month .. today) -> 0 SQL;
+    # derived from today so the case does not silently close as the calendar moves on
+    _today = date.today()
+    _prev = date(_today.year - (_today.month == 1), (_today.month - 2) % 12 + 1, 15)
+    p = plan("loss_machine", "equipment", "TMS", _prev.isoformat(), _today.isoformat())
     rows, _n, k = fake(p)
     check("(F) ky vat sang thang mo -> 0 cau SQL kho %r" % k.calls[:2], not k.calls and not p.get("dw_source"))
 
