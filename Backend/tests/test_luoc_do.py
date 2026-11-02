@@ -69,7 +69,7 @@ LOAI_CUA_5_4 = {"processType": "processType (danh sach tu, khong gan cap)",
 # MUSE-51-G2 work. These cases RUN and print HONG, but do not count
 # toward the suite result. S2 removes them from this set when G2 lands,
 # which turns them into ordinary failing-then-passing checks.
-PENDING_G2 = {"3.6-4-plant", "3.6-4-team", "3.6-4-group", "3.6-4-part"}
+PENDING_G2 = set()
 
 
 def snake(s):

@@ -242,6 +242,6 @@ finally:
         else:
             os.environ[k] = v
 
-print("%s - %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
 
