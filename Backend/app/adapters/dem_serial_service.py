@@ -615,7 +615,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     may = await giai_may(text, routing)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
-    d_from = ngay - timedelta(days=1) if int(gio_tu[:2]) < MOC_NGAY_SX_GIO else ngay
+    # Always ask MES from the previous day: its from/to filter is not the scan's own time
+    # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday); rows are cut by time below.
+    d_from = ngay - timedelta(days=1)
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
               "from": d_from.isoformat(), "to": ngay.isoformat(), "displayType": "actual",
               "processPks": _process_pk(fac_api, may["process_id"])}

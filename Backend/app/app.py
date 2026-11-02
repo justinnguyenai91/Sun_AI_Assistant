@@ -667,6 +667,35 @@ def _bo_doc_co_khung_gio(text) -> bool:
         return False
 
 
+def _shift_window_pass(text, tool_plan):
+    """3.2-R-c: one decision predicate for the B70a gate. True only when the
+    time flag is on, the question is not overtime, and the final plan
+    carries a complete shift window: a shift-start window, or a named-shift
+    window. Any other window, a missing window, or flag off returns False,
+    so every other caller keeps the old behaviour byte for byte."""
+    try:
+        from app.planner import tool_selector as _ts_ca
+
+        if _ts_ca.che_do_thoi_gian() != "bat":
+            return False
+    except Exception:  # noqa: BLE001 - flag unreadable means old behaviour
+        return False
+    try:
+        import re as _re_ca
+        import unicodedata as _ud_ca
+
+        _low_ca = "".join(c for c in _ud_ca.normalize("NFD", str(text or "")) if not _ud_ca.combining(c)).lower()
+        if _re_ca.search(r"\btang ca\b|\bovertime\b", _low_ca) is not None:
+            return False
+    except Exception:  # noqa: BLE001 - unreadable text means no pass
+        return False
+    _args_ca = tool_plan.get("args") if isinstance(tool_plan, dict) else None
+    _win_ca = _args_ca.get("time_window") if isinstance(_args_ca, dict) else None
+    if not isinstance(_win_ca, dict) or not _win_ca.get("start") or not _win_ca.get("end") or not _win_ca.get("day"):
+        return False
+    return str(_win_ca.get("start")) == "dau_ca" or str(_win_ca.get("detail")) == "ca"
+
+
 def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     """B70a (luat H59): cau NEU CA ma Sun chua loc duoc theo khung ca -> "ca_chua_tach" (app tra cau hoi lai, khong
     goi cong cu); None = cho qua. Truoc day bo doc chi lay phan ngay -> tra SO CA NGAY cho cau hoi mot ca.
@@ -690,6 +719,8 @@ def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
         except Exception:  # noqa: BLE001 — khong chac la du bao -> chan
             pass
     if _co_khung_gio(text):
+        return None
+    if _shift_window_pass(text, tool_plan):
         return None
     if loai == dau_hieu_ca.CHIA_THEO_CA:
         # B70a v3: "lô X chạy máy nào, ca nào?" = thuoc tinh truy vet, khong phai chia so theo ca -> de duong truy vet
@@ -734,6 +765,13 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
     # Khung gio ma bo doc chua doc ra moc co gio (vat ngay "22h hôm qua đến 6h sáng nay") -> tra so ca ngay. Cau trong
     # ngay da bi chua_co_cong_cu chan som; day bat phan con lot (vat ngay, cau co "theo ca" ma ontology loai tru).
     for c in ds:
+        # 3.2-R-c: the same shift-window pass as _chan_vi_ca. A shift
+        # question already resolved by the time tier must not be re-blocked
+        # here just because the text reader also sees a clock-time item
+        # (for example "night" in a night-shift question about the day before). Non-shift
+        # questions keep the old block exactly.
+        if dau_hieu_ca.loai_ca(c) and _shift_window_pass(c, tool_plan):
+            continue
         if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c):
             # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
             # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
@@ -1282,8 +1320,13 @@ def shift_frame_note(resolution, locale):
     return ""
 
 
-def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "") -> bool:
-    """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai."""
+def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str = "", time_result=None) -> bool:
+    """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai. 3.2-R: khi co time_result cua tang 2, moc hop le thi khong hoi, hoi_lai thi hoi; loi tang 1 hoac khong_co thi theo duong cu."""
+    if isinstance(time_result, dict) and time_result.get("hoi_lai") and not (
+            isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")):
+        return True
+    if isinstance(time_result, dict) and time_result.get("from") and time_result.get("to") and not time_result.get("hoi_lai"):
+        return False
     t = str(text or "")
     # B64-5 v3: cau goc (hoac ban viet lai) co cum hoi_lai -> resolver bo ky (time_range None) va KHONG
     # ke thua ky cu. Neu khong hoi o day thi MES bi goi khong from/to (tra toan bo du lieu).
@@ -2481,10 +2524,58 @@ def _hoi_nha_may(locale: str) -> str:
     return "\n".join(dong)
 
 
-def _hoi_ky(locale: str) -> str:
+# 3.2-R v2: tier-2 HoiLai reason -> khung_tra_loi template key, declared in
+# ontology.yaml khung.thoi_gian_hoi_lai (one table, no name if-chain here).
+# Cache is keyed by the ontology file stamp, like planner/kieu_thoi_gian.
+_THOI_GIAN_HOI_LAI_CACHE = {"stamp": None, "bang": {}}
+
+
+def _bang_hoi_lai_thoi_gian() -> dict:
+    try:
+        path = os.path.join(os.path.dirname(__file__), "config", "ontology.yaml")
+        st = os.stat(path)
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if _THOI_GIAN_HOI_LAI_CACHE.get("stamp") == stamp:
+        return _THOI_GIAN_HOI_LAI_CACHE.get("bang") or {}
+    bang = {}
+    try:
+        from app.yaml_chat import nap_chat
+
+        with open(path, "r", encoding="utf-8") as f:
+            doc = nap_chat(f) or {}
+        khung = doc.get("khung") if isinstance(doc, dict) else None
+        raw = khung.get("thoi_gian_hoi_lai") if isinstance(khung, dict) else None
+        if isinstance(raw, dict):
+            bang = {str(k): str(v) for k, v in raw.items() if str(k) and str(v)}
+    except _auth_plan.LOI_KHAI_BAO:
+        raise
+    except Exception:
+        bang = {}
+    _THOI_GIAN_HOI_LAI_CACHE["stamp"] = stamp
+    _THOI_GIAN_HOI_LAI_CACHE["bang"] = bang
+    return bang
+
+
+def _hoi_ky(locale: str, time_result=None) -> str:
     """Cau hoi lai ky (nhanh _needs_period_question). vi / ko / en theo locale. Cau hoi va 5 nhan ky lay tu MOT nguon
     o response_blocks (cau_hoi_mac_dinh, nhan_ky — cung nhan tren nut clarify period); o day chi co goi y ghi ro ky
-    (vi du doc duoc boi time_expressions)."""
+    (vi du doc duoc boi time_expressions). 3.2-R v2: every tier-2 HoiLai reason maps through the ontology
+    table to its khung_tra_loi question; an unmapped reason falls back to hoi_ky_khong_ro with the
+    user's phrase. The generic period menu below is only for kieu=khong_co (old path, rule 6)."""
+    if isinstance(time_result, dict) and time_result.get("hoi_lai"):
+        ly_do = str(time_result["hoi_lai"])
+        phrase = time_result.get("phrase") or time_result.get("nguyen_van") or ""
+        ma = _bang_hoi_lai_thoi_gian().get(ly_do) or "hoi_ky_khong_ro"
+        try:
+            return ktl.cau(ma, locale, phrase=phrase) if ma == "hoi_ky_khong_ro" else ktl.cau(ma, locale)
+        except Exception:
+            pass
+        try:
+            return ktl.cau("hoi_ky_khong_ro", locale, phrase=phrase)
+        except Exception:
+            pass
     from app.response_blocks import cau_hoi_mac_dinh, nhan_ky
 
     ngon = ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
@@ -4873,6 +4964,52 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # 3.2-R layer 4: intraday production output, ONLY when args.time_window is present.
+        # Without time_window this branch never runs and the old path is byte-identical.
+        if (isinstance(tool_plan, dict) and tool_plan.get("tool") == "san_luong"
+                and isinstance(tool_plan.get("args"), dict) and tool_plan["args"].get("time_window")):
+            from app.adapters import dem_serial_service as _pi_dss
+            from app.adapters import production_intraday as _pi
+
+            _fc_pi = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
+            if not _fc_pi or not _is_fc(_fc_pi):
+                ask = _hoi_nha_may(locale)
+                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_pi = str(_fc_pi).strip().upper()
+            _args_pi = dict(tool_plan.get("args") or {})
+            if tool_plan.get("group_by") and not _args_pi.get("group_by"):
+                _args_pi["group_by"] = tool_plan.get("group_by")
+            try:
+                _kq_pi = await _pi.run({"filters": {"factoryCode": _fc_pi}, "args": _args_pi,
+                                        "group_by": tool_plan.get("group_by"),
+                                        "text": user_input, "locale": locale})
+                _pi_txt, _pi_rows, _pi_int = _kq_pi["chat_text"], _kq_pi["rows"], "query"
+            except _auth_plan.LOI_KHAI_BAO:
+                raise
+            except MesAuthError as e:
+                return await _tra_loi_mes_auth(e)
+            except (_pi_dss.HoiLai, _pi_dss.KhongThay) as e:
+                _pi_txt, _pi_rows = e.text(locale), []
+                _pi_int = "clarify" if isinstance(e, _pi_dss.HoiLai) else "chat"
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_pi_txt[:4000])
+            _dec_pi = {"mode": "table" if _pi_rows else _pi_int, "viz": "table" if _pi_rows else None,
+                       "target": None, "entity": "production", "filters": {"factoryCode": _fc_pi}}
+            _ngay_pi = str((_pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}).get("day") or "")[:10]
+            _ke_pi = dict(_dec_pi, filters=dict(_dec_pi["filters"], **({"from": _ngay_pi, "to": _ngay_pi}
+                                                                         if _ngay_pi else {})))
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": _pi_int, "source": "san_luong"},
+                "decision": _dec_pi,
+                "planner_result": {"data": _pi_rows, "count": len(_pi_rows)},
+                "chat_text": _pi_txt,
+                "session_id": session_id,
+                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),
+            })
+
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
         # gio / may mo ho / thieu nha may -> hoi lai; so chi do dem_serial_service.dem tinh.
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
@@ -5168,8 +5305,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
-        if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input):
-            ask_p = _hoi_ky(locale)
+        time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
+        if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input, time_result=time_result):
+            ask_p = _hoi_ky(locale, time_result=time_result)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
             # Cau cho bo cum hoi_lai ("tuan 3"): khong thi luot sau ghep "loi tuan 3 thang 8/2026" van hoi_lai
             # va Sun hoi ky mai khong dut.

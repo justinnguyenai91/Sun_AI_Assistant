@@ -736,8 +736,8 @@ DOT_BIEN = [
     # BAI56: cau/nhan ko nay nam o khung_tra_loi (mot noi dung cau); dot bien dua ko ve en qua tham so ngon / locale.
     ("_hoi_nha_may ko roi ve en", A, "_hoi_nha_may", 'def _hoi_nha_may(locale: str) -> str:',
      'def _hoi_nha_may(locale: str) -> str:\n    locale = "en" if ktl.ngon_ngu(locale) == 2 else locale'),
-    ("_hoi_ky ko roi ve en", A, "_hoi_ky", 'def _hoi_ky(locale: str) -> str:',
-     'def _hoi_ky(locale: str) -> str:\n    locale = "en" if ktl.ngon_ngu(locale) == 2 else locale'),
+    ("_hoi_ky ko roi ve en", A, "_hoi_ky", 'def _hoi_ky(locale: str, time_result=None) -> str:',
+     'def _hoi_ky(locale: str, time_result=None) -> str:\n    locale = "en" if ktl.ngon_ngu(locale) == 2 else locale'),
     ("_hoi_ky vi du ko khong doc duoc", A, "_hoi_ky", 'goi_y = ktl.cau("goi_y_ky", locale)', 'goi_y = ktl.cau("goi_y_ky", "en")'),
     ("mo ta lenh luon tieng Viet", RB, "bao_dam_khoi_text", "(_mo_ta_ui(x, ngon) for x in out",
      '(_mo_ta_ui(x, "vi") for x in out'),

@@ -140,7 +140,7 @@ SC = [
 ]
 
 
-def probe(cay, flag, base_out=None):
+def probe_single(cay, flag, base_out=None):
     env = dict(os.environ)
     env.pop("HIEU_CAU_KHUNG", None)
     if flag is not None:
@@ -153,16 +153,189 @@ def probe(cay, flag, base_out=None):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+PROBE_BATCH = r'''
+import asyncio, hashlib, json, os, sys, logging
+logging.disable(logging.CRITICAL)
+sys.path.insert(0, os.getcwd())
+from app.ai import groq_keys
+from app.cache.redis_cache import cache as RC
+from app.planner import tool_selector as ts
+inp = json.load(sys.stdin)
+PAY, KEYS, MEM = [], [], {}
+async def rget(k):
+    KEYS.append(("get", k.split(":")[0]))
+    return MEM.get(k)
+async def rset(k, v, ttl=None):
+    KEYS.append(("set", k.split(":")[0]))
+    MEM[k] = json.loads(json.dumps(v, default=str))
+    return True
+RC.get, RC.set = rget, rset
+async def fake(payload, timeout=None):
+    PAY.append(payload)
+    sc = inp["sc"][CUR[0]]
+    if sc.get("err"):
+        raise RuntimeError(sc["err"])
+    return {"choices": [{"message": {"content": sc["llm"]}, "finish_reason": sc.get("fr", "stop")}]} 
+groq_keys.chat_async = fake
+groq_keys.has_keys = lambda: True
+CUR = [0]
+results = []
+for flag in inp["flags"]:
+    if flag is None:
+        os.environ.pop("HIEU_CAU_KHUNG", None)
+    else:
+        os.environ["HIEU_CAU_KHUNG"] = flag
+    PAY.clear(); KEYS.clear(); MEM.clear()
+    try:
+        ts.DEM_KHUNG.update({"length": 0, "co_khung": 0, "khong_khung": 0})
+    except Exception:
+        pass
+    try:
+        ts._khung_luot.set(None)
+    except Exception:
+        pass
+    plans = []
+    for i, sc in enumerate(inp["sc"]):
+        CUR[0] = i
+        plans.append(asyncio.run(ts.select(sc["cau"], dict(sc["ctx"]), sc["loc"])))
+    s = json.dumps(PAY, ensure_ascii=False, sort_keys=True)
+    results.append({"sha": hashlib.sha256(s.encode("utf-8")).hexdigest(), "n": len(PAY),
+                    "each": [hashlib.sha256(json.dumps(p, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
+                             for p in PAY],
+                    "mt": sorted({p.get("max_tokens") for p in PAY}), "plans": plans, "keys": list(KEYS)})
+print(json.dumps(results, ensure_ascii=False, default=str))
+'''
+
+
+def probe_batch(cay, flags):
+    # One subprocess for many flag values. The flag is read on every call by
+    # tool_selector._che_do_co, so setting os.environ inside the process and
+    # clearing PAY/KEYS/MEM (the fake Redis) reproduces a fresh process per flag.
+    r = subprocess.run([sys.executable, "-c", PROBE_BATCH], cwd=cay,
+                       input=json.dumps({"sc": SC, "flags": list(flags)}), capture_output=True,
+                       text=True, timeout=300)
+    if r.returncode != 0 or not r.stdout.strip():
+        print("probe_batch loi (%s): %s" % (cay, r.stderr[-800:]))
+        return [{} for _ in flags]
+    try:
+        out = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        print("probe_batch parse loi: %s" % r.stdout[-300:])
+        return [{} for _ in flags]
+    if not isinstance(out, list) or len(out) != len(flags):
+        print("probe_batch length mismatch: %s vs %s" % (len(out) if isinstance(out, list) else type(out), len(flags)))
+        return [{} for _ in flags]
+    return out
+
+
+_PROBE_BATCH_CACHE = {}
+_ALL_FLAGS = (None, "", "tat", "TAT", " tat" + chr(10), "off", "0", "false", "bóng", "bật", "on", "xyz", "bong_", "b ong", "bong", "BAT", " Bong ")
+
+
+def probe(cay, flag, base_out=None):
+    # Batched version used by section A: the first call for a tree runs one
+    # probe_batch process for all 17 flag values and caches the results, so
+    # the 17 loop calls below cost one import instead of 17. The base tree
+    # still uses probe_single, and the comparison case below also uses it.
+    if cay not in _PROBE_BATCH_CACHE:
+        _PROBE_BATCH_CACHE[cay] = dict(zip(_ALL_FLAGS, probe_batch(cay, list(_ALL_FLAGS))))
+    return _PROBE_BATCH_CACHE[cay].get(flag, {})
+
+
+def _env_diff_path():
+    # Path from B65_5_BASE_DIFF, as given or relative to the repo root; None if unset.
+    p = os.environ.get("B65_5_BASE_DIFF")
+    if not p:
+        return None
+    if os.path.exists(p):
+        return p
+    cand = os.path.join(ROOT, p)
+    return cand if os.path.exists(cand) else p
+
+
+def _any_diff_path():
+    p = _env_diff_path()
+    if p and os.path.exists(p):
+        return p
+    cand = os.path.join(ROOT, "kem", "goc_f283844_app.diff")
+    return cand if os.path.exists(cand) else None
+
+
+def _root_commit():
+    # First commit of this package (the package base); app/ is untouched by this work,
+    # so its Backend/app tree is the package-base tree the diff was computed from.
+    r = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    return lines[0] if lines else "HEAD"
+
+
+def _extract_base_tree(dest, method, diff_path=None):
+    # Build the f283844 Backend tree under dest and return dest/Backend.
+    # method "archive": git archive f283844 (full repo). method "diff": git archive the
+    # package-base commit, then git apply -R the f283844->base diff (package fallback).
+    if method == "archive":
+        arc = subprocess.run(["git", "archive", "--format=tar", GOC, "Backend/app"], cwd=ROOT, capture_output=True).stdout
+        if not arc:
+            raise RuntimeError("git archive base produced no output")
+        with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
+            tf.extractall(dest)
+    else:
+        diff = diff_path if diff_path is not None else _env_diff_path()
+        if not diff or not os.path.exists(diff):
+            raise RuntimeError("base diff not found: %r" % (diff,))
+        arc = subprocess.run(["git", "archive", "--format=tar", _root_commit(), "Backend/app"], cwd=ROOT, capture_output=True).stdout
+        if not arc:
+            raise RuntimeError("git archive package base produced no output")
+        with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
+            tf.extractall(dest)
+        r = subprocess.run(["git", "apply", "-R", diff], cwd=dest, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError("git apply -R base diff failed: " + r.stderr[-600:])
+    return os.path.join(dest, "Backend")
+
+
+def _trees_equal(a, b):
+    # Compare Backend/app file lists and bytes (permissions and order ignored).
+    def listing(root):
+        out = {}
+        base = os.path.join(root, "app")
+        for cur, _dirs, files in os.walk(base):
+            for fn in files:
+                p = os.path.join(cur, fn)
+                out[os.path.relpath(p, base)] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+        return out
+    la, lb = listing(a), listing(b)
+    if la != lb:
+        only = sorted(set(la) ^ set(lb))[:3]
+        diff = sorted(k for k in set(la) & set(lb) if la[k] != lb[k])[:3]
+        print("base tree mismatch: only=%s diff=%s" % (only, diff))
+        return False
+    return True
+
+
+def _base_object_exists():
+    return subprocess.run(["git", "cat-file", "-e", GOC], cwd=ROOT, capture_output=True).returncode == 0
+
+
 goc_file = os.environ.get("TESTER_B655_GOC_JSON")
 if goc_file and os.path.exists(goc_file):
     goc = json.load(open(goc_file, encoding="utf-8"))
 else:
     tmp = tempfile.mkdtemp(prefix="sun_b655t_goc_")
     try:
-        arc = subprocess.run(["git", "archive", "--format=tar", GOC, "Backend/app"], cwd=ROOT, capture_output=True).stdout
-        with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
-            tf.extractall(tmp)
-        goc = probe(os.path.join(tmp, "Backend"), None)
+        base_method = "diff" if os.environ.get("B65_5_BASE_DIFF") else "archive"
+        base_dir = _extract_base_tree(tmp, base_method)
+        alt_method = "archive" if base_method == "diff" else "diff"
+        if _base_object_exists() and (alt_method == "archive" or _any_diff_path()):
+            alt_tmp = tempfile.mkdtemp(prefix="sun_b655t_alt_")
+            try:
+                alt_dir = _extract_base_tree(alt_tmp, alt_method, _any_diff_path() if alt_method == "diff" else None)
+                check("A base tree by both methods is identical", _trees_equal(base_dir, alt_dir))
+            finally:
+                shutil.rmtree(alt_tmp, ignore_errors=True)
+        else:
+            print("SKIP base tree equivalence: base object or diff unavailable")
+        goc = probe_single(base_dir, None)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 check("A probe goc chay, co goi LLM", bool(goc) and goc.get("n", 0) >= 5, goc.get("n"))
@@ -180,6 +353,16 @@ for flag in ("bong", "BAT", " Bong "):
           [(a, b) for a, b in zip(moi.get("plans") or [], goc.get("plans") or []) if a != b][:2])
     check("A co %r: max_tokens [1024], payload khac goc" % flag, moi.get("mt") == [1024] and moi.get("sha") != goc.get("sha"),
           moi.get("mt"))
+
+if not os.environ.get("TESTER_B655_CAY"):
+    _cmp_flags = ("tat", "bong")
+    _cmp_batched = probe_batch(CAY, list(_cmp_flags))
+    _cmp_bad = []
+    for _f, _b in zip(_cmp_flags, _cmp_batched):
+        _s = probe_single(CAY, _f)
+        if not (_s.get("sha") == _b.get("sha") and _s.get("plans") == _b.get("plans") and _s.get("keys") == _b.get("keys") and _s.get("mt") == _b.get("mt")):
+            _cmp_bad.append(_f)
+    check("A batched vs single probe: same sha/plans/keys/mt for tat and bong", not _cmp_bad, _cmp_bad)
 
 # ================================================================ B. hop dong tang 1
 # B1. khong nhan SO tu LLM

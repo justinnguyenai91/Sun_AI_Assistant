@@ -144,7 +144,8 @@ p = e.calls[0][2]
 check("1 processPks cua may (chong bo loc may)", p.get("processPks") == "FAC01-77", p)
 check("1 displayType=actual, KHONG finalYn / reflect (cong doan giua)",
       p.get("displayType") == "actual" and "finalYn" not in p and "reflect" not in p, p)
-check("1 from = to = hom nay", p["from"] == p["to"] == "2026-10-19", p)
+# S2 02/11: scan fetch starts one day before the window day
+check("1 from = hom qua, to = hom nay", p["from"] == "2026-10-18" and p["to"] == "2026-10-19", p)
 check("1 token nguoi dung duoc chuyen", e.calls[0][3] == "tok-gia", e.calls[0][3])
 check("1 chat_text co may + khung", "TMS-029-0001" in r["chat_text"] and "19:04" in r["chat_text"] and "20:04" in r["chat_text"])
 d = D.dem(DATA, HOM_NAY, "19:04", "20:04")
@@ -177,7 +178,7 @@ check("3 ca dem: from lui 1 ngay, to = ngay", e3.calls and e3.calls[0][2]["from"
 check("3 ca dem: dem dung 1 (02:30 VN)", r3["rows"] and r3["rows"][0]["so_serial"] == 1, r3)
 e3b = Env(DATA, find=tw("06:00", "07:00"))
 e3b.run()
-check("3 gio_tu = 06:00 khong lui ngay", e3b.calls and e3b.calls[0][2]["from"] == "2026-10-19", e3b.calls)
+check("3 gio_tu = 06:00 from = hom qua", e3b.calls and e3b.calls[0][2]["from"] == "2026-10-18", e3b.calls)
 
 # 4. tim may
 for cau in ("máy airleak test 1 bao nhiêu serial", "máy air leak test 1 bao nhiêu serial"):

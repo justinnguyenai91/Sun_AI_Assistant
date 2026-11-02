@@ -341,7 +341,7 @@ def tien(e, r):
 sc = [row("2026-10-18T22:59:30Z", actual="2026-10-18"),     # 05:59:30 VN 19/10, thuoc ngay lam viec 18/10
       row("2026-10-18T23:00:00Z", actual="2026-10-19"),     # 06:00:00 VN 19/10, ngay 19/10
       row("2026-10-18T21:00:00Z", actual="2026-10-18")]     # 04:00 VN 19/10, ngay 18/10
-for tu, den, exp, tu_from in (("05:00", "07:00", 2, "2026-10-18"), ("06:00", "07:00", 1, "2026-10-19"), ("05:59", "06:01", 2, "2026-10-18"),
+for tu, den, exp, tu_from in (("05:00", "07:00", 2, "2026-10-18"), ("06:00", "07:00", 1, "2026-10-18"), ("05:59", "06:01", 2, "2026-10-18"),
                               ("00:00", "06:00", 2, "2026-10-18"), ("03:00", "05:59", 1, "2026-10-18"), ("03:00", "06:00", 2, "2026-10-18")):
     e = Env(sc, find=tw(tu, den))
     r = e.run()
@@ -506,7 +506,8 @@ r = e.run()
 check("C7 ngay mai -> chua co du lieu, 0 MES", isinstance(r.get("loi"), D.KhongThay) and not e.calls, r.get("chat_text"))
 e = Env(TRONG, find=tw("19:04", "20:04", "2026-10-18", "2026-10-18"))
 r = e.run()
-check("C7 hom qua: dung from=to=18/10", e.calls and e.calls[0][2]["from"] == e.calls[0][2]["to"] == "2026-10-18", e.calls)
+# S2 02/11: from always one day early (real MES DJVN files early scans under the previous date).
+check("C7 hom qua: from=17/10, to=18/10", e.calls and e.calls[0][2]["from"] == "2026-10-17" and e.calls[0][2]["to"] == "2026-10-18", e.calls)
 r = Env(TRONG, find=None).run(args={"gio_tu": "19:04", "gio_den": "20:04", "ngay": "2026-10-19"})
 check("C7 khong thay find van chay duoc voi args", r["rows"] and r["rows"][0]["so_serial"] == 3, r)
 

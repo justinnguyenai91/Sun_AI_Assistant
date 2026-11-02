@@ -26,6 +26,71 @@ dau_buoi_truoc_gio:
   am: ['am', '오전']
   pm: ['pm', '오후']
 
+# Hau to BUOI dung SAU so gio (tieng Viet: '6h sang', '8 gio toi'): nghia am/pm nhu
+# hau_to_gio nhung la tu chi buoi, khong phai dang gio. Chi kieu_thoi_gian._parse_gio
+# doc khoa nay; thoi_gian_ghep.py khong doc nen hau_to_gio giu nguyen.
+hau_to_buoi:
+  am: ['sáng', 'sang']
+  pm: ['chiều', 'chieu', 'tối', 'toi']
+
+# 3.2-R v4: cac cum tu dung cho CHUAN HOA TAT DINH khung LLM that o
+# kieu_thoi_gian.doi_moc (LLM dao dong giua cac nhanh; doi_moc chuan ve mot ket qua).
+# buoi_sang: cum chi buoi sang (moc dau dau_ca theo CHO-Q2). tu_bay_gio / tu_hom_nay:
+# cac tu con lai duoc phep trong mot cum buoi sang (de nhan dien cum chi gom buoi
+# sang + hom nay + bay gio, khong con noi dung thoi gian khac).
+buoi_sang: ['sáng sớm', 'sang som', 'sáng', 'sang', 'morning', '오전', '새벽', '아침']
+tu_bay_gio: ['bây giờ', 'bay gio', 'hiện tại', 'hien tai', 'tới nay', 'toi nay', 'đến nay', 'den nay', 'giờ', 'gio', 'until now', 'so far', 'now', '지금까지', '지금']
+tu_hom_nay: ['hôm nay', 'hom nay', 'nay', 'today', 'this', 'the', '오늘', '금일']
+# dau_ky: cum 'dau ky' theo don vi — moc cua tu_moc_den_nay / ky_lich phai la ky NAY
+# (vi_tri nay) du LLM ghi vi_tri truoc.
+dau_ky:
+  tuan: ['đầu tuần', 'dau tuan', 'start of the week', 'beginning of the week', '주 초', '주초']
+  thang: ['đầu tháng', 'dau thang', 'start of the month', 'beginning of the month', '월 초', '월초']
+  quy: ['đầu quý', 'dau quy', 'start of the quarter', 'beginning of the quarter', '분기 초', '분기초']
+  nam: ['đầu năm', 'dau nam', 'start of the year', 'beginning of the year', '연 초', '연초']
+# ten_thu: ten ngay trong tuan -> weekday() (0 = thu Hai). Moc 'since Monday' la
+# ngay thu do gan nhat, khong phai 'hom qua'.
+ten_thu:
+  0: ['monday', 'thứ hai', 'thu hai', '월요일']
+  1: ['tuesday', 'thứ ba', 'thu ba', '화요일']
+  2: ['wednesday', 'thứ tư', 'thu tu', '수요일']
+  3: ['thursday', 'thứ năm', 'thu nam', '목요일']
+  4: ['friday', 'thứ sáu', 'thu sau', '금요일']
+  5: ['saturday', 'thứ bảy', 'thu bay', '토요일']
+  6: ['sunday', 'chủ nhật', 'chu nhat', '일요일']
+# dau_truoc_nua: cum chi 'ky truoc nua' (the month before last, hom kia) — LLM hay
+# rut thanh vi_tri truoc.
+dau_truoc_nua: ['before last', 'hôm kia', 'hom kia', '그저께', '엊그제']
+# don_vi_dem: don vi dem duoc trong khung gan_day (so + don vi), gom dang so nhieu Anh.
+don_vi_dem:
+  gio: ['giờ', 'gio', '시', 'hours', 'hour']
+  ngay: ['ngày', 'ngay', '일', 'days', 'day']
+  tuan: ['tuần', 'tuan', '주', 'weeks', 'week']
+  thang: ['tháng', 'thang', '월', 'months', 'month']
+
+# 3.2-R v4 vong 2: bang tu dung chung cho chuan hoa tat dinh khung LLM that
+# (kieu_thoi_gian doc; hieu_cau.kiem_khung_thoi_gian doi chieu CAU GOC qua day).
+# ngay_tuong_doi: tu chi ngay tuong doi -> vi_tri cua ky_lich don_vi=ngay. Tu trong
+# cau/nguyen_van QUYET vi_tri, khong tin vi_tri LLM ghi (lop 7). Gom dang co dau
+# va khong dau; 'day before yesterday' phai thang 'yesterday' (khop dai nhat).
+ngay_tuong_doi:
+  nay: ['hôm nay', 'hom nay', 'bữa nay', 'bua nay', 'today', '오늘', '금일']
+  truoc: ['hôm qua', 'hom qua', 'hqua', 'yesterday', '어제']
+  truoc_nua: ['hôm kia', 'hom kia', 'day before yesterday', '그저께', '그제', '엊그제']
+# buoi_khac: tu chi buoi khong phai sang (buoi sang dung buoi_sang o tren). Cau goc
+# co tu buoi ma khung chi la ky_lich ca ngay -> khong tra ca ngay lang le (lop 8).
+buoi_khac: ['chiều', 'chieu', 'afternoon', '오후', 'tối', 'evening', '저녁']
+# dau_moc_keo_dai: tu mo dau mot khoang keo dai toi bay gio (since/from/tu...),
+# dung de nhan cum doc chac cho du phong tat dinh cua khung khong_ro (lop 5).
+dau_moc_keo_dai: ['since', 'from', 'từ', 'tu', '부터']
+# dau_khoang_gio: dau phan cach hai moc gio trong mot khoang gio (lop 5b vong 3:
+# du phong tat dinh cho khung khong_co/khong_ro co khoang gio). '-' va cac dau
+# gach xu ly rieng trong code (khong phai tu).
+dau_khoang_gio: ['đến', 'den', 'tới', 'toi', 'to', 'until', 'till', '까지']
+# dau_ca_cum: cum chi moc dau ca (kem dau_moc_keo_dai / tu_bay_gio thi doc chac
+# thanh trong_ngay dau_ca -> bay_gio).
+dau_ca_cum: ['đầu ca', 'dau ca', 'start of the shift', 'start of shift', '교대 시작']
+
 # 3.2 G1: don vi so + ten thang cho kieu_thoi_gian (chi tach chu so + don vi trong chuoi *_nguyen_van,
 # khong mau theo cau). File nay duoc mien ratchet bai59 nen don vi tieng Han nam o day, khong o .py.
 don_vi_gio:

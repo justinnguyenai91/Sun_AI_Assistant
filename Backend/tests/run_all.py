@@ -899,6 +899,7 @@ UNIT = [
     ("B93c tester S1T — 200 HTML/JSON cụt/rỗng/text ở 6 cửa (cả nhập/xuất kho) × vi/en/ko, không cache thân hỏng, 200 JSON y hệt 16eff9e, log mọi mức không token/query/thân/tham số, trang 2 hỏng, 8 đột biến", ["tests/test_b93c_tester.py"], ""),
     ("MUSE-N9-B93C - defect rate by process/line/model x vi/en/ko for a single month reaches the defect branch (no mes_chua_co_api); explicitly by month and process stays unsupported; by machine stays unsupported by equipment only; HTML-then-ok cache case stays defect", ["tests/test_n9_b93c.py"], ""),
     ("MUSE-N9-B93C round 3 - lock migration for test_b93b (dung_vi_ok_user, loi_vi_ok_user) and test_b102_tester (b_nhom_ok, g_rong): named old-to-new conversions with self-checks, live probe checks for the new group_by/ctx", ["tests/test_n9_b93c_v3.py"], ""),
+    ("MUSE-N9-REG - domain_registry cold start <= 0.8 s (median of 3 subprocess runs: get_registry + first tim_cac_line); synonym matching identical to root fixture over every ontology synonym (vi/en/ko, boundary/excluded_before/subject_gate contexts); recompile-in-a-loop mutation breaks the gate", ["tests/test_n9_registry_cold.py"], ""),
 
     # ~6 phut (13 dot bien x probe), khong Groq/MES/DB: gateway that + httpx.MockTransport, so voi e032142 qua git archive
     ("B93d — lỗi quyền MES dựng ở MỘT chỗ (mes_gateway.loi_quyen: không thân/query); token/phiên proxy/query không vào log mọi mức, payload, tin lưu, meter, lịch sử; nhánh quyền y hệt e032142; quét cấu hình mọi logger.* module MES; đột biến", ["tests/test_b93d.py"], ""),
@@ -1596,6 +1597,14 @@ UNIT = [
     ("MUSE 3.2 chấp nhận: 120 câu vi/en/ko hợp lệ qua doi_moc", ["tests/test_cau_kieu_thoi_gian_hop_le.py"], ""),
     ("MUSE 3.2 chấp nhận: 182 ca tầng 2 (tay + YAML)", ["tests/test_kieu_thoi_gian_chap_nhan.py"], ""),
     ("MUSE 3.2 kiểm khung thời gian: đột biến trên 120 câu YAML", ["tests/test_kiem_khung_thoi_gian_chap_nhan.py"], ""),
+    ("MUSE 3.2-R chấp nhận (ATDD): understand_time, cổng, time_window, sản lượng trong ngày, 3 câu thật", ["tests/test_32r_acceptance.py"], ""),
+    ("MUSE 3.2-R vòng 2: mọi lý do HoiLai có câu hỏi riêng, hoi_lai không kèm time_window", ["tests/test_32r_a_v2.py"], ""), 
+    ("MUSE 3.2-R vòng 3: nối tầng 1 -> tầng 4 cho dau_ca -> het_ca", ["tests/test_32r_a_v3.py"], ""),
+    ("MUSE 3.2-R v2: ca qua đêm het_ca, pi_window Hàn trần, lỗi lạ ra câu báo lỗi", ["tests/test_32r_b_v2.py"], ""), 
+    ("MUSE 3.2-R v3: dau_ca -> het_ca past-day full shift, no calendar -> ca_chua_co_lich, calendar failure -> MES error", ["tests/test_32r_b_v3.py"], ""), 
+    ("MUSE 3.2-R-c: shift question with a time-tier time_window passes B70a to production_intraday", ["tests/test_32r_c.py"], ""), 
+    ("MUSE 3.2-R v4: real-LLM frames replay (0 silent-wrong), prompt shapes vi/en/ko, dirty strings, determinism", ["tests/test_32r_v4.py"], ""),
+    ("S2 02/11: intraday scan fetch starts one day early (DJVN 06:xx scans filed under the previous MES date)", ["tests/test_scan_from_prev_day.py"], ""),
     ("MUSE 3.2 G1 người chấm vòng 2", ["tests/test_rv_32_G1_L2.py"], ""),
     ("MUSE 3.2 G1v2 người chấm", ["tests/test_rv_32_G1v2.py"], ""),
     ("MUSE 3.2 G2 người chấm", ["tests/test_rv_32_G2.py"], ""),
@@ -1604,6 +1613,7 @@ UNIT = [
     ("MUSE 3.2 G4 reviewer: missing-year by number kind", ["tests/test_rv_32_G4.py"], ""),
     ("MUSE 3.2 time-range understanding (hieu_cau) acceptance", ["tests/test_hieu_cau_thoi_gian.py"], ""),
     ("MUSE BAI57: một nguồn nhà máy sống (factory_registry.LIVE_MAP), ratchet danh sách viết tay", ["tests/test_bai57.py"], ""),
+    ("MUSE-M1B-KENH: LLM channel in groq_keys.chat_async (groq default, muse gateway, fallback, provider counts)", ["tests/test_m1_llm_channel.py"], ""),
     ("MUSE BAI57 người chấm vòng 1", ["tests/test_rv_BAI57.py"], ""),
     ("MUSE BAI57v2 người chấm vòng 2", ["tests/test_rv_BAI57v2.py"], ""),
     # MUSE-35-G1: 3.5 nhieu chi so tang 2 plan_metrics + chua_hieu loai chi_so (khong e2e: G2).
@@ -1891,6 +1901,7 @@ TUAN_TU = {
     "tests/test_b70b_vat_ngay_muse.py": "do thoi gian: nguong giay",
     "tests/test_c23_tester.py": "do thoi gian: 100k dong < 1 s",
     "tests/test_muse_c15_v3_tester.py": "do thoi gian: ReDoS 30k ky tu < 1 s",
+    "tests/test_n9_registry_cold.py": "do thoi gian: khoi dong lanh registry <= 0,8 s",
     "tests/test_muse_c15_v2_tester.py": "do thoi gian: perf-dai < 1 s",
     "tests/test_muse_c15_tester.py": "do thoi gian: 100k dong x 200 line < 1 s",
     "tests/test_b65_7b_nhieu_line_muse.py": "do thoi gian: perf < 1 s",

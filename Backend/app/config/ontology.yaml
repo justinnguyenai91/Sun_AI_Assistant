@@ -1410,14 +1410,143 @@ khung:
   # truong khung_con cua chinh kieu do (khung_con la sieu du lieu, khong phai truong bat buoc cua khung).
   # nguyen_van la truong chung cua moi kieu (§2) nen co
   # mat trong moi danh sach; khong_co mien yeu cau nguyen_van nhu cu.
+  # 3.2-R v2: tier-2 HoiLai reason -> khung_tra_loi template key, read by app._hoi_ky.
+  # User-understandable reasons have their own question; broken-frame reasons share
+  # hoi_ky_khong_ro (shown with the user's phrase). A reason missing here falls back
+  # to hoi_ky_khong_ro in code, never to the generic period menu.
+  thoi_gian_hoi_lai:
+    bat_dau_la: hoi_ky_bat_dau_la
+    ca_chua_co_lich: hoi_ky_ca_chua_co_lich
+    ca_la: hoi_ky_ca_la
+    chua_vao_ca: hoi_ky_chua_vao_ca
+    don_vi_la: hoi_ky_khong_ro
+    gio_la: hoi_ky_gio_la
+    het_ca_la: hoi_ky_het_ca_la
+    ket_thuc_la: hoi_ky_ket_thuc_la
+    khoang_la: hoi_ky_khoang_la
+    khong_ro: hoi_ky_khong_ro
+    khung_dao: hoi_ky_khung_dao
+    khung_hong: hoi_ky_khong_ro
+    khung_la: hoi_ky_khong_ro
+    khung_nhieu_ngay: hoi_ky_khung_nhieu_ngay
+    kieu_la: hoi_ky_khong_ro
+    ky_lich_la: hoi_ky_khong_ro
+    loai_so_la: hoi_ky_khong_ro
+    moc_la: hoi_ky_khong_ro
+    nam_mo_ho: hoi_ky_nam_mo_ho
+    ngay_la: hoi_ky_ngay_la
+    ngay_ten_la: hoi_ky_ngay_ten_la
+    so_la: hoi_ky_khong_ro
+    tuong_lai: hoi_ky_tuong_lai
+  # 3.2-R v3: tier-2 HoiLai reasons that only mean "tier 1 has no shift
+  # calendar". Tier 1 calls doi_moc without lich, so it can never resolve
+  # them; tier 4 resolves them from the MES calendar. When such a reason
+  # occurs AND the frame alone builds a complete symbolic window, tier 1
+  # keeps the window and sets no hoi_lai (see tool_selector). A reason
+  # NOT listed here (gio_la, khung_dao, ...) still asks back as in v2.
+  schedule_dependent_time_reasons: [het_ca_la]
+  # 3.2-R v4 round 3: classification rules for the tier-1 time prompt. They
+  # live here, in the same declarative source as the examples below, so
+  # build_prompt only assembles the prompt from declarations and product
+  # .py files hold no user-language example strings (test_bai56 I1).
+  thoi_gian_huong_dan:
+    - "classify time phrase only"
+    - "return JSON frame"
+    - "copy *_nguyen_van exactly"
+    - "never invent numbers"
+    - "enum values only"
+    - "no time: khong_co"
+    - "absolute day/month/year numbers (5/10, month 9, year 2025): ngay_ten, never ky_lich"
+    - "start of week/month/quarter/year: ky_lich with vi_tri=nay"
+    - "weekday name (Monday, Tuesday): ky_lich don_vi=tuan vi_tri=nay"
+    - "counted past span (last 2 weeks, last 1 month): gan_day, so_nguyen_van keeps its unit"
+    - "morning until now (sang gio, this morning): trong_ngay bat_dau=dau_ca ket_thuc=bay_gio"
+    - "hour with day-part (6h sang, 7am, 8am): bat_dau=gio, copy the whole hour phrase"
+    - "before last (the month before last, hom kia): vi_tri=truoc_nua"
   thoi_gian_kieu:
-    ky_lich: {don_vi: [ngay, tuan, thang, quy, nam], vi_tri: [nay, truoc, truoc_nua], nguyen_van_cho_phep: [nguyen_van]}
-    ngay_ten: {nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]}
-    trong_ngay: {bat_dau: [dau_ca, dau_ngay_lam_viec, gio], ket_thuc: [bay_gio, het_ca, gio], ngay: {vi_tri: [nay, truoc]}, nguyen_van_cho_phep: [nguyen_van, gio_bat_dau_nguyen_van, gio_ket_thuc_nguyen_van]}
-    ca: {ngay: {vi_tri: [nay, truoc]}, nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]}
-    gan_day: {don_vi: [gio, ngay, tuan, thang], nguyen_van_cho_phep: [nguyen_van, so_nguyen_van]}
-    tu_moc_den_nay: {nguyen_van_cho_phep: [nguyen_van], khung_con: [ky_lich, ngay_ten]}
-    khoang: {nguyen_van_cho_phep: [nguyen_van], khung_con: [ky_lich, ngay_ten]}
+    ky_lich:
+      don_vi: [ngay, tuan, thang, quy, nam]
+      vi_tri: [nay, truoc, truoc_nua]
+      nguyen_van_cho_phep: [nguyen_van]
+      examples:
+        - {text: "sản lượng tuần trước của nhà máy", frame: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc}}
+        - {text: "output for last week", frame: {kieu: ky_lich, nguyen_van: "last week", don_vi: tuan, vi_tri: truoc}}
+        - {text: "지난주 생산 실적", frame: {kieu: ky_lich, nguyen_van: "지난주", don_vi: tuan, vi_tri: truoc}}
+        - {text: "sản lượng hôm kia của nhà máy", frame: {kieu: ky_lich, nguyen_van: "hôm kia", don_vi: ngay, vi_tri: truoc_nua}}
+        - {text: "output the week before last at the factory", frame: {kieu: ky_lich, nguyen_van: "the week before last", don_vi: tuan, vi_tri: truoc_nua}}
+        - {text: "그저께 생산 실적", frame: {kieu: ky_lich, nguyen_van: "그저께", don_vi: ngay, vi_tri: truoc_nua}}
+    ngay_ten:
+      nguyen_van_cho_phep: [nguyen_van, ngay_nguyen_van, thang_nguyen_van, nam_nguyen_van]
+      examples:
+        - {text: "sản lượng ngày 3 tháng 4 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "ngày 3 tháng 4", ngay_nguyen_van: "ngày 3", thang_nguyen_van: "tháng 4"}}
+        - {text: "output on May 5 for the factory", frame: {kieu: ngay_ten, nguyen_van: "on May 5", ngay_nguyen_van: "May 5", thang_nguyen_van: "May"}}
+        - {text: "5월 3일 생산 실적", frame: {kieu: ngay_ten, nguyen_van: "5월 3일", ngay_nguyen_van: "3일", thang_nguyen_van: "5월"}}
+        - {text: "sản lượng ngày 14/11 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "ngày 14/11", ngay_nguyen_van: "14/11"}}
+        - {text: "lỗi tháng 3 năm 2024 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "tháng 3 năm 2024", thang_nguyen_van: "tháng 3", nam_nguyen_van: "năm 2024"}}
+        - {text: "output on 14/11 for the factory", frame: {kieu: ngay_ten, nguyen_van: "on 14/11", ngay_nguyen_van: "14/11"}}
+        - {text: "defects in March 2024 at the factory", frame: {kieu: ngay_ten, nguyen_van: "March 2024", thang_nguyen_van: "March", nam_nguyen_van: "2024"}}
+        - {text: "11월 14일 생산량", frame: {kieu: ngay_ten, nguyen_van: "11월 14일", thang_nguyen_van: "11월", ngay_nguyen_van: "14일"}}
+        - {text: "3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "3월", thang_nguyen_van: "3월"}}
+        - {text: "2024년 3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "2024년 3월", nam_nguyen_van: "2024년", thang_nguyen_van: "3월"}}
+    trong_ngay:
+      bat_dau: [dau_ca, dau_ngay_lam_viec, gio]
+      ket_thuc: [bay_gio, het_ca, gio]
+      ngay: {vi_tri: [nay, truoc]}
+      nguyen_van_cho_phep: [nguyen_van, gio_bat_dau_nguyen_van, gio_ket_thuc_nguyen_van]
+      examples:
+        - {text: "sản lượng từ đầu ca tới nay", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca tới nay", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "sản lượng từ đầu ca hôm qua tới cuối ca", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca hôm qua tới cuối ca", ngay: {vi_tri: truoc}, bat_dau: dau_ca, ket_thuc: het_ca}}
+        - {text: "sản lượng từ 8 giờ sáng tới giờ", frame: {kieu: trong_ngay, nguyen_van: "từ 8 giờ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ", ket_thuc: bay_gio}}
+        - {text: "output from shift start until now", frame: {kieu: trong_ngay, nguyen_van: "from shift start until now", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "output from shift start yesterday until end of shift", frame: {kieu: trong_ngay, nguyen_van: "from shift start yesterday until end of shift", ngay: {vi_tri: truoc}, bat_dau: dau_ca, ket_thuc: het_ca}}
+        - {text: "output from 9 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 9 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9 in the morning", ket_thuc: bay_gio}}
+        - {text: "오늘 교대 시작부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 지금까지", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "어제 교대 시작부터 교대 끝까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 교대 끝까지", ngay: {vi_tri: truoc}, bat_dau: dau_ca, ket_thuc: het_ca}}
+        - {text: "오전 9시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "9시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9시부터", ket_thuc: bay_gio}}
+        - {text: "sản lượng từ sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "sản lượng từ 7h sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ 7h sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7h sáng", ket_thuc: bay_gio}}
+        - {text: "output since this morning at the factory", frame: {kieu: trong_ngay, nguyen_van: "since this morning", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "output from 7 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 7 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7 in the morning", ket_thuc: bay_gio}}
+        - {text: "오늘 아침부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "아침부터 지금까지", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
+        - {text: "오전 7시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "7시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오전 7시", ket_thuc: bay_gio}}
+    ca:
+      ngay: {vi_tri: [nay, truoc]}
+      nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]
+      examples:
+        - {text: "sản lượng ca đêm qua ra sao", frame: {kieu: ca, nguyen_van: "ca đêm qua", ca_nguyen_van: "ca đêm", ngay: {vi_tri: truoc}}}
+        - {text: "output for the night shift yesterday", frame: {kieu: ca, nguyen_van: "night shift yesterday", ca_nguyen_van: "night shift", ngay: {vi_tri: truoc}}}
+        - {text: "어제 야간 교대 생산량", frame: {kieu: ca, nguyen_van: "어제 야간 교대", ca_nguyen_van: "야간 교대", ngay: {vi_tri: truoc}}}
+    gan_day:
+      don_vi: [gio, ngay, tuan, thang]
+      nguyen_van_cho_phep: [nguyen_van, so_nguyen_van]
+      examples:
+        - {text: "số liệu 3 ngày vừa qua", frame: {kieu: gan_day, nguyen_van: "3 ngày vừa qua", so_nguyen_van: "3 ngày", don_vi: ngay}}
+        - {text: "output in the last 2 days", frame: {kieu: gan_day, nguyen_van: "last 2 days", so_nguyen_van: "2 days", don_vi: ngay}}
+        - {text: "최근 3일간의 생산 실적", frame: {kieu: gan_day, nguyen_van: "최근 3일간", so_nguyen_van: "3일간", don_vi: ngay}}
+        - {text: "lỗi trong 4 ngày qua của nhà máy", frame: {kieu: gan_day, nguyen_van: "4 ngày qua", so_nguyen_van: "4 ngày", don_vi: ngay}}
+        - {text: "defects in the last 3 weeks at the factory", frame: {kieu: gan_day, nguyen_van: "the last 3 weeks", so_nguyen_van: "3 weeks", don_vi: tuan}}
+        - {text: "최근 2주간 생산 실적", frame: {kieu: gan_day, nguyen_van: "최근 2주간", so_nguyen_van: "2주간", don_vi: tuan}}
+        - {text: "lỗi trong 2 tuần qua của nhà máy", frame: {kieu: gan_day, nguyen_van: "2 tuần qua", so_nguyen_van: "2 tuần", don_vi: tuan}}
+    tu_moc_den_nay:
+      nguyen_van_cho_phep: [nguyen_van]
+      khung_con: [ky_lich, ngay_ten]
+      examples:
+        - {text: "sản lượng từ tháng trước tới nay", frame: {kieu: tu_moc_den_nay, nguyen_van: "từ tháng trước tới nay", moc: {kieu: ky_lich, nguyen_van: "tháng trước", don_vi: thang, vi_tri: truoc}}}
+        - {text: "output since last month until now", frame: {kieu: tu_moc_den_nay, nguyen_van: "since last month until now", moc: {kieu: ky_lich, nguyen_van: "last month", don_vi: thang, vi_tri: truoc}}}
+        - {text: "지난달부터 지금까지 생산량", frame: {kieu: tu_moc_den_nay, nguyen_van: "지난달부터 지금까지", moc: {kieu: ky_lich, nguyen_van: "지난달", don_vi: thang, vi_tri: truoc}}}
+        - {text: "sản lượng từ đầu quý tới giờ của nhà máy", frame: {kieu: tu_moc_den_nay, nguyen_van: "từ đầu quý tới giờ", moc: {kieu: ky_lich, nguyen_van: "đầu quý", don_vi: quy, vi_tri: nay}}}
+        - {text: "output since Tuesday at the factory", frame: {kieu: tu_moc_den_nay, nguyen_van: "since Tuesday", moc: {kieu: ky_lich, nguyen_van: "Tuesday", don_vi: tuan, vi_tri: nay}}}
+        - {text: "이번 달 초부터 지금까지 출고량", frame: {kieu: tu_moc_den_nay, nguyen_van: "이번 달 초부터 지금까지", moc: {kieu: ky_lich, nguyen_van: "이번 달 초", don_vi: thang, vi_tri: nay}}}
+    khoang:
+      nguyen_van_cho_phep: [nguyen_van]
+      khung_con: [ky_lich, ngay_ten]
+      examples:
+        - {text: "sản lượng từ tuần trước đến tuần này", frame: {kieu: khoang, nguyen_van: "từ tuần trước đến tuần này", tu: {kieu: ky_lich, nguyen_van: "tuần trước", don_vi: tuan, vi_tri: truoc}, den: {kieu: ky_lich, nguyen_van: "tuần này", don_vi: tuan, vi_tri: nay}}}
+        - {text: "output from last week to this week", frame: {kieu: khoang, nguyen_van: "from last week to this week", tu: {kieu: ky_lich, nguyen_van: "last week", don_vi: tuan, vi_tri: truoc}, den: {kieu: ky_lich, nguyen_van: "this week", don_vi: tuan, vi_tri: nay}}}
+        - {text: "지난주부터 이번 주까지 생산량", frame: {kieu: khoang, nguyen_van: "지난주부터 이번 주까지", tu: {kieu: ky_lich, nguyen_van: "지난주", don_vi: tuan, vi_tri: truoc}, den: {kieu: ky_lich, nguyen_van: "이번 주", don_vi: tuan, vi_tri: nay}}}
+        - {text: "sản lượng từ 3/11 đến 9/11 của nhà máy", frame: {kieu: khoang, nguyen_van: "từ 3/11 đến 9/11", tu: {kieu: ngay_ten, nguyen_van: "3/11", ngay_nguyen_van: "3/11"}, den: {kieu: ngay_ten, nguyen_van: "9/11", ngay_nguyen_van: "9/11"}}}
+        - {text: "output from March to May at the factory", frame: {kieu: khoang, nguyen_van: "from March to May", tu: {kieu: ngay_ten, nguyen_van: "March", thang_nguyen_van: "March"}, den: {kieu: ngay_ten, nguyen_van: "May", thang_nguyen_van: "May"}}}
+        - {text: "3월부터 5월까지 생산량", frame: {kieu: khoang, nguyen_van: "3월부터 5월까지", tu: {kieu: ngay_ten, nguyen_van: "3월", thang_nguyen_van: "3월"}, den: {kieu: ngay_ten, nguyen_van: "5월", thang_nguyen_van: "5월"}}}
     khong_co: {nguyen_van_cho_phep: [nguyen_van]}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc

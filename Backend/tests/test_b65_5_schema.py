@@ -467,7 +467,7 @@ print(json.dumps({"sha": hashlib.sha256(s.encode("utf-8")).hexdigest(), "n": len
 '''
 
 
-def chay(cay, khung=None):
+def chay_single(cay, khung=None):
     env = dict(os.environ)
     env.pop("HIEU_CAU_KHUNG", None)
     if khung is not None:
@@ -480,12 +480,186 @@ def chay(cay, khung=None):
     return json.loads(r.stdout.strip().splitlines()[-1])
 
 
+PROBE_BATCH = r'''
+import asyncio, hashlib, json, os, sys, logging
+logging.disable(logging.CRITICAL)
+sys.path.insert(0, os.getcwd())
+from app.ai import groq_keys
+from app.planner import tool_selector as ts
+inp = json.load(sys.stdin)
+PAY = []
+async def fake(payload, timeout=None):
+    PAY.append(payload)
+    return {"choices": [{"message": {"content": json.dumps(inp["llm"][len(PAY) - 1], ensure_ascii=False)},
+                         "finish_reason": "stop"}]}
+groq_keys.chat_async = fake
+groq_keys.has_keys = lambda: True
+ctx = {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-01"}
+results = []
+for flag in inp["flags"]:
+    if flag is None:
+        os.environ.pop("HIEU_CAU_KHUNG", None)
+    else:
+        os.environ["HIEU_CAU_KHUNG"] = flag
+    PAY.clear()
+    try:
+        ts.DEM_KHUNG.update({"length": 0, "co_khung": 0, "khong_khung": 0})
+    except Exception:
+        pass
+    try:
+        ts._khung_luot.set(None)
+    except Exception:
+        pass
+    plans = [asyncio.run(ts.select(c, dict(ctx), "vi")) for c in inp["cau"]]
+    s = json.dumps(PAY, ensure_ascii=False, sort_keys=True)
+    results.append({"sha": hashlib.sha256(s.encode("utf-8")).hexdigest(), "n": len(PAY),
+                    "max_tokens": sorted({p.get("max_tokens") for p in PAY}),
+                    "sys0": PAY[0]["messages"][0]["content"] if PAY else "", "plans": plans})
+print(json.dumps(results, ensure_ascii=False, default=str))
+'''
+
+
+def chay_batch(cay, flags):
+    # One subprocess for many flag values; the flag is read on every call by
+    # tool_selector._che_do_co, and PAY is cleared per flag, reproducing a
+    # fresh process per flag (Redis is disabled in this test, so no cache leaks).
+    r = subprocess.run([sys.executable, "-c", PROBE_BATCH], cwd=cay,
+                       input=json.dumps({"cau": CAU_SO, "llm": LLM_JSON, "flags": list(flags)}),
+                       capture_output=True, text=True, timeout=300)
+    if r.returncode != 0 or not r.stdout.strip():
+        print("probe_batch loi (%s): %s" % (cay, r.stderr[-600:]))
+        return [{} for _ in flags]
+    try:
+        out = json.loads(r.stdout.strip().splitlines()[-1])
+    except Exception:
+        print("probe_batch parse loi: %s" % r.stdout[-300:])
+        return [{} for _ in flags]
+    if not isinstance(out, list) or len(out) != len(flags):
+        print("probe_batch length mismatch: %s vs %s" % (len(out) if isinstance(out, list) else type(out), len(flags)))
+        return [{} for _ in flags]
+    return out
+
+
+_CHAY_BATCH_CACHE = {}
+_ALL_CHE_DO = (None, "tat", "bat")
+
+
+def chay(cay, khung=None):
+    # Batched version used by section I: the first call for a tree runs one
+    # probe_batch process for all three flag values and caches the results.
+    # The base tree still uses chay_single, and the comparison case below also uses it.
+    if cay not in _CHAY_BATCH_CACHE:
+        _CHAY_BATCH_CACHE[cay] = dict(zip(_ALL_CHE_DO, chay_batch(cay, list(_ALL_CHE_DO))))
+    return _CHAY_BATCH_CACHE[cay].get(khung, {})
+
+
+def _env_diff_path():
+    # Path from B65_5_BASE_DIFF, as given or relative to the repo root; None if unset.
+    p = os.environ.get("B65_5_BASE_DIFF")
+    if not p:
+        return None
+    if os.path.exists(p):
+        return p
+    cand = os.path.join(ROOT, p)
+    return cand if os.path.exists(cand) else p
+
+
+def _any_diff_path():
+    p = _env_diff_path()
+    if p and os.path.exists(p):
+        return p
+    cand = os.path.join(ROOT, "kem", "goc_f283844_app.diff")
+    return cand if os.path.exists(cand) else None
+
+
+def _root_commit():
+    # First commit of this package (the package base); app/ is untouched by this work,
+    # so its Backend/app tree is the package-base tree the diff was computed from.
+    r = subprocess.run(["git", "rev-list", "--max-parents=0", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+    lines = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+    return lines[0] if lines else "HEAD"
+
+
+def _extract_base_tree(dest, method, diff_path=None):
+    # Build the f283844 Backend tree under dest and return dest/Backend.
+    # method "archive": git archive f283844 (full repo). method "diff": git archive the
+    # package-base commit, then git apply -R the f283844->base diff (package fallback).
+    if method == "archive":
+        arc = subprocess.run(["git", "archive", "--format=tar", GOC, "Backend/app"], cwd=ROOT, capture_output=True).stdout
+        if not arc:
+            raise RuntimeError("git archive base produced no output")
+        with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
+            tf.extractall(dest)
+    else:
+        diff = diff_path if diff_path is not None else _env_diff_path()
+        if not diff or not os.path.exists(diff):
+            raise RuntimeError("base diff not found: %r" % (diff,))
+        arc = subprocess.run(["git", "archive", "--format=tar", _root_commit(), "Backend/app"], cwd=ROOT, capture_output=True).stdout
+        if not arc:
+            raise RuntimeError("git archive package base produced no output")
+        with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
+            tf.extractall(dest)
+        r = subprocess.run(["git", "apply", "-R", diff], cwd=dest, capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError("git apply -R base diff failed: " + r.stderr[-600:])
+    return os.path.join(dest, "Backend")
+
+
+def _trees_equal(a, b):
+    # Compare Backend/app file lists and bytes (permissions and order ignored).
+    import hashlib
+    def listing(root):
+        out = {}
+        base = os.path.join(root, "app")
+        for cur, _dirs, files in os.walk(base):
+            for fn in files:
+                p = os.path.join(cur, fn)
+                out[os.path.relpath(p, base)] = hashlib.sha256(open(p, "rb").read()).hexdigest()
+        return out
+    la, lb = listing(a), listing(b)
+    if la != lb:
+        only = sorted(set(la) ^ set(lb))[:3]
+        diff = sorted(k for k in set(la) & set(lb) if la[k] != lb[k])[:3]
+        print("base tree mismatch: only=%s diff=%s" % (only, diff))
+        return False
+    return True
+
+
+def _base_object_exists():
+    return subprocess.run(["git", "cat-file", "-e", GOC], cwd=ROOT, capture_output=True).returncode == 0
+
+
+# Targeted mutant runs: the parent sets B65_5_SKIP_I only for mutants whose
+# baseline first failing case is in sections A-H. Section I runs after A-H
+# in separate subprocesses and cannot change A-H outcomes, so skipping it
+# cannot hide those catches; it only avoids rebuilding the base tree and
+# running the probes again for every mutant. The main run never sets it.
+_skip_i = bool(os.environ.get("B65_5_SKIP_I"))
+if _skip_i:
+    _check_orig = check
+    _extract_orig = _extract_base_tree
+    _chay_orig = chay
+    _chay_single_orig = chay_single
+    check = lambda *a, **k: None
+    _extract_base_tree = lambda dest, method: os.path.join(dest, "Backend")
+    chay = lambda cay, khung=None: {}
+    chay_single = lambda cay, khung=None: {}
+    print("SKIP section I in mutant run")
 tmp = tempfile.mkdtemp(prefix="sun_b655s_")
 try:
-    arc = subprocess.run(["git", "archive", "--format=tar", GOC, "Backend/app"], cwd=ROOT, capture_output=True).stdout
-    with tarfile.open(fileobj=io.BytesIO(arc)) as tf:
-        tf.extractall(tmp)
-    goc = chay(os.path.join(tmp, "Backend"))
+    base_method = "diff" if os.environ.get("B65_5_BASE_DIFF") else "archive"
+    base_dir = _extract_base_tree(tmp, base_method)
+    alt_method = "archive" if base_method == "diff" else "diff"
+    if _base_object_exists() and (alt_method == "archive" or _any_diff_path()):
+        alt_tmp = tempfile.mkdtemp(prefix="sun_b655s_alt_")
+        try:
+            alt_dir = _extract_base_tree(alt_tmp, alt_method, _any_diff_path() if alt_method == "diff" else None)
+            check("I0 base tree by both methods is identical", _trees_equal(base_dir, alt_dir))
+        finally:
+            shutil.rmtree(alt_tmp, ignore_errors=True)
+    else:
+        print("SKIP base tree equivalence: base object or diff unavailable")
+    goc = chay_single(base_dir)
     check("I1 probe ban goc chay", bool(goc) and goc.get("n", 0) > 0, goc.get("n"))
     for che_do in (None, "tat"):
         moi = chay(CAY, che_do)
@@ -504,6 +678,21 @@ try:
                                 "loai_cau them: khai_bao, lenh_nguong", "nhan, lo, serial")), s0[-600:])
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
+
+if _skip_i:
+    check = _check_orig
+    _extract_base_tree = _extract_orig
+    chay = _chay_orig
+    chay_single = _chay_single_orig
+if not DOT_BIEN_CON:
+    _cmp_flags = ("tat", "bat")
+    _cmp_batched = chay_batch(CAY, list(_cmp_flags))
+    _cmp_bad = []
+    for _f, _b in zip(_cmp_flags, _cmp_batched):
+        _s = chay_single(CAY, _f)
+        if not (_s.get("sha") == _b.get("sha") and _s.get("plans") == _b.get("plans") and _s.get("max_tokens") == _b.get("max_tokens") and _s.get("sys0") == _b.get("sys0")):
+            _cmp_bad.append(_f)
+    check("I7 batched vs single probe: same sha/plans/max_tokens/sys0 for tat and bat", not _cmp_bad, _cmp_bad)
 
 # ================================================================ J. dot bien
 if not DOT_BIEN_CON:
@@ -603,10 +792,15 @@ if not DOT_BIEN_CON:
                 continue
             open(p, "w", encoding="utf-8").write(src.replace(a, b))
             env = dict(os.environ, B65_5_CAY=d, B65_5_ROOT=ROOT)
+            if ten != "co tat: prompt doi":
+                env["B65_5_SKIP_I"] = "1" 
             r = subprocess.run([sys.executable, os.path.abspath(__file__)], cwd=d, env=env, capture_output=True,
                                text=True, timeout=600)
             check("J dot bien %s -> test do" % ten, r.returncode != 0 and "SAI " in r.stdout,
                   (r.returncode, r.stdout[-300:], r.stderr[-300:]))
+            sai = [ln for ln in r.stdout.splitlines() if ln.startswith("SAI ")]
+            if sai:
+                print("     bat boi: %s" % sai[0])
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

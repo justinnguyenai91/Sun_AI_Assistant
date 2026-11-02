@@ -21,9 +21,19 @@ def check(name, cond, info=""):
 
 
 CM = tt.tao_chi_muc_ma([("line", "CA01"), ("line", "RA01"), ("line", "BA01")])
+# MUSE-N9-REG: warm-up call BEFORE the timed loop. The first call in a cold
+# process pays one-time lazy initialisation (domain registry build, YAML
+# config loads) -- that is cold-start cost, not ReDoS. The 1 s limit below
+# still applies unchanged to every measured case after warm-up.
+nl.tim_cac_line("a-" * 15000, "FAC01", CM)
+nl._quet_gach(nl._sach("a-" * 15000), nl._lm(CM))
 UNITS = ["a-", "1_", "line ", "A1", "x", "-", "_", " ", "line:", "day chuyen ", "ây ", "라인",
          "ＬＩＮＥ", "\x0b", "\x0c", "\x1c", "\x85", " ", "​", "é", "ﬃ",
          "CA01-", "CA01 ", "\n", "\t\r"]
+# Warm-up: the first call pays one-time yaml loading + regex compilation (~3.7 s CPU),
+# which is not input-dependent; time only the per-input cost.
+nl.tim_cac_line("line CA01", "FAC01", CM)
+nl._quet_gach(nl._sach("CA01-RA01"), nl._lm(CM))
 for u in UNITS:
     for pre, suf in (("", ""), ("", " CA01"), ("line ZZ99 ", " CA01"), ("CA01 ", " RA01")):
         s = pre + u * (30000 // len(u)) + suf

@@ -17,10 +17,48 @@ ngay truoc lan `flatten_mapping` dau tien cua node do (flatten thay tai cho valu
 Moi mapping — ca node thuong lan nguon merge viet tai cho / co anchor — deu di qua flatten_mapping (SafeConstructor
 .construct_mapping goi no; no goi de quy cho nguon merge), nen moc o day phu het.
 """
+import copy
+import io
+import os
+
 import yaml
 from pathlib import Path
 
 _TAG_MERGE = "tag:yaml.org,2002:merge"
+
+# In-memory cache of parsed documents (MUSE-N9-REG). A cold first request
+# used to parse the same config file many times (ontology.yaml four times
+# in one tim_cac_line call: several modules each load it through their own
+# relative path). Parsing is pure and the result is data, so a document is
+# cached under its resolved path + mtime + size and every caller receives
+# a deep copy: callers may mutate their document without poisoning the
+# cache, and an edited file (different mtime or size) is never served
+# stale. Only successful parses are cached; errors still raise on every
+# load. Nothing is written to disk.
+_DOC_CACHE: dict = {}
+_DOC_CACHE_MAX = 128
+
+
+def _doc_cache_key(f):
+    """Cache key for a freshly opened file stream, else None.
+
+    String input, unnamed streams, streams not at position 0, and paths
+    that cannot be stat'ed are never cached: their content cannot be
+    identified reliably.
+    """
+    name = getattr(f, "name", None)
+    if not isinstance(name, str) or not isinstance(f, io.IOBase):
+        return None
+    if not f.seekable() or f.tell() != 0:
+        return None
+    try:
+        path = os.path.realpath(name)
+        st = os.stat(path)
+    except OSError:
+        return None
+    if not os.path.isfile(path):
+        return None
+    return (path, st.st_mtime_ns, st.st_size)
 
 
 class YamlChatLoi(ValueError):
@@ -75,14 +113,22 @@ class _Chat(yaml.SafeLoader):
 def nap_chat(f):
     """yaml.safe_load nhung: khoa trung -> YamlTrungKhoa; moi loi nap khac -> YamlCuPhap (deu la YamlChatLoi).
     `f` la stream hoac chuoi."""
+    key = _doc_cache_key(f)
+    if key is not None and key in _DOC_CACHE:
+        return copy.deepcopy(_DOC_CACHE[key])
     try:
-        return yaml.load(f, Loader=_Chat)  # noqa: S506 - _Chat ke thua SafeLoader
+        doc = yaml.load(f, Loader=_Chat)  # noqa: S506 - _Chat ke thua SafeLoader
     except YamlChatLoi:
         raise
     except yaml.YAMLError as e:
         raise YamlCuPhap("%s: %s" % (type(e).__name__, e)) from e
     except UnicodeDecodeError as e:
         raise YamlCuPhap("%s: unreadable UTF-8 (%s)" % (getattr(f, "name", "<stream>"), e)) from e
+    if key is not None:
+        if len(_DOC_CACHE) >= _DOC_CACHE_MAX:
+            _DOC_CACHE.clear()
+        _DOC_CACHE[key] = copy.deepcopy(doc)
+    return doc
 
 
 def check_all():

@@ -101,8 +101,9 @@ VIET_NGOAI_LE = {
     ('app/ai/chan_so.py', '_messages'): (2, 'PR'),
     # v5 (theo luat): ValueError noi bo khi LLM tra khong phai JSON (bat o planner, khong ra chat)
     ('app/ai/decision_parser.py', 'parse_ai_response'): (1, 'LOG'),
-    ('app/ai/groq_keys.py', 'chat_async'): (4, 'PR'),
-    ('app/ai/groq_keys.py', 'chat_sync'): (3, 'PR'),
+    # MUSE-M1B-KENH: the original Groq bodies moved unchanged into _chat_async_groq / _chat_sync_groq
+    ('app/ai/groq_keys.py', '_chat_async_groq'): (4, 'PR'),
+    ('app/ai/groq_keys.py', '_chat_sync_groq'): (3, 'PR'),
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
     ('app/ai/lich_ca.py', 'dau_ca_ngay_lich'): (4, 'KEY'),
     ('app/ai/lich_ca.py', 'doan_tu_api'): (12, 'KEY'),
