@@ -141,6 +141,28 @@ check("ten_chuan: idempotent", all(mhm.ten_chuan(mhm.ten_chuan(x)) == mhm.ten_ch
 print("INFO ten_chuan('work  form') == ten_chuan('work form')?", mhm.ten_chuan("work  form") == mhm.ten_chuan("work form"),
       "| zero-width '\\u200b' bi bo?", mhm.ten_chuan("may\u200b") == mhm.ten_chuan("may"))
 
+# ---------------------------------------------------------------- T1B: ten_chuan bo_dau variant (the single B-name comparison)
+try:
+    check("T1B ten_chuan bo_dau: unaccented equals accented headquarters name",
+          mhm.ten_chuan("toan cong ty", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
+    check("T1B ten_chuan bo_dau: upper-case unaccented equals accented",
+          mhm.ten_chuan("TOAN CONG TY", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
+    check("T1B ten_chuan bo_dau: partially accented equals accented",
+          mhm.ten_chuan("toàn cong ty", bo_dau=True) == mhm.ten_chuan("toàn công ty", bo_dau=True))
+    check("T1B ten_chuan default still distinguishes accents",
+          mhm.ten_chuan("toan cong ty") != mhm.ten_chuan("toàn công ty"))
+    check("T1B ten_chuan bo_dau: different names stay different",
+          mhm.ten_chuan("toan cong tys", bo_dau=True) != mhm.ten_chuan("toàn công ty", bo_dau=True)
+          and mhm.ten_chuan("cong ty", bo_dau=True) != mhm.ten_chuan("toàn công ty", bo_dau=True))
+    check("T1B ten_chuan bo_dau: idempotent",
+          all(mhm.ten_chuan(mhm.ten_chuan(x, bo_dau=True), bo_dau=True) == mhm.ten_chuan(x, bo_dau=True)
+              for x in ("toàn công ty", "TOAN CONG TY", "전사", "company-wide")))
+    check("T1B ten_chuan bo_dau: Korean and English headquarters names still match themselves",
+          mhm.ten_chuan("전사", bo_dau=True) == mhm.ten_chuan("전사")
+          and mhm.ten_chuan("COMPANY-WIDE", bo_dau=True) == mhm.ten_chuan("company-wide", bo_dau=True))
+except TypeError as _e_t1b:
+    check("T1B ten_chuan accepts the bo_dau parameter", False, _e_t1b)
+
 # ---------------------------------------------------------------- 3. canh chua
 THEM_A = lambda cha, con: (lambda a: [a["nha_may"][nm]["canh"].append(  # noqa: E731
     {"cha": "t_md_" + cha, "con": "t_md_" + con, "cot": ["x_id"]}) for nm in a["nha_may"]])

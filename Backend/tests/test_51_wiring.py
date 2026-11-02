@@ -563,6 +563,55 @@ try:
 except Exception as ex:
     check("G4 ratchet", False, "%s: %s" % (type(ex).__name__, ex))
 
+# ------------------------------------------------------------------ T1B: the has-note check builds no sentence
+# Root-commit behaviour: both note sites first built the note lines in the request locale
+# (_f51_note_cur = _f51_note_lines_mm(locale)) and only then tested the string. If building the
+# lines raised for some locale, the check itself broke. The check must read the raw frame-plan
+# data only; sentences are built solely through _ghi_cau_mm, as before.
+try:
+    import ast as _ast_t1b
+
+    _src_t1b = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
+    _tree_t1b = _ast_t1b.parse(_src_t1b)
+    _has_note_t1b = [n for n in _ast_t1b.walk(_tree_t1b) if isinstance(n, _ast_t1b.FunctionDef) and n.name == "_f51_has_note"]
+    check("T1B a data-only _f51_has_note helper exists", len(_has_note_t1b) == 1, len(_has_note_t1b))
+    _seg_t1b = _ast_t1b.get_source_segment(_src_t1b, _has_note_t1b[0]) if _has_note_t1b else ""
+    check("T1B _f51_has_note never builds a sentence (no builder, no catalogue, no locale)",
+          bool(_seg_t1b) and "_f51_note_lines_mm" not in _seg_t1b and "ktl" not in _seg_t1b
+          and "locale" not in _seg_t1b and "_ghi_cau_mm" not in _seg_t1b, _seg_t1b)
+    check("T1B both note sites use the data-only check", _src_t1b.count("if _f51_has_note():") == 2,
+          _src_t1b.count("if _f51_has_note():"))
+    check("T1B the old build-then-test variable is gone", "_f51_note_cur" not in _src_t1b)
+    check("T1B note lines are built only for the merged line and inside _ghi_cau_mm",
+          _src_t1b.count("_f51_note_lines_mm(") == 4, _src_t1b.count("_f51_note_lines_mm("))
+except Exception as ex:
+    check("T1B has-note source", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    RIGHTS[0] = ["DJVN1"]
+    _calls_t1b = []
+    _orig_cau_t1b = ktl.cau
+
+    def _counting_cau_t1b(key, locale, **kw):
+        _calls_t1b.append((key, locale))
+        return _orig_cau_t1b(key, locale, **kw)
+
+    ktl.cau = _counting_cau_t1b
+    try:
+        res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"])
+    finally:
+        ktl.cau = _orig_cau_t1b
+    _title_calls_t1b = [c for c in _calls_t1b if c[0] == "frame_51_factory_title"]
+    # Two titles per full build; the remaining builds are the merged unsup line (vi) and the
+    # _ghi_cau_mm note (vi/en/ko). One extra vi build would be the old check at the note site.
+    check("T1B two-factory ask answers 200", res["status"] == 200, res["status"])
+    check("T1B note check builds no sentence (title built for vi merge + vi/en/ko notes only)",
+          len(_title_calls_t1b) == 8 and sum(1 for c in _title_calls_t1b if c[1] == "vi") == 4, _title_calls_t1b)
+    check("T1B vi note text is byte-identical to the templates",
+          _cau("frame_51_factory_title", "vi", factory="TMS") in text_all(res)
+          and _cau("frame_51_factory_title", "vi", factory="DJVN") in text_all(res), text_all(res)[:400])
+except Exception as ex:
+    check("T1B has-note counting", False, "%s: %s" % (type(ex).__name__, ex))
+
 # ------------------------------------------------------------------ templates vi/en/ko
 for loc, blocked_word, denied_word in (("vi", "chỉ có tới cấp", "không có quyền"), ("en", "only reaches", "do not have permission"), ("ko", "수준까지만", "권한이 없습니다")):
     blocked = _cau("frame_51_blocked", loc, metric="oee", level="line", parent="Line Alpha")

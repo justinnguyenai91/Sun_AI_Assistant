@@ -5448,6 +5448,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_tt_f51.ten_hien_thi(f)) for f in _f51_denied_mm]
                             return "\n".join([x for x in _lines if x])
 
+                        def _f51_has_note():
+                            # MUSE-51-T1B: presence of a note, read from the raw
+                            # frame-plan data the note builder renders. The check
+                            # is language-independent and builds no sentence;
+                            # sentences are built only through the note channel.
+                            return len(_f51_factories_mm) > 1 or bool(_f51_blocked_mm) or bool(_f51_denied_mm)
+
                         _f51_note_mm = _f51_note_lines_mm(locale)
                         if _f51_note_mm:
                             _mm_unsup_line = "\n\n".join([t for t in (_f51_note_mm, _mm_unsup_line) if t])
@@ -5496,8 +5503,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _tp_single["args"] = _args_single
                                 planner_request["_tool_plan"] = _tp_single
                             planner_response = await _execute_tra_kho_chon_lai(planner_request)
-                            _f51_note_cur = _f51_note_lines_mm(locale)
-                            if _f51_note_cur:
+                            if _f51_has_note():
                                 _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         elif not _mm_runs:
                             return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
@@ -5732,8 +5738,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
                             elif _mm_unsup and not planner_response["data"]:
                                 return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
-                            _f51_note_cur = _f51_note_lines_mm(locale)
-                            if _f51_note_cur:
+                            if _f51_has_note():
                                 _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         if isinstance(planner_response, dict) and _mm_has_period:
                             try:

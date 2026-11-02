@@ -115,16 +115,17 @@ def headquarters() -> Tuple[str, Tuple[str, ...]]:
 
 
 def is_headquarters_name(verbatim: str, names: Tuple[str, ...]) -> bool:
-    """True when the verbatim element is a headquarters name of B (exact name, case/diacritic-insensitive)."""
+    """True when the verbatim element is a headquarters name of B.
+
+    The comparison is the domain model's single name comparison in its
+    diacritic-insensitive form, so a headquarters name typed without
+    diacritics still matches; this module builds no normalizer of its own.
+    """
     if not names:
         return False
     from app.dw.mo_hinh_mien import ten_chuan
-    from app.planner.hieu_cau import _bo_dau, _chuan
 
-    for name in names:
-        if ten_chuan(verbatim) == ten_chuan(name) or _bo_dau(_chuan(verbatim)) == _bo_dau(_chuan(name)):
-            return True
-    return False
+    return any(ten_chuan(verbatim, bo_dau=True) == ten_chuan(name, bo_dau=True) for name in names)
 
 
 async def load_indexes(factory: str, extra_factories: Any = ()) -> Dict[str, Any]:

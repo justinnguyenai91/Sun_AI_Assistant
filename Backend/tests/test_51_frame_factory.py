@@ -167,6 +167,36 @@ for lang_key in ("ten_vi", "ten_en", "ten_ko"):
     for name in hq.get(lang_key) or []:
         check("A13 no hard-coded headquarters name in hieu_cau.py (%s)" % name, name not in HIEU_CAU_SRC, name)
 
+# ------------------------------------------------------------------ A13b (T1B): unaccented headquarters name
+# Measured on the root commit: ten_chuan alone does NOT match "toan cong ty" against the B name
+# "toàn công ty"; only the diacritic-stripped comparison did. That comparison now lives in the
+# domain model (ten_chuan with bo_dau=True), so the behaviour stays and the second normalizer is gone.
+_hq_names_t1b = tuple(x for _k in ("ten_vi", "ten_en", "ten_ko") for x in (hq.get(_k) or []))
+out = frame("san luong toan cong ty hom nay", "toan cong ty")
+check("A13b unaccented verbatim resolves to the headquarters code", (out or {}).get("nha_may") == [hq_code], out)
+out = frame("san luong toan cong ty hom nay", "toàn công ty")
+check("A13b accented element on an unaccented sentence resolves to the headquarters code",
+      (out or {}).get("nha_may") == [hq_code], out)
+out = frame("san luong toan cong tys hom nay", "toan cong tys")
+check("A13b near-miss unaccented element is not headquarters", bool(out) and "nha_may" not in out, out)
+
+from app.planner import node_filters as _nf_t1b  # noqa: E402
+
+check("T1B is_headquarters_name matches the unaccented headquarters name",
+      _nf_t1b.is_headquarters_name("toan cong ty", _hq_names_t1b))
+check("T1B is_headquarters_name matches the upper-case unaccented headquarters name",
+      _nf_t1b.is_headquarters_name("TOAN CONG TY", _hq_names_t1b))
+check("T1B is_headquarters_name rejects a near-miss unaccented name",
+      not _nf_t1b.is_headquarters_name("toan cong tys", _hq_names_t1b))
+
+# T1B source guard: no call to a second B-name normalizer may remain outside the domain model.
+with open(os.path.join(BACKEND, "app", "planner", "node_filters.py"), encoding="utf-8") as f:
+    NODE_FILTERS_SRC = f.read()
+check("T1B node_filters has no _bo_dau call or hieu_cau normalizer import",
+      "_bo_dau" not in NODE_FILTERS_SRC and "from app.planner.hieu_cau import" not in NODE_FILTERS_SRC)
+check("T1B node_filters does no Unicode normalization or casefold of its own",
+      "unicodedata" not in NODE_FILTERS_SRC and ".casefold(" not in NODE_FILTERS_SRC)
+
 # ------------------------------------------------------------------ A14: not a factory
 out = frame("sản lượng Hà Nội hôm nay", "Hà Nội")
 check("A14 no nha_may key", bool(out) and "nha_may" not in out, out)
