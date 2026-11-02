@@ -1727,6 +1727,140 @@ def _xu_ly_may_chung(may, tool_plan, locale, nm, ma_go, out) -> bool:
     return False
 
 
+def _f51_level_of(node_type, b):
+    """Map a node type spelling to a B level: KG spelling first, else itself."""
+    if not isinstance(node_type, str):
+        return None
+    mapping = ((b or {}).get("kg") or {}).get("ten_loai_kg") or {}
+    reverse = {v: k for k, v in mapping.items() if isinstance(k, str) and isinstance(v, str)}
+    return reverse.get(node_type, node_type)
+
+
+def _f51_parent_name(indexes, node_type, node_id, lowest_level, b):
+    """Name of the nearest containment ancestor of a node at lowest_level.
+
+    The walk uses only the containment edges of the KG indexes supplied
+    (shape of dw_reader.kg_index), so the name comes from the KG, never
+    from a hard-coded table. Empty when the index holds no such ancestor.
+    """
+    if not isinstance(indexes, dict):
+        return ""
+    nodes = {}
+    parents = {}
+    for index in indexes.values():
+        if not isinstance(index, dict):
+            continue
+        for raw in index.get("nodes") or []:
+            if isinstance(raw, dict) and raw.get("node_type") is not None and raw.get("node_id") is not None:
+                nodes[(str(raw["node_type"]), str(raw["node_id"]))] = raw
+        for edge in index.get("edges") or []:
+            if not isinstance(edge, dict) or edge.get("rel") != "chua":
+                continue
+            parents[(str(edge.get("dst_type")), str(edge.get("dst_id")))] = (str(edge.get("src_type")), str(edge.get("src_id")))
+    current = (str(node_type), str(node_id))
+    seen = set()
+    while current not in seen:
+        seen.add(current)
+        parent_key = parents.get(current)
+        if parent_key is None:
+            return ""
+        parent = nodes.get(parent_key)
+        if parent is None:
+            return ""
+        if _f51_level_of(parent.get("node_type"), b) == lowest_level:
+            return str(parent.get("name") or parent.get("code") or "")
+        current = parent_key
+    return ""
+
+
+def _f51_blocked_text(blocked, locale):
+    """One blocked line per (metric, node), from the shared templates."""
+    lines = []
+    for entry in blocked or []:
+        if not isinstance(entry, dict):
+            continue
+        lines.append(ktl.cau("frame_51_blocked", locale, metric=str(entry.get("metric") or ""),
+                              level=str(entry.get("level") or ""),
+                              parent=str(entry.get("parent_name") or entry.get("level") or "")))
+    return "\n".join(lines)
+
+
+async def _frame_51_plan(frame, resolved, indexes, b, loc, sentence_factory, tool_plan):
+    """MUSE-51-G3 frame plan (design 5.1 section 3.5), computed lazily.
+
+    frame_scope is imported here, never at module level, so the flag-off
+    path never loads it. The caller owns the mode: bat answers from this
+    plan, bong only logs it. None when the frame has no metrics. The
+    counters live on the frame_scope module itself (frame_scope.py is not
+    edited here, so they are created on first import when absent).
+    """
+    import fnmatch
+
+    from app.planner import frame_scope as _fs51
+
+    metrics = []
+    for metric in (frame.get("chi_so") or []) if isinstance(frame, dict) else []:
+        if isinstance(metric, str) and metric and metric not in metrics:
+            metrics.append(metric)
+    if not metrics:
+        return None
+    counters = getattr(_fs51, "COUNTERS", None)
+    if not isinstance(counters, dict):
+        counters = {"runs": 0, "blocked": 0, "unknown": 0, "factories": 0}
+        _fs51.COUNTERS = counters
+    nodes = []
+    for entry in resolved or []:
+        if isinstance(entry, dict) and entry.get("node_type") is not None:
+            nodes.append({"node_type": entry.get("node_type"), "node_id": entry.get("node_id"), "ancestors": entry.get("ancestors")})
+    scope = _fs51.check(metrics, nodes, b, loc)
+    blocked = []
+    for entry in scope.get("blocked") or []:
+        if not isinstance(entry, dict):
+            continue
+        lowest = [x for x in (entry.get("lowest") or []) if isinstance(x, str)]
+        level, parent_name = (lowest[0] if lowest else ""), ""
+        orig_type = entry.get("level")
+        for node in nodes:
+            if str(node.get("node_id")) == str(entry.get("node_id")):
+                orig_type = node.get("node_type")
+                break
+        for candidate in lowest:
+            found = _f51_parent_name(indexes, orig_type, entry.get("node_id"), candidate, b)
+            if found:
+                level, parent_name = candidate, found
+                break
+        blocked.append({"metric": entry.get("metric"), "node_id": entry.get("node_id"), "level": level, "parent_name": parent_name, "reason": entry.get("reason")})
+    codes = [c for c in ((frame.get("nha_may") or []) if isinstance(frame, dict) else []) if isinstance(c, str) and c]
+    hq = b.get("hq") if isinstance(b, dict) else None
+    hq_code = hq.get("ma") if isinstance(hq, dict) else None
+    patterns = [p for p in (hq.get("bo_ma_nha_may") or []) if isinstance(p, str)] if isinstance(hq, dict) else []
+    factories, denied = [], []
+    if hq_code and hq_code in codes:
+        permitted = await _nha_may_co_quyen(sentence_factory, tool_plan) if sentence_factory else []
+        candidates = ([sentence_factory] if sentence_factory else []) + [c for c in (permitted or []) if isinstance(c, str)]
+        for candidate in candidates:
+            if candidate and candidate not in factories and not any(fnmatch.fnmatchcase(candidate, pattern) for pattern in patterns):
+                factories.append(candidate)
+    elif len(codes) > 1:
+        permitted = await _nha_may_co_quyen(sentence_factory, tool_plan) if sentence_factory else []
+        permitted = [c for c in (permitted or []) if isinstance(c, str)]
+        for code in codes:
+            if code == sentence_factory or code in permitted:
+                if code not in factories:
+                    factories.append(code)
+            elif code not in denied:
+                denied.append(code)
+    elif codes:
+        factories = list(codes)
+    elif sentence_factory:
+        factories = [sentence_factory]
+    counters["runs"] = counters.get("runs", 0) + len(scope.get("runs") or [])
+    counters["blocked"] = counters.get("blocked", 0) + len(blocked)
+    counters["unknown"] = counters.get("unknown", 0) + len(scope.get("unknown") or [])
+    counters["factories"] = counters.get("factories", 0) + len(factories)
+    return {"runs": scope.get("runs") or [], "blocked": blocked, "unknown": scope.get("unknown") or [], "factories": factories, "denied": denied, "metrics": metrics}
+
+
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
@@ -1771,6 +1905,9 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
     _g3_items: list = []
     _g3_filter_keys: dict = {}
     _g3_b: dict = {}
+    _g3_r: dict = {}
+    _g3_chi_so: dict = {}
+    _f51_plan = None
     _g3_fc_api = tt.api_code(fc)
     try:
         from app.planner import node_filters as _nf_g3
@@ -1954,9 +2091,41 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 _g3_ket_qua["nhieu_line"] = _g3_out["nhieu_line"]
         if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("ma_go"):
             _nf_g3.DEM_G3["duong_moi"] += 1
-            return _g3_ket_qua
-        _nf_g3.DEM_G3["duong_cu"] += 1
-        _g3_ket_qua = None
+        else:
+            _nf_g3.DEM_G3["duong_cu"] += 1
+            _g3_ket_qua = None
+    # MUSE-51-G3 wiring (design 5.1 section 3.5), one place right after the
+    # G3 4.3 wiring above. tat: this block is skipped, so frame_scope is
+    # never imported and the old path answers untouched. bong: the plan is
+    # computed for the counts log only. bat: a fully blocked plan answers
+    # here with no MES run; otherwise the plan rides on the result for the
+    # N-run execution block. A plan failure never breaks the turn: the
+    # old path (or the G3 result) answers instead.
+    if _g3_che_do in ("bat", "bong"):
+        try:
+            from app.planner import node_filters as _nf_f51
+            from app.planner.tool_selector import khung_luot as _khung_luot_f51
+
+            _f51_frame = _khung_luot_f51()
+            _f51_b = _g3_b if _g3_b else _nf_f51.load_b()
+            _f51_resolved = _g3_r.get("resolved") if isinstance(_g3_r, dict) else []
+            _f51_indexes = _g3_chi_so if _g3_chi_so else {}
+            if isinstance(_f51_frame, dict) and _f51_frame.get("chi_so"):
+                _f51_plan = await _frame_51_plan(_f51_frame, _f51_resolved, _f51_indexes, _f51_b, _g3_filter_keys, _g3_fc_api, tool_plan)
+        except Exception as _e_f51:
+            logger.warning("[F51] plan failed, old path answers: %s", type(_e_f51).__name__)
+            _f51_plan = None
+        if _f51_plan is not None:
+            if _g3_che_do == "bong":
+                logger.info("[F51] runs=%d blocked=%d unknown=%d factories=%d", len(_f51_plan.get("runs") or []), len(_f51_plan.get("blocked") or []), len(_f51_plan.get("unknown") or []), len(_f51_plan.get("factories") or []))
+            elif _f51_plan.get("blocked") and not _f51_plan.get("runs"):
+                return {"hoi": ("khung_51_blocked", _f51_blocked_text(_f51_plan.get("blocked"), locale), None), "khung_51": _f51_plan}
+            if isinstance(_g3_ket_qua, dict):
+                _g3_ket_qua["khung_51"] = _f51_plan
+            else:
+                out["khung_51"] = _f51_plan
+    if isinstance(_g3_ket_qua, dict) and _g3_ket_qua.get("ma_go"):
+        return _g3_ket_qua
     # Old path keeps its warehouse-enabled gate (original behaviour when
     # reading from the warehouse is switched off): nothing below reads it.
     if not dw_reader.enabled():
@@ -2077,6 +2246,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         return out
     if ma_go:
         out["ma_go"] = ma_go
+    if _f51_plan is not None:
+        out["khung_51"] = _f51_plan
     return out
 
 
@@ -4855,6 +5026,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _r_mg.get("ma_go"):
             planner_request["_ma_go"] = dict(_r_mg["ma_go"])
             logger.info("[MaGo] %s", _r_mg["ma_go"])
+        if _r_mg.get("khung_51"):
+            planner_request["_khung_51"] = _r_mg["khung_51"]
         if _r_mg.get("hoi"):
             _nguon_mg, _cau_mg, _opts_mg = _r_mg["hoi"]
             logger.info("[HoiLai] %s: %s", _nguon_mg, str(user_input)[:120])
@@ -5231,6 +5404,35 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             return ", ".join(_items)
 
                         _mm_unsup_line = ktl.cau("multi_unsupported", locale, names=_mm_unsup_names(locale)) if _mm_unsup else ""
+                        # MUSE-51-G3: consume the frame plan from _kiem_ma_go.
+                        # Blocked metrics lose their runs (other runs still
+                        # execute); denied factories never execute. Notes for
+                        # blocked / denied / per-factory titles ride the
+                        # data-notes channel into the answer, like the
+                        # multi-metric unsupported line above.
+                        _f51_mm = planner_request.get("_khung_51") if isinstance(planner_request, dict) else None
+                        _f51_mm = _f51_mm if isinstance(_f51_mm, dict) else {}
+                        _f51_blocked_mm = _f51_mm.get("blocked") or []
+                        _f51_denied_mm = _f51_mm.get("denied") or []
+                        _f51_factories_mm = _f51_mm.get("factories") or []
+                        if _f51_blocked_mm:
+                            _blocked_metrics_mm = {str(b.get("metric")) for b in _f51_blocked_mm if isinstance(b, dict)}
+                            _mm_runs = [r for r in _mm_runs if str(r.get("metric")) not in _blocked_metrics_mm]
+
+                        def _f51_note_lines_mm(_lg):
+                            from app.planner import thuc_the as _tt_f51
+
+                            _lines = []
+                            if len(_f51_factories_mm) > 1:
+                                _lines += [ktl.cau("frame_51_factory_title", _lg, factory=_tt_f51.ten_hien_thi(f)) for f in _f51_factories_mm]
+                            if _f51_blocked_mm:
+                                _lines.append(_f51_blocked_text(_f51_blocked_mm, _lg))
+                            _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_tt_f51.ten_hien_thi(f)) for f in _f51_denied_mm]
+                            return "\n".join([x for x in _lines if x])
+
+                        _f51_note_mm = _f51_note_lines_mm(locale)
+                        if _f51_note_mm:
+                            _mm_unsup_line = "\n\n".join([t for t in (_f51_note_mm, _mm_unsup_line) if t])
 
                         def _mm_error_text(_e, _run):
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
@@ -5249,7 +5451,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 pass
                             return ktl.cau("multi_run_error", locale, ten=_disp, loi=type(_e).__name__)
 
-                        if len(_mm_runs) == 1 and not _mm_unsup:
+                        if len(_mm_runs) == 1 and not _mm_unsup and len(_f51_factories_mm) <= 1:
                             if _mm_inherited:
                                 _tp_single = dict(tool_plan)
                                 _args_single = dict(_tp_single.get("args") or {})
@@ -5258,37 +5460,48 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _tp_single["args"] = _args_single
                                 planner_request["_tool_plan"] = _tp_single
                             planner_response = await _execute_tra_kho_chon_lai(planner_request)
+                            if _f51_note_lines_mm(locale):
+                                _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         elif not _mm_runs:
                             return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
                         else:
                             _mm_parts = []
                             _mm_first = None
-                            for _run_mm in _mm_runs:
-                                _tool_mm = _ts_mm.tool_by_name(str(_run_mm.get("tool") or ""))
-                                if _tool_mm is None:
-                                    continue
-                                _tp_mm = _copy_mm.deepcopy(tool_plan)
-                                _tp_mm["tool"] = _tool_mm["name"]
-                                _tp_mm["entity"] = _tool_mm["entity"]
-                                if _mm_inherited:
-                                    _a_mm = dict(_tp_mm.get("args") or {})
-                                    _a_mm["from"] = _mm_inherited[0]
-                                    _a_mm["to"] = _mm_inherited[1]
-                                    _tp_mm["args"] = _a_mm
-                                _req_mm = _copy_mm.deepcopy(planner_request)
-                                _req_mm["_tool_plan"] = _tp_mm
-                                try:
-                                    _resp_mm = await _execute_tra_kho_chon_lai(_req_mm)
-                                except _auth_plan.LOI_KHAI_BAO:
-                                    raise
-                                except Exception as _e_mm2:
-                                    _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm)})
-                                    continue
-                                _rows_mm = _resp_mm.get("data") if isinstance(_resp_mm, dict) else None
-                                _rows_mm = list(_rows_mm) if isinstance(_rows_mm, list) else []
-                                _mm_parts.append({"rows": _rows_mm, "execution_plan": _resp_mm.get("_execution_plan") if isinstance(_resp_mm, dict) else None, "error": None})
-                                if _mm_first is None:
-                                    _mm_first = _resp_mm
+                            for _fac_mm in (_f51_factories_mm if len(_f51_factories_mm) > 1 else [None]):
+                                for _run_mm in _mm_runs:
+                                    _tool_mm = _ts_mm.tool_by_name(str(_run_mm.get("tool") or ""))
+                                    if _tool_mm is None:
+                                        continue
+                                    _tp_mm = _copy_mm.deepcopy(tool_plan)
+                                    _tp_mm["tool"] = _tool_mm["name"]
+                                    _tp_mm["entity"] = _tool_mm["entity"]
+                                    if _mm_inherited:
+                                        _a_mm = dict(_tp_mm.get("args") or {})
+                                        _a_mm["from"] = _mm_inherited[0]
+                                        _a_mm["to"] = _mm_inherited[1]
+                                        _tp_mm["args"] = _a_mm
+                                    _req_mm = _copy_mm.deepcopy(planner_request)
+                                    _req_mm["_tool_plan"] = _tp_mm
+                                    if _fac_mm is not None:
+                                        _ctx_mm = dict(_req_mm.get("context") or {})
+                                        _ctx_mm["factoryCode"] = _fac_mm
+                                        _req_mm["context"] = _ctx_mm
+                                        _a_fac = dict(_tp_mm.get("args") or {})
+                                        _a_fac["factory"] = _fac_mm
+                                        _tp_mm["args"] = _a_fac
+                                        _req_mm["_tool_plan"] = _tp_mm
+                                    try:
+                                        _resp_mm = await _execute_tra_kho_chon_lai(_req_mm)
+                                    except _auth_plan.LOI_KHAI_BAO:
+                                        raise
+                                    except Exception as _e_mm2:
+                                        _mm_parts.append({"rows": [], "execution_plan": None, "error": _mm_error_text(_e_mm2, _run_mm), "factory": _fac_mm})
+                                        continue
+                                    _rows_mm = _resp_mm.get("data") if isinstance(_resp_mm, dict) else None
+                                    _rows_mm = list(_rows_mm) if isinstance(_rows_mm, list) else []
+                                    _mm_parts.append({"rows": _rows_mm, "execution_plan": _resp_mm.get("_execution_plan") if isinstance(_resp_mm, dict) else None, "error": None, "factory": _fac_mm})
+                                    if _mm_first is None:
+                                        _mm_first = _resp_mm
                             if _mm_first is None:
                                 _mm_err_txt = "\n\n".join([p["error"] for p in _mm_parts if p.get("error")])
                                 _mm_txt = "\n\n".join([t for t in (_mm_err_txt, _mm_unsup_line) if t])
@@ -5297,10 +5510,88 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             planner_response["data"] = [r for p in _mm_parts for r in p["rows"]]
                             planner_response["count"] = len(planner_response["data"])
                             _multi_parts_mm = _mm_parts
+                            if len(_f51_factories_mm) > 1:
+                                # MUSE-51-G3-V3 total begin
+                                # Totals use only columns declared in the ontology. A column
+                                # adds up only when the metric it maps to, by its own key or
+                                # by a declared source field, is declared as addable in the
+                                # ontology. Any other declared column is dropped from the
+                                # total row: it is never a dimension key. A string column
+                                # with no declared metric keeps its old role as a dimension
+                                # key, as does a numeric column listed in the declared
+                                # dimension fields. Any other numeric column is dropped:
+                                # it is neither summed nor used to split the total row.
+                                # A total row keeps the shared dimension values of the rows
+                                # it adds up, so rows from different dimensions are never merged.
+                                _count_mm = {}
+                                _metric_cols_mm = set()
+                                _dim_cols_mm = set()
+                                try:
+                                    _onto_mm = getattr(_greg_mm(), "_doc", None) or {}
+                                    if isinstance(_onto_mm, dict):
+                                        for _dim_mm in _onto_mm.get("dimension_fields") or []:
+                                            if isinstance(_dim_mm, str) and _dim_mm:
+                                                _dim_cols_mm.add(_dim_mm)
+                                    _metrics_mm = _onto_mm.get("metrics") if isinstance(_onto_mm, dict) else None
+                                    if isinstance(_metrics_mm, dict):
+                                        for _metric_mm, _spec_mm in _metrics_mm.items():
+                                            if not isinstance(_spec_mm, dict):
+                                                continue
+                                            _metric_cols_mm.add(str(_metric_mm))
+                                            for _field_mm in _spec_mm.get("source_fields") or []:
+                                                if isinstance(_field_mm, str) and _field_mm:
+                                                    _metric_cols_mm.add(_field_mm)
+                                            if str(_spec_mm.get("rollup") or "") == "count":
+                                                _count_mm[str(_metric_mm)] = True
+                                                for _field_mm in _spec_mm.get("source_fields") or []:
+                                                    if isinstance(_field_mm, str) and _field_mm:
+                                                        _count_mm[_field_mm] = True
+                                except Exception:
+                                    _count_mm = {}
+                                    _metric_cols_mm = set()
+                                    _dim_cols_mm = set()
+                                _groups_mm = {}
+                                _order_mm = []
+                                for _part_mm in _mm_parts:
+                                    if _part_mm.get("factory") is None:
+                                        continue
+                                    for _row_mm in _part_mm.get("rows") or []:
+                                        if not isinstance(_row_mm, dict):
+                                            continue
+                                        _dims_mm = []
+                                        _sums_mm = {}
+                                        for _key_mm, _val_mm in _row_mm.items():
+                                            if str(_key_mm) in ("factoryCode", "factory"):
+                                                continue
+                                            if _count_mm.get(str(_key_mm)) and isinstance(_val_mm, (int, float)) and not isinstance(_val_mm, bool):
+                                                _sums_mm[str(_key_mm)] = _sums_mm.get(str(_key_mm), 0) + _val_mm
+                                            elif str(_key_mm) in _metric_cols_mm:
+                                                continue
+                                            elif isinstance(_val_mm, (int, float)) and not isinstance(_val_mm, bool) and str(_key_mm) not in _dim_cols_mm:
+                                                continue
+                                            elif isinstance(_val_mm, (str, int, float, bool)) or _val_mm is None:
+                                                _dims_mm.append((str(_key_mm), _val_mm))
+                                        if not _sums_mm:
+                                            continue
+                                        _group_mm = tuple(_dims_mm)
+                                        if _group_mm not in _groups_mm:
+                                            _groups_mm[_group_mm] = dict(_dims_mm)
+                                            _order_mm.append(_group_mm)
+                                        for _key_mm, _val_mm in _sums_mm.items():
+                                            _groups_mm[_group_mm][_key_mm] = _groups_mm[_group_mm].get(_key_mm, 0) + _val_mm
+                                _total_rows_mm = [_groups_mm[_g_mm] for _g_mm in _order_mm]
+                                if _total_rows_mm:
+                                    _mm_parts.append({"rows": _total_rows_mm, "execution_plan": None, "error": None, "factory": "total", "total_for_counts": True})
+                                    _multi_parts_mm = _mm_parts
+                                else:
+                                    _ghi_cau_mm("frame_51_no_total")
+                                # MUSE-51-G3-V3 total end
                             if _mm_unsup and planner_response["data"]:
                                 _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
                             elif _mm_unsup and not planner_response["data"]:
                                 return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_unsup_line, "session_id": session_id})
+                            if _f51_note_lines_mm(locale):
+                                _ghi_cau_mm("frame_51_note", lines=lambda _lg: _f51_note_lines_mm(_lg))
                         if isinstance(planner_response, dict) and _mm_has_period:
                             try:
                                 _exec_mm = planner_response.get("_execution_plan") if isinstance(planner_response, dict) else None

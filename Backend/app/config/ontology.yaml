@@ -770,6 +770,14 @@ slots:
       - "1 year"
       - "6 months"
 
+# Dimension fields for the multi-factory total row (MUSE-51-G3-CFG): a numeric
+# column that is not a metric and is not listed here is dropped from the total
+# row instead of splitting it; string columns stay dimensions either way.
+# year is an integer in planner group rows, month is a YYYY-MM string; both
+# must stay dimensions so totals split by period. productionStatus and
+# processType are template aggregate / dimension names.
+dimension_fields: [year, month, quarter, week, date, productionStatus, processType]
+
 # Metric definitions are used for derived KPI computation.
 # Keep formulas here so planner can compute flexibly without hardcoding.
 metrics:
@@ -789,6 +797,7 @@ metrics:
       - planned qty
       - planned quantity
     unit: pcs
+    rollup: count
     entity: production
     missing_as_zero: true
     # Raw MES field candidates (first numeric wins) — used when a computed-plan
@@ -812,6 +821,7 @@ metrics:
       - actual output
       - sản lượng actual
     unit: pcs
+    rollup: count
     entity: production
     missing_as_zero: true
     # B09d2h: totalActualQty = cot cua dong da gom; de cuoi de khong doi thu tu uu tien cua measure cu.
@@ -836,6 +846,7 @@ metrics:
       # BAI59: 불량 수량 = so luong loi (oracle rieng cua vi).
       - 불량 수량
     unit: pcs
+    rollup: count
     entity: defect
     missing_as_zero: true
     source_fields: [defectQty, totalDefectQty, defect_qty, ngQty, ng_qty, defectCount, defect_count]
@@ -851,6 +862,7 @@ metrics:
       - good quantity
       - ok quantity
     unit: pcs
+    rollup: count
     entity: production
     precision: 0
     formula: "actual_production_qty - defect_count"
@@ -870,6 +882,7 @@ metrics:
       - ty le ok
       - quality rate
     unit: percent
+    rollup: ratio
     entity: production
     precision: 2
     formula: "(good_qty / actual_production_qty) * 100"
@@ -890,6 +903,7 @@ metrics:
       - plan variance
       - actual minus plan
     unit: pcs
+    rollup: count
     entity: production
     precision: 0
     formula: "actual_production_qty - plan_qty"
@@ -911,6 +925,7 @@ metrics:
       - achievement rate
       - completion rate
     unit: percent
+    rollup: ratio
     entity: production
     precision: 2
     formula: "(actual_production_qty / plan_qty) * 100"
@@ -933,6 +948,7 @@ metrics:
       # BAI59: 불량률 = ty le loi (oracle rieng cua vi, productionOrder).
       - 불량률
     unit: percent
+    rollup: ratio
     entity: defect
     precision: 2
     formula: "(defect_count / actual_production_qty) * 100"
@@ -948,6 +964,7 @@ metrics:
       - ppm lỗi
       - ppm defect
     unit: ppm
+    rollup: ratio
     entity: defect
     precision: 2
     # defect ppm = defect_count / actual_production_qty * 1,000,000
@@ -967,6 +984,7 @@ metrics:
       - output per hour
       - hourly productivity
     unit: pcs/hour
+    rollup: ratio
     entity: production
     precision: 2
     formula: "actual_production_qty / working_hours"
@@ -989,6 +1007,7 @@ metrics:
       - availability rate
       - uptime rate
     unit: percent
+    rollup: ratio
     entity: production
     precision: 2
     missing_as_zero: false
@@ -1008,6 +1027,7 @@ metrics:
       - efficiency rate
       - operational efficiency
     unit: percent
+    rollup: ratio
     entity: production
     precision: 2
     missing_as_zero: false
@@ -1020,6 +1040,7 @@ metrics:
       - quality rate
       - quality
     unit: percent
+    rollup: ratio
     entity: production
     precision: 2
     formula: "((actual_production_qty - defect_count) / actual_production_qty) * 100"
@@ -1035,6 +1056,7 @@ metrics:
       - hiệu suất tổng thể
       - hieu suat tong the
     unit: percent
+    rollup: ratio
     entity: oee
     precision: 2
     # Served by the OEE service (adapter: oee) with approved formulas:
@@ -1048,6 +1070,7 @@ metrics:
       - phut dung
       - số phút loss
     unit: minutes
+    rollup: count
     entity: loss_time
     missing_as_zero: true
 
@@ -1064,6 +1087,7 @@ metrics:
       - machine downtime
       - line downtime
     unit: hours
+    rollup: count
     entity: production
     precision: 2
     missing_as_zero: true
@@ -1077,6 +1101,7 @@ metrics:
       - loss quantity
       - waste quantity
     unit: pcs
+    rollup: count
     entity: production
     precision: 0
     formula: "defect_count + scrap_qty"
@@ -1093,6 +1118,7 @@ metrics:
       - scrap quantity
       - waste
     unit: pcs
+    rollup: count
     entity: defect
     precision: 0
     missing_as_zero: true
@@ -1108,6 +1134,7 @@ metrics:
       - average cycle time
       - avg cycle time
     unit: seconds
+    rollup: ratio
     entity: production
     precision: 2
     missing_as_zero: false
@@ -1120,9 +1147,13 @@ metrics:
       - tact time
       - average takt time
     unit: seconds
+    rollup: ratio
     entity: production
     precision: 2
     missing_as_zero: false
+    # MUSE-51-G3-CFG: aggregated column from production templates, avg(tactTime).
+    # Appended at the end so existing measure priority is unchanged.
+    source_fields: [avgTactTime]
 
 # B60 — Line co san luong (luot quet / in tem) sat thuc te. Luat chu SP 07/10/2026, docs/kho-du-lieu-MES.md muc
 # "Do tin cay cua chi so" (b): chi 4 line TMS nay chay dung dieu kien san xuat o muc cao; DJVN khong co line nao.

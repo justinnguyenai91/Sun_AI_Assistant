@@ -1699,6 +1699,8 @@ UNIT = [
      ["tests/test_mo_hinh_mien.py"], ""),
     ("MUSE-51-G1 — frame_scope.check: chỉ số × cấp tham chiếu B (A1–A10 + đột biến + ratchet AST)",
      ["tests/test_51_frame_scope.py"], ""),
+    ("MUSE-51-G3 — wiring app.py §3.5: blocked / N-run theo nhà máy / bong / tat (A16–A21)",
+     ["tests/test_51_wiring.py"], ""),
     # MHM-P1 tester doc lap: KG_TREE/KG_RELS/SQL == b10e6904 tung byte; B doi chieu tai lieu; nap_b bao loi; dot bien ma + du lieu
     ("MHM-P1 tester — KG == b10e6904 từng byte; B khớp tài liệu 2.1–2.4/4; nap_b báo lỗi; đột biến mã + dữ liệu",
      ["tests/test_mhm_p1_tester.py"], ""),
