@@ -1,0 +1,133 @@
+# -*- coding: utf-8 -*-
+"""MUSE-R-32S-V3A probes: independent review of the S2 slice-A round-3 changes.
+
+Scope under review (product code is NOT modified by this review):
+  1. dem_serial_service._shift_rows_by_line: a calendar-day shift start with
+     no later start on the same line builds no segment (the old guessed
+     +12h end was removed).
+  2. Factory-day-start caches moved to module-level weakref.WeakKeyDictionary
+     (dem_serial_service.factory_day_start, oee_service.factory_start_hour).
+
+Expectations are hand-written from the brief and from the documented
+contracts in the product docstrings (a line with no usable calendar falls
+back to a K1 frame; factory_start_hour returns None on any error; failures
+are not cached). Fake calendars, fake services, fixed clocks; no network,
+no DB. Run from Backend: ../.venv/bin/python tests/test_32s_v3a_probe.py
+"""
+import asyncio
+import io
+import os
+import sys
+from datetime import date, datetime, timedelta, timezone
+
+sys.path.insert(0, os.getcwd())
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+from app.adapters import dem_serial_service as dss  # noqa: E402
+from app.adapters import oee_service  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+
+VN = gio_vn.VN
+UTC = timezone.utc
+DAY = date(2026, 11, 2)
+FAILS = []
+COUNT = [0]
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    print(("DAT  " if ok else "SAI  ") + name + ("" if ok else "  -> %r" % (detail,)))
+    if not ok:
+        FAILS.append(name)
+
+
+def at(day, hhmm):
+    h, m = int(hhmm[:2]), int(hhmm[3:5])
+    return datetime(day.year, day.month, day.day, h, m, tzinfo=VN)
+
+
+def _utc(day, hhmm):
+    return at(day, hhmm).astimezone(UTC)
+
+
+def seg(line, name, start, end, day=DAY):
+    """One doan segment as doan_tu_api returns it (absolute UTC bounds)."""
+    b = _utc(day, start)
+    e = _utc(day, end)
+    if e <= b:
+        e += timedelta(days=1)
+    return {"line": line, "ten_ca": name, "ca": name, "bat_dau": b, "ket_thuc": e}
+
+
+def dau(line, name, start, day=DAY):
+    """One dau_ca_ngay_lich entry: only a shift START is known, no end."""
+    return {"line": line, "ten_ca": name, "ca": name, "bat_dau": _utc(day, start)}
+
+
+def entry(doan=None, dau_ca=None):
+    return {"ngay_sx": DAY, "doan": doan or [], "dau_ca_ngay_lich": dau_ca or [], "ghi_chu": []}
+
+
+def scan(day, hhmm, line):
+    t = _utc(day, hhmm)
+    return {"productionTime": t.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "serialQty": 1, "lineCode": line}
+
+
+def line_windows_of(frame, now):
+    """Caller wiring of dem_serial_service.chay: per-line windows from a frame."""
+    out = {}
+    for f in frame.get("per_line") or []:
+        if isinstance(f, dict) and f.get("line") and isinstance(f.get("bat_dau_dt"), datetime):
+            end = f.get("ket_thuc_dt") if isinstance(f.get("ket_thuc_dt"), datetime) else now
+            out[str(f["line"])] = (f["bat_dau_dt"], min(end, now))
+    return out or None
+
+
+# ---------------------------------------------------------- 1. one-shift line
+# A line whose ONLY shift that day is known by a single dau_ca start at 05:00
+# (no segment end, no next shift start on that line).
+SINGLE = entry(dau_ca=[dau("ONE1", "SHIFT 1", "05:00")])
+NORMAL = entry(doan=[seg("NORM1", "SHIFT 1", "06:00", "18:00"),
+                     seg("NORM1", "SHIFT 2", "18:00", "06:00")])
+
+rows_by_line = dss._shift_rows_by_line([SINGLE])
+check("guard: single start with no next start invents no segment (no guessed end)",
+      not rows_by_line.get("ONE1"), rows_by_line)
+
+frame = dss.current_shift_start([NORMAL, SINGLE], DAY, at(DAY, "10:00"), ("06:00", "factory_config"))
+per_lines = {f.get("line") for f in frame.get("per_line") or []}
+check("single-shift line still gets a per-line frame (K1 fallback contract)",
+      "ONE1" in per_lines, frame.get("per_line"))
+
+now10 = at(DAY, "10:00")
+counted = dss.dem([scan(DAY, "05:30", "ONE1"), scan(DAY, "07:00", "NORM1")],
+                  DAY, frame["gio_tu"], frame["gio_den"], line_windows_of(frame, now10))
+check("single-shift line scan at 05:30 (after its 05:00 shift start) is counted",
+      counted.get("so_luot") == 2, counted)
+
+frame_text = dss.mo_ta_khung_sang(frame, "vi")
+check("missing single-shift line is reported somewhere in the frame/answer",
+      "ONE1" in frame_text or bool(frame.get("ghi_chu") or frame.get("thieu_line")),
+      (frame_text, {k: frame.get(k) for k in ("ghi_chu", "thieu_line")}))
+
+solo = dss.current_shift_start([SINGLE], DAY, at(DAY, "10:00"), ("06:00", "factory_config"))
+check("solo single-shift line: per_line is not empty and names the line",
+      bool(solo.get("per_line")) and solo["per_line"][0].get("line") == "ONE1", solo)
+
+# A line with two dau_ca starts and no segments: at 20:30 its running shift
+# is the 18:00 one; the 18:00 start has no later start, so it builds no row.
+TWO_STARTS = entry(dau_ca=[dau("TWO1", "SHIFT 1", "06:00"), dau("TWO1", "SHIFT 2", "18:00")])
+frame2 = dss.current_shift_start([TWO_STARTS], DAY, at(DAY, "20:30"), ("06:00", "factory_config"))
+two_frames = [f for f in frame2.get("per_line") or [] if f.get("line") == "TWO1"]
+check("last start of the day (18:00) is the running shift at 20:30",
+      bool(two_frames) and two_frames[0].get("gio_tu") == "18:00" and two_frames[0].get("ten_ca") == "SHIFT 2",
+      frame2.get("per_line"))
+
+# Control: a line with ONE real segment (start AND end known) is unaffected.
+SEG_ONLY = entry(doan=[seg("SEG1", "SHIFT 1", "06:00", "18:00")])
+frame3 = dss.current_shift_start([SEG_ONLY], DAY, at(DAY, "10:00"), ("06:00", "factory_config"))
+seg_frames = [f for f in frame3.get("per_line") or [] if f.get("line") == "SEG1"]
+check("control: single real segment line keeps its 06:00 frame",
+      bool(seg_frames) and seg_frames[0].get("gio_tu") == "06:00", frame3.get("per_line"))
+
+# === APPEND POINT ===
