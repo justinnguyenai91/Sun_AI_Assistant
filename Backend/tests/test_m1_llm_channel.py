@@ -420,5 +420,5 @@ check("h groq via call_llm no flag", _text == "groq-answer" and len(_muse_reqs()
 _requests_mod.post = _ORIG_POST
 meter.record = _ORIG_RECORD
 
-print("DAT \u2014 0 loi" if fails == 0 else "CO LOI \u2014 %d loi" % fails, "(%d ca)" % total)
+print("DAT — 0 loi" if fails == 0 else "CO LOI — %d loi" % fails, "(%d ca)" % total)
 sys.exit(1 if fails else 0)
