@@ -173,6 +173,7 @@ def doc_khung_gio(text: Any, args: Optional[dict] = None) -> Tuple[date, str, st
 # args.gio_tu / gio_den (cach cu) van uu tien khi co.
 GIO_SANG_MAC_DINH = "06:00"
 BAT_DAU_DAU_CA = "dau_ca"
+BAT_DAU_CURRENT_SHIFT = "current_shift"
 KET_THUC_BAY_GIO = "bay_gio"
 _DT_RE = re.compile(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})[T ]([0-9]{2}):([0-9]{2})(?::[0-9]{2}(?:\.[0-9]+)?)?"
                     r"(Z|[+-][0-9]{2}:?[0-9]{2})?$")
@@ -246,6 +247,117 @@ def moc_tu_sang(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
             "ngay": ngay, "rang_sang": bg.date() == ngay and bg.hour < MOC_NGAY_SX_GIO}
 
 
+def _calendar_entries(lich: Any) -> List[Dict[str, Any]]:
+    """Normalize a calendar argument to a list of day entries: a single
+    doan_tu_api entry, a list of entries, or a {date: entry} mapping."""
+    if isinstance(lich, dict):
+        if "doan" in lich or "dau_ca_ngay_lich" in lich or "_loi" in lich:
+            return [lich]
+        return [lich[k] for k in sorted(lich, key=str) if isinstance(lich[k], dict)]
+    if isinstance(lich, (list, tuple)):
+        return [e for e in lich if isinstance(e, dict)]
+    return []
+
+
+def _shift_rows_by_line(entries: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """Warehouse-style shift rows per line, built from calendar entries that
+    were already read: `doan` segments carry absolute start/end datetimes;
+    when no segment exists, `dau_ca_ngay_lich` starts are chained (each
+    shift ends where the next one on the same line starts). Datetimes are
+    naive Vietnam time, the shape shift_frame works in. Nothing is fetched."""
+    groups: Dict[Any, Dict[str, Any]] = {}
+    for entry in entries:
+        doan = entry.get("doan") if isinstance(entry, dict) else None
+        for x in doan if isinstance(doan, list) else []:
+            if not isinstance(x, dict):
+                continue
+            bd, kt = x.get("bat_dau"), x.get("ket_thuc")
+            if not (isinstance(bd, datetime) and isinstance(kt, datetime)):
+                continue
+            bdv = bd.astimezone(VN) if bd.tzinfo is not None else bd
+            ktv = kt.astimezone(VN) if kt.tzinfo is not None else kt
+            line = str(x.get("line") or "")
+            name = str(x.get("ten_ca") or x.get("ca") or "")
+            g = groups.setdefault((line, name, bdv.date()),
+                                  {"line_id": line, "date": bdv.date().isoformat(), "shift": name, "starts": [], "ends": []})
+            g["starts"].append(bdv.replace(tzinfo=None))
+            g["ends"].append(ktv.replace(tzinfo=None))
+    by_line: Dict[str, List[Dict[str, Any]]] = {}
+    for g in groups.values():
+        by_line.setdefault(g["line_id"], []).append(
+            {"line_id": g["line_id"], "date": g["date"], "shift": g["shift"],
+             "fixed_start_at": min(g["starts"]), "fixed_end_at": max(g["ends"]), "excluded": False})
+    if by_line:
+        return by_line
+    starts: Dict[str, List[Any]] = {}
+    for entry in entries:
+        dau = entry.get("dau_ca_ngay_lich") if isinstance(entry, dict) else None
+        for x in dau if isinstance(dau, list) else []:
+            if not isinstance(x, dict) or not isinstance(x.get("bat_dau"), datetime):
+                continue
+            bd = x["bat_dau"]
+            bdv = (bd.astimezone(VN) if bd.tzinfo is not None else bd).replace(tzinfo=None)
+            starts.setdefault(str(x.get("line") or ""), []).append((bdv, str(x.get("ten_ca") or x.get("ca") or "")))
+    for line, ds in starts.items():
+        ds.sort(key=lambda z: z[0])
+        rows = []
+        for i, (bdv, name) in enumerate(ds):
+            end = ds[i + 1][0] if i + 1 < len(ds) else bdv + timedelta(hours=12)
+            if end > bdv:
+                rows.append({"line_id": line, "date": bdv.date().isoformat(), "shift": name,
+                             "fixed_start_at": bdv, "fixed_end_at": end, "excluded": False})
+        if rows:
+            by_line[line] = rows
+    return by_line
+
+
+def current_shift_moc(lich: Any, ngay: date, bay_gio: datetime) -> Dict[str, Any]:
+    """Pure. Resolve the start of the shift running at `bay_gio` from calendar
+    entries that were already read (one or two calendar days). The running
+    shift of each line is found with shift_frame.shift_at (nearest start
+    <= now, looking back at most one day); when lines run different shifts,
+    the EARLIEST running start wins so no running line's scans are dropped.
+    Same return shape as moc_tu_sang, plus bat_dau_dt / ket_thuc_dt (the
+    resolved shift's absolute bounds, Vietnam time). No calendar at all ->
+    the same 06:00 default as moc_tu_sang, with the same source labels."""
+    entries = _calendar_entries(lich)
+    loi = lich is None or any(bool(e.get("_loi")) for e in entries)
+    bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+    best = None
+    by_line = _shift_rows_by_line(entries)
+    if by_line:
+        try:
+            from app.planner import shift_frame as _sf
+        except Exception:
+            _sf = None
+        if _sf is not None:
+            moment = bg.replace(tzinfo=None)
+            for line in sorted(by_line):
+                r = _sf.shift_at(by_line[line], moment, line_id=line)
+                if r.get("status") == "ok" and r.get("start") is not None:
+                    if best is None or r["start"] < best[0]["start"]:
+                        best = (r, line)
+    if best is not None:
+        r = best[0]
+        start = r["start"].replace(tzinfo=VN)
+        end = r["end"].replace(tzinfo=VN) if r.get("end") is not None else None
+        return {"gio_tu": start.strftime("%H:%M"), "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
+                "ten_ca": r.get("shift") or "", "chua_vao_ca": start > bg, "ngay": start.date(),
+                "rang_sang": bg.hour < MOC_NGAY_SX_GIO, "bat_dau_dt": start, "ket_thuc_dt": end}
+    gio_tu, nguon = GIO_SANG_MAC_DINH, ("loi_lich" if loi or not entries else "mac_dinh")
+    try:
+        from app.planner import thoi_gian_ghep as _tg
+
+        gio_tu = _tg.gio_mac_dinh() or gio_tu
+    except Exception:
+        pass
+    gio_den = bg.strftime("%H:%M") if bg.date() == ngay else "23:59"
+    return {"gio_tu": gio_tu, "gio_den": gio_den, "nguon": nguon, "ten_ca": "",
+            "chua_vao_ca": bg.date() == ngay and gio_den <= gio_tu, "ngay": ngay,
+            "rang_sang": bg.date() == ngay and bg.hour < MOC_NGAY_SX_GIO,
+            "bat_dau_dt": None, "ket_thuc_dt": None}
+
+
 def _ghi_ngay_lich(m: Dict[str, Any], locale: Any) -> str:
     """00:00-05:59: noi ro "hom nay" la ngay LICH (khong lui ve ngay SX hom truoc)."""
     if not m.get("rang_sang") or not isinstance(m.get("ngay"), date):
@@ -275,7 +387,12 @@ def chua_vao_ca(m: Dict[str, Any]) -> KhongThay:
 def _mo_cua_so(ngay: date, gio_tu: str, gio_den: str) -> Tuple[datetime, datetime]:
     def _dt(g: str) -> datetime:
         return datetime(ngay.year, ngay.month, ngay.day, int(g[:2]), int(g[3:5]), tzinfo=VN)
-    return _dt(gio_tu), _dt(gio_den)
+    t0, t1 = _dt(gio_tu), _dt(gio_den)
+    if t1 < t0:
+        # Overnight shift window (MUSE-32S): the end clock time belongs to
+        # the next calendar day, e.g. 18:00 -> 02:00 of the running shift.
+        t1 = t1 + timedelta(days=1)
+    return t0, t1
 
 
 # ----------------------------------------------------------------------------- giai_khung cap module (3.2 G1)
@@ -298,18 +415,38 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             raise _hoi_khung_hong(kt)
     khung_sang = None
     lich = None
-    if str(bd).strip().lower() == BAT_DAU_DAU_CA:
+    if str(bd).strip().lower() in (BAT_DAU_DAU_CA, BAT_DAU_CURRENT_SHIFT):
+        _current = str(bd).strip().lower() == BAT_DAU_CURRENT_SHIFT
         ngay = bay_gio.astimezone(VN).date()
         # ket_thuc ISO khac ngay hom nay -> hoi lai TRUOC luot /work-calendar/search (khong ton luot MES)
         if ngay != t_den.date():
             raise _hoi_nhieu_ngay()
+        lich_truoc = None
         try:
             lich = await svc.lich_hom_nay(routing, ngay, token, bao_loi=True)
+            if _current:
+                # Two-day calendar window: at 02:00 the running shift
+                # started yesterday, so yesterday's calendar is read in
+                # the same pass (no extra scan/MES data call).
+                lich_truoc = await svc.lich_hom_nay(routing, ngay - timedelta(days=1), token, bao_loi=True)
         except auth_plan.LOI_KHAI_BAO:
             raise  # BAI 54 v5: loi khai bao noi len, khong doi thanh "lich loi -> 06:00"
         except Exception as e:  # noqa: BLE001 - lich la phan phu: loi -> 06:00 kem ghi ro
             logger.info("[DemSerial] lich ca loi %s", type(e).__name__)
             lich = {"_loi": "mes"}
+            lich_truoc = {"_loi": "mes"} if _current else None
+        if _current:
+            entries = [lich_truoc, lich] if isinstance(lich, dict) else []
+            khung_sang = current_shift_moc(entries, ngay, bay_gio)
+            logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
+            if khung_sang["chua_vao_ca"]:
+                raise chua_vao_ca(khung_sang)
+            try:
+                return _kt.giai_khung(BAT_DAU_CURRENT_SHIFT, kt, bay_gio, lich=entries, ngay=ngay, da_kiem_tra=True)
+            except _kt.HoiLai as e:
+                if e.ly_do == "khung_hong":
+                    raise _hoi_khung_hong(e.tham_so.get("x", ""))
+                raise HoiLai(e.ly_do, **e.tham_so)
         khung_sang = moc_tu_sang(lich, ngay, bay_gio)
         logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         if khung_sang["chua_vao_ca"]:
@@ -565,6 +702,21 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
 
 
 # ----------------------------------------------------------------------------- chay
+def _has_shift_start_phrase(text: Any) -> bool:
+    """True when the original sentence names a shift start (a dau_ca_cum
+    phrase). Used to apply the current-shift law on routes that never pass
+    the tier-1 checker: tier-1 args carrying bat_dau='dau_ca' and the
+    composed-sentence route (including its flag-off B99 form, where the
+    frame still comes from args). A morning-only sentence returns False
+    and keeps the first-shift reading."""
+    try:
+        from app.planner import kieu_thoi_gian as _kt2
+
+        return bool(_kt2.has_shift_start_phrase([text]))
+    except Exception:
+        return False
+
+
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
@@ -602,9 +754,14 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         _khung_args, _frame = None, None
     if _khung_args is not None:
-        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
+        _bd = _khung_args["bat_dau"]
+        if str(_bd).strip().lower() == BAT_DAU_DAU_CA and _has_shift_start_phrase(text):
+            _bd = BAT_DAU_CURRENT_SHIFT
+        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_bd, _khung_args["ket_thuc"], svc, routing, token)
     elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
         _a = _tg.to_args(_frame)
+        if str(_a["bat_dau"]).strip().lower() == BAT_DAU_DAU_CA and _has_shift_start_phrase(text):
+            _a = {**_a, "bat_dau": BAT_DAU_CURRENT_SHIFT}
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_a["bat_dau"], _a["ket_thuc"], svc, routing, token)
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
@@ -619,7 +776,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # (DJVN 02/11: 1108 scans at 06:xx today came back only with from = yesterday); rows are cut by time below.
     d_from = ngay - timedelta(days=1)
     params = {"factoryCode": fac_api, "factoryPks": fdef.get("factoryPks") or "%s-6" % fac_api,
-              "from": d_from.isoformat(), "to": ngay.isoformat(), "displayType": "actual",
+              "from": d_from.isoformat(), "to": max(ngay, t1.date()).isoformat(), "displayType": "actual",
               "processPks": _process_pk(fac_api, may["process_id"])}
     try:
         items = await svc._fetch_all(routing, SCAN_PATH, params, token)

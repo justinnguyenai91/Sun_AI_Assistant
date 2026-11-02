@@ -906,8 +906,8 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
         detail = ""
     if not detail:
         detail = "trong_ngay:%s" % bat if ket != "het_ca" else "trong_ngay:%s-het_ca" % bat
-    if bat == "dau_ca":
-        start = "dau_ca"
+    if bat in ("dau_ca", "current_shift"):
+        start = bat
     elif bat == "gio" and isinstance(mark, dict) and mark.get("gio_tu"):
         start = "%sT%s+07:00" % (day, mark["gio_tu"])
     elif bat == "dau_ngay_lam_viec":

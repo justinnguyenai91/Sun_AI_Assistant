@@ -574,10 +574,10 @@ def _span_quanh(t: str, core: Tuple[int, int], before_words: Any, after_words: A
     return s, e
 
 
-def _khung_trong_ngay_tu(nguyen_van: str, rel: Optional[str]) -> Dict[str, Any]:
+def _khung_trong_ngay_tu(nguyen_van: str, rel: Optional[str], bat_dau: str = "dau_ca") -> Dict[str, Any]:
     vt = rel or "nay"
     return {"kieu": "trong_ngay", "nguyen_van": nguyen_van, "ngay": {"vi_tri": vt},
-            "bat_dau": "dau_ca", "ket_thuc": "bay_gio" if vt == "nay" else "het_ca"}
+            "bat_dau": bat_dau, "ket_thuc": "bay_gio" if vt == "nay" else "het_ca"}
 
 
 def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
@@ -704,6 +704,19 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
+def has_shift_start_phrase(texts: Any) -> bool:
+    """True when any of the given texts carries a shift-start phrase from
+    the shared dau_ca_cum table (config/thoi_gian_ghep.yaml). This is the
+    post-LLM test of the MUSE-32S law: a sentence naming a shift start
+    reads bat_dau 'dau_ca' as the CURRENT shift, while a morning-only
+    sentence keeps the first-shift reading."""
+    words = _cau_hinh_gio().get("dau_ca_cum") or []
+    for t in texts or []:
+        if t and _tim_tu(str(t), words):
+            return True
+    return False
+
+
 def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
     """Deterministic frame for a sentence whose model frame came back empty
     (khong_ro / khong_co) although the shared word tables read a time phrase
@@ -731,7 +744,7 @@ def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
         if hit and (_tim_tu(t, markers) or _tim_tu(t, now_words)):
             _w, s, e = hit
             bs, be = _span_quanh(t, (s, e), markers, now_words)
-            return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t))
+            return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t), "current_shift")
         hit = _tim_tu(t, cfg.get("buoi_sang") or [])
         if hit:
             _w, s, e = hit
@@ -834,18 +847,46 @@ def giai_khung(bat_dau: Any, ket_thuc: Any, bay_gio: datetime, lich: Any = None,
         if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
             raise HoiLai("chua_vao_ca", khung_sang=khung_sang)
         gio_tu = khung_sang["gio_tu"]
+    elif str(bat_dau or "").strip().lower() == "current_shift":
+        ngay_out = ngay if isinstance(ngay, date) else bg.date()
+        try:
+            from app.adapters.dem_serial_service import current_shift_moc as _moc_current
+        except Exception:
+            _moc_current = None
+        if _moc_current is not None:
+            khung_sang = _moc_current(lich, ngay_out, bg)
+        else:
+            gio_den0 = bg.strftime("%H:%M") if bg.date() == ngay_out else "23:59"
+            khung_sang = {"gio_tu": _GIO_MAC_DINH, "gio_den": gio_den0, "nguon": "mac_dinh", "ten_ca": "",
+                          "chua_vao_ca": bg.date() == ngay_out and gio_den0 <= _GIO_MAC_DINH,
+                          "ngay": ngay_out, "rang_sang": bg.date() == ngay_out and bg.hour < 6,
+                          "bat_dau_dt": None, "ket_thuc_dt": None}
+        if not da_kiem_tra and khung_sang.get("chua_vao_ca"):
+            raise HoiLai("chua_vao_ca", khung_sang=khung_sang)
+        start_dt = khung_sang.get("bat_dau_dt")
+        if start_dt is None:
+            start_dt = datetime(ngay_out.year, ngay_out.month, ngay_out.day,
+                                int(khung_sang["gio_tu"][:2]), int(khung_sang["gio_tu"][3:5]), tzinfo=VN)
+        _t_den = t_den if t_den.tzinfo is not None else t_den.replace(tzinfo=VN)
+        if _t_den <= start_dt:
+            raise HoiLai("khung_dao")
+        if (_t_den.date() - start_dt.date()).days > 1:
+            raise HoiLai("khung_nhieu_ngay")
+        ngay_out = start_dt.date()
+        gio_tu = khung_sang["gio_tu"]
     else:
         t_tu = _doc_dt_vn(bat_dau)
         if t_tu is None:
             raise HoiLai("khung_hong", x=str(bat_dau)[:40])
         ngay_out, gio_tu = t_tu.date(), t_tu.strftime("%H:%M")
-    if not da_kiem_tra and t_den.date() != ngay_out:
+    _la_current = str(bat_dau or "").strip().lower() == "current_shift"
+    if not _la_current and not da_kiem_tra and t_den.date() != ngay_out:
         raise HoiLai("khung_nhieu_ngay")
     gio_den = t_den.strftime("%H:%M")
     if khung_sang is not None:
         khung_sang = dict(khung_sang)
         khung_sang["gio_den"] = gio_den
-    if gio_den <= gio_tu:
+    if not _la_current and gio_den <= gio_tu:
         raise HoiLai("khung_dao")
     return ngay_out, gio_tu, gio_den, khung_sang
 
@@ -917,9 +958,26 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
     kt = str(tg.get("ket_thuc") or "").strip()
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
     gio_bay_gio = bg.strftime("%H:%M")
-    if bd == "dau_ca":
+    if bd in ("dau_ca", "current_shift"):
         entry = _lich_ngay(lich, ngay) if isinstance(lich, dict) else {"doan": [], "dau_ca_ngay_lich": []}
         if kt == "het_ca":
+            if bd == "current_shift" and ngay == hom_nay:
+                moc = None
+                try:
+                    from app.adapters.dem_serial_service import current_shift_moc as _moc_current
+
+                    _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry,
+                                _lich_ngay(lich, ngay + timedelta(days=1))] if isinstance(lich, dict) else [entry]
+                    moc = _moc_current(_entries, ngay, bg)
+                except Exception:
+                    moc = None
+                if moc is None or moc.get("nguon") != "lich" or moc.get("bat_dau_dt") is None or moc.get("ket_thuc_dt") is None:
+                    raise HoiLai("het_ca_la")
+                if moc["ket_thuc_dt"] <= moc["bat_dau_dt"]:
+                    raise HoiLai("khung_dao")
+                return _ket_qua(moc["bat_dau_dt"].date(), moc["ket_thuc_dt"].date(),
+                                "trong_ngay:current_shift-het-ca", moc["nguon"],
+                                moc["bat_dau_dt"].strftime("%H:%M"), moc["ket_thuc_dt"].strftime("%H:%M"))
             moc = None
             try:
                 from app.adapters.dem_serial_service import moc_tu_sang as _moc
@@ -944,6 +1002,11 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             ket_dt = "bay_gio"
         else:
             raise HoiLai("ket_thuc_la")
+        if bd == "current_shift":
+            _entries = [_lich_ngay(lich, ngay - timedelta(days=1)), entry] if isinstance(lich, dict) else [entry]
+            d, gio_tu, gio_den, khung = giai_khung("current_shift", ket_dt, bg, lich=_entries, ngay=ngay)
+            _to = ket_dt.date() if isinstance(ket_dt, datetime) else bg.date()
+            return _ket_qua(d, max(d, _to), "trong_ngay:current_shift", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
         d, gio_tu, gio_den, khung = giai_khung("dau_ca", ket_dt, bg, lich=entry, ngay=ngay)
         return _ket_qua(d, d, "trong_ngay:dau_ca", (khung or {}).get("nguon") or "mac_dinh", gio_tu, gio_den)
     if bd == "dau_ngay_lam_viec":

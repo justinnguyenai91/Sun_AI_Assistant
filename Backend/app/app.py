@@ -693,7 +693,7 @@ def _shift_window_pass(text, tool_plan):
     _win_ca = _args_ca.get("time_window") if isinstance(_args_ca, dict) else None
     if not isinstance(_win_ca, dict) or not _win_ca.get("start") or not _win_ca.get("end") or not _win_ca.get("day"):
         return False
-    return str(_win_ca.get("start")) == "dau_ca" or str(_win_ca.get("detail")) == "ca"
+    return str(_win_ca.get("start")) in ("dau_ca", "current_shift") or str(_win_ca.get("detail")) == "ca"
 
 
 def _chan_vi_ca(text, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
