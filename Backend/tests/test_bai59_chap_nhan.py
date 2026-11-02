@@ -777,6 +777,23 @@ for _f, _cnt in BASELINE_BO_SUNG_LEAD44.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-32S round 2 (owner law 02/11): 2 Korean strings in the
+# shared answer-template source ai/khung_tra_loi.py (not scattered app code).
+BASELINE_BO_SUNG_32S = {
+    'ai/khung_tra_loi.py': {
+        # ds_khung_factory_config: Korean text of the shared template entry stating the
+        # whole production day is SHIFT 1 (K1) from the Factory Configuration day start.
+        'ed2617c09d88': 1,
+        # ds_khung_theo_line: Korean text of the shared template entry listing each
+        # line's own running-shift start.
+        'e24046f3605a': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_32S.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 # Supplementary baseline for 4.5 LEAD-45 (source: 4.5 LEAD-45, S2 duyệt 31/10): 3 Korean
 # strings in the shared answer-template source ai/khung_tra_loi.py (not scattered app code).
 BASELINE_BO_SUNG_LEAD45 = {
