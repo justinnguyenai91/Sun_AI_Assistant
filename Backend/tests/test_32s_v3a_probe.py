@@ -267,4 +267,71 @@ check("dem_serial: two distinct but equal services do not share a cache entry",
       n1 == ("07:00", "factory_config") and n2 == ("08:00", "factory_config") and _n2.calls == 1,
       (n1, n2, _n1.calls, _n2.calls))
 
-# === APPEND POINT ===
+# ------------------------------------------------- 4. failures are not cached
+class FlakyHourSvc:
+    """factory_start_hour raises on the first call, then returns an hour."""
+    def __init__(self):
+        self.calls = 0
+
+    async def factory_start_hour(self, routing, token=None):
+        self.calls += 1
+        if self.calls == 1:
+            raise RuntimeError("fake first-read failure")
+        return "07:00"
+
+
+_flaky = FlakyHourSvc()
+f1 = asyncio.run(dss.factory_day_start(_flaky, "TMS"))
+f2 = asyncio.run(dss.factory_day_start(_flaky, "TMS"))
+check("dem_serial: a failed factory_start_hour is retried, not cached (default, then 07:00 config)",
+      f1 == (dss.default_day_start(), "mac_dinh") and f2 == ("07:00", "factory_config") and _flaky.calls == 2,
+      (f1, f2, _flaky.calls))
+
+
+def flaky_fetch(counter):
+    async def fetch(factory, path, params, token=None):
+        counter[0] += 1
+        if counter[0] == 1:
+            raise RuntimeError("fake first-read failure")
+        return [dict(r) for r in CFG_0700]
+    return fetch
+
+
+_fc = [0]
+_fo = bare_oee(flaky_fetch(_fc))
+e1 = asyncio.run(_fo.factory_start_hour("TMS"))
+e2 = asyncio.run(_fo.factory_start_hour("TMS"))
+e3 = asyncio.run(_fo.factory_start_hour("TMS"))
+check("oee: a failed read returns None, is retried, and the success is then cached",
+      e1 is None and e2 == "07:00" and e3 == "07:00" and _fc[0] == 2, (e1, e2, e3, _fc[0]))
+
+_mc = [0]
+
+
+async def _missing_then_found(factory, path, params, token=None):
+    _mc[0] += 1
+    if _mc[0] == 1:
+        return []  # configuration row missing on the first read
+    return [dict(r) for r in CFG_0700]
+
+
+_mo = bare_oee(_missing_then_found)
+m1 = asyncio.run(_mo.factory_start_hour("TMS"))
+m2 = asyncio.run(_mo.factory_start_hour("TMS"))
+check("oee: a missing configuration row (None) is not cached either",
+      m1 is None and m2 == "07:00" and _mc[0] == 2, (m1, m2, _mc[0]))
+
+# Both layers stacked, as in production: dem_serial over a real OeeService
+# whose first configuration read fails.
+_sc = [0]
+_stacked = bare_oee(flaky_fetch(_sc))
+s1 = asyncio.run(dss.factory_day_start(_stacked, "TMS"))
+s2 = asyncio.run(dss.factory_day_start(_stacked, "TMS"))
+check("stacked dem_serial+oee: first failure falls back to default, retry reaches 07:00 config",
+      s1 == (dss.default_day_start(), "mac_dinh") and s2 == ("07:00", "factory_config") and _sc[0] == 2,
+      (s1, s2, _sc[0]))
+
+print("%s - %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), COUNT[0]))
+if FAILS:
+    print("failed:", FAILS)
+sys.exit(1 if FAILS else 0)
