@@ -852,6 +852,12 @@ BASELINE_BO_SUNG_51G3 = {
         'fd561665669f': 1,
         # frame_51_no_total: metric kind not declared, no cross-factory total added
         'cd90a109d42f': 1,
+        # 5.1 G5 frame_51_total_missing: factory left out of the cross-factory total
+        '8961d6e43a29': 1,
+        # 5.1 G5 frame_51_total_missing_error: its data could not be read from MES
+        'bee0ac326a9f': 1,
+        # 5.1 G5 frame_51_total_missing_empty: no data for this period
+        '9c6be39235e4': 1,
     },
 }
 for _f, _cnt in BASELINE_BO_SUNG_51G3.items():
