@@ -84,7 +84,7 @@ TU_DIEN_DOAN = frozenset("""
 api rest v1 v2 search search-v2 detail details bom flatting-bom demand equipment-id equipment-raw-data gi gr shipping
 production purchase inbound-delivery inspection line-stock-report loss-time machine pm-result process-defect
 processDefect productionOrder production-result stock-closing-report stock-movement search-adjustment
-supplier-stock-report work-calendar detail-stock file-storage static download period-closing get-final-closing-month
+supplier-stock-report work-calendar detail-stock file-storage factory-configuration static download period-closing get-final-closing-month
 files mes report
 """.split())
 # Tu dien ten tham so: query_params / fixed_params cua templates.yaml (ca ten Sun lan ten MES), tham so adapters goi,
