@@ -394,6 +394,35 @@ async def _chat_muse(payload: dict) -> tuple[dict | None, str | None]:
     return data, None
 
 
+def _chat_muse_sync(payload: dict) -> tuple[dict | None, str | None]:
+    """Sync mirror of _chat_muse: same body, key, timeout, fallback reasons."""
+    url = (os.getenv("MUSE_GW_URL") or "").strip()
+    if not url:
+        return None, "net"
+    key = _read_muse_key()
+    if key is None:
+        return None, "no_key"
+    body = _muse_body(payload)
+    try:
+        with _sync_client(_muse_timeout()) as client:
+            resp = client.post(url, headers=_headers(key), json=body)
+    except httpx.TimeoutException:
+        return None, "timeout"
+    except Exception:
+        return None, "net"
+    if resp.status_code != 200:
+        return None, f"http_{resp.status_code}"
+    try:
+        data = resp.json()
+    except Exception:
+        return None, "bad_json"
+    if not isinstance(data, dict):
+        return None, "bad_json"
+    if _muse_answer_is_empty(data):
+        return None, "empty"
+    return data, None
+
+
 async def chat_async(payload: dict, timeout: float) -> dict:
     """POST len Groq, tu doi key khi 429/401. Nem loi neu moi key deu hong.
 
@@ -486,8 +515,8 @@ def _meter_fail(payload: dict, t0: float, err: str, key: str | None = None) -> N
         pass
 
 
-def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
-    """Ban dong bo cua chat_async (dung cho code chay ngoai event loop)."""
+def _chat_sync_groq(payload: dict, timeout: float = 60.0) -> dict:
+    """Original Groq sync path, unchanged: POST, rotate keys on 429/401."""
     import requests
 
     _load()
@@ -526,3 +555,27 @@ def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
             _meter_ok(payload, data, _t0, key)
             return data
     raise RuntimeError(f"Groq that bai tren moi key: {last_err}")
+
+
+def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
+    """Sync version of chat_async (for code outside an event loop).
+
+    Channel selection (MUSE-M1B-KENH-V2): LLM_PROVIDER=muse routes to
+    the Muse gateway first and falls back to the original Groq path
+    with the ORIGINAL payload on any gateway failure; any other value
+    keeps the original Groq path untouched.
+    """
+    _t0 = time.monotonic()
+    if _is_muse_provider():
+        data, reason = _chat_muse_sync(payload)
+        if data is not None:
+            _record("muse", None, int((time.monotonic() - _t0) * 1000))
+            return data
+        try:
+            result = _chat_sync_groq(payload, timeout)
+        except Exception:
+            _record("groq", reason, int((time.monotonic() - _t0) * 1000))
+            raise
+        _record("groq", reason, int((time.monotonic() - _t0) * 1000))
+        return result
+    return _chat_sync_groq(payload, timeout)
