@@ -1697,6 +1697,8 @@ UNIT = [
     # MHM-P1 (22/10): B khai tay + KG_TREE sinh tu A + B giong het ban viet tay cu; HQ ao / la_cuoi / loai tram; dot bien
     ("MHM-P1 — mo_hinh_mien.yaml (B) nạp lỗi khi tham chiếu loại không có trong A; KG_TREE sinh == bản cũ + HQ/la_cuoi/loại trạm; đột biến",
      ["tests/test_mo_hinh_mien.py"], ""),
+    ("MUSE-51-G1 — frame_scope.check: chỉ số × cấp tham chiếu B (A1–A10 + đột biến + ratchet AST)",
+     ["tests/test_51_frame_scope.py"], ""),
     # MHM-P1 tester doc lap: KG_TREE/KG_RELS/SQL == b10e6904 tung byte; B doi chieu tai lieu; nap_b bao loi; dot bien ma + du lieu
     ("MHM-P1 tester — KG == b10e6904 từng byte; B khớp tài liệu 2.1–2.4/4; nap_b báo lỗi; đột biến mã + dữ liệu",
      ["tests/test_mhm_p1_tester.py"], ""),

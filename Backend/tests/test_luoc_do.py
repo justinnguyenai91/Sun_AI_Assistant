@@ -64,6 +64,12 @@ CAP_BAT_BUOC = {"factory": "nha may", "plant": "plant", "team": "team", "group":
                 "stock": "kho", "shift_info": "ca"}
 LOAI_CUA_5_4 = {"processType": "processType (danh sach tu, khong gan cap)",
                 "equipment": "equipment khong gan cap"}
+# MUSE-51-G1 section 3.6, group 4: chua levels still missing a
+# khung.doi_tuong_loai key because plant / team / group / part are
+# MUSE-51-G2 work. These cases RUN and print HONG, but do not count
+# toward the suite result. S2 removes them from this set when G2 lands,
+# which turns them into ordinary failing-then-passing checks.
+PENDING_G2 = {"3.6-4-plant", "3.6-4-team", "3.6-4-group", "3.6-4-part"}
 
 
 def snake(s):
@@ -269,6 +275,82 @@ for ten, dau in (("processType (danh sach tu)", "`processType`"), ("equipment kh
     print("5.4 %-28s %s" % (ten, "PHAT HIEN" if dau in txt else "KHONG THAY (da sua?)"))
 
 # --------------------------------------------------------------------------------------------------------------
+# MUSE-51-G1 section 3.6: B chi_so metrics coverage + level references.
+# Group 1 accepts the existing NGOAI_CAY exemption for object types
+# outside the containment tree (model / partner), as the older checks
+# already do; ontology.yaml is not a G1 file, so G1 cannot reclassify them.
+# Group 4 covers every level that appears as a `con` of a chua edge:
+# branch roots (factory / stock / work_form) are not chua children.
+
+
+def check36(ont, b, a_loai):
+    """-> [(stable_id, message)] of section 3.6 violations."""
+    errs = []
+    khung = (ont.get("khung") or {}) if isinstance(ont, dict) else {}
+    doi = khung.get("doi_tuong_loai") or {}
+    loc = khung.get("loc_theo_cap") or {}
+    kg_map = (b.get("kg") or {}).get("ten_loai_kg") or {} if isinstance(b, dict) else {}
+    kg_names = set(kg_map.values()) if isinstance(kg_map, dict) else set()
+    valid1 = set(a_loai) | kg_names | set(NGOAI_CAY)
+    for k, v in doi.items():
+        if v is not None and v not in valid1:
+            errs.append(("3.6-1-" + str(k), "khung.doi_tuong_loai.%s: %s not an A level or KG name" % (k, v)))
+    for k in loc:
+        if k not in valid1:
+            errs.append(("3.6-1-loc-" + str(k), "khung.loc_theo_cap key %s not an A level or KG name" % k))
+    metrics = ont.get("metrics") or {}
+    them = khung.get("chi_so_them") or []
+    all_keys = set(metrics) | set(them)
+    owner = {}
+    for item, spec in (b.get("chi_so") or {}).items():
+        for m in (spec or {}).get("metrics") or []:
+            if m in owner:
+                errs.append(("3.6-2-" + str(m), "metric %s in chi_so.%s and chi_so.%s" % (m, owner[m], item)))
+            else:
+                owner[m] = item
+    unmapped = b.get("unmapped") or []
+    seen_unmapped = set()
+    for m in unmapped:
+        if m in owner:
+            errs.append(("3.6-2-unmapped-" + str(m), "unmapped %s also in chi_so.%s" % (m, owner[m])))
+        if m not in all_keys:
+            errs.append(("3.6-2-unmapped-" + str(m), "unmapped %s not in ontology.metrics or khung.chi_so_them" % m))
+        if m in seen_unmapped:
+            errs.append(("3.6-2-unmapped-" + str(m), "unmapped %s twice" % m))
+        seen_unmapped.add(m)
+    for m in sorted(all_keys):
+        if m not in owner and m not in unmapped:
+            errs.append(("3.6-2-" + str(m), "metric %s in no chi_so.*.metrics and not unmapped" % m))
+    for item, spec in (b.get("chi_so") or {}).items():
+        for field in ("cap_thap_nhat", "cap_loc_api"):
+            for lv in (spec or {}).get(field) or []:
+                if lv not in a_loai:
+                    errs.append(("3.6-3-" + str(item) + "-" + field + "-" + str(lv), "chi_so.%s.%s: %s not an A level" % (item, field, lv)))
+    chua_children = set()
+    for e in (b.get("vai_tro_canh") or {}).get("chua") or []:
+        if isinstance(e, dict) and e.get("con"):
+            chua_children.add(e["con"])
+    inv_kg = {sp: lv for lv, sp in kg_map.items()} if isinstance(kg_map, dict) else {}
+    mapped_values = {inv_kg.get(v, v) for v in doi.values() if v is not None}
+    for lv in sorted(chua_children):
+        if lv not in mapped_values:
+            errs.append(("3.6-4-" + lv, "chua level %s has no khung.doi_tuong_loai key" % lv))
+    return errs
+
+
+B_CFG = yaml.safe_load(open(os.path.join(CONFIG, "mo_hinh_mien.yaml"), encoding="utf-8"))
+ERR36 = check36(CFG["ontology.yaml"], B_CFG, A_LOAI)
+for _eid, _msg in ERR36:
+    if _eid in PENDING_G2:
+        print("HONG (PENDING_G2) %s %s" % (_eid, _msg))
+    else:
+        check(_msg, False)
+check("3.6-1 doi_tuong_loai values and loc_theo_cap keys are A levels or KG names", not [e for e in ERR36 if e[0].startswith("3.6-1-")])
+check("3.6-2 every metric is in exactly one chi_so.*.metrics or unmapped", not [e for e in ERR36 if e[0].startswith("3.6-2-")])
+check("3.6-3 cap_thap_nhat and cap_loc_api are A levels", not [e for e in ERR36 if e[0].startswith("3.6-3-")])
+check("3.6-4 chua levels covered by doi_tuong_loai (excluding PENDING_G2)", not [e for e in ERR36 if e[0].startswith("3.6-4-") and e[0] not in PENDING_G2])
+
+# --------------------------------------------------------------------------------------------------------------
 # Dot bien tren ban sao (mkdtemp): moi dot bien PHAI lam so loi tang
 GOC = len(LOI)
 tmp = tempfile.mkdtemp(prefix="sun_test_luoc_do_")
@@ -278,6 +360,7 @@ try:
         os.makedirs(d)
         for f in FILES:
             shutil.copy(os.path.join(CONFIG, f), os.path.join(d, f))
+        shutil.copy(os.path.join(CONFIG, "mo_hinh_mien.yaml"), os.path.join(d, "mo_hinh_mien.yaml"))
         shutil.copy(A_PATH, os.path.join(d, "luoc_do_mes.json"))
         return d
 
@@ -333,6 +416,26 @@ try:
     # Ban sao KHONG dot bien phai ra dung bang goc (kiem khong ngau nhien / khong phu thuoc thu muc)
     d = ban_sao("m0")
     check("ban sao khong dot bien -> cung so loi voi goc (%d)" % GOC, dem(d) == GOC)
+    # MUSE-51-G1 section 3.6 mutations: each must raise the 3.6 error count.
+    def dem36(d):
+        j, loai = doc_a(os.path.join(d, "luoc_do_mes.json"))
+        ont_d = yaml.safe_load(open(os.path.join(d, "ontology.yaml"), encoding="utf-8"))
+        b_d = yaml.safe_load(open(os.path.join(d, "mo_hinh_mien.yaml"), encoding="utf-8"))
+        return len(check36(ont_d, b_d, loai))
+
+    GOC36 = len(ERR36)
+    d = ban_sao("n1")
+    ok = sua(d, "ontology.yaml", "line: line, model: model", "line: loai_la_xyz, model: model")
+    check("dot bien N1: doi_tuong_loai.line tro loai la -> loi 3.6 tang (%d -> %d)" % (GOC36, dem36(d)), ok and dem36(d) > GOC36)
+    d = ban_sao("n2")
+    ok = sua(d, "mo_hinh_mien.yaml", "metrics: [oee, availability_rate, performance_rate]", "metrics: [availability_rate, performance_rate]")
+    check("dot bien N2: bo oee khoi oee.metrics -> loi 3.6 tang (%d -> %d)" % (GOC36, dem36(d)), ok and dem36(d) > GOC36)
+    d = ban_sao("n3")
+    ok = sua(d, "mo_hinh_mien.yaml", "oee:\n    cap_thap_nhat: [line]\n    cap_loc_api: []", "oee:\n    cap_thap_nhat: [loai_la_xyz]\n    cap_loc_api: []")
+    check("dot bien N3: cap_thap_nhat oee la -> loi 3.6 tang (%d -> %d)" % (GOC36, dem36(d)), ok and dem36(d) > GOC36)
+    d = ban_sao("n4")
+    ok = sua(d, "ontology.yaml", "line: line, model: model", "model: model")
+    check("dot bien N4: bo doi_tuong_loai.line -> loi 3.6 tang (%d -> %d)" % (GOC36, dem36(d)), ok and dem36(d) > GOC36)
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

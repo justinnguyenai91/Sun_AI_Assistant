@@ -60,6 +60,7 @@ chi_so:
   san_luong:
     cap_thap_nhat: [work_station]
     cap_loc_api: [process]
+    metrics: [actual_production_qty, plan_qty, good_qty, variance_qty, plan_attainment_percent, productivity_per_hour, so_serial]
     nguon: "fact_production_scan / productionOrder, production-result"
     ghi_chu: "trạm (`fact_production_scan`); API: process (`production-result`, mỗi dòng có trạm)"
   luot_quet_nguon_1_san_luong:
@@ -75,16 +76,19 @@ chi_so:
   loi:
     cap_thap_nhat: [work_station]
     cap_loc_api: [process]
+    metrics: [defect_count, defect_percent, defect_ppm, yield_rate, quality_rate, scrap_qty, total_loss_qty]
     nguon: "fact_defect / API"
     ghi_chu: "API: process (`process-defect`)"
   dung_may_dung_line:
     cap_thap_nhat: [equipment_id, work_station]
     cap_loc_api: [equipment_id, process]
+    metrics: [loss_minutes, downtime_hours]
     nguon: "fact_loss_time / API"
     ghi_chu: "máy / trạm; API: máy (equipCode) / process"
   oee:
     cap_thap_nhat: [line]
     cap_loc_api: []
+    metrics: [oee, availability_rate, performance_rate]
     nguon: "facts_daily_line_oee / oee_service"
     ghi_chu: "line × ngày; Sun tự tính từ 6 API"
   bao_tri:
@@ -103,6 +107,12 @@ chi_so:
     nguon: ""
     ghi_chu: "bin? (cần kiểm — kho Sun có `core_70/90` stock/onhand)"
     can_kiem: true
+# Metrics with no single B item (design 5.1 section 3.1): avg_cycle_time and
+# takt_time have no level-specific source in tools.yaml / services, and
+# so_luot_quet spans two B items (both scan sources), so none is assigned
+# to exactly one item. frame_scope reports them as unknown/no_level_info.
+unmapped: [avg_cycle_time, takt_time, so_luot_quet]
+
 # Cach gop len cha (tai lieu 2.3): so dem thi cong; ti le thi tinh lai tu tu / mau.
 gop_len_cha:
   so_dem: cong
