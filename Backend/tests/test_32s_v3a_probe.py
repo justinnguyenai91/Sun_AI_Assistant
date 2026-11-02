@@ -210,4 +210,61 @@ except Exception as e:
     check("dem_serial factory_day_start on an unhashable service: no raise, config hour returned",
           False, "%s: %s" % (type(e).__name__, e))
 
+# ------------------------------------------------- 3. cache isolation
+class HourSvc:
+    """Plain service with its own factory_start_hour (identity eq/hash)."""
+    def __init__(self, hour):
+        self.hour = hour
+        self.calls = 0
+
+    async def factory_start_hour(self, routing, token=None):
+        self.calls += 1
+        return self.hour
+
+
+_a, _b = HourSvc("07:00"), HourSvc("08:00")
+a1 = asyncio.run(dss.factory_day_start(_a, "TMS"))
+a2 = asyncio.run(dss.factory_day_start(_a, "TMS"))
+b1 = asyncio.run(dss.factory_day_start(_b, "TMS"))
+b2 = asyncio.run(dss.factory_day_start(_b, "TMS"))
+check("dem_serial: two instances keep separate caches (07:00 vs 08:00, each read once)",
+      a1 == a2 == ("07:00", "factory_config") and b1 == b2 == ("08:00", "factory_config")
+      and _a.calls == 1 and _b.calls == 1, (a1, b1, _a.calls, _b.calls))
+
+_ca, _cb = [0], [0]
+_oa = bare_oee(ok_fetch(CFG_0700, _ca))
+_ob = bare_oee(ok_fetch(CFG_0800, _cb))
+oa1 = asyncio.run(_oa.factory_start_hour("TMS"))
+oa2 = asyncio.run(_oa.factory_start_hour("TMS"))
+ob1 = asyncio.run(_ob.factory_start_hour("TMS"))
+check("oee: two instances keep separate caches (07:00 vs 08:00, each fetched once)",
+      oa1 == oa2 == "07:00" and ob1 == "08:00" and _ca[0] == 1 and _cb[0] == 1,
+      (oa1, ob1, _ca[0], _cb[0]))
+
+
+class NamedSvc:
+    """Value equality: two DISTINCT objects that compare equal and hash equal
+    (e.g. a service keyed by factory name). WeakKeyDictionary is a dict, so
+    equal keys alias the same cache entry."""
+    def __init__(self, name, hour):
+        self.name, self.hour, self.calls = name, hour, 0
+
+    def __eq__(self, other):
+        return isinstance(other, NamedSvc) and other.name == self.name
+
+    def __hash__(self):
+        return hash(self.name)
+
+    async def factory_start_hour(self, routing, token=None):
+        self.calls += 1
+        return self.hour
+
+
+_n1, _n2 = NamedSvc("TMS", "07:00"), NamedSvc("TMS", "08:00")
+n1 = asyncio.run(dss.factory_day_start(_n1, "TMS"))
+n2 = asyncio.run(dss.factory_day_start(_n2, "TMS"))
+check("dem_serial: two distinct but equal services do not share a cache entry",
+      n1 == ("07:00", "factory_config") and n2 == ("08:00", "factory_config") and _n2.calls == 1,
+      (n1, n2, _n1.calls, _n2.calls))
+
 # === APPEND POINT ===
