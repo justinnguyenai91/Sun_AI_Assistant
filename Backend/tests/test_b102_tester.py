@@ -349,6 +349,10 @@ def chay_probe(backend, chon=None):
         return {"kq": {}, "log": ""}
 
 
+# vi/en put the clock after the words, ko before "기준"
+_as_of_clock = re.compile(r"(tính đến|as of) \d{1,2}:\d{2}|\d{1,2}:\d{2}( 기준)")
+
+
 def _l(kq, ten, i):
     ls = kq.get(ten) or []
     return ls[i] if i < len(ls) else {}
@@ -643,6 +647,10 @@ try:
                     b = old_to_new_b93c_b102(b, ten) if b else b
                     for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
                         va, vb = a.get(k), b.get(k) if b else None
+                        if k == "chat_text" and isinstance(va, str) and isinstance(vb, str):
+                            # The new and the old probe run one after the other on the wall clock, so the open-period
+                            # "as of HH:MM" stamp can differ by a minute; compare everything except that stamp.
+                            va, vb = _as_of_clock.sub("<as-of-clock>", va), _as_of_clock.sub("<as-of-clock>", vb)
                         if k == "chat_text" and ten == "g_rong" and i == 1 and isinstance(vb, str):
                             # B102c1-dong (S2 26/10): khop danh muc truoc (MUSE-B102c1v5) -> TMS la nha may, bo "ten line TMS" bia; con lai y het 16eff9e
                             vb = vb.replace(" · tên line TMS", "")
