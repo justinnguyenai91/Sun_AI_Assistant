@@ -435,7 +435,9 @@ async def chat_async(payload: dict, timeout: float) -> dict:
         data, reason = await _chat_muse(payload)
         if data is not None:
             _record("muse", None, int((time.monotonic() - _t0) * 1000))
+            _meter_muse_ok(data, _t0)
             return data
+        _meter_muse_fail(_t0, reason)
         try:
             result = await _chat_async_groq(payload, timeout)
         except Exception:
@@ -491,6 +493,34 @@ async def _chat_async_groq(payload: dict, timeout: float) -> dict:
                 _meter_ok(payload, data, _t0, key)
                 return data
     raise RuntimeError(f"Groq that bai tren moi key: {last_err}")
+
+
+def _muse_model(data: dict | None) -> str:
+    """Model for Muse meter rows: gateway model, else configured model."""
+    return (data or {}).get("model") or os.getenv("MUSE_GW_MODEL") or "muse-spark"
+
+
+def _meter_muse_ok(data: dict, t0: float) -> None:
+    """Record a successful Muse turn. Never records any key."""
+    try:
+        from app.usage import meter
+
+        meter.record("muse", _muse_model(data), (data or {}).get("usage"),
+                     int((time.monotonic() - t0) * 1000), key_ref=None)
+    except Exception:
+        pass
+
+
+def _meter_muse_fail(t0: float, err: str) -> None:
+    """Record a failed Muse turn (fallback reason as error, no key)."""
+    try:
+        from app.usage import meter
+
+        meter.record("muse", _muse_model(None), None,
+                     int((time.monotonic() - t0) * 1000),
+                     success=False, error=err, key_ref=None)
+    except Exception:
+        pass
 
 
 def _meter_ok(payload: dict, data: dict, t0: float, key: str | None = None) -> None:
@@ -570,7 +600,9 @@ def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
         data, reason = _chat_muse_sync(payload)
         if data is not None:
             _record("muse", None, int((time.monotonic() - _t0) * 1000))
+            _meter_muse_ok(data, _t0)
             return data
+        _meter_muse_fail(_t0, reason)
         try:
             result = _chat_sync_groq(payload, timeout)
         except Exception:
