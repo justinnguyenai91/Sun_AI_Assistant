@@ -332,7 +332,8 @@ try:
     check("V3 total sums to 300", tot and tot[0].get("totalActualQty") == 300, tot)
     check("V3 total sums plan to 450", tot and tot[0].get("totalPlanQty") == 450, tot)
     check("V3 total keeps the shared line", tot and tot[0].get("lineCode") == "L1", tot)
-    check("V3 total has no ratio or average column", tot and "plan_attainment_percent" not in tot[0] and "avg_cycle_time" not in tot[0], tot)
+    check("V3 total recomputes ratio from summed counts", tot and tot[0].get("plan_attainment_percent") == 66.67 and tot[0].get("plan_attainment_percent") not in (65, 130, 85), tot)
+    check("V3 total has no average column", tot and "avg_cycle_time" not in tot[0], tot)
 except Exception as ex:
     check("V3 total one line", False, "%s: %s" % (type(ex).__name__, ex))
 try:
@@ -342,7 +343,8 @@ try:
     tot = total_rows_of(res)
     got = sorted((r.get("lineCode"), r.get("totalActualQty")) for r in tot)
     check("V3 total two lines stay separate", got == [("L1", 300), ("L2", 900)], tot)
-    check("V3 total two lines have no ratio column", all("plan_attainment_percent" not in r for r in tot), tot)
+    got_ratio = sorted((r.get("lineCode"), r.get("plan_attainment_percent")) for r in tot)
+    check("V3 total two lines recompute ratio per line", got_ratio == [("L1", 66.67), ("L2", 100.0)], tot)
 except Exception as ex:
     check("V3 total two lines", False, "%s: %s" % (type(ex).__name__, ex))
 
@@ -500,6 +502,66 @@ try:
     check("V3 ratchet every ontology metric has a rollup in count or ratio", bool(_metrics_v3) and all((v or {}).get("rollup") in ("count", "ratio") for v in _metrics_v3.values()), {k: (v or {}).get("rollup") for k, v in _metrics_v3.items()})
 except Exception as ex:
     check("V3 ratchet", False, "%s: %s" % (type(ex).__name__, ex))
+
+# ------------------------------------------------------------------ G4 totals: ratio recomputed from summed counts
+try:
+    RIGHTS[0] = ["DJVN1"]
+    rows_g4 = {"FAC01": [{"lineCode": "L1", "planQty": 200, "actualQty": 100, "factoryCode": "FAC01"}], "DJVN1": [{"lineCode": "L1", "planQty": 250, "actualQty": 200, "factoryCode": "DJVN1"}]}
+    res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"], rows=rows_g4)
+    tot = total_rows_of(res)
+    check("G4 total recomputes attainment from summed counts", len(tot) == 1 and tot[0].get("plan_attainment_percent") == 66.67, tot)
+    check("G4 total attainment is neither average nor sum", tot and tot[0].get("plan_attainment_percent") not in (65, 130, 65.0, 130.0), tot)
+except Exception as ex:
+    check("G4 total attainment", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    RIGHTS[0] = ["DJVN1"]
+    rows_g4_missing = {"FAC01": [{"lineCode": "L1", "planQty": 200, "actualQty": 100, "factoryCode": "FAC01"}], "DJVN1": [{"lineCode": "L1", "actualQty": 200, "factoryCode": "DJVN1"}]}
+    res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"], rows=rows_g4_missing)
+    tot = total_rows_of(res)
+    check("G4 total missing operand prints no ratio", len(tot) == 1 and "plan_attainment_percent" not in tot[0] and tot[0].get("totalActualQty") == 300, tot)
+except Exception as ex:
+    check("G4 total missing operand", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    RIGHTS[0] = ["DJVN1"]
+    rows_g4_zero = {"FAC01": [{"lineCode": "L1", "planQty": 0, "actualQty": 100, "factoryCode": "FAC01"}], "DJVN1": [{"lineCode": "L1", "planQty": 0, "actualQty": 200, "factoryCode": "DJVN1"}]}
+    res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"], rows=rows_g4_zero)
+    tot = total_rows_of(res)
+    check("G4 total zero denominator prints no ratio", len(tot) == 1 and "plan_attainment_percent" not in tot[0] and tot[0].get("totalActualQty") == 300, tot)
+except Exception as ex:
+    check("G4 total zero denominator", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    RIGHTS[0] = ["DJVN1"]
+    rows_g4_defect = {"FAC01": [{"lineCode": "L1", "defectQty": 10, "actualQty": 100, "factoryCode": "FAC01"}], "DJVN1": [{"lineCode": "L1", "defectQty": 20, "actualQty": 200, "factoryCode": "DJVN1"}]}
+    res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"], rows=rows_g4_defect)
+    tot = total_rows_of(res)
+    check("G4 total defect ratio from summed defect and actual", len(tot) == 1 and tot[0].get("defect_percent") == 10.0, tot)
+except Exception as ex:
+    check("G4 total defect ratio", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    RIGHTS[0] = ["DJVN1"]
+    rows_g4_noformula = {"FAC01": [{"lineCode": "L1", "avg_cycle_time": 12.5, "availability_rate": 90, "performance_rate": 80, "oee": 70, "takt_time": 30, "planQty": 200, "actualQty": 100, "factoryCode": "FAC01"}], "DJVN1": [{"lineCode": "L1", "avg_cycle_time": 15.5, "availability_rate": 95, "performance_rate": 85, "oee": 75, "takt_time": 40, "planQty": 250, "actualQty": 200, "factoryCode": "DJVN1"}]}
+    res = ask("san luong TMS va DJVN hom nay", "tms", "san_luong", ["actual_production_qty"], [], "hom nay", "bat", factories=["TMS", "DJVN"], rows=rows_g4_noformula)
+    tot = total_rows_of(res)
+    check("G4 total formula-less ratio stays absent", len(tot) == 1 and all(k not in tot[0] for k in ("avg_cycle_time", "availability_rate", "performance_rate", "oee", "takt_time")), tot)
+except Exception as ex:
+    check("G4 total formula-less ratio", False, "%s: %s" % (type(ex).__name__, ex))
+try:
+    import re as _re_g4
+    import yaml as _yaml_g4
+    _src_g4 = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
+    _begin_g4 = _src_g4.index("# MUSE-51-G3-V3 total begin")
+    _end_g4 = _src_g4.index("# MUSE-51-G3-V3 total end", _begin_g4)
+    _block_g4 = _src_g4[_begin_g4:_end_g4]
+    _tokens_g4 = set(_re_g4.split(r"[^a-z0-9_]+", _block_g4.lower()))
+    _banned_g4 = {"plan_qty", "actual_production_qty", "defect_count", "good_qty", "yield_rate", "variance_qty", "plan_attainment_percent", "defect_percent", "defect_ppm", "productivity_per_hour", "availability_rate", "performance_rate", "quality_rate", "oee", "loss_minutes", "downtime_hours", "total_loss_qty", "scrap_qty", "avg_cycle_time", "takt_time"}
+    check("G4 ratchet total block has no hardcoded metric name", not (_tokens_g4 & _banned_g4), sorted(_tokens_g4 & _banned_g4))
+    check("G4 ratchet total block reads formula and operands", '"formula"' in _block_g4 and '"depends_on"' in _block_g4 and '"ratio"' in _block_g4, _block_g4[:200])
+    check("G4 ratchet total block has no hardcoded ratio arithmetic", "/" not in _block_g4 and "* 100" not in _block_g4, _block_g4[:200])
+    _onto_g4 = _yaml_g4.safe_load(open(os.path.join(BACKEND, "app", "config", "ontology.yaml"), encoding="utf-8"))
+    _formulas_g4 = [str((v or {}).get("formula")) for v in ((_onto_g4.get("metrics") or {}).values()) if isinstance((v or {}).get("formula"), str) and (v or {}).get("formula")]
+    check("G4 ratchet total block has no hardcoded formula string", bool(_formulas_g4) and not any(f in _block_g4 for f in _formulas_g4), _formulas_g4)
+except Exception as ex:
+    check("G4 ratchet", False, "%s: %s" % (type(ex).__name__, ex))
 
 # ------------------------------------------------------------------ templates vi/en/ko
 for loc, blocked_word, denied_word in (("vi", "chỉ có tới cấp", "không có quyền"), ("en", "only reaches", "do not have permission"), ("ko", "수준까지만", "권한이 없습니다")):

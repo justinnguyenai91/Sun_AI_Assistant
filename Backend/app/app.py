@@ -5526,6 +5526,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 _count_mm = {}
                                 _metric_cols_mm = set()
                                 _dim_cols_mm = set()
+                                _ratio_mm = {}
+                                _operand_cols_mm = {}
+                                _ratio_names_mm = set()
                                 try:
                                     _onto_mm = getattr(_greg_mm(), "_doc", None) or {}
                                     if isinstance(_onto_mm, dict):
@@ -5538,20 +5541,43 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                             if not isinstance(_spec_mm, dict):
                                                 continue
                                             _metric_cols_mm.add(str(_metric_mm))
+                                            _cols_mm = [str(_metric_mm)]
                                             for _field_mm in _spec_mm.get("source_fields") or []:
                                                 if isinstance(_field_mm, str) and _field_mm:
                                                     _metric_cols_mm.add(_field_mm)
+                                                    if _field_mm not in _cols_mm:
+                                                        _cols_mm.append(_field_mm)
+                                            _operand_cols_mm[str(_metric_mm)] = _cols_mm
                                             if str(_spec_mm.get("rollup") or "") == "count":
                                                 _count_mm[str(_metric_mm)] = True
                                                 for _field_mm in _spec_mm.get("source_fields") or []:
                                                     if isinstance(_field_mm, str) and _field_mm:
                                                         _count_mm[_field_mm] = True
+                                            # MUSE-51-G4: a ratio value is recomputed below
+                                            # from the summed columns of the same total row,
+                                            # using only the declared formula and its declared
+                                            # operands. No value is averaged and no value is
+                                            # summed across factories. A metric with no declared
+                                            # formula stays out of the total row, as before.
+                                            _formula_mm = _spec_mm.get("formula")
+                                            _deps_mm = _spec_mm.get("depends_on")
+                                            if str(_spec_mm.get("rollup") or "") == "ratio" and isinstance(_formula_mm, str) and _formula_mm.strip() and isinstance(_deps_mm, list) and any(isinstance(_d_mm, str) and _d_mm.strip() for _d_mm in _deps_mm):
+                                                _ratio_mm[str(_metric_mm)] = _spec_mm
+                                                _ratio_names_mm.add(str(_metric_mm))
+                                                for _field_mm in _spec_mm.get("source_fields") or []:
+                                                    if isinstance(_field_mm, str) and _field_mm:
+                                                        _ratio_names_mm.add(_field_mm)
                                 except Exception:
                                     _count_mm = {}
                                     _metric_cols_mm = set()
                                     _dim_cols_mm = set()
+                                    _ratio_mm = {}
+                                    _operand_cols_mm = {}
+                                    _ratio_names_mm = set()
                                 _groups_mm = {}
                                 _order_mm = []
+                                _group_sources_mm = {}
+                                _group_ratio_names_mm = {}
                                 for _part_mm in _mm_parts:
                                     if _part_mm.get("factory") is None:
                                         continue
@@ -5579,6 +5605,85 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                             _order_mm.append(_group_mm)
                                         for _key_mm, _val_mm in _sums_mm.items():
                                             _groups_mm[_group_mm][_key_mm] = _groups_mm[_group_mm].get(_key_mm, 0) + _val_mm
+                                        # MUSE-51-G4: keep, per group and per factory,
+                                        # which summed columns that factory supplied.
+                                        # A ratio is recomputed only when every factory
+                                        # that supplied this group also supplied every
+                                        # operand, through any declared column name for
+                                        # that operand. The first declared column name a
+                                        # factory supplied wins for that factory, so a
+                                        # factory using another declared name for the same
+                                        # operand still counts, and no column is counted
+                                        # twice for one factory.
+                                        _fac_id_mm = str(_part_mm.get("factory"))
+                                        _by_fac_mm = _group_sources_mm.setdefault(_group_mm, {})
+                                        _fac_cols_mm = _by_fac_mm.setdefault(_fac_id_mm, {})
+                                        for _key_mm, _val_mm in _sums_mm.items():
+                                            _fac_cols_mm[_key_mm] = _fac_cols_mm.get(_key_mm, 0) + _val_mm
+                                        _group_ratio_names_mm.setdefault(_group_mm, set()).update(str(_k_mm) for _k_mm in _row_mm if str(_k_mm) in _ratio_names_mm)
+                                # MUSE-51-G4: recompute each declared ratio for each total row
+                                # from the summed operand columns of that row, through the
+                                # planner formula evaluator. An operand that any factory in
+                                # the group did not supply drops the ratio for that row. An
+                                # evaluator result of None, which covers a zero divisor, also
+                                # drops it. The output column is the name for that metric
+                                # already seen in a contributing row, if any, else the metric
+                                # key itself.
+                                if _ratio_mm:
+                                    try:
+                                        from app.planner import planner as _planner_mm
+                                        _eval_mm = _planner_mm._safe_eval_formula
+                                    except Exception:
+                                        _eval_mm = None
+                                    if _eval_mm is not None:
+                                        for _group_mm in _order_mm:
+                                            _total_mm = _groups_mm[_group_mm]
+                                            _by_fac_mm = _group_sources_mm.get(_group_mm) or {}
+                                            if not _by_fac_mm:
+                                                continue
+                                            for _metric_mm, _spec_mm in _ratio_mm.items():
+                                                _deps_mm = [str(_d_mm) for _d_mm in (_spec_mm.get("depends_on") or []) if isinstance(_d_mm, str) and _d_mm.strip()]
+                                                if not _deps_mm:
+                                                    continue
+                                                _variables_mm = {}
+                                                _complete_mm = True
+                                                for _dep_mm in _deps_mm:
+                                                    _candidates_mm = _operand_cols_mm.get(_dep_mm) or [str(_dep_mm)]
+                                                    _dep_total_mm = 0
+                                                    for _fac_cols_mm in _by_fac_mm.values():
+                                                        _picked_mm = None
+                                                        for _cand_mm in _candidates_mm:
+                                                            if _cand_mm in _fac_cols_mm:
+                                                                _picked_mm = _fac_cols_mm[_cand_mm]
+                                                                break
+                                                        if _picked_mm is None:
+                                                            _complete_mm = False
+                                                            break
+                                                        _dep_total_mm = _dep_total_mm + _picked_mm
+                                                    if not _complete_mm:
+                                                        break
+                                                    _variables_mm[str(_dep_mm)] = _dep_total_mm
+                                                if not _complete_mm:
+                                                    continue
+                                                try:
+                                                    _value_mm = _eval_mm(str(_spec_mm.get("formula") or ""), _variables_mm)
+                                                except Exception:
+                                                    continue
+                                                if _value_mm is None:
+                                                    continue
+                                                _prec_mm = _spec_mm.get("precision")
+                                                try:
+                                                    if _prec_mm is not None:
+                                                        _value_mm = round(float(_value_mm), int(_prec_mm))
+                                                except Exception:
+                                                    pass
+                                                _out_mm = str(_metric_mm)
+                                                _seen_mm = _group_ratio_names_mm.get(_group_mm) or set()
+                                                for _cand_mm in [str(_metric_mm)] + [str(_f_mm) for _f_mm in (_spec_mm.get("source_fields") or []) if isinstance(_f_mm, str) and _f_mm]:
+                                                    if _cand_mm in _seen_mm:
+                                                        _out_mm = _cand_mm
+                                                        break
+                                                _total_mm[_out_mm] = _value_mm
                                 _total_rows_mm = [_groups_mm[_g_mm] for _g_mm in _order_mm]
                                 if _total_rows_mm:
                                     _mm_parts.append({"rows": _total_rows_mm, "execution_plan": None, "error": None, "factory": "total", "total_for_counts": True})
