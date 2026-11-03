@@ -316,6 +316,11 @@ def P(tool, gb=None):
     return {"kind": "data", "tool": tool, "args": {"group_by": list(gb or [])}}
 
 
+# LLM verdicts used by several suites: threshold command (che_do=ra_lenh) and "draw a bar chart" over the table on screen
+LENH = {"kind": "chat", "tool": None, "args": {}, "khung": {
+    "loai_cau": "lenh_nguong", "lenh_nguong": {"che_do": "ra_lenh", "nguyen_van": "target OEE 95%"}}}
+CHART = {"kind": "about_result", "khung": {"loai_cau": "about_result", "hien_thi": {"bieu_do": "bar"}}}
+
 MUSE_Q3 = [
     ("Q3-0012", "ca dem hom qua line MO01 ra bao nhieu", "TMS", P("san_luong")),
     ("Q3-0061", "OP line FC01 ca dem hom qua bao nhieu", "DJVN", P("oee")),
@@ -599,8 +604,6 @@ def phan_f():
     BANG_CU[:] = [{"line": "LA01", "oee_pct": 97.0}, {"line": "LB02", "oee_pct": 80.0}]
     try:
         # the LLM verdict for a threshold command (khung.lenh_nguong.che_do=ra_lenh); the shift gate stays code
-        LENH = {"kind": "chat", "tool": None, "args": {}, "khung": {
-            "loai_cau": "lenh_nguong", "lenh_nguong": {"che_do": "ra_lenh", "nguyen_van": "target OEE 95%"}}}
         for cau in ("đặt target OEE 95%, ca đêm line nào đạt?", "target OEE 95% ca nào đạt", "nếu target OEE 95% thì ca 3 sao"):
             code, body = ask(cau, LENH, saved=dict(SV, last_entity="oee"))
             check("F8 nguong + ca %r -> chan (%s)" % (cau, _mo_ta(code, body)),
@@ -630,7 +633,6 @@ def phan_f():
     finally:
         BANG_CU[:] = [{"line": "LA01", "totalActualQty": SO_MES}, {"line": "LB02", "totalActualQty": 5150}]
     # F9 bieu do bang cu "theo ca": bang chua chia ca -> khong ve; bang da chia ca -> ve
-    CHART = {"kind": "about_result", "khung": {"loai_cau": "about_result", "hien_thi": {"bieu_do": "bar"}}}
     code, body = ask("vẽ biểu đồ theo ca", CHART)
     check("F9 ve theo ca, bang chua chia ca -> khong ve (%s)" % _mo_ta(code, body),
           (body.get("intent") or {}).get("source") != "chart" and str(SO_MES) not in json.dumps(body, ensure_ascii=False))

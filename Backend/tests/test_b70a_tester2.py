@@ -43,8 +43,9 @@ def r1():
 def r2():
     plan = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["shift", "line"]}}
     for c, giu in (("sản lượng theo ca hôm qua", True), ("sản lượng từng ca hôm qua", True), ("교대별 생산량 어제", True),
-                   ("output by shift yesterday", True), ("sản lượng các ca hôm qua", True),
-                   ("sản lượng hôm qua line MO01", False), ("sản lượng hôm qua", False), ("sản lượng tháng 9 theo line", False)):
+                   ("output by shift yesterday", True), ("sản lượng các ca hôm qua", True)):
+        # retired 1B: 3 checks (shift dropped for "sản lượng hôm qua line MO01", "sản lượng hôm qua", "sản lượng tháng 9
+        # theo line"); 1B.5 removed the text-based override, the LLM's dimension (inside the tool's closed set) stands.
         out = ts.reconcile_with_text(json.loads(json.dumps(plan)), c, {})
         gb = (out.get("args") or {}).get("group_by") or []
         check("R2 reconcile %r giu shift=%s (gb=%s)" % (c, giu, gb), ("shift" in gb) == giu)

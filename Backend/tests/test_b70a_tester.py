@@ -17,9 +17,6 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _src = open(os.path.join(_HERE, "test_b70a_ca.py"), encoding="utf-8").read().split("\nphan_a()\ninstall()")[0]
 exec(compile(_src, "test_b70a_ca_head", "exec"))   # noqa: S102 — chi doc file test cung thu muc
 
-import app.ai.query_rewriter as qr  # noqa: E402
-
-
 def da_chan(code, body):
     return (code == 200 and (body.get("intent") or {}).get("source") == "ca_chua_tach" and not MES)
 
@@ -33,7 +30,10 @@ def l1a():
     BANG_CU[:] = [{"line": "LA01", "oee_pct": 97.0}, {"line": "LB02", "oee_pct": 80.0}]
     for c in ("nếu target OEE 95% thì ca đêm line nào đạt", "đặt target OEE 95%, ca đêm line nào đạt?",
               "target OEE 95% ca 2 line nào đạt", "if OEE target is 95% which lines pass on night shift"):
-        code, body = ask(c, None, saved=dict(SV, last_entity="oee"))
+        # the verbatim span must be a substring of the question (khung validation drops it otherwise)
+        nv = "OEE target is 95%" if c.startswith("if OEE") else "target OEE 95%"
+        plan = dict(LENH, khung=dict(LENH["khung"], lenh_nguong={"che_do": "ra_lenh", "nguyen_van": nv}))
+        code, body = ask(c, plan, saved=dict(SV, last_entity="oee"))
         check("L1a nguong + ca cu the phai chan %r (%s)" % (c, _mo_ta(code, body)), da_chan(code, body))
     BANG_CU[:] = [{"line": "LA01", "totalActualQty": SO_MES}, {"line": "LB02", "totalActualQty": 5150}]
 
@@ -49,19 +49,8 @@ def l1b():
           (body.get("intent") or {}).get("source") != "ca_chua_tach")
 
 
-def l1c():
-    real = qr.rewrite_query
-
-    async def fake_rw(u, ctx, locale="vi", allow_local=True):
-        return {"rewritten": "sản lượng ca đêm hôm qua line LB02", "is_followup": True, "kind": "data_query"}
-
-    qr.rewrite_query = fake_rw
-    try:
-        for ten, sv in (("ctx_sl", SV), ("ctx_oee", dict(SV, last_entity="oee"))):
-            code, body = ask("còn line LB02 thì sao", None, saved=sv)
-            check("L1c rewriter them 'ca dem' (%s) phai chan (%s)" % (ten, _mo_ta(code, body)), da_chan(code, body))
-    finally:
-        qr.rewrite_query = real
+# retired 1B: L1c (2 checks) mutated the removed query rewriter (a rewritten question inheriting "ca dem" from history
+# slipped past a gate reading only the original). There is no rewrite step; the gate reads the one question.
 
 
 def l1d():
@@ -93,7 +82,7 @@ def l3():
 
 install()
 try:
-    for fn in (l1a, l1b, l1c, l1d, l1e, l3):
+    for fn in (l1a, l1b, l1d, l1e, l3):
         fn()
 finally:
     restore()
