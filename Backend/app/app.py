@@ -4318,6 +4318,12 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _ctx_ts = dict(saved_ctx or {})
                 if _top_nc:
                     _ctx_ts["doi_tuong_top"] = _top_nc
+                if tool_selector.one_brain() and tool_selector.context_turns():
+                    # 1B.3: window of the last N turns (question + one-line description, no numbers)
+                    from app.usage import meter as _meter_win
+                    _ctx_ts["history"] = await context_manager.recent_turns(
+                        session_id, user_id, limit=tool_selector.context_turns(),
+                        exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
                 tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
                 # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
                 tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
@@ -4476,6 +4482,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             elif saved_ctx and _self_contained_question(user_input):
                 logger.info("[Rewriter] bo qua: cau da du loai du lieu + moc thoi gian "
                             "(tiet kiem mot luot goi LLM)")
+            elif tool_selector.one_brain():
+                # 1B.3: the rewriter is not on the data path; selector failures go to 1B.6, never to a rewrite
+                logger.info("[Rewriter] off: one brain")
             elif saved_ctx:
                 from app.ai.query_rewriter import rewrite_query
                 # Cau tiep noi ma luong xac dinh tu xu ly duoc thi KHONG can
@@ -5089,7 +5098,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input
         # -----------------------
-        intent = await intent_parser.parse(effective_input)
+        # 1B.3: once the selector decided, the intent parser runs rules only (no second understanding call)
+        intent = await intent_parser.parse(
+            effective_input, allow_llm=not (tool_selector.one_brain() and isinstance(tool_plan, dict) and tool_plan.get("kind")))
         logger.info(f"[Intent] {intent}")
 
         # Merge saved context with current request

@@ -183,6 +183,39 @@ class ContextManager:
                if not (exclude_request_id and r[2] == exclude_request_id)]
         return list(reversed(out[:int(limit)]))
 
+    async def recent_turns(self, session_id: str, user_id: Optional[str] = None, limit: int = 3,
+                           exclude_request_id: Optional[str] = None) -> list:
+        """1B.3: the last `limit` turns of the session (oldest first) for the tool-selector window.
+
+        Each turn is {"question": user text, "answer": {query_type, entity, execution_plan, result_rows}}.
+        The answer text is never returned: the window describes what was answered, not the numbers.
+        Same ownership rule as recent_messages. DB off / error -> [] (selector runs without a window)."""
+        chu = Conversation.user_id.is_(None) if user_id is None else Conversation.user_id == user_id
+        try:
+            async with get_db_session() as db:
+                if db is None:
+                    return []
+                q = (select(Message.role, Message.content, Message.request_id, Message.query_type,
+                            Message.entity, Message.execution_plan, Message.result_rows)
+                     .join(Conversation, Message.conversation_id == Conversation.id)
+                     .where(Conversation.session_id == session_id, chu)
+                     .order_by(Message.id.desc()).limit(2 * int(limit) + 4))
+                rows = (await db.execute(q)).all()
+        except _ap_kb.LOI_KHAI_BAO:
+            raise
+        except Exception as e:
+            logger.error("Error reading turns: %s", type(e).__name__)
+            return []
+        rows = [r for r in reversed(rows) if not (exclude_request_id and r[2] == exclude_request_id)]
+        turns: list = []
+        for r in rows:
+            if r[0] == "user":
+                turns.append({"question": r[1], "answer": None})
+            elif r[0] == "assistant" and turns and turns[-1]["answer"] is None:
+                turns[-1]["answer"] = {"query_type": r[3], "entity": r[4], "execution_plan": r[5],
+                                       "result_rows": r[6]}
+        return turns[-int(limit):] if int(limit) > 0 else []
+
     async def get_context(self, session_id: str) -> Dict[str, Any]:
         """Get session context (from cache first, then DB).
 

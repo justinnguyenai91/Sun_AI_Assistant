@@ -34,7 +34,7 @@ class LLMIntentParser:
     # Public API
     # ============================================================
 
-    async def parse(self, query: str) -> Dict[str, Any]:
+    async def parse(self, query: str, allow_llm: bool = True) -> Dict[str, Any]:
         """
         Parse natural language query into semantic intent JSON.
         """
@@ -48,7 +48,7 @@ class LLMIntentParser:
             return intent
 
         # 2. LLM-based parsing (fallback)
-        if self.enable_llm and self.llm_client is not None:
+        if allow_llm and self.enable_llm and self.llm_client is not None:
             try:
                 intent = await self._llm_parse(query)
                 logger.debug("IntentParser.llm.used", extra={"intent": intent})

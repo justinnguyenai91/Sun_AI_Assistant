@@ -176,14 +176,102 @@ def _che_do_co(ten_co: str) -> str:
     return v if v in ("bong", "bat") else "tat"
 
 
+def one_brain() -> bool:
+    """1B.3: one LLM call understands the question (frame and time included). On unless ONE_BRAIN=tat;
+    the old multi-call path stays reachable only until 1B.5 removes it."""
+    return str(os.getenv("ONE_BRAIN") or "").strip().lower() != "tat"
+
+
 def che_do_khung() -> str:
     """Doc moi lan goi (nhu tra_kho_chat_bat): tat bang env la tat ngay."""
+    if one_brain():
+        return "bat"
     return _che_do_co("HIEU_CAU_KHUNG")
 
 
 # 3.2-G2: co thoi_gian, doc cung cach co khung (tat mac dinh). tat -> prompt + cache key giong tung byte goc.
 def che_do_thoi_gian() -> str:
+    if one_brain():
+        return "bat"
     return _che_do_co("HIEU_CAU_THOI_GIAN")
+
+
+def _env_int(name: str, default: int, low: int, high: int) -> int:
+    try:
+        v = int(str(os.getenv(name) or "").strip())
+    except ValueError:
+        return default
+    return min(max(v, low), high)
+
+
+def context_turns() -> int:
+    """1B.3: number of previous turns sent to the selector (plan name SO_LUOT_NGU_CANH)."""
+    return _env_int("CONTEXT_TURNS", 3, 0, 20)
+
+
+def context_token_cap() -> int:
+    """1B.3: token cap of the HISTORY block, estimated as chars / 4 (plan name TRAN_TOKEN_NGU_CANH)."""
+    return _env_int("CONTEXT_TOKEN_CAP", 600, 50, 8000)
+
+
+_HISTORY_QUESTION_CHARS = 300
+
+
+def describe_turn(answer: Any) -> str:
+    """One line describing what a previous turn answered: tool/entity, factory, period, group_by, row count.
+    Never the answer text and never data values (only the row count of the table shown)."""
+    if not isinstance(answer, dict):
+        return "no_answer"
+    plan = answer.get("execution_plan")
+    plan = plan if isinstance(plan, dict) else {}
+    rec = plan.get("turn_record") if isinstance(plan.get("turn_record"), dict) else None
+    if rec:
+        period = rec.get("period") if isinstance(rec.get("period"), dict) else {}
+        parts = ["type=%s" % (rec.get("question_type") or "data")]
+        for key in ("tool", "entity", "factory"):
+            if rec.get(key):
+                parts.append("%s=%s" % (key, rec[key]))
+        if period:
+            parts.append("period=%s(%s..%s)" % (period.get("kind") or "?", period.get("from") or "", period.get("to") or ""))
+        if rec.get("group_by"):
+            parts.append("group_by=%s" % ",".join(str(x) for x in (rec["group_by"] if isinstance(rec["group_by"], list) else [rec["group_by"]])))
+        if rec.get("asked_back_missing"):
+            parts.append("asked_back_missing=%s" % ",".join(str(x) for x in rec["asked_back_missing"]))
+        if isinstance(rec.get("rows"), int):
+            parts.append("rows=%d" % rec["rows"])
+        return " ".join(parts)
+    entity = answer.get("entity") or plan.get("entity")
+    if not entity:
+        return "type=%s" % (answer.get("query_type") or "chat_or_ask_back")
+    filters = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
+    parts = ["type=data", "entity=%s" % entity]
+    if filters.get("factoryCode"):
+        parts.append("factory=%s" % filters["factoryCode"])
+    if filters.get("from") or filters.get("to"):
+        parts.append("period=?(%s..%s)" % (filters.get("from") or "", filters.get("to") or ""))
+    gb = plan.get("group_by")
+    if gb:
+        parts.append("group_by=%s" % ",".join(str(x) for x in (gb if isinstance(gb, list) else [gb])))
+    if isinstance(answer.get("result_rows"), int):
+        parts.append("rows=%d" % answer["result_rows"])
+    return " ".join(parts)
+
+
+def history_block(turns: Any) -> str:
+    """HISTORY lines (oldest first) within context_token_cap(); the oldest turns are dropped first."""
+    if not isinstance(turns, list) or not turns:
+        return ""
+    lines = []
+    for t in turns[-context_turns():] if context_turns() else []:
+        if not isinstance(t, dict):
+            continue
+        q = " ".join(str(t.get("question") or "").split())[:_HISTORY_QUESTION_CHARS]
+        lines.append("Q: %s | A: %s" % (q, describe_turn(t.get("answer"))))
+    cap = context_token_cap() * 4
+    while lines and sum(len(x) + 1 for x in lines) > cap:
+        lines.pop(0)
+    n = len(lines)
+    return "\n".join("[-%d] %s" % (n - i, x) for i, x in enumerate(lines))
 
 
 DEM_THOI_GIAN_BONG: Dict[str, int] = {"khop": 0, "lech": 0, "chi_mot_ben_co": 0}
@@ -227,7 +315,16 @@ def _khoi_thoi_gian_prompt() -> str:
         # ghi cung ten kieu con trong .py); ham nay chi goi khi co != tat nen
         # prompt + cache key khi tat khong doi.
         gioi_han = ["khung_con(%s): %s" % (",".join(cha), " hoac ".join(con)) for con, cha in nhom_khung_con.items()]
-        return "\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
+        # 1B.3: the separate time call is gone, so its ontology examples come here, one per kind (token budget).
+        vi_du = []
+        if one_brain():
+            for kieu, dac in bang.items():
+                for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
+                    if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
+                        vi_du.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
+                        break
+        return ("\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
+                + ("thoi_gian examples:\n" + "\n".join(vi_du) + "\n" if vi_du else ""))
     except Exception:
         logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
         return ""
@@ -384,14 +481,33 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
         "den_ngay": ctx.get("last_time_to"),
         "chieu_nhom_truoc": ctx.get("last_group_by"),
         "line_dang_loc": ctx.get("line_codes"),
+        # 1B.4 stores the period kind of the table on screen; follow-ups keep that kind
+        "kieu_ky_truoc": ctx.get("last_time_kind"),
     }.items() if v}, ensure_ascii=False)
     # The constant keeps its original bytes (a ratchet hashes its Hangul example); the effective kind list is
     # generated from the ontology at build time, replacing the template list below. If the template ever stops
     # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
     rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
     sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if thoi_gian and che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
-    usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
+    if one_brain():
+        sys += _ONE_BRAIN_RULES
+        hist = history_block(ctx.get("history"))
+        usr = ("NGU CANH: %s\nHISTORY (oldest first):\n%s\nSUMMARY_OLDER:\nNOW: %s\nNGON NGU: %s\nCAU HOI: %s"
+               % (ctx_line or "{}", hist or "(none)", gio_vn.bay_gio().strftime("%Y-%m-%d %H:%M"), locale, user_input))
+    else:
+        usr = ("NGU CANH: %s\nNGON NGU: %s\nCAU HOI: %s" % (ctx_line or "{}", locale, user_input))
     return [{"role": "system", "content": sys}, {"role": "user", "content": usr}]
+
+
+# 1B.3: how the selector reads the window. Static text, so the system prompt stays the same across turns.
+_ONE_BRAIN_RULES = (
+    "\nHISTORY = previous turns of this session: the question verbatim and a one-line description of what was "
+    "answered (never numbers). Use it and NGU CANH only to resolve follow-ups (\"theo tung line\", \"con DJVN?\", "
+    "\"vay defect thi sao\"): pick the tool and dimensions the follow-up means, and keep factory and filters of the "
+    "table on screen unless the question names others. Time comes ONLY from the words of CAU HOI: if it names no "
+    "period, set thoi_gian kieu=khong_co (the code keeps the period of the table on screen, with its kind, or asks "
+    "back when there is none). Never copy numbers or dates from HISTORY.\n"
+)
 
 
 # ------------------------------------------------------------------ kiem tra
@@ -1726,7 +1842,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
     payload = {
         "model": MODEL,
-        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat", thoi_gian=che_do_thoi_gian() == "tat"),
+        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat", thoi_gian=che_do_thoi_gian() == "tat" or one_brain()),
         "temperature": 0,
         "max_tokens": 1024 if che_do != "tat" else 512,
         "reasoning_effort": "low",
@@ -1822,7 +1938,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     # B65-5 L2a: luot = ket qua goi_tool_select da goi truoc (L3a goi truoc 8 cong) -> KHONG goi LLM lan hai
     if isinstance(luot, dict):
         kq = luot
-    elif che_do_thoi_gian() != "tat":
+    elif che_do_thoi_gian() != "tat" and not one_brain():
         _thoi_gian_luot.set(None)
         try:
             import asyncio as _asyncio
@@ -1834,6 +1950,8 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         if isinstance(_time_frame, dict) and (_time_frame.get("kieu") or _time_frame.get("loi")):
             _thoi_gian_luot.set(_time_frame)
     else:
+        # 1B.3: one brain -> the only understanding call; the time frame comes from this same call
+        _thoi_gian_luot.set(None)
         kq = await goi_tool_select(user_input, ctx, locale)
     if isinstance(kq.get("plan_cache"), dict):
         return kq["plan_cache"]
