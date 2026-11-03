@@ -108,7 +108,8 @@ def chay_nhom():
 PLAN = {}  # question -> selector plan a correct LLM returns
 
 
-def hoi(client, cau, sid, plan):
+def hoi(client, cau, sid, plan=None):
+    plan = plan or DS  # default: the LLM picks the serial-count tool
     MES["goi"] = 0
     n0 = len(fs.CALLS)
     PLAN[cau] = plan

@@ -16,7 +16,6 @@ KHONG_SO = r"(?:\*\*\d+\*\*|\bcó \d+ serial)"
 
 
 def don_vi_them():
-    f = ts.tra_loi_chua_co_cong_cu
     chan = appmod._ly_do_chan_ca
     # D1 câu sản lượng/lỗi/OEE có "máy" + khung giờ + "bao nhiêu" KHÔNG khớp dem_serial_plan -> vẫn bị chặn cả hai cổng
     for c in ("máy ép 3 từ 19h đến 20h sản lượng bao nhiêu", "line A máy 2 7h-9h có bao nhiêu lỗi",
@@ -25,22 +24,16 @@ def don_vi_them():
               "máy airleak test 1 từ 19h đến 20h có bao nhiêu serial lỗi",
               "máy 3 từ 8h đến 9h tỉ lệ lỗi bao nhiêu"):
         check("D1 %r khong khop dem_serial_plan" % c, ts.dem_serial_plan(c, {}) is None)
-        r = f(c)
-        check("D1 %r cong tool_selector van chan (%r)" % (c, r and r[0]), r is not None)
+        # retired 1B: the ts.tra_loi_chua_co_cong_cu gate (no caller any more); the B70a gate below still blocks
         check("D1 %r cong B70a van chan" % c, chan(c, None, {}) == "chua_co_cong_cu:khung_gio")
     # D2 rác không ném, không miễn
     for rac in (None, "", "   ", 123, ["serial"], "\ud800 máy airleak bao nhiêu serial", "a" * 30000):
         try:
-            f(rac)
             chan(rac if isinstance(rac, str) else "x", None, {})
             check("D2 rac %r khong nem" % (str(rac)[:10],), True)
         except Exception as e:  # noqa: BLE001
             check("D2 rac %r nem %s" % (str(rac)[:10], e), False)
-    # D3 serial KHÔNG máy + khung giờ vẫn chặn (ko/vi không dấu)
-    for c in ("bao nhieu serial tu 8h den 9h", "how many serials from 8h to 9h"):
-        r = f(c, "vi")
-        check("D3 %r: dem_serial_plan=%r chan=%r" % (c, ts.dem_serial_plan(c, {}) is not None, r and r[0]),
-              (ts.dem_serial_plan(c, {}) is not None) or r is not None)
+    # retired 1B: D3 (serial without machine + window still blocked by the removed pre-LLM gate); the LLM verdict is final
 
 
 def kiem(client):
@@ -57,7 +50,7 @@ def kiem(client):
         code, b, txt, src = N.hoi(client, c, "t%d" % i)
         check("E1.%d %r vao dem_serial, 200, khong 'chua ho tro' (%s %s %.70s)" % (i, c[:28], code, src, txt),
               code == 200 and src == "dem_serial" and "chưa hỗ trợ" not in txt and "not support" not in txt
-              and Groq.goi == 0 and not Planner.requests)
+              and N.SEL["calls"] == 1 and not Planner.requests)
     # E1k tiếng Hàn: đếm 3 (dữ liệu giả có 3 dòng 19:04-20:04 ngày 19/10)
     code, b, txt, src = N.hoi(client, ca[2], "tk")
     check("E1k ko dem ra 3 (%.80s)" % txt, "**3**" in txt)
@@ -72,10 +65,12 @@ def kiem(client):
         code, b, txt, src = N.hoi(client, c, "tc%d" % i)
         check("E3.%d %r khong ra so ca ngay (%s %s %.70s)" % (i, c[:30], code, src, txt),
               code == 200 and re.search(KHONG_SO, txt) is None and MES["goi"] == 0)
+    PLANS_E4 = [N.fs.data("san_luong", {"factory": "TMS"}), N.fs.data("loi", {"factory": "TMS"}),
+                N.fs.data("loi", {"factory": "TMS"})]
     # E4 đối chứng: sản lượng/lỗi có máy + khung giờ + bao nhiêu -> chặn, không số, không planner
     for i, c in enumerate(("máy ép 3 từ 19h đến 20h sản lượng bao nhiêu", "line A máy 2 7h-9h có bao nhiêu lỗi",
                            P + "từ 19h đến 20h có bao nhiêu serial lỗi")):
-        code, b, txt, src = N.hoi(client, c, "tf%d" % i)
+        code, b, txt, src = N.hoi(client, c, "tf%d" % i, PLANS_E4[i])
         check("E4.%d %r van chan (%s %s %.60s)" % (i, c[:30], code, src, txt),
               code == 200 and src == "chua_co_cong_cu" and not Planner.requests and MES["goi"] == 0
               and not (b.get("planner_result") or {}).get("data"))
@@ -103,6 +98,7 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     N.install()
     try:
+        N.fs.install(lambda q: N.PLAN.get(q))
         don_vi_them()
         N.kiem = kiem
         N.chay_nhom()
