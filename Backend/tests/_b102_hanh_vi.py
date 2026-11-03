@@ -31,10 +31,16 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b102-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b102:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+# 1B gate F: current tree = one brain (one selector call per question, faked below). The old commit that
+# test_b102 unpacks to reproduce the bug has no turn_record.py: it keeps the legacy path (selector off).
+ONE_BRAIN = os.path.exists(os.path.join(BACKEND, "app", "planner", "turn_record.py"))
+if not ONE_BRAIN:
+    os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+import _fake_selector as fs  # noqa: E402
 
 # MES tung luot: ("ok", None) | ("http", ma) | ("loi", ten lop httpx) | ("quyen", (ma, statusCode))
 OK, H599, H404, H500 = ("ok", None), ("http", 599), ("http", 404), ("http", 500)
@@ -103,6 +109,80 @@ CHUOI = [
 ]
 
 
+# ---- the plan a correct LLM returns for each question of the chains (verbatim frame substrings) ----
+import _mig_plan as mp  # noqa: E402
+
+_p, _named, _cal = mp.plan, mp.named, mp.cal
+
+
+_BAR = {"hien_thi": {"bieu_do": "bar"}}
+PLANS = {
+    "Bạn thấy sản lượng TMS nay thế nào ?": _p("san_luong", "TMS", _cal("nay", "ngay", "nay"), nm="TMS"),
+    "Thế còn DJVN thì sao ?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "Tốt lắm thế còn tỉ lệ defect theo từng line thì sao ?": _p("loi", gb="line", follow=True, cs=["defect_percent"]),
+    "tỷ lệ lỗi theo line TMS tháng 8/2026": _p("loi", "TMS", _named("tháng 8/2026"), "line", nm="TMS",
+                                                  cs=["defect_percent"]),
+    "thế hôm qua ?": _p("loi", None, _cal("hôm qua", "ngay", "truoc"), "line", follow=True, cs=["defect_percent"]),
+    "chi tiết là lỗi gì thế ?": _p("loi", gb="symptom", follow=True),
+    "OEE theo line của DJVN tháng 7/2026": _p("oee", "DJVN", _named("tháng 7/2026"), "line", nm="DJVN"),
+    "OEE theo line của DJVN hôm nay": _p("oee", "DJVN", _cal("hôm nay", "ngay", "nay"), "line", nm="DJVN"),
+    "sản lượng theo line thì sao?": _p("san_luong", gb="line", follow=True),
+    "sản lượng TMS tuần này": _p("san_luong", "TMS", _cal("tuần này", "tuan", "nay"), nm="TMS"),
+    "còn DJVN?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "tổng sản lượng tháng 9/2026 của TMS": _p("san_luong", "TMS", _named("tháng 9/2026"), nm="TMS"),
+    "chia theo line thì sao?": _p("san_luong", gb="line", follow=True),
+    "thời gian dừng máy TMS hôm qua": _p("dung_may", "TMS", _cal("hôm qua", "ngay", "truoc"), nm="TMS"),
+    "còn DJVN thì sao?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "sản lượng DJVN tháng 8/2026": _p("san_luong", "DJVN", _named("tháng 8/2026"), nm="DJVN"),
+    "theo line thì sao?": _p("san_luong", gb="line", follow=True),
+    "show the production output at TMS for September 2026": _p(
+        "san_luong", "TMS", _named("September 2026"), nm="TMS"),
+    "what about DJVN?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "TMS 2026년 9월 생산량 보여줘": _p("san_luong", "TMS", _named("2026년 9월"), nm="TMS"),
+    "DJVN은요?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "sản lượng TMS tháng 9/2026": _p("san_luong", "TMS", _named("tháng 9/2026"), nm="TMS"),
+    "sản lượng TMS hôm nay": _p("san_luong", "TMS", _cal("hôm nay", "ngay", "nay"), nm="TMS"),
+    "thế còn DJVN?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "còn tuần trước?": _p("san_luong", None, _cal("tuần trước", "tuan", "truoc"), follow=True),
+    "thế còn DJVN tuần này?": _p("san_luong", "DJVN", _cal("tuần này", "tuan", "nay"), follow=True, nm="DJVN"),
+    "what about DJVN this week?": _p("san_luong", "DJVN", _cal("this week", "tuan", "nay"), follow=True, nm="DJVN"),
+    "sản lượng theo line TMS tháng 9/2026": _p("san_luong", "TMS", _named("tháng 9/2026"), "line", nm="TMS"),
+    "sản lượng theo line TMS hôm nay": _p("san_luong", "TMS", _cal("hôm nay", "ngay", "nay"), "line", nm="TMS"),
+    "sản lượng theo line TMS tháng 8/2026": _p("san_luong", "TMS", _named("tháng 8/2026"), "line", nm="TMS"),
+    "vẽ biểu đồ cột": mp.about(**_BAR),
+    "draw a bar chart": mp.about(**_BAR),
+    "line nào cao nhất?": _p("san_luong", gb="line", follow=True, sap_xep={"chieu": "giam", "nguyen_van": "cao nhất"}),
+    "어느 라인이 가장 높아?": _p("san_luong", gb="line", follow=True, sap_xep={"chieu": "giam", "nguyen_van": "가장 높아"}),
+    "sản lượng theo line DJVN tháng 7/2026": _p("san_luong", "DJVN", _named("tháng 7/2026"), "line", nm="DJVN"),
+    "sản lượng theo line DJVN hôm nay": _p("san_luong", "DJVN", _cal("hôm nay", "ngay", "nay"), "line", nm="DJVN"),
+    "production by line at DJVN for July 2026": _p(
+        "san_luong", "DJVN", _named("July 2026"), "line", nm="DJVN"),
+    "production by line at DJVN today": _p("san_luong", "DJVN", _cal("today", "ngay", "nay"), "line", nm="DJVN"),
+    "DJVN 2026년 7월 라인별 생산량": _p("san_luong", "DJVN", _named("2026년 7월"), "line", nm="DJVN"),
+    "DJVN 오늘 라인별 생산량": _p("san_luong", "DJVN", _cal("오늘", "ngay", "nay"), "line", nm="DJVN"),
+    "sản lượng": _p("san_luong", follow=True),
+    # B108 rerun/correction: app.py rewrites "still DJVN?" / "yesterday?" into a full question BEFORE the selector,
+    # so the selector sees (and a correct LLM plans) the rewritten full text
+    "Bạn thấy sản lượng DJVN nay thế nào ?": _p("san_luong", "DJVN", _cal("nay", "ngay", "nay"), nm="DJVN"),
+    "DJVN 2026년 9월 생산량 보여줘": _p("san_luong", "DJVN", _named("2026년 9월"), nm="DJVN"),
+    "show the production output at DJVN for September 2026": _p("san_luong", "DJVN", _named("September 2026"), nm="DJVN"),
+    "show the production output at DJVN for this week": _p("san_luong", "DJVN", _cal("this week", "tuan", "nay"), nm="DJVN"),
+    "sản lượng DJVN hôm nay": _p("san_luong", "DJVN", _cal("hôm nay", "ngay", "nay"), nm="DJVN"),
+    "sản lượng DJVN tháng 9/2026": _p("san_luong", "DJVN", _named("tháng 9/2026"), nm="DJVN"),
+    "sản lượng DJVN tuần này": _p("san_luong", "DJVN", _cal("tuần này", "tuan", "nay"), nm="DJVN"),
+    "sản lượng DJVN tuần trước": _p("san_luong", "DJVN", _cal("tuần trước", "tuan", "truoc"), nm="DJVN"),
+    "sản lượng TMS tuần trước": _p("san_luong", "TMS", _cal("tuần trước", "tuan", "truoc"), nm="TMS"),
+    "thời gian dừng máy DJVN hôm qua": _p("dung_may", "DJVN", _cal("hôm qua", "ngay", "truoc"), nm="DJVN"),
+    "tỷ lệ lỗi theo line TMS hôm qua": _p("loi", "TMS", _cal("hôm qua", "ngay", "truoc"), "line", nm="TMS",
+                                         cs=["defect_percent"]),
+}
+
+
+# the same follow-up text means another tool when the chain before it was about another topic
+CHAIN_PLANS = {("vi_ct_homqua", "còn DJVN thì sao?"): _p("dung_may", "DJVN", follow=True, nm="DJVN")}
+CUR = [""]
+
+
 def main(chon):
     import httpx
     from fastapi.testclient import TestClient
@@ -169,9 +249,26 @@ def main(chon):
     async def _data_pha(self, execution_plan):
         if MODE[0][0] == "pha":
             raise (RuntimeError if MODE[0][1] == "RuntimeError" else ValueError)("b102b gia lap loi adapter")
-        return await _data_that(self, execution_plan)
+        if os.environ.get("B102_TRACE"):
+            print("TRACE data_phase plan=%r" % (str(execution_plan)[:600],), file=sys.stderr)
+        _r = await _data_that(self, execution_plan)
+        if os.environ.get("B102_TRACE"):
+            print("TRACE data_phase result=%r" % (str(_r)[:300],), file=sys.stderr)
+        return _r
 
     _pl_mod.Planner._data_phase = _data_pha
+    if os.environ.get("B102_TRACE"):
+        import traceback
+        _ex_that = _pl_mod.Planner.execute
+
+        async def _ex_trace(self, req):
+            try:
+                return await _ex_that(self, req)
+            except BaseException:
+                print("TRACE execute raised:\n" + traceback.format_exc(), file=sys.stderr)
+                raise
+
+        _pl_mod.Planner.execute = _ex_trace
 
     class _RedisGia:
         """Redis trong bo nho (get/setex/set nx/delete/exists/expire) — bang vua xem + dau "chua co so" song qua luot."""
@@ -240,6 +337,8 @@ def main(chon):
             return True
 
     async def _cam(*a, **k):
+        if a and fs.is_selector_call(a[0]):
+            print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b102: khong duoc goi Groq")
 
     async def _intent(query):
@@ -253,6 +352,8 @@ def main(chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if ONE_BRAIN:
+        fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
@@ -273,6 +374,7 @@ def main(chon):
         if chon and ten not in chon:
             continue
         sid = "b102-" + ten
+        CUR[0] = ten
         KHO.pop(sid, None)
         for _k in [k for k in RG.d if k.startswith("session:%s" % sid)]:
             RG.d.pop(_k, None)
@@ -306,7 +408,7 @@ def main(chon):
                 b = {}
             c = KHO.get(sid) or {}
             kq[ten].append({"cau": cau, "http": r.status_code, "error": b.get("error"),
-                            "chat_text": (b.get("chat_text") or "")[:400],
+                            "chat_text": (b.get("chat_text") or "")[:400], "resp": ({k: v for k, v in b.items() if k in ("intent", "decision", "planner_result", "error", "message", "detail")} if os.environ.get("B102_RESP") else None),
                             "goi": [list(x) for x in dict.fromkeys(tuple(g) for g in GOI)],
                             "bang": "session:%s:last_result" % sid in RG.d,
                             "chu": "session:%s:chu" % sid in RG.d,
@@ -323,6 +425,6 @@ if __name__ == "__main__":
     _log = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_log):
         import logging
-        logging.basicConfig(stream=_log, level=logging.WARNING, force=True)
+        logging.basicConfig(stream=_log, level=getattr(logging, os.environ.get("B102_LOG", "WARNING")), force=True)
         out = main(_chon)
     print(json.dumps({"kq": out, "log": _log.getvalue()[-100000:]}, ensure_ascii=False))
