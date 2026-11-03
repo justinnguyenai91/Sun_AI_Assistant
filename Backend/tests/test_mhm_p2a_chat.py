@@ -28,6 +28,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper for calling /analyze (tests/_goi_analyze.py)
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F: the ONE selector call of a turn is faked, the rest stays real)
 
 PROD_TMS = "http://172.17.0.1:19083"
 PROD_DJVN = "http://172.17.0.1:19084"
@@ -186,6 +187,11 @@ try:
     dw_reader.hoi_sau = hoi_sau_dem
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = groq_cam
+    # 1B: a deep-why question is routed to hoi_sau by the selector's plan (the regex route is gone); the plan a correct
+    # LLM returns for this question. Everything after the call (hoi_sau_plan args, dw_reader.hoi_sau, SQL) is real.
+    fs.install(lambda q: fs.data("hoi_sau", {"chi_so": "loi", "line": "FC01"},
+                                 period=fs.named("tháng 9/2026", month="tháng 9", year="2026"),
+                                 chi_so=["defect_count"]) if "line FC01" in q else None)
     ts.ENABLED = True
     appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
@@ -202,7 +208,7 @@ try:
 
     # ---- 1. duong chat toi dung nhanh KG ------------------------------------------------------------------------
     check("1 HTTP 200 (%s)" % r.status_code, r.status_code == 200)
-    check("1 0 luot LLM chon cong cu", not GROQ)
+    check("1 exactly one selector call, no other LLM call (%d)" % len(fs.CALLS), len(fs.CALLS) == 1 and not GROQ)
     check("1 dung 1 lan dw_reader.hoi_sau (FAC01, loi, FC01, 2026-09) (%s)" % HS_GOI,
           HS_GOI == [("FAC01", "loi", "FC01", None, date(2026, 9, 1), date(2026, 9, 30))])
     check("1 1 lan kiem token MES, 0 goi MES khac", len(Mes.checks) == 1 and not Mes.fetches, (Mes.checks, Mes.fetches))
