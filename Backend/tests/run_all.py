@@ -1181,6 +1181,8 @@ UNIT = [
     ("Chạy toàn bộ — quá giờ/song song", ["tests/test_run_all.py"], ""),
     ("Chạy toàn bộ — CÁCH LY (CT4e): bộ trong cach_ly.txt vẫn chạy, in riêng, không tính đỏ; quá 72 giờ đỏ lại; "
      "dòng sai định dạng / tên lạ / ngày tương lai → đỏ", ["tests/test_cach_ly.py"], ""),
+    ("1B gate F — retired suites (retired.txt): not run, file kept, --chi still runs one; bad list → red; "
+     "no guard suite retired", ["tests/test_retired.py"], ""),
     # Python thuan nhung ~10 s va sinh nhieu tien trinh -> cho vao nhom chay song song
     ("Chạy toàn bộ — kiểm thử độc lập", ["tests/test_run_all_kiemthu.py"], "docker"),
     # ~30 s, chay lai test_run_all.py trong tien trinh con -> nhom chay song song
@@ -2692,6 +2694,56 @@ def doc_cach_ly(path=None, unit=None, now=None):
     return muc, loi, la
 
 
+# Gate F of 1B (one brain): suites of a removed path or flag are RETIRED, not deleted. A retired suite is not run and
+# never counts red; its file stays and `--chi <file>` still runs it. Line: `suite file | reason | task | YYYY-MM-DD`.
+# Bad line or duplicate -> error and the run is red. A file matching no suite is only a warning: that line retires
+# nothing (the real suite still runs), and run_all's own tests call main() on a fake UNIT.
+RETIRED_FILE = os.path.join(HERE, "retired.txt")
+
+
+def read_retired(path=None, unit=None):
+    """-> (entries, errors, unknown). entries = {suite file: {reason, task, date, line}}; errors / unknown = ["line N: ..."]."""
+    path = RETIRED_FILE if path is None else path
+    unit = UNIT if unit is None else unit
+    known = set().union(*(_ten_file_bo(u) for u in unit)) if unit else set()
+    entries, errors, unknown = {}, [], []
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        return entries, errors, unknown
+    for i, raw in enumerate(lines, 1):
+        s = raw.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = [x.strip() for x in s.split("|")]
+        if len(parts) != 4 or not all(parts):
+            errors.append("line %d: need 4 non-empty fields `suite file | reason | task | YYYY-MM-DD`: %r" % (i, s[:120]))
+            continue
+        name, reason, task, date = parts
+        name = os.path.basename(name)
+        name = name[:-3] if name.endswith(".py") else name
+        if not _NGAY_RX.fullmatch(date):
+            errors.append("line %d: date %r is not YYYY-MM-DD" % (i, date))
+            continue
+        if name not in known:
+            unknown.append("line %d: %r matches no suite in UNIT — this line retires nothing" % (i, name))
+            continue
+        if name in entries:
+            errors.append("line %d: %r already retired on line %d" % (i, name, entries[name]["line"]))
+            continue
+        entries[name] = {"reason": reason, "task": task, "date": date, "line": i}
+    return entries, errors, unknown
+
+
+def drop_retired(unit: list, entries: dict) -> tuple:
+    """-> (kept suites, retired suites). A suite is retired when any of its files is in `entries`."""
+    kept, gone = [], []
+    for u in unit:
+        (gone if _ten_file_bo(u) & set(entries) else kept).append(u)
+    return kept, gone
+
+
 def _gan_cach_ly(results: list, unit: list, muc: dict) -> None:
     """Gan r["cach_ly"] (muc cach ly cua bo) cho tung ket qua, theo ten file cua bo trong `unit`."""
     theo_ten = {}
@@ -2768,8 +2820,12 @@ def main() -> int:
             ap.error("%s=%r: %s" % (ENV_SONG_SONG_THUAN, env_jobs, e))
 
     unit = [u for u in UNIT if not (a.nhanh and u[2] == "nang")]
+    retired, retired_errors, retired_unknown = read_retired()
+    retired_gone = []
     if chi is not None:
         unit = [u for u in UNIT if chi & _ten_file_bo(u)]
+    else:
+        unit, retired_gone = drop_retired(unit, retired)
     timeouts = TIMEOUTS if a.timeout is None else {k: a.timeout * 60 for k in TIMEOUTS}
     # --tuan-tu = moi bo mot luc, dung thu tu cu (Python thuan truoc, roi docker/nang theo UNIT)
     workers = 1 if a.tuan_tu else (a.song_song if a.song_song > 0 else None)
@@ -2831,7 +2887,18 @@ def main() -> int:
         print("  LOI cach_ly.txt %s" % x)
     for x in cl_la:
         print("  CANH BAO cach_ly.txt %s" % x)
+    print("\nRETIRED: %d suites in %s not run (file kept; run one with --chi <file>)" % (
+        len(retired_gone), os.path.relpath(RETIRED_FILE, BACKEND)))
+    for u in retired_gone:
+        e = next(retired[f] for f in sorted(_ten_file_bo(u)) if f in retired)
+        print("  %-60s | %s | %s | %s" % (u[0][:60], e["reason"], e["task"], e["date"]))
+    for x in retired_errors:
+        print("  ERROR retired.txt %s" % x)
+    for x in retired_unknown:
+        print("  WARNING retired.txt %s" % x)
     bad = [r for r in results if not r["ok"] and not _dang_cach_ly(r)]
+    if retired_errors:
+        bad.append({"title": "retired.txt", "ok": False, "score": "%d LOI" % len(retired_errors), "secs": 0.0})
     if cl_loi:
         # File cach ly hong: tinh mot bo HONG de luot do (khong doan y nguoi viet dong sai)
         bad.append({"title": "cach_ly.txt", "ok": False, "score": "%d LOI" % len(cl_loi), "secs": 0.0})

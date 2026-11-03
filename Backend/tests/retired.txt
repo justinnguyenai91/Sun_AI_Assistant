@@ -1,0 +1,50 @@
+# Suites retired from run_all (gate F of 1B "one brain", owner-approved direction 03/11).
+# A retired suite is NOT run by run_all and does not count red; its file is KEPT and can still be run by hand or
+# with `run_all.py --chi <file>`. Retire only suites that test a removed path or flag (old routing, a rule that
+# overrode the LLM, a separate time-understanding call, flag-off byte identity). A suite that guards data, tools,
+# number checking, permissions or leaks is never retired: it is migrated to a fake selector plan instead.
+# Line: `suite file | reason | task | YYYY-MM-DD`. Bad line, unknown file or duplicate -> run_all red.
+test_b64_5_tester | rewriter + separate time call before the selector (removed 1B.3) | 1B.3 | 2026-11-04
+test_b64_5_v3 | rewriter path on period follow-ups (removed 1B.3) | 1B.3 | 2026-11-04
+test_b66_dem_serial | rule routes serial counting with 0 LLM (rules before LLM removed 1B.5) | 1B.5 | 2026-11-04
+test_b66_tester | rule routing of serial counting / traceability with 0 LLM (removed 1B.5) | 1B.5 | 2026-11-04
+test_reconcile | reconcile_with_text overriding the selector verdict (removed 1B.5) | 1B.5 | 2026-11-04
+test_dinh_tuyen_chung | regex demotion of the selector verdict (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_4_tester | rewriter routes (about_result / gop_y / chat) decided before the LLM (removed 1B.3/1B.5) | 1B.5 | 2026-11-04
+test_b65_4c | about_result routing from the rewriter (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_4d | E5 chat fallback + rewriter route (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_4e | about_result two-period route from the rewriter (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_3e | out-of-scope regex gate on 'du bao' (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_2c | byte identity with legacy 9acd455 chat history path | 1B.5 | 2026-11-04
+test_tra_kho_ky_mo_api | second selector round + old cache key formula (replaced by one call with window, 1B.3) | 1B.3 | 2026-11-04
+test_tra_kho_ky_mo_api_tester | old cache key formula / second selector round (1B.3) | 1B.3 | 2026-11-04
+test_b10s2b2g_luot_quet | rule answer when the selector returns chat (LLM verdict now final, 1B.5) | 1B.5 | 2026-11-04
+test_b10s2b2g_tester | rule answer when the selector returns chat (1B.5) | 1B.5 | 2026-11-04
+test_b09d2h | regex top-N direction (LLM decides direction, 1B.5 part 2) | 1B.5 | 2026-11-04
+test_b76 | rule time-window helper on the routing path (time read by the selector, 1B.3) | 1B.3 | 2026-11-04
+test_b73 | regex 'loi gi' follow-up route (removed 1B.5) | 1B.5 | 2026-11-04
+test_b73_tester | regex 'loi gi' follow-up route (removed 1B.5) | 1B.5 | 2026-11-04
+test_hoi_sau_chat | regex routing of chat into hoi_sau (removed 1B.5) | 1B.5 | 2026-11-04
+test_mhm_p2a_chat | chat -> hoi_sau with 0 LLM selection (regex route removed 1B.5) | 1B.5 | 2026-11-04
+test_b53b1_ngu_canh | deterministic regex context (replaced by the LLM history window, 1B.3) | 1B.3 | 2026-11-04
+test_b53b1_ngu_canh_tester2 | deterministic regex context (1B.3) | 1B.3 | 2026-11-04
+test_b53e234_ngu_canh | deterministic 'may do' regex context (1B.3) | 1B.3 | 2026-11-04
+test_b53b2_chi_ra_top | pending-period key + _chi_co_moc_thoi_gian (removed 1B.5 part 3) | 1B.5 | 2026-11-04
+test_b53b2_tester | pending-period key (removed 1B.5 part 3) | 1B.5 | 2026-11-04
+test_b53b2_tester2 | pending-period key (removed 1B.5 part 3) | 1B.5 | 2026-11-04
+test_truy_vet_chat | regex traceability routing in chat (removed 1B.5) | 1B.5 | 2026-11-04
+test_b10b_2c_tester | regex traceability routing in chat (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_5_khung_tang1 | HIEU_CAU_* flags (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_5_khung_tang1_tester | HIEU_CAU_* flags (removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_5_schema | flag-off byte identity of the frame prompt (flags removed 1B.5) | 1B.5 | 2026-11-04
+test_b65_5_schema_tester | flag-off byte identity of the frame prompt (1B.5) | 1B.5 | 2026-11-04
+test_b65_5_schema_tester2 | flag-off byte identity of the frame prompt (1B.5) | 1B.5 | 2026-11-04
+test_32r_acceptance | separate understand_time call (merged into the selector, 1B.3) | 1B.3 | 2026-11-04
+test_32r_c | separate understand_time call (1B.3) | 1B.3 | 2026-11-04
+test_rv_32_G3 | prompt fixture of the separate time call (1B.3) | 1B.3 | 2026-11-04
+test_rv_32_G4 | separate understand_time call (1B.3) | 1B.3 | 2026-11-04
+test_hieu_cau_thoi_gian | separate understand_time call + its flag (1B.3) | 1B.3 | 2026-11-04
+test_51_wiring | blocked / shadow / on flag modes of 3.5 (flags removed 1B.5) | 1B.5 | 2026-11-04
+test_51_frame_factory | flag-off prompt sha / cache key byte identity (1B.5) | 1B.5 | 2026-11-04
+test_43_g3_acceptance | tat/bong/bat flag modes (removed 1B.5) | 1B.5 | 2026-11-04
+test_43_g3_noi | shadow mode answers with the old path (removed 1B.5) | 1B.5 | 2026-11-04
