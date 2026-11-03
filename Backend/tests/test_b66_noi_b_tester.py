@@ -82,15 +82,18 @@ def kiem(client):
                            "airleak test 1 설비 19:04~20:04 시리얼 몇 개 올라갔어?")):
         code, b, txt, src = hoi(client, c, "u%d" % i)
         check("E1.%d %r dem ra 3 (%s %s %.70s)" % (i, c[-28:], code, src, txt),
-              code == 200 and src == "dem_serial" and "**3**" in txt and N.Groq.goi == 0 and not N.Planner.requests)
-    # E2 ko không máy -> chưa hỗ trợ, 0 MES
+              code == 200 and src == "dem_serial" and "**3**" in txt and N.SEL["calls"] == 1 and not N.Planner.requests)
+    # E2 ko không máy -> LLM picks dem_serial, service asks back, no number, 0 MES
+    # (retired 1B: the fixed "chua_co_cong_cu" answer of the removed rule gate)
     code, b, txt, src = hoi(client, "오늘 시리얼 몇 개", "k1")
-    check("E2 ko khong may chan (%s %s)" % (code, src), code == 200 and src == "chua_co_cong_cu" and N.MES["goi"] == 0)
+    check("E2 ko khong may -> hoi lai, khong so (%s %s %.60s)" % (code, src, txt),
+          code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify"
+          and re.search(KHONG_SO, txt) is None and N.MES["goi"] == 0)
     # E3 sản lượng/lỗi có between/giữa -> không số, không planner, không MES
     for i, c in enumerate(("sản lượng line CA01 giữa 19h04 và 20h04 hôm qua", "output of line CA01 between 7:00 and 9:00 yesterday",
                            "sản lượng line CA01 between 7 and 9 am yesterday", "sản lượng giữa ca 1 và ca 2"
                            )):
-        code, b, txt, src = hoi(client, c, "p%d" % i)
+        code, b, txt, src = hoi(client, c, "p%d" % i, N.fs.data("san_luong", {"factory": "TMS"}, period=N.fs.calendar("hôm qua" if "hôm qua" in c else "yesterday", "ngay", "truoc")) if "hôm qua" in c or "yesterday" in c else N.SL_HOM_NAY)
         check("E3.%d %r khong so (%s %s %.60s)" % (i, c[:30], code, src, txt),
               code == 200 and src != "dem_serial" and not (b.get("planner_result") or {}).get("data")
               and re.search(KHONG_SO, txt) is None and N.MES["goi"] == 0)
@@ -131,6 +134,7 @@ if __name__ == "__main__":
         finally:
             _gv.bay_gio = _goc
         N.kiem = kiem
+        N.fs.install(lambda q: N.PLAN.get(q))
         N.chay_nhom()
     finally:
         N.restore()
