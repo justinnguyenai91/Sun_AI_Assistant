@@ -426,8 +426,11 @@ class ContextManager:
         updates = {}
         
         logger.info(f"Extracting context for session {session_id}")
-        logger.info(f"Semantic plan params: {semantic_plan.get('params')}")
-        logger.info(f"Execution plan filters: {execution_plan.get('filters')}")
+        # B93c: keys only, never the parameter values (factory, period, codes) in the log
+        logger.info("Semantic plan params: %s", sorted((semantic_plan.get("params") or {}).keys())
+                    if isinstance(semantic_plan.get("params"), dict) else type(semantic_plan.get("params")).__name__)
+        logger.info("Execution plan filters: %s", sorted((execution_plan.get("filters") or {}).keys())
+                    if isinstance(execution_plan.get("filters"), dict) else type(execution_plan.get("filters")).__name__)
         
         # Extract factory
         filters = execution_plan.get("filters", {})

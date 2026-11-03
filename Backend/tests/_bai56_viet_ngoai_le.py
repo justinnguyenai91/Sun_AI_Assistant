@@ -141,9 +141,9 @@ VIET_NGOAI_LE = {
     ('app/api/analysis.py', 'get_planner'): (1, 'LOG'),
     # v5 (theo luat): RE: 17 regex nhan dang cau hoi (:568, :854, :1270, :1710, :1740, :2045-2047 x11, :2113); NO: nhan thuc the / endpoint vi/en thieu ko (:1337-1395) — chua lam vong nay (doi dong khung moi cau ko, can vong rieng soat fixture)
     ('app/app.py', '<module>'): (40, {'RE': 17, 'NO': 23}),
-    ('app/app.py', '_analyze_impl'): (4, 'RE'),
+    ('app/app.py', '_analyze_impl'): (3, 'RE'),
     ('app/app.py', '_build_chart_spec'): (1, 'RE'),
-    ('app/app.py', '_chat_via_llm'): (4, 'PR'),
+    ('app/app.py', '_chat_via_llm'): (5, 'PR'),
     ('app/app.py', '_data_request_strength'): (2, 'RE'),
     # v5 (theo luat): manh ', nha may X' noi vao cau viet lai gui planner (dau vao LLM/planner, khong phai cau tra loi)
     ('app/app.py', '_keep_user_factory'): (2, 'PR'),
@@ -415,7 +415,7 @@ VIET_NGOAI_LE = {
     ('app/planner/thuc_the.py', '<module>'): (1, 'NO'),
     ('app/planner/time_expressions.py', '<module>'): (31, 'RE'),
     ('app/planner/time_expressions.py', '_buoi_bi_bo'): (2, 'RE'),
-    ('app/planner/tool_selector.py', '<module>'): (29, 'PR'),
+    ('app/planner/tool_selector.py', '<module>'): (30, 'PR'),
     # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
     ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
     ('app/ra_soat.py', '<module>'): (24, 'PR'),

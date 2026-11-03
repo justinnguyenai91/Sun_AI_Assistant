@@ -63,6 +63,14 @@ def note_planner_plan(semantic_plan: Any, execution_plan: Any) -> None:
         h["planner"] = (semantic_plan if isinstance(semantic_plan, dict) else {}, execution_plan)
 
 
+def note_table_written() -> None:
+    """This turn wrote a new result table (set_last_result). The exit save then clears the "no rows yet" mark it
+    writes: the save runs AFTER the table, so the mark would hide the table it belongs to (B102)."""
+    h = _holder()
+    if h is not None:
+        h["table_written"] = True
+
+
 def note_context_updates(updates: Any) -> None:
     """Extra session-context keys of this turn (e.g. the multi-metric frame), written by save() after the plan."""
     h = _holder()
@@ -178,6 +186,11 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
         await _rc.set_chu_phien(sid, h.get("user_id"), ttl=_ttl)
         if planner is not None:
             await context_manager.extract_and_save_context(sid, *planner)
+            if h.get("table_written"):
+                # B102: this save runs AFTER the turn's own table, so the "no rows yet" mark just written would hide
+                # that table; the table is the rows of this context -> clear the mark (same as set_last_result)
+                from app.cache.redis_cache import khoa_chua_co_so
+                await _rc.delete(khoa_chua_co_so(sid))
         if h.get("updates"):
             await context_manager.update_context(sid, h["updates"])
     except Exception as e:  # noqa: BLE001 - saving state never breaks the answer

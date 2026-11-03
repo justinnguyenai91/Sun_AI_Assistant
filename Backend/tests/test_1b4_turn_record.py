@@ -256,5 +256,5 @@ mut2 = SRC.replace("        _tr_sel.note_plan(tool_plan)\n", "        _tr_sel.no
 check("M_mutations_caught", mut1 != SRC and mut2 != SRC and scan(mut1)["extract_calls"] == 1 and scan(mut2)["returns_between"] != [],
       "%s %s" % (scan(mut1)["extract_calls"], scan(mut2)["returns_between"]))
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca" % (len(LOI), CA[0]))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)

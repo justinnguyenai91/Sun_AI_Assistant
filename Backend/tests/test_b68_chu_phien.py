@@ -512,7 +512,7 @@ def phan_e(H):
     # duong ghi: chu phai ghi TRUOC bang (ghi chu loi -> bang mo coi -> phien moi, an toan)
     with open(appmod.__file__, encoding="utf-8") as f:
         src_app = f.read()
-    i_chu = src_app.find("set_chu_phien(sid, uid")
+    i_chu = src_app.find("set_chu_phien(session_id, user_id")
     i_bang = src_app.find("set_last_result(session_id")
     check("E app ghi chu truoc bang tam", 0 < i_chu < i_bang and src_app.count("set_last_result(") == 1, (i_chu, i_bang))
 

@@ -5954,9 +5954,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 from app.cache.redis_cache import SESSION_TTL as _ttl_c
                 # B53b2rv(1): dat co "bi cat" TRUOC khi ghi bang moi. Ghi bang xong ma ghi co loi thi co False cua
                 # bang cu di voi bang moi -> top-1 tat dinh tren bang cat. Co True = phia sau coi la cat (an toan).
-                # B68: chu phien da ghi TRUOC bang o diem chot ngu canh (luu_ngu_canh_luot, B102b)
+                # B68: owner BEFORE the table. 1B.4 moved the context save to the turn exit, so the owner is
+                # written here too: owner write fails -> no table (never a table another user could read)
+                await redis_cache.set_chu_phien(session_id, user_id, ttl=_ttl_c)
                 await redis_cache.set(f"session:{session_id}:last_result_cat", True, ttl=_ttl_c)
                 await redis_cache.set_last_result(session_id, result[:_keep])
+                from app.planner import turn_record as _tr_tab
+                _tr_tab.note_table_written()
                 # B53b2: cau hoi tiep tren bang nay ("line nao ... nhat?") chi duoc tra loi tat dinh khi bang
                 # day du. Top N (limit), MES tra thieu trang, count > so dong, hay chinh cache tu cat _keep
                 # dong deu la bang cat -> top-1 tren phan con lai co the sai. Luu co ngay canh bang.
@@ -6646,6 +6650,16 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     from app.adapters import auth_plan as _auth_plan_nh
     from app.planner import turn_record as _turn_record
     _turn_record.begin()
+
+    async def _save_turn(payload_s, swallowed=False):
+        # 1B.4: THE single save of the session state for this turn (normal exit and stray-error exit)
+        try:
+            return await _turn_record.save(payload_s, swallowed_declaration_error=swallowed)
+        except _auth_plan.LOI_KHAI_BAO:  # BAI 54 R4: a declaration error surfaces, never swallowed here
+            raise
+        except Exception as e:  # noqa: BLE001 — a failed save never breaks the answer
+            logger.warning("[TurnRecord] skipped: %s", type(e).__name__)
+            return None
     _nuot = None
     try:
         with _auth_plan_nh.nguoi_hoi(_ctx_nh):
@@ -6664,6 +6678,13 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
                                                       or "vi"))
     except HTTPException as he:
         meter.finish_request(answer_kind="error", status_code=he.status_code, error_code="http_%s" % he.status_code)
+        raise
+    except _auth_plan.LOI_KHAI_BAO:
+        raise
+    except Exception:
+        # B102b under 1B.4: a stray error leaving the turn (-> 500) still saves the context the planner settled
+        # (factory, period, topic) at this same exit; a requester-declaration error saves nothing. Then re-raise.
+        await _save_turn({})
         raise
 
     if isinstance(raw, JSONResponse):
@@ -6833,13 +6854,7 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             _kiem = None
 
     # 1B.4: THE single save point of the session state for this turn (every branch of _analyze_impl ends here)
-    _rec = None
-    if status < 400:
-        try:
-            _rec = await _turn_record.save(payload, swallowed_declaration_error=_nuot is not None)
-        except Exception as e:  # noqa: BLE001 — a failed save never breaks the answer
-            logger.warning("[TurnRecord] skipped: %s", type(e).__name__)
-            _rec = None
+    _rec = await _save_turn(payload, swallowed=_nuot is not None) if status < 400 else None
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:
         from app.history import record_exchange

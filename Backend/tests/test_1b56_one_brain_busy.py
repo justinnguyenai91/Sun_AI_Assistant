@@ -314,5 +314,5 @@ _m_ok.append(_js.get("intent", {}).get("source") != "llm_busy")  # E1_no_period_
 ts.select_failure = _real_fail
 check("M_mutations_caught", all(_m_ok), str(_m_ok))
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca" % (len(LOI), CA[0]))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)

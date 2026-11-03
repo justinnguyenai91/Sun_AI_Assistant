@@ -13,7 +13,7 @@ Cases:
   C8 system prompt is the same for two different windows (only the user message changes)
   C9 app.py: rewriter skipped and intent parse without LLM under one brain (source check)
   M  mutations: re-enable the time call / leak answer text -> named cases go red
-Run: python tests/test_1b3_one_turn.py (from Backend, venv python). Last line "DAT - 0 loi / N ca"."""
+Run: python tests/test_1b3_one_turn.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import asyncio
 import io
 import json
@@ -231,5 +231,5 @@ _m_ok.append("98765" in ts.history_block(leak))  # C3_no_answer_text would go re
 ts.describe_turn = _real_describe
 check("M_mutations_caught", all(_m_ok), str(_m_ok))
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca" % (len(LOI), CA[0]))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)
