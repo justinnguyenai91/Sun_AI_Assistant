@@ -47,7 +47,8 @@ def chay_probe(backend, chon):
 NAY = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
 HN = NAY.isoformat()
 T2 = NAY - timedelta(days=NAY.weekday())
-TUAN_NAY = (T2.isoformat(), (T2 + timedelta(days=6)).isoformat())
+# 1B: the current calendar week runs from Monday to today (kieu_thoi_gian.doi_moc), not to Sunday
+TUAN_NAY = (T2.isoformat(), NAY.isoformat())
 TUAN_TRUOC = ((T2 - timedelta(days=7)).isoformat(), (T2 - timedelta(days=1)).isoformat())
 T9 = ("2026-09-01", "2026-09-30")
 HOI_KY = "khoảng thời gian nào"
@@ -162,7 +163,7 @@ def dat_bd(kq_ten, in_sai=False):
 
 
 def tong(kq, in_sai=False):
-    ok = all(dat(t, kq.get(t), in_sai) for t in KY_VONG)
+    ok = all([dat(t, kq.get(t), in_sai) for t in KY_VONG])  # list: every chain reports its SAI lines, no short-circuit
     return dat_bd(kq.get(EXTRA), in_sai) and ok
 
 
@@ -189,12 +190,17 @@ def dem(mau, tru=()):
 
 
 APPPY = nguon[os.path.join(APP, "app.py")]
-check("extract_and_save_context: 1 dinh nghia + 1 noi goi (app.py, _luu_ngu_canh_luot)",
-      dem("extract_and_save_context(") == 2 and "await context_manager.extract_and_save_context(sid, *ke_hoach)" in APPPY)
-check("set_chu_phien: 1 dinh nghia + 1 noi goi (_luu_ngu_canh_luot)",
-      dem("set_chu_phien(") == 2 and "await _rc_nc.set_chu_phien(sid, uid" in APPPY)
-check("app.py goi _luu_ngu_canh_luot 1 lan, trong finally", APPPY.count("await _luu_ngu_canh_luot(") == 1 and
-      "        finally:\n            await _luu_ngu_canh_luot(" in APPPY)
+TRPY = nguon[os.path.join(APP, "planner", "turn_record.py")]
+# 1B.4: the save point is turn_record.save (called once per turn exit by app.py _save_turn); app.py's exit helper only
+# NOTES the settled plan. One definition + one call of each saver, none left in app.py.
+check("extract_and_save_context: 1 dinh nghia + 1 noi goi (turn_record.save)",
+      dem("extract_and_save_context(") == 2 and "await context_manager.extract_and_save_context(sid, *planner)" in TRPY)
+check("set_chu_phien: ghi chu phien o turn_record.save va truoc bang moi (2 noi goi + 1 dinh nghia)",
+      dem("set_chu_phien(") == 3 and "await _rc.set_chu_phien(sid, h.get(\"user_id\"), ttl=_ttl)" in TRPY
+      and "await redis_cache.set_chu_phien(session_id, user_id, ttl=_ttl_c)" in APPPY)
+check("app.py goi _luu_ngu_canh_luot 1 lan, trong finally, va nó chi ghi chu ke hoach (khong luu)",
+      APPPY.count("await _luu_ngu_canh_luot(") == 1 and
+      "        finally:\n            await _luu_ngu_canh_luot(" in APPPY and "_tr_nc.note_planner_plan(*ke_hoach)" in APPPY)
 check("get_chua_co_so (ham chet) da xoa", dem("get_chua_co_so") == 0)
 check("app.py khong con bat 3 loai loi de luu ngu canh", "Failed to save context after MES error" not in
       nguon[os.path.join(APP, "app.py")])
@@ -228,7 +234,8 @@ CTXM = "app/planner/context_manager.py"
 DOT_BIEN = {
     "bo finally luu ngu canh": [("app/app.py", "            await _luu_ngu_canh_luot(session_id, user_id, _planner_mod.ke_hoach_luot(_cho_ke_hoach))\n",
                                  "            pass\n")],
-    "khong ghi chu phien": [("app/app.py", "                await _rc_nc.set_chu_phien(sid, uid, ttl=_ttl_nc)\n", "")],
+    "khong ghi chu phien": [("app/planner/turn_record.py",
+                             "        await _rc.set_chu_phien(sid, h.get(\"user_id\"), ttl=_ttl)\n", "")],
     "khong danh dau chua co so": [(CTXM, "            await cache.danh_dau_chua_co_so(session_id, {", "            await cache.set(\"khac\", {")],
     "planner khong ghi ke hoach da chot": [("app/planner/planner.py",
                                             "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],

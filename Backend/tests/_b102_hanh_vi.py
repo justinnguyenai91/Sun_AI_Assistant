@@ -269,6 +269,15 @@ def main(chon):
                 raise
 
         _pl_mod.Planner.execute = _ex_trace
+        from app.planner import turn_record as _trm
+        _save_that = _trm.save
+
+        async def _save_trace(payload, **kw):
+            h = _trm._holder()
+            print("TRACE save payload=%r holder=%r" % (str(payload)[:150], str(h)[:500]), file=sys.stderr)
+            return await _save_that(payload, **kw)
+
+        _trm.save = _save_trace
 
     class _RedisGia:
         """Redis trong bo nho (get/setex/set nx/delete/exists/expire) — bang vua xem + dau "chua co so" song qua luot."""
