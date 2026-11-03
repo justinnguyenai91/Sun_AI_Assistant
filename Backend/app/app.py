@@ -1352,7 +1352,6 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str
 # thanh cau moi khong chu de (raw_query nhom month). Luu cau cho trong Redis de luot chi-co-ky ghep lai.
 CHO_KY_PREFIX = "cho_ky:"
 # Cau tra loi "chi co ky" luon ngan; cau dai hon chac chan co noi dung khac (va khoi do regex tren chuoi dai)
-_CHO_KY_CAU_TOI_DA = 200
 _CHO_KY_LUU_TOI_DA = 2000
 
 
@@ -1387,24 +1386,8 @@ def _cho_ky_ttl() -> int:
 
 # 1B.5: the regex readers that merged "hom qua" / "TMS" into the pending question (_chi_co_moc_thoi_gian,
 # _chi_co_nha_may, _O_CHO_LAM_RO) are removed; the selector answers the ask_back turn from its HISTORY window.
-# _cho_lam_ro_luu still writes the cho_ky: key but nothing reads it any more (removal of its 8 call sites: 1B.5 part 3).
-
-
-async def _cho_lam_ro_luu(session_id, cau, cache, user_id=None, thieu=("ky",)) -> None:
-    key = _cho_ky_key(session_id, user_id)
-    cau = str(cau or "").strip()[:_CHO_KY_LUU_TOI_DA]
-    if not key or not cau or cache is None:
-        return
-    try:
-        # Thieu moi ky = dinh dang cu cua cho_ky (chuoi tron): cac noi doc khoa cu / container cu van dung duoc
-        gt = cau if tuple(thieu) == ("ky",) else json.dumps({"cau": cau, "thieu": [str(x) for x in thieu]}, ensure_ascii=False)
-        await cache.set(key, gt, ttl=_cho_ky_ttl())
-    except Exception as e:
-        logger.warning("[ChoLamRo] khong luu duoc cau cho: %s", _safe_err(e))
-
-
-async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
-    await _cho_lam_ro_luu(session_id, cau, cache, user_id, ("ky",))
+# 1B.5 part 3: the writes of the pending question (_cho_lam_ro_luu / _cho_ky_luu) are removed too; only the key
+# helpers stay, shared with the conversation-context key below.
 
 
 # B53e234: ngu canh hoi thoai giua cac luot, MOT khoa Redis moi phien (+ user, cung cach ma hoa voi cho_ky):
@@ -3958,6 +3941,34 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
+        # 1B.5: the one understanding call of this turn, made at most once (threshold commands need its verdict
+        # before the main selector step below).
+        _sel_once: dict = {"done": False, "created": False, "ctx": None, "plan": None}
+
+        async def _selector_turn():
+            if _sel_once["done"]:
+                return _sel_once["ctx"], _sel_once["plan"]
+            from app.planner import tool_selector as _ts_once
+            _sel_once["done"] = True
+            # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
+            # bo chon chay sau buoc nay) -> khoa cache / prompt cua bo chon khong doi
+            await context_manager.get_or_create_conversation(
+                session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
+            _sel_once["created"] = True
+            _sel_once["ctx"] = await context_manager.get_context(session_id)
+            # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
+            _ctx_ts = dict(_sel_once["ctx"] or {})
+            if _top_nc:
+                _ctx_ts["doi_tuong_top"] = _top_nc
+            if _ts_once.context_turns():
+                # 1B.3: window of the last N turns (question + one-line description, no numbers)
+                from app.usage import meter as _meter_win
+                _ctx_ts["history"] = await context_manager.recent_turns(
+                    session_id, user_id, limit=_ts_once.context_turns(),
+                    exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
+            _sel_once["plan"] = await _ts_once.select(user_input, _ctx_ts, locale)
+            return _sel_once["ctx"], _sel_once["plan"]
+
         # B65-3b luot 2 (H53, chu SP 16-17/10): NGUONG GIA DINH theo hoi thoai. Doc nguong da luu MOT lan, dat cho ca
         # luot (moi nhan_dinh phia sau cham cung nguong). Lenh "dat target OEE 95%" / "neu target ... thi" / "bo nguong"
         # do MA tach (khong LLM) va tra loi tren bang vua xem do MA dem — ca 7384: LLM tu dem tren bang DJVN cu.
@@ -3971,8 +3982,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _gd_cu = _ngd.chuan_luu(_ctx_ng.get("nguong_gia_dinh"))
             _nd_ng.dat_nguong_luot(_gd_cu)
             _lenh_ng = _ngd.phan_tich(user_input)
-            if _lenh_ng and _lenh_ng.get("loai") == "dat" and _la_loi_ke_lai(user_input, _ngd._chuan):
-                _lenh_ng = None  # B80/b2: "sep bao target OEE 90%" = ke lai, khong phai lenh dat -> khong luu
+            if _lenh_ng and _lenh_ng.get("loai") == "dat":
+                from app.planner import tool_selector as _ts_ng
+                if _ts_ng.ENABLED:
+                    # 1B.5: recount ("sep bao target OEE 90%") vs command is the LLM's verdict (khung.lenh_nguong.che_do),
+                    # not the _la_loi_ke_lai regex. Not a clear command (recount / other kind / busy) -> not stored.
+                    await _selector_turn()
+                    if ((_ts_ng.khung_luot() or {}).get("lenh_nguong") or {}).get("che_do") != "ra_lenh":
+                        _lenh_ng = None
+                elif _la_loi_ke_lai(user_input, _ngd._chuan):
+                    _lenh_ng = None  # B80/b2: legacy path (selector off) keeps the regex
         except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
         except Exception as _e:  # noqa: BLE001 — nguong la phan them, hong thi luot di nhu cu
@@ -4140,22 +4159,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 # Tao cuoc tro chuyen TRUOC khi doc ngu canh: phien moi thi ngu canh co nha may (nhu 12273de, khi
                 # bo chon chay sau buoc nay) -> khoa cache / prompt cua bo chon khong doi
-                await context_manager.get_or_create_conversation(
-                    session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
-                _da_tao_hoi_thoai = True
-                saved_ctx = await context_manager.get_context(session_id)
-                # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
-                _ctx_ts = dict(saved_ctx or {})
-                if _top_nc:
-                    _ctx_ts["doi_tuong_top"] = _top_nc
-                if tool_selector.one_brain() and tool_selector.context_turns():
-                    # 1B.3: window of the last N turns (question + one-line description, no numbers)
-                    from app.usage import meter as _meter_win
-                    _ctx_ts["history"] = await context_manager.recent_turns(
-                        session_id, user_id, limit=tool_selector.context_turns(),
-                        exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
-                # 1B.5: the selector's verdict stands; no regex re-classifies it afterwards (E1/E4/E5 removed)
-                tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
+                # 1B.5: the selector's verdict stands; no regex re-classifies it afterwards (E1/E4/E5 removed).
+                # A threshold command above may already have asked it (one call per turn either way).
+                saved_ctx, tool_plan = await _selector_turn()
+                _da_tao_hoi_thoai = _sel_once["created"]
                 # MUSE-B108: only store a DATA question as the previous
                 # question (kind=data). Chat / about_result / thanks never
                 # reach here with kind=data, so they cannot overwrite it;
@@ -4757,7 +4764,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                       or (saved_ctx or {}).get("factory_code"))
             if not _fc_tv or not _is_fc(_fc_tv):
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -4823,7 +4829,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_sc = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
             if not _fc_sc or not _is_fc(_fc_sc):
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -4856,7 +4861,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_pi = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
             if not _fc_pi or not _is_fc(_fc_pi):
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -4900,7 +4904,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_ds = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
             if not _fc_ds or not _is_fc(_fc_ds):
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
@@ -5038,7 +5041,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 resolved_fc = _first_factory_code(effective_input)
             if not resolved_fc or not is_factory_code(resolved_fc):
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,
@@ -5193,14 +5195,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _needs_period_question(user_input, tool_plan, saved_ctx or {}, effective_input, time_result=time_result):
             ask_p = _hoi_ky(locale, time_result=time_result)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
-            # Cau cho bo cum hoi_lai ("tuan 3"): khong thi luot sau ghep "loi tuan 3 thang 8/2026" van hoi_lai
-            # va Sun hoi ky mai khong dut.
-            _cau_cho = user_input
-            if _co_hoi_lai_tg(user_input):
-                from app.planner import time_expressions as _te_ck
-
-                _cau_cho = _te_ck.bo_cum_thoi_gian(user_input)
-            await _cho_lam_ro_luu(session_id, _cau_cho, _rc_ck, user_id, ("ky",))
             await _persist_exchange(ask_p)
             return JSONResponse(content={
                 "user_input": user_input,
@@ -5868,7 +5862,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # lai nhu guard (luat cung 6), khong doan FAC01/TMS.
                 logger.info("[B10g] thieu ma nha may tai %s -> hoi lai", e.noi)
                 ask = _hoi_nha_may(locale)
-                await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
                     "session_id": session_id, "chat_text": ask,

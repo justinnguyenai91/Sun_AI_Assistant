@@ -245,6 +245,28 @@ check("G3_data_turn_not_pending", _tr.frame_from_pending([{"question": "q", "ans
     "question_type": "data", "period": {"frame": {"kieu": "ky_lich"}}}}}]) is None)
 check("G3_prompt_rule", "type=ask_back" in ts._ONE_BRAIN_RULES)
 
+# K threshold command: recount vs command is the LLM verdict (khung.lenh_nguong.che_do), one selector call
+def _sel_calls():
+    return [c for c in CALLS if "\"khung\":{\"loai_cau\"" in str(c["messages"][0]["content"])]
+
+
+_K_TEXT = "đặt target OEE 95%"
+check("K0_parser_sees_command", (appmod.__dict__.get("_ngd") or __import__("app.ai.nguong_gia_dinh", fromlist=["x"]))
+      .phan_tich(_K_TEXT) is not None)
+for name, che_do, want_cmd in (("K1_recount", "ke_lai", False), ("K2_command", "ra_lenh", True)):
+    MODE.update(fail=None, reply={"kind": "chat", "tool": None, "args": {},
+                                  "khung": {"loai_cau": "lenh_nguong",
+                                            "lenh_nguong": {"che_do": che_do, "nguyen_van": "target OEE 95%"}}})
+    code, js = ask(_K_TEXT, "vi", session="s-1b56-" + name)
+    src_k = js.get("intent", {}).get("source")
+    check(name + "_verdict", code == 200 and (src_k == "nguong_gia_dinh") == want_cmd, "%s %s" % (src_k, str(js)[:300]))
+    check(name + "_one_selector_call", len(_sel_calls()) == 1, "calls=%d" % len(_sel_calls()))
+MODE.update(fail="429", wait=20.0, reply=None)
+code, js = ask(_K_TEXT, "vi", session="s-1b56-K3")
+check("K3_busy_not_stored", js.get("intent", {}).get("source") == "llm_busy" and len(_sel_calls()) == 1,
+      "%s calls=%d" % (str(js)[:200], len(_sel_calls())))
+MODE.update(fail=None, wait=0.0)
+
 # S1 / S2 source checks
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 sel = open(os.path.join(BACKEND, "app", "planner", "tool_selector.py"), encoding="utf-8").read()
@@ -253,7 +275,7 @@ for name, needle in (("ep_doi_chieu", "tool_selector.ep_doi_chieu("), ("ep_khoi_
                      ("out_of_scope", "_out_of_scope(user_input)"), ("capability", "_is_capability_question(user_input)"),
                      ("no_tool", "_tl_cccc(user_input"), ("reference_rewrite", "_thay_tham_chieu(user_input"),
                      ("chart_regex", "_is_chart_request("), ("pending_regex_merge", "_cho_ky_ghep(session_id"),
-                     ("e3", "_cdk_dt(user_input)")):
+                     ("e3", "_cdk_dt(user_input)"), ("dead_pending_write", "_cho_lam_ro_luu(")):
     check("S1_gate_removed_" + name, needle not in src)
 _sel_body = sel.split("async def select(", 1)[-1].split("\n# ---", 1)[0]
 for name, needle in (("truy_vet_first", "plan = truy_vet_plan(user_input"),
