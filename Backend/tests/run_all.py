@@ -1064,6 +1064,7 @@ UNIT = [
     ("Replay 1B7a — per-session replay of real turns, two-build compare table, read-only export SQL, mutations", ["tests/test_replay_real_turns.py"], ""),
     ("1B.3 one brain — one understanding call per question, window of N turns without numbers, mutations", ["tests/test_1b3_one_turn.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
+    ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)

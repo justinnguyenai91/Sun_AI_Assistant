@@ -8,7 +8,7 @@ Cases:
   C3 HISTORY: at most CONTEXT_TURNS turns, oldest first; answers are descriptions, never answer text
   C4 CONTEXT_TOKEN_CAP drops the oldest turns first
   C5 the cache key changes with the window (a follow-up never reuses a plan made for another history)
-  C6 ONE_BRAIN=tat keeps the old path (time call in parallel) until 1B.5 removes it
+  C6 the ONE_BRAIN flag is gone (1B.5): no env value brings back the time call
   C7 intent parser: allow_llm=False never calls the LLM
   C8 system prompt is the same for two different windows (only the user message changes)
   C9 app.py: rewriter skipped and intent parse without LLM under one brain (source check)
@@ -164,12 +164,12 @@ k1 = ts._khoa_cache("theo tung line", {"factory_code": "FAC01", "history": TURNS
 k2 = ts._khoa_cache("theo tung line", {"factory_code": "FAC01", "history": TURNS[:2]}, "vi")
 check("C5_cache_key_window", k1 != k2)
 
-# C6
+# C6 (1B.5): the flag is gone; ONE_BRAIN=tat / HIEU_CAU_THOI_GIAN=tat no longer bring back the time call
 os.environ["ONE_BRAIN"] = "tat"
-os.environ["HIEU_CAU_THOI_GIAN"] = "bat"
+os.environ["HIEU_CAU_THOI_GIAN"] = "tat"
 select_with({"factory_code": "FAC01"})
-check("C6_old_path_time_call", len(TIME_CALLS) == 1, str(TIME_CALLS))
-check("C6_old_prompt_no_window", CALLS and "HISTORY" not in user_msg(CALLS[0]))
+check("C6_flag_removed_no_time_call", len(TIME_CALLS) == 0 and len(CALLS) == 1, "%s %d" % (TIME_CALLS, len(CALLS)))
+check("C6_window_always", CALLS and "HISTORY (oldest first):" in user_msg(CALLS[0]))
 os.environ.pop("ONE_BRAIN")
 os.environ.pop("HIEU_CAU_THOI_GIAN")
 

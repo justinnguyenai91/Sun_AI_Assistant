@@ -132,7 +132,7 @@ tools:
   # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
   - name: dem_serial
     entity: serial_count
-    desc: "DEM SO SERIAL da len he thong cua MOT may trong mot khung gio (tu gio den gio), theo ket qua san xuat ghi nhan"
+    desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong cua MOT may / node trong mot khung gio (tu gio den gio) hoac theo ca, theo ket qua san xuat ghi nhan"
     group_by: []
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat

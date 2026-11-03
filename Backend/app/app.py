@@ -3758,6 +3758,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                      "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")
             except Exception:  # noqa: BLE001 — thieu cau hinh thi bo dong nay, khong lam hong tro chuyen
                 tang_6 = ""
+            # 1B.5: capability / out-of-scope answers come from the LLM, grounded on the tool catalogue (tools.yaml)
+            try:
+                from app.planner import tool_selector as _ts_cat
+
+                _cat = "\n".join("- %s: %s" % (t.get("name"), str(t.get("desc") or "").strip().split("\n")[0][:140])
+                                 for t in _ts_cat.tools() if isinstance(t, dict) and t.get("name"))
+                tang_6 += ("Data Sun can look up from the MES (nothing else; for anything outside this list say "
+                           "honestly that Sun has no data for it yet and suggest 2-3 of these instead):\n"
+                           + _cat + "\n") if _cat else ""
+            except Exception:  # noqa: BLE001 — no catalogue -> chat without it
+                pass
             system_prompt = (
                 "You are **Sun**, the AI assistant of the Sun MES Copilot product. "
                 "Never introduce yourself as ChatGPT/GPT/Claude/Gemini or name the model vendor; "
@@ -3979,12 +3990,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             user_input = _cau_ghep
         # B53e2 (H10.3/H10.4): "may do" / "line nay" / "that machine" -> ma doi tuong Sun vua chi ra (cung loai). Lich su
         # van luu cau go that (_cau_goc_luot). Khong co top / khac loai -> cau giu nguyen.
+        # 1B.5: the question text is no longer rewritten ("that machine" -> code); the selector gets the top object
+        # in its context (doi_tuong_top) and resolves the reference itself
         _top_nc = _top_hop_le(_nc.get("top"))
-        if _top_nc:
-            _cau_thay = _thay_tham_chieu(user_input, _top_nc)
-            if _cau_thay != user_input:
-                logger.info("[NguCanh] thay tham chieu bang %s %s", _top_nc["loai"], _top_nc["ma"])
-                user_input = _cau_thay
 
         async def _persist_exchange(assistant_text: str):
             """Luu ca cau hoi va cau tra loi (ke ca smalltalk) vao lich su."""
@@ -4231,19 +4239,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
             })
 
-        # "Ngoai san luong ban con cung cap duoc thong tin gi?" la hoi VE SUN, khong
-        # phai hoi so lieu. Truoc day cau co chu "san luong" chay thang planner va
-        # nguoi dung nhan lai bang san luong hai lan lien.
-        # Ngoai pham vi -> noi thang "chua ho tro" + goi y man hinh MES, va GHI LOG.
-        _oos = _out_of_scope(user_input)
-        _unknown_fac = None if _oos else _unknown_factory_in_text(user_input)
-        if _oos or _unknown_fac:
-            if _oos:
-                _code = _oos
-                _msg = ktl.cau("oos_" + _code, locale) + ktl.cau("ngoai_pham_vi_duoi", locale)
-            else:
-                _code = "unknown_factory"
-                _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
+        # 1B.5: out-of-scope / no-tool / capability gates removed (fixed texts decided by regex before the LLM). The
+        # selector sees the tool catalogue and answers chat; _chat_via_llm gets the same catalogue. Kept: a factory
+        # name the registry does not know is never answered with another factory's numbers (number lock).
+        _unknown_fac = _unknown_factory_in_text(user_input)
+        if _unknown_fac:
+            _code = "unknown_factory"
+            _msg = ktl.cau("nha_may_la", locale, ten=_unknown_fac)
             logger.info("[NgoaiPhamVi] %s | %s", _code, str(user_input)[:200])
             await _persist_exchange(_msg)
             return JSONResponse(content={
@@ -4253,40 +4255,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "planner_result": {"data": [], "count": 0},
                 "abstain": {"reason": _code},
                 "chat_text": _msg,
-                "session_id": session_id,
-            })
-
-        # B65-4d luot 4: cau hoi can cong cu CHUA CO (dem serial, khung gio trong ngay, thong so may — lop trong
-        # ontology.chua_co_cong_cu, doi chieu tools.yaml) -> noi "chua ho tro" + cai lam duoc, 0 luot LLM. Chay
-        # truoc bo chon: de bo chon chay thi cau bi ep ve so tong nha may (H1860).
-        from app.planner.tool_selector import tra_loi_chua_co_cong_cu as _tl_cccc
-        _cccc = _tl_cccc(user_input, locale)
-        if _cccc:
-            _khoa_cccc, _msg = _cccc
-            _msg = _them_khung_chua_toi(_msg, user_input, locale)  # B76 v2: khung chua toi -> noi ro (van khong so)
-            logger.info("[ChuaCoCongCu] %s | %s", _khoa_cccc, str(user_input)[:200])
-            kiem_so.ghi_nguon(van_ban=_msg)  # cau co dinh, khong qua LLM
-            await _persist_exchange(_msg)
-            return JSONResponse(content={
-                "user_input": user_input,
-                "intent": {"intent": "chat", "source": "chua_co_cong_cu"},
-                "decision": {"mode": "abstain", "viz": None, "target": None},
-                "planner_result": {"data": [], "count": 0},
-                "abstain": {"reason": "chua_co_cong_cu:" + _khoa_cccc},
-                "chat_text": _msg,
-                "session_id": session_id,
-            })
-
-        if _is_capability_question(user_input):
-            cap_text = _capability_answer(user_input, locale)
-            kiem_so.ghi_nguon(van_ban=cap_text)  # B65-2: cau co dinh (vi du "thang 7 va 8"), khong qua LLM
-            await _persist_exchange(cap_text)
-            return JSONResponse(content={
-                "user_input": user_input,
-                "intent": {"intent": "chat", "source": "capability"},
-                "decision": {"mode": "chat", "viz": None, "target": None},
-                "planner_result": {"data": [], "count": 0},
-                "chat_text": cap_text,
                 "session_id": session_id,
             })
 
@@ -4324,12 +4292,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _ctx_ts["history"] = await context_manager.recent_turns(
                         session_id, user_id, limit=tool_selector.context_turns(),
                         exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
+                # 1B.5: the selector's verdict stands; no regex re-classifies it afterwards (E1/E4/E5 removed)
                 tool_plan = await tool_selector.select(user_input, _ctx_ts, locale)
-                # B53e3 (H07.4): "theo model thi sao?" bi LLM xep about_result / chat -> truy van theo chieu moi
-                tool_plan = tool_selector.ep_doi_chieu(tool_plan, user_input, saved_ctx or {})
-                # B65-4d (E5): chat nhung cau doi nha may / ky / loai du lieu cua bang dang xem ("thế còn TMS ?")
-                # -> None = du phong (cong tu khoa cu). Chay sau E1 (E1 da doi chat thanh data thi khong dung)
-                tool_plan = tool_selector.ep_khoi_chat(tool_plan, user_input, saved_ctx or {})
                 # MUSE-B108: only store a DATA question as the previous
                 # question (kind=data). Chat / about_result / thanks never
                 # reach here with kind=data, so they cannot overwrite it;
@@ -4345,30 +4309,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         raise
                     except Exception as _rerun_save_error:
                         logger.warning("[Rerun] saving previous question failed: %s", type(_rerun_save_error).__name__)
-                # B65-4c (E4): so cau voi CHINH bang vua xem (cot / chieu / nha may / ky). about_result ma bang
-                # thieu thu duoc hoi -> luong cu truy van lai; data + "bang vua roi" ma bang du -> doc bang cu.
-                _kp = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
-                _tro_bc = _tro_bang_cu(user_input)
-                if _kp == "about_result" or (_kp == "data" and _tro_bc):
-                    _cot_bc = None
-                    _rows_bc = None
-                    try:
-                        from app.cache.redis_cache import cache as _rc_bc
-                        _rows_bc = await _rc_bc.get_last_result(session_id)
-                        if isinstance(_rows_bc, list):
-                            _cot_bc = sorted({str(k) for r in _rows_bc[:50] if isinstance(r, dict) for k in r})
-                    except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
-                        raise
-                    except Exception:  # noqa: BLE001 — khong doc duoc bang thi chi so theo ngu canh
-                        _cot_bc = None
-                    tool_plan, _ly_do_bc = tool_selector.chinh_theo_bang_cu(
-                        tool_plan, user_input, saved_ctx or {}, _cot_bc or None, _tro_bc,
-                        rows=_rows_bc if isinstance(_rows_bc, list) else None)
-                    _bang_cu_khong_du = bool(_ly_do_bc)
             except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
-                logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)
+                logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> busy reply (1B.6)", type(_e).__name__)
                 tool_plan = None
         # 1B.4: what this turn decided, for the single save at the exit (_analyze_chinh)
         from app.planner import turn_record as _tr_sel
@@ -4376,18 +4320,47 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _tr_sel.note_plan(tool_plan)
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
+        # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho
         _chi_kho = False
-        if _kind_chon == "chat":
-            # E3: "luot quet" khong co cong cu API -> bo chon tra chat la du kien; khoi B10s2b2g phia sau can cau nay
-            try:
-                from app.planner.domain_registry import chu_de_chi_kho as _cdk_dt
-                _chi_kho = _cdk_dt(user_input) is True
-            except Exception:  # noqa: BLE001
-                _chi_kho = False
+
+        if tool_selector.ENABLED and not _bo_chon_quyet:
+            # 1B.6: the only understanding call failed. Busy (Groq limit / network) -> "overloaded, resend in N s",
+            # question kept for a resend; unusable plan -> ask the user to restate. Never a period menu, never a
+            # regex route (the keyword gates below ran here before 1B.5).
+            _fail = tool_selector.select_failure() or {"code": "loi_goi", "retry_in": 5}
+            _busy = _fail.get("code") in tool_selector.BUSY_CODES
+            logger.info("[OneBrain] selector failed: %s -> %s", _fail.get("code"), "busy" if _busy else "ask back")
+            if _busy:
+                try:
+                    from app.planner import rerun as _rerun_busy
+                    await context_manager.update_context(
+                        session_id, {"previous_question": _rerun_busy.record(user_input)})
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _busy_save_error:  # noqa: BLE001 - the reply still goes out
+                    logger.warning("[Rerun] saving busy question failed: %s", type(_busy_save_error).__name__)
+                _txt_fail = ktl.cau("llm_busy", locale, n=int(_fail.get("retry_in") or 5))
+            else:
+                _txt_fail = ktl.cau("llm_unclear", locale)
+            await _persist_exchange(_txt_fail)
+            _resp_fail = {
+                "user_input": user_input,
+                "intent": {"intent": "chat", "source": "llm_busy" if _busy else "llm_unclear"},
+                "decision": {"mode": "chat", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _txt_fail,
+                "session_id": session_id,
+            }
+            if _busy:
+                _resp_fail["retry_in"] = int(_fail.get("retry_in") or 5)
+            else:
+                _resp_fail["needs_clarification"] = True
+            return JSONResponse(content=_resp_fail)
 
         _strength = None
         _needs_rewriter_ok = False
-        if not _bo_chon_quyet or _chi_kho:
+        if not tool_selector.ENABLED and not _bo_chon_quyet:
+            # Selector switched off (TOOL_SCHEMA_ENABLED=false, tests / local only): legacy keyword gates
             # DU PHONG (bo chon None / E3): cong tu khoa cu, y nguyen 12273de.
             # Follow-up ("tuần này nhé", "chia nhỏ theo công đoạn giúp mình") không mang từ
             # khóa dữ liệu nên rơi vào nhánh chit-chat và mất hẳn ngữ cảnh. Không đoán bằng

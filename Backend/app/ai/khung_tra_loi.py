@@ -541,6 +541,17 @@ _CAU: Dict[str, tuple] = {
                    "%(loai)s chart by **%(x)s** for the table you just viewed (%(y)s).",
                    "방금 보신 표를 **%(x)s** 기준 %(loai)s 차트로 그렸습니다 (%(y)s)."),
     "ve_bieu_do_duoc": ("Được. ", "Yes. ", "네. "),
+    # 1B.6: the understanding call failed (Groq rate limit / network): never a period menu, never a guess
+    "llm_busy": ("Sun đang quá tải, bạn gửi lại câu hỏi sau %(n)d giây nhé.",
+                 "Sun is overloaded right now; please send your question again in %(n)d seconds.",
+                 "Sun이 지금 과부하 상태입니다. %(n)d초 후에 질문을 다시 보내 주세요."),
+    # 1B.6: the LLM answered but its plan was unusable: ask the user to restate, do not route by regex
+    "llm_unclear": ("Mình chưa hiểu rõ câu hỏi. Bạn nói rõ giúp mình cần xem số liệu gì (ví dụ sản lượng, lỗi, OEE), "
+                    "ở nhà máy nào và trong khoảng thời gian nào nhé.",
+                    "I did not quite understand the question. Please say which data you need (e.g. output, defects, "
+                    "OEE), for which factory and which period.",
+                    "질문을 정확히 이해하지 못했습니다. 어떤 데이터(예: 생산량, 불량, OEE)를 어느 공장, 어느 기간으로 "
+                    "보실지 알려 주세요."),
     "ve_bieu_do_chua_co_bang": (
         "Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo "
         "line”), rồi bảo “vẽ biểu đồ cột” là mình dựng ngay trên bảng đó.",

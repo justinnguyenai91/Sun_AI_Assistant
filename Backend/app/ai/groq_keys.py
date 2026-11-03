@@ -181,6 +181,13 @@ def _soonest_wait(now: float) -> float:
     return max(0.0, min(_cooldown.get(k, 0.0) for k in _keys) - now)
 
 
+def soonest_wait() -> float:
+    """Seconds until the first Groq key is usable again (0 = one is free now)."""
+    _load()
+    with _lock:
+        return _soonest_wait(time.monotonic()) if not _usable(time.monotonic()) else 0.0
+
+
 def penalize(key: str, seconds: float, reason: str = "") -> None:
     seconds = max(1.0, min(float(seconds or 1.0), _MAX_COOLDOWN))
     with _lock:

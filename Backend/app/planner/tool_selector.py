@@ -167,33 +167,24 @@ _RULES = (
 )
 
 
-# B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Chi noi vao prompt khi HIEU_CAU_KHUNG = bong | bat; thieu /
-# tat / gia tri la -> prompt + payload giong tung byte ban cu. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
+# B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
 # khong doc "khung" (truong moi nam trong object con). Danh muc gia tri lay tu khoi `khung:` cua ontology.yaml.
-def _che_do_co(ten_co: str) -> str:
-    """Doc co moi lan goi: chi bong/bat moi bat, thieu/tat/gia tri la -> tat."""
-    v = str(os.getenv(ten_co) or "").strip().lower()
-    return v if v in ("bong", "bat") else "tat"
 
 
 def one_brain() -> bool:
-    """1B.3: one LLM call understands the question (frame and time included). On unless ONE_BRAIN=tat;
-    the old multi-call path stays reachable only until 1B.5 removes it."""
-    return str(os.getenv("ONE_BRAIN") or "").strip().lower() != "tat"
+    """1B.3/1B.5: one LLM call understands the question (frame and time included). Always on: the ONE_BRAIN flag
+    and the old multi-call path were removed in 1B.5; kept as a function so call sites read as before."""
+    return True
 
 
 def che_do_khung() -> str:
-    """Doc moi lan goi (nhu tra_kho_chat_bat): tat bang env la tat ngay."""
-    if one_brain():
-        return "bat"
-    return _che_do_co("HIEU_CAU_KHUNG")
+    """1B.5: the frame is always part of the one understanding call (HIEU_CAU_KHUNG no longer read)."""
+    return "bat"
 
 
-# 3.2-G2: co thoi_gian, doc cung cach co khung (tat mac dinh). tat -> prompt + cache key giong tung byte goc.
 def che_do_thoi_gian() -> str:
-    if one_brain():
-        return "bat"
-    return _che_do_co("HIEU_CAU_THOI_GIAN")
+    """1B.5: the time frame is always part of the one understanding call (HIEU_CAU_THOI_GIAN no longer read)."""
+    return "bat"
 
 
 def _env_int(name: str, default: int, low: int, high: int) -> int:
@@ -212,6 +203,21 @@ def context_turns() -> int:
 def context_token_cap() -> int:
     """1B.3: token cap of the HISTORY block, estimated as chars / 4 (plan name TRAN_TOKEN_NGU_CANH)."""
     return _env_int("CONTEXT_TOKEN_CAP", 600, 50, 8000)
+
+
+def busy_wait_cap() -> int:
+    """1B.6: longest wait (seconds) for a rate-limited Groq before the one retry of the understanding call."""
+    return _env_int("LLM_BUSY_WAIT_CAP_S", 8, 0, 30)
+
+
+# 1B.6: why the last select() of this request returned None. {"code": 429 | timeout | loi_goi | khong_key |
+# json_hong | invalid, "retry_in": seconds} - app.py tells a busy turn (reply "overloaded") from an unclear one
+_select_failure: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_select_failure", default=None)
+BUSY_CODES = ("429", "timeout", "loi_goi", "khong_key")
+
+
+def select_failure() -> Optional[dict]:
+    return _select_failure.get()
 
 
 _HISTORY_QUESTION_CHARS = 300
@@ -1044,76 +1050,19 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
 
 
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
-    """Doi chieu ket qua cua LLM voi LOI GOC cua nguoi dung.
-
-    LLM chon cong cu tot, nhung van hay them/bot theo y no: tu them chieu "thang",
-    quen chieu "theo may", doi moc thoi gian. Nhung thu nguoi dung GO RO thi phai
-    thang — day la cung nguyen tac da dung cho duong cu.
-    """
+    """Turn the LLM's period frame into dates (code computes, the LLM never fills dates) and keep only
+    dimensions of the tool's closed set. 1B.5: nothing here overrides the LLM's tool, factory, codes or
+    dimensions from the user's words any more (those regex overrides were removed)."""
     if not plan or plan.get("kind") != "data" or not text:
         return plan
     from .domain_registry import get_registry
-    from .scope_filters import is_factory_code
 
     ctx = ctx or {}
-    ctx_gb = ctx.get("last_group_by") or []
-    ctx_gb = [ctx_gb] if isinstance(ctx_gb, str) else list(ctx_gb)
-    ctx_entity = ctx.get("last_entity")
     args = plan.setdefault("args", {})
     reg = get_registry()
 
-    # 0) Tu khoa UU TIEN trong cau goc ("PO dang chay" -> lich san xuat) thang
-    #    lua chon cua LLM — cung quy tac voi duong cu. 19/09: 120b chon bang san
-    #    luong cho "Liet ke PO dang chay hom qua" -> sai bang.
-    try:
-        prio = reg.priority_entity(str(text))
-    except Exception:
-        prio = None
-    if prio and prio != plan.get("entity"):
-        t_prio = next((t for t in tools() if t.get("entity") == prio), None)
-        if t_prio:
-            logger.info("[Schema] tu khoa uu tien trong cau goc -> %s (thay cho %s)", t_prio["name"], plan.get("tool"))
-            plan["tool"], plan["entity"] = t_prio["name"], prio
-
     tool = tool_by_name(str(plan.get("tool") or "")) or {}
     allowed = [str(x) for x in (tool.get("group_by") or [])]
-
-    # 1) Nha may nguoi dung tu go
-    for tok in _ten_nha_may_trong(text):
-        if is_factory_code(tok):
-            if args.get("factory") != tok:
-                logger.info("[Schema] nha may theo cau goc: %s (thay cho %s)", tok, args.get("factory"))
-            args["factory"] = tok
-            break
-
-    # 1b) B53b1: MA LINE nguoi dung go ("rieng line MO01 thi sao?") thang LLM — H13.4 LLM bo trong lineCode.
-    #     Chi nhan ma co CA chu VA so, ASCII: "line 8" (so thu tu) / "line SHAFT" (ten goi) de ten_goi_map lo.
-    #     >= 2 ma ("line FC01 va FC02") -> khong doan, bo ca ma LLM tu chon (loc mot line la sai pham vi).
-    t_line = str(text)[:HOI_SAU_CAU_TOI_DA]
-    ma_line = [] if _ky_tu_an_canh_ma(t_line) else _ma_line_trong_cau(t_line)
-    if len(ma_line) == 1 and _ma_line_chu_va_so(ma_line[0]):
-        if args.get("line") != ma_line[0]:
-            logger.info("[Schema] line theo cau goc: %s (thay cho %s)", ma_line[0], args.get("line"))
-        args["line"] = ma_line[0]
-    elif len(ma_line) >= 2 and args.get("line"):
-        logger.info("[Schema] cau neu %d ma line %s -> bo line LLM chon (%s)", len(ma_line), ma_line, args["line"])
-        args.pop("line", None)
-
-    # 1c) B53e2 (H10.3): MA MAY nguoi dung go (ke ca "may do" app.py da thay bang ma may vua chi ra) thang LLM — LLM
-    #     tung chon dung bang dung may nhung bo trong equipment -> tra lai ca bang. Chi bang co chieu may; cau neu
-    #     >= 2 ma may -> khong doan mot ma.
-    if "equipment" in allowed:
-        from .scope_filters import extract_multi_codes, extract_scope_filters
-
-        try:
-            ma_may = extract_scope_filters(t_line).get("equipmentCode")
-            nhieu_may = len(extract_multi_codes(t_line).get("equipmentCode") or []) >= 2
-        except Exception:
-            ma_may, nhieu_may = None, True
-        if ma_may and not nhieu_may:
-            if args.get("equipment") != ma_may:
-                logger.info("[Schema] may theo cau goc: %s (thay cho %s)", ma_may, args.get("equipment"))
-            args["equipment"] = ma_may
 
     # 2) MOC THOI GIAN: chi lay tu bo doc xac dinh (config/time_expressions.yaml),
     #    KHONG BAO GIO tu ngay LLM dien. 18/09 LLM dien dung "hom nay", 19/09 cung
@@ -1206,7 +1155,9 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                             DEM_THOI_GIAN_BAT["khong_moc"] += 1
                     else:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
-    period = None if moc_bat else time_expressions.find(str(text))
+    # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
+    _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
+    period = None if (moc_bat or _llm_no_period) else time_expressions.find(str(text))
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
@@ -1247,60 +1198,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
 
     gb = [g for g in (args.get("group_by") or []) if g in allowed]
 
-    # 3) Chieu thoi gian chi giu khi nguoi dung noi ro ("theo thang", "tung ngay")
-    if not _EXPLICIT_TIME_GROUP.search(str(text)):
-        # B70a: "교대별 / 조별 / các ca" la chia theo ca nguoi dung noi ro (mau tren chi co vi/en) — bo chieu shift o day
-        # thi cong ca app.py hoi lai mai, ke ca khi nguoi dung go dung vi du trong cau huong dan
-        try:
-            from .dau_hieu_ca import CHIA_THEO_CA, loai_ca
-            _giu_ca = loai_ca(str(text)) == CHIA_THEO_CA
-        except Exception:  # noqa: BLE001 — khong chac -> bo nhu cu
-            _giu_ca = False
-        drop = [g for g in gb if g in _TIME_DIMS and not (_giu_ca and g == "shift")]
-        if drop:
-            logger.info("[Schema] bo chieu thoi gian LLM tu them: %s", drop)
-            gb = [g for g in gb if g not in drop]
-
-    # 4) Chieu nguoi dung go ro ma LLM bo sot ("theo may", "theo line")
-    for d in (reg.parse_group_by(str(text)) or []):
-        if d in allowed and d not in gb and d not in _TIME_DIMS:
-            logger.info("[Schema] them chieu theo cau goc: %s", d)
-            gb.append(d)
-
-    # 5) Liet ke nhieu thang = muon SO SANH -> gom theo thang
-    if _MONTH_LIST.search(str(text)) and "month" in allowed and "month" not in gb:
-        logger.info("[Schema] cau liet ke nhieu thang -> them chieu thang")
-        gb.append("month")
-
-    # 5b) "loi nhieu nhat cua moi line", "loai loi", "top 5 loi": muon biet LOAI
-    #     loi -> chia theo symptom (cung quy tac voi duong cu). LLM hay chi dua
-    #     "line" -> bang tong loi theo line, mat cau tra loi "loi gi" (19/09).
-    #     Nhu duong cu: bo chieu thoi gian de bang line x loai loi con doc duoc.
-    if "symptom" in allowed and "symptom" not in gb and (
-            _SYMPTOM_ASK.search(str(text))
-            or (ctx_entity == "defect" and plan.get("entity") == "defect" and _SYMPTOM_ASK_NOI.search(str(text)))):
-        drop = [g for g in gb if g in _TIME_DIMS]
-        gb = [g for g in gb if g not in _TIME_DIMS] + ["symptom"]
-        logger.info("[Schema] cau hoi LOAI loi -> them chieu symptom%s",
-                    (" (bo %s)" % drop) if drop else "")
-
-    # 6) Cau tiep noi chi doi mot thu ("how about DJVN ?") phai GIU chieu nhom
-    #    cua cau truoc, neu khong bang bi gop lai va mat cot line.
-    if not gb and ctx_gb and plan.get("entity") == ctx_entity:
-        keep = [g for g in ctx_gb if g in allowed]
-        if keep:
-            logger.info("[Schema] giu chieu nhom cua cau truoc: %s", keep)
-            gb = keep
-
-    # 7) B53b1: "line nao giam nhieu nhat?" tren ky >= 2 thang (ke ca ky ke thua) -> phai co chieu thang canh
-    #    line, khong thi bang chi con tong T7+T8 moi line va khong tinh duoc muc giam (H03.3). Xet SAU buoc 3
-    #    (buoc 3 bo chieu thoi gian LLM tu them) va sau buoc 6 (line ke thua tu cau truoc).
-    if ("line" in gb and "month" in allowed and "month" not in gb and len(gb) < 2
-            and _THAY_DOI_RE.search(str(text)[:HOI_SAU_CAU_TOI_DA])
-            and _so_thang(args.get("from"), args.get("to")) >= 2):
-        logger.info("[Schema] hoi muc tang/giam tren ky %s..%s -> them chieu thang", args.get("from"), args.get("to"))
-        gb.append("month")
-
+    # 1B.5: dimensions are the LLM's (window + state); only the closed set of the tool is checked above.
     if gb:
         args["group_by"] = gb[:2]
     else:
@@ -1866,7 +1764,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         with meter.purpose("tool_select"):
             data = await groq_keys.chat_async(payload, timeout=TIMEOUT)
     except Exception as e:
-        logger.warning("[Schema] khong goi duoc LLM: %s -> dung luong cu", e)
+        logger.warning("[Schema] khong goi duoc LLM: %s -> busy reply (1B.6)", type(e).__name__)
         out["loi"] = _ma_loi(e)
         return out
 
@@ -1880,7 +1778,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
     obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
     if not obj:
-        logger.warning("[Schema] khong doc duoc JSON tra ve -> dung luong cu")
+        logger.warning("[Schema] khong doc duoc JSON tra ve -> ask back (1B.6)")
         out["loi"] = "json_hong"
         return out
     out["obj"] = obj
@@ -1903,6 +1801,55 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     return out
 
 
+def _failure(code: str) -> dict:
+    """Failure record of select(); retry_in = seconds until a Groq key is free again (at least 5)."""
+    import math
+
+    from ..ai import groq_keys
+
+    try:
+        wait = float(groq_keys.soonest_wait())
+    except Exception:  # noqa: BLE001 - no key state -> default wait
+        wait = 0.0
+    return {"code": str(code), "retry_in": max(5, int(math.ceil(wait)))}
+
+
+async def _retry_when_limited(kq: dict, user_input: str, ctx: dict, locale: str) -> dict:
+    """1B.6: every key rate-limited -> wait until the soonest key is free, within busy_wait_cap(), and call ONCE
+    more. A longer wait, or any other failure, is returned as is (the caller replies "overloaded")."""
+    if not isinstance(kq, dict) or kq.get("loi") != "429":
+        return kq
+    import asyncio
+
+    from ..ai import groq_keys
+
+    try:
+        wait = float(groq_keys.soonest_wait())
+    except Exception:  # noqa: BLE001
+        wait = 0.0
+    cap = busy_wait_cap()
+    if cap <= 0 or wait > cap:
+        logger.info("[Schema] groq limited, soonest key in %.0fs > cap %ds -> busy reply", wait, cap)
+        return kq
+    await asyncio.sleep(wait + 0.2)
+    logger.info("[Schema] groq limited, waited %.1fs, one retry", wait)
+    return await goi_tool_select(user_input, ctx, locale)
+
+
+def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
+    """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule parsers
+    AFTER the LLM picked the tool. None = not one of these tools. A parser that finds nothing keeps the LLM's
+    tool and asks for the missing code instead of switching tools."""
+    tool = str(plan.get("tool") or "")
+    if tool == "truy_vet":
+        return truy_vet_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["ma"])
+    if tool == "dem_serial":
+        return scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx) or None
+    if tool == "hoi_sau":
+        return hoi_sau_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["line"])
+    return None
+
+
 async def select(user_input: str, saved_context: dict, locale: str = "vi",
                  luot: Optional[dict] = None) -> Optional[dict]:
     """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc.
@@ -1913,76 +1860,31 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not isinstance(luot, dict):
         # Cau di luat (khong qua goi_tool_select) khong duoc thay khung cua cau truoc trong cung context
         _khung_luot.set(None)
-    _ctx0 = saved_context if isinstance(saved_context, dict) else {}
-    # 4.4 round 2: scan-count questions (trigger phrase in tools.yaml) go to the two-source
-    # scan_count service before dem_serial; without a trigger nothing changes here.
-    _sc = scan_count_plan(user_input, _ctx0)
-    if _sc:
-        _tv_sc = truy_vet_plan(user_input, _ctx0)
-        if _tv_sc and not _tv_sc.get("missing"):
-            return _tv_sc
-        logger.info("[Schema] scan count (nhan bang luat, khong goi LLM)")
-        return _sc
-    # B66: dem so serial cua mot may trong khung gio (luat, 0 LLM) — truoc truy vet; ma nhan thi nhuong truy vet
-    # Truy vet co ma cu the thang khi hai luat cung khop (dem_serial_plan da nhuong, day la chot lan nua)
-    _ds = dem_serial_plan(user_input, _ctx0)
-    if _ds:
-        _tv0 = truy_vet_plan(user_input, _ctx0)
-        if _tv0 and not _tv0.get("missing"):
-            return _tv0
-        logger.info("[Schema] dem serial (nhan bang luat, khong goi LLM)")
-        return _ds
-    # B10b-2c: truy vet truoc hoi sau / about_result / bo chon LLM (ke ca khi TRA_KHO_CHAT bat)
-    _tv = truy_vet_plan(user_input, _ctx0)
-    if _tv:
-        logger.info("[Schema] truy vet (nhan bang luat, khong goi LLM): %s %s",
-                    {k: v for k, v in _tv["args"].items() if k != "ma"}, _tv.get("missing") or "")
-        return _tv
-    # B11b2: hoi sau truoc about_result ("vi sao loi ... tang" khop ca hai)
-    _hs = hoi_sau_plan(user_input, _ctx0)
-    if _hs:
-        logger.info("[Schema] hoi sau (nhan bang luat, khong goi LLM): %s %s", _hs["args"], _hs.get("missing") or "")
-        return _hs
-    if _ctx0.get("last_entity") and _ABOUT_RESULT_RE.search(str(user_input or "")):
-        logger.info("[Schema] cau hoi ve bang vua xem (nhan bang luat, khong goi LLM)")
-        return {"kind": "about_result"}
     ctx = saved_context if isinstance(saved_context, dict) else {}
     # B65-5 L2a: luot = ket qua goi_tool_select da goi truoc (L3a goi truoc 8 cong) -> KHONG goi LLM lan hai
     if isinstance(luot, dict):
         kq = luot
-    elif che_do_thoi_gian() != "tat" and not one_brain():
-        _thoi_gian_luot.set(None)
-        try:
-            import asyncio as _asyncio
-            from .time_understanding import understand_time as _understand_time
-            kq, _time_frame = await _asyncio.gather(goi_tool_select(user_input, ctx, locale), _understand_time(user_input, locale))
-        except Exception:
-            kq = await goi_tool_select(user_input, ctx, locale)
-            _time_frame = None
-        if isinstance(_time_frame, dict) and (_time_frame.get("kieu") or _time_frame.get("loi")):
-            _thoi_gian_luot.set(_time_frame)
     else:
-        # 1B.3: one brain -> the only understanding call; the time frame comes from this same call
+        # 1B.3: the only understanding call; the time frame comes from this same call
         _thoi_gian_luot.set(None)
         kq = await goi_tool_select(user_input, ctx, locale)
+        kq = await _retry_when_limited(kq, user_input, ctx, locale)
+    _select_failure.set(None)
     if isinstance(kq.get("plan_cache"), dict):
         return kq["plan_cache"]
     obj = kq.get("obj")
     if not obj:
+        _select_failure.set(_failure(kq.get("loi") or "json_hong"))
         return None
     plan = _validate(obj, ctx)
     if not plan:
+        _select_failure.set(_failure("invalid"))
         return None
-    if plan.get("kind") == "about_result" and _names_data(user_input) and _khac_ngu_canh(user_input, ctx):
-        # E2 (dinh_tuyen.BANG_UU_TIEN): "Liet ke PO dang chay hom qua" tung bi xep nham la hoi ve bang cu
-        # roi tra lai bang cu -> de luong cu phan loai. B65-4: chi khi cau neu thu KHAC bang dang xem; gop y
-        # "sao lai phan dinh KPI khi dang san xuat" neu dung thuc the cu -> giu about_result (loi 13/10).
-        logger.info("[Schema] cau co neu loai du lieu/thoi gian nhung bi xep la 'hoi ve bang cu' -> dung luong cu")
-        return None
-    if plan.get("kind") == "about_result" and not (ctx.get("last_entity") or ctx.get("last_time_from")):
-        # Chua hoi gi truoc do thi khong the la "hoi ve bang vua xem" -> de duong cu lo.
-        logger.info("[Schema] bao 'hoi ve bang vua xem' nhung phien chua co bang nao -> dung luong cu")
-        return None
+    # 1B.5: the LLM chose the tool; rule parsers of these tools only extract their codes / windows
+    rule_plan = _rule_tool_params(plan, user_input, ctx)
+    if rule_plan is not None:
+        logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
+        return rule_plan
     plan = reconcile_with_text(plan, user_input, ctx)
 
     logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
