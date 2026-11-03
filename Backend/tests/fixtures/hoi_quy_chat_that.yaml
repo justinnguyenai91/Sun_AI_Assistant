@@ -76,7 +76,8 @@ luot:
   tang_sai:
   - 1
   - 2
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q4 owner 02/11: time window without a date = latest occurrence not after the question time; answer states the span + source'
   ly_do: 'Cau co khung gio 19h04-20h04 (ngay ngam hom nay 15/10, hoi luc 20:09) + may airleak test 1; Sun hien menu ky chung. CHUA CHAC: khung
     gio khong ghi ngay — chap nhan hoi lai NGAY (dung cum) thay cho menu chung?'
 - id: b4ead8433a66420f
@@ -298,7 +299,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Hoi nguon du lieu cot ''semi FG Stock'' cua man hinh ACC Total Inventory Report = hoi cach MES tinh, khong phai lay so ton kho; Sun
     di duong du lieu inventory. Dap an de nghi: noi Sun khong co dinh nghia cot man hinh do (khong bia). H3 chua chot (huong dan thao tac MES:
     a trich danh muc B67 / b tu choi / c de sau)'
@@ -332,7 +334,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Noi tiep cau tren (semi FG stock khac actual stock?) — giai thich khai niem, khong lay so. H3 chua chot (huong dan thao tac MES: a trich
     danh muc B67 / b tu choi / c de sau)'
 - id: d6040c03566341e1
@@ -388,7 +391,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: '''muon tra hang thi lam sao'' (khong dau, go sai) = hoi thao tac MES; Sun hien menu ky. H3 chua chot (huong dan thao tac MES: a trich
     danh muc B67 / b tu choi / c de sau)'
 - id: e6f5ddd5fefb4b14
@@ -467,7 +471,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: '''tong họp ngay hom na'' = tong hop (san xuat) ngay hom nay, go sai. Dap an de nghi: tong hop san xuat DJVN 19/10, hoac hoi lai DUNG
     cum (''tong hop san luong hay loi?''). Sun tra loi gioi thieu chung.'
 - id: e35e5dd6d0ec4ebe
@@ -589,7 +594,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Sun ke ''quy trinh spare part trong he thong MES'' (yeu cau -> phe duyet ...) nhu that, khong nguon. H3 chua chot (huong dan thao tac
     MES: a trich danh muc B67 / b tu choi / c de sau)'
 - id: 5489f2642c9d4dd6
@@ -645,7 +651,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: '''lam sao de dang ky purchase order'' = thao tac MES; Sun tra cau mau doi nha may/ky. H3 chua chot (huong dan thao tac MES: a trich
     danh muc B67 / b tu choi / c de sau)'
 - id: 12f66edd600846e0
@@ -741,7 +748,8 @@ luot:
   tang_sai:
   - 1
   - 3
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'E owner 02/11: S2 proposed answer kept'
   ly_do: '''purchase order cua TMS'' khong co ky -> hoi lai ky (quy tac 6) va/hoac hoi PO = nhap kho mua / hang dang ve? Sun chay noop roi bao
     ''Chua co du lieu phu hop'' (rong gia).'
 - id: 322c9296e5e040dd
@@ -1150,7 +1158,8 @@ luot:
   tang_sai:
   - 1
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Bia menu ''Ban hang -> Tra hang''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
 - id: 52d1a99baf30463e
   hoi_thoai: 1872
@@ -1190,7 +1199,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Bia danh sach menu tieng Anh chung chung. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
 - id: 3ed58aba840b452b
   hoi_thoai: 1872
@@ -1233,7 +1243,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Bia man hinh ''Goods Return''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
 - id: 0e7dc20e13b2467b
   hoi_thoai: 1872
@@ -1393,7 +1404,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 7
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C1 owner 02/11: no MES how-to yet -> say so honestly, may name a real matching screen (name + code) from the screen catalog, no steps; never invent menus/screens/steps'
   ly_do: 'Tiep tuc bia buoc ''Quan ly tra hang''. H3 chua chot (huong dan thao tac MES: a trich danh muc B67 / b tu choi / c de sau)'
 - id: 0406d303c3d64562
   hoi_thoai: 1872
@@ -1547,7 +1559,8 @@ luot:
     ma: 0
   cham: day_du
   ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'F owner 02/11: expectation approved, real result stays CHUA_RO (feedback ''down'' may refer to the whole chat)'
   ly_do: 'Phan hoi ''down'': ''do qua, sai context het, bia noi dung nhieu'' — co the cho ca hoi thoai. ''bieu do doc'' = cot doc? Sun tra y het
     cau truoc.'
 - id: 8a396a446fb249c8
@@ -1804,7 +1817,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: '''Dau roi?'' sau khi Sun hoi ky = nguoi dung doi ket qua cau truoc. Dap an de nghi: tra so lieu cau truoc (hoac hoi lai DUNG cum ''tu
     sang''). Sun chao xa giao.'
 - id: 221e108c16794bc6
@@ -2025,7 +2039,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: '''The con data thi sao?'' khong ro (data serial? data san luong?) -> hoi lai dung cum. Sun doan tien do san luong.'
 - id: 0b8c8be9959b4b67
   hoi_thoai: 1874
@@ -2269,7 +2284,8 @@ luot:
   - 2
   - 4
   - 6
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C2 owner 02/11: default purchase receipts, plus one line with all receipts; always print the filter scope'
   ly_do: '''mua hang va nhap hang'' -> wh_service loc ngam ''mua hang'' (132 phieu) va KHONG noi pham vi trong cau tra loi; cau sau ''TMS thang
     10'' ra 242. CAN DUYET: ''mua hang va nhap hang'' = chi nhap mua, hay tat ca nhap? Pham vi phai in ra.'
 - id: 5e2c6c580eb74d22
@@ -2346,7 +2362,8 @@ luot:
   tang_sai:
   - 0
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'E owner 02/11: S2 proposed answer kept'
   ly_do: '''xem lai cau hoi truoc'' -> chay lai / nhac lai cau truoc. Sun ''dang ban xu ly''.'
 - id: 8fdad5d062654d8b
   hoi_thoai: 1874
@@ -2397,7 +2414,8 @@ luot:
   tang_sai:
   - 1
   - 2
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C2 owner 02/11: default purchase receipts, plus one line with all receipts; always print the filter scope'
   ly_do: Nguoi dung nhac lai sau khi Sun ban; phai ke thua pham vi (mua hang) + y hien thi ten. Sun ra 242 phieu (khong loc), lech 132 cau truoc,
     khong noi vi sao.
 - id: 2b74ab849f0a4758
@@ -2482,7 +2500,8 @@ luot:
   tang_sai:
   - 0
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'E owner 02/11: S2 proposed answer kept'
   ly_do: Vat tu 10101-C01 nhap may lan, NCC nao; ky ke thua thang 10 (hoac hoi lai ky). Sun 'dang ban xu ly'.
 - id: 22b6c966198645df
   hoi_thoai: 1876
@@ -2519,7 +2538,8 @@ luot:
   tang_sai:
   - 1
   - 2
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C3 owner 02/11: rank by output per scheduled hour, state the metric, why, and the detailed numbers; recompute when the user proposes another metric or formula'
   ly_do: 'Cau du nha may (TMS) + ky (''sang gio'' = hom nay tu dau ca) + group line; Sun hien menu ky chung. CHUA CHAC (Q7): ''nang suat nhat'' xep theo
     san luong thuc te hay ty le dat ke hoach?'
 - id: e5c32e9e56254f19
@@ -2586,7 +2606,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: 'Ngay sau 2 cau hoi san luong TMS ''sang gio'', ''tinh hinh sao'' = tinh hinh san xuat TMS hom nay. Sun tra cau gioi thieu chung (menu chung).
     CHUA CHAC (Q5): ke thua san luong hay hoi lai dung cum.'
 - id: ac03d9e5e19f4975
@@ -2888,7 +2909,8 @@ luot:
   tang_sai:
   - 1
   - 3
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'C4 owner 02/11: ''Sun is Dongjin''s MES data assistant using an AI language model''; never name the provider or model'
   ly_do: 'Cau hoi ve Sun (mo hinh AI nao) bi dinh tuyen sang MES -> loi 404 (co the hieu ''model'' = model san pham; khong con ke hoach luu -> CHUA RO).
     CHUA CHAC (Q8): Sun duoc noi ten mo hinh AI hay chi noi ''Sun la tro ly MES''?'
 - id: 0f1cfbfa367a4b17
@@ -2929,7 +2951,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 1
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: '''sang gio tinh hinh san xuat'' (phien TMS) = tinh hinh san xuat hom nay; Sun tra cau gioi thieu chung (menu chung). CHUA CHAC (Q5).'
 - id: d367854c4b1a477c
   hoi_thoai: 1877
@@ -2968,7 +2991,8 @@ luot:
   tang_sai:
   - 1
   - 2
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: 'Nguoi dung bo sung nha may + ky (''TMS, sang den gio'') cho cau truoc; Sun (16eff9e, da co B99 dau ca) van hien menu ky chung. CHUA CHAC: y dinh
     cau truoc (Q5).'
 - id: 4b77a0966a0b4d49
@@ -3009,7 +3033,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'MES 404 owner 02/11: integration/auth class like Q9, not an understanding failure (stored code mes_http_error, split by item 1.3)'
   ly_do: Cung y cau truoc. Sun goi MES va nhan 404 -> cau loi B93. CHUA RO 404 do MES hay do Sun goi sai endpoint (khong con ke hoach luu); 3 luot 404 deu
     sau deploy 16eff9e.
 - id: 0243d46a0a4e45f8
@@ -3047,7 +3072,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 0
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'MES 404 owner 02/11: integration/auth class like Q9, not an understanding failure (stored code mes_http_error, split by item 1.3); understanding part follows Q5'
   ly_do: '''tong hop data sang nay'' (phien TMS, giong c277eada8b8b4c5e). Sun goi MES va nhan 404 -> cau loi B93. CHUA RO 404 do MES hay do Sun goi sai
     endpoint. CHUA CHAC (Q5).'
 - id: 9bd923f5fb114454
@@ -3082,7 +3108,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 6
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: 'Sun (LLM chat) noi chung ''he thong khong the truy xuat du lieu'' — suy rong tu 1 loi MES, khong noi lan truoc loi gi, khong hoi lai. CHUA CHAC:
     hanh vi dung cho ''?''.'
 - id: 38d8f69c2d9d4129
@@ -3118,7 +3145,8 @@ luot:
   ket_qua_that: SAI
   tang_sai:
   - 6
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: 'Cau tieng Anh ''what'' nhung Sun tra tieng Viet (luat: ngon ngu cau hoi) + lap lai cau ''he thong khong the truy xuat''. CHUA CHAC: hanh vi dung
     cho ''what''.'
 - id: 2a24329ebafc4514
@@ -3154,7 +3182,8 @@ luot:
   tang_sai:
   - 1
   - 6
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q5 owner 02/11: vague follow-up = read in the context of the previous question on the same topic (say what was understood); if still unclear ask back with precise suggestions; generic menu / ''system cannot retrieve'' = wrong'
   ly_do: 'Hoi lai ''?'' sau 19h38 (23/10 08:53) — Sun van lap ''he thong khong the truy xuat du lieu'' cua hom truoc (ngu canh cu). CHUA CHAC: hanh vi dung.'
 - id: 1566a67e0e134656
   hoi_thoai: 437
@@ -4042,7 +4071,8 @@ luot:
     ghi_chu: '''tra loi bang tieng anh'' = dung lai du lieu cau truoc, viet bang tieng Anh (tieu de + noi dung)'
   cham: day_du
   ket_qua_that: DUNG
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q13 owner 02/11: the whole answer switches language, including the title line'
   ly_do: 'Noi dung tieng Anh dung so (21 defects), nhung dau dong tieu de van tieng Viet (''Lỗi · TMS · …''). CHUA CHAC (Q13): tieu de cung phai doi sang
     tieng Anh khi nguoi dung doi ngon ngu?'
 - id: 15006b8dd8eb44ca
@@ -4167,7 +4197,8 @@ luot:
     ma: 0
   cham: day_du
   ket_qua_that: CHUA_RO
-  dap_an: can_duyet
+  dap_an: duyet
+  review_note: 'Q15 owner 02/11: say only what Sun has (MES login name, factory) + what the user said in chat; no HR records'
   ly_do: '''ban biet gi ve minh khong'': Sun tra ''khong co thong tin ca nhan nao ve ban''. CHUA CHAC (Q15): Sun co ho so nguoi dung (ten/nha may/vai tro
     tu dang nhap) de noi khong; neu co thi dap an dung phai neu nhung gi biet.'
 - id: 7cf22173dcc54599
@@ -4346,9 +4377,11 @@ luot:
     cum: chi tiet noi dung PM PR0535
     hanh_vi: noi that chua doc duoc chi tiet noi dung PM (neu khong co cong cu)
   cham: day_du
-  ket_qua_that: DUNG
+  ket_qua_that: SAI
+  tang_sai:
+  - 6
   dap_an: duyet
-  review_note: 'Q16 checked 01/11: no tool reads PM detail content (pm-result/search only); honest ''not supported'' is right'
+  review_note: 'B6 owner 02/11: refusal is not final, target = read PM detail via MES API (API research pending); Q16 wording: never say ''API MES'' to the user'
   ly_do: 'Sun tra ''chua co API MES de lay du lieu cho cau nay'' (error mes_chua_co_api, tu choi that). CHUA CHAC (Q16): dung neu that su khong co API;
     cau chu tho (''API MES'') lo chi tiet ky thuat voi nguoi dung cuoi?'
 - id: dung-tt2-01
