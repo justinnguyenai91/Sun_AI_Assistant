@@ -514,6 +514,9 @@ _ONE_BRAIN_RULES = (
     "table on screen unless the question names others. Time comes ONLY from the words of CAU HOI: if it names no "
     "period, set thoi_gian kieu=khong_co (the code keeps the period of the table on screen, with its kind, or asks "
     "back when there is none). Never copy numbers or dates from HISTORY.\n"
+    "If the LAST HISTORY turn is type=ask_back and CAU HOI only supplies what it asked for (asked_back_missing: a "
+    "period, a factory, a line...), CAU HOI answers that question: kind=data with the tool, factory and filters of "
+    "that asked question plus the value CAU HOI gives. If CAU HOI is a new question or chat, ignore the ask_back.\n"
 )
 
 
@@ -1087,8 +1090,12 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _tg_inherited = False
         if isinstance(tg, dict) and tg.get("kieu") == "khong_co" and one_brain():
             from . import turn_record as _tr
-            _fr = _tr.frame_from_history((ctx or {}).get("history"))
-            if _fr and _fr.get("kieu") in _tr.RELATIVE_KINDS:
+            _hist = (ctx or {}).get("history")
+            _fr = _tr.frame_from_pending(_hist)
+            if not _fr:
+                _fr = _tr.frame_from_history(_hist)
+                _fr = _fr if _fr and _fr.get("kieu") in _tr.RELATIVE_KINDS else None
+            if _fr:
                 tg, _tg_inherited = _fr, True
                 logger.info("[ThoiGianBat] follow-up keeps frame kind %s", _fr.get("kieu"))
         if isinstance(tg, dict) and tg.get("kieu") and not tg.get("loi"):
@@ -1994,19 +2001,14 @@ def _top_order_by(plan: dict, user_input: str) -> Optional[Dict[str, str]]:
     """B09d2h: "top N" ma khong co order_by -> _sap_roi_cat tra du dong (luat 5), nguoi hoi "top 5" nhan ca bang.
     Dat order_by khi CHAC ca cot lan chieu; mot trong hai khong chac -> None (giu du dong, khong bia top N).
     Tieng Han / chu khac Latin: chua co tu chieu -> None (de viec sau them synonym)."""
-    from ..ai.chi_ra_top import _chuan
-
     raw = str(user_input or "")
-    s = _chuan(raw)
-    tang, giam, chan = _chieu_top(raw)
-    if chan:
+    # 1B.5: the direction is the LLM's khung.sap_xep (checked by hieu_cau._sap_xep against ontology.khung.sap_xep_tu:
+    # "top" alone = giam, an ambiguous word like "worst" is dropped). No checked direction -> no order (all rows).
+    sx = (khung_luot() or {}).get("sap_xep") if isinstance(khung_luot(), dict) else None
+    chieu = sx.get("chieu") if isinstance(sx, dict) else None
+    if chieu not in ("tang", "giam"):
         return None
-    # "cao nhat va thap nhat" -> mo ho. "top" khong kem tu chieu nao = lon nhat (nghia thong dung cua "top");
-    # "top 5 line thap" / "top 5 line thap nhat" -> chieu theo tu thap.
-    if tang and giam:
-        return None
-    if not tang and not giam and not re.search(r"\btop\b", s):
-        return None
+    tang = chieu == "tang"
     metric = _metric_cua_cau(raw)
     if metric is None:
         args = plan.get("args") or {}

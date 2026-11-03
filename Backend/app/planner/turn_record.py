@@ -83,6 +83,22 @@ def frame_from_history(turns: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
+def frame_from_pending(turns: Any) -> Optional[Dict[str, Any]]:
+    """1B.5: the previous turn asked back for something other than the period (factory, line...) and had a period
+    frame -> that frame, any kind (the answer "TMS" keeps "hom qua" of the asked question). None otherwise."""
+    if not isinstance(turns, list) or not turns:
+        return None
+    ans = turns[-1].get("answer") if isinstance(turns[-1], dict) else None
+    rec = ans.get("turn_record") if isinstance(ans, dict) else None
+    if not isinstance(rec, dict) or rec.get("question_type") != "ask_back":
+        return None
+    missing = [str(m) for m in (rec.get("asked_back_missing") or [])]
+    if any(m in ("period", "ky", "khung_gio") for m in missing):
+        return None
+    fr = (rec.get("period") or {}).get("frame") if isinstance(rec.get("period"), dict) else None
+    return dict(fr) if isinstance(fr, dict) and fr.get("kieu") not in (None, "khong_co", "khong_ro") else None
+
+
 def _rows(payload: Dict[str, Any]) -> Optional[int]:
     pr = payload.get("planner_result")
     if isinstance(pr, dict):

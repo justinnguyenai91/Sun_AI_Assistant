@@ -425,12 +425,7 @@ def _capability_answer(text: str, locale: str) -> str:
 from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
 
 
-# Yeu cau VE BIEU DO. Tach rieng: day la lenh hien thi, khong phai cau hoi
-# so lieu, va cung khong duoc de LLM tu tra loi (no bia ra huong dan Excel).
-_CHART_RE = re.compile(
-    r"(bi[\u1ec3e]u\s*[\u0111d][\u1ed3o]|\u0111[\u1ed3o]\s*th[\u1ecbi]|do\s*thi|chart|graph|plot)", re.IGNORECASE)
-_CHART_VERB_RE = re.compile(
-    r"(v[\u1ebde]|ve\b|hi[\u1ec3e]n|hien|show|draw|render|plot|l[\u00eae]n|xem)", re.IGNORECASE)
+# Chart type words, read only to pick the chart type when the LLM gave none (1B.5: routing is the LLM's).
 _CHART_TYPES = [
     ("line", r"(\u0111\u01b0\u1eddng|duong|line\s*chart|xu\s*h\u01b0\u1edbng|xu\s*huong|trend)"),
     ("pie", r"(tr\u00f2n|tron|pie|ph\u1ea7n\s*tr\u0103m\s*c\u01a1\s*c\u1ea5u)"),
@@ -447,29 +442,13 @@ _CHART_Y_SKIP = {"orderCount", "version", "work_days", "so_dong", "loss_count",
                  "avgTactTime", "tactTime", "ideal_minutes"}
 
 
-def _is_chart_request(text: str) -> bool:
-    """Cau noi ve bieu do + mot trong: dong tu hien thi, kieu bieu do, hoac tro
-    toi bang dang co ("dua theo du lieu tren")."""
-    t = str(text or "")
-    if not _CHART_RE.search(t):
-        return False
-    if _CHART_VERB_RE.search(t):
-        return True
-    if any(re.search(pat, t, re.IGNORECASE) for _n, pat in _CHART_TYPES):
-        return True
-    return bool(re.search(
-        r"(\u0111\u01b0\u1ee3c\s*kh\u00f4ng|duoc\s*khong|c\u00f3\s*th\u1ec3|can\s+you|"
-        r"(?:d\u1eef\s*li\u1ec7u|b\u1ea3ng|k\u1ebft\s*qu\u1ea3)\s*(?:tr\u00ean|v\u1eeba))",
-        t, re.IGNORECASE))
-
-
 def _chart_num(v):
     # B65-2: cung luat doc so voi _num / columns / chi_ra_top (chi_so.so) — "95,5" la 95.5, khong phai 955
     return _so_chung(v)
 
 
-def _build_chart_spec(rows: list, text: str) -> dict | None:
-    """Chon kieu bieu do, truc ngang va cac cot gia tri tu chinh bang du lieu."""
+def _build_chart_spec(rows: list, text: str, ctype: str | None = None) -> dict | None:
+    """Chon kieu bieu do, truc ngang va cac cot gia tri tu chinh bang du lieu. ctype: the LLM's chart type (1B.5)."""
     if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
         return None
     cols = []
@@ -479,8 +458,11 @@ def _build_chart_spec(rows: list, text: str) -> dict | None:
                 if k not in cols:
                     cols.append(k)
 
-    ctype = "bar"
-    for name, pat in _CHART_TYPES:
+    if ctype in ("bar", "line", "pie"):
+        _types = ()
+    else:
+        ctype, _types = "bar", _CHART_TYPES
+    for name, pat in _types:
         if re.search(pat, str(text or ""), re.IGNORECASE):
             ctype = name
             break
@@ -1403,54 +1385,9 @@ def _cho_ky_ttl() -> int:
     return max(60, int(h * 3600))
 
 
-def _chi_co_moc_thoi_gian(text) -> dict | None:
-    """Cau CHI gom mot moc thoi gian (phan du chi con dau cau / khoang trang) -> moc do, nguoc lai None."""
-    t = unicodedata.normalize("NFC", str(text or "")).strip()
-    if not t or len(t) > _CHO_KY_CAU_TOI_DA:
-        return None
-    try:
-        from app.planner import time_expressions as _te
-
-        p = _te.find(t)
-    except Exception:
-        return None
-    if not p or not p.get("text"):
-        return None
-    # [\W_]: chu tieng Viet / so deu la \w -> "thang 8/2026 nhe" con "nhe" -> khong phai cau chi co ky
-    if not re.fullmatch(r"[\W_]*", t.replace(p["text"], " ", 1)):
-        return None
-    return p
-
-
-def _chi_co_nha_may(text) -> dict | None:
-    """Cau CHI gom ten nha may (kem tu noi "nha may", "nhe"...) -> {"text": cac ma, cach nhau khoang trang}; khong thi None.
-    Cung vai tro voi _chi_co_moc_thoi_gian, cho o thieu "nha_may"."""
-    t = unicodedata.normalize("NFC", str(text or "")).strip()
-    if not t or len(t) > _CHO_KY_CAU_TOI_DA:
-        return None
-    try:
-        from app.planner import thuc_the as _tt
-        from app.planner.scope_filters import is_factory_code as _isfc
-
-        ten = [c for c in _tt.ten_nha_may_go(t) if _isfc(c)]
-    except Exception:
-        return None
-    if not ten:
-        return None
-    du = t
-    for c in set(ten):
-        du = re.sub(r"(?<![\w])%s(?![\w])" % re.escape(c), " ", du, flags=re.IGNORECASE)
-    du = re.sub(r"(?<![\w])(nh[\u00e0a]\s*m[\u00e1a]y|factory|plant|c[\u1ee7u]a|cho|th[\u00ecj]|nh[\u00e9e]|[\u1ea1a]|[\u0111d]i|v[\u00e0a]|and)(?![\w])",
-                " ", du, flags=re.IGNORECASE)
-    if not re.fullmatch(r"[\W_]*", du):
-        return None
-    return {"text": " ".join(dict.fromkeys(ten))}
-
-
-# B102b v2: MOT co che "cho lam ro" cho MOI cong hoi lai truoc planner. Cong chi KHAI BAO o con thieu (ky / nha_may /
-# ...); phan da hieu nam NGUYEN trong cau da luu (ky, nha may, chi so, line...). Luot sau, tra loi chi gom dung o thieu
-# do thi ghep vao cau da luu. Muon them o thieu moi: them mot bo doc vao _O_CHO_LAM_RO, khong viet them logic o cong.
-_O_CHO_LAM_RO = {"ky": _chi_co_moc_thoi_gian, "nha_may": _chi_co_nha_may}
+# 1B.5: the regex readers that merged "hom qua" / "TMS" into the pending question (_chi_co_moc_thoi_gian,
+# _chi_co_nha_may, _O_CHO_LAM_RO) are removed; the selector answers the ask_back turn from its HISTORY window.
+# _cho_lam_ro_luu still writes the cho_ky: key but nothing reads it any more (removal of its 8 call sites: 1B.5 part 3).
 
 
 async def _cho_lam_ro_luu(session_id, cau, cache, user_id=None, thieu=("ky",)) -> None:
@@ -1466,45 +1403,8 @@ async def _cho_lam_ro_luu(session_id, cau, cache, user_id=None, thieu=("ky",)) -
         logger.warning("[ChoLamRo] khong luu duoc cau cho: %s", _safe_err(e))
 
 
-async def _cho_lam_ro_ghep(session_id, text, cache, user_id=None) -> str | None:
-    """Cau cho + phan tra loi khi luot nay CHI tra loi o con thieu; None = giu nguyen cau. Co cau cho thi luon xoa
-    khoa: luot doi chu de roi mot luc sau moi go 'thang 9' khong duoc ghep vao cau cu."""
-    key = _cho_ky_key(session_id, user_id)
-    if not key or cache is None:
-        return None
-    try:
-        raw = await cache.get(key)
-    except Exception:
-        return None
-    if not raw:
-        return None
-    try:
-        await cache.delete(key)
-    except Exception as e:
-        logger.warning("[ChoLamRo] khong xoa duoc khoa: %s", _safe_err(e))
-    cau, thieu = raw, ["ky"]  # khoa dang cu (B53b1): chuoi tron = cau cho thieu ky
-    if isinstance(raw, str) and raw.startswith("{"):
-        try:
-            d = json.loads(raw)
-            cau, thieu = d.get("cau"), list(d.get("thieu") or [])
-        except Exception:
-            return None
-    if not isinstance(cau, str) or not cau.strip():
-        return None
-    for o in thieu:
-        doc = _O_CHO_LAM_RO.get(o)
-        p = doc(text) if doc else None
-        if p:
-            return cau.strip() + " " + p["text"]
-    return None
-
-
 async def _cho_ky_luu(session_id, cau, cache, user_id=None) -> None:
     await _cho_lam_ro_luu(session_id, cau, cache, user_id, ("ky",))
-
-
-async def _cho_ky_ghep(session_id, text, cache, user_id=None) -> str | None:
-    return await _cho_lam_ro_ghep(session_id, text, cache, user_id)
 
 
 # B53e234: ngu canh hoi thoai giua cac luot, MOT khoa Redis moi phien (+ user, cung cach ma hoa voi cho_ky):
@@ -3984,10 +3884,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 request.state.rerun_question = None
             except Exception:
                 pass
-        _cau_ghep = await _cho_ky_ghep(session_id, user_input, _rc_ck, user_id)
-        if _cau_ghep:
-            logger.info("[ChoKy] ghep cau cho voi ky: %s", _cau_ghep[:160])
-            user_input = _cau_ghep
+        # 1B.5: the regex merge of a pending question with this answer (_cho_ky_ghep) is removed: the selector reads
+        # the ask_back turn in its HISTORY window and answers it (tool_selector._ONE_BRAIN_RULES)
         # B53e2 (H10.3/H10.4): "may do" / "line nay" / "that machine" -> ma doi tuong Sun vua chi ra (cung loai). Lich su
         # van luu cau go that (_cau_goc_luot). Khong co top / khac loai -> cau giu nguyen.
         # 1B.5: the question text is no longer rewritten ("that machine" -> code); the selector gets the top object
@@ -4171,44 +4069,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # ------------------------------------------------------
         # Chat-only path: do NOT call MES / planner for smalltalk
         # ------------------------------------------------------
-        # "Bieu do cot dua theo du lieu tren" / "ban ve chart duoc khong?":
-        # tra lenh ve bieu do kem nguyen bang vua xem, khong goi lai MES va
-        # khong de LLM tu tra loi (tung bia ra huong dan ve bang Excel).
-        # B70a: "vẽ biểu đồ ca đêm" / "vẽ biểu đồ theo ca" (bang vua xem chua chia ca) -> bang la so ca ngay, khong ve
-        # thay cho ca; xuong cong ca ben duoi (cung luat _ly_do_chan_ca).
-        if _is_chart_request(user_input) and not _has_time_phrase(user_input) \
-                and _ly_do_chan_ca(user_input, None, _ctx_ng, "about_result") is None:
-            _rows = None
-            try:
-                from app.cache.redis_cache import cache as _rc
-
-                _rows = await _rc.get_last_result(session_id)
-            except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
-                raise
-            except Exception as _e:
-                logger.warning("Khong doc duoc bang gan nhat de ve bieu do: %s", _e)
-            _spec = _build_chart_spec(_rows or [], user_input)
-            if _spec:
-                # Cau hoi dang "ve chart duoc khong?" phai duoc TRA LOI truoc,
-                # roi moi ve — khong thi doc nhu the da ve san tu bao gio.
-                _asked = bool(re.search(r"(được\s*không|duoc\s*khong|có\s*thể|can\s+you)",
-                                        user_input, re.IGNORECASE))
-                _msg = ((ktl.cau("ve_bieu_do_duoc", locale) if _asked else "") +
-                        ktl.cau("ve_bieu_do", locale, loai=ktl.ten_loai_bieu_do(_spec["type"], locale),
-                                x=_spec["x"], y=", ".join(_spec["y"])))
-            else:
-                _msg = ktl.cau("ve_bieu_do_chua_co_bang", locale)
-            await _persist_exchange(_msg)
-            return JSONResponse(content={
-                "user_input": user_input,
-                "intent": {"intent": "render", "source": "chart"},
-                "decision": {"mode": "render", "viz": "chart" if _spec else None,
-                             "target": None, "chart_spec": _spec,
-                             "ui_command": {"type": "render_chart", "spec": _spec} if _spec else None},
-                "planner_result": {"data": _rows or [], "count": len(_rows or [])},
-                "chat_text": _msg,
-                "session_id": session_id,
-            })
+        # 1B.5: chart requests are no longer routed by regex here; the selector's khung.hien_thi.bieu_do decides
+        # (block after the selector, "chart on the table on screen").
 
         ui_cmd = _parse_ui_command(user_input)
         if ui_cmd is not None:
@@ -4356,6 +4218,40 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             else:
                 _resp_fail["needs_clarification"] = True
             return JSONResponse(content=_resp_fail)
+
+        # 1B.5: "draw a bar chart" / "ve bieu do duoc khong?" -> the LLM says about_result / chat with
+        # khung.hien_thi.bieu_do; the chart is built from the table on screen (no MES call, no LLM-written steps).
+        # B70a kept: a shift chart over a whole-day table is not drawn (number lock, _ly_do_chan_ca).
+        _kh_bd = tool_selector.khung_luot() if tool_selector.ENABLED else None
+        _bd = ((_kh_bd.get("hien_thi") or {}).get("bieu_do")) if isinstance(_kh_bd, dict) else None
+        if _bd and _kind_chon in ("about_result", "chat") \
+                and _ly_do_chan_ca(user_input, None, _ctx_ng, "about_result") is None:
+            _rows = None
+            try:
+                from app.cache.redis_cache import cache as _rc
+
+                _rows = await _rc.get_last_result(session_id)
+            except _auth_plan.LOI_KHAI_BAO:  # B111 (R4): doc bang vua xem (du lieu MES) khi khong token -> CanDangNhapMes noi len, khong nuot
+                raise
+            except Exception as _e:
+                logger.warning("Khong doc duoc bang gan nhat de ve bieu do: %s", type(_e).__name__)
+            _spec = _build_chart_spec(_rows or [], user_input, ctype=_bd)
+            if _spec:
+                _msg = ktl.cau("ve_bieu_do", locale, loai=ktl.ten_loai_bieu_do(_spec["type"], locale),
+                               x=_spec["x"], y=", ".join(_spec["y"]))
+            else:
+                _msg = ktl.cau("ve_bieu_do_chua_co_bang", locale)
+            await _persist_exchange(_msg)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "render", "source": "chart"},
+                "decision": {"mode": "render", "viz": "chart" if _spec else None,
+                             "target": None, "chart_spec": _spec,
+                             "ui_command": {"type": "render_chart", "spec": _spec} if _spec else None},
+                "planner_result": {"data": _rows or [], "count": len(_rows or [])},
+                "chat_text": _msg,
+                "session_id": session_id,
+            })
 
         _strength = None
         _needs_rewriter_ok = False
@@ -6312,8 +6208,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Cau vua hoi so lieu vua doi bieu do ("san luong hom nay theo line, ve
         # bieu do cot"): kem luon lenh ve de client nao cung dung duoc, khong chi
         # frontend rieng cua Sun.
-        if _is_chart_request(user_input) and isinstance(result, list) and result:
-            _spec = _build_chart_spec(result, user_input)
+        # 1B.5: the LLM's khung.hien_thi.bieu_do decides (no chart regex on the text)
+        _kh_dp = tool_selector.khung_luot() if tool_selector.ENABLED else None
+        _bd_dp = ((_kh_dp.get("hien_thi") or {}).get("bieu_do")) if isinstance(_kh_dp, dict) else None
+        if _bd_dp and isinstance(result, list) and result:
+            _spec = _build_chart_spec(result, user_input, ctype=_bd_dp)
             if _spec and isinstance(decision, dict):
                 decision["viz"] = "chart"
                 decision["chart_spec"] = _spec

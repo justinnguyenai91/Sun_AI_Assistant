@@ -11,6 +11,11 @@ Cases:
   E1 /analyze under 429 (vi / en / ko, with and without a period) -> "overloaded, resend in N s", retry_in = N,
      no needs_period, no MES call, ONE LLM call, the question kept as previous_question
   E2 /analyze with an unusable plan -> ask back (needs_clarification), no period menu
+  G1 chart: about_result + khung.hien_thi.bieu_do -> chart branch; the word "biểu đồ" with an LLM chat verdict and
+     no bieu_do -> no chart branch (the LLM verdict stands)
+  G2 top N: direction only from the checked khung.sap_xep (tang -> asc, giam -> desc, none -> no order)
+  G3 answer to an ask-back for the factory keeps the asked question's period frame (any kind); an ask-back for the
+     period does not
   S1 source: the removed gates are not called on the data path any more (ep_doi_chieu, ep_khoi_chat,
      chinh_theo_bang_cu, out_of_scope, capability, no-tool, reference rewrite, E3, pre-LLM rule routes)
   S2 the ONE_BRAIN / HIEU_CAU_* flags are not read any more
@@ -47,7 +52,7 @@ from app.ai import groq_keys  # noqa: E402
 LOI = []
 CA = [0]
 CALLS = []
-MODE = {"fail": None, "wait": 0.0, "ok_after": None}
+MODE = {"fail": None, "wait": 0.0, "ok_after": None, "reply": None}
 SLEEPS = []
 
 PLAN = {"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"},
@@ -72,6 +77,8 @@ async def fake_chat(payload, timeout=None):
     CALLS.append(payload)
     if MODE["ok_after"] is not None and len(CALLS) > MODE["ok_after"]:
         return {"choices": [{"message": {"content": json.dumps(PLAN)}, "finish_reason": "stop"}]}
+    if MODE["reply"] is not None:
+        return {"choices": [{"message": {"content": json.dumps(MODE["reply"])}, "finish_reason": "stop"}]}
     f = MODE["fail"]
     if f == "429":
         raise _limited()
@@ -202,6 +209,42 @@ check("E2_ask_back", code == 200 and js.get("needs_clarification") is True and n
       and js.get("intent", {}).get("source") == "llm_unclear", str(js)[:300])
 check("E2_no_mes", MES_CALLS == [], str(MES_CALLS))
 
+# G1 chart decided by the LLM frame
+MODE.update(fail=None, reply={"kind": "about_result", "tool": None, "args": {},
+                              "khung": {"loai_cau": "about_result", "hien_thi": {"bieu_do": "bar"}}})
+code, js = ask("vẽ biểu đồ cột giúp mình", "vi", session="s-1b56-chart")
+check("G1_chart_from_llm", code == 200 and js.get("intent", {}).get("source") == "chart", str(js)[:300])
+MODE.update(reply={"kind": "chat", "tool": None, "args": {}, "khung": {"loai_cau": "chat"}})
+code, js = ask("biểu đồ là gì vậy", "vi", session="s-1b56-chart2")
+check("G1_no_regex_chart", js.get("intent", {}).get("source") != "chart", str(js)[:300])
+check("G1_chat_gets_catalogue", "Data Sun can look up from the MES" in open(os.path.join(BACKEND, "app", "app.py"),
+                                                                        encoding="utf-8").read())
+MODE.update(reply=None)
+
+# G2 top direction from khung.sap_xep
+_plan_top = {"kind": "data", "tool": "loi", "entity": "defect", "args": {"top": 5}}
+ts._khung_luot.set({"sap_xep": {"chieu": "tang", "nguyen_van": "it nhat"}})
+check("G2_tang_asc", (ts._top_order_by(_plan_top, "top 5 line it loi nhat") or {}).get("direction") == "asc")
+ts._khung_luot.set({"sap_xep": {"chieu": "giam", "nguyen_van": "top"}})
+check("G2_giam_desc", (ts._top_order_by(_plan_top, "top 5 line loi") or {}).get("direction") == "desc")
+ts._khung_luot.set({})
+check("G2_none_no_order", ts._top_order_by(_plan_top, "top 5 line loi nhieu nhat") is None)
+ts._khung_luot.set(None)
+
+# G3 pending answer keeps the asked question's frame
+from app.planner import turn_record as _tr  # noqa: E402
+_ask_fac = [{"question": "san luong hom qua", "answer": {"turn_record": {
+    "question_type": "ask_back", "tool": "san_luong", "asked_back_missing": ["factory"],
+    "period": {"kind": "ky_lich", "frame": {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc"}}}}}]
+_ask_per = [{"question": "san luong TMS", "answer": {"turn_record": {
+    "question_type": "ask_back", "tool": "san_luong", "asked_back_missing": ["period"],
+    "period": {"kind": "ky_lich", "frame": {"kieu": "ky_lich", "don_vi": "ngay", "vi_tri": "truoc"}}}}}]
+check("G3_factory_answer_keeps_frame", (_tr.frame_from_pending(_ask_fac) or {}).get("kieu") == "ky_lich")
+check("G3_period_answer_no_frame", _tr.frame_from_pending(_ask_per) is None)
+check("G3_data_turn_not_pending", _tr.frame_from_pending([{"question": "q", "answer": {"turn_record": {
+    "question_type": "data", "period": {"frame": {"kieu": "ky_lich"}}}}}]) is None)
+check("G3_prompt_rule", "type=ask_back" in ts._ONE_BRAIN_RULES)
+
 # S1 / S2 source checks
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 sel = open(os.path.join(BACKEND, "app", "planner", "tool_selector.py"), encoding="utf-8").read()
@@ -209,6 +252,7 @@ for name, needle in (("ep_doi_chieu", "tool_selector.ep_doi_chieu("), ("ep_khoi_
                      ("chinh_theo_bang_cu", "tool_selector.chinh_theo_bang_cu("),
                      ("out_of_scope", "_out_of_scope(user_input)"), ("capability", "_is_capability_question(user_input)"),
                      ("no_tool", "_tl_cccc(user_input"), ("reference_rewrite", "_thay_tham_chieu(user_input"),
+                     ("chart_regex", "_is_chart_request("), ("pending_regex_merge", "_cho_ky_ghep(session_id"),
                      ("e3", "_cdk_dt(user_input)")):
     check("S1_gate_removed_" + name, needle not in src)
 _sel_body = sel.split("async def select(", 1)[-1].split("\n# ---", 1)[0]
