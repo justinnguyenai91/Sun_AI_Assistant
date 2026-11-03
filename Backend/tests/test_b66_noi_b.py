@@ -92,16 +92,10 @@ def don_vi():
     src = open(os.path.join(HERE, "..", "app", "adapters", "dem_serial_service.py"), encoding="utf-8").read()
     check("2i dem_serial_service khong con bo doc gio rieng", "_khung_du_phong" not in src and "_KHUNG_DP_RE" not in src)
 
-    # (3) ontology ko
-    f = N.ts.tra_loi_chua_co_cong_cu
-    for cau, lc in (("오늘 시리얼 몇 개", "ko"), ("일련번호 몇 개야", "ko"), ("시리얼 개수 알려줘", "ko"),
-                    ("어제 몇 개 시리얼이야", "ko")):
-        r = f(cau, lc)
-        check("3 ko khong may bi chan: %r -> %r" % (cau, r and r[0]), r is not None and r[0] == "dem_serial")
-    check("3b ko co may (설비) duoc mien boi dem_serial_plan",
-          N.ts.dem_serial_plan("설비 CAS01-110 오늘 시리얼 몇 개") is not None
-          and f("설비 CAS01-110 오늘 시리얼 몇 개", "ko") is None)
-    check("3c ko khong lien quan serial khong bi chan", f("오늘 생산량 몇 개", "ko") is None)
+    # (3) ko: retired 1B: 3 / 3c asserted ts.tra_loi_chua_co_cong_cu (the pre-LLM "no tool yet" gate, no caller any more);
+    # the ko serial question now reaches dem_serial by the LLM pick (e2e case 7 below).
+    check("3b ko co may (설비) duoc nhan boi dem_serial_plan",
+          N.ts.dem_serial_plan("설비 CAS01-110 오늘 시리얼 몇 개") is not None)
     # doi chung san luong between: B70a van chan
     for cau in ("sản lượng line CA01 between 19:04 and 20:04 hôm nay", "output of line CA01 between 19:04 and 20:04 today"):
         r = N.appmod._ly_do_chan_ca(cau, None, {})
@@ -158,19 +152,21 @@ def kiem(client):
         code, b, txt, src = hoi(client, cau, sid)
         check("5 %r vao dem_serial, dem ra, khong hoi lai (%s %s %.70s)" % (cau[-30:], code, src, txt),
               code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") != "clarify"
-              and N.MES["goi"] >= 1 and N.Groq.goi == 0 and not N.Planner.requests)
+              and N.MES["goi"] >= 1 and N.SEL["calls"] == 1 and not N.Planner.requests)
         if "7pm" in cau:
             check("5b 7pm-8pm: khung 19:00-20:00 khong dem du 3 dong 19:04-20:04 la sai (%.70s)" % txt, "19:00" in txt)
     # ngay d/m tran chua doc duoc -> hoi lai ngay, 0 MES
     code, b, txt, src = hoi(client, "máy airleak test 1 từ 19h04 đến 20h04 31/12 có bao nhiêu serial", "d1")
     check("6 31/12 chua doc duoc -> hoi lai, 0 MES (%s %s %.70s)" % (code, src, txt),
           code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify" and N.MES["goi"] == 0)
-    # ko khong may -> chua ho tro, 0 MES, 0 planner
+    # ko without a machine: LLM picks dem_serial -> service asks back, no number, 0 MES, 0 planner
+    # (retired 1B: the fixed "chua_co_cong_cu" answer of the removed rule gate)
     code, b, txt, src = hoi(client, "오늘 시리얼 몇 개", "k1")
-    check("7 ko khong may -> chua_co_cong_cu (%s %s)" % (code, src),
-          code == 200 and src == "chua_co_cong_cu" and not N.Planner.requests and N.MES["goi"] == 0 and N.Groq.goi == 0)
+    check("7 ko khong may -> hoi lai, khong so (%s %s %.70s)" % (code, src, txt),
+          code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify"
+          and not N.Planner.requests and N.MES["goi"] == 0 and N.SEL["calls"] == 1)
     # doi chung san luong between: khong ra so, khong vao dem_serial
-    code, b, txt, src = hoi(client, "sản lượng line CA01 between 19:04 and 20:04 hôm nay", "s1")
+    code, b, txt, src = hoi(client, "sản lượng line CA01 between 19:04 and 20:04 hôm nay", "s1", N.SL_HOM_NAY)
     check("8 san luong between van bi chan/hoi lai (%s %s %.60s)" % (code, src, txt),
           code == 200 and src != "dem_serial" and not (b.get("planner_result") or {}).get("data")
           and not N.Planner.requests and N.MES["goi"] == 0)
@@ -190,6 +186,7 @@ if __name__ == "__main__":
             _gv.bay_gio = _goc
         chua_toi()
         N.kiem = kiem
+        N.fs.install(lambda q: N.PLAN.get(q))
         N.chay_nhom()
     finally:
         N.restore()
