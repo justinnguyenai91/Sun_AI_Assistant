@@ -33,6 +33,9 @@ CHO_PHEP = {
                                "tu gan token env SUN_EVAL_MES_TOKEN (B111) — khong thuoc tang 1",
     "tests/hoi_quy_chat_that.py": "hoi quy chat THAT qua HTTP (urllib, --chay can phep); tu gan token env "
                                   "SUN_EVAL_MES_TOKEN (B111) — khong thuoc tang 1",
+    "tests/replay_real_turns.py": "phat lai cau THAT qua HTTP (urllib) toi container test, chay tay khi duoc "
+                                  "phep; body/header nhu hoi_quy_chat_that._goi, tu gan token env "
+                                  "SUN_EVAL_MES_TOKEN (B111) — khong thuoc tang 1",
     "tests/test_b53a_hoithoai.py": "httpx.Request('POST', 'http://gia/analyze') chi de dung doi tuong loi "
                                    "HTTPStatusError cho response gia — khong gui yeu cau nao toi /analyze",
     "tests/eval/run_eval.py": "eval THAT (httpx toi server dang chay, can phep); tu gan token theo ca: thieu "

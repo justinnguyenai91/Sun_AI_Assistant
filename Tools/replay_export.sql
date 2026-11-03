@@ -6,7 +6,7 @@
 -- Each row is one user turn plus the next assistant turn in the same
 -- conversation (its stored response_json / execution_plan / result_rows).
 -- Accounts matching any comma-separated ILIKE pattern in the psql variable
--- exclude_ilike are left out; no account name is stored in this file.
+-- exclude_ilike are left out. No account name is stored in this file.
 WITH params AS (
     SELECT string_to_array(:'exclude_ilike', ',') AS pats
 )
