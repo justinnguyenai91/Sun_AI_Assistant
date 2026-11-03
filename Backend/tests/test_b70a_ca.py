@@ -329,7 +329,9 @@ MUSE_Q3 = [
 
 def phan_b():
     for ma, cau, fac, plan in MUSE_Q3:
-        for ten, p in (("plan", plan), ("plan_shift", dict(plan, args={"group_by": ["shift"]})), ("none", None),
+        # retired 1B: the [none] variant (no plan -> the old gate still blocked on the question words) is gone; with
+        # one brain a failed selector call is "Sun is busy" (checked below, 7 x B2-B4 = 21 retired, B1 kept as busy).
+        for ten, p in (("plan", plan), ("plan_shift", dict(plan, args={"group_by": ["shift"]})),
                        ("qa", {"kind": "about_result"})):
             code, body = ask(cau, p, factory=fac)
             check("B1 %s [%s] chan (%s)" % (ma, ten, _mo_ta(code, body)), bi_chan(code, body))
@@ -341,6 +343,10 @@ def phan_b():
             check("B4 %s [%s] payload v2: blocks text = chat_text" % (ma, ten),
                   any(b.get("type") == "text" and "khung giờ" in str(b.get("content")) for b in blocks)
                   and body.get("response_version") is not None)
+        code, body = ask(cau, None, factory=fac)
+        check("B1 %s [busy] selector failed -> llm_busy, 0 MES, no old-table number (%s)" % (ma, _mo_ta(code, body)),
+              code == 200 and (body.get("intent") or {}).get("source") == "llm_busy" and not MES
+              and str(SO_MES) not in json.dumps(body, ensure_ascii=False))
     # ngon ngu: cau en / ko -> cau huong dan en / ko
     for cau, lc, mau in (("what was the night shift output of line MO01 yesterday", "en", "cannot split figures by shift"),
                          ("어제 야간 MO01 생산량", "ko", "교대"),
@@ -353,9 +359,12 @@ def phan_b():
     check("B6 ca khong ky -> ca_chua_tach (%s)" % _mo_ta(code, body), bi_chan(code, body))
     # chia theo ca ma ke hoach mat chieu shift (reconcile bo) / plan None -> chan
     for cau in ("sản lượng theo ca hôm qua line MO01", "dung may tung ca hom qua", "defects by shift yesterday"):
-        for ten, p in (("khong_shift", P("san_luong", ["line"])), ("none", None), ("ton_kho", P("ton_kho"))):
+        for ten, p in (("khong_shift", P("san_luong", ["line"])), ("ton_kho", P("ton_kho"))):
             code, body = ask(cau, p)
             check("B7 chia ca %r [%s] chan (%s)" % (cau, ten, _mo_ta(code, body)), bi_chan(code, body))
+        code, body = ask(cau, None)   # selector failed: busy, never the old table, 0 MES
+        check("B7 chia ca %r [busy] llm_busy, 0 MES (%s)" % (cau, _mo_ta(code, body)),
+              (body.get("intent") or {}).get("source") == "llm_busy" and not MES)
     # bieu do ca cu the -> khong ve bang cu (so ca ngay)
     code, body = ask("vẽ biểu đồ ca đêm", None)
     check("B8 ve bieu do ca dem khong lay bang cu (%s)" % _mo_ta(code, body),
@@ -589,65 +598,55 @@ def phan_f():
     # F8 nguong gia dinh tren bang cu: neu ca -> chan (khong dem tren bang ca ky), khong neu ca -> dem nhu cu
     BANG_CU[:] = [{"line": "LA01", "oee_pct": 97.0}, {"line": "LB02", "oee_pct": 80.0}]
     try:
+        # the LLM verdict for a threshold command (khung.lenh_nguong.che_do=ra_lenh); the shift gate stays code
+        LENH = {"kind": "chat", "tool": None, "args": {}, "khung": {
+            "loai_cau": "lenh_nguong", "lenh_nguong": {"che_do": "ra_lenh", "nguyen_van": "target OEE 95%"}}}
         for cau in ("đặt target OEE 95%, ca đêm line nào đạt?", "target OEE 95% ca nào đạt", "nếu target OEE 95% thì ca 3 sao"):
-            code, body = ask(cau, None, saved=dict(SV, last_entity="oee"))
+            code, body = ask(cau, LENH, saved=dict(SV, last_entity="oee"))
             check("F8 nguong + ca %r -> chan (%s)" % (cau, _mo_ta(code, body)),
                   (body.get("intent") or {}).get("source") == "ca_chua_tach" and not MES
                   and "97" not in str(body.get("chat_text") or ""))
-        code, body = ask("nếu target OEE 95% thì line nào đạt", None, saved=dict(SV, last_entity="oee"))
+        code, body = ask("nếu target OEE 95% thì line nào đạt", LENH, saved=dict(SV, last_entity="oee"))
         check("F8b nguong khong ca -> dem tren bang cu (%s)" % _mo_ta(code, body),
               (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
-        code, body = ask("nếu target OEE 95% thì theo ca line nào đạt", None,
+        code, body = ask("nếu target OEE 95% thì theo ca line nào đạt", LENH,
                          saved=dict(SV, last_entity="oee", last_group_by=["shift"]))
         check("F8c nguong + theo ca, bang da chia ca -> dem (%s)" % _mo_ta(code, body),
               (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
         _g = appmod._ly_do_chan_ca
         try:
             appmod._ly_do_chan_ca = lambda *a, **k: None
-            code, body = ask("đặt target OEE 95%, ca đêm line nào đạt?", None, saved=dict(SV, last_entity="oee"))
+            code, body = ask("đặt target OEE 95%, ca đêm line nào đạt?", LENH, saved=dict(SV, last_entity="oee"))
             check("F8d dot bien bo luat -> nguong dem tren bang cu (%s)" % _mo_ta(code, body),
                   (body.get("intent") or {}).get("source") == "nguong_gia_dinh")
         finally:
             appmod._ly_do_chan_ca = _g
+        # a recount verdict (ke_lai) is not a command: nothing stored, never the shift gate's threshold path
+        code, body = ask("nếu target OEE 95% thì line nào đạt", dict(LENH, khung=dict(
+            LENH["khung"], lenh_nguong={"che_do": "ke_lai", "nguyen_van": "target OEE 95%"})),
+            saved=dict(SV, last_entity="oee"))
+        check("F8e ke_lai khong phai lenh -> khong qua nhanh nguong (%s)" % _mo_ta(code, body),
+              (body.get("intent") or {}).get("source") != "nguong_gia_dinh")
     finally:
         BANG_CU[:] = [{"line": "LA01", "totalActualQty": SO_MES}, {"line": "LB02", "totalActualQty": 5150}]
     # F9 bieu do bang cu "theo ca": bang chua chia ca -> khong ve; bang da chia ca -> ve
-    code, body = ask("vẽ biểu đồ theo ca", None)
+    CHART = {"kind": "about_result", "khung": {"loai_cau": "about_result", "hien_thi": {"bieu_do": "bar"}}}
+    code, body = ask("vẽ biểu đồ theo ca", CHART)
     check("F9 ve theo ca, bang chua chia ca -> khong ve (%s)" % _mo_ta(code, body),
           (body.get("intent") or {}).get("source") != "chart" and str(SO_MES) not in json.dumps(body, ensure_ascii=False))
-    code, body = ask("vẽ biểu đồ theo ca", None, saved=dict(SV, last_group_by=["shift"]))
+    code, body = ask("vẽ biểu đồ theo ca", CHART, saved=dict(SV, last_group_by=["shift"]))
     check("F9b ve theo ca, bang da chia ca -> ve (%s)" % _mo_ta(code, body),
           (body.get("intent") or {}).get("source") == "chart")
-    code, body = ask("vẽ biểu đồ cột", None)
+    code, body = ask("vẽ biểu đồ cột", CHART)
     check("F9c ve khong neu ca -> ve (%s)" % _mo_ta(code, body), (body.get("intent") or {}).get("source") == "chart")
-    # F10 doi chieu ke hoach: chieu shift LLM them chi giu khi cau CHIA THEO CA (ca tieng Han); khong thi bo nhu cu
-    for cau, giu in (("어제 교대별 생산량", True), ("어제 조별 불량", True), ("lỗi giữa các ca hôm qua", True),
-                     ("어제 생산량", False), ("sản lượng hôm qua", False), ("sản lượng ca đêm hôm qua", False)):
-        pl = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "entity": "production",
-                                     "args": {"group_by": ["shift", "month"]}}, cau, {})
-        gb = (pl.get("args") or {}).get("group_by") or []
-        check("F10 %r shift %s (%s)" % (cau, "giu" if giu else "bo", gb), ("shift" in gb) == giu and "month" not in gb)
+    # retired 1B: F10 (6 checks) asserted that ts.reconcile_with_text keeps/drops the LLM's "shift" dimension from the
+    # question words; 1B.5 removed every such override (the LLM's dimensions are authoritative, only the tool's closed
+    # set is enforced). The shift-split property itself is checked end to end by B plan_shift / C1 / B7.
     # F11 dot bien: cong chi xet cau goc -> cau viet lai them "ca đêm" lot; bo nhan biet khung gio -> MES chay ca ngay
-    import app.ai.query_rewriter as qr
-
-    real_rw, real_g, real_kg = qr.rewrite_query, appmod._ly_do_chan_ca, dau_hieu_ca.co_khung_gio
+    # retired 1B: F11 (2 checks) mutated the removed query rewriter (a rewritten question adding "ca dem" slipping past
+    # a gate that only reads the original); there is no rewrite step any more, the gate reads the one question.
+    real_kg = dau_hieu_ca.co_khung_gio
     real_bd = appmod._bo_doc_co_khung_gio
-
-    async def fake_rw(u, ctx, locale="vi", allow_local=True):
-        return {"rewritten": "sản lượng ca đêm hôm qua line LB02", "is_followup": True, "kind": "data_query"}
-
-    def _chi_cau_goc(cau, *a, **k):
-        return real_g(cau[0] if isinstance(cau, list) and cau else cau, *a, **k)
-
-    qr.rewrite_query = fake_rw
-    try:
-        code, body = ask("còn line LB02 thì sao", None)
-        check("F11 cau viet lai them ca -> chan (%s)" % _mo_ta(code, body), bi_chan(code, body))
-        appmod._ly_do_chan_ca = _chi_cau_goc
-        code, body = ask("còn line LB02 thì sao", None)
-        check("F11 dot bien chi xet cau goc -> khong con chan (%s)" % _mo_ta(code, body), not bi_chan(code, body))
-    finally:
-        qr.rewrite_query, appmod._ly_do_chan_ca = real_rw, real_g
     try:
         dau_hieu_ca.co_khung_gio = lambda t: False
         appmod._bo_doc_co_khung_gio = lambda t: False   # B66-noi-b v3: duong thu hai (bo doc chung) cung tat
