@@ -269,12 +269,16 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     if not isinstance(s, str) or not s.strip():
         return {}
     t = s.strip().lower()
-    m = re.search(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?", t)
+    # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
+    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
     if m:
         out: Dict[str, int] = {"ngay": int(m.group(1)), "thang": int(m.group(2))}
         if m.group(3):
             out["nam"] = int(m.group(3))
         return out
+    m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{4})(?!\d)", t)
+    if m:
+        return {"thang": int(m.group(1)), "nam": int(m.group(2))}
     cfg = _cau_hinh_gio()
     don_vi = cfg["ngay"] or {}
     out = {}
@@ -288,9 +292,10 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
         if v is not None:
             out.setdefault(khoa, v)
     nums = _ints(t)
-    for n in nums:
-        if n >= 1000:
-            out.setdefault("nam", n)
+    # A 4-digit number is the year: 'tháng 9 năm 2026' must not read the 9 before 'năm' as the year.
+    years = [n for n in nums if n >= 1000]
+    if years:
+        out["nam"] = years[0]
     if vai_tro == "ngay" and nums and "ngay" not in out:
         out["ngay"] = nums[0]
     if vai_tro == "thang" and nums and "thang" not in out and nums[0] <= 12:
