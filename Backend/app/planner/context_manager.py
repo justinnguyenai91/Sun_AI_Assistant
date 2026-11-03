@@ -196,7 +196,7 @@ class ContextManager:
                 if db is None:
                     return []
                 q = (select(Message.role, Message.content, Message.request_id, Message.query_type,
-                            Message.entity, Message.execution_plan, Message.result_rows)
+                            Message.entity, Message.execution_plan, Message.result_rows, Message.response_json)
                      .join(Conversation, Message.conversation_id == Conversation.id)
                      .where(Conversation.session_id == session_id, chu)
                      .order_by(Message.id.desc()).limit(2 * int(limit) + 4))
@@ -212,8 +212,9 @@ class ContextManager:
             if r[0] == "user":
                 turns.append({"question": r[1], "answer": None})
             elif r[0] == "assistant" and turns and turns[-1]["answer"] is None:
+                rj = r[7] if isinstance(r[7], dict) else {}
                 turns[-1]["answer"] = {"query_type": r[3], "entity": r[4], "execution_plan": r[5],
-                                       "result_rows": r[6]}
+                                       "result_rows": r[6], "turn_record": rj.get("turn_record")}
         return turns[-int(limit):] if int(limit) > 0 else []
 
     async def get_context(self, session_id: str) -> Dict[str, Any]:

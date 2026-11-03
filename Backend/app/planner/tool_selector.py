@@ -224,7 +224,8 @@ def describe_turn(answer: Any) -> str:
         return "no_answer"
     plan = answer.get("execution_plan")
     plan = plan if isinstance(plan, dict) else {}
-    rec = plan.get("turn_record") if isinstance(plan.get("turn_record"), dict) else None
+    rec = answer.get("turn_record") if isinstance(answer.get("turn_record"), dict) else (
+        plan.get("turn_record") if isinstance(plan.get("turn_record"), dict) else None)
     if rec:
         period = rec.get("period") if isinstance(rec.get("period"), dict) else {}
         parts = ["type=%s" % (rec.get("question_type") or "data")]
@@ -1133,6 +1134,17 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         else:
             khung = khung_luot()
             tg = khung.get("thoi_gian") if isinstance(khung, dict) else None
+        # 1B.4: a follow-up naming no period keeps the table on screen's frame, same kind, recomputed now
+        _tg_inherited = False
+        if isinstance(tg, dict) and tg.get("kieu") == "khong_co" and one_brain():
+            from . import turn_record as _tr
+            _fr = _tr.frame_from_history((ctx or {}).get("history"))
+            if _fr and _fr.get("kieu") in _tr.RELATIVE_KINDS:
+                tg, _tg_inherited = _fr, True
+                logger.info("[ThoiGianBat] follow-up keeps frame kind %s", _fr.get("kieu"))
+        if isinstance(tg, dict) and tg.get("kieu") and not tg.get("loi"):
+            from . import turn_record as _tr2
+            _tr2.note_frame(tg, inherited=_tg_inherited)
         if isinstance(tg, dict) and tg.get("loi"):
             time_result = dict(tg)
             tg = None

@@ -1,0 +1,172 @@
+"""1B.4: one turn record per /analyze request and ONE place that saves the session state.
+
+Branches of app._analyze_impl only note what they decided (selector plan, time frame, planner plan); nothing
+is written to the session there. app._analyze_chinh, the single exit, calls save() once: the session context
+(factory, period, entity, group_by, filters) and the turn record that goes into the message history
+(response_json["turn_record"]), which is what the next turn's selector window reads, period kind included.
+The record never holds data values: only the row count of the table shown."""
+from __future__ import annotations
+
+import contextvars
+import logging
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger(__name__)
+
+_HOLDER: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("sun_turn_record", default=None)
+
+# keys of the time frame copied into the record (the frame is symbolic: no computed numbers)
+_FRAME_KEYS = ("kieu", "don_vi", "vi_tri", "bat_dau", "ket_thuc", "ngay", "nguyen_van", "so_nguyen_van",
+               "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van", "ca_nguyen_van", "ngay_nguyen_van",
+               "thang_nguyen_van", "nam_nguyen_van")
+# kinds a follow-up inherits as a FRAME and recomputes at its own time ("from shift start to now" stays that);
+# calendar / named / range kinds inherit their dates as before
+RELATIVE_KINDS = ("trong_ngay", "ca", "gan_day", "tu_moc_den_nay")
+
+
+def begin() -> Dict[str, Any]:
+    """Open the holder for one request (called by _analyze_chinh before _analyze_impl)."""
+    holder: Dict[str, Any] = {}
+    _HOLDER.set(holder)
+    return holder
+
+
+def _holder() -> Optional[Dict[str, Any]]:
+    return _HOLDER.get()
+
+
+def note_session(session_id: Any, user_id: Any) -> None:
+    h = _holder()
+    if h is not None and session_id:
+        h["session_id"], h["user_id"] = str(session_id), user_id
+
+
+def note_plan(plan: Any) -> None:
+    """The selector's final plan for this turn (after the only LLM call)."""
+    h = _holder()
+    if h is not None and isinstance(plan, dict):
+        h["plan"] = dict(plan)
+
+
+def note_frame(frame: Any, inherited: bool = False) -> None:
+    """The time frame this turn used (from the question, or inherited from the table on screen)."""
+    h = _holder()
+    if h is not None and isinstance(frame, dict) and frame.get("kieu"):
+        h["frame"] = {k: frame[k] for k in _FRAME_KEYS if k in frame}
+        h["frame_inherited"] = bool(inherited)
+
+
+def note_planner_plan(semantic_plan: Any, execution_plan: Any) -> None:
+    """The planner's settled (semantic_plan, execution_plan); replaces the old save in the finally block."""
+    h = _holder()
+    if h is not None and isinstance(execution_plan, dict):
+        h["planner"] = (semantic_plan if isinstance(semantic_plan, dict) else {}, execution_plan)
+
+
+def note_context_updates(updates: Any) -> None:
+    """Extra session-context keys of this turn (e.g. the multi-metric frame), written by save() after the plan."""
+    h = _holder()
+    if h is not None and isinstance(updates, dict):
+        h.setdefault("updates", {}).update(updates)
+
+
+def frame_from_history(turns: Any) -> Optional[Dict[str, Any]]:
+    """Frame of the last data turn in the selector window (the table on screen), or None."""
+    if not isinstance(turns, list):
+        return None
+    for t in reversed(turns):
+        ans = t.get("answer") if isinstance(t, dict) else None
+        rec = ans.get("turn_record") if isinstance(ans, dict) else None
+        if isinstance(rec, dict) and rec.get("question_type") == "data":
+            fr = (rec.get("period") or {}).get("frame") if isinstance(rec.get("period"), dict) else None
+            return dict(fr) if isinstance(fr, dict) and fr.get("kieu") else None
+    return None
+
+
+def _rows(payload: Dict[str, Any]) -> Optional[int]:
+    pr = payload.get("planner_result")
+    if isinstance(pr, dict):
+        if isinstance(pr.get("count"), int):
+            return pr["count"]
+        if isinstance(pr.get("data"), list):
+            return len(pr["data"])
+    return None
+
+
+def build(payload: Any) -> Optional[Dict[str, Any]]:
+    """Turn record from what the branches noted plus the outcome in the payload. None = nothing decided."""
+    h = _holder()
+    if h is None or not isinstance(payload, dict):
+        return None
+    plan = h.get("plan") if isinstance(h.get("plan"), dict) else {}
+    planner = h.get("planner")
+    exec_plan = planner[1] if planner else {}
+    filters = exec_plan.get("filters") if isinstance(exec_plan.get("filters"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    kind = str(plan.get("kind") or "").strip().lower()
+    asked = bool(payload.get("needs_period") or payload.get("needs_clarification")) or \
+        str((payload.get("decision") or {}).get("mode") or "") == "clarify"
+    if not kind and not planner:
+        return None
+    rec: Dict[str, Any] = {"question_type": "ask_back" if asked else ("data" if (kind == "data" or planner) else kind)}
+    tool = plan.get("tool")
+    entity = exec_plan.get("entity") or plan.get("entity")
+    factory = filters.get("factoryCode") or args.get("factory")
+    if tool:
+        rec["tool"] = tool
+    if entity:
+        rec["entity"] = entity
+    if factory:
+        rec["factory"] = factory
+    d_from = filters.get("from") or args.get("from")
+    d_to = filters.get("to") or args.get("to")
+    if h.get("frame") or d_from or d_to:
+        rec["period"] = {"kind": (h.get("frame") or {}).get("kieu"), "from": d_from, "to": d_to}
+        if h.get("frame"):
+            rec["period"]["frame"] = h["frame"]
+            rec["period"]["inherited"] = bool(h.get("frame_inherited"))
+    gb = exec_plan.get("group_by") or args.get("group_by")
+    if gb:
+        rec["group_by"] = gb if isinstance(gb, list) else [gb]
+    if asked:
+        rec["asked_back_missing"] = [m for m in (plan.get("missing") or ["period"]) if isinstance(m, str)]
+    n = _rows(payload)
+    if isinstance(n, int):
+        rec["rows"] = n
+    return rec
+
+
+async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Optional[Dict[str, Any]]:
+    """THE single save point of the session state (called once by _analyze_chinh). Returns the record that
+    record_exchange stores with the message. A turn ending on a requester-declaration error saves nothing."""
+    h = _holder()
+    if h is None or swallowed_declaration_error:
+        return None
+    rec = build(payload)
+    sid = h.get("session_id")
+    if not sid or rec is None:
+        return rec
+    planner = h.get("planner")
+    if planner is None and rec.get("question_type") == "data":
+        # branches that answer without the planner (trace, scan count, intraday, serial count, warehouse...)
+        planner = ({}, {"entity": rec.get("entity"), "group_by": rec.get("group_by") or [],
+                        "filters": {k: v for k, v in {"factoryCode": rec.get("factory"),
+                                                       "from": (rec.get("period") or {}).get("from"),
+                                                       "to": (rec.get("period") or {}).get("to")}.items() if v}})
+    if planner is None and not h.get("updates"):
+        return rec
+    try:
+        from app.cache.redis_cache import cache as _rc, SESSION_TTL as _ttl
+        from app.planner.context_manager import context_manager
+
+        await _rc.set_chu_phien(sid, h.get("user_id"), ttl=_ttl)
+        if planner is not None:
+            await context_manager.extract_and_save_context(sid, *planner)
+        if h.get("updates"):
+            await context_manager.update_context(sid, h["updates"])
+    except Exception as e:  # noqa: BLE001 - saving state never breaks the answer
+        from app.adapters import auth_plan as _ap
+        if isinstance(e, _ap.LOI_KHAI_BAO):
+            raise
+        logger.warning("[TurnRecord] saving turn context failed: %s", type(e).__name__)
+    return rec

@@ -4370,6 +4370,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except Exception as _e:  # noqa: BLE001 — bo chon hong thi du phong nhu khi Groq ban, khong 500
                 logger.warning("[Schema] bo chon loi truoc dinh tuyen: %s -> du phong", type(_e).__name__)
                 tool_plan = None
+        # 1B.4: what this turn decided, for the single save at the exit (_analyze_chinh)
+        from app.planner import turn_record as _tr_sel
+        _tr_sel.note_session(session_id, user_id)
+        _tr_sel.note_plan(tool_plan)
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
         _chi_kho = False
@@ -5484,14 +5488,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):
                 logger.info("[B102b] loi khai bao nguoi hoi (%s) -> khong luu ngu canh luot", type(_kb).__name__)
                 return
-            try:
-                from app.cache.redis_cache import cache as _rc_nc, SESSION_TTL as _ttl_nc
-                await _rc_nc.set_chu_phien(sid, uid, ttl=_ttl_nc)
-                await context_manager.extract_and_save_context(sid, *ke_hoach)
-            except _auth_plan.LOI_KHAI_BAO:  # BAI 54 R4: loi khai bao noi len, khong nuot
-                raise
-            except Exception as _e_nc:  # noqa: BLE001
-                logger.warning("Failed to save turn context: %s", _err_kind(_e_nc))
+            # 1B.4: only NOTE the settled plan; the single save is in _analyze_chinh (turn_record.save)
+            from app.planner import turn_record as _tr_nc
+            _tr_nc.note_session(sid, uid)
+            _tr_nc.note_planner_plan(*ke_hoach)
 
         _cho_ke_hoach = _planner_mod.mo_ke_hoach_luot()
         # B102b: MOT diem luu ngu canh luot, o day, bat ke luot ket thuc the nao (thanh cong, rong, MES loi moi loai,
@@ -5948,7 +5948,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 if isinstance(_filt_mm, dict) and _filt_mm.get("from") and _filt_mm.get("to"):
                                     _upd_mm["last_time_from"] = _filt_mm["from"]
                                     _upd_mm["last_time_to"] = _filt_mm["to"]
-                                await context_manager.update_context(session_id, _upd_mm)
+                                # 1B.4: noted, written by the single save point at the exit
+                                from app.planner import turn_record as _tr_mm
+                                _tr_mm.note_context_updates(_upd_mm)
                             except _auth_plan.LOI_KHAI_BAO:
                                 raise
                             except Exception as _e_store:
@@ -6766,6 +6768,9 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     # BAI 54 v3: CUNG helper vao/ra voi Planner.execute (auth_plan.nguoi_hoi); body hong -> _ctx_nh None -> khai
     # "khong token" (yeu cau van di qua cua vao, khong phai chua khai).
     from app.adapters import auth_plan as _auth_plan_nh
+    from app.planner import turn_record as _turn_record
+    _turn_record.begin()
+    _nuot = None
     try:
         with _auth_plan_nh.nguoi_hoi(_ctx_nh):
             raw = await _analyze_impl(request, authorization)
@@ -6951,6 +6956,14 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             logger.warning("[KiemSo] bo qua: %s", type(e).__name__)
             _kiem = None
 
+    # 1B.4: THE single save point of the session state for this turn (every branch of _analyze_impl ends here)
+    _rec = None
+    if status < 400:
+        try:
+            _rec = await _turn_record.save(payload, swallowed_declaration_error=_nuot is not None)
+        except Exception as e:  # noqa: BLE001 — a failed save never breaks the answer
+            logger.warning("[TurnRecord] skipped: %s", type(e).__name__)
+            _rec = None
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:
         from app.history import record_exchange
@@ -6959,7 +6972,7 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             user_id=_ctx_user_id(body_ctx),
             factory_code=body_ctx.get("factoryCode"),
             locale=locale, question=question, payload=payload,
-            started_at=_started_at, request_id=ctx.get("request_id"), kiem_so=_kiem,
+            started_at=_started_at, request_id=ctx.get("request_id"), kiem_so=_kiem, turn_record=_rec,
         )
     # B112: backend tra locale DA QUYET cua luot de FE dung lai, khong tu doan lai.
     payload["locale"] = locale

@@ -90,7 +90,8 @@ def _loc_luot(request_id: Optional[str], started_at: datetime):
 async def record_exchange(*, session_id: str, user_id: Optional[str], factory_code: Optional[str],
                           locale: str, question: str, payload: Dict[str, Any],
                           started_at: datetime, request_id: Optional[str],
-                          kiem_so: Optional[Dict[str, Any]] = None) -> None:
+                          kiem_so: Optional[Dict[str, Any]] = None,
+                          turn_record: Optional[Dict[str, Any]] = None) -> None:
     """Gan phan hoi day du vao tin nhan cua luot hoi nay (tao moi neu nhanh xu ly chua luu).
 
     kiem_so (B65-2 tang 7): ket qua kiem so — luu cung cot response_json (khong them bang / cot) de ra soat doc lai;
@@ -108,6 +109,9 @@ async def record_exchange(*, session_id: str, user_id: Optional[str], factory_co
     }
     if isinstance(kiem_so, dict):
         stored[KHOA_KIEM_SO] = kiem_so
+    if isinstance(turn_record, dict):
+        # 1B.4: what this turn answered (no data values); the next turn's selector window reads it
+        stored["turn_record"] = turn_record
     try:
         async with get_db_session() as db:
             if db is None:
