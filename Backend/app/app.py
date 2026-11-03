@@ -3961,12 +3961,23 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if _top_nc:
                 _ctx_ts["doi_tuong_top"] = _top_nc
             if _ts_once.context_turns():
-                # 1B.3: window of the last N turns (question + one-line description, no numbers)
+                # 1B.3: window of the last N turns (question + one-line description, no numbers). The window only
+                # enriches the one call: unreadable history -> the selector runs without it, never a busy reply.
                 from app.usage import meter as _meter_win
-                _ctx_ts["history"] = await context_manager.recent_turns(
-                    session_id, user_id, limit=_ts_once.context_turns(),
-                    exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
+                try:
+                    _ctx_ts["history"] = await context_manager.recent_turns(
+                        session_id, user_id, limit=_ts_once.context_turns(),
+                        exclude_request_id=(_meter_win.current_request() or {}).get("request_id"))
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _e_win:  # noqa: BLE001
+                    logger.warning("[Schema] history window unreadable: %s -> no window", type(_e_win).__name__)
             _sel_once["plan"] = await _ts_once.select(user_input, _ctx_ts, locale)
+            # 1B.4: noted right after the one call, so a reply made before the main step (threshold command) still
+            # records what this turn decided
+            from app.planner import turn_record as _tr_once
+            _tr_once.note_session(session_id, user_id)
+            _tr_once.note_plan(_sel_once["plan"])
             return _sel_once["ctx"], _sel_once["plan"]
 
         # B65-3b luot 2 (H53, chu SP 16-17/10): NGUONG GIA DINH theo hoi thoai. Doc nguong da luu MOT lan, dat cho ca
@@ -4974,9 +4985,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -----------------------
         # 1.5️⃣ Intent Parser (LLM + rule-based) — on the rewritten input
         # -----------------------
-        # 1B.3: once the selector decided, the intent parser runs rules only (no second understanding call)
-        intent = await intent_parser.parse(
-            effective_input, allow_llm=not (tool_selector.one_brain() and isinstance(tool_plan, dict) and tool_plan.get("kind")))
+        # 1B.3: with the selector on, the intent parser runs rules only (no second understanding call; the
+        # switch lives in intent_pipeline, so the call keeps the parser's plain signature)
+        intent = await intent_parser.parse(effective_input)
         logger.info(f"[Intent] {intent}")
 
         # Merge saved context with current request

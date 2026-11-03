@@ -267,6 +267,14 @@ check("K3_busy_not_stored", js.get("intent", {}).get("source") == "llm_busy" and
       "%s calls=%d" % (str(js)[:200], len(_sel_calls())))
 MODE.update(fail=None, wait=0.0)
 
+# P intent parser: no LLM while the selector is on (switch read at call time), LLM allowed on the legacy path
+from app.intent import intent_pipeline as _ip  # noqa: E402
+_was = ts.ENABLED
+check("P1_parser_llm_off_with_selector", _ip.intent_parser.enable_llm() is False)
+ts.ENABLED = False
+check("P2_parser_llm_on_legacy", _ip.intent_parser.enable_llm() is True)
+ts.ENABLED = _was
+
 # S1 / S2 source checks
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 sel = open(os.path.join(BACKEND, "app", "planner", "tool_selector.py"), encoding="utf-8").read()

@@ -93,8 +93,18 @@ def scan(src):
                   and n.func.id == "_analyze_impl"] if chinh else []
     out["begin_before_impl"] = bool(begins and impl_calls and min(begins) < min(impl_calls))
     impl = _func(tree, "_analyze_impl")
-    sel = [c.lineno for c in _calls(impl, "select") if isinstance(c.func.value, ast.Name) and c.func.value.id == "tool_selector"]
-    notes = [c.lineno for c in _calls(impl, "note_plan")]
+    # 1B.5: the one selector call lives in the nested _selector_turn (shared by the threshold step and the main
+    # step); the plan is noted right after it there, and again (same plan) on the main step
+    once = next((n for n in ast.walk(impl) if isinstance(n, ast.AsyncFunctionDef) and n.name == "_selector_turn"), None)
+    sel_in = [c.lineno for c in _calls(once, "select")] if once else []
+    note_in = [c.lineno for c in _calls(once, "note_plan")] if once else []
+    rets_in = [n.lineno for n in ast.walk(once) if isinstance(n, ast.Return)] if once else []
+    out["once_ok"] = bool(len(sel_in) == 1 and len(note_in) == 1 and sel_in[0] < note_in[0]
+                          and not [r for r in rets_in if sel_in[0] < r < note_in[0]])
+    turn_calls = [n.lineno for n in ast.walk(impl) if isinstance(n, ast.Call) and isinstance(n.func, ast.Name)
+                  and n.func.id == "_selector_turn"]
+    sel = [max(turn_calls)] if turn_calls else []  # the main step (the last call)
+    notes = [c.lineno for c in _calls(impl, "note_plan") if c.lineno not in note_in]
     nested = set()
     for n in ast.walk(impl):
         if n is not impl and isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
@@ -112,7 +122,8 @@ check("S1_no_table_update_in_app", F["bad_updates"] == [], str(F["bad_updates"])
 check("S2_one_save", len(F["saves"]) == 1, str(F["saves"]))
 check("S2_save_in_chinh", F["saves_in_chinh"])
 check("S2_begin_before_impl", F["begin_before_impl"])
-check("S3_selector_found", len(F["sel"]) == 1 and len(F["notes"]) == 1, "%s %s" % (F["sel"], F["notes"]))
+check("S3_selector_found", len(F["sel"]) >= 1 and len(F["notes"]) == 1, "%s %s" % (F["sel"], F["notes"]))
+check("S3_noted_after_the_one_call", F["once_ok"])
 check("S3_no_return_before_note", F["returns_between"] == [], str(F["returns_between"]))
 check("S3_history_stores_record", 'stored["turn_record"] = turn_record' in open(os.path.join(BACKEND, "app", "history.py"), encoding="utf-8").read())
 

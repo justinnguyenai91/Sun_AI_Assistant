@@ -48,7 +48,8 @@ class LLMIntentParser:
             return intent
 
         # 2. LLM-based parsing (fallback)
-        if allow_llm and self.enable_llm and self.llm_client is not None:
+        enabled = self.enable_llm() if callable(self.enable_llm) else self.enable_llm
+        if allow_llm and enabled and self.llm_client is not None:
             try:
                 intent = await self._llm_parse(query)
                 logger.debug("IntentParser.llm.used", extra={"intent": intent})

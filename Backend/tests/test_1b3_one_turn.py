@@ -208,7 +208,7 @@ check("C8_system_static", s1 == s2)
 # C9
 src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
 check("C9_rewriter_off", "elif tool_selector.one_brain():" in src and "[Rewriter] off: one brain" in src)
-check("C9_intent_rules_only", "intent_parser.parse(\n            effective_input, allow_llm=not (tool_selector.one_brain()" in src)
+check("C9_intent_rules_only", "intent = await intent_parser.parse(effective_input)" in src)
 check("C9_window_passed", "context_manager.recent_turns(" in src)
 
 # M: mutations
