@@ -66,8 +66,11 @@ try:
         chk("desc khong xuong dong %s" % t["name"], "\n" not in d)
     # prompt: luot quet khong lan sang cong cu khac ngoai san_luong/tra_kho
     for t in doc["tools"]:
-        if t["name"] not in ("san_luong", "tra_kho"):
+        # dem_serial (selector tool since 1B.5) IS the scan-count tool: its desc legitimately says "SO LUOT QUET"
+        if t["name"] not in ("san_luong", "tra_kho", "dem_serial"):
             chk("luot quet chi o 2 tool: %s" % t["name"], "LUOT QUET" not in (t.get("desc") or ""))
+        else:
+            chk("luot quet o tool dung: %s" % t["name"], t["name"] != "dem_serial" or "LUOT QUET" in (t.get("desc") or ""))
 finally:
     with_flag(old)
 
