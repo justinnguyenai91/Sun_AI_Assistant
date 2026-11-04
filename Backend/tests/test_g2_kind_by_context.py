@@ -186,4 +186,23 @@ _msgs = ts._build_messages("san luong hom qua", {"factory_code": "FAC01", "histo
 _sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
 check("P_prompt_under_12000", len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
 
+# R reason about the table on screen (S2, GS hoi_thoai 1934): a defect / stop table -> hoi_sau; others -> kept
+_AR = {"kind": "about_result"}
+_r = ts._reason_about_table(_AR, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
+check("R_defect_table_reason_hoi_sau", _r.get("tool") == "hoi_sau" and _r.get("entity") == "root_cause"
+      and _r["args"].get("chi_so") == "loi" and _r["args"].get("from") == "2026-11-02"
+      and _r["args"].get("factory") == "FAC01" and _r.get("missing") == ["line"], str(_r))
+_r = ts._reason_about_table(_AR, "why so many short shots?", {"history": TURNS, "line_codes": ["CA01"]})
+check("R_en_one_line_from_context", _r.get("tool") == "hoi_sau" and _r["args"].get("line") == "CA01"
+      and not _r.get("missing"), str(_r))
+_r = ts._reason_about_table(_AR, "tóm tắt giúp mình bảng này", {"history": TURNS})
+check("R_no_reason_word_kept", _r == _AR, str(_r))
+_r = ts._reason_about_table(_AR, "vì sao thấp vậy", {"history": TURNS[:3]})
+check("R_production_table_kept", _r == _AR, str(_r))
+_r = ts._reason_about_table(_AR, "lý do là gì", {})
+check("R_no_history_kept", _r == _AR, str(_r))
+_r = ts._reason_about_table({"kind": "chat"}, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
+check("R_other_kind_kept", _r == {"kind": "chat"}, str(_r))
+check("R_ko_reason_word", bool(ts._REASON_RE.search("왜 이렇게 많아?")))
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

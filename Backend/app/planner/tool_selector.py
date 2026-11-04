@@ -2349,6 +2349,53 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
 
 
 
+# 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen ("lý do Chồng dây nhiều thế?") is a
+# root-cause question (tools.yaml hoi_sau: "VI SAO / LY DO loi"), not a comment on the table. Keyed by the tool of
+# that table; hoi_sau analyses one line, so the line comes from the context or is asked back like hoi_sau_plan.
+_REASON_RE = re.compile(_HOI_SAU_RE.pattern + r"|(?<!\w)l[yý]\s*do(?!\w)|(?<!\w)reasons?(?!\w)|\uC774\uC720|\uC65C",
+                        re.IGNORECASE)
+_REASON_TABLE_CHI_SO = {"loi": "loi", "dung_may": "dung"}
+
+
+def _reason_about_table(plan, question, ctx):
+    """about_result plan + a reason word + the table on screen comes from loi / dung_may -> hoi_sau plan.
+    Anything else (another kind, no reason word, no history, a table of another tool) -> the plan unchanged."""
+    if not isinstance(plan, dict) or plan.get("kind") != "about_result":
+        return plan
+    if not isinstance(question, str) or not _REASON_RE.search(question):
+        return plan
+    from . import turn_record as _tr
+    ctx = ctx if isinstance(ctx, dict) else {}
+    last = None
+    for turn in reversed(ctx.get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == "data":
+            last = rec
+            break
+    chi_so = _REASON_TABLE_CHI_SO.get(str((last or {}).get("tool") or ""))
+    if not chi_so:
+        return plan
+    args: Dict[str, Any] = {"chi_so": chi_so}
+    fac = str(last.get("factory") or ctx.get("factory_code") or "").strip().upper()
+    if fac:
+        args["factory"] = fac
+    period = last.get("period") if isinstance(last.get("period"), dict) else {}
+    if period.get("from") and period.get("to"):
+        args["from"], args["to"] = str(period["from"])[:10], str(period["to"])[:10]
+    elif ctx.get("last_time_from") and ctx.get("last_time_to"):
+        args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
+    lines = sorted({str(x).strip().upper() for x in (ctx.get("line_codes") or []) if _ma_ok(str(x or ""))})
+    out: Dict[str, Any] = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": args}
+    if len(lines) == 1:
+        args["line"] = lines[0]
+    else:
+        out["missing"] = ["line"]
+        if lines:
+            out["line_options"] = lines[:20]
+    logger.info("[Schema] reason about a %s table -> hoi_sau", last.get("tool"))
+    return out
+
+
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule parsers
     AFTER the LLM picked the tool. None = not one of these tools. A parser that finds nothing keeps the LLM's
@@ -2414,6 +2461,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         if _info_g2 is not None and not _ht_g2(_info_g2):
             logger.info("[Schema] about_result without a table on screen -> chat")
             plan = {"kind": "chat"}
+    plan = _reason_about_table(plan, user_input, ctx)
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)
     _amb = _ambiguous_ask(plan, _frame, user_input)
