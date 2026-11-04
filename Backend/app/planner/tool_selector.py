@@ -374,6 +374,28 @@ def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
         return None
 
 
+def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> Dict[str, Any]:
+    """H67 (owner 18/10): an open period of actual figures ends today, whichever path read it.
+
+    doi_moc already cuts the frame path; the plain time_expressions.find path (frame without
+    thoi_gian) returned the whole month / week. Same rule, same table (ontology cat_ky_mo):
+    planned figures keep the full period, unknown kinds are left as read."""
+    loai_so = _loai_so_tang2(plan, tool, reg)
+    if loai_so is None:
+        return period
+    try:
+        from .kieu_thoi_gian import _loai_info
+        if not _loai_info(loai_so).get("cat_ky_mo"):
+            return period
+        today = gio_vn.hom_nay().isoformat()
+    except Exception:
+        return period
+    frm, to = str(period.get("from") or "")[:10], str(period.get("to") or "")[:10]
+    if frm and to and frm <= today < to:
+        return dict(period, to=today)
+    return period
+
+
 KHUNG_CACHE_PREFIX = "khung:"
 # Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
@@ -1173,6 +1195,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
+        period = _cut_open_period(period, plan, tool, reg)
         if (args.get("from"), args.get("to")) != (period["from"], period["to"]):
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
