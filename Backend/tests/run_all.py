@@ -1063,6 +1063,7 @@ UNIT = [
     # <10 s, Python thuan (server gia http.server tren 127.0.0.1 cong 0, mkdtemp): 1B7a — phat lai cau that theo phien + bang so sanh hai ban, SQL chi doc, 2 dot bien
     ("Replay 1B7a — per-session replay of real turns, two-build compare table, read-only export SQL, mutations", ["tests/test_replay_real_turns.py"], ""),
     ("1B.3 one brain — one understanding call per question, window of N turns without numbers, mutations", ["tests/test_1b3_one_turn.py"], ""),
+    ("1B-G3 follow-up group_by — shared default dimensions, follow-up inherits, no dimension splits by line (H64)", ["tests/test_1b_follow_group_by.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",

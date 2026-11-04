@@ -375,17 +375,19 @@ class SemanticResolver:
         # Cau tiep noi chi doi thoi gian ("tháng 3 thì sao ?") van phai giu CHIEU
         # NHOM cua cau truoc. Khong ke thua thi "lỗi theo line" -> hoi thang khac
         # lai tra ve bang gop chung, nguoi dung tuong line da bi bo.
-        if not group_by and entity_from_context:
-            sc_gb = request.get("_saved_context") if isinstance(request, dict) else None
-            if isinstance(sc_gb, dict):
-                prev_gb = sc_gb.get("last_group_by") or []
-                if isinstance(prev_gb, str):
-                    prev_gb = [prev_gb]
-                prev_gb = [g for g in prev_gb if g]
-                if prev_gb and str(sc_gb.get("last_entity") or "") == str(intent.get("entity") or ""):
-                    group_by = list(prev_gb)
-                    logging.getLogger(__name__).info(
-                        "Ke thua chieu nhom tu ngu canh: %s", group_by)
+        # Shared default dimensions (same rules as the tool path): inherit
+        # the previous dimensions on a follow-up, else split by line when
+        # the tool allows it. Lazy import, as elsewhere in this file.
+        from .tool_selector import default_dimensions, tools as _tool_list
+        _allowed = []
+        for _tool in _tool_list():
+            if str(_tool.get("entity") or "") == str(intent.get("entity") or ""):
+                _allowed = [str(x) for x in (_tool.get("group_by") or [])]
+                break
+        _saved = request.get("_saved_context") if isinstance(request, dict) else None
+        _prev_gb = _saved.get("last_group_by") if isinstance(_saved, dict) else []
+        group_by = default_dimensions(group_by, {}, _allowed, _prev_gb, entity_from_context)
+        logging.getLogger(__name__).info("Default dimensions: %s", group_by)
 
 
         # Detect defect symptom analysis patterns

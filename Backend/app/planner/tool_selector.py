@@ -97,6 +97,74 @@ def tool_by_name(name: str) -> Optional[dict]:
     return next((t for t in tools() if str(t["name"]).lower() == n), None)
 
 
+# Alias pair already used by query_builder (process <-> processType): a
+# dimension matches an allowed spelling directly or through its alias, and
+# the returned spelling is always the one in the allowed list.
+_DIMENSION_ALIASES = {"processType": "process", "process": "processType"}
+
+
+def object_arg_keys() -> set:
+    """Object keys generated from tools.yaml common_args, excluding the
+    factory, period and ranking keys (factory/from/to/top)."""
+    common = _doc().get("common_args") or {}
+    if not isinstance(common, dict):
+        return set()
+    return {str(k) for k in common} - {"factory", "from", "to", "top"}
+
+
+def _allowed_dimension(dim: Any, allowed: list) -> Optional[str]:
+    dim = str(dim or "").strip()
+    if not dim:
+        return None
+    if dim in allowed:
+        return dim
+    alias = _DIMENSION_ALIASES.get(dim)
+    if alias and alias in allowed:
+        return alias
+    return None
+
+
+def _normalize_dimensions(dims: Any, allowed: list) -> list:
+    if isinstance(dims, str):
+        dims = [dims]
+    out: list = []
+    for dim in (dims or []):
+        canon = _allowed_dimension(dim, allowed)
+        if canon and canon not in out:
+            out.append(canon)
+    return out
+
+
+def default_dimensions(gb: Any, args: Any, allowed: Any, last_gb: Any, follow_up: bool) -> list:
+    """Default grouping dimensions for one turn, in rule order.
+
+    (1) A dimension already given and allowed is kept. (2) A detail
+    listing adds nothing (the semantic plan drops group_by for detail).
+    (3) A plan that already names an object (a common_args key other than
+    factory/from/to/top) adds nothing. (4) A follow-up inherits every
+    previous dimension that is still allowed, including time dimensions.
+    (5) Otherwise, split by line when line is allowed (H64). An empty
+    list means no dimension is added."""
+    allowed = [str(x) for x in (allowed or []) if str(x).strip()]
+    valid = _normalize_dimensions(gb, allowed)
+    if valid:
+        return valid
+    args = args if isinstance(args, dict) else {}
+    if args.get("detail"):
+        return []
+    for key in object_arg_keys():
+        value = args.get(key)
+        if value not in (None, "", [], {}):
+            return []
+    if follow_up:
+        inherited = _normalize_dimensions(last_gb, allowed)
+        if inherited:
+            return inherited
+    if "line" in allowed:
+        return ["line"]
+    return []
+
+
 def supported_entities() -> List[str]:
     return [str(t.get("entity")) for t in tools() if t.get("entity")]
 
@@ -1387,9 +1455,16 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         if window:
             args["time_window"] = window
 
-    gb = [g for g in (args.get("group_by") or []) if g in allowed]
-
-    # 1B.5: dimensions are the LLM's (window + state); only the closed set of the tool is checked above.
+    # Shared default dimensions: a follow-up is flagged by the frame
+    # (plan khung, else the turn frame); khung_luot() may be None and a
+    # frame that is off means this is not a follow-up, never an error.
+    _khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+    if _khung is None:
+        _turn = khung_luot()
+        _khung = _turn if isinstance(_turn, dict) else {}
+    follow_up = _khung.get("tham_chieu_cau_truoc") is True
+    last_gb = ctx.get("last_group_by") if isinstance(ctx, dict) else []
+    gb = default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
     if gb:
         args["group_by"] = gb[:2]
     else:
