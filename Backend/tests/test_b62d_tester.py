@@ -86,6 +86,8 @@ def _chay_chinh():
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
     from app.planner import tool_selector as ts
+    import _fake_selector as fs
+    import _mig_plan as mp
     from app.usage import meter
 
     MesAuthError, TokenHong = errors.MesAuthError, mes_token.TokenHong
@@ -264,6 +266,8 @@ def _chay_chinh():
                 return None
 
         async def _cam(*a, **k):
+            if a and fs.is_selector_call(a[0]):
+                print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
             raise RuntimeError("b62dt: khong duoc goi Groq")
 
         async def _intent(query):
@@ -277,6 +281,30 @@ def _chay_chinh():
 
         groq_keys.has_keys = lambda: True
         groq_keys.chat_async = _cam
+
+        # 1B gate F: the plan a correct LLM returns per question. Block B: label trace / serial count (the services read
+        # code and hours from the question). Block C / C2: a data question over an absolute date range (verbatim words
+        # copied from the question; the trailing "ddd" is only a cache buster).
+        def _range(tu, den):
+            return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+                    "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+        _R_OCT, _R_JUL = _range("01/10/2026", "05/10/2026"), _range("01/07/2026", "31/07/2026")
+        _C_PLANS = (("sản lượng theo line TMS ", "san_luong", _R_OCT), ("OEE theo line TMS ", "oee", _R_OCT),
+                    ("lỗi theo line TMS từ 01/10", "loi", _R_OCT), ("thời gian dừng máy theo line TMS ", "dung_may", _R_OCT),
+                    ("lỗi theo line TMS từ 01/07", "loi", _R_JUL))
+
+        def _plan_for(q):
+            if q == "truy vết nhãn SP1":
+                return mp.plan("truy_vet", doi_tuong=[{"nguyen_van": "SP1", "loai": "nhan"}], cs=[])
+            if q.startswith("máy airleak test 1 từ lúc 19h04"):
+                return mp.plan("dem_serial", doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}], cs=["so_serial"])
+            for prefix, tool, per in _C_PLANS:
+                if q.startswith(prefix):
+                    return mp.plan(tool, "TMS", per, "line", nm="TMS")
+            return None
+
+        fs.install(_plan_for)
         appmod.intent_parser.parse = _intent
         synthesis.generate_analysis = _pt
         appmod.context_manager = _Ctx()
@@ -369,8 +397,8 @@ def _chay_chinh():
             return _goc_ac(*a, transport=httpx.MockTransport(_handler), **kw)
 
         httpx.AsyncClient = _client_gia
-        ts.ENABLED = False
-        os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+        # 1B gate F: blocks C / C2 keep the selector ON (one brain): the data question is understood by the faked selector
+        # call and then runs the real planner / adapters against the mock MES (the old switch-off ran the removed path)
         CAU_C = [("san luong", "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026"),
                  ("OEE", "OEE theo line TMS từ 01/10/2026 đến 05/10/2026"),
                  ("loi", "lỗi theo line TMS từ 01/10/2026 đến 05/10/2026"),
