@@ -123,7 +123,7 @@ tools:
 
   - name: hang_dang_ve
     entity: inbound_delivery
-    desc: "Hang dang tren duong ve: ETA, qua han chua ve, da ve trong ky"
+    desc: "Hang dang tren duong ve: ETA, qua han chua ve, da ve trong ky | PO mua / don dat hang mua"
     group_by: []
 
   # B11b2: cau "vi sao / tai sao / nguyen nhan" loi hoac dung may cua MOT line thuong duoc nhan bang luat

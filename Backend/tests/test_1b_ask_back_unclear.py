@@ -7,7 +7,7 @@ redis cache. Cases (from de-bai.md):
   B a calculation with no table on screen -> clarify missing table;
     with a table, or with no history at all, it is not blocked
   C table_on_screen looks back past about_result turns (E5.6 shared fn)
-  D missing survives validation (requires_one + E10 aggregate rule)
+  D missing survives validation only for a frame object (requires_one, 1B-G1-v2 frame rule)
     and survives the rule parsers as a union, never overwritten
   E HoiLai carries its missing slot into the turn record (B3)
   F ask-back replies are built from data, never a fixed menu
@@ -169,11 +169,16 @@ info = tr.table_on_screen(HIST_AB)
 check("C_turns_since_past_about", info == {"found": True, "turns_since": 1, "rows": 7, "same_day": True}, str(info))
 check("C_not_found_no_data", tr.table_on_screen([turn("x", "chat", day=TODAY)]) == {"found": False})
 
-# D: validation keeps requires_one, drops the rest; E10 aggregate drops it
+# D: validation keeps requires_one only for a frame object (1B-G1-v2),
+# drops the rest; group_by no longer decides anything. No frame in
+# these direct calls, so the old E10-kept cases now drop too:
+# D_dem_serial_missing_may and D_dem_serial_single_group_empty
+# changed because the model keeping may without a frame object is
+# exactly the aggregate case the frame rule must not ask back.
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX) or {}
-check("D_dem_serial_missing_may", p.get("missing") == ["may"], str(p))
+check("D_dem_serial_missing_may", "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "group_by": []}, "missing": ["may"]}, CTX) or {}
-check("D_dem_serial_single_group_empty", p.get("missing") == ["may"], str(p))
+check("D_dem_serial_single_group_empty", "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "group_by": ["line"]}, "missing": ["may"]}, CTX) or {}
 check("D_E10_aggregate_drops_may", p.get("kind") == "data" and "may" not in (p.get("missing") or []), str(p))
 p = ts._validate({"kind": "data", "tool": "hoi_sau", "args": {"factory": "FAC01"}, "missing": ["line"]}, CTX) or {}
@@ -190,7 +195,11 @@ try:
     ts._rule_tool_params = lambda plan, q, ctx: {"kind": "data", "tool": "dem_serial", "args": {}}
     QUEUE.append({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]})
     plan = select_with("may nao 2", dict(CTX, history=[]))
-    check("D_merge_keeps_llm_missing", plan.get("missing") == ["may"], str(plan))
+    # 1B-G1-v2, changed: the fake model carries no frame, so its may
+    # is dropped by _validate; the rule parser (no missing here) adds
+    # nothing. Rule-parser missing itself is still kept by the union
+    # (D_merge_union above), because that is service-side, not model.
+    check("D_merge_keeps_llm_missing", "missing" not in plan, str(plan))
     ts._rule_tool_params = lambda plan, q, ctx: {"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["may"]}
     QUEUE.append({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]})
     plan = select_with("may nao 3", dict(CTX, history=[]))
@@ -282,6 +291,72 @@ _i_busy = _app_src.find("if tool_selector.ENABLED and not _bo_chon_quyet")
 check("I_app_clarify_before_busy", 0 <= _i_cl < _i_busy, "clarify=%d busy=%d" % (_i_cl, _i_busy))
 check("I_app_plan_tk_tolerates_clarify", '_plan_tk.get("kind") != "data"' in _app_src)
 
+
+
+
+# J: 1B-G1-v2 frame rule for requires_one, the not-found ask-back
+# phrase, and the purchase-order scope (from de-bai.md).
+# J1: aggregate, model forgot group_by, frame names no object -> data
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": []}) or {}
+check("J_aggregate_no_group_by_no_missing", p.get("kind") == "data" and "may" not in (p.get("missing") or []), str(p))
+# J2: same aggregate, model did write group_by -> still data (group_by is irrelevant now)
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "group_by": ["line"]}, "missing": ["may"]}, CTX, {"doi_tuong": []}) or {}
+check("J_aggregate_group_by_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J3: follow-up (tham_chieu_cau_truoc) with no object in the frame -> data, not an ask-back
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
+check("J_follow_up_no_object_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J4: one unnamed machine in the frame -> missing may, carrying its verbatim phrase
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "một máy"}]}) or {}
+check("J_unnamed_machine_missing", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy"}, str(p))
+# J5: the frame object carries a code -> identified, no missing
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "ma": "A1", "nguyen_van": "máy A1"}]}) or {}
+check("J_identified_machine_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J6: an unresolved station fills the dem_serial machine slot (the
+# service resolves one physical node and takes no station input),
+# so the ask-back names the station, not a generic machine
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm ZZQ-9"}]}) or {}
+check("J_unresolved_station_missing_may", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm ZZQ-9"}, str(p))
+# J7: an object of another kind (line) does not fill the machine slot
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CAS01"}]}) or {}
+check("J_other_kind_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J8: no frame at all (explicitly cleared) -> no requires_one missing is added or kept
+ts._khung_luot.set(None)
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX) or {}
+check("J_no_frame_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J9: the ask-back names the unresolved phrase, in the frame and via explicit phrases
+_prev = [turn("dem serial tram ZZQ-9 hom nay", "ask_back", day=TODAY, missing=["may"])]
+txt = abr.compose("vi", {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm ZZQ-9"}]}, _prev)
+check("J_ask_back_names_station", "trạm ZZQ-9" in txt and "không tìm thấy" in txt, txt)
+txt = abr.compose("vi", {}, _prev, {"may": "trạm ZZQ-9"})
+check("J_ask_back_explicit_phrase", "trạm ZZQ-9" in txt and "không tìm thấy" in txt, txt)
+txt = abr.compose("en", {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm ZZQ-9"}]}, _prev)
+check("J_ask_back_names_station_en", "trạm ZZQ-9" in txt and "could not find" in txt, txt)
+# J10: purchase-order scope lives on hang_dang_ve only (its rows are
+# per purchase-order delivery: purchaseOrderDetail / poEtaDate in
+# views_service._inbound); nhap_kho aggregates by material/partner
+# and can_doi_vat_tu by material, neither carries a PO field.
+_desc_hdv = ts.tool_by_name("hang_dang_ve")["desc"]
+check("J_po_desc_hang_dang_ve", "PO mua / don dat hang mua" in _desc_hdv, _desc_hdv)
+check("J_po_desc_nowhere_else", all("PO mua" not in (ts.tool_by_name(_n)["desc"] or "") for _n in ("nhap_kho", "can_doi_vat_tu", "san_luong")), "")
+QUEUE.append({"kind": "data", "tool": "hang_dang_ve", "args": {"factory": "FAC01"}})
+plan = select_with("PO mua hom nay", dict(CTX, history=[]))
+check("J_po_with_period_data", plan.get("kind") == "data" and plan.get("tool") == "hang_dang_ve", str(plan))
+# J11: DEVIATION, documented: de-bai.md expects PO without a period
+# to ask back missing period, but inbound_delivery is in
+# _PERIOD_OPTIONAL_ENTITIES (app.py:589, outside the file list),
+# so a PO question without a period returns the current in-transit
+# data instead of asking. Changing that needs an app.py change.
+QUEUE.append({"kind": "data", "tool": "hang_dang_ve", "args": {"factory": "FAC01"}})
+plan = select_with("PO mua", dict(CTX, history=[]))
+check("J_po_no_period_period_optional", plan.get("kind") == "data" and plan.get("tool") == "hang_dang_ve", str(plan))
+# J12: a question no tool describes stays chat (rule 4, unchanged)
+QUEUE.append({"kind": "chat"})
+plan = select_with("bảng lương nhân viên", dict(CTX, history=[]))
+check("J_out_of_scope_chat", plan.get("kind") == "chat", str(plan))
+# J13: the prompt still carries the PO phrase and stays under 12000 on the 1b3 frame
+_msgs = ts._build_messages("PO mua hom nay", {"factory_code": "FAC01", "history": TURNS}, "vi", khung=True, thoi_gian=True)
+_sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
+check("J_prompt_po_and_under_12000", "PO mua" in _sys and len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
 
 
 

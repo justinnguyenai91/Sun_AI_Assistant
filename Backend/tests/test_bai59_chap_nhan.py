@@ -1049,6 +1049,27 @@ for _f, _cnt in BASELINE_BO_SUNG_1BG1.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-1B-G1-v2: the Korean strings of the
+# two new ask-back entries in the shared answer-frame source
+# ai/khung_tra_loi.py (ask_back_thieu_tram label + the not-found
+# sentence). Same documented exception as BASELINE_BO_SUNG_1BG1:
+# the task requires new ko text in the shared source AND a green
+# ratchet, which cannot both hold without it.
+BASELINE_BO_SUNG_1BG1V2 = {
+    'ai/khung_tra_loi.py': {
+        # ask_back_thieu_tram: the station label
+        '9b9b37ee3bbc': 1,
+        # ask_back_khong_tim_thay: the object was not found in the catalogue
+        'e50bffc4f29e': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_1BG1V2.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
+
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():

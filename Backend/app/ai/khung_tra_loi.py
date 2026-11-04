@@ -581,6 +581,11 @@ _CAU: Dict[str, tuple] = {
     "ask_back_thieu_period": ("kỳ", "the period", "기간"),
     "ask_back_thieu_line": ("line", "the line", "라인"),
     "ask_back_thieu_ma": ("mã", "the code", "코드"),
+    "ask_back_thieu_tram": ("trạm", "the station", "워크스테이션"),
+    # 1B-G1-v2: a requires_one object named in the frame but not found in the catalogue
+    "ask_back_khong_tim_thay": ("Mình không tìm thấy “%(cum)s” trong danh mục, bạn kiểm tra lại tên giúp mình nhé.",
+                                "I could not find “%(cum)s” in the catalogue — could you check the name?",
+                                "“%(cum)s”을(를) 목록에서 찾을 수 없습니다. 이름을 다시 확인해 주세요."), 
     "ask_back_lydo_busy": ("Sun đang quá tải", "Sun is overloaded", "Sun 과부하"),
     "ask_back_lydo_no_data": ("không có số liệu", "there was no data", "데이터 없음"),
     "ask_back_lydo_error": ("đã xảy ra lỗi", "an error occurred", "오류 발생"),

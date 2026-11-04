@@ -229,7 +229,7 @@ _RULES = (
     "  ('theo line', 'tung may', 'theo thang'). Khong tu them.\n"
     "- Giu nguyen ma line/may/model nguoi dung go.\n"
     "- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n"
-    "- Thieu nha may (hoac cau chi toi MOT doi tuong requires_one ma khong dinh danh) va ngu canh khong co -> \"missing\":[\"<khoa>\"]. Cau tong hop KHONG missing.\n"
+    "- Thieu nha may / doi tuong khung chua dinh danh, ngu canh khong co -> \"missing\":[\"<khoa>\"]. Khong co = tong hop, KHONG missing.\n"
     # B65-3 (tang 5b): LLM chi GOI TEN phep, ma tinh so (app/ai/phep_tinh.py). Khong dien = khong tinh gi them.
     "Truong tuy chon \"phep_tinh\" (kind=data hoac about_result), CHI khi nguoi dung XIN mot phep tinh:\n"
     "  {\"loai\":\"" + "|".join(_LOAI_PHEP) + "|khac\",\"cot\":\"<ten cot>\",\"dong\":[\"<ten dong>\"],"
@@ -263,7 +263,7 @@ def _factory_rule() -> str:
 
 
 # B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
-# khong doc "khung" (truong moi nam trong object con). Danh muc gia tri lay tu khoi `khung:` cua ontology.yaml.
+# doc "khung" CHI cho luat requires_one (1B-G1-v2); cac truong khac van khong doc o day. Danh muc gia tri lay tu khoi `khung:` cua ontology.yaml.
 
 
 def one_brain() -> bool:
@@ -783,7 +783,74 @@ def _factory_out_of_codes(args: dict) -> dict:
     return out
 
 
-def _validate(obj: dict, ctx: dict) -> Optional[dict]:
+# 1B-G1-v2: requires_one is decided by the frame, never by group_by.
+# A frame item is identified when it carries a code, is flagged
+# resolved, or the plan args already carry that kind's code (machine:
+# args.equipment). Anything else named in the frame is unresolved:
+# _validate only filters the model's missing keys, it never invents
+# one, because without a catalogue it cannot tell a real machine
+# name from an unknown one; the service asks back for those.
+_FRAME_CODE_KEYS = ("ma", "code", "equipment", "equipment_id", "work_station", "station", "id")
+_FRAME_KIND_ARG_KEYS = {"may": ("equipment", "may"), "tram": ("tram", "work_station", "station")}
+
+
+def _frame_for_validate(obj, ctx, khung):
+    if isinstance(khung, dict):
+        return khung
+    if isinstance(ctx, dict) and isinstance(ctx.get("khung"), dict):
+        return ctx["khung"]
+    try:
+        current = khung_luot()
+    except Exception:
+        current = None
+    if isinstance(current, dict):
+        return current
+    if isinstance(obj, dict) and isinstance(obj.get("khung"), dict):
+        return obj["khung"]
+    return None
+
+
+def _frame_items(frame):
+    items = frame.get("doi_tuong") if isinstance(frame, dict) else None
+    return [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
+
+
+def _item_identified(item, args, kind):
+    for key in _FRAME_CODE_KEYS:
+        v = item.get(key)
+        if isinstance(v, str) and v.strip():
+            return True
+    if item.get("resolved") is True or item.get("dinh_danh") is True:
+        return True
+    for key in _FRAME_KIND_ARG_KEYS.get(kind, ()):
+        v = args.get(key) if isinstance(args, dict) else None
+        if isinstance(v, str) and v.strip():
+            return True
+    return False
+
+
+def _unresolved_phrase(items, args, kind):
+    # A station named for dem_serial fills its machine slot: the
+    # service resolves one physical node and takes no station input,
+    # so an unresolved station is asked back as the machine slot.
+    kinds = [kind] + (["tram"] if kind == "may" else [])
+    for item in items:
+        loai = str(item.get("loai") or "").strip().lower()
+        if loai not in kinds:
+            continue
+        if item.get("not_found") is True or item.get("khong_tim_thay") is True:
+            phrase = item.get("nguyen_van")
+            return phrase.strip() if isinstance(phrase, str) and phrase.strip() else None
+        if _item_identified(item, args, loai):
+            continue
+        phrase = item.get("nguyen_van")
+        if isinstance(phrase, str) and phrase.strip():
+            return phrase.strip()
+    return None
+
+
+
+def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     from .scope_filters import is_factory_code
 
@@ -815,17 +882,25 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
         out["args"]["factory"] = fac
     elif "factory" in (obj.get("missing") or []):
         out["missing"] = ["factory"]
-    # E10: a requires_one key survives only for a single unnamed object. An
-    # aggregate plan (the model asked for a group_by dimension) is decided
-    # by the plan structure, never by reading the question text.
+    # 1B-G1-v2 (replaces E10): a requires_one key survives only when
+    # the frame names an object of that kind that is not identified.
+    # group_by is irrelevant here: an aggregate question names no such
+    # object, so its key is dropped whether the model wrote group_by
+    # or forgot it. No frame -> no requires_one key is kept or added.
     req_one = [str(x).strip() for x in (t.get("requires_one") or []) if str(x).strip()]
-    raw_gb = args.get("group_by")
-    raw_gb = [raw_gb] if isinstance(raw_gb, str) else (raw_gb if isinstance(raw_gb, list) else [])
-    if req_one and not any(str(g).strip() for g in raw_gb):
+    frame = _frame_for_validate(obj, ctx, khung)
+    if req_one and frame is not None:
+        items = _frame_items(frame)
+        phrases = {}
         for m in (obj.get("missing") or []):
             m = str(m).strip()
             if m in req_one and m not in (out.get("missing") or []):
-                out.setdefault("missing", []).append(m)
+                phrase = _unresolved_phrase(items, args, m)
+                if phrase is not None:
+                    out.setdefault("missing", []).append(m)
+                    phrases[m] = phrase
+        if phrases:
+            out["missing_phrases"] = phrases
 
     d_from, d_to = _valid_date(args.get("from")), _valid_date(args.get("to"))
     if d_from and d_to and d_from > d_to:
@@ -2251,7 +2326,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             _info0 = _tos0(ctx.get("history"))
             if _info0 is not None and not _ht0(_info0):
                 return {"kind": "clarify", "missing": ["table"]}
-    plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx)
+    plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx, kq.get("khung") if isinstance(kq.get("khung"), dict) else None)
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None

@@ -33,6 +33,7 @@ _MISSING_KEY = {
     "ky": "ask_back_thieu_period",
     "line": "ask_back_thieu_line",
     "ma": "ask_back_thieu_ma",
+    "tram": "ask_back_thieu_tram",
 }
 
 _ERROR_SOURCES = ("llm_busy", "llm_unclear", "loi_goi", "timeout", "429", "mes_error", "error")
@@ -141,7 +142,38 @@ def _same_day_tools(history: Any, lang: int) -> List[str]:
     return tools
 
 
-def compose(locale: Any, khung: Any, history: Any) -> str:
+# 1B-G1-v2: verbatim phrases of requires_one slots that were not resolved.
+# Explicit plan phrases win; frame doi_tuong items fill the rest, with a
+# station item filling the machine slot of dem_serial (the only tool
+# with requires_one; its service resolves one physical node).
+
+def _unresolved_phrases(frame, missing, explicit):
+    out = {}
+    if isinstance(explicit, dict):
+        for k, v in explicit.items():
+            if isinstance(v, str) and v.strip():
+                out[str(k).strip()] = v.strip()
+    items = frame.get('doi_tuong') if isinstance(frame, dict) else None
+    if isinstance(items, list):
+        for m in (missing or []):
+            key = str(m).strip()
+            if not key or key in out:
+                continue
+            kinds = [key] + (['tram'] if key == 'may' else [])
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                if str(item.get('loai') or '').strip().lower() not in kinds:
+                    continue
+                phrase = item.get('nguyen_van')
+                if isinstance(phrase, str) and phrase.strip():
+                    out[key] = phrase.strip()
+                    break
+    return out
+
+
+
+def compose(locale: Any, khung: Any, history: Any, missing_phrases: Any = None) -> str:
     """Ask-back text for a clarify turn, from the frame and the history."""
     lang = _lang(locale)
     frame = _frame(khung)
@@ -150,8 +182,17 @@ def compose(locale: Any, khung: Any, history: Any) -> str:
         rec, question = prev["record"], prev["question"]
         if question and _same_day(rec):
             if str(rec.get("question_type") or "").strip().lower() == "ask_back":
-                return ktl.cau("ask_back_nhac", locale, cau=question,
+                remind = ktl.cau("ask_back_nhac", locale, cau=question,
                                thieu=_missing_text(rec.get("asked_back_missing"), locale))
+                phrases = _unresolved_phrases(frame, rec.get("asked_back_missing"), missing_phrases)
+                if phrases:
+                    not_found = " ".join(
+                        ktl.cau("ask_back_khong_tim_thay", locale, cum=phrases[str(m).strip()])
+                        for m in (rec.get("asked_back_missing") or [])
+                        if str(m).strip() in phrases)
+                    return (not_found + " " + remind) if not_found else remind
+                return remind
+
             reason = _is_error(rec)
             if reason is not None:
                 return ktl.cau("ask_back_loi", locale, cau=question,
