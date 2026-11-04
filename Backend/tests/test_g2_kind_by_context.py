@@ -130,6 +130,21 @@ plan = select_with("trinh bay lai bang tieng Anh", dict(CTX, history=HIST_CHAT))
 check("S_about_no_table_chat", plan.get("kind") == "chat", str(plan))
 QUEUE.append({"kind": "about_result", "phep_tinh": CALC})
 plan = select_with("tinh ty trong giup minh", dict(CTX, history=HIST_DATA))
+# L "answer in English" chosen as chat: a table on screen -> about_result; no table -> chat stays
+_kept_q = QUEUE[:]
+QUEUE[:] = [{"kind": "chat"}]
+_pl = select_with("trả lời bằng tiếng anh đi", dict(CTX, history=HIST_DATA))
+check("L_reply_language_table_about", _pl.get("kind") == "about_result", str(_pl))
+QUEUE[:] = [{"kind": "chat"}]
+_pl = select_with("answer in English please", dict(CTX, history=HIST_CHAT))
+check("L_reply_language_no_table_chat", _pl.get("kind") == "chat", str(_pl))
+QUEUE[:] = _kept_q
+from app.planner.domain_registry import is_reply_in_language  # noqa: E402
+for _q in ("trả lời bằng tiếng anh đi", "dịch sang tiếng Hàn giúp", "reply in Korean", "영어로 답해 주세요"):
+    check("L_match_" + _q[:12], is_reply_in_language(_q))
+for _q in ("Menu và giao diện của tôi là tiếng anh, bạn trả tên tiếng anh cho tôi được không ?",
+           "trả lời bằng tiếng anh sản lượng hôm qua", "tiếng anh là gì"):
+    check("L_no_match_" + _q[:12], not is_reply_in_language(_q))
 check("S_about_with_table_kept", plan.get("kind") == "about_result" and plan.get("phep_tinh"), str(plan))
 QUEUE.append({"kind": "about_result"})
 plan = select_with("vi sao thap hon nua", dict(CTX, history=HIST_AB))

@@ -2514,6 +2514,15 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         if _info_g2 is not None and not _ht_g2(_info_g2):
             logger.info("[Schema] about_result without a table on screen -> chat")
             plan = {"kind": "chat"}
+    # 1B-G2 (S2): "answer in English" with a table on screen re-presents that table -> about_result, not chat
+    elif plan.get("kind") == "chat":
+        from .domain_registry import is_reply_in_language
+        from .turn_record import has_table as _ht_rl, table_on_screen as _tos_rl
+        if is_reply_in_language(user_input):
+            _info_rl = _tos_rl(ctx.get("history"))
+            if _info_rl is not None and _ht_rl(_info_rl):
+                logger.info("[Schema] reply in another language with a table on screen -> about_result")
+                plan = {"kind": "about_result"}
     plan = _reason_about_table(plan, user_input, ctx)
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)

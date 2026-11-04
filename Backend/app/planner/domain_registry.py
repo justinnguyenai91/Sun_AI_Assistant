@@ -496,6 +496,7 @@ class DomainRegistry:
         # 1B-G1 (S2): continuation words (ontology.follow_up_markers)
         self._follow_up = _compile_list(self._doc.get("follow_up_markers"))
         self._vague_follow_up = _compile_list(self._doc.get("vague_follow_ups"))
+        self._reply_in_language = _compile_list(self._doc.get("reply_in_language"))
         # 1B-G1 (S2): phrases naming several data tools (ontology.ambiguous_phrases)
         self._ambiguous = []
         for m in self._doc.get("ambiguous_phrases") or []:
@@ -519,6 +520,14 @@ class DomainRegistry:
         nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
         t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
         return any(p.search(t) for p in self._vague_follow_up)
+
+    def is_reply_in_language(self, text: str | None) -> bool:
+        """The whole question asks the last answer again in another language (ontology.reply_in_language)."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return False
+        nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
+        t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
+        return any(p.search(t) for p in self._reply_in_language)
 
     def ambiguous_tools(self, text: str | None) -> Optional[dict]:
         """First ontology.ambiguous_phrases entry whose phrase is in the question, with no excluded pattern and no
@@ -738,6 +747,14 @@ def is_vague_follow_up(text: str | None) -> bool:
     """Shortcut for registry.is_vague_follow_up; any error -> False (not sure -> the plan stands)."""
     try:
         return get_registry().is_vague_follow_up(text)
+    except Exception:
+        return False
+
+
+def is_reply_in_language(text: str | None) -> bool:
+    """Shortcut for registry.is_reply_in_language; any error -> False (not sure -> the plan stands)."""
+    try:
+        return get_registry().is_reply_in_language(text)
     except Exception:
         return False
 

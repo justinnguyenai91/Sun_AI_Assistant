@@ -1290,6 +1290,12 @@ vague_follow_ups:
   - '^\s*(?:the\s+|vay\s+)?con\s+(?:cac\s+|nhung\s+)?(?:data|du\s+lieu|so\s+lieu|thong\s+tin|info)\s*(?:thi\s+sao|nua|nhi|sao)?\s*\??\s*$'
   - '^\s*(?:what|how)\s+about\s+(?:the\s+)?(?:data|info(?:rmation)?|numbers)\s*\??\s*$'
   - '^\s*(?:그럼\s*)?(?:데이터|자료|정보)\s*(?:는요|은요|는|은)?\s*\??\s*$'
+# 1B-G2 (S2): the whole question only asks the last answer again in another language; with a table on screen
+# it is about_result, never chat (accent-stripped, lower case, whole sentence)
+reply_in_language:
+  - '^\s*(?:ban\s+|hay\s+)?(?:tra\s+loi|viet|noi|dich|trinh\s+bay)(?:\s+lai)?\s+(?:bang|sang|qua)\s+tieng\s+(?:anh|han|viet)(?:\s+(?:di|giup|nhe|nha|duoc\s+khong|voi))*\s*[?.!]*\s*$'
+  - '^\s*(?:please\s+|can\s+you\s+)?(?:answer|reply|respond|translate(?:\s+(?:it|that))?|say\s+(?:it|that))(?:\s+again)?\s+in\s+(?:english|korean|vietnamese)(?:\s+please)?\s*[?.!]*\s*$'
+  - '^\s*(?:영어|한국어|베트남어)로\s*(?:답해|대답해|말해|번역해)\s*(?:줘|주세요|요)?\s*[?.!]*\s*$'
 ambiguous_phrases:
   - key: purchase_order
     tools: [nhap_kho, hang_dang_ve]
