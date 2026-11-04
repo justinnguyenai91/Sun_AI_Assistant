@@ -482,6 +482,9 @@ _RULES_KHUNG = (
     " (xin ve / bieu do / chart / graph -> bieu_do; xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
     " Cau khong noi cach hien thi (chao hoi, hoi ve Sun, hoi cach dung, xin phan tich / chi tiet, hoi so lieu"
     " thuong) -> BO HAN truong hien_thi, khong chep mau.\n"
+    "- thoi_gian thi hien tai: cau hoi so lieu o thi hien tai ma khong co cum thoi gian nao khac (dang chay, dang"
+    " lam, hien tai, bay gio, now, currently) = HOM NAY: kieu ky_lich don_vi=ngay vi_tri=nay, nguyen_van = dung"
+    " chu chi hien tai trong cau (vd 'đang'). KHONG lay ky cua ngu canh cho cau nay.\n"
 )
 
 

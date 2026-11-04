@@ -16,6 +16,7 @@ Cases:
   K6 stray thoi_gian that is not an object -> no khung invented, key dropped
   K7 the prompt names the one place (khung.thoi_gian, never args / top level)
   K8 counter of moved frames grows per place
+  K9 the 1B frame rules say present tense ('dang chay', 'hien tai', now) = today, not the context period
   M  mutation: _lift_time_frame returns its input -> K2/K3/K4 go red
 Run: python tests/test_1b_time_frame_place.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import asyncio
@@ -139,6 +140,9 @@ ts._lift_time_frame = lambda obj: obj
 mut = cases()
 ts._lift_time_frame = _real
 check("M", all(mut[n] != "trong_ngay" for n in ("K2", "K3", "K4")), "mutation not caught: %s" % mut)
+
+# K9 present tense without another time phrase = today, never the context period (gate F replay 6166)
+check("K9_present_is_today", "thoi_gian thi hien tai" in ts._RULES_KHUNG and "KHONG lay ky cua ngu canh" in ts._RULES_KHUNG)
 
 print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
 sys.exit(1 if ERRORS else 0)
