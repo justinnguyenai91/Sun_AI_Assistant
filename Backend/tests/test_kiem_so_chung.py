@@ -56,6 +56,7 @@ from app.ai import groq_keys, kiem_so, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (plan builders: the suite's own Groq fake answers the one selector call)
 
 fails = 0
 total = 0
@@ -620,7 +621,8 @@ def phan_e():
     check("E chat_bia: luoi B58 da bo so 45", "45" not in (b or {}).get("chat_text", "45"))
     LLM.chat = "Chào bạn."
     # chon None (Groq 429) + cam on trong phien co ngu canh -> chat nguon gate
-    _so_sanh(client, "chat_gate", "cảm ơn nhé", None, saved=NC_SX, bang=BANG, mong_nguon="gate", so_la=[])
+    # 1B: no "gate" source any more (needs_rewriter gate removed); the selector's chat verdict is final, answer = chat LLM
+    _so_sanh(client, "chat_gate", "cảm ơn nhé", fs.chat(), saved=NC_SX, bang=BANG, so_la=[])
     # 9. ve duong cu (hoi sau / tra kho) -> bang cu + ghi chu
     for ten, loi, nguon in (("hoi_sau_ve_duong_cu", hoi_sau_service.HoiSauVeDuongCu(
             "Kho bản sao tới 13/10 chưa đọc được (3 lần thử).", "Warehouse unread (3 tries).", "x"),
@@ -663,12 +665,13 @@ def phan_e():
     _so_sanh(client, "hoi_sau_line", "vì sao lỗi tăng hôm nay", {"kind": "data", "tool": "hoi_sau", "args": {}},
              mong_nguon="hoi_sau_line")
     # 13. cac duong co dinh khac (khong ep so_la — eval do ty le bao nham)
-    _so_sanh(client, "capability", "bạn có thể cung cấp thông tin gì", {"kind": "chat"}, mong_nguon="capability",
-             so_la=[])
+    # 1B.5: no fixed "capability" text; the chat verdict is answered by the chat LLM (no digits to flag)
+    _so_sanh(client, "capability", "bạn có thể cung cấp thông tin gì", fs.chat(), so_la=[])
     for ten, cau in (("chart", "vẽ biểu đồ cột"),
                      ("do_moi", "dữ liệu cập nhật đến ngày nào"), ("abstain", "doanh thu nhà máy XYZ9 năm ngoái"),
                      ("rong", "​"), ("cuc_dai", "sản lượng " * 300), ("surrogate", "line FC\ud800 hôm nay")):
-        _so_sanh(client, ten, cau, {"kind": "chat"})
+        # chart: the selector sends khung.hien_thi.bieu_do (1B.5), the chart is built from the table on screen
+        _so_sanh(client, ten, cau, fs.chat(hien_thi={"bieu_do": "bar"}) if ten == "chart" else {"kind": "chat"})
     # 14. kiem_so vo ben trong -> van 200, chat_text khong doi, warning
     # vo_trang_thai: contextvar hong -> ghi_nguon (goi truc tiep o 4 duong trong _analyze_impl) phai tu nuot loi
     class _StateVo:
@@ -722,10 +725,10 @@ def phan_e():
     nguon_phu = sorted({str(n) for _t, n, _c in SEEN})
     print("E DO: %d duong qua /analyze, intent.source da phu: %s" % (len(SEEN), nguon_phu))
     can = {"b65-2", "rewriter", "hoi_sau_ve_duong_cu", "tra_kho_ve_duong_cu", "hoi_sau", "tra_kho", "truy_vet",
-           "truy_vet_ma", "hoi_sau_line", "capability", "chart", "data", "abstain", "truy_vet_ve_duong_cu", "period",
-           "router", "gate"}
+           "truy_vet_ma", "hoi_sau_line", "chart", "data", "abstain", "truy_vet_ve_duong_cu", "period",
+           "router"}  # retired 1B: "gate" / "capability" sources (rule routes) are gone
     check("E99 phu du intent.source chinh (thieu %s)" % (can - set(nguon_phu)), can <= set(nguon_phu))
-    check("E98 co it nhat 1 nguon chat (router / gate)", any(n in ("router", "gate") for n in nguon_phu))
+    check("E98 co it nhat 1 nguon chat (router)", any(n in ("router",) for n in nguon_phu))
     check("E97 khong duong nao 500", all(c != 500 for _t, _n, c in SEEN))
 
 
@@ -895,17 +898,10 @@ def phan_h():
         check("H ten_goi: kiem tren so (so_cau %r > 0)" % (rec or {}).get("so_cau"), (rec or {}).get("so_cau", 0) > 0)
     finally:
         _tgm.tim_ten_goi = goc_tg
-    # chu de chi kho, tra kho chat tat -> cau co dinh khong so
-    goc_env = os.environ.pop("TRA_KHO_CHAT", None)
-    try:
-        b, rec = _so_sanh(client, "chu_de_chi_kho", "số lượt quét tháng 9/2026", {"kind": "chat"},
-                          mong_nguon="chu_de_chi_kho", so_la=[])
-    finally:
-        if goc_env is not None:
-            os.environ["TRA_KHO_CHAT"] = goc_env
+    # retired 1B: chu_de_chi_kho fixed text (E3 warehouse-only re-route of a chat verdict is gone, _chi_kho is always False)
     nguon_phu = {str(n) for _t, n, _c in SEEN}
-    check("H phu ca_nhan / ten_goi / chu_de_chi_kho (%s)" % sorted(nguon_phu),
-          {"ca_nhan", "ten_goi", "chu_de_chi_kho"} <= nguon_phu)
+    check("H phu ca_nhan / ten_goi (%s)" % sorted(nguon_phu),
+          {"ca_nhan", "ten_goi"} <= nguon_phu)
     # Cau co dinh co so ma KHONG ghi nguon -> phai bi gan co (de ghi_nguon o tren khong thua)
     kiem_so.begin()
     r = kiem_so.kiem("“main box” ứng với 3 mã khác nhau", "sản lượng main box", kiem_so.nguon_hien_tai())

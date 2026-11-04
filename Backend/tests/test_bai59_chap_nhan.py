@@ -4,7 +4,16 @@
 Tester-only: KHÔNG sửa product code. Chỉ kiểm ở đầu ra quan sát được: POST /analyze
 với MES giả ở mức mes_gateway.request (ghi lại path + params của mọi lần gọi).
 
-Thiết kế LLM giả (quan trọng, đọc trước khi sửa test này):
+1B gate F (one brain): the keyword fallback route this suite was built on no longer exists. The ONE selector call of
+a turn is now faked by `selector_reply` below: a tiny fake-LLM lexicon (topic noun -> tool, period words copied from the
+question into the frame, like a correct LLM does). What this suite still proves, tier 1, no Groq: for the SAME plan, the
+vi / en / ko sentences give the same MES calls (path, factory, period) - i.e. the ko period words, locale handling and
+every step after the selector are language-neutral - plus the ratchet "no new Hangul word lists in app code". Whether the
+real LLM picks the right tool for Korean wording is NOT provable here (needs the eval with the real LLM).
+Retired 1B: Q3 "ko-khac-goc / vi-khac-goc" (48 checks: unseen Hangul wording must reach the topic branch - a keyword
+lexicon check; the lexicon is the LLM's now, so with a fake LLM it could only test the fake's own table).
+
+Thiết kế LLM giả cũ (LỊCH SỬ, thay bằng đoạn 1B ở trên):
 - LLM chọn công cụ (tool_selector.goi_tool_select) được giả bằng cách NÉM LỖI.
   Hệ thống khi đó rơi về ĐƯỜNG DỰ PHÒNG theo từ khóa (app.py: "DU PHONG (bo chon
   None / E3): cong tu khoa cu") — chính là lớp định tuyến đọc từ điển chung
@@ -96,6 +105,7 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F)
 
 import logging  # noqa: E402
 # LLM giả ném lỗi theo thiết kế nên [Schema] warning là nhiễu đã biết: tắt để
@@ -204,6 +214,52 @@ synthesis.generate_analysis = fake_analysis
 mes_gateway.request = fake_request
 httpx.AsyncClient.post = fake_post
 RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+
+
+# ---- fake selector LLM (1B gate F) -----------------------------------------------------------------------------
+# cue (substring of the question) -> (tool, metric keys of the frame). First match wins; order puts specific cues first.
+TOPIC_CUES = [
+    ("OEE", "oee", ["oee"]), ("설비종합효율", "oee", ["oee"]), ("설비 종합 효율", "oee", ["oee"]),
+    ("Nhập kho", "nhap_kho", []), ("Goods receipt", "nhap_kho", []), ("입고", "nhap_kho", []),
+    ("Xuất kho", "xuat_kho", []), ("Goods issue", "xuat_kho", []), ("출고", "xuat_kho", []),
+    ("Tồn kho", "ton_kho", []), ("Inventory", "ton_kho", []), ("재고", "ton_kho", []),
+    ("Cân đối vật tư", "can_doi_vat_tu", []), ("Material coverage", "can_doi_vat_tu", []), ("수급", "can_doi_vat_tu", []),
+    ("Lỗi", "loi", ["defect_count"]), ("lỗi", "loi", ["defect_count"]), ("Defect", "loi", ["defect_count"]),
+    ("불량", "loi", ["defect_count"]),
+    ("Sản lượng", "san_luong", ["actual_production_qty"]), ("생산", "san_luong", ["actual_production_qty"]),
+]
+# period words of PERIODS (vi, en, ko) -> frame, copying the words from the sentence
+PERIOD_FRAMES = {
+    "tháng 9/2026": fs.named("tháng 9/2026", month="tháng 9", year="2026"),
+    "September 2026": fs.named("September 2026", month="September", year="2026"),
+    "2026년 9월": fs.named("2026년 9월", month="9월", year="2026년"),
+    "tháng trước": fs.calendar("tháng trước", "thang", "truoc"),
+    "last month": fs.calendar("last month", "thang", "truoc"),
+    "지난달": fs.calendar("지난달", "thang", "truoc"),
+}
+
+
+def selector_reply(q):
+    tool = None
+    for cue, t, keys in TOPIC_CUES:
+        if cue in q:
+            tool, metrics = t, keys
+            break
+    if tool is None:
+        return fs.chat()
+    args = {}
+    if any(x in q for x in ("theo line", "by line", "라인별")):
+        args["group_by"] = ["line"]
+    period = next((f for w, f in PERIOD_FRAMES.items() if w in q), None)
+    kh = {}
+    if metrics:
+        kh["chi_so"] = list(metrics)
+    if "TMS 공장" in q:
+        kh["nha_may_nguyen_van"] = "TMS"
+    return fs.data(tool, args, period=period, **kh)
+
+
+fs.install(selector_reply)
 client = TestClient(appmod.app, raise_server_exceptions=False)
 
 
@@ -312,6 +368,19 @@ def ghi_case(topic, lang, dang, cau, mong_doi, thuc_te, ok, per="", fac="", nghi
         "DAT" if ok else "SAI"))
 
 
+# ------------------------------------------------------------------ KNOWN RED (REAL-BUG, product, left red on purpose; 1B gate F)
+# REAL-BUG-1 (20 checks: vi/{nhap_kho,xuat_kho,ton_kho,supply}/* "goi MES" x16, hai-chu-de x4): a data plan for a tool with
+#   no metric in ontology.metrics (warehouse / material coverage: metrics exist only for production, defect, oee, loss_time) and
+#   khung.chi_so = [] reaches the always-on multi-metric branch (app.py ~5392 `_mm_mode == "bat"`), plan_metrics returns
+#   runs=[] unsupported=[] and `elif not _mm_runs` (app.py ~5543) answers source=multi_metric with an EMPTY chat_text and 0 MES.
+#   Repro: question "Tồn kho tháng 9/2026", plan fs.data("ton_kho", {}, period=fs.named("tháng 9/2026", month="tháng 9",
+#   year="2026")); observed 200 / empty text / 0 MES calls; expected the single tool run (inventory read) like before 1B.5.
+# REAL-BUG-2 (8 checks: ko-noun 불량률 / 불량 수량 x defect): same plan (tool loi, chi_so [defect_count], no group_by) gives
+#   productionOrder/search for a Vietnamese period ("tháng 9/2026", "tháng trước") but process-defect/search-v2 for
+#   "2026년 9월" / "September 2026" / "지난달": decision_engine.py ~100 `elif not group_by: group_by =
+#   registry.parse_group_by(raw_query)` re-reads dimensions from the question words; the word "tháng" is a vi synonym of the
+#   month dimension, so only vi gets group_by ["month"] (template quality.po.defect.month vs quality.process_defect.raw).
+#   The frame already said "no dimension"; the period word must not become a grouping.
 # ------------------------------------------------------------------ oracle vi
 ORACLE = {}
 for topic, per, fac in itertools.product(TOPICS, PERIODS, FACTORIES):
@@ -443,31 +512,11 @@ for topic, noun, tmpl, ngoai in KO_CUM_VI:
               ("mong", sig_ngan(sig_vi), "thuc", sig_ngan(sig)))
         ghi_case(topic, "ko", "cum_vi", cau, sig_vi, sig, ok, per, fac, cau_vi)
 
-# ------------------------------------------------------------------ vòng 3 Q3: cụm khác gốc từ lõi (chống học vẹt)
-# Cụm Hàn không chứa từ lõi của chủ đề (출고/입고) — chắc nghĩa; câu vi tương ứng phải đi đúng nhánh chủ đề
-# (kiểm ở nhóm (chủ đề, "vi_khac_goc")); kỳ vọng ko = chữ ký câu vi đó. 출하/입하 chung một âm tiết Hán (出/入)
-# với 출고/입고 nhưng là từ khác; 납품, 배송 không chung âm tiết nào.
-KO_KHAC_GOC = [
-    ("xuat_kho", "출하 현황", "Xuất hàng {P}"),
-    ("xuat_kho", "출하량", "Lượng xuất hàng {P}"),
-    ("xuat_kho", "납품 현황", "Giao hàng {P}"),
-    ("xuat_kho", "배송 현황", "Giao hàng {P}"),
-    ("nhap_kho", "입하 현황", "Nhập hàng {P}"),
-    ("nhap_kho", "입하량", "Lượng nhập hàng {P}"),
-]
-for topic, noun, tmpl in KO_KHAC_GOC:
-    for per, fac in itertools.product(PERIODS, FACTORIES):
-        cau_vi = tmpl.format(P=PERIODS[per][0])
-        _c, _b, sig_vi = ask(cau_vi, fac, "vi")
-        mong_cd = ORACLE[(topic, per, fac)]
-        check((topic, "vi_khac_goc"), "vi-khac-goc/%s/%s/%s == oracle chu de" % (cau_vi, per, fac),
-              sig_vi == mong_cd, ("mong", sig_ngan(mong_cd), "thuc", sig_ngan(sig_vi)))
-        cau = "%s %s 알려줘." % (PERIODS[per][2], noun)
-        code, _body, sig = ask(cau, fac, "ko")
-        ok = code == 200 and sig == sig_vi and bool(sig_vi)
-        check((topic, "ko_khac_goc"), "ko-khac-goc/%s/%s/%s == vi [%s]" % (noun, per, fac, cau_vi), ok,
-              ("mong", sig_ngan(sig_vi), "thuc", sig_ngan(sig)))
-        ghi_case(topic, "ko", "khac_goc", cau, sig_vi, sig, ok, per, fac, cau_vi)
+# ------------------------------------------------------------------ vòng 3 Q3: RETIRED 1B (48 checks)
+# retired 1B: Q3 "ko-khac-goc / vi-khac-goc" (6 unseen Hangul phrases x 2 periods x 2 factories x {vi, ko}) proved that wording
+# WITHOUT the core roots (출하 / 입하 / 납품 / 배송) still reached the topic branch, i.e. a keyword-lexicon check ("a patch
+# adding only the 6 core roots must go RED"). The lexicon is the LLM's now; with a fake LLM the check could only test the
+# fake's own table. Hangul word lists in app code stay forbidden by the ratchet below.
 
 # ------------------------------------------------------------------ vòng 2: đối chứng ngoài 6 chủ đề + nhà máy trong câu + dạng -야
 PROD_VI = "Sản lượng {P}"
@@ -662,7 +711,11 @@ BASELINE_BO_SUNG_B102C1 = {
     'ai/khung_tra_loi.py': {'78fc2a4d75b5': 1, '1c533d283e96': 1,
                             # N3v3 (ghi chu cat chieu group_by) + N3v4 (khong nap duoc danh muc line): 2 mau cau
                             # tra loi tieng Han o nguon chung khung_tra_loi, Sun Opus duyet 28/10.
-                            '7619e0acb358': 1, '1312e6de10cb': 1},
+                            '7619e0acb358': 1, '1312e6de10cb': 1,
+                            # 1B.6 (one brain): the fixed "Sun is busy" (llm_busy) and "question not understood"
+                            # (llm_unclear) replies in Korean - user-facing sentences in the single reply-text source,
+                            # not a vocabulary list; they replace the old keyword-fallback answers.
+                            'd4e2bcd7d56b': 1, '77f66f552696': 1},
     # scope_filters.py: tro tu noi "와/과" trong _NOI_TOKEN = tu vung noi lien ket dung chung cho bo loc pham vi (nguon chung cua tu noi).
     'planner/scope_filters.py': {'922d33376535': 1},
     # ten_goi_map.py: 라인 (line) / 모델 (model) = tu vung ten goi cot/doi tuong (bang ten goi chung, da co 2 ban moi chuoi).

@@ -158,6 +158,9 @@ LLM.dat("lỗi ngày 20/10", llm_frame(["defect"], ("ngày 20/10", {"kieu": "nga
 del PLANS[:]
 r1 = hoi("lỗi ngày 20/10", khung="bat", sid=SID)
 check("E10a first turn answers defect 20/10", SENT["defect"] in table_values(r1), table_values(r1))
+# 1B: the previous period is inherited from the session context (last_time_*), written by the real system through
+# extract_and_save_context (needs a DB, a no-op in the fake Ctx), so the test sets what turn 1 would have saved.
+L.Ctx.gan(SID, {"last_time_from": "2026-10-20", "last_time_to": "2026-10-20", "factory_code": "FAC01", "last_entity": "defect"})
 LLM.xoa()
 LLM.dat("dừng máy ?", llm_frame(["loss_time"], None))
 del PLANS[:]
@@ -198,9 +201,11 @@ check("E13 answer is a question (status 200, some text)", r["status"] == 200 and
 
 # ============ E14 flags: tat and bong give the old single-metric answer
 r_tat = ask("lỗi và dừng máy hôm nay", ["defect", "loss_time"], TODAY, khung=None)
-check("E14 flag tat: ONE metric only (known limit N1, prod-identical), no second tool run", len(PLANS) == 1, PLANS)
+# retired 1B: "flag tat -> ONE metric only (known limit N1)" and "flag bong -> same tool runs as tat" asserted the old
+# default-off behaviour; HIEU_CAU_KHUNG is no longer read, so tat / bong / unset all give the multi-metric answer.
+check("E14 flag tat (ignored since 1B): both metrics run, one tool run each", sorted(PLANS) == ["defect", "loss_time"], PLANS)
 r_bong = ask("lỗi và dừng máy hôm nay", ["defect", "loss_time"], TODAY, khung="bong")
-check("E14 flag bong: same tool runs as tat", PLANS == ["defect"] or len(PLANS) == 1, PLANS)
+check("E14 flag bong (ignored since 1B): same two tool runs as tat", sorted(PLANS) == ["defect", "loss_time"], PLANS)
 check("E14 flag bong: same answer text as tat", (r_bong["body"].get("chat_text") or "") == (r_tat["body"].get("chat_text") or ""),
       (r_bong["body"].get("chat_text"), r_tat["body"].get("chat_text")))
 r_one = ask("lỗi hôm nay", ["defect"], TODAY, khung=None)

@@ -5,12 +5,13 @@ Luat cung chu SP: hoi lai khi thieu du kien; so luon tu du lieu. Truoc B69 "hqua
 -> time_expressions.find() khong doc "hqua" -> ke thua T9 -> tra so T9 cho cau hoi hom qua.
 
 A. co_tu_chi_ky (don vi): vi/en/ko, co dau / khong dau, hoa thuong, ranh gioi tu, ca KHONG duoc khop.
-B. /analyze (TestClient, LLM/MES gia), phien co ky 2026-09-01..30 FAC01 production. Moi cau chay 2 duong:
-   Groq.plan = ke hoach data (tool_selector) va Groq.plan = None (semantic_resolver).
+B. /analyze (TestClient, MES gia), phien co ky 2026-09-01..30 FAC01 production. 1B: ONE selector call per question
+   (tests/_fake_selector.py): the plan a correct LLM returns (time words read as ky_lich, or khong_ro when they
+   cannot be pinned down); a failed selector call = "Sun is busy" (retired: the semantic_resolver 2nd path).
    Bat bien: khong ca nao goi MES voi ky cu khi cau co tu chi thoi gian; khong tra bang cu.
 C. Cau khong co tu thoi gian van ke thua ky; doi nha may khong doi ky.
-D. Hoi lai -> luot 2 "hôm qua" ghep cau cho, goi MES ky hom qua.
-E. Dot bien: bo dieu kien o _needs_period_question / o cong about_result -> test phai bat.
+D. Hoi lai -> luot 2 "hôm qua" (selector doc ask_back) goi MES ky hom qua. (retired 1B: ghep cau cho qua cho_ky)
+E. Dot bien: bo cong hoi ky (_needs_period_question) / cong bang cu -> test phai bat.
 
 Chay:  python tests/test_b69_ke_thua_ky.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -51,6 +52,7 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402
 
 try:
     from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky
@@ -155,16 +157,18 @@ class Ctx:
 
 
 class Groq:
+    """Holder of the selector plan of the current turn (None = the selector call fails -> "Sun is busy")."""
     plan = None
     asked = []
 
     @staticmethod
     async def chat_async(payload, timeout):
-        msgs = payload.get("messages") or []
-        if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
-            Groq.asked.append(str(msgs[-1].get("content")))
-            return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
-        raise RuntimeError("b69: khong goi LLM ngoai chon cong cu")
+        raise RuntimeError("b69: no LLM call besides the selector")
+
+
+def _reply_for(question):
+    Groq.asked.append(question)
+    return Groq.plan if Groq.plan is not None else fs.BUSY
 
 
 MES = []
@@ -211,6 +215,7 @@ REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys
 def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
+    fs.install(_reply_for)
     ts.ENABLED = True
     appmod.intent_parser.parse = fake_intent
     appmod.context_manager = Ctx()
@@ -251,9 +256,28 @@ SV = {"last_time_from": OLD[0], "last_time_to": OLD[1], "factory_code": "FAC01",
 SO_CU = 777123
 BANG_CU = [{"line": "LA01", "totalActualQty": SO_CU}, {"line": "LB02", "totalActualQty": 5150}]
 
-P_SL = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
-P_LOI = {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}}
-P_QA = {"kind": "about_result"}
+KHONG_RO = {"kieu": "khong_ro"}   # the LLM cannot pin the words to a period -> the code asks back
+KHONG_CO = {"kieu": "khong_co"}   # no time words in the question -> the code keeps the period on screen
+
+
+METRIC_OF = {"san_luong": "actual_production_qty", "loi": "defect_count"}  # frame chi_so key the LLM sends
+
+
+def P(tool, period, **args):
+    """Selector plan of a data question: tool + args + the time frame the LLM read from the question."""
+    return fs.data(tool, dict({"group_by": ["line"]}, **args), period=period, chi_so=[METRIC_OF[tool]])
+
+
+def vague(phrase):
+    """Time words the LLM cannot turn into one period (recently, the other day, next week...)."""
+    return dict(KHONG_RO, nguyen_van=phrase)
+
+
+def day(phrase, pos="truoc"):
+    return fs.calendar(phrase, "ngay", pos)
+
+
+P_QA = fs.about_result()
 
 
 def ask(text, plan, saved=SV, bang=True, factory="TMS"):
@@ -315,152 +339,187 @@ def _mo_ta(code, body):
                                            [(_ky_mes(c), _nha_may_mes(c)) for c in MES][:3])
 
 
-# Cau co tu chi thoi gian ma find() KHONG doc duoc
+# Time words the old reader could not read. A correct LLM either reads them (typos of yesterday / today) -> that period,
+# or says khong_ro (recently, the other day, next week) -> ask back. Either way NEVER the old period of the session.
+# (text, plan, resolved) ; resolved = period key the LLM read, None = asked back
 CAU_KHONG_DOC = [
-    # B65-8b: "hqua", "hôm wa", "tuần trc" nay find() đọc được → chuyển sang CAU_DOC_DUOC; ở đây dùng "hum qua"/"hôm trước"
-    ("hum qua line A", P_SL), ("sl hnay", P_SL), ("hôm trước lỗi thế nào", P_LOI),  # B65-8g (S1): "sáng nay" = cả ngày hôm nay, find() đọc được → bỏ khỏi đây
-    ("this morning output", P_SL), ("còn DJVN hum qua", P_SL), ("tại sao hum qua line A lỗi nhiều", P_LOI),
-    ("hôm trước sản lượng", P_SL), ("bữa qua lỗi bao nhiêu", P_LOI), ("tối qua line A", P_SL), ("HUM QUA line A", P_SL),
-    ("sản lượng gần đây", P_SL), ("dạo này lỗi thế nào", P_LOI), ("recently output by line", P_SL),
-    ("최근 생산량", P_SL),
+    ("hum qua line A", P("san_luong", day("hum qua")), "yesterday"),
+    ("sl hnay", P("san_luong", day("hnay", "nay")), "today"),
+    ("hôm trước lỗi thế nào", P("loi", vague("hôm trước")), None),
+    ("this morning output", P("san_luong", day("this morning", "nay")), "today"),
+    ("còn DJVN hum qua", P("san_luong", day("hum qua"), factory="DJVN"), "yesterday"),
+    ("tại sao hum qua line A lỗi nhiều", P("loi", day("hum qua")), "yesterday"),
+    ("hôm trước sản lượng", P("san_luong", vague("hôm trước")), None),
+    ("bữa qua lỗi bao nhiêu", P("loi", day("bữa qua")), "yesterday"),
+    ("tối qua line A", P("san_luong", day("tối qua")), "yesterday"),
+    ("HUM QUA line A", P("san_luong", day("HUM QUA")), "yesterday"),
+    ("sản lượng gần đây", P("san_luong", vague("gần đây")), None),
+    ("dạo này lỗi thế nào", P("loi", vague("dạo này")), None),
+    ("recently output by line", P("san_luong", vague("recently")), None),
+    ("최근 생산량", P("san_luong", vague("최근")), None),
 ]
-# Cau co tu chi thoi gian find() doc duoc -> ky dung, khong bao gio ky cu
-CAU_DOC_DUOC = [("어제 생산량", P_SL, "yesterday"), ("지난주 불량", P_LOI, "last_week"),
-                ("còn TMS tuần trước", P_SL, "last_week"), ("Yesterday output by line", P_SL, "yesterday"),
-                ("hom qua line A", P_SL, "yesterday"), ("tuan truoc loi the nao", P_LOI, "last_week"),
-                # B65-8b: viet tat / sai chinh ta nay doc duoc
-                ("hqua line A", P_SL, "yesterday"), ("tuần trc lỗi thế nào", P_LOI, "last_week"),
-                ("còn DJVN hqua", P_SL, "yesterday"), ("hôm wa sản lượng", P_SL, "yesterday"),
-                ("HQUA line A", P_SL, "yesterday")]   # "tại sao hqua line A lỗi nhiều" → hỏi sâu line (hoi_sau_line), không vào B3
+# Time words find() reads -> the right period, never the old one
+CAU_DOC_DUOC = [("어제 생산량", "san_luong", "어제", "ngay", "yesterday"),
+                ("지난주 불량", "loi", "지난주", "tuan", "last_week"),
+                ("còn TMS tuần trước", "san_luong", "tuần trước", "tuan", "last_week"),
+                ("Yesterday output by line", "san_luong", "Yesterday", "ngay", "yesterday"),
+                ("hom qua line A", "san_luong", "hom qua", "ngay", "yesterday"),
+                ("tuan truoc loi the nao", "loi", "tuan truoc", "tuan", "last_week"),
+                # B65-8b: viet tat / sai chinh ta
+                ("hqua line A", "san_luong", "hqua", "ngay", "yesterday"),
+                ("tuần trc lỗi thế nào", "loi", "tuần trc", "tuan", "last_week"),
+                ("còn DJVN hqua", "san_luong", "hqua", "ngay", "yesterday"),
+                ("hôm wa sản lượng", "san_luong", "hôm wa", "ngay", "yesterday"),
+                ("HQUA line A", "san_luong", "HQUA", "ngay", "yesterday")]
+
+
+def _ky(key):
+    f = time_expressions.find({"yesterday": "hôm qua", "today": "hôm nay", "last_week": "tuần trước"}[key])
+    return (f["from"], f["to"])
 
 
 def phan_b():
-    for text, plan in CAU_KHONG_DOC:
-        for ten, p in (("plan", plan), ("none", None)):
-            code, body = ask(text, p)
-            m = _mo_ta(code, body)
-            check("B1 %r [%s] khong goi MES ky cu (%s)" % (text, ten, m), not goi_ky_cu())
-            check("B1 %r [%s] khong tra bang cu (%s)" % (text, ten, m), not tra_bang_cu(body))
-            check("B1 %r [%s] hoi ky (%s)" % (text, ten, m),
-                  code == 200 and (body.get("intent") or {}).get("source") == "period" and not MES)
-    # about_result: "hum qua line nao cao nhat" — bo chon noi about_result va CO bang cu
-    for ten, p in (("plan", P_QA), ("none", None)):
-        code, body = ask("hum qua line nào cao nhất", p)
+    for text, plan, key in CAU_KHONG_DOC:
+        code, body = ask(text, plan)
         m = _mo_ta(code, body)
-        check("B2 about_result hum qua [%s] khong tra bang cu (%s)" % (ten, m), not tra_bang_cu(body))
-        check("B2 about_result hum qua [%s] khong goi MES ky cu (%s)" % (ten, m), not goi_ky_cu())
-        check("B2 about_result hum qua [%s] hoi ky (%s)" % (ten, m),
-              code == 200 and (body.get("intent") or {}).get("source") == "period")
-    for text, plan, key in CAU_DOC_DUOC:
+        check("B1 %r khong goi MES ky cu (%s)" % (text, m), not goi_ky_cu())
+        check("B1 %r khong tra bang cu (%s)" % (text, m), not tra_bang_cu(body))
+        if key is None:
+            check("B1 %r LLM khong_ro -> hoi ky, 0 MES (%s)" % (text, m),
+                  code == 200 and (body.get("intent") or {}).get("source") == "period" and not MES)
+        else:
+            check("B1 %r LLM doc %s -> MES dung ky do (%s)" % (text, key, m),
+                  code == 200 and MES and all(_ky_mes(c) == _ky(key) for c in MES))
+        # selector call fails: "Sun is busy", the old period is not used either (retired 1B: semantic_resolver path)
+        code, body = ask(text, None)
+        m = _mo_ta(code, body)
+        check("B1 %r [selector fails] busy, 0 MES, khong bang cu (%s)" % (text, m),
+              code == 200 and (body.get("intent") or {}).get("source") == "llm_busy" and not MES
+              and not tra_bang_cu(body))
+    # about_result: "hum qua line nao cao nhat" — LLM says about_result, the frame carries yesterday, the table on
+    # screen is September: it must not answer from the stale table
+    code, body = ask("hum qua line nào cao nhất", fs.about_result(thoi_gian=day("hum qua")))
+    m = _mo_ta(code, body)
+    check("B2 about_result hum qua khong tra bang cu (%s)" % m, not tra_bang_cu(body))
+    check("B2 about_result hum qua khong goi MES ky cu (%s)" % m, not goi_ky_cu())
+    code, body = ask("hum qua line nào cao nhất", None)
+    check("B2 about_result hum qua [selector fails] busy, khong bang cu (%s)" % _mo_ta(code, body),
+          (body.get("intent") or {}).get("source") == "llm_busy" and not tra_bang_cu(body))
+    for text, tool, phrase, unit, key in CAU_DOC_DUOC:
         p_ = time_expressions.find(text)
-        for ten, p in (("plan", plan), ("none", None)):
-            code, body = ask(text, p)
-            m = _mo_ta(code, body)
-            check("B3 %r [%s] khong goi MES ky cu (%s)" % (text, ten, m), not goi_ky_cu())
-            # lop: hoi lai HOAC dung ky find() doc ra
-            hoi = (body.get("intent") or {}).get("source") == "period"
-            dung = bool(MES) and all(_ky_mes(c) == (p_["from"], p_["to"]) for c in MES)
-            check("B3 %r [%s] hoi lai hoac dung ky %s (%s)" % (text, ten, key, m),
-                  code == 200 and p_ and p_.get("key") == key and (hoi or dung))
+        args = {"factory": "TMS"} if "TMS" in text else ({"factory": "DJVN"} if "DJVN" in text else {})
+        code, body = ask(text, P(tool, fs.calendar(phrase, unit, "truoc"), **args))
+        m = _mo_ta(code, body)
+        check("B3 %r khong goi MES ky cu (%s)" % (text, m), not goi_ky_cu())
+        # lop: hoi lai HOAC dung ky find() doc ra
+        hoi = (body.get("intent") or {}).get("source") == "period"
+        dung = bool(MES) and all(_ky_mes(c) == (p_["from"], p_["to"]) for c in MES)
+        check("B3 %r hoi lai hoac dung ky %s (%s)" % (text, key, m),
+              code == 200 and p_ and p_.get("key") == key and (hoi or dung))
     # "còn TMS tuần trước" -> FAC01
-    code, body = ask("còn TMS tuần trước", P_SL, saved=dict(SV, factory_code="DJVN1"), factory="DJVN")
+    code, body = ask("còn TMS tuần trước", P("san_luong", fs.calendar("tuần trước", "tuan", "truoc"), factory="TMS"),
+                     saved=dict(SV, factory_code="DJVN1"), factory="DJVN")
     check("B4 còn TMS tuần trước -> FAC01 (%s)" % _mo_ta(code, body),
           MES and all(_nha_may_mes(c) == "FAC01" for c in MES))
-    # ky tuong lai (ca bien 3): doc duoc hay khong cung khong bao gio la ky cu (B65-8 lo phan "chua toi")
-    for text in ("sản lượng tuần sau", "ngày mai line A", "kế hoạch tháng tới", "next week output"):
-        for ten, p in (("plan", P_SL), ("none", None)):
-            code, body = ask(text, p)
-            check("B5 tuong lai %r [%s] khong ky cu (%s)" % (text, ten, _mo_ta(code, body)),
-                  code == 200 and not goi_ky_cu() and not tra_bang_cu(body))
+    # ky tuong lai (ca bien 3): the period grammar has no "next", the LLM says khong_ro -> never the old period
+    for text, phrase in (("sản lượng tuần sau", "tuần sau"), ("ngày mai line A", "ngày mai"),
+                         ("kế hoạch tháng tới", "tháng tới"), ("next week output", "next week")):
+        code, body = ask(text, P("san_luong", vague(phrase)))
+        check("B5 tuong lai %r khong ky cu (%s)" % (text, _mo_ta(code, body)),
+              code == 200 and not goi_ky_cu() and not tra_bang_cu(body))
 
 
 def phan_c():
-    # cau khong co tu thoi gian -> ke thua ky cu nhu truoc
-    # Duong plan=None (bo chon + rewriter khong dung duoc) co hanh vi rieng tu truoc B69 (POST khong ky, mac dinh
-    # thang hien tai cho "theo ngay") — B69 khong doi duong do; o day chi khoa: KHONG bi B69 chuyen thanh hoi ky.
-    for text, plan in (("theo line đi", P_SL), ("sản lượng theo ngày", P_SL), ("ca sáng sản lượng", P_SL),
-                       ("주별 생산량", P_SL), ("còn DJVN thì sao", P_SL)):
+    # cau khong co tu thoi gian -> LLM dat khong_co -> ke thua ky cu nhu truoc
+    for text, plan in (("theo line đi", P("san_luong", KHONG_CO)),
+                       ("sản lượng theo ngày", P("san_luong", KHONG_CO)),
+                       ("ca sáng sản lượng", fs.data("san_luong", {"group_by": ["line"]}, period=KHONG_CO, chi_so=["actual_production_qty"],
+                                                    pham_vi={"ca": {"gia_tri": "ca_sang", "nguyen_van": "ca sáng"}})),
+                       ("주별 생산량", P("san_luong", KHONG_CO)),
+                       ("còn DJVN thì sao", P("san_luong", KHONG_CO, factory="DJVN"))):
         code, body = ask(text, plan)
         m = _mo_ta(code, body)
         if text.startswith("ca "):
             # B70a (H59): cau neu ca chua loc duoc theo khung ca -> hoi lai, khong tra so ca ky (va khong hoi ky)
-            check("C1 %r [plan] B70a hoi lai ca, khong goi MES (%s)" % (text, m),
+            check("C1 %r B70a hoi lai ca, khong goi MES (%s)" % (text, m),
                   code == 200 and (body.get("intent") or {}).get("source") == "ca_chua_tach" and not MES)
         else:
-            check("C1 %r [plan] ke thua ky cu (%s)" % (text, m),
+            check("C1 %r ke thua ky cu (%s)" % (text, m),
                   code == 200 and MES and all(_ky_mes(c) == OLD for c in MES))
         code, body = ask(text, None)
-        check("C1 %r [none] khong bi hoi ky (%s)" % (text, _mo_ta(code, body)),
-              code == 200 and (body.get("intent") or {}).get("source") != "period")
+        check("C1 %r [selector fails] busy, khong hoi ky, 0 MES (%s)" % (text, _mo_ta(code, body)),
+              code == 200 and (body.get("intent") or {}).get("source") == "llm_busy" and not MES)
     # doi nha may khong doi ky
-    code, body = ask("còn DJVN thì sao", P_SL)
+    code, body = ask("còn DJVN thì sao", P("san_luong", KHONG_CO, factory="DJVN"))
     check("C2 còn DJVN -> DJVN1 + ky cu (%s)" % _mo_ta(code, body),
           MES and all(_nha_may_mes(c) == "DJVN1" and _ky_mes(c) == OLD for c in MES))
-    code, body = ask("còn TMS thì sao", P_SL, saved=dict(SV, factory_code="DJVN1"), factory="DJVN")
+    code, body = ask("còn TMS thì sao", P("san_luong", KHONG_CO, factory="TMS"), saved=dict(SV, factory_code="DJVN1"),
+                     factory="DJVN")
     check("C2 còn TMS -> FAC01 + ky cu (%s)" % _mo_ta(code, body),
           MES and all(_nha_may_mes(c) == "FAC01" and _ky_mes(c) == OLD for c in MES))
     # "bang vua nay" -> dung bang cu (khong hoi ky, khong goi MES)
     code, body = ask("bảng vừa nãy line nào cao nhất", P_QA)
     check("C3 bảng vừa nãy -> bang cu (%s)" % _mo_ta(code, body),
           code == 200 and not MES and (body.get("intent") or {}).get("source") != "period")
-    # "nay" dung mot minh: find() doc la hom nay -> khong bao gio ky cu
-    code, body = ask("nay", P_SL)
+    # "nay" dung mot minh: LLM doc la hom nay -> khong bao gio ky cu
+    code, body = ask("nay", P("san_luong", day("nay", "nay")))
     check("C4 'nay' khong goi MES ky cu (%s)" % _mo_ta(code, body), not goi_ky_cu())
     # chat co tu thoi gian khong bi chan
-    code, body = ask("hôm nay bạn khỏe không", {"kind": "chat"})
+    code, body = ask("hôm nay bạn khỏe không", fs.chat())
     check("C5 chat 'hôm nay bạn khỏe không' khong hoi ky (%s)" % _mo_ta(code, body),
           code == 200 and (body.get("intent") or {}).get("source") != "period" and not MES)
-    code, body = ask("hum qua bạn khỏe không", {"kind": "chat"})
+    code, body = ask("hum qua bạn khỏe không", fs.chat())
     check("C5b chat 'hum qua bạn khỏe không' khong hoi ky (%s)" % _mo_ta(code, body),
           code == 200 and (body.get("intent") or {}).get("source") != "period" and not MES)
-    # phien chua co ky -> van hoi nhu cu
-    for text in ("sản lượng theo line", "hum qua line A"):
-        code, body = ask(text, P_SL, saved={}, bang=False)
-        check("C6 phien chua ky %r -> hoi ky (%s)" % (text, _mo_ta(code, body)),
-              code == 200 and body.get("needs_period") is True and not MES)
+    # phien chua co ky: khong_co -> hoi ky ; co tu "hum qua" -> LLM doc duoc -> goi MES ky hom qua
+    code, body = ask("sản lượng theo line", P("san_luong", KHONG_CO), saved={}, bang=False)
+    check("C6 phien chua ky, khong tu thoi gian -> hoi ky (%s)" % _mo_ta(code, body),
+          code == 200 and body.get("needs_period") is True and not MES)
+    code, body = ask("hum qua line A", P("san_luong", day("hum qua")), saved={}, bang=False)
+    check("C6b phien chua ky, LLM doc 'hum qua' -> MES hom qua (%s)" % _mo_ta(code, body),
+          code == 200 and MES and all(_ky_mes(c) == _ky("yesterday") for c in MES))
     # chuoi la: rong / rat dai / emoji -> khong 500, khong ky cu khi co tu thoi gian
     for text in ("", "🙂🙂🙂", "line A " * 300 + "hum qua", "hum qua 🙂"):
-        code, body = ask(text, P_SL)
+        plan = P("san_luong", day("hum qua")) if "hum qua" in text else P("san_luong", KHONG_CO)
+        code, body = ask(text, plan)
         check("C7 chuoi la %r khong 500 (%s)" % (text[:20], code), code != 500)
         if "hum qua" in text:
             check("C7 chuoi la %r khong ky cu (%s)" % (text[:20], _mo_ta(code, body)), not goi_ky_cu())
 
 
 def phan_d():
-    # Hoi lai -> luu cau cho; luot 2 chi co ky -> ghep, goi MES ky hom qua
+    # Hoi lai (khong_ro) ; luot 2 chi co ky -> selector doc ask_back, goi MES ky hom qua
     FC.store.pop(KEY, None)
-    code, body = ask("hum qua line A", P_SL)
-    check("D1 hoi ky + luu cau cho (%s / %s)" % (_mo_ta(code, body), FC.store.get(KEY)),
-          body.get("needs_period") is True and FC.store.get(KEY) == "hum qua line A")
-    hq = time_expressions.find("hôm qua")
-    code, body = ask("hôm qua", P_SL)
-    check("D2 luot 2 ghep cau: LLM nhan cau ghep (%s)" % Groq.asked,
-          Groq.asked and "hum qua line A hôm qua" in Groq.asked[0])
+    code, body = ask("hôm trước line A", P("san_luong", vague("hôm trước")))
+    check("D1 hoi ky (%s)" % _mo_ta(code, body), body.get("needs_period") is True and not MES)
+    # retired 1B: the pending question stored under cho_ky:<session> and merged into the 2nd turn text; the selector
+    # reads the ask_back from HISTORY now (its own contract test), so only the 2nd turn outcome is checked here.
+    code, body = ask("hôm qua", P("san_luong", day("hôm qua")))
     check("D2 luot 2 goi MES ky hom qua (%s)" % _mo_ta(code, body),
-          MES and all(_ky_mes(c) == (hq["from"], hq["to"]) for c in MES))
+          MES and all(_ky_mes(c) == _ky("yesterday") for c in MES))
 
 
 # ============================================================================ E. dot bien
 def phan_e():
-    if co_tu_chi_ky is None:
-        return
-    real = appmod.co_tu_chi_ky
+    # mutant 1: the ask-back gate never fires -> "hôm trước" (khong_ro) must reach MES, which B1 forbids
+    real = appmod._needs_period_question
     try:
-        # bo dieu kien o _needs_period_question (va cong about_result) -> B1 hong
-        appmod.co_tu_chi_ky = lambda t: False
-        ask("hum qua line A", P_SL)
-        bat = bool(goi_ky_cu())
+        appmod._needs_period_question = lambda *a, **k: False
+        ask("hôm trước lỗi thế nào", P("loi", vague("hôm trước")))
+        bat = bool(MES)
     finally:
-        appmod.co_tu_chi_ky = real
-    check("E1 dot bien (bo co_tu_chi_ky o cong hoi ky) bi phat hien", bat)
+        appmod._needs_period_question = real
+    check("E1 dot bien (bo cong hoi ky _needs_period_question) bi phat hien", bat)
+    # mutant 2: the stale-table gate (about_result with time words the table cannot match) is off -> the September table
+    # answers a question about yesterday, which B2 forbids
     real_cong = appmod._chan_bang_cu_vi_tu_ky
     try:
         appmod._chan_bang_cu_vi_tu_ky = lambda t: False
-        _c, body = ask("hum qua line nào cao nhất", P_QA)
+        _c, body = ask("hum qua line nào cao nhất", fs.about_result(thoi_gian=day("hum qua")))
         bat = tra_bang_cu(body)
     finally:
         appmod._chan_bang_cu_vi_tu_ky = real_cong
-    check("E2 dot bien (bo dieu kien o cong about_result) bi phat hien", bat)
+    check("E2 dot bien (bo cong bang cu khac ky) bi phat hien", bat)
 
 
 try:

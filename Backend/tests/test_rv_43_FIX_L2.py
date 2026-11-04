@@ -142,8 +142,15 @@ def prompt_cases():
     old = os.environ.get("HIEU_CAU_THOI_GIAN")
     goc = "may, tram, cong_doan, line, model, ncc, vat_tu, nhan, lo, serial, cua_toi"
     them = goc + ", ca, kho, bin, khu, nhom_may, loai_may"
+    # 1B.5: HIEU_CAU_THOI_GIAN is no longer read, so whatever the flag says the catalogue lists EVERY kind of the
+    # ontology (khung.doi_tuong_loai), the single source. Old expectations "flag off -> base kinds only" are retired.
+    from app.planner.domain_registry import get_registry
+    ALL = ", ".join(str(x) for x in (((getattr(get_registry(), "_doc", None) or {}).get("khung") or {})
+                                     .get("doi_tuong_loai") or {}))
+    check("ontology lists the base kinds and the 43 / 51 additions", ALL.startswith(goc) and them.split(goc)[1][2:] in ALL
+          and "bo_phan" in ALL, ALL)
     try:
-        for value, want, name in ((None, goc, "unset"), ("la", goc, "invalid"), ("BONG", them, "upper-case BONG")):
+        for value, want, name in ((None, ALL, "unset"), ("la", ALL, "invalid"), ("BONG", ALL, "upper-case BONG")):
             if value is None:
                 os.environ.pop("HIEU_CAU_THOI_GIAN", None)
             else:

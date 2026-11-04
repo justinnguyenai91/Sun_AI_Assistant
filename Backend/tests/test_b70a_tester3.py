@@ -39,11 +39,12 @@ def s1():
                "lô LOT9 ca nào lớn nhất", "lô LOT9 ca nào chậm", "lô LOT9 ca nào sản xuất nhanh", "lô LOT9 ca nào vượt kế hoạch")
     for q in SO_SANH:
         check("S1 so sanh nguy trang KHONG truy vet %r" % q, not dau_hieu_ca.hoi_ca_truy_vet(q))
-        for ten, p in (("plan", P("san_luong")), ("none", None)):
-            if ten == "none" and ord(q[-1]) > 127:
-                continue   # tieng Han + khong ke hoach: di cong gate, khong ra so — khong phai ca_chua_tach
-            code, body = ask(q, p)
-            check("S1 chan %r [%s] (%s)" % (q, ten, _mo_ta(code, body)), bi_chan(code, body))
+        code, body = ask(q, P("san_luong"))
+        check("S1 chan %r [plan] (%s)" % (q, _mo_ta(code, body)), bi_chan(code, body))
+        # 1B: no plan (selector failed) is "Sun is busy" with 0 MES, never a number (was: [none] -> shift gate)
+        code, body = ask(q, None)
+        check("S1 %r [busy] llm_busy, 0 MES (%s)" % (q, _mo_ta(code, body)),
+              (body.get("intent") or {}).get("source") == "llm_busy" and not MES)
     for q in ("", "   ", None, 5, "ca nào", "lô LOT9", "which shift"):
         check("S1 dau vao la %r khong nem loi, khong truy vet" % (q,), dau_hieu_ca.hoi_ca_truy_vet(q) is False)
 

@@ -17,10 +17,13 @@ from datetime import datetime, timedelta, timezone
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
+sys.path.insert(0, HERE)
 SRC = open(os.path.join(HERE, "test_dinh_tuyen_chung.py"), encoding="utf-8").read()
 CUT = SRC.index("logging.disable(logging.NOTSET)")
 NS = {"__name__": "dtc", "__file__": os.path.join(HERE, "test_dinh_tuyen_chung.py")}
 exec(compile(SRC[:CUT], "test_dinh_tuyen_chung(phan dau)", "exec"), NS)  # noqa: S102
+
+import _fake_selector as fs  # noqa: E402  (1B gate F: the ONE selector call is faked, the rest stays real)
 
 install, restore, ask = NS["install"], NS["restore"], NS["ask"]
 TestClient, appmod, Planner, Dem, Groq = NS["TestClient"], NS["appmod"], NS["Planner"], NS["Dem"], NS["Groq"]
@@ -48,6 +51,9 @@ BAY_GIO = datetime(2026, 10, 19, 21, 30, tzinfo=VN)
 DM = [{"equipment_code": "TMS-029-0001", "equipment_name": "CAS01-110 (Air Leak Test)",
        "equipment_class_name": "Air Leak Tester", "line_id": 1, "state": "RUNNING"}]
 MES = {"goi": 0}
+SEL = {"calls": 0}  # selector calls of the last turn (one per data question)
+SL_HOM_NAY = fs.data("san_luong", {"factory": "TMS"}, period=fs.calendar("hôm nay", "ngay", "nay"))
+DS = fs.data("dem_serial", {})  # LLM picks the serial-count tool; hours / machine are read by the service from the text
 
 
 def row(utc):
@@ -99,10 +105,16 @@ def chay_nhom():
         svc._fetch_all, D._cong_doan, thuc_the.nap_danh_muc_may, thuc_the.nha_may_co_quyen, gio_vn.bay_gio = sv
 
 
-def hoi(client, cau, sid):
+PLAN = {}  # question -> selector plan a correct LLM returns
+
+
+def hoi(client, cau, sid, plan=None):
+    plan = plan or DS  # default: the LLM picks the serial-count tool
     MES["goi"] = 0
-    Groq.goi = 0
-    code, b = ask(client, cau, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}, sid)
+    n0 = len(fs.CALLS)
+    PLAN[cau] = plan
+    code, b = ask(client, cau, None, sid)
+    SEL["calls"] = len(fs.CALLS) - n0
     return code, b, str(b.get("chat_text") or ""), str((b.get("intent") or {}).get("source") or "")
 
 
@@ -115,7 +127,7 @@ def kiem(client):
         "đếm serial máy airleak test 1 từ 7h đến 8h tối nay",
     ]
     for i, cau in enumerate(ca):
-        code, b, txt, src = hoi(client, cau, "bn%d" % i)
+        code, b, txt, src = hoi(client, cau, "bn%d" % i, DS)
         check("1.%d %r vao nhanh dem_serial, khong 'chua ho tro' (%s %s %.80s)" % (i, cau[:30], code, src, txt),
               code == 200 and src == "dem_serial" and "chưa hỗ trợ" not in txt and "not support" not in txt
               and not str((b.get("abstain") or {}).get("reason", "")).startswith("chua_co_cong_cu"))
@@ -123,52 +135,45 @@ def kiem(client):
               re.search(r"kết quả sản xuất|production results?|production-result", txt, re.I) is not None)
         check("1.%d cho cau 1860 / 7h-8h: dem ra 3 hoac hoi lai, khong bia (%.60s)" % (i, txt),
               i != 0 or "3" in txt)
-        check("1.%d 0 Groq, 0 planner" % i, Groq.goi == 0 and not Planner.requests)
+        check("1.%d one selector call, 0 planner" % i, SEL["calls"] == 1 and not Planner.requests)
 
     # doi chung: san luong theo khung gio van bi chan, khong ra so ca ngay, khong vao dem_serial
     for i, cau in enumerate(("sản lượng line CA01 từ 19h đến 20h hôm nay", "sản lượng line CA01 từ 8:00 - 17:30 hôm nay")):
-        code, b, txt, src = hoi(client, cau, "bnd%d" % i)
+        code, b, txt, src = hoi(client, cau, "bnd%d" % i, SL_HOM_NAY)
         check("2.%d %r van bi chan khung gio (%s %s %.60s)" % (i, cau[:25], code, src, txt),
               code == 200 and src == "chua_co_cong_cu" and src != "dem_serial"
               and not (b.get("planner_result") or {}).get("data") and not Planner.requests and MES["goi"] == 0)
 
-    # serial KHONG may: van "chua ho tro" qua /analyze (khong ep ve san luong, khong vao dem_serial)
+    # serial without a machine: the LLM verdict (dem_serial) is final; the service must ask back (no number, no day-total
+    # fallback to san_luong, 0 planner, 0 MES). retired 1B: the "chua ho tro" fixed answer came from the removed rule gate.
     for i, cau in enumerate(("bao nhiêu serial hôm nay", "how many serial numbers today")):
-        code, b, txt, src = hoi(client, cau, "bnk%d" % i)
-        check("2k.%d serial khong may van chua ho tro (%s %s)" % (i, code, src), code == 200 and src == "chua_co_cong_cu"
-              and not Planner.requests and MES["goi"] == 0)
+        code, b, txt, src = hoi(client, cau, "bnk%d" % i, DS)
+        check("2k.%d serial without machine -> ask back, no number (%s %s %.150s)" % (i, code, src, txt),
+              code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify"
+              and not (b.get("planner_result") or {}).get("data") and not Planner.requests and MES["goi"] == 0)
 
     # truy vet khong vao dem_serial
-    code, b, txt, src = hoi(client, "truy vết serial SN-0001", "bnt")
+    code, b, txt, src = hoi(client, "truy vết serial SN-0001", "bnt", fs.data("truy_vet", {"ma": "SN-0001"}))
     check("3 truy vet serial khong vao dem_serial (%s %s)" % (code, src), code == 200 and src != "dem_serial")
 
     # thieu gio -> hoi lai khung gio, 0 luot MES
-    code, b, txt, src = hoi(client, "máy airleak test 1 hôm nay có bao nhiêu số serial lên hệ thống", "bnh")
+    code, b, txt, src = hoi(client, "máy airleak test 1 hôm nay có bao nhiêu số serial lên hệ thống", "bnh", DS)
     check("4 thieu gio -> hoi lai khung gio, 0 MES (%s %s %.80s)" % (code, src, txt),
           code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify"
           and MES["goi"] == 0 and re.search(r"giờ|khung|time|window", txt, re.I) is not None)
 
 
 def don_vi():
-    f = ts.tra_loi_chua_co_cong_cu
     cau = "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống"
-    check("U1 cau 1860 khong con bi cong chan", f(cau) is None)
-    r = f("sản lượng line CA01 từ 19h đến 20h hôm nay")
-    check("U3 san luong khung gio van chan", r is not None and r[0] == "khung_gio")
+    # retired 1B: U1 / U3 / U4 / U7 asserted ts.tra_loi_chua_co_cong_cu, the pre-LLM "no tool yet" gate no caller uses
+    # any more (the e2e cases above and the B70a gate U5 / U6 below guard the same property on the live path).
     # cong B70a (_ly_do_chan_ca): cau dem serial khong bi chan khung gio; san luong vat ngay van bi chan
     check("U5 B70a cho cau 1860 qua", appmod._ly_do_chan_ca(cau, None, {}) is None)
     check("U6 B70a van chan san luong khung gio", appmod._ly_do_chan_ca("sản lượng từ 19h đến 20h hôm nay", None, {})
           == "chua_co_cong_cu:khung_gio")
-    # serial KHONG may (dem_serial_plan None) van "chua ho tro" nhu truoc, vi/en/ko; khong ep ve san luong
-    for cau, lc in (("bao nhiêu serial hôm nay", "vi"), ("how many serial numbers today", "en"),
-                    ("how many serials today", "en")):  # ko: ontology khong co mau ko, truoc day cung khong chan
-        r = f(cau, lc)
-        check("U7 serial khong may van chan: %r -> %r" % (cau, r and r[0]), r is not None and r[0] == "dem_serial")
     check("U8 khoa dem_serial KHONG nam trong khoa da co (khong ho_tro toan cuc)", "dem_serial" not in ts.khoa_cong_cu_da_co())
     check("U9 may airleak khong gio van vao dem_serial_plan",
           ts.dem_serial_plan("máy airleak test 1 có bao nhiêu serial") is not None)
-    r = f("số lượng serial lỗi từ 8h đến 9h hôm qua")
-    check("U4 serial loi (khong may) theo khung gio van chan: %r" % (r and r[0],), r is not None and r[0] == "khung_gio")
 
 
 if __name__ == "__main__":
@@ -177,6 +182,7 @@ if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     install()
     try:
+        fs.install(lambda q: PLAN.get(q))
         don_vi()
         chay_nhom()
     finally:
