@@ -164,6 +164,22 @@ check("G5_subframe_echo_dropped", kept_time(fk_echo_sub, qk, "từ 1/10 đến 1
       str(kept_time(fk_echo_sub, qk, "từ 1/10 đến 15/10")))
 check("G5_known_field_echo_dropped", kept_time(dict(good, don_vi="Sáng giờ")) is None,
       str(kept_time(dict(good, don_vi="Sáng giờ"))))
+cum_long = "Sáng giờ sản lượng"   # cum_ky_nguyen_van differs from the frame's nguyen_van
+check("G5_echo_of_cum_kept", kept_time(dict(good, text=cum_long), cum=cum_long) == kept_time(good, cum=cum_long),
+      str(kept_time(dict(good, text=cum_long), cum=cum_long)))
+check("G5_echo_of_nguyen_van_kept_with_other_cum", kept_time(dict(good, text="Sáng giờ"), cum=cum_long)
+      == kept_time(good, cum=cum_long), str(kept_time(dict(good, text="Sáng giờ"), cum=cum_long)))
+check("G5_whole_question_text_dropped", kept_time(dict(good, text=q)) is None, str(kept_time(dict(good, text=q))))
+
+# ---- G5: one check for both callers (frame tier and the tier-1 time call) --
+from app.planner.hieu_cau import kiem_khung_thoi_gian  # noqa: E402
+check("G5_time_call_echo_kept", kiem_khung_thoi_gian(dict(good, text="Sáng giờ"), q) == kiem_khung_thoi_gian(good, q),
+      str(kiem_khung_thoi_gian(dict(good, text="Sáng giờ"), q)))
+check("G5_time_call_whole_question_rejected",
+      kiem_khung_thoi_gian(dict(good, text=q), q) != kiem_khung_thoi_gian(good, q),
+      str(kiem_khung_thoi_gian(dict(good, text=q), q)))
+check("G5_frame_tier_folds_enums", kept_time(dict(good, kieu="TRONG_NGAY")) == kept_time(good),
+      str(kept_time(dict(good, kieu="TRONG_NGAY"))))
 
 print("%s - %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
 sys.exit(1 if ERRORS else 0)

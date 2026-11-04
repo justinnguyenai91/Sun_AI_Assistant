@@ -946,7 +946,7 @@ def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool
         return False
     if _chuan(gia) not in echoes:
         return False
-    print(f"[HieuCau] thoi_gian: bo khoa la {khoa!r} (lap lai cum thoi gian)")
+    logger.info("[HieuCau] thoi_gian: bo khoa la %r (lap lai cum thoi gian)", khoa)
     DEM_THOI_GIAN['khoa_la'] += 1
     return True
 
@@ -1110,6 +1110,19 @@ def _has_stray_digits(frame: Any) -> bool:
     return True
 
 
+def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None
+                      ) -> Optional[Dict[str, Any]]:
+    """The one model time-frame check (frame tier and tier-1 time call): enum folding, the strict
+    ontology check (echo keys dropped on the root frame), then no digit outside *_nguyen_van.
+    None = reject the whole frame."""
+    if not isinstance(frame, dict):
+        return None
+    cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True)
+    if cleaned is None or _has_stray_digits(cleaned):
+        return None
+    return cleaned
+
+
 def _cum_ca_co_so(texts) -> Any:
     """Numbered shift phrase in a sentence, or None. Found by sliding word
     windows (shortest first) over the shared shift detector: a window holding
@@ -1270,14 +1283,11 @@ def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
         # the deterministic fallback read from the original sentence only;
         # nothing of the rejected frame is kept. No certain phrase -> ask back.
         rejected = {"kieu": "khong_co" if frame.get("kieu") == "khong_co" else "khong_ro"}
-        if _has_stray_digits(frame):
-            return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
-        frame = _fold_frame_enums(frame)
         dm = _khung_ontology()
         bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
         if not isinstance(bang, dict) or not bang:
             return {"kieu": "khong_ro"}
-        cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang}, echo_ok=True)
+        cleaned = _check_time_frame(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
         if cleaned is None:
             return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
         return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
@@ -1399,8 +1409,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
                           if out["kind"] == "lenh_nguong" else {})
     if k.get("thoi_gian") is not None:
-        tg = _kiem_thoi_gian(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
-                             echo_ok=True)
+        tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"))
         if tg is not None:
             out["thoi_gian"] = tg
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):
