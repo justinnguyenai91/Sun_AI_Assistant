@@ -205,4 +205,24 @@ _r = ts._reason_about_table({"kind": "chat"}, "lý do Chồng dây nhiều thế
 check("R_other_kind_kept", _r == {"kind": "chat"}, str(_r))
 check("R_ko_reason_word", bool(ts._REASON_RE.search("왜 이렇게 많아?")))
 
+# V vague follow-up topic (GS G1 "Thế còn data thì sao ?") and N serials named again after a dem_serial table
+from app.planner.domain_registry import is_vague_follow_up  # noqa: E402
+for _q in ("Thế còn data thì sao ?", "còn dữ liệu thì sao", "what about the data?",
+           "그럼 데이터는요?"):
+    check("V_vague_" + _q[:12], is_vague_follow_up(_q))
+for _q in ("còn số serial thì sao?", "còn dừng máy thì sao", "data tháng 10 TMS", "còn data line CA01 thì sao",
+           "what about downtime?"):
+    check("V_not_vague_" + _q[:12], not is_vague_follow_up(_q))
+_SER = [{"question": "bao nhiêu serial mỗi line hôm nay", "answer": {
+    "query_type": "report", "entity": "serial_count", "execution_plan": {"turn_record": {
+        "question_type": "data", "tool": "dem_serial", "entity": "serial_count", "factory": "FAC01", "rows": 5}},
+    "result_rows": 5}}]
+_CL = {"kind": "clarify", "missing": ["topic"]}
+_r = ts._serial_named_again(_CL, "số serial mà", {"history": _SER})
+check("N_serial_again_dem_serial", _r.get("tool") == "dem_serial" and _r["args"] == {"factory": "FAC01"}, str(_r))
+check("N_other_table_kept", ts._serial_named_again(_CL, "số serial mà", {"history": TURNS}) == _CL)
+check("N_no_serial_word_kept", ts._serial_named_again(_CL, "cái đó mà", {"history": _SER}) == _CL)
+_cm = {"kind": "clarify", "missing": ["may"]}
+check("N_real_missing_kept", ts._serial_named_again(_cm, "số serial mà", {"history": _SER}) == _cm)
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

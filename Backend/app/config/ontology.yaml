@@ -1284,6 +1284,12 @@ follow_up_markers:
   - '^\s*그럼'
   - '(?:은|는)요\s*\??\s*$'
   - '어때'
+# 1B-G2 (S2): a follow-up whose only topic is a vague noun ("Thế còn data thì sao?") names no metric or tool ->
+# ask the topic back instead of re-running the table on screen. Same text form as follow_up_markers.
+vague_follow_ups:
+  - '^\s*(?:the\s+|vay\s+)?con\s+(?:cac\s+|nhung\s+)?(?:data|du\s+lieu|so\s+lieu|thong\s+tin|info)\s*(?:thi\s+sao|nua|nhi|sao)?\s*\??\s*$'
+  - '^\s*(?:what|how)\s+about\s+(?:the\s+)?(?:data|info(?:rmation)?|numbers)\s*\??\s*$'
+  - '^\s*(?:그럼\s*)?(?:데이터|자료|정보)\s*(?:는요|은요|는|은)?\s*\??\s*$'
 ambiguous_phrases:
   - key: purchase_order
     tools: [nhap_kho, hang_dang_ve]

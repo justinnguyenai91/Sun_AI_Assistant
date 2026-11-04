@@ -2396,6 +2396,28 @@ def _reason_about_table(plan, question, ctx):
     return out
 
 
+def _serial_named_again(plan, question, ctx):
+    """1B-G2 (S2): the model asks the topic back ("số serial mà") while the question names serials again right
+    after a dem_serial table -> the same tool, args read downstream like dem_serial_plan. A clarify with a real
+    missing slot, no serial word, or a table of another tool -> the plan unchanged."""
+    if not isinstance(plan, dict) or plan.get("kind") != "clarify":
+        return plan
+    if [m for m in (plan.get("missing") or []) if m != "topic"]:
+        return plan
+    if not isinstance(question, str) or not _DS_SERIAL_RE.search(question):
+        return plan
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == "data":
+            if rec.get("tool") != "dem_serial":
+                return plan
+            args = {"factory": rec["factory"]} if rec.get("factory") else {}
+            logger.info("[Schema] serials named again after a dem_serial table -> dem_serial")
+            return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": args}
+    return plan
+
+
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule parsers
     AFTER the LLM picked the tool. None = not one of these tools. A parser that finds nothing keeps the LLM's
@@ -2467,6 +2489,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     _amb = _ambiguous_ask(plan, _frame, user_input)
     if _amb is not None:
         return _amb
+    if plan.get("kind") == "data":
+        from .domain_registry import is_vague_follow_up
+        if is_vague_follow_up(user_input):
+            logger.info("[Schema] follow-up with a vague topic -> ask the topic")
+            return {"kind": "clarify", "missing": ["topic"]}
+    plan = _serial_named_again(plan, user_input, ctx)
     # 1B.5: the LLM chose the tool; rule parsers of these tools only extract their codes / windows
     rule_plan = _rule_tool_params(plan, user_input, ctx)
     if rule_plan is not None:

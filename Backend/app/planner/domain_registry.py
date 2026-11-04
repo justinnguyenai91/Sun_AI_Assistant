@@ -495,6 +495,7 @@ class DomainRegistry:
                 self._chua_co_cc.append((m, _compile_list(m.get("khop")), _compile_list(m.get("loai_tru"))))
         # 1B-G1 (S2): continuation words (ontology.follow_up_markers)
         self._follow_up = _compile_list(self._doc.get("follow_up_markers"))
+        self._vague_follow_up = _compile_list(self._doc.get("vague_follow_ups"))
         # 1B-G1 (S2): phrases naming several data tools (ontology.ambiguous_phrases)
         self._ambiguous = []
         for m in self._doc.get("ambiguous_phrases") or []:
@@ -510,6 +511,14 @@ class DomainRegistry:
         nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
         t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
         return any(p.search(t) for p in self._follow_up)
+
+    def is_vague_follow_up(self, text: str | None) -> bool:
+        """The question is a follow-up whose only topic is a vague noun (ontology.vague_follow_ups)."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return False
+        nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
+        t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
+        return any(p.search(t) for p in self._vague_follow_up)
 
     def ambiguous_tools(self, text: str | None) -> Optional[dict]:
         """First ontology.ambiguous_phrases entry whose phrase is in the question, with no excluded pattern and no
@@ -721,6 +730,14 @@ def is_follow_up(text: str | None) -> bool:
     """Shortcut for registry.is_follow_up; any error -> False (not sure -> no marker)."""
     try:
         return get_registry().is_follow_up(text)
+    except Exception:
+        return False
+
+
+def is_vague_follow_up(text: str | None) -> bool:
+    """Shortcut for registry.is_vague_follow_up; any error -> False (not sure -> the plan stands)."""
+    try:
+        return get_registry().is_vague_follow_up(text)
     except Exception:
         return False
 
