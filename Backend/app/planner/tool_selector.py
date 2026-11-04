@@ -512,6 +512,17 @@ def cut_open_period_for_entity(frm: str, to: str, entity: Any) -> tuple:
 
 
 KHUNG_CACHE_PREFIX = "khung:"
+
+
+def _khung_cache_key(h: str, ctx: Optional[dict]) -> str:
+    """Frame-cache key (1B-G6b-v2, choice (a)): on top of the question/context hash h, the key
+    covers the previous frame this turn may inherit from (ctx last_frame). The same follow-up
+    text under a different last_frame therefore maps to a different entry, so a cached frame
+    that already carries one context's inheritance is never served to another context."""
+    lf = ctx.get("last_frame") if isinstance(ctx, dict) else None
+    digest = __import__("hashlib").sha1(
+        json.dumps(lf or {}, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+    return KHUNG_CACHE_PREFIX + h + "|" + digest
 # Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
 # Khung da kiem cua luot tool_select gan nhat trong context request nay (ContextVar: request song song khong lan)
@@ -2387,7 +2398,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
             logger.info("[Schema] dung lai ket qua da nho")
             out["tu_cache"], out["plan_cache"] = True, hit
             if che_do != "tat":
-                kh = await rc.get(KHUNG_CACHE_PREFIX + h)
+                kh = await rc.get(_khung_cache_key(h, ctx))
                 if isinstance(kh, dict):
                     out["khung"] = kh
                     _khung_luot.set(kh)
@@ -2432,7 +2443,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
-        kh = kiem_khung(obj, user_input, ctx)
+        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_frame"))
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
         if che_do_thoi_gian() == "bong":
             _log_so_sanh_thoi_gian(kh, user_input)
@@ -2442,7 +2453,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
             try:
                 from ..cache.redis_cache import cache as rc3
 
-                await rc3.set(KHUNG_CACHE_PREFIX + h, kh, ttl=CACHE_TTL)
+                await rc3.set(_khung_cache_key(h, ctx), kh, ttl=CACHE_TTL)
             except Exception:
                 pass
     return out

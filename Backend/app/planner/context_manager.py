@@ -24,7 +24,9 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 # An update that rebuilds the cache from the DB row must carry them over, or the
 # previous question (and the pending supplement) would vanish on the next turn
 # that saves ordinary context — exactly the turn after the one that stored them.
-_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung")
+# last_frame (1B-G6b-v2) has no DB column either: the inheritable part of the last data
+# turn's validated frame lives in the session cache like the keys above.
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame")
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -39,6 +41,41 @@ def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
         return ctx
     logger.info("Ngu canh da %.1f gio khong dung (> %s) -> chi giu nha may", age_h, CONTEXT_STALE_HOURS)
     return {k: ctx.get(k) for k in _GIU_KHI_CU if ctx.get(k)}
+
+def _turn_frame() -> Any:
+    """The validated frame of the turn being saved (set by tool_selector in this request context)."""
+    try:
+        from app.planner.tool_selector import khung_luot
+
+        return khung_luot()
+    except Exception:  # noqa: BLE001 - no frame reachable -> the turn simply has none
+        return None
+
+
+def slim_frame_for_inheritance(khung: Any) -> Dict[str, Any]:
+    """The only part of a validated frame a follow-up turn may inherit (1B-G6b-v2): the scope
+    values and the name/code display mode, with no verbatim question text. {} when the frame
+    carries neither (or there is no frame)."""
+    out: Dict[str, Any] = {}
+    if not isinstance(khung, dict):
+        return out
+    scope: Dict[str, Any] = {}
+    pham_vi = khung.get("pham_vi")
+    if isinstance(pham_vi, dict):
+        for key, entry in pham_vi.items():
+            if isinstance(key, str) and isinstance(entry, dict):
+                value = entry.get("gia_tri")
+                if isinstance(value, str) and value.strip():
+                    scope[key] = {"gia_tri": value}
+    if scope:
+        out["pham_vi"] = scope
+    hien_thi = khung.get("hien_thi")
+    if isinstance(hien_thi, dict):
+        mode = hien_thi.get("ten_ma")
+        if isinstance(mode, str) and mode.strip():
+            out["hien_thi"] = {"ten_ma": mode}
+    return out
+
 
 class ContextManager:
     """Manages conversation context and session state."""
@@ -262,9 +299,11 @@ class ContextManager:
                     "model_codes": ctx.model_codes or [],
                     "process_types": ctx.process_types or [],
                     "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
+                    # 1B-G6b-v2: cache-only key (no DB column); a DB read has none to give
+                    "last_frame": {},
                     "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                 }
-                
+
                 # Cache it
                 if self.use_cache:
                     await cache.set_session_context(session_id, context_data)
@@ -463,6 +502,12 @@ class ContextManager:
                 updates["last_group_by"] = gb
             elif isinstance(gb, str):
                 updates["last_group_by"] = [gb]
+        # 1B-G6b-v2: every data turn (re)writes the inheritable frame part, next to
+        # last_group_by. A data turn without a validated frame clears it ({}), so a
+        # follow-up never inherits from an older turn than the latest data one.
+        # Chat / about_result / ask-back turns never reach this function, so they
+        # leave last_frame untouched, exactly like last_group_by.
+        updates["last_frame"] = slim_frame_for_inheritance(_turn_frame())
         
         # Extract MES filters
         # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.
