@@ -515,11 +515,12 @@ KHUNG_CACHE_PREFIX = "khung:"
 
 
 def _khung_cache_key(h: str, ctx: Optional[dict]) -> str:
-    """Frame-cache key (1B-G6b-v2, choice (a)): on top of the question/context hash h, the key
-    covers the previous frame this turn may inherit from (ctx last_frame). The same follow-up
-    text under a different last_frame therefore maps to a different entry, so a cached frame
-    that already carries one context's inheritance is never served to another context."""
-    lf = ctx.get("last_frame") if isinstance(ctx, dict) else None
+    """Frame-cache key (1B-G6b-v2, choice (a); key renamed in v3): on top of the
+    question/context hash h, the key covers the previous frame this turn may inherit
+    from (ctx last_scope_frame). The same follow-up text under a different
+    last_scope_frame therefore maps to a different entry, so a cached frame that
+    already carries one context's inheritance is never served to another context."""
+    lf = ctx.get("last_scope_frame") if isinstance(ctx, dict) else None
     digest = __import__("hashlib").sha1(
         json.dumps(lf or {}, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
     return KHUNG_CACHE_PREFIX + h + "|" + digest
@@ -569,6 +570,7 @@ _RULES_KHUNG = (
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
     "- cach_dung -> kind=chat.\n"
+    "- Cum pham_vi DANH MUC -> pham_vi, khong chua_hieu.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
@@ -2443,7 +2445,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
-        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_frame"))
+        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_scope_frame"))
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
         if che_do_thoi_gian() == "bong":
             _log_so_sanh_thoi_gian(kh, user_input)

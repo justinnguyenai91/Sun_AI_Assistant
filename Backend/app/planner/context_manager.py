@@ -24,9 +24,14 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 # An update that rebuilds the cache from the DB row must carry them over, or the
 # previous question (and the pending supplement) would vanish on the next turn
 # that saves ordinary context — exactly the turn after the one that stored them.
-# last_frame (1B-G6b-v2) has no DB column either: the inheritable part of the last data
-# turn's validated frame lives in the session cache like the keys above.
-_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame")
+# last_frame has no DB column either: it is the multi-metric path's own full
+# frame of its last turn. last_scope_frame (1B-G6b-v3, renamed from the v2 use
+# of last_frame) has none either: the inheritable part of the last data turn's
+# validated frame lives in the session cache like the keys above. The two keys
+# are separate on purpose: an ordinary data turn rewrites last_scope_frame
+# only, so it can never clobber the multi-metric frame (which carries
+# thoi_gian; the slim scope frame does not).
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame")
 
 
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
@@ -299,8 +304,11 @@ class ContextManager:
                     "model_codes": ctx.model_codes or [],
                     "process_types": ctx.process_types or [],
                     "nguong_gia_dinh": ctx.nguong_gia_dinh or {},
-                    # 1B-G6b-v2: cache-only key (no DB column); a DB read has none to give
-                    "last_frame": {},
+                    # 1B-G6b-v3: cache-only key (no DB column); a DB read has none to give.
+                    # No "last_frame" default here: that key is the multi-metric full
+                    # frame, and a {} default made the reader's isinstance check always
+                    # true, shadowing its last_time_from/to fallback.
+                    "last_scope_frame": {},
                     "updated_at": ctx.updated_at.isoformat() if ctx.updated_at else None,
                 }
 
@@ -502,12 +510,14 @@ class ContextManager:
                 updates["last_group_by"] = gb
             elif isinstance(gb, str):
                 updates["last_group_by"] = [gb]
-        # 1B-G6b-v2: every data turn (re)writes the inheritable frame part, next to
-        # last_group_by. A data turn without a validated frame clears it ({}), so a
-        # follow-up never inherits from an older turn than the latest data one.
-        # Chat / about_result / ask-back turns never reach this function, so they
-        # leave last_frame untouched, exactly like last_group_by.
-        updates["last_frame"] = slim_frame_for_inheritance(_turn_frame())
+        # 1B-G6b-v3: every data turn (re)writes the inheritable frame part under
+        # last_scope_frame, next to last_group_by. A data turn without a validated
+        # frame clears it ({}), so a follow-up never inherits from an older turn
+        # than the latest data one. Chat / about_result / ask-back turns never
+        # reach this function, so they leave it untouched, exactly like
+        # last_group_by — and the multi-metric path's own last_frame (full frame,
+        # with thoi_gian) is never written here at all.
+        updates["last_scope_frame"] = slim_frame_for_inheritance(_turn_frame())
         
         # Extract MES filters
         # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.

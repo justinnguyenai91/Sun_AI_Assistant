@@ -1366,6 +1366,22 @@ def _needs_period_question(text: str, tool_plan, saved_ctx: dict, rewritten: str
     return True
 
 
+def multi_metric_prior_frame(saved_ctx):
+    """The prior frame the multi-metric path inherits its period from (1B-G6b-v3:
+    extracted unchanged from the multi-metric block so it can be unit-tested).
+    The saved last_frame (the multi-metric path's own full frame) wins whenever
+    it is a dict; only when there is none does the saved last_time_from/to pair
+    become a ky_lich period frame. last_scope_frame (the slim scope/display
+    inheritance of ordinary data turns) is never read here: it has no thoi_gian."""
+    saved = saved_ctx if isinstance(saved_ctx, dict) else {}
+    if isinstance(saved.get("last_frame"), dict):
+        return saved["last_frame"]
+    if saved.get("last_time_from") and saved.get("last_time_to"):
+        return {"thoi_gian": {"kieu": "ky_lich", "from": str(saved["last_time_from"]), "to": str(saved["last_time_to"])}}
+    return None
+
+
+# B53b1 (H13.2): "san luong theo line" -> Sun hoi ky -> nguoi dung chi tra "thang 8/2026". Truoc day luot sau
 # B53b1 (H13.2): "san luong theo line" -> Sun hoi ky -> nguoi dung chi tra "thang 8/2026". Truoc day luot sau
 # thanh cau moi khong chu de (raw_query nhom month). Luu cau cho trong Redis de luot chi-co-ky ghep lai.
 CHO_KY_PREFIX = "cho_ky:"
@@ -5473,11 +5489,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     import copy as _copy_mm
 
                     _mm_saved = saved_ctx if isinstance(saved_ctx, dict) else {}
-                    _mm_prior = None
-                    if isinstance(_mm_saved.get("last_frame"), dict):
-                        _mm_prior = _mm_saved["last_frame"]
-                    elif _mm_saved.get("last_time_from") and _mm_saved.get("last_time_to"):
-                        _mm_prior = {"thoi_gian": {"kieu": "ky_lich", "from": str(_mm_saved["last_time_from"]), "to": str(_mm_saved["last_time_to"])}}
+                    _mm_prior = multi_metric_prior_frame(_mm_saved)
                     _mm_tg = _mm_frame.get("thoi_gian") if isinstance(_mm_frame, dict) else None
                     _mm_has_period = isinstance(_mm_tg, dict) and isinstance(_mm_tg.get("kieu"), str) and bool(_mm_tg["kieu"].strip()) and _mm_tg["kieu"].strip() != "khong_co"
                     _mm_inherited = None
