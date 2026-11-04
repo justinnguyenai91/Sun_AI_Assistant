@@ -31,7 +31,7 @@ _METADATA_KEYS = ("khung_con", "examples", "nguyen_van_cho_phep")
 # Top-level kind values of the selection contract (tool_selector._RULES).
 # The frame loai_cau catalogue is wider: hieu_cau.KIND plus the ontology
 # khung.loai_cau_them list (see _frame_schema).
-_TOP_KINDS = ("data", "about_result", "chat")
+_TOP_KINDS = ("data", "about_result", "chat", "clarify")
 
 
 def _real_tools_doc() -> dict:
@@ -236,11 +236,18 @@ def build_select_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
     entries = _live_tool_entries(tools_doc, live)
     tool_names = [str(t["name"]) for t in entries]
     calc_kinds = list(dict.fromkeys([str(x) for x in _calc.LOAI] + ["khac"]))
+    # 1B-G1: missing items are the fixed clarify keys plus every tool's
+    # requires_one from tools.yaml, generated here, never typed per tool.
+    missing_keys = ["factory", "topic", "table"]
+    for _t in entries:
+        for _k in (_t.get("requires_one") or []):
+            if isinstance(_k, str) and _k.strip() and _k.strip() not in missing_keys:
+                missing_keys.append(_k.strip())
     props: Dict[str, Any] = {
         "kind": _enum(list(_TOP_KINDS)),
         "tool": _enum(tool_names) if tool_names else _string(),
         "args": _args_schema(tools_doc, entries),
-        "missing": _string_array(_enum(["factory"])),
+        "missing": _string_array(_enum(missing_keys)),
         "phep_tinh": _obj({
             "loai": _enum(calc_kinds), "cot": _string(),
             "dong": _string_array(), "muc_tieu": {"type": "number"},

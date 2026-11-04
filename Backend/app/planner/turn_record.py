@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -115,6 +116,71 @@ def frame_from_pending(turns: Any) -> Optional[Dict[str, Any]]:
     return dict(fr) if isinstance(fr, dict) and fr.get("kieu") not in (None, "khong_co", "khong_ro") else None
 
 
+def today_vn() -> str:
+    """Current date in Vietnam time (UTC+7), as YYYY-MM-DD."""
+    return datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+
+
+def record_of(turn: Any) -> Optional[Dict[str, Any]]:
+    """Turn record carried by one history turn, in any shape the session
+    window uses: answer.turn_record, answer.execution_plan.turn_record,
+    a top-level turn_record, or a bare record itself."""
+    if not isinstance(turn, dict):
+        return None
+    ans = turn.get("answer")
+    if isinstance(ans, dict):
+        rec = ans.get("turn_record")
+        if isinstance(rec, dict):
+            return rec
+        plan = ans.get("execution_plan")
+        if isinstance(plan, dict) and isinstance(plan.get("turn_record"), dict):
+            return plan["turn_record"]
+    rec = turn.get("turn_record")
+    if isinstance(rec, dict):
+        return rec
+    if any(k in turn for k in ("question_type", "rows", "day")):
+        return turn
+    return None
+
+
+def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
+    """1B-G1 (E5.6): the table on screen, from the history window.
+
+    A non-list history is uncertain, never a block: None. Walking back
+    from the last turn, about_result turns are skipped (in production
+    they carry rows=0 over the table they comment on); the walk stops
+    at the nearest data turn. No data turn -> {"found": False}. A data
+    turn -> found, its distance from the end, its row count (None when
+    unknown) and whether it is from today in Vietnam time (None when
+    the record carries no day). No last_tool / last_entity, no
+    question text is read."""
+    if not isinstance(history, list):
+        return None
+    for idx in range(len(history) - 1, -1, -1):
+        rec = record_of(history[idx])
+        if not isinstance(rec, dict):
+            continue
+        if str(rec.get("question_type") or "").strip().lower() != "data":
+            continue
+        rows = rec.get("rows")
+        rows = rows if isinstance(rows, int) and not isinstance(rows, bool) else None
+        day = rec.get("day")
+        same_day = None if not isinstance(day, str) or not day else (day == today_vn())
+        return {"found": True, "turns_since": len(history) - 1 - idx, "rows": rows, "same_day": same_day}
+    return {"found": False}
+
+
+def has_table(info: Any) -> bool:
+    """1B-G1 (E5.6): a table is on screen when one was found, its row
+    count is unknown or positive, and it is not from another day."""
+    if not isinstance(info, dict) or not info.get("found"):
+        return False
+    rows = info.get("rows")
+    if rows is not None and not (isinstance(rows, (int, float)) and not isinstance(rows, bool) and rows > 0):
+        return False
+    return info.get("same_day") is not False
+
+
 def _rows(payload: Dict[str, Any]) -> Optional[int]:
     pr = payload.get("planner_result")
     if isinstance(pr, dict):
@@ -161,10 +227,27 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
     if gb:
         rec["group_by"] = gb if isinstance(gb, list) else [gb]
     if asked:
-        rec["asked_back_missing"] = [m for m in (plan.get("missing") or ["period"]) if isinstance(m, str)]
+        # 1B-G1 (B3): the response's own missing list is what this turn
+        # actually asked (a HoiLai slot, or the clarify plan echoed in
+        # the response); it wins over the selector plan, which may only
+        # carry an earlier guess. Otherwise the plan, else the period.
+        _pay_missing = payload.get("missing") if isinstance(payload.get("missing"), list) else []
+        _pay_missing = [m for m in _pay_missing if isinstance(m, str) and m]
+        _plan_missing = [m for m in (plan.get("missing") or []) if isinstance(m, str) and m]
+        rec["asked_back_missing"] = _pay_missing or _plan_missing or ["period"]
     n = _rows(payload)
     if isinstance(n, int):
         rec["rows"] = n
+    rec["day"] = today_vn()
+    src = payload.get("source") if isinstance(payload.get("source"), str) else None
+    if not src:
+        intent = payload.get("intent") if isinstance(payload.get("intent"), dict) else {}
+        src = intent.get("source") if isinstance(intent.get("source"), str) else None
+    if not src:
+        dec = payload.get("decision") if isinstance(payload.get("decision"), dict) else {}
+        src = dec.get("mode") if isinstance(dec.get("mode"), str) else None
+    if src:
+        rec["source"] = src
     return rec
 
 

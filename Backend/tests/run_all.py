@@ -1067,6 +1067,7 @@ UNIT = [
     ("1B-G3 follow-up group_by — shared default dimensions, follow-up inherits, no dimension splits by line (H64)", ["tests/test_1b_follow_group_by.py"], ""),
     ("1B-SCHEMA — tool-selection JSON schema generated from tools.yaml + ontology.yaml, config-driven enums, validator agreement, mutations", ["tests/test_select_schema.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
+    ("1B-G1 ask back — clarify kind, calculation without a table, missing union, data-built replies, mutations", ["tests/test_1b_ask_back_unclear.py"], ""),
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",
      ["tests/test_1b_named_period.py"], ""),

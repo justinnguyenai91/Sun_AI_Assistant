@@ -77,7 +77,7 @@ tools:
   - name: nhap_kho
     entity: goods_receipt
     metrics: [plan_qty]
-    desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay"
+    desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
@@ -148,6 +148,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
+    requires_one: [may]
     group_by: []
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat

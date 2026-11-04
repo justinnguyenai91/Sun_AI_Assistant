@@ -175,8 +175,12 @@ def _tool_lines() -> str:
     for t in tools():
         gb = ", ".join(t.get("group_by") or []) or "khong"
         extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
+        suffix = (" | " + extra) if extra else ""
+        req = ", ".join(str(x) for x in (t.get("requires_one") or []) if str(x).strip())
+        if req:
+            suffix += " | requires_one: " + req
         out.append("- %s: %s | group_by cho phep: %s%s"
-                   % (t["name"], t.get("desc") or "", gb, (" | " + extra) if extra else ""))
+                   % (t["name"], t.get("desc") or "", gb, suffix))
     return "\n".join(out)
 
 
@@ -211,22 +215,21 @@ def _spec_phep_tinh(v: Any) -> Optional[dict]:
 _RULES = (
     "Ban la bo dinh tuyen cua mot tro ly du lieu nha may. Chon DUNG MOT cong cu va dien tham so.\n"
     "CHI tra ve JSON, khong giai thich.\n"
-    "{\"kind\":\"data|about_result|chat\",\"tool\":\"<ten>\",\"args\":{...},\"missing\":[\"factory\"]}\n"
+    "{\"kind\":\"data|about_result|chat|clarify\",\"tool\":\"<ten>\",\"args\":{...},\"missing\":[\"factory\"]}\n"
     "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
     "- kind=about_result: hoi ve / phan ung voi bang VUA nhan (vi sao thap, co the thoi ha, tinh giup ty trong,\n"
     "  nen lam gi de khac phuc). Khong can tool.\n"
     "- Gop y / phan bien / che cau tra loi truoc ('sao ban lai ket luan ... khi ...') -> kind=about_result.\n"
     "- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\n"
-    "- Doi tuong nguoi dung hoi phai DUNG la doi tuong mo ta cua cong cu. Doi tuong khong cong cu nao mo ta\n"
-    "  (vd don mua hang / purchase order, gia mua, luong nhan vien) -> kind=chat; KHONG doi sang cong cu gan\n"
-    "  giong (purchase order KHONG phai san luong / lenh san xuat, chi vi cau co ten nha may hay moc thoi gian).\n"
+    "- kind=clarify: cau khong co chu de (khong biet muon xem / lam gi), NGU CANH va HISTORY khong bu duoc.\n"
+    "- Doi tuong nguoi dung hoi phai DUNG la doi tuong mo ta cua cong cu; khong cong cu nao mo ta -> kind=chat, KHONG doi sang cong cu gan giong.\n"
     "Quy tac tham so:\n"
     "- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi (config/time_expressions.yaml).\n"
     "- group_by: chi dung cac chieu duoc liet ke cho cong cu do, va chi khi nguoi dung THUC SU muon tach nho\n"
     "  ('theo line', 'tung may', 'theo thang'). Khong tu them.\n"
     "- Giu nguyen ma line/may/model nguoi dung go.\n"
     "- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n"
-    "- Thieu nha may va ngu canh cung khong co -> dat \"missing\":[\"factory\"].\n"
+    "- Thieu nha may (hoac cau chi toi MOT doi tuong requires_one ma khong dinh danh) va ngu canh khong co -> \"missing\":[\"<khoa>\"]. Cau tong hop KHONG missing.\n"
     # B65-3 (tang 5b): LLM chi GOI TEN phep, ma tinh so (app/ai/phep_tinh.py). Khong dien = khong tinh gi them.
     "Truong tuy chon \"phep_tinh\" (kind=data hoac about_result), CHI khi nguoi dung XIN mot phep tinh:\n"
     "  {\"loai\":\"" + "|".join(_LOAI_PHEP) + "|khac\",\"cot\":\"<ten cot>\",\"dong\":[\"<ten dong>\"],"
@@ -654,7 +657,7 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
 # 1B.3: how the selector reads the window. Static text, so the system prompt stays the same across turns.
 _ONE_BRAIN_RULES = (
     "\nHISTORY = previous turns of this session: the question verbatim and a one-line description of what was "
-    "answered (never numbers). Use it and NGU CANH only to resolve follow-ups (\"theo tung line\", \"con DJVN?\", "
+    "answered. Use it and NGU CANH to resolve follow-ups (\"theo tung line\", \"con DJVN?\", "
     "\"vay defect thi sao\"): pick the tool and dimensions the follow-up means, and keep factory and filters of the "
     "table on screen unless the question names others. Time comes ONLY from the words of CAU HOI: if it names no "
     "period, set thoi_gian kieu=khong_co (the code keeps the period of the table on screen, with its kind, or asks "
@@ -785,8 +788,10 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     from .scope_filters import is_factory_code
 
     kind = str(obj.get("kind") or "").strip().lower()
-    if kind not in ("data", "about_result", "chat"):
+    if kind not in ("data", "about_result", "chat", "clarify"):
         return None
+    if kind == "clarify":
+        return {"kind": "clarify", "missing": ["topic"]}
     spec = _spec_phep_tinh(obj.get("phep_tinh")) if kind != "chat" else None
     if kind != "data":
         return {"kind": kind, "phep_tinh": spec} if spec else {"kind": kind}
@@ -810,6 +815,17 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
         out["args"]["factory"] = fac
     elif "factory" in (obj.get("missing") or []):
         out["missing"] = ["factory"]
+    # E10: a requires_one key survives only for a single unnamed object. An
+    # aggregate plan (the model asked for a group_by dimension) is decided
+    # by the plan structure, never by reading the question text.
+    req_one = [str(x).strip() for x in (t.get("requires_one") or []) if str(x).strip()]
+    raw_gb = args.get("group_by")
+    raw_gb = [raw_gb] if isinstance(raw_gb, str) else (raw_gb if isinstance(raw_gb, list) else [])
+    if req_one and not any(str(g).strip() for g in raw_gb):
+        for m in (obj.get("missing") or []):
+            m = str(m).strip()
+            if m in req_one and m not in (out.get("missing") or []):
+                out.setdefault("missing", []).append(m)
 
     d_from, d_to = _valid_date(args.get("from")), _valid_date(args.get("to"))
     if d_from and d_to and d_from > d_to:
@@ -2034,7 +2050,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         from ..cache.redis_cache import cache as rc
 
         hit = await rc.get(cache_key)
-        if isinstance(hit, dict) and hit.get("kind") and not (
+        if isinstance(hit, dict) and hit.get("kind") and str(hit.get("kind")).strip().lower() != "clarify" and not (
                 _an_tra_kho.get() and str(hit.get("tool") or "").strip().lower() == TRA_KHO_TOOL):
             logger.info("[Schema] dung lai ket qua da nho")
             out["tu_cache"], out["plan_cache"] = True, hit
@@ -2225,6 +2241,16 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
         return None
+    # 1B-G1 (ii): a calculation with no table on screen asks for the table,
+    # before validation. A missing history (info None) never blocks.
+    _obj_kind = str(obj.get("kind") or "").strip().lower() if isinstance(obj, dict) else ""
+    if _obj_kind != "data":
+        _spec0 = _spec_phep_tinh(obj.get("phep_tinh")) if isinstance(obj, dict) else None
+        if _spec0 is not None:
+            from .turn_record import has_table as _ht0, table_on_screen as _tos0
+            _info0 = _tos0(ctx.get("history"))
+            if _info0 is not None and not _ht0(_info0):
+                return {"kind": "clarify", "missing": ["table"]}
     plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx)
     if not plan:
         _select_failure.set(_failure("invalid"))
@@ -2234,6 +2260,18 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     # 1B.5: the LLM chose the tool; rule parsers of these tools only extract their codes / windows
     rule_plan = _rule_tool_params(plan, user_input, ctx)
     if rule_plan is not None:
+        # 1B-G1: a rule parser never deletes missing. missing is the union
+        # of both lists, order kept, no duplicates, either side may be absent.
+        _merged: List[str] = []
+        for _m in ((plan.get("missing") or []) + (rule_plan.get("missing") or [])):
+            _m = str(_m)
+            if _m not in _merged:
+                _merged.append(_m)
+        rule_plan = dict(rule_plan)
+        if _merged:
+            rule_plan["missing"] = _merged
+        elif "missing" in rule_plan:
+            del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
         return rule_plan
     plan = reconcile_with_text(plan, user_input, ctx)
@@ -2243,7 +2281,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     try:
         from ..cache.redis_cache import cache as rc2
 
-        if kq.get("cache_key"):
+        if kq.get("cache_key") and plan.get("kind") != "clarify":
             await rc2.set(kq["cache_key"], plan, ttl=CACHE_TTL)
     except Exception:
         pass

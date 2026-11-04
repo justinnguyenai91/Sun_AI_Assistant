@@ -4221,6 +4221,33 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho
         _chi_kho = False
 
+        if tool_selector.ENABLED and _kind_chon == "clarify":
+            # 1B-G1: a clarify plan is a decision, not a selector failure.
+            # Checked straight from the plan kind: the failure default
+            # (loi_goi) belongs to BUSY_CODES, so inferring from the
+            # failure code would misread clarify as busy.
+            from app.planner import ask_back_reply as _abr_cl
+            _hist_cl: list = []
+            try:
+                _hist_cl = await context_manager.recent_turns(
+                    session_id, user_id, limit=tool_selector.context_turns())
+            except _auth_plan.LOI_KHAI_BAO:
+                raise
+            except Exception:  # noqa: BLE001 - history unreadable: ask back without it
+                _hist_cl = []
+            _txt_cl = _abr_cl.compose(locale, tool_selector.khung_luot() if tool_selector.ENABLED else None, _hist_cl)
+            await _persist_exchange(_txt_cl)
+            return JSONResponse(content={
+                "user_input": user_input,
+                "intent": {"intent": "clarify", "source": "ask_back"},
+                "decision": {"mode": "clarify", "viz": None, "target": None},
+                "planner_result": {"data": [], "count": 0},
+                "chat_text": _txt_cl,
+                "session_id": session_id,
+                "needs_clarification": True,
+                "missing": list(tool_plan.get("missing") or []) if isinstance(tool_plan, dict) else [],
+            })
+
         if tool_selector.ENABLED and not _bo_chon_quyet:
             # 1B.6: the only understanding call failed. Busy (Groq limit / network) -> "overloaded, resend in N s",
             # question kept for a resend; unusable plan -> ask the user to restate. Never a period menu, never a
@@ -4937,6 +4964,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
             _fc_ds = str(_fc_ds).strip().upper()
+            _ds_missing = None
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale})  # BAI 54 v4: token = khai bao
@@ -4949,6 +4977,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_dss.HoiLai, _dss.KhongThay) as e:
                 _ds_txt, _ds_rows = e.text(locale), []
                 _ds_int = "clarify" if isinstance(e, _dss.HoiLai) else "chat"
+                # 1B-G1 (B3): the turn record must ask for what was
+                # actually asked (time window / machine / factory), not
+                # the plan default. HoiLai carries that as .missing; it
+                # travels in the response, which _analyze_chinh saves as
+                # the turn payload (a second note_plan here would break
+                # the single-note scan of test_1b4 S3).
+                _ds_missing = [e.missing] if isinstance(e, _dss.HoiLai) and getattr(e, "missing", None) else None
                 # MHM P5-CHO (B100) (2) cho tra cau hoi lai dem_serial: ghi muc cho
                 # vao ngu canh phien, khoa tool lay tu ke hoach (khong nhanh cung).
                 # Chi cac ly do khung gio khong dung duoc (thieu / hong / dao /
@@ -4981,6 +5016,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "planner_result": {"data": _ds_rows, "count": len(_ds_rows)},
                 "chat_text": _ds_txt,
                 "session_id": session_id,
+                **({"missing": _ds_missing} if _ds_missing else {}),
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_ds, locale)}} if _ds_rows else {}),
             })
 

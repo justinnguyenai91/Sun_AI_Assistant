@@ -69,7 +69,25 @@ class _CauCoDinh(Exception):
 
 
 class HoiLai(_CauCoDinh):
-    """Thieu / mo ho khung gio hoac may -> hoi lai, 0 luot MES."""
+    """Thieu / mo ho khung gio hoac may -> hoi lai, 0 luot MES.
+
+    1B-G1: every raise site maps to the one missing slot the turn
+    record must report (time window / machine / factory), so the
+    ask-back is recorded as what was actually asked."""
+
+    _KHUNG_LY_DO = ("thieu_khung", "khung_hong", "khung_dao", "khung_nhieu_ngay",
+                    "khung_qua_nua_dem", "khung_tuong_lai", "hoi_ngay", "ngay_hong")
+
+    def __init__(self, ly_do: str, hau: Any = None, **tham_so: Any):
+        super().__init__(ly_do, hau=hau, **tham_so)
+        if ly_do in self._KHUNG_LY_DO:
+            self.missing = "khung_gio"
+        elif ly_do == "nhieu_may":
+            self.missing = "may"
+        elif ly_do == "thieu_nha_may":
+            self.missing = "factory"
+        else:
+            self.missing = None
 
 
 class KhongThay(_CauCoDinh):

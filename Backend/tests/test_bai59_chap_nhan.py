@@ -1001,6 +1001,51 @@ for _f, _cnt in BASELINE_BO_SUNG_51G3.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Supplementary baseline for MUSE-1B-G1: the Korean strings of the new
+# ask-back entries in the shared answer-frame source ai/khung_tra_loi.py
+# (6 ask-back sentences + 8 missing-slot labels + 3 failure reasons),
+# the one common source for user-facing sentences. Pinned by hash, so
+# any further Korean string in that file still trips the ratchet.
+# NOTE (1B-G1): this supplement is the documented exception to the
+# 1B-G1 file list, following the 51G3/B102c1 precedent above: the task
+# requires new ko text in the shared source AND a green ratchet, which
+# cannot both hold without it. The planner module itself
+# (planner/ask_back_reply.py) holds no Hangul literal.
+BASELINE_BO_SUNG_1BG1 = {
+    'ai/khung_tra_loi.py': {
+        # ask_back_nhac: remind the previous question + what is still missing
+        '7ef91c77c51d': 1,
+        # ask_back_loi: the previous question could not be answered
+        'b227172b0080': 1,
+        # ask_back_chua_hieu: the frame phrase was not understood
+        '658e7fcdb09e': 1,
+        # ask_back_nha_may: the factory in the frame
+        '4470ff27a429': 1,
+        # ask_back_goi_y: same-day tools already seen
+        'ba1966cbd8d5': 1,
+        # ask_back_mo: open question when no tool suggests itself
+        '56bd28a6990a': 1,
+        # ask_back_thieu_factory / _may / _khung_gio / _topic
+        '19d82475f016': 1,
+        '559b648375c6': 1,
+        '26e997a5196c': 1,
+        '09053ac2411b': 1,
+        # ask_back_thieu_table / _period / _line / _ma
+        'faf856a6d2f4': 1,
+        'b918d5af77b8': 1,
+        'f3cd692f5481': 1,
+        'f3cd31eef45b': 1,
+        # ask_back_lydo_busy / _no_data / _error
+        '254abebd3bbe': 1,
+        'a978eff66bcc': 1,
+        '28538a27b02d': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_1BG1.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 _hien, _chuoi = _quet_ratchet()
 _moi = {}
 for _f, _cnt in _hien.items():
