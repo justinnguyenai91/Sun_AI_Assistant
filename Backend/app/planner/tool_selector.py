@@ -2437,8 +2437,30 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     if tool == "dem_serial":
         return scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx) or None
     if tool == "hoi_sau":
-        return hoi_sau_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["line"])
+        return hoi_sau_plan(user_input, ctx) or _llm_hoi_sau_plan(plan, user_input, ctx)
     return None
+
+
+def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
+    """hoi_sau picked by the LLM where the rule parser finds nothing. GS-QUYET 04/11 C (H64): a missing line is
+    no ask-back at selection (app.py settles it before the service). chi_so from the question, else from the
+    loi / dung_may table on screen; neither -> left out (the service sends an unknown chi_so to the old route)."""
+    args = dict(plan.get("args") or {})
+    q = str(user_input or "")
+    if args.get("chi_so") not in ("loi", "dung"):
+        chi_so = "dung" if _HOI_SAU_DUNG_RE.search(q) else ("loi" if _HOI_SAU_LOI_RE.search(q) else None)
+        if not chi_so:
+            from . import turn_record as _tr
+            for turn in reversed((ctx or {}).get("history") or []):
+                rec = _tr.record_of(turn)
+                if isinstance(rec, dict) and rec.get("question_type") == "data":
+                    chi_so = _REASON_TABLE_CHI_SO.get(str(rec.get("tool") or ""))
+                    break
+        if chi_so:
+            args["chi_so"] = chi_so
+    out = {k: v for k, v in plan.items() if k != "missing"}
+    out["args"] = args
+    return out
 
 
 async def select(user_input: str, saved_context: dict, locale: str = "vi",
