@@ -14,6 +14,7 @@ Cases:
   I1..I3 period inherited from the saved context (MUSE-R-1BF2 F1): open full month of a planned turn -> cut for
          actual figures; planned figures keep it; closed period unchanged
   H1..H3 cut_open_period_for_entity (multi-metric runs inheriting the saved period)
+  S1..S2 planner fallback semantic_resolver inheriting the saved period (MUSE-R-1BF3 S1): actual -> cut; plan -> full
   M  mutation: _cut_open_period returns its input -> C1 and I1 go red
 Run: python tests/test_1b_open_period_cut.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import datetime as dt
@@ -84,6 +85,22 @@ check("H1", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "productio
 check("H2", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "production_schedule")
       == ("2026-11-01", "2026-11-30"))
 check("H3", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", None) == ("2026-11-01", "2026-11-30"))
+
+from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+
+
+def resolver_inherited(text):
+    res = SemanticResolver().resolve({"user_input": text, "original_input": text, "context": {}, "intent": {},
+                                      "_saved_context": {"last_time_from": "2026-11-01", "last_time_to": "2026-11-30"}})
+    tr = (res.get("params") or {}).get("time_range") or {}
+    return res.get("entity"), (tr.get("from"), tr.get("to"))
+
+
+_e, _r = resolver_inherited("sản lượng theo line đi")
+check("S1", _e == "production" and _r == ("2026-11-01", "2026-11-04"), "%s %s" % (_e, _r))
+_e, _r = resolver_inherited("lịch sản xuất thì sao")
+check("S2", _r == ("2026-11-01", "2026-11-30") if _e == "production_schedule" else _r[1] == "2026-11-30",
+      "%s %s" % (_e, _r))
 
 _real = ts._cut_open_period
 ts._cut_open_period = lambda p, *a, **k: p

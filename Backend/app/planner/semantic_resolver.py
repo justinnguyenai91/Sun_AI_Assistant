@@ -196,6 +196,7 @@ class SemanticResolver:
         # ------------------------------------------------------------
         time_range = None
         time_granularity_hint: str | None = None
+        _inherited_range = None
 
         # ============================================================
         # MOC THOI GIAN trong cau (da viet lai): mot nguon duy nhat
@@ -255,6 +256,7 @@ class SemanticResolver:
                     and sc.get("last_time_from") and sc.get("last_time_to")):
                 params["time_range"] = {"from": str(sc["last_time_from"])[:10],
                                         "to": str(sc["last_time_to"])[:10]}
+                _inherited_range = params["time_range"]
                 logging.getLogger(__name__).info(
                     "Ke thua khoang thoi gian tu ngu canh: %s..%s",
                     params["time_range"]["from"], params["time_range"]["to"])
@@ -716,6 +718,13 @@ class SemanticResolver:
                     _gb = [_gb]
                 if "month" not in _gb:
                     params["group_by"] = list(_gb) + ["month"]
+
+        if _inherited_range is not None and params.get("time_range") is _inherited_range:
+            # H67 (MUSE-R-1BF3 S1): the saved period may be a planned turn's full month; cut it for actual figures,
+            # by the entity this plan ends with (it can change above)
+            from .tool_selector import cut_open_period_for_entity
+            _f, _t = cut_open_period_for_entity(_inherited_range["from"], _inherited_range["to"], intent.get("entity"))
+            params["time_range"] = {"from": _f, "to": _t}
 
         out = {
             "intent": intent.get("intent"),
