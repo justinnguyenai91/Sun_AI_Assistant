@@ -4026,8 +4026,9 @@ luot:
     from: '2026-10-26'
     to: '2026-10-27'
     group_by:
-    - defect
+    - symptom
     ke_thua_cau_truoc: true
+  luat_dap_an: 'kho-du-lieu-MES dong 10 (chu SP 19/09: loi thanh pham = symptom x workstation x ca) + tools.yaml loi.group_by khong co defect (GS E12; was [defect])'
   trang_thai_ky_vong:
     ma: 0
     ghi_chu: '''danh sach chi tiet loi va so luong'' = loi theo ma/dang loi, ky cau truoc'
