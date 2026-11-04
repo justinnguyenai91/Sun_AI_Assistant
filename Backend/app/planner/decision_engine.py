@@ -196,6 +196,7 @@ class DecisionEngine:
         plan = qb.build(plan)
         plan = _ensure_time_range(plan)
         plan = _clamp_time_range(plan)
+        plan = _cut_open_actual_period(plan)
 
         # ============================================================
         # (REMOVED) Defect-by-dimension override to /productionOrder/search.
@@ -219,6 +220,25 @@ class DecisionEngine:
 # cannot sweep years of MES data (OEE joins 6 sources -> tighter cap).
 # Configurable via RANGE_LIMIT_MONTHS_JSON, e.g. {"oee":3,"loss_time":3,"default":12}.
 # ------------------------------------------------------------------
+def _cut_open_actual_period(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """H67 at the one point every Planner data plan passes once its entity is final (MUSE-R-1BF4): an open period
+    of actual figures ends today, whichever path built it (frame, words, inherited, fallback resolver). Planned
+    figures, closed and future periods are left as they are (same table as doi_moc, ontology cat_ky_mo)."""
+    filters = plan.get("filters")
+    if not isinstance(filters, dict) or not filters.get("from") or not filters.get("to"):
+        return plan
+    from .tool_selector import cut_open_period_for_entity
+
+    frm, to = str(filters["from"])[:10], str(filters["to"])[:10]
+    new_from, new_to = cut_open_period_for_entity(frm, to, plan.get("entity"))
+    if new_to != to:
+        import logging
+
+        logging.getLogger(__name__).info("[H67] open period of actual figures cut at today: %s..%s -> %s", frm, to, new_to)
+        plan["filters"] = dict(filters, to=new_to)
+    return plan
+
+
 def _clamp_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:
     import json as _json
     import os

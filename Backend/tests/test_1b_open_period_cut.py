@@ -15,6 +15,9 @@ Cases:
          actual figures; planned figures keep it; closed period unchanged
   H1..H3 cut_open_period_for_entity (multi-metric runs inheriting the saved period)
   S1..S2 planner fallback semantic_resolver inheriting the saved period (MUSE-R-1BF3 S1): actual -> cut; plan -> full
+  D1..D5 one chokepoint DecisionEngine.decide (MUSE-R-1BF4): resolver + decide, period named in the words, no saved
+         context -> actual cut (this month / this week), plan full, closed and future untouched
+  M2 mutation: the decide chokepoint returns its input -> D1 goes red
   M  mutation: _cut_open_period returns its input -> C1 and I1 go red
 Run: python tests/test_1b_open_period_cut.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import datetime as dt
@@ -101,6 +104,33 @@ check("S1", _e == "production" and _r == ("2026-11-01", "2026-11-04"), "%s %s" %
 _e, _r = resolver_inherited("lịch sản xuất thì sao")
 check("S2", _r == ("2026-11-01", "2026-11-30") if _e == "production_schedule" else _r[1] == "2026-11-30",
       "%s %s" % (_e, _r))
+
+from app.planner import decision_engine as de  # noqa: E402
+
+
+def decided(text):
+    sem = SemanticResolver().resolve({"user_input": text, "original_input": text, "context": {}, "intent": {}})
+    plan = de.DecisionEngine().decide(sem)
+    f = plan.get("filters") or {}
+    return plan.get("entity"), (f.get("from"), f.get("to"))
+
+
+DECIDED = [
+    ("D1", "sản lượng tháng này theo line", ("2026-11-01", "2026-11-04")),
+    ("D2", "sản lượng tuần này theo line", ("2026-11-02", "2026-11-04")),
+    ("D3", "sản lượng tháng trước theo line", ("2026-10-01", "2026-10-31")),
+    ("D4", "sản lượng tháng sau theo line", ("2026-12-01", "2026-12-31")),
+]
+for name, text, want in DECIDED:
+    _e, got = decided(text)
+    check(name, got == want, "%s -> %s %s, want %s" % (text, _e, got, want))
+_plan = de._cut_open_actual_period({"entity": "production_schedule", "filters": {"from": "2026-11-01", "to": "2026-11-30"}})
+check("D5", _plan["filters"]["to"] == "2026-11-30", _plan)
+
+_real_de = de._cut_open_actual_period
+de._cut_open_actual_period = lambda p: p
+check("M2", decided("sản lượng tháng này theo line")[1][1] != "2026-11-04", "mutation not caught")
+de._cut_open_actual_period = _real_de
 
 _real = ts._cut_open_period
 ts._cut_open_period = lambda p, *a, **k: p
