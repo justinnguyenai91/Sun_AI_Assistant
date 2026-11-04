@@ -10,7 +10,11 @@ Cases:
   K1..K2 planned figures (production schedule) -> full period kept
   P1..P2 closed periods (last month, a named past month) -> unchanged
   F1 future-only period untouched
-  M  mutation: _cut_open_period returns its input -> C1 goes red
+  E1..E2 inspection / maintenance are actual figures too (MUSE-R-1BF2 F2) -> to = today
+  I1..I3 period inherited from the saved context (MUSE-R-1BF2 F1): open full month of a planned turn -> cut for
+         actual figures; planned figures keep it; closed period unchanged
+  H1..H3 cut_open_period_for_entity (multi-metric runs inheriting the saved period)
+  M  mutation: _cut_open_period returns its input -> C1 and I1 go red
 Run: python tests/test_1b_open_period_cut.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import datetime as dt
 import os
@@ -52,15 +56,39 @@ CASES = [
     ("P1", "san_luong", "sản lượng tháng trước", ("2026-10-01", "2026-10-31")),
     ("P2", "loi", "lỗi tháng 8", ("2026-08-01", "2026-08-31")),
     ("F1", "san_luong", "sản lượng tháng sau", ("2026-12-01", "2026-12-31")),
+    ("E1", "kiem_tra", "kiểm tra IQC tháng này", ("2026-11-01", "2026-11-04")),
+    ("E2", "bao_tri", "bảo trì tháng này", ("2026-11-01", "2026-11-04")),
 ]
 
 for name, tool, text, want in CASES:
     got = period(tool, text)
     check(name, got == want, "%s -> %s, want %s" % (text, got, want))
 
+def inherited(tool, frm, to):
+    plan = {"kind": "data", "tool": tool, "args": {}}
+    out = ts.reconcile_with_text(plan, "theo line đi", {"last_time_from": frm, "last_time_to": to})
+    a = out.get("args") or {}
+    return a.get("from"), a.get("to")
+
+
+INHERITED = [
+    ("I1", "san_luong", ("2026-11-01", "2026-11-30"), ("2026-11-01", "2026-11-04")),
+    ("I2", "lich_san_xuat", ("2026-11-01", "2026-11-30"), ("2026-11-01", "2026-11-30")),
+    ("I3", "san_luong", ("2026-10-01", "2026-10-31"), ("2026-10-01", "2026-10-31")),
+]
+for name, tool, (frm, to), want in INHERITED:
+    got = inherited(tool, frm, to)
+    check(name, got == want, "%s..%s -> %s, want %s" % (frm, to, got, want))
+
+check("H1", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "production") == ("2026-11-01", "2026-11-04"))
+check("H2", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "production_schedule")
+      == ("2026-11-01", "2026-11-30"))
+check("H3", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", None) == ("2026-11-01", "2026-11-30"))
+
 _real = ts._cut_open_period
 ts._cut_open_period = lambda p, *a, **k: p
 check("M", period("san_luong", "Production by line this month")[1] != "2026-11-04", "mutation not caught")
+check("M-I1", inherited("san_luong", "2026-11-01", "2026-11-30")[1] != "2026-11-04", "mutation not caught")
 ts._cut_open_period = _real
 
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca" % (len(LOI), CA[0]))

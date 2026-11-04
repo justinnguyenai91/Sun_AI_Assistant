@@ -396,6 +396,14 @@ def _cut_open_period(period: Dict[str, Any], plan: Any, tool: Any, reg: Any) -> 
     return period
 
 
+def cut_open_period_for_entity(frm: str, to: str, entity: Any) -> tuple:
+    """H67 for a period inherited from the saved context outside reconcile_with_text (multi-metric runs)."""
+    from .domain_registry import get_registry
+
+    cut = _cut_open_period({"from": frm, "to": to}, {"entity": entity}, None, get_registry())
+    return cut["from"], cut["to"]
+
+
 KHUNG_CACHE_PREFIX = "khung:"
 # Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
@@ -1209,7 +1217,9 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         c_from, c_to = ctx.get("last_time_from"), ctx.get("last_time_to")
         if c_from and c_to:
             logger.info("[Schema] giu ky cua cau truoc: %s..%s", c_from, c_to)
-            args["from"], args["to"] = str(c_from)[:10], str(c_to)[:10]
+            # H67: the saved period may come from a planned-figures turn (full month); actual figures end today
+            inherited = _cut_open_period({"from": str(c_from)[:10], "to": str(c_to)[:10]}, plan, tool, reg)
+            args["from"], args["to"] = inherited["from"], inherited["to"]
     if time_result is not None:
         plan["time_result"] = time_result
     # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)

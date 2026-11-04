@@ -5545,8 +5545,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             if _mm_inherited:
                                 _tp_single = dict(tool_plan)
                                 _args_single = dict(_tp_single.get("args") or {})
-                                _args_single["from"] = _mm_inherited[0]
-                                _args_single["to"] = _mm_inherited[1]
+                                _args_single["from"], _args_single["to"] = _ts_mm.cut_open_period_for_entity(
+                                    _mm_inherited[0], _mm_inherited[1], _tp_single.get("entity"))
                                 _tp_single["args"] = _args_single
                                 planner_request["_tool_plan"] = _tp_single
                             planner_response = await _execute_tra_kho_chon_lai(planner_request)
@@ -5567,8 +5567,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     _tp_mm["entity"] = _tool_mm["entity"]
                                     if _mm_inherited:
                                         _a_mm = dict(_tp_mm.get("args") or {})
-                                        _a_mm["from"] = _mm_inherited[0]
-                                        _a_mm["to"] = _mm_inherited[1]
+                                        _a_mm["from"], _a_mm["to"] = _ts_mm.cut_open_period_for_entity(
+                                            _mm_inherited[0], _mm_inherited[1], _tool_mm["entity"])
                                         _tp_mm["args"] = _a_mm
                                     _req_mm = _copy_mm.deepcopy(planner_request)
                                     _req_mm["_tool_plan"] = _tp_mm

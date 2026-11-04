@@ -1557,6 +1557,9 @@ khung:
     oee: san_xuat
     loss_time: san_xuat
     serial_count: san_xuat
+    # H67: inspection lots (OK / NG) and maintenance done / on time are actual figures too
+    inspection: san_xuat
+    maintenance: san_xuat
     goods_receipt: kho
     goods_issue: kho
     inventory: kho
