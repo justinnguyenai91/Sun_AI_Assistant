@@ -24,7 +24,9 @@ Cases:
      shows up without editing the prompt
   F1 args.factory empty but the frame names one factory (nha_may_nguyen_van "nhà máy DJVN", Haiku L0 04/11) ->
      that factory (DJVN on production keys, DJVN1 on test-only keys), never the session factory
-  F2 frame factory list / args.factory already set / kind chat -> left as is
+  F2 frame factory list / same factory already set / unknown frame name / kind chat -> left as is
+  F3 typed name this turn beats a context factory: "thế còn TMS ?" after DJVN, "DJVN thì sao ?" after TMS, args {}
+     or {"group_by": []} + nha_may_nguyen_van (supervisor 04/11 13:4x); other args kept
   H1 the prompt says hien_thi has no default (Haiku filled bieu_do=bar on greetings -> chart answers)
   M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
 Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
@@ -147,8 +149,23 @@ check("F1_test", fac_of(via_frame(dict(EMPTY), FRAME, "FAC01")) == "DJVN1")
 use_keys(PROD_KEYS)
 lst = {"nha_may_nguyen_van": ["TMS", "DJVN"]}
 check("F2_list_untouched", ts._factory_from_frame(dict(EMPTY), lst) == EMPTY)
-set_ = {"kind": "data", "tool": "bao_tri", "args": {"factory": "TMS"}}
-check("F2_set_untouched", ts._factory_from_frame(dict(set_), FRAME) == set_)
+set_ = {"kind": "data", "tool": "bao_tri", "args": {"factory": "DJVN"}}
+check("F2_same_untouched", ts._factory_from_frame(dict(set_), FRAME) == set_)
+check("F2_unknown_name_keeps_set", ts._factory_from_frame(dict(set_), {"nha_may_nguyen_van": "nhà máy Hà Nội"}) == set_)
+
+# F3 the turn's typed name beats a context factory (supervisor 04/11 13:4x L0 turns)
+after_djvn = {"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN", "group_by": ["line"]}}
+p = via_frame(dict(after_djvn), {"nha_may_nguyen_van": "TMS"}, "DJVN")
+check("F3_tms_after_djvn", fac_of(p) == "TMS" and (p.get("args") or {}).get("group_by") == ["line"], str(p))
+check("F3_djvn_after_tms", fac_of(via_frame({"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}},
+                                            {"nha_may_nguyen_van": "DJVN"}, "TMS")) == "DJVN")
+for a in ({}, {"group_by": []}):
+    check("F3_empty_args_%d" % len(a), fac_of(via_frame({"kind": "data", "tool": "san_luong", "args": dict(a)},
+                                                        {"nha_may_nguyen_van": "TMS"}, "DJVN")) == "TMS")
+use_keys(TEST_KEYS)
+check("F3_test_keys", fac_of(via_frame({"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN1"}},
+                                       {"nha_may_nguyen_van": "TMS"}, "DJVN1")) == "FAC01")
+use_keys(PROD_KEYS)
 check("F2_chat_untouched", ts._factory_from_frame({"kind": "chat"}, FRAME) == {"kind": "chat"})
 check("F2_no_frame", ts._factory_from_frame(dict(EMPTY), None) == EMPTY)
 

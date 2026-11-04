@@ -633,14 +633,22 @@ def _factory_from_frame(obj: dict, khung: Any) -> dict:
     model's own reading, already checked to be a substring of the question (hieu_cau); the verbatim name
     (never the frame's API code, which is the test key on production) goes through _factory_from_llm
     like any factory the model writes. Several factories (a list) stay with the multi-factory branch.
+
+    Both set and different (supervisor 04/11 13:4x: "thế còn TMS ?" after a DJVN table kept DJVN1 from
+    the context): the frame name is what the user typed in THIS turn, args.factory may be carried from
+    the context, so the frame name wins when it resolves to a configured key. A frame name that resolves
+    to nothing never overrides a factory the model did write.
     """
     if not isinstance(obj, dict) or not isinstance(khung, dict):
         return obj
     args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
     named = khung.get("nha_may_nguyen_van")
-    if str(obj.get("kind") or "").strip().lower() != "data" or str(args.get("factory") or "").strip() \
-            or not isinstance(named, str) or not named.strip():
+    if str(obj.get("kind") or "").strip().lower() != "data" or not isinstance(named, str) or not named.strip():
         return obj
+    if str(args.get("factory") or "").strip():
+        typed, unknown = _factory_from_llm(named)
+        if unknown or not typed or typed == _factory_from_llm(args.get("factory"))[0]:
+            return obj
     out = dict(obj)
     out["args"] = dict(args, factory=named.strip())
     return out
