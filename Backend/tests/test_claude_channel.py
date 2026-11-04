@@ -24,6 +24,7 @@ Cases:
   R3 request: consecutive same-role turns joined; system-only payload gets one user turn
   B1 concurrent calls reserve their worst-case cost: a cap of ~2 calls lets exactly 2 of 6 parallel calls through
   B2 prompts above 100K tokens are priced on the 5x rate card
+  B3 the reservation stays an upper bound at one char per token, across the 100K rate-card edge
   M  mutation: chat_async skips the Claude channel -> S1 goes red
 Run: python tests/test_claude_channel.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import asyncio
@@ -287,6 +288,18 @@ check("B1_two_of_six", len(FAKE.calls) == 2 and sum(content(o) == "from groq" fo
 check("B1_reservation_released", cc.RESERVED_USD[0] == 0.0, str(cc.RESERVED_USD[0]))
 check("B1_spent_under_cap", cc.SPENT_USD[0] <= hold * 2.5, "%s > %s" % (cc.SPENT_USD[0], hold * 2.5))
 os.environ.pop("CLAUDE_BUDGET_USD")
+
+# B3 reservation is a true upper bound even at 1 char per token near the 100K rate-card edge
+reset()
+big = {"max_tokens": 100, "messages": [{"role": "user", "content": "ệ" * 90_000}]}
+req = cc.request_of(big)
+worst = {"prompt_tokens": 90_000 + 32, "cache_creation_input_tokens": 90_000 + 32, "cache_read_input_tokens": 0,
+         "completion_tokens": req["max_tokens"]}
+check("B3_reserve_upper_bound", cc.reserve_usd(req) >= cc.cost_usd(worst), "%s < %s" % (cc.reserve_usd(req),
+                                                                                       cc.cost_usd(worst)))
+over = dict(worst, prompt_tokens=100_033, cache_creation_input_tokens=100_033)
+big["messages"][0]["content"] = "ệ" * 100_001
+check("B3_reserve_long_card", cc.reserve_usd(cc.request_of(big)) >= cc.cost_usd(over))
 
 # B2 long-prompt rate card
 short = {"prompt_tokens": 100_000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,

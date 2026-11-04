@@ -184,10 +184,11 @@ def cost_usd(usage: dict) -> float:
 
 
 def reserve_usd(req: dict) -> float:
-    """Upper-bound cost of one request: ~1 token per 3 chars of input, full max_tokens of output."""
+    """Upper-bound cost of one request: every input char counted as a token (no token is
+    shorter than one char, whatever the language), plus per-turn overhead, full max_tokens of output."""
     chars = sum(len(b.get("text", "")) for b in req.get("system") or [])
     chars += sum(len(m["content"]) for m in req["messages"])
-    prompt = chars // 3 + 1
+    prompt = chars + 16 * (len(req["messages"]) + 1)
     factor = _LONG_PROMPT_FACTOR if prompt > _LONG_PROMPT_TOKENS else 1.0
     return factor * (prompt * _PRICE_CACHE_WRITE + req["max_tokens"] * _PRICE_OUT) / 1_000_000
 
