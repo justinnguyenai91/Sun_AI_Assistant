@@ -55,7 +55,10 @@ def phan_hoi_sang_that(resp):
     intent = resp.get("intent") if isinstance(resp.get("intent"), dict) else {}
     dec = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
     flt = dec.get("filters") if isinstance(dec.get("filters"), dict) else {}
-    if resp.get("needs_factory") or resp.get("needs_period") or resp.get("needs_name") or resp.get("needs_profile"):
+    blocks = resp.get("blocks") if isinstance(resp.get("blocks"), list) else []
+    if (any(isinstance(b, dict) and b.get("type") == "clarify" for b in blocks)
+            or resp.get("needs_factory") or resp.get("needs_period") or resp.get("needs_name") or resp.get("needs_profile")
+            or dec.get("mode") == "clarify"):
         loai = "hoi_lai"
     elif intent.get("source") == "chart":
         loai = "bieu_do"
@@ -337,7 +340,10 @@ def main():
             fh.write("luot:\n")
             fh.write("  - id: F1\n")
             fh.write("    cau: \"%s\"\n" % Q_PROD)
-            fh.write("    thoi_diem_vn: \"%sT08:00:00\"\n" % today)
+            # True same-turn match under match_approved: conversation C1 and
+            # 15:00 Vietnam time = m1 created_at 08:00 UTC on 2026-11-01.
+            fh.write("    hoi_thoai: C1\n")
+            fh.write("    thoi_diem_vn: \"2026-11-01 15:00\"\n")
             fh.write("    ky_vong: {loai: du_lieu, nha_may: TMS, from: \"2026-01-01\", "
                      "to: \"2026-01-31\", group_by: [line]}\n")
         result = rr.compare_runs(out_a, out_b, input_path, approved_path=approved_path)

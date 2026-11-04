@@ -28,7 +28,9 @@ NGAY: ky vong from/to co dinh theo thoi_diem_vn goc. Khi ngay chay != ngay goc c
 (ghi chu "khac ngay"); KHONG tu doi ngay.
 """
 import argparse
+import calendar
 import json
+import re
 import unicodedata
 import os
 import sys
@@ -179,6 +181,296 @@ def _cham_ke_hoach(ky_vong, kh, so_ngay, hong, ly_do):
         thieu = _gb(ky_vong["group_by"]) - _gb(kh.get("group_by"))
         if thieu:
             hong("group_by: thieu %s (that %s)" % (sorted(thieu), kh.get("group_by")))
+
+
+# ----------------------------------------------------------------- reanchor (replay period rebuild)
+# Rebuild an L0 expected period at a replay time instead of dropping from/to.
+# The shape of the original period is read from its dates against the original
+# Vietnam workday, then rebuilt at the replay Vietnam day. Cutting an open
+# period uses the shared ontology table (khung.thoi_gian_loai_so ->
+# khung.truc_ngay_loai_so), never a copied table. cut_open_period_for_entity
+# is not used here: it anchors its cut to the real today, not the replay day.
+ONTOLOGY_YAML = os.path.join(_BACKEND, "app", "config", "ontology.yaml")
+_ONTOLOGY_PERIOD_TABLE = None
+
+
+def _ontology_period_table():
+    global _ONTOLOGY_PERIOD_TABLE
+    if _ONTOLOGY_PERIOD_TABLE is None:
+        table = {}
+        try:
+            with open(ONTOLOGY_YAML, encoding="utf-8") as fh:
+                doc = yaml.safe_load(fh) or {}
+            khung = doc.get("khung") or {}
+            mapping = khung.get("thoi_gian_loai_so") or {}
+            axis = khung.get("truc_ngay_loai_so") or {}
+            for entity, kind in mapping.items():
+                info = axis.get(kind)
+                if isinstance(info, dict):
+                    table[entity] = info
+        except Exception:
+            table = {}
+        _ONTOLOGY_PERIOD_TABLE = table
+    return _ONTOLOGY_PERIOD_TABLE
+
+
+def _period_kind(entity):
+    if entity is None:
+        return None
+    return _ontology_period_table().get(str(entity))
+
+
+def _parse_dt(value):
+    s = str(value or "").strip()
+    if not s:
+        return None
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00").replace(" ", "T", 1))
+    except ValueError:
+        return None
+
+
+def _to_vn(dt):
+    vn = timezone(timedelta(hours=7))
+    if dt.tzinfo is not None:
+        return dt.astimezone(vn).replace(tzinfo=None)
+    return dt + timedelta(hours=7)
+
+
+def _strip_accents(text):
+    decomposed = unicodedata.normalize("NFD", str(text or "").lower())
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+
+
+def _workday(vn_dt, entity):
+    kind = _period_kind(entity)
+    if kind and kind.get("truc") == "06:00" and vn_dt.time() < datetime.strptime("06:00", "%H:%M").time():
+        return (vn_dt - timedelta(days=1)).date()
+    return vn_dt.date()
+
+
+def _month_end(day):
+    return day.replace(day=calendar.monthrange(day.year, day.month)[1])
+
+
+def _monday_of(day):
+    return day - timedelta(days=day.weekday())
+
+
+def _rebuild_shape(shape, ref, count):
+    if shape == "today":
+        return ref, ref
+    if shape == "yesterday":
+        return ref - timedelta(days=1), ref - timedelta(days=1)
+    if shape == "week_to_today":
+        return _monday_of(ref), ref
+    if shape == "month_to_today":
+        return ref.replace(day=1), ref
+    if shape == "full_week":
+        return _monday_of(ref), _monday_of(ref) + timedelta(days=6)
+    if shape == "full_month":
+        return ref.replace(day=1), _month_end(ref)
+    if shape == "last_week":
+        return _monday_of(ref) - timedelta(days=7), _monday_of(ref) - timedelta(days=1)
+    if shape == "last_month":
+        first = ref.replace(day=1) - timedelta(days=1)
+        return first.replace(day=1), first
+    if shape == "days_to_today":
+        return ref - timedelta(days=count - 1), ref
+    return None, None
+
+
+def _detect_shape(frm, to, ref, question, kind):
+    plain = _strip_accents(question)
+    candidates = {"today": (ref, ref), "yesterday": (ref - timedelta(days=1), ref - timedelta(days=1)),
+                  "week_to_today": (_monday_of(ref), ref), "month_to_today": (ref.replace(day=1), ref),
+                  "full_week": (_monday_of(ref), _monday_of(ref) + timedelta(days=6)),
+                  "full_month": (ref.replace(day=1), _month_end(ref)),
+                  "last_week": (_monday_of(ref) - timedelta(days=7), _monday_of(ref) - timedelta(days=1))}
+    first = ref.replace(day=1) - timedelta(days=1)
+    candidates["last_month"] = (first.replace(day=1), first)
+    hint = None
+    if "tuan truoc" in plain or "last week" in plain:
+        hint = "last_week"
+    elif "thang truoc" in plain or "last month" in plain:
+        hint = "last_month"
+    elif "hom qua" in plain or "yesterday" in plain:
+        hint = "yesterday"
+    elif "hom nay" in plain or "today" in plain:
+        hint = "today"
+    elif "tuan nay" in plain or "this week" in plain:
+        hint = "full_week" if (kind and not kind.get("cat_ky_mo") and frm == _monday_of(ref) and to == _monday_of(ref) + timedelta(days=6)) else "week_to_today"
+    elif "thang nay" in plain or "this month" in plain:
+        hint = "full_month" if (kind and not kind.get("cat_ky_mo") and frm == ref.replace(day=1) and to == _month_end(ref)) else "month_to_today"
+    elif re.search(r"\d+\s*ngay", plain):
+        hint = "days_to_today"
+    if hint and candidates.get(hint) == (frm, to):
+        return hint, (to - frm).days + 1
+    cut_open = bool(kind and kind.get("cat_ky_mo"))
+    order = ["today", "yesterday", "last_week", "last_month"]
+    if not cut_open:
+        order += ["full_week", "full_month", "week_to_today", "month_to_today"]
+    else:
+        order += ["week_to_today", "month_to_today", "full_week", "full_month"]
+    for name in order:
+        if candidates[name] == (frm, to):
+            return name, (to - frm).days + 1
+    if to == ref and frm < ref:
+        return "days_to_today", (to - frm).days + 1
+    return None, 0
+
+
+def _resolve_month(month, ref, nam_thieu):
+    if nam_thieu == "gan_nhat_hai_phia":
+        options = [(ref.year - 1, month), (ref.year, month), (ref.year + 1, month)]
+        scored = sorted(options, key=lambda ym: abs((ym[0] * 12 + ym[1]) - (ref.year * 12 + ref.month)))
+        if abs((scored[0][0] * 12 + scored[0][1]) - (ref.year * 12 + ref.month)) == abs((scored[1][0] * 12 + scored[1][1]) - (ref.year * 12 + ref.month)):
+            return None
+        return scored[0]
+    if month <= ref.month:
+        return (ref.year, month)
+    return (ref.year - 1, month)
+
+
+def _resolve_day_month(day, month, ref, nam_thieu):
+    options = []
+    for year in (ref.year - 1, ref.year, ref.year + 1):
+        try:
+            options.append(datetime(year, month, day).date())
+        except ValueError:
+            continue
+    if not options:
+        return None
+    if nam_thieu == "gan_nhat_hai_phia":
+        scored = sorted(options, key=lambda d: abs((d - ref).days))
+        if len(scored) > 1 and abs((scored[0] - ref).days) == abs((scored[1] - ref).days):
+            return None
+        return scored[0]
+    past = [d for d in options if d <= ref]
+    return max(past) if past else None
+
+
+def _month_decision(month, frm_date, to_date, orig_ref, replay_ref, kind):
+    """Keep or refuse a month-without-year period. Returns (keep, reason)."""
+    if frm_date.month != to_date.month:
+        return False, "month_span"
+    was_open = to_date == orig_ref and to_date < _month_end(orig_ref)
+    now_closed = _month_end(frm_date) < replay_ref
+    if was_open and now_closed:
+        return False, "period_open_then_closed"
+    resolved = _resolve_month(month, replay_ref, (kind or {}).get("nam_thieu"))
+    if resolved is None:
+        return False, "ambiguous_year"
+    if resolved != (frm_date.year, frm_date.month):
+        return False, "month_year_changed"
+    return True, None
+
+
+def reanchor_expected(ky_vong, fixture_turn, ran_at, entity=None):
+    """Rebuild an L0 expected period at a replay time.
+
+    Returns (new_ky_vong, None) or (None, reason) when a human must decide.
+    Only the period shape of the original expectation is reused: a full date
+    in the question is kept as-is, a month without a year whose meaning
+    changed at replay time is refused, and an unrecognized shape is refused.
+    The original from/to values are never used to decide the cut: the cut
+    comes from the ontology table for the tool entity at the replay day.
+    """
+    ky_vong = ky_vong or {}
+    if ky_vong.get("from") is None and ky_vong.get("to") is None:
+        return dict(ky_vong), None
+    turn = fixture_turn if isinstance(fixture_turn, dict) else {}
+    orig_dt = _parse_dt(turn.get("thoi_diem_vn") or turn.get("created_at"))
+    replay_dt = _parse_dt(ran_at)
+    if orig_dt is None or replay_dt is None:
+        return None, "missing_time"
+    question = turn.get("cau") or ""
+    plain = _strip_accents(question)
+    if entity is None:
+        try:
+            entity = _tool_entity().get(ky_vong.get("cong_cu"))
+        except Exception:
+            entity = None
+    kind = _period_kind(entity)
+    # thoi_diem_vn is already Vietnam wall time; only a created_at fallback
+    # is UTC and needs the +7h shift. ran_at is always recorded in UTC.
+    if turn.get("thoi_diem_vn"):
+        orig_vn = orig_dt.astimezone(timezone(timedelta(hours=7))).replace(tzinfo=None) if orig_dt.tzinfo is not None else orig_dt
+    else:
+        orig_vn = _to_vn(orig_dt)
+    replay_vn = _to_vn(replay_dt)
+    orig_ref = _workday(orig_vn, entity)
+    replay_ref = _workday(replay_vn, entity)
+    orig_from_s, orig_to_s = ky_vong.get("from"), ky_vong.get("to")
+    if (orig_from_s is None) != (orig_to_s is None):
+        if re.search(r"\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}", plain):
+            return dict(ky_vong), None
+        return None, "partial_period"
+    orig_from_dt, orig_to_dt = _parse_dt(orig_from_s), _parse_dt(orig_to_s)
+    if orig_from_dt is None or orig_to_dt is None:
+        return None, "bad_period_date"
+    frm_date, to_date = orig_from_dt.date(), orig_to_dt.date()
+    time_match = re.search(r"(\d{1,2})[h:](\d{2})", plain)
+    has_date_word = bool(re.search(r"ngay|thang|tuan|nam|today|yesterday|week|month|year|\d{1,2}/\d{1,2}", plain))
+    if time_match and not has_date_word:
+        suffix = _ngay_gio(orig_from_s)[1]
+        if suffix:
+            frame_time = datetime.strptime(suffix, "%H:%M").time()
+        else:
+            frame_time = datetime.strptime("%s:%s" % (time_match.group(1), time_match.group(2)), "%H:%M").time()
+        orig_q4 = orig_vn.date() - timedelta(days=1) if frame_time > orig_vn.time() else orig_vn.date()
+        if frm_date in (orig_vn.date(), orig_vn.date() - timedelta(days=1)) or to_date in (orig_vn.date(), orig_vn.date() - timedelta(days=1)):
+            replay_q4 = replay_vn.date() - timedelta(days=1) if frame_time > replay_vn.time() else replay_vn.date()
+            delta = replay_q4 - orig_q4
+            out = dict(ky_vong)
+            out["from"] = (frm_date + delta).isoformat() + (" " + _ngay_gio(orig_from_s)[1] if _ngay_gio(orig_from_s)[1] else "")
+            out["to"] = (to_date + delta).isoformat() + (" " + _ngay_gio(orig_to_s)[1] if _ngay_gio(orig_to_s)[1] else "")
+            return out, None
+    if re.search(r"\d{1,2}/\d{1,2}/\d{4}|\d{4}-\d{2}-\d{2}|ngay\s+\d{1,2}\s+thang\s+\d{1,2}\s+nam\s+\d{2,4}|thang\s+\d{1,2}\s+nam\s+\d{4}|\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+20\d{2}\b|\b\d{1,2}\s+(january|february|march|april|may|june|july|august|september|october|november|december)\s+20\d{2}\b", plain):
+        return dict(ky_vong), None
+    day_month = re.search(r"ngay\s+(\d{1,2})\s+thang\s+(\d{1,2})(?!\s*nam)", plain)
+    if day_month:
+        resolved = _resolve_day_month(int(day_month.group(1)), int(day_month.group(2)), replay_ref, (kind or {}).get("nam_thieu"))
+        if resolved is None:
+            return None, "ambiguous_year"
+        if resolved != frm_date:
+            return None, "date_year_changed"
+        return dict(ky_vong), None
+    eng_months = {"january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6, "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12}
+    eng_day_month = re.search(r"(\d{1,2})\s+(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s*20\d{2})", plain)
+    if eng_day_month:
+        resolved = _resolve_day_month(int(eng_day_month.group(1)), eng_months[eng_day_month.group(2)], replay_ref, (kind or {}).get("nam_thieu"))
+        if resolved is None:
+            return None, "ambiguous_year"
+        if resolved != frm_date:
+            return None, "date_year_changed"
+        return dict(ky_vong), None
+    month_num = None
+    month_only = re.search(r"thang\s+(\d{1,2})(?!\s*nam)", plain)
+    if month_only:
+        month_num = int(month_only.group(1))
+    else:
+        eng_month = re.search(r"\b(january|february|march|april|may|june|july|august|september|october|november|december)\b(?!\s*20\d{2})", plain)
+        if eng_month:
+            month_num = eng_months[eng_month.group(1)]
+    if month_num is not None:
+        keep, reason = _month_decision(month_num, frm_date, to_date, orig_ref, replay_ref, kind)
+        if not keep:
+            return None, reason
+        return dict(ky_vong), None
+    shape, count = _detect_shape(frm_date, to_date, orig_ref, question, kind)
+    if shape is None:
+        return None, "cannot_rebuild_period"
+    new_frm, new_to = _rebuild_shape(shape, replay_ref, count)
+    if kind and kind.get("cat_ky_mo") and new_frm <= replay_ref < new_to:
+        new_to = replay_ref
+    def fmt(day, orig_s):
+        suffix = _ngay_gio(orig_s)[1]
+        kept = suffix if suffix == "06:00" else ""
+        return day.isoformat() + (" " + kept if kept else "")
+    out = dict(ky_vong)
+    out["from"], out["to"] = fmt(new_frm, orig_from_s), fmt(new_to, orig_to_s)
+    return out, None
 
 
 # ----------------------------------------------------------------- chay tren fixture
@@ -421,7 +713,13 @@ def phan_hoi_sang_that(resp):
     intent = resp.get("intent") if isinstance(resp.get("intent"), dict) else {}
     dec = resp.get("decision") if isinstance(resp.get("decision"), dict) else {}
     flt = dec.get("filters") if isinstance(dec.get("filters"), dict) else {}
-    if resp.get("needs_factory") or resp.get("needs_period") or resp.get("needs_name") or resp.get("needs_profile"):
+    # The three structural clarify markers, copied from app/response_blocks._is_clarify_answer:
+    # a clarify block, any needs_* flag, or decision mode clarify. No text matching is used.
+    blocks = resp.get("blocks") if isinstance(resp.get("blocks"), list) else []
+    if (any(isinstance(b, dict) and b.get("type") == "clarify" for b in blocks)
+            or resp.get("needs_factory") or resp.get("needs_period")
+            or resp.get("needs_name") or resp.get("needs_profile")
+            or dec.get("mode") == "clarify"):
         loai = "hoi_lai"
     elif intent.get("source") == "chart":
         loai = "bieu_do"
@@ -464,7 +762,6 @@ def chay(gioi_han=None, prod_integration_count=None):
     luot = sorted(doc_fixture(), key=lambda l: l.get("thoi_diem_vn", ""))  # ca dung (nguon: dung) van duoc gui
     if gioi_han:
         luot = luot[:gioi_han]
-    hom_nay = datetime.now(timezone(timedelta(hours=7))).strftime("%Y-%m-%d")
     run_id = str(int(time.time()))
     kq = []
     for l in luot:
@@ -475,10 +772,17 @@ def chay(gioi_han=None, prod_integration_count=None):
             that = {"loai": None, "entity": None, "ke_hoach": None, "tra_loi": None}
             print("LOI goi %s: %s" % (l["id"], type(e).__name__))
         kq.append(dict(l, that=that))
-    # cham nhu --that nhung bo so from/to khi ngay chay != ngay goc cua luot
+    # cham nhu --that, with the expected period rebuilt at the run time;
+    # only an unrebuildable period falls back to skipping from/to.
     khong_cc = 0
     for l in kq:
-        dat, ld = cham(l["ky_vong"], l["that"], so_ngay=_ngay_vn(l.get("thoi_diem_vn", "")) == hom_nay)
+        ran_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ky_vong_moi, ly_do_dung = reanchor_expected(l["ky_vong"], l, ran_at, entity=(l["that"] or {}).get("entity"))
+        if ky_vong_moi is not None:
+            dat, ld = cham(ky_vong_moi, l["that"], so_ngay=True)
+        else:
+            dat, ld = cham(l["ky_vong"], l["that"], so_ngay=False)
+            ld.append("cannot_rebuild_period: %s" % ly_do_dung)
         ok_cc, ly = khong_chay_cong_cu(l, l["that"])  # trang thai 1-4 khong duoc chay cong cu du lieu
         if not ok_cc:
             dat = False

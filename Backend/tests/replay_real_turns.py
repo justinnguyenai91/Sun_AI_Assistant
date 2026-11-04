@@ -30,7 +30,7 @@ import time
 import unicodedata
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 _TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _TESTS_DIR not in sys.path:
@@ -314,6 +314,7 @@ def _replay_one(mod, turn, base_url, key, label, session_id, retry_cap_s, sleep)
         "that": that,
         "needs_period": bool(body.get("needs_period")),
         "decision_mode": dec.get("mode"),
+        "block_types": [b.get("type") for b in body.get("blocks") if isinstance(b, dict) and b.get("type")] if isinstance(body.get("blocks"), list) else [],
         "has_traceback": "traceback" in raw.lower() or bool(body.get("traceback")),
         "is_500": status == 500,
         "request_id": body.get("request_id") or headers.get("X-Request-Id"),
@@ -336,6 +337,10 @@ def _read_run(path):
 
 
 def _gb_key(value):
+    """Single source for group_by normalization: hoi_quy_chat_that._gb."""
+    mod = _require_hq() if hq is not None else None
+    if mod is not None and hasattr(mod, "_gb"):
+        return tuple(sorted(mod._gb(value)))
     if value is None:
         return ()
     items = [value] if isinstance(value, str) else list(value)
@@ -346,6 +351,24 @@ def _gb_key(value):
     return tuple(sorted(out))
 
 
+def effective_kind(row):
+    """Effective answer kind of a recorded row, including old records.
+
+    Old records already carry decision_mode and needs_period as separate
+    fields even when the converted answer kept loai du_lieu, so a clarify
+    decision or a period menu is a clarification question (hoi_lai) here.
+    New records already carry that loai from phan_hoi_sang_that.
+    """
+    if not row:
+        return None
+    if row.get("decision_mode") == "clarify" or row.get("needs_period"):
+        return "hoi_lai"
+    if "clarify" in (row.get("block_types") or []):
+        return "hoi_lai"
+    that = row.get("that") if isinstance(row.get("that"), dict) else {}
+    return that.get("loai")
+
+
 def row_fields(row):
     """Comparable fields of one run row, taken from its converted answer."""
     if not row:
@@ -353,13 +376,16 @@ def row_fields(row):
                 "group_by": None, "factory": None}
     that = row.get("that") if isinstance(row.get("that"), dict) else {}
     plan = that.get("ke_hoach") if isinstance(that.get("ke_hoach"), dict) else {}
+    other = plan.get("bo_loc_khac") if isinstance(plan.get("bo_loc_khac"), dict) else {}
     return {
-        "loai": that.get("loai"),
+        "loai": effective_kind(row),
         "entity": that.get("entity") or plan.get("entity"),
         "from": plan.get("from"),
         "to": plan.get("to"),
         "group_by": plan.get("group_by"),
         "factory": plan.get("nha_may"),
+        "template_id": plan.get("template_id"),
+        "detail": bool(other.get("detail")),
     }
 
 
@@ -378,35 +404,86 @@ def _norm_text(value):
     return " ".join(unicodedata.normalize("NFC", str(value or "")).split()).lower()
 
 
-def _match_approved(turn, approved):
-    """Match an input turn to an approved fixture turn by question + time.
+def _created_at_vn(turn):
+    """Replay turn created_at (UTC) as naive Vietnam wall time."""
+    dt = _parse_ts(turn.get("created_at"))
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone(timedelta(hours=7))).replace(tzinfo=None)
+    return dt + timedelta(hours=7)
 
-    Same rule the fixture itself uses: a turn is its question asked at its
-    original time (thoi_diem_vn). Exact question matches win; when several
-    fixture turns share the question, the one closest in time wins.
+
+def _fixture_time_vn(turn):
+    """Fixture thoi_diem_vn is already Vietnam wall time."""
+    dt = _parse_ts(turn.get("thoi_diem_vn"))
+    if dt is None:
+        return None
+    if dt.tzinfo is not None:
+        return dt.astimezone(timezone(timedelta(hours=7))).replace(tzinfo=None)
+    return dt
+
+
+def _context_values(value):
+    if value is None:
+        return None
+    if isinstance(value, str):
+        return [_norm_text(value)]
+    if isinstance(value, list):
+        return [_norm_text(turn_question(v) if isinstance(v, dict) else v) for v in value]
+    return [_norm_text(value)]
+
+
+def _is_subsequence(needles, haystack):
+    it = iter(haystack)
+    return all(any(n == h for h in it) for n in needles)
+
+
+def has_text_match(turn, approved):
+    question = _norm_text(turn_question(turn))
+    return any(_norm_text(t.get("cau")) == question for t in approved)
+
+
+def match_approved(turn, approved, prior_questions=None):
+    """Match an input turn to its own approved fixture turn, or None.
+
+    Same text alone is never enough: a fixture turn with hoi_thoai must
+    share the replay conversation and be within 300 seconds of the turn
+    (created_at UTC shifted to Vietnam time versus thoi_diem_vn); a fixture
+    turn without hoi_thoai must also be within 300 seconds and its
+    ngu_canh_truoc questions must appear, in order, among the earlier
+    questions of the replay conversation. Among the turns that pass, the
+    nearest in time wins. A text match that fails here is a different turn.
     """
     question = _norm_text(turn_question(turn))
     cands = [t for t in approved if _norm_text(t.get("cau")) == question]
     if not cands:
         return None
-    if len(cands) == 1:
-        return cands[0]
-    ts = _parse_ts(turn.get("created_at"))
-    def _delta(t):
-        other = _parse_ts(t.get("thoi_diem_vn"))
-        if ts is None or other is None:
-            return float("inf")
-        return abs((ts - other).total_seconds())
-    return min(cands, key=_delta)
+    conv = turn_conversation(turn)
+    turn_vn = _created_at_vn(turn)
+    prior = [_norm_text(q) for q in (prior_questions or [])]
+    kept = []
+    for cand in cands:
+        fixture_conv = cand.get("hoi_thoai")
+        if fixture_conv is not None and str(fixture_conv) != conv:
+            continue
+        fixture_vn = _fixture_time_vn(cand)
+        if turn_vn is None or fixture_vn is None:
+            continue
+        delta = abs((turn_vn - fixture_vn).total_seconds())
+        if delta > 300:
+            continue
+        if fixture_conv is None:
+            ctx = _context_values(cand.get("ngu_canh_truoc"))
+            if ctx is not None and not _is_subsequence(ctx, prior):
+                continue
+        kept.append((delta, cand))
+    if not kept:
+        return None
+    return min(kept, key=lambda pair: pair[0])[1]
 
 
-def _same_day(row, approved_turn):
-    """cham so_ngay flag: True when the replay ran on the fixture's day."""
-    orig = str((approved_turn or {}).get("thoi_diem_vn") or "")[:10]
-    ran = str((row or {}).get("ran_at") or "")[:10]
-    if not orig or not ran:
-        return True
-    return orig == ran
+_match_approved = match_approved
 
 
 def _is_period_menu(mod, row):
@@ -445,7 +522,13 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
               "errors_500_a": 0, "errors_500_b": 0,
               "busy_a": 0, "busy_b": 0, "missing_a": 0, "missing_b": 0,
               "auth_a": 0, "auth_b": 0, "not_comparable": 0,
-              "other_day": 0}
+              "khop_chu_khac_luot": 0, "reanchor_need_human": 0}
+    prior_by_key = {}
+    for _conv, _items in group_turns(turns):
+        _prior = []
+        for _t in _items:
+            prior_by_key[turn_key(_t)] = list(_prior)
+            _prior.append(turn_question(_t))
     rows = []
     for turn in turns:
         key = turn_key(turn)
@@ -457,17 +540,25 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
         approved_a = None
         approved_b = None
         broken = 0
-        fixture_turn = _match_approved(turn, approved) if approved else None
+        fixture_turn = match_approved(turn, approved, prior_by_key.get(key)) if approved else None
         if fixture_turn is not None:
             totals["scored"] += 1
-            so_ngay = _same_day(ra or rb, fixture_turn)
-            if not so_ngay:
-                totals["other_day"] += 1
-            if ra is not None:
-                approved_a = bool(mod.cham(fixture_turn.get("ky_vong"), ra.get("that"), so_ngay=so_ngay)[0])
-            if rb is not None:
-                approved_b = bool(mod.cham(fixture_turn.get("ky_vong"), rb.get("that"), so_ngay=so_ngay)[0])
+            for row, side in ((ra, "a"), (rb, "b")):
+                if row is None:
+                    continue
+                rebuilt, _reason = mod.reanchor_expected(fixture_turn.get("ky_vong"), fixture_turn, row.get("ran_at"), entity=(row.get("that") or {}).get("entity"))
+                if rebuilt is not None:
+                    passed = bool(mod.cham(rebuilt, row.get("that"), so_ngay=True)[0])
+                else:
+                    totals["reanchor_need_human"] += 1
+                    passed = bool(mod.cham(fixture_turn.get("ky_vong"), row.get("that"), so_ngay=False)[0])
+                if side == "a":
+                    approved_a = passed
+                else:
+                    approved_b = passed
             broken = 1 if (comparable and approved_a and not approved_b) else 0
+        elif approved and has_text_match(turn, approved):
+            totals["khop_chu_khac_luot"] += 1
         totals["turns"] += 1
         totals["not_comparable"] += 0 if comparable else 1
         totals["changed"] += 1 if changed else 0
@@ -491,9 +582,12 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
                      "approved_a": approved_a, "approved_b": approved_b,
                      "broken": broken,
                      "status_a": (ra or {}).get("status"), "status_b": (rb or {}).get("status")})
-    if totals["other_day"]:
-        notes.append("%d scored turn(s) replayed on a different day than the fixture: "
-                     "cham(so_ngay=False), from/to not compared" % totals["other_day"])
+    if totals["khop_chu_khac_luot"]:
+        notes.append("%d turn(s) match an approved question in text but not in conversation/time: "
+                     "no approved answer was used" % totals["khop_chu_khac_luot"])
+    if totals["reanchor_need_human"]:
+        notes.append("%d scored side(s) had an unrebuildable expected period: "
+                     "cham(so_ngay=False), from/to not compared" % totals["reanchor_need_human"])
     return {"rows": rows, "totals": totals, "notes": notes}
 
 def _period_str(fields):
@@ -545,7 +639,7 @@ def write_markdown(result, path):
     totals = result["totals"]
     lines = ["# Replay comparison (A = baseline, B = candidate)", "",
              "## Totals", ""]
-    for name in ("turns", "changed", "broken", "scored", "other_day",
+    for name in ("turns", "changed", "broken", "scored", "khop_chu_khac_luot", "reanchor_need_human",
                  "menu_period_busy_a", "menu_period_busy_b",
                  "errors_500_a", "errors_500_b", "busy_a", "busy_b",
                  "auth_a", "auth_b", "not_comparable",

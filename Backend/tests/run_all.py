@@ -1062,6 +1062,7 @@ UNIT = [
     ("L0 Q9 — hoi_quy_chat_that splits integration/auth turns out of the understanding score, both measures, separate gate (MUSE-13-Q9 round 2)", ["tests/test_q9_l0_integration_auth.py"], ""),
     # <10 s, Python thuan (server gia http.server tren 127.0.0.1 cong 0, mkdtemp): 1B7a — phat lai cau that theo phien + bang so sanh hai ban, SQL chi doc, 2 dot bien
     ("Replay 1B7a — per-session replay of real turns, two-build compare table, read-only export SQL, mutations", ["tests/test_replay_real_turns.py"], ""),
+    ("Replay 1B-B0 — CHAM-405 grade table, tool table, reanchor, clarify markers, mutations", ["tests/test_replay_grade_405.py"], ""),
     ("1B.3 one brain — one understanding call per question, window of N turns without numbers, mutations", ["tests/test_1b3_one_turn.py"], ""),
     ("1B-G3 follow-up group_by — shared default dimensions, follow-up inherits, no dimension splits by line (H64)", ["tests/test_1b_follow_group_by.py"], ""),
     ("1B-SCHEMA — tool-selection JSON schema generated from tools.yaml + ontology.yaml, config-driven enums, validator agreement, mutations", ["tests/test_select_schema.py"], ""),
