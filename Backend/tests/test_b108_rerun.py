@@ -27,6 +27,7 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (question_of: the text the selector was asked)
 fails = 0
 total = 0
 def check(name, cond):
@@ -75,7 +76,9 @@ class Groq:
         msgs = payload.get("messages") or []
         if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
             Groq.asked.append(str(msgs[-1].get("content")))
-            return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
+            # a callable plan = the fake LLM reading the (possibly corrected) question text, like a real selector
+            plan = Groq.plan(fs.question_of(payload)) if callable(Groq.plan) else Groq.plan
+            return {"choices": [{"message": {"content": json.dumps(plan)}}]}
         raise RuntimeError("b108: no LLM call except tool selection")
 MES_CALLS = [0]
 MES_ROWS = [[]]
@@ -128,6 +131,19 @@ def restore():
             os.environ[k] = v
 client = TestClient(appmod.app, raise_server_exceptions=False)
 P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+def llm_sl_line(q):
+    """The plan a correct LLM returns for 'san luong line BAxx [thang N[/YYYY]] [DJVN]': factory, line and period are read
+    from the question text it was given (the corrected question after 'y toi la DJVN' / 'khong, thang 9' / 'I meant line BA02')."""
+    import re
+    args = {"group_by": ["line"]}
+    if "DJVN" in q:
+        args["factory"] = "DJVN"
+    codes = re.findall(r"\bBA\d\d\b", q)
+    if codes:
+        args["line"] = codes[-1]
+    m = re.search(r"tháng (\d+)(?:/(\d{4}))?", q)
+    per = fs.named(m.group(0), month="tháng " + m.group(1), **({"year": m.group(2)} if m.group(2) else {})) if m else None
+    return fs.data("san_luong", args, period=per, chi_so=["actual_production_qty"])
 def ask(text, plan, sid, factory="TMS", locale="vi"):
     Groq.plan, Groq.asked = plan, []
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
@@ -187,18 +203,18 @@ def sc_correct():
     sid = "b108-correct"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
-    ask(q, P_SL_LINE, sid)
-    code, b = ask("ý tôi là DJVN", P_SL_LINE, sid)
+    ask(q, llm_sl_line, sid)
+    code, b = ask("ý tôi là DJVN", llm_sl_line, sid)
     check("S1 correct factory -> DJVN (%s %s)" % (_asked(), _filters(b)), "DJVN" in _asked() and _filters(b).get("factoryCode") == "DJVN")
     check("S2 correct factory keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
     _reset(sid)
-    ask(q, P_SL_LINE, sid)
-    code, b = ask("không, tháng 9", P_SL_LINE, sid)
+    ask(q, llm_sl_line, sid)
+    code, b = ask("không, tháng 9", llm_sl_line, sid)
     check("S3 correct period -> September (%s %s)" % (_asked(), _filters(b)), "tháng 9" in _asked() and str(_filters(b).get("from"))[:7] == "2026-09")
     check("S4 correct period keeps line BA01 (%s)" % _filters(b), "BA01" in str(_filters(b)))
     _reset(sid)
-    ask(q, P_SL_LINE, sid)
-    code, b = ask("I meant line BA02", P_SL_LINE, sid)
+    ask(q, llm_sl_line, sid)
+    code, b = ask("I meant line BA02", llm_sl_line, sid)
     check("S5 correct line -> BA02 (%s %s)" % (_asked(), _filters(b)), "BA02" in _asked() and "BA02" in str(_filters(b)))
     check("S6 correct line keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
 def sc_other():
