@@ -493,6 +493,33 @@ class DomainRegistry:
         for m in self._doc.get("chua_co_cong_cu") or []:
             if isinstance(m, dict) and m.get("khoa") and m.get("khop"):
                 self._chua_co_cc.append((m, _compile_list(m.get("khop")), _compile_list(m.get("loai_tru"))))
+        # 1B-G1 (S2): phrases naming several data tools (ontology.ambiguous_phrases)
+        self._ambiguous = []
+        for m in self._doc.get("ambiguous_phrases") or []:
+            if isinstance(m, dict) and m.get("tools") and m.get("match"):
+                pins = {str(k): _compile_list(v) for k, v in (m.get("pins") or {}).items()}
+                self._ambiguous.append(([str(x) for x in m["tools"]], _compile_list(m.get("match")), pins,
+                                        _compile_list(m.get("excluded"))))
+
+    def ambiguous_tools(self, text: str | None) -> Optional[dict]:
+        """First ontology.ambiguous_phrases entry whose phrase is in the question, with no excluded pattern and no
+        pin of any tool -> {"tools": [...], "phrase": the matched text as the user wrote it}; else None.
+        A pin of a listed tool means the question already chose -> None (the plan stands)."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return None
+        # Accent-stripped, NFC again so Hangul jamo recombine; no space folding, so positions match `text`
+        nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
+        src = unicodedata.normalize("NFC", text)
+        t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
+        for tools, match, pins, excluded in self._ambiguous:
+            hit = next((h for h in (p.search(t) for p in match) if h), None)
+            if hit is None or any(p.search(t) for p in excluded):
+                continue
+            if any(any(p.search(t) for p in pins.get(tool, ())) for tool in tools):
+                return None
+            phrase = src[hit.start():hit.end()] if len(src) == len(t) else hit.group(0)
+            return {"tools": list(tools), "phrase": phrase.strip()}
+        return None
 
     def chu_de_chi_kho(self, text: str | None) -> bool:
         """B10s2b2g: cau hoi chi so CHI kho ban sao co (luot quet). Cau rat dai / khong phai chuoi -> False: khong
@@ -676,6 +703,14 @@ def chua_co_cong_cu(text: str | None, da_co=(), thuc_the_co=()) -> Optional[dict
     """Loi tat cho registry.chua_co_cong_cu; loi bat ky -> None (khong chac thi khong chan)."""
     try:
         return get_registry().chua_co_cong_cu(text, da_co, thuc_the_co)
+    except Exception:
+        return None
+
+
+def ambiguous_tools(text: str | None) -> Optional[dict]:
+    """Shortcut for registry.ambiguous_tools; any error -> None (not sure -> no ask)."""
+    try:
+        return get_registry().ambiguous_tools(text)
     except Exception:
         return None
 

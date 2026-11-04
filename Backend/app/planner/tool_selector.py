@@ -856,7 +856,9 @@ def _unresolved_phrase(frame, args, kind):
     return None
 
 
-def _aggregate_plan(args, frame, ctx):
+def _aggregate_plan(args, frame, ctx, tool=None):
+    # A follow-up inherits the breakdown of the last data turn of the same tool only
+    # (owner 6314caaa: "how many serials?" after an output-by-line table still asks the machine).
     if args.get("group_by"):
         return True
     if isinstance(frame, dict) and frame.get("chieu"):
@@ -866,8 +868,36 @@ def _aggregate_plan(args, frame, ctx):
         for turn in reversed((ctx or {}).get("history") or []):
             rec = _tr.record_of(turn)
             if isinstance(rec, dict) and rec.get("question_type") == "data":
-                return bool(rec.get("group_by"))
+                return bool(rec.get("group_by")) and rec.get("tool") == tool
     return False
+
+
+def _ambiguous_ask(plan, frame, question):
+    """1B-G1 (S2): the question names a phrase listed in ontology.ambiguous_phrases with no pin of one tool ->
+    clarify plan listing the candidate tools. Applies when the plan picks a candidate tool, or chats while the
+    frame keeps the phrase as not understood. Anything else -> None (the plan stands)."""
+    from .domain_registry import _bo_dau, ambiguous_tools
+
+    kind = str((plan or {}).get("kind") or "").strip().lower()
+    if kind not in ("data", "chat"):
+        return None
+    amb = ambiguous_tools(question)
+    if not amb:
+        return None
+    if kind == "data":
+        if plan.get("tool") not in amb["tools"]:
+            return None
+    else:
+        phrase = _bo_dau(amb["phrase"])
+        items = (frame or {}).get("chua_hieu") if isinstance(frame, dict) else None
+        if not any(isinstance(i, dict) and phrase in _bo_dau(str(i.get("nguyen_van") or ""))
+                   for i in (items if isinstance(items, list) else [])):
+            return None
+    out = {"kind": "clarify", "missing": ["loai_so_lieu"], "candidates": amb["tools"], "phrase": amb["phrase"]}
+    fac = ((plan.get("args") or {}).get("factory") if kind == "data" else None)
+    if fac:
+        out["factory"] = fac
+    return out
 
 
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[dict]:
@@ -920,7 +950,7 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[di
             if phrase is not None:
                 out.setdefault("missing", []).append(m)
                 phrases[m] = phrase
-            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx):
+            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx, t["name"]):
                 out.setdefault("missing", []).append(m)
         if phrases:
             out["missing_phrases"] = phrases
@@ -2355,6 +2385,9 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         return None
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)
+    _amb = _ambiguous_ask(plan, _frame, user_input)
+    if _amb is not None:
+        return _amb
     # 1B.5: the LLM chose the tool; rule parsers of these tools only extract their codes / windows
     rule_plan = _rule_tool_params(plan, user_input, ctx)
     if rule_plan is not None:

@@ -4235,7 +4235,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 raise
             except Exception:  # noqa: BLE001 - history unreadable: ask back without it
                 _hist_cl = []
-            _txt_cl = _abr_cl.compose(locale, tool_selector.khung_luot() if tool_selector.ENABLED else None, _hist_cl)
+            _txt_cl = _abr_cl.compose(locale, tool_selector.khung_luot() if tool_selector.ENABLED else None, _hist_cl,
+                                      candidates=tool_plan.get("candidates") if isinstance(tool_plan, dict) else None,
+                                      phrase=tool_plan.get("phrase") if isinstance(tool_plan, dict) else None)
             await _persist_exchange(_txt_cl)
             return JSONResponse(content={
                 "user_input": user_input,

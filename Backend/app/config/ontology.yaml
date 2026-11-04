@@ -1269,6 +1269,24 @@ chua_co_cong_cu:
 #     dung tron mot cum so (khong la manh cua so khac) — hieu_cau._ma_toan_so. Loai khac van bo ma toan so.
 #   - cua_toi: tham chieu "cua toi" (ho so ca nhan, app.ca_nhan) — nguyen_van phai chua mot tu trong tham_chieu_toi.
 #   - loai_cau_them: loai cau chi khung co (KHONG them vao hieu_cau.KIND / tool_selector._validate).
+# 1B-G1 (S2): a phrase that names several data tools (owner: "PO" = purchase receipts or incoming deliveries).
+# Patterns run on the accent-stripped lowercase question (domain_registry._bo_dau). The selector asks back,
+# listing the tools, when the plan picks one of `tools` (or chats with the phrase left not understood) and the
+# question holds no `pins` pattern of exactly one tool. `excluded` (how-to questions) -> no ask. Not sure -> no ask.
+ambiguous_phrases:
+  - key: purchase_order
+    tools: [nhap_kho, hang_dang_ve]
+    match:
+      - '\bpurchase\s+orders?\b'
+      - '\bpo\s+mua\b'
+      - '\bdon\s+(?:dat\s+)?(?:hang\s+)?mua(?:\s+hang)?\b'
+      - '발주'
+    pins:
+      nhap_kho: ['\bnhap\b', '\breceipts?\b', '\breceived\b', '입고(?!\s*예정)']
+      hang_dang_ve: ['\bdang\s+ve\b', '\btren\s+duong\b', '\bchua\s+ve\b', '\bqua\s+han\b', '\beta\b',
+                     '\bincoming\b', '\bin\s+transit\b', '\boverdue\b', '입고\s*예정', '도착\s*예정']
+    excluded: ['\blam\s+(?:sao|the\s+nao)\b', '\bcach\b', '\bhuong\s+dan\b', '\bdang\s+ky\b', '\bhow\s+(?:do|to|can)\b',
+               '\bregister\b', '어떻게', '방법']
 khung:
   doi_tuong_loai: {may: equipment_id, tram: work_station, cong_doan: process, line: line, model: model, ncc: partner, vat_tu: material,
                    nhan: null, lo: null, serial: null, cua_toi: null,

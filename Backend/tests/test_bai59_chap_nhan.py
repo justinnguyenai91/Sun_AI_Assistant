@@ -1068,6 +1068,23 @@ for _f, _cnt in BASELINE_BO_SUNG_1BG1V2.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# 1B-G1 (S2): ko text of the ambiguous-phrase ask-back in the shared
+# source ai/khung_tra_loi.py (ontology.ambiguous_phrases, owner b75dd50e).
+# Same documented exception as BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_1BG1S2 = {
+    'ai/khung_tra_loi.py': {
+        '43bdd87f61da': 1,  # ask_back_thieu_loai_so_lieu
+        'c7a3e2d11f49': 1,  # ask_back_nhap_nhang
+        'adaf1a7cf2d4': 1,  # ask_back_hoac
+        '30c558afdbd5': 1,  # ask_back_cong_cu_nhap_kho
+        'd23a9c3f1a84': 1,  # ask_back_cong_cu_hang_dang_ve
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_1BG1S2.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()

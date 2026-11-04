@@ -302,10 +302,14 @@ check("J_nothing_named_no_breakdown_asks", p.get("missing") == ["may"], str(p))
 # J2: the model wrote group_by -> aggregate, data
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "group_by": ["line"]}, "missing": ["may"]}, CTX, {"doi_tuong": []}) or {}
 check("J_aggregate_group_by_no_missing", "may" not in (p.get("missing") or []), str(p))
-# J3: follow-up of a data turn WITH a group_by -> inherits the breakdown, data
-_ctx_gb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong", "group_by": ["line"]}}}])
+# J3: follow-up of a same-tool data turn WITH a group_by -> inherits the breakdown, data
+_ctx_gb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "dem_serial", "group_by": ["line"]}}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
 check("J_follow_up_of_breakdown_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J3d (owner 6314caaa): breakdown of another tool (output by line) is not inherited -> ask back
+_ctx_gb_other = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong", "group_by": ["line"]}}}])
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
+check("J_follow_up_other_tool_breakdown_asks", p.get("missing") == ["may"], str(p))
 # J3b: follow-up of a data turn WITHOUT a group_by -> still one machine, ask back
 _ctx_nogb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong"}}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_nogb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
@@ -357,15 +361,17 @@ check("J_po_desc_hang_dang_ve", "PO mua / don dat hang mua" in _desc_hdv, _desc_
 check("J_po_desc_nowhere_else", all("PO mua" not in (ts.tool_by_name(_n)["desc"] or "") for _n in ("nhap_kho", "can_doi_vat_tu", "san_luong")), "")
 QUEUE.append({"kind": "data", "tool": "hang_dang_ve", "args": {"factory": "FAC01"}})
 plan = select_with("PO mua hom nay", dict(CTX, history=[]))
-check("J_po_with_period_data", plan.get("kind") == "data" and plan.get("tool") == "hang_dang_ve", str(plan))
-# J11: DEVIATION, documented: de-bai.md expects PO without a period
-# to ask back missing period, but inbound_delivery is in
-# _PERIOD_OPTIONAL_ENTITIES (app.py:589, outside the file list),
-# so a PO question without a period returns the current in-transit
-# data instead of asking. Changing that needs an app.py change.
+# S2 (owner b75dd50e: "PO = nhap kho mua hay hang dang ve"): the bare phrase asks which, period or not
+check("J_po_with_period_asks_which", plan.get("kind") == "clarify" and plan.get("candidates") == ["nhap_kho", "hang_dang_ve"], str(plan))
+QUEUE.append({"kind": "data", "tool": "hang_dang_ve", "args": {"factory": "FAC01"}})
+plan = select_with("PO mua dang ve hom nay", dict(CTX, history=[]))
+check("J_po_pinned_incoming_data", plan.get("kind") == "data" and plan.get("tool") == "hang_dang_ve", str(plan))
+# J11 (S2): a bare PO question without a period asks which tool and
+# the period (ontology.ambiguous_phrases), before the period-optional
+# in-transit path is reached.
 QUEUE.append({"kind": "data", "tool": "hang_dang_ve", "args": {"factory": "FAC01"}})
 plan = select_with("PO mua", dict(CTX, history=[]))
-check("J_po_no_period_period_optional", plan.get("kind") == "data" and plan.get("tool") == "hang_dang_ve", str(plan))
+check("J_po_no_period_asks_which", plan.get("kind") == "clarify" and plan.get("missing") == ["loai_so_lieu"], str(plan))
 # J12: a question no tool describes stays chat (rule 4, unchanged)
 QUEUE.append({"kind": "chat"})
 plan = select_with("bảng lương nhân viên", dict(CTX, history=[]))

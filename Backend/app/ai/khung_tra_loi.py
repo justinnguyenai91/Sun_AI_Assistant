@@ -582,6 +582,14 @@ _CAU: Dict[str, tuple] = {
     "ask_back_thieu_line": ("line", "the line", "라인"),
     "ask_back_thieu_ma": ("mã", "the code", "코드"),
     "ask_back_thieu_tram": ("trạm", "the station", "워크스테이션"),
+    "ask_back_thieu_loai_so_lieu": ("loại số liệu", "the kind of data", "데이터 종류"),
+    # 1B-G1 (S2): a phrase naming several tools (ontology.ambiguous_phrases) -> list them, ask the period too
+    "ask_back_nhap_nhang": ("“%(cum)s” có thể là %(lua_chon)s. Bạn muốn xem loại nào, trong khoảng thời gian nào?",
+                            "“%(cum)s” could mean %(lua_chon)s. Which one would you like, and for which period?",
+                            "“%(cum)s”은(는) %(lua_chon)s 중 하나일 수 있습니다. 어느 것을, 어떤 기간으로 보시겠습니까?"),
+    "ask_back_hoac": (" hoặc ", " or ", " 또는 "),
+    "ask_back_cong_cu_nhap_kho": ("nhập kho hàng mua", "purchase receipts", "구매 입고"),
+    "ask_back_cong_cu_hang_dang_ve": ("hàng đang về theo PO", "incoming deliveries on purchase orders", "입고 예정 발주"),
     # 1B-G1-v2: a requires_one object named in the frame but not found in the catalogue
     "ask_back_khong_tim_thay": ("Mình không tìm thấy “%(cum)s” trong danh mục, bạn kiểm tra lại tên giúp mình nhé.",
                                 "I could not find “%(cum)s” in the catalogue — could you check the name?",

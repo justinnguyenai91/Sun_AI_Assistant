@@ -34,6 +34,7 @@ _MISSING_KEY = {
     "line": "ask_back_thieu_line",
     "ma": "ask_back_thieu_ma",
     "tram": "ask_back_thieu_tram",
+    "loai_so_lieu": "ask_back_thieu_loai_so_lieu",
 }
 
 _ERROR_SOURCES = ("llm_busy", "llm_unclear", "loi_goi", "timeout", "429", "mes_error", "error")
@@ -173,10 +174,31 @@ def _unresolved_phrases(frame, missing, explicit):
 
 
 
-def compose(locale: Any, khung: Any, history: Any, missing_phrases: Any = None) -> str:
+def _candidates_text(phrase: Any, candidates: Any, locale: Any) -> Optional[str]:
+    """1B-G1 (S2): "<phrase> could mean A or B" for an ambiguous phrase; no phrase or < 2 tools -> None."""
+    if not isinstance(phrase, str) or not phrase.strip() or not isinstance(candidates, list):
+        return None
+    labels = []
+    for tool in candidates:
+        try:
+            labels.append(ktl.cau("ask_back_cong_cu_" + str(tool), locale))
+        except KeyError:
+            labels.append(str(tool))
+    if len(labels) < 2:
+        return None
+    return ktl.cau("ask_back_nhap_nhang", locale, cum=phrase.strip(),
+                   lua_chon=ktl.cau("ask_back_hoac", locale).join(labels))
+
+
+def compose(locale: Any, khung: Any, history: Any, missing_phrases: Any = None, candidates: Any = None,
+            phrase: Any = None) -> str:
     """Ask-back text for a clarify turn, from the frame and the history."""
     lang = _lang(locale)
     frame = _frame(khung)
+    listed = _candidates_text(phrase, candidates, locale)
+    if listed:
+        factory = _factory(frame)
+        return ((ktl.cau("ask_back_nha_may", locale, nha_may=factory).strip() + " ") if factory else "") + listed
     prev = _prev(history)
     if prev is not None:
         rec, question = prev["record"], prev["question"]
