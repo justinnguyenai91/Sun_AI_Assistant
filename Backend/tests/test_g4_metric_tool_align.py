@@ -230,6 +230,6 @@ try:
 except Exception as e:  # noqa: BLE001
     check("prompt size < 12000 and <= 11972", False, repr(e))
 
-print("%s - %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)
 

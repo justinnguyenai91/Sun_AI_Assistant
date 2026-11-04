@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import contextvars
 import logging
-from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+
+from app.dw import gio_vn
 
 logger = logging.getLogger(__name__)
 
@@ -118,7 +119,7 @@ def frame_from_pending(turns: Any) -> Optional[Dict[str, Any]]:
 
 def today_vn() -> str:
     """Current date in Vietnam time (UTC+7), as YYYY-MM-DD."""
-    return datetime.now(timezone(timedelta(hours=7))).date().isoformat()
+    return gio_vn.hom_nay().isoformat()
 
 
 def record_of(turn: Any) -> Optional[Dict[str, Any]]:

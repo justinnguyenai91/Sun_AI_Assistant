@@ -412,4 +412,4 @@ check("J_prompt_po_and_under_12000", "PO mua" in _sys and len(_sys) + len(_usr) 
 
 
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "CO LOI - %d loi / %d ca" % (len(LOI), CA[0]))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))

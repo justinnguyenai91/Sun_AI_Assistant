@@ -182,5 +182,5 @@ check("G5_time_call_whole_question_rejected",
 check("G5_frame_tier_folds_enums", kept_time(dict(good, kieu="TRONG_NGAY")) == kept_time(good),
       str(kept_time(dict(good, kieu="TRONG_NGAY"))))
 
-print("%s - %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
+print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
 sys.exit(1 if ERRORS else 0)

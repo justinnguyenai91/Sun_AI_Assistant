@@ -299,7 +299,7 @@ def main():
         csv_rows = list(csv.DictReader(fh))
     check("csv grade has 4 columns", csv_rows and list(csv_rows[0].keys()) == ["key", "status", "code_rule", "origin"] and len(csv_rows) == len(turns))
     print("%d/%d cases passed" % (cases - fails, cases))
-    print("%s - %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, cases))
+    print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, cases))
     return 1 if fails else 0
 
 

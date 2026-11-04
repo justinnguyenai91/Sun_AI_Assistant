@@ -303,5 +303,5 @@ check("T1 stats fields sane", stats["chars"] > 1000 and stats["objects"] > 10 an
 check("T2 stats chars matches compact dump", stats["chars"] == len(json.dumps(real, ensure_ascii=False, separators=(",", ":"))))
 check("T3 stats of a tiny schema", schema_stats({"type": "object", "properties": {}, "additionalProperties": False}) == {"chars": len('{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}'), "objects": 1, "enums": 0, "depth": 2})
 
-print(("DAT - 0 loi / %d ca" % CA[0]) if not LOI else ("HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
+print(("DAT — 0 loi / %d ca" % CA[0]) if not LOI else ("HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
 sys.exit(1 if LOI else 0)

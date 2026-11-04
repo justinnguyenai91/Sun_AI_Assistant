@@ -55,5 +55,5 @@ for loc in ("vi", "en", "ko"):
 check("render_one_candidate_falls_back", "purchase order" not in abr.compose(
     "en", {}, [], candidates=["nhap_kho"], phrase="purchase order"))
 
-print("DAT - 0 loi / %d ca" % total if not errors else "HONG - %d loi / %d ca" % (len(errors), total))
+print("DAT — 0 loi / %d ca" % total if not errors else "HONG — %d loi / %d ca" % (len(errors), total))
 sys.exit(1 if errors else 0)

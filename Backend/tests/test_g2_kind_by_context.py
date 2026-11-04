@@ -241,4 +241,4 @@ check("K_clarify_other_slot_topic", _k == {"kind": "clarify", "missing": ["topic
 _k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _kctx, None, "x")
 check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

@@ -2362,7 +2362,7 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
 # 1B-G2 (S2): asking the REASON of a defect / stop listed in the table on screen ("lý do Chồng dây nhiều thế?") is a
 # root-cause question (tools.yaml hoi_sau: "VI SAO / LY DO loi"), not a comment on the table. Keyed by the tool of
 # that table; hoi_sau analyses one line, so the line comes from the context or is asked back like hoi_sau_plan.
-_REASON_RE = re.compile(_HOI_SAU_RE.pattern + r"|(?<!\w)l[yý]\s*do(?!\w)|(?<!\w)reasons?(?!\w)|\uC774\uC720|\uC65C",
+_REASON_RE = re.compile(_HOI_SAU_RE.pattern + r"|(?<!\w)l[y\u00fd]\s*do(?!\w)|(?<!\w)reasons?(?!\w)|\uC774\uC720|\uC65C",
                         re.IGNORECASE)
 _REASON_TABLE_CHI_SO = {"loi": "loi", "dung_may": "dung"}
 
