@@ -418,6 +418,9 @@ VIET_NGOAI_LE = {
     ('app/planner/tool_selector.py', '<module>'): (30, 'PR'),
     # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
     ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
+    # STT 9 (supervisor 04/11): routing prompt factory list and the khung.thoi_gian placement line
+    ('app/planner/tool_selector.py', '_factory_rule'): (1, 'PR'),
+    ('app/planner/tool_selector.py', '_khoi_thoi_gian_prompt'): (1, 'PR'),
     ('app/ra_soat.py', '<module>'): (24, 'PR'),
     ('app/ra_soat.py', '_hoi_cau'): (2, 'PR'),
     ('app/ra_soat.py', '_md'): (13, 'LOG'),

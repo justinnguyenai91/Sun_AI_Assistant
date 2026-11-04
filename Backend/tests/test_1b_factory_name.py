@@ -200,7 +200,5 @@ check("M", mut["T1_djvn"] != "DJVN1" and mut["U1_prod"] != (None, ["factory"]) a
 
 os.environ.pop("MES_FACTORY_BASE_URLS", None)
 sf._FACTORY_CACHE = None
-if ERRORS:
-    print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % COUNT[0])
+print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
+sys.exit(1 if ERRORS else 0)

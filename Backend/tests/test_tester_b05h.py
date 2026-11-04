@@ -285,7 +285,9 @@ try:
         check("compose: top-level khong doi", {k: v for k, v in old.items() if k != "services"} ==
               {k: v for k, v in new.items() if k != "services"})
     vols = new["services"]["backend"].get("volumes") or []
-    check("compose: dung 1 mount", len(vols) == 1, str(vols))
+    # LUAT 1.13 rule 10 (owner 04/11): the Anthropic key file is the only other mount, read-only
+    check("compose: only the job_dem mount + the read-only Anthropic key mount", len(vols) == 2 and
+          vols[1].endswith(":/run/secrets/anthropic.key:ro"), str(vols))
     check("compose: mount :ro vao /job_dem", vols and vols[0].endswith(":/job_dem:ro"), str(vols))
     check("compose: env JOB_DEM_DIR=/job_dem", "JOB_DEM_DIR=/job_dem" in (new["services"]["backend"].get("environment") or []))
     ev = os.path.join(root, "docker-compose.eval.yml")

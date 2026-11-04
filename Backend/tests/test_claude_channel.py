@@ -369,7 +369,5 @@ d = run(groq_keys.chat_async(dict(PAYLOAD), 30))
 groq_keys._is_claude_provider = _real
 check("M", content(d) == "from groq", "mutation not caught")
 
-if ERRORS:
-    print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % COUNT[0])
+print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
+sys.exit(1 if ERRORS else 0)

@@ -140,7 +140,5 @@ mut = cases()
 ts._lift_time_frame = _real
 check("M", all(mut[n] != "trong_ngay" for n in ("K2", "K3", "K4")), "mutation not caught: %s" % mut)
 
-if ERRORS:
-    print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % COUNT[0])
+print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
+sys.exit(1 if ERRORS else 0)
