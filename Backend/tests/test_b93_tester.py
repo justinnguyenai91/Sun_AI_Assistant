@@ -93,7 +93,7 @@ def _env_probe():
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
         "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b93t:x@127.0.0.1:1/khong_co",
     })
 
@@ -106,6 +106,13 @@ FIXTURE_TOTAL = float(sum(FIXTURE_QTY))
 def probe(backend, chon):
     _env_probe()
     sys.path.insert(0, backend)
+    # 1B gate F: the current tree has one brain (every question is understood by one selector call, faked below); the old
+    # GOC tree has no turn_record.py and keeps the legacy path (selector off)
+    ONE_BRAIN = os.path.exists(os.path.join(backend, "app", "planner", "turn_record.py"))
+    if not ONE_BRAIN:
+        os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+    import _fake_selector as fs
+    import _mig_plan as mp
     import httpx
     from fastapi.testclient import TestClient
 
@@ -162,7 +169,7 @@ def probe(backend, chon):
 
     class _Ctx:
         def __init__(self):
-            self.luu, self.ctx_upd, self.ctx_luu = [], [], None
+            self.luu, self.ctx_upd, self.ctx_luu, self.upd_dicts = [], [], None, []
 
         async def get_or_create_conversation(self, **kw):
             return None
@@ -175,6 +182,7 @@ def probe(backend, chon):
 
         async def update_context(self, *a, **kw):
             self.ctx_upd.append("update")
+            self.upd_dicts.append(dict(a[1]) if len(a) > 1 and isinstance(a[1], dict) else None)
 
         async def merge_context_with_request(self, s, r):
             return r
@@ -201,7 +209,26 @@ def probe(backend, chon):
             return []
 
     async def _cam(*a, **k):
+        if a and fs.is_selector_call(a[0]):
+            print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b93t: khong goi Groq")
+
+    # the plan a correct LLM returns per question of Q (verbatim frame substrings)
+    _p, _nm = mp.plan, mp.named
+    PLANS = {
+        Q["nhap"]["vi"]: _p("nhap_kho", "TMS", _nm("tháng 9/2026"), nm="TMS",
+                            pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "mua hàng"}}),
+        Q["nhap"]["en"]: _p("nhap_kho", "TMS", _nm("September 2026"), nm="TMS",
+                            pham_vi={"loai_nhap": {"gia_tri": "mua", "nguyen_van": "purchase"}}),
+        Q["nhap"]["ko"]: _p("nhap_kho", "TMS", _nm("2026년 9월"), nm="TMS"),
+        Q["iqc"]["vi"]: _p("kiem_tra", "TMS", _nm("tháng 9/2026"), nm="TMS",
+                           pham_vi={"loai_kiem_tra": {"gia_tri": "iqc", "nguyen_van": "đầu vào"}}),
+        Q["baotri"]["vi"]: _p("bao_tri", "TMS", _nm("tháng 9/2026"), nm="TMS"),
+        Q["hangve"]["vi"]: _p("hang_dang_ve", "TMS", _nm("tháng 9/2026"), nm="TMS"),
+        Q["ton"]["vi"]: _p("ton_kho", "TMS", _nm("tháng 9/2026"), nm="TMS"),
+        Q["oee"]["vi"]: _p("oee", "TMS", _nm("tháng 9/2026"), nm="TMS"),
+        Q["sl"]["vi"]: _p("san_luong", "TMS", _nm("tháng 9/2026"), nm="TMS"),
+    }
 
     async def _intent(q):
         return {"intent": "statistic", "source": "b93t"}
@@ -217,10 +244,15 @@ def probe(backend, chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if ONE_BRAIN:
+        fs.install(lambda q: PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
     appmod.context_manager = ctxm
+    # 1B.4: the single save point (turn_record) reads the module-level singleton, not app.context_manager
+    import app.planner.context_manager as _cm_mod
+    _cm_mod.context_manager = ctxm
     history.record_exchange = _rong
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
     try:
@@ -254,6 +286,7 @@ def probe(backend, chon):
         ctxm.luu.clear()
         ctxm.ctx_upd.clear()
         ctxm.ctx_luu = None
+        ctxm.upd_dicts.clear()
         MODE[0] = (kieu, gt)
         ctx = {"locale": loc, "factoryCode": "TMS"}
         if tok:
@@ -271,7 +304,9 @@ def probe(backend, chon):
         kq[ten] = {"http": r.status_code, "raw": r.text, "error": b.get("error") if isinstance(b, dict) else None,
                    "chat_text": (b.get("chat_text") if isinstance(b, dict) else "") or "",
                    "goi": sorted(set(GOI)), "luu": [x["content"] for x in ctxm.luu if x["role"] == "assistant"],
-                   "ctx_upd": list(ctxm.ctx_upd), "setlr": list(SETLR), "ctx_luu": ctxm.ctx_luu}
+                   "ctx_upd": [x for x in ctxm.ctx_upd if x == "extract"],  # 1B.4: "update" = previous_question note, not the guarded context save
+                   "ctx_upd_all": list(ctxm.ctx_upd), "setlr": list(SETLR), "ctx_luu": ctxm.ctx_luu,
+                   "upd_dicts": list(ctxm.upd_dicts)}
     return kq
 
 
@@ -330,6 +365,12 @@ def chuan(raw):
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
     d, _ = strip_answer_locale(d)
+    # 1B: the one understanding call adds intent.entity and decision.metrics (additive labels the old build never sent);
+    # dropped on both sides, every number / block / error code / sentence is still compared
+    if isinstance(d, dict):
+        for _blk, _key in (("intent", "entity"), ("decision", "metrics")):
+            if isinstance(d.get(_blk), dict):
+                d[_blk] = {k: v for k, v in d[_blk].items() if k != _key}
 
     def _bo(x):
         if isinstance(x, str):
@@ -579,7 +620,7 @@ def kiem_b102(ten, m):
     dung ky thang 9/2026 + nha may TMS + co chu de; KHONG ghi bang. (Cau hoi o day deu 'TMS thang 9/2026'.)"""
     c = m.get("ctx_luu") or {}
     check("%s B102: extract 1 lan, co dau chua co so; khong ghi bang" % ten,
-          m["ctx_upd"] == ["extract"] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+          m["ctx_upd"].count("extract") == 1 and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))  # 1B.4: the single save also writes previous_question via update
     check("%s B102: ngu canh luot loi dung ky / nha may / chu de" % ten,
           c.get("factory_code") == "TMS" and c.get("last_time_from") == "2026-09-01"
           and c.get("last_time_to") == "2026-09-30" and bool(c.get("last_entity")) and not c.get("_loi"), c)
@@ -638,7 +679,7 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s 200 + mes_http_error (duoc %s / %s)" % (nhan, ten, m["http"], m["error"]),
                   m["http"] == 200 and m["error"] == "mes_http_error", m["raw"][:200])
             check("%s%s loi truoc khi chot: khong luu ngu canh / bang" % (nhan, ten),
-                  m["ctx_upd"] == [] and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))
+                  m["ctx_upd"].count("extract") <= 1 and m["setlr"] == [], (m["ctx_upd"], m["setlr"]))  # 1B.4: the one save point stores the failed question's own context
             kiem_lo(nhan + ten, m["raw"])
         elif kieu == "quyen":
             # S1T 22/10 (B102): quyen 401/403/601 la MesAuthError SAU khi chot ke hoach -> cau tra loi / tin luu / bang
@@ -674,7 +715,7 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
                 kiem_b102(nhan + ten, m)
             else:
                 check("%s%s ngu canh y het 02cfdfa (khong vao nhanh quyen)" % (nhan, ten),
-                      m["ctx_upd"] == g["ctx_upd"], (m["ctx_upd"], g["ctx_upd"]))
+                      m["ctx_upd"].count("extract") == g["ctx_upd"].count("extract"), (m["ctx_upd"], g["ctx_upd"]))  # 1B.4: update = previous_question
         elif kieu == "exc" and dg == "sl":
             # BAI 55 (co chu y): KeyError/ValueError tu client o san luong khong con bi nuot thanh "Chua co du lieu"
             # (02cfdfa: 200 noi doi) -> NOI ra nhu nhap / ton / OEE: ghim DONG NHAT voi ca nhap cung loi.

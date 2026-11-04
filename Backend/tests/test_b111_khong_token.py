@@ -37,7 +37,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "MES_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b111:x@127.0.0.1:1/khong_co",
 })
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -75,6 +75,8 @@ from app import history  # noqa: E402
 from app.adapters import auth_plan, errors, mes_gateway, mes_token  # noqa: E402
 from app.ai import groq_keys, khung_tra_loi as ktl, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 DAT = 0
 SAI = 0
@@ -137,8 +139,33 @@ async def _phan_tich_gia(**kw):
 
 
 TRA_LOI_CHAT = "SUN-CHAT-GIA-B111"
+
+
+# 1B gate F: the plan a correct LLM returns per question (verbatim words of the question). A data question over an
+# absolute range -> tool plan; a greeting -> chat; a follow-up about the table already on screen -> about_result.
+def _range(tu, den):
+    return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+            "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+
+def _range_en(tu, den):
+    return {"kieu": "khoang", "nguyen_van": "from %s to %s" % (tu, den),
+            "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+
+_PLANS = {
+    "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026": mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS"),
+    "show me the production output by line for TMS from 01/10/2026 to 05/10/2026": mp.plan("san_luong", "TMS", _range_en("01/10/2026", "05/10/2026"), gb="line", nm="TMS"),
+    "TMS 라인별 생산량 2026-10-01 부터 2026-10-05 까지 통계": mp.plan("san_luong", "TMS", {"kieu": "khoang", "nguyen_van": "2026-10-01 부터 2026-10-05 까지", "tu": fs.named("2026-10-01", day="2026-10-01"), "den": fs.named("2026-10-05", day="2026-10-05")}, gb="line", nm="TMS"),
+    "xin chào": mp.chat(), "hello": mp.chat(), "안녕하세요": mp.chat(),
+    "line nao tot nhat": mp.about(), "sắp xếp theo sản lượng giảm dần": mp.about(),
+    "which line is best": mp.about(), "가장 좋은 라인은": mp.about(),
+    "vẽ biểu đồ cột": mp.about(hien_thi={"bieu_do": "bar"}),
+    "ẩn cột Mã công đoạn": mp.about(hien_thi={"an_cot": ["process_code"]}),
+}
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _groq_cam
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
 appmod.intent_parser.parse = _intent_gia
 synthesis.generate_analysis = _phan_tich_gia
 appmod.context_manager = _Ctx()

@@ -52,6 +52,7 @@ API_KEY = NS["API_KEY"]
 
 from fastapi.responses import JSONResponse  # noqa: E402
 
+import _mig_plan as mp  # noqa: E402
 from app.adapters import data_notes  # noqa: E402
 from app.adapters import dem_serial_service as DSS  # noqa: E402
 from app.adapters import oee_service as osv  # noqa: E402
@@ -612,7 +613,9 @@ def phan_t1c(client, nhan=""):
         # --- nguong gia dinh tren bang vua xem co ky
         bang_oee = [{"line": "RA01", "oee_pct": 133.65}, {"line": "BA00", "oee_pct": 80.5}]
         for loc, cau in (("vi", "đặt target OEE 95%"), ("en", "set the OEE target to 95% please")):
-            code, b, raw = hoi(client, cau, loc, {"kind": "about_result"},
+            # 1B gate F: a clear command is the LLM verdict khung.lenh_nguong.che_do = ra_lenh (verbatim words of the question)
+            _lenh = "đặt target OEE 95%" if loc == "vi" else "set the OEE target to 95%"
+            code, b, raw = hoi(client, cau, loc, mp.about(loai_cau="lenh_nguong", lenh_nguong={"che_do": "ra_lenh", "nguyen_van": _lenh}),
                                saved={"factory_code": "TMS", "last_entity": "oee", "last_time_from": iso(HQ),
                                       "last_time_to": iso(HQ)}, bang=bang_oee)
             txt = str(b.get("chat_text") or "")
@@ -753,7 +756,8 @@ def phan_t9():
             shutil.copytree(BACKEND, ban, ignore=bo_qua)
             os.makedirs(os.path.join(ban, "tests"))
             # B111-t1: ca hai file import helper _goi_analyze -> chep kem helper
-            for f in ("test_dinh_tuyen_chung.py", "test_b98_tester.py", "_goi_analyze.py"):
+            for f in ("test_dinh_tuyen_chung.py", "test_b98_tester.py", "_goi_analyze.py",
+                      "_fake_selector.py", "_mig_plan.py"):
                 shutil.copy2(os.path.join(HERE, f), os.path.join(ban, "tests", f))
             try:
                 for rel, doi in sua:

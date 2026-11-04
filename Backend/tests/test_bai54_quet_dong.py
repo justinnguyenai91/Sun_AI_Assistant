@@ -70,12 +70,12 @@ JOBS = [
     # 3.2-R: intraday production output (production_intraday, flag HIEU_CAU_THOI_GIAN on, time_window from the
     # understand_time reply "thoi_gian"): scan path, and the shift calendar for het_ca
     ("Từ 6h sáng tới giờ TMS sản lượng bao nhiêu", "vi", "TMS", False,
-     {"cong_cu": "san_luong", "env": {"HIEU_CAU_THOI_GIAN": "bat"},
+     {"cong_cu": "san_luong",
       "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "Từ 6h sáng tới giờ", "ngay": {"vi_tri": "nay"},
                     "bat_dau": "gio", "gio_bat_dau_nguyen_van": "6h", "ket_thuc": "bay_gio"}}),     # production_intraday
     # (no "ca" word: the B70a shift guard runs before layer 4; the frame alone carries dau_ca -> het_ca)
     ("sản lượng TMS sáng nay tới hết giờ làm", "vi", "TMS", False,
-     {"cong_cu": "san_luong", "env": {"HIEU_CAU_THOI_GIAN": "bat"},
+     {"cong_cu": "san_luong",
       "thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sáng nay tới hết giờ làm", "ngay": {"vi_tri": "nay"},
                     "bat_dau": "dau_ca", "ket_thuc": "het_ca"}}),                                      # production_intraday
 ]
@@ -508,7 +508,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
                                              "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b54qd", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b54qd:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
         "PROD_TABLE_REAL_OEE": "true",
     })
@@ -693,7 +693,9 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
             _TRONG_GW.reset(t)
     mes_gateway.request = _req_danh_dau  # app/ goi qua thuoc tinh module (khong ai from-import request)
     from app.ai import groq_keys, llm_router, synthesis
-    from app.planner import tool_selector as ts
+    from app.planner import tool_selector as ts  # noqa: F401
+    import _fake_selector as fs
+    import _mig_plan as mp
 
     OPTS = {}
     GIA = {}  # ten -> ham cai du lieu kho gia, tra ham go
@@ -747,13 +749,10 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
     async def _cam(payload, timeout):
         # LLM khong phai doi tuong do: chi tra loi "bo dinh tuyen" (chon cong cu) theo cau dang chay (opts["cong_cu"]) de
         # di toi duong cong cu that (tra_kho / views...); moi loi goi LLM khac -> loi nhu khong co Groq
-        sys_msg = str(((payload.get("messages") or [{}])[0]).get("content") or "")
-        if OPTS.get("cong_cu") and "bo dinh tuyen" in sys_msg:
-            obj = {"kind": "data", "tool": OPTS["cong_cu"], "args": OPTS.get("args") or {}}
-            return {"choices": [{"message": {"content": json.dumps(obj)}}]}
-        if OPTS.get("thoi_gian"):
-            # understand_time (3.2-R): the job's fixed time frame
-            return {"choices": [{"message": {"content": json.dumps({"thoi_gian": OPTS["thoi_gian"]})}}]}
+        # 1B gate F: the one understanding call is answered by the fake selector (fs.install below); this stub only
+        # sees what is not the selector call -> as if there were no Groq
+        if fs.is_selector_call(payload):
+            print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         raise RuntimeError("b54qd: khong Groq")
 
     async def _intent(query):
@@ -770,6 +769,44 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+
+    # The plan a correct LLM returns per job question (verbatim words of the question; the metric key comes from
+    # mp.plan's per-tool default). Intraday jobs carry their fixed time frame in opts["thoi_gian"].
+    _hq, _hq_en, _hq_ko = mp.cal("hôm qua", "ngay", "truoc"), mp.cal("yesterday", "ngay", "truoc"), mp.cal("어제", "ngay", "truoc")
+    _tuan, _tuan_en = mp.cal("tuần này", "tuan", "nay"), mp.cal("this week", "tuan", "nay")
+    _t9, _t9_en, _t8 = mp.named("tháng 9/2026"), mp.named("September 2026"), mp.named("Tháng 8/2026")
+    JOB_PLANS = {
+        "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _hq, "line", nm="TMS"),
+        "sản lượng theo line TMS hôm qua": mp.plan("san_luong", "TMS", _hq, "line", nm="TMS"),
+        "nhập kho hôm qua": mp.plan("nhap_kho", per=_hq),
+        "tồn kho hiện tại": mp.plan("ton_kho", per=mp.cal("hiện tại", "ngay", "nay")),
+        "lỗi tháng này theo line": mp.plan("loi", per=mp.cal("tháng này", "thang", "nay"), gb="line"),
+        "máy MC-01 hôm qua chạy thế nào": mp.plan("dung_may", per=_hq, doi_tuong=[{"nguyen_van": "MC-01", "loai": "may"}]),
+        "cân đối vật tư tuần này": mp.plan("can_doi_vat_tu", per=_tuan),
+        "OEE by line yesterday": mp.plan("oee", per=_hq_en, gb="line"),
+        "어제 OEE 라인별": mp.plan("oee", per=_hq_ko, gb="line"),
+        "inventory by line now": mp.plan("ton_kho", per=mp.cal("now", "ngay", "nay"), gb="line"),
+        "goods receipt yesterday DJVN": mp.plan("nhap_kho", per=_hq_en, nm="DJVN"),
+        "sản lượng theo line DJVN hôm qua": mp.plan("san_luong", per=_hq, gb="line", nm="DJVN"),
+        "tồn kho tháng 9/2026": mp.plan("ton_kho", per=_t9),
+        "inventory by line September 2026": mp.plan("ton_kho", per=_t9_en, gb="line"),
+        "cân đối vật tư tháng 9/2026": mp.plan("can_doi_vat_tu", per=_t9),
+        "vì sao lỗi line FC01 tháng 9/2026 tăng?": mp.plan("hoi_sau", "TMS", _t9, doi_tuong=[{"nguyen_van": "FC01", "loai": "line"}], cs=["defect_count"]),
+        "truy vết nhãn SP1": mp.plan("truy_vet", doi_tuong=[{"nguyen_van": "SP1", "loai": "nhan"}], cs=[]),
+        "máy airleak test 1 từ lúc 19h04 đến 20h04 hôm qua có bao nhiêu số serial lên hệ thống":
+            mp.plan("dem_serial", per=_hq, doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}], cs=["so_serial"]),
+        "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?": mp.plan("tra_kho", per=_t8),
+        "lịch sản xuất tuần này": mp.plan("lich_san_xuat", per=_tuan),
+        "production schedule this week": mp.plan("lich_san_xuat", per=_tuan_en),
+        "tổng sản lượng G5095-A00-002 tháng 9/2026": mp.plan("san_luong", per=_t9, doi_tuong=[{"nguyen_van": "G5095-A00-002", "loai": "model"}]),
+        "output of G5592-RA0-CW in September 2026": mp.plan("san_luong", per=_t9_en, doi_tuong=[{"nguyen_van": "G5592-RA0-CW", "loai": "model"}]),
+    }
+
+    def _reply_for(q):
+        if OPTS.get("thoi_gian"):  # intraday jobs: the fixed time frame of the job
+            return mp.plan(OPTS["cong_cu"], "TMS", OPTS["thoi_gian"], nm="TMS")
+        return JOB_PLANS.get(q)
+    fs.install(_reply_for)
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
@@ -830,15 +867,12 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         OPTS.update(opts)
         cu_env = {k: os.environ.get(k) for k in opts.get("env", {})}
         os.environ.update(opts.get("env", {}))
-        cu_ts = ts.ENABLED
-        ts.ENABLED = bool(opts.get("ts", opts.get("cong_cu")))
         go = [GIA[g]() for g in opts.get("gia", [])]
         try:
             _chay_cau(cau, loc, fc, dw)
         finally:
             for g in go:
                 g()
-            ts.ENABLED = cu_ts
             for k, v in cu_env.items():
                 if v is None:
                     os.environ.pop(k, None)

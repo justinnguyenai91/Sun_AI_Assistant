@@ -17,7 +17,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 API_KEY = "khoa-thu-b68"
 ENV = {
     "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "false", "DW_READ_ENABLED": "false",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
     "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
     "EXTERNAL_API_TOKEN": "tok-b68", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b68:x@127.0.0.1:1/khong_co",
@@ -33,6 +33,8 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router  # noqa: E402
 from app.cache.redis_cache import cache as RC  # noqa: E402
 from app.models import database  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 fails = 0
 n_ca = 0
@@ -235,6 +237,9 @@ class Groq:
 
     @staticmethod
     async def chat_async(payload, timeout):
+        # 1B gate F: the selector call is answered by fs.install (below); any other LLM call is a failure
+        if fs.is_selector_call(payload):
+            print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         Groq.calls += 1
         raise RuntimeError("b68: khong duoc goi Groq")
 
@@ -427,6 +432,10 @@ REAL2 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "ct
 try:
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
+    # the plan a correct LLM returns: "draw a bar chart from the data above" = about_result with a bar chart;
+    # "what threshold is set" = the threshold recount verdict (lenh_nguong / ke_lai), no data tool
+    fs.install(lambda q: {CHART: mp.about(hien_thi={"bieu_do": "bar"}),
+                          CAU: mp.chat(loai_cau="lenh_nguong", lenh_nguong={"che_do": "ke_lai", "nguyen_van": "ngưỡng đang đặt"})}.get(q))
     appmod.context_manager = Ctx()
     llm_router.route_llm = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("khong LLM"))
     RC.get_last_result = fake_last2

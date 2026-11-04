@@ -56,7 +56,8 @@ NAY = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
 HN = NAY.isoformat()
 HQ = (NAY - timedelta(days=1)).isoformat()
 T2 = NAY - timedelta(days=NAY.weekday())
-TUAN = (T2.isoformat(), (T2 + timedelta(days=6)).isoformat())
+# 1B: a current calendar period runs from its start to today (kieu_thoi_gian.doi_moc), not to the end of the week
+TUAN = (T2.isoformat(), NAY.isoformat())
 T7, T8, T9 = ("2026-07-01", "2026-07-31"), ("2026-08-01", "2026-08-31"), ("2026-09-01", "2026-09-30")
 HOI_KY = "khoảng thời gian nào"
 
@@ -225,17 +226,26 @@ finally:
 
 # ---------------------------------------------------------------- 3. dot bien (ban sao trong mkdtemp)
 CHON_DB = ["h1859_dj", "h1859_hq", "vi_ct_homqua", "vi_401_t8", "so_cu_bd", "so_moi"]
-LUU = "            await _luu_ngu_canh_luot(session_id, user_id, _planner_mod.ke_hoach_luot(_cho_ke_hoach))\n"
+# 1B.4: the exit helper only NOTES the settled plan for the single save (turn_record.save); dropping the note = no save
+LUU = "            _tr_nc.note_planner_plan(*ke_hoach)\n"
 DOT_BIEN = {
-    "bo luu ngu canh khi MES loi": [("app/app.py", LUU, "                        pass\n")],
-    "planner khong ghi ke hoach da chot": [("app/planner/planner.py",
-                                            "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
+    # 1B.4: one save point (turn_record.save) at the turn exit; drop it, or drop the notes it saves from
+    "bo luu ngu canh khi MES loi": [("app/planner/turn_record.py",
+                                      "            await context_manager.extract_and_save_context(sid, *planner)\n",
+                                      "            pass\n")],
+    "luot khong ghi ke hoach (ca hai noi ghi)": [("app/app.py", LUU, "            pass\n"),
+                                                  ("app/app.py", "        _tr_sel.note_plan(tool_plan)\n", ""),
+                                                  ("app/app.py", "            _tr_once.note_plan(_sel_once[\"plan\"])\n",
+                                                   "            pass\n")],
     "khong danh dau chua co so": [("app/planner/context_manager.py", "            await cache.danh_dau_chua_co_so(session_id, {",
                                    "            await cache.set(\"khac\", {")],
     "get_last_result bo qua dau": [("app/cache/redis_cache.py",
                                     "await self.redis_client.exists(khoa_chua_co_so(session_id)):", "False:")],
+    # a new table clears the mark in two places (set_last_result and the turn-exit save after the table write): drop both
     "bang moi khong xoa dau": [("app/cache/redis_cache.py",
-                                "        await self.delete(khoa_chua_co_so(session_id))\n", "")],
+                                "        await self.delete(khoa_chua_co_so(session_id))\n", ""),
+                               ("app/planner/turn_record.py",
+                                "                await _rc.delete(khoa_chua_co_so(sid))\n", "                pass\n")],
 }
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b102_db_")
