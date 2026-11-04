@@ -64,6 +64,7 @@ from app.adapters import truy_vet_service as tvs  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.dw import truy_vet as tv  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F)
 
 
 def _fixture():
@@ -426,12 +427,25 @@ REAL = {
 }
 
 
+def selector_reply(q):
+    """What a correct selector answers: traceability questions -> tool truy_vet (the rule parser then reads the code /
+    direction from the text, as for hoi_sau / dem_serial), deep-why questions -> hoi_sau, anything else -> chat."""
+    if ts.truy_vet_plan(q, {}):
+        return fs.data("truy_vet", {})
+    if ts.hoi_sau_plan(q, {}):
+        return fs.data("hoi_sau", {})
+    return fs.chat()
+
+
 def install():
     mes_gateway.request = MES.request
     dw_reader.snapshot_date = Kho.snapshot_date
     dw_reader.truy_vet = Kho.truy_vet
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = fake_chat_async
+    # 1B: the ONE selector call of the turn is faked with the plan a correct LLM returns; everything after it (rule
+    # parser args, token check, warehouse read, fixed answer) stays real. Any OTHER LLM call still raises (Dem.groq).
+    fs.install(selector_reply)
     ts.ENABLED = True
     appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
