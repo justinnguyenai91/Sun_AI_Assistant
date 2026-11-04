@@ -83,6 +83,8 @@ def _chay_chinh():
     from app.ai import groq_keys, llm_router, synthesis
     from app.planner import tool_selector as ts
     from app.usage import meter
+    import _fake_selector as fs
+    import _mig_plan as mp
 
     MesAuthError, TokenHong = errors.MesAuthError, mes_token.TokenHong
 
@@ -312,6 +314,8 @@ def _chay_chinh():
                 return None
 
         async def _cam(*a, **k):
+            if a and fs.is_selector_call(a[0]):
+                print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
             raise RuntimeError("b62d: khong duoc goi Groq")
 
         async def _intent(query):
@@ -325,6 +329,13 @@ def _chay_chinh():
 
         groq_keys.has_keys = lambda: True
         groq_keys.chat_async = _cam
+        # 1B gate F: the plan a correct LLM returns for the two questions of block B (label trace; serial count of
+        # one machine in an hour window). Codes / hours are read from the question by the services, not by the plan.
+        fs.install(lambda q: {
+            "truy vết nhãn SP1": mp.plan("truy_vet", doi_tuong=[{"nguyen_van": "SP1", "loai": "nhan"}], cs=[]),
+            "máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống":
+                mp.plan("dem_serial", doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}], cs=["so_serial"]),
+        }.get(q))
         appmod.intent_parser.parse = _intent
         synthesis.generate_analysis = _pt
         appmod.context_manager = _Ctx()
@@ -521,6 +532,9 @@ def _dot_bien(ds):
         shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
                     os.path.join(tmp, "Backend", "tests"))
         shutil.copy(os.path.join(HERE, "test_b66_dem_serial.py"), os.path.join(tmp, "Backend", "tests"))
+        # 1B gate F: the mutant copy needs the selector fake and the plan builders too
+        for _h in ("_fake_selector.py", "_mig_plan.py"):
+            shutil.copy(os.path.join(HERE, _h), os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)
             with open(p, encoding="utf-8") as f:
