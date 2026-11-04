@@ -5417,11 +5417,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     if not _mm_has_period and _mm_saved.get("last_time_from") and _mm_saved.get("last_time_to"):
                         _mm_inherited = (str(_mm_saved["last_time_from"])[:10], str(_mm_saved["last_time_to"])[:10])
                     _mm_plan = None
+                    # 1B: the selector already resolved the period of this plan (args from/to, e.g. from
+                    # cum_ky_nguyen_van when the LLM put thoi_gian in the wrong place); the frame must not ask again.
+                    _mm_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+                    if not _mm_has_period and _mm_args.get("from") and _mm_args.get("to"):
+                        _mm_frame = dict(_mm_frame, thoi_gian={"kieu": "ky_lich", "from": str(_mm_args["from"]), "to": str(_mm_args["to"])})
+                        _mm_has_period = True
+                        _mm_inherited = None
                     try:
                         from app.planner.domain_registry import get_registry as _greg_mm
                         from app.planner.multi_metric import plan_metrics as _plan_metrics_mm
 
-                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior)
+                        _mm_plan = _plan_metrics_mm(_mm_frame,getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior)
                     except Exception as _e_mm:
                         logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
                         _mm_plan = None
