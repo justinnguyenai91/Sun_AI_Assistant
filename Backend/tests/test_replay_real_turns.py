@@ -328,7 +328,7 @@ def main():
                              max_gap_s=0.0, retry_cap_s=2.0, api_key=API_KEY)
         check("run 1B sent 7", res_b["sent"] == 7, res_b)
         check("summary counts", rr.summarize_run(out_a) == {
-            "turns": 7, "ok": 4, "busy": 2, "error": 1, "errors_500": 1, "needs_period": 1},
+            "turns": 7, "ok": 4, "busy": 2, "error": 1, "auth": 0, "errors_500": 1, "needs_period": 1},
             rr.summarize_run(out_a))
         # ---- approved fixture + compare ----
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -342,8 +342,10 @@ def main():
                      "to: \"2026-01-31\", group_by: [line]}\n")
         result = rr.compare_runs(out_a, out_b, input_path, approved_path=approved_path)
         tot = result["totals"]
-        check("compare totals: 7 turns, 2 changed, 1 broken",
-              tot["turns"] == 7 and tot["changed"] == 2 and tot["broken"] == 1, tot)
+        # Busy turns (m3 429 both sides, m5 busy menu) are not answers: not changed, counted not_comparable.
+        check("compare totals: 7 turns, 1 changed, 1 broken, 2 not comparable",
+              tot["turns"] == 7 and tot["changed"] == 1 and tot["broken"] == 1
+              and tot["not_comparable"] == 2, tot)
         check("compare scored only the matched turn", tot["scored"] == 1, tot)
         check("compare menu-period busy counts A only",
               tot["menu_period_busy_a"] == 1 and tot["menu_period_busy_b"] == 0, tot)
@@ -357,6 +359,20 @@ def main():
         row_m2 = [r for r in result["rows"] if r["key"] == "m2"][0]
         check("identical turn is not changed", row_m2["changed"] is False
               and row_m2["broken"] == 0, row_m2)
+        # ---- token rejected mid-run on side B (status auth): excluded like busy ----
+        out_auth = os.path.join(tmp, "run_auth.jsonl")
+        with open(out_auth, "w", encoding="utf-8") as fh:
+            for row in read_jsonl(out_b):
+                if row["key"] == "m1":
+                    row = dict(row, status="auth")
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        res_auth = rr.compare_runs(out_a, out_auth, input_path, approved_path=approved_path)
+        row_auth = [r for r in res_auth["rows"] if r["key"] == "m1"][0]
+        check("auth row is neither changed nor broken", row_auth["changed"] is False and row_auth["broken"] == 0, row_auth)
+        check("auth counted per side", res_auth["totals"]["auth_b"] == 1 and res_auth["totals"]["auth_a"] == 0,
+              res_auth["totals"])
+        check("auth classified from the sign-in body", rr._turn_state(
+            200, {"error": "no_permission", "error_ly_do": "token_het_han", "chat_text": "x"}) == "auth")
         md_path = os.path.join(tmp, "bang.md")
         csv_path = os.path.join(tmp, "bang.csv")
         buf2 = io.StringIO()
@@ -396,11 +412,11 @@ def main():
         mod1 = load_module(mut1_path, "mut_replay_session")
         check("mutation one-session-per-turn turns the session core red",
               session_core_failures(mod1, fake, tmp, "mut1") > 0)
-        anchor2 = "broken = 1 if (approved_a and not approved_b) else 0"
+        anchor2 = "broken = 1 if (comparable and approved_a and not approved_b) else 0"
         assert anchor2 in src, "mutation anchor 2"
         mut2_path = os.path.join(tmp, "mut_replay_broken.py")
         with open(mut2_path, "w", encoding="utf-8") as fh:
-            fh.write(src.replace(anchor2, "broken = 1 if (approved_b and not approved_a) else 0", 1))
+            fh.write(src.replace(anchor2, "broken = 1 if (comparable and approved_b and not approved_a) else 0", 1))
         mod2 = load_module(mut2_path, "mut_replay_broken")
         check("mutation swapped A/B turns the broken count red",
               mod2.compare_runs(out_a, out_b, input_path,

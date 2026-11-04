@@ -174,6 +174,19 @@ def _is_busy_payload(resp):
     return code in BUSY_ERROR_CODES
 
 
+def _turn_state(status, resp):
+    """ok / busy / auth / error for one recorded reply."""
+    if status == 429 or _is_busy_payload(resp):
+        return "busy"
+    body = resp if isinstance(resp, dict) else {}
+    if body.get("error") == "no_permission" and body.get("error_ly_do") == "token_het_han":
+        # MES rejected the replay token (session kicked by another sign-in): not an answer of the build.
+        return "auth"
+    if status is None or status >= 400:
+        return "error"
+    return "ok"
+
+
 def _send_once(base_url, key, question, session_id, factory):
     """POST one turn to /analyze with the same body/header as hoi_quy _goi.
 
@@ -285,16 +298,10 @@ def _replay_one(mod, turn, base_url, key, label, session_id, retry_cap_s, sleep)
             continue
         break
     latency_ms = int((time.monotonic() - started) * 1000)
-    busy = status == 429 or _is_busy_payload(resp)
     body = resp if isinstance(resp, dict) else {}
     dec = body.get("decision") if isinstance(body.get("decision"), dict) else {}
     that = mod.phan_hoi_sang_that(body) if resp is not None else _empty_that()
-    if busy:
-        state = "busy"
-    elif status is None or status >= 400:
-        state = "error"
-    else:
-        state = "ok"
+    state = _turn_state(status, resp)
     return {
         "key": turn_key(turn),
         "conversation_id": turn_conversation(turn),
@@ -437,13 +444,16 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
               "menu_period_busy_a": 0, "menu_period_busy_b": 0,
               "errors_500_a": 0, "errors_500_b": 0,
               "busy_a": 0, "busy_b": 0, "missing_a": 0, "missing_b": 0,
+              "auth_a": 0, "auth_b": 0, "not_comparable": 0,
               "other_day": 0}
     rows = []
     for turn in turns:
         key = turn_key(turn)
         ra, rb = run_a.get(key), run_b.get(key)
         fa, fb = row_fields(ra), row_fields(rb)
-        changed = bool(ra and rb) and not _fields_equal(fa, fb)
+        # A busy / token-rejected reply is not an answer of the build: never counted changed or broken.
+        comparable = bool(ra and rb) and not any((r.get("status") in ("busy", "auth")) for r in (ra, rb))
+        changed = comparable and not _fields_equal(fa, fb)
         approved_a = None
         approved_b = None
         broken = 0
@@ -457,8 +467,9 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
                 approved_a = bool(mod.cham(fixture_turn.get("ky_vong"), ra.get("that"), so_ngay=so_ngay)[0])
             if rb is not None:
                 approved_b = bool(mod.cham(fixture_turn.get("ky_vong"), rb.get("that"), so_ngay=so_ngay)[0])
-            broken = 1 if (approved_a and not approved_b) else 0
+            broken = 1 if (comparable and approved_a and not approved_b) else 0
         totals["turns"] += 1
+        totals["not_comparable"] += 0 if comparable else 1
         totals["changed"] += 1 if changed else 0
         totals["broken"] += broken
         if _busyish(ra) and _is_period_menu(mod, ra):
@@ -473,6 +484,8 @@ def compare_runs(a_path, b_path, input_path, approved_path=None):
                 totals["errors_500_" + suffix] += 1
             if row.get("status") == "busy":
                 totals["busy_" + suffix] += 1
+            if row.get("status") == "auth":
+                totals["auth_" + suffix] += 1
         rows.append({"key": key, "question": turn_question(turn),
                      "a": fa, "b": fb, "changed": changed,
                      "approved_a": approved_a, "approved_b": approved_b,
@@ -535,6 +548,7 @@ def write_markdown(result, path):
     for name in ("turns", "changed", "broken", "scored", "other_day",
                  "menu_period_busy_a", "menu_period_busy_b",
                  "errors_500_a", "errors_500_b", "busy_a", "busy_b",
+                 "auth_a", "auth_b", "not_comparable",
                  "missing_a", "missing_b"):
         lines.append("- %s: %s" % (name, totals[name]))
     for note in result["notes"]:
@@ -559,10 +573,10 @@ def write_markdown(result, path):
 
 def summarize_run(path):
     rows = [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
-    totals = {"turns": len(rows), "ok": 0, "busy": 0, "error": 0,
+    totals = {"turns": len(rows), "ok": 0, "busy": 0, "error": 0, "auth": 0,
               "errors_500": 0, "needs_period": 0}
     for row in rows:
-        if row.get("status") in ("ok", "busy", "error"):
+        if row.get("status") in ("ok", "busy", "error", "auth"):
             totals[row["status"]] += 1
         if row.get("is_500") or row.get("has_traceback"):
             totals["errors_500"] += 1
