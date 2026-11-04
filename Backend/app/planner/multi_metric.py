@@ -24,10 +24,15 @@ the prior frame carries a usable period. A period is usable when
 thoi_gian is a dict whose kieu is present and is not khong_co.
 A frame without a usable period inherits the prior frame period.
 
-Keys that are not in ontology.metrics (including the extra keys
-listed under khung.chi_so_them) have no entity, so they follow the
-same no_tool path as any other key without a tool: there is no
-special branch for them.
+Tool choice reads the single tool-to-metric source in tools.yaml: a key
+is served by the tools whose metrics list contains it, preferring the
+tool whose entity equals the key's ontology entity, else the first such
+tool in tools.yaml order. Keys that are not in ontology.metrics
+(including the extra keys listed under khung.chi_so_them) have no
+ontology entity, so they use the first tool in that order. A key whose
+chosen tool's entity is not in runnable_entities (when given) is not
+run in the multi-metric path: it is reported as unsupported with reason
+ask_separately, while the other runs still execute.
 
 Configuration errors: a missing or non-dict khung, a missing or
 non-dict metrics section, or a missing or non-integer
@@ -56,8 +61,40 @@ def _usable_period(frame: Any) -> Optional[Dict[str, Any]]:
     return period
 
 
+def _tool_for_metric(tools: Any, key: str, entity: Any) -> Optional[str]:
+    """Return the name of the tool serving a metric key, else None.
+
+    Candidates are the tools whose tools.yaml metrics list contains the
+    key, in tools.yaml order. Among them, prefer the tool whose entity
+    equals the key's ontology entity; when no candidate has that entity,
+    use the first candidate. A key with no candidate has no tool."""
+    if not isinstance(tools, list) or not isinstance(key, str) or not key.strip():
+        return None
+    key = key.strip()
+    wanted = entity.strip() if isinstance(entity, str) else ""
+    first: Optional[str] = None
+    for tool in tools:
+        if not isinstance(tool, dict):
+            continue
+        metrics = tool.get("metrics")
+        if not isinstance(metrics, list):
+            continue
+        if key not in [str(m).strip() for m in metrics if isinstance(m, str)]:
+            continue
+        tool_name = tool.get("name")
+        if not (isinstance(tool_name, str) and tool_name.strip()):
+            continue
+        tool_name = tool_name.strip()
+        if first is None:
+            first = tool_name
+        tool_entity = tool.get("entity")
+        if wanted and isinstance(tool_entity, str) and tool_entity.strip() == wanted:
+            return tool_name
+    return first
+
+
 def _tool_for_entity(tools: Any, entity: str) -> Optional[str]:
-    """Return the name of the first tool serving the entity, else None."""
+    """Backward-compatible wrapper: first tool serving the entity, else None."""
     if not isinstance(tools, list):
         return None
     for tool in tools:
@@ -74,7 +111,7 @@ def _tool_for_entity(tools: Any, entity: str) -> Optional[str]:
     return None
 
 
-def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None) -> Dict[str, Any]:
+def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None, runnable_entities: Any = None) -> Dict[str, Any]:
     """Plan one tool run per distinct metric key that has a tool."""
     if not isinstance(ontology, dict):
         raise ValueError("metrics")
@@ -119,7 +156,17 @@ def plan_metrics(frame: Any, ontology: Any, tools: Any, prior_frame: Any = None)
         entity = definition.get("entity") if isinstance(definition, dict) else None
         if isinstance(entity, str):
             entity = entity.strip()
-        tool_name = _tool_for_entity(tools, entity) if entity else None
+        tool_name = _tool_for_metric(tools, key, entity)
+        if tool_name is not None and runnable_entities is not None:
+            runnable = {str(x).strip() for x in runnable_entities if isinstance(x, str) and str(x).strip()} if isinstance(runnable_entities, (list, tuple, set, frozenset)) else set()
+            tool_entity = None
+            for tool in tools if isinstance(tools, list) else []:
+                if isinstance(tool, dict) and str(tool.get("name") or "").strip() == tool_name:
+                    tool_entity = tool.get("entity")
+                    break
+            if not (isinstance(tool_entity, str) and tool_entity.strip() in runnable):
+                unsupported.append({"name": key, "reason": "ask_separately"})
+                continue
         if tool_name is not None:
             runs.append({"metric": key, "tool": tool_name, "args": {}})
         else:

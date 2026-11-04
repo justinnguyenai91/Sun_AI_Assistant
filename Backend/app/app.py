@@ -5415,7 +5415,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         from app.planner.domain_registry import get_registry as _greg_bong
                         from app.planner.multi_metric import plan_metrics as _plan_bong
 
-                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None)
+                        from app.planner.query_builder import QueryBuilder as _qb_bong
+                        _runnable_bong = {str(t.get("entity")).strip() for t in _qb_bong()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
+                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong)
                         logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
@@ -5448,7 +5450,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         from app.planner.domain_registry import get_registry as _greg_mm
                         from app.planner.multi_metric import plan_metrics as _plan_metrics_mm
 
-                        _mm_plan = _plan_metrics_mm(_mm_frame,getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior)
+                        from app.planner.query_builder import QueryBuilder as _qb_mm
+                        _runnable_mm = {str(t.get("entity")).strip() for t in _qb_mm()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
+                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm)
                     except Exception as _e_mm:
                         logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
                         _mm_plan = None
@@ -5465,10 +5469,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _items = []
                             for _u in _mm_unsup:
                                 _name = str(_u.get("name") or "")
-                                if _u.get("reason") == "no_tool":
-                                    _items.append("%s (%s)" % (_nhan_mm(_name, _lg), ktl.cau("multi_reason_no_tool", _lg)))
-                                else:
+                                _reason = str(_u.get("reason") or "")
+                                if _reason == "not_recognized":
                                     _items.append("%s (%s)" % (_name, ktl.cau("multi_reason_not_recognized", _lg)))
+                                else:
+                                    _items.append("%s (%s)" % (_nhan_mm(_name, _lg), ktl.cau("multi_reason_" + _reason, _lg)))
                             return ", ".join(_items)
 
                         _mm_unsup_line = ktl.cau("multi_unsupported", locale, names=_mm_unsup_names(locale)) if _mm_unsup else ""

@@ -487,6 +487,7 @@ _CAU: Dict[str, tuple] = {
                           "아직 답변할 수 없습니다: %(names)s."),
     "multi_reason_no_tool": ("chưa có công cụ", "no tool yet", "도구 없음"),
     "multi_reason_not_recognized": ("chưa nhận ra chỉ số này", "metric not recognised", "지표를 인식하지 못함"),
+    "multi_reason_ask_separately": ("cần hỏi riêng", "ask separately", "별도 질문 필요"),
     "multi_clarify_no_period": (
         "Bạn cho mình mốc thời gian của câu này nhé (ví dụ hôm nay, tuần này, ngày 20/10).",
         "Please tell me the period for this question (for example today, this week, 20/10).",
@@ -2147,6 +2148,9 @@ _CAU: Dict[str, tuple] = {
     'ds_dm_rong': ('Mình chưa đọc được danh mục máy của nhà máy này nên chưa xác định được máy. Bạn thử lại sau nhé.',
           "I could not read this factory's machine list, so I cannot identify the machine. Please retry later.",
           '이 공장의 설비 목록을 읽지 못해 설비를 특정할 수 없습니다. 잠시 후 다시 시도해 주세요.'),
+    'ds_hoi_may': ('Bạn muốn đếm serial cho máy nào? Bạn cho mình tên máy nhé.',
+          'Which machine do you want to count serials for? Please give me the machine name.',
+          '어느 설비의 시리얼을 집계할까요? 설비 이름을 알려 주세요.'),
     'ds_nhieu_may': ('Có nhiều máy khớp, bạn chọn một máy:\n%(ten)s',
           'Several machines match, please pick one:\n%(ten)s',
           '일치하는 설비가 여러 대입니다. 하나를 선택해 주세요:\n%(ten)s'),

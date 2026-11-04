@@ -6,6 +6,13 @@
 #
 # Moi cong cu tro ve mot "loai du lieu" (entity) da co san template trong
 # templates.yaml — day chi la lop CHON, khong phai lop truy van moi.
+#
+# metrics: the single tool-to-metric source. A tool's metrics list names
+# every metric key it can answer; tool_selector._align_tool_with_frame_metrics
+# and planner.multi_metric._tool_for_metric read only this field (never a
+# hard-coded list). metrics is NOT printed in the prompt (_tool_lines only
+# prints desc/group_by/extra). Tools without metrics are chosen by other
+# criteria and are skipped by the metric-alignment rule.
 
 # B66 (vong sua): chu de KHAC lam cau co chu "serial" khong con la "dem serial cua may trong khung gio".
 # Moi muc la regex, so tren cau da bo dau + ha chu thuong (Han giu nguyen); khop mot muc la tool_selector.dem_serial_plan
@@ -37,38 +44,45 @@ common_args:
 tools:
   - name: san_luong
     entity: production
-    desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so lan quet tem"
+    metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
+    desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)"
 
   - name: lich_san_xuat
     entity: production_schedule
+    metrics: [plan_qty, actual_production_qty]
     desc: "Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt)"
     group_by: []
 
   - name: loi
     entity: defect
+    metrics: [defect_count, defect_percent, defect_ppm, scrap_qty, yield_rate, total_loss_qty]
     desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
     group_by: [symptom, line, model, month, date, shift]
 
   - name: oee
     entity: oee
+    metrics: [oee, availability_rate, performance_rate, quality_rate]
     desc: "OEE va ba thanh phan OA / OP / OQ"
     group_by: [line, shift, month, date]
 
   - name: dung_may
     entity: loss_time
+    metrics: [loss_minutes, downtime_hours]
     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
     group_by: [equipment, line, shift, month, process]
 
   - name: nhap_kho
     entity: goods_receipt
+    metrics: [plan_qty]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay"
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
     entity: goods_issue
+    metrics: [plan_qty]
     desc: "Xuat kho cho khach / nha cung cap / noi bo"
     group_by: [material, partner, partner_type, month, date, status]
 
@@ -132,7 +146,8 @@ tools:
   # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
   - name: dem_serial
     entity: serial_count
-    desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong cua MOT may / node trong mot khung gio (tu gio den gio) hoac theo ca, theo ket qua san xuat ghi nhan"
+    metrics: [so_serial, so_luot_quet, actual_production_qty]
+    desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
     group_by: []
 
   # B10s2b1: Sun tu viet SQL tren kho ban sao MES production (tra_kho_llm). CHI hien khi TRA_KHO_CHAT bat

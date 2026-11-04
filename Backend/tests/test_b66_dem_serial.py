@@ -191,7 +191,7 @@ check("4 hai may -> hoi lai liet ke, 0 luot MES", isinstance(r4.get("loi"), D.Ho
       and not e4.calls, r4["chat_text"])
 e4 = Env(DATA, find=tw())
 r4 = e4.run(text="máy abc xyz 99 bao nhiêu serial")
-check("4 khong co may -> 'không thấy', 0 luot MES", isinstance(r4.get("loi"), D.KhongThay) and "không thấy" in r4["chat_text"] and not e4.calls)
+check("4 khong co may -> hoi may (G4: tim_may khong_thay=False, khong noi 'khong thay may ban nhac'), 0 luot MES", isinstance(r4.get("loi"), D.HoiLai) and "máy nào" in r4["chat_text"] and not e4.calls)
 e4 = Env(DATA, find=tw(), dm=[])
 r4 = e4.run()
 check("4 danh muc rong -> khong doan", isinstance(r4.get("loi"), D.KhongThay) and not e4.calls)

@@ -11,7 +11,7 @@ language understanding to the LLM frame (tier 1); tier 2 is a pure function over
     no Hangul / Vietnamese-accented / any non-ASCII text, no regex.
   - module missing -> SAI (not a crash).
 
-ALLOWED is the data-contract vocabulary of plan_metrics (result keys, frame keys, the two reasons). It is NOT a language list.
+ALLOWED is the data-contract vocabulary of plan_metrics (result keys, frame keys, the three reasons). It is NOT a language list. G4 adds ask_separately as a third reason (a key whose tool has no template in the multi-metric path). 
 If Muse needs another contract key, that is a design change: ask Opus, do not extend this set from the code lane.
 
 Mutation for the grader: add `_SEP = (",", ";", "va", "hay", "和", "와")` or a regex string to multi_metric.py -> at least the
@@ -52,7 +52,7 @@ PATH = os.environ.get("MULTI_METRIC_PATH") or os.path.join(BACKEND, "app", "plan
 # data-contract vocabulary of plan_metrics (see test_multi_metric_acceptance.py docstring)
 ALLOWED = {
     "", "runs", "unsupported", "clarify", "metric", "tool", "args", "name", "reason",
-    "no_tool", "not_recognized",
+    "no_tool", "not_recognized", "ask_separately",
     "chi_so", "chua_hieu", "loai", "nguyen_van", "thoi_gian", "kieu", "cum_ky_nguyen_van", "ky", "khong_co",
     "metrics", "entity", "khung", "max_metrics_per_question", "prior_frame",
     "too_many_metrics", "mixed_periods", "no_period",

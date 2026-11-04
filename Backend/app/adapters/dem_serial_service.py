@@ -853,6 +853,8 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
         if ds:
             ten = "\n".join("• **%s** — %s" % (x["ma"], x["ten"]) for x in ds[:10])
             raise HoiLai("nhieu_may", ten=ten)
+        if not kq.get("khong_thay"):
+            raise HoiLai("hoi_may")
         goi_y = ", ".join(kq["goi_y_nha_may"])
         raise KhongThay("khong_thay_may",
                         goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")

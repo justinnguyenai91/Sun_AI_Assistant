@@ -73,8 +73,10 @@ if plan_metrics is not None:
     check('empty tools plus no period clarifies', r['clarify'] == 'no_period', r)
     r = plan_metrics(frame(['oee'], unknown=['oee']), ONTOLOGY, TOOLS)
     check('unknown text spelled like a key stays free text', runs_of(r) == [('oee', 'oee')] and r['unsupported'] == [{'name': 'oee', 'reason': 'not_recognized'}], r)
-    r = plan_metrics(frame(['so_serial', 'so_luot_quet']), ONTOLOGY, TOOLS)
-    check('chi_so_them keys are no_tool', r['runs'] == [] and r['unsupported'] == [{'name': 'so_serial', 'reason': 'no_tool'}, {'name': 'so_luot_quet', 'reason': 'no_tool'}], r)
+    from app.planner.query_builder import QueryBuilder as _QB
+    _runnable = {str(t.get('entity')) for t in _QB()._mau() if isinstance(t, dict) and t.get('entity')}
+    r = plan_metrics(frame(['so_serial', 'so_luot_quet']), ONTOLOGY, TOOLS, runnable_entities=_runnable)
+    check('chi_so_them keys are ask_separately (G4: dem_serial has no template)', r['runs'] == [] and r['unsupported'] == [{'name': 'so_serial', 'reason': 'ask_separately'}, {'name': 'so_luot_quet', 'reason': 'ask_separately'}], r)
     for name, onto in [('no khung', {'metrics': {}}), ('no metrics', {'khung': {'max_metrics_per_question': 3}}), ('no limit', {'khung': {}, 'metrics': {}}), ('bool limit', {'khung': {'max_metrics_per_question': True}, 'metrics': {}})]:
         try:
             plan_metrics(frame(['defect_count']), onto, TOOLS)

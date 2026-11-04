@@ -2134,6 +2134,56 @@ async def _retry_when_limited(kq: dict, user_input: str, ctx: dict, locale: str)
     logger.info("[Schema] groq limited, waited %.1fs, one retry", wait)
     return await goi_tool_select(user_input, ctx, locale)
 
+def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
+    """Switch a data plan to the single tool whose tools.yaml metrics cover
+    the whole tier-1 frame metric set, when the chosen tool cannot answer
+    any of those keys. No switch when the plan is not data, the frame has
+    no metric keys, the chosen tool has no metrics list (it is chosen by
+    other criteria), the chosen tool already covers at least one key, or
+    the frame keys are covered by zero or several tools (ambiguous: keep
+    the model's choice). No metric list is typed here: every list comes
+    from tools.yaml. A switch also drops group_by dimensions the new tool
+    does not allow."""
+    if not isinstance(plan, dict) or str(plan.get("kind") or "").strip().lower() != "data":
+        return plan
+    if not isinstance(frame, dict):
+        return plan
+    keys: List[str] = []
+    for raw in (frame.get("chi_so") or []):
+        key = str(raw).strip() if isinstance(raw, str) else ""
+        if key and key not in keys:
+            keys.append(key)
+    if not keys:
+        return plan
+    current = tool_by_name(plan.get("tool"))
+    if not current:
+        return plan
+    current_metrics = [str(m).strip() for m in (current.get("metrics") or []) if isinstance(m, str) and str(m).strip()]
+    if not current_metrics or any(key in current_metrics for key in keys):
+        return plan
+    candidates = []
+    for tool in tools():
+        if not isinstance(tool, dict):
+            continue
+        tool_metrics = {str(m).strip() for m in (tool.get("metrics") or []) if isinstance(m, str) and str(m).strip()}
+        if tool_metrics and set(keys) <= tool_metrics:
+            candidates.append(tool)
+    if len(candidates) != 1:
+        return plan
+    candidate = candidates[0]
+    args = dict(plan.get("args") or {}) if isinstance(plan.get("args"), dict) else {}
+    allowed = [str(g) for g in (candidate.get("group_by") or [])]
+    if "group_by" in args:
+        kept = [g for g in args.get("group_by") if str(g) in allowed] if isinstance(args.get("group_by"), list) else []
+        if kept:
+            args["group_by"] = kept
+        else:
+            args.pop("group_by", None)
+    logger.info("[Schema] tool aligned by frame metrics: %s -> %s for %s", plan.get("tool"), candidate.get("name"), ",".join(keys))
+    return dict(plan, tool=candidate.get("name"), entity=candidate.get("entity"), args=args)
+
+
+
 
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule parsers
@@ -2179,6 +2229,8 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None
+    _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
+    plan = _align_tool_with_frame_metrics(plan, _frame)
     # 1B.5: the LLM chose the tool; rule parsers of these tools only extract their codes / windows
     rule_plan = _rule_tool_params(plan, user_input, ctx)
     if rule_plan is not None:

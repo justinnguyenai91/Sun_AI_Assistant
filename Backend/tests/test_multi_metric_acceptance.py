@@ -12,8 +12,9 @@ Contract under test (docs/phien/thiet-ke-3.5-nhieu-chi-so.md section 4, 5, 8):
   - frame = an already-sanitised tier-1 frame (hieu_cau.kiem_khung output): frame["chi_so"] = metric keys of the closed set
     ontology.metrics, frame["chua_hieu"] = [{"nguyen_van", "loai"}], frame["thoi_gian"] / cum_ky_nguyen_van = shared period.
   - ontology = the ontology document (registry._doc); tools = tool_selector.tools() style list of {"name", "entity", ...}.
-  - Metric -> tool mapping (same source the single-metric path uses): ontology.metrics.<key>.entity == tools.yaml tool entity.
-    A key is "no_tool" when no tool in `tools` serves its entity.
+  - Metric -> tool mapping (same source the single-metric path uses): tools.yaml tool metrics lists; among tools
+    whose metrics contain the key, the tool whose entity equals ontology.metrics.<key>.entity wins, else the
+    first such tool in tools.yaml order. A key is "no_tool" when no tool in `tools` has the key in its metrics list.
   - One run per distinct key that has a tool, in the order the LLM gave them. A key without a tool -> unsupported (no_tool),
     never a run. A chua_hieu item with loai "chi_so" -> unsupported (not_recognized), name == its nguyen_van verbatim.
   - Limit ontology.khung.max_metrics_per_question (distinct keys): above it -> clarify. A chua_hieu item with loai "ky"
