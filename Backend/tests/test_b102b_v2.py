@@ -123,68 +123,10 @@ kq_moi = chay_probe(BACKEND, CHUOI)
 check("probe cay hien tai chay duoc", bool(kq_moi))
 kiem(kq_moi)
 
-# ---------------------------------------------------------------- don vi: bo doc o thieu + ham dung chung
+# retired 1B: U1-U7 (unit checks of _chi_co_nha_may / _cho_lam_ro_luu / _cho_lam_ro_ghep, 12 checks) and S1-S3 (static
+# checks that every needs_* gate stores the pending question, 3 checks): the pending-question regex readers and writes
+# are removed; the selector answers the ask_back turn from its HISTORY window (chains A, C, D below cover the behaviour).
 sys.path.insert(0, BACKEND)
-os.environ.setdefault("BACKEND", "groq")
-os.environ.setdefault("PORT", "8000")
-os.environ.setdefault("RATE_LIMIT", "100000")
-os.environ.setdefault("ALLOW_ORIGINS", "http://localhost")
-os.environ.setdefault("API_KEYS", "khoa-b102b-v2")
-os.environ.setdefault("MES_FACTORY_BASE_URLS", json.dumps({"TMS": "http://a.invalid", "FAC01": "http://a.invalid",
-                                                         "DJVN": "http://b.invalid", "DJVN1": "http://b.invalid"}))
-os.environ.setdefault("REDIS_ENABLED", "false")
-os.environ.setdefault("DATABASE_ENABLED", "false")
-from app import app as appmod  # noqa: E402
-
-
-class _Kho:
-    def __init__(self):
-        self.d = {}
-
-    async def get(self, k):
-        return self.d.get(k)
-
-    async def set(self, k, v, ttl=None):
-        self.d[k] = v
-
-    async def delete(self, k):
-        self.d.pop(k, None)
-
-
-def chay(co):
-    return asyncio.new_event_loop().run_until_complete(co)
-
-
-f = appmod._chi_co_nha_may
-check("U1 'TMS' la cau chi co nha may", (f("TMS") or {}).get("text") == "TMS")
-check("U1 'nha may DJVN nhe' la cau chi co nha may", (f("nhà máy DJVN nhé") or {}).get("text") == "DJVN")
-check("U1 'TMS va DJVN' -> hai ma", (f("TMS và DJVN") or {}).get("text") == "TMS DJVN")
-for xau in ("sản lượng TMS", "", "hôm qua", "TMS " + "x" * 300, "cho tôi xem TMS", None, 5):
-    check("U2 %r KHONG phai cau chi co nha may" % (xau,), f(xau) is None)
-K = appmod._cho_ky_key("s1", "u1")
-kho = _Kho()
-chay(appmod._cho_lam_ro_luu("s1", "sản lượng tháng 9/2026", kho, "u1", ("nha_may",)))
-check("U3 luu JSON {cau, thieu}", json.loads(kho.d[K]) == {"cau": "sản lượng tháng 9/2026", "thieu": ["nha_may"]})
-check("U3 o thieu nha_may: tra loi 'TMS' -> ghep", chay(appmod._cho_lam_ro_ghep("s1", "TMS", kho, "u1")) == "sản lượng tháng 9/2026 TMS")
-check("U3 doc xong xoa khoa", K not in kho.d)
-chay(appmod._cho_lam_ro_luu("s1", "sản lượng tháng 9/2026", kho, "u1", ("nha_may",)))
-check("U4 o thieu nha_may: tra loi 'thang 8/2026' (la ky) -> KHONG ghep, xoa khoa",
-      chay(appmod._cho_lam_ro_ghep("s1", "tháng 8/2026", kho, "u1")) is None and K not in kho.d)
-chay(appmod._cho_lam_ro_luu("s1", "sản lượng TMS", kho, "u1", ("ky",)))
-check("U5 o thieu ky: 'TMS' -> khong ghep", chay(appmod._cho_lam_ro_ghep("s1", "DJVN", kho, "u1")) is None)
-kho.d[K] = "sản lượng theo line"  # khoa dang cu (B53b1) = chuoi tron, thieu ky
-check("U6 khoa dang cu (chuoi tron) van ghep voi ky", chay(appmod._cho_lam_ro_ghep("s1", "tháng 8/2026", kho, "u1")) == "sản lượng theo line tháng 8/2026")
-kho.d[K] = "{hong json"
-check("U7 JSON hong -> None, khong no", chay(appmod._cho_lam_ro_ghep("s1", "TMS", kho, "u1")) is None)
-
-# ---------------------------------------------------------------- tinh: MOI cong hoi lai truoc planner khai bao o thieu
-src = open(os.path.join(BACKEND, "app", "app.py"), encoding="utf-8").read()
-for m in re.finditer(r'"needs_(factory|period)": True', src):
-    truoc = src[max(0, m.start() - 1800):m.start()]
-    check("S1 cong needs_%s o vi tri %d goi _cho_lam_ro_luu truoc khi tra" % (m.group(1), m.start()), "_cho_lam_ro_luu(" in truoc)
-# 3.2-R intraday and LEAD-44 scan_count each add a factory gate; both call _cho_lam_ro_luu first (S1)
-check("S2 co du 7 cong (6 nha may, incl. 3.2-R intraday + LEAD-44 scan_count, + 1 ky)", len(re.findall(r'"needs_(?:factory|period)": True', src)) == 7)
-check("S3 khong con noi nao goi _cho_ky_luu ngoai dinh nghia", src.count("_cho_ky_luu(") == 1)
 
 # ---------------------------------------------------------------- ban goc 61f4bd48 phai DO
 tmp = tempfile.mkdtemp(prefix="b102bv2_goc_")
@@ -213,10 +155,8 @@ finally:
 
 # ---------------------------------------------------------------- dot bien (ban sao trong mkdtemp)
 CTXM, PL = "app/planner/context_manager.py", "app/planner/planner.py"
-GATE = 'await _cho_lam_ro_luu(session_id, user_input, _rc_ck, user_id, ("nha_may",))  # B102b v2: giu phan da hieu'
 DOT_BIEN = {
-    "cong nha may khong luu cau cho": ([("app/app.py", GATE, "pass", 4)], ["v2_nm_giu_ky", "v2_nm_giu_ky_dj", "v2_hai_cong"]),
-    "bo doc o thieu nha_may": ([("app/app.py", '"nha_may": _chi_co_nha_may}', "}")], ["v2_nm_giu_ky", "v2_hai_cong"]),
+    # retired 1B: mutants 'cong nha may khong luu cau cho' and 'bo doc o thieu nha_may' (their targets were removed)
     "khong chot ke hoach ca yeu cau": ([(PL, "            _chot_ke_hoach_nhieu_nha_may(codes)\n", "")], ["v2_mf_pham_vi", "v2_mf_ca_hai_loi"]),
     "khong xoa pham vi nhieu nha may o cau mot nha may": ([(CTXM, '        updates["factory_codes"] = [str(x)', '        _bo = [str(x)')],
                                                           ["v2_mf_roi_mot", "v2_mf_roi_mot_lai_mf"]),

@@ -31,6 +31,16 @@ MOI = [
                                     ("theo line thì sao?", OK, {"fc": ""})]),
 ]
 P.CHUOI[:] = MOI
+# 1B gate F: plans a correct LLM returns for the extra questions of these chains (the shared ones live in P.PLANS)
+P.PLANS.update({
+    "nhà máy DJVN nhé": P.mp.plan("san_luong", "DJVN", follow=True, nm="DJVN"),
+    # the B100 cho_bo_sung merge still runs before the selector: the selector gets the merged question
+    "sản lượng hôm qua DJVN": P.mp.plan("san_luong", "DJVN", P.mp.cal("hôm qua", "ngay", "truoc"), nm="DJVN"),
+    "sản lượng hôm qua TMS": P.mp.plan("san_luong", "TMS", P.mp.cal("hôm qua", "ngay", "truoc"), nm="TMS"),
+    # B108 correct_question rewrites "thế còn DJVN?" into the previous question + the new factory (before the selector)
+    "sản lượng tháng 9/2026 DJVN": P.mp.plan("san_luong", "DJVN", P.mp.named("tháng 9/2026"), nm="DJVN"),
+    "tháng 8/2026": P.mp.plan("san_luong", per=P.mp.named("tháng 8/2026"), follow=True),
+})
 
 if __name__ == "__main__":
     _chon = set(x for x in (sys.argv[2].split(",") if len(sys.argv) > 2 else []) if x)
