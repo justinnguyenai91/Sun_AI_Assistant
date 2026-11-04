@@ -360,8 +360,8 @@ check("L_scope_rule_present", any("DANH MUC" in ln and "->" in ln for ln in rule
 check("L_scope_rule_general_no_typed_key",
       bool(rule_lines) and all(all(not re.search(r"(?<![a-z_])" + re.escape(k) + r"(?![a-z_])", ln)
                                    for k in SCOPE_DEF) for ln in rule_lines), str(rule_lines))
-cat_expected = ("loai_nhap=" + "/".join(str(g) for g in SCOPE_DEF["loai_nhap"]["gia_tri"])
-                + " (cong cu " + ",".join(str(c) for c in SCOPE_DEF["loai_nhap"]["cong_cu"]) + ")")
+cat_expected = ("loai_nhap[" + ",".join(str(c) for c in SCOPE_DEF["loai_nhap"]["cong_cu"]) + "]="
+                + "/".join(str(g) for g in SCOPE_DEF["loai_nhap"]["gia_tri"]))
 check("L_catalogue_matches_ontology", cat_expected in sys_l, cat_expected)
 from app.planner.domain_registry import get_registry as _greg_l  # noqa: E402
 
@@ -375,7 +375,7 @@ try:
 finally:
     reg_l._doc = orig_doc
 check("L_catalogue_follows_ontology",
-      "loai_thu_moi=thu_moi (cong cu nhap_kho)" in dm_patched and "loai_thu_moi" not in ts._khung_danh_muc(),
+      "loai_thu_moi[nhap_kho]=thu_moi" in dm_patched and "loai_thu_moi" not in ts._khung_danh_muc(),
       dm_patched)
 
 print("DAT \u2014 0 loi / %d ca" % CA[0] if not LOI else "CO LOI \u2014 %d loi / %d ca" % (len(LOI), CA[0]))

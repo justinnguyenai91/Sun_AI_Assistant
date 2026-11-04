@@ -570,7 +570,7 @@ _RULES_KHUNG = (
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
     "- cach_dung -> kind=chat.\n"
-    "- Cum pham_vi DANH MUC -> pham_vi, khong chua_hieu.\n"
+    "- Cau noi gia tri pham_vi cua cong cu da chon (DANH MUC) -> BAT BUOC ghi pham_vi, khong chua_hieu.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
@@ -610,8 +610,9 @@ def _khung_danh_muc() -> str:
             loai = [x for x in loai if x not in _LOAI_THEM_51]
         return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s | loai_cau them: %s\n" % (
             ", ".join(loai),
-            "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
-                                                ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])))
+            # 1B-G6b (S2): key[tools]=values, compact so the rule below fits the prompt budget
+            "; ".join("%s[%s]=%s" % (kk, ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])),
+                                     "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})))
                       for kk, vv in pv.items() if isinstance(vv, dict)),
             ", ".join(str(x) for x in (k.get("chi_so_them") or [])),
             ", ".join(str(x) for x in (k.get("loai_cau_them") or []))))
