@@ -181,7 +181,8 @@ check("F2_chat_untouched", ts._factory_from_frame({"kind": "chat"}, FRAME) == {"
 check("F2_no_frame", ts._factory_from_frame(dict(EMPTY), None) == EMPTY)
 
 # O1 an object no tool describes goes to chat, never to a look-alike tool (L0 "purchase order cua TMS" -> san_luong)
-check("O1_no_lookalike_tool", "purchase order KHONG phai san luong" in ts._RULES and "kind=chat; KHONG doi sang" in ts._RULES)
+# 1B-G1 removed the hand-written purchase-order line (purchase = nhap_kho default purchase, tools.yaml desc)
+check("O1_no_lookalike_tool", "purchase order" not in ts._RULES and "kind=chat, KHONG doi sang" in ts._RULES)
 
 # C1 a factory name the model put in args.model / line / equipment becomes the factory (MUSE-R-1BH4 q2)
 use_keys(PROD_KEYS)

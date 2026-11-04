@@ -1039,6 +1039,9 @@ BASELINE_BO_SUNG_1BG1 = {
         '254abebd3bbe': 1,
         'a978eff66bcc': 1,
         '28538a27b02d': 1,
+        # 1B-G4: multi_reason_ask_separately / ds_hoi_may (shared source)
+        '5180fed80e01': 1,
+        'cf52c79629f3': 1,
     },
 }
 for _f, _cnt in BASELINE_BO_SUNG_1BG1.items():

@@ -138,8 +138,12 @@ _expected = []
 for _t in TOOLS:
     _gb = ", ".join(_t.get("group_by") or []) or "khong"
     _extra = " | ".join("%s: %s" % (k, v) for k, v in (_t.get("extra") or {}).items())
-    _expected.append("- %s: %s | group_by cho phep: %s%s" % (_t["name"], _t.get("desc") or "", _gb, (" | " + _extra) if _extra else ""))
-check("prompt tool lines built only from desc/group_by/extra", _lines == _expected)
+    _suffix = (" | " + _extra) if _extra else ""
+    _req = ", ".join(str(x) for x in (_t.get("requires_one") or []) if str(x).strip())
+    if _req:  # 1B-G1 prints requires_one on the tool line
+        _suffix += " | requires_one: " + _req
+    _expected.append("- %s: %s | group_by cho phep: %s%s" % (_t["name"], _t.get("desc") or "", _gb, _suffix))
+check("prompt tool lines built only from desc/group_by/extra/requires_one", _lines == _expected)
 
 
 # --- giai_may: no machine named / named but not found / ambiguous ---
