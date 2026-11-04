@@ -406,6 +406,14 @@ class WhService:
         fpk = fdef.get("factoryPks") or f"{mes_code}-6"
         common = {"factoryCode": mes_code, "factoryPks": fpk, "from": date_from, "to": date_to}
         raw = str(plan.get("raw_query") or "").lower()
+        # 1B-G6b: frame scope carried in filters by the planner (DecisionEngine
+        # keeps semantic params as filters); a direct plan may carry it at top
+        # level or under params. When present it replaces the wording regex.
+        _scope = {}
+        for _src in (filters, plan.get("params") if isinstance(plan.get("params"), dict) else {}, plan):
+            if isinstance(_src, dict) and isinstance(_src.get("_scope"), dict):
+                _scope = _src["_scope"]
+                break
 
         if view == "gr":
             purchase, production = await asyncio.gather(
@@ -413,8 +421,11 @@ class WhService:
                 self._fetch(factory, "/gr/production/search", {**common, "grStatuses": GR_GI_STATUSES}),
             )
             rows = self._norm_gr(purchase, "PURCHASE") + self._norm_gr(production, "PRODUCTION")
-            # "nhập kho mua hàng" / "nhập kho sản xuất" narrow the type
-            if re.search(r"mua\s*h[àa]ng|purchase", raw):
+            # Frame scope wins; the wording regex below is only the fallback
+            # when the frame carries no loai_nhap key (frame mode off).
+            if _scope.get("loai_nhap") is not None:
+                rows = [r for r in rows if r["type"] == _scope["loai_nhap"]]
+            elif re.search(r"mua\s*h[àa]ng|purchase", raw):
                 rows = [r for r in rows if r["type"] == "PURCHASE"]
             elif re.search(r"s[ảa]n\s*xu[ấa]t|production|inhouse", raw):
                 rows = [r for r in rows if r["type"] == "PRODUCTION"]
@@ -422,8 +433,11 @@ class WhService:
         elif view == "gi":
             raw_gi = await self._fetch(factory, "/gi/shipping/search", {**common, "giStatuses": GR_GI_STATUSES})
             rows = self._norm_gi(raw_gi)
-            m = re.search(r"vendor|nh[àa]\s*cung\s*c[ấa]p|gia\s*c[ôo]ng|outsourc", raw)
-            if m:
+            # Frame scope wins; the wording regex below is only the fallback
+            # when the frame carries no loai_doi_tac key (frame mode off).
+            if _scope.get("loai_doi_tac") is not None:
+                rows = [r for r in rows if r["partner_type"] == _scope["loai_doi_tac"]]
+            elif re.search(r"vendor|nh[àa]\s*cung\s*c[ấa]p|gia\s*c[ôo]ng|outsourc", raw):
                 rows = [r for r in rows if r["partner_type"] == "VENDOR"]
             elif re.search(r"kh[áa]ch\s*h[àa]ng|customer", raw):
                 rows = [r for r in rows if r["partner_type"] == "CUSTOMER"]
@@ -433,9 +447,14 @@ class WhService:
         elif view == "inspection":
             raw_ins = await self._fetch(factory, "/inspection/search", common)
             rows = self._norm_inspection(raw_ins)
-            m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
-            if m:
-                rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
+            # Frame scope wins; the wording regex below is only the fallback
+            # when the frame carries no loai_kiem_tra key (frame mode off).
+            if _scope.get("loai_kiem_tra") is not None:
+                rows = [r for r in rows if r["qc_type"] == _scope["loai_kiem_tra"]]
+            else:
+                m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
+                if m:
+                    rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
             result = self._view_inspection(rows, dims)
         elif view == "pm":
             raw_pm = await self._fetch(factory, "/pm-result/search", {**common, "approvalStatuses": PM_APPROVAL_STATUSES})

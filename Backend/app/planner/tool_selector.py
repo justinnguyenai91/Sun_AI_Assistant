@@ -1529,6 +1529,77 @@ def _schedule_dependent_reasons() -> set:
     return {str(x).strip() for x in raw if str(x).strip()}
 
 
+def _ontology_khung() -> dict:
+    """The khung section of ontology.yaml, cached by file stamp like _doc."""
+    global _ONT_DOC, _ONT_STAMP
+    try:
+        st = _ONTOLOGY.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if _ONT_DOC is None or stamp != _ONT_STAMP:
+        try:
+            with _ONTOLOGY.open("r", encoding="utf-8") as f:
+                _ONT_DOC = nap_chat(f) or {}
+        except Exception:
+            return {}
+        _ONT_STAMP = stamp
+    khung = _ONT_DOC.get("khung") if isinstance(_ONT_DOC, dict) else None
+    return khung if isinstance(khung, dict) else {}
+
+
+def frame_scope_params(khung: Any, tool: Any) -> Dict[str, Any]:
+    """Translate a cleaned frame into plan parameters (1B-G6b).
+
+    For each key of khung.pham_vi whose ontology entry lists this tool in
+    cong_cu, map the frame value through the ontology gia_tri table to the
+    API code and put it under params["_scope"][key]; an ontology value of
+    None drops the key. khung.hien_thi.ten_ma becomes
+    params["_display"] = {"name_code": "ten" | "ma" | "ca_hai"}. No matching
+    key means no key is set. No table is hardcoded here: every API code
+    comes from ontology.yaml.
+    """
+    params: Dict[str, Any] = {}
+    if not isinstance(khung, dict):
+        return params
+    ont = _ontology_khung()
+    scope: Dict[str, Any] = {}
+    pham_vi_def = ont.get("pham_vi") if isinstance(ont, dict) else None
+    pham_vi = khung.get("pham_vi")
+    if isinstance(pham_vi_def, dict) and isinstance(pham_vi, dict):
+        for key, entry in pham_vi.items():
+            if not isinstance(key, str) or not isinstance(entry, dict):
+                continue
+            spec = pham_vi_def.get(key)
+            if not isinstance(spec, dict):
+                continue
+            tools = spec.get("cong_cu")
+            if not isinstance(tools, list) or str(tool) not in [str(x) for x in tools]:
+                continue
+            values = spec.get("gia_tri")
+            if not isinstance(values, dict):
+                continue
+            raw_value = entry.get("gia_tri")
+            if not isinstance(raw_value, str):
+                continue
+            api_code = values.get(raw_value.strip().lower())
+            if api_code is None:
+                continue
+            scope[key] = api_code
+    if scope:
+        params["_scope"] = scope
+    hien_thi = khung.get("hien_thi")
+    if isinstance(hien_thi, dict):
+        mode = hien_thi.get("ten_ma")
+        if isinstance(mode, str):
+            mode = mode.strip().lower()
+            hien_thi_def = ont.get("hien_thi") if isinstance(ont, dict) else None
+            allowed = hien_thi_def.get("ten_ma") if isinstance(hien_thi_def, dict) else None
+            if isinstance(allowed, list) and mode in [str(x) for x in allowed]:
+                params["_display"] = {"name_code": mode}
+    return params
+
+
 def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
     """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM."""
     if not isinstance(frame, dict):
@@ -2830,6 +2901,8 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
     if _cs:
         params["_frame_metrics"] = _cs
+    # 1B-G6b: the frame scope and name/code display ride next to _frame_metrics.
+    params.update(frame_scope_params(_kh, plan.get("tool") or plan.get("entity")))
     # B73: "chi tiet la loi gi" = hoi LOAI loi (chia symptom), khong phai liet ke tung dong: LLM hay dat detail vi
     # chu "chi tiet" -> group_by [] lam mat chieu symptom ma reconcile_with_text vua them (H1859.10). reconcile da
     # quyet chia symptom thi detail khong duoc xoa no.

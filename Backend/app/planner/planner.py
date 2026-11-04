@@ -300,6 +300,52 @@ def _sanitize_rows(rows):
     return out
 
 
+def apply_display_columns(rows, display):
+    """Hide one side of every code/name column pair, in this one place (1B-G6b).
+
+    Every tool result row passes through Planner._data_phase, which calls
+    this helper, so no service hides columns itself. Pairs are found
+    generically: a *_name column pairs with the same base column (partner /
+    partner_name) or with base_code (material_code / material_name).
+    display is {"name_code": "ten" | "ma" | "ca_hai"} (or the mode string).
+    "ten" drops the code column only when every row carries a non-blank
+    name; a single row without a name keeps both columns for the whole
+    table (never invent a name). "ma" drops the name column. Any other
+    mode, or no pair, leaves the rows unchanged. Input rows are not mutated.
+    """
+    if not isinstance(rows, list) or not rows:
+        return rows
+    mode = display.get("name_code") if isinstance(display, dict) else display
+    mode = str(mode).strip().lower() if isinstance(mode, str) else ""
+    if mode not in ("ten", "ma"):
+        return rows
+    dict_rows = [r for r in rows if isinstance(r, dict)]
+    if not dict_rows:
+        return rows
+    keys = set()
+    for r in dict_rows:
+        keys.update(r.keys())
+    pairs = []
+    for name_col in sorted(k for k in keys if isinstance(k, str) and k.endswith("_name")):
+        base = name_col[:-5]
+        if base in keys:
+            pairs.append((base, name_col))
+        elif base + "_code" in keys:
+            pairs.append((base + "_code", name_col))
+    if not pairs:
+        return rows
+    drop = set()
+    if mode == "ma":
+        drop = {name_col for _code_col, name_col in pairs}
+    else:
+        for code_col, name_col in pairs:
+            if all(isinstance(r.get(name_col), str) and r.get(name_col).strip() for r in dict_rows):
+                drop.add(code_col)
+    if not drop:
+        return rows
+    return [{k: v for k, v in r.items() if k not in drop} if isinstance(r, dict) else r for r in rows]
+
+
 # (nha may, tu, den) -> moc monotonic duoc phep thu ghep OEE lai.
 # Dat khi lan ghep truoc qua cham; xoa khi tac vu ham nong o nen da xong.
 _OEE_SLOW_UNTIL: Dict[tuple, float] = {}
@@ -1446,6 +1492,10 @@ class Planner:
         # endpoint accepts it as a query param, and the OEE service aggregates locally.
         result = apply_scope_filters(result, execution_plan.get("filters") or {})
         result = _chia_nhieu_line(result, execution_plan)
+        # 1B-G6b: the single name/code hiding point for every tool result,
+        # before the response (and answer blocks) are built from these rows.
+        _display = (execution_plan.get("filters") or {}).get("_display") if isinstance(execution_plan, dict) else None
+        result = apply_display_columns(result, _display)
         logger.debug("Planner.data.done", extra={"rows": len(result)})
         return result
 

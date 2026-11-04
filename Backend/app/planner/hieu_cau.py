@@ -566,15 +566,17 @@ def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_
 
 
 def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,
-             cau_bo_dau: str, ca_cfg: Any = None) -> Dict[str, dict]:
+             cau_bo_dau: str, ca_cfg: Any = None, follow_up: bool = False) -> Dict[str, dict]:
     """Moi khoa: co trong ontology, cong cu dang chon nam trong cong_cu cua khoa, gia_tri co trong danh muc, va
     nguyen_van la chuoi con cua cau. Khong co nguyen_van -> chi giu khi khung_truoc co DUNG khoa + gia tri do."""
     out: Dict[str, dict] = {}
-    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+    if not isinstance(danh_muc, dict):
         return out
     truoc = khung_truoc.get("pham_vi") if isinstance(khung_truoc, dict) else None
     truoc = truoc if isinstance(truoc, dict) else {}
-    for khoa, gt in list(v.items())[:10]:
+    # 1B-G6b: a missing pham_vi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    for khoa, gt in list(v.items())[:10] if isinstance(v, dict) else []:
         muc = danh_muc.get(khoa) if isinstance(khoa, str) else None
         if not isinstance(muc, dict) or not isinstance(gt, dict):
             continue
@@ -596,6 +598,26 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
             out[khoa] = {"gia_tri": g}
+    # 1B-G6b follow-up inheritance: when the current frame has no such key at
+    # all, take the previous frame's key/value if this tool is in its cong_cu.
+    # A key the current frame states (even with a different value) always wins.
+    if follow_up:
+        hien = v if isinstance(v, dict) else {}
+        for khoa, muc_truoc in truoc.items():
+            if not isinstance(khoa, str) or khoa in out or khoa in hien:
+                continue
+            muc = danh_muc.get(khoa)
+            if not isinstance(muc, dict) or not isinstance(muc_truoc, dict):
+                continue
+            if tool not in _chuoi_list(muc.get("cong_cu")):
+                continue
+            g_truoc = muc_truoc.get("gia_tri")
+            if not isinstance(g_truoc, str):
+                continue
+            g_truoc = g_truoc.strip().lower()
+            if g_truoc not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            out[khoa] = {"gia_tri": g_truoc}
     return out
 
 
@@ -881,10 +903,15 @@ def _ranh_truoc_vt(n: str, i: int, p: str) -> bool:
     return i <= 0 or not (n[i - 1].isalnum() and p[:1].isalnum())
 
 
-def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:
+def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str], khung_truoc: Any = None,
+              follow_up: bool = False) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+    if not isinstance(danh_muc, dict):
         return out
+    # 1B-G6b: a missing hien_thi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    if not isinstance(v, dict):
+        v = {}
     for k in ("ten_ma", "bieu_do"):
         x = v.get(k)
         if isinstance(x, str) and x.strip().lower() in _chuoi_list(danh_muc.get(k)):
@@ -896,6 +923,14 @@ def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:
     an = [x for x in _loc_danh_sach(v.get("an_cot"), cot_ok) or [] if x not in (cot or [])]
     if an:
         out["an_cot"] = an
+    # 1B-G6b follow-up inheritance: ten_ma is inherited when the current
+    # frame does not state it (unlike pham_vi it is not tool-scoped).
+    if follow_up and "ten_ma" not in out:
+        truoc_ht = khung_truoc.get("hien_thi") if isinstance(khung_truoc, dict) else None
+        if isinstance(truoc_ht, dict):
+            tm = truoc_ht.get("ten_ma")
+            if isinstance(tm, str) and tm.strip().lower() in _chuoi_list(danh_muc.get("ten_ma")):
+                out["ten_ma"] = tm.strip().lower()
     return out
 
 
@@ -1400,9 +1435,11 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     loai_dt = dm.get("doi_tuong_loai")
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
+    follow_up = out.get("tham_chieu_cau_truoc") is True
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
-                              dm.get("ca_dau_hieu"))
-    out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok)
+                              dm.get("ca_dau_hieu"), follow_up=follow_up)
+    out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
+                                  khung_truoc=khung_truoc, follow_up=follow_up)
     out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
     out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
     # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
