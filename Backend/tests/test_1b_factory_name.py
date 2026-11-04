@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+"""STT 9 (supervisor 04/11): a factory NAME written by the model is resolved, never silently dropped.
+
+_validate kept args.factory only when it was a configured key; "DJVN" / "nhà máy TMS" in a deployment
+whose keys are FAC01 / DJVN1 was dropped and the session factory taken -> a DJVN question got TMS numbers.
+Fix: _factory_from_llm resolves the name through the one factory source; unknown -> ask back.
+
+Production keys: TMS / DJVN route to production MES, FAC01 / DJVN1 to the test MES (deploy env), so a
+production deployment must keep "DJVN" as written and never turn it into "DJVN1".
+
+Zero Groq / MES / DB / Redis; URLs are fake 127.0.0.1 strings, nothing is called.
+Cases:
+  P1 production keys: "DJVN" / "TMS" kept as written (never mapped to the test keys)
+  P2 production keys: "nhà máy DJVN" -> DJVN
+  T1 test-only keys (FAC01 / DJVN1): "DJVN" -> DJVN1, "TMS" -> FAC01
+  T2 test-only keys: "nhà máy TMS" -> FAC01
+  U1 unknown name -> missing factory, no args.factory, session factory NOT used (both key sets)
+  U2 no factory from the model -> session factory as before
+  U3 configured key -> kept as before
+  S1 several factories in one value -> no pick, no ask (multi-factory branch decides)
+  E1 _validate on the reported turn "vậy lịch bảo trì tuần này ở nhà máy DJVN" with session TMS -> DJVN
+  M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
+Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
+import io
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+os.environ.update({
+    "BACKEND": "groq", "API_KEYS": "test-key-fn", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true",
+    "DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "GROQ_API_KEYS": "gsk_fake_fn",
+})
+for k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL")]:
+    os.environ.pop(k, None)
+
+from app.planner import scope_filters as sf  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+
+ERRORS = []
+COUNT = [0]
+
+PROD_KEYS = {"TMS": "http://127.0.0.1:9/p1", "FAC01_PROD": "http://127.0.0.1:9/p1",
+             "DJVN": "http://127.0.0.1:9/p2", "DJVN1_PROD": "http://127.0.0.1:9/p2",
+             "FAC01": "http://127.0.0.1:9/t1", "DJVN1": "http://127.0.0.1:9/t2"}
+TEST_KEYS = {"FAC01": "http://127.0.0.1:9/t1", "DJVN1": "http://127.0.0.1:9/t2"}
+
+
+def check(name, ok, detail=""):
+    COUNT[0] += 1
+    if not ok:
+        ERRORS.append(name)
+        print("SAI %s %s" % (name, detail))
+
+
+def use_keys(keys):
+    os.environ["MES_FACTORY_BASE_URLS"] = json.dumps(keys)
+    sf._FACTORY_CACHE = None
+
+
+def validate(fac, session, text="lịch bảo trì tuần này"):
+    args = {"from": "2026-11-02", "to": "2026-11-08"}
+    if fac is not None:
+        args["factory"] = fac
+    return ts._validate({"kind": "data", "tool": "bao_tri", "args": args}, {"factory_code": session}) or {}
+
+
+def fac_of(plan):
+    return (plan.get("args") or {}).get("factory")
+
+
+def run_cases(tag):
+    got = {}
+    use_keys(PROD_KEYS)
+    got["P1_djvn"] = fac_of(validate("DJVN", "TMS"))
+    got["P1_tms"] = fac_of(validate("TMS", "DJVN"))
+    got["P2"] = fac_of(validate("nhà máy DJVN", "TMS"))
+    p = validate("Dongjin Vietnam", "TMS")
+    got["U1_prod"] = (fac_of(p), p.get("missing"))
+    got["U2_prod"] = fac_of(validate(None, "TMS"))
+    got["U3_prod"] = fac_of(validate("DJVN1", "TMS"))
+    got["E1"] = fac_of(validate("DJVN", "TMS", "vậy lịch bảo trì tuần này ở nhà máy DJVN"))
+    use_keys(TEST_KEYS)
+    got["T1_djvn"] = fac_of(validate("DJVN", "FAC01"))
+    got["T1_tms"] = fac_of(validate("TMS", "DJVN1"))
+    got["T2"] = fac_of(validate("nhà máy TMS", "DJVN1"))
+    p = validate("Dongjin Vietnam", "FAC01")
+    got["U1_test"] = (fac_of(p), p.get("missing"))
+    got["U2_test"] = fac_of(validate(None, "FAC01"))
+    got["U3_test"] = fac_of(validate("DJVN1", "FAC01"))
+    return got
+
+
+WANT = {"P1_djvn": "DJVN", "P1_tms": "TMS", "P2": "DJVN", "U1_prod": (None, ["factory"]), "U2_prod": "TMS",
+        "U3_prod": "DJVN1", "E1": "DJVN", "T1_djvn": "DJVN1", "T1_tms": "FAC01", "T2": "FAC01",
+        "U1_test": (None, ["factory"]), "U2_test": "FAC01", "U3_test": "DJVN1"}
+
+got = run_cases("fix")
+for name, want in WANT.items():
+    check(name, got[name] == want, "got %r want %r" % (got[name], want))
+
+# P1 no production -> test mapping on its own, for every name the registry knows
+use_keys(PROD_KEYS)
+check("P1_never_test_key", all(ts._factory_from_llm(n)[0] == n for n in ("TMS", "DJVN")),
+      str([ts._factory_from_llm(n) for n in ("TMS", "DJVN")]))
+check("U1_non_string", ts._factory_from_llm(7) == ("", False) and ts._factory_from_llm(None) == ("", False))
+# S1 several factories in one value: no pick, no ask here (multi-factory branch decides, old behaviour)
+check("S1_several", ts._factory_from_llm("TMS, DJVN") == ("", False), str(ts._factory_from_llm("TMS, DJVN")))
+
+# M mutation: the old rule (not a configured key -> dropped, session factory used)
+_real = ts._factory_from_llm
+ts._factory_from_llm = lambda raw: ((str(raw).strip().upper(), False) if sf.is_factory_code(str(raw or "").strip().upper())
+                                    else ("", False))
+mut = run_cases("mutation")
+ts._factory_from_llm = _real
+check("M", mut["T1_djvn"] != "DJVN1" and mut["U1_prod"] != (None, ["factory"]) and mut["U1_test"] != (None, ["factory"]),
+      "mutation not caught: %s" % {k: mut[k] for k in ("T1_djvn", "U1_prod", "U1_test")})
+
+os.environ.pop("MES_FACTORY_BASE_URLS", None)
+sf._FACTORY_CACHE = None
+if ERRORS:
+    print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
+    sys.exit(1)
+print("DAT — 0 loi / %d ca" % COUNT[0])

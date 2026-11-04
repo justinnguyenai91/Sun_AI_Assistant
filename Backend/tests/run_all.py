@@ -1067,6 +1067,11 @@ UNIT = [
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",
      ["tests/test_1b_named_period.py"], ""),
+    ("1B gate F — multi-metric run asks again only when no period source exists (args fallback), mutation", ["tests/test_1b_period_in_args.py"], ""),
+    ("1B gate F — only the frame metrics an entity is missing reach its plan (MUSE-R-1BF Q3)", ["tests/test_1b_frame_metrics_scope.py"], ""),
+    ("1B gate F — H67 open period of actual figures cut at today on every path + one chokepoint in decide (MUSE-R-1BF2..5)", ["tests/test_1b_open_period_cut.py"], ""),
+    ("1B gate F — time frame has one place khung.thoi_gian, stray args/top-level frame moved (supervisor 04/11), mutation", ["tests/test_1b_time_frame_place.py"], ""),
+    ("1B gate F — factory name from the model resolved via the one factory source, unknown -> ask back, prod keys never mapped to test keys", ["tests/test_1b_factory_name.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)

@@ -22,7 +22,7 @@ import os
 import re
 from datetime import date
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.yaml_chat import nap_chat
 
@@ -330,7 +330,8 @@ def _khoi_thoi_gian_prompt() -> str:
                     if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
                         vi_du.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
                         break
-        return ("\"thoi_gian\":{\"kieu\":\"<kieu>\"}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
+        return ("\"thoi_gian\" goes ONLY inside \"khung\" (khung.thoi_gian), never in args, never at the top level:\n"
+                "\"khung\":{\"thoi_gian\":{\"kieu\":\"<kieu>\"}}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
                 + ("thoi_gian examples:\n" + "\n".join(vi_du) + "\n" if vi_du else ""))
     except Exception:
         logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
@@ -567,6 +568,40 @@ def _valid_date(v: Any) -> Optional[str]:
     return s
 
 
+def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
+    """Factory the model wrote -> (configured key, unknown).
+
+    A configured key is kept as written. A factory NAME ("DJVN", "nhà máy TMS") goes through the one
+    factory source (thuc_the / factory_registry, MUSE-BAI57): the routing key this deployment is
+    configured with first, its API code only when that is the configured key (a deployment without
+    the name keys). Never maps between a production key and a test key on its own: both candidates
+    come from the same name and only a configured one is taken. A non-empty value that resolves to
+    no configured key -> ("", True), the caller asks back instead of using the session factory.
+    """
+    from .scope_filters import is_factory_code
+
+    fac = str(raw or "").strip().upper() if isinstance(raw, str) else ""
+    if not fac:
+        return "", False
+    if is_factory_code(fac):
+        return fac, False
+    try:
+        from . import thuc_the
+
+        found = thuc_the.nha_may_trong_cau(str(raw))
+    except Exception:  # noqa: BLE001 - registry broken: treat as unknown, ask back
+        found = {}
+    names = [str(x).strip().upper() for x in (found.get("ten") or [])]
+    codes = [str(x).strip().upper() for x in (found.get("ma") or [])]
+    if len(set(codes)) > 1 or found.get("tat_ca"):
+        # Several factories in one value: never pick one; the frame's multi-factory branch decides (as before).
+        return "", False
+    for cand in names + codes:
+        if cand and is_factory_code(cand):
+            return cand, False
+    return "", True
+
+
 def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     from .scope_filters import is_factory_code
@@ -586,11 +621,12 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
     out: Dict[str, Any] = {"kind": "data", "tool": t["name"], "entity": t["entity"], "args": {}}
 
-    fac = str(args.get("factory") or "").strip().upper()
-    if fac and not is_factory_code(fac):
-        logger.info("[Schema] bo nha may khong co that: %s", fac)
-        fac = ""
-    if not fac:
+    fac, unknown = _factory_from_llm(args.get("factory"))
+    if unknown:
+        # A factory the model named but no configured key matches: ask, never swap in the session factory.
+        logger.info("[Schema] factory named by the model is not configured -> ask back")
+        out["missing"] = ["factory"]
+    elif not fac:
         fac = str(ctx.get("factory_code") or "").strip().upper()
     if fac:
         out["args"]["factory"] = fac
@@ -1263,9 +1299,42 @@ def _extract_json(text: str) -> Optional[dict]:
         return None
     try:
         obj = json.loads(t[i:j + 1])
-        return obj if isinstance(obj, dict) else None
+        return _lift_time_frame(obj) if isinstance(obj, dict) else None
     except Exception:
         return None
+
+
+# Number of answers whose time frame sat outside "khung" and was moved there (log prints the count only).
+DEM_THOI_GIAN_LECH: Dict[str, int] = {"args": 0, "top": 0}
+
+
+def _lift_time_frame(obj: dict) -> dict:
+    """One field, one place: the time frame is read only from khung.thoi_gian.
+
+    A model may put the same object in args.thoi_gian or at the top level; that is the same
+    field, so it is moved into khung (khung created with loai_cau = kind when missing). A frame
+    already in khung wins; the stray copy is dropped so nothing downstream reads it as an arg.
+    Structure only: no sentence text is looked at.
+    """
+    args = obj.get("args") if isinstance(obj.get("args"), dict) else None
+    stray, where = None, None
+    if args is not None and "thoi_gian" in args:
+        stray, where = args.pop("thoi_gian"), "args"
+    if "thoi_gian" in obj:
+        top = obj.pop("thoi_gian")
+        if stray is None:
+            stray, where = top, "top"
+    if not isinstance(stray, dict):
+        return obj
+    kh = obj.get("khung")
+    if isinstance(kh, dict) and isinstance(kh.get("thoi_gian"), dict):
+        return obj
+    if not isinstance(kh, dict):
+        kh = obj["khung"] = {"loai_cau": obj.get("kind")}
+    kh["thoi_gian"] = stray
+    DEM_THOI_GIAN_LECH[where] += 1
+    logger.info("[Khung] thoi_gian moved from %s into khung (count %d)", where, DEM_THOI_GIAN_LECH[where])
+    return obj
 
 
 # Cau HOI VE BANG VUA XEM: gia dinh nguong, tinh them tu so lieu dang hien,
