@@ -75,13 +75,16 @@ class DecisionEngine:
 
         # Intent parser gan het cau hoi du lieu la "report" -> dong tu that trong cau
         # ("chi tiet", "liet ke", "tung lenh") bi nuot mat va ket qua bi gop lai.
-        if action == "statistic" and registry.matches_action(raw_query, "query"):
+        # 1B: a selector plan (_from_schema) carries the LLM verdict (detail -> query, else statistic, group_by from
+        # args); the word rules below were for the old intent parser and must not flip that verdict.
+        from_selector = bool(semantic_plan.get("_from_schema"))
+        if not from_selector and action == "statistic" and registry.matches_action(raw_query, "query"):
             action = "query"
 
         # Nguoc lai: intent parser (LLM) doan "list" cho tu viet tat no khong biet
         # ("cho minh xem sl hom qua") -> do bang PO thay vi thong ke. Chi chap nhan
         # action=query khi cau THUC SU co dong tu liet ke.
-        if action == "query" and not registry.matches_action(raw_query, "query"):
+        if not from_selector and action == "query" and not registry.matches_action(raw_query, "query"):
             action = "statistic"
 
         # -----------------------------
@@ -96,7 +99,7 @@ class DecisionEngine:
             # nhom tu cau da viet lai.
             action = "query"
             group_by = None
-        elif not group_by:
+        elif not group_by and not from_selector:
             group_by = registry.parse_group_by(raw_query)
 
         # normalize group_by into None | str | list

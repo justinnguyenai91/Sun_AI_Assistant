@@ -5529,7 +5529,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             logger.warning("[MultiMetric] run failed: %s", type(_e).__name__)
                             return ktl.cau("multi_run_error", locale, ten=_disp_fac, loi=ktl.cau("multi_run_error_detail", locale))
 
-                        if len(_mm_runs) == 1 and not _mm_unsup and len(_f51_factories_mm) <= 1:
+                        # 1B: no metric named and none refused (tool without ontology metrics, e.g. ton_kho) = the
+                        # LLM picked one tool -> run it like a single-metric plan instead of an empty answer.
+                        _mm_no_metric = not _mm_runs and not _mm_unsup
+                        if _mm_no_metric or (len(_mm_runs) == 1 and not _mm_unsup and len(_f51_factories_mm) <= 1):
                             if _mm_inherited:
                                 _tp_single = dict(tool_plan)
                                 _args_single = dict(_tp_single.get("args") or {})
