@@ -369,17 +369,26 @@ check("J_identified_machine_no_missing", "may" not in (p.get("missing") or []), 
 # J5b: a station the catalogue (ten_goi.yaml) resolves -> identified, no missing even if the model asked
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm FINAL INSPECTION MOTOR"}]}) or {}
 check("J_catalogue_station_no_missing", "may" not in (p.get("missing") or []), str(p))
-# J5c: a named station the catalogue does not resolve -> ask back even when the model did not ask (6951c267)
+# J5c: a named station the catalogue places only on another line -> ask back even when the model did not ask (6951c267)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "tram", "nguyen_van": "trạm final"}]}) or {}
 check("J_unknown_station_added_missing", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm final"}, str(p))
 # J5d: a not-understood phrase holding a machine word is a named machine (12d9d511 "cho 1 máy"), even after a breakdown turn
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True, "chua_hieu": [{"loai": "doi_tuong", "nguyen_van": "1 máy"}]}) or {}
 check("J_chua_hieu_machine_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "1 máy"}, str(p))
-# J6: an unresolved station fills the dem_serial machine slot (the
-# service resolves one physical node and takes no station input),
-# so the ask-back names the station, not a generic machine
+# J6: a named station the short catalogue does not know is left to the service, which resolves it against
+# the full equipment catalogue and answers "not found" naming the phrase (L0 a5d6d024 "trạm EOLE" -> du_lieu)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm ZZQ-9"}]}) or {}
-check("J_unresolved_station_missing_may", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm ZZQ-9"}, str(p))
+check("J_unknown_named_station_left_to_service", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm EOLE"}]}) or {}
+check("J_eole_station_left_to_service", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy airleak test 1"}]}) or {}
+check("J_airleak_machine_left_to_service", "may" not in (p.get("missing") or []), str(p))
+# J6b: the station's catalogue line matches the named line -> identified (L0 1566a67e "Line Motor ... tại Final")
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "Line Motor"}, {"loai": "tram", "nguyen_van": "Final"}]}) or {}
+check("J_station_on_named_line_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J6c: a phrase with no name of its own still asks, with a line named too
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "may", "nguyen_van": "một máy"}]}) or {}
+check("J_unnamed_machine_on_line_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy"}, str(p))
 # J7: an object of another kind (line) does not fill the machine slot; the model's ask stands (no breakdown)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CAS01"}]}) or {}
 check("J_other_kind_model_ask_kept", p.get("missing") == ["may"] and not p.get("missing_phrases"), str(p))

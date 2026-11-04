@@ -787,14 +787,18 @@ def _factory_out_of_codes(args: dict) -> dict:
 # 1B-G1 (S2): requires_one (dem_serial: one machine) is decided in this order.
 # 1. The frame names an object of that kind (doi_tuong of the kind, a station
 #    for the machine slot, or a not-understood phrase holding a machine word):
-#    it is identified only by a real equipment code in args or when the
+#    it is identified by a real equipment code in args, when the
 #    owner-approved catalogue (ten_goi.yaml) resolves the phrase to one
-#    equipment / process code for the factory. Unidentified -> ask back, even
-#    when the model did not ask.
+#    equipment / process code for the factory, or when the phrase carries a
+#    name of its own: the service resolves that name against the full
+#    equipment catalogue (dem_serial_service.giai_may). Unidentified - no
+#    name ("1 may", "may do") or a name the catalogue places only on another
+#    line than the one named (L0 6951c267) - asks back, even when the model
+#    did not ask.
 # 2. Nothing named: the model's missing key is kept unless the plan is an
 #    aggregate - group_by in args, dimensions in the frame, or a follow-up of
 #    a data turn that had a group_by (the question inherits that breakdown).
-_REQ_ONE_ITEM_KINDS = {"may": ("may", "tram")}
+_REQ_ONE_ITEM_KINDS = {"may": ("may", "tram", "cong_doan")}
 _REQ_ONE_ARG_CODES = {"may": ("equipment",)}
 _REQ_ONE_CATALOGUE_KEYS = {"may": ("equipmentCode", "processCode")}
 
@@ -848,13 +852,84 @@ def _catalogue_resolves(phrase, factory, kind):
 
 
 def _unresolved_phrase(frame, args, kind):
-    """First named phrase of this kind that is not identified, else None."""
+    """First named phrase of this kind that is not identified, else None. GS-QUYET 04/11 B(b) + B66: only a
+    phrase with no name of its own ("1 may", "may do") is unidentified at this step, or a name the catalogue places
+    only on another line than the one named; any other name ("tram EOLE", "may airleak test 1") is left to the
+    service, which resolves it against the full equipment catalogue and asks or answers "not found" itself."""
     if any(isinstance(args.get(k), str) and args.get(k).strip() for k in _REQ_ONE_ARG_CODES.get(kind, ())):
         return None
     for phrase in _named_items(frame, kind):
-        if not _catalogue_resolves(phrase, args.get("factory"), kind):
+        if _catalogue_resolves(phrase, args.get("factory"), kind):
+            continue
+        if not _phrase_has_name(phrase) or _catalogue_line_conflict(phrase, frame, args):
             return phrase
     return None
+
+
+_LINE_CODE_RE = re.compile(r"^[A-Za-z]{2}\d{2}$")
+_CATALOGUE_LINE_RE = re.compile(r"(?<!\w)line\s+([A-Za-z]{2}\d{2})(?!\w)", re.IGNORECASE)
+
+
+def _named_lines(frame, args):
+    """Line codes the turn names: the line argument and the frame's line phrases resolved by the catalogue."""
+    out = set()
+    if isinstance(args.get("line"), str) and args["line"].strip():
+        out.add(args["line"].strip().upper())
+    for item in frame.get("doi_tuong") or [] if isinstance(frame, dict) else []:
+        if not isinstance(item, dict) or str(item.get("loai") or "").strip().lower() != "line":
+            continue
+        phrase = str(item.get("nguyen_van") or "").strip()
+        if _LINE_CODE_RE.match(phrase):
+            out.add(phrase.upper())
+            continue
+        try:
+            from .ten_goi_map import tim_ten_goi
+            code = (tim_ten_goi(phrase, args.get("factory") or "").get("filters") or {}).get("lineCode")
+        except Exception:  # noqa: BLE001 - no catalogue -> line unknown
+            code = None
+        if code:
+            out.add(str(code).upper())
+    return out
+
+
+def _catalogue_line_conflict(phrase, frame, args):
+    """True when the turn names a line and every catalogue station/machine whose name holds the phrase's name
+    words sits on another line (L0 6951c267: "tram final" at CA01, the catalogue has FINAL only at MO01)."""
+    lines = _named_lines(frame, args)
+    if not lines:
+        return False
+    try:
+        from .ten_goi_map import _load, chuan
+        rows = [m for _k, ms in _load().get(str(args.get("factory") or "").upper(), []) for m in ms]
+    except Exception:  # noqa: BLE001 - no catalogue -> no conflict known, the service resolves the name
+        return False
+    words = set(re.findall(r"[^\W_]+", _GENERIC_OBJECT_WORD_RE.sub(" ", chuan(phrase))))
+    if not words:
+        return False
+    seen = set()
+    for m in rows:
+        if words <= set(re.findall(r"[^\W_]+", chuan(m.get("ten_goi")))):
+            found = _CATALOGUE_LINE_RE.search(m.get("ten_danh_muc") or "")
+            if found:
+                seen.add(found.group(1).upper())
+    return bool(seen) and not (seen & lines)
+
+
+# Words that point at an object without naming it: object nouns, counts, determiners (accent-stripped, lower case)
+_GENERIC_OBJECT_WORD_RE = re.compile(
+    r"(?<!\w)(?:may|tram|thiet\s*bi|cong\s*doan|machines?|stations?|nodes?|equipment|process|mot|cai|chiec|do|nay|"
+    r"nao|kia|ay|the|a|an|one|that|this|which|some|any|\d+)(?!\w)", re.IGNORECASE)
+_GENERIC_OBJECT_WORD_KO = tuple("".join(map(chr, w)) for w in (
+    (0xC124, 0xBE44), (0xAE30, 0xACC4), (0xC7A5, 0xBE44), (0xD55C,), (0xC5B4, 0xB290), (0xADF8,), (0xB300,)))
+
+
+def _phrase_has_name(phrase):
+    """True when the phrase keeps a word after the generic object words, counts and determiners are removed."""
+    from .ten_goi_map import chuan
+    rest = _GENERIC_OBJECT_WORD_RE.sub(" ", chuan(phrase))
+    for w in _GENERIC_OBJECT_WORD_KO:
+        rest = rest.replace(w, " ")
+    return bool(re.search(r"[^\W_]", rest))
 
 
 _BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
