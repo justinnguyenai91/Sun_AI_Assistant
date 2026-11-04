@@ -952,7 +952,7 @@ def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool
 
 
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
-                     kieu_ok: Any = None) -> Optional[Dict[str, Any]]:
+                     kieu_ok: Any = None, echo_ok: bool = False) -> Optional[Dict[str, Any]]:
     if not isinstance(tg, dict):
         DEM_THOI_GIAN['bo'] += 1
         return None
@@ -974,7 +974,8 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
     nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
     truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
     known = _known_time_fields(bang)
-    echoes = {e for e in (_chuan(x) for x in (tg.get('nguyen_van'), cum) if isinstance(x, str)) if e}
+    # Echo keys are tolerated on the root frame (and its plain ngay) only; sub-frames stay strict.
+    echoes = {e for e in (_chuan(x) for x in (tg.get('nguyen_van'), cum) if isinstance(x, str)) if e} if echo_ok else set()
     out: Dict[str, Any] = {'kieu': kieu}
     for khoa, gia in tg.items():
         if khoa == 'kieu':
@@ -1276,7 +1277,7 @@ def kiem_khung_thoi_gian(obj: Any, cau: Any) -> Dict[str, Any]:
         bang = dm.get("thoi_gian_kieu") if isinstance(dm, dict) else None
         if not isinstance(bang, dict) or not bang:
             return {"kieu": "khong_ro"}
-        cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang})
+        cleaned = _kiem_thoi_gian(frame, cau_chuan, cau_bo_dau, {"thoi_gian_kieu": bang}, echo_ok=True)
         if cleaned is None:
             return _chuan_hoa_khung_that(rejected, cau_chuan, cau_bo_dau)
         return _chuan_hoa_khung_that(cleaned, cau_chuan, cau_bo_dau)
@@ -1398,7 +1399,8 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
                           if out["kind"] == "lenh_nguong" else {})
     if k.get("thoi_gian") is not None:
-        tg = _kiem_thoi_gian(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"))
+        tg = _kiem_thoi_gian(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
+                             echo_ok=True)
         if tg is not None:
             out["thoi_gian"] = tg
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):

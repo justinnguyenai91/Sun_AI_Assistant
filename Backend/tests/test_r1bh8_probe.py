@@ -151,6 +151,17 @@ check("G5_numeric_value_dropped", kept_time(dict(good, so=3)) is None, str(kept_
 check("G5_numeric_in_ngay_dropped", kept_time(dict(good, ngay={"vi_tri": "nay", "text": 1})) is None,
       str(kept_time(dict(good, ngay={"vi_tri": "nay", "text": 1}))))
 check("G5_other_string_dropped", kept_time(dict(good, text="sáng")) is None, str(kept_time(dict(good, text="sáng"))))
+qk = "Sản lượng từ 1/10 đến 15/10"
+fk = {"kieu": "khoang", "nguyen_van": "từ 1/10 đến 15/10",
+      "tu": {"kieu": "ngay_ten", "nguyen_van": "1/10", "ngay_nguyen_van": "1/10"},
+      "den": {"kieu": "ngay_ten", "nguyen_van": "15/10", "ngay_nguyen_van": "15/10"}}
+check("G5_khoang_base_kept", kept_time(fk, qk, "từ 1/10 đến 15/10") is not None, str(kept_time(fk, qk, "từ 1/10 đến 15/10")))
+fk_echo_root = dict(fk, text="từ 1/10 đến 15/10")
+check("G5_khoang_root_echo_kept", kept_time(fk_echo_root, qk, "từ 1/10 đến 15/10") == kept_time(fk, qk, "từ 1/10 đến 15/10"),
+      str(kept_time(fk_echo_root, qk, "từ 1/10 đến 15/10")))
+fk_echo_sub = dict(fk, tu=dict(fk["tu"], text="1/10"))
+check("G5_subframe_echo_dropped", kept_time(fk_echo_sub, qk, "từ 1/10 đến 15/10") is None,
+      str(kept_time(fk_echo_sub, qk, "từ 1/10 đến 15/10")))
 check("G5_known_field_echo_dropped", kept_time(dict(good, don_vi="Sáng giờ")) is None,
       str(kept_time(dict(good, don_vi="Sáng giờ"))))
 
