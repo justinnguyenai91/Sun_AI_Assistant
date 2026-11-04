@@ -369,7 +369,7 @@ def ghi_case(topic, lang, dang, cau, mong_doi, thuc_te, ok, per="", fac="", nghi
 
 
 # ------------------------------------------------------------------ KNOWN RED (REAL-BUG, product, left red on purpose; 1B gate F)
-# REAL-BUG-1 (28 -> 20 checks: vi/{nhap_kho,xuat_kho,ton_kho,supply}/* "goi MES" x16, hai-chu-de x4): a data plan for a tool with
+# REAL-BUG-1 (20 checks: vi/{nhap_kho,xuat_kho,ton_kho,supply}/* "goi MES" x16, hai-chu-de x4): a data plan for a tool with
 #   no metric in ontology.metrics (warehouse / material coverage: metrics exist only for production, defect, oee, loss_time) and
 #   khung.chi_so = [] reaches the always-on multi-metric branch (app.py ~5392 `_mm_mode == "bat"`), plan_metrics returns
 #   runs=[] unsupported=[] and `elif not _mm_runs` (app.py ~5543) answers source=multi_metric with an EMPTY chat_text and 0 MES.
