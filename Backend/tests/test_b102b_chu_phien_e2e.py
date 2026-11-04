@@ -53,11 +53,17 @@ def con():
                                              "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
         "EXTERNAL_API_TOKEN": "dichvu-gia-b102b", "OEE_API_TOKEN": "dichvu-gia-b102b", "DW_READ_ENABLED": "0",
         "REDIS_ENABLED": "false", "API_KEYS": "khoa-api-sun-b102b", "RATE_LIMIT": "100000",
-        "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false",
+        "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true",
         "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b102b:x@127.0.0.1:1/khong_co",
         "EXTERNAL_API_RETRIES": "1", "PROD_TABLE_REAL_OEE": "true",
     })
     sys.path.insert(0, CAY)
+    # 1B gate F: the current tree has one brain (one faked selector call per question); an old tree (B102B_CAY) keeps
+    # the legacy path
+    if not os.path.exists(os.path.join(CAY, "app", "planner", "turn_record.py")):
+        os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+    import _fake_selector as fs
+    import _mig_plan as mp
     import httpx
     CAP = []
 
@@ -113,7 +119,21 @@ def con():
             return None
 
     async def _cam(payload, timeout):
+        if fs.is_selector_call(payload):
+            print("UNPLANNED selector question: %r" % fs.question_of(payload), file=sys.stderr)
         raise RuntimeError("b102b: khong Groq")
+
+    # the plan a correct LLM returns per question (verbatim frame substrings; the factory comes from the request)
+    _yesterday = mp.cal("hôm qua", "ngay", "truoc")
+    _this_week = mp.cal("tuần này", "tuan", "nay")
+    PLANS = {
+        "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _yesterday, "line", nm="TMS"),
+        "nhập kho hôm qua": mp.plan("nhap_kho", per=_yesterday),
+        "tồn kho hiện tại": mp.plan("ton_kho", per=mp.cal("hiện tại", "ngay", "nay")),
+        "cân đối vật tư tuần này": mp.plan("can_doi_vat_tu", per=_this_week),
+        "lịch sản xuất tuần này": mp.plan("lich_san_xuat", per=_this_week),
+        "OEE by line yesterday": mp.plan("oee", per=mp.cal("yesterday", "ngay", "truoc"), gb="line"),
+    }
 
     async def _intent(query):
         return {"intent": "statistic", "source": "b102b"}
@@ -128,6 +148,8 @@ def con():
         return None
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if os.environ["TOOL_SCHEMA_ENABLED"] == "true":
+        fs.install(lambda q: PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
@@ -219,12 +241,16 @@ def main():
     try:
         cay = os.path.join(tmp, "Backend")
         shutil.copytree(CAY, cay, ignore=shutil.ignore_patterns("__pycache__", ".git", "tests", "*.pyc"))
-        f = os.path.join(cay, "app", "app.py")
-        src = open(f, encoding="utf-8").read()
-        n = src.count("set_chu_phien(")
-        print("info set_chu_phien( o app.py:", n)
-        moi = src.replace("set_chu_phien(", "_b102b_khong_ghi(", 1) if n else src
-        open(f, "w", encoding="utf-8").write(moi)
+        # the owner mark is written at two places under 1B.4 (turn_record.save and the table write in app.py): the mutant
+        # drops every writer, so the invariant must go red for each question
+        n = 0
+        for rel in (("app", "app.py"), ("app", "planner", "turn_record.py")):
+            f = os.path.join(cay, *rel)
+            src = open(f, encoding="utf-8").read()
+            k = src.count("set_chu_phien(")
+            n += k
+            open(f, "w", encoding="utf-8").write(src.replace("set_chu_phien(", "_b102b_khong_ghi("))
+        print("info set_chu_phien( o app.py + turn_record.py:", n)
         kq2, _ = chay(cay)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
