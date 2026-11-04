@@ -38,10 +38,15 @@ services:
     # B05h: /admin/usage doc trang-thai.json + job_dem.lock cua job dem (chi doc). Mount CA THU MUC: job ghi
     # bang os.replace (doi inode) — mount rieng file se ket o ban cu. Tren 113 dat
     # SUN_JOB_DEM_DIR=/home/sun_agent/sun/_data/job_dem (cron ghi --log-dir vao do).
+    # LUAT 1.13 rule 10 (owner 04/11): Claude Haiku answers every LLM turn, Groq only on Claude failure.
+    # The key is a read-only file mount (never in .env, never in the image, never logged).
     volumes:
       - ${SUN_JOB_DEM_DIR:-./_data/job_dem}:/job_dem:ro
+      - ${CLAUDE_KEY_HOST_FILE:-/home/sun_agent/.llm-keys/anthropic.key}:/run/secrets/anthropic.key:ro
     environment:
       - JOB_DEM_DIR=/job_dem
+      - LLM_PROVIDER=claude
+      - CLAUDE_KEY_FILE=/run/secrets/anthropic.key
     restart: unless-stopped  # B94: 113 mat dien 09/10, policy "no" -> Sun khong tu len
     logging: *sun-logging
     # B10a: mang dw de backend goi sun_dw:5432 (khong publish cong). Mang ngoai phai co san; mat mang ->

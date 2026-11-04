@@ -1072,6 +1072,7 @@ UNIT = [
     ("1B gate F — H67 open period of actual figures cut at today on every path + one chokepoint in decide (MUSE-R-1BF2..5)", ["tests/test_1b_open_period_cut.py"], ""),
     ("1B gate F — time frame has one place khung.thoi_gian, stray args/top-level frame moved (supervisor 04/11), mutation", ["tests/test_1b_time_frame_place.py"], ""),
     ("1B gate F — factory name from the model resolved via the one factory source, unknown -> ask back, prod keys never mapped to test keys", ["tests/test_1b_factory_name.py"], ""),
+    ("LUAT 1.13 rule 10 — Claude Haiku channel first, original Groq payload only on Claude failure, key never logged", ["tests/test_claude_channel.py"], ""),
     ("HOA-e470fff — hoà giải bất biến: câu tối thiểu B106 lấy từ khung_tra_loi (BÀI 49), tập mã lỗi MES một nơi cho bộ chấm eval; 6 đột biến", ["tests/test_hoa_e470fff.py"], ""),
     ("HOA-e470fff tester — /analyze thật 1 / 0 dòng × vi/en/ko/ngôn ngữ lạ, 3 mã lỗi MES vào bộ chấm eval, không còn mã viết tay trong run_eval, vòng import", ["tests/test_hoa_e470fff_tester.py"], ""),
     # ~2 s, adapter that + mes_gateway gia (khong MES / Groq / kho)

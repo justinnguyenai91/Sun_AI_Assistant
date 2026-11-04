@@ -165,8 +165,15 @@ def mask(key: str) -> str:
 # Trang thai
 # ----------------------------------------------------------------------
 def has_keys() -> bool:
+    """True when some LLM channel can answer: a Groq key, or the Claude key file under LLM_PROVIDER=claude."""
     _load()
-    return bool(_keys)
+    if _keys:
+        return True
+    if _is_claude_provider():
+        from app.ai import claude_client
+
+        return claude_client._read_key() is not None
+    return False
 
 
 def _usable(now: float) -> list[str]:
@@ -320,6 +327,32 @@ def _sync_client(timeout: float):
 def _is_muse_provider() -> bool:
     """Shared channel decision for chat_async and chat_sync."""
     return (os.getenv("LLM_PROVIDER") or "").strip().lower() == "muse"
+
+
+def _is_claude_provider() -> bool:
+    """LLM_PROVIDER=claude: Claude first, original Groq payload on any Claude failure."""
+    return (os.getenv("LLM_PROVIDER") or "").strip().lower() == "claude"
+
+
+def _claude_timeout(timeout: float) -> float:
+    """Claude turn timeout: CLAUDE_TIMEOUT when set, else the caller's timeout."""
+    try:
+        value = float(os.getenv("CLAUDE_TIMEOUT", "0") or "0")
+    except (TypeError, ValueError):
+        value = 0.0
+    return value if value > 0 else float(timeout)
+
+
+def _meter_claude(data: dict | None, t0: float, err: str | None) -> None:
+    """Record a Claude turn (tokens on success, reason on failure). Never records any key."""
+    try:
+        from app.ai import claude_client
+        from app.usage import meter
+
+        meter.record("claude", (data or {}).get("model") or claude_client.model(), (data or {}).get("usage"),
+                     int((time.monotonic() - t0) * 1000), success=err is None, error=err, key_ref=None)
+    except Exception:
+        pass
 
 
 # Groq failure kinds that may fall back to Muse (MUSE-M1B-DUPHONG).
@@ -477,6 +510,21 @@ async def chat_async(payload: dict, timeout: float) -> dict:
     on any gateway failure; any other value keeps the Groq path.
     """
     _t0 = time.monotonic()
+    if _is_claude_provider():
+        from app.ai import claude_client
+
+        data, reason = await claude_client.chat(payload, _claude_timeout(timeout))
+        _meter_claude(data, _t0, reason)
+        if data is not None:
+            _record("claude", None, int((time.monotonic() - _t0) * 1000))
+            return data
+        try:
+            result = await _chat_async_groq(payload, timeout)
+        except Exception:
+            _record("groq", "claude_" + str(reason), int((time.monotonic() - _t0) * 1000))
+            raise
+        _record("groq", "claude_" + str(reason), int((time.monotonic() - _t0) * 1000))
+        return result
     if _is_muse_provider():
         data, reason = await _chat_muse(payload)
         if data is not None:
@@ -661,6 +709,21 @@ def chat_sync(payload: dict, timeout: float = 60.0) -> dict:
     keeps the original Groq path untouched.
     """
     _t0 = time.monotonic()
+    if _is_claude_provider():
+        from app.ai import claude_client
+
+        data, reason = claude_client.chat_sync(payload, _claude_timeout(timeout))
+        _meter_claude(data, _t0, reason)
+        if data is not None:
+            _record("claude", None, int((time.monotonic() - _t0) * 1000))
+            return data
+        try:
+            result = _chat_sync_groq(payload, timeout)
+        except Exception:
+            _record("groq", "claude_" + str(reason), int((time.monotonic() - _t0) * 1000))
+            raise
+        _record("groq", "claude_" + str(reason), int((time.monotonic() - _t0) * 1000))
+        return result
     if _is_muse_provider():
         data, reason = _chat_muse_sync(payload)
         if data is not None:
