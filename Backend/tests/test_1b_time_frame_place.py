@@ -144,5 +144,32 @@ check("M", all(mut[n] != "trong_ngay" for n in ("K2", "K3", "K4")), "mutation no
 # K9 present tense without another time phrase = today, never the context period (gate F replay 6166)
 check("K9_present_is_today", "thoi_gian thi hien tai" in ts._RULES_KHUNG and "KHONG lay ky cua ngu canh" in ts._RULES_KHUNG)
 
+# K10 the verbatim-field list is metadata: rendered as "key=a|b" the model wrote it back as a key or
+# inside ngay, and the strict frame check dropped the whole time frame (L0 'Sang gio ...', 2/20 live)
+from app.planner.domain_registry import get_registry  # noqa: E402
+from app.planner.hieu_cau import kiem_khung  # noqa: E402
+
+block = ts._khoi_thoi_gian_prompt()
+bang = ((getattr(get_registry(), "_doc", None) or {}).get("khung") or {}).get("thoi_gian_kieu") or {}
+check("K10_no_metadata_key", "nguyen_van_cho_phep" not in block, block[:300])
+check("K10_text_lists_from_ontology", bool(bang) and all(
+    ("%s: " % k in block) and ("text: " + ", ".join(v["nguyen_van_cho_phep"])) in block
+    for k, v in bang.items() if isinstance(v, dict) and isinstance(v.get("nguyen_van_cho_phep"), list)), block[:600])
+check("K10_ngay_only_listed", "ngay has only its listed keys" in block)
+q = "Sáng giờ sản lượng line của TMS nào năng suất nhất nhỉ ?"
+good = {"kieu": "trong_ngay", "nguyen_van": "Sáng giờ", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ngay_lam_viec", "ket_thuc": "bay_gio"}
+
+def kept_time(tg):
+    obj = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+           "khung": {"loai_cau": "data", "cum_ky_nguyen_van": "Sáng giờ", "thoi_gian": tg}}
+    return (kiem_khung(obj, q, {}) or {}).get("thoi_gian")
+
+
+check("K10_good_frame_kept", (kept_time(good) or {}).get("kieu") == "trong_ngay", str(kept_time(good)))
+for name, extra in (("text_in_ngay", {"nguyen_van": "Sáng giờ"}), ("metadata_in_ngay", {"nguyen_van_cho_phep": "nguyen_van"})):
+    bad = dict(good, ngay=dict(good["ngay"], **extra))
+    # the selector's frame check stays strict (fail-safe: ask back); the fix is in the prompt
+    check("K10_strict_" + name, kept_time(bad) is None, str(kept_time(bad)))
+
 print("%s — %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
 sys.exit(1 if ERRORS else 0)

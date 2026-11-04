@@ -332,6 +332,12 @@ def _khoi_thoi_gian_prompt() -> str:
                 for truong, gia in dac.items():
                     if truong in ("khung_con", "examples"):
                         continue
+                    if truong == "nguyen_van_cho_phep":
+                        # Metadata, not a field: rendered as "a=x|y" the model wrote it back as a key
+                        # (or inside ngay), and the frame check then dropped the whole time frame.
+                        if isinstance(gia, list) and gia:
+                            phan.append("text: %s" % ", ".join(str(x) for x in gia))
+                        continue
                     if isinstance(gia, dict):
                         phan.append("%s.%s" % (truong, ",".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in gia.items() if isinstance(sv, list))))
                     elif isinstance(gia, list):
@@ -355,7 +361,9 @@ def _khoi_thoi_gian_prompt() -> str:
                         vi_du.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
                         break
         return ("\"thoi_gian\" goes ONLY inside \"khung\" (khung.thoi_gian), never in args, never at the top level:\n"
-                "\"khung\":{\"thoi_gian\":{\"kieu\":\"<kieu>\"}}\n" + "; ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
+                "\"khung\":{\"thoi_gian\":{\"kieu\":\"<kieu>\"}}\n"
+                "\"text:\" keys copy question text verbatim, top level of thoi_gian; ngay has only its listed keys; no other keys.\n"
+                + " | ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
                 + ("thoi_gian examples:\n" + "\n".join(vi_du) + "\n" if vi_du else ""))
     except Exception:
         logger.exception("[ThoiGian] khong doc duoc ontology.khung.thoi_gian_kieu cho prompt")
