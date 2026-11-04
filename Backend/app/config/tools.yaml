@@ -130,7 +130,7 @@ tools:
   # (tool_selector._HOI_SAU_RE, 0 luot LLM); muc nay de LLM chon dung khi luat khong bat.
   - name: hoi_sau
     entity: root_cause
-    desc: "VI SAO loi / dung may cua MOT line tang trong mot ky: nghi pham xep hang kem bang chung (kho ban sao)"
+    desc: "VI SAO / LY DO loi (ca ten dang loi) / dung may cua MOT line tang, nhieu trong mot ky: nghi pham xep hang kem bang chung (kho ban sao)"
     group_by: []
     extra:
       chi_so: "loi | dung — hoi nguyen nhan loi san pham hay dung may"
