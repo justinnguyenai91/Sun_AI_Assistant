@@ -2396,12 +2396,11 @@ def _reason_about_table(plan, question, ctx):
         args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     lines = sorted({str(x).strip().upper() for x in (ctx.get("line_codes") or []) if _ma_ok(str(x or ""))})
     out: Dict[str, Any] = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": args}
+    # GS-QUYET 04/11 C (H64): no line is no ask-back at this step; app.py settles the line before the service
     if len(lines) == 1:
         args["line"] = lines[0]
-    else:
-        out["missing"] = ["line"]
-        if lines:
-            out["line_options"] = lines[:20]
+    elif lines:
+        out["line_options"] = lines[:20]
     logger.info("[Schema] reason about a %s table -> hoi_sau", last.get("tool"))
     return out
 

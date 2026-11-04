@@ -191,7 +191,9 @@ _AR = {"kind": "about_result"}
 _r = ts._reason_about_table(_AR, "lý do Chồng dây nhiều thế ?", {"history": TURNS})
 check("R_defect_table_reason_hoi_sau", _r.get("tool") == "hoi_sau" and _r.get("entity") == "root_cause"
       and _r["args"].get("chi_so") == "loi" and _r["args"].get("from") == "2026-11-02"
-      and _r["args"].get("factory") == "FAC01" and _r.get("missing") == ["line"], str(_r))
+      and _r["args"].get("factory") == "FAC01" and not _r.get("missing") and "line" not in _r["args"], str(_r))
+_r = ts._reason_about_table(_AR, "lý do Chồng dây nhiều thế ?", {"history": TURNS, "line_codes": ["CA01", "FC01"]})
+check("R_two_lines_options_no_ask", not _r.get("missing") and _r.get("line_options") == ["CA01", "FC01"], str(_r))
 _r = ts._reason_about_table(_AR, "why so many short shots?", {"history": TURNS, "line_codes": ["CA01"]})
 check("R_en_one_line_from_context", _r.get("tool") == "hoi_sau" and _r["args"].get("line") == "CA01"
       and not _r.get("missing"), str(_r))
