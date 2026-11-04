@@ -649,6 +649,23 @@ def _bo_doc_co_khung_gio(text) -> bool:
         return False
 
 
+# 3.2-R layer 4: tools whose answer is filtered by args.time_window (production_intraday). One place for the
+# layer-4 branch and the B70a clock-window gate, so the gate never refuses a window the data path serves.
+_WINDOW_TOOLS = ("san_luong",)
+
+
+def _plan_window_served(tool_plan) -> bool:
+    """STT 9 gate F (replay 7545 / 7549): the final plan is a layer-4 tool carrying a complete clock window
+    (start, end, day) built by the selector from the understanding frame -> the data path filters by that
+    window, so the "no clock-window tool yet" refusal is wrong. "Sáng giờ" already passed (the old reader
+    does not see it) while "từ sáng tới giờ" with the same window was refused: one window, two readers."""
+    if not isinstance(tool_plan, dict) or tool_plan.get("kind", "data") != "data" or tool_plan.get("tool") not in _WINDOW_TOOLS:
+        return False
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    win = args.get("time_window")
+    return isinstance(win, dict) and all(str(win.get(k) or "").strip() for k in ("start", "end", "day"))
+
+
 def _shift_window_pass(text, tool_plan):
     """3.2-R-c: one decision predicate for the B70a gate. True only when the
     time flag is on, the question is not overtime, and the final plan
@@ -754,7 +771,8 @@ def _ly_do_chan_ca(cau, tool_plan, saved_ctx, tuyen=None, chi_kho=False):
         # questions keep the old block exactly.
         if dau_hieu_ca.loai_ca(c) and _shift_window_pass(c, tool_plan):
             continue
-        if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c):
+        if (dau_hieu_ca.co_khung_gio(c) or _bo_doc_co_khung_gio(c)) and not _co_khung_gio(c) \
+                and not _plan_window_served(tool_plan):
             # B66-noi: cau dem serial (dem_serial_plan khop) TU doc khung gio trong dem_serial_service, khong tra so
             # ca ngay -> khong chan o day. Chi mien dung dieu kien nay; san luong 19h-20h van bi chan.
             try:
@@ -4864,7 +4882,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # 3.2-R layer 4: intraday production output, ONLY when args.time_window is present.
         # Without time_window this branch never runs and the old path is byte-identical.
-        if (isinstance(tool_plan, dict) and tool_plan.get("tool") == "san_luong"
+        if (isinstance(tool_plan, dict) and tool_plan.get("tool") in _WINDOW_TOOLS
                 and isinstance(tool_plan.get("args"), dict) and tool_plan["args"].get("time_window")):
             from app.adapters import dem_serial_service as _pi_dss
             from app.adapters import production_intraday as _pi

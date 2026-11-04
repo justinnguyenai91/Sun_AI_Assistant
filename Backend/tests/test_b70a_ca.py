@@ -744,5 +744,32 @@ try:
         fn()
 finally:
     restore()
+
+
+def phan_h():
+    """STT 9 gate F (replay 7545 / 7549): a clock window the layer-4 path serves passes the gate."""
+    win = {"start": "2026-11-04T06:00+07:00", "end": "bay_gio", "day": "2026-11-04",
+           "detail": "trong_ngay:dau_ngay_lam_viec"}
+    plan = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "time_window": dict(win)}}
+    for q in ("hôm nay từ sáng tới giờ sản lượng là bao nhiêu", "Từ sáng tới giờ sản lượng thế nào ? hôm qua",
+              "Sáng giờ TMS sản xuất thế nào ?"):
+        check("H1 served window passes: %s" % q, appmod._ly_do_chan_ca(q, plan, {}) is None)
+    q = "hôm nay từ sáng tới giờ sản lượng là bao nhiêu"
+    check("H2 no plan -> still blocked", appmod._ly_do_chan_ca(q, None, {}) == "chua_co_cong_cu:khung_gio")
+    for name, bad in (("other tool", dict(plan, tool="dung_may")),
+                      ("no window", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}),
+                      ("window without end", dict(plan, args={"time_window": dict(win, end="")}))):
+        check("H3 %s -> still blocked" % name, appmod._ly_do_chan_ca(q, bad, {}) == "chua_co_cong_cu:khung_gio")
+    check("H4 layer-4 tools are one list", appmod._WINDOW_TOOLS == ("san_luong",))
+    _real = appmod._plan_window_served
+    appmod._plan_window_served = lambda tool_plan: False
+    try:
+        check("H5 mutation: no served-window pass -> H1 goes red",
+              appmod._ly_do_chan_ca(q, plan, {}) == "chua_co_cong_cu:khung_gio")
+    finally:
+        appmod._plan_window_served = _real
+
+
+phan_h()
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
