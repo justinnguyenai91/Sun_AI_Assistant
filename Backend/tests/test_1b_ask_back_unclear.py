@@ -333,6 +333,16 @@ check("J_line_filter_is_not_breakdown", p.get("missing") == ["may"], str(p))
 _ctx_nogb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong"}}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_nogb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
 check("J_follow_up_no_breakdown_asks", p.get("missing") == ["may"], str(p))
+# J3b2 (GS G4 "số serial mà"): an answered dem_serial turn (no group_by list to record its breakdown) -> its
+# same-tool follow-up does not ask the machine again; an unanswered (ask_back) turn does not count
+_ctx_ds = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "dem_serial"}}}])
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds,
+                 {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "số serial mà") or {}
+check("J_same_tool_no_group_by_list_no_missing", "may" not in (p.get("missing") or []), str(p))
+_ctx_ds_ask = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "ask_back", "tool": "dem_serial"}}}])
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds_ask,
+                 {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "số serial mà") or {}
+check("J_after_ask_back_still_asks", p.get("missing") == ["may"], str(p))
 # J3c: dimensions in the frame -> aggregate, data
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "chieu": ["line"]}) or {}
 check("J_frame_dimension_no_missing", "may" not in (p.get("missing") or []), str(p))

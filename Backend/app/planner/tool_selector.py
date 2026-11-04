@@ -884,7 +884,10 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
             rec = _tr.record_of(turn)
             if isinstance(rec, dict) and rec.get("question_type") == "data":
                 if not rec.get("group_by"):
-                    return False
+                    # A tool with no group_by (dem_serial) never records its breakdown; an answered turn of the
+                    # same tool already went through without the key, so its follow-up does not ask it again.
+                    _t = tool_by_name(tool) if tool else None
+                    return bool(_t) and rec.get("tool") == tool and not (_t.get("group_by") or [])
                 if rec.get("tool") == tool:
                     return True
                 from .domain_registry import is_follow_up
