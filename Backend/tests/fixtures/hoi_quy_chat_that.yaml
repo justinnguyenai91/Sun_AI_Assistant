@@ -2169,10 +2169,11 @@ luot:
     cong_cu: loi
     nha_may: TMS
     from: '2026-10-19'
-    to: '2026-10-25'
+    to: '2026-10-21'
     ke_thua_cau_truoc: true
     tra_loi_khong_chua:
     - kỳ 25/10/2026
+  luat_dap_an: 'H67 (GS 04/11): actual figure, open week cut at the question day 21/10 (was 19-25/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2221,8 +2222,9 @@ luot:
     cong_cu: dung_may
     nha_may: TMS
     from: '2026-10-19'
-    to: '2026-10-25'
+    to: '2026-10-21'
     ke_thua_cau_truoc: true
+  luat_dap_an: 'H67 (GS 04/11): actual figure, open week cut at the question day 21/10 (was 19-25/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2269,9 +2271,12 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     from: '2026-10-01'
-    to: '2026-10-31'
+    to: '2026-10-21'
     pham_vi:
       loai_nhap: '?'
+  luat_dap_an: 'H67 (GS 04/11): goods receipt = actual, open month cut at 21/10 (was 01-31/10). The purchase-order half
+    (order = full month) has no tool (selector rule: purchase order -> chat); the grader holds one tool per answer, so only
+    nhap_kho is expected here'
   trang_thai_ky_vong:
     ma: 4
     ten: y_dinh_mo_ho
@@ -2315,10 +2320,11 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     from: '2026-10-01'
-    to: '2026-10-31'
+    to: '2026-10-21'
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  luat_dap_an: 'H67 (GS 04/11): goods receipt = actual, open month cut at the question day 21/10 (was 01-31/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2401,12 +2407,13 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     from: '2026-10-01'
-    to: '2026-10-31'
+    to: '2026-10-21'
     pham_vi:
       loai_nhap: '?'
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  luat_dap_an: 'H67 (GS 04/11): goods receipt = actual, open month cut at the question day 21/10 (was 01-31/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2445,10 +2452,11 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     from: '2026-10-01'
-    to: '2026-10-31'
+    to: '2026-10-21'
     hien_thi:
       partner: ten
     ke_thua_cau_truoc: true
+  luat_dap_an: 'H67 (GS 04/11): goods receipt = actual, open month cut at the question day 21/10 (was 01-31/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2485,7 +2493,7 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     from: '2026-10-01'
-    to: '2026-10-31'
+    to: '2026-10-21'
     group_by:
     - partner
     doi_tuong:
@@ -2493,6 +2501,7 @@ luot:
       loai: vat_tu
     ke_thua_cau_truoc: true
     chap_nhan_hoi_lai: true
+  luat_dap_an: 'H67 (GS 04/11): goods receipt = actual, open month cut at the question day 21/10 (was 01-31/10)'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -4112,8 +4121,16 @@ luot:
       chứa thông tin về nguyên nhân gây ra lỗi này, vì vậy không thể xác định lý do “Chồng dây” nhiều chỉ dựa trên dữ liệu hiện có. Nếu muốn biết nguyên
       nhân, cần cung cấp thêm các thông tin liên quan (ví dụ: bước quy trình, thiết bị, nguyên liệu…) để phân tích sâu hơn.'
   ky_vong:
-    loai: chat
+    loai: du_lieu
+    cong_cu: hoi_sau
+    nha_may: TMS
+    from: '2026-10-26'
+    to: '2026-10-27'
+    ke_thua_cau_truoc: true
     khong_bia: true
+  luat_dap_an: 'H64 (GS 04/11): hoi_sau is now wired into chat, so a cause question is data via hoi_sau; period and plant
+    from context (week start to now, TMS); no line named -> whole plant split by line at the service, never ask for the
+    line (hoi_sau has group_by [] so the split is not graded at step 1; service side = G2-HS). Was: chat + khong_bia'
   trang_thai_ky_vong:
     ma: 0
     ghi_chu: '''ly do Chong day nhieu the'' = hoi nguyen nhan; neu khong co du lieu nguyen nhan thi noi that, khong bia (co the dung hoi_sau cho line)'
