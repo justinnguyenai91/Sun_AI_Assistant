@@ -31,10 +31,17 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b102-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b102:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+# 1B gate F: current tree = one brain (one selector call per question, faked below). The old commit that
+# test_b102b_tester unpacks has no turn_record.py: it keeps the legacy path (selector off).
+ONE_BRAIN = os.path.exists(os.path.join(BACKEND, "app", "planner", "turn_record.py"))
+if not ONE_BRAIN:
+    os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 # MES tung luot: ("ok", None) | ("http", ma) | ("loi", ten lop httpx) | ("quyen", (ma, statusCode))
 OK, H599, H404, H500 = ("ok", None), ("http", 599), ("http", 404), ("http", 500)
@@ -83,6 +90,50 @@ CHUOI = [
     # (6) loi la sau thanh cong khac nha may
     ("t_ok_loi_dj", "vi", [("sản lượng TMS tháng 9/2026", OK), ("thế còn DJVN?", H599), ("theo line?", OK)]),
 ]
+
+
+# ---- the plan a correct LLM returns for each question of the chains (verbatim frame substrings) ----
+_p, _named, _cal = mp.plan, mp.named, mp.cal
+PLANS = {
+    "sản lượng DJVN hôm qua": _p("san_luong", "DJVN", _cal("hôm qua", "ngay", "truoc"), nm="DJVN"),
+    "sản lượng TMS hôm qua": _p("san_luong", "TMS", _cal("hôm qua", "ngay", "truoc"), nm="TMS"),
+    "sản lượng TMS hôm nay": _p("san_luong", "TMS", _cal("hôm nay", "ngay", "nay"), nm="TMS"),
+    "sản lượng hôm qua": _p("san_luong", per=_cal("hôm qua", "ngay", "truoc")),
+    "sản lượng DJVN tháng 9": _p("san_luong", "DJVN", _named("tháng 9"), nm="DJVN"),
+    "sản lượng TMS tháng 9": _p("san_luong", "TMS", _named("tháng 9"), nm="TMS"),
+    "sản lượng TMS tháng 8/2026": _p("san_luong", "TMS", _named("tháng 8/2026"), nm="TMS"),
+    "sản lượng DJVN tuần này": _p("san_luong", "DJVN", _cal("tuần này", "tuan", "nay"), nm="DJVN"),
+    "sản lượng tháng 9/2026 TMS": _p("san_luong", "TMS", _named("tháng 9/2026"), nm="TMS"),
+    "sản lượng TMS và DJVN tháng 9/2026": _p("san_luong", None, _named("tháng 9/2026"), nm=["TMS", "DJVN"]),
+    "sản lượng TMS": _p("san_luong", "TMS", nm="TMS"),
+    "sản lượng DJVN": _p("san_luong", "DJVN", nm="DJVN"),
+    "tháng 9": _p("san_luong", per=_named("tháng 9"), follow=True),
+    "tháng 9/2026": _p("san_luong", per=_named("tháng 9/2026"), follow=True),
+    "hôm qua": _p("san_luong", per=_cal("hôm qua", "ngay", "truoc"), follow=True),
+    "hôm qua thì sao?": _p("san_luong", per=_cal("hôm qua", "ngay", "truoc"), follow=True),
+    "sản lượng TMS tháng 9/2026": _p("san_luong", "TMS", _named("tháng 9/2026"), nm="TMS"),
+    "sản lượng DJVN tháng 9/2026": _p("san_luong", "DJVN", _named("tháng 9/2026"), nm="DJVN"),
+    "sản lượng tháng 9/2026": _p("san_luong", per=_named("tháng 9/2026")),
+    "sản lượng TMS tuần này": _p("san_luong", "TMS", _cal("tuần này", "tuan", "nay"), nm="TMS"),
+    "sản lượng DJVN tháng 8/2026": _p("san_luong", "DJVN", _named("tháng 8/2026"), nm="DJVN"),
+    "sản lượng DJVN hôm nay": _p("san_luong", "DJVN", _cal("hôm nay", "ngay", "nay"), nm="DJVN"),
+    "sản lượng DJVN ngày mai": _p("san_luong", "DJVN", {"kieu": "khong_ro", "nguyen_van": "ngày mai"}, nm="DJVN"),
+    "thế còn DJVN?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "thế còn TMS?": _p("san_luong", "TMS", follow=True, nm="TMS"),
+    "thế còn DJVN tháng 8/2026?": _p("san_luong", "DJVN", _named("tháng 8/2026"), follow=True, nm="DJVN"),
+    "còn DJVN thì sao?": _p("san_luong", "DJVN", follow=True, nm="DJVN"),
+    "theo line thì sao?": _p("san_luong", gb="line", follow=True),
+    "theo line?": _p("san_luong", gb="line", follow=True),
+    "TMS": _p("san_luong", "TMS", follow=True, nm="TMS"),
+    "sản lượng": _p("san_luong", follow=True),
+    "sản lượng theo line TMS tháng 9/2026": _p("san_luong", "TMS", _named("tháng 9/2026"), "line", nm="TMS"),
+    "sản lượng theo line TMS hôm nay": _p("san_luong", "TMS", _cal("hôm nay", "ngay", "nay"), "line", nm="TMS"),
+    "vẽ biểu đồ cột": mp.about(hien_thi={"bieu_do": "bar"}),
+    "line nào cao nhất?": _p("san_luong", gb="line", follow=True, sap_xep={"chieu": "giam", "nguyen_van": "cao nhất"}),
+    "bạn có thể đặt vé máy bay giúp tôi không?": mp.chat(chu_the="khong_ro"),
+}
+CHAIN_PLANS = {}
+CUR = [""]
 
 
 def main(chon):
@@ -218,6 +269,8 @@ def main(chon):
             return True
 
     async def _cam(*a, **k):
+        if a and fs.is_selector_call(a[0]):
+            print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b102: khong duoc goi Groq")
 
     async def _intent(query):
@@ -231,6 +284,8 @@ def main(chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if ONE_BRAIN:
+        fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
@@ -252,6 +307,7 @@ def main(chon):
         if chon and ten not in chon:
             continue
         sid = "b102-" + ten
+        CUR[0] = ten
         KHO.pop(sid, None)
         for _k in [k for k in RG.d if k.startswith("session:%s" % sid)]:
             RG.d.pop(_k, None)
@@ -338,6 +394,6 @@ if __name__ == "__main__":
     _log = io.StringIO()
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(_log):
         import logging
-        logging.basicConfig(stream=_log, level=logging.WARNING, force=True)
+        logging.basicConfig(stream=_log, level=getattr(logging, os.environ.get("B102_LOG", "WARNING")), force=True)
         out = main(_chon)
     print(json.dumps({"kq": out, "log": _log.getvalue()[-100000:]}, ensure_ascii=False))
