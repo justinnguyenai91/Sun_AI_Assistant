@@ -630,7 +630,7 @@ def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
     return "", True
 
 
-def _factory_from_frame(obj: dict, khung: Any) -> dict:
+def _factory_from_frame(obj: dict, khung: Any, question: Any = None) -> dict:
     """args.factory empty but the same LLM answer named one factory in the frame -> use that name.
 
     Supervisor 04/11 L0: Haiku sometimes left args empty while writing nha_may_nguyen_van "nhà máy DJVN";
@@ -642,7 +642,10 @@ def _factory_from_frame(obj: dict, khung: Any) -> dict:
     Both set and different (supervisor 04/11 13:4x: "thế còn TMS ?" after a DJVN table kept DJVN1 from
     the context): the frame name is what the user typed in THIS turn, args.factory may be carried from
     the context, so the frame name wins when it resolves to a configured key. A frame name that resolves
-    to nothing never overrides a factory the model did write.
+    to nothing never overrides a factory the model did write. The override needs the question itself to
+    name exactly one factory (thuc_the, the one factory reader): "sản lượng DJVN so với TMS" names two, the
+    frame may carry only the compared one, so the model's args stay and the multi-factory branch decides
+    (MUSE-R-1BH5 q2). No question passed -> no override.
     """
     if not isinstance(obj, dict) or not isinstance(khung, dict):
         return obj
@@ -651,12 +654,29 @@ def _factory_from_frame(obj: dict, khung: Any) -> dict:
     if str(obj.get("kind") or "").strip().lower() != "data" or not isinstance(named, str) or not named.strip():
         return obj
     if str(args.get("factory") or "").strip():
+        if _factories_named(question) != 1:
+            return obj
         typed, unknown = _factory_from_llm(named)
         if unknown or not typed or typed == _factory_from_llm(args.get("factory"))[0]:
             return obj
     out = dict(obj)
     out["args"] = dict(args, factory=named.strip())
     return out
+
+
+def _factories_named(question: Any) -> int:
+    """How many factories the question names (thuc_the.nha_may_trong_cau); "all factories" counts as two."""
+    if not isinstance(question, str) or not question.strip():
+        return 0
+    try:
+        from . import thuc_the
+
+        found = thuc_the.nha_may_trong_cau(question)
+    except Exception:  # noqa: BLE001 - reader broken: not sure -> no override
+        return 0
+    if found.get("tat_ca"):
+        return 2
+    return len({str(x).strip().upper() for x in (found.get("ma") or []) if str(x).strip()})
 
 
 def _factory_out_of_codes(args: dict) -> dict:
@@ -2067,7 +2087,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
         return None
-    plan = _validate(_factory_from_frame(obj, kq.get("khung")), ctx)
+    plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx)
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None

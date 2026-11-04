@@ -27,6 +27,7 @@ Cases:
   F2 frame factory list / same factory already set / unknown frame name / kind chat -> left as is
   F3 typed name this turn beats a context factory: "thế còn TMS ?" after DJVN, "DJVN thì sao ?" after TMS, args {}
      or {"group_by": []} + nha_may_nguyen_van (supervisor 04/11 13:4x); other args kept
+  F4 the question names two factories ("sản lượng DJVN so với TMS") or no question -> args.factory kept (R-1BH5 q2)
   O1 the prompt sends an object no tool describes (purchase order) to chat, not to a look-alike tool
   C1 a factory name in args.model / line / equipment moves to factory (kept if set); "TMS100" stays a model
   H1 the prompt says hien_thi has no default (Haiku filled bieu_do=bar on greetings -> chart answers)
@@ -138,8 +139,10 @@ fr.LIVE_MAP.clear()
 fr.LIVE_MAP.update(_live)
 
 # F1 / F2 frame factory when args.factory is empty
-def via_frame(obj, khung, session):
-    return ts._validate(ts._factory_from_frame(obj, khung), {"factory_code": session}) or {}
+def via_frame(obj, khung, session, question=None):
+    if question is None and isinstance(khung, dict) and isinstance(khung.get("nha_may_nguyen_van"), str):
+        question = "thế còn %s ?" % khung["nha_may_nguyen_van"]
+    return ts._validate(ts._factory_from_frame(obj, khung, question), {"factory_code": session}) or {}
 
 
 EMPTY = {"kind": "data", "tool": "bao_tri", "args": {}}
@@ -166,6 +169,10 @@ check("F3_djvn_after_tms", fac_of(via_frame({"kind": "data", "tool": "san_luong"
 for a in ({}, {"group_by": []}):
     check("F3_empty_args_%d" % len(a), fac_of(via_frame({"kind": "data", "tool": "san_luong", "args": dict(a)},
                                                         {"nha_may_nguyen_van": "TMS"}, "DJVN")) == "TMS")
+cmp_ = {"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN"}}
+check("F4_compare_keeps_subject", fac_of(via_frame(dict(cmp_), {"nha_may_nguyen_van": "TMS"}, "TMS",
+                                                   "sản lượng DJVN so với TMS")) == "DJVN")
+check("F4_no_question_no_override", ts._factory_from_frame(dict(cmp_), {"nha_may_nguyen_van": "TMS"}) == cmp_)
 use_keys(TEST_KEYS)
 check("F3_test_keys", fac_of(via_frame({"kind": "data", "tool": "san_luong", "args": {"factory": "DJVN1"}},
                                        {"nha_may_nguyen_van": "TMS"}, "DJVN1")) == "FAC01")
