@@ -126,6 +126,11 @@ for name, text, want in DECIDED:
     check(name, got == want, "%s -> %s %s, want %s" % (text, _e, got, want))
 _plan = de._cut_open_actual_period({"entity": "production_schedule", "filters": {"from": "2026-11-01", "to": "2026-11-30"}})
 check("D5", _plan["filters"]["to"] == "2026-11-30", _plan)
+# MUSE-R-1BF5 F1: inspection reports filed in the period are actual records
+_e, got = decided("biên bản kiểm tra tháng này")
+check("D6", _e == "inspection_report" and got == ("2026-11-01", "2026-11-04"), "%s %s" % (_e, got))
+check("H4", ts.cut_open_period_for_entity("2026-11-01", "2026-11-30", "inspection_report")
+      == ("2026-11-01", "2026-11-04"))
 
 _real_de = de._cut_open_actual_period
 de._cut_open_actual_period = lambda p: p
