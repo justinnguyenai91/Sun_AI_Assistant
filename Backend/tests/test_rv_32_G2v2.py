@@ -128,11 +128,11 @@ if hasattr(ts, "_khung_luot") and hasattr(ts, "reconcile_with_text"):
     check("BAT kho + tang 2: moc ngay hom nay cho 'sang gio'", (_ra.get("from"), _ra.get("to")) == (_hn, _hn), _ra)
     _dem = getattr(ts, "DEM_THOI_GIAN_BAT", {}) or {}
     _truoc = _dem.get("thieu_loai_so", 0)
-    _t2 = ts.tool_by_name("bao_tri")
-    _plan2 = {"kind": "data", "tool": "bao_tri", "entity": _t2["entity"], "args": {}}
+    # maintenance gained a figure type with H67 (3eab2eaf); root_cause still has none
+    _plan2 = {"kind": "data", "tool": "hoi_sau", "entity": "root_cause", "args": {}}
     ts._khung_luot.set({"thoi_gian": {"kieu": "trong_ngay", "nguyen_van": "sang gio", "ngay": {"vi_tri": "nay"},
                                       "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}})
-    ts.reconcile_with_text(_plan2, "bảo trì sáng giờ", {})
+    ts.reconcile_with_text(_plan2, "nguyên nhân sáng giờ", {})
     _dem2 = getattr(ts, "DEM_THOI_GIAN_BAT", {}) or {}
     check("BAT thieu loai_so -> ghi dem", _dem2.get("thieu_loai_so", 0) > _truoc, _dem2)
 else:
