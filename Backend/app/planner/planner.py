@@ -639,6 +639,11 @@ class Planner:
                 ctx2["factoryCode"] = fc
                 ctx2.pop("factoryCodes", None)
                 req2["context"] = ctx2
+                # 1B: the selector plan may carry the factory it copied from the session context (one code); in a
+                # multi-factory run each pass is about its own factory, so that copy must not pin every pass to it.
+                tp2 = req2.get("_tool_plan") if isinstance(req2, dict) else None
+                if isinstance(tp2, dict) and isinstance(tp2.get("args"), dict) and tp2["args"].get("factory"):
+                    tp2["args"]["factory"] = fc
 
                 try:
                     resp = await self._execute_single(req2)

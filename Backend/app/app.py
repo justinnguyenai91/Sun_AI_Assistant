@@ -5361,6 +5361,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _kb = _sys_kb.exc_info()[1]  # goi tu finally: loi dang bay ra khoi planner (None = luot ket thuc binh thuong)
             if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):
                 logger.info("[B102b] loi khai bao nguoi hoi (%s) -> khong luu ngu canh luot", type(_kb).__name__)
+                from app.planner import turn_record as _tr_kb
+                _tr_kb.note_declaration_error()
                 return
             # 1B.4: only NOTE the settled plan; the single save is in _analyze_chinh (turn_record.save)
             from app.planner import turn_record as _tr_nc
@@ -6864,7 +6866,9 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
             _kiem = None
 
     # 1B.4: THE single save point of the session state for this turn (every branch of _analyze_impl ends here)
-    _rec = await _save_turn(payload, swallowed=_nuot is not None) if status < 400 else None
+    # B102b: an error answer (>= 400) after the planner settled its plan still saves the understood context, marked
+    # "no rows yet" (no table written); turn_record.save saves nothing when no plan was noted.
+    _rec = await _save_turn(payload, swallowed=_nuot is not None)
     # Lich su chat: luu nguyen van blocks de FE hien thi lai dung nhu luc hoi.
     if status < 400 and session_id:
         from app.history import record_exchange

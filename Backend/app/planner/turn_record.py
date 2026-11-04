@@ -63,6 +63,14 @@ def note_planner_plan(semantic_plan: Any, execution_plan: Any) -> None:
         h["planner"] = (semantic_plan if isinstance(semantic_plan, dict) else {}, execution_plan)
 
 
+def note_declaration_error() -> None:
+    """A requester-declaration error (auth_plan.LOI_KHAI_BAO) left the planner: the turn saves no context, even through
+    the selector fallback in save() (B102b-loi a)."""
+    h = _holder()
+    if h is not None:
+        h["declaration_error"] = True
+
+
 def note_table_written() -> None:
     """This turn wrote a new result table (set_last_result). The exit save then clears the "no rows yet" mark it
     writes: the save runs AFTER the table, so the mark would hide the table it belongs to (B102)."""
@@ -164,7 +172,7 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
     """THE single save point of the session state (called once by _analyze_chinh). Returns the record that
     record_exchange stores with the message. A turn ending on a requester-declaration error saves nothing."""
     h = _holder()
-    if h is None or swallowed_declaration_error:
+    if h is None or swallowed_declaration_error or h.get("declaration_error"):
         return None
     rec = build(payload)
     sid = h.get("session_id")

@@ -232,22 +232,25 @@ finally:
 # ---------------------------------------------------------------- 4. dot bien (ban sao trong mkdtemp)
 CTXM = "app/planner/context_manager.py"
 DOT_BIEN = {
-    "bo finally luu ngu canh": [("app/app.py", "            await _luu_ngu_canh_luot(session_id, user_id, _planner_mod.ke_hoach_luot(_cho_ke_hoach))\n",
-                                 "            pass\n")],
+    # retired 1B.4: "bo finally luu ngu canh", "planner khong ghi ke hoach da chot" and "chi luu khi thanh cong
+    # (finally -> else)" cut the planner's NOTE; the single save (turn_record.save) still rebuilds the context from
+    # the selector plan, so they no longer change behaviour. The two mutants below cut the single save itself.
+    "1B: save only answers below 400": [("app/app.py",
+                                         "    _rec = await _save_turn(payload, swallowed=_nuot is not None)\n",
+                                         "    _rec = await _save_turn(payload, swallowed=_nuot is not None) if status < 400 else None\n")],
     "khong ghi chu phien": [("app/planner/turn_record.py",
                              "        await _rc.set_chu_phien(sid, h.get(\"user_id\"), ttl=_ttl)\n", "")],
     "khong danh dau chua co so": [(CTXM, "            await cache.danh_dau_chua_co_so(session_id, {", "            await cache.set(\"khac\", {")],
-    "planner khong ghi ke hoach da chot": [("app/planner/planner.py",
-                                            "        _ghi_ke_hoach_luot(semantic_plan, execution_plan)\n", "")],
-    "chi luu khi thanh cong (finally -> else)": [("app/app.py", "        finally:\n            await _luu_ngu_canh_luot(",
-                                                   "        except ZeroDivisionError:\n            await _luu_ngu_canh_luot(")],
+    "1B: selector fallback ignores the declaration error": [("app/planner/turn_record.py",
+                                                             " or h.get(\"declaration_error\"):", ":")],
     "bo chan loi khai bao (a)": [("app/app.py", "            if isinstance(_kb, _auth_plan.LOI_KHAI_BAO):\n",
                                   "            if False:\n")],
     "khong doc loi dang bay (exc_info -> None)": [("app/app.py", "            _kb = _sys_kb.exc_info()[1]",
                                                    "            _kb = None")],
 }
-DOT_BIEN_KB = {"bo chan loi khai bao (a)", "khong doc loi dang bay (exc_info -> None)"}
-CHON_DB = ["h1859_dj", "b_hong", "b_rong", "b_pha_runtime", "b_pha_doi_ky", "b_rong_bd"]
+DOT_BIEN_KB = {"bo chan loi khai bao (a)", "khong doc loi dang bay (exc_info -> None)",
+               "1B: selector fallback ignores the declaration error"}
+CHON_DB = ["h1859_dj", "b_hong", "b_rong", "b_pha_runtime", "b_pha_doi_ky", "b_rong_bd", "b_runtime"]
 for ten_db, sua in DOT_BIEN.items():
     d = tempfile.mkdtemp(prefix="b102b_db_")
     try:
