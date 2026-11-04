@@ -265,24 +265,28 @@ _TIME_BASED_ENTITIES = {
 
 
 def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
-    """The frame's metric keys when the template chosen without metrics cannot provide them but another template of
-    the entity can; None otherwise (the metric-less plan already answers them, or nothing can)."""
+    """The frame metrics the template chosen without metrics does not provide and another template of the entity
+    does; None otherwise (the metric-less plan already answers them, or nothing can). Only those metrics are pulled:
+    a metric of another entity in the same frame (multi-metric runs share the turn frame) or one the default already
+    provides never rides along (R-1BF Q3). A default without a provides list counts as not providing (prod parity:
+    "sản lượng TMS tháng 9" reads prod.po.actual.month on prod 76fe946a too, test_b93_tester sl_vi_ok)."""
     qb = QueryBuilder()
     wanted = qb._requested_metrics(frame_metrics)
     if not wanted:
         return None
     default = qb.find_template_with_metrics(entity, action, group_by, None)
-    if default is not None and qb._provides(default, wanted):
-        return None
-    if not any(t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted) for t in qb._mau()):
-        return None
-    return list(frame_metrics)
+    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action]
+    missing = [m for m in wanted if not (default is not None and qb._provides(default, [m]))
+               and any(qb._provides(t, [m]) for t in same)]
+    return missing or None
 
 
 def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict[str, Any]):
-    """[unit] for a metric that only grouped templates provide, the unit taken from the period dates: a whole calendar
-    month -> month, a Monday-Sunday week -> week, one day -> date, anything else -> month. None when an ungrouped
-    template already provides the metric or no template provides it at all (the template choice then stands)."""
+    """[unit] for a metric that only grouped templates provide, the unit taken from the period dates: one day -> date,
+    a Monday-Sunday week -> week, anything else -> month. None when an ungrouped template already provides the metric
+    or no template provides it at all (the template choice then stands). Known limit (R-1BF Q1): a quarter / several
+    months / a week across a month end is split by month, since the catalog has no quarter or year template for
+    these metrics and no grouping is worse (production would read daily rows)."""
     from datetime import date, timedelta
     qb = QueryBuilder()
     wanted = qb._requested_metrics(metrics)
