@@ -51,6 +51,11 @@ def build_prompt(text: str, locale: str = "vi") -> str:
         for field, values in spec.items():
             if field in ("khung_con", "examples"):
                 continue
+            if field == "nguyen_van_cho_phep":
+                # Metadata, not a field (same as tool_selector._khoi_thoi_gian_prompt, R-1BH8 F1)
+                if isinstance(values, list) and values:
+                    parts.append("text: %s" % ", ".join(str(x) for x in values))
+                continue
             if isinstance(values, dict):
                 parts.append("%s.%s" % (field, ", ".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in values.items() if isinstance(sv, list))))
             elif isinstance(values, list):
