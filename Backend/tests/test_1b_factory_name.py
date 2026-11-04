@@ -22,6 +22,10 @@ Cases:
   K1 routing prompt names every live factory (from factory_registry.LIVE_MAP) and says a factory name is never
      a model / line code (supervisor 04/11 L0: Haiku put "DJVN" in filters.model); a factory added to LIVE_MAP
      shows up without editing the prompt
+  F1 args.factory empty but the frame names one factory (nha_may_nguyen_van "nhà máy DJVN", Haiku L0 04/11) ->
+     that factory (DJVN on production keys, DJVN1 on test-only keys), never the session factory
+  F2 frame factory list / args.factory already set / kind chat -> left as is
+  H1 the prompt says hien_thi has no default (Haiku filled bieu_do=bar on greetings -> chart answers)
   M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
 Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import io
@@ -126,6 +130,31 @@ fr.LIVE_MAP["HNX"] = "HNX1"
 check("K1_registry_driven", "HNX (ma HNX1)" in ts._factory_rule(), ts._factory_rule()[:120])
 fr.LIVE_MAP.clear()
 fr.LIVE_MAP.update(_live)
+
+# F1 / F2 frame factory when args.factory is empty
+def via_frame(obj, khung, session):
+    return ts._validate(ts._factory_from_frame(obj, khung), {"factory_code": session}) or {}
+
+
+EMPTY = {"kind": "data", "tool": "bao_tri", "args": {}}
+FRAME = {"nha_may_nguyen_van": "nhà máy DJVN"}
+use_keys(PROD_KEYS)
+check("F1_prod", fac_of(via_frame(dict(EMPTY), FRAME, "TMS")) == "DJVN", str(via_frame(dict(EMPTY), FRAME, "TMS")))
+check("F1_unknown_asks", via_frame(dict(EMPTY), {"nha_may_nguyen_van": "nhà máy Hà Nội"}, "TMS").get("missing")
+      == ["factory"])
+use_keys(TEST_KEYS)
+check("F1_test", fac_of(via_frame(dict(EMPTY), FRAME, "FAC01")) == "DJVN1")
+use_keys(PROD_KEYS)
+lst = {"nha_may_nguyen_van": ["TMS", "DJVN"]}
+check("F2_list_untouched", ts._factory_from_frame(dict(EMPTY), lst) == EMPTY)
+set_ = {"kind": "data", "tool": "bao_tri", "args": {"factory": "TMS"}}
+check("F2_set_untouched", ts._factory_from_frame(dict(set_), FRAME) == set_)
+check("F2_chat_untouched", ts._factory_from_frame({"kind": "chat"}, FRAME) == {"kind": "chat"})
+check("F2_no_frame", ts._factory_from_frame(dict(EMPTY), None) == EMPTY)
+
+# H1 hien_thi has no default
+check("H1_no_default_display", "KHONG co gia tri mac dinh" in ts._RULES_KHUNG and "BO HAN truong hien_thi"
+      in ts._RULES_KHUNG)
 
 # M mutation: the old rule (not a configured key -> dropped, session factory used)
 _real = ts._factory_from_llm

@@ -473,6 +473,10 @@ _RULES_KHUNG = (
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
+    "- hien_thi (moi truong con) KHONG co gia tri mac dinh: chi dien truong nao nguoi dung NOI RO trong cau nay"
+    " (xin ve / bieu do / chart / graph -> bieu_do; xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
+    " Cau khong noi cach hien thi (chao hoi, hoi ve Sun, hoi cach dung, xin phan tich / chi tiet, hoi so lieu"
+    " thuong) -> BO HAN truong hien_thi, khong chep mau.\n"
 )
 
 
@@ -619,6 +623,27 @@ def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
         if cand and is_factory_code(cand):
             return cand, False
     return "", True
+
+
+def _factory_from_frame(obj: dict, khung: Any) -> dict:
+    """args.factory empty but the same LLM answer named one factory in the frame -> use that name.
+
+    Supervisor 04/11 L0: Haiku sometimes left args empty while writing nha_may_nguyen_van "nhà máy DJVN";
+    _validate then took the session factory (TMS numbers for a DJVN question). The frame field is the
+    model's own reading, already checked to be a substring of the question (hieu_cau); the verbatim name
+    (never the frame's API code, which is the test key on production) goes through _factory_from_llm
+    like any factory the model writes. Several factories (a list) stay with the multi-factory branch.
+    """
+    if not isinstance(obj, dict) or not isinstance(khung, dict):
+        return obj
+    args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+    named = khung.get("nha_may_nguyen_van")
+    if str(obj.get("kind") or "").strip().lower() != "data" or str(args.get("factory") or "").strip() \
+            or not isinstance(named, str) or not named.strip():
+        return obj
+    out = dict(obj)
+    out["args"] = dict(args, factory=named.strip())
+    return out
 
 
 def _validate(obj: dict, ctx: dict) -> Optional[dict]:
@@ -2009,7 +2034,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
         return None
-    plan = _validate(obj, ctx)
+    plan = _validate(_factory_from_frame(obj, kq.get("khung")), ctx)
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None
