@@ -598,6 +598,27 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
             out[khoa] = {"gia_tri": g}
+    # 1B-G6b (S2): the LLM sometimes drops a scope key the question states (optional field). For a key of this
+    # tool that the frame does not state at all, ontology pham_vi.<key>.phrases {value: [phrases]} is matched on
+    # word boundaries; exactly one matching value is taken, more than one (or none) leaves the key unset.
+    hien_llm = v if isinstance(v, dict) else {}
+    for khoa, muc in danh_muc.items():
+        if not isinstance(khoa, str) or khoa in out or khoa in hien_llm or not isinstance(muc, dict):
+            continue
+        if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
+            continue
+        found = {}
+        for g, cums in muc["phrases"].items():
+            if str(g) not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            for cum in _chuoi_list(cums):
+                nv = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+                if nv:
+                    found.setdefault(str(g), nv)
+                    break
+        if len(found) == 1:
+            g, nv = next(iter(found.items()))
+            out[khoa] = {"gia_tri": g, "nguyen_van": nv}
     # 1B-G6b follow-up inheritance: when the current frame has no such key at
     # all, take the previous frame's key/value if this tool is in its cong_cu.
     # A key the current frame states (even with a different value) always wins.
@@ -1441,6 +1462,9 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
                                   khung_truoc=khung_truoc, follow_up=follow_up)
     out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
+    # a phrase now resolved as a scope value is no longer "not understood"
+    pv_nv = {str(x.get("nguyen_van")).lower() for x in out["pham_vi"].values() if x.get("nguyen_van")}
+    out["chua_hieu"] = [x for x in out["chua_hieu"] if str(x.get("nguyen_van")).lower() not in pv_nv]
     out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
     # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
