@@ -174,13 +174,15 @@ def _factory_rule() -> str:
 
     The model must know which words are factory names: without the list it read "DJVN" as a model code
     (args {"filters": {"model": "DJVN"}}) and the session factory answered (supervisor 04/11, L0).
+    Names only, never the API codes: on production the API code of a name is the TEST routing key, and a
+    model copying "FAC01" from the prompt would send a production question to the test MES (MUSE-R-1BH4 q4).
     """
     from . import factory_registry as fr
 
-    names = ", ".join("%s (ma %s)" % (name, api) for name, api in fr.LIVE_MAP.items())
+    names = ", ".join(fr.LIVE_MAP.keys())
     bare = " / ".join(fr.LIVE_MAP.keys())
     return (
-        "- factory: cac nha may la " + names + ". " + bare + " (ca ma trong ngoac) LUON la TEN NHA MAY,"
+        "- factory: cac nha may la " + names + ". " + bare + " LUON la TEN NHA MAY,"
         " KHONG BAO GIO la ma model / line / may / san pham: nguoi dung go mot ten nay -> dien factory bang dung"
         " ten do (va chep vao nha_may_nguyen_van neu co khung), khong dua vao filters.\n"
         "  Cau tiep noi chi neu ten nha may ('" + bare.split(" / ")[-1] + " thi sao ?') = doi nha may, giu cong cu"
@@ -657,6 +659,26 @@ def _factory_from_frame(obj: dict, khung: Any) -> dict:
     return out
 
 
+def _factory_out_of_codes(args: dict) -> dict:
+    """args.line / model / equipment whose whole value is a factory name or code (factory_registry) -> factory.
+
+    MUSE-R-1BH4 q2: the model may still put "DJVN" in args.model despite the prompt; _validate copied it as a
+    model filter (0 rows) and kept the session factory. Real model / line codes carry digits and never equal
+    a factory name, so only an exact registry match moves; args.factory the model wrote is kept.
+    """
+    from . import factory_registry as fr
+
+    known = {str(x).strip().upper() for pair in fr.LIVE_MAP.items() for x in pair}
+    moved = [k for k in ("line", "model", "equipment")
+             if isinstance(args.get(k), str) and args[k].strip().upper() in known]
+    if not moved:
+        return args
+    out = {k: v for k, v in args.items() if k not in moved}
+    if not str(out.get("factory") or "").strip():
+        out["factory"] = args[moved[0]].strip()
+    return out
+
+
 def _validate(obj: dict, ctx: dict) -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     from .scope_filters import is_factory_code
@@ -673,7 +695,7 @@ def _validate(obj: dict, ctx: dict) -> Optional[dict]:
         logger.info("[Schema] cong cu khong co trong danh sach: %s", obj.get("tool"))
         return None
 
-    args = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+    args = _factory_out_of_codes(obj.get("args") if isinstance(obj.get("args"), dict) else {})
     out: Dict[str, Any] = {"kind": "data", "tool": t["name"], "entity": t["entity"], "args": {}}
 
     fac, unknown = _factory_from_llm(args.get("factory"))

@@ -19,7 +19,7 @@ Cases:
   U3 configured key -> kept as before
   S1 several factories in one value -> no pick, no ask (multi-factory branch decides)
   E1 _validate on the reported turn "vậy lịch bảo trì tuần này ở nhà máy DJVN" with session TMS -> DJVN
-  K1 routing prompt names every live factory (from factory_registry.LIVE_MAP) and says a factory name is never
+  K1 routing prompt names every live factory (from factory_registry.LIVE_MAP), names only, no API code and says a factory name is never
      a model / line code (supervisor 04/11 L0: Haiku put "DJVN" in filters.model); a factory added to LIVE_MAP
      shows up without editing the prompt
   F1 args.factory empty but the frame names one factory (nha_may_nguyen_van "nhà máy DJVN", Haiku L0 04/11) ->
@@ -28,6 +28,7 @@ Cases:
   F3 typed name this turn beats a context factory: "thế còn TMS ?" after DJVN, "DJVN thì sao ?" after TMS, args {}
      or {"group_by": []} + nha_may_nguyen_van (supervisor 04/11 13:4x); other args kept
   O1 the prompt sends an object no tool describes (purchase order) to chat, not to a look-alike tool
+  C1 a factory name in args.model / line / equipment moves to factory (kept if set); "TMS100" stays a model
   H1 the prompt says hien_thi has no default (Haiku filled bieu_do=bar on greetings -> chart answers)
   M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
 Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
@@ -126,11 +127,13 @@ from app.planner import factory_registry as fr  # noqa: E402
 
 prompt = "\n".join(m.get("content", "") for m in ts._build_messages("DJVN thì sao ?", {"factory_code": "TMS"}, "vi")
                     if m.get("role") == "system")
-check("K1_names_listed", all(n in prompt and ("ma %s" % a) in prompt for n, a in fr.LIVE_MAP.items()), prompt[:200])
+check("K1_names_listed", all(n in prompt for n in fr.LIVE_MAP), prompt[:200])
+check("K1_no_api_codes", not any(("ma %s" % a) in ts._factory_rule() or a in ts._factory_rule() for a in fr.LIVE_MAP.values()),
+      ts._factory_rule()[:200])
 check("K1_never_model", "KHONG BAO GIO la ma model / line" in prompt and "khong dua vao filters" in prompt)
 _live = dict(fr.LIVE_MAP)
 fr.LIVE_MAP["HNX"] = "HNX1"
-check("K1_registry_driven", "HNX (ma HNX1)" in ts._factory_rule(), ts._factory_rule()[:120])
+check("K1_registry_driven", "HNX" in ts._factory_rule() and "HNX1" not in ts._factory_rule(), ts._factory_rule()[:120])
 fr.LIVE_MAP.clear()
 fr.LIVE_MAP.update(_live)
 
@@ -172,6 +175,15 @@ check("F2_no_frame", ts._factory_from_frame(dict(EMPTY), None) == EMPTY)
 
 # O1 an object no tool describes goes to chat, never to a look-alike tool (L0 "purchase order cua TMS" -> san_luong)
 check("O1_no_lookalike_tool", "purchase order KHONG phai san luong" in ts._RULES and "kind=chat; KHONG doi sang" in ts._RULES)
+
+# C1 a factory name the model put in args.model / line / equipment becomes the factory (MUSE-R-1BH4 q2)
+use_keys(PROD_KEYS)
+p = ts._validate({"kind": "data", "tool": "bao_tri", "args": {"model": "DJVN"}}, {"factory_code": "TMS"}) or {}
+check("C1_model_name_to_factory", fac_of(p) == "DJVN" and "model" not in p.get("args", {}), str(p))
+p = ts._validate({"kind": "data", "tool": "bao_tri", "args": {"factory": "TMS", "line": "DJVN"}}, {"factory_code": "TMS"}) or {}
+check("C1_set_factory_kept", fac_of(p) == "TMS" and "line" not in p.get("args", {}), str(p))
+p = ts._validate({"kind": "data", "tool": "bao_tri", "args": {"model": "TMS100"}}, {"factory_code": "DJVN"}) or {}
+check("C1_real_code_kept", fac_of(p) == "DJVN" and p.get("args", {}).get("model") == "TMS100", str(p))
 
 # H1 hien_thi has no default
 check("H1_no_default_display", "KHONG co gia tri mac dinh" in ts._RULES_KHUNG and "BO HAN truong hien_thi"
