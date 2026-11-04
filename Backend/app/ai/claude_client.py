@@ -29,10 +29,15 @@ _PRICE_IN = 0.10
 _PRICE_OUT = 0.50
 _PRICE_CACHE_WRITE = 0.125
 _PRICE_CACHE_READ = 0.01
+# Prompts above 100K tokens use the second rate card (5x every rate).
+_LONG_PROMPT_TOKENS = 100_000
+_LONG_PROMPT_FACTOR = 5.0
 
 _lock = threading.Lock()
 _clients: dict = {}
 SPENT_USD = [0.0]
+# Worst-case cost of calls in flight, held against the budget until each reply is priced.
+RESERVED_USD = [0.0]
 COUNTS: dict[str, int] = {}
 
 _FENCE = re.compile(r"^\s*```(?:json)?\s*\n?(.*?)\n?\s*```\s*$", re.DOTALL)
@@ -128,8 +133,15 @@ def request_of(payload: dict) -> dict:
             if text.strip():
                 system_parts.append(text)
         elif role in ("user", "assistant") and text.strip():
-            messages.append({"role": role, "content": text})
-    if messages and messages[0]["role"] != "user":
+            if messages and messages[-1]["role"] == role:
+                # The Messages API rejects two turns of the same role in a row: join them.
+                messages[-1]["content"] += "\n\n" + text
+            else:
+                messages.append({"role": role, "content": text})
+    if not messages:
+        # A system-only payload: the Messages API needs at least one user turn.
+        messages.append({"role": "user", "content": "(follow the instructions above)"})
+    elif messages[0]["role"] != "user":
         # The Messages API needs a user turn first; keep the earlier assistant text as context.
         messages.insert(0, {"role": "user", "content": "(earlier conversation)"})
     try:
@@ -165,9 +177,19 @@ def _usage_of(usage) -> dict:
 
 def cost_usd(usage: dict) -> float:
     plain = usage["prompt_tokens"] - usage["cache_creation_input_tokens"] - usage["cache_read_input_tokens"]
-    return (plain * _PRICE_IN + usage["cache_creation_input_tokens"] * _PRICE_CACHE_WRITE
-            + usage["cache_read_input_tokens"] * _PRICE_CACHE_READ
-            + usage["completion_tokens"] * _PRICE_OUT) / 1_000_000
+    factor = _LONG_PROMPT_FACTOR if usage["prompt_tokens"] > _LONG_PROMPT_TOKENS else 1.0
+    return factor * (plain * _PRICE_IN + usage["cache_creation_input_tokens"] * _PRICE_CACHE_WRITE
+                     + usage["cache_read_input_tokens"] * _PRICE_CACHE_READ
+                     + usage["completion_tokens"] * _PRICE_OUT) / 1_000_000
+
+
+def reserve_usd(req: dict) -> float:
+    """Upper-bound cost of one request: ~1 token per 3 chars of input, full max_tokens of output."""
+    chars = sum(len(b.get("text", "")) for b in req.get("system") or [])
+    chars += sum(len(m["content"]) for m in req["messages"])
+    prompt = chars // 3 + 1
+    factor = _LONG_PROMPT_FACTOR if prompt > _LONG_PROMPT_TOKENS else 1.0
+    return factor * (prompt * _PRICE_CACHE_WRITE + req["max_tokens"] * _PRICE_OUT) / 1_000_000
 
 
 def reply_of(resp, payload: dict) -> tuple[dict | None, str | None]:
@@ -193,19 +215,30 @@ def reply_of(resp, payload: dict) -> tuple[dict | None, str | None]:
             "usage": usage}, None
 
 
-def _precheck() -> tuple[str | None, str | None]:
-    budget = _budget_usd()
-    if budget is not None and SPENT_USD[0] >= budget:
-        return None, "budget"
+def _precheck(hold: float) -> tuple[str | None, str | None]:
+    """Check the budget and reserve `hold` USD for this call (check and reserve under one lock)."""
     key = _read_key()
     if key is None:
         return None, "no_key"
+    budget = _budget_usd()
+    with _lock:
+        if budget is not None and SPENT_USD[0] + RESERVED_USD[0] + hold > budget:
+            return None, "budget"
+        RESERVED_USD[0] += hold
     return key, None
+
+
+def _release(hold: float) -> None:
+    with _lock:
+        RESERVED_USD[0] = max(0.0, RESERVED_USD[0] - hold)
 
 
 def _reason_of(exc: BaseException) -> str:
     """Short failure kind from the SDK error class; never the message text."""
-    import anthropic
+    try:
+        import anthropic
+    except Exception:
+        return "error_" + type(exc).__name__
 
     if isinstance(exc, anthropic.APITimeoutError):
         return "timeout"
@@ -231,35 +264,49 @@ def _done(reason: str | None) -> None:
         logger.warning("[LLM] claude unavailable: %s", reason)
 
 
+# chat / chat_sync never raise (except cancellation): every failure, including a
+# malformed reply or a broken SDK import, becomes a reason so the caller falls back to Groq.
 async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
     """Try Claude. Return (data, None) on success, else (None, reason)."""
-    key, reason = _precheck()
+    try:
+        req = request_of(payload)
+        hold = reserve_usd(req)
+    except Exception:
+        _done("bad_request")
+        return None, "bad_request"
+    key, reason = _precheck(hold)
     if key is None:
         _done(reason)
         return None, reason
     try:
-        resp = await _client(key, sync=False).messages.create(timeout=timeout, **request_of(payload))
+        resp = await _client(key, sync=False).messages.create(timeout=timeout, **req)
+        data, reason = reply_of(resp, payload)
     except Exception as exc:
-        reason = _reason_of(exc)
-        _done(reason)
-        return None, reason
-    data, reason = reply_of(resp, payload)
+        data, reason = None, _reason_of(exc)
+    finally:
+        _release(hold)
     _done(reason)
     return data, reason
 
 
 def chat_sync(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
     """Sync mirror of chat: same request, key, reasons."""
-    key, reason = _precheck()
+    try:
+        req = request_of(payload)
+        hold = reserve_usd(req)
+    except Exception:
+        _done("bad_request")
+        return None, "bad_request"
+    key, reason = _precheck(hold)
     if key is None:
         _done(reason)
         return None, reason
     try:
-        resp = _client(key, sync=True).messages.create(timeout=timeout, **request_of(payload))
+        resp = _client(key, sync=True).messages.create(timeout=timeout, **req)
+        data, reason = reply_of(resp, payload)
     except Exception as exc:
-        reason = _reason_of(exc)
-        _done(reason)
-        return None, reason
-    data, reason = reply_of(resp, payload)
+        data, reason = None, _reason_of(exc)
+    finally:
+        _release(hold)
     _done(reason)
     return data, reason

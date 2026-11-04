@@ -20,6 +20,10 @@ Cases:
   P1 other provider (unset / groq) -> Claude client never built, Groq path as before
   Y1 chat_sync mirrors chat_async (success, fallback)
   K1 the key never appears in logs, counters or the reason
+  F7 malformed reply (usage not a number, text not a str) / broken SDK import in the error path -> Groq fallback
+  R3 request: consecutive same-role turns joined; system-only payload gets one user turn
+  B1 concurrent calls reserve their worst-case cost: a cap of ~2 calls lets exactly 2 of 6 parallel calls through
+  B2 prompts above 100K tokens are priced on the 5x rate card
   M  mutation: chat_async skips the Claude channel -> S1 goes red
 Run: python tests/test_claude_channel.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import asyncio
@@ -113,6 +117,8 @@ class FakeMessages:
 
 class FakeAsyncMessages(FakeMessages):
     async def create(self, **kw):
+        if self.owner.yield_first:
+            await asyncio.sleep(0.01)
         return FakeMessages.create(self, **kw)
 
 
@@ -121,6 +127,7 @@ class FakeClient:
         self.calls = []
         self.next = response()
         self.built = 0
+        self.yield_first = False
 
 
 FAKE = FakeClient()
@@ -171,6 +178,8 @@ def reset(nxt=None):
     GROQ["calls"].clear()
     GROQ["fail"] = None
     cc.SPENT_USD[0] = 0.0
+    cc.RESERVED_USD[0] = 0.0
+    FAKE.yield_first = False
     os.environ.pop("CLAUDE_BUDGET_USD", None)
 
 
@@ -238,6 +247,53 @@ fallback_case("F2_timeout", anthropic.APITimeoutError(request=httpx2.Request("PO
 fallback_case("F2_net", anthropic.APIConnectionError(request=httpx2.Request("POST", "https://a")), "net")
 fallback_case("F3_refusal", response("", stop="refusal"), "refusal")
 fallback_case("F3_empty", response(blocks=[]), "empty")
+
+# F7 malformed reply / broken SDK import
+bad_usage = response('{"kind":"data"}')
+bad_usage.usage = types.SimpleNamespace(input_tokens="many", output_tokens=1)
+fallback_case("F7_bad_usage", bad_usage, "error_ValueError")
+fallback_case("F7_text_not_str", response(blocks=[types.SimpleNamespace(type="text", text=123)]), "error_TypeError")
+reset(response(blocks=[types.SimpleNamespace(type="text", text=123)]))
+d = groq_keys.chat_sync(dict(PAYLOAD), 30)
+check("F7_sync_bad_reply", content(d) == "from groq" and GROQ["calls"] == [PAYLOAD], repr(d))
+_real_anthropic = sys.modules["anthropic"]
+sys.modules["anthropic"] = None  # import anthropic now raises ImportError
+fallback_case("F7_sdk_import_broken", RuntimeError("boom"), "error_RuntimeError")
+sys.modules["anthropic"] = _real_anthropic
+
+# R3 message shape
+req = cc.request_of({"messages": [{"role": "user", "content": "một"}, {"role": "user", "content": "hai"},
+                                  {"role": "assistant", "content": "a"}, {"role": "assistant", "content": "b"}]})
+check("R3_same_role_joined", req["messages"] == [{"role": "user", "content": "một\n\nhai"},
+                                                 {"role": "assistant", "content": "a\n\nb"}], str(req["messages"]))
+req = cc.request_of({"messages": [{"role": "system", "content": "RULES"}]})
+check("R3_system_only", [m["role"] for m in req["messages"]] == ["user"] and req["system"][0]["text"] == "RULES",
+      str(req))
+
+# B1 concurrent reservation
+reset()
+FAKE.yield_first = True
+hold = cc.reserve_usd(cc.request_of(PAYLOAD))
+os.environ["CLAUDE_BUDGET_USD"] = repr(hold * 2.5)
+
+
+async def _six():
+    return await asyncio.gather(*[groq_keys.chat_async(dict(PAYLOAD), 30) for _ in range(6)])
+
+
+outs = run(_six())
+check("B1_two_of_six", len(FAKE.calls) == 2 and sum(content(o) == "from groq" for o in outs) == 4,
+      "claude calls=%d" % len(FAKE.calls))
+check("B1_reservation_released", cc.RESERVED_USD[0] == 0.0, str(cc.RESERVED_USD[0]))
+check("B1_spent_under_cap", cc.SPENT_USD[0] <= hold * 2.5, "%s > %s" % (cc.SPENT_USD[0], hold * 2.5))
+os.environ.pop("CLAUDE_BUDGET_USD")
+
+# B2 long-prompt rate card
+short = {"prompt_tokens": 100_000, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0,
+         "completion_tokens": 0}
+long_ = dict(short, prompt_tokens=100_001)
+check("B2_short_rate", abs(cc.cost_usd(short) - 0.01) < 1e-9, str(cc.cost_usd(short)))
+check("B2_long_rate", abs(cc.cost_usd(long_) - 100_001 * 0.5 / 1e6) < 1e-9, str(cc.cost_usd(long_)))
 
 # F4 budget
 reset()
