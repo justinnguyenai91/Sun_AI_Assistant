@@ -27,6 +27,7 @@ Cases:
   F2 frame factory list / same factory already set / unknown frame name / kind chat -> left as is
   F3 typed name this turn beats a context factory: "thế còn TMS ?" after DJVN, "DJVN thì sao ?" after TMS, args {}
      or {"group_by": []} + nha_may_nguyen_van (supervisor 04/11 13:4x); other args kept
+  O1 the prompt sends an object no tool describes (purchase order) to chat, not to a look-alike tool
   H1 the prompt says hien_thi has no default (Haiku filled bieu_do=bar on greetings -> chart answers)
   M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
 Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
@@ -168,6 +169,9 @@ check("F3_test_keys", fac_of(via_frame({"kind": "data", "tool": "san_luong", "ar
 use_keys(PROD_KEYS)
 check("F2_chat_untouched", ts._factory_from_frame({"kind": "chat"}, FRAME) == {"kind": "chat"})
 check("F2_no_frame", ts._factory_from_frame(dict(EMPTY), None) == EMPTY)
+
+# O1 an object no tool describes goes to chat, never to a look-alike tool (L0 "purchase order cua TMS" -> san_luong)
+check("O1_no_lookalike_tool", "purchase order KHONG phai san luong" in ts._RULES and "kind=chat; KHONG doi sang" in ts._RULES)
 
 # H1 hien_thi has no default
 check("H1_no_default_display", "KHONG co gia tri mac dinh" in ts._RULES_KHUNG and "BO HAN truong hien_thi"
