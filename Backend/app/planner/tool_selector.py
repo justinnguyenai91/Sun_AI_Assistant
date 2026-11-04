@@ -483,9 +483,7 @@ _RULES_KHUNG = (
     "- doi_tuong loai nhan / lo / serial: ma chep NGUYEN VAN tu cau (ma toan so cung chep dung tung chu so).\n"
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
-    "- Cau hoi cach lam / thao tac tren he thong (chu_the=cach_dung: 'huong dan toi lam tra hang', 'lam the nao de"
-    " ...') -> kind=chat, loai_cau=chat, tool rong. KHONG phai about_result (khong hoi ve bang vua nhan) va KHONG"
-    " phai data (khong xin so lieu).\n"
+    "- cach_dung -> kind=chat.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
