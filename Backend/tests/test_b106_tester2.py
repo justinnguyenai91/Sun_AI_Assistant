@@ -45,7 +45,7 @@ _BASES = {k: "http://127.0.0.1:1" for k in ("TMS", "DJVN", "FAC01_PROD", "DJVN1_
                                             "FAC01", "DJVN1", "FAC01_TEST", "DJVN1_TEST")}
 ENV = {
     "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "false", "DW_READ_ENABLED": "false",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
     "MES_FACTORY_BASE_URLS": json.dumps(_BASES), "EXTERNAL_API_BASE_URL": "http://127.0.0.1:1",
     "EXTERNAL_API_PREFIX": "/api/rest/v1", "EXTERNAL_API_TOKEN": "tok-dich-vu-b106t2",
     "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b106t2:x@127.0.0.1:1/khong_co",
@@ -70,6 +70,8 @@ from app.models import database as DBMOD  # noqa: E402
 from app.models.conversation import Conversation, Message  # noqa: E402
 from app.planner import time_expressions as TE  # noqa: E402
 from app.planner import tool_selector as TS  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 LOI = A._PUBLIC_ERROR_DETAIL["internal_error"]
 NHAN_NOI_BO = ("[Lệnh giao diện", "_phan_tl", "_time_note", "error_ly_do", "kiem_so", "data_source", "Traceback",
@@ -125,11 +127,20 @@ async def _rewrite(user_input, saved_ctx, locale="vi", **kw):
     return {"rewritten": user_input, "is_followup": False, "kind": "data_query"}
 
 
-KE_HOACH = {"p": None}
-
-
-async def _select(user_input, ctx, locale):
-    return copy.deepcopy(KE_HOACH["p"])
+# 1B gate F: the plan a correct LLM returns per question (verbatim words of the question)
+_THANG9 = {"vi": "tháng 9/2026", "en": "September 2026", "ko": "2026년 9월"}
+PLANS = {
+    "sản lượng theo line tháng 9/2026": mp.plan("san_luong", None, mp.named("tháng 9/2026"), gb="line"),
+    "show me the production by line in September 2026": mp.plan("san_luong", None, mp.named("September 2026"), gb="line"),
+    "2026년 9월 라인별 생산량": mp.plan("san_luong", None, mp.named("2026년 9월"), gb="line"),
+    # no period named -> the product must ask for one
+    "sản lượng theo line": mp.plan("san_luong", None, None, gb="line"),
+    "show me the production by line": mp.plan("san_luong", None, None, gb="line"),
+    "라인별 생산량": mp.plan("san_luong", None, None, gb="line"),
+    "xin chào Sun": mp.chat(), "hello, how are you today": mp.chat(), "안녕하세요": mp.chat(),
+    "bỏ cột Tên line đi": mp.about(hien_thi={"an_cot": ["line"]}),
+    "hide column lineCode": mp.about(hien_thi={"an_cot": ["line"]}),
+}
 
 
 LLM = {"tra": "Xin chào, mình là Sun."}
@@ -281,7 +292,7 @@ REAL = {
     "has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "chat_sync": groq_keys.chat_sync,
     "parse": A.intent_parser.parse, "ctx": A.context_manager, "route": llm_router.route_llm,
     "analysis": synthesis.generate_analysis, "mes": mes_gateway.request, "send": httpx.AsyncClient.send,
-    "rewrite": query_rewriter.rewrite_query, "ts_en": TS.ENABLED, "ts_sel": TS.select,
+    "rewrite": query_rewriter.rewrite_query, 
     "db": DBMOD.get_db_session, "redis": CGD._redis, "cho": CGD.CHO_TOI_DA, "chu_ky": CGD.CHU_KY_CHO,
 }
 
@@ -297,8 +308,7 @@ def cai_gia():
     mes_gateway.request = _mes
     httpx.AsyncClient.send = _httpx_send
     query_rewriter.rewrite_query = _rewrite
-    TS.ENABLED = True
-    TS.select = _select
+    fs.install(lambda q: PLANS.get(q))
     DBMOD.get_db_session = _phien_db
 
 
@@ -308,7 +318,6 @@ def go_gia():
     llm_router.route_llm, synthesis.generate_analysis = REAL["route"], REAL["analysis"]
     mes_gateway.request, httpx.AsyncClient.send = REAL["mes"], REAL["send"]
     query_rewriter.rewrite_query = REAL["rewrite"]
-    TS.ENABLED, TS.select = REAL["ts_en"], REAL["ts_sel"]
     DBMOD.get_db_session = REAL["db"]
     CGD._redis, CGD.CHO_TOI_DA, CGD.CHU_KY_CHO = REAL["redis"], REAL["cho"], REAL["chu_ky"]
 
@@ -317,14 +326,13 @@ CL = TestClient(A.app, raise_server_exceptions=False)
 _SO = [0]
 
 
-def hoi(cau, loc, them=None, ke_hoach=None, llm=None, hong_bb=False, hong_che=False, dup=False, user="u@b106t2"):
+def hoi(cau, loc, them=None, llm=None, hong_bb=False, hong_che=False, dup=False, user="u@b106t2"):
     """POST /analyze that. -> (ma, body, sid gui, cac Message assistant luu cho phien do)."""
     _SO[0] += 1
     DEM.update(mes=0, httpx=0)
     sid = "b106t2-%d" % _SO[0]
     ctx = {"locale": loc, "session_id": sid, "userId": user}
     ctx.update(them or {})
-    KE_HOACH["p"] = ke_hoach
     LLM["tra"] = "Xin chào, mình là Sun." if llm is None else llm
     bb, che = RB.build_blocks, MT.scrub_secrets
 
@@ -457,7 +465,6 @@ LOCS = ("vi", "en", "ko")
 CAU_NHA_MAY = {"vi": "sản lượng theo line tháng 9/2026", "en": "show me the production by line in September 2026",
                "ko": "2026년 9월 라인별 생산량"}
 CAU_KY = {"vi": "sản lượng theo line", "en": "show me the production by line", "ko": "라인별 생산량"}
-KH_SL = {"kind": "data", "entity": "production", "args": {}}   # bo chon cong cu (LLM) xep cau la du lieu san luong
 CAU_UI = {"vi": "bỏ cột Tên line đi", "en": "hide column lineCode", "ko": "hide column lineCode"}
 CAU_CHAT = {"vi": "xin chào Sun", "en": "hello, how are you today", "ko": "안녕하세요"}
 NHAN_KY = {"vi": ["Hôm nay", "Hôm qua", "Tuần này", "Tháng này", "Tháng trước"],
@@ -492,7 +499,7 @@ def chay_ca_bo():
         B.check(tag + ": lich su content = cau hoi day du", luu and luu[0].content == A._hoi_nha_may(loc),
                 luu and luu[0].content)
 
-        ma, j, sid, luu = hoi(CAU_KY[loc], loc, them={"factoryCode": "TMS"}, ke_hoach=KH_SL)
+        ma, j, sid, luu = hoi(CAU_KY[loc], loc, them={"factoryCode": "TMS"})
         tag = "P4 hoi ky [%s]" % loc
         kiem_luot(B, tag, ma, j, luu, sid)
         bl = j.get("blocks") or []
