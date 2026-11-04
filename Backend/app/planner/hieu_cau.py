@@ -921,9 +921,34 @@ def _chua_hieu(v: Any, cau_chuan: str, cau_bo_dau: str) -> List[dict]:
 # thoi_gian (§4.1). Cong nay sua ca hai lo: *_nguyen_van la cua kieu khac va ngay=ngay_ten gan vao kieu
 # khong co truong ngay. Tra khung da lam sach (moi *_nguyen_van -> doan that trong cau) hoac None.
 # cum: cum_ky_nguyen_van da kiem (chi khung goc); khung con truyen None -> khong so cum.
-DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0}
+DEM_THOI_GIAN: Dict[str, int] = {'giu': 0, 'bo': 0, 'khong_khop_cum': 0, 'khoa_la': 0}
 _KHUNG_CON_KIEU = ('ky_lich', 'ngay_ten')
 _TG_CON = {'khoang': ('tu', 'den'), 'tu_moc_den_nay': ('moc',)}
+
+
+def _known_time_fields(bang: dict) -> Set[str]:
+    """Every key any time kind in ontology.khung.thoi_gian_kieu defines (listed fields, sub-frames, verbatim fields)."""
+    known: Set[str] = {'kieu'}
+    for sub in _TG_CON.values():
+        known.update(sub)
+    for dac in bang.values():
+        if not isinstance(dac, dict):
+            continue
+        known.update(k for k in dac if k not in ('nguyen_van_cho_phep', 'khung_con', 'examples'))
+        nv = dac.get('nguyen_van_cho_phep')
+        known.update(x for x in (nv if isinstance(nv, list) else ['nguyen_van']) if isinstance(x, str))
+    return known
+
+
+def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool:
+    """A key no time kind defines whose string value only repeats the time phrase (e.g. "text": "Sang gio")."""
+    if khoa in known or not isinstance(gia, str):
+        return False
+    if _chuan(gia) not in echoes:
+        return False
+    print(f"[HieuCau] thoi_gian: bo khoa la {khoa!r} (lap lai cum thoi gian)")
+    DEM_THOI_GIAN['khoa_la'] += 1
+    return True
 
 
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
@@ -948,9 +973,13 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
     nv_cho = dac.get('nguyen_van_cho_phep')
     nv_cho = set(nv_cho) if isinstance(nv_cho, list) else {'nguyen_van'}
     truong_cho = set(dac_liet) | set(_TG_CON.get(kieu, ())) | nv_cho
+    known = _known_time_fields(bang)
+    echoes = {e for e in (_chuan(x) for x in (tg.get('nguyen_van'), cum) if isinstance(x, str)) if e}
     out: Dict[str, Any] = {'kieu': kieu}
     for khoa, gia in tg.items():
         if khoa == 'kieu':
+            continue
+        if _is_echo_key(khoa, gia, known, echoes):
             continue
         if khoa not in truong_cho:
             DEM_THOI_GIAN['bo'] += 1
@@ -977,6 +1006,9 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 out[khoa] = con
                 continue
             dac_ngay = dac.get('ngay')
+            if isinstance(dac_ngay, dict):
+                gia = {sk: sv for sk, sv in gia.items()
+                       if sk in dac_ngay or not _is_echo_key(sk, sv, known, echoes)}
             if not isinstance(dac_ngay, dict) or set(gia) != set(dac_ngay):
                 DEM_THOI_GIAN['bo'] += 1
                 return None

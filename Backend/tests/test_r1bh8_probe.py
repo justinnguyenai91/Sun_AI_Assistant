@@ -10,9 +10,11 @@ Questions from the task (verdicts in XONG.txt):
   Q2 The plan cache key (tool_selector._khoa_cache) must be shown to ignore the prompt text, so a
      plan built with the old prompt can still be served after deploy; the harm is bounded by the
      cache TTL, which is recorded here. Full-prompt size (< 12000) is covered by test_1b3 C2.
-  Q3 The strict frame check must drop a thoi_gian carrying any of the newly copyable stray keys
-     ("text", "khung_con", "nguyen_van_cho_phep" at the top level, "text" inside ngay), while the
-     good "Sang gio" frame is kept. (K10 itself and its two mutations are verified separately.)
+  Q3 The strict frame check must drop a thoi_gian carrying the copyable metadata keys
+     ("khung_con", "nguyen_van_cho_phep"), while the good "Sang gio" frame is kept. G5 (04/11): a key
+     no time kind defines whose string value equals nguyen_van or cum_ky_nguyen_van ("text": "Sang gio",
+     top level or inside ngay) is ignored and the frame kept; any other stray value ("gio": "8h", a
+     number) still drops the frame. (K10 itself and its two mutations are verified separately.)
   Q4 Whether the live model obeys the new wording cannot be checked offline: no case here claims it.
 Run: python tests/test_r1bh8_probe.py (from Backend, venv python). Last line "DAT/HONG - loi / ca".
 """
@@ -109,20 +111,48 @@ good = {"kieu": "trong_ngay", "nguyen_van": "Sáng giờ", "ngay": {"vi_tri": "n
         "bat_dau": "dau_ngay_lam_viec", "ket_thuc": "bay_gio"}
 
 
-def kept_time(tg):
+def kept_time(tg, question=q, cum="Sáng giờ"):
     obj = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
-           "khung": {"loai_cau": "data", "cum_ky_nguyen_van": "Sáng giờ", "thoi_gian": tg}}
-    return (kiem_khung(obj, q, {}) or {}).get("thoi_gian")
+           "khung": {"loai_cau": "data", "cum_ky_nguyen_van": cum, "thoi_gian": tg}}
+    return (kiem_khung(obj, question, {}) or {}).get("thoi_gian")
 
 
 check("P3_good_frame_kept", (kept_time(good) or {}).get("kieu") == "trong_ngay", str(kept_time(good)))
-for name, extra in (("text_key", {"text": "Sáng giờ"}),
-                    ("metadata_key", {"nguyen_van_cho_phep": "nguyen_van"}),
+check("P3_stray_top_text_key_kept", kept_time(dict(good, text="Sáng giờ")) == kept_time(good),
+      str(kept_time(dict(good, text="Sáng giờ"))))
+for name, extra in (("metadata_key", {"nguyen_van_cho_phep": "nguyen_van"}),
                     ("khung_con_key", {"khung_con": "ky_lich"})):
     check("P3_stray_top_%s_dropped" % name, kept_time(dict(good, **extra)) is None,
           str(kept_time(dict(good, **extra))))
-bad_ngay = dict(good, ngay=dict(good["ngay"], text="Sáng giờ"))
-check("P3_stray_text_in_ngay_dropped", kept_time(bad_ngay) is None, str(kept_time(bad_ngay)))
+echo_ngay = dict(good, ngay=dict(good["ngay"], text="Sáng giờ"))
+check("P3_stray_text_in_ngay_kept", kept_time(echo_ngay) == kept_time(good), str(kept_time(echo_ngay)))
+
+# ---- G5: echo key kept only when it repeats the time phrase -------------
+import datetime as _dt  # noqa: E402
+from app.planner import kieu_thoi_gian as KT  # noqa: E402
+
+sent = dict(good, text="Sáng giờ")  # the exact frame the supervisor sent
+kept = kept_time(sent)
+check("G5_supervisor_frame_kept", isinstance(kept, dict) and "text" not in kept, str(kept))
+res = KT.doi_moc(kept, _dt.date(2026, 10, 22), _dt.datetime(2026, 10, 22, 10, 30), "san_xuat")
+ok = (isinstance(res, dict) and res.get("from") == "2026-10-22" and res.get("to") == "2026-10-22"
+      and res.get("do_chi_tiet") == "trong_ngay:dau_ngay_lam_viec" and res.get("gio_den") == "10:30")
+check("G5_supervisor_frame_day_start_to_now", ok, str(res))
+check("G5_case_and_space_insensitive_echo", kept_time(dict(good, text="  sáng   GIỜ ")) == kept_time(good),
+      str(kept_time(dict(good, text="  sáng   GIỜ "))))
+
+q8 = "Từ 8h tới giờ sản lượng TMS bao nhiêu?"
+f8 = {"kieu": "trong_ngay", "nguyen_van": "Từ 8h tới giờ", "ngay": {"vi_tri": "nay"}, "bat_dau": "gio",
+      "gio_bat_dau_nguyen_van": "8h", "ket_thuc": "bay_gio"}
+check("G5_8h_base_frame_kept", kept_time(f8, q8, "Từ 8h tới giờ") is not None, str(kept_time(f8, q8, "Từ 8h tới giờ")))
+check("G5_substring_value_dropped", kept_time(dict(f8, gio="8h"), q8, "Từ 8h tới giờ") is None,
+      str(kept_time(dict(f8, gio="8h"), q8, "Từ 8h tới giờ")))
+check("G5_numeric_value_dropped", kept_time(dict(good, so=3)) is None, str(kept_time(dict(good, so=3))))
+check("G5_numeric_in_ngay_dropped", kept_time(dict(good, ngay={"vi_tri": "nay", "text": 1})) is None,
+      str(kept_time(dict(good, ngay={"vi_tri": "nay", "text": 1}))))
+check("G5_other_string_dropped", kept_time(dict(good, text="sáng")) is None, str(kept_time(dict(good, text="sáng"))))
+check("G5_known_field_echo_dropped", kept_time(dict(good, don_vi="Sáng giờ")) is None,
+      str(kept_time(dict(good, don_vi="Sáng giờ"))))
 
 print("%s - %d loi / %d ca" % ("DAT" if not ERRORS else "HONG", len(ERRORS), COUNT[0]))
 sys.exit(1 if ERRORS else 0)
