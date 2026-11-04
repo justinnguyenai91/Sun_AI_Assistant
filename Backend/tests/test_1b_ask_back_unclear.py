@@ -167,7 +167,9 @@ check("C_other_day", tr.has_table(tr.table_on_screen([turn("x", "data", rows=5, 
 check("C_no_day_not_blocked", tr.has_table(tr.table_on_screen([turn("x", "data", rows=5, tool="san_luong")])) is True)
 info = tr.table_on_screen(HIST_AB)
 check("C_turns_since_past_about", info == {"found": True, "turns_since": 1, "rows": 7, "same_day": True}, str(info))
-check("C_not_found_no_data", tr.table_on_screen([turn("x", "chat", day=TODAY)]) == {"found": False})
+# 1B-G2: a last chat turn now reports the blocking kind (de-bai item 1);
+# has_table is unchanged (found False), only the exact dict changed.
+check("C_not_found_no_data", tr.table_on_screen([turn("x", "chat", day=TODAY)]) == {"found": False, "last_kind": "chat"})
 
 # D: validation keeps requires_one only for a frame object (1B-G1-v2),
 # drops the rest; group_by no longer decides anything. No frame in

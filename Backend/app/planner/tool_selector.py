@@ -217,10 +217,10 @@ _RULES = (
     "CHI tra ve JSON, khong giai thich.\n"
     "{\"kind\":\"data|about_result|chat|clarify\",\"tool\":\"<ten>\",\"args\":{...},\"missing\":[\"factory\"]}\n"
     "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
-    "- kind=about_result: hoi ve / phan ung voi bang VUA nhan (vi sao thap, co the thoi ha, tinh giup ty trong,\n"
-    "  nen lam gi de khac phuc). Khong can tool.\n"
-    "- Gop y / phan bien / che cau tra loi truoc ('sao ban lai ket luan ... khi ...') -> kind=about_result.\n"
-    "- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\n"
+    "- kind=about_result: hoi ve / gop y / che / xin trinh bay lai cau tra loi VUA nhan (vi sao thap, tinh ty trong,\n"
+    "  nen lam gi). Khong can tool.\n"
+    "- kind=chat: chao hoi, cam on, lac de, hoi cach thao tac.\n"
+    "- Xin XEM so lieu cua doi tuong co cong cu (ke ca cau noi tiep ngan) -> kind=data.\n"
     "- kind=clarify: cau khong co chu de (khong biet muon xem / lam gi), NGU CANH va HISTORY khong bu duoc.\n"
     "- Doi tuong nguoi dung hoi phai DUNG la doi tuong mo ta cua cong cu; khong cong cu nao mo ta -> kind=chat, KHONG doi sang cong cu gan giong.\n"
     "Quy tac tham so:\n"
@@ -2403,6 +2403,16 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None
+    # 1B-G2: about_result with no table on screen is chat, not a comment
+    # on a stale table. The turn frame (loai_cau) is left untouched, so
+    # the chat route still sees it. A missing history (info None)
+    # never blocks: the old behaviour is kept.
+    if plan.get("kind") == "about_result":
+        from .turn_record import has_table as _ht_g2, table_on_screen as _tos_g2
+        _info_g2 = _tos_g2(ctx.get("history"))
+        if _info_g2 is not None and not _ht_g2(_info_g2):
+            logger.info("[Schema] about_result without a table on screen -> chat")
+            plan = {"kind": "chat"}
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)
     _amb = _ambiguous_ask(plan, _frame, user_input)

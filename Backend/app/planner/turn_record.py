@@ -147,9 +147,12 @@ def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
     """1B-G1 (E5.6): the table on screen, from the history window.
 
     A non-list history is uncertain, never a block: None. Walking back
-    from the last turn, about_result turns are skipped (in production
-    they carry rows=0 over the table they comment on); the walk stops
-    at the nearest data turn. No data turn -> {"found": False}. A data
+    from the last turn, only about_result turns are skipped (in
+    production they carry rows=0 over the table they comment on); the
+    walk stops at the nearest data turn, or at the nearest other turn
+    (chat / ask_back / ...), which means the table is no longer on
+    screen: {"found": False, "last_kind": <that turn type>}. No data
+    turn and no blocking turn -> {"found": False}. A data
     turn -> found, its distance from the end, its row count (None when
     unknown) and whether it is from today in Vietnam time (None when
     the record carries no day). No last_tool / last_entity, no
@@ -160,8 +163,13 @@ def table_on_screen(history: Any) -> Optional[Dict[str, Any]]:
         rec = record_of(history[idx])
         if not isinstance(rec, dict):
             continue
-        if str(rec.get("question_type") or "").strip().lower() != "data":
+        qtype = str(rec.get("question_type") or "").strip().lower()
+        if qtype == "about_result":
             continue
+        if qtype != "data":
+            if not qtype:
+                continue
+            return {"found": False, "last_kind": qtype}
         rows = rec.get("rows")
         rows = rows if isinstance(rows, int) and not isinstance(rows, bool) else None
         day = rec.get("day")

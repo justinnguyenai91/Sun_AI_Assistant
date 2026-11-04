@@ -1,0 +1,189 @@
+# -*- coding: utf-8 -*-
+"""1B-G2 (M2): kind by context, not by a stale table.
+
+Zero Groq / MES / DB / Redis: fake groq_keys.chat_async and a fake
+redis cache, like test_1b3 / test_1b_ask_back_unclear. Cases (from de-bai.md):
+  T table_on_screen: None / empty / last chat / last ask_back / data
+    rows>0 / data without rows / data rows=0 / data past about_result
+    turns / other day / a chat turn blocking an earlier data turn
+  S select: about_result with no table on screen -> chat; with a table
+    -> kept (with phep_tinh); past about_result turns -> kept; no
+    history (None) -> kept; a calculation with no table still asks
+    back (G1 rule kept); a tool question with a table stays data
+  G gop_y: one source, the turn frame loai_cau, on the chat and the
+    about_result route; no frame -> no label, no exception; the
+    question text alone never labels
+  P prompt: the old out-of-scope sentence and the old feedback example
+    are gone, "vi sao thap" stays, the new block is 284 chars
+    (333 - 49), and the 1b3 C2 frame stays under 12000 chars
+Run: python tests/test_g2_kind_by_context.py (from Backend).
+Last line "DAT - 0 loi / N ca"."""
+import asyncio
+import io
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+os.environ.update({
+    "BACKEND": "groq", "API_KEYS": "khoa-thu-1bg2", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true",
+    "DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "GROQ_API_KEYS": "gsk_fake_1bg2",
+})
+for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
+    os.environ.pop(k, None)
+
+from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import turn_record as tr  # noqa: E402
+from app.planner import dinh_tuyen as dt  # noqa: E402
+from app.ai import groq_keys  # noqa: E402
+from app.cache import redis_cache as rcm  # noqa: E402
+
+LOI = []
+CA = [0]
+QUEUE = []
+
+
+def check(name, ok, detail=""):
+    CA[0] += 1
+    if not ok:
+        LOI.append(name)
+        print("SAI %s %s" % (name, detail))
+
+
+def run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+class FakeCache:
+    def __init__(self):
+        self.store = {}
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ttl=None):
+        self.store[key] = value
+
+
+FAKE_CACHE = FakeCache()
+rcm.cache = FAKE_CACHE
+
+
+async def fake_chat(payload, timeout=None):
+    reply = QUEUE.pop(0) if QUEUE else {"kind": "chat"}
+    return {"choices": [{"message": {"content": json.dumps(reply)}, "finish_reason": "stop"}]}
+
+
+groq_keys.chat_async = fake_chat
+groq_keys.has_keys = lambda: True
+
+
+def select_with(text, ctx):
+    FAKE_CACHE.store.clear()
+    return run(ts.select(text, dict(ctx), "vi"))
+
+
+def turn(question, qtype, rows=None, day=None, tool=None):
+    rec = {"question_type": qtype}
+    if rows is not None:
+        rec["rows"] = rows
+    if day is not None:
+        rec["day"] = day
+    if tool is not None:
+        rec["tool"] = tool
+    return {"question": question, "answer": {"turn_record": rec}}
+
+
+TODAY = tr.today_vn()
+CTX = {"factory_code": "FAC01"}
+CALC = {"loai": "khac"}
+
+# T: table_on_screen / has_table
+check("T_none_history", tr.table_on_screen(None) is None, str(tr.table_on_screen(None)))
+check("T_empty_history", tr.table_on_screen([]) == {"found": False}, str(tr.table_on_screen([])))
+check("T_last_chat", tr.table_on_screen([turn("x", "chat", day=TODAY)]) == {"found": False, "last_kind": "chat"},
+      str(tr.table_on_screen([turn("x", "chat", day=TODAY)])))
+check("T_last_ask_back", tr.table_on_screen([turn("x", "ask_back", day=TODAY)]) == {"found": False, "last_kind": "ask_back"},
+      str(tr.table_on_screen([turn("x", "ask_back", day=TODAY)])))
+check("T_data_rows", tr.has_table(tr.table_on_screen([turn("x", "data", rows=5, day=TODAY, tool="san_luong")])) is True)
+check("T_data_no_rows", tr.has_table(tr.table_on_screen([turn("x", "data", day=TODAY, tool="san_luong")])) is True)
+check("T_data_rows0", tr.has_table(tr.table_on_screen([turn("x", "data", rows=0, day=TODAY, tool="san_luong")])) is False)
+info = tr.table_on_screen([turn("san luong hom nay", "data", rows=7, day=TODAY, tool="san_luong"),
+                           turn("vi sao thap", "about_result", rows=0, day=TODAY),
+                           turn("tinh ty trong", "about_result", rows=0, day=TODAY)])
+check("T_past_about_result", info == {"found": True, "turns_since": 2, "rows": 7, "same_day": True}, str(info))
+check("T_other_day", tr.has_table(tr.table_on_screen([turn("x", "data", rows=5, day="2000-01-01", tool="san_luong")])) is False)
+check("T_chat_blocks_data", tr.table_on_screen([turn("loi hom nay", "data", rows=4, day=TODAY, tool="loi"),
+                                                 turn("huong dan xuat kho", "chat", day=TODAY)]) == {"found": False, "last_kind": "chat"})
+# S: select
+HIST_DATA = [turn("san luong hom nay", "data", rows=5, day=TODAY, tool="san_luong")]
+HIST_CHAT = [turn("loi hom nay", "data", rows=4, day=TODAY, tool="loi"),
+             turn("huong dan xuat kho tren MES", "chat", day=TODAY)]
+HIST_AB = [turn("san luong hom nay", "data", rows=7, day=TODAY, tool="san_luong"),
+           turn("vi sao thap", "about_result", rows=0, day=TODAY)]
+QUEUE.append({"kind": "about_result"})
+plan = select_with("trinh bay lai bang tieng Anh", dict(CTX, history=HIST_CHAT))
+check("S_about_no_table_chat", plan.get("kind") == "chat", str(plan))
+QUEUE.append({"kind": "about_result", "phep_tinh": CALC})
+plan = select_with("tinh ty trong giup minh", dict(CTX, history=HIST_DATA))
+check("S_about_with_table_kept", plan.get("kind") == "about_result" and plan.get("phep_tinh"), str(plan))
+QUEUE.append({"kind": "about_result"})
+plan = select_with("vi sao thap hon nua", dict(CTX, history=HIST_AB))
+check("S_about_past_about_kept", plan.get("kind") == "about_result", str(plan))
+QUEUE.append({"kind": "about_result"})
+plan = select_with("trinh bay lai giup minh", CTX)
+check("S_about_no_history_kept", plan.get("kind") == "about_result", str(plan))
+QUEUE.append({"kind": "about_result"})
+plan = select_with("trinh bay lai giup minh", dict(CTX, history=[]))
+check("S_about_empty_history_chat", plan.get("kind") == "chat", str(plan))
+QUEUE.append({"kind": "about_result", "phep_tinh": CALC})
+plan = select_with("cong het lai giup minh", dict(CTX, history=HIST_CHAT))
+check("S_calc_no_table_clarify_g1", plan == {"kind": "clarify", "missing": ["table"]}, str(plan))
+QUEUE.append({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}})
+plan = select_with("san luong TMS hom qua", dict(CTX, history=HIST_DATA))
+check("S_tool_question_with_table_data", plan.get("kind") == "data", str(plan))
+# 3 turns: error table -> MES guidance (chat) -> "repeat in English":
+# the selector must say chat, so the app chat route (which never reads
+# the stale redis last_result) answers the guidance, not the old table.
+QUEUE.append({"kind": "about_result"})
+plan = select_with("noi lai bang tieng Anh", dict(CTX, history=HIST_CHAT))
+check("S_three_turn_stale_table_chat", plan.get("kind") == "chat", str(plan))
+# G: gop_y, one source = the turn frame
+check("G_chat_route_frame", dt.dinh_tuyen("ban tra loi sai roi, lam gi co menu do", {"kind": "chat"}, {"loai_cau": "gop_y"})["gop_y"] is True)
+check("G_about_route_frame", dt.dinh_tuyen("ban tra loi sai roi", {"kind": "about_result"}, {"loai_cau": "gop_y"})["gop_y"] is True)
+check("G_frame_wins_over_text", dt.dinh_tuyen("bao nhieu line?", {"kind": "about_result"}, {"loai_cau": "gop_y"})["gop_y"] is True)
+check("G_no_frame_no_label", dt.dinh_tuyen("ban tra loi sai roi, lam gi co menu do", {"kind": "about_result"}, None)["gop_y"] is False)
+check("G_no_frame_empty_ctx", dt.dinh_tuyen("ban tra loi sai roi", {"kind": "chat"}, {})["gop_y"] is False)
+check("G_text_alone_no_label", dt.dinh_tuyen("ban tra loi sai roi", {"kind": "about_result"}, {"loai_cau": "about_result"})["gop_y"] is False)
+
+# P: prompt
+check("P_no_out_of_scope", "yeu cau ngoai pham vi cac cong cu" not in ts._RULES)
+check("P_no_feedback_example", "sao ban lai ket luan" not in ts._RULES)
+check("P_keeps_vi_sao_thap", "vi sao thap" in ts._RULES)
+_new = ("- kind=about_result: hoi ve / gop y / che / xin trinh bay lai cau tra loi VUA nhan (vi sao thap, tinh ty trong,\n"
+        "  nen lam gi). Khong can tool.\n"
+        "- kind=chat: chao hoi, cam on, lac de, hoi cach thao tac.\n"
+        "- Xin XEM so lieu cua doi tuong co cong cu (ke ca cau noi tiep ngan) -> kind=data.\n")
+check("P_new_block_284", len(_new) == 284, "chars=%d" % len(_new))
+TURNS = [
+    {"question": "san luong TMS hom qua", "answer": {"query_type": "report", "entity": "production",
+                                                    "execution_plan": {"entity": "production", "filters": {"factoryCode": "FAC01", "from": "2026-11-02", "to": "2026-11-02"}},
+                                                    "result_rows": 4}},
+    {"question": "xin chao", "answer": {"query_type": None, "entity": None, "execution_plan": None, "result_rows": None}},
+    {"question": "theo tung line", "answer": {"query_type": "report", "entity": "production",
+                                             "execution_plan": {"entity": "production", "group_by": ["line"], "filters": {"factoryCode": "FAC01", "from": "2026-11-02", "to": "2026-11-02"}},
+                                             "result_rows": 12}},
+    {"question": "con defect thi sao", "answer": {"query_type": "report", "entity": "defect",
+                                                 "execution_plan": {"turn_record": {"question_type": "data", "tool": "loi", "entity": "defect", "factory": "FAC01",
+                                                                                    "period": {"kind": "ky_lich", "from": "2026-11-02", "to": "2026-11-02"}, "rows": 7}},
+                                                 "result_rows": 7}},
+]
+_msgs = ts._build_messages("san luong hom qua", {"factory_code": "FAC01", "history": TURNS}, "vi", khung=True, thoi_gian=True)
+_sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
+check("P_prompt_under_12000", len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
+
+print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

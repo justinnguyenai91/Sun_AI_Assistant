@@ -114,7 +114,8 @@ def phan_a():
         r = dt.dinh_tuyen("cảm ơn nhé", None, nc, appmod._dinh_tuyen_du_phong)
         check("A5 ngu canh %r -> khong nem loi" % (nc,), r["tuyen"] in dt.TUYEN + (None,))
     # gop y: about_result tu cau khong hoi so
-    check("A6 tin 13/10 la gop y", dt.dinh_tuyen(TIN_2, {"kind": "about_result"})["gop_y"] is True)
+    # 1B-G2: gop_y comes only from the turn frame, never from the text.
+    check("A6 tin 13/10 la gop y", dt.dinh_tuyen(TIN_2, {"kind": "about_result"}, {"loai_cau": "gop_y"})["gop_y"] is True)
     for c in ("bao nhiêu % là lỗi?", "line nào thấp nhất?", "tính giúp tỷ trọng", "how many lines?",
               "có 3 line thôi à", "tổng là bao nhiêu"):
         check("A7 hoi so khong phai gop y: %s" % c, dt.dinh_tuyen(c, {"kind": "about_result"})["gop_y"] is False)
@@ -130,7 +131,7 @@ def phan_a():
         check("A15 ReDoS %r... < 1s" % xau[:12], _time.process_time() - t0 < 1.0)
     # ky tu trang la / hoa thuong / khong dau
     check("A16 ZWSP / NBSP / hoa thuong khong doi gop y",
-          dt.dinh_tuyen("SAO\xa0BẠN​ LẠI phán định", {"kind": "about_result"})["gop_y"] is True
+          dt.dinh_tuyen("SAO\xa0BẠN​ LẠI phán định", {"kind": "about_result"}, {"loai_cau": "gop_y"})["gop_y"] is True
           and dt.dinh_tuyen("BAO NHIÊU line", {"kind": "about_result"})["gop_y"] is False
           and dt.dinh_tuyen("bao nhieu line", {"kind": "about_result"})["gop_y"] is False)
     # bang uu tien
@@ -262,8 +263,12 @@ def phan_c():
     check("C10 Groq tra kind la -> None", _sel(TIN_2, NC_SX, {"kind": "hoi_lai"}) is None)
     check("C11 _khac_ngu_canh ctx None / rac khong nem loi",
           ts._khac_ngu_canh(TIN_2, None) is True and ts._khac_ngu_canh(None, "x") in (True, False))
-    check("C12 _RULES co dong gop y / phan bien -> about_result",
-          re.search(r"gop\s*y.*phan\s*bien.*about_result", ts._RULES, re.I) is not None)
+    # 1B-G2: the prompt now states the about_result rule (gop y / che)
+    # and the XEM-so-lieu -> data rule, without the old feedback example.
+    check("C12 _RULES co dong gop y / che -> about_result, XEM -> data",
+          re.search(r"gop\s*y\s*/\s*che", ts._RULES) is not None
+          and "Xin XEM so lieu" in ts._RULES
+          and "sao ban lai ket luan" not in ts._RULES)
     check("C13 _names_data giu nguyen (test_reconcile)",
           not ts._names_data("đang fail như vậy thì mình nên làm gì") and ts._names_data("còn hôm qua thì sao"))
 
@@ -426,7 +431,7 @@ def phan_d():
           code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("tuyen") == "chat"
           and b.get("chat_text") == "TRA LOI GIA")
     # Tin 2: selector about_result -> bang cu (loi 13/10 duong b), log [GopY]
-    code, b = ask(client, TIN_2, {"kind": "about_result"}, "d3", saved=NC_SX, bang=bang)
+    code, b = ask(client, TIN_2, {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}, "d3", saved=NC_SX, bang=bang)
     check("D3 tin 2 chon about_result -> bang cu, 0 planner (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.about == 1 and _intent(b).get("tuyen") == "about_result"
           # B98+B101 (S1 22/10): bang cu co ky -> dong khung do ma gan (chi so · nha may · ky) dung truoc cau tra loi
@@ -691,7 +696,7 @@ def phan_f():
     meter._QUEUE = HangDoi()
     try:
         HangDoi.dong = []
-        code, b = ask(client, TIN_2, {"kind": "about_result"}, "f9", saved=NC_SX, bang=bang)
+        code, b = ask(client, TIN_2, {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}, "f9", saved=NC_SX, bang=bang)
         check("F9 tin 13/10 about_result -> intent.gop_y, answer_kind gop_y (%s %s)" % (_intent(b), _kind_log()),
               code == 200 and _intent(b).get("gop_y") is True and _kind_log() == "gop_y")
         HangDoi.dong = []

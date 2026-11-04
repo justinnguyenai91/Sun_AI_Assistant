@@ -4470,10 +4470,16 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _chieu_cau = _greg_dt().parse_group_by(user_input)
         except Exception:  # noqa: BLE001 — chi la nhan log
             _chieu_cau = None
+        # 1B-G2: the frame's question type is the single gop_y source.
+        # The cleaned frame stores it under "kind"; a raw frame under
+        # "loai_cau". A missing frame labels nothing, never errors.
+        _khung_dt = tool_selector.khung_luot() if tool_selector.ENABLED else None
+        _loai_cau_dt = (_khung_dt.get("loai_cau") or _khung_dt.get("kind")) if isinstance(_khung_dt, dict) else None
         _dt = _dinh_tuyen(user_input, tool_plan,
                           {"rewrite_meta": rewrite_meta, "needs_rewriter_ok": _needs_rewriter_ok,
                            "strength": _strength, "chu_de_chi_kho": _chi_kho,
-                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau},
+                           "bang_cu_khong_du": _bang_cu_khong_du, "chieu_cau": _chieu_cau,
+                           "loai_cau": _loai_cau_dt},
                           _dinh_tuyen_du_phong)
         _tuyen = _dt.get("tuyen")
         logger.info("[DinhTuyen] %s (%s)", _tuyen, _dt.get("ly_do"))
@@ -4494,7 +4500,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 )
             return JSONResponse(content={
                 "user_input": user_input,
-                "intent": {"intent": "chat", "source": _nguon_chat, "tuyen": _tuyen},
+                "intent": dict({"intent": "chat", "source": _nguon_chat, "tuyen": _tuyen},
+                               **({"gop_y": True} if _dt.get("gop_y") else {})),
                 "decision": {"mode": "chat", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
                 "chat_text": chat_answer or "",

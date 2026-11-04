@@ -145,7 +145,9 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
     - chon None / kind la / E3 (chat + ngu_canh["chu_de_chi_kho"] is True) -> du_phong(cau, ngu_canh)
       (cac cong regex cu).
       du_phong thieu / loi / tra rac -> tuyen None: noi goi giu duong mac dinh cu (planner).
-    Khoa them: "nguon" (tu du_phong, giu intent.source cu), "gop_y" (about_result tu cau khong hoi so).
+    Khoa them: "nguon" (tu du_phong, giu intent.source cu), "gop_y" (ngu_canh["loai_cau"] == "gop_y":
+    the single source for the label, on every route. The question text
+    is never read for this label; a missing frame labels nothing.
     """
     k = _kind(chon)
     if k == "chat" and isinstance(ngu_canh, dict) and ngu_canh.get("chu_de_chi_kho") is True:
@@ -163,6 +165,6 @@ def dinh_tuyen(cau: Any, chon: Any, ngu_canh: Any = None,
             kq = {"tuyen": None, "ly_do": "du_phong_tra_la"}
         out = dict(kq)
         out["ly_do"] = "du_phong:" + str(kq.get("ly_do") or "")
-    _chieu = ngu_canh.get("chieu_cau") if isinstance(ngu_canh, dict) else None
-    out["gop_y"] = out.get("tuyen") == "about_result" and not hoi_so(cau) and not hoi_thong_tin(cau, _chieu)
+    _loai_cau = ngu_canh.get("loai_cau") if isinstance(ngu_canh, dict) else None
+    out["gop_y"] = _loai_cau == "gop_y"
     return out
