@@ -866,6 +866,29 @@ def _unresolved_phrase(frame, args, kind):
     return None
 
 
+# "1 may", "mot tram", "one machine", "a station", Korean "machine/equipment one" (accent-stripped text):
+# the question asks about ONE machine it does not name, so it is no aggregate even when the frame dropped the phrase.
+_ONE_UNNAMED_ITEM_RE = re.compile(
+    r"(?<!\w)(?:1|mot|one|a|single)\s+(?:cai\s+|chiec\s+)?(?:may|tram|thiet\s*bi|machines?|stations?|equipment)(?!\w)"
+    r"|(?:\uae30\uacc4|\uc124\ube44|\uc7a5\ube44)\s*(?:\ud558\ub098|\ud55c\s*\ub300|1\s*\ub300)", re.IGNORECASE)
+
+
+def _one_unnamed_item_in_question(question, args, kind):
+    """The question's own words for one unnamed machine (12d9d511 "cho 1 may thi sao ?"), else None."""
+    if kind != "may" or any(isinstance(args.get(k), str) and args.get(k).strip() for k in _REQ_ONE_ARG_CODES.get(kind, ())):
+        return None
+    from .ten_goi_map import chuan
+    raw = str(question or "")
+    found = _ONE_UNNAMED_ITEM_RE.search(raw)
+    if found:
+        return found.group(0)
+    plain = chuan(raw)
+    found = _ONE_UNNAMED_ITEM_RE.search(plain)
+    if not found:
+        return None
+    return raw[found.start():found.end()] if len(raw) == len(plain) else found.group(0)
+
+
 _LINE_CODE_RE = re.compile(r"^[A-Za-z]{2}\d{2}$")
 _CATALOGUE_LINE_RE = re.compile(r"(?<!\w)line\s+([A-Za-z]{2}\d{2})(?!\w)", re.IGNORECASE)
 
@@ -1055,6 +1078,8 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             if m in (out.get("missing") or []):
                 continue
             phrase = _unresolved_phrase(frame, scope_args, m)
+            if phrase is None and not _named_items(frame, m):
+                phrase = _one_unnamed_item_in_question(question, scope_args, m)
             if phrase is not None:
                 out.setdefault("missing", []).append(m)
                 phrases[m] = phrase

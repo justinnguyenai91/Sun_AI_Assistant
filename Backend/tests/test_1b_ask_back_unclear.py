@@ -389,6 +389,14 @@ check("J_station_on_named_line_no_missing", "may" not in (p.get("missing") or []
 # J6c: a phrase with no name of its own still asks, with a line named too
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "may", "nguyen_van": "một máy"}]}) or {}
 check("J_unnamed_machine_on_line_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy"}, str(p))
+# J6d: the question asks about one unnamed machine after a breakdown table but the frame dropped the phrase
+# (gs_khoa G1 48d1644a, 1/3 rounds) -> still asks; a breakdown word keeps the aggregate
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}, question="cho 1 máy thì sao ?") or {}
+check("J_one_machine_in_question_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "1 máy"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": []}, CTX, {"doi_tuong": []}, question="what about one machine today") or {}
+check("J_one_machine_en_asks_unasked", p.get("missing") == ["may"], str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "equipment": "TMS-030-0001"}, "missing": []}, CTX, {"doi_tuong": []}, question="cho 1 máy TMS-030-0001") or {}
+check("J_one_machine_with_code_no_missing", "may" not in (p.get("missing") or []), str(p))
 # J7: an object of another kind (line) does not fill the machine slot; the model's ask stands (no breakdown)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CAS01"}]}) or {}
 check("J_other_kind_model_ask_kept", p.get("missing") == ["may"] and not p.get("missing_phrases"), str(p))
