@@ -149,6 +149,9 @@ PLANS = {
     "sản lượng theo line TMS tháng 9/2026": _p("san_luong", "TMS", _named("tháng 9/2026"), "line", nm="TMS"),
     "sản lượng theo line TMS hôm nay": _p("san_luong", "TMS", _cal("hôm nay", "ngay", "nay"), "line", nm="TMS"),
     "sản lượng theo line TMS tháng 8/2026": _p("san_luong", "TMS", _named("tháng 8/2026"), "line", nm="TMS"),
+    # MUSE-N9-B93C round 3 chain g_rong (_n9_b93c_v3_b102_chains.py)
+    "sản lượng theo line TMS tháng 7/2026": _p("san_luong", "TMS", _named("tháng 7/2026"), "line", nm="TMS"),
+    "sản lượng theo line TMS tháng 5/2026": _p("san_luong", "TMS", _named("tháng 5/2026"), "line", nm="TMS"),
     "vẽ biểu đồ cột": mp.about(**_BAR),
     "draw a bar chart": mp.about(**_BAR),
     "line nào cao nhất?": _p("san_luong", gb="line", follow=True, sap_xep={"chieu": "giam", "nguyen_van": "cao nhất"}),

@@ -570,8 +570,30 @@ try:
         luot = kq_moi.get("dc_ok", [])
         check("chat -> /analyze dc_ok: 2 luot, HTTP 200, goi MES gia (toi dung nhanh MES, khong loi)",
               len(luot) == 2 and all(x["http"] == 200 and not x["error"] and x["goi"] for x in luot), luot)
+        def _norm_1b(kq, kq_ref):
+            # 1B: the probe records two additive fields the old tree never sets (hop_le / chu -> None there), and B108
+            # prefixes a rewritten follow-up with one "rerun previous question" line; the body after it must be equal.
+            from app.ai import khung_tra_loi as _ktl
+            pre, post = _ktl.cau("rerun_previous", "vi", cau="@@Q@@").split("@@Q@@")
+            out = {}
+            for chuoi, ds in kq.items():
+                ref = kq_ref.get(chuoi, [])
+                moi_ds = []
+                for i, x in enumerate(ds):
+                    y = ref[i] if i < len(ref) else {}
+                    x = dict(x)
+                    for k in ("hop_le", "chu"):
+                        if y.get(k) is None:
+                            x[k] = None
+                    if isinstance(x.get("chat_text"), str):
+                        x["chat_text"] = re.sub("^" + re.escape(pre) + "[^\n]*" + re.escape(post) + "\n\n", "",
+                                                x["chat_text"])
+                    moi_ds.append(x)
+                out[chuoi] = moi_ds
+            return out
+
         check("chat -> /analyze: ket qua (http, chat_text, cac cuoc goi MES, ngu canh) giong het b10e6904",
-              kq_moi == kq_cu, "moi=%s\ncu=%s" % (json.dumps(kq_moi, ensure_ascii=False)[:300],
+              _norm_1b(kq_moi, kq_cu) == kq_cu, "moi=%s\ncu=%s" % (json.dumps(kq_moi, ensure_ascii=False)[:300],
                                                   json.dumps(kq_cu, ensure_ascii=False)[:300]))
         print("INFO build_core trong tien trinh /analyze: moi %s | cu %s" % (bc_moi, bc_cu))
         if bc_moi and "True" in bc_moi:  # neu duong chat keo build_core thi phai KEO CA mo_hinh_mien (nap_b chay luc import)

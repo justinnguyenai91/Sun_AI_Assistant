@@ -48,4 +48,3 @@ test_51_wiring | blocked / shadow / on flag modes of 3.5 (flags removed 1B.5) | 
 test_51_frame_factory | flag-off prompt sha / cache key byte identity (1B.5) | 1B.5 | 2026-11-04
 test_43_g3_acceptance | tat/bong/bat flag modes (removed 1B.5) | 1B.5 | 2026-11-04
 test_43_g3_noi | shadow mode answers with the old path (removed 1B.5) | 1B.5 | 2026-11-04
-test_rv_35_G2_V2 | flag-off prompt sha / frame switch reads tat (switch removed in 1B.5) | 1B.5 | 2026-11-04
