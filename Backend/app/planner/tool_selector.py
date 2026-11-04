@@ -928,7 +928,14 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     if kind not in ("data", "about_result", "chat", "clarify"):
         return None
     if kind == "clarify":
-        return {"kind": "clarify", "missing": ["topic"]}
+        # 1B-G2 (S2): a clarify that names a tool and misses only requires_one keys of that tool is a data plan
+        # with those keys missing; the data checks below decide whether they really are (aggregate, named object).
+        _ct = tool_by_name(obj.get("tool"))
+        _cm = [str(m).strip() for m in (obj.get("missing") or []) if str(m).strip()]
+        _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
+        if not (_ct and _cm and all(m in _req for m in _cm)):
+            return {"kind": "clarify", "missing": ["topic"]}
+        kind = "data"
     spec = _spec_phep_tinh(obj.get("phep_tinh")) if kind != "chat" else None
     if kind != "data":
         return {"kind": kind, "phep_tinh": spec} if spec else {"kind": kind}

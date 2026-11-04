@@ -225,4 +225,20 @@ check("N_no_serial_word_kept", ts._serial_named_again(_CL, "cái đó mà", {"hi
 _cm = {"kind": "clarify", "missing": ["may"]}
 check("N_real_missing_kept", ts._serial_named_again(_cm, "số serial mà", {"history": _SER}) == _cm)
 
+# K clarify naming a tool with only requires_one keys missing -> data checks decide (GS G4 "cho từng line")
+_kctx = {"factory_code": "FAC01", "history": []}
+_k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
+                  {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": ["line"], "doi_tuong": []},
+                  "Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?") or {}
+check("K_clarify_aggregate_is_data", _k.get("kind") == "data" and _k.get("tool") == "dem_serial"
+      and "may" not in (_k.get("missing") or []), str(_k))
+_k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
+                  {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": []},
+                  "bao nhiêu số serial hôm nay") or {}
+check("K_clarify_no_aggregate_still_asks_may", _k.get("kind") == "data" and _k.get("missing") == ["may"], str(_k))
+_k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["chu_de"]}, _kctx, None, "x")
+check("K_clarify_other_slot_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
+_k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _kctx, None, "x")
+check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
