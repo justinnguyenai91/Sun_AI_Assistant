@@ -151,7 +151,6 @@ _RULES = (
     "- kind=chat: chao hoi, cam on, lac de, hoac yeu cau ngoai pham vi cac cong cu.\n"
     "Quy tac tham so:\n"
     "- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi (config/time_expressions.yaml).\n"
-    "- factory: chi dien khi nguoi dung GO RO ten nha may, hoac lay tu ngu canh. Tuyet doi khong doan.\n"
     "- group_by: chi dung cac chieu duoc liet ke cho cong cu do, va chi khi nguoi dung THUC SU muon tach nho\n"
     "  ('theo line', 'tung may', 'theo thang'). Khong tu them.\n"
     "- Giu nguyen ma line/may/model nguoi dung go.\n"
@@ -165,6 +164,26 @@ _RULES = (
     "- chenh_ky: tang/giam bao nhieu giua cac ky (thang/tuan/ngay) cua bang; chenh_lech: hieu hai dong khac.\n"
     "- muc_tieu chi dien so NGUOI DUNG GO; khong co thi bo. cot / dong bo trong neu khong chac.\n"
 )
+
+
+def _factory_rule() -> str:
+    """Factory rule of the routing prompt, naming every live factory from factory_registry (read at call time).
+
+    The model must know which words are factory names: without the list it read "DJVN" as a model code
+    (args {"filters": {"model": "DJVN"}}) and the session factory answered (supervisor 04/11, L0).
+    """
+    from . import factory_registry as fr
+
+    names = ", ".join("%s (ma %s)" % (name, api) for name, api in fr.LIVE_MAP.items())
+    bare = " / ".join(fr.LIVE_MAP.keys())
+    return (
+        "- factory: cac nha may la " + names + ". " + bare + " (ca ma trong ngoac) LUON la TEN NHA MAY,"
+        " KHONG BAO GIO la ma model / line / may / san pham: nguoi dung go mot ten nay -> dien factory bang dung"
+        " ten do (va chep vao nha_may_nguyen_van neu co khung), khong dua vao filters.\n"
+        "  Cau tiep noi chi neu ten nha may ('" + bare.split(" / ")[-1] + " thi sao ?') = doi nha may, giu cong cu"
+        " va tham so khac cua ngu canh.\n"
+        "  Khong co ten nha may nao trong cau -> lay tu ngu canh. Tuyet doi khong doan.\n"
+    )
 
 
 # B65-5 L2a: khung hieu cau trong CUNG luot tool_select. Mau JSON cu o _RULES dung dau, nguyen chu; _validate
@@ -531,7 +550,7 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
     # generated from the ontology at build time, replacing the template list below. If the template ever stops
     # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
     rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
-    sys = _RULES + ((rules_khung + (_khoi_thoi_gian_prompt() if thoi_gian and che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    sys = _RULES + _factory_rule() + ((rules_khung + (_khoi_thoi_gian_prompt() if thoi_gian and che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
     if one_brain():
         sys += _ONE_BRAIN_RULES
         hist = history_block(ctx.get("history"))

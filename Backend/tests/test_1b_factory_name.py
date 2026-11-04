@@ -19,6 +19,9 @@ Cases:
   U3 configured key -> kept as before
   S1 several factories in one value -> no pick, no ask (multi-factory branch decides)
   E1 _validate on the reported turn "vậy lịch bảo trì tuần này ở nhà máy DJVN" with session TMS -> DJVN
+  K1 routing prompt names every live factory (from factory_registry.LIVE_MAP) and says a factory name is never
+     a model / line code (supervisor 04/11 L0: Haiku put "DJVN" in filters.model); a factory added to LIVE_MAP
+     shows up without editing the prompt
   M  mutation: unknown / name -> session factory (old behaviour) -> T1 / U1 / E1 go red
 Run: python tests/test_1b_factory_name.py (from Backend, venv python). Last line "DAT — 0 loi / N ca"."""
 import io
@@ -110,6 +113,19 @@ check("P1_never_test_key", all(ts._factory_from_llm(n)[0] == n for n in ("TMS", 
 check("U1_non_string", ts._factory_from_llm(7) == ("", False) and ts._factory_from_llm(None) == ("", False))
 # S1 several factories in one value: no pick, no ask here (multi-factory branch decides, old behaviour)
 check("S1_several", ts._factory_from_llm("TMS, DJVN") == ("", False), str(ts._factory_from_llm("TMS, DJVN")))
+
+# K1 the routing prompt teaches the factory names
+from app.planner import factory_registry as fr  # noqa: E402
+
+prompt = "\n".join(m.get("content", "") for m in ts._build_messages("DJVN thì sao ?", {"factory_code": "TMS"}, "vi")
+                    if m.get("role") == "system")
+check("K1_names_listed", all(n in prompt and ("ma %s" % a) in prompt for n, a in fr.LIVE_MAP.items()), prompt[:200])
+check("K1_never_model", "KHONG BAO GIO la ma model / line" in prompt and "khong dua vao filters" in prompt)
+_live = dict(fr.LIVE_MAP)
+fr.LIVE_MAP["HNX"] = "HNX1"
+check("K1_registry_driven", "HNX (ma HNX1)" in ts._factory_rule(), ts._factory_rule()[:120])
+fr.LIVE_MAP.clear()
+fr.LIVE_MAP.update(_live)
 
 # M mutation: the old rule (not a configured key -> dropped, session factory used)
 _real = ts._factory_from_llm
