@@ -310,6 +310,23 @@ check("J_follow_up_of_breakdown_no_missing", "may" not in (p.get("missing") or [
 _ctx_gb_other = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong", "group_by": ["line"]}}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
 check("J_follow_up_other_tool_breakdown_asks", p.get("missing") == ["may"], str(p))
+# J3e (GS v_gs_g4_2): the same other-tool breakdown with a continuation word -> continues it, data
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other,
+                 {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "còn số serial thì sao?") or {}
+check("J_follow_up_marker_other_tool_no_missing", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other,
+                 {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "what about serial counts?") or {}
+check("J_follow_up_marker_en", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other,
+                 {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "bao nhiêu số serial ?") or {}
+check("J_no_marker_other_tool_asks", p.get("missing") == ["may"], str(p))
+# J3f: breakdown word in the question while the model left chieu out -> aggregate, data
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
+                 {"doi_tuong": []}, "Đếm số serial hôm nay chia theo line") or {}
+check("J_breakdown_word_no_missing", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
+                 {"doi_tuong": []}, "line CA01 có bao nhiêu serial hôm nay") or {}
+check("J_line_filter_is_not_breakdown", p.get("missing") == ["may"], str(p))
 # J3b: follow-up of a data turn WITHOUT a group_by -> still one machine, ask back
 _ctx_nogb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong"}}}])
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_nogb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}

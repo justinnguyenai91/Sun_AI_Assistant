@@ -1273,6 +1273,17 @@ chua_co_cong_cu:
 # Patterns run on the accent-stripped lowercase question (domain_registry._bo_dau). The selector asks back,
 # listing the tools, when the plan picks one of `tools` (or chats with the phrase left not understood) and the
 # question holds no `pins` pattern of exactly one tool. `excluded` (how-to questions) -> no ask. Not sure -> no ask.
+# 1B-G1 (S2): words that make a question a continuation of the table on screen ("còn số serial thì sao?") rather
+# than a standalone question ("bao nhiêu số serial ?", owner 6314caaa). Same text form as ambiguous_phrases.
+# Used only to let a requires_one tool inherit the breakdown of ANOTHER tool's table; not sure -> no marker.
+follow_up_markers:
+  - '^\s*(?:the\s+|vay\s+)?con\b'
+  - '\bthi\s+sao\b'
+  - '^\s*(?:what|how)\s+about\b'
+  - '^\s*and\b'
+  - '^\s*그럼'
+  - '(?:은|는)요\s*\??\s*$'
+  - '어때'
 ambiguous_phrases:
   - key: purchase_order
     tools: [nhap_kho, hang_dang_ve]

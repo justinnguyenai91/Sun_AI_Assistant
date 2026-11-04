@@ -856,19 +856,38 @@ def _unresolved_phrase(frame, args, kind):
     return None
 
 
-def _aggregate_plan(args, frame, ctx, tool=None):
-    # A follow-up inherits the breakdown of the last data turn of the same tool only
-    # (owner 6314caaa: "how many serials?" after an output-by-line table still asks the machine).
+_BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per)(?!\w)|\uBCC4", re.IGNORECASE)
+
+
+def _aggregate_plan(args, frame, ctx, tool=None, question=""):
+    # A follow-up inherits the breakdown of the last data turn: of the same tool always, of
+    # another tool only when the question carries a continuation word (ontology.follow_up_markers).
+    # Owner 6314caaa: "how many serials?" after an output-by-line table still asks the machine;
+    # "what about serials?" after the same table continues it.
     if args.get("group_by"):
         return True
     if isinstance(frame, dict) and frame.get("chieu"):
         return True
+    # The model left chieu out of "count serials ... by line": a breakdown word with a dimension after it.
+    # Only the "theo / by / per / 별" form: a bare "line CA01" is a filter, not a breakdown.
+    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+        from .domain_registry import get_registry
+        try:
+            if get_registry().parse_group_by(question):
+                return True
+        except Exception:  # noqa: BLE001 - registry unreadable: not sure -> no breakdown
+            pass
     if isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True:
         from . import turn_record as _tr
         for turn in reversed((ctx or {}).get("history") or []):
             rec = _tr.record_of(turn)
             if isinstance(rec, dict) and rec.get("question_type") == "data":
-                return bool(rec.get("group_by")) and rec.get("tool") == tool
+                if not rec.get("group_by"):
+                    return False
+                if rec.get("tool") == tool:
+                    return True
+                from .domain_registry import is_follow_up
+                return is_follow_up(question)
     return False
 
 
@@ -900,7 +919,7 @@ def _ambiguous_ask(plan, frame, question):
     return out
 
 
-def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[dict]:
+def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     from .scope_filters import is_factory_code
 
@@ -950,7 +969,7 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[di
             if phrase is not None:
                 out.setdefault("missing", []).append(m)
                 phrases[m] = phrase
-            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx, t["name"]):
+            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx, t["name"], question):
                 out.setdefault("missing", []).append(m)
         if phrases:
             out["missing_phrases"] = phrases
@@ -2379,7 +2398,8 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             _info0 = _tos0(ctx.get("history"))
             if _info0 is not None and not _ht0(_info0):
                 return {"kind": "clarify", "missing": ["table"]}
-    plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx, kq.get("khung") if isinstance(kq.get("khung"), dict) else None)
+    plan = _validate(_factory_from_frame(obj, kq.get("khung"), user_input), ctx,
+                     kq.get("khung") if isinstance(kq.get("khung"), dict) else None, user_input)
     if not plan:
         _select_failure.set(_failure("invalid"))
         return None

@@ -493,6 +493,8 @@ class DomainRegistry:
         for m in self._doc.get("chua_co_cong_cu") or []:
             if isinstance(m, dict) and m.get("khoa") and m.get("khop"):
                 self._chua_co_cc.append((m, _compile_list(m.get("khop")), _compile_list(m.get("loai_tru"))))
+        # 1B-G1 (S2): continuation words (ontology.follow_up_markers)
+        self._follow_up = _compile_list(self._doc.get("follow_up_markers"))
         # 1B-G1 (S2): phrases naming several data tools (ontology.ambiguous_phrases)
         self._ambiguous = []
         for m in self._doc.get("ambiguous_phrases") or []:
@@ -500,6 +502,14 @@ class DomainRegistry:
                 pins = {str(k): _compile_list(v) for k, v in (m.get("pins") or {}).items()}
                 self._ambiguous.append(([str(x) for x in m["tools"]], _compile_list(m.get("match")), pins,
                                         _compile_list(m.get("excluded"))))
+
+    def is_follow_up(self, text: str | None) -> bool:
+        """The question carries a continuation word of ontology.follow_up_markers; empty / too long -> False."""
+        if not isinstance(text, str) or not text.strip() or len(text) > _CHU_DE_CAU_TOI_DA:
+            return False
+        nfd = unicodedata.normalize("NFD", unicodedata.normalize("NFC", text).replace("đ", "d").replace("Đ", "D"))
+        t = unicodedata.normalize("NFC", "".join(c for c in nfd if not unicodedata.combining(c))).lower()
+        return any(p.search(t) for p in self._follow_up)
 
     def ambiguous_tools(self, text: str | None) -> Optional[dict]:
         """First ontology.ambiguous_phrases entry whose phrase is in the question, with no excluded pattern and no
@@ -705,6 +715,14 @@ def chua_co_cong_cu(text: str | None, da_co=(), thuc_the_co=()) -> Optional[dict
         return get_registry().chua_co_cong_cu(text, da_co, thuc_the_co)
     except Exception:
         return None
+
+
+def is_follow_up(text: str | None) -> bool:
+    """Shortcut for registry.is_follow_up; any error -> False (not sure -> no marker)."""
+    try:
+        return get_registry().is_follow_up(text)
+    except Exception:
+        return False
 
 
 def ambiguous_tools(text: str | None) -> Optional[dict]:
