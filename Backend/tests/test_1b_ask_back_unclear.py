@@ -343,6 +343,20 @@ _ctx_ds_ask = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"q
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds_ask,
                  {"doi_tuong": [], "tham_chieu_cau_truoc": True}, "số serial mà") or {}
 check("J_after_ask_back_still_asks", p.get("missing") == ["may"], str(p))
+# J3b3 (GS G4 rerun): the model did not flag the follow-up -> an answered dem_serial turn still counts
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_ds,
+                 {"loai_cau": "data", "chi_so": ["so_serial"]}, "số serial mà") or {}
+check("J_same_tool_unflagged_follow_up_no_missing", "may" not in (p.get("missing") or []), str(p))
+# ... but a breakdown of another tool still needs the flag (owner 6314caaa)
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb_other,
+                 {"doi_tuong": []}, "bao nhiêu serial") or {}
+check("J_other_tool_breakdown_unflagged_asks", p.get("missing") == ["may"], str(p))
+# J2c: "each / từng / mỗi / 마다" + a dimension is a breakdown (GS G4 "cho từng line")
+for _q in ("Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?", "mỗi line bao nhiêu serial",
+           "serial count for each line", "라인마다 시리얼 몇 개"):
+    p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX,
+                     {"doi_tuong": [{"loai": "line", "nguyen_van": "từng line"}]}, _q) or {}
+    check("J_each_word_breakdown_" + _q[:14], "may" not in (p.get("missing") or []), str(p))
 # J3c: dimensions in the frame -> aggregate, data
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "chieu": ["line"]}) or {}
 check("J_frame_dimension_no_missing", "may" not in (p.get("missing") or []), str(p))

@@ -857,7 +857,7 @@ def _unresolved_phrase(frame, args, kind):
     return None
 
 
-_BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per)(?!\w)|\uBCC4", re.IGNORECASE)
+_BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
 
 
 def _aggregate_plan(args, frame, ctx, tool=None, question=""):
@@ -870,7 +870,7 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
     if isinstance(frame, dict) and frame.get("chieu"):
         return True
     # The model left chieu out of "count serials ... by line": a breakdown word with a dimension after it.
-    # Only the "theo / by / per / 별" form: a bare "line CA01" is a filter, not a breakdown.
+    # Only the "theo / by / per / each / tung / moi / byeol / mada" form: a bare "line CA01" is a filter, not a breakdown.
     if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
         from .domain_registry import get_registry
         try:
@@ -878,20 +878,23 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
                 return True
         except Exception:  # noqa: BLE001 - registry unreadable: not sure -> no breakdown
             pass
-    if isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True:
-        from . import turn_record as _tr
-        for turn in reversed((ctx or {}).get("history") or []):
-            rec = _tr.record_of(turn)
-            if isinstance(rec, dict) and rec.get("question_type") == "data":
-                if not rec.get("group_by"):
-                    # A tool with no group_by (dem_serial) never records its breakdown; an answered turn of the
-                    # same tool already went through without the key, so its follow-up does not ask it again.
-                    _t = tool_by_name(tool) if tool else None
-                    return bool(_t) and rec.get("tool") == tool and not (_t.get("group_by") or [])
-                if rec.get("tool") == tool:
-                    return True
-                from .domain_registry import is_follow_up
-                return is_follow_up(question)
+    follow = isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == "data":
+            if not rec.get("group_by"):
+                # A tool with no group_by (dem_serial) never records its breakdown; an answered turn of the
+                # same tool already went through without the key, so the next question of that tool does not
+                # ask it again, whether or not the model flagged the follow-up.
+                _t = tool_by_name(tool) if tool else None
+                return bool(_t) and rec.get("tool") == tool and not (_t.get("group_by") or [])
+            if not follow:
+                return False
+            if rec.get("tool") == tool:
+                return True
+            from .domain_registry import is_follow_up
+            return is_follow_up(question)
     return False
 
 
