@@ -133,11 +133,40 @@ def existing_keys(out_path):
     keys.discard("")
     return keys
 
+_BUSY_TEXTS = []
+
+
+def _busy_texts():
+    """Leading text of the fixed busy answers (chat_ban of the prod build), every locale; cached."""
+    if not _BUSY_TEXTS:
+        try:
+            backend = os.path.dirname(_TESTS_DIR)
+            if backend not in sys.path:
+                sys.path.insert(0, backend)
+            from app.ai import khung_tra_loi as ktl
+            for key in ("chat_ban",):
+                for t in ktl._CAU.get(key, ()):
+                    if isinstance(t, str) and t.strip():
+                        _BUSY_TEXTS.append(t.split("%(")[0].strip()[:40])
+        except Exception:  # noqa: BLE001 - no Backend source: structured fields only
+            pass
+        _BUSY_TEXTS.append("\0")  # computed once even when empty
+    return [t for t in _BUSY_TEXTS if t != "\0"]
+
+
 def _is_busy_payload(resp):
     """True when a parsed /analyze body reports overload in a structured field."""
     if not isinstance(resp, dict):
         return False
     if resp.get("busy") is True or resp.get("status") == "busy":
+        return True
+    # 1B.6 busy reply: HTTP 200 with intent.source llm_busy (no error code).
+    intent = resp.get("intent") if isinstance(resp.get("intent"), dict) else {}
+    if intent.get("source") == "llm_busy":
+        return True
+    # Prod build: the chat LLM failed -> the fixed chat_ban sentence (no structured field).
+    text = resp.get("chat_text") if isinstance(resp.get("chat_text"), str) else ""
+    if text and any(text.startswith(t) for t in _busy_texts()):
         return True
     code = resp.get("error") if isinstance(resp.get("error"), str) else None
     if code is None and isinstance(resp.get("error_code"), str):
