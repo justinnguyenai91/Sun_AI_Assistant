@@ -153,8 +153,9 @@ block = ts._khoi_thoi_gian_prompt()
 bang = ((getattr(get_registry(), "_doc", None) or {}).get("khung") or {}).get("thoi_gian_kieu") or {}
 check("K10_no_metadata_key", "nguyen_van_cho_phep" not in block, block[:300])
 check("K10_text_lists_from_ontology", bool(bang) and all(
-    ("%s: " % k in block) and ("text: " + ", ".join(v["nguyen_van_cho_phep"])) in block
-    for k, v in bang.items() if isinstance(v, dict) and isinstance(v.get("nguyen_van_cho_phep"), list)), block[:600])
+    ("%s: " % k in block) and (", ".join(v["nguyen_van_cho_phep"])) in block
+    for k, v in bang.items() if isinstance(v, dict) and isinstance(v.get("nguyen_van_cho_phep"), list))
+      and "text:" not in block, block[:600])
 check("K10_ngay_only_listed", "ngay has only its listed keys" in block)
 q = "Sáng giờ sản lượng line của TMS nào năng suất nhất nhỉ ?"
 good = {"kieu": "trong_ngay", "nguyen_van": "Sáng giờ", "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ngay_lam_viec", "ket_thuc": "bay_gio"}

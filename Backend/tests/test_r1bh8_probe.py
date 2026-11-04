@@ -3,7 +3,7 @@
 
 Questions from the task (verdicts in XONG.txt):
   Q1 Does any renderer still print ontology metadata as a field the model can copy back as a key?
-     Every kind in ontology.khung.thoi_gian_kieu must get a "text: " line listing exactly its
+     Every kind in ontology.khung.thoi_gian_kieu must get a bare-name list (no "text:" label) of its
      nguyen_van_cho_phep values, and every other rendered "name=" / "name.sub=" token in the live
      block must be a real checkable field of that kind (from the ontology spec minus metadata).
      The second renderer of the same table, time_understanding.build_prompt, is checked too.
@@ -72,7 +72,8 @@ for kieu, dac in bang.items():
     dac = dac if isinstance(dac, dict) else {}
     nv = dac.get("nguyen_van_cho_phep")
     seg = segments.get(kieu, "")
-    ok_text = isinstance(nv, list) and bool(nv) and ("text: " + ", ".join(str(x) for x in nv)) in seg
+    ok_text = (isinstance(nv, list) and bool(nv) and (", ".join(str(x) for x in nv)) in seg
+               and "text:" not in seg)
     check("P1_text_line_%s" % kieu, ok_text, seg[:200])
     real_fields = {k for k in dac if k not in METADATA}
     rendered = set()

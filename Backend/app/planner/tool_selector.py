@@ -335,8 +335,9 @@ def _khoi_thoi_gian_prompt() -> str:
                     if truong == "nguyen_van_cho_phep":
                         # Metadata, not a field: rendered as "a=x|y" the model wrote it back as a key
                         # (or inside ngay), and the frame check then dropped the whole time frame.
+                        # Bare key names: a "text:" label was itself copied back as a key (G5).
                         if isinstance(gia, list) and gia:
-                            phan.append("text: %s" % ", ".join(str(x) for x in gia))
+                            phan.append(", ".join(str(x) for x in gia))
                         continue
                     if isinstance(gia, dict):
                         phan.append("%s.%s" % (truong, ",".join("%s=%s" % (sk, "|".join(str(x) for x in sv)) for sk, sv in gia.items() if isinstance(sv, list))))
@@ -362,7 +363,7 @@ def _khoi_thoi_gian_prompt() -> str:
                         break
         return ("\"thoi_gian\" goes ONLY inside \"khung\" (khung.thoi_gian), never in args, never at the top level:\n"
                 "\"khung\":{\"thoi_gian\":{\"kieu\":\"<kieu>\"}}\n"
-                "\"text:\" keys copy question text verbatim, top level of thoi_gian; ngay has only its listed keys; no other keys.\n"
+                "*nguyen_van keys = the question's own words, copied; top level of thoi_gian; ngay has only its listed keys; no other keys.\n"
                 + " | ".join(dong) + "\n" + ("\n".join(gioi_han) + "\n" if gioi_han else "")
                 + ("thoi_gian examples:\n" + "\n".join(vi_du) + "\n" if vi_du else ""))
     except Exception:
