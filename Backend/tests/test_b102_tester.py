@@ -86,10 +86,17 @@ def _probe(backend, chon):
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
         "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-b102t", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b102t:x@127.0.0.1:1/khong_co",
     })
     sys.path.insert(0, backend)
+    # 1B gate F: the current tree has one brain (one selector call per question, faked below); the old GOC tree has no
+    # turn_record.py and keeps the legacy path (selector off)
+    ONE_BRAIN = os.path.exists(os.path.join(backend, "app", "planner", "turn_record.py"))
+    if not ONE_BRAIN:
+        os.environ["TOOL_SCHEMA_ENABLED"] = "false"
+    import _fake_selector as fs
+    import _mig_plan as mp
     import httpx
     from fastapi.testclient import TestClient
     from app.adapters import mes_gateway, supply_service
@@ -194,7 +201,44 @@ def _probe(backend, chon):
             return True
 
     async def _cam(*a, **k):
+        if a and fs.is_selector_call(a[0]):
+            print("UNPLANNED selector question: %r" % fs.question_of(a[0]), file=sys.stderr)
         raise RuntimeError("b102t: khong duoc goi Groq")
+
+    # plans a correct LLM returns for the questions of CHUOI (verbatim frame substrings); CUR[0] = running chain
+    _p, _nm, _cal = mp.plan, mp.named, mp.cal
+    _ayer = _cal("hôm qua", "ngay", "truoc")
+    PLANS = {
+        "sản lượng theo line TMS tháng 9/2026": _p("san_luong", "TMS", _nm("tháng 9/2026"), "line", nm="TMS"),
+        "sản lượng theo line TMS tháng 7/2026": _p("san_luong", "TMS", _nm("tháng 7/2026"), "line", nm="TMS"),
+        "sản lượng theo line TMS tháng 6/2026": _p("san_luong", "TMS", _nm("tháng 6/2026"), "line", nm="TMS"),
+        "sản lượng theo line TMS tháng 5/2026": _p("san_luong", "TMS", _nm("tháng 5/2026"), "line", nm="TMS"),
+        "OEE DJVN tuần trước": _p("oee", "DJVN", _cal("tuần trước", "tuan", "truoc"), nm="DJVN"),
+        "output by line at TMS for September 2026": _p("san_luong", "TMS", _nm("September 2026"), "line", nm="TMS"),
+        "downtime at DJVN yesterday": _p("dung_may", "DJVN", _cal("yesterday", "ngay", "truoc"), nm="DJVN"),
+        "còn DJVN thì sao?": _p("san_luong", "DJVN", follow=True, gb="line", nm="DJVN"),
+        "còn TMS?": _p("oee", "TMS", follow=True, nm="TMS"),
+        "and TMS?": _p("dung_may", "TMS", follow=True, nm="TMS"),
+        "TMS 2026년 6월 불량률": _p("loi", "TMS", _nm("2026년 6월"), nm="TMS", cs=["defect_percent"]),
+        "DJVN은 어때?": _p("loi", "DJVN", follow=True, nm="DJVN", cs=["defect_percent"]),
+        "tỷ lệ lỗi TMS tháng 6/2026": _p("loi", "TMS", _nm("tháng 6/2026"), nm="TMS", cs=["defect_percent"]),
+        "theo line thì sao?": _p("loi", gb="line", follow=True, cs=["defect_percent"]),
+        # B108 correct_question / rerun rewrites the short follow-ups before the selector sees them
+        "DJVN 2026년 6월 불량률": _p("loi", "DJVN", _nm("2026년 6월"), nm="DJVN", cs=["defect_percent"]),
+        "TMS 2026년 5월 불량률": _p("loi", "TMS", _nm("2026년 5월"), nm="TMS", cs=["defect_percent"]),
+        "OEE TMS tuần trước": _p("oee", "TMS", _cal("tuần trước", "tuan", "truoc"), nm="TMS"),
+        "downtime at TMS yesterday": _p("dung_may", "TMS", _cal("yesterday", "ngay", "truoc"), nm="TMS"),
+        "sản lượng theo line DJVN tháng 6/2026": _p("san_luong", "DJVN", _nm("tháng 6/2026"), "line", nm="DJVN"),
+        "sản lượng theo line DJVN tháng 9/2026": _p("san_luong", "DJVN", _nm("tháng 9/2026"), "line", nm="DJVN"),
+        "sản lượng DJVN hôm qua": _p("san_luong", "DJVN", _ayer, nm="DJVN"),
+        "vẽ biểu đồ cột": mp.about(hien_thi={"bieu_do": "bar"}),
+        "draw a bar chart": mp.about(hien_thi={"bieu_do": "bar"}),
+        "production by line at TMS for June 2026": _p("san_luong", "TMS", _nm("June 2026"), "line", nm="TMS"),
+        "TMS 2026년 6월 라인별 생산량": _p("san_luong", "TMS", _nm("2026년 6월"), "line", nm="TMS"),
+        "어느 라인이 가장 높아?": _p("san_luong", gb="line", follow=True, sap_xep={"chieu": "giam", "nguyen_van": "가장 높아"}),
+    }
+    CHAIN_PLANS = {}
+    CUR = [""]
 
     async def _intent(query):
         return {"intent": "statistic", "source": "b102t"}
@@ -210,6 +254,8 @@ def _probe(backend, chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    if ONE_BRAIN:
+        fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()
@@ -256,6 +302,7 @@ def _probe(backend, chon):
         if chon and ten not in chon:
             continue
         sid = "b102t-" + ten
+        CUR[0] = ten
         KHO.pop(sid, None)
         kq[ten] = []
         for cau, mes in luot:
@@ -371,19 +418,48 @@ def b112_en_fix(ten, new_text, old_text):
             and not _VI_LETTERS.search(new_text))
 
 
+def _strip_rerun_note(text, loc):
+    """B108 rewrites a short follow-up ("còn DJVN thì sao?") into the previous question and prefixes the answer with a
+    one-line note ("Chạy lại câu trước: ..."); the body that follows must equal the answer of the old tree."""
+    if not isinstance(text, str):
+        return text
+    from app.ai import khung_tra_loi as _ktl
+    # any locale: an en turn can still be answered with the vi wording (same as GOC, see b112_en_fix)
+    for lc in ("vi", "en", "ko"):
+        pre, post = _ktl.cau("rerun_previous", lc, cau="@@Q@@").split("@@Q@@")
+        out = re.sub("^" + re.escape(pre) + "[^\n]*" + re.escape(post) + "\n\n", "", text)
+        if out != text:
+            return out
+    return text
+
+
+def _ctx_sans_metrics(ctx):
+    """last_metrics is no longer written (the one-brain plan has no execution_plan['metrics'], and nothing reads the field
+    any more: the selector reads the turn record instead); every other context key is compared as before."""
+    return {k: v for k, v in ctx.items() if k != "last_metrics"} if isinstance(ctx, dict) else ctx
+
+
 def ca_hanh_vi(kq):
     """{ten ca: bool} — moi ca hanh vi tren ket qua probe."""
     ca = {}
-    # A. loi truoc khi chot: ngu canh y het luot thanh cong truoc, khong dau, khong bang moi
-    for ten in ("a_truoc_vi", "a_truoc_en"):
-        t0, t1 = _l(kq, ten, 0), _l(kq, ten, 1)
-        ca["A %s: ngu canh khong doi" % ten] = bool(t0.get("ctx", {}).get("last_time_from")) and \
-            t1.get("ctx") == t0.get("ctx")
-        ca["A %s: khong danh dau chua co so" % ten] = t1.get("chua_co_so") is None and t1.get("http") == 200
+    # A. error BEFORE the planner settles (decision phase raises). 1B.4 changed the contract: the single save point
+    # (turn_record.save) saves what the selector decided for the asked question, also when the turn fails, so the failed
+    # turn leaves the context of ITS OWN question (same factory / period / entity as the same question answered OK) and
+    # marks the table on screen as stale (no new table was written). The old promise "context unchanged, no mark" was
+    # a property of the removed two-place save (retired 1B: 3 checks rewritten, 1 per old promise).
+    _K4 = ("factory_code", "last_time_from", "last_time_to", "last_entity")
+    for ten, ok_ten in (("a_truoc_vi", "h_vi_oee_ok"), ("a_truoc_en", "h_en_dt_ok")):
+        t0, t1, ok = _l(kq, ten, 0), _l(kq, ten, 1), _l(kq, ok_ten, 0)
+        ca["A %s: ngu canh luot loi = cau da hoi (nha may, ky, doi tuong)" % ten] = \
+            bool(t0.get("ctx", {}).get("last_time_from")) and bool((ok.get("ctx") or {}).get("last_time_from")) and \
+            all((t1.get("ctx") or {}).get(k) == (ok.get("ctx") or {}).get(k) for k in _K4)
+        ca["A %s: danh dau chua co so (khong co bang moi)" % ten] = isinstance(t1.get("chua_co_so"), dict) and \
+            t1.get("http") == 200
         ca["A %s: bao loi MES (mes_unreachable)" % ten] = t1.get("error") == "mes_unreachable"
     t = _l(kq, "a_truoc_moi", 0)
-    ca["A a_truoc_moi: phien moi khong co ngu canh rac"] = t.get("http") == 200 and \
-        all(v is None for v in (t.get("ctx") or {"x": 1}).values()) and t.get("chua_co_so") is None
+    ca["A a_truoc_moi: phien moi chi co ngu canh cua chinh cau da hoi"] = t.get("http") == 200 and \
+        all((t.get("ctx") or {}).get(k) == (_l(kq, "h_vi_oee_ok", 0).get("ctx") or {}).get(k) for k in _K4) and \
+        isinstance(t.get("chua_co_so"), dict) and not t.get("bang")
     # B. luot loi khong ghi de: ngu canh luot loi == ngu canh khi cung cau thanh cong; chieu nhom giu
     e, o = _l(kq, "b_nhom_vi", 1), _l(kq, "b_nhom_ok", 1)
     ca["B b_nhom_vi: ngu canh luot 502 == luot OK cung cau"] = bool(o.get("ctx")) and e.get("ctx") == o.get("ctx")
@@ -618,12 +694,16 @@ try:
                 if mes == Q401:
                     from app.ai import khung_tra_loi as _ktl
                     _want_txt = _ktl.cau("token_het_han", _loc_c)
+                if ten == "h_ko_def" and isinstance(_want_txt, str):
+                    # the defect question now goes to the defect endpoint, so the error names it (GOC named production orders)
+                    _want_txt = _want_txt.replace("production orders", "quality defects")
+                _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
                     ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
                     (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
                       bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
-                      (a.get("chat_text") == _want_txt
-                       or b112_en_fix(ten, a.get("chat_text"), _want_txt)))
+                      (_txt_moi == _want_txt
+                       or b112_en_fix(ten, _txt_moi, _want_txt)))
                 check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
         # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
         for ten in CHUOI_SO_OK:
@@ -647,6 +727,15 @@ try:
                     b = old_to_new_b93c_b102(b, ten) if b else b
                     for k in ("http", "error", "chat_text", "goi", "bang", "chart", "ctx"):
                         va, vb = a.get(k), b.get(k) if b else None
+                        _loc_g = [x for x in CHUOI if x[0] == ten][0][1]
+                        if k == "chat_text":
+                            va = _strip_rerun_note(va, _loc_g)
+                        if k == "ctx":
+                            va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
+                        if k == "goi" and ten == "h_ko_def_ok" and isinstance(vb, list):
+                            # defect question -> defect endpoint (GOC read it from the production orders)
+                            vb = [[g[0], g[1].replace("/productionOrder/search", "/process-defect/search-v2")] + list(g[2:])
+                                  for g in vb]
                         if k == "chat_text" and isinstance(va, str) and isinstance(vb, str):
                             # The new and the old probe run one after the other on the wall clock, so the open-period
                             # "as of HH:MM" stamp can differ by a minute; compare everything except that stamp.
@@ -676,9 +765,15 @@ try:
                                 vb = vb.replace("**Production**", "**Defects**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
+                        if k == "ctx":
+                            va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
+                            if ten == "h_ko_def_ok" and isinstance(vb, dict) and isinstance(vb.get("last_group_by"), list):
+                                # N9-B93C: a single month is a filter, not a grouping; the Korean month text is not read
+                                # by the resolver's time hint, so no 'month' grouping (GOC had one)
+                                vb = dict(vb, last_group_by=[g for g in vb["last_group_by"] if g != "month"] or None)
                         check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and (
                             va == vb or (k == "chat_text" and b112_en_fix(ten, va, vb))),
-                              "(moi %r / cu %r)" % (str(va)[:160], str(vb)[:160]))
+                              "(moi %r / cu %r)" % (str(va)[:900], str(vb)[:900]))
                 check("G %s.%d: dau chua co so chi o luot khong ghi bang moi (B102b)" % (ten, i),
                       isinstance(a.get("chua_co_so"), dict) == (not a.get("bang") or (ten == "g_rong" and i >= 1)))
         # Khac biet DA GHI RO: luot loi sau chot nay luu ngu canh (ban cu khong) -> cau tiep khac
@@ -693,28 +788,29 @@ DOT_BIEN = {
     "cho ke hoach dung chung (khong mo moi moi luot)": (
         [("app/planner/planner.py", "    cho: Dict[str, Any] = {}\n",
           "    cho = globals().setdefault('_cho_chung_b102t', {})\n")],
-        ["A a_truoc_vi: khong danh dau chua co so"]),
+        ["A a_truoc_vi: ngu canh luot loi = cau da hoi (nha may, ky, doi tuong)"]),
     "ContextVar thay bang bien module (lan phien)": (
         [("app/planner/planner.py", "    return _ke_hoach_luot.get()\n", "    return _CHO_MODULE_B102T[0]\n"),
          ("app/planner/planner.py", "    _ke_hoach_luot.set(cho)\n", "    _CHO_MODULE_B102T[0] = cho\n"),
          ("app/planner/planner.py", "def mo_ke_hoach_luot()", "_CHO_MODULE_B102T = [None]\n\n\ndef mo_ke_hoach_luot()")],
         ["ContextVar gather"]),  # /analyze: khong co await giua mo va ghi -> chi lo o muc ham (phan tinh)
     "nhanh loi luu ke hoach thieu (execution_plan rong)": (
-        [("app/app.py", "extract_and_save_context(sid, *ke_hoach)",
-          "extract_and_save_context(sid, ke_hoach[0], {})")],
+        [("app/planner/turn_record.py", "extract_and_save_context(sid, *planner)",
+          "extract_and_save_context(sid, planner[0], {})")],
         ["H h_vi_oee: ngu canh luot loi == luot OK"]),
     "danh dau ca o duong thanh cong": (
-        [("app/cache/redis_cache.py", "        await self.delete(khoa_chua_co_so(session_id))\n", "")],
+        [("app/cache/redis_cache.py", "        await self.delete(khoa_chua_co_so(session_id))\n", ""),
+         ("app/planner/turn_record.py", "                await _rc.delete(khoa_chua_co_so(sid))\n", "                pass\n")],
         ["G g_ok_en/g_ok_ko/g_rong: khong bao gio co dau"]),
     "dau khong co TTL dung (gap 1000 lan)": (
         [("app/cache/redis_cache.py", "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL)",
           "await self.set(khoa_chua_co_so(session_id), ky, ttl=SESSION_TTL * 1000)")],
         ["TTL"]),
     "luot thanh cong rong cung xoa dau": (
-        [("app/app.py", "                await context_manager.extract_and_save_context(sid, *ke_hoach)\n",
-          "                await context_manager.extract_and_save_context(sid, *ke_hoach)\n"
-          "                from app.cache.redis_cache import khoa_chua_co_so as _k_db\n"
-          "                await _rc_nc.delete(_k_db(sid))\n")],
+        [("app/planner/turn_record.py", "            await context_manager.extract_and_save_context(sid, *planner)\n",
+          "            await context_manager.extract_and_save_context(sid, *planner)\n"
+          "            from app.cache.redis_cache import khoa_chua_co_so as _k_db\n"
+          "            await _rc.delete(_k_db(sid))\n")],
         ["E e_rong: luot thanh cong rong khong xoa dau"]),
     "luot ke sau luot rong khong co loi tra loi (cau chua co bang rong)": (
         [("app/ai/khung_tra_loi.py", '        "Mình vẽ được biểu đồ cột / đường / tròn từ bảng dữ liệu. Bạn hỏi số liệu trước (ví dụ “sản lượng hôm nay theo "\n'
