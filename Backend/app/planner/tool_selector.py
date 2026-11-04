@@ -418,6 +418,11 @@ _RULES_KHUNG = (
     "- pham_vi.ca: so ca chep dung tu cau ('ca 2' -> ca_2); 'ca đêm' / 'ca ngày' khong noi 8h / 12h -> ca_dem /"
     " ca_ngay, khong doan ma.\n"
     "- doi_tuong loai nhan / lo / serial: ma chep NGUYEN VAN tu cau (ma toan so cung chep dung tung chu so).\n"
+) + (
+    # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
+    "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
+    " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
+    " bieu do -> kind=data.\n"
 )
 
 
@@ -2061,6 +2066,12 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
             params["order_by"] = ob
     if args.get("chi_so") in HOI_SAU_CHI_SO:
         params["chiSo"] = args["chi_so"]
+    # 1B: the metric keys the LLM read (khung.chi_so); DecisionEngine keeps them only when the catalog's default
+    # template for the plan cannot provide them (e.g. defect_percent needs the production join).
+    _kh = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
+    _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
+    if _cs:
+        params["_frame_metrics"] = _cs
     # B73: "chi tiet la loi gi" = hoi LOAI loi (chia symptom), khong phai liet ke tung dong: LLM hay dat detail vi
     # chu "chi tiet" -> group_by [] lam mat chieu symptom ma reconcile_with_text vua them (H1859.10). reconcile da
     # quyet chia symptom thi detail khong duoc xoa no.

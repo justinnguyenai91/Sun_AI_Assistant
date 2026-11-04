@@ -21,6 +21,7 @@ class DecisionEngine:
         # Metrics (if present) help disambiguate entity selection
         # -----------------------------
         metrics = params.pop("metrics", None)
+        frame_metrics = params.pop("_frame_metrics", None)
         if isinstance(metrics, str) and metrics.strip():
             metrics = [metrics.strip()]
         if not isinstance(metrics, list):
@@ -112,6 +113,14 @@ class DecisionEngine:
 
         if not entity:
             return {"action": "noop", "entity": None, "filters": params, "group_by": group_by, "viz": None}
+
+        # 1B: a selector plan asking for a metric that no ungrouped template provides (defect_percent needs the
+        # production denominator, which only grouped templates join) is grouped by the unit of its own period, read
+        # from the resolved dates, never from the wording.
+        if from_selector and not metrics and frame_metrics and action == "statistic":
+            metrics = _metrics_beyond_default(entity, action, group_by, frame_metrics)
+        if from_selector and metrics and not group_by and action == "statistic":
+            group_by = _period_unit_group_by(entity, action, metrics, params)
 
         # -----------------------------
         # Hoi LOI theo LINE/MODEL: template API quality.defect_rate.* tra ve ban ghi
@@ -253,6 +262,44 @@ _TIME_BASED_ENTITIES = {
     "production_schedule", "inbound_delivery", "maintenance_schedule", "inspection_report",
     "root_cause",  # B11b2: hoi sau luon theo ky (app.py hoi lai khi thieu, day chi la chan cuoi)
 }
+
+
+def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
+    """The frame's metric keys when the template chosen without metrics cannot provide them but another template of
+    the entity can; None otherwise (the metric-less plan already answers them, or nothing can)."""
+    qb = QueryBuilder()
+    wanted = qb._requested_metrics(frame_metrics)
+    if not wanted:
+        return None
+    default = qb.find_template_with_metrics(entity, action, group_by, None)
+    if default is not None and qb._provides(default, wanted):
+        return None
+    if not any(t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted) for t in qb._mau()):
+        return None
+    return list(frame_metrics)
+
+
+def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict[str, Any]):
+    """[unit] for a metric that only grouped templates provide, the unit taken from the period dates: a whole calendar
+    month -> month, a Monday-Sunday week -> week, one day -> date, anything else -> month. None when an ungrouped
+    template already provides the metric or no template provides it at all (the template choice then stands)."""
+    from datetime import date, timedelta
+    qb = QueryBuilder()
+    wanted = qb._requested_metrics(metrics)
+    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted)]
+    if not same or any(qb._normalize_gb(t.get("group_by")) is None for t in same):
+        return None
+    tr = filters.get("time_range") if isinstance(filters.get("time_range"), dict) else filters
+    try:
+        d_from = date.fromisoformat(str(tr.get("from") or "")[:10])
+        d_to = date.fromisoformat(str(tr.get("to") or "")[:10])
+    except ValueError:
+        return ["month"]
+    if d_from == d_to:
+        return ["date"]
+    if d_from.weekday() == 0 and d_to - d_from == timedelta(days=6):
+        return ["week"]
+    return ["month"]
 
 
 def _ensure_time_range(plan: Dict[str, Any]) -> Dict[str, Any]:

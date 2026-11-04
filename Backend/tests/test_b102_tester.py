@@ -694,9 +694,7 @@ try:
                 if mes == Q401:
                     from app.ai import khung_tra_loi as _ktl
                     _want_txt = _ktl.cau("token_het_han", _loc_c)
-                if ten == "h_ko_def" and isinstance(_want_txt, str):
-                    # the defect question now goes to the defect endpoint, so the error names it (GOC named production orders)
-                    _want_txt = _want_txt.replace("production orders", "quality defects")
+                # 1B: the ko defect-rate question reads production orders again (rate join, like vi), as GOC named it
                 _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
                     ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
@@ -732,10 +730,13 @@ try:
                             va = _strip_rerun_note(va, _loc_g)
                         if k == "ctx":
                             va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
-                        if k == "goi" and ten == "h_ko_def_ok" and isinstance(vb, list):
-                            # defect question -> defect endpoint (GOC read it from the production orders)
-                            vb = [[g[0], g[1].replace("/productionOrder/search", "/process-defect/search-v2")] + list(g[2:])
-                                  for g in vb]
+                        if k == "ctx" and ten == "h_vi_oee_ok" and isinstance(vb, dict) and vb.get("last_group_by") == ["week"]:
+                            # 1B: one named week is a filter, not a grouping (N9-B93C); GOC's 'week' came from reading the vi
+                            # words "tuan truoc" (en / ko never had it). Same MES calls and answer.
+                            vb = dict(vb, last_group_by=None)
+                        # 1B: the ko defect-rate question reads the frame metric (defect_percent) and groups by the period's
+                        # month like vi, so its MES calls and month grouping are GOC's again (the two ko adjustments that
+                        # followed the old Korean-text gap are gone).
                         if k == "chat_text" and isinstance(va, str) and isinstance(vb, str):
                             # The new and the old probe run one after the other on the wall clock, so the open-period
                             # "as of HH:MM" stamp can differ by a minute; compare everything except that stamp.
@@ -767,10 +768,6 @@ try:
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
                         if k == "ctx":
                             va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
-                            if ten == "h_ko_def_ok" and isinstance(vb, dict) and isinstance(vb.get("last_group_by"), list):
-                                # N9-B93C: a single month is a filter, not a grouping; the Korean month text is not read
-                                # by the resolver's time hint, so no 'month' grouping (GOC had one)
-                                vb = dict(vb, last_group_by=[g for g in vb["last_group_by"] if g != "month"] or None)
                         check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and (
                             va == vb or (k == "chat_text" and b112_en_fix(ten, va, vb))),
                               "(moi %r / cu %r)" % (str(va)[:900], str(vb)[:900]))

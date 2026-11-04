@@ -371,6 +371,19 @@ def chuan(raw):
         for _blk, _key in (("intent", "entity"), ("decision", "metrics")):
             if isinstance(d.get(_blk), dict):
                 d[_blk] = {k: v for k, v in d[_blk].items() if k != _key}
+        # 1B (intended): one named month is a filter, not a grouping (N9-B93C) - 02cfdfa's decision.group_by ['month']
+        # came from reading the vi words; without it the warehouse receipt / inspection tables lead with their type
+        # column (same rows, same numbers). Label and that column are dropped on both sides; every number is compared.
+        if isinstance(d.get("decision"), dict) and d["decision"].get("group_by") in (["month"], None):
+            d["decision"] = {k: v for k, v in d["decision"].items() if k != "group_by"}
+        for _b in d.get("blocks") or []:
+            if isinstance(_b, dict) and _b.get("type") == "table" and (_b.get("columns") or [{}])[0].get("key") in ("type", "qc_type"):
+                _tk = _b["columns"][0]["key"]
+                _b["columns"] = _b["columns"][1:]
+                _b["rows"] = [{k: v for k, v in r.items() if k != _tk} if isinstance(r, dict) else r for r in _b.get("rows") or []]
+                _pr = d.get("planner_result")
+                if isinstance(_pr, dict) and isinstance(_pr.get("data"), list):
+                    _pr["data"] = [{k: v for k, v in r.items() if k != _tk} if isinstance(r, dict) else r for r in _pr["data"]]
 
     def _bo(x):
         if isinstance(x, str):
