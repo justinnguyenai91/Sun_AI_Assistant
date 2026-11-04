@@ -296,29 +296,46 @@ check("I_app_plan_tk_tolerates_clarify", '_plan_tk.get("kind") != "data"' in _ap
 
 # J: 1B-G1-v2 frame rule for requires_one, the not-found ask-back
 # phrase, and the purchase-order scope (from de-bai.md).
-# J1: aggregate, model forgot group_by, frame names no object -> data
+# J1 (S2, owner answer 6314caaa): nothing named, no breakdown, the model asked -> ask back (one machine)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": []}) or {}
-check("J_aggregate_no_group_by_no_missing", p.get("kind") == "data" and "may" not in (p.get("missing") or []), str(p))
-# J2: same aggregate, model did write group_by -> still data (group_by is irrelevant now)
+check("J_nothing_named_no_breakdown_asks", p.get("missing") == ["may"], str(p))
+# J2: the model wrote group_by -> aggregate, data
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "group_by": ["line"]}, "missing": ["may"]}, CTX, {"doi_tuong": []}) or {}
 check("J_aggregate_group_by_no_missing", "may" not in (p.get("missing") or []), str(p))
-# J3: follow-up (tham_chieu_cau_truoc) with no object in the frame -> data, not an ask-back
-p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
-check("J_follow_up_no_object_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J3: follow-up of a data turn WITH a group_by -> inherits the breakdown, data
+_ctx_gb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong", "group_by": ["line"]}}}])
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
+check("J_follow_up_of_breakdown_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J3b: follow-up of a data turn WITHOUT a group_by -> still one machine, ask back
+_ctx_nogb = dict(CTX, history=[{"question": "q", "answer": {"turn_record": {"question_type": "data", "tool": "san_luong"}}}])
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_nogb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}) or {}
+check("J_follow_up_no_breakdown_asks", p.get("missing") == ["may"], str(p))
+# J3c: dimensions in the frame -> aggregate, data
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [], "chieu": ["line"]}) or {}
+check("J_frame_dimension_no_missing", "may" not in (p.get("missing") or []), str(p))
 # J4: one unnamed machine in the frame -> missing may, carrying its verbatim phrase
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "một máy"}]}) or {}
 check("J_unnamed_machine_missing", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy"}, str(p))
-# J5: the frame object carries a code -> identified, no missing
-p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "ma": "A1", "nguyen_van": "máy A1"}]}) or {}
+# J5: a real equipment code in args -> identified, no missing
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "equipment": "TMS-030-0001"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy TMS-030-0001"}]}) or {}
 check("J_identified_machine_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J5b: a station the catalogue (ten_goi.yaml) resolves -> identified, no missing even if the model asked
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm FINAL INSPECTION MOTOR"}]}) or {}
+check("J_catalogue_station_no_missing", "may" not in (p.get("missing") or []), str(p))
+# J5c: a named station the catalogue does not resolve -> ask back even when the model did not ask (6951c267)
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "tram", "nguyen_van": "trạm final"}]}) or {}
+check("J_unknown_station_added_missing", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm final"}, str(p))
+# J5d: a not-understood phrase holding a machine word is a named machine (12d9d511 "cho 1 máy"), even after a breakdown turn
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True, "chua_hieu": [{"loai": "doi_tuong", "nguyen_van": "1 máy"}]}) or {}
+check("J_chua_hieu_machine_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "1 máy"}, str(p))
 # J6: an unresolved station fills the dem_serial machine slot (the
 # service resolves one physical node and takes no station input),
 # so the ask-back names the station, not a generic machine
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm ZZQ-9"}]}) or {}
 check("J_unresolved_station_missing_may", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm ZZQ-9"}, str(p))
-# J7: an object of another kind (line) does not fill the machine slot
+# J7: an object of another kind (line) does not fill the machine slot; the model's ask stands (no breakdown)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CAS01"}]}) or {}
-check("J_other_kind_no_missing", "may" not in (p.get("missing") or []), str(p))
+check("J_other_kind_model_ask_kept", p.get("missing") == ["may"] and not p.get("missing_phrases"), str(p))
 # J8: no frame at all (explicitly cleared) -> no requires_one missing is added or kept
 ts._khung_luot.set(None)
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX) or {}

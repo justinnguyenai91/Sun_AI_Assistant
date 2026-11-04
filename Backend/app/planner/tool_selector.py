@@ -783,15 +783,19 @@ def _factory_out_of_codes(args: dict) -> dict:
     return out
 
 
-# 1B-G1-v2: requires_one is decided by the frame, never by group_by.
-# A frame item is identified when it carries a code, is flagged
-# resolved, or the plan args already carry that kind's code (machine:
-# args.equipment). Anything else named in the frame is unresolved:
-# _validate only filters the model's missing keys, it never invents
-# one, because without a catalogue it cannot tell a real machine
-# name from an unknown one; the service asks back for those.
-_FRAME_CODE_KEYS = ("ma", "code", "equipment", "equipment_id", "work_station", "station", "id")
-_FRAME_KIND_ARG_KEYS = {"may": ("equipment", "may"), "tram": ("tram", "work_station", "station")}
+# 1B-G1 (S2): requires_one (dem_serial: one machine) is decided in this order.
+# 1. The frame names an object of that kind (doi_tuong of the kind, a station
+#    for the machine slot, or a not-understood phrase holding a machine word):
+#    it is identified only by a real equipment code in args or when the
+#    owner-approved catalogue (ten_goi.yaml) resolves the phrase to one
+#    equipment / process code for the factory. Unidentified -> ask back, even
+#    when the model did not ask.
+# 2. Nothing named: the model's missing key is kept unless the plan is an
+#    aggregate - group_by in args, dimensions in the frame, or a follow-up of
+#    a data turn that had a group_by (the question inherits that breakdown).
+_REQ_ONE_ITEM_KINDS = {"may": ("may", "tram")}
+_REQ_ONE_ARG_CODES = {"may": ("equipment",)}
+_REQ_ONE_CATALOGUE_KEYS = {"may": ("equipmentCode", "processCode")}
 
 
 def _frame_for_validate(obj, ctx, khung):
@@ -810,44 +814,60 @@ def _frame_for_validate(obj, ctx, khung):
     return None
 
 
-def _frame_items(frame):
-    items = frame.get("doi_tuong") if isinstance(frame, dict) else None
-    return [x for x in items if isinstance(x, dict)] if isinstance(items, list) else []
-
-
-def _item_identified(item, args, kind):
-    for key in _FRAME_CODE_KEYS:
-        v = item.get(key)
-        if isinstance(v, str) and v.strip():
-            return True
-    if item.get("resolved") is True or item.get("dinh_danh") is True:
-        return True
-    for key in _FRAME_KIND_ARG_KEYS.get(kind, ()):
-        v = args.get(key) if isinstance(args, dict) else None
-        if isinstance(v, str) and v.strip():
-            return True
-    return False
-
-
-def _unresolved_phrase(items, args, kind):
-    # A station named for dem_serial fills its machine slot: the
-    # service resolves one physical node and takes no station input,
-    # so an unresolved station is asked back as the machine slot.
-    kinds = [kind] + (["tram"] if kind == "may" else [])
-    for item in items:
-        loai = str(item.get("loai") or "").strip().lower()
-        if loai not in kinds:
-            continue
-        if item.get("not_found") is True or item.get("khong_tim_thay") is True:
+def _named_items(frame, kind):
+    """Verbatim phrases the frame names for a requires_one kind."""
+    kinds = _REQ_ONE_ITEM_KINDS.get(kind, (kind,))
+    out = []
+    for item in frame.get("doi_tuong") or [] if isinstance(frame, dict) else []:
+        if isinstance(item, dict) and str(item.get("loai") or "").strip().lower() in kinds:
             phrase = item.get("nguyen_van")
-            return phrase.strip() if isinstance(phrase, str) and phrase.strip() else None
-        if _item_identified(item, args, loai):
-            continue
-        phrase = item.get("nguyen_van")
-        if isinstance(phrase, str) and phrase.strip():
-            return phrase.strip()
+            if isinstance(phrase, str) and phrase.strip():
+                out.append(phrase.strip())
+    if kind == "may":
+        import unicodedata
+        for item in frame.get("chua_hieu") or [] if isinstance(frame, dict) else []:
+            phrase = item.get("nguyen_van") if isinstance(item, dict) else None
+            if not isinstance(phrase, str) or not phrase.strip():
+                continue
+            plain = unicodedata.normalize("NFD", phrase.replace("đ", "d").replace("Đ", "D"))
+            plain = "".join(c for c in plain if unicodedata.category(c) != "Mn")
+            if _DS_MAY_RE.search(plain) or _DS_MAY_RE.search(phrase):
+                out.append(phrase.strip())
+    return out
+
+
+def _catalogue_resolves(phrase, factory, kind):
+    try:
+        from .ten_goi_map import tim_ten_goi
+        hit = tim_ten_goi(phrase, factory or "")
+    except Exception:  # noqa: BLE001 - no catalogue -> not identified (ask back)
+        return False
+    filters = hit.get("filters") if isinstance(hit, dict) else None
+    return isinstance(filters, dict) and any(filters.get(k) for k in _REQ_ONE_CATALOGUE_KEYS.get(kind, ()))
+
+
+def _unresolved_phrase(frame, args, kind):
+    """First named phrase of this kind that is not identified, else None."""
+    if any(isinstance(args.get(k), str) and args.get(k).strip() for k in _REQ_ONE_ARG_CODES.get(kind, ())):
+        return None
+    for phrase in _named_items(frame, kind):
+        if not _catalogue_resolves(phrase, args.get("factory"), kind):
+            return phrase
     return None
 
+
+def _aggregate_plan(args, frame, ctx):
+    if args.get("group_by"):
+        return True
+    if isinstance(frame, dict) and frame.get("chieu"):
+        return True
+    if isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True:
+        from . import turn_record as _tr
+        for turn in reversed((ctx or {}).get("history") or []):
+            rec = _tr.record_of(turn)
+            if isinstance(rec, dict) and rec.get("question_type") == "data":
+                return bool(rec.get("group_by"))
+    return False
 
 
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[dict]:
@@ -890,15 +910,18 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None) -> Optional[di
     req_one = [str(x).strip() for x in (t.get("requires_one") or []) if str(x).strip()]
     frame = _frame_for_validate(obj, ctx, khung)
     if req_one and frame is not None:
-        items = _frame_items(frame)
+        llm_missing = [str(m).strip() for m in (obj.get("missing") or [])]
+        scope_args = dict(args, factory=out["args"].get("factory") or args.get("factory"))
         phrases = {}
-        for m in (obj.get("missing") or []):
-            m = str(m).strip()
-            if m in req_one and m not in (out.get("missing") or []):
-                phrase = _unresolved_phrase(items, args, m)
-                if phrase is not None:
-                    out.setdefault("missing", []).append(m)
-                    phrases[m] = phrase
+        for m in req_one:
+            if m in (out.get("missing") or []):
+                continue
+            phrase = _unresolved_phrase(frame, scope_args, m)
+            if phrase is not None:
+                out.setdefault("missing", []).append(m)
+                phrases[m] = phrase
+            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx):
+                out.setdefault("missing", []).append(m)
         if phrases:
             out["missing_phrases"] = phrases
 
