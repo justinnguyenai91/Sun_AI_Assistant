@@ -233,13 +233,22 @@ check("A_turn2_scope_inherited", params2.get("_scope") == {"loai_nhap": PURCHASE
 check("A_turn2_display_inherited", params2.get("_display") == {"name_code": "ten"}, str(params2))
 check("A_turn2_factory_from_question", str((plan2 or {}).get("args", {}).get("factory") or "").startswith("DJVN"), str(plan2))
 
-# B: no follow-up flag -> nothing inherited
+# B (1B-G6b-r, GS E30): no flag, same entity, no own metric/object -> inherited
 one_turn("sB", "nhap kho mua hang thang 10, hien ten giup minh", REPLY1)
 reply_b = {"kind": "data", "tool": "nhap_kho", "args": {"factory": "DJVN"},
            "khung": {"loai_cau": "data", "tham_chieu_cau_truoc": False}}
 _, params_b = one_turn("sB", "con DJVN?", reply_b)
-check("B_no_followup_no_scope", "_scope" not in params_b, str(params_b))
-check("B_no_followup_no_display", "_display" not in params_b, str(params_b))
+check("B_same_entity_scope_inherited", params_b.get("_scope") == {"loai_nhap": PURCHASE}, str(params_b))
+check("B_same_entity_display_inherited", params_b.get("_display") == {"name_code": "ten"}, str(params_b))
+
+# B2: no flag, the question names its own object -> nothing inherited
+one_turn("sB2", "nhap kho mua hang thang 10, hien ten giup minh", REPLY1)
+reply_b2 = {"kind": "data", "tool": "nhap_kho", "args": {"factory": "DJVN"},
+            "khung": {"loai_cau": "data", "tham_chieu_cau_truoc": False,
+                      "doi_tuong": [{"nguyen_van": "10101-C01", "loai": "vat_tu"}]}}
+_, params_b2 = one_turn("sB2", "10101-C01 DJVN?", reply_b2)
+check("B2_own_object_no_scope", "_scope" not in params_b2, str(params_b2))
+check("B2_own_object_no_display", "_display" not in params_b2, str(params_b2))
 
 # C: a chat turn in between does not clear the stored frame
 one_turn("sC", "thang 10 nhap kho mua hang, hien ten giup minh", REPLY1)

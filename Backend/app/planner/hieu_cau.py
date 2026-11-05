@@ -1423,6 +1423,27 @@ def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[
     return codes, chua, verbatim
 
 
+def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
+    """1B-G6b-r (GS-QUYET E30): a turn continues the previous scope without the LLM's
+    tham_chieu_cau_truoc flag when (a) its tool reads the same entity as the latest data
+    turn (ctx last_entity) and (c) its frame names no metric and no object of its own.
+    (b), a key the question states itself, is decided per key in _pham_vi / _hien_thi,
+    where a stated key always wins over the inherited one. Structural fields only."""
+    if not isinstance(ctx, dict) or not ctx.get("last_entity"):
+        return False
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return False
+    if out.get("chi_so") or out.get("doi_tuong"):
+        return False
+    try:
+        from .tool_selector import tools
+        entity = next((t.get("entity") for t in tools() if t.get("name") == tool), None)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> not a follow-up
+        return False
+    return bool(entity) and entity == ctx.get("last_entity")
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1456,7 +1477,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     loai_dt = dm.get("doi_tuong_loai")
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
-    follow_up = out.get("tham_chieu_cau_truoc") is True
+    follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
                               dm.get("ca_dau_hieu"), follow_up=follow_up)
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
