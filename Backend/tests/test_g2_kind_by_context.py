@@ -175,6 +175,64 @@ check("G_no_frame_no_label", dt.dinh_tuyen("ban tra loi sai roi, lam gi co menu 
 check("G_no_frame_empty_ctx", dt.dinh_tuyen("ban tra loi sai roi", {"kind": "chat"}, {})["gop_y"] is False)
 check("G_text_alone_no_label", dt.dinh_tuyen("ban tra loi sai roi", {"kind": "about_result"}, {"loai_cau": "about_result"})["gop_y"] is False)
 
+# F: 1B-P1 feedback frame vs about_result kind, with a table on screen
+_F_GOP = {"loai_cau": "gop_y"}
+
+
+def select_with_frame(text, ctx):
+    FAKE_CACHE.store.clear()
+
+    async def _go():
+        plan = await ts.select(text, dict(ctx), "vi")
+        return plan, ts.khung_luot()
+
+    return run(_go())
+
+
+for _q, _name in (("vô dụng thế", "vi"), ("ko thích", "ko"), ("useless", "en")):
+    QUEUE.append({"kind": "about_result", "khung": dict(_F_GOP)})
+    _pl = select_with(_q, dict(CTX, history=HIST_DATA))
+    check("F_feedback_frame_chat_" + _name, _pl.get("kind") == "chat", str(_pl))
+QUEUE.append({"kind": "about_result", "khung": dict(_F_GOP)})
+_pl, _fr = select_with_frame("vô dụng thế", dict(CTX, history=HIST_DATA))
+_lc = (_fr or {}).get("loai_cau") or (_fr or {}).get("kind")
+check("F_frame_kept_on_chat_route", _pl.get("kind") == "chat" and _lc == "gop_y"
+      and dt.dinh_tuyen("vô dụng thế", _pl, {"loai_cau": _lc})["gop_y"] is True, str((_pl, _fr)))
+QUEUE.append({"kind": "about_result", "phep_tinh": CALC, "khung": dict(_F_GOP)})
+_pl = select_with("tính tỷ trọng giúp mình", dict(CTX, history=HIST_DATA))
+check("F_calc_kept_about", _pl.get("kind") == "about_result" and _pl.get("phep_tinh"), str(_pl))
+QUEUE.append({"kind": "about_result", "khung": dict(_F_GOP)})
+_pl = select_with("trả lời bằng tiếng anh đi", dict(CTX, history=HIST_DATA))
+check("F_reply_language_kept_about", _pl.get("kind") == "about_result", str(_pl))
+QUEUE.append({"kind": "about_result", "khung": {"loai_cau": "gop_y", "chi_so": ["defect_count"]}})
+_pl = select_with("vô dụng thế", dict(CTX, history=HIST_DATA))
+check("F_metric_frame_kept_about", _pl.get("kind") == "about_result", str(_pl))
+QUEUE.append({"kind": "about_result", "khung": {"loai_cau": "gop_y", "chieu": ["line"]}})
+_pl = select_with("vô dụng thế", dict(CTX, history=HIST_DATA))
+check("F_dimension_frame_kept_about", _pl.get("kind") == "about_result", str(_pl))
+QUEUE.append({"kind": "about_result", "khung": {"loai_cau": "about_result"}})
+_pl = select_with("vì sao thấp", dict(CTX, history=HIST_DATA))
+check("F_about_frame_kept_about", _pl.get("kind") == "about_result", str(_pl))
+QUEUE.append({"kind": "data", "tool": "san_luong", "args": {"factory": "FAC01"}, "khung": dict(_F_GOP)})
+_pl = select_with("sản lượng hôm nay", dict(CTX, history=HIST_DATA))
+check("F_data_with_feedback_frame_kept_data", _pl.get("kind") == "data", str(_pl))
+QUEUE.append({"kind": "about_result", "khung": dict(_F_GOP)})
+_pl = select_with("vô dụng thế", CTX)
+check("F_no_history_kept_about", _pl.get("kind") == "about_result", str(_pl))
+check("F_helper_feedback", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y"}, "vô dụng thế") is True)
+check("F_helper_no_frame", ts._feedback_only_about_result({"kind": "about_result"}, {}, "vô dụng thế") is False)
+check("F_helper_about_frame", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "about_result"}, "vì sao thấp") is False)
+check("F_helper_data_kind", ts._feedback_only_about_result({"kind": "data"}, {"loai_cau": "gop_y"}, "vô dụng thế") is False)
+check("F_helper_calc", ts._feedback_only_about_result({"kind": "about_result", "phep_tinh": CALC}, {"loai_cau": "gop_y"}, "vô dụng thế") is False)
+check("F_helper_reply_language", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y"}, "trả lời bằng tiếng anh đi") is False)
+check("F_helper_metric", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y", "chi_so": ["defect_count"]}, "vô dụng thế") is False)
+check("F_helper_dimension", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y", "chieu": ["line"]}, "vô dụng thế") is False)
+check("F_helper_time", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y", "thoi_gian": {"kieu": "ky_lich"}}, "vô dụng thế") is False)
+check("F_helper_time_unknown", ts._feedback_only_about_result({"kind": "about_result"}, {"loai_cau": "gop_y", "thoi_gian": {"kieu": "khong_ro"}}, "vô dụng thế") is True)
+check("F_prompt_feedback_chat", "gop y / che / cam xuc khong kem yeu cau" in ts._RULES)
+check("F_prompt_about_scope", "giai thich, dich, trinh bay lai, vi sao thap" in ts._RULES)
+
+
 # P: prompt
 check("P_no_out_of_scope", "yeu cau ngoai pham vi cac cong cu" not in ts._RULES)
 check("P_no_feedback_example", "sao ban lai ket luan" not in ts._RULES)

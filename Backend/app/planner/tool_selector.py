@@ -217,21 +217,21 @@ _RULES = (
     "CHI tra ve JSON, khong giai thich.\n"
     "{\"kind\":\"data|about_result|chat|clarify\",\"tool\":\"<ten>\",\"args\":{...},\"missing\":[\"factory\"]}\n"
     "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
-    "- kind=about_result: hoi ve / gop y / che / xin trinh bay lai cau tra loi VUA nhan (vi sao thap, tinh ty trong,\n"
+    "- kind=about_result: hoi / xin ve cau tra loi VUA nhan (giai thich, dich, trinh bay lai, vi sao thap, tinh ty trong,\n"
     "  nen lam gi). Khong can tool.\n"
-    "- kind=chat: chao hoi, cam on, 'ok', so tron, lac de, hoi khai niem, hoi cach thao tac.\n"
+    "- kind=chat: chao hoi, cam on, 'ok', lac de, hoi khai niem, hoi cach thao tac, gop y / che / cam xuc khong kem yeu cau.\n"
     "- Xin XEM so lieu cua doi tuong co cong cu (ca cau noi tiep) -> kind=data.\n"
     "  Ten chi so tron / kem 'di' ('vay dung may di') = xin so lieu do, khong phai lenh;"
     " 'xem lai cau hoi truoc' = chay lai cau so lieu truoc.\n"
     "- kind=clarify: hoi/xin gi do ma khong ro chu de, NGU CANH va HISTORY khong bu duoc.\n"
-    "- Doi tuong nguoi dung hoi phai DUNG la doi tuong mo ta cua cong cu; khong cong cu nao mo ta -> kind=chat, KHONG doi sang cong cu gan giong.\n"
+    "- Doi tuong hoi phai DUNG la doi tuong mo ta cua cong cu; khong cong cu nao mo ta -> kind=chat, KHONG doi sang cong cu gan giong.\n"
     "Quy tac tham so:\n"
-    "- KHONG dien from/to: he thong tu doc moc thoi gian tu cau hoi.\n"
+    "- KHONG dien from/to: he thong tu doc moc thoi gian.\n"
     "- group_by: chi dung cac chieu duoc liet ke cho cong cu do, va chi khi nguoi dung THUC SU muon tach nho\n"
     "  ('theo line', 'tung may', 'theo thang'). Khong tu them.\n"
     "- Giu nguyen ma line/may/model nguoi dung go.\n"
-    "- Cau tiep noi chi doi mot thu (thang khac, nha may khac, chieu khac): giu nguyen cong cu cua ngu canh.\n"
-    "- Thieu nha may / doi tuong khung chua dinh danh, ngu canh khong co -> \"missing\":[\"<khoa>\"]. Khong co = tong hop, KHONG missing.\n"
+    "- Cau tiep noi chi doi mot thu (thang, nha may, chieu khac): giu nguyen cong cu cua ngu canh.\n"
+    "- Thieu nha may / doi tuong chua dinh danh, ngu canh khong co -> \"missing\":[\"<khoa>\"]. Khong co = tong hop, KHONG missing.\n"
     # B65-3 (tang 5b): LLM chi GOI TEN phep, ma tinh so (app/ai/phep_tinh.py). Khong dien = khong tinh gi them.
     "Truong tuy chon \"phep_tinh\" (kind=data hoac about_result), CHI khi nguoi dung XIN mot phep tinh:\n"
     "  {\"loai\":\"" + "|".join(_LOAI_PHEP) + "|khac\",\"cot\":\"<ten cot>\",\"dong\":[\"<ten dong>\"],"
@@ -2566,6 +2566,38 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
     return out
 
 
+# 1B-P1: an about_result plan whose own turn frame says feedback
+# (loai_cau=gop_y) contradicts itself when it carries no request:
+# feedback / emotion with no request is chat, not a question about
+# the table on screen. A request is structural only, never read from
+# the question text: a phep_tinh, a reply_in_language question, or a
+# frame naming a metric, a dimension, or a user-stated time. A bare
+# khong_ro / khong_co time frame is not a user-stated time.
+def _feedback_only_about_result(plan, frame, user_input):
+    if not isinstance(plan, dict) or plan.get("kind") != "about_result":
+        return False
+    if not isinstance(frame, dict):
+        return False
+    loai = frame.get("loai_cau") or frame.get("kind")
+    if not isinstance(loai, str) or loai.strip().lower() != "gop_y":
+        return False
+    if plan.get("phep_tinh"):
+        return False
+    try:
+        from .domain_registry import is_reply_in_language
+        if is_reply_in_language(user_input):
+            return False
+    except Exception:
+        pass
+    if frame.get("chi_so") or frame.get("chieu"):
+        return False
+    tg = frame.get("thoi_gian")
+    if isinstance(tg, dict) and tg:
+        if tg.get("kieu") not in ("khong_ro", "khong_co") or len(tg) > 1:
+            return False
+    return True
+
+
 async def select(user_input: str, saved_context: dict, locale: str = "vi",
                  luot: Optional[dict] = None) -> Optional[dict]:
     """Chon cong cu + tham so cho mot cau hoi. None = khong dung duoc.
@@ -2614,8 +2646,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if plan.get("kind") == "about_result":
         from .turn_record import has_table as _ht_g2, table_on_screen as _tos_g2
         _info_g2 = _tos_g2(ctx.get("history"))
+        _frame_g2 = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
         if _info_g2 is not None and not _ht_g2(_info_g2):
             logger.info("[Schema] about_result without a table on screen -> chat")
+            plan = {"kind": "chat"}
+        elif _info_g2 is not None and _feedback_only_about_result(plan, _frame_g2, user_input):
+            logger.info("[Schema] about_result contradicts feedback frame -> chat")
             plan = {"kind": "chat"}
     # 1B-G2 (S2): "answer in English" with a table on screen re-presents that table -> about_result, not chat
     elif plan.get("kind") == "chat":
