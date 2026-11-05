@@ -184,22 +184,23 @@ def _tool_lines() -> str:
     return "\n".join(out)
 
 
-def tool_contract_block() -> str:
+def tool_contract_block(doc: Optional[dict] = None) -> str:
     """Prompt section [5]: one line per tool, read from tools.yaml.
 
     Each line carries the tool name, its ``contract`` (returns, use when,
     do not use when, parameters), the allowed group_by dimensions and the
     extra parameters. Tool names come from tools.yaml only; nothing is
-    hard-coded here. Every tool is listed, including tra_kho, which tools()
-    hides from the current prompt while TRA_KHO_CHAT is off. This block is
-    NOT wired into _build_messages yet: lane M3 plugs it into the new
-    prompt builder.
+    hard-coded here. With no doc the list is tools(), the same set
+    tool_by_name accepts, so the prompt never offers a tool _validate would
+    reject (tra_kho while TRA_KHO_CHAT is off; PR-TICHHOP, E41 routing).
+    A given doc (tests) is listed as is; a tool without a contract shows
+    its desc.
     """
     out = []
-    all_tools = [t for t in (_doc().get("tools") or [])
-                 if isinstance(t, dict) and t.get("name")]
+    all_tools = tools() if doc is None else [t for t in (doc.get("tools") or [])
+                                             if isinstance(t, dict) and t.get("name")]
     for t in all_tools:
-        contract = str(t.get("contract") or "").strip()
+        contract = str(t.get("contract") or t.get("desc") or "").strip()
         gb = ", ".join(t.get("group_by") or []) or "none"
         extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
         suffix = " | group_by: " + gb

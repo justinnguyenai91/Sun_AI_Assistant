@@ -19,11 +19,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.2
         source: "CLAUDE.md luật 5"
-        text: "Your output decides how Sun handles this turn: what kind of message it is, which data tool runs, and the user's own words for period, factory, objects and scope. Services compute every figure from MES data, so never put a number or a date of your own into the output."
+        text: "Your output decides how Sun handles this turn: what kind of message it is (`loai_cau`), which data tool runs (`tool`), and the user's own words for period, factory, objects and scope (the `nguyen_van` fields of `khung`). Services compute every figure from MES data, so never put a number or a date of your own into the output."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.3
         source: "thiết kế 1B \"một bộ não\""
-        text: "Copy every span exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup."
+        text: "Copy every span (`nguyen_van`, `cum_ky_nguyen_van`, `nha_may_nguyen_van`) exactly as the user typed it: same characters, no translation, no normalisation, codes digit for digit. Code resolves spans against the factory catalogue and the calendar, and an altered span fails that lookup."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R1.4
         source: "GS-QUYET B; CLAUDE.md luật 6"
@@ -73,7 +73,7 @@ sections:
         text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it has no content of its own to continue from (a lone question mark, or a single word with no request).\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period (H60). A question that names a period but no line, model or machine asks about the whole factory, and is not missing an object (H64)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
-    budget_chars: 1600
+    budget_chars: 1800
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
@@ -81,11 +81,11 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
         source: "lỗi DJVN bị hiểu là mã model, 04/11; H64"
-        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill factory with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory."
+        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `args.factory` and `khung.nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"
-        text: "Fill the split dimension only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. A request for a total stays unsplit."
+        text: "Fill the split dimension (`args.group_by`) only when the user asks to split, rank or compare by it, using the tool's allowed dimensions. A request for a total stays unsplit."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.4
         source: "thiết kế 1B"
@@ -93,19 +93,19 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.5
         source: "G6b, E30"
-        text: "Fill a scope value when the message states one from the chosen tool's scope list. Fill display settings (names or codes, chart type, hidden columns) only when this message asks for them."
+        text: "Fill a scope value when the message states one from the chosen tool's scope list (`khung.pham_vi`). Fill display settings in `khung.hien_thi` (names or codes, chart type, hidden columns) only when this message asks for them."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.6
         source: "CLAUDE.md luật 5"
-        text: "Fill a calculation only when the user asks for one, using a name from the calculation list. A target number is filled only when the user typed it."
+        text: "Fill a calculation (`phep_tinh`) only when the user asks for one, using a name from the `phep_tinh.loai` list. A target number (`phep_tinh.muc_tieu`) is filled only when the user typed it."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.7
         source: "thiết kế 1B"
-        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in the not-understood list, with its exact words."
+        text: "Put anything you cannot map (an unknown period phrase, an object you cannot classify) in `khung.chua_hieu`, with its exact words."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it with the time grammar. A present-tense data question with no other period phrase means today."
+        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `khung.thoi_gian` with the time grammar. A present-tense data question with no other period phrase means today."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 700

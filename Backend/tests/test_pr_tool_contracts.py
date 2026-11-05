@@ -147,9 +147,22 @@ check("tool_selector.tool_contract_block exists", callable(_BLOCK_FN))
 _BLOCK = ""
 if callable(_BLOCK_FN):
     try:
-        _BLOCK = _BLOCK_FN()
+        _BLOCK = _BLOCK_FN(_DOC)
     except Exception as _e:  # noqa: BLE001 - a raising generator fails the case below
         check("tool_contract_block runs without raising", False, str(_e))
+    # PR-TICHHOP (E41 routing): the prompt block offers only tools tool_by_name
+    # accepts, so tra_kho is absent while TRA_KHO_CHAT is off.
+    try:
+        _DEFAULT = _BLOCK_FN()
+        _offered = {ln[2:].split(":", 1)[0].strip()
+                    for ln in _DEFAULT.splitlines() if ln.startswith("- ")}
+        _allowed = {str(t["name"]) for t in ts.tools()}
+        check("default contract block offers exactly the tools _validate accepts",
+              _offered == _allowed,
+              "offered-not-allowed %s allowed-not-offered %s"
+              % (sorted(_offered - _allowed), sorted(_allowed - _offered)))
+    except Exception as _e:  # noqa: BLE001
+        check("default contract block runs without raising", False, str(_e))
     check("tool_contract_block returns text", isinstance(_BLOCK, str) and bool(_BLOCK.strip()))
     if isinstance(_BLOCK, str):
         # Budget in the brief is about 3500 chars; 19 tools x 3-4 sentences with
