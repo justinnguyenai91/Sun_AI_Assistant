@@ -119,11 +119,26 @@ def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
     if not isinstance(bang, dict):
         return ""
     lines = []
+    contrast_groups: Dict[str, List[str]] = {}
+    contrast_order: List[str] = []
+    for _kieu, dac in bang.items():
+        for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
+            if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
+                if ex.get("contrast"):
+                    key = str(ex["contrast"])
+                    if key not in contrast_groups:
+                        contrast_groups[key] = []
+                        contrast_order.append(key)
+                    contrast_groups[key].append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
     for _kieu, dac in bang.items():
         for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
             if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
                 lines.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
                 break
+    if contrast_order:
+        lines.append("Contrast examples:")
+        for key in contrast_order:
+            lines.extend(contrast_groups[key])
     return "thoi_gian examples:\n" + "\n".join(lines) if lines else ""
 
 

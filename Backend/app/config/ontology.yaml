@@ -1532,6 +1532,8 @@ khung:
         - {text: "11월 14일 생산량", frame: {kieu: ngay_ten, nguyen_van: "11월 14일", thang_nguyen_van: "11월", ngay_nguyen_van: "14일"}}
         - {text: "3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "3월", thang_nguyen_van: "3월"}}
         - {text: "2024년 3월 불량 건수", frame: {kieu: ngay_ten, nguyen_van: "2024년 3월", nam_nguyen_van: "2024년", thang_nguyen_van: "3월"}}
+        - {text: "sản lượng tháng 9 của nhà máy", frame: {kieu: ngay_ten, nguyen_van: "tháng 9", thang_nguyen_van: "tháng 9"}, contrast: "vi"}
+        - {text: "9월 생산 실적", frame: {kieu: ngay_ten, nguyen_van: "9월", thang_nguyen_van: "9월"}, contrast: "ko"}
     trong_ngay:
       bat_dau: [dau_ca, dau_ngay_lam_viec, gio]
       ket_thuc: [bay_gio, het_ca, gio]
@@ -1571,6 +1573,8 @@ khung:
         - {text: "defects in the last 3 weeks at the factory", frame: {kieu: gan_day, nguyen_van: "the last 3 weeks", so_nguyen_van: "3 weeks", don_vi: tuan}}
         - {text: "최근 2주간 생산 실적", frame: {kieu: gan_day, nguyen_van: "최근 2주간", so_nguyen_van: "2주간", don_vi: tuan}}
         - {text: "lỗi trong 2 tuần qua của nhà máy", frame: {kieu: gan_day, nguyen_van: "2 tuần qua", so_nguyen_van: "2 tuần", don_vi: tuan}}
+        - {text: "sản lượng 9 tháng qua của nhà máy", frame: {kieu: gan_day, nguyen_van: "9 tháng qua", so_nguyen_van: "9 tháng", don_vi: thang}, contrast: "vi"}
+        - {text: "최근 9개월 생산 실적", frame: {kieu: gan_day, nguyen_van: "최근 9개월", so_nguyen_van: "9개월", don_vi: thang}, contrast: "ko"}
     tu_moc_den_nay:
       nguyen_van_cho_phep: [nguyen_van]
       khung_con: [ky_lich, ngay_ten]

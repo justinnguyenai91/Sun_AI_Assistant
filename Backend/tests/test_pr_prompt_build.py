@@ -98,6 +98,27 @@ finally:
 check("desc fallback returns after the hook is removed",
       "- alpha_tool: Alpha description." in pb.tool_contract_text(TOOLS_DOC))
 
+# --- real core (PR-BUILD2): the 24 rules of PROMPT-LOI-0511 section B -------
+CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 11)]
+            + ["R3.%d" % i for i in range(1, 9)] + ["R4.%d" % i for i in range(1, 3)])
+hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
+            for r in (sec.get("rules") or [])]
+check("core carries the 24 rule ids R1.1-R4.2 in order", hand_ids == CORE_IDS, str(hand_ids))
+check("core_status is real", doc.get("core_status") == "real", str(doc.get("core_status")))
+
+# --- time contrast pairs (E40): named month vs counted span, vi + ko ---------
+time_text = pb.time_examples_text()
+check("time examples carry a Contrast examples block", "Contrast examples:" in time_text)
+check("contrast pair vi: named month 'thang 9' as ngay_ten",
+      '"nguyen_van": "tháng 9"' in time_text and '"kieu": "ngay_ten"' in time_text)
+check("contrast pair vi: counted span '9 thang qua' as gan_day",
+      '"nguyen_van": "9 tháng qua"' in time_text and '"kieu": "gan_day"' in time_text)
+check("contrast pair ko: named month '9wol' as ngay_ten", '"nguyen_van": "9월"' in time_text)
+check("contrast pair ko: counted span 'recent 9 months' as gan_day", '"nguyen_van": "최근 9개월"' in time_text)
+check("contrast pairs list the named month before the counted span",
+      0 <= time_text.find('"nguyen_van": "tháng 9"') < time_text.find('"nguyen_van": "9 tháng qua"')
+      and 0 <= time_text.find('"nguyen_van": "9월"') < time_text.find('"nguyen_van": "최근 9개월"'))
+
 # --- stats ------------------------------------------------------------------
 stats = pb.section_stats()
 check("section_stats covers all six sections", [k for k in stats] == TARGET_ORDER, str(list(stats)))
