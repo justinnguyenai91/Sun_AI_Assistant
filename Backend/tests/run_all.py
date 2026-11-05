@@ -1647,6 +1647,9 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
     ("MUSE-1B-G4: metric-to-tool alignment (tools.yaml metrics, frame align, multi-metric ask_separately, giai_may hoi_may)", ["tests/test_g4_metric_tool_align.py"], ""),
+    ("PR-TOOLS: tool contracts in tools.yaml (returns, use when, do not use when naming a close tool, parameters), "
+     "tool_contract_block, no L0 4-gram leak, prompt _build_messages byte-identical",
+     ["tests/test_pr_tool_contracts.py"], ""),
 
     # ~750 s (130 dot bien luat tinh thu vien/cho goi, moi dot bien mot tien trinh) -> "nang": han 25 phut, --nhanh bo qua
     ("BÀI 54 v7 tester luật: 130 đột biến lách thư viện/chỗ gọi phải bị chốt chặn",

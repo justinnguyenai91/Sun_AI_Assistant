@@ -184,6 +184,31 @@ def _tool_lines() -> str:
     return "\n".join(out)
 
 
+def tool_contract_block() -> str:
+    """Prompt section [5]: one line per tool, read from tools.yaml.
+
+    Each line carries the tool name, its ``contract`` (returns, use when,
+    do not use when, parameters), the allowed group_by dimensions and the
+    extra parameters. Tool names come from tools.yaml only; nothing is
+    hard-coded here. Every tool is listed, including tra_kho, which tools()
+    hides from the current prompt while TRA_KHO_CHAT is off. This block is
+    NOT wired into _build_messages yet: lane M3 plugs it into the new
+    prompt builder.
+    """
+    out = []
+    all_tools = [t for t in (_doc().get("tools") or [])
+                 if isinstance(t, dict) and t.get("name")]
+    for t in all_tools:
+        contract = str(t.get("contract") or "").strip()
+        gb = ", ".join(t.get("group_by") or []) or "none"
+        extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
+        suffix = " | group_by: " + gb
+        if extra:
+            suffix += " | " + extra
+        out.append("- %s: %s%s" % (t["name"], contract, suffix))
+    return "\n".join(out)
+
+
 from app.ai import phep_tinh as _phep_tinh  # noqa: E402 — thuan (chi chi_so), khong vong import
 
 _LOAI_PHEP = _phep_tinh.LOAI
