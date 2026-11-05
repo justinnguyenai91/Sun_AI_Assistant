@@ -237,6 +237,8 @@ check("F_prompt_about_scope", "giai thich, dich, trinh bay lai, vi sao thap" in 
 check("P_no_out_of_scope", "yeu cau ngoai pham vi cac cong cu" not in ts._RULES)
 check("P_no_feedback_example", "sao ban lai ket luan" not in ts._RULES)
 check("P_keeps_vi_sao_thap", "vi sao thap" in ts._RULES)
+# L0-A (48d1644a): a bare number ("12", "123") stays chat; trimming it out made Haiku clarify
+check("P_chat_keeps_bare_number", "'ok', so tron" in ts._RULES)
 _new = ("- kind=about_result: hoi ve / gop y / che / xin trinh bay lai cau tra loi VUA nhan (vi sao thap, tinh ty trong,\n"
         "  nen lam gi). Khong can tool.\n"
         "- kind=chat: chao hoi, cam on, lac de, hoi cach thao tac.\n"

@@ -219,7 +219,7 @@ _RULES = (
     "- kind=data: nguoi dung hoi so lieu (cau moi hoac cau tiep noi).\n"
     "- kind=about_result: hoi / xin ve cau tra loi VUA nhan (giai thich, dich, trinh bay lai, vi sao thap, tinh ty trong,\n"
     "  nen lam gi). Khong can tool.\n"
-    "- kind=chat: chao hoi, cam on, 'ok', lac de, hoi khai niem, hoi cach thao tac, gop y / che / cam xuc khong kem yeu cau.\n"
+    "- kind=chat: chao hoi, cam on, 'ok', so tron, lac de, hoi khai niem, cach thao tac, gop y / che / cam xuc khong kem yeu cau.\n"
     "- Xin XEM so lieu cua doi tuong co cong cu (ca cau noi tiep) -> kind=data.\n"
     "  Ten chi so tron / kem 'di' ('vay dung may di') = xin so lieu do, khong phai lenh;"
     " 'xem lai cau hoi truoc' = chay lai cau so lieu truoc.\n"
