@@ -182,6 +182,65 @@ if HAVE_NEW:
     check("S_old_builder_kept", "kind" in (OLD.get("properties") or {})
           and "loai_cau" in (OLD["properties"]["khung"].get("properties") or {}))
 
+    # ------------------------------------------------------- S2: round 2
+    # No date key anywhere in the new schema (recursive walk over keys),
+    # args branches deduplicated without losing a shape, size/depth
+    # printed with guardrails against regrowth.
+    def _all_keys(node, found):
+        if isinstance(node, dict):
+            for _k, _v in node.items():
+                found.add(_k)
+                _all_keys(_v, found)
+        elif isinstance(node, list):
+            for _v in node:
+                _all_keys(_v, found)
+    _keys = set()
+    _all_keys(NEW, _keys)
+    check("S2_no_from_key", "from" not in _keys)
+    check("S2_no_to_key", "to" not in _keys)
+    _args_new = (NEW.get("properties") or {}).get("args") or {}
+    _args_old = (OLD.get("properties") or {}).get("args") or {}
+    _new_branches = (_args_new.get("anyOf") or [{}])[0].get("anyOf") or []
+    _old_branches = _args_old.get("anyOf") or []
+    check("S2_args_no_duplicate_branch",
+          len(_new_branches) == len({json.dumps(b, sort_keys=True) for b in _new_branches}),
+          str(len(_new_branches)))
+    check("S2_args_fewer_branches", len(_new_branches) < len(_old_branches),
+          "%d vs %d" % (len(_new_branches), len(_old_branches)))
+    def _stripped(branch):
+        _b = json.loads(json.dumps(branch))
+        (_b.get("properties") or {}).pop("from", None)
+        (_b.get("properties") or {}).pop("to", None)
+        return json.dumps(_b, sort_keys=True)
+    def _unwrapped(node):
+        # Test-side inverse of the documented anyOf-null wrapping: drop
+        # the null branch and the required list, recursively.
+        if isinstance(node, dict):
+            if set(node) == {"anyOf"} and len(node["anyOf"]) == 2:
+                _inner = [x for x in node["anyOf"]
+                          if not (isinstance(x, dict) and x.get("type") == "null")]
+                if len(_inner) == 1:
+                    return _unwrapped(_inner[0])
+            return {k: _unwrapped(v) for k, v in node.items() if k != "required"}
+        if isinstance(node, list):
+            return [_unwrapped(v) for v in node]
+        return node
+    check("S2_args_same_shapes",
+          {json.dumps(_unwrapped(b), sort_keys=True) for b in _new_branches}
+          == {_stripped(b) for b in _old_branches})
+    print("STATS single-kind schema round 2:", stats)
+    check("S2_chars_le_21000", stats["chars"] <= 21000, str(stats["chars"]))
+    check("S2_depth_le_23", stats["depth"] <= 23, str(stats["depth"]))
+    def _inner(field):
+        _v = (NEW.get("properties") or {}).get(field) or {}
+        return (_v.get("anyOf") or [{}])[0]
+    check("S2_desc_loai_cau", 10 <= len(_inner("loai_cau").get("description") or "") <= 90)
+    _khung_inner = _inner("khung")
+    _tg = (_khung_inner.get("properties") or {}).get("thoi_gian") or {}
+    _tg_inner = (_tg.get("anyOf") or [{}])[0]
+    check("S2_desc_thoi_gian", 10 <= len(_tg_inner.get("description") or "") <= 90)
+
+
 # ---------------------------------------------------------------- P: plan equivalence
 OLD_NEW = [
     ("data", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}},

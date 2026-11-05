@@ -330,13 +330,92 @@ def count_optional_params(schema: Any) -> int:
     return count[0]
 
 
+# Date-like arg keys the LLM must never fill (PROMPT-LOI A13): code computes
+# dates from khung.thoi_gian (_validate / reconcile_with_text). Verified
+# against config: common_args holds only from/to as dates, and no tool extra
+# holds a date key (extras are chi_so, detail).
+_DATE_ARG_KEYS = ("from", "to")
+
+# Short English field descriptions (PROMPT-LOI section A: lines 27-28, 35,
+# 37, 43-47). Set on the inner schema so _require_all_nullable keeps them.
+_DESCRIPTIONS = {
+    "loai_cau": "One sentence kind for this turn.",
+    "tool": "The one tool whose contract describes the object asked about.",
+    "args": "Tool arguments from the message; never a date.",
+    "missing": "What the message leaves unidentified.",
+    "phep_tinh": "A calculation, only when the user asks for one.",
+    "khung": "The understood frame: spans, scope, display and time.",
+    "khung.thoi_gian": "Time grammar: one kind with its listed fields only.",
+    "khung.sap_xep": "Sort direction, only when the user asks to sort.",
+    "khung.hien_thi.an_cot": "Columns to hide, only when the user asks for them.",
+    "khung.doi_tuong.nguyen_van": "Object span copied exactly as typed.",
+}
+
+
+def _strip_date_args(schema):
+    args = (schema.get("properties") or {}).get("args")
+    if not isinstance(args, dict):
+        return schema
+    for branch in args.get("anyOf") or []:
+        if not isinstance(branch, dict) or branch.get("type") != "object":
+            continue
+        props = branch.get("properties") or {}
+        for key in _DATE_ARG_KEYS:
+            props.pop(key, None)
+        if isinstance(branch.get("required"), list):
+            branch["required"] = [r for r in branch["required"] if r not in _DATE_ARG_KEYS]
+    return schema
+
+
+def _dedupe_args_branches(schema):
+    args = (schema.get("properties") or {}).get("args")
+    if not isinstance(args, dict) or not isinstance(args.get("anyOf"), list):
+        return schema
+    seen = set()
+    kept = []
+    for branch in args["anyOf"]:
+        key = json.dumps(branch, ensure_ascii=False, sort_keys=True)
+        if key not in seen:
+            seen.add(key)
+            kept.append(branch)
+    args["anyOf"] = kept
+    return schema
+
+
+def _apply_descriptions(schema):
+    props = schema.get("properties") or {}
+    for name, text in _DESCRIPTIONS.items():
+        parts = name.split(".")
+        node = props.get(parts[0])
+        for part in parts[1:]:
+            if not isinstance(node, dict):
+                node = None
+                break
+            if node.get("type") == "array":
+                node = (node.get("items") or {}).get("properties", {}).get(part)
+            else:
+                node = (node.get("properties") or {}).get(part)
+        if isinstance(node, dict):
+            node["description"] = text
+    return schema
+
+
+
 def build_single_kind_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict[str, Any]:
     """Single-kind tool-selection schema (PR-SCHEMA).
 
     Same generated content as build_select_schema, except the LLM writes one
     top-level loai_cau (sentence_kind.SENTENCE_KINDS) instead of kind plus
     khung.loai_cau / chu_the, and every field is required and nullable. The
-    legacy builder is kept byte-identical for its existing tests."""
+    legacy builder is kept byte-identical for its existing tests.
+
+    Round 2 slimming, applied before the nullable wrapping and all
+    meaning preserving: date-like args (from/to) are dropped, identical
+    args branches are merged, and short English descriptions (PROMPT-LOI
+    section A) are added. The per-kind time branches are kept as
+    generated: each time kind allows only its own listed fields, and the
+    validator drops a whole time frame on a foreign field, so flattening
+    them would let the model emit a field of another kind."""
     from .sentence_kind import SENTENCE_KINDS
 
     schema = build_select_schema(tools_doc, ontology_doc)
@@ -348,5 +427,8 @@ def build_single_kind_schema(tools_doc: Any = None, ontology_doc: Any = None) ->
     if isinstance(khung, dict) and isinstance(khung.get("properties"), dict):
         khung["properties"].pop("loai_cau", None)
         khung["properties"].pop("chu_the", None)
+    _strip_date_args(schema)
+    _dedupe_args_branches(schema)
+    _apply_descriptions(schema)
     return _require_all_nullable(schema)
 
