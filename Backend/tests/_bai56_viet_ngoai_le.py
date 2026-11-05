@@ -51,10 +51,10 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): ValueError noi bo (ke hoach thieu select) — loi lap trinh, app tra internal_error theo ma
     ('app/adapters/postgres_adapter.py', '_build_sql'): (1, 'LOG'),
     ('app/adapters/supply_service.py', '_stock_inout'): (1, 'RE'),
-    ('app/adapters/supply_service.py', '_stock_only'): (2, 'RE'),
+    # PR-SCOPE: _stock_only removed (stock source now comes from frame scope); use_shipping regex removed too
     ('app/adapters/supply_service.py', '_view_coverage'): (1, 'NO'),
-    # v5 (theo luat): RE: regex nhan dang cau hoi giao hang :888; NO: gia tri o cot nguon (Ke hoach giao hang / Nhu cau da duyet) — cho U2
-    ('app/adapters/supply_service.py', 'execute'): (4, {'RE': 1, 'NO': 3}),
+    # v5 (theo luat): NO: gia tri o cot nguon (Ke hoach giao hang / Nhu cau da duyet) — cho U2
+    ('app/adapters/supply_service.py', 'execute'): (3, 'NO'),
     # v5 (theo luat): ly_do noi bo cua tra_kho (vao log tra_kho_service); nguoi dung nhan cau tk_* cua ktl
     ('app/adapters/tra_kho.py', 'chay'): (3, 'LOG'),
     ('app/adapters/tra_kho_guard.py', '<module>'): (9, 'PR'),
@@ -82,7 +82,8 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): ly_do noi bo (vao log); nguoi dung nhan cau tk_khong_ra_so cua ktl
     ('app/adapters/tra_kho_service.py', 'chay'): (1, 'LOG'),
     # v5 (theo luat): RE: regex trang thai PO dang chay :46; NO: gia tri o trang thai (Dang tren duong...) — cho U2
-    ('app/adapters/views_service.py', '<module>'): (7, {'RE': 1, 'NO': 6}),
+    # PR-SCOPE: _RUNNING_RE removed (running filter now comes from frame scope)
+    ('app/adapters/views_service.py', '<module>'): (6, 'NO'),
     ('app/adapters/views_service.py', '_inbound'): (2, 'NO'),
     ('app/adapters/views_service.py', '_pm_schedule'): (1, 'NO'),
     ('app/adapters/views_service.py', '_schedule'): (1, 'NO'),

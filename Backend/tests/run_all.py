@@ -1070,6 +1070,7 @@ UNIT = [
     ("PR-BUILD — spec-driven prompt build: section order, generated sections, budgets, PROMPT_BUILD branch, legacy byte hash", ["tests/test_pr_prompt_build.py"], ""),
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
+    ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),
     ("1B-G6b-v2/v3 — last_scope_frame wiring: previous validated frame stored at the single save point under its own key (multi-metric last_frame untouched), passed to kiem_khung, frame cache keyed by it, pham_vi catalogue rule in the frame prompt", ["tests/test_g6b_v2_inherit_wire.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
     ("1B-G1 ask back — clarify kind, calculation without a table, missing union, data-built replies, mutations", ["tests/test_1b_ask_back_unclear.py"], ""),

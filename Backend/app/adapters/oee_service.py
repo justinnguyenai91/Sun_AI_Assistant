@@ -190,6 +190,58 @@ def _shift_norm(name: Optional[str]) -> str:
     """Treat 'SHIFT 1 ( 12h)' and 'SHIFT 1' as the same shift for reporting."""
     return (name or "?").split("(")[0].strip().upper()
 
+# PR-SCOPE: frame scope carried by the planner, same carrier order as wh_service
+# (filters, then params, then the plan itself). Scope values are API codes from
+# ontology khung.pham_vi gia_tri; the key name is resolved from the ontology.
+def _scope_from_plan(plan: Any) -> Dict[str, Any]:
+    """_scope dict from a plan, or {} when the frame carries no scope."""
+    if not isinstance(plan, dict):
+        return {}
+    for src in (plan.get("filters"), plan.get("params") if isinstance(plan.get("params"), dict) else {}, plan):
+        if isinstance(src, dict) and isinstance(src.get("_scope"), dict):
+            return src["_scope"]
+    return {}
+
+
+_PHAM_VI_GIA_TRI: Optional[Dict[str, Any]] = None
+
+
+def _pham_vi_gia_tri() -> Dict[str, Any]:
+    """Ontology khung.pham_vi tables, read once (key -> {gia_tri: {name: API code}})."""
+    global _PHAM_VI_GIA_TRI
+    if _PHAM_VI_GIA_TRI is None:
+        try:
+            from app.yaml_chat import YamlChatLoi, nap_chat
+            with open(_ONTOLOGY_PATH, "r", encoding="utf-8") as f:
+                doc = nap_chat(f) or {}
+            _PHAM_VI_GIA_TRI = (doc.get("khung") or {}).get("pham_vi") or {}
+        except YamlChatLoi:
+            raise
+        except Exception:
+            _PHAM_VI_GIA_TRI = {}
+    return _PHAM_VI_GIA_TRI
+
+
+def _scope_key(scope_key: str, api_code: Any) -> Optional[str]:
+    """Key name of an ontology gia_tri API code, or None when unknown."""
+    if api_code is None:
+        return None
+    values = (_pham_vi_gia_tri().get(scope_key) or {}).get("gia_tri") or {}
+    for name, code in values.items():
+        if code is not None and str(code) == str(api_code):
+            return str(name)
+    return None
+
+
+def _shift_name_for_key(key: Optional[str]) -> Optional[str]:
+    """MES shift name for an 8-hour shift key (ca_1 -> SHIFT 1). 12-hour and
+    overtime keys have no distinct name in the loss data (_shift_norm merges
+    the 12-hour name into the 8-hour one), so they return None."""
+    if key in ("ca_1", "ca_2", "ca_3"):
+        return "SHIFT " + key.split("_")[1]
+    return None
+
+
 
 def _month(d: Optional[str]) -> str:
     return str(d or "")[:7]
@@ -1316,6 +1368,26 @@ class OeeService:
             data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
             # B09d3b: dung may chi ghi chu cho cau dung may; OA (view oee) va dung line dung doan dung line
             _ghi_chu_loss_bad(data, "machine" if view == "loss_machine" else "production", factory)
+        # PR-SCOPE: shift scope (ontology ca).
+        # - oee view: output/plan/defects are not split by shift (_view_oee
+        #   leaves OP/OQ/OEE blank on shift rows), so the OEE figure cannot
+        #   be filtered by shift -> note, never the whole-period figure.
+        # - loss views: loss rows carry a real shift name on the API path,
+        #   so an 8-hour shift filters by name; the warehouse path stores
+        #   shift "?" and 12-hour/overtime keys have no distinct name, so
+        #   those note instead of filtering.
+        _ca_code = _scope_from_plan(plan).get("ca")
+        _ca_key = _scope_key("ca", _ca_code) if _ca_code is not None else None
+        _ca_shift = _shift_name_for_key(_ca_key) if _ca_key else None
+        _ca_filter = (
+            view in ("loss_line", "loss_machine")
+            and _ca_shift is not None
+            and not plan.get("dw_source")
+        )
+        if _ca_code is not None and not _ca_filter:
+            data_notes.ghi_cau("scope_ca_chua_loc", dau=True)
+        if _ca_filter and "shift" not in dims:
+            dims = dims + ["shift"]
         if view == "loss_machine":
             rows = self._view_loss_machine(data, dims)
         elif view == "loss_line":
@@ -1327,6 +1399,8 @@ class OeeService:
                 self._dw_oee_after(rows, display_name(factory))
             if view == "oee":
                 _ghi_chu_op_line(rows, factory)
+        if _ca_filter:
+            rows = [r for r in rows if r.get("shift") == _ca_shift]
         for r in rows:
             r.setdefault("factoryCode", factory)
         return rows

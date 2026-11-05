@@ -43,7 +43,16 @@ STATUS_MAP = {
     # bien ban kiem tra
     "PASS": "ok", "FAIL": "danger", "NG": "danger", "PENDING": "info",
 }
-_RUNNING_RE = re.compile(r"(đang\s*chạy|dang\s*chay|running|in[\s-]*process)", re.IGNORECASE)
+# PR-SCOPE: frame scope carried by the planner, same carrier order as wh_service
+# (filters, then params, then the plan itself).
+def _scope_from_plan(plan: Any) -> Dict[str, Any]:
+    """_scope dict from a plan, or {} when the frame carries no scope."""
+    if not isinstance(plan, dict):
+        return {}
+    for src in (plan.get("filters"), plan.get("params") if isinstance(plan.get("params"), dict) else {}, plan):
+        if isinstance(src, dict) and isinstance(src.get("_scope"), dict):
+            return src["_scope"]
+    return {}
 _PO_STATUS_VI = {"PLANNED": "Chưa chạy", "IN-PROCESSING": "Đang chạy", "COMPLETED": "Hoàn thành",
                  "PENDING": "Tạm dừng", "PARTIALLY COMPLETED": "Hoàn thành một phần",
                  "EXPIRED": "Hết hạn"}
@@ -133,7 +142,7 @@ class ViewsService:
         return await self._sup._fetch(factory, path, params)
 
     # ------------------------------------------------------------ lich san xuat
-    async def _schedule(self, factory, common, d_from, d_to, raw_query: str = "") -> List[Dict[str, Any]]:
+    async def _schedule(self, factory, common, d_from, d_to, raw_query: str = "", scope: Any = None) -> List[Dict[str, Any]]:
         raw = await self._fetch(factory, "/productionOrder/search", {**common, "factoryPk": common["factoryPks"], "from": d_from, "to": d_to})
         now = datetime.now(timezone.utc)
         rows = []
@@ -179,8 +188,11 @@ class ViewsService:
                 "status": status,
             })
         rows.sort(key=lambda x: (x["lineCode"], str(x["planned_start"] or "")))
-        # "PO dang chay (hom qua)": lenh DA BAT DAU chay trong ky — ke ca lenh da xong sau do.
-        if _RUNNING_RE.search(raw_query or ""):
+        # PR-SCOPE: "dang chay" comes from the frame scope (ontology dang_chay)
+        # only: orders that already started in the period, even if finished
+        # later. raw_query never decides this; it is kept for callers that
+        # pass the question along.
+        if scope is not None:
             rows = [x for x in rows if x["actual_start"]]
         return rows
 
@@ -341,7 +353,8 @@ class ViewsService:
         common = {"factoryCode": mes_code, "factoryPks": fdef.get("factoryPks") or f"{mes_code}-6"}
         view = str((plan.get("fixed_params") or {}).get("view") or "")
         if view == "schedule":
-            rows = await self._schedule(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
+            rows = await self._schedule(factory, common, d_from, d_to, str(plan.get("raw_query") or ""),
+                                  _scope_from_plan(plan).get("dang_chay"))
         elif view == "inbound":
             rows = await self._inbound(factory, common, d_from, d_to)
         elif view == "pm_schedule":
