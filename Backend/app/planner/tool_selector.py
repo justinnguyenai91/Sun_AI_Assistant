@@ -570,13 +570,13 @@ _RULES_KHUNG = (
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
     "- cach_dung -> kind=chat.\n"
-    "- Cau noi gia tri pham_vi cua cong cu da chon (DANH MUC) -> PHAI ghi pham_vi, khong chua_hieu.\n"
+    "- Cau noi gia tri pham_vi cua cong cu da chon (DANH MUC) -> BAT BUOC ghi pham_vi, khong chua_hieu.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
     "- hien_thi KHONG co gia tri mac dinh: chi dien truong nao nguoi dung NOI RO trong cau nay"
     " (xin ve / bieu do / chart / graph -> bieu_do; xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
-    " Cau khong noi cach hien thi -> BO HAN truong hien_thi, khong chep mau.\n"
+    " Cau khong noi cach hien thi -> BO HAN hien_thi, khong chep mau.\n"
     "- thoi_gian thi hien tai: cau hoi so lieu o thi hien tai ma khong co cum thoi gian nao khac (dang chay, dang"
     " lam, hien tai, bay gio, now, currently) = HOM NAY: kieu ky_lich don_vi=ngay vi_tri=nay, nguyen_van = dung"
     " chu chi hien tai trong cau (vd 'đang'). KHONG lay ky cua ngu canh cho cau nay.\n"
