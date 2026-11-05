@@ -1071,6 +1071,7 @@ UNIT = [
     ("1B-G2 kind by context — about_result only with a table on screen, gop_y from the turn frame, prompt rules", ["tests/test_g2_kind_by_context.py"], ""),
     ("1B-G1 ambiguous phrase — ontology.ambiguous_phrases asks which tool, pins and how-to excluded", ["tests/test_g1_ambiguous_phrase.py"], ""),
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
+    ("1B-E32 intraday production decision carries the service period (from/to) next to factoryCode", ["tests/test_e32_intraday_decision.py"], ""),
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",
      ["tests/test_1b_named_period.py"], ""),
     ("1B gate F — multi-metric run asks again only when no period source exists (args fallback), mutation", ["tests/test_1b_period_in_args.py"], ""),
