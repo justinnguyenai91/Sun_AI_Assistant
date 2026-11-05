@@ -1396,8 +1396,8 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
                ) -> Optional[Dict[str, Any]]:
     """JSON tool_select CO object con "khung" -> khung da lam sach (dang ket qua kiem_yeu_cau + doi_tuong, pham_vi,
     hien_thi, chua_hieu, sap_xep, lenh_nguong), hoac None (khong co khung / loai_cau sai / JSON hong). Khong bao gio
-    nem loi. loai_cau con nhan khai_bao / lenh_nguong (ontology.khung.loai_cau_them) — chi o khung, kiem_yeu_cau
-    van tu choi.
+    nem loi. loai_cau doc tu cap tren (dang moi, PR-SCHEMA) hoac tu khung.loai_cau (dang cu); loai_cau moi con nhan
+    khai_bao / lenh_nguong / gop_y, hoi_lai khong co khung nen tra None. kiem_yeu_cau van tu choi.
 
     khung_truoc: khung da kiem cua cau truoc (pham_vi khong nguyen van chi giu khi khung_truoc co dung no)."""
     try:
@@ -1494,10 +1494,28 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
         return None
     k = obj["khung"]
     dm = _khung_ontology()
-    lc = k.get("loai_cau")
-    lc = lc.strip().lower() if isinstance(lc, str) else None
-    them = lc if lc in _KIND_THAY and lc in _chuoi_list(dm.get("loai_cau_them")) else None
-    gop = {"kind": _KIND_THAY[them] if them else k.get("loai_cau"), "chu_the": k.get("chu_the"), "tool": obj.get("tool"),
+    # PR-SCHEMA: the new shape carries one top-level loai_cau; the old shape
+    # carries loai_cau / chu_the inside khung. Both resolve to the same triple
+    # (kind for _kiem, frame kind, chu_the). A new-shape hoi_lai has no old
+    # frame kind, so it carries no frame.
+    if "loai_cau" in obj:
+        from .sentence_kind import resolve_sentence_kind
+
+        entry = resolve_sentence_kind(obj.get("loai_cau"))
+        if entry is None:
+            return None
+        plan_kind, frame_kind, chu_the = entry
+        if frame_kind is None:
+            return None
+        gop_kind = frame_kind if frame_kind in KIND else plan_kind
+    else:
+        lc = k.get("loai_cau")
+        lc = lc.strip().lower() if isinstance(lc, str) else None
+        them = lc if lc in _KIND_THAY and lc in _chuoi_list(dm.get("loai_cau_them")) else None
+        gop_kind = _KIND_THAY[them] if them else k.get("loai_cau")
+        frame_kind = them if them else lc
+        chu_the = k.get("chu_the")
+    gop = {"kind": gop_kind, "chu_the": chu_the, "tool": obj.get("tool"),
            "args": obj.get("args"),
            "chieu": k.get("chieu"), "cum_ky_nguyen_van": k.get("cum_ky_nguyen_van"),
            "nha_may_nguyen_van": k.get("nha_may_nguyen_van"), "phep_tinh": obj.get("phep_tinh"),
@@ -1505,8 +1523,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out = _kiem(gop, cau, ctx)
     if out is None:
         return None
-    if them:
-        out["kind"] = them
+    out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")
     cau_bo_dau = _bo_dau(cau_chuan)
