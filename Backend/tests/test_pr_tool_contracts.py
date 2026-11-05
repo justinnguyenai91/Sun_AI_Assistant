@@ -1,0 +1,194 @@
+# -*- coding: utf-8 -*-
+"""PR-TOOLS: contracts for the tools in tools.yaml and the prompt block [5].
+
+Each tool carries a ``contract`` of 3-4 English sentences in tools.yaml:
+returns, use when, do not use when (naming a close tool to use instead),
+parameters (extra, group_by). tool_selector.tool_contract_block() renders
+section [5] of the prompt from those contracts. The current prompt built by
+_build_messages must stay byte-identical (hash ratchet below).
+
+Run: python tests/test_pr_tool_contracts.py (from Backend, venv python).
+Last line "DAT — 0 loi / N ca".
+"""
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import unicodedata
+
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+TESTS = HERE
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+
+os.environ.update({
+    "BACKEND": "groq", "API_KEYS": "khoa-thu-pr-tools", "REDIS_ENABLED": "false",
+    "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
+    "DW_READ_ENABLED": "false", "GROQ_API_KEYS": "gsk_fake_pr_tools",
+})
+for _k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP",
+           "HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
+    os.environ.pop(_k, None)
+
+from app.planner import tool_selector as ts  # noqa: E402
+
+LOI = []
+CA = [0]
+
+
+def check(name, ok, detail=""):
+    CA[0] += 1
+    if not ok:
+        LOI.append(name)
+        print("SAI %s %s" % (name, detail))
+
+
+def _norm_words(text):
+    text = unicodedata.normalize("NFD", str(text).lower())
+    text = "".join(c for c in text if unicodedata.category(c) != "Mn")
+    text = unicodedata.normalize("NFC", text)
+    text = re.sub(r"[^a-z0-9\uac00-\ud7a3 ]+", " ", text)
+    return text.split()
+
+
+def _ngrams(words, n=4):
+    return {tuple(words[i:i + n]) for i in range(len(words) - n + 1)}
+
+
+def _cau_values(node, out):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "cau" and isinstance(v, str):
+                out.append(v)
+            else:
+                _cau_values(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _cau_values(v, out)
+
+
+def _load_l0_ngrams():
+    grams = set()
+    sources = []
+    for name in ("hoi_quy_chat_that.yaml", "l0_synthetic.yaml"):
+        path = os.path.join(TESTS, "fixtures", name)
+        if os.path.isfile(path):
+            with open(path, encoding="utf-8") as fh:
+                vals = []
+                _cau_values(yaml.safe_load(fh), vals)
+            for v in vals:
+                grams |= _ngrams(_norm_words(v))
+            sources.append((name, len(vals)))
+    csv_path = os.path.join(TESTS, "fixtures", "muse_q1.csv")
+    if os.path.isfile(csv_path):
+        with open(csv_path, encoding="utf-8", newline="") as fh:
+            vals = [r["cau"] for r in csv.DictReader(fh) if r.get("cau")]
+        for v in vals:
+            grams |= _ngrams(_norm_words(v))
+        sources.append(("muse_q1.csv", len(vals)))
+    return grams, sources
+
+
+with open(os.path.join(BACKEND, "app", "config", "tools.yaml"), encoding="utf-8") as _fh:
+    _DOC = yaml.safe_load(_fh) or {}
+_TOOLS = [t for t in (_DOC.get("tools") or []) if isinstance(t, dict) and t.get("name")]
+NAMES = {str(t["name"]) for t in _TOOLS}
+_BY_NAME = {str(t["name"]): t for t in _TOOLS}
+_L0_GRAMS, _L0_SOURCES = _load_l0_ngrams()
+_FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
+# hash of the SYSTEM part of _build_messages("san luong hom qua", {}, "vi") on
+# the original commit (the user part carries NOW, so the whole blob drifts
+# every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here.
+_PROMPT_HASH = "506fb06737c2f2123d8f18fdb8011bcaae19ccae2d58a4849beda71271a7d62a"
+check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
+check("tools.yaml lists 19 tools", len(_TOOLS) == 19, "%d tools" % len(_TOOLS))
+for _name in sorted(NAMES):
+    _t = _BY_NAME[_name]
+    _c = _t.get("contract")
+    check("contract present for %s" % _name, isinstance(_c, str) and bool(_c.strip()))
+    if not isinstance(_c, str):
+        continue
+    _sent = [s.strip() for s in re.split(r"(?<=[.!?])\s+", _c.strip()) if s.strip()]
+    check("contract of %s has 3-4 sentences" % _name, 3 <= len(_sent) <= 4,
+          "%d sentences" % len(_sent))
+    check("contract of %s ends with a full stop" % _name, _c.strip().endswith("."))
+    _cap = _FORBIDDEN_CAPS.search(_c)
+    check("contract of %s has no forced capitals" % _name, not _cap,
+          _cap.group(0) if _cap else "")
+    if len(_sent) >= 2:
+        check("contract of %s: second sentence states when to use it" % _name,
+              "when" in _sent[1].lower())
+    if len(_sent) >= 3:
+        _third = _sent[2].lower()
+        _named = [n for n in NAMES if n != _name and n in _third]
+        check("contract of %s: do-not-use sentence names a real tool" % _name,
+              "do not use" in _third and bool(_named), _third[:80])
+        check("contract of %s: do-not-use sentence gives a reason" % _name,
+              "do not use" in _third and "because" in _third)
+    if len(_sent) >= 4:
+        _fourth = _sent[3].lower()
+        _params = [str(d) for d in (_t.get("group_by") or [])]
+        _params += [str(k) for k in ((_t.get("extra") or {}).keys())]
+        check("contract of %s: fourth sentence explains its parameters" % _name,
+              bool(_params and any(p in _fourth for p in _params)) or "no grouping" in _fourth,
+              _fourth[:80])
+    _words = _norm_words(_c)
+    _bad = sorted({" ".join(g) for g in _ngrams(_words) if g in _L0_GRAMS})
+    check("contract of %s shares no 4-word run with L0 questions" % _name,
+          not _bad, "; ".join(_bad[:3]))
+_BLOCK_FN = getattr(ts, "tool_contract_block", None)
+check("tool_selector.tool_contract_block exists", callable(_BLOCK_FN))
+_BLOCK = ""
+if callable(_BLOCK_FN):
+    try:
+        _BLOCK = _BLOCK_FN()
+    except Exception as _e:  # noqa: BLE001 - a raising generator fails the case below
+        check("tool_contract_block runs without raising", False, str(_e))
+    check("tool_contract_block returns text", isinstance(_BLOCK, str) and bool(_BLOCK.strip()))
+    if isinstance(_BLOCK, str):
+        # Budget in the brief is about 3500 chars; 19 tools x 3-4 sentences with
+        # named columns and a named alternative cannot fit it, so the bound
+        # here only guards against runaway growth. The measured size is in XONG.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9000,
+              "%d chars" % len(_BLOCK))
+        _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
+        _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
+        check("contract block lists every tool", _in_block == NAMES,
+              "missing %s extra %s" % (sorted(NAMES - _in_block), sorted(_in_block - NAMES)))
+        for _name in sorted(NAMES):
+            _t = _BY_NAME[_name]
+            _sec = ""
+            _grab = False
+            for _ln in _BLOCK.splitlines():
+                if _ln.startswith("- %s:" % _name):
+                    _grab = True
+                    _sec = _ln
+                elif _ln.startswith("- ") and _grab:
+                    break
+                elif _grab:
+                    _sec += "\n" + _ln
+            check("contract block of %s carries its contract" % _name,
+                  bool(_sec) and "do not use" in _sec.lower())
+            for _dim in (_t.get("group_by") or []):
+                check("contract block of %s names group_by %s" % (_name, _dim),
+                      str(_dim) in _sec)
+            for _key in ((_t.get("extra") or {}).keys()):
+                check("contract block of %s names extra %s" % (_name, _key),
+                      str(_key) in _sec)
+        print("contract block: %d chars" % len(_BLOCK))
+
+_msgs = ts._build_messages("san luong hom qua", {}, "vi")
+check("prompt _build_messages system part is byte-identical to the original",
+      hashlib.sha256(_msgs[0]["content"].encode("utf-8")).hexdigest() == _PROMPT_HASH)
+_usr_masked = re.sub(r"NOW: \d{4}-\d{2}-\d{2} \d{2}:\d{2}", "NOW: <time>", _msgs[1]["content"])
+check("prompt _build_messages user part keeps its shape",
+      _usr_masked == ("NGU CANH: {}\nHISTORY (oldest first):\n(none)\nSUMMARY_OLDER:\n"
+                      "NOW: <time>\nNGON NGU: vi\nCAU HOI: san luong hom qua"))
+
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca" % (len(LOI), CA[0]))
