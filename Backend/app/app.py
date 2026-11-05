@@ -4970,7 +4970,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _pi_int, "source": "san_luong"},
-                "decision": _dec_pi,
+                # 1B-E32: the decision carries the period the service used (log, replay, next-turn context)
+                "decision": _ke_pi,
                 "planner_result": {"data": _pi_rows, "count": len(_pi_rows)},
                 "chat_text": _pi_txt,
                 "session_id": session_id,
