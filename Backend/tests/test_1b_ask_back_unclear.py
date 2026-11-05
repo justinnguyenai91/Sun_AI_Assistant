@@ -389,6 +389,31 @@ check("J_station_on_named_line_no_missing", "may" not in (p.get("missing") or []
 # J6c: a phrase with no name of its own still asks, with a line named too
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "may", "nguyen_van": "một máy"}]}) or {}
 check("J_unnamed_machine_on_line_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy"}, str(p))
+# J6e (1B-P2): a machine phrase that only adds a resolved line still asks:
+# the line segment (and a connector right before it) is not a machine name.
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "một máy ở line CA01"}]}) or {}
+check("J_machine_only_line_ca01_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy ở line CA01"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "may", "nguyen_van": "một máy ở line CA01"}]}) or {}
+check("J_machine_only_line_ca01_with_line_item_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy ở line CA01"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "một máy ở line CA01"}]}) or {}
+check("J_machine_only_line_ca01_with_line_arg_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "một máy ở line CA01"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "one machine on line CA01"}]}) or {}
+check("J_machine_only_line_ca01_en_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "one machine on line CA01"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy nào đó tại CA01"}]}) or {}
+check("J_machine_only_bare_ca01_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "máy nào đó tại CA01"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "Line Motor 1 máy"}]}) or {}
+check("J_machine_only_line_motor_name_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "Line Motor 1 máy"}, str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "1 máy ở Line Motor"}]}) or {}
+check("J_machine_only_line_motor_after_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "1 máy ở Line Motor"}, str(p))
+# J6f (1B-P2, kept): a named machine on a line is still left to the service.
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy airleak test 1 ở line CA01"}]}) or {}
+check("J_named_machine_on_line_left_to_service", "may" not in (p.get("missing") or []), str(p))
+# J6g (1B-P2, kept): a connector counts only right before a line segment,
+# so a connector before another object keeps the phrase named.
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm X"}]}) or {}
+check("J_connector_not_before_line_kept", "may" not in (p.get("missing") or []), str(p))
+p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "may", "nguyen_van": "máy ở trạm"}]}) or {}
+check("J_connector_alone_before_no_line_kept", "may" not in (p.get("missing") or []), str(p))
 # J6d: the question asks about one unnamed machine after a breakdown table but the frame dropped the phrase
 # (gs_khoa G1 48d1644a, 1/3 rounds) -> still asks; a breakdown word keeps the aggregate
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True}, question="cho 1 máy thì sao ?") or {}
