@@ -282,6 +282,16 @@ def _is_schema_error(exc: BaseException) -> bool:
         return False
 
 
+def _warn_schema_rejected(exc: Exception) -> None:
+    """Log the API's reason when it rejects output_config.format (PR-TICHHOP).
+
+    The retry without the schema used to be silent, so a schema the API
+    cannot compile (union limit) looked like a working schema in every
+    measurement. Only the error message head is logged, never the request.
+    """
+    logger.warning("[LLM] claude schema rejected, retrying without it: %s", str(exc)[:300])
+
+
 def _empty_reply() -> dict:
     """OpenAI-shaped empty reply: a schema rejection that survives the retry
     must not fall through to Groq (the turn was schema-constrained), so the
@@ -345,6 +355,7 @@ async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
     except Exception as exc:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
+            _warn_schema_rejected(exc)
             plain_config = dict(req.get("output_config") or {})
             plain_config.pop("format", None)
             try:
@@ -379,6 +390,7 @@ def chat_sync(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
     except Exception as exc:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
+            _warn_schema_rejected(exc)
             plain_config = dict(req.get("output_config") or {})
             plain_config.pop("format", None)
             try:
