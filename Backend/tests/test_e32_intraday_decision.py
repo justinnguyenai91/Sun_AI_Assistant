@@ -117,5 +117,5 @@ check("D3_reached_intraday", code == 200 and len(PI_CALLS) == 1, "%s %s" % (code
 check("D3_no_period_without_rows", "from" not in flt and "to" not in flt and flt.get("factoryCode") == "TMS", str(flt))
 check("D3_mode_clarify", dec.get("mode") == "clarify", str(dec))
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
 sys.exit(1 if LOI else 0)

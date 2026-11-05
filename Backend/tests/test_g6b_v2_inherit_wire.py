@@ -387,5 +387,5 @@ check("L_catalogue_follows_ontology",
       "loai_thu_moi[nhap_kho]=thu_moi" in dm_patched and "loai_thu_moi" not in ts._khung_danh_muc(),
       dm_patched)
 
-print("DAT \u2014 0 loi / %d ca" % CA[0] if not LOI else "CO LOI \u2014 %d loi / %d ca" % (len(LOI), CA[0]))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "CO LOI — %d loi / %d ca" % (len(LOI), CA[0]))
 sys.exit(1 if LOI else 0)
