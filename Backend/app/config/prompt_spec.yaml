@@ -1,0 +1,47 @@
+# Prompt specification for the tool-selection system prompt (MUSE-PR-BUILD).
+# Sections render in the order listed here, which is the target structure:
+# hand-written sections first (role_context, sentence_kind, parameters,
+# history_askback), then generated sections (tool_contracts, time_examples).
+# Every hand-written rule carries id / source / text / tests. The core text
+# (PROMPT-LOI-0511) is written by the supervisor later; until then the rules
+# below are placeholders (source: placeholder) and the lint reports the core
+# as missing instead of failing.
+version: 1
+core_status: placeholder
+sections:
+  - name: role_context
+    budget_chars: 1200
+    rules:
+      - id: role-placeholder-1
+        source: placeholder
+        text: "You are the routing step of a factory data assistant. Pick exactly one tool and fill its parameters. Reply with JSON only, with no explanation."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+  - name: sentence_kind
+    budget_chars: 2000
+    rules:
+      - id: kind-placeholder-1
+        source: placeholder
+        text: "Classify the question into exactly one kind: data, about_result, chat or clarify. Placeholder rule: the real sentence-kind rules arrive with the core text."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+  - name: parameters
+    budget_chars: 2000
+    rules:
+      - id: param-placeholder-1
+        source: placeholder
+        text: "Copy factory, line, machine and model codes exactly as the user typed them, and only fill parameters the question or the context supports. Placeholder rule: the real parameter rules arrive with the core text."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+  - name: history_askback
+    budget_chars: 2000
+    rules:
+      - id: hist-placeholder-1
+        source: placeholder
+        text: "Use the conversation history and the context line only to resolve follow-ups and answers to an ask-back. Placeholder rule: the real history rules arrive with the core text."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+  - name: tool_contracts
+    budget_chars: 12000
+    generated: tool_contracts
+    rules: []
+  - name: time_examples
+    budget_chars: 4000
+    generated: time_examples
+    rules: []
