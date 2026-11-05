@@ -855,13 +855,14 @@ def _unresolved_phrase(frame, args, kind):
     """First named phrase of this kind that is not identified, else None. GS-QUYET 04/11 B(b) + B66: only a
     phrase with no name of its own ("1 may", "may do") is unidentified at this step, or a name the catalogue places
     only on another line than the one named; any other name ("tram EOLE", "may airleak test 1") is left to the
-    service, which resolves it against the full equipment catalogue and asks or answers "not found" itself."""
+    service, which resolves it against the full equipment catalogue and asks or answers "not found" itself.
+    A resolved line segment inside the phrase is not a name of its own (1B-P2)."""
     if any(isinstance(args.get(k), str) and args.get(k).strip() for k in _REQ_ONE_ARG_CODES.get(kind, ())):
         return None
     for phrase in _named_items(frame, kind):
         if _catalogue_resolves(phrase, args.get("factory"), kind):
             continue
-        if not _phrase_has_name(phrase) or _catalogue_line_conflict(phrase, frame, args):
+        if not _phrase_has_name(phrase, frame, args) or _catalogue_line_conflict(phrase, frame, args):
             return phrase
     return None
 
@@ -946,10 +947,125 @@ _GENERIC_OBJECT_WORD_KO = tuple("".join(map(chr, w)) for w in (
     (0xC124, 0xBE44), (0xAE30, 0xACC4), (0xC7A5, 0xBE44), (0xD55C,), (0xC5B4, 0xB290), (0xADF8,), (0xB300,)))
 
 
-def _phrase_has_name(phrase):
-    """True when the phrase keeps a word after the generic object words, counts and determiners are removed."""
+def _line_rows(factory):
+    """Catalogue rows of kind line for a factory, else []."""
+    try:
+        from .ten_goi_map import _load
+        rows = [m for _k, ms in _load().get(str(factory or "").upper(), []) for m in ms]
+    except Exception:  # noqa: BLE001 - no catalogue -> no line known
+        return []
+    return [m for m in rows if m.get("loai") == "line"]
+
+
+def _contains_tokens(tokens, pattern):
+    if not pattern or len(pattern) > len(tokens):
+        return False
+    return any(tuple(tokens[i:i + len(pattern)]) == pattern for i in range(len(tokens) - len(pattern) + 1))
+
+
+def _line_segment_patterns(tokens, frame, args):
+    """Token tuples naming a line inside a phrase, longest first.
+
+    Sources: lines already named by the turn (args.line, the frame's
+    line items resolved by the catalogue, and those items' verbatim
+    text), catalogue line names resolving to a named code, and line
+    segments found inside the phrase itself (a "line <code>" segment,
+    a catalogue line name the catalogue resolves, or a bare code of a
+    catalogue line). No new word list: every surface form comes from
+    the named lines or the catalogue."""
+    from .ten_goi_map import chuan, tim_ten_goi
+    factory = args.get("factory") if isinstance(args, dict) else None
+    patterns = set()
+    named = _named_lines(frame, args)
+    for code in named:
+        low = code.lower()
+        patterns.add(("line", low))
+        patterns.add((low,))
+    if isinstance(frame, dict):
+        for item in frame.get("doi_tuong") or []:
+            if isinstance(item, dict) and str(item.get("loai") or "").strip().lower() == "line":
+                toks = tuple(chuan(str(item.get("nguyen_van") or "")).split())
+                if toks:
+                    patterns.add(toks)
+    rows = _line_rows(factory)
+    for row in rows:
+        if str(row.get("ma") or "").upper() not in named:
+            continue
+        name = tuple(chuan(row.get("ten_goi") or "").split())
+        if name:
+            patterns.add(name)
+            if name[0] != "line":
+                patterns.add(("line",) + name)
+    for i, tok in enumerate(tokens):
+        if tok == "line" and i + 1 < len(tokens) and _LINE_CODE_RE.match(tokens[i + 1]):
+            patterns.add(("line", tokens[i + 1]))
+    known_codes = {str(row.get("ma") or "").lower() for row in rows if row.get("ma")}
+    for row in rows:
+        name = tuple(chuan(row.get("ten_goi") or "").split())
+        if not name:
+            continue
+        candidates = [name]
+        if name[0] != "line":
+            candidates.append(("line",) + name)
+        for cand in candidates:
+            if not _contains_tokens(tokens, cand):
+                continue
+            try:
+                code = (tim_ten_goi(" ".join(cand), factory or "").get("filters") or {}).get("lineCode")
+            except Exception:  # noqa: BLE001 - no catalogue -> segment unresolved
+                code = None
+            if code:
+                patterns.add(cand)
+    for tok in tokens:
+        if _LINE_CODE_RE.match(tok) and tok in known_codes:
+            patterns.add((tok,))
+    return sorted(patterns, key=len, reverse=True)
+
+
+def _strip_line_segments(tokens, patterns):
+    """Tokens with line segments removed, plus a connector right before one.
+
+    A connector is removed only when it stands immediately before a
+    removed line segment; it is never removed anywhere else."""
+    # Folded Vietnamese/English connectors only: the BAI59 ratchet forbids
+    # any new Hangul string in app code, so no Korean particle is listed
+    # here (see XONG.txt). Line segments themselves still strip.
+    connectors = {"o", "tai", "cua", "at", "in", "on", "of"}
+    removed = [False] * len(tokens)
+    i = 0
+    while i < len(tokens):
+        if removed[i]:
+            i += 1
+            continue
+        match = None
+        for pattern in patterns:
+            end = i + len(pattern)
+            if end <= len(tokens) and tuple(tokens[i:end]) == pattern and not any(removed[i:end]):
+                match = pattern
+                break
+        if match is None:
+            i += 1
+            continue
+        if i > 0 and not removed[i - 1] and tokens[i - 1] in connectors:
+            removed[i - 1] = True
+        for j in range(i, i + len(match)):
+            removed[j] = True
+        i += len(match)
+    return [tok for tok, gone in zip(tokens, removed) if not gone]
+
+
+def _phrase_has_name(phrase, frame=None, args=None):
+    """True when the phrase keeps a word after resolved line segments, a
+    connector right before one, and the generic object words, counts
+    and determiners are removed. Without a frame/args context no line
+    segment is known, so the old behaviour is kept."""
     from .ten_goi_map import chuan
-    rest = _GENERIC_OBJECT_WORD_RE.sub(" ", chuan(phrase))
+    text = chuan(phrase)
+    if frame is not None or args is not None:
+        tokens = text.split()
+        tokens = _strip_line_segments(tokens, _line_segment_patterns(tokens, frame or {}, args or {}))
+        text = " ".join(tokens)
+    rest = _GENERIC_OBJECT_WORD_RE.sub(" ", text)
     for w in _GENERIC_OBJECT_WORD_KO:
         rest = rest.replace(w, " ")
     return bool(re.search(r"[^\W_]", rest))
