@@ -2060,6 +2060,9 @@ _CAU: Dict[str, tuple] = {
     'oee_by_shift': ('Sản lượng/kế hoạch/lỗi MES không tách theo ca: dòng theo ca chỉ có OA.',
           'MES output/plan/defects are not split by shift: shift rows only show OA.',
           'MES 생산량/계획/불량은 교대별로 나뉘지 않아 교대별 행에는 OA만 표시됩니다.'),
+    # PR-SCOPE: a figure asked by shift that no adapter can split by shift.
+    # Text lives in ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul literals here)
+    'scope_ca_chua_loc': _cau_chung("scope_ca_chua_loc"),
     'oee_op_trong_nhom': ('OP để trống ở %(n)d nhóm (%(g)s): có sản phẩm quét của lệnh không có tact time.',
           'OP left blank for %(n)d groups (%(g)s): some scanned units have no tact time.',
           'tact time이 없는 오더의 스캔 제품이 있어 %(n)d개 그룹(%(g)s)의 OP를 비워 두었습니다.'),

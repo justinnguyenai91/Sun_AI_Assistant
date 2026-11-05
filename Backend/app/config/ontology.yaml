@@ -1321,6 +1321,7 @@ khung:
   # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
   cau_chung:
     kg_not_in_catalog: {vi: "Phần tử này chưa có trong danh mục tới tối qua.", en: "This item was not in the catalogue as of last night.", ko: "이 항목은 어젯밤 기준으로 목록에 없었습니다."}
+    scope_ca_chua_loc: {vi: "Chưa lọc được theo ca cho số này: số trên bảng là số cả kỳ, không phải số của riêng ca đó.", en: "Could not filter this figure by shift: the table shows the whole-period figure, not that shift's figure.", ko: "이 수치를 교대별로 필터링하지 못했습니다: 표의 수치는 해당 교대의 수치가 아니라 전체 기간의 수치입니다."}
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
@@ -1428,10 +1429,15 @@ khung:
     ca:            {cong_cu: [san_luong, loi, oee, dung_may],
                     gia_tri: {ca_1: D001001, ca_2: D001002, ca_3: D001003, ca_1_12h: D001004, ca_2_12h: D001005,
                               tang_ca: D001008, ca_ngay: null, ca_dem: null}}
-    dang_chay:     {cong_cu: [lich_san_xuat], gia_tri: {da_bat_dau: actualStartTime}}
+    dang_chay:     {cong_cu: [lich_san_xuat], gia_tri: {da_bat_dau: actualStartTime},
+                    phrases: {da_bat_dau: [đang chạy, dang chay, running, in process, in-process, "진행 중", "진행중"]}}
     nguon_ton:     {cong_cu: [ton_kho], gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
-                                                  nxt: stock-closing-report}}
-    nguon_nhu_cau: {cong_cu: [can_doi_vat_tu, nhu_cau], gia_tri: {giao_hang: shipping}}
+                                                  nxt: stock-closing-report},
+                    phrases: {tren_line: [trên line, tren line, tồn line, ton line, line stock, "라인 재고"],
+                              ncc: [nhà cung cấp, nha cung cap, ncc, supplier, "협력사 재고", "공급사 재고"],
+                              nxt: [tồn trong kho, ton trong kho, trong kho, warehouse stock, "창고 재고"]}}
+    nguon_nhu_cau: {cong_cu: [can_doi_vat_tu, nhu_cau], gia_tri: {giao_hang: shipping},
+                    phrases: {giao_hang: [giao hàng, giao hang, giao cho, khách hàng, khach hang, customer, shipping, xuất hàng, xuat hang, "납품 계획", "출하 계획"]}}
   hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie]}
   chi_so_them: [so_serial, so_luot_quet]
   chua_hieu_loai: [ky, doi_tuong, pham_vi, khac, chi_so]

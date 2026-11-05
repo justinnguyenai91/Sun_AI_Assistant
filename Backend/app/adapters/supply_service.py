@@ -45,6 +45,49 @@ from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
+# PR-SCOPE: frame scope carried by the planner, same carrier order as wh_service
+# (filters, then params, then the plan itself). Every scope value is an API code
+# from ontology khung.pham_vi gia_tri; the key name is resolved from the ontology,
+# never hardcoded here.
+def _scope_from_plan(plan: Any) -> Dict[str, Any]:
+    """_scope dict from a plan, or {} when the frame carries no scope."""
+    if not isinstance(plan, dict):
+        return {}
+    for src in (plan.get("filters"), plan.get("params") if isinstance(plan.get("params"), dict) else {}, plan):
+        if isinstance(src, dict) and isinstance(src.get("_scope"), dict):
+            return src["_scope"]
+    return {}
+
+
+_ONTOLOGY_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config", "ontology.yaml")
+_PHAM_VI_GIA_TRI: Optional[Dict[str, Any]] = None
+
+
+def _pham_vi_gia_tri() -> Dict[str, Any]:
+    """Ontology khung.pham_vi tables, read once (key -> {gia_tri: {name: API code}})."""
+    global _PHAM_VI_GIA_TRI
+    if _PHAM_VI_GIA_TRI is None:
+        try:
+            from app.yaml_chat import nap_chat
+            with open(_ONTOLOGY_PATH, encoding="utf-8") as handle:
+                doc = nap_chat(handle) or {}
+            _PHAM_VI_GIA_TRI = (doc.get("khung") or {}).get("pham_vi") or {}
+        except Exception:
+            _PHAM_VI_GIA_TRI = {}
+    return _PHAM_VI_GIA_TRI
+
+
+def _scope_key(scope_key: str, api_code: Any) -> Optional[str]:
+    """Key name of an ontology gia_tri API code, or None when unknown."""
+    if api_code is None:
+        return None
+    values = (_pham_vi_gia_tri().get(scope_key) or {}).get("gia_tri") or {}
+    for name, code in values.items():
+        if code is not None and str(code) == str(api_code):
+            return str(name)
+    return None
+
+
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
@@ -489,48 +532,55 @@ class SupplyService:
         return rows
 
     def _view_stock(self, wh_rows: List[dict], line_rows: List[dict], sup_rows: List[dict],
-                    factory: str, raw: str) -> List[Dict[str, Any]]:
+                    factory: str, raw: str = "", scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Ton theo vat tu: trong kho / tren line / o nha cung cap.
 
-        Nguoi dung noi ro "tren line" hoac "nha cung cap" thi chi giu nguon do.
+        The source comes from the frame scope only (ontology nguon_ton):
+        tren_line keeps the line column, ncc the supplier column, nxt keeps
+        only the warehouse column; no scope keeps every column. raw is kept
+        for callers that pass the question along, it never decides the source.
         """
         wh = self._stock_by_material(wh_rows)
         line = self._stock_by_material(line_rows)
         sup = self._stock_by_material(sup_rows)
         names = self._material_names(wh_rows, line_rows, sup_rows)
-        only_line, only_sup = self._stock_only(raw)
+        source = _scope_key("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else None
+        only_line = source == "tren_line"
+        only_sup = source == "ncc"
+        only_wh = source == "nxt"
         mats = set(wh) | set(line) | set(sup)
         rows = []
         for m in mats:
             w, l, s = round(wh.get(m, 0.0), 2), round(line.get(m, 0.0), 2), round(sup.get(m, 0.0), 2)
-            if not self._stock_keep(only_line, only_sup, l, s):
+            if only_wh:
+                if not w:
+                    continue
+            elif not self._stock_keep(only_line, only_sup, l, s):
                 continue
             row = {"material_code": m, "material_name": names.get(m, "")}
-            # Hoi ca "line va NCC" (hai co cung bat): giu ca hai cot — truoc day moi cot so luong bi bo
-            if not only_sup:
+            if only_wh:
                 row["stock_qty"] = w
-            if only_line or not only_sup:
-                row["line_stock_qty"] = l
-            if only_sup or not only_line:
-                row["supplier_stock_qty"] = s
-            if not (only_line or only_sup):
-                # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
-                row["factory_stock_qty"] = round(w + l, 2)
+            else:
+                if not only_sup:
+                    row["stock_qty"] = w
+                if only_line or not only_sup:
+                    row["line_stock_qty"] = l
+                if only_sup or not only_line:
+                    row["supplier_stock_qty"] = s
+                if not (only_line or only_sup):
+                    # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
+                    row["factory_stock_qty"] = round(w + l, 2)
             row["factoryCode"] = factory
             rows.append(row)
-        keys = ("factory_stock_qty",) if not (only_line or only_sup) else self._stock_sort_keys(only_line, only_sup)
+        if only_wh:
+            keys: Tuple[str, ...] = ("stock_qty",)
+        elif not (only_line or only_sup):
+            keys = ("factory_stock_qty",)
+        else:
+            keys = self._stock_sort_keys(only_line, only_sup)
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys))
         logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
         return rows
-
-    @staticmethod
-    def _stock_only(raw: str) -> Tuple[bool, bool]:
-        """(chi hoi ton tren line, chi hoi ton o NCC) theo loi nguoi dung."""
-        import re as _re
-
-        only_line = bool(_re.search(r"(tr[êe]n\s*line|t[ồo]n\s*line|line\s*stock)", raw))
-        only_sup = bool(_re.search(r"(nh[àa]\s*cung\s*c[ấa]p|\bncc\b|supplier)", raw))
-        return only_line, only_sup
 
     @staticmethod
     def _stock_keep(only_line: bool, only_sup: bool, line_qty: float, sup_qty: float) -> bool:
@@ -549,13 +599,19 @@ class SupplyService:
             return ("line_stock_qty", "supplier_stock_qty")
         return ("line_stock_qty",) if only_line else ("supplier_stock_qty",)
 
-    def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str) -> List[Dict[str, Any]]:
+    def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str = "",
+                       scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Ton chot ky tu kho: mot dong = vat tu x don vi, moi scope mot cot.
 
         KHONG co cot "factory_stock_qty" (Ton tai nha may): do la cong kho + line (khac scope), luat kho cam (kho-du-lieu-MES.md).
-        Vat tu ghi hai don vi -> hai dong, khong cong kg voi cai."""
+        Vat tu ghi hai don vi -> hai dong, khong cong kg voi cai. The source comes
+        from the frame scope only (ontology nguon_ton); raw never decides it.
+        """
         col = {"warehouse": "stock_qty", "line": "line_stock_qty", "supplier": "supplier_stock_qty"}
-        only_line, only_sup = self._stock_only(raw)
+        source = _scope_key("nguon_ton", (scope or {}).get("nguon_ton")) if isinstance(scope, dict) else None
+        only_line = source == "tren_line"
+        only_sup = source == "ncc"
+        only_wh = source == "nxt"
         grouped: Dict[Tuple[str, str], Dict[str, Any]] = {}
         for r in dw_rows:
             c = col.get(r["scope"])
@@ -572,19 +628,27 @@ class SupplyService:
             row[c] = round(row[c] + r["closing_qty"], 2)
         rows = []
         for row in grouped.values():
-            if not self._stock_keep(only_line, only_sup, row["line_stock_qty"], row["supplier_stock_qty"]):
-                continue
-            # Cung luat cot voi _view_stock: hai co cung bat -> giu ca line lan NCC
-            if only_sup:
-                row.pop("stock_qty")
-                if not only_line:
-                    row.pop("line_stock_qty")
-            if only_line and not only_sup:
+            if only_wh:
+                if not row["stock_qty"]:
+                    continue
+                row.pop("line_stock_qty")
                 row.pop("supplier_stock_qty")
+            else:
+                if not self._stock_keep(only_line, only_sup, row["line_stock_qty"], row["supplier_stock_qty"]):
+                    continue
+                if only_sup:
+                    row.pop("stock_qty")
+                    if not only_line:
+                        row.pop("line_stock_qty")
+                if only_line and not only_sup:
+                    row.pop("supplier_stock_qty")
             row["factoryCode"] = factory
             rows.append(row)
-        keys = (self._stock_sort_keys(only_line, only_sup) if (only_line or only_sup)
-                else ("stock_qty", "line_stock_qty"))
+        if only_wh:
+            keys: Tuple[str, ...] = ("stock_qty",)
+        else:
+            keys = (self._stock_sort_keys(only_line, only_sup) if (only_line or only_sup)
+                    else ("stock_qty", "line_stock_qty"))
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["material_code"], r["unit"]))
         return rows
 
@@ -673,8 +737,9 @@ class SupplyService:
             return None
         code, period, got = res
         # Loc TRUOC roi moi kiem rong: kho co dong nhung toan ma rong / scope la thi bang ra rong
-        rows = self._view_stock_dw(got["rows"], factory, raw)
-        if not rows and not any(self._stock_only(raw)):
+        scope = _scope_from_plan(plan)
+        rows = self._view_stock_dw(got["rows"], factory, raw, scope)
+        if not rows and _scope_key("nguon_ton", scope.get("nguon_ton")) is None:
             logger.warning("[DW] fallback kho khong co dong ton %s %s", code, month)
             return None
         start, end = dw_reader.fmt_vn(period["start_vn"]), dw_reader.fmt_vn(period["end_vn"])
@@ -912,13 +977,12 @@ class SupplyService:
                 self._fetch(factory, "/line-stock-report/search", {**common, "month": month, "searchType": "line"}),
                 self._fetch(factory, "/supplier-stock-report/search", {**common, "month": month, "searchType": ""}),
             )
-            return self._view_stock(wh_rows, line_rows, sup_rows, factory, raw)
+            return self._view_stock(wh_rows, line_rows, sup_rows, factory, raw, _scope_from_plan(plan))
 
-        # "du hang de GIAO cho khach" -> can cam ket giao (shipping), con lai lay
-        # ban ke hoach nhu cau da duyet.
-        use_shipping = bool(
-            __import__("re").search(r"(giao\s*h[àa]ng|giao\s*cho|kh[áa]ch\s*h[àa]ng|customer|shipping|xu[ấa]t\s*h[àa]ng)", raw)
-        )
+        # PR-SCOPE: the demand source comes from the frame scope (ontology
+        # nguon_nhu_cau -> giao_hang / shipping), never from wording regex.
+        _scope = _scope_from_plan(plan)
+        use_shipping = _scope_key("nguon_nhu_cau", _scope.get("nguon_nhu_cau")) == "giao_hang"
 
         need_src = (
             self._fetch(factory, "/shipping/search-v2", {**common, "from": month, "to": month})

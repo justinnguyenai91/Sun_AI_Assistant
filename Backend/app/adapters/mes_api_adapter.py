@@ -15,6 +15,18 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# PR-SCOPE: frame scope carried by the planner, same carrier order as wh_service
+# (filters, then params, then the plan itself).
+def _scope_from_plan(plan: Any) -> Dict[str, Any]:
+    """_scope dict from a plan, or {} when the frame carries no scope."""
+    if not isinstance(plan, dict):
+        return {}
+    for src in (plan.get("filters"), plan.get("params") if isinstance(plan.get("params"), dict) else {}, plan):
+        if isinstance(src, dict) and isinstance(src.get("_scope"), dict):
+            return src["_scope"]
+    return {}
+
+
 
 def _ky_value_unit(tr) -> "tuple | None":
     """time_range dang cu {value, unit} / 'N_years' -> (from, to) ISO, hoac None.
@@ -417,6 +429,12 @@ class ApiDataAdapter:
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)
+        # PR-SCOPE: san_luong / loi rows carry no shift field (raw MES rows
+        # and the warehouse defect groups have none), so a shift scope cannot
+        # filter them -> note, never the whole-period figure as a shift figure.
+        # (oee / dung_may are routed to OeeService, which handles ca itself.)
+        if _scope_from_plan(execution_plan).get("ca") is not None:
+            data_notes.ghi_cau("scope_ca_chua_loc", dau=True)
         return rows
 
     async def _execute_api(self, execution_plan: Dict[str, Any]) -> List[Dict[str, Any]]:
