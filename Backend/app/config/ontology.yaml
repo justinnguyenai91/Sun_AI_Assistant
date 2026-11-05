@@ -1419,7 +1419,10 @@ khung:
     # BAI 40 SUA 2: cum 12h ngay sau cac tu nay la MOC GIO ("ca 1 đến 12h", "8h-12h"), khong la ca 12 tieng
     moc_gio_truoc: [đến, den, tới, toi, lúc, luc, từ, tu, to, until, at, from, by, "-", "~"]
   pham_vi:
-    loai_nhap:     {cong_cu: [nhap_kho], gia_tri: {mua: PURCHASE, san_xuat: PRODUCTION}}
+    # phrases: matched on the question when the LLM leaves the key out (hieu_cau._pham_vi); one value only
+    loai_nhap:     {cong_cu: [nhap_kho], gia_tri: {mua: PURCHASE, san_xuat: PRODUCTION},
+                    phrases: {mua: [mua hàng, hàng mua, nhập mua, purchase, purchasing, "구매", "구입"],
+                              san_xuat: [nhập sản xuất, nhập thành phẩm, production receipt, "생산입고"]}}
     loai_doi_tac:  {cong_cu: [xuat_kho], gia_tri: {nha_cung_cap: VENDOR, khach_hang: CUSTOMER, noi_bo: INTERNAL}}
     loai_kiem_tra: {cong_cu: [kiem_tra], gia_tri: {iqc: IQC, pqc: PQC, oqc: OQC}}
     ca:            {cong_cu: [san_luong, loi, oee, dung_may],

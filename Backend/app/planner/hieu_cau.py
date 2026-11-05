@@ -566,15 +566,17 @@ def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_
 
 
 def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,
-             cau_bo_dau: str, ca_cfg: Any = None) -> Dict[str, dict]:
+             cau_bo_dau: str, ca_cfg: Any = None, follow_up: bool = False) -> Dict[str, dict]:
     """Moi khoa: co trong ontology, cong cu dang chon nam trong cong_cu cua khoa, gia_tri co trong danh muc, va
     nguyen_van la chuoi con cua cau. Khong co nguyen_van -> chi giu khi khung_truoc co DUNG khoa + gia tri do."""
     out: Dict[str, dict] = {}
-    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+    if not isinstance(danh_muc, dict):
         return out
     truoc = khung_truoc.get("pham_vi") if isinstance(khung_truoc, dict) else None
     truoc = truoc if isinstance(truoc, dict) else {}
-    for khoa, gt in list(v.items())[:10]:
+    # 1B-G6b: a missing pham_vi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    for khoa, gt in list(v.items())[:10] if isinstance(v, dict) else []:
         muc = danh_muc.get(khoa) if isinstance(khoa, str) else None
         if not isinstance(muc, dict) or not isinstance(gt, dict):
             continue
@@ -596,6 +598,47 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:
             out[khoa] = {"gia_tri": g}
+    # 1B-G6b (S2): the LLM sometimes drops a scope key the question states (optional field). For a key of this
+    # tool that the frame does not state at all, ontology pham_vi.<key>.phrases {value: [phrases]} is matched on
+    # word boundaries; exactly one matching value is taken, more than one (or none) leaves the key unset.
+    hien_llm = v if isinstance(v, dict) else {}
+    for khoa, muc in danh_muc.items():
+        if not isinstance(khoa, str) or khoa in out or khoa in hien_llm or not isinstance(muc, dict):
+            continue
+        if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
+            continue
+        found = {}
+        for g, cums in muc["phrases"].items():
+            if str(g) not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            for cum in _chuoi_list(cums):
+                nv = _la_chuoi_con(cum, cau_chuan, cau_bo_dau)
+                if nv:
+                    found.setdefault(str(g), nv)
+                    break
+        if len(found) == 1:
+            g, nv = next(iter(found.items()))
+            out[khoa] = {"gia_tri": g, "nguyen_van": nv}
+    # 1B-G6b follow-up inheritance: when the current frame has no such key at
+    # all, take the previous frame's key/value if this tool is in its cong_cu.
+    # A key the current frame states (even with a different value) always wins.
+    if follow_up:
+        hien = v if isinstance(v, dict) else {}
+        for khoa, muc_truoc in truoc.items():
+            if not isinstance(khoa, str) or khoa in out or khoa in hien:
+                continue
+            muc = danh_muc.get(khoa)
+            if not isinstance(muc, dict) or not isinstance(muc_truoc, dict):
+                continue
+            if tool not in _chuoi_list(muc.get("cong_cu")):
+                continue
+            g_truoc = muc_truoc.get("gia_tri")
+            if not isinstance(g_truoc, str):
+                continue
+            g_truoc = g_truoc.strip().lower()
+            if g_truoc not in {str(x) for x in (muc.get("gia_tri") or {})}:
+                continue
+            out[khoa] = {"gia_tri": g_truoc}
     return out
 
 
@@ -881,10 +924,15 @@ def _ranh_truoc_vt(n: str, i: int, p: str) -> bool:
     return i <= 0 or not (n[i - 1].isalnum() and p[:1].isalnum())
 
 
-def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:
+def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str], khung_truoc: Any = None,
+              follow_up: bool = False) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
-    if not isinstance(v, dict) or not isinstance(danh_muc, dict):
+    if not isinstance(danh_muc, dict):
         return out
+    # 1B-G6b: a missing hien_thi is an empty one, so the follow-up block
+    # below still runs (the old early return skipped inheritance entirely).
+    if not isinstance(v, dict):
+        v = {}
     for k in ("ten_ma", "bieu_do"):
         x = v.get(k)
         if isinstance(x, str) and x.strip().lower() in _chuoi_list(danh_muc.get(k)):
@@ -896,6 +944,14 @@ def _hien_thi(v: Any, danh_muc: dict, cot_ok: Set[str]) -> Dict[str, Any]:
     an = [x for x in _loc_danh_sach(v.get("an_cot"), cot_ok) or [] if x not in (cot or [])]
     if an:
         out["an_cot"] = an
+    # 1B-G6b follow-up inheritance: ten_ma is inherited when the current
+    # frame does not state it (unlike pham_vi it is not tool-scoped).
+    if follow_up and "ten_ma" not in out:
+        truoc_ht = khung_truoc.get("hien_thi") if isinstance(khung_truoc, dict) else None
+        if isinstance(truoc_ht, dict):
+            tm = truoc_ht.get("ten_ma")
+            if isinstance(tm, str) and tm.strip().lower() in _chuoi_list(danh_muc.get("ten_ma")):
+                out["ten_ma"] = tm.strip().lower()
     return out
 
 
@@ -1367,6 +1423,27 @@ def _nha_may_khung(raw: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[Tuple[
     return codes, chua, verbatim
 
 
+def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
+    """1B-G6b-r (GS-QUYET E30): a turn continues the previous scope without the LLM's
+    tham_chieu_cau_truoc flag when (a) its tool reads the same entity as the latest data
+    turn (ctx last_entity) and (c) its frame names no metric and no object of its own.
+    (b), a key the question states itself, is decided per key in _pham_vi / _hien_thi,
+    where a stated key always wins over the inherited one. Structural fields only."""
+    if not isinstance(ctx, dict) or not ctx.get("last_entity"):
+        return False
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return False
+    if out.get("chi_so") or out.get("doi_tuong"):
+        return False
+    try:
+        from .tool_selector import tools
+        entity = next((t.get("entity") for t in tools() if t.get("name") == tool), None)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> not a follow-up
+        return False
+    return bool(entity) and entity == ctx.get("last_entity")
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1400,10 +1477,15 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     loai_dt = dm.get("doi_tuong_loai")
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
+    follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
-                              dm.get("ca_dau_hieu"))
-    out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok)
+                              dm.get("ca_dau_hieu"), follow_up=follow_up)
+    out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
+                                  khung_truoc=khung_truoc, follow_up=follow_up)
     out["chua_hieu"] = _chua_hieu(k.get("chua_hieu"), cau_chuan, cau_bo_dau)
+    # a phrase now resolved as a scope value is no longer "not understood"
+    pv_nv = {str(x.get("nguyen_van")).lower() for x in out["pham_vi"].values() if x.get("nguyen_van")}
+    out["chua_hieu"] = [x for x in out["chua_hieu"] if str(x.get("nguyen_van")).lower() not in pv_nv]
     out["sap_xep"] = _sap_xep(k.get("sap_xep"), dm.get("sap_xep"), cau_chuan, cau_bo_dau)
     # co ke lai / ra lenh chi co nghia voi cau lenh_nguong
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)

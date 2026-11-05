@@ -512,6 +512,18 @@ def cut_open_period_for_entity(frm: str, to: str, entity: Any) -> tuple:
 
 
 KHUNG_CACHE_PREFIX = "khung:"
+
+
+def _khung_cache_key(h: str, ctx: Optional[dict]) -> str:
+    """Frame-cache key (1B-G6b-v2, choice (a); key renamed in v3): on top of the
+    question/context hash h, the key covers the previous frame this turn may inherit
+    from (ctx last_scope_frame). The same follow-up text under a different
+    last_scope_frame therefore maps to a different entry, so a cached frame that
+    already carries one context's inheritance is never served to another context."""
+    lf = ctx.get("last_scope_frame") if isinstance(ctx, dict) else None
+    digest = __import__("hashlib").sha1(
+        json.dumps(lf or {}, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+    return KHUNG_CACHE_PREFIX + h + "|" + digest
 # Dem trong tien trinh (log chi in so dem, khong in cau hoi): finish_reason=length, co / khong co khung hop le
 DEM_KHUNG: Dict[str, int] = {"length": 0, "co_khung": 0, "khong_khung": 0}
 # Khung da kiem cua luot tool_select gan nhat trong context request nay (ContextVar: request song song khong lan)
@@ -558,10 +570,11 @@ _RULES_KHUNG = (
 ) + (
     # 1B: kept as its own literal so the Korean-string ratchet keeps the hash of the block above
     "- cach_dung -> kind=chat.\n"
+    "- Cau noi gia tri pham_vi cua cong cu da chon (DANH MUC) -> BAT BUOC ghi pham_vi, khong chua_hieu.\n"
     "- hien_thi.bieu_do: nguoi dung xin ve bieu do (cot -> bar, duong -> line, tron -> pie). Xin ve tu bang VUA hien"
     " ('dua theo du lieu tren', 'bang nay') -> kind=about_result, loai_cau=about_result; cau xin so lieu moi kem"
     " bieu do -> kind=data.\n"
-    "- hien_thi (moi truong con) KHONG co gia tri mac dinh: chi dien truong nao nguoi dung NOI RO trong cau nay"
+    "- hien_thi KHONG co gia tri mac dinh: chi dien truong nguoi dung NOI RO o cau nay"
     " (xin ve / bieu do / chart / graph -> bieu_do; xin hien ten hay ma -> ten_ma; xin an / bo cot -> an_cot)."
     " Cau khong noi cach hien thi -> BO HAN truong hien_thi, khong chep mau.\n"
     "- thoi_gian thi hien tai: cau hoi so lieu o thi hien tai ma khong co cum thoi gian nao khac (dang chay, dang"
@@ -597,8 +610,9 @@ def _khung_danh_muc() -> str:
             loai = [x for x in loai if x not in _LOAI_THEM_51]
         return ("DANH MUC KHUNG: doi_tuong.loai: %s | pham_vi: %s | chi_so them: %s | loai_cau them: %s\n" % (
             ", ".join(loai),
-            "; ".join("%s=%s (cong cu %s)" % (kk, "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})),
-                                                ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])))
+            # 1B-G6b (S2): key[tools]=values, compact so the rule below fits the prompt budget
+            "; ".join("%s[%s]=%s" % (kk, ",".join(str(c) for c in ((vv or {}).get("cong_cu") or [])),
+                                     "/".join(str(g) for g in ((vv or {}).get("gia_tri") or {})))
                       for kk, vv in pv.items() if isinstance(vv, dict)),
             ", ".join(str(x) for x in (k.get("chi_so_them") or [])),
             ", ".join(str(x) for x in (k.get("loai_cau_them") or []))))
@@ -1529,6 +1543,77 @@ def _schedule_dependent_reasons() -> set:
     return {str(x).strip() for x in raw if str(x).strip()}
 
 
+def _ontology_khung() -> dict:
+    """The khung section of ontology.yaml, cached by file stamp like _doc."""
+    global _ONT_DOC, _ONT_STAMP
+    try:
+        st = _ONTOLOGY.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if _ONT_DOC is None or stamp != _ONT_STAMP:
+        try:
+            with _ONTOLOGY.open("r", encoding="utf-8") as f:
+                _ONT_DOC = nap_chat(f) or {}
+        except Exception:
+            return {}
+        _ONT_STAMP = stamp
+    khung = _ONT_DOC.get("khung") if isinstance(_ONT_DOC, dict) else None
+    return khung if isinstance(khung, dict) else {}
+
+
+def frame_scope_params(khung: Any, tool: Any) -> Dict[str, Any]:
+    """Translate a cleaned frame into plan parameters (1B-G6b).
+
+    For each key of khung.pham_vi whose ontology entry lists this tool in
+    cong_cu, map the frame value through the ontology gia_tri table to the
+    API code and put it under params["_scope"][key]; an ontology value of
+    None drops the key. khung.hien_thi.ten_ma becomes
+    params["_display"] = {"name_code": "ten" | "ma" | "ca_hai"}. No matching
+    key means no key is set. No table is hardcoded here: every API code
+    comes from ontology.yaml.
+    """
+    params: Dict[str, Any] = {}
+    if not isinstance(khung, dict):
+        return params
+    ont = _ontology_khung()
+    scope: Dict[str, Any] = {}
+    pham_vi_def = ont.get("pham_vi") if isinstance(ont, dict) else None
+    pham_vi = khung.get("pham_vi")
+    if isinstance(pham_vi_def, dict) and isinstance(pham_vi, dict):
+        for key, entry in pham_vi.items():
+            if not isinstance(key, str) or not isinstance(entry, dict):
+                continue
+            spec = pham_vi_def.get(key)
+            if not isinstance(spec, dict):
+                continue
+            tools = spec.get("cong_cu")
+            if not isinstance(tools, list) or str(tool) not in [str(x) for x in tools]:
+                continue
+            values = spec.get("gia_tri")
+            if not isinstance(values, dict):
+                continue
+            raw_value = entry.get("gia_tri")
+            if not isinstance(raw_value, str):
+                continue
+            api_code = values.get(raw_value.strip().lower())
+            if api_code is None:
+                continue
+            scope[key] = api_code
+    if scope:
+        params["_scope"] = scope
+    hien_thi = khung.get("hien_thi")
+    if isinstance(hien_thi, dict):
+        mode = hien_thi.get("ten_ma")
+        if isinstance(mode, str):
+            mode = mode.strip().lower()
+            hien_thi_def = ont.get("hien_thi") if isinstance(ont, dict) else None
+            allowed = hien_thi_def.get("ten_ma") if isinstance(hien_thi_def, dict) else None
+            if isinstance(allowed, list) and mode in [str(x) for x in allowed]:
+                params["_display"] = {"name_code": mode}
+    return params
+
+
 def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
     """Build args["time_window"] from a tier-1 time frame and its doi_moc mark (contract, design section 3). Symbols dau_ca / bay_gio / het_ca are kept as symbols; an explicit hour becomes an ISO timestamp with +07:00. from/to stay plain dates, so this window is the only carrier of HH:MM."""
     if not isinstance(frame, dict):
@@ -2316,7 +2401,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
             logger.info("[Schema] dung lai ket qua da nho")
             out["tu_cache"], out["plan_cache"] = True, hit
             if che_do != "tat":
-                kh = await rc.get(KHUNG_CACHE_PREFIX + h)
+                kh = await rc.get(_khung_cache_key(h, ctx))
                 if isinstance(kh, dict):
                     out["khung"] = kh
                     _khung_luot.set(kh)
@@ -2361,7 +2446,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
-        kh = kiem_khung(obj, user_input, ctx)
+        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_scope_frame"))
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
         if che_do_thoi_gian() == "bong":
             _log_so_sanh_thoi_gian(kh, user_input)
@@ -2371,7 +2456,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
             try:
                 from ..cache.redis_cache import cache as rc3
 
-                await rc3.set(KHUNG_CACHE_PREFIX + h, kh, ttl=CACHE_TTL)
+                await rc3.set(_khung_cache_key(h, ctx), kh, ttl=CACHE_TTL)
             except Exception:
                 pass
     return out
@@ -2830,6 +2915,8 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
     if _cs:
         params["_frame_metrics"] = _cs
+    # 1B-G6b: the frame scope and name/code display ride next to _frame_metrics.
+    params.update(frame_scope_params(_kh, plan.get("tool") or plan.get("entity")))
     # B73: "chi tiet la loi gi" = hoi LOAI loi (chia symptom), khong phai liet ke tung dong: LLM hay dat detail vi
     # chu "chi tiet" -> group_by [] lam mat chieu symptom ma reconcile_with_text vua them (H1859.10). reconcile da
     # quyet chia symptom thi detail khong duoc xoa no.
