@@ -583,6 +583,11 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if tool not in _chuoi_list(muc.get("cong_cu")):
             continue
         g = gt.get("gia_tri")
+        if khoa == "ca":
+            # PR-S2 (E39): the shift key is derived from the verbatim phrase by code (ontology ca_dau_hieu),
+            # not taken from the model ("ca 2" -> ca_2, "ca đêm" -> ca_dem). No derivable key -> no shift.
+            nv_ca = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
+            g = _ca_from_phrase(nv_ca, cau_chuan, ca_cfg, muc.get("gia_tri")) if nv_ca else None
         if not isinstance(g, str) or g.strip().lower() not in {str(x) for x in (muc.get("gia_tri") or {})}:
             continue
         g = g.strip().lower()
@@ -677,6 +682,41 @@ def _ca_khop(g: str, nv: str, cfg: Any) -> bool:
         return False
     noi_12h = any(_co_cum(p, c) for p in _chuoi_list(cfg.get("tu_12h")))
     return g.endswith("_12h") == noi_12h
+
+
+_SHIFT_NUMBER = re.compile(r"(?<!\d)(\d{1,2})(?!\d)")
+
+
+def _ca_from_phrase(nv: Any, cau: str, cfg: Any, values: Any) -> Optional[str]:
+    """PR-S2 (E39): shift key from the verbatim phrase, the code side of the old prompt line
+    "'ca 2' -> ca_2; 'ca đêm' -> ca_dem". A named-shift phrase (ca_dau_hieu.rieng) gives its own key;
+    otherwise a shift word plus exactly one number N gives ca_N, or ca_N_12h when the phrase or the
+    question says 12 hours (not as a clock time, see _cau_noi_12h). The key must exist in the ontology
+    value list. Two named shifts, no shift word, no number or several numbers -> None (no guess)."""
+    if not isinstance(cfg, dict) or not isinstance(values, dict):
+        return None
+    c = _chuan(str(nv or ""))
+    if not c:
+        return None
+    rieng = cfg.get("rieng") if isinstance(cfg.get("rieng"), dict) else {}
+    named = [k for k in rieng if any(_co_cum(p, c) for p in _chuoi_list(rieng.get(k)))]
+    if len(named) > 1:
+        return None
+    if named:
+        return named[0] if named[0] in values else None
+    if not any(_co_cum(p, c) for p in _chuoi_list(cfg.get("tu_ca"))):
+        return None
+    tu_12h = [_chuan(str(p)) for p in _chuoi_list(cfg.get("tu_12h"))]
+    bare = c
+    for p in tu_12h:
+        if p:
+            bare = bare.replace(p, " ")
+    nums = sorted(set(_SHIFT_NUMBER.findall(bare)))
+    if len(nums) != 1:
+        return None
+    twelve = _cau_noi_12h(c, cfg) or _cau_noi_12h(cau, cfg)
+    key = "ca_%d%s" % (int(nums[0]), "_12h" if twelve else "")
+    return key if key in values else None
 
 
 def _ca_so_8h(g: str, cfg: Any) -> bool:

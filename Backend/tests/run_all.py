@@ -1077,6 +1077,7 @@ UNIT = [
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",
      ["tests/test_1b_named_period.py"], ""),
     ("1B gate F — multi-metric run asks again only when no period source exists (args fallback), mutation", ["tests/test_1b_period_in_args.py"], ""),
+    ("PR-S2 (E39/E40) — deterministic rules in code: how-to chat, no model dates, shift keys, named month, own-period aggregate", ["tests/test_pr_s2_deterministic.py"], ""),
     ("1B gate F — only the frame metrics an entity is missing reach its plan (MUSE-R-1BF Q3)", ["tests/test_1b_frame_metrics_scope.py"], ""),
     ("1B gate F — H67 open period of actual figures cut at today on every path + one chokepoint in decide (MUSE-R-1BF2..5)", ["tests/test_1b_open_period_cut.py"], ""),
     ("1B gate F — time frame has one place khung.thoi_gian, stray args/top-level frame moved (supervisor 04/11), mutation", ["tests/test_1b_time_frame_place.py"], ""),

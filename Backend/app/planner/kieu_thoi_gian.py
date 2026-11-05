@@ -759,6 +759,24 @@ def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
     return None
 
 
+# PR-S2 (E40, H60): keys of time_expressions that name one calendar month ("thang 9", "9월", "thang 9 nam 2025").
+_NAMED_MONTH_KEYS = ("month", "month_year", "month_last_year")
+
+
+def _names_calendar_month(frame: Any) -> bool:
+    """True when the deterministic reader classifies the frame's own verbatim phrase as one named month.
+    "Thang 9" holds a count and a unit word, but it names September, never "the last 9 months"; the
+    user's words decide, whatever counted kind the model put on them."""
+    nv = frame.get("nguyen_van") if isinstance(frame, dict) else None
+    if not isinstance(nv, str) or not nv.strip():
+        return False
+    try:
+        hit = time_expressions.find(nv)
+    except Exception:  # noqa: BLE001 - unreadable phrase -> keep the model's kind
+        return False
+    return isinstance(hit, dict) and hit.get("key") in _NAMED_MONTH_KEYS
+
+
 def _la_khoang_dem(frame: Any) -> bool:
     """True for a counted past span squeezed into ky_lich: the phrase holds a
     count plus the unit word of its own don_vi ('last 2 weeks', 'last 1 month').
@@ -1156,6 +1174,12 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             nam_thieu = "qua_khu_gan_nhat"
         truc = info.get("truc")
         kieu = thoi_gian.get("kieu")
+        if kieu in ("ky_lich", "gan_day") and _names_calendar_month(thoi_gian):
+            # PR-S2 (E40, H60): a named month is an absolute period; a missing year takes the nam_thieu rule
+            rg = _ngay_ten_range(_khung_ngay_ten(thoi_gian), hom_nay, cat, nam_thieu)
+            if rg is None:
+                return HoiLai("ngay_ten_la")
+            return _ket_qua(rg[0], rg[1], "ngay_ten", "khung")
         if kieu == "ky_lich":
             # 3.2-R v4 normalization of oscillating real-LLM branches, before the
             # plain calendar path: a morning-only phrase is an intraday shift

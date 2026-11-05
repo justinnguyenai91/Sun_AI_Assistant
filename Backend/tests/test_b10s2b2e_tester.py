@@ -52,7 +52,8 @@ try:
     # san_luong: group_by la bi loc, ngay dao nguoc duoc doi
     r = ts._validate({"kind": "data", "tool": "san_luong",
                       "args": {"from": "2026-12-31", "to": "2026-01-01", "group_by": ["xyz", "shift", "shift"]}}, {})
-    chk("ngay dao", r["args"]["from"] == "2026-01-01" and r["args"]["to"] == "2026-12-31")
+    # PR-S2 (E39): dates never come from the model, so a reversed pair is dropped, not swapped
+    chk("ngay dao", "from" not in r["args"] and "to" not in r["args"])
     chk("group_by loc + khong trung", r["args"].get("group_by") == ["shift"])
     r = ts._validate({"kind": "data", "tool": "san_luong", "args": {"from": "2026-02-30", "to": "2026-03-01"}}, {})
     chk("ngay khong ton tai -> bo cap", "from" not in r["args"])

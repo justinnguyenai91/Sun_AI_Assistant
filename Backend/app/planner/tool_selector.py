@@ -1107,6 +1107,12 @@ def _aggregate_plan(args, frame, ctx, tool=None, question=""):
         except Exception:  # noqa: BLE001 - registry unreadable: not sure -> no breakdown
             pass
     follow = isinstance(frame, dict) and frame.get("tham_chieu_cau_truoc") is True
+    # PR-S2 (E40, H64): a new question that states its own period and names no object asks about the whole
+    # factory ("오늘 TMS에서 시리얼이 몇 개 스캔됐어?"); the service picks the machines. Callers reach this only
+    # when nothing of the kind is named. A follow-up with no period of its own still goes by the history below.
+    _tg = frame.get("thoi_gian") if isinstance(frame, dict) else None
+    if not follow and isinstance(_tg, dict) and str(_tg.get("kieu") or "") not in ("", "khong_co", "khong_ro"):
+        return True
     from . import turn_record as _tr
     for turn in reversed((ctx or {}).get("history") or []):
         rec = _tr.record_of(turn)
@@ -1161,6 +1167,12 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     kind = str(obj.get("kind") or "").strip().lower()
     if kind not in ("data", "about_result", "chat", "clarify"):
         return None
+    # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
+    # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
+    if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
+        if kind != "chat":
+            logger.info("[Schema] how-to frame (cach_dung) -> chat")
+        return {"kind": "chat"}
     if kind == "clarify":
         # 1B-G2 (S2): a clarify that names a tool and misses only requires_one keys of that tool is a data plan
         # with those keys missing; the data checks below decide whether they really are (aggregate, named object).
@@ -1218,13 +1230,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         if phrases:
             out["missing_phrases"] = phrases
 
-    d_from, d_to = _valid_date(args.get("from")), _valid_date(args.get("to"))
-    if d_from and d_to and d_from > d_to:
-        d_from, d_to = d_to, d_from
-    if d_from and d_to:
-        out["args"]["from"], out["args"]["to"] = d_from, d_to
+    # PR-S2 (E39): dates never come from the model. reconcile_with_text and the rule parsers compute from/to
+    # from the user's words or the table on screen; a from/to the model wrote is dropped here, so no path
+    # (including the LLM hoi_sau plan, which skips reconcile) can carry it to a service.
 
-    allowed = [str(x) for x in (t.get("group_by") or [])]
+    allowed =[str(x) for x in (t.get("group_by") or [])]
     gb = args.get("group_by")
     gb = [gb] if isinstance(gb, str) else (gb if isinstance(gb, list) else [])
     gb = [str(x).strip() for x in gb if str(x).strip() in allowed]
@@ -2762,6 +2772,15 @@ def _llm_hoi_sau_plan(plan: dict, user_input: str, ctx: dict) -> dict:
                     break
         if chi_so:
             args["chi_so"] = chi_so
+    # PR-S2 (E39): period from code, same sources as hoi_sau_plan (the question's own period, else the
+    # table on screen); the model's from/to was already dropped in _validate.
+    args.pop("from", None)
+    args.pop("to", None)
+    p = time_expressions.find(q)
+    if p:
+        args["from"], args["to"] = p["from"], p["to"]
+    elif (ctx or {}).get("last_time_from") and (ctx or {}).get("last_time_to"):
+        args["from"], args["to"] = str(ctx["last_time_from"])[:10], str(ctx["last_time_to"])[:10]
     out = {k: v for k, v in plan.items() if k != "missing"}
     out["args"] = args
     return out
