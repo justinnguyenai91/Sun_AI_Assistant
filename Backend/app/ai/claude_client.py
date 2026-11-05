@@ -7,7 +7,10 @@ reason and the caller falls back to the original Groq payload.
 Callers build OpenAI-style payloads (messages, max_tokens, temperature,
 reasoning_effort, response_format). This module translates them to the
 Messages API, and translates the reply back to the OpenAI shape every caller
-already reads (choices[0].message.content, finish_reason, usage).
+already reads (choices[0].message.content, finish_reason, usage). A
+json_schema response_format becomes output_config.format; a 400 that rejects
+that schema retries once without it, and a second failure ends the turn with
+an empty reply instead of falling back to Groq.
 
 Secrets: the key is read from CLAUDE_KEY_FILE (a read-only mounted file) at
 call time. The key, the prompt and the reply are never logged, printed, put
@@ -120,6 +123,24 @@ def _text_of(content) -> str:
     return "" if content is None else str(content)
 
 
+def _schema_format(payload: dict) -> dict | None:
+    """output_config.format for a json_schema response_format, else None.
+
+    Accepts the OpenAI shape {"type": "json_schema", "json_schema":
+    {"name": ..., "schema": {...}}} and the bare {"type": "json_schema",
+    "json_schema": {...schema...}} shape."""
+    rf = payload.get("response_format")
+    if not isinstance(rf, dict) or rf.get("type") != "json_schema":
+        return None
+    js = rf.get("json_schema")
+    if not isinstance(js, dict):
+        return None
+    schema = js.get("schema") if isinstance(js.get("schema"), dict) else js
+    if not isinstance(schema, dict):
+        return None
+    return {"type": "json_schema", "schema": schema}
+
+
 def request_of(payload: dict) -> dict:
     """OpenAI-style payload -> Messages API kwargs (no key, no client)."""
     system_parts: list[str] = []
@@ -158,6 +179,9 @@ def request_of(payload: dict) -> dict:
         # Stable instructions first, one cache breakpoint at the end of the system prompt.
         req["system"] = [{"type": "text", "text": "\n\n".join(system_parts),
                           "cache_control": {"type": "ephemeral"}}]
+    fmt = _schema_format(payload)
+    if fmt is not None:
+        req["output_config"]["format"] = fmt
     return req
 
 
@@ -234,6 +258,42 @@ def _release(hold: float) -> None:
         RESERVED_USD[0] = max(0.0, RESERVED_USD[0] - hold)
 
 
+def _is_schema_error(exc: BaseException) -> bool:
+    """True for a 400 that rejects the output schema. The error text is only
+    inspected in memory to decide the retry; it is never logged or stored."""
+    try:
+        if getattr(exc, "status_code", None) != 400:
+            return False
+        body = getattr(exc, "body", None)
+        text = ""
+        if isinstance(body, dict):
+            err = body.get("error")
+            if isinstance(err, dict):
+                text = str(err.get("message") or "") + " " + str(err.get("type") or "")
+            else:
+                text = str(body)
+        elif isinstance(body, str):
+            text = body
+        text = text.lower()
+        if not text:
+            return True
+        return "schema" in text or "output_config" in text
+    except Exception:
+        return False
+
+
+def _empty_reply() -> dict:
+    """OpenAI-shaped empty reply: a schema rejection that survives the retry
+    must not fall through to Groq (the turn was schema-constrained), so the
+    caller sees an empty reply and takes the json_hong path. Never a real
+    answer: the content is empty."""
+    return {"model": model(),
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": ""},
+                         "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0,
+                      "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+
+
 def _reason_of(exc: BaseException) -> str:
     """Short failure kind from the SDK error class; never the message text."""
     try:
@@ -283,7 +343,18 @@ async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         resp = await _client(key, sync=False).messages.create(timeout=timeout, **req)
         data, reason = reply_of(resp, payload)
     except Exception as exc:
-        data, reason = None, _reason_of(exc)
+        if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
+            # The API rejected the schema: retry once without it, never Groq.
+            plain_config = dict(req.get("output_config") or {})
+            plain_config.pop("format", None)
+            try:
+                resp = await _client(key, sync=False).messages.create(
+                    timeout=timeout, **dict(req, output_config=plain_config))
+                data, reason = reply_of(resp, payload)
+            except Exception:
+                data, reason = _empty_reply(), "schema_rejected"
+        else:
+            data, reason = None, _reason_of(exc)
     finally:
         _release(hold)
     _done(reason)
@@ -306,7 +377,18 @@ def chat_sync(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         resp = _client(key, sync=True).messages.create(timeout=timeout, **req)
         data, reason = reply_of(resp, payload)
     except Exception as exc:
-        data, reason = None, _reason_of(exc)
+        if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
+            # The API rejected the schema: retry once without it, never Groq.
+            plain_config = dict(req.get("output_config") or {})
+            plain_config.pop("format", None)
+            try:
+                resp = _client(key, sync=True).messages.create(
+                    timeout=timeout, **dict(req, output_config=plain_config))
+                data, reason = reply_of(resp, payload)
+            except Exception:
+                data, reason = _empty_reply(), "schema_rejected"
+        else:
+            data, reason = None, _reason_of(exc)
     finally:
         _release(hold)
     _done(reason)

@@ -278,3 +278,75 @@ def schema_stats(schema: Any) -> Dict[str, int]:
 
     walk(schema, 1)
     return stats
+
+
+def _nullable(schema: Dict[str, Any]) -> Dict[str, Any]:
+    """Field schema that also accepts null, written as an anyOf null branch."""
+    if isinstance(schema, dict) and "anyOf" in schema:
+        if any(isinstance(b, dict) and b.get("type") == "null" for b in schema["anyOf"]):
+            return schema
+    return {"anyOf": [schema, {"type": "null"}]}
+
+
+def _require_all_nullable(schema: Any) -> Any:
+    """In place: every object requires all its properties, and every property
+    accepts null. Applied only to the single-kind schema; the legacy builder
+    above is untouched."""
+    if isinstance(schema, dict):
+        if schema.get("type") == "object" and isinstance(schema.get("properties"), dict):
+            props = schema["properties"]
+            for key in list(props):
+                props[key] = _nullable(props[key])
+            if props:
+                schema["required"] = list(props)
+            else:
+                schema.pop("required", None)
+        for value in list(schema.values()):
+            _require_all_nullable(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            _require_all_nullable(value)
+    return schema
+
+
+def count_optional_params(schema: Any) -> int:
+    """Number of optional parameters in a schema: properties of any object
+    that are not listed in that object's required. The single-kind schema
+    requires every field, so it counts 0; the bound is 24."""
+    count = [0]
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            if node.get("type") == "object" and isinstance(node.get("properties"), dict):
+                required = set(node.get("required") or [])
+                count[0] += sum(1 for k in node["properties"] if k not in required)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk(schema)
+    return count[0]
+
+
+def build_single_kind_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict[str, Any]:
+    """Single-kind tool-selection schema (PR-SCHEMA).
+
+    Same generated content as build_select_schema, except the LLM writes one
+    top-level loai_cau (sentence_kind.SENTENCE_KINDS) instead of kind plus
+    khung.loai_cau / chu_the, and every field is required and nullable. The
+    legacy builder is kept byte-identical for its existing tests."""
+    from .sentence_kind import SENTENCE_KINDS
+
+    schema = build_select_schema(tools_doc, ontology_doc)
+    props = schema.get("properties") or {}
+    props.pop("kind", None)
+    props["loai_cau"] = _enum(list(SENTENCE_KINDS))
+    schema["properties"] = {"loai_cau": props.pop("loai_cau"), **props}
+    khung = schema["properties"].get("khung")
+    if isinstance(khung, dict) and isinstance(khung.get("properties"), dict):
+        khung["properties"].pop("loai_cau", None)
+        khung["properties"].pop("chu_the", None)
+    return _require_all_nullable(schema)
+

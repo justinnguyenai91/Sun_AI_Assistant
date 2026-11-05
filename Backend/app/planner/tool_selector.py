@@ -1154,8 +1154,38 @@ def _ambiguous_ask(plan, frame, question):
     return out
 
 
+def _normalize_llm_obj(obj: Any) -> Any:
+    """New-shape LLM answer -> old shape: loai_cau becomes kind, and the frame
+    (khung) gains the old loai_cau / chu_the from the mapping table, so the
+    code below this point reads exactly the contract it always read. An
+    unknown loai_cau passes through untouched: _validate rejects it as an
+    unknown kind. Old-shape answers are returned unchanged."""
+    if not isinstance(obj, dict):
+        return obj
+    raw = obj.get("loai_cau")
+    if not isinstance(raw, str):
+        return obj
+    from .sentence_kind import resolve_sentence_kind
+
+    entry = resolve_sentence_kind(raw)
+    if entry is None:
+        return obj
+    kind, old_loai_cau, chu_the = entry
+    out = {k: v for k, v in obj.items() if k != "loai_cau"}
+    out["kind"] = kind
+    frame = obj.get("khung")
+    if isinstance(frame, dict):
+        frame = dict(frame)
+        if old_loai_cau is not None:
+            frame.setdefault("loai_cau", old_loai_cau)
+        frame.setdefault("chu_the", chu_the)
+        out["khung"] = frame
+    return out
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
+    obj = _normalize_llm_obj(obj)
     from .scope_filters import is_factory_code
 
     kind = str(obj.get("kind") or "").strip().lower()
@@ -2492,6 +2522,19 @@ def _ma_loi(e: BaseException) -> str:
     return "loi_goi"
 
 
+def _select_response_format() -> Dict[str, Any]:
+    """Response format for the selection turn: a json_schema envelope on the
+    Claude channel (the schema is enforced there by output_config.format),
+    plain json_object elsewhere. Groq does not enforce a schema; _kiem_khung
+    stays the second check on that path."""
+    if (os.getenv("LLM_PROVIDER") or "").strip().lower() != "claude":
+        return {"type": "json_object"}
+    from .select_schema import build_single_kind_schema
+
+    return {"type": "json_schema",
+            "json_schema": {"name": "tool_select", "schema": build_single_kind_schema()}}
+
+
 async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dict[str, Any]:
     """MOT luot LLM tool_select (co cache). Tra {obj, loi, tu_cache, cache_key[, plan_cache][, khung]}:
     obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong;
@@ -2533,7 +2576,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         "temperature": 0,
         "max_tokens": 1024 if che_do != "tat" else 512,
         "reasoning_effort": "low",
-        "response_format": {"type": "json_object"},
+        "response_format": _select_response_format(),
     }
     try:
         from ..usage import meter
@@ -2558,7 +2601,6 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         logger.warning("[Schema] khong doc duoc JSON tra ve -> ask back (1B.6)")
         out["loi"] = "json_hong"
         return out
-    out["obj"] = obj
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
@@ -2575,6 +2617,9 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
                 await rc3.set(_khung_cache_key(h, ctx), kh, ttl=CACHE_TTL)
             except Exception:
                 pass
+    # The frame above was checked from the raw answer; the plan below reads
+    # the old contract (kind + khung.loai_cau / chu_the).
+    out["obj"] = _normalize_llm_obj(obj)
     return out
 
 
@@ -2825,6 +2870,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
         return None
+    obj = _normalize_llm_obj(obj)
     # 1B-G1 (ii): a calculation with no table on screen asks for the table,
     # before validation. A missing history (info None) never blocks.
     _obj_kind = str(obj.get("kind") or "").strip().lower() if isinstance(obj, dict) else ""
