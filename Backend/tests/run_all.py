@@ -1067,6 +1067,8 @@ UNIT = [
     ("1B-G3 follow-up group_by — shared default dimensions, follow-up inherits, no dimension splits by line (H64)", ["tests/test_1b_follow_group_by.py"], ""),
     ("1B-SCHEMA — tool-selection JSON schema generated from tools.yaml + ontology.yaml, config-driven enums, validator agreement, mutations", ["tests/test_select_schema.py"], ""),
     ("PR-SCHEMA — one loai_cau field replaces kind + khung.loai_cau / chu_the, mapping table, plan equivalence, Claude json_schema + one retry without schema, never Groq, mutations", ["tests/test_pr_schema.py"], ""),
+    ("PR-BUILD — spec-driven prompt build: section order, generated sections, budgets, PROMPT_BUILD branch, legacy byte hash", ["tests/test_pr_prompt_build.py"], ""),
+    ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
     ("1B-G6b-v2/v3 — last_scope_frame wiring: previous validated frame stored at the single save point under its own key (multi-metric last_frame untouched), passed to kiem_khung, frame cache keyed by it, pham_vi catalogue rule in the frame prompt", ["tests/test_g6b_v2_inherit_wire.py"], ""),
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),

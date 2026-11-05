@@ -1,0 +1,179 @@
+"""System-prompt builder driven by config/prompt_spec.yaml (MUSE-PR-BUILD).
+
+The prompt is assembled from the spec only: hand-written sections render
+their rules in spec order, and the two generated sections are produced from
+live configuration (tool contracts from tools.yaml, time examples from
+ontology.yaml), never typed here. The legacy hand-assembled prompt in
+tool_selector._build_messages stays the default; this builder is used only
+when PROMPT_BUILD=spec (see prompt_build_mode and the branch there).
+
+Tool contracts prefer the M2 generator (tool_selector.tool_contract_block)
+when it exists and fall back to rendering the current tool descriptions.
+Time examples mirror the ones _khoi_thoi_gian_prompt renders from the same
+ontology table (one example per time kind).
+"""
+import json
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+_SPEC_PATH = Path(__file__).resolve().parents[1] / "config" / "prompt_spec.yaml"
+_SPEC_DOC: Optional[dict] = None
+_SPEC_STAMP = None
+
+SECTION_ORDER = (
+    "role_context",
+    "sentence_kind",
+    "parameters",
+    "history_askback",
+    "tool_contracts",
+    "time_examples",
+)
+GENERATED_SECTIONS = ("tool_contracts", "time_examples")
+
+
+def prompt_build_mode() -> str:
+    """PROMPT_BUILD config flag, read at call time: 'spec' or 'legacy' (default)."""
+    return "spec" if str(os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec" else "legacy"
+
+
+def load_spec(spec_doc: Optional[dict] = None) -> dict:
+    """The prompt spec doc: the argument when given, else prompt_spec.yaml
+    (cached by file stamp, the same pattern as tool_selector._doc)."""
+    global _SPEC_DOC, _SPEC_STAMP
+    if spec_doc is not None:
+        return spec_doc
+    try:
+        st = _SPEC_PATH.stat()
+        stamp = (st.st_mtime, st.st_size)
+    except OSError:
+        return {}
+    if _SPEC_DOC is None or stamp != _SPEC_STAMP:
+        from app.yaml_chat import nap_chat
+
+        with _SPEC_PATH.open("r", encoding="utf-8") as f:
+            _SPEC_DOC = nap_chat(f) or {}
+        _SPEC_STAMP = stamp
+    return _SPEC_DOC
+
+
+def spec_sections(spec_doc: Optional[dict] = None) -> List[dict]:
+    """Spec sections in SECTION_ORDER (sections missing from the spec are skipped)."""
+    doc = load_spec(spec_doc)
+    by_name = {}
+    for sec in doc.get("sections") or []:
+        if isinstance(sec, dict) and sec.get("name"):
+            by_name[str(sec["name"])] = sec
+    return [by_name[name] for name in SECTION_ORDER if name in by_name]
+
+
+def _real_tools_doc() -> dict:
+    from . import tool_selector
+
+    return tool_selector._doc() or {}
+
+
+def _real_ontology_doc() -> dict:
+    from .domain_registry import get_registry
+
+    return getattr(get_registry(), "_doc", None) or {}
+
+
+def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
+    """Generated tool_contracts section. Uses the M2 generator
+    (tool_selector.tool_contract_block) when present; otherwise renders the
+    current tool descriptions in the legacy _tool_lines shape."""
+    doc = _real_tools_doc() if tools_doc is None else tools_doc
+    try:
+        from . import tool_selector
+
+        block = getattr(tool_selector, "tool_contract_block", None)
+        if callable(block):
+            try:
+                out = block(doc)
+            except TypeError:
+                out = block()
+            if isinstance(out, str) and out:
+                return out
+    except Exception:
+        pass
+    lines = []
+    for t in doc.get("tools") or []:
+        if not isinstance(t, dict) or not t.get("name"):
+            continue
+        gb = ", ".join(t.get("group_by") or []) or "khong"
+        extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
+        suffix = (" | " + extra) if extra else ""
+        req = ", ".join(str(x) for x in (t.get("requires_one") or []) if str(x).strip())
+        if req:
+            suffix += " | requires_one: " + req
+        lines.append("- %s: %s | group_by cho phep: %s%s" % (t["name"], t.get("desc") or "", gb, suffix))
+    return "Tools:\n" + "\n".join(lines) if lines else ""
+
+
+def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
+    """Generated time_examples section: the ontology time examples, one per
+    kind, in the same 'text -> frame' shape as _khoi_thoi_gian_prompt."""
+    doc = _real_ontology_doc() if ontology_doc is None else ontology_doc
+    bang = ((doc.get("khung") or {}).get("thoi_gian_kieu") or {}) if isinstance(doc, dict) else {}
+    if not isinstance(bang, dict):
+        return ""
+    lines = []
+    contrast_groups: Dict[str, List[str]] = {}
+    contrast_order: List[str] = []
+    for _kieu, dac in bang.items():
+        for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
+            if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
+                if ex.get("contrast"):
+                    key = str(ex["contrast"])
+                    if key not in contrast_groups:
+                        contrast_groups[key] = []
+                        contrast_order.append(key)
+                    contrast_groups[key].append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
+    for _kieu, dac in bang.items():
+        for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
+            if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
+                lines.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
+                break
+    if contrast_order:
+        lines.append("Contrast examples:")
+        for key in contrast_order:
+            lines.extend(contrast_groups[key])
+    return "thoi_gian examples:\n" + "\n".join(lines) if lines else ""
+
+
+def section_texts(spec_doc: Optional[dict] = None, tools_doc: Optional[dict] = None,
+                  ontology_doc: Optional[dict] = None) -> Dict[str, str]:
+    """Rendered text of every spec section, keyed by section name, in order."""
+    out: Dict[str, str] = {}
+    for sec in spec_sections(spec_doc):
+        name = str(sec["name"])
+        if name == "tool_contracts":
+            out[name] = tool_contract_text(tools_doc)
+        elif name == "time_examples":
+            out[name] = time_examples_text(ontology_doc)
+        else:
+            texts = [str(r.get("text") or "") for r in (sec.get("rules") or []) if isinstance(r, dict)]
+            out[name] = "\n".join(t for t in texts if t)
+    return out
+
+
+def build_system_prompt(spec_doc: Optional[dict] = None, tools_doc: Optional[dict] = None,
+                        ontology_doc: Optional[dict] = None) -> str:
+    """The full system prompt: section texts joined in spec order."""
+    texts = section_texts(spec_doc, tools_doc, ontology_doc)
+    return "\n".join(texts[name] for name in SECTION_ORDER if texts.get(name))
+
+
+def section_stats(spec_doc: Optional[dict] = None, tools_doc: Optional[dict] = None,
+                  ontology_doc: Optional[dict] = None) -> Dict[str, Dict[str, Any]]:
+    """Per-section character count against its budget_chars from the spec."""
+    texts = section_texts(spec_doc, tools_doc, ontology_doc)
+    stats: Dict[str, Dict[str, Any]] = {}
+    for sec in spec_sections(spec_doc):
+        name = str(sec["name"])
+        budget = sec.get("budget_chars")
+        budget = int(budget) if isinstance(budget, (int, float)) else 0
+        chars = len(texts.get(name, ""))
+        stats[name] = {"chars": chars, "budget_chars": budget, "over_budget": chars > budget}
+    return stats

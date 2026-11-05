@@ -682,10 +682,19 @@ def _build_messages(user_input: str, ctx: dict, locale: str, khung: bool = False
     # The constant keeps its original bytes (a ratchet hashes its Hangul example); the effective kind list is
     # generated from the ontology at build time, replacing the template list below. If the template ever stops
     # matching, the prompt keeps the template list and the G2 test (patched ontology) goes red.
+    # MUSE-PR-BUILD: PROMPT_BUILD=spec swaps the system prompt for the spec-built one
+    # (app/planner/prompt_build.py); any other value keeps the legacy assembly below,
+    # byte for byte. The flag is read at call time, like tra_kho_chat_bat.
+    _spec_mode = str(os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec"
     rules_khung = _RULES_KHUNG.replace("ky|doi_tuong|pham_vi|khac", _chua_hieu_loai_prompt(), 1) if khung else ""
     sys = _RULES + _factory_rule() + ((rules_khung + (_khoi_thoi_gian_prompt() if thoi_gian and che_do_thoi_gian() != "tat" else "") + _khung_danh_muc()) if khung else "") + "CONG CU:\n" + _tool_lines()
+    if _spec_mode:
+        from .prompt_build import build_system_prompt
+
+        sys = build_system_prompt()
     if one_brain():
-        sys += _ONE_BRAIN_RULES
+        if not _spec_mode:
+            sys += _ONE_BRAIN_RULES
         hist = history_block(ctx.get("history"))
         usr = ("NGU CANH: %s\nHISTORY (oldest first):\n%s\nSUMMARY_OLDER:\nNOW: %s\nNGON NGU: %s\nCAU HOI: %s"
                % (ctx_line or "{}", hist or "(none)", gio_vn.bay_gio().strftime("%Y-%m-%d %H:%M"), locale, user_input))
