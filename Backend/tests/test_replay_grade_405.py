@@ -69,6 +69,19 @@ def simple_that(loai, text):
     return {"loai": loai, "entity": None, "ke_hoach": None, "tra_loi": text, "error_code": None}
 
 
+def filter_factory_that(factory_code):
+    that = data_that("production", "2026-11-04", "2026-11-04", ["line"], factory=None)
+    that["ke_hoach"]["bo_loc_khac"] = {"factoryCode": factory_code} if factory_code is not None else None
+    return that
+
+
+def clarify_that():
+    return {"loai": "du_lieu", "entity": None,
+            "ke_hoach": {"entity": None, "template_id": None, "nha_may": None,
+                          "from": None, "to": None, "group_by": None, "bo_loc_khac": None},
+            "tra_loi": "which period?", "error_code": None}
+
+
 def run_row(key, that, status="ok", http=200, ran="2026-11-04T02:00:00Z", decision_mode=None, needs_period=False, is_500=False, has_traceback=False):
     return {"key": key, "conversation_id": "", "session_id": "s", "label": "1B",
             "http_status": http, "status": status, "latency_ms": 1, "attempts": 1,
@@ -202,6 +215,66 @@ def main():
     check("effective_kind maps old clarify record", rr.effective_kind(rows_b[-2]) == "hoi_lai")
     check("count (d) is 2 (m2 wrong turn, m7 other conversation)", result["counts"]["d_text_not_turn"] == 2, result["counts"])
     check("count (a) string group_by is 2", result["counts"]["a_string_group_by"] == 2, result["counts"])
+
+    # MUSE-1B-B0c: the plan factory may live in the factoryCode filter when
+    # nha_may is empty, and a clarify decision is graded as hoi_lai before
+    # any other comparison. Synthetic records only, built by hand here.
+    def b0c_turn(key, question, minute):
+        return {"message_id": key, "conversation_id": "C20", "factory_code": "TMS",
+                "question": question, "created_at": "2026-11-01T01:%02d:00Z" % minute}
+
+    def b0c_fixture(fid, cau, minute, ky_vong):
+        return {"id": fid, "cau": cau, "hoi_thoai": "C20",
+                "thoi_diem_vn": "2026-11-01 08:%02d" % minute, "ky_vong": ky_vong}
+
+    data_kv = {"loai": "du_lieu", "cong_cu": "san_luong", "nha_may": "TMS",
+               "from": "2026-11-01", "to": "2026-11-01", "group_by": ["line"]}
+    b0c_questions = ["fake b0c fac tms today", "fake b0c fac fac01 today", "fake b0c fac cloud today",
+                     "fake b0c fac djvn today", "fake b0c fac empty today", "fake b0c clarify hoi",
+                     "fake b0c clarify du today", "fake b0c clarify chat", "fake b0c plain data today"]
+    b0c_turns = [b0c_turn("n%d" % (i + 1), q, i) for i, q in enumerate(b0c_questions)]
+    b0c_approved = [b0c_fixture("G1", b0c_questions[0], 0, dict(data_kv)),
+                    b0c_fixture("G2", b0c_questions[1], 1, dict(data_kv)),
+                    b0c_fixture("G3", b0c_questions[2], 2, dict(data_kv)),
+                    b0c_fixture("G4", b0c_questions[3], 3, dict(data_kv)),
+                    b0c_fixture("G5", b0c_questions[4], 4, dict(data_kv)),
+                    b0c_fixture("G6", b0c_questions[5], 5, {"loai": "hoi_lai", "chap_nhan_hoi_lai": True}),
+                    b0c_fixture("G7", b0c_questions[6], 6, dict(data_kv)),
+                    b0c_fixture("G8", b0c_questions[7], 7, {"loai": "chat"}),
+                    b0c_fixture("G9", b0c_questions[8], 8, dict(data_kv))]
+    b0c_rows = {
+        "n1": run_row("n1", filter_factory_that("TMS")),
+        "n2": run_row("n2", filter_factory_that("FAC01")),
+        "n3": run_row("n3", filter_factory_that("TMS_CLOUD")),
+        "n4": run_row("n4", filter_factory_that("DJVN1")),
+        "n5": run_row("n5", filter_factory_that(None)),
+        "n6": run_row("n6", clarify_that(), decision_mode="clarify"),
+        "n7": run_row("n7", data_that("production", "2026-11-04", "2026-11-04", ["line"]), decision_mode="clarify"),
+        "n8": run_row("n8", clarify_that(), decision_mode="clarify"),
+        "n9": run_row("n9", data_that("production", "2026-11-04", "2026-11-04", ["line"])),
+    }
+    b0c_by_key = {r["key"]: r for r in rg.grade_all(b0c_turns, b0c_rows, b0c_approved)["rows"]}
+    check("filter factoryCode TMS is not E7", b0c_by_key["n1"]["status"] == "DAT", b0c_by_key["n1"])
+    check("filter factoryCode FAC01 reads as TMS", b0c_by_key["n2"]["status"] == "DAT", b0c_by_key["n2"])
+    check("filter factoryCode TMS_CLOUD reads as TMS", b0c_by_key["n3"]["status"] == "DAT", b0c_by_key["n3"])
+    check("filter factoryCode DJVN1 against TMS stays E7", b0c_by_key["n4"]["status"] == "LOI" and b0c_by_key["n4"]["code"] == "E7", b0c_by_key["n4"])
+    check("plan factory empty in both places stays E7", b0c_by_key["n5"]["status"] == "LOI" and b0c_by_key["n5"]["code"] == "E7", b0c_by_key["n5"])
+    check("clarify decision with hoi_lai expected is DAT", b0c_by_key["n6"]["status"] == "DAT", b0c_by_key["n6"])
+    check("clarify decision with du_lieu expected is LOI E1", b0c_by_key["n7"]["status"] == "LOI" and b0c_by_key["n7"]["code"] == "E1" and "hoi_lai" in b0c_by_key["n7"]["rule"], b0c_by_key["n7"])
+    check("clarify decision with chat expected is LOI E10", b0c_by_key["n8"]["status"] == "LOI" and b0c_by_key["n8"]["code"] == "E10" and "hoi_lai" in b0c_by_key["n8"]["rule"], b0c_by_key["n8"])
+    check("no decision_mode keeps the data grade", b0c_by_key["n9"]["status"] == "DAT", b0c_by_key["n9"])
+    check("plan factory normalizes FAC01", rg._plan_factory({"nha_may": None, "bo_loc_khac": {"factoryCode": "FAC01"}}) == "TMS")
+    check("plan factory normalizes TMS_CLOUD", rg._plan_factory({"nha_may": None, "bo_loc_khac": {"factoryCode": "TMS_CLOUD"}}) == "TMS")
+    check("plan factory normalizes FAC01_CLOUD", rg._plan_factory({"nha_may": "", "bo_loc_khac": {"factoryCode": "FAC01_CLOUD"}}) == "TMS")
+    check("plan factory normalizes DJVN1", rg._plan_factory({"nha_may": None, "bo_loc_khac": {"factoryCode": "DJVN1"}}) == "DJVN")
+    check("plan factory prefers a set nha_may", rg._plan_factory({"nha_may": "DJVN1", "bo_loc_khac": {"factoryCode": "FAC01"}}) == "DJVN1")
+    check("plan factory empty in both places is None", rg._plan_factory({"nha_may": None, "bo_loc_khac": None}) is None)
+    graded_src = data_that("production", "2026-11-04", "2026-11-04", ["line"])
+    graded_out = rg._graded_that(run_row("x", graded_src, decision_mode="clarify"), graded_src)
+    check("graded that maps a clarify decision to hoi_lai", graded_out["loai"] == "hoi_lai" and graded_src["loai"] == "du_lieu")
+    graded_src2 = filter_factory_that("FAC01")
+    graded_out2 = rg._graded_that(run_row("y", graded_src2), graded_src2)
+    check("graded that fills the plan factory from the filter", graded_out2["ke_hoach"]["nha_may"] == "TMS" and graded_src2["ke_hoach"]["nha_may"] is None)
 
     def reanchored(kv, question, orig, ran, entity="production"):
         out, reason = hq.reanchor_expected(kv, {"cau": question, "thoi_diem_vn": orig}, ran, entity=entity)

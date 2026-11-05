@@ -84,6 +84,58 @@ def _norm(text):
     return " ".join(str(text or "").split()).lower()
 
 
+def _normalized_factory(value):
+    """Factory code -> canonical factory, through the shared grader function."""
+    if hq is not None and hasattr(hq, "_nha_may"):
+        return hq._nha_may(value)
+    return str(value or "").strip().upper()
+
+
+def _plan_factory(plan):
+    """Factory of a plan: nha_may when set, else the factoryCode filter.
+
+    The filter code is normalized through the same function the grader
+    uses for nha_may, so FAC01 and TMS_CLOUD both read as TMS and DJVN1
+    reads as DJVN. Returns None when the plan names no factory at all.
+    """
+    if not isinstance(plan, dict):
+        return None
+    if str(plan.get("nha_may") or "").strip():
+        return plan.get("nha_may")
+    other = plan.get("bo_loc_khac") if isinstance(plan.get("bo_loc_khac"), dict) else {}
+    code = other.get("factoryCode")
+    if not code:
+        return None
+    return _normalized_factory(code) or None
+
+
+def _graded_that(row, that):
+    """The answer dict as graded, built once before any comparison.
+
+    The effective kind of the row (measurement fix (c), shared with
+    replay_real_turns.effective_kind) replaces the recorded kind: a
+    clarify decision is a clarification answer (hoi_lai) even when the
+    converted answer kept loai du_lieu. A plan whose nha_may is empty
+    takes its factory from bo_loc_khac.factoryCode (see _plan_factory).
+    The recorded answer itself is never mutated.
+    """
+    graded = that
+    plan = that.get("ke_hoach") if isinstance(that.get("ke_hoach"), dict) else None
+    loai = rr.effective_kind(row)
+    if loai is not None and loai != that.get("loai"):
+        graded = dict(graded)
+        graded["loai"] = loai
+    if plan is not None:
+        factory = _plan_factory(plan)
+        if factory is not None and factory != plan.get("nha_may"):
+            if graded is that:
+                graded = dict(graded)
+            graded_plan = dict(plan)
+            graded_plan["nha_may"] = factory
+            graded["ke_hoach"] = graded_plan
+    return graded
+
+
 def _cham_code(reasons, expected_loai, actual_loai):
     for reason in reasons or []:
         if reason.startswith(("ghi chu:", "can cham tay:", "mot_phan:")):
@@ -155,7 +207,7 @@ def grade_turn(turn, row, match, prior_questions, prev_fields=None, prev_is_chat
         rebuilt, reason = mod.reanchor_expected(ky_vong, match, row.get("ran_at"), entity=fields.get("entity"))
         if rebuilt is None:
             return {"key": key, "status": "CAN_NGUOI", "code": "N2", "rule": "reanchor:%s" % reason, "origin": origin}
-        passed, reasons = mod.cham(rebuilt, that, so_ngay=True)
+        passed, reasons = mod.cham(rebuilt, _graded_that(row, that), so_ngay=True)
         if passed:
             return {"key": key, "status": "DAT", "code": "-", "rule": "cham_pass", "origin": origin}
         code = _cham_code(reasons, ky_vong.get("loai"), fields.get("loai"))
