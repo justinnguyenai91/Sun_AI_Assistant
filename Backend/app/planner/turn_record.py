@@ -258,6 +258,17 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
         pkh = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
         pht = pkh.get("hien_thi") if isinstance(pkh.get("hien_thi"), dict) else {}
         dm = pht.get("ten_ma")
+    if not (isinstance(dm, str) and dm.strip()) and kind == "about_result":
+        # Fallback channel, same scope as the selector's note (about-the-result turns
+        # only): the validated frame of this turn is still reachable even when the
+        # branch that produced the plan never noted the mode (cached or rule plans).
+        try:
+            from app.planner.tool_selector import khung_luot as _kl_dm
+            _kf = _kl_dm() or {}
+            _kht = _kf.get("hien_thi") if isinstance(_kf, dict) else None
+            dm = _kht.get("ten_ma") if isinstance(_kht, dict) else None
+        except Exception:  # noqa: BLE001 - no frame reachable -> the record simply has none
+            dm = None
     if isinstance(dm, str) and dm.strip():
         rec["display_mode"] = dm.strip()
     n = _rows(payload)
