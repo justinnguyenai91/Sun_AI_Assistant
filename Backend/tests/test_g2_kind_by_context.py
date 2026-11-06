@@ -440,4 +440,28 @@ _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing
                   {"factory_code": "FAC01", "history": []}, _FR_F, "số serial mà") or {}
 check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
 
+# ---------------------------------------------------------------- section G
+# G: a bare subject right after an ask-back is the user naming the subject, not asking how to do
+# anything; a follow-up question inside an ongoing guidance conversation stays chat, because the
+# topic is already in the history (ask-back boundary: only unresolvable topics are asked back).
+_HD = {"loai_cau": "huong_dan", "chu_the": "cach_dung", "chi_so": [], "doi_tuong": []}
+_ASK_CTX = {"history": [turn("TMS", "ask_back")]}
+_CHAT_CTX = {"history": [turn("Quản lý trả hàng ấy", "chat")]}
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "purchase order cua TMS") or {}
+check("G_bare_topic_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "quy trình spare part") or {}
+check("G_process_topic_after_askback_stays_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, _CHAT_CTX, _HD, "purchase order cua TMS") or {}
+check("G_bare_topic_after_chat_stays_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "purchase order cua TMS là gì ?") or {}
+check("G_bare_topic_with_question_mark_stays_chat", _p == {"kind": "chat"}, str(_p))
+_CL_G = {"kind": "clarify", "tool": "", "missing": ["doi_tuong"]}
+_FC_G = {"loai_cau": "hoi_lai", "tham_chieu_cau_truoc": True, "chi_so": [], "doi_tuong": []}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("G_followup_question_in_chat_conversation_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("sản lượng hôm nay", "data")]}, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("G_followup_question_after_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó") or {}
+check("G_followup_fragment_in_chat_conversation_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

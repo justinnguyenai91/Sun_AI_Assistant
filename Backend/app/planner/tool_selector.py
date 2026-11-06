@@ -1268,6 +1268,41 @@ def _bare_fragment_followup(frame: Any, question: str) -> bool:
     return not (words & _FRAGMENT_QUESTION_WORDS)
 
 
+def _last_record_type(ctx: Any) -> Optional[str]:
+    """question_type of the newest turn record in the selector window, else None."""
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type"):
+            return str(rec["question_type"])
+    return None
+
+
+# How-to / process markers (accent-stripped, space-padded): a topic carrying one of these is a
+# guidance topic; a bare topic without any of them is only a named subject.
+_HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " dang ky ",
+                " cach ", " how to ", " how do ", " process ", " procedure ", " guide ")
+
+
+def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) -> bool:
+    """A bare subject phrase (no question mark, no how-to or process wording, no metric, no tool)
+    said right after the system asked back for a topic. The user is naming the subject, not asking
+    how to do anything; a subject alone is still not a complete request, so the ask-back stands.
+    A topic headed by a process word, or one following a normal turn, is untouched."""
+    if not isinstance(khung, dict) or obj.get("tool"):
+        return False
+    if [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]:
+        return False
+    q = str(question or "")
+    if "?" in q:
+        return False
+    from .domain_registry import _bo_dau
+    plain = " " + _bo_dau(q.lower()) + " "
+    if any(m in plain for m in _HOW_MARKERS):
+        return False
+    return _last_record_type(ctx) == "ask_back"
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1279,6 +1314,10 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
     # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
     if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
+        if kind == "chat" and _bare_topic_after_askback(obj, khung, ctx, question):
+            # The model read a bare subject after an ask-back as a how-to topic; it names no
+            # process and asks nothing, so the topic ask-back stands (see the helper).
+            return {"kind": "clarify", "missing": ["topic"]}
         if kind != "chat":
             logger.info("[Schema] how-to frame (cach_dung) -> chat")
         return {"kind": "chat"}
@@ -1318,6 +1357,13 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # requires_one keys missing, and the data checks below decide (aggregate / named).
             obj = dict(obj, tool=_ct["name"], missing=list(_req))
             _cm = list(_req)
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict) \
+                and khung.get("tham_chieu_cau_truoc") is True and "?" in str(question or "") \
+                and _last_record_type(ctx) == "chat":
+            # A real question about the subject already under discussion in an ongoing guidance
+            # conversation: the topic is in the history, so there is nothing to ask back for.
+            # The ask-back boundary only covers topics that cannot be resolved from history.
+            return {"kind": "chat"}
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
         kind = "data"
