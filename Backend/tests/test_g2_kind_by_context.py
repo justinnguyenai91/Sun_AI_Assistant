@@ -571,4 +571,20 @@ try:
 finally:
     _ts_kl.set(None)
 
+# --- K (M3G-VONG-5): a turn naming only a factory is not a guidance topic -------
+# The ticket for such a turn carries the factory verbatim and nothing else; the
+# model sometimes still labels it huong_dan. A factory alone asks nothing, so the
+# topic ask-back stands. A turn that adds any content word, a metric or an object
+# keeps the chat plan.
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS"}, "TMS")
+check("K_factory_only_turn_is_clarify", (plan or {}).get("kind") == "clarify"
+      and (plan or {}).get("missing") == ["topic"], str(plan))
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS"}, "quy trình TMS")
+check("K_factory_with_process_word_stays_chat", (plan or {}).get("kind") == "chat", str(plan))
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS", "chi_so": ["san_luong"]}, "TMS")
+check("K_factory_with_metric_stays_chat", (plan or {}).get("kind") == "chat", str(plan))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

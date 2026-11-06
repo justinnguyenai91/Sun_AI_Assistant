@@ -1351,6 +1351,24 @@ _HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " da
                 " cach ", " how to ", " how do ", " process ", " procedure ", " guide ")
 
 
+def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
+    """The turn names a factory and nothing else: the ticket's factory is
+    set verbatim while every word of the question belongs to that factory
+    name. A factory alone is not a guidance topic, whichever kind the
+    model gave the turn."""
+    khung = khung if isinstance(khung, dict) else {}
+    verbatim = str(khung.get("nha_may_nguyen_van") or "").strip()
+    if not verbatim:
+        return False
+    if khung.get("chi_so") or khung.get("doi_tuong"):
+        return False
+    from .domain_registry import _bo_dau
+    factory_words = set(_bo_dau(verbatim.lower()).split())
+    words = [w.strip("?.,!") for w in _bo_dau(str(question or "").lower()).split()]
+    words = [w for w in words if w]
+    return bool(words) and all(w in factory_words for w in words)
+
+
 def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) -> bool:
     """A bare subject phrase (no question mark, no how-to or process wording, no metric, no tool)
     said right after the system asked back for a topic. The user is naming the subject, not asking
@@ -1381,6 +1399,10 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
     # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
     if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
+        if kind == "chat" and _factory_only_turn(question, khung):
+            # The turn names only a factory; that is not a how-to topic, so
+            # the topic ask-back stands (see the helper).
+            return {"kind": "clarify", "missing": ["topic"]}
         if kind == "chat" and _bare_topic_after_askback(obj, khung, ctx, question):
             # The model read a bare subject after an ask-back as a how-to topic; it names no
             # process and asks nothing, so the topic ask-back stands (see the helper).
