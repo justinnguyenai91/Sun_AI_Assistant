@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 logger = logging.getLogger(__name__)
 
 _TICKET_MARKERS = ("cong_cu", "chi_so", "doi_tuong", "pham_vi")
-_THIEU_TO_MISSING = {"nha_may": "factory", "chu_de": "topic"}
+_THIEU_TO_MISSING = {"nha_may": "factory", "chu_de": "topic", "doi_tuong": "doi_tuong"}
 
 
 def _first_number_text(text: str) -> str:

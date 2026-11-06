@@ -98,6 +98,19 @@ out4 = ta.to_legacy_obj(t4)
 check("hoi_lai tool empty", out4.get("tool") is None)
 check("missing factory from thieu", "factory" in (out4.get("missing") or []), out4.get("missing"))
 
+# Every thieu value of the ticket must reach the legacy missing list: an unmapped
+# value is dropped silently and the validator's clarify branches never see it.
+t4b = ticket(loai_cau="hoi_lai", thieu=["doi_tuong"])
+check("missing doi_tuong from thieu", "doi_tuong" in (ta.to_legacy_obj(t4b).get("missing") or []),
+      ta.to_legacy_obj(t4b).get("missing"))
+t4c = ticket(loai_cau="hoi_lai", thieu=["chu_de"])
+check("missing topic from thieu chu_de", "topic" in (ta.to_legacy_obj(t4c).get("missing") or []),
+      ta.to_legacy_obj(t4c).get("missing"))
+from app.planner import ticket_schema as _tsch  # noqa: E402
+_thieu_enum = set(_tsch.ticket_enums().get("thieu") or [])
+check("every thieu enum value is mapped", _thieu_enum <= set(ta._THIEU_TO_MISSING),
+      str(sorted(_thieu_enum - set(ta._THIEU_TO_MISSING))))
+
 t5 = ticket(loai_cau="khong_co_loai_nay")
 check("unknown loai_cau passes through", ta.to_legacy_obj(t5) == t5)
 
