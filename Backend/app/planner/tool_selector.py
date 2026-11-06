@@ -2995,7 +2995,13 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         from .turn_record import has_table as _ht_g2, table_on_screen as _tos_g2
         _info_g2 = _tos_g2(ctx.get("history"))
         _frame_g2 = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
-        if _info_g2 is not None and not _ht_g2(_info_g2):
+        # A turn that itself asks for a display form (frame hien_thi.bieu_do)
+        # is not a comment on a stale table: the app chart gate reads that
+        # frame field for about_result and chat alike and answers the
+        # no-table case itself, so downgrading here would only erase the
+        # chart request the frame carries.
+        _bd_g2 = ((_frame_g2.get("hien_thi") or {}).get("bieu_do")) if isinstance(_frame_g2, dict) else None
+        if _info_g2 is not None and not _ht_g2(_info_g2) and not _bd_g2:
             logger.info("[Schema] about_result without a table on screen -> chat")
             plan = {"kind": "chat"}
         elif _info_g2 is not None and _feedback_only_about_result(plan, _frame_g2, user_input):

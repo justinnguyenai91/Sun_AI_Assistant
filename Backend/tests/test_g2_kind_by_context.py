@@ -327,4 +327,28 @@ check("K_clarify_other_slot_topic", _k == {"kind": "clarify", "missing": ["topic
 _k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _kctx, None, "x")
 check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
 
+# C chart request (M3G-VONG-3): an about_result whose own turn frame asks
+# for a display form (hien_thi.bieu_do) is not downgraded to chat when no
+# table is on screen; the same plan without a display form still is.
+def select_with_luot(text, ctx, obj, khung):
+    FAKE_CACHE.store.clear()
+    return run(ts.select(text, dict(ctx), "vi", luot={"obj": obj, "khung": khung}))
+
+
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_no_table_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do duong", dict(CTX, history=HIST_CHAT),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "line"}})
+check("C_chart_after_chat_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": ""}})
+check("C_no_display_still_chat", _pl.get("kind") == "chat", str(_pl))
+_pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
+                       {"kind": "about_result"}, {"loai_cau": "ve_ket_qua"})
+check("C_no_frame_display_still_chat", _pl.get("kind") == "chat", str(_pl))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
