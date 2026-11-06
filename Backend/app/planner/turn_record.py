@@ -299,10 +299,12 @@ async def record_display_mode(session_id: Any, frame: Any) -> None:
         return
     from app.planner import context_manager as _cm_rd
     old = await _cm_rd.context_manager.get_context(str(session_id))
-    scope = dict(old.get("last_scope_frame") or {}) if isinstance(old, dict) else {}
-    if (scope.get("hien_thi") or {}).get("ten_ma") == mode.strip():
+    old_scope = old.get("last_scope_frame") if isinstance(old, dict) else None
+    # Supervisor 06/11: the about_result path goes through the same
+    # next_scope_frame as every other turn kind (scope kept, display updated).
+    scope = _cm_rd.next_scope_frame(old_scope, frame, "about_result")
+    if scope == (old_scope or {}):
         return
-    scope["hien_thi"] = {"ten_ma": mode.strip()}
     await _cm_rd.context_manager.update_context(str(session_id), {"last_scope_frame": scope})
 
 
@@ -345,8 +347,9 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
         try:
             from app.planner import context_manager as _cm_mod
             _old = await _cm_mod.context_manager.get_context(sid)
-            _scope = dict(_old.get("last_scope_frame") or {}) if isinstance(_old, dict) else {}
-            _scope["hien_thi"] = {"ten_ma": _display_mode_save.strip()}
+            _scope = _cm_mod.next_scope_frame(
+                _old.get("last_scope_frame") if isinstance(_old, dict) else None,
+                {"hien_thi": {"ten_ma": _display_mode_save.strip()}}, "about_result")
             h.setdefault("updates", {})["last_scope_frame"] = _scope
         except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
             logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)

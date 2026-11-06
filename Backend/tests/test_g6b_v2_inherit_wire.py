@@ -16,7 +16,9 @@ and the real single save point (turn_record.save), and checks:
   A turn 2 follow-up plan params carry _scope (purchase) and _display (name)
   B turn 2 without the follow-up flag inherits nothing
   C a chat turn between two data turns does not clear the stored frame
-  D a data turn whose reply has no frame stores an empty frame (no stale keep)
+  D a data turn whose reply has no frame clears the stored scope; the display
+    preference survives (supervisor 06/11: hien_thi is kept for the whole
+    conversation — before 06/11 this line pinned a full clear)
   E the stored last_scope_frame holds only pham_vi {key: {gia_tri}} and
     hien_thi.ten_ma (never nguyen_van)
   F an ask-back turn does not clear the stored frame
@@ -264,13 +266,17 @@ one_turn("sF", "nhap kho", {"kind": "data", "tool": "nhap_kho", "args": {}, "khu
          payload={"needs_period": True, "planner_result": {"data": [], "count": 0}}, with_planner=False)
 check("F_askback_keeps_frame", saved_frame("sF") == SLIM1, str(saved_frame("sF")))
 
-# D: a data turn with no frame in the reply clears the stored frame
+# D: a data turn with no frame in the reply clears the stored SCOPE. The display
+# preference is NOT cleared (supervisor 06/11 changed the law for hien_thi only:
+# it is kept for the whole conversation until the user states another one), so
+# the stored frame keeps hien_thi and a follow-up still inherits the display
+# but no scope.
 one_turn("sD", "mua hang nhap kho thang 10, hien ten giup minh", REPLY1)
 one_turn("sD", "xuat kho cho khach hang tuan nay",
          {"kind": "data", "tool": "xuat_kho", "args": {"factory": "TMS"}, "khung": {"loai_cau": "data"}})
-check("D_no_frame_clears", saved_frame("sD") == {}, str(saved_frame("sD")))
+check("D_no_frame_clears_scope_keeps_display", saved_frame("sD") == {"hien_thi": {"ten_ma": "ten"}}, str(saved_frame("sD")))
 _, params_d = one_turn("sD", "con DJVN?", REPLY2_FOLLOW)
-check("D_followup_after_clear_no_scope", "_scope" not in params_d and "_display" not in params_d, str(params_d))
+check("D_followup_after_clear_no_scope_display_kept", "_scope" not in params_d and params_d.get("_display") == {"name_code": "ten"}, str(params_d))
 
 # G: frame cache never crosses contexts
 CTX_A = {"factory_code": "TMS", "last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}, "hien_thi": {"ten_ma": "ten"}}}
