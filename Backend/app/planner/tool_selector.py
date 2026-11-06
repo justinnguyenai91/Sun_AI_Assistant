@@ -1224,6 +1224,50 @@ def _normalize_llm_obj(obj: Any) -> Any:
     return out
 
 
+def _unique_metrics_tool(frame: Any) -> Optional[dict]:
+    """The one requires_one tool the frame's metrics point at, else None: every metric must be in
+    that tool's list and at least one metric must be that tool's alone. A shared metric alone, or a
+    set spanning several tools, names nothing."""
+    if not isinstance(frame, dict):
+        return None
+    cs = [str(x).strip() for x in (frame.get("chi_so") or []) if str(x).strip()]
+    if not cs:
+        return None
+    all_t = tools()
+    hits = []
+    for cand in all_t:
+        rq = [str(x).strip() for x in (cand.get("requires_one") or []) if str(x).strip()]
+        mets = [str(x) for x in (cand.get("metrics") or [])]
+        if not rq or not all(c in mets for c in cs):
+            continue
+        if any(all(c not in [str(y) for y in (o.get("metrics") or [])] for o in all_t if o is not cand)
+               for c in cs):
+            hits.append(cand)
+    return hits[0] if len(hits) == 1 else None
+
+
+# Interrogative words (accent-stripped) that make a follow-up a real question, not a bare fragment.
+_FRAGMENT_QUESTION_WORDS = {"sao", "gi", "nao", "baonhieu"}
+
+
+def _bare_fragment_followup(frame: Any, question: str) -> bool:
+    """A follow-up that is only a bare noun fragment: it refers to the previous turn, carries no
+    question mark and no interrogative word. The prompt's own follow-up rule (a bare metric name in
+    a follow-up asks for data) is what the model is echoing when it still files such a fragment as
+    an object ask-back; a full question ("cho 1 may thi sao ?") is not a fragment."""
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return False
+    q = str(question or "")
+    if "?" in q:
+        return False
+    from .domain_registry import _bo_dau
+    plain = _bo_dau(q.lower()).replace(" ", "")
+    if "baonhieu" in plain:
+        return False
+    words = {_bo_dau(w) for w in q.lower().split()}
+    return not (words & _FRAGMENT_QUESTION_WORDS)
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1267,6 +1311,13 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
                         _ct, _cm, _req = _cand, list(_rq), list(_rq)
                         obj = dict(obj, tool=_cand["name"], missing=list(_rq))
                         break
+        if _ct and _cm and set(_cm) <= {"doi_tuong"} and not all(m in _req for m in _cm) \
+                and _bare_fragment_followup(khung, question):
+            # A bare fragment follow-up that names a tool is a continuation of the previous data
+            # question, not an object ask-back: route it as a data plan of that tool with its
+            # requires_one keys missing, and the data checks below decide (aggregate / named).
+            obj = dict(obj, tool=_ct["name"], missing=list(_req))
+            _cm = list(_req)
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
         kind = "data"
@@ -1275,6 +1326,14 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         return {"kind": kind, "phep_tinh": spec} if spec else {"kind": kind}
 
     t = tool_by_name(obj.get("tool"))
+    if not t:
+        # The model declared a data question but named no tool: the frame's metrics can still name
+        # it, under the same unique-metric rule the clarify path uses. Shared or mixed metrics
+        # name nothing and the answer stays unusable, exactly as before.
+        _cand = _unique_metrics_tool(_frame_for_validate(obj, ctx, khung))
+        if _cand:
+            t = _cand
+            obj = dict(obj, tool=_cand["name"])
     if not t:
         logger.info("[Schema] cong cu khong co trong danh sach: %s", obj.get("tool"))
         return None

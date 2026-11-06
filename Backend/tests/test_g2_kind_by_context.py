@@ -403,4 +403,41 @@ check("E_bare_serial_question_stays_topic", _p == {"kind": "clarify", "missing":
 _p = _clarify_plan(["doi_tuong"], dict(_fr, chieu=[], tham_chieu_cau_truoc=True))
 check("E_followup_serial_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial", str(_p))
 
+# F serial tool naming (M3G-VONG-4): a data answer that names no tool still
+# gets its tool from the frame's metrics under the unique-metric rule; a
+# clarify that names the tool but files a bare fragment follow-up as an
+# object ask-back is a continuation of the previous data question. Shared
+# or mixed metrics, a full question, and a non-follow-up stay as they were.
+def _data_plan(tool, khung, ctx=None, question="x"):
+    return ts._validate({"kind": "data", "tool": tool, "args": {}},
+                        ctx or {"factory_code": "FAC01", "history": []}, khung, question) or {}
+
+
+_FR_S = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": ["line"],
+         "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}}
+_p = _data_plan("", _FR_S, question="hom nay co bao nhieu so serial cho tung line")
+check("F_data_no_tool_unique_metric_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+check("F_data_no_tool_shared_metric_unusable", _data_plan("", dict(_FR_S, chi_so=["actual_production_qty"])) == {},
+      str(_data_plan("", dict(_FR_S, chi_so=["actual_production_qty"]))))
+check("F_data_no_tool_mixed_metrics_unusable", _data_plan("", dict(_FR_S, chi_so=["so_serial", "defect_count"])) == {},
+      str(_data_plan("", dict(_FR_S, chi_so=["so_serial", "defect_count"]))))
+_HIST_SER = [turn("so serial cho tung line hom nay", "data", rows=5, day=TODAY, tool="dem_serial")]
+_FR_F = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
+         "tham_chieu_cau_truoc": True, "thoi_gian": {"kieu": "khong_co"}}
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER}, _FR_F, "số serial mà") or {}
+check("F_fragment_followup_named_tool_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER}, _FR_F, "cho 1 máy thì sao ?") or {}
+check("F_full_question_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER},
+                  dict(_FR_F, tham_chieu_cau_truoc=False), "số serial mà") or {}
+check("F_fragment_not_followup_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_F, "số serial mà") or {}
+check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
