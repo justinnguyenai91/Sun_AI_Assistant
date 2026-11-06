@@ -3486,6 +3486,16 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     # 1B: the metric keys the LLM read (khung.chi_so); DecisionEngine keeps them only when the catalog's default
     # template for the plan cannot provide them (e.g. defect_percent needs the production join).
     _kh = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
+    _ht = _kh.get("hien_thi") if isinstance(_kh.get("hien_thi"), dict) else {}
+    if not str(_ht.get("ten_ma") or "").strip():
+        _kl = khung_luot() or {}
+        _ht2 = _kl.get("hien_thi") if isinstance(_kl.get("hien_thi"), dict) else {}
+        if str(_ht2.get("ten_ma") or "").strip():
+            # The display mode is a conversation setting: it lives on the turn frame
+            # (khung_luot) once set, while the plan's own frame is rebuilt per ticket
+            # and usually carries no display block. Without this fallback the plan
+            # frame shadows the setting and the executed plan loses it.
+            _kh = dict(_kh, hien_thi=_ht2)
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
     if _cs:
         params["_frame_metrics"] = _cs

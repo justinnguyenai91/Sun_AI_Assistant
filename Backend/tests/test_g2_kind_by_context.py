@@ -610,4 +610,25 @@ plan = ts._validate({"kind": "clarify", "missing": []},
                     {"chua_hieu": [{"nguyen_van": "xyz", "loai": "ky"}]}, "mã màn hình đó là gì ?")
 check("L_chua_hieu_non_object_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
 
+# --- M (M3G-VONG-5): the executed plan inherits the turn frame's display mode ----
+# to_semantic_plan reads the plan's own frame first; that frame is rebuilt per ticket
+# and usually has no display block, so the conversation's display setting on
+# khung_luot must still reach the executed plan's _display param.
+_ts_kl.set({"hien_thi": {"ten_ma": "ten"}})
+try:
+    _sp = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                               "args": {"factory": "FAC01"}, "khung": {"chi_so": []}}, "TMS tháng 10")
+    check("M_semantic_plan_display_from_turn_frame",
+          ((_sp.get("params") or {}).get("_display") or {}).get("name_code") == "ten", str(_sp.get("params")))
+    _sp2 = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                                "args": {"factory": "FAC01"},
+                                "khung": {"hien_thi": {"ten_ma": "ma"}}}, "TMS tháng 10")
+    check("M_semantic_plan_own_display_wins",
+          ((_sp2.get("params") or {}).get("_display") or {}).get("name_code") == "ma", str(_sp2.get("params")))
+finally:
+    _ts_kl.set(None)
+_sp3 = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                            "args": {"factory": "FAC01"}, "khung": {}}, "TMS tháng 10")
+check("M_semantic_plan_no_display_anywhere", "_display" not in (_sp3.get("params") or {}), str(_sp3.get("params")))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
