@@ -1268,6 +1268,31 @@ def _bare_fragment_followup(frame: Any, question: str) -> bool:
     return not (words & _FRAGMENT_QUESTION_WORDS)
 
 
+def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
+    """The scope frame a new turn inherits from: the stored scope frame,
+    completed with the display mode when an earlier turn set one. The mode
+    a user picks for the result on screen (name instead of code) is sticky
+    until they change it, and the turn that set it records it on its turn
+    record, which rides with the message history — a channel that survives
+    independently of the session scope store."""
+    base = ctx.get("last_scope_frame") if isinstance(ctx, dict) else None
+    out: Dict[str, Any] = dict(base) if isinstance(base, dict) else {}
+    ht = out.get("hien_thi") if isinstance(out.get("hien_thi"), dict) else {}
+    if isinstance(ht.get("ten_ma"), str) and ht.get("ten_ma").strip():
+        return out
+    hist = ctx.get("history") if isinstance(ctx, dict) else None
+    if isinstance(hist, list):
+        from . import turn_record as _tr_hd
+        for turn in reversed(hist):
+            rec = _tr_hd.record_of(turn)
+            if isinstance(rec, dict):
+                dm = rec.get("display_mode")
+                if isinstance(dm, str) and dm.strip():
+                    out["hien_thi"] = {"ten_ma": dm.strip()}
+                    return out
+    return out
+
+
 def _note_display_mode(frame: Any) -> None:
     """Note the name/code display mode an about_result turn's validated frame carries, while
     that frame is the current one: the exit save records it into the stored scope frame
@@ -2869,7 +2894,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
-        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_scope_frame"))
+        kh = kiem_khung(obj, user_input, ctx, khung_truoc=_scope_frame_with_history_display(ctx))
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
         if che_do_thoi_gian() == "bong":
             _log_so_sanh_thoi_gian(kh, user_input)

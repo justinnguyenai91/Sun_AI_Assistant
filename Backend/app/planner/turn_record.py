@@ -253,6 +253,13 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
         _pay_missing = [m for m in _pay_missing if isinstance(m, str) and m]
         _plan_missing = [m for m in (plan.get("missing") or []) if isinstance(m, str) and m]
         rec["asked_back_missing"] = _pay_missing or _plan_missing or ["period"]
+    dm = h.get("display_mode")
+    if not (isinstance(dm, str) and dm.strip()):
+        pkh = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+        pht = pkh.get("hien_thi") if isinstance(pkh.get("hien_thi"), dict) else {}
+        dm = pht.get("ten_ma")
+    if isinstance(dm, str) and dm.strip():
+        rec["display_mode"] = dm.strip()
     n = _rows(payload)
     if isinstance(n, int):
         rec["rows"] = n
