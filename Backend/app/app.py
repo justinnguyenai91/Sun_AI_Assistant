@@ -4236,7 +4236,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # A display turn writes no planner plan: record its mode into the stored
             # scope frame now, while the session id is at hand (the exit save and the
             # data-turn context writer both miss it otherwise).
-            await _tr_sel.record_display_mode(session_id, tool_selector.khung_luot())
+            await _tr_sel.record_display_mode(session_id, tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else tool_selector.khung_luot())
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
         # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho

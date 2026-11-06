@@ -102,6 +102,7 @@ _p = select_with_luot("doi sang xem ten nha cung cap di", {"factory_code": "FAC0
                       {"kind": "about_result", "khung": dict(KH_DISP)}, dict(KH_DISP)) or {}
 check("A_display_turn_about_result", _p.get("kind") == "about_result", str(_p))
 check("A_selector_notes_mode", (tr._holder() or {}).get("display_mode") == "ten", str(tr._holder()))
+check("A2_about_plan_carries_frame", (_p.get("khung") or {}).get("hien_thi", {}).get("ten_ma") == "ten", str(_p.get("khung")))
 
 # --- the follow-up data turn inherits the mode into its frame ---------
 CTX2 = {"factory_code": "FAC01", "last_entity": "goods_receipt",
@@ -142,6 +143,7 @@ if _pwf is not None:
     _own = {"kind": "data", "khung": {"hien_thi": {"ten_ma": "ma"}}}
     check("E_own_frame_kept", _pwf(_own, {"hien_thi": {"ten_ma": "ten"}}) is _own)
     check("E_non_data_untouched", _pwf({"kind": "chat"}, {"hien_thi": {"ten_ma": "ten"}}) == {"kind": "chat"})
+    check("E_about_result_gets_frame", ((_pwf({"kind": "about_result"}, {"hien_thi": {"ten_ma": "ten"}}).get("khung") or {}).get("hien_thi") or {}).get("ten_ma") == "ten")
     check("E_no_frame_untouched", _pwf({"kind": "data"}, None) == {"kind": "data"})
 
 

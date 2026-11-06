@@ -1323,7 +1323,7 @@ def _plan_with_frame(plan: Any, frame: Any) -> Any:
     that carries its own validated frame is read the same way in
     every context. A plan already carrying a frame (a cached plan
     restored with its own) is left untouched."""
-    if isinstance(plan, dict) and plan.get("kind") == "data" \
+    if isinstance(plan, dict) and plan.get("kind") in ("data", "about_result") \
             and isinstance(frame, dict) and frame \
             and not isinstance(plan.get("khung"), dict):
         plan = dict(plan)
