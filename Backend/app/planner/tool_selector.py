@@ -1246,6 +1246,61 @@ def _unique_metrics_tool(frame: Any) -> Optional[dict]:
     return hits[0] if len(hits) == 1 else None
 
 
+def _metrics_named_in_unresolved(frame: Any) -> List[str]:
+    """Metric codes the frame's unresolved (chua_hieu) chi_so phrases name in
+    the user's own words. A phrase token that occurs in one tool's metric
+    codes and in no other tool's (read from the configured catalog) names
+    that tool's metric: the model tagged the phrase as a metric it could
+    not resolve, and the catalog says which metric its words belong to."""
+    if not isinstance(frame, dict):
+        return []
+    phrases = [str(c.get("nguyen_van") or "") for c in (frame.get("chua_hieu") or [])
+               if isinstance(c, dict) and str(c.get("loai") or "") == "chi_so"]
+    if not phrases:
+        return []
+    from .domain_registry import _bo_dau
+    toks = set()
+    for p in phrases:
+        toks.update(t for t in re.split(r"[^a-z0-9]+", _bo_dau(p.lower())) if t)
+    if not toks:
+        return []
+    owners: Dict[str, set] = {}
+    for t in tools():
+        for code in (t.get("metrics") or []):
+            for tok in str(code).split("_"):
+                owners.setdefault(tok, set()).add(str(t.get("name") or ""))
+    out: List[str] = []
+    for t in tools():
+        for code in (t.get("metrics") or []):
+            code = str(code)
+            if code not in out and any(tok in toks and owners.get(tok) == {str(t.get("name") or "")}
+                                       for tok in code.split("_")):
+                out.append(code)
+    return out
+
+
+def _turn_anchored(frame: Any, question: str) -> bool:
+    """The turn stands on its own as a data question: the frame carries a
+    breakdown or a follow-up reference, the frame states its own period, or
+    the question's own words carry a breakdown the registry reads (the same
+    signals _aggregate_plan treats as an aggregate turn)."""
+    if isinstance(frame, dict):
+        if [c for c in (frame.get("chieu") or []) if str(c).strip()]:
+            return True
+        if frame.get("tham_chieu_cau_truoc") is True:
+            return True
+        tg = frame.get("thoi_gian")
+        if isinstance(tg, dict) and str(tg.get("kieu") or "") not in ("", "khong_co", "khong_ro"):
+            return True
+    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+        try:
+            from .domain_registry import get_registry
+            return bool(get_registry().parse_group_by(question))
+        except Exception as e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
+            logger.warning("[Schema] anchor breakdown check failed: %s", e)
+    return False
+
+
 # Interrogative words (accent-stripped) that make a follow-up a real question, not a bare fragment.
 _FRAGMENT_QUESTION_WORDS = {"sao", "gi", "nao", "baonhieu"}
 
@@ -1442,9 +1497,28 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # The model read a bare subject after an ask-back as a how-to topic; it names no
             # process and asks nothing, so the topic ask-back stands (see the helper).
             return {"kind": "clarify", "missing": ["topic"]}
-        if kind != "chat":
-            logger.info("[Schema] how-to frame (cach_dung) -> chat")
-        return {"kind": "chat"}
+        _ef_cd = _frame_for_validate(obj, ctx, khung)
+        _cand_cd = _unique_metrics_tool(_ef_cd) if kind == "chat" else None
+        if _cand_cd and _turn_anchored(_ef_cd, question):
+            # The frame the model filed as how-to still names one tool's
+            # metrics and anchors the turn (its own period, a breakdown):
+            # that is a data question mislabeled, not a how-to topic, and
+            # the data checks below decide it.
+            obj = dict(obj, tool=_cand_cd["name"], missing=[])
+            kind = "data"
+        else:
+            if kind != "chat":
+                logger.info("[Schema] how-to frame (cach_dung) -> chat")
+            return {"kind": "chat"}
+    if kind == "chat":
+        # Same mislabel without the how-to frame: a chat / out-of-scope label
+        # whose frame names one tool's metrics and anchors the turn is a data
+        # question for that tool; the data checks below decide it.
+        _ef = _frame_for_validate(obj, ctx, khung)
+        _cand = _unique_metrics_tool(_ef)
+        if _cand and _turn_anchored(_ef, question):
+            obj = dict(obj, tool=_cand["name"], missing=[])
+            kind = "data"
     if kind == "clarify":
         # 1B-G2 (S2): a clarify that names a tool and misses only requires_one keys of that tool is a data plan
         # with those keys missing; the data checks below decide whether they really are (aggregate, named object).
@@ -1494,6 +1568,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # The frame read here is the effective one, as in the named-tool
             # translation above.
             _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
+            if not _cs:
+                # The model listed no metric code but tagged a metric phrase
+                # as unresolved: the catalog reading of that phrase (see the
+                # helper) can still name the metrics.
+                _cs = _metrics_named_in_unresolved(_dk)
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
             # A breakdown phrase in the question's own words ("cho tung line")
