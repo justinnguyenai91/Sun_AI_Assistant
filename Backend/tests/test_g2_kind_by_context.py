@@ -539,4 +539,36 @@ check("I_stored_mode_wins_over_history",
 check("I_no_mode_anywhere_unchanged",
       ts._scope_frame_with_history_display({"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}, "history": [turn("x", "data")]}) == {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}})
 
+# ---------------------------------------------------------------- section J
+# J (VONG-5): the newest record does not always show what the conversation is about — a
+# guidance turn that internally re-ran a query is recorded as data. A direct follow-up
+# question about the subject under discussion is still chat when the window holds a chat
+# turn and the system is not itself waiting for a topic; a bare fragment, a window with
+# no chat turn, or a pending ask-back keep the topic ask-back.
+_MIX_CTX = {"history": [turn("huong dan tra hang", "chat"), turn("ten man hinh tieng anh ay", "chat"),
+                        turn("khong co man hinh do ca", "data")]}
+_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_chat_window_newest_data_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("huong dan tra hang", "chat"), turn("TMS", "ask_back")]},
+                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó") or {}
+check("J_fragment_chat_window_newest_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("san luong hom nay", "data"), turn("loi hom nay", "data")]},
+                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_no_chat_in_window_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# J/H: the turn record carries the display mode from the validated frame of an
+# about_result turn even when nobody noted it (cached / rule-produced plans).
+_ts_kl = ts._khung_luot
+_ts_kl.set({"hien_thi": {"ten_ma": "ten"}})
+try:
+    tr.begin(); tr.note_plan({"kind": "about_result"})
+    _rec_j = tr.build({})
+    check("J_record_display_mode_from_turn_frame", isinstance(_rec_j, dict) and _rec_j.get("display_mode") == "ten", str(_rec_j))
+    tr.begin(); tr.note_plan({"kind": "data", "tool": "nhap_kho"})
+    _rec_j2 = tr.build({})
+    check("J_data_record_has_no_display_mode", isinstance(_rec_j2, dict) and not _rec_j2.get("display_mode"), str(_rec_j2))
+finally:
+    _ts_kl.set(None)
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
