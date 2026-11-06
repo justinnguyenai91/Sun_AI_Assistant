@@ -1244,6 +1244,25 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         _ct = tool_by_name(obj.get("tool"))
         _cm = [str(m).strip() for m in (obj.get("missing") or []) if str(m).strip()]
         _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
+            # The model asked back for an object without naming a tool, but the
+            # frame's metrics can name it: when every metric belongs to one
+            # requires_one tool and at least one metric is that tool's alone,
+            # the clarify is about that tool's object, and the data checks
+            # below decide it (aggregate, named object) as for a named tool.
+            _cs = [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]
+            if _cs:
+                _all_t = tools()
+                for _cand in _all_t:
+                    _rq = [str(x).strip() for x in (_cand.get("requires_one") or []) if str(x).strip()]
+                    _mets = [str(x) for x in (_cand.get("metrics") or [])]
+                    if not _rq or not all(c in _mets for c in _cs):
+                        continue
+                    if any(all(c not in [str(y) for y in (_o.get("metrics") or [])]
+                               for _o in _all_t if _o is not _cand) for c in _cs):
+                        _ct, _cm, _req = _cand, list(_rq), list(_rq)
+                        obj = dict(obj, tool=_cand["name"], missing=list(_rq))
+                        break
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
         kind = "data"

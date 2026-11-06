@@ -376,4 +376,27 @@ check("D_word_name_kept", (_p.get("args") or {}).get("line") == "EOLE" and not _
 _p = _line_plan("L1", "FAC01")
 check("D_short_label_kept", (_p.get("args") or {}).get("line") == "L1" and not _p.get("missing"), str(_p))
 
+# E clarify without a tool (M3G-VONG-3): when the model asks back for an
+# object and names no tool, the frame's metrics can still name the tool:
+# every metric in one requires_one tool's list and at least one metric
+# exclusive to it -> the data checks decide (aggregate / named object).
+# A shared metric alone, a mixed metric set, or another missing slot
+# stays a topic ask-back.
+def _clarify_plan(missing, khung):
+    return ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": missing},
+                        {"factory_code": "FAC01", "history": []}, khung, "x") or {}
+
+
+_fr = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": ["line"],
+       "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
+_p = _clarify_plan(["doi_tuong"], _fr)
+check("E_serial_metrics_aggregate_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chi_so=["actual_production_qty"]))
+check("E_shared_metric_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chi_so=["so_serial", "defect_count"]))
+check("E_mixed_metrics_stay_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["chu_de"], _fr)
+check("E_other_slot_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
