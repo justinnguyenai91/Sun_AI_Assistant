@@ -134,6 +134,13 @@ ts._lift_time_frame({"kind": "data", "thoi_gian": dict(FRAME)})
 check("K8_counts", ts.DEM_THOI_GIAN_LECH["args"] == before["args"] + 1
       and ts.DEM_THOI_GIAN_LECH["top"] == before["top"] + 1, str(ts.DEM_THOI_GIAN_LECH))
 
+# K10 a ticket-shaped answer is not a stray copy: its top-level thoi_gian
+# is the ticket's own field, so the lift leaves the object untouched
+_tk = {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": [],
+       "thoi_gian": dict(FRAME)}
+o = ts._lift_time_frame(dict(_tk))
+check("K10_ticket_untouched", o == _tk and "khung" not in o, str(o))
+
 # M mutation
 _real = ts._lift_time_frame
 ts._lift_time_frame = lambda obj: obj

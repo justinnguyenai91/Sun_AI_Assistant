@@ -351,6 +351,25 @@ _tc3 = ticket(loai_cau="hoi_lai", thieu=["doi_tuong"],
 check("chart ticket missing an object keeps model kind",
       ta.to_legacy_obj(_tc3).get("loai_cau") == "hoi_lai")
 
+# The selector reads the model's raw answer through _extract_json before
+# the adapter ever sees it. A ticket's top-level thoi_gian is the ticket's
+# own field (SCHEMA-TONG-0611), so the legacy stray-field lift must not
+# move it into a khung the adapter never reads: after extraction the
+# ticket must still carry its time frame at the top level, and the
+# converted legacy khung must carry it too.
+import json as _json  # noqa: E402
+
+_raw = ts._extract_json(_json.dumps(_tg_ticket(
+    kieu="trong_ngay", nguyen_van="từ sáng tới giờ", vi_tri="nay",
+    bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio")))
+check("extracted ticket keeps its top-level time frame",
+      isinstance(_raw, dict)
+      and (_raw.get("thoi_gian") or {}).get("kieu") == "trong_ngay"
+      and "khung" not in _raw, _raw)
+check("extracted ticket still converts with its time frame",
+      ta.is_ticket(_raw)
+      and ((ta.to_legacy_obj(_raw).get("khung") or {}).get("thoi_gian") or {}).get("bat_dau") == "dau_ca")
+
 
 # ------------------------------------------------------------- tools lint
 # LUAT-TOM-TAT item 3: tool-contract extra descriptions are English, with

@@ -2053,7 +2053,17 @@ def _lift_time_frame(obj: dict) -> dict:
     field, so it is moved into khung (khung created with loai_cau = kind when missing). A frame
     already in khung wins; the stray copy is dropped so nothing downstream reads it as an arg.
     Structure only: no sentence text is looked at.
+
+    A ticket (SCHEMA-TONG-0611) is not a stray copy: its top-level thoi_gian
+    is the ticket's own field, read by ticket_adapter during conversion, so
+    a ticket-shaped answer (same test as ticket_adapter.is_ticket, spelled
+    out here to keep this module import-free of the adapter) is returned
+    untouched.
     """
+    if ("tool" not in obj and "kind" not in obj
+            and isinstance(obj.get("loai_cau"), str)
+            and any(k in obj for k in ("cong_cu", "chi_so", "doi_tuong", "pham_vi"))):
+        return obj
     args = obj.get("args") if isinstance(obj.get("args"), dict) else None
     stray, where = None, None
     if args is not None and "thoi_gian" in args:
