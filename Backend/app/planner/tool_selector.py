@@ -1268,6 +1268,16 @@ def _bare_fragment_followup(frame: Any, question: str) -> bool:
     return not (words & _FRAGMENT_QUESTION_WORDS)
 
 
+def _note_display_mode(frame: Any) -> None:
+    """Note the name/code display mode an about_result turn's validated frame carries, while
+    that frame is the current one: the exit save records it into the stored scope frame
+    (turn_record), so a following data turn inherits the mode instead of clearing it unseen."""
+    mode = ((frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(frame, dict) else None
+    if isinstance(mode, str) and mode.strip():
+        from . import turn_record as _tr_dm
+        _tr_dm.note_display_mode(mode)
+
+
 def _refers_to_conversation(khung: Any, question: str) -> bool:
     """The turn points back at the subject already under discussion: the validated frame marks
     it as a follow-up, or the question itself carries a demonstrative naming that subject."""
@@ -3129,7 +3139,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         kq = await _retry_when_limited(kq, user_input, ctx, locale)
     _select_failure.set(None)
     if isinstance(kq.get("plan_cache"), dict):
-        return kq["plan_cache"]
+        _pc = kq["plan_cache"]
+        if _pc.get("kind") == "about_result":
+            # A cached plan returns before the validated frame is read below; its frame was
+            # restored with it (goi_tool_select cache path), so note the display mode here too.
+            _note_display_mode(kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
+        return _pc
     obj = kq.get("obj")
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
@@ -3210,13 +3225,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         return rule_plan
     plan = reconcile_with_text(plan, user_input, ctx)
     if plan.get("kind") == "about_result":
-        # Note the display mode this turn's validated frame carries, while that frame is the
-        # current one: the exit save records it into the stored scope frame (turn_record), so a
-        # following data turn inherits the mode instead of clearing it unseen.
-        _dm = ((_frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(_frame, dict) else None
-        if isinstance(_dm, str) and _dm.strip():
-            from . import turn_record as _tr_dm
-            _tr_dm.note_display_mode(_dm)
+        _note_display_mode(_frame)
 
     logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")
