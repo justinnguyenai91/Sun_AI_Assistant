@@ -1323,16 +1323,19 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # carry no such shape and stay with the service, whose catalogue is
     # fuller than ten_goi.yaml.
     _line_v = out["args"].get("line")
-    if isinstance(_line_v, str) and len(_line_v) >= 5 and " " not in _line_v \
-            and any(c.isalpha() for c in _line_v) and any(c.isdigit() for c in _line_v):
+    _line_toks = _line_v.split() if isinstance(_line_v, str) else []
+    if _line_toks and _line_toks[0] == "LINE":
+        _line_toks = _line_toks[1:]
+    _line_c = _line_toks[0] if len(_line_toks) == 1 else ""
+    if len(_line_c) >= 5 and any(c.isalpha() for c in _line_c) and any(c.isdigit() for c in _line_c):
         _line_known = False
         try:
             from .ten_goi_map import _load as _tg_load, tim_ten_goi as _tg_find
-            _line_known = any(str(m.get("ma") or "").upper() == _line_v
+            _line_known = any(str(m.get("ma") or "").upper() == _line_c
                               for _items in _tg_load().values() for _k, _ms in _items for m in _ms
                               if m.get("loai") == "line")
             if not _line_known:
-                _line_known = bool(((_tg_find(_line_v, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
+                _line_known = bool(((_tg_find(_line_c, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
         except Exception:  # noqa: BLE001 - no catalogue -> the shape alone does not prove a line is missing
             _line_known = True
         if not _line_known:

@@ -363,6 +363,8 @@ def _line_plan(line, fac):
 
 _p = _line_plan("XYZ99", "FAC01")
 check("D_unknown_long_code_asks_line", _p.get("missing") == ["line"] and "line" not in (_p.get("args") or {}), str(_p))
+_p = _line_plan("LINE XYZ99", "FAC01")
+check("D_unknown_code_with_line_word_asks_line", _p.get("missing") == ["line"] and "line" not in (_p.get("args") or {}), str(_p))
 _p = _line_plan("ABC123", "DJVN1")
 check("D_unknown_long_code_asks_line_djvn", _p.get("missing") == ["line"], str(_p))
 _p = _line_plan("SA01", "FAC01")
