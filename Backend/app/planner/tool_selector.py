@@ -1458,6 +1458,27 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # as missing the object, so the branches below see it the same way.
             _cm = ["doi_tuong"]
         _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
+        if _ct and _req and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
+            # The ticket vocabulary names the missing object generically
+            # ("doi_tuong"); the tool names the same slot by its requires_one
+            # key. Translate only when the data checks below have something
+            # to decide with (a named or unnamed object phrase, a breakdown,
+            # or a bare fragment follow-up), so the ask-back exactly as for a
+            # legacy plan that wrote the key itself; a standalone ask-back
+            # with none of those keeps the generic topic clarify.
+            _args0 = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+            _decidable = _bare_fragment_followup(khung, question) or bool(khung.get("chieu")) \
+                or any(_named_items(khung, _m) or _one_unnamed_item_in_question(question, _args0, _m)
+                       for _m in _req)
+            if not _decidable and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+                try:
+                    from .domain_registry import get_registry as _get_reg3
+                    _decidable = bool(_get_reg3().parse_group_by(question))
+                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
+                    logger.warning("[Schema] breakdown translate check failed: %s", _e)
+            if _decidable:
+                obj = dict(obj, missing=list(_req))
+                _cm = list(_req)
         if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
             # The model asked back for an object without naming a tool, but the
             # frame's metrics can name it: when every metric belongs to one
@@ -1467,8 +1488,17 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             _cs = [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
+            # A breakdown phrase in the question's own words ("cho tung line")
+            # is an aggregate frame too, under the same reading _aggregate_plan
+            # gives it, even when the model left chieu out of the frame.
             _anchored = bool([c for c in (khung.get("chieu") or []) if str(c).strip()]) \
                 or khung.get("tham_chieu_cau_truoc") is True
+            if not _anchored and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+                try:
+                    from .domain_registry import get_registry as _get_reg2
+                    _anchored = bool(_get_reg2().parse_group_by(question))
+                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
+                    logger.warning("[Schema] breakdown anchor check failed: %s", _e)
             if _cs and _anchored:
                 _all_t = tools()
                 for _cand in _all_t:
@@ -1555,7 +1585,17 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             if phrase is not None:
                 out.setdefault("missing", []).append(m)
                 phrases[m] = phrase
-            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx, t["name"], question):
+            elif (m in llm_missing or ("doi_tuong" in llm_missing
+                                       and not _bare_fragment_followup(frame, question))) \
+                    and not _named_items(frame, m) \
+                    and not _aggregate_plan(args, frame, ctx, t["name"], question):
+                # "doi_tuong" in the ticket's missing list is the model's
+                # generic name for this same requires_one slot (see the
+                # clarify branch): it counts as the model reporting the
+                # object missing, unless the plan is an aggregate, an object
+                # is named, or the turn is a bare fragment continuing the
+                # conversation's own query. A missing entry that already
+                # names the key itself is kept under the old rule.
                 out.setdefault("missing", []).append(m)
         if phrases:
             out["missing_phrases"] = phrases

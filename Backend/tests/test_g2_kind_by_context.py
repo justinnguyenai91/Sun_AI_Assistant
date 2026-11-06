@@ -431,7 +431,12 @@ check("F_fragment_followup_named_tool_is_data", _p.get("kind") == "data" and _p.
       and not _p.get("missing"), str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": _HIST_SER}, _FR_F, "cho 1 máy thì sao ?") or {}
-check("F_full_question_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# M3G-VONG-15: the generic slot is translated to the tool's requires_one key
+# (section H), so the data checks decide this full question too: the unnamed
+# "1 may" phrase asks back for the machine (missing=["may"]), which the app
+# answers with the same ask-back as the old generic topic clarify.
+check("F_full_question_unnamed_machine_asks_machine", _p.get("kind") == "data"
+      and _p.get("missing") == ["may"], str(_p))
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": _HIST_SER},
                   dict(_FR_F, tham_chieu_cau_truoc=False), "số serial mà") or {}
@@ -439,6 +444,41 @@ check("F_fragment_not_followup_stays_topic", _p == {"kind": "clarify", "missing"
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": []}, _FR_F, "số serial mà") or {}
 check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
+
+# H generic object slot (M3G-VONG-15): the ticket's "doi_tuong" is the generic
+# name of a tool's requires_one slot (dem_serial: may). On the clarify path a
+# named tool's generic slot is translated to the tool's own key so the data
+# checks decide, and a breakdown phrase in the question's own words anchors
+# the no-tool derive the way _aggregate_plan reads it. On the data path the
+# same generic slot in missing counts as the model reporting the object
+# missing, unless the plan is an aggregate or the turn is a bare fragment
+# continuing the conversation's own query.
+_FR_H = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": [],
+         "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
+_Q_H = "hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?"
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+check("H_named_tool_generic_slot_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+check("H_no_tool_breakdown_anchor_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, "hôm nay có bao nhiêu số serial ?") or {}
+check("H_no_tool_no_anchor_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_FR_H2 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
+          "thoi_gian": {"kieu": "khong_co"}}
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H2, "bao nhiêu số serial ?") or {}
+check("H_data_generic_slot_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []},
+                  dict(_FR_H2, tham_chieu_cau_truoc=True), "số serial mà") or {}
+check("H_data_generic_slot_fragment_continues", _p.get("kind") == "data" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, dict(_FR_H2, chieu=["line"]), "bao nhiêu số serial ?") or {}
+check("H_data_generic_slot_aggregate_is_data", _p.get("kind") == "data" and not _p.get("missing"), str(_p))
 
 # ---------------------------------------------------------------- section G
 # G: a bare subject right after an ask-back is the user naming the subject, not asking how to do
