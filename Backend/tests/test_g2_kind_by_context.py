@@ -462,7 +462,14 @@ check("G_followup_question_in_chat_conversation_is_chat", _p == {"kind": "chat"}
 _p = ts._validate(dict(_CL_G), {"history": [turn("sản lượng hôm nay", "data")]}, dict(_FC_G), "mã màn hình đó là gì ?") or {}
 check("G_followup_question_after_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 _p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó") or {}
-check("G_followup_fragment_in_chat_conversation_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+check("G_followup_fragment_with_demonstrative_in_chat_is_chat", _p == {"kind": "chat"}, str(_p))
+_FC_G2 = {"loai_cau": "hoi_lai", "tham_chieu_cau_truoc": False, "chi_so": [], "doi_tuong": []}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình đó là gì ?") or {}
+check("G_question_with_demonstrative_no_frame_flag_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "screen ID or screen code ấy") or {}
+check("G_english_fragment_with_demonstrative_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình") or {}
+check("G_bare_fragment_no_reference_in_chat_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 
 # ---------------------------------------------------------------- section H
 # H: a display turn (show names instead of codes) writes no planner plan, so its display mode

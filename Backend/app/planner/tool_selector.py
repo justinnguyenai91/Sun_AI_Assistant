@@ -1268,6 +1268,15 @@ def _bare_fragment_followup(frame: Any, question: str) -> bool:
     return not (words & _FRAGMENT_QUESTION_WORDS)
 
 
+def _refers_to_conversation(khung: Any, question: str) -> bool:
+    """The turn points back at the subject already under discussion: the validated frame marks
+    it as a follow-up, or the question itself carries a demonstrative naming that subject."""
+    if isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True:
+        return True
+    words = {w.strip(".,;:!?") for w in str(question or "").lower().split()}
+    return bool(words & {"đó", "ấy"})
+
+
 def _last_record_type(ctx: Any) -> Optional[str]:
     """question_type of the newest turn record in the selector window, else None."""
     from . import turn_record as _tr
@@ -1357,12 +1366,12 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # requires_one keys missing, and the data checks below decide (aggregate / named).
             obj = dict(obj, tool=_ct["name"], missing=list(_req))
             _cm = list(_req)
-        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict) \
-                and khung.get("tham_chieu_cau_truoc") is True and "?" in str(question or "") \
-                and _last_record_type(ctx) == "chat":
-            # A real question about the subject already under discussion in an ongoing guidance
-            # conversation: the topic is in the history, so there is nothing to ask back for.
-            # The ask-back boundary only covers topics that cannot be resolved from history.
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} \
+                and _refers_to_conversation(khung, question) and _last_record_type(ctx) == "chat":
+            # A follow-up about the subject already under discussion in an ongoing guidance
+            # conversation (a question, or a fragment naming that subject with a demonstrative):
+            # the topic is in the history, so there is nothing to ask back for. The ask-back
+            # boundary only covers topics that cannot be resolved from history.
             return {"kind": "chat"}
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
