@@ -464,4 +464,57 @@ check("G_followup_question_after_data_asks_topic", _p == {"kind": "clarify", "mi
 _p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó") or {}
 check("G_followup_fragment_in_chat_conversation_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 
+# ---------------------------------------------------------------- section H
+# H: a display turn (show names instead of codes) writes no planner plan, so its display mode
+# would never reach the stored scope frame and the next data turn would clear it unseen. The
+# selector notes the mode of an about_result plan; the exit save merges it into the stored
+# scope frame, keeping the scope values already there.
+from app.planner import context_manager as _cm_h  # noqa: E402
+
+
+class _FakeCMH:
+    def __init__(self):
+        self.store = {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}}
+        self.updates = None
+
+    async def get_context(self, sid):
+        return dict(self.store)
+
+    async def update_context(self, sid, updates):
+        self.updates = updates
+        self.store.update(updates)
+
+    async def extract_and_save_context(self, *a, **k):
+        return None
+
+
+_HIST_TABLE = [{"question": "nhap kho thang 10", "answer": {"turn_record": {"question_type": "data", "rows": 5}}}]
+_KH_DISP = {"loai_cau": "ve_ket_qua", "hien_thi": {"ten_ma": "ten"}, "tham_chieu_cau_truoc": True,
+            "doi_tuong": [], "chi_so": [], "pham_vi": {}}
+tr.begin(); tr.note_session("sh", "u")
+_p = select_with_luot("hien thi ten partner ay", dict(CTX, history=_HIST_TABLE),
+                      {"kind": "about_result", "khung": dict(_KH_DISP)}, dict(_KH_DISP)) or {}
+check("H_display_turn_stays_about_result", _p.get("kind") == "about_result", str(_p))
+check("H_selector_notes_display_mode", (tr._holder() or {}).get("display_mode") == "ten", str(tr._holder()))
+async def _noop_h(*a, **k):
+    return None
+
+
+FAKE_CACHE.set_chu_phien = _noop_h
+FAKE_CACHE.delete = _noop_h
+_fake_h = _FakeCMH(); _cm_real = _cm_h.context_manager; _cm_h.context_manager = _fake_h
+try:
+    tr.begin(); tr.note_session("sh", "u"); tr.note_plan({"kind": "about_result"}); tr.note_display_mode("ten")
+    run(tr.save({"question": "hien thi ten partner ay"}))
+finally:
+    _cm_h.context_manager = _cm_real
+check("H_save_merges_mode_keeping_scope",
+      _fake_h.store.get("last_scope_frame") == {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}, "hien_thi": {"ten_ma": "ten"}},
+      str(_fake_h.store))
+tr.begin(); tr.note_session("sh", "u")
+_p = select_with_luot("hien thi ten partner ay", dict(CTX, history=[]),
+                      {"kind": "about_result", "khung": dict(_KH_DISP)}, dict(_KH_DISP)) or {}
+check("H_display_turn_without_table_is_chat_and_notes_nothing",
+      _p.get("kind") == "chat" and not (tr._holder() or {}).get("display_mode"), str(_p))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

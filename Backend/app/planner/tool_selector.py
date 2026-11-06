@@ -3200,6 +3200,14 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
         return rule_plan
     plan = reconcile_with_text(plan, user_input, ctx)
+    if plan.get("kind") == "about_result":
+        # Note the display mode this turn's validated frame carries, while that frame is the
+        # current one: the exit save records it into the stored scope frame (turn_record), so a
+        # following data turn inherits the mode instead of clearing it unseen.
+        _dm = ((_frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(_frame, dict) else None
+        if isinstance(_dm, str) and _dm.strip():
+            from . import turn_record as _tr_dm
+            _tr_dm.note_display_mode(_dm)
 
     logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")
