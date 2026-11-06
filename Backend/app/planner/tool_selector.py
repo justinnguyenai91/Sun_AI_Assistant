@@ -1322,6 +1322,29 @@ def _last_record_type(ctx: Any) -> Optional[str]:
     return None
 
 
+def _window_has_record_type(ctx: Any, kind: str) -> bool:
+    """True when any turn record in the selector window has this question_type. The newest
+    record alone does not always show what the conversation is about: a guidance turn that
+    internally re-ran a query can be recorded as data, while the turns before it are chat."""
+    from . import turn_record as _tr
+    for turn in (ctx or {}).get("history") or []:
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == kind:
+            return True
+    return False
+
+
+def _direct_question(question: str) -> bool:
+    """The turn actually asks something (question mark or an interrogative word), as opposed
+    to a bare fragment naming a subject."""
+    q = str(question or "")
+    if "?" in q:
+        return True
+    from .domain_registry import _bo_dau
+    words = {_bo_dau(w.strip(".,;:!")) for w in q.lower().split()}
+    return bool(words & _FRAGMENT_QUESTION_WORDS)
+
+
 # How-to / process markers (accent-stripped, space-padded): a topic carrying one of these is a
 # guidance topic; a bare topic without any of them is only a named subject.
 _HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " dang ky ",
@@ -1402,11 +1425,17 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             obj = dict(obj, tool=_ct["name"], missing=list(_req))
             _cm = list(_req)
         if not _ct and _cm and set(_cm) <= {"doi_tuong"} \
-                and _refers_to_conversation(khung, question) and _last_record_type(ctx) == "chat":
+                and _refers_to_conversation(khung, question) \
+                and (_last_record_type(ctx) == "chat"
+                     or (_direct_question(question) and _last_record_type(ctx) != "ask_back"
+                         and _window_has_record_type(ctx, "chat"))):
             # A follow-up about the subject already under discussion in an ongoing guidance
             # conversation (a question, or a fragment naming that subject with a demonstrative):
             # the topic is in the history, so there is nothing to ask back for. The ask-back
-            # boundary only covers topics that cannot be resolved from history.
+            # boundary only covers topics that cannot be resolved from history. A direct
+            # question also counts when the newest record is not the chat one (a guidance turn
+            # that re-ran a query is recorded as data), as long as the window still holds a
+            # chat turn and the system is not itself waiting for a topic.
             return {"kind": "chat"}
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
@@ -3222,6 +3251,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     plan = _reason_about_table(plan, user_input, ctx)
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)
+    if plan.get("kind") == "about_result":
+        # Note the display mode HERE, before the early returns below (ambiguous ask,
+        # vague-topic clarify, rule-parser plans): a display turn that exits through
+        # any of them must still record its mode, or the turn record and the stored
+        # scope frame lose it and the next data turn cannot inherit it.
+        _note_display_mode(_frame)
     _amb = _ambiguous_ask(plan, _frame, user_input)
     if _amb is not None:
         return _amb
