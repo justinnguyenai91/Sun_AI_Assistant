@@ -277,6 +277,22 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         "filters": {k: v for k, v in {"factoryCode": rec.get("factory"),
                                                        "from": (rec.get("period") or {}).get("from"),
                                                        "to": (rec.get("period") or {}).get("to")}.items() if v}})
+    if planner is None and isinstance(h.get("plan"), dict) and h["plan"].get("kind") == "about_result":
+        # A display turn (show names, not codes) writes no planner plan, so the data-turn writer
+        # never records its display mode, and the next data turn then clears the stored scope
+        # frame without it. Record the mode here, merged into the scope frame already stored:
+        # the mode is a session display preference for the table on screen, set by exactly the
+        # turns that change how that table is shown.
+        try:
+            from app.planner import context_manager as _cm_mod
+            _slim = _cm_mod.slim_frame_for_inheritance(_cm_mod._turn_frame())
+            if _slim.get("hien_thi"):
+                _old = await _cm_mod.context_manager.get_context(sid)
+                _scope = dict(_old.get("last_scope_frame") or {}) if isinstance(_old, dict) else {}
+                _scope["hien_thi"] = _slim["hien_thi"]
+                h.setdefault("updates", {})["last_scope_frame"] = _scope
+        except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
+            logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)
     if planner is None and not h.get("updates"):
         return rec
     try:
