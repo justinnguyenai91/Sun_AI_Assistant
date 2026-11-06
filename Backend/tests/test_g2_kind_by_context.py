@@ -467,6 +467,16 @@ check("H_no_tool_breakdown_anchor_is_data", _p.get("kind") == "data"
 _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": []}, _FR_H, "hôm nay có bao nhiêu số serial ?") or {}
 check("H_no_tool_no_anchor_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# When the checked frame is absent, the ticket's own frame on the object is
+# the effective frame (the same fallback the data checks use).
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"],
+                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+check("H_named_tool_no_checked_frame_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"],
+                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+check("H_no_tool_no_checked_frame_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
 _FR_H2 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
           "thoi_gian": {"kieu": "khong_co"}}
 _p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},

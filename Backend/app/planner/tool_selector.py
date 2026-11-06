@@ -1458,18 +1458,23 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # as missing the object, so the branches below see it the same way.
             _cm = ["doi_tuong"]
         _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
-        if _ct and _req and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
+        if _ct and _req and _cm and set(_cm) <= {"doi_tuong"}:
             # The ticket vocabulary names the missing object generically
             # ("doi_tuong"); the tool names the same slot by its requires_one
             # key. Translate only when the data checks below have something
             # to decide with (a named or unnamed object phrase, a breakdown,
-            # or a bare fragment follow-up), so the ask-back exactly as for a
-            # legacy plan that wrote the key itself; a standalone ask-back
-            # with none of those keeps the generic topic clarify.
+            # or a bare fragment follow-up), so they decide the ask-back
+            # exactly as for a legacy plan that wrote the key itself; a
+            # standalone ask-back with none of those keeps the generic topic
+            # clarify. The frame read here is the effective one (the checked
+            # frame, else the ticket's own frame), the same frame the data
+            # checks below validate against.
+            _kf = _frame_for_validate(obj, ctx, khung)
             _args0 = obj.get("args") if isinstance(obj.get("args"), dict) else {}
-            _decidable = _bare_fragment_followup(khung, question) or bool(khung.get("chieu")) \
-                or any(_named_items(khung, _m) or _one_unnamed_item_in_question(question, _args0, _m)
-                       for _m in _req)
+            _decidable = isinstance(_kf, dict) and (
+                _bare_fragment_followup(_kf, question) or bool(_kf.get("chieu"))
+                or any(_named_items(_kf, _m) or _one_unnamed_item_in_question(question, _args0, _m)
+                       for _m in _req))
             if not _decidable and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
                 try:
                     from .domain_registry import get_registry as _get_reg3
@@ -1479,20 +1484,23 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             if _decidable:
                 obj = dict(obj, missing=list(_req))
                 _cm = list(_req)
-        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
+        _dk = khung if isinstance(khung, dict) else _frame_for_validate(obj, ctx, khung)
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(_dk, dict):
             # The model asked back for an object without naming a tool, but the
             # frame's metrics can name it: when every metric belongs to one
             # requires_one tool and at least one metric is that tool's alone,
             # the clarify is about that tool's object, and the data checks
             # below decide it (aggregate, named object) as for a named tool.
-            _cs = [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]
+            # The frame read here is the effective one, as in the named-tool
+            # translation above.
+            _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
             # A breakdown phrase in the question's own words ("cho tung line")
             # is an aggregate frame too, under the same reading _aggregate_plan
             # gives it, even when the model left chieu out of the frame.
-            _anchored = bool([c for c in (khung.get("chieu") or []) if str(c).strip()]) \
-                or khung.get("tham_chieu_cau_truoc") is True
+            _anchored = bool([c for c in (_dk.get("chieu") or []) if str(c).strip()]) \
+                or _dk.get("tham_chieu_cau_truoc") is True
             if not _anchored and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
                 try:
                     from .domain_registry import get_registry as _get_reg2
