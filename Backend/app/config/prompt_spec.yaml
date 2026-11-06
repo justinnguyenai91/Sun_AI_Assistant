@@ -42,7 +42,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
-        text: "`huong_dan`: how to do something in the MES: screens, documents, operations."
+        text: "`huong_dan`: how to do something in the MES: screens, documents, operations. A turn that only names a topic, with no question and no request in it, is not `huong_dan`; it is `hoi_lai`."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
@@ -54,7 +54,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.6
         source: "df00, 05/11"
-        text: "`khai_niem`: what a term or metric means, or how two terms differ."
+        text: "`khai_niem`: what a term or metric means, or how two terms differ, or what a named code or item is or does."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.7
         source: "L0 E9"
@@ -70,7 +70,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
-        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it has no content of its own to continue from (a lone question mark, a single word with no request, or a bare topic phrase that names a subject but asks for nothing).\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model or machine asks about the whole factory, and is not missing an object."
+        text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it has no content of its own to continue from (a lone question mark, a single word with no request).\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model or machine asks about the whole factory, and is not missing an object."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
     budget_chars: 1800
