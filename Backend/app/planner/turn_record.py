@@ -286,13 +286,16 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         "filters": {k: v for k, v in {"factoryCode": rec.get("factory"),
                                                        "from": (rec.get("period") or {}).get("from"),
                                                        "to": (rec.get("period") or {}).get("to")}.items() if v}})
-    if planner is None and isinstance(h.get("plan"), dict) and h["plan"].get("kind") == "about_result" \
-            and isinstance(h.get("display_mode"), str) and h["display_mode"].strip():
-        # A display turn (show names, not codes) writes no planner plan, so the data-turn writer
-        # never records its display mode, and the next data turn then clears the stored scope
-        # frame without it. Record the mode the selector noted for this turn, merged into the
-        # scope frame already stored: the mode is a session display preference for the table on
-        # screen, set by exactly the turns that change how that table is shown.
+    if isinstance(h.get("display_mode"), str) and h["display_mode"].strip():
+        # A display turn (show names, not codes) writes no planner plan of its own, so the
+        # data-turn writer never records its display mode, and the next data turn then clears
+        # the stored scope frame without it. The selector notes the mode only for an
+        # about-the-result turn whose validated frame carries one, so the note itself is the
+        # scope of this rule (the noted plan can be superseded inside the same request, e.g.
+        # when the turn re-runs the table it talks about). Record the mode merged into the
+        # scope frame already stored, staged as an update so it lands after any planner save
+        # of this same turn: the mode is a session display preference for the table on screen,
+        # set by exactly the turns that change how that table is shown.
         try:
             from app.planner import context_manager as _cm_mod
             _old = await _cm_mod.context_manager.get_context(sid)
