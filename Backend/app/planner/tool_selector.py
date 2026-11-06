@@ -1415,6 +1415,13 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         # with those keys missing; the data checks below decide whether they really are (aggregate, named object).
         _ct = tool_by_name(obj.get("tool"))
         _cm = [str(m).strip() for m in (obj.get("missing") or []) if str(m).strip()]
+        if not _cm and isinstance(khung, dict) and any(
+                isinstance(c, dict) and str(c.get("loai") or "") == "doi_tuong"
+                for c in (khung.get("chua_hieu") or [])):
+            # The model left the missing list empty but recorded in chua_hieu that the
+            # one thing it could not resolve is an object; that is the same statement
+            # as missing the object, so the branches below see it the same way.
+            _cm = ["doi_tuong"]
         _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
         if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(khung, dict):
             # The model asked back for an object without naming a tool, but the

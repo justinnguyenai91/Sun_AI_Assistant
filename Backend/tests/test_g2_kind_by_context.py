@@ -587,4 +587,27 @@ plan = ts._validate({"kind": "chat"}, {"history": []},
                     {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS", "chi_so": ["san_luong"]}, "TMS")
 check("K_factory_with_metric_stays_chat", (plan or {}).get("kind") == "chat", str(plan))
 
+# --- L (M3G-VONG-5): chua_hieu naming an object counts as missing that object ---
+# A clarify ticket may leave thieu empty while chua_hieu records the one thing the
+# model could not resolve: an object named with a demonstrative. The validator reads
+# that as missing the object, so the follow-up rescue applies unchanged. Without a
+# chat turn in the window, or right after an ask-back, the clarify stands.
+_khung_l = {"chua_hieu": [{"nguyen_van": "mã màn hình đó", "loai": "doi_tuong"}]}
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat"), turn("hướng dẫn B", "chat"), turn("sản lượng", "data")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_direct_question_mixed_window_is_chat", (plan or {}).get("kind") == "chat", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("sản lượng", "data")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_no_chat_window_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat"), turn("bạn muốn xem gì", "ask_back")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_after_askback_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat")]},
+                    {"chua_hieu": [{"nguyen_van": "xyz", "loai": "ky"}]}, "mã màn hình đó là gì ?")
+check("L_chua_hieu_non_object_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
