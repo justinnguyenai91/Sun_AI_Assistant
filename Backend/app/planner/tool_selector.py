@@ -2582,8 +2582,8 @@ def _select_response_format() -> Dict[str, Any]:
 
             return {"type": "json_schema",
                     "json_schema": {"name": "tool_select", "schema": build_ticket_schema()}}
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("[ToolSelect] khong dung duoc schema phieu, lui ve schema legacy: %s", exc)
     from .select_schema import build_single_kind_schema
 
     return {"type": "json_schema",
@@ -2605,8 +2605,8 @@ def _select_messages(user_input: str, ctx: dict, locale: str) -> list:
 
             messages[0] = dict(messages[0])
             messages[0]["content"] = str(messages[0].get("content") or "") + "\n" + describe_ticket_format()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("[ToolSelect] khong dung duoc mo ta phieu vao prompt: %s", exc)
     return messages
 
 

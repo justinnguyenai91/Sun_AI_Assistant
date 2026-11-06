@@ -66,6 +66,17 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
     phieu = khung.get("phieu") if isinstance(khung.get("phieu"), dict) else {}
     hien_thi_cfg = khung.get("hien_thi") if isinstance(khung.get("hien_thi"), dict) else {}
     nguong_cfg = khung.get("lenh_nguong") if isinstance(khung.get("lenh_nguong"), dict) else {}
+    bang_tg = khung.get("thoi_gian_kieu") if isinstance(khung.get("thoi_gian_kieu"), dict) else {}
+
+    def _tg_fields(kind: str, key: str) -> List[str]:
+        dac = bang_tg.get(kind) if isinstance(bang_tg.get(kind), dict) else {}
+        return _str_list(dac.get(key))
+
+    def _tg_day_positions(kind: str) -> List[str]:
+        dac = bang_tg.get(kind) if isinstance(bang_tg.get(kind), dict) else {}
+        ngay = dac.get("ngay") if isinstance(dac.get("ngay"), dict) else {}
+        return _str_list(ngay.get("vi_tri"))
+
     entries = _live_tool_entries(tools_doc, live)
     # chia_theo unions group_by of EVERY tool in tools.yaml (not the
     # live-filtered list cong_cu uses): the spec names tools.yaml here.
@@ -94,6 +105,11 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
         "hien_thi_bieu_do": _dedupe([""] + _str_list(hien_thi_cfg.get("bieu_do"))),
         "tham_chieu": _str_list(phieu.get("tham_chieu")),
         "thieu": _str_list(phieu.get("thieu")),
+        "thoi_gian_don_vi": _dedupe(_tg_fields("ky_lich", "don_vi") + _tg_fields("gan_day", "don_vi")),
+        "thoi_gian_vi_tri": _dedupe(_tg_fields("ky_lich", "vi_tri") + _tg_day_positions("trong_ngay")
+                                    + _tg_day_positions("ca")),
+        "thoi_gian_bat_dau": _tg_fields("trong_ngay", "bat_dau"),
+        "thoi_gian_ket_thuc": _tg_fields("trong_ngay", "ket_thuc"),
         "nguong_che_do": _dedupe([""] + _str_list(nguong_cfg.get("che_do"))),
         "chua_hieu_loai": _str_list(khung.get("chua_hieu_loai")),
     }
@@ -108,7 +124,16 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
     """
     tools_doc, ontology_doc, live = _resolve_docs(tools_doc, ontology_doc)
     e = _collect_enums(tools_doc, ontology_doc, live)
-    time_props = {field: (_enum(e["thoi_gian_kieu"]) if field == "kieu" else _string()) for field in _TIME_FIELDS}
+    _time_enum_keys = {"don_vi": "thoi_gian_don_vi", "vi_tri": "thoi_gian_vi_tri",
+                       "bat_dau": "thoi_gian_bat_dau", "ket_thuc": "thoi_gian_ket_thuc"}
+    time_props = {}
+    for field in _TIME_FIELDS:
+        if field == "kieu":
+            time_props[field] = _enum(e["thoi_gian_kieu"])
+        elif field in _time_enum_keys:
+            time_props[field] = _enum([""] + e[_time_enum_keys[field]])
+        else:
+            time_props[field] = _string()
     props: Dict[str, Any] = {
         "loai_cau": _enum(e["loai_cau"]),
         "cong_cu": _enum(e["cong_cu"]),

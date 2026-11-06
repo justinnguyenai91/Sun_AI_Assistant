@@ -168,6 +168,21 @@ check("C11 ticket_enums agrees with the schema itself, key by key", ENUMS == _FR
 PASSED = build_ticket_schema(TOOLS_DOC, ONTOLOGY_DOC)
 check("C12 passed docs: cong_cu covers every yaml tool (no live filter)", set(PASSED["properties"]["cong_cu"]["enum"]) == {""} | set(YAML_TOOLS) | {"so_man_hinh"})
 
+# M3G-DIEU-PHOI-2 (root cause 1): the time descriptor fields carry enums
+# generated from ontology khung.thoi_gian_kieu, so the model is told the
+# code values instead of copying the verbatim phrase into them.
+_TG = KHUNG.get("thoi_gian_kieu") or {}
+_TP = PROPS["thoi_gian"]["properties"]
+check("C13 time descriptor fields are enums from ontology thoi_gian_kieu",
+      _TP["don_vi"]["enum"] == [""] + list(dict.fromkeys(list((_TG.get("ky_lich") or {}).get("don_vi") or []) + list((_TG.get("gan_day") or {}).get("don_vi") or [])))
+      and _TP["vi_tri"]["enum"] == [""] + list(dict.fromkeys(list((_TG.get("ky_lich") or {}).get("vi_tri") or []) + list(((_TG.get("trong_ngay") or {}).get("ngay") or {}).get("vi_tri") or []) + list(((_TG.get("ca") or {}).get("ngay") or {}).get("vi_tri") or [])))
+      and _TP["bat_dau"]["enum"] == [""] + list((_TG.get("trong_ngay") or {}).get("bat_dau") or [])
+      and _TP["ket_thuc"]["enum"] == [""] + list((_TG.get("trong_ngay") or {}).get("ket_thuc") or []))
+_onto_mut = copy.deepcopy(ONTOLOGY_DOC)
+_onto_mut["khung"]["thoi_gian_kieu"]["trong_ngay"]["bat_dau"] = ["ma_moi_xyz"]
+check("C14 descriptor enum follows an ontology change",
+      build_ticket_schema(TOOLS_DOC, _onto_mut)["properties"]["thoi_gian"]["properties"]["bat_dau"]["enum"] == ["", "ma_moi_xyz"])
+
 # ---------------------------------------------------------------- M: mutations
 _mut_any = copy.deepcopy(REAL)
 _mut_any["properties"]["loai_cau"]["anyOf"] = [{"type": "string"}, {"type": "integer"}]

@@ -111,9 +111,41 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
     return "Tools:\n" + "\n".join(lines) if lines else ""
 
 
+def _flat_time_example(frame: Any) -> Any:
+    """One ontology time example frame rewritten in the flat ticket shape
+    the spec-mode model must answer in: nested ngay/moc descriptors move
+    to the shared flat fields, and khoang endpoints keep only their
+    verbatim span (the adapter re-parses each span with the existing time
+    engine). Legacy frames are never shown in spec mode, so the model is
+    not taught a shape the ticket schema forbids."""
+    if not isinstance(frame, dict):
+        return frame
+    out: Dict[str, Any] = {}
+    for key in ("kieu", "nguyen_van", "don_vi", "vi_tri", "so_nguyen_van",
+                "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van",
+                "bat_dau", "ket_thuc", "gio_bat_dau_nguyen_van",
+                "gio_ket_thuc_nguyen_van", "ca_nguyen_van"):
+        if frame.get(key):
+            out[key] = frame[key]
+    ngay = frame.get("ngay")
+    if isinstance(ngay, dict) and ngay.get("vi_tri"):
+        out["vi_tri"] = ngay["vi_tri"]
+    moc = frame.get("moc")
+    if isinstance(moc, dict):
+        for key in ("don_vi", "vi_tri", "ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
+            if moc.get(key):
+                out[key] = moc[key]
+    for side, key in (("tu", "tu_nguyen_van"), ("den", "den_nguyen_van")):
+        sub = frame.get(side)
+        if isinstance(sub, dict) and sub.get("nguyen_van"):
+            out[key] = sub["nguyen_van"]
+    return out
+
+
 def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
     """Generated time_examples section: the ontology time examples, one per
-    kind, in the same 'text -> frame' shape as _khoi_thoi_gian_prompt."""
+    kind, as 'text -> flat ticket time fields' (the shape the spec-mode
+    schema enforces; the legacy nested shape stays in the legacy prompt)."""
     doc = _real_ontology_doc() if ontology_doc is None else ontology_doc
     bang = ((doc.get("khung") or {}).get("thoi_gian_kieu") or {}) if isinstance(doc, dict) else {}
     if not isinstance(bang, dict):
@@ -129,11 +161,11 @@ def time_examples_text(ontology_doc: Optional[dict] = None) -> str:
                     if key not in contrast_groups:
                         contrast_groups[key] = []
                         contrast_order.append(key)
-                    contrast_groups[key].append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
+                    contrast_groups[key].append("%s -> %s" % (ex["text"], json.dumps(_flat_time_example(ex["frame"]), ensure_ascii=False)))
     for _kieu, dac in bang.items():
         for ex in (dac.get("examples") or []) if isinstance(dac, dict) else []:
             if isinstance(ex, dict) and ex.get("text") and isinstance(ex.get("frame"), dict):
-                lines.append("%s -> %s" % (ex["text"], json.dumps(ex["frame"], ensure_ascii=False)))
+                lines.append("%s -> %s" % (ex["text"], json.dumps(_flat_time_example(ex["frame"]), ensure_ascii=False)))
                 break
     if contrast_order:
         lines.append("Contrast examples:")

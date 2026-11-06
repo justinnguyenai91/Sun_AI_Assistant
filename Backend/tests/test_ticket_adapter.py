@@ -110,7 +110,9 @@ _mut["tham_chieu"] = "khong"
 check("mutation: tham_chieu off loses the flag",
       (ta.to_legacy_obj(_mut).get("khung") or {}).get("tham_chieu_cau_truoc") is not True)
 
-# ------------------------------------------------------- kiem_khung reads it
+# --------------------------------- kiem_khung reads the converted legacy obj
+# Conversion happens ONCE at the caller (tool_selector.goi_tool_select);
+# kiem_khung itself only validates the legacy shape (REVIEW-GS-1 item 8).
 from app.planner import hieu_cau  # noqa: E402
 
 _cau = "sản lượng tháng 9 của line CA01"
@@ -119,12 +121,12 @@ _tk = ticket(cong_cu="san_luong", chi_so=["actual_production_qty"],
 _tk["thoi_gian"]["kieu"] = "ky_lich"
 _tk["thoi_gian"]["nguyen_van"] = "tháng 9"
 _tk["thoi_gian"]["thang_nguyen_van"] = "tháng 9"
-_kh = hieu_cau.kiem_khung(copy.deepcopy(_tk), _cau, {})
+_kh = hieu_cau.kiem_khung(ta.to_legacy_obj(copy.deepcopy(_tk)), _cau, {})
 check("kiem_khung accepts a ticket", isinstance(_kh, dict), _kh)
 check("kiem_khung frame metric", isinstance(_kh, dict)
       and "actual_production_qty" in (_kh.get("chi_so") or []), _kh)
 check("kiem_khung hoi_lai ticket has no frame",
-      hieu_cau.kiem_khung(ticket(loai_cau="hoi_lai"), "?", {}) is None)
+      hieu_cau.kiem_khung(ta.to_legacy_obj(ticket(loai_cau="hoi_lai")), "?", {}) is None)
 
 # ------------------------------------------- nested time sub-frames rebuilt
 # The legacy frame nests ngay/moc/tu/den sub-frames; the flat ticket
@@ -157,19 +159,111 @@ check("khoang tu/den sub-frames",
       (_ftg.get("tu") or {}).get("ngay_nguyen_van") == "3/11"
       and (_ftg.get("den") or {}).get("ngay_nguyen_van") == "9/11"
       and "tu_nguyen_van" not in _ftg, _ftg)
-_kh2 = hieu_cau.kiem_khung(_tg_ticket(kieu="trong_ngay",
-                                      nguyen_van="từ sáng tới giờ", vi_tri="nay",
-                                      bat_dau="dau_ca", ket_thuc="bay_gio"),
-                           "sản lượng từ sáng tới giờ của line CA01", {})
+_kh2 = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", nguyen_van="từ sáng tới giờ",
+                                vi_tri="nay", bat_dau="dau_ca", ket_thuc="bay_gio")),
+    "sản lượng từ sáng tới giờ của line CA01", {})
 check("kiem_khung keeps trong_ngay thoi_gian",
       isinstance(_kh2, dict)
       and (_kh2.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh2)
-_kh3 = hieu_cau.kiem_khung(_tg_ticket(kieu="khoang", nguyen_van="từ 3/11 đến 9/11",
-                                      tu_nguyen_van="3/11", den_nguyen_van="9/11"),
-                           "sản lượng từ 3/11 đến 9/11 của line CA01", {})
+_kh3 = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="khoang", nguyen_van="từ 3/11 đến 9/11",
+                                tu_nguyen_van="3/11", den_nguyen_van="9/11")),
+    "sản lượng từ 3/11 đến 9/11 của line CA01", {})
 check("kiem_khung keeps khoang thoi_gian",
       isinstance(_kh3, dict)
       and (_kh3.get("thoi_gian") or {}).get("kieu") == "khoang", _kh3)
+
+# --------------------------- M3G-DIEU-PHOI-2: per-kind rebuild + parsed spans
+# REVIEW-GS-1 items 1-3, 6: every time kind is rebuilt into ONLY the fields
+# it owns; khoang endpoints and the tu_moc start point are parsed by the
+# existing time engine from their own verbatim, never guessed from digits.
+def _ftg(tk):
+    return (ta.to_legacy_obj(tk).get("khung") or {}).get("thoi_gian") or {}
+
+
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ tuần trước đến tuần này",
+                     tu_nguyen_van="tuần trước", den_nguyen_van="tuần này"))
+check("khoang relative endpoints become ky_lich",
+      (_f.get("tu") or {}).get("kieu") == "ky_lich"
+      and (_f.get("tu") or {}).get("don_vi") == "tuan"
+      and (_f.get("tu") or {}).get("vi_tri") == "truoc"
+      and (_f.get("den") or {}).get("kieu") == "ky_lich"
+      and (_f.get("den") or {}).get("vi_tri") == "nay", _f)
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ hôm qua đến hôm nay",
+                     tu_nguyen_van="hôm qua", den_nguyen_van="hôm nay"))
+check("khoang day endpoints become ky_lich ngay",
+      (_f.get("tu") or {}).get("don_vi") == "ngay"
+      and (_f.get("tu") or {}).get("vi_tri") == "truoc"
+      and (_f.get("den") or {}).get("vi_tri") == "nay", _f)
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ tháng 9 đến tháng 10",
+                     tu_nguyen_van="tháng 9", den_nguyen_van="tháng 10"))
+check("khoang named months become ngay_ten thang",
+      (_f.get("tu") or {}).get("kieu") == "ngay_ten"
+      and (_f.get("tu") or {}).get("thang_nguyen_van") == "tháng 9"
+      and (_f.get("den") or {}).get("thang_nguyen_van") == "tháng 10", _f)
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ quý 3 đến quý 4",
+                     tu_nguyen_van="quý 3", den_nguyen_van="quý 4"))
+check("khoang named quarter is not fabricated", "tu" not in _f and "den" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ đầu quý đến nay",
+                     tu_nguyen_van="đầu quý", den_nguyen_van="hôm nay"))
+check("khoang unreadable endpoint is left out, the other is kept",
+      "tu" not in _f and (_f.get("den") or {}).get("kieu") == "ky_lich", _f)
+_f = _ftg(_tg_ticket(kieu="tu_moc_den_nay", nguyen_van="từ tháng 9 đến nay",
+                     thang_nguyen_van="tháng 9"))
+check("tu_moc named-date moc carries its own verbatim",
+      (_f.get("moc") or {}).get("kieu") == "ngay_ten"
+      and (_f.get("moc") or {}).get("nguyen_van") == "tháng 9"
+      and (_f.get("moc") or {}).get("thang_nguyen_van") == "tháng 9", _f)
+_f = _ftg(_tg_ticket(kieu="tu_moc_den_nay", nguyen_van="từ đầu năm tới nay"))
+check("tu_moc without descriptor fields builds no moc", "moc" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ đầu ca tới giờ",
+                     vi_tri="nay", bat_dau="dau_ca", ket_thuc="bay_gio",
+                     tu_nguyen_van="3/11", den_nguyen_van="5/11", don_vi="tuan"))
+check("trong_ngay drops fields of other kinds",
+      _f.get("ngay") == {"vi_tri": "nay"} and _f.get("bat_dau") == "dau_ca"
+      and "tu_nguyen_van" not in _f and "den_nguyen_van" not in _f
+      and "don_vi" not in _f and "vi_tri" not in _f, _f)
+_kh4 = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", nguyen_van="từ 7 giờ tới giờ",
+                                vi_tri="nay", bat_dau="gio", ket_thuc="bay_gio",
+                                gio_bat_dau_nguyen_van="7 giờ", tu_nguyen_van="3/11")),
+    "sản lượng từ 7 giờ tới giờ của line CA01", {})
+check("kiem_khung keeps trong_ngay despite stray ticket fields",
+      isinstance(_kh4, dict) and (_kh4.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh4)
+_f = _ftg(_tg_ticket(kieu="ca", nguyen_van="ca 2 hôm nay", vi_tri="nay",
+                     ca_nguyen_van="ca 2", don_vi="tuan"))
+check("ca keeps ca_nguyen_van and ngay, drops don_vi",
+      _f.get("ca_nguyen_van") == "ca 2" and _f.get("ngay") == {"vi_tri": "nay"}
+      and "don_vi" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="ky_lich", nguyen_van="tháng trước", don_vi="thang",
+                     vi_tri="truoc", bat_dau="dau_ca"))
+check("ky_lich drops bat_dau", _f.get("don_vi") == "thang" and "bat_dau" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="gan_day", nguyen_van="3 ngày qua", don_vi="ngay",
+                     so_nguyen_van="3 ngày qua", thang_nguyen_van="tháng 9"))
+check("gan_day keeps so_nguyen_van, drops thang_nguyen_van",
+      _f.get("so_nguyen_van") == "3 ngày qua" and "thang_nguyen_van" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="ngay_ten", nguyen_van="tháng 9",
+                     thang_nguyen_van="tháng 9", don_vi="thang"))
+check("ngay_ten drops don_vi", _f.get("thang_nguyen_van") == "tháng 9" and "don_vi" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="khong_co", nguyen_van="", don_vi="thang"))
+check("khong_co carries no descriptor fields", "don_vi" not in _f, _f)
+
+# REVIEW-GS-1 item 6: ticket-only destinations go all the way to args.
+_tt = ticket(cong_cu="truy_vet", nha_may="TMS",
+             doi_tuong=[{"loai": "serial", "nguyen_van": "SN1"}],
+             pham_vi=[{"khoa": "huong_truy_vet", "gia_tri": "xuoi", "nguyen_van": "xuôi"},
+                      {"khoa": "cung_lo", "gia_tri": "co", "nguyen_van": "cùng lô"}])
+_ot = ta.to_legacy_obj(_tt)
+check("serial object goes to the code arg", (_ot.get("args") or {}).get("code") == "SN1", _ot.get("args"))
+check("trace scope goes to huong/cung_lo args",
+      (_ot.get("args") or {}).get("huong") == "xuoi"
+      and (_ot.get("args") or {}).get("cung_lo") == "co", _ot.get("args"))
+check("trace scope stays out of the frame",
+      "huong_truy_vet" not in ((_ot.get("khung") or {}).get("pham_vi") or {}), _ot.get("khung"))
+_tn = ticket(cong_cu="truy_vet", doi_tuong=[{"loai": "nhan", "nguyen_van": "LB7"}])
+check("nhan object goes to the code arg",
+      (ta.to_legacy_obj(_tn).get("args") or {}).get("code") == "LB7")
 
 # ------------------------------------------------------------------- wiring
 from app.planner import tool_selector as ts  # noqa: E402

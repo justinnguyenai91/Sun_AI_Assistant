@@ -118,6 +118,9 @@ check("contrast pair vi: counted span '9 thang qua' as gan_day",
       '"nguyen_van": "9 tháng qua"' in time_text and '"kieu": "gan_day"' in time_text)
 check("contrast pair ko: named month '9wol' as ngay_ten", '"nguyen_van": "9월"' in time_text)
 check("contrast pair ko: counted span 'recent 9 months' as gan_day", '"nguyen_van": "최근 9개월"' in time_text)
+check("time examples use the flat ticket shape, never nested legacy frames",
+      '"ngay": {' not in time_text and '"moc": {' not in time_text
+      and '"vi_tri": "nay"' in time_text and '"tu_nguyen_van"' in time_text)
 check("contrast pairs list the named month before the counted span",
       0 <= time_text.find('"nguyen_van": "tháng 9"') < time_text.find('"nguyen_van": "9 tháng qua"')
       and 0 <= time_text.find('"nguyen_van": "9월"') < time_text.find('"nguyen_van": "최근 9개월"'))
