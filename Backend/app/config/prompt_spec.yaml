@@ -42,7 +42,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
-        text: "`huong_dan`: how to do something in the MES: screens, documents, operations. Naming a topic alone, with no question or request, is not `huong_dan`; it is `hoi_lai`, even for a screen or a document."
+        text: "`huong_dan`: how to do something in the MES: screens, documents, operations."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
