@@ -144,4 +144,41 @@ if _pwf is not None:
     check("E_non_data_untouched", _pwf({"kind": "chat"}, {"hien_thi": {"ten_ma": "ten"}}) == {"kind": "chat"})
     check("E_no_frame_untouched", _pwf({"kind": "data"}, None) == {"kind": "data"})
 
+
+# --- F: the executed plan of the display turn also carries the mode ----
+def turn_exec(question, qtype, rows=None, disp=None):
+    rec = {"question_type": qtype}
+    if rows is not None:
+        rec["rows"] = rows
+    ans = {"turn_record": rec}
+    if disp is not None:
+        ans["execution_plan"] = {"entity": "goods_receipt", "filters": {"_display": {"name_code": disp}}}
+    return {"question": question, "answer": ans}
+
+CTX_F = {"factory_code": "FAC01", "last_entity": "goods_receipt",
+         "last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}},
+         "history": HIST + [turn_exec("doi sang xem ten nha cung cap di", "about_result", disp="ten")]}
+_merged_f = ts._scope_frame_with_history_display(CTX_F)
+check("F_exec_plan_mode_merged", (_merged_f.get("hien_thi") or {}).get("ten_ma") == "ten", str(_merged_f))
+check("F_scope_kept", ((_merged_f.get("pham_vi") or {}).get("loai_nhap") or {}).get("gia_tri") == "mua", str(_merged_f))
+_kh_f = kiem_khung(to_legacy_obj(dict(PHIEU2)), "xem lai nhap kho di", dict(CTX_F), khung_truoc=_merged_f)
+check("F_frame_inherits_from_exec_plan", isinstance(_kh_f, dict) and (_kh_f.get("hien_thi") or {}).get("ten_ma") == "ten", str(_kh_f))
+CTX_F2 = {"last_scope_frame": {}, "history": [turn_exec("doi cach hien thi di", "about_result", disp="khong_ro")]}
+check("F_bad_mode_ignored", "hien_thi" not in ts._scope_frame_with_history_display(CTX_F2))
+
+
+# --- G: save() merges the mode build() derived, not only a holder note -
+from app.planner import context_manager as _cm_g
+
+async def _fake_get_context_g(sid):
+    return {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}}
+_cm_g.context_manager.get_context = _fake_get_context_g
+tr.begin(); tr.note_session("sv6g", "u"); tr.note_plan({"kind": "about_result"})
+ts._khung_luot.set({"kind": "data", "hien_thi": {"ten_ma": "ten"}})
+_rec_g = run(tr.save({}))
+_h_g = tr._holder() or {}
+check("G_save_merge_uses_record_mode", ((_h_g.get("updates") or {}).get("last_scope_frame") or {}).get("hien_thi", {}).get("ten_ma") == "ten", str(_h_g.get("updates")))
+check("G_scope_preserved_in_merge", (((_h_g.get("updates") or {}).get("last_scope_frame") or {}).get("pham_vi") or {}).get("loai_nhap", {}).get("gia_tri") == "mua", str(_h_g.get("updates")))
+ts._khung_luot.set(None)
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

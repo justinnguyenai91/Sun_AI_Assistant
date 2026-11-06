@@ -304,7 +304,8 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         "filters": {k: v for k, v in {"factoryCode": rec.get("factory"),
                                                        "from": (rec.get("period") or {}).get("from"),
                                                        "to": (rec.get("period") or {}).get("to")}.items() if v}})
-    if isinstance(h.get("display_mode"), str) and h["display_mode"].strip():
+    _display_mode_save = h.get("display_mode") if isinstance(h.get("display_mode"), str) and h["display_mode"].strip() else rec.get("display_mode")
+    if isinstance(_display_mode_save, str) and _display_mode_save.strip():
         # A display turn (show names, not codes) writes no planner plan of its own, so the
         # data-turn writer never records its display mode, and the next data turn then clears
         # the stored scope frame without it. The selector notes the mode only for an
@@ -318,7 +319,7 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
             from app.planner import context_manager as _cm_mod
             _old = await _cm_mod.context_manager.get_context(sid)
             _scope = dict(_old.get("last_scope_frame") or {}) if isinstance(_old, dict) else {}
-            _scope["hien_thi"] = {"ten_ma": h["display_mode"].strip()}
+            _scope["hien_thi"] = {"ten_ma": _display_mode_save.strip()}
             h.setdefault("updates", {})["last_scope_frame"] = _scope
         except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
             logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)

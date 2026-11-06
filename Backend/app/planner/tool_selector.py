@@ -1290,6 +1290,13 @@ def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
                 if isinstance(dm, str) and dm.strip():
                     out["hien_thi"] = {"ten_ma": dm.strip()}
                     return out
+            ans = turn.get("answer") if isinstance(turn, dict) else None
+            ep = ans.get("execution_plan") if isinstance(ans, dict) else None
+            disp = ((ep.get("filters") or {}).get("_display") if isinstance(ep, dict) else None)
+            mode = disp.get("name_code") if isinstance(disp, dict) else disp
+            if isinstance(mode, str) and mode.strip() in ("ten", "ma", "ca_hai"):
+                out["hien_thi"] = {"ten_ma": mode.strip()}
+                return out
     return out
 
 
