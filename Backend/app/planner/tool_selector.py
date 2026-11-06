@@ -1315,6 +1315,29 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         v = str(args.get(k) or "").strip()
         if v:
             out["args"][k] = v.upper()
+    # GS B(b): a line named by one long code-shaped token (letters and digits,
+    # longer than every catalogue line code: all are 4 chars) that the name
+    # catalogue cannot resolve and whose code no factory's line list holds
+    # names no line that exists, so the object is not identified and the plan
+    # asks back for the line. Word names and short labels (EOLE, L1, ROTOR A)
+    # carry no such shape and stay with the service, whose catalogue is
+    # fuller than ten_goi.yaml.
+    _line_v = out["args"].get("line")
+    if isinstance(_line_v, str) and len(_line_v) >= 5 and " " not in _line_v \
+            and any(c.isalpha() for c in _line_v) and any(c.isdigit() for c in _line_v):
+        _line_known = False
+        try:
+            from .ten_goi_map import _load as _tg_load, tim_ten_goi as _tg_find
+            _line_known = any(str(m.get("ma") or "").upper() == _line_v
+                              for _items in _tg_load().values() for _k, _ms in _items for m in _ms
+                              if m.get("loai") == "line")
+            if not _line_known:
+                _line_known = bool(((_tg_find(_line_v, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
+        except Exception:  # noqa: BLE001 - no catalogue -> the shape alone does not prove a line is missing
+            _line_known = True
+        if not _line_known:
+            del out["args"]["line"]
+            out.setdefault("missing", []).append("line")
     try:
         top = int(args.get("top") or 0)
         if top > 0:

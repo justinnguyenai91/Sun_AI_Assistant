@@ -351,4 +351,27 @@ _pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
                        {"kind": "about_result"}, {"loai_cau": "ve_ket_qua"})
 check("C_no_frame_display_still_chat", _pl.get("kind") == "chat", str(_pl))
 
+# D unidentified line code (M3G-VONG-3, GS B(b)): a line argument that is one
+# long code-shaped token (letters and digits, longer than every catalogue
+# line code) which the name catalogue cannot resolve and no factory line
+# list holds is not identified: the plan drops it and asks back for the
+# line. Catalogue codes, word names and short labels are untouched.
+def _line_plan(line, fac):
+    return ts._validate({"kind": "data", "tool": "san_luong", "args": {"factory": fac, "line": line}},
+                        {"factory_code": fac}) or {}
+
+
+_p = _line_plan("XYZ99", "FAC01")
+check("D_unknown_long_code_asks_line", _p.get("missing") == ["line"] and "line" not in (_p.get("args") or {}), str(_p))
+_p = _line_plan("ABC123", "DJVN1")
+check("D_unknown_long_code_asks_line_djvn", _p.get("missing") == ["line"], str(_p))
+_p = _line_plan("SA01", "FAC01")
+check("D_catalogue_code_kept", (_p.get("args") or {}).get("line") == "SA01" and not _p.get("missing"), str(_p))
+_p = _line_plan("MAG1", "DJVN1")
+check("D_catalogue_code_3plus1_kept", (_p.get("args") or {}).get("line") == "MAG1" and not _p.get("missing"), str(_p))
+_p = _line_plan("EOLE", "FAC01")
+check("D_word_name_kept", (_p.get("args") or {}).get("line") == "EOLE" and not _p.get("missing"), str(_p))
+_p = _line_plan("L1", "FAC01")
+check("D_short_label_kept", (_p.get("args") or {}).get("line") == "L1" and not _p.get("missing"), str(_p))
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
