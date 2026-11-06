@@ -232,6 +232,39 @@ def _kind_owned_fields(bang: dict, kieu: str) -> set:
     return owned or {"nguyen_van"}
 
 
+def _morning_start(out: Dict[str, Any]) -> None:
+    """Canonicalize a trong_ngay start that names only the morning.
+
+    The time engine itself reads an hour-start whose verbatim is only a
+    morning day-part as a shift start (kieu_thoi_gian._doi_trong_ngay),
+    but consumers that key on bat_dau alone (the symbolic time window,
+    tier 4) never see that reading, and a missing bat_dau makes the
+    frame check drop the whole period. When neither the frame's hour
+    verbatim nor its own phrase carries an explicit clock hour and the
+    day-part named is the morning one, the start IS the shift start:
+    bat_dau becomes dau_ca and a morning-only hour verbatim is dropped.
+    An explicit hour (a verbatim the engine's hour parser reads) keeps
+    the gio start, and any other day-part is left alone."""
+    bat = out.get("bat_dau") or ""
+    if bat == "dau_ca" or bat not in ("gio", "dau_ngay_lam_viec", ""):
+        return
+    gio_text = out.get("gio_bat_dau_nguyen_van") or ""
+    try:
+        from .kieu_thoi_gian import _parse_gio, day_part_kind
+        if gio_text and _parse_gio(gio_text) is not None:
+            return
+        part = day_part_kind(gio_text) if gio_text else None
+        if part is None:
+            part = day_part_kind(out.get("nguyen_van") or "")
+    except Exception as exc:
+        logger.warning("[TicketAdapter] khong doc duoc buoi cua khung trong_ngay: %s", exc)
+        return
+    if part != "sang":
+        return
+    out["bat_dau"] = "dau_ca"
+    out.pop("gio_bat_dau_nguyen_van", None)
+
+
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
@@ -259,6 +292,8 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> D
             out[field] = flat[field]
     if kieu in ("trong_ngay", "ca") and flat.get("vi_tri"):
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
+    if kieu == "trong_ngay":
+        _morning_start(out)
     elif kieu == "tu_moc_den_nay":
         moc = _moc_subframe(flat)
         if moc:
@@ -393,12 +428,43 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
     return frame
 
 
+def _display_only_as_result_view(ticket: dict) -> dict:
+    """A ticket whose only request is a display form is a view of the
+    result on screen, not a missing topic.
+
+    The model sometimes fills hien_thi.bieu_do (it understood the
+    request: draw this chart) yet labels the ticket hoi_lai with
+    thieu=[chu_de] because the ticket names no new tool, metric or
+    object. The chart request itself is the topic — the table already
+    on screen — so the sentence kind is ve_ket_qua with
+    tham_chieu=ket_qua_tren_man, exactly what the model writes when it
+    classifies the same request directly. A ticket that names its own
+    tool, metric or object, or misses anything besides the topic,
+    keeps the model's classification."""
+    if _str(ticket.get("loai_cau")) != "hoi_lai":
+        return ticket
+    hien_thi = ticket.get("hien_thi") if isinstance(ticket.get("hien_thi"), dict) else {}
+    if not _str(hien_thi.get("bieu_do")):
+        return ticket
+    if _str(ticket.get("cong_cu")) or _str_list(ticket.get("chi_so")) or (ticket.get("doi_tuong") or []):
+        return ticket
+    if any(x != "chu_de" for x in _str_list(ticket.get("thieu"))):
+        return ticket
+    out = dict(ticket)
+    out["loai_cau"] = "ve_ket_qua"
+    out["thieu"] = []
+    if _str(ticket.get("tham_chieu")) in ("", "khong"):
+        out["tham_chieu"] = "ket_qua_tren_man"
+    return out
+
+
 def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
                   ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
     """Convert one ticket into the PR-SCHEMA select shape. A ticket whose
     loai_cau is unknown to sentence_kind passes through unchanged, so the
     existing validator rejects it exactly like a bad legacy answer."""
     from .sentence_kind import resolve_sentence_kind
+    ticket = _display_only_as_result_view(ticket)
     if resolve_sentence_kind(ticket.get("loai_cau")) is None:
         return ticket
     tools_doc = _tools_doc() if tools_doc is None else tools_doc

@@ -296,6 +296,62 @@ finally:
     os.environ.clear()
     os.environ.update(_env)
 
+# --------------------------------- M3G-VONG-1: morning start + chart view
+# A morning-only start of an intraday frame is the shift start, in every
+# spelling the model uses for it; an explicit clock hour stays an hour.
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ sáng tới giờ",
+                     vi_tri="nay", bat_dau="gio", ket_thuc="bay_gio",
+                     gio_bat_dau_nguyen_van="sáng"))
+check("morning hour-word start becomes dau_ca",
+      _f.get("bat_dau") == "dau_ca" and "gio_bat_dau_nguyen_van" not in _f, _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ sáng tới giờ",
+                     vi_tri="nay", bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio"))
+check("morning phrase with workday start becomes dau_ca",
+      _f.get("bat_dau") == "dau_ca", _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="sáng giờ",
+                     vi_tri="nay", bat_dau="", ket_thuc="bay_gio"))
+check("morning phrase with empty start becomes dau_ca",
+      _f.get("bat_dau") == "dau_ca", _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ 8 giờ sáng tới giờ",
+                     vi_tri="nay", bat_dau="gio", ket_thuc="bay_gio",
+                     gio_bat_dau_nguyen_van="8 giờ sáng"))
+check("explicit morning hour keeps gio start",
+      _f.get("bat_dau") == "gio" and _f.get("gio_bat_dau_nguyen_van") == "8 giờ sáng", _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ chiều tới giờ",
+                     vi_tri="nay", bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio"))
+check("afternoon phrase keeps its start", _f.get("bat_dau") == "dau_ngay_lam_viec", _f)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="hôm nay",
+                     vi_tri="nay", bat_dau="", ket_thuc="bay_gio"))
+check("plain today keeps empty start", _f.get("bat_dau") is None, _f)
+_kh4 = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", nguyen_van="sáng giờ",
+                                 vi_tri="nay", bat_dau="", ket_thuc="bay_gio")),
+    "sáng giờ sản lượng của line CA01 thế nào", {})
+check("kiem_khung keeps the canonicalized morning frame",
+      isinstance(_kh4, dict)
+      and (_kh4.get("thoi_gian") or {}).get("bat_dau") == "dau_ca", _kh4)
+
+# A ticket that only asks for a chart of the result on screen is a result
+# view, not a missing topic; a ticket naming its own tool stays du_lieu /
+# hoi_lai exactly as the model classified it.
+_tc = ticket(loai_cau="hoi_lai", thieu=["chu_de"],
+             hien_thi={"ten_ma": "", "bieu_do": "bar", "an_cot": []})
+_oc = ta.to_legacy_obj(_tc)
+check("chart-only ticket becomes result view",
+      _oc.get("loai_cau") == "ve_ket_qua" and not _oc.get("missing"), _oc)
+check("chart-only ticket references the screen result",
+      (_oc.get("khung") or {}).get("tham_chieu_cau_truoc") is True
+      and ((_oc.get("khung") or {}).get("hien_thi") or {}).get("bieu_do") == "bar", _oc)
+_tc2 = ticket(loai_cau="hoi_lai", thieu=["chu_de"], cong_cu="san_luong",
+              hien_thi={"ten_ma": "", "bieu_do": "bar", "an_cot": []})
+check("chart ticket naming a tool keeps model kind",
+      ta.to_legacy_obj(_tc2).get("loai_cau") == "hoi_lai")
+_tc3 = ticket(loai_cau="hoi_lai", thieu=["doi_tuong"],
+              hien_thi={"ten_ma": "", "bieu_do": "bar", "an_cot": []})
+check("chart ticket missing an object keeps model kind",
+      ta.to_legacy_obj(_tc3).get("loai_cau") == "hoi_lai")
+
+
 # ------------------------------------------------------------- tools lint
 # LUAT-TOM-TAT item 3: tool-contract extra descriptions are English, with
 # no forced all-caps words and no em-dash choice lists (the two root texts
