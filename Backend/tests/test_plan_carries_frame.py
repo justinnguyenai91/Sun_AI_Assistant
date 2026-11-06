@@ -190,4 +190,28 @@ _rec_h = run(tr.save({}))
 _h_h = tr._holder() or {}
 check("H_save_merge_uses_planner_mode", ((_h_h.get("updates") or {}).get("last_scope_frame") or {}).get("hien_thi", {}).get("ten_ma") == "ten", str(_h_h.get("updates")))
 
+
+# --- I: record_display_mode writes the mode into the stored scope frame -
+_rd_updates = []
+_rd_state = {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}}
+async def _fake_get_context_i(sid):
+    return _rd_state
+async def _fake_update_context_i(sid, updates):
+    _rd_updates.append((sid, updates))
+    return True
+_cm_g.context_manager.get_context = _fake_get_context_i
+_cm_g.context_manager.update_context = _fake_update_context_i
+_rd_fn = getattr(tr, "record_display_mode", None)
+check("I_helper_exists", _rd_fn is not None)
+if _rd_fn is not None:
+    run(_rd_fn("sv6i", {"kind": "data", "hien_thi": {"ten_ma": "ten"}}))
+    _u = _rd_updates[-1][1] if _rd_updates else {}
+    check("I_mode_written_merged", ((_u.get("last_scope_frame") or {}).get("hien_thi") or {}).get("ten_ma") == "ten" and (((_u.get("last_scope_frame") or {}).get("pham_vi") or {}).get("loai_nhap") or {}).get("gia_tri") == "mua", str(_rd_updates))
+    _n0 = len(_rd_updates)
+    run(_rd_fn("sv6i", {"kind": "data"}))
+    check("I_no_mode_no_write", len(_rd_updates) == _n0)
+    _rd_state["last_scope_frame"]["hien_thi"] = {"ten_ma": "ten"}
+    run(_rd_fn("sv6i", {"kind": "data", "hien_thi": {"ten_ma": "ten"}}))
+    check("I_same_mode_no_rewrite", len(_rd_updates) == _n0)
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

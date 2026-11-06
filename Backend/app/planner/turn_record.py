@@ -287,6 +287,25 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
     return rec
 
 
+async def record_display_mode(session_id: Any, frame: Any) -> None:
+    """Record the display mode of a display turn into the stored scope frame, merged
+    over what is already stored. The app calls this when the plan of an
+    about-the-result turn is settled and the session id is at hand: such a turn
+    writes no planner plan, so neither the data-turn context writer nor the exit
+    save reliably carries its mode, and the next data turn would clear the stored
+    scope frame without ever having seen it."""
+    mode = ((frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(frame, dict) and isinstance(frame.get("hien_thi"), dict) else None
+    if not session_id or not (isinstance(mode, str) and mode.strip() in ("ten", "ma", "ca_hai")):
+        return
+    from app.planner import context_manager as _cm_rd
+    old = await _cm_rd.context_manager.get_context(str(session_id))
+    scope = dict(old.get("last_scope_frame") or {}) if isinstance(old, dict) else {}
+    if (scope.get("hien_thi") or {}).get("ten_ma") == mode.strip():
+        return
+    scope["hien_thi"] = {"ten_ma": mode.strip()}
+    await _cm_rd.context_manager.update_context(str(session_id), {"last_scope_frame": scope})
+
+
 async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Optional[Dict[str, Any]]:
     """THE single save point of the session state (called once by _analyze_chinh). Returns the record that
     record_exchange stores with the message. A turn ending on a requester-declaration error saves nothing."""
