@@ -1303,6 +1303,27 @@ def _note_display_mode(frame: Any) -> None:
         _tr_dm.note_display_mode(mode)
 
 
+def _plan_with_frame(plan: Any, frame: Any) -> Any:
+    """Carry the turn's validated frame on the data plan itself.
+
+    to_semantic_plan reads the frame from the plan first and only then
+    from the turn ContextVar (khung_luot). That variable is not
+    guaranteed to still hold this turn's frame when the planner runs:
+    selection and planning can sit in different async contexts of the
+    same request, and the executed plan then silently loses the
+    frame's scope/display block (a display mode inherited from an
+    earlier about_result turn never reached the plan). A data plan
+    that carries its own validated frame is read the same way in
+    every context. A plan already carrying a frame (a cached plan
+    restored with its own) is left untouched."""
+    if isinstance(plan, dict) and plan.get("kind") == "data" \
+            and isinstance(frame, dict) and frame \
+            and not isinstance(plan.get("khung"), dict):
+        plan = dict(plan)
+        plan["khung"] = frame
+    return plan
+
+
 def _refers_to_conversation(khung: Any, question: str) -> bool:
     """The turn points back at the subject already under discussion: the validated frame marks
     it as a follow-up, or the question itself carries a demonstrative naming that subject."""
@@ -3227,7 +3248,7 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
             # A cached plan returns before the validated frame is read below; its frame was
             # restored with it (goi_tool_select cache path), so note the display mode here too.
             _note_display_mode(kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
-        return _pc
+        return _plan_with_frame(_pc, kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
     obj = kq.get("obj")
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
@@ -3311,10 +3332,11 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         elif "missing" in rule_plan:
             del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
-        return rule_plan
+        return _plan_with_frame(rule_plan, _frame)
     plan = reconcile_with_text(plan, user_input, ctx)
     if plan.get("kind") == "about_result":
         _note_display_mode(_frame)
+    plan = _plan_with_frame(plan, _frame)
 
     logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")

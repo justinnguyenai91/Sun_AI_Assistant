@@ -1,0 +1,147 @@
+# -*- coding: utf-8 -*-
+"""M3G-VONG-6: a data plan carries its own validated frame.
+
+Rule under test (stated in words, fixtures hand-written): the name/code
+display mode a user sets for the result on screen is a conversation
+setting. A later data turn that continues the same scope inherits it
+into its validated frame, and the executed (semantic) plan must show
+it as _display — even when the planner runs where the turn ContextVar
+(khung_luot) no longer holds that frame, which is how the setting was
+lost before: select() kept the frame only in the ContextVar and the
+plan itself carried none, so to_semantic_plan found no display block.
+
+Zero Groq / MES / DB / Redis: fake cache, plans fed via select(luot=).
+Run: python tests/test_plan_carries_frame.py (from Backend).
+Last line "DAT - 0 loi / N ca"."""
+import asyncio
+import io
+import json
+import os
+import sys
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+BACKEND = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, BACKEND)
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+os.environ.update({
+    "BACKEND": "groq", "API_KEYS": "khoa-thu-v6", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true",
+    "DATABASE_ENABLED": "false", "DW_READ_ENABLED": "false", "GROQ_API_KEYS": "gsk_fake_v6",
+})
+for k in ("ONE_BRAIN", "CONTEXT_TURNS", "CONTEXT_TOKEN_CAP", "HIEU_CAU_KHUNG", "HIEU_CAU_THOI_GIAN"):
+    os.environ.pop(k, None)
+try:
+    from app.ai import groq_keys  # noqa: F401
+
+except Exception:  # the module is not part of every tree; select(luot=) never calls it
+    _g = types.ModuleType("app.ai.groq_keys")
+    _g.has_keys = lambda: True
+    _g.soonest_wait = lambda: 999.0
+    async def _chat(payload, timeout=None):
+        return {"choices": [{"message": {"content": json.dumps({"kind": "chat"})}, "finish_reason": "stop"}]}
+    _g.chat_async = _chat
+    sys.modules["app.ai.groq_keys"] = _g
+    import app.ai as _ai_pkg
+    _ai_pkg.groq_keys = _g
+from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import turn_record as tr  # noqa: E402
+from app.planner.hieu_cau import kiem_khung  # noqa: E402
+from app.planner.ticket_adapter import to_legacy_obj  # noqa: E402
+from app.cache import redis_cache as rcm  # noqa: E402
+
+LOI = []
+CA = [0]
+
+
+def check(name, ok, detail=""):
+    CA[0] += 1
+    if not ok:
+        LOI.append(name)
+        print("SAI %s %s" % (name, detail))
+
+
+def run(coro):
+    return asyncio.new_event_loop().run_until_complete(coro)
+
+
+class FakeCache:
+    def __init__(self):
+        self.store = {}
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def set(self, key, value, ttl=None):
+        self.store[key] = value
+
+
+FAKE_CACHE = FakeCache()
+rcm.cache = FAKE_CACHE
+
+
+def select_with_luot(text, ctx, obj, khung):
+    FAKE_CACHE.store.clear()
+    return run(ts.select(text, dict(ctx), "vi", luot={"obj": obj, "khung": khung}))
+
+
+def turn(question, qtype, rows=None, dm=None):
+    rec = {"question_type": qtype}
+    if rows is not None:
+        rec["rows"] = rows
+    if dm is not None:
+        rec["display_mode"] = dm
+    return {"question": question, "answer": {"turn_record": rec}}
+
+
+# --- the display turn: user switches the table on screen to names -----
+HIST = [turn("phieu nhap thang 9", "data", rows=4)]
+KH_DISP = {"loai_cau": "ve_ket_qua", "hien_thi": {"ten_ma": "ten"}, "tham_chieu_cau_truoc": True,
+           "doi_tuong": [], "chi_so": [], "pham_vi": {}}
+tr.begin(); tr.note_session("sv6", "u")
+_p = select_with_luot("doi sang xem ten nha cung cap di", {"factory_code": "FAC01", "history": HIST},
+                      {"kind": "about_result", "khung": dict(KH_DISP)}, dict(KH_DISP)) or {}
+check("A_display_turn_about_result", _p.get("kind") == "about_result", str(_p))
+check("A_selector_notes_mode", (tr._holder() or {}).get("display_mode") == "ten", str(tr._holder()))
+
+# --- the follow-up data turn inherits the mode into its frame ---------
+CTX2 = {"factory_code": "FAC01", "last_entity": "goods_receipt",
+        "last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}, "hien_thi": {"ten_ma": "ten"}},
+        "history": HIST + [turn("doi sang xem ten nha cung cap di", "about_result", dm="ten")]}
+PHIEU2 = {"loai_cau": "du_lieu", "cong_cu": "nhap_kho", "chi_so": [], "doi_tuong": [],
+          "tham_chieu": "cau_truoc", "thieu": [], "nha_may": "TMS",
+          "thoi_gian": {"kieu": "khong_co"}, "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []}}
+_kh2 = kiem_khung(to_legacy_obj(dict(PHIEU2)), "xem lai nhap kho di", dict(CTX2),
+                  khung_truoc=ts._scope_frame_with_history_display(CTX2))
+check("B_frame_inherits_mode", isinstance(_kh2, dict) and (_kh2.get("hien_thi") or {}).get("ten_ma") == "ten", str(_kh2))
+_plan2 = select_with_luot("xem lai nhap kho di", CTX2,
+                          {"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                           "args": {"factory": "TMS", "from": "2026-09-01", "to": "2026-09-30"}}, _kh2) or {}
+check("B_plan_is_data", _plan2.get("kind") == "data", str(_plan2))
+check("B_plan_carries_frame", (_plan2.get("khung") or {}).get("hien_thi", {}).get("ten_ma") == "ten", str(_plan2.get("khung")))
+
+# --- the planner may run where khung_luot no longer holds the frame ---
+ts._khung_luot.set(None)
+_sp = ts.to_semantic_plan(_plan2, "nhap kho thang 9 thi sao")
+check("C_semantic_display_without_turn_frame",
+      ((_sp.get("params") or {}).get("_display") or {}).get("name_code") == "ten", str(_sp.get("params")))
+
+# --- controls: no mode set anywhere -> no display is invented ----------
+PHIEU3 = dict(PHIEU2, tham_chieu="khong")
+_kh3 = kiem_khung(to_legacy_obj(PHIEU3), "xem lai nhap kho di", {"last_entity": "goods_receipt"}, khung_truoc={})
+_plan3 = select_with_luot("xem lai nhap kho di", {"factory_code": "FAC01", "last_entity": "goods_receipt", "history": HIST},
+                          {"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                           "args": {"factory": "TMS", "from": "2026-09-01", "to": "2026-09-30"}}, _kh3) or {}
+ts._khung_luot.set(None)
+_sp3 = ts.to_semantic_plan(_plan3, "nhap kho thang 9 thi sao")
+check("D_no_mode_no_display", "_display" not in (_sp3.get("params") or {}), str(_sp3.get("params")))
+
+# --- controls on the helper itself --------------------------------------
+_pwf = getattr(ts, "_plan_with_frame", None)
+check("E_helper_exists", _pwf is not None)
+if _pwf is not None:
+    _own = {"kind": "data", "khung": {"hien_thi": {"ten_ma": "ma"}}}
+    check("E_own_frame_kept", _pwf(_own, {"hien_thi": {"ten_ma": "ten"}}) is _own)
+    check("E_non_data_untouched", _pwf({"kind": "chat"}, {"hien_thi": {"ten_ma": "ten"}}) == {"kind": "chat"})
+    check("E_no_frame_untouched", _pwf({"kind": "data"}, None) == {"kind": "data"})
+
+print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

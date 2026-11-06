@@ -1078,6 +1078,7 @@ UNIT = [
     ("1B.4 one brain — single state save point, turn record for every branch, period kind kept, mutations", ["tests/test_1b4_turn_record.py"], ""),
     ("1B-G1 ask back — clarify kind, calculation without a table, missing union, data-built replies, mutations", ["tests/test_1b_ask_back_unclear.py"], ""),
     ("1B-G2 kind by context — about_result only with a table on screen, gop_y from the turn frame, prompt rules", ["tests/test_g2_kind_by_context.py"], ""),
+    ("M3G-VONG-6 plan carries frame — a data plan carries its validated frame, so the inherited display mode reaches the semantic plan even without khung_luot", ["tests/test_plan_carries_frame.py"], ""),
     ("1B-G1 ambiguous phrase — ontology.ambiguous_phrases asks which tool, pins and how-to excluded", ["tests/test_g1_ambiguous_phrase.py"], ""),
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("1B-E32 intraday production decision carries the service period (from/to) next to factoryCode", ["tests/test_e32_intraday_decision.py"], ""),
