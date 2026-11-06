@@ -2574,10 +2574,40 @@ def _select_response_format() -> Dict[str, Any]:
     stays the second check on that path."""
     if (os.getenv("LLM_PROVIDER") or "").strip().lower() != "claude":
         return {"type": "json_object"}
+    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec":
+        # SCHEMA-TONG-0611: in spec mode the enforced schema is the unified
+        # ticket; the adapter converts the answer back to the legacy shape.
+        try:
+            from .ticket_schema import build_ticket_schema
+
+            return {"type": "json_schema",
+                    "json_schema": {"name": "tool_select", "schema": build_ticket_schema()}}
+        except Exception:
+            pass
     from .select_schema import build_single_kind_schema
 
     return {"type": "json_schema",
             "json_schema": {"name": "tool_select", "schema": build_single_kind_schema()}}
+
+
+def _select_messages(user_input: str, ctx: dict, locale: str) -> list:
+    """Messages for the selection turn. In spec mode the ticket format
+    description generated from the schema is appended to the system
+    prompt, so a channel that cannot enforce the schema (Groq, or the
+    Claude retry after a schema rejection) still knows the exact shape
+    it must answer in (LUAT-TOM-TAT item 1). Legacy mode is untouched."""
+    che_do = che_do_khung()
+    messages = _build_messages(user_input, ctx, locale, khung=che_do != "tat",
+                               thoi_gian=che_do_thoi_gian() == "tat" or one_brain())
+    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec" and messages:
+        try:
+            from .ticket_schema import describe_ticket_format
+
+            messages[0] = dict(messages[0])
+            messages[0]["content"] = str(messages[0].get("content") or "") + "\n" + describe_ticket_format()
+        except Exception:
+            pass
+    return messages
 
 
 async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dict[str, Any]:
@@ -2617,7 +2647,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
     payload = {
         "model": MODEL,
-        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat", thoi_gian=che_do_thoi_gian() == "tat" or one_brain()),
+        "messages": _select_messages(user_input, ctx, locale),
         "temperature": 0,
         "max_tokens": 1024 if che_do != "tat" else 512,
         "reasoning_effort": "low",
@@ -2642,6 +2672,13 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         DEM_KHUNG["length"] += 1
         logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
     obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
+    if isinstance(obj, dict):
+        # SCHEMA-TONG-0611: a ticket-shaped answer (spec mode) is converted
+        # to the legacy shape before the frame check and validation below.
+        from .ticket_adapter import is_ticket, to_legacy_obj
+
+        if is_ticket(obj):
+            obj = to_legacy_obj(obj)
     if not obj:
         logger.warning("[Schema] khong doc duoc JSON tra ve -> ask back (1B.6)")
         out["loi"] = "json_hong"

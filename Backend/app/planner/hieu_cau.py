@@ -1401,6 +1401,12 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
 
     khung_truoc: khung da kiem cua cau truoc (pham_vi khong nguyen van chi giu khi khung_truoc co dung no)."""
     try:
+        # SCHEMA-TONG-0611: the frame checker also reads the unified ticket;
+        # the adapter rewrites it to the legacy shape this checker validates.
+        from .ticket_adapter import is_ticket, to_legacy_obj
+
+        if is_ticket(obj):
+            obj = to_legacy_obj(obj)
         return _kiem_khung(obj, cau, ctx or {}, khung_truoc)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung -> bo khung")

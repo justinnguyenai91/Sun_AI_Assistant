@@ -49,7 +49,7 @@ tools:
     contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced or how the result compares with the plan. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
-      detail: "true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)"
+      detail: "true when the user asks to list single orders (a list, details, raw data)"
 
   - name: lich_san_xuat
     entity: production_schedule
@@ -149,7 +149,7 @@ tools:
     contract: "It returns a ranked list of suspects for the defects or the stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence."
     group_by: []
     extra:
-      chi_so: "loi | dung — hoi nguyen nhan loi san pham hay dung may"
+      chi_so: "loi | dung - whether the cause is about product defects or machine stops"
 
   # B10b-2c: "truy vet nhan <ma>" / "lo <ma> dung vao dau" thuong duoc nhan bang luat (tool_selector.truy_vet_plan,
   # 0 luot LLM); LLM chon muc nay thi app.py doc lai ma bang luat, khong ra ma -> hoi lai.
