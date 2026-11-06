@@ -1251,7 +1251,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # the clarify is about that tool's object, and the data checks
             # below decide it (aggregate, named object) as for a named tool.
             _cs = [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]
-            if _cs:
+            # Only an aggregate frame or a follow-up names the tool this way: a
+            # bare metric question with just its own period stays an ask-back.
+            _anchored = bool([c for c in (khung.get("chieu") or []) if str(c).strip()]) \
+                or khung.get("tham_chieu_cau_truoc") is True
+            if _cs and _anchored:
                 _all_t = tools()
                 for _cand in _all_t:
                     _rq = [str(x).strip() for x in (_cand.get("requires_one") or []) if str(x).strip()]

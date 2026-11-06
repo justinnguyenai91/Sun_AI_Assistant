@@ -398,5 +398,9 @@ _p = _clarify_plan(["doi_tuong"], dict(_fr, chi_so=["so_serial", "defect_count"]
 check("E_mixed_metrics_stay_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
 _p = _clarify_plan(["chu_de"], _fr)
 check("E_other_slot_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chieu=[]))
+check("E_bare_serial_question_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chieu=[], tham_chieu_cau_truoc=True))
+check("E_followup_serial_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial", str(_p))
 
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
