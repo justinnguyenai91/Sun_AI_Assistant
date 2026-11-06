@@ -524,4 +524,19 @@ _p = select_with_luot("hien thi ten partner ay", dict(CTX, history=[]),
 check("H_display_turn_without_table_is_chat_and_notes_nothing",
       _p.get("kind") == "chat" and not (tr._holder() or {}).get("display_mode"), str(_p))
 
+# --- Muc I: the display mode rides the turn record and returns via history ---
+tr.begin(); tr.note_plan({"kind": "about_result"}); tr.note_display_mode("ten")
+_rec_i = tr.build({})
+check("I_record_carries_display_mode", isinstance(_rec_i, dict) and _rec_i.get("display_mode") == "ten", str(_rec_i))
+_ctx_i = {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}},
+          "history": [turn("nhap kho thang 10", "data"),
+                      {"answer": {"turn_record": {"question_type": "about_result", "display_mode": "ten"}}},
+                      turn("xem lai cau hoi truoc", "data")]}
+_mrg_i = ts._scope_frame_with_history_display(_ctx_i)
+check("I_scope_frame_completed_from_history", (_mrg_i.get("hien_thi") or {}).get("ten_ma") == "ten" and "pham_vi" in _mrg_i, str(_mrg_i))
+check("I_stored_mode_wins_over_history",
+      ts._scope_frame_with_history_display({"last_scope_frame": {"hien_thi": {"ten_ma": "ma"}}, "history": _ctx_i["history"]})["hien_thi"]["ten_ma"] == "ma")
+check("I_no_mode_anywhere_unchanged",
+      ts._scope_frame_with_history_display({"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}, "history": [turn("x", "data")]}) == {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}})
+
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
