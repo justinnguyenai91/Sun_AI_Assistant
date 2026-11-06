@@ -1280,6 +1280,13 @@ def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
     ht = out.get("hien_thi") if isinstance(out.get("hien_thi"), dict) else {}
     if isinstance(ht.get("ten_ma"), str) and ht.get("ten_ma").strip():
         return out
+    _prev_frame = khung_luot()
+    if isinstance(_prev_frame, dict):
+        _pht = _prev_frame.get("hien_thi") if isinstance(_prev_frame.get("hien_thi"), dict) else {}
+        _pm = _pht.get("ten_ma")
+        if isinstance(_pm, str) and _pm.strip() in ("ten", "ma", "ca_hai"):
+            out["hien_thi"] = {"ten_ma": _pm.strip()}
+            return out
     hist = ctx.get("history") if isinstance(ctx, dict) else None
     if isinstance(hist, list):
         from . import turn_record as _tr_hd

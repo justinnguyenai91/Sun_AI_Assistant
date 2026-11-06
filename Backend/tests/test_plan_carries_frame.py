@@ -216,4 +216,16 @@ if _rd_fn is not None:
     run(_rd_fn("sv6i", {"kind": "data", "hien_thi": {"ten_ma": "ten"}}))
     check("I_same_mode_no_rewrite", len(_rd_updates) == _n0)
 
+
+# --- J: the frame of the turn just before is also an inheritance source -
+ts._khung_luot.set({"kind": "about_result", "hien_thi": {"ten_ma": "ten"}})
+CTX_J = {"factory_code": "FAC01", "last_entity": "goods_receipt", "last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}}
+_merged_j = ts._scope_frame_with_history_display(CTX_J)
+check("J_prev_frame_mode_merged", (_merged_j.get("hien_thi") or {}).get("ten_ma") == "ten", str(_merged_j))
+_kh_j = kiem_khung(to_legacy_obj(dict(PHIEU2)), "xem lai nhap kho di", dict(CTX_J), khung_truoc=_merged_j)
+check("J_frame_inherits_from_prev_frame", isinstance(_kh_j, dict) and (_kh_j.get("hien_thi") or {}).get("ten_ma") == "ten", str(_kh_j))
+ts._khung_luot.set({"kind": "data", "pham_vi": {"loai_nhap": {"gia_tri": "mua"}}})
+check("J_prev_frame_without_mode_ignored", "hien_thi" not in ts._scope_frame_with_history_display(CTX_J))
+ts._khung_luot.set(None)
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
