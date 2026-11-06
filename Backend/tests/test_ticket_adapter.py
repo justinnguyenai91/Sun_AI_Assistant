@@ -126,6 +126,51 @@ check("kiem_khung frame metric", isinstance(_kh, dict)
 check("kiem_khung hoi_lai ticket has no frame",
       hieu_cau.kiem_khung(ticket(loai_cau="hoi_lai"), "?", {}) is None)
 
+# ------------------------------------------- nested time sub-frames rebuilt
+# The legacy frame nests ngay/moc/tu/den sub-frames; the flat ticket
+# cannot. The adapter must move the flat fields into the sub-frames, or
+# hieu_cau drops the whole thoi_gian (bridge L0 0611: questions with a
+# within-day start lost their time frame exactly this way).
+def _tg_ticket(**tg_over):
+    tk = ticket(cong_cu="san_luong", chi_so=["actual_production_qty"],
+                doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+    tk["thoi_gian"].update(tg_over)
+    return tk
+
+
+_o = ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", nguyen_van="từ sáng tới giờ",
+                                 vi_tri="nay", bat_dau="dau_ca", ket_thuc="bay_gio"))
+_ftg = (_o.get("khung") or {}).get("thoi_gian") or {}
+check("trong_ngay ngay sub-frame", _ftg.get("ngay") == {"vi_tri": "nay"}
+      and "vi_tri" not in _ftg, _ftg)
+_o = ta.to_legacy_obj(_tg_ticket(kieu="tu_moc_den_nay",
+                                 nguyen_van="từ tháng trước tới nay",
+                                 don_vi="thang", vi_tri="truoc"))
+_ftg = (_o.get("khung") or {}).get("thoi_gian") or {}
+check("tu_moc moc sub-frame", (_ftg.get("moc") or {}).get("kieu") == "ky_lich"
+      and (_ftg.get("moc") or {}).get("don_vi") == "thang"
+      and "don_vi" not in _ftg, _ftg)
+_o = ta.to_legacy_obj(_tg_ticket(kieu="khoang", nguyen_van="từ 3/11 đến 9/11",
+                                 tu_nguyen_van="3/11", den_nguyen_van="9/11"))
+_ftg = (_o.get("khung") or {}).get("thoi_gian") or {}
+check("khoang tu/den sub-frames",
+      (_ftg.get("tu") or {}).get("ngay_nguyen_van") == "3/11"
+      and (_ftg.get("den") or {}).get("ngay_nguyen_van") == "9/11"
+      and "tu_nguyen_van" not in _ftg, _ftg)
+_kh2 = hieu_cau.kiem_khung(_tg_ticket(kieu="trong_ngay",
+                                      nguyen_van="từ sáng tới giờ", vi_tri="nay",
+                                      bat_dau="dau_ca", ket_thuc="bay_gio"),
+                           "sản lượng từ sáng tới giờ của line CA01", {})
+check("kiem_khung keeps trong_ngay thoi_gian",
+      isinstance(_kh2, dict)
+      and (_kh2.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh2)
+_kh3 = hieu_cau.kiem_khung(_tg_ticket(kieu="khoang", nguyen_van="từ 3/11 đến 9/11",
+                                      tu_nguyen_van="3/11", den_nguyen_van="9/11"),
+                           "sản lượng từ 3/11 đến 9/11 của line CA01", {})
+check("kiem_khung keeps khoang thoi_gian",
+      isinstance(_kh3, dict)
+      and (_kh3.get("thoi_gian") or {}).get("kieu") == "khoang", _kh3)
+
 # ------------------------------------------------------------------- wiring
 from app.planner import tool_selector as ts  # noqa: E402
 from app.planner.select_schema import build_single_kind_schema  # noqa: E402

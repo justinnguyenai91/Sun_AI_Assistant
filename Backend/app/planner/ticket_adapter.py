@@ -85,6 +85,58 @@ def _allowed_arg_keys(tools_doc: dict, tool_name: str) -> set:
     return keys
 
 
+_MOC_FIELDS = ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
+               "thang_nguyen_van", "nam_nguyen_van")
+
+
+def _legacy_thoi_gian(thoi_gian: dict) -> Dict[str, Any]:
+    """Rebuild the legacy time frame from the ticket's flat time fields.
+
+    The legacy frame nests three things the flat ticket cannot nest:
+    trong_ngay/ca carry ngay as {vi_tri}; tu_moc_den_nay carries its
+    start point as a moc sub-frame built from the flat descriptor
+    fields; khoang carries tu/den as ngay_ten sub-frames built from
+    tu_nguyen_van/den_nguyen_van. A field left flat where the kind does
+    not own it makes hieu_cau drop the whole thoi_gian, so fields are
+    moved into the sub-frames, not copied. A ky_lich moc has no verbatim
+    of its own on the ticket, so it borrows the whole phrase (still a
+    substring of the question, which is what the checker requires)."""
+    tg = {k: v for k, v in thoi_gian.items() if isinstance(v, str) and v}
+    kieu = tg.get("kieu", "")
+    if kieu in ("trong_ngay", "ca") and tg.get("vi_tri"):
+        tg["ngay"] = {"vi_tri": tg.pop("vi_tri")}
+    elif kieu == "tu_moc_den_nay":
+        moc: Dict[str, Any] = {}
+        if any(tg.get(k) for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
+            moc["kieu"] = "ngay_ten"
+            moc["nguyen_van"] = (tg.get("ngay_nguyen_van") or tg.get("thang_nguyen_van")
+                                 or tg.get("nam_nguyen_van") or "")
+            for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
+                if tg.get(k):
+                    moc[k] = tg[k]
+        elif tg.get("don_vi") or tg.get("vi_tri"):
+            moc["kieu"] = "ky_lich"
+            moc["nguyen_van"] = tg.get("nguyen_van", "")
+            for k in ("don_vi", "vi_tri", "so_nguyen_van"):
+                if tg.get(k):
+                    moc[k] = tg[k]
+        if moc:
+            tg["moc"] = moc
+            for k in _MOC_FIELDS:
+                tg.pop(k, None)
+    elif kieu == "khoang":
+        for side in ("tu", "den"):
+            text = tg.pop(side + "_nguyen_van", "")
+            if text:
+                sub: Dict[str, Any] = {"kieu": "ngay_ten", "nguyen_van": text}
+                if any(ch.isdigit() for ch in text):
+                    sub["ngay_nguyen_van"] = text
+                else:
+                    sub["thang_nguyen_van"] = text
+                tg[side] = sub
+    return tg
+
+
 def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, Any]:
     tool_name = _str(ticket.get("cong_cu"))
     allowed = _allowed_arg_keys(tools_doc, tool_name)
@@ -183,7 +235,7 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
                  for i in (ticket.get("chua_hieu") or []) if isinstance(i, dict)]
     if chua_hieu:
         frame["chua_hieu"] = chua_hieu
-    tg = {k: v for k, v in thoi_gian.items() if isinstance(v, str) and v}
+    tg = _legacy_thoi_gian(thoi_gian)
     if tg:
         frame["thoi_gian"] = tg
     return frame
