@@ -181,4 +181,13 @@ check("G_save_merge_uses_record_mode", ((_h_g.get("updates") or {}).get("last_sc
 check("G_scope_preserved_in_merge", (((_h_g.get("updates") or {}).get("last_scope_frame") or {}).get("pham_vi") or {}).get("loai_nhap", {}).get("gia_tri") == "mua", str(_h_g.get("updates")))
 ts._khung_luot.set(None)
 
+
+# --- H: save() also reads the mode from the plan this turn executed with -
+tr.begin(); tr.note_session("sv6h", "u"); tr.note_plan({"kind": "about_result"})
+ts._khung_luot.set(None)
+tr.note_planner_plan({"params": {"_display": {"name_code": "ten"}}}, {"entity": "goods_receipt", "filters": {"_display": {"name_code": "ten"}}})
+_rec_h = run(tr.save({}))
+_h_h = tr._holder() or {}
+check("H_save_merge_uses_planner_mode", ((_h_h.get("updates") or {}).get("last_scope_frame") or {}).get("hien_thi", {}).get("ten_ma") == "ten", str(_h_h.get("updates")))
+
 print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

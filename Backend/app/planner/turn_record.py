@@ -305,6 +305,14 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                                                        "from": (rec.get("period") or {}).get("from"),
                                                        "to": (rec.get("period") or {}).get("to")}.items() if v}})
     _display_mode_save = h.get("display_mode") if isinstance(h.get("display_mode"), str) and h["display_mode"].strip() else rec.get("display_mode")
+    if not (isinstance(_display_mode_save, str) and _display_mode_save.strip()):
+        _pl_save = h.get("planner")
+        _sem_save = _pl_save[0] if isinstance(_pl_save, (tuple, list)) and len(_pl_save) > 0 else None
+        _ep_save = _pl_save[1] if isinstance(_pl_save, (tuple, list)) and len(_pl_save) > 1 else None
+        _disp_save = ((_ep_save.get("filters") or {}).get("_display") if isinstance(_ep_save, dict) else None) or ((_sem_save.get("params") or {}).get("_display") if isinstance(_sem_save, dict) else None)
+        _mode_save = _disp_save.get("name_code") if isinstance(_disp_save, dict) else _disp_save
+        if isinstance(_mode_save, str) and _mode_save.strip() in ("ten", "ma", "ca_hai"):
+            _display_mode_save = _mode_save
     if isinstance(_display_mode_save, str) and _display_mode_save.strip():
         # A display turn (show names, not codes) writes no planner plan of its own, so the
         # data-turn writer never records its display mode, and the next data turn then clears
