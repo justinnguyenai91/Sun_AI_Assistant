@@ -65,22 +65,32 @@ def _str_list(value: Any) -> List[str]:
     return []
 
 
+class TicketConfigError(RuntimeError):
+    """tools.yaml or ontology.yaml could not be read. A ticket converted
+    against an empty config would silently lose its args, scope and time
+    frame, so the conversion stops instead (E45 (e))."""
+
+
 def _tools_doc() -> dict:
     try:
         from . import tool_selector
-        return tool_selector._doc() or {}
+        doc = tool_selector._doc()
     except Exception as exc:
-        logger.warning("[TicketAdapter] khong doc duoc tools.yaml: %s", exc)
-        return {}
+        raise TicketConfigError("tools.yaml unreadable: %s" % exc) from exc
+    if not isinstance(doc, dict) or not doc:
+        raise TicketConfigError("tools.yaml is empty or not a mapping")
+    return doc
 
 
 def _ontology_doc() -> dict:
     try:
         from .domain_registry import get_registry
-        return get_registry()._doc or {}
+        doc = get_registry()._doc
     except Exception as exc:
-        logger.warning("[TicketAdapter] khong doc duoc ontology.yaml: %s", exc)
-        return {}
+        raise TicketConfigError("ontology.yaml unreadable: %s" % exc) from exc
+    if not isinstance(doc, dict) or not doc:
+        raise TicketConfigError("ontology.yaml is empty or not a mapping")
+    return doc
 
 
 def _allowed_arg_keys(tools_doc: dict, tool_name: str) -> set:

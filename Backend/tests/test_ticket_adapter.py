@@ -406,6 +406,65 @@ for _t in _tools_doc.get("tools") or []:
             _bad.append("%s.%s not english: %s" % (_t.get("name"), _k, _text[:40]))
 check("tools.yaml extras are english without forced caps", not _bad, _bad)
 
+# ------------------------------------- E45 (e): unreadable config is an error
+# An unreadable or empty tools/ontology config stops the conversion with a
+# clear error instead of converting against {} (which silently drops args,
+# scope and time frame); the selector turns it into the busy reply.
+import asyncio  # noqa: E402
+
+from app.ai import groq_keys as _gk  # noqa: E402
+
+
+def _raises_config_error(fn):
+    try:
+        fn()
+    except ta.TicketConfigError:
+        return True
+    except Exception:  # noqa: BLE001 - any other error is a wrong failure
+        return False
+    return False
+
+
+_orig_doc = ts._doc
+
+
+def _doc_boom():
+    raise OSError("tools.yaml missing")
+
+
+ts._doc = _doc_boom
+check("tools config unreadable raises TicketConfigError", _raises_config_error(ta._tools_doc))
+check("ticket conversion stops on unreadable tools config",
+      _raises_config_error(lambda: ta.to_legacy_obj(ticket(cong_cu="san_luong"))))
+ts._doc = lambda: {}
+check("empty tools config raises TicketConfigError", _raises_config_error(ta._tools_doc))
+ts._doc = _orig_doc
+check("readable tools config still loads", isinstance(ta._tools_doc(), dict) and ta._tools_doc())
+
+_orig_onto = ta._ontology_doc
+_orig_keys = (_gk.has_keys, _gk.chat_async)
+
+
+def _onto_boom():
+    raise ta.TicketConfigError("ontology.yaml unreadable: test")
+
+
+async def _fake_chat(payload, timeout):
+    body = _json.dumps(ticket(cong_cu="san_luong", chi_so=["actual_production_qty"]))
+    return {"choices": [{"message": {"content": body}, "finish_reason": "stop"}]}
+
+
+ta._ontology_doc = _onto_boom
+_gk.has_keys = lambda: True
+_gk.chat_async = _fake_chat
+try:
+    _kq = asyncio.run(ts.goi_tool_select("e45 config fault probe", {"factory_code": "FAC01", "history": []}))
+finally:
+    ta._ontology_doc = _orig_onto
+    _gk.has_keys, _gk.chat_async = _orig_keys
+check("selector reports cau_hinh_hong on a config fault", _kq.get("loi") == "cau_hinh_hong", _kq)
+check("cau_hinh_hong is a busy code (busy reply, not an ask-back)", "cau_hinh_hong" in ts.BUSY_CODES)
+
 print("TONG: %d kiem, %d sai" % (cases, fails))
 print("DAT" if fails == 0 else "HONG")
 sys.exit(1 if fails else 0)

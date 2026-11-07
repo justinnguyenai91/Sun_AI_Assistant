@@ -46,10 +46,10 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced or how the result compares with the plan. It also covers a question that only asks how the production plan of a day or a period stands, without asking which orders run or when they start or finish. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
-      detail: "true when the user asks to list single orders (a list, details, raw data)"
+      detail: "true when the user asks to list single orders (list, details, raw data)"
 
   - name: lich_san_xuat
     entity: production_schedule
@@ -149,7 +149,7 @@ tools:
     contract: "It returns a ranked list of suspects for the defects or the stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence."
     group_by: []
     extra:
-      chi_so: "loi | dung - whether the cause is about product defects or machine stops"
+      chi_so: "loi | dung - cause of product defects or of machine stops"
 
   # B10b-2c: "truy vet nhan <ma>" / "lo <ma> dung vao dau" thuong duoc nhan bang luat (tool_selector.truy_vet_plan,
   # 0 luot LLM); LLM chon muc nay thi app.py doc lai ma bang luat, khong ra ma -> hoi lai.

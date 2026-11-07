@@ -315,7 +315,7 @@ check("N_real_missing_kept", ts._serial_named_again(_cm, "số serial mà", {"hi
 _kctx = {"factory_code": "FAC01", "history": []}
 _k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
                   {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": ["line"], "doi_tuong": []},
-                  "Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?") or {}
+                  "mỗi line hôm nay ra mấy số serial ?") or {}
 check("K_clarify_aggregate_is_data", _k.get("kind") == "data" and _k.get("tool") == "dem_serial"
       and "may" not in (_k.get("missing") or []), str(_k))
 _k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
@@ -455,7 +455,7 @@ check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.g
 # continuing the conversation's own query.
 _FR_H = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": [],
          "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
-_Q_H = "hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?"
+_Q_H = "số serial hôm nay của từng line là bao nhiêu ?"
 _p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
                   {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
 check("H_named_tool_generic_slot_breakdown_is_data", _p.get("kind") == "data"
@@ -477,31 +477,47 @@ _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_t
                    "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
 check("H_no_tool_no_checked_frame_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
-# H2 mislabeled data questions (M3G-VONG-15): a chat / how-to label whose
-# frame still names one requires_one tool's metrics and anchors the turn
-# (its own period, a breakdown) is a data question for that tool; a metric
-# phrase the model filed as unresolved can still name the tool in the
-# no-tool derive. A how-to turn with no anchor stays chat.
+# H2 mislabeled data questions (M3G-VONG-15, narrowed E45 (a)/(b)): a chat /
+# how-to label whose frame still names one requires_one tool's metrics and
+# asks for a breakdown is a data question for that tool. A period alone is
+# not enough: concept and how-to questions with a period stay chat. An
+# unresolved metric phrase never names a tool by itself.
+_CTX0 = {"factory_code": "FAC01", "history": []}
 _FR_H3 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
           "thoi_gian": {"kieu": "trong_ngay"}}
-_p = ts._validate({"kind": "chat"}, {"factory_code": "FAC01", "history": []}, _FR_H3, _Q_H) or {}
-check("H2_chat_label_with_metric_and_period_is_data", _p.get("kind") == "data"
+_p = ts._validate({"kind": "chat"}, _CTX0, _FR_H3, _Q_H) or {}
+check("H2_chat_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
-_p = ts._validate({"kind": "chat"}, {"factory_code": "FAC01", "history": []},
-                  dict(_FR_H3, chu_the="cach_dung"), _Q_H) or {}
-check("H2_howto_label_with_metric_and_period_is_data", _p.get("kind") == "data"
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chu_the="cach_dung"), _Q_H) or {}
+check("H2_howto_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
       and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
-_p = ts._validate({"kind": "chat"}, {"factory_code": "FAC01", "history": []},
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chieu=["line"]), "số serial hôm nay ?") or {}
+check("H2_chat_label_frame_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial", str(_p))
+_p = ts._validate({"kind": "chat"}, _CTX0,
                   dict(_FR_H3, chu_the="cach_dung", thoi_gian={"kieu": "khong_co"}),
                   "how is the serial count calculated ?") or {}
 check("H2_howto_without_anchor_stays_chat", _p.get("kind") == "chat", str(_p))
+# Negative cases (E45 (a)): a concept or how-to question that names a
+# metric and a period, and a plain complaint, keep their chat label.
+for _name, _fr, _q in (
+        ("concept_oee_period", {"loai_cau": "chat", "chu_the": "he_thong", "chi_so": ["oee"], "chieu": [],
+                                "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}}, "OEE tháng này là gì"),
+        ("concept_serial_period", {"loai_cau": "chat", "chu_the": "he_thong", "chi_so": ["so_serial"],
+                                   "chieu": [], "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}},
+         "số serial tháng này nghĩa là gì"),
+        ("howto_serial_today", dict(_FR_H3, loai_cau="chat", chu_the="cach_dung"),
+         "hướng dẫn xem số serial hôm nay"),
+        ("complaint_slow", {"loai_cau": "chat", "chu_the": "khong_ro", "chi_so": [], "chieu": [],
+                            "doi_tuong": [], "thoi_gian": {"kieu": "khong_co"}}, "trả lời chậm quá")):
+    _p = ts._validate({"kind": "chat"}, _CTX0, _fr, _q) or {}
+    check("H2_neg_" + _name + "_stays_chat", _p.get("kind") == "chat", str(_p))
 _FR_H4 = {"loai_cau": "data", "chi_so": [], "chieu": [], "doi_tuong": [],
           "thoi_gian": {"kieu": "ky_lich"},
-          "chua_hieu": [{"nguyen_van": "số serial được sản xuất cho từng line", "loai": "chi_so"}]}
+          "chua_hieu": [{"nguyen_van": "số serial của từng line", "loai": "chi_so"}]}
 _p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
-                  {"factory_code": "FAC01", "history": []}, _FR_H4, _Q_H) or {}
-check("H2_unresolved_metric_phrase_names_tool", _p.get("kind") == "data"
-      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+                  _CTX0, _FR_H4, _Q_H) or {}
+check("H2_unresolved_metric_phrase_names_no_tool", _p.get("kind") == "clarify", str(_p))
 _FR_H2 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
           "thoi_gian": {"kieu": "khong_co"}}
 _p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},

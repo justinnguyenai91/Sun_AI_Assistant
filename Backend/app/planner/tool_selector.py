@@ -334,9 +334,10 @@ def busy_wait_cap() -> int:
 
 
 # 1B.6: why the last select() of this request returned None. {"code": 429 | timeout | loi_goi | khong_key |
-# json_hong | invalid, "retry_in": seconds} - app.py tells a busy turn (reply "overloaded") from an unclear one
+# json_hong | invalid | cau_hinh_hong, "retry_in": seconds} - app.py tells a busy turn (reply "overloaded") from
+# an unclear one; cau_hinh_hong = tools/ontology config unreadable during ticket conversion (E45 (e))
 _select_failure: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_select_failure", default=None)
-BUSY_CODES = ("429", "timeout", "loi_goi", "khong_key")
+BUSY_CODES = ("429", "timeout", "loi_goi", "khong_key", "cau_hinh_hong")
 
 
 def select_failure() -> Optional[dict]:
@@ -1246,58 +1247,19 @@ def _unique_metrics_tool(frame: Any) -> Optional[dict]:
     return hits[0] if len(hits) == 1 else None
 
 
-def _metrics_named_in_unresolved(frame: Any) -> List[str]:
-    """Metric codes the frame's unresolved (chua_hieu) chi_so phrases name in
-    the user's own words. A phrase token that occurs in one tool's metric
-    codes and in no other tool's (read from the configured catalog) names
-    that tool's metric: the model tagged the phrase as a metric it could
-    not resolve, and the catalog says which metric its words belong to."""
-    if not isinstance(frame, dict):
-        return []
-    phrases = [str(c.get("nguyen_van") or "") for c in (frame.get("chua_hieu") or [])
-               if isinstance(c, dict) and str(c.get("loai") or "") == "chi_so"]
-    if not phrases:
-        return []
-    from .domain_registry import _bo_dau
-    toks = set()
-    for p in phrases:
-        toks.update(t for t in re.split(r"[^a-z0-9]+", _bo_dau(p.lower())) if t)
-    if not toks:
-        return []
-    owners: Dict[str, set] = {}
-    for t in tools():
-        for code in (t.get("metrics") or []):
-            for tok in str(code).split("_"):
-                owners.setdefault(tok, set()).add(str(t.get("name") or ""))
-    out: List[str] = []
-    for t in tools():
-        for code in (t.get("metrics") or []):
-            code = str(code)
-            if code not in out and any(tok in toks and owners.get(tok) == {str(t.get("name") or "")}
-                                       for tok in code.split("_")):
-                out.append(code)
-    return out
-
-
-def _turn_anchored(frame: Any, question: str) -> bool:
-    """The turn stands on its own as a data question: the frame carries a
-    breakdown or a follow-up reference, the frame states its own period, or
-    the question's own words carry a breakdown the registry reads (the same
-    signals _aggregate_plan treats as an aggregate turn)."""
-    if isinstance(frame, dict):
-        if [c for c in (frame.get("chieu") or []) if str(c).strip()]:
-            return True
-        if frame.get("tham_chieu_cau_truoc") is True:
-            return True
-        tg = frame.get("thoi_gian")
-        if isinstance(tg, dict) and str(tg.get("kieu") or "") not in ("", "khong_co", "khong_ro"):
-            return True
+def _turn_breakdown(frame: Any, question: str) -> bool:
+    """The turn asks for a breakdown: the frame carries chieu, or the
+    question's own words carry a breakdown the registry reads (the reading
+    _aggregate_plan gives it). A period alone is not a breakdown: concept
+    and how-to questions name periods too ("OEE thang nay la gi")."""
+    if isinstance(frame, dict) and [c for c in (frame.get("chieu") or []) if str(c).strip()]:
+        return True
     if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
         try:
             from .domain_registry import get_registry
             return bool(get_registry().parse_group_by(question))
         except Exception as e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-            logger.warning("[Schema] anchor breakdown check failed: %s", e)
+            logger.warning("[Schema] breakdown check failed: %s", e)
     return False
 
 
@@ -1499,11 +1461,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             return {"kind": "clarify", "missing": ["topic"]}
         _ef_cd = _frame_for_validate(obj, ctx, khung)
         _cand_cd = _unique_metrics_tool(_ef_cd) if kind == "chat" else None
-        if _cand_cd and _turn_anchored(_ef_cd, question):
+        if _cand_cd and _turn_breakdown(_ef_cd, question):
             # The frame the model filed as how-to still names one tool's
-            # metrics and anchors the turn (its own period, a breakdown):
-            # that is a data question mislabeled, not a how-to topic, and
-            # the data checks below decide it.
+            # metrics and asks for a breakdown ("cho tung line"): that is a
+            # data question mislabeled, not a how-to topic, and the data
+            # checks below decide it. A period alone keeps the how-to.
             obj = dict(obj, tool=_cand_cd["name"], missing=[])
             kind = "data"
         else:
@@ -1512,11 +1474,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             return {"kind": "chat"}
     if kind == "chat":
         # Same mislabel without the how-to frame: a chat / out-of-scope label
-        # whose frame names one tool's metrics and anchors the turn is a data
-        # question for that tool; the data checks below decide it.
+        # whose frame names one tool's metrics and asks for a breakdown is a
+        # data question for that tool; the data checks below decide it.
         _ef = _frame_for_validate(obj, ctx, khung)
         _cand = _unique_metrics_tool(_ef)
-        if _cand and _turn_anchored(_ef, question):
+        if _cand and _turn_breakdown(_ef, question):
             obj = dict(obj, tool=_cand["name"], missing=[])
             kind = "data"
     if kind == "clarify":
@@ -1568,24 +1530,12 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             # The frame read here is the effective one, as in the named-tool
             # translation above.
             _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
-            if not _cs:
-                # The model listed no metric code but tagged a metric phrase
-                # as unresolved: the catalog reading of that phrase (see the
-                # helper) can still name the metrics.
-                _cs = _metrics_named_in_unresolved(_dk)
             # Only an aggregate frame or a follow-up names the tool this way: a
             # bare metric question with just its own period stays an ask-back.
             # A breakdown phrase in the question's own words ("cho tung line")
             # is an aggregate frame too, under the same reading _aggregate_plan
             # gives it, even when the model left chieu out of the frame.
-            _anchored = bool([c for c in (_dk.get("chieu") or []) if str(c).strip()]) \
-                or _dk.get("tham_chieu_cau_truoc") is True
-            if not _anchored and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
-                try:
-                    from .domain_registry import get_registry as _get_reg2
-                    _anchored = bool(_get_reg2().parse_group_by(question))
-                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
-                    logger.warning("[Schema] breakdown anchor check failed: %s", _e)
+            _anchored = _dk.get("tham_chieu_cau_truoc") is True or _turn_breakdown(_dk, question)
             if _cs and _anchored:
                 _all_t = tools()
                 for _cand in _all_t:
@@ -3040,7 +2990,7 @@ def _select_messages(user_input: str, ctx: dict, locale: str) -> list:
 
 async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dict[str, Any]:
     """MOT luot LLM tool_select (co cache). Tra {obj, loi, tu_cache, cache_key[, plan_cache][, khung]}:
-    obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong;
+    obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong | cau_hinh_hong;
     plan_cache = ke hoach da nho (select tra thang). Khong nem loi. Dat ContextVar khung_luot (None khi khong co)."""
     from ..ai import groq_keys
 
@@ -3103,10 +3053,17 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if isinstance(obj, dict):
         # SCHEMA-TONG-0611: a ticket-shaped answer (spec mode) is converted
         # to the legacy shape before the frame check and validation below.
-        from .ticket_adapter import is_ticket, to_legacy_obj
+        from .ticket_adapter import TicketConfigError, is_ticket, to_legacy_obj
 
         if is_ticket(obj):
-            obj = to_legacy_obj(obj)
+            try:
+                obj = to_legacy_obj(obj)
+            except TicketConfigError as e:
+                # A config fault is Sun's own failure, not an unclear question:
+                # the busy reply, never a conversion against an empty config.
+                logger.error("[Schema] ticket conversion stopped: %s", e)
+                out["loi"] = "cau_hinh_hong"
+                return out
     if not obj:
         logger.warning("[Schema] khong doc duoc JSON tra ve -> ask back (1B.6)")
         out["loi"] = "json_hong"
