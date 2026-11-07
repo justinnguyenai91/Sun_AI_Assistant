@@ -788,7 +788,8 @@ luot:
     result_rows: 0
     tra_loi: null
   ky_vong:
-    loai: bieu_do
+    loai: hoi_lai
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 7: ve bieu do khi khong co so lieu truoc -> hoi lai ve so lieu nao'
   trang_thai_ky_vong:
     ma: 0
   cham: mot_phan
@@ -836,7 +837,8 @@ luot:
     result_rows: 0
     tra_loi: null
   ky_vong:
-    loai: bieu_do
+    loai: hoi_lai
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 7: ve bieu do khi khong co so lieu truoc -> hoi lai ve so lieu nao'
   trang_thai_ky_vong:
     ma: 0
   cham: mot_phan
@@ -917,8 +919,9 @@ luot:
     result_rows: 0
     tra_loi: null
   ky_vong:
-    loai: bieu_do
+    loai: hoi_lai
     ke_thua_cau_truoc: true
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 7: ve bieu do khi khong co so lieu truoc -> hoi lai ve so lieu nao'
   trang_thai_ky_vong:
     ma: 0
   cham: mot_phan
@@ -945,8 +948,9 @@ luot:
     tra_loi: null
     phan_hoi_nguoi_dung: up
   ky_vong:
-    loai: bieu_do
+    loai: hoi_lai
     ke_thua_cau_truoc: true
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 7: ve bieu do khi khong co so lieu truoc -> hoi lai ve so lieu nao'
   trang_thai_ky_vong:
     ma: 0
   cham: mot_phan
@@ -1492,9 +1496,8 @@ luot:
     nha_may: DJVN
     from: '2026-10-20'
     to: '2026-10-20'
-    group_by:
-    - line
     ke_thua_cau_truoc: true
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 6A: chi ghi chia theo line khi nguoi dung noi ro'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -1928,12 +1931,15 @@ luot:
     tra_loi: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số
       thay thế. Mình xem được: sản lượng ghi nhận theo line hoặc theo ngày (vd "sản lượng line CA01 hôm nay"), hoặc lỗi / dừng máy của line đó.'
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     cong_cu: dem_serial
     nha_may: TMS
     ke_thua_cau_truoc: true
     tra_loi_khong_chua:
     - chưa hỗ trợ
+    from: '2026-10-21'
+    to: '2026-10-21'
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 2: H64, thong nhat voi 8a396a44'
   trang_thai_ky_vong:
     ma: 1
     ten: thieu_tham_so
@@ -1982,6 +1988,8 @@ luot:
     - so_serial
     tra_loi_khong_chua:
     - chưa hỗ trợ
+    chap_nhan_hoi_lai: true
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 8: ten khong khop -> goi y ten gan dung cho chon cung dat'
   trang_thai_ky_vong:
     ma: 0
     ghi_chu: EOLE phan giai 1 khop (tram) -> 0; khong khop -> 2
@@ -2361,6 +2369,9 @@ luot:
     cong_cu: nhap_kho
     nha_may: TMS
     ke_thua_cau_truoc: true
+    from: '2026-10-01'
+    to: '2026-10-21'
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 5: ky ke thua cua cau so lieu truoc'
   trang_thai_ky_vong:
     ma: 0
   cham: day_du
@@ -2759,7 +2770,7 @@ luot:
     tra_loi: 'Sun chưa hỗ trợ đếm số serial / số lượt sản phẩm đi qua một máy — hiện chưa có công cụ đọc phần này từ MES, nên mình không đưa số thay thế.
       Mình xem được: sản lượng ghi nhận theo line hoặc theo ngày (vd "sản lượng line CA01 hôm nay"), hoặc lỗi / dừng máy của line đó.'
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     cong_cu: dem_serial
     nha_may: TMS
     from: '2026-10-22'
@@ -2773,6 +2784,7 @@ luot:
     - so_serial
     tra_loi_khong_chua:
     - chưa hỗ trợ
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 1: luat org chart - neu tram la du, khong hoi lai may'
   trang_thai_ky_vong:
     ma: 2
     ten: doi_tuong_chua_ro
@@ -3104,9 +3116,15 @@ luot:
     result_rows: 0
     tra_loi: Xin lỗi, hiện tại hệ thống không thể truy xuất dữ liệu. Vui lòng thử lại sau vài phút.
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     ke_thua_cau_truoc: true
     khong_bia: true
+    cong_cu: san_luong
+    nha_may: TMS
+    chap_nhan_hoi_lai: true
+    from: '2026-10-22'
+    to: '2026-10-22'
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 3: Q5 - hieu theo cau truoc cung ngay'
   trang_thai_ky_vong:
     ma: 4
     ten: y_dinh_mo_ho
@@ -3142,9 +3160,15 @@ luot:
     result_rows: 0
     tra_loi: Xin lỗi, hiện tại hệ thống không thể truy xuất dữ liệu. Vui lòng thử lại sau vài phút.
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     ke_thua_cau_truoc: true
     khong_bia: true
+    cong_cu: san_luong
+    nha_may: TMS
+    chap_nhan_hoi_lai: true
+    from: '2026-10-22'
+    to: '2026-10-22'
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 3: Q5 - hieu theo cau truoc cung ngay'
   trang_thai_ky_vong:
     ma: 4
     ten: y_dinh_mo_ho
@@ -3977,9 +4001,8 @@ luot:
     nha_may: TMS
     from: '2026-10-26'
     to: '2026-10-27'
-    group_by:
-    - line
     ke_thua_cau_truoc: true
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 6A: chi ghi chia theo line khi nguoi dung noi ro'
   trang_thai_ky_vong:
     ma: 0
     ghi_chu: '''tu dau tuan toi gio'' = tuan nay (thu 2 26/10) -> hom nay 27/10; ke thua loi TMS'
@@ -4407,9 +4430,10 @@ luot:
   nha_may_phien: TMS
   cau: sản lượng line XYZ99 hôm nay
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     cong_cu: san_luong
     nha_may: TMS
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 10: line khong co -> dich vu bao khong co / goi y (khong tinh mau so)'
   trang_thai_ky_vong:
     ma: 2
     ten: doi_tuong_chua_ro
@@ -4424,9 +4448,10 @@ luot:
   nha_may_phien: TMS
   cau: bao nhiêu số serial qua trạm EOL hôm nay
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     cong_cu: dem_serial
     nha_may: TMS
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 10: tram EOL test machine (tram may) (khong tinh mau so)'
   trang_thai_ky_vong:
     ma: 2
     ten: doi_tuong_chua_ro
@@ -4441,9 +4466,10 @@ luot:
   nha_may_phien: TMS
   cau: lỗi của máy airleak hôm qua
   ky_vong:
-    loai: hoi_lai
+    loai: du_lieu
     cong_cu: loi
     nha_may: TMS
+  sua_ky_vong: '07/11 chu SP duyet bang A (SOAT-TEST-PROMPT-0711.md): muc 10: loi theo tram qua KG, may -> tram (khong tinh mau so)'
   trang_thai_ky_vong:
     ma: 2
     ten: doi_tuong_chua_ro
