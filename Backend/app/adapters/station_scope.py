@@ -18,25 +18,18 @@ No per-station rule lives here; the KG data decides.
 """
 from __future__ import annotations
 
-import inspect
-import re
+import asyncio
 from typing import Any, Dict, Optional, Tuple
 
 from app.adapters import data_notes, dw_reader
 from app.ai import khung_tra_loi as ktl
 from app.planner import kg_station_resolver as kg
 
-_MARKER = re.compile(
-    r"(?:máy|may|trạm|tram|machine|station|equipment|thiết\s*bị|thiet\s*bi|설비|스테이션)"
-    r"\s*[:=]?\s*([^\s,;]+(?:\s+[^\s,;]+){0,4})",
-    re.IGNORECASE,
-)
-_TAIL = frozenset({
-    "hom", "qua", "nay", "ngay", "thang", "tuan", "nam", "sang", "chieu",
-    "toi", "luc", "tu", "den", "trong", "vua", "roi", "dung", "bao", "lau",
-    "nhieu", "co", "la", "thi", "va", "o", "tai", "cho", "cua",
-})
-_CODE_LIKE = re.compile(r"^[A-Z]{2,5}-\d{2,4}-\d{2,5}$|^[A-Z]{2,5}\d{3,6}$", re.IGNORECASE)
+# No marker word list, no stop-word list and no name regex live here.
+# Reading a station / machine name out of question text belongs to the
+# shared resolver (kg_station_resolver.extract_typed_name), whose marker
+# words come from the ontology and whose name boundary is decided by the
+# KG itself. This module only ever reads the plan.
 
 
 def _lang(locale: Any) -> str:
@@ -49,47 +42,34 @@ def _lang(locale: Any) -> str:
 
 
 def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:
-    """(typed name or code, explicit) or None when no station is named.
+    """(typed value, explicit) from the plan, or None.
 
-    Explicit means the caller already pinned a value (planner equipment
-    filter / arg) or the text names a code-like token: an unresolved
-    explicit value is "not in the catalogue". A bare name found in the
-    question text is not explicit: when it matches nothing and suggests
-    nothing, the question simply named no station, so the caller must not
-    filter (or clarify) on it -- "co may loi" ("may" = how many) must never
-    become a station filter.
+    Only the plan speaks here: the equipment / equipmentCode filter
+    and the equipment / node_code arguments, which the planner / LLM
+    set. Reading a station name out of the question text belongs to
+    the shared resolver (kg_station_resolver.extract_typed_name); this
+    module never does it. A non-dict ``filters`` / ``args`` (the B57
+    case, where ``filters`` may be a list or a string) is treated as
+    no station signal instead of raising.
     """
-    filters = plan.get("filters") or {}
+    filters = plan.get("filters")
+    if not isinstance(filters, dict):
+        filters = {}
     for key in ("equipment", "equipmentCode"):
         value = filters.get(key)
         if isinstance(value, str) and value.strip():
             return (value.strip(), True)
-    args = plan.get("args") or {}
+    args = plan.get("args")
+    if not isinstance(args, dict):
+        args = {}
     for key in ("equipment", "node_code"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return (value.strip(), True)
-    text = str(plan.get("raw_query") or plan.get("text") or "")
-    match = _MARKER.search(text)
-    if not match:
-        return None
-    words = match.group(1).split()
-    for i, word in enumerate(words):
-        if i and kg.normalize(word) == "line":
-            words = words[:i]
-            break
-    if not words:
-        return None
-    if _CODE_LIKE.match(words[0]):
-        return (words[0], True)
-    while words and kg.normalize(words[-1]) in _TAIL:
-        words.pop()
-    if not words:
-        return None
-    return (" ".join(words), False)
+    return None
 
 async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any = None,
-                        index_loader: Any = None, locale: Any = "vi") -> Optional[Dict[str, Any]]:
+                        index_loader: Any = None, locale: Any = "vi", index: Any = None) -> Optional[Dict[str, Any]]:
     """Resolve one typed name against one factory KG index.
 
     None = no scope (leave rows unfiltered). A scope dict carries the
@@ -97,15 +77,13 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
     dict carries the reason and the sentence (in ``locale``) to show.
     A warehouse failure fails open to None; other errors propagate.
     """
-    loader = index_loader or dw_reader.kg_index
-    try:
-        loaded = loader(factory)
-        if inspect.isawaitable(loaded):
-            index = await loaded
-        else:
-            index = loaded
-    except dw_reader.DwUnavailable:
-        return None
+    if index is None:
+        loader = index_loader or dw_reader.kg_index
+        try:
+            loaded = loader(factory)
+            index = await loaded if asyncio.iscoroutine(loaded) else loaded
+        except dw_reader.DwUnavailable:
+            return None
     lang = _lang(locale)
     res = kg.resolve(index, query, line_code=line_code)
     if res["status"] in ("single", "grouped"):
@@ -129,18 +107,42 @@ async def resolve_scope(factory: str, query: str, explicit: bool, line_code: Any
 
 
 async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Optional[Dict[str, Any]]:
-    """Resolve the station signal of one adapter plan, or None."""
-    filters = plan.get("filters") or {}
+    """Resolve the station signal of one adapter plan, or None.
+
+    The plan signal first; else the typed name in the question text,
+    read by the shared resolver against the factory KG index (loaded
+    once here and handed to resolve_scope already loaded). A non-dict
+    ``filters`` (B57) is treated as empty, never read with ``.get``.
+    A warehouse failure fails open to None; other errors propagate.
+    """
+    filters = plan.get("filters")
+    if not isinstance(filters, dict):
+        filters = {}
     factory = str(filters.get("factoryCode") or plan.get("factoryCode") or "").strip()
     if not factory:
         return None
+    locale = plan.get("locale") or "vi"
+    line_code = str(filters.get("lineCode") or "").strip() or None
     found = station_query(plan)
     if found is None:
-        return None
+        text = str(plan.get("raw_query") or plan.get("text") or "")
+        if not text.strip():
+            return None
+        loader = index_loader or dw_reader.kg_index
+        try:
+            loaded = loader(factory)
+            index = await loaded if asyncio.iscoroutine(loaded) else loaded
+        except dw_reader.DwUnavailable:
+            return None
+        found = kg.extract_typed_name(text, index)
+        if found is None:
+            return None
+        query, explicit = found
+        return await resolve_scope(factory, query, explicit, line_code=line_code,
+                                   locale=locale, index=index)
     query, explicit = found
-    line_code = str(filters.get("lineCode") or "").strip() or None
     return await resolve_scope(factory, query, explicit, line_code=line_code,
-                               index_loader=index_loader, locale=plan.get("locale") or "vi")
+                               index_loader=index_loader, locale=locale)
 
 
 def note_clarify(scope: Dict[str, Any]) -> None:

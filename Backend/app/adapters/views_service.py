@@ -362,7 +362,7 @@ class ViewsService:
             # E46/E47: same station / machine filter as bao_tri (wh_service pm
             # view): a schedule row carries only an equipment code, so the
             # caller passes the KG-resolved codes as "equipmentCodes".
-            _eq = f.get("equipmentCodes")
+            _eq = f.get("equipmentCodes") if isinstance(f, dict) else None
             if isinstance(_eq, list) and _eq:
                 _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
                 rows = [r for r in rows if str(r.get("equipment") or "").strip().upper() in _keep]

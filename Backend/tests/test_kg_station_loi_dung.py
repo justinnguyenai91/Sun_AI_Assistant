@@ -52,16 +52,16 @@ def _plan(text, filters=None):
 
 
 def query_cases():
-    check("loi airleak: query airleak", ss.station_query(_plan("l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua")) == ("airleak", False), str(ss.station_query(_plan("l\u1ed7i c\u1ee7a m\u00e1y airleak h\u00f4m qua"))))
-    check("loi khong nhac tram: None", ss.station_query(_plan("l\u1ed7i h\u00f4m qua")) is None)
-    check("may = may so luong: None", ss.station_query(_plan("c\u00f3 m\u1ea5y l\u1ed7i h\u00f4m qua")) is None)
-    check("tram EOL: query EOL", ss.station_query(_plan("bao nhi\u00eau s\u1ed1 serial qua tr\u1ea1m EOL h\u00f4m nay")) == ("EOL", False))
-    check("ma may: explicit True", ss.station_query(_plan("m\u00e1y TMS-029-0001 d\u1eebng bao l\u00e2u")) == ("TMS-029-0001", True))
-    check("chi line: None", ss.station_query(_plan("l\u1ed7i line CA01 h\u00f4m qua")) is None)
-    check("tram washing: query washing", ss.station_query(_plan("l\u1ed7i c\u1ee7a m\u00e1y washing h\u00f4m qua")) == ("washing", False))
-    check("ten day du 4 tu", ss.station_query(_plan("l\u1ed7i c\u1ee7a m\u00e1y air leak test 1 h\u00f4m qua")) == ("air leak test 1", False))
-    check("equipment trong filters: explicit", ss.station_query(_plan("l\u1ed7i h\u00f4m qua", {"equipment": "airleak"})) == ("airleak", True))
-    check("may khong ten sau: None", ss.station_query(_plan("d\u1eebng m\u00e1y h\u00f4m qua")) is None)
+    # T5: station_query chi doc plan (filters / args); ten trong cau hoi
+    # do kg.extract_typed_name doc (xem test_kg_station_resolver.py).
+    check("loi khong nhac tram: None", ss.station_query(_plan("lỗi hôm qua")) is None)
+    check("may = may so luong: None", ss.station_query(_plan("có mấy lỗi hôm qua")) is None)
+    check("equipment trong filters: explicit", ss.station_query(_plan("lỗi hôm qua", {"equipment": "airleak"})) == ("airleak", True))
+    check("equipmentCode trong filters: explicit", ss.station_query(_plan("lỗi hôm qua", {"equipmentCode": "TMS-029-0001"})) == ("TMS-029-0001", True))
+    check("node_code trong args: explicit", ss.station_query({"filters": {"factoryCode": "TMS"}, "args": {"node_code": "WS-AIRLEAK-1"}}) == ("WS-AIRLEAK-1", True))
+    check("filters la list (B57): None, khong nem", ss.station_query({"filters": ["TMS"], "raw_query": "lỗi của máy airleak hôm qua"}) is None)
+    check("filters la chuoi (B57): None, khong nem", ss.station_query({"filters": "TMS", "raw_query": "lỗi của máy airleak hôm qua"}) is None)
+    check("may khong ten sau: None", ss.station_query(_plan("dừng máy hôm qua")) is None)
 
 
 async def resolve_cases():
@@ -178,7 +178,7 @@ async def defect_dw_cases():
         plan["group_by"] = ["line"]
         plan["raw_query"] = "l\u1ed7i c\u1ee7a m\u00e1y EOLE h\u00f4m qua"
         recs = await adapter._defect_from_dw(plan, eff, index_loader=_fake_index)
-        check("loi kho: EOLE goi y -> [] khong goi kho", recs == [] and calls == [], str(recs))
+        check("loi kho: EOLE goi y -> None khong goi kho", recs is None and calls == [], str(recs))
     finally:
         supply.get_supply_service, dw_reader.enabled, dw_reader.defect_range, dw_reader.defects_by_station = saved
 

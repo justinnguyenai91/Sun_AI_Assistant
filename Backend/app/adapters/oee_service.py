@@ -805,10 +805,7 @@ class OeeService:
             ln = (((x.get("workStation") or {}).get("process") or {}).get("line") or {}).get("code") or "?"
             q = x.get("defectQty")
             defects.append({"line": ln, "date": x.get("defectDate") or "",
-                            "qty": float(q) if isinstance(q, (int, float)) else 1.0,
-                            # E46/E47 (M2, V2): keep the station code so a
-                            # named-station question can filter these rows.
-                            "workstation_code": str((x.get("workStation") or {}).get("code") or "")})
+                            "qty": float(q) if isinstance(q, (int, float)) else 1.0})
 
         return {"cal_proc": cal_proc, "proc_line": proc_line, "line_loss": line_loss, "mc_loss": mc_loss,
                 "cal_thieu": (cal_thieu, cal_tong),

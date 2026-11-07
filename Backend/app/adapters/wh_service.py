@@ -463,7 +463,7 @@ class WhService:
             # only an equipment code, so the caller resolves a station to its
             # machines first (shared KG resolver) and passes their codes as
             # the new dimension "equipmentCodes" (M1 puts it in the contract).
-            _eq = filters.get("equipmentCodes")
+            _eq = filters.get("equipmentCodes") if isinstance(filters, dict) else None
             if isinstance(_eq, list) and _eq:
                 _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
                 rows_pm = [r for r in rows_pm if str(r.get("equipment") or "").strip().upper() in _keep]

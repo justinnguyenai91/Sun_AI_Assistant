@@ -18,7 +18,9 @@ user said "machine" but only stations matched) or ``not_found``.
 """
 import difflib
 import re
-import unicodedata
+from pathlib import Path
+
+from app.dw.mo_hinh_mien import ten_chuan
 
 STATION = "work_station"
 EQUIPMENT = "equipment_id"
@@ -29,11 +31,14 @@ _GENERIC = frozenset({"may", "tram", "thiet", "bi", "line", "cong", "doan", "mac
 
 
 def normalize(text):
-    """Lower-case, diacritic-stripped, single-spaced text (Korean kept)."""
-    raw = str(text or "")
-    raw = unicodedata.normalize("NFD", raw.replace("\u0111", "d").replace("\u0110", "D"))
-    raw = "".join(c for c in raw if unicodedata.category(c) != "Mn")
-    return re.sub(r"\s+", " ", raw.lower()).strip()
+    """Lower-case, diacritic-stripped, single-spaced text (Korean kept).
+
+    MHM-P1 v4: Unicode normalisation / casefold lives only in
+    ``mo_hinh_mien.ten_chuan``; this module never builds its own
+    normaliser, it calls the shared one with diacritics stripped so a
+    name typed without diacritics compares equal to the accented name.
+    """
+    return ten_chuan(str(text or ""), strip_diacritics=True)
 
 
 def _tokens(text):
@@ -283,6 +288,136 @@ def resolve(index, text, node_code=None, line_code=None, only_machine=False):
                 "group": group[0], "query": query}
     return {"status": "ambiguous", "nodes": matches, "stations": stations_of(index, matches),
             "equipment": equipment_of(index, matches), "suggestions": [], "parent": None, "query": query}
+
+
+_CODE_LIKE = re.compile(r"^[A-Z]{2,5}-\d{2,4}-\d{2,5}$|^[A-Z]{2,5}\d{3,6}$", re.IGNORECASE)
+
+_TYPE_MARKERS = None
+
+
+def _type_markers():
+    """Station / machine type names as (folded, stripped) token tuples,
+    from the shared ``ten_loai`` section of ``config/mo_hinh_mien.yaml``
+    (work_station and equipment_id, vi/en/ko). Cached; an unreadable
+    file yields no markers, so extraction finds nothing (fail open).
+    No word list lives in this module: the ontology data decides which
+    words mark a typed station / machine name."""
+    global _TYPE_MARKERS
+    if _TYPE_MARKERS is None:
+        names = []
+        try:
+            from app.yaml_chat import nap_chat as _nap_chat
+            with open(Path(__file__).resolve().parents[1] / "config" / "mo_hinh_mien.yaml",
+                      encoding="utf-8") as f:
+                doc = _nap_chat(f)
+            ten = (doc or {}).get("ten_loai") or {}
+            for level in (STATION, EQUIPMENT):
+                entry = ten.get(level) or {}
+                for key in ("ten_vi", "ten_en", "ten_ko"):
+                    for name in entry.get(key) or []:
+                        names.append(str(name))
+        except Exception:
+            names = []
+        markers = set()
+        for name in names:
+            words = [w for w in str(name).split() if w]
+            folded = tuple(ten_chuan(w) for w in words)
+            stripped = tuple(ten_chuan(w, strip_diacritics=True) for w in words)
+            if folded and all(folded) and stripped and all(stripped):
+                markers.add((folded, stripped))
+        _TYPE_MARKERS = sorted(markers, key=lambda pair: len(pair[0]), reverse=True)
+    return _TYPE_MARKERS
+
+
+def _question_tokens(text):
+    """One (folded, stripped) pair per word of the question text.
+    Punctuation around a word is dropped; a code such as TMS-029-0001
+    stays one token because only its edges are trimmed."""
+    out = []
+    for raw in str(text or "").split():
+        tok = re.sub(r"^[^\w]+|[^\w]+$", "", raw, flags=re.UNICODE)
+        if not tok:
+            continue
+        out.append((ten_chuan(tok), ten_chuan(tok, strip_diacritics=True)))
+    return out
+
+
+def _marker_len(tokens, pos, markers):
+    """Length of the type-name marker starting at tokens[pos], or 0.
+    A folded marker matches the folded form; a stripped marker only
+    matches tokens that were already diacritic-free, so the question
+    word for "how many" never poses as the word for "machine"."""
+    best = 0
+    for folded, stripped in markers:
+        k = len(folded)
+        if pos + k > len(tokens):
+            continue
+        if all(tokens[pos + j][0] == folded[j] for j in range(k)):
+            best = max(best, k)
+        elif all(tokens[pos + j][1] == stripped[j] and tokens[pos + j][1] == tokens[pos + j][0]
+                 for j in range(k)):
+            best = max(best, k)
+    return best
+
+
+def _contributes(token, nodes):
+    """True when one typed word resembles a name of one of the nodes: a
+    near token (>= 0.8, the suggest threshold) or a word inside the
+    compact name, as in _text_matches. A trailing question word
+    contributes to nothing, so it is trimmed from the typed name."""
+    if len(token) < 3:
+        return False
+    for node in nodes or []:
+        for name in _names(node):
+            if not name:
+                continue
+            if token in normalize(name).replace(" ", ""):
+                return True
+            for tok in _tokens(name):
+                if len(tok) >= 3 and difflib.SequenceMatcher(None, token, tok).ratio() >= 0.8:
+                    return True
+    return False
+
+
+def extract_typed_name(text, index):
+    """(typed name, explicit) named after a station / machine type word
+    in the question text, or None when no such name is typed.
+
+    The only place that reads a station / machine name out of question
+    text: the marker words come from the shared ontology (see
+    _type_markers), and which words belong to the name is decided by
+    the KG itself -- the longest leading run that matches a node
+    exactly, else the longest leading run whose every word contributes
+    to a near name (so a near name keeps its words and trailing
+    question words fall away, with no stop-word list). A code-like
+    first word is explicit (an unresolved explicit value is "not in
+    the catalogue"); a bare name is not.
+    """
+    tokens = _question_tokens(text)
+    markers = _type_markers()
+    if not tokens or not markers:
+        return None
+    graph = _Graph(index)
+    for pos in range(len(tokens)):
+        k = _marker_len(tokens, pos, markers)
+        if not k:
+            continue
+        words = [tok[1] for tok in tokens[pos + k:pos + k + 5]]
+        if not words:
+            return None
+        if _CODE_LIKE.match(words[0]):
+            return (words[0], True)
+        for end in range(len(words), 0, -1):
+            cand = " ".join(words[:end])
+            if _exact_matches(graph, cand):
+                return (cand, False)
+        for end in range(len(words), 0, -1):
+            cand = " ".join(words[:end])
+            near = suggest(index, cand)
+            if near and all(_contributes(w, near) for w in words[:end]):
+                return (cand, False)
+        return None
+    return None
 
 
 def stations_of(index, nodes):

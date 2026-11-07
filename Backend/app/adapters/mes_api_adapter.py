@@ -489,7 +489,10 @@ class ApiDataAdapter:
             _scope = await _ss.resolve_for_plan(execution_plan)
             if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
                 _ss.note_clarify(_scope)
-                return []
+                # BAI 55: chi _hang_tu_than moi duoc tra [] (luat lay dong
+                # tu than MES); None o day la tra loi trong, khong phai
+                # "khong co du lieu".
+                return _hang_tu_than(None, "", "GET")
             if isinstance(_scope, dict):
                 execution_plan["_kg_station_scope"] = _scope
         rows = await self._execute_api(execution_plan)
@@ -964,7 +967,7 @@ class ApiDataAdapter:
         # E46/E47 (M2, V2): a named station reads fact_defect by station
         # instead of the daily roll-up (which has no station column).
         # execute() usually stashed the scope already; a direct call
-        # resolves it here. Clarify ends with [] and the note, no MES.
+        # resolves it here. Clarify ends with None and the note, no MES.
         # E46/E47 (M2, V2): resolve fresh from the plan every time: a scope
         # stashed by an earlier call may belong to a different question
         # when the caller reuses the plan dict.
@@ -972,7 +975,9 @@ class ApiDataAdapter:
         scope = await _ss.resolve_for_plan(execution_plan, index_loader=index_loader)
         if isinstance(scope, dict) and scope.get("kind") == "clarify":
             _ss.note_clarify(scope)
-            return []
+            # BAI 55: chi _hang_tu_than moi duoc tra [] trong file nay;
+            # None = tu choi kho (ghi chu da ghi), de duong API tra loi.
+            return None
         station_codes = scope.get("station_codes") if isinstance(scope, dict) and scope.get("kind") == "scope" else []
         # fact_defect has no symptom / model, and the daily roll-up has no
         # station: a station question grouped by either cannot be served

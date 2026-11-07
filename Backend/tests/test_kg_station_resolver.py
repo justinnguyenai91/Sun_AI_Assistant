@@ -256,8 +256,29 @@ def other_tools_cases():
     check("bao_tri: equipment_id key matches KG node ids (fact_maintenance)", len(kept) == 2, str(kept))
 
 
+
+def extract_cases():
+    # T5: ten go trong cau hoi chi doc o day, boi resolver chung (tu
+    # danh dau tu ten_loai trong ontology, ranh gioi ten do KG quyet
+    # dinh). Ky vong viet tay theo de-bai E46/E47/E50.
+    check("extract: may airleak", kg.extract_typed_name("lỗi của máy airleak hôm qua", INDEX) == ("airleak", False))
+    check("extract: khong nhac tram", kg.extract_typed_name("lỗi hôm qua", INDEX) is None)
+    check("extract: may = may so luong", kg.extract_typed_name("có mấy lỗi hôm qua", INDEX) is None)
+    check("extract: tram EOL", kg.extract_typed_name("bao nhiêu số serial qua trạm EOL hôm nay", INDEX) == ("eol", False))
+    check("extract: ma may explicit", kg.extract_typed_name("máy TMS-029-0001 dừng bao lâu", INDEX) == ("tms-029-0001", True))
+    check("extract: chi line", kg.extract_typed_name("lỗi line CA01 hôm qua", INDEX) is None)
+    check("extract: may washing", kg.extract_typed_name("lỗi của máy washing hôm qua", INDEX) == ("washing", False))
+    check("extract: ten day du 4 tu", kg.extract_typed_name("lỗi của máy air leak test 1 hôm qua", INDEX) == ("air leak test 1", False))
+    check("extract: may khong ten sau", kg.extract_typed_name("dừng máy hôm qua", INDEX) is None)
+    check("extract: EOLE goi y", kg.extract_typed_name("lỗi của máy EOLE hôm qua", INDEX) == ("eole", False))
+    check("extract: may khong dau", kg.extract_typed_name("loi cua may airleak hom qua", INDEX) == ("airleak", False))
+    check("extract: tram khong dau", kg.extract_typed_name("bao nhieu serial qua tram EOL hom nay", INDEX) == ("eol", False))
+    check("extract: tu go sai cuoi cum", kg.extract_typed_name("máy air leak testt hôm qua", INDEX) == ("air leak", False))
+
+
 if __name__ == "__main__":
     resolver_cases()
+    extract_cases()
     dup_id_cases()
     scan_count_cases()
     other_tools_cases()
