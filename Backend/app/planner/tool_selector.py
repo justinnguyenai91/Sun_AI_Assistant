@@ -3388,8 +3388,14 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         # unavailable, a stored scope frame or a last data entity / tool
         # in the context is that evidence. With neither, the model's own
         # hoi_lai reading of the same ticket (missing topic) stands.
-        _has_prior_g2 = _ht_g2(_info_g2) if _info_g2 is not None else bool(
-            ctx.get("last_scope_frame") or ctx.get("last_entity") or ctx.get("last_tool"))
+        _has_prior_g2 = _ht_g2(_info_g2)
+        if not _has_prior_g2 and (_info_g2 is None or not _info_g2.get("last_kind")):
+            # The history carries no turn that cleared the table (or no
+            # usable history at all): the context markers of a previous
+            # data turn are the remaining evidence of data before.
+            _has_prior_g2 = bool(ctx.get("last_scope_frame") or ctx.get("last_entity")
+                                 or ctx.get("last_tool") or ctx.get("last_group_by")
+                                 or ctx.get("last_time_from"))
         if _bd_g2 and not _has_prior_g2:
             logger.info("[Schema] chart request without prior data -> clarify topic")
             plan = {"kind": "clarify", "missing": ["topic"]}

@@ -356,6 +356,11 @@ _pl = select_with_luot("ve bieu do cot", dict(CTX, last_entity="production"),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
 check("C_chart_no_history_last_entity_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=HIST_CHAT, last_entity="production"),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_cleared_table_asks_topic_despite_markers", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
 _pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": ""}})
