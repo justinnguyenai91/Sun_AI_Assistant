@@ -328,15 +328,17 @@ _k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _k
 check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
 
 # C chart request (M3G-VONG-3, narrowed by E51 table A #7, evidence
-# source fixed by the E45AF repair round): an about_result whose own
-# turn frame asks for a display form (hien_thi.bieu_do) stays
-# about_result only when the session's stored table exists -- the app
-# reads it through get_last_result (B102, one source) and passes the
-# fact as ctx["has_last_result_table"]. History turns and context
-# markers (last_entity / ...) are not evidence. With no stored table
-# it asks back which data to chart instead of rendering an empty
-# chart. The same plan without a display form is still downgraded to
-# chat.
+# fixed by the E45AF repair rounds): an about_result whose own turn
+# frame asks for a display form (hien_thi.bieu_do) stays about_result
+# when prior data is proven by either fact (S2 ruling, round 4): the
+# session's stored table -- the app reads it through get_last_result
+# (B102, one source) and passes the fact as
+# ctx["has_last_result_table"] -- or a table on screen in the history
+# window (the _ht_g2 check; the direct-select measurement path carries
+# only history, no app-built flag). Context markers (last_entity / ...)
+# alone are not evidence. With neither fact it asks back which data to
+# chart instead of rendering an empty chart. The same plan without a
+# display form is still downgraded to chat.
 def select_with_luot(text, ctx, obj, khung):
     FAKE_CACHE.store.clear()
     return run(ts.select(text, dict(ctx), "vi", luot={"obj": obj, "khung": khung}))
@@ -356,6 +358,20 @@ _pl = select_with_luot("ve bieu do cot", dict(CTX, has_last_result_table=True),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
 check("C_chart_with_table_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=HIST_DATA),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_data_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[turn("san luong hom nay", "data", rows=0, day=TODAY, tool="san_luong")]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_rows0_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[turn("san luong hom qua", "data", rows=5, day="1999-01-01", tool="san_luong")]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_other_day_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
 _pl = select_with_luot("ve bieu do cot", dict(CTX, last_entity="production"),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})

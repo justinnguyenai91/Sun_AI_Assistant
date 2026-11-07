@@ -186,6 +186,18 @@ async def _get_gia(key):
 
 
 redis_cache.cache.get = _get_gia
+# E45AF round 4: the existence probe for the same fake store. Production
+# answers "is a table stored" through co_last_result (redis exists);
+# app.py no longer reads the raw session key, so the fake store must
+# answer through that probe too (same pattern as test_b68_tester).
+_co_goc = redis_cache.cache.co_last_result
+
+
+async def _co_gia(session_id):
+    return session_id in BANG
+
+
+redis_cache.cache.co_last_result = _co_gia
 client = TestClient(appmod.app, raise_server_exceptions=False)
 
 CAU_SO = {
@@ -430,6 +442,7 @@ check("8 quet: ten env token dich vu chi o file khai bao (app.py / cua HTTP khon
 
 httpx.AsyncClient = _AsyncClientGoc
 redis_cache.cache.get = _get_goc
+redis_cache.cache.co_last_result = _co_goc
 print("DAT=%d SAI=%d" % (DAT, SAI))
 # B111-t1: run_all (_SCORE_RES) va test_run_all ca 17 chi doc dong ket qua chuan "DAT/HONG — n loi" -> dong
 # "DAT=..SAI=.." o tren khong duoc nhan, bo bi tinh HONG du ma thoat 0 (tang 1 6a903c6c).

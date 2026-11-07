@@ -3994,10 +3994,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ctx_ts = dict(_sel_once["ctx"] or {})
             if _top_nc:
                 _ctx_ts["doi_tuong_top"] = _top_nc
-            # E51 #7 (B102): the evidence of prior data for a chart request is the
+            # E51 #7 (B102): one evidence of prior data for a chart request is the
             # session's stored table itself, read here once from its single source
-            # (get_last_result) and passed to the selector as a plain fact; the
-            # selector must not infer prior data from history or context markers.
+            # (get_last_result) and passed to the selector as a plain fact. The
+            # selector adds the second evidence itself (a table on screen in the
+            # history window); context markers are never evidence.
             # session_id here is the id already validated for this user above, so
             # another user's table is never read.
             _ctx_ts["has_last_result_table"] = False
@@ -4012,23 +4013,17 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # auth_plan records that declaration error even when caught
             # (loi_khai_bao_bi_nuot), which would turn even a greeting into the
             # login-required reply; so a no-token turn probes existence only
-            # (co_last_result, or the raw stored value under the session key
-            # listed by khoa_phien) and the downstream read through
+            # (co_last_result) and the downstream read through
             # get_last_result produces the login-required answer.
             # _mes_user_token comes from token_neu_co() above, which answers
             # None for a no-token turn without recording anything.
-            from app.cache.redis_cache import cache as _rc_prior, khoa_phien as _khoa_phien_prior
+            from app.cache.redis_cache import cache as _rc_prior
             try:
                 if _mes_user_token:
                     _rows_prior = await _rc_prior.get_last_result(session_id)
                     _ctx_ts["has_last_result_table"] = bool(_rows_prior)
                 if not _ctx_ts["has_last_result_table"]:
                     _ctx_ts["has_last_result_table"] = bool(await _rc_prior.co_last_result(session_id))
-                if not _ctx_ts["has_last_result_table"]:
-                    # khoa_phien lists every key of a session in one place (B68);
-                    # index 1 is the stored result table.
-                    _raw_prior = await _rc_prior.get(_khoa_phien_prior(session_id)[1])
-                    _ctx_ts["has_last_result_table"] = bool(_raw_prior)
             except Exception as _e_prior:  # noqa: BLE001
                 # Evidence only: an unreadable store means "no evidence of
                 # prior data", never a failed turn. Paths that truly need the

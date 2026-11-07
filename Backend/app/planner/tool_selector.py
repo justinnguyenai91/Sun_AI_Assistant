@@ -3383,16 +3383,20 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _bd_g2 = ((_frame_g2.get("hien_thi") or {}).get("bieu_do")) if isinstance(_frame_g2, dict) else None
         # E51 (table A #7, owner-approved 07/11): a chart request with no
         # data before it has nothing to draw, so it asks back which data
-        # to chart instead of rendering an empty chart. The only evidence
-        # of prior data is the session's stored table itself: the app
-        # reads it through get_last_result (B102, one source) and passes
-        # the fact as ctx["has_last_result_table"]. History turns and
-        # context markers (last_scope_frame / last_entity / last_tool /
-        # last_group_by / last_time_from) are not evidence: a session can
-        # carry all of them with no table stored. With no table, the
-        # model's own hoi_lai reading of the same ticket (missing topic)
-        # stands.
-        _has_prior_g2 = bool(ctx.get("has_last_result_table"))
+        # to chart instead of rendering an empty chart. Prior data is
+        # proven by either of two facts (S2 ruling, E45AF repair round 4):
+        # the session's stored table -- the app reads it through
+        # get_last_result (B102, one source for reading table content)
+        # and passes the fact as ctx["has_last_result_table"] -- or a
+        # table on screen in the history window, read through the same
+        # _ht_g2 check the 1B-G2 branch above uses (deciding whether a
+        # table is on screen is not reading its content). Context markers
+        # (last_scope_frame / last_entity / last_tool / last_group_by /
+        # last_time_from) are still not evidence: a session can carry all
+        # of them with no table stored and no table on screen. With
+        # neither fact, the model's own hoi_lai reading of the same
+        # ticket (missing topic) stands.
+        _has_prior_g2 = bool(ctx.get("has_last_result_table")) or _ht_g2(_info_g2)
         if _bd_g2 and not _has_prior_g2:
             logger.info("[Schema] chart request without prior data -> clarify topic")
             plan = {"kind": "clarify", "missing": ["topic"]}
