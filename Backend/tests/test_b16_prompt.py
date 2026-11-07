@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-B16-V1: B1-B6 prompt checks on the real generated prompt.
+"""KHOAN-B16-V1/V2: B1-B6 prompt checks on the real generated prompt.
+V2 adds the equipmentCodes dimension (S2 07/11) and the shortened-description
+schema target (~7000 chars).
 
 Expectations come from de-bai.md T1 and kem/SOAT-TEST-PROMPT-0711.md B:
 the prompt is the one _select_messages builds in spec mode with the
@@ -173,6 +175,7 @@ for _tok in sorted(set(re.findall(r"`([^`]+)`", SYSTEM))):
 check("B4 every backticked name in the prompt is a schema field or enum value", not _bad_tick, str(_bad_tick))
 _stats = ticket_stats(SCHEMA)
 check("B4 described schema stays in shape (3000-9000 chars, no unions)", 3000 <= _stats["chars"] <= 9000 and _stats["or_count"] == 0, str(_stats))
+check("B4 shortened descriptions bring the schema to the ~7000-char target", _stats["chars"] <= 7000, str(_stats))
 
 # ---------------------------------------------------------------- B5 format description routing
 DESC = describe_ticket_format()
@@ -198,6 +201,14 @@ check("B6 tra_kho absent when the gate is off", "tra_kho" not in SYSTEM)
 ON = _messages("claude", tra_kho="1")[0]["content"]
 check("B6 tra_kho present when the gate is on", "tra_kho" in ON)
 check("B6 tra_kho contract says when to use it", "only when the question asks for a closed period" in _contract_line(ON, "tra_kho"))
+
+# ---------------------------------------------------------------- equipmentCodes (V2 dimension, S2 07/11)
+for _tool in ("bao_tri", "lich_bao_tri"):
+    _line = _contract_line(SYSTEM, _tool)
+    check("EQ %s contract names filters.equipmentCodes" % _tool, "filters.equipmentCodes" in _line)
+    check("EQ %s limits to the named machine or station" % _tool, "names a machine or a station" in _line and "limited to filters.equipmentCodes" in _line)
+    check("EQ %s station gives all its machines" % _tool, "a station gives all its machines" in _line)
+    check("EQ %s whole factory when none named" % _tool, "whole factory" in _line)
 
 print(("DAT \u2014 0 loi / %d ca" % CA[0]) if not LOI else ("HONG \u2014 %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
 sys.exit(1 if LOI else 0)
