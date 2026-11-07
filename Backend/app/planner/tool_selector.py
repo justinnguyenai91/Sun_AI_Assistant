@@ -3381,7 +3381,19 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         # no-table case itself, so downgrading here would only erase the
         # chart request the frame carries.
         _bd_g2 = ((_frame_g2.get("hien_thi") or {}).get("bieu_do")) if isinstance(_frame_g2, dict) else None
-        if _info_g2 is not None and not _ht_g2(_info_g2) and not _bd_g2:
+        # E51 (table A #7, owner-approved 07/11): a chart request with no
+        # data before it has nothing to draw, so it asks back which data
+        # to chart instead of rendering an empty chart. A table on screen
+        # (history) is the evidence of prior data; when the history is
+        # unavailable, a stored scope frame or a last data entity / tool
+        # in the context is that evidence. With neither, the model's own
+        # hoi_lai reading of the same ticket (missing topic) stands.
+        _has_prior_g2 = _ht_g2(_info_g2) if _info_g2 is not None else bool(
+            ctx.get("last_scope_frame") or ctx.get("last_entity") or ctx.get("last_tool"))
+        if _bd_g2 and not _has_prior_g2:
+            logger.info("[Schema] chart request without prior data -> clarify topic")
+            plan = {"kind": "clarify", "missing": ["topic"]}
+        elif _info_g2 is not None and not _ht_g2(_info_g2) and not _bd_g2:
             logger.info("[Schema] about_result without a table on screen -> chat")
             plan = {"kind": "chat"}
         elif _info_g2 is not None and _feedback_only_about_result(plan, _frame_g2, user_input):

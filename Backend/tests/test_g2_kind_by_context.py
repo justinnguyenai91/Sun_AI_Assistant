@@ -327,9 +327,12 @@ check("K_clarify_other_slot_topic", _k == {"kind": "clarify", "missing": ["topic
 _k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _kctx, None, "x")
 check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
 
-# C chart request (M3G-VONG-3): an about_result whose own turn frame asks
-# for a display form (hien_thi.bieu_do) is not downgraded to chat when no
-# table is on screen; the same plan without a display form still is.
+# C chart request (M3G-VONG-3, narrowed by E51 table A #7): an
+# about_result whose own turn frame asks for a display form
+# (hien_thi.bieu_do) with a table on screen stays about_result; with no
+# data before it (no table, or a later chat turn cleared the table) it
+# asks back which data to chart instead of rendering an empty chart.
+# The same plan without a display form is still downgraded to chat.
 def select_with_luot(text, ctx, obj, khung):
     FAKE_CACHE.store.clear()
     return run(ts.select(text, dict(ctx), "vi", luot={"obj": obj, "khung": khung}))
@@ -338,11 +341,21 @@ def select_with_luot(text, ctx, obj, khung):
 _pl = select_with_luot("ve bieu do cot", dict(CTX, history=[]),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
-check("C_chart_no_table_kept_about", _pl.get("kind") == "about_result", str(_pl))
+check("C_chart_no_table_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
 _pl = select_with_luot("ve bieu do duong", dict(CTX, history=HIST_CHAT),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "line"}})
-check("C_chart_after_chat_kept_about", _pl.get("kind") == "about_result", str(_pl))
+check("C_chart_after_chat_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=HIST_DATA),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_with_table_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, last_entity="production"),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_no_history_last_entity_kept_about", _pl.get("kind") == "about_result", str(_pl))
 _pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
                        {"kind": "about_result"},
                        {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": ""}})
