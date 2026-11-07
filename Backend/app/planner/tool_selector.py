@@ -3383,19 +3383,16 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         _bd_g2 = ((_frame_g2.get("hien_thi") or {}).get("bieu_do")) if isinstance(_frame_g2, dict) else None
         # E51 (table A #7, owner-approved 07/11): a chart request with no
         # data before it has nothing to draw, so it asks back which data
-        # to chart instead of rendering an empty chart. A table on screen
-        # (history) is the evidence of prior data; when the history is
-        # unavailable, a stored scope frame or a last data entity / tool
-        # in the context is that evidence. With neither, the model's own
-        # hoi_lai reading of the same ticket (missing topic) stands.
-        _has_prior_g2 = _ht_g2(_info_g2)
-        if not _has_prior_g2 and (_info_g2 is None or not _info_g2.get("last_kind")):
-            # The history carries no turn that cleared the table (or no
-            # usable history at all): the context markers of a previous
-            # data turn are the remaining evidence of data before.
-            _has_prior_g2 = bool(ctx.get("last_scope_frame") or ctx.get("last_entity")
-                                 or ctx.get("last_tool") or ctx.get("last_group_by")
-                                 or ctx.get("last_time_from"))
+        # to chart instead of rendering an empty chart. The only evidence
+        # of prior data is the session's stored table itself: the app
+        # reads it through get_last_result (B102, one source) and passes
+        # the fact as ctx["has_last_result_table"]. History turns and
+        # context markers (last_scope_frame / last_entity / last_tool /
+        # last_group_by / last_time_from) are not evidence: a session can
+        # carry all of them with no table stored. With no table, the
+        # model's own hoi_lai reading of the same ticket (missing topic)
+        # stands.
+        _has_prior_g2 = bool(ctx.get("has_last_result_table"))
         if _bd_g2 and not _has_prior_g2:
             logger.info("[Schema] chart request without prior data -> clarify topic")
             plan = {"kind": "clarify", "missing": ["topic"]}
