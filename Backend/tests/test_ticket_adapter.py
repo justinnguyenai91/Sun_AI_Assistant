@@ -297,10 +297,19 @@ try:
           _fmt.get("json_schema", {}).get("name"))
     _legacy_msgs = ts._build_messages("san luong hom nay?", {}, "vi")
     _spec_msgs = ts._select_messages("san luong hom nay?", {}, "vi")
-    check("spec messages append the generated format description",
-          _spec_msgs[0]["content"].startswith(_legacy_msgs[0]["content"])
-          and describe_ticket_format() in _spec_msgs[0]["content"],
-          len(_spec_msgs[0]["content"]) - len(_legacy_msgs[0]["content"]))
+    # KHOAN-B16 B5: the format description goes only to channels that
+    # cannot enforce the schema. Claude enforces it, so its first call
+    # carries no description; Groq and the Claude retry after a 400 do.
+    check("claude spec messages carry no format description (schema enforced)",
+          describe_ticket_format() not in _spec_msgs[0]["content"])
+    check("claude spec retry after a 400 carries the format description",
+          describe_ticket_format() in ts._select_messages(
+              "san luong hom nay?", {}, "vi", schema_rejected=True)[0]["content"])
+    os.environ["LLM_PROVIDER"] = "groq"
+    _groq_msgs = ts._select_messages("san luong hom nay?", {}, "vi")
+    check("groq spec messages append the generated format description",
+          describe_ticket_format() in _groq_msgs[0]["content"],
+          len(_groq_msgs[0]["content"]) - len(_legacy_msgs[0]["content"]))
     os.environ.pop("PROMPT_BUILD", None)
     check("legacy messages carry no ticket description",
           describe_ticket_format() not in ts._select_messages(

@@ -114,6 +114,35 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
         "chua_hieu_loai": _str_list(khung.get("chua_hieu_loai")),
     }
 
+def _apply_descriptions(schema: Dict[str, Any], ontology_doc: Any) -> Dict[str, Any]:
+    """Set a short description on every ticket field (top-level and nested)
+    from the single config source, ontology khung.phieu.mo_ta, keyed by
+    dotted field path. No description text is typed here: a doc without
+    mo_ta simply leaves the fields undescribed."""
+    khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else {}
+    phieu = khung.get("phieu") if isinstance(khung, dict) else {}
+    mo_ta = phieu.get("mo_ta") if isinstance(phieu, dict) else {}
+    if not isinstance(mo_ta, dict):
+        return schema
+    props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+    for path, text in mo_ta.items():
+        if not isinstance(text, str) or not text.strip():
+            continue
+        parts = str(path).split(".")
+        node: Any = props.get(parts[0])
+        for part in parts[1:]:
+            if not isinstance(node, dict):
+                node = None
+                break
+            if node.get("type") == "array":
+                node = (node.get("items") or {}).get("properties", {}).get(part)
+            else:
+                node = (node.get("properties") or {}).get(part)
+        if isinstance(node, dict):
+            node["description"] = text.strip()
+    return schema
+
+
 def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict[str, Any]:
     """Build the ticket JSON schema from config docs.
 
@@ -153,7 +182,7 @@ def build_ticket_schema(tools_doc: Any = None, ontology_doc: Any = None) -> Dict
         "nguong": _obj({"che_do": _enum(e["nguong_che_do"]), "nguyen_van": _string_array()}, required=["che_do", "nguyen_van"]),
         "chua_hieu": _string_array_items(_obj({"nguyen_van": _string(), "loai": _enum(e["chua_hieu_loai"])}, required=["nguyen_van", "loai"])),
     }
-    return _obj(props, required=list(props))
+    return _apply_descriptions(_obj(props, required=list(props)), ontology_doc)
 
 
 def ticket_enums(tools_doc: Any = None, ontology_doc: Any = None) -> Dict[str, List[str]]:
@@ -194,14 +223,12 @@ def ticket_stats(schema: Any) -> Dict[str, Any]:
     walk(schema, 1)
     return stats
 
-_SHOW_ALL_UP_TO = 10
-
-
 def _fmt_enum(values: Any) -> str:
+    """Every enum value, in schema order. A channel without schema
+    enforcement needs the full list to choose correctly; a truncated
+    list ("+N more") hides values the model may need."""
     shown = ['""' if v == "" else str(v) for v in values]
-    if len(shown) <= _SHOW_ALL_UP_TO:
-        return ", ".join(shown)
-    return ", ".join(shown[:3]) + " (+%d more)" % (len(shown) - 3)
+    return ", ".join(shown)
 
 
 def _describe_field(field: Any) -> str:

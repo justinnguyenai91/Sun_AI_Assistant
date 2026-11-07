@@ -199,7 +199,9 @@ check("M4 mutations left the real schema clean", ticket_stats(REAL)["or_count"] 
 DESC = describe_ticket_format(REAL)
 print("DESC len:", len(DESC))
 check("D1 description names every top-level field", all(("\n" + f + ":") in ("\n" + DESC) for f in TOP_FIELDS))
-check("D2 description is at most 1800 chars", len(DESC) <= 1800)
+# KHOAN-B16 B5: the description lists EVERY enum value (no "+N more"),
+# so it is longer than the old 1800 cap written for truncated enums.
+check("D2 description is at most 3000 chars", len(DESC) <= 3000)
 check("D3 description is deterministic", describe_ticket_format(REAL) == DESC and describe_ticket_format() == DESC)
 _mut_desc = copy.deepcopy(REAL)
 _mut_desc["properties"]["loai_cau"]["enum"] = list(_mut_desc["properties"]["loai_cau"]["enum"]) + ["gia_tri_moi_xyz"]

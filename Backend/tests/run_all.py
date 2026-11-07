@@ -1067,6 +1067,7 @@ UNIT = [
     ("1B-G3 follow-up group_by — shared default dimensions, follow-up inherits, no dimension splits by line (H64)", ["tests/test_1b_follow_group_by.py"], ""),
     ("1B-SCHEMA — tool-selection JSON schema generated from tools.yaml + ontology.yaml, config-driven enums, validator agreement, mutations", ["tests/test_select_schema.py"], ""),
     ("M3G-PHIEU1 — shared ticket schema from tools.yaml + ontology.yaml, stats, format description from the schema, mutations", ["tests/test_ticket_schema.py"], ""),
+    ("KHOAN-B16 — prompt B1-B6: dem_serial contract, Q5 ask-back, station in R2.10, ticket descriptions, format-description routing, tra_kho gate", ["tests/test_b16_prompt.py"], ""),
     ("M3G-DUNG1 — tool arguments from the understanding ticket + routing table + enum lint, mutations", ["tests/test_ticket_args.py"], ""),
     ("PR-SCHEMA — one loai_cau field replaces kind + khung.loai_cau / chu_the, mapping table, plan equivalence, Claude json_schema + one retry without schema, never Groq, mutations", ["tests/test_pr_schema.py"], ""),
     ("M3-TICHHOP — unified ticket adapter to the legacy select shape, kiem_khung reads tickets, spec-mode ticket schema + generated format description, tools.yaml contract lint", ["tests/test_ticket_adapter.py"], ""),

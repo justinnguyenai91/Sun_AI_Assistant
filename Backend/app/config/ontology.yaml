@@ -1318,6 +1318,58 @@ khung:
     y_dinh: [theo_doi, so_sanh, tim_nguyen_nhan, bao_cao, kiem_tra_ke_hoach, khac]
     tham_chieu: [khong, cau_truoc, ket_qua_tren_man]
     thieu: [chu_de, doi_tuong, nha_may]
+    # MUSE-B16 (KHOAN-B16-V1): short English description of every ticket
+    # field, keyed by dotted field path. The ticket schema reads its
+    # descriptions from this one source only; no description is typed in code.
+    mo_ta:
+      loai_cau: "One sentence kind for this turn."
+      cong_cu: "The one tool whose contract describes the object asked about."
+      chi_so: "Metrics the question asks for, from the tool's list."
+      y_dinh: "What the user wants to do with the figures."
+      nha_may: "Factory name, when the message names one."
+      nha_may_nguyen_van: "Factory span copied exactly as typed."
+      thoi_gian: "Period of the question, in the time grammar."
+      doi_tuong: "Objects the question asks about."
+      pham_vi: "Scope values stated in the message."
+      chia_theo: "Split dimensions, only when the user asks to split."
+      sap_xep: "Sort order, only when the user asks to sort."
+      phep_tinh: "A calculation, only when the user asks for one."
+      hien_thi: "Display settings, only when this message asks for them."
+      tham_chieu: "The earlier turn this message continues, if any."
+      thieu: "What the message leaves unidentified."
+      nguong: "An alert threshold the user sets or describes."
+      chua_hieu: "Spans the model cannot map, with their exact words."
+      "thoi_gian.kieu": "Time kind, one value from the time grammar."
+      "thoi_gian.nguyen_van": "Period phrase copied exactly as typed."
+      "thoi_gian.don_vi": "Time unit of a counted span."
+      "thoi_gian.vi_tri": "Position of the period relative to now."
+      "thoi_gian.so_nguyen_van": "Number span of a counted span, as typed."
+      "thoi_gian.ngay_nguyen_van": "Day span, as typed."
+      "thoi_gian.thang_nguyen_van": "Month span, as typed."
+      "thoi_gian.nam_nguyen_van": "Year span, as typed."
+      "thoi_gian.bat_dau": "Start of an intraday period."
+      "thoi_gian.ket_thuc": "End of an intraday period."
+      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed."
+      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed."
+      "thoi_gian.ca_nguyen_van": "Shift span, as typed."
+      "thoi_gian.tu_nguyen_van": "Start span of a range, as typed."
+      "thoi_gian.den_nguyen_van": "End span of a range, as typed."
+      "doi_tuong.loai": "Kind of the object."
+      "doi_tuong.nguyen_van": "Object span copied exactly as typed."
+      "pham_vi.khoa": "Scope key."
+      "pham_vi.gia_tri": "Scope value."
+      "pham_vi.nguyen_van": "Scope span copied exactly as typed."
+      "sap_xep.chieu": "Sort direction."
+      "sap_xep.so_luong_nguyen_van": "Count span of a top-N request, as typed."
+      "phep_tinh.loai": "Calculation kind."
+      "phep_tinh.muc_tieu_nguyen_van": "Target number span, as typed."
+      "hien_thi.ten_ma": "Whether to show names or codes."
+      "hien_thi.bieu_do": "Chart type, when the user asks for a chart."
+      "hien_thi.an_cot": "Columns to hide, only when the user asks for them."
+      "nguong.che_do": "Threshold mode."
+      "nguong.nguyen_van": "Threshold spans, as typed."
+      "chua_hieu.nguyen_van": "Unmapped span copied exactly as typed."
+      "chua_hieu.loai": "Kind of the unmapped span."
 
   doi_tuong_loai: {may: equipment_id, tram: work_station, cong_doan: process, line: line, model: model, ncc: partner, vat_tu: material,
                    nhan: null, lo: null, serial: null, cua_toi: null,
