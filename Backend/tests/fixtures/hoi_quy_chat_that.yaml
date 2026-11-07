@@ -1944,13 +1944,13 @@ luot:
     ma: 1
     ten: thieu_tham_so
     cum: bao nhiêu số serial
-    hanh_vi: hoi may / tram nao (hom nay ke thua)
+    hanh_vi: 'dem serial tong ca nha may TMS, ky ke thua hom nay (H64); khong hoi lai may/tram (bang A muc 2, thong nhat 8a396a44)'
   cham: day_du
   ket_qua_that: SAI
   tang_sai:
   - 1
   dap_an: duyet
-  ly_do: 'Sun co dem_serial (B66) nhung tra ''chua ho tro'' (ontology.chua_co_cong_cu). Dap an: hoi may/tram nao (hom nay ke thua).'
+  ly_do: 'Sun co dem_serial (B66) nhung tra ''chua ho tro''. Dap an (07/11, bang A muc 2): dem serial tong hop ca nha may TMS, ky ke thua hom nay (H64).'
 - id: a5d6d024e9b0492b
   hoi_thoai: 1874
   nguon: messages
@@ -4456,7 +4456,7 @@ luot:
     ma: 2
     ten: doi_tuong_chua_ro
     cum: EOL
-    hanh_vi: 'khong khop dung: goi y tram ten gan giong (vd EOLE) de chon; KHONG chay cong cu'
+    hanh_vi: 'khop tram "EOL test machine" (TMS-035, tram may) -> dem serial tai tram do (E46); khong hoi lai'
   cham: dung
   ket_qua_that: KHONG_AP_DUNG
   dap_an: duyet
@@ -4474,7 +4474,7 @@ luot:
     ma: 2
     ten: doi_tuong_chua_ro
     cum: máy airleak
-    hanh_vi: nhieu khop (airleak test 1/2...) -> hoi chon; 1 khop -> lam + neu da hieu
+    hanh_vi: 'loi theo tram qua KG (may -> tram, E50); nhieu tram khop thi theo luat cong doan (E47), khong hoi chon'
   cham: dung
   ket_qua_that: KHONG_AP_DUNG
   dap_an: duyet
