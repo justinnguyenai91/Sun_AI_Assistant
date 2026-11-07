@@ -94,6 +94,25 @@ EDGES = [
 ]
 INDEX = {"factory": "FAC01", "version": "sample", "nodes": NODES, "edges": EDGES}
 
+# V2 (S2 T2): the real KG reuses one node_id across node types AND calls a
+# machine "equipment" (B ten_loai_kg), while the first sample above uses
+# globally unique ids and the level spelling "equipment_id". INDEX_DUP
+# mirrors the real shape S2 reported: id 28 is at once an equipment
+# (TMS-029-0001), a process (P-28) and a work_station (TMS-029).
+INDEX_DUP = {"factory": "FAC01", "version": "sample-dup-id", "nodes": [
+    node("line", 1, "CA01", "CA01"), node("line", 2, "MO01", "MO01"),
+    node("process", 28, "P-28", "Process 28"),
+    node("process", 29, "P-OTHER", "Other process"),
+    node("work_station", 28, "TMS-029", "Station TMS-029"),
+    node("work_station", 40, "WS-OTHER", "Other station"),
+    node("equipment", 28, "TMS-029-0001", "CAS01-110 (Air Leak Test)"),
+    node("equipment", 31, "TMS-030-0001", "Other machine"),
+], "edges": [
+    edge("line", 1, "process", 28), edge("line", 2, "process", 29),
+    edge("process", 28, "work_station", 28), edge("process", 29, "work_station", 40),
+    edge("work_station", 28, "equipment", 28), edge("work_station", 40, "equipment", 31),
+]}
+
 
 def resolver_cases():
     r = kg.resolve(INDEX, "Air leak test 1")
@@ -132,6 +151,27 @@ def resolver_cases():
 VN7 = timezone(timedelta(hours=7))
 T0 = datetime(2026, 10, 22, 6, 0, tzinfo=VN7)
 T1 = datetime(2026, 10, 23, 6, 0, tzinfo=VN7)
+
+
+def dup_id_cases():
+    # S2 T2: the machine code must resolve to the MACHINE even though a
+    # station and a process share its id 28, and the machine type is the
+    # real KG spelling "equipment", not the level spelling "equipment_id".
+    r = kg.resolve(INDEX_DUP, "TMS-029-0001")
+    check("dup id: machine code resolves to the machine", r["status"] == "single" and len(r["nodes"]) == 1 and r["nodes"][0].get("code") == "TMS-029-0001", str(r))
+    check("dup id: machine resolves up to station TMS-029", kg.station_codes(INDEX_DUP, r["nodes"]) == ["TMS-029"], str(r))
+    check("dup id: machine code kept", kg.equipment_codes(INDEX_DUP, r["nodes"]) == ["TMS-029-0001"], str(r))
+    check("dup id: machine parent process is P-28", kg.process_codes(INDEX_DUP, r["nodes"]) == ["P-28"], str(r))
+    check("dup id: equipment ids stay [28]", kg.equipment_ids(INDEX_DUP, r["nodes"]) == [28], str(r))
+    r = kg.resolve(INDEX_DUP, "TMS-029")
+    check("dup id: station code resolves to the station", r["status"] == "single" and kg.station_codes(INDEX_DUP, r["nodes"]) == ["TMS-029"], str(r))
+    check("dup id: station keeps its machine", kg.equipment_codes(INDEX_DUP, r["nodes"]) == ["TMS-029-0001"], str(r))
+    r = kg.resolve(INDEX_DUP, "Process 28")
+    check("dup id: process by name covers its station + machine", r["status"] == "single" and kg.station_codes(INDEX_DUP, r["nodes"]) == ["TMS-029"] and kg.equipment_codes(INDEX_DUP, r["nodes"]) == ["TMS-029-0001"], str(r))
+    r = kg.resolve(INDEX_DUP, "TMS-029-0001")
+    maint_rows = [{"equipment_id": 28, "planned": 1}, {"equipment_id": 29, "planned": 1}, {"equipment_id": 999, "planned": 1}]
+    kept = kg.filter_rows_by_nodes(INDEX_DUP, r["nodes"], maint_rows, station_key="", equipment_key="equipment_id")
+    check("dup id: maintenance row 29 (a process id) must not match", len(kept) == 1 and kept[0]["equipment_id"] == 28, str(kept))
 
 
 def _fake_loader(factory):
@@ -218,6 +258,7 @@ def other_tools_cases():
 
 if __name__ == "__main__":
     resolver_cases()
+    dup_id_cases()
     scan_count_cases()
     other_tools_cases()
     print("DAT %d / %d" % (n - fails, n))

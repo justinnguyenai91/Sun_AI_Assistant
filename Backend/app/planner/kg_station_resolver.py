@@ -2,7 +2,8 @@
 
 One module every tool calls; no tool resolves a station or machine name on
 its own. The source is the KG index (``dw_reader.kg_index``: nodes line /
-process / work_station / equipment_id, ``chua`` edges); there is no
+process / work_station / equipment (level spelling ``equipment_id``),
+``chua`` edges); there is no
  hand-written name table and no per-station rule here. Matching is by code,
 name or alias from the index, plus stdlib string similarity (``difflib``)
 for near names. A machine resolves up to its parent station; a station
@@ -39,8 +40,24 @@ def _tokens(text):
     return [t for t in re.findall(r"[^\W_]+", normalize(text), flags=re.UNICODE) if t not in _GENERIC]
 
 
+def _canon_type(node_type):
+    """Canonical KG type spelling: B (mo_hinh_mien kg.ten_loai_kg) calls a
+    machine ``equipment`` in the KG while the level spelling (ontology
+    doi_tuong_loai) is ``equipment_id``; both spellings name the same type
+    and must key the same node. Anything else passes through unchanged."""
+    text = str(node_type or "").strip()
+    return "equipment_id" if text == "equipment" else text
+
+
+def _ntype(node):
+    return _canon_type(node.get("node_type"))
+
+
 def _key(node):
-    return (str(node.get("node_type") or ""), node.get("node_id"))
+    # (node_type, node_id): a node_id is unique only inside its type (the
+    # real KG reuses one id for an equipment, a process and a station), so
+    # a bare id would overwrite and mix types.
+    return (_ntype(node), node.get("node_id"))
 
 
 def _names(node):
@@ -61,8 +78,8 @@ class _Graph:
         for edge in (index or {}).get("edges") or []:
             if not isinstance(edge, dict) or edge.get("rel") != "chua":
                 continue
-            src = (str(edge.get("src_type") or ""), edge.get("src_id"))
-            dst = (str(edge.get("dst_type") or ""), edge.get("dst_id"))
+            src = (_canon_type(edge.get("src_type")), edge.get("src_id"))
+            dst = (_canon_type(edge.get("dst_type")), edge.get("dst_id"))
             self.children.setdefault(src, []).append(dst)
             self.parent.setdefault(dst, src)
 
@@ -88,7 +105,7 @@ class _Graph:
 
     def line_ancestor(self, node):
         for anc in self.ancestors(node):
-            if str(anc.get("node_type")) == LINE:
+            if _ntype(anc) == LINE:
                 return anc
         return None
 
@@ -97,14 +114,19 @@ def _exact_matches(graph, query):
     norm, compact = normalize(query), normalize(query).replace(" ", "")
     out = []
     for node in graph.nodes:
-        if str(node.get("node_type")) not in _NODE_TYPES:
+        if _ntype(node) not in _NODE_TYPES:
             continue
         for name in _names(node):
             nname = normalize(name)
             if norm and (nname == norm or str(node.get("code") or "").upper() == str(query or "").strip().upper()):
                 out.append(node)
                 break
-            if compact and len(compact) >= 3 and compact in nname.replace(" ", ""):
+            # A line / process is named by its code, not by words in its
+            # name (see _text_matches): a bare word must not match the
+            # parent process and prune away its stations ("washing" hit
+            # "Washing CA" / "Washing MO" and hid both washing stations).
+            if (compact and len(compact) >= 3 and _ntype(node) in (STATION, EQUIPMENT)
+                    and compact in nname.replace(" ", "")):
                 out.append(node)
                 break
     return _dedup(out)
@@ -118,7 +140,7 @@ def _text_matches(graph, text):
         # A typed name names a station or a machine; a line / process is
         # named by its code, not by words in its name (a process called
         # "Final inspection CA" must not swallow the station "final").
-        if str(node.get("node_type")) not in (STATION, EQUIPMENT):
+        if _ntype(node) not in (STATION, EQUIPMENT):
             continue
         best = 0
         for name in _names(node):
@@ -160,7 +182,7 @@ def suggest(index, query, limit=3):
         return []
     scored = []
     for node in graph.nodes:
-        if str(node.get("node_type")) not in (STATION, EQUIPMENT):
+        if _ntype(node) not in (STATION, EQUIPMENT):
             continue
         best = 0.0
         # Name words only, at least 3 letters a side: code fragments such as
@@ -237,7 +259,7 @@ def resolve(index, text, node_code=None, line_code=None, only_machine=False):
         if narrowed:
             matches = narrowed
     if only_machine:
-        machines = [n for n in matches if str(n.get("node_type")) == EQUIPMENT]
+        machines = [n for n in matches if _ntype(n) == EQUIPMENT]
         if machines:
             matches = _prune_descendants(graph, machines)
         elif matches:
@@ -268,13 +290,13 @@ def stations_of(index, nodes):
     descendants, or the parent station of a machine node."""
     graph, out = _Graph(index), []
     for node in nodes or []:
-        if str(node.get("node_type")) == STATION:
+        if _ntype(node) == STATION:
             out.append(node)
-        elif str(node.get("node_type")) == EQUIPMENT:
+        elif _ntype(node) == EQUIPMENT:
             parent = graph.by_key.get(graph.parent.get(_key(node)))
-            if parent is not None and str(parent.get("node_type")) == STATION:
+            if parent is not None and _ntype(parent) == STATION:
                 out.append(parent)
-        out.extend(n for n in graph.descendants(node) if str(n.get("node_type")) == STATION)
+        out.extend(n for n in graph.descendants(node) if _ntype(n) == STATION)
     return _dedup(out)
 
 
@@ -282,9 +304,9 @@ def equipment_of(index, nodes):
     """Machines covered by nodes: the node itself or its equipment descendants."""
     graph, out = _Graph(index), []
     for node in nodes or []:
-        if str(node.get("node_type")) == EQUIPMENT:
+        if _ntype(node) == EQUIPMENT:
             out.append(node)
-        out.extend(n for n in graph.descendants(node) if str(n.get("node_type")) == EQUIPMENT)
+        out.extend(n for n in graph.descendants(node) if _ntype(n) == EQUIPMENT)
     return _dedup(out)
 
 
@@ -298,6 +320,22 @@ def equipment_codes(index, nodes):
 
 def equipment_ids(index, nodes):
     return [n.get("node_id") for n in equipment_of(index, nodes) if isinstance(n.get("node_id"), int)]
+
+
+def process_codes(index, nodes):
+    """Process codes covering nodes: the node itself, or the parent process
+    of a station / machine node. Used to filter line-loss rows, which carry
+    a process but no station code."""
+    graph, out = _Graph(index), []
+    for node in nodes or []:
+        if _ntype(node) == PROCESS:
+            out.append(node)
+        elif _ntype(node) in (STATION, EQUIPMENT):
+            for anc in graph.ancestors(node):
+                if _ntype(anc) == PROCESS:
+                    out.append(anc)
+                    break
+    return [str(n.get("code")) for n in _dedup(out) if str(n.get("code") or "").strip()]
 
 
 def filter_rows_by_nodes(index, nodes, rows, station_key="workstation_code", equipment_key="equipment_code"):

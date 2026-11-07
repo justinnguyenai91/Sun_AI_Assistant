@@ -61,6 +61,14 @@ AUTH_STATUSES = (401, 403, 601)
 # quality.defect.symptom.pareto (deu provides defect_percent) o NGOAI. quality.process_defect.symptom la template tinh,
 # buoc cua no la quality.process_defect.raw -> chi can raw trong danh sach.
 DW_DEFECT_TEMPLATES = frozenset({"quality.process_defect.raw", "quality.defect.symptom.line"})
+
+
+def _is_defect_plan(plan: Dict[str, Any]) -> bool:
+    """True for process-defect questions (DW templates or the MES endpoint)."""
+    if str(plan.get("template_id") or "") in DW_DEFECT_TEMPLATES:
+        return True
+    endpoint = str(plan.get("endpoint") or "")
+    return "/process-defect/search" in endpoint or "/processDefect/search" in endpoint
 # Chieu nhom ma ban ghi kho dung duoc (co cot / suy tu ngay). Chieu khac (ca, cong doan, ...) kho khong co cot -> API.
 DW_DEFECT_DIMS = frozenset({"line", "symptom", "model", "date", "month", "year", "quarter", "week"})
 # Tham so thu hep pham vi gui MES (line/xuong/to/cong doan/model). SQL kho chi loc nha may + ngay -> co mot trong so
@@ -201,6 +209,50 @@ def _hang_tu_than(than: Any, url: Any, method: str) -> List[Dict[str, Any]]:
         return []
     logger.warning("MES tra than sai dang (%s) | %s", type(than).__name__, mes_gateway.log_an_toan(url))
     raise mes_gateway.loi_khong_doc_duoc(url, method or "GET")
+
+
+def defect_recs_from_station_rows(rows):
+    """Flat defect recs from defects_by_station rows (fact_defect).
+
+    Same flat shape _defect_from_dw builds from defect_range, plus the
+    workstation / process code, so the planner groups by line / date as
+    with API rows and can show the per-station detail. fact_defect has
+    no symptom / model, so those stay empty: a station question grouped
+    by symptom falls back to the API path instead (see _defect_from_dw).
+    """
+    recs = []
+    for r in rows or []:
+        d = r.get("date")
+        recs.append({
+            "defectDate": d.isoformat() if hasattr(d, "isoformat") else str(d or ""),
+            "lineCode": str(r.get("line_code") or ""),
+            "modelCode": "",
+            "symptom": "",
+            "defectQty": r.get("qty") or 0.0,
+            "workstationCode": str(r.get("workstation_code") or ""),
+            "processCode": str(r.get("process_code") or ""),
+            "processDefect": {"defectSymptomDetail": {"code": "", "name": ""}},
+        })
+    return recs
+
+
+def lift_defect_workstation(rows):
+    """Lift the station code of MES process-defect rows to the top level.
+
+    The API returns it nested (processDefect.workStation.code); the row
+    filter and the planner scope filter only read top-level keys. Rows
+    without a workstation stay without one, so the caller can tell the
+    API carries no station dimension and must not filter blindly.
+    Mutates the row dicts in place, like _enrich_defect_with_line_info.
+    """
+    for row in rows or []:
+        if not isinstance(row, dict) or row.get("workstationCode"):
+            continue
+        ws = (row.get("processDefect") or {}).get("workStation") or {}
+        code = ws.get("code") if isinstance(ws, dict) else None
+        if code:
+            row["workstationCode"] = str(code)
+    return rows
 
 
 class ApiDataAdapter:
@@ -426,6 +478,20 @@ class ApiDataAdapter:
         if str(execution_plan.get("adapter") or "").lower() == "tra_kho":
             from .tra_kho_service import chay as _tra_kho
             return await _tra_kho(execution_plan)
+        # E46/E47/E50 (M2, V2): a named station / machine in a defect
+        # question is resolved once here through the shared KG resolver.
+        # Clarify (near name / several matches / not in the catalogue)
+        # ends the question with the suggestion instead of a
+        # whole-factory total; a scope is stashed for _defect_from_dw
+        # and the API row filter below.
+        if _is_defect_plan(execution_plan):
+            from . import station_scope as _ss
+            _scope = await _ss.resolve_for_plan(execution_plan)
+            if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
+                _ss.note_clarify(_scope)
+                return []
+            if isinstance(_scope, dict):
+                execution_plan["_kg_station_scope"] = _scope
         rows = await self._execute_api(execution_plan)
         # B57: moc o day (khong trong _defect_from_dw) de phu ca duong kho lan duong API cua loi thanh pham
         await self._undeclared_defect_note(execution_plan, rows)
@@ -730,6 +796,15 @@ class ApiDataAdapter:
             raise _chua_co_api(execution_plan)
         # BAI 55: MOT luat lay dong tu than (_hang_tu_than, dung chung voi lam giau PO).
         rows = _hang_tu_than(data, url, method)
+        # E46/E47 (M2, V2): a named station filters process-defect rows by
+        # the workstation code lifted to the top level above. Rows without
+        # any station dimension stay unfiltered (see station_scope).
+        _scope = execution_plan.get("_kg_station_scope") if isinstance(execution_plan, dict) else None
+        if (isinstance(_scope, dict) and _scope.get("kind") == "scope"
+                and _is_defect_plan(execution_plan)):
+            from . import station_scope as _ss
+            rows = _ss.filter_rows(lift_defect_workstation(rows), _scope,
+                                   station_key="workstationCode", equipment_key="")
         logger.debug("MES rows count=%d", len(rows))
         if str(os.getenv("MES_DEBUG_ROWS", "")).strip().lower() in ("1", "true", "yes", "on"):
             logger.info("MES.rows", extra={"endpoint": endpoint, "method": method, "row_count": len(rows)})
@@ -840,7 +915,8 @@ class ApiDataAdapter:
         data_notes.ghi_cau(note_key, nm=name)
 
     async def _defect_from_dw(self, execution_plan: Dict[str, Any],
-                              effective_filters: Dict[str, Any]) -> "List[Dict[str, Any]] | None":
+                              effective_filters: Dict[str, Any],
+                              index_loader: Any = None) -> "List[Dict[str, Any]] | None":
         """B09d1: loi thanh pham MANUAL tu kho cho template trong DW_DEFECT_TEMPLATES khi [from, to] nam tron trong
         thang lich da dong. None = khong du dieu kien / kho loi / kho khong co dong -> duong API nhu cu.
 
@@ -885,10 +961,33 @@ class ApiDataAdapter:
         if not all(gio_vn.thang_da_qua(m, now) for m in dw_reader.months_between(d_from, d_to)):
             return None
 
+        # E46/E47 (M2, V2): a named station reads fact_defect by station
+        # instead of the daily roll-up (which has no station column).
+        # execute() usually stashed the scope already; a direct call
+        # resolves it here. Clarify ends with [] and the note, no MES.
+        # E46/E47 (M2, V2): resolve fresh from the plan every time: a scope
+        # stashed by an earlier call may belong to a different question
+        # when the caller reuses the plan dict.
+        from . import station_scope as _ss
+        scope = await _ss.resolve_for_plan(execution_plan, index_loader=index_loader)
+        if isinstance(scope, dict) and scope.get("kind") == "clarify":
+            _ss.note_clarify(scope)
+            return []
+        station_codes = scope.get("station_codes") if isinstance(scope, dict) and scope.get("kind") == "scope" else []
+        # fact_defect has no symptom / model, and the daily roll-up has no
+        # station: a station question grouped by either cannot be served
+        # from the warehouse without misattributing other stations' rows,
+        # so decline (None) and let the API path answer it.
+        if station_codes and (set(gb) & {"symptom", "model"}):
+            return None
+        use_station = bool(station_codes)
+
         async def period(code: str, _month: str):
             return await dw_reader.calendar_range_closed(code, d_from, d_to)
 
         async def read(code: str, _month: str):
+            if use_station:
+                return await dw_reader.defects_by_station(code, station_codes, d_from, d_to)
             return await dw_reader.defect_range(code, d_from, d_to)
 
         from .supply_service import get_supply_service
@@ -908,18 +1007,21 @@ class ApiDataAdapter:
         if res is None:
             return None
         code, rng, got = res
-        recs = []
-        for r in got.get("rows") or []:
-            sym, sym_name = r.get("symptom_code") or "", r.get("symptom_name") or ""
-            recs.append({
-                "defectDate": r.get("date") or "",
-                "lineCode": r.get("line_code") or "",
-                "modelCode": r.get("model_code") or "",
-                "symptom": sym,
-                "defectQty": r.get("qty") or 0.0,
-                # quality.defect.symptom.line chi doc trieu chung o duong long nhau nay (ma + ten nhu ban ghi API)
-                "processDefect": {"defectSymptomDetail": {"code": sym, "name": sym_name}},
-            })
+        if use_station:
+            recs = defect_recs_from_station_rows(got.get("rows") or [])
+        else:
+            recs = []
+            for r in got.get("rows") or []:
+                sym, sym_name = r.get("symptom_code") or "", r.get("symptom_name") or ""
+                recs.append({
+                    "defectDate": r.get("date") or "",
+                    "lineCode": r.get("line_code") or "",
+                    "modelCode": r.get("model_code") or "",
+                    "symptom": sym,
+                    "defectQty": r.get("qty") or 0.0,
+                    # quality.defect.symptom.line chi doc trieu chung o duong long nhau nay (ma + ten nhu ban ghi API)
+                    "processDefect": {"defectSymptomDetail": {"code": sym, "name": sym_name}},
+                })
         if not recs:
             logger.warning("[DW] loi %s %s %s..%s: kho khong co dong -> duong API", tid, code, d_from, d_to)
             return None
