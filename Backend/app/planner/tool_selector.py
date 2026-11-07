@@ -2949,16 +2949,19 @@ def _select_response_format() -> Dict[str, Any]:
             "json_schema": {"name": "tool_select", "schema": build_single_kind_schema()}}
 
 
-def _select_messages(user_input: str, ctx: dict, locale: str) -> list:
+def _select_messages(user_input: str, ctx: dict, locale: str, schema_rejected: bool = False) -> list:
     """Messages for the selection turn. In spec mode the ticket format
     description generated from the schema is appended to the system
-    prompt, so a channel that cannot enforce the schema (Groq, or the
-    Claude retry after a schema rejection) still knows the exact shape
-    it must answer in (LUAT-TOM-TAT item 1). Legacy mode is untouched."""
+    prompt ONLY when the channel cannot enforce the schema: a non-Claude
+    channel (Groq, Muse), or the Claude retry after a schema rejection
+    (schema_rejected=True). On the Claude channel the schema is enforced
+    by output_config.format, so the description only duplicates it
+    (LUAT-TOM-TAT item 1, KHOAN-B16 B5). Legacy mode is untouched."""
     che_do = che_do_khung()
     messages = _build_messages(user_input, ctx, locale, khung=che_do != "tat",
                                thoi_gian=che_do_thoi_gian() == "tat" or one_brain())
-    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec" and messages:
+    schema_enforced = (os.getenv("LLM_PROVIDER") or "").strip().lower() == "claude" and not schema_rejected
+    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec" and messages and not schema_enforced:
         try:
             from .ticket_schema import describe_ticket_format
 

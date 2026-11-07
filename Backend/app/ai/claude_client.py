@@ -292,6 +292,44 @@ def _warn_schema_rejected(exc: Exception) -> None:
     logger.warning("[LLM] claude schema rejected, retrying without it: %s", str(exc)[:300])
 
 
+def _format_text_for_retry(payload: dict) -> str:
+    """Ticket format description for a schema-rejected retry, else "".
+
+    Only the tool-select call (response_format json_schema named
+    tool_select) gets the description, so the retry without an enforced
+    schema still knows the exact ticket shape (KHOAN-B16 B5). Other
+    calls keep their retry unchanged. Lazy import: ticket_schema lives
+    in app.planner and must not load at claude_client import time."""
+    try:
+        rf = payload.get("response_format") if isinstance(payload, dict) else None
+        js = rf.get("json_schema") if isinstance(rf, dict) else None
+        if not isinstance(js, dict) or js.get("name") != "tool_select":
+            return ""
+        from app.planner.ticket_schema import describe_ticket_format
+
+        return describe_ticket_format()
+    except Exception:
+        return ""
+
+
+def _retry_req_with_format(req: dict, payload: dict) -> dict:
+    """Retry request without the rejected schema format, with the ticket
+    format description appended to the system text when one applies."""
+    plain_config = dict(req.get("output_config") or {})
+    plain_config.pop("format", None)
+    out = dict(req, output_config=plain_config)
+    text = _format_text_for_retry(payload)
+    if not text:
+        return out
+    system = [dict(part) for part in (req.get("system") or []) if isinstance(part, dict)]
+    if system:
+        system[-1]["text"] = str(system[-1].get("text") or "") + "\n" + text
+    else:
+        system = [{"type": "text", "text": text}]
+    out["system"] = system
+    return out
+
+
 def _empty_reply() -> dict:
     """OpenAI-shaped empty reply: a schema rejection that survives the retry
     must not fall through to Groq (the turn was schema-constrained), so the
@@ -356,11 +394,9 @@ async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
             _warn_schema_rejected(exc)
-            plain_config = dict(req.get("output_config") or {})
-            plain_config.pop("format", None)
             try:
                 resp = await _client(key, sync=False).messages.create(
-                    timeout=timeout, **dict(req, output_config=plain_config))
+                    timeout=timeout, **_retry_req_with_format(req, payload))
                 data, reason = reply_of(resp, payload)
             except Exception:
                 data, reason = _empty_reply(), "schema_rejected"
@@ -391,11 +427,9 @@ def chat_sync(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
             _warn_schema_rejected(exc)
-            plain_config = dict(req.get("output_config") or {})
-            plain_config.pop("format", None)
             try:
                 resp = _client(key, sync=True).messages.create(
-                    timeout=timeout, **dict(req, output_config=plain_config))
+                    timeout=timeout, **_retry_req_with_format(req, payload))
                 data, reason = reply_of(resp, payload)
             except Exception:
                 data, reason = _empty_reply(), "schema_rejected"

@@ -46,7 +46,7 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts serials and scans instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true when the user asks to list single orders (list, details, raw data)"
@@ -126,13 +126,13 @@ tools:
   - name: bao_tri
     entity: maintenance
     desc: "Thong ke bao tri: da lam, dung han, ty le"
-    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate, summed over the period. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month."
+    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, the counts are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the counts cover the whole factory."
     group_by: [equipment, month]
 
   - name: lich_bao_tri
     entity: maintenance_schedule
     desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
-    contract: "It returns the maintenance plan per machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead."
+    contract: "It returns the maintenance plan for each machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
     group_by: []
 
   - name: hang_dang_ve
@@ -156,7 +156,7 @@ tools:
   - name: truy_vet
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
-    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials of a machine, because dem_serial counts system records per machine instead."
+    contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
@@ -165,7 +165,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
-    contract: "It returns the count of serials and the count of scans that reached the system for one machine in a time window. Use it when the question asks how many serials or scans one machine recorded in a period. Do not use it for total production quantity, because san_luong reports planned against actual output instead."
+    contract: "It returns the count of serials and scans that reached the system in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period. Do not use loi, oee or dung_may for scan counts, and do not use it for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count."
     requires_one: [may]
     group_by: []
 
@@ -174,5 +174,5 @@ tools:
   - name: tra_kho
     entity: warehouse_query
     desc: "So lieu KY DA DONG (thang truoc tro ve) chi kho ban sao co: so LUOT QUET / so lan quet tem (dem lan quet, khac san luong), ton cuoi ky tung thang da qua, loi theo linh kien / input_type, dung may theo tram / hop le, lenh theo ngay ke hoach + trang thai; hoac so ky da dong ma cong cu tren khong tra loi duoc. Sun tu viet truy van tren kho, tu chia theo ca / ngay / thang / line trong truy van (khong can group_by). KHONG dung cho so hom nay / thang dang chay"
-    contract: "It returns rows from the replica warehouse for closed periods, such as scan counts, month-end stock, defects by part or input type, machine stops by station, and orders by planned date and state. Use it when the question asks for a closed period that the other tools cannot answer, and the question is written as a warehouse query. Do not use it for today or the running month, because san_luong reports the current production figures instead."
+    contract: "It returns rows from the replica warehouse for closed periods, such as scan counts, month-end stock, defects by part or input type, machine stops by station, and orders by planned date and state. Use it only when the question asks for a closed period (a month already ended) that no other tool describes, such as month-end stock, defects by part or input type, or machine stops by station. Do not use it for today or the running month, because san_luong reports the current production figures instead."
     group_by: []

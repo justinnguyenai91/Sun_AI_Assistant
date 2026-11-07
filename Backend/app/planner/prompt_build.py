@@ -90,7 +90,11 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
         block = getattr(tool_selector, "tool_contract_block", None)
         if callable(block):
             try:
-                out = block(doc)
+                # Live doc (None given): call with no argument so the block
+                # lists tools(), the gated view (tra_kho is hidden while
+                # TRA_KHO_CHAT is off). Passing the full doc would list
+                # every tool in it and bypass that gate (KHOAN-B16 B6).
+                out = block() if tools_doc is None else block(doc)
             except TypeError:
                 out = block()
             if isinstance(out, str) and out:
@@ -98,8 +102,18 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
     except Exception:
         pass
     lines = []
+    live_names = None
+    if tools_doc is None:
+        try:
+            from . import tool_selector as _ts
+
+            live_names = {str(t["name"]) for t in _ts.tools()}
+        except Exception:
+            live_names = None
     for t in doc.get("tools") or []:
         if not isinstance(t, dict) or not t.get("name"):
+            continue
+        if live_names is not None and str(t["name"]) not in live_names:
             continue
         gb = ", ".join(t.get("group_by") or []) or "khong"
         extra = " | ".join("%s: %s" % (k, v) for k, v in (t.get("extra") or {}).items())
