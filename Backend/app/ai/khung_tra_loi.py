@@ -480,6 +480,9 @@ _CAU: Dict[str, tuple] = {
     # Design 4.3 law 6: an element missing from the warehouse and not found in
     # the MES catalogue (or with no catalogue endpoint available at all).
     "kg_not_in_catalog": _cau_chung("kg_not_in_catalog"),
+    # E50: shared KG resolver sentences (text lives in ontology.yaml khung.cau_chung).
+    "kg_station_suggest": _cau_chung("kg_station_suggest"),
+    "kg_ask_choose": _cau_chung("kg_ask_choose"),
     # MUSE-B108: rerun / corrected-question note, via the shared text source.
     "rerun_previous": _cau_chung("rerun_previous"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",

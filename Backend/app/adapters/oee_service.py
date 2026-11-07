@@ -382,6 +382,30 @@ def _qty(v: Any) -> Optional[float]:
 _FACTORY_START_HOUR_CACHE: "weakref.WeakKeyDictionary[Any, Dict[str, str]]" = weakref.WeakKeyDictionary()
 
 
+def filter_loss_data(data, scope):
+    """Keep only the loss rows of the resolved stations / machines (E46/E47).
+
+    mc_loss rows carry an equipment code, line_loss rows a process code,
+    defect rows a workstation code. A list whose rows carry none of its
+    dimension at all is left alone (fail open, like apply_scope_filters):
+    dropping it would turn "the source has no station column" into zero.
+    """
+    from app.adapters import station_scope as _ss
+    if not isinstance(data, dict) or not isinstance(scope, dict) or scope.get("kind") != "scope":
+        return data
+    out = dict(data)
+    if "mc_loss" in data:
+        out["mc_loss"] = _ss.filter_rows(data.get("mc_loss") or [], scope,
+                                         station_key="", equipment_key="equipment")
+    if "line_loss" in data:
+        out["line_loss"] = _ss.filter_rows(data.get("line_loss") or [], scope,
+                                           station_key="", equipment_key="", process_key="process")
+    if "defects" in data:
+        out["defects"] = _ss.filter_rows(data.get("defects") or [], scope,
+                                         station_key="workstation_code", equipment_key="")
+    return out
+
+
 class OeeService:
     def __init__(self) -> None:
         self._cache: Dict[Tuple, Tuple[float, Any]] = {}
@@ -794,7 +818,7 @@ class OeeService:
 
     # ------------------------------------------------------------------ B09d3: kho
     async def _load_dw(self, plan: Dict[str, Any], factory: str, date_from: str, date_to: str, view: str,
-                       dims: List[str]) -> Optional[Dict[str, Any]]:
+                       dims: List[str], index_loader: Any = None) -> Optional[Dict[str, Any]]:
         """Dung may / dung line tu kho (facts_daily_loss + fact_work_calendar) khi [from, to] nam tron trong thang
         lich da dong. Tra dung dict cua _load (cal_proc, proc_line, line_loss, mc_loss) de _view_loss_* chay nhu voi
         API; None = khong du dieu kien / kho loi / kho thieu thang -> _load (API).
@@ -850,6 +874,22 @@ class OeeService:
             return None
         code, rng, got = res
         rows, cal = got.get("rows") or [], got.get("cal") or []
+        # E46/E47 (M2, V2): keep only the rows of the named station /
+        # machine (loss rows carry workstation_code + equipment_code).
+        # execute() usually stashed the scope already; a direct call
+        # resolves it here. Clarify ends with None and the note, no MES.
+        # E46/E47 (M2, V2): resolve fresh from the plan every time (see
+        # _defect_from_dw: a stashed scope may belong to another question
+        # when the caller reuses the plan dict).
+        from app.adapters import station_scope as _ss
+        _scope = await _ss.resolve_for_plan(plan, index_loader=index_loader)
+        if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
+            from app.adapters import station_scope as _ss
+            _ss.note_clarify(_scope)
+            return None
+        if isinstance(_scope, dict):
+            from app.adapters import station_scope as _ss
+            rows = _ss.filter_rows(rows, _scope)
         if not rows:
             # Kho rong (vd DJVN chua co dung line) khong phai "khong dung": tra 0 la noi doi -> API
             logger.warning("[DW] dung %s %s %s..%s: kho khong co dong -> duong API", scope, code, d_from, d_to)
@@ -1327,6 +1367,18 @@ class OeeService:
     async def execute(self, plan: Dict[str, Any]) -> List[Dict[str, Any]]:
         # BAI 54 v4: plan khong con la nguon token; header moi luot MES dung o auth_plan.authorization (bao dam). Doc
         # khai bao o DAU cua chi de bao som: chua khai / hong noi TRUOC loi tham so (ThieuNhaMay...), khong chep di dau.
+        # E46/E47/E50 (M2, V2): a named station / machine in a loss
+        # question is resolved through the shared KG resolver before any
+        # token check, so a near name / not-in-catalogue question ends
+        # with the suggestion instead of a whole-factory loss table.
+        # The scope is stashed for _load_dw and the filter below.
+        _scope = None
+        if str((plan.get("fixed_params") or {}).get("view") or "") in ("loss_line", "loss_machine"):
+            from app.adapters import station_scope as _ss
+            _scope = await _ss.resolve_for_plan(plan)
+            if isinstance(_scope, dict) and _scope.get("kind") == "clarify":
+                _ss.note_clarify(_scope)
+                return []
         auth_plan.token_nguoi_hoi()
         filters = plan.get("filters") or {}
         # B10g: thieu nha may -> ThieuNhaMay (app hoi lai), khong lui ve FAC01 = MES TEST
@@ -1368,6 +1420,11 @@ class OeeService:
             data = await self._load(factory, date_from, date_to, need_scan=view not in ("loss_line", "loss_machine"))
             # B09d3b: dung may chi ghi chu cho cau dung may; OA (view oee) va dung line dung doan dung line
             _ghi_chu_loss_bad(data, "machine" if view == "loss_machine" else "production", factory)
+        # E46/E47 (M2, V2): filter the loaded loss data by the resolved
+        # stations / machines. The DW path already filtered its raw rows;
+        # the API path has not, so this is where its rows are kept.
+        if isinstance(_scope, dict) and view in ("loss_line", "loss_machine"):
+            data = filter_loss_data(data, _scope)
         # PR-SCOPE: shift scope (ontology ca).
         # - oee view: output/plan/defects are not split by shift (_view_oee
         #   leaves OP/OQ/OEE blank on shift rows), so the OEE figure cannot

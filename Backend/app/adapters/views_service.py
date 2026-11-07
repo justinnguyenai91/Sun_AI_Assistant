@@ -359,6 +359,13 @@ class ViewsService:
             rows = await self._inbound(factory, common, d_from, d_to)
         elif view == "pm_schedule":
             rows = await self._pm_schedule(factory, common, d_from, d_to)
+            # E46/E47: same station / machine filter as bao_tri (wh_service pm
+            # view): a schedule row carries only an equipment code, so the
+            # caller passes the KG-resolved codes as "equipmentCodes".
+            _eq = f.get("equipmentCodes") if isinstance(f, dict) else None
+            if isinstance(_eq, list) and _eq:
+                _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
+                rows = [r for r in rows if str(r.get("equipment") or "").strip().upper() in _keep]
         elif view == "reports":
             rows = await self._reports(factory, common, d_from, d_to, str(plan.get("raw_query") or ""))
         else:
