@@ -82,6 +82,55 @@ def slim_frame_for_inheritance(khung: Any) -> Dict[str, Any]:
     return out
 
 
+def _copy_scope_frame(frame: Any) -> Dict[str, Any]:
+    """A copy of a stored scope frame (both dict levels copied), or {} when frame
+    is not a dict. Stored scope frames only ever hold pham_vi / hien_thi."""
+    if not isinstance(frame, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key, value in frame.items():
+        if isinstance(value, dict):
+            out[key] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in value.items()}
+        else:
+            out[key] = value
+    return out
+
+
+def next_scope_frame(prev: Any, khung: Any, loai: str) -> Dict[str, Any]:
+    """The scope frame to store after a turn, derived from the previously stored
+    one (supervisor decision 06/11, BAO-CAO-M3): a display preference the user
+    stated (hien_thi) is kept for the whole conversation until they state
+    another one, while the filter scope (pham_vi) is only ever taken from a
+    data turn's own validated frame (E30).
+
+    - data: the scope part comes from this turn's frame (as
+      slim_frame_for_inheritance); the display part comes from this turn's
+      frame when it states one, otherwise it is kept from prev.
+    - about_result: the scope part is kept from prev; the display part is
+      updated when this turn states one.
+    - chat / ask_back (and any other kind): prev is returned unchanged.
+
+    Pure: neither prev nor khung is mutated. The grading harness calls this
+    same function after every turn with the turn's kind, so the product and
+    the measurement can no longer drift apart."""
+    kind = str(loai or "").strip().lower()
+    if kind == "data":
+        out = slim_frame_for_inheritance(khung)
+        if "hien_thi" not in out:
+            prev_ht = prev.get("hien_thi") if isinstance(prev, dict) else None
+            mode = prev_ht.get("ten_ma") if isinstance(prev_ht, dict) else None
+            if isinstance(mode, str) and mode.strip():
+                out["hien_thi"] = {"ten_ma": mode}
+        return out
+    if kind == "about_result":
+        out = _copy_scope_frame(prev)
+        stated = slim_frame_for_inheritance(khung).get("hien_thi")
+        if stated:
+            out["hien_thi"] = stated
+        return out
+    return _copy_scope_frame(prev)
+
+
 class ContextManager:
     """Manages conversation context and session state."""
     
@@ -510,14 +559,25 @@ class ContextManager:
                 updates["last_group_by"] = gb
             elif isinstance(gb, str):
                 updates["last_group_by"] = [gb]
-        # 1B-G6b-v3: every data turn (re)writes the inheritable frame part under
-        # last_scope_frame, next to last_group_by. A data turn without a validated
-        # frame clears it ({}), so a follow-up never inherits from an older turn
-        # than the latest data one. Chat / about_result / ask-back turns never
-        # reach this function, so they leave it untouched, exactly like
-        # last_group_by — and the multi-metric path's own last_frame (full frame,
-        # with thoi_gian) is never written here at all.
-        updates["last_scope_frame"] = slim_frame_for_inheritance(_turn_frame())
+        # 1B-G6b-v3 + supervisor 06/11: every data turn (re)writes the inheritable
+        # frame part under last_scope_frame, next to last_group_by, through
+        # next_scope_frame: the scope part comes from this turn's validated frame
+        # alone (a data turn without one clears the scope, so a follow-up never
+        # inherits scope from an older turn), while a display preference stated
+        # earlier in the conversation is kept until the user states another one.
+        # Chat / about_result / ask-back turns never reach this function, so they
+        # leave it untouched, exactly like last_group_by — and the multi-metric
+        # path's own last_frame (full frame, with thoi_gian) is never written
+        # here at all.
+        _prev_scope = None
+        if self.use_cache:
+            try:
+                _cached = await cache.get_session_context(session_id)
+            except Exception:  # noqa: BLE001 - no stored frame readable -> nothing to keep
+                _cached = None
+            if isinstance(_cached, dict):
+                _prev_scope = _cached.get("last_scope_frame")
+        updates["last_scope_frame"] = next_scope_frame(_prev_scope, _turn_frame(), "data")
         
         # Extract MES filters
         # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.

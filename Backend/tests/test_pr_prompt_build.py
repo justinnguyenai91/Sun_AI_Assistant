@@ -38,7 +38,10 @@ def check(name, cond, extra=""):
 
 TARGET_ORDER = ["role_context", "sentence_kind", "parameters",
                 "history_askback", "tool_contracts", "time_examples"]
-LEGACY_SHA256 = "34a77bf4da6c384e312ca1526f9b0ded9a820d79354f155b8541b8a2f609c2be"
+# Re-pinned in M3-DIEU-PHOI-0611: the legacy prompt embeds the tools.yaml
+# extra descriptions, and LUAT-TOM-TAT item 3 ordered the san_luong detail
+# and hoi_sau chi_so extras rewritten in English (root pin was 34a77bf4...).
+LEGACY_SHA256 = "3c1d18d6327731287bd75d224ecbe356c534699ccd8c0ca734a8475ac92dbfd6"
 
 TOOLS_DOC = {"tools": [
     {"name": "alpha_tool", "desc": "Alpha description.", "group_by": ["line"], "extra": {}, "requires_one": []},
@@ -115,6 +118,9 @@ check("contrast pair vi: counted span '9 thang qua' as gan_day",
       '"nguyen_van": "9 tháng qua"' in time_text and '"kieu": "gan_day"' in time_text)
 check("contrast pair ko: named month '9wol' as ngay_ten", '"nguyen_van": "9월"' in time_text)
 check("contrast pair ko: counted span 'recent 9 months' as gan_day", '"nguyen_van": "최근 9개월"' in time_text)
+check("time examples use the flat ticket shape, never nested legacy frames",
+      '"ngay": {' not in time_text and '"moc": {' not in time_text
+      and '"vi_tri": "nay"' in time_text and '"tu_nguyen_van"' in time_text)
 check("contrast pairs list the named month before the counted span",
       0 <= time_text.find('"nguyen_van": "tháng 9"') < time_text.find('"nguyen_van": "9 tháng qua"')
       and 0 <= time_text.find('"nguyen_van": "9월"') < time_text.find('"nguyen_van": "최근 9개월"'))

@@ -81,6 +81,15 @@ def note_table_written() -> None:
         h["table_written"] = True
 
 
+def note_display_mode(mode: Any) -> None:
+    """The name/code display mode this turn's validated frame carries (noted by the selector when
+    the turn is about the result on screen). save() records it into the stored scope frame: a
+    display turn writes no planner plan, so the data-turn writer never sees its mode."""
+    h = _holder()
+    if h is not None and isinstance(mode, str) and mode.strip():
+        h["display_mode"] = mode.strip()
+
+
 def note_context_updates(updates: Any) -> None:
     """Extra session-context keys of this turn (e.g. the multi-metric frame), written by save() after the plan."""
     h = _holder()
@@ -244,6 +253,24 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
         _pay_missing = [m for m in _pay_missing if isinstance(m, str) and m]
         _plan_missing = [m for m in (plan.get("missing") or []) if isinstance(m, str) and m]
         rec["asked_back_missing"] = _pay_missing or _plan_missing or ["period"]
+    dm = h.get("display_mode")
+    if not (isinstance(dm, str) and dm.strip()):
+        pkh = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+        pht = pkh.get("hien_thi") if isinstance(pkh.get("hien_thi"), dict) else {}
+        dm = pht.get("ten_ma")
+    if not (isinstance(dm, str) and dm.strip()) and kind == "about_result":
+        # Fallback channel, same scope as the selector's note (about-the-result turns
+        # only): the validated frame of this turn is still reachable even when the
+        # branch that produced the plan never noted the mode (cached or rule plans).
+        try:
+            from app.planner.tool_selector import khung_luot as _kl_dm
+            _kf = _kl_dm() or {}
+            _kht = _kf.get("hien_thi") if isinstance(_kf, dict) else None
+            dm = _kht.get("ten_ma") if isinstance(_kht, dict) else None
+        except Exception:  # noqa: BLE001 - no frame reachable -> the record simply has none
+            dm = None
+    if isinstance(dm, str) and dm.strip():
+        rec["display_mode"] = dm.strip()
     n = _rows(payload)
     if isinstance(n, int):
         rec["rows"] = n
@@ -258,6 +285,27 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
     if src:
         rec["source"] = src
     return rec
+
+
+async def record_display_mode(session_id: Any, frame: Any) -> None:
+    """Record the display mode of a display turn into the stored scope frame, merged
+    over what is already stored. The app calls this when the plan of an
+    about-the-result turn is settled and the session id is at hand: such a turn
+    writes no planner plan, so neither the data-turn context writer nor the exit
+    save reliably carries its mode, and the next data turn would clear the stored
+    scope frame without ever having seen it."""
+    mode = ((frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(frame, dict) and isinstance(frame.get("hien_thi"), dict) else None
+    if not session_id or not (isinstance(mode, str) and mode.strip() in ("ten", "ma", "ca_hai")):
+        return
+    from app.planner import context_manager as _cm_rd
+    old = await _cm_rd.context_manager.get_context(str(session_id))
+    old_scope = old.get("last_scope_frame") if isinstance(old, dict) else None
+    # Supervisor 06/11: the about_result path goes through the same
+    # next_scope_frame as every other turn kind (scope kept, display updated).
+    scope = _cm_rd.next_scope_frame(old_scope, frame, "about_result")
+    if scope == (old_scope or {}):
+        return
+    await _cm_rd.context_manager.update_context(str(session_id), {"last_scope_frame": scope})
 
 
 async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Optional[Dict[str, Any]]:
@@ -277,6 +325,34 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         "filters": {k: v for k, v in {"factoryCode": rec.get("factory"),
                                                        "from": (rec.get("period") or {}).get("from"),
                                                        "to": (rec.get("period") or {}).get("to")}.items() if v}})
+    _display_mode_save = h.get("display_mode") if isinstance(h.get("display_mode"), str) and h["display_mode"].strip() else rec.get("display_mode")
+    if not (isinstance(_display_mode_save, str) and _display_mode_save.strip()):
+        _pl_save = h.get("planner")
+        _sem_save = _pl_save[0] if isinstance(_pl_save, (tuple, list)) and len(_pl_save) > 0 else None
+        _ep_save = _pl_save[1] if isinstance(_pl_save, (tuple, list)) and len(_pl_save) > 1 else None
+        _disp_save = ((_ep_save.get("filters") or {}).get("_display") if isinstance(_ep_save, dict) else None) or ((_sem_save.get("params") or {}).get("_display") if isinstance(_sem_save, dict) else None)
+        _mode_save = _disp_save.get("name_code") if isinstance(_disp_save, dict) else _disp_save
+        if isinstance(_mode_save, str) and _mode_save.strip() in ("ten", "ma", "ca_hai"):
+            _display_mode_save = _mode_save
+    if isinstance(_display_mode_save, str) and _display_mode_save.strip():
+        # A display turn (show names, not codes) writes no planner plan of its own, so the
+        # data-turn writer never records its display mode, and the next data turn then clears
+        # the stored scope frame without it. The selector notes the mode only for an
+        # about-the-result turn whose validated frame carries one, so the note itself is the
+        # scope of this rule (the noted plan can be superseded inside the same request, e.g.
+        # when the turn re-runs the table it talks about). Record the mode merged into the
+        # scope frame already stored, staged as an update so it lands after any planner save
+        # of this same turn: the mode is a session display preference for the table on screen,
+        # set by exactly the turns that change how that table is shown.
+        try:
+            from app.planner import context_manager as _cm_mod
+            _old = await _cm_mod.context_manager.get_context(sid)
+            _scope = _cm_mod.next_scope_frame(
+                _old.get("last_scope_frame") if isinstance(_old, dict) else None,
+                {"hien_thi": {"ten_ma": _display_mode_save.strip()}}, "about_result")
+            h.setdefault("updates", {})["last_scope_frame"] = _scope
+        except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
+            logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)
     if planner is None and not h.get("updates"):
         return rec
     try:

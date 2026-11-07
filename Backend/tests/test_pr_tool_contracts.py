@@ -104,8 +104,9 @@ _L0_GRAMS, _L0_SOURCES = _load_l0_ngrams()
 _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # hash of the SYSTEM part of _build_messages("san luong hom qua", {}, "vi") on
 # the original commit (the user part carries NOW, so the whole blob drifts
-# every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here.
-_PROMPT_HASH = "506fb06737c2f2123d8f18fdb8011bcaae19ccae2d58a4849beda71271a7d62a"
+# every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here. Re-pinned
+# E45: tools.yaml extras in English (san_luong.detail, hoi_sau.chi_so).
+_PROMPT_HASH = "312ea57f9820d2b137503ed935a7db97690638e0be08df921182566ce5028305"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 check("tools.yaml lists 19 tools", len(_TOOLS) == 19, "%d tools" % len(_TOOLS))
 for _name in sorted(NAMES):

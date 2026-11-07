@@ -1401,6 +1401,9 @@ def kiem_khung(obj: Any, cau: Any, ctx: Optional[dict] = None, khung_truoc: Opti
 
     khung_truoc: khung da kiem cua cau truoc (pham_vi khong nguyen van chi giu khi khung_truoc co dung no)."""
     try:
+        # SCHEMA-TONG-0611: tickets are converted to the legacy shape ONCE,
+        # at the caller (tool_selector.goi_tool_select); this checker only
+        # validates the legacy shape (M3G-DIEU-PHOI-2, REVIEW-GS-1 item 8).
         return _kiem_khung(obj, cau, ctx or {}, khung_truoc)
     except Exception:
         logger.exception("[HieuCau] loi khi kiem khung -> bo khung")

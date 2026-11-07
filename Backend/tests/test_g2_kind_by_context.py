@@ -315,7 +315,7 @@ check("N_real_missing_kept", ts._serial_named_again(_cm, "số serial mà", {"hi
 _kctx = {"factory_code": "FAC01", "history": []}
 _k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
                   {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": ["line"], "doi_tuong": []},
-                  "Hôm nay có bao nhiêu số serial được sản xuất cho từng line rồi ?") or {}
+                  "mỗi line hôm nay ra mấy số serial ?") or {}
 check("K_clarify_aggregate_is_data", _k.get("kind") == "data" and _k.get("tool") == "dem_serial"
       and "may" not in (_k.get("missing") or []), str(_k))
 _k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["may"]}, _kctx,
@@ -326,5 +326,439 @@ _k = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing
 check("K_clarify_other_slot_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
 _k = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": []}, _kctx, None, "x")
 check("K_clarify_no_tool_topic", _k == {"kind": "clarify", "missing": ["topic"]}, str(_k))
+
+# C chart request (M3G-VONG-3, narrowed by E51 table A #7, evidence
+# fixed by the E45AF repair rounds): an about_result whose own turn
+# frame asks for a display form (hien_thi.bieu_do) stays about_result
+# when prior data is proven by either fact (S2 ruling, round 4): the
+# session's stored table -- the app reads it through get_last_result
+# (B102, one source) and passes the fact as
+# ctx["has_last_result_table"] -- or a table on screen in the history
+# window (the _ht_g2 check; the direct-select measurement path carries
+# only history, no app-built flag). Context markers (last_entity / ...)
+# alone are not evidence. With neither fact it asks back which data to
+# chart instead of rendering an empty chart. The same plan without a
+# display form is still downgraded to chat.
+def select_with_luot(text, ctx, obj, khung):
+    FAKE_CACHE.store.clear()
+    return run(ts.select(text, dict(ctx), "vi", luot={"obj": obj, "khung": khung}))
+
+
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_no_table_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do duong", dict(CTX, history=HIST_CHAT),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "line"}})
+check("C_chart_after_chat_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, has_last_result_table=True),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_with_table_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=HIST_DATA),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_data_kept_about", _pl.get("kind") == "about_result", str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[turn("san luong hom nay", "data", rows=0, day=TODAY, tool="san_luong")]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_rows0_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=[turn("san luong hom qua", "data", rows=5, day="1999-01-01", tool="san_luong")]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_history_other_day_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, last_entity="production"),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_last_entity_alone_asks_topic", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("ve bieu do cot", dict(CTX, history=HIST_CHAT, last_entity="production"),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": "bar"}})
+check("C_chart_cleared_table_asks_topic_despite_markers", _pl.get("kind") == "clarify"
+      and _pl.get("missing") == ["topic"], str(_pl))
+_pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
+                       {"kind": "about_result"},
+                       {"loai_cau": "ve_ket_qua", "hien_thi": {"bieu_do": ""}})
+check("C_no_display_still_chat", _pl.get("kind") == "chat", str(_pl))
+_pl = select_with_luot("trinh bay lai giup minh", dict(CTX, history=[]),
+                       {"kind": "about_result"}, {"loai_cau": "ve_ket_qua"})
+check("C_no_frame_display_still_chat", _pl.get("kind") == "chat", str(_pl))
+
+# D unidentified line code (M3G-VONG-3, GS B(b)): a line argument that is one
+# long code-shaped token (letters and digits, longer than every catalogue
+# line code) which the name catalogue cannot resolve and no factory line
+# list holds is not identified: the plan drops it and asks back for the
+# line. Catalogue codes, word names and short labels are untouched.
+def _line_plan(line, fac):
+    return ts._validate({"kind": "data", "tool": "san_luong", "args": {"factory": fac, "line": line}},
+                        {"factory_code": fac}) or {}
+
+
+_p = _line_plan("XYZ99", "FAC01")
+check("D_unknown_long_code_asks_line", _p.get("missing") == ["line"] and "line" not in (_p.get("args") or {}), str(_p))
+_p = _line_plan("LINE XYZ99", "FAC01")
+check("D_unknown_code_with_line_word_asks_line", _p.get("missing") == ["line"] and "line" not in (_p.get("args") or {}), str(_p))
+_p = _line_plan("ABC123", "DJVN1")
+check("D_unknown_long_code_asks_line_djvn", _p.get("missing") == ["line"], str(_p))
+_p = _line_plan("SA01", "FAC01")
+check("D_catalogue_code_kept", (_p.get("args") or {}).get("line") == "SA01" and not _p.get("missing"), str(_p))
+_p = _line_plan("MAG1", "DJVN1")
+check("D_catalogue_code_3plus1_kept", (_p.get("args") or {}).get("line") == "MAG1" and not _p.get("missing"), str(_p))
+_p = _line_plan("EOLE", "FAC01")
+check("D_word_name_kept", (_p.get("args") or {}).get("line") == "EOLE" and not _p.get("missing"), str(_p))
+_p = _line_plan("L1", "FAC01")
+check("D_short_label_kept", (_p.get("args") or {}).get("line") == "L1" and not _p.get("missing"), str(_p))
+
+# E clarify without a tool (M3G-VONG-3): when the model asks back for an
+# object and names no tool, the frame's metrics can still name the tool:
+# every metric in one requires_one tool's list and at least one metric
+# exclusive to it -> the data checks decide (aggregate / named object).
+# A shared metric alone, a mixed metric set, or another missing slot
+# stays a topic ask-back.
+def _clarify_plan(missing, khung):
+    return ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": missing},
+                        {"factory_code": "FAC01", "history": []}, khung, "x") or {}
+
+
+_fr = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": ["line"],
+       "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
+_p = _clarify_plan(["doi_tuong"], _fr)
+check("E_serial_metrics_aggregate_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chi_so=["actual_production_qty"]))
+check("E_shared_metric_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chi_so=["so_serial", "defect_count"]))
+check("E_mixed_metrics_stay_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["chu_de"], _fr)
+check("E_other_slot_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chieu=[]))
+check("E_bare_serial_question_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = _clarify_plan(["doi_tuong"], dict(_fr, chieu=[], tham_chieu_cau_truoc=True))
+check("E_followup_serial_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial", str(_p))
+
+# F serial tool naming (M3G-VONG-4): a data answer that names no tool still
+# gets its tool from the frame's metrics under the unique-metric rule; a
+# clarify that names the tool but files a bare fragment follow-up as an
+# object ask-back is a continuation of the previous data question. Shared
+# or mixed metrics, a full question, and a non-follow-up stay as they were.
+def _data_plan(tool, khung, ctx=None, question="x"):
+    return ts._validate({"kind": "data", "tool": tool, "args": {}},
+                        ctx or {"factory_code": "FAC01", "history": []}, khung, question) or {}
+
+
+_FR_S = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": ["line"],
+         "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}}
+_p = _data_plan("", _FR_S, question="hom nay co bao nhieu so serial cho tung line")
+check("F_data_no_tool_unique_metric_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+check("F_data_no_tool_shared_metric_unusable", _data_plan("", dict(_FR_S, chi_so=["actual_production_qty"])) == {},
+      str(_data_plan("", dict(_FR_S, chi_so=["actual_production_qty"]))))
+check("F_data_no_tool_mixed_metrics_unusable", _data_plan("", dict(_FR_S, chi_so=["so_serial", "defect_count"])) == {},
+      str(_data_plan("", dict(_FR_S, chi_so=["so_serial", "defect_count"]))))
+_HIST_SER = [turn("so serial cho tung line hom nay", "data", rows=5, day=TODAY, tool="dem_serial")]
+_FR_F = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
+         "tham_chieu_cau_truoc": True, "thoi_gian": {"kieu": "khong_co"}}
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER}, _FR_F, "số serial mà") or {}
+check("F_fragment_followup_named_tool_is_data", _p.get("kind") == "data" and _p.get("tool") == "dem_serial"
+      and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER}, _FR_F, "cho 1 máy thì sao ?") or {}
+# M3G-VONG-15: the generic slot is translated to the tool's requires_one key
+# (section H), so the data checks decide this full question too: the unnamed
+# "1 may" phrase asks back for the machine (missing=["may"]), which the app
+# answers with the same ask-back as the old generic topic clarify.
+check("F_full_question_unnamed_machine_asks_machine", _p.get("kind") == "data"
+      and _p.get("missing") == ["may"], str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": _HIST_SER},
+                  dict(_FR_F, tham_chieu_cau_truoc=False), "số serial mà") or {}
+check("F_fragment_not_followup_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_F, "số serial mà") or {}
+check("F_fragment_no_prior_data_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
+
+# H generic object slot (M3G-VONG-15): the ticket's "doi_tuong" is the generic
+# name of a tool's requires_one slot (dem_serial: may). On the clarify path a
+# named tool's generic slot is translated to the tool's own key so the data
+# checks decide, and a breakdown phrase in the question's own words anchors
+# the no-tool derive the way _aggregate_plan reads it. On the data path the
+# same generic slot in missing counts as the model reporting the object
+# missing, unless the plan is an aggregate or the turn is a bare fragment
+# continuing the conversation's own query.
+_FR_H = {"loai_cau": "data", "chi_so": ["so_serial", "so_luot_quet"], "chieu": [],
+         "doi_tuong": [], "thoi_gian": {"kieu": "trong_ngay"}}
+_Q_H = "số serial hôm nay của từng line là bao nhiêu ?"
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+check("H_named_tool_generic_slot_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, _Q_H) or {}
+check("H_no_tool_breakdown_anchor_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H, "hôm nay có bao nhiêu số serial ?") or {}
+check("H_no_tool_no_anchor_stays_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# When the checked frame is absent, the ticket's own frame on the object is
+# the effective frame (the same fallback the data checks use).
+_p = ts._validate({"kind": "clarify", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"],
+                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+check("H_named_tool_no_checked_frame_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"],
+                   "khung": dict(_FR_H)}, {"factory_code": "FAC01", "history": []}, None, _Q_H) or {}
+check("H_no_tool_no_checked_frame_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+# H2 mislabeled data questions (M3G-VONG-15, narrowed E45 (a)/(b)): a chat /
+# how-to label whose frame still names one requires_one tool's metrics and
+# asks for a breakdown is a data question for that tool. A period alone is
+# not enough: concept and how-to questions with a period stay chat. An
+# unresolved metric phrase never names a tool by itself.
+_CTX0 = {"factory_code": "FAC01", "history": []}
+_FR_H3 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
+          "thoi_gian": {"kieu": "trong_ngay"}}
+_p = ts._validate({"kind": "chat"}, _CTX0, _FR_H3, _Q_H) or {}
+check("H2_chat_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chu_the="cach_dung"), _Q_H) or {}
+check("H2_howto_label_with_metric_and_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "chat"}, _CTX0, dict(_FR_H3, chieu=["line"]), "số serial hôm nay ?") or {}
+check("H2_chat_label_frame_breakdown_is_data", _p.get("kind") == "data"
+      and _p.get("tool") == "dem_serial", str(_p))
+_p = ts._validate({"kind": "chat"}, _CTX0,
+                  dict(_FR_H3, chu_the="cach_dung", thoi_gian={"kieu": "khong_co"}),
+                  "how is the serial count calculated ?") or {}
+check("H2_howto_without_anchor_stays_chat", _p.get("kind") == "chat", str(_p))
+# Negative cases (E45 (a)): a concept or how-to question that names a
+# metric and a period, and a plain complaint, keep their chat label.
+for _name, _fr, _q in (
+        ("concept_oee_period", {"loai_cau": "chat", "chu_the": "he_thong", "chi_so": ["oee"], "chieu": [],
+                                "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}}, "OEE tháng này là gì"),
+        ("concept_serial_period", {"loai_cau": "chat", "chu_the": "he_thong", "chi_so": ["so_serial"],
+                                   "chieu": [], "doi_tuong": [], "thoi_gian": {"kieu": "ky_lich"}},
+         "số serial tháng này nghĩa là gì"),
+        ("howto_serial_today", dict(_FR_H3, loai_cau="chat", chu_the="cach_dung"),
+         "hướng dẫn xem số serial hôm nay"),
+        ("complaint_slow", {"loai_cau": "chat", "chu_the": "khong_ro", "chi_so": [], "chieu": [],
+                            "doi_tuong": [], "thoi_gian": {"kieu": "khong_co"}}, "trả lời chậm quá")):
+    _p = ts._validate({"kind": "chat"}, _CTX0, _fr, _q) or {}
+    check("H2_neg_" + _name + "_stays_chat", _p.get("kind") == "chat", str(_p))
+_FR_H4 = {"loai_cau": "data", "chi_so": [], "chieu": [], "doi_tuong": [],
+          "thoi_gian": {"kieu": "ky_lich"},
+          "chua_hieu": [{"nguyen_van": "số serial của từng line", "loai": "chi_so"}]}
+_p = ts._validate({"kind": "clarify", "tool": "", "args": {}, "missing": ["doi_tuong"]},
+                  _CTX0, _FR_H4, _Q_H) or {}
+check("H2_unresolved_metric_phrase_names_no_tool", _p.get("kind") == "clarify", str(_p))
+_FR_H2 = {"loai_cau": "data", "chi_so": ["so_serial"], "chieu": [], "doi_tuong": [],
+          "thoi_gian": {"kieu": "khong_co"}}
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, _FR_H2, "bao nhiêu số serial ?") or {}
+check("H_data_generic_slot_asks_machine", _p.get("kind") == "data" and _p.get("missing") == ["may"], str(_p))
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []},
+                  dict(_FR_H2, tham_chieu_cau_truoc=True), "số serial mà") or {}
+check("H_data_generic_slot_fragment_continues", _p.get("kind") == "data" and not _p.get("missing"), str(_p))
+_p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {}, "missing": ["doi_tuong"]},
+                  {"factory_code": "FAC01", "history": []}, dict(_FR_H2, chieu=["line"]), "bao nhiêu số serial ?") or {}
+check("H_data_generic_slot_aggregate_is_data", _p.get("kind") == "data" and not _p.get("missing"), str(_p))
+
+# ---------------------------------------------------------------- section G
+# G: a bare subject right after an ask-back is the user naming the subject, not asking how to do
+# anything; a follow-up question inside an ongoing guidance conversation stays chat, because the
+# topic is already in the history (ask-back boundary: only unresolvable topics are asked back).
+_HD = {"loai_cau": "huong_dan", "chu_the": "cach_dung", "chi_so": [], "doi_tuong": []}
+_ASK_CTX = {"history": [turn("TMS", "ask_back")]}
+_CHAT_CTX = {"history": [turn("Quản lý trả hàng ấy", "chat")]}
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "purchase order cua TMS") or {}
+check("G_bare_topic_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "quy trình spare part") or {}
+check("G_process_topic_after_askback_stays_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, _CHAT_CTX, _HD, "purchase order cua TMS") or {}
+check("G_bare_topic_after_chat_stays_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate({"kind": "chat"}, _ASK_CTX, _HD, "purchase order cua TMS là gì ?") or {}
+check("G_bare_topic_with_question_mark_stays_chat", _p == {"kind": "chat"}, str(_p))
+_CL_G = {"kind": "clarify", "tool": "", "missing": ["doi_tuong"]}
+_FC_G = {"loai_cau": "hoi_lai", "tham_chieu_cau_truoc": True, "chi_so": [], "doi_tuong": []}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("G_followup_question_in_chat_conversation_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("sản lượng hôm nay", "data")]}, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("G_followup_question_after_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G), "mã màn hình đó") or {}
+check("G_followup_fragment_with_demonstrative_in_chat_is_chat", _p == {"kind": "chat"}, str(_p))
+_FC_G2 = {"loai_cau": "hoi_lai", "tham_chieu_cau_truoc": False, "chi_so": [], "doi_tuong": []}
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình đó là gì ?") or {}
+check("G_question_with_demonstrative_no_frame_flag_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "screen ID or screen code ấy") or {}
+check("G_english_fragment_with_demonstrative_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), _CHAT_CTX, dict(_FC_G2), "mã màn hình") or {}
+check("G_bare_fragment_no_reference_in_chat_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+
+# ---------------------------------------------------------------- section H
+# H: a display turn (show names instead of codes) writes no planner plan, so its display mode
+# would never reach the stored scope frame and the next data turn would clear it unseen. The
+# selector notes the mode of an about_result plan; the exit save merges it into the stored
+# scope frame, keeping the scope values already there.
+from app.planner import context_manager as _cm_h  # noqa: E402
+
+
+class _FakeCMH:
+    def __init__(self):
+        self.store = {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}}
+        self.updates = None
+
+    async def get_context(self, sid):
+        return dict(self.store)
+
+    async def update_context(self, sid, updates):
+        self.updates = updates
+        self.store.update(updates)
+
+    async def extract_and_save_context(self, *a, **k):
+        return None
+
+
+_HIST_TABLE = [{"question": "nhap kho thang 10", "answer": {"turn_record": {"question_type": "data", "rows": 5}}}]
+_KH_DISP = {"loai_cau": "ve_ket_qua", "hien_thi": {"ten_ma": "ten"}, "tham_chieu_cau_truoc": True,
+            "doi_tuong": [], "chi_so": [], "pham_vi": {}}
+tr.begin(); tr.note_session("sh", "u")
+_p = select_with_luot("hien thi ten partner ay", dict(CTX, history=_HIST_TABLE),
+                      {"kind": "about_result", "khung": dict(_KH_DISP)}, dict(_KH_DISP)) or {}
+check("H_display_turn_stays_about_result", _p.get("kind") == "about_result", str(_p))
+check("H_selector_notes_display_mode", (tr._holder() or {}).get("display_mode") == "ten", str(tr._holder()))
+async def _noop_h(*a, **k):
+    return None
+
+
+FAKE_CACHE.set_chu_phien = _noop_h
+FAKE_CACHE.delete = _noop_h
+_fake_h = _FakeCMH(); _cm_real = _cm_h.context_manager; _cm_h.context_manager = _fake_h
+try:
+    tr.begin(); tr.note_session("sh", "u"); tr.note_plan({"kind": "about_result"}); tr.note_display_mode("ten")
+    run(tr.save({"question": "hien thi ten partner ay"}))
+finally:
+    _cm_h.context_manager = _cm_real
+check("H_save_merges_mode_keeping_scope",
+      _fake_h.store.get("last_scope_frame") == {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}, "hien_thi": {"ten_ma": "ten"}},
+      str(_fake_h.store))
+tr.begin(); tr.note_session("sh", "u")
+_p = select_with_luot("hien thi ten partner ay", dict(CTX, history=[]),
+                      {"kind": "about_result", "khung": dict(_KH_DISP)}, dict(_KH_DISP)) or {}
+check("H_display_turn_without_table_is_chat_and_notes_nothing",
+      _p.get("kind") == "chat" and not (tr._holder() or {}).get("display_mode"), str(_p))
+
+# --- Muc I: the display mode rides the turn record and returns via history ---
+tr.begin(); tr.note_plan({"kind": "about_result"}); tr.note_display_mode("ten")
+_rec_i = tr.build({})
+check("I_record_carries_display_mode", isinstance(_rec_i, dict) and _rec_i.get("display_mode") == "ten", str(_rec_i))
+_ctx_i = {"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}},
+          "history": [turn("nhap kho thang 10", "data"),
+                      {"answer": {"turn_record": {"question_type": "about_result", "display_mode": "ten"}}},
+                      turn("xem lai cau hoi truoc", "data")]}
+_mrg_i = ts._scope_frame_with_history_display(_ctx_i)
+check("I_scope_frame_completed_from_history", (_mrg_i.get("hien_thi") or {}).get("ten_ma") == "ten" and "pham_vi" in _mrg_i, str(_mrg_i))
+check("I_stored_mode_wins_over_history",
+      ts._scope_frame_with_history_display({"last_scope_frame": {"hien_thi": {"ten_ma": "ma"}}, "history": _ctx_i["history"]})["hien_thi"]["ten_ma"] == "ma")
+check("I_no_mode_anywhere_unchanged",
+      ts._scope_frame_with_history_display({"last_scope_frame": {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}}, "history": [turn("x", "data")]}) == {"pham_vi": {"loai_nhap": {"gia_tri": "mua"}}})
+
+# ---------------------------------------------------------------- section J
+# J (VONG-5): the newest record does not always show what the conversation is about — a
+# guidance turn that internally re-ran a query is recorded as data. A direct follow-up
+# question about the subject under discussion is still chat when the window holds a chat
+# turn and the system is not itself waiting for a topic; a bare fragment, a window with
+# no chat turn, or a pending ask-back keep the topic ask-back.
+_MIX_CTX = {"history": [turn("huong dan tra hang", "chat"), turn("ten man hinh tieng anh ay", "chat"),
+                        turn("khong co man hinh do ca", "data")]}
+_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_chat_window_newest_data_is_chat", _p == {"kind": "chat"}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("huong dan tra hang", "chat"), turn("TMS", "ask_back")]},
+                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_after_askback_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), _MIX_CTX, dict(_FC_G), "mã màn hình đó") or {}
+check("J_fragment_chat_window_newest_data_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+_p = ts._validate(dict(_CL_G), {"history": [turn("san luong hom nay", "data"), turn("loi hom nay", "data")]},
+                  dict(_FC_G), "mã màn hình đó là gì ?") or {}
+check("J_direct_question_no_chat_in_window_asks_topic", _p == {"kind": "clarify", "missing": ["topic"]}, str(_p))
+# J/H: the turn record carries the display mode from the validated frame of an
+# about_result turn even when nobody noted it (cached / rule-produced plans).
+_ts_kl = ts._khung_luot
+_ts_kl.set({"hien_thi": {"ten_ma": "ten"}})
+try:
+    tr.begin(); tr.note_plan({"kind": "about_result"})
+    _rec_j = tr.build({})
+    check("J_record_display_mode_from_turn_frame", isinstance(_rec_j, dict) and _rec_j.get("display_mode") == "ten", str(_rec_j))
+    tr.begin(); tr.note_plan({"kind": "data", "tool": "nhap_kho"})
+    _rec_j2 = tr.build({})
+    check("J_data_record_has_no_display_mode", isinstance(_rec_j2, dict) and not _rec_j2.get("display_mode"), str(_rec_j2))
+finally:
+    _ts_kl.set(None)
+
+# --- K (M3G-VONG-5): a turn naming only a factory is not a guidance topic -------
+# The ticket for such a turn carries the factory verbatim and nothing else; the
+# model sometimes still labels it huong_dan. A factory alone asks nothing, so the
+# topic ask-back stands. A turn that adds any content word, a metric or an object
+# keeps the chat plan.
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS"}, "TMS")
+check("K_factory_only_turn_is_clarify", (plan or {}).get("kind") == "clarify"
+      and (plan or {}).get("missing") == ["topic"], str(plan))
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS"}, "quy trình TMS")
+check("K_factory_with_process_word_stays_chat", (plan or {}).get("kind") == "chat", str(plan))
+plan = ts._validate({"kind": "chat"}, {"history": []},
+                    {"chu_the": "cach_dung", "nha_may_nguyen_van": "TMS", "chi_so": ["san_luong"]}, "TMS")
+check("K_factory_with_metric_stays_chat", (plan or {}).get("kind") == "chat", str(plan))
+
+# --- L (M3G-VONG-5): chua_hieu naming an object counts as missing that object ---
+# A clarify ticket may leave thieu empty while chua_hieu records the one thing the
+# model could not resolve: an object named with a demonstrative. The validator reads
+# that as missing the object, so the follow-up rescue applies unchanged. Without a
+# chat turn in the window, or right after an ask-back, the clarify stands.
+_khung_l = {"chua_hieu": [{"nguyen_van": "mã màn hình đó", "loai": "doi_tuong"}]}
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat"), turn("hướng dẫn B", "chat"), turn("sản lượng", "data")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_direct_question_mixed_window_is_chat", (plan or {}).get("kind") == "chat", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("sản lượng", "data")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_no_chat_window_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat"), turn("bạn muốn xem gì", "ask_back")]},
+                    _khung_l, "mã màn hình đó là gì ?")
+check("L_chua_hieu_object_after_askback_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+plan = ts._validate({"kind": "clarify", "missing": []},
+                    {"history": [turn("hướng dẫn A", "chat")]},
+                    {"chua_hieu": [{"nguyen_van": "xyz", "loai": "ky"}]}, "mã màn hình đó là gì ?")
+check("L_chua_hieu_non_object_stays_clarify", (plan or {}).get("kind") == "clarify", str(plan))
+
+# --- M (M3G-VONG-5): the executed plan inherits the turn frame's display mode ----
+# to_semantic_plan reads the plan's own frame first; that frame is rebuilt per ticket
+# and usually has no display block, so the conversation's display setting on
+# khung_luot must still reach the executed plan's _display param.
+_ts_kl.set({"hien_thi": {"ten_ma": "ten"}})
+try:
+    _sp = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                               "args": {"factory": "FAC01"}, "khung": {"chi_so": []}}, "TMS tháng 10")
+    check("M_semantic_plan_display_from_turn_frame",
+          ((_sp.get("params") or {}).get("_display") or {}).get("name_code") == "ten", str(_sp.get("params")))
+    _sp2 = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                                "args": {"factory": "FAC01"},
+                                "khung": {"hien_thi": {"ten_ma": "ma"}}}, "TMS tháng 10")
+    check("M_semantic_plan_own_display_wins",
+          ((_sp2.get("params") or {}).get("_display") or {}).get("name_code") == "ma", str(_sp2.get("params")))
+finally:
+    _ts_kl.set(None)
+_sp3 = ts.to_semantic_plan({"kind": "data", "tool": "nhap_kho", "entity": "goods_receipt",
+                            "args": {"factory": "FAC01"}, "khung": {}}, "TMS tháng 10")
+check("M_semantic_plan_no_display_anywhere", "_display" not in (_sp3.get("params") or {}), str(_sp3.get("params")))
 
 print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))

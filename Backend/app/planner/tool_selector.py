@@ -334,9 +334,10 @@ def busy_wait_cap() -> int:
 
 
 # 1B.6: why the last select() of this request returned None. {"code": 429 | timeout | loi_goi | khong_key |
-# json_hong | invalid, "retry_in": seconds} - app.py tells a busy turn (reply "overloaded") from an unclear one
+# json_hong | invalid | cau_hinh_hong, "retry_in": seconds} - app.py tells a busy turn (reply "overloaded") from
+# an unclear one; cau_hinh_hong = tools/ontology config unreadable during ticket conversion (E45 (e))
 _select_failure: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("sun_select_failure", default=None)
-BUSY_CODES = ("429", "timeout", "loi_goi", "khong_key")
+BUSY_CODES = ("429", "timeout", "loi_goi", "khong_key", "cau_hinh_hong")
 
 
 def select_failure() -> Optional[dict]:
@@ -1224,6 +1225,221 @@ def _normalize_llm_obj(obj: Any) -> Any:
     return out
 
 
+def _unique_metrics_tool(frame: Any) -> Optional[dict]:
+    """The one requires_one tool the frame's metrics point at, else None: every metric must be in
+    that tool's list and at least one metric must be that tool's alone. A shared metric alone, or a
+    set spanning several tools, names nothing."""
+    if not isinstance(frame, dict):
+        return None
+    cs = [str(x).strip() for x in (frame.get("chi_so") or []) if str(x).strip()]
+    if not cs:
+        return None
+    all_t = tools()
+    hits = []
+    for cand in all_t:
+        rq = [str(x).strip() for x in (cand.get("requires_one") or []) if str(x).strip()]
+        mets = [str(x) for x in (cand.get("metrics") or [])]
+        if not rq or not all(c in mets for c in cs):
+            continue
+        if any(all(c not in [str(y) for y in (o.get("metrics") or [])] for o in all_t if o is not cand)
+               for c in cs):
+            hits.append(cand)
+    return hits[0] if len(hits) == 1 else None
+
+
+def _turn_breakdown(frame: Any, question: str) -> bool:
+    """The turn asks for a breakdown: the frame carries chieu, or the
+    question's own words carry a breakdown the registry reads (the reading
+    _aggregate_plan gives it). A period alone is not a breakdown: concept
+    and how-to questions name periods too ("OEE thang nay la gi")."""
+    if isinstance(frame, dict) and [c for c in (frame.get("chieu") or []) if str(c).strip()]:
+        return True
+    if isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+        try:
+            from .domain_registry import get_registry
+            return bool(get_registry().parse_group_by(question))
+        except Exception as e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
+            logger.warning("[Schema] breakdown check failed: %s", e)
+    return False
+
+
+# Interrogative words (accent-stripped) that make a follow-up a real question, not a bare fragment.
+_FRAGMENT_QUESTION_WORDS = {"sao", "gi", "nao", "baonhieu"}
+
+
+def _bare_fragment_followup(frame: Any, question: str) -> bool:
+    """A follow-up that is only a bare noun fragment: it refers to the previous turn, carries no
+    question mark and no interrogative word. The prompt's own follow-up rule (a bare metric name in
+    a follow-up asks for data) is what the model is echoing when it still files such a fragment as
+    an object ask-back; a full question ("cho 1 may thi sao ?") is not a fragment."""
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return False
+    q = str(question or "")
+    if "?" in q:
+        return False
+    from .domain_registry import _bo_dau
+    plain = _bo_dau(q.lower()).replace(" ", "")
+    if "baonhieu" in plain:
+        return False
+    words = {_bo_dau(w) for w in q.lower().split()}
+    return not (words & _FRAGMENT_QUESTION_WORDS)
+
+
+def _scope_frame_with_history_display(ctx: Any) -> Dict[str, Any]:
+    """The scope frame a new turn inherits from: the stored scope frame,
+    completed with the display mode when an earlier turn set one. The mode
+    a user picks for the result on screen (name instead of code) is sticky
+    until they change it, and the turn that set it records it on its turn
+    record, which rides with the message history — a channel that survives
+    independently of the session scope store."""
+    base = ctx.get("last_scope_frame") if isinstance(ctx, dict) else None
+    out: Dict[str, Any] = dict(base) if isinstance(base, dict) else {}
+    ht = out.get("hien_thi") if isinstance(out.get("hien_thi"), dict) else {}
+    if isinstance(ht.get("ten_ma"), str) and ht.get("ten_ma").strip():
+        return out
+    _prev_frame = khung_luot()
+    if isinstance(_prev_frame, dict):
+        _pht = _prev_frame.get("hien_thi") if isinstance(_prev_frame.get("hien_thi"), dict) else {}
+        _pm = _pht.get("ten_ma")
+        if isinstance(_pm, str) and _pm.strip() in ("ten", "ma", "ca_hai"):
+            out["hien_thi"] = {"ten_ma": _pm.strip()}
+            return out
+    hist = ctx.get("history") if isinstance(ctx, dict) else None
+    if isinstance(hist, list):
+        from . import turn_record as _tr_hd
+        for turn in reversed(hist):
+            rec = _tr_hd.record_of(turn)
+            if isinstance(rec, dict):
+                dm = rec.get("display_mode")
+                if isinstance(dm, str) and dm.strip():
+                    out["hien_thi"] = {"ten_ma": dm.strip()}
+                    return out
+            ans = turn.get("answer") if isinstance(turn, dict) else None
+            ep = ans.get("execution_plan") if isinstance(ans, dict) else None
+            disp = ((ep.get("filters") or {}).get("_display") if isinstance(ep, dict) else None)
+            mode = disp.get("name_code") if isinstance(disp, dict) else disp
+            if isinstance(mode, str) and mode.strip() in ("ten", "ma", "ca_hai"):
+                out["hien_thi"] = {"ten_ma": mode.strip()}
+                return out
+    return out
+
+
+def _note_display_mode(frame: Any) -> None:
+    """Note the name/code display mode an about_result turn's validated frame carries, while
+    that frame is the current one: the exit save records it into the stored scope frame
+    (turn_record), so a following data turn inherits the mode instead of clearing it unseen."""
+    mode = ((frame.get("hien_thi") or {}).get("ten_ma")) if isinstance(frame, dict) else None
+    if isinstance(mode, str) and mode.strip():
+        from . import turn_record as _tr_dm
+        _tr_dm.note_display_mode(mode)
+
+
+def _plan_with_frame(plan: Any, frame: Any) -> Any:
+    """Carry the turn's validated frame on the data plan itself.
+
+    to_semantic_plan reads the frame from the plan first and only then
+    from the turn ContextVar (khung_luot). That variable is not
+    guaranteed to still hold this turn's frame when the planner runs:
+    selection and planning can sit in different async contexts of the
+    same request, and the executed plan then silently loses the
+    frame's scope/display block (a display mode inherited from an
+    earlier about_result turn never reached the plan). A data plan
+    that carries its own validated frame is read the same way in
+    every context. A plan already carrying a frame (a cached plan
+    restored with its own) is left untouched."""
+    if isinstance(plan, dict) and plan.get("kind") in ("data", "about_result") \
+            and isinstance(frame, dict) and frame \
+            and not isinstance(plan.get("khung"), dict):
+        plan = dict(plan)
+        plan["khung"] = frame
+    return plan
+
+
+def _refers_to_conversation(khung: Any, question: str) -> bool:
+    """The turn points back at the subject already under discussion: the validated frame marks
+    it as a follow-up, or the question itself carries a demonstrative naming that subject."""
+    if isinstance(khung, dict) and khung.get("tham_chieu_cau_truoc") is True:
+        return True
+    words = {w.strip(".,;:!?") for w in str(question or "").lower().split()}
+    return bool(words & {"đó", "ấy"})
+
+
+def _last_record_type(ctx: Any) -> Optional[str]:
+    """question_type of the newest turn record in the selector window, else None."""
+    from . import turn_record as _tr
+    for turn in reversed((ctx or {}).get("history") or []):
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type"):
+            return str(rec["question_type"])
+    return None
+
+
+def _window_has_record_type(ctx: Any, kind: str) -> bool:
+    """True when any turn record in the selector window has this question_type. The newest
+    record alone does not always show what the conversation is about: a guidance turn that
+    internally re-ran a query can be recorded as data, while the turns before it are chat."""
+    from . import turn_record as _tr
+    for turn in (ctx or {}).get("history") or []:
+        rec = _tr.record_of(turn)
+        if isinstance(rec, dict) and rec.get("question_type") == kind:
+            return True
+    return False
+
+
+def _direct_question(question: str) -> bool:
+    """The turn actually asks something (question mark or an interrogative word), as opposed
+    to a bare fragment naming a subject."""
+    q = str(question or "")
+    if "?" in q:
+        return True
+    from .domain_registry import _bo_dau
+    words = {_bo_dau(w.strip(".,;:!")) for w in q.lower().split()}
+    return bool(words & _FRAGMENT_QUESTION_WORDS)
+
+
+# How-to / process markers (accent-stripped, space-padded): a topic carrying one of these is a
+# guidance topic; a bare topic without any of them is only a named subject.
+_HOW_MARKERS = (" lam sao ", " lam the nao ", " huong dan ", " quy trinh ", " dang ky ",
+                " cach ", " how to ", " how do ", " process ", " procedure ", " guide ")
+
+
+def _factory_only_turn(question: str, khung: Optional[dict]) -> bool:
+    """The turn names a factory and nothing else: the ticket's factory is
+    set verbatim while every word of the question belongs to that factory
+    name. A factory alone is not a guidance topic, whichever kind the
+    model gave the turn."""
+    khung = khung if isinstance(khung, dict) else {}
+    verbatim = str(khung.get("nha_may_nguyen_van") or "").strip()
+    if not verbatim:
+        return False
+    if khung.get("chi_so") or khung.get("doi_tuong"):
+        return False
+    from .domain_registry import _bo_dau
+    factory_words = set(_bo_dau(verbatim.lower()).split())
+    words = [w.strip("?.,!") for w in _bo_dau(str(question or "").lower()).split()]
+    words = [w for w in words if w]
+    return bool(words) and all(w in factory_words for w in words)
+
+
+def _bare_topic_after_askback(obj: dict, khung: Any, ctx: Any, question: str) -> bool:
+    """A bare subject phrase (no question mark, no how-to or process wording, no metric, no tool)
+    said right after the system asked back for a topic. The user is naming the subject, not asking
+    how to do anything; a subject alone is still not a complete request, so the ask-back stands.
+    A topic headed by a process word, or one following a normal turn, is untouched."""
+    if not isinstance(khung, dict) or obj.get("tool"):
+        return False
+    if [str(x).strip() for x in (khung.get("chi_so") or []) if str(x).strip()]:
+        return False
+    q = str(question or "")
+    if "?" in q:
+        return False
+    from .domain_registry import _bo_dau
+    plain = " " + _bo_dau(q.lower()) + " "
+    if any(m in plain for m in _HOW_MARKERS):
+        return False
+    return _last_record_type(ctx) == "ask_back"
+
+
 def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str = "") -> Optional[dict]:
     """Doi ket qua cua LLM thanh ke hoach an toan, hoac None neu khong dung duoc."""
     obj = _normalize_llm_obj(obj)
@@ -1235,15 +1451,123 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # PR-S2 (E39): a how-to question (frame chu_the=cach_dung) is chat. This used to be a prompt line
     # ("cach_dung -> kind=chat"); the mapping is fixed, so code applies it whatever kind the model wrote.
     if isinstance(khung, dict) and str(khung.get("chu_the") or "").strip().lower() == "cach_dung":
-        if kind != "chat":
-            logger.info("[Schema] how-to frame (cach_dung) -> chat")
-        return {"kind": "chat"}
+        if kind == "chat" and _factory_only_turn(question, khung):
+            # The turn names only a factory; that is not a how-to topic, so
+            # the topic ask-back stands (see the helper).
+            return {"kind": "clarify", "missing": ["topic"]}
+        if kind == "chat" and _bare_topic_after_askback(obj, khung, ctx, question):
+            # The model read a bare subject after an ask-back as a how-to topic; it names no
+            # process and asks nothing, so the topic ask-back stands (see the helper).
+            return {"kind": "clarify", "missing": ["topic"]}
+        _ef_cd = _frame_for_validate(obj, ctx, khung)
+        _cand_cd = _unique_metrics_tool(_ef_cd) if kind == "chat" else None
+        if _cand_cd and _turn_breakdown(_ef_cd, question):
+            # The frame the model filed as how-to still names one tool's
+            # metrics and asks for a breakdown ("cho tung line"): that is a
+            # data question mislabeled, not a how-to topic, and the data
+            # checks below decide it. A period alone keeps the how-to.
+            obj = dict(obj, tool=_cand_cd["name"], missing=[])
+            kind = "data"
+        else:
+            if kind != "chat":
+                logger.info("[Schema] how-to frame (cach_dung) -> chat")
+            return {"kind": "chat"}
+    if kind == "chat":
+        # Same mislabel without the how-to frame: a chat / out-of-scope label
+        # whose frame names one tool's metrics and asks for a breakdown is a
+        # data question for that tool; the data checks below decide it.
+        _ef = _frame_for_validate(obj, ctx, khung)
+        _cand = _unique_metrics_tool(_ef)
+        if _cand and _turn_breakdown(_ef, question):
+            obj = dict(obj, tool=_cand["name"], missing=[])
+            kind = "data"
     if kind == "clarify":
         # 1B-G2 (S2): a clarify that names a tool and misses only requires_one keys of that tool is a data plan
         # with those keys missing; the data checks below decide whether they really are (aggregate, named object).
         _ct = tool_by_name(obj.get("tool"))
         _cm = [str(m).strip() for m in (obj.get("missing") or []) if str(m).strip()]
+        if not _cm and isinstance(khung, dict) and any(
+                isinstance(c, dict) and str(c.get("loai") or "") == "doi_tuong"
+                for c in (khung.get("chua_hieu") or [])):
+            # The model left the missing list empty but recorded in chua_hieu that the
+            # one thing it could not resolve is an object; that is the same statement
+            # as missing the object, so the branches below see it the same way.
+            _cm = ["doi_tuong"]
         _req = [str(x).strip() for x in ((_ct or {}).get("requires_one") or [])]
+        if _ct and _req and _cm and set(_cm) <= {"doi_tuong"}:
+            # The ticket vocabulary names the missing object generically
+            # ("doi_tuong"); the tool names the same slot by its requires_one
+            # key. Translate only when the data checks below have something
+            # to decide with (a named or unnamed object phrase, a breakdown,
+            # or a bare fragment follow-up), so they decide the ask-back
+            # exactly as for a legacy plan that wrote the key itself; a
+            # standalone ask-back with none of those keeps the generic topic
+            # clarify. The frame read here is the effective one (the checked
+            # frame, else the ticket's own frame), the same frame the data
+            # checks below validate against.
+            _kf = _frame_for_validate(obj, ctx, khung)
+            _args0 = obj.get("args") if isinstance(obj.get("args"), dict) else {}
+            _decidable = isinstance(_kf, dict) and (
+                _bare_fragment_followup(_kf, question) or bool(_kf.get("chieu"))
+                or any(_named_items(_kf, _m) or _one_unnamed_item_in_question(question, _args0, _m)
+                       for _m in _req))
+            if not _decidable and isinstance(question, str) and _BREAKDOWN_WORD_RE.search(question):
+                try:
+                    from .domain_registry import get_registry as _get_reg3
+                    _decidable = bool(_get_reg3().parse_group_by(question))
+                except Exception as _e:  # noqa: BLE001 - registry unreadable: the word alone does not prove a breakdown
+                    logger.warning("[Schema] breakdown translate check failed: %s", _e)
+            if _decidable:
+                obj = dict(obj, missing=list(_req))
+                _cm = list(_req)
+        _dk = khung if isinstance(khung, dict) else _frame_for_validate(obj, ctx, khung)
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} and isinstance(_dk, dict):
+            # The model asked back for an object without naming a tool, but the
+            # frame's metrics can name it: when every metric belongs to one
+            # requires_one tool and at least one metric is that tool's alone,
+            # the clarify is about that tool's object, and the data checks
+            # below decide it (aggregate, named object) as for a named tool.
+            # The frame read here is the effective one, as in the named-tool
+            # translation above.
+            _cs = [str(x).strip() for x in (_dk.get("chi_so") or []) if str(x).strip()]
+            # Only an aggregate frame or a follow-up names the tool this way: a
+            # bare metric question with just its own period stays an ask-back.
+            # A breakdown phrase in the question's own words ("cho tung line")
+            # is an aggregate frame too, under the same reading _aggregate_plan
+            # gives it, even when the model left chieu out of the frame.
+            _anchored = _dk.get("tham_chieu_cau_truoc") is True or _turn_breakdown(_dk, question)
+            if _cs and _anchored:
+                _all_t = tools()
+                for _cand in _all_t:
+                    _rq = [str(x).strip() for x in (_cand.get("requires_one") or []) if str(x).strip()]
+                    _mets = [str(x) for x in (_cand.get("metrics") or [])]
+                    if not _rq or not all(c in _mets for c in _cs):
+                        continue
+                    if any(all(c not in [str(y) for y in (_o.get("metrics") or [])]
+                               for _o in _all_t if _o is not _cand) for c in _cs):
+                        _ct, _cm, _req = _cand, list(_rq), list(_rq)
+                        obj = dict(obj, tool=_cand["name"], missing=list(_rq))
+                        break
+        if _ct and _cm and set(_cm) <= {"doi_tuong"} and not all(m in _req for m in _cm) \
+                and _bare_fragment_followup(khung, question):
+            # A bare fragment follow-up that names a tool is a continuation of the previous data
+            # question, not an object ask-back: route it as a data plan of that tool with its
+            # requires_one keys missing, and the data checks below decide (aggregate / named).
+            obj = dict(obj, tool=_ct["name"], missing=list(_req))
+            _cm = list(_req)
+        if not _ct and _cm and set(_cm) <= {"doi_tuong"} \
+                and _refers_to_conversation(khung, question) \
+                and (_last_record_type(ctx) == "chat"
+                     or (_direct_question(question) and _last_record_type(ctx) != "ask_back"
+                         and _window_has_record_type(ctx, "chat"))):
+            # A follow-up about the subject already under discussion in an ongoing guidance
+            # conversation (a question, or a fragment naming that subject with a demonstrative):
+            # the topic is in the history, so there is nothing to ask back for. The ask-back
+            # boundary only covers topics that cannot be resolved from history. A direct
+            # question also counts when the newest record is not the chat one (a guidance turn
+            # that re-ran a query is recorded as data), as long as the window still holds a
+            # chat turn and the system is not itself waiting for a topic.
+            return {"kind": "chat"}
         if not (_ct and _cm and all(m in _req for m in _cm)):
             return {"kind": "clarify", "missing": ["topic"]}
         kind = "data"
@@ -1252,6 +1576,14 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         return {"kind": kind, "phep_tinh": spec} if spec else {"kind": kind}
 
     t = tool_by_name(obj.get("tool"))
+    if not t:
+        # The model declared a data question but named no tool: the frame's metrics can still name
+        # it, under the same unique-metric rule the clarify path uses. Shared or mixed metrics
+        # name nothing and the answer stays unusable, exactly as before.
+        _cand = _unique_metrics_tool(_frame_for_validate(obj, ctx, khung))
+        if _cand:
+            t = _cand
+            obj = dict(obj, tool=_cand["name"])
     if not t:
         logger.info("[Schema] cong cu khong co trong danh sach: %s", obj.get("tool"))
         return None
@@ -1290,7 +1622,17 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
             if phrase is not None:
                 out.setdefault("missing", []).append(m)
                 phrases[m] = phrase
-            elif m in llm_missing and not _named_items(frame, m) and not _aggregate_plan(args, frame, ctx, t["name"], question):
+            elif (m in llm_missing or ("doi_tuong" in llm_missing
+                                       and not _bare_fragment_followup(frame, question))) \
+                    and not _named_items(frame, m) \
+                    and not _aggregate_plan(args, frame, ctx, t["name"], question):
+                # "doi_tuong" in the ticket's missing list is the model's
+                # generic name for this same requires_one slot (see the
+                # clarify branch): it counts as the model reporting the
+                # object missing, unless the plan is an aggregate, an object
+                # is named, or the turn is a bare fragment continuing the
+                # conversation's own query. A missing entry that already
+                # names the key itself is kept under the old rule.
                 out.setdefault("missing", []).append(m)
         if phrases:
             out["missing_phrases"] = phrases
@@ -1315,6 +1657,32 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         v = str(args.get(k) or "").strip()
         if v:
             out["args"][k] = v.upper()
+    # GS B(b): a line named by one long code-shaped token (letters and digits,
+    # longer than every catalogue line code: all are 4 chars) that the name
+    # catalogue cannot resolve and whose code no factory's line list holds
+    # names no line that exists, so the object is not identified and the plan
+    # asks back for the line. Word names and short labels (EOLE, L1, ROTOR A)
+    # carry no such shape and stay with the service, whose catalogue is
+    # fuller than ten_goi.yaml.
+    _line_v = out["args"].get("line")
+    _line_toks = _line_v.split() if isinstance(_line_v, str) else []
+    if _line_toks and _line_toks[0] == "LINE":
+        _line_toks = _line_toks[1:]
+    _line_c = _line_toks[0] if len(_line_toks) == 1 else ""
+    if len(_line_c) >= 5 and any(c.isalpha() for c in _line_c) and any(c.isdigit() for c in _line_c):
+        _line_known = False
+        try:
+            from .ten_goi_map import _load as _tg_load, tim_ten_goi as _tg_find
+            _line_known = any(str(m.get("ma") or "").upper() == _line_c
+                              for _items in _tg_load().values() for _k, _ms in _items for m in _ms
+                              if m.get("loai") == "line")
+            if not _line_known:
+                _line_known = bool(((_tg_find(_line_c, out["args"].get("factory") or "").get("filters") or {}).get("lineCode")))
+        except Exception:  # noqa: BLE001 - no catalogue -> the shape alone does not prove a line is missing
+            _line_known = True
+        if not _line_known:
+            del out["args"]["line"]
+            out.setdefault("missing", []).append("line")
     try:
         top = int(args.get("top") or 0)
         if top > 0:
@@ -2053,7 +2421,17 @@ def _lift_time_frame(obj: dict) -> dict:
     field, so it is moved into khung (khung created with loai_cau = kind when missing). A frame
     already in khung wins; the stray copy is dropped so nothing downstream reads it as an arg.
     Structure only: no sentence text is looked at.
+
+    A ticket (SCHEMA-TONG-0611) is not a stray copy: its top-level thoi_gian
+    is the ticket's own field, read by ticket_adapter during conversion, so
+    a ticket-shaped answer (same test as ticket_adapter.is_ticket, spelled
+    out here to keep this module import-free of the adapter) is returned
+    untouched.
     """
+    if ("tool" not in obj and "kind" not in obj
+            and isinstance(obj.get("loai_cau"), str)
+            and any(k in obj for k in ("cong_cu", "chi_so", "doi_tuong", "pham_vi"))):
+        return obj
     args = obj.get("args") if isinstance(obj.get("args"), dict) else None
     stray, where = None, None
     if args is not None and "thoi_gian" in args:
@@ -2574,15 +2952,45 @@ def _select_response_format() -> Dict[str, Any]:
     stays the second check on that path."""
     if (os.getenv("LLM_PROVIDER") or "").strip().lower() != "claude":
         return {"type": "json_object"}
+    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec":
+        # SCHEMA-TONG-0611: in spec mode the enforced schema is the unified
+        # ticket; the adapter converts the answer back to the legacy shape.
+        try:
+            from .ticket_schema import build_ticket_schema
+
+            return {"type": "json_schema",
+                    "json_schema": {"name": "tool_select", "schema": build_ticket_schema()}}
+        except Exception as exc:
+            logger.warning("[ToolSelect] khong dung duoc schema phieu, lui ve schema legacy: %s", exc)
     from .select_schema import build_single_kind_schema
 
     return {"type": "json_schema",
             "json_schema": {"name": "tool_select", "schema": build_single_kind_schema()}}
 
 
+def _select_messages(user_input: str, ctx: dict, locale: str) -> list:
+    """Messages for the selection turn. In spec mode the ticket format
+    description generated from the schema is appended to the system
+    prompt, so a channel that cannot enforce the schema (Groq, or the
+    Claude retry after a schema rejection) still knows the exact shape
+    it must answer in (LUAT-TOM-TAT item 1). Legacy mode is untouched."""
+    che_do = che_do_khung()
+    messages = _build_messages(user_input, ctx, locale, khung=che_do != "tat",
+                               thoi_gian=che_do_thoi_gian() == "tat" or one_brain())
+    if (os.getenv("PROMPT_BUILD") or "").strip().lower() == "spec" and messages:
+        try:
+            from .ticket_schema import describe_ticket_format
+
+            messages[0] = dict(messages[0])
+            messages[0]["content"] = str(messages[0].get("content") or "") + "\n" + describe_ticket_format()
+        except Exception as exc:
+            logger.warning("[ToolSelect] khong dung duoc mo ta phieu vao prompt: %s", exc)
+    return messages
+
+
 async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dict[str, Any]:
     """MOT luot LLM tool_select (co cache). Tra {obj, loi, tu_cache, cache_key[, plan_cache][, khung]}:
-    obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong;
+    obj = JSON LLM (None khi loi / cache); loi = None | khong_key | 429 | timeout | loi_goi | json_hong | cau_hinh_hong;
     plan_cache = ke hoach da nho (select tra thang). Khong nem loi. Dat ContextVar khung_luot (None khi khong co)."""
     from ..ai import groq_keys
 
@@ -2617,7 +3025,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
 
     payload = {
         "model": MODEL,
-        "messages": _build_messages(user_input, ctx, locale, khung=che_do != "tat", thoi_gian=che_do_thoi_gian() == "tat" or one_brain()),
+        "messages": _select_messages(user_input, ctx, locale),
         "temperature": 0,
         "max_tokens": 1024 if che_do != "tat" else 512,
         "reasoning_effort": "low",
@@ -2642,6 +3050,20 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
         DEM_KHUNG["length"] += 1
         logger.info("[Khung] finish_reason=length (dem %d)", DEM_KHUNG["length"])
     obj = _extract_json(((choice.get("message") if isinstance(choice, dict) else None) or {}).get("content") or "")
+    if isinstance(obj, dict):
+        # SCHEMA-TONG-0611: a ticket-shaped answer (spec mode) is converted
+        # to the legacy shape before the frame check and validation below.
+        from .ticket_adapter import TicketConfigError, is_ticket, to_legacy_obj
+
+        if is_ticket(obj):
+            try:
+                obj = to_legacy_obj(obj)
+            except TicketConfigError as e:
+                # A config fault is Sun's own failure, not an unclear question:
+                # the busy reply, never a conversion against an empty config.
+                logger.error("[Schema] ticket conversion stopped: %s", e)
+                out["loi"] = "cau_hinh_hong"
+                return out
     if not obj:
         logger.warning("[Schema] khong doc duoc JSON tra ve -> ask back (1B.6)")
         out["loi"] = "json_hong"
@@ -2649,7 +3071,7 @@ async def goi_tool_select(user_input: str, ctx: dict, locale: str = "vi") -> Dic
     if che_do != "tat":
         from .hieu_cau import kiem_khung
 
-        kh = kiem_khung(obj, user_input, ctx, khung_truoc=ctx.get("last_scope_frame"))
+        kh = kiem_khung(obj, user_input, ctx, khung_truoc=_scope_frame_with_history_display(ctx))
         DEM_KHUNG["co_khung" if kh else "khong_khung"] += 1
         if che_do_thoi_gian() == "bong":
             _log_so_sanh_thoi_gian(kh, user_input)
@@ -2919,7 +3341,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         kq = await _retry_when_limited(kq, user_input, ctx, locale)
     _select_failure.set(None)
     if isinstance(kq.get("plan_cache"), dict):
-        return kq["plan_cache"]
+        _pc = kq["plan_cache"]
+        if _pc.get("kind") == "about_result":
+            # A cached plan returns before the validated frame is read below; its frame was
+            # restored with it (goi_tool_select cache path), so note the display mode here too.
+            _note_display_mode(kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
+        return _plan_with_frame(_pc, kq.get("khung") if isinstance(kq.get("khung"), dict) else khung_luot())
     obj = kq.get("obj")
     if not obj:
         _select_failure.set(_failure(kq.get("loi") or "json_hong"))
@@ -2948,7 +3375,32 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         from .turn_record import has_table as _ht_g2, table_on_screen as _tos_g2
         _info_g2 = _tos_g2(ctx.get("history"))
         _frame_g2 = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
-        if _info_g2 is not None and not _ht_g2(_info_g2):
+        # A turn that itself asks for a display form (frame hien_thi.bieu_do)
+        # is not a comment on a stale table: the app chart gate reads that
+        # frame field for about_result and chat alike and answers the
+        # no-table case itself, so downgrading here would only erase the
+        # chart request the frame carries.
+        _bd_g2 = ((_frame_g2.get("hien_thi") or {}).get("bieu_do")) if isinstance(_frame_g2, dict) else None
+        # E51 (table A #7, owner-approved 07/11): a chart request with no
+        # data before it has nothing to draw, so it asks back which data
+        # to chart instead of rendering an empty chart. Prior data is
+        # proven by either of two facts (S2 ruling, E45AF repair round 4):
+        # the session's stored table -- the app reads it through
+        # get_last_result (B102, one source for reading table content)
+        # and passes the fact as ctx["has_last_result_table"] -- or a
+        # table on screen in the history window, read through the same
+        # _ht_g2 check the 1B-G2 branch above uses (deciding whether a
+        # table is on screen is not reading its content). Context markers
+        # (last_scope_frame / last_entity / last_tool / last_group_by /
+        # last_time_from) are still not evidence: a session can carry all
+        # of them with no table stored and no table on screen. With
+        # neither fact, the model's own hoi_lai reading of the same
+        # ticket (missing topic) stands.
+        _has_prior_g2 = bool(ctx.get("has_last_result_table")) or _ht_g2(_info_g2)
+        if _bd_g2 and not _has_prior_g2:
+            logger.info("[Schema] chart request without prior data -> clarify topic")
+            plan = {"kind": "clarify", "missing": ["topic"]}
+        elif _info_g2 is not None and not _ht_g2(_info_g2) and not _bd_g2:
             logger.info("[Schema] about_result without a table on screen -> chat")
             plan = {"kind": "chat"}
         elif _info_g2 is not None and _feedback_only_about_result(plan, _frame_g2, user_input):
@@ -2966,6 +3418,12 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     plan = _reason_about_table(plan, user_input, ctx)
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
     plan = _align_tool_with_frame_metrics(plan, _frame)
+    if plan.get("kind") == "about_result":
+        # Note the display mode HERE, before the early returns below (ambiguous ask,
+        # vague-topic clarify, rule-parser plans): a display turn that exits through
+        # any of them must still record its mode, or the turn record and the stored
+        # scope frame lose it and the next data turn cannot inherit it.
+        _note_display_mode(_frame)
     _amb = _ambiguous_ask(plan, _frame, user_input)
     if _amb is not None:
         return _amb
@@ -2991,8 +3449,11 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         elif "missing" in rule_plan:
             del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
-        return rule_plan
+        return _plan_with_frame(rule_plan, _frame)
     plan = reconcile_with_text(plan, user_input, ctx)
+    if plan.get("kind") == "about_result":
+        _note_display_mode(_frame)
+    plan = _plan_with_frame(plan, _frame)
 
     logger.info("[Schema] %s -> %s %s", str(user_input)[:60], plan.get("tool") or plan.get("kind"),
                 plan.get("args") or "")
@@ -3164,6 +3625,16 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     # 1B: the metric keys the LLM read (khung.chi_so); DecisionEngine keeps them only when the catalog's default
     # template for the plan cannot provide them (e.g. defect_percent needs the production join).
     _kh = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
+    _ht = _kh.get("hien_thi") if isinstance(_kh.get("hien_thi"), dict) else {}
+    if not str(_ht.get("ten_ma") or "").strip():
+        _kl = khung_luot() or {}
+        _ht2 = _kl.get("hien_thi") if isinstance(_kl.get("hien_thi"), dict) else {}
+        if str(_ht2.get("ten_ma") or "").strip():
+            # The display mode is a conversation setting: it lives on the turn frame
+            # (khung_luot) once set, while the plan's own frame is rebuilt per ticket
+            # and usually carries no display block. Without this fallback the plan
+            # frame shadows the setting and the executed plan loses it.
+            _kh = dict(_kh, hien_thi=_ht2)
     _cs = [str(m) for m in (_kh.get("chi_so") or []) if isinstance(m, str) and m]
     if _cs:
         params["_frame_metrics"] = _cs

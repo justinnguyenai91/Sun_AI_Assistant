@@ -11,8 +11,9 @@ Cases:
   E1 /analyze under 429 (vi / en / ko, with and without a period) -> "overloaded, resend in N s", retry_in = N,
      no needs_period, no MES call, ONE LLM call, the question kept as previous_question
   E2 /analyze with an unusable plan -> ask back (needs_clarification), no period menu
-  G1 chart: about_result + khung.hien_thi.bieu_do -> chart branch; the word "biểu đồ" with an LLM chat verdict and
-     no bieu_do -> no chart branch (the LLM verdict stands)
+  G1 chart: about_result + khung.hien_thi.bieu_do in a session WITH a stored table (get_last_result) -> chart branch;
+     the same verdict in a session WITHOUT a table -> clarify topic (E51 #7); the word "biểu đồ" with an LLM chat
+     verdict and no bieu_do -> no chart branch (the LLM verdict stands)
   G2 top N: direction only from the checked khung.sap_xep (tang -> asc, giam -> desc, none -> no order)
   G3 answer to an ask-back for the factory keeps the asked question's period frame (any kind); an ask-back for the
      period does not
@@ -177,10 +178,12 @@ client = TestClient(appmod.app)
 KEY = os.environ["API_KEYS"]
 
 
-def ask(text, locale="vi", session="s-1b56"):
+def ask(text, locale="vi", session="s-1b56", token=None):
     CALLS.clear()
-    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"locale": locale, "factoryCode": "TMS",
-                                                                          "session_id": session}},
+    _ctx_ask = {"locale": locale, "factoryCode": "TMS", "session_id": session}
+    if token:
+        _ctx_ask["mesToken"] = token
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": _ctx_ask},
                     headers={"Authorization": "Bearer " + KEY})
     try:
         return r.status_code, r.json()
@@ -209,11 +212,26 @@ check("E2_ask_back", code == 200 and js.get("needs_clarification") is True and n
       and js.get("intent", {}).get("source") == "llm_unclear", str(js)[:300])
 check("E2_no_mes", MES_CALLS == [], str(MES_CALLS))
 
-# G1 chart decided by the LLM frame
+# G1 chart decided by the LLM frame. E51 #7: the chart session HAS a stored
+# table (the app reads it through get_last_result, B102 one source); a session
+# without one asks back which data to chart instead of rendering.
+from app.cache.redis_cache import cache as _rc_g1  # noqa: E402
+_real_last_g1 = _rc_g1.get_last_result
+
+
+async def _last_g1(session_id):
+    return [{"line": "L1", "oee": 50.0}] if session_id == "s-1b56-chart" else None
+
+
+_rc_g1.get_last_result = _last_g1
 MODE.update(fail=None, reply={"kind": "about_result", "tool": None, "args": {},
                               "khung": {"loai_cau": "about_result", "hien_thi": {"bieu_do": "bar"}}})
-code, js = ask("vẽ biểu đồ cột giúp mình", "vi", session="s-1b56-chart")
+code, js = ask("vẽ biểu đồ cột giúp mình", "vi", session="s-1b56-chart", token="token-test-1b56")
 check("G1_chart_from_llm", code == 200 and js.get("intent", {}).get("source") == "chart", str(js)[:300])
+code, js = ask("vẽ biểu đồ cột giúp mình", "vi", session="s-1b56-chart-none", token="token-test-1b56")
+check("G1_chart_no_table_asks_back", code == 200 and js.get("needs_clarification") is True
+      and js.get("intent", {}).get("source") != "chart", str(js)[:300])
+_rc_g1.get_last_result = _real_last_g1
 MODE.update(reply={"kind": "chat", "tool": None, "args": {}, "khung": {"loai_cau": "chat"}})
 code, js = ask("biểu đồ là gì vậy", "vi", session="s-1b56-chart2")
 check("G1_no_regex_chart", js.get("intent", {}).get("source") != "chart", str(js)[:300])

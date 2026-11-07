@@ -3994,6 +3994,42 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ctx_ts = dict(_sel_once["ctx"] or {})
             if _top_nc:
                 _ctx_ts["doi_tuong_top"] = _top_nc
+            # E51 #7 (B102): one evidence of prior data for a chart request is the
+            # session's stored table itself, read here once from its single source
+            # (get_last_result) and passed to the selector as a plain fact. The
+            # selector adds the second evidence itself (a table on screen in the
+            # history window); context markers are never evidence.
+            # session_id here is the id already validated for this user above, so
+            # another user's table is never read.
+            _ctx_ts["has_last_result_table"] = False
+            # Evidence = "a result table is stored for this session". With a MES
+            # token the table is read through get_last_result (B102 one source);
+            # a stored table that get_last_result currently withholds (stale
+            # period marker) still counts as evidence via co_last_result, because
+            # the selector must not divert the follow-up to a topic question -
+            # the chart gate re-reads through get_last_result and answers for
+            # the withheld table itself. Without a token get_last_result must
+            # NOT be called at all (B111): it raises CanDangNhapMes and
+            # auth_plan records that declaration error even when caught
+            # (loi_khai_bao_bi_nuot), which would turn even a greeting into the
+            # login-required reply; so a no-token turn probes existence only
+            # (co_last_result) and the downstream read through
+            # get_last_result produces the login-required answer.
+            # _mes_user_token comes from token_neu_co() above, which answers
+            # None for a no-token turn without recording anything.
+            from app.cache.redis_cache import cache as _rc_prior
+            try:
+                if _mes_user_token:
+                    _rows_prior = await _rc_prior.get_last_result(session_id)
+                    _ctx_ts["has_last_result_table"] = bool(_rows_prior)
+                if not _ctx_ts["has_last_result_table"]:
+                    _ctx_ts["has_last_result_table"] = bool(await _rc_prior.co_last_result(session_id))
+            except Exception as _e_prior:  # noqa: BLE001
+                # Evidence only: an unreadable store means "no evidence of
+                # prior data", never a failed turn. Paths that truly need the
+                # table (chart gate, data tools) still raise their own
+                # login/data errors where they read it.
+                logger.warning("[Schema] last-result evidence failed: %s -> no prior table", type(_e_prior).__name__)
             if _ts_once.context_turns():
                 # 1B.3: window of the last N turns (question + one-line description, no numbers). The window only
                 # enriches the one call: unreadable history -> the selector runs without it, never a busy reply.
@@ -4232,6 +4268,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         from app.planner import turn_record as _tr_sel
         _tr_sel.note_session(session_id, user_id)
         _tr_sel.note_plan(tool_plan)
+        if isinstance(tool_plan, dict) and tool_plan.get("kind") == "about_result":
+            # A display turn writes no planner plan: record its mode into the stored
+            # scope frame now, while the session id is at hand (the exit save and the
+            # data-turn context writer both miss it otherwise).
+            await _tr_sel.record_display_mode(session_id, tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else tool_selector.khung_luot())
         _kind_chon = str(tool_plan.get("kind") or "").strip().lower() if isinstance(tool_plan, dict) else ""
         _bo_chon_quyet = _kind_chon in _TUYEN
         # 1B.5: E3 (warehouse-only topic re-routes a chat verdict) removed; the selector has tra_kho

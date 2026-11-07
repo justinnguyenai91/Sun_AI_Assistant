@@ -1,0 +1,502 @@
+"""Adapter from the unified understanding ticket to the legacy select shape.
+
+The ticket (ticket_schema.build_ticket_schema, SCHEMA-TONG-0611) is the one
+flat contract the LLM fills in spec mode: every field present, one type per
+field, empty shown as "" or []. The rest of the selector still reads the
+PR-SCHEMA shape {loai_cau, tool, args, missing, phep_tinh, khung}, so this
+module converts one into the other deterministically:
+
+- loai_cau / tool / missing / phep_tinh are carried or renamed;
+- args are rebuilt from the ticket plus tools.yaml (the tool's allowed
+  group_by, the common arg keys and the per-tool extras), never copied
+  blindly, so a ticket can never smuggle another tool's argument;
+- khung is rebuilt field by field into the frame shape hieu_cau validates.
+
+Scope keys that only exist on the ticket (huong_truy_vet, cung_lo) have no
+legacy frame slot; they are routed to the arg destinations ticket_args
+defines for them (huong, cung_lo), and the nhan/lo/serial object kinds go
+to the code arg the same way. Any other scope key missing from ontology
+khung.pham_vi is dropped with a warning, never silently.
+"""
+import logging
+from typing import Any, Dict, List, Optional
+
+logger = logging.getLogger(__name__)
+
+_TICKET_MARKERS = ("cong_cu", "chi_so", "doi_tuong", "pham_vi")
+_THIEU_TO_MISSING = {"nha_may": "factory", "chu_de": "topic", "doi_tuong": "doi_tuong"}
+
+
+def _first_number_text(text: str) -> str:
+    """First run of digits in text, keeping one decimal separator
+    ('.' or ','); '' when the text carries no digits."""
+    out: List[str] = []
+    seen_sep = False
+    for ch in text:
+        if ch.isdigit():
+            out.append(ch)
+        elif ch in ".," and out and not seen_sep:
+            out.append(ch)
+            seen_sep = True
+        elif out:
+            break
+    return "".join(out).rstrip(".,")
+
+
+def is_ticket(obj: Any) -> bool:
+    """True for a raw ticket: it has loai_cau plus ticket-only fields and
+    none of the legacy shape's tool/kind keys."""
+    if not isinstance(obj, dict):
+        return False
+    if "tool" in obj or "kind" in obj:
+        return False
+    if not isinstance(obj.get("loai_cau"), str):
+        return False
+    return any(k in obj for k in _TICKET_MARKERS)
+
+
+def _str(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _str_list(value: Any) -> List[str]:
+    if isinstance(value, list):
+        return [x for x in value if isinstance(x, str) and x]
+    return []
+
+
+class TicketConfigError(RuntimeError):
+    """tools.yaml or ontology.yaml could not be read. A ticket converted
+    against an empty config would silently lose its args, scope and time
+    frame, so the conversion stops instead (E45 (e))."""
+
+
+def _tools_doc() -> dict:
+    try:
+        from . import tool_selector
+        doc = tool_selector._doc()
+    except Exception as exc:
+        raise TicketConfigError("tools.yaml unreadable: %s" % exc) from exc
+    if not isinstance(doc, dict) or not doc:
+        raise TicketConfigError("tools.yaml is empty or not a mapping")
+    return doc
+
+
+def _ontology_doc() -> dict:
+    try:
+        from .domain_registry import get_registry
+        doc = get_registry()._doc
+    except Exception as exc:
+        raise TicketConfigError("ontology.yaml unreadable: %s" % exc) from exc
+    if not isinstance(doc, dict) or not doc:
+        raise TicketConfigError("ontology.yaml is empty or not a mapping")
+    return doc
+
+
+def _allowed_arg_keys(tools_doc: dict, tool_name: str) -> set:
+    keys = set((tools_doc.get("common_args") or {}).keys())
+    for tool in tools_doc.get("tools") or []:
+        if isinstance(tool, dict) and tool.get("name") == tool_name:
+            keys.update((tool.get("extra") or {}).keys())
+    keys.add("group_by")
+    return keys
+
+
+_TIME_COPY_FIELDS = ("don_vi", "vi_tri", "so_nguyen_van", "ngay_nguyen_van",
+                     "thang_nguyen_van", "nam_nguyen_van", "bat_dau", "ket_thuc",
+                     "gio_bat_dau_nguyen_van", "gio_ket_thuc_nguyen_van",
+                     "ca_nguyen_van")
+_TICKET_ONLY_SCOPE = ("huong_truy_vet", "cung_lo")
+_RELATIVE_KEYS = ("yesterday", "today", "tomorrow", "day_before_yesterday")
+
+
+def _today() -> Any:
+    try:
+        from app.dw.gio_vn import hom_nay
+        return hom_nay()
+    except Exception as exc:
+        logger.warning("[TicketAdapter] khong lay duoc ngay VN hien tai: %s", exc)
+        return None
+
+
+def _frame_range(frame: dict, today: Any) -> Optional[tuple]:
+    """(from, to) ISO strings a ky_lich/ngay_ten sub-frame computes to,
+    via the time engine's own range functions; None when uncomputable."""
+    from . import kieu_thoi_gian as kt
+    rg = None
+    if frame.get("kieu") == "ky_lich":
+        rg = kt._ky_lich_range(frame.get("don_vi"), frame.get("vi_tri"), today)
+    elif frame.get("kieu") == "ngay_ten":
+        for rule in ("qua_khu_gan_nhat", "gan_nhat_hai_phia"):
+            rg = kt._ngay_ten_range(frame, today, False, rule)
+            if rg:
+                break
+    if not rg:
+        return None
+    return (rg[0].isoformat(), rg[1].isoformat())
+
+
+def _parse_time_span(text: str) -> Optional[Dict[str, Any]]:
+    """Legacy sub-frame for one verbatim time span (a khoang endpoint),
+    read by the existing time engine (time_expressions.hieu_thoi_gian).
+    The span must be read as exactly one whole period: a relative
+    calendar span becomes a ky_lich sub-frame only when the engine's
+    rule is a relative one and a (don_vi, vi_tri) pair reproduces its
+    exact range; a named span becomes a ngay_ten sub-frame only when
+    the engine's own ngay_ten reader reproduces the same range. When
+    the engine cannot read the span, or the legacy grammar has no slot
+    for it (a named quarter), None is returned — no frame is fabricated
+    from the span's characters."""
+    text = text.strip()
+    today = _today()
+    if not text or today is None:
+        return None
+    try:
+        from .time_expressions import hieu_thoi_gian
+        spans = [x for x in hieu_thoi_gian(text, today)
+                 if isinstance(x, dict) and x.get("loai") == "moc"
+                 and tuple(x.get("span") or ()) == (0, len(text))]
+        if len(spans) != 1:
+            return None
+        el = spans[0]
+        want = (el.get("from"), el.get("to"))
+        key = str(el.get("key") or "")
+        don_vi = el.get("do_chi_tiet")
+        if key.startswith(("last_", "this_")) or key in _RELATIVE_KEYS:
+            for vi_tri in ("nay", "truoc", "truoc_nua"):
+                sub = {"kieu": "ky_lich", "nguyen_van": text,
+                       "don_vi": don_vi, "vi_tri": vi_tri}
+                if _frame_range(sub, today) == want:
+                    return sub
+        field = {"ngay": "ngay_nguyen_van", "thang": "thang_nguyen_van",
+                 "nam": "nam_nguyen_van"}.get(don_vi or "")
+        if field:
+            sub = {"kieu": "ngay_ten", "nguyen_van": text, field: text}
+            if _frame_range(sub, today) == want:
+                return sub
+        return None
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi doc cum thoi gian %r: %s", text, exc)
+        return None
+
+
+def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """The moc sub-frame of a tu_moc_den_nay ticket. The descriptor
+    fields say WHICH start point (ky_lich don_vi/vi_tri or a named
+    date); its verbatim is the matching span the time engine finds
+    inside the ticket's own nguyen_van phrase — never the whole phrase
+    and never a guess. No descriptor fields, or no engine span with
+    the same range: no moc is built (REVIEW-GS-1 item 2)."""
+    phrase = flat.get("nguyen_van", "")
+    cand: Optional[Dict[str, Any]] = None
+    if flat.get("don_vi") or flat.get("vi_tri"):
+        cand = {"kieu": "ky_lich", "don_vi": flat.get("don_vi", ""),
+                "vi_tri": flat.get("vi_tri", "")}
+    elif any(flat.get(k) for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
+        cand = {"kieu": "ngay_ten"}
+        for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
+            if flat.get(k):
+                cand[k] = flat[k]
+    today = _today()
+    if cand is None or not phrase or today is None:
+        return None
+    try:
+        rng = _frame_range(cand, today)
+        if rng is None:
+            return None
+        from .time_expressions import hieu_thoi_gian
+        # The engine reads a whole 'from X to now' phrase as one span
+        # ending today, so the start point is located by scanning the
+        # phrase's word-boundary prefixes, shortest first: the first
+        # prefix the engine reads as a period with the descriptor's
+        # exact range names the moc, and its own text is the verbatim.
+        words = phrase.split(" ")
+        for n in range(1, len(words) + 1):
+            for el in hieu_thoi_gian(" ".join(words[:n]), today):
+                if (isinstance(el, dict) and el.get("loai") == "moc"
+                        and (el.get("from"), el.get("to")) == rng and el.get("text")):
+                    cand["nguyen_van"] = el["text"]
+                    if cand["kieu"] == "ngay_ten":
+                        for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
+                            if k in cand:
+                                cand[k] = el["text"]
+                    return cand
+        return None
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi dung moc tu_moc tu %r: %s", phrase, exc)
+        return None
+
+
+def _kind_owned_fields(bang: dict, kieu: str) -> set:
+    """Flat ticket fields the legacy kind owns, from ontology
+    khung.thoi_gian_kieu: the kind's enum fields plus its allowed
+    verbatim fields. Falls back to nguyen_van only when the kind is
+    unknown to the config."""
+    dac = bang.get(kieu) if isinstance(bang.get(kieu), dict) else {}
+    owned = set()
+    for key, val in dac.items():
+        if key == "nguyen_van_cho_phep" and isinstance(val, list):
+            owned.update(x for x in val if isinstance(x, str))
+        elif isinstance(val, list):
+            owned.add(key)
+    return owned or {"nguyen_van"}
+
+
+def _morning_start(out: Dict[str, Any]) -> None:
+    """Canonicalize a trong_ngay start that names only the morning.
+
+    The time engine itself reads an hour-start whose verbatim is only a
+    morning day-part as a shift start (kieu_thoi_gian._doi_trong_ngay),
+    but consumers that key on bat_dau alone (the symbolic time window,
+    tier 4) never see that reading, and a missing bat_dau makes the
+    frame check drop the whole period. When neither the frame's hour
+    verbatim nor its own phrase carries an explicit clock hour and the
+    day-part named is the morning one, the start IS the shift start:
+    bat_dau becomes dau_ca and a morning-only hour verbatim is dropped.
+    An explicit hour (a verbatim the engine's hour parser reads) keeps
+    the gio start, and any other day-part is left alone."""
+    bat = out.get("bat_dau") or ""
+    if bat == "dau_ca" or bat not in ("gio", "dau_ngay_lam_viec", ""):
+        return
+    gio_text = out.get("gio_bat_dau_nguyen_van") or ""
+    try:
+        from .kieu_thoi_gian import _parse_gio, day_part_kind
+        if gio_text and _parse_gio(gio_text) is not None:
+            return
+        part = day_part_kind(gio_text) if gio_text else None
+        if part is None:
+            part = day_part_kind(out.get("nguyen_van") or "")
+    except Exception as exc:
+        logger.warning("[TicketAdapter] khong doc duoc buoi cua khung trong_ngay: %s", exc)
+        return
+    if part != "sang":
+        return
+    out["bat_dau"] = "dau_ca"
+    out.pop("gio_bat_dau_nguyen_van", None)
+
+
+def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
+    """Rebuild the legacy time frame from the ticket's flat time fields.
+
+    Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
+    emitted: a field of another kind left flat makes hieu_cau drop the
+    whole thoi_gian, which is how stray tu_/den_/gio_* fields on real
+    trong_ngay tickets used to erase the period. The nested parts are
+    rebuilt structurally: trong_ngay/ca carry ngay as {vi_tri};
+    tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
+    the time engine (_moc_subframe); khoang carries tu/den sub-frames
+    parsed from each endpoint's own verbatim by the same engine
+    (_parse_time_span) — never guessed from the text's characters."""
+    flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
+    kieu = flat.get("kieu", "")
+    if not kieu:
+        return {}
+    khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else None
+    bang = khung.get("thoi_gian_kieu") if isinstance(khung, dict) else None
+    owned = _kind_owned_fields(bang if isinstance(bang, dict) else {}, kieu)
+    out: Dict[str, Any] = {"kieu": kieu}
+    if flat.get("nguyen_van"):
+        out["nguyen_van"] = flat["nguyen_van"]
+    for field in _TIME_COPY_FIELDS:
+        if field in owned and flat.get(field):
+            out[field] = flat[field]
+    if kieu in ("trong_ngay", "ca") and flat.get("vi_tri"):
+        out["ngay"] = {"vi_tri": flat["vi_tri"]}
+    if kieu == "trong_ngay":
+        _morning_start(out)
+    elif kieu == "tu_moc_den_nay":
+        moc = _moc_subframe(flat)
+        if moc:
+            out["moc"] = moc
+    elif kieu == "khoang":
+        for side in ("tu", "den"):
+            text = flat.get(side + "_nguyen_van", "")
+            if text:
+                sub = _parse_time_span(text)
+                if sub:
+                    out[side] = sub
+                else:
+                    logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, text)
+    return out
+
+
+def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, Any]:
+    tool_name = _str(ticket.get("cong_cu"))
+    allowed = _allowed_arg_keys(tools_doc, tool_name)
+    khung = ontology_doc.get("khung") if isinstance(ontology_doc.get("khung"), dict) else {}
+    loai_map = khung.get("doi_tuong_loai") if isinstance(khung.get("doi_tuong_loai"), dict) else {}
+    loc_map = khung.get("loc_theo_cap") if isinstance(khung.get("loc_theo_cap"), dict) else {}
+    args: Dict[str, Any] = {}
+    factory = _str(ticket.get("nha_may"))
+    if factory and "factory" in allowed:
+        args["factory"] = factory
+    for item in ticket.get("doi_tuong") or []:
+        if not isinstance(item, dict):
+            continue
+        loai, nguyen_van = _str(item.get("loai")), _str(item.get("nguyen_van"))
+        if not nguyen_van:
+            continue
+        if loai in ("nhan", "lo", "serial"):
+            # The destination ticket_args defines for these object kinds:
+            # the code arg. The frame also carries the object itself.
+            args.setdefault("code", nguyen_van)
+            continue
+        dest = loai_map.get(loai)
+        key = None
+        if isinstance(dest, str):
+            # The legacy arg key is the destination field itself (line,
+            # model), its bare form (equipment_id -> equipment) or, last,
+            # the MES filter key from loc_theo_cap when that is an arg key.
+            candidates = [dest, dest.removesuffix("_id"), dest.removesuffix("_code"),
+                          loc_map.get(dest)]
+            for cand in candidates:
+                if isinstance(cand, str) and cand in allowed:
+                    key = cand
+                    break
+        if key:
+            args[key] = nguyen_van
+    group_by: List[str] = []
+    tool_entry = next((t for t in tools_doc.get("tools") or []
+                       if isinstance(t, dict) and t.get("name") == tool_name), {})
+    tool_dims = tool_entry.get("group_by") or []
+    for dim in _str_list(ticket.get("chia_theo")):
+        if dim in tool_dims and dim not in group_by:
+            group_by.append(dim)
+    if group_by:
+        args["group_by"] = group_by
+    sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
+    num = _first_number_text(_str(sap_xep.get("so_luong_nguyen_van")))
+    if num and "top" in allowed:
+        args["top"] = int(float(num.replace(",", ".")))
+    for item in ticket.get("pham_vi") or []:
+        if not isinstance(item, dict):
+            continue
+        khoa, gia_tri = _str(item.get("khoa")), _str(item.get("gia_tri"))
+        # Ticket-only scope keys: the arg destinations ticket_args defines.
+        if khoa == "huong_truy_vet" and gia_tri:
+            args["huong"] = gia_tri
+        elif khoa == "cung_lo" and gia_tri:
+            args["cung_lo"] = gia_tri
+    return args
+
+
+def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
+    khung_cfg = ontology_doc.get("khung") if isinstance(ontology_doc.get("khung"), dict) else {}
+    scope_keys = set((khung_cfg.get("pham_vi") or {}).keys())
+    frame: Dict[str, Any] = {}
+    chi_so = _str_list(ticket.get("chi_so"))
+    if chi_so:
+        frame["chi_so"] = chi_so
+    chia_theo = _str_list(ticket.get("chia_theo"))
+    if chia_theo:
+        frame["chieu"] = chia_theo
+    thoi_gian = ticket.get("thoi_gian") if isinstance(ticket.get("thoi_gian"), dict) else {}
+    if _str(thoi_gian.get("nguyen_van")):
+        frame["cum_ky_nguyen_van"] = _str(thoi_gian.get("nguyen_van"))
+    if _str(ticket.get("nha_may_nguyen_van")):
+        frame["nha_may_nguyen_van"] = _str(ticket.get("nha_may_nguyen_van"))
+    if _str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"):
+        frame["tham_chieu_cau_truoc"] = True
+    doi_tuong = [{"nguyen_van": _str(i.get("nguyen_van")), "loai": _str(i.get("loai"))}
+                 for i in (ticket.get("doi_tuong") or []) if isinstance(i, dict)]
+    if doi_tuong:
+        frame["doi_tuong"] = doi_tuong
+    pham_vi: Dict[str, Any] = {}
+    for item in ticket.get("pham_vi") or []:
+        if not isinstance(item, dict):
+            continue
+        khoa = _str(item.get("khoa"))
+        if khoa in scope_keys:
+            pham_vi[khoa] = {"gia_tri": _str(item.get("gia_tri")),
+                             "nguyen_van": _str(item.get("nguyen_van"))}
+        elif khoa and khoa not in _TICKET_ONLY_SCOPE:
+            logger.warning("[TicketAdapter] pham_vi khong co trong ontology khung.pham_vi: %s", khoa)
+    if pham_vi:
+        frame["pham_vi"] = pham_vi
+    hien_thi = ticket.get("hien_thi") if isinstance(ticket.get("hien_thi"), dict) else {}
+    if _str(hien_thi.get("ten_ma")) or _str(hien_thi.get("bieu_do")) or _str_list(hien_thi.get("an_cot")):
+        frame["hien_thi"] = {"ten_ma": _str(hien_thi.get("ten_ma")),
+                              "bieu_do": _str(hien_thi.get("bieu_do")),
+                              "cot": [], "an_cot": _str_list(hien_thi.get("an_cot"))}
+    sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
+    if _str(sap_xep.get("chieu")):
+        frame["sap_xep"] = {"chieu": _str(sap_xep.get("chieu")),
+                             "nguyen_van": _str(sap_xep.get("so_luong_nguyen_van"))}
+    nguong = ticket.get("nguong") if isinstance(ticket.get("nguong"), dict) else {}
+    if _str(nguong.get("che_do")):
+        parts = _str_list(nguong.get("nguyen_van"))
+        frame["lenh_nguong"] = {"che_do": _str(nguong.get("che_do")),
+                                 "nguyen_van": " ".join(parts),
+                                 "nguong": [{"nguyen_van": p} for p in parts]}
+    chua_hieu = [{"nguyen_van": _str(i.get("nguyen_van")), "loai": _str(i.get("loai"))}
+                 for i in (ticket.get("chua_hieu") or []) if isinstance(i, dict)]
+    if chua_hieu:
+        frame["chua_hieu"] = chua_hieu
+    tg = _legacy_thoi_gian(thoi_gian, ontology_doc)
+    if tg:
+        frame["thoi_gian"] = tg
+    return frame
+
+
+def _display_only_as_result_view(ticket: dict) -> dict:
+    """A ticket whose only request is a display form is a view of the
+    result on screen, not a missing topic.
+
+    The model sometimes fills hien_thi.bieu_do (it understood the
+    request: draw this chart) yet labels the ticket hoi_lai with
+    thieu=[chu_de] because the ticket names no new tool, metric or
+    object. The chart request itself is the topic — the table already
+    on screen — so the sentence kind is ve_ket_qua with
+    tham_chieu=ket_qua_tren_man, exactly what the model writes when it
+    classifies the same request directly. A ticket that names its own
+    tool, metric or object, or misses anything besides the topic,
+    keeps the model's classification."""
+    if _str(ticket.get("loai_cau")) != "hoi_lai":
+        return ticket
+    hien_thi = ticket.get("hien_thi") if isinstance(ticket.get("hien_thi"), dict) else {}
+    if not _str(hien_thi.get("bieu_do")):
+        return ticket
+    if _str(ticket.get("cong_cu")) or _str_list(ticket.get("chi_so")) or (ticket.get("doi_tuong") or []):
+        return ticket
+    if any(x != "chu_de" for x in _str_list(ticket.get("thieu"))):
+        return ticket
+    out = dict(ticket)
+    out["loai_cau"] = "ve_ket_qua"
+    out["thieu"] = []
+    if _str(ticket.get("tham_chieu")) in ("", "khong"):
+        out["tham_chieu"] = "ket_qua_tren_man"
+    return out
+
+
+def to_legacy_obj(ticket: dict, tools_doc: Optional[dict] = None,
+                  ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
+    """Convert one ticket into the PR-SCHEMA select shape. A ticket whose
+    loai_cau is unknown to sentence_kind passes through unchanged, so the
+    existing validator rejects it exactly like a bad legacy answer."""
+    from .sentence_kind import resolve_sentence_kind
+    ticket = _display_only_as_result_view(ticket)
+    if resolve_sentence_kind(ticket.get("loai_cau")) is None:
+        return ticket
+    tools_doc = _tools_doc() if tools_doc is None else tools_doc
+    ontology_doc = _ontology_doc() if ontology_doc is None else ontology_doc
+    out: Dict[str, Any] = {"loai_cau": _str(ticket.get("loai_cau"))}
+    tool_name = _str(ticket.get("cong_cu"))
+    out["tool"] = tool_name or None
+    out["args"] = _build_args(ticket, tools_doc, ontology_doc) if tool_name else None
+    missing: List[str] = []
+    for item in _str_list(ticket.get("thieu")):
+        mapped = _THIEU_TO_MISSING.get(item)
+        if mapped and mapped not in missing:
+            missing.append(mapped)
+    if out["loai_cau"] == "du_lieu" and not tool_name and "topic" not in missing:
+        missing.append("topic")
+    out["missing"] = missing
+    phep_tinh = ticket.get("phep_tinh") if isinstance(ticket.get("phep_tinh"), dict) else {}
+    if _str(phep_tinh.get("loai")):
+        num = _first_number_text(_str(phep_tinh.get("muc_tieu_nguyen_van")))
+        out["phep_tinh"] = {"loai": _str(phep_tinh.get("loai")), "cot": "",
+                             "dong": [],
+                             "muc_tieu": float(num.replace(",", ".")) if num else None}
+    out["khung"] = _build_frame(ticket, ontology_doc)
+    return out
+

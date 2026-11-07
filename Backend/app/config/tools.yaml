@@ -46,16 +46,16 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced or how the result compares with the plan. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts system records per machine instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
-      detail: "true neu nguoi dung muon LIET KE tung lenh (liet ke, danh sach, chi tiet, raw data)"
+      detail: "true when the user asks to list single orders (list, details, raw data)"
 
   - name: lich_san_xuat
     entity: production_schedule
     metrics: [plan_qty, actual_production_qty]
     desc: "Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt)"
-    contract: "It returns the production schedule as a list of orders with the line, the start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for the quantities already produced, because san_luong reports planned against actual output instead."
+    contract: "It returns the production schedule as a list of orders with the line, the start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for the quantities already produced, or for a question that only asks how a production plan stands, because san_luong reports planned against actual output instead."
     group_by: []
 
   - name: loi
@@ -149,7 +149,7 @@ tools:
     contract: "It returns a ranked list of suspects for the defects or the stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence."
     group_by: []
     extra:
-      chi_so: "loi | dung — hoi nguyen nhan loi san pham hay dung may"
+      chi_so: "loi | dung - cause of product defects or of machine stops"
 
   # B10b-2c: "truy vet nhan <ma>" / "lo <ma> dung vao dau" thuong duoc nhan bang luat (tool_selector.truy_vet_plan,
   # 0 luot LLM); LLM chon muc nay thi app.py doc lai ma bang luat, khong ra ma -> hoi lai.
