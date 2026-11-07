@@ -114,6 +114,12 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
     once here and handed to resolve_scope already loaded). A non-dict
     ``filters`` (B57) is treated as empty, never read with ``.get``.
     A warehouse failure fails open to None; other errors propagate.
+    T6: the index is loaded only when the text types a station /
+    machine name after a type marker (kg.has_type_marker, the
+    no-index half of extract_typed_name, markers from the ontology).
+    No marker -> None without touching the warehouse, so a
+    station-less warehouse question (B09d3, BAI 54) never pays for a
+    KG index it cannot use.
     """
     filters = plan.get("filters")
     if not isinstance(filters, dict):
@@ -127,6 +133,11 @@ async def resolve_for_plan(plan: Dict[str, Any], index_loader: Any = None) -> Op
     if found is None:
         text = str(plan.get("raw_query") or plan.get("text") or "")
         if not text.strip():
+            return None
+        # T6: no type marker, no index load. The marker scan needs no
+        # index, and without a marker (or with the marker last, so no
+        # name can follow) extract_typed_name cannot return a name.
+        if not kg.has_type_marker(text):
             return None
         loader = index_loader or dw_reader.kg_index
         try:

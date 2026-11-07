@@ -360,23 +360,57 @@ def _marker_len(tokens, pos, markers):
     return best
 
 
-def _contributes(token, nodes):
+def _contributes(word, nodes):
     """True when one typed word resembles a name of one of the nodes: a
-    near token (>= 0.8, the suggest threshold) or a word inside the
+    near word (>= 0.8, the suggest threshold) or a word inside the
     compact name, as in _text_matches. A trailing question word
-    contributes to nothing, so it is trimmed from the typed name."""
-    if len(token) < 3:
+    contributes to nothing, so it is trimmed from the typed name.
+    (Named ``word``, not ``token``: this is a word of the question,
+    not an auth token -- BAI 54 v5 Q3 only allows a token parameter
+    to be passed down, never branched on.)"""
+    if len(word) < 3:
         return False
     for node in nodes or []:
         for name in _names(node):
             if not name:
                 continue
-            if token in normalize(name).replace(" ", ""):
+            if word in normalize(name).replace(" ", ""):
                 return True
             for tok in _tokens(name):
-                if len(tok) >= 3 and difflib.SequenceMatcher(None, token, tok).ratio() >= 0.8:
+                if len(tok) >= 3 and difflib.SequenceMatcher(None, word, tok).ratio() >= 0.8:
                     return True
     return False
+
+
+def _marker_words(text):
+    """Words after the first station / machine type marker, or None.
+
+    The no-index half of extract_typed_name: the marker words come
+    from the shared ontology (see _type_markers) and no KG index is
+    read here, so a caller can decide whether loading the index is
+    even worth it. None when no marker occurs, or when the marker is
+    the last word, so no name can follow it (a bare "dung may"
+    question types no station or machine at all).
+    """
+    tokens = _question_tokens(text)
+    markers = _type_markers()
+    if not tokens or not markers:
+        return None
+    for pos in range(len(tokens)):
+        k = _marker_len(tokens, pos, markers)
+        if not k:
+            continue
+        words = [tok[1] for tok in tokens[pos + k:pos + k + 5]]
+        return words or None
+    return None
+
+
+def has_type_marker(text):
+    """True when the text types a station / machine name after a type
+    word (ontology marker with at least one word after it). No KG
+    index is read: this is the marker scan alone, before the KG
+    decides where the name ends."""
+    return _marker_words(text) is not None
 
 
 def extract_typed_name(text, index):
@@ -391,32 +425,24 @@ def extract_typed_name(text, index):
     to a near name (so a near name keeps its words and trailing
     question words fall away, with no stop-word list). A code-like
     first word is explicit (an unresolved explicit value is "not in
-    the catalogue"); a bare name is not.
+    the catalogue"); a bare name is not. The marker scan itself needs
+    no index (see _marker_words); only the name boundary below does.
     """
-    tokens = _question_tokens(text)
-    markers = _type_markers()
-    if not tokens or not markers:
+    words = _marker_words(text)
+    if not words:
         return None
     graph = _Graph(index)
-    for pos in range(len(tokens)):
-        k = _marker_len(tokens, pos, markers)
-        if not k:
-            continue
-        words = [tok[1] for tok in tokens[pos + k:pos + k + 5]]
-        if not words:
-            return None
-        if _CODE_LIKE.match(words[0]):
-            return (words[0], True)
-        for end in range(len(words), 0, -1):
-            cand = " ".join(words[:end])
-            if _exact_matches(graph, cand):
-                return (cand, False)
-        for end in range(len(words), 0, -1):
-            cand = " ".join(words[:end])
-            near = suggest(index, cand)
-            if near and all(_contributes(w, near) for w in words[:end]):
-                return (cand, False)
-        return None
+    if _CODE_LIKE.match(words[0]):
+        return (words[0], True)
+    for end in range(len(words), 0, -1):
+        cand = " ".join(words[:end])
+        if _exact_matches(graph, cand):
+            return (cand, False)
+    for end in range(len(words), 0, -1):
+        cand = " ".join(words[:end])
+        near = suggest(index, cand)
+        if near and all(_contributes(w, near) for w in words[:end]):
+            return (cand, False)
     return None
 
 
