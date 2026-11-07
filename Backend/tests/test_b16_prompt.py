@@ -103,6 +103,12 @@ check("B2 Q5: ask back only with two or three readings", "offering two or three 
 check("B2 Q5: after a failed turn restate the failure", "After a turn that failed, restate what failed" in SYSTEM)
 check("B2 Q5: a new day starts without the previous day", "A new day starts without the previous day's turns" in SYSTEM)
 check("B3 R2.10 names station", "no line, model, station or machine" in SYSTEM)
+# ---------------------------------------------------------------- B2 v3: Q5 only for bare questions
+check("B2 v3 Q5: bare question follows the previous turn", "A bare question with no content, such as a bare question mark or interrogative word, follows the previous turn" in SYSTEM)
+check("B2 v3 Q5: bare-question bullet only", "it is a bare question with no content to continue from" in SYSTEM)
+check("B2 v3 Q5: acknowledgement alone is chao_hoi, never hoi_lai", "An acknowledgement alone is not a question: `chao_hoi` (R2.4), never `hoi_lai`" in SYSTEM)
+check("B2 v3 Q5: R2.4 only bare mark/interrogative goes to R2.10", "Only a bare question mark or interrogative word on its own is not decided here" in SYSTEM)
+check("B2 v3 Q5: no 'single word' sweep into R2.10", "single word" not in SYSTEM)
 
 # ---------------------------------------------------------------- B4 schema descriptions + prompt field names
 SCHEMA = build_ticket_schema()
