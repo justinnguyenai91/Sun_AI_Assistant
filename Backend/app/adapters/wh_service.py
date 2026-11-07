@@ -458,7 +458,16 @@ class WhService:
             result = self._view_inspection(rows, dims)
         elif view == "pm":
             raw_pm = await self._fetch(factory, "/pm-result/search", {**common, "approvalStatuses": PM_APPROVAL_STATUSES})
-            result = self._view_pm(self._norm_pm(raw_pm), dims)
+            rows_pm = self._norm_pm(raw_pm)
+            # E46/E47: station / machine filter for bao_tri. A pm row carries
+            # only an equipment code, so the caller resolves a station to its
+            # machines first (shared KG resolver) and passes their codes as
+            # the new dimension "equipmentCodes" (M1 puts it in the contract).
+            _eq = filters.get("equipmentCodes")
+            if isinstance(_eq, list) and _eq:
+                _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
+                rows_pm = [r for r in rows_pm if str(r.get("equipment") or "").strip().upper() in _keep]
+            result = self._view_pm(rows_pm, dims)
         else:
             raise ValueError(f"unknown wh view: {view}")
 

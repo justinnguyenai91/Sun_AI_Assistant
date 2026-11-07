@@ -1329,6 +1329,9 @@ khung:
   # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
   cau_chung:
     kg_not_in_catalog: {vi: "Phần tử này chưa có trong danh mục tới tối qua.", en: "This item was not in the catalogue as of last night.", ko: "이 항목은 어젯밤 기준으로 목록에 없었습니다."}
+    # E50: near-name suggestion and multi-match choice for the shared KG resolver (kg_station_resolver).
+    kg_station_suggest: {vi: "Không có trạm %(typed)s. Có phải bạn muốn: %(suggestion)s?", en: "There is no station %(typed)s. Did you mean: %(suggestion)s?", ko: "%(typed)s 스테이션이 없습니다. 혹시 %(suggestion)s을(를) 말씀하시는 건가요?"}
+    kg_ask_choose: {vi: "%(typed)s khớp nhiều trạm/máy. Bạn chọn một trong các tên sau: %(options)s", en: "%(typed)s matches several stations/machines. Please pick one: %(options)s", ko: "%(typed)s이(가) 여러 스테이션/설비와 일치합니다. 다음 중 하나를 선택해 주세요: %(options)s"}
     scope_ca_chua_loc: {vi: "Chưa lọc được theo ca cho số này: số trên bảng là số cả kỳ, không phải số của riêng ca đó.", en: "Could not filter this figure by shift: the table shows the whole-period figure, not that shift's figure.", ko: "이 수치를 교대별로 필터링하지 못했습니다: 표의 수치는 해당 교대의 수치가 아니라 전체 기간의 수치입니다."}
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}

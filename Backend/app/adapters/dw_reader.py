@@ -191,6 +191,17 @@ SQL_DEFECT_RANGE = (
     "GROUP BY d.date, d.line_code, d.model_code, d.symptom_code, n.symptom_name"
 )
 
+# E46/E47 (M2): loi thanh pham theo tram, tu core.fact_defect (cot workstation_code,
+# theo KG_DEFECT_PLACE o build_core). facts_daily_defect khong co cot tram nen
+# khong loc tram duoc; bang goc moi co. Gop theo ngay x tram, muc product.
+SQL_DEFECT_BY_STATION = (
+    "SELECT d.date, d.workstation_code, d.process_code, d.line_code, sum(d.qty) AS qty "
+    "FROM core.fact_defect d "
+    "WHERE d.factory = $1 AND d.level = 'product' AND d.workstation_code = ANY($2::text[]) "
+    "AND d.date BETWEEN $3 AND $4 "
+    "GROUP BY d.date, d.workstation_code, d.process_code, d.line_code"
+)
+
 # B57: nha may da tung khai bao loi thanh pham tren MES chua. Cung dieu kien voi SQL_DEFECT_RANGE (product + MANUAL =
 # dung cai API /process-defect tra). count = 0 -> ket qua API rong/0 la "chua khai bao", khong phai "khong co loi".
 SQL_PRODUCT_DEFECT_SPAN = (
@@ -283,6 +294,7 @@ SQL_OEE_RANGE = (
 OEE_NUM_COLS = ("line_loss_minutes", "out_qty", "defect_qty_manual", "ideal_minutes", "no_tact_qty")
 
 ALL_SQL = (SQL_CLOSED_PERIOD, SQL_STOCK_MONTH, SQL_SNAPSHOT, SQL_STOCK_PERIOD, SQL_DEFECT_RANGE,
+           SQL_DEFECT_BY_STATION,
            SQL_PRODUCT_DEFECT_SPAN, SQL_PO_RANGE, SQL_LOSS_RANGE, SQL_LOSS_CAL, SQL_SHIFT_CALENDAR, SQL_OEE_RANGE,
            SQL_KG_NODES, SQL_KG_EDGES, SQL_RAW_SERIALS, SQL_SCAN_ALL_SERIALS)
 
@@ -667,6 +679,31 @@ async def defect_range(factory: str, frm: date, to: date) -> Dict[str, Any]:
                     "line_code": str(r["line_code"] or ""), "model_code": str(r["model_code"] or ""),
                     "symptom_code": str(r["symptom_code"] or ""), "symptom_name": str(r["symptom_name"] or ""),
                     "qty": qty})
+    return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
+
+
+async def defects_by_station(factory: str, workstation_codes: Any, frm: date, to: date) -> Dict[str, Any]:
+    """E46/E47 (M2): loi thanh pham (level 'product') theo tram trong [frm, to].
+
+    Tra {"rows": [{date, workstation_code, process_code, line_code, qty}], "snapshot"}.
+    A machine is resolved up to its parent station by the caller (the shared
+    KG resolver), so this reader takes station codes only. An empty code list
+    is a caller error (ValueError); unreadable numbers are DwUnavailable.
+    """
+    if isinstance(workstation_codes, (str, bytes)):
+        raise ValueError("defects_by_station_bad_workstation_codes")
+    codes = [str(code) for code in workstation_codes]
+    if not codes:
+        raise ValueError("defects_by_station_no_workstation_codes")
+    schema = SNAPSHOT_SCHEMA.get(str(factory), "")
+    rows, snap = await _run((SQL_DEFECT_BY_STATION, (str(factory), codes, frm, to)), (SQL_SNAPSHOT, (schema,)))
+    out = []
+    for r in rows:
+        d = r["date"]
+        out.append({"date": d.isoformat() if isinstance(d, (date, datetime)) else str(d or ""),
+                    "workstation_code": str(r["workstation_code"] or ""),
+                    "process_code": str(r["process_code"] or ""), "line_code": str(r["line_code"] or ""),
+                    "qty": _finite(r, "qty", "qty loi")})
     return {"rows": out, "snapshot": _snapshot(snap[0][0] if snap else "")}
 
 

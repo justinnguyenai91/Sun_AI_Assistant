@@ -853,10 +853,31 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
     from app.planner.factory_registry import api_code
 
     fac_api = api_code(fac)
-    dm = await thuc_the.nap_danh_muc_may(fac)
-    if not dm:
-        raise KhongThay("dm_rong")
-    kq = thuc_the.tim_may(text, fac, dm)
+    # KHOAN-KG-TRAM-V1: a machine name is resolved by the shared KG resolver
+    # first (the station -> machines mapping comes from the KG, not from a
+    # hand-written table). Only when the KG is unavailable (warehouse off)
+    # does the dim_equipment catalogue path below run.
+    kq = None
+    try:
+        from app.planner import kg_station_resolver as _kg
+
+        from . import dw_reader as _dw
+
+        _idx = await _dw.kg_index(fac)
+        _res = _kg.resolve(_idx, text)
+        if _res["status"] == "single":
+            _eq = _kg.equipment_codes(_idx, _res["nodes"])
+            if _eq:
+                _node = _res["nodes"][0]
+                kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
+                      "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+    except Exception as e:  # noqa: BLE001 — KG offline: fall back to the catalogue
+        logger.info("[DemSerial] KG resolver unavailable, catalogue fallback: %s", type(e).__name__)
+    if kq is None:
+        dm = await thuc_the.nap_danh_muc_may(fac)
+        if not dm:
+            raise KhongThay("dm_rong")
+        kq = thuc_the.tim_may(text, fac, dm)
     if kq["chon"] is None and kq["khong_thay"]:
         try:
             quyen = await thuc_the.nha_may_co_quyen(fac_api)

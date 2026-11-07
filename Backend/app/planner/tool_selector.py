@@ -840,11 +840,10 @@ def _factory_out_of_codes(args: dict) -> dict:
 #    it is identified by a real equipment code in args, when the
 #    owner-approved catalogue (ten_goi.yaml) resolves the phrase to one
 #    equipment / process code for the factory, or when the phrase carries a
-#    name of its own: the service resolves that name against the full
-#    equipment catalogue (dem_serial_service.giai_may). Unidentified - no
-#    name ("1 may", "may do") or a name the catalogue places only on another
-#    line than the one named (L0 6951c267) - asks back, even when the model
-#    did not ask.
+#    name of its own: the service resolves that name against the KG
+#    (kg_station_resolver). Unidentified - no name ("1 may", "may do") -
+#    asks back, even when the model did not ask. E46: naming a station is
+#    enough; a station is never asked back for a machine (L0 6951c267).
 # 2. Nothing named: the model's missing key is kept unless the plan is an
 #    aggregate - group_by in args, dimensions in the frame, or a follow-up of
 #    a data turn that had a group_by (the question inherits that breakdown).
@@ -903,16 +902,21 @@ def _catalogue_resolves(phrase, factory, kind):
 
 def _unresolved_phrase(frame, args, kind):
     """First named phrase of this kind that is not identified, else None. GS-QUYET 04/11 B(b) + B66: only a
-    phrase with no name of its own ("1 may", "may do") is unidentified at this step, or a name the catalogue places
-    only on another line than the one named; any other name ("tram EOLE", "may airleak test 1") is left to the
-    service, which resolves it against the full equipment catalogue and asks or answers "not found" itself.
+    phrase with no name of its own ("1 may", "may do") is unidentified at this step; any other name
+    ("tram EOLE", "may airleak test 1", "tram final" on a named line) is left to the service, which resolves
+    it against the KG (kg_station_resolver) and asks or answers "not found" itself. E46 removed the old
+    line-conflict ask-back: naming a station is enough.
     A resolved line segment inside the phrase is not a name of its own (1B-P2)."""
     if any(isinstance(args.get(k), str) and args.get(k).strip() for k in _REQ_ONE_ARG_CODES.get(kind, ())):
         return None
     for phrase in _named_items(frame, kind):
         if _catalogue_resolves(phrase, args.get("factory"), kind):
             continue
-        if not _phrase_has_name(phrase, frame, args) or _catalogue_line_conflict(phrase, frame, args):
+        # E46: a named station is enough; the KG resolver (not the short
+        # ten_goi.yaml catalogue) decides which line the station is on, so
+        # a station the short catalogue places on another line is left to
+        # the service instead of asking for a machine (L0 6951c267).
+        if not _phrase_has_name(phrase, frame, args):
             return phrase
     return None
 
@@ -964,29 +968,6 @@ def _named_lines(frame, args):
         if code:
             out.add(str(code).upper())
     return out
-
-
-def _catalogue_line_conflict(phrase, frame, args):
-    """True when the turn names a line and every catalogue station/machine whose name holds the phrase's name
-    words sits on another line (L0 6951c267: "tram final" at CA01, the catalogue has FINAL only at MO01)."""
-    lines = _named_lines(frame, args)
-    if not lines:
-        return False
-    try:
-        from .ten_goi_map import _load, chuan
-        rows = [m for _k, ms in _load().get(str(args.get("factory") or "").upper(), []) for m in ms]
-    except Exception:  # noqa: BLE001 - no catalogue -> no conflict known, the service resolves the name
-        return False
-    words = set(re.findall(r"[^\W_]+", _GENERIC_OBJECT_WORD_RE.sub(" ", chuan(phrase))))
-    if not words:
-        return False
-    seen = set()
-    for m in rows:
-        if words <= set(re.findall(r"[^\W_]+", chuan(m.get("ten_goi")))):
-            found = _CATALOGUE_LINE_RE.search(m.get("ten_danh_muc") or "")
-            if found:
-                seen.add(found.group(1).upper())
-    return bool(seen) and not (seen & lines)
 
 
 # Words that point at an object without naming it: object nouns, counts, determiners (accent-stripped, lower case)

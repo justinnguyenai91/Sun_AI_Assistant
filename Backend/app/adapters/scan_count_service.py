@@ -17,8 +17,9 @@ equipment) from both sources and reports the gap, following rules L2-L7:
   the answer; no de-duplication across the boundary is guessed.
 
 This module never imports error, OEE or downtime modules: a scan count is
-never answered from those (rule L5). Node resolution (KG leaves, station
-codes, equipment ids) is the caller's job; this service receives them.
+never answered from those (rule L5). Node resolution is the shared KG
+resolver's job (app.planner.kg_station_resolver, E46/E47/E50); ``chay``
+calls it and ``count_scans`` receives the resolved stations / machines.
 """
 
 from datetime import datetime, time, timedelta
@@ -179,42 +180,26 @@ def render(result, locale="vi"):
 
 
 class ScanClarify(Exception):
-    """The question cannot be answered as asked: the caller must ask again or say so."""
+    """The question cannot be answered as asked: the caller must ask again or say so.
 
-    def __init__(self, reason):
+    ``text`` (E50) overrides the fixed sc_* sentence: a near-name suggestion
+    or a multi-match choice names the actual names, so it cannot live in a
+    fixed template.
+    """
+
+    def __init__(self, reason, text=None):
         super().__init__(reason)
         self.reason = reason
+        self._text = text
 
     def text(self, locale="vi"):
+        if self._text is not None:
+            return self._text
         return ktl.cau("sc_" + self.reason, _lang(locale))
 
 
 _NODE_TYPE_MAP = {"line": "line", "process": "process", "work_station": "work_station",
                   "workstation": "work_station", "equipment": "equipment_id", "equipment_id": "equipment_id"}
-
-
-def _descendants(index, start):
-    children = {}
-    for edge in index.get("edges") or []:
-        if edge.get("rel") == "chua":
-            children.setdefault((edge.get("src_type"), edge.get("src_id")), []).append((edge.get("dst_type"), edge.get("dst_id")))
-    by_key = {(n.get("node_type"), n.get("node_id")): n for n in index.get("nodes") or []}
-    out, seen, stack = [], set(), [(start.get("node_type"), start.get("node_id"))]
-    while stack:
-        key = stack.pop()
-        if key in seen:
-            continue
-        seen.add(key)
-        node = by_key.get(key)
-        if node is not None and key != (start.get("node_type"), start.get("node_id")):
-            out.append(node)
-        stack.extend(children.get(key, []))
-    return out, children, by_key
-
-
-def _find_node(index, code):
-    matches = [n for n in index.get("nodes") or [] if str(n.get("code") or "") == code]
-    return matches
 
 
 def _period_from_args(args, text):
@@ -277,67 +262,61 @@ async def chay(plan, index_loader=None):
     except dw_reader.DwUnavailable:
         raise ScanClarify("warehouse_unavailable")
     code = str(args.get("node_code") or "").strip()
-    candidates = _find_node(index, code) if code else []
-    if not candidates and text:
-        tokens = [tok.strip(",.;:()[]{}\"'") for tok in text.split()]
-        for tok in tokens:
-            found = _find_node(index, tok)
-            if found:
-                candidates, code = found, tok
-                break
-    if not candidates:
-        raise ScanClarify("node_not_found")
-    wanted_type = _NODE_TYPE_MAP.get(str(args.get("node_type") or "").strip())
-    if wanted_type:
-        typed = [n for n in candidates if _NODE_TYPE_MAP.get(str(n.get("node_type"))) == wanted_type]
-        if typed:
-            candidates = typed
-    if len(candidates) > 1:
-        raise ScanClarify("node_ambiguous")
-    start = candidates[0]
-    node_type = _NODE_TYPE_MAP.get(str(start.get("node_type")))
-    if node_type is None:
-        raise ScanClarify("node_not_found")
-    descendants, children, _by_key = _descendants(index, start)
-    stations = [n for n in descendants if _NODE_TYPE_MAP.get(str(n.get("node_type"))) == "work_station"]
-    if node_type == "work_station":
-        stations = [start] + stations
-    equipment = [n for n in descendants if _NODE_TYPE_MAP.get(str(n.get("node_type"))) == "equipment_id"]
-    if node_type == "equipment_id":
-        equipment = [start] + equipment
-        # Source (i) is counted by station: an equipment node counts at its parent station.
-        start_key = (start.get("node_type"), start.get("node_id"))
-        for parent_key, kids in children.items():
-            if start_key in kids:
-                parent = _by_key.get(parent_key)
-                if parent is not None and _NODE_TYPE_MAP.get(str(parent.get("node_type"))) == "work_station":
-                    stations = [parent] + stations
-                break
+    # E46/E47/E50: node resolution goes through the shared KG resolver only.
+    from app.planner import kg_station_resolver as _kg
+    _lang_sc = _lang(locale)
+    _wanted = _NODE_TYPE_MAP.get(str(args.get("node_type") or "").strip())
+    _res = _kg.resolve(index, text, node_code=code or None,
+                       line_code=str(args.get("line") or "").strip() or None,
+                       only_machine=(_wanted == "equipment_id"))
+    if _res["status"] == "suggest":
+        raise ScanClarify("node_not_found", text=ktl.cau("kg_station_suggest", _lang_sc, typed=_res["query"],
+                                                         suggestion=", ".join(_kg.describe(n) for n in _res["suggestions"])))
+    if _res["status"] == "not_found":
+        raise ScanClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", _lang_sc))
+    if _res["status"] == "ambiguous":
+        raise ScanClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", _lang_sc, typed=_res["query"],
+                                                         options=", ".join(_kg.describe(n) for n in _res["nodes"][:5])))
+    candidates = _res["nodes"]
+    _res_stations = _res["stations"]
+    _res_equipment = _res["equipment"]
+    _res_parent = _res.get("parent")
+    # E47: several matches sharing one parent are one grouped answer, not an
+    # ambiguity; the resolver already decided single / grouped above.
+    start = _res_parent or candidates[0]
+    node_type = _NODE_TYPE_MAP.get(str(start.get("node_type"))) or "work_station"
+    stations = list(_res_stations)
+    equipment = list(_res_equipment)
     has_machine = bool(equipment)
-    station_keys = {(n.get("node_type"), n.get("node_id")) for n in stations}
-    with_machine = set()
-    for eq in equipment:
-        for key in station_keys:
-            if (eq.get("node_type"), eq.get("node_id")) in children.get(key, []):
-                with_machine.add(key)
-    # A station also counts as with-machine when an equipment sits deeper under it.
-    if len(with_machine) < len(equipment):
-        desc_by_station = {}
-        for st in stations:
-            sub, _c, _b = _descendants(index, st)
-            desc_by_station[(st.get("node_type"), st.get("node_id"))] = {
-                (n.get("node_type"), n.get("node_id")) for n in sub}
-        eq_keys = {(n.get("node_type"), n.get("node_id")) for n in equipment}
-        for key, sub_keys in desc_by_station.items():
-            if sub_keys & eq_keys:
-                with_machine.add(key)
+    with_machine = {(n.get("node_type"), n.get("node_id")) for n in stations
+                    if _kg.equipment_of(index, [n])}
     stations_without = [str(n.get("code")) for n in stations
                         if (n.get("node_type"), n.get("node_id")) not in with_machine]
     node = {"node_type": node_type, "code": str(start.get("code") or code), "has_machine": has_machine,
             "stations_without_machine": stations_without if has_machine else []}
+    _hour = args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
+    _hour = _hour if isinstance(_hour, int) else DEFAULT_DAY_START_HOUR
     result = await count_scans(factory, node, [str(n.get("code")) for n in stations],
-                               [n.get("node_id") for n in equipment], t0, t1,
-                               day_start_hour=args.get("day_start_hour", DEFAULT_DAY_START_HOUR)
-                               if isinstance(args.get("day_start_hour", DEFAULT_DAY_START_HOUR), int) else DEFAULT_DAY_START_HOUR)
-    return {"chat_text": render(result, locale), "rows": [result], "result": result}
+                               [n.get("node_id") for n in equipment], t0, t1, day_start_hour=_hour)
+    rows = [result]
+    chat = render(result, locale)
+    if _res["status"] == "grouped":
+        # E47: the grouped total is counted once over the whole leaf set
+        # (count_scans above); each matched station/machine adds one detail row.
+        for _m in _res["nodes"]:
+            _mst = _kg.stations_of(index, [_m])
+            if not _mst:
+                continue
+            _meq = _kg.equipment_of(index, [_m])
+            _mnode = {"node_type": _NODE_TYPE_MAP.get(str(_m.get("node_type"))) or "work_station",
+                      "code": str(_m.get("code") or ""), "has_machine": bool(_meq),
+                      "stations_without_machine": []}
+            _det = await count_scans(factory, _mnode, [str(n.get("code")) for n in _mst],
+                                     [n.get("node_id") for n in _meq], t0, t1, day_start_hour=_hour)
+            rows.append(_det)
+            _s1 = _det.get("source1") or {}
+            _s2 = _det.get("source2") or {}
+            chat += "\n- %s: %s serial (i)%s." % (_kg.describe(_m), _s1.get("serials", "?"),
+                                                 (" / %s serial (ii)" % _s2.get("serials")) if _s2 else "")
+    return {"chat_text": chat, "rows": rows, "result": result}
 

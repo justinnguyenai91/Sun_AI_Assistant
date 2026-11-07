@@ -369,9 +369,12 @@ check("J_identified_machine_no_missing", "may" not in (p.get("missing") or []), 
 # J5b: a station the catalogue (ten_goi.yaml) resolves -> identified, no missing even if the model asked
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, CTX, {"doi_tuong": [{"loai": "tram", "nguyen_van": "trạm FINAL INSPECTION MOTOR"}]}) or {}
 check("J_catalogue_station_no_missing", "may" not in (p.get("missing") or []), str(p))
-# J5c: a named station the catalogue places only on another line -> ask back even when the model did not ask (6951c267)
+# J5c (E46, changed from the old ask-back rule): a named station is enough -
+# the KG resolver decides which line the station is on (6951c267: "tram
+# final" at CA01 is FINAL INSPECTION CASE TMS-FI-C in the KG), so the turn
+# is NOT asked back for a machine; the service resolves it and counts.
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01", "line": "CA01"}, "missing": []}, CTX, {"doi_tuong": [{"loai": "line", "nguyen_van": "line CA01"}, {"loai": "tram", "nguyen_van": "trạm final"}]}) or {}
-check("J_unknown_station_added_missing", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "trạm final"}, str(p))
+check("J_named_station_no_missing_e46", "may" not in (p.get("missing") or []), str(p))
 # J5d: a not-understood phrase holding a machine word is a named machine (12d9d511 "cho 1 máy"), even after a breakdown turn
 p = ts._validate({"kind": "data", "tool": "dem_serial", "args": {"factory": "FAC01"}, "missing": ["may"]}, _ctx_gb, {"doi_tuong": [], "tham_chieu_cau_truoc": True, "chua_hieu": [{"loai": "doi_tuong", "nguyen_van": "1 máy"}]}) or {}
 check("J_chua_hieu_machine_asks", p.get("missing") == ["may"] and p.get("missing_phrases") == {"may": "1 máy"}, str(p))
