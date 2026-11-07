@@ -126,13 +126,13 @@ tools:
   - name: bao_tri
     entity: maintenance
     desc: "Thong ke bao tri: da lam, dung han, ty le"
-    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate, summed over the period. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month. When the question names a machine or a station, the counts are limited to filters.equipmentCodes, the equipment codes the knowledge-graph resolver returns for that name (a station gives all its machines); with no machine or station named, the counts cover the whole factory."
+    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, the counts are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the counts cover the whole factory."
     group_by: [equipment, month]
 
   - name: lich_bao_tri
     entity: maintenance_schedule
     desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
-    contract: "It returns the maintenance plan for each machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. When the question names a machine or a station, the plan is limited to filters.equipmentCodes, the equipment codes the knowledge-graph resolver returns for that name (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
+    contract: "It returns the maintenance plan for each machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
     group_by: []
 
   - name: hang_dang_ve
@@ -165,7 +165,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
-    contract: "It returns the count of serials and the count of scans that reached the system in a time window, counted by station or by machine (or by process, when the name matches several stations of one process). It counts from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period. Do not use it for total production quantity, because san_luong reports planned against actual output instead. Do not use loi, oee or dung_may for scan counts."
+    contract: "It returns the count of serials and scans that reached the system in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period. Do not use loi, oee or dung_may for scan counts, and do not use it for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count."
     requires_one: [may]
     group_by: []
 
