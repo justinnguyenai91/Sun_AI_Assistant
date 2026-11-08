@@ -165,7 +165,12 @@ class DecisionEngine:
                 "Dung may: bo metric %s, dung template loss time", metrics)
             metrics = None
 
-        if entity == "defect" and not metrics:
+        # A frame that already named its metrics (frame_metrics, from the
+        # selector path) is a verdict: the defect_percent default below must
+        # not override it (a frame asking only defect_count stays one plain
+        # defect run, not a computed percent join). No frame verdict -> the
+        # default still applies, as on the semantic path.
+        if entity == "defect" and not metrics and frame_metrics is None:
             _gb = group_by if isinstance(group_by, list) else ([group_by] if group_by else [])
             # N9-B93C: the canonical dimension name is processType, not process.
             if any(g in ("line", "model", "process", "processType") for g in _gb) and "symptom" not in _gb:

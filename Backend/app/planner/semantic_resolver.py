@@ -379,14 +379,27 @@ class SemanticResolver:
         # the previous dimensions on a follow-up, else split by line when
         # the tool allows it. Lazy import, as elsewhere in this file.
         from .tool_selector import default_dimensions, tools as _tool_list
+        # The entity may not be on the intent yet (it is only detected from
+        # the text further below); fall back to that same detection here, or
+        # the allowed list is empty and every parsed dimension is wiped.
+        _ent_for_dims = str(intent.get("entity") or "").strip()
+        if not _ent_for_dims:
+            _ent_for_dims = str(registry.canonical_entity(str(raw), fallback=None) or "")
         _allowed = []
         for _tool in _tool_list():
-            if str(_tool.get("entity") or "") == str(intent.get("entity") or ""):
+            if str(_tool.get("entity") or "") == _ent_for_dims:
                 _allowed = [str(x) for x in (_tool.get("group_by") or [])]
                 break
         _saved = request.get("_saved_context") if isinstance(request, dict) else None
         _prev_gb = _saved.get("last_group_by") if isinstance(_saved, dict) else []
-        group_by = default_dimensions(group_by, {}, _allowed, _prev_gb, entity_from_context)
+        # Dimensions the user explicitly asked for (parsed from the question
+        # above) are never deleted by the selector-tool list of one tool:
+        # that list is the LLM tool contract, not the semantic catalog, and
+        # it lacks dimensions the template layer does support or must
+        # diagnose as unsupported (B105 guard). default_dimensions only
+        # decides when the question named no dimension (inherit / default).
+        _explicit_gb = [str(x) for x in group_by if str(x).strip()] if isinstance(group_by, list) else []
+        group_by = _explicit_gb or default_dimensions(group_by, {}, _allowed, _prev_gb, entity_from_context)
         logging.getLogger(__name__).info("Default dimensions: %s", group_by)
 
 
