@@ -2357,6 +2357,16 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         if window:
             args["time_window"] = window
 
+    # 1B gate F: the period resolved into args above (moc_bat / text period) is
+    # mirrored into the turn frame when the frame carries no thoi_gian verdict
+    # at all, so frame-only period consumers (the multi-metric plan) use the
+    # same period instead of running with an empty one. An explicit LLM
+    # verdict (khong_co / khong_ro) never reaches here with args from/to set,
+    # so it is never overwritten.
+    if args.get("from") and args.get("to"):
+        _kh_tg = khung_luot()
+        if isinstance(_kh_tg, dict) and not _kh_tg.get("thoi_gian"):
+            _kh_tg["thoi_gian"] = {"kieu": "ky_lich", "from": str(args["from"])[:10], "to": str(args["to"])[:10]}
     # Shared default dimensions: a follow-up is flagged by the frame
     # (plan khung, else the turn frame); khung_luot() may be None and a
     # frame that is off means this is not a follow-up, never an error.

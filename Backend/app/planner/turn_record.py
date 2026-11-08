@@ -368,7 +368,26 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                 from app.cache.redis_cache import khoa_chua_co_so
                 await _rc.delete(khoa_chua_co_so(sid))
         if h.get("updates"):
-            await context_manager.update_context(sid, h["updates"])
+            _upd = h["updates"]
+            if planner is not None and isinstance(_upd.get("last_scope_frame"), dict):
+                # The staged scope above was merged over the frame stored BEFORE this
+                # turn's planner save; that save has since rewritten last_scope_frame
+                # from this turn's own validated frame (scope included). Re-merge the
+                # staged display part over the freshly stored frame instead of
+                # overwriting it, or a data turn that also carries a display mode
+                # would lose the scope it just stored (1B-G6b-v3 wire).
+                try:
+                    _cur = await context_manager.get_context(sid)
+                    _cur_scope = _cur.get("last_scope_frame") if isinstance(_cur, dict) else None
+                    if isinstance(_cur_scope, dict) and _cur_scope:
+                        _staged_ht = _upd["last_scope_frame"].get("hien_thi")
+                        _upd = dict(_upd)
+                        from app.planner.context_manager import next_scope_frame as _nsf
+                        _upd["last_scope_frame"] = _nsf(
+                            _cur_scope, {"hien_thi": _staged_ht} if isinstance(_staged_ht, dict) else {}, "about_result")
+                except Exception as e:  # noqa: BLE001 - merging never breaks the save
+                    logger.warning("[TurnRecord] re-merging display mode failed: %s", type(e).__name__)
+            await context_manager.update_context(sid, _upd)
     except Exception as e:  # noqa: BLE001 - saving state never breaks the answer
         from app.adapters import auth_plan as _ap
         if isinstance(e, _ap.LOI_KHAI_BAO):
