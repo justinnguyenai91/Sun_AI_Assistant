@@ -1,0 +1,95 @@
+# -*- coding: utf-8 -*-
+"""KHOAN-LOI-THANG class test: a dimension the user explicitly named for a
+defect / loss-time question over one calendar month must survive the
+planner's semantic + decision stages (the stages Planner runs for every
+/analyze turn), and a frame that already named its metrics must not be
+overridden by the defect_percent default.
+
+Class matrix, expectations stated from the business rule (not from any
+existing suite): defect / loss-time x {process, line, model, machine} x
+{vi, en, ko} over a single month -> the plan keeps that spatial dimension
+(the month is a filter, not the grouping); explicitly "by month and
+process" keeps both dimensions so the unsupported guard can name them;
+a selector frame whose metrics are only defect_count stays a plain defect
+plan (no computed defect_percent join), while the same shape without a
+frame verdict still gets the defect_percent default.
+
+HTTP-level coverage of the same class lives in the n9/b105 suites; this
+file locks the planner-stage contract directly.
+Run from Backend: python tests/test_loi_thang_dims.py"""
+import os
+import sys
+
+os.environ.setdefault("DW_READ_ENABLED", "0")
+os.environ.setdefault("REDIS_ENABLED", "false")
+os.environ.setdefault("DATABASE_ENABLED", "false")
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.abspath(os.path.join(HERE, "..")))
+
+from app.planner.semantic_resolver import SemanticResolver  # noqa: E402
+from app.planner.decision_engine import DecisionEngine  # noqa: E402
+
+fails = total = 0
+
+
+def check(name, cond, info=None):
+    global fails, total
+    total += 1
+    if not cond:
+        fails += 1
+        print("FAIL ", name, "" if info is None else repr(info)[:300])
+
+
+RES = SemanticResolver()
+DEC = DecisionEngine()
+
+
+def plan_for(question):
+    req = {"intent": {"intent": "statistic", "raw_query": question},
+           "user_input": question, "original_input": question,
+           "context": {"factoryCode": "TMS"}}
+    sem = RES.resolve(req)
+    return DEC.decide(sem)
+
+
+CASES = [
+    ("tỷ lệ lỗi theo công đoạn TMS tháng 3/2026", "defect", "processType"),
+    ("tỷ lệ lỗi theo line TMS tháng 3/2026", "defect", "line"),
+    ("tỷ lệ lỗi theo model TMS tháng 3/2026", "defect", "model"),
+    ("show the defect rate by process at TMS for March 2026", "defect", "processType"),
+    ("show the defect rate by line at TMS for March 2026", "defect", "line"),
+    ("show the defect rate by model at TMS for March 2026", "defect", "model"),
+    ("TMS 2026년 3월 공정별 불량률 보여줘", "defect", "processType"),
+    ("TMS 2026년 3월 라인별 불량률 보여줘", "defect", "line"),
+    ("TMS 2026년 3월 모델별 불량률 보여줘", "defect", "model"),
+    ("lỗi theo công đoạn TMS tháng 3/2026", "defect", "processType"),
+    ("thời gian dừng máy theo máy TMS tháng 3/2026", "loss_time", "equipment"),
+    ("downtime by machine at TMS for March 2026", "loss_time", "equipment"),
+]
+for q, ent, dim in CASES:
+    p = plan_for(q)
+    gb = p.get("group_by") or []
+    check("%s -> %s keeps %s" % (ent, q[:28], dim),
+          p.get("entity") == ent and dim in gb and gb != ["month"], (p.get("entity"), gb))
+
+# Explicit month + process: both dimensions survive for the guard.
+p = plan_for("tỷ lệ lỗi theo tháng và công đoạn TMS tháng 3/2026")
+check("explicit month+process keeps both", set(p.get("group_by") or []) == {"month", "processType"}, p.get("group_by"))
+
+# By machine: equipment only (the month stays a filter).
+p = plan_for("tỷ lệ lỗi theo máy TMS tháng 3/2026")
+check("defect by machine keeps equipment only", (p.get("group_by") or []) == ["equipment"], p.get("group_by"))
+
+# Frame verdict: defect_count only -> no defect_percent override.
+base = {"raw_query": "top defects by line in March", "entity": "defect", "intent": "statistic",
+        "_from_schema": True,
+        "params": {"group_by": ["line"], "factoryCode": "TMS",
+                   "time_range": {"from": "2026-03-01", "to": "2026-03-31"}}}
+import copy
+p1 = DEC.decide({**copy.deepcopy(base), "params": {**base["params"], "_frame_metrics": ["defect_count"]}})
+check("frame defect_count verdict stands", p1.get("metrics") in (None, [], ["defect_count"]), p1.get("metrics"))
+p2 = DEC.decide(copy.deepcopy(base))
+check("no frame verdict -> defect_percent default", p2.get("metrics") == ["defect_percent"], p2.get("metrics"))
+
+print("%d/%d ca dung" % (total - fails, total))
+raise SystemExit(1 if fails else 0)
