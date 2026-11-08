@@ -1861,6 +1861,12 @@ UNIT = [
     # session factory (gio_vn), danh_muc catalogue service + guard (fake KG).
     ("KHOAN-NHOM-0811-V1 — group 1 harvest: C1 dates + B2 day/factory + danh_muc",
      ["tests/test_khoan_nhom1.py"], ""),
+    # KHOAN-NHOM-0811 group 2 (08/11): ask back when a required piece is
+    # missing — factory nowhere named, unresolvable frame period never
+    # inherits, present-tense "now" resolves to today (fake LLM).
+    ("KHOAN-NHOM-0811-V5 — group 2: missing factory / period ask-back",
+     ["tests/test_khoan_nhom2.py"], ""),
+
     # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,
     # code picks the type from the data (time -> line, share -> pie, groups -> bar).
     ("KHOAN-DANH-MUC-V3 C2 — chart default: every metric x named/unnamed x vi/en/ko",
