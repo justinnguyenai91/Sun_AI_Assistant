@@ -363,7 +363,9 @@ one_turn("sK", "xuat kho cho khach hang tuan nay",
          {"kind": "data", "tool": "xuat_kho", "args": {"factory": "TMS"}, "khung": {"loai_cau": "data"}})
 ctx_k2 = run(CM.get_context("sK")) or {}
 check("K_data_turn_keeps_last_frame", ctx_k2.get("last_frame") == MM_FRAME, str(ctx_k2.get("last_frame")))
-check("K_data_turn_rewrites_scope_frame", ctx_k2.get("last_scope_frame") == {},
+# supervisor 06/11 display law, same as case D: a data turn with no frame clears
+# the scope but keeps hien_thi, so the rewritten scope frame is not {}.
+check("K_data_turn_rewrites_scope_frame", ctx_k2.get("last_scope_frame") == {"hien_thi": {"ten_ma": "ten"}},
       str(ctx_k2.get("last_scope_frame")))
 
 # L: the frame prompt's general pham_vi rule + ontology-generated catalogue
