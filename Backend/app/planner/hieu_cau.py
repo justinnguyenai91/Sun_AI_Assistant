@@ -596,9 +596,9 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             continue
         if nv and khoa == "ca" and not _ca_khop(g, nv, ca_cfg):
             continue
-        # BAI 40 SUA 2: kiem tren CA CAU — "ca 2 12h hôm qua" + nv "ca 2" khong duoc thanh ca_2 (8h)
-        if nv and khoa == "ca" and _ca_so_8h(g, ca_cfg) and _cau_noi_12h(cau_chuan, ca_cfg):
-            continue
+        # BAI 40 SUA 2 (chuyen vao _ca_from_phrase, PR-S2 E39): kiem tren CA CAU —
+        # "ca 2 12h hôm qua" + nv "ca 2" khong duoc thanh ca_2 (8h): khoa ca o day da do
+        # _ca_from_phrase suy ra (ca_2_12h khi cau noi 12h), nen khong con nhanh kiem rieng.
         if nv:
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
         elif isinstance(truoc.get(khoa), dict) and truoc[khoa].get("gia_tri") == g:

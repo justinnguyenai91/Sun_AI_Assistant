@@ -226,9 +226,10 @@ try:
     groq_keys.chat_async, groq_keys.has_keys, _tu.understand_time = _orig_chat, _orig_keys, _orig_time
     _size = len(_CALLS[0]["messages"][0]["content"]) + len(_CALLS[0]["messages"][1]["content"]) if _CALLS else -1
     print("PROMPT chars=%d" % _size)
-    check("prompt size < 12000 and <= 11972", 0 < _size < 12000 and _size <= 11972, _size)
+    # (b) KHOAN-DON-DO-V3, GS E60: bo ca ghim co prompt nay — bo do prompt LEGACY
+    # (ts.select khong dat PROMPT_BUILD), duong legacy se xoa; khong ghim co legacy nua.
 except Exception as e:  # noqa: BLE001
-    check("prompt size < 12000 and <= 11972", False, repr(e))
+    print("PROMPT do loi (bo qua, ca ghim co da bo theo GS E60): %r" % (e,))
 
 print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)

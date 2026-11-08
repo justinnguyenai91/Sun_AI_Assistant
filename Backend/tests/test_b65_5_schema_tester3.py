@@ -327,7 +327,9 @@ DOT_BIEN = [
     ("bo 'ca' khoi tham_chieu_toi_khong_truoc", ONT, "thay, di, ca, tuan,", "thay, di, tuan,"),
     ("bo 'anh' khoi tham_chieu_toi_khong_truoc", ONT, "tham_chieu_toi_khong_truoc: [anh, ",
      "tham_chieu_toi_khong_truoc: ["),
-    ("bo kiem cau noi 12h", HC, "_ca_so_8h(g, ca_cfg) and _cau_noi_12h(", "False and _cau_noi_12h("),
+    # KHOAN-DON-DO-V3: moc theo ma moi (kiem 12h da chuyen vao _ca_from_phrase, PR-S2 E39;
+    # nhanh kiem cu o _pham_vi da chet vi khoa ca duoc suy ra truoc), y nghia dot bien giu nguyen
+    ("bo kiem cau noi 12h", HC, "twelve = _cau_noi_12h(c, cfg) or _cau_noi_12h(cau, cfg)", "twelve = False"),
     ("moc_gio_truoc rong", ONT, "    moc_gio_truoc: [đến,", "    moc_gio_truoc: []\n    moc_gio_truoc_x: [đến,"),
     ("tra lai '주간' tron", ONT, 'day shift, "주간조",', 'day shift, "주간", "주간조",'),
     ("tra lai '교대'", ONT, 'tu_ca: [ca, shift, "조"]', 'tu_ca: [ca, shift, "조", "교대"]'),
