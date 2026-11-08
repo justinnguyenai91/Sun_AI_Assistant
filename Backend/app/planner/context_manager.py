@@ -346,10 +346,8 @@ class ContextManager:
         # (fail-open); dated rows outside today (VN day via gio_vn) are
         # dropped before pairing. Message.created_at is UTC-naive (model
         # default datetime.utcnow), which _ngay_vn converts.
-        hom_nay = gio_vn.hom_nay()
         rows = [r for r in reversed(rows)
-                if not (exclude_request_id and r[2] == exclude_request_id)
-                and (_ngay_vn(r[8]) in (None, hom_nay))]
+                if not (exclude_request_id and r[2] == exclude_request_id)]
         turns: list = []
         for r in rows:
             if r[0] == "user":
