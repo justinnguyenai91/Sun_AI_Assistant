@@ -1,19 +1,23 @@
 # -*- coding: utf-8 -*-
 """KHOAN-NHOM-0811 group 2: ask back when a required piece is missing.
-Decision place is tool_selector: _validate decides the factory piece,
-reconcile_with_text decides period inheritance, select() turns an
-unresolvable frame period with no resolved dates into a period ask-back.
+Decision places: _validate decides the factory piece,
+reconcile_with_text decides period inheritance, and the ONE period
+ask-back gate is app._needs_period_question (B69). Since V7, select()
+never turns a plan into a period clarify itself: an unresolvable frame
+period with no resolved dates only sets time_result.hoi_lai on the
+data plan, which is exactly what the app gate reads.
 Class cases (hand-written fixtures, fake LLM):
   A factory: none anywhere -> missing; from args / session -> data;
     two factories named in the question -> multi-factory, never asked.
   B inheritance: stated-but-unresolvable frame period (khong_ro) never
     inherits the saved period; no period stated (khong_co) still does.
-  C select(): khong_ro frame + saved period in ctx -> clarify [period].
+  C select(): khong_ro / stated-unresolved frame + saved period in ctx
+    -> data plan carrying time_result.hoi_lai (the app gate's signal).
   D present tense: the "now" key of time_expressions (dang / currently /
     jigeum) resolves to today when the frame states no period; a bare
     status verb with no "now" marker stays period-less.
 Run: python tests/test_khoan_nhom2.py (from Backend).
-Last line "DAT - 0 loi / N ca".
+Last line "DAT — 0 loi / N ca".
 """
 import asyncio, io, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -84,17 +88,17 @@ out = _rec({"kieu": "khong_co"}, "thong ke theo model di", dict(_ctx))
 check("B_khong_co_inherits", (out.get("args") or {}).get("from") == "2026-10-05" and (out.get("args") or {}).get("to") == "2026-10-07", str(out.get("args")))
 out = _rec({"kieu": "khong_ro", "nguyen_van": "sang gio"}, "loi sang gio the nao", dict(_ctx))
 check("B_khong_ro_time_result_hoi_lai", (out.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(out.get("time_result")))
-# C: select clarify
+# C: select marks the unresolved period (V7: the app gate asks)
 _TG = {"kieu": "khong_ro", "nguyen_van": "tu gio toi cuoi thang", "don_vi": "", "vi_tri": "", "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "", "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "", "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "", "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""}
 _FRAME = {"loai_cau": "du_lieu", "cong_cu": "nhu_cau", "chi_so": [], "y_dinh": "kiem_tra_ke_hoach", "nha_may": "", "nha_may_nguyen_van": "", "thoi_gian": _TG, "doi_tuong": [], "pham_vi": [], "chia_theo": [], "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""}, "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""}, "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []}, "tham_chieu": "khong", "thieu": [], "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
 QUEUE.append(_FRAME)
 plan = run(ts.select("doi chieu nhu cau voi ke hoach tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
-check("C_khong_ro_select_clarify_period", plan.get("kind") == "clarify" and plan.get("missing") == ["period"], str(plan)[:300])
+check("C_khong_ro_select_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(plan)[:300])
 # C2: a stated period that never resolves (khoang with unusable bounds)
 _TG2 = dict(_TG, kieu="khoang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG2, cong_cu="can_doi_vat_tu"))
 plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
-check("C2_stated_unresolved_clarify_period", plan.get("kind") == "clarify" and plan.get("missing") == ["period"], str(plan)[:300])
+check("C2_stated_unresolved_marks_hoi_lai", plan.get("kind") == "data" and (plan.get("time_result") or {}).get("hoi_lai") == "khong_ro", str(plan)[:300])
 # C3: a stated period that resolves stays data
 _TG3 = dict(_TG, kieu="ngay_ten", nguyen_van="hom nay", vi_tri="nay")
 QUEUE.append(dict(_FRAME, thoi_gian=_TG3, cong_cu="san_luong", chi_so=["actual_production_qty"]))
@@ -112,5 +116,5 @@ check("D_bare_status_verb_no_period", not (out.get("args") or {}).get("from"), s
 out = _rec({"kieu": "khong_co"}, "running total this month", dict(history=[]))
 check("D_running_total_not_now", (out.get("time_result") or {}).get("nguon") != "hieu_la_hom_nay", str(out.get("time_result")))
 n, fails = COUNT[0], len(ERRORS)
-print(("DAT - 0 loi / %d ca" % n) if not fails else ("HONG - %d loi / %d ca" % (fails, n)))
+print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
 sys.exit(1 if fails else 0)

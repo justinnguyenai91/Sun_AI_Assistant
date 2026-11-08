@@ -414,8 +414,10 @@ def case_so_cu_moi():
 MAU = re.compile(r"timedelta\(hours=|TZ_OFFSET|\.now\(|\.utcnow\(|\.today\(|fromtimestamp\(|time\.(localtime|gmtime)\(|"
                  r"utcfromtimestamp|ZoneInfo|timezone\(timedelta")
 # {file: (so cho, ly do, doan chung minh ly do trong dong/ngu canh)}
+# KHOAN-NHOM-0811-V7: planner/context_manager.py 3 -> 2 — tuoi ngu canh doc
+# tu gio_vn.bay_gio thay datetime.utcnow (phan S2 08/11 20:35).
 GIU = {
-    "history.py": 2, "planner/context_manager.py": 3, "ca_nhan.py": 1, "app.py": 1, "ra_soat.py": 2,
+    "history.py": 2, "planner/context_manager.py": 2, "ca_nhan.py": 1, "app.py": 1, "ra_soat.py": 2,
     "adapters/views_service.py": 1, "usage/meter.py": 4, "adapters/data_notes.py": 1, "response_blocks.py": 1,
     "dw/chup_api.py": 2, "dw/check_api.py": 0, "dw/job_dem.py": 6, "dw/drive_fetch.py": 4, "dw/load_eq.py": 4,
     "dw/load_raw.py": 5, "dw/gio_vn.py": 3, "dw/don_dep.py": 0,

@@ -259,7 +259,7 @@ MAU = re.compile(r"timedelta\(hours=|TZ_OFFSET|\.now\(|\.utcnow\(|\.today\(|from
 GIU = {
     # gio UTC luu DB / do tuoi — khong phai ngay nguoi dung
     "app/history.py": 2,                     # utcnow() updated_at / moc so voi DB UTC
-    "app/planner/context_manager.py": 3,     # utcnow() tuoi ngu canh, so voi updated_at UTC
+    "app/planner/context_manager.py": 2,     # 2 utcnow() ghi updated_at; tuoi ngu canh doc tu gio_vn.bay_gio (KHOAN-NHOM-0811-V7, phan S2 08/11 20:35: bot mot cho lay gio)
     "app/ca_nhan.py": 1,                     # utcnow() so voi cot DB UTC
     "app/app.py": 1,                         # _started_at = utcnow(): moc uptime
     "app/ra_soat.py": 2,                     # :69 CUA_SO 24h (do dai cua so); :770 now(utc) so voi created_at UTC

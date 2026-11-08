@@ -83,7 +83,13 @@ def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if ngay_ts is not None and ngay_ts != hom_nay:
         logger.info("Ngu canh sang ngay moi VN (%s -> %s) -> chi giu nguong", ngay_ts, hom_nay)
         return {k: ctx.get(k) for k in ("nguong_gia_dinh",) if ctx.get(k)}
-    age_h = (datetime.utcnow() - ts).total_seconds() / 3600
+    # KHOAN-NHOM-0811-V7 (S2 verdict 08/11 20:35): age from the same VN
+    # clock as the day branch above (gio_vn.bay_gio), read back as UTC
+    # naive like _ngay_vn reads stored timestamps — the raw machine
+    # clock mixes two clocks whenever "now" does not come from it.
+    _now_utc = gio_vn.bay_gio().astimezone(timezone.utc).replace(tzinfo=None)
+    _ts_utc = ts.astimezone(timezone.utc).replace(tzinfo=None) if ts.tzinfo is not None else ts
+    age_h = (_now_utc - _ts_utc).total_seconds() / 3600
     if age_h <= CONTEXT_STALE_HOURS:
         return ctx
     logger.info("Ngu canh da %.1f gio khong dung (> %s) -> chi giu nha may", age_h, CONTEXT_STALE_HOURS)
