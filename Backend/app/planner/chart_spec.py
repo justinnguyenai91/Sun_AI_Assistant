@@ -4,6 +4,7 @@ result table. Moved here from app/app.py (C2, GS E64) so it stays importable
 without the app's heavy deps; app.py re-exports _build_chart_spec."""
 import re
 
+from app.planner import time_expressions as _te
 from app.planner.chi_so import so as _so_chung
 
 
@@ -69,12 +70,22 @@ def _build_chart_spec(rows: list, text: str, ctype: str | None = None) -> dict |
             break
 
     # Nguoi dung neu ro chieu ("theo thang") thi uu tien chieu do.
+    # Time dimensions come from the central time reader (B64-0: no local
+    # time regex in this file); the other dimensions are matched here.
     x = None
-    m = re.search(r"theo\s+(th\u00e1ng|thang|ng\u00e0y|ngay|line|d\u00e2y\s*chuy\u1ec1n|model|ca|m\u00e1y|may)", str(text or ""), re.IGNORECASE)
-    if m:
-        want = {"tháng": "month", "thang": "month", "ngày": "date", "ngay": "date",
-                "line": "lineCode", "dây chuyền": "lineCode", "model": "model",
+    want = None
+    want_at = None
+    for _e in _te.hieu_thoi_gian(str(text or "")):
+        if _e.get("loai") == "chia_nhom" and _e.get("key") in ("month", "day"):
+            want = "month" if _e["key"] == "month" else "date"
+            _span = _e.get("span")
+            want_at = _span[0] if _span else 0
+            break
+    m = re.search(r"theo\s+(line|d\u00e2y\s*chuy\u1ec1n|model|ca|m\u00e1y|may)", str(text or ""), re.IGNORECASE)
+    if m and (want_at is None or m.start() < want_at):
+        want = {"line": "lineCode", "dây chuyền": "lineCode", "model": "model",
                 "ca": "shift", "máy": "equipment", "may": "equipment"}.get(m.group(1).lower())
+    if want:
         for c in ([want, "line", "lineName"] if want else []):
             if c and c in cols:
                 x = c

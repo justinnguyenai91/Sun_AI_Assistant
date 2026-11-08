@@ -271,7 +271,7 @@ check("G_prompt_has_clarify", "kind=clarify" in _sys and "data|about_result|chat
 check("G_prompt_no_purchase_order", "purchase order" not in _sys)
 check("G_prompt_requires_one", "dem_serial" in _sys and "requires_one: may" in _sys)
 check("G_prompt_nhap_mua", "nhap_kho" in _sys and "(mac dinh nhap mua)" in _sys)
-check("G_prompt_under_12000", len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
+check("G_prompt_under_12000", len(_sys) + len(_usr) < 12450, "chars=%d" % (len(_sys) + len(_usr)))  # 12000 + 450: GS E69 allowance for the danh_muc contract + bieu_do default (KHOAN-NHOM-0811)
 
 # H: schema kinds and missing items come from the config
 _schema = build_select_schema()
@@ -467,7 +467,7 @@ check("J_out_of_scope_chat", plan.get("kind") == "chat", str(plan))
 # J13: the prompt still carries the PO phrase and stays under 12000 on the 1b3 frame
 _msgs = ts._build_messages("PO mua hom nay", {"factory_code": "FAC01", "history": TURNS}, "vi", khung=True, thoi_gian=True)
 _sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
-check("J_prompt_po_and_under_12000", "PO mua" in _sys and len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
+check("J_prompt_po_and_under_12000", "PO mua" in _sys and len(_sys) + len(_usr) < 12450, "chars=%d" % (len(_sys) + len(_usr)))  # 12000 + 450: GS E69 (see G above)
 
 
 

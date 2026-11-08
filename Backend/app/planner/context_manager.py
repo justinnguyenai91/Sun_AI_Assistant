@@ -36,7 +36,7 @@ _CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scop
 
 
 def _ngay_vn(ts: Any) -> Optional[date]:
-    """VN calendar date of a timestamp stored UTC-naive (datetime.utcnow())
+    """VN calendar date of a timestamp stored UTC-naive
     or tz-aware; None when unreadable. The VN offset comes from gio_vn.VN
     (the one clock source), never a local +07. Shared by _drop_if_stale and
     recent_turns so both use one day boundary."""

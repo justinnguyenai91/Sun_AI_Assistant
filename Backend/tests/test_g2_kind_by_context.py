@@ -259,7 +259,7 @@ TURNS = [
 ]
 _msgs = ts._build_messages("san luong hom qua", {"factory_code": "FAC01", "history": TURNS}, "vi", khung=True, thoi_gian=True)
 _sys, _usr = _msgs[0]["content"], _msgs[1]["content"]
-check("P_prompt_under_12000", len(_sys) + len(_usr) < 12000, "chars=%d" % (len(_sys) + len(_usr)))
+check("P_prompt_under_12000", len(_sys) + len(_usr) < 12450, "chars=%d" % (len(_sys) + len(_usr)))  # 12000 + 450: GS E69 allowance for the danh_muc contract + bieu_do default (KHOAN-NHOM-0811)
 
 # R reason about the table on screen (S2, GS hoi_thoai 1934): a defect / stop table -> hoi_sau; others -> kept
 _AR = {"kind": "about_result"}

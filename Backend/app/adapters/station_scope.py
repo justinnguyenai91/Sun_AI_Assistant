@@ -33,12 +33,8 @@ from app.planner import kg_station_resolver as kg
 
 
 def _lang(locale: Any) -> str:
-    loc = str(locale or "vi").strip().lower()
-    if loc.startswith("ko"):
-        return "ko"
-    if loc.startswith("en"):
-        return "en"
-    return "vi"
+    # BAI 56 H1: the language is decided in ONE place (ktl.ngon_ngu).
+    return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
 
 
 def station_query(plan: Dict[str, Any]) -> Optional[Tuple[str, bool]]:

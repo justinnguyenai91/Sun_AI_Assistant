@@ -222,6 +222,12 @@ def _num(v):
     return _so_chung(v)
 
 
+def _chart_num(v):
+    # B65-2: kept name in app (the implementation lives in planner/chart_spec.py
+    # since C2) — same one number law as _num (chi_so.so): "95,5" is 95.5.
+    return _so_chung(v)
+
+
 _COT_KHONG_DO = ("month", "factoryCode", "factory_code", "year")
 
 
