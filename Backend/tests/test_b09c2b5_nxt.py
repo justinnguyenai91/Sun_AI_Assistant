@@ -84,7 +84,7 @@ class _Svc(S):
     def _view_inout_api(self, api_rows, factory, month):
         return [{"nhom": "INOUT"}]
 
-    def _view_stock(self, wh_rows, line_rows, sup_rows, factory, raw):
+    def _view_stock(self, wh_rows, line_rows, sup_rows, factory, raw, scope=None):
         return [{"nhom": "STOCK"}]
 
 

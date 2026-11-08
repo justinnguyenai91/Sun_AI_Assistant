@@ -475,6 +475,6 @@ check("selector reports cau_hinh_hong on a config fault", _kq.get("loi") == "cau
 check("cau_hinh_hong is a busy code (busy reply, not an ask-back)", "cau_hinh_hong" in ts.BUSY_CODES)
 
 print("TONG: %d kiem, %d sai" % (cases, fails))
-print("DAT" if fails == 0 else "HONG")
+print("DAT — 0 loi / %d ca" % cases if fails == 0 else "HONG — %d loi / %d ca" % (fails, cases))
 sys.exit(1 if fails else 0)
 

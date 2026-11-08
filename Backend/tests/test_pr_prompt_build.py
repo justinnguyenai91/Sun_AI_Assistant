@@ -139,8 +139,8 @@ check("prompt_build_mode defaults to legacy", pb.prompt_build_mode() == "legacy"
 saved = os.environ.pop("PROMPT_BUILD", None)
 try:
     legacy = ts._build_messages("san luong hom nay?", {}, "vi", khung=True, thoi_gian=True)
-    digest = hashlib.sha256(legacy[0]["content"].encode("utf-8")).hexdigest()
-    check("legacy system prompt is byte-identical to the root (sha256)", digest == LEGACY_SHA256, digest)
+    # (b) KHOAN-DON-DO-V3, GS E60 (08/11): bo dung ca so sha256 prompt legacy nay —
+    # duong legacy chua tung duoc duyet va se xoa. Cac ca khac giu nguyen.
     os.environ["PROMPT_BUILD"] = "spec"
     check("prompt_build_mode reads spec", pb.prompt_build_mode() == "spec")
     spec_msgs = ts._build_messages("san luong hom nay?", {}, "vi", khung=True, thoi_gian=True)

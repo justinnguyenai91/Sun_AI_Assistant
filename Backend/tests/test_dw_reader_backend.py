@@ -144,9 +144,11 @@ def env(enabled="true", dsn="postgresql://sun_reader@sun_dw:5432/sun_core", pw=P
             os.environ[k] = v
 
 
-def plan(factory="TMS", token="tok-user", raw="tồn kho tháng 7", month_from="2026-07-01"):
+def plan(factory="TMS", token="tok-user", raw="tồn kho tháng 7", month_from="2026-07-01", scope=None):
     p = {"filters": {"factoryCode": factory, "from": month_from, "to": "2026-07-31"},
          "fixed_params": {"view": "stock"}, "raw_query": raw}
+    if scope is not None:
+        p["_scope"] = scope
     if token is not None:
         p["auth"] = {"mes_token": token}
     return p
@@ -211,8 +213,9 @@ def pure():
           and "maintenance" not in dw_reader.SQL_STOCK_MONTH and "closing_qty" in dw_reader.SQL_STOCK_MONTH)
     check("(c) cau la bi tu choi", _raises(dw_reader._run(("SELECT 1 FROM public.t_hr_employee", ()))))
 
-    # (a2) chi hoi ton tren line
-    rows, mes, _ = run(plan(raw="tồn trên line tháng 7"))
+    # (a2) chi hoi ton tren line: nguon ton lay tu scope cua khung (PR-SCOPE,
+    # ontology khung.pham_vi.nguon_ton: tren_line = line-stock-report), cau tho khong quyet
+    rows, mes, _ = run(plan(raw="tồn trên line tháng 7", scope={"nguon_ton": "line-stock-report"}))
     check("(a2) chi line: 1 dong A/PCS 3, khong cot NCC %s" % rows,
           mes == 0 and len(rows) == 1 and rows[0]["line_stock_qty"] == 3 and "supplier_stock_qty" not in rows[0])
 

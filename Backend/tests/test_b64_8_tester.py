@@ -179,7 +179,7 @@ def case_ranh_dich_vu():
         # views: bat _schedule
         cap = {}
 
-        async def fake_sched(self, factory, common, d_from, d_to, raw_query=""):
+        async def fake_sched(self, factory, common, d_from, d_to, raw_query="", scope=None):
             cap["r"] = (d_from, d_to)
             return []
         orig = views_service.ViewsService._schedule

@@ -228,4 +228,4 @@ ts._khung_luot.set({"kind": "data", "pham_vi": {"loai_nhap": {"gia_tri": "mua"}}
 check("J_prev_frame_without_mode_ignored", "hien_thi" not in ts._scope_frame_with_history_display(CTX_J))
 ts._khung_luot.set(None)
 
-print("DAT - 0 loi / %d ca" % CA[0] if not LOI else "HONG - %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
+print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], ", ".join(LOI)))
