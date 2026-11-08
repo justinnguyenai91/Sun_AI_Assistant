@@ -340,12 +340,15 @@ class ContextManager:
         except Exception as e:
             logger.error("Error reading turns: %s", type(e).__name__)
             return []
-        # KHOAN-LUAT-0811 B2 (Q5 02/11): the selector window only sees today's
-        # turns — yesterday's factory (named in a turn description) must not
-        # leak into the first question of a new day. Undated rows are kept
-        # (fail-open); dated rows outside today (VN day via gio_vn) are
-        # dropped before pairing. Message.created_at is UTC-naive (model
-        # default datetime.utcnow), which _ngay_vn converts.
+        # KHOAN-NHOM-0811-V3 (bisect BIS1, NT09-B012): the window is NOT
+        # filtered by the real VN today. The B2 attempt did that here and it
+        # wiped the whole window whenever the conversation's own turns were
+        # not dated today (a session resumed on another day, a replayed
+        # conversation), so a bare follow-up ("ok, do it") lost the turn it
+        # confirmed and was classified as chat. The new-day boundary is
+        # enforced on the inherited context itself by _drop_if_stale (plus
+        # bo_sung_nha_may_phien for the factory); the window only describes
+        # what this session already discussed, in its own timeline.
         rows = [r for r in reversed(rows)
                 if not (exclude_request_id and r[2] == exclude_request_id)]
         turns: list = []

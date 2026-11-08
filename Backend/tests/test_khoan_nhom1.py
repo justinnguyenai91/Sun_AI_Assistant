@@ -119,6 +119,52 @@ check("B2 bo_sung never overwrites", cm.bo_sung_nha_may_phien({"factory_code": "
 check("B2 bo_sung with no session factory fills nothing", cm.bo_sung_nha_may_phien({}, None) == {} and cm.bo_sung_nha_may_phien({}, "") == {})
 check("B2 bo_sung None ctx gives empty", cm.bo_sung_nha_may_phien(None, "TMS") == {})
 
+# ------------------------------------------------- V3: window keeps the session's own turns
+# NT09-B012 regression (bisect BIS1): B2 also filtered recent_turns to the
+# real VN today, which emptied the selector window for any conversation
+# whose turns are dated another day; a bare follow-up then lost the turn it
+# confirmed. Fake DB rows dated 30 days before today must still come back.
+import contextlib as _ctxlib
+
+
+class _FakeResult:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _FakeDB:
+    def __init__(self, rows):
+        self._rows = rows
+
+    async def execute(self, _q):
+        return _FakeResult(self._rows)
+
+
+_old_day = datetime.combine(gio_vn.hom_nay() - timedelta(days=30), datetime.min.time()) + timedelta(hours=3)
+_fake_rows = [
+    ("assistant", "table", "req-9", "data", "production", {"factory": "DJVN1"}, 7, {}, _old_day),
+    ("user", "output of the other factory please", "req-9", None, None, None, None, None, _old_day),
+]
+
+
+@_ctxlib.asynccontextmanager
+async def _fake_session():
+    yield _FakeDB(_fake_rows)
+
+
+_orig_gds = cm.get_db_session
+cm.get_db_session = _fake_session
+try:
+    _turns = run(cm.ContextManager().recent_turns("sess-v3", None, limit=3))
+finally:
+    cm.get_db_session = _orig_gds
+check("V3 recent_turns keeps turns dated another VN day",
+      len(_turns) == 1 and _turns[0].get("question") == "output of the other factory please"
+      and (_turns[0].get("answer") or {}).get("entity") == "production", _turns)
+
 # ---------------------------------------------------------------- 1d: danh_muc service on a fake KG
 def _node(ntype, code, name):
     return {"node_type": ntype, "node_id": code, "code": code, "name": name, "state": "RUNNING", "aliases": []}
