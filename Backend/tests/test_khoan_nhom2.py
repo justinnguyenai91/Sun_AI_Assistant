@@ -90,6 +90,16 @@ _FRAME = {"loai_cau": "du_lieu", "cong_cu": "nhu_cau", "chi_so": [], "y_dinh": "
 QUEUE.append(_FRAME)
 plan = run(ts.select("doi chieu nhu cau voi ke hoach tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
 check("C_khong_ro_select_clarify_period", plan.get("kind") == "clarify" and plan.get("missing") == ["period"], str(plan)[:300])
+# C2: a stated period that never resolves (khoang with unusable bounds)
+_TG2 = dict(_TG, kieu="khoang", tu_nguyen_van="tu gio", den_nguyen_van="cuoi thang")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG2, cong_cu="can_doi_vat_tu"))
+plan = run(ts.select("doi chieu vat tu tu gio toi cuoi thang", dict(SAVED, history=[], factory_code="FAC01"), "vi")) or {}
+check("C2_stated_unresolved_clarify_period", plan.get("kind") == "clarify" and plan.get("missing") == ["period"], str(plan)[:300])
+# C3: a stated period that resolves stays data
+_TG3 = dict(_TG, kieu="ngay_ten", nguyen_van="hom nay", vi_tri="nay")
+QUEUE.append(dict(_FRAME, thoi_gian=_TG3, cong_cu="san_luong", chi_so=["actual_production_qty"]))
+plan = run(ts.select("san luong hom nay", dict(history=[], factory_code="TMS"), "vi")) or {}
+check("C3_stated_resolved_data", plan.get("kind") == "data" and (plan.get("args") or {}).get("from") == TODAY, str(plan)[:300])
 # D: present tense
 out = _rec({"kieu": "khong_co"}, "line nao dang chay vay", dict(history=[]))
 check("D_dang_is_today", (out.get("args") or {}).get("from") == TODAY and (out.get("time_result") or {}).get("nguon") == "hieu_la_hom_nay", str(out.get("args")))

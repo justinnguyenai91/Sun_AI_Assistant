@@ -3514,6 +3514,19 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         elif "missing" in rule_plan:
             del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
+        # KHOAN-NHOM-0811 group 2 (KH13): same unresolved-period rule as
+        # the reconcile exit below — a rule-parser plan whose frame states
+        # a period that never resolved asks back instead of running.
+        if rule_plan.get("kind") == "data":
+            _rtr = rule_plan.get("time_result") if isinstance(rule_plan.get("time_result"), dict) else {}
+            _ra = rule_plan.get("args") if isinstance(rule_plan.get("args"), dict) else {}
+            _rtg = _frame.get("thoi_gian") if isinstance(_frame.get("thoi_gian"), dict) else {}
+            if ((_rtr.get("hoi_lai") or (bool(_rtg.get("kieu")) and _rtg.get("kieu") != "khong_co"
+                                         and not _ra.get("time_window")
+                                         and not (_rtr.get("from") and _rtr.get("to"))))
+                    and not _ra.get("from") and not _ra.get("to")):
+                logger.info("[Schema] KHOAN-NHOM-0811 group 2: unresolved period (rule plan) -> ask back")
+                return {"kind": "clarify", "missing": ["period"], "time_result": dict(_rtr)}
         return _plan_with_frame(rule_plan, _frame)
     plan = reconcile_with_text(plan, user_input, ctx)
     # KHOAN-NHOM-0811 group 2 (KH13): a data turn whose frame time is
@@ -3523,7 +3536,19 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
     if plan.get("kind") == "data":
         _tr2 = plan.get("time_result") if isinstance(plan.get("time_result"), dict) else {}
         _a2 = plan.get("args") if isinstance(plan.get("args"), dict) else {}
-        if _tr2.get("hoi_lai") and not _a2.get("from") and not _a2.get("to"):
+        _kh2 = plan.get("khung") if isinstance(plan.get("khung"), dict) else _frame
+        _tg2 = _kh2.get("thoi_gian") if isinstance(_kh2.get("thoi_gian"), dict) else {}
+        # A frame that STATES a period (any kind but khong_co) whose dates
+        # never resolved — no from/to, no symbolic window, no resolved
+        # time_result — is the same unresolved case as hoi_lai: the engine
+        # could not read the period the user named, so asking is the only
+        # honest answer. A frame stating no period is untouched (the app
+        # gate decides those, with the session context).
+        _stated_unresolved = (
+            bool(_tg2.get("kieu")) and _tg2.get("kieu") != "khong_co"
+            and not _a2.get("time_window")
+            and not (_tr2.get("from") and _tr2.get("to")))
+        if (_tr2.get("hoi_lai") or _stated_unresolved) and not _a2.get("from") and not _a2.get("to"):
             logger.info("[Schema] KHOAN-NHOM-0811 group 2: unresolved period -> ask back")
             plan = {"kind": "clarify", "missing": ["period"], "time_result": dict(_tr2)}
     if plan.get("kind") == "about_result":
