@@ -159,6 +159,13 @@ tools:
     contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead."
     group_by: []
 
+  # KHOAN-DANH-MUC: catalogue question read from the KG (no figure, no period); the LLM picks it by contract, the service reads the KG.
+  - name: danh_muc
+    entity: catalogue
+    desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
+    contract: "It returns catalogue facts from the KG: a station's line, a line's stations, machines, the lines of a factory, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity or period. Do not use it when the question asks how much was produced, how many scans were recorded, or names a period, because san_luong reports production and dem_serial counts scans instead."
+    group_by: []
+
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
   # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.
   - name: dem_serial

@@ -100,7 +100,7 @@ def check(name, cond, out=None):
 
 BASELINE_TOOLS = ['san_luong', 'lich_san_xuat', 'loi', 'oee', 'dung_may', 'nhap_kho', 'xuat_kho', 'ton_kho',
                   'can_doi_vat_tu', 'nhu_cau', 'kiem_tra', 'bien_ban_kiem_tra', 'bao_tri', 'lich_bao_tri',
-                  'hang_dang_ve', 'hoi_sau', 'truy_vet', 'dem_serial']  # B10b-2c them truy_vet, B66 them dem_serial (truoc tra_kho trong yaml)
+                  'hang_dang_ve', 'hoi_sau', 'truy_vet', 'danh_muc', 'dem_serial']  # B10b-2c them truy_vet, B66 them dem_serial (truoc tra_kho trong yaml); KHOAN-NHOM-0811 them danh_muc, GS E69
 
 
 def co(on):
@@ -503,7 +503,7 @@ def selector_cases():
         for v in (None, "", "0", "false", "False", "off", "2", "bat"):
             co(v)
             names = [t["name"] for t in ts.tools()]
-            check("co %r: danh sach = 16 cong cu truoc (%s)" % (v, names), names == BASELINE_TOOLS)
+            check("co %r: danh sach = 19 cong cu truoc (%s)" % (v, names), names == BASELINE_TOOLS)
             check("co %r: tool_by_name(tra_kho) None" % v, ts.tool_by_name("tra_kho") is None
                   and ts.tool_by_name("TRA_KHO") is None)
             check("co %r: prompt y het yaml khong tra_kho" % v, prompt() == p_truoc)

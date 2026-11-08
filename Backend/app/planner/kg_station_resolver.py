@@ -483,6 +483,39 @@ def equipment_ids(index, nodes):
     return [n.get("node_id") for n in equipment_of(index, nodes) if isinstance(n.get("node_id"), int)]
 
 
+def lines_of(index):
+    """Line nodes of the factory, sorted by code (the factory-lines listing)."""
+    graph = _Graph(index)
+    lines = [n for n in graph.nodes if _ntype(n) == LINE]
+    return sorted(lines, key=lambda n: (str(n.get("code") or ""), str(n.get("name") or "")))
+
+
+def stations_with_machines(index, stations):
+    """[(station, [machine nodes placed at it])] for the given stations,
+    sorted by station code. The grouping comes from the KG parent edges,
+    not from a name table."""
+    graph = _Graph(index)
+    by_parent = {}
+    for node in graph.nodes:
+        if _ntype(node) != EQUIPMENT:
+            continue
+        parent = graph.parent.get(_key(node))
+        if parent is not None:
+            by_parent.setdefault(parent, []).append(node)
+    out = []
+    for station in _dedup(list(stations or [])):
+        machines = sorted(by_parent.get(_key(station), []),
+                          key=lambda n: (str(n.get("code") or ""), str(n.get("name") or "")))
+        out.append((station, machines))
+    out.sort(key=lambda pair: (str(pair[0].get("code") or ""), str(pair[0].get("name") or "")))
+    return out
+
+
+def line_ancestor_of(index, node):
+    """Line ancestor of a node, or None (public wrapper over the graph)."""
+    return _Graph(index).line_ancestor(node)
+
+
 def process_codes(index, nodes):
     """Process codes covering nodes: the node itself, or the parent process
     of a station / machine node. Used to filter line-loss rows, which carry

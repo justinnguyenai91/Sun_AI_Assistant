@@ -143,7 +143,10 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): RE: 17 regex nhan dang cau hoi (:568, :854, :1270, :1710, :1740, :2045-2047 x11, :2113); NO: nhan thuc the / endpoint vi/en thieu ko (:1337-1395) — chua lam vong nay (doi dong khung moi cau ko, can vong rieng soat fixture)
     ('app/app.py', '<module>'): (40, {'RE': 17, 'NO': 23}),
     ('app/app.py', '_analyze_impl'): (3, 'RE'),
-    ('app/app.py', '_build_chart_spec'): (1, 'RE'),
+    # KHOAN-NHOM-0811 (C2): _build_chart_spec moved from app.py to planner/chart_spec.py — same 1 RE string
+    ('app/planner/chart_spec.py', '_build_chart_spec'): (1, 'RE'),
+    # KHOAN-NHOM-0811 (danh_muc): RE stripping the factory phrase "nha may" (a pattern, not a user sentence)
+    ('app/adapters/danh_muc_service.py', '_named_node_asked'): (1, 'RE'),
     ('app/app.py', '_chat_via_llm'): (5, 'PR'),
     ('app/app.py', '_data_request_strength'): (2, 'RE'),
     # v5 (theo luat): manh ', nha may X' noi vao cau viet lai gui planner (dau vao LLM/planner, khong phai cau tra loi)

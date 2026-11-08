@@ -1,0 +1,247 @@
+"""Catalogue questions answered from the KG (KHOAN-DANH-MUC).
+
+One factory, no figures, no period: the question names a station, a
+line, a machine or nothing at all, and the answer is read from the KG
+index (dw_reader.kg_index) through the shared resolver
+(app.planner.kg_station_resolver, E46/E47/E50). The form of the answer
+follows the type of the resolved node, never a keyword list:
+
+- a station -> the line it belongs to;
+- a line (or a process) -> its stations, each with its machines;
+- a machine -> the station it is placed at (and its line, when known);
+- no node named -> the lines of the factory, with their list.
+
+Several matches sharing one parent are one grouped answer (E47);
+several matches with no common parent are listed for the user to
+pick; a named thing with no match is M9 (not in the catalogue).
+"""
+
+import re
+
+from app.adapters import dw_reader
+from app.ai import khung_tra_loi as ktl
+from app.planner import kg_station_resolver as _kg
+
+_CODE_LIKE = re.compile(r"[A-Za-z]{2,5}-?\d{2,5}(?:-\d{2,5})?")
+
+
+def _lang(locale):
+    """App language code from ktl (BAI 56: language is decided in ONE place)."""
+    return ("vi", "en", "ko")[ktl.ngon_ngu(locale)]
+
+
+class DmClarify(Exception):
+    """The catalogue question cannot be answered as asked."""
+
+    def __init__(self, reason, text=None):
+        super().__init__(reason)
+        self.reason = reason
+        self._text = text
+
+    def text(self, locale="vi"):
+        if self._text is not None:
+            return self._text
+        return ktl.cau("dm_" + self.reason, _lang(locale))
+
+
+def _ntype(node):
+    text = str(node.get("node_type") or "").strip()
+    return "equipment_id" if text == "equipment" else text
+
+
+def _code_tokens(index, text):
+    """Nodes whose code appears as a token of the text (codes come from the KG)."""
+    wanted = {}
+    for node in (index or {}).get("nodes") or []:
+        code = str(node.get("code") or "").strip()
+        if code:
+            wanted.setdefault(code.upper(), node)
+    out = []
+    for token in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]*", str(text or "")):
+        node = wanted.get(token.upper())
+        if node is not None and node not in out:
+            out.append(node)
+    return out
+
+
+def _named_node_asked(text, index):
+    """True when the text types a station/machine name the KG does not have.
+
+    A typed name from extract_typed_name counts; so does any type marker
+    — except the factory phrase "nhà máy", whose "máy" is not a machine
+    marker at all. Strip that phrase from the ORIGINAL text (accents
+    intact, so the question word "mấy" still cannot pose as "máy")
+    and see whether a real marker remains."""
+    if _kg.extract_typed_name(text, index) is not None:
+        return True
+    if not _kg.has_type_marker(text):
+        return False
+    stripped = re.sub(r"\bnh[aàáảãạ]\s+m[aáàảãạ]y\b", " ", str(text or ""), count=1,
+                      flags=re.IGNORECASE)
+    if stripped != text:
+        return _kg.has_type_marker(stripped)
+    return True
+
+
+def _row(kind, node, parent=None, line=None, machines=""):
+    row = {"kind": kind, "code": str(node.get("code") or ""),
+           "name": str(node.get("name") or "")}
+    if parent is not None:
+        row["parent_code"] = str(parent.get("code") or "")
+        row["parent_name"] = str(parent.get("name") or "")
+    if line is not None:
+        row["line_code"] = str(line.get("code") or "")
+    if machines:
+        row["machines"] = machines
+    return row
+
+
+def _station_items(index, stations):
+    """'Station (CODE): Machine (CODE), ...' items for a line/process listing."""
+    items = []
+    for station, machines in _kg.stations_with_machines(index, stations):
+        item = _kg.describe(station)
+        if machines:
+            item += ": " + ", ".join(_kg.describe(m) for m in machines)
+        items.append(item)
+    return items
+
+
+def _station_part(index, nodes, lang):
+    parts, rows = [], []
+    by_line, order = {}, []
+    for node in nodes:
+        line = _kg.line_ancestor_of(index, node)
+        key = str(line.get("code") or "") if line else ""
+        if key not in by_line:
+            by_line[key] = (line, [])
+            order.append(key)
+        by_line[key][1].append(node)
+    for key in order:
+        line, stations = by_line[key]
+        for station in stations:
+            rows.append(_row("station", station, line=line))
+        if line is None:
+            for station in stations:
+                parts.append(ktl.cau("dm_station_noline", lang, station=_kg.describe(station)))
+        elif len(stations) == 1:
+            parts.append(ktl.cau("dm_station_line", lang, station=_kg.describe(stations[0]),
+                                  line=_kg.describe(line)))
+        else:
+            parts.append(ktl.cau("dm_station_line_grouped", lang,
+                                  stations=", ".join(_kg.describe(s) for s in stations),
+                                  line=_kg.describe(line)))
+    return parts, rows
+
+
+def _line_part(index, nodes, lang):
+    parts, rows = [], []
+    for line in nodes:
+        stations = _kg.stations_of(index, [line])
+        for station, machines in _kg.stations_with_machines(index, stations):
+            rows.append(_row("station", station, line=line,
+                              machines=", ".join(str(m.get("code") or "") for m in machines)))
+        if not stations:
+            parts.append(ktl.cau("dm_line_empty", lang, line=_kg.describe(line)))
+        else:
+            parts.append(ktl.cau("dm_line_stations", lang, line=_kg.describe(line),
+                                  n=len(stations), stations="; ".join(_station_items(index, stations))))
+    return parts, rows
+
+
+def _process_part(index, nodes, lang):
+    parts, rows = [], []
+    for process in nodes:
+        stations = _kg.stations_of(index, [process])
+        for station, machines in _kg.stations_with_machines(index, stations):
+            rows.append(_row("station", station, parent=process,
+                              machines=", ".join(str(m.get("code") or "") for m in machines)))
+        if not stations:
+            parts.append(ktl.cau("dm_process_empty", lang, process=_kg.describe(process)))
+        else:
+            parts.append(ktl.cau("dm_process_stations", lang, process=_kg.describe(process),
+                                  n=len(stations), stations="; ".join(_station_items(index, stations))))
+    return parts, rows
+
+
+def _machine_part(index, nodes, lang):
+    parts, rows = [], []
+    for node in nodes:
+        stations = _kg.stations_of(index, [node])
+        station = stations[0] if stations else None
+        line = _kg.line_ancestor_of(index, node)
+        rows.append(_row("machine", node, parent=station, line=line))
+        if station is None:
+            parts.append(ktl.cau("dm_machine_nostation", lang, machine=_kg.describe(node)))
+        elif line is None:
+            parts.append(ktl.cau("dm_machine_station_noline", lang, machine=_kg.describe(node),
+                                  station=_kg.describe(station)))
+        else:
+            parts.append(ktl.cau("dm_machine_station", lang, machine=_kg.describe(node),
+                                  station=_kg.describe(station), line=_kg.describe(line)))
+    return parts, rows
+
+
+def _factory_lines(index, factory, lang):
+    lines = _kg.lines_of(index)
+    rows = [{"kind": "line", "code": str(n.get("code") or ""), "name": str(n.get("name") or ""),
+             "station_count": len(_kg.stations_of(index, [n]))} for n in lines]
+    if not lines:
+        chat = ktl.cau("dm_no_lines", lang, factory=factory)
+    else:
+        chat = ktl.cau("dm_factory_lines", lang, factory=factory, n=len(lines),
+                       lines=", ".join(_kg.describe(n) for n in lines))
+    return {"chat_text": chat, "rows": rows, "result": {"kind": "factory_lines", "lines": rows}}
+
+
+def _answer_nodes(index, nodes, factory, lang):
+    parts, rows = [], []
+    by_type = {}
+    for node in nodes:
+        by_type.setdefault(_ntype(node), []).append(node)
+    for key, part_fn in ((_kg.STATION, _station_part), (_kg.LINE, _line_part),
+                         (_kg.PROCESS, _process_part), (_kg.EQUIPMENT, _machine_part)):
+        group = by_type.get(key) or []
+        if group:
+            sub_parts, sub_rows = part_fn(index, group, lang)
+            parts.extend(sub_parts)
+            rows.extend(sub_rows)
+    return {"chat_text": "\n".join(parts), "rows": rows,
+            "result": {"kind": "catalogue", "rows": rows}}
+
+
+async def chay(plan, index_loader=None):
+    """Entry point mirroring scan_count_service.chay: plan -> {chat_text, rows, result}."""
+    filters = plan.get("filters") or {}
+    factory = str(filters.get("factoryCode") or "").strip().upper()
+    args = plan.get("args") or {}
+    text = str(plan.get("text") or "")
+    locale = plan.get("locale") or "vi"
+    if not factory:
+        raise DmClarify("missing_factory")
+    if index_loader is None:
+        index_loader = dw_reader.kg_index
+    try:
+        index = await index_loader(factory)
+    except dw_reader.DwUnavailable:
+        raise DmClarify("warehouse_unavailable")
+    lang = _lang(locale)
+    code = str(args.get("node_code") or args.get("equipment") or args.get("line") or "").strip()
+    if code:
+        res = _kg.resolve(index, text, node_code=code)
+    else:
+        coded = _code_tokens(index, text)
+        if coded:
+            return _answer_nodes(index, coded, factory, lang)
+        res = _kg.resolve(index, text)
+    if res["status"] == "suggest":
+        raise DmClarify("node_not_found", text=ktl.cau("kg_station_suggest", lang, typed=res["query"],
+                                                       suggestion=", ".join(_kg.describe(n) for n in res["suggestions"])))
+    if res["status"] == "not_found":
+        if code or _named_node_asked(text, index) or _CODE_LIKE.search(text or ""):
+            raise DmClarify("node_not_found", text=ktl.cau("kg_not_in_catalog", lang))
+        return _factory_lines(index, factory, lang)
+    if res["status"] == "ambiguous":
+        raise DmClarify("node_ambiguous", text=ktl.cau("kg_ask_choose", lang, typed=res["query"],
+                                                       options=", ".join(_kg.describe(n) for n in res["nodes"][:5])))
+    return _answer_nodes(index, res["nodes"], factory, lang)

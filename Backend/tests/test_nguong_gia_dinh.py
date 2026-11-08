@@ -526,11 +526,27 @@ from app.planner import context_manager as CM  # noqa: E402
 src_cm = doc("app/planner/context_manager.py")
 check("G context_manager: doc 2 cho + ghi", src_cm.count('"nguong_gia_dinh": ctx.nguong_gia_dinh or {}') == 2
       and 'ctx.nguong_gia_dinh = updates["nguong_gia_dinh"] or None' in src_cm)
+# KHOAN-NHOM-0811-V7 (S2 verdict 08/11 20:35): updated_at comes from the
+# SAME mocked clock as "now" (15/10 14:00 VN): 15/10 01:00 VN stored as
+# UTC naive — 13h old, SAME VN day. The old expectation is unchanged.
+def _upd(hours_ago):
+    return (gio_vn.bay_gio() - dt.timedelta(hours=hours_ago)).astimezone(dt.timezone.utc).replace(tzinfo=None).isoformat()
+
+
 cu = {"factory_code": "DJVN1", "last_entity": "oee", "nguong_gia_dinh": {"oee": {"min": 95}},
-      "updated_at": (dt.datetime.now(dt.timezone.utc).replace(tzinfo=None) - dt.timedelta(hours=CM.CONTEXT_STALE_HOURS + 5)).isoformat()}
+      "updated_at": _upd(CM.CONTEXT_STALE_HOURS + 5)}
 con = CM._drop_if_stale(cu)
 check("G ngu canh cu: giu nha may + nguong, bo chu de", con == {"factory_code": "DJVN1",
                                                                "nguong_gia_dinh": {"oee": {"min": 95}}}, con)
+# Fresh same-day context (< stale hours) is kept whole. This case also
+# catches the age clock: read from the raw machine clock instead of
+# gio_vn.bay_gio, the mocked 15/10 stamps look ancient and it goes red.
+moi = dict(cu, updated_at=_upd(1))
+check("G ngu canh moi cung ngay: giu nguyen", CM._drop_if_stale(dict(moi)) == moi, CM._drop_if_stale(dict(moi)))
+# Different VN day (14/10): only the threshold survives (owner rule Q5 02/11).
+khac_ngay = dict(cu, updated_at=_upd(24 + CM.CONTEXT_STALE_HOURS + 5))
+check("G ngu canh khac ngay VN: chi con nguong", CM._drop_if_stale(dict(khac_ngay)) == {
+    "nguong_gia_dinh": {"oee": {"min": 95}}}, CM._drop_if_stale(dict(khac_ngay)))
 # update_context that: DB tat -> False (app noi "chua luu"); nguoi goi cu khong doi (chi them gia tri tra ve)
 import contextlib  # noqa: E402
 

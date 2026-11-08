@@ -25,6 +25,7 @@ from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.ai import khung_tra_loi as ktl  # BAI 56: MOT noi dung cau cho nguoi dung (vi/en/ko)
 from app.planner import planner
 from app.planner.chi_so import so as _so_chung
+from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
 from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
 from app.planner.planner import Planner as PlannerClass
@@ -35,6 +36,7 @@ from app.adapters.mes_api_adapter import ApiDataAdapter
 from app.adapters import mes_gateway
 from app.adapters import auth_plan as _auth_plan  # BAI 54 v5: LOI_KHAI_BAO + doc khai bao o cua vao
 from app.planner.context_manager import context_manager
+from app.planner.context_manager import bo_sung_nha_may_phien as _bo_sung_nha_may_phien  # KHOAN-LUAT-0811 B2
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner.metrics_insights import insights_generator
 # from data_engine.engine import DataEngine
@@ -217,6 +219,12 @@ _RATE_HINTS = ("tỷ lệ đạt", "achievement", "oee_pct", "oee", "availabilit
 def _num(v):
     # B65-2: mot luat doc so voi moi duong (chi_so.so). Truoc day bo moi dau phay -> "95,5" thanh 955;
     # NaN / inf / bool cung lot vao xep hang. Khong chac la so nao -> None (dong do khong duoc xep).
+    return _so_chung(v)
+
+
+def _chart_num(v):
+    # B65-2: kept name in app (the implementation lives in planner/chart_spec.py
+    # since C2) — same one number law as _num (chi_so.so): "95,5" is 95.5.
     return _so_chung(v)
 
 
@@ -423,91 +431,6 @@ def _capability_answer(text: str, locale: str) -> str:
 
 
 from app.locale_detect import effective_locale as _effective_locale  # noqa: E402
-
-
-# Chart type words, read only to pick the chart type when the LLM gave none (1B.5: routing is the LLM's).
-_CHART_TYPES = [
-    ("line", r"(\u0111\u01b0\u1eddng|duong|line\s*chart|xu\s*h\u01b0\u1edbng|xu\s*huong|trend)"),
-    ("pie", r"(tr\u00f2n|tron|pie|ph\u1ea7n\s*tr\u0103m\s*c\u01a1\s*c\u1ea5u)"),
-    ("bar", r"(c\u1ed9t|cot|bar|column)"),
-]
-# Cot dung lam truc ngang, theo do uu tien.
-_CHART_X_CANDIDATES = ("lineCode", "line", "lineName", "month", "date", "week",
-                       "model", "shift", "equipment", "process", "symptom", "partner")
-# Cot khong bao gio dung lam gia tri cot (ma/dem ky thuat).
-_CHART_Y_SKIP = {"orderCount", "version", "work_days", "so_dong", "loss_count",
-                 "productionStatusCount", "processTypeCount",
-                 # Tact time tinh bang GIAY, ve chung truc voi san luong (cai) thi
-                 # cot san luong bi dim xuong gan nhu bang 0.
-                 "avgTactTime", "tactTime", "ideal_minutes"}
-
-
-def _chart_num(v):
-    # B65-2: cung luat doc so voi _num / columns / chi_ra_top (chi_so.so) — "95,5" la 95.5, khong phai 955
-    return _so_chung(v)
-
-
-def _build_chart_spec(rows: list, text: str, ctype: str | None = None) -> dict | None:
-    """Chon kieu bieu do, truc ngang va cac cot gia tri tu chinh bang du lieu. ctype: the LLM's chart type (1B.5)."""
-    if not isinstance(rows, list) or not rows or not isinstance(rows[0], dict):
-        return None
-    cols = []
-    for r in rows:
-        if isinstance(r, dict):
-            for k in r.keys():
-                if k not in cols:
-                    cols.append(k)
-
-    if ctype in ("bar", "line", "pie"):
-        _types = ()
-    else:
-        ctype, _types = "bar", _CHART_TYPES
-    for name, pat in _types:
-        if re.search(pat, str(text or ""), re.IGNORECASE):
-            ctype = name
-            break
-
-    # Nguoi dung neu ro chieu ("theo thang") thi uu tien chieu do.
-    x = None
-    m = re.search(r"theo\s+(th\u00e1ng|thang|ng\u00e0y|ngay|line|d\u00e2y\s*chuy\u1ec1n|model|ca|m\u00e1y|may)", str(text or ""), re.IGNORECASE)
-    if m:
-        want = {"tháng": "month", "thang": "month", "ngày": "date", "ngay": "date",
-                "line": "lineCode", "dây chuyền": "lineCode", "model": "model",
-                "ca": "shift", "máy": "equipment", "may": "equipment"}.get(m.group(1).lower())
-        for c in ([want, "line", "lineName"] if want else []):
-            if c and c in cols:
-                x = c
-                break
-    if not x:
-        x = next((c for c in _CHART_X_CANDIDATES if c in cols), None)
-    if not x:
-        return None
-
-    qty_cols, pct_cols = [], []
-    for c in cols:
-        if c == x or c in _CHART_Y_SKIP or c in ("lineName", "factoryCode", "factory_code"):
-            continue
-        vals = [r.get(c) for r in rows if isinstance(r, dict)]
-        if not any(_chart_num(v) is not None for v in vals):
-            continue
-        is_pct = ("%" in c or c.lower().endswith("_pct") or c.lower().endswith("percent")
-                  or any(isinstance(v, str) and v.strip().endswith("%") for v in vals))
-        (pct_cols if is_pct else qty_cols).append(c)
-    # KHONG tron don vi tren cung mot truc: "Ty le dat" (%) ve chung voi san
-    # luong (hang chuc nghin cai) thi cot % bi di sat 0, nhin nhu khong co.
-    # Nguoi dung noi toi ty le / % / OEE thi ve cot %, con lai ve so luong.
-    wants_pct = bool(re.search(r"(t[ỷy]\s*l[ệe]|%|oee|\boa\b|\bop\b|\boq\b|ph[ầa]n\s*tr[ăa]m|percent|rate)",
-                               str(text or ""), re.IGNORECASE))
-    ys = (pct_cols or qty_cols) if wants_pct else (qty_cols or pct_cols)
-    value_type = "percent" if ys and ys is pct_cols else "number"
-    if not ys:
-        return None
-    # Bieu do tron chi doc duoc mot chuoi gia tri.
-    if ctype == "pie":
-        ys = ys[:1]
-    else:
-        ys = ys[:4]
-    return {"type": ctype, "x": x, "y": ys, "value_type": value_type}
 
 
 # Nhung thu MES KHONG co du lieu, hoac Sun co chu khong lam (PRD v1 muc 6).
@@ -3990,6 +3913,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 session_id=session_id, user_id=user_id, factory_code=factory_code, locale=locale)
             _sel_once["created"] = True
             _sel_once["ctx"] = await context_manager.get_context(session_id)
+            # KHOAN-LUAT-0811 B2 (Q5 02/11): after the day drop the first
+            # question of a new day has no factory in context; the session's
+            # own factory fills it (never overwrites, never fills when the
+            # session has none — A1 ask-back cases).
+            _sel_once["ctx"] = _bo_sung_nha_may_phien(_sel_once["ctx"], factory_code)
             # B53e4: hoi sau "tai sao may <ma top>" can line cua may top -> ban sao ngu canh (khong dua vao rewriter)
             _ctx_ts = dict(_sel_once["ctx"] or {})
             if _top_nc:
@@ -4940,6 +4868,37 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "session_id": session_id,
                 # B98+B101: co bang -> khung (truy vet theo ma, khong ky -> "hiện tại, tính đến HH:MM") lap o lap_payload
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_dec_tv, locale)}} if _kq_tv["rows"] else {}),
+            })
+
+        # KHOAN-DANH-MUC: catalogue question (KG membership/listing, no figure, no period)
+        # -> danh_muc service, 0 LLM. Unknown or ambiguous node -> the service raises
+        # DmClarify and the user is asked again; facts come only from the KG index.
+        if isinstance(tool_plan, dict) and tool_plan.get("tool") == "danh_muc":
+            from app.adapters import danh_muc_service as _dms
+
+            _fc_dm = _first_factory_code(user_input) or factory_code or (saved_ctx or {}).get("factory_code")
+            if not _fc_dm or not _is_fc(_fc_dm):
+                ask = _hoi_nha_may(locale)
+                await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
+                return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
+                        "needs_factory": True}
+            _fc_dm = str(_fc_dm).strip().upper()
+            try:
+                _kq_dm = await _dms.chay({"filters": {"factoryCode": _fc_dm}, "args": tool_plan.get("args") or {},
+                                          "text": user_input, "locale": locale})
+                _dm_txt, _dm_rows, _dm_int = _kq_dm["chat_text"], _kq_dm["rows"], "query"
+            except _dms.DmClarify as e:
+                _dm_txt, _dm_rows, _dm_int = e.text(locale), [], "clarify"
+            await context_manager.save_message(session_id=session_id, role="assistant", content=_dm_txt[:4000])
+            _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
+                       "target": None, "entity": "catalogue", "filters": {"factoryCode": _fc_dm}}
+            return JSONResponse(content={
+                "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
+                "intent": {"intent": _dm_int, "source": "danh_muc"},
+                "decision": _dec_dm,
+                "planner_result": {"data": _dm_rows, "count": len(_dm_rows)},
+                "chat_text": _dm_txt,
+                "session_id": session_id,
             })
 
         # 4.4 round 2 (G3): scan-count question at a node -> two-source scan_count service, 0 LLM.

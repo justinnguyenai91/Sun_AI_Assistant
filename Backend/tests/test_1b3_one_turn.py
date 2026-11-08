@@ -132,7 +132,7 @@ sysm, usr = (system_msg(CALLS[0]), user_msg(CALLS[0])) if CALLS else ("", "")
 check("C2_time_block", "\"thoi_gian\":{\"kieu\"" in sysm)
 check("C2_time_examples", "thoi_gian examples:" in sysm)
 check("C2_window_lines", "HISTORY (oldest first):" in usr and "SUMMARY_OLDER:" in usr and "\nNOW: " in usr)
-check("C2_prompt_size", len(sysm) + len(usr) < 12000, "chars=%d" % (len(sysm) + len(usr)))
+check("C2_prompt_size", len(sysm) + len(usr) < 12450, "chars=%d" % (len(sysm) + len(usr)))  # 12000 + 450: GS E69 allowance for the danh_muc contract + bieu_do default (KHOAN-NHOM-0811)
 
 # C3
 hist = usr.split("HISTORY (oldest first):\n", 1)[-1].split("\nSUMMARY_OLDER:", 1)[0]

@@ -204,11 +204,28 @@ check("E migration khong DROP/DELETE/UPDATE nguong", "DROP COLUMN" not in src.up
 
 # ---- hop dong: context_manager giu nguong khi ngu canh cu
 from app.planner import context_manager as CM  # noqa: E402
-old = (dt.datetime.utcnow() - dt.timedelta(hours=30)).isoformat()
+# KHOAN-NHOM-0811-V7 (S2 verdict 08/11 20:35): updated_at from the SAME
+# mocked clock as "now" (_moc = 15/10 14:00 VN): 15/10 01:00 VN stored as
+# UTC naive — 13h old, SAME VN day. The old expectation is unchanged.
+def _upd_h(hours_ago):
+    return (_moc - dt.timedelta(hours=hours_ago)).astimezone(dt.timezone.utc).replace(tzinfo=None).isoformat()
+
+
+old = _upd_h(CM.CONTEXT_STALE_HOURS + 5)
 out = CM._drop_if_stale({"factory_code": "FAC01", "last_entity": "x", "updated_at": old,
                          "nguong_gia_dinh": {"oee": {"min": 95.0}}})
 check("H ngu canh cu: giu nguong + nha may, bo phan con lai", out.get("nguong_gia_dinh") and out.get("factory_code")
       and "last_entity" not in out, out)
+# Different VN day (14/10): only the threshold survives (owner rule Q5 02/11).
+out2 = CM._drop_if_stale({"factory_code": "FAC01", "last_entity": "x",
+                          "updated_at": _upd_h(24 + CM.CONTEXT_STALE_HOURS + 5),
+                          "nguong_gia_dinh": {"oee": {"min": 95.0}}})
+check("H ngu canh khac ngay VN: chi con nguong", out2 == {"nguong_gia_dinh": {"oee": {"min": 95.0}}}, out2)
+# Fresh same-day context is kept whole (catches the age-clock mutation:
+# age from the raw machine clock makes the mocked stamps look ancient).
+_in3 = {"factory_code": "FAC01", "last_entity": "x", "updated_at": _upd_h(1),
+        "nguong_gia_dinh": {"oee": {"min": 95.0}}}
+check("H ngu canh moi cung ngay: giu nguyen", CM._drop_if_stale(dict(_in3)) == _in3, CM._drop_if_stale(dict(_in3)))
 
 # ---- cung nhan: xem khi rong
 check("X 'xem' khong ngưỡng -> noi chua co", "chưa" in G.xem({}, True).lower() or "khong" in G.xem({}, True).lower(),

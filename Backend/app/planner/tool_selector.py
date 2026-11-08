@@ -1581,7 +1581,16 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         fac = str(ctx.get("factory_code") or "").strip().upper()
     if fac:
         out["args"]["factory"] = fac
-    elif "factory" in (obj.get("missing") or []):
+    elif _factories_named(question) >= 2:
+        # Several factories named in the question stay with the multi-factory
+        # branch: it runs each permitted factory, never asks for one.
+        pass
+    else:
+        # KHOAN-NHOM-0811 group 2: every data tool needs a factory. When
+        # neither the question nor the session names one, ask back for it
+        # instead of running with no factory. The model often leaves
+        # "factory" out of its missing list when the question simply never
+        # mentions one, so the missing list alone cannot be trusted here.
         out["missing"] = ["factory"]
     # 1B-G1-v2 (replaces E10): a requires_one key survives only when
     # the frame names an object of that kind that is not identified.
@@ -2315,7 +2324,53 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
     _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
-    period = None if (moc_bat or _llm_no_period) else time_expressions.find(str(text))
+    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question. The LLM sometimes
+    # picks danh_muc for a production question whose frame then carries no metric, no period and no
+    # object. A catalogue question names no figure and no period, so a period found in the text, a
+    # metric in the frame, a real time frame, or a bare follow-up of a production table is data, not
+    # catalogue. The switch happens before the period branch so find() runs for it and the inherited-
+    # period branch keeps working; the allowed dimensions are re-read from the new tool. A genuine
+    # catalogue turn (no period in the text, no metric, no production follow-up: SR12) is untouched.
+    if str(plan.get("tool") or "") == "danh_muc":
+        _dm_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
+        if _dm_frame is None:
+            _dm_frame = khung_luot()
+        _dm_frame = _dm_frame if isinstance(_dm_frame, dict) else {}
+        _dm_metrics = [str(x).strip() for x in (_dm_frame.get("chi_so") or []) if str(x).strip()]
+        _dm_period = None if moc_bat else time_expressions.find(str(text))
+        _dm_follow = (
+            _dm_frame.get("tham_chieu_cau_truoc") is True
+            and not (_dm_frame.get("doi_tuong") or [])
+            and str(ctx.get("last_entity") or "") == "production"
+            and bool(ctx.get("last_time_from")) and bool(ctx.get("last_time_to"))
+        )
+        if moc_bat is not None or _dm_period is not None or _dm_metrics or _dm_follow:
+            _san = tool_by_name("san_luong") or {}
+            plan["tool"] = "san_luong"
+            plan["entity"] = str(_san.get("entity") or "production")
+            tool = _san
+            allowed = [str(x) for x in (_san.get("group_by") or [])]
+            if _dm_period is not None:
+                # The LLM said no period, but the text names one: the khong_co verdict is wrong.
+                time_result = None
+                _llm_no_period = False
+            logger.info("[Schema] danh_muc -> san_luong (figures question)")
+    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of
+    # time_expressions ("dang", "hien tai", "now", "currently", and the
+    # Korean markers) means today. "now" is the last-priority key, so find()
+    # returns it only when the question carries no clearer marker; any other
+    # key stays unasked-for, so a dated marker the model did not file is
+    # never smuggled in through the text. A bare status verb alone ("chay" /
+    # "running" with no "now" marker) is NOT a period and stays period-less.
+    _hieu_la_hom_nay = False
+    if moc_bat:
+        period = None
+    elif _llm_no_period:
+        _p_now = time_expressions.find(str(text))
+        period = _p_now if isinstance(_p_now, dict) and _p_now.get("key") == "now" else None
+        _hieu_la_hom_nay = period is not None
+    else:
+        period = time_expressions.find(str(text))
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
@@ -2331,11 +2386,27 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         # Cau tiep noi khong neu thoi gian -> GIU ky cua cau truoc ("thong ke theo
         # line di" sau khi dang xem thang 8). Khong co ky nao -> app.py hoi lai.
         c_from, c_to = ctx.get("last_time_from"), ctx.get("last_time_to")
-        if c_from and c_to:
+        # KHOAN-NHOM-0811 group 2 (KH13): inherit only when the turn states
+        # NO period at all (no frame time, or khong_co). When the frame
+        # states a period the engine could not resolve (khong_ro, a frame
+        # time error, an uncomputable doi_moc), inheriting the previous
+        # turn's period would answer for a different period entirely: the
+        # turn leaves its period empty and asks back for it instead. (tg
+        # alone cannot tell them apart: the khong_ro / loi branches already
+        # nulled it above, so the check reads time_result; a stated frame
+        # that failed doi_moc keeps tg a dict and is excluded by the tg test.)
+        _khong_ky = time_result is None or (isinstance(time_result, dict)
+                                            and time_result.get("kieu") == "khong_co"
+                                            and not time_result.get("loi"))
+        if c_from and c_to and tg is None and _khong_ky:
             logger.info("[Schema] giu ky cua cau truoc: %s..%s", c_from, c_to)
             # H67: the saved period may come from a planned-figures turn (full month); actual figures end today
             inherited = _cut_open_period({"from": str(c_from)[:10], "to": str(c_to)[:10]}, plan, tool, reg)
             args["from"], args["to"] = inherited["from"], inherited["to"]
+    if _hieu_la_hom_nay and args.get("from") and args.get("to"):
+        # The period-ask gate reads time_result before the text, so mark the
+        # resolved day here.
+        time_result = {"from": args["from"], "to": args["to"], "nguon": "hieu_la_hom_nay"}
     if time_result is not None:
         plan["time_result"] = time_result
     # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
@@ -3443,8 +3514,36 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         elif "missing" in rule_plan:
             del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
+        # KHOAN-NHOM-0811-V7: no ask-back gate in select() — the one gate
+        # is app._needs_period_question (B69), reading time_result.hoi_lai.
+        if rule_plan.get("kind") == "data":
+            _rtr = rule_plan.get("time_result") if isinstance(rule_plan.get("time_result"), dict) else {}
+            _ra = rule_plan.get("args") if isinstance(rule_plan.get("args"), dict) else {}
+            _rtg = _frame.get("thoi_gian") if isinstance(_frame.get("thoi_gian"), dict) else {}
+            if (not _rtr.get("hoi_lai") and not _ra.get("from") and not _ra.get("to")
+                    and bool(_rtg.get("kieu")) and _rtg.get("kieu") != "khong_co"
+                    and not _ra.get("time_window") and not (_rtr.get("from") and _rtr.get("to"))):
+                _m1 = dict(_rtr, hoi_lai="khong_ro")
+                if not _m1.get("phrase") and _rtg.get("nguyen_van"):
+                    _m1["phrase"] = _rtg["nguyen_van"]
+                rule_plan = dict(rule_plan, time_result=_m1)
         return _plan_with_frame(rule_plan, _frame)
     plan = reconcile_with_text(plan, user_input, ctx)
+    # KHOAN-NHOM-0811-V7: same single-gate rule as the rule-plan exit:
+    # an unresolvable / stated-but-unresolved frame period only sets the
+    # time_result.hoi_lai marker here; the app gate asks the question.
+    if plan.get("kind") == "data":
+        _tr2 = plan.get("time_result") if isinstance(plan.get("time_result"), dict) else {}
+        _a2 = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+        _kh2 = plan.get("khung") if isinstance(plan.get("khung"), dict) else _frame
+        _tg2 = _kh2.get("thoi_gian") if isinstance(_kh2.get("thoi_gian"), dict) else {}
+        if (not _tr2.get("hoi_lai") and not _a2.get("from") and not _a2.get("to")
+                and bool(_tg2.get("kieu")) and _tg2.get("kieu") != "khong_co"
+                and not _a2.get("time_window") and not (_tr2.get("from") and _tr2.get("to"))):
+            _m2 = dict(_tr2, hoi_lai="khong_ro")
+            if not _m2.get("phrase") and _tg2.get("nguyen_van"):
+                _m2["phrase"] = _tg2["nguyen_van"]
+            plan = dict(plan, time_result=_m2)
     if plan.get("kind") == "about_result":
         _note_display_mode(_frame)
     plan = _plan_with_frame(plan, _frame)

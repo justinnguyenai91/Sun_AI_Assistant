@@ -106,9 +106,14 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # the original commit (the user part carries NOW, so the whole blob drifts
 # every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here. Re-pinned
 # E45: tools.yaml extras in English (san_luong.detail, hoi_sau.chi_so).
-_PROMPT_HASH = "312ea57f9820d2b137503ed935a7db97690638e0be08df921182566ce5028305"
+# Re-pinned KHOAN-NHOM-0811 group 1 (08/11): new danh_muc tool (tool count
+# 19 -> 20); dem_serial contract and group_by are NOT changed here (group 3
+# scope). KHOAN-NHOM-0811-V2 (GS E69): the V2 contract trims of the other
+# tools are reverted to the original wording; only the danh_muc contract and
+# the hien_thi.bieu_do default remain as additions.
+_PROMPT_HASH = "6487062e779eb5a74481ad4be38fdec24d9abc3990a856b630e46203d9365d2e"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
-check("tools.yaml lists 19 tools", len(_TOOLS) == 19, "%d tools" % len(_TOOLS))
+check("tools.yaml lists 20 tools", len(_TOOLS) == 20, "%d tools" % len(_TOOLS))
 for _name in sorted(NAMES):
     _t = _BY_NAME[_name]
     _c = _t.get("contract")
@@ -169,7 +174,10 @@ if callable(_BLOCK_FN):
         # Budget in the brief is about 3500 chars; 19 tools x 3-4 sentences with
         # named columns and a named alternative cannot fit it, so the bound
         # here only guards against runaway growth. The measured size is in XONG.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9000,
+        # GS E69 (KHOAN-NHOM-0811-V2): ceiling raised by exactly the +450 chars
+        # granted for the added danh_muc contract (9000 + 450 = 9450); the other
+        # contracts are back to their original wording, nothing else was cut.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9450,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}

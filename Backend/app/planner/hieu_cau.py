@@ -1119,6 +1119,34 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
             out[khoa] = sub
             continue
         if khoa.endswith('nguyen_van'):
+            # C1 (KHOAN-LUAT-0811-V4): a bare-number field value (the LLM
+            # sometimes copies a date as ngay_nguyen_van=23, thang_nguyen_van=9).
+            # Keep it only when its digits occur in the question as a digit
+            # token, so the value is turn-local, never inherited. bool and
+            # non-integral floats are not numbers here.
+            if isinstance(gia, bool) or (isinstance(gia, float) and not gia.is_integer()):
+                DEM_THOI_GIAN['bo'] += 1
+                return None
+            if isinstance(gia, (int, float)):
+                _so = str(int(gia))
+                if not re.search(r"(?<!\d)" + _so + r"(?!\d)", cau_chuan or ""):
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = int(gia)
+                continue
+            # C1 (KHOAN-NHOM-0811 nhom 1): the same bare number may arrive as a
+            # digit string ("9"). _la_chuoi_con rejects a lone digit that follows
+            # "/" as a code fragment ("23/9" -> thang "9" dropped, whole frame
+            # lost), so a named-date field holding only digits takes the same
+            # digit-token rule as the int form; other strings keep the
+            # substring rule.
+            if khoa in ('ngay_nguyen_van', 'thang_nguyen_van', 'nam_nguyen_van') \
+                    and isinstance(gia, str) and gia.strip().isdigit():
+                if not re.search(r"(?<!\d)" + gia.strip() + r"(?!\d)", cau_chuan or ""):
+                    DEM_THOI_GIAN['bo'] += 1
+                    return None
+                out[khoa] = gia.strip()
+                continue
             doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
             if doan is None:
                 DEM_THOI_GIAN['bo'] += 1

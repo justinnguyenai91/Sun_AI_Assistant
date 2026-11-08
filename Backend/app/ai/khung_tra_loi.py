@@ -483,6 +483,21 @@ _CAU: Dict[str, tuple] = {
     # E50: shared KG resolver sentences (text lives in ontology.yaml khung.cau_chung).
     "kg_station_suggest": _cau_chung("kg_station_suggest"),
     "kg_ask_choose": _cau_chung("kg_ask_choose"),
+    # KHOAN-DANH-MUC: catalogue answers + grouped scan counts (text lives in ontology.yaml khung.cau_chung).
+    "dm_station_line": _cau_chung("dm_station_line"),
+    "dm_station_line_grouped": _cau_chung("dm_station_line_grouped"),
+    "dm_line_stations": _cau_chung("dm_line_stations"),
+    "dm_line_empty": _cau_chung("dm_line_empty"),
+    "dm_machine_station": _cau_chung("dm_machine_station"),
+    "dm_machine_station_noline": _cau_chung("dm_machine_station_noline"),
+    "dm_process_stations": _cau_chung("dm_process_stations"),
+    "dm_factory_lines": _cau_chung("dm_factory_lines"),
+    "dm_no_lines": _cau_chung("dm_no_lines"),
+    "dm_warehouse_unavailable": _cau_chung("dm_warehouse_unavailable"),
+    "dm_missing_factory": _cau_chung("dm_missing_factory"),
+    "dm_station_noline": _cau_chung("dm_station_noline"),
+    "dm_machine_nostation": _cau_chung("dm_machine_nostation"),
+    "dm_process_empty": _cau_chung("dm_process_empty"),
     # MUSE-B108: rerun / corrected-question note, via the shared text source.
     "rerun_previous": _cau_chung("rerun_previous"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",

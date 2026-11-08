@@ -161,7 +161,7 @@ def case_ranh():
 # Moi lan doi danh sach nay phai co ly do: con lai deu la moc luu DB / tuoi ngu canh (UTC nhat quan), khong phai "hom nay".
 GIU = {
     "app/history.py": 2,                     # utcnow() updated_at / moc so sanh trong DB
-    "app/planner/context_manager.py": 3,     # utcnow() tuoi ngu canh, so voi updated_at UTC
+    "app/planner/context_manager.py": 2,     # 2 utcnow() ghi updated_at; tuoi ngu canh doc tu gio_vn.bay_gio (KHOAN-NHOM-0811-V7, phan S2 08/11 20:35: bot mot cho lay gio)
     "app/ca_nhan.py": 1,                     # utcnow() so voi cot DB UTC
     # B64-5: semantic_resolver bo nhanh truoc/sau ngay (date.today() +/- 100 / 10 nam) -> khong con cho GIU
     # B64-8: admin_api feedback_list bo (utcnow() + 7h).date() -> gio_vn.ky_mac_dinh() -> khong con cho GIU
