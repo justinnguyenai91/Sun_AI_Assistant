@@ -266,13 +266,35 @@ def _so_theo_don_vi(s: str, don_vis: List[str], truoc: bool) -> Optional[int]:
 
 
 def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
+    # C1 (KHOAN-LUAT-0811-V4): the LLM sometimes copies a date as two bare
+    # numbers (ngay_nguyen_van=23, thang_nguyen_van=9). A bare number is a
+    # valid field value; the role names the field. bool is not a number here.
+    if isinstance(s, bool):
+        return {}
+    if isinstance(s, (int, float)):
+        if isinstance(s, float) and not s.is_integer():
+            return {}
+        n = int(s)
+        if vai_tro == "ngay" and 1 <= n <= 31:
+            return {"ngay": n}
+        if vai_tro == "thang" and 1 <= n <= 12:
+            return {"thang": n}
+        if vai_tro == "nam":
+            return {"nam": n}
+        return {}
     if not isinstance(s, str) or not s.strip():
         return {}
     t = s.strip().lower()
     # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
     m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
     if m:
-        out: Dict[str, int] = {"ngay": int(m.group(1)), "thang": int(m.group(2))}
+        a, b = int(m.group(1)), int(m.group(2))
+        # C1: "9/23" cannot be day/month (there is no month 23) -> read it
+        # as month/day. Both parts <= 12 keep the vi default day/month
+        # ("9/10" stays 9 Oct, "23/9" stays 23 Sep).
+        if b > 12 and a <= 12:
+            a, b = b, a
+        out: Dict[str, int] = {"ngay": a, "thang": b}
         if m.group(3):
             out["nam"] = int(m.group(3))
         return out

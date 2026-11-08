@@ -4,7 +4,8 @@ Context manager for maintaining conversation context across messages.
 """
 import logging
 from typing import Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from app.dw import gio_vn  # B64-2: the one VN clock source (bay_gio / hom_nay / VN)
 from app.models.database import get_db_session
 from app.models.conversation import Conversation, Message, SessionContext
 from app.cache.redis_cache import cache
@@ -34,6 +35,34 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 _CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame")
 
 
+def _ngay_vn(ts: Any) -> Optional[date]:
+    """VN calendar date of a timestamp stored UTC-naive (datetime.utcnow())
+    or tz-aware; None when unreadable. The VN offset comes from gio_vn.VN
+    (the one clock source), never a local +07. Shared by _drop_if_stale and
+    recent_turns so both use one day boundary."""
+    try:
+        dt = datetime.fromisoformat(str(ts).replace("Z", "")) if isinstance(ts, str) else ts
+    except ValueError:
+        return None
+    if not isinstance(dt, datetime):
+        return None
+    return (dt.astimezone(gio_vn.VN) if dt.tzinfo is not None
+            else dt.replace(tzinfo=timezone.utc).astimezone(gio_vn.VN)).date()
+
+
+def bo_sung_nha_may_phien(ctx: Dict[str, Any], factory_code: Any) -> Dict[str, Any]:
+    """KHOAN-LUAT-0811 B2 (Q5 02/11): after the day drop, the first question
+    of a new day has no factory in context; the session's own factory (the
+    request's, already validated by the caller) fills it, so the turn answers
+    instead of asking back. Never overwrites a factory already in context,
+    and never fills when the session has none (A1 ask-back cases)."""
+    if ctx is None:
+        return {}
+    if not ctx.get("factory_code") and factory_code:
+        ctx["factory_code"] = factory_code
+    return ctx
+
+
 def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
     if not ctx or not ctx.get("updated_at") or CONTEXT_STALE_HOURS <= 0:
         return ctx or {}
@@ -41,6 +70,19 @@ def _drop_if_stale(ctx: Dict[str, Any]) -> Dict[str, Any]:
         ts = datetime.fromisoformat(str(ctx["updated_at"]).replace("Z", ""))
     except ValueError:
         return ctx
+    # KHOAN-LUAT-0811 B2 (Q5 02/11): context (factory, period, scope) inherits
+    # only within the same VN calendar day. The first question of a new day
+    # takes its factory from the session/question, never from yesterday's
+    # conversation — even when the gap is under CONTEXT_STALE_HOURS (a 23:30
+    # turn and a 01:00 turn are 1.5h apart but different days). updated_at is
+    # stored UTC-naive (datetime.utcnow()); its VN day and today's VN day
+    # both come from gio_vn (hom_nay follows the app clock). Only the user
+    # threshold (nguong_gia_dinh, B65-3b) survives the day change.
+    ngay_ts = _ngay_vn(ts)
+    hom_nay = gio_vn.hom_nay()
+    if ngay_ts is not None and ngay_ts != hom_nay:
+        logger.info("Ngu canh sang ngay moi VN (%s -> %s) -> chi giu nguong", ngay_ts, hom_nay)
+        return {k: ctx.get(k) for k in ("nguong_gia_dinh",) if ctx.get(k)}
     age_h = (datetime.utcnow() - ts).total_seconds() / 3600
     if age_h <= CONTEXT_STALE_HOURS:
         return ctx
@@ -287,7 +329,8 @@ class ContextManager:
                 if db is None:
                     return []
                 q = (select(Message.role, Message.content, Message.request_id, Message.query_type,
-                            Message.entity, Message.execution_plan, Message.result_rows, Message.response_json)
+                            Message.entity, Message.execution_plan, Message.result_rows, Message.response_json,
+                            Message.created_at)
                      .join(Conversation, Message.conversation_id == Conversation.id)
                      .where(Conversation.session_id == session_id, chu)
                      .order_by(Message.id.desc()).limit(2 * int(limit) + 4))
@@ -297,7 +340,16 @@ class ContextManager:
         except Exception as e:
             logger.error("Error reading turns: %s", type(e).__name__)
             return []
-        rows = [r for r in reversed(rows) if not (exclude_request_id and r[2] == exclude_request_id)]
+        # KHOAN-LUAT-0811 B2 (Q5 02/11): the selector window only sees today's
+        # turns — yesterday's factory (named in a turn description) must not
+        # leak into the first question of a new day. Undated rows are kept
+        # (fail-open); dated rows outside today (VN day via gio_vn) are
+        # dropped before pairing. Message.created_at is UTC-naive (model
+        # default datetime.utcnow), which _ngay_vn converts.
+        hom_nay = gio_vn.hom_nay()
+        rows = [r for r in reversed(rows)
+                if not (exclude_request_id and r[2] == exclude_request_id)
+                and (_ngay_vn(r[8]) in (None, hom_nay))]
         turns: list = []
         for r in rows:
             if r[0] == "user":
@@ -533,6 +585,14 @@ class ContextManager:
         if filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
+        else:
+            # KHOAN-LUAT-0811-V4 B2: the template path carries the factory in
+            # params.factoryCode (the planner fills it from the request
+            # context), not in filters — without this a data turn never saves
+            # its factory and the next follow-up asks for it again.
+            _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
+            if _params.get("factoryCode"):
+                updates["factory_code"] = _params["factoryCode"]
         # B102b v2: pham vi nha may cua CA yeu cau. Cau mot nha may -> [] (xoa pham vi nhieu nha may cu, khong de
         # "con DJVN?" sau cau hai nha may bi keo ve ca hai).
         _fcs = execution_plan.get("_pham_vi_nha_may")  # planner.PHAM_VI_NHA_MAY (khong import: tranh vong)

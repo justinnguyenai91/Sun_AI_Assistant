@@ -106,9 +106,12 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # the original commit (the user part carries NOW, so the whole blob drifts
 # every minute and cannot be hashed). TOOL_SCHEMA_ENABLED=true, as here. Re-pinned
 # E45: tools.yaml extras in English (san_luong.detail, hoi_sau.chi_so).
-_PROMPT_HASH = "312ea57f9820d2b137503ed935a7db97690638e0be08df921182566ce5028305"
+# Re-pinned KHOAN-NHOM-0811 group 1 (08/11): new danh_muc tool (tool count
+# 19 -> 20) plus the V2 contract trims that keep the block within budget;
+# dem_serial contract and group_by are NOT changed here (group 3 scope).
+_PROMPT_HASH = "6487062e779eb5a74481ad4be38fdec24d9abc3990a856b630e46203d9365d2e"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
-check("tools.yaml lists 19 tools", len(_TOOLS) == 19, "%d tools" % len(_TOOLS))
+check("tools.yaml lists 20 tools", len(_TOOLS) == 20, "%d tools" % len(_TOOLS))
 for _name in sorted(NAMES):
     _t = _BY_NAME[_name]
     _c = _t.get("contract")

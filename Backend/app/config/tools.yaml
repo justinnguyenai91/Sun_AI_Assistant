@@ -46,7 +46,7 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts serials and scans instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts serials and scans instead. The detail flag lists single orders, and group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true when the user asks to list single orders (list, details, raw data)"
@@ -55,14 +55,14 @@ tools:
     entity: production_schedule
     metrics: [plan_qty, actual_production_qty]
     desc: "Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt)"
-    contract: "It returns the production schedule as a list of orders with the line, the start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for the quantities already produced, or for a question that only asks how a production plan stands, because san_luong reports planned against actual output instead."
+    contract: "It returns the production schedule as a list of orders with the line, the start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for the quantities already produced, because san_luong reports planned against actual output instead."
     group_by: []
 
   - name: loi
     entity: defect
     metrics: [defect_count, defect_percent, defect_ppm, scrap_qty, yield_rate, total_loss_qty]
     desc: "Loi san pham: so loi, ty le loi, PPM, top dang loi (symptom)"
-    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity, summed over the period. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
+    contract: "It returns defect counts, defect rates, defect parts per million, scrap quantity and total loss quantity. Use it when the question asks how many defects occurred or which defect type leads. Do not use it for the cause behind the defects, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by symptom, line, model, month, date or shift."
     group_by: [symptom, line, model, month, date, shift]
 
   - name: oee
@@ -76,21 +76,21 @@ tools:
     entity: loss_time
     metrics: [loss_minutes, downtime_hours]
     desc: "Thoi gian dung may / dung line (loss time), so lan dung"
-    contract: "It returns loss minutes, downtime hours and the number of stops, summed over the period. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
+    contract: "It returns loss minutes, downtime hours and the number of stops. Use it when the question asks how long a machine or a line stopped, or how often it stopped. Do not use it for the cause behind a stop, because hoi_sau ranks suspects with evidence instead. The group_by splits the totals by equipment, line, shift, month or process."
     group_by: [equipment, line, shift, month, process]
 
   - name: nhap_kho
     entity: goods_receipt
     metrics: [plan_qty]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
-    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
+    contract: "It returns planned and actual goods receipt quantities for purchases. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
     entity: goods_issue
     metrics: [plan_qty]
     desc: "Xuat kho cho khach / nha cung cap / noi bo"
-    contract: "It returns planned goods issue quantities for customers, suppliers and internal use, summed over the period. Use it when the question asks what left the stock, for whom, or against which plan. Do not use it for goods received into stock, because nhap_kho reports receipts with their plan instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
+    contract: "It returns planned goods issue quantities for customers, suppliers and internal use. Use it when the question asks what left the stock, for whom, or against which plan. Do not use it for goods received into stock, because nhap_kho reports receipts with their plan instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: ton_kho
@@ -102,7 +102,7 @@ tools:
   - name: can_doi_vat_tu
     entity: material_coverage
     desc: "Voi ton kho + hang dang ve thi co DU cho nhu cau khong, ma nao thieu"
-    contract: "It returns the required quantity, the available quantity and the shortage quantity per material, so the answer shows which materials fall short. Use it when the question asks whether the stock plus incoming goods covers the demand, or which material runs short. Do not use it for the stock level alone, because ton_kho reports the stock quantity per material instead."
+    contract: "It returns the required, available and shortage quantity per material. Use it when the question asks whether the stock plus incoming goods covers the demand, or which material runs short. Do not use it for the stock level alone, because ton_kho reports the stock quantity per material instead."
     group_by: []
 
   - name: nhu_cau
@@ -114,7 +114,7 @@ tools:
   - name: kiem_tra
     entity: inspection
     desc: "Thong ke kiem tra chat luong IQC / PQC / OQC: so lo, dat, NG"
-    contract: "It returns the number of inspected lots with the passed and failed quantities for incoming, in-process and outgoing checks, summed over the period. Use it when the question asks how many lots were checked, how many passed, or how many failed. Do not use it for the inspection report files, because bien_ban_kiem_tra lists the reports with their files instead. The group_by splits the counts by qc_type, material, month or date."
+    contract: "It returns the number of inspected lots with the passed and failed quantities for incoming, in-process and outgoing checks. Use it when the question asks how many lots were checked, how many passed, or how many failed. Do not use it for the inspection report files, because bien_ban_kiem_tra lists the reports with their files instead. The group_by splits the counts by qc_type, material, month or date."
     group_by: [qc_type, material, month, date]
 
   - name: bien_ban_kiem_tra
@@ -126,19 +126,19 @@ tools:
   - name: bao_tri
     entity: maintenance
     desc: "Thong ke bao tri: da lam, dung han, ty le"
-    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how much maintenance was done, what is due, or how the completion rate stands. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month, and when the question names a machine or a station, the counts are limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the counts cover the whole factory."
+    contract: "It returns maintenance counts with the planned and finished jobs and their completion rate. Use it when the question asks how much maintenance was done or is due, or what the completion rate is. Do not use it for the dated plan of each machine, because lich_bao_tri lists the planned date and the done state instead. The group_by splits the counts by equipment or month, and a named machine or station limits the counts to its machines (a station gives all its machines); with none named, the counts cover the whole factory."
     group_by: [equipment, month]
 
   - name: lich_bao_tri
     entity: maintenance_schedule
     desc: "Lich bao tri tung may: ngay ke hoach, da lam chua, qua han chua lam"
-    contract: "It returns the maintenance plan for each machine with the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. There is no grouping for this plan, and when the question names a machine or a station, the plan is limited to filters.equipmentCodes, the codes the resolver returns (a station gives all its machines); with no machine or station named, the plan covers the whole factory."
+    contract: "It returns the maintenance plan for each machine: the planned date, whether the job is done, and whether it is overdue. Use it when the question asks when a machine is due for maintenance, or which jobs are overdue. Do not use it for maintenance totals, because bao_tri reports the planned and finished counts instead. There is no grouping for this plan, and a named machine or station limits it to that machine or its machines (a station gives all its machines); with none named, the plan covers the whole factory."
     group_by: []
 
   - name: hang_dang_ve
     entity: inbound_delivery
     desc: "Hang dang tren duong ve: ETA, qua han chua ve, da ve trong ky | PO mua / don dat hang mua"
-    contract: "It returns incoming deliveries with the delivery quantity, the expected arrival time, and whether each one is late or already arrived in the period. Use it when the question asks which purchase orders are still on the way, or when they arrive. Do not use it for goods already received into stock, because nhap_kho reports receipts with their plan instead."
+    contract: "It returns incoming deliveries with their expected arrival time, and whether each one is late or already arrived in the period. Use it when the question asks which purchase orders are still on the way, or when they arrive. Do not use it for goods already received into stock, because nhap_kho reports receipts with their plan instead."
     group_by: []
 
   # B11b2: cau "vi sao / tai sao / nguyen nhan" loi hoac dung may cua MOT line thuong duoc nhan bang luat
@@ -146,7 +146,7 @@ tools:
   - name: hoi_sau
     entity: root_cause
     desc: "VI SAO / LY DO loi (ca ten dang loi) / dung may cua MOT line tang, nhieu trong mot ky: nghi pham xep hang kem bang chung (kho ban sao)"
-    contract: "It returns a ranked list of suspects for the defects or the stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence."
+    contract: "It returns a ranked list of suspects for the defects or stops of one line, each with a score and the evidence behind it. Use it when the question asks why defects or stops rose on one line in a period. Do not use it for plain defect totals, because loi reports defect counts and rates instead. The chi_so parameter says whether the question asks about defects or stops, so the ranking uses the matching evidence."
     group_by: []
     extra:
       chi_so: "loi | dung - cause of product defects or of machine stops"
@@ -157,6 +157,13 @@ tools:
     entity: trace
     desc: "TRUY VET theo MA nhan / lo: nhan san pham -> PO -> lo vat tu -> NCC (nguoc), hoac lo / nhan vat tu da dung vao PO / san pham nao (xuoi). Can ma cu the, kho ban sao"
     contract: "It returns the chain from a label or a lot back to its purchase order, material lot and supplier, or forward to the orders and products that used it. Use it when the question asks where a labelled product or a material lot came from, or where it was used. Do not use it for counting serials, because dem_serial counts serials and scans instead."
+    group_by: []
+
+  # KHOAN-DANH-MUC: catalogue question read from the KG (no figure, no period); the LLM picks it by contract, the service reads the KG.
+  - name: danh_muc
+    entity: catalogue
+    desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
+    contract: "It returns catalogue facts from the KG: a station's line, a line's stations, machines, the lines of a factory, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity or period. Do not use it when the question asks how much was produced, how many scans were recorded, or names a period, because san_luong reports production and dem_serial counts scans instead."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
@@ -174,5 +181,5 @@ tools:
   - name: tra_kho
     entity: warehouse_query
     desc: "So lieu KY DA DONG (thang truoc tro ve) chi kho ban sao co: so LUOT QUET / so lan quet tem (dem lan quet, khac san luong), ton cuoi ky tung thang da qua, loi theo linh kien / input_type, dung may theo tram / hop le, lenh theo ngay ke hoach + trang thai; hoac so ky da dong ma cong cu tren khong tra loi duoc. Sun tu viet truy van tren kho, tu chia theo ca / ngay / thang / line trong truy van (khong can group_by). KHONG dung cho so hom nay / thang dang chay"
-    contract: "It returns rows from the replica warehouse for closed periods, such as scan counts, month-end stock, defects by part or input type, machine stops by station, and orders by planned date and state. Use it only when the question asks for a closed period (a month already ended) that no other tool describes, such as month-end stock, defects by part or input type, or machine stops by station. Do not use it for today or the running month, because san_luong reports the current production figures instead."
+    contract: "It returns rows from the replica warehouse for closed periods, such as scan counts, month-end stock, defects, machine stops and orders by planned date and state. Use it only when the question asks for a closed period (a month already ended) that no other tool describes, such as month-end stock, defects by part or input type, or machine stops by station. Do not use it for today or the running month, because san_luong reports the current production figures instead."
     group_by: []

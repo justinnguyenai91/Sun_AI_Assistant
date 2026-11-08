@@ -1364,7 +1364,7 @@ khung:
       "phep_tinh.loai": "Calculation kind."
       "phep_tinh.muc_tieu_nguyen_van": "Target number span, as typed."
       "hien_thi.ten_ma": "Whether to show names or codes."
-      "hien_thi.bieu_do": "Chart type, when asked for a chart."
+      "hien_thi.bieu_do": "Chart type, when asked for a chart. Use default if no type is named; code picks it."
       "hien_thi.an_cot": "Columns to hide, only when asked."
       "nguong.che_do": "Threshold mode."
       "nguong.nguyen_van": "Threshold spans, as typed."
@@ -1384,6 +1384,21 @@ khung:
     # E50: near-name suggestion and multi-match choice for the shared KG resolver (kg_station_resolver).
     kg_station_suggest: {vi: "Không có trạm %(typed)s. Có phải bạn muốn: %(suggestion)s?", en: "There is no station %(typed)s. Did you mean: %(suggestion)s?", ko: "%(typed)s 스테이션이 없습니다. 혹시 %(suggestion)s을(를) 말씀하시는 건가요?"}
     kg_ask_choose: {vi: "%(typed)s khớp nhiều trạm/máy. Bạn chọn một trong các tên sau: %(options)s", en: "%(typed)s matches several stations/machines. Please pick one: %(options)s", ko: "%(typed)s이(가) 여러 스테이션/설비와 일치합니다. 다음 중 하나를 선택해 주세요: %(options)s"}
+    # KHOAN-DANH-MUC: catalogue answers (danh_muc_service) and grouped scan counts (dem_serial_service).
+    dm_station_line: {vi: "Trạm %(station)s thuộc line %(line)s.", en: "Station %(station)s belongs to line %(line)s.", ko: "%(station)s 스테이션은 %(line)s 라인에 속합니다."}
+    dm_station_line_grouped: {vi: "Các trạm %(stations)s cùng thuộc line %(line)s.", en: "Stations %(stations)s all belong to line %(line)s.", ko: "%(stations)s 스테이션은 모두 %(line)s 라인에 속합니다."}
+    dm_line_stations: {vi: "Line %(line)s có %(n)d trạm: %(stations)s.", en: "Line %(line)s has %(n)d stations: %(stations)s.", ko: "%(line)s 라인에는 %(n)d개의 스테이션이 있습니다: %(stations)s."}
+    dm_line_empty: {vi: "Line %(line)s chưa có trạm nào trong danh mục.", en: "Line %(line)s has no stations in the catalogue yet.", ko: "%(line)s 라인에는 아직 목록에 스테이션이 없습니다."}
+    dm_machine_station: {vi: "Máy %(machine)s đặt ở trạm %(station)s (line %(line)s).", en: "Machine %(machine)s is placed at station %(station)s (line %(line)s).", ko: "%(machine)s 설비는 %(station)s 스테이션(%(line)s 라인)에 있습니다."}
+    dm_machine_station_noline: {vi: "Máy %(machine)s đặt ở trạm %(station)s.", en: "Machine %(machine)s is placed at station %(station)s.", ko: "%(machine)s 설비는 %(station)s 스테이션에 있습니다."}
+    dm_process_stations: {vi: "Công đoạn %(process)s có %(n)d trạm: %(stations)s.", en: "Process %(process)s has %(n)d stations: %(stations)s.", ko: "%(process)s 공정에는 %(n)d개의 스테이션이 있습니다: %(stations)s."}
+    dm_factory_lines: {vi: "Nhà máy %(factory)s có %(n)d line: %(lines)s.", en: "Factory %(factory)s has %(n)d lines: %(lines)s.", ko: "%(factory)s 공장에는 %(n)d개의 라인이 있습니다: %(lines)s."}
+    dm_no_lines: {vi: "Nhà máy %(factory)s chưa có line nào trong danh mục.", en: "Factory %(factory)s has no lines in the catalogue yet.", ko: "%(factory)s 공장에는 아직 목록에 라인이 없습니다."}
+    dm_warehouse_unavailable: {vi: "Kho dữ liệu hiện không truy cập được nên tôi chưa tra được danh mục. Bạn thử lại sau giúp tôi.", en: "The data warehouse is currently unavailable, so I could not look up the catalogue yet. Please try again later.", ko: "데이터 웨어하우스에 현재 액세스할 수 없어 목록을 조회하지 못했습니다. 나중에 다시 시도해 주세요."}
+    dm_missing_factory: {vi: "Bạn cho mình biết nhà máy (TMS/DJVN) nhé.", en: "Please tell me the factory (TMS/DJVN).", ko: "공장(TMS/DJVN)을 알려 주세요."}
+    dm_station_noline: {vi: "Trạm %(station)s chưa gắn với line nào trong danh mục.", en: "Station %(station)s is not attached to any line in the catalogue yet.", ko: "%(station)s 스테이션은 아직 목록의 어떤 라인에도 속해 있지 않습니다."}
+    dm_machine_nostation: {vi: "Máy %(machine)s chưa gắn với trạm nào trong danh mục.", en: "Machine %(machine)s is not attached to any station in the catalogue yet.", ko: "%(machine)s 설비는 아직 목록의 어떤 스테이션에도 속해 있지 않습니다."}
+    dm_process_empty: {vi: "Công đoạn %(process)s chưa có trạm nào trong danh mục.", en: "Process %(process)s has no stations in the catalogue yet.", ko: "%(process)s 공정에는 아직 목록에 스테이션이 없습니다."}
     scope_ca_chua_loc: {vi: "Chưa lọc được theo ca cho số này: số trên bảng là số cả kỳ, không phải số của riêng ca đó.", en: "Could not filter this figure by shift: the table shows the whole-period figure, not that shift's figure.", ko: "이 수치를 교대별로 필터링하지 못했습니다: 표의 수치는 해당 교대의 수치가 아니라 전체 기간의 수치입니다."}
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}
@@ -1501,7 +1516,7 @@ khung:
                               nxt: [tồn trong kho, ton trong kho, trong kho, warehouse stock, "창고 재고"]}}
     nguon_nhu_cau: {cong_cu: [can_doi_vat_tu, nhu_cau], gia_tri: {giao_hang: shipping},
                     phrases: {giao_hang: [giao hàng, giao hang, giao cho, khách hàng, khach hang, customer, shipping, xuất hàng, xuat hang, "납품 계획", "출하 계획"]}}
-  hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie]}
+  hien_thi: {ten_ma: [ten, ma, ca_hai], bieu_do: [bar, line, pie, default]}
   chi_so_them: [so_serial, so_luot_quet]
   chua_hieu_loai: [ky, doi_tuong, pham_vi, khac, chi_so]
   max_metrics_per_question: 3

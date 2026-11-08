@@ -1857,6 +1857,14 @@ UNIT = [
     # run_all chuan: moi bo dang ky dung MOT file (bo gop 3 file bi S2 bat o vong 4 — file sau bi bo qua)
     ("MUSE-44V2-G3 — 4.4 round 2: scan_count service + routing",
      ["tests/test_44v2_g3_scan_count.py"], ""),
+    # KHOAN-NHOM-0811 group 1 (08/11): harvest — C1 bare-number dates, B2 new-day
+    # session factory (gio_vn), danh_muc catalogue service + guard (fake KG).
+    ("KHOAN-NHOM-0811-V1 — group 1 harvest: C1 dates + B2 day/factory + danh_muc",
+     ["tests/test_khoan_nhom1.py"], ""),
+    # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,
+    # code picks the type from the data (time -> line, share -> pie, groups -> bar).
+    ("KHOAN-DANH-MUC-V3 C2 — chart default: every metric x named/unnamed x vi/en/ko",
+     ["tests/test_chart_default.py"], ""),
     ("MUSE-44V2-G4 — 4.4 round 2: fact_scan_all_process + scan_all_serials reader",
      ["tests/test_44v2_g4_scan_all.py"], ""),
     ("MUSE-44V2-CHAP-NHAN — 4.4 round 2: lead acceptance (both sources, gap, axis, no-machine)",
