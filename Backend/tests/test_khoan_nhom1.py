@@ -72,6 +72,31 @@ _k2 = hc.kiem_khung_thoi_gian({"kieu": "ngay_ten", "nguyen_van": "23/9", "ngay_n
 check("C1 frame drops a bare number not typed in the question",
       isinstance(_k2, dict) and _k2.get("ngay_nguyen_van") != 24, _k2)
 
+# ---------------------------------------------------------------- 1a2: C1 ticket chain (digit-string date fields)
+# The full ticket chain keeps a named-date frame whose month arrives as a
+# digit string after "/" ("23/9"); a digit string absent from the question
+# still drops the frame.
+def _chuoi_kiem(ngay, thang, cau):
+    llm = {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": ["plan_qty"],
+           "nha_may": "DJVN", "nha_may_nguyen_van": "DJVN",
+           "thoi_gian": {"kieu": "ngay_ten", "nguyen_van": "23/9",
+                         "ngay_nguyen_van": ngay, "thang_nguyen_van": thang,
+                         "nam_nguyen_van": ""},
+           "doi_tuong": [{"loai": "bo_phan", "nguyen_van": "bo phan ASS"}]}
+    from app.planner import ticket_adapter, hieu_cau
+    out = hieu_cau.kiem_khung(ticket_adapter.to_legacy_obj(llm), cau, {})
+    return (out or {}).get("thoi_gian")
+
+
+_CAU_239 = "ket qua san xuat cua 23/9 bo phan ASS nha may DJVN"
+_tg = _chuoi_kiem("23", "9", _CAU_239)
+check("C1 chain keeps ngay_ten frame for digit-string 23/9",
+      bool(_tg) and _tg.get("ngay_nguyen_van") == "23" and _tg.get("thang_nguyen_van") == "9", _tg)
+check("C1 chain drops frame when the day digit is absent from the question",
+      _chuoi_kiem("25", "9", _CAU_239) is None)
+check("C1 chain drops frame when the month digit is absent from the question",
+      _chuoi_kiem("23", "7", _CAU_239) is None)
+
 # ---------------------------------------------------------------- 1b: B2 new VN day
 check("B2 _ngay_vn UTC-naive 16:30 stays same VN day", cm._ngay_vn("2026-09-18T16:30:00") == date(2026, 9, 18), cm._ngay_vn("2026-09-18T16:30:00"))
 check("B2 _ngay_vn UTC-naive 17:30 is next VN day", cm._ngay_vn("2026-09-18T17:30:00") == date(2026, 9, 19), cm._ngay_vn("2026-09-18T17:30:00"))
