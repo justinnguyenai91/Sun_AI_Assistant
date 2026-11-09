@@ -87,6 +87,29 @@ check("no metric and no station stays san_luong", ts.reconcile_with_text(
 check("station word alone without breakdown or object stays san_luong", ts.reconcile_with_text(
     _plan("san_luong", chi=["actual_production_qty"]),
     "san luong cac tram hom nay bao nhieu", {}).get("tool") == "san_luong")
+# V12: the slipped shape — the frame adds a companion quantity the counter
+# does not carry (plan_qty) next to the actual output, while the text asks
+# for a per-station split. The split is still a serial count. A ratio extra
+# (yield, plan attainment) or a plan-only split keeps san_luong.
+check("per-station split with plan companion -> dem_serial", ts.reconcile_with_text(
+    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], dims=["line", "process"]),
+    "sang nay san luong tung tram ra sao", {}).get("tool") == "dem_serial")
+check("per-station split with plan companion via station dim -> dem_serial", ts.reconcile_with_text(
+    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], dims=["tram"]),
+    "san luong sang nay theo tram", {}).get("tool") == "dem_serial")
+check("per-station split with attainment ratio stays san_luong", ts.reconcile_with_text(
+    _plan("san_luong", chi=["actual_production_qty", "plan_attainment_percent"]),
+    "sang nay san luong tung tram ra sao", {}).get("tool") == "san_luong")
+check("per-station split with yield ratio stays san_luong", ts.reconcile_with_text(
+    _plan("san_luong", chi=["actual_production_qty", "yield_rate"]),
+    "sang nay san luong tung tram ra sao", {}).get("tool") == "san_luong")
+check("plan-only per-station split stays san_luong", ts.reconcile_with_text(
+    _plan("san_luong", chi=["plan_qty"]),
+    "sang nay ke hoach tung tram ra sao", {}).get("tool") == "san_luong")
+check("plan companion without a split stays san_luong", ts.reconcile_with_text(
+    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], objs=[{"nguyen_van": "line CA99", "loai": "line"}]),
+    "san luong va ke hoach line CA99 sang nay", {}).get("tool") == "san_luong")
+
 check("switched plan drops production group_by", ts.reconcile_with_text(
     _plan("san_luong", chi=["actual_production_qty"], objs=_ST),
     "san luong tram Han Day hom nay bao nhieu", {}).get("args", {}).get("group_by") in (None, []))

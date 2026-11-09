@@ -2166,9 +2166,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
     _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
-    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question. A period found
-    # in the text, a metric in the frame, a real time frame, or a bare follow-up of a production
-    # table is data, not catalogue; a genuine catalogue turn (SR12) is untouched.
+    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question (period in the text, a metric in the frame, a real time frame, or a bare follow-up of a production table); a genuine catalogue turn (SR12) is untouched.
     if str(plan.get("tool") or "") == "danh_muc":
         _dm_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
         if _dm_frame is None:
@@ -2193,25 +2191,26 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 time_result = None
                 _llm_no_period = False
             logger.info("[Schema] danh_muc -> san_luong (figures question)")
-    # Group 3 (V10): output AT a station is counted by serial scans, not by the production
-    # aggregate (which has no station dimension). A san_luong plan whose metrics dem_serial also
-    # carries, naming a station/process object or asking a per-station breakdown, is a serial
-    # count; the service resolves the station against the KG (E46: a named station is enough).
+    # Group 3 (V10, V12): output AT a station is counted by serial scans, not by the production aggregate (no station dimension); the service resolves the station against the KG (E46: a named station is enough).
     if str(plan.get("tool") or "") == "san_luong":
         _st_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
         _st_metrics = [str(x).strip() for x in (_st_frame.get("chi_so") or []) if str(x).strip()]
         _dem = tool_by_name("dem_serial") or {}
+        _dem_metrics = [str(x) for x in (_dem.get("metrics") or [])]
         _st_dims = [str(x).strip().lower() for x in ((_st_frame.get("chia_theo") or []) + (_st_frame.get("chieu") or []))]
-        _st_named = any(isinstance(o, dict) and str(o.get("loai") or "").strip().lower() in ("tram", "cong_doan")
-                        and str(o.get("nguyen_van") or "").strip() for o in (_st_frame.get("doi_tuong") or []))
+        _st_named = any(isinstance(o, dict) and str(o.get("loai") or "").strip().lower() in ("tram", "cong_doan") and str(o.get("nguyen_van") or "").strip() for o in (_st_frame.get("doi_tuong") or []))
         from .ten_goi_map import chuan as _st_chuan
-        if _st_metrics and all(m in (_dem.get("metrics") or []) for m in _st_metrics) and (
-                _st_named or "tram" in _st_dims or "station" in _st_dims or _STATION_SPLIT_RE.search(_st_chuan(str(text)))):
+        _st_split = "tram" in _st_dims or "station" in _st_dims or bool(_STATION_SPLIT_RE.search(_st_chuan(str(text))))
+        _st_extra = [m for m in _st_metrics if m not in _dem_metrics]
+        if _st_extra and _st_split:
+            # V12: an explicit per-station split stays a serial count when the extra metrics are companion quantities the counter does not carry (ontology rollup "count", e.g. plan_qty); a ratio extra keeps san_luong.
+            _onto = (getattr(reg, "_doc", None) or {}).get("metrics") or {}
+            if all(str((_onto.get(m) or {}).get("rollup") or "") == "count" for m in _st_extra):
+                _st_extra = []
+        if _st_metrics and not _st_extra and any(m in _dem_metrics for m in _st_metrics) and (_st_named or _st_split):
             plan["tool"], plan["entity"], tool, allowed = "dem_serial", str(_dem.get("entity") or "serial_count"), _dem, []
             logger.info("[Schema] san_luong at a station -> dem_serial")
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions
-    # means today; find() returns it only when no clearer marker is present. A bare status verb
-    # alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
+    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
     _hieu_la_hom_nay = False
     if moc_bat:
         period = None

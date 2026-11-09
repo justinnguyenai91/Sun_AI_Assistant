@@ -248,8 +248,8 @@ _dm_tool = ts.tool_by_name("danh_muc")
 check("DM tool registered with no grouping", _dm_tool is not None and list(_dm_tool.get("group_by") or []) == [], _dm_tool)
 check("DM contract states quantity and period boundary",
       _dm_tool is not None and "quantity" in _dm_tool["contract"] and "period" in _dm_tool["contract"], _dm_tool)
-# E69 ceiling is 9000 + 450 for the added danh_muc contract (GS E83), not the raw block size.
-check("DM contract block within 9450 chars", len(ts.tool_contract_block()) <= 9450, len(ts.tool_contract_block()))
+# E69 ceiling is 9000 + 450 for the added danh_muc contract (GS E83) + 100 for the V8 tool-choice boundaries (GS E85) = 9550, not the raw block size.
+check("DM contract block within 9550 chars", len(ts.tool_contract_block()) <= 9550, len(ts.tool_contract_block()))
 
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))

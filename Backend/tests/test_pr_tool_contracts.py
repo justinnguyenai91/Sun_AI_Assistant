@@ -177,7 +177,9 @@ if callable(_BLOCK_FN):
         # GS E69 (KHOAN-NHOM-0811-V2): ceiling raised by exactly the +450 chars
         # granted for the added danh_muc contract (9000 + 450 = 9450); the other
         # contracts are back to their original wording, nothing else was cut.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9643,  # 9450 + 193: E71 tool-choice boundaries in the danh_muc / san_luong / lich_san_xuat / nhap_kho contracts (KHOAN-NHOM-0811-V8, S2/GS to approve)
+        # GS E85 (KHOAN-NHOM-0811-V12): ceiling is 9450 + 100 for the V8 tool-choice
+        # boundaries = 9550 (supersedes the interim 9643 figure of E71).
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9550,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
