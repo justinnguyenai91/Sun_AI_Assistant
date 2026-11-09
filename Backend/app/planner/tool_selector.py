@@ -2208,7 +2208,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 time_result = None
                 _llm_no_period = False
             logger.info("[Schema] danh_muc -> san_luong (figures question)")
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
+    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less. A continuation turn mints no today basis from the "now" key either (GS E105, same rule as the adapter and the frame check): its period comes from the conversation, or the period gate asks.
     _hieu_la_hom_nay = False
     if moc_bat:
         period = None
@@ -2218,6 +2218,8 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _hieu_la_hom_nay = period is not None
     else:
         period = time_expressions.find(str(text))
+    if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
+        period, _hieu_la_hom_nay = None, False
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:

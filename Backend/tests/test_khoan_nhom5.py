@@ -319,6 +319,20 @@ check("V3 that moc resolves from the named month's first day to today",
       isinstance(_rg, dict) and str(_rg.get("from"))[:10] == "2026-10-01"
       and str(_rg.get("to"))[:10] == "2026-10-20", _rg)
 
+# --- V3 rule 8 (selector text path): the deictic "now" key is the
+# only text-mined basis a continuation turn loses; an explicit period
+# word keeps its own key. The guard itself is pinned as a contract on
+# the selector source (the select() path needs the full app to run).
+from app.planner import time_expressions as _te
+check("V3 find() classifies the deictic follow-up wording as key 'now'",
+      (_te.find("Vậy thì hiện tại thì sao") or {}).get("key") == "now")
+check("V3 find() classifies an explicit today word as key 'today' (not 'now')",
+      (_te.find("còn hôm nay thì sao") or {}).get("key") == "today")
+from pathlib import Path as _Path
+_ts_src = (_Path(__file__).resolve().parents[1] / "app" / "planner" / "tool_selector.py").read_text(encoding="utf-8")
+check("V3 selector drops a 'now' text period for a continuation turn frame",
+      'period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True' in _ts_src)
+
 # --- V3 rule 7 (SR07 shape): an intraday window whose BOTH hours the
 # user named is a complete period on its day — it resolves at any
 # current time. Controls: a window ending "now" whose named start is
