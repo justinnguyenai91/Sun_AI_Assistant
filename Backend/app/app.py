@@ -3929,35 +3929,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # history window); context markers are never evidence.
             # session_id here is the id already validated for this user above, so
             # another user's table is never read.
-            _ctx_ts["has_last_result_table"] = False
-            # Evidence = "a result table is stored for this session". With a MES
-            # token the table is read through get_last_result (B102 one source);
-            # a stored table that get_last_result currently withholds (stale
-            # period marker) still counts as evidence via co_last_result, because
-            # the selector must not divert the follow-up to a topic question -
-            # the chart gate re-reads through get_last_result and answers for
-            # the withheld table itself. Without a token get_last_result must
-            # NOT be called at all (B111): it raises CanDangNhapMes and
-            # auth_plan records that declaration error even when caught
-            # (loi_khai_bao_bi_nuot), which would turn even a greeting into the
-            # login-required reply; so a no-token turn probes existence only
-            # (co_last_result) and the downstream read through
-            # get_last_result produces the login-required answer.
+            # E51 #7 (B102): prior-table evidence for the selector as a plain
+            # fact, read by turn_record.has_prior_table (single source; the
+            # declaration-error re-raise lives there, R4 BAI 54 v5).
             # _mes_user_token comes from token_neu_co() above, which answers
             # None for a no-token turn without recording anything.
-            from app.cache.redis_cache import cache as _rc_prior
-            try:
-                if _mes_user_token:
-                    _ctx_ts["has_last_result_table"] = bool(await _rc_prior.get_last_result(session_id))
-                if not _ctx_ts["has_last_result_table"]:
-                    _ctx_ts["has_last_result_table"] = bool(await _rc_prior.co_last_result(session_id))
-            except Exception as _e_prior:  # noqa: BLE001
-                if isinstance(_e_prior, _auth_plan.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
-                # Evidence only: an unreadable store means "no evidence of
-                # prior data", never a failed turn. Paths that truly need the
-                # table (chart gate, data tools) still raise their own
-                # login/data errors where they read it.
-                logger.warning("[Schema] last-result evidence failed: %s -> no prior table", type(_e_prior).__name__)
+            from app.planner import turn_record as _tr_prior
+            _ctx_ts["has_last_result_table"] = await _tr_prior.has_prior_table(session_id, _mes_user_token)
             if _ts_once.context_turns():
                 # 1B.3: window of the last N turns (question + one-line description, no numbers). The window only
                 # enriches the one call: unreadable history -> the selector runs without it, never a busy reply.

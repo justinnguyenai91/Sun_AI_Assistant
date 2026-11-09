@@ -288,6 +288,42 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
     return rec
 
 
+async def has_prior_table(session_id: Any, mes_user_token: Any) -> bool:
+    """E51 #7 (B102): evidence of prior data for a chart request - True when a
+    result table is stored for this session. session_id is the id already
+    validated for this user by the caller, so another user's table is never
+    read. The selector adds the second evidence itself (a table on screen in
+    the history window); context markers are never evidence.
+    With a MES token the table is read through get_last_result (B102 one
+    source); a stored table that get_last_result currently withholds (stale
+    period marker) still counts as evidence via co_last_result, because the
+    selector must not divert the follow-up to a topic question - the chart
+    gate re-reads through get_last_result and answers for the withheld table
+    itself. Without a token get_last_result must NOT be called at all (B111):
+    it raises CanDangNhapMes and auth_plan records that declaration error
+    even when caught (loi_khai_bao_bi_nuot), which would turn even a greeting
+    into the login-required reply; so a no-token turn probes existence only
+    (co_last_result) and the downstream read through get_last_result produces
+    the login-required answer.
+    Evidence only: an unreadable store means "no evidence of prior data",
+    never a failed turn - paths that truly need the table (chart gate, data
+    tools) still raise their own login/data errors where they read it. A
+    declaration error surfaces instead (R4, BAI 54 v5)."""
+    from app.cache.redis_cache import cache as _rc_prior
+    has = False
+    try:
+        if mes_user_token:
+            _rows_prior = await _rc_prior.get_last_result(session_id)
+            has = bool(_rows_prior)
+        if not has:
+            has = bool(await _rc_prior.co_last_result(session_id))
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, _ap_kb.LOI_KHAI_BAO):  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            raise
+        logger.warning("[Schema] last-result evidence failed: %s -> no prior table", type(e).__name__)
+    return has
+
+
 async def record_display_mode(session_id: Any, frame: Any) -> None:
     """Record the display mode of a display turn into the stored scope frame, merged
     over what is already stored. The app calls this when the plan of an
@@ -353,7 +389,8 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                 {"hien_thi": {"ten_ma": _display_mode_save.strip()}}, "about_result")
             h.setdefault("updates", {})["last_scope_frame"] = _scope
         except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
-            if isinstance(e, _ap_kb.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+            if isinstance(e, _ap_kb.LOI_KHAI_BAO):  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                raise
             logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)
     if planner is None and not h.get("updates"):
         return rec
@@ -388,7 +425,8 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         _upd["last_scope_frame"] = _nsf(
                             _cur_scope, {"hien_thi": _staged_ht} if isinstance(_staged_ht, dict) else {}, "about_result")
                 except Exception as e:  # noqa: BLE001 - merging never breaks the save
-                    if isinstance(e, _ap_kb.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                    if isinstance(e, _ap_kb.LOI_KHAI_BAO):  # R4 (BAI 54 v5): declaration errors surface, never swallowed
+                        raise
                     logger.warning("[TurnRecord] re-merging display mode failed: %s", type(e).__name__)
             await context_manager.update_context(sid, _upd)
     except Exception as e:  # noqa: BLE001 - saving state never breaks the answer
