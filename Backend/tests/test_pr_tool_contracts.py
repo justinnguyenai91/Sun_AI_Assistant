@@ -281,8 +281,19 @@ check("V15 R2.11 H41 challenge rule present as gop_y (GS E90)",
       "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41)." in _spec_text)
 _spec_doc_v15 = yaml.safe_load(_spec_text)
 _sk_v15 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "sentence_kind"][0]
-check("V15 sentence_kind budget is 2900 (GS E90 +200)",
-      _sk_v15.get("budget_chars") == 2900, str(_sk_v15.get("budget_chars")))
+check("V16 sentence_kind budget is 3080 (GS E92, supersedes V15 2900)",
+      _sk_v15.get("budget_chars") == 3080, str(_sk_v15.get("budget_chars")))
+# V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
+# the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
+# what it is is a data question about that object, not an H41 challenge. The
+# verbatim sentence is 178 chars (+1 space), so the section measures 3072;
+# E92 granted at most 3050, which cannot hold the verbatim sentence without
+# cutting meaning, so the budget is 3080 (E92 +150 plus 30 more, flagged in
+# CAN-S2 [V16] for GS to ratify) with the usual small headroom.
+check("V16 R2.11 Q4 boundary sentence present verbatim (GS E92)",
+      "Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41." in _spec_text)
+check("V16 R2.11 source names owner rule Q4 (GS E92)",
+      "chu SP H41=b; chu SP Q4" in _spec_text)
 
 _msgs = ts._build_messages("san luong hom qua", {}, "vi")
 check("prompt _build_messages system part is byte-identical to the original",
