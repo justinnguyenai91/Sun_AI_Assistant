@@ -221,9 +221,18 @@ check("E71 san_luong covers lines running",
       "lines were running" in str(_BY_NAME["san_luong"].get("contract") or ""))
 check("E71 lich_san_xuat excludes factory/period-only follow-ups",
       "follow-up only switches the factory or the period" in _third_sentence("lich_san_xuat"))
-check("E71 nhap_kho excludes missed-load remarks",
-      "missed load" in _third_sentence("nhap_kho")
-      and "no receipt figure" in _third_sentence("nhap_kho"))
+# V9 (GS E80 (a)) supersedes the E71 nhap_kho sentence: the per-case
+# missed-load clause is removed from the contract and replaced by the
+# general chat rule in prompt_spec R2.4 (remark / complaint / why-question
+# that asks for no figure is chao_hoi).
+check("V9 nhap_kho has no missed-load clause",
+      "missed load" not in str(_BY_NAME["nhap_kho"].get("contract") or ""))
+_spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
+check("V9 R2.4 carries the general no-figure chat rule",
+      "A remark, complaint or why-question that asks for no figure is `chao_hoi` too." in _spec_text)
+check("V9 R3.8 present-tense rule is general (GS E80 (b))",
+      "Asking what is running, or how many are running, is present tense." in _spec_text
+      and "How many lines are running is present tense." not in _spec_text)
 
 _msgs = ts._build_messages("san luong hom qua", {}, "vi")
 check("prompt _build_messages system part is byte-identical to the original",

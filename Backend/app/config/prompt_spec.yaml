@@ -30,7 +30,8 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    budget_chars: 2700
+    # 2700 + 90 for the GS E80 (a) general chat rule in R2.4 (KHOAN-NHOM-0811-V9)
+    budget_chars: 2790
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -46,7 +47,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
-        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
+        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. A remark, complaint or why-question that asks for no figure is `chao_hoi` too. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.5
         source: "P1, 05/11"
@@ -105,7 +106,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A present-tense data question with no other period phrase means today. How many lines are running is present tense."
+        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A present-tense data question with no other period phrase means today. Asking what is running, or how many are running, is present tense."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 700
