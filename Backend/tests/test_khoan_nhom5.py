@@ -285,6 +285,40 @@ check("V2 a plain khoang with readable endpoints stays a khoang (control)",
       _f.get("kieu") == "khoang" and (_f.get("tu") or {}).get("kieu") == "ky_lich"
       and (_f.get("den") or {}).get("kieu") == "ky_lich", _f)
 
+# --- V3 rule 6 (continuation + moc identity, measured shapes): a
+# continuation ticket (tham_chieu=cau_truoc) mints no today basis even
+# with no metric and a period phrase — it inherits its question from
+# the turn it continues. And a moc matched by a relative span keeps
+# the descriptor's own named field when the span carries no identity.
+_tk_cont = ticket(cong_cu="nhu_cau", chi_so=[], tham_chieu="cau_truoc",
+                  doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk_cont["thoi_gian"].update(kieu="trong_ngay", nguyen_van="hiện tại",
+                             vi_tri="nay", ket_thuc="bay_gio")
+_f = _ftg(_tk_cont)
+check("V3 continuation today frame is NOT completed (no minted basis)",
+      "bat_dau" not in _f, _f)
+_kh = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tk_cont), "vay thi hien tai thi sao", {})
+check("V3 kiem_khung drops the continuation today frame (ask-back)",
+      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+_today_bak = ta._today
+ta._today = lambda: date(2026, 10, 20)
+try:
+    _moc = ta._moc_subframe({"nguyen_van": "từ đầu tháng 10 đến giờ",
+                             "don_vi": "thang", "vi_tri": "",
+                             "thang_nguyen_van": "tháng 10"})
+finally:
+    ta._today = _today_bak
+check("V3 moc matched by a relative span keeps the named month field",
+      (_moc or {}).get("kieu") == "ngay_ten"
+      and (_moc or {}).get("thang_nguyen_van") == "tháng 10", _moc)
+_rg = kt.doi_moc({"kieu": "tu_moc_den_nay", "nguyen_van": "từ đầu tháng 10 đến giờ",
+                  "moc": _moc},
+                 date(2026, 10, 20), datetime(2026, 10, 20, 12, 0, tzinfo=kt.VN), "san_xuat")
+check("V3 that moc resolves from the named month's first day to today",
+      isinstance(_rg, dict) and str(_rg.get("from"))[:10] == "2026-10-01"
+      and str(_rg.get("to"))[:10] == "2026-10-20", _rg)
+
 # --- V3 rule 7 (SR07 shape): an intraday window whose BOTH hours the
 # user named is a complete period on its day — it resolves at any
 # current time. Controls: a window ending "now" whose named start is

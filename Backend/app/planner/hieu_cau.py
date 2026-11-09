@@ -1595,7 +1595,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
                           if out["kind"] == "lenh_nguong" else {})
     if k.get("thoi_gian") is not None:
         tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
-                               trang_thai=not cs)
+                               trang_thai=not cs and not k.get("tham_chieu_cau_truoc"))
         if tg is not None:
             out["thoi_gian"] = tg
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):

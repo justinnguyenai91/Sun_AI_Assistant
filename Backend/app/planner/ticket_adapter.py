@@ -226,9 +226,17 @@ def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
                             and el.get("text")):
                         cand["nguyen_van"] = el["text"]
                         if cand["kieu"] == "ngay_ten":
-                            for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
-                                if k in cand:
-                                    cand[k] = el["text"]
+                            # Sync the named fields to the matched span
+                            # ONLY when the span still names the same
+                            # period: a relative span ("from the start of
+                            # the month") matched by start point carries
+                            # no month identity, and overwriting with it
+                            # would destroy the descriptor's own field.
+                            _orig = {k: cand[k] for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van") if k in cand}
+                            for k in _orig:
+                                cand[k] = el["text"]
+                            if _frame_range(cand, today) != rng:
+                                cand.update(_orig)
                         return cand
         return None
     except Exception as exc:
@@ -324,7 +332,8 @@ def _morning_start(out: Dict[str, Any]) -> None:
     out.pop("gio_bat_dau_nguyen_van", None)
 
 
-def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False) -> None:
+def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False,
+                      tiep_noi: bool = False) -> None:
     """Complete a trong_ngay frame that names today and no start mark.
 
     The frame check requires both marks of a trong_ngay frame, so a
@@ -343,8 +352,13 @@ def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False) -> None:
     declares for a current-state question under the narrowed rule
     (owner Q2). A figure question (a chi_so is present) with no period
     phrase has no basis: nothing is completed, the frame check drops
-    the unmarked frame and the period ask-back runs (hard rule 6)."""
+    the unmarked frame and the period ask-back runs (hard rule 6).
+    A continuation ticket (tiep_noi) never mints a basis here: it
+    inherits its question — figure and period status included — from
+    the turn it continues, so a fresh today is not declared for it."""
     if out.get("bat_dau"):
+        return
+    if tiep_noi:
         return
     if not out.get("nguyen_van") and co_chi_so:
         return
@@ -357,7 +371,7 @@ def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False) -> None:
 
 
 def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
-                      co_chi_so: bool = False) -> Dict[str, Any]:
+                      co_chi_so: bool = False, tiep_noi: bool = False) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
@@ -386,7 +400,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
     if kieu == "trong_ngay":
         _morning_start(out)
-        _day_span_default(out, co_chi_so)
+        _day_span_default(out, co_chi_so, tiep_noi)
     elif kieu == "tu_moc_den_nay":
         moc = _moc_subframe(flat)
         if moc:
@@ -519,7 +533,8 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
                  for i in (ticket.get("chua_hieu") or []) if isinstance(i, dict)]
     if chua_hieu:
         frame["chua_hieu"] = chua_hieu
-    tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so))
+    tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so),
+                           tiep_noi=_str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"))
     if tg:
         frame["thoi_gian"] = tg
     return frame
