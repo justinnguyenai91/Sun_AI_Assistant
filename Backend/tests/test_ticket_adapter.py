@@ -344,7 +344,11 @@ _f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="từ chiều tới giờ",
 check("afternoon phrase keeps its start", _f.get("bat_dau") == "dau_ngay_lam_viec", _f)
 _f = _ftg(_tg_ticket(kieu="trong_ngay", nguyen_van="hôm nay",
                      vi_tri="nay", bat_dau="", ket_thuc="bay_gio"))
-check("plain today keeps empty start", _f.get("bat_dau") is None, _f)
+# GS E105: nguyen_van 'hom nay' is itself the today basis, so the adapter
+# completing the frame with the workday start is correct; the old pin
+# (empty start kept) predates that ruling (S2-approved pin update, V5).
+check("plain today fills the workday start (GS E105)",
+      _f.get("bat_dau") == "dau_ngay_lam_viec", _f)
 _kh4 = hieu_cau.kiem_khung(
     ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", nguyen_van="sáng giờ",
                                  vi_tri="nay", bat_dau="", ket_thuc="bay_gio")),

@@ -187,19 +187,17 @@ check("V2 actual figures: month 7 in Oct stays last occurrence (control)",
       _named_month("tháng 7", _MAP["production"]) == ("2026-07-01", "2026-07-31"),
       _named_month("tháng 7", _MAP["production"]))
 
-# --- V3 rule 4 (GS E104, narrows E82): both prompt_spec R3.8 and the
-# thoi_gian.kieu schema description state the NARROW rule verbatim: a
-# current-state question means today (owner Q2); a figure over time with
-# no period phrase lacks its period and is asked back (hard rule 6).
+# --- V3 rule 4 (GS E104, narrows E82), as amended by GS E107 (b) in V5:
+# the NARROW rule lives in ONE place only, prompt_spec R3.8; the
+# thoi_gian.kieu schema description is exactly the pointer sentence to
+# R3.8 (the V3 verbatim copy in the schema is superseded).
 from app.planner import ticket_schema as _ts  # noqa: E402
 
 _SCH = _ts.build_ticket_schema()
 _KIEU_DESC = (((_SCH.get("properties") or {}).get("thoi_gian") or {}).get("properties") or {}).get("kieu", {}).get("description", "")
-check("V3 time schema states the narrowed current-state rule",
-      "current state" in _KIEU_DESC and "means today (owner Q2)" in _KIEU_DESC
-      and "figure over time" in _KIEU_DESC and "asked back (hard rule 6)" in _KIEU_DESC
-      and "trong_ngay" in _KIEU_DESC and "khong_co" in _KIEU_DESC
-      and "present-tense data question" not in _KIEU_DESC, _KIEU_DESC)
+check("V5 time schema description is the R3.8 pointer only (GS E107)",
+      _KIEU_DESC == "Time kind from the time grammar; present tense and a missing period follow R3.8."
+      and "current state" not in _KIEU_DESC and "hard rule 6" not in _KIEU_DESC, _KIEU_DESC)
 import yaml as _yaml2  # noqa: E402
 
 with open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8") as _fh:
