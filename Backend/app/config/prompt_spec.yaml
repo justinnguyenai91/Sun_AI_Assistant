@@ -109,7 +109,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.8
         source: "3.2; E1-thang"
-        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A present-tense data question with no other period phrase means today. Asking what is running, or how many are running, is present tense."
+        text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
     budget_chars: 700

@@ -324,7 +324,7 @@ def _morning_start(out: Dict[str, Any]) -> None:
     out.pop("gio_bat_dau_nguyen_van", None)
 
 
-def _day_span_default(out: Dict[str, Any]) -> None:
+def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False) -> None:
     """Complete a trong_ngay frame that names today and no start mark.
 
     The frame check requires both marks of a trong_ngay frame, so a
@@ -335,8 +335,18 @@ def _day_span_default(out: Dict[str, Any]) -> None:
     reads as dau_ngay_lam_viec -> bay_gio (its fixed day start to now);
     those are the marks a fully marked frame for the same words
     carries. A frame naming an hour start, an end-of-shift end, or a
-    day other than today is left exactly as sent."""
+    day other than today is left exactly as sent.
+
+    GS E105: the completion needs a basis. It runs only when the
+    ticket carries the user's own period phrase (nguyen_van), or when
+    the ticket carries no figure metric at all — the shape the model
+    declares for a current-state question under the narrowed rule
+    (owner Q2). A figure question (a chi_so is present) with no period
+    phrase has no basis: nothing is completed, the frame check drops
+    the unmarked frame and the period ask-back runs (hard rule 6)."""
     if out.get("bat_dau"):
+        return
+    if not out.get("nguyen_van") and co_chi_so:
         return
     if (out.get("ngay") or {}).get("vi_tri") != "nay":
         return
@@ -346,7 +356,8 @@ def _day_span_default(out: Dict[str, Any]) -> None:
     out["ket_thuc"] = "bay_gio"
 
 
-def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
+def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
+                      co_chi_so: bool = False) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
@@ -375,7 +386,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> D
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
     if kieu == "trong_ngay":
         _morning_start(out)
-        _day_span_default(out)
+        _day_span_default(out, co_chi_so)
     elif kieu == "tu_moc_den_nay":
         moc = _moc_subframe(flat)
         if moc:
@@ -508,7 +519,7 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
                  for i in (ticket.get("chua_hieu") or []) if isinstance(i, dict)]
     if chua_hieu:
         frame["chua_hieu"] = chua_hieu
-    tg = _legacy_thoi_gian(thoi_gian, ontology_doc)
+    tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so))
     if tg:
         frame["thoi_gian"] = tg
     return frame

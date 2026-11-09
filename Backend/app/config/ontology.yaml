@@ -1339,7 +1339,7 @@ khung:
       thieu: "What the message leaves unidentified."
       nguong: "Alert threshold the user sets."
       chua_hieu: "Unmapped spans, with exact words."
-      "thoi_gian.kieu": "Time kind from the time grammar. A present-tense data question with no period phrase is today: trong_ngay with vi_tri nay, not khong_co."
+      "thoi_gian.kieu": "Time kind from the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2): trong_ngay with vi_tri nay, not khong_co. A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense."
       "thoi_gian.nguyen_van": "Period phrase, exactly as typed."
       "thoi_gian.don_vi": "Unit of a counted span."
       "thoi_gian.vi_tri": "Period position relative to now."

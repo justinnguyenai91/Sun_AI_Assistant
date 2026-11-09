@@ -280,8 +280,10 @@ check("V2 nhap_kho do-not-use names ton_kho for stock on hand at a point in time
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
 check("V11 R2.4 has no general no-figure chat rule (GS E83)",
       "A remark, complaint or why-question that asks for no figure is `chao_hoi` too." not in _spec_text)
-check("V9 R3.8 present-tense rule is general (GS E80 (b))",
-      "Asking what is running, or how many are running, is present tense." in _spec_text
+check("V3 R3.8 narrowed current-state rule verbatim (GS E104, supersedes E80 (b))",
+      "A question about the current state, what is running or how many are running right now, means today (owner Q2)." in _spec_text
+      and "A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense." in _spec_text
+      and "Asking what is running, or how many are running, is present tense." not in _spec_text
       and "How many lines are running is present tense." not in _spec_text)
 # V15 (GS E90): the V8 sentence at the end of R2.2 was a straight translation
 # of one chat turn and pulled ask-back turns into chat; it is removed and

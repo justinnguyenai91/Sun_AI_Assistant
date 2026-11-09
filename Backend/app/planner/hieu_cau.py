@@ -1048,7 +1048,8 @@ def _is_echo_key(khoa: Any, gia: Any, known: Set[str], echoes: Set[str]) -> bool
 
 
 def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
-                     kieu_ok: Any = None, echo_ok: bool = False) -> Optional[Dict[str, Any]]:
+                     kieu_ok: Any = None, echo_ok: bool = False,
+                     trang_thai: bool = False) -> Optional[Dict[str, Any]]:
     if not isinstance(tg, dict):
         DEM_THOI_GIAN['bo'] += 1
         return None
@@ -1162,11 +1163,15 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:
-        # GS E82: a present-tense data question names no period phrase, so
-        # there is no verbatim to copy; a trong_ngay frame that declares
-        # today by position (ngay vi_tri=nay) with both marks present
-        # anchors its period in its own fields and needs none.
-        _today_frame = (kieu == 'trong_ngay'
+        # GS E105 (narrows E82): a verbatim-less trong_ngay frame is kept
+        # only with a basis — the turn is a current-state question (owner
+        # Q2), which the caller certifies from the ticket's own fields
+        # (trang_thai: the frame carries no figure metric). The frame
+        # must still declare today by position (ngay vi_tri=nay) with
+        # both marks present, anchoring its period in its own fields.
+        # A figure question with no period phrase has no basis: the
+        # frame drops and the period ask-back runs (hard rule 6).
+        _today_frame = (trang_thai and kieu == 'trong_ngay'
                         and (out.get('ngay') or {}).get('vi_tri') == 'nay'
                         and bool(out.get('bat_dau')) and bool(out.get('ket_thuc')))
         if not _today_frame:
@@ -1242,14 +1247,16 @@ def _has_stray_digits(frame: Any) -> bool:
     return True
 
 
-def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None
-                      ) -> Optional[Dict[str, Any]]:
+def _check_time_frame(frame: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any = None,
+                      trang_thai: bool = False) -> Optional[Dict[str, Any]]:
     """The one model time-frame check (frame tier and tier-1 time call): enum folding, the strict
     ontology check (echo keys dropped on the root frame), then no digit outside *_nguyen_van.
-    None = reject the whole frame."""
+    None = reject the whole frame. trang_thai certifies a current-state
+    turn (no figure metric on the frame) for the E105 verbatim waiver."""
     if not isinstance(frame, dict):
         return None
-    cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True)
+    cleaned = _kiem_thoi_gian(_fold_frame_enums(frame), cau_chuan, cau_bo_dau, dm, cum, echo_ok=True,
+                              trang_thai=trang_thai)
     if cleaned is None or _has_stray_digits(cleaned):
         return None
     return cleaned
@@ -1587,7 +1594,8 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["lenh_nguong"] = (_lenh_nguong(k.get("lenh_nguong"), dm.get("lenh_nguong"), cau_chuan, cau_bo_dau)
                           if out["kind"] == "lenh_nguong" else {})
     if k.get("thoi_gian") is not None:
-        tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"))
+        tg = _check_time_frame(k.get("thoi_gian"), cau_chuan, cau_bo_dau, dm, out.get("cum_ky_nguyen_van"),
+                               trang_thai=not cs)
         if tg is not None:
             out["thoi_gian"] = tg
     for f in ("doi_tuong", "pham_vi", "hien_thi", "chua_hieu", "sap_xep", "lenh_nguong"):

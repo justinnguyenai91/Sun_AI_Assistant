@@ -1113,7 +1113,13 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
                 raise HoiLai("chua_vao_ca")
             raise HoiLai("khung_dao")
         if ngay == hom_nay and gio_tu >= gio_bay_gio:
-            raise HoiLai("tuong_lai")
+            # A window whose BOTH ends the user named (kt == "gio") and
+            # whose phrase names no day stands on the day in context: it
+            # is a complete period, not a future one. The future guard
+            # still covers windows ending now, and named windows on a
+            # day the user explicitly called today.
+            if kt != "gio" or relative_day_position(tg.get("nguyen_van")) == "nay":
+                raise HoiLai("tuong_lai")
         return _ket_qua(ngay, ngay, "trong_ngay:gio", "khung", gio_tu, gio_den)
     raise HoiLai("bat_dau_la")
 

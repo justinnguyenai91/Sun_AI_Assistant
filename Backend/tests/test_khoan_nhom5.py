@@ -4,6 +4,10 @@ ticket adapter. Expectations are stated from the rules in words; all
 tickets and sentences below are hand-written for this test.
 V2 adds rule 3 (maintenance schedule = next occurrence of a named month,
 H60) and rule 4 (present-tense = today stated in the time schema, GS E82).
+V3 narrows rule 4 to the current-state rule (GS E104), gates the V1/V2
+completion and the verbatim waiver on a basis (GS E105: the user's own
+period phrase, or a ticket with no figure metric), and adds rule 7: an
+intraday window with both hours named by the user is a complete period.
 
 Rule 1 (trong_ngay, day = today, no start mark): a frame that declares
 "today" (ngay vi_tri=nay) and names no start mark and no end other than
@@ -183,31 +187,74 @@ check("V2 actual figures: month 7 in Oct stays last occurrence (control)",
       _named_month("tháng 7", _MAP["production"]) == ("2026-07-01", "2026-07-31"),
       _named_month("tháng 7", _MAP["production"]))
 
-# --- V2 rule 4 (GS E82): R3.8 reaches the LLM through the existing time
-# schema — the thoi_gian.kieu field description of the ticket schema states
-# that a present-tense data question with no period phrase is today
-# (trong_ngay, vi_tri nay), not khong_co.
+# --- V3 rule 4 (GS E104, narrows E82): both prompt_spec R3.8 and the
+# thoi_gian.kieu schema description state the NARROW rule verbatim: a
+# current-state question means today (owner Q2); a figure over time with
+# no period phrase lacks its period and is asked back (hard rule 6).
 from app.planner import ticket_schema as _ts  # noqa: E402
 
 _SCH = _ts.build_ticket_schema()
 _KIEU_DESC = (((_SCH.get("properties") or {}).get("thoi_gian") or {}).get("properties") or {}).get("kieu", {}).get("description", "")
-check("V2 time schema states present-tense = today, not khong_co",
-      "present-tense" in _KIEU_DESC and "today" in _KIEU_DESC
-      and "trong_ngay" in _KIEU_DESC and "khong_co" in _KIEU_DESC, _KIEU_DESC)
+check("V3 time schema states the narrowed current-state rule",
+      "current state" in _KIEU_DESC and "means today (owner Q2)" in _KIEU_DESC
+      and "figure over time" in _KIEU_DESC and "asked back (hard rule 6)" in _KIEU_DESC
+      and "trong_ngay" in _KIEU_DESC and "khong_co" in _KIEU_DESC
+      and "present-tense data question" not in _KIEU_DESC, _KIEU_DESC)
+import yaml as _yaml2  # noqa: E402
 
-# --- V2 rule 5 (GS E82, measured shape): a present-tense ticket declares
-# today (trong_ngay, vi_tri=nay) with NO period phrase at all — after the
-# adapter completes the marks, the frame check must keep the frame: it
-# anchors its period in its own fields. A past-day frame without a
-# verbatim still drops (control), as does any other kind without one.
-_f = _ftg(_tg_ticket(kieu="trong_ngay", vi_tri="nay"))
-check("V2 present-tense today frame completed by the adapter",
+with open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8") as _fh:
+    _SPEC = _yaml2.safe_load(_fh)
+_R38 = ""
+for _sec in _SPEC["sections"]:
+    for _r in _sec.get("rules") or []:
+        if _r.get("id") == "R3.8":
+            _R38 = _r.get("text", "")
+check("V3 prompt R3.8 states the narrowed current-state rule",
+      "current state" in _R38 and "means today (owner Q2)" in _R38
+      and "figure over time" in _R38 and "asked back (hard rule 6)" in _R38
+      and "present-tense data question" not in _R38, _R38)
+
+# --- V3 rule 5 (GS E105, measured shapes): a verbatim-less today frame
+# is completed and kept ONLY with a basis. Basis A: the ticket carries
+# no figure metric — the current-state shape (owner Q2). Basis B: the
+# user's own period phrase (rule 1 above, a metric ticket WITH a
+# verbatim, still completed). A figure ticket (a chi_so is present)
+# with NO period phrase has no basis: the adapter completes nothing
+# and the frame check drops the frame, so the period ask-back runs.
+_tk_state = ticket(cong_cu="san_luong", chi_so=[],
+                   doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk_state["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay")
+_f = _ftg(_tk_state)
+check("V3 current-state today frame (no metric) completed by the adapter",
       _f.get("bat_dau") == "dau_ngay_lam_viec" and _f.get("ket_thuc") == "bay_gio"
       and "nguyen_van" not in _f, _f)
 _kh = hieu_cau.kiem_khung(
-    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay")),
+    ta.to_legacy_obj(_tk_state),
     "nha may dang chay may line", {})
-check("V2 kiem_khung keeps the verbatim-less today frame",
+check("V3 kiem_khung keeps the verbatim-less current-state frame",
+      isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh)
+_f = _ftg(_tg_ticket(kieu="trong_ngay", vi_tri="nay"))
+check("V3 figure today frame (metric, no phrase) is NOT completed",
+      "bat_dau" not in _f and "ket_thuc" not in _f, _f)
+_kh = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay")),
+    "san luong TMS the nao", {})
+check("V3 kiem_khung drops the verbatim-less figure frame (ask-back)",
+      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+_kh = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay",
+                                bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio")),
+    "san luong TMS the nao", {})
+check("V3 a fully marked figure frame without verbatim still drops",
+      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+_tk_state2 = ticket(cong_cu="san_luong", chi_so=[],
+                    doi_tuong=[{"loai": "line", "nguyen_van": "CA01"}])
+_tk_state2["thoi_gian"].update(kieu="trong_ngay", vi_tri="nay",
+                               bat_dau="dau_ngay_lam_viec", ket_thuc="bay_gio")
+_kh = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tk_state2),
+    "nha may dang chay may line", {})
+check("V3 a fully marked current-state frame without verbatim is kept",
       isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh)
 _kh = hieu_cau.kiem_khung(
     {"khung": {"kind": "data", "chu_the": "san_xuat", "tool": "san_luong", "args": {},
@@ -237,6 +284,37 @@ _f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ tuần trước đến tu�
 check("V2 a plain khoang with readable endpoints stays a khoang (control)",
       _f.get("kieu") == "khoang" and (_f.get("tu") or {}).get("kieu") == "ky_lich"
       and (_f.get("den") or {}).get("kieu") == "ky_lich", _f)
+
+# --- V3 rule 7 (SR07 shape): an intraday window whose BOTH hours the
+# user named is a complete period on its day — it resolves at any
+# current time. Controls: a window ending "now" whose named start is
+# still ahead keeps its ask-back, and a reversed named window stays an
+# ask-back (khung_dao).
+_F_GIO = {"kieu": "trong_ngay", "nguyen_van": "tu luc 19h04 den 20h04",
+          "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "gio",
+          "gio_bat_dau_nguyen_van": "19h04", "gio_ket_thuc_nguyen_van": "20h04"}
+_rg = kt.doi_moc(_F_GIO, date(2026, 10, 15),
+                 datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN), "san_xuat")
+check("V3 both-hours-named window resolves before its start time",
+      isinstance(_rg, dict) and _rg.get("gio_tu") == "19:04" and _rg.get("gio_den") == "20:04"
+      and str(_rg.get("from"))[:10] == "2026-10-15", _rg)
+_hl = kt.doi_moc({"kieu": "trong_ngay", "nguyen_van": "hôm nay từ 14h đến 16h",
+                  "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "gio",
+                  "gio_bat_dau_nguyen_van": "14h", "gio_ket_thuc_nguyen_van": "16h"},
+                 date(2026, 10, 15), datetime(2026, 10, 15, 10, 0, tzinfo=kt.VN), "san_xuat")
+check("V3 named window on an explicitly named today, still future, asks back (control)",
+      not isinstance(_hl, dict), _hl)
+_hl = kt.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 19h04 den gio",
+                  "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "bay_gio",
+                  "gio_bat_dau_nguyen_van": "19h04"},
+                 date(2026, 10, 15), datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN), "san_xuat")
+check("V3 window ending now with a future start still asks back (control)",
+      not isinstance(_hl, dict), _hl)
+_hl = kt.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 20h04 den 19h04",
+                  "ngay": {"vi_tri": "nay"}, "bat_dau": "gio", "ket_thuc": "gio",
+                  "gio_bat_dau_nguyen_van": "20h04", "gio_ket_thuc_nguyen_van": "19h04"},
+                 date(2026, 10, 15), datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN), "san_xuat")
+check("V3 reversed named window still asks back (control)", not isinstance(_hl, dict), _hl)
 
 if ERRORS:
     print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
