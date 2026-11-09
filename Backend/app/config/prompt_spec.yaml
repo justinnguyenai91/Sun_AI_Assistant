@@ -30,8 +30,7 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    # 2700 + 90 for the GS E80 (a) general chat rule in R2.4 (KHOAN-NHOM-0811-V9)
-    budget_chars: 2790
+    budget_chars: 2700
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -47,7 +46,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.4
         source: "L0 chao"
-        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. A remark, complaint or why-question that asks for no figure is `chao_hoi` too. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
+        text: "`chao_hoi`: greetings, thanks, acknowledgements, and bare numbers, emoji or other symbols that carry no request. Only a bare question mark or interrogative word on its own is not decided here: resolve it from HISTORY under R2.10."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.5
         source: "P1, 05/11"
