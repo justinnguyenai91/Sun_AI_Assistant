@@ -195,6 +195,49 @@ check("V2 time schema states present-tense = today, not khong_co",
       "present-tense" in _KIEU_DESC and "today" in _KIEU_DESC
       and "trong_ngay" in _KIEU_DESC and "khong_co" in _KIEU_DESC, _KIEU_DESC)
 
+# --- V2 rule 5 (GS E82, measured shape): a present-tense ticket declares
+# today (trong_ngay, vi_tri=nay) with NO period phrase at all — after the
+# adapter completes the marks, the frame check must keep the frame: it
+# anchors its period in its own fields. A past-day frame without a
+# verbatim still drops (control), as does any other kind without one.
+_f = _ftg(_tg_ticket(kieu="trong_ngay", vi_tri="nay"))
+check("V2 present-tense today frame completed by the adapter",
+      _f.get("bat_dau") == "dau_ngay_lam_viec" and _f.get("ket_thuc") == "bay_gio"
+      and "nguyen_van" not in _f, _f)
+_kh = hieu_cau.kiem_khung(
+    ta.to_legacy_obj(_tg_ticket(kieu="trong_ngay", vi_tri="nay")),
+    "nha may dang chay may line", {})
+check("V2 kiem_khung keeps the verbatim-less today frame",
+      isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu") == "trong_ngay", _kh)
+_kh = hieu_cau.kiem_khung(
+    {"khung": {"kind": "data", "chu_the": "san_xuat", "tool": "san_luong", "args": {},
+               "thoi_gian": {"kieu": "trong_ngay", "ngay": {"vi_tri": "truoc"},
+                             "bat_dau": "dau_ngay_lam_viec", "ket_thuc": "bay_gio"}}},
+    "nha may chay may line hom qua", {})
+check("V2 a past-day frame without verbatim still drops (control)",
+      not (isinstance(_kh, dict) and (_kh.get("thoi_gian") or {}).get("kieu")), _kh)
+
+# --- V2 rule 6 (measured shape): a khoang ticket whose endpoints are a
+# "start of <month>" start and an "until now" end is a tu_moc_den_nay in
+# substance; the engine reads the whole phrase as one since-* span, so the
+# adapter rebuilds it with the month as its moc. A plain khoang with two
+# readable endpoints stays a khoang (control).
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ đầu tháng 9 đến giờ",
+                     tu_nguyen_van="đầu tháng 9", den_nguyen_van="đến giờ"))
+check("V2 since-phrase khoang rebuilds as tu_moc_den_nay with a named-month moc",
+      _f.get("kieu") == "tu_moc_den_nay" and (_f.get("moc") or {}).get("kieu") == "ngay_ten", _f)
+_rg = kt.doi_moc(_f, date.today(),
+                 datetime.now(kt.VN).replace(hour=12, minute=0), "san_xuat")
+check("V2 the rebuilt frame resolves from that month's first day to today",
+      isinstance(_rg, dict)
+      and str(_rg.get("from"))[:10] == "%04d-09-01" % date.today().year
+      and str(_rg.get("to"))[:10] == date.today().isoformat(), _rg)
+_f = _ftg(_tg_ticket(kieu="khoang", nguyen_van="từ tuần trước đến tuần này",
+                     tu_nguyen_van="tuần trước", den_nguyen_van="tuần này"))
+check("V2 a plain khoang with readable endpoints stays a khoang (control)",
+      _f.get("kieu") == "khoang" and (_f.get("tu") or {}).get("kieu") == "ky_lich"
+      and (_f.get("den") or {}).get("kieu") == "ky_lich", _f)
+
 if ERRORS:
     print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
     sys.exit(1)

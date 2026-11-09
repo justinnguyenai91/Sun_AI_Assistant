@@ -1162,8 +1162,16 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
         DEM_THOI_GIAN['bo'] += 1
         return None
     if kieu != 'khong_co' and 'nguyen_van' not in out:
-        DEM_THOI_GIAN['bo'] += 1
-        return None
+        # GS E82: a present-tense data question names no period phrase, so
+        # there is no verbatim to copy; a trong_ngay frame that declares
+        # today by position (ngay vi_tri=nay) with both marks present
+        # anchors its period in its own fields and needs none.
+        _today_frame = (kieu == 'trong_ngay'
+                        and (out.get('ngay') or {}).get('vi_tri') == 'nay'
+                        and bool(out.get('bat_dau')) and bool(out.get('ket_thuc')))
+        if not _today_frame:
+            DEM_THOI_GIAN['bo'] += 1
+            return None
     if kieu == 'ngay_ten' and not any(k in out for k in ('ngay_nguyen_van', 'thang_nguyen_van', 'nam_nguyen_van')):
         DEM_THOI_GIAN['bo'] += 1
         return None

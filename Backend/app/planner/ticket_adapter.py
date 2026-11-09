@@ -236,6 +236,46 @@ def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
         return None
 
 
+def _khoang_moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """Rebuild a khoang ticket as tu_moc_den_nay when it is one in
+    substance: its endpoints did not parse (a "start of <period>" start
+    and an "until now" end are not khoang endpoints), but the time
+    engine reads the ticket's whole nguyen_van as ONE since-* moc span.
+    The moc is the period sub-frame parsed from a word-boundary suffix
+    of the start endpoint's own verbatim whose engine start equals the
+    whole span's start — engine-verified at both steps, never guessed
+    from characters. Anything else keeps the khoang as sent."""
+    phrase = flat.get("nguyen_van", "")
+    tu_text = flat.get("tu_nguyen_van", "")
+    today = _today()
+    if not phrase or not tu_text or today is None:
+        return None
+    try:
+        from .time_expressions import hieu_thoi_gian
+        whole = [x for x in hieu_thoi_gian(phrase, today)
+                 if isinstance(x, dict) and x.get("loai") == "moc"
+                 and tuple(x.get("span") or ()) == (0, len(phrase))
+                 and str(x.get("key") or "").startswith("since_")]
+        if len(whole) != 1:
+            return None
+        want_from = whole[0].get("from")
+        words = tu_text.split(" ")
+        for n in range(1, len(words)):
+            suffix = " ".join(words[n:])
+            spans = [x for x in hieu_thoi_gian(suffix, today)
+                     if isinstance(x, dict) and x.get("loai") == "moc"
+                     and tuple(x.get("span") or ()) == (0, len(suffix))
+                     and x.get("from") == want_from]
+            if len(spans) == 1:
+                sub = _parse_time_span(suffix)
+                if sub:
+                    return sub
+        return None
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi dung moc tu khoang %r: %s", phrase, exc)
+        return None
+
+
 def _kind_owned_fields(bang: dict, kieu: str) -> set:
     """Flat ticket fields the legacy kind owns, from ontology
     khung.thoi_gian_kieu: the kind's enum fields plus its allowed
@@ -349,6 +389,10 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> D
                     out[side] = sub
                 else:
                     logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, text)
+        if "tu" not in out or "den" not in out:
+            moc = _khoang_moc_subframe(flat)
+            if moc:
+                return {"kieu": "tu_moc_den_nay", "nguyen_van": out.get("nguyen_van", ""), "moc": moc}
     return out
 
 

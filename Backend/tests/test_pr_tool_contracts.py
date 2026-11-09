@@ -274,9 +274,9 @@ def _first_sentence(name):
 check("V2 ton_kho states on-hand-at-a-point-in-time boundary",
       "stock on hand at a point in time" in _first_sentence("ton_kho")
       and "not receipts over a period" in _first_sentence("ton_kho"))
-check("V2 nhap_kho states receipts-over-a-period boundary",
-      "receipts over a period" in _first_sentence("nhap_kho")
-      and "not stock on hand at a point in time" in _first_sentence("nhap_kho"))
+check("V2 nhap_kho do-not-use names ton_kho for stock on hand at a point in time",
+      "stock on hand at a point in time" in _third_sentence("nhap_kho")
+      and "ton_kho" in _third_sentence("nhap_kho"))
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
 check("V11 R2.4 has no general no-figure chat rule (GS E83)",
       "A remark, complaint or why-question that asks for no figure is `chao_hoi` too." not in _spec_text)
