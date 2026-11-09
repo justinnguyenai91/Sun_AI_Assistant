@@ -758,11 +758,14 @@ class Planner:
         """KHOAN-B8 round 2 (owner rule H62 + the asker's MES-token policy): run a
         combined-scope plan once per permitted factory, results separate.
 
-        Permission comes from the one existing source, thuc_the.nha_may_co_quyen
-        (the other factories the asker's MES token is confirmed for — the same
-        source the 5.1 frame path uses via app._nha_may_co_quyen); the scope's
-        first factory is the asker's own and runs as a normal single-factory
-        turn. A factory outside that set is never queried: it is named in
+        Permission is anchored on the asker's SESSION factory
+        (context.factoryCode, the factory of the MES token they are logged
+        in with), never on scope order: permitted is the session factory
+        plus the other factories the one existing source
+        thuc_the.nha_may_co_quyen(session factory) confirms for the token
+        (the same source the 5.1 frame path uses via app._nha_may_co_quyen).
+        With no session factory, no scope factory counts as the asker's
+        own. A factory outside that set is never queried: it is named in
         denied_factories and in a frame_51_no_permission note, and none of its
         figures can appear. Parts stay separate in factory_parts; the flat
         data list only concatenates the per-factory rows (each already tagged
@@ -772,8 +775,21 @@ class Planner:
 
         _tp = request.get("_tool_plan") if isinstance(request, dict) else None
         _args = _tp.get("args") if isinstance(_tp, dict) and isinstance(_tp.get("args"), dict) else {}
-        _others = await _tt_scope.nha_may_co_quyen(scope[0], _args)
-        _permitted_set = {scope[0]} | {str(x).strip().upper() for x in (_others or [])}
+        _ctx_scope = request.get("context") if isinstance(request, dict) else None
+        _session_raw = _ctx_scope.get("factoryCode") if isinstance(_ctx_scope, dict) else None
+        _session = ""
+        if isinstance(_session_raw, str) and _session_raw.strip():
+            from .factory_registry import api_code as _api_code_scope
+
+            _session = _api_code_scope(_session_raw.strip()).strip().upper()
+        if _session:
+            _others = await _tt_scope.nha_may_co_quyen(_session, _args)
+            _permitted_set = {_session} | {str(x).strip().upper() for x in (_others or [])}
+        else:
+            # No session factory: nothing counts as the asker's own and the
+            # permission source is anchored on a session factory, so no
+            # scope factory is permitted here (fail closed, never guessed).
+            _permitted_set = set()
         _permitted = [f for f in scope if f in _permitted_set]
         _denied = [f for f in scope if f not in _permitted_set]
 
