@@ -11,6 +11,7 @@ import contextvars
 import logging
 from typing import Any, Dict, Optional
 
+from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 from app.dw import gio_vn
 
 logger = logging.getLogger(__name__)
@@ -352,6 +353,7 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                 {"hien_thi": {"ten_ma": _display_mode_save.strip()}}, "about_result")
             h.setdefault("updates", {})["last_scope_frame"] = _scope
         except Exception as e:  # noqa: BLE001 - recording a display mode never breaks the answer
+            if isinstance(e, _ap_kb.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
             logger.warning("[TurnRecord] recording display mode failed: %s", type(e).__name__)
     if planner is None and not h.get("updates"):
         return rec
@@ -386,6 +388,7 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
                         _upd["last_scope_frame"] = _nsf(
                             _cur_scope, {"hien_thi": _staged_ht} if isinstance(_staged_ht, dict) else {}, "about_result")
                 except Exception as e:  # noqa: BLE001 - merging never breaks the save
+                    if isinstance(e, _ap_kb.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
                     logger.warning("[TurnRecord] re-merging display mode failed: %s", type(e).__name__)
             await context_manager.update_context(sid, _upd)
     except Exception as e:  # noqa: BLE001 - saving state never breaks the answer

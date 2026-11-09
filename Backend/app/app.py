@@ -3948,11 +3948,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             from app.cache.redis_cache import cache as _rc_prior
             try:
                 if _mes_user_token:
-                    _rows_prior = await _rc_prior.get_last_result(session_id)
-                    _ctx_ts["has_last_result_table"] = bool(_rows_prior)
+                    _ctx_ts["has_last_result_table"] = bool(await _rc_prior.get_last_result(session_id))
                 if not _ctx_ts["has_last_result_table"]:
                     _ctx_ts["has_last_result_table"] = bool(await _rc_prior.co_last_result(session_id))
             except Exception as _e_prior:  # noqa: BLE001
+                if isinstance(_e_prior, _auth_plan.LOI_KHAI_BAO): raise  # R4 (BAI 54 v5): declaration errors surface, never swallowed
                 # Evidence only: an unreadable store means "no evidence of
                 # prior data", never a failed turn. Paths that truly need the
                 # table (chart gate, data tools) still raise their own

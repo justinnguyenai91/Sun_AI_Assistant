@@ -1311,6 +1311,22 @@ ambiguous_phrases:
     excluded: ['\blam\s+(?:sao|the\s+nao)\b', '\bcach\b', '\bhuong\s+dan\b', '\bdang\s+ky\b', '\bhow\s+(?:do|to|can)\b',
                '\bregister\b', '어떻게', '방법']
 khung:
+  chon:
+    # KHOAN-B10-TANG1 (BAI 56 I1): short English description of every
+    # tool-selection schema field, keyed by dotted field path. The select
+    # schema reads its descriptions from this one source only; no
+    # description is typed in code.
+    mo_ta:
+      loai_cau: "One sentence kind for this turn."
+      tool: "The one tool whose contract describes the object asked about."
+      args: "Tool arguments from the message; never a date."
+      missing: "What the message leaves unidentified."
+      phep_tinh: "A calculation, only when the user asks for one."
+      khung: "The understood frame: spans, scope, display and time."
+      "khung.thoi_gian": "Time grammar: one kind with its listed fields only."
+      "khung.sap_xep": "Sort direction, only when the user asks to sort."
+      "khung.hien_thi.an_cot": "Columns to hide, only when the user asks for them."
+      "khung.doi_tuong.nguyen_van": "Object span copied exactly as typed."
   phieu:
     cong_cu_them: [so_man_hinh]
     doi_tuong_loai_them: [man_hinh]
@@ -1318,6 +1334,10 @@ khung:
     y_dinh: [theo_doi, so_sanh, tim_nguyen_nhan, bao_cao, kiem_tra_ke_hoach, khac]
     tham_chieu: [khong, cau_truoc, ket_qua_tren_man]
     thieu: [chu_de, doi_tuong, nha_may]
+    # KHOAN-B10-TANG1 (BAI 56 I1): header line of the generated ticket
+    # format description (ticket_schema.describe_ticket_format); the
+    # text lives here with the other ticket descriptions, not in code.
+    dinh_dang: "Ticket: every field is required; empty means \"\" or []."
     # MUSE-B16 (KHOAN-B16-V1): short English description of every ticket
     # field, keyed by dotted field path. The ticket schema reads its
     # descriptions from this one source only; no description is typed in code.
