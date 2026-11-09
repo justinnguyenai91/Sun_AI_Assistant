@@ -2219,7 +2219,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     else:
         period = time_expressions.find(str(text))
     if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
-        period, _hieu_la_hom_nay = None, False
+        time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}; period, _hieu_la_hom_nay = None, False
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:

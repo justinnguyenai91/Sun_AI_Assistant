@@ -332,6 +332,8 @@ from pathlib import Path as _Path
 _ts_src = (_Path(__file__).resolve().parents[1] / "app" / "planner" / "tool_selector.py").read_text(encoding="utf-8")
 check("V3 selector drops a 'now' text period for a continuation turn frame",
       'period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True' in _ts_src)
+check("V3 that drop marks the period unclear (no saved-period inheritance, gate asks)",
+      'time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}' in _ts_src)
 
 # --- V3 rule 7 (SR07 shape): an intraday window whose BOTH hours the
 # user named is a complete period on its day — it resolves at any
