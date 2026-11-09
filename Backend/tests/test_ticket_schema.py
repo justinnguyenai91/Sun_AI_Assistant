@@ -143,7 +143,9 @@ for _t in (TOOLS_DOC.get("tools") or []):
     _all_group_by |= set(_t.get("group_by") or [])
 check("C7 chia_theo is group_by of every yaml tool + dimensions", set(ENUMS["chia_theo"]) == _all_group_by | set(ONTOLOGY_DOC.get("dimensions") or {}))
 check("C8 y_dinh / tham_chieu / thieu come from khung.phieu", ENUMS["y_dinh"] == [""] + list(PHIEU.get("y_dinh") or []) and ENUMS["tham_chieu"] == list(PHIEU.get("tham_chieu") or []) and ENUMS["thieu"] == list(PHIEU.get("thieu") or []))
-check("C9 nha_may is LIVE_MAP keys, empty first", ENUMS["nha_may"] == [""] + list(LIVE_MAP))
+# KHOAN-B8 (owner rule H62): nha_may offers the factory SCOPE — empty, each single
+# LIVE_MAP key, then every '+'-combination of distinct keys in LIVE_MAP order.
+check("C9 nha_may is the scope values of LIVE_MAP, empty first", ENUMS["nha_may"][0] == "" and ENUMS["nha_may"][1:1 + len(LIVE_MAP)] == list(LIVE_MAP) and "+".join(LIVE_MAP) in ENUMS["nha_may"] and all(v == "" or (set(v.split("+")) <= set(LIVE_MAP) and len(set(v.split("+"))) == len(v.split("+"))) for v in ENUMS["nha_may"]))
 check("C10 sap_xep / phep_tinh / hien_thi / nguong / chua_hieu enums", ENUMS["sap_xep_chieu"] == [""] + list(KHUNG.get("sap_xep") or []) and ENUMS["phep_tinh_loai"] == [""] + [str(x) for x in _calc.LOAI] and ENUMS["hien_thi_ten_ma"] == [""] + list((KHUNG.get("hien_thi") or {}).get("ten_ma") or []) and ENUMS["hien_thi_bieu_do"] == [""] + list((KHUNG.get("hien_thi") or {}).get("bieu_do") or []) and ENUMS["nguong_che_do"] == [""] + list((KHUNG.get("lenh_nguong") or {}).get("che_do") or []) and ENUMS["chua_hieu_loai"] == list(KHUNG.get("chua_hieu_loai") or []))
 _FROM_SCHEMA = {
     "loai_cau": PROPS["loai_cau"]["enum"],

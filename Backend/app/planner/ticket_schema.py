@@ -11,7 +11,7 @@ one type; empty means "" or [], never null. No anyOf/oneOf/allOf/$ref.
 import json
 from typing import Any, Dict, List
 
-from .factory_registry import LIVE_MAP
+from .factory_registry import LIVE_MAP, scope_values
 from .select_schema import (
     _enum,
     _keys,
@@ -94,7 +94,7 @@ def _collect_enums(tools_doc: dict, ontology_doc: dict, live: bool) -> Dict[str,
         "cong_cu": _dedupe([""] + [str(t["name"]) for t in entries] + _str_list(phieu.get("cong_cu_them"))),
         "chi_so": _dedupe(_keys(ontology_doc.get("metrics")) + _str_list(khung.get("chi_so_them"))),
         "y_dinh": _dedupe([""] + _str_list(phieu.get("y_dinh"))),
-        "nha_may": _dedupe([""] + list(LIVE_MAP)),
+        "nha_may": _dedupe(scope_values()),
         "thoi_gian_kieu": _keys(khung.get("thoi_gian_kieu")),
         "doi_tuong_loai": _dedupe(_keys(khung.get("doi_tuong_loai")) + _str_list(phieu.get("doi_tuong_loai_them"))),
         "pham_vi_khoa": _dedupe(_keys(khung.get("pham_vi")) + _str_list(phieu.get("pham_vi_them"))),

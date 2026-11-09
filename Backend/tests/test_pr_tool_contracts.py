@@ -185,7 +185,9 @@ if callable(_BLOCK_FN):
         # CAN-S2 (V14) asks GS for the extra +10 instead of cutting meaning.
         # GS E89 (KHOAN-NHOM-0811-V15): ceiling is 9600 + 10 = 9610, granting the
         # V14 request so the restored E88 wording (block 9605) fits as written.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9610,
+        # GS E101 (KHOAN-B9-NHOM5-V2): ceiling is 9610 + 170 = 9780, granted only
+        # for the ton_kho / nhap_kho boundary clauses; measured delta +124.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9780,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -263,11 +265,25 @@ check("V14 parser principle restored in _rule_tool_params docstring",
       "A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools." in (ts._rule_tool_params.__doc__ or ""))
 check("V9 nhap_kho has no missed-load clause",
       "missed load" not in str(_BY_NAME["nhap_kho"].get("contract") or ""))
+# V2 of KHOAN-B9-NHOM5 (GS E101): the ton_kho / nhap_kho boundary is stated
+# both ways — ton_kho is the quantity on hand at a point in time, nhap_kho is
+# the quantity received over a period (general boundary, no case wording).
+def _first_sentence(name):
+    parts = [s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME[name].get("contract") or "").strip()) if s.strip()]
+    return parts[0] if parts else ""
+check("V2 ton_kho states on-hand-at-a-point-in-time boundary",
+      "stock on hand at a point in time" in _first_sentence("ton_kho")
+      and "not receipts over a period" in _first_sentence("ton_kho"))
+check("V2 nhap_kho do-not-use names ton_kho for stock on hand at a point in time",
+      "stock on hand at a point in time" in _third_sentence("nhap_kho")
+      and "ton_kho" in _third_sentence("nhap_kho"))
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
 check("V11 R2.4 has no general no-figure chat rule (GS E83)",
       "A remark, complaint or why-question that asks for no figure is `chao_hoi` too." not in _spec_text)
-check("V9 R3.8 present-tense rule is general (GS E80 (b))",
-      "Asking what is running, or how many are running, is present tense." in _spec_text
+check("V3 R3.8 narrowed current-state rule verbatim (GS E104, supersedes E80 (b))",
+      "A question about the current state, what is running or how many are running right now, means today (owner Q2)." in _spec_text
+      and "A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense." in _spec_text
+      and "Asking what is running, or how many are running, is present tense." not in _spec_text
       and "How many lines are running is present tense." not in _spec_text)
 # V15 (GS E90): the V8 sentence at the end of R2.2 was a straight translation
 # of one chat turn and pulled ask-back turns into chat; it is removed and
@@ -283,6 +299,13 @@ _spec_doc_v15 = yaml.safe_load(_spec_text)
 _sk_v15 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "sentence_kind"][0]
 check("V16 sentence_kind budget is 3080 (GS E92, supersedes V15 2900)",
       _sk_v15.get("budget_chars") == 3080, str(_sk_v15.get("budget_chars")))
+# KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved for
+# the narrow R3.8 sentence (E104); the section measures 2407 chars, so the
+# old budget left both prompt tests red on number alone. V4 changes the
+# budget number only — no sentence, schema or code is edited.
+_par_v4 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "parameters"][0]
+check("V4 parameters budget is 2420 (GS E106, supersedes 2270)",
+      _par_v4.get("budget_chars") == 2420, str(_par_v4.get("budget_chars")))
 # V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
 # the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
 # what it is is a data question about that object, not an H41 challenge. The

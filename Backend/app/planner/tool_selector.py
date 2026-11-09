@@ -461,7 +461,7 @@ def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
         if not ent and isinstance(tool, dict):
             ent = tool.get("entity")
         loai = bang.get(ent) if isinstance(bang, dict) else None
-        return loai if loai in ("san_xuat", "kho", "mua_hang", "ke_hoach") else None
+        return loai if loai in ("san_xuat", "kho", "mua_hang", "ke_hoach", "bao_tri") else None
     except Exception:
         return None
 
@@ -661,6 +661,23 @@ def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
     fac = str(raw or "").strip().upper() if isinstance(raw, str) else ""
     if not fac:
         return "", False
+    if "+" in fac:
+        # Combined scope value the ticket schema offers (factory_registry.scope_values):
+        # resolve each part by the single-value rule and rejoin the configured keys in
+        # the model's order. A part resolving to nothing keeps the several-factories
+        # behaviour below ("", False); an unknown part asks back like a single value.
+        parts = [p.strip() for p in fac.split("+") if p.strip()]
+        if len(parts) > 1:
+            keys: List[str] = []
+            for part in parts:
+                key, part_unknown = _factory_from_llm(part)
+                if part_unknown:
+                    return "", True
+                if not key:
+                    return "", False
+                if key not in keys:
+                    keys.append(key)
+            return "+".join(keys), False
     if is_factory_code(fac):
         return fac, False
     try:
@@ -2191,7 +2208,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 time_result = None
                 _llm_no_period = False
             logger.info("[Schema] danh_muc -> san_luong (figures question)")
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
+    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less. A continuation turn mints no today basis from the "now" key either (GS E105, same rule as the adapter and the frame check): its period comes from the conversation, or the period gate asks.
     _hieu_la_hom_nay = False
     if moc_bat:
         period = None
@@ -2201,6 +2218,8 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _hieu_la_hom_nay = period is not None
     else:
         period = time_expressions.find(str(text))
+    if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
+        time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}; period, _hieu_la_hom_nay = None, False
     if moc_bat:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:

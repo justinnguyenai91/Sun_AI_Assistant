@@ -135,6 +135,11 @@ for name in TARGET_ORDER:
           stats[name]["chars"] == len(texts[name]))
 check("no section is over budget on the shipped spec", not any(s["over_budget"] for s in stats.values()),
       str(stats))
+# KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved for
+# the narrow R3.8 sentence (E104); the section measures 2407 chars. This
+# round changes the budget number only — no sentence is edited.
+check("parameters budget is 2420 (GS E106, supersedes 2270)",
+      stats["parameters"]["budget_chars"] == 2420, str(stats["parameters"]))
 
 # --- legacy / spec switch -----------------------------------------------------
 check("prompt_build_mode defaults to legacy", pb.prompt_build_mode() == "legacy")

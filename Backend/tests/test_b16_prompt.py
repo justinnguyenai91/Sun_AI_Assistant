@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """KHOAN-B16-V1/V2: B1-B6 prompt checks on the real generated prompt.
 V2 adds the equipmentCodes dimension (S2 07/11) and the shortened-description
-schema target (~7000 chars).
+schema target (~7050 chars; ceiling raised 7000 -> 7050 by GS E108 because
+the E107 pointer sentence for thoi_gian.kieu brought the schema to 7047).
 
 Expectations come from de-bai.md T1 and kem/SOAT-TEST-PROMPT-0711.md B:
 the prompt is the one _select_messages builds in spec mode with the
@@ -181,7 +182,7 @@ for _tok in sorted(set(re.findall(r"`([^`]+)`", SYSTEM))):
 check("B4 every backticked name in the prompt is a schema field or enum value", not _bad_tick, str(_bad_tick))
 _stats = ticket_stats(SCHEMA)
 check("B4 described schema stays in shape (3000-9000 chars, no unions)", 3000 <= _stats["chars"] <= 9000 and _stats["or_count"] == 0, str(_stats))
-check("B4 shortened descriptions bring the schema to the ~7000-char target", _stats["chars"] <= 7000, str(_stats))
+check("B4 shortened descriptions bring the schema to the ~7050-char target (GS E108)", _stats["chars"] <= 7050, str(_stats))
 
 # ---------------------------------------------------------------- B5 format description routing
 DESC = describe_ticket_format()

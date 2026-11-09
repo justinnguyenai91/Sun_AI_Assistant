@@ -25,6 +25,7 @@ Cases:
 Run: python tests/test_ticket_args.py (from Backend). Last line
 "DAT - 0 loi / N ca"."""
 import io
+import itertools
 import os
 import sys
 
@@ -82,7 +83,7 @@ def _enums():
         "chi_so": _dedup(list(ONTOLOGY_DOC["metrics"]) + khung["chi_so_them"]),
         "y_dinh": ["", "theo_doi", "so_sanh", "tim_nguyen_nhan", "bao_cao",
                   "kiem_tra_ke_hoach", "khac"],
-        "nha_may": [""] + list(factory_registry.LIVE_MAP),
+        "nha_may": [""] + list(factory_registry.LIVE_MAP) + ["+".join(c) for n in range(2, len(factory_registry.LIVE_MAP) + 1) for c in itertools.combinations(factory_registry.LIVE_MAP, n)],  # KHOAN-B8/H62: combined scope values
         "thoi_gian_kieu": list(khung["thoi_gian_kieu"]),
         "doi_tuong_loai": list(khung["doi_tuong_loai"]) + ["man_hinh"],
         "pham_vi_khoa": list(khung["pham_vi"]) + ["huong_truy_vet", "cung_lo"],

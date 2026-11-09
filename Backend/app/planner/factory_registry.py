@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 # NGUON DUY NHAT. Them nha may = them 1 cap vao day (va anh xa theo nha may tuong ung).
 LIVE_MAP: Dict[str, str] = {"TMS": "FAC01", "DJVN": "DJVN1"}
@@ -37,6 +37,23 @@ def live_factories() -> Tuple[str, ...]:
 def live_display_map() -> Dict[str, str]:
     """{ma API: ten hien thi} suy tu LIVE_MAP, theo dung thu tu LIVE_MAP."""
     return {v: k for k, v in LIVE_MAP.items()}
+
+def scope_values() -> List[str]:
+    """Ticket factory-scope values: "" (none), each live routing key, then every
+    combination of two or more keys joined by '+' in LIVE_MAP order.
+
+    A question can scope several factories at once (owner rule H62: one figure
+    per factory, never a merged figure), so the ticket's factory field offers
+    the combined scope as a value of its own instead of forcing a single pick.
+    """
+    from itertools import combinations
+
+    keys = list(LIVE_MAP)
+    out = [""] + keys
+    for size in range(2, len(keys) + 1):
+        out.extend("+".join(combo) for combo in combinations(keys, size))
+    return out
+
 
 
 def validate_factory_mapping(mapping: object, ten: str) -> None:

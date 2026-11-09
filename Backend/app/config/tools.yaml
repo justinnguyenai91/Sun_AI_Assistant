@@ -83,7 +83,7 @@ tools:
     entity: goods_receipt
     metrics: [plan_qty]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
-    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
+    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
@@ -96,7 +96,7 @@ tools:
   - name: ton_kho
     entity: inventory
     desc: "Ton kho theo vat tu: trong kho, tren line, o nha cung cap"
-    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
+    contract: "It returns the stock quantity of each material in the warehouse, on the line, or at a supplier: stock on hand at a point in time, not receipts over a period. Use it when the question asks how much of a material remains in stock at a place. Do not use it for judging whether the stock covers demand, because can_doi_vat_tu compares stock with demand instead."
     group_by: []
 
   - name: can_doi_vat_tu

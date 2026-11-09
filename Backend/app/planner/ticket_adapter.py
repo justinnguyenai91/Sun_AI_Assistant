@@ -186,44 +186,101 @@ def _moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
     date); its verbatim is the matching span the time engine finds
     inside the ticket's own nguyen_van phrase — never the whole phrase
     and never a guess. No descriptor fields, or no engine span with
-    the same range: no moc is built (REVIEW-GS-1 item 2)."""
+    the same start point: no moc is built (REVIEW-GS-1 item 2)."""
     phrase = flat.get("nguyen_van", "")
-    cand: Optional[Dict[str, Any]] = None
+    cands: List[Dict[str, Any]] = []
     if flat.get("don_vi") or flat.get("vi_tri"):
-        cand = {"kieu": "ky_lich", "don_vi": flat.get("don_vi", ""),
-                "vi_tri": flat.get("vi_tri", "")}
-    elif any(flat.get(k) for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
+        cands.append({"kieu": "ky_lich", "don_vi": flat.get("don_vi", ""),
+                      "vi_tri": flat.get("vi_tri", "")})
+    if any(flat.get(k) for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van")):
         cand = {"kieu": "ngay_ten"}
         for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
             if flat.get(k):
                 cand[k] = flat[k]
+        cands.append(cand)
     today = _today()
-    if cand is None or not phrase or today is None:
+    if not cands or not phrase or today is None:
         return None
     try:
-        rng = _frame_range(cand, today)
-        if rng is None:
-            return None
         from .time_expressions import hieu_thoi_gian
         # The engine reads a whole 'from X to now' phrase as one span
         # ending today, so the start point is located by scanning the
-        # phrase's word-boundary prefixes, shortest first: the first
-        # prefix the engine reads as a period with the descriptor's
-        # exact range names the moc, and its own text is the verbatim.
+        # phrase's word-boundary prefixes, shortest first. A prefix moc
+        # names the descriptor's start point when its start IS the
+        # descriptor's start: its end is the descriptor's own end for a
+        # whole past period, or today for the start of a period that is
+        # still running — the moc is a start point, not a full period.
+        # A descriptor that computes no range (a unit with no position)
+        # is skipped, so a named-date descriptor the ticket also
+        # carries still gets its chance.
         words = phrase.split(" ")
-        for n in range(1, len(words) + 1):
-            for el in hieu_thoi_gian(" ".join(words[:n]), today):
-                if (isinstance(el, dict) and el.get("loai") == "moc"
-                        and (el.get("from"), el.get("to")) == rng and el.get("text")):
-                    cand["nguyen_van"] = el["text"]
-                    if cand["kieu"] == "ngay_ten":
-                        for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van"):
-                            if k in cand:
+        for cand in cands:
+            rng = _frame_range(cand, today)
+            if rng is None:
+                continue
+            for n in range(1, len(words) + 1):
+                for el in hieu_thoi_gian(" ".join(words[:n]), today):
+                    if (isinstance(el, dict) and el.get("loai") == "moc"
+                            and el.get("from") == rng[0]
+                            and el.get("to") in (rng[1], today.isoformat())
+                            and el.get("text")):
+                        cand["nguyen_van"] = el["text"]
+                        if cand["kieu"] == "ngay_ten":
+                            # Sync the named fields to the matched span
+                            # ONLY when the span still names the same
+                            # period: a relative span ("from the start of
+                            # the month") matched by start point carries
+                            # no month identity, and overwriting with it
+                            # would destroy the descriptor's own field.
+                            _orig = {k: cand[k] for k in ("ngay_nguyen_van", "thang_nguyen_van", "nam_nguyen_van") if k in cand}
+                            for k in _orig:
                                 cand[k] = el["text"]
-                    return cand
+                            if _frame_range(cand, today) != rng:
+                                cand.update(_orig)
+                        return cand
         return None
     except Exception as exc:
         logger.warning("[TicketAdapter] loi dung moc tu_moc tu %r: %s", phrase, exc)
+        return None
+
+
+def _khoang_moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
+    """Rebuild a khoang ticket as tu_moc_den_nay when it is one in
+    substance: its endpoints did not parse (a "start of <period>" start
+    and an "until now" end are not khoang endpoints), but the time
+    engine reads the ticket's whole nguyen_van as ONE since-* moc span.
+    The moc is the period sub-frame parsed from a word-boundary suffix
+    of the start endpoint's own verbatim whose engine start equals the
+    whole span's start — engine-verified at both steps, never guessed
+    from characters. Anything else keeps the khoang as sent."""
+    phrase = flat.get("nguyen_van", "")
+    tu_text = flat.get("tu_nguyen_van", "")
+    today = _today()
+    if not phrase or not tu_text or today is None:
+        return None
+    try:
+        from .time_expressions import hieu_thoi_gian
+        whole = [x for x in hieu_thoi_gian(phrase, today)
+                 if isinstance(x, dict) and x.get("loai") == "moc"
+                 and tuple(x.get("span") or ()) == (0, len(phrase))
+                 and str(x.get("key") or "").startswith("since_")]
+        if len(whole) != 1:
+            return None
+        want_from = whole[0].get("from")
+        words = tu_text.split(" ")
+        for n in range(1, len(words)):
+            suffix = " ".join(words[n:])
+            spans = [x for x in hieu_thoi_gian(suffix, today)
+                     if isinstance(x, dict) and x.get("loai") == "moc"
+                     and tuple(x.get("span") or ()) == (0, len(suffix))
+                     and x.get("from") == want_from]
+            if len(spans) == 1:
+                sub = _parse_time_span(suffix)
+                if sub:
+                    return sub
+        return None
+    except Exception as exc:
+        logger.warning("[TicketAdapter] loi dung moc tu khoang %r: %s", phrase, exc)
         return None
 
 
@@ -275,7 +332,46 @@ def _morning_start(out: Dict[str, Any]) -> None:
     out.pop("gio_bat_dau_nguyen_van", None)
 
 
-def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> Dict[str, Any]:
+def _day_span_default(out: Dict[str, Any], co_chi_so: bool = False,
+                      tiep_noi: bool = False) -> None:
+    """Complete a trong_ngay frame that names today and no start mark.
+
+    The frame check requires both marks of a trong_ngay frame, so a
+    ticket that declares today (ngay vi_tri=nay) with an empty start —
+    and no end other than "until now" — lost its whole period and the
+    turn asked back for a period the user had already named. Such a
+    frame is the working day so far, which the time engine itself
+    reads as dau_ngay_lam_viec -> bay_gio (its fixed day start to now);
+    those are the marks a fully marked frame for the same words
+    carries. A frame naming an hour start, an end-of-shift end, or a
+    day other than today is left exactly as sent.
+
+    GS E105: the completion needs a basis. It runs only when the
+    ticket carries the user's own period phrase (nguyen_van), or when
+    the ticket carries no figure metric at all — the shape the model
+    declares for a current-state question under the narrowed rule
+    (owner Q2). A figure question (a chi_so is present) with no period
+    phrase has no basis: nothing is completed, the frame check drops
+    the unmarked frame and the period ask-back runs (hard rule 6).
+    A continuation ticket (tiep_noi) never mints a basis here: it
+    inherits its question — figure and period status included — from
+    the turn it continues, so a fresh today is not declared for it."""
+    if out.get("bat_dau"):
+        return
+    if tiep_noi:
+        return
+    if not out.get("nguyen_van") and co_chi_so:
+        return
+    if (out.get("ngay") or {}).get("vi_tri") != "nay":
+        return
+    if out.get("ket_thuc") not in (None, "", "bay_gio"):
+        return
+    out["bat_dau"] = "dau_ngay_lam_viec"
+    out["ket_thuc"] = "bay_gio"
+
+
+def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
+                      co_chi_so: bool = False, tiep_noi: bool = False) -> Dict[str, Any]:
     """Rebuild the legacy time frame from the ticket's flat time fields.
 
     Only the fields the kind owns (ontology khung.thoi_gian_kieu) are
@@ -304,6 +400,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> D
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
     if kieu == "trong_ngay":
         _morning_start(out)
+        _day_span_default(out, co_chi_so, tiep_noi)
     elif kieu == "tu_moc_den_nay":
         moc = _moc_subframe(flat)
         if moc:
@@ -317,6 +414,10 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None) -> D
                     out[side] = sub
                 else:
                     logger.warning("[TicketAdapter] dau %s cua khoang khong doc duoc: %r", side, text)
+        if "tu" not in out or "den" not in out:
+            moc = _khoang_moc_subframe(flat)
+            if moc:
+                return {"kieu": "tu_moc_den_nay", "nguyen_van": out.get("nguyen_van", ""), "moc": moc}
     return out
 
 
@@ -432,7 +533,8 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
                  for i in (ticket.get("chua_hieu") or []) if isinstance(i, dict)]
     if chua_hieu:
         frame["chua_hieu"] = chua_hieu
-    tg = _legacy_thoi_gian(thoi_gian, ontology_doc)
+    tg = _legacy_thoi_gian(thoi_gian, ontology_doc, co_chi_so=bool(chi_so),
+                           tiep_noi=_str(ticket.get("tham_chieu")) in ("cau_truoc", "ket_qua_tren_man"))
     if tg:
         frame["thoi_gian"] = tg
     return frame
