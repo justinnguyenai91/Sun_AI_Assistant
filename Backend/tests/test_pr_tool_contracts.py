@@ -183,7 +183,9 @@ if callable(_BLOCK_FN):
         # contract wording (no compensating cuts). NOTE: the restored wording
         # measures +73 (san_luong +37, dem_serial +36), so the doc block is 9605;
         # CAN-S2 (V14) asks GS for the extra +10 instead of cutting meaning.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9600,
+        # GS E89 (KHOAN-NHOM-0811-V15): ceiling is 9600 + 10 = 9610, granting the
+        # V14 request so the restored E88 wording (block 9605) fits as written.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9610,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -267,6 +269,20 @@ check("V11 R2.4 has no general no-figure chat rule (GS E83)",
 check("V9 R3.8 present-tense rule is general (GS E80 (b))",
       "Asking what is running, or how many are running, is present tense." in _spec_text
       and "How many lines are running is present tense." not in _spec_text)
+# V15 (GS E90): the V8 sentence at the end of R2.2 was a straight translation
+# of one chat turn and pulled ask-back turns into chat; it is removed and
+# ve_ket_qua is back to its pre-V8 wording. The owner rule H41=b is added as
+# R2.11 with the schema label for a feedback/challenge turn, gop_y (the kind
+# whose plan is chat and which explains from the earlier answer, no new
+# query); a challenge naming a new object, period or factory is outside it.
+check("V15 R2.2 grounds sentence removed (GS E90)",
+      "On what grounds it was given belongs here too." not in _spec_text)
+check("V15 R2.11 H41 challenge rule present as gop_y (GS E90)",
+      "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41)." in _spec_text)
+_spec_doc_v15 = yaml.safe_load(_spec_text)
+_sk_v15 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "sentence_kind"][0]
+check("V15 sentence_kind budget is 2900 (GS E90 +200)",
+      _sk_v15.get("budget_chars") == 2900, str(_sk_v15.get("budget_chars")))
 
 _msgs = ts._build_messages("san luong hom qua", {}, "vi")
 check("prompt _build_messages system part is byte-identical to the original",
