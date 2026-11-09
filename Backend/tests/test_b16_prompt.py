@@ -217,6 +217,6 @@ for _tool in ("bao_tri", "lich_bao_tri"):
     check("EQ %s station gives all its machines" % _tool, "a station gives all its machines" in _line)
     check("EQ %s whole factory when none named" % _tool, "whole factory" in _line)
 
-print(("DAT \u2014 0 loi / %d ca" % CA[0]) if not LOI else ("HONG \u2014 %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
+print(("DAT — 0 loi / %d ca" % CA[0]) if not LOI else ("HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
 sys.exit(1 if LOI else 0)
 

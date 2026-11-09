@@ -872,6 +872,8 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
                 kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
                       "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
     except Exception as e:  # noqa: BLE001 — KG offline: fall back to the catalogue
+        if isinstance(e, auth_plan.LOI_KHAI_BAO):
+            raise
         logger.info("[DemSerial] KG resolver unavailable, catalogue fallback: %s", type(e).__name__)
     if kq is None:
         dm = await thuc_the.nap_danh_muc_may(fac)

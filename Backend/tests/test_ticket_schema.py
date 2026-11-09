@@ -212,5 +212,5 @@ _mut_desc2 = copy.deepcopy(REAL)
 _mut_desc2["properties"]["thoi_gian"]["properties"]["kieu"]["enum"] = ["kieu_moi_xyz"] + list(_mut_desc2["properties"]["thoi_gian"]["properties"]["kieu"]["enum"][1:])
 check("D5 description follows a nested enum change too", describe_ticket_format(_mut_desc2) != DESC)
 
-print(("DAT \u2014 0 loi / %d ca" % CA[0]) if not LOI else ("HONG \u2014 %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
+print(("DAT — 0 loi / %d ca" % CA[0]) if not LOI else ("HONG — %d loi / %d ca: %s" % (len(LOI), CA[0], LOI[:8])))
 sys.exit(1 if LOI else 0)

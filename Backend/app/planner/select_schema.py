@@ -337,19 +337,18 @@ def count_optional_params(schema: Any) -> int:
 _DATE_ARG_KEYS = ("from", "to")
 
 # Short English field descriptions (PROMPT-LOI section A: lines 27-28, 35,
-# 37, 43-47). Set on the inner schema so _require_all_nullable keeps them.
-_DESCRIPTIONS = {
-    "loai_cau": "One sentence kind for this turn.",
-    "tool": "The one tool whose contract describes the object asked about.",
-    "args": "Tool arguments from the message; never a date.",
-    "missing": "What the message leaves unidentified.",
-    "phep_tinh": "A calculation, only when the user asks for one.",
-    "khung": "The understood frame: spans, scope, display and time.",
-    "khung.thoi_gian": "Time grammar: one kind with its listed fields only.",
-    "khung.sap_xep": "Sort direction, only when the user asks to sort.",
-    "khung.hien_thi.an_cot": "Columns to hide, only when the user asks for them.",
-    "khung.doi_tuong.nguyen_van": "Object span copied exactly as typed.",
-}
+# 37, 43-47) live in the config, ontology khung.chon.mo_ta, keyed by
+# dotted field path - no description text is typed here (BAI 56 I1).
+# Set on the inner schema so _require_all_nullable keeps them.
+def _descriptions(ontology_doc: Any = None) -> Dict[str, str]:
+    if ontology_doc is None:
+        ontology_doc = _real_ontology_doc()
+    khung = ontology_doc.get("khung") if isinstance(ontology_doc, dict) else {}
+    chon = khung.get("chon") if isinstance(khung, dict) else {}
+    mo_ta = chon.get("mo_ta") if isinstance(chon, dict) else {}
+    if not isinstance(mo_ta, dict):
+        return {}
+    return {str(k): v for k, v in mo_ta.items() if isinstance(v, str) and v.strip()}
 
 
 def _strip_date_args(schema):
@@ -382,9 +381,9 @@ def _dedupe_args_branches(schema):
     return schema
 
 
-def _apply_descriptions(schema):
+def _apply_descriptions(schema, ontology_doc: Any = None):
     props = schema.get("properties") or {}
-    for name, text in _DESCRIPTIONS.items():
+    for name, text in _descriptions(ontology_doc).items():
         parts = name.split(".")
         node = props.get(parts[0])
         for part in parts[1:]:
@@ -429,6 +428,6 @@ def build_single_kind_schema(tools_doc: Any = None, ontology_doc: Any = None) ->
         khung["properties"].pop("chu_the", None)
     _strip_date_args(schema)
     _dedupe_args_branches(schema)
-    _apply_descriptions(schema)
+    _apply_descriptions(schema, ontology_doc)
     return _require_all_nullable(schema)
 

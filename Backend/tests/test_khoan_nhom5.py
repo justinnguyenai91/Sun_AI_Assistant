@@ -396,7 +396,5 @@ check("V7 rebuilt window on a named past day resolves on that day",
       isinstance(_r8, dict) and str(_r8.get("from"))[:10] == "2026-10-14"
       and _r8.get("gio_tu") == "08:00" and _r8.get("gio_den") == "10:00", _r8)
 
-if ERRORS:
-    print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % COUNT[0])
+print(("DAT — 0 loi / %d ca" % COUNT[0]) if not ERRORS else ("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0])))
+sys.exit(1 if ERRORS else 0)

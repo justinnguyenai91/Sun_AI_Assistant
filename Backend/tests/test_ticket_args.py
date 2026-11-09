@@ -268,7 +268,5 @@ finally:
     ROUTES["cong_cu"] = _saved_cc
 check("X7 restored after mutation", check_routing(schema_enums) == {"missing": [], "extra": []})
 
-if LOI:
-    print("HONG — %d loi / %d ca" % (len(LOI), CA[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % CA[0])
+print(("DAT — 0 loi / %d ca" % CA[0]) if not LOI else ("HONG — %d loi / %d ca" % (len(LOI), CA[0])))
+sys.exit(1 if LOI else 0)
