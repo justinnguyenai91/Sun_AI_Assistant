@@ -8,6 +8,10 @@ V3 narrows rule 4 to the current-state rule (GS E104), gates the V1/V2
 completion and the verbatim waiver on a basis (GS E105: the user's own
 period phrase, or a ticket with no figure metric), and adds rule 7: an
 intraday window with both hours named by the user is a complete period.
+V7 adds rule 8: that exemption holds only when the phrase names no day;
+when the sentence itself names today, a still-future named window asks
+back — including when the frame is rebuilt from an empty verdict, where
+the rebuilt phrase must keep the day word attached to the hour range.
 
 Rule 1 (trong_ngay, day = today, no start mark): a frame that declares
 "today" (ngay vi_tri=nay) and names no start mark and no end other than
@@ -363,6 +367,34 @@ _hl = kt.doi_moc({"kieu": "trong_ngay", "nguyen_van": "tu 20h04 den 19h04",
                   "gio_bat_dau_nguyen_van": "20h04", "gio_ket_thuc_nguyen_van": "19h04"},
                  date(2026, 10, 15), datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN), "san_xuat")
 check("V3 reversed named window still asks back (control)", not isinstance(_hl, dict), _hl)
+
+# --- V7 rule 8 (32r replay shape): the real model returned an empty
+# verdict for a sentence naming today plus a still-future named window.
+# The deterministic rebuild must keep the named day in the phrase, so the
+# future guard asks back instead of resolving the window silently. A
+# rebuilt window naming no day keeps the V3 exemption, and a rebuilt
+# window on a named past day still resolves on that day.
+def _rebuild(cau, bg):
+    fr = hieu_cau.kiem_khung_thoi_gian({"kieu": "khong_ro"}, cau)
+    return fr, kt.doi_moc(fr, date(2026, 10, 15), bg, "san_xuat")
+
+_bg10 = datetime(2026, 10, 15, 10, 0, tzinfo=kt.VN)
+_fr, _r8 = _rebuild("sản lượng hôm nay từ 18h đến 20h", _bg10)
+check("V7 rebuilt phrase keeps the named today attached to the range",
+      "hôm nay" in str(_fr.get("nguyen_van") or ""), _fr)
+check("V7 rebuilt future window on a named today asks back",
+      not isinstance(_r8, dict), _r8)
+_fr, _r8 = _rebuild("sản lượng từ 18h đến 20h hôm nay", _bg10)
+check("V7 rebuilt future window with today after the range asks back",
+      not isinstance(_r8, dict), _r8)
+_fr, _r8 = _rebuild("sản lượng từ 19h đến 20h",
+                    datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN))
+check("V7 rebuilt window naming no day still resolves (V3 control)",
+      isinstance(_r8, dict) and _r8.get("gio_tu") == "19:00" and _r8.get("gio_den") == "20:00", _r8)
+_fr, _r8 = _rebuild("sản lượng từ 8h đến 10h hôm qua", _bg10)
+check("V7 rebuilt window on a named past day resolves on that day",
+      isinstance(_r8, dict) and str(_r8.get("from"))[:10] == "2026-10-14"
+      and _r8.get("gio_tu") == "08:00" and _r8.get("gio_den") == "10:00", _r8)
 
 if ERRORS:
     print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))

@@ -732,7 +732,20 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
         if not g1[0] < g2[0]:
             return None
         ls = _tien_to_buoi(t, p1)
-        return {"kieu": "trong_ngay", "nguyen_van": t[ls:g2[1]],
+        ps, pe = ls, g2[1]
+        # A relative-day word attached to the range phrase (only range-start
+        # markers or spaces between it and the hours) is part of the phrase:
+        # keep it in nguyen_van, so a day the user NAMED stays visible to the
+        # future guard in _doi_trong_ngay. A range with no day word attached
+        # keeps the bare hour span (its frame day then comes from context).
+        bang = cfg.get("ngay_tuong_doi") or {}
+        for vi_tri in ("nay", "truoc", "truoc_nua"):
+            for _w, s, e in _cac_khop(t, bang.get(vi_tri) or []):
+                if e <= ps and not _bot_cum(t[e:ps], starts).strip(" ,"):
+                    ps = s
+                elif s >= pe and not t[pe:s].strip(" ,"):
+                    pe = e
+        return {"kieu": "trong_ngay", "nguyen_van": t[ps:pe],
                 "ngay": {"vi_tri": relative_day_position(t) or "nay"},
                 "bat_dau": "gio", "gio_bat_dau_nguyen_van": t[ls:g1[1]],
                 "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": t[p2:g2[1]]}
