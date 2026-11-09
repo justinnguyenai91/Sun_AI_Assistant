@@ -1326,7 +1326,7 @@ khung:
       cong_cu: "Tool for the object asked about."
       chi_so: "Metrics the question asks for."
       y_dinh: "Intended use of the figures."
-      nha_may: "Factory named in the message."
+      nha_may: "Factory scope: one or all joined by '+'"
       nha_may_nguyen_van: "Factory span, exactly as typed."
       thoi_gian: "Period of the question."
       doi_tuong: "Objects the question asks about."

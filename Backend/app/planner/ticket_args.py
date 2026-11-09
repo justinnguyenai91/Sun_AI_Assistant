@@ -89,7 +89,7 @@ def _enum_sources(tools_doc: dict, ontology_doc: dict) -> Dict[str, List[str]]:
         "chi_so": _dedup(metrics + _str_list(khung.get("chi_so_them"))),
         "y_dinh": ["", "theo_doi", "so_sanh", "tim_nguyen_nhan", "bao_cao",
                   "kiem_tra_ke_hoach", "khac"],
-        "nha_may": _dedup([""] + list(factory_registry.LIVE_MAP)),
+        "nha_may": _dedup(factory_registry.scope_values()),
         "thoi_gian_kieu": _keys(khung.get("thoi_gian_kieu")),
         "doi_tuong_loai": _dedup(_keys(khung.get("doi_tuong_loai")) + ["man_hinh"]),
         "pham_vi_khoa": _dedup(_keys(khung.get("pham_vi")) + ["huong_truy_vet", "cung_lo"]),

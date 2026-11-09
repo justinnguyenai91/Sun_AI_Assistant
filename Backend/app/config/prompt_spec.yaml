@@ -77,15 +77,15 @@ sections:
         text: "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
-    budget_chars: 2100
+    budget_chars: 2270
     rules:
       - id: R3.1
         source: "GS-QUYET C; L0 E9"
         text: "Choose the one tool whose contract describes the object asked about. When no contract describes it, use `ngoai_pham_vi`, `khai_niem` or `huong_dan` instead of a tool that only looks similar, because a near tool returns wrong figures."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.2
-        source: "lỗi DJVN bị hiểu là mã model, 04/11; H64"
-        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory."
+        source: "lỗi DJVN bị hiểu là mã model, 04/11; H64; chu SP H62=a"
+        text: "TMS and DJVN are factory names, never model, line or machine codes. Fill `nha_may` and `nha_may_nguyen_van` with the name the message uses. A follow-up that names only a factory switches factory and keeps the rest of the table on screen. When the message names no factory, leave it empty and code uses the session factory. When the message scopes both or all factories, whether it names them or only counts them, fill `nha_may` with every factory in scope joined by '+' so each factory is answered separately (owner rule H62)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R3.3
         source: "tools.yaml"

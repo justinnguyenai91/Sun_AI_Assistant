@@ -1869,6 +1869,10 @@ UNIT = [
     # KHOAN-NHOM-0811 group 3 (09/11): station output routed by tool contracts (GS E87), no code gate.
     ("KHOAN-NHOM-0811-V13 — group 3: station output by contract, no gate",
      ["tests/test_khoan_nhom3.py"], ""),
+    # KHOAN-B8-HAI-NHA-MAY-V1 — group 4: a question scoping both/all factories
+    # records the full scope in the plan (schema scope values + H62 prompt rule).
+    ("KHOAN-B8 — group 4: two-factory scope in the plan (H62)",
+     ["tests/test_khoan_nhom4.py"], ""),
 
     # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,
     # code picks the type from the data (time -> line, share -> pie, groups -> bar).

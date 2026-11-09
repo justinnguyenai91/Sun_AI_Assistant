@@ -661,6 +661,23 @@ def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
     fac = str(raw or "").strip().upper() if isinstance(raw, str) else ""
     if not fac:
         return "", False
+    if "+" in fac:
+        # Combined scope value the ticket schema offers (factory_registry.scope_values):
+        # resolve each part by the single-value rule and rejoin the configured keys in
+        # the model's order. A part resolving to nothing keeps the several-factories
+        # behaviour below ("", False); an unknown part asks back like a single value.
+        parts = [p.strip() for p in fac.split("+") if p.strip()]
+        if len(parts) > 1:
+            keys: List[str] = []
+            for part in parts:
+                key, part_unknown = _factory_from_llm(part)
+                if part_unknown:
+                    return "", True
+                if not key:
+                    return "", False
+                if key not in keys:
+                    keys.append(key)
+            return "+".join(keys), False
     if is_factory_code(fac):
         return fac, False
     try:
