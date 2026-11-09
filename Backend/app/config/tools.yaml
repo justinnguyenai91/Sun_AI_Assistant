@@ -46,7 +46,7 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or how a day's production plan stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because dem_serial counts serials and scans instead, as it has no station dimension. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts. Use it when the question asks how much was produced, how it compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, or for output at a station or process, because san_luong has no station dimension; dem_serial counts serials and scans by station instead. The detail flag lists single orders; group_by splits totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true when the user asks to list single orders (list, details, raw data)"
@@ -172,7 +172,7 @@ tools:
     entity: serial_count
     metrics: [so_serial, so_luot_quet, actual_production_qty]
     desc: "DEM SO SERIAL / SO LUOT QUET (scan count) da len he thong theo ket qua san xuat; may / node / khung gio / ca: dich vu doc tu cau, thieu thi hoi lai"
-    contract: "It returns the count of serials and scans recorded in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data. Use it when the question asks how many serials or scans were recorded in a period, or for output at one station or by station. Do not use loi, oee or dung_may for scan counts, and not for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count."
+    contract: "It returns the count of serials and scans recorded in a time window, counted by station or by machine (or by process, when the name matches several stations of one process), from two sources, scans at the station and raw device data, and reports how far apart they are. Use it when the question asks how many serials or scans were recorded in a period, or for output at one station or by station. Do not use loi, oee or dung_may for scan counts, and not for total production quantity, because san_luong reports planned against actual output instead. There is no grouping for this count."
     requires_one: [may]
     group_by: []
 

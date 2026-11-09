@@ -3089,7 +3089,8 @@ def _serial_named_again(plan, question, ctx):
 
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule
-    parsers AFTER the LLM picked the tool. None = not one of these tools."""
+    parsers AFTER the LLM picked the tool. None = not one of these tools.
+    A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools."""
     tool = str(plan.get("tool") or "")
     if tool == "truy_vet":
         return truy_vet_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["ma"])

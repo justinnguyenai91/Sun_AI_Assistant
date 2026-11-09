@@ -179,7 +179,11 @@ if callable(_BLOCK_FN):
         # contracts are back to their original wording, nothing else was cut.
         # GS E85 (KHOAN-NHOM-0811-V12): ceiling is 9450 + 100 for the V8 tool-choice
         # boundaries = 9550 (supersedes the interim 9643 figure of E71).
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9550,
+        # GS E88 (KHOAN-NHOM-0811-V14): ceiling is 9550 + 50 = 9600 for the restored
+        # contract wording (no compensating cuts). NOTE: the restored wording
+        # measures +73 (san_luong +37, dem_serial +36), so the doc block is 9605;
+        # CAN-S2 (V14) asks GS for the extra +10 instead of cutting meaning.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9600,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -239,6 +243,22 @@ check("V13 san_luong excludes station/process output (no station dimension)",
 _dem_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["dem_serial"].get("contract") or "").strip()) if s.strip()] or [""])[1]
 check("V13 dem_serial covers output at one station or by station",
       "output at one station" in _dem_second and "by station" in _dem_second)
+# V14 (GS E88): V13's trims cut meaning (VAN_TAY e78ba3f25b63 not approved) —
+# san_luong's do-not-use blames san_luong itself for the missing station
+# dimension and dem_serial counts by station; its use-when keeps "only" and
+# "or a period" (boundary with lich_san_xuat); dem_serial reports how far
+# apart its two sources are; the parser principle is back in the docstring.
+_sl_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["san_luong"].get("contract") or "").strip()) if s.strip()] or [""])[1]
+check("V14 san_luong use-when keeps only + day or period plan",
+      "only how the production plan of a day or a period stands" in _sl_second)
+check("V14 san_luong do-not-use blames san_luong, dem_serial counts by station",
+      "because san_luong has no station dimension" in _third_sentence("san_luong")
+      and "dem_serial counts serials and scans by station instead" in _third_sentence("san_luong"))
+_dem_first = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["dem_serial"].get("contract") or "").strip()) if s.strip()] or [""])[0]
+check("V14 dem_serial reports how far apart its two sources are",
+      "and reports how far apart they are" in _dem_first)
+check("V14 parser principle restored in _rule_tool_params docstring",
+      "A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools." in (ts._rule_tool_params.__doc__ or ""))
 check("V9 nhap_kho has no missed-load clause",
       "missed load" not in str(_BY_NAME["nhap_kho"].get("contract") or ""))
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
