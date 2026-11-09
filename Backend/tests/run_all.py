@@ -1877,6 +1877,11 @@ UNIT = [
     # permitted factory with separate results (fake MES, fake permission).
     ("KHOAN-B8-V2 — group 4: combined scope runs per permitted factory (H62)",
      ["tests/test_khoan_nhom4_v2.py"], ""),
+    # KHOAN-B9-NHOM5-V1 — group 5: the ticket adapter completes a today
+    # frame that names no start mark (working day so far) and builds the
+    # tu_moc start anchor from the descriptor's start point.
+    ("KHOAN-B9 — group 5: today-frame marks + tu_moc start anchor",
+     ["tests/test_khoan_nhom5.py"], ""),
 
     # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,
     # code picks the type from the data (time -> line, share -> pie, groups -> bar).
