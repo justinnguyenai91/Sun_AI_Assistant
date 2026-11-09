@@ -46,7 +46,7 @@ tools:
     entity: production
     metrics: [plan_qty, actual_production_qty, good_qty, yield_rate, variance_qty, plan_attainment_percent, productivity_per_hour, avg_cycle_time, takt_time, defect_count, defect_percent]
     desc: "San luong = so SAN PHAM lam ra (tong so luong): ke hoach vs thuc te, ty le dat, tact time, so luong lenh. KHONG dem so LUOT QUET / so SERIAL"
-    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts serials and scans instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
+    contract: "It returns planned and actual quantities, yield, attainment, productivity, cycle time, takt time and defect counts, summed over the period. Use it when the question asks how much was produced, how the result compares with the plan, how many lines were running, or only how the production plan of a day or a period stands without asking which orders run or when. Do not use it for serial or scan counts, because dem_serial counts serials and scans instead. The detail flag lists single orders, while group_by splits the totals by line, model, month, date, shift or process."
     group_by: [line, model, month, date, shift, process]
     extra:
       detail: "true when the user asks to list single orders (list, details, raw data)"
@@ -55,7 +55,7 @@ tools:
     entity: production_schedule
     metrics: [plan_qty, actual_production_qty]
     desc: "Lich chay cac lenh san xuat theo line, gio bat dau/ket thuc, lenh tre (bieu do Gantt)"
-    contract: "It returns the production schedule as a list of orders with the line, the start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for the quantities already produced, or for a question that only asks how a production plan stands, because san_luong reports planned against actual output instead."
+    contract: "It returns the production schedule as a list of orders with line, start and end time, and whether each order runs late. Use it when the question asks which orders run on a line and when they start or finish. Do not use it for quantities already produced, or for how a plan stands, or when a follow-up only switches the factory or the period of an output question, because san_luong reports planned against actual output instead."
     group_by: []
 
   - name: loi
@@ -83,7 +83,7 @@ tools:
     entity: goods_receipt
     metrics: [plan_qty]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
-    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
+    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, or when a remark about a missed load asks for no receipt figure, because hang_dang_ve reports expected deliveries with their arrival time instead. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho
@@ -163,7 +163,7 @@ tools:
   - name: danh_muc
     entity: catalogue
     desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
-    contract: "It returns catalogue facts from the KG: a station's line, a line's stations, machines, the lines of a factory, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity or period. Do not use it when the question asks how much was produced, how many scans were recorded, or names a period, because san_luong reports production and dem_serial counts scans instead."
+    contract: "It returns catalogue facts from the KG: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it when the question asks how much was produced, scan counts, names a period, asks what is running, or asks for the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead."
     group_by: []
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat

@@ -38,7 +38,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY). On what grounds it was given belongs here too."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"

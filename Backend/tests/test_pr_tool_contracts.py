@@ -177,7 +177,7 @@ if callable(_BLOCK_FN):
         # GS E69 (KHOAN-NHOM-0811-V2): ceiling raised by exactly the +450 chars
         # granted for the added danh_muc contract (9000 + 450 = 9450); the other
         # contracts are back to their original wording, nothing else was cut.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9450,
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9643,  # 9450 + 193: E71 tool-choice boundaries in the danh_muc / san_luong / lich_san_xuat / nhap_kho contracts (KHOAN-NHOM-0811-V8, S2/GS to approve)
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -204,6 +204,26 @@ if callable(_BLOCK_FN):
                 check("contract block of %s names extra %s" % (_name, _key),
                       str(_key) in _sec)
         print("contract block: %d chars" % len(_BLOCK))
+
+# E71 tool-choice boundaries (KHOAN-NHOM-0811-V8): the catalogue tool must not
+# win running-activity or earlier-answer-row questions, the schedule tool must
+# not win a follow-up that only switches factory or period of an output
+# question, and the receipt tool must not win a remark that asks for no figure.
+def _third_sentence(name):
+    c = str(_BY_NAME[name].get("contract") or "")
+    s = [x.strip().lower() for x in re.split(r"(?<=[.!?])\s+", c.strip()) if x.strip()]
+    return s[2] if len(s) >= 3 else ""
+
+check("E71 danh_muc excludes running activity", "running" in _third_sentence("danh_muc"))
+check("E71 danh_muc excludes rows behind an earlier answer",
+      "rows behind an earlier answer" in _third_sentence("danh_muc"))
+check("E71 san_luong covers lines running",
+      "lines were running" in str(_BY_NAME["san_luong"].get("contract") or ""))
+check("E71 lich_san_xuat excludes factory/period-only follow-ups",
+      "follow-up only switches the factory or the period" in _third_sentence("lich_san_xuat"))
+check("E71 nhap_kho excludes missed-load remarks",
+      "missed load" in _third_sentence("nhap_kho")
+      and "no receipt figure" in _third_sentence("nhap_kho"))
 
 _msgs = ts._build_messages("san luong hom qua", {}, "vi")
 check("prompt _build_messages system part is byte-identical to the original",
