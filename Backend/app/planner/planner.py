@@ -25,6 +25,27 @@ def _chia_nhieu_line(rows: Any, execution_plan: Any) -> Any:
     return ap_vao_ket_qua(rows, nl)
 
 
+def _factory_scope_codes(tool_plan: Any) -> List[str]:
+    """API codes of a combined factory scope the model wrote in plan args.factory
+    (\"FAC01+DJVN1\", factory_registry.scope_values / KHOAN-B8 round 1), in written
+    order. A single or absent factory -> []. Splitting only: permission and
+    per-factory execution live in Planner._execute_factory_scope."""
+    if not isinstance(tool_plan, dict):
+        return []
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    raw = args.get("factory")
+    if not isinstance(raw, str) or "+" not in raw:
+        return []
+    from .factory_registry import api_code
+
+    out: List[str] = []
+    for part in raw.split("+"):
+        code = api_code(part.strip()).strip().upper()
+        if code and code not in out:
+            out.append(code)
+    return out if len(out) > 1 else []
+
+
 def _safe_get_path(obj: Any, path: str):
     if obj is None or not path:
         return None
@@ -641,6 +662,13 @@ class Planner:
         if not isinstance(ctx, dict):
             ctx = {}
 
+        # KHOAN-B8 round 2 (owner rule H62): a combined factory scope written in
+        # the plan itself runs per permitted factory with separate results; it
+        # takes precedence over the context factoryCodes fan-out below.
+        _scope = _factory_scope_codes(request.get("_tool_plan") if isinstance(request, dict) else None)
+        if len(_scope) > 1:
+            return await self._execute_factory_scope(request, _scope)
+
         raw_codes = ctx.get("factoryCodes")
         codes: list[str] = []
         if isinstance(raw_codes, str):
@@ -725,6 +753,58 @@ class Planner:
 
         # Single-factory / normal execution
         return await self._execute_single(request)
+
+    async def _execute_factory_scope(self, request: Dict[str, Any], scope: List[str]) -> Dict[str, Any]:
+        """KHOAN-B8 round 2 (owner rule H62 + the asker's MES-token policy): run a
+        combined-scope plan once per permitted factory, results separate.
+
+        Permission comes from the one existing source, thuc_the.nha_may_co_quyen
+        (the other factories the asker's MES token is confirmed for — the same
+        source the 5.1 frame path uses via app._nha_may_co_quyen); the scope's
+        first factory is the asker's own and runs as a normal single-factory
+        turn. A factory outside that set is never queried: it is named in
+        denied_factories and in a frame_51_no_permission note, and none of its
+        figures can appear. Parts stay separate in factory_parts; the flat
+        data list only concatenates the per-factory rows (each already tagged
+        with its factoryCode by _execute_single), it never sums them."""
+        from . import thuc_the as _tt_scope
+        from ..adapters import data_notes as _dn_scope
+
+        _tp = request.get("_tool_plan") if isinstance(request, dict) else None
+        _args = _tp.get("args") if isinstance(_tp, dict) and isinstance(_tp.get("args"), dict) else {}
+        _others = await _tt_scope.nha_may_co_quyen(scope[0], _args)
+        _permitted_set = {scope[0]} | {str(x).strip().upper() for x in (_others or [])}
+        _permitted = [f for f in scope if f in _permitted_set]
+        _denied = [f for f in scope if f not in _permitted_set]
+
+        _parts: List[Dict[str, Any]] = []
+        _first: Dict[str, Any] | None = None
+        for _fc in _permitted:
+            _req2 = copy.deepcopy(request)
+            _ctx2 = _req2.get("context") if isinstance(_req2, dict) else None
+            if not isinstance(_ctx2, dict):
+                _ctx2 = {}
+            _ctx2["factoryCode"] = _fc
+            _ctx2.pop("factoryCodes", None)
+            _req2["context"] = _ctx2
+            _tp2 = _req2.get("_tool_plan") if isinstance(_req2, dict) else None
+            if isinstance(_tp2, dict) and isinstance(_tp2.get("args"), dict):
+                _tp2["args"]["factory"] = _fc
+            _resp = await self._execute_single(_req2)
+            _rows = _resp.get("data") if isinstance(_resp, dict) else None
+            _rows = list(_rows) if isinstance(_rows, list) else []
+            _parts.append({"factory": _fc, "data": _rows, "count": len(_rows)})
+            if _first is None and isinstance(_resp, dict):
+                _first = dict(_resp)
+        for _f in _denied:
+            _dn_scope.ghi_cau("frame_51_no_permission", factory=_tt_scope.ten_hien_thi(_f))
+        _out = _first if _first is not None else {"data": [], "count": 0}
+        _out["data"] = [r for p in _parts for r in p["data"]]
+        _out["count"] = len(_out["data"])
+        _out["factory_parts"] = _parts
+        if _denied:
+            _out["denied_factories"] = _denied
+        return _out
 
     async def _execute_single(self, request: Dict[str, Any]) -> Dict[str, Any]:
         """Execute a single-factory request through semantic->decision->data->response."""

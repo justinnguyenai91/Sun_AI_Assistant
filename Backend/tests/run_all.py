@@ -1873,6 +1873,10 @@ UNIT = [
     # records the full scope in the plan (schema scope values + H62 prompt rule).
     ("KHOAN-B8 — group 4: two-factory scope in the plan (H62)",
      ["tests/test_khoan_nhom4.py"], ""),
+    # KHOAN-B8-HAI-NHA-MAY-V2 — group 4 round 2: the combined scope runs per
+    # permitted factory with separate results (fake MES, fake permission).
+    ("KHOAN-B8-V2 — group 4: combined scope runs per permitted factory (H62)",
+     ["tests/test_khoan_nhom4_v2.py"], ""),
 
     # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,
     # code picks the type from the data (time -> line, share -> pie, groups -> bar).
