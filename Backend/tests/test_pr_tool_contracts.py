@@ -228,6 +228,17 @@ check("E71 lich_san_xuat excludes factory/period-only follow-ups",
 # prompt_spec R2.4 is NOT approved (it flips approved data/ask-back
 # turns), so R2.4 is back to its pre-V9 text; only the contract-side
 # removal stays.
+# V13 (GS E87): the group-3 code gate is replaced by the tool contracts —
+# san_luong states it has no station dimension and points station/process
+# output to dem_serial; dem_serial states it counts output at one station
+# or by station. Both contracts were reworded inside the existing 9550
+# ceiling (san_luong +7 chars, dem_serial -17, block 9542 -> 9532).
+check("V13 san_luong excludes station/process output (no station dimension)",
+      "output at a station or process" in _third_sentence("san_luong")
+      and "no station dimension" in _third_sentence("san_luong"))
+_dem_second = ([s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME["dem_serial"].get("contract") or "").strip()) if s.strip()] or [""])[1]
+check("V13 dem_serial covers output at one station or by station",
+      "output at one station" in _dem_second and "by station" in _dem_second)
 check("V9 nhap_kho has no missed-load clause",
       "missed load" not in str(_BY_NAME["nhap_kho"].get("contract") or ""))
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()

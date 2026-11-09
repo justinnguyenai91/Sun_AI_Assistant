@@ -998,7 +998,6 @@ def _phrase_has_name(phrase, frame=None, args=None):
     return bool(re.search(r"[^\W_]", rest))
 
 _BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
-_STATION_SPLIT_RE = re.compile(r"(?<!\w)(?:tung|theo|per|each|by)\s+(?:tram|stations?)(?!\w)", re.IGNORECASE)
 
 def _aggregate_plan(args, frame, ctx, tool=None, question=""):
     # A follow-up inherits the breakdown of the last data turn: of the same tool always, of
@@ -2061,7 +2060,8 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
 
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Turn the LLM's period frame into dates (code computes, the LLM never fills dates) and keep only
-    dimensions of the tool's closed set."""
+    dimensions of the tool's closed set. 1B.5: nothing here overrides the LLM's tool, factory, codes or
+    dimensions from the user's words any more (those regex overrides were removed)."""
     if not plan or plan.get("kind") != "data" or not text:
         return plan
     from .domain_registry import get_registry
@@ -2191,25 +2191,6 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 time_result = None
                 _llm_no_period = False
             logger.info("[Schema] danh_muc -> san_luong (figures question)")
-    # Group 3 (V10, V12): output AT a station is counted by serial scans, not by the production aggregate (no station dimension); the service resolves the station against the KG (E46: a named station is enough).
-    if str(plan.get("tool") or "") == "san_luong":
-        _st_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
-        _st_metrics = [str(x).strip() for x in (_st_frame.get("chi_so") or []) if str(x).strip()]
-        _dem = tool_by_name("dem_serial") or {}
-        _dem_metrics = [str(x) for x in (_dem.get("metrics") or [])]
-        _st_dims = [str(x).strip().lower() for x in ((_st_frame.get("chia_theo") or []) + (_st_frame.get("chieu") or []))]
-        _st_named = any(isinstance(o, dict) and str(o.get("loai") or "").strip().lower() in ("tram", "cong_doan") and str(o.get("nguyen_van") or "").strip() for o in (_st_frame.get("doi_tuong") or []))
-        from .ten_goi_map import chuan as _st_chuan
-        _st_split = "tram" in _st_dims or "station" in _st_dims or bool(_STATION_SPLIT_RE.search(_st_chuan(str(text))))
-        _st_extra = [m for m in _st_metrics if m not in _dem_metrics]
-        if _st_extra and _st_split:
-            # V12: an explicit per-station split stays a serial count when the extra metrics are companion quantities the counter does not carry (ontology rollup "count", e.g. plan_qty); a ratio extra keeps san_luong.
-            _onto = (getattr(reg, "_doc", None) or {}).get("metrics") or {}
-            if all(str((_onto.get(m) or {}).get("rollup") or "") == "count" for m in _st_extra):
-                _st_extra = []
-        if _st_metrics and not _st_extra and any(m in _dem_metrics for m in _st_metrics) and (_st_named or _st_split):
-            plan["tool"], plan["entity"], tool, allowed = "dem_serial", str(_dem.get("entity") or "serial_count"), _dem, []
-            logger.info("[Schema] san_luong at a station -> dem_serial")
     # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
     _hieu_la_hom_nay = False
     if moc_bat:

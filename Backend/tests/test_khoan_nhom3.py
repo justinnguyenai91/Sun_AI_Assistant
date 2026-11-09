@@ -1,15 +1,15 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-NHOM-0811 group 3 (V11): output asked AT a station is a serial
-count (dem_serial), not the production aggregate.
+"""KHOAN-NHOM-0811 group 3 (V13, GS E87): output at a station is routed by
+the TOOL CONTRACTS, not by a code gate.
 
-Business rule, stated in words: the production aggregate has no station
-dimension; what a station produced is counted from the serials that
-passed it. So a production plan whose metrics the serial counter also
-carries, and which either names a station/process object or asks for a
-per-station breakdown, is re-routed to dem_serial in
-reconcile_with_text. Questions whose metrics the counter does not carry
-(yield, plan), plain line/factory output, and catalogue questions keep
-their tool.
+Business rule, stated in words (org chart: line -> station -> machine):
+the production aggregate has no station dimension, so output at a station
+or a process, or split by station, is counted by serial scans. The LLM
+learns this from the contracts in tools.yaml: san_luong says it has no
+station dimension and points station/process output to dem_serial, and
+dem_serial says it counts output at one station or by station.
+reconcile_with_text must NOT re-route the plan itself (1B.5: nothing there
+overrides the LLM's tool choice) — the V11/V12 gate is gone.
 
 All fixtures are hand-written for this test (invented station name, own
 wordings). No sentence or figure comes from the real chat fixture.
@@ -18,6 +18,7 @@ Last line "DAT — 0 loi / N ca".
 """
 import io
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +44,7 @@ _NO_TG = {"kieu": "khong_co"}
 
 def _plan(tool, chi=None, objs=None, dims=None):
     return {"kind": "data", "tool": tool,
-            "entity": "production" if tool == "san_luong" else "catalogue",
+            "entity": "production" if tool == "san_luong" else "serial_count",
             "args": {"factory": "TMS", "group_by": ["line"]},
             "khung": {"thoi_gian": _NO_TG, "chi_so": chi or [], "doi_tuong": objs or [],
                       "chia_theo": dims or []}}
@@ -51,68 +52,52 @@ def _plan(tool, chi=None, objs=None, dims=None):
 
 _ST = [{"nguyen_van": "tram Han Day", "loai": "tram"}]
 
-check("named station output -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"], objs=_ST),
-    "san luong tram Han Day hom nay bao nhieu", {}).get("tool") == "dem_serial")
-check("named station output entity is serial_count", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"], objs=_ST),
-    "san luong tram Han Day hom nay bao nhieu", {}).get("entity") == "serial_count")
-check("per-station breakdown in text -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"]),
-    "hom nay cho xem san luong tung tram cua tung line", {}).get("tool") == "dem_serial")
-check("per-station breakdown in frame dims -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"], dims=["line", "tram"]),
-    "san luong hom nay theo line va tram", {}).get("tool") == "dem_serial")
-check("english per-station output -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"]),
-    "today output per station please", {}).get("tool") == "dem_serial")
-check("serial metric at a named process -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["so_serial"], objs=[{"nguyen_van": "cong doan Han Day", "loai": "cong_doan"}]),
-    "so serial cong doan Han Day hom nay", {}).get("tool") == "dem_serial")
+# --- no code gate: every shape the old gate re-routed keeps the LLM's tool
+for _name, _plan_args, _text in [
+    ("named station", dict(chi=["actual_production_qty"], objs=_ST), "san luong tram Han Day hom nay bao nhieu"),
+    ("per-station text", dict(chi=["actual_production_qty"]), "hom nay cho xem san luong tung tram cua tung line"),
+    ("per-station dims", dict(chi=["actual_production_qty"], dims=["line", "tram"]), "san luong hom nay theo line va tram"),
+    ("english per station", dict(chi=["actual_production_qty"]), "today output per station please"),
+    ("named process", dict(chi=["so_serial"], objs=[{"nguyen_van": "cong doan Han Day", "loai": "cong_doan"}]), "so serial cong doan Han Day hom nay"),
+    ("split with plan companion", dict(chi=["actual_production_qty", "plan_qty"], dims=["line", "process"]), "sang nay san luong tung tram ra sao"),
+    ("split with yield ratio", dict(chi=["actual_production_qty", "yield_rate"]), "sang nay san luong tung tram ra sao"),
+]:
+    _out = ts.reconcile_with_text(_plan("san_luong", **_plan_args), _text, {})
+    check("no gate: %s keeps san_luong" % _name, _out.get("tool") == "san_luong", _out.get("tool"))
+    check("no gate: %s keeps production entity" % _name, _out.get("entity") == "production", _out.get("entity"))
+_out = ts.reconcile_with_text(_plan("san_luong", chi=["actual_production_qty"], objs=_ST),
+                               "san luong tram Han Day hom nay bao nhieu", {})
+check("no gate: production group_by preserved", _out.get("args", {}).get("group_by") == ["line"], _out.get("args"))
+_out = ts.reconcile_with_text(_plan("dem_serial", chi=["so_serial"], objs=_ST),
+                              "so serial tram Han Day hom nay", {})
+check("no gate: dem_serial plan stays dem_serial", _out.get("tool") == "dem_serial", _out.get("tool"))
+check("station split regex is gone", not hasattr(ts, "_STATION_SPLIT_RE"))
+check("1B.5 sentence restored in reconcile docstring",
+      "nothing here overrides the LLM's tool" in (ts.reconcile_with_text.__doc__ or ""))
 
-check("yield at a station stays san_luong (metric not carried by counter)", ts.reconcile_with_text(
-    _plan("san_luong", chi=["yield_rate"], objs=_ST),
-    "ty le dat tram Han Day hom nay", {}).get("tool") == "san_luong")
-check("plan qty at a station stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["plan_qty"], objs=_ST),
-    "ke hoach tram Han Day hom nay bao nhieu", {}).get("tool") == "san_luong")
-check("mixed output+yield at a station stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "yield_rate"], objs=_ST),
-    "san luong va ty le dat tram Han Day hom nay", {}).get("tool") == "san_luong")
-check("plain line output stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"], objs=[{"nguyen_van": "line CA99", "loai": "line"}]),
-    "san luong line CA99 hom nay bao nhieu", {}).get("tool") == "san_luong")
-check("no metric and no station stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong"), "san luong hom nay bao nhieu", {}).get("tool") == "san_luong")
-check("station word alone without breakdown or object stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"]),
-    "san luong cac tram hom nay bao nhieu", {}).get("tool") == "san_luong")
-# V12: the slipped shape — the frame adds a companion quantity the counter
-# does not carry (plan_qty) next to the actual output, while the text asks
-# for a per-station split. The split is still a serial count. A ratio extra
-# (yield, plan attainment) or a plan-only split keeps san_luong.
-check("per-station split with plan companion -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], dims=["line", "process"]),
-    "sang nay san luong tung tram ra sao", {}).get("tool") == "dem_serial")
-check("per-station split with plan companion via station dim -> dem_serial", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], dims=["tram"]),
-    "san luong sang nay theo tram", {}).get("tool") == "dem_serial")
-check("per-station split with attainment ratio stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "plan_attainment_percent"]),
-    "sang nay san luong tung tram ra sao", {}).get("tool") == "san_luong")
-check("per-station split with yield ratio stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "yield_rate"]),
-    "sang nay san luong tung tram ra sao", {}).get("tool") == "san_luong")
-check("plan-only per-station split stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["plan_qty"]),
-    "sang nay ke hoach tung tram ra sao", {}).get("tool") == "san_luong")
-check("plan companion without a split stays san_luong", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty", "plan_qty"], objs=[{"nguyen_van": "line CA99", "loai": "line"}]),
-    "san luong va ke hoach line CA99 sang nay", {}).get("tool") == "san_luong")
+# --- the contracts carry the rule instead
+def _sentences(name):
+    c = str((ts.tool_by_name(name) or {}).get("contract") or "")
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+", c.strip()) if s.strip()]
 
-check("switched plan drops production group_by", ts.reconcile_with_text(
-    _plan("san_luong", chi=["actual_production_qty"], objs=_ST),
-    "san luong tram Han Day hom nay bao nhieu", {}).get("args", {}).get("group_by") in (None, []))
+_sl = _sentences("san_luong")
+check("san_luong contract has 4 sentences", len(_sl) == 4, len(_sl))
+_third = _sl[2].lower() if len(_sl) >= 3 else ""
+check("san_luong do-not-use covers station or process output",
+      "output at a station or process" in _third, _third[:90])
+check("san_luong do-not-use names dem_serial and the missing station dimension",
+      "dem_serial" in _third and "no station dimension" in _third, _third[:90])
+check("san_luong group_by has no station dimension",
+      not ({"tram", "station"} & {str(x).lower() for x in ((ts.tool_by_name("san_luong") or {}).get("group_by") or [])}))
+_dem = _sentences("dem_serial")
+check("dem_serial contract has 4 sentences", len(_dem) == 4, len(_dem))
+_second = _dem[1].lower() if len(_dem) >= 2 else ""
+check("dem_serial use-when covers output at one station", "output at one station" in _second, _second[:90])
+check("dem_serial use-when covers output by station", "by station" in _second, _second[:90])
+check("dem_serial still counts by station or by machine",
+      "by station or by machine" in str((ts.tool_by_name("dem_serial") or {}).get("contract") or ""))
+check("dem_serial metrics carry the production quantity",
+      "actual_production_qty" in [str(x) for x in ((ts.tool_by_name("dem_serial") or {}).get("metrics") or [])])
 
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
