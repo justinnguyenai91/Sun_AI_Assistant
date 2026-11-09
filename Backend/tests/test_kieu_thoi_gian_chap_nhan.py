@@ -426,11 +426,14 @@ try:
         truc = yaml.safe_load(f)["khung"]["truc_ngay_loai_so"]
     check("ontology: truc_ngay_loai_so co 4 loai so", set(truc) >= {"san_xuat", "kho", "mua_hang", "ke_hoach"}, sorted(truc))
     for lo, cfg in truc.items():
-        check("ontology: %s.nam_thieu thuoc {qua_khu_gan_nhat, gan_nhat_hai_phia}" % lo,
-              isinstance(cfg, dict) and cfg.get("nam_thieu") in ("qua_khu_gan_nhat", "gan_nhat_hai_phia"), cfg)
+        check("ontology: %s.nam_thieu thuoc {qua_khu_gan_nhat, gan_nhat_hai_phia, ke_tiep}" % lo,
+              isinstance(cfg, dict) and cfg.get("nam_thieu") in ("qua_khu_gan_nhat", "gan_nhat_hai_phia", "ke_tiep"), cfg)
     check("ontology: thuc te = qua_khu_gan_nhat, ke_hoach = gan_nhat_hai_phia",
           all(truc[k].get("nam_thieu") == "qua_khu_gan_nhat" for k in ("san_xuat", "kho", "mua_hang"))
           and truc["ke_hoach"].get("nam_thieu") == "gan_nhat_hai_phia", truc)
+    # H60 (owner 08/11, GS E100): the maintenance axis alone takes the next occurrence.
+    check("ontology: bao_tri = ke_tiep",
+          isinstance(truc.get("bao_tri"), dict) and truc["bao_tri"].get("nam_thieu") == "ke_tiep", truc.get("bao_tri"))
 except Exception as e:  # noqa: BLE001
     check("ontology: doc duoc khung.truc_ngay_loai_so", False, "%s: %s" % (type(e).__name__, e))
 

@@ -185,7 +185,9 @@ if callable(_BLOCK_FN):
         # CAN-S2 (V14) asks GS for the extra +10 instead of cutting meaning.
         # GS E89 (KHOAN-NHOM-0811-V15): ceiling is 9600 + 10 = 9610, granting the
         # V14 request so the restored E88 wording (block 9605) fits as written.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9610,
+        # GS E101 (KHOAN-B9-NHOM5-V2): ceiling is 9610 + 170 = 9780, granted only
+        # for the ton_kho / nhap_kho boundary clauses; measured delta +124.
+        check("contract block is within budget", 0 < len(_BLOCK) <= 9780,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
@@ -263,6 +265,18 @@ check("V14 parser principle restored in _rule_tool_params docstring",
       "A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools." in (ts._rule_tool_params.__doc__ or ""))
 check("V9 nhap_kho has no missed-load clause",
       "missed load" not in str(_BY_NAME["nhap_kho"].get("contract") or ""))
+# V2 of KHOAN-B9-NHOM5 (GS E101): the ton_kho / nhap_kho boundary is stated
+# both ways — ton_kho is the quantity on hand at a point in time, nhap_kho is
+# the quantity received over a period (general boundary, no case wording).
+def _first_sentence(name):
+    parts = [s.strip().lower() for s in re.split(r"(?<=[.!?])\s+", str(_BY_NAME[name].get("contract") or "").strip()) if s.strip()]
+    return parts[0] if parts else ""
+check("V2 ton_kho states on-hand-at-a-point-in-time boundary",
+      "stock on hand at a point in time" in _first_sentence("ton_kho")
+      and "not receipts over a period" in _first_sentence("ton_kho"))
+check("V2 nhap_kho states receipts-over-a-period boundary",
+      "receipts over a period" in _first_sentence("nhap_kho")
+      and "not stock on hand at a point in time" in _first_sentence("nhap_kho"))
 _spec_text = open(os.path.join(BACKEND, "app", "config", "prompt_spec.yaml"), encoding="utf-8").read()
 check("V11 R2.4 has no general no-figure chat rule (GS E83)",
       "A remark, complaint or why-question that asks for no figure is `chao_hoi` too." not in _spec_text)

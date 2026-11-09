@@ -249,7 +249,8 @@ check("DM tool registered with no grouping", _dm_tool is not None and list(_dm_t
 check("DM contract states quantity and period boundary",
       _dm_tool is not None and "quantity" in _dm_tool["contract"] and "period" in _dm_tool["contract"], _dm_tool)
 # E69 ceiling is 9000 + 450 for the added danh_muc contract (GS E83) + 100 for the V8 tool-choice boundaries (GS E85) = 9550, + 50 granted by GS E88 (V14) so the restored contract wording keeps its full meaning = 9600, + 10 granted by GS E89 (V15) so the restored wording (doc block 9605) fits without cutting meaning = 9610, not the raw block size.
-check("DM contract block within 9610 chars", len(ts.tool_contract_block()) <= 9610, len(ts.tool_contract_block()))
+# GS E101 (KHOAN-B9-NHOM5-V2): ceiling 9610 + 170 = 9780 for the ton_kho / nhap_kho boundary sentences only.
+check("DM contract block within 9780 chars", len(ts.tool_contract_block()) <= 9780, len(ts.tool_contract_block()))
 
 n, fails = COUNT[0], len(ERRORS)
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))

@@ -339,9 +339,17 @@ def _suy_nam_thieu(lam_khoang: Any, hom_nay: date, nam_thieu: str) -> Optional[T
     """MOT cho suy nam thieu, dung chung cho ngay+thang, thang va 29/2.
     lam_khoang(nam) -> (from, to) hoac None (nam do khong co ngay do, vd 29/2).
     qua_khu_gan_nhat: khoang moi nhat co bat dau khong vuot hom_nay (10 nam lui).
+    ke_tiep: khoang dau tien chua qua het (ket thuc khong truoc hom_nay),
+    tim tu nam nay di len; ky da qua het trong nam nay -> ky do nam sau (H60).
     gan_nhat_hai_phia: so khoang qua khu gan nhat voi khoang tuong lai gan nhat
     (10 nam toi); cach deu -> HoiLai nam_mo_ho. Che do lay tu ontology
     khung.truc_ngay_loai_so.<loai_so>.nam_thieu, khong re nhanh theo ten loai so."""
+    if nam_thieu == "ke_tiep":
+        for y in range(hom_nay.year, hom_nay.year + 11):
+            rg = lam_khoang(y)
+            if rg is not None and rg[1] >= hom_nay:
+                return rg
+        return None
     qua = None
     for y in range(hom_nay.year, hom_nay.year - 11, -1):
         rg = lam_khoang(y)
@@ -1192,7 +1200,7 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
         # MOT cho doc nam_thieu: truyen xuong moi duong suy nam (ngay_ten, khoang,
         # tu_moc_den_nay, ngay cua trong_ngay/ca); gia tri la -> che do cu.
         nam_thieu = info.get("nam_thieu") if isinstance(info.get("nam_thieu"), str) else "qua_khu_gan_nhat"
-        if nam_thieu not in ("qua_khu_gan_nhat", "gan_nhat_hai_phia"):
+        if nam_thieu not in ("qua_khu_gan_nhat", "gan_nhat_hai_phia", "ke_tiep"):
             nam_thieu = "qua_khu_gan_nhat"
         truc = info.get("truc")
         kieu = thoi_gian.get("kieu")

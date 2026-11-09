@@ -461,7 +461,7 @@ def _loai_so_tang2(plan: Any, tool: Any, reg: Any) -> Optional[str]:
         if not ent and isinstance(tool, dict):
             ent = tool.get("entity")
         loai = bang.get(ent) if isinstance(bang, dict) else None
-        return loai if loai in ("san_xuat", "kho", "mua_hang", "ke_hoach") else None
+        return loai if loai in ("san_xuat", "kho", "mua_hang", "ke_hoach", "bao_tri") else None
     except Exception:
         return None
 

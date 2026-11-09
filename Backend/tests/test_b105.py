@@ -394,7 +394,7 @@ check("F ontology cau_chung has no round-1 b105 key",
 check("F ontology time-type table kept its last three entries (round-1 insertion bug)",
       _ont_doc["khung"]["thoi_gian_loai_so"].get("inbound_delivery") == "mua_hang"
       and _ont_doc["khung"]["thoi_gian_loai_so"].get("production_schedule") == "ke_hoach"
-      and _ont_doc["khung"]["thoi_gian_loai_so"].get("maintenance_schedule") == "ke_hoach",
+      and _ont_doc["khung"]["thoi_gian_loai_so"].get("maintenance_schedule") == "bao_tri",  # H60/GS E100: maintenance takes the NEXT occurrence (own axis), production_schedule keeps ke_hoach
       _ont_doc["khung"]["thoi_gian_loai_so"])
 try:
     _mut_source = _new_module_source + chr(10) + "def nhan_moi():" + chr(10) + "    return None" + chr(10)

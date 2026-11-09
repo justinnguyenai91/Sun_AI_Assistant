@@ -2,6 +2,8 @@
 """KHOAN-B9-NHOM5-V1 (group 5): two time-frame completion rules in the
 ticket adapter. Expectations are stated from the rules in words; all
 tickets and sentences below are hand-written for this test.
+V2 adds rule 3 (maintenance schedule = next occurrence of a named month,
+H60) and rule 4 (present-tense = today stated in the time schema, GS E82).
 
 Rule 1 (trong_ngay, day = today, no start mark): a frame that declares
 "today" (ngay vi_tri=nay) and names no start mark and no end other than
@@ -140,6 +142,58 @@ check("the named-month moc resolves from that month's first day to today",
       isinstance(_rg, dict)
       and str(_rg.get("from"))[:10] == "%04d-09-01" % date.today().year
       and str(_rg.get("to"))[:10] == date.today().isoformat(), _rg)
+
+# --- V2 rule 3 (H60, GS E100): a maintenance schedule names the NEXT
+# occurrence of a named month; a production schedule keeps the nearest
+# occurrence on either side. The axis for each entity is read from the
+# ontology mapping itself; expectations are stated from the rule in words
+# at a fixed reference day (2026-10-16, as in the measured round).
+import yaml as _yaml  # noqa: E402
+
+with open(os.path.join(BACKEND, "app", "config", "ontology.yaml"), encoding="utf-8") as _fh:
+    _ONT = _yaml.safe_load(_fh)
+_MAP = _ONT["khung"]["thoi_gian_loai_so"]
+_REF = date(2026, 10, 16)
+_BG = datetime(2026, 10, 16, 10, 30, tzinfo=kt.VN)
+
+
+def _named_month(month_text, loai_so, ref=_REF):
+    r = kt.doi_moc({"kieu": "ngay_ten", "nguyen_van": month_text,
+                    "thang_nguyen_van": month_text},
+                   ref, ref and datetime(ref.year, ref.month, ref.day, 10, 30, tzinfo=kt.VN), loai_so)
+    return (str(r.get("from"))[:10], str(r.get("to"))[:10]) if isinstance(r, dict) else r
+
+
+check("V2 maintenance axis is its own axis, production keeps ke_hoach",
+      _MAP.get("maintenance_schedule") not in (None, "ke_hoach")
+      and _MAP.get("production_schedule") == "ke_hoach", _MAP)
+check("V2 maintenance: month 7 already passed in Oct -> month 7 next year",
+      _named_month("tháng 7", _MAP["maintenance_schedule"]) == ("2027-07-01", "2027-07-31"),
+      _named_month("tháng 7", _MAP["maintenance_schedule"]))
+check("V2 maintenance: month 12 still ahead -> month 12 this year",
+      _named_month("tháng 12", _MAP["maintenance_schedule"]) == ("2026-12-01", "2026-12-31"),
+      _named_month("tháng 12", _MAP["maintenance_schedule"]))
+check("V2 maintenance: the running month stays this year",
+      _named_month("tháng 10", _MAP["maintenance_schedule"]) == ("2026-10-01", "2026-10-31"),
+      _named_month("tháng 10", _MAP["maintenance_schedule"]))
+check("V2 production schedule: month 7 in Oct stays the nearest (past) one",
+      _named_month("tháng 7", _MAP["production_schedule"]) == ("2026-07-01", "2026-07-31"),
+      _named_month("tháng 7", _MAP["production_schedule"]))
+check("V2 actual figures: month 7 in Oct stays last occurrence (control)",
+      _named_month("tháng 7", _MAP["production"]) == ("2026-07-01", "2026-07-31"),
+      _named_month("tháng 7", _MAP["production"]))
+
+# --- V2 rule 4 (GS E82): R3.8 reaches the LLM through the existing time
+# schema — the thoi_gian.kieu field description of the ticket schema states
+# that a present-tense data question with no period phrase is today
+# (trong_ngay, vi_tri nay), not khong_co.
+from app.planner import ticket_schema as _ts  # noqa: E402
+
+_SCH = _ts.build_ticket_schema()
+_KIEU_DESC = (((_SCH.get("properties") or {}).get("thoi_gian") or {}).get("properties") or {}).get("kieu", {}).get("description", "")
+check("V2 time schema states present-tense = today, not khong_co",
+      "present-tense" in _KIEU_DESC and "today" in _KIEU_DESC
+      and "trong_ngay" in _KIEU_DESC and "khong_co" in _KIEU_DESC, _KIEU_DESC)
 
 if ERRORS:
     print("HONG — %d loi / %d ca" % (len(ERRORS), COUNT[0]))
