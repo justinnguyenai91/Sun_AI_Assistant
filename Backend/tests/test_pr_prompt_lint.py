@@ -257,6 +257,11 @@ def main():
         check("question-list absence is noted, not silently passed", True)
     check("core text is real: core_status real and no placeholder warning",
           spec_doc.get("core_status") == "real" and not warnings, "; ".join(warnings))
+    # KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved
+    # for the narrow R3.8 sentence (E104); number only, no sentence changed.
+    _par_lint = [s for s in spec_doc["sections"] if s.get("name") == "parameters"][0]
+    check("parameters budget is 2420 (GS E106, supersedes 2270)",
+          _par_lint.get("budget_chars") == 2420, str(_par_lint.get("budget_chars")))
     # Self-tests: each planted violation must be caught (hand-written data).
     fake_q = ["san luong thang nay cua line mot la bao nhieu"]
     e1, _ = lint_prompt(prompt + "\nSan luong thang nay cua line mot la bao nhieu?", spec_doc, fake_q, allowlist)

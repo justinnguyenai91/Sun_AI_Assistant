@@ -299,6 +299,13 @@ _spec_doc_v15 = yaml.safe_load(_spec_text)
 _sk_v15 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "sentence_kind"][0]
 check("V16 sentence_kind budget is 3080 (GS E92, supersedes V15 2900)",
       _sk_v15.get("budget_chars") == 3080, str(_sk_v15.get("budget_chars")))
+# KHOAN-B9-NHOM5-V4 (GS E106): parameters budget 2270 -> 2420, approved for
+# the narrow R3.8 sentence (E104); the section measures 2407 chars, so the
+# old budget left both prompt tests red on number alone. V4 changes the
+# budget number only — no sentence, schema or code is edited.
+_par_v4 = [s for s in _spec_doc_v15["sections"] if s.get("name") == "parameters"][0]
+check("V4 parameters budget is 2420 (GS E106, supersedes 2270)",
+      _par_v4.get("budget_chars") == 2420, str(_par_v4.get("budget_chars")))
 # V16 (GS E92): R2.11 gains the owner-rule Q4 boundary sentence verbatim after
 # the H41 sentence, and its source gains "chu SP Q4": asking why a figure is
 # what it is is a data question about that object, not an H41 challenge. The
