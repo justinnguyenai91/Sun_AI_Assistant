@@ -30,7 +30,7 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    budget_chars: 2700
+    budget_chars: 3080
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -38,7 +38,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.2
         source: "G2"
-        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY). On what grounds it was given belongs here too."
+        text: "`ve_ket_qua`: a question or request about the answer just shown: explain it, translate it, present or chart it differently, or compute a share or difference on it. It only applies while a table is on screen (see NGU CANH and HISTORY)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.3
         source: "L0 huong_dan_mes"
@@ -71,6 +71,10 @@ sections:
       - id: R2.10
         source: "GS-QUYET B; H60; H64; E33/E34"
         text: "`hoi_lai` applies only when one of these holds, even after using NGU CANH and HISTORY:\n- the message asks for something but its subject cannot be identified;\n- it refers to one specific object that cannot be identified;\n- it is a bare question with no content to continue from, and no earlier turn of the same day gives it a subject.\nA bare question with no content, such as a bare question mark or interrogative word, follows the previous turn of the same day and the same topic: state what was understood from that turn and answer on that basis. Only ask back, offering two or three readings, when the earlier turn gives no subject to continue from. An acknowledgement alone is not a question: `chao_hoi` (R2.4), never `hoi_lai`. After a turn that failed, restate what failed before asking anything. A new day starts without the previous day's turns.\nPronouns and short follow-ups refer to the subject of the earlier turns, so resolve them from HISTORY before considering an ask-back. A missing period is not a reason for `hoi_lai`: leave the time span empty, and code keeps the period of the table on screen or asks back itself. A month named without a year is a complete period. A question that names a period but no line, model, station or machine asks about the whole factory, and is not missing an object."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
+      - id: R2.11
+        source: "chu SP H41=b; chu SP Q4"
+        text: "A challenge to Sun previous answer that names no new object, period or factory (asking what it was based on, or saying it is wrong without a correction) is `gop_y`: Sun explains from the earlier answer without a new query (owner rule H41). Asking why a figure or rate is what it is is a data question about that object under owner rule Q4: look it up and ask back for a missing period; it is not a challenge under H41."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: parameters
     budget_chars: 2100

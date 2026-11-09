@@ -998,7 +998,6 @@ def _phrase_has_name(phrase, frame=None, args=None):
     return bool(re.search(r"[^\W_]", rest))
 
 _BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)
-_STATION_SPLIT_RE = re.compile(r"(?<!\w)(?:tung|theo|per|each|by)\s+(?:tram|stations?)(?!\w)", re.IGNORECASE)
 
 def _aggregate_plan(args, frame, ctx, tool=None, question=""):
     # A follow-up inherits the breakdown of the last data turn: of the same tool always, of
@@ -2061,7 +2060,8 @@ def _time_window_for_frame(frame: Any, mark: Any, today: Any) -> Optional[dict]:
 
 def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
     """Turn the LLM's period frame into dates (code computes, the LLM never fills dates) and keep only
-    dimensions of the tool's closed set."""
+    dimensions of the tool's closed set. 1B.5: nothing here overrides the LLM's tool, factory, codes or
+    dimensions from the user's words any more (those regex overrides were removed)."""
     if not plan or plan.get("kind") != "data" or not text:
         return plan
     from .domain_registry import get_registry
@@ -2166,9 +2166,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
     _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
-    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question. A period found
-    # in the text, a metric in the frame, a real time frame, or a bare follow-up of a production
-    # table is data, not catalogue; a genuine catalogue turn (SR12) is untouched.
+    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question (period in the text, a metric in the frame, a real time frame, or a bare follow-up of a production table); a genuine catalogue turn (SR12) is untouched.
     if str(plan.get("tool") or "") == "danh_muc":
         _dm_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
         if _dm_frame is None:
@@ -2193,25 +2191,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                 time_result = None
                 _llm_no_period = False
             logger.info("[Schema] danh_muc -> san_luong (figures question)")
-    # Group 3 (V10): output AT a station is counted by serial scans, not by the production
-    # aggregate (which has no station dimension). A san_luong plan whose metrics dem_serial also
-    # carries, naming a station/process object or asking a per-station breakdown, is a serial
-    # count; the service resolves the station against the KG (E46: a named station is enough).
-    if str(plan.get("tool") or "") == "san_luong":
-        _st_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
-        _st_metrics = [str(x).strip() for x in (_st_frame.get("chi_so") or []) if str(x).strip()]
-        _dem = tool_by_name("dem_serial") or {}
-        _st_dims = [str(x).strip().lower() for x in ((_st_frame.get("chia_theo") or []) + (_st_frame.get("chieu") or []))]
-        _st_named = any(isinstance(o, dict) and str(o.get("loai") or "").strip().lower() in ("tram", "cong_doan")
-                        and str(o.get("nguyen_van") or "").strip() for o in (_st_frame.get("doi_tuong") or []))
-        from .ten_goi_map import chuan as _st_chuan
-        if _st_metrics and all(m in (_dem.get("metrics") or []) for m in _st_metrics) and (
-                _st_named or "tram" in _st_dims or "station" in _st_dims or _STATION_SPLIT_RE.search(_st_chuan(str(text)))):
-            plan["tool"], plan["entity"], tool, allowed = "dem_serial", str(_dem.get("entity") or "serial_count"), _dem, []
-            logger.info("[Schema] san_luong at a station -> dem_serial")
-    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions
-    # means today; find() returns it only when no clearer marker is present. A bare status verb
-    # alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
+    # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less.
     _hieu_la_hom_nay = False
     if moc_bat:
         period = None
@@ -3109,7 +3089,8 @@ def _serial_named_again(plan, question, ctx):
 
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
     """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule
-    parsers AFTER the LLM picked the tool. None = not one of these tools."""
+    parsers AFTER the LLM picked the tool. None = not one of these tools.
+    A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools."""
     tool = str(plan.get("tool") or "")
     if tool == "truy_vet":
         return truy_vet_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["ma"])

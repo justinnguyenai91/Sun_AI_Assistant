@@ -1866,8 +1866,8 @@ UNIT = [
     # inherits, present-tense "now" resolves to today (fake LLM).
     ("KHOAN-NHOM-0811-V5 — group 2: missing factory / period ask-back",
      ["tests/test_khoan_nhom2.py"], ""),
-    # KHOAN-NHOM-0811 group 3 (09/11): output at a station is a serial count.
-    ("KHOAN-NHOM-0811-V11 — group 3: station output -> dem_serial",
+    # KHOAN-NHOM-0811 group 3 (09/11): station output routed by tool contracts (GS E87), no code gate.
+    ("KHOAN-NHOM-0811-V13 — group 3: station output by contract, no gate",
      ["tests/test_khoan_nhom3.py"], ""),
 
     # KHOAN-DANH-MUC-V3 C2 (GS E64): chart asked without a type -> `default`,

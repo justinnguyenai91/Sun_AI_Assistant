@@ -102,11 +102,13 @@ check("desc fallback returns after the hook is removed",
       "- alpha_tool: Alpha description." in pb.tool_contract_text(TOOLS_DOC))
 
 # --- real core (PR-BUILD2): the 24 rules of PROMPT-LOI-0511 section B -------
-CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 11)]
+# KHOAN-NHOM-0811-V15 (GS E90): R2.11 added (owner rule H41=b), so R2 now
+# runs to 11 and the core carries 25 rule ids.
+CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
             + ["R3.%d" % i for i in range(1, 9)] + ["R4.%d" % i for i in range(1, 3)])
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 24 rule ids R1.1-R4.2 in order", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 25 rule ids R1.1-R4.2 in order", hand_ids == CORE_IDS, str(hand_ids))
 check("core_status is real", doc.get("core_status") == "real", str(doc.get("core_status")))
 
 # --- time contrast pairs (E40): named month vs counted span, vi + ko ---------
