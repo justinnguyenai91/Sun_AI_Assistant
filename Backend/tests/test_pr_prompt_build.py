@@ -104,11 +104,13 @@ check("desc fallback returns after the hook is removed",
 # --- real core (PR-BUILD2): the 24 rules of PROMPT-LOI-0511 section B -------
 # KHOAN-NHOM-0811-V15 (GS E90): R2.11 added (owner rule H41=b), so R2 now
 # runs to 11 and the core carries 25 rule ids.
+# KHOAN-B12-VET-V3 (GS E112): R4.3 added (capability follow-up rule), so R4
+# now runs to 3 and the core carries 26 rule ids.
 CORE_IDS = (["R1.%d" % i for i in range(1, 5)] + ["R2.%d" % i for i in range(1, 12)]
-            + ["R3.%d" % i for i in range(1, 9)] + ["R4.%d" % i for i in range(1, 3)])
+            + ["R3.%d" % i for i in range(1, 9)] + ["R4.%d" % i for i in range(1, 4)])
 hand_ids = [str(r.get("id")) for sec in pb.spec_sections() if sec["name"] not in pb.GENERATED_SECTIONS
             for r in (sec.get("rules") or [])]
-check("core carries the 25 rule ids R1.1-R4.2 in order", hand_ids == CORE_IDS, str(hand_ids))
+check("core carries the 26 rule ids R1.1-R4.3 in order", hand_ids == CORE_IDS, str(hand_ids))
 check("core_status is real", doc.get("core_status") == "real", str(doc.get("core_status")))
 
 # --- time contrast pairs (E40): named month vs counted span, vi + ko ---------
@@ -140,6 +142,11 @@ check("no section is over budget on the shipped spec", not any(s["over_budget"] 
 # round changes the budget number only — no sentence is edited.
 check("parameters budget is 2420 (GS E106, supersedes 2270)",
       stats["parameters"]["budget_chars"] == 2420, str(stats["parameters"]))
+# KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
+# budget (525 -> 698 chars); the budget number itself is unchanged — this
+# round raises no ceiling.
+check("history_askback budget stays 700 (GS E112, R4.3 fits inside)",
+      stats["history_askback"]["budget_chars"] == 700, str(stats["history_askback"]))
 
 # --- legacy / spec switch -----------------------------------------------------
 check("prompt_build_mode defaults to legacy", pb.prompt_build_mode() == "legacy")
