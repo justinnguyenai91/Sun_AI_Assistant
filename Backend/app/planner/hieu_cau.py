@@ -1672,6 +1672,32 @@ def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
         out["doi_tuong"] = filled[:_DOI_TUONG_TOI_DA]
 
 
+def _object_only_clarify(obj: Any, frame: Any) -> bool:
+    """GS E123: a clarify ticket that is the data shape in disguise: it
+    follows up the previous turn, names a valid tool (kept exactly as the
+    model chose it) and reports the object as its ONLY missing item. Such
+    a ticket is equivalent to the same ticket filed as data with an empty
+    object slot, which the data-topic fill completes; any other clarify
+    keeps the ask-back. The missing list read here is the legacy one
+    ticket_adapter built from the ticket's missing list, so an extra
+    missing factory / topic shows up here and blocks the equivalence."""
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return False
+    missing = obj.get("missing") if isinstance(obj, dict) else None
+    if not isinstance(missing, list) or [str(m).strip() for m in missing] != ["doi_tuong"]:
+        return False
+    tool = obj.get("tool")
+    if not isinstance(tool, str) or not tool.strip():
+        return False
+    try:
+        from .tool_selector import tool_by_name
+
+        return tool_by_name(tool) is not None
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no equivalence
+        return False
+
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1686,6 +1712,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     # carries loai_cau / chu_the inside khung. Both resolve to the same triple
     # (kind for _kiem, frame kind, chu_the). A new-shape hoi_lai has no old
     # frame kind, so it carries no frame.
+    clarify_as_data = False
     if "loai_cau" in obj:
         from .sentence_kind import resolve_sentence_kind
 
@@ -1694,7 +1721,10 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
             return None
         plan_kind, frame_kind, chu_the = entry
         if frame_kind is None:
-            return None
+            if not _object_only_clarify(obj, k):
+                return None
+            plan_kind, frame_kind, chu_the = resolve_sentence_kind("du_lieu")
+            clarify_as_data = True
         gop_kind = frame_kind if frame_kind in KIND else plan_kind
     else:
         lc = k.get("loai_cau")
@@ -1723,8 +1753,11 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
     follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
+    objects_before = list(out.get("doi_tuong") or []) if clarify_as_data else None
     if follow_up:
         _fill_objects_from_data_topic(out, ctx)
+    if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
+        return None
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
                               dm.get("ca_dau_hieu"), follow_up=follow_up)
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
