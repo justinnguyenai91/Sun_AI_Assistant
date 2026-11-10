@@ -70,8 +70,8 @@ check("history_askback budget giu 700", stats["history_askback"]["budget_chars"]
       stats["history_askback"])
 check("history_askback khong vuot budget", not stats["history_askback"]["over_budget"],
       stats["history_askback"])
-check("sentence_kind giu nguyen 3072/3080", stats["sentence_kind"]["chars"] == 3072
-      and stats["sentence_kind"]["budget_chars"] == 3080, stats["sentence_kind"])
+check("sentence_kind 3168/3176 (GS E126: R2.6 cua V11)", stats["sentence_kind"]["chars"] == 3168
+      and stats["sentence_kind"]["budget_chars"] == 3176, stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 check("R4.1 va R4.2 giu nguyen do dai (206/318)",

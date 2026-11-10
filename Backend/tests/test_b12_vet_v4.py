@@ -182,7 +182,9 @@ r43 = [r for r in (secs.get("history_askback", {}).get("rules") or []) if str(r.
 check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
 # KHOAN-B12-VET-V9 (GS E121): R4.3 doi neo (171 -> 173 ky tu) nen tong prompt
 # 19719 -> 19721; ngoai cau R4.3 prompt khong doi (kiem o test_b12_vet_v9).
-check("prompt chi doi o R4.3 theo GS E121 (19721)", len(pb.build_system_prompt()) == 19721,
+# KHOAN-B12-VET-V11 (GS E126): R2.6 them ve 96 ky tu -> tong 19721 -> 19817
+# (chi so ghim nay cap nhat theo, logic kiem khong doi).
+check("prompt tong 19817 (R4.3 GS E121 + R2.6 GS E126)", len(pb.build_system_prompt()) == 19817,
       len(pb.build_system_prompt()))
 
 # --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----

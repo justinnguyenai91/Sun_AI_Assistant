@@ -73,8 +73,8 @@ check("history_askback budget giu 700", stats["history_askback"]["budget_chars"]
       stats["history_askback"])
 check("history_askback khong vuot budget sau khi them luat",
       not stats["history_askback"]["over_budget"], stats["history_askback"])
-check("sentence_kind giu nguyen 3072/3080 (khong them luat vao day)",
-      stats["sentence_kind"]["chars"] == 3072 and stats["sentence_kind"]["budget_chars"] == 3080,
+check("sentence_kind 3168/3176 (GS E126: R2.6 cua V11, khong them luat V3 vao day)",
+      stats["sentence_kind"]["chars"] == 3168 and stats["sentence_kind"]["budget_chars"] == 3176,
       stats["sentence_kind"])
 check("priority_terms KH05-V2 giu nguyen 1751/1801",
       stats["priority_terms"]["chars"] == 1751 and stats["priority_terms"]["budget_chars"] == 1801,
@@ -82,7 +82,7 @@ check("priority_terms KH05-V2 giu nguyen 1751/1801",
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 check("tong prompt chi tang dung bang luat moi + dau xuong dong",
-      len(pb.build_system_prompt()) == 19547 + len(rule_text) + 1,
+      len(pb.build_system_prompt()) == 19643 + len(rule_text) + 1,
       len(pb.build_system_prompt()))
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------
