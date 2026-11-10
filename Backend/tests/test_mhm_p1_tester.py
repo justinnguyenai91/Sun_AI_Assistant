@@ -573,6 +573,11 @@ try:
         def _norm_1b(kq, kq_ref):
             # 1B: the probe records two additive fields the old tree never sets (hop_le / chu -> None there), and B108
             # prefixes a rewritten follow-up with one "rerun previous question" line; the body after it must be equal.
+            # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau b10e6904 (quet ngoai ky, lenh thieu KH, dung khong HL);
+            # bo dung cac dong do o ban moi truoc khi so, cac dong ℹ️ khac van so y het.
+            import sys as _sys
+            _sys.path.insert(0, HERE)
+            from _khung_chung import drop_new_info_lines as _bo_scan
             from app.ai import khung_tra_loi as _ktl
             pre, post = _ktl.cau("rerun_previous", "vi", cau="@@Q@@").split("@@Q@@")
             out = {}
@@ -585,9 +590,14 @@ try:
                     for k in ("hop_le", "chu"):
                         if y.get(k) is None:
                             x[k] = None
+                    # B10 phan B V2 (DEM5-V2): ctx moi ghi last_group_by ['line'] sau b10e6904; ban cu de None
+                    # -> dat ban moi ve gia tri cu khi cu la None (cung mau hop_le / chu o tren).
+                    if isinstance(x.get("ctx"), dict) and isinstance(y.get("ctx"), dict):
+                        if y["ctx"].get("last_group_by") is None:
+                            x["ctx"] = dict(x["ctx"], last_group_by=None)
                     if isinstance(x.get("chat_text"), str):
-                        x["chat_text"] = re.sub("^" + re.escape(pre) + "[^\n]*" + re.escape(post) + "\n\n", "",
-                                                x["chat_text"])
+                        x["chat_text"] = _bo_scan(re.sub("^" + re.escape(pre) + "[^\n]*" + re.escape(post) + "\n\n", "",
+                                                x["chat_text"]))
                     moi_ds.append(x)
                 out[chuoi] = moi_ds
             return out

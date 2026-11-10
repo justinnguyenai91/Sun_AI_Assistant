@@ -228,6 +228,44 @@ def sign_in_sentence(loc):
     return khung_tra_loi.cau("token_het_han", loc)
 
 
+# ---------------------------------------------------------------- B10 phan B (KHOAN-DEM5-B10B-V1, GS E113/E136): dong ℹ️ "quet ngoai ky"
+# oee_service ghi cau oee_scan_ngoai_ky (khung_tra_loi) khi MES tra luot quet co ngay quet ngoai ky hoi.
+# Ban chup cu (02cfdfa, 16eff9e) chua co dong nay; so voi ban cu thi bo dung dong do (ca 3 locale), cac dong ℹ️
+# khac (lenh thieu so ke hoach, doan dung khong hop le) van giu nguyen de so y het.
+def drop_out_of_period_scan_lines(s):
+    """Bo dong ℹ️ oee_scan_ngoai_ky khoi chat_text (hoac khoi text); khong co thi tra nguyen chuoi."""
+    if not isinstance(s, str):
+        return s
+    dau = ("lượt quét có ngày quét ngoài kỳ hỏi", "scans dated outside the requested period",
+           "조회 기간 밖의 스캔일을 가진 스캔")
+    dong = s.split("\n")
+    moi = [d for d in dong if not (d.startswith("ℹ️ ") and any(x in d for x in dau))]
+    if len(moi) == len(dong):
+        return s
+    return "\n".join(moi).rstrip("\n")
+
+
+# ---------------------------------------------------------------- B10 phan B V2 (KHOAN-DEM5-B10B-V2): mo rong bo dong ℹ️
+# Ban chup cu cung chua co hai loai dong ℹ️ moi sau: oee_lenh_thieu_kh (lenh san xuat thieu so ke hoach)
+# va oee_dung_khong_hl (doan dung khong hop le); cum vi/en/ko lay tu khung_tra_loi, khong chep so.
+# drop_out_of_period_scan_lines giu nguyen hop dong cu (chi bo dong quet ngoai ky).
+def drop_new_info_lines(s):
+    """Bo cac dong ℹ️ thong bao moi sau ban chup khoi chat_text (hoac khoi text); khong co thi tra nguyen chuoi."""
+    if not isinstance(s, str):
+        return s
+    dau = ("lượt quét có ngày quét ngoài kỳ hỏi", "scans dated outside the requested period",
+           "조회 기간 밖의 스캔일을 가진 스캔",
+           "lệnh sản xuất thiếu số kế hoạch", "production orders lack a readable plan quantity",
+           "읽을 수 있는 계획 수량이 없어",
+           "đoạn dừng không hợp lệ", "invalid stop segment",
+           "유효하지 않은 정지 구간")
+    dong = s.split("\n")
+    moi = [d for d in dong if not (d.startswith("ℹ️ ") and any(x in d for x in dau))]
+    if len(moi) == len(dong):
+        return s
+    return "\n".join(moi).rstrip("\n")
+
+
 def swap_sentence(x, new, old):
     """Copy of x (str / dict / list, JSON text too) with every occurrence of `new` inside strings replaced by `old`."""
     import json

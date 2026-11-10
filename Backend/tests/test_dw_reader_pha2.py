@@ -167,23 +167,59 @@ def part_view_stock():
                 # BAI 56 v5: ban cu phat khoa Viet (= nhan vi) -> doi ve khoa ky thuat roi moi so (gia tri, thu tu giu)
                 a = [{(columns.khoa_theo_nhan(k, list(columns.NHAN)) or k): v for k, v in r.items()}
                      for r in o._view_stock(wh, ln, sp, "FAC01", raw)]
-                b = n._view_stock(wh, ln, sp, "FAC01", raw)
-                if a != b:
+                # B10 phan B V2 (DEM5-V2): ban cu quyet dinh nguon TU CAU HOI: dong cu chi mang cot cua nguon
+                # duoc hoi (line -> kho + line, xep theo line, chi dong co line > 0; NCC -> chi cot NCC, xep theo
+                # NCC, chi dong co NCC > 0; kho -> du 4 cot, xep theo ton tai nha may), con ban moi lay nguon TU
+                # SCOPE frame (khong scope -> du 4 cot, xep theo ton tai nha may, giu moi dong). De so cung mot cau
+                # hoi, goi ban moi voi scope suy tu TAP COT cua dong cu (khong dung tu khoa cua cau hoi); bo cot
+                # line + NCC (line_stock_qty / supplier_stock_qty) o ca hai ben nhu cu, thu tu dong van so y het.
+                # Gia tri hai cot do kiem rieng o [v] line+NCC ben duoi (co y doi) va o [v] kho/API cung cot.
+                # Dong cu rong khong noi duoc nguon -> thu ca ba scope, chap nhan neu co mot scope cho ra [] nhu cu.
+                _cot = set(a[0].keys()) if a else set()
+                if "line_stock_qty" in _cot and "supplier_stock_qty" not in _cot:
+                    _scopes = ({"nguon_ton": "line-stock-report"},)
+                elif "supplier_stock_qty" in _cot and "line_stock_qty" not in _cot:
+                    _scopes = ({"nguon_ton": "supplier-stock-report"},)
+                elif a:
+                    _scopes = (None,)
+                else:
+                    _scopes = ({"nguon_ton": "line-stock-report"}, {"nguon_ton": "supplier-stock-report"}, None)
+                a = [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")} for r in a]
+                if not any(a == [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")}
+                                 for r in n._view_stock(wh, ln, sp, "FAC01", raw, scope=_sc)] for _sc in _scopes):
                     diffs.append((trial, raw))
         check("[v] _view_stock moi == ban %s (200 bo x %d cau cu, ke ca thu tu dong): lech %s"
               % (OLD_REF, len(raws_same), diffs[:5]), not diffs)
         check("[v] bang rong ca 3 nguon -> []", n._view_stock([], [], [], "FAC01", "tồn kho") == [])
-        # co y doi: "line va NCC"
+        # co y doi: "line va NCC" (B10 phan B, DEM5, GS E113/E136 viec 5): cot line + NCC moi co sau 227f60c.
+        # Scope quyet dinh cot la scope frame (ontology nguon_ton), KHONG phai cau hoi (raw) — xem
+        # SupplyService._view_stock: "raw is kept for callers that pass the question along, it never
+        # decides the source". Nen kiem: khong scope -> du 4 cot; scope tren_line -> chi kho + line;
+        # scope ncc -> chi cot NCC. (Ban cu cua cac check nay truyen raw ma khong truyen scope.)
         wh = [{"material": {"code": "A", "name": "a"}, "currentQty": 9}]
         ln = [{"material": {"code": "A", "name": "a"}, "currentQty": 2},
               {"material": {"code": "C", "name": "c"}, "currentQty": 0}]
         sp = [{"material": {"code": "B", "name": "b"}, "currentQty": 4}]
         rows = n._view_stock(wh, ln, sp, "FAC01", "tồn trên line và nhà cung cấp")
         by = {r["material_code"]: r for r in rows}
-        check("[v] line+NCC: A (line 2) va B (NCC 4), bo C (ca hai 0): %s" % rows, sorted(by) == ["A", "B"])
-        check("[v] line+NCC: co ca hai cot, khong 'Tồn kho' / 'Tồn tại nhà máy'",
-              all("line_stock_qty" in r and "supplier_stock_qty" in r and "stock_qty" not in r and "factory_stock_qty" not in r
-                  for r in rows))
+        check("[v] line+NCC (khong scope): du 3 ma, du 4 cot so luong: %s" % rows, sorted(by) == ["A", "B", "C"]
+              and all({"stock_qty", "line_stock_qty", "supplier_stock_qty", "factory_stock_qty"} <= set(r)
+                      for r in rows))
+        check("[v] line+NCC (khong scope): gia tri dung (A line 2 / ton NM 11, B NCC 4): %s" % rows,
+              by["A"]["line_stock_qty"] == 2 and by["A"]["factory_stock_qty"] == 11
+              and by["B"]["supplier_stock_qty"] == 4)
+        rows_l = n._view_stock(wh, ln, sp, "FAC01", "tồn trên line và nhà cung cấp",
+                               scope={"nguon_ton": "line-stock-report"})
+        check("[v] line+NCC scope tren_line: chi A, chi cot kho + line: %s" % rows_l,
+              [r["material_code"] for r in rows_l] == ["A"]
+              and set(rows_l[0]) == {"material_code", "material_name", "stock_qty", "line_stock_qty", "factoryCode"}
+              and rows_l[0]["line_stock_qty"] == 2)
+        rows_s = n._view_stock(wh, ln, sp, "FAC01", "tồn trên line và nhà cung cấp",
+                               scope={"nguon_ton": "supplier-stock-report"})
+        check("[v] line+NCC scope ncc: chi B, chi cot NCC: %s" % rows_s,
+              [r["material_code"] for r in rows_s] == ["B"]
+              and set(rows_s[0]) == {"material_code", "material_name", "supplier_stock_qty", "factoryCode"}
+              and rows_s[0]["supplier_stock_qty"] == 4)
         # duong kho cung luat cot voi duong API
         dw = [{"material_code": "A", "material_name": "a", "scope": "warehouse", "unit": "EA", "closing_qty": 9},
               {"material_code": "A", "material_name": "a", "scope": "line", "unit": "EA", "closing_qty": 2},

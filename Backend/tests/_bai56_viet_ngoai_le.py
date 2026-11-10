@@ -417,9 +417,14 @@ VIET_NGOAI_LE = {
     ('app/planner/semantic_resolver.py', 'resolve'): (23, 'RE'),
     ('app/planner/ten_goi_map.py', '<module>'): (8, 'RE'),
     ('app/planner/thuc_the.py', '<module>'): (1, 'NO'),
+    # BAI 56 I1 (GS E113/E136, KHOAN-DEM5-B10B-V1): thong diep TicketConfigError (vao log); nguoi dung nhan cau theo ma
+    ('app/planner/ticket_adapter.py', '_tools_doc'): (1, 'LOG'),
+    ('app/planner/ticket_adapter.py', '_ontology_doc'): (1, 'LOG'),
+    # BAI 56 I1 (do truc tiep bang may quet _bai56_quet_cau: cau tieng Anh dai o cap module, phan prompt planner)
+    ('app/planner/prompt_build.py', '<module>'): (1, 'PR'),
     ('app/planner/time_expressions.py', '<module>'): (31, 'RE'),
     ('app/planner/time_expressions.py', '_buoi_bi_bo'): (2, 'RE'),
-    ('app/planner/tool_selector.py', '<module>'): (30, 'PR'),
+    ('app/planner/tool_selector.py', '<module>'): (27, 'PR'),
     # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
     ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
     # STT 9 (supervisor 04/11): routing prompt factory list and the khung.thoi_gian placement line
