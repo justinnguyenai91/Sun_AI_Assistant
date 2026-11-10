@@ -182,6 +182,21 @@ class RedisCache:
         # moi bi an, khong bao gio lo bang cu)
         await self.delete(khoa_chua_co_so(session_id))
 
+    async def get_data_topic(self, session_id: str) -> Optional[dict]:
+        """KHOAN-B12-VET-V6: the session's latest data topic (GS E117) under its
+        OWN key, like last_result. The topic is a cache-only key of the session
+        context dict; a context rebuild from the DB row (which has no column
+        for it) used to drop it for good — the follow-up fill then had no
+        topic and that turn's own save rewrote the topic without its objects.
+        This key is written only by data turns (through update_context) and
+        no context rebuild overwrites it."""
+        result = await self.get(f"session:{session_id}:data_topic")
+        return result if isinstance(result, dict) else None
+
+    async def set_data_topic(self, session_id: str, topic: dict):
+        """Store the latest data topic under its own key (see get_data_topic)."""
+        await self.set(f"session:{session_id}:data_topic", topic, ttl=SESSION_TTL)
+
     async def danh_dau_chua_co_so(self, session_id: str, ky: dict):
         """B102: ngu canh vua ghi o nhanh MES loi (ky, nha may, chu de trong `ky`) CHUA CO SO; bang dang giu la cua
         ky truoc. Het khi set_last_result ghi bang moi."""

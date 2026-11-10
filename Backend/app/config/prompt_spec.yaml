@@ -30,7 +30,7 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    budget_chars: 3080
+    budget_chars: 3176
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -54,7 +54,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.6
         source: "df00, 05/11"
-        text: "`khai_niem`: what a term or metric means, or how two terms differ, or what a named code does."
+        text: "`khai_niem`: what a term or metric means, or how two terms differ, or what a named code does. Asking if a quantity is supported is `khai_niem` only when R4.3 does not apply (no data topic)."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R2.7
         source: "L0 E9"
@@ -122,9 +122,17 @@ sections:
         source: "B-hỏi lại"
         text: "When the last turn was an ask-back and this message only supplies what it asked for (a period, a factory, a line), this message answers that question. The result is `du_lieu` with the asked question's tool, factory and filters, plus the supplied value. When this message is a new question or chat, ignore the ask-back."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
+      - id: R4.3
+        source: "GS E112; GS E121"
+        text: "A follow-up asking if a quantity is supported asks for data on the data topic (latest data turn's object and tool), when a tool describes it; with no data topic it does not."
+        tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: tool_contracts
     budget_chars: 12000
     generated: tool_contracts
+    rules: []
+  - name: priority_terms
+    budget_chars: 1801
+    generated: priority_terms
     rules: []
   - name: time_examples
     budget_chars: 4000

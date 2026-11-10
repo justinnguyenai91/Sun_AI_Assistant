@@ -228,6 +228,16 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
     rec: Dict[str, Any] = {"question_type": "ask_back" if asked else ("data" if (kind == "data" or planner) else kind)}
     tool = plan.get("tool")
     entity = exec_plan.get("entity") or plan.get("entity")
+    if not asked and rec["question_type"] == "data" and (tool == "danh_muc" or entity == "catalogue"):
+        # GS E117: a catalogue turn is not a data turn. Labelling it "data"
+        # made every history scan that looks for the latest data turn stop at
+        # the catalogue turn (the aggregate/follow-up checks in the selector,
+        # frame_from_history, table_on_screen), so the data topic before it
+        # was lost; and save() synthesized a planner plan for it, whose
+        # context save overwrote that topic in the session context. As a
+        # non-data record it is skipped by those scans and save() writes no
+        # context for it, exactly like a chat or feedback turn.
+        rec["question_type"] = "catalogue"
     factory = filters.get("factoryCode") or args.get("factory")
     if tool:
         rec["tool"] = tool

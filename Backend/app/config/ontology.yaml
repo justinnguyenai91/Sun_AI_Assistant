@@ -1397,6 +1397,10 @@ khung:
                    ca: shift_info, kho: stock, bin: bin, khu: zone, nhom_may: equipment_group, loai_may: equipment_code,
                    # MUSE-51-G2: organisation levels (design 5.1 section 3.3); values are the B ten_loai node types
                    xuong: plant, to: team, nhom: group, bo_phan: part}
+  # GS E118 (KHOAN-B12-VET-V5): determiner / count words per language. A frame object phrase made
+  # only of these words plus a type name (mo_hinh_mien ten_loai via doi_tuong_loai above) names no
+  # specific object, so a follow-up turn fills it from the session data topic (hieu_cau).
+  object_reference_words: {vi: [này, đó, kia, ấy, một], en: [this, that, the, one], ko: [이, 그, 저, 한]}
   # MUSE-43-FIX-L2 item 2: shared answer sentences (vi, en, ko) whose text lives in this common
   # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
   cau_chung:

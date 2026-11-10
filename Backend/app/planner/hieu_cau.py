@@ -39,10 +39,10 @@ import functools
 import json
 import logging
 import re
-import unicodedata
 from datetime import datetime
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
+from app.dw.mo_hinh_mien import ten_chuan
 from app.planner import chi_so as _cs
 
 logger = logging.getLogger(__name__)
@@ -80,17 +80,14 @@ _SO_PHAN_TRAM_RE = re.compile(r"(\d[\d.,]{0,20})\s{0,2}%")
 
 # ------------------------------------------------------------------ chuan hoa chuoi
 def _chuan(s: str) -> str:
-    """NFC, bo ky tu an, chu thuong, gop khoang trang — dang so khop chuoi con."""
-    t = unicodedata.normalize("NFC", s).translate(_AN_BO).translate(_AN_CACH)
-    return _KHOANG.sub(" ", t.lower()).strip()
+    """Dang so khop chuoi con. GS E131: chuan hoa chi o mo_hinh_mien
+    (ten_chuan) — file nay khong tu chuan hoa nua."""
+    return ten_chuan(s)
 
 
 def _bo_dau(s: str) -> str:
-    """Ban bo dau cua _chuan (d gach -> d). Dung chung luat voi domain_registry._bo_dau."""
-    t = unicodedata.normalize("NFD", s.replace("đ", "d"))
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    # NFC lai: Hangul bi NFD tach thanh jamo, ghep lai de hai phia giong nhau
-    return unicodedata.normalize("NFC", t)
+    """Ban bo dau cua _chuan (d gach -> d), qua ten_chuan cua mo_hinh_mien (GS E131)."""
+    return ten_chuan(s, strip_diacritics=True)
 
 
 # Cum ngan hon nguong nay chi khop tren cau CON DAU: "ca" khong duoc khop "cả", "to" khong khop "tổ" (B65-5 tester).
@@ -173,7 +170,9 @@ def _tro_tu_han(tu: Tuple[str, ...]) -> str:
 
 
 def _dat_cau_hoa(cau: Any) -> None:
-    t = unicodedata.normalize("NFC", cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
+    # GS E131: khong tu chuan hoa Unicode o file nay. Cau vao dang tach dau
+    # se lech do dai voi cau_chuan va _doan_that tu lui ve ban chuan.
+    t = (cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
     _CAU_HOA.set(_KHOANG.sub(" ", t).strip())
 
 
@@ -1208,12 +1207,10 @@ _ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
 
 
 def _fold_enum(value: Any) -> Any:
-    """Fold one enum value to its ontology key: NFKD, strip accents, lower case. Only enum values are folded, never user text."""
+    """Fold one enum value to its ontology key: strip accents, lower case. Only enum values are folded, never user text."""
     if not isinstance(value, str):
         return value
-    folded = unicodedata.normalize("NFD", value.strip().lower()).replace("\u0111", "d")
-    folded = "".join(c for c in folded if not unicodedata.combining(c))
-    return unicodedata.normalize("NFC", folded)
+    return _bo_dau(value.strip().lower())
 
 
 def _fold_frame_enums(frame: Any) -> Any:
@@ -1530,6 +1527,176 @@ def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
     return bool(entity) and entity == ctx.get("last_entity")
 
 
+def _fold_word(value: Any) -> str:
+    """GS E131: fold via the domain model normalizer (ten_chuan with
+    diacritics stripped), not a pipeline built in this file."""
+    return ten_chuan(str(value or ""), strip_diacritics=True)
+
+
+def _object_type_phrases(loai: str) -> List[tuple]:
+    """GS E118: the surface names of a frame object type, from config only:
+    ontology khung.doi_tuong_loai maps the frame kind to a domain-model
+    type, whose names (vi / en / ko) live in mo_hinh_mien ten_loai. The
+    frame kind itself and the domain type name are phrases too. Returned
+    as folded token tuples, longest first."""
+    phrases = set()
+    kind = _fold_word(loai)
+    if kind:
+        phrases.add(tuple(kind.split()))
+    try:
+        from app.dw.mo_hinh_mien import nap_b
+        model = nap_b() or {}
+    except Exception:  # noqa: BLE001 - no domain model -> kind word only
+        model = {}
+    mapping = _khung_ontology().get("doi_tuong_loai")
+    target = mapping.get(loai) if isinstance(mapping, dict) else None
+    types = [target] if isinstance(target, str) and target else []
+    kg = model.get("kg") if isinstance(model, dict) else None
+    kg_names = kg.get("ten_loai_kg") if isinstance(kg, dict) else None
+    if types and isinstance(kg_names, dict) and kg_names.get(types[0]):
+        types.append(kg_names[types[0]])
+    ten_loai = model.get("ten_loai") if isinstance(model, dict) else None
+    for type_name in types:
+        folded = _fold_word(str(type_name).replace("_", " "))
+        if folded:
+            phrases.add(tuple(folded.split()))
+        names = ten_loai.get(type_name) if isinstance(ten_loai, dict) else None
+        if isinstance(names, dict):
+            for words in names.values():
+                for word in _chuoi_list(words):
+                    folded_word = _fold_word(word)
+                    if folded_word:
+                        phrases.add(tuple(folded_word.split()))
+    return sorted(phrases, key=len, reverse=True)
+
+
+def _reference_words() -> set:
+    """GS E118: determiner / count words per language, read from ontology
+    khung.object_reference_words (config, never hardcoded in code)."""
+    cfg = _khung_ontology().get("object_reference_words")
+    out = set()
+    if isinstance(cfg, dict):
+        for words in cfg.values():
+            for word in _chuoi_list(words):
+                folded = _fold_word(word)
+                if folded:
+                    out.add(folded)
+    return out
+
+
+def _is_generic_object(item: Any) -> bool:
+    """GS E118: a frame object phrase that names NO specific object: every
+    token belongs to a type name for the item's own loai (from config) or
+    is a determiner / count word (from config, or a bare number). Any
+    other token is a proper name, so the phrase keeps the old path (the
+    resolver can suggest a near name or the turn asks back)."""
+    if not isinstance(item, dict):
+        return False
+    loai = str(item.get("loai") or "").strip().lower()
+    tokens = tuple(_fold_word(item.get("nguyen_van")).split())
+    if not loai or not tokens:
+        return False
+    phrases = _object_type_phrases(loai)
+    refs = _reference_words()
+    idx = 0
+    saw_type = False
+    while idx < len(tokens):
+        hit = next((p for p in phrases if tokens[idx:idx + len(p)] == p), None)
+        if hit:
+            saw_type = True
+            idx += len(hit)
+        elif tokens[idx] in refs or tokens[idx].isdigit():
+            idx += 1
+        else:
+            return False
+    return saw_type
+
+
+def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
+    """GS E117 + E118: a follow-up turn inherits the object phrases of the
+    session's latest DATA topic (ctx data_topic, kept separately by
+    context_manager so chat / catalogue / feedback turns never overwrite
+    it) into each of its EMPTY object slots. A slot is empty when the
+    frame names no object at all (E117), or when a phrase is generic for
+    its type — only a type name plus determiner / count words, naming no
+    specific object (E118) — and the topic holds an object OF THE SAME
+    TYPE. The fill happens only when the turn's tool reads the topic's
+    entity: a topic switch (the model picked another tool) carries no old
+    object over. A phrase carrying a proper name is kept unchanged. The
+    phrases are the topic turn's own validated frame items, copied
+    unchanged; the planner resolves them exactly as if the model had
+    named them."""
+    if not isinstance(ctx, dict):
+        return
+    topic = ctx.get("data_topic")
+    if not isinstance(topic, dict):
+        return
+    items = topic.get("doi_tuong")
+    if not isinstance(items, list) or not items:
+        return
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return
+    try:
+        from .tool_selector import tool_by_name
+        t = tool_by_name(tool)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no fill
+        return
+    entity = t.get("entity") if isinstance(t, dict) else None
+    if not entity or entity != topic.get("last_entity"):
+        return
+    clean = [{"nguyen_van": str(i["nguyen_van"]), "loai": str(i["loai"])}
+             for i in items
+             if isinstance(i, dict) and str(i.get("nguyen_van") or "").strip()
+             and str(i.get("loai") or "").strip()]
+    if not clean:
+        return
+    current = out.get("doi_tuong")
+    if not isinstance(current, list) or not current:
+        out["doi_tuong"] = clean[:_DOI_TUONG_TOI_DA]
+        return
+    filled: List[dict] = []
+    changed = False
+    for item in current:
+        loai = str(item.get("loai") or "").strip().lower() if isinstance(item, dict) else ""
+        same_type = [c for c in clean if c["loai"].strip().lower() == loai] if loai else []
+        if same_type and _is_generic_object(item):
+            for candidate in same_type:
+                if candidate not in filled:
+                    filled.append(candidate)
+            changed = True
+        else:
+            filled.append(item)
+    if changed:
+        out["doi_tuong"] = filled[:_DOI_TUONG_TOI_DA]
+
+
+def _object_only_clarify(obj: Any, frame: Any) -> bool:
+    """GS E123: a clarify ticket that is the data shape in disguise: it
+    follows up the previous turn, names a valid tool (kept exactly as the
+    model chose it) and reports the object as its ONLY missing item. Such
+    a ticket is equivalent to the same ticket filed as data with an empty
+    object slot, which the data-topic fill completes; any other clarify
+    keeps the ask-back. The missing list read here is the legacy one
+    ticket_adapter built from the ticket's missing list, so an extra
+    missing factory / topic shows up here and blocks the equivalence."""
+    if not isinstance(frame, dict) or frame.get("tham_chieu_cau_truoc") is not True:
+        return False
+    missing = obj.get("missing") if isinstance(obj, dict) else None
+    if not isinstance(missing, list) or [str(m).strip() for m in missing] != ["doi_tuong"]:
+        return False
+    tool = obj.get("tool")
+    if not isinstance(tool, str) or not tool.strip():
+        return False
+    try:
+        from .tool_selector import tool_by_name
+
+        return tool_by_name(tool) is not None
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no equivalence
+        return False
+
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1544,6 +1711,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     # carries loai_cau / chu_the inside khung. Both resolve to the same triple
     # (kind for _kiem, frame kind, chu_the). A new-shape hoi_lai has no old
     # frame kind, so it carries no frame.
+    clarify_as_data = False
     if "loai_cau" in obj:
         from .sentence_kind import resolve_sentence_kind
 
@@ -1552,7 +1720,10 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
             return None
         plan_kind, frame_kind, chu_the = entry
         if frame_kind is None:
-            return None
+            if not _object_only_clarify(obj, k):
+                return None
+            plan_kind, frame_kind, chu_the = resolve_sentence_kind("du_lieu")
+            clarify_as_data = True
         gop_kind = frame_kind if frame_kind in KIND else plan_kind
     else:
         lc = k.get("loai_cau")
@@ -1581,6 +1752,11 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
     follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
+    objects_before = list(out.get("doi_tuong") or []) if clarify_as_data else None
+    if follow_up:
+        _fill_objects_from_data_topic(out, ctx)
+    if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
+        return None
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
                               dm.get("ca_dau_hieu"), follow_up=follow_up)
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,
