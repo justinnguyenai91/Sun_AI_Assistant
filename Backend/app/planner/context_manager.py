@@ -235,12 +235,6 @@ def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
     kind = str(turn.get("loai") or "").strip().lower() if isinstance(turn, dict) else ""
     if kind != "data":
         return _copy_data_topic(prev)
-    if isinstance(turn, dict) and turn.get("last_entity") == "catalogue":
-        # A catalogue turn is not a data turn (extract_and_save_context
-        # applies the same law at its own call site): it must not move the
-        # topic's entity, or the next data follow-up finds a topic whose
-        # entity no data tool reads and inherits nothing.
-        return _copy_data_topic(prev)
     old = _copy_data_topic(prev)
     out: Dict[str, Any] = {}
     for key in _TOPIC_SCALAR_KEYS:

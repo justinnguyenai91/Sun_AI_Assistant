@@ -1475,9 +1475,11 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         fac = str(ctx.get("factory_code") or "").strip().upper()
     if fac:
         out["args"]["factory"] = fac
-    elif _factories_named(question) < 2:
+    elif _factories_named(question) >= 2:
         # Several factories named in the question stay with the multi-factory
         # branch: it runs each permitted factory, never asks for one.
+        pass
+    else:
         # KHOAN-NHOM-0811 group 2: every data tool needs a factory. When
         # neither the question nor the session names one, ask back for it
         # instead of running with no factory. The model often leaves
@@ -1491,8 +1493,6 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # or forgot it. No frame -> no requires_one key is kept or added.
     req_one = [str(x).strip() for x in (t.get("requires_one") or []) if str(x).strip()]
     frame = _frame_for_validate(obj, ctx, khung)
-    from .hieu_cau import fill_frame_from_data_topic as _fill_frame_topic
-    frame = _fill_frame_topic(frame, ctx)
     if req_one and frame is not None:
         llm_missing = [str(m).strip() for m in (obj.get("missing") or [])]
         scope_args = dict(args, factory=out["args"].get("factory") or args.get("factory"))
