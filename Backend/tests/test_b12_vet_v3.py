@@ -82,7 +82,7 @@ check("priority_terms KH05-V2 giu nguyen 1751/1801",
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 check("tong prompt chi tang dung bang luat moi + dau xuong dong",
-      len(pb.build_system_prompt()) == 19643 + len(rule_text) + 1,
+      len(pb.build_system_prompt()) == 19813 + len(rule_text) + 1,
       len(pb.build_system_prompt()))
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------

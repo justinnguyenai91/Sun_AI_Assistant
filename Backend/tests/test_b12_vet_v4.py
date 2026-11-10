@@ -184,7 +184,9 @@ check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
 # 19719 -> 19721; ngoai cau R4.3 prompt khong doi (kiem o test_b12_vet_v9).
 # KHOAN-B12-VET-V11 (GS E126): R2.6 them ve 96 ky tu -> tong 19721 -> 19817
 # (chi so ghim nay cap nhat theo, logic kiem khong doi).
-check("prompt tong 19817 (R4.3 GS E121 + R2.6 GS E126)", len(pb.build_system_prompt()) == 19817,
+# KHOAN-B12-VET-V14 (GS E131): V13 contract nhap_kho +170 ky tu -> tong
+# 19817 -> 19987 (chi so ghim cap nhat theo, logic kiem khong doi).
+check("prompt tong 19987 (R4.3 GS E121 + R2.6 GS E126 + contract GS E129)", len(pb.build_system_prompt()) == 19987,
       len(pb.build_system_prompt()))
 
 # --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----

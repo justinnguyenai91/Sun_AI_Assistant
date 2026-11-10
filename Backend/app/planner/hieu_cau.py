@@ -39,10 +39,10 @@ import functools
 import json
 import logging
 import re
-import unicodedata
 from datetime import datetime
 from typing import Any, Dict, List, NamedTuple, Optional, Set, Tuple
 
+from app.dw.mo_hinh_mien import ten_chuan
 from app.planner import chi_so as _cs
 
 logger = logging.getLogger(__name__)
@@ -80,17 +80,14 @@ _SO_PHAN_TRAM_RE = re.compile(r"(\d[\d.,]{0,20})\s{0,2}%")
 
 # ------------------------------------------------------------------ chuan hoa chuoi
 def _chuan(s: str) -> str:
-    """NFC, bo ky tu an, chu thuong, gop khoang trang — dang so khop chuoi con."""
-    t = unicodedata.normalize("NFC", s).translate(_AN_BO).translate(_AN_CACH)
-    return _KHOANG.sub(" ", t.lower()).strip()
+    """Dang so khop chuoi con. GS E131: chuan hoa chi o mo_hinh_mien
+    (ten_chuan) — file nay khong tu chuan hoa nua."""
+    return ten_chuan(s)
 
 
 def _bo_dau(s: str) -> str:
-    """Ban bo dau cua _chuan (d gach -> d). Dung chung luat voi domain_registry._bo_dau."""
-    t = unicodedata.normalize("NFD", s.replace("đ", "d"))
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    # NFC lai: Hangul bi NFD tach thanh jamo, ghep lai de hai phia giong nhau
-    return unicodedata.normalize("NFC", t)
+    """Ban bo dau cua _chuan (d gach -> d), qua ten_chuan cua mo_hinh_mien (GS E131)."""
+    return ten_chuan(s, strip_diacritics=True)
 
 
 # Cum ngan hon nguong nay chi khop tren cau CON DAU: "ca" khong duoc khop "cả", "to" khong khop "tổ" (B65-5 tester).
@@ -173,7 +170,9 @@ def _tro_tu_han(tu: Tuple[str, ...]) -> str:
 
 
 def _dat_cau_hoa(cau: Any) -> None:
-    t = unicodedata.normalize("NFC", cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
+    # GS E131: khong tu chuan hoa Unicode o file nay. Cau vao dang tach dau
+    # se lech do dai voi cau_chuan va _doan_that tu lui ve ban chuan.
+    t = (cau if isinstance(cau, str) else "").translate(_AN_BO).translate(_AN_CACH)
     _CAU_HOA.set(_KHOANG.sub(" ", t).strip())
 
 
@@ -1208,12 +1207,10 @@ _ENUM_KEYS = ("kieu", "bat_dau", "ket_thuc", "don_vi", "vi_tri")
 
 
 def _fold_enum(value: Any) -> Any:
-    """Fold one enum value to its ontology key: NFKD, strip accents, lower case. Only enum values are folded, never user text."""
+    """Fold one enum value to its ontology key: strip accents, lower case. Only enum values are folded, never user text."""
     if not isinstance(value, str):
         return value
-    folded = unicodedata.normalize("NFD", value.strip().lower()).replace("\u0111", "d")
-    folded = "".join(c for c in folded if not unicodedata.combining(c))
-    return unicodedata.normalize("NFC", folded)
+    return _bo_dau(value.strip().lower())
 
 
 def _fold_frame_enums(frame: Any) -> Any:
@@ -1531,7 +1528,9 @@ def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
 
 
 def _fold_word(value: Any) -> str:
-    return _bo_dau(_chuan(str(value or ""))).strip()
+    """GS E131: fold via the domain model normalizer (ten_chuan with
+    diacritics stripped), not a pipeline built in this file."""
+    return ten_chuan(str(value or ""), strip_diacritics=True)
 
 
 def _object_type_phrases(loai: str) -> List[tuple]:

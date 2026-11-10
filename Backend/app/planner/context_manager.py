@@ -260,7 +260,7 @@ def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
     latest data topic (data_topic). A value already in ctx always wins;
     this only restores what a non-data turn (or a cache rebuild) left blank.
     Whether the filled values are actually inherited is still decided by the
-    existing follow-up mechanism (the LLM's tham_chieu_cau_truoc flag and the
+    existing follow-up mechanism (the LLM's follow-up reference flag and the
     frame validator), never by this fill. The topic is read from ctx itself,
     after _drop_if_stale has run, so a new VN day (which drops the topic with
     the rest of the context) fills nothing. Returns a new dict; ctx is not
