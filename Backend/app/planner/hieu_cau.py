@@ -1697,6 +1697,19 @@ def _object_only_clarify(obj: Any, frame: Any) -> bool:
 
 
 
+def _drop_generic_object_args(obj: Dict[str, Any], generic: List[Any]) -> None:
+    """Drop every obj arg whose value is one of the generic phrases: the
+    adapter derived those args from the phrases themselves, so keeping
+    one would let a later step run with the phrase as a code, or treat
+    the object as identified. Args holding any other value stay."""
+    args = obj.get("args")
+    if not isinstance(args, dict):
+        return
+    phrases = {_fold_word(item.get("nguyen_van")) for item in generic if isinstance(item, dict)}
+    for key in [k for k, v in args.items() if isinstance(v, str) and _fold_word(v) in phrases]:
+        del args[key]
+
+
 def _ask_back_for_generic_object(obj: Any, frame: Dict[str, Any]) -> bool:
     """GS E136: a data ticket whose object slot still holds only a generic
     phrase after the data-topic fill (E117/E118) names no object at all:
@@ -1726,11 +1739,64 @@ def _ask_back_for_generic_object(obj: Any, frame: Dict[str, Any]) -> bool:
         return False
     obj["loai_cau"] = "hoi_lai"
     obj["missing"] = ["doi_tuong"]
-    args = obj.get("args")
-    if isinstance(args, dict):
-        phrases = {_fold_word(item.get("nguyen_van")) for item in generic}
-        for key in [k for k, v in args.items() if isinstance(v, str) and _fold_word(v) in phrases]:
-            del args[key]
+    _drop_generic_object_args(obj, generic)
+    return True
+
+
+def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
+    """GS E136 (V2): an ask-back ticket that reports the object missing
+    (missing holds doi_tuong) but still carries a generic object phrase
+    (_is_generic_object) must keep its ask-back: the phrase names no
+    object, so it must not count as having one at any later step. The
+    adapter has already turned the phrase into an object arg (an
+    equipment / line / model arg holding the phrase itself), and the
+    validator counts the frame phrase itself as a named object: either
+    one makes the validator treat the object as identified, drop the
+    missing entry and upgrade the plan to data (the same ticket with an
+    empty object slot keeps the ask-back). So the generic items are
+    removed from the ticket's frame — from here on the ticket is exactly
+    the empty-object ticket — the derived args are dropped (the V1 rule,
+    shared through _drop_generic_object_args), and the missing entry is
+    translated to the chosen tool's requires_one keys, the vocabulary
+    the validator keeps for this slot. Only the paths that cannot fill
+    the slot call this: a same-type data topic filling the slot through
+    the object-only-clarify path in _kiem_khung (E117/E118) never sees
+    it. A phrase with a proper name is not generic and keeps the old
+    path. Returns True when a generic phrase was found."""
+    if not isinstance(obj, dict) or not isinstance(frame, dict):
+        return False
+    if str(obj.get("loai_cau") or "").strip().lower() != "hoi_lai":
+        return False
+    missing = obj.get("missing")
+    if not isinstance(missing, list) or "doi_tuong" not in [str(m).strip() for m in missing]:
+        return False
+    items = frame.get("doi_tuong")
+    if not isinstance(items, list):
+        return False
+    generic = [item for item in items if _is_generic_object(item)]
+    if not generic:
+        return False
+    _drop_generic_object_args(obj, generic)
+    kept = [item for item in items if item not in generic]
+    if kept:
+        frame["doi_tuong"] = kept
+    else:
+        del frame["doi_tuong"]
+    req: List[str] = []
+    try:
+        from .tool_selector import tool_by_name
+
+        tool = tool_by_name(obj.get("tool"))
+        req = [str(x).strip() for x in ((tool or {}).get("requires_one") or []) if str(x).strip()]
+    except Exception:  # noqa: BLE001 - no tool catalogue -> keep the generic missing entry
+        req = []
+    if req:
+        translated: List[str] = []
+        for entry in missing:
+            for key in (req if str(entry).strip() == "doi_tuong" else [str(entry).strip()]):
+                if key and key not in translated:
+                    translated.append(key)
+        obj["missing"] = translated
     return True
 
 
@@ -1758,6 +1824,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
         plan_kind, frame_kind, chu_the = entry
         if frame_kind is None:
             if not _object_only_clarify(obj, k):
+                _keep_ask_back_for_generic_object(obj, k)
                 return None
             plan_kind, frame_kind, chu_the = resolve_sentence_kind("du_lieu")
             clarify_as_data = True
@@ -1793,6 +1860,7 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     if follow_up:
         _fill_objects_from_data_topic(out, ctx)
     if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
+        _keep_ask_back_for_generic_object(obj, k)
         return None
     if _ask_back_for_generic_object(obj, out):
         return None

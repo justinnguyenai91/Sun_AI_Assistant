@@ -146,6 +146,90 @@ _o = {"loai_cau": "hoi_lai", "missing": ["doi_tuong"]}
 check("helper: phieu hoi_lai san -> False (giu _object_only_clarify)",
       hc._ask_back_for_generic_object(_o, {"doi_tuong": [{"nguyen_van": "máy đó", "loai": "may"}]}) is False, _o)
 
+# --- 8. V2: phieu hoi_lai + cum chung -> giu hoi_lai thieu doi tuong ---------
+def _ticket_clarify(tool="dem_serial", doi_tuong=None, tham_chieu="khong", chi_so=None):
+    return {"loai_cau": "hoi_lai", "cong_cu": tool,
+            "chi_so": chi_so if chi_so is not None else ["so_serial"],
+            "doi_tuong": doi_tuong or [], "tham_chieu": tham_chieu, "thieu": ["doi_tuong"]}
+
+
+CASES_CLARIFY_GENERIC = [
+    ("v2 vi may", "máy đó hôm nay quét được bao nhiêu serial ?",
+     [{"nguyen_van": "máy đó", "loai": "may"}]),
+    ("v2 en machine", "how many serials did this machine scan today ?",
+     [{"nguyen_van": "this machine", "loai": "may"}]),
+    ("v2 ko equipment", "이 설비가 오늘 스캔한 시리얼은 몇 개예요 ?",
+     [{"nguyen_van": "이 설비", "loai": "may"}]),
+]
+for _name, _cau, _dt in CASES_CLARIFY_GENERIC:
+    _legacy, _kh = _run(_ticket_clarify(doi_tuong=_dt), _cau, CTX_KHONG)
+    check("%s: khung None" % _name, _kh is None, _kh)
+    check("%s: phieu giu hoi_lai, missing dich sang khoa tool [may]" % _name,
+          _legacy.get("loai_cau") == "hoi_lai" and _legacy.get("missing") == ["may"], _legacy)
+    check("%s: args khong con equipment tu cum chung" % _name,
+          "equipment" not in (_legacy.get("args") or {}), _legacy.get("args"))
+    check("%s: khung phieu khong con muc doi_tuong chung" % _name,
+          not (_legacy.get("khung") or {}).get("doi_tuong"), _legacy.get("khung"))
+    _p = _plan(_legacy, _cau, CTX_KHONG)
+    check("%s: plan thieu [may] nhu phieu doi_tuong rong" % _name,
+          bool(_p) and _p.get("missing") == ["may"], _p)
+
+# Dang quyet duoc (manh noi tiep): phieu cum chung == phieu doi_tuong rong
+for _name, _dt in [("v2 manh cum chung", [{"nguyen_van": "máy đó", "loai": "may"}]),
+                   ("v2 manh doi_tuong rong", [])]:
+    _legacy, _kh = _run(_ticket_clarify(doi_tuong=_dt, tham_chieu="cau_truoc"), "máy đó", CTX_KHONG)
+    _p = _plan(_legacy, "máy đó", CTX_KHONG)
+    check("%s: plan thieu [may]" % _name, bool(_p) and _p.get("missing") == ["may"], _p)
+
+# hoi_lai cum chung, tool khong requires_one -> plan clarify
+_legacy, _kh = _run(_ticket_clarify(tool="san_luong", chi_so=["san_luong"],
+                                    doi_tuong=[{"nguyen_van": "trạm này", "loai": "tram"}]),
+                    "sản lượng của trạm này hôm nay là bao nhiêu ?", CTX_KHONG)
+_p = _plan(_legacy, "sản lượng của trạm này hôm nay là bao nhiêu ?", CTX_KHONG)
+check("v2 hoi_lai tram chung san_luong: plan clarify", bool(_p) and _p.get("kind") == "clarify", _p)
+
+# hoi_lai cum chung noi tiep cau truoc, chu de khong dien duoc -> van thieu
+_legacy, _kh = _run(_ticket_clarify(doi_tuong=[{"nguyen_van": "máy đó", "loai": "may"}],
+                                    tham_chieu="cau_truoc"),
+                    "máy đó hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("v2 hoi_lai noi tiep cum chung: khung None", _kh is None, _kh)
+_p = _plan(_legacy, "máy đó hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("v2 hoi_lai noi tiep cum chung: plan thieu [may]", bool(_p) and _p.get("missing") == ["may"], _p)
+
+# hoi_lai + ten rieng -> giu duong cu (args giu, plan data khong missing)
+_legacy, _kh = _run(_ticket_clarify(doi_tuong=[{"nguyen_van": "máy CNC-05", "loai": "may"}]),
+                    "máy CNC-05 hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("v2 hoi_lai ten rieng: args giu equipment",
+      (_legacy.get("args") or {}).get("equipment") == "máy CNC-05", _legacy.get("args"))
+_p = _plan(_legacy, "máy CNC-05 hôm nay quét được bao nhiêu serial ?", CTX_KHONG)
+check("v2 hoi_lai ten rieng: plan data khong missing nhu cu",
+      bool(_p) and _p.get("kind") == "data" and not _p.get("missing"), _p)
+
+# hoi_lai cum chung noi tiep + chu de CUNG LOAI -> van dien (B166 giu)
+_legacy, _kh = _run(_ticket_clarify(doi_tuong=[{"nguyen_van": "trạm này", "loai": "tram"}],
+                                    tham_chieu="cau_truoc"),
+                    "trạm này hôm nay quét được bao nhiêu serial ?", CTX_TRAM)
+check("v2 hoi_lai topic cung loai: khung data dien tram chu de",
+      bool(_kh) and _kh.get("kind") == "data" and _kh.get("doi_tuong") == TRAM_NV, _kh)
+_p = ts._validate(ts._normalize_llm_obj(copy.deepcopy(_legacy)), dict(CTX_TRAM), _kh,
+                  "trạm này hôm nay quét được bao nhiêu serial ?")
+check("v2 hoi_lai topic cung loai: plan data khong missing",
+      bool(_p) and _p.get("kind") == "data" and not _p.get("missing"), _p)
+
+# Muc helper V2
+_o = {"loai_cau": "hoi_lai", "tool": "dem_serial", "missing": ["doi_tuong"], "args": {"equipment": "máy đó", "factory": "TMS"}}
+_f = {"doi_tuong": [{"nguyen_van": "máy đó", "loai": "may"}]}
+check("helper v2: hoi_lai cum chung -> True + go args, bo muc khung, missing [may]",
+      hc._keep_ask_back_for_generic_object(_o, _f) is True
+      and _o.get("args") == {"factory": "TMS"} and _o.get("missing") == ["may"] and not _f.get("doi_tuong"), _o)
+_o = {"loai_cau": "hoi_lai", "missing": ["doi_tuong"], "args": {"equipment": "máy CNC-05"}}
+check("helper v2: ten rieng -> False, args giu",
+      hc._keep_ask_back_for_generic_object(_o, {"doi_tuong": [{"nguyen_van": "máy CNC-05", "loai": "may"}]}) is False
+      and _o.get("args") == {"equipment": "máy CNC-05"}, _o)
+_o = {"loai_cau": "du_lieu", "missing": ["doi_tuong"], "args": {"equipment": "máy đó"}}
+check("helper v2: phieu du_lieu -> False (duong V1 rieng)",
+      hc._keep_ask_back_for_generic_object(_o, {"doi_tuong": [{"nguyen_van": "máy đó", "loai": "may"}]}) is False, _o)
+
 print("DEM1_GENERIC_OBJECT: %d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
