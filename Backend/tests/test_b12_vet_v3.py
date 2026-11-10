@@ -54,13 +54,15 @@ check("R4.3 co source khong rong", bool(r43 and str(r43[0].get("source") or "").
 check("R4.3 nam trong prompt da render", bool(rule_text) and rule_text in pb.build_system_prompt())
 
 # --- 2. Hai mat cua luat (neo khai niem tu de bai) -----------------------------
-check("mat 1: follow-up + supported + topic on screen",
-      "follow-up" in rule_text and "supported" in rule_text and "topic on screen" in rule_text,
+check("mat 1: follow-up + support + topic on screen",
+      "follow-up" in rule_text and "support" in rule_text and "topic on screen" in rule_text,
       rule_text)
 check("mat 1: van la cau du lieu khi cong cu mo ta dai luong",
       "asks for that data" in rule_text and "a tool describes it" in rule_text, rule_text)
+check("mat 1b: doi tuong lay tu chu de dang xem (khong thieu doi_tuong)",
+      "topic's object" in rule_text, rule_text)
 check("mat 2: khong co chu de du lieu thi khong phai cau du lieu",
-      "no data topic in progress" in rule_text and "does not" in rule_text, rule_text)
+      "no data topic" in rule_text and "does not" in rule_text, rule_text)
 check("luat ngan theo E114 (<= 200 ky tu)", 0 < len(rule_text) <= 200, len(rule_text))
 
 # --- 3. Khong nang tran nao; cac muc lien quan giu nguyen ----------------------

@@ -124,7 +124,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.3
         source: "GS E112"
-        text: "A follow-up that asks whether a quantity of the topic on screen is supported still asks for that data when a tool describes it; with no data topic in progress, it does not."
+        text: "A follow-up about support for a quantity of the topic on screen still asks for that data, for the topic's object, when a tool describes it; with no data topic, it does not."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: tool_contracts
     budget_chars: 12000
