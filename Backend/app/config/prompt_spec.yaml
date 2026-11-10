@@ -123,8 +123,8 @@ sections:
         text: "When the last turn was an ask-back and this message only supplies what it asked for (a period, a factory, a line), this message answers that question. The result is `du_lieu` with the asked question's tool, factory and filters, plus the supplied value. When this message is a new question or chat, ignore the ask-back."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.3
-        source: "GS E112"
-        text: "A follow-up asking whether a quantity on screen is supported still asks for that data, for the object on screen, when a tool describes it; with no data topic, it does not."
+        source: "GS E112; GS E121"
+        text: "A follow-up asking if a quantity is supported asks for data on the data topic (latest data turn's object and tool), when a tool describes it; with no data topic it does not."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: tool_contracts
     budget_chars: 12000

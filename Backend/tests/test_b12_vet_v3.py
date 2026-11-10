@@ -54,13 +54,16 @@ check("R4.3 co source khong rong", bool(r43 and str(r43[0].get("source") or "").
 check("R4.3 nam trong prompt da render", bool(rule_text) and rule_text in pb.build_system_prompt())
 
 # --- 2. Hai mat cua luat (neo khai niem tu de bai) -----------------------------
-check("mat 1: follow-up + supported + on screen",
-      "follow-up" in rule_text and "supported" in rule_text and "on screen" in rule_text,
+# KHOAN-B12-VET-V9 (GS E121): neo cua R4.3 doi tu "on screen" sang chu de du
+# lieu cua hoi thoai (doi tuong + cong cu cua luot du lieu gan nhat); cac mat
+# con lai cua E112 giu nguyen. Neo moi kiem o test_b12_vet_v9.py.
+check("mat 1: follow-up + supported",
+      "follow-up" in rule_text and "supported" in rule_text,
       rule_text)
 check("mat 1: van la cau du lieu khi cong cu mo ta dai luong",
-      "asks for that data" in rule_text and "a tool describes it" in rule_text, rule_text)
-check("mat 1b: doi tuong lay tu chu de dang xem (khong thieu doi_tuong)",
-      "object on screen" in rule_text, rule_text)
+      "asks for data" in rule_text and "a tool describes it" in rule_text, rule_text)
+check("mat 1b: neo man hinh da bo theo GS E121 (neo moi o test_b12_vet_v9)",
+      "on screen" not in rule_text, rule_text)
 check("mat 2: khong co chu de du lieu thi khong phai cau du lieu",
       "no data topic" in rule_text and "does not" in rule_text, rule_text)
 check("luat ngan theo E114 (<= 200 ky tu)", 0 < len(rule_text) <= 200, len(rule_text))

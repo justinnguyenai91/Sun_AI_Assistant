@@ -180,7 +180,9 @@ for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7086)):
 secs = {s["name"]: s for s in pb.spec_sections()}
 r43 = [r for r in (secs.get("history_askback", {}).get("rules") or []) if str(r.get("id")) == "R4.3"]
 check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
-check("prompt khong doi ky tu nao so voi V3 (19719)", len(pb.build_system_prompt()) == 19719,
+# KHOAN-B12-VET-V9 (GS E121): R4.3 doi neo (171 -> 173 ky tu) nen tong prompt
+# 19719 -> 19721; ngoai cau R4.3 prompt khong doi (kiem o test_b12_vet_v9).
+check("prompt chi doi o R4.3 theo GS E121 (19721)", len(pb.build_system_prompt()) == 19721,
       len(pb.build_system_prompt()))
 
 # --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----
