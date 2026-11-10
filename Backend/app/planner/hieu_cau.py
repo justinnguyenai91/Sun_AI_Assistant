@@ -1613,6 +1613,21 @@ def _is_generic_object(item: Any) -> bool:
     return saw_type
 
 
+def _topic_entity_matches(entity: Any, topic: Any) -> bool:
+    """Whether a data topic can supply objects to a tool reading `entity`.
+    Exact match is the rule (a topic switch carries nothing over). A topic
+    whose last_entity is the catalogue entity carries no data entity at
+    all: a catalogue turn is not a data turn (the same law
+    context_manager.extract_and_save_context applies when it refuses to
+    let a catalogue turn write the topic), so a topic left pointing at the
+    catalogue by a caller that records every data-kind plan still holds
+    the latest DATA turn's objects and may supply them."""
+    if not entity or not isinstance(topic, dict):
+        return False
+    last = topic.get("last_entity")
+    return last == entity or last == "catalogue"
+
+
 def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
     """GS E117 + E118: a follow-up turn inherits the object phrases of the
     session's latest DATA topic (ctx data_topic, kept separately by
@@ -1644,7 +1659,7 @@ def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
     except Exception:  # noqa: BLE001 - no tool catalogue -> no fill
         return
     entity = t.get("entity") if isinstance(t, dict) else None
-    if not entity or entity != topic.get("last_entity"):
+    if not _topic_entity_matches(entity, topic):
         return
     clean = [{"nguyen_van": str(i["nguyen_van"]), "loai": str(i["loai"])}
              for i in items
@@ -1670,6 +1685,29 @@ def _fill_objects_from_data_topic(out: Dict[str, Any], ctx: Any) -> None:
             filled.append(item)
     if changed:
         out["doi_tuong"] = filled[:_DOI_TUONG_TOI_DA]
+
+
+def fill_frame_from_data_topic(frame: Any, ctx: Any) -> Any:
+    """GS E117/E118, validate layer: the frame the requires_one check in
+    tool_selector reads, with the data topic's objects filled in under the
+    same four conditions as _fill_objects_from_data_topic (a follow-up
+    turn; an empty slot or a generic type-plus-reference phrase with no
+    proper name; a topic object of the same type; the same entity, via
+    _topic_entity_matches). This is the second layer, for callers whose
+    frame reaches validation without passing kiem_khung with the topic in
+    its context (the grading path calls tool_selector.select directly):
+    an object the model named on the follow-up, or one the topic supplies,
+    must still reach the requires_one check, so an unnamed phrase the
+    question carries (a count plus a type word) is then read against a
+    frame that names the topic's object instead of producing a missing
+    key. Named phrases (a real name, or a wrong name) are never touched:
+    they keep the old path. The frame is filled in place and returned."""
+    if not isinstance(frame, dict) or not isinstance(ctx, dict):
+        return frame
+    if frame.get("tham_chieu_cau_truoc") is not True and not _scope_follow_up(frame, ctx):
+        return frame
+    _fill_objects_from_data_topic(frame, ctx)
+    return frame
 
 
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
