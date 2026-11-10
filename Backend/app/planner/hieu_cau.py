@@ -1697,6 +1697,43 @@ def _object_only_clarify(obj: Any, frame: Any) -> bool:
 
 
 
+def _ask_back_for_generic_object(obj: Any, frame: Dict[str, Any]) -> bool:
+    """GS E136: a data ticket whose object slot still holds only a generic
+    phrase after the data-topic fill (E117/E118) names no object at all:
+    the phrase is just a type name plus determiner / count words from
+    config (_is_generic_object), and the topic held no same-type object
+    to fill it with. The ticket is rewritten in place as an ask-back
+    missing the object (loai_cau hoi_lai, missing [doi_tuong]) — the
+    shape _kiem_khung already returns no frame for, so the existing
+    clarify path decides the plan and the shared answer source builds
+    the question. A phrase with a proper name is not generic and keeps
+    the old path; a filled phrase is no longer generic either. Only the
+    new ticket shape (top-level loai_cau) is rewritten; the legacy frame
+    shape keeps its contract. The ticket's own args lose every value the
+    adapter derived from a generic phrase (an equipment / line / model
+    arg holding the phrase itself), so no downstream step can run with
+    the phrase as a code; the frame keeps the phrase, which is what the
+    ask-back names. Returns True when the ticket was rewritten."""
+    if not isinstance(obj, dict) or not isinstance(frame, dict):
+        return False
+    if str(obj.get("loai_cau") or "").strip().lower() != "du_lieu":
+        return False
+    items = frame.get("doi_tuong")
+    if not isinstance(items, list):
+        return False
+    generic = [item for item in items if _is_generic_object(item)]
+    if not generic:
+        return False
+    obj["loai_cau"] = "hoi_lai"
+    obj["missing"] = ["doi_tuong"]
+    args = obj.get("args")
+    if isinstance(args, dict):
+        phrases = {_fold_word(item.get("nguyen_van")) for item in generic}
+        for key in [k for k, v in args.items() if isinstance(v, str) and _fold_word(v) in phrases]:
+            del args[key]
+    return True
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1756,6 +1793,8 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     if follow_up:
         _fill_objects_from_data_topic(out, ctx)
     if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
+        return None
+    if _ask_back_for_generic_object(obj, out):
         return None
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
                               dm.get("ca_dau_hieu"), follow_up=follow_up)
