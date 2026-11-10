@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import threading
+import time
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -373,6 +374,37 @@ def _done(reason: str | None) -> None:
         logger.warning("[LLM] claude unavailable: %s", reason)
 
 
+def _log_usage(ms: int, usage: dict) -> None:
+    """One [LLM-usage] line per Claude turn: counts only, never content or keys.
+
+    No purpose field: the groq_keys [LLM] line (with purpose) follows right
+    after, and S2 pairs the two lines by order. Missing fields count as 0.
+    """
+    try:
+        inp = int(usage.get("prompt_tokens") or 0)
+        out = int(usage.get("completion_tokens") or 0)
+        cw = int(usage.get("cache_creation_input_tokens") or 0)
+        cr = int(usage.get("cache_read_input_tokens") or 0)
+    except (TypeError, ValueError):
+        inp = out = cw = cr = 0
+    logger.info("[LLM-usage] provider=claude ms=%d input=%d cache_read=%d cache_write=%d output=%d",
+                ms, inp, cr, cw, out)
+
+
+def _log_reply_usage(start: float, resp, data: dict | None) -> None:
+    """Log the usage of one SDK attempt: from the reply when there is one,
+    else from the raw response usage (refusal / empty still consumed tokens).
+    A malformed usage logs nothing instead of breaking the never-raise chat."""
+    try:
+        if data is not None:
+            _log_usage(int((time.monotonic() - start) * 1000), data["usage"])
+        else:
+            _log_usage(int((time.monotonic() - start) * 1000),
+                       _usage_of(getattr(resp, "usage", None)))
+    except Exception:
+        return
+
+
 # chat / chat_sync never raise (except cancellation): every failure, including a
 # malformed reply or a broken SDK import, becomes a reason so the caller falls back to Groq.
 async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
@@ -388,16 +420,20 @@ async def chat(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         _done(reason)
         return None, reason
     try:
+        start = time.monotonic()
         resp = await _client(key, sync=False).messages.create(timeout=timeout, **req)
         data, reason = reply_of(resp, payload)
+        _log_reply_usage(start, resp, data)
     except Exception as exc:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
             _warn_schema_rejected(exc)
             try:
+                start = time.monotonic()
                 resp = await _client(key, sync=False).messages.create(
                     timeout=timeout, **_retry_req_with_format(req, payload))
                 data, reason = reply_of(resp, payload)
+                _log_reply_usage(start, resp, data)
             except Exception:
                 data, reason = _empty_reply(), "schema_rejected"
         else:
@@ -421,16 +457,20 @@ def chat_sync(payload: dict, timeout: float) -> tuple[dict | None, str | None]:
         _done(reason)
         return None, reason
     try:
+        start = time.monotonic()
         resp = _client(key, sync=True).messages.create(timeout=timeout, **req)
         data, reason = reply_of(resp, payload)
+        _log_reply_usage(start, resp, data)
     except Exception as exc:
         if _is_schema_error(exc) and "format" in (req.get("output_config") or {}):
             # The API rejected the schema: retry once without it, never Groq.
             _warn_schema_rejected(exc)
             try:
+                start = time.monotonic()
                 resp = _client(key, sync=True).messages.create(
                     timeout=timeout, **_retry_req_with_format(req, payload))
                 data, reason = reply_of(resp, payload)
+                _log_reply_usage(start, resp, data)
             except Exception:
                 data, reason = _empty_reply(), "schema_rejected"
         else:
