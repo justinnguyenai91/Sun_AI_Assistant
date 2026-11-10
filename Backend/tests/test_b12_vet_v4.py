@@ -76,12 +76,12 @@ check("chuyen chu de: entity + nha may + ky la cua chu de moi",
 check("chuyen chu de: bo loc doi tuong cu khong sang", "pham_vi" not in t2, t2)
 
 # --- 3. fill_from_data_topic: chi dien o trong --------------------------------
-ctx_hong = {"chu_de_du_lieu": t1, "last_entity": "catalogue", "last_scope_frame": {},
+ctx_hong = {"data_topic": t1, "last_entity": "catalogue", "last_scope_frame": {},
             "line_codes": [], "factory_code": "TMS"}
 ctx_dien = cm.fill_from_data_topic(ctx_hong)
 check("o da co gia tri thi thang chu de (gia tri ctx duoc giu)",
       ctx_dien.get("last_entity") == "catalogue", ctx_dien.get("last_entity"))
-ctx_trong = {"chu_de_du_lieu": t1, "last_scope_frame": {"hien_thi": {"ten_ma": "ma"}}}
+ctx_trong = {"data_topic": t1, "last_scope_frame": {"hien_thi": {"ten_ma": "ma"}}}
 ctx_dien2 = cm.fill_from_data_topic(ctx_trong)
 check("dien last_entity + ky + line tu chu de",
       ctx_dien2.get("last_entity") == "serial_count" and ctx_dien2.get("last_time_from") == "2026-10-30"
@@ -92,7 +92,7 @@ check("dien pham_vi vao scope frame, giu hien_thi",
       ctx_dien2.get("last_scope_frame"))
 check("fill khong sua ctx goc", "pham_vi" not in (ctx_trong.get("last_scope_frame") or {}))
 check("khong co chu de -> ctx nguyen ven", cm.fill_from_data_topic({"last_entity": "x"}) == {"last_entity": "x"})
-check("chu de la khoa cache-only (song qua rebuild cache)", "chu_de_du_lieu" in cm._CACHE_ONLY_KEYS)
+check("chu de la khoa cache-only (song qua rebuild cache)", "data_topic" in cm._CACHE_ONLY_KEYS)
 
 # --- 4. Duong that: extract_and_save_context qua cac luot ----------------------
 STORE = {}
@@ -132,30 +132,30 @@ try:
     check("luot du lieu: last_entity + scope + chu de duoc luu",
           STORE.get("last_entity") == "serial_count"
           and (STORE.get("last_scope_frame") or {}).get("pham_vi") == TRAM
-          and (STORE.get("chu_de_du_lieu") or {}).get("pham_vi") == TRAM
-          and (STORE.get("chu_de_du_lieu") or {}).get("factory_code") == "TMS", STORE)
-    snapshot_topic = dict(STORE.get("chu_de_du_lieu") or {})
+          and (STORE.get("data_topic") or {}).get("pham_vi") == TRAM
+          and (STORE.get("data_topic") or {}).get("factory_code") == "TMS", STORE)
+    snapshot_topic = dict(STORE.get("data_topic") or {})
     luot({}, {"entity": "catalogue", "filters": {"factoryCode": "TMS"}}, {})
     check("luot danh_muc: last_entity khong thanh catalogue", STORE.get("last_entity") == "serial_count",
           STORE.get("last_entity"))
     check("luot danh_muc: scope frame (tram) con nguyen",
           (STORE.get("last_scope_frame") or {}).get("pham_vi") == TRAM, STORE.get("last_scope_frame"))
     check("luot danh_muc: line_codes + chu de con nguyen",
-          STORE.get("line_codes") == ["CA01"] and STORE.get("chu_de_du_lieu") == snapshot_topic,
-          {k: STORE.get(k) for k in ("line_codes", "chu_de_du_lieu")})
+          STORE.get("line_codes") == ["CA01"] and STORE.get("data_topic") == snapshot_topic,
+          {k: STORE.get(k) for k in ("line_codes", "data_topic")})
     luot({}, {"entity": "production", "filters": {"factoryCode": "DJVN", "from": "2026-10-31",
                                                    "to": "2026-10-31"}}, {})
     check("luot du lieu moi: chu de thay, tram cu mat ca o chu de lan scope",
-          (STORE.get("chu_de_du_lieu") or {}).get("last_entity") == "production"
-          and "pham_vi" not in (STORE.get("chu_de_du_lieu") or {})
-          and not (STORE.get("last_scope_frame") or {}).get("pham_vi"), STORE.get("chu_de_du_lieu"))
+          (STORE.get("data_topic") or {}).get("last_entity") == "production"
+          and "pham_vi" not in (STORE.get("data_topic") or {})
+          and not (STORE.get("last_scope_frame") or {}).get("pham_vi"), STORE.get("data_topic"))
 finally:
     cm.cache, cm._turn_frame = _cache_goc, _frame_goc
 
 # --- 5. Co che ke thua san co thay chu de (khong thay khi bi ghi de) ----------
 try:
     from app.planner.hieu_cau import _scope_follow_up
-    ctx_ok = cm.fill_from_data_topic({"chu_de_du_lieu": t1, "last_scope_frame": {}})
+    ctx_ok = cm.fill_from_data_topic({"data_topic": t1, "last_scope_frame": {}})
     check("_scope_follow_up nhan luot noi tiep dem_serial khi last_entity dung",
           _scope_follow_up({"tool": "dem_serial"}, ctx_ok) is True)
     check("_scope_follow_up khong nhan khi last_entity bi ghi de thanh catalogue",
@@ -166,9 +166,9 @@ except Exception as e:  # noqa: BLE001
 # --- 6. Ngay VN moi: chu de bi bo cung ngu canh --------------------------------
 from app.dw import gio_vn  # noqa: E402
 hom_qua = (gio_vn.bay_gio() - timedelta(days=1)).astimezone(timezone.utc).replace(tzinfo=None)
-ctx_cu = {"chu_de_du_lieu": t1, "last_entity": "serial_count", "updated_at": hom_qua.isoformat()}
+ctx_cu = {"data_topic": t1, "last_entity": "serial_count", "updated_at": hom_qua.isoformat()}
 ctx_bo = cm._drop_if_stale(ctx_cu)
-check("ngay moi: chu de khong con trong ngu canh", "chu_de_du_lieu" not in ctx_bo, list(ctx_bo))
+check("ngay moi: chu de khong con trong ngu canh", "data_topic" not in ctx_bo, list(ctx_bo))
 check("ngay moi: fill khong dien lai gi", not cm.fill_from_data_topic(ctx_bo).get("last_entity"))
 
 # --- 7. Tran + R4.3 giu nguyen ---------------------------------------------------
@@ -227,17 +227,17 @@ cm._turn_frame = lambda: FRAME[0]
 try:
     luot({}, {"entity": "serial_count", "filters": {"factoryCode": "TMS"}}, {"doi_tuong": TRAM_NV})
     check("extract + khung luot co doi_tuong: chu de co doi_tuong tram",
-          (STORE.get("chu_de_du_lieu") or {}).get("doi_tuong") == TRAM_NV, STORE.get("chu_de_du_lieu"))
+          (STORE.get("data_topic") or {}).get("doi_tuong") == TRAM_NV, STORE.get("data_topic"))
     luot({}, {"entity": "serial_count", "filters": {"factoryCode": "TMS"}}, {})
     check("extract + khung luot rong: doi_tuong bi xoa khoi chu de",
-          "doi_tuong" not in (STORE.get("chu_de_du_lieu") or {}), STORE.get("chu_de_du_lieu"))
+          "doi_tuong" not in (STORE.get("data_topic") or {}), STORE.get("data_topic"))
 finally:
     cm.cache, cm._turn_frame = _cache_goc2, _frame_goc2
 
 try:
     from app.planner.hieu_cau import kiem_khung as _kk
     _ctx_topic = {"factory_code": "TMS",
-                  "chu_de_du_lieu": {"last_entity": "serial_count", "doi_tuong": TRAM_NV}}
+                  "data_topic": {"last_entity": "serial_count", "doi_tuong": TRAM_NV}}
 
     def _obj(tool="dem_serial", tham_chieu=True, doi_tuong=None, chi_so=("so_luot_quet",)):
         return {"kind": "data", "tool": tool, "args": {},

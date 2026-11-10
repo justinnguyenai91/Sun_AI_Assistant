@@ -32,7 +32,7 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 # are separate on purpose: an ordinary data turn rewrites last_scope_frame
 # only, so it can never clobber the multi-metric frame (which carries
 # thoi_gian; the slim scope frame does not).
-_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame", "chu_de_du_lieu")
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame", "data_topic")
 
 
 def _ngay_vn(ts: Any) -> Optional[date]:
@@ -204,7 +204,7 @@ _TOPIC_SCALAR_KEYS = ("last_entity", "factory_code", "factory_codes", "last_time
                       "process_types", "last_metrics")
 
 
-def _topic_doi_tuong(value: Any) -> List[Dict[str, Any]]:
+def _topic_objects(value: Any) -> List[Dict[str, Any]]:
     """The object phrases of a data topic: plain {nguyen_van, loai} dicts
     copied from the data turn's validated frame, at most 5 (the frame's own
     cap in hieu_cau). Anything else is dropped."""
@@ -249,7 +249,7 @@ def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
     # The object phrases follow the same law as pham_vi: only ever from this
     # data turn's own validated frame. A data turn naming no object clears
     # the old ones, so the topic always describes the latest data turn.
-    doi_tuong = _topic_doi_tuong(turn.get("doi_tuong"))
+    doi_tuong = _topic_objects(turn.get("doi_tuong"))
     if doi_tuong:
         out["doi_tuong"] = doi_tuong
     return out
@@ -257,7 +257,7 @@ def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
 
 def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
     """GS E117: fill the EMPTY topic cells of a session context from its stored
-    latest data topic (chu_de_du_lieu). A value already in ctx always wins;
+    latest data topic (data_topic). A value already in ctx always wins;
     this only restores what a non-data turn (or a cache rebuild) left blank.
     Whether the filled values are actually inherited is still decided by the
     existing follow-up mechanism (the LLM's tham_chieu_cau_truoc flag and the
@@ -267,7 +267,7 @@ def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
     mutated."""
     if not isinstance(ctx, dict):
         return {}
-    topic = ctx.get("chu_de_du_lieu")
+    topic = ctx.get("data_topic")
     if not isinstance(topic, dict) or not topic:
         return dict(ctx)
     out = dict(ctx)
@@ -761,7 +761,7 @@ class ContextManager:
                 _cached = None
             if isinstance(_cached, dict):
                 _prev_scope = _cached.get("last_scope_frame")
-                _prev_topic = _cached.get("chu_de_du_lieu")
+                _prev_topic = _cached.get("data_topic")
         if _la_du_lieu:
             updates["last_scope_frame"] = next_scope_frame(_prev_scope, _turn_frame(), "data")
         
@@ -780,7 +780,7 @@ class ContextManager:
         # fill_from_data_topic. Non-data turns never write this key; the
         # cache-only carry-over in update_context preserves it.
         if _la_du_lieu:
-            updates["chu_de_du_lieu"] = next_data_topic(_prev_topic, {
+            updates["data_topic"] = next_data_topic(_prev_topic, {
                 "loai": "data",
                 "last_entity": updates.get("last_entity"),
                 "factory_code": updates.get("factory_code"),

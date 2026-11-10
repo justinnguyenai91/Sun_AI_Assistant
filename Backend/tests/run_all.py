@@ -1076,6 +1076,7 @@ UNIT = [
     ("B12 — ontology priority terms reach the selection prompt, generated per tool from priority_synonyms + tools.yaml", ["tests/test_b12_priority_terms.py"], ""),
     ("B12-VET-V3 — capability follow-up on a data topic stays a data question (R4.3 in history_askback, no budget raised)", ["tests/test_b12_vet_v3.py"], ""),
     ("B12-VET-V4 — latest data topic kept separately in context_manager (GS E117): non-data turns never overwrite it, topic switch carries no old object filters, new VN day drops it", ["tests/test_b12_vet_v4.py"], ""),
+    ("B12-VET-V5 — generic object phrase (type name + determiner/count words from config, GS E118) counts as an empty slot and is filled from the data topic with a same-type object; V4 names renamed to English (data_topic)", ["tests/test_b12_vet_v5.py"], ""),
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),
