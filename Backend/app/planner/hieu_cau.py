@@ -1757,8 +1757,11 @@ def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
     removed from the ticket's frame — from here on the ticket is exactly
     the empty-object ticket — the derived args are dropped (the V1 rule,
     shared through _drop_generic_object_args), and the missing entry is
-    translated to the chosen tool's requires_one keys, the vocabulary
-    the validator keeps for this slot. Only the paths that cannot fill
+    kept exactly as the ticket carries it (V3): translating it to the
+    chosen tool's requires_one keys would make the validator's clarify
+    branch treat the slot as already decidable and upgrade the plan to
+    data, while a ticket that was empty from the start keeps doi_tuong
+    and stays an ask-back. Only the paths that cannot fill
     the slot call this: a same-type data topic filling the slot through
     the object-only-clarify path in _kiem_khung (E117/E118) never sees
     it. A phrase with a proper name is not generic and keeps the old
@@ -1782,21 +1785,6 @@ def _keep_ask_back_for_generic_object(obj: Any, frame: Any) -> bool:
         frame["doi_tuong"] = kept
     else:
         del frame["doi_tuong"]
-    req: List[str] = []
-    try:
-        from .tool_selector import tool_by_name
-
-        tool = tool_by_name(obj.get("tool"))
-        req = [str(x).strip() for x in ((tool or {}).get("requires_one") or []) if str(x).strip()]
-    except Exception:  # noqa: BLE001 - no tool catalogue -> keep the generic missing entry
-        req = []
-    if req:
-        translated: List[str] = []
-        for entry in missing:
-            for key in (req if str(entry).strip() == "doi_tuong" else [str(entry).strip()]):
-                if key and key not in translated:
-                    translated.append(key)
-        obj["missing"] = translated
     return True
 
 
