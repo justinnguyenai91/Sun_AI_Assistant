@@ -83,7 +83,9 @@ check("cac muc khac giu nguyen so ky tu",
       stats["role_context"]["chars"] == 1108 and stats["parameters"]["chars"] == 2407
       and stats["priority_terms"]["chars"] == 1751,
       {k: v["chars"] for k, v in stats.items()})
-check("tong prompt 19817 (19721 goc + 96)", len(pb.build_system_prompt()) == 19817,
+# Tong prompt cap nhat o KHOAN-B12-VET-V13 (GS E129): +170 ky tu ve ranh
+# gioi nhap_kho trong khoi contract (19817 + 170 = 19987).
+check("tong prompt 19987 (19817 cua V11 + 170 cua V13 E129)", len(pb.build_system_prompt()) == 19987,
       len(pb.build_system_prompt()))
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------

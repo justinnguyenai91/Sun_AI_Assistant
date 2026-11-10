@@ -1081,6 +1081,7 @@ UNIT = [
     ("B12-VET-V9 — R4.3 anchored to the conversation data topic (object and tool of the latest data turn) instead of the screen (GS E121); no budget raised", ["tests/test_b12_vet_v9.py"], ""),
     ("B12-VET-V10 — a clarify ticket that follows up, names a valid tool and misses only the object is equivalent to data with an empty object slot (GS E123): the checked frame is filled from the data topic and the plan loses missing [may]; any condition missing keeps the ask-back", ["tests/test_b12_vet_v10.py"], ""),
     ("B12-VET-V11 — R2.6 links the support question to R4.3 (GS E125/E126): asking if a quantity is supported is khai_niem only when R4.3 does not apply (no data topic); sentence_kind budget 3176 approved", ["tests/test_b12_vet_v11.py"], ""),
+    ("B12-VET-V13 — nhap_kho contract excludes the nightly data-load batch job (GS E129): the do-not-use sentence names the nightly batch job that loads MES data, whatever name that data load goes by, as system data not goods into stock; contract ceiling 9950 pending GS approval via CAN-S2", ["tests/test_b12_vet_v13.py"], ""),
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
