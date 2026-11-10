@@ -355,7 +355,7 @@ from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 t
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
-from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
 
 
 def chuan(raw):
@@ -375,7 +375,9 @@ def chuan(raw):
         # 1B (intended): one named month is a filter, not a grouping (N9-B93C) - 02cfdfa's decision.group_by ['month']
         # came from reading the vi words; without it the warehouse receipt / inspection tables lead with their type
         # column (same rows, same numbers). Label and that column are dropped on both sides; every number is compared.
-        if isinstance(d.get("decision"), dict) and d["decision"].get("group_by") in (["month"], None):
+        # B10 phan B V2 (DEM5-V2): decision.group_by duoc ghi sau 02cfdfa cho moi cua (line cho sl/oee, month cho
+        # nhap/ton...); ban chup khong co group_by -> bo o ca hai ben; so luong / block / ma loi van so y het.
+        if isinstance(d.get("decision"), dict) and "group_by" in d["decision"]:
             d["decision"] = {k: v for k, v in d["decision"].items() if k != "group_by"}
         # B10 phan B (DEM5, GS E113/E136 viec 5): scope frame + group_by duoc ghi vao decision sau 02cfdfa
         # (1B-G6b / B102): decision.filters._scope chi co o ban moi; bo o ca hai ben, phan con lai van so y het.
@@ -393,7 +395,7 @@ def chuan(raw):
 
     def _bo(x):
         if isinstance(x, str):
-            return drop_out_of_period_scan_lines(bo_khung(x))  # B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+            return drop_new_info_lines(bo_khung(x))  # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau ban chup
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):

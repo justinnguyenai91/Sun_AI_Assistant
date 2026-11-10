@@ -21,6 +21,7 @@ _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
 from _n9_b93c_lock_map import old_to_new_b93c_b102  # noqa: E402
 from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+from _khung_chung import swap_sentence  # noqa: E402  B10 phan B V2 (DEM5-V2): dich nhan endpoint cu sang moi o cau loi
 import asyncio
 import contextlib
 import io
@@ -436,8 +437,11 @@ def _strip_rerun_note(text, loc):
 
 def _ctx_sans_metrics(ctx):
     """last_metrics is no longer written (the one-brain plan has no execution_plan['metrics'], and nothing reads the field
-    any more: the selector reads the turn record instead); every other context key is compared as before."""
-    return {k: v for k, v in ctx.items() if k != "last_metrics"} if isinstance(ctx, dict) else ctx
+    any more: the selector reads the turn record instead); every other context key is compared as before.
+    B10 phan B V2 (DEM5-V2): ctx moi ghi them last_group_by ['line'] (+ line_codes [] / model_codes / process_types)
+    sau 16eff9e; ban chup khong co cac khoa do -> bo o ca hai ben; truong hop week rieng o duoi da nam trong phep bo nay."""
+    return {k: v for k, v in ctx.items()
+            if k not in ("last_metrics", "last_group_by", "line_codes", "model_codes", "process_types")} if isinstance(ctx, dict) else ctx
 
 
 def ca_hanh_vi(kq):
@@ -695,6 +699,11 @@ try:
                 if mes == Q401:
                     from app.ai import khung_tra_loi as _ktl
                     _want_txt = _ktl.cau("token_het_han", _loc_c)
+                if ten == "h_ko_def" and isinstance(_want_txt, str):
+                    # B10 phan B V2 (DEM5-V2): cau loi MES dung nhan endpoint dinh tuyen defect moi
+                    # (/process-defect/search-v2 -> "quality defects") thay nhan cu "production orders".
+                    _want_txt = swap_sentence(_want_txt, "production orders", "quality defects")
+                    _want_txt = swap_sentence(_want_txt, "sản lượng / lệnh sản xuất", "lỗi chất lượng")
                 # 1B: the ko defect-rate question reads production orders again (rate join, like vi), as GOC named it
                 _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
@@ -771,6 +780,11 @@ try:
                                 vb = vb.replace("**Production**", "**Defects**", 1)
                             if k == "ctx" and isinstance(vb, dict):
                                 vb = dict(vb, last_entity="defect", last_metrics=["defect_percent"])
+                        if k == "goi" and ten in ("h_ko_def_ok", "h_vi_401_ok") and isinstance(vb, list):
+                            # B10 phan B V2 (DEM5-V2): dinh tuyen defect moi: cau defect goi /process-defect/search-v2
+                            # thay /productionOrder/search cua ban cu (mot cuoc goi duy nhat cho cau nay).
+                            vb = [[x.replace("/productionOrder/search", "/process-defect/search-v2")
+                                   if isinstance(x, str) else x for x in g] for g in vb]
                         if k == "ctx":
                             va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
                         check("G %s.%d: %s y het %s" % (ten, i, k, GOC), bool(b) and (

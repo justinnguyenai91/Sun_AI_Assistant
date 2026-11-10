@@ -167,13 +167,26 @@ def part_view_stock():
                 # BAI 56 v5: ban cu phat khoa Viet (= nhan vi) -> doi ve khoa ky thuat roi moi so (gia tri, thu tu giu)
                 a = [{(columns.khoa_theo_nhan(k, list(columns.NHAN)) or k): v for k, v in r.items()}
                      for r in o._view_stock(wh, ln, sp, "FAC01", raw)]
-                b = n._view_stock(wh, ln, sp, "FAC01", raw)
-                # B10 phan B (DEM5, GS E113/E136 viec 5): cot line + NCC (line_stock_qty / supplier_stock_qty)
-                # moi co sau 227f60c; bo dung hai cot do o ca hai ben khi so cu/moi, gia tri cua chung kiem rieng
-                # o [v] line+NCC ben duoi (co y doi) va o [v] kho/API cung cot.
+                # B10 phan B V2 (DEM5-V2): ban cu quyet dinh nguon TU CAU HOI: dong cu chi mang cot cua nguon
+                # duoc hoi (line -> kho + line, xep theo line, chi dong co line > 0; NCC -> chi cot NCC, xep theo
+                # NCC, chi dong co NCC > 0; kho -> du 4 cot, xep theo ton tai nha may), con ban moi lay nguon TU
+                # SCOPE frame (khong scope -> du 4 cot, xep theo ton tai nha may, giu moi dong). De so cung mot cau
+                # hoi, goi ban moi voi scope suy tu TAP COT cua dong cu (khong dung tu khoa cua cau hoi); bo cot
+                # line + NCC (line_stock_qty / supplier_stock_qty) o ca hai ben nhu cu, thu tu dong van so y het.
+                # Gia tri hai cot do kiem rieng o [v] line+NCC ben duoi (co y doi) va o [v] kho/API cung cot.
+                # Dong cu rong khong noi duoc nguon -> thu ca ba scope, chap nhan neu co mot scope cho ra [] nhu cu.
+                _cot = set(a[0].keys()) if a else set()
+                if "line_stock_qty" in _cot and "supplier_stock_qty" not in _cot:
+                    _scopes = ({"nguon_ton": "line-stock-report"},)
+                elif "supplier_stock_qty" in _cot and "line_stock_qty" not in _cot:
+                    _scopes = ({"nguon_ton": "supplier-stock-report"},)
+                elif a:
+                    _scopes = (None,)
+                else:
+                    _scopes = ({"nguon_ton": "line-stock-report"}, {"nguon_ton": "supplier-stock-report"}, None)
                 a = [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")} for r in a]
-                b = [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")} for r in b]
-                if a != b:
+                if not any(a == [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")}
+                                 for r in n._view_stock(wh, ln, sp, "FAC01", raw, scope=_sc)] for _sc in _scopes):
                     diffs.append((trial, raw))
         check("[v] _view_stock moi == ban %s (200 bo x %d cau cu, ke ca thu tu dong): lech %s"
               % (OLD_REF, len(raws_same), diffs[:5]), not diffs)

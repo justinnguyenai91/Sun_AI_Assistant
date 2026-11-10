@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-DEM5-B10B-V1 (M2, GS E113/E136 viec 5) — kiem moi cho cap nhat ban chup B10 phan B.
+"""KHOAN-DEM5-B10B-V1/V2 (M2, GS E113/E136 viec 5) — kiem moi cho cap nhat ban chup B10 phan B.
 
 A. drop_out_of_period_scan_lines (tests/_khung_chung.py): chi bo dung dong ℹ️ quet ngoai ky (vi/en/ko),
    cac dong ℹ️ khac giu nguyen; khong co dong do thi tra nguyen chuoi.
@@ -7,6 +7,12 @@ B. BAI 56 I1/I2: may quet _bai56_quet_cau tren cay hien tai khop danh sach ngoai
    khong muc lech) — giong logic I1/I2 cua test_bai56.py.
 C. _view_stock / _view_stock_dw: cot line + NCC co mat va dung gia tri (co y doi, GS E113/E136).
 D. decision cua probe B93: filters._scope co o nhap/iqc, group_by ['line'] o sl/oee (co y doi).
+E. (V2) drop_new_info_lines: bo ca ba dong ℹ️ moi sau ban chup — quet ngoai ky, lenh thieu so ke hoach,
+   doan dung khong hop le (vi/en/ko); dong ℹ️ khac giu nguyen.
+F. (V2) vong so [v] pha2: scope moi suy tu tap cot cua dong cu (khong dung tu khoa cua cau hoi); bo cot
+   line + NCC o ca hai ben, thu tu dong giu nguyen; dong cu rong thu ca ba scope.
+G. (V2) anh xa khoa BAI 56 v5: moi khoa cu (nhan Viet) ra dung mot khoa moi; khoa moi khong co khoa cu
+   doi ung phai nam trong danh sach cot moi cua view; hang bang nhau sau khi doi khoa va bo cot moi.
 0 Groq / MES / DB. Chay: python tests/test_dem5_b10b.py (tu Backend).
 """
 import contextlib
@@ -158,6 +164,121 @@ for _ten, _scope in (("nhap_vi_ok_u", {"loai_nhap": "PURCHASE"}),
 for _ten in ("sl_vi_ok_u", "oee_vi_ok_u"):
     _dec = (json.loads((_kq.get(_ten) or {}).get("raw") or "{}") or {}).get("decision") or {}
     check("D %s: decision.group_by = ['line']" % _ten, _dec.get("group_by") == ["line"], _dec.get("group_by"))
+
+# ---------------------------------------------------------------- E. dong ℹ️ moi (V2)
+from _khung_chung import drop_new_info_lines  # noqa: E402
+
+_E_VI = ("**Sản lượng** · TMS · 01/09/2026 – 30/09/2026\n\nnhan xet gia\n\n"
+         "ℹ️ TMS: Đã bỏ 3/3 lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét).\n"
+         "ℹ️ TMS: 3/3 lệnh sản xuất thiếu số kế hoạch, không tính.\n"
+         "ℹ️ TMS: dừng line (sản xuất) — Đã loại 3 đoạn dừng không hợp lệ (âm hoặc dài hơn 24 giờ, 0 phút).\n"
+         "ℹ️ TMS: 2 lượt quét có số lượng không đọc được, không tính.")
+_E_EN = ("**Production** · TMS · 01/09/2026 – 30/09/2026\n\nnhan xet gia\n\n"
+         "ℹ️ TMS: Dropped 3/3 scans dated outside the requested period (the MES may not be filtering by scan date).\n"
+         "ℹ️ TMS: 3/3 production orders lack a readable plan quantity and were not counted.\n"
+         "ℹ️ TMS: line (production) stops — Excluded 3 invalid stop segment(s) (negative or longer than 24 hours, 0 min).\n"
+         "ℹ️ TMS: 2 scans have an unreadable quantity and were not counted.")
+_E_KO = ("**생산량** · TMS · 01/09/2026 – 30/09/2026\n\nnhan xet gia\n\n"
+         "ℹ️ TMS: 조회 기간 밖의 스캔일을 가진 스캔 3/3건을 제외했습니다 (MES가 스캔일로 필터링하지 않을 수 있습니다).\n"
+         "ℹ️ TMS: 생산 오더 3/3건은 읽을 수 있는 계획 수량이 없어 계산하지 않았습니다.\n"
+         "ℹ️ TMS: line(생산) 정지 — 유효하지 않은 정지 구간 3건을 제외했습니다 (음수이거나 24시간 초과, 0분).\n"
+         "ℹ️ TMS: 수량을 읽을 수 없는 스캔 2건은 계산하지 않았습니다.")
+for _ten, _txt, _giu in (("vi", _E_VI, "số lượng không đọc được"),
+                        ("en", _E_EN, "unreadable quantity"),
+                        ("ko", _E_KO, "수량을 읽을 수 없는 스캔")):
+    _ra = drop_new_info_lines(_txt)
+    check("E %s: bo ca ba dong ℹ️ moi" % _ten,
+          "lượt quét có ngày quét ngoài kỳ hỏi" not in _ra and "scans dated outside" not in _ra
+          and "조회 기간 밖의 스캔일" not in _ra and "thiếu số kế hoạch" not in _ra
+          and "lack a readable plan quantity" not in _ra and "계획 수량이 없어" not in _ra
+          and "đoạn dừng không hợp lệ" not in _ra and "invalid stop segment" not in _ra
+          and "유효하지 않은 정지 구간" not in _ra, _ra[:200])
+    check("E %s: dong ℹ️ khac giu nguyen" % _ten, _giu in _ra, _ra[:300])
+    check("E %s: mo dau + nhan xet giu nguyen" % _ten,
+          _ra.startswith(_txt.split("\n\n")[0]) and "nhan xet gia" in _ra, _ra[:120])
+check("E khong co dong ℹ️ moi: tra nguyen chuoi",
+      drop_new_info_lines("**Lỗi** · TMS\n\nKhông có lỗi nào.") == "**Lỗi** · TMS\n\nKhông có lỗi nào."
+      and drop_new_info_lines("") == "" and drop_new_info_lines(None) is None
+      and drop_new_info_lines(3) == 3)
+check("E dong ℹ️ moi dung mot minh: het chuoi",
+      drop_new_info_lines("ℹ️ TMS: 3/3 lệnh sản xuất thiếu số kế hoạch, không tính.") == "")
+
+# ---------------------------------------------------------------- F. vong so [v] pha2 (V2)
+# Dong cu dung dang cua ban cu (hang cua _view_stock voi scope tuong ung); vong so cua test_dw_reader_pha2
+# phai suy dung scope do tu tap cot cua dong cu roi so y het (gia tri + thu tu) sau khi bo cot line + NCC.
+def _pha2_so(a, wh, ln, sp, raw):
+    _cot = set(a[0].keys()) if a else set()
+    if "line_stock_qty" in _cot and "supplier_stock_qty" not in _cot:
+        _scopes = ({"nguon_ton": "line-stock-report"},)
+    elif "supplier_stock_qty" in _cot and "line_stock_qty" not in _cot:
+        _scopes = ({"nguon_ton": "supplier-stock-report"},)
+    elif a:
+        _scopes = (None,)
+    else:
+        _scopes = ({"nguon_ton": "line-stock-report"}, {"nguon_ton": "supplier-stock-report"}, None)
+    _a = [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")} for r in a]
+    return any(_a == [{k: v for k, v in r.items() if k not in ("line_stock_qty", "supplier_stock_qty")}
+                      for r in _ss.SupplyService()._view_stock(wh, ln, sp, "FAC01", raw, scope=_sc)]
+               for _sc in _scopes)
+
+_svc = _ss.SupplyService()
+for _ten, _sc in (("line", {"nguon_ton": "line-stock-report"}),
+                  ("ncc", {"nguon_ton": "supplier-stock-report"}), ("kho", None)):
+    _a = _svc._view_stock(_wh, _ln, _sp, "FAC01", "tồn trên line và nhà cung cấp", scope=_sc)
+    check("F pha2 [v] scope %s: so y het sau khi bo cot line+NCC" % _ten,
+          _pha2_so(_a, _wh, _ln, _sp, "tồn trên line và nhà cung cấp"), _a)
+check("F pha2 [v] dong cu rong: thu ca ba scope deu []", _pha2_so([], [], [], [], "tồn kho"))
+check("F pha2 [v] dong cu sai gia tri: bao lech",
+      not _pha2_so([dict(_svc._view_stock(_wh, _ln, _sp, "FAC01", "tồn kho")[0], stock_qty=9999)],
+                   _wh, _ln, _sp, "tồn kho"))
+
+# ---------------------------------------------------------------- G. anh xa khoa BAI 56 v5 (V2)
+from app import columns as _columns  # noqa: E402
+
+
+def _bai56_b2_b3(khoa_cu, khoa_moi, them, hang_cu, hang_moi):
+    _map, _hong = {}, []
+    for _k in khoa_cu:
+        _m = _k if _k in khoa_moi else _columns.khoa_theo_nhan(_k, khoa_moi)
+        if _m is None:
+            _hong.append(_k)
+        _map[_k] = _m
+    _b2 = (not _hong and len(set(_map.values())) == len(_map)
+           and set(khoa_moi) - set(_map.values()) <= set(them))
+    _b3 = ([{k: v for k, v in r.items() if k not in them}
+            for r in [{_map.get(k, k): v for k, v in row.items()} for row in hang_cu]] ==
+           [{k: v for k, v in r.items() if k not in them} for r in hang_moi])
+    return _b2, _b3, _hong
+
+_G_NHAN = {"material_code": "Mã vật tư", "material_name": "Tên vật tư", "stock_qty": "Tồn kho",
+           "line_stock_qty": "Tồn trên line", "supplier_stock_qty": "Tồn ở NCC",
+           "factory_stock_qty": "Tồn tại nhà máy", "factoryCode": "Nhà máy"}
+_G_STOCK_MOI = [{"material_code": "A", "material_name": "a", "stock_qty": 9, "line_stock_qty": 2,
+                 "supplier_stock_qty": 0, "factory_stock_qty": 11, "factoryCode": "FAC01"}]
+_G_STOCK_CU = [{_G_NHAN[k]: v for k, v in r.items() if k != "factory_stock_qty"} for r in _G_STOCK_MOI]
+_b2, _b3, _hong = _bai56_b2_b3([k for r in _G_STOCK_CU for k in r], [k for r in _G_STOCK_MOI for k in r],
+                               ("line_stock_qty", "supplier_stock_qty", "factory_stock_qty"),
+                               _G_STOCK_CU, _G_STOCK_MOI)
+check("G BAI56 stock_line_ncc: B2 moi khoa cu ra dung mot khoa moi", _b2, _hong)
+check("G BAI56 stock_line_ncc: B3 hang bang nhau sau doi khoa + bo cot moi", _b3)
+_G_COV_MOI = [{"material_code": "A", "material_name": "a", "material_type": "FG", "required_qty": 10,
+               "stock_qty": 9, "line_stock_qty": 2, "available_qty": 11, "in_transit_qty": 0,
+               "pending_receipt_qty": 0, "incoming_qty": 0, "eta": "", "shortage_qty": 0,
+               "shortage_after_inbound_qty": 0, "after_period_qty": 0, "conclusion": "Đủ",
+               "supplier_stock_qty": 0, "demand_source": "PO", "factoryCode": "FAC01"}]
+_G_COV_NHAN = {"material_code": "Mã vật tư", "material_name": "Tên vật tư", "material_type": "Loại",
+                "required_qty": "Cần dùng", "available_qty": "Khả dụng",
+                "in_transit_qty": "Đang trên đường", "pending_receipt_qty": "Chờ nhập kho",
+                "incoming_qty": "Sắp về", "eta": "ETA", "shortage_qty": "Thiếu",
+                "shortage_after_inbound_qty": "Thiếu sau khi hàng về", "after_period_qty": "Về sau kỳ",
+                "conclusion": "Kết luận", "demand_source": "Nguồn nhu cầu", "factoryCode": "Nhà máy"}
+_G_COV_CU = [{_G_COV_NHAN[k]: v for k, v in r.items()
+              if k not in ("stock_qty", "line_stock_qty", "supplier_stock_qty")} for r in _G_COV_MOI]
+_b2, _b3, _hong = _bai56_b2_b3([k for r in _G_COV_CU for k in r], [k for r in _G_COV_MOI for k in r],
+                               ("line_stock_qty", "supplier_stock_qty", "stock_qty"),
+                               _G_COV_CU, _G_COV_MOI)
+check("G BAI56 coverage_giao: B2 moi khoa cu ra dung mot khoa moi", _b2, _hong)
+check("G BAI56 coverage_giao: B3 hang bang nhau sau doi khoa + bo cot moi", _b3)
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

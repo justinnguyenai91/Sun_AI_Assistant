@@ -57,7 +57,7 @@ from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner t
 FIXTURE_TOTAL = float(sum(10 * (i + 1) for i in range(3)))
 from _n9_b93c_lock_map import old_to_new_b93c_b93b  # noqa: E402  MUSE-N9-B93C single-month lock map
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
-from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi (OEE)
+from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 
 
@@ -125,10 +125,18 @@ def chuan(raw):
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
     d, _ = strip_answer_locale(d)
+    # B10 phan B V2 (DEM5-V2): decision.filters._scope + decision.group_by chi co o ban moi (xem test_b93_tester);
+    # bo o ca hai ben; phan con lai van so y het.
+    if isinstance(d, dict) and isinstance(d.get("decision"), dict):
+        _flt = d["decision"].get("filters")
+        if isinstance(_flt, dict) and "_scope" in _flt:
+            d["decision"]["filters"] = {k: v for k, v in _flt.items() if k != "_scope"}
+        if "group_by" in d["decision"]:
+            d["decision"] = {k: v for k, v in d["decision"].items() if k != "group_by"}
 
     def _bo(x):
         if isinstance(x, str):
-            return drop_out_of_period_scan_lines(bo_khung(x))  # B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi (OEE)
+            return drop_new_info_lines(bo_khung(x))  # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau ban chup
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):
@@ -242,8 +250,8 @@ try:
                       sorted(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys()))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC),
-                      drop_out_of_period_scan_lines(bo_khung(moi.get("chat_text"))) ==
-                      drop_out_of_period_scan_lines(old_to_new_b105(ten, cu.get("chat_text"))))
+                      drop_new_info_lines(bo_khung(moi.get("chat_text"))) ==
+                      drop_new_info_lines(old_to_new_b105(ten, cu.get("chat_text"))))
                 # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong planner thieu so 0.0 -> None; dich DUNG phan
                 # do o ban goc (cu_sang_moi_c34), con lai y het
                 _m = chuan(moi.get("raw") or "")
@@ -259,7 +267,7 @@ try:
                       len(moi.get("luu") or []) == len(cu.get("luu") or []) and all(re.search("[\uac00-\ud7a3]", x.get("content") or "") for x in (moi.get("luu") or [])))
             else:
                 check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
-                      [dict(x, content=drop_out_of_period_scan_lines(bo_khung(x.get("content"))))
+                      [dict(x, content=drop_new_info_lines(bo_khung(x.get("content"))))
                        if isinstance(x, dict) else x for x in (moi.get("luu") or [])] ==
                       # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: tin luu cua loi_ko_ok_user == tin luu cua
                       # loi_vi_ok_user (defect 0 dong), khong con "Retrieved 1 records" cua nhanh Production sai
