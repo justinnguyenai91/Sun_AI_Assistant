@@ -1530,6 +1530,42 @@ def _scope_follow_up(out: Dict[str, Any], ctx: Any) -> bool:
     return bool(entity) and entity == ctx.get("last_entity")
 
 
+def _dien_doi_tuong_tu_chu_de(out: Dict[str, Any], ctx: Any) -> None:
+    """GS E117: a follow-up turn whose frame names no object of its own
+    inherits the object phrases of the session's latest DATA topic
+    (ctx chu_de_du_lieu, kept separately by context_manager so chat /
+    catalogue / feedback turns never overwrite it). The fill happens only
+    when the turn's tool reads the topic's entity: a topic switch (the
+    model picked another tool) carries no old object over. The phrases are
+    the topic turn's own validated frame items, copied unchanged; the
+    planner resolves them exactly as if the model had named them."""
+    if not isinstance(ctx, dict):
+        return
+    topic = ctx.get("chu_de_du_lieu")
+    if not isinstance(topic, dict):
+        return
+    items = topic.get("doi_tuong")
+    if not isinstance(items, list) or not items:
+        return
+    tool = out.get("tool")
+    if not isinstance(tool, str) or not tool:
+        return
+    try:
+        from .tool_selector import tool_by_name
+        t = tool_by_name(tool)
+    except Exception:  # noqa: BLE001 - no tool catalogue -> no fill
+        return
+    entity = t.get("entity") if isinstance(t, dict) else None
+    if not entity or entity != topic.get("last_entity"):
+        return
+    clean = [{"nguyen_van": str(i["nguyen_van"]), "loai": str(i["loai"])}
+             for i in items
+             if isinstance(i, dict) and str(i.get("nguyen_van") or "").strip()
+             and str(i.get("loai") or "").strip()]
+    if clean:
+        out["doi_tuong"] = clean[:_DOI_TUONG_TOI_DA]
+
+
 def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dict[str, Any]]:
     if isinstance(obj, (str, bytes)):
         try:
@@ -1581,6 +1617,8 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out["doi_tuong"] = _doi_tuong(k.get("doi_tuong"), set(loai_dt) if isinstance(loai_dt, dict) else set(),
                                   cau_chuan, cau_bo_dau, dm.get("doi_tuong_toan_so"), _chuoi_list(dm.get("tham_chieu_toi")))
     follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
+    if follow_up and not out.get("doi_tuong"):
+        _dien_doi_tuong_tu_chu_de(out, ctx)
     out["pham_vi"] = _pham_vi(k.get("pham_vi"), dm.get("pham_vi"), out.get("tool"), khung_truoc, cau_chuan, cau_bo_dau,
                               dm.get("ca_dau_hieu"), follow_up=follow_up)
     out["hien_thi"] = _hien_thi(k.get("hien_thi"), dm.get("hien_thi"), chieu_ok | metric_ok,

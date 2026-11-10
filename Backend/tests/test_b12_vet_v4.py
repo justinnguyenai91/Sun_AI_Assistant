@@ -210,6 +210,59 @@ for _t in reversed(hist):
 check("quet history tim luot du lieu gan nhat: bo qua danh_muc, thay dem_serial",
       bool(found) and found.get("tool") == "dem_serial", found)
 
+# --- 9. Chu de mang doi_tuong; luot noi tiep dien doi_tuong tu chu de (E117) ---
+TRAM_NV = [{"nguyen_van": "tram han leadwire", "loai": "tram"}]
+t_dt = cm.next_data_topic({}, {"loai": "data", "last_entity": "serial_count", "doi_tuong": TRAM_NV})
+check("next_data_topic: luu doi_tuong cua luot du lieu", t_dt.get("doi_tuong") == TRAM_NV, t_dt)
+t_dt2 = cm.next_data_topic(t_dt, {"loai": "data", "last_entity": "serial_count"})
+check("next_data_topic: luot du lieu khong ten doi_tuong -> chu de het doi_tuong",
+      "doi_tuong" not in t_dt2, t_dt2)
+check("next_data_topic: luot khong-du-lieu giu doi_tuong",
+      cm.next_data_topic(t_dt, {"loai": "chat"}).get("doi_tuong") == TRAM_NV)
+
+STORE.clear()
+_cache_goc2, _frame_goc2 = cm.cache, cm._turn_frame
+cm.cache = _FakeCache()
+cm._turn_frame = lambda: FRAME[0]
+try:
+    luot({}, {"entity": "serial_count", "filters": {"factoryCode": "TMS"}}, {"doi_tuong": TRAM_NV})
+    check("extract + khung luot co doi_tuong: chu de co doi_tuong tram",
+          (STORE.get("chu_de_du_lieu") or {}).get("doi_tuong") == TRAM_NV, STORE.get("chu_de_du_lieu"))
+    luot({}, {"entity": "serial_count", "filters": {"factoryCode": "TMS"}}, {})
+    check("extract + khung luot rong: doi_tuong bi xoa khoi chu de",
+          "doi_tuong" not in (STORE.get("chu_de_du_lieu") or {}), STORE.get("chu_de_du_lieu"))
+finally:
+    cm.cache, cm._turn_frame = _cache_goc2, _frame_goc2
+
+try:
+    from app.planner.hieu_cau import kiem_khung as _kk
+    _ctx_topic = {"factory_code": "TMS",
+                  "chu_de_du_lieu": {"last_entity": "serial_count", "doi_tuong": TRAM_NV}}
+
+    def _obj(tool="dem_serial", tham_chieu=True, doi_tuong=None, chi_so=("so_luot_quet",)):
+        return {"kind": "data", "tool": tool, "args": {},
+                "khung": {"loai_cau": "data", "chu_the": "san_xuat",
+                          "chi_so": list(chi_so), "doi_tuong": doi_tuong or [],
+                          "tham_chieu_cau_truoc": tham_chieu,
+                          "thoi_gian": {"kieu": "khong_co"}}}
+
+    _cau = "vay san luong cua 1 tram cung khong ho tro ha ?"
+    _out = _kk(_obj(), _cau, dict(_ctx_topic))
+    check("kiem_khung: noi tiep + o doi_tuong trong -> dien tu chu de",
+          bool(_out) and _out.get("doi_tuong") == TRAM_NV, _out)
+    _out = _kk(_obj(tham_chieu=False), _cau, dict(_ctx_topic))
+    check("kiem_khung: khong noi tiep -> khong dien", bool(_out) and not _out.get("doi_tuong"), _out)
+    _out = _kk(_obj(tool="ton_kho"), _cau, dict(_ctx_topic))
+    check("kiem_khung: chuyen chu de (tool khac entity) -> khong dien",
+          bool(_out) and not _out.get("doi_tuong"), _out)
+    _cau2 = "san luong tram han leadwire hom nay la bao nhieu ?"
+    _out = _kk(_obj(doi_tuong=[{"nguyen_van": "tram han leadwire", "loai": "tram"}]), _cau2,
+               dict(_ctx_topic))
+    check("kiem_khung: cau tu ten doi_tuong -> giu nguyen, khong dien de",
+          bool(_out) and _out.get("doi_tuong") == TRAM_NV, _out)
+except Exception as e:  # noqa: BLE001
+    check("kiem_khung chay duoc cho muc 9", False, "%s: %s" % (type(e).__name__, e))
+
 print("B12_VET_V4: %d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)

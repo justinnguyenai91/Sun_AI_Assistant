@@ -3,7 +3,7 @@ import os
 Context manager for maintaining conversation context across messages.
 """
 import logging
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from datetime import date, datetime, timezone
 from app.dw import gio_vn  # B64-2: the one VN clock source (bay_gio / hom_nay / VN)
 from app.models.database import get_db_session
@@ -204,6 +204,22 @@ _TOPIC_SCALAR_KEYS = ("last_entity", "factory_code", "factory_codes", "last_time
                       "process_types", "last_metrics")
 
 
+def _topic_doi_tuong(value: Any) -> List[Dict[str, Any]]:
+    """The object phrases of a data topic: plain {nguyen_van, loai} dicts
+    copied from the data turn's validated frame, at most 5 (the frame's own
+    cap in hieu_cau). Anything else is dropped."""
+    if not isinstance(value, list):
+        return []
+    out: List[Dict[str, Any]] = []
+    for item in value:
+        if isinstance(item, dict) and str(item.get("nguyen_van") or "").strip() \
+                and str(item.get("loai") or "").strip():
+            out.append({"nguyen_van": str(item["nguyen_van"]), "loai": str(item["loai"])})
+        if len(out) >= 5:
+            break
+    return out
+
+
 def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
     """GS E117: the session's latest DATA topic, kept separately so a non-data
     turn (chat / danh_muc / gop_y) never overwrites it.
@@ -230,6 +246,12 @@ def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
     pham_vi = turn.get("pham_vi")
     if isinstance(pham_vi, dict) and pham_vi:
         out["pham_vi"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in pham_vi.items()}
+    # The object phrases follow the same law as pham_vi: only ever from this
+    # data turn's own validated frame. A data turn naming no object clears
+    # the old ones, so the topic always describes the latest data turn.
+    doi_tuong = _topic_doi_tuong(turn.get("doi_tuong"))
+    if doi_tuong:
+        out["doi_tuong"] = doi_tuong
     return out
 
 
@@ -771,6 +793,7 @@ class ContextManager:
                 "process_types": updates.get("process_types"),
                 "last_metrics": updates.get("last_metrics"),
                 "pham_vi": (updates.get("last_scope_frame") or {}).get("pham_vi"),
+                "doi_tuong": (_turn_frame() or {}).get("doi_tuong") if isinstance(_turn_frame(), dict) else None,
             })
         
         if updates:
