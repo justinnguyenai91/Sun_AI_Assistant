@@ -232,7 +232,7 @@ def sign_in_sentence(loc):
 # oee_service ghi cau oee_scan_ngoai_ky (khung_tra_loi) khi MES tra luot quet co ngay quet ngoai ky hoi.
 # Ban chup cu (02cfdfa, 16eff9e) chua co dong nay; so voi ban cu thi bo dung dong do (ca 3 locale), cac dong ℹ️
 # khac (lenh thieu so ke hoach, doan dung khong hop le) van giu nguyen de so y het.
-def bo_dong_scan_ngoai_ky(s):
+def drop_out_of_period_scan_lines(s):
     """Bo dong ℹ️ oee_scan_ngoai_ky khoi chat_text (hoac khoi text); khong co thi tra nguyen chuoi."""
     if not isinstance(s, str):
         return s

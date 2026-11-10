@@ -355,7 +355,7 @@ from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 t
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
-from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
 
 
 def chuan(raw):
@@ -393,7 +393,7 @@ def chuan(raw):
 
     def _bo(x):
         if isinstance(x, str):
-            return bo_dong_scan_ngoai_ky(bo_khung(x))  # B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+            return drop_out_of_period_scan_lines(bo_khung(x))  # B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):

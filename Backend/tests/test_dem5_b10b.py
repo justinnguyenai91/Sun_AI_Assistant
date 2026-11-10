@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """KHOAN-DEM5-B10B-V1 (M2, GS E113/E136 viec 5) — kiem moi cho cap nhat ban chup B10 phan B.
 
-A. bo_dong_scan_ngoai_ky (tests/_khung_chung.py): chi bo dung dong ℹ️ quet ngoai ky (vi/en/ko),
+A. drop_out_of_period_scan_lines (tests/_khung_chung.py): chi bo dung dong ℹ️ quet ngoai ky (vi/en/ko),
    cac dong ℹ️ khac giu nguyen; khong co dong do thi tra nguyen chuoi.
 B. BAI 56 I1/I2: may quet _bai56_quet_cau tren cay hien tai khop danh sach ngoai le (khong muc moi,
    khong muc lech) — giong logic I1/I2 cua test_bai56.py.
@@ -32,7 +32,7 @@ def check(name, cond, extra=""):
         print("SAI ", name, extra)
 
 
-from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402
+from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402
 
 # ---------------------------------------------------------------- A. dong quet ngoai ky
 _VI = ("**Sản lượng** · TMS · 01/09/2026 – 30/09/2026\n\nnhan xet gia\n\n"
@@ -46,28 +46,28 @@ _KO = ("**생산량** · TMS · 01/09/2026 – 30/09/2026\n\nnhan xet gia\n\n"
        "ℹ️ TMS: line(생산) 정지 — 유효하지 않은 정지 구간 3건을 제외했습니다 (음수이거나 24시간 초과, 0분).")
 for _ten, _txt, _con in (("vi", _VI, "dừng line"), ("en", _EN, "line (production) stops"),
                          ("ko", _KO, "line(생산) 정지")):
-    _ra = bo_dong_scan_ngoai_ky(_txt)
+    _ra = drop_out_of_period_scan_lines(_txt)
     check("A %s: bo dong quet ngoai ky" % _ten, "Đã bỏ" not in _ra and "Dropped" not in _ra
           and "조회 기간 밖의 스캔일을 가진 스캔" not in _ra, _ra[:120])
     check("A %s: dong ℹ️ khac giu nguyen" % _ten, _con in _ra, _ra[:200])
     check("A %s: mo dau + nhan xet giu nguyen" % _ten,
           _ra.startswith(_txt.split("\n\n")[0]) and "nhan xet gia" in _ra, _ra[:120])
 check("A khong co dong scan: tra nguyen chuoi",
-      bo_dong_scan_ngoai_ky("**Lỗi** · TMS\n\nKhông có lỗi nào.") == "**Lỗi** · TMS\n\nKhông có lỗi nào.")
+      drop_out_of_period_scan_lines("**Lỗi** · TMS\n\nKhông có lỗi nào.") == "**Lỗi** · TMS\n\nKhông có lỗi nào.")
 check("A chuoi rong / khong phai chuoi: tra nguyen",
-      bo_dong_scan_ngoai_ky("") == "" and bo_dong_scan_ngoai_ky(None) is None
-      and bo_dong_scan_ngoai_ky(3) == 3)
+      drop_out_of_period_scan_lines("") == "" and drop_out_of_period_scan_lines(None) is None
+      and drop_out_of_period_scan_lines(3) == 3)
 check("A dong scan dung mot minh: het chuoi",
-      bo_dong_scan_ngoai_ky("ℹ️ TMS: Đã bỏ 3/3 lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét).") == "")
+      drop_out_of_period_scan_lines("ℹ️ TMS: Đã bỏ 3/3 lượt quét có ngày quét ngoài kỳ hỏi (MES có thể không lọc theo ngày quét).") == "")
 check("A dong giong nhung khong phai ℹ️: giu nguyen",
-      "Đã bỏ" in bo_dong_scan_ngoai_ky("Ghi chú: Đã bỏ 3/3 lượt quét có ngày quét ngoài kỳ hỏi."))
+      "Đã bỏ" in drop_out_of_period_scan_lines("Ghi chú: Đã bỏ 3/3 lượt quét có ngày quét ngoài kỳ hỏi."))
 
 # ---------------------------------------------------------------- B. BAI 56 I1/I2 (quet truc tiep)
 import _bai56_viet_ngoai_le as _vnl  # noqa: E402
 import _bai56_quet_cau as _qc  # noqa: E402
 
 _kb = _qc.khoa_khai_bao()
-_thuc = {}
+_actual = {}
 for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):
     for _fn in sorted(_fns):
         if _fn.endswith(".py"):
@@ -77,20 +77,20 @@ for _dp, _dn, _fns in os.walk(os.path.join(BACKEND, "app")):
             # tren 113 file that ton tai va muc cua no da co trong danh sach — khong quet o day.
             if _rel != "app/ai/khung_tra_loi.py" and _rel != "app/ai/groq_keys.py":
                 with open(_p, encoding="utf-8") as _fh:
-                    _thuc.update(_qc.quet(_fh.read(), _rel, _kb))
-_moi = sorted(k for k in _thuc if k not in _vnl.VIET_NGOAI_LE)
-_lech = sorted(k for k in _vnl.VIET_NGOAI_LE
-               if "groq_keys" not in k[0] and _thuc.get(k, 0) != _vnl.VIET_NGOAI_LE[k][0])
-check("B I1: khong co chuoi Viet co dau moi ngoai danh sach (moi: %s)" % _moi[:6], not _moi)
-check("B I2: danh sach khong het han / dung so (lech: %s)" % _lech[:6], not _lech)
+                    _actual.update(_qc.quet(_fh.read(), _rel, _kb))
+_new_keys = sorted(k for k in _actual if k not in _vnl.VIET_NGOAI_LE)
+_stale_keys = sorted(k for k in _vnl.VIET_NGOAI_LE
+               if "groq_keys" not in k[0] and _actual.get(k, 0) != _vnl.VIET_NGOAI_LE[k][0])
+check("B I1: khong co chuoi Viet co dau moi ngoai danh sach (moi: %s)" % _new_keys[:6], not _new_keys)
+check("B I2: danh sach khong het han / dung so (lech: %s)" % _stale_keys[:6], not _stale_keys)
 check("B I1 ticket_adapter: _tools_doc + _ontology_doc moi ham 1, loai LOG",
       _vnl.VIET_NGOAI_LE.get(("app/planner/ticket_adapter.py", "_tools_doc")) == (1, "LOG")
       and _vnl.VIET_NGOAI_LE.get(("app/planner/ticket_adapter.py", "_ontology_doc")) == (1, "LOG")
-      and _thuc.get(("app/planner/ticket_adapter.py", "_tools_doc")) == 1
-      and _thuc.get(("app/planner/ticket_adapter.py", "_ontology_doc")) == 1)
+      and _actual.get(("app/planner/ticket_adapter.py", "_tools_doc")) == 1
+      and _actual.get(("app/planner/ticket_adapter.py", "_ontology_doc")) == 1)
 check("B I2 tool_selector <module> = 27",
       _vnl.VIET_NGOAI_LE.get(("app/planner/tool_selector.py", "<module>")) == (27, "PR")
-      and _thuc.get(("app/planner/tool_selector.py", "<module>")) == 27)
+      and _actual.get(("app/planner/tool_selector.py", "<module>")) == 27)
 
 # ---------------------------------------------------------------- C. cot line + NCC cua view ton
 from app.adapters import supply_service as _ss  # noqa: E402

@@ -20,7 +20,7 @@ import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_
 _sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
 from _goi_analyze import goi_analyze  # noqa: E402
 from _n9_b93c_lock_map import old_to_new_b93c_b102  # noqa: E402
-from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
 import asyncio
 import contextlib
 import io
@@ -731,8 +731,8 @@ try:
                             va = _strip_rerun_note(va, _loc_g)
                             # B10 phan B (DEM5, GS E113/E136 viec 5): dong ℹ️ quet ngoai ky (oee_scan_ngoai_ky)
                             # moi co sau 16eff9e; bo dung dong do o ca hai ben truoc khi so.
-                            va = bo_dong_scan_ngoai_ky(va)
-                            vb = bo_dong_scan_ngoai_ky(vb)
+                            va = drop_out_of_period_scan_lines(va)
+                            vb = drop_out_of_period_scan_lines(vb)
                         if k == "ctx":
                             va, vb = _ctx_sans_metrics(va), _ctx_sans_metrics(vb)
                         if k == "ctx" and ten == "h_vi_oee_ok" and isinstance(vb, dict) and vb.get("last_group_by") == ["week"]:

@@ -577,7 +577,7 @@ try:
             # bo dung dong do o ban moi truoc khi so, cac dong ℹ️ khac van so y het.
             import sys as _sys
             _sys.path.insert(0, HERE)
-            from _khung_chung import bo_dong_scan_ngoai_ky as _bo_scan
+            from _khung_chung import drop_out_of_period_scan_lines as _bo_scan
             from app.ai import khung_tra_loi as _ktl
             pre, post = _ktl.cau("rerun_previous", "vi", cau="@@Q@@").split("@@Q@@")
             out = {}

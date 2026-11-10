@@ -58,7 +58,7 @@ sys.path.insert(0, HERE)
 from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, co_khung, bo_nhan_v5, loi_nhan_v5  # noqa: E402  B98+B101: dong khung moi, dung chung voi test_b93_tester
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
-from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
+from _khung_chung import drop_out_of_period_scan_lines  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
 
 
 def chuan(raw):
@@ -73,7 +73,7 @@ def chuan(raw):
     d, _ = bo_khoi_text_b106(d)
 
     # B10 phan B (DEM5, GS E113/E136 viec 5): decision.filters._scope chi co o ban moi (xem test_b93_tester);
-    # bo o ca hai ben; dong ℹ️ quet ngoai ky moi cung bo khoi moi chuoi (bo_dong_scan_ngoai_ky).
+    # bo o ca hai ben; dong ℹ️ quet ngoai ky moi cung bo khoi moi chuoi (drop_out_of_period_scan_lines).
     if isinstance(d, dict) and isinstance(d.get("decision"), dict):
         _flt = d["decision"].get("filters")
         if isinstance(_flt, dict) and "_scope" in _flt:
@@ -81,7 +81,7 @@ def chuan(raw):
 
     def _bo(x):
         if isinstance(x, str):
-            return bo_dong_scan_ngoai_ky(bo_khung(x))
+            return drop_out_of_period_scan_lines(bo_khung(x))
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):
