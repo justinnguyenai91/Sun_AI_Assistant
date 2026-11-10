@@ -478,7 +478,25 @@ class ContextManager:
         Ngu canh CU (lau khong hoi) chi giu nha may: nguoi dung mo lai phien sau
         3 tuan hoi "nha may co may line" tung bi ke thua chu de LOI va NGAY cu.
         """
-        return fill_from_data_topic(_drop_if_stale(await self._get_context_raw(session_id)))
+        raw = await self._get_context_raw(session_id)
+        if not (isinstance(raw.get("data_topic"), dict) and raw["data_topic"]):
+            # KHOAN-B12-VET-V6: data_topic is cache-only, so a context rebuilt
+            # from the DB row (cold read: TTL expiry, restart, one transient
+            # cache miss — the rebuilt dict is then re-cached) comes back
+            # without it, the follow-up fill had no topic, and that turn's own
+            # save rewrote the topic without its objects for good. The topic
+            # also lives under its own cache key (written by data turns only,
+            # through update_context); restore it from there when the context
+            # itself lacks one. This runs BEFORE _drop_if_stale, so the VN-day
+            # and age rules still drop the topic exactly as before.
+            try:
+                _topic = await cache.get_data_topic(session_id)
+            except Exception:  # noqa: BLE001 - no readable topic store -> as before, no topic
+                _topic = None
+            if isinstance(_topic, dict) and _topic:
+                raw = dict(raw)
+                raw["data_topic"] = _topic
+        return fill_from_data_topic(_drop_if_stale(raw))
 
     async def _get_context_raw(self, session_id: str) -> Dict[str, Any]:
         # Try cache first
@@ -625,6 +643,13 @@ class ContextManager:
                         elif _key in _before:
                             context_data[_key] = _before[_key]
                     await cache.set_session_context(session_id, context_data)
+                    # KHOAN-B12-VET-V6: the data topic also goes to its own key,
+                    # which no context rebuild overwrites (see get_context).
+                    # Only an update that carries the topic writes it — in
+                    # practice extract_and_save_context on a data turn (GS
+                    # E117: non-data turns never write the topic).
+                    if "data_topic" in updates and isinstance(updates["data_topic"], dict):
+                        await cache.set_data_topic(session_id, updates["data_topic"])
                 
                 logger.debug(f"Updated context for session: {session_id}")
                 
@@ -762,6 +787,17 @@ class ContextManager:
             if isinstance(_cached, dict):
                 _prev_scope = _cached.get("last_scope_frame")
                 _prev_topic = _cached.get("data_topic")
+            if not (isinstance(_prev_topic, dict) and _prev_topic):
+                # KHOAN-B12-VET-V6: the cached context may have been rebuilt
+                # from the DB row without the topic (see get_context); the
+                # previous topic then still lives under its own key, and
+                # next_data_topic must merge over IT — otherwise a data turn
+                # read on a cold context rewrites the topic from scratch and
+                # drops the scalars/objects it should have kept.
+                try:
+                    _prev_topic = await cache.get_data_topic(session_id)
+                except Exception:  # noqa: BLE001 - no readable topic store -> no previous topic
+                    _prev_topic = None
         if _la_du_lieu:
             updates["last_scope_frame"] = next_scope_frame(_prev_scope, _turn_frame(), "data")
         
