@@ -1073,6 +1073,7 @@ UNIT = [
     ("PR-SCHEMA — one loai_cau field replaces kind + khung.loai_cau / chu_the, mapping table, plan equivalence, Claude json_schema + one retry without schema, never Groq, mutations", ["tests/test_pr_schema.py"], ""),
     ("M3-TICHHOP — unified ticket adapter to the legacy select shape, kiem_khung reads tickets, spec-mode ticket schema + generated format description, tools.yaml contract lint", ["tests/test_ticket_adapter.py"], ""),
     ("PR-BUILD — spec-driven prompt build: section order, generated sections, budgets, PROMPT_BUILD branch, legacy byte hash", ["tests/test_pr_prompt_build.py"], ""),
+    ("B12 — ontology priority terms reach the selection prompt, generated per tool from priority_synonyms + tools.yaml", ["tests/test_b12_priority_terms.py"], ""),
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),

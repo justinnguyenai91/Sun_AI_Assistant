@@ -126,6 +126,10 @@ sections:
     budget_chars: 12000
     generated: tool_contracts
     rules: []
+  - name: priority_terms
+    budget_chars: 3350
+    generated: priority_terms
+    rules: []
   - name: time_examples
     budget_chars: 4000
     generated: time_examples

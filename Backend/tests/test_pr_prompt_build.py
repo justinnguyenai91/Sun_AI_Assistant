@@ -37,7 +37,7 @@ def check(name, cond, extra=""):
 
 
 TARGET_ORDER = ["role_context", "sentence_kind", "parameters",
-                "history_askback", "tool_contracts", "time_examples"]
+                "history_askback", "tool_contracts", "priority_terms", "time_examples"]
 # Re-pinned in M3-DIEU-PHOI-0611: the legacy prompt embeds the tools.yaml
 # extra descriptions, and LUAT-TOM-TAT item 3 ordered the san_luong detail
 # and hoi_sau chi_so extras rewritten in English (root pin was 34a77bf4...).
@@ -55,7 +55,7 @@ ONTOLOGY_DOC = {"khung": {"thoi_gian_kieu": {
 # --- spec file structure ---------------------------------------------------
 doc = pb.load_spec()
 file_order = [str(s.get("name")) for s in (doc.get("sections") or []) if isinstance(s, dict)]
-check("spec file lists the six sections in target order", file_order == TARGET_ORDER, str(file_order))
+check("spec file lists the seven sections in target order", file_order == TARGET_ORDER, str(file_order))
 check("builder section order matches target order",
       [str(s["name"]) for s in pb.spec_sections()] == TARGET_ORDER)
 for sec in pb.spec_sections():
@@ -129,7 +129,7 @@ check("contrast pairs list the named month before the counted span",
 
 # --- stats ------------------------------------------------------------------
 stats = pb.section_stats()
-check("section_stats covers all six sections", [k for k in stats] == TARGET_ORDER, str(list(stats)))
+check("section_stats covers all seven sections", [k for k in stats] == TARGET_ORDER, str(list(stats)))
 for name in TARGET_ORDER:
     check("stats chars match the rendered section for %s" % name,
           stats[name]["chars"] == len(texts[name]))

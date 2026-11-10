@@ -27,9 +27,10 @@ SECTION_ORDER = (
     "parameters",
     "history_askback",
     "tool_contracts",
+    "priority_terms",
     "time_examples",
 )
-GENERATED_SECTIONS = ("tool_contracts", "time_examples")
+GENERATED_SECTIONS = ("tool_contracts", "priority_terms", "time_examples")
 
 
 def prompt_build_mode() -> str:
@@ -125,6 +126,46 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
     return "Tools:\n" + "\n".join(lines) if lines else ""
 
 
+_PRIORITY_TERMS_HEADER = (
+    "Priority terms: the phrases below are the ontology's priority terms for each tool. "
+    "A question containing one of these phrases asks for that tool's data, even when the phrase "
+    "joins several operations in one report name and even when the question names a period; "
+    "a priority term is never an unknown span, and no other word in the question overrides it."
+)
+
+
+def priority_terms_text(ontology_doc: Optional[dict] = None, tools_doc: Optional[dict] = None) -> str:
+    """Generated priority_terms section: the ontology priority_synonyms of
+    every entity, one line per tool (entity -> tools taken from tools.yaml).
+    The registry already treats these phrases as decisive on the
+    deterministic paths, but the selection LLM never saw them: it filed the
+    combined stock-report phrase as an unknown span and chose the receipt
+    tool (KH05-A048). This section hands the model the same vocabulary;
+    nothing is typed here, every phrase comes from the ontology."""
+    odoc = _real_ontology_doc() if ontology_doc is None else ontology_doc
+    tdoc = _real_tools_doc() if tools_doc is None else tools_doc
+    tool_by_entity: Dict[str, List[str]] = {}
+    for t in (tdoc.get("tools") or []) if isinstance(tdoc, dict) else []:
+        if isinstance(t, dict) and t.get("name") and t.get("entity"):
+            tool_by_entity.setdefault(str(t["entity"]), []).append(str(t["name"]))
+    lines: List[str] = []
+    entities = (odoc.get("entities") or {}) if isinstance(odoc, dict) else {}
+    for key, spec in entities.items():
+        if not isinstance(spec, dict):
+            continue
+        phrases: List[str] = []
+        for p in spec.get("priority_synonyms") or []:
+            p = str(p or "").strip()
+            if p and p not in phrases:
+                phrases.append(p)
+        if not phrases:
+            continue
+        canon = str(spec.get("canonical") or key)
+        for name in tool_by_entity.get(canon) or [canon]:
+            lines.append("- %s: %s" % (name, " | ".join(phrases)))
+    return _PRIORITY_TERMS_HEADER + "\n" + "\n".join(lines) if lines else ""
+
+
 def _flat_time_example(frame: Any) -> Any:
     """One ontology time example frame rewritten in the flat ticket shape
     the spec-mode model must answer in: nested ngay/moc descriptors move
@@ -196,6 +237,8 @@ def section_texts(spec_doc: Optional[dict] = None, tools_doc: Optional[dict] = N
         name = str(sec["name"])
         if name == "tool_contracts":
             out[name] = tool_contract_text(tools_doc)
+        elif name == "priority_terms":
+            out[name] = priority_terms_text(ontology_doc, tools_doc)
         elif name == "time_examples":
             out[name] = time_examples_text(ontology_doc)
         else:
