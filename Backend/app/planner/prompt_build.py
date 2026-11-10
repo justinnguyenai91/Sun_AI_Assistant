@@ -14,6 +14,8 @@ ontology table (one example per time kind).
 """
 import json
 import os
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -127,11 +129,55 @@ def tool_contract_text(tools_doc: Optional[dict] = None) -> str:
 
 
 _PRIORITY_TERMS_HEADER = (
-    "Priority terms: the phrases below are the ontology's priority terms for each tool. "
-    "A question containing one of these phrases asks for that tool's data, even when the phrase "
-    "joins several operations in one report name and even when the question names a period; "
-    "a priority term is never an unknown span, and no other word in the question overrides it."
+    "Priority terms: the ontology's priority phrases for each tool, one form per phrase. "
+    "A question containing one asks for that tool, even when the phrase "
+    "joins several operations in one report name and even when it names a period; "
+    "a priority term is never an unknown span."
 )
+
+_PRIORITY_SEP_RE = re.compile(r"[-/\s]+")
+
+
+def _priority_key(phrase: str) -> str:
+    """Dedup key for one priority phrase (E114): accents folded away and
+    every separator (space, hyphen, slash) removed, so two spellings that
+    differ only in accents or separators share one key. Korean has no
+    accents to fold; its syllables pass through unchanged apart from
+    separator removal."""
+    folded = phrase.replace("đ", "d").replace("Đ", "D")
+    folded = unicodedata.normalize("NFD", folded)
+    folded = "".join(c for c in folded if unicodedata.combining(c) == 0)
+    return _PRIORITY_SEP_RE.sub("", folded.lower()).strip()
+
+
+def _priority_has_accent(phrase: str) -> bool:
+    """True when the phrase carries a Vietnamese diacritic (the kept form
+    when a group has one: the model reads the unaccented twin as well)."""
+    if "đ" in phrase or "Đ" in phrase:
+        return True
+    return any(unicodedata.combining(c) > 0
+               for c in unicodedata.normalize("NFD", phrase))
+
+
+def _priority_forms(phrases) -> List[str]:
+    """One prompt form per phrase group (E114): phrases sharing a dedup
+    key collapse to a single form — the first accented spelling when the
+    group has one, else the first spelling — in ontology order. The
+    ontology itself is untouched, so the registry still matches every
+    spelling; only the prompt listing is deduplicated."""
+    forms: List[str] = []
+    slot: Dict[str, int] = {}
+    for raw in phrases or []:
+        p = str(raw or "").strip()
+        if not p:
+            continue
+        key = _priority_key(p)
+        if key not in slot:
+            slot[key] = len(forms)
+            forms.append(p)
+        elif _priority_has_accent(p) and not _priority_has_accent(forms[slot[key]]):
+            forms[slot[key]] = p
+    return forms
 
 
 def priority_terms_text(ontology_doc: Optional[dict] = None, tools_doc: Optional[dict] = None) -> str:
@@ -141,7 +187,11 @@ def priority_terms_text(ontology_doc: Optional[dict] = None, tools_doc: Optional
     deterministic paths, but the selection LLM never saw them: it filed the
     combined stock-report phrase as an unknown span and chose the receipt
     tool (KH05-A048). This section hands the model the same vocabulary;
-    nothing is typed here, every phrase comes from the ontology."""
+    nothing is typed here, every phrase comes from the ontology. Since
+    E114 the listing carries one form per phrase (_priority_forms): the
+    ontology also lists unaccented and separator variants of most phrases,
+    which the model reads as the same phrase, so repeating them only
+    inflated every selection call."""
     odoc = _real_ontology_doc() if ontology_doc is None else ontology_doc
     tdoc = _real_tools_doc() if tools_doc is None else tools_doc
     tool_by_entity: Dict[str, List[str]] = {}
@@ -153,16 +203,12 @@ def priority_terms_text(ontology_doc: Optional[dict] = None, tools_doc: Optional
     for key, spec in entities.items():
         if not isinstance(spec, dict):
             continue
-        phrases: List[str] = []
-        for p in spec.get("priority_synonyms") or []:
-            p = str(p or "").strip()
-            if p and p not in phrases:
-                phrases.append(p)
+        phrases = _priority_forms(spec.get("priority_synonyms"))
         if not phrases:
             continue
         canon = str(spec.get("canonical") or key)
         for name in tool_by_entity.get(canon) or [canon]:
-            lines.append("- %s: %s" % (name, " | ".join(phrases)))
+            lines.append("- %s: %s" % (name, ", ".join(phrases)))
     return _PRIORITY_TERMS_HEADER + "\n" + "\n".join(lines) if lines else ""
 
 

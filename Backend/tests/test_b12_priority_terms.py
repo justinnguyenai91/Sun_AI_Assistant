@@ -11,10 +11,18 @@ tu ontology priority_synonyms, anh xa entity -> tool theo tools.yaml.
 Ky vong viet tay tu de bai + luot that; phan day du doc tu config (ontology/tools)
 nhu cac test schema, khong chep bang tu nao cua san pham vao test.
 Chay: python tests/test_b12_priority_terms.py (tu Backend). Phai DO tren goc.
+
+V2 (GS E114): muc chi con MOT dang moi cum — bo dang khong dau neu dang bo dau
+cua no trung mot tu co dau da liet ke, gop ca bien the chi khac khoang trang /
+gach noi / gach cheo ve mot dang; giu tieng Han. Khoa gop o test nay viet doc
+lap tu loi de bai (bo dau + bo ky tu phan cach + thuong hoa), khong goi ham cua
+san pham. Muc <= 1800 ky tu.
 """
 import io
 import os
+import re
 import sys
+import unicodedata
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
@@ -31,6 +39,43 @@ def check(name, cond, got=None):
     if not cond:
         fails += 1
         print("SAI ", name, "" if got is None else "-> %r" % (got,))
+
+
+# --- Khoa gop doc lap (tu loi de bai E114, khong goi ham san pham) ------------
+_SEP = re.compile(r"[-/\s]+")
+
+
+def khoa(cum):
+    s = str(cum).replace("đ", "d").replace("Đ", "D")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(c for c in s if unicodedata.combining(c) == 0)
+    return _SEP.sub("", s.lower()).strip()
+
+
+def co_dau(cum):
+    s = str(cum)
+    if "đ" in s or "Đ" in s:
+        return True
+    return any(unicodedata.combining(c) > 0
+               for c in unicodedata.normalize("NFD", s))
+
+
+def dang_giu(cac_cum):
+    """Dang ky vong moi nhom khoa: dang co dau dau tien, khong co thi dang
+    dau tien; thu tu nhom theo thu tu xuat hien."""
+    giu = {}
+    thu_tu = []
+    for cum in cac_cum:
+        cum = str(cum or "").strip()
+        if not cum:
+            continue
+        k = khoa(cum)
+        if k not in giu:
+            giu[k] = cum
+            thu_tu.append(k)
+        elif co_dau(cum) and not co_dau(giu[k]):
+            giu[k] = cum
+    return [giu[k] for k in thu_tu]
 
 
 # --- 1. Muc sinh ra ton tai va nam trong system prompt, sau tool_contracts ----
@@ -51,13 +96,16 @@ check("luat: moc ky khong ghi de cum uu tien", "names a period" in text)
 check("luat: cum uu tien khong bao gio la span chua hieu",
       "never an unknown span" in text)
 
-# --- 3. Dong ton_kho chua cac dang viet tay cua ca hong -----------------------
+# --- 3. Dong ton_kho: chi con dang giu viet tay cua ca hong (E114) ------------
 ton_lines = [ln for ln in text.splitlines() if ln.startswith("- ton_kho:")]
 check("co dung mot dong ton_kho", len(ton_lines) == 1, ton_lines[:1])
 ton_line = ton_lines[0] if ton_lines else ""
-for phrase in ("nhập xuất tồn", "nhap xuat ton", "nhập-xuất-tồn", "nxt", "tồn kho",
-               "ton kho", "xuất nhập tồn", "biến động tồn"):
-    check("dong ton_kho chua %r" % phrase, phrase in ton_line)
+for phrase in ("nhập xuất tồn", "xuất nhập tồn", "nhập xuất kho", "nxt", "tồn kho",
+               "biến động tồn", "재고", "재고 현황"):
+    check("dong ton_kho chua dang giu %r" % phrase, phrase in ton_line)
+for phrase in ("nhap xuat ton", "ton kho", "nhập-xuất-tồn", "xuất-nhập-tồn",
+               "nhập/xuất/tồn", "nhap xuat kho", "nhập-xuất-kho"):
+    check("dong ton_kho da bo dang trung %r" % phrase, phrase not in ton_line)
 # Cum cua entity khac khong nam tren dong ton_kho
 check("dong ton_kho khong chua cum lich bao tri", "lịch bảo trì" not in ton_line)
 
@@ -79,9 +127,15 @@ for key, spec in (onto.get("entities") or {}).items():
         mine = [ln for ln in lines if ln.startswith("- %s:" % name)]
         check("co dong cho tool %s (entity %s)" % (name, canon), len(mine) == 1)
         if mine:
+            got = mine[0].split(": ", 1)[1].split(", ") if ": " in mine[0] else []
+            want = dang_giu(spec["priority_synonyms"])
+            check("dong %s dung cac dang giu cua %s (E114)" % (name, canon),
+                  got == want, got[:3])
+            check("dong %s khong trung khoa" % name,
+                  len({khoa(g) for g in got}) == len(got), got[:3])
             for phrase in spec["priority_synonyms"]:
-                check("dong %s chua cum cua %s" % (name, canon),
-                      str(phrase) in mine[0], str(phrase))
+                check("khoa cua %r duoc phu tren dong %s" % (phrase, name),
+                      khoa(phrase) in {khoa(g) for g in got}, str(phrase))
 
 # --- 5. Sinh tu config, khong viet cung: doc gia tao --------------------------
 syn_onto = {"entities": {"ent_a": {"canonical": "ent_a",
@@ -100,8 +154,18 @@ syn2 = pb.priority_terms_text(
 check("doc gia: bo cum beta khoi ontology thi dong mat cum beta",
       "cum beta" not in syn2 and "cum alpha" in syn2, syn2)
 check("doc rong -> muc rong", pb.priority_terms_text({}, {}) == "")
+syn3 = pb.priority_terms_text(
+    {"entities": {"ent_a": {"canonical": "ent_a", "priority_synonyms": [
+        "ton kho", "tồn kho", "tồn-kho", "tồn/kho", "alpha beta", "alpha-beta",
+        "입고 현황", "입고현황"]}}},
+    syn_tools)
+check("doc gia E114: nhom co dau giu dang co dau, bo moi dang trung",
+      "- tool_a: tồn kho, alpha beta, 입고 현황" in syn3, syn3)
+check("doc gia E114: dang khong dau bi bo khoi muc",
+      "ton kho" not in syn3 and "tồn-kho" not in syn3, syn3)
 
 # --- 6. Section + budget -------------------------------------------------------
+check("muc <= 1800 ky tu (E114)", len(text) <= 1800, len(text))
 stats = pb.section_stats()
 check("section_stats co priority_terms", "priority_terms" in stats, list(stats))
 if "priority_terms" in stats:

@@ -127,7 +127,7 @@ sections:
     generated: tool_contracts
     rules: []
   - name: priority_terms
-    budget_chars: 3350
+    budget_chars: 1801
     generated: priority_terms
     rules: []
   - name: time_examples
