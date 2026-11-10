@@ -32,7 +32,7 @@ _GIU_KHI_CU = _FACTORY_KEYS + ("nguong_gia_dinh",)
 # are separate on purpose: an ordinary data turn rewrites last_scope_frame
 # only, so it can never clobber the multi-metric frame (which carries
 # thoi_gian; the slim scope frame does not).
-_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame")
+_CACHE_ONLY_KEYS = ("previous_question", "cho_bo_sung", "last_frame", "last_scope_frame", "chu_de_du_lieu")
 
 
 def _ngay_vn(ts: Any) -> Optional[date]:
@@ -177,6 +177,89 @@ def next_scope_frame(prev: Any, khung: Any, loai: str) -> Dict[str, Any]:
             out["hien_thi"] = stated
         return out
     return _copy_scope_frame(prev)
+
+
+def _copy_data_topic(topic: Any) -> Dict[str, Any]:
+    """A copy of a stored data topic (dict and list values copied), or {} when
+    topic is not a dict. Topics only hold plain JSON values."""
+    if not isinstance(topic, dict):
+        return {}
+    out: Dict[str, Any] = {}
+    for key, value in topic.items():
+        if isinstance(value, dict):
+            out[key] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in value.items()}
+        elif isinstance(value, list):
+            out[key] = list(value)
+        else:
+            out[key] = value
+    return out
+
+
+# Scalar topic fields (named as the session-context keys they mirror). A data
+# turn that leaves one empty keeps the previous topic's value (the turn
+# inherited it); the object filters (pham_vi) follow the scope law instead:
+# only ever from the data turn's own validated frame.
+_TOPIC_SCALAR_KEYS = ("last_entity", "factory_code", "factory_codes", "last_time_from",
+                      "last_time_to", "last_group_by", "line_codes", "model_codes",
+                      "process_types", "last_metrics")
+
+
+def next_data_topic(prev: Any, turn: Any) -> Dict[str, Any]:
+    """GS E117: the session's latest DATA topic, kept separately so a non-data
+    turn (chat / danh_muc / gop_y) never overwrites it.
+
+    turn is a plain dict {"loai": ..., "pham_vi": ..., <scalar topic fields>}.
+    Only a genuine data turn (loai == "data") rebuilds the topic: pham_vi
+    comes from this turn alone (a data turn stating no object filter clears
+    the old one, so a topic switch never carries old filters), and a scalar
+    field the turn leaves empty keeps the previous topic's value. Any other
+    turn kind returns prev unchanged. Pure: neither prev nor turn is mutated.
+    Like next_scope_frame, the grading harness can call this same function
+    after every turn, so product and measurement cannot drift apart."""
+    kind = str(turn.get("loai") or "").strip().lower() if isinstance(turn, dict) else ""
+    if kind != "data":
+        return _copy_data_topic(prev)
+    old = _copy_data_topic(prev)
+    out: Dict[str, Any] = {}
+    for key in _TOPIC_SCALAR_KEYS:
+        value = turn.get(key)
+        if value is None or value == "" or value == []:
+            value = old.get(key)
+        if value is not None and value != "" and value != []:
+            out[key] = list(value) if isinstance(value, list) else value
+    pham_vi = turn.get("pham_vi")
+    if isinstance(pham_vi, dict) and pham_vi:
+        out["pham_vi"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in pham_vi.items()}
+    return out
+
+
+def fill_from_data_topic(ctx: Dict[str, Any]) -> Dict[str, Any]:
+    """GS E117: fill the EMPTY topic cells of a session context from its stored
+    latest data topic (chu_de_du_lieu). A value already in ctx always wins;
+    this only restores what a non-data turn (or a cache rebuild) left blank.
+    Whether the filled values are actually inherited is still decided by the
+    existing follow-up mechanism (the LLM's tham_chieu_cau_truoc flag and the
+    frame validator), never by this fill. The topic is read from ctx itself,
+    after _drop_if_stale has run, so a new VN day (which drops the topic with
+    the rest of the context) fills nothing. Returns a new dict; ctx is not
+    mutated."""
+    if not isinstance(ctx, dict):
+        return {}
+    topic = ctx.get("chu_de_du_lieu")
+    if not isinstance(topic, dict) or not topic:
+        return dict(ctx)
+    out = dict(ctx)
+    for key in _TOPIC_SCALAR_KEYS:
+        if not out.get(key) and topic.get(key):
+            out[key] = list(topic[key]) if isinstance(topic[key], list) else topic[key]
+    pham_vi = topic.get("pham_vi")
+    if isinstance(pham_vi, dict) and pham_vi:
+        scope = out.get("last_scope_frame")
+        scope = dict(scope) if isinstance(scope, dict) else {}
+        if not scope.get("pham_vi"):
+            scope["pham_vi"] = {k: (dict(v) if isinstance(v, dict) else v) for k, v in pham_vi.items()}
+            out["last_scope_frame"] = scope
+    return out
 
 
 class ContextManager:
@@ -373,7 +456,7 @@ class ContextManager:
         Ngu canh CU (lau khong hoi) chi giu nha may: nguoi dung mo lai phien sau
         3 tuan hoi "nha may co may line" tung bi ke thua chu de LOI va NGAY cu.
         """
-        return _drop_if_stale(await self._get_context_raw(session_id))
+        return fill_from_data_topic(_drop_if_stale(await self._get_context_raw(session_id)))
 
     async def _get_context_raw(self, session_id: str) -> Dict[str, Any]:
         # Try cache first
@@ -579,6 +662,16 @@ class ContextManager:
         ky truoc cho toi khi luot nay ghi bang moi (set_last_result xoa dau). Luot khong ghi bang (MES loi, rong, tu
         choi) thi dau o lai, cau tiep khong doc bang cu nhu so cua ky nay. Chi app.py (_luu_ngu_canh_luot) goi."""
         updates = {}
+        # GS E117: a catalogue turn is NOT a data turn. The danh_muc branch is
+        # saved through a planner-shaped plan whose entity is "catalogue"
+        # (turn_record synthesizes it for branches that answer without the
+        # planner), and letting it write the topic fields below used to erase
+        # the latest data topic: last_entity became "catalogue", the stored
+        # scope frame was rebuilt from the catalogue turn's empty frame (the
+        # object filters were lost) and line/factory scopes were cleared.
+        # Genuine data turns are the only writers of those fields; chat and
+        # feedback turns never reach this function at all.
+        _la_du_lieu = execution_plan.get("entity") != "catalogue"
         
         logger.info(f"Extracting context for session {session_id}")
         # B93c: keys only, never the parameter values (factory, period, codes) in the log
@@ -589,7 +682,7 @@ class ContextManager:
         
         # Extract factory
         filters = execution_plan.get("filters", {})
-        if filters.get("factoryCode"):
+        if _la_du_lieu and filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
         else:
@@ -598,29 +691,30 @@ class ContextManager:
             # context), not in filters — without this a data turn never saves
             # its factory and the next follow-up asks for it again.
             _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
-            if _params.get("factoryCode"):
+            if _la_du_lieu and _params.get("factoryCode"):
                 updates["factory_code"] = _params["factoryCode"]
         # B102b v2: pham vi nha may cua CA yeu cau. Cau mot nha may -> [] (xoa pham vi nhieu nha may cu, khong de
         # "con DJVN?" sau cau hai nha may bi keo ve ca hai).
         _fcs = execution_plan.get("_pham_vi_nha_may")  # planner.PHAM_VI_NHA_MAY (khong import: tranh vong)
-        updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
+        if _la_du_lieu:
+            updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
         
         # Extract time range: QueryBuilder normalizes filters.time_range into
         # filters.from / filters.to, so look there too (top-level keys are legacy).
         sem_tr = ((semantic_plan.get("params") or {}).get("time_range") or {}) if isinstance(semantic_plan, dict) else {}
         time_from = execution_plan.get("from") or filters.get("from") or (sem_tr.get("from") if isinstance(sem_tr, dict) else None)
         time_to = execution_plan.get("to") or filters.get("to") or (sem_tr.get("to") if isinstance(sem_tr, dict) else None)
-        if time_from:
+        if _la_du_lieu and time_from:
             updates["last_time_from"] = str(time_from)
-        if time_to:
+        if _la_du_lieu and time_to:
             updates["last_time_to"] = str(time_to)
         
         # Extract entity and metrics
-        if execution_plan.get("entity"):
+        if _la_du_lieu and execution_plan.get("entity"):
             updates["last_entity"] = execution_plan["entity"]
-        if execution_plan.get("metrics"):
+        if _la_du_lieu and execution_plan.get("metrics"):
             updates["last_metrics"] = execution_plan["metrics"]
-        if execution_plan.get("group_by"):
+        if _la_du_lieu and execution_plan.get("group_by"):
             gb = execution_plan["group_by"]
             if isinstance(gb, list):
                 updates["last_group_by"] = gb
@@ -637,6 +731,7 @@ class ContextManager:
         # path's own last_frame (full frame, with thoi_gian) is never written
         # here at all.
         _prev_scope = None
+        _prev_topic = None
         if self.use_cache:
             try:
                 _cached = await cache.get_session_context(session_id)
@@ -644,16 +739,39 @@ class ContextManager:
                 _cached = None
             if isinstance(_cached, dict):
                 _prev_scope = _cached.get("last_scope_frame")
-        updates["last_scope_frame"] = next_scope_frame(_prev_scope, _turn_frame(), "data")
+                _prev_topic = _cached.get("chu_de_du_lieu")
+        if _la_du_lieu:
+            updates["last_scope_frame"] = next_scope_frame(_prev_scope, _turn_frame(), "data")
         
         # Extract MES filters
         # Luon ghi (ke ca rong): neu khong, line da loc o cau truoc dinh mai.
         _lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
-        updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
+        if _la_du_lieu:
+            updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
         if filters.get("modelCodes"):
             updates["model_codes"] = filters["modelCodes"]
         if filters.get("processTypes"):
             updates["process_types"] = filters["processTypes"]
+        # GS E117: the same data turn also (re)writes the separate latest-data
+        # topic from its own settled values, so a later non-data turn (or a
+        # cache rebuild) can restore the topic cells it leaves blank through
+        # fill_from_data_topic. Non-data turns never write this key; the
+        # cache-only carry-over in update_context preserves it.
+        if _la_du_lieu:
+            updates["chu_de_du_lieu"] = next_data_topic(_prev_topic, {
+                "loai": "data",
+                "last_entity": updates.get("last_entity"),
+                "factory_code": updates.get("factory_code"),
+                "factory_codes": updates.get("factory_codes"),
+                "last_time_from": updates.get("last_time_from"),
+                "last_time_to": updates.get("last_time_to"),
+                "last_group_by": updates.get("last_group_by"),
+                "line_codes": updates.get("line_codes"),
+                "model_codes": updates.get("model_codes"),
+                "process_types": updates.get("process_types"),
+                "last_metrics": updates.get("last_metrics"),
+                "pham_vi": (updates.get("last_scope_frame") or {}).get("pham_vi"),
+            })
         
         if updates:
             # Dau TRUOC ngu canh: ghi dau loi thi khong ghi ngu canh (khong bao gio co ky moi + bang cu)
