@@ -544,11 +544,22 @@ try:
     if kq_cu:
         check("B1 cung tap view", sorted(k for k in kq_cu if not k.startswith("_")) == VIEWS)
         co_cham = []
+        # B10 phan B (DEM5, GS E113/E136 viec 5): hai view supply duoc bo sung cot line + NCC sau 3fa43aae
+        # (luat dat ten khoa BAI 56 v5: tach ton kho / ton tren line / ton o NCC thanh khoa rieng); ban cu khong co
+        # hai cot nay. Bo dung hai cot do o ca hai ben khi so B2/B3; gia tri cua chung duoc kiem rieng o R/K va o
+        # test_dw_reader_pha2 (co y doi line+NCC). Cac view khac van so nghiem ngat y het.
+        _THEM_COT = {"supply.stock_line_ncc": ("line_stock_qty", "supplier_stock_qty"),
+                      "supply.coverage_giao": ("line_stock_qty", "supplier_stock_qty")}
         for v in VIEWS:
             if v not in kq_cu:
                 continue
             a, b = kq_cu[v], kq[v]
             k_moi = khoa_view(b)
+            _them = _THEM_COT.get(v, ())
+            if _them:
+                check("B2b %s: cot line+NCC moi co mat o hang moi" % v,
+                      all(all(c in r for c in _them) for r in b["rows"]), k_moi)
+                k_moi = [k for k in k_moi if k not in _them]
             map_, hong = {}, []
             for k in khoa_view(a):
                 m = k if k in k_moi else columns.khoa_theo_nhan(k, k_moi)
@@ -558,7 +569,9 @@ try:
             check("B2 %s: moi khoa cu -> mot khoa moi duy nhat" % v,
                   not hong and len(set(map_.values())) == len(map_) and set(map_.values()) == set(k_moi),
                   (hong, sorted(set(k_moi) - set(map_.values()))))
-            check("B3 %s: hang bang nhau sau doi khoa" % v, doi_khoa_cu(a["rows"], map_) == b["rows"])
+            check("B3 %s: hang bang nhau sau doi khoa" % v,
+                  doi_khoa_cu(a["rows"], map_) == [{k: val for k, val in r.items() if k not in _them}
+                                                    for r in b["rows"]])
             check("B4 %s: nhan_dinh (khong nguong) bang nhau tru truong ly do" % v, bo_ly_do(a["nd"]) == bo_ly_do(b["nd"]),
                   (json.dumps(bo_ly_do(a["nd"]), ensure_ascii=False)[:300],
                    json.dumps(bo_ly_do(b["nd"]), ensure_ascii=False)[:300]))

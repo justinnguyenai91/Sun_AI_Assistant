@@ -355,6 +355,7 @@ from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 t
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
+from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
 
 
 def chuan(raw):
@@ -376,6 +377,11 @@ def chuan(raw):
         # column (same rows, same numbers). Label and that column are dropped on both sides; every number is compared.
         if isinstance(d.get("decision"), dict) and d["decision"].get("group_by") in (["month"], None):
             d["decision"] = {k: v for k, v in d["decision"].items() if k != "group_by"}
+        # B10 phan B (DEM5, GS E113/E136 viec 5): scope frame + group_by duoc ghi vao decision sau 02cfdfa
+        # (1B-G6b / B102): decision.filters._scope chi co o ban moi; bo o ca hai ben, phan con lai van so y het.
+        _flt = (d.get("decision") or {}).get("filters") if isinstance(d.get("decision"), dict) else None
+        if isinstance(_flt, dict) and "_scope" in _flt:
+            d["decision"]["filters"] = {k: v for k, v in _flt.items() if k != "_scope"}
         for _b in d.get("blocks") or []:
             if isinstance(_b, dict) and _b.get("type") == "table" and (_b.get("columns") or [{}])[0].get("key") in ("type", "qc_type"):
                 _tk = _b["columns"][0]["key"]
@@ -387,7 +393,7 @@ def chuan(raw):
 
     def _bo(x):
         if isinstance(x, str):
-            return bo_khung(x)
+            return bo_dong_scan_ngoai_ky(bo_khung(x))  # B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
         if isinstance(x, dict):
             return {k: _bo(v) for k, v in x.items() if k not in ("session_id", "request_id")}
         if isinstance(x, list):

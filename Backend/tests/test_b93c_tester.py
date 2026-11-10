@@ -36,6 +36,7 @@ SELF = os.path.abspath(__file__)
 GOC = os.environ.get("B93CT_GOC", "16eff9e")
 sys.path.insert(0, HERE)
 from _khung_chung import bo_khung  # noqa: E402
+from _khung_chung import bo_dong_scan_ngoai_ky  # noqa: E402  B10 phan B (DEM5): dong ℹ️ quet ngoai ky moi
 
 SVC = "TOK-SVC-b93ct-dich-vu-bi-mat"
 TOK = "TOK-USER-b93ct-nguoi-hoi-bi-mat"
@@ -436,8 +437,11 @@ def kiem(kq, goc_kq=None, ds=None):
                 check("%s: co du lieu (count %s)" % (ten, v["count"]), (v["count"] or 0) > 0, v["chat_text"][:200])
             if goc_kq is not None:
                 g = (goc_kq.get(ten) or [{}])[-1]
-                cu = (g.get("http"), g.get("error"), g.get("count"), bo_khung(g.get("chat_text")))
-                moi = (v["http"], v["error"], v["count"], bo_khung(v["chat_text"]))
+                # B10 phan B (DEM5, GS E113/E136 viec 5): dong ℹ️ quet ngoai ky (oee_scan_ngoai_ky) moi co sau
+                # 16eff9e; bo dung dong do o ca hai ben truoc khi so, cac dong ℹ️ khac van so y het.
+                cu = (g.get("http"), g.get("error"), g.get("count"),
+                      bo_dong_scan_ngoai_ky(bo_khung(g.get("chat_text"))))
+                moi = (v["http"], v["error"], v["count"], bo_dong_scan_ngoai_ky(bo_khung(v["chat_text"])))
                 if ten.endswith("_ko"):
                     # BAI56 (yeu cau "day du vi/en/ko"): ban goc ra cau rong ko bang tieng Anh; nay tieng Han.
                     # http / error / count y het; cau co Hangul; dong khung van mo dau.
@@ -452,7 +456,8 @@ def kiem(kq, goc_kq=None, ds=None):
                 else:
                     check("%s: 200 JSON hop le y het ban %s (http, error, count, chat_text)" % (ten, GOC), cu == moi,
                           (moi[:3], moi[3][:120], cu[:3], (cu[3] or "")[:120]))
-                    check("%s: dong khung y het ban %s" % (ten, GOC), v["chat_text"] == g.get("chat_text"),
+                    check("%s: dong khung y het ban %s" % (ten, GOC),
+                          bo_dong_scan_ngoai_ky(v["chat_text"]) == bo_dong_scan_ngoai_ky(g.get("chat_text")),
                           (v["chat_text"][:120], (g.get("chat_text") or "")[:120]))
         elif k == "log":
             kiem_log(ten, v["log"])
