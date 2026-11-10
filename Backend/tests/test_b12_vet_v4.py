@@ -183,6 +183,33 @@ check("R4.3 con trong history_askback (giu, khong thua)", len(r43) == 1)
 check("prompt khong doi ky tu nao so voi V3 (19719)", len(pb.build_system_prompt()) == 19719,
       len(pb.build_system_prompt()))
 
+# --- 8. Ban ghi luot: danh_muc khong phai luot du lieu (E117, duong history) ----
+from app.planner import turn_record as tr  # noqa: E402
+tr.begin()
+tr.note_plan({"kind": "data", "tool": "dem_serial", "entity": "serial_count",
+              "args": {"factory": "TMS"}})
+rec_data = tr.build({"planner_result": {"data": [1, 2], "count": 2},
+                     "decision": {"mode": "table"}})
+check("luot dem_serial: ban ghi la data", bool(rec_data) and rec_data.get("question_type") == "data",
+      rec_data)
+tr.begin()
+tr.note_plan({"kind": "data", "tool": "danh_muc", "entity": "catalogue",
+              "args": {"factory": "TMS"}})
+rec_cat = tr.build({"planner_result": {"data": [1], "count": 1},
+                    "decision": {"mode": "table", "entity": "catalogue"}})
+check("luot danh_muc: ban ghi khong con la data (nhung van giu tool/entity)",
+      bool(rec_cat) and rec_cat.get("question_type") != "data"
+      and rec_cat.get("tool") == "danh_muc" and rec_cat.get("entity") == "catalogue", rec_cat)
+hist = [{"answer": {"turn_record": rec_data}}, {"answer": {"turn_record": rec_cat}}]
+found = None
+for _t in reversed(hist):
+    _r = tr.record_of(_t)
+    if isinstance(_r, dict) and _r.get("question_type") == "data":
+        found = _r
+        break
+check("quet history tim luot du lieu gan nhat: bo qua danh_muc, thay dem_serial",
+      bool(found) and found.get("tool") == "dem_serial", found)
+
 print("B12_VET_V4: %d/%d ca dung" % (total - fails, total))
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))
 sys.exit(1 if fails else 0)
