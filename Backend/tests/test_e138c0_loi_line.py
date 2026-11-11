@@ -2,13 +2,15 @@
 """E138-C0: defect rate / defect count by dimension (the CT-1111 class).
 
 Rules under test, stated from the brief (not from product code):
-  (i) A template may only claim a metric it can compute from its own source:
+  (i) A template's claim of a metric only counts when it is self-contained:
       a ratio metric (ontology rollup "ratio" with formula + depends_on) is
       claimable only when every dependency is also in the template's own
       provides (or its measure var, or the provides of its computed steps).
-      A raw defect-record template has no production denominator, so it must
-      not claim defect_percent; the frame plan then takes the computed path
-      that joins production (steps defect_count + actual_production_qty).
+      A raw defect-record template has no production denominator, so its
+      defect_percent claim does not count for routing (V2: the claim stays in
+      the catalog, which other consumers read; the routing must not trust
+      it); the frame plan then takes the computed path that joins production
+      (steps defect_count + actual_production_qty).
   (ii) Grouping follows the plan entity: production keeps the existing
       order aggregation; defect counts defect records per line from the
       record's declared measure field; an entity with no aggregation gets a
@@ -16,9 +18,9 @@ Rules under test, stated from the brief (not from product code):
   Matrix: decide() entity {defect, production} x group_by {line, model,
   processType, none} x frame_metrics {None, [], [defect_percent],
   [defect_count]}, plus the templates scan and the grouping cases.
-  Mutations: M1 put defect_percent back into a raw defect template's
-  provides -> the scan flags it and the frame plan falls off the computed
-  path; M2 disable the entity dispatch -> the defect grouping case breaks.
+  Mutations: M1 make the routing trust a non-self-contained provides claim
+  (plain provides check) -> the frame plan falls off the computed path;
+  M2 disable the entity dispatch -> the defect grouping case breaks.
 Pure Python, synthetic data only. Run: python tests/test_e138c0_loi_line.py
 Last line "DAT — 0 loi / N ca"."""
 import copy
@@ -82,16 +84,18 @@ def scan_violations(templates):
 
 # ---------------------------------------------------------------- scan (i)
 _templates = (_load("templates.yaml") or {}).get("templates") or []
-check("scan: no template claims an uncomputable ratio", scan_violations(_templates) == [],
-      scan_violations(_templates))
-
-# M1: defect_percent back into a raw defect template's provides -> scan flags it.
-_mut = copy.deepcopy(_templates)
-for _t in _mut:
-    if _t.get("id") == "quality.defect_rate.line":
-        _t["provides"] = ["defect_count", "defect_percent"]
-check("M1 scan catches restored defect_percent", len(scan_violations(_mut)) == 1,
-      scan_violations(_mut))
+_by_id_t = {t.get("id"): t for t in _templates if isinstance(t, dict)}
+_unrouted = []
+for _tid, _m, _missing in scan_violations(_templates):
+    _t = _by_id_t.get(_tid) or {}
+    _beyond = de._metrics_beyond_default(str(_t.get("entity") or ""), str(_t.get("action") or "statistic"),
+                                         _t.get("group_by"), [_m])
+    if _beyond != [_m]:
+        _unrouted.append((_tid, _m, _beyond))
+check("scan: every non-self-contained ratio claim is routed beyond its template",
+      _unrouted == [], _unrouted)
+check("scan: the catalog does carry non-self-contained claims to route around",
+      len(scan_violations(_templates)) >= 1, scan_violations(_templates))
 
 # ------------------------------------------------------- decide() matrix
 _DEC = de.DecisionEngine()
@@ -141,15 +145,16 @@ for _gb in (["line"], ["model"], ["processType"]):
 _p = _decide("defect", None, None)
 check("defect no dim no frame -> no default", _p.get("metrics") is None, _p.get("metrics"))
 
-# M1 (decide level): restored provides -> the frame plan falls off the computed path.
-_real_templates = QueryBuilder._templates
-QueryBuilder._templates = _mut
+# M1 (decide level): routing that trusts any provides claim (the pre-V2 check)
+# -> the frame plan falls off the computed path onto the raw template.
+_real_tpm = de._template_provides_metric
+de._template_provides_metric = lambda qb, tpl, m: tpl is not None and qb._provides(tpl, [m])
 try:
     _p = _decide("defect", ["line"], ["defect_percent"])
     check("M1 decide falls back to raw template", _p.get("metrics") is None
           and _p.get("template_id") == "quality.defect_rate.line", (_p.get("metrics"), _p.get("template_id")))
 finally:
-    QueryBuilder._templates = _real_templates
+    de._template_provides_metric = _real_tpm
 _p = _decide("defect", ["line"], ["defect_percent"])
 check("M1 restored -> computed join again", _p.get("metrics") == ["defect_percent"], _p.get("metrics"))
 
@@ -179,6 +184,11 @@ check("defect by line: 3 lines, totals, no null lineCode",
       and _by["L1"].get("defect_count") == 5 and _by["L2"].get("defect_count") == 5
       and _by["L3"].get("defect_count") == 1 and _by["L1"].get("lineName") == "Line 1"
       and all("orderCount" not in r and "totalPlanQty" not in r for r in _by.values()), _out)
+
+_tot = [{"defectQty": 7317, "totalDefectQty": 7317}]
+_out = _PL._response_phase([dict(r) for r in _tot], dict(_DPLAN))
+check("defect rows with no line anywhere: totals are not dropped",
+      _out.get("count") == 1 and (_out.get("data") or [{}])[0].get("totalDefectQty") == 7317, _out)
 
 _flat = [{"lineCode": "L1", "defectQty": 4}, {"lineCode": "L1", "defectQty": 1}, {"lineCode": "L2", "defectQty": 2}]
 _out = _PL._response_phase([dict(r) for r in _flat], dict(_DPLAN))

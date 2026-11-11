@@ -222,5 +222,16 @@ def group_by_entity(rows: Any, plan: Any, group_by: Any) -> Optional[Dict[str, A
     if entity in ("", "production"):
         return None
     if entity == "defect":
+        dims = [group_by] if isinstance(group_by, str) else list(group_by or [])
+        if "line" in [str(d).strip() for d in dims]:
+            # Defect grouping by line reads the line from each record. When no
+            # record carries a line at all, the rows are not defect records to
+            # group (e.g. an already-totalled answer whose plan only inherited
+            # the line grain from its template): the caller's existing
+            # aggregation stands, so the totals are not dropped.
+            fields = plan.get("dimension_fields") if isinstance(plan.get("dimension_fields"), dict) else {}
+            data = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+            if not any(_line_ident(r, fields)[0] is not None for r in data):
+                return None
         return group_defect_rows(rows, plan, group_by)
     return {"data": [], "count": 0, "error": "khong_cach_gop", "entity": entity}

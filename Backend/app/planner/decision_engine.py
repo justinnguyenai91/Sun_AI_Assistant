@@ -352,6 +352,49 @@ def _is_computed(mdef: Any) -> bool:
     return isinstance(mdef, dict) and isinstance(mdef.get("formula"), str) and bool(mdef.get("formula").strip())
 
 
+def _base_metric_deps(metric: str, visiting=frozenset()) -> set:
+    """Base (non-computed) metrics a computed metric is built from, following ontology depends_on."""
+    if metric in visiting:
+        return set()
+    mdef = _ontology_metrics().get(metric)
+    if not _is_computed(mdef):
+        return {metric}
+    deps = mdef.get("depends_on")
+    if not isinstance(deps, list) or not deps:
+        return set()
+    out = set()
+    for dep in deps:
+        dep = str(dep).strip()
+        if dep:
+            out |= _base_metric_deps(dep, visiting | {metric})
+    return out
+
+
+def _template_provides_metric(qb: QueryBuilder, tpl: Any, metric: str) -> bool:
+    """True when a template's provides claim for a metric is self-contained: a computed metric counts
+    only when every base dependency is also available from the template itself (its provides, its
+    measure var, or the provides of the templates its steps run). A raw record template claiming a
+    ratio whose denominator comes from another entity (defect_percent needs production output) does
+    not provide it, however the claim is written; the computed plan that joins the sources does."""
+    if tpl is None or not qb._provides(tpl, [metric]):
+        return False
+    if not _is_computed(_ontology_metrics().get(metric)):
+        return True
+    deps = _base_metric_deps(metric)
+    if not deps:
+        return True
+    avail = {str(x).strip() for x in (tpl.get("provides") or []) if str(x).strip()}
+    meas = tpl.get("measure")
+    if isinstance(meas, dict) and meas.get("var"):
+        avail.add(str(meas["var"]))
+    by_id = {str(t.get("id")): t for t in qb._mau() if isinstance(t, dict) and t.get("id")}
+    for step in tpl.get("steps") or []:
+        st = by_id.get(str((step or {}).get("template_id") or "")) if isinstance(step, dict) else None
+        if isinstance(st, dict):
+            avail |= {str(x).strip() for x in (st.get("provides") or []) if str(x).strip()}
+    return deps <= avail
+
+
 def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
     """The frame metrics the template chosen without metrics does not provide and another template of the entity
     does, or that are computable from provided base metrics (see _metric_available); None otherwise (the metric-less
@@ -364,7 +407,7 @@ def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: l
     if not wanted:
         return None
     default = qb.find_template_with_metrics(entity, action, group_by, None)
-    missing = [m for m in wanted if not (default is not None and qb._provides(default, [m]))
+    missing = [m for m in wanted if not _template_provides_metric(qb, default, m)
                and _metric_available(qb, entity, m, action)]
     return missing or None
 
@@ -379,12 +422,7 @@ def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict
     qb = QueryBuilder()
     wanted = qb._requested_metrics(metrics)
     same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted)]
-    if same:
-        if any(qb._normalize_gb(t.get("group_by")) is None for t in same):
-            return None
-    elif not wanted or not any(_metric_available(qb, entity, m, action) for m in wanted):
-        # No template provides the metric: only a computable one (E138-C0, see
-        # _metric_available) still earns a period-unit grouping.
+    if not same or any(qb._normalize_gb(t.get("group_by")) is None for t in same):
         return None
     tr = filters.get("time_range") if isinstance(filters.get("time_range"), dict) else filters
     try:
