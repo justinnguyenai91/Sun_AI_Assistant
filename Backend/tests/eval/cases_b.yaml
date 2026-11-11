@@ -62,6 +62,7 @@ cases:
     expect:
       entity: defect
       group_by_contains: [line]
+      required_columns: [line, defect_count, actual_production_qty, defect_percent]
 
   - id: B10
     question: "nhập kho tuần này"

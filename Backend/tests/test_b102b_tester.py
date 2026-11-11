@@ -79,8 +79,17 @@ def kiem(kq, nhan):
     # A. cong hoi lai ky: luot 2 chi co ky -> ghep voi cau cho, goi MES dung nha may + ky
     check(p + "A hoi_ky: luot 1 hoi lai, chua goi MES", L(kq, "t_hoi_ky", 0).get("goi") == [])
     check(p + "A hoi_ky: 'thang 9' -> TMS thang 9", hosts(L(kq, "t_hoi_ky", 1)) == ["TMS"] and tu(L(kq, "t_hoi_ky", 1)) == [T9])
-    check(p + "A hoi_ky_dj: 'thang 9' sau 'san luong DJVN' -> DJVN thang 9",
-          hosts(L(kq, "t_hoi_ky_dj", 1)) == ["DJVN"] and tu(L(kq, "t_hoi_ky_dj", 1)) == [T9])
+    # A hoi_ky_dj, rewritten E138-R1 V2: the old check assumed code merged turn 1
+    # into the selector question. Now (a) the selector is asked exactly the typed
+    # "thang 9", (b) its HISTORY window holds turn 1, (c) with the merged plan a
+    # real LLM returns from that window the run is DJVN Sep.
+    _dj = L(kq, "t_hoi_ky_dj", 1)
+    check(p + "A hoi_ky_dj (a) selector asked exactly 'thang 9'", _dj.get("chon") == ["tháng 9"], _dj.get("chon"))
+    check(p + "A hoi_ky_dj (b) selector history holds turn 1 'san luong DJVN'",
+          any("Q: sản lượng DJVN" in (x or "") for x in (_dj.get("nhan") or [])),
+          (_dj.get("nhan") or [""])[0][:200])
+    check(p + "A hoi_ky_dj (c) merged plan runs DJVN Sep",
+          hosts(_dj) == ["DJVN"] and tu(_dj) == [T9])
     check(p + "A hoi_lai_hq: 'hom qua' sau hoi lai -> hom qua", tu(L(kq, "t_hoi_lai_hq", 1)) == [HQ])
     # luot giua cong hoi lai/tuong lai khong lam hong ngu canh: 'hom qua' sau do
     check(p + "A tuong_lai: ngay mai (cong) khong ghi de ngu canh DJVN thang 9",

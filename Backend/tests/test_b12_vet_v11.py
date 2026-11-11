@@ -90,7 +90,7 @@ check("tong prompt 19987 (19817 cua V11 + 170 cua V13 E129)", len(pb.build_syste
 
 # --- 4. Prompt only: khong nhanh code (tran dong giu nguyen) -------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7086)):
+for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)

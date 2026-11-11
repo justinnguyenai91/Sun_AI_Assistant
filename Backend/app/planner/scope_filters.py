@@ -42,6 +42,31 @@ def is_factory_code(code: Any) -> bool:
     return (s in known) if known else bool(re.fullmatch(r"[A-Z]{2,6}\d{1,4}", s))
 
 
+def resolve_turn_factory(candidate, span_present, known):
+    """E138-R1 V3: the ONE factory rule for a turn.
+
+    Both factory gates call this single function, so they can never drift
+    apart again: the ticket check in hieu_cau._args and the turn gate in
+    app._resolve_turn_factory.
+
+    The ticket factory counts when the frame carries a factory span, or the
+    factory is already known this turn (session / request); otherwise the
+    first known factory wins, else None. `candidate` and `known` are factory
+    codes (upper case); an unknown candidate never counts.
+    """
+    code = str(candidate or "").strip().upper()
+    if code and not is_factory_code(code):
+        code = ""
+    known_codes = []
+    for item in known or []:
+        item_code = str(item or "").strip().upper()
+        if item_code and is_factory_code(item_code) and item_code not in known_codes:
+            known_codes.append(item_code)
+    if code and (span_present or code in known_codes):
+        return code
+    return known_codes[0] if known_codes else None
+
+
 def la_latin_hoac_so(ch):
     if not isinstance(ch, str) or len(ch) != 1:
         return False

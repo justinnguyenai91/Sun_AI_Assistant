@@ -179,15 +179,17 @@ for txt in (None, "", "   ", 12345, ["line rotor a"]):
         r = e
     check("text la %r khong vo (%s)" % (txt, r), ok)
 
-# app.py: nha may cho ten goi phai cung uu tien nhu resolver (chu nguoi dung go > ngu canh). Ngu canh TMS, cau
-# "line base DJVN": resolver chay DJVN1, ten goi lai tra theo FAC01 -> loc lineCode BA00 (ma TMS) tren du lieu DJVN.
+# E138-R2: nha may cho ten goi theo luat mot nguon — args.factory cua LLM truoc, roi nha may phien trong
+# context; KHONG doc cau tho (token trung ten nha may khac trong cum doi tuong khong duoc doi pham vi).
+# Ten goi phai cung nha may voi ke hoach (planner._merge_ten_goi lay fac tu params.factoryCode roi moi den
+# context): neu khac, ten goi tra ma cua nha may nay trong khi du lieu loc theo nha may kia.
 src = open(APP, encoding="utf-8").read()
 blk = src[src.index("B07b: ten goi chu SP da duyet"):src.index("if _tg and _tg.get(\"mo_ho\")")]
+i_res = blk.find("_resolve_turn_factory(tool_plan")
 i_ctx = blk.find('_mc.get("factoryCode")')
-# vong 3: app.py dung chung _first_factory_code (cung regex voi resolver) thay vi viet lai re.findall
 i_txt = blk.find("_first_factory_code(user_input)")
-check("app.py ten goi: nha may go trong cau duoc xet TRUOC ngu canh (ctx@%d, cau@%d)" % (i_ctx, i_txt),
-      0 <= i_txt < i_ctx)
+check("app.py ten goi: nha may luot = args.factory truoc, context sau, khong doc cau tho (res@%d, ctx@%d, cau@%d)" % (i_res, i_ctx, i_txt),
+      0 <= i_res < i_ctx and i_txt == -1)
 # bang chung o muc ham: cung cau, hai nha may cho ket qua trai nguoc
 r_tms, r_dj = tim("sản lượng line base DJVN tháng 8/2026", "FAC01"), tim("sản lượng line base DJVN tháng 8/2026", "DJVN1")
 check("(bang chung) 'line base DJVN': FAC01 -> BA00, DJVN1 -> hoi BA01/BA02",
@@ -369,9 +371,11 @@ fn = src[src.index("def _first_factory_code"):src.index("def _keep_user_factory"
 check("app._first_factory_code va resolver._find_factory cung mot cua", _rx in fn and _rx in rs_src)
 check("app._first_factory_code tra ma DAU TIEN", "return cand" in fn and "for cand in thuc_the.ten_nha_may_go" in fn)
 # reviewer B07b2 (b): bo lan doc phien thua — merge_context_with_request da dua factory_code cua phien vao
-# context.factoryCode (tests/test_ten_goi_map.py kiem). Kiem con: cau > context, va KHONG con doc phien rieng.
-check("app.py ten goi: thu tu cau > context (phien da gop vao context)",
-      0 <= blk.find("_first_factory_code(user_input)") < blk.find('_mc.get("factoryCode")')
+# context.factoryCode (tests/test_ten_goi_map.py kiem). Kiem con (E138-R2): args.factory > context, KHONG
+# doc cau tho, va KHONG con doc phien rieng.
+check("app.py ten goi: thu tu args.factory > context, khong doc cau tho (phien da gop vao context)",
+      0 <= blk.find("_resolve_turn_factory(tool_plan") < blk.find('_mc.get("factoryCode")')
+      and blk.find("_first_factory_code(user_input)") == -1
       and blk.find("context_manager.get_context(session_id)") == -1)
 
 # ============================================================ 12. vong 4: ghi chu hai ten cung khoa phai DUNG voi bo loc that

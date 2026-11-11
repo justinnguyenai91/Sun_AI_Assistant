@@ -27,6 +27,7 @@ from app.adapters import mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import context_manager as cm_mod  # noqa: E402
 import _fake_selector as fs  # noqa: E402  (question_of: the text the selector was asked)
 fails = 0
 total = 0
@@ -52,8 +53,21 @@ class Ctx:
     by_sid = {}
     async def get_or_create_conversation(self, **kw):
         return 1
+    luu = {}
     async def save_message(self, **kw):
-        pass
+        # E138-R1 V2: keep the in-memory exchange log so recent_turns can
+        # rebuild the selector HISTORY window (DB is off in this suite).
+        Ctx.luu.setdefault(kw.get("session_id"), []).append(
+            {"role": kw.get("role"), "content": kw.get("content")})
+    async def recent_turns(self, session_id, user_id=None, limit=3, exclude_request_id=None):
+        turns = []
+        for m in Ctx.luu.get(session_id, []):
+            if m.get("role") == "user":
+                turns.append({"question": m.get("content"), "answer": None})
+            elif m.get("role") == "assistant" and turns and turns[-1]["answer"] is None:
+                turns[-1]["answer"] = {"query_type": None, "entity": None,
+                                        "execution_plan": None, "result_rows": None}
+        return turns[-int(limit):] if int(limit) > 0 else []
     async def get_context(self, session_id):
         return dict(Ctx.by_sid.get(session_id, {}))
     async def update_context(self, session_id, updates):
@@ -66,7 +80,75 @@ class Ctx:
         return True
     async def merge_context_with_request(self, session_id, request):
         return request
-    async def extract_and_save_context(self, *a, **kw):
+    async def extract_and_save_context(self, session_id, semantic_plan, execution_plan):
+        # E138-R1 V2: faithful mirror of app.planner.context_manager.extract_and_save_context
+        # (lines 711-843) with this in-memory store standing in for Redis/DB. The stub used to
+        # return None, so a data turn never saved factory/period/topic and no follow-up could
+        # inherit them; turn_record.save() calls this through the module-global context_manager,
+        # so install() must replace that reference too. Diverges in one place only: the Redis
+        # "chua_co_so" mark is skipped (no cache in this suite; no check here reads staleness).
+        from app.planner.context_manager import next_data_topic, next_scope_frame
+        semantic_plan = semantic_plan or {}
+        execution_plan = execution_plan or {}
+        _la_du_lieu = execution_plan.get("entity") != "catalogue"
+        filters = execution_plan.get("filters") or {}
+        updates = {}
+        if _la_du_lieu and filters.get("factoryCode"):
+            updates["factory_code"] = filters["factoryCode"]
+        else:
+            _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
+            if _la_du_lieu and _params.get("factoryCode"):
+                updates["factory_code"] = _params["factoryCode"]
+        _fcs = execution_plan.get("_pham_vi_nha_may")
+        if _la_du_lieu:
+            updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
+        sem_tr = ((semantic_plan.get("params") or {}).get("time_range") or {})
+        time_from = execution_plan.get("from") or filters.get("from") or (sem_tr.get("from") if isinstance(sem_tr, dict) else None)
+        time_to = execution_plan.get("to") or filters.get("to") or (sem_tr.get("to") if isinstance(sem_tr, dict) else None)
+        if _la_du_lieu and time_from:
+            updates["last_time_from"] = str(time_from)
+        if _la_du_lieu and time_to:
+            updates["last_time_to"] = str(time_to)
+        if _la_du_lieu and execution_plan.get("entity"):
+            updates["last_entity"] = execution_plan["entity"]
+        if _la_du_lieu and execution_plan.get("metrics"):
+            updates["last_metrics"] = execution_plan["metrics"]
+        if _la_du_lieu and execution_plan.get("group_by"):
+            gb = execution_plan["group_by"]
+            updates["last_group_by"] = gb if isinstance(gb, list) else [gb]
+        try:
+            from app.planner.tool_selector import khung_luot
+            _khung = khung_luot()
+        except Exception:
+            _khung = None
+        _cur = Ctx.by_sid.get(session_id) or {}
+        if _la_du_lieu:
+            updates["last_scope_frame"] = next_scope_frame(_cur.get("last_scope_frame"), _khung, "data")
+        _lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
+        if _la_du_lieu:
+            updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
+        if filters.get("modelCodes"):
+            updates["model_codes"] = filters["modelCodes"]
+        if filters.get("processTypes"):
+            updates["process_types"] = filters["processTypes"]
+        if _la_du_lieu:
+            updates["data_topic"] = next_data_topic(_cur.get("data_topic"), {
+                "loai": "data",
+                "last_entity": updates.get("last_entity"),
+                "factory_code": updates.get("factory_code"),
+                "factory_codes": updates.get("factory_codes"),
+                "last_time_from": updates.get("last_time_from"),
+                "last_time_to": updates.get("last_time_to"),
+                "last_group_by": updates.get("last_group_by"),
+                "line_codes": updates.get("line_codes"),
+                "model_codes": updates.get("model_codes"),
+                "process_types": updates.get("process_types"),
+                "last_metrics": updates.get("last_metrics"),
+                "pham_vi": (updates.get("last_scope_frame") or {}).get("pham_vi"),
+                "doi_tuong": (_khung or {}).get("doi_tuong") if isinstance(_khung, dict) else None,
+            })
+        if updates:
+            await self.update_context(session_id, updates)
         return None
 class Groq:
     plan = None
@@ -107,7 +189,9 @@ def install():
     groq_keys.chat_async = Groq.chat_async
     ts.ENABLED = True
     appmod.intent_parser.parse = fake_intent
-    appmod.context_manager = Ctx()
+    _ctx = Ctx()
+    appmod.context_manager = _ctx
+    cm_mod.context_manager = _ctx  # turn_record.save() reads the module-global reference
     history.record_exchange = fake_none
     llm_router.route_llm = fake_route
     synthesis.generate_analysis = fake_analysis
@@ -120,6 +204,7 @@ def restore():
     ts.ENABLED = REAL["ENABLED"]
     appmod.intent_parser.parse = REAL["parse"]
     appmod.context_manager = REAL["ctx"]
+    cm_mod.context_manager = REAL["ctx"]
     history.record_exchange = REAL["record"]
     llm_router.route_llm = REAL["route"]
     synthesis.generate_analysis = REAL["analysis"]
@@ -133,7 +218,8 @@ client = TestClient(appmod.app, raise_server_exceptions=False)
 P_SL_LINE = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
 def llm_sl_line(q):
     """The plan a correct LLM returns for 'san luong line BAxx [thang N[/YYYY]] [DJVN]': factory, line and period are read
-    from the question text it was given (the corrected question after 'y toi la DJVN' / 'khong, thang 9' / 'I meant line BA02')."""
+    from the question text it was given. Rerun / correction turns pass the merged question text here, i.e. the plan the
+    real LLM returns from its history window; the selector itself is always asked the verbatim typed question."""
     import re
     args = {"group_by": ["line"]}
     if "DJVN" in q:
@@ -144,6 +230,15 @@ def llm_sl_line(q):
     m = re.search(r"tháng (\d+)(?:/(\d{4}))?", q)
     per = fs.named(m.group(0), month="tháng " + m.group(1), **({"year": m.group(2)} if m.group(2) else {})) if m else None
     return fs.data("san_luong", args, period=per, chi_so=["actual_production_qty"])
+
+def _ghep(args):
+    """Merged plan a real LLM returns from its history window: only the
+    dimension the typed question names is explicit; the rest is inherited
+    from the table on screen (thoi_gian khong_co + tham_chieu_cau_truoc)."""
+    return fs.data("san_luong", dict({"group_by": ["line"]}, **args),
+                   period={"kieu": "khong_co"}, chi_so=["actual_production_qty"],
+                   tham_chieu_cau_truoc=True)
+
 def ask(text, plan, sid, factory="TMS", locale="vi"):
     Groq.plan, Groq.asked = plan, []
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
@@ -160,6 +255,13 @@ def _filters(body):
     return ((body.get("decision") or {}).get("filters") or {})
 def _asked():
     return Groq.asked[0] if Groq.asked else ""
+def _cau_hoi():
+    # (a) the exact question the selector was asked (text after CAU HOI:).
+    return fs.question_of({"messages": [{}, {"content": _asked()}]})
+def _lich_su():
+    # (b) the HISTORY window of the selector prompt.
+    a = _asked()
+    return a.split("HISTORY (oldest first):", 1)[-1].split("SUMMARY_OLDER:", 1)[0] if "HISTORY (oldest first):" in a else ""
 def _note(body):
     return str(body.get("rerun_note") or "") + " " + str(body.get("chat_text") or "")
 def _blocks_text(body):
@@ -170,6 +272,7 @@ def _blocks_text(body):
     return " ".join(out)
 def _reset(sid):
     Ctx.by_sid.pop(sid, None)
+    Ctx.luu.pop(sid, None)
     FC.store.clear()
     MES_CALLS[0] = 0
     MES_ROWS[0] = []
@@ -181,8 +284,11 @@ def sc_retry():
     code, b1 = ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
     check("R1 first turn calls MES (%s %s)" % (code, c1), code == 200 and c1 >= 1)
-    code, b2 = ask("thử lại", P_SL_LINE, sid)
-    check("R2 rerun runs the same question (%s)" % _asked(), q in _asked())
+    # (c) the fake selector returns the merged plan a real LLM returns from its
+    # history window; the selector itself is asked the verbatim "thu lai".
+    code, b2 = ask("thử lại", _ghep({}), sid)
+    check("R2 (a) rerun selector asked exactly 'thu lai' (%s)" % _cau_hoi(), _cau_hoi() == "thử lại")
+    check("R2 (b) rerun selector history holds the rerun question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
     check("R3 rerun calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
     check("R4 rerun states the question it reruns (%s)" % _note(b2)[:120], q in _note(b2))
     f1, f2 = _filters(b1), _filters(b2)
@@ -194,7 +300,7 @@ def sc_fresh():
     MES_ROWS[0] = [{"planDate": "2026-08-10", "line": {"code": "BA01", "name": "BA01"}, "planQty": 100, "actualQty": 90, "defectQty": 0, "prodStatus": {"code": "DONE"}, "process": {"code": "P"}, "tactTime": 1}]
     ask(q, P_SL_LINE, sid)
     MES_ROWS[0] = [{"planDate": "2026-08-10", "line": {"code": "BA01", "name": "BA01"}, "planQty": 200, "actualQty": 190, "defectQty": 0, "prodStatus": {"code": "DONE"}, "process": {"code": "P"}, "tactTime": 1}]
-    code, b2 = ask("thử lại", P_SL_LINE, sid)
+    code, b2 = ask("thử lại", _ghep({}), sid)
     rows = (b2.get("planner_result") or {}).get("data") or []
     ke = [r for r in rows if isinstance(r, dict) and r.get("lineCode") == "BA01"]
     ke_hoach = ke[0].get("totalPlanQty") if ke else None
@@ -204,18 +310,24 @@ def sc_correct():
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
     ask(q, llm_sl_line, sid)
-    code, b = ask("ý tôi là DJVN", llm_sl_line, sid)
-    check("S1 correct factory -> DJVN (%s %s)" % (_asked(), _filters(b)), "DJVN" in _asked() and _filters(b).get("factoryCode") == "DJVN")
+    code, b = ask("ý tôi là DJVN", _ghep({"factory": "DJVN"}), sid)
+    check("S1 (a) correct selector asked exactly 'y toi la DJVN' (%s)" % _cau_hoi(), _cau_hoi() == "ý tôi là DJVN")
+    check("S1 (b) correct selector history holds the corrected question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
+    check("S1 (c) correct factory -> DJVN (%s)" % _filters(b), _filters(b).get("factoryCode") == "DJVN")
     check("S2 correct factory keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
     _reset(sid)
     ask(q, llm_sl_line, sid)
-    code, b = ask("không, tháng 9", llm_sl_line, sid)
-    check("S3 correct period -> September (%s %s)" % (_asked(), _filters(b)), "tháng 9" in _asked() and str(_filters(b).get("from"))[:7] == "2026-09")
+    code, b = ask("không, tháng 9", llm_sl_line("sản lượng line BA01 tháng 9/2026"), sid)
+    check("S3 (a) correct selector asked exactly 'khong, thang 9' (%s)" % _cau_hoi(), _cau_hoi() == "không, tháng 9")
+    check("S3 (b) correct selector history holds the corrected question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
+    check("S3 (c) correct period -> September (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-09")
     check("S4 correct period keeps line BA01 (%s)" % _filters(b), "BA01" in str(_filters(b)))
     _reset(sid)
     ask(q, llm_sl_line, sid)
-    code, b = ask("I meant line BA02", llm_sl_line, sid)
-    check("S5 correct line -> BA02 (%s %s)" % (_asked(), _filters(b)), "BA02" in _asked() and "BA02" in str(_filters(b)))
+    code, b = ask("I meant line BA02", _ghep({"line": "BA02"}), sid)
+    check("S5 (a) correct selector asked exactly 'I meant line BA02' (%s)" % _cau_hoi(), _cau_hoi() == "I meant line BA02")
+    check("S5 (b) correct selector history holds the corrected question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
+    check("S5 (c) correct line -> BA02 (%s)" % _filters(b), "BA02" in str(_filters(b)))
     check("S6 correct line keeps August period (%s)" % _filters(b), str(_filters(b).get("from"))[:7] == "2026-08")
 def sc_other():
     sid = "b108-other"
@@ -224,7 +336,7 @@ def sc_other():
     ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
     ask("cảm ơn", {"kind": "chat"}, sid)
-    code, b = ask("thử lại", P_SL_LINE, sid)
+    code, b = ask("thử lại", _ghep({}), sid)
     check("K1 thanks does not overwrite: rerun still runs Q (%s)" % _asked(), q in _asked())
     check("K2 after thanks, rerun still calls MES (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
     _reset(sid)
@@ -233,7 +345,7 @@ def sc_other():
     code, b = ask("không phải", {"kind": "chat"}, sid)
     check("K3 vague correction does not rerun MES (%s)" % MES_CALLS[0], MES_CALLS[0] == c1)
     check("K4 vague correction has no rerun note (%s)" % _note(b)[:80], q not in _note(b))
-    code, b = ask("thử lại", P_SL_LINE, sid)
+    code, b = ask("thử lại", _ghep({}), sid)
     check("K5 after vague correction, rerun still runs Q (%s)" % _asked(), q in _asked())
     _reset(sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
@@ -243,18 +355,25 @@ def sc_other():
     code, b = ask("thử lại", P_SL_LINE, sid)
     check("K7 expired means a new question (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
 def sc_pending_ko():
-    from datetime import datetime, timedelta, timezone
+    # C1 (E138-R1 V3, khe 2 = (a)): the preset was wrong — cho_bo_sung with no
+    # history. Real chain: ask -> Sun asks back (factory) -> "thu lai". The
+    # selector HISTORY already holds the original question + the ask-back
+    # turn, so the rerun needs no pending channel and no history fix.
     sid = "b108-pending"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
-    now = datetime.now(timezone(timedelta(hours=7))).isoformat()
-    Ctx.by_sid[sid] = {"cho_bo_sung": {"tool": "san_luong", "cau_goc": q, "thieu": "khung_gio", "luc": now}, "factory_code": "TMS"}
-    code, b = ask("thử lại", P_SL_LINE, sid)
-    check("C1 pending turn: rerun runs the pending question (%s)" % _asked(), q in _asked())
+    ask(q, P_SL_LINE, sid, factory="")
+    c1 = MES_CALLS[0]
+    code, b = ask("thử lại", _ghep({}), sid)
+    check("C1 (a) rerun selector asked exactly 'thu lai' (%s)" % _cau_hoi(), _cau_hoi() == "thử lại")
+    check("C1 (b) rerun selector history holds the asked question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
+    check("C1 (c) rerun after ask-back calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
+    check("C1 (d) rerun states the question it reruns (%s)" % _note(b)[:120], q in _note(b))
+    check("C1 (e) rerun keeps factory + August period (%s)" % _filters(b), _filters(b).get("factoryCode") == "TMS" and str(_filters(b).get("from"))[:7] == "2026-08")
     sid = "b108-ko"
     _reset(sid)
     ask(q, P_SL_LINE, sid)
-    code, b = ask("다시 해줘", P_SL_LINE, sid)
+    code, b = ask("다시 해줘", _ghep({}), sid)
     check("C2 Korean rerun runs Q (%s)" % _asked(), q in _asked())
     sid = "b108-loi"
     _reset(sid)
@@ -262,7 +381,7 @@ def sc_pending_ko():
     ask(q, P_SL_LINE, sid)
     c1 = MES_CALLS[0]
     MES_STATUS[0] = 200
-    code, b = ask("try again", P_SL_LINE, sid)
+    code, b = ask("try again", _ghep({}), sid)
     check("C3 rerun after MES error calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1 and q in _asked())
 def sc_round2():
     sid = "b108-v2-hoilai"

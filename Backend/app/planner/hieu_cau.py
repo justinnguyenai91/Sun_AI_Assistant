@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 KIND = ("data", "about_result", "gop_y", "chat")
 # B65-5 L2a: cach_dung = hoi cach dung / thao tac ("huong dan tra hang") — khong phai cau du lieu
 CHU_THE = ("san_xuat", "he_thong", "xa_giao", "cach_dung", "khong_ro")
-_KHOA_ARGS = ("factory", "group_by", "line", "model", "equipment", "top", "detail", "chi_so")
+_KHOA_ARGS = ("factory", "group_by", "line", "model", "equipment", "top", "detail", "chi_so", "list", "parent")
 # Ma that (CAS01-110, STATOR, MD-2201...) ngan hon nhieu; dai hon la van ban rac
 _MA_TOI_DA = 80
 _CUM_TOI_DA = 200
@@ -248,26 +248,23 @@ def _ma(v: Any) -> Optional[str]:
     return s.upper()
 
 
-def _nha_may_duoc_phep(cau: str, ctx: dict) -> Set[str]:
-    """Ma API nha may ma cau neu (ten / ma, co / khong dau) + nha may ngu canh. Loi doc -> chi ngu canh."""
-    from .factory_registry import api_code
-
+def _nha_may_duoc_phep(cau: str) -> Set[str]:
+    """Ma API nha may ma cau neu (ten / ma, co / khong dau). Loi doc -> tap rong.
+    E138-R1 V3: chi ten trong cau; nha may ngu canh di vao ham quyet dinh
+    chung (scope_filters.resolve_turn_factory) dang `known`."""
     out: Set[str] = set()
     try:
         from .thuc_the import nha_may_trong_cau
 
         out |= {str(x).upper() for x in (nha_may_trong_cau(cau).get("ma") or [])}
-    except Exception:  # noqa: BLE001 — registry hong: khong co bang chung tu cau -> chi tin ngu canh
+    except Exception:  # noqa: BLE001 — registry hong: khong co bang chung tu cau -> tap rong
         logger.exception("[HieuCau] khong doc duoc nha may trong cau")
-    fc = ctx.get("factory_code") if isinstance(ctx, dict) else None
-    if isinstance(fc, str) and fc.strip():
-        out.add(api_code(fc).upper())
     return out
 
 
-def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Optional[dict] = None) -> Dict[str, Any]:
+def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Optional[dict] = None, span: Any = None) -> Dict[str, Any]:
     from .factory_registry import api_code
-    from .scope_filters import is_factory_code
+    from .scope_filters import is_factory_code, resolve_turn_factory
     from .tool_selector import HOI_SAU_CHI_SO
 
     out: Dict[str, Any] = {}
@@ -276,8 +273,21 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
     fac = v.get("factory")
     if isinstance(fac, str) and is_factory_code(fac):
         f = fac.strip().upper()
-        # LLM hay tu dien nha may (mac dinh FAC01 / nha may cau truoc) -> chi giu khi cau / ngu canh co dung no
-        if api_code(f).upper() in _nha_may_duoc_phep(cau, ctx or {}):
+        # E138-R1 V3: the ONE factory rule (scope_filters.resolve_turn_factory).
+        # The ticket factory counts when its span is in the question, or the
+        # factory is already known this turn (named in the question / session).
+        _spans = span if isinstance(span, (list, tuple)) else [span]
+        _cau_chuan = _chuan(cau)
+        _cau_bo_dau = _bo_dau(_cau_chuan)
+        _span_ok = any(isinstance(x, str) and x.strip() and _la_chuoi_con(x, _cau_chuan, _cau_bo_dau) is not None for x in _spans)
+        _fc_ctx = (ctx or {}).get("factory_code")
+        _known = [api_code(_fc_ctx).upper()] if isinstance(_fc_ctx, str) and _fc_ctx.strip() else []
+        # The shared rule returns the factory to use (candidate, or the first
+        # known one); _args keeps the ticket factory only when the rule returns
+        # the ticket factory itself — a known session factory must never make
+        # an unrelated ticket factory count (old rule: candidate in mentions
+        # or equal to the context factory).
+        if resolve_turn_factory(api_code(f).upper(), _span_ok or api_code(f).upper() in _nha_may_duoc_phep(cau), _known) == api_code(f).upper():
             out["factory"] = f
         else:
             logger.info("[HieuCau] bo factory %s: cau / ngu canh khong neu", f)
@@ -300,6 +310,17 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
     cs = v.get("chi_so")
     if isinstance(cs, str) and cs.strip().lower() in HOI_SAU_CHI_SO:
         out["chi_so"] = cs.strip().lower()
+    # E138-R3: catalogue listing parameters (danh_muc contract). list is a
+    # fixed level word; parent is the parent-node phrase the model copied
+    # from the question, kept as written (the service resolves it).
+    lv = v.get("list")
+    if isinstance(lv, str) and lv.strip().lower() in ("line", "tram", "may"):
+        out["list"] = lv.strip().lower()
+    cha = v.get("parent")
+    if isinstance(cha, str):
+        cha = cha.translate(_AN_BO).translate(_AN_CACH).strip()
+        if cha and len(cha) <= 120:
+            out["parent"] = cha
     bo = [k for k in v if k not in _KHOA_ARGS]
     if bo:
         logger.info("[HieuCau] bo khoa args ngoai danh muc: %s", ", ".join(str(k)[:40] for k in bo[:10]))
@@ -365,7 +386,7 @@ def _kiem(obj: Any, cau: Any, ctx: dict) -> Optional[Dict[str, Any]]:
         t = tool_by_name(tool)
         if t:
             out["tool"] = t["name"]
-    out["args"] = _args(obj.get("args"), so_top, chieu_ok, cau_s, ctx)
+    out["args"] = _args(obj.get("args"), so_top, chieu_ok, cau_s, ctx, obj.get("nha_may_nguyen_van"))
     for k, ok in (("chi_so", metric_ok), ("chieu", chieu_ok)):
         ds = _loc_danh_sach(obj.get(k), ok)
         if ds is not None:
