@@ -1634,6 +1634,7 @@ UNIT = [
     ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun/correct_question + English-name ratchet, 36 cases", ["tests/test_b108_rerun_unit.py"], ""),
+    ("MUSE E138-R2: mot nguon nha may = LLM args.factory (nhanh x tinh huong, B7, planner, multi-factory), 85 ca", ["tests/test_e138r2_nha_may.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),
