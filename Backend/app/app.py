@@ -5532,20 +5532,20 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         _f51_missing_mm = []
 
                         def _f51_note_lines_mm(_lg):
-                            from app.planner.factory_registry import user_facing_factories as _uff_f51
+                            from app.planner.factory_registry import user_facing_factories as _display_factories_f51
 
                             _lines = []
                             if len(_f51_factories_mm) > 1:
-                                _lines += [ktl.cau("frame_51_factory_title", _lg, factory=_uff_f51([f])[0]) for f in _f51_factories_mm]
+                                _lines += [ktl.cau("frame_51_factory_title", _lg, factory=_display_factories_f51([f])[0]) for f in _f51_factories_mm]
                             if _f51_blocked_mm:
                                 _lines.append(_f51_blocked_text(_f51_blocked_mm, _lg))
-                            _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_uff_f51([f])[0]) for f in _f51_denied_mm]
+                            _lines += [ktl.cau("frame_51_no_permission", _lg, factory=_display_factories_f51([f])[0]) for f in _f51_denied_mm]
                             for f, why, metric in _f51_missing_mm:
                                 _reason = ktl.cau("frame_51_total_missing_" + why, _lg)
                                 if metric:
-                                    _lines.append(ktl.cau("frame_51_total_missing_metric", _lg, factory=_uff_f51([f])[0], metric=_nhan_mm(metric, _lg), reason=_reason))
+                                    _lines.append(ktl.cau("frame_51_total_missing_metric", _lg, factory=_display_factories_f51([f])[0], metric=_nhan_mm(metric, _lg), reason=_reason))
                                 else:
-                                    _lines.append(ktl.cau("frame_51_total_missing", _lg, factory=_uff_f51([f])[0], reason=_reason))
+                                    _lines.append(ktl.cau("frame_51_total_missing", _lg, factory=_display_factories_f51([f])[0], reason=_reason))
                             return "\n".join([x for x in _lines if x])
 
                         def _f51_has_note():
@@ -5562,27 +5562,27 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         def _mm_error_text(_e, _run, _factory=None):
                             # Returns (per-run sentence, turn-level kind) for one failed
-                            # run; kind drives ktl.gop_loi_mes_luot. MesChuaCoApi stays
+                            # run; kind drives ktl.merge_turn_mes_errors. MesChuaCoApi stays
                             # here (its text comes from unsupported_reason).
                             _disp = _nhan_mm(str(_run.get("metric") or ""), locale)
                             # C-4: the failed run's factory, displayed through the one
                             # user-facing mapping (factory_registry).
-                            from app.planner.factory_registry import user_facing_factories as _uff_mm
-                            _fac_disp = _uff_mm([_factory])[0] if _factory else ""
-                            _disp_fac = "%s (%s)" % (_disp, _fac_disp) if _fac_disp else _disp
+                            from app.planner.factory_registry import user_facing_factories as _display_factories_mm
+                            _factory_display = _display_factories_mm([_factory])[0] if _factory else ""
+                            _run_label = "%s (%s)" % (_disp, _factory_display) if _factory_display else _disp
                             try:
                                 if isinstance(_e, MesChuaCoApi):
                                     from app.planner import unsupported_reason as _unsupported_mm
                                     _msg_mm = _unsupported_mm.answer_text(_e, locale)
-                                    return ("%s: %s" % (_disp_fac, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale)), "chua_co_api")
-                                return ktl.cau_loi_chay(_e, _disp_fac, locale, bool(_mes_user_token),
-                                                        _endpoint_label(getattr(_e, "endpoint", "") or "", locale), _fac_disp or None)
+                                    return ("%s: %s" % (_run_label, _msg_mm or ktl.cau_theo_ma(errors.MES_CHUA_CO_API, locale)), "chua_co_api")
+                                return ktl.run_error_sentence(_e, _run_label, locale, bool(_mes_user_token),
+                                                        _endpoint_label(getattr(_e, "endpoint", "") or "", locale), _factory_display or None)
                             except Exception:
                                 pass
                             # MUSE-51-G3-FIX N4: the exception class name goes
                             # to the log only, never to the user sentence.
                             logger.warning("[MultiMetric] run failed: %s", type(_e).__name__)
-                            return (ktl.cau("multi_run_error", locale, ten=_disp_fac, loi=ktl.cau("multi_run_error_detail", locale)), "chung")
+                            return (ktl.cau("multi_run_error", locale, ten=_run_label, loi=ktl.cau("multi_run_error_detail", locale)), "chung")
 
                         # 1B: no metric named and none refused (tool without ontology metrics, e.g. ton_kho) = the
                         # LLM picked one tool -> run it like a single-metric plan instead of an empty answer.
@@ -5640,9 +5640,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                     if _mm_first is None:
                                         _mm_first = _resp_mm
                             if _mm_first is None:
-                                _mm_err_txt, _mm_err_ma, _mm_err_ly = ktl.gop_loi_mes_luot(_mm_parts, locale)
-                                _mm_txt = "\n\n".join([t for t in (_mm_err_txt, _mm_unsup_line) if t])
-                                return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id, **({"error": _mm_err_ma} if _mm_err_ma else {}), **({"error_ly_do": _mm_err_ly} if _mm_err_ly else {})})
+                                _mm_err_text, _mm_err_code, _mm_err_reason = ktl.merge_turn_mes_errors(_mm_parts, locale)
+                                _mm_txt = "\n\n".join([t for t in (_mm_err_text, _mm_unsup_line) if t])
+                                return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id, **({"error": _mm_err_code} if _mm_err_code else {}), **({"error_ly_do": _mm_err_reason} if _mm_err_reason else {})})
                             planner_response = _mm_first
                             planner_response["data"] = [r for p in _mm_parts for r in p["rows"]]
                             planner_response["count"] = len(planner_response["data"])
@@ -5864,9 +5864,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                                 # path would speak for the first factory only and drop
                                 # the note, so answer here: errors, then the factory note.
                                 if not planner_response["data"]:
-                                    _mm_err_txt, _mm_err_ma, _mm_err_ly = ktl.gop_loi_mes_luot(_mm_parts, locale)
-                                    _mm_txt = "\n\n".join([t for t in (_mm_err_txt, _f51_note_lines_mm(locale), _mm_unsup_only_mm) if t])
-                                    return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id, **({"error": _mm_err_ma} if _mm_err_ma else {}), **({"error_ly_do": _mm_err_ly} if _mm_err_ly else {})})
+                                    _mm_err_text, _mm_err_code, _mm_err_reason = ktl.merge_turn_mes_errors(_mm_parts, locale)
+                                    _mm_txt = "\n\n".join([t for t in (_mm_err_text, _f51_note_lines_mm(locale), _mm_unsup_only_mm) if t])
+                                    return JSONResponse(content={"user_input": user_input, "intent": {"intent": "data", "source": "multi_metric"}, "decision": {"mode": "data", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "chat_text": _mm_txt, "session_id": session_id, **({"error": _mm_err_code} if _mm_err_code else {}), **({"error_ly_do": _mm_err_reason} if _mm_err_reason else {})})
                             if _mm_unsup and planner_response["data"]:
                                 _ghi_cau_mm("multi_unsupported", names=lambda _lg: _mm_unsup_names(_lg))
                             elif _mm_unsup and not planner_response["data"]:
@@ -6156,11 +6156,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     logger.warning("[ChiRaTop] loi, roi ve LLM: %s",_safe_err(e))
                     analysis_text = None
                 # R4: the previous question joins the analysis prompt only for a follow-up ticket (khung.tham_chieu_cau_truoc).
-                _tp_r4 = locals().get("tool_plan")
-                _khung_r4 = _tp_r4.get("khung") if isinstance(_tp_r4, dict) else {}
-                from app.planner import rerun as _rerun_r4
-                _cau_truoc_r4 = (_rerun_r4.target_question(locals().get("saved_ctx"), _pending_for_rerun)
-                                 if _khung_r4.get("tham_chieu_cau_truoc") is True else None)
+                _ticket_r4 = locals().get("tool_plan")
+                _frame_r4 = _ticket_r4.get("khung") if isinstance(_ticket_r4, dict) else {}
+                from app.planner import rerun as _rerun_mod_r4
+                _prev_question_r4 = (_rerun_mod_r4.target_question(locals().get("saved_ctx"), _pending_for_rerun)
+                                 if _frame_r4.get("tham_chieu_cau_truoc") is True else None)
                 if not analysis_text:
                     analysis_text = await generate_analysis(
                         user_input=synthesis_question,
@@ -6172,9 +6172,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         source=_src_plan,
                         nhan_dinh=_nd,
                         **({"phep_tinh": _kq_pt} if _kq_pt else {}),
-                        tool_plan=_tp_r4 if isinstance(_tp_r4, dict) else None,
+                        tool_plan=_ticket_r4 if isinstance(_ticket_r4, dict) else None,
                         execution_plan=locals().get("execution_plan") if isinstance(locals().get("execution_plan"), dict) else None,
-                        previous_question=_cau_truoc_r4,
+                        previous_question=_prev_question_r4,
                     )
                     _pt_qua_llm = bool(analysis_text)
             except Exception as e:

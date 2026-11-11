@@ -419,42 +419,43 @@ def _reply_language_rule(locale: str | None) -> str:
     return ""
 
 
-def khoi_tom_tat_phieu(tool_plan, execution_plan, previous_question, is_vi: bool) -> str:
+def resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi: bool) -> str:
     """Ticket summary for the analysis prompt (R4): only already-resolved values.
 
-    tool / factory (display name) / period / group_by come from the ticket and
-    the executed plan; nothing is re-read from the raw question and nothing is
-    guessed. The previous question is added only when the ticket is a follow-up
-    (khung.tham_chieu_cau_truoc), verbatim. Empty when there is nothing to show.
+    tool (internal name, never shown to the user) / factory (display name) /
+    period / group_by come from the ticket and the executed plan; nothing is
+    re-read from the raw question and nothing is guessed. The previous question
+    is added only when the ticket is a follow-up (khung.tham_chieu_cau_truoc),
+    verbatim. Empty when there is nothing to show.
     """
     from app.planner.factory_registry import user_facing_factories as _uff
-    _tp = tool_plan if isinstance(tool_plan, dict) else {}
-    _ep = execution_plan if isinstance(execution_plan, dict) else {}
-    _loc = _ep.get("filters") if isinstance(_ep.get("filters"), dict) else {}
+    _ticket = tool_plan if isinstance(tool_plan, dict) else {}
+    _plan = execution_plan if isinstance(execution_plan, dict) else {}
+    _filters = _plan.get("filters") if isinstance(_plan.get("filters"), dict) else {}
     _bits = []
-    if _tp.get("tool"):
-        _bits.append(("công cụ " if is_vi else "tool ") + str(_tp["tool"]))
-    _fac = _uff([_loc.get("factoryCode")])
-    if _fac:
-        _bits.append(("nhà máy " if is_vi else "factory ") + _fac[0])
-    _tu, _den = str(_loc.get("from") or "").strip(), str(_loc.get("to") or "").strip()
-    if _tu or _den:
-        _bits.append(("kỳ " if is_vi else "period ") + (_tu + " .. " + _den if _tu and _den else _tu or _den))
-    _gb = _ep.get("group_by")
-    _gb = _gb if isinstance(_gb, list) else ([_gb] if _gb else [])
-    if _gb:
-        _bits.append(("nhóm theo " if is_vi else "group by ") + ", ".join(str(x) for x in _gb))
+    if _ticket.get("tool"):
+        _bits.append(("công cụ (tên nội bộ, không in cho người dùng) " if is_vi else "tool (internal name, do not show to the user) ") + str(_ticket["tool"]))
+    _factories = _uff([_filters.get("factoryCode")])
+    if _factories:
+        _bits.append(("nhà máy " if is_vi else "factory ") + _factories[0])
+    _from_date, _to_date = str(_filters.get("from") or "").strip(), str(_filters.get("to") or "").strip()
+    if _from_date or _to_date:
+        _bits.append(("kỳ " if is_vi else "period ") + (_from_date + " .. " + _to_date if _from_date and _to_date else _from_date or _to_date))
+    _group_by = _plan.get("group_by")
+    _group_by = _group_by if isinstance(_group_by, list) else ([_group_by] if _group_by else [])
+    if _group_by:
+        _bits.append(("nhóm theo " if is_vi else "group by ") + ", ".join(str(x) for x in _group_by))
     if not _bits:
         return ""
-    _khoi = (("TÓM TẮT PHIẾU ĐÃ GIẢI (chỉ dùng các giá trị này, không suy thêm): " if is_vi else
+    _block = (("TÓM TẮT PHIẾU ĐÃ GIẢI (chỉ dùng các giá trị này, không suy thêm): " if is_vi else
               "RESOLVED TICKET SUMMARY (use only these values, do not infer more): ")
              + "; ".join(_bits) + ".")
-    _khung = _tp.get("khung") if isinstance(_tp.get("khung"), dict) else {}
-    _cau_truoc = str(previous_question or "").strip()
-    if _khung.get("tham_chieu_cau_truoc") is True and _cau_truoc:
-        _khoi += (("\nCâu hỏi trước đó (câu nối tiếp, chỉ dùng nguyên văn): " if is_vi else
-                    "\nPrevious question (follow-up, use verbatim): ") + _cau_truoc)
-    return _khoi
+    _frame = _ticket.get("khung") if isinstance(_ticket.get("khung"), dict) else {}
+    _prev_question = str(previous_question or "").strip()
+    if _frame.get("tham_chieu_cau_truoc") is True and _prev_question:
+        _block += (("\nCâu hỏi trước đó (câu nối tiếp, chỉ dùng nguyên văn): " if is_vi else
+                    "\nPrevious question (follow-up, use verbatim): ") + _prev_question)
+    return _block
 
 
 def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
@@ -467,9 +468,9 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
     total = len(rows)
     parts = []
     parts.append(("Câu hỏi của người dùng: " if is_vi else "User question: ") + str(user_input))
-    _tom_tat = khoi_tom_tat_phieu(tool_plan, execution_plan, previous_question, is_vi)
-    if _tom_tat:
-        parts.append(_tom_tat)
+    _summary = resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi)
+    if _summary:
+        parts.append(_summary)
     parts.append(("Loại dữ liệu: " if is_vi else "Data entity: ") + str(entity))
     if data_text is None:
         data_text, data_note = _rows_for_prompt(rows, SYNTHESIS_MAX_DATA_CHARS, is_vi, locale)
@@ -972,8 +973,8 @@ def _source_note(source: dict | None, is_vi: bool) -> str:
     if not isinstance(source, dict):
         return ""
     from app.planner.factory_registry import user_facing_factories as _uff
-    _fac_hien = _uff([source.get("factory")])
-    fac = _fac_hien[0] if _fac_hien else ""
+    _shown_factories = _uff([source.get("factory")])
+    fac = _shown_factories[0] if _shown_factories else ""
     d_from = str(source.get("from") or "").strip()
     d_to = str(source.get("to") or "").strip()
     ent = str(source.get("entity") or "").strip()

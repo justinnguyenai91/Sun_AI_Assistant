@@ -2719,11 +2719,11 @@ def cau_theo_ma(code: Any, locale: Any = "vi") -> str:
 # that name a specific endpoint or plan (cau_hinh, chua_co_api) and mixed
 # kinds keep one sentence per run, as before. Kind is one string;
 # "http:<status>" carries the HTTP status for kind http.
-_GOP_LOI_GOP_DUOC = ("token", "token_tich_hop", "quyen", "khong_toi", "http", "du_lieu_hong", "chung")
+_MERGEABLE_ERROR_KINDS = ("token", "integration_token", "quyen", "khong_toi", "http", "du_lieu_hong", "chung")
 
 
-def cau_loi_chay(e: Any, ten: str, locale: Any, co_token_nguoi: bool,
-                 nhan_cau_hinh: str = "", nha_may: Any = None) -> tuple:
+def run_error_sentence(e: Any, ten: str, locale: Any, has_user_token: bool,
+                       config_label: str = "", factory: Any = None) -> tuple:
     """One failed run's sentence + its turn-level kind (C-4).
 
     Same classification as the single-tool auth handler: a 401/403/601 on
@@ -2732,38 +2732,38 @@ def cau_loi_chay(e: Any, ten: str, locale: Any, co_token_nguoi: bool,
     """
     import httpx as _httpx
     from app.adapters import mes_gateway as _mg
-    _ten = (str(ten) + ": ") if str(ten or "").strip() else ""
+    _display_name = (str(ten) + ": ") if str(ten or "").strip() else ""
     if isinstance(e, errors.MesAuthError):
         if errors.la_loi_cau_hinh(e):
-            return _ten + cau_loi_quyen("cau_hinh", locale, nhan=nhan_cau_hinh), "cau_hinh"
-        if co_token_nguoi and errors.la_loi_token(e):
-            return _ten + cau("token_het_han", locale), "token"
-        if co_token_nguoi:
-            return _ten + cau_theo_ma(errors.NO_PERMISSION, locale), "quyen"
-        return (_ten + cau_loi_quyen("token", locale, endpoint=str(getattr(e, "endpoint", "") or ""),
-                                     chi_tiet=str(getattr(e, "detail", "") or "")), "token_tich_hop")
+            return _display_name + cau_loi_quyen("cau_hinh", locale, nhan=config_label), "cau_hinh"
+        if has_user_token and errors.la_loi_token(e):
+            return _display_name + cau("token_het_han", locale), "token"
+        if has_user_token:
+            return _display_name + cau_theo_ma(errors.NO_PERMISSION, locale), "quyen"
+        return (_display_name + cau_loi_quyen("token", locale, endpoint=str(getattr(e, "endpoint", "") or ""),
+                                     chi_tiet=str(getattr(e, "detail", "") or "")), "integration_token")
     if isinstance(e, _httpx.HTTPStatusError) or isinstance(e, _mg.MesKhongDocDuoc):
         if isinstance(e, _mg.MesKhongDocDuoc):
-            return _ten + cau_loi_mes(errors.MES_DU_LIEU_HONG, locale), "du_lieu_hong"
-        _resp = getattr(e, "response", None)
-        _ma = getattr(_resp, "status_code", None) if _resp is not None else None
-        _ma = _ma if isinstance(_ma, int) else None
-        return (_ten + cau_loi_mes(errors.MES_HTTP_ERROR, locale, ma_http=_ma),
-                "http:%d" % _ma if _ma is not None else "http")
+            return _display_name + cau_loi_mes(errors.MES_DU_LIEU_HONG, locale), "du_lieu_hong"
+        _response = getattr(e, "response", None)
+        _status = getattr(_response, "status_code", None) if _response is not None else None
+        _status = _status if isinstance(_status, int) else None
+        return (_display_name + cau_loi_mes(errors.MES_HTTP_ERROR, locale, ma_http=_status),
+                "http:%d" % _status if _status is not None else "http")
     if isinstance(e, _httpx.TransportError):
         # Same MES-unreachable sentence as the outer handler; subclasses included.
         from app.planner.factory_registry import user_facing_factories as _uff
-        _nm = _uff([nha_may])
-        return _ten + cau_loi_mes_unreachable(locale, _nm[0] if _nm else None), "khong_toi"
+        _factory_names = _uff([factory])
+        return _display_name + cau_loi_mes_unreachable(locale, _factory_names[0] if _factory_names else None), "khong_toi"
     # The exception class name goes to the log only, never to the user sentence.
     return cau("multi_run_error", locale, ten=str(ten or ""), loi=cau("multi_run_error_detail", locale)), "chung"
 
 
-def gop_loi_mes_luot(parts: Any, locale: Any = "vi") -> tuple:
+def merge_turn_mes_errors(parts: Any, locale: Any = "vi") -> tuple:
     """Merge per-run MES errors into one turn-level sentence.
 
     parts: per-run dicts with "error" (per-run sentence), "error_kind"
-    (one string from cau_loi_chay) and "factory". Returns
+    (one string from run_error_sentence) and "factory". Returns
     (text, error, error_ly_do): text is ONE sentence when every failed run
     shares one mergeable cause, else the old per-run join; error/error_ly_do
     are set only for the merged case, so answer_kind reads "error" instead
@@ -2771,32 +2771,32 @@ def gop_loi_mes_luot(parts: Any, locale: Any = "vi") -> tuple:
     """
     if not isinstance(parts, list):
         return "", None, None
-    lois = [p for p in parts if isinstance(p, dict) and str(p.get("error") or "").strip()]
-    if not lois:
+    failed = [p for p in parts if isinstance(p, dict) and str(p.get("error") or "").strip()]
+    if not failed:
         return "", None, None
-    khoa = {str(p.get("error_kind") or "") for p in lois}
-    if len(khoa) != 1:
-        return "\n\n".join(str(p["error"]) for p in lois), None, None
-    kind, = khoa
-    base, _, ma = kind.partition(":")
-    if base not in _GOP_LOI_GOP_DUOC:
-        return "\n\n".join(str(p["error"]) for p in lois), None, None
+    kinds = {str(p.get("error_kind") or "") for p in failed}
+    if len(kinds) != 1:
+        return "\n\n".join(str(p["error"]) for p in failed), None, None
+    kind, = kinds
+    base, _, code = kind.partition(":")
+    if base not in _MERGEABLE_ERROR_KINDS:
+        return "\n\n".join(str(p["error"]) for p in failed), None, None
     if base == "token":
         return cau("token_het_han", locale), errors.NO_PERMISSION, "token_het_han"
-    if base == "token_tich_hop":
+    if base == "integration_token":
         return cau_theo_ma(errors.MES_UNAUTHORIZED, locale), errors.MES_UNAUTHORIZED, None
     if base == "quyen":
         return cau_theo_ma(errors.NO_PERMISSION, locale), errors.NO_PERMISSION, None
     if base == "khong_toi":
         from app.planner.factory_registry import user_facing_factories as _uff
-        _nha_may = ", ".join(_uff([p.get("factory") for p in lois]))
-        return cau_loi_mes_unreachable(locale, _nha_may or None), errors.MES_UNREACHABLE, None
+        _factory_names = ", ".join(_uff([p.get("factory") for p in failed]))
+        return cau_loi_mes_unreachable(locale, _factory_names or None), errors.MES_UNREACHABLE, None
     if base == "http":
         try:
-            _ma = int(ma) if ma else None
+            _status = int(code) if code else None
         except ValueError:
-            _ma = None
-        return cau_loi_mes(errors.MES_HTTP_ERROR, locale, ma_http=_ma), errors.MES_HTTP_ERROR, None
+            _status = None
+        return cau_loi_mes(errors.MES_HTTP_ERROR, locale, ma_http=_status), errors.MES_HTTP_ERROR, None
     if base == "du_lieu_hong":
         return cau_loi_mes(errors.MES_DU_LIEU_HONG, locale), errors.MES_DU_LIEU_HONG, None
     return cau("multi_run_error_detail", locale) + ".", None, None
