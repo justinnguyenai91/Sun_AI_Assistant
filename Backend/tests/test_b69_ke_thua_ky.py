@@ -529,7 +529,7 @@ def phan_e():
     # answers a question about yesterday, which B2 forbids
     real_cong = appmod._chan_bang_cu_vi_tu_ky
     try:
-        appmod._chan_bang_cu_vi_tu_ky = lambda t: False
+        appmod._chan_bang_cu_vi_tu_ky = lambda *a, **k: False  # V3: chu ky moi (tool_plan, text) nhu E1
         _c, body = ask("hum qua line nào cao nhất", fs.about_result(thoi_gian=day("hum qua")))
         bat = tra_bang_cu(body)
     finally:

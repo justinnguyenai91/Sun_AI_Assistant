@@ -27,7 +27,7 @@ from app.planner import planner
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
-from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: tu chi ky ma bo doc khong ra moc
+from app.planner.dau_hieu_thoi_gian import legacy_clarify_filters, legacy_future_period_sentence, legacy_old_table_block, co_tu_chi_ky, legacy_needs_period_question  # B69: unreadable period word; E138-R5C V3: legacy path without a ticket
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
@@ -546,11 +546,13 @@ def _co_hoi_lai_tg(*caus: str) -> bool:
                for c in caus if c for x in time_expressions.hieu_thoi_gian(str(c)))
 
 
-def _chan_bang_cu_vi_tu_ky(tool_plan=None) -> bool:
+def _chan_bang_cu_vi_tu_ky(tool_plan=None, text=None) -> bool:
     """B69 + E138-R5C D3: phieu co cum ky (khung.cum_ky_nguyen_van, du phong thoi_gian.nguyen_van) ma ky khong
     giai duoc -> bang cu la cua ky KHAC, khong tra loi tu no. Khung lay tu phieu, du phong khung_luot() cua bo
     chon (select chi tra kind cho about_result); time_result neu co, neu chua co thi xet thoi_gian co
     bat_dau/ket_thuc khong."""
+    if not isinstance(tool_plan, dict):
+        return legacy_old_table_block(text)
     khung = tool_plan.get("khung") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("khung"), dict) else {}
     if not khung:
         from app.planner.tool_selector import khung_luot as _khung_luot_d3
@@ -1267,7 +1269,7 @@ def shift_frame_note(resolution, locale):
     return ""
 
 
-def _needs_period_question(tool_plan, saved_ctx=None, time_result=None) -> bool:
+def _needs_period_question(tool_plan, saved_ctx=None, time_result=None, text="", rewritten="") -> bool:
     """Cau hoi du lieu ma KHONG co moc thoi gian nao -> phai hoi lai. E138-R5C D2: chi doc phieu (time_result /
     args.from/to / khung.thoi_gian); phieu thieu truong -> hoi lai, khong doan, khong doc lai cau tho. args.from/to
     la moc code tinh tu khung (doi_moc / ke thua), khong phai ky LLM tu dien."""
@@ -1288,8 +1290,8 @@ def _needs_period_question(tool_plan, saved_ctx=None, time_result=None) -> bool:
         if tg.get("kieu") == "khong_ro" or tg.get("loi"):
             return True
         return False                       # khung cu the (ke ca cua so bieu tuong dau_ca-het_ca): da co ky
-    if not isinstance(tg, dict) and not tool_plan:
-        return True
+    if not isinstance(tool_plan, dict):
+        return legacy_needs_period_question(text, rewritten, saved_ctx, time_result)
     sc = saved_ctx or {}
     if sc.get("last_time_from") and sc.get("last_time_to"):
         return False                       # cau tiep noi: ke thua ky dang xem
@@ -3099,13 +3101,13 @@ def _nhan_ky(a: str, b: str, ngon_ngu: str) -> str:
     return ""
 
 
-def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None) -> str | None:
+def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str | None:
     """B65-8 L2 + E138-R5C D1: ky HOAN TOAN o tuong lai theo phieu (args.from/to + time_result) -> cau tra loi co
     dinh "chua toi" (khong qua LLM, khong goi MES). Cong cu ke hoach (lich_san_xuat / hang_dang_ve) va cau kiem
     tra ke hoach (khung.y_dinh=kiem_tra_ke_hoach) co so tuong lai hop le -> None. Loi doc -> None (khong chan cau hoi)."""
     try:
         if not isinstance(tool_plan, dict):
-            return None
+            return legacy_future_period_sentence(text, locale, today)
         if str(tool_plan.get("kind") or "").strip().lower() in ("chat", "about_result"):
             return None
         khung = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else {}
@@ -5029,7 +5031,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
 
         if rewrite_meta and rewrite_meta.get("kind") == "question_about_result":
-            if _chan_bang_cu_vi_tu_ky(tool_plan):
+            if _chan_bang_cu_vi_tu_ky(tool_plan, user_input):
                 # B69: bang cu la cua ky KHAC -> khong tra loi tu no; xuong planner, cong _needs_period_question
                 # ben duoi hoi ky (va kiem token ngay duoi nhu moi lan roi ve planner)
                 logger.info("[HoiLai] hoi ve bang cu nhung co tu chi ky khong doc duoc -> hoi ky")
@@ -5105,7 +5107,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _fc_phieu = (tool_plan.get("args") or {}).get("factory") if isinstance(tool_plan, dict) else None
             resolved_fc = _resolve_turn_factory(
                 tool_plan, ((await context_manager.get_context(session_id)) or {}).get("factory_code"),
-                merged_ctx.get("factoryCode"), merged_ctx.get("factory")) or _fc_phieu
+                merged_ctx.get("factoryCode"), merged_ctx.get("factory")) or _fc_phieu or (_first_factory_code(effective_input) if not isinstance(tool_plan, dict) else None)
             if not resolved_fc:
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -5145,7 +5147,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _tp_mg = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
             _chua_ht = _nguon_mg == "may_chua_ho_tro"
             _dec_mg = {"mode": "abstain" if _chua_ht else "clarify", "viz": None, "target": None,
-                       "filters": _bo_loc_quyet_dinh(_fc_mg, _tp_mg.get("from"), _tp_mg.get("to"))}
+                       "filters": _bo_loc_quyet_dinh(_fc_mg, _tp_mg.get("from"), _tp_mg.get("to")) if isinstance(tool_plan, dict) else legacy_clarify_filters(_fc_mg, user_input)}
             if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
                 _dec_mg["entity"] = tool_plan["entity"]
             _body_mg = {
@@ -5197,7 +5199,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
             _tp_args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
             _dec_tg = {"mode": "clarify", "viz": None, "target": None,
-                       "filters": _bo_loc_quyet_dinh(_fc_tg, _tp_args.get("from"), _tp_args.get("to"))}
+                       "filters": _bo_loc_quyet_dinh(_fc_tg, _tp_args.get("from"), _tp_args.get("to")) if isinstance(tool_plan, dict) else legacy_clarify_filters(_fc_tg, user_input)}
             if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
                 _dec_tg["entity"] = tool_plan["entity"]
             return JSONResponse(content={
@@ -5236,7 +5238,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # B65-8 L2: ky hoan toan o tuong lai -> noi ro "chua toi" (cau co dinh), khong goi MES roi ra 0 gia.
         # Cau tro chuyen / hoi ve ket qua cu khong chan.
         _tl = None if (isinstance(tool_plan, dict) and tool_plan.get("kind") in ("chat", "about_result")) \
-            else _cau_ky_tuong_lai(locale=locale, tool_plan=tool_plan)
+            else _cau_ky_tuong_lai(locale=locale, tool_plan=tool_plan, text=user_input)
         if _tl:
             logger.info("[HoiLai] ky tuong lai: %s", str(user_input)[:120])
             kiem_so.ghi_nguon(van_ban=_tl)  # cau co dinh, ngay do time_expressions tinh, khong qua LLM
@@ -5252,7 +5254,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # Thieu moc thoi gian -> HOI LAI thay vi tu lay thang hien tai.
         time_result = tool_plan.get("time_result") if isinstance(tool_plan, dict) else None
-        if _needs_period_question(tool_plan, saved_ctx or {}, time_result=time_result):
+        if _needs_period_question(tool_plan, saved_ctx or {}, time_result=time_result, text=user_input, rewritten=effective_input):
             ask_p = _hoi_ky(locale, time_result=time_result)
             logger.info("[HoiLai] cau hoi thieu moc thoi gian: %s", str(user_input)[:120])
             await _persist_exchange(ask_p)
