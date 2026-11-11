@@ -1540,6 +1540,15 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     cs = str(args.get("chi_so") or "").strip().lower()
     if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
         out["args"]["chi_so"] = cs
+    # E138-R5B (C5): trace keys, produced by ticket_adapter for the
+    # truy_vet tool only (its code / direction / code-kind args).
+    if t.get("name") == "truy_vet":
+        _ma = str(args.get("ma") or "").strip()
+        if _ma: out["args"]["ma"] = _ma[:200]
+        _ch = str(args.get("chieu") or "").strip().lower()
+        if _ch in ("nguoc", "xuoi"): out["args"]["chieu"] = _ch
+        _tn = str(args.get("ten") or "").strip().lower()
+        if _tn in ("label_no", "lot_no"): out["args"]["ten"] = _tn
     # E138-R3: catalogue listing keys, produced by ticket_adapter for the
     # danh_muc tool only (its listing level / parent node args).
     if t.get("name") == "danh_muc":
@@ -2522,134 +2531,6 @@ def hoi_sau_plan(user_input: str, ctx: dict) -> Optional[dict]:
         args["model"] = models[0]
     return out
 
-# B10b-2c: TRUY VET (app/dw/truy_vet.py) nhan bang luat, 0 luot LLM. Bat khi CHAC la cau truy vet:
-#   * tu khoa manh ("truy vet", "trace", "truy xuat nguon goc", "truy nguoc/xuoi"), HOAC
-#   * tu khoa yeu ("truy xuat" — tieng Viet con nghia "lay du lieu") / cum "dung vao / dung cho / used" CHI khi
-#     kem nhan / lo + MA hop le.
-# Tu khoa manh ma khong co ma -> hoi lai ma; con lai khong chac -> None (cau thuong co chu "lo" / "nhan" di tiep).
-_TV_MANH_RE = re.compile(
-    r"truy\s*v[eếệ]t|(?<!\w)traceability(?!\w)|truy\s*xu[aấ]t\s*ngu[oồ]n\s*g[oố]c"
-    r"|truy\s*ng[uư][oợ]c|truy\s*xu[oô]i",
-    re.IGNORECASE)
-_TV_YEU_RE = re.compile(r"truy\s*xu[aấ]t", re.IGNORECASE)
-# "trace" tieng Anh da nghia ("trace do am", "the trace of defect rate", trace = vet tin hieu): chi MANH khi cau co tu
-# chi nhan / lo KHONG mo ho (label, lot, serial, nhãn, lô, tem — khong tinh "lo" / "nhan" khong dau: lò / nhân);
-# con lai KHONG bat (khong chac la truy vet).
-_TV_TRACE_RE = re.compile(r"(?<!\w)trac(?:e|ed|es|ing)(?!\w)", re.IGNORECASE)
-_TV_LOAI_RO_RE = re.compile(r"(?<!\w)(?:labels?|lots?|lot_no|serial|nh[ãÃ]n|l[ôÔ]|tem)(?!\w)", re.IGNORECASE)
-# "dung" khong dau chi khi di voi vao / cho (dung tron = dừng / đúng)
-_TV_DUNG_RE = re.compile(
-    r"(?<!\w)d[uù]ng\s*(?:v[aà]o|cho)(?!\w)|(?<!\w)d[ù]ng\s*[oở](?!\w)|(?<!\w)used(?!\w)",
-    re.IGNORECASE)
-# Nhom ten: vt = nhan vat tu (xuoi), sp = nhan SP (nguoc), lo = lot_no (xuoi), nh = nhan chung (nguoc, hoac xuoi khi
-# cau hoi "dung vao dau"). Alternation thu tu trai -> phai: dang dai (nhan VT / nhan SP) dung truoc "nhan" tron.
-_TV_MA_RE = re.compile(
-    r"(?<!\w)(?:"
-    r"(?P<vt>(?:nh[aã]n|tem)\s*(?:v[aậ]t\s*t[uư]|vt|nvl|nguy[eê]n\s*v[aậ]t\s*li[eệ]u)|material\s*label)"
-    r"|(?P<sp>(?:nh[aã]n|tem)\s*(?:s[aả]n\s*ph[aẩ]m|sp|th[aà]nh\s*ph[aẩ]m|tp)|product\s*label"
-    r"|serial(?:\s*(?:no|number))?)"
-    r"|(?P<lo>s[oố]\s*l[oô]|l[oô](?:\s*h[aà]ng)?|lots?(?:\s*(?:no|number))?|lot_no)"
-    r"|(?P<nh>(?:m[aã]\s*)?(?:nh[aã]n|tem)|labels?(?:\s*(?:no|number))?)"
-    r")(?!\w)\.?\s*(?:[:#=]\s*)?(?P<ma>\S+)",
-    re.IGNORECASE)
-# "nhan A1, A2" / "A1 va A2" / "A1 hoac B2": ma thu hai sau tu noi, khong lap lai chu "nhan" -> van la danh sach
-_TV_NOI_RE = re.compile(r"\s*(?:[,;&+]|\s(?:v[aà]|and|ho[aặ]c|or|v[oớ]i|with)\s)\s*[\"'`“‘«(\[]?(?P<ma2>[^\s,;]+)",
-                        re.IGNORECASE)
-_TV_CAT_CUOI = ".,;:!?)]}\"'`”’»"
-_TV_CAT_DAU = "\"'`“‘«(["
-# Ky tu dieu khien hop le lam dau cach (re \s khop ca \x1c-\x1f / \x85 — nhung ky tu do dinh canh ma = ma hong)
-_TV_CACH_OK = " \t\n\r "
-
-def _tv_ma_hop_le(ma: str) -> bool:
-    import unicodedata
-
-    # NFKC doi ma = co ky tu toan kho / dang tuong thich (ＡＢ１２): ma that cua MES khong co -> hoi lai, khong tu doi
-    return (1 <= len(ma) <= 100
-            and not any(unicodedata.category(c) in ("Cc", "Cs", "Cf") or c == "�" for c in ma)
-            and unicodedata.normalize("NFKC", ma) == ma)
-
-def _tv_giong_ma(ma: str) -> bool:
-    """Chuoi nay co phai MA (khong phai tu thuong 'này' / 'hàng' / 'of') khong: co chu so, hoac viet HOA toan bo
-    (ASCII, >= 3 ky tu). Khong chac -> False (khong bat)."""
-    if any(c.isdigit() for c in ma):
-        return True
-    return ma.isascii() and len(ma) >= 3 and any(c.isupper() for c in ma) and not any(c.islower() for c in ma)
-
-def truy_vet_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
-    """Cau truy vet -> ke hoach tool truy_vet (kind=data, 0 LLM); None = khong phai / khong chac la truy vet.
-    args: chieu 'nguoc' | 'xuoi', ten 'label_no' | 'lot_no', ma (nguyen van nguoi go, chi di vao $n), factory neu go.
-    Thieu ma / ma hong -> 'missing': ['ma'] (+ 'ma_loi') de app.py hoi lai."""
-    import unicodedata
-
-    from .scope_filters import is_factory_code, known_factory_codes
-
-    t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
-    # "trace" khong kem tu loai ro -> khong tinh ca la tu khoa yeu ("trace nhiet do lo 3": "lo 3" khong phai lo hang)
-    manh = bool(_TV_MANH_RE.search(t)) or (bool(_TV_TRACE_RE.search(t)) and bool(_TV_LOAI_RO_RE.search(t)))
-    yeu = manh or bool(_TV_YEU_RE.search(t)) or bool(_TV_DUNG_RE.search(t))
-    if not yeu:
-        return None
-    tim: List[tuple] = []   # (loai, ma, hop_le, span)
-    for m in _TV_MA_RE.finditer(t):
-        loai = next(k for k in ("vt", "sp", "lo", "nh") if m.group(k))
-        ma, a, b = m.group("ma"), m.start("ma"), m.end("ma")
-        while ma and ma[-1] in _TV_CAT_CUOI:
-            ma, b = ma[:-1], b - 1
-        while ma and ma[0] in _TV_CAT_DAU:
-            ma, a = ma[1:], a + 1
-        if not ma:
-            continue
-        # Ky tu vo hinh / dieu khien dinh canh ma (regex dung o do) -> ma bi cat cut, khong dung
-        canh = [t[i] for i in (a - 1, b) if 0 <= i < len(t)]
-        hong = any(c not in _TV_CACH_OK and (unicodedata.category(c) in ("Cc", "Cs", "Cf") or c == "�")
-                   for c in canh)
-        if not hong and not _tv_giong_ma(ma):
-            continue  # "nhan nay", "lo hang thang 9" -> khong phai ma
-        if not hong and ma.isascii() and ma.upper() in known_factory_codes():
-            # "nhan o TMS" -> ma nha may. Chi so danh sach da cau hinh: is_factory_code khi danh sach rong coi moi
-            # dang "ABC123" la nha may -> nuot mat ma nhan that
-            continue
-        # Danh sach "A1,A2" trong mot cum -> khong chon ho mot ma
-        hong = hong or not _tv_ma_hop_le(ma) or any(c in ma for c in ",;")
-        tim.append((loai, ma, not hong, (m.start(), b)))
-        n2 = _TV_NOI_RE.match(t, b)
-        if n2 and not hong:
-            ma2 = n2.group("ma2").rstrip(_TV_CAT_CUOI)
-            if ma2 and ma2 != ma and _tv_giong_ma(ma2) and not (ma2.isascii() and ma2.upper() in known_factory_codes()):
-                tim.append((loai, ma2, _tv_ma_hop_le(ma2), (m.start(), n2.end())))
-    if not tim and not manh:
-        return None
-    if not tim:
-        # Tu khoa manh khong kem ma: cau hoi sau ("truy vet nguyen nhan loi line FC01 ...") de hoi_sau xu ly
-        if hoi_sau_plan(t, ctx or {}):
-            return None
-        return {"kind": "data", "tool": "truy_vet", "entity": "trace", "args": {}, "missing": ["ma"]}
-    out: Dict[str, Any] = {"kind": "data", "tool": "truy_vet", "entity": "trace", "args": {}}
-    if any(not x[2] for x in tim):
-        out["missing"], out["ma_loi"] = ["ma"], "ma_khong_hop_le"
-        return out
-    if len({(x[0] == "lo", x[1]) for x in tim}) > 1:
-        # >= 2 ma khac nhau -> hoi lai tung ma, khong chon ho
-        out["missing"], out["ma_loi"] = ["ma"], "nhieu_ma"
-        out["ma_options"] = sorted({x[1] for x in tim})[:20]
-        return out
-    loai, ma, _ok, (a, b) = tim[0]
-    dung = bool(_TV_DUNG_RE.search(t))
-    if loai == "lo":
-        chieu, ten = "xuoi", "lot_no"
-    elif loai == "vt" or (loai == "nh" and dung):
-        chieu, ten = "xuoi", "label_no"
-    else:
-        chieu, ten = "nguoc", "label_no"
-    out["args"].update({"chieu": chieu, "ten": ten, "ma": ma})
-    # Nha may go trong cau — bo phan ma ra truoc (ma nhan co the giong dang ma nha may)
-    con = t[:a] + " " + t[b:]
-    for tok in _ten_nha_may_trong(con):
-        if is_factory_code(tok):
-            out["args"]["factory"] = tok
-            break
-    return out
-
 # B66: "may X tu 19h04 den 20h04 co bao nhieu so serial len he thong" — DEM serial (khong phai truy vet nhan)
 _DS_SERIAL_RE = re.compile(r"(?<!\w)(?:serials?|시리얼)(?!\w)", re.IGNORECASE)
 # Tu dem so tren chu CO DAU: "mấy" (khong dau thanh "may" = "may I..." tieng Anh / "máy" = machine -> khong dung tran).
@@ -2728,8 +2609,9 @@ def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dic
     no node (per shift, per period, whole factory) stays with the older paths exactly as on the
     root: tra_kho for open/closed periods (chu_de_chi_kho), dem_serial for 'how many serials on
     machine X' (which has no trigger phrase anyway). A per-shift grouping is tra_kho's even
-    when a node code happens to be present. A question carrying a concrete label code yields
-    to traceability, like dem_serial_plan.
+    when a node code happens to be present. (E138-R5B: traceability no longer
+    reads the raw question, so a label code in the text no longer pre-empts
+    this path; the LLM's ticket decides the tool.)
     """
     import unicodedata
 
@@ -2742,14 +2624,11 @@ def scan_count_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dic
         return None
     if not _sc_has_node_code(t):
         return None
-    tv = truy_vet_plan(t, ctx or {})
-    if tv and (tv.get("args") or {}).get("ma"):
-        return None
     return {"kind": "data", "tool": "scan_count", "entity": "scan_count", "args": {}}
 
 def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dict]:
     """Cau 'bao nhieu serial' -> ke hoach dem_serial (kind=data, 0 LLM, args rong: gio / may do dich vu doc tu cau);
-    None neu thieu 'serial' / tin hieu MAY, cau thuoc chu de khac (bang loai tru), hoac mang MA nhan cu the."""
+    None neu thieu 'serial' / tin hieu MAY hoac cau thuoc chu de khac (bang loai tru)."""
     import unicodedata
 
     t = unicodedata.normalize("NFC", str(user_input or "")[:HOI_SAU_CAU_TOI_DA])
@@ -2764,9 +2643,6 @@ def dem_serial_plan(user_input: str, ctx: Optional[dict] = None) -> Optional[dic
     if not (_DS_MAY_RE.search(kd) or _DS_MAY_RE.search(t)):
         return None
     if any(r.search(kd) or r.search(t) for r in _ds_loai_tru()):
-        return None
-    tv = truy_vet_plan(t, ctx or {})
-    if tv and (tv.get("args") or {}).get("ma"):
         return None
     return {"kind": "data", "tool": "dem_serial", "entity": "serial_count", "args": {}}
 
@@ -3075,12 +2951,20 @@ def _serial_named_again(plan, question, ctx):
     return plan
 
 def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
-    """Codes / time windows of truy_vet, dem_serial (scan count included) and hoi_sau, read by their rule
-    parsers AFTER the LLM picked the tool. None = not one of these tools.
+    """Codes / time windows of dem_serial (scan count included) and hoi_sau, read by their rule
+    parsers AFTER the LLM picked the tool; truy_vet reads only its ticket args (E138-R5B).
+    None = not one of these tools.
     A parser that finds nothing keeps the LLM tool and asks for the missing code instead of switching tools."""
     tool = str(plan.get("tool") or "")
     if tool == "truy_vet":
-        return truy_vet_plan(user_input, ctx) or dict(plan, args=dict(plan.get("args") or {}), missing=["ma"])
+        # E138-R5B (C5): the trace code comes from the ticket's own args
+        # (ticket_adapter fills ma / chieu / ten from the ticket's object
+        # and direction scope); the raw question is never re-read here.
+        # No code on the ticket -> ask back for the code.
+        args = dict(plan.get("args") or {})
+        if str(args.get("ma") or "").strip():
+            return dict(plan, args=args)
+        return dict(plan, args=args, missing=["ma"])
     if tool == "dem_serial":
         return scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx) or None
     if tool == "hoi_sau":
@@ -3385,55 +3269,29 @@ def _chieu_top(user_input: Any) -> tuple:
     chan = chan or bool(_THAY_DOI_RE.search(_SAP_DAN_RE.sub(" ", raw)))
     return tang, giam, chan
 
-def _metric_cua_cau(text: str) -> Optional[str]:
-    """Metric chuan duy nhat ma cau nhac toi, theo synonyms cua ontology (cung bo khop voi parse_metrics).
-    Nhieu metric khop thi lay khop DAI nhat neu moi khop khac nam trong no ("ty le dat ke hoach" chua "ke hoach"
-    -> plan_attainment_percent, khong phai plan_qty); con cac khop roi nhau ("thuc te va ke hoach") -> None."""
-    from .domain_registry import get_registry
-
-    t = (text or "").strip().lower()
-    spans: List[tuple] = []
-    for m in getattr(get_registry(), "_metric_matchers", []) or []:
-        for hit in m.pattern.finditer(t):
-            a, b = hit.span(1)
-            if b > a:
-                spans.append((a, b, m.canonical))
-    if not spans:
-        return None
-    a0, b0, best = max(spans, key=lambda s: s[1] - s[0])
-    for a, b, c in spans:
-        if c == best:
-            continue
-        # Cung do dai cua metric khac, hoac nam ngoai khop dai nhat -> cau nhac hai chi so, khong chac.
-        if (b - a) == (b0 - a0) or a < a0 or b > b0:
-            return None
-    return best
-
-def _top_order_by(plan: dict, user_input: str) -> Optional[Dict[str, str]]:
-    """B09d2h: "top N" ma khong co order_by -> _sap_roi_cat tra du dong (luat 5), nguoi hoi "top 5" nhan ca bang.
-    Dat order_by khi CHAC ca cot lan chieu; mot trong hai khong chac -> None (giu du dong, khong bia top N).
-    Tieng Han / chu khac Latin: chua co tu chieu -> None (de viec sau them synonym)."""
-    raw = str(user_input or "")
-    # 1B.5: the direction is the LLM's khung.sap_xep (checked by hieu_cau._sap_xep against ontology.khung.sap_xep_tu:
-    # "top" alone = giam, an ambiguous word like "worst" is dropped). No checked direction -> no order (all rows).
-    sx = (khung_luot() or {}).get("sap_xep") if isinstance(khung_luot(), dict) else None
+def _top_order_by(plan: dict) -> Optional[Dict[str, str]]:
+    """E138-R5B (C7/C8): order_by for a top-N plan, read ONLY from the
+    ticket frame and the plan args — never from the raw question.
+    Direction = khung.sap_xep.chieu (checked by hieu_cau._sap_xep against
+    ontology.khung.sap_xep_tu: "top" alone = giam, an ambiguous word like
+    "worst" is dropped). Metric = the frame's single chi_so when it names
+    exactly one; otherwise the defect count for a defect plan (its only
+    count metric). No checked direction or no single metric -> None
+    (all rows kept, no invented order)."""
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else (khung_luot() or {})
+    sx = frame.get("sap_xep") if isinstance(frame, dict) else None
     chieu = sx.get("chieu") if isinstance(sx, dict) else None
     if chieu not in ("tang", "giam"):
         return None
-    tang = chieu == "tang"
-    metric = _metric_cua_cau(raw)
+    metrics = [str(m) for m in (frame.get("chi_so") or []) if isinstance(m, str) and m]
+    metric = metrics[0] if len(set(metrics)) == 1 else None
     if metric is None:
         args = plan.get("args") or {}
-        from .domain_registry import get_registry
-
-        # "top 5 loi nhieu nhat": ontology chua nhan "loi" don le la so loi (tranh nuot "ty le loi") -> cau thuoc
-        # chu de loi ma khong neu chi so nao khac thi chi so dem duy nhat la defect_count (giong semantic_resolver).
-        if (args.get("chi_so") == "loi" or plan.get("entity") == "defect"
-                or get_registry().canonical_entity(raw) == "defect"):
+        if args.get("chi_so") == "loi" or plan.get("entity") == "defect":
             metric = "defect_count"
     if metric is None:
         return None
-    return {"field": metric, "direction": "asc" if tang else "desc"}
+    return {"field": metric, "direction": "asc" if chieu == "tang" else "desc"}
 
 # ------------------------------------------------- doi sang ke hoach cua planner
 def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
@@ -3464,7 +3322,7 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     if args.get("top"):
         params["limit"] = args["top"]
         try:
-            ob = _top_order_by(plan, user_input)
+            ob = _top_order_by(plan)
         except Exception as e:  # noqa: BLE001 — khong chac thi khong sap; khong de cau hoi vo vi phan phu
             logger.info("[Schema] top: khong dat duoc order_by (%s: %s)", type(e).__name__, e)
             ob = None

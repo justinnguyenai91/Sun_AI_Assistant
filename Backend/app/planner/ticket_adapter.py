@@ -487,6 +487,7 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
     loai_map = khung.get("doi_tuong_loai") if isinstance(khung.get("doi_tuong_loai"), dict) else {}
     loc_map = khung.get("loc_theo_cap") if isinstance(khung.get("loc_theo_cap"), dict) else {}
     args: Dict[str, Any] = {}
+    _tv_loai = None
     factory = _str(ticket.get("nha_may"))
     if factory and "factory" in allowed:
         args["factory"] = factory
@@ -514,7 +515,13 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
         if loai in ("nhan", "lo", "serial"):
             # The destination ticket_args defines for these object kinds:
             # the code arg. The frame also carries the object itself.
+            # E138-R5B (C5): for truy_vet the same object is also the trace
+            # code the service reads (args.ma, filled in below with the
+            # direction / code kind derived from this object kind and the
+            # ticket's direction scope).
             args.setdefault("code", nguyen_van)
+            if tool_name == "truy_vet" and _tv_loai is None:
+                _tv_loai = loai
             continue
         dest = loai_map.get(loai)
         key = None
@@ -565,6 +572,15 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
             args["huong"] = gia_tri
         elif khoa == "cung_lo" and gia_tri:
             args["cung_lo"] = gia_tri
+    if tool_name == "truy_vet" and args.get("code"):
+        # E138-R5B (C5): the trace service reads {ma, chieu, ten}; they come
+        # from the ticket only — the object itself, its kind (a lot traces
+        # forward by lot_no, a label by label_no) and the direction scope
+        # when the ticket states one (a lot defaults forward, a label back).
+        args["ma"] = args["code"]
+        args["ten"] = "lot_no" if _tv_loai == "lo" else "label_no"
+        _huong = _str(args.get("huong")).strip().lower()
+        args["chieu"] = _huong if _huong in ("nguoc", "xuoi") else ("xuoi" if _tv_loai == "lo" else "nguoc")
     return args
 
 
