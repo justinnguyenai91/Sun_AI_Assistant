@@ -680,14 +680,19 @@ UNIT = [
      "log không lộ token, ghi chú không rò sang request sau, ranh giới 31/12–01/01, tên tool biến thể, cờ nhiều dạng",
      ["tests/test_tra_kho_ky_mo_api_tester.py"], ""),
     # vai giay, POST /analyze qua TestClient (select/MES/kho gia): B10s2b2g — luot quet khi bo chon tra chat / None
-    ("Lượt quét khi bộ chọn trả chat/None/hỏng (B10s2b2g): không kỳ → hỏi kỳ; cờ bật → tra_kho (kỳ mở ghi chú + gợi ý "
-     "tách, kỳ đóng tra kho, ngữ cảnh kỳ); cờ tắt → câu cố định không số; 'máy quét hỏng'/'quét mã lỗi' không khớp; "
-     "kế hoạch data/about_result giữ nguyên; thiếu nhà máy hỏi trước", ["tests/test_b10s2b2g_luot_quet.py"], ""),
+    ("Lượt quét khi bộ chọn trả chat/None/hỏng (B10s2b2g + R5A): không kỳ → hỏi kỳ; phiếu bộ chọn đứng nguyên, "
+     "không khối nào đè sang tra_kho (cờ bật/tắt, kỳ trong câu/ngữ cảnh, nhà máy nêu trong câu); bộ chọn tự chọn "
+     "tra_kho thì kho vẫn chạy; 'máy quét hỏng'/'quét mã lỗi' không khớp; kế hoạch data/about_result giữ nguyên; "
+     "thiếu nhà máy hỏi trước", ["tests/test_b10s2b2g_luot_quet.py"], ""),
     ("Lượt quét (B10s2b2g) — sun-tester: không khớp 'quét' khác nghĩa, NFD/kiểu lạ không ném, kế hoạch hỏng, sản lượng/chào "
-     "không bị đè, nhà máy lạ, ngữ cảnh kỳ hỏng, ranh giới 31/12–01/01, cờ tắt câu cố định không số (vi/en)",
+     "không bị đè, nhà máy lạ, ngữ cảnh kỳ hỏng, ranh giới 31/12–01/01, cờ tắt không còn câu cố định kho (R5A)",
      ["tests/test_b10s2b2g_tester.py"], ""),
     ("Lượt quét (B10s2b2g v4) — tester4: lỗi hoa/NFD/ranh giới 31/12–01/01, lượt quét theo PO, kế hoạch hỏng, nhà máy lạ",
      ["tests/test_b10s2b2g_tester4.py"], ""),
+    # R5A: khoi de chu de chi kho sau bo chon da bo — phieu chat/None/hong khong con bi de sang tra_kho
+    ("E138-R5A chủ đề chỉ kho: phiếu chat/None/hỏng cho câu chỉ-kho tổng hợp không bị code đè sang tra_kho "
+     "(cờ bật/tắt, kỳ trong câu/ngữ cảnh); bộ chọn tự chọn tra_kho thì kho vẫn chạy; đột biến khôi phục khối → đỏ",
+     ["tests/test_e138r5a_chi_kho.py"], ""),
     # <1 s, Python thuan: B10s2b2d — bo cham eval lop T cham duong tra_kho (intent.source + decision.entity)
     ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "
      "T11 không còn đạt nhờ chữ 'production', _raw giữ intent, câu T01–T03/T09–T11 không bị priority_entity kéo",
