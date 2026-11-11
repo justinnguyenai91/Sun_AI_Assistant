@@ -4872,7 +4872,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         "needs_factory": True}
             try:
                 _kq_dm = await _dms.chay({"filters": {"factoryCode": _fc_dm}, "args": tool_plan.get("args") or {},
-                                          "text": user_input, "locale": locale})
+                                          "text": user_input, "locale": locale,
+                                          **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
                 _dm_txt, _dm_rows, _dm_int = _kq_dm["chat_text"], _kq_dm["rows"], "query"
             except _dms.DmClarify as e:
                 _dm_txt, _dm_rows, _dm_int = e.text(locale), [], "clarify"
@@ -4977,7 +4978,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ds_missing = None
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
-                                          "text": user_input, "locale": locale})  # BAI 54 v4: token = khai bao
+                                          "text": user_input, "locale": locale,
+                                          **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})  # BAI 54 v4: token = khai bao
                 _ds_txt, _ds_rows, _ds_int = _kq_ds["chat_text"], _kq_ds["rows"], "query"
             except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
                 raise

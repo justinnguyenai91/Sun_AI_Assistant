@@ -111,7 +111,9 @@ _FORBIDDEN_CAPS = re.compile(r"\b(NOT|ONLY|NEVER|ALWAYS|MUST)\b")
 # scope). KHOAN-NHOM-0811-V2 (GS E69): the V2 contract trims of the other
 # tools are reverted to the original wording; only the danh_muc contract and
 # the hien_thi.bieu_do default remain as additions.
-_PROMPT_HASH = "6487062e779eb5a74481ad4be38fdec24d9abc3990a856b630e46203d9365d2e"
+# Re-pinned E138-R3 V4 (GS E152): danh_muc listing level via chia_theo
+# (group_by line/work_station/equipment), fingerprint 05642b2306a5.
+_PROMPT_HASH = "bb1f7eb8957a321d2e2e656a90601d79c247e564ffc9869f2117342c7a5bf774"
 check("l0 sources loaded for the n-gram check", bool(_L0_SOURCES), str(_L0_SOURCES))
 check("tools.yaml lists 20 tools", len(_TOOLS) == 20, "%d tools" % len(_TOOLS))
 for _name in sorted(NAMES):
@@ -191,7 +193,9 @@ if callable(_BLOCK_FN):
         # nhap_kho boundary clause against the nightly data-load batch job
         # (measured delta +170, block 9943); CAN-S2 [B12-VET-V13] asks GS to
         # approve this raise — no other wording was cut to fit.
-        check("contract block is within budget", 0 < len(_BLOCK) <= 9950,
+        # GS E145 (E138-R3): ceiling is 9950 + 300 = 10250 for the danh_muc
+        # listing-level clause (E152 V4 block 10197).
+        check("contract block is within budget", 0 < len(_BLOCK) <= 10250,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}
