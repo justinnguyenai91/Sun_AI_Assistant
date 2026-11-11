@@ -2236,6 +2236,19 @@ class Planner:
                     out[truong] = {"thieu": thieu, "tong_dong": tong}
             return out
 
+        # E138-C0: grouping by line follows the plan entity (production keeps the
+        # aggregation below; defect counts defect records; an entity with no
+        # aggregation of its own gets a clear error, never another entity's columns).
+        if group_by == "line" or group_by == ["line"] or (isinstance(group_by, list) and "line" in group_by):
+            from .entity_aggregation import group_by_entity
+
+            _grouped = group_by_entity(data, execution_plan, group_by)
+            if _grouped is not None:
+                if isinstance(_grouped.get("data"), list) and _grouped["data"]:
+                    _grouped["data"] = _sap_roi_cat(_grouped["data"], order_by, limit)
+                    _grouped["count"] = len(_grouped["data"])
+                return _grouped
+
         # Keep backwards-compatible line-only aggregation
         if group_by == "line" or group_by == ["line"]:
             # B09d2d: None/chuoi/so lan trong data (adapter loi, kho tra dong hong) lam .get vo ca bang

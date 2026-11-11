@@ -289,9 +289,73 @@ _TIME_BASED_ENTITIES = {
 }
 
 
+_METRICS_CFG = None
+
+
+def _ontology_metrics() -> Dict[str, Any]:
+    """Ontology metric definitions (same source planner._load_ontology_metrics reads), cached."""
+    global _METRICS_CFG
+    if _METRICS_CFG is None:
+        import os
+
+        from app.yaml_chat import nap_chat
+
+        path = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                doc = nap_chat(f) or {}
+        except OSError:
+            doc = {}
+        metrics = doc.get("metrics")
+        _METRICS_CFG = metrics if isinstance(metrics, dict) else {}
+    return _METRICS_CFG
+
+
+def _metric_available(qb: QueryBuilder, entity: str, metric: str, action: str = "statistic", visiting=frozenset()) -> bool:
+    """True when the metric can be answered: a template of the entity provides it, or it is a computed
+    metric of this entity (ontology formula) whose base dependencies are each provided by some template
+    (the dynamic computed plan joins those base metrics, e.g. defect_percent = defect_count joined with
+    production actual_production_qty). E138-C0: raw record templates no longer claim ratio metrics their
+    own endpoint cannot compute, so template provides alone would make the metric look unanswerable and
+    the frame plan would stay on the raw path. Another entity's metric never counts (R-1BF Q3)."""
+    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action]
+    if any(qb._provides(t, [metric]) for t in same):
+        return True
+    if metric in visiting:
+        return False
+    cfg = _ontology_metrics()
+    mdef = cfg.get(metric)
+    if not isinstance(mdef, dict) or str(mdef.get("entity") or "") != entity:
+        return False
+    formula = mdef.get("formula")
+    if not isinstance(formula, str) or not formula.strip():
+        return False
+    deps = mdef.get("depends_on")
+    if not isinstance(deps, list) or not deps:
+        return False
+    visiting = visiting | {metric}
+    for dep in deps:
+        dep = str(dep).strip()
+        if not dep:
+            return False
+        dep_def = cfg.get(dep)
+        dep_entity = str(dep_def.get("entity") or "") if isinstance(dep_def, dict) else ""
+        if _is_computed(dep_def):
+            if not dep_entity or not _metric_available(qb, dep_entity, dep, action, visiting):
+                return False
+        elif not any(qb._provides(t, [dep]) for t in qb._mau()):
+            return False
+    return True
+
+
+def _is_computed(mdef: Any) -> bool:
+    return isinstance(mdef, dict) and isinstance(mdef.get("formula"), str) and bool(mdef.get("formula").strip())
+
+
 def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
     """The frame metrics the template chosen without metrics does not provide and another template of the entity
-    does; None otherwise (the metric-less plan already answers them, or nothing can). Only those metrics are pulled:
+    does, or that are computable from provided base metrics (see _metric_available); None otherwise (the metric-less
+    plan already answers them, or nothing can). Only those metrics are pulled:
     a metric of another entity in the same frame (multi-metric runs share the turn frame) or one the default already
     provides never rides along (R-1BF Q3). A default without a provides list counts as not providing (prod parity:
     "sản lượng TMS tháng 9" reads prod.po.actual.month on prod 76fe946a too, test_b93_tester sl_vi_ok)."""
@@ -300,9 +364,8 @@ def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: l
     if not wanted:
         return None
     default = qb.find_template_with_metrics(entity, action, group_by, None)
-    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action]
     missing = [m for m in wanted if not (default is not None and qb._provides(default, [m]))
-               and any(qb._provides(t, [m]) for t in same)]
+               and _metric_available(qb, entity, m, action)]
     return missing or None
 
 
@@ -316,7 +379,12 @@ def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict
     qb = QueryBuilder()
     wanted = qb._requested_metrics(metrics)
     same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted)]
-    if not same or any(qb._normalize_gb(t.get("group_by")) is None for t in same):
+    if same:
+        if any(qb._normalize_gb(t.get("group_by")) is None for t in same):
+            return None
+    elif not wanted or not any(_metric_available(qb, entity, m, action) for m in wanted):
+        # No template provides the metric: only a computable one (E138-C0, see
+        # _metric_available) still earns a period-unit grouping.
         return None
     tr = filters.get("time_range") if isinstance(filters.get("time_range"), dict) else filters
     try:
