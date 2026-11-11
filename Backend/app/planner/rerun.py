@@ -139,3 +139,22 @@ def target_question(context: Any, pending: Any = None, now: Any = None) -> Optio
         return _not_expired(context.get("previous_question"), now)
     return None
 
+
+def plan_changes_parameter(plan: Any, saved_ctx: Any) -> bool:
+    """True when the validated plan carries a period different from the stored previous turn: a follow-up that moves the question to another period is not a retry (E138-R1 V4).
+
+    Only a period difference suppresses the rerun note. A factory or group-by change alone keeps it: the established supplement case (E138-R1 B3) re-runs the previous question under a new factory and the note names that question, so the general law is narrowed to the period here — whether a factory / dimension change should also suppress is a CAN-S2 decision, not this round's. A slot the previous turn never stored (a supplement answering an ask-back, E138-R1 B3) keeps the note, and a turn that names no new period keeps it too.
+    """
+    if not isinstance(plan, dict) or not isinstance(saved_ctx, dict):
+        return False
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    period = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    new_from = period.get("from") or args.get("from")
+    new_to = period.get("to") or args.get("to")
+    if new_from and saved_ctx.get("last_time_from") and str(new_from)[:10] != str(saved_ctx["last_time_from"])[:10]:
+        return True
+    if new_to and saved_ctx.get("last_time_to") and str(new_to)[:10] != str(saved_ctx["last_time_to"])[:10]:
+        return True
+    return False
+

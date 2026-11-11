@@ -649,52 +649,13 @@ _ONE_BRAIN_RULES = (
 def _factory_from_llm(raw: Any) -> Tuple[str, bool]:
     """Factory the model wrote -> (configured key, unknown).
 
-    A configured key is kept as written. A factory NAME ("DJVN", "nhà máy TMS") goes through the one
-    factory source (thuc_the / factory_registry, MUSE-BAI57): the routing key this deployment is
-    configured with first, its API code only when that is the configured key (a deployment without
-    the name keys). Never maps between a production key and a test key on its own: both candidates
-    come from the same name and only a configured one is taken. A non-empty value that resolves to
-    no configured key -> ("", True), the caller asks back instead of using the session factory.
+    Thin delegation to the one factory rule (scope_filters.factory_from_llm,
+    E138-R1 V4): this module only calls it. The name stays so the existing
+    callers and their test seam keep working unchanged.
     """
-    from .scope_filters import is_factory_code
+    from .scope_filters import factory_from_llm
 
-    fac = str(raw or "").strip().upper() if isinstance(raw, str) else ""
-    if not fac:
-        return "", False
-    if "+" in fac:
-        # Combined scope value the ticket schema offers (factory_registry.scope_values):
-        # resolve each part by the single-value rule and rejoin the configured keys in
-        # the model's order. A part resolving to nothing keeps the several-factories
-        # behaviour below ("", False); an unknown part asks back like a single value.
-        parts = [p.strip() for p in fac.split("+") if p.strip()]
-        if len(parts) > 1:
-            keys: List[str] = []
-            for part in parts:
-                key, part_unknown = _factory_from_llm(part)
-                if part_unknown:
-                    return "", True
-                if not key:
-                    return "", False
-                if key not in keys:
-                    keys.append(key)
-            return "+".join(keys), False
-    if is_factory_code(fac):
-        return fac, False
-    try:
-        from . import thuc_the
-
-        found = thuc_the.nha_may_trong_cau(str(raw))
-    except Exception:  # noqa: BLE001 - registry broken: treat as unknown, ask back
-        found = {}
-    names = [str(x).strip().upper() for x in (found.get("ten") or [])]
-    codes = [str(x).strip().upper() for x in (found.get("ma") or [])]
-    if len(set(codes)) > 1 or found.get("tat_ca"):
-        # Several factories in one value: never pick one; the frame's multi-factory branch decides (as before).
-        return "", False
-    for cand in names + codes:
-        if cand and is_factory_code(cand):
-            return cand, False
-    return "", True
+    return factory_from_llm(raw)
 
 def _factory_from_frame(obj: dict, khung: Any, question: Any = None) -> dict:
     """args.factory empty but the same LLM answer named one factory in the frame -> use that name.

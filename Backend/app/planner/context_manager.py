@@ -728,8 +728,19 @@ class ContextManager:
                     if isinstance(execution_plan.get("filters"), dict) else type(execution_plan.get("filters")).__name__)
         
         # Extract factory
+        # E138-R1 V4: a factory is saved as context only when this turn's
+        # ticket carries a factory span (khung.nha_may_nguyen_van). A factory
+        # the planner filled from the request context (template path: trace /
+        # scan / warehouse) is unconfirmed for this turn and must not become
+        # session context; the previously saved factory stays (update_context
+        # only writes the keys it is given). A plan without a frame
+        # (turn_record's no-planner synthesis) has no span by construction.
+        _khung = semantic_plan.get("khung") if isinstance(semantic_plan, dict) else None
+        _span = _khung.get("nha_may_nguyen_van") if isinstance(_khung, dict) else None
+        _co_span = bool(_span.strip()) if isinstance(_span, str) else bool(
+            isinstance(_span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in _span))
         filters = execution_plan.get("filters", {})
-        if _la_du_lieu and filters.get("factoryCode"):
+        if _la_du_lieu and _co_span and filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]
             logger.info(f"Extracted factoryCode: {filters['factoryCode']}")
         else:
@@ -738,7 +749,7 @@ class ContextManager:
             # context), not in filters — without this a data turn never saves
             # its factory and the next follow-up asks for it again.
             _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
-            if _la_du_lieu and _params.get("factoryCode"):
+            if _la_du_lieu and _co_span and _params.get("factoryCode"):
                 updates["factory_code"] = _params["factoryCode"]
         # B102b v2: pham vi nha may cua CA yeu cau. Cau mot nha may -> [] (xoa pham vi nhieu nha may cu, khong de
         # "con DJVN?" sau cau hai nha may bi keo ve ca hai).
