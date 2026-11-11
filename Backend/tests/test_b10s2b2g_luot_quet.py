@@ -6,9 +6,10 @@
 (b) app._needs_period_question: chat / None + luot quet khong ky -> hoi ky; "xin chao" khong; ngu canh ky khong hoi lai.
 (c) POST /analyze (TestClient; select / MES / kho / LLM gia):
     - T07 khong ky: co bat / tat, select chat / None / hong -> needs_period, 0 MES, 0 SQL.
-    - co bat: hom nay / thang nay -> tra_kho ghi chu ky mo, 0 SQL; vat moc -> goi y tach toi het thang dong;
-      thang dong -> tra kho (so tu kho gia); ngu canh ky lan truoc -> dung ky do.
-    - co tat: cau co dinh (khong so, khong "Chua co du lieu"), 0 MES, 0 SQL; tieng Anh theo locale.
+    - R5A (KHOAN-E138-R5A): the post-selector warehouse-only override block is removed (1B.5). A chat / None /
+      broken verdict is never rewritten into tra_kho by app code (flag on or off, question period or saved
+      period, factory named in the question): no warehouse SQL / number / note / fixed warehouse-only text.
+      When the selector itself returns a tra_kho plan, the warehouse still runs (closed period -> SQL + rows).
     - ke hoach data (san_luong) / about_result cua bo chon giu nguyen; cau "may quet hong" khong vao nhanh moi.
     - thieu nha may -> hoi nha may truoc (guard chay truoc nhanh moi).
 Chay:  python tests/test_b10s2b2g_luot_quet.py   (tu thu muc Backend). 0 Groq / MES / sun_dw / Redis / DB.
@@ -368,85 +369,93 @@ def t07_cases():
     check("xin chao: khong cau co dinh", nguon(body) != "chu_de_chi_kho")
 
 
-def co_bat_cases():
+
+
+
+
+def selector_stands_cases():
+    # R5A (KHOAN-E138-R5A): the post-selector warehouse-only override block
+    # in app.py is gone (1B.5). A chat / None / broken selector verdict for
+    # a scan-count question is never rewritten into a tra_kho plan by app
+    # code, whatever the TRA_KHO_CHAT flag says: no warehouse SQL, no
+    # warehouse number, no open-period warehouse note, no split suggestion.
     for sel, ten_sel in ((CHAT, "chat"), (None, "None"), ({"kind": "hong"}, "hong")):
-        # "Thang nay moi ca quet..." / "Moi ca quet..." bi cong tro chuyen chan truoc bo chon (co tu truoc B10s2b2g)
         for ky, cau in (("hom nay", "Hôm nay mỗi ca quét bao nhiêu lượt?"),
                         ("thang nay so", "%s mỗi ca quét bao nhiêu lượt?" % THANG_NAY.capitalize()),
-                        ("thang nay chu", "Thống kê số lượt quét mỗi ca tháng này")):
-            ten = "co bat ky mo %s sel=%s" % (ky, ten_sel)
+                        ("thang nay chu", "Thống kê số lượt quét mỗi ca tháng này"),
+                        ("thang dong", "%s mỗi ca quét bao nhiêu lượt?" % THANG_TRUOC.capitalize()),
+                        ("scan count en", "scan count by shift %s" % THANG_TRUOC)):
+            ten = "R5A khong de %s sel=%s" % (ky, ten_sel)
             code, body = ask(cau, flag="1", sel=sel)
             check("%s: HTTP 200 (%s)" % (ten, code), code == 200)
-            check("%s: tra_kho ve duong cu (%s)" % (ten, nguon(body)), nguon(body) == "tra_kho_ve_duong_cu")
-            check("%s: ghi chu chua dong so (%s)" % (ten, text(body)[:120]), "chưa đóng sổ" in text(body))
-            check("%s: khong 'Chua co du lieu'" % ten, "Chưa có dữ liệu" not in text(body))
-            check("%s: ky mo han khong goi y tach" % ten, "hỏi tách" not in text(body))
-            check("%s: 0 SQL kho, khong so kho" % ten, not Gia.sinh_calls and SO_KHO not in json.dumps(body))
-            check("%s: 0 bang API" % ten, not Gia.api_calls)
+            check("%s: phieu dung nguyen, khong vao kho (%s)" % (ten, nguon(body)),
+                  nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu")
+                  and not Gia.sinh_calls and SO_KHO not in json.dumps(body)
+                  and "chưa đóng sổ" not in text(body))
             sach(ten)
-    # T05 vat moc: goi y tach toi het thang dong
+    # Range spanning the snapshot (old T05): no split suggestion from app code.
     cau = "Từ %s đến %s mỗi ca quét bao nhiêu lượt?" % (THANG_TRUOC, THANG_NAY)
     code, body = ask(cau, flag="1", sel=CHAT)
-    han = "%02d/%d" % (_TT.month, _TT.year)
-    check("T05 vat moc: tra_kho ve duong cu (%s)" % nguon(body), nguon(body) == "tra_kho_ve_duong_cu")
-    check("T05 vat moc: goi y tach toi het thang %s (%s)" % (han, text(body)[:200]),
-          "hỏi tách" in text(body) and ("tới hết tháng %s" % han) in text(body))
-    check("T05 vat moc: 0 SQL", not Gia.sinh_calls)
-    sach("T05")
-    # Ky dong: tra kho that su (so tu kho gia)
-    for cau in ("%s mỗi ca quét bao nhiêu lượt?" % THANG_TRUOC.capitalize(), "Số lượt quét theo ca %s" % THANG_TRUOC,
-                "scan count by shift %s" % THANG_TRUOC):
-        ten = "co bat ky dong %s" % cau[:30]
-        code, body = ask(cau, flag="1", sel=CHAT)
-        check("%s: 1 lan sinh SQL TMS->FAC01 (%s)" % (ten, Gia.sinh_calls),
-              len(Gia.sinh_calls) == 1 and Gia.sinh_calls[0][1] == "FAC01")
-        check("%s: so tu kho trong ket qua" % ten, SO_KHO in json.dumps(body, ensure_ascii=False))
-        check("%s: khong cau co dinh" % ten, nguon(body) != "chu_de_chi_kho")
-        sach(ten)
-    # Nha may go trong cau thang nha may trang
+    check("R5A vat moc: khong bi de (%s)" % nguon(body),
+          code == 200 and nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu")
+          and not Gia.sinh_calls and "hỏi tách" not in text(body))
+    sach("R5A vat moc")
+    # A factory named in the question no longer pulls a chat verdict into
+    # that factory's warehouse either (old DJVN case).
     code, body = ask("%s mỗi ca quét bao nhiêu lượt DJVN" % THANG_TRUOC.capitalize(), flag="1", sel=CHAT)
-    check("nha may trong cau DJVN -> kho DJVN1 (%s)" % Gia.sinh_calls,
-          len(Gia.sinh_calls) == 1 and Gia.sinh_calls[0][1] == "DJVN1")
-    # Ngu canh ky lan truoc (ky dong) -> dung ky do, khong hoi lai
+    check("R5A nha may trong cau: khong bi de (%s)" % Gia.sinh_calls, not Gia.sinh_calls)
+    # Saved-context periods (closed or open) no longer pull a chat verdict
+    # into the warehouse either.
     _a = _TT.replace(day=1).isoformat()
     _b = _TT.isoformat()
-    code, body = ask("Thống kê số lượt quét mỗi ca", flag="1", sel=CHAT,
-                     saved={"last_time_from": _a, "last_time_to": _b, "factory_code": "TMS",
-                            "last_entity": "production"})
-    check("ngu canh ky dong: khong hoi lai (%s)" % nguon(body), not body.get("needs_period"))
-    check("ngu canh ky dong: tra kho 1 lan (%s)" % Gia.sinh_calls, len(Gia.sinh_calls) == 1)
-    # Ngu canh ky mo -> ghi chu ky mo
-    code, body = ask("Thống kê số lượt quét mỗi ca", flag="1", sel=CHAT,
-                     saved={"last_time_from": SNAP.isoformat(), "last_time_to": HOM_NAY.isoformat(),
-                            "last_entity": "production"})
-    check("ngu canh ky mo: ghi chu (%s)" % nguon(body),
-          nguon(body) == "tra_kho_ve_duong_cu" and not Gia.sinh_calls)
+    for ten_sv, sv in (("ky dong", {"last_time_from": _a, "last_time_to": _b, "factory_code": "TMS",
+                                    "last_entity": "production"}),
+                       ("ky mo", {"last_time_from": SNAP.isoformat(), "last_time_to": HOM_NAY.isoformat(),
+                                  "last_entity": "production"})):
+        code, body = ask("Thống kê số lượt quét mỗi ca", flag="1", sel=CHAT, saved=sv)
+        check("R5A ngu canh %s: khong bi de (%s)" % (ten_sv, nguon(body)),
+              code == 200 and not Gia.sinh_calls and SO_KHO not in json.dumps(body)
+              and nguon(body) != "tra_kho_ve_duong_cu")
+        sach("R5A ngu canh %s" % ten_sv)
+    # The selector itself choosing tra_kho still runs the warehouse: a
+    # closed-period plan generates SQL once (TMS -> FAC01) and returns the
+    # warehouse rows.
+    tk = {"kind": "data", "tool": "tra_kho", "entity": "warehouse_query",
+          "args": {"factory": "TMS", "from": _a, "to": _b}}
+    code, body = ask("%s mỗi ca quét bao nhiêu lượt?" % THANG_TRUOC.capitalize(), flag="1", sel=tk)
+    check("R5A bo chon tra_kho: sinh SQL 1 lan TMS->FAC01 (%s)" % Gia.sinh_calls,
+          len(Gia.sinh_calls) == 1 and Gia.sinh_calls[0][1] == "FAC01")
+    check("R5A bo chon tra_kho: so kho trong ket qua", SO_KHO in json.dumps(body, ensure_ascii=False))
+    sach("R5A bo chon tra_kho")
 
 
-def co_tat_cases():
+def flag_off_stands_cases():
+    # R5A: with the override block gone, the TRA_KHO_CHAT flag no longer
+    # produces the fixed warehouse-only text (source "chu_de_chi_kho") in
+    # any locale: the selector verdict stands exactly as with the flag on.
     for sel, ten_sel in ((CHAT, "chat"), (None, "None"), ({"kind": "hong"}, "hong")):
         for cau in ("Hôm nay mỗi ca quét bao nhiêu lượt?", "Từ %s đến %s mỗi ca quét bao nhiêu lượt?"
                     % (THANG_TRUOC, THANG_NAY), "%s mỗi ca quét bao nhiêu lượt?" % THANG_TRUOC.capitalize(),
                     "HOM NAY MOI CA QUET BAO NHIEU LUOT"):
-            ten = "co tat %s sel=%s" % (cau[:24], ten_sel)
+            ten = "R5A co tat %s sel=%s" % (cau[:24], ten_sel)
             code, body = ask(cau, flag=None, sel=sel)
             check("%s: HTTP 200 (%s)" % (ten, code), code == 200)
-            check("%s: cau co dinh (%s | %s)" % (ten, nguon(body), text(body)[:80]),
-                  nguon(body) == "chu_de_chi_kho" and text(body) == CAU_CO_DINH)
-            check("%s: cau co dinh khong chu so" % ten, not re.search(r"\d", text(body)))
-            check("%s: 0 SQL, 0 API" % ten, not Gia.sinh_calls and not Gia.api_calls)
+            check("%s: khong cau co dinh kho (%s)" % (ten, nguon(body)),
+                  nguon(body) != "chu_de_chi_kho" and text(body) != CAU_CO_DINH)
+            check("%s: 0 SQL kho, khong so kho" % ten,
+                  not Gia.sinh_calls and SO_KHO not in json.dumps(body))
             sach(ten)
-    # Ngu canh ky -> cung cau co dinh
+    # Saved-context period, flag off: still no fixed warehouse text.
     code, body = ask("Thống kê số lượt quét mỗi ca", flag=None, sel=CHAT,
                      saved={"last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                             "last_entity": "production"})
-    check("co tat ngu canh: cau co dinh (%s)" % nguon(body), nguon(body) == "chu_de_chi_kho")
-    # Tieng Anh
+    check("R5A co tat ngu canh: khong cau co dinh (%s)" % nguon(body), nguon(body) != "chu_de_chi_kho")
+    # English locale, flag off: no fixed English warehouse text either.
     code, body = ask("scan count by shift today", flag=None, sel=CHAT, locale="en")
-    check("co tat locale en: cau tieng Anh (%s)" % text(body)[:60],
-          nguon(body) == "chu_de_chi_kho" and text(body).startswith("Scan counts only exist")
-          and not re.search(r"\d", text(body)))
-    # Co bat nhung tools.yaml khong co muc tra_kho -> nhu co tat (khong dung ke hoach tra_kho rong)
+    check("R5A co tat locale en: khong cau co dinh (%s)" % nguon(body),
+          nguon(body) != "chu_de_chi_kho" and not text(body).startswith("Scan counts only exist"))
+    # Flag on but tools.yaml has no tra_kho entry: no fixed text either;
+    # the selector plan simply stands.
     real_doc = ts._doc
     doc = real_doc()
     stripped = dict(doc, tools=[x for x in doc["tools"] if x.get("name") != "tra_kho"])
@@ -455,12 +464,12 @@ def co_tat_cases():
         code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag="1", sel=CHAT)
     finally:
         ts._doc = real_doc
-    check("co bat, yaml khong tra_kho: cau co dinh (%s)" % nguon(body),
-          nguon(body) == "chu_de_chi_kho" and not Gia.sinh_calls)
-    # Co nhieu dang tat
+    check("R5A yaml khong tra_kho: khong cau co dinh (%s)" % nguon(body),
+          nguon(body) != "chu_de_chi_kho" and not Gia.sinh_calls)
+    # Every off spelling of the flag behaves the same now.
     for v in ("0", "false", "", "off"):
         code, body = ask("Hôm nay mỗi ca quét bao nhiêu lượt?", flag=v, sel=CHAT)
-        check("co=%r -> cau co dinh" % v, nguon(body) == "chu_de_chi_kho")
+        check("R5A co=%r -> khong cau co dinh" % v, nguon(body) != "chu_de_chi_kho")
 
 
 def giu_nguyen_cases():
@@ -501,8 +510,8 @@ def main():
     install()
     try:
         t07_cases()
-        co_bat_cases()
-        co_tat_cases()
+        selector_stands_cases()
+        flag_off_stands_cases()
         giu_nguyen_cases()
         thieu_nha_may_cases()
     finally:
