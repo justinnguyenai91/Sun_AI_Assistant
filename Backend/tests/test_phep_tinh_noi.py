@@ -11,7 +11,9 @@ C. _phep_tinh_cho_bang (app.py): spec bo chon / cot khong co -> du phong tu khoa
    00-06 VN thuoc ngay SX truoc; can_moi_ngay so ngay lich + ghi chu; EN; ghi nguon tang 7; dau vao rac.
 D. Qua /analyze (Groq / planner / Redis / MES gia): about_result truyen phep_tinh vao QA; Groq ban -> khoi ket qua
    van toi nguoi dung; duong data: du bao khi hoi, 0 du bao + 0 lich khi khong hoi; DJVN tu choi co ly do;
-   B53b2rv(1) co cat ghi TRUOC bang moi; B53b2rv(2) entity None + bang khong co cot san luong -> khong nhanh top SL.
+   B53b2rv(1) co cat ghi TRUOC bang moi; B53b2rv(2) entity None + bang khong co cot san luong -> khong nhanh top SL;
+   R5B-V3 D8a/D8b: nhanh top bang cu doc KHUNG phieu (co khung giam + actual_production_qty -> vao nhanh;
+   khong khung -> khong vao), khong con doc cau tho.
 E. Gac: khong phep chia trong _phep_tinh_cho_bang; ket qua du bao luon co chu "du bao"; tu khoa du phong < 0,5 s
    tren cau 20.000 ky tu.
 F. Dot bien: bo chon khong kiem spec / ngay SX theo ngay lich -> ca tuong ung phai HONG.
@@ -355,16 +357,16 @@ def ask2(client, text, plan, sid, saved=None, bang=None, cat=None):
 
 def phan_d():
     install()
-    goc_set, goc_nd = FC.set, chi_ra_top.nhan_dien
-    dem_nd = [0]
+    goc_set, goc_tl = FC.set, chi_ra_top.tra_loi
+    dem_top = [0]
 
     async def set_log(key, value, ttl=3600):
         SET_LOG.append(key)
         await goc_set(key, value, ttl)
 
-    def nd_dem(cau):
-        dem_nd[0] += 1
-        return goc_nd(cau)
+    def tl_dem(spec, rows, locale="vi", ky=None):
+        dem_top[0] += 1
+        return goc_tl(spec, rows, locale, ky=ky)
 
     synthesis.answer_about_result = cap_about
     synthesis.generate_analysis = cap_analysis
@@ -372,7 +374,7 @@ def phan_d():
     appmod._gio_hien_tai = lambda: GIO_CA
     appmod.planner = PlannerSX
     NS["RC"].set = set_log
-    chi_ra_top.nhan_dien = nd_dem
+    chi_ra_top.tra_loi = tl_dem
     try:
         client = TestClient(appmod.app, raise_server_exceptions=False)
         nc = {"factory_code": "TMS", "last_entity": "production", "last_time_from": NGAY, "last_time_to": NGAY}
@@ -414,12 +416,20 @@ def phan_d():
               kq and "TMS" in (kq.get("khong_tinh_duoc") or "") and Lich.goi == [])
         # B53b2rv(2): ngu canh mat entity
         nc_none = {"factory_code": "TMS", "last_time_from": NGAY, "last_time_to": NGAY}
-        dem_nd[0] = 0
+        dem_top[0] = 0
         ask2(client, "symptom nào nhiều nhất", {"kind": "about_result"}, "pt6", saved=nc_none, bang=LOI, cat=False)
-        check("D7 entity None + bang loi -> KHONG di nhanh top san luong (%d)" % dem_nd[0], dem_nd[0] == 0)
-        dem_nd[0] = 0
-        ask2(client, "line nào nhiều nhất", {"kind": "about_result"}, "pt7", saved=nc_none, bang=SX, cat=False)
-        check("D8 entity None + bang co cot san luong -> nhanh top san luong (%d)" % dem_nd[0], dem_nd[0] >= 1)
+        check("D7 entity None + bang loi -> KHONG di nhanh top san luong (%d)" % dem_top[0], dem_top[0] == 0)
+        # R5B-V3 (CAN-S2 1, GS E156): D8 cu ghim loi goi nhan_dien(cau tho) — loi goi do da bo o R5B-V2.
+        # Hop dong moi: nhanh top bang cu doc KHUNG cua phieu (hoac khung_luot() khi ENABLED),
+        # khong doc cau tho: co khung hop le thi vao nhanh, khong khung thi khong vao.
+        khung_top = {"loai_cau": "about_result", "chi_so": ["actual_production_qty"],
+                     "sap_xep": {"chieu": "giam", "nguyen_van": "nhiều nhất"}}
+        dem_top[0] = 0
+        ask2(client, "line nào nhiều nhất", {"kind": "about_result", "khung": khung_top}, "pt7", saved=nc_none, bang=SX, cat=False)
+        check("D8a phieu about_result CO khung (giam, actual_production_qty) + bang co cot san luong -> nhanh top san luong (%d)" % dem_top[0], dem_top[0] >= 1)
+        dem_top[0] = 0
+        ask2(client, "line nào nhiều nhất", {"kind": "about_result"}, "pt7b", saved=nc_none, bang=SX, cat=False)
+        check("D8b phieu about_result KHONG khung -> KHONG di nhanh top (hop dong moi) (%d)" % dem_top[0], dem_top[0] == 0)
 
         # Khong co phep tinh -> KHONG truyen phep_tinh= (ban thay the chu ky cu van chay; loi tester B58 v2)
         async def about_cu(question, rows, locale="vi", source=None):
@@ -430,7 +440,7 @@ def phan_d():
         check("D9 khong phep tinh -> chu ky cu answer_about_result van dung (%s %r)" % (code, b.get("chat_text")),
               code == 200 and bo_khung(b.get("chat_text")) == "tra loi chu ky cu")
     finally:
-        chi_ra_top.nhan_dien = goc_nd
+        chi_ra_top.tra_loi = goc_tl
         NS["RC"].set = goc_set
         appmod._gio_hien_tai = _REAL_GIO
         restore()
