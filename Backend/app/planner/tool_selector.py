@@ -971,8 +971,27 @@ def _phrase_has_name(phrase, frame=None, args=None):
         tokens = _strip_line_segments(tokens, _line_segment_patterns(tokens, frame or {}, args or {}))
         text = " ".join(tokens)
     rest = _GENERIC_OBJECT_WORD_RE.sub(" ", text)
+    # chuan() folds through NFD, which splits Hangul syllables into jamo
+    # the composed generic words above can never match; recompose before
+    # removing them (KHOAN-E138-KHE19).
+    import unicodedata
+    rest = unicodedata.normalize("NFC", rest)
     for w in _GENERIC_OBJECT_WORD_KO:
         rest = rest.replace(w, " ")
+    # Determiner words from the shared config (ontology khung.
+    # object_reference_words, GS E118) name no object either; the short
+    # built-in Korean list above misses some of them, so whole tokens
+    # equal to a config word are dropped as well (KHOAN-E138-KHE19).
+    try:
+        _refs_cfg = _ontology_khung().get("object_reference_words")
+    except Exception:  # noqa: BLE001 - no config -> built-in lists only
+        _refs_cfg = None
+    if isinstance(_refs_cfg, dict):
+        _refs = {unicodedata.normalize("NFC", str(w)).lower()
+                 for _words in _refs_cfg.values() if isinstance(_words, (list, tuple))
+                 for w in _words if str(w).strip()}
+        if _refs:
+            rest = " ".join(tok for tok in rest.split() if tok.lower() not in _refs)
     return bool(re.search(r"[^\W_]", rest))
 
 _BREAKDOWN_WORD_RE = re.compile(r"(?<!\w)(?:theo|by|per|each|every|t\u1eebng|m\u1ed7i)(?!\w)|\uBCC4|\uB9C8\uB2E4", re.IGNORECASE)

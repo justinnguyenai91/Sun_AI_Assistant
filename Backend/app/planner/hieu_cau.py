@@ -1867,7 +1867,21 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     follow_up = out.get("tham_chieu_cau_truoc") is True or _scope_follow_up(out, ctx)
     objects_before = list(out.get("doi_tuong") or []) if clarify_as_data else None
     if follow_up:
+        generic_before = [item for item in (out.get("doi_tuong") or []) if _is_generic_object(item)]
         _fill_objects_from_data_topic(out, ctx)
+        if generic_before:
+            # KHOAN-E138-KHE19: a generic slot the topic just filled keeps
+            # no arg the adapter derived from the generic phrase itself —
+            # that arg would name the phrase ("that machine") as the
+            # equipment code while the frame already names the topic's
+            # specific object. Unfilled generic items keep the old path
+            # (_ask_back_for_generic_object drops their args itself).
+            still_generic = {_fold_word(item.get("nguyen_van"))
+                             for item in (out.get("doi_tuong") or []) if _is_generic_object(item)}
+            filled_generic = [item for item in generic_before
+                              if _fold_word(item.get("nguyen_van")) not in still_generic]
+            if filled_generic:
+                _drop_generic_object_args(obj, filled_generic)
     if clarify_as_data and (not out.get("doi_tuong") or out.get("doi_tuong") == objects_before):
         _keep_ask_back_for_generic_object(obj, k)
         return None
