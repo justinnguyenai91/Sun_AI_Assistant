@@ -1743,6 +1743,12 @@ class Planner:
                 # Fallback: best-effort YYYY-MM-DD prefix
                 return s[:10].replace("/", "-")
 
+            # E138-C5B: defect code/name per group key, for the separate
+            # defectCode/defectName columns of the line x defect-code table.
+            # The symptom dimension itself keeps its combined "CODE - NAME"
+            # value, so existing symptom tables are unchanged.
+            step_symptom_parts: Dict[tuple, Dict[str, Any]] = {}
+
             def aggregate_step(step_alias: str, step_payload: dict) -> Dict[tuple, float]:
                 plan = (step_payload or {}).get("plan") or {}
                 rows = (step_payload or {}).get("rows") or []
@@ -1867,6 +1873,8 @@ class Planner:
                         continue
 
                     key_parts: list[str] = []
+                    _sym_code = None
+                    _sym_name = None
                     for dim in group_dims:
                         dim_val = None
                         
@@ -1899,6 +1907,8 @@ class Planner:
                                 dim_val = name_val
                             elif code_val:
                                 dim_val = code_val
+                            _sym_code = code_val
+                            _sym_name = name_val
                         else:
                             # Standard dimension extraction
                             for p in _candidates_for_dim(dim):
@@ -1949,6 +1959,15 @@ class Planner:
                         if dim == "date" and dim_val:
                             dim_val = _normalize_date_value(dim_val)
                         key_parts.append(dim_val)
+                    # E138-C5B: a row whose line cannot be read is grouped
+                    # under the unknown-line marker when another dimension
+                    # still identifies it; a row no dimension identifies
+                    # is still skipped below, never a null-line row.
+                    if "line" in group_dims:
+                        _li = group_dims.index("line")
+                        if key_parts[_li] == "" and any(
+                                str(x).strip() != "" for i, x in enumerate(key_parts) if i != _li):
+                            key_parts[_li] = "__unknown__"
                     # skip rows that don't have group keys
                     if any(x == "" for x in key_parts):
                         if debug_agg:
@@ -1956,6 +1975,9 @@ class Planner:
                         continue
 
                     key = tuple(key_parts)
+                    if "symptom" in group_dims and _sym_code is not None:
+                        step_symptom_parts.setdefault(
+                            key, {"defectCode": _sym_code, "defectName": _sym_name})
 
                     if op == "count":
                         out[key] = float(out.get(key, 0.0) + 1.0)
@@ -2020,6 +2042,12 @@ class Planner:
                 else:
                     for idx, dim in enumerate(group_dims):
                         row[dim] = key[idx]
+                # E138-C5B: separate defect-code / defect-name columns;
+                # the symptom column keeps its combined "CODE - NAME" value.
+                if "symptom" in group_dims:
+                    _parts = step_symptom_parts.get(key) or {}
+                    row["defectCode"] = _parts.get("defectCode")
+                    row["defectName"] = _parts.get("defectName")
 
                 # base variables from steps
                 base_vars: Dict[str, Any] = {}
@@ -2107,6 +2135,15 @@ class Planner:
             rows_out = _sap_roi_cat(rows_out, order_by, limit)
             self._truoc_cat = (rows_out, _du)
 
+            # E138-C5B: note the unknown-line group instead of dropping it
+            # silently: its defect count is part of the table total.
+            _unknown_rows = [r for r in rows_out
+                             if isinstance(r, dict) and r.get("line") == "__unknown__"]
+            if _unknown_rows:
+                from app.adapters import data_notes as _dn_unknown
+                _n = sum((_chi_so.so(r.get("defect_count")) or 0) for r in _unknown_rows)
+                _dn_unknown.ghi_cau("loi_line_khong_ro",
+                                    n=int(_n) if float(_n).is_integer() else _n)
             out = {"data": rows_out, "count": len(rows_out)}
             if debug_info is not None:
                 out["_debug"] = debug_info
@@ -2247,6 +2284,15 @@ class Planner:
                 if isinstance(_grouped.get("data"), list) and _grouped["data"]:
                     _grouped["data"] = _sap_roi_cat(_grouped["data"], order_by, limit)
                     _grouped["count"] = len(_grouped["data"])
+                # E138-C5B: note the unknown-line group instead of dropping
+                # it silently: its defect count is part of the table total.
+                _unknown_rows = [r for r in (_grouped.get("data") or [])
+                                 if isinstance(r, dict) and r.get("lineCode") == "__unknown__"]
+                if _unknown_rows:
+                    from app.adapters import data_notes as _dn_unknown
+                    _n = sum((_chi_so.so(r.get("defect_count")) or 0) for r in _unknown_rows)
+                    _dn_unknown.ghi_cau("loi_line_khong_ro",
+                                        n=int(_n) if float(_n).is_integer() else _n)
                 return _grouped
 
         # Keep backwards-compatible line-only aggregation

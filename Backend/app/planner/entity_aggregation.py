@@ -11,7 +11,11 @@ columns of another entity. Grouping therefore dispatches on the plan entity:
   plan's declared measure fields and the dimension values read from the
   plan's declared dimension_fields (falling back to the flat field shapes
   the existing line extractor already accepts). A record whose line cannot
-  be read is never emitted as a null-lineCode row.
+  be read is never emitted as a null-lineCode row: when another dimension
+  still identifies it (E138-C5B: its defect code) it lands in the
+  unknown-line group instead. The symptom dimension also carries its
+  defect code and defect name as separate output fields, while the
+  grouping key stays the single symptom value as before.
 - any other entity: a clear error result, never a table carrying another
   entity's columns.
 """
@@ -28,6 +32,11 @@ _FALLBACK_QTY_FIELDS = (
     "qty",
     "quantity",
 )
+
+# E138-C5B: grouping key for defect records whose line cannot be read.
+# Same marker the production line aggregation in planner.py uses for an
+# unreadable line, so no null-lineCode row is ever emitted.
+_UNKNOWN_LINE = "__unknown__"
 
 
 def _get_path(obj: Any, path: str):
@@ -154,7 +163,10 @@ def _dim_value(row: Dict[str, Any], dim: str, fields: Dict[str, Any]):
         value = code or name or row.get("symptom")
         if isinstance(value, dict):
             value = value.get("code") or value.get("name")
-        return value, {"symptom": value}
+        # E138-C5B: the table shows the defect code and the defect name as
+        # separate columns; the grouping key stays the single symptom
+        # value (code when present, else name), so grouping is unchanged.
+        return value, {"symptom": value, "defectCode": code, "defectName": name}
     return None, {}
 
 
@@ -186,16 +198,24 @@ def group_defect_rows(rows: Any, plan: Dict[str, Any], group_by: Any) -> Dict[st
     for row in data:
         key_parts = []
         out_fields: Dict[str, Any] = {}
-        readable = True
-        for dim in dims:
-            value, dim_fields = _dim_value(row, dim, fields)
-            if dim == "line" and value is None:
-                readable = False
-                break
-            key_parts.append(value)
+        dim_values = [_dim_value(row, dim, fields) for dim in dims]
+        line_idx = dims.index("line") if "line" in dims else -1
+        if line_idx >= 0:
+            line_value = dim_values[line_idx][0]
+            if line_value is None or line_value == "":
+                # E138-C5B: a record whose line cannot be read is grouped
+                # under the unknown-line marker when another dimension
+                # still identifies it (e.g. its defect code); a record no
+                # dimension identifies is dropped as before, never emitted
+                # as a null-lineCode row.
+                if any(v is not None and v != ""
+                       for i, (v, _f) in enumerate(dim_values) if i != line_idx):
+                    dim_values[line_idx] = (_UNKNOWN_LINE, {"lineCode": _UNKNOWN_LINE, "lineName": None})
+                else:
+                    continue
+        for _value, dim_fields in dim_values:
+            key_parts.append(_value)
             out_fields.update(dim_fields)
-        if not readable:
-            continue
         key = tuple(key_parts)
         if key not in agg:
             agg[key] = dict(out_fields)
@@ -231,7 +251,15 @@ def group_by_entity(rows: Any, plan: Any, group_by: Any) -> Optional[Dict[str, A
             # aggregation stands, so the totals are not dropped.
             fields = plan.get("dimension_fields") if isinstance(plan.get("dimension_fields"), dict) else {}
             data = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-            if not any(_line_ident(r, fields)[0] is not None for r in data):
-                return None
+            if not any(_line_ident(r, fields)[0] not in (None, "") for r in data):
+                # E138-C5B: no line anywhere still falls back to the
+                # caller's aggregation when no row carries any other
+                # dimension either (grouping would emit nothing); rows
+                # another dimension identifies go to the unknown-line
+                # group in group_defect_rows instead of being dropped.
+                _other = [d for d in dims if d != "line"]
+                if not any(_dim_value(r, d, fields)[0] not in (None, "")
+                           for r in data for d in _other):
+                    return None
         return group_defect_rows(rows, plan, group_by)
     return {"data": [], "count": 0, "error": "khong_cach_gop", "entity": entity}

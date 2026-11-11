@@ -1523,6 +1523,9 @@ _CAU: Dict[str, tuple] = {
                       "반환된 데이터에 %(k)s 코드 %(code)s의 행이 없습니다 — 코드를 확인하거나 이 기간에 발생한 내역이 없는지 확인해 주세요."),
     # --- BAI56 vong 2: ghi chu mes_api_adapter + supply_service (ton kho / loi thanh pham / lenh SX)
     "mes_ngay_khong_ro": ("không rõ ngày", "unknown date", "날짜 불명"),
+    "loi_line_khong_ro": ("Có %(n)s lỗi chưa rõ line (bản ghi lỗi không ghi line) nên gộp vào nhóm không rõ line; tổng số lỗi vẫn đủ, không bỏ dòng nào.",
+                          "%(n)s defects have no line recorded (the defect record carries no line), so they are grouped under unknown line; the defect total is still complete, no row is dropped.",
+                          "라인이 기록되지 않은 불량 %(n)s건이 있어 알 수 없는 라인 그룹으로 묶었습니다. 불량 총합은 그대로이며 행이 누락되지 않았습니다."),
     "mes_loi_tp_chua_khai": ("%(nm)s: chưa khai báo lỗi thành phẩm (process defect) trên MES nên kết quả rỗng/0 này KHÔNG có nghĩa là không có lỗi; lỗi linh kiện của %(nm)s thì có dữ liệu.",
                              "%(nm)s: finished-product defects (process defect) are not declared on the MES, so this empty/0 result does NOT mean there were no defects; part defects of %(nm)s do have data.",
                              "%(nm)s: MES에 완제품 불량(process defect)이 등록되어 있지 않아 이 빈 결과/0은 불량이 없다는 뜻이 아닙니다. %(nm)s의 부품 불량은 데이터가 있습니다."),

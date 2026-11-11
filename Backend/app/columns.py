@@ -68,6 +68,8 @@ _NHAN: Dict[str, Tuple[str, str, str]] = {
     "avgTactTime": ("Tact TB (giây)", "Avg tact (s)", "평균 택트 (초)"),
     "orderCount": ("Số lệnh", "Orders", "지시 수"),
     "defect_count": ("Số lỗi", "Defects", "불량 수"),
+    "defectCode": ("Mã lỗi", "Defect code", "불량 코드"),
+    "defectName": ("Tên lỗi", "Defect name", "불량명"),
     "defect_percent": ("Tỷ lệ lỗi %", "Defect %", "불량률 %"),
     "actual_production_qty": ("Sản lượng", "Output", "생산량"),
     "work_minutes": ("Thời gian làm việc (phút)", "Working time (min)", "작업 시간 (분)"),
