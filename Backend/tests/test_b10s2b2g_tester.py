@@ -6,7 +6,7 @@ Dung lai ha tang gia cua tests/test_b10s2b2g_luot_quet.py (import, khong chay la
  - ke hoach hong (chuoi / so / list / dict thieu truong) khong lam sap /analyze
  - cau san luong khong bi de; cau chao khong hoi ky; guard nha may chay truoc; nha may la -> khong 500
  - ngu canh ky cu: cau co ky khac thi dung ky cua cau; ranh gioi 31/12-01/01
- - co tat: cau co dinh KHONG chua chu so (ca vi va en), khong ro ri token
+ - R5A: khoi de cong cu sau bo chon da bo (1B.5) — co tat khong con cau co dinh kho (vi/en); phieu chat dung nguyen
 Chay:  python tests/test_b10s2b2g_tester.py   (tu thu muc Backend).
 """
 import json
@@ -103,13 +103,14 @@ def analyze():
             code, body = ask(cau, flag=flag, sel=CHAT)
             check("'%s' co=%s: khong cau co dinh / khong hoi ky (%s)" % (cau, flag, nguon(body)),
                   nguon(body) not in ("chu_de_chi_kho", "tra_kho_ve_duong_cu") and not body.get("needs_period"))
-    # co tat: cau co dinh khong chu so, ca khi cau hoi chua so; khong lap lai input (khong ro ri)
+    # R5A: flag off no longer produces the fixed warehouse-only text; the
+    # chat verdict stands and no warehouse SQL runs.
     for cau, loc in (("Lượt quét tháng 8/2026 mỗi ca?", "vi"), ("scan count by shift today", "en"),
                      ("Lượt quét tháng 8/2026 mỗi ca?", "en")):
         code, body = ask(cau, flag=None, sel=CHAT, locale=loc)
         t = text(body)
-        check("co tat %r: cau co dinh, khong chu so, khong echo (%s)" % (cau[:20], t[:50]),
-              nguon(body) == "chu_de_chi_kho" and not any(ch.isdigit() for ch in t) and "script" not in t)
+        check("R5A co tat %r: khong cau co dinh kho, khong SQL kho (%s)" % (cau[:20], t[:50]),
+              nguon(body) != "chu_de_chi_kho" and t != G.CAU_CO_DINH and not G.Gia.sinh_calls)
         sach("co tat %r" % cau[:20])
     # nha may: la / rong / DJVN gia
     for fac in ("XYZ", "", "tms ", "djvn"):
@@ -126,22 +127,22 @@ def analyze():
         check("%s: khong 500 (%s)" % (cau, code), code == 200)
         sach(cau)
         code, body = ask(cau, flag=None, sel=CHAT)
-        check("%s co tat: cau co dinh" % cau, nguon(body) == "chu_de_chi_kho")
-    # Truoc B65-4 luot 2 day la LO HONG DA BIET (cong _data_request_strength chan truoc bo chon, cau khong tu khoa du
-    # lieu -> router chat). Nay bo chon chay truoc, E3 + ky ro rang -> khoi kho: TINH vao ket qua.
+        check("R5A %s co tat: khong cau co dinh" % cau, nguon(body) != "chu_de_chi_kho")
+    # B65-4 vong 2 ghi nhan: cac cau duoi tung di qua E3 + khoi kho. R5A: khoi de da bo — phieu chat dung nguyen.
     for cau, loc in (("lượt quét ngày 31/12/2025", "vi"), ("lượt quét ngày 01/01/2026", "vi"),
                      ("scan count by shift 01/09/2026", "en"), ("Số lượt quét từ 31/12/2025 đến 01/01/2026", "vi"),
                      ("lượt quét hôm nay", "vi"),
                      ("Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét", "vi")):  # T15
         code, body = ask(cau, flag=None, sel=CHAT, locale=loc)
         t = text(body)
-        check("B65-4 %r co tat: cau co dinh chu_de_chi_kho, khong chu so (%s)" % (cau, nguon(body)),
-              code == 200 and nguon(body) == "chu_de_chi_kho" and not any(ch.isdigit() for ch in t))
+        check("R5A B65-4 %r co tat: khong cau co dinh kho, khong SQL kho (%s)" % (cau, nguon(body)),
+              code == 200 and nguon(body) != "chu_de_chi_kho" and t != G.CAU_CO_DINH and not G.Gia.sinh_calls)
         sach("B65-4 %r" % cau)
-    # T15 co bat: toi duoc tra kho (1 lan sinh SQL), ky dong 5/9-20/9/2026
+    # R5A: T15 with the flag on is no longer re-routed by app code; the
+    # chat verdict stands and the warehouse is not queried.
     code, body = ask("Tra trong kho dữ liệu: từ 5/9 đến 20/9/2026 mỗi ca quét", flag="1", sel=CHAT)
-    check("B65-4 T15 co bat -> tra kho 1 lan (%s %s)" % (code, G.Gia.sinh_calls),
-          code == 200 and len(G.Gia.sinh_calls) == 1)
+    check("R5A B65-4 T15 co bat: khong bi de sang kho (%s %s)" % (code, G.Gia.sinh_calls),
+          code == 200 and len(G.Gia.sinh_calls) == 0 and nguon(body) != "tra_kho_ve_duong_cu")
     sach("B65-4 T15 co bat")
     # Khong ky: hoi ky (luat moi so lieu can ky), khong cau co dinh, khong chat xa giao
     code, body = ask("Mỗi ca quét bao nhiêu lượt?", flag=None, sel=CHAT)
@@ -157,7 +158,7 @@ def analyze():
     code, body = ask("%s mỗi ca quét bao nhiêu lượt?" % G.THANG_TRUOC.capitalize(), flag="1", sel=CHAT,
                      saved={"last_time_from": G.SNAP.isoformat(), "last_time_to": G.HOM_NAY.isoformat(),
                             "last_entity": "production"})
-    check("cau co ky dong + ngu canh ky mo: tra kho (%s)" % nguon(body), len(G.Gia.sinh_calls) == 1)
+    check("R5A cau co ky dong + ngu canh ky mo: khong bi de sang kho (%s)" % nguon(body), len(G.Gia.sinh_calls) == 0)
     # ngu canh hong: chi co mot dau moc / kieu la -> khong 500, coi nhu khong ky
     for sv in ({"last_time_from": "2026-08-01"}, {"last_time_from": "x", "last_time_to": "y"},
                {"last_time_from": 5, "last_time_to": None}, {"last_time_from": "", "last_time_to": ""}):
@@ -224,11 +225,11 @@ def vong4():
         code, body = ask(cau, flag=None, sel=CHAT)
         check("v4 %r: khong 500 (%s)" % (cau, code), code == 200)
         sach("v4 %r" % cau)
-    # khong thuc the khac: luot quet van vao nhanh (co tat cau co dinh; khong ky -> hoi ky)
+    # khong thuc the khac: R5A — phieu chat dung nguyen, khong cau co dinh kho (khong ky -> hoi ky o nhom duoi)
     for cau in ("số lượt quét tháng 9 theo line", "luot quet theo model thang 9", "how many scans last month",
                 "số lần quét tem theo máy tháng 9"):
         code, body = ask(cau, flag=None, sel=CHAT)
-        check("v4 khong thuc the %r co tat: cau co dinh (%s)" % (cau, nguon(body)), nguon(body) == "chu_de_chi_kho")
+        check("R5A v4 khong thuc the %r co tat: khong cau co dinh (%s)" % (cau, nguon(body)), nguon(body) != "chu_de_chi_kho")
         sach("v4 %r" % cau)
     # ("luot quet moi ca" khong ky -> cong tro chuyen chan truoc bo chon, nhu prod; gioi han PM da ghi)
     for cau in ("số lượt quét theo line",):
