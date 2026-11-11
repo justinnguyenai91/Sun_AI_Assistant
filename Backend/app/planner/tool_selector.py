@@ -3147,6 +3147,25 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
                 plan = {"kind": "about_result"}
     plan = _reason_about_table(plan, user_input, ctx)
     _frame = kq.get("khung") if isinstance(kq.get("khung"), dict) else (khung_luot() or {})
+    # E138-R5C V2: the plan's frame carries this turn's stated intent. The
+    # validated frame is rebuilt from the checked fields, so a y_dinh the
+    # ticket stated would otherwise be lost here (and a stale one from an
+    # earlier turn could leak in through khung_luot()): the source is the
+    # answer's own khung, never a guess. When the frame is this turn's own
+    # (kq["khung"]), the intent is set on it directly so the period
+    # reconcile below still mirrors thoi_gian into the same object the
+    # plan carries; a frame borrowed from an earlier turn is copied, never
+    # mutated, and a stale intent on it is dropped.
+    _yd = (obj.get("khung") or {}).get("y_dinh") if isinstance(obj.get("khung"), dict) else None
+    if isinstance(_yd, str) and _yd.strip():
+        if isinstance(kq.get("khung"), dict):
+            _frame["y_dinh"] = _yd.strip()
+        elif isinstance(_frame, dict):
+            _frame = dict(_frame, y_dinh=_yd.strip())
+        else:
+            _frame = {"y_dinh": _yd.strip()}
+    elif isinstance(_frame, dict) and "y_dinh" in _frame:
+        _frame = {k: v for k, v in _frame.items() if k != "y_dinh"}
     plan = _align_tool_with_frame_metrics(plan, _frame)
     if plan.get("kind") == "about_result":
         # Note the display mode HERE, before the early returns below (ambiguous ask,

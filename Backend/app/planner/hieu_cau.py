@@ -1853,6 +1853,13 @@ def _kiem_khung(obj: Any, cau: Any, ctx: dict, khung_truoc: Any) -> Optional[Dic
     out = _kiem(gop, cau, ctx)
     if out is None:
         return None
+    # E138-R5C V2: the ticket's stated intent rides the validated frame to
+    # the plan (D1 exempts khung.y_dinh == "kiem_tra_ke_hoach"). The ticket
+    # contract already constrains the value; the frame only carries it, so
+    # any non-empty label is kept verbatim, like cum_ky_nguyen_van.
+    _yd = k.get("y_dinh")
+    if isinstance(_yd, str) and _yd.strip():
+        out["y_dinh"] = _yd.strip()
     out["kind"] = frame_kind
     _dat_cau_hoa(cau)
     cau_chuan = _chuan(cau if isinstance(cau, str) else "")

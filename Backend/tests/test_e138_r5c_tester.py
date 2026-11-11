@@ -15,7 +15,7 @@ from datetime import date
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, BACKEND)
 for k, v in (("BACKEND", "groq"), ("API_KEYS", "x"), ("RATE_LIMIT", "10"), ("ALLOW_ORIGINS", "x"), ("PORT", "1"),
-             ("GROQ_API_KEY", ""), ("MES_BASE_URL", "http://127.0.0.1:9")):
+             ("GROQ_API_KEY", ""), ("MES_BASE_URL", "http://127.0.0.1:9"), ("TOOL_SCHEMA_ENABLED", "true")):
     os.environ.setdefault(k, v)
 
 # groq_keys.py thieu trong goi cat (nhu e138r2): stub chi de import duoc; moi cuoc goi Groq that se no.
@@ -165,10 +165,97 @@ def phan_ratchet():
           and 'merged_ctx.get("factory")) or _fc_phieu' in src)
 
 
+def phan_y_dinh():
+    # E138-R5C V2: y_dinh cua phieu di het duong toi tool_plan["khung"]
+    # (ticket -> to_legacy_obj -> kiem_khung -> select()). Groq gia chi
+    # tra phieu / cau cu da viet tay; ky tuong lai giai tu cau that.
+    import asyncio as _asyncio
+    import copy as _copy
+    import json as _json
+    from app.planner import ticket_adapter as _ta
+    from app.planner.hieu_cau import kiem_khung as _kk
+    from app.planner import tool_selector as _ts
+    q = "k\u1ebf ho\u1ea1ch s\u1ea3n l\u01b0\u1ee3ng TMS n\u0103m sau"
+    ticket = {"loai_cau": "du_lieu", "cong_cu": "san_luong", "chi_so": ["san_luong"],
+              "y_dinh": "kiem_tra_ke_hoach", "nha_may": "TMS",
+              "thoi_gian": {"nguyen_van": "n\u0103m sau"}, "doi_tuong": [], "pham_vi": [],
+              "chia_theo": [], "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+              "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+              "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+              "tham_chieu": "khong", "thieu": [],
+              "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    legacy = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+              "khung": {"y_dinh": "kiem_tra_ke_hoach",
+                        "thoi_gian": {"kieu": "ky_lich", "nguyen_van": "n\u0103m sau"}}}
+    check("V2a adapter chep y_dinh vao khung",
+          (_ta.to_legacy_obj(_copy.deepcopy(ticket)).get("khung") or {}).get("y_dinh") == "kiem_tra_ke_hoach")
+    _tk = _copy.deepcopy(ticket)
+    _tk.pop("y_dinh")
+    check("V2b adapter khong y_dinh -> khung khong co",
+          "y_dinh" not in (_ta.to_legacy_obj(_tk).get("khung") or {}))
+    check("V2c kiem_khung giu y_dinh",
+          (_kk(_ta.to_legacy_obj(_copy.deepcopy(ticket)), q, {}) or {}).get("y_dinh") == "kiem_tra_ke_hoach")
+    check("V2d kiem_khung khong y_dinh -> frame khong co",
+          "y_dinh" not in (_kk(_ta.to_legacy_obj(_tk), q, {}) or {}))
+    _stub_chat = _stub.chat_async
+    _stub_keys = _stub.has_keys
+
+    async def _fake(payload, timeout=None):
+        return {"choices": [{"message": {"content": _json.dumps(_fake.reply)}, "finish_reason": "stop"}]}
+
+    _stub.chat_async = _fake
+    _stub.has_keys = lambda: True
+
+    def _sel(reply):
+        _fake.reply = reply
+        _ts._khung_luot.set(None)
+        return _asyncio.new_event_loop().run_until_complete(_ts.select(q, {}, "vi"))
+
+    try:
+        p = _sel(_copy.deepcopy(ticket))
+        check("V2e select(ticket) giu y_dinh",
+              isinstance(p, dict) and (p.get("khung") or {}).get("y_dinh") == "kiem_tra_ke_hoach", p)
+        check("V2f D1 khong chan phieu ke hoach",
+              appmod._cau_ky_tuong_lai("vi", TODAY, p) is None,
+              appmod._cau_ky_tuong_lai("vi", TODAY, p))
+        p2 = _sel(_copy.deepcopy(legacy))
+        check("V2g select(legacy) giu y_dinh",
+              isinstance(p2, dict) and (p2.get("khung") or {}).get("y_dinh") == "kiem_tra_ke_hoach", p2)
+        check("V2h D1 khong chan cau cu co y_dinh",
+              appmod._cau_ky_tuong_lai("vi", TODAY, p2) is None)
+        _tk2 = _copy.deepcopy(ticket)
+        _tk2.pop("y_dinh")
+        p3 = _sel(_tk2)
+        check("V2i select(ticket khong y_dinh) -> khung khong co y_dinh",
+              isinstance(p3, dict) and "y_dinh" not in (p3.get("khung") or {}), p3)
+        _m3 = appmod._cau_ky_tuong_lai("vi", TODAY, p3)
+        check("V2j D1 van chan khi khong co y_dinh",
+              _m3 is not None and "ch\u01b0a" in _m3, _m3)
+        _ts._khung_luot.set(None)
+        _luot = {"obj": _copy.deepcopy(legacy),
+                 "khung": {"kind": "data", "chu_the": "san_xuat", "tool": "san_luong", "args": {}}}
+        p4 = _asyncio.new_event_loop().run_until_complete(_ts.select(q, {}, "vi", luot=_luot))
+        check("V2k select(luot, frame loc thieu y_dinh) van giu y_dinh",
+              isinstance(p4, dict) and (p4.get("khung") or {}).get("y_dinh") == "kiem_tra_ke_hoach", p4)
+        _stale = {"kind": "data", "chu_the": "san_xuat", "y_dinh": "kiem_tra_ke_hoach"}
+        _ts._khung_luot.set(_stale)
+        _luot2 = {"obj": {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}}}
+        p5 = _asyncio.new_event_loop().run_until_complete(_ts.select(q, {}, "vi", luot=_luot2))
+        check("V2l y_dinh cu khong ro sang plan moi",
+              isinstance(p5, dict) and "y_dinh" not in (p5.get("khung") or {}), p5)
+        check("V2m frame luot truoc khong bi sua",
+              _stale.get("y_dinh") == "kiem_tra_ke_hoach", _stale)
+    finally:
+        _stub.chat_async = _stub_chat
+        _stub.has_keys = _stub_keys
+        _ts._khung_luot.set(None)
+
+
 def main():
     phan_d1()
     phan_d2()
     phan_d3()
+    phan_y_dinh()
     phan_ratchet()
     print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     return 1 if fails else 0

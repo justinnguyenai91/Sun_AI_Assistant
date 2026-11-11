@@ -591,6 +591,11 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
     chi_so = _str_list(ticket.get("chi_so"))
     if chi_so:
         frame["chi_so"] = chi_so
+    # E138-R5C V2: carry the ticket's stated intent into the legacy frame;
+    # D1 reads it from the plan's khung, so dropping it here would lose the
+    # exemption for a plan-check question.
+    if _str(ticket.get("y_dinh")):
+        frame["y_dinh"] = _str(ticket.get("y_dinh"))
     chia_theo = _str_list(ticket.get("chia_theo"))
     if chia_theo:
         frame["chieu"] = chia_theo
