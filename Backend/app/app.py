@@ -6157,7 +6157,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     analysis_text = None
                 # R4: the previous question joins the analysis prompt only for a follow-up ticket (khung.tham_chieu_cau_truoc).
                 _ticket_r4 = locals().get("tool_plan")
-                _frame_r4 = _ticket_r4.get("khung") if isinstance(_ticket_r4, dict) else {}
+                _frame_r4 = (_ticket_r4.get("khung") if isinstance(_ticket_r4, dict) else None) or {}
                 from app.planner import rerun as _rerun_mod_r4
                 _prev_question_r4 = (_rerun_mod_r4.target_question(locals().get("saved_ctx"), _pending_for_rerun)
                                  if _frame_r4.get("tham_chieu_cau_truoc") is True else None)
