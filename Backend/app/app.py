@@ -5119,7 +5119,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 }
         _fc_args = _resolve_turn_factory(tool_plan)  # E138-R2 (B11): planner fills params.factoryCode from context only
         if _fc_args:
-            planner_request["context"] = dict(merged_ctx, factoryCode=_fc_args)
+            planner_request["context"] = dict(planner_request.get("context") or {}, factoryCode=_fc_args)  # E150: merged_ctx exists only on the guard branch
 
         # B65-7 turn 2 (1860/1861): machine code/name -> CHECK in the warehouse catalogue of the turn factory (E138-R2: args.factory, never raw text); ambiguous / off -> ask back, error -> old path.
         _ma_go_kq = None
