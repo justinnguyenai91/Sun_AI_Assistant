@@ -4303,7 +4303,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # câu đều để query rewriter phân loại (kind=other -> vẫn trả lời hội thoại).
             # Đánh đổi: thêm một lượt gọi rewriter cho mỗi câu trong phiên có ngữ cảnh.
             _strength = _data_request_strength(user_input)
-            # Nhac ten nha may da biet ("cua DJVN", "TMS") = chac chan hoi du lieu. (E138-R2: duong du phong, giu nguyen.)
+            # A known factory name in the text means a data question (E138-R2: selector-off fallback path, unchanged).
             if _strength != "strong":
                 if _first_factory_code(user_input):
                     _strength = "strong"
@@ -4798,7 +4798,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "chat_text": ask_tv,
                     "session_id": session_id,
                 })
-            # Nha may (E138-R2): args.factory > phien. Khong co -> hoi lai (luat cung 6), khong doan
+            # Factory (E138-R2): args.factory > session. None -> ask back (hard rule 6), never guess.
             _fc_tv = _resolve_turn_factory(_tv_args, factory_code, (saved_ctx or {}).get("factory_code"))
             if not _fc_tv or not _is_fc(_fc_tv):
                 ask = _hoi_nha_may(locale)
@@ -5122,7 +5122,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _fc_args:
             planner_request["context"] = dict(merged_ctx, factoryCode=_fc_args)
 
-        # B65-7 luot 2 (1860/1861): ma/ten may -> KIEM trong danh muc kho cua nha may luot (E138-R2: args.factory, khong doc cau tho); mo ho / lac -> hoi lai, loi -> duong cu.
+        # B65-7 turn 2 (1860/1861): machine code/name -> CHECK in the warehouse catalogue of the turn factory (E138-R2: args.factory, never raw text); ambiguous / off -> ask back, error -> old path.
         _ma_go_kq = None
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
@@ -5175,8 +5175,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         try:
             from app.planner import ten_goi_map as _tgm
 
-            # E138-R2: nha may luot = args.factory; khong doc cau tho (token trung ten nha may khac trong cum
-            # doi tuong khong duoc doi pham vi). Nha may phien da nam trong context sau merge (test_ten_goi_map).
+            # E138-R2: turn factory = args.factory; raw text is not read (a token matching another factory name in the
+            # object phrase must not change scope). The session factory is already in the merged context (test_ten_goi_map).
             _mc = planner_request.get("context") or {}
             _fc_tg = _resolve_turn_factory(tool_plan, _mc.get("factoryCode"), _mc.get("factory"))
             _tg = _tgm.tim_ten_goi(user_input, _fc_tg, chon=context.get("ten_goi")) if _fc_tg else None
