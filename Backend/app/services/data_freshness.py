@@ -337,6 +337,28 @@ _OUT_YEAR_GLUED = re.compile(
 # Moc thoi gian TUONG DOI chi la loi khi gan voi do moi / pham vi du lieu ("cap nhat den hom qua", "data up to
 # last year", "작년까지") — mot minh "hom nay" / "today" la xa giao ("Hom nay ban the nao?") nen KHONG chan.
 # Manh: tu dung duoc voi dong tu cap nhat. Yeu ("nay", "now", "hien tai", "현재"): chi khi dung ngay sau "den/until/까지".
+# Moc TUONG LAI: LLM hua "du lieu se cap nhat tuan sau" cung la moc bia nhu "den hom qua".
+# "sau" khong theo "khi/do": "cap nhat hang nam sau khi chot so" la quy trinh, khong phai moc.
+# "ngay mai" / "tonight" nam o phan manh nhung cung la tuong lai: chi dung de phan loai
+# moc khi xet mien nhac lai (B58 H-1), khong doi ngon ngu cua _REL_STRONG.
+_REL_FUTURE = (
+    r"\bngay\s+mai\b|\btonight\b|"
+    r"\bngay\s+kia\b|\b(?:tuan|thang|nam|quy)\s+(?:sau(?!\s+(?:khi|do))|toi|ke\s+tiep|tiep\s+theo)\b|"
+    r"\bsap\s+toi\b|\bthoi\s+gian\s+toi\b|\b(?:vai|may|mot\s+vai)\s+(?:ngay|hom|tuan|thang)\s+(?:toi|nua)\b|"
+    r"\b(?:tomorrow|tmr)\b|\b(?:next|coming|upcoming)\s+(?:few\s+)?(?:days?|weeks?|weekend|months?|quarters?|years?)\b|"
+    r"\bin\s+(?:a\s+)?(?:few|couple\s+of|several)\s+(?:days?|weeks?|months?|hours?)\b|"
+    r"\blater\s+(?:today|tonight|this\s+(?:week|month|year))\b|"
+    # B58b: "sang tuan/nam" = "tuan/nam sau"; "tuan ke" (khong phai "tuan ke hoach/ke toan"); "bua sau".
+    r"\bsang\s+(?:tuan|thang|nam|quy)\b|\btuan\s+ke\b(?!\s+(?:hoach|toan))|\bbua\s+sau\b(?!\s+(?:khi|do))|"
+    # Ten thu + toi/sau/nay. Da gap dau nen de trung: "thu tu nay/sau" = "thu tu" (trinh tu) -> "thu tu" chi
+    # nhan "toi"; "hinh chu nhat" khong phai chu nhat; "CN" (cong nhan) chi nhan "toi".
+    r"\bthu\s+(?:[2-7]|hai|ba|nam|sau|bay)\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bthu\s+tu\s+toi\b|"
+    r"(?<!hinh\s)\bchu\s+nhat\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bcn\s+toi\b|"
+    r"\b(?:next|coming|this\s+coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|"
+    # 다음 주/달: chi khi theo sau la tro tu / ranh — "다음 주요 데이터" (= cac du lieu chinh sau day) giu.
+    r"내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|"
+    r"다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])")
+
 _REL_STRONG = (
     r"\bhom\s+(?:nay|qua|kia|truoc)\b|\bbua\s+(?:nay|qua|truoc)\b|\bngay\s+mai\b|"
     r"\b(?:tuan|thang|nam|quy)\s+(?:truoc|nay|qua|ngoai|roi|vua\s+roi|vua\s+qua)\b|\bgan\s+day\b|\bmoi\s+day\b|"
@@ -347,24 +369,7 @@ _REL_STRONG = (
     r"\b(?:year|month)[\s\-]to[\s\-]date\b|"
     r"\b(?:start|end|beginning|middle)\s+of\s+(?:the|this|last)\s+(?:week|month|quarter|year)\b|"
     r"어제|그제|그저께|오늘|작년|올해|금년|전년|지난|이번\s*(?:달|주|해|분기)|최근|전월|전주|금월|금주|"
-    r"며칠\s*전|몇\s*(?:일|주|달|개월|년)\s*전|월초|월말|연초|연말|" + (
-        # Moc TUONG LAI: LLM hua "du lieu se cap nhat tuan sau" cung la moc bia nhu "den hom qua".
-        # "sau" khong theo "khi/do": "cap nhat hang nam sau khi chot so" la quy trinh, khong phai moc.
-        r"\bngay\s+kia\b|\b(?:tuan|thang|nam|quy)\s+(?:sau(?!\s+(?:khi|do))|toi|ke\s+tiep|tiep\s+theo)\b|"
-        r"\bsap\s+toi\b|\bthoi\s+gian\s+toi\b|\b(?:vai|may|mot\s+vai)\s+(?:ngay|hom|tuan|thang)\s+(?:toi|nua)\b|"
-        r"\b(?:tomorrow|tmr)\b|\b(?:next|coming|upcoming)\s+(?:few\s+)?(?:days?|weeks?|weekend|months?|quarters?|years?)\b|"
-        r"\bin\s+(?:a\s+)?(?:few|couple\s+of|several)\s+(?:days?|weeks?|months?|hours?)\b|"
-        r"\blater\s+(?:today|tonight|this\s+(?:week|month|year))\b|"
-        # B58b: "sang tuan/nam" = "tuan/nam sau"; "tuan ke" (khong phai "tuan ke hoach/ke toan"); "bua sau".
-        r"\bsang\s+(?:tuan|thang|nam|quy)\b|\btuan\s+ke\b(?!\s+(?:hoach|toan))|\bbua\s+sau\b(?!\s+(?:khi|do))|"
-        # Ten thu + toi/sau/nay. Da gap dau nen de trung: "thu tu nay/sau" = "thu tu" (trinh tu) -> "thu tu" chi
-        # nhan "toi"; "hinh chu nhat" khong phai chu nhat; "CN" (cong nhan) chi nhan "toi".
-        r"\bthu\s+(?:[2-7]|hai|ba|nam|sau|bay)\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bthu\s+tu\s+toi\b|"
-        r"(?<!hinh\s)\bchu\s+nhat\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bcn\s+toi\b|"
-        r"\b(?:next|coming|this\s+coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|"
-        # 다음 주/달: chi khi theo sau la tro tu / ranh — "다음 주요 데이터" (= cac du lieu chinh sau day) giu.
-        r"내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|"
-        r"다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])"))
+    r"며칠\s*전|몇\s*(?:일|주|달|개월|년)\s*전|월초|월말|연초|연말|" + _REL_FUTURE)
 # Moc tuong lai MO ("mai", "som", "soon"): chi tinh khi cau co tro tu tuong lai ("se/will/예정") — "som nhat",
 # "as soon as" la cach noi, khong phai hua ngay cap nhat.
 # "on Monday" / "월요일에" cung la moc mo: "we met on Monday" la ke chuyen, chi chan khi co will/예정/겠.
@@ -387,6 +392,7 @@ _FRESH_VERB = re.compile(
     r"bao\s+gom|"
     r"업데이트|갱신|반영|학습|최신|동기화|없|있습니다|있어요")
 _REL_STRONG_RX = re.compile(_REL_STRONG)
+_REL_FUTURE_RX = re.compile(_REL_FUTURE)
 # "den / until" + toi da 3 tu dem ("het", "the end of") + moc (manh hoac yeu).
 _FRESH_UNTIL = re.compile(
     r"\b(?:den|toi|cho\s+den|tinh\s+den|until|till|through|thru|up\s*to|as\s+of|as\s+at|since)"
@@ -411,6 +417,27 @@ def _relative_freshness(t: str) -> bool:
     return False
 
 
+def _chi_nhac_lai_moc(reply: str, cau_hoi: Any) -> bool:
+    """True khi loi duy nhat cua cau tra loi la moc tuong doi, moi moc do deu la cum
+    da co trong cau hoi (so chuoi da gap dau) va khong moc nao la moc tuong lai.
+    Moc tuong lai mo kem tro tu tuong lai cung khong duoc mien (H-1 = a)."""
+    if not isinstance(cau_hoi, str) or not cau_hoi.strip():
+        return False
+    t = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(reply))
+    q = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(cau_hoi))
+    if not q.strip():
+        return False
+    if _FUTURE_SOFT.search(t) and _FUTURE_AUX.search(t):
+        return False
+    moc = [m.group(0) for m in _REL_STRONG_RX.finditer(t)]
+    if not moc:
+        return False
+    for m in moc:
+        if _REL_FUTURE_RX.search(m) or m.strip() not in q:
+            return False
+    return True
+
+
 def _has_unsourced_fact(reply: str) -> Optional[str]:
     """Ly do (de ghi log) neu cau chat co ngay / nam / ky / con so khong co nguon; None neu sach."""
     # Bo ky tu vo hinh (Cf: ZWSP, WJ, SHY...) — "hom​qua" khong duoc lach bo loc; o day thien ve chan.
@@ -430,12 +457,15 @@ def _has_unsourced_fact(reply: str) -> Optional[str]:
     return None
 
 
-def guard_chat_reply(reply: Any, locale: Any) -> Any:
-    """Cau chat xa giao (LLM) co ngay / nam / con so -> thay bang cau co dinh. Luat 5: so chi tu du lieu."""
+def guard_chat_reply(reply: Any, locale: Any, cau_hoi: Any = None) -> Any:
+    """Cau chat xa giao (LLM) co ngay / nam / con so -> thay bang cau co dinh. Luat 5: so chi tu du lieu.
+    Giu cau LLM khi moc tuong doi duy nhat trong cau chi la nhac lai cum thoi gian cua cau hoi (H-1)."""
     if not isinstance(reply, str) or not reply.strip():
         return reply
     why = _has_unsourced_fact(reply)
     if not why:
+        return reply
+    if why == "moc_tuong_doi" and _chi_nhac_lai_moc(reply, cau_hoi):
         return reply
     logger.info("[B58] chat tu neu %s -> thay cau co dinh: %r", why, reply[:160])
     return ktl.cau("df_co_dinh", locale)

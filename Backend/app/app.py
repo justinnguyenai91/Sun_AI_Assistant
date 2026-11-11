@@ -3684,7 +3684,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B58 luat 5: loc NGAY TAI DAY chu khong o tung noi goi — moi nhanh chat (xa giao, gate,
                 # rewriter, hoi-dap khong bang, nhanh moi sau nay) deu nhan cau da loc truoc save_message.
                 from app.services import data_freshness as _fresh_g
-                return _fresh_g.guard_chat_reply(_raw, locale)
+                return _fresh_g.guard_chat_reply(_raw, locale, text)
             except Exception as e:
                 logger.warning("Chat LLM khong phan hoi (%s): tra loi mac dinh", type(e).__name__)
                 return ktl.cau("chat_ban", context.get("locale", "vi"))
