@@ -1639,6 +1639,7 @@ UNIT = [
     ("E150 end-to-end /analyze: new session, UI DJVN, question names TMS (planner / danh_muc / dem_serial x intents x vi/en/ko), 168 cases", ["tests/test_e150_analyze_e2e.py"], ""),
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),
     ("E138-R1 V3: hai cong hoi lai (nha may / ky) o ca hai thu tu, vi/en/ko; luot hoi lai chi ghi o co span; ca hai cong dung chung mot ham quyet dinh; 3 dot bien, 29 ca", ["tests/test_e138r1v3.py"], ""),
+    ("KHOAN-E138-R4-C4: resolved ticket summary in analysis prompt (R4) + turn-level MES error merge (C-4); 58 ca", ["tests/test_e138r4c4.py"], ""), 
     ("MUSE E138-R3: danh_muc/dem_serial parameters from the LLM frame (list/parent args, phrase-only matching, listing mode, ticket chia_theo mapping), 35 cases", ["tests/test_e138r3_tham_so.py"], ""),
     ("MUSE E138-R3 V4: end-to-end /analyze catalogue chain — fake selector returns a ticket, real select/adapter/validate/app, danh_muc receives list/parent/factory, 20 cases", ["tests/test_e138r3v4_analyze_e2e.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.

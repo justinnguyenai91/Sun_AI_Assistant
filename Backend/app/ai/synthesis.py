@@ -419,14 +419,58 @@ def _reply_language_rule(locale: str | None) -> str:
     return ""
 
 
+def resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi: bool) -> str:
+    """Ticket summary for the analysis prompt (R4): only already-resolved values.
+
+    tool (internal name, never shown to the user) / factory (display name) /
+    period / group_by come from the ticket and the executed plan; nothing is
+    re-read from the raw question and nothing is guessed. The previous question
+    is added only when the ticket is a follow-up (khung.tham_chieu_cau_truoc),
+    verbatim. Empty when there is nothing to show.
+    """
+    from app.planner.factory_registry import user_facing_factories as _uff
+    _ticket = tool_plan if isinstance(tool_plan, dict) else {}
+    _plan = execution_plan if isinstance(execution_plan, dict) else {}
+    _filters = _plan.get("filters") if isinstance(_plan.get("filters"), dict) else {}
+    _bits = []
+    if _ticket.get("tool"):
+        _bits.append(("công cụ (tên nội bộ, không in cho người dùng) " if is_vi else "tool (internal name, do not show to the user) ") + str(_ticket["tool"]))
+    _factories = _uff([_filters.get("factoryCode")])
+    if _factories:
+        _bits.append(("nhà máy " if is_vi else "factory ") + _factories[0])
+    _from_date, _to_date = str(_filters.get("from") or "").strip(), str(_filters.get("to") or "").strip()
+    if _from_date or _to_date:
+        _bits.append(("kỳ " if is_vi else "period ") + (_from_date + " .. " + _to_date if _from_date and _to_date else _from_date or _to_date))
+    _group_by = _plan.get("group_by")
+    _group_by = _group_by if isinstance(_group_by, list) else ([_group_by] if _group_by else [])
+    if _group_by:
+        _bits.append(("nhóm theo " if is_vi else "group by ") + ", ".join(str(x) for x in _group_by))
+    if not _bits:
+        return ""
+    _block = (("TÓM TẮT PHIẾU ĐÃ GIẢI (chỉ dùng các giá trị này, không suy thêm): " if is_vi else
+              "RESOLVED TICKET SUMMARY (use only these values, do not infer more): ")
+             + "; ".join(_bits) + ".")
+    _frame = _ticket.get("khung") if isinstance(_ticket.get("khung"), dict) else {}
+    _prev_question = str(previous_question or "").strip()
+    if _frame.get("tham_chieu_cau_truoc") is True and _prev_question:
+        _block += (("\nCâu hỏi trước đó (câu nối tiếp, chỉ dùng nguyên văn): " if is_vi else
+                    "\nPrevious question (follow-up, use verbatim): ") + _prev_question)
+    return _block
+
+
 def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
                         insights: dict | None, period: str | None = None,
                         data_text: str | None = None, data_note: str | None = None,
-                        source: dict | None = None, nd: dict | None = None, phep_tinh: dict | None = None) -> str:
+                        source: dict | None = None, nd: dict | None = None, phep_tinh: dict | None = None,
+                        tool_plan: dict | None = None, execution_plan: dict | None = None,
+                        previous_question: str | None = None) -> str:
     is_vi = _ktl_ngon.ngon_ngu(locale) == 0
     total = len(rows)
     parts = []
     parts.append(("Câu hỏi của người dùng: " if is_vi else "User question: ") + str(user_input))
+    _summary = resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi)
+    if _summary:
+        parts.append(_summary)
     parts.append(("Loại dữ liệu: " if is_vi else "Data entity: ") + str(entity))
     if data_text is None:
         data_text, data_note = _rows_for_prompt(rows, SYNTHESIS_MAX_DATA_CHARS, is_vi, locale)
@@ -804,6 +848,9 @@ async def generate_analysis(
     source: dict | None = None,
     nhan_dinh: dict | None = None,
     phep_tinh: dict | None = None,
+    tool_plan: dict | None = None,
+    execution_plan: dict | None = None,
+    previous_question: str | None = None,
 ) -> str | None:
     """Return an analytical narrative for the fetched data, or None (non-fatal) on any failure.
 
@@ -828,7 +875,9 @@ async def generate_analysis(
         text, note = _rows_for_prompt(rows, max_chars, is_vi, locale)
         da_gui["note"] = note
         return _build_user_message(user_input, rows, entity, locale, insights, period,
-                                   data_text=text, data_note=note, source=source, nd=nd, phep_tinh=phep_tinh)
+                                   data_text=text, data_note=note, source=source, nd=nd, phep_tinh=phep_tinh,
+                                   tool_plan=tool_plan, execution_plan=execution_plan,
+                                   previous_question=previous_question)
 
     kq = await _fit_and_call(system, build, "phan tich")
     _ghi_nguon_prompt(nd, da_gui.get("note"), is_vi)
@@ -923,7 +972,9 @@ def _source_note(source: dict | None, is_vi: bool) -> str:
     """Noi ro bang vua xem lay tu dau, de LLM khong phai doan."""
     if not isinstance(source, dict):
         return ""
-    fac = str(source.get("factory") or "").strip()
+    from app.planner.factory_registry import user_facing_factories as _uff
+    _shown_factories = _uff([source.get("factory")])
+    fac = _shown_factories[0] if _shown_factories else ""
     d_from = str(source.get("from") or "").strip()
     d_to = str(source.get("to") or "").strip()
     ent = str(source.get("entity") or "").strip()
