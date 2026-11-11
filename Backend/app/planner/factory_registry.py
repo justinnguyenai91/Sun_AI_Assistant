@@ -152,3 +152,28 @@ def display_name(routing_key: str | None) -> str:
         if key in (api, api + "_CLOUD", api + "_TEST"):
             return api + " (Cloud/Test)"
     return key
+
+
+def user_facing_factories(codes) -> List[str]:
+    """Display names for factories shown to users (error sentences, source
+    block, chat sentences). Single source: LIVE_MAP via live_display_map().
+
+    An MES API code maps to its display name; a display name maps to itself;
+    anything else (test envs like FAC01_CLOUD, unknown codes) passes through
+    unchanged. Order is kept, duplicates are dropped. No new hardcoded
+    mapping: a third live factory appears here as soon as it is in LIVE_MAP.
+    """
+    if isinstance(codes, str):
+        codes = [codes]
+    out: List[str] = []
+    mapping = live_display_map()
+    for code in codes or []:
+        key = str(code or "").strip()
+        if not key:
+            continue
+        disp = mapping.get(key.upper())
+        if disp is None:
+            disp = key.upper() if key.upper() in LIVE_MAP else key
+        if disp not in out:
+            out.append(disp)
+    return out
