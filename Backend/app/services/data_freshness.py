@@ -136,6 +136,38 @@ def _mau_nha_may():
     return mau
 
 
+_B58_FUTURE_KO_CACHE = None
+
+
+def _b58_future_ko():
+    """Korean future-marker regex fragments for B58, from the shared time
+    config (config/thoi_gian_ghep.yaml, key b58_future_ko, ratchet-exempt).
+    This module holds no Hangul literal for them. Missing file/key -> ""
+    (no Korean future match); a YAML syntax error raises, like
+    _tu_nha_may_han. Result is cached for the process."""
+    global _B58_FUTURE_KO_CACHE
+    if _B58_FUTURE_KO_CACHE is not None:
+        return _B58_FUTURE_KO_CACHE
+    out = ""
+    try:
+        from app.yaml_chat import YamlChatLoi, nap_chat
+
+        _p = os.path.join(os.path.dirname(__file__), "..", "config", "thoi_gian_ghep.yaml")
+        with open(_p, "r", encoding="utf-8") as _f:
+            _doc = nap_chat(_f) or {}
+        _raw = _doc.get("b58_future_ko")
+        if isinstance(_raw, list):
+            out = "".join(str(x) for x in _raw if str(x))
+    except YamlChatLoi:
+        raise
+    except Exception as e:  # noqa: BLE001 - missing config degrades to no Korean match
+        logger.warning("B58: cannot read b58_future_ko (%s)", type(e).__name__)
+        out = ""
+    _B58_FUTURE_KO_CACHE = out
+    return out
+
+
+
 def _bo_cap_so_nha_may(t):
     # B110: so nha may (nha may 1 / 1 congjang) qua ham chung thay cho _FACTORY_NUM viet cung.
     try:
@@ -355,9 +387,12 @@ _REL_FUTURE = (
     r"\bthu\s+(?:[2-7]|hai|ba|nam|sau|bay)\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bthu\s+tu\s+toi\b|"
     r"(?<!hinh\s)\bchu\s+nhat\s+(?:toi|sau(?!\s+(?:khi|do))|nay)\b|\bcn\s+toi\b|"
     r"\b(?:next|coming|this\s+coming)\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|"
-    # 다음 주/달: chi khi theo sau la tro tu / ranh — "다음 주요 데이터" (= cac du lieu chinh sau day) giu.
-    r"내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|"
-    r"다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])")
+    # Korean future markers live in the shared time config
+    # (thoi_gian_ghep.yaml, key b58_future_ko). The lookahead rule for
+    # them still applies (a bare following noun phrase stays allowed).
+    # removesuffix: with no Korean part loaded, the base ends in "|"
+    # (an empty alternative would match everything), so drop it.
+    + _b58_future_ko()).removesuffix("|")
 
 _REL_STRONG = (
     r"\bhom\s+(?:nay|qua|kia|truoc)\b|\bbua\s+(?:nay|qua|truoc)\b|\bngay\s+mai\b|"
