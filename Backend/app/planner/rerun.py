@@ -11,10 +11,9 @@ Recognition:
   optionally wrapped in polite parts declared in the same file (polite_prefixes /
   polite_suffixes). Matching is after NFC normalisation with Vietnamese diacritics
   removed and spaces collapsed, so an undiacritised or politely phrased retry still
-  matches; one wrong character on the core phrase is allowed via difflib at the
-  ratio declared in the config (fuzzy_ratio_threshold) with at most one character
-  of length difference. A turn with no core phrase is not a retry, whatever else
-  it contains.
+  matches; the core phrase itself must match exactly — no fuzzy matching, because
+  one wrong character after diacritic stripping turned ordinary turns into retries.
+  A turn with no core phrase is not a retry, whatever else it contains.
 - A correction is recognised only through the shared readers: factory names from
   thuc_the.ten_nha_may_go, periods from time_expressions.hieu_thoi_gian, line codes
   from tool_selector._ma_line_trong_cau. No phrase list of its own. A correction
@@ -23,7 +22,6 @@ Recognition:
 - Anything else (no dimension, several values for one dimension, several periods in
   the previous question) returns None: the caller must not guess (hard rule 6).
 """
-import difflib
 import logging
 import re
 import unicodedata
@@ -138,17 +136,11 @@ def _strip_polite(matched: str) -> str:
     return text.strip()
 
 
-def _fuzzy_ratio_threshold() -> float:
-    """Difflib ratio threshold for one wrong character on the core phrase."""
-    value = _load_config().get("fuzzy_ratio_threshold")
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
-        raise ValueError("rerun_yaml_fuzzy_ratio_threshold_invalid")
-    return float(value)
-
-
 def is_rerun(text: Any) -> bool:
     """True when the turn is a retry: a core phrase from the config, optionally
-    wrapped in polite parts, allowing one wrong character on the core phrase."""
+    wrapped in polite parts, matched exactly after normalisation. No fuzzy
+    matching: one wrong character after diacritic stripping turned ordinary
+    turns into retries, so near-misses are not retries."""
     try:
         matched = _match_text(text)
         if not matched:
@@ -157,15 +149,9 @@ def is_rerun(text: Any) -> bool:
         if matched in cores:
             return True
         remainder = _strip_polite(matched)
-        if not remainder or remainder in cores:
-            return bool(remainder)
-        threshold = _fuzzy_ratio_threshold()
-        for core in cores:
-            if abs(len(remainder) - len(core)) > 1:
-                continue
-            if difflib.SequenceMatcher(None, remainder, core).ratio() >= threshold:
-                return True
-        return False
+        if not remainder:
+            return False
+        return remainder in cores
     except Exception:
         return False
 

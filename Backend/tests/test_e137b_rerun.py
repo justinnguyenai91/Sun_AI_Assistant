@@ -1,8 +1,11 @@
 # -*- coding: utf-8 -*-
-"""MUSE-E137-B unit tests: polite / undiacritised / one-typo retry recognition.
+"""MUSE-E137-B unit tests: polite / undiacritised retry recognition.
 
-Expectations are hand-written from the assignment (E137-B), never copied from
-product tables or regexes. Pure module only: no /analyze, no MES, no LLM.
+Core phrase must match exactly after normalisation (round 2: no fuzzy
+matching — one wrong character after diacritic stripping turned ordinary
+turns into retries). Expectations are hand-written from the assignment
+(E137-B), never copied from product tables or regexes. Pure module only:
+no /analyze, no MES, no LLM.
 """
 import sys
 from datetime import datetime
@@ -43,9 +46,10 @@ for t in ["thử lại nhé", "thử lại nha", "retry please", "please try aga
 for t in ["thu lai", "chay lai", "lam lai", "thu lai di", "chay lai di"]:
     chk("rerun-nodiac-%s" % t, rr.is_rerun(t), True)
 
-# one wrong character on the core phrase (substitution / insertion / deletion)
+# round 2: one wrong character on the core phrase is NOT a retry anymore
+# (fuzzy matching after diacritic stripping turned ordinary turns into retries)
 for t in ["thuw lai", "thử lọi", "thử lạii", "try agaim", "retrry", "try agan"]:
-    chk("rerun-typo-%s" % t, rr.is_rerun(t), True)
+    chk("not-rerun-typo-%s" % t, rr.is_rerun(t), False)
 
 # case / punctuation / extra spaces
 for t in ["THỬ LẠI ĐƯỢC KHÔNG?", "Thử lại được không...", "  thử   lại   được   không  ",
@@ -65,8 +69,17 @@ for t in ["", "thử cái khác", "thử lại với tháng 8", "thử lại câ
           "giúp mình", "sản lượng line BA01 tháng 8/2026", "tháng 8"]:
     chk("not-rerun-%s" % t, rr.is_rerun(t), False)
 
-# config: threshold and polite parts are declared in rerun.yaml
-chk("config-threshold", rr._fuzzy_ratio_threshold(), 0.8)
+# round 2 (S2 verdict on round 1): near-misses after diacritic stripping
+# must NOT be retries — ordinary turns and one-word answers to an ask-back
+for t in ["thứ hai", "chạy lâu", "thử cái đi", "làm bài đi", "thế lại", "chạy tại",
+          "thu hai", "chay lau", "lại đi", "được không", "bạn ơi",
+          "thứ", "ngày", "ca", "BA01", "Monday", "월요일"]:
+    chk("not-rerun-v2-%s" % t, rr.is_rerun(t), False)
+
+# config: polite parts are declared in rerun.yaml; no fuzzy matching remains
+chk("config-no-fuzzy-key", "fuzzy_ratio_threshold" in rr._load_config(), False)
+chk("config-no-difflib", "difflib" in Path(__file__).resolve().parents[1].joinpath(
+    "app", "planner", "rerun.py").read_text(encoding="utf-8"), False)
 chk("config-prefixes-nonempty", bool(rr._polite_parts("polite_prefixes")), True)
 chk("config-suffixes-nonempty", bool(rr._polite_parts("polite_suffixes")), True)
 chk("match-diacritics", rr._match_text("Thử Lại!"), "thu lai")

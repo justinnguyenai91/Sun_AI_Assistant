@@ -93,7 +93,7 @@ for _node in _ast.walk(_tree):
 _bad = sorted(n for n in _names - _ALLOWED if any(w in n for w in _FORBIDDEN))
 chk("ratchet-rerun-identifiers-english", _bad, [])
 _yaml_keys = [m.group(1) for line in (_root / "app" / "config" / "rerun.yaml").read_text(encoding="utf-8").splitlines() for m in [_re.match(r"^([A-Za-z_][A-Za-z0-9_]*):", line)] if m]
-chk("ratchet-rerun-yaml-keys", _yaml_keys, ["expiry_minutes", "phrases", "polite_prefixes", "polite_suffixes", "fuzzy_ratio_threshold"])
+chk("ratchet-rerun-yaml-keys", _yaml_keys, ["expiry_minutes", "phrases", "polite_prefixes", "polite_suffixes"])
 for _rel in ("app/app.py", "app/planner/context_manager.py", "app/ai/khung_tra_loi.py"):
     _text = (_root / _rel).read_text(encoding="utf-8")
     _found = [w for w in ("thu_lai", "cau_truoc", "thu_lai_chay_lai") if w in _text]

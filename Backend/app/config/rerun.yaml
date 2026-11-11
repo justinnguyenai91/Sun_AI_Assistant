@@ -53,8 +53,6 @@ polite_suffixes:
   - "please"
   - "주세요"
 #
-# fuzzy_ratio_threshold: difflib ratio (0..1) for allowing one wrong character
-# on the core phrase after polite parts are stripped. A candidate also has to
-# differ in length from the core phrase by at most one character, so the
-# allowance is one inserted, deleted or substituted character, not a rewrite.
-fuzzy_ratio_threshold: 0.8
+# No fuzzy matching (E137-B round 2): one wrong character after diacritic
+# stripping turned ordinary turns into retries ("thu hai" for "thu lai"),
+# so only an exact core phrase counts, after the normalisation above.
