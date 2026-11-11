@@ -421,6 +421,65 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     return out
 
 
+def _dm_parent_name(nguyen_van: str, loai: str, ontology_doc: dict) -> Optional[str]:
+    """E138-R3-V5: a danh_muc parent phrase without the type name of the
+    object's own level. The type names come from config only: ontology
+    khung.doi_tuong_loai maps the ticket kind to a domain-model type,
+    whose vi / en / ko names live in mo_hinh_mien ten_loai (the same
+    source hieu_cau._object_type_phrases reads); the kind word and the
+    domain type name are phrases too. A leading or trailing type phrase
+    is dropped and the rest is returned with its original spelling; a
+    phrase that is only a type name yields None (no parent, so the
+    caller lists), and a phrase with no type name is returned unchanged.
+    Matching folds case and diacritics through mo_hinh_mien ten_chuan."""
+    words = nguyen_van.split()
+    if not words:
+        return None
+    try:
+        from app.dw.mo_hinh_mien import nap_b, ten_chuan
+    except Exception:  # noqa: BLE001 - no domain model -> kind word only
+        nap_b, ten_chuan = None, None
+    if ten_chuan is None:
+        return nguyen_van
+    def _fold(text: str) -> tuple:
+        return tuple(ten_chuan(w, strip_diacritics=True) for w in str(text).split())
+    phrases = set()
+    kind = _fold(loai)
+    if kind and all(kind):
+        phrases.add(kind)
+    khung = ontology_doc.get("khung") if isinstance(ontology_doc.get("khung"), dict) else {}
+    loai_map = khung.get("doi_tuong_loai") if isinstance(khung.get("doi_tuong_loai"), dict) else {}
+    target = loai_map.get(loai)
+    if isinstance(target, str) and target:
+        folded_type = _fold(target.replace("_", " "))
+        if folded_type and all(folded_type):
+            phrases.add(folded_type)
+        model = {}
+        if nap_b is not None:
+            try:
+                model = nap_b() or {}
+            except Exception:  # noqa: BLE001 - unreadable model -> no names
+                model = {}
+        ten_loai = model.get("ten_loai") if isinstance(model, dict) else None
+        names = ten_loai.get(target) if isinstance(ten_loai, dict) else None
+        if isinstance(names, dict):
+            for words_in_lang in names.values():
+                if isinstance(words_in_lang, (list, tuple)):
+                    for word in words_in_lang:
+                        folded_word = _fold(word)
+                        if folded_word and all(folded_word):
+                            phrases.add(folded_word)
+    folded = tuple(ten_chuan(w, strip_diacritics=True) for w in words)
+    for phrase in sorted(phrases, key=len, reverse=True):
+        if folded == phrase:
+            return None
+        if len(folded) > len(phrase) and folded[:len(phrase)] == phrase:
+            return " ".join(words[len(phrase):])
+        if len(folded) > len(phrase) and folded[-len(phrase):] == phrase:
+            return " ".join(words[:-len(phrase)])
+    return nguyen_van
+
+
 def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, Any]:
     tool_name = _str(ticket.get("cong_cu"))
     allowed = _allowed_arg_keys(tools_doc, tool_name)
@@ -442,10 +501,15 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
         if tool_name == "danh_muc" and loai in ("line", "tram"):
             # E138-R3: for the catalogue tool a named line / station is the
             # parent node of the listing, not a filter arg of its own.
-            if loai == "line" and _dm_parent_line is None:
-                _dm_parent_line = nguyen_van
-            if loai == "tram" and _dm_parent_tram is None:
-                _dm_parent_tram = nguyen_van
+            # E138-R3-V5: the parent drops the type name of its own level
+            # ("LX01 <line in Korean>" -> "LX01"); a bare type name drops
+            # the parent entirely, so the service lists instead.
+            parent = _dm_parent_name(nguyen_van, loai, ontology_doc)
+            if parent:
+                if loai == "line" and _dm_parent_line is None:
+                    _dm_parent_line = parent
+                if loai == "tram" and _dm_parent_tram is None:
+                    _dm_parent_tram = parent
             continue
         if loai in ("nhan", "lo", "serial"):
             # The destination ticket_args defines for these object kinds:

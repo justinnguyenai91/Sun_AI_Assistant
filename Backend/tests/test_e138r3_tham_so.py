@@ -219,5 +219,26 @@ check("g: loi keeps group_by path", _r.get("group_by") == ["line"] and "list" no
 _enums = _tsch._collect_enums(_ta._tools_doc(), _ta._ontology_doc(), False)
 check("g: chia_theo enum gains work_station from group_by", "work_station" in _enums["chia_theo"], _enums["chia_theo"])
 
+# (h) E138-R3-V5: a danh_muc parent phrase drops the type name of its own
+# level (labels from ontology / domain model, any language, before or
+# after the name); a bare type name leaves no parent; other tools keep
+# the phrase exactly as the ticket carries it.
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "LX01 라인")]))
+check("h: Korean line label after the name is stripped", _r.get("parent") == "LX01" and _r.get("list") == "tram", _r)
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "line LX02")]))
+check("h: English line label before the name is stripped", _r.get("parent") == "LX02", _r)
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "dây chuyền LX03")]))
+check("h: Vietnamese line label before the name is stripped", _r.get("parent") == "LX03", _r)
+_r = _a(_tk("danh_muc", ["equipment"], [("tram", "trạm ST09")]))
+check("h: Vietnamese station label before the name is stripped", _r.get("parent") == "ST09" and _r.get("list") == "may", _r)
+_r = _a(_tk("danh_muc", ["equipment"], [("tram", "ST09 작업장")]))
+check("h: Korean station label after the name is stripped", _r.get("parent") == "ST09", _r)
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "LX01")]))
+check("h: a name with no type label is kept as is", _r.get("parent") == "LX01", _r)
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "라인")]))
+check("h: a bare type label leaves no parent, listing stays", "parent" not in _r and _r.get("list") == "tram", _r)
+_r = _a(_tk("san_luong", ["line"], [("line", "LX01 라인")]))
+check("h: another tool keeps the phrase unstripped, no parent", _r.get("line") == "LX01 라인" and "parent" not in _r, _r)
+
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
 sys.exit(1 if fails else 0)
