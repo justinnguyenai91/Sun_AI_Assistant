@@ -695,7 +695,7 @@ UNIT = [
      ["tests/test_e138r5a_chi_kho.py"], ""),
     # R5B: truy vet lay ma tu args.ma cua phieu (khong regex cau); top/sap xep tu khung.sap_xep + args.top
     ("E138-R5B truy vết / top: mã từ phiếu (adapter ma/ten/chieu, validate giữ, thiếu mã hỏi lại kể cả khi câu có chuỗi giống mã); "
-     "order_by từ khung.sap_xep + chi_so khung, text mâu thuẫn không đổi; grep nguồn không còn truy_vet_plan / _top_order_by(plan, user_input), 23 ca",
+     "order_by từ khung.sap_xep + chi_so khung, text mâu thuẫn không đổi; pha trả lời chi_ra_top cũng từ khung phiếu (V2); grep nguồn không còn truy_vet_plan / _top_order_by(plan, user_input) / nhan_dien(user_input), 35 ca",
      ["tests/test_e138r5b_truy_vet_top.py"], ""),
     # <1 s, Python thuan: B10s2b2d — bo cham eval lop T cham duong tra_kho (intent.source + decision.entity)
     ("Bộ chấm lớp T (B10s2b2d): tra_kho co/khong/tu_choi + ky_mo_api chấm từ intent.source + decision.entity, "

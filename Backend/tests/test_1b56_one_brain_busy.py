@@ -242,11 +242,11 @@ MODE.update(reply=None)
 # G2 top direction from khung.sap_xep
 _plan_top = {"kind": "data", "tool": "loi", "entity": "defect", "args": {"top": 5}}
 ts._khung_luot.set({"sap_xep": {"chieu": "tang", "nguyen_van": "it nhat"}})
-check("G2_tang_asc", (ts._top_order_by(_plan_top, "top 5 line it loi nhat") or {}).get("direction") == "asc")
+check("G2_tang_asc", (ts._top_order_by(_plan_top) or {}).get("direction") == "asc")
 ts._khung_luot.set({"sap_xep": {"chieu": "giam", "nguyen_van": "top"}})
-check("G2_giam_desc", (ts._top_order_by(_plan_top, "top 5 line loi") or {}).get("direction") == "desc")
+check("G2_giam_desc", (ts._top_order_by(_plan_top) or {}).get("direction") == "desc")
 ts._khung_luot.set({})
-check("G2_none_no_order", ts._top_order_by(_plan_top, "top 5 line loi nhieu nhat") is None)
+check("G2_none_no_order", ts._top_order_by(_plan_top) is None)
 ts._khung_luot.set(None)
 
 # G3 pending answer keeps the asked question's frame

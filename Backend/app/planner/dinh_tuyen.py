@@ -26,7 +26,7 @@ BANG_UU_TIEN = (
     {
         "ma": "R0",
         "ten": "luat chay truoc LLM",
-        "o_dau": "tool_selector.select: truy_vet_plan, hoi_sau_plan, _ABOUT_RESULT_RE; app.py: is_freshness_question",
+        "o_dau": "tool_selector.select: hoi_sau_plan, _ABOUT_RESULT_RE; app.py: is_freshness_question",
         "ly_do": "cau co dau hieu cung (ma nhan/lo, 'vi sao loi line X', 'tinh giup', hoi do moi du lieu) "
                  "-> tra loi dung ma khong ton luot LLM; LLM tung xep nham cac cau nay",
         "viec_goc": "B10b-2c (truy vet), B11b2 (hoi sau), G2/B53b2 (about_result), B58 (do moi); B58v (cau xa giao "

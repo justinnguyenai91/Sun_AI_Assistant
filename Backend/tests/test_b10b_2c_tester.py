@@ -31,8 +31,21 @@ ts, tv, tvs, dw_reader, Kho, Dem, Mes_, rb = G["ts"], G["tv"], G["tvs"], G["dw_r
 REAL = G["REAL"]
 
 
+# E138-R5B: truy_vet_plan (doc cau tho) da bi bo. plan() mo phong bo chon dung theo hop dong phieu:
+# chi cac cau trong bang viet tay nay moi thanh phieu truy_vet (qua plan_of cua test_truy_vet_chat);
+# cau khac -> None (bo chon khong chon truy_vet). Cau co tu loai ro nhung khong ma -> phieu rong.
+_B10_PHIEU = {
+    "trace nhãn": None, "trace lot": None, "trace LABEL": None, "trace tem nhiệt độ": None,
+    "trace serial 123": ("serial", "123", None),
+}
+
+
 def plan(q, ctx=None):
-    return ts.truy_vet_plan(q, ctx or {})
+    if q not in _B10_PHIEU:
+        return None
+    t = _B10_PHIEU[q]
+    tk = G["_ticket"](*t, nha_may="TMS") if t else G["_ticket"](nha_may="TMS")
+    return G["plan_of"](tk, q)
 
 
 # ----------------------------------------------------------------------------- 1. dinh tuyen
@@ -57,10 +70,10 @@ def dinh_tuyen():
         check("TRACE2 %r -> hoi lai ma (%s)" % (q, p2), p2 is not None and p2.get("missing") == ["ma"])
     p2 = plan("trace serial 123")
     check("TRACE2 'trace serial 123' -> label_no 123 (%s)" % p2, p2 and p2["args"].get("ma") == "123" and not p2.get("missing"))
-    # select() dung duong: hoi_sau va thuong
+    # select() dung duong (E138-R5B): mot luot LLM duy nhat (gia bang selector_reply cua khung,
+    # da cai o install()) tra phieu; select khong con luat chay truoc LLM cho truy_vet / hoi_sau.
     async def sel(q):
         return await ts.select(q, {}, "vi")
-    G["groq_keys"].has_keys = lambda: False   # khong co khoa -> select khong duoc chay LLM
     for q, tool in (("vì sao lỗi line FC01 tháng 9/2026 tăng", "hoi_sau"),
                     ("tại sao dừng máy line FC01 tháng 9/2026 nhiều vậy", "hoi_sau"),
                     ("truy vết nhãn SP1", "truy_vet"), ("lô LOTA dùng vào đâu", "truy_vet")):
@@ -69,7 +82,6 @@ def dinh_tuyen():
     for q in ("lô hàng tháng 9 bao nhiêu lỗi", "nhãn lỗi nào nhiều nhất"):
         p = asyncio.run(sel(q))
         check("select %r khong ra truy_vet (%s)" % (q, p), not p or p.get("tool") != "truy_vet")
-    G["groq_keys"].has_keys = lambda: True
     # Ma co dau nhay / SQL: neu ra ke hoach thi ma KHONG duoc chua dau nhay, ; , khoang trang, tu khoa SQL
     xau = ("truy vết nhãn A1'; DROP TABLE kg_tt_node;--", "truy vết nhãn ' OR '1'='1", "truy vết nhãn \"; select 1 --",
            "truy vết nhãn A1' UNION SELECT password FROM users--", "lô L1'); DELETE FROM x;-- dùng vào đâu",
@@ -86,8 +98,13 @@ def dinh_tuyen():
     for q in ("", "   ", "\n\t", "truy vết", "trace", "truy vết nhãn ", "truy vết nhãn:", "truy vết lô #"):
         p = plan(q)
         check("RONG %r -> None hoac hoi lai (%s)" % (q, p), p is None or p.get("missing") == ["ma"])
-    check("DAI 101 ky tu -> ma hong", (plan("truy vết nhãn " + "A" * 101) or {}).get("ma_loi") == "ma_khong_hop_le")
-    check("DAI 100 ky tu -> hop le", (plan("truy vết nhãn " + "A" * 100) or {}).get("args", {}).get("ma") == "A" * 100)
+    # E138-R5B: khong con ma_loi o tang phieu — phieu mang ma nguyen van (khong cat, khong bia);
+    # ma > 100 ky tu bi chan o dw_reader (muc 2 cua test_truy_vet_chat + muc duoi day cua bo nay).
+    p = G["plan_of"](G["_ticket"]("nhan", "A" * 101, nha_may="TMS"))
+    check("DAI 101 ky tu -> phieu mang nguyen van, chua chan o phieu (%s)" % (p or {}).get("args"),
+          (p or {}).get("args", {}).get("ma") == "A" * 101)
+    p = G["plan_of"](G["_ticket"]("nhan", "A" * 100, nha_may="TMS"))
+    check("DAI 100 ky tu -> hop le", (p or {}).get("args", {}).get("ma") == "A" * 100)
     p = plan("truy vết nhãn A1 " + "x" * 5000)
     check("cau dai 5000 ky tu khong vo (%s)" % bool(p), p is None or isinstance(p, dict))
 
@@ -275,12 +292,13 @@ def index_va_ghim():
     # Ghim cong cu: dung 18 muc, thu tu, truy_vet truoc tra_kho
     names = [t.get("name") for t in ts.tools()]
     allt = [t.get("name") for t in __import__("yaml").safe_load(open(os.path.join(BACKEND, "app", "config", "tools.yaml"), encoding="utf-8"))["tools"]]
-    check("GHIM tools.yaml 19 muc, truy_vet + dem_serial (B66) ngay truoc tra_kho (%s)" % allt[-3:], len(allt) == 19 and allt[-3:] == ["truy_vet", "dem_serial", "tra_kho"])
-    check("GHIM tools() khi TRA_KHO tat: 18 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 18)
+    # Danh sach cong cu da them danh_muc (KHOAN-NHOM-0811) sau B66: 20 muc, [truy_vet, danh_muc, dem_serial] truoc tra_kho.
+    check("GHIM tools.yaml 20 muc, truy_vet + danh_muc + dem_serial truoc tra_kho (%s)" % allt[-4:], len(allt) == 20 and allt[-4:] == ["truy_vet", "danh_muc", "dem_serial", "tra_kho"])
+    check("GHIM tools() khi TRA_KHO tat: 19 muc co truy_vet, khong tra_kho", "truy_vet" in names and "tra_kho" not in names and len(names) == 19)
     check("GHIM ten cu van con", all(n in allt for n in ("san_luong", "hoi_sau", "ton_kho", "loi", "oee")))
     # test cu khong bi noi long: chuoi ghim van yeu cau dung ten
     t1 = open(os.path.join(BACKEND, "tests", "test_tra_kho_chat.py"), encoding="utf-8").read()
-    check("GHIM test_tra_kho_chat chi them truy_vet", "'hoi_sau', 'truy_vet', 'dem_serial']" in t1 and t1.count("BASELINE_TOOLS") >= 2)
+    check("GHIM test_tra_kho_chat chi them truy_vet", "'hoi_sau', 'truy_vet', 'danh_muc', 'dem_serial']" in t1 and t1.count("BASELINE_TOOLS") >= 2)
     t2 = open(os.path.join(BACKEND, "tests", "test_b10s2b2e_mo_ta.py"), encoding="utf-8").read()
     check("GHIM test mo_ta van so sanh bang == danh sach day du", "thuc == TEN_ENTITY" in t2 and '("truy_vet", "trace")' in t2)
 

@@ -475,6 +475,64 @@ _CHI_SO = {
 }
 
 
+# E138-R5B V2: chi so cua khung phieu -> metric cua module nay. Khoa lay tu ontology metrics
+# (khung.chi_so cua phieu); chi so khong co metric tuong duong o day -> khong doan, tra None.
+_METRIC_TU_KHUNG = {
+    "plan_attainment_percent": "dat_ke_hoach",
+    "variance_qty": "giam",
+    "actual_production_qty": "san_luong",
+    "oee": "oee_pct",
+    "defect_count": "defect_count",
+    "loss_minutes": "loss_minutes",
+}
+_METRIC_SL = ("dat_ke_hoach", "giam", "san_luong")
+
+
+def nhan_dien_tu_phieu(plan: Any, entity: Any = None) -> Optional[Dict[str, str]]:
+    """Spec chi-ra-top doc tu PHIEU cua luot (cung luat voi _top_order_by cua
+    tool_selector), KHONG doc cau tho: khung = plan["khung"], thieu thi khung
+    luot; chieu = khung.sap_xep.chieu da duoc hieu_cau kiem (tang -> asc,
+    giam -> desc; mo ho / thieu -> None), metric = chi_so DUY NHAT cua khung
+    anh xa duoc sang metric cua module nay, kind = line, hoac equipment khi
+    args.group_by cua phieu chia theo equipment. Khong khung / khong sap_xep /
+    khong dung mot chi_so anh xa duoc -> None (de LLM lo nhu cu).
+    entity == "production" (hoac None voi bang san luong) -> metric san luong;
+    entity con lai (loss_time / defect / oee) -> metric chi so, va nhu
+    nhan_dien_chi_so: bang dung may / loi chi lam chieu giam."""
+    khung = plan.get("khung") if isinstance(plan, dict) else None
+    if not isinstance(khung, dict):
+        from app.planner import tool_selector as _ts
+        khung = _ts.khung_luot() if _ts.ENABLED else None
+    if not isinstance(khung, dict):
+        return None
+    group_by = (plan.get("args") or {}).get("group_by") if isinstance(plan, dict) else None
+    sx = khung.get("sap_xep") if isinstance(khung.get("sap_xep"), dict) else None
+    chieu = sx.get("chieu") if sx else None
+    if chieu not in ("tang", "giam"):
+        return None
+    cs = [str(m) for m in (khung.get("chi_so") or []) if isinstance(m, str) and m]
+    if len(set(cs)) != 1:
+        return None
+    metric = _METRIC_TU_KHUNG.get(cs[0])
+    if metric is None:
+        return None
+    order = "asc" if chieu == "tang" else "desc"
+    if entity is None or entity == "production":
+        if metric not in _METRIC_SL:
+            return None
+        return {"kind": "line", "order": order, "metric": metric}
+    if entity not in _TU_THEO_ENTITY or metric in _METRIC_SL:
+        return None
+    if entity != "oee" and order == "asc":
+        return None
+    dims = [str(d) for d in group_by if isinstance(d, str)] if isinstance(group_by, (list, tuple)) else []
+    # Bang loi / OEE chi co theo line (nhu nhan_dien_chi_so) -> khong co group_by thi mac dinh line
+    kind = "equipment" if "equipment" in dims else "line" if "line" in dims or entity in ("defect", "oee") else None
+    if kind is None or (kind == "equipment" and entity != "loss_time"):
+        return None
+    return {"kind": kind, "order": order, "metric": metric, "entity": entity}
+
+
 def nhan_dien_chi_so(cau: Any, entity: Any) -> Optional[Dict[str, str]]:
     """B53e1: {kind: equipment|line, order, metric, entity} cho cau "X nao ... nhat" tren bang loss_time / defect /
     oee; None khi khong chac. entity = entity cua ke hoach da chay (chi so suy tu day khi cau khong neu)."""

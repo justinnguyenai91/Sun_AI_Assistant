@@ -92,104 +92,87 @@ def check(name, cond):
         print("SAI ", name)
 
 
-# ----------------------------------------------------------------------------- 1. luat dinh tuyen (thuan)
-def args_of(q, ctx=None):
-    p = ts.truy_vet_plan(q, ctx or {})
-    return p
+# ----------------------------------------------------------------------------- 1. hop dong phieu (E138-R5B)
+# Ban cu kiem truy_vet_plan(q) — bo doc cau tho da bi bo o V1 (C5). Hop dong moi: ma / chieu / ten
+# lay tu PHIEU cua LLM (doi_tuong + pham_vi huong) qua ticket_adapter; phieu khong co doi tuong thi
+# hoi lai [ma], ke ca khi cau tho co chuoi giong ma. Bang phieu duoi day viet tay theo tung ca.
+from app.planner import ticket_adapter as _ta  # noqa: E402
+
+
+def _ticket(loai=None, ma=None, huong=None, nha_may="", cong_cu="truy_vet"):
+    t = {"loai_cau": "du_lieu", "cong_cu": cong_cu, "chi_so": [], "y_dinh": "",
+         "nha_may": nha_may, "nha_may_nguyen_van": nha_may,
+         "thoi_gian": {"kieu": "khong_co", "nguyen_van": "", "don_vi": "", "vi_tri": "",
+                       "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "",
+                       "nam_nguyen_van": "", "bat_dau": "", "ket_thuc": "",
+                       "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+                       "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""},
+         "doi_tuong": [], "pham_vi": [], "chia_theo": [],
+         "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+         "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+         "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+         "tham_chieu": "khong", "thieu": [],
+         "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    if loai is not None:
+        t["doi_tuong"] = [{"loai": loai, "nguyen_van": ma}]
+    if huong is not None:
+        t["pham_vi"] = [{"khoa": "huong_truy_vet", "gia_tri": huong, "nguyen_van": ""}]
+    return t
+
+
+def plan_of(t, text=""):
+    """Phieu -> plan qua dung duong select() dung (adapter -> normalize -> validate -> rule params).
+    text chi la cau tho de doi chung: khong duoc doc de lay ma."""
+    obj = ts._normalize_llm_obj(_ta.to_legacy_obj(t))
+    plan = ts._validate(obj, {}, None, "")
+    if plan is None:
+        return None
+    return ts._rule_tool_params(plan, text, {})
 
 
 def dinh_tuyen():
-    # Bat, chieu nguoc
-    for q, ma in (("truy vết nhãn ABC123", "ABC123"), ("truy vết nhãn ABCXYZ999", "ABCXYZ999"),
-                  ("Truy vet nhan SP1", "SP1"), ("trace label SP1", "SP1"), ("truy vết nhãn SP SP-01.2", "SP-01.2"),
-                  ("truy vết nhãn sản phẩm: X9", "X9"), ("truy vết tem \"ABC-12.3\".", "ABC-12.3"),
-                  ("truy xuất nguồn gốc nhãn K77", "K77"), ("trace serial no 778899", "778899"),
-                  ("truy vết nhãn ABCXYZ", "ABCXYZ"), ("truy vết nhãn Q12", "Q12")):
-        p = args_of(q)
-        check("bat nguoc %r -> %s (%s)" % (q, ma, p), p and not p.get("missing")
-              and p["args"] == {"chieu": "nguoc", "ten": "label_no", "ma": ma})
-    # Bat, chieu xuoi
-    for q, ten, ma in (("lô L2026-01 đã dùng cho sản phẩm nào", "lot_no", "L2026-01"),
-                       ("lo LOTA dung vao dau", "lot_no", "LOTA"), ("where was lot 20260901 used?", "lot_no", "20260901"),
-                       ("nhãn VT M123 dùng vào đâu", "label_no", "M123"), ("truy vết nhãn vật tư VT1", "label_no", "VT1"),
-                       ("truy vết lô hàng LOTA", "lot_no", "LOTA"), ("số lô 5566 dùng cho PO nào", "lot_no", "5566"),
-                       ("nhãn VT1 dùng vào đâu", "label_no", "VT1"), ("trace material label VT9", "label_no", "VT9")):
-        p = args_of(q)
-        check("bat xuoi %r -> %s %s (%s)" % (q, ten, ma, p), p and not p.get("missing")
-              and p["args"] == {"chieu": "xuoi", "ten": ten, "ma": ma})
-    # Nha may go trong cau (khong lay ma nhan lam nha may)
-    p = args_of("truy vết nhãn ABC123 ở DJVN")
-    check("nha may DJVN trong cau (%s)" % p, p and p["args"].get("factory") == "DJVN" and p["args"]["ma"] == "ABC123")
-    p = args_of("truy vết nhãn TMS")
-    check("'nhan TMS' -> ma nha may, khong phai nhan -> hoi lai (%s)" % p, p and p.get("missing") == ["ma"])
-    # Thieu ma -> hoi lai
-    for q in ("truy vết giúp tôi", "truy vết nhãn này", "trace this label please", "truy vết lô hàng",
-              "truy vết nhãn"):
-        p = args_of(q)
-        check("thieu ma %r -> missing ma (%s)" % (q, p), p and p.get("missing") == ["ma"] and not p.get("ma_loi"))
-    # Ma hong -> missing + ma_loi
-    for q in ("truy vết nhãn A\x0012", "truy vết nhãn " + "A1" * 60, "truy vết nhãn AB\u200b12",
-              "truy vết nhãn AB12\u200b", "truy vết nhãn A1\x1fB2", "truy vết nhãn AB\ufffd12",
-              "truy vết nhãn A1,A2", "truy vết nhãn \ud800A1",
-              # toan kho / SHY / RLO: NFKC doi ma hoac Cf -> hoi lai, khong tu doi
-              "truy vết nhãn \uff21\uff22\uff11\uff12", "truy vết nhãn A1\u00ad2", "truy vết nhãn A1\u202e2",
-              "truy vết nhãn A1 và \x00B2"):
-        p = args_of(q)
-        check("ma hong %r -> ma_loi (%s)" % (q[:40], p), p and p.get("missing") == ["ma"]
-              and p.get("ma_loi") == "ma_khong_hop_le")
-    p = args_of("truy vết nhãn A1 và nhãn B2")
-    check("2 ma -> hoi lai kem danh sach (%s)" % p, p and p.get("ma_loi") == "nhieu_ma" and p["ma_options"] == ["A1", "B2"])
-    # Liet ke khong lap chu "nhan": dau phay / va / hoac / and -> van la nhieu ma
-    for q, opt in (("truy vết nhãn A1, A2", ["A1", "A2"]), ("truy vết nhãn A1 và A2", ["A1", "A2"]),
-                   ("truy vết nhãn A1 hoặc B2", ["A1", "B2"]), ("trace lots L1 and L2", ["L1", "L2"]),
-                   ("trace labels X10 & X11", ["X10", "X11"]), ("lô LOTA và lô LOTB dùng vào đâu", ["LOTA", "LOTB"])):
-        p = args_of(q)
-        check("liet ke %r -> nhieu_ma %s (%s)" % (q, opt, p), p and p.get("ma_loi") == "nhieu_ma"
-              and p.get("ma_options") == opt)
-    for q in ("truy vết nhãn A1 và cho biết ngày in", "truy vết nhãn A1 và tháng 9", "truy vết nhãn A1 và A1"):
-        p = args_of(q)
-        check("tu noi + tu thuong %r -> 1 ma A1 (%s)" % (q, p), p and p["args"].get("ma") == "A1" and not p.get("missing"))
-    for q, ten, ma in (("trace lô LOTA", "lot_no", "LOTA"), ("trace tem A12", "label_no", "A12"),
-                       ("traceability of label X12", "label_no", "X12"), ("TRACE LABEL SP1", "label_no", "SP1")):
-        p = args_of(q)
-        check("trace + tu loai ro %r -> %s %s (%s)" % (q, ten, ma, p), p and p["args"].get("ten") == ten
-              and p["args"].get("ma") == ma)
-    p = args_of("trace this label please")
-    check("trace + label khong ma -> hoi lai ma (%s)" % p, p and p.get("missing") == ["ma"])
-    p = args_of("truy vết nhãn\xa0A1")
-    check("NBSP la dau cach -> ma A1 (%s)" % p, p and p["args"].get("ma") == "A1")
-    p = args_of("truy vết nhãn A1 và nhãn A1")
-    check("lap cung ma -> 1 ma", p and p["args"].get("ma") == "A1")
-    # Ca am: hoi_sau, tra_kho, cau thuong co "lo" / "nhan" / "truy xuat" / "dung"
-    for q in ("vì sao lỗi line FC01 tháng 9/2026 tăng", "vì sao lỗi line FC01 tháng 9/2026 tăng?",
-              "truy vết nguyên nhân lỗi line FC01 tháng 9/2026", "tại sao dừng máy line FC01 tháng 9/2026 nhiều vậy",
-              "số lượt quét tem tháng 9/2026 ở TMS", "mỗi ca quét bao nhiêu lượt tem tháng 8/2026",
-              "tồn kho lô hàng tháng 8/2026", "truy xuất dữ liệu sản lượng tháng 9", "nhãn A123 in ngày nào",
-              "xuất kho lô 2026 tháng 9", "sản lượng TMS tháng 9/2026", "lỗi theo nhãn tháng 9/2026",
-              "vật tư dùng cho line FC01 tháng 9", "dung may line FC01 thang 9", "đúng cho lô hàng tháng 9 không",
-              "nhãn hiệu nào dùng cho model X", "lô hàng dùng cho line FC01 bao nhiêu", "hello", "",
-              "chi tiết tem nhãn in ngày 1/9/2026", "lot size of model A12", "label printing count September 2026",
-              # vong 2 (tester): "trace" da nghia khong kem tu loai ro (label/lot/nhan/lo/tem/serial) -> khong bat
-              "trace độ ẩm", "trace nhiệt độ lò", "trace nhiet do lo", "trace nhiet do lo 3",
-              "show me the trace of defect rate", "trace the voltage on line A1", "trace SP1",
-              "tracing the root cause of line FC01 defects", "trace lo LOTA"):
-        check("ca am %r -> None (%s)" % (q, args_of(q)), args_of(q) is None)
-    # Truy vet manh khong ma nhung la cau hoi sau -> de hoi_sau
+    # Phieu nhan, khong pham_vi huong -> chieu nguoc, ten label_no
+    for loai, ma, huong, ten, chieu in (
+            ("nhan", "ABC123", None, "label_no", "nguoc"), ("nhan", "SP1", None, "label_no", "nguoc"),
+            ("nhan", "SP-01.2", None, "label_no", "nguoc"), ("nhan", "ABC-12.3", None, "label_no", "nguoc"),
+            ("serial", "778899", None, "label_no", "nguoc"),
+            # Phieu lo -> chieu xuoi, ten lot_no; phieu nhan kem huong xuoi ("dung vao dau") -> xuoi
+            ("lo", "L2026-01", None, "lot_no", "xuoi"), ("lo", "LOTA", None, "lot_no", "xuoi"),
+            ("lo", "5566", None, "lot_no", "xuoi"),
+            ("nhan", "M123", "xuoi", "label_no", "xuoi"), ("nhan", "VT1", "xuoi", "label_no", "xuoi"),
+            # Huong o pham_vi thang huong mac dinh theo loai
+            ("lo", "LOTA", "nguoc", "lot_no", "nguoc"), ("nhan", "SP9", "xuoi", "label_no", "xuoi")):
+        p = plan_of(_ticket(loai, ma, huong))
+        check("phieu %s %s huong=%s -> %s %s (%s)" % (loai, ma, huong, ten, chieu, p),
+              p and "ma" not in (p.get("missing") or [])
+              and p["args"].get("ma") == ma and p["args"].get("ten") == ten
+              and p["args"].get("chieu") == chieu)
+    # Nha may tren phieu (khong lay ma nhan lam nha may)
+    p = plan_of(_ticket("nhan", "ABC123", nha_may="DJVN"))
+    check("nha may DJVN tren phieu (%s)" % p, p and p["args"].get("factory") == "DJVN"
+          and p["args"]["ma"] == "ABC123")
+    # Phieu khong doi tuong -> hoi lai ma, KE CA khi cau tho co chuoi giong ma (khong doc cau tho)
+    for text in ("truy vết nhãn ABC123", "trace label SP1", "lô LOTA dùng vào đâu", ""):
+        p = plan_of(_ticket(), text)
+        check("phieu rong + cau %r -> missing ma, khong bia ma (%s)" % (text, p),
+              p and p.get("missing") == ["ma"] and not (p.get("args") or {}).get("ma"))
+    # Phieu cong cu khac -> khong phai ke hoach truy_vet
+    for cong_cu in ("san_luong", "hoi_sau", "tra_kho", ""):
+        p = plan_of(_ticket("nhan", "SP1", cong_cu=cong_cu))
+        check("phieu cong_cu=%r khong ra truy_vet (%s)" % (cong_cu, p),
+              not (p and p.get("tool") == "truy_vet" and (p.get("args") or {}).get("ma") == "SP1"))
+    # Truy vet manh khong ma nhung la cau hoi sau -> de hoi_sau (ham nay van con)
     check("E6 hoi_sau van la hoi_sau", (ts.hoi_sau_plan("vì sao lỗi line FC01 tháng 9/2026 tăng", {}) or {})
           .get("tool") == "hoi_sau")
-    # Kieu dau vao la / ReDoS
-    for v in (None, 123, b"truy vet", ["truy vết nhãn A1"]):
-        try:
-            r = ts.truy_vet_plan(v, {})
-            check("dau vao kieu %r khong vo (%s)" % (type(v).__name__, r), r is None or isinstance(r, dict))
-        except Exception as e:  # noqa: BLE001
-            check("dau vao kieu %r vo: %s" % (type(v).__name__, e), False)
+    # Cau dai: duong phieu khong doc cau -> nhanh, khong vo
+    plan_day = plan_of(_ticket("nhan", "A1"))
     for long_q in ("truy vết " + "nhãn " * 2000, "truy vết nhãn " + "A" * 10000, "lô " * 5000 + "dùng cho",
-                   "truy vết " + "nhãn A1 " * 1500, "trace " + " " * 10000 + "label X1"):
+                   "truy vết " + "nhãn A1 " * 1500, "trace " + " " * 10000 + "label X1"):
         t0 = time.process_time()
-        ts.truy_vet_plan(long_q, {})
+        out = ts._rule_tool_params(dict(plan_day), long_q, {})
         d = time.process_time() - t0
-        check("ReDoS %d ky tu < 0.5 s (%.3f)" % (len(long_q), d), d < 0.5)
+        check("cau dai %d ky tu < 0.5 s, ma giu nguyen (%.3f)" % (len(long_q), d),
+              d < 0.5 and (out.get("args") or {}).get("ma") == "A1")
 
 
 # ----------------------------------------------------------------------------- 2. dw_reader.truy_vet (danh sach trang)
@@ -427,13 +410,37 @@ REAL = {
 }
 
 
+# Phieu viet tay cho tung cau chat cua bo (E138-R5B): mot bo chon dung tra PHIEU truy_vet voi
+# doi_tuong (loai + ma nguyen van) va nha_may doc tu cau; cau ma hong / khong ma -> phieu khong
+# doi_tuong (he thong hoi lai, khong bia ma). Cau khong co trong bang -> hoi_sau / chat nhu cu.
+_TV_PHIEU = {
+    "truy vết nhãn SP1": ("nhan", "SP1", None, ""),
+    "please trace product label SP1 for me": ("nhan", "SP1", None, ""),
+    "truy vết nhãn DJ1": ("nhan", "DJ1", None, ""),
+    "truy vết nhãn DJ1 ở DJVN": ("nhan", "DJ1", None, "DJVN"),
+    "truy vết nhãn CHIDJ": ("nhan", "CHIDJ", None, ""),
+    "lô LOTA đã dùng cho sản phẩm nào": ("lo", "LOTA", None, ""),
+    "lô LOTA dùng vào đâu": ("lo", "LOTA", None, ""),
+    "truy vết nhãn ABCXYZ999": ("nhan", "ABCXYZ999", None, ""),
+    "truy vết nhãn SP2": ("nhan", "SP2", None, ""),
+    "truy vết nhãn VT1": ("nhan", "VT1", None, ""),
+    "nhãn VT VT1 dùng vào đâu": ("nhan", "VT1", "xuoi", ""),
+    "truy vết nhãn SP1 ở DJVN1 và FAC01": ("nhan", "SP1", None, ""),
+}
+
+
 def selector_reply(q):
-    """What a correct selector answers: traceability questions -> tool truy_vet (the rule parser then reads the code /
-    direction from the text, as for hoi_sau / dem_serial), deep-why questions -> hoi_sau, anything else -> chat."""
-    if ts.truy_vet_plan(q, {}):
-        return fs.data("truy_vet", {})
+    """What a correct selector answers under the ticket contract (E138-R5B): a truy_vet TICKET whose
+    object carries the code (ticket_adapter fills args.ma / ten / chieu), deep-why questions -> hoi_sau,
+    anything else -> chat. A question the hand-written table does not cover but that names the trace
+    tool in the suite's ask() cases gets a ticket WITHOUT an object (ask back, never invent a code)."""
+    if q in _TV_PHIEU:
+        loai, ma, huong, nha_may = _TV_PHIEU[q]
+        return _ticket(loai, ma, huong, nha_may)
     if ts.hoi_sau_plan(q, {}):
         return fs.data("hoi_sau", {})
+    if q.startswith(("truy vết", "trace")) or q == "truy vết":
+        return _ticket()
     return fs.chat()
 
 
