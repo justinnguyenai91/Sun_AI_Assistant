@@ -133,6 +133,11 @@ PLANS = {
     "bạn có thể đặt vé máy bay giúp tôi không?": mp.chat(chu_the="khong_ro"),
 }
 CHAIN_PLANS = {}
+# E138-R1 V2 (c): the fake selector answers like a real LLM reading its
+# history window — the ask-back turn plus the short answer merge into one plan.
+CHAIN_PLANS.update({
+    ("t_hoi_ky_dj", "tháng 9"): _p("san_luong", "DJVN", _named("tháng 9"), follow=True, nm="DJVN"),
+})
 CUR = [""]
 
 
@@ -255,11 +260,26 @@ def main(chon):
             return None
 
         async def save_message(self, **kw):
-            self.luu.append({"role": kw.get("role"), "content": kw.get("content")})
+            self.luu.append({"session_id": kw.get("session_id"), "role": kw.get("role"),
+                               "content": kw.get("content")})
             return None
 
         async def recent_messages(self, *a, **kw):
             return []
+
+        async def recent_turns(self, session_id, user_id=None, limit=3, exclude_request_id=None):
+            # DB is off in this probe, so the real window would be empty;
+            # rebuild it from the in-memory messages saved above, oldest first.
+            turns = []
+            for m in self.luu:
+                if m.get("session_id") != session_id:
+                    continue
+                if m.get("role") == "user":
+                    turns.append({"question": m.get("content"), "answer": None})
+                elif m.get("role") == "assistant" and turns and turns[-1]["answer"] is None:
+                    turns[-1]["answer"] = {"query_type": None, "entity": None,
+                                            "execution_plan": None, "result_rows": None}
+            return turns[-int(limit):] if int(limit) > 0 else []
 
         async def get_context(self, session_id):
             return dict(KHO.get(session_id) or {})
@@ -286,6 +306,18 @@ def main(chon):
     groq_keys.chat_async = _cam
     if ONE_BRAIN:
         fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
+    # Record every selector call: the exact question it was asked and the full
+    # user prompt (NGU CANH + HISTORY window + CAU HOI), for the (a)/(b) checks.
+    SEL_PROMPTS = []
+    _chat_goc = groq_keys.chat_async
+
+    async def _ghi_nhan(payload, timeout=None, *a, **k):
+        if fs.is_selector_call(payload):
+            _usr = str((payload.get("messages") or [{}, {}])[-1].get("content") or "")
+            SEL_PROMPTS.append((fs.question_of(payload), _usr))
+        return await _chat_goc(payload, timeout, *a, **k)
+
+    groq_keys.chat_async = _ghi_nhan
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _CtxBoNho()
@@ -331,6 +363,7 @@ def main(chon):
                 RG.d.pop(_k, None)  # cache du lieu MES / LLM: moi luot goi MES gia that
             GOI.clear()
             MODE[0] = mes
+            n_nhan = len(SEL_PROMPTS)
             try:
                 r = goi_analyze(client, "/analyze", json={"input": cau, "context": dict({"mesToken": "token-test-b111-gia", "locale": loc, "factoryCode": _op.get("fc", "TMS"),
                                                                      "session_id": sid}, **({"userId": _op["uid"]} if "uid" in _op else {}), **({"factoryCodes": _op["fcs"]} if "fcs" in _op else {}))},
@@ -352,7 +385,9 @@ def main(chon):
                             "chua_co_so": json.loads(RG.d.get("session:%s:chua_co_so" % sid) or "null"),
                             "chart": bool((b.get("decision") or {}).get("chart_spec")) if isinstance(b.get("decision"), dict) else False,
                             "ctx": {k: c.get(k) for k in ("factory_code", "factory_codes", "last_time_from", "last_time_to",
-                                                          "last_entity", "last_group_by")}})
+                                                          "last_entity", "last_group_by")},
+                            "chon": [q for q, _ in SEL_PROMPTS[n_nhan:]],
+                            "nhan": [p for _, p in SEL_PROMPTS[n_nhan:]]})
     if (not chon) or ("par" in chon):
         import asyncio
         import httpx as _hx

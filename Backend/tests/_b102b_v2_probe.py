@@ -31,15 +31,20 @@ MOI = [
                                     ("theo line thì sao?", OK, {"fc": ""})]),
 ]
 P.CHUOI[:] = MOI
-# 1B gate F: plans a correct LLM returns for the extra questions of these chains (the shared ones live in P.PLANS)
+# 1B gate F: plans a correct LLM returns for the extra questions of these chains (the shared ones live in P.PLANS).
+# E138-R1 V2: no code merges questions any more — the selector gets the verbatim
+# question and the history window; the plans below are what a correct LLM returns
+# from that window. Chain-specific merged plans live in P.CHAIN_PLANS.
 P.PLANS.update({
     "nhà máy DJVN nhé": P.mp.plan("san_luong", "DJVN", follow=True, nm="DJVN"),
-    # the B100 cho_bo_sung merge still runs before the selector: the selector gets the merged question
     "sản lượng hôm qua DJVN": P.mp.plan("san_luong", "DJVN", P.mp.cal("hôm qua", "ngay", "truoc"), nm="DJVN"),
     "sản lượng hôm qua TMS": P.mp.plan("san_luong", "TMS", P.mp.cal("hôm qua", "ngay", "truoc"), nm="TMS"),
-    # B108 correct_question rewrites "thế còn DJVN?" into the previous question + the new factory (before the selector)
     "sản lượng tháng 9/2026 DJVN": P.mp.plan("san_luong", "DJVN", P.mp.named("tháng 9/2026"), nm="DJVN"),
     "tháng 8/2026": P.mp.plan("san_luong", per=P.mp.named("tháng 8/2026"), follow=True),
+})
+P.CHAIN_PLANS.update({
+    ("v2_ky_giu_nm", "tháng 8/2026"): P.mp.plan("san_luong", "DJVN", P.mp.named("tháng 8/2026"), follow=True, nm="DJVN"),
+    ("v2_hai_cong", "tháng 9/2026"): P.mp.plan("san_luong", "TMS", P.mp.named("tháng 9/2026"), follow=True, nm="TMS"),
 })
 
 if __name__ == "__main__":
