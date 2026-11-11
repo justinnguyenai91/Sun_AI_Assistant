@@ -53,6 +53,19 @@ from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402
+from datetime import datetime  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+
+# E138-GHIM-GIO: pin the product clock to 10:00 VN on 2026-10-21 (a weekday
+# day shift, after the 06:00 shift start) so period resolution does not
+# depend on the real hour the suite runs at. Same pattern as the Clock in
+# test_32r_acceptance: only a None argument is pinned, an explicit argument
+# still goes through the real conversion.
+_PINNED_NOW = datetime(2026, 10, 21, 10, 0, tzinfo=gio_vn.VN)
+_real_bay_gio = gio_vn.bay_gio
+_real_hom_nay = gio_vn.hom_nay
+gio_vn.bay_gio = lambda now=None: _PINNED_NOW if now is None else _real_bay_gio(now)
+gio_vn.hom_nay = lambda now=None: _PINNED_NOW.date() if now is None else _real_hom_nay(now)
 
 try:
     from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky
