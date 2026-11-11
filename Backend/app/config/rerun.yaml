@@ -24,3 +24,37 @@ phrases:
   - "다시 해주세요"
   - "다시 실행해줘"
   - "다시 실행해 주세요"
+#
+# polite_prefixes / polite_suffixes: polite parts (vi / en / ko) that may wrap
+# a core phrase at the start / end of the turn, e.g. "ban ... giup minh nhe" or
+# "can you ... please". Matching strips them (repeatedly, longest first) and
+# then requires the core phrase itself; a turn with no core phrase is not a
+# retry. Entries are matched after the same normalisation as the phrases
+# (NFC, lower case, Vietnamese diacritics removed, spaces collapsed).
+polite_prefixes:
+  - "bạn ơi"
+  - "bạn"
+  - "làm ơn"
+  - "xin"
+  - "can you"
+  - "could you"
+  - "please"
+  - "제발"
+polite_suffixes:
+  - "được không"
+  - "được ko"
+  - "giúp mình"
+  - "giúp tôi"
+  - "cho mình"
+  - "cho tôi"
+  - "nhé"
+  - "nha"
+  - "đi"
+  - "please"
+  - "주세요"
+#
+# fuzzy_ratio_threshold: difflib ratio (0..1) for allowing one wrong character
+# on the core phrase after polite parts are stripped. A candidate also has to
+# differ in length from the core phrase by at most one character, so the
+# allowance is one inserted, deleted or substituted character, not a rewrite.
+fuzzy_ratio_threshold: 0.8

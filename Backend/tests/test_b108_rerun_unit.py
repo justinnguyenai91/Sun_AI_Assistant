@@ -44,9 +44,11 @@ chk("target-pending-expired-falls-back-to-previous", rr.target_question(
     "san luong line BA01 thang 8/2026")
 
 # retry closed set
-for t in ["thử lại", "Thử lại đi", "  làm lại  ", "try again", "TRY AGAIN", "retry", "다시 해줘", "다시 해주세요"]:
+for t in ["thử lại", "Thử lại đi", "  làm lại  ", "try again", "TRY AGAIN", "retry", "다시 해줘", "다시 해주세요",
+          # E137-B: polite wrap is now a retry (was not a retry before E137-B)
+          "thử lại nhé", "retry please"]:
     chk("rerun-%s" % t, rr.is_rerun(t), True)
-for t in ["", "thử lại nhé", "thử lại câu kia", "retry please", "thử lại cho tôi câu trước", "cảm ơn"]:
+for t in ["", "thử lại câu kia", "thử lại cho tôi câu trước", "cảm ơn"]:
     chk("not-rerun-%s" % t, rr.is_rerun(t), False)
 
 # corrections (today = 2026-08-15, so "thang 9" = 2026-09)
@@ -91,7 +93,7 @@ for _node in _ast.walk(_tree):
 _bad = sorted(n for n in _names - _ALLOWED if any(w in n for w in _FORBIDDEN))
 chk("ratchet-rerun-identifiers-english", _bad, [])
 _yaml_keys = [m.group(1) for line in (_root / "app" / "config" / "rerun.yaml").read_text(encoding="utf-8").splitlines() for m in [_re.match(r"^([A-Za-z_][A-Za-z0-9_]*):", line)] if m]
-chk("ratchet-rerun-yaml-keys", _yaml_keys, ["expiry_minutes", "phrases"])
+chk("ratchet-rerun-yaml-keys", _yaml_keys, ["expiry_minutes", "phrases", "polite_prefixes", "polite_suffixes", "fuzzy_ratio_threshold"])
 for _rel in ("app/app.py", "app/planner/context_manager.py", "app/ai/khung_tra_loi.py"):
     _text = (_root / _rel).read_text(encoding="utf-8")
     _found = [w for w in ("thu_lai", "cau_truoc", "thu_lai_chay_lai") if w in _text]

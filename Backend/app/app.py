@@ -3797,6 +3797,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _rerun_target:
                     _rerun_question = _rerun_target
                     user_input = _rerun_target
+                    _cau_goc_luot = _rerun_target
             else:
                 _corrected_question = _rerun.correct_question(_rerun.target_question(_rerun_context, _pending_for_rerun), user_input)
                 if _corrected_question:

@@ -6,8 +6,15 @@ The previous question is stored by the caller in the session context under the k
 "previous_question" as record() returns it: {"question": "<verbatim question>", "recorded_at": "<ISO8601>"}.
 
 Recognition:
-- Retry is the single closed set in config/rerun.yaml (de B108 item 3 exception:
-  a retry phrase carries no data content for the shared understanding layer to parse).
+- Retry is a core phrase from the closed set in config/rerun.yaml (de B108 item 3 exception:
+  a retry phrase carries no data content for the shared understanding layer to parse),
+  optionally wrapped in polite parts declared in the same file (polite_prefixes /
+  polite_suffixes). Matching is after NFC normalisation with Vietnamese diacritics
+  removed and spaces collapsed, so an undiacritised or politely phrased retry still
+  matches; one wrong character on the core phrase is allowed via difflib at the
+  ratio declared in the config (fuzzy_ratio_threshold) with at most one character
+  of length difference. A turn with no core phrase is not a retry, whatever else
+  it contains.
 - A correction is recognised only through the shared readers: factory names from
   thuc_the.ten_nha_may_go, periods from time_expressions.hieu_thoi_gian, line codes
   from tool_selector._ma_line_trong_cau. No phrase list of its own. A correction
@@ -16,6 +23,7 @@ Recognition:
 - Anything else (no dimension, several values for one dimension, several periods in
   the previous question) returns None: the caller must not guess (hard rule 6).
 """
+import difflib
 import logging
 import re
 import unicodedata
@@ -62,6 +70,24 @@ def _normalize(text: Any) -> str:
     return t.strip(" .!?\u2026")
 
 
+def _strip_diacritics(text: str) -> str:
+    """Remove combining marks (Vietnamese tones) and map d-with-stroke to d.
+
+    Hangul syllables survive the round trip: NFD splits them into jamo
+    (letter category, kept) and NFC puts them back together.
+    """
+    decomposed = unicodedata.normalize("NFD", text)
+    kept = "".join(c for c in decomposed if unicodedata.category(c) != "Mn")
+    return unicodedata.normalize("NFC", kept).replace("\u0111", "d").replace("\u0110", "d")
+
+
+def _match_text(text: Any) -> str:
+    """Match form: normalised, diacritics removed, punctuation turned into spaces."""
+    t = _strip_diacritics(_normalize(text))
+    t = re.sub(r"[^\w ]", " ", t, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", t).strip()
+
+
 def _rerun_phrases() -> List[str]:
     raw = _load_config().get("phrases")
     if not isinstance(raw, list) or not raw:
@@ -74,10 +100,72 @@ def _rerun_phrases() -> List[str]:
     return result
 
 
+def _polite_parts(key: str) -> List[str]:
+    """Polite parts for one config key, normalised for matching, longest first."""
+    raw = _load_config().get(key)
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("rerun_yaml_polite_parts_not_list")
+    result = []
+    for item in raw:
+        if not isinstance(item, str) or not _match_text(item):
+            raise ValueError("rerun_yaml_polite_part_not_string")
+        result.append(_match_text(item))
+    return sorted(set(result), key=len, reverse=True)
+
+
+def _strip_polite(matched: str) -> str:
+    """Remainder after repeatedly stripping polite parts from both ends."""
+    text = matched
+    prefixes = _polite_parts("polite_prefixes")
+    suffixes = _polite_parts("polite_suffixes")
+    changed = True
+    while changed:
+        changed = False
+        for part in prefixes:
+            if text == part:
+                text = ""
+                changed = True
+            elif text.startswith(part + " "):
+                text = text[len(part) + 1:]
+                changed = True
+        for part in suffixes:
+            if text == part:
+                text = ""
+                changed = True
+            elif text.endswith(" " + part):
+                text = text[: -len(part) - 1]
+                changed = True
+    return text.strip()
+
+
+def _fuzzy_ratio_threshold() -> float:
+    """Difflib ratio threshold for one wrong character on the core phrase."""
+    value = _load_config().get("fuzzy_ratio_threshold")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 < value <= 1:
+        raise ValueError("rerun_yaml_fuzzy_ratio_threshold_invalid")
+    return float(value)
+
+
 def is_rerun(text: Any) -> bool:
-    """True when the whole turn is exactly a retry phrase from the config."""
+    """True when the turn is a retry: a core phrase from the config, optionally
+    wrapped in polite parts, allowing one wrong character on the core phrase."""
     try:
-        return _normalize(text) in _rerun_phrases()
+        matched = _match_text(text)
+        if not matched:
+            return False
+        cores = [_match_text(item) for item in _rerun_phrases()]
+        if matched in cores:
+            return True
+        remainder = _strip_polite(matched)
+        if not remainder or remainder in cores:
+            return bool(remainder)
+        threshold = _fuzzy_ratio_threshold()
+        for core in cores:
+            if abs(len(remainder) - len(core)) > 1:
+                continue
+            if difflib.SequenceMatcher(None, remainder, core).ratio() >= threshold:
+                return True
+        return False
     except Exception:
         return False
 
