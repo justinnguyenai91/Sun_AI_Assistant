@@ -352,47 +352,20 @@ def _is_computed(mdef: Any) -> bool:
     return isinstance(mdef, dict) and isinstance(mdef.get("formula"), str) and bool(mdef.get("formula").strip())
 
 
-def _base_metric_deps(metric: str, visiting=frozenset()) -> set:
-    """Base (non-computed) metrics a computed metric is built from, following ontology depends_on."""
-    if metric in visiting:
-        return set()
-    mdef = _ontology_metrics().get(metric)
-    if not _is_computed(mdef):
-        return {metric}
-    deps = mdef.get("depends_on")
-    if not isinstance(deps, list) or not deps:
-        return set()
-    out = set()
-    for dep in deps:
-        dep = str(dep).strip()
-        if dep:
-            out |= _base_metric_deps(dep, visiting | {metric})
-    return out
-
-
 def _template_provides_metric(qb: QueryBuilder, tpl: Any, metric: str) -> bool:
-    """True when a template's provides claim for a metric is self-contained: a computed metric counts
-    only when every base dependency is also available from the template itself (its provides, its
-    measure var, or the provides of the templates its steps run). A raw record template claiming a
-    ratio whose denominator comes from another entity (defect_percent needs production output) does
-    not provide it, however the claim is written; the computed plan that joins the sources does."""
-    if tpl is None or not qb._provides(tpl, [metric]):
+    """True when a template claims the metric in its provides list.
+
+    E138-C0 V2: the catalog is truthful now — a raw record template no
+    longer claims a ratio metric its own endpoint cannot compute
+    (defect_percent needs the production denominator, which only the
+    computed join supplies), so the claim itself is the answer and the
+    former self-containment check is redundant. A false claim re-added
+    to the catalog is caught by the invariant scan in
+    tests/test_e138c0_loi_line.py, which fails on any ratio claim whose
+    dependencies the template cannot supply itself."""
+    if tpl is None:
         return False
-    if not _is_computed(_ontology_metrics().get(metric)):
-        return True
-    deps = _base_metric_deps(metric)
-    if not deps:
-        return True
-    avail = {str(x).strip() for x in (tpl.get("provides") or []) if str(x).strip()}
-    meas = tpl.get("measure")
-    if isinstance(meas, dict) and meas.get("var"):
-        avail.add(str(meas["var"]))
-    by_id = {str(t.get("id")): t for t in qb._mau() if isinstance(t, dict) and t.get("id")}
-    for step in tpl.get("steps") or []:
-        st = by_id.get(str((step or {}).get("template_id") or "")) if isinstance(step, dict) else None
-        if isinstance(st, dict):
-            avail |= {str(x).strip() for x in (st.get("provides") or []) if str(x).strip()}
-    return deps <= avail
+    return qb._provides(tpl, [metric])
 
 
 def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
@@ -415,14 +388,20 @@ def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: l
 def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict[str, Any]):
     """[unit] for a metric that only grouped templates provide, the unit taken from the period dates: one day -> date,
     a Monday-Sunday week -> week, anything else -> month. None when an ungrouped template already provides the metric
-    or no template provides it at all (the template choice then stands). Known limit (R-1BF Q1): a quarter / several
-    months / a week across a month end is split by month, since the catalog has no quarter or year template for
-    these metrics and no grouping is worse (production would read daily rows)."""
+    or no template provides it at all (the template choice then stands). E138-C0 V2: a computed metric no template
+    provides directly (e.g. defect_percent, answered by the join of its base metrics) takes the same unit: the join
+    groups by the period unit, and no ungrouped template provides it either. Known limit (R-1BF Q1): a quarter /
+    several months / a week across a month end is split by month, since the catalog has no quarter or year template
+    for these metrics and no grouping is worse (production would read daily rows)."""
     from datetime import date, timedelta
     qb = QueryBuilder()
     wanted = qb._requested_metrics(metrics)
     same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action and qb._provides(t, wanted)]
-    if not same or any(qb._normalize_gb(t.get("group_by")) is None for t in same):
+    if same:
+        if any(qb._normalize_gb(t.get("group_by")) is None for t in same):
+            return None
+    elif not (len(wanted) == 1 and _is_computed(_ontology_metrics().get(wanted[0]))
+              and _metric_available(qb, entity, wanted[0], action)):
         return None
     tr = filters.get("time_range") if isinstance(filters.get("time_range"), dict) else filters
     try:

@@ -460,6 +460,12 @@ SEM = [
 ]
 DE = DecisionEngine()
 adapter = mes_api_adapter.ApiDataAdapter()
+# E138-C0 V2: a decide() plan asking for a computed metric (defect_percent)
+# has no single template any more; the real flow turns it into the computed
+# join before fetching (Planner._execute_single step 2.5). Run the same two
+# steps here so the token checks exercise the real fetch path, not the
+# retired raw-template claim. Expectations below are unchanged.
+_PL_E = _planner_mod.Planner(None, None, adapter)
 for ten, sp in SEM:
     plan = DE.decide(dict(sp))
     check("E %s: decision_engine ra plan KHONG auth (nguon token khong nam o plan)" % ten, "auth" not in plan, plan.get("action"))
@@ -473,7 +479,7 @@ for ten, sp in SEM:
                 else auth_plan.nguoi_hoi(ctx_e))
         try:
             with khai:
-                asyncio.run(adapter.execute(dict(plan)))
+                asyncio.run(_PL_E._data_phase(_PL_E._maybe_build_dynamic_computed_plan(dict(plan))))
         except Exception as e:  # noqa: BLE001 — do header cua luot MES da phat + loai loi
             loi = type(e).__name__
         nhan = "E %s (%s)" % (ten, {USER: "ngu canh co token", SVC: "job dich_vu", None: "token hong",

@@ -708,7 +708,7 @@ templates:
     endpoint: /process-defect/search-v2
     params: [from, to, factoryPks, linePks]
     group_by: line
-    provides: [defect_count, defect_percent]
+    provides: [defect_count]
     fixed_params:
       pageSize: 5000
       pageNumber: 0
@@ -751,7 +751,7 @@ templates:
     endpoint: /process-defect/search-v2
     params: [from, to, factoryPks, linePks]
     group_by: [month, line]
-    provides: [defect_count, defect_percent]
+    provides: [defect_count]
     fixed_params:
       pageSize: 5000
       pageNumber: 0
@@ -865,7 +865,7 @@ templates:
     endpoint: /process-defect/search-v2
     params: [from, to, factoryPks, modelId]
     group_by: model
-    provides: [defect_count, defect_percent]
+    provides: [defect_count]
     fixed_params:
       pageSize: 5000
       pageNumber: 0
@@ -975,7 +975,7 @@ templates:
     endpoint: /process-defect/search-v2
     params: [from, to, factoryPks, linePks]
     group_by: symptom
-    provides: [defect_count, defect_percent]
+    provides: [defect_count]
     order_by:
       field: defect_count
       direction: desc

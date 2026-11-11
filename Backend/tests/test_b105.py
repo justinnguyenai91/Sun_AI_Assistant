@@ -458,7 +458,9 @@ for _loc in LOC:
 # represented (dimension_fields date, or a daily template regrouped to a
 # coarser date grain) are NOT in the table and must keep their template.
 # Only production and defect appear: every other entity has a generic
-# template, which the old selection picks first and the guard keeps. The
+# template, which the old selection picks first and the guard keeps.
+# E138-C0 V2: defect templates no longer claim defect_percent, so the
+# defect rows are defect_ppm only (400 rows, 11 representable). The
 # fingerprint locks the whole table: any guard change that adds or removes
 # a row changes it and fails this section.
 import hashlib as _hashlib
@@ -504,12 +506,12 @@ for _entity in sorted(set(str(t.get("entity")) for t in _all_tpl)):
                     continue
                 _guard_table.append((_entity, _metric, "+".join(_combo), _old.get("id"), "+".join(_old_gb), ("dimension",)))
 _fingerprint = _hashlib.sha256(chr(10).join(repr(r) for r in _guard_table).encode("utf-8")).hexdigest()
-check("G guard table has 443 rows", len(_guard_table) == 443, len(_guard_table))
-check("G guard table fingerprint is unchanged", _fingerprint == "21c910065afae56904264514f85ddec1def042b0aad905e35317c64d02a2f85b", _fingerprint)
+check("G guard table has 400 rows", len(_guard_table) == 400, len(_guard_table))
+check("G guard table fingerprint is unchanged", _fingerprint == "ffef4cc3649f2ea82c9a023c146d3e85a02cb0ba535a9a7ffe030a2da87e3eb6", _fingerprint)
 check("G guard table covers only production and defect",
       set(r[0] for r in _guard_table) == {"production", "defect"}, set(r[0] for r in _guard_table))
-check("G 19 representable combinations are kept out of the table", len(_representable) == 19, _representable)
-for _spot in (("defect", "defect_percent", "equipment", "quality.defect_rate.line", "line", ("dimension",)),
+check("G 11 representable combinations are kept out of the table", len(_representable) == 11, _representable)
+for _spot in (("defect", "defect_ppm", "equipment", "kpi.defect_ppm.daily", "date", ("dimension",)),
                ("production", "plan_qty", "equipment", "prod.plan.daily", "date", ("dimension",)),
                ("production", "plan_qty", "date+equipment", "prod.plan.daily", "date", ("dimension",))):
     check("G spot row in table: %s" % (_spot,), _spot in _guard_table)
@@ -520,7 +522,7 @@ for (_entity, _metric, _gb, _old_id, _old_gb, _diag) in _guard_table:
     if _out.get("template_id") is not None or _out.get("mismatch") != ["dimension"]:
         _bad_build.append((_entity, _metric, _gb, _out.get("template_id"), _out.get("mismatch")))
 check("G every table row loses its template through build() with dimension mismatch", not _bad_build, _bad_build[:5])
-for (_entity, _metric, _gb, _old_id) in (("defect", "defect_percent", "date", "quality.defect_rate.line"),
+for (_entity, _metric, _gb, _old_id) in (("production", "defect_percent", "model", "prod.compare.models"),
                                      ("defect", "defect_ppm", "month", "kpi.defect_ppm.daily"),
                                      ("production", "plan_qty", "date+month", "prod.plan.daily")):
     _plan = {"entity": _entity, "action": "statistic", "group_by": _gb.split("+"), "metrics": [_metric]}

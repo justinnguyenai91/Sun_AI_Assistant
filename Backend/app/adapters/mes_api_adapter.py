@@ -58,8 +58,10 @@ AUTH_STATUSES = (401, 403, 601)
 # B09d1: template loi THANH PHAM duoc doc kho (facts_daily_defect) khi khoang ngay nam tron trong thang lich da dong.
 # Chi template provides KHONG co defect_percent: ty le loi can san luong lam mau so — buoc san luong van goi MES, kho
 # + API trong mot ty le la ghep hai nguon (tu ke hoach B09d1). Vi vay quality.defect_rate.line / .month.line / .model /
-# quality.defect.symptom.pareto (deu provides defect_percent) o NGOAI. quality.process_defect.symptom la template tinh,
-# buoc cua no la quality.process_defect.raw -> chi can raw trong danh sach.
+# quality.defect.symptom.pareto stay OUTSIDE: they only count defects (E138-C0 V2: they no longer claim
+# defect_percent); the rate needs production output joined in through the computed path.
+# quality.process_defect.symptom is a computed template whose step is quality.process_defect.raw ->
+# only the raw template needs to be in the list.
 DW_DEFECT_TEMPLATES = frozenset({"quality.process_defect.raw", "quality.defect.symptom.line"})
 
 

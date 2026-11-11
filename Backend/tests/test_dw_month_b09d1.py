@@ -10,7 +10,8 @@ dw_reader._run (kho gia: tra comment ban sao / dong loi) va _enrich_defect_with_
   (b) SQL_DEFECT_RANGE: hang so trong ALL_SQL, chi core.*, tham so $, MANUAL + product, NaN/Infinity -> DwUnavailable
   (c) thang dong + token + TMS: 0 luot MES du lieu, 1 luot kiem token, khong enrich, ma goc FAC01, ghi chu nguon
   (d) planner gop dung tong theo line x trieu chung / theo trieu chung tu dong kho gia
-  (e) danh sach trang: template provides defect_percent KHONG lot vao; field ban ghi khop dimension_fields
+  (e) danh sach trang: template provides defect_percent KHONG lot vao; ty le loi tinh duoc qua duong ghep
+      (defect_count + san luong), khong nho claim cua template tho; field ban ghi khop dimension_fields
   (f) duong ve API: khong token / FAC01 test / thang mo / ban sao chua qua cuoi thang / vat thang / DwUnavailable /
       token bi tu choi / kho 0 dong / tham so pham vi / tat DW / template ngoai danh sach
   (g) _dw_checked(period=...) — mot loi goi _read_dw(code, month, read, period) (B09d1a)
@@ -354,7 +355,17 @@ def case_whitelist():
     tpls = {t["id"]: t for t in doc["templates"]}
     wl = maa.DW_DEFECT_TEMPLATES
     pct = sorted(i for i, t in tpls.items() if "defect_percent" in (t.get("provides") or []))
-    check("(e) co template provides defect_percent de kiem %r" % pct, len(pct) >= 4)
+    _raw_pct = sorted(i for i, t in tpls.items()
+                      if t.get("entity") == "defect" and "defect_percent" in (t.get("provides") or []))
+    check("(e) khong template defect nao khai defect_percent %r" % _raw_pct, not _raw_pct)
+    _pl = Planner(None, None, maa.ApiDataAdapter())
+    _conv = _pl._maybe_build_dynamic_computed_plan(
+        {"entity": "defect", "action": "statistic", "group_by": ["line"],
+         "metrics": ["defect_percent"], "filters": {}})
+    _steps = {(x.get("template_metric"), x.get("entity")) for x in _conv.get("steps") or []}
+    check("(e) defect_percent tinh duoc qua duong ghep %r" % (_steps,),
+          _conv.get("type") == "computed"
+          and _steps == {("defect_count", "defect"), ("actual_production_qty", "production")})
     check("(e) KHONG template nao co defect_percent trong danh sach trang %r" % sorted(wl & set(pct)),
           not (wl & set(pct)))
     for tid in ("quality.defect_rate.line", "quality.defect_rate.month.line", "quality.defect_rate.model",
@@ -436,7 +447,7 @@ def case_api_paths():
     api("action query", pq, expect_checks=0, expect_db=False)
     api("thieu from/to", splan(tid, gb, frm="", to=""), expect_checks=0, expect_db=False)
     api("from > to", splan(tid, gb, frm="2026-08-31", to="2026-08-01"), expect_checks=0, expect_db=False)
-    api("template provides defect_percent (defect_rate.line)", splan("quality.defect_rate.line", "line"),
+    api("template defect_rate.line (tho, khong khai defect_percent)", splan("quality.defect_rate.line", "line"),
         expect_checks=0, expect_db=False)
     os.environ["DW_READ_ENABLED"] = "false"
     try:

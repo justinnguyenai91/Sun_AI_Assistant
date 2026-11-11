@@ -2,15 +2,14 @@
 """E138-C0: defect rate / defect count by dimension (the CT-1111 class).
 
 Rules under test, stated from the brief (not from product code):
-  (i) A template's claim of a metric only counts when it is self-contained:
-      a ratio metric (ontology rollup "ratio" with formula + depends_on) is
-      claimable only when every dependency is also in the template's own
-      provides (or its measure var, or the provides of its computed steps).
-      A raw defect-record template has no production denominator, so its
-      defect_percent claim does not count for routing (V2: the claim stays in
-      the catalog, which other consumers read; the routing must not trust
-      it); the frame plan then takes the computed path that joins production
-      (steps defect_count + actual_production_qty).
+  (i) A template's provides claim is truthful: a ratio metric (ontology
+      rollup "ratio" with formula + depends_on) is claimable only when
+      every dependency is also in the template's own provides (or its
+      measure var, or the provides of its computed steps). No raw
+      defect-record template claims defect_percent: the rate is answered
+      by the computed path that joins production (steps defect_count +
+      actual_production_qty). The invariant scan below fails the suite
+      if any template claims a ratio it cannot supply itself.
   (ii) Grouping follows the plan entity: production keeps the existing
       order aggregation; defect counts defect records per line from the
       record's declared measure field; an entity with no aggregation gets a
@@ -18,8 +17,8 @@ Rules under test, stated from the brief (not from product code):
   Matrix: decide() entity {defect, production} x group_by {line, model,
   processType, none} x frame_metrics {None, [], [defect_percent],
   [defect_count]}, plus the templates scan and the grouping cases.
-  Mutations: M1 make the routing trust a non-self-contained provides claim
-  (plain provides check) -> the frame plan falls off the computed path;
+  Mutations: M1 make the routing trust any template (_template_provides_metric
+  always True) -> the frame plan falls off the computed path;
   M2 disable the entity dispatch -> the defect grouping case breaks.
 Pure Python, synthetic data only. Run: python tests/test_e138c0_loi_line.py
 Last line "DAT — 0 loi / N ca"."""
@@ -94,8 +93,18 @@ for _tid, _m, _missing in scan_violations(_templates):
         _unrouted.append((_tid, _m, _beyond))
 check("scan: every non-self-contained ratio claim is routed beyond its template",
       _unrouted == [], _unrouted)
-check("scan: the catalog does carry non-self-contained claims to route around",
-      len(scan_violations(_templates)) >= 1, scan_violations(_templates))
+check("scan: no template claims a ratio metric it cannot supply itself",
+      scan_violations(_templates) == [], scan_violations(_templates))
+# Mutation: a false defect_percent claim re-added to a raw template
+# must turn the scan red.
+_mut = copy.deepcopy(_templates)
+for _t in _mut:
+    if _t.get("id") == "quality.defect.symptom.line":
+        _t["provides"] = list(_t.get("provides") or []) + ["defect_percent"]
+        break
+check("scan mutation: false defect_percent claim on a raw template is caught",
+      any(v[0] == "quality.defect.symptom.line" and v[1] == "defect_percent"
+          for v in scan_violations(_mut)), scan_violations(_mut))
 
 # ------------------------------------------------------- decide() matrix
 _DEC = de.DecisionEngine()
@@ -145,10 +154,10 @@ for _gb in (["line"], ["model"], ["processType"]):
 _p = _decide("defect", None, None)
 check("defect no dim no frame -> no default", _p.get("metrics") is None, _p.get("metrics"))
 
-# M1 (decide level): routing that trusts any provides claim (the pre-V2 check)
+# M1 (decide level): routing that trusts any template (always True)
 # -> the frame plan falls off the computed path onto the raw template.
 _real_tpm = de._template_provides_metric
-de._template_provides_metric = lambda qb, tpl, m: tpl is not None and qb._provides(tpl, [m])
+de._template_provides_metric = lambda qb, tpl, m: True
 try:
     _p = _decide("defect", ["line"], ["defect_percent"])
     check("M1 decide falls back to raw template", _p.get("metrics") is None
