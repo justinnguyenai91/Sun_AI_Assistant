@@ -4309,10 +4309,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 if _first_factory_code(user_input):
                     _strength = "strong"
             if _strength != "strong":
-                # B10b-2c: cau truy vet nhan / lo (luat tool_selector) la cau du lieu — khong thi roi vao chat LLM
+                # B10b-2c / E138-R5B: cau dem serial (luat tool_selector) la cau du lieu — khong thi roi vao
+                # chat LLM. Truy vet khong con nhan bang luat doc cau: phieu cua LLM chon cong cu (C5).
                 try:
-                    if tool_selector.ENABLED and (tool_selector.truy_vet_plan(user_input, {})
-                                                  or tool_selector.dem_serial_plan(user_input, {})):
+                    if tool_selector.ENABLED and tool_selector.dem_serial_plan(user_input, {}):
                         _strength = "strong"
                 except Exception as _e:  # noqa: BLE001 — luat hong thi giu phan loai cu
                     logger.warning("[TruyVet] luat nhan dien loi: %s", type(_e).__name__)
@@ -4770,16 +4770,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # -> duong cu (nhu hoi_sau) + ghi chu.
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "truy_vet":
             from app.adapters import truy_vet_service as _tvs
-            from app.planner import tool_selector as _ts_tv
 
             _tv_args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
-            if not _tv_args.get("ma"):
-                # LLM chon truy_vet (luat khong bat) -> doc lai bang luat; luat khong ra ma thi hoi lai
-                _tv_luat = _ts_tv.truy_vet_plan(user_input, saved_ctx or {}) or {}
-                if _tv_luat.get("args", {}).get("ma"):
-                    tool_plan, _tv_args = _tv_luat, _tv_luat["args"]
-                elif _tv_luat:
-                    tool_plan = _tv_luat
+            # E138-R5B (C5): the code comes from the ticket's args.ma only;
+            # no code on the ticket -> ask back below, the raw question is
+            # never re-read for a code.
             if not _tv_args.get("ma"):
                 _loi_tv = tool_plan.get("ma_loi")
                 if _loi_tv == "nhieu_ma":
