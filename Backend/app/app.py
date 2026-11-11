@@ -345,8 +345,8 @@ def _first_factory_code(text: str) -> str | None:
 
 
 def _resolve_turn_factory(plan_or_args, *fallbacks):
-    """E138-R2 v3: args.factory counts only with a factory span in khung or when already known this turn."""
-    from app.planner.scope_filters import is_factory_code
+    """E138-R2 v3 + E138-R1 V3: thin wrapper over scope_filters.resolve_turn_factory."""
+    from app.planner.scope_filters import is_factory_code, resolve_turn_factory
     def _code(value):
         code = value.strip().upper() if isinstance(value, str) else ""
         return code if code and is_factory_code(code) else None
@@ -354,7 +354,7 @@ def _resolve_turn_factory(plan_or_args, *fallbacks):
     code = _code((plan_or_args.get("args") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("args"), dict) else plan_or_args).get("factory")) if isinstance(plan_or_args, dict) else _code(plan_or_args)
     span = plan_or_args.get("khung", {}).get("nha_may_nguyen_van") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("khung"), dict) else None
     ok = isinstance(plan_or_args, str) or (span.strip() if isinstance(span, str) else any(isinstance(x, str) and x.strip() for x in span) if isinstance(span, (list, tuple)) else False)
-    return code if code and (ok or code in known) else (known[0] if known else None)
+    return resolve_turn_factory(code, ok, known)
 
 
 
@@ -3798,46 +3798,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             raise
         except Exception as _e_cho:
             logger.warning("[ChoBoSung] doc / ghep loi dap loi: %s", type(_e_cho).__name__)
-        # MUSE-B108 (2) start of turn: retry / correction of the previous turn,
-        # BEFORE any routing (like cho_bo_sung). Target = the pending question
-        # if any, otherwise the latest data question in context; expired /
-        # no target -> a new question. A vague correction returns None ->
-        # no guessing, the turn goes on as a new question (hard rule 6).
-        try:
-            from app.planner import rerun as _rerun
-            _rerun_context = await context_manager.get_context(session_id) or {}
-            if _rerun.is_rerun(user_input):
-                _rerun_target = _rerun.target_question(_rerun_context, _pending_for_rerun)
-                if _rerun_target:
-                    _rerun_question = _rerun_target
-                    user_input = _rerun_target
-            else:
-                _corrected_question = _rerun.correct_question(_rerun.target_question(_rerun_context, _pending_for_rerun), user_input)
-                if _corrected_question:
-                    _rerun_question = _corrected_question
-                    user_input = _corrected_question
-            if _rerun_question:
-                _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
-                logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
-                # MUSE-B108 v2: only record the note on request state; the
-                # single attachment point in _analyze_chinh applies it to
-                # every dict answer (same pattern as locale_luot above).
-                try:
-                    request.state.rerun_note = _rerun_note
-                    request.state.rerun_question = _rerun_question
-                except Exception:
-                    pass
-        except _auth_plan.LOI_KHAI_BAO:
-            raise
-        except Exception as _rerun_error:
-            logger.warning("[Rerun] skipped: %s", type(_rerun_error).__name__)
-            _rerun_question = None
-            _rerun_note = None
-            try:
-                request.state.rerun_note = None
-                request.state.rerun_question = None
-            except Exception:
-                pass
+        # MUSE-B108 / E138-R1: no rewrite before routing any more — the
+        # selector sees the verbatim sentence. The rerun note is decided
+        # after the selector (below, after _selector_turn()).
         # 1B.5: the regex merge of a pending question with this answer (_cho_ky_ghep) is removed: the selector reads
         # the ask_back turn in its HISTORY window and answers it (tool_selector._ONE_BRAIN_RULES)
         # B53e2 (H10.3/H10.4): "may do" / "line nay" / "that machine" -> ma doi tuong Sun vua chi ra (cung loai). Lich su
@@ -4164,17 +4127,52 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # A threshold command above may already have asked it (one call per turn either way).
                 saved_ctx, tool_plan = await _selector_turn()
                 _da_tao_hoi_thoai = _sel_once["created"]
+                # MUSE-B108 / E138-R1: note decided HERE, after the selector. It fires
+                # when the ticket refers to the previous question (khung.tham_chieu_cau_truoc)
+                # or, as a fallback until proven equivalent (CAN-S2), when the turn is a retry
+                # phrase. Only the NOTE is written; the sentence never changes. No target -> no note.
+                try:
+                    from app.planner import rerun as _rerun_note_mod
+                    _ticket_khung = tool_plan.get("khung") if isinstance(tool_plan, dict) else None
+                    if not isinstance(_ticket_khung, dict):
+                        _ticket_khung = tool_selector.khung_luot() or {}
+                    _ticket_refers = _ticket_khung.get("tham_chieu_cau_truoc") is True
+                    _rerun_target = _rerun_note_mod.target_question(saved_ctx or {}, _pending_for_rerun)
+                    if _rerun_target and (_ticket_refers or _rerun_note_mod.is_rerun(user_input)):
+                        _rerun_question = _rerun_target
+                        _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
+                        logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
+                        # MUSE-B108 v2: record the note on request state only; the single attachment point applies it.
+                        try:
+                            request.state.rerun_note = _rerun_note
+                            request.state.rerun_question = _rerun_question
+                        except Exception:
+                            pass
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception as _rerun_error:
+                    logger.warning("[Rerun] skipped: %s", type(_rerun_error).__name__)
+                    _rerun_question = None
+                    _rerun_note = None
+                    try:
+                        request.state.rerun_note = None
+                        request.state.rerun_question = None
+                    except Exception:
+                        pass
+
                 # MUSE-B108: only store a DATA question as the previous
                 # question (kind=data). Chat / about_result / thanks never
                 # reach here with kind=data, so they cannot overwrite it;
                 # a declaration error raised before tool selection is not stored.
                 # Store before calling MES: an MES-error turn still has a
                 # question to retry afterwards.
+                # E138-R1: a rerun turn stores the question it reruns
+                # (_rerun_question), never the retry phrase itself.
                 if isinstance(tool_plan, dict) and str(tool_plan.get("kind") or "").strip().lower() == "data":
                     try:
                         from app.planner import rerun as _rerun_save
                         await context_manager.update_context(
-                            session_id, {"previous_question": _rerun_save.record(user_input)})
+                            session_id, {"previous_question": _rerun_save.record(_rerun_question or user_input)})
                     except _auth_plan.LOI_KHAI_BAO:
                         raise
                     except Exception as _rerun_save_error:
@@ -5121,7 +5119,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 }
         _fc_args = _resolve_turn_factory(tool_plan)  # E138-R2 (B11): planner fills params.factoryCode from context only
         if _fc_args:
-            planner_request["context"] = dict(merged_ctx, factoryCode=_fc_args)
+            planner_request["context"] = dict(planner_request.get("context") or {}, factoryCode=_fc_args)  # E150: merged_ctx exists only on the guard branch
 
         # B65-7 turn 2 (1860/1861): machine code/name -> CHECK in the warehouse catalogue of the turn factory (E138-R2: args.factory, never raw text); ambiguous / off -> ask back, error -> old path.
         _ma_go_kq = None
