@@ -345,13 +345,16 @@ def _first_factory_code(text: str) -> str | None:
 
 
 def _resolve_turn_factory(plan_or_args, *fallbacks):
-    """Turn factory (E138-R2): LLM args.factory first, then the session/UI factory in caller order; never raw text."""
+    """E138-R2 v3: args.factory counts only with a factory span in khung or when already known this turn."""
     from app.planner.scope_filters import is_factory_code
-    if isinstance(plan_or_args, dict):
-        _args = plan_or_args.get("args")
-        plan_or_args = _args.get("factory") if isinstance(_args, dict) else plan_or_args.get("factory")
-    codes = (c.strip().upper() for c in (plan_or_args, *fallbacks) if isinstance(c, str))
-    return next((c for c in codes if c and is_factory_code(c)), None)
+    def _code(value):
+        code = value.strip().upper() if isinstance(value, str) else ""
+        return code if code and is_factory_code(code) else None
+    known = [code for code in map(_code, fallbacks) if code]
+    code = _code((plan_or_args.get("args") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("args"), dict) else plan_or_args).get("factory")) if isinstance(plan_or_args, dict) else _code(plan_or_args)
+    span = plan_or_args.get("khung", {}).get("nha_may_nguyen_van") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("khung"), dict) else None
+    ok = isinstance(plan_or_args, str) or (span.strip() if isinstance(span, str) else any(isinstance(x, str) and x.strip() for x in span) if isinstance(span, (list, tuple)) else False)
+    return code if code and (ok or code in known) else (known[0] if known else None)
 
 
 
@@ -1038,7 +1041,7 @@ def _shift_question_setup(texts, tool_plan=None, saved_ctx=None, route=None, fac
     if not line:
         match = _re_shift.search(r"\b[A-Z]{2,}[0-9]{2,}\b", str(question or "").upper())
         line = match.group(0) if match else None
-    raw_factory = _resolve_turn_factory(args, factory_code, (saved_ctx or {}).get("factory_code"))
+    raw_factory = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
     try:
         from app.planner.factory_registry import api_code as _api_code_shift
 
@@ -4798,8 +4801,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "chat_text": ask_tv,
                     "session_id": session_id,
                 })
-            # Factory (E138-R2): args.factory > session. None -> ask back (hard rule 6), never guess.
-            _fc_tv = _resolve_turn_factory(_tv_args, factory_code, (saved_ctx or {}).get("factory_code"))
+            # Factory (E138-R2 v3): args.factory (trusted) > session > UI. None -> ask back (hard rule 6), never guess.
+            _fc_tv = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if not _fc_tv or not _is_fc(_fc_tv):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -4863,7 +4866,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "danh_muc":
             from app.adapters import danh_muc_service as _dms
 
-            _fc_dm = _resolve_turn_factory(tool_plan, factory_code, (saved_ctx or {}).get("factory_code"))
+            _fc_dm = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if not _fc_dm or not _is_fc(_fc_dm):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -4893,7 +4896,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "scan_count":
             from app.adapters import scan_count_service as _scs
 
-            _fc_sc = _resolve_turn_factory(tool_plan, factory_code, (saved_ctx or {}).get("factory_code"))
+            _fc_sc = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if not _fc_sc or not _is_fc(_fc_sc):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -4924,7 +4927,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             from app.adapters import dem_serial_service as _pi_dss
             from app.adapters import production_intraday as _pi
 
-            _fc_pi = _resolve_turn_factory(tool_plan, factory_code, (saved_ctx or {}).get("factory_code"))
+            _fc_pi = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if not _fc_pi or not _is_fc(_fc_pi):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -4967,7 +4970,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if isinstance(tool_plan, dict) and tool_plan.get("tool") == "dem_serial":
             from app.adapters import dem_serial_service as _dss
 
-            _fc_ds = _resolve_turn_factory(tool_plan, factory_code, (saved_ctx or {}).get("factory_code"))
+            _fc_ds = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if not _fc_ds or not _is_fc(_fc_ds):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
@@ -5067,9 +5070,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _ho_so = {}
         try:
             _mc_cn = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
-            _fc_cn = _mc_cn.get("factoryCode") or _mc_cn.get("factory")
-            if not _fc_cn:
-                _fc_cn = ((await context_manager.get_context(session_id)) or {}).get("factory_code")
+            _fc_cn = _mc_cn.get("factoryCode") or _mc_cn.get("factory") or ((await context_manager.get_context(session_id)) or {}).get("factory_code")
             _ho_so = await _cn.ap_dung(user_input, user_id, _resolve_turn_factory(tool_plan), _fc_cn, locale)
         except _auth_plan.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
@@ -5104,13 +5105,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # Never answer a data question without knowing WHICH factory: falling back
         # to EXTERNAL_API_BASE_URL silently served Cloud/Test data — ask instead.
         if str((intent or {}).get("intent") or "").lower() in ("report", "statistic", "query"):
-            from app.planner.scope_filters import is_factory_code
-            merged_ctx = planner_request.get("context") or {}
-            resolved_fc = _resolve_turn_factory(tool_plan, merged_ctx.get("factoryCode"), merged_ctx.get("factory"))
+            merged_ctx = planner_request.get("context") or {}  # E138-R2 v3: session, then profile/UI (merged), then factory in question.
+            resolved_fc = _resolve_turn_factory(
+                tool_plan, ((await context_manager.get_context(session_id)) or {}).get("factory_code"),
+                merged_ctx.get("factoryCode"), merged_ctx.get("factory")) or _first_factory_code(effective_input)
             if not resolved_fc:
-                saved_now = await context_manager.get_context(session_id)
-                resolved_fc = _resolve_turn_factory((saved_now or {}).get("factory_code"))
-            if not resolved_fc or not is_factory_code(resolved_fc):
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {
@@ -5126,7 +5125,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _ma_go_kq = None
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
-            _fc_mg = _resolve_turn_factory(tool_plan, _mc_mg.get("factoryCode"), _mc_mg.get("factory"))
+            _fc_mg = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), _mc_mg.get("factoryCode"), _mc_mg.get("factory"))
             _r_mg = await _kiem_ma_go(user_input, _fc_mg, tool_plan, context.get("ten_goi"), locale)
         except _auth_plan.LOI_KHAI_BAO:
             raise  # BAI 54 v5: chua khai / tron / token hong khong phai "kiem ma hong" -> noi len
@@ -5178,7 +5177,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # E138-R2: turn factory = args.factory; raw text is not read (a token matching another factory name in the
             # object phrase must not change scope). The session factory is already in the merged context (test_ten_goi_map).
             _mc = planner_request.get("context") or {}
-            _fc_tg = _resolve_turn_factory(tool_plan, _mc.get("factoryCode"), _mc.get("factory"))
+            _fc_tg = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), _mc.get("factoryCode"), _mc.get("factory"))
             _tg = _tgm.tim_ten_goi(user_input, _fc_tg, chon=context.get("ten_goi")) if _fc_tg else None
         except Exception as _e:
             logger.warning("[TenGoi] khong tra duoc ten goi: %s", _e)
@@ -5332,7 +5331,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _tk_cdk = _ts_cdk.tool_by_name(_ts_cdk.TRA_KHO_TOOL) if _ts_cdk.tra_kho_chat_bat() else None
                 if _tk_cdk:
                     _args_cdk = {"from": _ky_cdk[0], "to": _ky_cdk[1]}
-                    _fc_cdk = _resolve_turn_factory(tool_plan, factory_code, (saved_ctx or {}).get("factory_code"))
+                    _fc_cdk = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
                     if _fc_cdk:
                         _args_cdk["factory"] = _fc_cdk
                     planner_request["_tool_plan"] = {"kind": "data", "tool": _tk_cdk["name"],

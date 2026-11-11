@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""E138-R2 — one factory source: LLM args.factory (M1 round 2).
+"""E138-R2 — one factory source: LLM args.factory (M1 round 2, trust law round 3).
 
 Branches x scenarios (questions are synthetic, written for this test):
 - truy_vet, danh_muc, scan_count, san_luong+time_window, dem_serial, planner path
-  x (a) args.factory=TMS + UI DJVN + no factory in text -> TMS
-    (b) args.factory=TMS + DJVN token inside the object phrase -> TMS
+  x (a) args.factory=TMS + session TMS + UI DJVN + no factory in text -> TMS (branch: trusted as known; planner case also carries khung)
+    (b) args.factory=TMS + khung.nha_may_nguyen_van + DJVN token inside the object phrase -> TMS (trusted: span)
     (c) no args.factory + session TMS -> TMS
     (d) no args.factory + no session -> ask back for the factory
-- unit table for _resolve_turn_factory (input classes)
+- unit table for _resolve_turn_factory (input classes + trust law)
 - multi-factory question keeps the current route; B7 keeps the ticket signal.
 Run: python3 tests/test_e138r2_nha_may.py (from Backend). No Groq / MES / DW / Redis / DB.
 """
@@ -268,12 +268,14 @@ def plan_has_factory(plans, code):
 
 def branch(name, tool, base_args, q_a, q_b, svc_key):
     plan = {"kind": "data", "tool": tool, "args": dict(base_args, factory="TMS")}
-    code, body = ask(q_a, plan, ctx_extra={"factoryCode": "DJVN"})
+    plan_khung = {"kind": "data", "tool": tool, "args": dict(base_args, factory="TMS"),
+                  "khung": {"nha_may_nguyen_van": "nhà máy TMS"}}
+    code, body = ask(q_a, plan, ctx_extra={"factoryCode": "DJVN"}, saved={"factory_code": "TMS"})
     check("%s (a) HTTP 200 (%s)" % (name, code), code == 200)
     check("%s (a) service factory TMS (%s)" % (name, CAPTURE.get(svc_key)),
           (CAPTURE.get(svc_key) or {}).get("filters", {}).get("factoryCode") == "TMS")
     check("%s (a) decision factory TMS (%s)" % (name, fac_of(body)), fac_of(body) == "TMS")
-    code, body = ask(q_b, plan, ctx_extra={"factoryCode": "DJVN"})
+    code, body = ask(q_b, plan_khung, ctx_extra={"factoryCode": "DJVN"})
     check("%s (b) service factory TMS" % name,
           (CAPTURE.get(svc_key) or {}).get("filters", {}).get("factoryCode") == "TMS")
     check("%s (b) decision factory TMS (%s)" % (name, fac_of(body)), fac_of(body) == "TMS")
@@ -291,9 +293,13 @@ def branch(name, tool, base_args, q_a, q_b, svc_key):
 try:
     install()
     R = appmod._resolve_turn_factory
-    check("unit plan args TMS", R({"kind": "data", "args": {"factory": "TMS"}}) == "TMS")
-    check("unit args lower/space", R({"factory": " tms "}) == "TMS")
-    check("unit plan lower", R({"kind": "data", "args": {"factory": "djvn"}}) == "DJVN")
+    check("unit plan args TMS untrusted", R({"kind": "data", "args": {"factory": "TMS"}}) is None)
+    check("unit trusted by khung", R({"kind": "data", "args": {"factory": "TMS"}, "khung": {"nha_may_nguyen_van": "nhà máy TMS"}}) == "TMS")
+    check("unit trusted by khung list", R({"kind": "data", "args": {"factory": "TMS"}, "khung": {"nha_may_nguyen_van": ["nhà máy TMS"]}}) == "TMS")
+    check("unit khung empty", R({"kind": "data", "args": {"factory": "TMS"}, "khung": {"nha_may_nguyen_van": "  "}}) is None)
+    check("unit trusted by known", R({"kind": "data", "args": {"factory": "TMS"}}, "TMS") == "TMS")
+    check("unit args lower/space untrusted", R({"factory": " tms "}) is None)
+    check("unit plan lower untrusted", R({"kind": "data", "args": {"factory": "djvn"}}) is None)
     check("unit non-code", R({"factory": "KHONG-PHAI-MA"}) is None)
     check("unit empty", R({"factory": ""}) is None)
     check("unit none value", R({"factory": None}) is None)
@@ -302,7 +308,7 @@ try:
     check("unit list", R({"factory": ["TMS"]}) is None)
     check("unit number", R({"factory": 123}) is None)
     check("unit raw value", R(" tms ") == "TMS")
-    check("unit fallback args-first", R({"factory": "TMS"}, "DJVN") == "TMS")
+    check("unit untrusted args falls to fallback", R({"factory": "TMS"}, "DJVN") == "DJVN")
     check("unit fallback next", R({"factory": "KHONG"}, "DJVN") == "DJVN")
     check("unit fallback session", R(None, None, "TMS") == "TMS")
     check("unit fallback none", R(None, None) is None)
@@ -319,13 +325,15 @@ try:
            "đếm serial", "đếm serial máy DJVN", "dem_serial")
 
     plan_ab = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"factory": "TMS"}}
-    code, body = ask("sản lượng tháng 9", plan_ab, ctx_extra={"factoryCode": "DJVN"})
+    plan_ab_khung = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"factory": "TMS"},
+                     "khung": {"nha_may_nguyen_van": "nhà máy TMS"}}
+    code, body = ask("sản lượng tháng 9", plan_ab_khung, ctx_extra={"factoryCode": "DJVN"}, saved={"factory_code": "TMS"})
     check("planner (a) HTTP 200 (%s)" % code, code == 200)
     check("planner (a) no needs_factory (%s)" % body.get("needs_factory"), body.get("needs_factory") is not True)
     check("planner (a) plan carries TMS (%s)" % len(PLANS), plan_has_factory(PLANS, "TMS"))
     check("planner (a) MES only TMS base (%s)" % MES.urls,
           all("19083" in u for u in MES.urls) and not any("19084" in u for u in MES.urls))
-    code, body = ask("sản lượng tháng 9 ở nhà máy DJVN", plan_ab, ctx_extra={"factoryCode": "DJVN"})
+    code, body = ask("sản lượng tháng 9 ở nhà máy DJVN", plan_ab_khung, ctx_extra={"factoryCode": "DJVN"})
     check("planner (b) no needs_factory", body.get("needs_factory") is not True)
     check("planner (b) plan carries TMS", plan_has_factory(PLANS, "TMS"))
     plan_c = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {}}
@@ -347,7 +355,7 @@ try:
     check("multi MES both bases (%s)" % MES.urls,
           any("19083" in u for u in MES.urls) and any("19084" in u for u in MES.urls))
 
-    code, body = ask("sản lượng nhà máy của tôi tháng 9", plan_ab, ctx_extra={"factoryCode": "DJVN"})
+    code, body = ask("sản lượng nhà máy của tôi tháng 9", plan_ab_khung, ctx_extra={"factoryCode": "DJVN"})
     check("B7 args factory: no needs_profile (%s)" % body.get("needs_profile"), body.get("needs_profile") is not True)
     check("B7 args factory: proceeds", body.get("needs_factory") is not True)
     code, body = ask("sản lượng nhà máy của tôi tháng 9", plan_c)
