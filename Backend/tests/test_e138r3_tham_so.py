@@ -156,26 +156,68 @@ _out = ts._validate({"kind": "data", "tool": "san_luong", "missing": [],
 check("e: validate does not pass them to san_luong", bool(_out) and "list" not in _out["args"]
       and "parent" not in _out["args"], _out)
 
-# (f) V2 contract wording: the prompt must instruct the model to fill the
-# keys (brief E146) — a passive parameter mention is not enough. Wording
-# expectations come from the brief, not from the product text.
+# (f) V4 contract wording (brief E151): the listing level is written into
+# chia_theo and the parent node is the doi_tuong; the old extra list /
+# parent args are gone. Expectations come from the brief, not the product.
 _dm_tool = next(t for t in ts.tools() if t.get("name") == "danh_muc")
 _contract = str(_dm_tool.get("contract") or "").lower()
 _extra = _dm_tool.get("extra") or {}
-check("f: contract instructs filling list", "fill list" in _contract, _contract[-200:])
-check("f: lines+stations together map to list=line",
+check("f: contract writes the listed level into chia_theo", "chia_theo" in _contract, _contract[-200:])
+check("f: contract names the three chia_theo levels",
+      all(w in _contract for w in ("line", "work_station", "equipment")), _contract[-200:])
+check("f: lines+stations together map to the line level",
       "line when lines and stations are both asked" in _contract, _contract[-200:])
-check("f: parent is the verbatim parent, never a factory",
-      "parent" in _contract and "verbatim" in _contract and "never a factory" in _contract,
-      _contract[-200:])
-check("f: extra list names the allowed levels",
-      all(w in str(_extra.get("list") or "") for w in ("line", "tram", "may")), _extra)
-check("f: extra parent is a line or station, copied verbatim",
-      "line or station" in str(_extra.get("parent") or "")
-      and "verbatim" in str(_extra.get("parent") or ""), _extra)
+check("f: parent node is the doi_tuong, never a factory",
+      "doi_tuong" in _contract and "never a factory" in _contract, _contract[-200:])
+check("f: extra list/parent removed", "list" not in _extra and "parent" not in _extra, _extra)
+check("f: group_by carries the three levels",
+      list(_dm_tool.get("group_by") or []) == ["line", "work_station", "equipment"], _dm_tool.get("group_by"))
 _block = ts.tool_contract_block()
 _dm_line = next((ln for ln in _block.splitlines() if ln.startswith("- danh_muc:")), "")
-check("f: rendered prompt line carries the fill instruction", "fill list" in _dm_line.lower(), _dm_line[:120])
+check("f: rendered prompt line carries the chia_theo instruction", "chia_theo" in _dm_line.lower(), _dm_line[:120])
+
+# (g) V4 ticket chain (brief E151): a fake ticket's chia_theo becomes
+# args.list only for danh_muc (priority line > work_station > equipment,
+# mapped line->line, work_station->tram, equipment->may); a named line /
+# station object becomes args.parent. Other tools keep the old group_by
+# path, so a work_station split changes nothing in their plan.
+from app.planner import ticket_adapter as _ta  # noqa: E402
+from app.planner import ticket_schema as _tsch  # noqa: E402
+
+
+def _tk(tool, chia, objs=None):
+    return {"loai_cau": "du_lieu", "cong_cu": tool, "nha_may": "TMS", "chia_theo": chia,
+            "doi_tuong": [{"loai": l, "nguyen_van": v} for l, v in (objs or [])]}
+
+
+def _a(tk):
+    return _ta.to_legacy_obj(tk).get("args") or {}
+
+
+_r = _a(_tk("danh_muc", ["line"]))
+check("g: chia [line] -> list line, no group_by", _r.get("list") == "line" and "group_by" not in _r, _r)
+_r = _a(_tk("danh_muc", ["line", "work_station"]))
+check("g: chia [line, work_station] -> list line (priority)", _r.get("list") == "line", _r)
+_r = _a(_tk("danh_muc", ["equipment"]))
+check("g: chia [equipment] -> list may", _r.get("list") == "may", _r)
+_r = _a(_tk("danh_muc", ["work_station"]))
+check("g: chia [work_station] -> list tram", _r.get("list") == "tram", _r)
+_r = _a(_tk("danh_muc", ["work_station"], [("line", "LX01")]))
+check("g: station listing under a named line -> list tram + parent",
+      _r.get("list") == "tram" and _r.get("parent") == "LX01" and "line" not in _r, _r)
+_r = _a(_tk("danh_muc", ["equipment"], [("tram", "ST01")]))
+check("g: machine listing under a named station -> list may + parent",
+      _r.get("list") == "may" and _r.get("parent") == "ST01", _r)
+_r = _a(_tk("san_luong", ["work_station", "line"]))
+check("g: san_luong keeps group_by path, no list/parent",
+      _r.get("group_by") == ["line"] and "list" not in _r and "parent" not in _r, _r)
+_r = _a(_tk("dem_serial", ["work_station"]))
+check("g: dem_serial plan unchanged by work_station",
+      "group_by" not in _r and "list" not in _r and "parent" not in _r, _r)
+_r = _a(_tk("loi", ["work_station", "line"]))
+check("g: loi keeps group_by path", _r.get("group_by") == ["line"] and "list" not in _r, _r)
+_enums = _tsch._collect_enums(_ta._tools_doc(), _ta._ontology_doc(), False)
+check("g: chia_theo enum gains work_station from group_by", "work_station" in _enums["chia_theo"], _enums["chia_theo"])
 
 print(("DAT — 0 loi / %d ca" % n) if not fails else ("HONG — %d loi / %d ca" % (fails, n)))
 sys.exit(1 if fails else 0)
