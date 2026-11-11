@@ -1579,6 +1579,13 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     cs = str(args.get("chi_so") or "").strip().lower()
     if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
         out["args"]["chi_so"] = cs
+    # E138-R3: catalogue listing keys, only for a tool declaring them in extra.
+    if "list" in (t.get("extra") or {}):
+        _lv = str(args.get("list") or "").strip().lower()
+        if _lv in ("line", "tram", "may"): out["args"]["list"] = _lv
+    if "parent" in (t.get("extra") or {}):
+        _pv = str(args.get("parent") or "").strip()
+        if _pv: out["args"]["parent"] = _pv[:200]
     if spec:
         out["phep_tinh"] = spec
     return out

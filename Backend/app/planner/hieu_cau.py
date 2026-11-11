@@ -50,7 +50,7 @@ logger = logging.getLogger(__name__)
 KIND = ("data", "about_result", "gop_y", "chat")
 # B65-5 L2a: cach_dung = hoi cach dung / thao tac ("huong dan tra hang") — khong phai cau du lieu
 CHU_THE = ("san_xuat", "he_thong", "xa_giao", "cach_dung", "khong_ro")
-_KHOA_ARGS = ("factory", "group_by", "line", "model", "equipment", "top", "detail", "chi_so")
+_KHOA_ARGS = ("factory", "group_by", "line", "model", "equipment", "top", "detail", "chi_so", "list", "parent")
 # Ma that (CAS01-110, STATOR, MD-2201...) ngan hon nhieu; dai hon la van ban rac
 _MA_TOI_DA = 80
 _CUM_TOI_DA = 200
@@ -300,6 +300,17 @@ def _args(v: Any, so_cau: Set[float], chieu_ok: Set[str], cau: str = "", ctx: Op
     cs = v.get("chi_so")
     if isinstance(cs, str) and cs.strip().lower() in HOI_SAU_CHI_SO:
         out["chi_so"] = cs.strip().lower()
+    # E138-R3: catalogue listing parameters (danh_muc contract). list is a
+    # fixed level word; parent is the parent-node phrase the model copied
+    # from the question, kept as written (the service resolves it).
+    lv = v.get("list")
+    if isinstance(lv, str) and lv.strip().lower() in ("line", "tram", "may"):
+        out["list"] = lv.strip().lower()
+    cha = v.get("parent")
+    if isinstance(cha, str):
+        cha = cha.translate(_AN_BO).translate(_AN_CACH).strip()
+        if cha and len(cha) <= 120:
+            out["parent"] = cha
     bo = [k for k in v if k not in _KHOA_ARGS]
     if bo:
         logger.info("[HieuCau] bo khoa args ngoai danh muc: %s", ", ".join(str(k)[:40] for k in bo[:10]))
