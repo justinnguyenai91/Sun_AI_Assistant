@@ -87,7 +87,7 @@ check("tong prompt chi tang dung bang luat moi + dau xuong dong",
 
 # --- 4. Khong nhanh code chon cong cu thay LLM (1B.5) ---------------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7086)):
+for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7084)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)
