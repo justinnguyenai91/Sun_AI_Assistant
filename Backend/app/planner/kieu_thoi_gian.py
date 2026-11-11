@@ -14,8 +14,8 @@ nay). Truc ngay theo loai so lay tu ontology khung.truc_ngay_loai_so.
 `giai_khung` la ham cap module dung chung voi dem_serial_service: bat_dau "dau_ca"
 -> dau ca dau tien theo lich (qua moc_tu_sang, lazy-import de tranh vong lap import),
 bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
- `day_so_far_args` (H-2): khung chi dung hom nay, khong gio -> {"bat_dau": "dau_ca",
- "ket_thuc": "bay_gio"}, con lai None; dem_serial_service dung de dem tu dau ca toi bay gio.
+ `day_so_far_args` (H-2): a frame that is exactly today with no hours -> {"bat_dau": "dau_ca",
+ "ket_thuc": "bay_gio"}, anything else None; dem_serial_service uses it to count from shift start to now.
 """
 import re
 from datetime import date, datetime, time, timedelta
@@ -1296,11 +1296,11 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
 
 
 def day_so_far_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
-    """Khung chi dung ngay hom nay, khong gio -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
+    """A frame that is exactly today with no hours -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
 
-    Ham thuan, khong I/O, khong doc dong ho that. Gio dau ca that do duong
-    giai_khung "dau_ca" -> moc_tu_sang tinh (lich ca, khong lich -> 06:00).
-    Ngay qua khu / khoang nhieu ngay / co gio / khong chac -> None (giu nhu cu).
+    Pure function: no I/O, never reads the real clock. The actual shift start is
+    computed later by giai_khung "dau_ca" -> moc_tu_sang (shift calendar, else 06:00).
+    Past day / multi-day range / explicit hours / unsure -> None (unchanged behaviour).
     """
     try:
         if not isinstance(thoi_gian, dict):

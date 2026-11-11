@@ -339,8 +339,8 @@ _OUT_YEAR_GLUED = re.compile(
 # Manh: tu dung duoc voi dong tu cap nhat. Yeu ("nay", "now", "hien tai", "현재"): chi khi dung ngay sau "den/until/까지".
 # Moc TUONG LAI: LLM hua "du lieu se cap nhat tuan sau" cung la moc bia nhu "den hom qua".
 # "sau" khong theo "khi/do": "cap nhat hang nam sau khi chot so" la quy trinh, khong phai moc.
-# "ngay mai" / "tonight" nam o phan manh nhung cung la tuong lai: chi dung de phan loai
-# moc khi xet mien nhac lai (B58 H-1), khong doi ngon ngu cua _REL_STRONG.
+# "ngay mai" / "tonight" sit in the strong part but are future markers too: this list only
+# classifies markers for the echo exemption (B58 H-1); _REL_STRONG matches exactly as before.
 _REL_FUTURE = (
     r"\bngay\s+mai\b|\btonight\b|"
     r"\bngay\s+kia\b|\b(?:tuan|thang|nam|quy)\s+(?:sau(?!\s+(?:khi|do))|toi|ke\s+tiep|tiep\s+theo)\b|"
@@ -417,22 +417,22 @@ def _relative_freshness(t: str) -> bool:
     return False
 
 
-def _chi_nhac_lai_moc(reply: str, cau_hoi: Any) -> bool:
-    """True khi loi duy nhat cua cau tra loi la moc tuong doi, moi moc do deu la cum
-    da co trong cau hoi (so chuoi da gap dau) va khong moc nao la moc tuong lai.
-    Moc tuong lai mo kem tro tu tuong lai cung khong duoc mien (H-1 = a)."""
-    if not isinstance(cau_hoi, str) or not cau_hoi.strip():
+def _only_echoes_question_markers(reply: str, question: Any) -> bool:
+    """True when every relative time marker in the reply is a phrase already present in
+    the question (compared after accent folding) and none of them is a future marker.
+    A soft future marker with a future auxiliary is never exempt (owner rule H-1 = a)."""
+    if not isinstance(question, str) or not question.strip():
         return False
     t = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(reply))
-    q = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(cau_hoi))
+    q = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(question))
     if not q.strip():
         return False
     if _FUTURE_SOFT.search(t) and _FUTURE_AUX.search(t):
         return False
-    moc = [m.group(0) for m in _REL_STRONG_RX.finditer(t)]
-    if not moc:
+    markers = [m.group(0) for m in _REL_STRONG_RX.finditer(t)]
+    if not markers:
         return False
-    for m in moc:
+    for m in markers:
         if _REL_FUTURE_RX.search(m) or m.strip() not in q:
             return False
     return True
@@ -457,15 +457,15 @@ def _has_unsourced_fact(reply: str) -> Optional[str]:
     return None
 
 
-def guard_chat_reply(reply: Any, locale: Any, cau_hoi: Any = None) -> Any:
+def guard_chat_reply(reply: Any, locale: Any, question: Any = None) -> Any:
     """Cau chat xa giao (LLM) co ngay / nam / con so -> thay bang cau co dinh. Luat 5: so chi tu du lieu.
-    Giu cau LLM khi moc tuong doi duy nhat trong cau chi la nhac lai cum thoi gian cua cau hoi (H-1)."""
+    The LLM reply is kept when its only finding is relative markers that echo the question (H-1)."""
     if not isinstance(reply, str) or not reply.strip():
         return reply
     why = _has_unsourced_fact(reply)
     if not why:
         return reply
-    if why == "moc_tuong_doi" and _chi_nhac_lai_moc(reply, cau_hoi):
+    if why == "moc_tuong_doi" and _only_echoes_question_markers(reply, question):
         return reply
     logger.info("[B58] chat tu neu %s -> thay cau co dinh: %r", why, reply[:160])
     return ktl.cau("df_co_dinh", locale)
