@@ -10,7 +10,7 @@ service itself is a capture fake. Synthetic CT1111-09..12-shaped chain:
 new session, UI factory DJVN, every question asks about TMS -> 200 and
 danh_muc receives factory TMS with the list / parent args the ticket's
 chia_theo / doi_tuong map to (brief E151).
-Run: python3 tests/test_e150_analyze_e2e.py (from Backend).
+Run: python3 tests/test_e138r3v4_analyze_e2e.py (from Backend).
 No Groq / MES / DW / Redis / DB.
 """
 import os as _os_ga, sys as _sys_ga  # noqa: E402
