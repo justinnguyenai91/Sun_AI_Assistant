@@ -289,9 +289,116 @@ _TIME_BASED_ENTITIES = {
 }
 
 
+_METRICS_CFG = None
+
+
+def _ontology_metrics() -> Dict[str, Any]:
+    """Ontology metric definitions (same source planner._load_ontology_metrics reads), cached."""
+    global _METRICS_CFG
+    if _METRICS_CFG is None:
+        import os
+
+        from app.yaml_chat import nap_chat
+
+        path = os.path.join(os.path.dirname(__file__), "..", "config", "ontology.yaml")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                doc = nap_chat(f) or {}
+        except OSError:
+            doc = {}
+        metrics = doc.get("metrics")
+        _METRICS_CFG = metrics if isinstance(metrics, dict) else {}
+    return _METRICS_CFG
+
+
+def _metric_available(qb: QueryBuilder, entity: str, metric: str, action: str = "statistic", visiting=frozenset()) -> bool:
+    """True when the metric can be answered: a template of the entity provides it, or it is a computed
+    metric of this entity (ontology formula) whose base dependencies are each provided by some template
+    (the dynamic computed plan joins those base metrics, e.g. defect_percent = defect_count joined with
+    production actual_production_qty). E138-C0: raw record templates no longer claim ratio metrics their
+    own endpoint cannot compute, so template provides alone would make the metric look unanswerable and
+    the frame plan would stay on the raw path. Another entity's metric never counts (R-1BF Q3)."""
+    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action]
+    if any(qb._provides(t, [metric]) for t in same):
+        return True
+    if metric in visiting:
+        return False
+    cfg = _ontology_metrics()
+    mdef = cfg.get(metric)
+    if not isinstance(mdef, dict) or str(mdef.get("entity") or "") != entity:
+        return False
+    formula = mdef.get("formula")
+    if not isinstance(formula, str) or not formula.strip():
+        return False
+    deps = mdef.get("depends_on")
+    if not isinstance(deps, list) or not deps:
+        return False
+    visiting = visiting | {metric}
+    for dep in deps:
+        dep = str(dep).strip()
+        if not dep:
+            return False
+        dep_def = cfg.get(dep)
+        dep_entity = str(dep_def.get("entity") or "") if isinstance(dep_def, dict) else ""
+        if _is_computed(dep_def):
+            if not dep_entity or not _metric_available(qb, dep_entity, dep, action, visiting):
+                return False
+        elif not any(qb._provides(t, [dep]) for t in qb._mau()):
+            return False
+    return True
+
+
+def _is_computed(mdef: Any) -> bool:
+    return isinstance(mdef, dict) and isinstance(mdef.get("formula"), str) and bool(mdef.get("formula").strip())
+
+
+def _base_metric_deps(metric: str, visiting=frozenset()) -> set:
+    """Base (non-computed) metrics a computed metric is built from, following ontology depends_on."""
+    if metric in visiting:
+        return set()
+    mdef = _ontology_metrics().get(metric)
+    if not _is_computed(mdef):
+        return {metric}
+    deps = mdef.get("depends_on")
+    if not isinstance(deps, list) or not deps:
+        return set()
+    out = set()
+    for dep in deps:
+        dep = str(dep).strip()
+        if dep:
+            out |= _base_metric_deps(dep, visiting | {metric})
+    return out
+
+
+def _template_provides_metric(qb: QueryBuilder, tpl: Any, metric: str) -> bool:
+    """True when a template's provides claim for a metric is self-contained: a computed metric counts
+    only when every base dependency is also available from the template itself (its provides, its
+    measure var, or the provides of the templates its steps run). A raw record template claiming a
+    ratio whose denominator comes from another entity (defect_percent needs production output) does
+    not provide it, however the claim is written; the computed plan that joins the sources does."""
+    if tpl is None or not qb._provides(tpl, [metric]):
+        return False
+    if not _is_computed(_ontology_metrics().get(metric)):
+        return True
+    deps = _base_metric_deps(metric)
+    if not deps:
+        return True
+    avail = {str(x).strip() for x in (tpl.get("provides") or []) if str(x).strip()}
+    meas = tpl.get("measure")
+    if isinstance(meas, dict) and meas.get("var"):
+        avail.add(str(meas["var"]))
+    by_id = {str(t.get("id")): t for t in qb._mau() if isinstance(t, dict) and t.get("id")}
+    for step in tpl.get("steps") or []:
+        st = by_id.get(str((step or {}).get("template_id") or "")) if isinstance(step, dict) else None
+        if isinstance(st, dict):
+            avail |= {str(x).strip() for x in (st.get("provides") or []) if str(x).strip()}
+    return deps <= avail
+
+
 def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: list):
     """The frame metrics the template chosen without metrics does not provide and another template of the entity
-    does; None otherwise (the metric-less plan already answers them, or nothing can). Only those metrics are pulled:
+    does, or that are computable from provided base metrics (see _metric_available); None otherwise (the metric-less
+    plan already answers them, or nothing can). Only those metrics are pulled:
     a metric of another entity in the same frame (multi-metric runs share the turn frame) or one the default already
     provides never rides along (R-1BF Q3). A default without a provides list counts as not providing (prod parity:
     "sản lượng TMS tháng 9" reads prod.po.actual.month on prod 76fe946a too, test_b93_tester sl_vi_ok)."""
@@ -300,9 +407,8 @@ def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: l
     if not wanted:
         return None
     default = qb.find_template_with_metrics(entity, action, group_by, None)
-    same = [t for t in qb._mau() if t.get("entity") == entity and t.get("action") == action]
-    missing = [m for m in wanted if not (default is not None and qb._provides(default, [m]))
-               and any(qb._provides(t, [m]) for t in same)]
+    missing = [m for m in wanted if not _template_provides_metric(qb, default, m)
+               and _metric_available(qb, entity, m, action)]
     return missing or None
 
 

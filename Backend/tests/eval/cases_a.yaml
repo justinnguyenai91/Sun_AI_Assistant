@@ -94,6 +94,7 @@ cases:
       group_by_contains: [line]
       period: {from: "2026-08-01", to: "2026-08-31"}
       min_rows: 2
+      required_columns: [line, defect_count, actual_production_qty, defect_percent]
 
   # ------------------------------------------------------------------ OEE
   - id: A08
