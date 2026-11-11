@@ -355,14 +355,21 @@ def sc_other():
     code, b = ask("thử lại", P_SL_LINE, sid)
     check("K7 expired means a new question (%s)" % _asked(), "thử lại" in _asked() and q not in _note(b))
 def sc_pending_ko():
-    from datetime import datetime, timedelta, timezone
+    # C1 (E138-R1 V3, khe 2 = (a)): the preset was wrong — cho_bo_sung with no
+    # history. Real chain: ask -> Sun asks back (factory) -> "thu lai". The
+    # selector HISTORY already holds the original question + the ask-back
+    # turn, so the rerun needs no pending channel and no history fix.
     sid = "b108-pending"
     _reset(sid)
     q = "sản lượng line BA01 tháng 8/2026"
-    now = datetime.now(timezone(timedelta(hours=7))).isoformat()
-    Ctx.by_sid[sid] = {"cho_bo_sung": {"tool": "san_luong", "cau_goc": q, "thieu": "khung_gio", "luc": now}, "factory_code": "TMS"}
-    code, b = ask("thử lại", P_SL_LINE, sid)
-    check("C1 pending turn: rerun runs the pending question (%s)" % _asked(), q in _asked())
+    ask(q, P_SL_LINE, sid, factory="")
+    c1 = MES_CALLS[0]
+    code, b = ask("thử lại", _ghep({}), sid)
+    check("C1 (a) rerun selector asked exactly 'thu lai' (%s)" % _cau_hoi(), _cau_hoi() == "thử lại")
+    check("C1 (b) rerun selector history holds the asked question (%s)" % _lich_su()[:120], ("Q: " + q) in _lich_su())
+    check("C1 (c) rerun after ask-back calls MES again (%s -> %s)" % (c1, MES_CALLS[0]), MES_CALLS[0] > c1)
+    check("C1 (d) rerun states the question it reruns (%s)" % _note(b)[:120], q in _note(b))
+    check("C1 (e) rerun keeps factory + August period (%s)" % _filters(b), _filters(b).get("factoryCode") == "TMS" and str(_filters(b).get("from"))[:7] == "2026-08")
     sid = "b108-ko"
     _reset(sid)
     ask(q, P_SL_LINE, sid)

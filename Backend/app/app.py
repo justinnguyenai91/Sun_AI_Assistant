@@ -345,8 +345,8 @@ def _first_factory_code(text: str) -> str | None:
 
 
 def _resolve_turn_factory(plan_or_args, *fallbacks):
-    """E138-R2 v3: args.factory counts only with a factory span in khung or when already known this turn."""
-    from app.planner.scope_filters import is_factory_code
+    """E138-R2 v3 + E138-R1 V3: thin wrapper over scope_filters.resolve_turn_factory."""
+    from app.planner.scope_filters import is_factory_code, resolve_turn_factory
     def _code(value):
         code = value.strip().upper() if isinstance(value, str) else ""
         return code if code and is_factory_code(code) else None
@@ -354,7 +354,7 @@ def _resolve_turn_factory(plan_or_args, *fallbacks):
     code = _code((plan_or_args.get("args") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("args"), dict) else plan_or_args).get("factory")) if isinstance(plan_or_args, dict) else _code(plan_or_args)
     span = plan_or_args.get("khung", {}).get("nha_may_nguyen_van") if isinstance(plan_or_args, dict) and isinstance(plan_or_args.get("khung"), dict) else None
     ok = isinstance(plan_or_args, str) or (span.strip() if isinstance(span, str) else any(isinstance(x, str) and x.strip() for x in span) if isinstance(span, (list, tuple)) else False)
-    return code if code and (ok or code in known) else (known[0] if known else None)
+    return resolve_turn_factory(code, ok, known)
 
 
 
