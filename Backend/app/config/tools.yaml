@@ -163,8 +163,8 @@ tools:
   - name: danh_muc
     entity: catalogue
     desc: "Danh muc KG: tram thuoc line nao, line co tram/may nao, nha may co may line, may dat o tram nao"
-    contract: "It returns catalogue facts from the KG: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it when the question asks how much was produced, scan counts, names a period, asks what is running, or asks for the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead."
-    group_by: []
+    contract: "It returns KG catalogue facts: a station's line, a line's stations and machines, a factory's lines, or a machine's station. Use it when the question asks about membership or listing, with no figure, quantity, period or running activity. Do not use it for production amounts, scan counts, a named period, what is running, or the rows behind an earlier answer, because san_luong reports production and dem_serial counts scans instead. When a listing is asked, write the listed level into chia_theo (line, work_station or equipment; line when lines and stations are both asked); a parent line or station named in the question is the doi_tuong, never a factory; a single specific object also goes in doi_tuong."
+    group_by: [line, work_station, equipment]
 
   # B66: dem so serial len he thong cua MOT may trong khung gio, theo ket qua san xuat; nhan bang luat
   # (tool_selector.dem_serial_plan), muc nay de LLM chon dung khi luat khong bat. Gio / may do dich vu doc tu cau.

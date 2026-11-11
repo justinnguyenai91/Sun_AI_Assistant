@@ -431,11 +431,21 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
     factory = _str(ticket.get("nha_may"))
     if factory and "factory" in allowed:
         args["factory"] = factory
+    _dm_parent_line = None
+    _dm_parent_tram = None
     for item in ticket.get("doi_tuong") or []:
         if not isinstance(item, dict):
             continue
         loai, nguyen_van = _str(item.get("loai")), _str(item.get("nguyen_van"))
         if not nguyen_van:
+            continue
+        if tool_name == "danh_muc" and loai in ("line", "tram"):
+            # E138-R3: for the catalogue tool a named line / station is the
+            # parent node of the listing, not a filter arg of its own.
+            if loai == "line" and _dm_parent_line is None:
+                _dm_parent_line = nguyen_van
+            if loai == "tram" and _dm_parent_tram is None:
+                _dm_parent_tram = nguyen_van
             continue
         if loai in ("nhan", "lo", "serial"):
             # The destination ticket_args defines for these object kinds:
@@ -456,15 +466,28 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
                     break
         if key:
             args[key] = nguyen_van
-    group_by: List[str] = []
-    tool_entry = next((t for t in tools_doc.get("tools") or []
-                       if isinstance(t, dict) and t.get("name") == tool_name), {})
-    tool_dims = tool_entry.get("group_by") or []
-    for dim in _str_list(ticket.get("chia_theo")):
-        if dim in tool_dims and dim not in group_by:
-            group_by.append(dim)
-    if group_by:
-        args["group_by"] = group_by
+    _dm_parent = _dm_parent_line or _dm_parent_tram
+    if _dm_parent:
+        args["parent"] = _dm_parent
+    chia = _str_list(ticket.get("chia_theo"))
+    if tool_name == "danh_muc":
+        # E138-R3: the catalogue listing level travels in chia_theo and
+        # becomes args.list (priority line > work_station > equipment,
+        # mapped to the service's level words); danh_muc has no group_by.
+        for _dim, _level in (("line", "line"), ("work_station", "tram"), ("equipment", "may")):
+            if _dim in chia:
+                args["list"] = _level
+                break
+    else:
+        group_by: List[str] = []
+        tool_entry = next((t for t in tools_doc.get("tools") or []
+                           if isinstance(t, dict) and t.get("name") == tool_name), {})
+        tool_dims = tool_entry.get("group_by") or []
+        for dim in chia:
+            if dim in tool_dims and dim not in group_by:
+                group_by.append(dim)
+        if group_by:
+            args["group_by"] = group_by
     sap_xep = ticket.get("sap_xep") if isinstance(ticket.get("sap_xep"), dict) else {}
     num = _first_number_text(_str(sap_xep.get("so_luong_nguyen_van")))
     if num and "top" in allowed:

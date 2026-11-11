@@ -843,10 +843,18 @@ def _process_pk(fac_api: str, process_id: Any) -> str:
     return "%s-%s" % (fac_api, process_id)
 
 
-async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
+async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
     may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
-    BAI 54 v5: khong con tham so token — nha_may_co_quyen doc khai bao (khong token nguoi hoi -> [], 0 luot MES)."""
+    BAI 54 v5: khong con tham so token — nha_may_co_quyen doc khai bao (khong token nguoi hoi -> [], 0 luot MES).
+    E138-R3 (C-2/C6): when doi_tuong phrases (the LLM frame's object phrases)
+    are given, name matching reads ONLY those phrases — the KG resolver and
+    the catalogue matcher never see the whole question, so another word of
+    the question cannot change the machine. No phrases -> the question text
+    is matched, as before (rule-built plans carry no frame phrases)."""
+    _phrases = [str(x or "").strip() for x in doi_tuong if str(x or "").strip()] if isinstance(doi_tuong, (list, tuple)) else ([str(doi_tuong).strip()] if str(doi_tuong or "").strip() else [])
+    _match_texts = _phrases or [text]
+    _match_text = " ".join(str(x or "") for x in _match_texts)
     from app.planner import thuc_the
 
     from . import auth_plan
@@ -864,13 +872,15 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
         from . import dw_reader as _dw
 
         _idx = await _dw.kg_index(fac)
-        _res = _kg.resolve(_idx, text)
-        if _res["status"] == "single":
-            _eq = _kg.equipment_codes(_idx, _res["nodes"])
-            if _eq:
-                _node = _res["nodes"][0]
-                kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
-                      "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+        for _mt in _match_texts:
+            _res = _kg.resolve(_idx, _mt)
+            if _res["status"] == "single":
+                _eq = _kg.equipment_codes(_idx, _res["nodes"])
+                if _eq:
+                    _node = _res["nodes"][0]
+                    kq = {"chon": {"ma": _eq[0], "ten": _node.get("name") or _eq[0]},
+                          "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                    break
     except Exception as e:  # noqa: BLE001 — KG offline: fall back to the catalogue
         if isinstance(e, auth_plan.LOI_KHAI_BAO):
             raise
@@ -879,7 +889,7 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
         dm = await thuc_the.nap_danh_muc_may(fac)
         if not dm:
             raise KhongThay("dm_rong")
-        kq = thuc_the.tim_may(text, fac, dm)
+        kq = thuc_the.tim_may(_match_text, fac, dm)
     if kq["chon"] is None and kq["khong_thay"]:
         try:
             quyen = await thuc_the.nha_may_co_quyen(fac_api)
@@ -888,7 +898,7 @@ async def giai_may(text: Any, fac: str) -> Dict[str, Any]:
         except Exception as e:  # noqa: BLE001 — khong chung minh duoc quyen = khong goi y
             logger.info("[DemSerial] kiem quyen loi %s", type(e).__name__)
             quyen = []
-        kq = thuc_the.tim_may(text, fac, dm, nha_may_co_quyen=quyen)
+        kq = thuc_the.tim_may(_match_text, fac, dm, nha_may_co_quyen=quyen)
     if kq["chon"] is None:
         ds = kq["mo_ho"] or kq["nhieu"]
         if ds:
@@ -978,7 +988,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     bay_gio = gio_vn.bay_gio()
     if t0 >= bay_gio:
         raise KhongThay("tuong_lai", tu=gio_tu, den=gio_den, ngay_vi=ngay.strftime("%d/%m/%Y"), ngay_iso=ngay.isoformat())
-    may = await giai_may(text, routing)
+    _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
+    may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
     # Always ask MES from the previous day: its from/to filter is not the scan's own time
