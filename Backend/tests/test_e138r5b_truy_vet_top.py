@@ -154,12 +154,52 @@ _p = {"entity": "production", "args": {"top": 5},
       "khung": {"sap_xep": {"chieu": "giam", "nguyen_van": "top 5"}}}
 check("top: direction without a metric -> no order_by", "order_by" not in sem(_p), sem(_p))
 
+# --------------------------------------- V2 (a): answer-phase top from the frame
+from app.ai import chi_ra_top as _crt  # noqa: E402
+
+
+def _spec(khung, entity=None, group_by=None):
+    plan = {"khung": khung}
+    if group_by is not None:
+        plan["args"] = {"group_by": group_by}
+    return _crt.nhan_dien_tu_phieu(plan, entity)
+
+
+check("frame top: production output desc", _spec(
+    {"chi_so": ["actual_production_qty"], "sap_xep": {"chieu": "giam"}}, "production")
+    == {"kind": "line", "order": "desc", "metric": "san_luong"})
+check("frame top: attainment asc", _spec(
+    {"chi_so": ["plan_attainment_percent"], "sap_xep": {"chieu": "tang"}}, "production")
+    == {"kind": "line", "order": "asc", "metric": "dat_ke_hoach"})
+check("frame top: defect desc, line by default", _spec(
+    {"chi_so": ["defect_count"], "sap_xep": {"chieu": "giam"}}, "defect")
+    == {"kind": "line", "order": "desc", "metric": "defect_count", "entity": "defect"})
+check("frame top: loss equipment desc", _spec(
+    {"chi_so": ["loss_minutes"], "sap_xep": {"chieu": "giam"}}, "loss_time", ["equipment"])
+    == {"kind": "equipment", "order": "desc", "metric": "loss_minutes", "entity": "loss_time"})
+check("frame top: loss asc is not answered (old rule kept)", _spec(
+    {"chi_so": ["loss_minutes"], "sap_xep": {"chieu": "tang"}}, "loss_time", ["equipment"]) is None)
+check("frame top: oee asc by line", _spec(
+    {"chi_so": ["oee"], "sap_xep": {"chieu": "tang"}}, "oee")
+    == {"kind": "line", "order": "asc", "metric": "oee_pct", "entity": "oee"})
+check("frame top: no sap_xep -> None", _spec({"chi_so": ["actual_production_qty"]}, "production") is None)
+check("frame top: two metrics -> None", _spec(
+    {"chi_so": ["actual_production_qty", "plan_qty"], "sap_xep": {"chieu": "giam"}}, "production") is None)
+check("frame top: unmapped metric -> None", _spec(
+    {"chi_so": ["plan_qty"], "sap_xep": {"chieu": "giam"}}, "production") is None)
+check("frame top: no plan -> None", _crt.nhan_dien_tu_phieu(None, "production") is None)
+check("frame top: production frame does not leak into the metric path", _spec(
+    {"chi_so": ["actual_production_qty"], "sap_xep": {"chieu": "giam"}}, "defect") is None)
+
 # ------------------------------------------------------------- source pins
 _src_ts = open(os.path.join(BACKEND_DIR, "app", "planner", "tool_selector.py"), encoding="utf-8").read()
 check("source: tool_selector has no truy_vet_plan", "truy_vet_plan" not in _src_ts)
 check("source: tool_selector has no _top_order_by(plan, user_input)", "_top_order_by(plan, user_input" not in _src_ts)
 _src_app = open(os.path.join(BACKEND_DIR, "app", "app.py"), encoding="utf-8").read()
 check("source: app.py has no truy_vet_plan", "truy_vet_plan" not in _src_app)
+check("source: app.py answer phase does not read the raw question for a top spec",
+      "nhan_dien(user_input" not in _src_app and "nhan_dien_chi_so(user_input" not in _src_app
+      and "nhan_dien_tu_phieu" in _src_app)
 
 print(("DAT — 0 loi / %d ca" % cases) if not fails else ("HONG — %d loi / %d ca" % (fails, cases)))
 sys.exit(1 if fails else 0)

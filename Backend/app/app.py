@@ -4653,7 +4653,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             if last_rows and not _bang_cat and _la_bang_sl:
                 try:
                     from app.ai import chi_ra_top as _crt
-                    _top_spec = _crt.nhan_dien(user_input)
+                    _top_spec = _crt.nhan_dien_tu_phieu(tool_plan)
                     if _top_spec:
                         qa_answer = _crt.tra_loi(_top_spec, last_rows, locale,
                                                  ky=((_src or {}).get("from"), (_src or {}).get("to")))
@@ -4664,7 +4664,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # B53e1: bang cu la dung may / loi / OEE -> chi so suy tu entity cua bang do (nhan_dien_chi_so)
                 try:
                     from app.ai import chi_ra_top as _crt
-                    _top_spec = _crt.nhan_dien_chi_so(user_input, (_src or {}).get("entity"))
+                    _top_spec = _crt.nhan_dien_tu_phieu(tool_plan, (_src or {}).get("entity"))
                     if _top_spec:
                         qa_answer = _crt.tra_loi_chi_so(_top_spec, last_rows, locale)
                 except Exception as _e:
@@ -6084,7 +6084,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     _lim = _ep_top.get("limit") if isinstance(_ep_top, dict) else None
                     _bi_cat = bool(_src_plan["incomplete"]) or (
                         isinstance(_lim, int) and not isinstance(_lim, bool) and 0 < _lim <= len(result))
-                    _top_spec = _crt.nhan_dien(user_input) if entity == "production" and not _bi_cat else None
+                    _top_spec = _crt.nhan_dien_tu_phieu(locals().get("tool_plan"), entity) if entity == "production" and not _bi_cat else None
                     if _top_spec:
                         analysis_text = _crt.tra_loi(_top_spec, result, locale,
                                                      ky=(_fs.get("from"), _fs.get("to")))
@@ -6093,7 +6093,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                             _top_luot = _crt.doi_tuong_top(_top_spec, result, ky=(_fs.get("from"), _fs.get("to")))
                     elif not _bi_cat:
                         # B53e1: dung may / loi / OEE "X nao ... nhat" (H04.2, H11.2, H12.2) cung cat LLM liet ke them
-                        _top_spec = _crt.nhan_dien_chi_so(user_input, entity)
+                        _top_spec = _crt.nhan_dien_tu_phieu(locals().get("tool_plan"), entity)
                         if _top_spec:
                             analysis_text = _crt.tra_loi_chi_so(_top_spec, result, locale)
                             if analysis_text:
