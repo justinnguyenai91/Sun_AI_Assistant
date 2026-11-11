@@ -86,14 +86,24 @@ def kiem(kq, p=""):
       hosts(L(kq, "v2_nm_giu_ky", 1)) == ["TMS"] and tu(L(kq, "v2_nm_giu_ky", 1)) == [T9], L(kq, "v2_nm_giu_ky", 1).get("goi"))
     c("A2 'nha may DJVN nhe' sau 'san luong hom qua' -> DJVN hom qua", "v2_nm_giu_ky_dj",
       hosts(L(kq, "v2_nm_giu_ky_dj", 1)) == ["DJVN"] and tu(L(kq, "v2_nm_giu_ky_dj", 1)) == [HQ], L(kq, "v2_nm_giu_ky_dj", 1).get("goi"))
-    # B. cong hoi lai KY giu nha may da hieu
-    c("B1 'thang 8/2026' sau 'san luong DJVN' -> DJVN thang 8", "v2_ky_giu_nm",
-      hosts(L(kq, "v2_ky_giu_nm", 1)) == ["DJVN"] and tu(L(kq, "v2_ky_giu_nm", 1)) == [T8], L(kq, "v2_ky_giu_nm", 1).get("goi"))
+    # B. cong hoi lai KY giu nha may da hieu — rewritten E138-R1 V2: no code merge;
+    # (a) selector asked exactly the typed question, (b) its HISTORY window holds
+    # turn 1, (c) the merged plan a real LLM returns from that window runs DJVN Aug.
+    _b1 = L(kq, "v2_ky_giu_nm", 1)
+    c("B1 (a) selector asked exactly 'thang 8/2026'", "v2_ky_giu_nm", _b1.get("chon") == ["tháng 8/2026"], _b1.get("chon"))
+    c("B1 (b) selector history holds turn 1 'san luong DJVN'", "v2_ky_giu_nm",
+      any("Q: sản lượng DJVN" in (x or "") for x in (_b1.get("nhan") or [])), (_b1.get("nhan") or [""])[0][:200])
+    c("B1 (c) merged plan runs DJVN Aug", "v2_ky_giu_nm",
+      hosts(_b1) == ["DJVN"] and tu(_b1) == [T8], _b1.get("goi"))
     # C. hai cong lien tiep
     h = "v2_hai_cong"
     c("C1 thieu ca hai: luot 1 va 2 deu hoi lai, chua goi MES", h, L(kq, h, 0).get("goi") == [] and L(kq, h, 1).get("goi") == [])
-    c("C1 luot 3 'thang 9/2026' -> TMS thang 9 (nha may tu luot 2 con)", h,
-      hosts(L(kq, h, 2)) == ["TMS"] and tu(L(kq, h, 2)) == [T9], L(kq, h, 2).get("goi"))
+    _c1 = L(kq, h, 2)
+    c("C1 (a) luot 3 selector asked exactly 'thang 9/2026'", h, _c1.get("chon") == ["tháng 9/2026"], _c1.get("chon"))
+    c("C1 (b) luot 3 selector history holds luot 2 'TMS'", h,
+      any("Q: TMS" in (x or "") for x in (_c1.get("nhan") or [])), (_c1.get("nhan") or [""])[0][:200])
+    c("C1 (c) luot 3 merged plan runs TMS Sep (nha may tu luot 2)", h,
+      hosts(_c1) == ["TMS"] and tu(_c1) == [T9], _c1.get("goi"))
     # D. tra loi khong dung o con thieu -> khong ghep cau cu
     h = "v2_tra_loi_khac"
     c("D1 'hom qua' khi dang hoi nha may: khong ghep ky thang 9; 'TMS' luot 3 la hom qua", h,

@@ -49,22 +49,11 @@ for t in ["thử lại", "Thử lại đi", "  làm lại  ", "try again", "TRY 
 for t in ["", "thử lại nhé", "thử lại câu kia", "retry please", "thử lại cho tôi câu trước", "cảm ơn"]:
     chk("not-rerun-%s" % t, rr.is_rerun(t), False)
 
-# corrections (today = 2026-08-15, so "thang 9" = 2026-09)
-Q = "sản lượng line BA01 tháng 8/2026 của TMS"
-chk("correct-factory", rr.correct_question(Q, "ý tôi là DJVN", NOW),
-    "sản lượng line BA01 tháng 8/2026 của DJVN")
-chk("correct-period", rr.correct_question(Q, "không, tháng 9", NOW),
-    "sản lượng line BA01 tháng 9 của TMS")
-chk("correct-line", rr.correct_question(Q, "I meant line BA02", NOW),
-    "sản lượng line BA02 tháng 8/2026 của TMS")
-chk("correct-factory-when-previous-has-none", rr.correct_question(
-    "sản lượng line BA01 tháng 8/2026", "ý tôi là DJVN", NOW),
-    "sản lượng line BA01 tháng 8/2026 DJVN")
-chk("correct-vague", rr.correct_question(Q, "không phải", NOW), None)
-chk("correct-multiple-factories", rr.correct_question(Q, "DJVN và TMS", NOW), None)
-chk("correct-no-change", rr.correct_question(Q, "ý tôi là TMS", NOW), None)
-chk("correct-rerun-phrase", rr.correct_question(Q, "thử lại", NOW), None)
-chk("correct-full-question", rr.correct_question(Q, "sản lượng line BA01 tháng 8/2026", NOW), None)
+# E138-R1: correct_question is deleted — no caller rewrites the sentence any
+# more; corrections are resolved by the selector from history. Assert the
+# removal directly, so a future restore is caught here as well as by the
+# selector-sentence test (test_e138r1_cau_goc.py).
+chk("correct_question-removed", hasattr(rr, "correct_question"), False)
 
 # English-name ratchet (MUSE-B108 round 3): every identifier this patch adds
 # must be English. The shared-reader names below pre-date B108 (rerun.py only
@@ -94,6 +83,9 @@ _yaml_keys = [m.group(1) for line in (_root / "app" / "config" / "rerun.yaml").r
 chk("ratchet-rerun-yaml-keys", _yaml_keys, ["expiry_minutes", "phrases"])
 for _rel in ("app/app.py", "app/planner/context_manager.py", "app/ai/khung_tra_loi.py"):
     _text = (_root / _rel).read_text(encoding="utf-8")
+    # E138-R1: the ticket field tham_chieu_cau_truoc pre-dates B108 (select_schema /
+    # ontology); only the bare old identifier is forbidden, not that field name.
+    _text = _text.replace("tham_chieu_cau_truoc", "")
     _found = [w for w in ("thu_lai", "cau_truoc", "thu_lai_chay_lai") if w in _text]
     chk("ratchet-no-old-names-" + _rel, _found, [])
 _onto = (_root / "app" / "config" / "ontology.yaml").read_text(encoding="utf-8")

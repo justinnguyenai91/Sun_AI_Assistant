@@ -245,6 +245,19 @@ def build(payload: Any) -> Optional[Dict[str, Any]]:
         rec["entity"] = entity
     if factory:
         rec["factory"] = factory
+    # E138-R1 V3 (i): the object phrases of this turn's ticket, from the
+    # validated frame only (span-checked by kiem_khung), at most 5. They ride
+    # in the turn record (history); the session scope / data topic are only
+    # ever rebuilt by data turns (GS E117), so an ask-back turn never writes
+    # them there.
+    _kh_dt = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    try:
+        from app.planner.context_manager import _topic_objects as _to_dt
+        _dt = _to_dt(_kh_dt.get("doi_tuong"))
+    except Exception:  # noqa: BLE001 - no object readable -> the record simply has none
+        _dt = []
+    if _dt:
+        rec["doi_tuong"] = _dt
     d_from = filters.get("from") or args.get("from")
     d_to = filters.get("to") or args.get("to")
     if h.get("frame") or d_from or d_to:
@@ -366,6 +379,29 @@ async def save(payload: Any, *, swallowed_declaration_error: bool = False) -> Op
     if not sid or rec is None:
         return rec
     planner = h.get("planner")
+    if planner is None and rec.get("question_type") == "ask_back":
+        # E138-R1 V3 (i): an ask-back turn that ANSWERS the previous question
+        # (its ticket marks tham_chieu_cau_truoc) also records the slots the
+        # user just supplied in this turn's ticket (factory / period), taken
+        # from the validated plan (never raw text or history), through this
+        # same single save point. Only slots the ticket carries are written;
+        # the scope frame / data topic are untouched (only data turns rebuild
+        # them). A FRESH question that asks back (no tham_chieu, e.g. a future
+        # period) records nothing, so it never overwrites the last good data
+        # context (t_tuong_lai: "ngay mai" must not overwrite DJVN thang 9).
+        _kh_tc = (h.get("plan") or {}).get("khung") if isinstance(h.get("plan"), dict) else {}
+        if isinstance(_kh_tc, dict) and _kh_tc.get("tham_chieu_cau_truoc") is True:
+            _slots: Dict[str, Any] = {}
+            if rec.get("factory"):
+                _slots["factory_code"] = rec["factory"]
+            _per = rec.get("period") or {}
+            if isinstance(_per, dict):
+                if _per.get("from"):
+                    _slots["last_time_from"] = _per["from"]
+                if _per.get("to"):
+                    _slots["last_time_to"] = _per["to"]
+            if _slots:
+                h.setdefault("updates", {}).update(_slots)
     if planner is None and rec.get("question_type") == "data":
         # branches that answer without the planner (trace, scan count, intraday, serial count, warehouse...)
         planner = ({}, {"entity": rec.get("entity"), "group_by": rec.get("group_by") or [],

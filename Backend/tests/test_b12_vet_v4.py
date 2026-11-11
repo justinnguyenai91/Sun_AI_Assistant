@@ -173,7 +173,7 @@ check("ngay moi: fill khong dien lai gi", not cm.fill_from_data_topic(ctx_bo).ge
 
 # --- 7. Tran + R4.3 giu nguyen ---------------------------------------------------
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7084)):
+for rel, want in (("app/planner/tool_selector.py", 3775), ("app/app.py", 7082)):
     with open(os.path.join(BACKEND, rel), encoding="utf-8") as f:
         n = sum(1 for _ in f)
     check("%s giu nguyen %d dong" % (rel, want), n == want, n)
