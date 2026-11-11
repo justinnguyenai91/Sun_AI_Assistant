@@ -91,6 +91,15 @@ dau_khoang_gio: ['đến', 'den', 'tới', 'toi', 'to', 'until', 'till', '까지
 # thanh trong_ngay dau_ca -> bay_gio).
 dau_ca_cum: ['đầu ca', 'dau ca', 'start of the shift', 'start of shift', '교대 시작']
 
+# B58 future markers in Korean (regex fragments). Shared source for
+# services/data_freshness.py: that module reads this key and holds no
+# Hangul literal for these markers (BÀI 59 ratchet). Single quotes keep
+# backslashes literal. The first fragment ends with '|' on purpose.
+b58_future_ko:
+  - '내일|모레|내년|명년|향후|조만간|추후|곧|이번\s*주말|'
+  - '다음\s*(?:주|달|월|해|분기)(?=에|부터|까지|중|초|말|쯤|경|께|\s|$|[.,!?)])'
+
+
 # 3.2 G1: don vi so + ten thang cho kieu_thoi_gian (chi tach chu so + don vi trong chuoi *_nguyen_van,
 # khong mau theo cau). File nay duoc mien ratchet bai59 nen don vi tieng Han nam o day, khong o .py.
 don_vi_gio:

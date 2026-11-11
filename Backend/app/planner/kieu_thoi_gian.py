@@ -14,6 +14,8 @@ nay). Truc ngay theo loai so lay tu ontology khung.truc_ngay_loai_so.
 `giai_khung` la ham cap module dung chung voi dem_serial_service: bat_dau "dau_ca"
 -> dau ca dau tien theo lich (qua moc_tu_sang, lazy-import de tranh vong lap import),
 bat_dau ISO/datetime -> khong goi lich; ket_thuc "bay_gio"/trong -> bay_gio.
+ `day_so_far_args` (H-2): a frame that is exactly today with no hours -> {"bat_dau": "dau_ca",
+ "ket_thuc": "bay_gio"}, anything else None; dem_serial_service uses it to count from shift start to now.
 """
 import re
 from datetime import date, datetime, time, timedelta
@@ -1291,4 +1293,45 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
         return e
     except Exception:
         return HoiLai("khong_ro")
+
+
+def day_so_far_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """A frame that is exactly today with no hours -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. The actual shift start is
+    computed later by giai_khung "dau_ca" -> moc_tu_sang (shift calendar, else 06:00).
+    Past day / multi-day range / explicit hours / unsure -> None (unchanged behaviour).
+    """
+    try:
+        if not isinstance(thoi_gian, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        kieu = thoi_gian.get("kieu")
+        if kieu == "trong_ngay":
+            if _ngay_cua(thoi_gian.get("ngay"), hom_nay, False) != hom_nay:
+                return None
+            if str(thoi_gian.get("bat_dau") or "").strip() not in ("dau_ca", "dau_ngay_lam_viec"):
+                return None
+            if str(thoi_gian.get("ket_thuc") or "").strip() not in ("", "bay_gio"):
+                return None
+        elif kieu == "ky_lich":
+            rg = _pham_vi_ky_lich(thoi_gian, hom_nay, False, "qua_khu_gan_nhat")
+            if rg is None or rg[0] != hom_nay or rg[1] != hom_nay:
+                return None
+        elif kieu == "ngay_ten":
+            rg = _ngay_ten_range(thoi_gian, hom_nay, False, "qua_khu_gan_nhat")
+            if rg is None or rg[0] != hom_nay or rg[1] != hom_nay:
+                return None
+        else:
+            return None
+        if _parse_gio(thoi_gian.get("gio_bat_dau_nguyen_van")) is not None:
+            return None
+        if _parse_gio(thoi_gian.get("gio_ket_thuc_nguyen_van")) is not None:
+            return None
+        return {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None
 

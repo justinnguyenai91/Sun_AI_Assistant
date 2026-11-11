@@ -972,6 +972,20 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             _frame = _tg.parse(str(text or ""), gio_vn.hom_nay())
     except Exception:
         _khung_args, _frame = None, None
+    # H-2: LLM frame (khung.thoi_gian) that is exactly today with no hours
+    # -> count from the first shift start to now. The rule lives in the
+    # shared time module (kieu_thoi_gian.day_so_far_args); this only calls
+    # it. Past days / explicit hours -> None, old path unchanged.
+    if _khung_args is None and _frame is None and not (args.get("gio_tu") or args.get("gio_den")):
+        try:
+            from app.planner import kieu_thoi_gian as _kt_h2
+
+            _khung_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+            _dsf = _kt_h2.day_so_far_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
+        except Exception:
+            _dsf = None
+        if _dsf is not None:
+            _khung_args = _dsf
     if _khung_args is not None:
         _bd = _khung_args["bat_dau"]
         if str(_bd).strip().lower() == BAT_DAU_DAU_CA and _has_shift_start_phrase(text):
