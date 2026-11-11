@@ -419,7 +419,7 @@ def _reply_language_rule(locale: str | None) -> str:
     return ""
 
 
-def resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi: bool) -> str:
+def resolved_ticket_summary(tool_plan, execution_plan, previous_question, locale) -> str:
     """Ticket summary for the analysis prompt (R4): only already-resolved values.
 
     tool (internal name, never shown to the user) / factory (display name) /
@@ -434,27 +434,24 @@ def resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi:
     _filters = _plan.get("filters") if isinstance(_plan.get("filters"), dict) else {}
     _bits = []
     if _ticket.get("tool"):
-        _bits.append(("công cụ (tên nội bộ, không in cho người dùng) " if is_vi else "tool (internal name, do not show to the user) ") + str(_ticket["tool"]))
+        _bits.append(_ktl_ngon.cau("resolved_ticket_tool", locale, tool=str(_ticket["tool"])))
     _factories = _uff([_filters.get("factoryCode")])
     if _factories:
-        _bits.append(("nhà máy " if is_vi else "factory ") + _factories[0])
+        _bits.append(_ktl_ngon.cau("resolved_ticket_factory", locale, factory=_factories[0]))
     _from_date, _to_date = str(_filters.get("from") or "").strip(), str(_filters.get("to") or "").strip()
     if _from_date or _to_date:
-        _bits.append(("kỳ " if is_vi else "period ") + (_from_date + " .. " + _to_date if _from_date and _to_date else _from_date or _to_date))
+        _bits.append(_ktl_ngon.cau("resolved_ticket_period", locale, period=(_from_date + " .. " + _to_date if _from_date and _to_date else _from_date or _to_date)))
     _group_by = _plan.get("group_by")
     _group_by = _group_by if isinstance(_group_by, list) else ([_group_by] if _group_by else [])
     if _group_by:
-        _bits.append(("nhóm theo " if is_vi else "group by ") + ", ".join(str(x) for x in _group_by))
+        _bits.append(_ktl_ngon.cau("resolved_ticket_group_by", locale, group_by=", ".join(str(x) for x in _group_by)))
     if not _bits:
         return ""
-    _block = (("TÓM TẮT PHIẾU ĐÃ GIẢI (chỉ dùng các giá trị này, không suy thêm): " if is_vi else
-              "RESOLVED TICKET SUMMARY (use only these values, do not infer more): ")
-             + "; ".join(_bits) + ".")
+    _block = _ktl_ngon.cau("resolved_ticket_header", locale, bits="; ".join(_bits))
     _frame = _ticket.get("khung") if isinstance(_ticket.get("khung"), dict) else {}
     _prev_question = str(previous_question or "").strip()
     if _frame.get("tham_chieu_cau_truoc") is True and _prev_question:
-        _block += (("\nCâu hỏi trước đó (câu nối tiếp, chỉ dùng nguyên văn): " if is_vi else
-                    "\nPrevious question (follow-up, use verbatim): ") + _prev_question)
+        _block += _ktl_ngon.cau("resolved_ticket_previous", locale, question=_prev_question)
     return _block
 
 
@@ -468,7 +465,7 @@ def _build_user_message(user_input: str, rows: list, entity: str, locale: str,
     total = len(rows)
     parts = []
     parts.append(("Câu hỏi của người dùng: " if is_vi else "User question: ") + str(user_input))
-    _summary = resolved_ticket_summary(tool_plan, execution_plan, previous_question, is_vi)
+    _summary = resolved_ticket_summary(tool_plan, execution_plan, previous_question, locale)
     if _summary:
         parts.append(_summary)
     parts.append(("Loại dữ liệu: " if is_vi else "Data entity: ") + str(entity))

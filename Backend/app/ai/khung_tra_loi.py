@@ -556,6 +556,28 @@ _CAU: Dict[str, tuple] = {
     "frame_51_total_missing_metric": ("Nhà máy %(factory)s không có trong dòng tổng %(metric)s: %(reason)s",
                                       "Factory %(factory)s is not in the %(metric)s total: %(reason)s",
                                       "%(factory)s 공장은 %(metric)s 합계에 포함되지 않았습니다: %(reason)s"),
+    # R4 resolved ticket summary (BAI 56): wording of the analysis prompt's
+    # ticket block. Vietnamese / English keep the exact wording
+    # resolved_ticket_summary used to build inline; Korean is new.
+    "resolved_ticket_tool": ("công cụ (tên nội bộ, không in cho người dùng) %(tool)s",
+                             "tool (internal name, do not show to the user) %(tool)s",
+                             "도구 (내부 이름, 사용자에게 표시하지 않음) %(tool)s"),
+    "resolved_ticket_factory": ("nhà máy %(factory)s",
+                                "factory %(factory)s",
+                                "공장 %(factory)s"),
+    "resolved_ticket_period": ("kỳ %(period)s",
+                               "period %(period)s",
+                               "기간 %(period)s"),
+    "resolved_ticket_group_by": ("nhóm theo %(group_by)s",
+                                 "group by %(group_by)s",
+                                 "그룹 기준 %(group_by)s"),
+    "resolved_ticket_header": ("TÓM TẮT PHIẾU ĐÃ GIẢI (chỉ dùng các giá trị này, không suy thêm): %(bits)s.",
+                               "RESOLVED TICKET SUMMARY (use only these values, do not infer more): %(bits)s.",
+                               "해결된 티켓 요약 (이 값들만 사용하고 추가로 추론하지 마세요): %(bits)s."),
+    "resolved_ticket_previous": ("\nCâu hỏi trước đó (câu nối tiếp, chỉ dùng nguyên văn): %(question)s",
+                                 "\nPrevious question (follow-up, use verbatim): %(question)s",
+                                 "\n이전 질문 (후속 질문, 원문 그대로 사용): %(question)s"),
+
     "ve_bieu_do": ("Biểu đồ %(loai)s theo **%(x)s** cho bảng bạn vừa xem (%(y)s).",
                    "%(loai)s chart by **%(x)s** for the table you just viewed (%(y)s).",
                    "방금 보신 표를 **%(x)s** 기준 %(loai)s 차트로 그렸습니다 (%(y)s)."),
@@ -2784,6 +2806,17 @@ def merge_turn_mes_errors(parts: Any, locale: Any = "vi") -> tuple:
     base, _, code = kind.partition(":")
     if base not in _MERGEABLE_ERROR_KINDS:
         return "\n\n".join(str(p["error"]) for p in failed), None, None
+    # Per-factory MES errors (http / du_lieu_hong / chung) spread over more
+    # than one factory stay per-factory: the merged sentence names no
+    # factory, so a wholly failed turn would blame no factory at all.
+    # Shared causes (token / quyen / integration_token) still merge into
+    # one sentence — every tool uses the same token — and khong_toi
+    # already lists the factories in its merged sentence.
+    if base in ("http", "du_lieu_hong", "chung"):
+        _factories = {str(p.get("factory")).strip() for p in failed
+                      if p.get("factory") is not None and str(p.get("factory")).strip()}
+        if len(_factories) > 1:
+            return "\n\n".join(str(p["error"]) for p in failed), None, None
     if base == "token":
         return cau("token_het_han", locale), errors.NO_PERMISSION, "token_het_han"
     if base == "integration_token":
