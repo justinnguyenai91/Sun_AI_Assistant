@@ -324,9 +324,12 @@ try:
     branch("dem_serial", "dem_serial", {},
            "đếm serial", "đếm serial máy DJVN", "dem_serial")
 
+    # R5C: phieu that luon mang khung.thoi_gian cho ky cau hoi neu; D2 chi doc phieu,
+    # khong doc lai cau tho nhu truoc — phieu gia thieu khung nay thi luot hoi ky chan dung luot.
+    _tg_t9 = {"kieu": "ky_lich", "nguyen_van": "tháng 9", "don_vi": "thang", "vi_tri": "truoc"}
     plan_ab = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"factory": "TMS"}}
     plan_ab_khung = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {"factory": "TMS"},
-                     "khung": {"nha_may_nguyen_van": "nhà máy TMS"}}
+                     "khung": {"nha_may_nguyen_van": "nhà máy TMS", "thoi_gian": dict(_tg_t9)}}
     code, body = ask("sản lượng tháng 9", plan_ab_khung, ctx_extra={"factoryCode": "DJVN"}, saved={"factory_code": "TMS"})
     check("planner (a) HTTP 200 (%s)" % code, code == 200)
     check("planner (a) no needs_factory (%s)" % body.get("needs_factory"), body.get("needs_factory") is not True)
@@ -336,7 +339,8 @@ try:
     code, body = ask("sản lượng tháng 9 ở nhà máy DJVN", plan_ab_khung, ctx_extra={"factoryCode": "DJVN"})
     check("planner (b) no needs_factory", body.get("needs_factory") is not True)
     check("planner (b) plan carries TMS", plan_has_factory(PLANS, "TMS"))
-    plan_c = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {}}
+    plan_c = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {},
+              "khung": {"thoi_gian": dict(_tg_t9)}}
     code, body = ask("sản lượng tháng 9", plan_c, saved={"factory_code": "TMS"})
     check("planner (c) needs_factory like 4b (%s)" % body.get("needs_factory"), body.get("needs_factory") is True)
     check("planner (c) ask-back text", body.get("chat_text") == HOI_VI)
@@ -346,7 +350,8 @@ try:
     check("planner (d) ask-back text", body.get("chat_text") == HOI_VI)
     check("planner (d) planner not reached", PLANS == [])
 
-    plan_multi = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {}}
+    plan_multi = {"kind": "data", "tool": "san_luong", "entity": "production", "args": {},
+                  "khung": {"thoi_gian": dict(_tg_t9)}}
     code, body = ask("so sánh sản lượng tháng 9 nhà máy DJVN và TMS", plan_multi,
                     ctx_extra={"factoryCode": "DJVN", "factoryCodes": ["DJVN", "TMS"]})
     check("multi no needs_factory", body.get("needs_factory") is not True)

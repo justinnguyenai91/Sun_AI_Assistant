@@ -56,7 +56,14 @@ def khung(q):
 
 
 def tl(q, loc=None):
-    return appmod._cau_ky_tuong_lai(q, loc)
+    # Phieu tuong duong cau tho: khoang = span cac moc; cum ke hoach -> y_dinh=kiem_tra_ke_hoach (D1 mien).
+    _hs = [x for x in te.hieu_thoi_gian(q, HOM_NAY) if x.get("loai") == "moc" and x.get("from") and x.get("to")]
+    _p = {"kind": "data", "entity": "production", "khung": {"thoi_gian": {"nguyen_van": q}}}
+    if _hs:
+        _p["args"] = {"from": min(x["from"] for x in _hs), "to": max(x["to"] for x in _hs)}
+    if appmod._HOI_KE_HOACH.search(q):
+        _p["khung"]["y_dinh"] = "kiem_tra_ke_hoach"
+    return appmod._cau_ky_tuong_lai(loc, HOM_NAY, _p)
 
 
 # CT4e: nguong thoi gian do bang CPU cua chinh tien trinh (process_time): ReDoS/hieu nang la ton CPU; dong ho tuong

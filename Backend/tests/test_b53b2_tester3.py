@@ -154,12 +154,16 @@ def phan_t6():
     import app.app as appmod
     for s in ("T2-T6", "T9-T7", "từ T2 đến T6", "sản lượng theo line"):
         assert te.find(s, HN) is None, "ca %r phai find()=None de kiem luong hoi lai" % s
-        plan = {"kind": "data", "entity": "san_luong"}
+        # cum chi thu trong tuan khong neo duoc vao tuan cu the: phieu khong co moc giai duoc (khong_co) nen
+        # theo luat ke thua ky cu (T6b), khac khong_ro (hoi lai ke ca co ky cu).
+        plan = {"kind": "data", "entity": "san_luong",
+                "khung": {"thoi_gian": {"kieu": "khong_co", "nguyen_van": s}}}
         check("T6 %r -> _needs_period_question=True (hoi lai thuc su, khong am tham bo qua)" % s,
-              appmod._needs_period_question(s, plan, {}) is True)
+              appmod._needs_period_question(plan, {}) is True)
     # co ngu canh ky cu -> khong hoi lai nua (ke thua)
     check("T6b co last_time_from/to trong ngu canh -> khong hoi lai",
-          appmod._needs_period_question("T2-T6", {"kind": "data", "entity": "san_luong"},
+          appmod._needs_period_question({"kind": "data", "entity": "san_luong",
+                                         "khung": {"thoi_gian": {"kieu": "khong_co", "nguyen_van": "T2-T6"}}},
                                          {"last_time_from": "2026-08-01", "last_time_to": "2026-08-31"}) is False)
 
 

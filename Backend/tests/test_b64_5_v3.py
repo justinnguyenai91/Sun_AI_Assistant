@@ -204,14 +204,20 @@ def phan_b():
 def phan_c():
     plan = {"kind": "data", "entity": "defect"}
     for q in ("lỗi tuần 3", "lỗi trước ngày 5/9", "lỗi tuần 53 năm 2027", "lỗi sau ngày 5/9 đến 20/9"):
-        check("C1 hoi_lai + ky cu -> hoi ky %r" % q, appmod._needs_period_question(q, plan, SC) is True)
-        check("C1b hoi_lai, tool_plan None, ky cu -> hoi ky %r" % q, appmod._needs_period_question(q, None, SC) is True)
+        _p = {"kind": "data", "entity": "defect",
+              "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}
+        check("C1 hoi_lai + ky cu -> hoi ky %r" % q, appmod._needs_period_question(_p, SC) is True)
+        check("C1b hoi_lai, tool_plan None, ky cu -> hoi ky %r" % q, appmod._needs_period_question(None, SC) is True)
     check("C2 ban viet lai hoi_lai -> hoi ky",
-          appmod._needs_period_question("còn lỗi thì sao", None, SC, "lỗi tuần 3") is True)
+          appmod._needs_period_question({"kind": "data", "entity": "defect",
+                                         "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": "lỗi tuần 3"}}}, SC) is True)
     for q in ("còn tuần trước thì sao", "thế còn TMS"):
-        check("C3 tiep noi khong hoi_lai -> khong hoi %r" % q, appmod._needs_period_question(q, None, SC) is False)
-    check("C4 kind chat -> khong hoi ky", appmod._needs_period_question("tuần 3 là tuần nào", {"kind": "chat"}, SC) is False)
-    check("C5 cau co moc ro -> khong hoi", appmod._needs_period_question("lỗi tháng 8/2026", plan, {}) is False)
+        check("C3 tiep noi khong hoi_lai -> khong hoi %r" % q,
+              appmod._needs_period_question({"kind": "data", "entity": "defect"}, SC) is False)
+    check("C4 kind chat -> khong hoi ky", appmod._needs_period_question({"kind": "chat"}, SC) is False)
+    check("C5 cau co moc ro -> khong hoi",
+          appmod._needs_period_question({"kind": "data", "entity": "defect",
+                                         "args": {"from": "2026-08-01", "to": "2026-08-31"}}, {}) is False)
 
 
 # ============================================================================ D. qua /analyze, rewriter gia

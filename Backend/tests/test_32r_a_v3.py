@@ -96,7 +96,7 @@ try:
     p = tier1("sản lượng từ đầu ca tới hết ca", TG)
     w = (p.get("args") or {}).get("time_window") or {}
     check("v3-1 (a) tier1 today: symbolic window, no hoi_lai", w == {"start": "dau_ca", "end": "het_ca", "day": D.isoformat(), "detail": "trong_ngay:dau_ca-het_ca", "phrase": "từ đầu ca tới hết ca"} and not (p.get("time_result") or {}).get("hoi_lai"), (w, p.get("time_result")))
-    check("v3-2 (a) gate does not ask on the symbolic mark", appmod._needs_period_question("sản lượng từ đầu ca tới hết ca", p, {}, "", time_result=p.get("time_result")) is False, p.get("time_result"))
+    check("v3-2 (a) gate does not ask on the symbolic mark", appmod._needs_period_question(p, {}, time_result=p.get("time_result")) is False, p.get("time_result"))
     kind, res, _ = asyncio.run(tier4(Mes([seg("L1", "06:00", "14:00", D)], [scan(D, "07:00", 5), scan(D, "09:00", 7)]), w))
     check("v3-3 (a) tier4 today: total 12, names shift start 06:00 and end 14:00", kind == "ok" and res["rows"] and res["rows"][0]["total"] == 12 and "06:00" in res["chat_text"] and "14:00" in res["chat_text"], str((kind, res))[:300])
     check("v3-4 (a) tier4 today: row day/start/end are the shift", kind == "ok" and res["rows"][0]["day"] == D.isoformat() and res["rows"][0]["start"] == "06:00" and res["rows"][0]["end"] == "14:00", str(res)[:300])

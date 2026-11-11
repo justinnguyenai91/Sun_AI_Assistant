@@ -113,7 +113,7 @@ check("v2-11 het_ca_la (v3): symbolic window kept, day = yesterday",
       (p1.get("args") or {}).get("time_window") == {"start": "dau_ca", "end": "het_ca", "day": _yesterday,
       "detail": "trong_ngay:dau_ca-het_ca", "phrase": "từ đầu ca hôm qua tới hết ca"}, p1.get("args"))
 check("v2-11b het_ca_la (v3): gate does not ask on the symbolic mark",
-      appmod._needs_period_question("sản lượng hôm qua từ đầu ca tới hết ca", p1, {}, "", time_result=p1.get("time_result")) is False,
+      appmod._needs_period_question(p1, {}, time_result=p1.get("time_result")) is False,
       p1.get("time_result"))
 p2 = reconcile("sản lượng từ đầu ngày làm việc hôm qua tới giờ",
                {"kieu": "trong_ngay", "nguyen_van": "từ đầu ngày làm việc hôm qua tới giờ",

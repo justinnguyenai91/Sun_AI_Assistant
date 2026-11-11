@@ -250,17 +250,27 @@ def t_s2():
 # ------------------------------------------------------------------ (4) app: ky chua toi
 def t_app():
     try:
-        from app.app import _cau_ky_tuong_lai as KTL, _HOI_KE_HOACH  # noqa: F401
+        from app.app import _cau_ky_tuong_lai as KTL, _HOI_KE_HOACH
     except Exception as e:  # noqa: BLE001
         print("(bo qua muc 4: khong import duoc app.app: %r)" % (e,))
         return
+
+    def _phieu(c):
+        # Phieu tuong duong cau tho: khoang = span cac moc; cum ke hoach -> y_dinh=kiem_tra_ke_hoach (D1 mien).
+        _hs = [x for x in te.hieu_thoi_gian(c, T) if x.get("loai") == "moc" and x.get("from") and x.get("to")]
+        _p = {"kind": "data", "entity": "production", "khung": {"thoi_gian": {"nguyen_van": c}}}
+        if _hs:
+            _p["args"] = {"from": min(x["from"] for x in _hs), "to": max(x["to"] for x in _hs)}
+        if _HOI_KE_HOACH.search(c):
+            _p["khung"]["y_dinh"] = "kiem_tra_ke_hoach"
+        return KTL("vi", T, _p)
     for c in ("sản lượng ngày mai của line CA01", "sản lượng tuần sau của line CA01", "sản lượng sáng mai", "sản lượng tháng sau",
               "sản lượng tháng 12 tới", "tomorrow output of line CA01", "다음 주 생산량", "sản lượng ngày kia"):
-        kq = KTL(c, "vi", T)
+        kq = _phieu(c)
         check("chua toi %r" % c, kq is not None and ("chưa" in kq or "아직" in kq or "not" in kq.lower() or "yet" in kq.lower()), kq)
     for c in ("sản lượng hôm qua", "sản lượng tuần trc", "sản lượng sáng nay", "sản lượng hôm nay và ngày mai",
               "sản lượng nửa đầu năm", "kế hoạch tuần sau của line CA01", "mục tiêu tuần sau của ca01"):
-        check("khong chan 'chua toi' %r" % c, KTL(c, "vi", T) is None, KTL(c, "vi", T))
+        check("khong chan 'chua toi' %r" % c, _phieu(c) is None, _phieu(c))
 
 
 # ------------------------------------------------------------------ (5) ReDoS

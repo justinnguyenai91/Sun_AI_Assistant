@@ -411,7 +411,9 @@ def phan_b():
               and not tra_bang_cu(body))
     # about_result: "hum qua line nao cao nhat" — LLM says about_result, the frame carries yesterday, the table on
     # screen is September: it must not answer from the stale table
-    code, body = ask("hum qua line nào cao nhất", fs.about_result(thoi_gian=day("hum qua")))
+    # R5C: fake phai dung loai_cau hien hanh ("about_result") nhu LLM that — "ve_ket_qua" cu bi kiem_khung loai
+    # ca khung nen D3 khong thay cum ky.
+    code, body = ask("hum qua line nào cao nhất", fs.about_result(thoi_gian=day("hum qua"), loai_cau="about_result"))
     m = _mo_ta(code, body)
     check("B2 about_result hum qua khong tra bang cu (%s)" % m, not tra_bang_cu(body))
     check("B2 about_result hum qua khong goi MES ky cu (%s)" % m, not goi_ky_cu())

@@ -111,6 +111,8 @@ UNIT = [
     ("B64-5 v3: câu gốc có cụm hỏi lại → cả kỳ chưa rõ: find() None, 'sau ngày X đến Y' hỏi lại, resolver xét cả "
      "original_input, /analyze hỏi kỳ kể cả có kỳ cũ (0 lượt MES), câu tiếp nối không hỏi lại vẫn kế thừa",
      ["tests/test_b64_5_v3.py"], ""),
+    ("E138-R5C: cổng kỳ / báo tương lai / chặn bảng cũ chỉ đọc phiếu (D1-D3, D5, B6-b2, B11) — không đọc lại câu thô",
+     ["tests/test_e138_r5c_tester.py"], ""),
     ("B64-5c: năm đứng trước tháng/quý, khoảng 'D tháng M đến D tháng M', 'N tháng đầu/cuối năm Y', 지난 N개월/일/주/년, "
      "en dash YYYY–M hỏi lại — 4 ngày biên, ca âm, ReDoS 20.000 ký tự",
      ["tests/test_b64_5c.py"], ""),

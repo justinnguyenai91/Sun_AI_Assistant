@@ -303,7 +303,9 @@ def phan_e():
         check("E1 %r -> find None, co cum hoi_lai (%s)" % (cau, [(x["loai"], x["key"]) for x in hs]),
               te.find(cau, TODAY) is None and any(x["loai"] == "hoi_lai" for x in hs))
         check("E2 %r -> _has_period False, can hoi lai ky" % cau,
-              not appmod._has_period(cau) and appmod._needs_period_question(cau, sp, {}))
+              not appmod._has_period(cau) and appmod._needs_period_question(
+                  {"kind": "data", "entity": "production",
+                   "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": p}}}, {}))
         check("E3 %r -> _has_time_phrase True" % cau, appmod._has_time_phrase(cau, today=TODAY))
         # cau con moc khac: muc yeu bo qua -> ky y nhu a2bc113 (khong bien cau du ky thanh hoi lai)
         cau2 = "sản lượng TMS tháng 9/2026 %s" % p
@@ -386,13 +388,16 @@ def phan_f():
         hs = te.hieu_thoi_gian(c, TODAY)
         check("F3 %r -> co cum hoi_lai, find None (%s)" % (c, [(x["loai"], x["key"], x["text"]) for x in hs]),
               te.find(c, TODAY) is None and any(x["loai"] == "hoi_lai" for x in hs))
-        check("F4 %r -> can hoi lai ky" % c, appmod._needs_period_question(c, sp, {}))
+        check("F4 %r -> can hoi lai ky" % c, appmod._needs_period_question(
+            {"kind": "data", "entity": "production",
+             "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": c}}}, {}))
     # tieng Anh "the past week" van la cum thoi gian (truoc vong sua bo doc khong biet gi): chua ro tuan truoc
     # hay 7 ngay qua -> hoi lai; "past 7 days" van la moc
     for c in ("production the past week", "defects in the past month", "PAST WEEK output"):
         check("F5 %r -> cum hoi_lai, _has_time_phrase True" % c,
               te.find(c, TODAY) is None and appmod._has_time_phrase(c, today=TODAY)
-              and appmod._needs_period_question(c, sp, {}))
+              and appmod._needs_period_question({"kind": "data", "entity": "production",
+                                                  "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": c}}}, {}))
     check("F5b 'past 7 days' van la moc", (te.find("production in the past 7 days", TODAY) or {}).get("key")
           == "last_n_days")
     # hoi tiep: bo nhanh "con thang" khoi _HOI_TIEP_RE — phan thoi gian do span lo

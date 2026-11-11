@@ -23,7 +23,7 @@ CONTRACTS CHOSEN WHERE THE DESIGN IS SILENT (listed in the hand-off report, code
      diacritics -> vi, else en) unless the entry has an explicit `lang`; required for all kinds except khong_co / khong_ro.
   C4 the selector reads the tier-1 frame from tool_selector._khung_luot (existing seam); plan["time_result"] holds
      doi_moc output or {"hoi_lai": reason, ...} (phrase under "nguyen_van" and "phrase").
-  C5 gate: app._needs_period_question(text, plan, saved_ctx, rewritten, time_result=None) and
+  C5 gate: app._needs_period_question(plan, saved_ctx, time_result=None) and
      app._hoi_ky(locale, time_result=None) (the question text for the reason).
   C6 tool_selector.to_semantic_plan(plan, text)["params"]["time_window"] carries args["time_window"] untouched.
   C7 production_intraday.sum_window(rows, t0, t1, group_by) -> {"total": n, "groups": {key: n}};
@@ -603,19 +603,21 @@ TR_OK = {"from": D.isoformat(), "to": D.isoformat(), "gio_tu": "06:00", "gio_den
 
 def g5():
     f = appmod._needs_period_question
-    base = f(SENT1, PLAN_SL, {}, "")
-    check("G5-0 guard: without time_result the sentence still asks (old behaviour, find cannot read 'sang gio')",
+    # R5C: D2 chi doc phieu (text khong con la tham so); phieu khong ky -> hoi lai.
+    base = f(PLAN_SL, {})
+    check("G5-0 guard: without time_result the ticket without period still asks (R5C: gate reads only the ticket)",
           base is True, base)
     def call(text, tr, plan=PLAN_SL, saved=None):
+        # text kept for readability; the gate does not read it (R5C).
         try:
-            return f(text, plan, saved or {}, "", time_result=tr)
+            return f(plan, saved or {}, time_result=tr)
         except TypeError as e:
             return "TypeError: " + str(e)
     check("G5-1 valid window -> no question", call(SENT1, TR_OK) is False, call(SENT1, TR_OK))
     check("G5-2 valid window for a second phrasing -> no question", call("sản lượng sáng sớm tới giờ của TMS", TR_OK) is False)
     check("G5-3 HoiLai(gio_la) -> asks", call(SENT1, {"hoi_lai": "gio_la"}) is True, call(SENT1, {"hoi_lai": "gio_la"}))
-    check("G5-4 tier 1 error -> old path, sentence find can read stays answered",
-          call("sản lượng tháng 10", {"loi": "429"}) is False, call("sản lượng tháng 10", {"loi": "429"}))
+    check("G5-4 tier 1 error -> R5C: no text fallback, ticket without period asks",
+          call("sản lượng tháng 10", {"loi": "429"}) is True, call("sản lượng tháng 10", {"loi": "429"}))
     check("G5-5 tier 1 error -> same verdict as no time_result for an unreadable sentence",
           call(SENT1, {"loi": "timeout"}) == base, call(SENT1, {"loi": "timeout"}))
     check("G5-6 khong_co with inherited period -> old inherit path (no question)",

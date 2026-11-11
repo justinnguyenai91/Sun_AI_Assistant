@@ -186,9 +186,11 @@ def phan_3():
             t = (R.resolve({"context": {}, "user_input": q}).get("params") or {}).get("time_range")
             check("(3) resolver None %r" % q, t is None, t)
             check("(3) app hoi ky co ctx cu %r" % q,
-                  appmod._needs_period_question(q, {"kind": "data", "entity": "defect"}, SC) is True)
+                  appmod._needs_period_question({"kind": "data", "entity": "defect",
+                                                 "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}, SC) is True)
             check("(3) app hoi ky khong ctx %r" % q,
-                  appmod._needs_period_question(q, {"kind": "data", "entity": "defect"}, None) is True)
+                  appmod._needs_period_question({"kind": "data", "entity": "defect",
+                                                 "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}, None) is True)
     finally:
         gio_vn.hom_nay = goc
 

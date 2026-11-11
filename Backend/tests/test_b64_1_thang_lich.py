@@ -173,8 +173,9 @@ def phan_3_resolver():
             check("(3) resolver None %r" % q, tr(q) is None, tr(q))
             check("(3) resolver None ke ca co ky cu %r" % q, tr(q, SC) is None, tr(q, SC))
             check("(3) app hoi ky %r" % q,
-                  appmod._needs_period_question(q, {"kind": "data", "entity": "defect"}, SC) is True)
-            check("(3) app hoi ky, plan None %r" % q, appmod._needs_period_question(q, None, SC) is True)
+                  appmod._needs_period_question({"kind": "data", "entity": "defect",
+                                                 "khung": {"thoi_gian": {"kieu": "khong_ro", "nguyen_van": q}}}, SC) is True)
+            check("(3) app hoi ky, plan None %r" % q, appmod._needs_period_question(None, SC) is True)
         # "line 2 thang 13": thang khong ton tai, khong duoc thanh 2 thang gan nhat
         t13 = tr("lỗi line 2 tháng 13")
         check("(3) 'line 2 tháng 13' khong ra value", not (isinstance(t13, dict) and "value" in t13), t13)

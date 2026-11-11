@@ -271,6 +271,9 @@ try:
                 tag = "%s/%s/%s" % (intent, locale, name)
                 plan = dict(extra, kind="data", tool=tool, args={"factory": "TMS"},
                             khung={"nha_may_nguyen_van": span})
+                if name == "planner":
+                    # R5C: phieu that luon mang khung.thoi_gian cho ky cau hoi neu; D2 chi doc phieu.
+                    plan["khung"]["thoi_gian"] = {"kieu": "ky_lich", "nguyen_van": "hôm nay", "don_vi": "ngay", "vi_tri": "nay"}
                 code, body = ask(question, plan, ctx_extra={"factoryCode": "DJVN", "session_id": "e150-" + tag},
                                  locale=locale)
                 check("%s HTTP 200 (%s)" % (tag, code), code == 200)

@@ -656,19 +656,28 @@ def phan_q():
         from app.dw import gio_vn
         gio_vn.bay_gio = cu
     from app import app as appmod
+    def _phieu_tl(q):
+        # Phieu tuong duong cau tho: khoang = span cac moc (hs); cum ke hoach -> y_dinh=kiem_tra_ke_hoach (D1 mien).
+        _hs = [x for x in hs(q) if x.get("loai") == "moc" and x.get("from") and x.get("to")]
+        _p = {"kind": "data", "entity": "production", "khung": {"thoi_gian": {"nguyen_van": q}}}
+        if _hs:
+            _p["args"] = {"from": min(x["from"] for x in _hs), "to": max(x["to"] for x in _hs)}
+        if appmod._HOI_KE_HOACH.search(q):
+            _p["khung"]["y_dinh"] = "kiem_tra_ke_hoach"
+        return appmod._cau_ky_tuong_lai(None, D, _p)
     for q in Q_TRON:
         f = te.find(q, D)
         check("Q4 find cau tron giu moc khong tuong lai %r" % q, bool(f) and not f.get("tuong_lai"), f)
-        check("Q4 khong bao chua toi khi con ky da qua %r" % q, appmod._cau_ky_tuong_lai(q, None, D) is None,
-              appmod._cau_ky_tuong_lai(q, None, D))
+        check("Q4 khong bao chua toi khi con ky da qua %r" % q, _phieu_tl(q) is None,
+              _phieu_tl(q))
     for q in Q_TRON_TUYET_DOI:
-        check("Q4 ky tuyet doi tron khong bao chua toi %r" % q, appmod._cau_ky_tuong_lai(q, None, D) is None,
-              appmod._cau_ky_tuong_lai(q, None, D))
-    check("Q4 chi ky tuong lai van bao", bool(appmod._cau_ky_tuong_lai("sản lượng năm sau và năm 2028", None, D)),
+        check("Q4 ky tuyet doi tron khong bao chua toi %r" % q, _phieu_tl(q) is None,
+              _phieu_tl(q))
+    check("Q4 chi ky tuong lai van bao", bool(_phieu_tl("sản lượng năm sau và năm 2028")),
           hs("sản lượng năm sau và năm 2028"))
     for q in Q_DI_TIEP:
-        check("Q5 cau huong tuong lai di tiep %r" % q, appmod._cau_ky_tuong_lai(q, None, D) is None,
-              appmod._cau_ky_tuong_lai(q, None, D))
+        check("Q5 cau huong tuong lai di tiep %r" % q, _phieu_tl(q) is None,
+              _phieu_tl(q))
 
 
 # O. ReDoS L2: chuoi dai 20 000 ky tu dung cau truc moi < 1 s
@@ -706,7 +715,18 @@ def phan_p():
     _GIU.append(sys.stdout)
     sys.stdout = out
     appmod = ns["appmod"]
-    f = appmod._cau_ky_tuong_lai
+
+    def f(q, loc="vi", today=D):
+        # R5C: D1 chi doc phieu — cum ky = text moc dau (hs), khoang = span moc; cau ke hoach
+        # danh dau y_dinh=kiem_tra_ke_hoach (khong doc lai cau tho).
+        _hs = [x for x in hs(q or "") if x.get("loai") == "moc" and x.get("from") and x.get("to")]
+        _p = {"kind": "data", "entity": "production",
+              "khung": {"thoi_gian": {"nguyen_van": (_hs[0].get("text") if _hs else (q or ""))}}}
+        if _hs:
+            _p["args"] = {"from": min(x["from"] for x in _hs), "to": max(x["to"] for x in _hs)}
+        if q and appmod._HOI_KE_HOACH.search(q):
+            _p["khung"]["y_dinh"] = "kiem_tra_ke_hoach"
+        return appmod._cau_ky_tuong_lai(loc, today, _p)
     vi = f("sản lượng năm sau", "vi", D)
     check("P vi", bool(vi) and vi.startswith("Kỳ năm sau (01/01/2027–31/12/2027) chưa tới nên chưa có dữ liệu thực tế"), vi)
     en = f("production next year", "en", D)
@@ -742,7 +762,11 @@ def phan_p():
         check("P /analyze nam sau -> cau co dinh (%s %s)" % (code, (b.get("intent") or {}).get("source")),
               code == 200 and (b.get("intent") or {}).get("source") == "period_future"
               and "chưa tới" in str(b.get("chat_text")) and not ns["Planner"].requests and ns["Dem"].mes == 0, b)
-        code, b = ns["ask"](c, "kế hoạch sản lượng TMS năm sau", dp, "b658p2")
+        # R5C: cau ke hoach that duoc bo chon danh dau bang khung.y_dinh (san_luong la tool cho
+        # "ke hoach dung ra sao" theo tools.yaml); phieu khong co y_dinh nay thi D1 chan nhu ky tuong lai.
+        dp_kh = {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"},
+                 "khung": {"y_dinh": "kiem_tra_ke_hoach"}}
+        code, b = ns["ask"](c, "kế hoạch sản lượng TMS năm sau", dp_kh, "b658p2")
         check("P /analyze ke hoach nam sau -> di tiep (%s)" % code,
               (b.get("intent") or {}).get("source") != "period_future", b.get("intent"))
         code, b = ns["ask"](c, "sản lượng TMS nay thế nào", dp, "b658p3")
