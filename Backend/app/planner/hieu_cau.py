@@ -1317,9 +1317,8 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
     """3.2-R v4 round 2: reconcile a cleaned tier-1 frame with the ORIGINAL
     sentence (this checker is the only tier that ever sees it). Three shapes
     a real LLM produces that the frame alone cannot settle:
-    - an empty frame (khong_ro / khong_co) although the shared word tables
-      read a time phrase in the sentence with certainty -> the deterministic
-      fallback frame; no certain phrase -> the empty frame stays (ask back).
+    - an empty frame (khong_ro / khong_co) stays empty (ask back); the
+      sentence is never re-read for a deterministic frame (E158).
     - a calendar-day frame whose position disagrees with the relative-day
       word in the sentence -> the word in the sentence decides.
     - a calendar-day frame although the sentence names a day-part -> an
@@ -1336,8 +1335,7 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
         # explicit cannot-classify verdict on that phrase and stays an
         # ask-back (3.2-R-c contract, test_32r_c e2e no-window case).
         if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
-            fb = _kt.deterministic_fallback_frame(texts)
-            return fb if fb is not None else cleaned
+            return cleaned
         if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
             return cleaned
         rel = None

@@ -774,42 +774,6 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
-    """Deterministic frame for a sentence whose model frame came back empty
-    (khong_ro / khong_co) although the shared word tables read a time phrase
-    in it with certainty: a clock range, a period-start phrase, a shift-start
-    phrase with a span marker, or a morning phrase with a span marker. None
-    when no phrase reads with certainty (the caller then asks back, as before)."""
-    cfg = _cau_hinh_gio()
-    markers = cfg.get("dau_moc_keo_dai") or []
-    now_words = cfg.get("tu_bay_gio") or []
-    for t in texts:
-        if not t:
-            continue
-        rng = hour_range_in_text(t)
-        if rng is not None:
-            return rng
-        dau_ky = cfg.get("dau_ky") or {}
-        for don_vi in ("tuan", "thang", "quy", "nam"):
-            hit = _tim_tu(t, dau_ky.get(don_vi) or [])
-            if hit:
-                _w, s, e = hit
-                bs, _be = _span_quanh(t, (s, e), markers, [])
-                return {"kieu": "tu_moc_den_nay", "nguyen_van": t[bs:e],
-                        "moc": {"kieu": "ky_lich", "nguyen_van": t[s:e], "don_vi": don_vi, "vi_tri": "nay"}}
-        hit = _tim_tu(t, cfg.get("dau_ca_cum") or [])
-        if hit and (_tim_tu(t, markers) or _tim_tu(t, now_words)):
-            _w, s, e = hit
-            bs, be = _span_quanh(t, (s, e), markers, now_words)
-            return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t), "current_shift")
-        hit = _tim_tu(t, cfg.get("buoi_sang") or [])
-        if hit:
-            _w, s, e = hit
-            bs, be = _span_quanh(t, (s, e), markers, now_words)
-            if (bs, be) != (s, e):
-                return _khung_trong_ngay_tu(t[bs:be], relative_day_position(t))
-    return None
-
 
 # PR-S2 (E40, H60): keys of time_expressions that name one calendar month ("thang 9", "9월", "thang 9 nam 2025").
 _NAMED_MONTH_KEYS = ("month", "month_year", "month_last_year")
