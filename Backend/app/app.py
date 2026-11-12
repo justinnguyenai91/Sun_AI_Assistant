@@ -27,7 +27,7 @@ from app.planner import planner
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
-from app.planner.dau_hieu_thoi_gian import legacy_clarify_filters, legacy_future_period_sentence, legacy_old_table_block, co_tu_chi_ky, legacy_needs_period_question  # B69: unreadable period word; E138-R5C V3: legacy path without a ticket
+from app.planner.dau_hieu_thoi_gian import legacy_clarify_filters, legacy_future_period_sentence, legacy_old_table_block, co_tu_chi_ky, legacy_needs_period_question, chu_de_chi_kho as _cdk_np  # B69: unreadable period word; E138-R5C V3: legacy path without a ticket
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
@@ -1291,7 +1291,7 @@ def _needs_period_question(tool_plan, saved_ctx=None, time_result=None, text="",
             return True
         return False                       # khung cu the (ke ca cua so bieu tuong dau_ca-het_ca): da co ky
     if not isinstance(tool_plan, dict):
-        return legacy_needs_period_question(text, rewritten, saved_ctx, time_result)
+        return legacy_needs_period_question(text, rewritten, saved_ctx, time_result, _cdk_np(text))
     sc = saved_ctx or {}
     if sc.get("last_time_from") and sc.get("last_time_to"):
         return False                       # cau tiep noi: ke thua ky dang xem
@@ -5104,7 +5104,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # to EXTERNAL_API_BASE_URL silently served Cloud/Test data — ask instead.
         if str((intent or {}).get("intent") or "").lower() in ("report", "statistic", "query"):
             merged_ctx = planner_request.get("context") or {}  # E138-R2 v3: session, then profile/UI (merged), then factory in question.
-            _fc_phieu = (tool_plan.get("args") or {}).get("factory") if isinstance(tool_plan, dict) else None
+            _fc_phieu = (tool_plan.get("args") or {}).get("factory") if isinstance(tool_plan, dict) and _resolve_turn_factory(tool_plan) else None  # E138-R5C V5: only a span-trusted ticket factory; untrusted args.factory must ask
             resolved_fc = _resolve_turn_factory(
                 tool_plan, ((await context_manager.get_context(session_id)) or {}).get("factory_code"),
                 merged_ctx.get("factoryCode"), merged_ctx.get("factory")) or _fc_phieu or (_first_factory_code(effective_input) if not isinstance(tool_plan, dict) else None)

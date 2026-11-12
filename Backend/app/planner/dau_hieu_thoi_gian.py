@@ -12,6 +12,8 @@ Chu y khi them cum: KHONG dua tu don ngay/thang/nam/일/주, theo/moi/per/별 (c
 import re
 import unicodedata
 
+from app.planner.domain_registry import chu_de_chi_kho  # re-exported for app._needs_period_question (E138-R5C V5)
+
 _KHONG_DAU = {"đ": "d", "Đ": "D"}
 
 
@@ -162,14 +164,14 @@ def legacy_old_table_block(text) -> bool:
     return co_tu_chi_ky(t) and not _has_period(t)
 
 
-def legacy_needs_period_question(text, rewritten, saved_ctx, time_result=None) -> bool:
+def legacy_needs_period_question(text, rewritten, saved_ctx, time_result=None, chi_kho=None) -> bool:
     """Pre-V1 _needs_period_question(text, None, saved_ctx, rewritten, time_result)
     with tool_plan=None: time_result with a range -> do not ask; original or rewritten
     question has an ask-back phrase -> ask; readable period -> do not ask; period word
     without a range -> ask; then inherit the saved period, then the entity read from
-    the question (no entity -> do not ask, except warehouse-only topics)."""
+    the question (no entity -> do not ask, except warehouse-only topics). chi_kho is the
+    caller's warehouse-only flag (shared chu_de_chi_kho); None recomputes it here."""
     from app.app import _PERIOD_OPTIONAL_ENTITIES, _co_hoi_lai_tg, _has_period
-    from app.planner.domain_registry import chu_de_chi_kho as _cdk
     from app.planner.domain_registry import get_registry as _greg
 
     if isinstance(time_result, dict) and time_result.get("hoi_lai"):
@@ -195,9 +197,11 @@ def legacy_needs_period_question(text, rewritten, saved_ctx, time_result=None) -
         ent = _greg().canonical_entity(t, fallback=None)
     except Exception:  # noqa: BLE001 - broken registry -> treat as no entity
         ent = None
+    if chi_kho is None:
+        chi_kho = chu_de_chi_kho(t)
     if not ent:
         # B10s2b2g (T07): warehouse-only topics still need a period like any figure.
-        if _cdk(t):
+        if chi_kho:
             return True
     if not ent or ent in _PERIOD_OPTIONAL_ENTITIES:
         return False
@@ -212,6 +216,13 @@ def legacy_future_period_sentence(text, locale=None, today=None):
     from app.ai import khung_tra_loi as ktl
     from app.app import _HOI_KE_HOACH, _nhan_ky
     from app.planner import time_expressions as _te
+
+    # Compat: _cau_ky_tuong_lai's pre-V1 positional order (text, locale) is still used
+    # by test_b65_8_l2_tester; the V1 signature binds it as (locale=question,
+    # today=locale, text=None), so the no-ticket branch forwards (None, question,
+    # locale) here. A real locale code never looks like a question, so rebind it.
+    if not text and locale not in (None, "vi", "en", "ko"):
+        text, locale, today = locale, today, None
 
     t = str(text or "")
     if not t.strip() or _HOI_KE_HOACH.search(t):
