@@ -921,21 +921,6 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
 
 
 # ----------------------------------------------------------------------------- chay
-def _has_shift_start_phrase(text: Any) -> bool:
-    """True when the original sentence names a shift start (a dau_ca_cum
-    phrase). Used to apply the current-shift law on routes that never pass
-    the tier-1 checker: tier-1 args carrying bat_dau='dau_ca' and the
-    composed-sentence route (including its flag-off B99 form, where the
-    frame still comes from args). A morning-only sentence returns False
-    and keeps the first-shift reading."""
-    try:
-        from app.planner import kieu_thoi_gian as _kt2
-
-        return bool(_kt2.has_shift_start_phrase([text]))
-    except Exception:
-        return False
-
-
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     """plan {'filters': {'factoryCode': routing}, 'args': {...}, 'text', 'locale'} (token = khai bao nguoi hoi) ->
     {'chat_text', 'rows'}. HoiLai / KhongThay -> app.py in nguyen van. MES loi -> chat_text bao loi, KHONG co so."""
@@ -973,15 +958,20 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         _khung_args, _frame = None, None
     # H-2: LLM frame (khung.thoi_gian) that is exactly today with no hours
-    # -> count from the first shift start to now. The rule lives in the
-    # shared time module (kieu_thoi_gian.day_so_far_args); this only calls
-    # it. Past days / explicit hours -> None, old path unchanged.
+    # -> count from the first shift start to now (day_so_far_args), or from
+    # the CURRENT shift start when the ticket says current_shift
+    # (current_shift_args: a night shift that started yesterday is still
+    # the current shift, so it is NOT a day-so-far frame). The rules live
+    # in the shared time module; this only calls them. Past days /
+    # explicit hours -> None, old path unchanged.
     if _khung_args is None and _frame is None and not (args.get("gio_tu") or args.get("gio_den")):
         try:
             from app.planner import kieu_thoi_gian as _kt_h2
 
             _khung_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
             _dsf = _kt_h2.day_so_far_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
+            if _dsf is None:
+                _dsf = _kt_h2.current_shift_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
             if _dsf is None:
                 # E159-B1: the ticket frame names no day (e.g. a rerun turn) but the
                 # resolved from/to remain -> count from shift start per args.
@@ -991,14 +981,9 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         if _dsf is not None:
             _khung_args = _dsf
     if _khung_args is not None:
-        _bd = _khung_args["bat_dau"]
-        if str(_bd).strip().lower() == BAT_DAU_DAU_CA and _has_shift_start_phrase(text):
-            _bd = BAT_DAU_CURRENT_SHIFT
-        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_bd, _khung_args["ket_thuc"], svc, routing, token)
+        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
     elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
         _a = _tg.to_args(_frame)
-        if str(_a["bat_dau"]).strip().lower() == BAT_DAU_DAU_CA and _has_shift_start_phrase(text):
-            _a = {**_a, "bat_dau": BAT_DAU_CURRENT_SHIFT}
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_a["bat_dau"], _a["ket_thuc"], svc, routing, token)
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)

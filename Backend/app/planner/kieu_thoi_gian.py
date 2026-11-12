@@ -774,19 +774,6 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def has_shift_start_phrase(texts: Any) -> bool:
-    """True when any of the given texts carries a shift-start phrase from
-    the shared dau_ca_cum table (config/thoi_gian_ghep.yaml). This is the
-    post-LLM test of the MUSE-32S law: a sentence naming a shift start
-    reads bat_dau 'dau_ca' as the CURRENT shift, while a morning-only
-    sentence keeps the first-shift reading."""
-    words = _cau_hinh_gio().get("dau_ca_cum") or []
-    for t in texts or []:
-        if t and _tim_tu(str(t), words):
-            return True
-    return False
-
-
 def deterministic_fallback_frame(texts: List[str]) -> Optional[Dict[str, Any]]:
     """Deterministic frame for a sentence whose model frame came back empty
     (khong_ro / khong_co) although the shared word tables read a time phrase
@@ -1354,6 +1341,41 @@ def day_so_far_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
         return {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}
     except Exception:
         return None
+
+def current_shift_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """A trong_ngay frame that is exactly today with no hours and bat_dau
+    'current_shift' -> {"bat_dau": "current_shift", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. The actual shift start
+    is computed later by giai_khung 'current_shift' -> the running shift
+    (shift calendar, else 06:00). Unlike day_so_far_args this is NOT the
+    first shift of the day: a night shift that started yesterday is still
+    the current shift. Other starts / past day / explicit hours / unsure
+    -> None (the caller falls through to its old path).
+    """
+    try:
+        if not isinstance(thoi_gian, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        if thoi_gian.get("kieu") != "trong_ngay":
+            return None
+        if _ngay_cua(thoi_gian.get("ngay"), hom_nay, False) != hom_nay:
+            return None
+        if str(thoi_gian.get("bat_dau") or "").strip() != "current_shift":
+            return None
+        if str(thoi_gian.get("ket_thuc") or "").strip() not in ("", "bay_gio"):
+            return None
+        if _parse_gio(thoi_gian.get("gio_bat_dau_nguyen_van")) is not None:
+            return None
+        if _parse_gio(thoi_gian.get("gio_ket_thuc_nguyen_van")) is not None:
+            return None
+        return {"bat_dau": "current_shift", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None
+
 
 def _date_from_arg(v: Any) -> Optional[date]:
     """Date from a resolved arg (date / datetime / "YYYY-MM-DD" / "DD/MM/YYYY"), else None."""

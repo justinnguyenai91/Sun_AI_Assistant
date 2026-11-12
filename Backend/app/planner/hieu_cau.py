@@ -1338,21 +1338,6 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
         if kieu == 'khong_co' or (kieu == 'khong_ro' and 'nguyen_van' not in cleaned):
             fb = _kt.deterministic_fallback_frame(texts)
             return fb if fb is not None else cleaned
-        # MUSE-32S post-LLM step: a trong_ngay frame the model resolved to
-        # the first-shift symbol is re-read as the CURRENT shift when the
-        # original sentence itself names a shift start (dau_ca_cum). The
-        # model prompt and the ontology stay unchanged; a morning-only
-        # sentence keeps 'dau_ca' byte for byte.
-        if kieu == 'trong_ngay' and str(cleaned.get('bat_dau') or '').strip().lower() == 'dau_ca':
-            try:
-                _named_shift = _kt.has_shift_start_phrase(texts)
-            except Exception:
-                _named_shift = False
-            if _named_shift:
-                _out = dict(cleaned)
-                _out['bat_dau'] = 'current_shift'
-                return _out
-            return cleaned
         if kieu != 'ky_lich' or cleaned.get('don_vi') != 'ngay':
             return cleaned
         rel = None
@@ -1404,14 +1389,8 @@ def _chuan_hoa_khung_that(cleaned: Dict[str, Any], cau_chuan: str, cau_bo_dau: s
             pass
         if part == 'sang':
             vt = rel or cleaned.get('vi_tri') or 'nay'
-            _bd_sang = 'dau_ca'
-            try:
-                if _kt.has_shift_start_phrase(texts):
-                    _bd_sang = 'current_shift'
-            except Exception:
-                pass
             return {'kieu': 'trong_ngay', 'nguyen_van': cleaned.get('nguyen_van'),
-                    'ngay': {'vi_tri': vt}, 'bat_dau': _bd_sang,
+                    'ngay': {'vi_tri': vt}, 'bat_dau': 'dau_ca',
                     'ket_thuc': 'bay_gio' if vt == 'nay' else 'het_ca'}
         if part == 'khac':
             return {'kieu': 'khong_ro'}

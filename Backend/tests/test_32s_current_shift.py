@@ -116,15 +116,15 @@ check("fallback: shift-start phrase emits current_shift", isinstance(fb, dict) a
 fb = kt.deterministic_fallback_frame(["từ sáng tới giờ sản lượng", "tu sang toi gio san luong"])
 check("fallback: morning phrase still emits dau_ca", isinstance(fb, dict) and fb.get("bat_dau") == "dau_ca", fb)
 
-RAW_VI = frame("dau_ca", nguyen_van="từ đầu ca đến giờ")
+RAW_VI = frame("current_shift", nguyen_van="từ đầu ca đến giờ")
 out = hieu_cau.kiem_khung_thoi_gian(RAW_VI, "từ đầu ca đến giờ sản lượng")
-check("post-LLM vi: dau_ca frame + shift phrase -> current_shift", out.get("bat_dau") == "current_shift", out)
-out = hieu_cau.kiem_khung_thoi_gian(frame("dau_ca", nguyen_van="since the start of the shift"),
+check("ticket vi: current_shift frame + shift phrase stays current_shift", out.get("bat_dau") == "current_shift", out)
+out = hieu_cau.kiem_khung_thoi_gian(frame("current_shift", nguyen_van="since the start of the shift"),
                                      "output since the start of the shift")
-check("post-LLM en: 'since the start of the shift' -> current_shift", out.get("bat_dau") == "current_shift", out)
-out = hieu_cau.kiem_khung_thoi_gian(frame("dau_ca", nguyen_van="교대 시작부터 지금까지"),
+check("ticket en: 'since the start of the shift' stays current_shift", out.get("bat_dau") == "current_shift", out)
+out = hieu_cau.kiem_khung_thoi_gian(frame("current_shift", nguyen_van="교대 시작부터 지금까지"),
                                      "교대 시작부터 지금까지 생산량")
-check("post-LLM ko: shift-start phrase -> current_shift", out.get("bat_dau") == "current_shift", out)
+check("ticket ko: shift-start phrase stays current_shift", out.get("bat_dau") == "current_shift", out)
 out = hieu_cau.kiem_khung_thoi_gian(frame("dau_ca", nguyen_van="sáng giờ"), "sáng giờ sản lượng")
 check("post-LLM guard: 'sang gio' frame stays dau_ca", out.get("bat_dau") == "dau_ca", out)
 # ---------------------------------------------------------------- doi_moc layer
@@ -216,7 +216,7 @@ def chay_serial(svc, now, text):
                (dss, "kiem_ngay_args", lambda args: None), (dss, "giai_may", _one_machine),
                (auth_plan, "token_nguoi_hoi", lambda: None)):
         return asyncio.run(dss.chay({"filters": {"factoryCode": "TMS"},
-                                     "args": {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"},
+                                     "args": {"bat_dau": "current_shift", "ket_thuc": "bay_gio"},
                                      "text": text, "locale": "vi"}))
 
 

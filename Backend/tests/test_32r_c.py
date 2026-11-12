@@ -360,7 +360,7 @@ def nums(text):
 
 # ---------------------------------------------------------------- end to end
 def frame(phrase, end):
-    return {"kieu": "trong_ngay", "nguyen_van": phrase, "ngay": {"vi_tri": "nay"}, "bat_dau": "dau_ca", "ket_thuc": end}
+    return {"kieu": "trong_ngay", "nguyen_van": phrase, "ngay": {"vi_tri": "nay"}, "bat_dau": "current_shift", "ket_thuc": end}
 
 
 RUNS = [

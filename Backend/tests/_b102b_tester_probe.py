@@ -155,9 +155,15 @@ def main(chon):
     MODE = [OK]
     GOI = []
 
-    def _body_ok(url):
+    def _body_ok(url, params=None):
         rows = [{"lineCode": "L%d" % i, "planQty": 100, "actualQty": 90 + i, "defectQty": i,
                  "date": "2026-09-0%d" % (i + 1), "workDate": "2026-09-0%d" % (i + 1)} for i in range(3)]
+        if isinstance(params, dict):
+            tu = str(params.get("from") or params.get("startDate") or "")
+            den = str(params.get("to") or params.get("endDate") or "")
+            if tu or den:
+                rows = [r for r in rows if (not tu or r["date"] >= tu)
+                        and (not den or r["date"] <= den)]
         return json.dumps({"data": {"content": rows, "totalPages": 1, "totalElements": len(rows)}})
 
     def _resp(code, body, url):
@@ -194,7 +200,11 @@ def main(chon):
             return _resp(200, "<<<khong phai json>>>", url)
         if kieu == "rong":
             return _resp(200, json.dumps({"data": {"content": [], "totalPages": 1, "totalElements": 0}}), url)
-        return _resp(200, _body_ok(url), url)
+        try:
+            _chain = CUR[0]
+        except Exception:
+            _chain = ""
+        return _resp(200, _body_ok(url, p if _chain == "t_rong_bang" else None), url)
 
     mes_gateway.request = _req_gia
 
