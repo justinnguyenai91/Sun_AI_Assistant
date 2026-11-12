@@ -41,7 +41,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": "dich-vu-gia-n9-b93c", "OEE_API_TOKEN": "dich-vu-gia-n9-b93c",
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false", "API_KEYS": API_KEY,
     "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq",
-    "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://n9b93c:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_API_TOKEN"]:
@@ -122,6 +122,38 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
+# E158 (GS E165): fake selector answers a production-shaped ticket per question;
+# the real ticket_adapter -> _validate -> plan path runs unchanged after it.
+import _fake_selector as _fs9  # noqa: E402
+import _ticket as _tk9  # noqa: E402
+_T9_9 = {"vi": _tk9.named_day("tháng 9/2026", month="tháng 9", year="2026"),
+         "en": _tk9.named_day("September 2026", month="September", year="2026"),
+         "ko": _tk9.named_day("2026년 9월", month="9월", year="2026년")}
+def _p9(q, loc, gb):
+    return _tk9.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=_T9_9[loc], group_by=gb)
+_PLANS9 = {
+    "tỷ lệ lỗi theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["process"]),
+    "tỷ lệ lỗi theo line TMS tháng 9/2026": _p9(0, "vi", ["line"]),
+    "tỷ lệ lỗi theo model TMS tháng 9/2026": _p9(0, "vi", ["model"]),
+    "show the defect rate by process at TMS for September 2026": _p9(0, "en", ["process"]),
+    "show the defect rate by line at TMS for September 2026": _p9(0, "en", ["line"]),
+    "show the defect rate by model at TMS for September 2026": _p9(0, "en", ["model"]),
+    "TMS 2026년 9월 공정별 불량률 보여줘": _p9(0, "ko", ["process"]),
+    "TMS 2026년 9월 라인별 불량률 보여줘": _p9(0, "ko", ["line"]),
+    "TMS 2026년 9월 모델별 불량률 보여줘": _p9(0, "ko", ["model"]),
+    "tỷ lệ lỗi theo tháng và công đoạn TMS tháng 9/2026": _p9(0, "vi", ["month", "process"]),
+    "show defect rate by month and process at TMS for September 2026": _p9(0, "en", ["month", "process"]),
+    "TMS 2026년 9월 월별 공정별 불량률 보여줘": _p9(0, "ko", ["month", "process"]),
+    "tỷ lệ lỗi theo máy TMS tháng 9/2026": _p9(0, "vi", ["equipment"]),
+    "show the defect rate by machine at TMS for September 2026": _p9(0, "en", ["equipment"]),
+    "lỗi theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["process"]),
+    "lỗi theo model TMS tháng 9/2026": _p9(0, "vi", ["model"]),
+    "TMS 2026년 9월 설비별 불량률 보여줘": _p9(0, "ko", ["equipment"]),
+    "lỗi hàng tháng theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["month", "process"]),
+    "show monthly defect rate by line at TMS for September 2026": _p9(0, "en", ["month", "line"]),
+    "lỗi hàng tháng theo line TMS tháng 9/2026": _p9(0, "vi", ["month", "line"]),
+}
+_fs9.install(lambda q: _PLANS9.get(q))
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()

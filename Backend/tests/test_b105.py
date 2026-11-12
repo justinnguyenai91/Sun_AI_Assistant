@@ -54,7 +54,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": "dich-vu-gia-b105", "OEE_API_TOKEN": "dich-vu-gia-b105",
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false", "API_KEYS": API_KEY,
     "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq",
-    "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b105:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_API_TOKEN"]:
@@ -137,6 +137,42 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
+# E158 (GS E165): fake selector answers a production-shaped ticket per question;
+# the real ticket_adapter -> _validate -> plan path runs unchanged after it.
+import _fake_selector as _fs105  # noqa: E402
+import _ticket as _tk105  # noqa: E402
+_T8_105 = {"vi": _tk105.named_day("tháng 8/2026", month="tháng 8", year="2026"), "en": _tk105.named_day("August 2026", month="August", year="2026"), "ko": _tk105.named_day("2026년 8월", month="8월", year="2026년")}
+_T9_105 = {"vi": _tk105.named_day("tháng 9/2026", month="tháng 9", year="2026"), "en": _tk105.named_day("September 2026", month="September", year="2026"), "ko": _tk105.named_day("2026년 9월", month="9월", year="2026년")}
+def _loc105(q):
+    if any(ord(c) > 0x3000 for c in q):
+        return "ko"
+    if any(w in q for w in ("show", "takt time by", "defect rate")):
+        return "en"
+    return "vi"
+def _m105(q):
+    loc = _loc105(q)
+    t8 = _T8_105[loc]
+    t9 = _T9_105[loc]
+    if "takt" in q:
+        return _tk105.ticket("san_luong", metrics=["takt_time"], factory="TMS", tf=t8, group_by=["line"])
+    if "theo công đoạn TMS tháng 9/2026" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t9, group_by=["process"])
+    if "month and process" in q or "월별 공정별" in q:
+        return _tk105.ticket("san_luong", metrics=["defect_percent"], factory="TMS", tf=t9, group_by=["month", "process"])
+    if "생산상태별" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["prodStatus"])
+    if "모델별 공정별" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["model", "process"])
+    if "máy và model" in q or "machine and model" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["equipment", "model"])
+    if "theo máy" in q or "by machine" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["equipment"])
+    if "sản lượng" in q or "production output" in q or "생산량" in q:
+        return _tk105.ticket("san_luong", metrics=["actual_production_qty"], factory="TMS", tf=t8, group_by=["line"])
+    if "lỗi" in q or "defect" in q or "불량률" in q:
+        return _tk105.ticket("loi", metrics=["defect_percent"], factory="TMS", tf=t8, group_by=["line"])
+    return None
+_fs105.install(_m105)
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()

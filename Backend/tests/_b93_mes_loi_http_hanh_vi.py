@@ -38,6 +38,7 @@ os.environ.update({
 sys.path.insert(0, BACKEND)
 import _fake_selector as fs  # noqa: E402
 import _mig_plan as mp  # noqa: E402
+import _ticket_plan as _tp93  # noqa: E402  (E158: fake selector answers tickets, like prod)
 
 CAU = {
     "nhap": {"vi": "nhập kho mua hàng TMS tháng 9/2026",
@@ -157,7 +158,7 @@ def main(chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
-    fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    fs.install(lambda q: _tp93.to_ticket(_PLANS.get(q)))  # after the Groq stub: it wraps chat_async
     ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt

@@ -28,6 +28,20 @@ P.CAU = {
             "en": "show the defect rate by line at TMS for September 2026",
             "ko": "TMS 2026년 9월 라인별 불량률 보여줘"}, 
 }
+# E158: the shared probe's _PLANS only covers its own nhap/xuat questions, so this
+# probe supplies plans for its own CAU (same shapes as _b93c_hanh_vi); the shared
+# probe's install converts them to tickets (_ticket_plan) like prod.
+_T9B = {"vi": P.fs.named("tháng 9/2026", month="tháng 9", year="2026"),
+        "en": P.mp.named("September 2026"), "ko": P.mp.named("2026년 9월")}
+P._PLANS = {}
+for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, None),
+                               ("dung", "dung_may", "equipment", None),
+                               ("loi", "loi", "line", ["defect_percent"])):
+    for _loc in ("vi", "en", "ko"):
+        _kw = {"gb": _gb} if _gb else {}
+        if _cs:
+            _kw["cs"] = _cs
+        P._PLANS[P.CAU[_loai][_loc]] = P.mp.plan(_tool, "TMS", _T9B[_loc], nm="TMS", **_kw)
 LOAI = ("sl", "oee", "dung", "loi")
 
 
