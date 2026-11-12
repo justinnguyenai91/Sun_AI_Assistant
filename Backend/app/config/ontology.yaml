@@ -1369,8 +1369,8 @@ khung:
       "thoi_gian.nam_nguyen_van": "Year span, as typed."
       "thoi_gian.bat_dau": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift."
       "thoi_gian.ket_thuc": "End of an intraday period."
-      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed."
-      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed."
+      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word."
+      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour."
       "thoi_gian.ca_nguyen_van": "Shift span, as typed."
       "thoi_gian.tu_nguyen_van": "Range start span, as typed."
       "thoi_gian.den_nguyen_van": "Range end span, as typed."
@@ -1653,19 +1653,22 @@ khung:
       examples:
         - {text: "sản lượng từ đầu ca tới nay", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca tới nay", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "sản lượng từ đầu ca hôm qua tới cuối ca", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca hôm qua tới cuối ca", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
-        - {text: "sản lượng từ 8 giờ sáng tới giờ", frame: {kieu: trong_ngay, nguyen_van: "từ 8 giờ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ", ket_thuc: bay_gio}}
+        - {text: "sản lượng từ 8 giờ sáng tới giờ", frame: {kieu: trong_ngay, nguyen_van: "từ 8 giờ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ sáng", ket_thuc: bay_gio}}
         - {text: "output from shift start until now", frame: {kieu: trong_ngay, nguyen_van: "from shift start until now", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "output from shift start yesterday until end of shift", frame: {kieu: trong_ngay, nguyen_van: "from shift start yesterday until end of shift", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
         - {text: "output from 9 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 9 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9 in the morning", ket_thuc: bay_gio}}
         - {text: "오늘 교대 시작부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 지금까지", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "어제 교대 시작부터 교대 끝까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 교대 끝까지", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
-        - {text: "오전 9시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "9시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9시부터", ket_thuc: bay_gio}}
+        - {text: "오전 9시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "9시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오전 9시", ket_thuc: bay_gio}}
         - {text: "sản lượng từ sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "sản lượng từ 7h sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ 7h sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7h sáng", ket_thuc: bay_gio}}
         - {text: "output since this morning at the factory", frame: {kieu: trong_ngay, nguyen_van: "since this morning", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "output from 7 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 7 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7 in the morning", ket_thuc: bay_gio}}
         - {text: "오늘 아침부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "아침부터 지금까지", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "오전 7시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "7시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오전 7시", ket_thuc: bay_gio}}
+        - {text: "san luong tu 2h chieu toi gio", frame: {kieu: trong_ngay, nguyen_van: "tu 2h chieu toi gio", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "2h chieu", ket_thuc: bay_gio}}
+        - {text: "output from 8 in the evening until now", frame: {kieu: trong_ngay, nguyen_van: "from 8 in the evening until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 in the evening", ket_thuc: bay_gio}}
+        - {text: "오후 8시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "오후 8시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오후 8시", ket_thuc: bay_gio}}
     ca:
       ngay: {vi_tri: [nay, truoc]}
       nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]

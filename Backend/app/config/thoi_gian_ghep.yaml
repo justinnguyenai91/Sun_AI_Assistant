@@ -30,8 +30,8 @@ dau_buoi_truoc_gio:
 # hau_to_gio nhung la tu chi buoi, khong phai dang gio. Chi kieu_thoi_gian._parse_gio
 # doc khoa nay; thoi_gian_ghep.py khong doc nen hau_to_gio giu nguyen.
 hau_to_buoi:
-  am: ['sáng', 'sang']
-  pm: ['chiều', 'chieu', 'tối', 'toi']
+  am: ['sáng', 'sang', 'in the morning']
+  pm: ['chiều', 'chieu', 'tối', 'toi', 'in the afternoon', 'in the evening']
 
 # 3.2-R v4: cac cum tu dung cho CHUAN HOA TAT DINH khung LLM that o
 # kieu_thoi_gian.doi_moc (LLM dao dong giua cac nhanh; doi_moc chuan ve mot ket qua).
