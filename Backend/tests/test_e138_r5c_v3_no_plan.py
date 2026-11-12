@@ -69,6 +69,16 @@ def main():
           g({"kind": "data", "entity": "production"}, {}, text="sản lượng tháng 8/2026") is True)
     check("V3t phieu dict co cum ky -> chan (D3 giu)",
           appmod._chan_bang_cu_vi_tu_ky({"kind": "data", "khung": {"cum_ky_nguyen_van": "hôm qua"}}) is True)
+    # (2) E158: no ticket -> the raw question is never read; ask the period, no future-period verdict.
+    sc = {"last_time_from": "2026-09-01", "last_time_to": "2026-09-30"}
+    check("E158a phieu None + cau co ky ro + ky cu -> van hoi ky (khong doc cau)",
+          g(None, sc, text="sản lượng tháng 8/2026") is True)
+    check("E158b phieu None + cau khong text -> hoi ky", g(None, {}) is True)
+    check("E158c phieu None + ky tuong lai -> None (khong doc cau)",
+          appmod._cau_ky_tuong_lai(locale="vi", tool_plan=None, text="sản lượng năm sau") is None)
+    check("E158d khong con ham legacy tren app",
+          not any(hasattr(appmod, n) for n in ("legacy_clarify_filters", "legacy_needs_period_question",
+                                               "legacy_future_period_sentence", "legacy_old_table_block")))
     print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
     return 1 if fails else 0
 
