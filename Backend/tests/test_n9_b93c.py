@@ -148,12 +148,9 @@ _PLANS9 = {
     "show the defect rate by machine at TMS for September 2026": _p9(0, "en", ["equipment"]),
     "lỗi theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["process"]),
     "lỗi theo model TMS tháng 9/2026": _p9(0, "vi", ["model"]),
-    # E158-D-V2 (input building only, assertion unchanged): the Korean
-    # machine wording has no equipment synonym in the ontology dimension
-    # vocabulary (see the section D note), so the faithful ticket for it
-    # carries no grouping dimension, exactly as test_b105 builds its
-    # Korean single-dimension case on prodStatus instead of equipment.
-    "TMS 2026년 9월 설비별 불량률 보여줘": _p9(0, "ko", []),
+    # The selector LLM emits group_by from the enum in any language, so the
+    # faithful ticket for the Korean machine wording carries equipment.
+    "TMS 2026년 9월 설비별 불량률 보여줘": _p9(0, "ko", ["equipment"]),
     "lỗi hàng tháng theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["month", "process"]),
     "show monthly defect rate by line at TMS for September 2026": _p9(0, "en", ["month", "line"]),
     "lỗi hàng tháng theo line TMS tháng 9/2026": _p9(0, "vi", ["month", "line"]),
@@ -219,14 +216,17 @@ for _loc, _q in (("vi", "tỷ lệ lỗi theo máy TMS tháng 9/2026"), ("en", "
     check("C machine %s unsupported by equipment only" % _loc,
           _code == 200 and _b.get("error") == "mes_chua_co_api" and _uns.get("mismatch") == ["dimension"] and list(_uns.get("dimensions") or []) == ["equipment"], (_code, _b.get("error"), _uns))
 
-# D. no rate word, and Korean machine wording (no equipment synonym)
+# D. no rate word, and Korean machine wording
 defect_branch("D defect process no rate word vi", "lỗi theo công đoạn TMS tháng 9/2026", "vi")
 defect_branch("D defect model no rate word vi", "lỗi theo model TMS tháng 9/2026", "vi")
-# Korean machine wording has no grouping dimension, so its defect step
-# may use the production-order defect surface instead of process-defect;
-# only the branch and the frame are asserted here.
+# S2 12/11 (GS E171 note, B105): the old expectation (defect totals for the
+# Korean machine wording) came from the raw-text parser lacking a Korean
+# equipment synonym. On the ticket path the dimension arrives, so the answer
+# is the same unsupported-by-equipment as vi / en (section C), never totals.
 _code, _b, _cap = ask("TMS 2026년 9월 설비별 불량률 보여줘", "ko")
-check("D defect machine wording ko", _code == 200 and _b.get("error") is None and FRAME["ko"] in (_b.get("chat_text") or ""), (_code, _b.get("error"), _cap))
+_uns = _b.get("unsupported") or {}
+check("D machine wording ko unsupported by equipment only",
+      _code == 200 and _b.get("error") == "mes_chua_co_api" and _uns.get("mismatch") == ["dimension"] and list(_uns.get("dimensions") or []) == ["equipment"], (_code, _b.get("error"), _uns))
 
 # E. cache case: HTML first, then normal MES -> still defect branch
 MODE[0] = "html"

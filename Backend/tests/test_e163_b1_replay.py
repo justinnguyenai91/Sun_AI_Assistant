@@ -17,9 +17,10 @@ call carries the user's Bearer token.
 
 Mutation (GS E163): with E163_MUTATE=1 the time_window read of dem_serial is
 removed (thoi_gian_ghep.khung_tu_args -> None); the suite must go red (#2771
-asks for a window). #2770 stays green under it: its question is the time
-phrase itself, which dem_serial still re-parses from the raw text
-(thoi_gian_ghep.parse), a raw-text read KHOAN-M1-39 / E158 remove.
+asks for a window). #2770 stays green under it by design: its ticket frame
+(trong_ngay, start current_shift, today) still reaches dem_serial through
+the H-2 path (kieu_thoi_gian.current_shift_args). No raw-text read is left
+(KHOAN-M1-39 V3 removed thoi_gian_ghep.parse from dem_serial).
 Run: python tests/test_e163_b1_replay.py (from Backend).
 """
 import copy
