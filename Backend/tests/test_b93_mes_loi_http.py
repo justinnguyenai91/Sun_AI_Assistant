@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """B93 — MES tra loi HTTP khong phai quyen (404/500/502/503/504/599) hay loi mang (ConnectTimeout/ReadTimeout) tren
 duong nhap kho / xuat kho: /analyze tra HTTP 200 + cau than thien (co ma HTTP, theo vi/en/ko), khong traceback, khong
-lo token, luu tin assistant. 401/403/601 va MES 200 giu y het ban 02cfdfa (chay cung bo gia tren ban 02cfdfa giai nen
-vao thu muc tam). Them: mes_gateway.request that (httpx.MockTransport) gan ma + URL cho HTTPStatusError.
+lo token, luu tin assistant. 401/403/601 giu y het ban 02cfdfa (chay cung bo gia tren ban 02cfdfa giai nen
+vao thu muc tam); MES 200 (ok) theo chieu mac dinh duong phieu (E172: template mac dinh doc tu cau hinh +
+so tinh tu fixture, phan con lai van so ban cu qua map). Them: mes_gateway.request that (httpx.MockTransport) gan ma + URL cho HTTPStatusError.
 
 0 Groq, 0 MES, 0 DB. Chay: python tests/test_b93_mes_loi_http.py (tu Backend).
 GHI CHU: ban so sanh mac dinh 02cfdfa (doi bang bien B93_GOC). Sau nay co y doi dau ra duong kho / nhanh quyen thi
@@ -67,6 +68,10 @@ def chuan(raw):
         d = json.loads(raw)
     except Exception:  # noqa: BLE001
         return raw
+    # E172 (map hep): intent.entity la truong bo phan loai intent cu, frontend khong doc;
+    # bo o CA HAI ben truoc khi so (ban cu co, ban moi khong — hoac nguoc lai).
+    if isinstance(d, dict) and isinstance(d.get("intent"), dict) and "entity" in d["intent"]:
+        d["intent"] = {k: v for k, v in d["intent"].items() if k != "entity"}
     # B112 (deliberate): top-level locale is new; its value is checked per case in section 1
     d, _ = strip_answer_locale(d)
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
@@ -93,6 +98,78 @@ def chuan(raw):
         return x
     # BAI 56 v5 (co chu y): nhan cot / link theo ngon ngu -> bo nhan roi so; nhan kiem rieng (loi_nhan_v5)
     return bo_nhan_v5(_bo(d))
+
+
+# ---------------------------------------------------------------- E172: khang dinh tuong minh cho ca MES 200
+# Cau tong khong chia_theo -> LLM that khong phat month (R3.3, E165); duong phieu lay chieu
+# mac dinh cua cong cu. Body cu (02cfdfa, duong legacy) chia theo thang; body moi dung template
+# mac dinh (group_by null) doc tu templates.yaml, so tinh tu fixture MES cua probe.
+_FIXTURE_ROWS = 3  # _body_ok cua probe: 3 dong MES moi loai (qty 10/20/30, khong co truong planQty/actualQty)
+
+
+def _template_mac_dinh(entity):
+    """Template mac dinh (group_by null) cua cong cu, doc tu cau hinh (templates.yaml).
+    Cung luat chon nhu QueryBuilder.find_template_with_metrics: khop entity+action thi uu tien
+    template khong co group_by."""
+    import yaml
+    with open(os.path.join(BACKEND, "app", "config", "templates.yaml"), encoding="utf-8") as f:
+        doc = yaml.safe_load(f)
+    for t in (doc.get("templates") or []):
+        if isinstance(t, dict) and t.get("entity") == entity and t.get("action") == "statistic" and not t.get("group_by"):
+            return t.get("id")
+    return None
+
+
+def _hang_ok(loai, loc):
+    """Hang bang ky vong cho ca MES 200, tinh tu fixture: moi nhom gom _FIXTURE_ROWS dong MES;
+    fixture khong co planQty/actualQty nen plan/actual = 0.0. nhap_ko co 2 nhom (PRODUCTION +
+    PURCHASE) vi cau ko khong co tu mua/purchase nen khong co _scope loai_nhap."""
+    hang = {"month": "", "docs": _FIXTURE_ROWS, "plan_qty": 0.0, "actual_qty": 0.0,
+            "fulfillment_pct": None, "factoryCode": "TMS"}
+    if loai == "nhap":
+        if loc == "ko":
+            return [dict(hang, type="PRODUCTION"), dict(hang, type="PURCHASE")]
+        return [dict(hang, type="PURCHASE")]
+    return [dict(hang, partner_type="?")]
+
+
+def _cot_ok(loai):
+    """Cot bang ky vong o chieu mac dinh: chieu nhom dau tien + month/docs/cac chi so."""
+    dau = "type" if loai == "nhap" else "partner_type"
+    return [dau, "month", "docs", "plan_qty", "actual_qty", "fulfillment_pct", "factoryCode"]
+
+
+def _sap_hang(rows):
+    return sorted(rows, key=lambda r: json.dumps(r, sort_keys=True, ensure_ascii=False))
+
+
+def _bo_chieu(d):
+    """Bo phan phu thuoc chieu khoi body da qua map, de so phan con lai voi ban cu:
+    template_id, planner_result (data/count theo nhom), cot/hang bang, row_count khoi source."""
+    if not isinstance(d, dict):
+        return d
+    d = dict(d)
+    dec = d.get("decision")
+    if isinstance(dec, dict):
+        d["decision"] = {k: v for k, v in dec.items() if k != "template_id"}
+    d.pop("planner_result", None)
+    blocks = d.get("blocks")
+    if isinstance(blocks, list):
+        moi_blocks = []
+        for bl in blocks:
+            if not isinstance(bl, dict):
+                moi_blocks.append(bl)
+                continue
+            bl = dict(bl)
+            if bl.get("type") == "table":
+                bl.pop("columns", None)
+                bl.pop("rows", None)
+                bl.pop("total_rows", None)
+            if bl.get("type") == "source":
+                bl.pop("row_count", None)
+            moi_blocks.append(bl)
+        d["blocks"] = moi_blocks
+    return d
 
 
 # ---------------------------------------------------------------- 1. hanh vi tren cay hien tai
@@ -190,6 +267,27 @@ try:
                 check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
                       sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys())
                       == sorted((json.loads(cu.get("raw") or "{}")).keys()))
+            elif ten in chon_ok:
+                # E172 (duong phieu prod): body cu chia theo thang, body moi dung chieu mac dinh.
+                # Khang dinh tuong minh thay vi so nguyen body voi ban cu; phan con lai van so qua map.
+                check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
+                _body = json.loads(moi.get("raw") or "{}")
+                _dec = _body.get("decision") or {}
+                _loai = next(c[1] for c in CA if c[0] == ten)
+                _loc = next(c[2] for c in CA if c[0] == ten)
+                check("%s: template mac dinh cua cong cu (E172, doc tu cau hinh)" % ten,
+                      _dec.get("template_id") == _template_mac_dinh(_dec.get("entity")))
+                check("%s: khong chia_theo (group_by None, E172)" % ten, _dec.get("group_by") is None)
+                _bang = [bl for bl in (_body.get("blocks") or [])
+                         if isinstance(bl, dict) and bl.get("type") == "table"]
+                check("%s: bang mac dinh co dung 1 khoi table" % ten, len(_bang) == 1)
+                if _bang:
+                    check("%s: cot bang o chieu mac dinh (E172)" % ten,
+                          [c.get("key") for c in _bang[0].get("columns", [])] == _cot_ok(_loai))
+                    check("%s: hang bang tinh tu fixture MES (%d dong/nhom, E172)" % (ten, _FIXTURE_ROWS),
+                          _sap_hang(_bang[0].get("rows", [])) == _sap_hang(_hang_ok(_loai, _loc)))
+                check("%s: phan con lai cua body nhu %s (qua map, tru phan phu thuoc chieu)" % (ten, GOC),
+                      _bo_chieu(chuan(moi.get("raw") or "")) == _bo_chieu(chuan(cu.get("raw") or "")))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC), bo_khung(moi.get("chat_text")) == cu.get("chat_text"))
                 check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
@@ -201,6 +299,14 @@ try:
             if "_ko_" in ten and ten not in chon_ok:
                 check("%s: ko tin luu = chat_text (BAI56)" % ten,
                       [bo_khung(x.get("content")) for x in (moi.get("luu") or [])] == [bo_khung(moi.get("chat_text"))])
+            elif ten == "nhap_ko_ok_user":
+                # E172 (duong phieu prod): tin luu tren duong ok la tom tat so hang (app.py:5943
+                # luu 'Retrieved N records', khong phai chat_text); ko co 2 hang o chieu mac dinh
+                # (khong _scope) nen cu 'Retrieved 1 records' -> moi 'Retrieved 2 records'.
+                # Khoa: neu do vi ly do khac chieu (khong phai so hang) thi check nay chi dung cho do.
+                _luu_ko = moi.get("luu") or []
+                check("nhap_ko_ok_user: luu dung 1 tin assistant, noi dung theo so hang mac dinh (E172)",
+                      len(_luu_ko) == 1 and _luu_ko[0].get("content") == "Retrieved %d records" % len(_hang_ok("nhap", "ko")))
             else:
                 check("%s: tin luu (bo khung) nhu %s" % (ten, GOC),
                       [dict(x, content=bo_khung(x.get("content"))) if isinstance(x, dict) else x

@@ -247,15 +247,17 @@ def _loai_chat(text):
 
 
 def _phieu(text, plan):
-    """E158 V3: bo chon tra phieu (ticket) thay ke hoach cu; chi doi phan dung dau vao.
-    D3/f9 (about_result + khung.loai_cau=gop_y) KHONG chuyen duoc: phieu chi co 1 loai_cau,
-    khong mang dong thoi kind=about_result va khung.loai_cau=gop_y (ve_ket_qua mat log [GopY],
-    gop_y doi tuyen sang chat) -> giu nguyen ke hoach cu, S2 quyet."""
+    """E158 V4: bo chon tra phieu (ticket) thay ke hoach cu; chi doi phan dung dau vao.
+    D3/F9 (about_result + khung.loai_cau=gop_y): phieu gop_y (loai_cau don) — LLM that phan
+    loai cau che / gop y ve ket qua truoc (khong neu doi tuong moi) thanh gop_y; tuyen chat,
+    intent.gop_y True, log [GopY]. Khang dinh hanh vi gop_y giu, khong giu tuyen about_result."""
     if plan is None or isinstance(plan, str) or not isinstance(plan, dict):
         return plan
     khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
     if plan.get("kind") == "about_result" and khung.get("loai_cau") == "gop_y":
-        return plan
+        t = _tp.to_ticket({"kind": "chat", "khung": {"chu_the": "khong_ro"}})
+        t["loai_cau"] = "gop_y"
+        return t
     if plan.get("kind") == "data" and not khung.get("y_dinh") and any(
             p in (text or "").lower()
             for p in ("năm sau", "năm tới", "tháng sau", "tuần sau", "ngày mai")):
@@ -480,13 +482,13 @@ def phan_d():
     check("D2 tin 2 chon chat -> chat, 0 planner / MES (%s %s)" % (code, _intent(b)),
           code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("tuyen") == "chat"
           and b.get("chat_text") == "TRA LOI GIA")
-    # Tin 2: selector about_result -> bang cu (loi 13/10 duong b), log [GopY]
+    # Tin 2: gop_y (thach thuc cau tra loi truoc, khong neu doi tuong moi) -> phieu gop_y (E158 V4,
+    # de-bai (B)): tuyen chat, intent.gop_y True, log [GopY] (D4), 0 planner / 0 MES.
+    # Khong con tuyen about_result / bang cu nhu duong ke-hoach-cu.
     code, b = ask(client, TIN_2, {"kind": "about_result", "khung": {"loai_cau": "gop_y"}}, "d3", saved=NC_SX, bang=bang)
-    check("D3 tin 2 chon about_result -> bang cu, 0 planner (%s %s)" % (code, _intent(b)),
-          code == 200 and not Planner.requests and Dem.about == 1 and _intent(b).get("tuyen") == "about_result"
-          # B98+B101 (S1 22/10): bang cu co ky -> dong khung do ma gan (chi so · nha may · ky) dung truoc cau tra loi
-          and str(b.get("chat_text") or "").split("\n\n")[-1] == "tra loi bang cu gia"
-          and " · " in str(b.get("chat_text") or "").split("\n\n")[0])
+    check("D3 tin 2 phieu gop_y -> chat gop_y, 0 planner / MES (%s %s)" % (code, _intent(b)),
+          code == 200 and not Planner.requests and Dem.mes == 0 and _intent(b).get("tuyen") == "chat"
+          and _intent(b).get("gop_y") is True and bool(b.get("chat_text")))
     check("D4 tin 2 -> log [GopY]", any(m.startswith("[GopY]") for m in BatLog.dong))
     # about_result khong bang cu -> giu hanh vi cu: tra loi hoi thoai, khong planner
     code, b = ask(client, TIN_2, {"kind": "about_result"}, "d5", saved=NC_SX)
@@ -496,9 +498,12 @@ def phan_d():
     code, b = ask(client, TIN_3, {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS", "group_by": ["model"]}},
                   "d6", saved=nc_model, bang=bang)
     check("D6 tin 3 -> planner (%s)" % code, code == 200 and len(Planner.requests) >= 1)
-    # E1: "theo model thi sao?" LLM xep about_result -> ep data
-    code, b = ask(client, "theo model thì sao?", {"kind": "about_result"}, "d7", saved=nc_model, bang=bang)
-    check("D7 E1 'theo model thi sao?' about_result -> planner (%s)" % code,
+    # E158 V4: "theo model thi sao?" la XEM chieu moi -> LLM that phat phieu du_lieu (khong phai
+    # about_result; E1 ep_doi_chieu da duoc 1B.5 go co chu y). Dau vao sua thanh phieu du_lieu.
+    code, b = ask(client, "theo model thì sao?", {"kind": "data", "tool": "san_luong",
+                                                  "args": {"factory": "TMS", "group_by": ["model"]}},
+              "d7", saved=nc_model, bang=bang)
+    check("D7 'theo model thi sao?' phieu du_lieu -> planner (%s)" % code,
           code == 200 and len(Planner.requests) >= 1 and Dem.about == 0)
     # cam on -> chat
     code, b = ask(client, "cảm ơn nhé", {"kind": "chat"}, "d8", saved=NC_SX, bang=bang)
@@ -527,10 +532,12 @@ def phan_d():
     for cau in ("???", "!!!", "​"):
         code, b = ask(client, cau, {"kind": "chat"}, "d14", saved=NC_SX)
         check("D14 cau %r -> khong 500 (%s)" % (cau, code), code in (200, 400, 422))
-    # B65-4d (E5, H1859): chon chat tren bang DJVN + "the con TMS ?" -> planner; xa giao cung bang -> chat
+    # E158 V4: "the con TMS ?" doi nha may -> LLM that phat phieu du_lieu nha may TMS (khong phai
+    # chat; E5 da duoc 1B.5 go co chu y). Dau vao sua thanh phieu du_lieu; xa giao cung bang -> chat.
     nc_dj = dict(NC_SX, factory_code="DJVN")
-    code, b = ask(client, "thế còn TMS ?", {"kind": "chat"}, "d15", saved=nc_dj, bang=bang)
-    check("D15 E5 'the con TMS ?' chat tren bang DJVN -> planner (%s)" % _intent(b),
+    code, b = ask(client, "thế còn TMS ?", {"kind": "data", "tool": "san_luong", "args": {"factory": "TMS"}},
+              "d15", saved=nc_dj, bang=bang)
+    check("D15 'the con TMS ?' phieu du_lieu TMS tren bang DJVN -> planner (%s)" % _intent(b),
           code == 200 and len(Planner.requests) >= 1)
     code, b = ask(client, "cảm ơn nhé", {"kind": "chat"}, "d16", saved=nc_dj, bang=bang)
     check("D16 E5 'cam on nhe' tren bang DJVN -> van chat (%s)" % _intent(b),
