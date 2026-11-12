@@ -1367,7 +1367,7 @@ khung:
       "thoi_gian.ngay_nguyen_van": "Day span, as typed."
       "thoi_gian.thang_nguyen_van": "Month span, as typed."
       "thoi_gian.nam_nguyen_van": "Year span, as typed."
-      "thoi_gian.bat_dau": "Start of an intraday period."
+      "thoi_gian.bat_dau": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift."
       "thoi_gian.ket_thuc": "End of an intraday period."
       "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed."
       "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed."
