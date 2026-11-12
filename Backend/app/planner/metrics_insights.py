@@ -90,7 +90,7 @@ class MetricsComputer:
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            # Template da tinh san (provides: plan_attainment_percent) -> khong ghi de
+            # Row da co chi so tinh san -> khong ghi de (tinh tu truong hang, khong phai tu provides cua template)
             for key, fn in (("plan_attainment_percent", MetricsComputer.compute_achievement_rate),
                             ("defect_percent", MetricsComputer.compute_defect_rate),
                             ("yield_percent", MetricsComputer.compute_yield_rate)):

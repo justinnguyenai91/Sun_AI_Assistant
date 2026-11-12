@@ -1121,6 +1121,7 @@ UNIT = [
     ("PR-S2 (E39/E40) — deterministic rules in code: how-to chat, no model dates, shift keys, named month, own-period aggregate", ["tests/test_pr_s2_deterministic.py"], ""),
     ("1B gate F — only the frame metrics an entity is missing reach its plan (MUSE-R-1BF Q3)", ["tests/test_1b_frame_metrics_scope.py"], ""),
     ("E138-C0 — defect rate/count by dimension: truthful template provides, computed production join, grouping by plan entity", ["tests/test_e138c0_loi_line.py"], ""),
+    ("KHOAN-35-C0-PROVIDES — template provides invariant: every provides metric has a column or computation in its template definition, computed steps resolve, mutations", ["tests/test_template_provides_invariant.py"], ""), 
     ("E138-C5B — defect counts by defect code x line: separate code/name columns, unknown-line group + note, same matrix on plain and computed paths, two factories, warehouse flat rows, mutations", ["tests/test_e138c5b_loi_line_ma.py"], ""),
     ("1B gate F — H67 open period of actual figures cut at today on every path + one chokepoint in decide (MUSE-R-1BF2..5)", ["tests/test_1b_open_period_cut.py"], ""),
     ("1B gate F — time frame has one place khung.thoi_gian, stray args/top-level frame moved (supervisor 04/11), mutation", ["tests/test_1b_time_frame_place.py"], ""),
