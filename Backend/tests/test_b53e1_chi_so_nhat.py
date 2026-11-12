@@ -63,6 +63,8 @@ from app.ai import chi_ra_top as crt  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (E158: nhan dien cuoc goi selector cua che do phieu)
+import _phieu as ph  # noqa: E402  (E158: dung phieu dung dang prod)
 
 fails = 0
 total = 0
@@ -396,8 +398,7 @@ class Groq:
 
     @staticmethod
     async def chat_async(payload, timeout):
-        msgs = payload.get("messages") or []
-        if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
+        if fs.is_selector_call(payload) and Groq.plan is not None:
             return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
         raise RuntimeError("b53e1: khong goi LLM ngoai chon cong cu")
 
@@ -512,9 +513,22 @@ DEC_LOSS = _dec("loss_time", "loss.machine", ["equipment"], fixed_params={"view"
 DEC_LOSS_DJ = _dec("loss_time", "loss.machine", ["equipment"], factory="DJVN", frm="2026-07-01", to="2026-07-31",
                    fixed_params={"view": "loss_machine"})
 DEC_LOI = _dec("defect", "kpi.defect.symptom.line", ["line", "symptom"], adapter=None, type="computed")
-P_OEE = {"kind": "data", "tool": "oee", "args": {"group_by": ["line"]}}
-P_LOSS = {"kind": "data", "tool": "dung_may", "args": {"group_by": ["equipment"]}}
-P_LOI = {"kind": "data", "tool": "loi", "args": {"group_by": ["line"]}}
+# E158: phieu dung dang prod thay ke hoach legacy: chi_so + sap_xep (tu chi huong nguyen van trong cau)
+# + chia_theo + thoi_gian ngay_ten; cau thuong / nguong (D7, D8) khong sap_xep.
+_T8 = ph.ngay_ten("tháng 8/2026", thang="tháng 8", nam="2026")
+_T7 = ph.ngay_ten("tháng 7/2026", thang="tháng 7", nam="2026")
+P_OEE = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"],
+                 sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_OEE_THUONG = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"])
+P_LOSS = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T8, chia_theo=["equipment"],
+                  sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
+P_LOSS_T7 = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T7, chia_theo=["equipment"],
+                     sap_xep={"chieu": "giam", "so_luong_nguyen_van": "lâu nhất"})
+P_LOSS_THUONG = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T8, chia_theo=["equipment"])
+P_LOI = ph.phieu("loi", chi_so=["defect_count"], tg=_T8, chia_theo=["line"],
+                 sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
+P_ABOUT_OEE_CAO = ph.ve_ket_qua(chi_so=["oee"], sap_xep={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
+P_ABOUT_TRONG = ph.ve_ket_qua()
 
 
 def _kiem_d(client, tien_to="b53e1-d"):
@@ -537,7 +551,7 @@ def _kiem_d(client, tien_to="b53e1-d"):
     out.append(("D2 may dung nhieu nhat -> TMS-024-0001, 0 LLM (%s | %s)" % (txt[:200], LLM_GOI),
                 code == 200 and chi_mot(txt, "TMS-024-0001", MA_H04) and LLM_GOI == []))
     Planner.rows, Planner.decision = H14, DEC_LOSS_DJ
-    code, body = ask(client, "máy nào dừng lâu nhất tháng 7/2026?", P_LOSS, tien_to + "3", factory="DJVN")
+    code, body = ask(client, "máy nào dừng lâu nhất tháng 7/2026?", P_LOSS_T7, tien_to + "3", factory="DJVN")
     txt = str(body.get("chat_text") or "")
     out.append(("D3 DJVN may dung lau nhat -> Balance 085B (%s | %s)" % (txt[:200], LLM_GOI),
                 code == 200 and chi_mot(txt, "0605GB03-085-0001", MA_H14) and LLM_GOI == []))
@@ -550,7 +564,7 @@ def _kiem_d(client, tien_to="b53e1-d"):
     sid = tien_to + "5"
     GFC.store["session:%s:last_result" % sid] = copy.deepcopy(H12)
     GFC.store["session:%s:last_result_cat" % sid] = False
-    code, body = ask(client, "line nào cao nhất?", {"kind": "about_result"}, sid,
+    code, body = ask(client, "line nào cao nhất?", P_ABOUT_OEE_CAO, sid,
                      saved={"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                             "last_entity": "oee"})
     txt = str(body.get("chat_text") or "")
@@ -570,17 +584,17 @@ def phan_d():
     check("D6 limit 5 -> LLM (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
     # Cau thuong (khong phai "nhat") -> van LLM
     Planner.rows, Planner.decision = H12, DEC_OEE
-    code, body = ask(client, "OEE theo line tháng 8/2026", P_OEE, "b53e1-d7")
+    code, body = ask(client, "OEE theo line tháng 8/2026", P_OEE_THUONG, "b53e1-d7")
     check("D7 cau thuong -> LLM (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
     # Cau "nhat" khong phai xep hang -> van LLM
     Planner.rows, Planner.decision = H04, DEC_LOSS
-    code, body = ask(client, "máy nào dừng ít nhất 3 ngày tháng 8/2026?", P_LOSS, "b53e1-d8")
+    code, body = ask(client, "máy nào dừng ít nhất 3 ngày tháng 8/2026?", P_LOSS_THUONG, "b53e1-d8")
     check("D8 'it nhat 3 ngay' -> LLM (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
     # Bang cu bi cat -> LLM
     sid = "b53e1-d9"
     GFC.store["session:%s:last_result" % sid] = copy.deepcopy(H12)
     GFC.store["session:%s:last_result_cat" % sid] = True
-    code, body = ask(client, "line nào cao nhất?", {"kind": "about_result"}, sid,
+    code, body = ask(client, "line nào cao nhất?", P_ABOUT_TRONG, sid,
                      saved={"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
                             "last_entity": "oee"})
     check("D9 bang cu bi cat -> LLM (%s)" % LLM_GOI, code == 200 and "about" in LLM_GOI)

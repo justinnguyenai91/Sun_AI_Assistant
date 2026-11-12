@@ -111,6 +111,21 @@ def luoi(tag_them=""):
 
 try:
     G["install"]()
+    # E158: lop phieu bo sung cho cac cau cua rieng bo nay ma bang phieu cua khung truy_vet_chat chua co
+    # (nguoc en/ko + xuoi vi/en): phat phieu dung dang prod, cau con lai giu nguyen duong khung.
+    import _fake_selector as _fs2d
+    import _phieu as _ph2d
+
+    def _phieu_2d(q):
+        if q in (CAU[("nguoc", "en")], CAU[("nguoc", "ko")]):
+            return _ph2d.phieu("truy_vet", doi_tuong=[{"loai": "nhan", "nguyen_van": "SP1"}])
+        if q in (CAU[("xuoi", "vi")], CAU[("xuoi", "en")]):
+            return _ph2d.phieu("truy_vet", doi_tuong=[{"loai": "lo", "nguyen_van": "L1"}],
+                               pham_vi=[{"khoa": "huong_truy_vet", "gia_tri": "xuoi",
+                                         "nguyen_van": "đã dùng" if q == CAU[("xuoi", "vi")] else "used in"}])
+        return None
+
+    _fs2d.install(_phieu_2d)
     # ---- 1. ghi_chu_kho_hong: locale la / rac -> mot trong 3 cau, khong vo, khong so
     t3 = {l: tvs.ghi_chu_kho_hong(l) for l in ("vi", "en", "ko")}
     for loc, ky in (("vi-VN", "vi"), ("VI", "vi"), ("en-US", "en"), ("EN", "en"), ("ko-KR", "ko"), ("KO", "ko"),

@@ -1501,7 +1501,7 @@ khung:
                   billion, hundred, "백", "천", "만", "억"]
   sap_xep: [tang, giam]
   sap_xep_tu:
-    giam: [giảm dần, giam dan, cao nhất, cao nhat, nhiều nhất, nhieu nhat, lớn nhất, lon nhat, top, highest, most,
+    giam: [giảm dần, giam dan, cao nhất, cao nhat, nhiều nhất, nhieu nhat, lớn nhất, lon nhat, lâu nhất, lau nhat, top, highest, most,
            largest, descending, "가장 높은", "높은순", "많은순", "높은 순", "많은 순", "상위"]
     tang: [tăng dần, tang dan, thấp nhất, thap nhat, ít nhất, it nhat, nhỏ nhất, nho nhat, bottom, lowest, least,
            smallest, ascending, "가장 낮은", "낮은순", "적은순", "낮은 순", "적은 순", "하위"]

@@ -39,7 +39,7 @@ os.environ.update({
                                          "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-bai54", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",  # E158: TOOL_SCHEMA=true (prod che do phieu)
     "DATABASE_URL": "postgresql://bai54:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + [
@@ -142,6 +142,31 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
+# E158: phieu cho 2 cau du lieu cua bo (truoc day duong legacy khong phieu); cac cuoc goi LLM khac giu _cam.
+import _fake_selector as _fs54  # noqa: E402
+import _phieu as _ph54  # noqa: E402
+_HQ = _ph54.hom_qua("hôm qua")
+_fs54.install(lambda q: {
+    "production quantity by line TMS yesterday": _ph54.phieu(
+        "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_ph54.hom_qua("yesterday"),
+        chia_theo=["line"]),
+    "sản lượng theo line TMS hôm qua": _ph54.phieu(
+        "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
+    "lỗi theo line TMS hôm qua": _ph54.phieu(
+        "loi", chi_so=["defect_count"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
+    "tồn kho TMS hôm nay": _ph54.phieu("ton_kho", nha_may="TMS", tg=_ph54.hom_nay()),
+    "nhập kho TMS hôm qua": _ph54.phieu("nhap_kho", nha_may="TMS", tg=_HQ),
+    "dừng máy theo line TMS hôm qua": _ph54.phieu(
+        "dung_may", chi_so=["loss_minutes"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
+    "OEE theo line TMS hôm qua": _ph54.phieu(
+        "oee", chi_so=["oee"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
+    "truy vết serial ABC123 TMS": _ph54.phieu(
+        "truy_vet", doi_tuong=[{"loai": "serial", "nguyen_van": "ABC123"}]),
+    "lot ABC123 đi qua công đoạn nào TMS": _ph54.phieu(
+        "truy_vet", doi_tuong=[{"loai": "lo", "nguyen_van": "ABC123"}]),
+    "total loss quantity by line TMS yesterday": _ph54.phieu(
+        "loi", chi_so=["total_loss_qty"], nha_may="TMS", tg=_ph54.hom_qua("yesterday"), chia_theo=["line"]),
+}.get(q))
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()

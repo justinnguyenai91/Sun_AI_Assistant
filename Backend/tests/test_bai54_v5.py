@@ -46,7 +46,7 @@ os.environ.update({
                                          "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b54v5", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b54v5:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
     "PROD_TABLE_REAL_OEE": "true",
 })
@@ -962,6 +962,10 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
+# E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _phieu.tra_loi_chon).
+import _fake_selector as _fs54v5  # noqa: E402
+import _phieu as _ph54v5  # noqa: E402
+_fs54v5.install(_ph54v5.tra_loi_chon)
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()

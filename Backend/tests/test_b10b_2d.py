@@ -185,6 +185,20 @@ def phan3():
 
 try:
     G["install"]()
+    # E158: lop phieu bo sung cho cac cau cua rieng bo nay ma bang phieu cua khung truy_vet_chat chua co
+    # (en/ko nguoc + cau xuoi lo L1): phat phieu dung dang prod, cau con lai giu nguyen duong khung.
+    import _fake_selector as _fs2d
+    import _phieu as _ph2d
+
+    def _phieu_2d(q):
+        if q in (CAU["en"], CAU["ko"]):
+            return _ph2d.phieu("truy_vet", doi_tuong=[{"loai": "nhan", "nguyen_van": "SP1"}])
+        if q == "lô L1 đã dùng cho sản phẩm nào":
+            return _ph2d.phieu("truy_vet", doi_tuong=[{"loai": "lo", "nguyen_van": "L1"}],
+                               pham_vi=[{"khoa": "huong_truy_vet", "gia_tri": "xuoi", "nguyen_van": "đã dùng"}])
+        return None
+
+    _fs2d.install(_phieu_2d)
     phan1()
     phan3()
 finally:

@@ -88,7 +88,7 @@ def con():
                                              "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b54v7", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b54:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
         "PROD_TABLE_REAL_OEE": "true", "B54V7_SVC": SVC,
     })
@@ -179,6 +179,33 @@ def con():
         return None
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    # E158: phieu dung dang prod cho cac ca truoc day chay che do legacy (ts tat) + ca cong_cu tra_kho;
+    # cac ca ts=True khong cong_cu (hoi sau / truy vet / dem serial) giu nguyen duong khong-phieu nhu cu.
+    import _fake_selector as _fs54cn
+    import _phieu as _ph54cn
+
+    def _phieu_cn(q):
+        if OPTS.get("cong_cu"):
+            return _ph54cn.phieu(OPTS["cong_cu"], chi_so=["so_luot_quet"],
+                                 tg=_ph54cn.ngay_ten("Tháng 8/2026", thang="tháng 8", nam="2026"))
+        _T9 = _ph54cn.ngay_ten("tháng 9/2026", thang="tháng 9", nam="2026")
+        return {
+            "OEE theo line TMS hôm qua": _ph54cn.phieu("oee", chi_so=["oee"], nha_may="TMS",
+                                                       tg=_ph54cn.hom_qua(), chia_theo=["line"]),
+            "nhập kho hôm qua": _ph54cn.phieu("nhap_kho", nha_may="TMS", tg=_ph54cn.hom_qua()),
+            "tồn kho hiện tại": _ph54cn.phieu("ton_kho", nha_may="TMS"),
+            "cân đối vật tư tuần này": _ph54cn.phieu("can_bang", nha_may="TMS",
+                                                      tg=_ph54cn.ky_lich("tuần này", "tuan", "nay")),
+            "lịch sản xuất tuần này": _ph54cn.phieu("lich_san_xuat", nha_may="TMS",
+                                                     tg=_ph54cn.ky_lich("tuần này", "tuan", "nay")),
+            "OEE by line yesterday": _ph54cn.phieu("oee", chi_so=["oee"], nha_may="DJVN",
+                                                    tg=_ph54cn.hom_qua("yesterday"), chia_theo=["line"]),
+            "tổng sản lượng G5095-A00-002 tháng 9/2026": _ph54cn.phieu(
+                "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_T9,
+                pham_vi=[{"khoa": "model", "gia_tri": "G5095-A00-002", "nguyen_van": "G5095-A00-002"}]),
+        }.get(q)
+
+    _fs54cn.install(_phieu_cn)
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
@@ -196,7 +223,7 @@ def con():
         cu_env = {k: os.environ.get(k) for k in opts.get("env", {})}
         os.environ.update(opts.get("env", {}))
         cu_ts = ts.ENABLED
-        ts.ENABLED = bool(opts.get("ts", opts.get("cong_cu")))
+        ts.ENABLED = True  # E158: moi ca chay che do phieu nhu prod (truoc day ca khong opts chay legacy)
         goc = (tt.nap_danh_muc_ma, tt.nap_danh_muc_may, dem_serial_service._cong_doan)
         if opts.get("gia"):
             tt.nap_danh_muc_ma, tt.nap_danh_muc_may = _ma, _may

@@ -58,6 +58,8 @@ from app.ai import chi_ra_top as crt  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (E158: nhan dien cuoc goi selector cua che do phieu)
+import _phieu as ph  # noqa: E402  (E158: dung phieu dung dang prod)
 
 fails = 0
 total = 0
@@ -312,8 +314,7 @@ class Groq:
 
     @staticmethod
     async def chat_async(payload, timeout):
-        msgs = payload.get("messages") or []
-        if msgs and "CONG CU:" in str(msgs[0].get("content")) and Groq.plan is not None:
+        if fs.is_selector_call(payload) and Groq.plan is not None:
             return {"choices": [{"message": {"content": json.dumps(Groq.plan)}}]}
         raise RuntimeError("b53b5: khong goi LLM ngoai chon cong cu")
 
@@ -413,7 +414,16 @@ def ask(client, text, plan, sid, saved=None):
         return r.status_code, {}
 
 
-P_KH = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["line"]}}
+# E158: phieu dung dang prod thay ke hoach legacy. Cau E1 hoi line thap nhat SO VOI KE HOACH ->
+# chi_so plan_attainment_percent + sap_xep tang; cau thuong (E5) khong sap_xep; cau oee (E6) phieu oee.
+_T8 = ph.ngay_ten("tháng 8/2026", thang="tháng 8", nam="2026")
+P_KH = ph.phieu("san_luong", chi_so=["plan_attainment_percent"], tg=_T8, chia_theo=["line"],
+                sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_KH_THUONG = ph.phieu("san_luong", chi_so=["actual_production_qty", "plan_qty"], tg=_T8, chia_theo=["line"])
+P_OEE_THAP = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"],
+                      sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_ABOUT_CAO = ph.ve_ket_qua(chi_so=["plan_attainment_percent"], sap_xep={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
+P_ABOUT_THAP = ph.ve_ket_qua(chi_so=["plan_attainment_percent"], sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
 SAVED_H05 = {"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
              "last_entity": "production"}
 
@@ -434,7 +444,7 @@ def _kiem_e(client, tien_to="b53b5-e"):
     out.append(("E1 co bang cat = False (%s)" % GFC.store.get("session:%s:last_result_cat" % sid),
                 GFC.store.get("session:%s:last_result_cat" % sid) is False))
     # Luot 2 tren chinh bang vua luu (nhanh about_result, app.py ~1636)
-    code, body = ask(client, "line nào đạt kế hoạch cao nhất?", {"kind": "about_result"}, sid, saved=SAVED_H05)
+    code, body = ask(client, "line nào đạt kế hoạch cao nhất?", P_ABOUT_CAO, sid, saved=SAVED_H05)
     txt = str(body.get("chat_text") or "")
     out.append(("E2 bang cu -> SA01 100,00%% tat dinh, khong LLM (%s | %s)" % (txt[:200], LLM_GOI),
                 code == 200 and chi_mot(txt, "SA01", MA_H05) and "100,00%" in txt and LLM_GOI == []))
@@ -442,7 +452,7 @@ def _kiem_e(client, tien_to="b53b5-e"):
     sid = tien_to + "3"
     GFC.store["session:%s:last_result" % sid] = copy.deepcopy(H06)
     GFC.store["session:%s:last_result_cat" % sid] = False
-    code, body = ask(client, "line nào đạt kế hoạch thấp nhất?", {"kind": "about_result"}, sid,
+    code, body = ask(client, "line nào đạt kế hoạch thấp nhất?", P_ABOUT_THAP, sid,
                      saved={"factory_code": "DJVN", "last_time_from": "2026-07-01", "last_time_to": "2026-07-31",
                             "last_entity": "production"})
     txt = str(body.get("chat_text") or "")
@@ -464,10 +474,10 @@ def phan_e():
     check("E4 co bang cat = True", GFC.store.get("session:%s:last_result_cat" % sid) is True)
     # Cau thuong tren bang computed -> van LLM nhan xet
     Planner.rows, Planner.decision = H05, DECISION_H05
-    code, body = ask(client, "kế hoạch và sản lượng tháng 8/2026 theo line", P_KH, "b53b5-e5")
+    code, body = ask(client, "kế hoạch và sản lượng tháng 8/2026 theo line", P_KH_THUONG, "b53b5-e5")
     check("E5 cau thuong -> van LLM nhan xet (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
     # Cau D (oee thap nhat) tren bang computed -> van LLM
-    code, body = ask(client, "line nào oee thấp nhất tháng 8/2026?", P_KH, "b53b5-e6")
+    code, body = ask(client, "line nào oee thấp nhất tháng 8/2026?", P_OEE_THAP, "b53b5-e6")
     check("E6 oee thap nhat -> van LLM (%s)" % LLM_GOI, code == 200 and "analysis" in LLM_GOI)
     check("E7 khong luot MES nao (%s)" % MES_GOI[:3], MES_GOI == [])
 

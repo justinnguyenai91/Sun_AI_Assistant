@@ -378,7 +378,7 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
                                              "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b54v7", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b54v7:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
         "PROD_TABLE_REAL_OEE": "true", "USAGE_METER_ENABLED": "false",
     })
@@ -543,7 +543,11 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     history.record_exchange = _none
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
     supply_service.SupplyService._read_dw = staticmethod(_rd_none)
-    ts.ENABLED = False
+    # E158: che do phieu nhu prod (truoc day ts.ENABLED=False chay duong legacy) + phieu cho cau OEE cua bo.
+    ts.ENABLED = True
+    import _fake_selector as _fs54v7
+    import _phieu as _ph54v7
+    _fs54v7.install(_ph54v7.tra_loi_chon)
     HDR = {"Authorization": "Bearer " + os.environ["API_KEYS"]}
     CAU = "OEE theo line TMS hôm qua"
 
