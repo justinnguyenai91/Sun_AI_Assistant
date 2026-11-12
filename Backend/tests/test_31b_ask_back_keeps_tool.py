@@ -395,5 +395,5 @@ try:
     sc_control_machine()
 finally:
     restore()
-print("DAT \u2014 0 loi / %d ca" % total if not fails else "CO LOI \u2014 %d loi / %d ca" % (fails, total))
+print("%s — %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
 sys.exit(1 if fails else 0)

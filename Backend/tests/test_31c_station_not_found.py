@@ -335,7 +335,6 @@ if __name__ == "__main__":
     _case_kg_on()
     _case_controls()
     _case_e2e()
+    print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
     if _FAILS:
-        print("HONG — %d loi / %d ca" % (len(_FAILS), _COUNT[0]))
         sys.exit(1)
-    print("DAT — 0 loi / %d ca" % _COUNT[0])

@@ -100,7 +100,5 @@ try:
 finally:
     dw_reader.kg_index, tt.nap_danh_muc_may, tt.tim_may, tt.nha_may_co_quyen = _orig
 
-if _FAILS:
-    print("HONG — %d loi / %d ca" % (len(_FAILS), _COUNT[0]))
-    sys.exit(1)
-print("DAT — 0 loi / %d ca" % _COUNT[0])
+print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
+sys.exit(1 if _FAILS else 0)
