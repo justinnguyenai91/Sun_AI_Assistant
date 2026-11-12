@@ -204,26 +204,36 @@ _KE_HOACH = [
 for q, phrase, frm, to in _KE_HOACH:
     check("ke hoach di tiep: " + q, tl(_phieu(phrase, frm, to, "lich_san_xuat")) is None,
           tl(_phieu(phrase, frm, to, "lich_san_xuat")))
-# E158 change (cu -> moi, ly do): the old exemption for future-oriented
-# (forecast / target / order / schedule) questions came from reading the raw
-# question's intent words. The ticket carries no such intent (y_dinh has no
-# forecast value; the only exemption is kiem_tra_ke_hoach / plan tools), so
-# a plain data ticket with a future period is now answered "chua toi" like
-# any other future period. S2 to confirm the ticket shape for these.
+# E182 V2: each future-oriented question is modelled by the ticket the
+# correct selector would emit for it (tool + y_dinh from tools.yaml).
+# The first three (du kien / du bao / forecast) have no tool describing
+# them (no forecast tool in tools.yaml) -> plain san_luong ticket, blocked
+# like any future period (S2 accepted in V1). The other six name the tool
+# whose contract describes the question, so they are NOT blocked:
+# - muc tieu san luong: san_luong ("how the production plan ... stands")
+#   + y_dinh kiem_tra_ke_hoach (plan-cluster noun, cf. _HOI_KE_HOACH).
+# - don hang giao / lich giao hang / han giao hang: nhu_cau ("when it is
+#   due to ship", "expected delivery plan") + y_dinh kiem_tra_ke_hoach.
+# - PO due: hang_dang_ve ("which purchase orders are still on the way,
+#   or when they arrive") — the tool alone exempts (app.py:3112).
+# - production schedule: lich_san_xuat ("which orders run on a line and
+#   when they start or finish") — the tool alone exempts.
+# (question, phrase, from, to, tool, y_dinh, locale, blocked?)
 _TUONG_LAI_HUONG = [
-    ("dự kiến sản lượng năm 2027", "năm 2027", "2027-01-01", "2027-12-31", "vi"),
-    ("dự báo sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
-    ("forecast output next year", "next year", "2027-01-01", "2027-12-31", "en"),
-    ("mục tiêu sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
-    ("đơn hàng giao tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "vi"),
-    ("PO due in January 2027", "January 2027", "2027-01-01", "2027-01-31", "en"),
-    ("lịch giao hàng tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "vi"),
-    ("production schedule for next year", "next year", "2027-01-01", "2027-12-31", "en"),
-    ("hạn giao hàng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
+    ("dự kiến sản lượng năm 2027", "năm 2027", "2027-01-01", "2027-12-31", "san_luong", None, "vi", True),
+    ("dự báo sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "san_luong", None, "vi", True),
+    ("forecast output next year", "next year", "2027-01-01", "2027-12-31", "san_luong", None, "en", True),
+    ("mục tiêu sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "san_luong", "kiem_tra_ke_hoach", "vi", False),
+    ("đơn hàng giao tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "nhu_cau", "kiem_tra_ke_hoach", "vi", False),
+    ("PO due in January 2027", "January 2027", "2027-01-01", "2027-01-31", "hang_dang_ve", None, "en", False),
+    ("lịch giao hàng tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "nhu_cau", "kiem_tra_ke_hoach", "vi", False),
+    ("production schedule for next year", "next year", "2027-01-01", "2027-12-31", "lich_san_xuat", None, "en", False),
+    ("hạn giao hàng năm sau", "năm sau", "2027-01-01", "2027-12-31", "nhu_cau", "kiem_tra_ke_hoach", "vi", False),
 ]
-for q, phrase, frm, to, loc in _TUONG_LAI_HUONG:
-    check("[E158] cau huong ve tuong lai bi chan nhu ky tuong lai: " + q,
-          bool(tl(_phieu(phrase, frm, to), loc)), tl(_phieu(phrase, frm, to), loc))
+for q, phrase, frm, to, tool, y_dinh, loc, blocked in _TUONG_LAI_HUONG:
+    _tl = tl(_phieu(phrase, frm, to, tool, y_dinh), loc)
+    check("[E182 V2] cau huong ve tuong lai (%s): %s" % ("bi chan" if blocked else "khong bi chan", q),
+          (_tl is None) == (not blocked), _tl)
 # Mixed past + future range is not wholly future -> no block (D1b rule).
 check("[LOI] 'nam sau va nam nay' khong chan ca cau",
       tl(_phieu("năm sau và năm nay", "2026-01-01", "2027-12-31")) is None,
