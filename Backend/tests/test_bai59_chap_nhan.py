@@ -1091,6 +1091,7 @@ for _f, _cnt in BASELINE_BO_SUNG_1BG1S2.items():
 BASELINE_BO_SUNG_31C = {
     'ai/khung_tra_loi.py': {
         'b1f89de9f9ed': 1,  # ds_tram_khong_thay
+        '7bbddf8b3523': 1,  # ds_tram_con_lai (31C V2)
     },
 }
 for _f, _cnt in BASELINE_BO_SUNG_31C.items():
