@@ -546,8 +546,8 @@ def chay(cay):  # noqa: C901 - mot kich ban tuan tu
     # E158: che do phieu nhu prod (truoc day ts.ENABLED=False chay duong legacy) + phieu cho cau OEE cua bo.
     ts.ENABLED = True
     import _fake_selector as _fs54v7
-    import _phieu as _ph54v7
-    _fs54v7.install(_ph54v7.tra_loi_chon)
+    import _ticket as _tk54v7
+    _fs54v7.install(_tk54v7.selector_reply)
     HDR = {"Authorization": "Bearer " + os.environ["API_KEYS"]}
     CAU = "OEE theo line TMS hôm qua"
 

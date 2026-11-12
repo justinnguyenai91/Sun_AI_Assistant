@@ -172,10 +172,10 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
-# E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _phieu.tra_loi_chon).
+# E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _ticket.selector_reply).
 import _fake_selector as _fs54v5t  # noqa: E402
-import _phieu as _ph54v5t  # noqa: E402
-_fs54v5t.install(_ph54v5t.tra_loi_chon)
+import _ticket as _tk54v5t  # noqa: E402
+_fs54v5t.install(_tk54v5t.selector_reply)
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()

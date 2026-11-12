@@ -64,7 +64,7 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402  (E158: nhan dien cuoc goi selector cua che do phieu)
-import _phieu as ph  # noqa: E402  (E158: dung phieu dung dang prod)
+import _ticket as tk  # noqa: E402  (E158: dung phieu dung dang prod)
 
 fails = 0
 total = 0
@@ -515,20 +515,20 @@ DEC_LOSS_DJ = _dec("loss_time", "loss.machine", ["equipment"], factory="DJVN", f
 DEC_LOI = _dec("defect", "kpi.defect.symptom.line", ["line", "symptom"], adapter=None, type="computed")
 # E158: phieu dung dang prod thay ke hoach legacy: chi_so + sap_xep (tu chi huong nguyen van trong cau)
 # + chia_theo + thoi_gian ngay_ten; cau thuong / nguong (D7, D8) khong sap_xep.
-_T8 = ph.ngay_ten("tháng 8/2026", thang="tháng 8", nam="2026")
-_T7 = ph.ngay_ten("tháng 7/2026", thang="tháng 7", nam="2026")
-P_OEE = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"],
-                 sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
-P_OEE_THUONG = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"])
-P_LOSS = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T8, chia_theo=["equipment"],
-                  sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
-P_LOSS_T7 = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T7, chia_theo=["equipment"],
-                     sap_xep={"chieu": "giam", "so_luong_nguyen_van": "lâu nhất"})
-P_LOSS_THUONG = ph.phieu("dung_may", chi_so=["loss_minutes"], tg=_T8, chia_theo=["equipment"])
-P_LOI = ph.phieu("loi", chi_so=["defect_count"], tg=_T8, chia_theo=["line"],
-                 sap_xep={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
-P_ABOUT_OEE_CAO = ph.ve_ket_qua(chi_so=["oee"], sap_xep={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
-P_ABOUT_TRONG = ph.ve_ket_qua()
+_T8 = tk.named_day("tháng 8/2026", month="tháng 8", year="2026")
+_T7 = tk.named_day("tháng 7/2026", month="tháng 7", year="2026")
+P_OEE = tk.ticket("oee", metrics=["oee"], tf=_T8, group_by=["line"],
+                 sort={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_OEE_THUONG = tk.ticket("oee", metrics=["oee"], tf=_T8, group_by=["line"])
+P_LOSS = tk.ticket("dung_may", metrics=["loss_minutes"], tf=_T8, group_by=["equipment"],
+                  sort={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
+P_LOSS_T7 = tk.ticket("dung_may", metrics=["loss_minutes"], tf=_T7, group_by=["equipment"],
+                     sort={"chieu": "giam", "so_luong_nguyen_van": "lâu nhất"})
+P_LOSS_THUONG = tk.ticket("dung_may", metrics=["loss_minutes"], tf=_T8, group_by=["equipment"])
+P_LOI = tk.ticket("loi", metrics=["defect_count"], tf=_T8, group_by=["line"],
+                 sort={"chieu": "giam", "so_luong_nguyen_van": "nhiều nhất"})
+P_ABOUT_OEE_CAO = tk.render_result(metrics=["oee"], sort={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
+P_ABOUT_TRONG = tk.render_result()
 
 
 def _kiem_d(client, tien_to="b53e1-d"):

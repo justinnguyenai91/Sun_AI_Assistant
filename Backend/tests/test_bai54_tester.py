@@ -141,10 +141,10 @@ async def _pt(**kw):
 
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
-# E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _phieu.tra_loi_chon).
+# E158: phieu dung dang prod cho cac cau du lieu cua bo (bo chon gia dung chung _ticket.selector_reply).
 import _fake_selector as _fs54t  # noqa: E402
-import _phieu as _ph54t  # noqa: E402
-_fs54t.install(_ph54t.tra_loi_chon)
+import _ticket as _tk54t  # noqa: E402
+_fs54t.install(_tk54t.selector_reply)
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
 appmod.context_manager = _Ctx()
@@ -189,10 +189,10 @@ def tom(cap):
 
 
 # ================================================================ BAI54 TESTER doc lap (S-tester)
-# E. dau-cuoi: lop "luot MES trong 1 yeu cau phai mang token nguoi hoi" voi dau vao KHAC coder: cau khong chon duoc
-#    cong cu (noop -> POST /report), cau hoi sau, tieng Han, tieng Anh, DJVN.
+# E. dau-cuoi: lop "luot MES trong 1 yeu cau phai mang token nguoi hoi" voi dau vao KHAC coder: cau truy vet
+#    (E166: duong phieu + DW tat -> ghi chu kho, 0 luot ra ngoai), cau hoi sau, tieng Han, tieng Anh, DJVN.
 CAU_T = [
-    ("truy vết serial ABC123 TMS", "vi", "truy vet serial (khong co Groq -> ke hoach noop -> /report)"),
+    ("truy vết serial ABC123 TMS", "vi", "truy vet serial (DW tat -> ghi chu kho)"),
     ("lot ABC123 đi qua công đoạn nào TMS", "vi", "truy vet lot"),
     ("hôm qua thì sao?", "vi", "cau hoi sau"),
     ("TMS 어제 라인별 생산량", "ko", "tieng Han + ghep OEE"),
@@ -220,9 +220,14 @@ for cau, loc, mota in CAU_T:
                   and not cap, (b.get("error"), tom(cap)))
             continue
         if "truy vet" in mota:
-            # BAI 55 (co chu y, B105): ke hoach noop truy vet di POST /report (da bo) -> mes_chua_co_api, 0 luot /report
-            check(nhan + ": mes_chua_co_api, 0 luot /report", b.get("error") == "mes_chua_co_api" and not any(
-                c["path"].endswith("/report") for c in cap), (b.get("error"), tom(cap)))
+            # E166 (GS): duong phieu + DW tat (DW_READ_ENABLED=0) -> GHI CHU KHO co dinh (intent chat, source
+            # truy_vet_ve_duong_cu, KHONG loi), 0 luot ra ngoai; khong con mes_chua_co_api / POST /report.
+            s = json.dumps(b, ensure_ascii=False)
+            check(nhan + ": ghi chu kho DW tat (khong loi, source truy_vet_ve_duong_cu, co chat_text)",
+                  b.get("error") is None and (b.get("intent") or {}).get("source") == "truy_vet_ve_duong_cu"
+                  and bool(b.get("chat_text")), (b.get("error"), b.get("intent")))
+            check(nhan + ": 0 luot MES / ra ngoai (ke ca token dich vu)", not cap, tom(cap))
+            check(nhan + ": response khong lo token", USER not in s and SVC not in s)
         elif "dem serial" not in mota:  # dem serial can Groq chon cong cu -> khong co luot MES khi khong Groq
             check(nhan + ": CO it nhat 1 luot MES (khong rong gia tao)", len(cap) >= 1, tom(cap))
         check(nhan + ": MOI luot MES (%d luot) mang Bearer <dung token>" % len(cap), all(

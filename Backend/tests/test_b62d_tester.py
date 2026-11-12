@@ -87,7 +87,7 @@ def _chay_chinh():
     from app.ai import groq_keys, llm_router, synthesis
     from app.planner import tool_selector as ts
     import _fake_selector as fs
-    import _phieu as ph
+    import _ticket as tk
     from app.usage import meter
 
     MesAuthError, TokenHong = errors.MesAuthError, mes_token.TokenHong
@@ -286,7 +286,7 @@ def _chay_chinh():
         # code and hours from the question). Block C / C2: a data question over an absolute date range (verbatim words
         # copied from the question; the trailing "ddd" is only a cache buster).
         def _range(tu, den):
-            return ph.khoang(tu, den)
+            return tk.range_(tu, den)
 
         _R_OCT, _R_JUL = _range("01/10/2026", "05/10/2026"), _range("01/07/2026", "31/07/2026")
         _C_PLANS = (("sản lượng theo line TMS ", "san_luong", _R_OCT), ("OEE theo line TMS ", "oee", _R_OCT),
@@ -300,14 +300,14 @@ def _chay_chinh():
 
         def _plan_for(q):
             if q == "truy vết nhãn SP1":
-                return ph.phieu("truy_vet", doi_tuong=[{"loai": "nhan", "nguyen_van": "SP1"}])
+                return tk.ticket("truy_vet", objects=[{"loai": "nhan", "nguyen_van": "SP1"}])
             if q.startswith("máy airleak test 1 từ lúc 19h04"):
-                return ph.phieu("dem_serial", chi_so=["so_serial"],
-                                doi_tuong=[{"loai": "may", "nguyen_van": "airleak test 1"}])
+                return tk.ticket("dem_serial", metrics=["so_serial"],
+                                objects=[{"loai": "may", "nguyen_van": "airleak test 1"}])
             for prefix, tool, per in _C_PLANS:
                 if q.startswith(prefix):
-                    return ph.phieu(tool, chi_so=_CS_MAC_DINH.get(tool, []), nha_may="TMS", tg=per,
-                                    chia_theo=["line"])
+                    return tk.ticket(tool, metrics=_CS_MAC_DINH.get(tool, []), factory="TMS", tf=per,
+                                    group_by=["line"])
             return None
 
         fs.install(_plan_for)

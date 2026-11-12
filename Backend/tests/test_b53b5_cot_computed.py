@@ -59,7 +59,7 @@ from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
 from app.cache import redis_cache  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402  (E158: nhan dien cuoc goi selector cua che do phieu)
-import _phieu as ph  # noqa: E402  (E158: dung phieu dung dang prod)
+import _ticket as tk  # noqa: E402  (E158: dung phieu dung dang prod)
 
 fails = 0
 total = 0
@@ -416,14 +416,14 @@ def ask(client, text, plan, sid, saved=None):
 
 # E158: phieu dung dang prod thay ke hoach legacy. Cau E1 hoi line thap nhat SO VOI KE HOACH ->
 # chi_so plan_attainment_percent + sap_xep tang; cau thuong (E5) khong sap_xep; cau oee (E6) phieu oee.
-_T8 = ph.ngay_ten("tháng 8/2026", thang="tháng 8", nam="2026")
-P_KH = ph.phieu("san_luong", chi_so=["plan_attainment_percent"], tg=_T8, chia_theo=["line"],
-                sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
-P_KH_THUONG = ph.phieu("san_luong", chi_so=["actual_production_qty", "plan_qty"], tg=_T8, chia_theo=["line"])
-P_OEE_THAP = ph.phieu("oee", chi_so=["oee"], tg=_T8, chia_theo=["line"],
-                      sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
-P_ABOUT_CAO = ph.ve_ket_qua(chi_so=["plan_attainment_percent"], sap_xep={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
-P_ABOUT_THAP = ph.ve_ket_qua(chi_so=["plan_attainment_percent"], sap_xep={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+_T8 = tk.named_day("tháng 8/2026", month="tháng 8", year="2026")
+P_KH = tk.ticket("san_luong", metrics=["plan_attainment_percent"], tf=_T8, group_by=["line"],
+                sort={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_KH_THUONG = tk.ticket("san_luong", metrics=["actual_production_qty", "plan_qty"], tf=_T8, group_by=["line"])
+P_OEE_THAP = tk.ticket("oee", metrics=["oee"], tf=_T8, group_by=["line"],
+                      sort={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
+P_ABOUT_CAO = tk.render_result(metrics=["plan_attainment_percent"], sort={"chieu": "giam", "so_luong_nguyen_van": "cao nhất"})
+P_ABOUT_THAP = tk.render_result(metrics=["plan_attainment_percent"], sort={"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"})
 SAVED_H05 = {"factory_code": "TMS", "last_time_from": "2026-08-01", "last_time_to": "2026-08-31",
              "last_entity": "production"}
 

@@ -696,7 +696,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
     from app.planner import tool_selector as ts  # noqa: F401
     import _fake_selector as fs
     import _mig_plan as mp
-    import _phieu as ph  # E158: phieu cho nhanh truy_vet (ke hoach legacy khong con duong lay ma)
+    import _ticket as tk  # E158: phieu cho nhanh truy_vet (ke hoach legacy khong con duong lay ma)
 
     OPTS = {}
     GIA = {}  # ten -> ham cai du lieu kho gia, tra ham go
@@ -793,7 +793,7 @@ def tien_trinh_con(idx, so):  # noqa: C901 - mot kich ban tuan tu, tach nho chi 
         "inventory by line September 2026": mp.plan("ton_kho", per=_t9_en, gb="line"),
         "cân đối vật tư tháng 9/2026": mp.plan("can_doi_vat_tu", per=_t9),
         "vì sao lỗi line FC01 tháng 9/2026 tăng?": mp.plan("hoi_sau", "TMS", _t9, doi_tuong=[{"nguyen_van": "FC01", "loai": "line"}], cs=["defect_count"]),
-        "truy vết nhãn SP1": ph.phieu("truy_vet", doi_tuong=[{"loai": "nhan", "nguyen_van": "SP1"}]),  # E158: phieu dung dang prod -> truy_vet_service.chay
+        "truy vết nhãn SP1": tk.ticket("truy_vet", objects=[{"loai": "nhan", "nguyen_van": "SP1"}]),  # E158: phieu dung dang prod -> truy_vet_service.chay
         "máy airleak test 1 từ lúc 19h04 đến 20h04 hôm qua có bao nhiêu số serial lên hệ thống":
             mp.plan("dem_serial", per=_hq, doi_tuong=[{"nguyen_van": "airleak test 1", "loai": "may"}], cs=["so_serial"]),
         "Tháng 8/2026 mỗi ca quét bao nhiêu lượt?": mp.plan("tra_kho", per=_t8),

@@ -144,28 +144,28 @@ groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _cam
 # E158: phieu cho 2 cau du lieu cua bo (truoc day duong legacy khong phieu); cac cuoc goi LLM khac giu _cam.
 import _fake_selector as _fs54  # noqa: E402
-import _phieu as _ph54  # noqa: E402
-_HQ = _ph54.hom_qua("hôm qua")
+import _ticket as _tk54  # noqa: E402
+_YD = _tk54.yesterday("hôm qua")
 _fs54.install(lambda q: {
-    "production quantity by line TMS yesterday": _ph54.phieu(
-        "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_ph54.hom_qua("yesterday"),
-        chia_theo=["line"]),
-    "sản lượng theo line TMS hôm qua": _ph54.phieu(
-        "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
-    "lỗi theo line TMS hôm qua": _ph54.phieu(
-        "loi", chi_so=["defect_count"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
-    "tồn kho TMS hôm nay": _ph54.phieu("ton_kho", nha_may="TMS", tg=_ph54.hom_nay()),
-    "nhập kho TMS hôm qua": _ph54.phieu("nhap_kho", nha_may="TMS", tg=_HQ),
-    "dừng máy theo line TMS hôm qua": _ph54.phieu(
-        "dung_may", chi_so=["loss_minutes"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
-    "OEE theo line TMS hôm qua": _ph54.phieu(
-        "oee", chi_so=["oee"], nha_may="TMS", tg=_HQ, chia_theo=["line"]),
-    "truy vết serial ABC123 TMS": _ph54.phieu(
-        "truy_vet", doi_tuong=[{"loai": "serial", "nguyen_van": "ABC123"}]),
-    "lot ABC123 đi qua công đoạn nào TMS": _ph54.phieu(
-        "truy_vet", doi_tuong=[{"loai": "lo", "nguyen_van": "ABC123"}]),
-    "total loss quantity by line TMS yesterday": _ph54.phieu(
-        "loi", chi_so=["total_loss_qty"], nha_may="TMS", tg=_ph54.hom_qua("yesterday"), chia_theo=["line"]),
+    "production quantity by line TMS yesterday": _tk54.ticket(
+        "san_luong", metrics=["actual_production_qty"], factory="TMS", tf=_tk54.yesterday("yesterday"),
+        group_by=["line"]),
+    "sản lượng theo line TMS hôm qua": _tk54.ticket(
+        "san_luong", metrics=["actual_production_qty"], factory="TMS", tf=_YD, group_by=["line"]),
+    "lỗi theo line TMS hôm qua": _tk54.ticket(
+        "loi", metrics=["defect_count"], factory="TMS", tf=_YD, group_by=["line"]),
+    "tồn kho TMS hôm nay": _tk54.ticket("ton_kho", factory="TMS", tf=_tk54.today()),
+    "nhập kho TMS hôm qua": _tk54.ticket("nhap_kho", factory="TMS", tf=_YD),
+    "dừng máy theo line TMS hôm qua": _tk54.ticket(
+        "dung_may", metrics=["loss_minutes"], factory="TMS", tf=_YD, group_by=["line"]),
+    "OEE theo line TMS hôm qua": _tk54.ticket(
+        "oee", metrics=["oee"], factory="TMS", tf=_YD, group_by=["line"]),
+    "truy vết serial ABC123 TMS": _tk54.ticket(
+        "truy_vet", objects=[{"loai": "serial", "nguyen_van": "ABC123"}]),
+    "lot ABC123 đi qua công đoạn nào TMS": _tk54.ticket(
+        "truy_vet", objects=[{"loai": "lo", "nguyen_van": "ABC123"}]),
+    "total loss quantity by line TMS yesterday": _tk54.ticket(
+        "loi", metrics=["total_loss_qty"], factory="TMS", tf=_tk54.yesterday("yesterday"), group_by=["line"]),
 }.get(q))
 appmod.intent_parser.parse = _intent
 synthesis.generate_analysis = _pt
@@ -175,7 +175,7 @@ llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
 client = TestClient(appmod.app, raise_server_exceptions=False)
 API_KEY = os.environ["API_KEYS"]
 
-# BAI 55 (co chu y, B105): "total loss quantity by line" di POST /report (da bo) -> nay mes_chua_co_api, ghim o A3;
+# E166 (GS): "total loss quantity by line" tren duong phieu la cau loi thuong (/process-defect), ghim o A3-TL;
 # cau en ghep OEE thay bang cau san luong theo line di template that /productionOrder/search.
 CAU = [("production quantity by line TMS yesterday", "en"), ("sản lượng theo line TMS hôm qua", "vi")]
 NGU_CANH = [("mesToken", {"mesToken": USER}, USER),
@@ -243,7 +243,9 @@ for cau, loc in CAU:
                   tom(cap))
 
 # ================================================================ A2. cau khac (luot MES phu khac loai): token di dung
-CAU_KHAC = [("lỗi theo line TMS hôm qua", "vi", "ghep line PO (GET /productionOrder/search)", "/productionOrder/search"),
+# E166 (GS): cau loi KHONG con ky vong luot GET /productionOrder/search (chi duong legacy ghep line moi can);
+# ky vong moi: >= 1 luot MES o endpoint loi (/process-defect) va MOI luot mang dung Bearer (danh sach rong -> DO).
+CAU_KHAC = [("lỗi theo line TMS hôm qua", "vi", "loi (process-defect)", "/process-defect/search"),
             ("tồn kho TMS hôm nay", "vi", "kho", "/line-stock-report/search"),
             ("nhập kho TMS hôm qua", "vi", "nhap kho", "/gr/purchase/search"),
             ("dừng máy theo line TMS hôm qua", "vi", "dung may (loss-time)", "/loss-time/"),
@@ -299,11 +301,11 @@ for ma in (403, 401):
         check(nhan + ": ghi chu / response KHONG chua token", USER not in txt and SVC not in txt)
 KICH["tu_choi_ghep"] = None
 
-# ================================================================ A3. ke hoach khong endpoint (noop truy vet / total loss)
-# BAI 55 (co chu y, B105): MES khong co POST /report -> ke hoach khong endpoint tra mes_chua_co_api, 0 luot /report.
-# Luot MES con lai (neu co, vd process-defect cua total loss) van phai mang dung token; token hong -> khong luot nao.
-CAU_NOOP = [("truy vết serial ABC123 TMS", "vi"), ("lot ABC123 đi qua công đoạn nào TMS", "vi"),
-            ("total loss quantity by line TMS yesterday", "en")]
+# ================================================================ A3. truy vet khi DW tat (E166: duong phieu prod)
+# E166 (GS): tren duong phieu, truy vet khi DW tat (bo nay dat DW_READ_ENABLED=0) KHONG tra mes_chua_co_api:
+# truy_vet_service nem TruyVetVeDuongCu (ly do kho_tat) -> app.py tra cau GHI CHU KHO co dinh (intent chat,
+# source truy_vet_ve_duong_cu, khong loi, 0 dong) va 0 luot ra ngoai. Token hong -> khong luot nao.
+CAU_NOOP = [("truy vết serial ABC123 TMS", "vi"), ("lot ABC123 đi qua công đoạn nào TMS", "vi")]
 for cau, loc in CAU_NOOP:
     for ten, ctx, mong in NGU_CANH + [("token hong", {"mesToken": 12345}, None)]:
         nhan = "A3 %s | %s" % (cau[:24], ten)
@@ -317,10 +319,33 @@ for cau, loc in CAU_NOOP:
             check(nhan + ": /analyze 200 + no_permission token_hong, 0 luot MES",
                   code == 200 and b.get("error") == "no_permission" and not cap, (code, b.get("error"), tom(cap)))
             continue
-        check(nhan + ": /analyze 200 + mes_chua_co_api", code == 200 and b.get("error") == "mes_chua_co_api",
-              (code, b.get("error")))
-        check(nhan + ": 0 luot /report", not any(c["path"].endswith("/report") for c in cap), tom(cap))
-        check(nhan + ": MOI luot MES con lai mang Bearer <dung token>", all(
+        s = json.dumps(b, ensure_ascii=False)
+        check(nhan + ": /analyze 200 + ghi chu kho (khong loi, source truy_vet_ve_duong_cu, 0 dong)",
+              code == 200 and b.get("error") is None
+              and (b.get("intent") or {}).get("source") == "truy_vet_ve_duong_cu"
+              and bool(b.get("chat_text")) and not ((b.get("planner_result") or {}).get("data")),
+              (code, b.get("error"), b.get("intent")))
+        check(nhan + ": 0 luot MES / ra ngoai (ke ca token dich vu)", not cap, tom(cap))
+        check(nhan + ": response khong lo token", USER not in s and SVC not in s)
+
+# A3-TL. total loss tren duong phieu (E166): cau loi thuong qua /process-defect, khong con la noop.
+for cau, loc in [("total loss quantity by line TMS yesterday", "en")]:
+    for ten, ctx, mong in NGU_CANH + [("token hong", {"mesToken": 12345}, None)]:
+        nhan = "A3-TL %s | %s" % (cau[:24], ten)
+        KICH["tu_choi_ghep"] = None
+        code, b = hoi(cau, loc, ctx)
+        cap = list(CAP)
+        if mong == DN:
+            kiem_dang_nhap(nhan, code, b, cap)
+            continue
+        if mong is None:
+            check(nhan + ": /analyze 200 + no_permission token_hong, 0 luot MES",
+                  code == 200 and b.get("error") == "no_permission" and not cap, (code, b.get("error"), tom(cap)))
+            continue
+        check(nhan + ": /analyze 200, khong loi, >= 1 luot /process-defect",
+              code == 200 and b.get("error") is None and any("/process-defect" in c["path"] for c in cap),
+              (code, b.get("error"), tom(cap)))
+        check(nhan + ": MOI luot MES mang Bearer <dung token>", cap and all(
             c["auth"] == "Bearer " + mong for c in cap), tom(cap))
 
 # ================================================================ C. auth_plan: nguon = context cua YEU CAU

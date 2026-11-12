@@ -182,30 +182,30 @@ def con():
     # E158: phieu dung dang prod cho cac ca truoc day chay che do legacy (ts tat) + ca cong_cu tra_kho;
     # cac ca ts=True khong cong_cu (hoi sau / truy vet / dem serial) giu nguyen duong khong-phieu nhu cu.
     import _fake_selector as _fs54cn
-    import _phieu as _ph54cn
+    import _ticket as _tk54cn
 
-    def _phieu_cn(q):
+    def _ticket_cn(q):
         if OPTS.get("cong_cu"):
-            return _ph54cn.phieu(OPTS["cong_cu"], chi_so=["so_luot_quet"],
-                                 tg=_ph54cn.ngay_ten("Tháng 8/2026", thang="tháng 8", nam="2026"))
-        _T9 = _ph54cn.ngay_ten("tháng 9/2026", thang="tháng 9", nam="2026")
+            return _tk54cn.ticket(OPTS["cong_cu"], metrics=["so_luot_quet"],
+                                 tf=_tk54cn.named_day("Tháng 8/2026", month="tháng 8", year="2026"))
+        _T9 = _tk54cn.named_day("tháng 9/2026", month="tháng 9", year="2026")
         return {
-            "OEE theo line TMS hôm qua": _ph54cn.phieu("oee", chi_so=["oee"], nha_may="TMS",
-                                                       tg=_ph54cn.hom_qua(), chia_theo=["line"]),
-            "nhập kho hôm qua": _ph54cn.phieu("nhap_kho", nha_may="TMS", tg=_ph54cn.hom_qua()),
-            "tồn kho hiện tại": _ph54cn.phieu("ton_kho", nha_may="TMS"),
-            "cân đối vật tư tuần này": _ph54cn.phieu("can_bang", nha_may="TMS",
-                                                      tg=_ph54cn.ky_lich("tuần này", "tuan", "nay")),
-            "lịch sản xuất tuần này": _ph54cn.phieu("lich_san_xuat", nha_may="TMS",
-                                                     tg=_ph54cn.ky_lich("tuần này", "tuan", "nay")),
-            "OEE by line yesterday": _ph54cn.phieu("oee", chi_so=["oee"], nha_may="DJVN",
-                                                    tg=_ph54cn.hom_qua("yesterday"), chia_theo=["line"]),
-            "tổng sản lượng G5095-A00-002 tháng 9/2026": _ph54cn.phieu(
-                "san_luong", chi_so=["actual_production_qty"], nha_may="TMS", tg=_T9,
-                pham_vi=[{"khoa": "model", "gia_tri": "G5095-A00-002", "nguyen_van": "G5095-A00-002"}]),
+            "OEE theo line TMS hôm qua": _tk54cn.ticket("oee", metrics=["oee"], factory="TMS",
+                                                       tf=_tk54cn.yesterday(), group_by=["line"]),
+            "nhập kho hôm qua": _tk54cn.ticket("nhap_kho", factory="TMS", tf=_tk54cn.yesterday()),
+            "tồn kho hiện tại": _tk54cn.ticket("ton_kho", factory="TMS"),
+            "cân đối vật tư tuần này": _tk54cn.ticket("can_bang", factory="TMS",
+                                                      tf=_tk54cn.calendar_period("tuần này", "tuan", "nay")),
+            "lịch sản xuất tuần này": _tk54cn.ticket("lich_san_xuat", factory="TMS",
+                                                     tf=_tk54cn.calendar_period("tuần này", "tuan", "nay")),
+            "OEE by line yesterday": _tk54cn.ticket("oee", metrics=["oee"], factory="DJVN",
+                                                    tf=_tk54cn.yesterday("yesterday"), group_by=["line"]),
+            "tổng sản lượng G5095-A00-002 tháng 9/2026": _tk54cn.ticket(
+                "san_luong", metrics=["actual_production_qty"], factory="TMS", tf=_T9,
+                scope=[{"khoa": "model", "gia_tri": "G5095-A00-002", "nguyen_van": "G5095-A00-002"}]),
         }.get(q)
 
-    _fs54cn.install(_phieu_cn)
+    _fs54cn.install(_ticket_cn)
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
