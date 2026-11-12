@@ -135,8 +135,10 @@ loaded = check_all()
 # added by MUSE-B108 v1 for the closed retry-phrase set.
 # KHOAN-DON-DO-V2: 17 files — the 17th is app/config/tra_kho_schema.yaml,
 # loaded by app/adapters/tra_kho_llm.py for the tra_kho table gate.
-check("check_all loads every app/config yaml (17 files)",
-      len(loaded) == 17 and loaded == sorted(loaded), len(loaded))
+# KHOAN-49: 18 files — the 18th is app/config/screen_api_paths.yaml,
+# loaded by app/mes_screens/catalog.py for the screen API path overrides.
+check("check_all loads every app/config yaml (18 files)",
+      len(loaded) == 18 and loaded == sorted(loaded), len(loaded))
 
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)

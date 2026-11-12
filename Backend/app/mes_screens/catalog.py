@@ -27,6 +27,8 @@ from typing import NamedTuple
 
 import yaml
 
+from app.yaml_chat import YamlChatLoi, nap_chat
+
 # A parameter is a required_candidate when its total calls reach this share
 # of its API's calls. See Param.required_candidate: it is only a candidate.
 REQUIRED_SHARE = 0.95
@@ -305,10 +307,14 @@ def _read_overrides(overrides_path):
         return []
     with open(overrides_path, "r", encoding="utf-8") as fh:
         text = fh.read()
+    # Syntax and duplicate keys are checked by the repo YAML loader (a
+    # duplicated "path" must not silently keep the last value); compose then
+    # only supplies node line numbers for the checks below.
     try:
-        root = yaml.compose(text)
-    except yaml.YAMLError as exc:
+        nap_chat(text)
+    except YamlChatLoi as exc:
         raise ValueError("overrides=%s;invalid_yaml;%s" % (overrides_path, exc)) from None
+    root = yaml.compose(text)
     if root is None:
         return []
     if not isinstance(root, yaml.SequenceNode):

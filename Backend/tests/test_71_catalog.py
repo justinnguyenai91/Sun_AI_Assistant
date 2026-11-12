@@ -252,6 +252,18 @@ with tempfile.TemporaryDirectory(prefix="t71_") as tmp:
             "- factory: DJVN1\n  screen_code: BB02020202\n"
             "  masked: \"/api/rest/v1/{x}/search\"\n"),
         "line=1")
+    expect_value_error(
+        "override with a duplicated key raises instead of keeping the last value",
+        lambda: load_with_override(
+            "- factory: DJVN1\n  screen_code: BB02020202\n"
+            "  masked: \"/api/rest/v1/{x}/search\"\n"
+            "  path: \"/api/rest/v1/equipment/search\"\n"
+            "  path: \"/api/rest/v1/other/search\"\n"),
+        "invalid_yaml")
+    expect_value_error(
+        "override file with broken YAML syntax raises",
+        lambda: load_with_override("- factory: [DJVN1\n"),
+        "invalid_yaml")
 
     repo_overrides = os.path.join(BACKEND, "app", "config", "screen_api_paths.yaml")
     check("default overrides path points at the repo schema file",
