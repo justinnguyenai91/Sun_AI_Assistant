@@ -1659,6 +1659,8 @@ UNIT = [
     ("KHOAN-E138-R4C4-V2: MES errors stay per factory across >1 factory (P4); resolved ticket summary text from khung_tra_loi vi/en/ko, 34 checks", ["tests/test_e138r4c4_fix.py"], ""),
     ("MUSE E138-R3: danh_muc/dem_serial parameters from the LLM frame (list/parent args, phrase-only matching, listing mode, ticket chia_theo mapping), 35 cases", ["tests/test_e138r3_tham_so.py"], ""),
     ("MUSE E138-R3 V4: end-to-end /analyze catalogue chain — fake selector returns a ticket, real select/adapter/validate/app, danh_muc receives list/parent/factory, 20 cases", ["tests/test_e138r3v4_analyze_e2e.py"], ""),
+    ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
+    ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),
