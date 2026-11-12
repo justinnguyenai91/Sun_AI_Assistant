@@ -18,9 +18,17 @@
 -- as unlabeled instead of inventing a serial.
 -- scan_time_vn: i_scan_time is stored in UTC in the scan fact (see core_20 notes), so
 -- Vietnam time is + 7 hours, the same conversion fact_serial_verification uses for its date.
+-- KHOAN-412 (7.5) + E178: the serial trace reads this table, so it also carries the serial key
+-- (serial_label_id) and the label lot: lot_no of the label itself, falling back to the lot of its
+-- print batch (t_label_detail) when the label row leaves it empty (DO-4-1). E178: do NOT store
+-- again what fact_production_scan already has — po_id / workstation_id / process_id / line_id
+-- are NOT columns here; readers join fact_production_scan on scan_id to get them.
 CREATE TABLE mes_core_new.fact_scan_all_process AS
 SELECT :'factory'::text               AS factory,
+       s.i_scan_id                     AS scan_id,
+       s.serial_label_id               AS serial_label_id,
        lb.label_no                     AS serial_no,
+       coalesce(nullif(lb.lot_no, ''), ld.lot_no) AS lot_no,
        w.i_code                        AS workstation_code,
        p.i_code                        AS process_code,
        l.i_code                        AS line_code,
@@ -31,6 +39,9 @@ FROM public.t_production_scan s
 LEFT JOIN public.t_label lb
        ON lb.label_id = s.serial_label_id AND lb.i_factory_code = s.serial_label_factory_code
       AND lb.i_state IS DISTINCT FROM 'DELETED'
+LEFT JOIN public.t_label_detail ld
+       ON ld.label_detail_id = lb.label_detail_id AND ld.i_factory_code = lb.label_detail_factory_code
+      AND ld.i_state IS DISTINCT FROM 'DELETED'
 LEFT JOIN public.t_md_work_station w
        ON w.workstation_id = s.workstation_id AND w.i_factory_code = s.workstation_i_factory_code
 LEFT JOIN public.t_md_process p
@@ -41,6 +52,7 @@ WHERE :scan_all_filter;
 CREATE INDEX ON mes_core_new.fact_scan_all_process (factory, scan_time_vn);
 CREATE INDEX ON mes_core_new.fact_scan_all_process (workstation_code, scan_time_vn);
 CREATE INDEX ON mes_core_new.fact_scan_all_process (serial_no);
+CREATE INDEX ON mes_core_new.fact_scan_all_process (scan_id);
 -- Cutoff stamp (design 4.4 section 8, C7 pattern): the newest scan time is computed ONCE here,
 -- at build time, and stored in the table comment. Readers read the comment inside their single
 -- query and never scan the table to recompute it per question. Empty table -> no comment ->
