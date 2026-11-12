@@ -9,6 +9,7 @@ Them: nhanh GET / POST truc tiep cua ApiDataAdapter (httpx.MockTransport) va 3 d
 """
 import contextlib
 import asyncio
+import copy
 import io
 import json
 import os
@@ -55,6 +56,7 @@ from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner t
 # MES 200 fixture of _b93_mes_loi_http_hanh_vi._body_ok: qty = 10 * (i + 1) for 3 rows; G3-FIX N2 total = their sum,
 # computed here from the fixture (not copied from the answer).
 FIXTURE_TOTAL = float(sum(10 * (i + 1) for i in range(3)))
+FIXTURE_ROWS = 3  # rows built by _b93_mes_loi_http_hanh_vi._body_ok (range(3))
 from _n9_b93c_lock_map import old_to_new_b93c_b93b  # noqa: E402  MUSE-N9-B93C single-month lock map
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
@@ -125,6 +127,9 @@ def chuan(raw):
     # HOA-e470fff: bo DUNG khoi text + text_ref do B106 them (xem _khung_chung.bo_khoi_text_b106); co kiem rieng ben duoi
     d, _ = bo_khoi_text_b106(d)
     d, _ = strip_answer_locale(d)
+    # E172: intent.entity is the old intent classifier's field and the frontend does not read it -> drop it on both sides.
+    if isinstance(d, dict) and isinstance(d.get("intent"), dict):
+        d["intent"] = {k: v for k, v in d["intent"].items() if k != "entity"}
     # B10 phan B V2 (DEM5-V2): decision.filters._scope + decision.group_by chi co o ban moi (xem test_b93_tester);
     # bo o ca hai ben; phan con lai van so y het.
     if isinstance(d, dict) and isinstance(d.get("decision"), dict):
@@ -144,6 +149,91 @@ def chuan(raw):
         return x
     # BAI 56 v5 (co chu y): nhan cot / link theo ngon ngu -> bo nhan roi so; nhan kiem rieng (loi_nhan_v5)
     return bo_nhan_v5(_bo(d))
+
+
+def _kiem_map_e172():
+    """E172 (B): intent.entity dropped on both sides; the N9 map must not re-add decision.group_by after chuan() dropped it."""
+    cu = {"intent": {"intent": "statistic", "entity": "loss_time", "source": "b93"},
+          "decision": {"group_by": ["month", "equipment"], "template_id": "loss.machine.month", "metrics": None},
+          "blocks": []}
+    moi = {"intent": {"intent": "statistic", "source": "b93"},
+           "decision": {"template_id": "loss.machine", "metrics": None}, "blocks": []}
+    check("E172 map: intent.entity + group_by (dung_vi) cu == moi",
+          old_to_new_b93c_b93b(chuan(json.dumps(cu)), "dung_vi_ok_user") == chuan(json.dumps(moi)))
+    check("E172 map: group_by khong bi them lai khi ca hai ben da bo",
+          "group_by" not in (old_to_new_b93c_b93b(chuan(json.dumps(moi)), "loi_vi_ok_user") or {}).get("decision", {}))
+
+
+_kiem_map_e172()
+
+
+def _template_line(tool_name, chi_so0):
+    """E172 (C): the tool's line template, read from config: default dimension of the ticket path is [line] when the
+    tool allows it (H64); among templates.yaml entries with that entity + group_by, the one providing the ticket metric."""
+    import yaml
+    cfg = os.path.join(BACKEND, "app", "config")
+    tools = yaml.safe_load(open(os.path.join(cfg, "tools.yaml"), encoding="utf-8"))["tools"]
+    tool = next(t for t in tools if t.get("name") == tool_name)
+    dims = ["line"] if "line" in (tool.get("group_by") or []) else []
+    tpls = yaml.safe_load(open(os.path.join(cfg, "templates.yaml"), encoding="utf-8"))["templates"]
+    cand = [t for t in tpls if t.get("entity") == tool.get("entity")
+            and ([t["group_by"]] if isinstance(t.get("group_by"), str) else list(t.get("group_by") or [])) == dims
+            and chi_so0 in (t.get("provides") or []) and not t.get("order_by")]
+    # first in file order: the plain default view of the entity at that dimension (sorted/pareto views carry order_by)
+    return cand[0] if cand else {}
+
+
+def _kiem_tuong_minh_sl_oee(ten, loai, raw):
+    """E172 (C): explicit checks replacing the 553c4d3 body equality for sl_*/oee_* ok cases.
+    Old -> new: sl prod.po.actual.month -> prod.achievement.line; oee oee.default -> oee.line (metrics ['oee'] -> None).
+    Reason: ticket path (prod), H64 default line dimension, E172. Numbers come from the probe MES fixture."""
+    try:
+        d = json.loads(raw)
+    except Exception:  # noqa: BLE001
+        d = {}
+    dec = d.get("decision") or {}
+    tool = "san_luong" if loai == "sl" else "oee"
+    cs0 = "actual_production_qty" if loai == "sl" else "oee"
+    tpl = _template_line(tool, cs0)
+    check("%s: E172 template line doc duoc tu templates.yaml (%s)" % (ten, tpl.get("id")), bool(tpl))
+    check("%s: E172 decision.template_id = template line" % ten, dec.get("template_id") == tpl.get("id"))
+    pr = d.get("planner_result") or {}
+    rows = pr.get("data") or []
+    if loai == "sl":
+        check("%s: E172 decision.metrics = chi_so phieu" % ten, dec.get("metrics") == [cs0])
+        check("%s: E172 tong thuc = FIXTURE_TOTAL" % ten,
+              sum(r.get("totalActualQty") or 0 for r in rows) == FIXTURE_TOTAL)
+        check("%s: E172 orderCount = so dong fixture" % ten,
+              sum(r.get("orderCount") or 0 for r in rows) == FIXTURE_ROWS)
+        bang = [b for b in (d.get("blocks") or []) if b.get("type") == "table"]
+        check("%s: E172 bang co 1 khoi table, so nhu planner" % ten, len(bang) == 1 and
+              sum(r.get("totalActualQty") or 0 for r in (bang[0].get("rows") or [])) == FIXTURE_TOTAL and
+              sum(r.get("orderCount") or 0 for r in (bang[0].get("rows") or [])) == FIXTURE_ROWS)
+        check("%s: E172 decision.provides = provides cua template" % ten, dec.get("provides") == tpl.get("provides"))
+        # line view emits data notes with nothing truncated -> data_warnings [] (app.py data_notes); only [] allowed
+        check("%s: E172 data_warnings vang hoac rong" % ten, d.get("data_warnings", []) == [])
+    else:
+        check("%s: E172 decision.metrics = None (sau A)" % ten, dec.get("metrics") is None)
+        check("%s: E172 decision.provides = provides cua template" % ten, dec.get("provides") == tpl.get("provides"))
+        check("%s: E172 fixture khong co ban ghi OEE -> data rong" % ten, rows == [] and pr.get("count") == 0)
+
+
+def _bo_phan_tuong_minh(d):
+    """E172 (C): drop the parts checked explicitly in _kiem_tuong_minh_sl_oee; the rest is compared with 553c4d3."""
+    out = copy.deepcopy(d)
+    if out.get("data_warnings") == []:
+        out.pop("data_warnings")
+    if isinstance(out.get("decision"), dict):
+        # template_id/metrics/provides checked explicitly; measure/query_params/dimension_fields/params are copied from
+        # the template entry, so they change with template_id (old month template vs new line template)
+        out["decision"] = {k: v for k, v in out["decision"].items()
+                           if k not in ("template_id", "metrics", "provides", "measure", "query_params",
+                                        "dimension_fields", "params")}
+    out["blocks"] = [b for b in (out.get("blocks") or []) if not (isinstance(b, dict) and b.get("type") == "table")]
+    if isinstance(out.get("planner_result"), dict):
+        out["planner_result"] = {k: v for k, v in out["planner_result"].items()
+                                  if k not in ("data", "column_labels", "derived_column_labels")}
+    return out
 
 
 def ban_goc(dich):
@@ -206,6 +296,11 @@ check("log: moi Traceback la ConnectTimeout/ReadTimeout (duoc %s)" % sorted({m.g
 check("log khong co mes_upstream_non_200 / HTTPStatusError traceback",
       "mes_upstream_non_200" not in log and not any(m and "HTTPStatusError" in m.group(1) for m in _tb))
 
+# ---------------------------------------------------------------- 1b. E172 (C): sl/oee ok — khang dinh tuong minh tren cay hien tai
+for ten, loai, loc, kieu, gt, tok in CA:
+    if loai in ("sl", "oee") and kieu == "ok" and tok:
+        _kiem_tuong_minh_sl_oee(ten, loai, (kq.get(ten) or {}).get("raw") or "")
+
 # ---------------------------------------------------------------- 2. ban goc: quyen / 200 y het; tai hien loi
 chon_cu = [c[0] for c in CA if c[3] in ("quyen", "ok") and c[5]]  # B111: ca khong token da kiem o tren
 chon_ok = {c[0] for c in CA if c[3] == "ok"}
@@ -245,9 +340,12 @@ try:
                 # BAI59-dong (S2 26/10): cau ko toi dung nhanh nhu vi (19dd53d0); phan doi: loi_ko_ok_user cung khoa body voi
                 # CAU VI TUONG DUONG (loi_vi_ok_user: defect, 0 dong, khong co "insights"), khong con khoa cua nhanh Production sai
                 _ref = (kq.get("loi_vi_ok_user") or {}) if ten == "loi_ko_ok_user" else cu
-                check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten,
-                      sorted(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys()) ==
-                      sorted(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys()))
+                _km = set(strip_answer_locale(json.loads(moi.get("raw") or "{}"))[0].keys())
+                _kr = set(strip_answer_locale(json.loads(_ref.get("raw") or "{}"))[0].keys())
+                if ten.startswith(("sl_", "oee_")):
+                    # E172 (C): data_warnings == [] already checked explicitly in _kiem_tuong_minh_sl_oee
+                    _km.discard("data_warnings")
+                check("%s: ko body khac ban goc chi o cau (cung khoa)" % ten, sorted(_km) == sorted(_kr))
             else:
                 check("%s: chat_text (bo khung) nhu %s" % (ten, GOC),
                       drop_new_info_lines(bo_khung(moi.get("chat_text"))) ==
@@ -255,9 +353,16 @@ try:
                 # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong planner thieu so 0.0 -> None; dich DUNG phan
                 # do o ban goc (cu_sang_moi_c34), con lai y het
                 _m = chuan(moi.get("raw") or "")
-                check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC),
-                      _m == old_to_new_b93c_b93b(old_to_new_b105(ten, old_to_new_g3_total(
-                          cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m), _m, FIXTURE_TOTAL)), ten))
+                _cu2 = old_to_new_b93c_b93b(old_to_new_b105(ten, old_to_new_g3_total(
+                    cu_sang_moi_c34(chuan(cu.get("raw") or ""), _m), _m, FIXTURE_TOTAL)), ten)
+                if ten.startswith(("sl_", "oee_")):
+                    # E172 (C): template/so da kiem tuong minh o 1b; o day chi so phan con lai + khoa cap 1 voi 553c4d3.
+                    check("%s: E172 khoa cap 1 nhu %s" % (ten, GOC),
+                          sorted(_bo_phan_tuong_minh(_m).keys()) == sorted(_bo_phan_tuong_minh(_cu2).keys()))
+                    check("%s: E172 body con lai (bo phan tuong minh) nhu %s" % (ten, GOC),
+                          _bo_phan_tuong_minh(_m) == _bo_phan_tuong_minh(_cu2))
+                else:
+                    check("%s: body (bo session_id/request_id/khung) nhu %s" % (ten, GOC), _m == _cu2)
             # HOA-e470fff: phan B106 them (khoi text + text_ref) phai CO va dung: notice giu nguyen ma / cau, khoi text dung truoc
             if ten not in chon_ok:
                 check("%s: khoi text B106 ton tai, text_ref dung, cau = message" % ten,

@@ -26,7 +26,9 @@ def old_to_new_b93c_b93b(old, case_name):
         return out
     decision = out.get("decision")
     if isinstance(decision, dict):
-        decision["group_by"] = _drop_month(decision.get("group_by"))
+        # E172: chuan() in test_b93b already drops decision.group_by on both sides; drop 'month' only when the key is present, never re-add it.
+        if isinstance(decision.get("group_by"), list):
+            decision["group_by"] = _drop_month(decision.get("group_by"))
         if decision.get("template_id") == "loss.machine.month":
             decision["template_id"] = "loss.machine"
     return out

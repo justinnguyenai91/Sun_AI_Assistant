@@ -38,7 +38,8 @@ P.CAU = {
 _T9B = {"vi": P.fs.named("tháng 9/2026", month="tháng 9", year="2026"),
         "en": P.fs.named("September 2026", month="September", year="2026"), "ko": P.fs.named("2026년 9월", month="9월", year="2026년")}
 P._PLANS = {}
-for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, None),
+# E172 (A): the oee ticket carries chi_so ['oee'] explicitly, as the real LLM emits it for the OEE question (E165); not left to the plan builder's default metric.
+for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, ["oee"]),
                                ("dung", "dung_may", "equipment", None),
                                ("loi", "loi", "line", ["defect_percent"])):
     for _loc in ("vi", "en", "ko"):
