@@ -33,6 +33,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.dirname(HERE)
 sys.path.insert(0, BACKEND)
+# Screen reads are gated by HOI_MAN_HINH (default off); this suite tests the enabled path.
+os.environ["HOI_MAN_HINH"] = "1"
 
 from app.adapters import mes_catalog as mc  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402

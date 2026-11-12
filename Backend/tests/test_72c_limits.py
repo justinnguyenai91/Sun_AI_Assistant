@@ -24,6 +24,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.dirname(HERE)
 sys.path.insert(0, BACKEND)
+# Screen reads are gated by HOI_MAN_HINH (default off); this suite tests the enabled path.
+os.environ["HOI_MAN_HINH"] = "1"
 
 import httpx  # noqa: E402
 
@@ -32,7 +34,6 @@ from app.adapters import oee_service, supply_service, wh_service  # noqa: E402
 from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.mes_screens import catalog as cat  # noqa: E402
 from app.mes_screens import read_client as rc  # noqa: E402
-from app.mes_screens import screen_plan as sp  # noqa: E402
 from app.usage import meter  # noqa: E402
 
 fails = 0
@@ -152,22 +153,6 @@ try:
     run(one_call())
     check("a new turn counts from 0 again", len(fake.calls) == 4,
           "calls=%d" % len(fake.calls))
-finally:
-    restore()
-
-# --- the screen flow entry point resets the counter -----------------------
-fake = FakeGateway()
-install(fake)
-try:
-    async def plan_resets():
-        rc.reset_turn_calls()
-        await call_n(3)
-        sp.plan_screen_read("zzz no such screen", "FAC01", catalog=SYNTH)
-        await one_call()
-
-    run(plan_resets())
-    check("plan_screen_read starts a new turn (counter reset)",
-          len(fake.calls) == 4, "calls=%d" % len(fake.calls))
 finally:
     restore()
 

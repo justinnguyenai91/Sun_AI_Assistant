@@ -16,11 +16,10 @@ prints an NGOAI line instead of counting cases.
 
 Run: cd Backend && python tests/test_71_catalog.py
 """
+import contextlib
 import csv
 import io
 import os
-import shutil
-import subprocess
 import sys
 import tempfile
 
@@ -123,8 +122,7 @@ def independent_counts(path):
     return len(screens), apis, summary
 
 
-tmp = tempfile.mkdtemp(prefix="t71_")
-try:
+with tempfile.TemporaryDirectory(prefix="t71_") as tmp:
     fixture = write_csv(os.path.join(tmp, "fixture.csv"), FIXTURE_ROWS, bom=True)
     empty_yaml = write_text(os.path.join(tmp, "empty.yaml"), "[]\n")
     loaded = cat.load_catalog(fixture, empty_yaml)
@@ -291,8 +289,6 @@ try:
                        [["FAC01", "DD04040404", "X", "Q", "GET", "/a", "", "1", "1", "N"]])
     expect_value_error("trong_menu value other than Y or N raises with its line number",
                        lambda: cat.load_catalog(bad_yn, empty_yaml), "line=2")
-finally:
-    shutil.rmtree(tmp, ignore_errors=True)
 
 PACKAGED = os.path.join(BACKEND, "app", "mes_screens", "screen_api_catalog.csv")
 DOCS_CSV = os.path.join(os.path.dirname(BACKEND), "docs", "danh-muc-man-hinh-api.csv")
@@ -323,12 +319,13 @@ if os.path.exists(PACKAGED):
                     gino_kinds.append([tuple(k) for k in param.kinds])
     check("real catalog: PP02010401 (DJVN1) giNo has the two task-text kinds in order",
           [("code", 263, 9), ("string", 45, 2)] in gino_kinds, "%r" % (gino_kinds,))
-    proc = subprocess.run(
-        [sys.executable, "-m", "app.mes_screens.catalog", "--summary"],
-        cwd=BACKEND, capture_output=True, text=True, timeout=120)
+    summary_out = io.StringIO()
+    with contextlib.redirect_stdout(summary_out):
+        summary_rc = cat._main(["--summary"])
+    summary_text = summary_out.getvalue()
     check("summary CLI exits cleanly and lists both factories",
-          proc.returncode == 0 and "FAC01" in proc.stdout and "DJVN1" in proc.stdout,
-          "rc=%r out=%r err=%r" % (proc.returncode, proc.stdout[:200], proc.stderr[:200]))
+          summary_rc == 0 and "FAC01" in summary_text and "DJVN1" in summary_text,
+          "rc=%r out=%r" % (summary_rc, summary_text[:200]))
 else:
     print("NGOAI| packaged catalog CSV absent -> real-catalog checks skipped")
     try:
