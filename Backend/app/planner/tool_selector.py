@@ -1529,7 +1529,9 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     if gb_clean:
         out["args"]["group_by"] = gb_clean[:2]          # template chi ho tro toi da 2 chieu
 
-    for k in ("line", "model", "equipment"):
+    # d(B): the object keys come from tools.yaml common_args (object_arg_keys), so an
+    # object kind the config adds (process) is not dropped by a hand-written list.
+    for k in sorted(object_arg_keys()):
         v = str(args.get(k) or "").strip()
         if v:
             out["args"][k] = v.upper()
@@ -3388,6 +3390,8 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
         params["lineCode"] = args["line"]
     if args.get("model"):
         params["modelCode"] = args["model"]
+    if args.get("process"):
+        params["processCode"] = args["process"]
     if args.get("equipment"):
         params["equipment"] = args["equipment"]
         # B53e2: bo loc dong (apply_scope_filters) chi doc khoa equipmentCode -> "equipment" mot minh khong loc gi.

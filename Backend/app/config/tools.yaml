@@ -39,6 +39,7 @@ common_args:
   line: "Ma line neu nguoi dung neu ro, vd CA01"
   model: "Ma model neu nguoi dung neu ro"
   equipment: "Ma may neu nguoi dung neu ro, vd TMS-012-0001"
+  process: "Ma cong doan neu nguoi dung neu ro, vd PRC01"
   top: "So dong muon lay khi nguoi dung noi 'top N'"
 
 tools:
