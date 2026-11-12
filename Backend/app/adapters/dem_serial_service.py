@@ -843,6 +843,15 @@ def _process_pk(fac_api: str, process_id: Any) -> str:
     return "%s-%s" % (fac_api, process_id)
 
 
+def _choice_line(option: Dict[str, Any]) -> str:
+    """One machine choice: code, station name when the catalogue has one, then the equipment name (3.1e)."""
+    station = str(option.get("station") or "").strip()
+    name = str(option.get("ten") or "").strip()
+    if station and name and station.lower() != name.lower():
+        return "• **%s** — %s (%s)" % (option["ma"], station, name)
+    return "• **%s** — %s" % (option["ma"], name or station)
+
+
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
     may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
@@ -902,7 +911,7 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
     if kq["chon"] is None:
         ds = kq["mo_ho"] or kq["nhieu"]
         if ds:
-            ten = "\n".join("• **%s** — %s" % (x["ma"], x["ten"]) for x in ds[:10])
+            ten = "\n".join(_choice_line(x) for x in ds[:10])
             raise HoiLai("nhieu_may", ten=ten)
         if not kq.get("khong_thay"):
             raise HoiLai("hoi_may")
