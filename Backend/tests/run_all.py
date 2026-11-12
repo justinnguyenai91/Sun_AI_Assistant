@@ -1290,6 +1290,8 @@ UNIT = [
      ["tests/test_truy_vet_chat.py"], ""),
     ("KHOAN-412 V2 (A) — tang du lieu truy vet serial goi thang ham: E178 noi scan_id sang fact_production_scan, DJVN danh sach khai bao [ASSB, ARMB], dem PO theo ngay quet gio VN khong plan_date",
      ["tests/test_412_data_layer.py"], ""),
+    ("KHOAN-412 V3 (7.5) - serial production-chain trace in chat: ticket serial -> ten serial_no / chieu serial, service + dw_reader serial path, tvs_* answers vi/en/ko, every acceptance edge, BAI 54 user Bearer on every MES turn",
+     ["tests/test_412_serial_trace.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
     ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "

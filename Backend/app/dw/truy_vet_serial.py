@@ -1,33 +1,36 @@
 # -*- coding: utf-8 -*-
-"""KHOAN-412 (7.5) — TRUY VET MOT SERIAL -> CHUOI SAN XUAT, tren mes_core.
+"""KHOAN-412 (7.5) — TRACE ONE SERIAL -> ITS PRODUCTION CHAIN, on mes_core.
 
-Thuan nhu truy_vet.py: khong tu mo ket noi, nhan `run(sql, params)` cua nguoi goi (tham so $1..$n,
-tra danh sach dong tuple theo thu tu SELECT; chuoi rong coi la NULL nhu psql -A). Moi so / tap trong
-ket qua deu tu SQL; module nay chi noi cac buoc va gan ca / nguoi bang ham dung chung.
+Pure like truy_vet.py: it never opens a connection; it receives the caller's `run(sql, params)`
+(parameters $1..$n, returns a list of tuple rows in SELECT order; an empty string counts as NULL,
+as with psql -A). Every number / set in the result comes from SQL; this module only joins the
+steps and attaches shift / workers through one shared function.
 
-Luat nghiep vu (de 4.12, GS E167/E168/E169, kho-du-lieu-MES muc 1.I — khong dien giai rong hon):
-  * Dau chuoi: line / PO / ma hang tu fact_production_order cua PO tren luot quet; lo = lot_no cua
-    chinh nhan (fact_scan_all_process.lot_no da gom t_label.lot_no, rong thi t_label_detail.lot_no).
-    Lo = YYMMDD (ngay phat sinh thuc te) + so thu tu; seq > so PO cung ma hang trong ngay -> tra
-    nguyen lo kem co `lot_lech`, KHONG tu sua, KHONG ket luan loi.
-  * Tram serial da qua theo gio quet VN: fact_scan_all_process.scan_time_vn da la i_scan_time + 7h
-    o kho (core_21) — o day khong cong lai.
-  * May cua tram chi qua dim_equipment.workstation_id. Tram khong co dong may -> equipment None,
-    dich vu noi ro; KHONG suy may cung cong doan.
-  * Ca cua tung luot quet: CHI qua app/planner/shift_frame.py (shift_at) tren fact_work_calendar
-    (fixed_start_at / fixed_end_at, gio VN). Khong doc i_shift cua luot quet, khong doc start_at
-    tho, khong dung ngay quet lam ngay lam viec.
-  * Nguoi lam: fact_shift_workforce, cung process cua tram + cung ngay lam viec + cung ma ca cua ca
-    o tren; tra ten + ma nhan vien (worker_name / worker_code). Ca va nguoi di qua MOT ham dung
-    chung ca_va_nguoi (GS E166). Tai khoan dang nhap tram khong bao gio la nguoi lam: khong cau SQL
-    nao o day doc cot tai khoan.
-  * DJVN: chi cac line trong DANH SACH KHAI BAO DJVN_SUPPORTED_LINES (truy_vet_serial.yaml,
-    chu SP 12/11 Q3: [ASSB, ARMB]; KHONG dung luat hau to) truy vet nhu TMS; line khac ->
-    trang_thai 'chua_ho_tro' (chi co tem box o Final, khong mapping box <-> serial; khong suy).
-  * So PO trong ngay D = so po_id KHAC NHAU cung model_code co luot quet trong ngay D gio VN
-    (scan_time_vn::date, da +7h o kho); KHONG dung plan_date (S2 12/11).
-  * E178: fact_scan_all_process chi giu scan_id + cot moi (serial_label_id, lot_no);
-    po/tram/process/line lay qua scan_id noi fact_production_scan.
+Business rules (spec 4.12, GS E167/E168/E169, kho-du-lieu-MES section 1.I — no broader reading):
+  * Chain head: line / PO / model from fact_production_order of the PO on the scan; lot = the
+    label's own lot_no (fact_scan_all_process.lot_no already merges t_label.lot_no, falling back
+    to t_label_detail.lot_no). Lot = YYMMDD (the actual occurrence day) + a sequence number;
+    seq > the number of POs of the same model that day -> return the lot unchanged with the
+    `lot_lech` flag, never auto-fix it, never conclude it is an error.
+  * Stations the serial passed, in VN scan order: fact_scan_all_process.scan_time_vn is already
+    i_scan_time + 7h in the warehouse (core_21) — it is NOT added again here.
+  * A station's equipment only through dim_equipment.workstation_id. A station with no equipment
+    row -> equipment None, the service says so; never infer equipment of the same process.
+  * The shift of each scan: ONLY through app/planner/shift_frame.py (shift_at) on
+    fact_work_calendar (fixed_start_at / fixed_end_at, VN time). Never read the scan's i_shift,
+    never read the raw start_at, never use the scan day as the work day.
+  * Workers: fact_shift_workforce, same process as the station + same work day + same shift code
+    as the shift above; return worker name + employee code (worker_name / worker_code). Shift and
+    workers go through ONE shared function ca_va_nguoi (GS E166). A station login account is
+    never a worker: no SQL here reads an account column.
+  * DJVN: only lines in the DECLARED list DJVN_SUPPORTED_LINES (truy_vet_serial.yaml, product
+    owner 12/11 Q3: [ASSB, ARMB]; NO suffix rule) trace like TMS; any other line -> status
+    'chua_ho_tro' (only box labels at Final, no box <-> serial mapping; never infer one).
+  * PO count of day D = the number of DISTINCT po_id of the same model_code with a scan on day D
+    in VN time (scan_time_vn::date, already +7h in the warehouse); plan_date is never used
+    (S2 12/11).
+  * E178: fact_scan_all_process keeps only scan_id + the new columns (serial_label_id, lot_no);
+    po / station / process / line come through the scan_id join to fact_production_scan.
 """
 import datetime
 import os
@@ -38,7 +41,7 @@ from app.dw import build_core as bc
 from app.dw import truy_vet as tv
 from app.planner import shift_frame
 
-V = bc.SUN_CORE_VIEW  # schema view gop hai nha may trong sun_core; test truyen schema khac
+V = bc.SUN_CORE_VIEW  # merged two-factory view schema in sun_core; tests pass another schema
 DJVN_FACTORY = "DJVN1"
 _CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "truy_vet_serial.yaml")
 
@@ -64,7 +67,7 @@ _date = tv._date
 # ----------------------------------------------------------------------------- SQL
 def sql_scans(v=V):
     """$1 factory, $2 serial_no -> (scan_time_vn, workstation_id, workstation_code, process_id,
-    process_code, line_id, line_code, po_id, lot_no, scan_type), theo gio quet VN tang dan."""
+    process_code, line_id, line_code, po_id, lot_no, scan_type), in ascending VN scan time."""
     return ("SELECT s.scan_time_vn, p.workstation_id, s.workstation_code, p.process_id, s.process_code, "
             "p.line_id, s.line_code, p.po_id, s.lot_no, s.scan_type FROM {v}.fact_scan_all_process s "
             "JOIN {v}.fact_production_scan p ON p.factory = s.factory AND p.scan_id = s.scan_id "
@@ -79,15 +82,15 @@ def sql_po_core(v=V):
 
 def sql_equipment(v=V):
     """$1 factory, $2 bigint[] workstation_id -> (workstation_id, equipment_code, equipment_name).
-    May cua tram CHI qua dim_equipment.workstation_id."""
+    A station's equipment ONLY through dim_equipment.workstation_id."""
     return ("SELECT e.workstation_id, e.equipment_code, e.equipment_name FROM {v}.dim_equipment e "
             "WHERE e.factory = $1::text AND e.workstation_id = ANY($2::bigint[]) "
             "ORDER BY e.workstation_id, e.equipment_code").format(v=v)
 
 
 def sql_calendar(v=V):
-    """$1 factory, $2 line_id, $3/$4 ngay (date) -> (date, shift, fixed_start_at, fixed_end_at,
-    fixed_is_valid, is_valid, excluded, line_id, process_id) cua fact_work_calendar."""
+    """$1 factory, $2 line_id, $3/$4 dates -> (date, shift, fixed_start_at, fixed_end_at,
+    fixed_is_valid, is_valid, excluded, line_id, process_id) of fact_work_calendar."""
     return ("SELECT c.date, c.shift, c.fixed_start_at, c.fixed_end_at, c.fixed_is_valid, c.is_valid, "
             "c.excluded, c.line_id, c.process_id FROM {v}.fact_work_calendar c "
             "WHERE c.factory = $1::text AND c.line_id = $2::bigint AND c.date BETWEEN $3::date AND $4::date "
@@ -95,8 +98,8 @@ def sql_calendar(v=V):
 
 
 def sql_workforce(v=V):
-    """$1 factory_code, $2 bigint[] process_id, $3/$4 ngay lam viec -> (process_id, work_date,
-    shift_code, worker_code, worker_name) cua fact_shift_workforce. Chi hai cot nguoi da duyet."""
+    """$1 factory_code, $2 bigint[] process_id, $3/$4 work dates -> (process_id, work_date,
+    shift_code, worker_code, worker_name) of fact_shift_workforce. Only the two approved person columns."""
     return ("SELECT w.process_id, w.work_date, w.shift_code, w.worker_code, w.worker_name "
             "FROM {v}.fact_shift_workforce w WHERE w.factory = $1::text "
             "AND w.process_id = ANY($2::bigint[]) AND w.work_date BETWEEN $3::date AND $4::date "
@@ -104,8 +107,9 @@ def sql_workforce(v=V):
 
 
 def sql_po_count(v=V):
-    """$1 factory, $2 model_code, $3 ngay D -> so po_id KHAC NHAU cung model_code co luot quet
-    trong ngay D gio VN (scan_time_vn::date; cot nay da +7h o kho). KHONG dung plan_date."""
+    """$1 factory, $2 model_code, $3 day D -> number of DISTINCT po_id of the same model with a
+    scan on day D in VN time (scan_time_vn::date; that column is already +7h in the warehouse).
+    plan_date is never used."""
     return ("SELECT count(DISTINCT p.po_id) FROM {v}.fact_scan_all_process s "
             "JOIN {v}.fact_production_scan p ON p.factory = s.factory AND p.scan_id = s.scan_id "
             "JOIN {v}.fact_production_order o ON o.factory = s.factory AND o.po_id = p.po_id "
@@ -113,18 +117,19 @@ def sql_po_count(v=V):
             "AND s.scan_time_vn::date = $3::date").format(v=v)
 
 
-# ----------------------------------------------------------------------------- ca + nguoi (mot ham dung chung, GS E166)
+# ----------------------------------------------------------------------------- shift + workers (one shared function, GS E166)
 def ca_va_nguoi(cal_rows, wf_rows, moment, *, line_id=None, process_id=None):
-    """Gan mot moc thoi gian (gio VN) vao ca va nguoi duoc phan cong cua ca do.
+    """Attach one moment (VN time) to its shift and to the workers assigned to that shift.
 
-    cal_rows: dong fact_work_calendar dang dict (khoa cua shift_frame: factory_code, line_id,
+    cal_rows: fact_work_calendar rows as dicts (the shift_frame keys: factory_code, line_id,
     process_id, date, shift, fixed_start_at, fixed_end_at, fixed_is_valid, is_valid, excluded).
-    wf_rows: dong fact_shift_workforce dang dict (process_id, work_date, shift_code, worker_code,
-    worker_name). Ca chi tu shift_frame.shift_at; nguoi chi khop khi cung process, cung ngay lam
-    viec cua ca va cung ma ca. Tra {status, shift, work_date, workers, worker_status}:
-    worker_status = 'ok' | 'none' (khong dong phan cong nao o process x ngay do) |
-    'code_mismatch' (co phan cong o process x ngay do nhung khac ma ca — hai he ma ca) |
-    'no_calendar' (khong lich ca -> khong neu ca, khong neu nguoi)."""
+    wf_rows: fact_shift_workforce rows as dicts (process_id, work_date, shift_code, worker_code,
+    worker_name). The shift comes only from shift_frame.shift_at; a worker matches only on the
+    same process, the shift's work date and the same shift code. Returns
+    {status, shift, work_date, workers, worker_status}:
+    worker_status = 'ok' | 'none' (no assignment row for that process x day) |
+    'code_mismatch' (assignments exist for that process x day but under another shift code —
+    two shift-code systems) | 'no_calendar' (no shift calendar -> name neither shift nor workers)."""
     r = shift_frame.shift_at(cal_rows, moment, line_id=line_id)
     out = {"status": r["status"], "shift": r["shift"], "work_date": r["work_date"],
            "workers": [], "worker_status": None}
@@ -139,9 +144,9 @@ def ca_va_nguoi(cal_rows, wf_rows, moment, *, line_id=None, process_id=None):
     return out
 
 
-# ----------------------------------------------------------------------------- chuoi
+# ----------------------------------------------------------------------------- chain
 def _lot_seq(lot):
-    """Lo = YYMMDD + so thu tu -> (ngay cua lo, seq) hoac (None, None) khi lo khong dung dang nay."""
+    """Lot = YYMMDD + sequence -> (lot day, seq), or (None, None) when the lot is not in that shape."""
     s = str(lot or "").strip()
     if len(s) < 7 or not s[:6].isdigit() or not s[6:].isdigit():
         return None, None
@@ -161,11 +166,11 @@ def _dt(v):
 
 
 def chuoi(factory, run, ma, v=V):
-    """Mot serial -> chuoi san xuat. Tra dict:
+    """One serial -> its production chain. Returns a dict:
     {trang_thai: 'ok' | 'khong_tim_thay' | 'chua_ho_tro', factory, ma, ten: 'serial_no',
      dau: {line_code, line_id, po_code, model_code, lot_no, lot_seq, po_count, lot_lech},
      buoc: [{scan_time_vn, workstation_code, process_code, line_code, equipment, ca}],
-     ly_do (khi trang_thai khac 'ok'), ghi_chu}."""
+     ly_do (when trang_thai is not 'ok'), ghi_chu}."""
     factory, ma, _tran = tv.kiem(factory, ma, "serial_no")
     out = {"trang_thai": "ok", "factory": factory, "ma": ma, "ten": "serial_no",
            "dau": None, "buoc": [], "ghi_chu": []}
