@@ -167,46 +167,46 @@ def cases():
           "plan_date" not in tvse.sql_po_count() and "count(DISTINCT" in tvse.sql_po_count())
     check("DJVN declared list is exactly [ASSB, ARMB]", list(tvse.DJVN_SUPPORTED_LINES) == ["ASSB", "ARMB"])
     # 1. TMS chain through the join: ids, equipment and worker all resolved
-    r = tvse.chuoi("FAC01", _run, "DL-TMS-1")
-    check("1: TMS ok", r["trang_thai"] == "ok")
-    check("1: two steps in scan order", [b["workstation_code"] for b in r["buoc"]] == ["ST-A", "ST-B"])
+    r = tvse.serial_chain("FAC01", _run, "DL-TMS-1")
+    check("1: TMS ok", r["status"] == "ok")
+    check("1: two steps in scan order", [b["workstation_code"] for b in r["steps"]] == ["ST-A", "ST-B"])
     check("1: ids come from the production-scan join (ws 101/102, po 900)",
-          [b["workstation_id"] for b in r["buoc"]] == [101, 102] and r["dau"]["po_code"] == "PO-D-900")
+          [b["workstation_id"] for b in r["steps"]] == [101, 102] and r["header"]["po_code"] == "PO-D-900")
     check("1: equipment of the station itself; station without equipment stays None",
-          r["buoc"][0]["equipment"] == {"code": "EQ-A", "name": "May A"} and r["buoc"][1]["equipment"] is None)
+          r["steps"][0]["equipment"] == {"code": "EQ-A", "name": "May A"} and r["steps"][1]["equipment"] is None)
     check("1: assigned worker of the shift (FAKE001)",
-          r["buoc"][0]["ca"]["workers"] == [{"worker_code": "FAKE001", "worker_name": "Fake Worker One"}])
+          r["steps"][0]["shift"]["workers"] == [{"worker_code": "FAKE001", "worker_name": "Fake Worker One"}])
     # 2. PO count by scan day: seq 2 <= 3 -> no warning; seq 4 > 3 -> warning (plan count 4 would hide it)
-    check("2: po_count of 2026-09-05 for MOD-T1 is 3 (scan day, distinct)", r["dau"]["po_count"] == 3)
-    check("2: lot seq 2 within the day count -> lot_lech False", r["dau"]["lot_lech"] is False)
-    r4 = tvse.chuoi("FAC01", _run, "DL-TMS-4")
-    check("2: lot seq 4 above the scan-day count 3 -> lot_lech True", r4["dau"]["lot_lech"] is True)
+    check("2: po_count of 2026-09-05 for MOD-T1 is 3 (scan day, distinct)", r["header"]["po_count"] == 3)
+    check("2: lot seq 2 within the day count -> lot_mismatch False", r["header"]["lot_mismatch"] is False)
+    r4 = tvse.serial_chain("FAC01", _run, "DL-TMS-4")
+    check("2: lot seq 4 above the scan-day count 3 -> lot_mismatch True", r4["header"]["lot_mismatch"] is True)
     # 3. DJVN declared list: ASSB and ARMB traced; a 'B'-suffixed line outside the list is not
-    r = tvse.chuoi("DJVN1", _run, "DL-DJ-1")
-    check("3: ASSB (in list) traced with its worker", r["trang_thai"] == "ok"
-          and r["buoc"][0]["ca"]["workers"][0]["worker_code"] == "FAKE101")
-    r = tvse.chuoi("DJVN1", _run, "DL-DJ-2")
-    check("3: ARMB (in list) traced", r["trang_thai"] == "ok" and r["dau"]["line_code"] == "ARMB")
-    r = tvse.chuoi("DJVN1", _run, "DL-DJ-3")
-    check("3: XYZB ends in B but is NOT in the list -> chua_ho_tro", r["trang_thai"] == "chua_ho_tro")
-    r = tvse.chuoi("DJVN1", _run, "DL-DJ-4")
-    check("3: ASSA not in the list -> chua_ho_tro", r["trang_thai"] == "chua_ho_tro")
+    r = tvse.serial_chain("DJVN1", _run, "DL-DJ-1")
+    check("3: ASSB (in list) traced with its worker", r["status"] == "ok"
+          and r["steps"][0]["shift"]["workers"][0]["worker_code"] == "FAKE101")
+    r = tvse.serial_chain("DJVN1", _run, "DL-DJ-2")
+    check("3: ARMB (in list) traced", r["status"] == "ok" and r["header"]["line_code"] == "ARMB")
+    r = tvse.serial_chain("DJVN1", _run, "DL-DJ-3")
+    check("3: XYZB ends in B but is NOT in the list -> unsupported", r["status"] == "unsupported")
+    r = tvse.serial_chain("DJVN1", _run, "DL-DJ-4")
+    check("3: ASSA not in the list -> unsupported", r["status"] == "unsupported")
     # 4. Mutation guard, in-test: emptying the declared list must break the ASSB trace
     saved = tvse.DJVN_SUPPORTED_LINES
     try:
         tvse.DJVN_SUPPORTED_LINES = ()
-        r = tvse.chuoi("DJVN1", _run, "DL-DJ-1")
-        check("4: empty DJVN list -> ASSB no longer traced", r["trang_thai"] == "chua_ho_tro")
+        r = tvse.serial_chain("DJVN1", _run, "DL-DJ-1")
+        check("4: empty DJVN list -> ASSB no longer traced", r["status"] == "unsupported")
     finally:
         tvse.DJVN_SUPPORTED_LINES = saved
     # 5. V3 (E): scan day is scan_time_vn — the 00:30 VN scan counts its PO on D5 (VN),
     # so po_count is 1 and the lot sequence 1 does not exceed it. Counting by the UTC
     # day would give 0 and a false lot warning.
-    rn = tvse.chuoi("FAC01", _run, "DL-NIGHT-1")
-    check("5: night scan traced, step time kept in VN time", rn["trang_thai"] == "ok"
-          and rn["buoc"][0]["scan_time_vn"] == datetime(2026, 9, 5, 0, 30))
-    check("5: po_count uses scan_time_vn day (1, not the UTC day 0)", rn["dau"]["po_count"] == 1)
-    check("5: lot seq 1 within the VN-day count -> lot_lech False", rn["dau"]["lot_lech"] is False)
+    rn = tvse.serial_chain("FAC01", _run, "DL-NIGHT-1")
+    check("5: night scan traced, step time kept in VN time", rn["status"] == "ok"
+          and rn["steps"][0]["scan_time_vn"] == datetime(2026, 9, 5, 0, 30))
+    check("5: po_count uses scan_time_vn day (1, not the UTC day 0)", rn["header"]["po_count"] == 1)
+    check("5: lot seq 1 within the VN-day count -> lot_mismatch False", rn["header"]["lot_mismatch"] is False)
 
 
 def main():

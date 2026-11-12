@@ -585,10 +585,17 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
         # from the ticket only — the object itself, its kind (a lot traces
         # forward by lot_no, a label by label_no) and the direction scope
         # when the ticket states one (a lot defaults forward, a label back).
+        # KHOAN-412 (7.5), CAN-S2 proposal A approved 12/11: a serial object
+        # traces its production chain — ten 'serial_no', chieu 'serial'; the
+        # direction scope does not apply to a serial chain.
         args["ma"] = args["code"]
-        args["ten"] = "lot_no" if _tv_loai == "lo" else "label_no"
-        _huong = _str(args.get("huong")).strip().lower()
-        args["chieu"] = _huong if _huong in ("nguoc", "xuoi") else ("xuoi" if _tv_loai == "lo" else "nguoc")
+        if _tv_loai == "serial":
+            args["ten"] = "serial_no"
+            args["chieu"] = "serial"
+        else:
+            args["ten"] = "lot_no" if _tv_loai == "lo" else "label_no"
+            _huong = _str(args.get("huong")).strip().lower()
+            args["chieu"] = _huong if _huong in ("nguoc", "xuoi") else ("xuoi" if _tv_loai == "lo" else "nguoc")
     return args
 
 

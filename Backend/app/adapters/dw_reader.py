@@ -890,12 +890,12 @@ async def truy_vet(factory_goc: str, chieu: str, ma: str, ten: str = "label_no",
     return out
 
 
-def _sql_truy_vet_serial_ok(sql: Any) -> bool:
+def _serial_trace_sql_ok(sql: Any) -> bool:
     return isinstance(sql, str) and ";" not in sql and sql in TRUY_VET_SERIAL_SQL
 
 
 async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
-    """KHOAN-412 (7.5): the production chain of one serial (app/dw/truy_vet_serial.chuoi) on one
+    """KHOAN-412 (7.5): the production chain of one serial (app/dw/truy_vet_serial.serial_chain) on one
     sun_reader connection, under the serial path's own SQL whitelist. Any failure (bad input,
     warehouse, timeout, SQL outside the whitelist) -> DwUnavailable."""
     try:
@@ -903,42 +903,42 @@ async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
     except tv.TruyVetError as e:
         raise DwUnavailable("dau vao truy_vet_serial: %s" % _scrub(str(e))) from None
     loop = asyncio.get_running_loop()
-    dong = threading.Event()
-    cho: set = set()
-    khoa = threading.Lock()
+    closed = threading.Event()
+    pending: set = set()
+    lock = threading.Lock()
 
     def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
-        if not _sql_truy_vet_serial_ok(sql):
+        if not _serial_trace_sql_ok(sql):
             raise DwUnavailable("cau SQL khong do truy_vet_serial sinh")
 
         async def _fetch():
-            if dong.is_set():
+            if closed.is_set():
                 raise DwUnavailable("ket noi truy_vet_serial da dong")
             return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
 
-        with khoa:
-            if dong.is_set():
+        with lock:
+            if closed.is_set():
                 raise DwUnavailable("ket noi truy_vet_serial da dong")
             fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
-            cho.add(fut)
+            pending.add(fut)
         try:
             return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
         except TimeoutError:
             fut.cancel()
             raise
         finally:
-            with khoa:
-                cho.discard(fut)
+            with lock:
+                pending.discard(fut)
 
     async with _ket_noi() as conn:
         try:
-            out = await asyncio.to_thread(tvse.chuoi, factory_goc, run, ma)
+            out = await asyncio.to_thread(tvse.serial_chain, factory_goc, run, ma)
         except (tv.TruyVetError, tvse.TruyVetSerialError) as e:
             raise DwUnavailable("truy_vet_serial: %s" % _scrub(str(e))) from None
         finally:
-            dong.set()
-            with khoa:
-                for f in list(cho):
+            closed.set()
+            with lock:
+                for f in list(pending):
                     f.cancel()
     return out
 
