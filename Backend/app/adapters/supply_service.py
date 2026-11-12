@@ -37,7 +37,7 @@ import time
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
-from app.adapters import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
+from app.adapters import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
 from app.adapters.errors import MesAuthError
 from app.planner import chi_so as _cs  # B71b: doc so cung luat voi views_service
 from app.ai import khung_tra_loi as ktl
@@ -91,7 +91,7 @@ def _scope_key(scope_key: str, api_code: Any) -> Optional[str]:
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
-PAGE_SIZE = mes_gateway.PAGE_SIZE  # one shared constant (mes_gateway)
+PAGE_SIZE = mes_cau_hinh.PAGE_SIZE  # one shared constant (mes_cau_hinh)
 
 # B10b2: kho khong biet quyen MES -> truoc khi doc kho phai de MES xac nhan token nguoi hoi xem duoc ton cua DUNG nha
 # may. Chi nho ket qua "hop le" (khong nho tu choi / loi) theo sha256(token): token tho khong bao gio nam trong RAM

@@ -30,6 +30,7 @@ os.environ["HOI_MAN_HINH"] = "1"
 import httpx  # noqa: E402
 
 from app.adapters import mes_gateway  # noqa: E402
+from app.adapters import mes_cau_hinh  # noqa: E402
 from app.adapters import oee_service, supply_service, wh_service  # noqa: E402
 from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.mes_screens import catalog as cat  # noqa: E402
@@ -121,13 +122,13 @@ async def call_n(n, params=None):
 
 # --- shared page-size constant -------------------------------------------
 check("the shared page-size constant is 500",
-      mes_gateway.PAGE_SIZE == 500, repr(mes_gateway.PAGE_SIZE))
+      mes_cau_hinh.PAGE_SIZE == 500, repr(mes_cau_hinh.PAGE_SIZE))
 check("the three services use the one shared constant",
-      oee_service.PAGE_SIZE == mes_gateway.PAGE_SIZE
-      and supply_service.PAGE_SIZE == mes_gateway.PAGE_SIZE
-      and wh_service.PAGE_SIZE == mes_gateway.PAGE_SIZE)
+      oee_service.PAGE_SIZE == mes_cau_hinh.PAGE_SIZE
+      and supply_service.PAGE_SIZE == mes_cau_hinh.PAGE_SIZE
+      and wh_service.PAGE_SIZE == mes_cau_hinh.PAGE_SIZE)
 check("the read client cap is the shared constant",
-      rc.MAX_PAGE_SIZE == mes_gateway.PAGE_SIZE, repr(rc.MAX_PAGE_SIZE))
+      rc.MAX_PAGE_SIZE == mes_cau_hinh.PAGE_SIZE, repr(rc.MAX_PAGE_SIZE))
 
 # --- per-turn counter: 3 pass, the 4th is blocked -------------------------
 fake = FakeGateway()

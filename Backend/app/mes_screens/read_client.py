@@ -23,7 +23,7 @@ never headers.
 Slice C adds the approved per-question limits: at most MAX_CALLS_PER_TURN
 calls per turn (a ContextVar counter, reset where the screen flow starts;
 the next call raises ReadBlocked "turn_call_limit" before the gateway),
-a page-size cap at the one shared mes_gateway.PAGE_SIZE, and one
+a page-size cap at the one shared mes_cau_hinh.PAGE_SIZE, and one
 structured log line for EVERY call (blocked ones and ones where the
 gateway raises included) naming the
 asker, the method, the path template, the HTTP status and the duration.
@@ -38,9 +38,9 @@ import logging
 import os
 import re
 import time
-from datetime import datetime, timezone
 
 from app.adapters import mes_cau_hinh, mes_gateway, mes_token
+from app.dw import gio_vn
 from app.mes_screens.catalog import load_catalog
 
 logger = logging.getLogger(__name__)
@@ -88,7 +88,7 @@ def hoi_man_hinh_enabled():
 
 # --- Work 7.2 slice C: per-turn call limit, page-size cap, call log -----
 MAX_CALLS_PER_TURN = 3
-MAX_PAGE_SIZE = mes_gateway.PAGE_SIZE
+MAX_PAGE_SIZE = mes_cau_hinh.PAGE_SIZE
 # Page-size parameter names, measured on the packaged catalog CSV (the
 # tham_so column): "size" appears on 288 APIs and "limit" on 1;
 # "pageSize" is the other spelling MES screens use. "page" is the page
@@ -141,7 +141,7 @@ def _log_call(path_template, params, status, started, blocked_reason=None,
         _asker_name(),
         mes_gateway.log_an_toan(url=path_template, params=params),
         "" if status is None else status,
-        datetime.now(timezone.utc).isoformat(),
+        gio_vn.bay_gio().isoformat(),
         int((time.monotonic() - started) * 1000),
     )
     if blocked_reason is not None:

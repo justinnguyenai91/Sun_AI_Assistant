@@ -10,6 +10,13 @@ from urllib.parse import urlsplit
 
 MES_TEST_URL_MAC_DINH = "http://mes-test:5000/report"
 
+# One shared page-size convention for every MES read (work 7.2 slice C):
+# the paging services (oee / supply / wh) and the screen read client all
+# take the value from here instead of keeping their own copies.
+# It lives in this config module, not in mes_gateway, so a gateway swapped
+# for an older copy (BAI 53 D0 baseline) never breaks the services.
+PAGE_SIZE = 500
+
 
 def _bo_nhay(s: str) -> str:
     # .env cho phep boc gia tri bang dau nhay

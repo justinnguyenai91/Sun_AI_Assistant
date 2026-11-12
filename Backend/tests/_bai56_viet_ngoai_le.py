@@ -36,6 +36,8 @@ VIET_NGOAI_LE = {
     ('app/adapters/mes_api_adapter.py', '_execute_api'): (1, 'LOG'),
     # v5 (theo luat): thong diep MesKhongDocDuoc (vao log); nguoi dung nhan ktl.cau_loi_mes(mes_du_lieu_hong)
     ('app/adapters/mes_gateway.py', 'loi_khong_doc_duoc'): (1, 'LOG'),
+    ('app/mes_screens/read_client.py', '_log_call'): (1, 'LOG'),
+    ('app/mes_screens/read_client.py', 'read_screen_api'): (2, 'LOG'),
     # v5 (gop sun/job BAI55): chuoi chu thich thuoc tinh DICH_VU_TOKEN_ENV — khong hien o dau
     ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     # gop BAI 54 v7: thong diep ChuaKhaiNguoiHoi / TronNguoiHoi / RuntimeError cua chot (loi lap trinh, vao log); nguoi
