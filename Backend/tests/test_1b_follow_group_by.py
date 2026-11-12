@@ -72,7 +72,8 @@ with open(os.path.join(BACKEND, "app", "config", "tools.yaml"), encoding="utf-8"
     _doc = yaml.safe_load(_f) or {}
 _expected = {str(k) for k in (_doc.get("common_args") or {})} - {"factory", "from", "to", "top"}
 check("j_object_keys_from_yaml", ts.object_arg_keys() == _expected, str(ts.object_arg_keys()))
-check("j_object_keys_value", _expected == {"line", "model", "equipment"}, str(_expected))
+# d(B): process is an object key too (a named process reaches filters.processCode).
+check("j_object_keys_value", _expected == {"line", "model", "equipment", "process"}, str(_expected))
 _real_doc = ts._doc
 ts._doc = lambda: {"common_args": {"factory": "x", "from": "x", "to": "x", "top": "x",
                                   "line": "x", "model": "x", "equipment": "x", "partner": "x"}}
