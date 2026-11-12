@@ -120,7 +120,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.2
         source: "B-hỏi lại"
-        text: "When the last turn was an ask-back and this message only supplies what it asked for (a period, a factory, a line), this message answers that question. The result is `du_lieu` with the asked question's tool, factory and filters, plus the supplied value. When this message is a new question or chat, ignore the ask-back."
+        text: "When the last turn was an ask-back and this message only supplies what it asked for (a period, a factory, a line), this message answers that question. The result is `du_lieu` with the asked question's tool, factory and filters, plus the supplied value. When this message only gives a period, a factory or a filter for that same asked question but not the missing value, it still continues that question: same tool and object, with the new value (code asks again for what is still missing). Only a message that names another metric, object or topic is a new question; when this message is a new question or chat, ignore the ask-back."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.3
         source: "GS E112; GS E121"
