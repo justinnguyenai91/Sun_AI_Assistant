@@ -11,7 +11,7 @@ Business rules (spec 4.12, GS E167/E168/E169, kho-du-lieu-MES section 1.I — no
     label's own lot_no (fact_scan_all_process.lot_no already merges t_label.lot_no, falling back
     to t_label_detail.lot_no). Lot = YYMMDD (the actual occurrence day) + a sequence number;
     seq > the number of POs of the same model that day -> return the lot unchanged with the
-    `lot_lech` flag, never auto-fix it, never conclude it is an error.
+    `lot_mismatch` flag, never auto-fix it, never conclude it is an error.
   * Stations the serial passed, in VN scan order: fact_scan_all_process.scan_time_vn is already
     i_scan_time + 7h in the warehouse (core_21) — it is NOT added again here.
   * A station's equipment only through dim_equipment.workstation_id. A station with no equipment
@@ -21,11 +21,11 @@ Business rules (spec 4.12, GS E167/E168/E169, kho-du-lieu-MES section 1.I — no
     never read the raw start_at, never use the scan day as the work day.
   * Workers: fact_shift_workforce, same process as the station + same work day + same shift code
     as the shift above; return worker name + employee code (worker_name / worker_code). Shift and
-    workers go through ONE shared function ca_va_nguoi (GS E166). A station login account is
+    workers go through ONE shared function shift_and_workers (GS E166). A station login account is
     never a worker: no SQL here reads an account column.
   * DJVN: only lines in the DECLARED list DJVN_SUPPORTED_LINES (truy_vet_serial.yaml, product
     owner 12/11 Q3: [ASSB, ARMB]; NO suffix rule) trace like TMS; any other line -> status
-    'chua_ho_tro' (only box labels at Final, no box <-> serial mapping; never infer one).
+    'unsupported' (only box labels at Final, no box <-> serial mapping; never infer one).
   * PO count of day D = the number of DISTINCT po_id of the same model_code with a scan on day D
     in VN time (scan_time_vn::date, already +7h in the warehouse); plan_date is never used
     (S2 12/11).
@@ -118,7 +118,7 @@ def sql_po_count(v=V):
 
 
 # ----------------------------------------------------------------------------- shift + workers (one shared function, GS E166)
-def ca_va_nguoi(cal_rows, wf_rows, moment, *, line_id=None, process_id=None):
+def shift_and_workers(cal_rows, wf_rows, moment, *, line_id=None, process_id=None):
     """Attach one moment (VN time) to its shift and to the workers assigned to that shift.
 
     cal_rows: fact_work_calendar rows as dicts (the shift_frame keys: factory_code, line_id,
@@ -165,15 +165,15 @@ def _dt(v):
     return None
 
 
-def chuoi(factory, run, ma, v=V):
+def serial_chain(factory, run, ma, v=V):
     """One serial -> its production chain. Returns a dict:
-    {trang_thai: 'ok' | 'khong_tim_thay' | 'chua_ho_tro', factory, ma, ten: 'serial_no',
-     dau: {line_code, line_id, po_code, model_code, lot_no, lot_seq, po_count, lot_lech},
-     buoc: [{scan_time_vn, workstation_code, process_code, line_code, equipment, ca}],
-     ly_do (when trang_thai is not 'ok'), ghi_chu}."""
+    {status: 'ok' | 'not_found' | 'unsupported', factory, serial_no, code_kind: 'serial_no',
+     header: {line_code, line_id, po_code, model_code, lot_no, lot_seq, po_count, lot_mismatch},
+     steps: [{scan_time_vn, workstation_code, process_code, line_code, equipment, shift}],
+     reason (when status is not 'ok'), notes}."""
     factory, ma, _tran = tv.kiem(factory, ma, "serial_no")
-    out = {"trang_thai": "ok", "factory": factory, "ma": ma, "ten": "serial_no",
-           "dau": None, "buoc": [], "ghi_chu": []}
+    out = {"status": "ok", "factory": factory, "serial_no": ma, "code_kind": "serial_no",
+           "header": None, "steps": [], "notes": []}
     rows = run(sql_scans(v), [factory, ma])
     scans = [{"scan_time_vn": _dt(r[0]), "workstation_id": _int(r[1]), "workstation_code": _txt(r[2]),
               "process_id": _int(r[3]), "process_code": _txt(r[4]), "line_id": _int(r[5]),
@@ -181,8 +181,8 @@ def chuoi(factory, run, ma, v=V):
              for r in rows]
     scans = [s for s in scans if s["scan_time_vn"] is not None]
     if not scans:
-        out["trang_thai"] = "khong_tim_thay"
-        out["ly_do"] = "khong co luot quet nao cua serial '%s' o %s" % (ma, factory)
+        out["status"] = "not_found"
+        out["reason"] = "khong co luot quet nao cua serial '%s' o %s" % (ma, factory)
         return out
     first = scans[0]
     po = None
@@ -198,13 +198,13 @@ def chuoi(factory, run, ma, v=V):
     if lot_seq is not None and po and po.get("model_code"):
         got = run(sql_po_count(v), [factory, po["model_code"], lot_day])
         po_count = _int(got[0][0]) if got else None
-    out["dau"] = {"line_code": line_code, "line_id": first["line_id"],
+    out["header"] = {"line_code": line_code, "line_id": first["line_id"],
                   "po_code": (po or {}).get("code"), "model_code": (po or {}).get("model_code"),
                   "lot_no": lot, "lot_seq": lot_seq, "po_count": po_count,
-                  "lot_lech": bool(lot_seq is not None and po_count is not None and lot_seq > po_count)}
+                  "lot_mismatch": bool(lot_seq is not None and po_count is not None and lot_seq > po_count)}
     if factory == DJVN_FACTORY and str(line_code or "") not in DJVN_SUPPORTED_LINES:
-        out["trang_thai"] = "chua_ho_tro"
-        out["ly_do"] = ("line %s chua ho tro truy vet serial: chi co tem box o Final, "
+        out["status"] = "unsupported"
+        out["reason"] = ("line %s chua ho tro truy vet serial: chi co tem box o Final, "
                         "khong co mapping box <-> serial" % (line_code or "?"))
         return out
     ws_ids = sorted({s["workstation_id"] for s in scans if s["workstation_id"] is not None})
@@ -225,10 +225,10 @@ def chuoi(factory, run, ma, v=V):
                for r in run(sql_workforce(v), [factory, proc_ids, min(days) - datetime.timedelta(days=1),
                                                max(days)])] if proc_ids else []
     for s in scans:
-        ca = ca_va_nguoi(cal_rows, wf_rows, s["scan_time_vn"], line_id=first["line_id"],
+        shift_info = shift_and_workers(cal_rows, wf_rows, s["scan_time_vn"], line_id=first["line_id"],
                          process_id=s["process_id"])
-        out["buoc"].append({"scan_time_vn": s["scan_time_vn"], "workstation_id": s["workstation_id"],
+        out["steps"].append({"scan_time_vn": s["scan_time_vn"], "workstation_id": s["workstation_id"],
                             "workstation_code": s["workstation_code"], "process_id": s["process_id"],
                             "process_code": s["process_code"], "line_code": s["line_code"],
-                            "equipment": eq.get(s["workstation_id"]), "ca": ca})
+                            "equipment": eq.get(s["workstation_id"]), "shift": shift_info})
     return out

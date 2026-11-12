@@ -224,20 +224,20 @@ def _run(sql, params):
 
 
 def _txt_serial(fac, ma, loc="vi"):
-    out = tvse.chuoi(fac, _run, ma)
-    if out["trang_thai"] != "ok":
-        e = tvs._tra_loi_loi_serial(out, ("serial_no", ma))
+    out = tvse.serial_chain(fac, _run, ma)
+    if out["status"] != "ok":
+        e = tvs._serial_error_reply(out, ("serial_no", ma))
         return out, getattr(e, loc)
-    return out, tvs.cau_tra_loi_serial(out, fac, date(2026, 10, 3), loc)
+    return out, tvs.serial_answer_text(out, fac, date(2026, 10, 3), loc)
 
 
 def service_part():
     # 1. TMS multi-station: head, equipment of the station itself, both assigned workers listed
     out, t = _txt_serial("FAC01", "ST-TMS-1")
-    check("1: TMS ok, head line/PO/model/lot", out["trang_thai"] == "ok"
-          and (out["dau"]["line_code"], out["dau"]["po_code"], out["dau"]["model_code"], out["dau"]["lot_no"])
-          == ("CA01", "PO-S-900", "MOD-T1", "26090502"), out.get("dau"))
-    check("1: steps in VN scan order", [b["workstation_code"] for b in out["buoc"]] == ["ST-A", "ST-B"])
+    check("1: TMS ok, head line/PO/model/lot", out["status"] == "ok"
+          and (out["header"]["line_code"], out["header"]["po_code"], out["header"]["model_code"], out["header"]["lot_no"])
+          == ("CA01", "PO-S-900", "MOD-T1", "26090502"), out.get("header"))
+    check("1: steps in VN scan order", [b["workstation_code"] for b in out["steps"]] == ["ST-A", "ST-B"])
     check("1: text has PO/model/lot + equipment EQ-A + assigned-workers phrase + both workers",
           all(x in t for x in ("PO-S-900", "MOD-T1", "26090502", "EQ-A", "người được phân công vào công đoạn trong ca",
                                "Fake Worker One (FAKE001)", "Fake Worker Two (FAKE002)")), t)
@@ -245,7 +245,7 @@ def service_part():
     check("1: second station workforce under another shift-code system -> mismatch sentence, worker NOT named",
           "khác hệ mã ca" in t and "FAKE777" not in t and "Fake Mismatch" not in t, t)
     check("1: no lot warning when seq 2 <= day count 2", "không khớp số PO" not in t, t)
-    rows = tvs.phang_hoa_serial(out, "vi")
+    rows = tvs.flatten_serial_chain(out, "vi")
     check("1: flat rows, one per step, section + worker list",
           len(rows) == 2 and all(r["section"] == tvs.SEC_SERIAL for r in rows)
           and rows[0]["workers"] == "Fake Worker One (FAKE001), Fake Worker Two (FAKE002)"
@@ -253,39 +253,39 @@ def service_part():
     json.dumps(rows)
     # 2. Night shift crossing midnight: scan 01:00 on D6 belongs to the D5 night shift
     out, t = _txt_serial("FAC01", "ST-NIGHT-1")
-    ca = out["buoc"][0]["ca"]
+    ca = out["steps"][0]["shift"]
     check("2: night scan -> shift N001001 of work date D5", ca["shift"] == "N001001" and ca["work_date"] == "2026-09-05", ca)
     check("2: night worker named", "Fake Night (FAKE009)" in t and "ca N001001 (05/09/2026)" in t, t)
     # 3. Scan outside shift hours on a day-only line -> nearest earlier day shift of that day
     out, t = _txt_serial("FAC01", "ST-LATE-1")
-    ca = out["buoc"][0]["ca"]
+    ca = out["steps"][0]["shift"]
     check("3: 20:00 scan -> day shift D001001, work date D5", ca["shift"] == "D001001" and ca["work_date"] == "2026-09-05", ca)
     # 4. Scan day has no calendar -> falls back to the previous work day
     out, t = _txt_serial("FAC01", "ST-PREV-1")
-    ca = out["buoc"][0]["ca"]
+    ca = out["steps"][0]["shift"]
     check("4: D6 scan, calendar only to D5 -> work date D5", ca["work_date"] == "2026-09-05" and ca["shift"] == "D001001", ca)
     # 5/6. Line with no calendar at all -> no shift, no worker named; station has no equipment
     out, t = _txt_serial("FAC01", "ST-NOCAL-1")
-    check("5: no calendar -> status no_calendar, 0 workers", out["buoc"][0]["ca"]["worker_status"] == "no_calendar"
-          and out["buoc"][0]["ca"]["workers"] == [], out["buoc"])
+    check("5: no calendar -> status no_calendar, 0 workers", out["steps"][0]["shift"]["worker_status"] == "no_calendar"
+          and out["steps"][0]["shift"]["workers"] == [], out["steps"])
     check("5: text says the line has no shift calendar and names no shift/worker",
           "không có lịch ca quanh lúc quét" in t and "Fake" not in t and "ca D" not in t, t)
     check("5: station without equipment says so", "trạm chưa gắn máy trong MES" in t, t)
     # 7. Lot sequence above the day PO count -> lot unchanged + warning sentence
     out, t = _txt_serial("FAC01", "ST-TMS-LECH")
-    check("7: lot_lech flagged (seq 9 > count 2)", out["dau"]["lot_lech"] is True
-          and out["dau"]["lot_no"] == "26090509", out["dau"])
+    check("7: lot_mismatch flagged (seq 9 > count 2)", out["header"]["lot_mismatch"] is True
+          and out["header"]["lot_no"] == "26090509", out["header"])
     check("7: warning sentence with the lot as recorded", "26090509" in t and "không khớp số PO trong ngày" in t
           and "có thể đã sửa tay" in t, t)
     # 8. DJVN: ASSB traced like TMS; a line outside the declared list is unsupported
     out, t = _txt_serial("DJVN1", "ST-DJ-1")
-    check("8: ASSB traced with its worker", out["trang_thai"] == "ok" and "Fake Worker J1 (FAKE101)" in t, t)
+    check("8: ASSB traced with its worker", out["status"] == "ok" and "Fake Worker J1 (FAKE101)" in t, t)
     out, t = _txt_serial("DJVN1", "ST-DJ-2")
-    check("8: XYZB unsupported sentence with the reason", out["trang_thai"] == "chua_ho_tro"
+    check("8: XYZB unsupported sentence with the reason", out["status"] == "unsupported"
           and "chưa hỗ trợ truy vết serial" in t and "tem box" in t, t)
     # 9. Unknown serial -> not-found sentence naming the serial and factory
     out, t = _txt_serial("FAC01", "ST-UNKNOWN-1")
-    check("9: unknown serial sentence", out["trang_thai"] == "khong_tim_thay"
+    check("9: unknown serial sentence", out["status"] == "not_found"
           and "ST-UNKNOWN-1" in t and "FAC01" in t, t)
     # 10. en / ko renderings carry the same facts
     out, te = _txt_serial("FAC01", "ST-TMS-1", "en")
@@ -317,8 +317,8 @@ def dw_part():
     dw_reader._ket_noi = fake_kn
     try:
         out = asyncio.run(real_tv("FAC01", "ST-TMS-1"))
-        check("dw: truy_vet_serial ok through the real reader", out["trang_thai"] == "ok"
-              and len(out["buoc"]) == 2, out.get("trang_thai"))
+        check("dw: truy_vet_serial ok through the real reader", out["status"] == "ok"
+              and len(out["steps"]) == 2, out.get("status"))
         check("dw: every SQL run is in the serial whitelist",
               bool(conn.sql) and all(s in dw_reader.TRUY_VET_SERIAL_SQL for s in conn.sql), conn.sql[:1])
         conn.sql = []
@@ -396,7 +396,7 @@ async def fake_snapshot(factory):
 
 async def fake_serial(factory, ma):
     DW_CALLS.append((factory, ma))
-    return tvse.chuoi(factory, _run, ma)
+    return tvse.serial_chain(factory, _run, ma)
 
 
 class Dem:
