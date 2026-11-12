@@ -4,6 +4,11 @@ neither the KG resolver nor the catalogue resolves -> the ask-back names the
 phrase and lists the factory's real stations (code - station (equipment)),
 capped like nhieu_may. No machine is guessed, no MES call is made.
 
+V2: one line per station, from the loaded catalogue (workstation_name):
+station - N: first 3 codes by code, stations sorted case-insensitively,
+machines without a station on their own last line(s) labelled by equipment
+name; at most 10 station lines, more -> a more-stations line (vi/en/ko).
+
 Real chain 12/11 (TMS): a serial count through a leadwire welding station
 was answered with the generic "which machine?" question although the user
 had already named the station. Fixture names are made up (E54).
@@ -51,6 +56,29 @@ _DM = [
 _DM12 = [_row("ZZ-71%02d-0001" % i, "QX03-%03d" % i,
               "Welding M/C" if i % 2 else "Foam wash M/C") for i in range(12)]
 
+# V2 fixtures (made-up names/codes, E54).
+_DM_V2_12_4 = [
+    _row("ZZ-%03d-0001" % code, "QX04-%03d" % n, station)
+    for n, (code, station) in enumerate([
+        (801, "Welding M/C"), (802, "Welding M/C"), (803, "Welding M/C"),
+        (804, "Welding M/C"), (805, "Welding M/C"), (806, "Welding M/C"),
+        (807, "Foam wash M/C"), (808, "Foam wash M/C"), (809, "Foam wash M/C"),
+        (810, "Assembly"), (811, "Assembly"), (812, "Packing"),
+    ], start=1)
+]
+
+_DM_V2_13 = [
+    _row("ZZ-9%02d-0001" % i, "QX05-%03d" % i, "Station %02d" % i)
+    for i in range(1, 14)
+]
+
+_DM_V2_NONAME = [
+    _row("ZZ-821-0001", "QX06-001", "Welding M/C"),
+    _row("ZZ-822-0001", "QX06-002", None),
+    _row("ZZ-823-0001", "QX06-003", None),
+    _row("ZZ-824-0001", "", None),
+]
+
 PHRASE = "trạm hàn dây đồng"
 
 
@@ -96,7 +124,9 @@ async def _cong_doan_spy(fac, ma):
 
 
 def _texts(e):
-    return {lang: ktl.cau(e.ma, lang, **e.tham_so) for lang in ("vi", "en", "ko")}
+    # e.text() resolves callable params (the overflow suffix) per language,
+    # the same path app.py uses for the live answer.
+    return {lang: e.text(lang) for lang in ("vi", "en", "ko")}
 
 
 _OLD_GENERIC = {"vi": "cho máy nào", "en": "Which machine do you want",
@@ -110,12 +140,17 @@ def _check_station_list(name, e):
         check("%s %s names the phrase" % (name, lang), PHRASE in txt, txt)
         check("%s %s lists the welding station" % (name, lang), "Welding M/C" in txt, txt)
         check("%s %s lists the wash station" % (name, lang), "Foam wash M/C" in txt, txt)
-        check("%s %s lists a machine line" % (name, lang),
-              "• **ZZ-701-0001** — Welding M/C (QX02-010)" in txt, txt)
-        check("%s %s keeps the no-station line shape" % (name, lang),
-              "• **ZZ-704-0001** — QX02-040" in txt, txt)
+        check("%s %s lists one line per station with count + codes" % (name, lang),
+              "• Welding M/C — 2: ZZ-701-0001, ZZ-702-0001" in txt, txt)
+        check("%s %s lists the wash station count" % (name, lang),
+              "• Foam wash M/C — 1: ZZ-703-0001" in txt, txt)
+        check("%s %s keeps the no-station machine on its own last line" % (name, lang),
+              "• QX02-040 — 1: ZZ-704-0001" in txt, txt)
+        check("%s %s sorts stations, unnamed last" % (name, lang),
+              txt.index("Foam wash M/C") < txt.index("Welding M/C") < txt.index("QX02-040"), txt)
         check("%s %s has no generic which-machine question" % (name, lang),
               _OLD_GENERIC[lang] not in txt, txt)
+        check("%s %s has no V1 machine lines" % (name, lang), "• **" not in txt, txt)
 
 
 QUESTION = "trạm hàn dây đồng hôm nay có bao nhiêu serial"
@@ -151,10 +186,15 @@ def _case_kg_off():
         _DM_HOLDER["dm"] = list(_DM12)
         try:
             asyncio.run(dss.giai_may(QUESTION, "FAC01", [PHRASE]))
-            check("KG off: 12-station factory -> HoiLai", False, "no exception")
+            check("KG off: 12-machine factory -> HoiLai", False, "no exception")
         except dss.HoiLai as e:
-            txt = ktl.cau(e.ma, "vi", **e.tham_so)
-            check("KG off: station list capped at 10 lines", txt.count("• **") == 10, txt)
+            txt = e.text("vi")
+            lines = [ln for ln in txt.splitlines() if ln.startswith("• ")]
+            check("KG off: 12 machines / 2 stations -> 2 station lines", len(lines) == 2, txt)
+            check("KG off: welding station shows 6 machines, first 3 codes",
+                  "• Welding M/C — 6: ZZ-7101-0001, ZZ-7103-0001, ZZ-7105-0001" in txt, txt)
+            check("KG off: wash station shows 6 machines, first 3 codes",
+                  "• Foam wash M/C — 6: ZZ-7100-0001, ZZ-7102-0001, ZZ-7104-0001" in txt, txt)
     finally:
         _unpatch_unit(orig)
 
@@ -241,6 +281,77 @@ def _case_controls():
         _unpatch_unit(orig)
 
 
+def _v2_ask(dm):
+    _DM_HOLDER["dm"] = list(dm)
+    _MES["cong_doan"] = 0
+    orig = _patch_unit(_no_kg, _tim_empty)
+    try:
+        try:
+            asyncio.run(dss.giai_may(QUESTION, "FAC01", [PHRASE]))
+            return None
+        except dss.HoiLai as e:
+            return e
+    finally:
+        _unpatch_unit(orig)
+
+
+def _case_v2_station_lines():
+    e = _v2_ask(_DM_V2_12_4)
+    check("V2 12/4: unknown phrase -> HoiLai tram_khong_thay",
+          e is not None and e.ly_do == "tram_khong_thay", e.ly_do if e else "no exception")
+    if e is not None:
+        txts = _texts(e)
+        txt = txts["vi"]
+        lines = [ln for ln in txt.splitlines() if ln.startswith("• ")]
+        check("V2 12/4: exactly 4 station lines", len(lines) == 4, txt)
+        check("V2 12/4: welding line has 6 machines, first 3 codes",
+              "• Welding M/C — 6: ZZ-801-0001, ZZ-802-0001, ZZ-803-0001" in txt, txt)
+        check("V2 12/4: foam line has 3 machines",
+              "• Foam wash M/C — 3: ZZ-807-0001, ZZ-808-0001, ZZ-809-0001" in txt, txt)
+        check("V2 12/4: assembly line has 2 machines",
+              "• Assembly — 2: ZZ-810-0001, ZZ-811-0001" in txt, txt)
+        check("V2 12/4: fourth station is listed (V1 showed only the first 10 machines)",
+              "• Packing — 1: ZZ-812-0001" in txt, txt)
+        check("V2 12/4: stations sorted case-insensitively",
+              [ln.split(" — ")[0] for ln in lines] == ["• Assembly", "• Foam wash M/C", "• Packing", "• Welding M/C"], lines)
+        check("V2 12/4: no overflow line when 4 stations",
+              "trạm khác" not in txts["vi"] and "more stations" not in txts["en"], txts)
+    e = _v2_ask(_DM_V2_13)
+    check("V2 13 stations: unknown phrase -> HoiLai tram_khong_thay",
+          e is not None and e.ly_do == "tram_khong_thay", e.ly_do if e else "no exception")
+    if e is not None:
+        txts = _texts(e)
+        lines = [ln for ln in txts["vi"].splitlines() if ln.startswith("• ")]
+        check("V2 13 stations: capped at 10 station lines", len(lines) == 10, txts["vi"])
+        check("V2 13 stations: 11th station is not listed", "Station 11" not in txts["vi"], txts["vi"])
+        check("V2 13 stations: vi overflow says 3 more stations", "Còn 3 trạm khác." in txts["vi"], txts["vi"])
+        check("V2 13 stations: en overflow says 3 more stations", "There are 3 more stations." in txts["en"], txts["en"])
+        check("V2 13 stations: ko overflow says 3 more stations", "스테이션이 3개 더 있습니다." in txts["ko"], txts["ko"])
+    e = _v2_ask(_DM_V2_NONAME)
+    check("V2 unnamed: unknown phrase -> HoiLai tram_khong_thay",
+          e is not None and e.ly_do == "tram_khong_thay", e.ly_do if e else "no exception")
+    if e is not None:
+        txt = _texts(e)["vi"]
+        lines = [ln for ln in txt.splitlines() if ln.startswith("• ")]
+        check("V2 unnamed: named station first, unnamed last",
+              [ln.split(" — ")[0] for ln in lines] == ["• Welding M/C", "• QX06-002", "• QX06-003", "• ZZ-824-0001"], lines)
+        check("V2 unnamed: machine without a name falls back to its code",
+              "• ZZ-824-0001 — 1: ZZ-824-0001" in txt, txt)
+    e = _v2_ask([
+        _row("ZZ-831-0001", "QX07-001", "Welding M/C"),
+        _row("ZZ-831-0001", "QX07-001", "Welding M/C"),
+        _row("ZZ-832-0001", "QX07-002", "Welding M/C"),
+    ])
+    check("V2 duplicate code: unknown phrase -> HoiLai tram_khong_thay",
+          e is not None and e.ly_do == "tram_khong_thay", e.ly_do if e else "no exception")
+    if e is not None:
+        txt = _texts(e)["vi"]
+        lines = [ln for ln in txt.splitlines() if ln.startswith("• ")]
+        check("V2 duplicate code: one station line", len(lines) == 1, txt)
+        check("V2 duplicate code: a duplicated code is counted once",
+              "• Welding M/C — 2: ZZ-831-0001, ZZ-832-0001" in txt, txt)
+
+
 # --- end to end through POST /analyze (fake selector ticket, real plan path) -----
 
 def _case_e2e():
@@ -313,8 +424,9 @@ def _case_e2e():
               (b.get("intent") or {}).get("intent") == "clarify",
               (code, b.get("intent"), txt[:120]))
         check("e2e: chat_text names the phrase", PHRASE in txt, txt)
-        check("e2e: chat_text lists a real station line",
-              "• **ZZ-701-0001** — Welding M/C (QX02-010)" in txt, txt)
+        check("e2e: chat_text lists a real station line with its machine count",
+              "• Welding M/C — 2: ZZ-701-0001, ZZ-702-0001" in txt, txt)
+        check("e2e: chat_text has no V1 machine lines", "• **" not in txt, txt)
         check("e2e: chat_text has no generic which-machine question",
               "cho máy nào" not in txt, txt)
         check("e2e: one selector call", len(fs.CALLS) - n0 == 1, len(fs.CALLS) - n0)
@@ -334,6 +446,7 @@ if __name__ == "__main__":
     _case_kg_off()
     _case_kg_on()
     _case_controls()
+    _case_v2_station_lines()
     _case_e2e()
     print("%s — %d loi / %d ca" % ("HONG" if _FAILS else "DAT", len(_FAILS), _COUNT[0]))
     if _FAILS:

@@ -1673,7 +1673,7 @@ UNIT = [
     ("MUSE E138-R3 V4: end-to-end /analyze catalogue chain — fake selector returns a ticket, real select/adapter/validate/app, danh_muc receives list/parent/factory, 20 cases", ["tests/test_e138r3v4_analyze_e2e.py"], ""),
     ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
     ("3.1e: machine choice list names each machine's station (catalogue workstation_name)", ["tests/test_31e_station_in_choice.py"], ""),
-    ("31C: named station/machine phrase neither KG nor catalogue resolves -> ask-back names it + lists real stations, vi/en/ko, 56 cases", ["tests/test_31c_station_not_found.py"], ""),
+    ("31C: named station/machine phrase neither KG nor catalogue resolves -> ask-back names it + lists real stations, vi/en/ko, 97 cases", ["tests/test_31c_station_not_found.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
