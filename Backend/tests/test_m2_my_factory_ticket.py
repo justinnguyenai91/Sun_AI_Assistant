@@ -246,7 +246,7 @@ def main():
             pass
         cn.doc = real["doc"]
 
-    print("m2_my_factory_ticket: %d/%d DAT, %d SAI" % (n - fails, n, fails))
+    print("%s — %d loi / %d ca" % ("HONG" if fails else "DAT", fails, n))
     sys.exit(1 if fails else 0)
 
 
