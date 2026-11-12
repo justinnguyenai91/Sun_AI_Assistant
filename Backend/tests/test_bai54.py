@@ -342,11 +342,14 @@ for cau, loc in [("total loss quantity by line TMS yesterday", "en")]:
             check(nhan + ": /analyze 200 + no_permission token_hong, 0 luot MES",
                   code == 200 and b.get("error") == "no_permission" and not cap, (code, b.get("error"), tom(cap)))
             continue
-        check(nhan + ": /analyze 200, khong loi, >= 1 luot /process-defect",
-              code == 200 and b.get("error") is None and any("/process-defect" in c["path"] for c in cap),
+        # S2 merge (GS E166 point 2): total_loss_qty = defect_count + scrap_qty and scrap_qty has no MES source, so
+        # the M2 decision_engine rule answers mes_chua_co_api (rule 5: no partial number), never a defect table.
+        check(nhan + ": /analyze 200 + mes_chua_co_api, 0 luot /report",
+              code == 200 and b.get("error") == "mes_chua_co_api" and not any("/report" in c["path"] for c in cap),
               (code, b.get("error"), tom(cap)))
-        check(nhan + ": MOI luot MES mang Bearer <dung token>", cap and all(
+        check(nhan + ": MOI luot MES mang Bearer <dung token>", all(
             c["auth"] == "Bearer " + mong for c in cap), tom(cap))
+        check(nhan + ": response khong lo token", USER not in json.dumps(b, ensure_ascii=False), "")
 
 # ================================================================ C. auth_plan: nguon = context cua YEU CAU
 auth_plan._NGUOI_HOI.set(None)
