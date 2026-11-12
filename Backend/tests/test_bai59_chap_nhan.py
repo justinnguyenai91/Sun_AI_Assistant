@@ -1085,6 +1085,19 @@ for _f, _cnt in BASELINE_BO_SUNG_1BG1S2.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# 31C (M1, graded by S2): ko text of the station-not-found ask-back in the
+# shared source ai/khung_tra_loi.py (ds_tram_khong_thay). Same documented
+# exception as BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_31C = {
+    'ai/khung_tra_loi.py': {
+        'b1f89de9f9ed': 1,  # ds_tram_khong_thay
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_31C.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()
