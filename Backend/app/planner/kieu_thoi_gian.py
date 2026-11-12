@@ -1127,12 +1127,14 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
         else:
             raise HoiLai("ket_thuc_la")
         if gio_den <= gio_tu:
-            # End is "now" and the start the user named is still ahead today:
-            # the shift has not started yet, the same ask-back as the
-            # dau_ngay_lam_viec branch above. khung_dao is only for two marks
+            # End is "now" and the clock hour the user named is still ahead
+            # today. Before the working day starts (same mark as the
+            # dau_ngay_lam_viec branch) the shift has not started yet; once
+            # the day is running, the named hour is simply in the future
+            # (3.1a: "7h toi" asked at 16:40). khung_dao is only for two marks
             # the user named themselves in the wrong order.
             if kt in ("", "bay_gio") and ngay == hom_nay:
-                raise HoiLai("chua_vao_ca")
+                raise HoiLai("chua_vao_ca" if gio_bay_gio <= _GIO_MAC_DINH else "tuong_lai")
             raise HoiLai("khung_dao")
         if ngay == hom_nay and gio_tu >= gio_bay_gio:
             # A window whose BOTH ends the user named (kt == "gio") and
