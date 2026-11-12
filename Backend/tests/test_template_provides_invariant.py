@@ -238,4 +238,3 @@ check("scan mutation M3: retired suspect_score claim on the root-cause template 
 if __name__ == "__main__":
     print("DAT — 0 loi / %d ca" % CA[0] if not LOI else "HONG — %d loi / %d ca" % (len(LOI), CA[0]))
     sys.exit(1 if LOI else 0)
-

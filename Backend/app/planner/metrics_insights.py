@@ -90,7 +90,7 @@ class MetricsComputer:
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            # Row da co chi so tinh san -> khong ghi de (tinh tu truong hang, khong phai tu provides cua template)
+            # Row already carries the computed metric -> keep it (taken from the row fields, not from the template provides)
             for key, fn in (("plan_attainment_percent", MetricsComputer.compute_achievement_rate),
                             ("defect_percent", MetricsComputer.compute_defect_rate),
                             ("yield_percent", MetricsComputer.compute_yield_rate)):
