@@ -1288,6 +1288,8 @@ UNIT = [
      "điều khiển / > 100 ký tự, SQL ngoài danh sách trắng bị chặn, 'có thể đã dùng' + NCC theo vật tư, bị cắt / "
      "không tìm thấy / không nối được, FAC01 không thấy DJVN1, cổng kho hỏng → đường cũ, 0 lượt LLM",
      ["tests/test_truy_vet_chat.py"], ""),
+    ("KHOAN-412 V2 (A) — tang du lieu truy vet serial goi thang ham: E178 noi scan_id sang fact_production_scan, DJVN danh sach khai bao [ASSB, ARMB], dem PO theo ngay quet gio VN khong plan_date",
+     ["tests/test_412_data_layer.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
     ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
@@ -1662,6 +1664,7 @@ UNIT = [
     ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("E168: HR person columns — only worker_name/worker_code, only in an HR person table; other HR columns stay forbidden, no core SQL reads raw HR", ["tests/test_e168_hr_columns.py"], ""),
+    ("KHOAN-412 (A): khoa kho cho bang fact_shift_workforce — tap cot dung phep, moi cot cam them vao la bi forbidden_column bat, worker_name/worker_code khong o bang khac, _check tinh lai doc lap EXCEPT ALL hai chieu", ["tests/test_412_warehouse_locks.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),

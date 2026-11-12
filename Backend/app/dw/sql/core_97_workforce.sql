@@ -33,3 +33,35 @@ LEFT JOIN (SELECT line_id, i_factory_code, min(i_code) AS i_code
 WHERE :wf_filter
 GROUP BY w.i_line_id, w.i_work_date::date;
 CREATE INDEX ON mes_core_new.fact_line_workforce (line_id, date);
+
+-- KHOAN-412 (7.5, GS E168/E169): NGUOI DUOC PHAN CONG THEO PROCESS x NGAY LAM VIEC x MA CA x NGUOI
+-- (fact_shift_workforce) — bang HR person DUY NHAT cua mes_core (build_core.HR_PERSON_TABLES, cho duy
+-- nhat duoc them vao danh sach do). Nguon: t_md_daily_workforce_info (dong phan cong, loc :wf_filter
+-- nhu fact_line_workforce) noi t_hr_employee CHI de lay hai cot nguoi da duyet: worker_code =
+-- t_hr_employee.i_code, worker_name = t_hr_employee.i_name. i_hr_employee_id chi la khoa noi trong
+-- cau nay, KHONG bao gio ra cot; moi cot HR khac bi FORBIDDEN_BY_TABLE + HR_PERSON_TABLE_FORBIDDEN chan.
+-- Khoa dong: (factory_code, process_id, work_date, shift_code, worker_code) — mot dong la mot nguoi
+-- duoc phan cong vao mot cong doan trong mot ca cua mot ngay lam viec. Ma line / process gom bang
+-- min(i_code) tren danh muc gom khoa nhu fact_line_workforce (danh muc trung khoa khong nhan dong).
+CREATE TABLE mes_core_new.fact_shift_workforce AS
+SELECT w.i_factory_code              AS factory,
+       w.i_line_id                   AS line_id,
+       min(ln.i_code)                AS line_code,
+       w.process_id                  AS process_id,
+       min(p.i_code)                 AS process_code,
+       w.i_work_date::date           AS work_date,
+       w.i_shift                     AS shift_code,
+       e.i_code                      AS worker_code,
+       e.i_name                      AS worker_name
+FROM public.t_md_daily_workforce_info w
+JOIN public.t_hr_employee e
+  ON e.i_hr_employee_id = w.i_hr_employee_id AND e.i_factory_code = w.i_hr_employee_factory_code
+LEFT JOIN (SELECT line_id, i_factory_code, min(i_code) AS i_code
+           FROM public.t_md_line GROUP BY line_id, i_factory_code) ln
+       ON ln.line_id = w.i_line_id AND ln.i_factory_code = w.i_line_code
+LEFT JOIN (SELECT process_id, i_factory_code, min(i_code) AS i_code
+           FROM public.t_md_process GROUP BY process_id, i_factory_code) p
+       ON p.process_id = w.process_id AND p.i_factory_code = w.i_factory_code
+WHERE :wf_filter AND w.i_hr_employee_id IS NOT NULL
+GROUP BY w.i_factory_code, w.i_line_id, w.process_id, w.i_work_date::date, w.i_shift, e.i_code, e.i_name;
+CREATE INDEX ON mes_core_new.fact_shift_workforce (factory, process_id, work_date, shift_code);
