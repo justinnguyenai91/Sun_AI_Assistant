@@ -739,6 +739,32 @@ class ContextManager:
         _span = _khung.get("nha_may_nguyen_van") if isinstance(_khung, dict) else None
         _co_span = bool(_span.strip()) if isinstance(_span, str) else bool(
             isinstance(_span, (list, tuple)) and any(isinstance(x, str) and x.strip() for x in _span))
+        if not _co_span:
+            # E158-B102: the schema path never carries "khung" on the semantic
+            # plan (to_semantic_plan builds params only), so the span above
+            # can never be seen here. The validated turn frame carries the
+            # same evidence instead: its resolved factory codes exist exactly
+            # when the ticket named a factory the question confirms. A
+            # template-path turn has no frame, so its request-context factory
+            # still does not become session context.
+            _frame = _turn_frame()
+            _frame_codes = _frame.get("nha_may") if isinstance(_frame, dict) else None
+            _co_span = bool(isinstance(_frame_codes, list)
+                            and any(isinstance(x, str) and x.strip() for x in _frame_codes))
+        if not _co_span:
+            # E158-B102: a multi-factory turn names no factory in its
+            # question (the factories come from the request's factoryCodes),
+            # but its scope IS the turn's confirmed scope: the planner fanned
+            # out to exactly those factories and the chot plan is the first
+            # factory's (B102b v2). The first scope code is the turn's
+            # primary factory. A single-factory template fill carries no
+            # scope list, so it still does not become session context.
+            _fcs = execution_plan.get("_pham_vi_nha_may") if isinstance(execution_plan, dict) else None
+            _plan_filters = execution_plan.get("filters") if isinstance(execution_plan, dict) else None
+            _fc0 = _plan_filters.get("factoryCode") if isinstance(_plan_filters, dict) else None
+            _co_span = bool(isinstance(_fcs, (list, tuple)) and len(_fcs) > 1
+                            and isinstance(_fc0, str) and _fc0.strip()
+                            and str(_fcs[0]).strip().upper() == _fc0.strip().upper())
         filters = execution_plan.get("filters", {})
         if _la_du_lieu and _co_span and filters.get("factoryCode"):
             updates["factory_code"] = filters["factoryCode"]

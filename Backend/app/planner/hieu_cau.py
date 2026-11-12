@@ -147,6 +147,14 @@ def _cac_khop_ranh_tu(g: str, cau: str) -> List["re.Match"]:
     if hai and _HANGUL.match(g[-1]):
         tro = _tro_tu_han(tuple(_chuoi_list(_khung_ontology().get("tro_tu_han"))))
         phai = r"(?=%s(?!\w))" % tro if tro else phai
+    elif phai:
+        # E158-B102: a Latin/digit token ending where a Korean particle
+        # attaches ("DJVN은요?") is the same boundary shape as the 2-char
+        # Hangul case above: the particle belongs to the eojeol, so (?!\w)
+        # alone rejects it although the token ends there. A non-particle
+        # Hangul syllable after the token still rejects, as before.
+        tro = tro_tu_han_nhom()
+        phai = r"(?=%s(?!\w))" % tro if tro else phai
     return list(re.finditer(trai + re.escape(g) + phai, cau))
 
 

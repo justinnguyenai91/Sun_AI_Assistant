@@ -42,6 +42,7 @@ if not ONE_BRAIN:
     os.environ["TOOL_SCHEMA_ENABLED"] = "false"
 import _fake_selector as fs  # noqa: E402
 import _mig_plan as mp  # noqa: E402
+import _ticket_plan as _tp  # noqa: E402  (E158: fake selector answers tickets, like prod)
 
 # MES tung luot: ("ok", None) | ("http", ma) | ("loi", ten lop httpx) | ("quyen", (ma, statusCode))
 OK, H599, H404, H500 = ("ok", None), ("http", 599), ("http", 404), ("http", 500)
@@ -305,7 +306,7 @@ def main(chon):
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
     if ONE_BRAIN:
-        fs.install(lambda q: CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q))
+        fs.install(lambda q: _tp.to_ticket(CHAIN_PLANS.get((CUR[0], q)) or PLANS.get(q)))
     # Record every selector call: the exact question it was asked and the full
     # user prompt (NGU CANH + HISTORY window + CAU HOI), for the (a)/(b) checks.
     SEL_PROMPTS = []
