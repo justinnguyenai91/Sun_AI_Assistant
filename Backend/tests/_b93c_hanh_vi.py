@@ -28,10 +28,12 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b93c", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b93c:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 CAU = {
     "sl": {"vi": "sản lượng TMS tháng 9/2026", "en": "show the production output at TMS for September 2026",
@@ -45,6 +47,21 @@ CAU = {
             "en": "show the defect rate by line at TMS for September 2026",
             "ko": "TMS 2026년 9월 라인별 불량률 보여줘"}, 
 }
+
+# 1B gate F (E158): frame ticket thay selector gia; thang 9/2026 dat ten.
+# "ty le loi" = defect_percent (duong join); dung may nhom theo may (equipment).
+# E158 V2: vi month/year split (see _b93_mes_loi_http_hanh_vi.py): the whole "tháng 9/2026"
+# string in thang_nguyen_van is misread by a pre-04/11 _parse_truong on the snapshot tree.
+_T9 = {"vi": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en": mp.named("September 2026"), "ko": mp.named("2026년 9월")}
+_PLANS = {}
+for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, None),
+                               ("dung", "dung_may", "equipment", None),
+                               ("loi", "loi", "line", ["defect_percent"])):
+    for _loc in ("vi", "en", "ko"):
+        _kw = {"gb": _gb} if _gb else {}
+        if _cs:
+            _kw["cs"] = _cs
+        _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T9[_loc], nm="TMS", **_kw)
 # Than HTML cua proxy LAP LAI token + query (kieu trang loi nginx/WAF) -> log khong duoc chua
 HTML = ("<html><head><title>502 Bad Gateway</title></head><body>upstream %s Authorization: Bearer %s "
         "?token=%s</body></html>")
@@ -66,6 +83,7 @@ def main():
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
 
     MODE = ["ok"]
     GOI = []
@@ -127,6 +145,8 @@ def main():
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()

@@ -32,10 +32,12 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b93-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b93:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 CAU = {
     "nhap": {"vi": "nhập kho mua hàng TMS tháng 9/2026",
@@ -45,6 +47,18 @@ CAU = {
              "en": "show the goods issue at TMS for October 2026",
              "ko": "TMS 2026년 10월 goods issue 보여줘"},
 }
+
+# 1B gate F (E158): frame ticket thay selector gia; nhap/xuat kho chi so plan_qty.
+# E158 V2: vi month/year are split pieces (month="tháng 9", year="2026"), the faithful LLM frame
+# (see _fake_selector.named docstring). mp.named puts the whole "tháng 9/2026" string into
+# thang_nguyen_van, which the pre-04/11 _parse_truong on 02cfdfa reads as day 9 + month 20
+# instead of the whole month, so the ok-case body differed from the snapshot (vi only).
+_T = {"vi9": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en9": mp.named("September 2026"), "ko9": mp.named("2026년 9월"),
+      "vi10": fs.named("tháng 10/2026", month="tháng 10", year="2026"), "en10": mp.named("October 2026"), "ko10": mp.named("2026년 10월")}
+_PLANS = {}
+for _loai, _tool, _th in (("nhap", "nhap_kho", "9"), ("xuat", "xuat_kho", "10")):
+    for _loc, _k in (("vi", "vi"), ("en", "en"), ("ko", "ko")):
+        _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T[_k + _th], nm="TMS", cs=["plan_qty"])
 
 # (ten, kieu MES, gia tri) — kieu: http (ma), loi (ten lop httpx), quyen (ma, statusCode)
 KIEU = [("h404", "http", 404), ("h500", "http", 500), ("h502", "http", 502), ("h503", "http", 503),
@@ -73,6 +87,7 @@ def main(chon):
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
 
     MODE = [("ok", None)]
     GOI = []
@@ -142,6 +157,8 @@ def main(chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()

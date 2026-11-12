@@ -223,6 +223,11 @@ if not DOT_BIEN_CON and kq:
         shutil.copy(PROBE, os.path.join(cay_goc, "tests"))
         # B111-t1: probe import helper _goi_analyze (ban goc chua co) -> chep kem helper
         shutil.copy(os.path.join(BACKEND, "tests", "_goi_analyze.py"), os.path.join(cay_goc, "tests"))
+        # E158 V2: probe V1 imports _fake_selector + _mig_plan, which the e032142 tree
+        # does not have yet -> without these copies the probe crashes on import and
+        # section C reports only "C probe chay duoc tren e032142 -> None".
+        for _h in ("_fake_selector.py", "_mig_plan.py"):
+            shutil.copy(os.path.join(BACKEND, "tests", _h), os.path.join(cay_goc, "tests"))
         g = probe(cay_goc)
         check("C probe chay duoc tren %s" % GOC, g is not None)
         if g:

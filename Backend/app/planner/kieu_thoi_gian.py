@@ -287,6 +287,26 @@ def _parse_truong(s: Any, vai_tro: Optional[str]) -> Dict[str, int]:
     if not isinstance(s, str) or not s.strip():
         return {}
     t = s.strip().lower()
+    # E158 V2 (general rule, no regex): an ISO date 'YYYY-MM-DD' / 'YYYY-MM'
+    # (also 'YYYY/MM/DD' / 'YYYY/MM') is a full absolute date. Before, only
+    # the year was read (the rest fell into the number path), so month/day
+    # were lost and doi_moc returned an empty range, making the app ask for
+    # the period again even though the LLM had given both ends (e.g. the ko
+    # question '2026-10-01 ... 2026-10-05'). Split the whitespace tokens on
+    # the separators and validate with date.fromisoformat; anything that does
+    # not split into digit parts with a 4-digit first part falls through to
+    # the old path below ('9/2026' keeps its month/year slash reading).
+    for _tok in t.split():
+        _tok = _tok.strip(".,;:()[]{}")
+        _parts = _tok.replace("/", "-").split("-")
+        if 2 <= len(_parts) <= 3 and len(_parts[0]) == 4 and all(p.isdigit() for p in _parts):
+            try:
+                _d = date.fromisoformat("-".join(_parts) + ("-01" if len(_parts) == 2 else ""))
+            except ValueError:
+                continue
+            if len(_parts) == 2:
+                return {"nam": _d.year, "thang": _d.month}
+            return {"nam": _d.year, "thang": _d.month, "ngay": _d.day}
     # Digit groups are whole numbers: '9/2026' is month/year, never day 9 + month 20 (prefix of the year).
     m = re.search(r"(?<!\d)(\d{1,2})\s*/\s*(\d{1,2})(?:\s*/\s*(\d{4}))?(?!\d)", t)
     if m:

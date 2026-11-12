@@ -380,9 +380,47 @@ def _metrics_beyond_default(entity: str, action: str, group_by, frame_metrics: l
     if not wanted:
         return None
     default = qb.find_template_with_metrics(entity, action, group_by, None)
-    missing = [m for m in wanted if not _template_provides_metric(qb, default, m)
-               and _metric_available(qb, entity, m, action)]
-    return missing or None
+    beyond = []
+    unanswerable = []
+    for m in wanted:
+        if _template_provides_metric(qb, default, m):
+            continue
+        if _metric_available(qb, entity, m, action):
+            beyond.append(m)
+        else:
+            unanswerable.append(m)
+    if unanswerable:
+        # E158 V2 (narrowing): carry only the unanswerable metrics that belong
+        # to this entity's own question. A metric of another entity is that
+        # other entity's question, not this one: e.g. defect_count on a
+        # root_cause (hoi_sau) plan is the service's evidence for ranking
+        # suspects, not an unanswerable statistic question, so the old path
+        # keeps it and cause / follow-up / trace questions keep their service
+        # route instead of mes_chua_co_api with zero MES calls.
+        _belonging = [m for m in unanswerable if _metric_belongs_to_entity(m, entity)]
+        if _belonging:
+            return _belonging
+    return beyond or None
+
+
+def _metric_belongs_to_entity(metric: str, entity: str) -> bool:
+    """True when the metric is this entity's own question: its ontology entity
+    is the plan entity, or (computed metric) one of its formula dependencies
+    belongs to the plan entity (total_loss_qty = defect_count + scrap_qty is
+    a defect question even though its own entity is production)."""
+    cfg = _ontology_metrics()
+    mdef = cfg.get(metric)
+    if not isinstance(mdef, dict):
+        return False
+    if str(mdef.get("entity") or "") == entity:
+        return True
+    deps = mdef.get("depends_on")
+    if isinstance(deps, list):
+        for dep in deps:
+            ddef = cfg.get(str(dep).strip())
+            if isinstance(ddef, dict) and str(ddef.get("entity") or "") == entity:
+                return True
+    return False
 
 
 def _period_unit_group_by(entity: str, action: str, metrics: list, filters: Dict[str, Any]):

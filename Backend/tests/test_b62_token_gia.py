@@ -52,7 +52,7 @@ os.environ.update({
     "REDIS_ENABLED": "false",
     # muc 7 goi /analyze, /files/mes qua TestClient: khoa API Sun gia, DB tat, khong Groq
     "API_KEYS": "khoa-api-sun-b62-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b62:x@127.0.0.1:1/khong_co",
 })
 
@@ -508,6 +508,9 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters.errors import MesAuthError  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F)
+import _mig_plan as mp  # noqa: E402  (1B gate F)
 
 API_KEY = os.environ["API_KEYS"]
 PO = "/productionOrder/search"
@@ -564,6 +567,18 @@ _GOC7 = {"has_keys": groq_keys.has_keys, "chat_async": groq_keys.chat_async, "pa
          "route": llm_router.route_llm}
 groq_keys.has_keys = lambda: True
 groq_keys.chat_async = _groq_cam
+
+
+def _range(tu, den):
+    return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+            "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+
+# 1B gate F (E158): the ONE selector call of a turn is faked with the plan a correct LLM returns;
+# everything after it (rule params, token check, MES adapters) stays real. Other LLM calls still raise.
+_PLANS = {CAU: mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS")}
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+ts.ENABLED = True
 appmod.intent_parser.parse = _intent_gia
 synthesis.generate_analysis = _phan_tich_gia
 appmod.context_manager = _Ctx()

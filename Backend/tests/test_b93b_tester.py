@@ -60,6 +60,24 @@ LOAI = ("sl", "oee", "dung", "loi")
 LOC = ("vi", "en", "ko")
 
 
+def _lam_plans():
+    # 1B gate F (E158): frame ticket thay selector gia; thang 9/2026 dat ten.
+    # "ty le loi" = defect_percent (duong join); dung may nhom theo may (equipment).
+    import _fake_selector as fs
+    import _mig_plan as mp
+    _T9 = {"vi": mp.named("tháng 9/2026"), "en": mp.named("September 2026"), "ko": mp.named("2026년 9월")}
+    _PLANS = {}
+    for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, None),
+                                   ("dung", "dung_may", "equipment", None),
+                                   ("loi", "loi", "line", ["defect_percent"])):
+        for _loc in LOC:
+            _kw = {"gb": _gb} if _gb else {}
+            if _cs:
+                _kw["cs"] = _cs
+            _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T9[_loc], nm="TMS", **_kw)
+    return fs, _PLANS
+
+
 def danh_sach_ca():
     """(ten, loai, loc, kich_ban, token_nguoi_hoi, che_do). kich_ban: list cac luot MES (mot luot / mot request)."""
     ca = []
@@ -106,7 +124,7 @@ def probe(backend, chon, che_do):
         "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
         "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
         "API_KEYS": "khoa-api-sun-b93bt", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+        "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
         "DATABASE_URL": "postgresql://b93bt:x@127.0.0.1:1/khong_co",
     })
     sys.path.insert(0, backend)
@@ -217,6 +235,9 @@ def probe(backend, chon, che_do):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    _fs, _PLANS = _lam_plans()  # import sau khi backend da len sys.path (fs tu import app)
+    _fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+    tool_selector.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()

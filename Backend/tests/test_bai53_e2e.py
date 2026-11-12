@@ -28,7 +28,7 @@ os.environ.update({
                                          "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-bai53e2e", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://bai53:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_API_TOKEN"]:
@@ -57,6 +57,9 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_api_adapter, mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F)
+import _mig_plan as mp  # noqa: E402  (1B gate F)
 
 fails = 0
 total = 0
@@ -150,6 +153,18 @@ def hoi(cau, ctx_them):
 
 CAU = ["hàng phế theo line TMS hôm qua", "tổng lượng mất TMS hôm qua", "takt time theo line TMS hôm qua",
        "total loss quantity by line TMS yesterday"]
+
+# 1B gate F (E158): chi so ontology khong template nao `provides` -> nhanh mes_chua_co_api.
+_HQ = fs.calendar("hôm qua", "ngay", "truoc")
+_YD = fs.calendar("yesterday", "ngay", "truoc")
+_PLANS = {
+    "hàng phế theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["scrap_qty"]),
+    "tổng lượng mất TMS hôm qua": mp.plan("loi", "TMS", _HQ, nm="TMS", cs=["total_loss_qty"]),
+    "takt time theo line TMS hôm qua": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS", cs=["takt_time"]),
+    "total loss quantity by line TMS yesterday": mp.plan("loi", "TMS", _YD, gb="line", nm="TMS", cs=["total_loss_qty"]),
+}
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+ts.ENABLED = True
 for cau in CAU:
     for ten, ctx, mong in (("token nguoi hoi (mesToken)", {"mesToken": USER}, USER),
                            ("token nguoi hoi 'Bearer x' (mes_token)", {"mes_token": "Bearer " + USER}, USER),

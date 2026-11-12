@@ -54,7 +54,7 @@ os.environ.update({
                                          "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-bai53t", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://bai53t:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + [
@@ -102,6 +102,9 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import mes_api_adapter, mes_gateway, mes_token  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
 
 fails = 0
 total = 0
@@ -271,6 +274,24 @@ CAU = [
     ("sản lượng theo line TMS hôm qua", "vi", [("GET", "/productionOrder/search"),
                                                ("GET", "/api/rest/v1/production/search-v2")]),
 ]
+# 1B gate F (E158): frame ticket thay selector gia; chi so khong template nao
+# `provides` (scrap_qty, total_loss_qty, takt_time) -> nhanh mes_chua_co_api.
+# "loi theo line": duong legacy dung join defect_percent (mac dinh decide)
+# nen frame dat cs=[defect_percent]; frame defect_count chi ra luot defect don.
+_HQ = fs.calendar("hôm qua", "ngay", "truoc")
+_TUAN_TRUOC = {"kieu": "ky_lich", "nguyen_van": "tuần trước", "don_vi": "tuan", "vi_tri": "truoc"}
+_PLANS = {
+    "hàng phế theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["scrap_qty"]),
+    "total loss quantity by line TMS yesterday": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["total_loss_qty"]),
+    "lỗi công đoạn theo ngày TMS tuần trước": mp.plan("loi", "TMS", _TUAN_TRUOC, gb="date", nm="TMS"),
+    "lỗi theo line TMS hôm qua": mp.plan("loi", "TMS", _HQ, gb="line", nm="TMS", cs=["defect_percent"]),
+    "OEE theo line TMS hôm qua": mp.plan("oee", "TMS", _HQ, gb="line", nm="TMS"),
+    "tồn kho TMS hôm nay": mp.plan("ton_kho", "TMS", fs.calendar("hôm nay", "ngay", "hien_tai"), nm="TMS", cs=[]),
+    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS"),
+    "sản lượng theo line TMS hôm qua": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS"),
+}
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+ts.ENABLED = True
 CAU_CHUA_CO = {c for c, _, can in CAU if can == "chua_co_api"}
 NGU_CANH = [("mesToken", {"mesToken": USER}, USER),
             ("mes_token 'Bearer x'", {"mes_token": "Bearer " + USER}, USER),

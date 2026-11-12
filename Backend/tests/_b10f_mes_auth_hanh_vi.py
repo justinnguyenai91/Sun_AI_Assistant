@@ -30,10 +30,33 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b62e-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b62e:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
+
+
+def _range(tu, den):
+    return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+            "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+
+# 1B gate F (E158): frame ticket thay selector gia; cau hoi co hau to " " + "b"*n nen khop theo tien to.
+_PLANS = {
+    "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026": mp.plan(
+        "san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS"),
+    "What is the production output by line at TMS yesterday please": mp.plan(
+        "san_luong", "TMS", fs.calendar("yesterday", "ngay", "truoc"), gb="line", nm="TMS"),
+}
+
+
+def _reply(q):
+    for _stem, _plan in _PLANS.items():
+        if q == _stem or q.startswith(_stem + " "):
+            return _plan
+    return None
 
 # (ten ca, http status MES, statusCode MES, co token nguoi hoi, locale)
 CA = [
@@ -79,6 +102,7 @@ def main():
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
     from app.usage import meter
 
     class _Ctx:
@@ -114,6 +138,8 @@ def main():
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    fs.install(_reply)  # after the Groq stub: it wraps chat_async
+    ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()

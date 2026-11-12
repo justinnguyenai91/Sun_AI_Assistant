@@ -33,7 +33,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "MES_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://hf:x@127.0.0.1:1/khong_co",
 })
 BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -70,6 +70,9 @@ from app import app as appmod  # noqa: E402
 from app import chong_gui_dup, history  # noqa: E402
 from app.adapters import auth_plan, errors, mes_gateway, mes_token  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402  (1B gate F)
+import _mig_plan as mp  # noqa: E402  (1B gate F)
 from app.cache import redis_cache  # noqa: E402
 
 DAT = 0
@@ -178,6 +181,17 @@ _root.setLevel(logging.DEBUG)
 
 client = TestClient(appmod.app, raise_server_exceptions=False)
 CAU_SO = "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026"
+
+
+def _range(tu, den):
+    return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+            "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+
+# 1B gate F (E158): chi cau so lieu co phieu; cau chao roi ve _groq_ghi (ghi + nem loi) nhu mau b111.
+_PLANS = {CAU_SO: mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS")}
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+ts.ENABLED = True
 
 
 def hoi(ctx_them, cau=CAU_SO, xoa=True):

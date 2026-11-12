@@ -38,15 +38,34 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b93d", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b93d:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
 
 CAU = {
     "sl": {"vi": "sản lượng TMS tháng 9/2026", "en": "show the production output at TMS for September 2026"},
     "oee": {"vi": "OEE TMS tháng 9/2026", "en": "show OEE at TMS for September 2026"},
 }
+
+# 1B gate F (E158): frame ticket thay selector gia; thang 9/2026 dat ten.
+# Cau hoi co hau to " " + "b"*n (cache-buster) nen khop theo tien to.
+# E158 V2: vi month/year split (see _b93_mes_loi_http_hanh_vi.py): the whole "tháng 9/2026"
+# string in thang_nguyen_van is misread by the pre-04/11 _parse_truong on e032142.
+_T9 = {"vi": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en": mp.named("September 2026")}
+_PLANS = {}
+for _loai, _tool in (("sl", "san_luong"), ("oee", "oee")):
+    for _loc in ("vi", "en"):
+        _PLANS[CAU[_loai][_loc]] = mp.plan(_tool, "TMS", _T9[_loc], nm="TMS")
+
+
+def _reply(q):
+    for _stem, _plan in _PLANS.items():
+        if q == _stem or q.startswith(_stem + " "):
+            return _plan
+    return None
 
 
 def _vang(auth, url):
@@ -111,6 +130,7 @@ def main():
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
     from app.usage import meter
 
     MODE = [None]  # (status, kieu) hoac None = 200 JSON rong
@@ -187,6 +207,8 @@ def main():
     meter.record = _rec
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    fs.install(_reply)  # after the Groq stub: it wraps chat_async
+    ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     ctxm = _Ctx()

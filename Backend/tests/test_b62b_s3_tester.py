@@ -31,7 +31,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-s3-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://s3:x@127.0.0.1:1/khong_co",
 })
 for _k in [k for k in os.environ if k.startswith("MES_FACTORY_BASE_URL_")] + ["MES_FACTORY_ROUTES",
@@ -114,6 +114,9 @@ def _chay():
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
+    import _fake_selector as fs  # 1B gate F
+    import _mig_plan as mp  # 1B gate F
     from app.usage import meter
 
     LUU = []
@@ -156,6 +159,29 @@ def _chay():
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+
+    def _range(tu, den):
+        return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+                "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+    _PLANS = {
+        CAU["vi"]: mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS"),
+        CAU["fr"]: mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS"),
+        CAU["en"]: mp.plan("san_luong", "TMS", fs.calendar("yesterday", "ngay", "truoc"), gb="line", nm="TMS"),
+        CAU["ko"]: mp.plan("san_luong", "TMS", {"kieu": "khoang", "nguyen_van": "2026-10-01 부터 2026-10-05 까지",
+                                                "tu": fs.named("2026-10-01", day="2026-10-01"),
+                                                "den": fs.named("2026-10-05", day="2026-10-05")}, gb="line", nm="TMS"),
+        CAU["vi"].replace("TMS", "DJVN"): mp.plan("san_luong", "DJVN", _range("01/10/2026", "05/10/2026"), gb="line", nm="DJVN"),
+    }
+
+    def _selector_reply(q):  # hau to " g1"/" dup"/...: khop theo than cau
+        for stem, plan in _PLANS.items():
+            if q == stem or q.startswith(stem + " "):
+                return plan
+        return None
+
+    fs.install(_selector_reply)  # 1B gate F (E158): phieu selector; LLM khac van _cam (nem loi)
+    ts.ENABLED = True
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
     appmod.context_manager = _Ctx()
@@ -434,6 +460,11 @@ def _dot_bien(ds):
         shutil.copy(os.path.abspath(__file__), os.path.join(tmp, "Backend", "tests"))
         # B111-t1: test nay import helper _goi_analyze -> ban sao dot bien can co helper
         shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
+                    os.path.join(tmp, "Backend", "tests"))
+        # E158: test nay import _fake_selector + _mig_plan (phieu 1B gate F) -> chep kem
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_fake_selector.py"),
+                    os.path.join(tmp, "Backend", "tests"))
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_mig_plan.py"),
                     os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)

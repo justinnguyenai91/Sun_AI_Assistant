@@ -27,7 +27,7 @@ os.environ.update({
                                          "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC, "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-bai55t", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://bai55:x@127.0.0.1:1/khong_co", "EXTERNAL_API_RETRIES": "1",
     "EXTERNAL_API_PREFIX": "/api/rest/v1",
 })
@@ -65,6 +65,9 @@ from app import app as appmod  # noqa: E402
 from app import history  # noqa: E402
 from app.adapters import errors, mes_api_adapter, mes_gateway  # noqa: E402
 from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _mig_plan as mp  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
 
 fails = 0
 total = 0
@@ -249,6 +252,20 @@ MES_LOI = {
 }
 CAU = [("sản lượng TMS hôm qua theo line", "vi"), ("nhập kho TMS hôm qua", "vi"),
        ("production quantity by line TMS yesterday", "en"), ("tồn kho TMS hiện tại", "vi")]
+# 1B gate F (E158): frame ticket thay selector gia. Ton kho can ky co from/to
+# (NO_PERIOD -> khong luot MES, loi la khong thanh 500); "hien tai" = hom nay.
+_HQ = fs.calendar("hôm qua", "ngay", "truoc")
+_YD = fs.calendar("yesterday", "ngay", "truoc")
+_HT = fs.calendar("hiện tại", "ngay", "hien_tai")
+_PLANS = {
+    "sản lượng TMS hôm qua theo line": mp.plan("san_luong", "TMS", _HQ, gb="line", nm="TMS"),
+    "nhập kho TMS hôm qua": mp.plan("nhap_kho", "TMS", _HQ, nm="TMS"),
+    "production quantity by line TMS yesterday": mp.plan("san_luong", "TMS", _YD, gb="line", nm="TMS"),
+    "tồn kho TMS hiện tại": mp.plan("ton_kho", "TMS", _HT, nm="TMS", cs=[]),
+    "OEE TMS hôm qua": mp.plan("oee", "TMS", _HQ, nm="TMS"),
+}
+fs.install(lambda q: _PLANS.get(q))  # after the Groq stub: it wraps chat_async
+ts.ENABLED = True
 for cau, loc in CAU:
     for ten, f in MES_LOI.items():
         for tn, ctx in (("token ng.hoi", {"mesToken": USER}), ("dich vu", {})):

@@ -43,7 +43,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-b62c-khong-phai-mes", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://b62c:x@127.0.0.1:1/khong_co",
 })
 sys.path.insert(0, BACKEND)
@@ -99,6 +99,9 @@ def _chay_chinh():
     from app import app as appmod
     from app import history
     from app.ai import groq_keys, llm_router, synthesis
+    from app.planner import tool_selector as ts
+    import _fake_selector as fs  # 1B gate F
+    import _mig_plan as mp  # 1B gate F
     from app.usage import meter
 
     LUU = []
@@ -153,6 +156,20 @@ def _chay_chinh():
     client = TestClient(appmod.app, raise_server_exceptions=False)
     KEY = os.environ["API_KEYS"]
     CAU = "sản lượng theo line TMS từ 01/10/2026 đến 05/10/2026"
+
+    def _range(tu, den):
+        return {"kieu": "khoang", "nguyen_van": "từ %s đến %s" % (tu, den),
+                "tu": fs.named(tu, day=tu), "den": fs.named(den, day=den)}
+
+    _PLAN = mp.plan("san_luong", "TMS", _range("01/10/2026", "05/10/2026"), gb="line", nm="TMS")
+
+    def _selector_reply(q):  # moi cau hoi deu la CAU + hau to (" d"*n, " gd", " ab", " cd")
+        if q == CAU or q.startswith(CAU + " "):
+            return _PLAN
+        return None
+
+    fs.install(_selector_reply)  # 1B gate F (E158): phieu selector; LLM khac van _cam (nem loi)
+    ts.ENABLED = True
     RESP = []
     SEQ = [0]
 
@@ -368,6 +385,11 @@ def _dot_bien(ds):
         shutil.copy(os.path.abspath(__file__), os.path.join(tmp, "Backend", "tests"))
         # B111-t1: test nay import helper _goi_analyze -> ban sao dot bien can co helper
         shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_goi_analyze.py"),
+                    os.path.join(tmp, "Backend", "tests"))
+        # E158: test nay import _fake_selector + _mig_plan (phieu 1B gate F) -> chep kem
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_fake_selector.py"),
+                    os.path.join(tmp, "Backend", "tests"))
+        shutil.copy(os.path.join(os.path.dirname(os.path.abspath(__file__)), "_mig_plan.py"),
                     os.path.join(tmp, "Backend", "tests"))
         for rel, old, new in ds:
             p = os.path.join(tmp, "Backend", rel)
