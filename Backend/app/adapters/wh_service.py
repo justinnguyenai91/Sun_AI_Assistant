@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
-PAGE_SIZE = 500
+PAGE_SIZE = mes_gateway.PAGE_SIZE  # one shared constant (mes_gateway)
 GR_GI_STATUSES = ["D019001", "D019002", "D019003", "D019004", "D019005", "D019007"]
 PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
 

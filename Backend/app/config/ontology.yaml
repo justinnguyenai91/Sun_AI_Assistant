@@ -1426,6 +1426,8 @@ khung:
     scope_ca_chua_loc: {vi: "Chưa lọc được theo ca cho số này: số trên bảng là số cả kỳ, không phải số của riêng ca đó.", en: "Could not filter this figure by shift: the table shows the whole-period figure, not that shift's figure.", ko: "이 수치를 교대별로 필터링하지 못했습니다: 표의 수치는 해당 교대의 수치가 아니라 전체 기간의 수치입니다."}
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}
+    # 7.2 slice C: the per-question MES call limit (3) was reached -> the screen read stopped
+    screen_call_limit: {vi: "Sun đã dừng đọc thêm dữ liệu vì câu hỏi này đã dùng hết giới hạn 3 lượt gọi MES; phần chưa đọc được không được bỏ qua lặng lẽ — bạn hỏi tiếp phần còn lại trong câu mới giúp Sun.", en: "Sun stopped reading more data because this question already used its limit of 3 MES calls; the unread part was not silently skipped — please ask for the rest in a new question.", ko: "이 질문은 MES 호출 한도인 3회를 이미 사용했기 때문에 Sun은 데이터 읽기를 중단했습니다. 읽지 못한 부분을 조용히 건너뛰지 않았으니, 나머지는 새 질문으로 물어봐 주세요."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
     # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
     # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =

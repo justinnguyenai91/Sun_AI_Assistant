@@ -56,6 +56,52 @@ def ban_do_url_nha_may(env: Mapping[str, str]) -> Dict[str, str]:
     return out
 
 
+def factory_base_url(env: Mapping[str, str], api_factory: str, api_code=None) -> str:
+    """Base URL for one factory, by its API code.
+
+    Lookup order, exactly as the catalogue adapter did it before this
+    helper was shared: the per-factory map (ban_do_url_nha_may) keyed by
+    the API code, then the same map scanned by converting each key with
+    api_code (so a map keyed by a routing key such as TMS still matches
+    FAC01), then EXTERNAL_API_BASE_URL. Returns '' when no base exists.
+    api_code is passed in by the caller so this module stays stdlib-only.
+    """
+    bases = ban_do_url_nha_may(env)
+    base = bases.get(api_factory) or ""
+    if not base and api_code is not None:
+        for key, url in bases.items():
+            if url and api_code(key) == api_factory:
+                base = url
+                break
+    return (base or env.get("EXTERNAL_API_BASE_URL") or "").rstrip("/")
+
+
+def factory_url(env: Mapping[str, str], api_factory: str, path: str, api_code=None) -> str:
+    """Full URL for one catalogue path: factory base + EXTERNAL_API_PREFIX + path.
+
+    For paths relative to the API prefix (the catalogue adapter's yaml
+    paths such as /operation/...). Returns '' when the factory has no base.
+    """
+    base = factory_base_url(env, api_factory, api_code)
+    if not base:
+        return ""
+    return base + (env.get("EXTERNAL_API_PREFIX") or "").rstrip("/") + str(path or "")
+
+
+def factory_absolute_url(env: Mapping[str, str], api_factory: str, path: str, api_code=None) -> str:
+    """Full URL for an absolute server path: factory base + path, no prefix.
+
+    Screen catalogue paths are observed request paths from the server
+    root and do not share one root: /api/rest/v1/..., /api/rest/bom/...,
+    /api/rest/authentication/..., /api/.... Adding EXTERNAL_API_PREFIX
+    to any of them would break the path. Returns '' when no base exists.
+    """
+    base = factory_base_url(env, api_factory, api_code)
+    if not base:
+        return ""
+    return base + str(path or "")
+
+
 def url_bao_cao(env: Mapping[str, str]) -> str:
     """URL /report cua adapter khi khong truyen base_url: EXTERNAL_API_BASE_URL + EXTERNAL_API_PREFIX + /report, thieu
     thi MES_TEST_URL (mac dinh mes-test)."""

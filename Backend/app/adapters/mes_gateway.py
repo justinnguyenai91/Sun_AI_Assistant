@@ -35,6 +35,11 @@ from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 
 logger = logging.getLogger(__name__)
 
+# One shared page-size convention for every MES read (work 7.2 slice C):
+# the paging services (oee / supply / wh) and the screen read client all
+# take the value from here instead of keeping their own copies.
+PAGE_SIZE = 500
+
 _semaphore: Optional[asyncio.Semaphore] = None
 _flight_locks: Dict[str, asyncio.Lock] = {}
 _mem_cache: Dict[str, tuple[float, str]] = {}  # key -> (expires_at, body)

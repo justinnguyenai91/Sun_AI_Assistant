@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
 CACHE_TTL = int(os.getenv("OEE_CACHE_TTL", "600"))
-PAGE_SIZE = 500
+PAGE_SIZE = mes_gateway.PAGE_SIZE  # one shared constant (mes_gateway)
 SCREEN_IDS = {
     "/work-calendar/search": "MD01010203",
     "/loss-time/machine/search-v2": "PP04010201",

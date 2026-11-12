@@ -91,7 +91,7 @@ def _scope_key(scope_key: str, api_code: Any) -> Optional[str]:
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
-PAGE_SIZE = 500
+PAGE_SIZE = mes_gateway.PAGE_SIZE  # one shared constant (mes_gateway)
 
 # B10b2: kho khong biet quyen MES -> truoc khi doc kho phai de MES xac nhan token nguoi hoi xem duoc ton cua DUNG nha
 # may. Chi nho ket qua "hop le" (khong nho tu choi / loi) theo sha256(token): token tho khong bao gio nam trong RAM

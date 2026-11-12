@@ -464,6 +464,8 @@ _CAU: Dict[str, tuple] = {
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     # Text lives in ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul literals here)
     "token_het_han": _cau_chung("token_het_han"),
+    # 7.2 slice C: per-question MES call limit reached -> screen read stopped (text in ontology.yaml)
+    "screen_call_limit": _cau_chung("screen_call_limit"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",

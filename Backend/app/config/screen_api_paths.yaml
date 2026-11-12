@@ -1,0 +1,19 @@
+# Screen API path overrides (work 7.1, slice A).
+#
+# Recovered real paths for catalog templates whose segments were masked as
+# {x} by B67. The recovery itself is done offline by S2 from the log copy;
+# this file is only the delivery slot. It is currently empty.
+#
+# Schema: a list of entries, one per masked template:
+#
+#   - factory: FAC01
+#     screen_code: MM01010405
+#     masked: "/api/rest/v1/{x}/search"
+#     path: "/api/rest/v1/<real segment>/search"
+#
+# Validation on load (app.mes_screens.catalog.load_catalog): masked and
+# path must have the same number of "/" separated segments, every segment
+# of masked that is not exactly {x} must equal the path segment in the same
+# position, and path must not contain {x}. Any violation raises ValueError
+# naming the entry line; nothing is applied silently.
+[]
