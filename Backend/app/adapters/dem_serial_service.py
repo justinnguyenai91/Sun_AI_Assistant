@@ -82,7 +82,7 @@ class HoiLai(_CauCoDinh):
         super().__init__(ly_do, hau=hau, **tham_so)
         if ly_do in self._KHUNG_LY_DO:
             self.missing = "khung_gio"
-        elif ly_do == "nhieu_may":
+        elif ly_do in ("nhieu_may", "tram_khong_thay"):
             self.missing = "may"
         elif ly_do == "thieu_nha_may":
             self.missing = "factory"
@@ -914,6 +914,15 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
             ten = "\n".join(_choice_line(x) for x in ds[:10])
             raise HoiLai("nhieu_may", ten=ten)
         if not kq.get("khong_thay"):
+            if _phrases:
+                # GS E188: the user named an object phrase, but neither the KG
+                # resolver nor the catalogue resolved it — say so and list the
+                # factory's real stations (same lines and cap as nhieu_may).
+                # No machine is guessed and no MES call is made.
+                opts = thuc_the._lua_chon(dm, list(range(len(dm))))[:10]
+                raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
+                             nha_may=thuc_the.ten_hien_thi(fac),
+                             ten="\n".join(_choice_line(x) for x in opts))
             raise HoiLai("hoi_may")
         goi_y = ", ".join(kq["goi_y_nha_may"])
         raise KhongThay("khong_thay_may",

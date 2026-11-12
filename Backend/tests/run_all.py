@@ -1662,6 +1662,7 @@ UNIT = [
     ("MUSE E138-R3 V4: end-to-end /analyze catalogue chain — fake selector returns a ticket, real select/adapter/validate/app, danh_muc receives list/parent/factory, 20 cases", ["tests/test_e138r3v4_analyze_e2e.py"], ""),
     ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
     ("3.1e: machine choice list names each machine's station (catalogue workstation_name)", ["tests/test_31e_station_in_choice.py"], ""),
+    ("31C: named station/machine phrase neither KG nor catalogue resolves -> ask-back names it + lists real stations, vi/en/ko, 56 cases", ["tests/test_31c_station_not_found.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("E168: HR person columns — only worker_name/worker_code, only in an HR person table; other HR columns stay forbidden, no core SQL reads raw HR", ["tests/test_e168_hr_columns.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
