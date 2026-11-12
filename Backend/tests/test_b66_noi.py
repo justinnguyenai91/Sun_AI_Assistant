@@ -5,7 +5,7 @@ chan cau dem serial ("Sun chua ho tro dem serial") va nhanh dem_serial khong bao
 Sua: tools.yaml dem_serial co ho_tro [dem_serial]; khoa khung_gio bi mien CHI khi tool_selector.dem_serial_plan khop.
 Kiem dau-cuoi qua /analyze (0 Groq, MES / danh muc may / gio gia): 4 cach hoi cau 1860 vao nhanh dem_serial (co dong
 nguon "ket qua san xuat"), KHONG "chua ho tro"; doi chung "san luong 19h-20h" van bi chan, khong ra so ca ngay;
-truy vet khong vao dem_serial; dem serial thieu gio -> hoi lai khung gio, 0 luot MES.
+truy vet khong vao dem_serial; dem serial 'hom nay' khong gio -> dem tu dau ca (H-2, GS-QUYET V3).
 Chay: python tests/test_b66_noi.py (tu Backend).
 """
 import asyncio
@@ -54,6 +54,10 @@ MES = {"goi": 0}
 SEL = {"calls": 0}  # selector calls of the last turn (one per data question)
 SL_HOM_NAY = fs.data("san_luong", {"factory": "TMS"}, period=fs.calendar("hôm nay", "ngay", "nay"))
 DS = fs.data("dem_serial", {})  # LLM picks the serial-count tool; hours / machine are read by the service from the text
+# GS-QUYET (KHOAN-M1-39 V3): 'hom nay' without hours counts per H-2, so the
+# fake ticket for case 4 carries a trong_ngay 'hom nay' frame with no hours.
+DS_HOM_NAY = fs.data("dem_serial", {"factory": "TMS"},
+                     period={"kieu": "trong_ngay", "nguyen_van": "hôm nay", "vi_tri": "nay"})
 
 
 def row(utc):
@@ -67,6 +71,7 @@ DATA = [row("2026-10-19T12:10:00Z"), row("2026-10-19T12:30:00Z"), row("2026-10-1
 
 async def fetch(self_or_f, *a, **k):
     MES["goi"] += 1
+    MES["token"] = a[3] if len(a) > 3 else k.get("token")
     return _Rows(DATA)
 
 
@@ -156,11 +161,16 @@ def kiem(client):
     code, b, txt, src = hoi(client, "truy vết serial SN-0001", "bnt", fs.data("truy_vet", {"ma": "SN-0001"}))
     check("3 truy vet serial khong vao dem_serial (%s %s)" % (code, src), code == 200 and src != "dem_serial")
 
-    # thieu gio -> hoi lai khung gio, 0 luot MES
-    code, b, txt, src = hoi(client, "máy airleak test 1 hôm nay có bao nhiêu số serial lên hệ thống", "bnh", DS)
-    check("4 thieu gio -> hoi lai khung gio, 0 MES (%s %s %.80s)" % (code, src, txt),
-          code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") == "clarify"
-          and MES["goi"] == 0 and re.search(r"giờ|khung|time|window", txt, re.I) is not None)
+    # GS-QUYET (KHOAN-M1-39 V3): 'hom nay' without hours counts per H-2
+    # (docs/kho-du-lieu-MES.md H-2): from the first shift start today to now.
+    # No calendar is served here, so the first shift start falls back to 06:00;
+    # the 3 fake rows (19:04-20:04) all fall inside 06:00-21:30.
+    code, b, txt, src = hoi(client, "máy airleak test 1 hôm nay có bao nhiêu số serial lên hệ thống", "bnh", DS_HOM_NAY)
+    _rows = (b.get("planner_result") or {}).get("data") or []
+    check("4 hom nay khong gio -> dem theo H-2 tu dau ca, >=1 MES Bearer, cau neu 06:00 (%s %s %.80s %r)" % (code, src, txt, _rows),
+          code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") != "clarify"
+          and MES["goi"] >= 1 and MES.get("token") == "token-test-b111-gia"
+          and "06:00" in txt and len(_rows) >= 1 and _rows[0].get("so_serial") == 3)
 
 
 def don_vi():

@@ -943,20 +943,18 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     svc = get_oee_service()
     khung_sang: Optional[Dict[str, Any]] = None
 
-    # P4-GHEP: args khung tang 1 va cau chu ghep cung qua giai_khung cap module (mot bo doc).
-    # args gio_tu/gio_den (cach cu) van uu tien; khung ghep ngay khac hom nay thi khong
-    # dung cho dem serial trong ngay (roi ve duong cu hoi khung) vi moc cuoi 'bay gio'
-    # cua ngay do khong xac dinh trong dich vu nay.
+    # KHOAN-M1-39 V3 (F): the window comes only from args / the ticket frame
+    # (khung_tu_args, then the H-2 frame below). The raw sentence is never
+    # re-parsed here for hours (E158): a ticket without hours asks back
+    # through the old path instead of guessing from the question text.
+    # args gio_tu/gio_den (cach cu) van uu tien.
     _khung_args = None
-    _frame = None
     try:
         from app.planner import thoi_gian_ghep as _tg
 
         _khung_args = _tg.khung_tu_args(args)
-        if _khung_args is None and _tg.bat() and not (args.get("gio_tu") or args.get("gio_den")):
-            _frame = _tg.parse(str(text or ""), gio_vn.hom_nay())
     except Exception:
-        _khung_args, _frame = None, None
+        _khung_args = None
     # H-2: LLM frame (khung.thoi_gian) that is exactly today with no hours
     # -> count from the first shift start to now (day_so_far_args), or from
     # the CURRENT shift start when the ticket says current_shift
@@ -964,7 +962,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     # the current shift, so it is NOT a day-so-far frame). The rules live
     # in the shared time module; this only calls them. Past days /
     # explicit hours -> None, old path unchanged.
-    if _khung_args is None and _frame is None and not (args.get("gio_tu") or args.get("gio_den")):
+    if _khung_args is None and not (args.get("gio_tu") or args.get("gio_den")):
         try:
             from app.planner import kieu_thoi_gian as _kt_h2
 
@@ -983,15 +981,12 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
     _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
     may = None
-    if _khung_args is not None or (_frame is not None and _frame["ngay"] == gio_vn.hom_nay()):
+    if _khung_args is not None:
         # The shift calendar read in giai_khung is a MES call: resolve the machine first so a
         # question without a machine asks back with 0 MES calls (B66-noi 2k).
         may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     if _khung_args is not None:
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
-    elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
-        _a = _tg.to_args(_frame)
-        ngay, gio_tu, gio_den, khung_sang = await giai_khung(_a["bat_dau"], _a["ket_thuc"], svc, routing, token)
     else:
         ngay, gio_tu, gio_den = doc_khung_gio(text, args)
     t0, t1 = _mo_cua_so(ngay, gio_tu, gio_den)

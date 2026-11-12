@@ -224,6 +224,30 @@ except Exception as _e:
 finally:
     gio_vn.bay_gio = REAL_BAY
 
+# M39-12 (E170, KHOAN-M1-39 V3): dem_serial follows the TICKET's dau_ca even
+# when the sentence names a shift start. Restoring the pre-V1 read (dau_ca
+# args + a shift-start phrase in the sentence -> current_shift) must turn
+# this red: the window would start 18:00 with 2 scans, not 06:00 with 3.
+# M39-03 catches the same mutation end to end; this one catches it at the
+# service itself, where the removed read used to live.
+SVC.rows = list(ROWS_DAY)
+SVC.loi_lich = False
+gio_vn.bay_gio = lambda *a, **k: at(DAY, "20:30")
+try:
+    _out = asyncio.run(dss.chay({"filters": {"factoryCode": "TMS"},
+                                 "args": {"time_window": {"start": "dau_ca", "end": "bay_gio",
+                                                          "day": DAY.isoformat(),
+                                                          "detail": "trong_ngay:dau_ca"}},
+                                 "text": "may M1 tu dau ca den gio", "locale": "vi"}))
+    _rows = _out.get("rows") or []
+    check("M39-12 dem_serial follows ticket dau_ca with shift phrase",
+          bool(_rows) and _rows[0].get("so_luot") == 3 and _rows[0].get("gio_tu") == "06:00",
+          (_rows, _out.get("chat_text", "")[:200]))
+except Exception as _e:
+    check("M39-12 dem_serial follows ticket dau_ca with shift phrase", False, repr(_e))
+finally:
+    gio_vn.bay_gio = REAL_BAY
+
 print("%s — %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), COUNT[0]))
 sys.exit(1 if FAILS else 0)
 

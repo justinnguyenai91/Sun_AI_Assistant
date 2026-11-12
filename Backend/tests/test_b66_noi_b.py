@@ -24,6 +24,15 @@ fails = 0
 total = 0
 
 
+# GS E158 (KHOAN-M1-39 V3): case 5b's fake ticket carries the hours the
+# question names (19:00-20:00) instead of an empty ticket; assertions unchanged.
+DS_7PM = N.fs.data("dem_serial", {"factory": "TMS"}, period={
+    "kieu": "trong_ngay", "nguyen_van": "between 7pm and 8pm",
+    "ngay": {"vi_tri": "nay"},
+    "bat_dau": "gio", "gio_bat_dau_nguyen_van": "7pm",
+    "ket_thuc": "gio", "gio_ket_thuc_nguyen_van": "8pm"})
+
+
 def check(name, cond):
     global fails, total
     total += 1
@@ -144,12 +153,12 @@ def chua_toi():
 def kiem(client):
     hoi = N.hoi
     ca = [
-        ("How many serials did air leak test 1 record between 19:04 and 20:04", "e1"),
-        ("how many serials did air leak test 1 record between 7pm and 8pm", "e2"),
-        ("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial", "e3"),
+        ("How many serials did air leak test 1 record between 19:04 and 20:04", "e1", None),
+        ("how many serials did air leak test 1 record between 7pm and 8pm", "e2", DS_7PM),
+        ("máy airleak test 1 giữa 19h04 và 20h04 có bao nhiêu serial", "e3", None),
     ]
-    for cau, sid in ca:
-        code, b, txt, src = hoi(client, cau, sid)
+    for cau, sid, plan in ca:
+        code, b, txt, src = hoi(client, cau, sid, plan)
         check("5 %r vao dem_serial, dem ra, khong hoi lai (%s %s %.70s)" % (cau[-30:], code, src, txt),
               code == 200 and src == "dem_serial" and (b.get("intent") or {}).get("intent") != "clarify"
               and N.MES["goi"] >= 1 and N.SEL["calls"] == 1 and not N.Planner.requests)
