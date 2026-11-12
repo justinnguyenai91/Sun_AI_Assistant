@@ -11,6 +11,8 @@ Bat bien (a): moi cau ko `<ten> 공장|라인|공정` (co / khong khoang trang g
 Duong chay: e2e POST /analyze, MES gia (httpx) ghi host + path + params, LLM gia, kho tat (dw=0) va kho "bat" gia (dw=1,
 chi _kiem_ma_go thay danh muc gia — giong S3-23). Context.factoryCode = nha may KHAC nha may duoc hoi, nen roi ve
 ngu canh (khong doc duoc ten) lo ra o host MES.
+E158: chay voi TOOL_SCHEMA_ENABLED=true (ts.ENABLED=true); bo chon gia phat PHIEU (cong cu + ky + ten trong cau)
+thay vi duong khong phieu da bo.
 
 Nhom (ho):
   nm     ten nha may da biet {TMS, DJVN, tms} + 공장. Cham:
@@ -154,14 +156,75 @@ def con():
                                              "DJVN": "http://mes-b.invalid", "DJVN1": "http://mes-b.invalid"}),
         "EXTERNAL_API_TOKEN": "dichvu-gia-b110", "OEE_API_TOKEN": "dichvu-gia-b110", "DW_READ_ENABLED": "0",
         "REDIS_ENABLED": "false", "API_KEYS": "khoa-api-sun-b110", "RATE_LIMIT": "100000",
-        "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false",
+        "ALLOW_ORIGINS": "http://localhost", "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true",
         "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b110:x@127.0.0.1:1/khong_co",
         "EXTERNAL_API_RETRIES": "1",
     })
     os.chdir(cay)
     sys.path.insert(0, cay)
     sys.path.insert(0, os.path.join(cay, "tests"))
+    import _fake_selector as fs  # noqa: E402
+    import _ticket as tk  # noqa: E402
     import httpx
+
+    def _ticket_for(q):
+        """Ticket a correct selector emits for a B110 question: the tool from
+        the metric word, the factory named in the question (Korean name-before-
+        keyword, vi/en alike — the selector reads the name, never the token
+        after the keyword), the line/process named in the question, and the
+        period from the tail phrase when the question names one. No period in
+        the question -> no period on the ticket (the app asks for it, as
+        before). Period frames carry the question's own words (verified by
+        probe: named September -> 2026-09-01..30; this month -> running
+        month; yesterday -> ky_lich ngay truoc)."""
+        if not isinstance(q, str):
+            return None
+        up = q.upper()
+        if "재고" in q or "tồn kho" in q or "inventory" in q:
+            tool = "ton_kho"
+        elif "불량" in q or "lỗi" in q or "defects" in q:
+            tool = "loi"
+        else:
+            tool = "san_luong"
+        factory = ""
+        for name in ("TMS", "DJVN", "ABC", "XY12"):
+            if name in up:
+                factory = name
+                break
+        objects = []
+        for code in ("LA01", "CA01"):
+            if code in up:
+                objects.append({"loai": "line", "nguyen_van": code})
+        if "PRC01" in up:
+            objects.append({"loai": "cong_doan", "nguyen_van": "PRC01"})
+        if "2026년 9월" in q:
+            tf = tk.named_day("2026년 9월", month="9월", year="2026년")
+        elif "9월" in q:
+            tf = tk.named_day("9월", month="9월")
+        elif "tháng 9/2026" in q:
+            tf = tk.named_day("tháng 9/2026", month="tháng 9", year="2026")
+        elif "tháng 9" in q:
+            tf = tk.named_day("tháng 9", month="tháng 9")
+        elif "September 2026" in q:
+            tf = tk.named_day("September 2026", month="September", year="2026")
+        elif "September" in q:
+            tf = tk.named_day("September", month="September")
+        elif "이번 달" in q:
+            tf = tk.calendar_period("이번 달", "thang", "nay")
+        elif "tháng này" in q:
+            tf = tk.calendar_period("tháng này", "thang", "nay")
+        elif "this month" in q:
+            tf = tk.calendar_period("this month", "thang", "nay")
+        elif "어제" in q:
+            tf = tk.calendar_period("어제", "ngay", "truoc")
+        elif "hôm qua" in q:
+            tf = tk.calendar_period("hôm qua", "ngay", "truoc")
+        elif "yesterday" in q:
+            tf = tk.calendar_period("yesterday", "ngay", "truoc")
+        else:
+            tf = tk.time_frame()
+        return tk.ticket(tool, factory=factory, tf=tf, objects=objects)
+
     CAP = []
 
     def ghi(request):
@@ -250,7 +313,8 @@ def con():
     llm_router.route_llm = lambda *a, **k: "TRA LOI GIA"
     supply_service.SupplyService._read_dw = staticmethod(_rd_none)
     RC.get, RC.set, RC.delete = st_get, st_set, st_del
-    ts.ENABLED = False
+    ts.ENABLED = True  # E158: the selector runs and issues tickets
+    fs.install(_ticket_for)  # E158: the selector answers with a ticket, never with a legacy plan
     HIEN = {}
     if os.environ.get("B110_DW") == "1":
         from app.adapters import dw_reader

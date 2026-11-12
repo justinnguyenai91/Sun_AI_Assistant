@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """B65-7 luot 2 — ca pha cua tester (0 Groq, 0 MES, 0 DB, khong ghi/xoa file). Chay: python tests/test_b65_7_luot2_tester.py
-Ghi chu: ca danh dau [XFAIL] la loi da biet (NEN SUA SAU) — in ra nhung khong tinh vao HONG."""
+Ghi chu: ca danh dau [XFAIL] la loi da biet (NEN SUA SAU) — in ra nhung khong tinh vao HONG.
+E182: ghim gio ve 2026-10-18 (B65_7_GIO de doi gio) — ky mac dinh cua cac cau "tháng 10" phu thuoc ngay chay."""
 import asyncio
 import contextlib
 import os
@@ -20,6 +21,38 @@ os.environ.update({
 
 from app.planner import thuc_the as tt  # noqa: E402
 from app.adapters import dw_reader  # noqa: E402
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+
+VN = timezone(timedelta(hours=7))
+# E182: ghim gio — cac cau "tháng 10" / "từ đầu tháng 10" / "q3 năm nay" phan giai ky mac dinh theo ngay
+# hien tai; khong ghim thi ket qua phu thuoc ngay chay (xanh khi chay rieng, do khi chay trong run_all vao
+# ngay khac). Gio mac dinh 2026-10-18 12:00 VN (thang 10 dang chay, cung moc voi b65_8); B65_7_GIO=03|05|10|23
+# de kiem o cac gio khac. Co che ghim giong test_32r (GHIM-GIO): chi ghim loi goi bay_gio(None), cac loi goi
+# co doi so van doc gio that.
+try:
+    _GIO = int(os.environ.get("B65_7_GIO", "12") or 12)
+except ValueError:
+    _GIO = 12
+_GIO = _GIO if 0 <= _GIO <= 23 else 12
+
+
+class Clock:
+    """Fixed clock through the single shared source (gio_vn.bay_gio), as in test_32r."""
+    real = gio_vn.bay_gio
+    now = datetime(2026, 10, 18, _GIO, 0, tzinfo=VN)
+
+    @classmethod
+    def on(cls, now=None):
+        cls.now = now or cls.now
+        gio_vn.bay_gio = lambda n=None: cls.now if n is None else cls.real(n)
+
+    @classmethod
+    def off(cls):
+        gio_vn.bay_gio = cls.real
+
+
+Clock.on()
 
 fails = 0
 total = 0
@@ -223,6 +256,7 @@ for bad in (None, {}, {"filters": None}, {"filters": {"from": "x", "to": "y"}}, 
         ok = False
     check("_empty_result_message khong no voi %r" % (bad,), ok)
 
+Clock.off()
 print("XFAIL (NEN SUA SAU): %d" % len(xfail))
 print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
