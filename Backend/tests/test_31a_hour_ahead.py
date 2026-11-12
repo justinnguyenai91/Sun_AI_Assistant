@@ -79,6 +79,19 @@ ok = KT.doi_moc(frame("7h toi"), DAY, at("21:30"), "san_xuat")
 check("unit 7h toi at 21:30 -> window 19:00-21:30",
       isinstance(ok, dict) and str(ok.get("gio_tu"))[:5] == "19:00" and str(ok.get("gio_den"))[:5] == "21:30", ok)
 
+# A ticket ending "now" with an empty day position (the 21:30 CT1211-04 ticket had vi_tri "") gets today
+# in the adapter; without a start mark or with a named end hour the day stays unset (the frame check asks).
+from app.planner import ticket_adapter as TA  # noqa: E402
+_flat = {"kieu": "trong_ngay", "nguyen_van": "7h toi den gio", "vi_tri": "", "bat_dau": "gio",
+         "gio_bat_dau_nguyen_van": "7h toi", "ket_thuc": "bay_gio"}
+_onto = TA._ontology_doc()
+lf = TA._legacy_thoi_gian(dict(_flat), _onto, co_chi_so=True)
+check("adapter no day + until now -> ngay nay", (lf.get("ngay") or {}).get("vi_tri") == "nay", lf)
+lf = TA._legacy_thoi_gian(dict(_flat, ket_thuc="gio", gio_ket_thuc_nguyen_van="9h toi"), _onto, co_chi_so=True)
+check("adapter no day + named end hour -> no day", "ngay" not in lf, lf)
+lf = TA._legacy_thoi_gian(dict(_flat, vi_tri="truoc"), _onto, co_chi_so=True)
+check("adapter keeps a stated day", (lf.get("ngay") or {}).get("vi_tri") == "truoc", lf)
+
 # The sentence of the new reason exists in all three languages and names the future, not the shift.
 for lang, word in (("vi", "tương lai"), ("en", "future"), ("ko", "미래")):
     txt = ktl.cau("hoi_ky_tuong_lai", lang)
@@ -95,6 +108,8 @@ E2E = [
     ("san_luong 16:40", at("16:40"), "san luong tms tu 7h toi den gio",
      base.ticket(TIME, cong_cu="san_luong", doi_tuong=[]), True),
     ("dem_serial 21:30", at("21:30"), "may plasma 1 tu 7h toi den gio bao nhieu serial", base.ticket(TIME), False),
+    ("dem_serial 21:30 no day", at("21:30"), "may plasma 1 tu 7h toi den gio bao nhieu serial (no day)",
+     base.ticket(dict(TIME, vi_tri="")), False),
 ]
 
 
