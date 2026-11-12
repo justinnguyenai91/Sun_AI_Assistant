@@ -426,7 +426,8 @@ VIET_NGOAI_LE = {
     ('app/planner/prompt_build.py', '<module>'): (1, 'PR'),
     ('app/planner/time_expressions.py', '<module>'): (31, 'RE'),
     ('app/planner/time_expressions.py', '_buoi_bi_bo'): (2, 'RE'),
-    ('app/planner/tool_selector.py', '<module>'): (27, 'PR'),
+    # E138-R5B (7f332706) dropped 6 module-level prompt strings: 27 -> 21.
+    ('app/planner/tool_selector.py', '<module>'): (21, 'PR'),
     # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
     ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
     # STT 9 (supervisor 04/11): routing prompt factory list and the khung.thoi_gian placement line

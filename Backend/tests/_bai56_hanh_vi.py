@@ -29,7 +29,7 @@ os.environ.update({
     "EXTERNAL_API_TOKEN": SVC, "OEE_API_TOKEN": SVC,
     "DW_READ_ENABLED": "0", "REDIS_ENABLED": "false",
     "API_KEYS": "khoa-api-sun-bai56", "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "false", "DATABASE_ENABLED": "false",
+    "BACKEND": "groq", "PORT": "8000", "TOOL_SCHEMA_ENABLED": "true", "DATABASE_ENABLED": "false",
     "DATABASE_URL": "postgresql://bai56:x@127.0.0.1:1/khong_co",
     "KIEM_SO_CHAN": "1",
 })
@@ -51,6 +51,24 @@ HTML = "<html><head><title>502 Bad Gateway</title></head><body>proxy loi</body><
 # kieu MES: html (200 + HTML) -> mes_du_lieu_hong; h500 (500) -> mes_http_error; conn (ConnectTimeout) ->
 # mes_unreachable; q403 / q401 / q601 -> khong quyen / token; ok (200 + du lieu that) cho nhanh chan so
 KIEU = ("html", "h500", "conn", "q403", "q401", "q601")
+
+# E158: the selector is faked with the ticket a correct selector emits for each question above (tool, the
+# named month, factory TMS as typed, the split the question asks for); the legacy no-ticket path is gone.
+_TOOL = {"sl": ("san_luong", ["actual_production_qty"], []), "oee": ("oee", ["oee"], []),
+         "dung": ("dung_may", ["loss_minutes"], ["equipment"]), "nhap": ("nhap_kho", [], [])}
+_MONTH = {"vi": ("tháng 9/2026", "tháng 9"), "en": ("September 2026", "September"), "ko": ("2026년 9월", "9월")}
+
+
+def _ticket_for(q):
+    import _ticket as tk
+    for loai, by_loc in CAU.items():
+        for loc, text in by_loc.items():
+            if q == text:
+                tool, metrics, group_by = _TOOL[loai]
+                words, month = _MONTH[loc]
+                return tk.ticket(tool, metrics=metrics, factory="TMS", group_by=group_by,
+                                 tf=tk.named_day(words, month=month, year="2026"))
+    return None
 
 
 def tat_ca_ca():
@@ -148,6 +166,8 @@ def main(chon):
 
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = _cam
+    import _fake_selector as fs
+    fs.install(_ticket_for)  # E158: only the selector call is answered; every other Groq call still raises
     synthesis._groq_chat = _cam
     appmod.intent_parser.parse = _intent
     synthesis.generate_analysis = _pt
