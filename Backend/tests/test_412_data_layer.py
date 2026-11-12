@@ -16,7 +16,7 @@ Run:  python tests/test_412_data_layer.py   (from Backend). No DB, no Docker.
 import io
 import os
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
@@ -62,6 +62,9 @@ CORE = {
         _sa(8, "DJVN1", "DL-DJ-2", datetime(2026, 9, 5, 9, 0), "ST-J2", "PJ2", "ARMB", "26090501"),
         _sa(9, "DJVN1", "DL-DJ-3", datetime(2026, 9, 5, 9, 0), "ST-J3", "PJ3", "XYZB", "26090501"),
         _sa(10, "DJVN1", "DL-DJ-4", datetime(2026, 9, 5, 9, 0), "ST-J4", "PJ4", "ASSA", "26090501"),
+        # V3 (E): a scan just after midnight VN (00:30 on D5 = 17:30 UTC on D4) pins the
+        # scan-day rule to scan_time_vn: its PO counts on D5, never on the UTC day.
+        _sa(11, "FAC01", "DL-NIGHT-1", datetime(2026, 9, 5, 0, 30), "ST-A", "P1", "CA01", "26090501"),
     ],
     "prod_scan": [
         _ps(1, "FAC01", 101, 201, 11, 900), _ps(2, "FAC01", 102, 202, 11, 900),
@@ -69,6 +72,7 @@ CORE = {
         _ps(5, "FAC01", 101, 201, 11, 911), _ps(6, "FAC01", 101, 201, 11, 912),
         _ps(7, "DJVN1", 301, 401, 21, 950), _ps(8, "DJVN1", 302, 402, 22, 951),
         _ps(9, "DJVN1", 303, 403, 23, 952), _ps(10, "DJVN1", 304, 404, 24, 953),
+        _ps(11, "FAC01", 101, 201, 11, 914),
     ],
     # plan_date is deliberately misleading: 910 planned D4 but scanned D5; 912 planned D5 but
     # scanned D6; 913 planned D5, never scanned. Scan-day count of MOD-T1 on D5 = {900,910,911} = 3,
@@ -83,6 +87,7 @@ CORE = {
         951: {"po_no": "PO-D-951", "model_code": "MOD-J2", "line_code": "ARMB", "date": D5},
         952: {"po_no": "PO-D-952", "model_code": "MOD-J3", "line_code": "XYZB", "date": D5},
         953: {"po_no": "PO-D-953", "model_code": "MOD-J4", "line_code": "ASSA", "date": D5},
+        914: {"po_no": "PO-D-914", "model_code": "MOD-N1", "line_code": "CA01", "date": D5},
     },
     "equipment": [
         {"factory": "FAC01", "workstation_id": 101, "equipment_code": "EQ-A", "equipment_name": "May A"},
@@ -140,9 +145,15 @@ def _run(sql, params):
         rows = [w for w in CORE["workforce"] if w["factory"] == p[0] and w["process_id"] in p[1]
                 and p[2] <= w["work_date"] <= p[3]]
         return [(w["process_id"], w["work_date"], w["shift_code"], w["worker_code"], w["worker_name"]) for w in rows]
-    if sql == tvse.sql_po_count():
+    if "count(DISTINCT" in sql and "fact_production_order" in sql:
+        # The day column comes from the SQL itself: scan_time_vn -> VN day; a bare
+        # scan_time (UTC mutation) -> the UTC day, 7 hours behind the VN scan time.
+        def _day(s):
+            if "scan_time_vn" in sql:
+                return s["scan_time_vn"].date()
+            return (s["scan_time_vn"] - timedelta(hours=7)).date()
         hits = {pr["po_id"] for s, pr in _joined() if s["factory"] == p[0]
-                and s["scan_time_vn"].date() == p[2]
+                and _day(s) == p[2]
                 and CORE["pos"].get(pr["po_id"], {}).get("model_code") == p[1]}
         return [(len(hits),)]
     raise AssertionError("SQL ngoai thu vien truy_vet_serial: %r" % (sql,))
@@ -188,6 +199,14 @@ def cases():
         check("4: empty DJVN list -> ASSB no longer traced", r["trang_thai"] == "chua_ho_tro")
     finally:
         tvse.DJVN_SUPPORTED_LINES = saved
+    # 5. V3 (E): scan day is scan_time_vn — the 00:30 VN scan counts its PO on D5 (VN),
+    # so po_count is 1 and the lot sequence 1 does not exceed it. Counting by the UTC
+    # day would give 0 and a false lot warning.
+    rn = tvse.chuoi("FAC01", _run, "DL-NIGHT-1")
+    check("5: night scan traced, step time kept in VN time", rn["trang_thai"] == "ok"
+          and rn["buoc"][0]["scan_time_vn"] == datetime(2026, 9, 5, 0, 30))
+    check("5: po_count uses scan_time_vn day (1, not the UTC day 0)", rn["dau"]["po_count"] == 1)
+    check("5: lot seq 1 within the VN-day count -> lot_lech False", rn["dau"]["lot_lech"] is False)
 
 
 def main():
