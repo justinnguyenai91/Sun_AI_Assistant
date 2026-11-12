@@ -1650,6 +1650,7 @@ UNIT = [
     ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun + English-name ratchet, 28 cases", ["tests/test_b108_rerun_unit.py"], ""),
+    ("KHOAN-31B: rerun note only when this turn runs the same tool as the asked question (ask-back keeps dem_serial; vi/en/ko), 25 cases", ["tests/test_31b_ask_back_keeps_tool.py"], ""),
     ("MUSE E138-R2: mot nguon nha may = LLM args.factory (nhanh x tinh huong, B7, planner, multi-factory), 89 ca", ["tests/test_e138r2_nha_may.py"], ""),
     ("E150 end-to-end /analyze: new session, UI DJVN, question names TMS (planner / danh_muc / dem_serial x intents x vi/en/ko), 168 cases", ["tests/test_e150_analyze_e2e.py"], ""),
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),
