@@ -433,6 +433,10 @@ UNIT = [
     # ~15 s: ho so ca nhan tu khai — cum "chuyen toi", cau khai bao, /profile, quyen khong mo rong,
     # 4 dot bien (Postgres tam rieng, khong cong)
     ("Hồ sơ cá nhân tự khai chuyền/model/nhà máy, 'chuyền tôi' (B55a)", ["tests/test_ca_nhan.py"], "docker"),
+    # ~5 s: KHOAN-DA-NHA-MAY-TOI V1 — profile factory wins over session factory on the
+    # ticket path when the question says "my factory" (no Docker: fake profile/selector/MES)
+    ("Nhà máy hồ sơ thắng nhà máy phiên khi hỏi 'nhà máy tôi' (KHOAN-DA-NHA-MAY-TOI V1)",
+     ["tests/test_m2_my_factory_ticket.py"], ""),
     # <1 s: tester B55a — alias nha may TMS/DJVN vs .env.docker thuc, tieng Han/Nhat, bien nam khai bao,
     # factory NUL/rat dai, user_id rong (Python thuan, khong docker)
     ("B55a tester — alias nha may vs .env.docker, tieng Han/Nhat, bien nam, user_id rong",

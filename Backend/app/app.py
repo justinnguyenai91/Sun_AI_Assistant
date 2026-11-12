@@ -5089,6 +5089,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
         if _ho_so.get("factory"):
             planner_request["context"] = dict(planner_request.get("context") or {}, factoryCode=_ho_so["factory"])
+            # Ticket plan: args.factory was session-filled when the ticket named none; align it with the profile.
+            if (isinstance(tool_plan, dict) and isinstance(tool_plan.get("args"), dict)
+                    and not _resolve_turn_factory(tool_plan)):
+                tool_plan["args"]["factory"] = _ho_so["factory"]
         if _ho_so.get("ghi_chu"):
             from app.adapters import data_notes as _dn_cn
 
