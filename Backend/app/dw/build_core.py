@@ -1406,6 +1406,31 @@ FORBIDDEN_COLUMNS = frozenset({
     "employee_name", "repair_attached_file_pks",
 })
 
+# E168 (owner 12/11): the only HR person columns allowed in mes_core are the worker's name and employee code
+# (t_hr_employee.i_name / i_code), and only in tables listed in HR_PERSON_TABLES. Empty until the serial-trace
+# package (4.12) adds its workforce-by-shift table; that package adds the table here and nowhere else.
+HR_PERSON_COLUMNS = frozenset({"worker_name", "worker_code"})
+HR_PERSON_TABLES = frozenset()
+# Raw HR / person tables: only the SQL of an HR_PERSON_TABLES table may read them.
+HR_SOURCE_TABLES = ("t_hr_employee", "t_md_employee_info")
+# Every other person / HR column stays out of an HR person table, including renamed forms; the name and code must
+# use the two canonical names above (raw i_name / i_code are rejected there so a rename cannot hide them).
+HR_PERSON_TABLE_FORBIDDEN = frozenset({
+    "i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code", "i_employee_info_id",
+    "i_hr_department_id", "department_id", "i_job", "user_id", "i_usr_log_i", "i_usr_log_u", "i_description",
+    "description", "i_name", "i_code", "sex", "gender", "hire_day", "hire_date", "enroll_no", "enroll_name",
+    "last_name",
+})
+
+
+def forbidden_column(tbl: str, name: str) -> bool:
+    """True when core column tbl.name must not exist (name already strip().lower())."""
+    if name in FORBIDDEN_COLUMNS or name in FORBIDDEN_BY_TABLE.get(tbl, ()):
+        return True
+    if name in HR_PERSON_COLUMNS:
+        return tbl not in HR_PERSON_TABLES
+    return tbl in HR_PERSON_TABLES and name in HR_PERSON_TABLE_FORBIDDEN
+
 # B03e2c: cot cam RIENG tung bang. Khong gop vao FORBIDDEN_COLUMNS vi hai ly do:
 # - test tinh (test_build_core) quet ca SQL KE CA chu thich tim ten cot cam chung, ma core_40/core_80 phai
 #   ghi ro trong chu thich cot nao KHONG lay (html_content, remark/teco_remark) -> danh sach chung se do sai;
@@ -2350,7 +2375,7 @@ def _check_db_all(db: str, factory: str, stats=None) -> list:
     for c in types:
         tbl, _, col = c.partition(".")
         name = col.strip().lower()
-        if name in FORBIDDEN_COLUMNS or name in FORBIDDEN_BY_TABLE.get(tbl, ()):
+        if forbidden_column(tbl, name):
             bad_cols.append(c)
     bad_cols.sort()
     if bad_cols:
