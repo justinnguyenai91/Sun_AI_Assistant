@@ -167,6 +167,9 @@ def _bo_chieu(d):
                 bl.pop("total_rows", None)
             if bl.get("type") == "source":
                 bl.pop("row_count", None)
+                # coverage.row_count = table rows (dimension dependent); checked explicitly against the table
+                if isinstance(bl.get("coverage"), dict):
+                    bl["coverage"] = {k: v for k, v in bl["coverage"].items() if k != "row_count"}
             moi_blocks.append(bl)
         d["blocks"] = moi_blocks
     return d
@@ -286,6 +289,10 @@ try:
                           [c.get("key") for c in _bang[0].get("columns", [])] == _cot_ok(_loai))
                     check("%s: hang bang tinh tu fixture MES (%d dong/nhom, E172)" % (ten, _FIXTURE_ROWS),
                           _sap_hang(_bang[0].get("rows", [])) == _sap_hang(_hang_ok(_loai, _loc)))
+                    _src = [bl for bl in (_body.get("blocks") or []) if isinstance(bl, dict) and bl.get("type") == "source"]
+                    check("%s: source coverage.row_count = so hang bang (E172)" % ten,
+                          len(_src) == 1 and (_src[0].get("coverage") or {}).get("row_count")
+                          == len(_hang_ok(_loai, _loc)))
                 check("%s: phan con lai cua body nhu %s (qua map, tru phan phu thuoc chieu)" % (ten, GOC),
                       _bo_chieu(chuan(moi.get("raw") or "")) == _bo_chieu(chuan(cu.get("raw") or "")))
             else:
