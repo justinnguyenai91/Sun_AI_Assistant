@@ -23,9 +23,37 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_b10s2b2g_luot_quet as G  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _ticket_plan as _tp  # noqa: E402
 
 check, ask, nguon, text, sach = G.check, G.ask, G.nguon, G.text, G.sach
 CHAT = G.CHAT
+
+
+def _phieu(cau):
+    """Gia.sel (plan legacy cua ca) -> JSON phieu cho cuoc goi LLM bo chon that.
+
+    None -> chuoi rong (json_hong -> select None, nhu cu); plan hong giu
+    nguyen de bo kiem that loai; chat -> phieu ngoai_pham_vi; tra_kho
+    mang ky thang 9/2026 theo dung loi cau hoi (en/vi) vi phieu chi
+    giu ky trong khung.thoi_gian, khong lay from/to tu args.
+    """
+    sel = G.Gia.sel
+    if sel is None:
+        # Khong tra None: None de fs goi fake trong (dem groq_calls).
+        # Chuoi rong -> _extract_json khong doc duoc -> json_hong ->
+        # select None, nhu cu, ma khong cham Groq that.
+        return ""
+    if isinstance(sel, dict) and sel.get("kind") == "hong":
+        return dict(sel)
+    if isinstance(sel, dict) and sel.get("kind") == "chat":
+        return _tp.to_ticket({"kind": "chat", "khung": {"chu_the": "khong_ro"}})
+    if isinstance(sel, dict) and sel.get("tool") == "tra_kho":
+        ky = (fs.named("September 2026", month="September", year="2026")
+              if "September" in cau else
+              fs.named("tháng 9/2026", month="tháng 9", year="2026"))
+        return _tp.to_ticket(fs.data("tra_kho", {"factory": "TMS"}, period=ky))
+    return _tp.to_ticket(sel)
 
 # Synthetic warehouse-only questions (hand-written for this suite): a scan
 # count over a closed month, in English and in Vietnamese.
@@ -68,6 +96,11 @@ def source_cases():
 def main():
     source_cases()
     G.install()
+    # Di duong bo chon that: tra select that ve, gia cuoc goi LLM bo chon
+    # tra phieu (_phieu); moi thu sau do (kiem khung, _validate, kho) la that.
+    from app.planner import tool_selector as _ts
+    _ts.select = G.REAL["select"]
+    fs.install(_phieu)
     try:
         for cau in (Q_EN, Q_VI):
             for flag in ("1", None):

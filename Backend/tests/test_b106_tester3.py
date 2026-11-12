@@ -40,6 +40,8 @@ from contextlib import asynccontextmanager
 HERE = os.path.dirname(os.path.abspath(__file__))
 BACKEND = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, BACKEND)
+import _fake_selector as fs  # noqa: E402
+import _ticket_plan as _tp  # noqa: E402
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 LA_CON = os.environ.get("B106T3_CON") == "1"
 
@@ -309,12 +311,44 @@ _SO = [0]
 LOCS = ("vi", "en", "ko")
 
 
+def _loai_chat(text):
+    t = (text or "").lower()
+    if "xin chào" in t or "hello" in t or "안녕" in t:
+        return "chao_hoi"
+    if "bỏ cột" in t or "hide column" in t:
+        return "huong_dan"
+    return "ngoai_pham_vi"
+
+
+def _phieu(text, plan):
+    """E158 V3: bo chon tra phieu (ticket) thay ke hoach cu; chi doi phan dung dau vao."""
+    if plan is None:
+        return None
+    if not isinstance(plan, dict):
+        return plan
+    if plan.get("kind") == "chat":
+        t = _tp.to_ticket({"kind": "chat", "khung": {"chu_the": "khong_ro"}})
+        t["loai_cau"] = _loai_chat(text)
+        return t
+    t = _tp.to_ticket(plan)
+    if plan.get("kind") == "data":
+        # Ky da neu trong cau hoi (vi/en/ko): thoi_gian khong_co kich hoi lai ky (bai hoc ksc).
+        low = (text or "").lower()
+        if "hôm nay" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm nay", "ngay", "nay"))
+        elif "today" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("today", "ngay", "nay"))
+        elif "오늘" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("오늘", "ngay", "nay"))
+    return t
+
+
 def hoi(cau, loc, plan=None, nha_may="TMS", llm="Xin chào, mình là Sun.", planner="rows", chon_429=False,
         tom_tat_hong=False, user=None, them=None):
     _SO[0] += 1
     sid = "b106t3-%d" % _SO[0]
     user = user or "u%d@b106t3" % _SO[0]
-    CAU_HINH.update(plan=plan, llm=llm, planner=planner, chon_429=chon_429, tom_tat_hong=tom_tat_hong)
+    CAU_HINH.update(plan=_phieu(cau, plan), llm=llm, planner=planner, chon_429=chon_429, tom_tat_hong=tom_tat_hong)
     DEM.update(mes=0, route=0)
     FC.store.clear()
     ctx = {"locale": loc, "session_id": sid, "userId": user}

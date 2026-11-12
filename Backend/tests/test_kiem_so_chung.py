@@ -57,6 +57,7 @@ from app.cache import redis_cache  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402  (plan builders: the suite's own Groq fake answers the one selector call)
+import _ticket_plan as _tp  # noqa: E402
 
 fails = 0
 total = 0
@@ -511,8 +512,67 @@ def restore():
             os.environ[k] = v
 
 
+def _loai_chat(text):
+    """Ticket loai_cau for a chat verdict, from the question itself."""
+    if "xin chào" in text or "cảm ơn" in text:
+        return "chao_hoi"
+    if "của tôi là" in text:
+        return "khai_bao"
+    if "có thể cung cấp thông tin gì" in text or "ẩn cột" in text or "vẽ biểu đồ" in text:
+        return "huong_dan"
+    if "dữ liệu cập nhật đến ngày nào" in text:
+        return "khai_niem"
+    return "ngoai_pham_vi"
+
+
+def _phieu(text, plan):
+    """Legacy selector plan -> ticket JSON (GS E158); the suite's Groq fake
+    answers the one selector call with this, so the prod ticket path
+    (is_ticket -> to_legacy_obj -> kiem_khung -> _validate) runs for real.
+    Only the input construction changes; no assertion moves. Question words
+    fill what the legacy plan left out: the stated period for data tickets
+    (a khong_co frame trips the period ask-back the khung-less legacy plan
+    never hit), top chi_so/sap_xep for 'cao nhất' / 'thấp nhất', the trace
+    code/direction for truy_vet, the chat kind.
+    """
+    if plan is None:
+        return None
+    kind = plan.get("kind") if isinstance(plan, dict) else None
+    if kind == "data":
+        if plan.get("tool") == "truy_vet" and (plan.get("args") or {}).get("ma"):
+            t = _tp.to_ticket({"kind": "data", "tool": "truy_vet", "args": {}})
+            t["doi_tuong"] = [{"loai": "nhan", "nguyen_van": str(plan["args"]["ma"])}]
+            t["pham_vi"] = [{"khoa": "huong_truy_vet",
+                            "gia_tri": str(plan["args"].get("chieu") or ""), "nguyen_van": ""}]
+            return t
+        t = _tp.to_ticket(plan)
+        if "hôm nay" in text:
+            t["thoi_gian"].update(fs.calendar("hôm nay", "ngay", "nay"))
+        elif "tuần này" in text:
+            t["thoi_gian"].update(fs.calendar("tuần này", "tuan", "nay"))
+        return t
+    if kind == "about_result":
+        t = _tp.to_ticket(plan)
+        if "cao nhất" in text:
+            t["chi_so"] = ["actual_production_qty"]
+            t["sap_xep"] = {"chieu": "giam", "so_luong_nguyen_van": "cao nhất"}
+        elif "thấp nhất" in text:
+            t["chi_so"] = ["actual_production_qty"]
+            t["sap_xep"] = {"chieu": "tang", "so_luong_nguyen_van": "thấp nhất"}
+        return t
+    if kind == "chat":
+        khung = {"chu_the": "khong_ro"}
+        ht = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+        if isinstance(ht.get("hien_thi"), dict):
+            khung["hien_thi"] = ht["hien_thi"]
+        t = _tp.to_ticket({"kind": "chat", "khung": khung})
+        t["loai_cau"] = _loai_chat(text)
+        return t
+    return plan
+
+
 def _ask_mot(client, text, plan, sid, saved, bang, cat=False):
-    Groq.plan = plan
+    Groq.plan = _phieu(text, plan)
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:") or k.startswith("nc:")]:
         FC.store.pop(k, None)
     if bang is not None:

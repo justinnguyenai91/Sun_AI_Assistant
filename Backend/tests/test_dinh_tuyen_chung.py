@@ -56,6 +56,8 @@ from app.cache import redis_cache  # noqa: E402
 from app.planner import dinh_tuyen as dt  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _ticket_plan as _tp  # noqa: E402
 
 fails = 0
 total = 0
@@ -236,8 +238,56 @@ HOM_NAY = te.today_vn().isoformat()
 NC_SX = {"factory_code": "TMS", "last_entity": "production", "last_time_from": HOM_NAY, "last_time_to": HOM_NAY}
 
 
+def _loai_chat(text):
+    t = (text or "").lower()
+    if ("cảm ơn" in t or "xin chào" in t or "hello" in t or "bạn là ai" in t
+            or t.strip() in ("ok",)):
+        return "chao_hoi"
+    return "ngoai_pham_vi"
+
+
+def _phieu(text, plan):
+    """E158 V3: bo chon tra phieu (ticket) thay ke hoach cu; chi doi phan dung dau vao.
+    D3/f9 (about_result + khung.loai_cau=gop_y) KHONG chuyen duoc: phieu chi co 1 loai_cau,
+    khong mang dong thoi kind=about_result va khung.loai_cau=gop_y (ve_ket_qua mat log [GopY],
+    gop_y doi tuyen sang chat) -> giu nguyen ke hoach cu, S2 quyet."""
+    if plan is None or isinstance(plan, str) or not isinstance(plan, dict):
+        return plan
+    khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    if plan.get("kind") == "about_result" and khung.get("loai_cau") == "gop_y":
+        return plan
+    if plan.get("kind") == "data" and not khung.get("y_dinh") and any(
+            p in (text or "").lower()
+            for p in ("năm sau", "năm tới", "tháng sau", "tuần sau", "ngày mai")):
+        # Ky tuong lai tuong doi: phieu khong bieu dien duoc (ontology vi_tri chi co
+        # nay/truoc/truoc_nua; _ky_lich_range khong co "sau"; probe: du co "sau" thi
+        # kiem_khung van cat thoi_gian) -> giu ke hoach cu de giu chan period_future; S2 quyet.
+        return plan
+    if plan.get("kind") == "chat":
+        t = _tp.to_ticket({"kind": "chat", "khung": {"chu_the": "khong_ro"}})
+        t["loai_cau"] = _loai_chat(text)
+        return t
+    try:
+        t = _tp.to_ticket(plan)
+    except ValueError:
+        # Ke hoach la / khong hop le (vd C10 kind hoi_lai): de bo chon tu loai, nhu cu.
+        return plan
+    if plan.get("kind") == "data":
+        # Ky da neu trong cau hoi: thoi_gian khong_co kich hoi lai ky (bai hoc ksc).
+        low = (text or "").lower()
+        if "hôm nay" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm nay", "ngay", "nay"))
+        elif "hôm qua" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm qua", "ngay", "truoc"))
+        elif "tuần này" in low:
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("tuần này", "tuan", "nay"))
+        elif " nay " in (" " + low + " "):
+            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("nay", "ngay", "nay"))
+    return t
+
+
 def _sel(cau, ctx, plan):
-    Groq.plan = plan
+    Groq.plan = _phieu(cau, plan)
     for k in [k for k in FC.store if k.startswith("toolsel:")]:
         FC.store.pop(k, None)
     return asyncio.new_event_loop().run_until_complete(ts.select(cau, copy.deepcopy(ctx), "vi"))
@@ -396,7 +446,7 @@ def restore():
 
 
 def ask(client, text, plan, sid, saved=None, bang=None):
-    Groq.plan = plan
+    Groq.plan = _phieu(text, plan)
     for k in [k for k in FC.store if k.startswith("toolsel:") or k.startswith("session:")]:
         FC.store.pop(k, None)
     if bang is not None:
@@ -564,7 +614,7 @@ def phan_f():
     print("F1 DEM: %d cau xa giao phien moi -> them %d luot tool_select (12273de: 0)" % (len(XA_GIAO), them))
     # cung cau, cung ngay, cung ngu canh -> cache cua bo chon: lan 2 khong goi LLM chon
     Groq.goi = 0
-    Groq.plan = {"kind": "chat"}
+    Groq.plan = _phieu("cảm ơn bạn", {"kind": "chat"})
     goi_analyze(client, "/analyze", json={"input": "cảm ơn bạn", "context": {"mesToken": "token-test-b111-gia", "locale": "vi", "session_id": "f1b",
                                                                     "factoryCode": "TMS"}},
                 headers={"Authorization": "Bearer " + API_KEY})
