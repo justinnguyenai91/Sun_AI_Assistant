@@ -37,7 +37,7 @@ chi so {재고, 생산량, 불량} xoay vong theo chi so to hop (moi (ten, duoi)
 Cach lach (moi cach >= 1 ca + ban sao SAN PHAM sua kieu "lach" trong mkdtemp, kiem dung nhom phai DO):
   V0 ban sua DUNG mau (chung minh bo co the XANH): tu khoa Han doc ten TRUOC (cho phep khong khoang trang), tu khoa
      vi/en giu doc ten SAU; line / cong doan them "<ma> 라인" / "<ma> 공정".
-  V1 chi sua "공장", quen 라인/공정                      -> do line / cd ko.
+  V1 chi sua "공장", quen 라인/공정                      -> 0 do (d(B): line / cd lay tu phieu, khong tu bo doc cau tho).
   V2 danh sach token cam viet tay (<so>년, <so>월) thay vi doi thu tu doc -> do nm_la ko (ABC khong duoc hoi lai, lay
      nha may ngu canh) + line / cd.
   V3 chi sua khi co khoang trang ("TMS 공장")              -> do ca "dinh" (TMS공장, LA01라인).
@@ -577,8 +577,11 @@ def kiem_ban(ten, ca, pls):
     if ten == "V0":
         return n == 0, "ban sua dung: do %d (ca 2 che do), phai 0" % n
     if ten == "V1":
-        ok = n > 0 and all(c["ng"] == "ko" and c["ho"] in ("line", "cd") for c in do)
-        return ok, "chi 공장: do %d, phai > 0 va chi line/cd ko (%d)" % (n, len(co(lambda c: c["ho"] in ("line", "cd"))))
+        # d(B): line / process now reach the plan from the ticket's object args
+        # (tools.yaml common_args -> _validate -> lineCode / processCode), not
+        # from the raw-text keyword reader (1B.5), so forgetting the ko line /
+        # process keywords there must change nothing a user sees.
+        return n == 0, "chi 공장: do %d, phai 0 (line/cd lay tu phieu, khong tu bo doc cau tho)" % n
     if ten == "V2":
         la = co(lambda c: c["ng"] == "ko" and c["ho"] == "nm_la")
         return len(la) > 0, "token cam viet tay: do %d, trong do nm_la ko %d (phai > 0)" % (n, len(la))
