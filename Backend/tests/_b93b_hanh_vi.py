@@ -31,8 +31,12 @@ P.CAU = {
 # E158: the shared probe's _PLANS only covers its own nhap/xuat questions, so this
 # probe supplies plans for its own CAU (same shapes as _b93c_hanh_vi); the shared
 # probe's install converts them to tickets (_ticket_plan) like prod.
+# E158-D-V2: en/ko split month/year pieces like vi (see
+# _b93_mes_loi_http_hanh_vi.py: the whole string in thang_nguyen_van is
+# misread by the snapshot tree's parser, so the sl/oee/dung/loi bodies
+# differed from 553c4d3 for en/ko only).
 _T9B = {"vi": P.fs.named("tháng 9/2026", month="tháng 9", year="2026"),
-        "en": P.mp.named("September 2026"), "ko": P.mp.named("2026년 9월")}
+        "en": P.fs.named("September 2026", month="September", year="2026"), "ko": P.fs.named("2026년 9월", month="9월", year="2026년")}
 P._PLANS = {}
 for _loai, _tool, _gb, _cs in (("sl", "san_luong", None, None), ("oee", "oee", None, None),
                                ("dung", "dung_may", "equipment", None),

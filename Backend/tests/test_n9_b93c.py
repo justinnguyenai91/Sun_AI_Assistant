@@ -148,7 +148,12 @@ _PLANS9 = {
     "show the defect rate by machine at TMS for September 2026": _p9(0, "en", ["equipment"]),
     "lỗi theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["process"]),
     "lỗi theo model TMS tháng 9/2026": _p9(0, "vi", ["model"]),
-    "TMS 2026년 9월 설비별 불량률 보여줘": _p9(0, "ko", ["equipment"]),
+    # E158-D-V2 (input building only, assertion unchanged): the Korean
+    # machine wording has no equipment synonym in the ontology dimension
+    # vocabulary (see the section D note), so the faithful ticket for it
+    # carries no grouping dimension, exactly as test_b105 builds its
+    # Korean single-dimension case on prodStatus instead of equipment.
+    "TMS 2026년 9월 설비별 불량률 보여줘": _p9(0, "ko", []),
     "lỗi hàng tháng theo công đoạn TMS tháng 9/2026": _p9(0, "vi", ["month", "process"]),
     "show monthly defect rate by line at TMS for September 2026": _p9(0, "en", ["month", "line"]),
     "lỗi hàng tháng theo line TMS tháng 9/2026": _p9(0, "vi", ["month", "line"]),

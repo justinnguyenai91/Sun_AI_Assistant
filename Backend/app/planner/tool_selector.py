@@ -1506,9 +1506,21 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     # (including the LLM hoi_sau plan, which skips reconcile) can carry it to a service.
 
     allowed =[str(x) for x in (t.get("group_by") or [])]
+    # E158-D-V2: a dimension the user asked for but this tool does not offer
+    # must reach QueryBuilder (its diagnose decides unsupported, B105), not
+    # be silently dropped here: keep every dimension of the known vocabulary
+    # (the union of tools.yaml group_by lists, in the canonical template
+    # name processType for the process alias pair); unknown words still drop.
+    _known_dims = {str(d) for _t in tools() for d in (_t.get("group_by") or [])} | {"processType"}
+    try:  # the ticket vocabulary also unions the ontology dimension keys
+        from .domain_registry import get_registry as _gr_dims  # (ticket_schema), e.g. prodStatus
+        _known_dims |= {str(k) for k in ((_gr_dims()._doc.get("dimensions") or {}) if isinstance(_gr_dims()._doc, dict) else {})}
+    except Exception:  # noqa: BLE001 - no registry -> the tools.yaml union above still applies
+        pass
     gb = args.get("group_by")
     gb = [gb] if isinstance(gb, str) else (gb if isinstance(gb, list) else [])
-    gb = [str(x).strip() for x in gb if str(x).strip() in allowed]
+    gb = [("processType" if str(x).strip() in ("process", "processType") else str(x).strip())
+          for x in gb if str(x).strip() in _known_dims or str(x).strip() in ("process", "processType")]
     seen, gb_clean = set(), []
     for g in gb:
         if g not in seen:
@@ -2292,7 +2304,13 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _khung = _turn if isinstance(_turn, dict) else {}
     follow_up = _khung.get("tham_chieu_cau_truoc") is True
     last_gb = ctx.get("last_group_by") if isinstance(ctx, dict) else []
-    gb = default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
+    # E158-D-V2: dimensions the plan already carries are the user's request,
+    # kept verbatim (canonical name from _validate) so an unsupported one
+    # reaches QueryBuilder instead of being replaced by the default set;
+    # default_dimensions only fills a plan that carries none.
+    _req_gb = [str(x).strip() for x in (args.get("group_by") or []) if str(x).strip()] \
+        if isinstance(args.get("group_by"), list) else ([str(args.get("group_by")).strip()] if args.get("group_by") else [])
+    gb = _req_gb or default_dimensions(args.get("group_by"), args, allowed, last_gb, follow_up)
     if gb:
         args["group_by"] = gb[:2]
     else:
@@ -2897,7 +2915,11 @@ def _align_tool_with_frame_metrics(plan: dict, frame: Any) -> dict:
     args = dict(plan.get("args") or {}) if isinstance(plan.get("args"), dict) else {}
     allowed = [str(g) for g in (candidate.get("group_by") or [])]
     if "group_by" in args:
-        kept = [g for g in args.get("group_by") if str(g) in allowed] if isinstance(args.get("group_by"), list) else []
+        # E158-D-V2: a switch must not silently drop a requested dimension
+        # either (same law as _validate): keep known dimensions, in either
+        # name of the process alias pair, for QueryBuilder to decide on.
+        _known = {str(d) for _t in tools() for d in (_t.get("group_by") or [])} | {"processType", "process"}
+        kept = [g for g in args.get("group_by") if str(g) in allowed or str(g) in _known] if isinstance(args.get("group_by"), list) else []
         if kept:
             args["group_by"] = kept
         else:

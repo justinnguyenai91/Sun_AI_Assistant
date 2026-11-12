@@ -550,12 +550,20 @@ def _build_args(ticket: dict, tools_doc: dict, ontology_doc: dict) -> Dict[str, 
                 args["list"] = _level
                 break
     else:
+        # E158-D-V2: keep EVERY dimension the ticket asks for, in the
+        # canonical template name (process -> processType, the pair in
+        # tool_selector._DIMENSION_ALIASES). Filtering here against the
+        # chosen tool's own group_by list silently dropped a requested
+        # dimension the tool does not offer (defect by equipment, defect
+        # by month + process), so the plan returned the total instead of
+        # the legacy unsupported decision: QueryBuilder.diagnose can only
+        # report a dimension it actually receives. Downstream validation
+        # keeps known dimensions for the same reason; the template layer
+        # decides what is representable.
         group_by: List[str] = []
-        tool_entry = next((t for t in tools_doc.get("tools") or []
-                           if isinstance(t, dict) and t.get("name") == tool_name), {})
-        tool_dims = tool_entry.get("group_by") or []
         for dim in chia:
-            if dim in tool_dims and dim not in group_by:
+            dim = "processType" if dim == "process" else dim
+            if dim not in group_by:
                 group_by.append(dim)
         if group_by:
             args["group_by"] = group_by
@@ -598,7 +606,10 @@ def _build_frame(ticket: dict, ontology_doc: dict) -> Dict[str, Any]:
         frame["y_dinh"] = _str(ticket.get("y_dinh"))
     chia_theo = _str_list(ticket.get("chia_theo"))
     if chia_theo:
-        frame["chieu"] = chia_theo
+        # Same canonical name as _build_args (process -> processType), so
+        # the frame's dimension list survives the ontology-dimension check
+        # in kiem_khung instead of losing the process dimension.
+        frame["chieu"] = ["processType" if d == "process" else d for d in chia_theo]
     thoi_gian = ticket.get("thoi_gian") if isinstance(ticket.get("thoi_gian"), dict) else {}
     if _str(thoi_gian.get("nguyen_van")):
         frame["cum_ky_nguyen_van"] = _str(thoi_gian.get("nguyen_van"))

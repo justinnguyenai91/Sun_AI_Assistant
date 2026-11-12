@@ -54,8 +54,11 @@ CAU = {
 # (see _fake_selector.named docstring). mp.named puts the whole "tháng 9/2026" string into
 # thang_nguyen_van, which the pre-04/11 _parse_truong on 02cfdfa reads as day 9 + month 20
 # instead of the whole month, so the ok-case body differed from the snapshot (vi only).
-_T = {"vi9": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en9": mp.named("September 2026"), "ko9": mp.named("2026년 9월"),
-      "vi10": fs.named("tháng 10/2026", month="tháng 10", year="2026"), "en10": mp.named("October 2026"), "ko10": mp.named("2026년 10월")}
+# E158-D-V2: en/ko get the same split month/year pieces as vi (mp.named put
+# the whole string into thang_nguyen_van, which the snapshot tree's parser
+# misreads the same way it misread the vi whole string in V1).
+_T = {"vi9": fs.named("tháng 9/2026", month="tháng 9", year="2026"), "en9": fs.named("September 2026", month="September", year="2026"), "ko9": fs.named("2026년 9월", month="9월", year="2026년"),
+      "vi10": fs.named("tháng 10/2026", month="tháng 10", year="2026"), "en10": fs.named("October 2026", month="October", year="2026"), "ko10": fs.named("2026년 10월", month="10월", year="2026년")}
 _PLANS = {}
 for _loai, _tool, _th in (("nhap", "nhap_kho", "9"), ("xuat", "xuat_kho", "10")):
     for _loc, _k in (("vi", "vi"), ("en", "en"), ("ko", "ko")):
