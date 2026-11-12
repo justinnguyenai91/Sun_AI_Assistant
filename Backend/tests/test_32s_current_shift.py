@@ -111,8 +111,10 @@ def frame(bat_dau, ket_thuc="bay_gio", nguyen_van=""):
 
 
 # ---------------------------------------------------------------- frame layer
-# E158: the deterministic frame fallback is deleted; an empty LLM frame stays empty
-# (ask back) instead of emitting a frame from the raw sentence.
+fb = kt.deterministic_fallback_frame(["từ đầu ca đến giờ sản lượng", "tu dau ca den gio san luong"])
+check("fallback: shift-start phrase emits current_shift", isinstance(fb, dict) and fb.get("bat_dau") == "current_shift", fb)
+fb = kt.deterministic_fallback_frame(["từ sáng tới giờ sản lượng", "tu sang toi gio san luong"])
+check("fallback: morning phrase still emits dau_ca", isinstance(fb, dict) and fb.get("bat_dau") == "dau_ca", fb)
 
 RAW_VI = frame("current_shift", nguyen_van="từ đầu ca đến giờ")
 out = hieu_cau.kiem_khung_thoi_gian(RAW_VI, "từ đầu ca đến giờ sản lượng")

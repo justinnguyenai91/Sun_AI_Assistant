@@ -27,7 +27,7 @@ from app.planner import planner
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
-from app.planner.dau_hieu_thoi_gian import co_tu_chi_ky  # B69: unreadable period word
+from app.planner.dau_hieu_thoi_gian import legacy_clarify_filters, legacy_future_period_sentence, legacy_old_table_block, co_tu_chi_ky, legacy_needs_period_question, chu_de_chi_kho as _cdk_np  # B69: unreadable period word; E138-R5C V3: legacy path without a ticket
 from app.planner.planner import Planner as PlannerClass
 from app.planner import planner as _planner_mod  # B102: ke hoach da chot cua luot (luu ngu canh khi MES loi)
 from app.planner.semantic_resolver import SemanticResolver
@@ -551,6 +551,8 @@ def _chan_bang_cu_vi_tu_ky(tool_plan=None, text=None) -> bool:
     giai duoc -> bang cu la cua ky KHAC, khong tra loi tu no. Khung lay tu phieu, du phong khung_luot() cua bo
     chon (select chi tra kind cho about_result); time_result neu co, neu chua co thi xet thoi_gian co
     bat_dau/ket_thuc khong."""
+    if not isinstance(tool_plan, dict):
+        return legacy_old_table_block(text)
     khung = tool_plan.get("khung") if isinstance(tool_plan, dict) and isinstance(tool_plan.get("khung"), dict) else {}
     if not khung:
         from app.planner.tool_selector import khung_luot as _khung_luot_d3
@@ -1288,8 +1290,8 @@ def _needs_period_question(tool_plan, saved_ctx=None, time_result=None, text="",
         if tg.get("kieu") == "khong_ro" or tg.get("loi"):
             return True
         return False                       # khung cu the (ke ca cua so bieu tuong dau_ca-het_ca): da co ky
-    if tool_plan is None:
-        return True  # E158: no ticket -> no time anchor on record -> ask the period, never reach the data step
+    if not isinstance(tool_plan, dict):
+        return legacy_needs_period_question(text, rewritten, saved_ctx, time_result, _cdk_np(text))
     sc = saved_ctx or {}
     if sc.get("last_time_from") and sc.get("last_time_to"):
         return False                       # cau tiep noi: ke thua ky dang xem
@@ -3105,7 +3107,7 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
     tra ke hoach (khung.y_dinh=kiem_tra_ke_hoach) co so tuong lai hop le -> None. Loi doc -> None (khong chan cau hoi)."""
     try:
         if not isinstance(tool_plan, dict):
-            return None  # E158: no ticket -> no future-period verdict from the raw question
+            return legacy_future_period_sentence(text, locale, today)
         if str(tool_plan.get("kind") or "").strip().lower() in ("chat", "about_result"):
             return None
         khung = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else {}
@@ -5145,7 +5147,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _tp_mg = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
             _chua_ht = _nguon_mg == "may_chua_ho_tro"
             _dec_mg = {"mode": "abstain" if _chua_ht else "clarify", "viz": None, "target": None,
-                       "filters": _bo_loc_quyet_dinh(_fc_mg, _tp_mg.get("from"), _tp_mg.get("to"))}
+                       "filters": _bo_loc_quyet_dinh(_fc_mg, _tp_mg.get("from"), _tp_mg.get("to")) if isinstance(tool_plan, dict) else legacy_clarify_filters(_fc_mg, user_input)}
             if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
                 _dec_mg["entity"] = tool_plan["entity"]
             _body_mg = {
@@ -5197,7 +5199,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # B53b1 (H05.1): hoi lai van phai mang nha may / ky da biet — truoc day decision rong -> eval nhan None
             _tp_args = (tool_plan.get("args") or {}) if isinstance(tool_plan, dict) else {}
             _dec_tg = {"mode": "clarify", "viz": None, "target": None,
-                       "filters": _bo_loc_quyet_dinh(_fc_tg, _tp_args.get("from"), _tp_args.get("to"))}
+                       "filters": _bo_loc_quyet_dinh(_fc_tg, _tp_args.get("from"), _tp_args.get("to")) if isinstance(tool_plan, dict) else legacy_clarify_filters(_fc_tg, user_input)}
             if isinstance(tool_plan, dict) and tool_plan.get("kind") == "data" and tool_plan.get("entity"):
                 _dec_tg["entity"] = tool_plan["entity"]
             return JSONResponse(content={
