@@ -980,6 +980,13 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             _dsf = None
         if _dsf is not None:
             _khung_args = _dsf
+    _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
+    may = None
+    if _khung_args is not None or (_frame is not None and _frame["ngay"] == gio_vn.hom_nay()):
+        # The shift calendar read in giai_khung is a MES call: resolve the machine first so a
+        # question without a machine asks back with 0 MES calls (B66-noi 2k).
+        may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     if _khung_args is not None:
         ngay, gio_tu, gio_den, khung_sang = await giai_khung(_khung_args["bat_dau"], _khung_args["ket_thuc"], svc, routing, token)
     elif _frame is not None and _frame["ngay"] == gio_vn.hom_nay():
@@ -991,9 +998,8 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     bay_gio = gio_vn.bay_gio()
     if t0 >= bay_gio:
         raise KhongThay("tuong_lai", tu=gio_tu, den=gio_den, ngay_vi=ngay.strftime("%d/%m/%Y"), ngay_iso=ngay.isoformat())
-    _khung_ds = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
-    _cum_ds = [str(_it.get("nguyen_van") or "").strip() for _it in (_khung_ds.get("doi_tuong") or []) if isinstance(_it, dict)]
-    may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
+    if may is None:
+        may = await giai_may(text, routing, [c for c in _cum_ds if c] or None)
     fac_api = api_code(routing)
     fdef = (getattr(svc, "_defaults", {}) or {}).get(routing) or {}
     # Always ask MES from the previous day: its from/to filter is not the scan's own time
