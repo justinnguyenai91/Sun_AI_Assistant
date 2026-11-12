@@ -115,8 +115,8 @@ def phan_d2():
     check("D2g khung khong_co + ky cu -> False", g(_data(tg={"kieu": "khong_co"}), SC) is False)
     check("D2h khung kieu cu the (trong_ngay) -> False",
           g(_data(tg={"kieu": "trong_ngay", "nguyen_van": "từ đầu ca tới hết ca"})) is False)
-    check("D2i V3: phieu None + cau co ky ro + ky cu -> khong hoi (doc cau, khong True nhu V1)",
-          g(None, SC, text="sản lượng tháng 8/2026") is False)
+    check("D2i E158: phieu None + cau co ky ro + ky cu -> van hoi ky (khong doc cau; cu V3: khong hoi)",
+          g(None, SC, text="sản lượng tháng 8/2026") is True)
     check("D2j V3: phieu None + cau khong ky, co entity -> hoi ky",
           g(None, text="sản lượng") is True)
     check("D2k data khong thoi gian, khong ky cu -> True", g(_data()) is True)

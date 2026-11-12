@@ -54,8 +54,22 @@ def khung(q):
     return [x for x in hs(q) if x["key"] == "time_window"]
 
 
-def tl(q, loc=None):
-    return appmod._cau_ky_tuong_lai(q, loc)
+def _phieu(phrase, frm, to, tool="san_luong", y_dinh=None):
+    """The tool_plan a ticket converts to (E158): the period phrase lives in
+    khung.thoi_gian.nguyen_van, the resolved range in args.from/to. Ranges
+    below are hand-written from the question wording (and, where the suite's
+    own time parser resolves the phrase, from te.find)."""
+    khung = {"thoi_gian": {"nguyen_van": phrase}}
+    if y_dinh:
+        khung["y_dinh"] = y_dinh
+    return {"kind": "data", "tool": tool, "args": {"from": frm, "to": to}, "khung": khung}
+
+
+def tl(plan, loc=None):
+    # E158: _cau_ky_tuong_lai reads only the ticket (tool_plan); the raw
+    # question is never read, so there is no text argument any more. "Today"
+    # comes from the pinned clock (gia_gio) when today is None.
+    return appmod._cau_ky_tuong_lai(loc, None, plan)
 
 
 # ---------------------------------------------------------------- 1. "nay"
@@ -130,43 +144,107 @@ check("00:05 VN: 7h-9h hom nay chua toi", f("từ 7h đến 9h") is None, f("t�
 check("00:05 VN: 0h-0h30 doc duoc", (f("từ 0h đến 0h04") or {}).get("gio_tu") == "00:00", f("từ 0h đến 0h04"))
 gia_gio(12, 0)
 
-# ---------------------------------------------------------------- 3. ky tuong lai (cau co dinh)
-for q in ("sản lượng tháng 12 năm 2026", "sản lượng năm sau", "sản lượng quý 1 năm 2027", "sản lượng 01/01/2027",
-          "sản lượng 31/12/2026", "tồn kho tháng 12 năm 2026", "Q1 2027 output", "output in december 2026"):
-    check("chua toi: " + q, bool(tl(q)), tl(q))
-for q, loc in (("output next year", "en"), ("내년 생산량", "ko"), ("2027년 생산량", None), ("sản lượng năm sau", "vi")):
-    t = tl(q, loc)
-    check("chua toi da ngu: " + q, bool(t), t)
-check("en tra loi tieng Anh", "has not started" in (tl("output next year", "en") or ""), tl("output next year", "en"))
-check("ko tra loi tieng Han", "아직" in (tl("내년 생산량") or ""), tl("내년 생산량"))
-for q in ("sản lượng tháng này", "sản lượng năm nay", "this year output", "output this month", "sản lượng quý 4 năm nay",
-          "sản lượng tháng 10", "sản lượng tháng 12", "sản lượng 18/10/2026", "sản lượng hôm nay", "sản lượng nay",
-          "sản lượng từ tháng 10 đến tháng 12 năm 2026", "sản lượng 2026", "sản lượng 18/10/2026 đến 31/12/2026",
-          "sản lượng hôm qua", "", "   ", "sản lượng"):
-    check("KHONG bao chua toi: " + q, tl(q) is None, tl(q))
-for q in ("kế hoạch tháng 12 năm 2026 là bao nhiêu", "ke hoach thang 1 nam 2027", "năm sau kế hoạch",
-          "production plan for next year", "2027년 계획", "năm 2027 có kế hoạch gì không"):
-    check("ke hoach di tiep: " + q, tl(q) is None, tl(q))
-# [LOI] cau tuong lai hop le khac ngoai "ke hoach"
-for q, loc in (("dự kiến sản lượng năm 2027", None), ("dự báo sản lượng năm sau", None),
-               ("forecast output next year", "en"), ("mục tiêu sản lượng năm sau", None),
-               ("đơn hàng giao tháng 1 năm 2027", None), ("PO due in January 2027", "en"),
-               ("lịch giao hàng tháng 1 năm 2027", None), ("production schedule for next year", "en"),
-               ("hạn giao hàng năm sau", None)):
-    check("[LOI] cau huong ve tuong lai khong bi chan: " + q, tl(q, loc) is None, tl(q, loc))
-# [LOI] nhieu ky: ky dau chua toi chan ca cau co ky da qua
-check("[LOI] 'nam sau va nam nay' khong chan ca cau", tl("sản lượng năm sau và năm nay") is None,
-      tl("sản lượng năm sau và năm nay"))
+# ---------------------------------------------------------------- 3. ky tuong lai (phieu mang ky)
+# E158: each case below is the ticket a correct selector would emit for the
+# question (period phrase + resolved range); the sentence is the same one
+# the user used to see. (question, phrase, from, to, tool, locale)
+_TUONG_LAI = [
+    ("sản lượng tháng 12 năm 2026", "tháng 12 năm 2026", "2026-12-01", "2026-12-31", "san_luong", "vi"),
+    ("sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "san_luong", "vi"),
+    ("sản lượng quý 1 năm 2027", "quý 1 năm 2027", "2027-01-01", "2027-03-31", "san_luong", "vi"),
+    ("sản lượng 01/01/2027", "01/01/2027", "2027-01-01", "2027-01-01", "san_luong", "vi"),
+    ("sản lượng 31/12/2026", "31/12/2026", "2026-12-31", "2026-12-31", "san_luong", "vi"),
+    ("tồn kho tháng 12 năm 2026", "tháng 12 năm 2026", "2026-12-01", "2026-12-31", "ton_kho", "vi"),
+    ("Q1 2027 output", "Q1 2027", "2027-01-01", "2027-03-31", "san_luong", "en"),
+    ("output in december 2026", "december 2026", "2026-12-01", "2026-12-31", "san_luong", "en"),
+    ("output next year", "next year", "2027-01-01", "2027-12-31", "san_luong", "en"),
+    ("내년 생산량", "내년", "2027-01-01", "2027-12-31", "san_luong", "ko"),
+    ("2027년 생산량", "2027년", "2027-01-01", "2027-12-31", "san_luong", None),
+    ("sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "san_luong", "vi"),
+]
+for q, phrase, frm, to, tool, loc in _TUONG_LAI:
+    check("chua toi: " + q, bool(tl(_phieu(phrase, frm, to, tool), loc)), tl(_phieu(phrase, frm, to, tool), loc))
+check("en tra loi tieng Anh",
+      "has not started" in (tl(_phieu("next year", "2027-01-01", "2027-12-31"), "en") or ""),
+      tl(_phieu("next year", "2027-01-01", "2027-12-31"), "en"))
+check("ko tra loi tieng Han", "아직" in (tl(_phieu("내년", "2027-01-01", "2027-12-31"), "ko") or ""),
+      tl(_phieu("내년", "2027-01-01", "2027-12-31"), "ko"))
+# Periods that are not wholly in the future (bare "thang 12" = the most
+# recent December, 2025-12, per the suite's own time parser).
+_KHONG_TUONG_LAI = [
+    ("sản lượng tháng này", "tháng này", "2026-10-01", "2026-10-31"),
+    ("sản lượng năm nay", "năm nay", "2026-01-01", "2026-12-31"),
+    ("this year output", "this year", "2026-01-01", "2026-12-31"),
+    ("output this month", "this month", "2026-10-01", "2026-10-31"),
+    ("sản lượng quý 4 năm nay", "quý 4 năm nay", "2026-10-01", "2026-12-31"),
+    ("sản lượng tháng 10", "tháng 10", "2026-10-01", "2026-10-31"),
+    ("sản lượng tháng 12", "tháng 12", "2025-12-01", "2025-12-31"),
+    ("sản lượng 18/10/2026", "18/10/2026", "2026-10-18", "2026-10-18"),
+    ("sản lượng hôm nay", "hôm nay", "2026-10-18", "2026-10-18"),
+    ("sản lượng nay", "nay", "2026-10-18", "2026-10-18"),
+    ("sản lượng từ tháng 10 đến tháng 12 năm 2026", "từ tháng 10 đến tháng 12 năm 2026", "2026-10-01", "2026-12-31"),
+    ("sản lượng 2026", "2026", "2026-01-01", "2026-12-31"),
+    ("sản lượng 18/10/2026 đến 31/12/2026", "18/10/2026 đến 31/12/2026", "2026-10-18", "2026-12-31"),
+    ("sản lượng hôm qua", "hôm qua", "2026-10-17", "2026-10-17"),
+]
+for q, phrase, frm, to in _KHONG_TUONG_LAI:
+    check("KHONG bao chua toi: " + q, tl(_phieu(phrase, frm, to)) is None, tl(_phieu(phrase, frm, to)))
+# No ticket at all -> no future-period verdict (E158).
+for q in ("", "   ", "sản lượng"):
+    check("KHONG bao chua toi (khong phieu): " + repr(q), tl(None) is None, tl(None))
+# Plan questions go on: their ticket names the plan tool (lich_san_xuat).
+_KE_HOACH = [
+    ("kế hoạch tháng 12 năm 2026 là bao nhiêu", "tháng 12 năm 2026", "2026-12-01", "2026-12-31"),
+    ("ke hoach thang 1 nam 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31"),
+    ("năm sau kế hoạch", "năm sau", "2027-01-01", "2027-12-31"),
+    ("production plan for next year", "next year", "2027-01-01", "2027-12-31"),
+    ("2027년 계획", "2027년", "2027-01-01", "2027-12-31"),
+    ("năm 2027 có kế hoạch gì không", "năm 2027", "2027-01-01", "2027-12-31"),
+]
+for q, phrase, frm, to in _KE_HOACH:
+    check("ke hoach di tiep: " + q, tl(_phieu(phrase, frm, to, "lich_san_xuat")) is None,
+          tl(_phieu(phrase, frm, to, "lich_san_xuat")))
+# E158 change (cu -> moi, ly do): the old exemption for future-oriented
+# (forecast / target / order / schedule) questions came from reading the raw
+# question's intent words. The ticket carries no such intent (y_dinh has no
+# forecast value; the only exemption is kiem_tra_ke_hoach / plan tools), so
+# a plain data ticket with a future period is now answered "chua toi" like
+# any other future period. S2 to confirm the ticket shape for these.
+_TUONG_LAI_HUONG = [
+    ("dự kiến sản lượng năm 2027", "năm 2027", "2027-01-01", "2027-12-31", "vi"),
+    ("dự báo sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
+    ("forecast output next year", "next year", "2027-01-01", "2027-12-31", "en"),
+    ("mục tiêu sản lượng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
+    ("đơn hàng giao tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "vi"),
+    ("PO due in January 2027", "January 2027", "2027-01-01", "2027-01-31", "en"),
+    ("lịch giao hàng tháng 1 năm 2027", "tháng 1 năm 2027", "2027-01-01", "2027-01-31", "vi"),
+    ("production schedule for next year", "next year", "2027-01-01", "2027-12-31", "en"),
+    ("hạn giao hàng năm sau", "năm sau", "2027-01-01", "2027-12-31", "vi"),
+]
+for q, phrase, frm, to, loc in _TUONG_LAI_HUONG:
+    check("[E158] cau huong ve tuong lai bi chan nhu ky tuong lai: " + q,
+          bool(tl(_phieu(phrase, frm, to), loc)), tl(_phieu(phrase, frm, to), loc))
+# Mixed past + future range is not wholly future -> no block (D1b rule).
+check("[LOI] 'nam sau va nam nay' khong chan ca cau",
+      tl(_phieu("năm sau và năm nay", "2026-01-01", "2027-12-31")) is None,
+      tl(_phieu("năm sau và năm nay", "2026-01-01", "2027-12-31")))
 # muoi gio VN quanh 00:00 31/12 -> 01/01
 gia_gio(23, 59, dt.date(2026, 12, 31))
-check("31/12 23:59: hom nay 31/12 khong chua toi", tl("sản lượng 31/12/2026") is None, tl("sản lượng 31/12/2026"))
-check("31/12 23:59: 01/01/2027 chua toi", bool(tl("sản lượng 01/01/2027")), tl("sản lượng 01/01/2027"))
-check("31/12 23:59: nam nay khong chua toi", tl("sản lượng năm nay") is None, tl("sản lượng năm nay"))
-check("31/12 23:59: nam sau chua toi", bool(tl("sản lượng năm sau")), tl("sản lượng năm sau"))
+check("31/12 23:59: hom nay 31/12 khong chua toi",
+      tl(_phieu("31/12/2026", "2026-12-31", "2026-12-31")) is None, tl(_phieu("31/12/2026", "2026-12-31", "2026-12-31")))
+check("31/12 23:59: 01/01/2027 chua toi", bool(tl(_phieu("01/01/2027", "2027-01-01", "2027-01-01"))),
+      tl(_phieu("01/01/2027", "2027-01-01", "2027-01-01")))
+check("31/12 23:59: nam nay khong chua toi", tl(_phieu("năm nay", "2026-01-01", "2026-12-31")) is None,
+      tl(_phieu("năm nay", "2026-01-01", "2026-12-31")))
+check("31/12 23:59: nam sau chua toi", bool(tl(_phieu("năm sau", "2027-01-01", "2027-12-31"))),
+      tl(_phieu("năm sau", "2027-01-01", "2027-12-31")))
 gia_gio(0, 1, dt.date(2027, 1, 1))
-check("01/01 00:01: nam 2027 khong chua toi", tl("sản lượng năm 2027") is None, tl("sản lượng năm 2027"))
-check("01/01 00:01: nam nay khong chua toi", tl("sản lượng năm nay") is None, tl("sản lượng năm nay"))
-check("01/01 00:01: nam 2028 chua toi", bool(tl("sản lượng năm 2028")), tl("sản lượng năm 2028"))
+check("01/01 00:01: nam 2027 khong chua toi", tl(_phieu("năm 2027", "2027-01-01", "2027-12-31")) is None,
+      tl(_phieu("năm 2027", "2027-01-01", "2027-12-31")))
+check("01/01 00:01: nam nay khong chua toi", tl(_phieu("năm nay", "2027-01-01", "2027-12-31")) is None,
+      tl(_phieu("năm nay", "2027-01-01", "2027-12-31")))
+check("01/01 00:01: nam 2028 chua toi", bool(tl(_phieu("năm 2028", "2028-01-01", "2028-12-31"))),
+      tl(_phieu("năm 2028", "2028-01-01", "2028-12-31")))
 gia_gio(12, 0)
 # nhieu loi doc
 check("doc loi -> None (khong nem)", tl(None) is None and tl(12345) is None, (tl(None),))

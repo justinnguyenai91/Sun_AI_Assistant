@@ -374,24 +374,31 @@ check("V3 reversed named window still asks back (control)", not isinstance(_hl, 
 # future guard asks back instead of resolving the window silently. A
 # rebuilt window naming no day keeps the V3 exemption, and a rebuilt
 # window on a named past day still resolves on that day.
-def _rebuild(cau, bg):
-    fr = hieu_cau.kiem_khung_thoi_gian({"kieu": "khong_ro"}, cau)
+# E158 change (cu -> moi, ly do): the old rebuild re-read the raw sentence
+# behind the empty verdict (kiem_khung_thoi_gian's sentence fallback) — the
+# no-ticket path E158 removed. The frame now comes from the ticket's own
+# time fields, via the adapter (to_legacy_obj), exactly as prod builds it.
+def _rebuild(nv, vi_tri, gio_tu, gio_den, bg):
+    tk = _tg_ticket(kieu="trong_ngay", nguyen_van=nv, vi_tri=vi_tri,
+                    bat_dau="gio", ket_thuc="gio",
+                    gio_bat_dau_nguyen_van=gio_tu, gio_ket_thuc_nguyen_van=gio_den)
+    fr = _ftg(tk)
     return fr, kt.doi_moc(fr, date(2026, 10, 15), bg, "san_xuat")
 
 _bg10 = datetime(2026, 10, 15, 10, 0, tzinfo=kt.VN)
-_fr, _r8 = _rebuild("sản lượng hôm nay từ 18h đến 20h", _bg10)
+_fr, _r8 = _rebuild("hôm nay từ 18h đến 20h", "nay", "18h", "20h", _bg10)
 check("V7 rebuilt phrase keeps the named today attached to the range",
       "hôm nay" in str(_fr.get("nguyen_van") or ""), _fr)
 check("V7 rebuilt future window on a named today asks back",
       not isinstance(_r8, dict), _r8)
-_fr, _r8 = _rebuild("sản lượng từ 18h đến 20h hôm nay", _bg10)
+_fr, _r8 = _rebuild("từ 18h đến 20h hôm nay", "nay", "18h", "20h", _bg10)
 check("V7 rebuilt future window with today after the range asks back",
       not isinstance(_r8, dict), _r8)
-_fr, _r8 = _rebuild("sản lượng từ 19h đến 20h",
+_fr, _r8 = _rebuild("từ 19h đến 20h", "nay", "19h", "20h",
                     datetime(2026, 10, 15, 15, 0, tzinfo=kt.VN))
 check("V7 rebuilt window naming no day still resolves (V3 control)",
       isinstance(_r8, dict) and _r8.get("gio_tu") == "19:00" and _r8.get("gio_den") == "20:00", _r8)
-_fr, _r8 = _rebuild("sản lượng từ 8h đến 10h hôm qua", _bg10)
+_fr, _r8 = _rebuild("từ 8h đến 10h hôm qua", "truoc", "8h", "10h", _bg10)
 check("V7 rebuilt window on a named past day resolves on that day",
       isinstance(_r8, dict) and str(_r8.get("from"))[:10] == "2026-10-14"
       and _r8.get("gio_tu") == "08:00" and _r8.get("gio_den") == "10:00", _r8)

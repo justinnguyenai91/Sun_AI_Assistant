@@ -137,12 +137,17 @@ PROMPT_DEPENDENT = {
     "lỗi từ 25/12 tới giờ",           # frame was khong_ro
     "output from 15/10 to 1/10",      # frame was khong_ro (ask-back reason may differ)
     "10월 1일부터 지금까지 생산량",      # tu_moc frame without its moc sub-frame
+    "sản lượng sáng giờ",             # E158: empty frame, was repaired from the sentence
+    "sản lượng từ đầu ca tới giờ",    # E158: empty frame, was repaired from the sentence
+    "output since the beginning of the year",  # E158: empty frame, was repaired from the sentence
 }
-# Round 2 removed three sentences from this list: their empty frames are now
+# Round 2 had removed three sentences from this list: their empty frames were
 # repaired deterministically from the sentence itself (a morning phrase, a
-# shift-start phrase, a period-start phrase), so they are checked against
-# the yaml ket_qua like every other sentence: "sản lượng sáng giờ",
-# "sản lượng từ đầu ca tới giờ", "output since the beginning of the year".
+# shift-start phrase, a period-start phrase), so they were checked against
+# the yaml ket_qua like every other sentence. E158 change (cu -> moi, ly do):
+# that repair read the raw question — the no-ticket path E158 removed — so
+# with the ticket gone the empty frame asks back (kieu_la) and the three
+# sentences are prompt-dependent again.
 
 
 def case_replay():
@@ -294,15 +299,19 @@ def case_round2():
         # Class 8: the model dropped the morning day-part from the frame.
         ("51 morning dropped", {"kieu": "ky_lich", "nguyen_van": "오늘", "don_vi": "ngay", "vi_tri": "nay"},
          "오늘 오전 생산량", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "06:00", "gio_den": "10:30"}),
-        # Class 5: empty frame, but the sentence reads with certainty.
-        ("88 empty since period start", {"kieu": "khong_ro"},
-         "scrap since the start of the quarter", {"from": "2026-10-01", "to": "2026-10-21"}),
-        ("42 empty since morning", {"kieu": "khong_ro"},
-         "output since morning", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "06:00", "gio_den": "10:30"}),
     ]
     for name, frame, cau, exp in raw:
         r = _run_frame(frame, cau, {})
         check("R5 raw frame " + name, _matches(r, exp), r)
+    # Class 5: empty frame, but the sentence reads with certainty.
+    # E158 change (cu -> moi, ly do): the certainty used to be read from the
+    # raw sentence behind the empty frame; with the no-ticket path removed the
+    # empty frame asks back (kieu_la), never a window from the sentence.
+    for name, cau in (("88 empty since period start", "scrap since the start of the quarter"),
+                      ("42 empty since morning", "output since morning")):
+        r = _run_frame({"kieu": "khong_ro"}, cau, {})
+        check("R5 empty frame asks back: " + name,
+              isinstance(r, KT.HoiLai) and r.ly_do == "kieu_la", r)
     # Class 5 twin: an invented calendar-day frame for a phrase with no
     # relative-day word anywhere -> ask back, never a silent day.
     r = _run_frame({"kieu": "ky_lich", "nguyen_van": "추석 즈음", "don_vi": "ngay", "vi_tri": "truoc_nua"},
@@ -383,9 +392,11 @@ def case_round3():
                    "output of shift 2 yesterday", {"lich": "LICH_8H"})
     check("R6 raw frame 61 shift dropped from frame",
           _matches(r, {"from": "2026-10-20", "to": "2026-10-21", "gio_tu": "20:00", "gio_den": "05:00"}), r)
+    # E158 change (cu -> moi, ly do): the hour range used to be read from the
+    # raw sentence behind the empty frame; the empty frame now asks back.
     r = _run_frame({"kieu": "khong_co"}, "어제 8시부터 10시까지 생산량", {})
-    check("R6 raw frame 50 empty frame with hour range",
-          _matches(r, {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}), r)
+    check("R6 raw frame 50 empty frame with hour range asks back",
+          isinstance(r, KT.HoiLai) and r.ly_do == "kieu_la", r)
     # Shift table: vi / en / ko x (calendar-day frame that dropped the shift,
     # correct shift frame). Both must land on the same calendar window.
     shifts = [
@@ -433,10 +444,13 @@ def case_round3():
         ("8시부터 10시까지 생산량", {"from": "2026-10-21", "to": "2026-10-21", "gio_tu": "08:00", "gio_den": "10:00"}),
         ("어제 8시부터 10시까지 생산량", {"from": "2026-10-20", "to": "2026-10-20", "gio_tu": "08:00", "gio_den": "10:00"}),
     ]
+    # E158 change (cu -> moi, ly do): exp is the window the sentence used to
+    # supply behind the empty frame; the empty frame now asks back (kieu_la).
     for cau, exp in ranges:
         for empty in ({"kieu": "khong_co"}, {"kieu": "khong_ro"}):
             r = _run_frame(empty, cau, {})
-            check("R6 hour range behind empty frame: " + cau, _matches(r, exp), r)
+            check("R6 hour range behind empty frame asks back: " + cau,
+                  isinstance(r, KT.HoiLai) and r.ly_do == "kieu_la", r)
     for cau in ("sản lượng từ 10 giờ đến 8 giờ", "output from 10 to 8", "어제 10시부터 8시까지 생산량"):
         r = _run_frame({"kieu": "khong_co"}, cau, {})
         check("R6 reversed hour range asks back: " + cau, isinstance(r, KT.HoiLai), r)
@@ -477,9 +491,13 @@ def case_rejected_frame():
           "moc": {"kieu": "ky_lich", "nguyen_van": "start of the month", "don_vi": "thang", "vi_tri": "nay"}},
          "sản lượng từ đầu tháng tới giờ", month),
     ]
+    # E158 change (cu -> moi, ly do): the sentence fallback read the raw
+    # sentence behind the rejected frame; with the no-ticket path removed the
+    # rejected frame asks back (kieu_la). exp is the window it used to get.
     for frame, cau, exp in raw:
         r = _run_frame(frame, cau, {})
-        check("R7 rejected frame gets sentence fallback: " + cau, _matches(r, exp), r)
+        check("R7 rejected frame asks back: " + cau,
+              isinstance(r, KT.HoiLai) and r.ly_do == "kieu_la", r)
     # A phrase the shared tables do not read: right window or ask back, never
     # a silently wrong window.
     r = _run_frame({"kieu": "tu_moc_den_nay", "nguyen_van": "이번 달 초부터 지금까지",
