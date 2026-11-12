@@ -1335,3 +1335,54 @@ def day_so_far_args(thoi_gian: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
     except Exception:
         return None
 
+def _date_from_arg(v: Any) -> Optional[date]:
+    """Date from a resolved arg (date / datetime / "YYYY-MM-DD" / "DD/MM/YYYY"), else None."""
+    if isinstance(v, datetime):
+        return v.date()
+    if isinstance(v, date):
+        return v
+    s = str(v or "").strip()
+    if not s:
+        return None
+    try:
+        return date.fromisoformat(s[:10])
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(s[:10], "%d/%m/%Y").date()
+    except ValueError:
+        return None
+
+
+def day_so_far_from_args(args: Any, hom_nay: Any) -> Optional[Dict[str, str]]:
+    """E159-B1 (H-2 on RESOLVED args): from = to = today, no hours
+    -> {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}.
+
+    Pure function: no I/O, never reads the real clock. Used when the ticket's
+    khung.thoi_gian names no day (e.g. a rerun turn: frame missing / khong_co,
+    text is a retry phrase) but the resolved from/to are still present. Past
+    day / multi-day / any hours (gio_tu/gio_den, bat_dau/ket_thuc, time_window,
+    mismatching ngay) -> None (old path unchanged).
+    """
+    try:
+        if not isinstance(args, dict):
+            return None
+        if isinstance(hom_nay, datetime):
+            hom_nay = hom_nay.date()
+        if not isinstance(hom_nay, date):
+            return None
+        if args.get("gio_tu") or args.get("gio_den"):
+            return None
+        if args.get("bat_dau") or args.get("ket_thuc"):
+            return None
+        if isinstance(args.get("time_window"), dict):
+            return None
+        if args.get("ngay") and _date_from_arg(args.get("ngay")) != hom_nay:
+            return None
+        tu = _date_from_arg(args.get("from"))
+        den = _date_from_arg(args.get("to"))
+        if tu is None or den is None or tu != hom_nay or den != hom_nay:
+            return None
+        return {"bat_dau": "dau_ca", "ket_thuc": "bay_gio"}
+    except Exception:
+        return None

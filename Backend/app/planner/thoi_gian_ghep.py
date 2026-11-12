@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, Optional
 
@@ -156,14 +156,66 @@ def to_args(frame: Dict[str, Any]) -> Dict[str, str]:
     return {"bat_dau": bat_dau, "ket_thuc": ket_thuc}
 
 
+def _is_iso_datetime(v: Any) -> bool:
+    """True for an ISO datetime carrying both date and time ("2026-11-12T06:00", optional zone)."""
+    if not isinstance(v, str):
+        return False
+    s = v.strip()
+    if len(s) < 16 or s[10:11] not in ("T", " "):
+        return False
+    try:
+        datetime.fromisoformat(s[:-1] + "+00:00" if s.endswith("Z") else s)
+    except ValueError:
+        return False
+    return True
+
+
+def _window_start(v: Any) -> Optional[Any]:
+    """time_window start -> tier-1 bat_dau: dau_ca / current_shift and ISO / datetime pass
+    through for giai_khung; het_ca or anything unknown -> None."""
+    if isinstance(v, datetime):
+        return v
+    s = str(v or "").strip().lower()
+    if s in ("dau_ca", "current_shift"):
+        return s
+    if _is_iso_datetime(v):
+        return str(v).strip()
+    return None
+
+
+def _window_end(v: Any) -> Optional[Any]:
+    """time_window end -> tier-1 ket_thuc: bay_gio and ISO / datetime pass through;
+    het_ca or anything unknown -> None (old path handles it, no guessing)."""
+    if isinstance(v, datetime):
+        return v
+    s = str(v or "").strip().lower()
+    if s == "bay_gio":
+        return "bay_gio"
+    if _is_iso_datetime(v):
+        return str(v).strip()
+    return None
+
+
 def khung_tu_args(args: Any) -> Optional[Dict[str, Any]]:
     """args da co khung tang 1 (bat_dau, khong gio_tu/gio_den) -> {bat_dau, ket_thuc} chuan hoa.
 
     Cung mo hinh khung nhu to_args, dung cho ca duong args lan duong cau chu: mot bo doc,
     khong hai cach giai khac nhau. Khong phai khung tang 1 -> None (lop goi di duong cu).
+    E159-B1: args.time_window (the selector's tier-1 frame: start dau_ca / current_shift /
+    ISO, end bay_gio / ISO) is read here too: start -> bat_dau, end -> ket_thuc.
+    A missing or unknown end (e.g. het_ca, malformed ISO) -> None.
     """
     a = args if isinstance(args, dict) else {}
-    if not a.get("bat_dau") or a.get("gio_tu") or a.get("gio_den"):
+    if a.get("gio_tu") or a.get("gio_den"):
         return None
-    kt = a.get("ket_thuc")
-    return {"bat_dau": a["bat_dau"], "ket_thuc": kt if kt not in (None, "") else "bay_gio"}
+    if a.get("bat_dau"):
+        kt = a.get("ket_thuc")
+        return {"bat_dau": a["bat_dau"], "ket_thuc": kt if kt not in (None, "") else "bay_gio"}
+    win = a.get("time_window")
+    if not isinstance(win, dict):
+        return None
+    bat_dau = _window_start(win.get("start"))
+    ket_thuc = _window_end(win.get("end"))
+    if bat_dau is None or ket_thuc is None:
+        return None
+    return {"bat_dau": bat_dau, "ket_thuc": ket_thuc}

@@ -982,6 +982,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
 
             _khung_llm = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
             _dsf = _kt_h2.day_so_far_args(_khung_llm.get("thoi_gian"), gio_vn.hom_nay())
+            if _dsf is None:
+                # E159-B1: the ticket frame names no day (e.g. a rerun turn) but the
+                # resolved from/to remain -> count from shift start per args.
+                _dsf = _kt_h2.day_so_far_from_args(args, gio_vn.hom_nay())
         except Exception:
             _dsf = None
         if _dsf is not None:
