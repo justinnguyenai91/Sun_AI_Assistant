@@ -2985,7 +2985,23 @@ def _rule_tool_params(plan: dict, user_input: str, ctx: dict) -> Optional[dict]:
             return dict(plan, args=args)
         return dict(plan, args=args, missing=["ma"])
     if tool == "dem_serial":
-        return scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx) or None
+        # KHOAN-M1-39 V2 (A): the rule plan only confirms the tool, it
+        # must not replace the ticket args with {} (that dropped the
+        # period and the shift gate answered ca_chua_tach). _validate
+        # leaves the period in the ticket frame; only reconcile turns
+        # it into args from/to + time_window, and select() runs
+        # reconcile only on the non-rule path, so the rule path never
+        # had a window. Run the same reconciliation here, from the
+        # ticket frame (khung_luot), so the rule plan carries the
+        # ticket's own window and object. scan_count keeps its own
+        # empty args: it is a different tool.
+        _rp = scan_count_plan(user_input, ctx) or dem_serial_plan(user_input, ctx)
+        if _rp is None:
+            return None
+        if str(_rp.get("tool") or "") == "dem_serial":
+            _out = dict(_rp, args=dict(plan.get("args") or {}))
+            return reconcile_with_text(_out, user_input, ctx)
+        return _rp
     if tool == "hoi_sau":
         return hoi_sau_plan(user_input, ctx) or _llm_hoi_sau_plan(plan, user_input, ctx)
     return None

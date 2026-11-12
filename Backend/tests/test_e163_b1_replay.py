@@ -149,7 +149,7 @@ CASES = [
      {}, ("06:00", "21:12", 5)),
     ("#2770", datetime(2026, 11, 11, 21, 13, tzinfo=VN), "tu dau ca toi gjo",
      ticket({"kieu": "trong_ngay", "nguyen_van": "tu dau ca toi gjo", "vi_tri": "nay",
-             "bat_dau": "dau_ca", "ket_thuc": "bay_gio"}, refers="cau_truoc"), SAVED_SERIAL,
+             "bat_dau": "current_shift", "ket_thuc": "bay_gio"}, refers="cau_truoc"), SAVED_SERIAL,
      {"factory": "TMS", "from": "2026-11-11", "to": "2026-11-11",
       "time_window": {"start": "dau_ca", "end": "bay_gio"}}, ("18:00", "21:13", 3)),
     ("#2771", datetime(2026, 11, 11, 21, 14, tzinfo=VN), "7h toi den gio",

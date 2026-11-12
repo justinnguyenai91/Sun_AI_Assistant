@@ -112,11 +112,17 @@ Q1 = "máy M1 từ đầu ca đến giờ đã quét bao nhiêu serial"
 Q2 = "máy M1 từ sáng tới giờ đã quét bao nhiêu serial"
 Q3 = "cho biết máy M1 từ đầu ca đến giờ quét được bao nhiêu serial"
 Q6 = "how many serials has machine M1 scanned since the start of the shift"
+Q4 = "máy M1 ca này đã quét bao nhiêu serial"
+Q5 = "từ đầu ca đến giờ máy M1 quét được bao nhiêu serial"
+Q7 = "how many serials has machine M1 scanned this shift"
 PLANS = {
     Q1: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("current_shift", "từ đầu ca đến giờ")),
     Q2: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("dau_ca", "từ sáng tới giờ")),
     Q3: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("dau_ca", "từ đầu ca đến giờ")),
     Q6: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("current_shift", "since the start of the shift")),
+    Q4: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("current_shift", "ca này")),
+    Q5: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("current_shift", "từ đầu ca đến giờ")),
+    Q7: fs.data("dem_serial", {"factory": "TMS"}, period=_frame("current_shift", "this shift")),
 }
 
 fs.install(lambda q: tp.to_ticket(PLANS.get(q)))
@@ -167,6 +173,9 @@ CASES = [
     ("M39-04", Q1, at(NEXT, "02:00"), ROWS_DAY + [scan_row(NEXT, "01:00")], False, "18:00", 3, DAY.isoformat(), ["18:00"]),
     ("M39-05", Q1, at(DAY, "20:30"), ROWS_DAY, True, "06:00", 3, DAY.isoformat(), ["06:00"]),
     ("M39-06", Q6, at(DAY, "20:30"), ROWS_DAY, False, "18:00", 2, DAY.isoformat(), ["18:00", "SHIFT 2"]),
+    ("M39-09", Q4, at(DAY, "20:30"), ROWS_DAY, False, "18:00", 2, DAY.isoformat(), ["18:00", "SHIFT 2"]),
+    ("M39-10", Q5, at(DAY, "20:30"), ROWS_DAY, False, "18:00", 2, DAY.isoformat(), ["18:00", "SHIFT 2"]),
+    ("M39-11", Q7, at(DAY, "20:30"), ROWS_DAY, False, "18:00", 2, DAY.isoformat(), ["18:00", "SHIFT 2"]),
 ]
 
 for code, q, now, rows, loi_lich, gio_tu, luot, ngay, chat_can in CASES:
