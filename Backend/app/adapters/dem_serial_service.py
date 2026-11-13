@@ -82,7 +82,7 @@ class HoiLai(_CauCoDinh):
         super().__init__(ly_do, hau=hau, **tham_so)
         if ly_do in self._KHUNG_LY_DO:
             self.missing = "khung_gio"
-        elif ly_do in ("nhieu_may", "tram_khong_thay"):
+        elif ly_do in ("nhieu_may", "nhieu_tram", "tram_khong_thay"):
             self.missing = "may"
         elif ly_do == "thieu_nha_may":
             self.missing = "factory"
@@ -856,18 +856,16 @@ _TRAM_TOI_DA = 10
 _TRAM_MA_TOI_DA = 3
 
 
-def _station_lines(dm: Any) -> Tuple[str, int]:
-    """One line per station from the loaded catalogue (workstation_name).
+def _station_groups(dm: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Station groups of the loaded catalogue: (named, unnamed).
 
-    Returns (lines, rest): lines is "station - N: first 3 codes by code"
-    per station, stations sorted by name (case-insensitive), at most 10
-    lines; rest is how many stations did not fit. Rows are read through
-    thuc_the._lua_chon, which dedupes by equipment code and sorts by code,
-    so a duplicated code is counted once and the codes shown are the first
-    three by code. Machines without a workstation are grouped by equipment
-    name (their code when the name is empty too) and come last, so no
-    translated label is needed for them. The count is a bare number, so the
-    same lines render identically in vi/en/ko."""
+    A group is {"label", "codes", "first"}: label is the station name
+    (workstation_name) for a named group, or the equipment name (its code
+    when the name is empty too) for a machine without a workstation;
+    codes are the group's equipment codes in code order and first is the
+    group's first choice in that order. Rows are read through
+    thuc_the._lua_chon, which dedupes by equipment code and sorts by
+    code, so a duplicated code is counted once."""
     from app.planner import thuc_the
 
     opts = thuc_the._lua_chon(dm, list(range(len(dm))))
@@ -876,16 +874,125 @@ def _station_lines(dm: Any) -> Tuple[str, int]:
     for opt in opts:
         station = str(opt.get("station") or "").strip()
         if station:
-            grp = named.setdefault(station.casefold(), {"label": station, "codes": []})
+            grp = named.setdefault(station.casefold(), {"label": station, "codes": [], "first": opt})
         else:
             label = str(opt.get("ten") or "").strip() or str(opt.get("ma") or "")
-            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": []})
+            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": [], "first": opt})
         grp["codes"].append(str(opt.get("ma") or ""))
-    groups = sorted(named.values(), key=lambda g: g["label"].casefold())
-    groups += sorted(unnamed.values(), key=lambda g: g["label"].casefold())
+    return list(named.values()), list(unnamed.values())
+
+
+def _group_lines(groups: List[Dict[str, Any]]) -> Tuple[str, int]:
+    """(lines, rest) for station groups in the given order: one line per
+    group, "station - N: first 3 codes by code", at most 10 lines; rest
+    is how many groups did not fit. The count is a bare number, so the
+    same lines render identically in vi/en/ko."""
     lines = ["• %s — %d: %s" % (g["label"], len(g["codes"]), ", ".join(g["codes"][:_TRAM_MA_TOI_DA]))
              for g in groups[:_TRAM_TOI_DA]]
     return "\n".join(lines), max(0, len(groups) - _TRAM_TOI_DA)
+
+
+def _station_lines(dm: Any) -> Tuple[str, int]:
+    """One line per station from the loaded catalogue (workstation_name):
+    stations sorted by name (case-insensitive), machines without a
+    workstation grouped by equipment name and last (see _station_groups
+    and _group_lines)."""
+    named, unnamed = _station_groups(dm)
+    groups = sorted(named, key=lambda g: g["label"].casefold())
+    groups += sorted(unnamed, key=lambda g: g["label"].casefold())
+    return _group_lines(groups)
+
+
+_TYPE_NAME_KINDS = ("tram", "may", "cong_doan", "line")
+
+
+def _fold_words(text: Any) -> List[str]:
+    """Words of a name or phrase in comparison form (casefold, no
+    diacritics), through the domain model's single comparison function
+    (mo_hinh_mien.ten_chuan with strip_diacritics, as _dm_parent_name)."""
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    return [w for w in (ten_chuan(word, strip_diacritics=True) for word in str(text or "").split()) if w]
+
+
+def _strip_type_names(phrase: str) -> str:
+    """The phrase without its type names (E201 (A)).
+
+    Reuses ticket_adapter._dm_parent_name — the E138-R3-V5 rule for a
+    catalogue parent phrase — once per object kind whose type names the
+    ontology declares (station / machine / process / line, in every
+    language of mo_hinh_mien ten_loai), repeated until nothing more
+    comes off: a leading or trailing type phrase is dropped and the rest
+    keeps its original spelling. A phrase made only of type names
+    becomes "". No type word is listed here and no pattern is built."""
+    from app.planner.ticket_adapter import _dm_parent_name
+
+    try:
+        from app.planner.domain_registry import get_registry
+
+        doc = getattr(get_registry(), "_doc", None) or {}
+    except Exception:  # noqa: BLE001 - no registry -> kind words only
+        doc = {}
+    out = phrase
+    for _ in range(4):
+        changed = False
+        for loai in _TYPE_NAME_KINDS:
+            rest = _dm_parent_name(out, loai, doc)
+            if rest is None:
+                return ""
+            if rest != out:
+                out, changed = rest, True
+        if not changed:
+            break
+    return out
+
+
+def _station_word_matches(dm: Any, phrase: str) -> List[Dict[str, Any]]:
+    """Named station groups whose name contains EVERY word of the phrase
+    (E201 (B)): comparison form on both sides, word by word — never a raw
+    substring, so a partial word ('leadwir', '1010' for '10106') matches
+    no station."""
+    words = set(_fold_words(phrase))
+    if not words:
+        return []
+    named, _unnamed = _station_groups(dm)
+    return [g for g in named if words <= set(_fold_words(g["label"]))]
+
+
+def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
+    """The not-found station list ordered by name similarity (E201 (C)):
+    difflib ratio between the comparison forms of the phrase and of each
+    station name, most similar first, ties by name; machines without a
+    station stay last, as in _station_lines. Still at most 10 lines plus
+    the caller's more-stations suffix."""
+    import difflib
+
+    named, unnamed = _station_groups(dm)
+    folded = " ".join(_fold_words(phrase))
+
+    def _key(g: Dict[str, Any]) -> Tuple[float, str]:
+        ratio = difflib.SequenceMatcher(None, folded, " ".join(_fold_words(g["label"]))).ratio()
+        return (-ratio, g["label"].casefold())
+
+    return _group_lines(sorted(named, key=_key) + sorted(unnamed, key=_key))
+
+
+def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
+    """(kind, payload) for a named phrase against the catalogue stations.
+
+    "one" -> the matched station's first choice (the caller then runs
+    the existing single-machine flow); "many" -> (lines, rest) of the
+    matched stations only, to ask between; "none" -> (lines, rest) of
+    the suggestion list. The phrase is matched with its type names
+    stripped (E201 (A)); the suggestions score against the stripped
+    phrase, or against the phrase itself when it was only a type name."""
+    stripped = _strip_type_names(phrase)
+    matches = _station_word_matches(dm, stripped)
+    if len(matches) == 1:
+        return "one", matches[0]["first"]
+    if len(matches) > 1:
+        return "many", _group_lines(sorted(matches, key=lambda g: g["label"].casefold()))
+    return "none", _station_suggestions(dm, stripped or phrase)
 
 
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
@@ -951,21 +1058,34 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
             raise HoiLai("nhieu_may", ten=ten)
         if not kq.get("khong_thay"):
             if _phrases:
-                # GS E188 / V2: the user named an object phrase, but neither
-                # the KG resolver nor the catalogue resolved it — say so and
-                # list the factory's real stations, one line per station.
-                # No machine is guessed and no MES call is made. dm is
-                # always loaded here: the KG path only returns a result with
-                # a chosen machine, so reaching this branch means the
-                # catalogue path ran (or raised dm_rong first).
-                ten, con_lai = _station_lines(dm)
-                raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
-                             nha_may=thuc_the.ten_hien_thi(fac), ten=ten,
-                             hau=(lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None)
-            raise HoiLai("hoi_may")
-        goi_y = ", ".join(kq["goi_y_nha_may"])
-        raise KhongThay("khong_thay_may",
-                        goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
+                # GS E188 / V2 + E201: the user named an object phrase, but
+                # neither the KG resolver nor the machine matcher resolved
+                # it — resolve it against the catalogue stations instead:
+                # exactly one word-matching station runs the existing
+                # single-machine flow with that station's first machine,
+                # several ask between those stations only, and none lists
+                # the stations ordered by similarity to the phrase. No
+                # machine is guessed and no MES call is made on the
+                # ask-back paths. dm is always loaded here: the KG path
+                # only returns a result with a chosen machine, so reaching
+                # this branch means the catalogue path ran (or raised
+                # dm_rong first).
+                _kind, _payload = _station_decision(dm, _match_text.strip())
+                if _kind == "one":
+                    kq = {"chon": _payload, "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                else:
+                    ten, con_lai = _payload
+                    _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None
+                    if _kind == "many":
+                        raise HoiLai("nhieu_tram", ten=ten, hau=_hau)
+                    raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
+                                 nha_may=thuc_the.ten_hien_thi(fac), ten=ten, hau=_hau)
+            else:
+                raise HoiLai("hoi_may")
+        if kq["chon"] is None:
+            goi_y = ", ".join(kq["goi_y_nha_may"])
+            raise KhongThay("khong_thay_may",
+                            goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
     ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
     try:
         cd = await _cong_doan(fac_api, ma)
