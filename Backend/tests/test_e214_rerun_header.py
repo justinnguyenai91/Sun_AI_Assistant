@@ -342,7 +342,7 @@ def _sl_named():
     return fs.data("san_luong", {"group_by": ["line"]},
                    period=fs.named("tháng 8/2026", month="tháng 8", year="2026"),
                    chi_so=["actual_production_qty"])
-def _ghep():
+def _merge_params():
     return fs.data("san_luong", {"group_by": ["line"]},
                    period={"kieu": "khong_co"}, chi_so=["actual_production_qty"],
                    tham_chieu_cau_truoc=True)
@@ -364,7 +364,7 @@ def sc_rerun_data():
     _reset(sid)
     MES_ROWS[0] = _aug_rows()
     ask(Q_SL, _sl_named(), sid)
-    code, b = ask("thử lại", _ghep(), sid)
+    code, b = ask("thử lại", _merge_params(), sid)
     check("DATA rerun keeps rerun_note with the rerun question (%s %s)" % (code, b.get("rerun_note")),
           code == 200 and b.get("rerun_question") == Q_SL and Q_SL in str(b.get("rerun_note") or ""))
     check("DATA rerun chat_text starts with the title (%s)" % (str(b.get("chat_text") or "")[:80],),
