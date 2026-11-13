@@ -211,6 +211,27 @@ def serials_in_lot(factory, run, lot_no, model_code, limit=DEFAULT_LIMIT, v=V):
             "notes": notes}
 
 
+def sql_count_serials_in_lot(v=V):
+    """$1 factory, $2 lot_no, $3 model_code -> the REAL total of serials of one
+    lot of one model (same joins / WHERE as sql_serials_in_lot, no LIMIT, no
+    lateral joins): serials_in_lot only returns up to its limit, so the chat
+    'shown k/N' line must use this count for N, never the cut row count."""
+    return ("SELECT count(*) FROM {v}.kg_tt_node n "
+            "JOIN {v}.kg_tt_edge e ON e.factory = n.factory AND e.rel = 'nhan_sp_thuoc_po' "
+            "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id "
+            "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = e.dst_id "
+            "WHERE n.factory = $1::text AND n.node_type = 'nhan_sp' AND n.lot_no = $2::text "
+            "AND o.model_code = $3::text").format(v=v)
+
+
+def count_serials_in_lot(factory, run, lot_no, model_code, v=V):
+    """The real total of serials of one lot of one model (see sql_count_serials_in_lot)."""
+    factory, lot_no, _tran = tv.kiem(factory, lot_no, "lot_no")
+    tv._kiem_ma(model_code, "model_code")
+    rows = run(sql_count_serials_in_lot(v), [factory, lot_no, model_code])
+    return _int(rows[0][0]) or 0 if rows else 0
+
+
 def seq_gaps(factory, run, model_code, lot_date, v=V):
     """The real lot sequences of one model on one lot day, plus the jump flag.
     Returns {factory, model_code, lot_date, seqs, has_gap, flags}: has_gap is True
