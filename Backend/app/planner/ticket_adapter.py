@@ -332,6 +332,25 @@ def _morning_start(out: Dict[str, Any]) -> None:
     out.pop("gio_bat_dau_nguyen_van", None)
 
 
+def _hour_marks(out: Dict[str, Any]) -> None:
+    """Mark an empty trong_ngay start or end as an hour mark when the frame carries its hour verbatim (3.1, GS E192).
+
+    The hour verbatims (gio_bat_dau_nguyen_van / gio_ket_thuc_nguyen_van)
+    belong only to an hour mark, and hieu_cau keeps them only when they are
+    the user's own words. A ticket that copied the hour ("7h toi") but left
+    the mark empty lost its whole period: the empty start blocked the
+    today default, the frame check dropped the frame and the turn silently
+    inherited the previous turn's period (DO E192, '7h toi den gio' at
+    16:40). The verbatim is the evidence, so the mark becomes gio and the
+    time engine reads the hour: a readable future hour asks back, an
+    unreadable one asks back (gio_la), a morning-only word turns into the
+    shift start (_morning_start). Marks already set are never changed."""
+    if not out.get("bat_dau") and out.get("gio_bat_dau_nguyen_van"):
+        out["bat_dau"] = "gio"
+    if not out.get("ket_thuc") and out.get("gio_ket_thuc_nguyen_van"):
+        out["ket_thuc"] = "gio"
+
+
 def _until_now_today(out: Dict[str, Any]) -> None:
     """Give today to a trong_ngay frame that ends "now" and names no day (3.1a).
 
@@ -416,6 +435,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     if kieu in ("trong_ngay", "ca") and flat.get("vi_tri"):
         out["ngay"] = {"vi_tri": flat["vi_tri"]}
     if kieu == "trong_ngay":
+        _hour_marks(out)
         _until_now_today(out)
         _morning_start(out)
         _day_span_default(out, co_chi_so, tiep_noi)
