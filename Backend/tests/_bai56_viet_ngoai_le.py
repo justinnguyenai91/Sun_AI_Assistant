@@ -21,15 +21,16 @@ LOAI = {
 }
 VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', '__init__'): (1, 'LOG'),
-    ('app/adapters/dw_reader.py', '_fetch'): (3, 'LOG'),  # KHOAN-412: + serial trace connection
+    ('app/adapters/dw_reader.py', '_fetch'): (4, 'LOG'),  # KHOAN-412: + serial trace connection; KHOAN-76 V4: + same-lot
     ('app/adapters/dw_reader.py', '_ket_noi'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', '_run'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'hoi_sau'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'loss_range'): (7, 'LOG'),
     ('app/adapters/dw_reader.py', 'po_range'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'product_defect_span'): (1, 'LOG'),
-    ('app/adapters/dw_reader.py', 'run'): (6, 'LOG'),  # KHOAN-412: + serial trace whitelist / connection
+    ('app/adapters/dw_reader.py', 'run'): (8, 'LOG'),  # KHOAN-412: + serial trace whitelist / connection; KHOAN-76 V4: + same-lot
     ('app/adapters/dw_reader.py', 'truy_vet'): (1, 'LOG'),
+    ('app/adapters/dw_reader.py', 'truy_vet_same_lot'): (1, 'LOG'),  # KHOAN-76 V4
     # v5: thong diep Exception (ThieuNhaMay, MesChuaCoApi) chi vao log — app.py bat roi tra cau CAU_THEO_MA / hoi lai
     ('app/adapters/errors.py', '__init__'): (2, 'LOG'),
     # v5 (theo luat): thong diep RuntimeError (vao log); nguoi dung nhan cau theo ma mes_missing_access_token (ktl.CAU_THEO_MA)

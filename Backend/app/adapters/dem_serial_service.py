@@ -609,6 +609,8 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             if khung_sang.get("nguon") == SOURCE_DEFAULT:
                 try:
                     day_start = await factory_day_start(svc, routing, token)
+                except auth_plan.LOI_KHAI_BAO:
+                    raise
                 except Exception:  # noqa: BLE001 - config unreadable: keep the default
                     day_start = (GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
                 if day_start[1] == SOURCE_FACTORY_CONFIG:
@@ -889,10 +891,10 @@ def _station_groups(dm: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]
     for opt in opts:
         station = str(opt.get("station") or "").strip()
         if station:
-            grp = named.setdefault(station.casefold(), {"label": station, "codes": [], "first": opt})
+            grp = named.setdefault(_label_key(station), {"label": station, "codes": [], "first": opt})
         else:
             label = str(opt.get("ten") or "").strip() or str(opt.get("ma") or "")
-            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": [], "first": opt})
+            grp = unnamed.setdefault(_label_key(label), {"label": label, "codes": [], "first": opt})
         grp["codes"].append(str(opt.get("ma") or ""))
     return list(named.values()), list(unnamed.values())
 
@@ -913,12 +915,20 @@ def _station_lines(dm: Any) -> Tuple[str, int]:
     workstation grouped by equipment name and last (see _station_groups
     and _group_lines)."""
     named, unnamed = _station_groups(dm)
-    groups = sorted(named, key=lambda g: g["label"].casefold())
-    groups += sorted(unnamed, key=lambda g: g["label"].casefold())
+    groups = sorted(named, key=lambda g: _label_key(g["label"]))
+    groups += sorted(unnamed, key=lambda g: _label_key(g["label"]))
     return _group_lines(groups)
 
 
 _TYPE_NAME_KINDS = ("tram", "may", "cong_doan", "line")
+
+
+def _label_key(label: Any) -> str:
+    """Grouping / sort key of a station label, through the domain model's
+    single comparison function (mo_hinh_mien.ten_chuan, diacritics kept)."""
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    return ten_chuan(str(label or ""))
 
 
 def _fold_words(text: Any) -> List[str]:
@@ -987,7 +997,7 @@ def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
 
     def _key(g: Dict[str, Any]) -> Tuple[float, str]:
         ratio = difflib.SequenceMatcher(None, folded, " ".join(_fold_words(g["label"]))).ratio()
-        return (-ratio, g["label"].casefold())
+        return (-ratio, _label_key(g["label"]))
 
     return _group_lines(sorted(named, key=_key) + sorted(unnamed, key=_key))
 
@@ -1006,7 +1016,7 @@ def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
     if len(matches) == 1:
         return "one", matches[0]["first"]
     if len(matches) > 1:
-        return "many", _group_lines(sorted(matches, key=lambda g: g["label"].casefold()))
+        return "many", _group_lines(sorted(matches, key=lambda g: _label_key(g["label"])))
     return "none", _station_suggestions(dm, stripped or phrase)
 
 
