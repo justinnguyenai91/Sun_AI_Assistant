@@ -1203,6 +1203,9 @@ def answer_kind(resp: Dict[str, Any]) -> str:
         return "abstain"
     if d.get("mode") == "ui":
         return "ui"
+    # KHOAN-410A: knowledge-gap turn -> its own answer_kind, before the chat branch.
+    if src == "chua_co_tri_thuc":
+        return "chua_co_tri_thuc"
     if d.get("mode") == "chat":
         return "chat"
     rows = ((resp.get("planner_result") or {}).get("data") or []) if isinstance(resp.get("planner_result"), dict) else []

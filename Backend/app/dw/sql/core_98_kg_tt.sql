@@ -16,7 +16,10 @@
 --  * Nut nhan_sp: moi nhan serial (t_serial_label) SONG theo luat B09c2b6 — t_label va dot in t_label_detail deu khong
 --    'DELETED' (IS DISTINCT FROM: i_state NULL / HIDDEN / gia tri la cua nhan khong phai "da xoa" -> giu, nhu
 --    build_core.label_dead; raw 08/10 hai nha may chi co RUNNING / DELETED). code = label_no, state = t_label.i_state,
---    name / lot_no NULL (lo cua nhan SP chua ro nghia — khong suy).
+--    name NULL; lot_no per the owner rule Q2 (GS E203): the label's own t_label.lot_no, falling back to the print
+--    batch's t_label_detail.lot_no (join d below) only when the label's is empty / NULL, else NULL. The coalesce
+--    in the nhan_sp branch below is the SINGLE source of this label -> batch rule: fact_serial_lot
+--    (core_98_lot.sql) reads lot_no from this node and never re-derives it.
 --  * Nut nhan_vt: nhan vat tu (t_label) DA XUAT CHO SAN XUAT cho mot PO noi duoc (tap dong cua canh po_xuat_nhan_vt).
 --    code = label_no, lot_no = t_label.lot_no nguyen nhu MES (rong / NULL giu nguyen — --check dem), state =
 --    t_label.i_state. Dong xuat cua nhan / dot in DELETED da bi fact_stock_move bo (move_filter, B09c2b6).
@@ -61,7 +64,7 @@ SELECT :'factory'::text   AS factory,
        n.lot_no
 FROM (
     SELECT 'nhan_sp'::text AS node_type, l.label_id::bigint AS node_id, l.label_no::text AS code, NULL::text AS name,
-           l.i_state::text AS state, NULL::text AS lot_no
+           l.i_state::text AS state, coalesce(nullif(l.lot_no, ''), nullif(d.lot_no, '')) AS lot_no
     FROM public.t_serial_label sl
     JOIN public.t_label l ON l.label_id = sl.label_id AND l.i_factory_code = sl.i_factory_code
     LEFT JOIN public.t_label_detail d ON d.label_detail_id = l.label_detail_id AND d.i_factory_code = l.label_detail_factory_code

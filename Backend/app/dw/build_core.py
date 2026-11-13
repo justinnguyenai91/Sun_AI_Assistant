@@ -184,6 +184,11 @@ WF_FILTER = "w." + STATE_LIVE
 # doc lap rieng (_check_shift_workforce) vi khoa va hai cot nguoi khac han bang gom line x ngay.
 SW_TABLE = "fact_shift_workforce"
 SW_SOURCE = WF_SOURCE
+# KHOAN-76 V2 (7.6, GS E202): THIN serial -> product lot table (core_98_lot.sql, runs AFTER core_98_kg_tt
+# because it reads the kg_tt_node just built): only (factory, label_id, lot_source, lot_date, lot_seq, well_formed)
+# — serial / lot_no / model are NOT copied (they live in kg_tt_node / the PO edge). Not cut by fact_filter,
+# not in FACT_SOURCE / _FACT_BASE; its go-live rule is declared in GO_LIVE_OWN below.
+LOT_TABLE = "fact_serial_lot"
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
 # 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
 # dong; khong phai vat tu nao cung scan nen dong khong scan la that. Bo ca 'DELETED' lan 'DELETE' (ke hoach B10b-0c).
@@ -672,7 +677,7 @@ FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, STOCK_PERIOD_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE,
-                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE) + FACTS_DAILY_TABLES
+                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE, LOT_TABLE) + FACTS_DAILY_TABLES
 # B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
 # moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
 KG_NODE_TABLE = "kg_node"
@@ -1005,7 +1010,8 @@ GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP
 GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
-    SW_TABLE: "cat theo ngay lam viec nhu fact_line_workforce (fact_filter dung chung WF_FILTER); cot ngay ten work_date nen phep kiem chung theo cot date khong ap — _check_shift_workforce dem rieng dong work_date truoc moc",
+    SW_TABLE: "cut by work day like fact_line_workforce (shares WF_FILTER as fact_filter); the date column is named work_date so the shared check on column date does not apply — _check_shift_workforce counts work_date rows before go-live itself",
+    LOT_TABLE: "not cut: derived from serial labels + PO (both sources are already cut at go-live in their own core); lot_date is the LOT's day, not the row's event day — cutting by it would drop old lots whose serials are still running",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -1067,6 +1073,9 @@ FACT_NOT_NULL = {
     # nguoi theo ca (KHOAN-412): khoa cua bang va hai cot nguoi. shift_code KHONG o day: dong phan cong
     # thieu ma ca la that cua MES (fact_line_workforce cung giu), chi khong khop duoc ca nao khi truy vet.
     SW_TABLE: ("factory", "work_date", "worker_code", "worker_name"),
+    # serial -> lot (KHOAN-76 V2): key only (factory, label_id = node_id of the nhan_sp node).
+    # lot_source is NOT here: a label without a lot is real MES data -> only counted in a later --check.
+    LOT_TABLE: ("factory", "label_id"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
     # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
@@ -1104,6 +1113,14 @@ EXPECTED_TYPES = {
     "fact_scan_all_process.serial_label_id": frozenset({"bigint"}),
     "fact_scan_all_process.lot_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
+    # KHOAN-76 V2: thin serial -> product lot table (core_98_lot); label_id = node_id of kg_tt_node
+    # (bigint like kg_tt_node.node_id); lot_seq is the ::int of the digits after YYMMDD.
+    "fact_serial_lot.factory": frozenset({"character varying", "text"}),
+    "fact_serial_lot.label_id": frozenset({"bigint"}),
+    "fact_serial_lot.lot_source": frozenset({"character varying", "text"}),
+    "fact_serial_lot.lot_date": frozenset({"date"}),
+    "fact_serial_lot.lot_seq": frozenset({"integer", "bigint"}),
+    "fact_serial_lot.well_formed": frozenset({"boolean"}),
     "fact_shift_workforce.factory": frozenset({"character varying", "text"}),
     "fact_shift_workforce.line_id": frozenset({"bigint"}),
     "fact_shift_workforce.line_code": frozenset({"character varying", "text"}),
@@ -5250,12 +5267,12 @@ def _sw_keys_sql(factory: str) -> str:
 
 
 def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> list:
-    """fact_shift_workforce (KHOAN-412, GS E168/E169). Loi cua kho: khoa (factory_code, process_id,
-    work_date, shift_code, worker_code) trung; dong work_date truoc moc go-live (bang nay khai
-    GO_LIVE_OWN vi cot ngay ten work_date — phep kiem chung theo cot `date` khong thay no, nen dem
-    rieng o day); lech phep tinh lai doc lap tu raw (_sw_keys_sql, EXCEPT ALL hai chieu moi cot).
-    Cot nguoi ngoai worker_code / worker_name khong bao gio vao bang: check_db da kiem
-    forbidden_column cho tung cot core."""
+    """fact_shift_workforce (KHOAN-412, GS E168/E169). Warehouse errors: duplicate key (factory_code,
+    process_id, work_date, shift_code, worker_code); work_date rows before go-live (the table is in
+    GO_LIVE_OWN because its date column is named work_date — the shared check on column `date` cannot
+    see it, so it is counted here); mismatch with the independent recompute from raw (_sw_keys_sql,
+    two-way EXCEPT ALL over every column). Person columns other than worker_code / worker_name never
+    enter the table: check_db already checks forbidden_column for every core column."""
     errs = []
     t = SW_TABLE
     r = _psql("SELECT count(*) || '|' || count(DISTINCT (factory, process_id, work_date, shift_code, worker_code)) "
@@ -5263,18 +5280,18 @@ def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: st
               "FROM %s.%s" % (SCHEMA, t), db)[0].split("|")
     n_rows, n_keys, no_line, no_proc = int(r[0]), int(r[1]), int(r[2]), int(r[3])
     if n_rows != n_keys:
-        errs.append("%s trung (factory_code, process_id, work_date, shift_code, worker_code): %d dong thua"
+        errs.append("%s duplicate (factory_code, process_id, work_date, shift_code, worker_code): %d extra rows"
                     % (t, n_rows - n_keys))
-    log.info("  %s.%s %d dong (process x ngay lam viec x ca x nguoi)", SCHEMA, t, n_rows)
+    log.info("  %s.%s %d rows (process x work day x shift x person)", SCHEMA, t, n_rows)
     if no_line:
-        log.warning("  %s %d dong line khong co trong danh muc (line_code NULL)", t, no_line)
+        log.warning("  %s %d rows whose line is not in the catalogue (line_code NULL)", t, no_line)
     if no_proc:
-        log.warning("  %s %d dong process khong co trong danh muc (process_code NULL)", t, no_proc)
+        log.warning("  %s %d rows whose process is not in the catalogue (process_code NULL)", t, no_proc)
     d = go_live_date(factory)
     if d and t not in bad_type:
         n_before = int(_psql("SELECT count(*) FROM %s.%s WHERE work_date < DATE '%s'" % (SCHEMA, t, d), db)[0])
         if n_before:
-            errs.append("%s con %d dong work_date truoc moc go-live %s" % (t, n_before, d))
+            errs.append("%s still has %d rows with work_date before go-live %s" % (t, n_before, d))
     key_diff = None
     if t not in bad_type:
         rows = _psql(_sw_keys_sql(factory), db)
@@ -5283,9 +5300,9 @@ def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: st
         only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if key_diff != (0, 0):
-            errs.append("%s lech phep tinh lai doc lap (factory_code:line_id:line_code:process_id:process_code:"
-                        "work_date:shift_code:worker_code:worker_name): %d dong chi co o core%s; "
-                        "%d dong chi co o raw%s" % (t, key_diff[0],
+            errs.append("%s differs from the independent recompute (factory_code:line_id:line_code:process_id:"
+                        "process_code:work_date:shift_code:worker_code:worker_name): %d rows only in core%s; "
+                        "%d rows only in raw%s" % (t, key_diff[0],
                                                     " (%s)" % ", ".join(only_core) if only_core else "",
                                                     key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
     if stats is not None:
@@ -6958,7 +6975,9 @@ def _kg_tt_ctes(factory: str) -> str:
     thang) — sua mot ben thi lech."""
     fac = lr._lit(factory)
     return (
-        "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code "
+        "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code, "
+        "x.lot_no, (SELECT yd.lot_no FROM public.t_label_detail yd WHERE yd.label_detail_id = x.label_detail_id "
+        "AND yd.i_factory_code = x.label_detail_factory_code) AS d_lot_no "
         "FROM public.t_label x WHERE x.i_factory_code = {fac} "
         "AND EXISTS (SELECT 1 FROM public.t_serial_label s WHERE s.label_id = x.label_id "
         "AND s.i_factory_code = x.i_factory_code) "
@@ -6990,7 +7009,8 @@ def _kg_tt_src_sql(factory: str) -> tuple:
     """(nut, canh) tinh lai doc lap tu raw — cot (t, i, c, nm, st, lo) va (st, si, r, dt, di, n, d0, d1, tk)."""
     day = "date_trunc('day', {a}.i_dte_log_i + interval '7 hours')::date"
     nodes = ("SELECT 'nhan_sp'::text AS t, x.label_id::bigint AS i, x.label_no::text AS c, NULL::text AS nm, "
-             "x.i_state::text AS st, NULL::text AS lo FROM spn x "
+             "x.i_state::text AS st, CASE WHEN coalesce(x.lot_no, '') <> '' THEN x.lot_no "
+             "WHEN coalesce(x.d_lot_no, '') <> '' THEN x.d_lot_no END AS lo FROM spn x "
              "UNION ALL SELECT 'nhan_vt', v.label_id::bigint, v.label_no::text, NULL::text, v.i_state::text, "
              "v.lot_no::text FROM vtl v")
     edges = ("SELECT 'nhan_sp'::text AS st, x.label_id::bigint AS si, 'nhan_sp_thuoc_po'::text AS r, 'po'::text AS dt, "

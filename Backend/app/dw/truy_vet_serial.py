@@ -182,7 +182,7 @@ def serial_chain(factory, run, ma, v=V):
     scans = [s for s in scans if s["scan_time_vn"] is not None]
     if not scans:
         out["status"] = "not_found"
-        out["reason"] = "khong co luot quet nao cua serial '%s' o %s" % (ma, factory)
+        out["reason"] = "no scan of serial '%s' at %s" % (ma, factory)
         return out
     first = scans[0]
     po = None
@@ -204,8 +204,8 @@ def serial_chain(factory, run, ma, v=V):
                   "lot_mismatch": bool(lot_seq is not None and po_count is not None and lot_seq > po_count)}
     if factory == DJVN_FACTORY and str(line_code or "") not in DJVN_SUPPORTED_LINES:
         out["status"] = "unsupported"
-        out["reason"] = ("line %s chua ho tro truy vet serial: chi co tem box o Final, "
-                        "khong co mapping box <-> serial" % (line_code or "?"))
+        out["reason"] = ("line %s does not support serial trace yet: only box labels at Final, "
+                        "no box <-> serial mapping" % (line_code or "?"))
         return out
     ws_ids = sorted({s["workstation_id"] for s in scans if s["workstation_id"] is not None})
     eq = {}

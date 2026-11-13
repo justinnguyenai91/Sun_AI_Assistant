@@ -5,7 +5,7 @@ phrase and lists the factory's real stations (code - station (equipment)),
 capped like nhieu_may. No machine is guessed, no MES call is made.
 
 V2: one line per station, from the loaded catalogue (workstation_name):
-station - N: first 3 codes by code, stations sorted case-insensitively,
+station - N: first 3 codes by code, stations sorted by similarity (E201),
 machines without a station on their own last line(s) labelled by equipment
 name; at most 10 station lines, more -> a more-stations line (vi/en/ko).
 
@@ -146,8 +146,9 @@ def _check_station_list(name, e):
               "• Foam wash M/C — 1: ZZ-703-0001" in txt, txt)
         check("%s %s keeps the no-station machine on its own last line" % (name, lang),
               "• QX02-040 — 1: ZZ-704-0001" in txt, txt)
-        check("%s %s sorts stations, unnamed last" % (name, lang),
-              txt.index("Foam wash M/C") < txt.index("Welding M/C") < txt.index("QX02-040"), txt)
+        # E201 (C): stations are ordered by name similarity to the phrase (difflib), no longer A-Z
+        check("%s %s sorts stations by similarity, unnamed last" % (name, lang),
+              txt.index("Welding M/C") < txt.index("Foam wash M/C") < txt.index("QX02-040"), txt)
         check("%s %s has no generic which-machine question" % (name, lang),
               _OLD_GENERIC[lang] not in txt, txt)
         check("%s %s has no V1 machine lines" % (name, lang), "• **" not in txt, txt)
@@ -312,8 +313,9 @@ def _case_v2_station_lines():
               "• Assembly — 2: ZZ-810-0001, ZZ-811-0001" in txt, txt)
         check("V2 12/4: fourth station is listed (V1 showed only the first 10 machines)",
               "• Packing — 1: ZZ-812-0001" in txt, txt)
-        check("V2 12/4: stations sorted case-insensitively",
-              [ln.split(" — ")[0] for ln in lines] == ["• Assembly", "• Foam wash M/C", "• Packing", "• Welding M/C"], lines)
+        # E201 (C): order = name similarity to the phrase (difflib), ties by name
+        check("V2 12/4: stations sorted by similarity",
+              [ln.split(" — ")[0] for ln in lines] == ["• Packing", "• Welding M/C", "• Assembly", "• Foam wash M/C"], lines)
         check("V2 12/4: no overflow line when 4 stations",
               "trạm khác" not in txts["vi"] and "more stations" not in txts["en"], txts)
     e = _v2_ask(_DM_V2_13)
