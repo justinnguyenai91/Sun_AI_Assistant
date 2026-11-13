@@ -191,7 +191,8 @@ def dau_ca_ngay_lich(items: Any, ngay: Any) -> Dict[str, Any]:
     """B99 — GIO BAT DAU tung ca cua workDate = `ngay` theo NGAY LICH (KHONG cat theo cua so ngay SX 06:00 -> 06:00:
     ca 1 bat dau 05:00 VN van giu). Chu SP 21/10: "tu sang" = dau ca dau tien hom nay theo lich MES.
 
-    Cung bo loc voi doan_tu_api: bo DELETED, chi process cuoi (finalYn = Y), bo line thieu ma / line co >= 2 process cuoi.
+    Cung bo loc voi doan_tu_api: bo DELETED, chi process cuoi (finalYn = Y), bo line co >= 2 process cuoi.
+    E201: doan thieu ma line KHONG bo — no la lich cap nha may (line ''), mo ca nha may cho line khong co lich rieng.
     Loi du lieu that (snapshot TMS 09/2026): doan SAU 00:00 cua ca dem co ngay trong startDateTime lui mot ngay
     (workDate 09-09, SHIFT 2: 11:00Z->15:30Z, 15:30Z->"09-08T19:30Z", "09-08T19:30Z"->"09-08T23:00Z") -> doc thang
     startDateTime cua MOI doan se ra 02:30 VN 09-09 = "ca som nhat" SAI. Vi vay chi lay doan MO DAU ca: doan ma gio
@@ -213,7 +214,11 @@ def dau_ca_ngay_lich(items: Any, ngay: Any) -> Dict[str, Any]:
             continue
         p = s.get("process") if isinstance(s.get("process"), dict) else {}
         line = _chuoi((p.get("line") or {}).get("code") if isinstance(p.get("line"), dict) else None)
-        if not line or _chuoi(p.get("finalYn")).upper() != "Y":
+        # E201: a segment with no line code is a FACTORY-level segment (line
+        # ''): it opens the factory shift for lines without their own
+        # calendar. Only the doan minutes path still drops it (no line to
+        # count minutes for); the shift-start list keeps it.
+        if _chuoi(p.get("finalYn")).upper() != "Y":
             continue
         pc = _chuoi(p.get("code"))
         proc_cuoi.setdefault(line, set()).add(pc)
@@ -393,7 +398,14 @@ def phut_lam(doan: Any, now: Any) -> Dict[str, Any]:
         ghi_chu.append("thời điểm hiện tại thiếu múi giờ — không tính phút làm")
         return kq
     if not ds:
-        ghi_chu.append("không có lịch ca")
+        # E201: a factory-level calendar (dau_ca_ngay_lich entries with no
+        # line) opens the factory shift, but minutes are counted per line
+        # only, so the count stays 0 — the note just says which it is.
+        dau = doan.get("dau_ca_ngay_lich") if isinstance(doan, dict) else None
+        if isinstance(dau, list) and any(isinstance(x, dict) and not x.get("line") for x in dau):
+            ghi_chu.append("chỉ có lịch ca cấp nhà máy, không có lịch theo line — không tính phút làm")
+        else:
+            ghi_chu.append("không có lịch ca")
         return kq
     mocs = {x["bat_dau"] - timedelta(minutes=x["tu"]) for x in ds}
     if len(mocs) != 1:

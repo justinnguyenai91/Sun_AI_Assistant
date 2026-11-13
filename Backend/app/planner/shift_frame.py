@@ -276,3 +276,226 @@ def shift_at(rows, moment, *, factory_code=None, line_id=None, process_id=None):
     return {"status": STATUS_OK, "shift": chosen["shift"], "start": start, "end": end,
             "work_date": chosen["date"].isoformat()}
 
+
+
+# ------------------------------------------------------------------ E201: one current-shift frame
+# Every path that asks "which shift is running / started today" resolves
+# through current_shift_frame, so the frame and its source sentence can no
+# longer disagree between callers. Source order, once, for all paths:
+#   per-line calendar -> factory-level calendar -> K1 factory_config
+#   -> default. A calendar read failure (rows None) is loi_lich, never
+#   silently an empty calendar. Selection still uses shift_at /
+# resolve_shift_frame above; only the bounds are read off the resolved
+# frame itself (segment start, counting end capped at the next shift start
+# on the same scope, raw segment end kept separately for het_ca).
+SOURCE_CALENDAR = "lich"
+SOURCE_FACTORY_CONFIG = "factory_config"
+SOURCE_DEFAULT = "mac_dinh"
+SOURCE_CALENDAR_ERROR = "loi_lich"
+DEFAULT_DAY_START = "06:00"
+SHIFT_1_NAME = "SHIFT 1"
+
+
+def _is_factory_row(row):
+    """A row with no line (line_id None / '') is a factory-level row: it
+    applies to every line that has no calendar of its own."""
+    return isinstance(row, dict) and row.get("line_id") in (None, "")
+
+
+def _scope_rows(rows, factory):
+    """Rows of this factory: rows that carry a factory_code must match it;
+    rows without one (built by the dem_serial path) are kept."""
+    if not isinstance(rows, (list, tuple)):
+        return []
+    return [r for r in rows if isinstance(r, dict)
+            and (r.get("factory_code") is None or factory is None
+                 or r.get("factory_code") == factory)]
+
+
+def _k1_result(day_start, day, now, source):
+    """K1 frame (owner law 02/11): one SHIFT 1 for the whole production day,
+    starting at the production-day start hour. `source` is loi_lich for a
+    failed calendar read, else the day_start source (factory_config) or
+    mac_dinh. At 02:00 the day started yesterday at the same hour."""
+    hour, src = (day_start if isinstance(day_start, (list, tuple)) and len(day_start) == 2
+                 else (None, None))
+    hour = str(hour or "").strip()
+    try:
+        hh, mm = int(hour[:2]), int(hour[3:5])
+        if not (0 <= hh < 24 and 0 <= mm < 60):
+            raise ValueError
+    except (ValueError, TypeError):
+        hour, src, hh, mm = DEFAULT_DAY_START, SOURCE_DEFAULT, 6, 0
+    if src not in (SOURCE_FACTORY_CONFIG, SOURCE_DEFAULT, SOURCE_CALENDAR_ERROR):
+        src = SOURCE_DEFAULT
+    if source is not None:
+        src = source
+    start = datetime(day.year, day.month, day.day, hh, mm)
+    if now < start:
+        start -= timedelta(days=1)
+    return {"start": start, "end": start + timedelta(days=1), "segment_end": start + timedelta(days=1),
+            "name": SHIFT_1_NAME, "source": src, "level": "k1", "per_line": {}, "factory": None}
+
+
+def _raw_frame(by_date, shift, day):
+    for frame in by_date.get(day) or []:
+        if frame["shift"] == shift:
+            return frame
+    return None
+
+
+def _frame_bounds(by_date, rows, frame):
+    """(start, counting end, raw segment end) of one resolved frame.
+    The counting end is the next shift's start on the same scope (the
+    reading-assignment law), else the segment's own end."""
+    _start, end = _counting_bounds(by_date, rows, frame)
+    later = [f["start"] for frames in by_date.values() for f in frames if f["start"] > frame["start"]]
+    return frame["start"], (end if later else frame["end"]), frame["end"]
+
+
+def _open_start(rows, moment, resolved_start):
+    """Latest open-ended calendar start (a start with no known end, from
+    dau_ca_ngay_lich) at or before `moment`, looking back at most one
+    calendar day, when it is later than the shift already resolved (the
+    resolved start here is shift_at's counting start, as in
+    dem_serial_service._with_open_start). None when there is none."""
+    horizon = {moment.date(), moment.date() - timedelta(days=1)}
+    opens = [r for r in rows if r.get("open_end") and isinstance(r.get("fixed_start_at"), datetime)
+             and r["fixed_start_at"] <= moment and r["fixed_start_at"].date() in horizon]
+    if not opens:
+        return None
+    best = max(opens, key=lambda r: r["fixed_start_at"])
+    if resolved_start is not None and resolved_start >= best["fixed_start_at"]:
+        return None
+    return best
+
+
+
+def _resolve_scope(rows, day, moment, mode):
+    """One scope's frame (one line's rows, or the factory-level rows) as
+    {start, end, segment_end, name}, or None. mode 'current' assigns the
+    reading time with shift_at; mode 'first' takes the day's first shift
+    with resolve_shift_frame (ordinal 1)."""
+    if mode == "first":
+        resolved = resolve_shift_frame(rows, work_date=day, selector={"kind": "ordinal", "value": 1})
+        if resolved.get("status") != "ok" or resolved.get("shift") is None:
+            return None
+        by_date = _collect_frames(rows)
+        frame = _raw_frame(by_date, resolved["shift"], day)
+        if frame is None:
+            return None
+        start, end, seg_end = _frame_bounds(by_date, rows, frame)
+        opened = _open_start(rows, moment, None)
+        if opened is not None and opened["fixed_start_at"].date() == day \
+                and opened["fixed_start_at"] < start:
+            return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
+                    "name": opened.get("shift") or ""}
+        return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
+    resolved = shift_at(rows, moment)
+    if resolved.get("status") != "ok" or resolved.get("start") is None:
+        opened = _open_start(rows, moment, None)
+        if opened is None:
+            return None
+        return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
+                "name": opened.get("shift") or ""}
+    by_date = _collect_frames(rows)
+    frame = _raw_frame(by_date, resolved["shift"], _as_date(resolved.get("work_date")))
+    if frame is None:
+        return None
+    start, end, seg_end = _frame_bounds(by_date, rows, frame)
+    opened = _open_start(rows, moment, resolved["start"])
+    if opened is not None:
+        return {"start": opened["fixed_start_at"], "end": None, "segment_end": None,
+                "name": opened.get("shift") or ""}
+    return {"start": start, "end": end, "segment_end": seg_end, "name": resolved["shift"]}
+
+
+def _resolve_het(rows, day, moment):
+    """The het_ca shift on merged rows (the old _shift_window rule): the
+    shift containing `moment` wins; with none containing, the earliest
+    shift of `day` wins; with no segment that day, a previous-day shift
+    still running at `moment` wins; else None (the caller asks back,
+    never a K1 frame). Raw segment bounds, not counting bounds."""
+    usable = []
+    for r in rows:
+        if not _row_usable(r):
+            continue
+        start, end = _as_datetime(r.get("fixed_start_at")), _as_datetime(r.get("fixed_end_at"))
+        usable.append((start, end, str(r.get("shift") or ""), _as_date(r.get("date")), r))
+    day_rows = [u for u in usable if u[3] == day]
+    if day_rows:
+        containing = [u for u in day_rows if u[0] <= moment < u[1]]
+        chosen = min(containing or day_rows, key=lambda u: (u[0], u[2]))
+        return {"start": chosen[0], "end": chosen[1], "segment_end": chosen[1], "name": chosen[2],
+                "level": "factory" if _is_factory_row(chosen[4]) else "line"}
+    prev_rows = [u for u in usable if u[3] == day - timedelta(days=1)]
+    containing = [u for u in prev_rows if u[0] <= moment < u[1]]
+    if not containing:
+        return None
+    chosen = min(containing, key=lambda u: (u[0], u[2]))
+    return {"start": chosen[0], "end": chosen[1], "segment_end": chosen[1], "name": chosen[2],
+            "level": "factory" if _is_factory_row(chosen[4]) else "line"}
+
+
+
+def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="current"):
+    """The single current-shift frame for one factory and day.
+
+    rows: warehouse-style calendar rows (factory_code, line_id, process_id,
+    date, shift, fixed_start_at, fixed_end_at, excluded; line_id None/''
+    = factory-level), spanning `day` and the previous day, or None when
+    the calendar read itself failed. day_start: (hour 'HH:MM', source)
+    from the factory configuration, or None for the 06:00 default.
+    mode: 'current' (shift running at `now`), 'first' (day's first shift),
+    'het' (the het_ca shift, merged rows).
+    Returns {start, end, segment_end, name, source, level, per_line,
+    factory}: source is 'lich' when any calendar frame was used,
+    'factory_config' / 'mac_dinh' for the K1 fallback, 'loi_lich' for a
+    failed read; per_line maps each line with a calendar to its frame
+    (level 'line', or 'factory' when it falls back to the factory frame);
+    factory is the factory-level frame or None. 'het' returns None when
+    no shift resolves (the caller asks back) and per_line is {} there."""
+    moment = _as_datetime(now)
+    work_day = _as_date(day)
+    if moment is None:
+        return _k1_result(day_start, work_day or date.today(), datetime.now(), SOURCE_DEFAULT)
+    if work_day is None:
+        work_day = moment.date()
+    if mode == "het":
+        if rows is None:
+            return None
+        found = _resolve_het(_scope_rows(rows, factory), work_day, moment)
+        if found is None:
+            return None
+        found.update({"source": SOURCE_CALENDAR, "per_line": {}, "factory": None})
+        return found
+    if rows is None:
+        return _k1_result(day_start, work_day, moment, SOURCE_CALENDAR_ERROR)
+    scoped = _scope_rows(rows, factory)
+    factory_rows = [r for r in scoped if _is_factory_row(r)]
+    factory_frame = _resolve_scope(factory_rows, work_day, moment, mode)
+    if factory_frame is not None:
+        factory_frame["level"] = "factory"
+    per_line = {}
+    for line in sorted({r.get("line_id") for r in scoped if not _is_factory_row(r)}, key=str):
+        scope = [r for r in scoped if r.get("line_id") == line]
+        frame = _resolve_scope(scope, work_day, moment, mode)
+        if frame is None and factory_frame is not None:
+            frame = dict(factory_frame)
+        elif frame is not None:
+            frame["level"] = "line"
+        if frame is not None:
+            per_line[line] = frame
+    if per_line:
+        top = min(per_line.values(), key=lambda f: (f["start"], f["name"]))
+        return {"start": top["start"], "end": top["end"], "segment_end": top["segment_end"],
+                "name": top["name"], "source": SOURCE_CALENDAR, "level": top["level"],
+                "per_line": per_line, "factory": factory_frame}
+    if factory_frame is not None:
+        return {"start": factory_frame["start"], "end": factory_frame["end"],
+                "segment_end": factory_frame["segment_end"], "name": factory_frame["name"],
+                "source": SOURCE_CALENDAR, "level": "factory", "per_line": {},
+                "factory": factory_frame}
+    src = day_start[1] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
+    return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT)
+

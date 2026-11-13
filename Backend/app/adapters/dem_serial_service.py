@@ -445,39 +445,19 @@ def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> 
 
 
 
-def _with_open_start(resolved: Dict[str, Any], rows: List[Dict[str, Any]], moment: datetime) -> Dict[str, Any]:
-    """Apply the running-shift law (nearest start <= now, looking back at most
-    one calendar day) to the line's open-ended starts too: a calendar start
-    with no known end still opens a shift. When such a start is later than the
-    shift shift_frame resolved (or shift_frame resolved none), it wins and its
-    end stays unknown (None) — nothing is invented."""
-    horizon = {moment.date(), moment.date() - timedelta(days=1)}
-    opens = [r for r in rows if r.get("open_end") and isinstance(r.get("fixed_start_at"), datetime)
-             and r["fixed_start_at"] <= moment and r["fixed_start_at"].date() in horizon]
-    if not opens:
-        return resolved
-    best = max(opens, key=lambda r: r["fixed_start_at"])
-    current = resolved.get("start") if resolved.get("status") == "ok" else None
-    if current is not None and current >= best["fixed_start_at"]:
-        return resolved
-    return {"status": "ok", "shift": best.get("shift") or "", "start": best["fixed_start_at"], "end": None,
-            "work_date": best["fixed_start_at"].date().isoformat()}
-
-
 def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
                         day_start: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
     """Pure. Resolve the running shift PER LINE at `bay_gio` from calendar
-    entries that were already read (one or two calendar days): each line's
-    running shift is found with shift_frame.shift_at on that line's own
-    calendar (nearest start <= now, looking back at most one day) — lines
-    are never merged into one shared earliest start. A line with no usable
-    calendar (none of its own, or only start == end segments, which
-    shift_frame drops) falls back to the K1 frame of _k1_frame. Same return
-    shape as moc_tu_sang, plus bat_dau_dt / ket_thuc_dt and 'per_line' (one
-    frame per line, each with its 'line'); the top-level fields describe
-    the earliest per-line frame so single-window callers keep a covering
-    window, while counting callers must use 'per_line'. A calendar ERROR
-    keeps the legacy behaviour: default hour with source loi_lich."""
+    entries that were already read (one or two calendar days), through
+    planner.shift_frame.current_shift_frame — the single source: a line
+    keeps its own calendar, a line with none falls back to the
+    factory-level calendar, and only a line with neither falls back to
+    the K1 frame of _k1_frame. Same return shape as moc_tu_sang, plus
+    bat_dau_dt / ket_thuc_dt and 'per_line' (one frame per line, each
+    with its 'line'); the top-level fields describe the earliest
+    per-line frame so single-window callers keep a covering window,
+    while counting callers must use 'per_line'. A calendar ERROR keeps
+    the legacy behaviour: default hour with source loi_lich."""
     entries = _calendar_entries(lich)
     loi = lich is None or any(bool(e.get("_loi")) for e in entries)
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
@@ -490,19 +470,20 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             _sf = None
         if _sf is not None:
             moment = bg.replace(tzinfo=None)
+            rows = [r for line_rows in by_line.values() for r in line_rows]
+            frame = _sf.current_shift_frame(rows, factory=None, day=ngay, now=moment, day_start=day_start)
             for line in sorted(by_line):
-                r = _sf.shift_at(by_line[line], moment, line_id=line)
-                r = _with_open_start(r, by_line[line], moment)
-                if r.get("status") == "ok" and r.get("start") is not None:
-                    start = r["start"].replace(tzinfo=VN)
-                    end = r["end"].replace(tzinfo=VN) if r.get("end") is not None else None
-                    per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
-                                     "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
-                                     "ten_ca": r.get("shift") or "", "chua_vao_ca": start > bg,
-                                     "ngay": start.date(), "rang_sang": bg.hour < MOC_NGAY_SX_GIO,
-                                     "bat_dau_dt": start, "ket_thuc_dt": end})
-                else:
+                f = frame["factory"] if line == "" else frame["per_line"].get(line)
+                if f is None:
                     per_line.append(_k1_frame(line, bg, day_start))
+                    continue
+                start = f["start"].replace(tzinfo=VN)
+                end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None
+                per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
+                                 "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
+                                 "ten_ca": f.get("name") or "", "chua_vao_ca": start > bg,
+                                 "ngay": start.date(), "rang_sang": bg.hour < MOC_NGAY_SX_GIO,
+                                 "bat_dau_dt": start, "ket_thuc_dt": end})
     if per_line:
         main = dict(min(per_line, key=lambda f: f["bat_dau_dt"]))
         main["per_line"] = per_line
@@ -617,6 +598,27 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         else:
             khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+            # E201: an empty calendar with a readable factory configuration
+            # starts at the configured day-start hour (K1), not at the
+            # 06:00 default. Only the 'mac_dinh' case is upgraded — a failed
+            # calendar read ('loi_lich') keeps its own note. The ask-back
+            # flag, the asked-about day and the early-morning flag come from
+            # moc_tu_sang; the ask-back flag is recomputed against the K1
+            # hour (a K1 frame never asks back on its own, but at 06:30
+            # with a 07:00 configured start the shift has not begun).
+            if khung_sang.get("nguon") == SOURCE_DEFAULT:
+                try:
+                    day_start = await factory_day_start(svc, routing, token)
+                except Exception:  # noqa: BLE001 - config unreadable: keep the default
+                    day_start = (GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
+                if day_start[1] == SOURCE_FACTORY_CONFIG:
+                    ngay_moc = khung_sang.get("ngay")
+                    rang = khung_sang.get("rang_sang")
+                    khung_sang = _k1_frame("", bay_gio, day_start)
+                    bg_vn = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+                    khung_sang["chua_vao_ca"] = bg_vn.date() == ngay and bg_vn.strftime("%H:%M") <= khung_sang["gio_tu"]
+                    khung_sang["ngay"] = ngay_moc
+                    khung_sang["rang_sang"] = rang
             logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         if khung_sang["chua_vao_ca"]:
             raise chua_vao_ca(khung_sang)
@@ -643,7 +645,20 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             khung_sang["gio_den"] = gio_den
         if gio_den <= gio_tu:
             raise HoiLai("khung_dao")
-        return _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+        out = _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+        # E201: the shared resolver above re-derives dau_ca from moc_tu_sang
+        # (06:00 default); when this service upgraded an empty calendar to
+        # the configured K1 hour, the returned frame carries that hour.
+        if khung_sang is not None and khung_sang.get("nguon") == SOURCE_FACTORY_CONFIG \
+                and str(bd).strip().lower() == BAT_DAU_DAU_CA:
+            ngay_out, _gio_tu, gio_den_out, khung_out = out
+            khung_out = dict(khung_out or {})
+            khung_out.update({"gio_tu": khung_sang["gio_tu"], "nguon": SOURCE_FACTORY_CONFIG,
+                              "ten_ca": khung_sang.get("ten_ca") or "",
+                              "bat_dau_dt": khung_sang.get("bat_dau_dt"),
+                              "ket_thuc_dt": khung_sang.get("ket_thuc_dt")})
+            return ngay_out, khung_sang["gio_tu"], gio_den_out, khung_out
+        return out
     except _kt.HoiLai as e:
         if e.ly_do == "khung_hong":
             raise _hoi_khung_hong(e.tham_so.get("x", ""))
