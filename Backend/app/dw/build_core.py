@@ -178,6 +178,12 @@ PM_FILTER = "p." + STATE_LIVE
 WF_TABLE = "fact_line_workforce"
 WF_SOURCE = ("t_md_daily_workforce_info", "w")
 WF_FILTER = "w." + STATE_LIVE
+# KHOAN-412 (7.5, GS E169): nguoi duoc phan cong theo process x ngay lam viec x ma ca x nguoi — bang HR
+# person DUY NHAT cua mes_core (HR_PERSON_TABLES ben duoi). Cung nguon raw va cung bo loc voi
+# fact_line_workforce (core_97 dung chung bien :wf_filter = fact_filter(WF_TABLE)); --check tinh lai
+# doc lap rieng (_check_shift_workforce) vi khoa va hai cot nguoi khac han bang gom line x ngay.
+SW_TABLE = "fact_shift_workforce"
+SW_SOURCE = WF_SOURCE
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
 # 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
 # dong; khong phai vat tu nao cung scan nen dong khong scan la that. Bo ca 'DELETED' lan 'DELETE' (ke hoach B10b-0c).
@@ -322,6 +328,7 @@ FACT_DATE = {
     "fact_maintenance": "nullif(trim(p.actual_pm_date), '')::date",
     # B27c: ngay lam cua nguoi truc (DJVN raw 20/09 bat dau 2026-06-01 -> moc chua cat dong nao, van phai co)
     WF_TABLE: "w.i_work_date::date",
+    SW_TABLE: "w.i_work_date::date",
     # B10b-0c: ke hoach coi i_dte_log_i la UTC (nhu kiem nhap / dong xuat thieu ngay core_80) -> ngay VN = +7 gio.
     # CHUA DO tren bang nay (B36 do t_production_scan thay i_dte_log_* la gio dia phuong) — xem docs muc fact_serial_
     # verification; doi thi chi doi o day va cot date cua core_96 (test kiem khop).
@@ -340,6 +347,7 @@ _FACT_BASE = {
     "fact_user_action": "UA_FILTER",
     "fact_maintenance": "PM_FILTER",
     WF_TABLE: "WF_FILTER",
+    SW_TABLE: "WF_FILTER",
     SV_TABLE: "SV_FILTER",
 }
 
@@ -664,7 +672,7 @@ FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, STOCK_PERIOD_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE,
-                                    CLAIM_TABLE, LINE_MIN_TABLE) + FACTS_DAILY_TABLES
+                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE) + FACTS_DAILY_TABLES
 # B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
 # moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
 KG_NODE_TABLE = "kg_node"
@@ -997,6 +1005,7 @@ GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP
 GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
+    SW_TABLE: "cat theo ngay lam viec nhu fact_line_workforce (fact_filter dung chung WF_FILTER); cot ngay ten work_date nen phep kiem chung theo cot date khong ap — _check_shift_workforce dem rieng dong work_date truoc moc",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -1055,6 +1064,9 @@ FACT_NOT_NULL = {
     # nguoi truc: khoa noi voi san luong (line x ngay) va hai so dem. line_id NULL = dong raw khong gan line (raw 20/09:
     # 0 dong ca hai nguon) -> khong noi duoc vao dau, phai bao. line_code KHONG o day (line mo coi chi mat ma).
     WF_TABLE: ("line_id", "date", "headcount", "src_rows"),
+    # nguoi theo ca (KHOAN-412): khoa cua bang va hai cot nguoi. shift_code KHONG o day: dong phan cong
+    # thieu ma ca la that cua MES (fact_line_workforce cung giu), chi khong khop duoc ca nao khi truy vet.
+    SW_TABLE: ("factory", "work_date", "worker_code", "worker_name"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
     # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
@@ -1088,7 +1100,19 @@ _TS = frozenset({"timestamp without time zone", "timestamp with time zone"})
 _NUM = frozenset({"double precision", "numeric"})
 EXPECTED_TYPES = {
     # 4.4 round 2 (G4): lean all-process scan table; serial_qty mirrors fact_production_scan.qty.
+    "fact_scan_all_process.scan_id": frozenset({"bigint"}),
+    "fact_scan_all_process.serial_label_id": frozenset({"bigint"}),
+    "fact_scan_all_process.lot_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
+    "fact_shift_workforce.factory": frozenset({"character varying", "text"}),
+    "fact_shift_workforce.line_id": frozenset({"bigint"}),
+    "fact_shift_workforce.line_code": frozenset({"character varying", "text"}),
+    "fact_shift_workforce.process_id": frozenset({"bigint"}),
+    "fact_shift_workforce.process_code": frozenset({"character varying", "text"}),
+    "fact_shift_workforce.work_date": frozenset({"date"}),
+    "fact_shift_workforce.shift_code": frozenset({"character varying", "text"}),
+    "fact_shift_workforce.worker_code": frozenset({"character varying", "text"}),
+    "fact_shift_workforce.worker_name": frozenset({"character varying", "text"}),
     "fact_scan_all_process.scan_time_vn": _TS,
     "fact_scan_all_process.serial_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.workstation_code": frozenset({"character varying", "text"}),
@@ -1410,7 +1434,9 @@ FORBIDDEN_COLUMNS = frozenset({
 # (t_hr_employee.i_name / i_code), and only in tables listed in HR_PERSON_TABLES. Empty until the serial-trace
 # package (4.12) adds its workforce-by-shift table; that package adds the table here and nowhere else.
 HR_PERSON_COLUMNS = frozenset({"worker_name", "worker_code"})
-HR_PERSON_TABLES = frozenset()
+# KHOAN-412 (GS E169): the serial-trace package adds its workforce-by-shift table here — the ONLY
+# table this list may gain in this package.
+HR_PERSON_TABLES = frozenset({SW_TABLE})
 # Raw HR / person tables: only the SQL of an HR_PERSON_TABLES table may read them.
 HR_SOURCE_TABLES = ("t_hr_employee", "t_md_employee_info")
 # Every other person / HR column stays out of an HR person table, including renamed forms; the name and code must
@@ -1465,6 +1491,14 @@ FORBIDDEN_BY_TABLE = {
                                       "i_employee_info_id", "i_hr_department_id", "i_job", "user_id",
                                       # tester B27c vong 1: danh tinh nguoi ghi dong (raw co, nhu fact_maintenance)
                                       "i_usr_log_i", "i_usr_log_u"}),
+    # KHOAN-412 (GS E169): bang nguoi theo ca chi duoc hai cot worker_code / worker_name; cam moi cot
+    # nguoi / HR khac ke ca ten da doi (gioi tinh, ngay vao lam, so / ten cham cong, ho). Phan lon da nam
+    # trong HR_PERSON_TABLE_FORBIDDEN (forbidden_column ap rieng cho bang HR person); khai lai tai day
+    # de danh sach cam cua bang doc duoc o mot cho nhu cac bang khac.
+    SW_TABLE: frozenset({"i_hr_employee_id", "hr_employee_id", "employee_id", "i_employee_info_code",
+                         "i_employee_info_id", "i_hr_department_id", "department_id", "i_job", "user_id",
+                         "i_usr_log_i", "i_usr_log_u", "i_description", "description", "i_name", "i_code",
+                         "sex", "gender", "hire_day", "hire_date", "enroll_no", "enroll_name", "last_name"}),
     # B03o: tep dinh kem cua ba bang khieu nai (ke ca ten rieng cua iqc), nguoi lap phieu, danh tinh nguoi ghi, co gui
     # email
     "fact_quality_claim": frozenset({"attached_file_pks", "attached_file_ok_pks", "attached_file_not_good_pks",
@@ -2552,6 +2586,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
         errs.extend(_check_maintenance(db, bad_type, stats, factory))
     if WF_TABLE in have:
         errs.extend(_check_workforce(db, have, bad_type, stats, factory))
+    if SW_TABLE in have:
+        errs.extend(_check_shift_workforce(db, have, bad_type, stats, factory))
     if CLAIM_TABLE in have:
         errs.extend(_check_claim(db, bad_type, stats, factory))
     if SV_TABLE in have:
@@ -5175,6 +5211,86 @@ def _check_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> 
         stats.update(wf_rows=n_rows, wf_src_rows=(n_src, n_raw), wf_headcount=n_head, wf_key_diff=key_diff,
                      wf_line_code_null=no_code, wf_scan_cover=cover, wf_qty_cover=qty_cover,
                      wf_employee_null=(n_emp_null, n_raw))
+    return errs
+
+
+def _sw_keys_sql(factory: str) -> str:
+    """Tinh lai TUNG dong fact_shift_workforce tu raw, DOC LAP voi core_97 va fact_filter / WF_FILTER /
+    FACT_DATE: loc DELETED viet tay trong CTE MATERIALIZED (truoc ::date), moc go-live viet tay tren ngay
+    da ep, ma danh muc lay bang DISTINCT ON (core: GROUP BY + min), nguoi noi thang t_hr_employee.
+    EXCEPT ALL hai chieu tren CA CHIN cot: khoa trung, ten / ma nguoi sai, ca sai deu ra lech."""
+    d = go_live_date(factory)
+    since = ("WHERE x.d IS NULL OR x.d >= DATE %s" % lr._lit(d)) if d else ""
+    return (
+        "WITH r AS MATERIALIZED (SELECT i_factory_code AS f, i_line_id AS l, i_line_code AS lf, process_id AS pr, "
+        "i_work_date AS wd, i_shift AS sh, i_hr_employee_id AS e, i_hr_employee_factory_code AS ef "
+        "FROM public.t_md_daily_workforce_info WHERE i_state NOT IN ('DELETED')), "
+        "x AS (SELECT r.f, r.l, r.lf, r.pr, r.wd::date AS d, r.sh, r.e, r.ef FROM r), "
+        "w AS (SELECT x.f, x.l, x.lf, x.pr, x.d, x.sh, x.e, x.ef FROM x {since}), "
+        "emp AS (SELECT DISTINCT ON (i_hr_employee_id, i_factory_code) i_hr_employee_id AS eid, "
+        "i_factory_code AS ef, i_code AS wc, i_name AS wn FROM public.t_hr_employee "
+        "ORDER BY i_hr_employee_id, i_factory_code, i_code, i_name), "
+        "li AS (SELECT DISTINCT ON (line_id, i_factory_code) line_id AS lid, i_factory_code AS lfc, i_code AS lc "
+        "FROM public.t_md_line ORDER BY line_id, i_factory_code, i_code), "
+        "pc AS (SELECT DISTINCT ON (process_id, i_factory_code) process_id AS pid, i_factory_code AS pfc, i_code AS lc "
+        "FROM public.t_md_process ORDER BY process_id, i_factory_code, i_code), "
+        "k AS (SELECT w.f AS f, w.l AS l, li.lc AS lcode, w.pr AS pr, pc.lc AS pcode, w.d AS d, "
+        "w.sh AS sh, emp.wc AS wc, emp.wn AS wn FROM w "
+        "JOIN emp ON emp.eid = w.e AND emp.ef = w.ef "
+        "LEFT JOIN li ON li.lid = w.l AND li.lfc = w.lf "
+        "LEFT JOIN pc ON pc.pid = w.pr AND pc.pfc = w.f "
+        "GROUP BY w.f, w.l, li.lc, w.pr, pc.lc, w.d, w.sh, emp.wc, emp.wn), "
+        "c AS (SELECT factory AS f, line_id AS l, line_code AS lcode, process_id AS pr, process_code AS pcode, "
+        "work_date AS d, shift_code AS sh, worker_code AS wc, worker_name AS wn FROM {s}.{t}), "
+        "a AS (SELECT * FROM c EXCEPT ALL SELECT * FROM k), b AS (SELECT * FROM k EXCEPT ALL SELECT * FROM c) "
+        "SELECT 'n|' || (SELECT count(*) FROM a) || '|' || (SELECT count(*) FROM b) "
+        "UNION ALL (SELECT 'a|' || concat_ws(':', {cols}) FROM a ORDER BY 1 LIMIT {n}) "
+        "UNION ALL (SELECT 'b|' || concat_ws(':', {cols}) FROM b ORDER BY 1 LIMIT {n})"
+        .format(since=since, s=SCHEMA, t=SW_TABLE, n=STOCK_KEY_SHOW, cols=_show_cols("f, l, lcode, pr, pcode, d, sh, wc, wn")))
+
+
+def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> list:
+    """fact_shift_workforce (KHOAN-412, GS E168/E169). Loi cua kho: khoa (factory_code, process_id,
+    work_date, shift_code, worker_code) trung; dong work_date truoc moc go-live (bang nay khai
+    GO_LIVE_OWN vi cot ngay ten work_date — phep kiem chung theo cot `date` khong thay no, nen dem
+    rieng o day); lech phep tinh lai doc lap tu raw (_sw_keys_sql, EXCEPT ALL hai chieu moi cot).
+    Cot nguoi ngoai worker_code / worker_name khong bao gio vao bang: check_db da kiem
+    forbidden_column cho tung cot core."""
+    errs = []
+    t = SW_TABLE
+    r = _psql("SELECT count(*) || '|' || count(DISTINCT (factory, process_id, work_date, shift_code, worker_code)) "
+              "|| '|' || count(*) FILTER (WHERE line_code IS NULL) || '|' || count(*) FILTER (WHERE process_code IS NULL) "
+              "FROM %s.%s" % (SCHEMA, t), db)[0].split("|")
+    n_rows, n_keys, no_line, no_proc = int(r[0]), int(r[1]), int(r[2]), int(r[3])
+    if n_rows != n_keys:
+        errs.append("%s trung (factory_code, process_id, work_date, shift_code, worker_code): %d dong thua"
+                    % (t, n_rows - n_keys))
+    log.info("  %s.%s %d dong (process x ngay lam viec x ca x nguoi)", SCHEMA, t, n_rows)
+    if no_line:
+        log.warning("  %s %d dong line khong co trong danh muc (line_code NULL)", t, no_line)
+    if no_proc:
+        log.warning("  %s %d dong process khong co trong danh muc (process_code NULL)", t, no_proc)
+    d = go_live_date(factory)
+    if d and t not in bad_type:
+        n_before = int(_psql("SELECT count(*) FROM %s.%s WHERE work_date < DATE '%s'" % (SCHEMA, t, d), db)[0])
+        if n_before:
+            errs.append("%s con %d dong work_date truoc moc go-live %s" % (t, n_before, d))
+    key_diff = None
+    if t not in bad_type:
+        rows = _psql(_sw_keys_sql(factory), db)
+        head = rows[0].split("|")
+        key_diff = (int(head[1]), int(head[2]))
+        only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
+        only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
+        if key_diff != (0, 0):
+            errs.append("%s lech phep tinh lai doc lap (factory_code:line_id:line_code:process_id:process_code:"
+                        "work_date:shift_code:worker_code:worker_name): %d dong chi co o core%s; "
+                        "%d dong chi co o raw%s" % (t, key_diff[0],
+                                                    " (%s)" % ", ".join(only_core) if only_core else "",
+                                                    key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
+    if stats is not None:
+        stats.update(sw_rows=n_rows, sw_key_diff=key_diff, sw_line_code_null=no_line,
+                     sw_process_code_null=no_proc)
     return errs
 
 

@@ -117,16 +117,7 @@ SELECT :'factory'::text                AS factory,
        'model'::text                   AS register_mode,
        -- t_part_defect khong co cot input_type -> NULL, khong doan
        NULL::text                      AS input_type,
-       -- E196 (kho-du-lieu-MES I Q8): date is the defect_date, EXCEPT when defect_date is AFTER
-       -- the MES log day AND defect_time is present -> then the defect_time day. i_dte_log_i is UTC,
-       -- so the VN log day is (i_dte_log_i + 7 hours)::date. defect_date BEFORE or EQUAL to the log
-       -- day keeps defect_date; NULL defect_date falls back to defect_time as before. Without
-       -- defect_time the exception cannot fire (else date would be NULL while defect_date exists).
-       -- Product branch unchanged.
-       CASE WHEN d.defect_date::date > (d.i_dte_log_i + interval '7 hours')::date
-            AND d.defect_time IS NOT NULL
-            THEN d.defect_time::date
-            ELSE coalesce(d.defect_date::date, d.defect_time::date) END AS date,
+       coalesce(d.defect_date::date, d.defect_time::date) AS date,
        d.defect_time,
        d.shift,
        d.defect_qty::numeric           AS qty,

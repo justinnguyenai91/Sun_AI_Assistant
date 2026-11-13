@@ -36,13 +36,15 @@ OTHER_HR = sorted({"i_user_last_name", "i_user_sex", "i_user_hire_day", "i_user_
 # 1. The allow-list is exactly the two columns the owner approved
 check("HR person columns are exactly worker_name + worker_code",
       bc.HR_PERSON_COLUMNS == {"worker_name", "worker_code"})
-check("no HR person table exists before the 4.12 package", bc.HR_PERSON_TABLES == frozenset())
+check("the 4.12 package adds exactly its workforce-by-shift table as the HR person table",
+      bc.HR_PERSON_TABLES == frozenset({"fact_shift_workforce"}))
 check("HR person tables, when added, are real core tables", bc.HR_PERSON_TABLES <= set(bc.ALL_TABLES))
 
-# 2. Today: worker_name / worker_code are forbidden in every core table
+# 2. worker_name / worker_code are forbidden in every core table that is not an HR person table
 for _t in bc.ALL_TABLES:
     for _c in sorted(bc.HR_PERSON_COLUMNS):
-        check("%s.%s forbidden while %s is not an HR person table" % (_t, _c, _t), bc.forbidden_column(_t, _c))
+        check("%s.%s forbidden while %s is not an HR person table" % (_t, _c, _t),
+              bc.forbidden_column(_t, _c) == (_t not in bc.HR_PERSON_TABLES))
 
 # 3. With an HR person table: name + code allowed there only; every other HR column still forbidden there
 _keep = bc.HR_PERSON_TABLES
