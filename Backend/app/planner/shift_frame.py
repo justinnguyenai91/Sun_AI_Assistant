@@ -458,7 +458,8 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
     moment = _as_datetime(now)
     work_day = _as_date(day)
     if moment is None:
-        return _k1_result(day_start, work_day or date.today(), datetime.now(), SOURCE_DEFAULT)
+        # Callers pass the Vietnam moment (gio_vn); never fall back to the host clock (B61 / B64-2).
+        raise ValueError("current_shift_frame needs a datetime or ISO 'now', got %r" % (now,))
     if work_day is None:
         work_day = moment.date()
     if mode == "het":

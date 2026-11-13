@@ -195,7 +195,9 @@ if callable(_BLOCK_FN):
         # approve this raise — no other wording was cut to fit.
         # GS E145 (E138-R3): ceiling is 9950 + 300 = 10250 for the danh_muc
         # listing-level clause (E152 V4 block 10197).
-        check("contract block is within budget", 0 < len(_BLOCK) <= 10250,
+        # GS E207 (KHOAN-412 V4, approved fingerprint 5b1b495875b4): + 134 = 10384
+        # for the truy_vet serial-contract sentence (measured delta +187 over 10197).
+        check("contract block is within budget", 0 < len(_BLOCK) <= 10384,
               "%d chars" % len(_BLOCK))
         _lines = [ln for ln in _BLOCK.splitlines() if ln.startswith("- ")]
         _in_block = {ln[2:].split(":", 1)[0].strip() for ln in _lines}

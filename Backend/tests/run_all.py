@@ -1301,6 +1301,10 @@ UNIT = [
      ["tests/test_412_data_layer.py"], ""),
     ("KHOAN-412 V3 (7.5) - serial production-chain trace in chat: ticket serial -> ten serial_no / chieu serial, service + dw_reader serial path, tvs_* answers vi/en/ko, every acceptance edge, BAI 54 user Bearer on every MES turn",
      ["tests/test_412_serial_trace.py"], ""),
+    ("KHOAN-76 V2 (7.6) - lot layer: thin fact_serial_lot from the label -> detail lot rule, truy_vet_lot reader (lot of a serial, serials in a lot, seq gaps), 5 mutants",
+     ["tests/test_76_lot_layer.py"], ""),
+    ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
+     ["tests/test_76_serial_defect.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
     ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
@@ -1696,6 +1700,9 @@ UNIT = [
     ("E201-5: clarify replies carry the asked slot as missing (line / ma / may / period), turn record names it, "
      "code / name answer keeps the asked period; 3 mutants (0 Groq / MES)",
      ["tests/test_e201_5_ask_back_slot.py"], ""),
+    ("E201-5B: rule plans answering a non-period ask-back keep the asked period (deep-dive L2), "
+     "DmClarify / ScanClarify / intraday HoiLai carry missing; 3 mutants (0 Groq / MES)",
+     ["tests/test_e201_5b_ask_back_period.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),

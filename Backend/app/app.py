@@ -1541,7 +1541,7 @@ _CLARIFY_MISSING = {
     "truy_vet_ma": "ma", "ten_goi": "ma", "ten_nhieu_loai": "ma", "model": "ma",
     "ma_go_mo_ho": "ma", "ma_go_khong_danh_muc": "ma", "ma_go_khong_kiem_duoc": "ma", "ma_go_nha_may_khac": "ma",
     "may_mo_ho": "may", "may_khong_thay": "may", "may": "may", "nhieu_line_hoi_lai": "line", "hoi_sau_line": "line", "line": "line",
-    "period": "period", "period_future": "period", "factory": "factory"}
+    "period": "period", "period_future": "period", "factory": "factory", "missing_period": "period", "missing_factory": "factory", "khung_gio": "khung_gio"}
 
 
 def _clarify_missing(source=None, field=None):
@@ -4902,9 +4902,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_dm = await _dms.chay({"filters": {"factoryCode": _fc_dm}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
                                           **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
-                _dm_txt, _dm_rows, _dm_int = _kq_dm["chat_text"], _kq_dm["rows"], "query"
+                _dm_txt, _dm_rows, _dm_int, _dm_missing = _kq_dm["chat_text"], _kq_dm["rows"], "query", None
             except _dms.DmClarify as e:
-                _dm_txt, _dm_rows, _dm_int = e.text(locale), [], "clarify"
+                _dm_txt, _dm_rows, _dm_int, _dm_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_dm_txt[:4000])
             _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
                        "target": None, "entity": "catalogue", "filters": {"factoryCode": _fc_dm}}
@@ -4913,6 +4913,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _dm_int, "source": "danh_muc"},
                 "decision": _dec_dm,
                 "planner_result": {"data": _dm_rows, "count": len(_dm_rows)},
+                "missing": _dm_missing,
                 "chat_text": _dm_txt,
                 "session_id": session_id,
             })
@@ -4932,9 +4933,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale})
-                _sc_txt, _sc_rows, _sc_int = _kq_sc["chat_text"], _kq_sc["rows"], "query"
+                _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
-                _sc_txt, _sc_rows, _sc_int = e.text(locale), [], "clarify"
+                _sc_txt, _sc_rows, _sc_int, _sc_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_sc_txt[:4000])
             _dec_sc = {"mode": "table" if _sc_rows else _sc_int, "viz": "table" if _sc_rows else None,
                        "target": None, "entity": "scan_count", "filters": {"factoryCode": _fc_sc}}
@@ -4943,6 +4944,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _sc_int, "source": "scan_count"},
                 "decision": _dec_sc,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _sc_missing,
                 "chat_text": _sc_txt,
                 "session_id": session_id,
             })
@@ -4967,7 +4969,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_pi = await _pi.run({"filters": {"factoryCode": _fc_pi}, "args": _args_pi,
                                         "group_by": tool_plan.get("group_by"),
                                         "text": user_input, "locale": locale})
-                _pi_txt, _pi_rows, _pi_int = _kq_pi["chat_text"], _kq_pi["rows"], "query"
+                _pi_txt, _pi_rows, _pi_int, _pi_missing = _kq_pi["chat_text"], _kq_pi["rows"], "query", None
             except _auth_plan.LOI_KHAI_BAO:
                 raise
             except MesAuthError as e:
@@ -4975,6 +4977,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_pi_dss.HoiLai, _pi_dss.KhongThay) as e:
                 _pi_txt, _pi_rows = e.text(locale), []
                 _pi_int = "clarify" if isinstance(e, _pi_dss.HoiLai) else "chat"
+                _pi_missing = _clarify_missing(getattr(e, "missing", None)) if isinstance(e, _pi_dss.HoiLai) else None
             await context_manager.save_message(session_id=session_id, role="assistant", content=_pi_txt[:4000])
             _dec_pi = {"mode": "table" if _pi_rows else _pi_int, "viz": "table" if _pi_rows else None,
                        "target": None, "entity": "production", "filters": {"factoryCode": _fc_pi}}
@@ -4987,6 +4990,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # 1B-E32: the decision carries the period the service used (log, replay, next-turn context)
                 "decision": _ke_pi,
                 "planner_result": {"data": _pi_rows, "count": len(_pi_rows)},
+                "missing": _pi_missing,
                 "chat_text": _pi_txt,
                 "session_id": session_id,
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),

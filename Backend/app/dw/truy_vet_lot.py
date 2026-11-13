@@ -25,10 +25,18 @@ Business rules (kho-du-lieu-MES section 1 Q2 + DO-4-1, GS E160/E200/E202/E203):
     an error verdict and the skipped numbers are never claimed to be missing goods.
   * A malformed lot stays verbatim with the malformed flag; its date / seq
     stay None — a malformed lot is never parsed into a guessed date.
-  * Per-serial defect: the core warehouse exposes NO serial-attributed defect
-    column (fact_defect keeps register_mode and a label count, not which label),
-    so has_defect is None (unknown), never an invented False. Filed as CAN-S2
-    [KHOAN-76]; the last-station / last-scan-time part below IS attributable, from
+  * Per-serial defect (KHOAN-76 V3, GS E204, V2 model rule): has_defect is True
+    when the serial's label has a row in the thin fact_serial_defect
+    (core_98_serial_defect, keyed by (factory, label_id)); None when it has no
+    row but its PO (o.po_id) has model-registered defects in fact_defect
+    (level 'product', register_mode 'model', input_type 'MANUAL', factory =
+    po_factory_code — the core_35_po_defect definition, so a DJVN serial whose
+    defects are registered by model is never misread as defect-free); False
+    only when neither applies. None ALSO for a DJVN serial whose PO line is
+    outside the declared list DJVN_SUPPORTED_LINES in truy_vet_serial.yaml
+    ([ASSB, ARMB], owner 12/11 Q3): those lines have only box labels at Final
+    and no box <-> serial mapping, so no serial there can be checked. The
+    last-station / last-scan-time part below IS attributable, from
     fact_scan_all_process (scan_time_vn is already Vietnam time in the warehouse).
 """
 from app.dw import truy_vet as tv
@@ -45,8 +53,10 @@ FLAG_MALFORMED = "malformed"
 FLAG_SEQ_JUMP = "seq_jump"
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 5000
-DEFECT_UNKNOWN_NOTE = ("has_defect=None: the core warehouse has no serial-attributed "
-                       "defect column (fact_defect keeps register_mode + label count only)")
+DEFECT_UNSUPPORTED_NOTE = ("line %s does not support serial defect yet: only box labels at Final, "
+                           "no box <-> serial mapping")
+MODEL_DEFECT_NOTE = ("PO %s has %d model-registered defects (qty %s), "
+                     "not attributable to a serial")
 
 
 class LotError(ValueError):
@@ -57,6 +67,17 @@ def _bool(v):
     if isinstance(v, str):
         return v.strip().lower() in ("t", "true", "yes", "1")
     return bool(v)
+
+
+def _qty_text(v):
+    """A defect qty for the model-defect note: '8' not '8.0', '8.5' stays '8.5'."""
+    if v is None:
+        return "0"
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)
+    return str(int(f)) if f == int(f) else str(v)
 
 
 # ----------------------------------------------------------------------------- SQL
@@ -78,13 +99,29 @@ def sql_lot_of(v=V):
 
 def sql_serials_in_lot(v=V):
     """$1 factory, $2 lot_no, $3 model_code, $4 limit -> (serial, last workstation_code,
-    last scan_time_vn) for the serials of ONE lot of ONE model (both conditions: a lot
-    sequence is unique only within a model). The last station comes from
-    fact_scan_all_process, latest scan_time_vn (already Vietnam time) per serial."""
-    return ("SELECT n.code, s.workstation_code, s.scan_time_vn FROM {v}.kg_tt_node n "
+    last scan_time_vn, has_defect, line_code, po_no, model_defect_count,
+    model_defect_qty) for the serials of ONE lot of ONE model (both conditions:
+    a lot sequence is unique only within a model). The last station comes from
+    fact_scan_all_process, latest scan_time_vn (already Vietnam time) per serial;
+    has_defect is EXISTS on the thin fact_serial_defect (factory, label_id);
+    line_code is the PO line, the DJVN support gate (truy_vet_serial.DJVN_SUPPORTED_LINES);
+    model_defect_count / model_defect_qty are the PO's model-registered defects
+    in fact_defect (level 'product', register_mode 'model', input_type 'MANUAL',
+    factory = po_factory_code — the core_35_po_defect definition), counted per PO
+    so the reader can tell 'no serial defect row, but the PO has model defects'
+    (None) from 'no defect at all' (False)."""
+    return ("SELECT n.code, s.workstation_code, s.scan_time_vn, "
+            "EXISTS (SELECT 1 FROM {v}.fact_serial_defect d WHERE d.factory = n.factory "
+            "AND d.label_id = n.node_id) AS has_defect, o.line_code, o.po_no, "
+            "m.model_defect_count, m.model_defect_qty FROM {v}.kg_tt_node n "
             "JOIN {v}.kg_tt_edge e ON e.factory = n.factory AND e.rel = 'nhan_sp_thuoc_po' "
             "AND e.src_type = 'nhan_sp' AND e.src_id = n.node_id "
             "JOIN {v}.fact_production_order o ON o.factory = n.factory AND o.po_id = e.dst_id "
+            "LEFT JOIN LATERAL (SELECT count(*) AS model_defect_count, "
+            "coalesce(sum(f.qty), 0) AS model_defect_qty FROM {v}.fact_defect f "
+            "WHERE f.factory = n.factory AND f.po_factory_code = f.factory "
+            "AND f.po_id = o.po_id AND f.level = 'product' AND f.register_mode = 'model' "
+            "AND f.input_type = 'MANUAL') m ON true "
             "LEFT JOIN LATERAL (SELECT a.workstation_code, a.scan_time_vn "
             "FROM {v}.fact_scan_all_process a WHERE a.factory = n.factory AND a.serial_no = n.code "
             "ORDER BY a.scan_time_vn DESC, a.scan_id DESC LIMIT 1) s ON true "
@@ -139,15 +176,39 @@ def serials_in_lot(factory, run, lot_no, model_code, limit=DEFAULT_LIMIT, v=V):
     """The serials of one lot of one model, each with its last scanned station and
     last scan time (Vietnam time, as stored). Returns {factory, lot_no, model_code,
     count, limit, serials: [{serial, last_workstation_code, last_scan_time_vn,
-    has_defect}], notes}. has_defect is None (unknown) — see the module docstring."""
+    has_defect}], notes}. has_defect is True when the serial has a
+    fact_serial_defect row, None when it has none but its PO has model-registered
+    defects (with a per-PO note carrying the counted n and qty), False when
+    neither applies; None also for a DJVN serial on a line outside
+    DJVN_SUPPORTED_LINES — see the module docstring."""
     factory, lot_no, limit = tv.kiem(factory, lot_no, "lot_no", limit)
     tv._kiem_ma(model_code, "model_code")
     rows = run(sql_serials_in_lot(v), [factory, lot_no, model_code, limit])
-    serials = [{"serial": _txt(r[0]), "last_workstation_code": _txt(r[1]),
-                "last_scan_time_vn": _dt(r[2]), "has_defect": None} for r in rows]
+    serials = []
+    notes = []
+    for r in rows:
+        line_code = _txt(r[4])
+        if factory == tvse.DJVN_FACTORY and str(line_code or "") not in tvse.DJVN_SUPPORTED_LINES:
+            serials.append({"serial": _txt(r[0]), "last_workstation_code": _txt(r[1]),
+                            "last_scan_time_vn": _dt(r[2]), "has_defect": None})
+            note = DEFECT_UNSUPPORTED_NOTE % (line_code or "?")
+            if note not in notes:
+                notes.append(note)
+        elif _bool(r[3]):
+            serials.append({"serial": _txt(r[0]), "last_workstation_code": _txt(r[1]),
+                            "last_scan_time_vn": _dt(r[2]), "has_defect": True})
+        elif (_int(r[6]) or 0) > 0:
+            serials.append({"serial": _txt(r[0]), "last_workstation_code": _txt(r[1]),
+                            "last_scan_time_vn": _dt(r[2]), "has_defect": None})
+            note = MODEL_DEFECT_NOTE % (_txt(r[5]) or "?", _int(r[6]), _qty_text(r[7]))
+            if note not in notes:
+                notes.append(note)
+        else:
+            serials.append({"serial": _txt(r[0]), "last_workstation_code": _txt(r[1]),
+                            "last_scan_time_vn": _dt(r[2]), "has_defect": False})
     return {"factory": factory, "lot_no": lot_no, "model_code": model_code,
             "count": len(serials), "limit": limit, "serials": serials,
-            "notes": [DEFECT_UNKNOWN_NOTE]}
+            "notes": notes}
 
 
 def seq_gaps(factory, run, model_code, lot_date, v=V):
