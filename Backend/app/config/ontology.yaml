@@ -1443,6 +1443,7 @@ khung:
     unsupported_metric_generic: {vi: "dữ liệu này", en: "this data", ko: "이 데이터"}
     unsupported_dimension_generic: {vi: "cách nhóm này", en: "this breakdown", ko: "이 기준"}
     rerun_previous: {vi: "Chạy lại câu trước: %(cau)s", en: "Re-running the previous question: %(cau)s", ko: "이전 질문을 다시 실행합니다: %(cau)s"}
+    rerun_clarify_prefix: {vi: "Câu trước: %(cau)s —", en: "Previous question: %(cau)s —", ko: "이전 질문: %(cau)s —"}
   # MUSE-43-G3: filter key per node type for the new path in app._kiem_ma_go (node_filters.to_filters).
   # A non-null value must be a filter key the layers below already accept; null means the new path
   # does not handle that type and the whole sentence falls back to the old path. Knowledge-graph

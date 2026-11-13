@@ -6706,6 +6706,25 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     return await chay_chong_dup(sid, user, cau, loc, lambda: _analyze_chinh(request, authorization), ngu_canh=vt)
 
 
+def _payload_is_clarify(payload) -> bool:
+    # E214: True when the payload is an ask-back answer, from the signals the
+    # payload already carries: intent clarify (ask_back, DmClarify, ScanClarify,
+    # dem_serial HoiLai, ca_nhan, multi_metric...), decision mode clarify, a
+    # non-empty missing slot, or a needs_period / needs_factory flag (the
+    # factory ask-back dict carries neither intent nor missing).
+    if not isinstance(payload, dict):
+        return False
+    _intent = payload.get("intent")
+    if isinstance(_intent, dict) and str(_intent.get("intent") or "") == "clarify":
+        return True
+    _decision = payload.get("decision")
+    if isinstance(_decision, dict) and str(_decision.get("mode") or "") == "clarify":
+        return True
+    if payload.get("missing"):
+        return True
+    return bool(payload.get("needs_period") or payload.get("needs_factory"))
+
+
 async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
@@ -6909,18 +6928,26 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     except Exception:
         _attach_note = _attach_question = None
     if isinstance(_attach_note, str) and _attach_note and isinstance(_attach_question, str) and _attach_question and not payload.get("rerun_note"):
-        payload["rerun_note"] = _attach_note
-        payload["rerun_question"] = _attach_question
+        # E214: an ask-back ending carries NO rerun title and no rerun_note /
+        # rerun_question keys; the understood part (the rerun question,
+        # verbatim) prefixes the ask-back text instead. Any other ending
+        # (data, chat without numbers...) keeps the B108 v2 title as before.
+        if _payload_is_clarify(payload):
+            _attach_head = ktl.cau("rerun_clarify_prefix", locale, cau=_attach_question)
+        else:
+            payload["rerun_note"] = _attach_note
+            payload["rerun_question"] = _attach_question
+            _attach_head = _attach_note
         _attach_chat = str(payload.get("chat_text") or "")
-        payload["chat_text"] = (_attach_note + "\n\n" + _attach_chat) if _attach_chat else _attach_note
+        payload["chat_text"] = (_attach_head + "\n\n" + _attach_chat) if _attach_chat else _attach_head
         _attach_blocks = payload.get("blocks")
         if isinstance(_attach_blocks, list):
             for _attach_block in _attach_blocks:
                 if isinstance(_attach_block, dict) and _attach_block.get("type") == "text" and isinstance(_attach_block.get("content"), str):
-                    _attach_block["content"] = (_attach_note + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_note
+                    _attach_block["content"] = (_attach_head + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_head
                     break
             else:
-                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_note})
+                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_head})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)

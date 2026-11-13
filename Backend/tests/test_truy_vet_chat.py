@@ -135,7 +135,7 @@ def dinh_tuyen():
     for loai, ma, huong, ten, chieu in (
             ("nhan", "ABC123", None, "label_no", "nguoc"), ("nhan", "SP1", None, "label_no", "nguoc"),
             ("nhan", "SP-01.2", None, "label_no", "nguoc"), ("nhan", "ABC-12.3", None, "label_no", "nguoc"),
-            ("serial", "778899", None, "label_no", "nguoc"),
+            ("serial", "778899", None, "serial_no", "serial"),  # KHOAN-412 contract (4.12)
             # Phieu lo -> chieu xuoi, ten lot_no; phieu nhan kem huong xuoi ("dung vao dau") -> xuoi
             ("lo", "L2026-01", None, "lot_no", "xuoi"), ("lo", "LOTA", None, "lot_no", "xuoi"),
             ("lo", "5566", None, "lot_no", "xuoi"),

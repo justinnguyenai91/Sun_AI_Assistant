@@ -1305,6 +1305,8 @@ UNIT = [
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
      ["tests/test_76_serial_defect.py"], ""),
+    ("KHOAN-76 V4 (7.6) - same-lot answer in chat: ticket cung_lo -> _validate -> truy_vet_service same_lot (counts True / None / False, k/N cut, notes, factory), 5 mutants",
+     ["tests/test_76_same_lot_chat.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
     ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
@@ -1703,6 +1705,8 @@ UNIT = [
     ("E201-5B: rule plans answering a non-period ask-back keep the asked period (deep-dive L2), "
      "DmClarify / ScanClarify / intraday HoiLai carry missing; 3 mutants (0 Groq / MES)",
      ["tests/test_e201_5b_ask_back_period.py"], ""),
+    ("E214 - rerun title only on answers with numbers; a rerun ending in an ask-back drops the title and prefixes the understood question (vi/en/ko); 3 mutants (0 Groq / MES)",
+     ["tests/test_e214_rerun_header.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
