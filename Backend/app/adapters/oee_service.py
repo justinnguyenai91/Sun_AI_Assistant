@@ -48,7 +48,7 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional, Tuple
 
 
-from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
+from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError, la_loi_cau_hinh, la_loi_token
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
 from app.planner import chi_so  # B65-1: OA / OP / OQ / OEE mot nguon cho moi duong
@@ -60,7 +60,7 @@ logger = logging.getLogger(__name__)
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
 CACHE_TTL = int(os.getenv("OEE_CACHE_TTL", "600"))
-PAGE_SIZE = 500
+PAGE_SIZE = mes_cau_hinh.PAGE_SIZE  # one shared constant (mes_cau_hinh)
 SCREEN_IDS = {
     "/work-calendar/search": "MD01010203",
     "/loss-time/machine/search-v2": "PP04010201",

@@ -1369,8 +1369,8 @@ khung:
       "thoi_gian.nam_nguyen_van": "Year span, as typed."
       "thoi_gian.bat_dau": "Start of an intraday period: current_shift is the start of the shift running now, dau_ca the start of today's first shift."
       "thoi_gian.ket_thuc": "End of an intraday period."
-      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed."
-      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed."
+      "thoi_gian.gio_bat_dau_nguyen_van": "Start-hour span, as typed, with the day-part word next to the hour (sáng, chiều, tối, morning, afternoon, evening, 오전, 오후): code reads that word as AM or PM, so '7h tối' is copied whole, never as '7h'; no from/until word."
+      "thoi_gian.gio_ket_thuc_nguyen_van": "End-hour span, as typed, with its day-part word, as for the start hour."
       "thoi_gian.ca_nguyen_van": "Shift span, as typed."
       "thoi_gian.tu_nguyen_van": "Range start span, as typed."
       "thoi_gian.den_nguyen_van": "Range end span, as typed."
@@ -1426,6 +1426,8 @@ khung:
     scope_ca_chua_loc: {vi: "Chưa lọc được theo ca cho số này: số trên bảng là số cả kỳ, không phải số của riêng ca đó.", en: "Could not filter this figure by shift: the table shows the whole-period figure, not that shift's figure.", ko: "이 수치를 교대별로 필터링하지 못했습니다: 표의 수치는 해당 교대의 수치가 아니라 전체 기간의 수치입니다."}
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     token_het_han: {vi: "MES từ chối token của bạn (hết hạn hoặc không hợp lệ) nên Sun dừng, không trả số liệu. Bạn đăng nhập lại MES rồi hỏi lại.", en: "The MES rejected your token (expired or invalid), so Sun stopped and returned no figures. Please sign in to the MES again and retry.", ko: "MES가 회원님의 토큰을 거부했습니다(만료되었거나 유효하지 않음). Sun은 중단했으며 수치를 반환하지 않았습니다. MES에 다시 로그인한 후 다시 질문해 주세요."}
+    # 7.2 slice C: the per-question MES call limit (3) was reached -> the screen read stopped
+    screen_call_limit: {vi: "Sun đã dừng đọc thêm dữ liệu vì câu hỏi này đã dùng hết giới hạn 3 lượt gọi MES; phần chưa đọc được không được bỏ qua lặng lẽ — bạn hỏi tiếp phần còn lại trong câu mới giúp Sun.", en: "Sun stopped reading more data because this question already used its limit of 3 MES calls; the unread part was not silently skipped — please ask for the rest in a new question.", ko: "이 질문은 MES 호출 한도인 3회를 이미 사용했기 때문에 Sun은 데이터 읽기를 중단했습니다. 읽지 못한 부분을 조용히 건너뛰지 않았으니, 나머지는 새 질문으로 물어봐 주세요."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
     # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
     # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =
@@ -1653,19 +1655,22 @@ khung:
       examples:
         - {text: "sản lượng từ đầu ca tới nay", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca tới nay", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "sản lượng từ đầu ca hôm qua tới cuối ca", frame: {kieu: trong_ngay, nguyen_van: "từ đầu ca hôm qua tới cuối ca", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
-        - {text: "sản lượng từ 8 giờ sáng tới giờ", frame: {kieu: trong_ngay, nguyen_van: "từ 8 giờ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ", ket_thuc: bay_gio}}
+        - {text: "sản lượng từ 8 giờ sáng tới giờ", frame: {kieu: trong_ngay, nguyen_van: "từ 8 giờ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 giờ sáng", ket_thuc: bay_gio}}
         - {text: "output from shift start until now", frame: {kieu: trong_ngay, nguyen_van: "from shift start until now", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "output from shift start yesterday until end of shift", frame: {kieu: trong_ngay, nguyen_van: "from shift start yesterday until end of shift", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
         - {text: "output from 9 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 9 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9 in the morning", ket_thuc: bay_gio}}
         - {text: "오늘 교대 시작부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 지금까지", ngay: {vi_tri: nay}, bat_dau: current_shift, ket_thuc: bay_gio}}
         - {text: "어제 교대 시작부터 교대 끝까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "교대 시작부터 교대 끝까지", ngay: {vi_tri: truoc}, bat_dau: current_shift, ket_thuc: het_ca}}
-        - {text: "오전 9시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "9시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "9시부터", ket_thuc: bay_gio}}
+        - {text: "오전 9시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "9시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오전 9시", ket_thuc: bay_gio}}
         - {text: "sản lượng từ sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "sản lượng từ 7h sáng tới giờ của nhà máy", frame: {kieu: trong_ngay, nguyen_van: "từ 7h sáng tới giờ", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7h sáng", ket_thuc: bay_gio}}
         - {text: "output since this morning at the factory", frame: {kieu: trong_ngay, nguyen_van: "since this morning", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "output from 7 in the morning until now", frame: {kieu: trong_ngay, nguyen_van: "from 7 in the morning until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "7 in the morning", ket_thuc: bay_gio}}
         - {text: "오늘 아침부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "아침부터 지금까지", ngay: {vi_tri: nay}, bat_dau: dau_ca, ket_thuc: bay_gio}}
         - {text: "오전 7시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "7시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오전 7시", ket_thuc: bay_gio}}
+        - {text: "san luong tu 2h chieu toi gio", frame: {kieu: trong_ngay, nguyen_van: "tu 2h chieu toi gio", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "2h chieu", ket_thuc: bay_gio}}
+        - {text: "output from 8 in the evening until now", frame: {kieu: trong_ngay, nguyen_van: "from 8 in the evening until now", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "8 in the evening", ket_thuc: bay_gio}}
+        - {text: "오후 8시부터 지금까지 생산량", frame: {kieu: trong_ngay, nguyen_van: "오후 8시부터 지금까지", ngay: {vi_tri: nay}, bat_dau: gio, gio_bat_dau_nguyen_van: "오후 8시", ket_thuc: bay_gio}}
     ca:
       ngay: {vi_tri: [nay, truoc]}
       nguyen_van_cho_phep: [nguyen_van, ca_nguyen_van]

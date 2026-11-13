@@ -82,7 +82,7 @@ class HoiLai(_CauCoDinh):
         super().__init__(ly_do, hau=hau, **tham_so)
         if ly_do in self._KHUNG_LY_DO:
             self.missing = "khung_gio"
-        elif ly_do == "nhieu_may":
+        elif ly_do in ("nhieu_may", "tram_khong_thay"):
             self.missing = "may"
         elif ly_do == "thieu_nha_may":
             self.missing = "factory"
@@ -843,6 +843,51 @@ def _process_pk(fac_api: str, process_id: Any) -> str:
     return "%s-%s" % (fac_api, process_id)
 
 
+def _choice_line(option: Dict[str, Any]) -> str:
+    """One machine choice: code, station name when the catalogue has one, then the equipment name (3.1e)."""
+    station = str(option.get("station") or "").strip()
+    name = str(option.get("ten") or "").strip()
+    if station and name and station.lower() != name.lower():
+        return "• **%s** — %s (%s)" % (option["ma"], station, name)
+    return "• **%s** — %s" % (option["ma"], name or station)
+
+
+_TRAM_TOI_DA = 10
+_TRAM_MA_TOI_DA = 3
+
+
+def _station_lines(dm: Any) -> Tuple[str, int]:
+    """One line per station from the loaded catalogue (workstation_name).
+
+    Returns (lines, rest): lines is "station - N: first 3 codes by code"
+    per station, stations sorted by name (case-insensitive), at most 10
+    lines; rest is how many stations did not fit. Rows are read through
+    thuc_the._lua_chon, which dedupes by equipment code and sorts by code,
+    so a duplicated code is counted once and the codes shown are the first
+    three by code. Machines without a workstation are grouped by equipment
+    name (their code when the name is empty too) and come last, so no
+    translated label is needed for them. The count is a bare number, so the
+    same lines render identically in vi/en/ko."""
+    from app.planner import thuc_the
+
+    opts = thuc_the._lua_chon(dm, list(range(len(dm))))
+    named: Dict[str, Dict[str, Any]] = {}
+    unnamed: Dict[str, Dict[str, Any]] = {}
+    for opt in opts:
+        station = str(opt.get("station") or "").strip()
+        if station:
+            grp = named.setdefault(station.casefold(), {"label": station, "codes": []})
+        else:
+            label = str(opt.get("ten") or "").strip() or str(opt.get("ma") or "")
+            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": []})
+        grp["codes"].append(str(opt.get("ma") or ""))
+    groups = sorted(named.values(), key=lambda g: g["label"].casefold())
+    groups += sorted(unnamed.values(), key=lambda g: g["label"].casefold())
+    lines = ["• %s — %d: %s" % (g["label"], len(g["codes"]), ", ".join(g["codes"][:_TRAM_MA_TOI_DA]))
+             for g in groups[:_TRAM_TOI_DA]]
+    return "\n".join(lines), max(0, len(groups) - _TRAM_TOI_DA)
+
+
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
     """Cau -> {ma, ten, process_id, so_may}. Mo ho / nhieu may -> HoiLai liet ke; khong thay -> KhongThay (goi y nha
     may khac CHI khi token co quyen o do, luat chu SP 16/10); khong co process_id -> KhongThay (khong doan).
@@ -902,9 +947,21 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
     if kq["chon"] is None:
         ds = kq["mo_ho"] or kq["nhieu"]
         if ds:
-            ten = "\n".join("• **%s** — %s" % (x["ma"], x["ten"]) for x in ds[:10])
+            ten = "\n".join(_choice_line(x) for x in ds[:10])
             raise HoiLai("nhieu_may", ten=ten)
         if not kq.get("khong_thay"):
+            if _phrases:
+                # GS E188 / V2: the user named an object phrase, but neither
+                # the KG resolver nor the catalogue resolved it — say so and
+                # list the factory's real stations, one line per station.
+                # No machine is guessed and no MES call is made. dm is
+                # always loaded here: the KG path only returns a result with
+                # a chosen machine, so reaching this branch means the
+                # catalogue path ran (or raised dm_rong first).
+                ten, con_lai = _station_lines(dm)
+                raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
+                             nha_may=thuc_the.ten_hien_thi(fac), ten=ten,
+                             hau=(lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None)
             raise HoiLai("hoi_may")
         goi_y = ", ".join(kq["goi_y_nha_may"])
         raise KhongThay("khong_thay_may",

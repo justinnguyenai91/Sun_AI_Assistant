@@ -36,6 +36,8 @@ VIET_NGOAI_LE = {
     ('app/adapters/mes_api_adapter.py', '_execute_api'): (1, 'LOG'),
     # v5 (theo luat): thong diep MesKhongDocDuoc (vao log); nguoi dung nhan ktl.cau_loi_mes(mes_du_lieu_hong)
     ('app/adapters/mes_gateway.py', 'loi_khong_doc_duoc'): (1, 'LOG'),
+    ('app/mes_screens/read_client.py', '_log_call'): (1, 'LOG'),
+    ('app/mes_screens/read_client.py', 'read_screen_api'): (2, 'LOG'),
     # v5 (gop sun/job BAI55): chuoi chu thich thuoc tinh DICH_VU_TOKEN_ENV — khong hien o dau
     ('app/adapters/mes_token.py', '<module>'): (1, 'LOG'),
     # gop BAI 54 v7: thong diep ChuaKhaiNguoiHoi / TronNguoiHoi / RuntimeError cua chot (loi lap trinh, vao log); nguoi
@@ -424,7 +426,8 @@ VIET_NGOAI_LE = {
     ('app/planner/prompt_build.py', '<module>'): (1, 'PR'),
     ('app/planner/time_expressions.py', '<module>'): (31, 'RE'),
     ('app/planner/time_expressions.py', '_buoi_bi_bo'): (2, 'RE'),
-    ('app/planner/tool_selector.py', '<module>'): (27, 'PR'),
+    # E138-R5B (7f332706) dropped 6 module-level prompt strings: 27 -> 21.
+    ('app/planner/tool_selector.py', '<module>'): (21, 'PR'),
     # v5 (theo luat): dong DANH MUC KHUNG trong prompt planner
     ('app/planner/tool_selector.py', '_khung_danh_muc'): (1, 'PR'),
     # STT 9 (supervisor 04/11): routing prompt factory list and the khung.thoi_gian placement line

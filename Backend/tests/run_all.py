@@ -433,6 +433,10 @@ UNIT = [
     # ~15 s: ho so ca nhan tu khai — cum "chuyen toi", cau khai bao, /profile, quyen khong mo rong,
     # 4 dot bien (Postgres tam rieng, khong cong)
     ("Hồ sơ cá nhân tự khai chuyền/model/nhà máy, 'chuyền tôi' (B55a)", ["tests/test_ca_nhan.py"], "docker"),
+    # ~5 s: KHOAN-DA-NHA-MAY-TOI V1 — profile factory wins over session factory on the
+    # ticket path when the question says "my factory" (no Docker: fake profile/selector/MES)
+    ("Nhà máy hồ sơ thắng nhà máy phiên khi hỏi 'nhà máy tôi' (KHOAN-DA-NHA-MAY-TOI V1)",
+     ["tests/test_m2_my_factory_ticket.py"], ""),
     # <1 s: tester B55a — alias nha may TMS/DJVN vs .env.docker thuc, tieng Han/Nhat, bien nam khai bao,
     # factory NUL/rat dai, user_id rong (Python thuan, khong docker)
     ("B55a tester — alias nha may vs .env.docker, tieng Han/Nhat, bien nam, user_id rong",
@@ -1117,6 +1121,7 @@ UNIT = [
     ("PR-S2 (E39/E40) — deterministic rules in code: how-to chat, no model dates, shift keys, named month, own-period aggregate", ["tests/test_pr_s2_deterministic.py"], ""),
     ("1B gate F — only the frame metrics an entity is missing reach its plan (MUSE-R-1BF Q3)", ["tests/test_1b_frame_metrics_scope.py"], ""),
     ("E138-C0 — defect rate/count by dimension: truthful template provides, computed production join, grouping by plan entity", ["tests/test_e138c0_loi_line.py"], ""),
+    ("KHOAN-35-C0-PROVIDES — template provides invariant: every provides metric has a column or computation in its template definition, computed steps resolve, mutations", ["tests/test_template_provides_invariant.py"], ""),
     ("E138-C5B — defect counts by defect code x line: separate code/name columns, unknown-line group + note, same matrix on plain and computed paths, two factories, warehouse flat rows, mutations", ["tests/test_e138c5b_loi_line_ma.py"], ""),
     ("1B gate F — H67 open period of actual figures cut at today on every path + one chokepoint in decide (MUSE-R-1BF2..5)", ["tests/test_1b_open_period_cut.py"], ""),
     ("1B gate F — time frame has one place khung.thoi_gian, stray args/top-level frame moved (supervisor 04/11), mutation", ["tests/test_1b_time_frame_place.py"], ""),
@@ -1654,6 +1659,13 @@ UNIT = [
     ("MUSE P5-CHO-HAN: han doc tu cho_bo_sung.yaml, log het han / tra loi muon, cau khong lien quan = cau moi, vi/en/ko, 33 ca", ["tests/test_cho_bo_sung_han.py"], ""),
     ("MUSE-B108: retry / correct previous question through fake /analyze, vi/en/ko, 30 cases", ["tests/test_b108_rerun.py"], ""),
     ("MUSE-B108 unit: rerun.record/expiry_minutes/is_rerun + English-name ratchet, 28 cases", ["tests/test_b108_rerun_unit.py"], ""),
+    ("KHOAN-31B: rerun note only when this turn runs the same tool as the asked question (ask-back keeps dem_serial; vi/en/ko), 25 cases", ["tests/test_31b_ask_back_keeps_tool.py"], ""),
+    ("MUSE-71: screen catalog load at runtime - callable / not_get / masked_path flags, path overrides validation", ["tests/test_71_catalog.py"], ""),
+    ("MUSE-72: screen read client - GET only, catalog whitelist, write-path block, asker token, secret scrubbing", ["tests/test_72_read_client.py"], ""),
+    ("MUSE-72-B S2 probe: screen catalog paths are absolute, factory_absolute_url must not add the API prefix", ["tests/test_72b_s2_probe.py"], ""),
+    ("MUSE-72-C: screen reads - 3 MES calls per turn, page-size cap from one constant, one log line per call (blocked and raised included)", ["tests/test_72c_limits.py"], ""),
+    ("MUSE-72-B round 3 probe: yaml paths relative to the API prefix, callable GET paths built by factory_absolute_url", ["tests/test_r72b2s_probe.py"], ""),
+    ("MUSE-72-FLAG: HOI_MAN_HINH off blocks screen reads with zero MES calls, on behaves like test 72", ["tests/test_72_flag.py"], ""),
     ("MUSE E138-R2: mot nguon nha may = LLM args.factory (nhanh x tinh huong, B7, planner, multi-factory), 89 ca", ["tests/test_e138r2_nha_may.py"], ""),
     ("E150 end-to-end /analyze: new session, UI DJVN, question names TMS (planner / danh_muc / dem_serial x intents x vi/en/ko), 168 cases", ["tests/test_e150_analyze_e2e.py"], ""),
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),
@@ -1664,7 +1676,13 @@ UNIT = [
     ("MUSE E138-R3: danh_muc/dem_serial parameters from the LLM frame (list/parent args, phrase-only matching, listing mode, ticket chia_theo mapping), 35 cases", ["tests/test_e138r3_tham_so.py"], ""),
     ("MUSE E138-R3 V4: end-to-end /analyze catalogue chain — fake selector returns a ticket, real select/adapter/validate/app, danh_muc receives list/parent/factory, 20 cases", ["tests/test_e138r3v4_analyze_e2e.py"], ""),
     ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
+    ("3.1e: machine choice list names each machine's station (catalogue workstation_name)", ["tests/test_31e_station_in_choice.py"], ""),
+    ("31C: named station/machine phrase neither KG nor catalogue resolves -> ask-back names it + lists real stations, vi/en/ko, 97 cases", ["tests/test_31c_station_not_found.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
+    ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
+    ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
+    ("3.1a (GS E192 DO): trong_ngay ticket with an hour verbatim but an empty mark reads the hour or asks back, never drops the period, 8 checks", ["tests/test_31a_empty_hour_mark.py"], ""),
+    ("3.1a (GS E195 DO): period phrase joined across a separating word keeps the period, digit gap refuses, hour spans stay one substring, 11 checks", ["tests/test_31a_joined_period_phrase.py"], ""),
     ("E168: HR person columns — only worker_name/worker_code, only in an HR person table; other HR columns stay forbidden, no core SQL reads raw HR", ["tests/test_e168_hr_columns.py"], ""),
     ("KHOAN-412 (A): khoa kho cho bang fact_shift_workforce — tap cot dung phep, moi cot cam them vao la bi forbidden_column bat, worker_name/worker_code khong o bang khac, _check tinh lai doc lap EXCEPT ALL hai chieu", ["tests/test_412_warehouse_locks.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.

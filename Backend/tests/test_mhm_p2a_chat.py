@@ -62,7 +62,10 @@ from app.dw import hoi_sau as hs  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 
 # Dau van tay do tren ad542f73 (sun/MHM-P1-s2, truoc P2a) bang chinh file nay, IN_DAU=1
-DAU_CHAT_GOC = "adc909cfd844cb7bb2cb679dd97a782d84bb9485fcb6d82417cb393c6ba03383"
+# 3.1e (CO CHU Y): re-measured with this file after the equipment catalogue SQL (thuc_the) started
+# carrying workstation_name (dim_org subquery, alias d); the other 13 chat SQL are byte-identical to
+# b69acb58 (diffed statement by statement), only that catalogue statement changed.
+DAU_CHAT_GOC = "04e7195086ada47972a8516c38a82fa6428aaa7c4f874efebb5a19e7889dce2d"
 # MHM-B1-LOC (CO CHU Y): DAU_CAY_GOC doi so voi ad542f73 vi SQL canh cay KG phan cay to chuc
 # nay loc nha may (AND (x.<cot nha may con>, x.<cot nha may cha>) = (factory, factory) o moi canh,
 # ke ca cay to chuc) — truoc day phan nay khong loc. Do lai bang chinh file nay, IN_DAU=1, sau sua.

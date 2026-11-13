@@ -6,6 +6,9 @@ Phu: routing_key_bat_buoc (lop dau vao: thieu khoa / None / "" / "  " / 0 / [] /
 "FAC01_CLOUD") di dung base; oee factoryCode chi o plan; mes_api_adapter._resolve_base_url (rong -> raise, ma
 co nhung chua cau hinh -> lui nhu cu, viec B10e); chat /analyze THAT qua planner THAT -> 200 needs_factory,
 khong doan TMS, khong traceback.
+E158: muc 4 chay voi TOOL_SCHEMA_ENABLED=true; bo chon gia phat PHIEU (san_luong /
+ton_kho, ky thang 9/2026, chia line, nha may chi tu request context) thay vi duong
+khong phieu da bo.
 Chay:  python tests/test_b10g_nha_may.py   (tu thu muc Backend). Khong goi Groq / MES / sun_dw / Redis / DB.
 """
 import os as _os_ga, sys as _sys_ga  # B111-t1: helper goi /analyze (tests/_goi_analyze.py)
@@ -20,6 +23,8 @@ import os
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+import _fake_selector as fs  # noqa: E402  (needs Backend on sys.path: imports app.ai)
+import _ticket as tk  # noqa: E402
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 PROD_TMS = "http://172.17.0.1:19083"
@@ -34,7 +39,7 @@ API_KEY = "khoa-thu-b10g"
 
 ENV = {
     "BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "false", "DW_READ_ENABLED": "false",
+    "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
     "MES_FACTORY_BASE_URLS": json.dumps(BASES), "EXTERNAL_API_BASE_URL": FALLBACK,
     "EXTERNAL_API_PREFIX": "/api/rest/v1", "EXTERNAL_API_TOKEN": "tok-dich-vu-b10g",
     "DATABASE_ENABLED": "false", "DATABASE_URL": "postgresql://b10g:x@127.0.0.1:1/khong_co",
@@ -240,7 +245,8 @@ check("3 ma la chua cau hinh -> lui nhu cu (B10e)",
 # ------------------------------------------------------------------ 4. chat /analyze qua planner THAT
 class Ctx:
     """Bo nho phien gia. merge KHONG chen _saved_context -> guard thay nha may trong phien (get_context) nhung
-    semantic resolver khong -> ke hoach toi dich vu khong co factoryCode: dung lop loi luoi an toan B10g bat."""
+    semantic resolver khong. E158: tren duong phieu, app giai nha may phien vao ke hoach (xem 4b) —
+    khong con ke hoach toi tang du lieu ma thieu factoryCode khi phien da co nha may."""
     saved = {}
 
     async def get_or_create_conversation(self, **kw):
@@ -269,6 +275,22 @@ class Groq:
     async def chat_async(payload, timeout):
         Groq.calls += 1
         raise RuntimeError("b10g: khong duoc goi Groq")
+
+
+TICKET_FACTORY = ""  # factory the selector fills from the request context only
+
+
+def _ticket_for(q):
+    """The ticket a correct selector emits for the section-4 questions: the
+    data tool with the September 2026 frame and the line split. The factory
+    comes only from the request context (TICKET_FACTORY, set by ask()); the
+    saved session factory must NOT leak into the ticket — that is what 4b
+    checks."""
+    period = (tk.named_day("September 2026", month="September", year="2026")
+              if "September" in q else
+              tk.named_day("tháng 9/2026", month="tháng 9", year="2026"))
+    tool = "ton_kho" if "tồn kho" in q else "san_luong"
+    return tk.ticket(tool, factory=TICKET_FACTORY, tf=period, group_by=["line"])
 
 
 async def fake_intent(query):
@@ -318,6 +340,7 @@ async def spy_data_phase(execution_plan):
 def install():
     groq_keys.has_keys = lambda: True
     groq_keys.chat_async = Groq.chat_async
+    fs.install(_ticket_for)  # E158: the selector answers with a ticket, never with a legacy plan
     appmod.intent_parser.parse = fake_intent
     synthesis.generate_analysis = fake_analysis
     appmod.context_manager = Ctx()
@@ -353,6 +376,8 @@ client = TestClient(appmod.app, raise_server_exceptions=False)
 
 
 def ask(text, ctx_extra=None, saved=None, locale="vi"):
+    global TICKET_FACTORY
+    TICKET_FACTORY = str((ctx_extra or {}).get("factoryCode") or "")
     MES.urls = []
     PLANS.clear()
     CAP.lines = []
@@ -383,31 +408,34 @@ try:
           HOI_VI.startswith("Bạn muốn xem dữ liệu nhà máy nào?\n• **TMS** hoặc **DJVN**")
           and "FAC01_CLOUD" in HOI_VI and HOI_EN.startswith("Which factory should I query?"))
 
-    # 4b. Guard qua (phien co TMS) nhung ke hoach toi tang du lieu khong co factoryCode -> planner THAT raise,
-    # app hoi lai, khong doan TMS, khong goi MES
+    # 4b. E158 change (cu -> moi, ly do): the session DOES carry a factory
+    # (TMS) here, and on the ticket path the app resolves it into the plan —
+    # the no-ticket path lost it, so the old test asked again and the B10g
+    # net caught the factory-less plan. The user now gets TMS data instead
+    # of being asked again; nothing is guessed (the factory is the session's
+    # own). The B10g net itself is untouched; it is simply no longer
+    # reachable through /analyze when the session carries a factory.
     for q in ("sản lượng theo line tháng 9/2026", "tồn kho tháng 9/2026"):
         code, body = ask(q, saved={"factory_code": "TMS"})
         check("4b %r HTTP 200 (%s)" % (q, code), code == 200)
-        check("4b %r needs_factory True (%s, %s)" % (q, body.get("needs_factory"), body.get("chat_text")),
-              body.get("needs_factory") is True)
-        check("4b %r cau hoi nha may" % q, body.get("chat_text") == HOI_VI)
+        check("4b %r khong needs_factory (%s)" % (q, body.get("needs_factory")),
+              not body.get("needs_factory"))
+        check("4b %r tra loi du lieu nha may TMS, ky 09/2026 (%s)" % (q, body.get("chat_text")),
+              "TMS" in (body.get("chat_text") or "") and "09/2026" in (body.get("chat_text") or ""))
         check("4b %r di qua planner THAT (%d ke hoach)" % (q, len(PLANS)), len(PLANS) >= 1)
-        check("4b %r ke hoach co filters, khong factoryCode (%s)" % (q, [p.get("filters") for p in PLANS]),
-              bool(PLANS) and all(isinstance(p.get("filters"), dict) and p["filters"]
-                                  and not p["filters"].get("factoryCode") and not p.get("factoryCode")
-                                  for p in PLANS))
-        check("4b %r 0 luot HTTP MES (%s)" % (q, MES.urls), MES.urls == [])
-        check("4b %r khong doan TMS / FAC01 trong cau tra loi du lieu" % q,
-              not (body.get("planner_result") or {}).get("data"))
-        check("4b %r log B10g" % q, any("[B10g]" in ln for ln in CAP.lines))
+        check("4b %r ke hoach co factoryCode TMS (%s)" % (q, [p.get("filters") for p in PLANS]),
+              bool(PLANS) and all(isinstance(p.get("filters"), dict)
+                                  and p["filters"].get("factoryCode") == "TMS" for p in PLANS))
+        check("4b %r goi MES base TMS (%s)" % (q, MES.urls[:2]),
+              bool(MES.urls) and all(u.startswith(PROD_TMS + "/") for u in MES.urls))
         check("4b %r khong traceback" % q, "Traceback" not in json.dumps(body, ensure_ascii=False))
         check("4b %r 0 luot Groq (%d)" % (q, Groq.calls), Groq.calls == 0)
 
-    # 4c. tieng Anh: cung khoi hoi, ban en
+    # 4c. tieng Anh: cung khoi, ban en, dung nha may phien TMS
     code, body = ask("production by line in September 2026", saved={"factory_code": "TMS"}, locale="en")
     check("4c HTTP 200 en (%s)" % code, code == 200)
-    check("4c en needs_factory (%s)" % body.get("chat_text"),
-          body.get("needs_factory") is True and body.get("chat_text") == HOI_EN)
+    check("4c en khong needs_factory, tra loi TMS (%s)" % body.get("chat_text"),
+          not body.get("needs_factory") and "TMS" in (body.get("chat_text") or ""))
 
     # 4d. Co nha may that -> khong hoi, goi MES base TMS (khong duoc lui ve FAC01 / fallback)
     code, body = ask("sản lượng theo line tháng 9/2026", ctx_extra={"factoryCode": "TMS"})

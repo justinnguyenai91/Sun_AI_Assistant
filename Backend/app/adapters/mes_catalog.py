@@ -92,17 +92,8 @@ class MesCatalogAdapter:
         if not code_str:
             return None
         api_factory = api_code(factory)
-        bases = mes_cau_hinh.ban_do_url_nha_may(os.environ)
-        base = bases.get(api_factory) or ""
-        if not base:
-            for key, url in bases.items():
-                if api_code(key) == api_factory and url:
-                    base = url
-                    break
-        base = (base or os.getenv("EXTERNAL_API_BASE_URL") or "").rstrip("/")
-        if not base:
+        if not mes_cau_hinh.factory_base_url(os.environ, api_factory, api_code):
             raise RuntimeError("catalogue: factory base missing")
-        prefix = (os.getenv("EXTERNAL_API_PREFIX") or "").rstrip("/")
         endpoints = _load_endpoints()
         if self.node_type is not None:
             paths = [endpoints[self.node_type]] if self.node_type in endpoints else []
@@ -110,7 +101,7 @@ class MesCatalogAdapter:
             paths = list(endpoints.values())
         headers = SupplyService()._headers(paths[0] if paths else "") if paths else SupplyService()._headers("")
         for path in paths:
-            url = base + prefix + path
+            url = mes_cau_hinh.factory_url(os.environ, api_factory, path, api_code)
             response = await mes_gateway.request(
                 "GET", url,
                 params={"page": 0, "size": 5, "factoryCode": api_factory, "code": code_str},

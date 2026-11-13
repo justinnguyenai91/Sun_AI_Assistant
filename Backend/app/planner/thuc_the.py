@@ -39,9 +39,13 @@ KHOA_MAY = "equipmentCode"
 
 # Doc truoc khi chay: chi tham so $1. DISTINCT ON + uu tien RUNNING nhu dw_reader (mot ma co the co ca dong DELETED
 # lan RUNNING; ten lay theo ban RUNNING).
+# 3.1e: the station name (core.dim_org) rides along so a machine choice list can show
+# which station each code belongs to; no station -> NULL, the list keeps the code alone.
 SQL_DANH_MUC_MAY = (
-    "SELECT DISTINCT ON (equipment_code) equipment_code, equipment_name, equipment_class_name, line_id, state "
-    "FROM core.dim_equipment WHERE factory = $1 AND equipment_code IS NOT NULL "
+    "SELECT DISTINCT ON (equipment_code) equipment_code, equipment_name, equipment_class_name, line_id, state, "
+    "(SELECT max(o.workstation_name) FROM core.dim_org o WHERE o.factory = d.factory "
+    "AND o.workstation_id = d.workstation_id) AS workstation_name "
+    "FROM core.dim_equipment d WHERE factory = $1 AND equipment_code IS NOT NULL "
     "ORDER BY equipment_code, state IS DISTINCT FROM 'RUNNING', equipment_id DESC NULLS LAST"
 )
 
@@ -596,7 +600,7 @@ def _lua_chon(rows: List[Dict[str, Any]], idx: List[int]) -> List[Dict[str, Any]
             continue
         seen.add(ma)
         out.append({"ma": ma, "ten": str(r.get("equipment_name") or ""), "nha_may": r.get("_fac") or "",
-                    "khoa": KHOA_MAY, "loai": "máy"})
+                    "khoa": KHOA_MAY, "loai": "máy", "station": str(r.get("workstation_name") or "").strip()})
     return out
 
 

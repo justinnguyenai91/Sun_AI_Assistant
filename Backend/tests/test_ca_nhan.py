@@ -10,6 +10,9 @@ B. Docker: Postgres tam sun_test_<hex> (khong publish cong; IP lay bang `hostnam
    thay ho so A; line tuong minh thang; chua khai -> needs_profile, 0 luot MES; quen / xoa; nha may mac dinh; ho so
    DJVN + token chi TMS -> van bi MES chan nhu hoi thang DJVN (khong noi quyen); /profile 401/403/422/503.
 M. Dot bien tren ban chep tempfile.mkdtemp: bo setdefault, bo loc user_id, bo kiem nha may, regex khop moi "toi".
+E158: chay voi TOOL_SCHEMA_ENABLED=true; bo chon gia phat PHIEU (cong cu + ky thang trong cau, line neu thang
+trong cau, nha may chi khi cau neu) thay vi duong khong phieu da bo. Cau khai bao (khai/quen/xem) khong qua
+bo chon: app.py xu ly truoc tren cau tho (tach_khai_bao); ho so ap vao cau hoi so lieu tu cau tho (ap_dung).
 
 Chay: python tests/test_ca_nhan.py (tu thu muc Backend). finally `docker rm -f -v` dung ten container da tao.
 """
@@ -33,6 +36,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 
 from _fact_base import IMAGE, sh, wait_pg_ready  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+import _ticket as tk  # noqa: E402
 
 API_KEY = "khoa-thu-b55a"
 PROD_TMS = "http://172.17.0.1:19083"
@@ -43,7 +48,7 @@ BASES = {"TMS": PROD_TMS, "DJVN": PROD_DJVN, "FAC01_CLOUD": TEST_FAC, "DJVN1_CLO
 TOK_DV = "tok-dich-vu-b55a"
 TOK_CHI_TMS = "tok-chi-tms-b55a"
 ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000", "ALLOW_ORIGINS": "http://localhost",
-       "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "false", "DW_READ_ENABLED": "false",
+       "PORT": "8000", "REDIS_ENABLED": "false", "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "false",
        "MES_FACTORY_BASE_URLS": json.dumps(BASES), "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1",
        "EXTERNAL_API_PREFIX": "/api/rest/v1", "EXTERNAL_API_TOKEN": TOK_DV, "DATABASE_ENABLED": "true"}
 POP = ("DATABASE_URL", "MES_FACTORY_DEFAULT_PARAMS", "MES_API_TOKEN", "OEE_API_TOKEN", "MES_FACTORY_API_CODES",
@@ -264,6 +269,28 @@ PLANS = []
 GROQ = {"n": 0}
 
 
+def _ticket_for(q):
+    """Ticket a correct selector emits for the data questions in A7/B/M:
+    the tool + the named month from the question; the explicitly named line
+    as doi_tuong (the profile fills the rest from the question text itself,
+    via ca_nhan.ap_dung); factory only when the question names one.
+    Declaration turns never reach the selector (app.py handles them first,
+    on the raw text)."""
+    if not isinstance(q, str):
+        return None
+    tool = "ton_kho" if "tồn kho" in q else "san_luong"
+    tf = (tk.named_day("tháng 8/2026", month="tháng 8", year="2026")
+          if "8/2026" in q else
+          tk.named_day("tháng 9/2026", month="tháng 9", year="2026"))
+    factory = "DJVN" if " DJVN" in q else ""
+    objects = []
+    if "line CA01" in q:
+        objects = [{"loai": "line", "nguyen_van": "CA01"}]
+    elif "line stator a" in q:
+        objects = [{"loai": "line", "nguyen_van": "stator a"}]
+    return tk.ticket(tool, factory=factory, tf=tf, objects=objects)
+
+
 class Harness:
     def __init__(self):
         from app import app as appmod
@@ -305,6 +332,7 @@ class Harness:
         self.mg.request = MES.request
         self.groq_keys.has_keys = lambda: True
         self.groq_keys.chat_async = chat_async
+        fs.install(_ticket_for)  # E158: the selector answers with a ticket, never with a legacy plan
         self.appmod.intent_parser.parse = intent
         self.synthesis.generate_analysis = analysis
         self.appmod.context_manager = Ctx()

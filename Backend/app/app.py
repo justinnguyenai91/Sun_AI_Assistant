@@ -4139,7 +4139,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                         _ticket_khung = tool_selector.khung_luot() or {}
                     _ticket_refers = _ticket_khung.get("tham_chieu_cau_truoc") is True
                     _rerun_target = _rerun_note_mod.target_question(saved_ctx or {}, _pending_for_rerun)
-                    if _rerun_target and ((_ticket_refers and not _rerun_note_mod.plan_changes_parameter(tool_plan, saved_ctx or {})) or _rerun_note_mod.is_rerun(user_input)):
+                    if _rerun_target and _rerun_note_mod.plan_same_tool(tool_plan, saved_ctx or {}, _pending_for_rerun) and ((_ticket_refers and not _rerun_note_mod.plan_changes_parameter(tool_plan, saved_ctx or {})) or _rerun_note_mod.is_rerun(user_input)):
                         _rerun_question = _rerun_target
                         _rerun_note = ktl.cau("rerun_previous", locale, cau=_rerun_question)
                         logger.info("[Rerun] rerunning: %s", _rerun_question[:160])
@@ -4173,7 +4173,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     try:
                         from app.planner import rerun as _rerun_save
                         await context_manager.update_context(
-                            session_id, {"previous_question": _rerun_save.record(_rerun_question or user_input)})
+                            session_id, {"previous_question": _rerun_save.record(_rerun_question or user_input, tool=tool_plan.get("tool"))})
                     except _auth_plan.LOI_KHAI_BAO:
                         raise
                     except Exception as _rerun_save_error:
@@ -5089,6 +5089,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             })
         if _ho_so.get("factory"):
             planner_request["context"] = dict(planner_request.get("context") or {}, factoryCode=_ho_so["factory"])
+            # Ticket plan: args.factory was session-filled when the ticket named none; align it with the profile.
+            if (isinstance(tool_plan, dict) and isinstance(tool_plan.get("args"), dict)
+                    and not _resolve_turn_factory(tool_plan)):
+                tool_plan["args"]["factory"] = _ho_so["factory"]
         if _ho_so.get("ghi_chu"):
             from app.adapters import data_notes as _dn_cn
 

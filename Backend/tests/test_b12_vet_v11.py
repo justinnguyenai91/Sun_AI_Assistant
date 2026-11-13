@@ -69,8 +69,12 @@ check("history_askback co dung mot rule R4.3", len(r43) == 1, [r.get("id") for r
 r43_text = str(r43[0].get("text") or "") if r43 else ""
 check("R4.3 giu nguyen do dai 173 va neo chu de du lieu",
       len(r43_text) == 173 and "data topic" in r43_text and "latest data turn" in r43_text, r43_text)
-check("history_askback giu nguyen 699/700",
-      stats["history_askback"]["chars"] == 699 and stats["history_askback"]["budget_chars"] == 700,
+# 3.1(b): R4.2 was rewritten on purpose (same change test_b12_vet_v9 already follows); the section
+# shrank 699 -> 663, the pin follows the new text and still catches a silent edit. GS E192 added
+# "the asked value," (680); GS E197 removed it again (measured: it pushed BT04-B156 to an ask-back,
+# and machine-only replies pass without it), so the pin is back at 663.
+check("history_askback 663/700 (3.1b R4.2)",
+      stats["history_askback"]["chars"] == 663 and stats["history_askback"]["budget_chars"] == 700,
       stats["history_askback"])
 
 # --- 3. Tran sentence_kind theo GS E126; khong muc nao vuot --------------------

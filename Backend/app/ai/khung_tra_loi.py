@@ -464,6 +464,8 @@ _CAU: Dict[str, tuple] = {
     # HF-B1: MES rejected the asker's own token (401/601, expired or invalid) -> whole turn stopped, no numbers
     # Text lives in ontology.yaml khung.cau_chung (BAI 59 ratchet: no new Hangul literals here)
     "token_het_han": _cau_chung("token_het_han"),
+    # 7.2 slice C: per-question MES call limit reached -> screen read stopped (text in ontology.yaml)
+    "screen_call_limit": _cau_chung("screen_call_limit"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
@@ -2277,6 +2279,12 @@ _CAU: Dict[str, tuple] = {
     'ds_nhieu_may': ('Có nhiều máy khớp, bạn chọn một máy:\n%(ten)s',
           'Several machines match, please pick one:\n%(ten)s',
           '일치하는 설비가 여러 대입니다. 하나를 선택해 주세요:\n%(ten)s'),
+    'ds_tram_khong_thay': ('Mình không thấy trạm/máy "%(cum)s" ở %(nha_may)s. Các trạm có thật để bạn chọn:\n%(ten)s',
+          'I cannot find a station or machine "%(cum)s" in %(nha_may)s. Here are the real stations to pick from:\n%(ten)s',
+          '"%(cum)s"라는 스테이션/설비를 %(nha_may)s에서 찾지 못했습니다. 선택할 수 있는 실제 스테이션은 다음과 같습니다:\n%(ten)s'),
+    'ds_tram_con_lai': ('Còn %(n)d trạm khác.',
+          'There are %(n)d more stations.',
+          '스테이션이 %(n)d개 더 있습니다.'),
     'ds_khong_thay_may': ('Mình không thấy máy bạn nhắc trong nhà máy này.%(goi_y)s',
           'I cannot find the machine you mentioned in this factory.%(goi_y)s',
           '이 공장에서 언급하신 설비를 찾지 못했습니다.%(goi_y)s'),

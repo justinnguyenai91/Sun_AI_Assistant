@@ -57,6 +57,7 @@ from app.planner import dinh_tuyen as dt  # noqa: E402
 from app.planner import time_expressions as te  # noqa: E402
 from app.planner import tool_selector as ts  # noqa: E402
 import _fake_selector as fs  # noqa: E402
+import _ticket as tk  # noqa: E402
 import _ticket_plan as _tp  # noqa: E402
 
 fails = 0
@@ -246,11 +247,36 @@ def _loai_chat(text):
     return "ngoai_pham_vi"
 
 
+_ISO_NGAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _ky_cu(plan):
+    """(from, to) ISO dates the old plan already carries, else (None, None).
+    Sources in order: args.from/to, time_result.from/to, khung.thoi_gian
+    from/to (the multi-metric prior-frame shape). No text is read: the
+    period comes from the plan itself, never from the question words."""
+    for nguon in (plan.get("args"), plan.get("time_result"),
+                   (plan.get("khung") or {}).get("thoi_gian")):
+        if not isinstance(nguon, dict):
+            continue
+        frm = str(nguon.get("from") or "")[:10]
+        to = str(nguon.get("to") or "")[:10]
+        if _ISO_NGAY.match(frm) and _ISO_NGAY.match(to):
+            return frm, to
+    return None, None
+
+
 def _phieu(text, plan):
     """E158 V4: bo chon tra phieu (ticket) thay ke hoach cu; chi doi phan dung dau vao.
     D3/F9 (about_result + khung.loai_cau=gop_y): phieu gop_y (loai_cau don) — LLM that phan
     loai cau che / gop y ve ket qua truoc (khong neu doi tuong moi) thanh gop_y; tuyen chat,
-    intent.gop_y True, log [GopY]. Khang dinh hanh vi gop_y giu, khong giu tuyen about_result."""
+    intent.gop_y True, log [GopY]. Khang dinh hanh vi gop_y giu, khong giu tuyen about_result.
+    E182 V2: to_ticket copies only khung.thoi_gian, so a period the old plan
+    carries in args.from/to was dropped and the app asked the period back
+    (luot2 D1/D2/D3/D5/D8). The ticket now carries that period as a named
+    range (tk.range_); the keyword fallback below only fires when the ticket
+    still has no period at all (e.g. D1: the plan carries none, only the
+    text names "hom nay")."""
     if plan is None or isinstance(plan, str) or not isinstance(plan, dict):
         return plan
     khung = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
@@ -275,16 +301,22 @@ def _phieu(text, plan):
         # Ke hoach la / khong hop le (vd C10 kind hoi_lai): de bo chon tu loai, nhu cu.
         return plan
     if plan.get("kind") == "data":
-        # Ky da neu trong cau hoi: thoi_gian khong_co kich hoi lai ky (bai hoc ksc).
-        low = (text or "").lower()
-        if "hôm nay" in low:
-            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm nay", "ngay", "nay"))
-        elif "hôm qua" in low:
-            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm qua", "ngay", "truoc"))
-        elif "tuần này" in low:
-            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("tuần này", "tuan", "nay"))
-        elif " nay " in (" " + low + " "):
-            t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("nay", "ngay", "nay"))
+        # E182 V2: the old plan's own period rides on the ticket first.
+        _frm, _to = _ky_cu(plan)
+        if _frm and _to and t["thoi_gian"].get("kieu") in (None, "", "khong_co"):
+            t["thoi_gian"] = tk.range_(_frm, _to)
+        # Ky da neu trong cau hoi, phieu van khong_co: thoi_gian khong_co
+        # kich hoi lai ky (bai hoc ksc) — chi khi phieu van chua co ky.
+        if t["thoi_gian"].get("kieu") in (None, "", "khong_co"):
+            low = (text or "").lower()
+            if "hôm nay" in low:
+                t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm nay", "ngay", "nay"))
+            elif "hôm qua" in low:
+                t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("hôm qua", "ngay", "truoc"))
+            elif "tuần này" in low:
+                t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("tuần này", "tuan", "nay"))
+            elif " nay " in (" " + low + " "):
+                t["thoi_gian"] = dict(t["thoi_gian"], **fs.calendar("nay", "ngay", "nay"))
     return t
 
 

@@ -86,11 +86,12 @@ def source_cases():
     check("nguon: khong con intent source chu_de_chi_kho",
           '"source": "chu_de_chi_kho"' not in src)
     check("nguon: app.py khong con goi cau cdk_co_tat", "cdk_co_tat" not in src)
-    # The four other chu_de_chi_kho uses named in the brief stay untouched:
-    # _chan_vi_ca (shift gate), _needs_period_question, the E3 context key
-    # in _dinh_tuyen_du_phong and in the dinh_tuyen call.
-    check("nguon: 4 cho dung chu_de_chi_kho con lai giu nguyen (%d)" % src.count("chu_de_chi_kho"),
-          src.count("chu_de_chi_kho") == 4)
+    # The other chu_de_chi_kho uses stay untouched (E158: the removed
+    # [ChuDeKho] override took the _needs_period_question use with it):
+    # _chan_vi_ca (shift gate), the E3 context key in
+    # _dinh_tuyen_du_phong, and the dinh_tuyen call site.
+    check("nguon: 3 cho dung chu_de_chi_kho con lai giu nguyen (%d)" % src.count("chu_de_chi_kho"),
+          src.count("chu_de_chi_kho") == 3)
 
 
 def main():

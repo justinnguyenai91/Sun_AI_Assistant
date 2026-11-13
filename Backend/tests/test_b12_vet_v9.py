@@ -74,8 +74,11 @@ check("sentence_kind 3168/3176 (GS E126: R2.6 cua V11)", stats["sentence_kind"][
       and stats["sentence_kind"]["budget_chars"] == 3176, stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
-check("R4.1 va R4.2 giu nguyen do dai (206/318)",
-      [len(str(r.get("text") or "")) for r in hist_rules if str(r.get("id")) in ("R4.1", "R4.2")] == [206, 318],
+# 3.1(b): R4.2 was rewritten on purpose (an ask-back follow-up carrying only a
+# period / factory / filter continues the asked question); the pin follows the
+# new text, still guarding R4.1 and R4.2 against silent edits.
+check("R4.1 va R4.2 giu nguyen do dai (206/282)",
+      [len(str(r.get("text") or "")) for r in hist_rules if str(r.get("id")) in ("R4.1", "R4.2")] == [206, 282],
       [(r.get("id"), len(str(r.get("text") or ""))) for r in hist_rules])
 
 print("DAT — 0 loi / %d ca" % total if not fails else "HONG — %d loi / %d ca" % (fails, total))

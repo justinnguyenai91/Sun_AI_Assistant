@@ -33,7 +33,7 @@ import os
 import re
 from typing import Any, Dict, List, Optional
 
-from . import auth_plan, data_notes, mes_gateway, mes_token, phan_trang
+from . import auth_plan, data_notes, mes_cau_hinh, mes_gateway, mes_token, phan_trang
 from .errors import MesAuthError  # noqa: F401 (B93d: loi quyen dung o mes_gateway.loi_quyen)
 from app.planner import chi_so as _cs  # B71b
 from app.dw import gio_vn  # B61: 'hom nay' la ngay VN, may 113 chay UTC
@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 # BAI 54 v4: token nguoi hoi KHONG con chep vao ContextVar rieng cua service (_REQ_TOKEN): ai dang hoi chi lay tu
 # auth_plan (khai bao cua yeu cau), header Authorization dung o auth_plan.authorization.
 
-PAGE_SIZE = 500
+PAGE_SIZE = mes_cau_hinh.PAGE_SIZE  # one shared constant (mes_cau_hinh)
 GR_GI_STATUSES = ["D019001", "D019002", "D019003", "D019004", "D019005", "D019007"]
 PM_APPROVAL_STATUSES = ["D018001", "D018002", "D018003", "D018004"]
 

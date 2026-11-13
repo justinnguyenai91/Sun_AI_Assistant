@@ -4,6 +4,8 @@
 Pure module, like cho_bo_sung.py: no LLM, no state outside the arguments passed in.
 The previous question is stored by the caller in the session context under the key
 "previous_question" as record() returns it: {"question": "<verbatim question>", "recorded_at": "<ISO8601>"}.
+KHOAN-31B: record() also stores the question's tool, when the caller passes it, so the
+rerun note can require this turn to run the same tool as the question it names.
 
 Recognition:
 - Retry is the single closed set in config/rerun.yaml (de B108 item 3 exception:
@@ -95,15 +97,19 @@ def _parse_time(raw: Any) -> Optional[datetime]:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=VN)
 
 
-def record(question: str, recorded_at: Any = None) -> Dict[str, Any]:
-    """Stored previous-question entry {question, recorded_at}."""
+def record(question: str, recorded_at: Any = None, tool: Any = None) -> Dict[str, Any]:
+    """Stored previous-question entry {question, recorded_at}, plus "tool" when given."""
     if recorded_at is None:
         time_iso = _default_now().isoformat()
     elif isinstance(recorded_at, datetime):
         time_iso = (recorded_at if recorded_at.tzinfo is not None else recorded_at.replace(tzinfo=VN)).isoformat()
     else:
         time_iso = str(recorded_at)
-    return {"question": str(question or "").strip(), "recorded_at": time_iso}
+    entry = {"question": str(question or "").strip(), "recorded_at": time_iso}
+    tool_name = str(tool or "").strip()
+    if tool_name:
+        entry["tool"] = tool_name
+    return entry
 
 
 def _not_expired(entry: Any, now: Any = None) -> Optional[str]:
@@ -138,6 +144,34 @@ def target_question(context: Any, pending: Any = None, now: Any = None) -> Optio
     if isinstance(context, dict):
         return _not_expired(context.get("previous_question"), now)
     return None
+
+
+def target_tool(context: Any, pending: Any = None) -> Optional[str]:
+    """Tool of the question target_question would rerun: the pending supplemented question's tool first, otherwise the stored data question's tool. None when unknown (old entries carry no tool)."""
+    if isinstance(pending, dict):
+        tool = str(pending.get("tool") or "").strip()
+        if tool:
+            return tool
+    if isinstance(context, dict):
+        prev = context.get("previous_question")
+        if isinstance(prev, dict):
+            tool = str(prev.get("tool") or "").strip()
+            if tool:
+                return tool
+    return None
+
+
+def plan_same_tool(plan: Any, context: Any, pending: Any = None) -> bool:
+    """True when this turn may be titled as rerunning the target question's tool. Fail-open: when either tool is unknown (old stored entries carry no tool, a plan with no tool), the note keeps its previous behaviour — only a KNOWN difference suppresses it."""
+    target = target_tool(context, pending)
+    if not target:
+        return True
+    if not isinstance(plan, dict):
+        return True
+    mine = str(plan.get("tool") or "").strip()
+    if not mine:
+        return True
+    return mine.lower() == target.lower()
 
 
 def plan_changes_parameter(plan: Any, saved_ctx: Any) -> bool:
