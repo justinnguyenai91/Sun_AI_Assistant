@@ -13,6 +13,7 @@ Run: cd Backend && python tests/test_72_flag.py
 restored at the end).
 """
 import asyncio
+from collections import Counter
 import json
 import os
 import sys
@@ -24,6 +25,7 @@ sys.path.insert(0, BACKEND)
 from app.adapters import mes_gateway  # noqa: E402
 from app.mes_screens import catalog as cat  # noqa: E402
 from app.mes_screens import read_client as rc  # noqa: E402
+from app.mes_screens.role_screens import RoleScreens  # noqa: E402
 
 fails = 0
 total = 0
@@ -82,6 +84,9 @@ def make_catalog():
 
 
 SYNTH = make_catalog()
+
+FULL_ROLE = RoleScreens(role_code="R1", role_name="Role",
+                        screens={"SCR1": "Menu"}, skipped=Counter())
 HEADERS = {"Authorization": "Bearer USER-TOKEN-VALUE-123"}
 
 
@@ -101,7 +106,7 @@ def try_read(fake):
         result = run(rc.read_screen_api(
             "FAC01", "SCR1", "/api/test/search",
             {"factoryCode": "FAC01", "state": "A"},
-            HEADERS, catalog=SYNTH))
+            HEADERS, catalog=SYNTH, role_screens=FULL_ROLE))
         return None, result, len(fake.calls)
     except rc.ReadBlocked as exc:
         return exc.reason, None, len(fake.calls)
