@@ -79,19 +79,20 @@ check("8 bang dim", len(bc.DIM_TABLES) == 8 and len(set(bc.DIM_TABLES)) == 8
 # B08: +6 bang gop theo ngay facts_daily_* (core_98)
 # B09c2a: + fact_stock_period
 # B10b-0c: + fact_serial_verification (nam trong FACT_SOURCE nen dung sau fact_maintenance)
-check("23 bang fact (KHOAN-412: + fact_shift_workforce)", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
+check("25 bang fact (KHOAN-412: + fact_shift_workforce; KHOAN-76 V2: + fact_serial_lot; KHOAN-76 V3: + fact_serial_defect)", bc.FACT_TABLES == ("fact_production_order", "fact_production_scan", "fact_loss_time",
                                          "fact_work_calendar", "fact_inspection", "fact_user_action",
                                          "fact_maintenance", "fact_serial_verification", "fact_defect",
                                          "fact_stock_month", "fact_stock_period", "fact_stock_move",
                                          "fact_stock_onhand",
                                          "fact_line_workforce", "fact_shift_workforce", "fact_quality_claim", "fact_line_work_minutes",
+                                         "fact_serial_lot", "fact_serial_defect",
                                          "facts_daily_output", "facts_daily_po", "facts_daily_defect",
                                          "facts_daily_loss", "facts_daily_move", "facts_daily_line_oee"))
 # B10b-0c: + fact_serial_verification (bang moi, 31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34)
-check("36 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
+check("38 bang tat ca (B08: + 6 facts_daily_*, B06: + kg_node, kg_edge o cuoi, B09a: + dim_period, B09c2a: "
       "+ fact_stock_period, B10b-0c: + fact_serial_verification, LEAD-44: + fact_scan_all_process, "
-      "KHOAN-412: + fact_shift_workforce)",
-      len(bc.ALL_TABLES) == 36 and len(set(bc.ALL_TABLES)) == 36 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
+      "KHOAN-412: + fact_shift_workforce, KHOAN-76 V2: + fact_serial_lot, KHOAN-76 V3: + fact_serial_defect)",
+      len(bc.ALL_TABLES) == 38 and len(set(bc.ALL_TABLES)) == 38 and bc.ALL_TABLES[-2:] == ("kg_node", "kg_edge"))
 check("danh sach cot cam 30 ten", len(bc.FORBIDDEN_COLUMNS) == 30
       and {"i_tax_address", "i_full_name", "i_unit_price", "i_person_in_charge", "approval_id"} <= bc.FORBIDDEN_COLUMNS)
 # B27b: 7 cot rieng tu cua bang nhan su / sua chua (B27a nap vao raw)
@@ -190,6 +191,8 @@ check("file SQL theo thu tu %s" % files,
                 "core_97_workforce.sql", "core_98_facts_daily.sql", "core_98_kg.sql", "core_98_kg_n1.sql", "core_98_kg_n2.sql",
                 "core_98_kg_n3.sql", "core_98_kg_n4.sql", "core_98_kg_n5.sql", "core_98_kg_n6.sql", "core_98_kg_n7.sql",
                 "core_98_kg_tt.sql",  # B10b-1a: graph thuc the PO/GI
+                "core_98_lot.sql",  # KHOAN-76 V2: bang mong serial -> lot
+                "core_98_serial_defect.sql",  # KHOAN-76 V3: bang mong serial -> loi
                 "core_99_swap.sql"])
 # clean_text() phai co TRUOC file nao goi no (core_30, core_40), va sau file tao schema (core_00)
 check("core_05 nam giua core_00 va cac file dung bang",
@@ -197,16 +200,16 @@ check("core_05 nam giua core_00 va cac file dung bang",
       and files.index("core_05_util.sql") < files.index("core_40_loss.sql"))
 SQL = bc.load_sql()
 low = SQL.lower()
-check("SQL co du 32 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
+check("SQL co du 34 file (B08 core_98_facts_daily, B06 core_98_kg, B37 core_98_kg_n1, B38 core_98_kg_n2, B39 "
       "core_98_kg_n3, B40a core_98_kg_n4, B40b core_98_kg_n5, B40c core_98_kg_n6, B40d1 core_98_kg_n7 sau core_98_kg, "
       "B09a core_12_period, B09c2a core_75_stock_period, B10b-0c core_96_serial_verification, B10b-1a core_98_kg_tt "
-      "sau n7, LEAD-44 core_21_scan_all sau core_20)",
-      len(files) == 32
+      "sau n7, LEAD-44 core_21_scan_all sau core_20, KHOAN-76 V3 core_98_serial_defect sau core_98_lot)",
+      len(files) == 34  # 33 tren base (da co lot) + 1 file moi V3; pin 32 loi thoi tu V2
       and files.index("core_98_kg.sql") + 1 == files.index("core_98_kg_n1.sql") == files.index("core_98_kg_n2.sql") - 1
       == files.index("core_98_kg_n3.sql") - 2 == files.index("core_98_kg_n4.sql") - 3
       == files.index("core_98_kg_n5.sql") - 4 == files.index("core_98_kg_n6.sql") - 5
       == files.index("core_98_kg_n7.sql") - 6 == files.index("core_98_kg_tt.sql") - 7
-      == files.index("core_99_swap.sql") - 8
+      == files.index("core_99_swap.sql") - 10  # KHOAN-76 V2 lot + V3 serial_defect chen giua kg_tt va swap
       and all(("-- >>> %s" % f) in SQL for f in files))
 code = "\n".join(ln.split("--", 1)[0] for ln in low.splitlines())  # bo chu thich
 check("khong SELECT *", not re.search(r"select\s+\*|\w\.\*", code))
@@ -258,7 +261,9 @@ check("moi bang tao trong mes_core_new %s" % created,
 # (core_98_kg_n5) -> 43 lan; B09a dim_period (core_12_period) -> 44 lan cho 30 bang; B40c 2 INSERT canh khieu nai /
 # bao tri (core_98_kg_n6) -> 46 lan; B40d1 1 INSERT canh dat mua (core_98_kg_n7) -> +1; B10b-0c fact_serial_verification
 # (core_96, bang moi) -> +1; B10b-1a kg_tt_node, kg_tt_edge (core_98_kg_tt, hai bang moi) -> +2
-check("35 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 52)
+# KHOAN-76 V2: fact_serial_lot (core_98_lot) -> +1 = 53 (pin 52 loi thoi tu V2); KHOAN-76 V3: fact_serial_defect
+# -> +0 (factory lay tu label_factory_code::text, khong phai :'factory'::text)
+check("35 bang co cot factory = :'factory'", len(re.findall(r":'factory'::text\s+as\s+factory\b", code)) == 53)
 
 
 # B27b: quyen doc nam o GRANT_TAIL (build_core.py), khong o core_*.sql; khong GRANT gi tren public / cho PUBLIC
