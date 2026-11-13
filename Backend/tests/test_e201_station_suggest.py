@@ -122,17 +122,17 @@ def _case_strip():
               strip("tram") == "", strip("tram"))
     for lang in ("vi", "en", "ko"):
         try:
-            txt = ktl.cau("ds_nhieu_tram", lang, ten="X")
+            txt = ktl.cau("ds_multiple_stations", lang, ten="X")
         except Exception:  # noqa: BLE001 - key missing on the root tree
             txt = ""
-        check("frame key ds_nhieu_tram renders in %s" % lang, "X" in txt, txt)
+        check("frame key ds_multiple_stations renders in %s" % lang, "X" in txt, txt)
 
 
 def _case_leadwire():
     _MES["cong_doan"] = 0
     _r, e = _ask("leadwire")
-    check("'leadwire' -> HoiLai nhieu_tram", e is not None and isinstance(e, dss.HoiLai)
-          and e.ly_do == "nhieu_tram", getattr(e, "ly_do", None))
+    check("'leadwire' -> HoiLai multiple_stations", e is not None and isinstance(e, dss.HoiLai)
+          and e.ly_do == "multiple_stations", getattr(e, "ly_do", None))
     if e is None:
         return
     check("'leadwire' ask-back reports the missing machine slot", e.missing == "may", e.missing)
@@ -165,7 +165,7 @@ def _case_tram_han_leadwire():
     _r, e = _ask("tram han leadwire")
     check("'tram han leadwire' -> an ask-back, nothing picked",
           e is not None and isinstance(e, dss.HoiLai)
-          and e.ly_do in ("nhieu_tram", "tram_khong_thay"), getattr(e, "ly_do", None))
+          and e.ly_do in ("multiple_stations", "tram_khong_thay"), getattr(e, "ly_do", None))
     if e is None:
         return
     check("'tram han leadwire': the 4 Leadwire stations come first",
@@ -175,8 +175,8 @@ def _case_tram_han_leadwire():
 def _case_tram_leadwire():
     for phrase in ("tram leadwire", "trạm leadwire"):
         _r, e = _ask(phrase)
-        check("%r (type name stripped) -> HoiLai nhieu_tram" % phrase,
-              e is not None and isinstance(e, dss.HoiLai) and e.ly_do == "nhieu_tram",
+        check("%r (type name stripped) -> HoiLai multiple_stations" % phrase,
+              e is not None and isinstance(e, dss.HoiLai) and e.ly_do == "multiple_stations",
               getattr(e, "ly_do", None))
         if e is not None:
             check("%r asks between exactly the 4 Leadwire stations" % phrase,

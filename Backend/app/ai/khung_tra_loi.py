@@ -2281,7 +2281,7 @@ _CAU: Dict[str, tuple] = {
     'ds_nhieu_may': ('Có nhiều máy khớp, bạn chọn một máy:\n%(ten)s',
           'Several machines match, please pick one:\n%(ten)s',
           '일치하는 설비가 여러 대입니다. 하나를 선택해 주세요:\n%(ten)s'),
-    'ds_nhieu_tram': ('Có nhiều trạm khớp, bạn chọn một trạm:\n%(ten)s',
+    'ds_multiple_stations': ('Có nhiều trạm khớp, bạn chọn một trạm:\n%(ten)s',
           'Several stations match, please pick one:\n%(ten)s',
           '일치하는 스테이션이 여러 개입니다. 하나를 선택해 주세요:\n%(ten)s'),
     'ds_tram_khong_thay': ('Mình không thấy trạm/máy "%(cum)s" ở %(nha_may)s. Các trạm có thật để bạn chọn:\n%(ten)s',

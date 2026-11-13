@@ -82,7 +82,7 @@ class HoiLai(_CauCoDinh):
         super().__init__(ly_do, hau=hau, **tham_so)
         if ly_do in self._KHUNG_LY_DO:
             self.missing = "khung_gio"
-        elif ly_do in ("nhieu_may", "nhieu_tram", "tram_khong_thay"):
+        elif ly_do in ("nhieu_may", "multiple_stations", "tram_khong_thay"):
             self.missing = "may"
         elif ly_do == "thieu_nha_may":
             self.missing = "factory"
@@ -1077,7 +1077,7 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
                     ten, con_lai = _payload
                     _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None
                     if _kind == "many":
-                        raise HoiLai("nhieu_tram", ten=ten, hau=_hau)
+                        raise HoiLai("multiple_stations", ten=ten, hau=_hau)
                     raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
                                  nha_may=thuc_the.ten_hien_thi(fac), ten=ten, hau=_hau)
             else:
