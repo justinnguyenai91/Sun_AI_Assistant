@@ -489,4 +489,3 @@ print("%s — %d loi / %d ca" % ("DAT" if not FAILS else "HONG", len(FAILS), COU
 if FAILS:
     print("failed:", FAILS)
 sys.exit(1 if FAILS else 0)
-

@@ -1685,6 +1685,8 @@ UNIT = [
     ("E201-4: station phrase minus ontology type names, word match -> one station runs / several asked, "
      "none -> difflib suggestions capped at 10; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_station_suggest.py"], ""),
+    ("E201-2: one current-shift frame (line calendar -> factory calendar -> K1 -> default) for san_luong intraday, dem_serial dau_ca and lich_ca; same source sentence; 3 mutants (0 Groq / MES)",
+     ["tests/test_e201_shift_frame.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),

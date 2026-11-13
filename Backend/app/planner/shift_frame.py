@@ -498,4 +498,3 @@ def current_shift_frame(rows, *, factory, day, now, day_start=None, mode="curren
                 "factory": factory_frame}
     src = day_start[1] if isinstance(day_start, (list, tuple)) and len(day_start) == 2 else None
     return _k1_result(day_start, work_day, moment, src or SOURCE_DEFAULT)
-

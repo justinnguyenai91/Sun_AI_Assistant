@@ -192,7 +192,8 @@ def dau_ca_ngay_lich(items: Any, ngay: Any) -> Dict[str, Any]:
     ca 1 bat dau 05:00 VN van giu). Chu SP 21/10: "tu sang" = dau ca dau tien hom nay theo lich MES.
 
     Cung bo loc voi doan_tu_api: bo DELETED, chi process cuoi (finalYn = Y), bo line co >= 2 process cuoi.
-    E201: doan thieu ma line KHONG bo — no la lich cap nha may (line ''), mo ca nha may cho line khong co lich rieng.
+    E201: a segment with no line code is NOT dropped — it is the factory-level calendar (line ''), opening the
+    factory shift for lines without their own calendar.
     Loi du lieu that (snapshot TMS 09/2026): doan SAU 00:00 cua ca dem co ngay trong startDateTime lui mot ngay
     (workDate 09-09, SHIFT 2: 11:00Z->15:30Z, 15:30Z->"09-08T19:30Z", "09-08T19:30Z"->"09-08T23:00Z") -> doc thang
     startDateTime cua MOI doan se ra 02:30 VN 09-09 = "ca som nhat" SAI. Vi vay chi lay doan MO DAU ca: doan ma gio

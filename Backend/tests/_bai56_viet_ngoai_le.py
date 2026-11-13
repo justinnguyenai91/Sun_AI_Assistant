@@ -110,7 +110,7 @@ VIET_NGOAI_LE = {
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
     ('app/ai/lich_ca.py', 'dau_ca_ngay_lich'): (4, 'KEY'),
     ('app/ai/lich_ca.py', 'doan_tu_api'): (12, 'KEY'),
-    ('app/ai/lich_ca.py', 'phut_lam'): (7, 'KEY'),
+    ('app/ai/lich_ca.py', 'phut_lam'): (8, 'KEY'),  # E201-2: + factory-level-calendar-only note
     ('app/ai/llm_router.py', '<module>'): (2, 'RE'),
     ('app/ai/moc_noi_tai.py', '<module>'): (22, 'PR'),
     ('app/ai/moc_noi_tai.py', '_dong_lich_su'): (4, 'PR'),
