@@ -285,9 +285,9 @@ def _khoang_moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _khung_gio_doc_duoc(x: Any, gio_tu: str, gio_den: str,
+def _is_read_hour_window(x: Any, hour_from: str, hour_to: str,
                        full_len: Optional[int] = None) -> bool:
-    """True when the engine element is the hour window (gio_tu, gio_den):
+    """True when the engine element is the hour window (hour_from, hour_to):
     a moc on one day, or a hoi_lai the engine read the same way but
     flagged chua_toi (the window's start has not come yet today — the
     hours ARE read; whether a future window asks back is the trong_ngay
@@ -296,7 +296,7 @@ def _khung_gio_doc_duoc(x: Any, gio_tu: str, gio_den: str,
     full_len is given the element must cover the whole string."""
     if not isinstance(x, dict) or x.get("key") != "time_window":
         return False
-    if x.get("gio_tu") != gio_tu or x.get("gio_den") != gio_den:
+    if x.get("gio_tu") != hour_from or x.get("gio_den") != hour_to:
         return False
     if full_len is not None and tuple(x.get("span") or ()) != (0, full_len):
         return False
@@ -307,7 +307,7 @@ def _khung_gio_doc_duoc(x: Any, gio_tu: str, gio_den: str,
     return False
 
 
-def _khoang_gio_trong_ngay(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
+def _range_as_intraday_hours(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
     """Rebuild a khoang ticket as a trong_ngay frame when its endpoints
     are intraday hours. The endpoints on their own do not read (the time
     engine only reads a whole hour window), so the proof is the engine
@@ -345,21 +345,21 @@ def _khoang_gio_trong_ngay(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
     try:
         from .kieu_thoi_gian import _parse_gio
         from .time_expressions import hieu_thoi_gian
-        gio_tu = _parse_gio(tu_text)
-        gio_den = _parse_gio(den_text)
-        if gio_tu is None or gio_den is None or gio_den <= gio_tu:
+        hour_from = _parse_gio(tu_text)
+        hour_to = _parse_gio(den_text)
+        if hour_from is None or hour_to is None or hour_to <= hour_from:
             return None
-        ghep = "tu %s den %s" % (tu_text, den_text)
-        moc_ghep = [x for x in hieu_thoi_gian(ghep, today)
-                    if _khung_gio_doc_duoc(x, gio_tu, gio_den, len(ghep))]
-        if len(moc_ghep) != 1:
+        joined = "tu %s den %s" % (tu_text, den_text)
+        joined_windows = [x for x in hieu_thoi_gian(joined, today)
+                    if _is_read_hour_window(x, hour_from, hour_to, len(joined))]
+        if len(joined_windows) != 1:
             return None
-        day = moc_ghep[0].get("from") or today.isoformat()
+        day = joined_windows[0].get("from") or today.isoformat()
         if phrase:
             els = [x for x in hieu_thoi_gian(phrase, today)
                    if isinstance(x, dict)]
             win = [x for x in els
-                   if _khung_gio_doc_duoc(x, gio_tu, gio_den)]
+                   if _is_read_hour_window(x, hour_from, hour_to)]
             if len(win) != 1:
                 return None
             w = win[0]
@@ -391,7 +391,7 @@ def _khoang_gio_trong_ngay(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
             vi_tri = "truoc"
         else:
             return None
-        return {"kieu": "trong_ngay", "nguyen_van": phrase or ghep,
+        return {"kieu": "trong_ngay", "nguyen_van": phrase or joined,
                 "ngay": {"vi_tri": vi_tri}, "bat_dau": "gio",
                 "gio_bat_dau_nguyen_van": tu_text, "ket_thuc": "gio",
                 "gio_ket_thuc_nguyen_van": den_text}
@@ -537,7 +537,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     parsed from each endpoint's own verbatim by the same engine
     (_parse_time_span) — never guessed from the text's characters. A
     khoang whose endpoints are intraday hours the engine cannot read
-    singly becomes a trong_ngay frame instead (_khoang_gio_trong_ngay)
+    singly becomes a trong_ngay frame instead (_range_as_intraday_hours)
     when the engine reads the joined window as one time_window moc."""
     flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
     kieu = flat.get("kieu", "")
@@ -576,9 +576,9 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
             moc = _khoang_moc_subframe(flat)
             if moc:
                 return {"kieu": "tu_moc_den_nay", "nguyen_van": out.get("nguyen_van", ""), "moc": moc}
-            gio = _khoang_gio_trong_ngay(flat)
-            if gio:
-                return gio
+            hours = _range_as_intraday_hours(flat)
+            if hours:
+                return hours
     return out
 
 
