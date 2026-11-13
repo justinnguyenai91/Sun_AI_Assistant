@@ -77,10 +77,11 @@ EVAL_USERS = frozenset(("eval@dongjin.vn",))
 
 # Thu tu = thu tu uu tien chan doan (chu san pham / planner B56b)
 # gop_y cuoi: nhom moi (B65-4) khong chen len uu tien chan doan cua cac nhom cu
-NHOM = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi", "gop_y")
+# KHOAN-410A: chua_co_tri_thuc ranks after gop_y, so it never outranks an older diagnostic group
+NHOM = ("down", "loi", "hoi_lai_cung_y", "cham", "rong", "clarify_bo", "ngoai_pham_vi", "gop_y", "chua_co_tri_thuc")
 NHAN = {"down": "👎 bị chê", "loi": "Lỗi (5xx)", "hoi_lai_cung_y": "Hỏi lại cùng ý", "cham": "Chậm (> 15 s)",
         "rong": "Rỗng", "clarify_bo": "Hỏi lại bị bỏ", "ngoai_pham_vi": "Ngoài phạm vi",
-        "gop_y": "Góp ý / phản biện"}
+        "gop_y": "Góp ý / phản biện", "chua_co_tri_thuc": "Chưa có tri thức"}
 MA_NGUYEN_NHAN = ("tu_dong_nghia", "y_dinh_sai", "hoi_lai_chua_ro", "thong_diep_kho_hieu", "loi_ma", "cham",
                   "hien_thi", "thieu_du_lieu", "luat_nghiep_vu", "ngoai_pham_vi", "khac")
 KHONG_RO = "khong_ro"
@@ -211,6 +212,8 @@ def luat_don(r: dict) -> set:
         g.add("ngoai_pham_vi")
     if kind == "gop_y":
         g.add("gop_y")
+    if kind == "chua_co_tri_thuc":
+        g.add("chua_co_tri_thuc")
     return g
 
 

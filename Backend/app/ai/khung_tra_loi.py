@@ -466,6 +466,8 @@ _CAU: Dict[str, tuple] = {
     "token_het_han": _cau_chung("token_het_han"),
     # 7.2 slice C: per-question MES call limit reached -> screen read stopped (text in ontology.yaml)
     "screen_call_limit": _cau_chung("screen_call_limit"),
+    # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
+    "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
