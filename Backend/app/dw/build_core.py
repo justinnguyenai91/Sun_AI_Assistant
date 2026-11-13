@@ -184,6 +184,10 @@ WF_FILTER = "w." + STATE_LIVE
 # doc lap rieng (_check_shift_workforce) vi khoa va hai cot nguoi khac han bang gom line x ngay.
 SW_TABLE = "fact_shift_workforce"
 SW_SOURCE = WF_SOURCE
+# KHOAN-76 (7.6, GS E200): serial -> lo SP (core_94_lot.sql). SQL doc thang raw (nhan / dot in da
+# loc DELETED ngay trong SQL) + fact_production_order vua dung o core_20 -> khong qua fact_filter,
+# khong vao FACT_SOURCE / _FACT_BASE; moc go-live khai o GO_LIVE_OWN ben duoi.
+LOT_TABLE = "fact_serial_lot"
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
 # 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
 # dong; khong phai vat tu nao cung scan nen dong khong scan la that. Bo ca 'DELETED' lan 'DELETE' (ke hoach B10b-0c).
@@ -672,7 +676,7 @@ FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, STOCK_PERIOD_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE,
-                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE) + FACTS_DAILY_TABLES
+                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE, LOT_TABLE) + FACTS_DAILY_TABLES
 # B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
 # moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
 KG_NODE_TABLE = "kg_node"
@@ -1006,6 +1010,7 @@ GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
     SW_TABLE: "cat theo ngay lam viec nhu fact_line_workforce (fact_filter dung chung WF_FILTER); cot ngay ten work_date nen phep kiem chung theo cot date khong ap — _check_shift_workforce dem rieng dong work_date truoc moc",
+    LOT_TABLE: "khong cat: bang suy tu nhan serial + PO (hai nguon da cat moc o core cua chinh chung); lot_date la ngay cua LO, khong phai ngay su kien cua dong — cat theo no se mat lo cu con serial dang chay",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -1067,6 +1072,9 @@ FACT_NOT_NULL = {
     # nguoi theo ca (KHOAN-412): khoa cua bang va hai cot nguoi. shift_code KHONG o day: dong phan cong
     # thieu ma ca la that cua MES (fact_line_workforce cung giu), chi khong khop duoc ca nao khi truy vet.
     SW_TABLE: ("factory", "work_date", "worker_code", "worker_name"),
+    # serial -> lo (KHOAN-76): chi khoa. lot_no / model_code KHONG o day: nhan khong lo va serial
+    # khong noi duoc PO la that cua MES -> chi dem trong --check sau nay, khong bao loi.
+    LOT_TABLE: ("factory", "serial"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
     # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
@@ -1104,6 +1112,15 @@ EXPECTED_TYPES = {
     "fact_scan_all_process.serial_label_id": frozenset({"bigint"}),
     "fact_scan_all_process.lot_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
+    # KHOAN-76: serial -> lo SP (core_94); lot_seq la ::int cua chuoi so sau YYMMDD.
+    "fact_serial_lot.factory": frozenset({"character varying", "text"}),
+    "fact_serial_lot.serial": frozenset({"character varying", "text"}),
+    "fact_serial_lot.lot_no": frozenset({"character varying", "text"}),
+    "fact_serial_lot.lot_source": frozenset({"character varying", "text"}),
+    "fact_serial_lot.model_code": frozenset({"character varying", "text"}),
+    "fact_serial_lot.lot_date": frozenset({"date"}),
+    "fact_serial_lot.lot_seq": frozenset({"integer", "bigint"}),
+    "fact_serial_lot.well_formed": frozenset({"boolean"}),
     "fact_shift_workforce.factory": frozenset({"character varying", "text"}),
     "fact_shift_workforce.line_id": frozenset({"bigint"}),
     "fact_shift_workforce.line_code": frozenset({"character varying", "text"}),
