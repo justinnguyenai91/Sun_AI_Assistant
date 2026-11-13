@@ -1582,6 +1582,9 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
         if _ch in ("nguoc", "xuoi", "serial"): out["args"]["chieu"] = _ch
         _tn = str(args.get("ten") or "").strip().lower()
         if _tn in ("label_no", "lot_no", "serial_no"): out["args"]["ten"] = _tn
+        # KHOAN-76 V4 (7.6): same-lot scope from the ticket (ticket_adapter 'cung_lo').
+        _cl = str(args.get("cung_lo") or "").strip()
+        if _cl: out["args"]["cung_lo"] = _cl[:40]
     # E138-R3: catalogue listing keys, produced by ticket_adapter for the
     # danh_muc tool only (its listing level / parent node args).
     if t.get("name") == "danh_muc":

@@ -1140,6 +1140,18 @@ BASELINE_BO_SUNG_DOT4 = {
         'a938d8481278': 1,
         'e41127044c80': 1,
         '89fece0544ba': 1,
+        # KHOAN-76 V4 (7.6): same-lot answer tvl_* (title, counts, shown, item, 3 defect labels, 4 notes)
+        '1eec6a721d3f': 1,
+        '83c3496ea4d9': 1,
+        '148dfc00e566': 1,
+        '23d7bf8b13fa': 1,
+        '3a58f816cf2d': 1,
+        'e17ac63f1224': 1,
+        '35688a85f0be': 1,
+        'ea4309edc1c8': 1,
+        '18c5870cb2f6': 1,
+        '796fd6ad0be6': 1,
+        '05a57801578e': 1,
     },
     'columns.py': {  # defect code / name labels
         '9931d5bc7dab': 1,

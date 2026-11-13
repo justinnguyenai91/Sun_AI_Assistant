@@ -401,6 +401,8 @@ class Ctx:
 _PHIEU = {
     "cùng lô với serial S-T1 còn serial nào": ("serial", "S-T1", "TMS", True),
     "cùng lô với serial D-M1 còn serial nào": ("serial", "D-M1", "DJVN", True),
+    "which other serials are in the same lot as serial S-T1": ("serial", "S-T1", "TMS", True),
+    "시리얼 S-T1과 같은 로트의 다른 시리얼은?": ("serial", "S-T1", "TMS", True),
     "truy vết serial S-T1": ("serial", "S-T1", "TMS", False),
 }
 
@@ -495,11 +497,11 @@ def chat_part():
     check("e2e DJVN: model + unsupported notes through /analyze", code == 200
           and "PO PO-D2 có 3 lỗi đăng ký theo mã hàng (số lượng 20)" in t
           and "Line GL01 chưa hỗ trợ kiểm tra lỗi serial" in t, (code, t[:300]))
-    code, body = ask("cùng lô với serial S-T1 còn serial nào", locale="en")
+    code, body = ask("which other serials are in the same lot as serial S-T1", locale="en")
     t = str(body.get("chat_text") or "")
     check("e2e en: same facts in English", code == 200
           and "Total 5 serials in the lot: 1 defective, 1 unknown, 3 clean." in t, (code, t[:200]))
-    code, body = ask("cùng lô với serial S-T1 còn serial nào", locale="ko")
+    code, body = ask("시리얼 S-T1과 같은 로트의 다른 시리얼은?", locale="ko")
     t = str(body.get("chat_text") or "")
     check("e2e ko: same facts in Korean", code == 200 and "총 5개" in t, (code, t[:200]))
     code, body = ask("truy vết serial S-T1")
@@ -514,7 +516,7 @@ def chat_part():
 
 
 
-def chay_part():
+def run_part():
     """chay() directly (no selector / _validate in the way): the service reads
     args['cung_lo'] itself and picks the same-lot reader, or the chain without it."""
     async def _go(plan):
@@ -556,7 +558,7 @@ def main():
     contract_part()
     install()
     try:
-        chay_part()
+        run_part()
         chat_part()
     finally:
         restore()
