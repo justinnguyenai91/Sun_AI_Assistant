@@ -1005,7 +1005,7 @@ GO_LIVE_CUT = ("fact_production_scan", DEFECT_TABLE, LOSS_TABLE, CAL_TABLE, INSP
 GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
-    SW_TABLE: "cat theo ngay lam viec nhu fact_line_workforce (fact_filter dung chung WF_FILTER); cot ngay ten work_date nen phep kiem chung theo cot date khong ap — _check_shift_workforce dem rieng dong work_date truoc moc",
+    SW_TABLE: "cut by work day like fact_line_workforce (shares WF_FILTER as fact_filter); the date column is named work_date so the shared check on column date does not apply — _check_shift_workforce counts work_date rows before go-live itself",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -5250,12 +5250,12 @@ def _sw_keys_sql(factory: str) -> str:
 
 
 def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: str) -> list:
-    """fact_shift_workforce (KHOAN-412, GS E168/E169). Loi cua kho: khoa (factory_code, process_id,
-    work_date, shift_code, worker_code) trung; dong work_date truoc moc go-live (bang nay khai
-    GO_LIVE_OWN vi cot ngay ten work_date — phep kiem chung theo cot `date` khong thay no, nen dem
-    rieng o day); lech phep tinh lai doc lap tu raw (_sw_keys_sql, EXCEPT ALL hai chieu moi cot).
-    Cot nguoi ngoai worker_code / worker_name khong bao gio vao bang: check_db da kiem
-    forbidden_column cho tung cot core."""
+    """fact_shift_workforce (KHOAN-412, GS E168/E169). Warehouse errors: duplicate key (factory_code,
+    process_id, work_date, shift_code, worker_code); work_date rows before go-live (the table is in
+    GO_LIVE_OWN because its date column is named work_date — the shared check on column `date` cannot
+    see it, so it is counted here); mismatch with the independent recompute from raw (_sw_keys_sql,
+    two-way EXCEPT ALL over every column). Person columns other than worker_code / worker_name never
+    enter the table: check_db already checks forbidden_column for every core column."""
     errs = []
     t = SW_TABLE
     r = _psql("SELECT count(*) || '|' || count(DISTINCT (factory, process_id, work_date, shift_code, worker_code)) "
@@ -5263,18 +5263,18 @@ def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: st
               "FROM %s.%s" % (SCHEMA, t), db)[0].split("|")
     n_rows, n_keys, no_line, no_proc = int(r[0]), int(r[1]), int(r[2]), int(r[3])
     if n_rows != n_keys:
-        errs.append("%s trung (factory_code, process_id, work_date, shift_code, worker_code): %d dong thua"
+        errs.append("%s duplicate (factory_code, process_id, work_date, shift_code, worker_code): %d extra rows"
                     % (t, n_rows - n_keys))
-    log.info("  %s.%s %d dong (process x ngay lam viec x ca x nguoi)", SCHEMA, t, n_rows)
+    log.info("  %s.%s %d rows (process x work day x shift x person)", SCHEMA, t, n_rows)
     if no_line:
-        log.warning("  %s %d dong line khong co trong danh muc (line_code NULL)", t, no_line)
+        log.warning("  %s %d rows whose line is not in the catalogue (line_code NULL)", t, no_line)
     if no_proc:
-        log.warning("  %s %d dong process khong co trong danh muc (process_code NULL)", t, no_proc)
+        log.warning("  %s %d rows whose process is not in the catalogue (process_code NULL)", t, no_proc)
     d = go_live_date(factory)
     if d and t not in bad_type:
         n_before = int(_psql("SELECT count(*) FROM %s.%s WHERE work_date < DATE '%s'" % (SCHEMA, t, d), db)[0])
         if n_before:
-            errs.append("%s con %d dong work_date truoc moc go-live %s" % (t, n_before, d))
+            errs.append("%s still has %d rows with work_date before go-live %s" % (t, n_before, d))
     key_diff = None
     if t not in bad_type:
         rows = _psql(_sw_keys_sql(factory), db)
@@ -5283,9 +5283,9 @@ def _check_shift_workforce(db: str, have: set, bad_type: set, stats, factory: st
         only_core = [x[2:] for x in rows[1:] if x.startswith("a|")]
         only_raw = [x[2:] for x in rows[1:] if x.startswith("b|")]
         if key_diff != (0, 0):
-            errs.append("%s lech phep tinh lai doc lap (factory_code:line_id:line_code:process_id:process_code:"
-                        "work_date:shift_code:worker_code:worker_name): %d dong chi co o core%s; "
-                        "%d dong chi co o raw%s" % (t, key_diff[0],
+            errs.append("%s differs from the independent recompute (factory_code:line_id:line_code:process_id:"
+                        "process_code:work_date:shift_code:worker_code:worker_name): %d rows only in core%s; "
+                        "%d rows only in raw%s" % (t, key_diff[0],
                                                     " (%s)" % ", ".join(only_core) if only_core else "",
                                                     key_diff[1], " (%s)" % ", ".join(only_raw) if only_raw else ""))
     if stats is not None:
