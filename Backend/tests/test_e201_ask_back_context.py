@@ -290,26 +290,26 @@ def _reset(sid):
 def _win(start, phrase):
     return {"start": start, "end": "bay_gio", "day": TODAY,
             "detail": "trong_ngay:%s-bay_gio" % start, "phrase": phrase}
-def _frame_trong_ngay(start, phrase):
+def _intraday_frame(start, phrase):
     # Shape test_32s_current_shift.py validates: ngay + ket_thuc present.
     return {"kieu": "trong_ngay", "bat_dau": start, "ket_thuc": "bay_gio",
             "ngay": {"vi_tri": "nay"}, "nguyen_van": phrase}
 def _sl_window(start, phrase):
     return fs.data("san_luong", {"factory": "TMS", "time_window": _win(start, phrase)},
-                    period=_frame_trong_ngay(start, phrase))
+                    period=_intraday_frame(start, phrase))
 def _ds_window(phrase, ref=True):
     return fs.data("dem_serial", {"factory": "TMS", "time_window": _win("dau_ca", "s\u00e1ng gi\u1edd")},
-                    period=_frame_trong_ngay("dau_ca", "s\u00e1ng gi\u1edd"),
+                    period=_intraday_frame("dau_ca", "s\u00e1ng gi\u1edd"),
                     tham_chieu_cau_truoc=ref, doi_tuong=[{"nguyen_van": phrase, "loai": "may"}])
 # Tickets as the real selector answered them on prod (scripted per question).
-_DS_L3_FRAME = _frame_trong_ngay("current_shift", "từ đầu ca tới giờ")
+_DS_L3_FRAME = _intraday_frame("current_shift", "từ đầu ca tới giờ")
 TICKETS = {
     "sang gio san luong tms sao roi": _sl_window("dau_ca", "sáng giờ"),
     "vay bao nhieu so serial di qua may plasma 1?": _ds_window("may plasma 1"),
     "tu dau ca toi gio": fs.data("dem_serial", {"factory": "TMS", "time_window": _win("current_shift", "từ đầu ca tới giờ")},
                                  period=_DS_L3_FRAME, tham_chieu_cau_truoc=True),
     "tu 7h sang": fs.data("dem_serial", {"factory": "TMS", "time_window": _win("07:00", "từ 7h sáng")},
-                          period=_frame_trong_ngay("07:00", "từ 7h sáng"), tham_chieu_cau_truoc=True),
+                          period=_intraday_frame("07:00", "từ 7h sáng"), tham_chieu_cau_truoc=True),
     "hom qua": fs.data("dem_serial", {"factory": "TMS", "time_window": {"start": YESTERDAY + "T00:00", "end": YESTERDAY + "T23:59", "day": YESTERDAY, "detail": "trong_ngay:00:00-23:59", "phrase": "hôm qua"}},
                        period=fs.calendar("hôm qua", "ngay", "truoc"), tham_chieu_cau_truoc=True),
     "TMS-023-0001": fs.data("dem_serial", {"factory": "TMS"},
