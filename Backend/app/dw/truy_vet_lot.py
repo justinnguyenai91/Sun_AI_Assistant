@@ -23,7 +23,7 @@ Business rules (kho-du-lieu-MES section 1 Q2 + DO-4-1, GS E160/E200/E202/E203):
   * A sequence jump (e.g. 1, 2, 9) is only FLAGGED (flag seq_jump, with the real
     sequence list attached): it usually is a special manual correction. It is never
     an error verdict and the skipped numbers are never claimed to be missing goods.
-  * A malformed lot stays verbatim with the khong_dung_dang flag; its date / seq
+  * A malformed lot stays verbatim with the malformed flag; its date / seq
     stay None — a malformed lot is never parsed into a guessed date.
   * Per-serial defect: the core warehouse exposes NO serial-attributed defect
     column (fact_defect keeps register_mode and a label count, not which label),
@@ -41,7 +41,7 @@ _int = tv._int
 _date = tv._date
 _dt = tvse._dt
 
-FLAG_MALFORMED = "khong_dung_dang"
+FLAG_MALFORMED = "malformed"
 FLAG_SEQ_JUMP = "seq_jump"
 DEFAULT_LIMIT = 500
 MAX_LIMIT = 5000
@@ -158,7 +158,7 @@ def seq_gaps(factory, run, model_code, lot_date, v=V):
     factory, model_code, _tran = tv.kiem(factory, model_code, "model_code")
     day = _date(lot_date)
     if day is None:
-        raise LotError("lot_date phai la ngay hop le: %r" % (lot_date,))
+        raise LotError("lot_date must be a valid date: %r" % (lot_date,))
     rows = run(sql_lot_seqs(v), [factory, model_code, day])
     seqs = sorted({s for s in (_int(r[0]) for r in rows) if s is not None})
     has_gap = bool(seqs) and seqs != list(range(1, seqs[-1] + 1))

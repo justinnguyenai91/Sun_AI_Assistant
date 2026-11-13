@@ -13,7 +13,7 @@ DO-4-1, GS E160/E200/E202/E203/E204), NOT from the product code:
     the node's production order);
   * lot = YYMMDD (actual day) + sequence; sequences 1,2,9 -> jump flag with the
     real list [1,2,9]; 1,2,3 -> no flag; a jump is a warning, never missing goods;
-  * a malformed lot is kept verbatim with the khong_dung_dang flag, never a date;
+  * a malformed lot is kept verbatim with the malformed flag, never a date;
   * a serial with no label node -> lot_of returns None, no error.
 The kg_tt_node / fact_serial_lot / model rows below are written by hand from those
 rules (lot_date / lot_seq / well_formed / lot_source / model computed by hand here,
@@ -203,15 +203,15 @@ def cases():
     check("label lot empty -> print batch lot", r["lot_no"] == "26090502" and r["lot_source"] == "label_detail")
     check("serial with no label node -> None, no error", lot.lot_of("FAC01", _run, "NO-SUCH-SERIAL") is None)
     r = lot.lot_of("FAC01", _run, "LOT-BAD1")
-    check("malformed lot kept verbatim + khong_dung_dang, no date/seq",
-          r["lot_no"] == "AB12345" and r["flags"] == ["khong_dung_dang"]
+    check("malformed lot kept verbatim + malformed, no date/seq",
+          r["lot_no"] == "AB12345" and r["flags"] == ["malformed"]
           and r["lot_date"] is None and r["lot_seq"] is None and r["well_formed"] is False)
     r = lot.lot_of("FAC01", _run, "LOT-BAD2")
     check("invalid calendar date (month 13) is malformed, never parsed into a date",
-          r["flags"] == ["khong_dung_dang"] and r["lot_date"] is None)
+          r["flags"] == ["malformed"] and r["lot_date"] is None)
     r = lot.lot_of("FAC01", _run, "LOT-NONE")
-    check("no lot anywhere -> lot None + khong_dung_dang, source None",
-          r["lot_no"] is None and r["lot_source"] is None and r["flags"] == ["khong_dung_dang"])
+    check("no lot anywhere -> lot None + malformed, source None",
+          r["lot_no"] is None and r["lot_source"] is None and r["flags"] == ["malformed"])
     # --- serials_in_lot
     check("serials SQL filters lot AND model and reads nodes + the scan table",
           "model_code = $3" in lot.sql_serials_in_lot() and "fact_scan_all_process" in lot.sql_serials_in_lot()

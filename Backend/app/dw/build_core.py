@@ -184,10 +184,10 @@ WF_FILTER = "w." + STATE_LIVE
 # doc lap rieng (_check_shift_workforce) vi khoa va hai cot nguoi khac han bang gom line x ngay.
 SW_TABLE = "fact_shift_workforce"
 SW_SOURCE = WF_SOURCE
-# KHOAN-76 V2 (7.6, GS E202): bang MONG serial -> lo SP (core_98_lot.sql, chay SAU core_98_kg_tt
-# vi doc kg_tt_node vua dung): chi (factory, label_id, lot_source, lot_date, lot_seq, well_formed)
-# — serial / lot_no / model KHONG chep (da co o kg_tt_node / canh PO). Khong qua fact_filter,
-# khong vao FACT_SOURCE / _FACT_BASE; moc go-live khai o GO_LIVE_OWN ben duoi.
+# KHOAN-76 V2 (7.6, GS E202): THIN serial -> product lot table (core_98_lot.sql, runs AFTER core_98_kg_tt
+# because it reads the kg_tt_node just built): only (factory, label_id, lot_source, lot_date, lot_seq, well_formed)
+# — serial / lot_no / model are NOT copied (they live in kg_tt_node / the PO edge). Not cut by fact_filter,
+# not in FACT_SOURCE / _FACT_BASE; its go-live rule is declared in GO_LIVE_OWN below.
 LOT_TABLE = "fact_serial_lot"
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
 # 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
@@ -1011,7 +1011,7 @@ GO_LIVE_OWN = {
     "fact_production_order": "giu PO ke hoach truoc moc neu co luot quet tu moc (_check_po_go_live)",
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
     SW_TABLE: "cut by work day like fact_line_workforce (shares WF_FILTER as fact_filter); the date column is named work_date so the shared check on column date does not apply — _check_shift_workforce counts work_date rows before go-live itself",
-    LOT_TABLE: "khong cat: bang suy tu nhan serial + PO (hai nguon da cat moc o core cua chinh chung); lot_date la ngay cua LO, khong phai ngay su kien cua dong — cat theo no se mat lo cu con serial dang chay",
+    LOT_TABLE: "not cut: derived from serial labels + PO (both sources are already cut at go-live in their own core); lot_date is the LOT's day, not the row's event day — cutting by it would drop old lots whose serials are still running",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -1073,8 +1073,8 @@ FACT_NOT_NULL = {
     # nguoi theo ca (KHOAN-412): khoa cua bang va hai cot nguoi. shift_code KHONG o day: dong phan cong
     # thieu ma ca la that cua MES (fact_line_workforce cung giu), chi khong khop duoc ca nao khi truy vet.
     SW_TABLE: ("factory", "work_date", "worker_code", "worker_name"),
-    # serial -> lo (KHOAN-76 V2): chi khoa (factory, label_id = node_id cua nut nhan_sp).
-    # lot_source KHONG o day: nhan khong lo la that cua MES -> chi dem trong --check sau nay.
+    # serial -> lot (KHOAN-76 V2): key only (factory, label_id = node_id of the nhan_sp node).
+    # lot_source is NOT here: a label without a lot is real MES data -> only counted in a later --check.
     LOT_TABLE: ("factory", "label_id"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
@@ -1113,8 +1113,8 @@ EXPECTED_TYPES = {
     "fact_scan_all_process.serial_label_id": frozenset({"bigint"}),
     "fact_scan_all_process.lot_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
-    # KHOAN-76 V2: bang mong serial -> lo SP (core_98_lot); label_id = node_id cua kg_tt_node
-    # (bigint nhu kg_tt_node.node_id); lot_seq la ::int cua chuoi so sau YYMMDD.
+    # KHOAN-76 V2: thin serial -> product lot table (core_98_lot); label_id = node_id of kg_tt_node
+    # (bigint like kg_tt_node.node_id); lot_seq is the ::int of the digits after YYMMDD.
     "fact_serial_lot.factory": frozenset({"character varying", "text"}),
     "fact_serial_lot.label_id": frozenset({"bigint"}),
     "fact_serial_lot.lot_source": frozenset({"character varying", "text"}),
