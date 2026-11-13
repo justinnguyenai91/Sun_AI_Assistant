@@ -78,6 +78,11 @@ THIN = {
 MODELS = {101: "MOD-A", 102: "MOD-A", 103: "MOD-A", 104: "MOD-A", 105: "MOD-B",
           106: "MOD-C", 107: "MOD-C", 108: "MOD-C", 109: "MOD-A", 110: "MOD-A", 111: "MOD-A"}
 
+# PO line of each node's production order (all FAC01 here, so the DJVN gate never
+# applies) and the defect rows of the thin table (none in this fixture).
+LINES = {n: "L01" for n in MODELS}
+DEFECTS = frozenset()
+
 # fact_scan_all_process rows: (scan_id, factory, serial_no, workstation_code, scan_time_vn)
 SCANS = [
     (1, "FAC01", "LOT-A1", "ST-A", datetime(2026, 9, 5, 7, 0)),
@@ -100,7 +105,9 @@ def _run(sql, params):
         for n in rows[:p[3]]:
             mine = [s for s in SCANS if s[1] == p[0] and s[2] == n["code"]]
             last = max(mine, key=lambda s: (s[4], s[0])) if mine else None
-            out.append((n["code"], last[3] if last else None, last[4] if last else None))
+            out.append((n["code"], last[3] if last else None, last[4] if last else None,
+                        (p[0], n["node_id"]) in DEFECTS, LINES[n["node_id"]],
+                        "PO-76", 0, 0))
         return out
     if sql == lot.sql_lot_seqs():
         seqs = sorted({THIN[n["node_id"]][2] for n in NODES if n["factory"] == p[0]
@@ -213,9 +220,11 @@ def cases():
     check("no lot anywhere -> lot None + malformed, source None",
           r["lot_no"] is None and r["lot_source"] is None and r["flags"] == ["malformed"])
     # --- serials_in_lot
-    check("serials SQL filters lot AND model and reads nodes + the scan table",
+    check("serials SQL filters lot AND model and reads nodes + the scan table + the defect table",
           "model_code = $3" in lot.sql_serials_in_lot() and "fact_scan_all_process" in lot.sql_serials_in_lot()
-          and "kg_tt_node" in lot.sql_serials_in_lot() and "scan_time_vn" in lot.sql_serials_in_lot())
+          and "kg_tt_node" in lot.sql_serials_in_lot() and "scan_time_vn" in lot.sql_serials_in_lot()
+          and "fact_serial_defect" in lot.sql_serials_in_lot()
+          and "fact_defect" in lot.sql_serials_in_lot() and "model_defect_count" in lot.sql_serials_in_lot())
     r = lot.serials_in_lot("FAC01", _run, "26090501", "MOD-A")
     check("same lot + same model: exactly the two MOD-A serials",
           [s["serial"] for s in r["serials"]] == ["LOT-A1", "LOT-A1B"] and r["count"] == 2)
@@ -225,8 +234,9 @@ def cases():
     check("last station + VN scan time of the last scan",
           s1["last_workstation_code"] == "ST-B" and s1["last_scan_time_vn"] == datetime(2026, 9, 5, 15, 20))
     s2 = r["serials"][1]
-    check("serial never scanned -> station/time None; defect unknown (None), not invented",
-          s2["last_workstation_code"] is None and s2["last_scan_time_vn"] is None and s2["has_defect"] is None)
+    check("serial never scanned -> station/time None; defect False (no defect row), not unknown",
+          s2["last_workstation_code"] is None and s2["last_scan_time_vn"] is None and s2["has_defect"] is False)
+    check("supported lot carries no unknown-defect note", r["notes"] == [])
     r = lot.serials_in_lot("FAC01", _run, "26090501", "MOD-A", limit=1)
     check("limit honoured", r["count"] == 1 and r["serials"][0]["serial"] == "LOT-A1" and r["limit"] == 1)
     # --- seq_gaps

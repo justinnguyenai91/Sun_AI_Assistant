@@ -1099,6 +1099,20 @@ for _f, _cnt in BASELINE_BO_SUNG_31C.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# E201-3 (M3, graded by S2): ko text of the future-window sentences in the
+# shared source ai/khung_tra_loi.py. Same documented exception as
+# BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_E2013 = {
+    'ai/khung_tra_loi.py': {
+        '369af24cb0da': 1,  # ky_tuong_lai_hour
+        '911de39734cb': 1,  # ky_tuong_lai_day (E216b)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_E2013.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()

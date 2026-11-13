@@ -189,6 +189,11 @@ SW_SOURCE = WF_SOURCE
 # — serial / lot_no / model are NOT copied (they live in kg_tt_node / the PO edge). Not cut by fact_filter,
 # not in FACT_SOURCE / _FACT_BASE; its go-live rule is declared in GO_LIVE_OWN below.
 LOT_TABLE = "fact_serial_lot"
+# KHOAN-76 V3 (7.6, GS E204): THIN serial -> defect table (core_98_serial_defect.sql): only
+# (factory, defect_id, label_id) — factory is the LABEL's factory (label_factory_code), defect_id
+# is process_defect_id. No defect details copied (they live in fact_defect, reached via defect_id
+# at read time). Not in FACT_SOURCE / _FACT_BASE; its go-live rule is declared in GO_LIVE_OWN below.
+SERIAL_DEFECT_TABLE = "fact_serial_defect"
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
 # 1-0..1 t_serial_label_construction / _scan cung khoa (id, nha may)) -> mot dong core moi lan xac nhan. Chi TMS co
 # dong; khong phai vat tu nao cung scan nen dong khong scan la that. Bo ca 'DELETED' lan 'DELETE' (ke hoach B10b-0c).
@@ -677,7 +682,7 @@ FACTS_DAILY_TABLES = tuple(FACTS_DAILY) + (FACTS_OEE_TABLE,)
 # So lam tron truoc khi so tong (sum numeric chinh xac, lam tron chi de doc)
 FACTS_ROUND = 6
 FACT_TABLES = tuple(FACT_SOURCE) + (DEFECT_TABLE, STOCK_TABLE, STOCK_PERIOD_TABLE, MOVE_TABLE, ONHAND_TABLE, WF_TABLE,
-                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE, LOT_TABLE) + FACTS_DAILY_TABLES
+                                    SW_TABLE, CLAIM_TABLE, LINE_MIN_TABLE, LOT_TABLE, SERIAL_DEFECT_TABLE) + FACTS_DAILY_TABLES
 # B06 (G10.1): graph danh muc (core_98_kg.sql). Khong phai dim (khong mot bang raw nguon) cung khong phai fact (khong
 # moc go-live rieng) -> nhom rieng, --check rieng (_check_kg).
 KG_NODE_TABLE = "kg_node"
@@ -1012,6 +1017,7 @@ GO_LIVE_OWN = {
     "facts_daily_po": "gop fact_production_order theo plan_date — thua huong luat giu PO (plan_date truoc moc duoc)",
     SW_TABLE: "cut by work day like fact_line_workforce (shares WF_FILTER as fact_filter); the date column is named work_date so the shared check on column date does not apply — _check_shift_workforce counts work_date rows before go-live itself",
     LOT_TABLE: "not cut: derived from serial labels + PO (both sources are already cut at go-live in their own core); lot_date is the LOT's day, not the row's event day — cutting by it would drop old lots whose serials are still running",
+    SERIAL_DEFECT_TABLE: "not cut: thin key table from t_serial_process_defect; it has no event date, so the shared date-based cut cannot apply — the defect date lives in fact_defect, reached via defect_id",
     STOCK_TABLE: "cat theo thang ton (stock_filter)",
     STOCK_PERIOD_TABLE: "theo ky cua dim_period (period_filter bo ky truoc moc) va ton cua fact_stock_month",
     ONHAND_TABLE: "khong cat, gan co before_go_live (anh chup ton hom nay)",
@@ -1076,6 +1082,9 @@ FACT_NOT_NULL = {
     # serial -> lot (KHOAN-76 V2): key only (factory, label_id = node_id of the nhan_sp node).
     # lot_source is NOT here: a label without a lot is real MES data -> only counted in a later --check.
     LOT_TABLE: ("factory", "label_id"),
+    # serial -> defect (KHOAN-76 V3): key only (factory, defect_id, label_id); a label can
+    # carry several defect events, so (factory, label_id) alone is NOT the key.
+    SERIAL_DEFECT_TABLE: ("factory", "defect_id", "label_id"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
     # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
@@ -1121,6 +1130,11 @@ EXPECTED_TYPES = {
     "fact_serial_lot.lot_date": frozenset({"date"}),
     "fact_serial_lot.lot_seq": frozenset({"integer", "bigint"}),
     "fact_serial_lot.well_formed": frozenset({"boolean"}),
+    # KHOAN-76 V3: thin serial -> defect table (core_98_serial_defect); defect_id =
+    # process_defect_id (bigint like t_serial_process_defect), label_id = node_id.
+    "fact_serial_defect.factory": frozenset({"character varying", "text"}),
+    "fact_serial_defect.defect_id": frozenset({"bigint"}),
+    "fact_serial_defect.label_id": frozenset({"bigint"}),
     "fact_shift_workforce.factory": frozenset({"character varying", "text"}),
     "fact_shift_workforce.line_id": frozenset({"bigint"}),
     "fact_shift_workforce.line_code": frozenset({"character varying", "text"}),
@@ -2579,6 +2593,8 @@ def _check_facts(db: str, have: set, bad_type: set, stats, factory: str = "") ->
     errs.extend(_check_go_live(db, factory, have, bad_type, stats))
     if DEFECT_TABLE in have:
         errs.extend(_check_defect(db, bad_type, stats, factory))
+    if SERIAL_DEFECT_TABLE in have:
+        errs.extend(_check_serial_defect(db, bad_type, stats, factory))
     if LOSS_TABLE in have:
         errs.extend(_check_loss(db, bad_type, stats))
     if CAL_TABLE in have:
@@ -2929,6 +2945,34 @@ def _check_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
             log.info("  %s level=%s register_mode=%s: %s dong, sum(qty)=%s", DEFECT_TABLE, lv, mode, n, s)
         if stats is not None:
             stats["defect_by_mode"] = by_mode
+    return errs
+
+
+def _check_serial_defect(db: str, bad_type: set, stats, factory: str = "") -> list:
+    """fact_serial_defect: thin key table from t_serial_process_defect. The core row
+    count must match the distinct raw rows for this factory (label_factory_code is
+    the label's factory); the thin key (factory, defect_id, label_id) must be unique;
+    raw rows with label_id NULL are dropped by the build and only counted here."""
+    errs = []
+    n_core, n_dup = (int(x) for x in _psql(
+        "SELECT count(*), count(*) - count(DISTINCT (factory, defect_id, label_id)) "
+        "FROM %s.%s" % (SCHEMA, SERIAL_DEFECT_TABLE), db)[0].split("|"))
+    n_raw = int(_psql(
+        "SELECT count(DISTINCT (label_factory_code, process_defect_id, label_id)) "
+        "FROM public.t_serial_process_defect WHERE label_factory_code = %s AND label_id IS NOT NULL"
+        % lr._lit(factory), db)[0])
+    n_drop = int(_psql(
+        "SELECT count(*) FROM public.t_serial_process_defect WHERE label_id IS NULL AND "
+        "(label_factory_code = %s OR (label_factory_code IS NULL AND i_factory_code = %s))"
+        % (lr._lit(factory), lr._lit(factory)), db)[0])
+    log.info("  %s.%s %d rows (raw %d rows, dropped %d NULL label_id rows)",
+             SCHEMA, SERIAL_DEFECT_TABLE, n_core, n_raw, n_drop)
+    if stats is not None:
+        stats["serial_defect_dropped_null_label"] = n_drop
+    if n_dup:
+        errs.append("%s duplicate key: %s extra rows" % (SERIAL_DEFECT_TABLE, n_dup))
+    if n_core != n_raw:
+        errs.append("%s %d rows != %d raw rows" % (SERIAL_DEFECT_TABLE, n_core, n_raw))
     return errs
 
 

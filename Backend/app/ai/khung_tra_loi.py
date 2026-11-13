@@ -700,6 +700,14 @@ _CAU: Dict[str, tuple] = {
         "year*, *last month*) or ask for the **plan** for this period.",
         "%(ky)s은(는) 아직 오지 않아 실제 데이터가 없습니다. 지난 기간(예: 올해, 지난달)을 보시거나, "
         "이 기간의 계획을 물어보세요."),
+    "ky_tuong_lai_hour": (
+        "Khung giờ từ %(hour)s hôm nay chưa tới nên chưa có dữ liệu thực tế. Bạn có thể xem *từ %(hour)s hôm qua*.",
+        "The window from %(hour)s today has not started yet, so there is no actual data. You can look at *from %(hour)s yesterday* instead.",
+        "오늘 %(hour)s부터의 시간대는 아직 오지 않아 실제 데이터가 없습니다. *어제 %(hour)s부터*의 데이터를 보실 수 있습니다."),
+    "ky_tuong_lai_day": (
+        "Khung giờ từ %(hour)s ngày %(day)s chưa tới nên chưa có dữ liệu thực tế. Bạn có thể hỏi **kế hoạch** sản xuất cho ngày này.",
+        "The window from %(hour)s on %(day)s has not started yet, so there is no actual data. You can ask for the production **plan** for that day.",
+        "%(day)s %(hour)s부터의 시간대는 아직 오지 않아 실제 데이터가 없습니다. 해당 날짜의 생산 **계획**을 물어보실 수 있습니다."),
     "mac_dinh_ky": ("ℹ️ Câu hỏi không nêu mốc thời gian nên mình lấy tháng này (%(tu)s → %(den)s).",
                     "ℹ️ No period was given, so I used this month (%(tu)s → %(den)s).",
                     "ℹ️ 기간이 지정되지 않아 이번 달(%(tu)s → %(den)s)을 사용했습니다."),
