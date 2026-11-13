@@ -3134,11 +3134,11 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
         from app.planner.future_period import future_start
         st = future_start(tool_plan, str(today or gio_vn.hom_nay())[:10])
         if st:
-            gio, ngay_iso = st
-            if ngay_iso == str(today or gio_vn.hom_nay())[:10]:
-                return ktl.cau("ky_tuong_lai_hour", ma_ng, gio=gio)
-            ngay = "/".join(reversed(ngay_iso.split("-")))[:5]
-            return ktl.cau("ky_tuong_lai_day", ma_ng, gio=gio, ngay=ngay)
+            hour, day_iso = st
+            if day_iso == str(today or gio_vn.hom_nay())[:10]:
+                return ktl.cau("ky_tuong_lai_hour", ma_ng, hour=hour)
+            day = "/".join(reversed(day_iso.split("-")))[:5]
+            return ktl.cau("ky_tuong_lai_day", ma_ng, hour=hour, day=day)
         return ktl.cau("ky_tuong_lai", ma_ng, ky=ky) if ky else None
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
         logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)

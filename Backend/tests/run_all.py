@@ -1690,6 +1690,9 @@ UNIT = [
     ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
      "L4 choice counts with the L3 window; 4 mutants (0 Groq / MES)",
      ["tests/test_e201_ask_back_context.py"], ""),
+    ("E201-3: future window reply names the normalized hour (+ ticket day for a future day, E216b), never the raw phrase, "
+     "'yesterday' tip only for today; 5 mutants (0 Groq / MES)",
+     ["tests/test_e201_future_hour.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
