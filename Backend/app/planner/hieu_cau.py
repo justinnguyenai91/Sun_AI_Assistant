@@ -128,6 +128,52 @@ def _la_chuoi_con(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str
     return neo.nv if neo else None
 
 
+def _joined_phrase_span(gia_tri: Any, cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
+    """A period phrase the model joined from words of the question that another word separates (3.1, GS E195 DO).
+
+    '오늘 오후 7시부터 지금까지' out of '오늘 TMS 오후 7시부터 지금까지 생산량': the phrase
+    is not one substring, so the whole period was dropped although every word is
+    the user's own. Each word must anchor on its own (word boundary, as _neo), in
+    order; the tightest window over the question is returned, separating words
+    included, so the kept phrase is still a real span of the question. A
+    separating word carrying a digit refuses the window: it may belong to the
+    period itself, and leaving it out of the phrase would change the period."""
+    if not isinstance(gia_tri, str):
+        return None
+    g = _chuan(gia_tri)
+    words = g.split()
+    if len(words) < 2 or len(g) > _CUM_TOI_DA or any(len(w) < _CUM_TOI_THIEU for w in words):
+        return None
+    for cau, ws in ((cau_chuan, words), (cau_bo_dau, [_bo_dau(w) for w in words])):
+        if cau is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
+            break  # positions on the accent-free copy do not map back to the question
+        hits = [_cac_khop_ranh_tu(w, cau) for w in ws]
+        if not all(hits):
+            continue
+        best = None
+        for m0 in hits[0]:
+            spans, pos = [(m0.start(), m0.end())], m0.end()
+            for ms in hits[1:]:
+                nxt = next((m for m in ms if m.start() >= pos), None)
+                if nxt is None:
+                    spans = None
+                    break
+                spans.append((nxt.start(), nxt.end()))
+                pos = nxt.end()
+            if spans is None:
+                continue
+            gaps = [cau[a[1]:b[0]] for a, b in zip(spans, spans[1:])]
+            if any(ch.isdigit() for gap in gaps for ch in gap):
+                continue
+            if best is None or spans[-1][1] - spans[0][0] < best[1] - best[0]:
+                best = (spans[0][0], spans[-1][1])
+        if best is not None:
+            hoa = _CAU_HOA.get()
+            goc = hoa if isinstance(hoa, str) and len(hoa) == len(cau_chuan) and hoa.lower() == cau_chuan else cau_chuan
+            return goc[best[0]:best[1]].strip() or None
+    return None
+
+
 def _doan_that(m: "re.Match", cau_chuan: str, cau_bo_dau: str) -> Optional[str]:
     if m.string is cau_bo_dau and len(cau_bo_dau) != len(cau_chuan):
         return None  # vi tri tren ban bo dau khong ung ban goc -> khong cat duoc doan that, khong chac -> bo
@@ -1177,6 +1223,10 @@ def _kiem_thoi_gian(tg: Any, cau_chuan: str, cau_bo_dau: str, dm: dict, cum: Any
                 out[khoa] = gia.strip()
                 continue
             doan = _la_chuoi_con(gia, cau_chuan, cau_bo_dau)
+            if doan is None and khoa == 'nguyen_van':
+                # Only the frame's whole period phrase may be joined across a
+                # separating word; hour / day / count spans stay one substring.
+                doan = _joined_phrase_span(gia, cau_chuan, cau_bo_dau)
             if doan is None:
                 DEM_THOI_GIAN['bo'] += 1
                 return None
