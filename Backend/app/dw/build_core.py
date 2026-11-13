@@ -184,8 +184,9 @@ WF_FILTER = "w." + STATE_LIVE
 # doc lap rieng (_check_shift_workforce) vi khoa va hai cot nguoi khac han bang gom line x ngay.
 SW_TABLE = "fact_shift_workforce"
 SW_SOURCE = WF_SOURCE
-# KHOAN-76 (7.6, GS E200): serial -> lo SP (core_94_lot.sql). SQL doc thang raw (nhan / dot in da
-# loc DELETED ngay trong SQL) + fact_production_order vua dung o core_20 -> khong qua fact_filter,
+# KHOAN-76 V2 (7.6, GS E202): bang MONG serial -> lo SP (core_98_lot.sql, chay SAU core_98_kg_tt
+# vi doc kg_tt_node vua dung): chi (factory, label_id, lot_source, lot_date, lot_seq, well_formed)
+# — serial / lot_no / model KHONG chep (da co o kg_tt_node / canh PO). Khong qua fact_filter,
 # khong vao FACT_SOURCE / _FACT_BASE; moc go-live khai o GO_LIVE_OWN ben duoi.
 LOT_TABLE = "fact_serial_lot"
 # B10b-0c (chu SP H17=a 08/10, luat H16): lan xac nhan lap rap theo nhan serial (t_serial_label_verification, con
@@ -1072,9 +1073,9 @@ FACT_NOT_NULL = {
     # nguoi theo ca (KHOAN-412): khoa cua bang va hai cot nguoi. shift_code KHONG o day: dong phan cong
     # thieu ma ca la that cua MES (fact_line_workforce cung giu), chi khong khop duoc ca nao khi truy vet.
     SW_TABLE: ("factory", "work_date", "worker_code", "worker_name"),
-    # serial -> lo (KHOAN-76): chi khoa. lot_no / model_code KHONG o day: nhan khong lo va serial
-    # khong noi duoc PO la that cua MES -> chi dem trong --check sau nay, khong bao loi.
-    LOT_TABLE: ("factory", "serial"),
+    # serial -> lo (KHOAN-76 V2): chi khoa (factory, label_id = node_id cua nut nhan_sp).
+    # lot_source KHONG o day: nhan khong lo la that cua MES -> chi dem trong --check sau nay.
+    LOT_TABLE: ("factory", "label_id"),
     # B10b-0c: khoa, trang thai, loai xac nhan (DDL raw NOT NULL ca ba) va ngay (tu i_dte_log_i NOT NULL). state NULL
     # = dong SV_FILTER giu vi khong biet da xoa — phai hien ra. Cot noi (nhan, cha, vat tu, tram) va scan KHONG o day:
     # khong phai lan xac nhan nao cung co (luat H16: khong phai vat tu nao cung scan).
@@ -1112,12 +1113,11 @@ EXPECTED_TYPES = {
     "fact_scan_all_process.serial_label_id": frozenset({"bigint"}),
     "fact_scan_all_process.lot_no": frozenset({"character varying", "text"}),
     "fact_scan_all_process.serial_qty": frozenset({"numeric"}),
-    # KHOAN-76: serial -> lo SP (core_94); lot_seq la ::int cua chuoi so sau YYMMDD.
+    # KHOAN-76 V2: bang mong serial -> lo SP (core_98_lot); label_id = node_id cua kg_tt_node
+    # (bigint nhu kg_tt_node.node_id); lot_seq la ::int cua chuoi so sau YYMMDD.
     "fact_serial_lot.factory": frozenset({"character varying", "text"}),
-    "fact_serial_lot.serial": frozenset({"character varying", "text"}),
-    "fact_serial_lot.lot_no": frozenset({"character varying", "text"}),
+    "fact_serial_lot.label_id": frozenset({"bigint"}),
     "fact_serial_lot.lot_source": frozenset({"character varying", "text"}),
-    "fact_serial_lot.model_code": frozenset({"character varying", "text"}),
     "fact_serial_lot.lot_date": frozenset({"date"}),
     "fact_serial_lot.lot_seq": frozenset({"integer", "bigint"}),
     "fact_serial_lot.well_formed": frozenset({"boolean"}),
@@ -6975,7 +6975,9 @@ def _kg_tt_ctes(factory: str) -> str:
     thang) — sua mot ben thi lech."""
     fac = lr._lit(factory)
     return (
-        "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code "
+        "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code, "
+        "x.lot_no, (SELECT yd.lot_no FROM public.t_label_detail yd WHERE yd.label_detail_id = x.label_detail_id "
+        "AND yd.i_factory_code = x.label_detail_factory_code) AS d_lot_no "
         "FROM public.t_label x WHERE x.i_factory_code = {fac} "
         "AND EXISTS (SELECT 1 FROM public.t_serial_label s WHERE s.label_id = x.label_id "
         "AND s.i_factory_code = x.i_factory_code) "
@@ -7007,7 +7009,8 @@ def _kg_tt_src_sql(factory: str) -> tuple:
     """(nut, canh) tinh lai doc lap tu raw — cot (t, i, c, nm, st, lo) va (st, si, r, dt, di, n, d0, d1, tk)."""
     day = "date_trunc('day', {a}.i_dte_log_i + interval '7 hours')::date"
     nodes = ("SELECT 'nhan_sp'::text AS t, x.label_id::bigint AS i, x.label_no::text AS c, NULL::text AS nm, "
-             "x.i_state::text AS st, NULL::text AS lo FROM spn x "
+             "x.i_state::text AS st, CASE WHEN coalesce(x.lot_no, '') <> '' THEN x.lot_no "
+             "WHEN coalesce(x.d_lot_no, '') <> '' THEN x.d_lot_no END AS lo FROM spn x "
              "UNION ALL SELECT 'nhan_vt', v.label_id::bigint, v.label_no::text, NULL::text, v.i_state::text, "
              "v.lot_no::text FROM vtl v")
     edges = ("SELECT 'nhan_sp'::text AS st, x.label_id::bigint AS si, 'nhan_sp_thuoc_po'::text AS r, 'po'::text AS dt, "
