@@ -204,30 +204,30 @@ def run_fake(metric, mode="du"):
             return [(date(2026, 9, 1), True, 480, "A,B", 30, 2, 3, 12, "A", 500)]
         return []
     return run
-class Kho:
+class FakeWarehouse:
     calls = []
     @staticmethod
     async def snapshot_date(factory):
-        Kho.calls.append(("snap", factory))
+        FakeWarehouse.calls.append(("snap", factory))
         return gio_vn.hom_nay()
     @staticmethod
     async def hoi_sau(factory, chi_so, line_code, model, d0, d1):
-        Kho.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
+        FakeWarehouse.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
         out = hs.phan_tich(factory, chi_so, 50, model, d0, d1, run_fake(chi_so))
         out["line_code"] = line_code
         return out
     @staticmethod
     async def truy_vet(factory, chieu, ma, ten="label_no", tran=None):
-        Kho.calls.append(("truy_vet", factory, chieu, ma, ten))
-        return {"trang_thai": "khong_tim_thay", "ly_do": "ma khong co trong kho gia"}
+        FakeWarehouse.calls.append(("truy_vet", factory, chieu, ma, ten))
+        return {"trang_thai": "khong_tim_thay", "ly_do": "code not in the fake warehouse"}
 SVC = {"dm": None, "sc": None}
-async def fake_dm_chay(plan, index_loader=None):
+async def fake_dm_run(plan, index_loader=None):
     if SVC["dm"] == "missing_factory":
         raise dms_mod.DmClarify("missing_factory")
     if SVC["dm"] == "node_not_found":
         raise dms_mod.DmClarify("node_not_found", text="fake node text")
     return {"chat_text": "fake dm", "rows": [], "result": {}}
-async def fake_sc_chay(plan, index_loader=None):
+async def fake_sc_run(plan, index_loader=None):
     if SVC["sc"] == "missing_period":
         raise scs_mod.ScanClarify("missing_period")
     if SVC["sc"] == "node_not_found":
@@ -263,11 +263,11 @@ def install():
     mes_gateway.request = fake_request
     tt.nap_danh_muc_may = _fake_machines
     tt.nha_may_co_quyen = _fake_rights
-    dw_reader.snapshot_date = Kho.snapshot_date
-    dw_reader.hoi_sau = Kho.hoi_sau
-    dw_reader.truy_vet = Kho.truy_vet
-    dms_mod.chay = fake_dm_chay
-    scs_mod.chay = fake_sc_chay
+    dw_reader.snapshot_date = FakeWarehouse.snapshot_date
+    dw_reader.hoi_sau = FakeWarehouse.hoi_sau
+    dw_reader.truy_vet = FakeWarehouse.truy_vet
+    dms_mod.chay = fake_dm_run
+    scs_mod.chay = fake_sc_run
     pi_mod.run = fake_pi_run
     RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
 def restore():
@@ -315,7 +315,7 @@ def _reset(sid):
     Ctx.luu.pop(sid, None)
     FC.store.clear()
     MES_ROWS[0] = []
-    Kho.calls = []
+    FakeWarehouse.calls = []
 def _rec(sid, idx):
     ex = EXCH.get(sid, [])
     return (ex[idx].get("turn_record") or {}) if len(ex) > idx else {}
@@ -362,7 +362,7 @@ TICKETS = {
 def reply_for(q):
     return TICKETS.get(q)
 def _hs_calls():
-    return [c for c in Kho.calls if c[0] == "hoi_sau"]
+    return [c for c in FakeWarehouse.calls if c[0] == "hoi_sau"]
 def sc_hoi_sau_line():
     sid = "e2015b-hs"
     _reset(sid)
