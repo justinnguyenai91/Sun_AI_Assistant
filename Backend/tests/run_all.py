@@ -382,6 +382,10 @@ UNIT = [
      "the query plan, unresolved keeps the B70a block with a specific note, non-shift "
      "questions never touch the calendar loader)",
      ["tests/test_45_g3_shift_gate.py"], ""),
+    ("KHOAN-410A — how-to question with no knowledge source yet: fixed sentence vi/en/ko "
+     "and answer_kind chua_co_tri_thuc when the flag is on, base chat when off; the other "
+     "8 turn kinds unchanged; ra_soat groups the kind (flag-gated, 0 Groq / MES)",
+     ["tests/test_410a_knowledge_gap.py"], ""),
     ("MUSE-45-ACC — 4.5 independent acceptance: section-1 invariants in vi/en/ko "
      "(specific-shift frame only, no_calendar never whole-day, H69 night of yesterday "
      "workday, factory key FAC01/DJVN1, trace not blocked, comparisons not exempt)",
