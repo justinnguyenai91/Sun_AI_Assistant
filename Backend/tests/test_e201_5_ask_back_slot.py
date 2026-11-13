@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
-API_KEY = "khoa-thu-e201-5"
+API_KEY = "test-key-e201-5"
 ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000",
  "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
  "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "true",
@@ -186,11 +186,11 @@ async def fake_analysis(**kw):
     return "fake comment"
 def fake_route(messages, *a, **kw):
     return "FAKE ANSWER"
-def run_gia(chi_so, mode="du"):
+def run_fake(metric, mode="du"):
     def run(sql, params):
-        if sql == hs.sql_cham_diem(chi_so):
+        if sql == hs.sql_cham_diem(metric):
             rows = [("mau", None, None, True, 1000, 10, 1000), ("mau", None, None, False, 4000, 28, 4000)]
-            if chi_so == "loi":
+            if metric == "loi":
                 rows += [("tu", "symptom", "S1", True, 50, 5, None), ("tu", "symptom", "S1", False, 40, 4, None),
                          ("tu", "symptom", "S2", True, 5, 1, None), ("tu", "symptom", "S2", False, 40, 4, None)]
             else:
@@ -209,7 +209,7 @@ class Kho:
     @staticmethod
     async def hoi_sau(factory, chi_so, line_code, model, d0, d1):
         Kho.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
-        out = hs.phan_tich(factory, chi_so, 50, model, d0, d1, run_gia(chi_so))
+        out = hs.phan_tich(factory, chi_so, 50, model, d0, d1, run_fake(chi_so))
         out["line_code"] = line_code
         return out
     @staticmethod
@@ -300,7 +300,7 @@ def _prod_rows():
              "actualQty": 90, "defectQty": 0, "prodStatus": {"code": "DONE"},
              "process": {"code": "P"}, "tactTime": 1}]
 _YDAY = fs.calendar("hôm qua", "ngay", "truoc")
-def _tv_ticket(ma=None):
+def _trace_ticket(code=None):
     # Ticket-shaped reply, as prod's selector answers a trace (ticket_adapter
     # fills args.ma from the ticket's own object; a plan-shaped reply never
     # reaches the adapter). L1 carries yesterday; the code answer carries none.
@@ -308,7 +308,7 @@ def _tv_ticket(ma=None):
           "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "", "nam_nguyen_van": "",
           "bat_dau": "", "ket_thuc": "", "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
           "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""}
-    if ma:
+    if code:
         tg = dict(tg, kieu="khong_co", nguyen_van="", don_vi="", vi_tri="")
     t = {"loai_cau": "du_lieu", "cong_cu": "truy_vet", "chi_so": [], "y_dinh": "",
          "nha_may": "TMS", "nha_may_nguyen_van": "TMS", "thoi_gian": tg,
@@ -316,10 +316,10 @@ def _tv_ticket(ma=None):
          "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
          "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
          "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
-         "tham_chieu": "cau_truoc" if ma else "khong", "thieu": [],
+         "tham_chieu": "cau_truoc" if code else "khong", "thieu": [],
          "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
-    if ma:
-        t["doi_tuong"] = [{"loai": "nhan", "nguyen_van": ma}]
+    if code:
+        t["doi_tuong"] = [{"loai": "nhan", "nguyen_van": code}]
     return t
 def _no_period(code_text):
     return {"kieu": "khong_co", "nguyen_van": code_text}
@@ -328,8 +328,8 @@ TICKETS = {
     "RA01": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi", "line": "RA01"}, period=_no_period("RA01"), tham_chieu_cau_truoc=True),
     "sản lượng main box hôm qua": fs.data("san_luong", {"factory": "TMS"}, period=_YDAY, doi_tuong=[{"nguyen_van": "main box", "loai": "vat_tu"}]),
     "10106-PB1-A": fs.data("san_luong", {"factory": "TMS"}, period=_no_period("10106-PB1-A"), tham_chieu_cau_truoc=True, doi_tuong=[{"nguyen_van": "10106-PB1-A", "loai": "vat_tu"}]),
-    "truy vết nhãn hôm qua": _tv_ticket(),
-    "LBL-FAKE-001": _tv_ticket(ma="LBL-FAKE-001"),
+    "truy vết nhãn hôm qua": _trace_ticket(),
+    "LBL-FAKE-001": _trace_ticket(code="LBL-FAKE-001"),
     "sản lượng tms": fs.data("san_luong", {"factory": "TMS"}),
 }
 def reply_for(q):
