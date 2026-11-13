@@ -1545,6 +1545,32 @@ CREATE TABLE public.t_stock_movement_adjustment_history (
 
 
 --
+-- Name: t_hr_employee; Type: TABLE; Schema: public; Owner: -
+-- KHOAN-412: bang nhan su tho ma fact_shift_workforce noi vao (chi i_code / i_name duoc
+-- vao core, qua worker_code / worker_name — GS E168/E169). Ban pg_dump goc cua fixture
+-- chua co bang nay; bo sung dung cac cot core_97 + phep tinh lai cua build_core dung.
+CREATE TABLE public.t_hr_employee (
+    i_hr_employee_id bigint NOT NULL,
+    i_factory_code character varying(255) NOT NULL,
+    i_dte_log_i timestamp without time zone NOT NULL,
+    i_dte_log_u timestamp without time zone NOT NULL,
+    i_usr_log_i character varying(255) NOT NULL,
+    i_usr_log_u character varying(255) NOT NULL,
+    i_version integer NOT NULL,
+    i_state character varying(255) NOT NULL,
+    i_code character varying(255),
+    i_name character varying(255),
+    i_hr_department_id bigint,
+    i_job character varying(255),
+    i_user_enroll_no character varying(255),
+    i_user_enroll_name character varying(255),
+    i_user_last_name character varying(255),
+    i_user_sex character varying(255),
+    i_user_hire_day character varying(255)
+);
+
+
+--
 -- Name: t_label; Type: TABLE; Schema: public; Owner: -
 --
 

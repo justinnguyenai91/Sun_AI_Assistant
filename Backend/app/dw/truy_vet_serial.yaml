@@ -1,0 +1,7 @@
+# KHOAN-412 (7.5) — declared DJVN lines that support serial trace.
+# Owner answer 12/11 (Q3): the list is DECLARED here, there is no suffix rule.
+# A DJVN line outside this list is not traced: it only has box labels at Final
+# and there is no box <-> serial mapping. Codes are factory line codes (i_code).
+djvn_supported_lines:
+  - ASSB
+  - ARMB

@@ -1573,15 +1573,15 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     cs = str(args.get("chi_so") or "").strip().lower()
     if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
         out["args"]["chi_so"] = cs
-    # E138-R5B (C5): trace keys, produced by ticket_adapter for the
-    # truy_vet tool only (its code / direction / code-kind args).
+    # E138-R5B (C5) + KHOAN-412 (7.5, CAN-S2 A): trace keys, produced by ticket_adapter for the
+    # truy_vet tool only (its code / direction / code-kind args; the serial chain adds 'serial' / 'serial_no').
     if t.get("name") == "truy_vet":
         _ma = str(args.get("ma") or "").strip()
         if _ma: out["args"]["ma"] = _ma[:200]
         _ch = str(args.get("chieu") or "").strip().lower()
-        if _ch in ("nguoc", "xuoi"): out["args"]["chieu"] = _ch
+        if _ch in ("nguoc", "xuoi", "serial"): out["args"]["chieu"] = _ch
         _tn = str(args.get("ten") or "").strip().lower()
-        if _tn in ("label_no", "lot_no"): out["args"]["ten"] = _tn
+        if _tn in ("label_no", "lot_no", "serial_no"): out["args"]["ten"] = _tn
     # E138-R3: catalogue listing keys, produced by ticket_adapter for the
     # danh_muc tool only (its listing level / parent node args).
     if t.get("name") == "danh_muc":
