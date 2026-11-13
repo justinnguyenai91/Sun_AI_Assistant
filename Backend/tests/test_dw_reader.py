@@ -112,8 +112,8 @@ def docker_part():
         E = Env(tmp)
         q = E.q
         E.seed_base()
-        q("CREATE TABLE public.t_hr_employee (i_user_last_name text)")
-        q("INSERT INTO public.t_hr_employee VALUES ('Nguyen')")
+        # t_hr_employee is part of raw_dim_schema.sql since KHOAN-412: insert a person, do not recreate the table
+        E.ins("t_hr_employee", i_hr_employee_id=1, i_user_last_name="Nguyen")
 
         def reader(sql, db=DB):
             r = sh(["docker", "exec", "-i", cname, "psql", "-U", bc.READER_ROLE, "-d", db, "-X", "-q", "-A", "-t",
