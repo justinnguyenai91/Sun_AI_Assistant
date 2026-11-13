@@ -901,7 +901,7 @@ async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
     try:
         tv.kiem(factory_goc, ma, "serial_no")
     except tv.TruyVetError as e:
-        raise DwUnavailable("dau vao truy_vet_serial: %s" % _scrub(str(e))) from None
+        raise DwUnavailable("truy_vet_serial input: %s" % _scrub(str(e))) from None
     loop = asyncio.get_running_loop()
     closed = threading.Event()
     pending: set = set()
@@ -909,16 +909,16 @@ async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
 
     def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
         if not _serial_trace_sql_ok(sql):
-            raise DwUnavailable("cau SQL khong do truy_vet_serial sinh")
+            raise DwUnavailable("SQL not built by truy_vet_serial")
 
         async def _fetch():
             if closed.is_set():
-                raise DwUnavailable("ket noi truy_vet_serial da dong")
+                raise DwUnavailable("truy_vet_serial connection closed")
             return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
 
         with lock:
             if closed.is_set():
-                raise DwUnavailable("ket noi truy_vet_serial da dong")
+                raise DwUnavailable("truy_vet_serial connection closed")
             fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
             pending.add(fut)
         try:

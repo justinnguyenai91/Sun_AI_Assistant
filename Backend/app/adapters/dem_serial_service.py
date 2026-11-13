@@ -82,7 +82,7 @@ class HoiLai(_CauCoDinh):
         super().__init__(ly_do, hau=hau, **tham_so)
         if ly_do in self._KHUNG_LY_DO:
             self.missing = "khung_gio"
-        elif ly_do in ("nhieu_may", "tram_khong_thay"):
+        elif ly_do in ("nhieu_may", "multiple_stations", "tram_khong_thay"):
             self.missing = "may"
         elif ly_do == "thieu_nha_may":
             self.missing = "factory"
@@ -445,39 +445,19 @@ def _k1_frame(line: str, bg: datetime, day_start: Optional[Tuple[str, str]]) -> 
 
 
 
-def _with_open_start(resolved: Dict[str, Any], rows: List[Dict[str, Any]], moment: datetime) -> Dict[str, Any]:
-    """Apply the running-shift law (nearest start <= now, looking back at most
-    one calendar day) to the line's open-ended starts too: a calendar start
-    with no known end still opens a shift. When such a start is later than the
-    shift shift_frame resolved (or shift_frame resolved none), it wins and its
-    end stays unknown (None) — nothing is invented."""
-    horizon = {moment.date(), moment.date() - timedelta(days=1)}
-    opens = [r for r in rows if r.get("open_end") and isinstance(r.get("fixed_start_at"), datetime)
-             and r["fixed_start_at"] <= moment and r["fixed_start_at"].date() in horizon]
-    if not opens:
-        return resolved
-    best = max(opens, key=lambda r: r["fixed_start_at"])
-    current = resolved.get("start") if resolved.get("status") == "ok" else None
-    if current is not None and current >= best["fixed_start_at"]:
-        return resolved
-    return {"status": "ok", "shift": best.get("shift") or "", "start": best["fixed_start_at"], "end": None,
-            "work_date": best["fixed_start_at"].date().isoformat()}
-
-
 def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
                         day_start: Optional[Tuple[str, str]] = None) -> Dict[str, Any]:
     """Pure. Resolve the running shift PER LINE at `bay_gio` from calendar
-    entries that were already read (one or two calendar days): each line's
-    running shift is found with shift_frame.shift_at on that line's own
-    calendar (nearest start <= now, looking back at most one day) — lines
-    are never merged into one shared earliest start. A line with no usable
-    calendar (none of its own, or only start == end segments, which
-    shift_frame drops) falls back to the K1 frame of _k1_frame. Same return
-    shape as moc_tu_sang, plus bat_dau_dt / ket_thuc_dt and 'per_line' (one
-    frame per line, each with its 'line'); the top-level fields describe
-    the earliest per-line frame so single-window callers keep a covering
-    window, while counting callers must use 'per_line'. A calendar ERROR
-    keeps the legacy behaviour: default hour with source loi_lich."""
+    entries that were already read (one or two calendar days), through
+    planner.shift_frame.current_shift_frame — the single source: a line
+    keeps its own calendar, a line with none falls back to the
+    factory-level calendar, and only a line with neither falls back to
+    the K1 frame of _k1_frame. Same return shape as moc_tu_sang, plus
+    bat_dau_dt / ket_thuc_dt and 'per_line' (one frame per line, each
+    with its 'line'); the top-level fields describe the earliest
+    per-line frame so single-window callers keep a covering window,
+    while counting callers must use 'per_line'. A calendar ERROR keeps
+    the legacy behaviour: default hour with source loi_lich."""
     entries = _calendar_entries(lich)
     loi = lich is None or any(bool(e.get("_loi")) for e in entries)
     bg = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
@@ -490,19 +470,20 @@ def current_shift_start(lich: Any, ngay: date, bay_gio: datetime,
             _sf = None
         if _sf is not None:
             moment = bg.replace(tzinfo=None)
+            rows = [r for line_rows in by_line.values() for r in line_rows]
+            frame = _sf.current_shift_frame(rows, factory=None, day=ngay, now=moment, day_start=day_start)
             for line in sorted(by_line):
-                r = _sf.shift_at(by_line[line], moment, line_id=line)
-                r = _with_open_start(r, by_line[line], moment)
-                if r.get("status") == "ok" and r.get("start") is not None:
-                    start = r["start"].replace(tzinfo=VN)
-                    end = r["end"].replace(tzinfo=VN) if r.get("end") is not None else None
-                    per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
-                                     "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
-                                     "ten_ca": r.get("shift") or "", "chua_vao_ca": start > bg,
-                                     "ngay": start.date(), "rang_sang": bg.hour < MOC_NGAY_SX_GIO,
-                                     "bat_dau_dt": start, "ket_thuc_dt": end})
-                else:
+                f = frame["factory"] if line == "" else frame["per_line"].get(line)
+                if f is None:
                     per_line.append(_k1_frame(line, bg, day_start))
+                    continue
+                start = f["start"].replace(tzinfo=VN)
+                end = f["end"].replace(tzinfo=VN) if f.get("end") is not None else None
+                per_line.append({"line": line, "gio_tu": start.strftime("%H:%M"),
+                                 "gio_den": bg.strftime("%H:%M"), "nguon": "lich",
+                                 "ten_ca": f.get("name") or "", "chua_vao_ca": start > bg,
+                                 "ngay": start.date(), "rang_sang": bg.hour < MOC_NGAY_SX_GIO,
+                                 "bat_dau_dt": start, "ket_thuc_dt": end})
     if per_line:
         main = dict(min(per_line, key=lambda f: f["bat_dau_dt"]))
         main["per_line"] = per_line
@@ -617,6 +598,27 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             logger.info("[DemSerial] current shift: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         else:
             khung_sang = moc_tu_sang(lich, ngay, bay_gio)
+            # E201: an empty calendar with a readable factory configuration
+            # starts at the configured day-start hour (K1), not at the
+            # 06:00 default. Only the 'mac_dinh' case is upgraded — a failed
+            # calendar read ('loi_lich') keeps its own note. The ask-back
+            # flag, the asked-about day and the early-morning flag come from
+            # moc_tu_sang; the ask-back flag is recomputed against the K1
+            # hour (a K1 frame never asks back on its own, but at 06:30
+            # with a 07:00 configured start the shift has not begun).
+            if khung_sang.get("nguon") == SOURCE_DEFAULT:
+                try:
+                    day_start = await factory_day_start(svc, routing, token)
+                except Exception:  # noqa: BLE001 - config unreadable: keep the default
+                    day_start = (GIO_SANG_MAC_DINH, SOURCE_DEFAULT)
+                if day_start[1] == SOURCE_FACTORY_CONFIG:
+                    ngay_moc = khung_sang.get("ngay")
+                    rang = khung_sang.get("rang_sang")
+                    khung_sang = _k1_frame("", bay_gio, day_start)
+                    bg_vn = bay_gio.astimezone(VN) if bay_gio.tzinfo is not None else bay_gio.replace(tzinfo=VN)
+                    khung_sang["chua_vao_ca"] = bg_vn.date() == ngay and bg_vn.strftime("%H:%M") <= khung_sang["gio_tu"]
+                    khung_sang["ngay"] = ngay_moc
+                    khung_sang["rang_sang"] = rang
             logger.info("[DemSerial] dau ca: %s nguon=%s", khung_sang["gio_tu"], khung_sang["nguon"])
         if khung_sang["chua_vao_ca"]:
             raise chua_vao_ca(khung_sang)
@@ -643,7 +645,20 @@ async def giai_khung(bd: Any, kt: Any, svc: Any, routing: str, token: Any):
             khung_sang["gio_den"] = gio_den
         if gio_den <= gio_tu:
             raise HoiLai("khung_dao")
-        return _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+        out = _kt.giai_khung(bd, kt, bay_gio, lich=lich, ngay=ngay if str(bd).strip().lower() == BAT_DAU_DAU_CA else None, da_kiem_tra=True)
+        # E201: the shared resolver above re-derives dau_ca from moc_tu_sang
+        # (06:00 default); when this service upgraded an empty calendar to
+        # the configured K1 hour, the returned frame carries that hour.
+        if khung_sang is not None and khung_sang.get("nguon") == SOURCE_FACTORY_CONFIG \
+                and str(bd).strip().lower() == BAT_DAU_DAU_CA:
+            ngay_out, _gio_tu, gio_den_out, khung_out = out
+            khung_out = dict(khung_out or {})
+            khung_out.update({"gio_tu": khung_sang["gio_tu"], "nguon": SOURCE_FACTORY_CONFIG,
+                              "ten_ca": khung_sang.get("ten_ca") or "",
+                              "bat_dau_dt": khung_sang.get("bat_dau_dt"),
+                              "ket_thuc_dt": khung_sang.get("ket_thuc_dt")})
+            return ngay_out, khung_sang["gio_tu"], gio_den_out, khung_out
+        return out
     except _kt.HoiLai as e:
         if e.ly_do == "khung_hong":
             raise _hoi_khung_hong(e.tham_so.get("x", ""))
@@ -856,18 +871,16 @@ _TRAM_TOI_DA = 10
 _TRAM_MA_TOI_DA = 3
 
 
-def _station_lines(dm: Any) -> Tuple[str, int]:
-    """One line per station from the loaded catalogue (workstation_name).
+def _station_groups(dm: Any) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Station groups of the loaded catalogue: (named, unnamed).
 
-    Returns (lines, rest): lines is "station - N: first 3 codes by code"
-    per station, stations sorted by name (case-insensitive), at most 10
-    lines; rest is how many stations did not fit. Rows are read through
-    thuc_the._lua_chon, which dedupes by equipment code and sorts by code,
-    so a duplicated code is counted once and the codes shown are the first
-    three by code. Machines without a workstation are grouped by equipment
-    name (their code when the name is empty too) and come last, so no
-    translated label is needed for them. The count is a bare number, so the
-    same lines render identically in vi/en/ko."""
+    A group is {"label", "codes", "first"}: label is the station name
+    (workstation_name) for a named group, or the equipment name (its code
+    when the name is empty too) for a machine without a workstation;
+    codes are the group's equipment codes in code order and first is the
+    group's first choice in that order. Rows are read through
+    thuc_the._lua_chon, which dedupes by equipment code and sorts by
+    code, so a duplicated code is counted once."""
     from app.planner import thuc_the
 
     opts = thuc_the._lua_chon(dm, list(range(len(dm))))
@@ -876,16 +889,125 @@ def _station_lines(dm: Any) -> Tuple[str, int]:
     for opt in opts:
         station = str(opt.get("station") or "").strip()
         if station:
-            grp = named.setdefault(station.casefold(), {"label": station, "codes": []})
+            grp = named.setdefault(station.casefold(), {"label": station, "codes": [], "first": opt})
         else:
             label = str(opt.get("ten") or "").strip() or str(opt.get("ma") or "")
-            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": []})
+            grp = unnamed.setdefault(label.casefold(), {"label": label, "codes": [], "first": opt})
         grp["codes"].append(str(opt.get("ma") or ""))
-    groups = sorted(named.values(), key=lambda g: g["label"].casefold())
-    groups += sorted(unnamed.values(), key=lambda g: g["label"].casefold())
+    return list(named.values()), list(unnamed.values())
+
+
+def _group_lines(groups: List[Dict[str, Any]]) -> Tuple[str, int]:
+    """(lines, rest) for station groups in the given order: one line per
+    group, "station - N: first 3 codes by code", at most 10 lines; rest
+    is how many groups did not fit. The count is a bare number, so the
+    same lines render identically in vi/en/ko."""
     lines = ["• %s — %d: %s" % (g["label"], len(g["codes"]), ", ".join(g["codes"][:_TRAM_MA_TOI_DA]))
              for g in groups[:_TRAM_TOI_DA]]
     return "\n".join(lines), max(0, len(groups) - _TRAM_TOI_DA)
+
+
+def _station_lines(dm: Any) -> Tuple[str, int]:
+    """One line per station from the loaded catalogue (workstation_name):
+    stations sorted by name (case-insensitive), machines without a
+    workstation grouped by equipment name and last (see _station_groups
+    and _group_lines)."""
+    named, unnamed = _station_groups(dm)
+    groups = sorted(named, key=lambda g: g["label"].casefold())
+    groups += sorted(unnamed, key=lambda g: g["label"].casefold())
+    return _group_lines(groups)
+
+
+_TYPE_NAME_KINDS = ("tram", "may", "cong_doan", "line")
+
+
+def _fold_words(text: Any) -> List[str]:
+    """Words of a name or phrase in comparison form (casefold, no
+    diacritics), through the domain model's single comparison function
+    (mo_hinh_mien.ten_chuan with strip_diacritics, as _dm_parent_name)."""
+    from app.dw.mo_hinh_mien import ten_chuan
+
+    return [w for w in (ten_chuan(word, strip_diacritics=True) for word in str(text or "").split()) if w]
+
+
+def _strip_type_names(phrase: str) -> str:
+    """The phrase without its type names (E201 (A)).
+
+    Reuses ticket_adapter._dm_parent_name — the E138-R3-V5 rule for a
+    catalogue parent phrase — once per object kind whose type names the
+    ontology declares (station / machine / process / line, in every
+    language of mo_hinh_mien ten_loai), repeated until nothing more
+    comes off: a leading or trailing type phrase is dropped and the rest
+    keeps its original spelling. A phrase made only of type names
+    becomes "". No type word is listed here and no pattern is built."""
+    from app.planner.ticket_adapter import _dm_parent_name
+
+    try:
+        from app.planner.domain_registry import get_registry
+
+        doc = getattr(get_registry(), "_doc", None) or {}
+    except Exception:  # noqa: BLE001 - no registry -> kind words only
+        doc = {}
+    out = phrase
+    for _ in range(4):
+        changed = False
+        for loai in _TYPE_NAME_KINDS:
+            rest = _dm_parent_name(out, loai, doc)
+            if rest is None:
+                return ""
+            if rest != out:
+                out, changed = rest, True
+        if not changed:
+            break
+    return out
+
+
+def _station_word_matches(dm: Any, phrase: str) -> List[Dict[str, Any]]:
+    """Named station groups whose name contains EVERY word of the phrase
+    (E201 (B)): comparison form on both sides, word by word — never a raw
+    substring, so a partial word ('leadwir', '1010' for '10106') matches
+    no station."""
+    words = set(_fold_words(phrase))
+    if not words:
+        return []
+    named, _unnamed = _station_groups(dm)
+    return [g for g in named if words <= set(_fold_words(g["label"]))]
+
+
+def _station_suggestions(dm: Any, phrase: str) -> Tuple[str, int]:
+    """The not-found station list ordered by name similarity (E201 (C)):
+    difflib ratio between the comparison forms of the phrase and of each
+    station name, most similar first, ties by name; machines without a
+    station stay last, as in _station_lines. Still at most 10 lines plus
+    the caller's more-stations suffix."""
+    import difflib
+
+    named, unnamed = _station_groups(dm)
+    folded = " ".join(_fold_words(phrase))
+
+    def _key(g: Dict[str, Any]) -> Tuple[float, str]:
+        ratio = difflib.SequenceMatcher(None, folded, " ".join(_fold_words(g["label"]))).ratio()
+        return (-ratio, g["label"].casefold())
+
+    return _group_lines(sorted(named, key=_key) + sorted(unnamed, key=_key))
+
+
+def _station_decision(dm: Any, phrase: str) -> Tuple[str, Any]:
+    """(kind, payload) for a named phrase against the catalogue stations.
+
+    "one" -> the matched station's first choice (the caller then runs
+    the existing single-machine flow); "many" -> (lines, rest) of the
+    matched stations only, to ask between; "none" -> (lines, rest) of
+    the suggestion list. The phrase is matched with its type names
+    stripped (E201 (A)); the suggestions score against the stripped
+    phrase, or against the phrase itself when it was only a type name."""
+    stripped = _strip_type_names(phrase)
+    matches = _station_word_matches(dm, stripped)
+    if len(matches) == 1:
+        return "one", matches[0]["first"]
+    if len(matches) > 1:
+        return "many", _group_lines(sorted(matches, key=lambda g: g["label"].casefold()))
+    return "none", _station_suggestions(dm, stripped or phrase)
 
 
 async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]:
@@ -951,21 +1073,34 @@ async def giai_may(text: Any, fac: str, doi_tuong: Any = None) -> Dict[str, Any]
             raise HoiLai("nhieu_may", ten=ten)
         if not kq.get("khong_thay"):
             if _phrases:
-                # GS E188 / V2: the user named an object phrase, but neither
-                # the KG resolver nor the catalogue resolved it — say so and
-                # list the factory's real stations, one line per station.
-                # No machine is guessed and no MES call is made. dm is
-                # always loaded here: the KG path only returns a result with
-                # a chosen machine, so reaching this branch means the
-                # catalogue path ran (or raised dm_rong first).
-                ten, con_lai = _station_lines(dm)
-                raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
-                             nha_may=thuc_the.ten_hien_thi(fac), ten=ten,
-                             hau=(lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None)
-            raise HoiLai("hoi_may")
-        goi_y = ", ".join(kq["goi_y_nha_may"])
-        raise KhongThay("khong_thay_may",
-                        goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
+                # GS E188 / V2 + E201: the user named an object phrase, but
+                # neither the KG resolver nor the machine matcher resolved
+                # it — resolve it against the catalogue stations instead:
+                # exactly one word-matching station runs the existing
+                # single-machine flow with that station's first machine,
+                # several ask between those stations only, and none lists
+                # the stations ordered by similarity to the phrase. No
+                # machine is guessed and no MES call is made on the
+                # ask-back paths. dm is always loaded here: the KG path
+                # only returns a result with a chosen machine, so reaching
+                # this branch means the catalogue path ran (or raised
+                # dm_rong first).
+                _kind, _payload = _station_decision(dm, _match_text.strip())
+                if _kind == "one":
+                    kq = {"chon": _payload, "khong_thay": False, "mo_ho": [], "nhieu": [], "goi_y_nha_may": []}
+                else:
+                    ten, con_lai = _payload
+                    _hau = (lambda lg: "\n" + ktl.cau("ds_tram_con_lai", lg, n=con_lai)) if con_lai else None
+                    if _kind == "many":
+                        raise HoiLai("multiple_stations", ten=ten, hau=_hau)
+                    raise HoiLai("tram_khong_thay", cum=_match_text.strip(),
+                                 nha_may=thuc_the.ten_hien_thi(fac), ten=ten, hau=_hau)
+            else:
+                raise HoiLai("hoi_may")
+        if kq["chon"] is None:
+            goi_y = ", ".join(kq["goi_y_nha_may"])
+            raise KhongThay("khong_thay_may",
+                            goi_y=(lambda lg: ktl.cau("ds_goi_y_nha_may", lg, ds=goi_y)) if goi_y else "")
     ma, ten = kq["chon"]["ma"], kq["chon"]["ten"]
     try:
         cd = await _cong_doan(fac_api, ma)

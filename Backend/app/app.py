@@ -24,6 +24,7 @@ from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.ai import khung_tra_loi as ktl  # BAI 56: MOT noi dung cau cho nguoi dung (vi/en/ko)
 from app.planner import planner
+from app.planner import knowledge_gap
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
@@ -4465,6 +4466,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.info("[GopY] %s", str(user_input)[:200])
 
         if _tuyen == "chat":
+            # KHOAN-410A: how-to turn with no knowledge source -> fixed sentence, no LLM chat call
+            gap_body = knowledge_gap.gap_response(tool_plan, _khung_dt, locale, user_input, session_id)
+            if gap_body is not None:
+                await context_manager.save_message(session_id=session_id, role="assistant", content=gap_body["chat_text"])
+                return JSONResponse(content=gap_body)
             # Bo chon tra chat: nguon giu nhu cu de cham diem / giao dien khong doi ("gate" khi tin hieu yeu)
             _nguon_chat = _dt.get("nguon") or ("gate" if _needs_rewriter_ok else "rewriter")
             if _nguon_chat == "gate" and not rewrite_meta:
