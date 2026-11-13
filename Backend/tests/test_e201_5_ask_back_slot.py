@@ -1,0 +1,394 @@
+# -*- coding: utf-8 -*-
+'''KHOAN-E201-5-HOI-LAI-O-THIEU-V1: a clarify reply that asks for a slot other than the period (line, code) must carry that slot as its missing list, so the turn record names the asked slot instead of the ['period'] fallback and the answering turn keeps the asked question period frame (frame_from_pending). Chains of 2 turns per session through /analyze, fake selector tickets scripted as prod answered them, fake MES / warehouse made up (E54): (1) deep-dive yesterday without a line -> L1 payload and record name the line slot (its answering turn is blocked upstream of this package's files, see XONG); (2) an ambiguous approved name ('main box', 5 material codes at FAC01 in the real name map) with a period -> L2 picks a code and keeps yesterday; (3) a trace without a code -> L1 payload and record name the code slot, L2 traces the given code; (control) a genuine period question still records ['period']. Run: python tests/test_e201_5_ask_back_slot.py (from Backend).'''
+import os as _os_ga, sys as _sys_ga
+_sys_ga.path.insert(0, _os_ga.path.dirname(_os_ga.path.abspath(__file__)))
+from _goi_analyze import goi_analyze  # noqa: E402
+import io, json, logging, os, sys
+from datetime import date
+from decimal import Decimal
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
+API_KEY = "khoa-thu-e201-5"
+ENV = {"BACKEND": "groq", "API_KEYS": API_KEY, "RATE_LIMIT": "100000",
+ "ALLOW_ORIGINS": "http://localhost", "PORT": "8000", "REDIS_ENABLED": "false",
+ "TOOL_SCHEMA_ENABLED": "true", "DW_READ_ENABLED": "true",
+ "DW_READ_DSN": "postgresql://sun_reader@sun_dw:5432/sun_core", "DW_READER_PASSWORD": "Pw!e2015#x",
+ "MES_FACTORY_BASE_URLS": json.dumps({"TMS": "http://172.17.0.1:19083", "DJVN": "http://172.17.0.1:19084"}),
+ "EXTERNAL_API_BASE_URL": "http://khong-duoc-dung:1", "EXTERNAL_API_PREFIX": "/api/rest/v1",
+ "EXTERNAL_API_TOKEN": "tokE2015-DichVu", "DATABASE_ENABLED": "false",
+ "DATABASE_URL": "postgresql://be2015:x@127.0.0.1:1/khong_co"}
+SAVED = {k: os.environ.get(k) for k in ENV}
+os.environ.update(ENV)
+import types as _types_ga
+_stub = _types_ga.ModuleType("app.ai.groq_keys")
+_stub.GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+_stub.has_keys = lambda: False
+async def _nope_ga(*a, **k):
+    raise RuntimeError("e201-5: Groq must not be called except selector")
+def _nope_sync_ga(*a, **k):
+    raise RuntimeError("e201-5: Groq must not be called except selector")
+_stub.chat_async = _nope_ga
+_stub.chat_sync = _nope_sync_ga
+_stub.soonest_wait = lambda: 0.0
+_stub.status = lambda: {}
+_stub.keys_overview = lambda: []
+sys.modules["app.ai.groq_keys"] = _stub
+from fastapi.testclient import TestClient  # noqa: E402
+from app import app as appmod  # noqa: E402
+from app import history  # noqa: E402
+from app.adapters import dw_reader, mes_gateway  # noqa: E402
+from app.adapters import supply_service as ss  # noqa: E402
+from app.ai import groq_keys, llm_router, synthesis  # noqa: E402
+from app.cache import redis_cache  # noqa: E402
+from app.dw import gio_vn  # noqa: E402
+from app.dw import hoi_sau as hs  # noqa: E402
+from app.planner import tool_selector as ts  # noqa: E402
+from app.planner import context_manager as cm_mod  # noqa: E402
+from app.planner import thuc_the as tt  # noqa: E402
+import _fake_selector as fs  # noqa: E402
+fails = 0
+total = 0
+def check(name, cond):
+    global fails, total
+    total += 1
+    if cond:
+        print("OK  ", name)
+    else:
+        fails += 1
+        print("SAI ", name)
+class FakeCache:
+    def __init__(self):
+        self.store, self.ttl = {}, {}
+    async def get(self, key):
+        return self.store.get(key)
+    async def set(self, key, value, ttl=3600):
+        self.store[key] = json.loads(json.dumps(value, ensure_ascii=False))
+        self.ttl[key] = ttl
+    async def delete(self, key):
+        self.store.pop(key, None)
+EXCH = {}
+async def fake_record_exchange(**kw):
+    EXCH.setdefault(kw.get("session_id"), []).append({"question": kw.get("question"), "turn_record": kw.get("turn_record"), "chat_text": str((kw.get("payload") or {}).get("chat_text") or "")})
+class Ctx:
+    by_sid = {}
+    async def get_or_create_conversation(self, **kw):
+        return 1
+    luu = {}
+    async def save_message(self, **kw):
+        Ctx.luu.setdefault(kw.get("session_id"), []).append(
+            {"role": kw.get("role"), "content": kw.get("content")})
+    async def recent_turns(self, session_id, user_id=None, limit=3, exclude_request_id=None):
+        out = []
+        for e in EXCH.get(session_id, [])[-limit:]:
+            out.append({"question": e.get("question"), "answer": {"turn_record": e.get("turn_record"), "chat_text": e.get("chat_text")}})
+        return out
+    async def get_context(self, session_id):
+        return dict(Ctx.by_sid.get(session_id, {}))
+    async def update_context(self, session_id, updates):
+        cur = Ctx.by_sid.setdefault(session_id, {})
+        for k, v in (updates or {}).items():
+            if v is None:
+                cur.pop(k, None)
+            else:
+                cur[k] = v
+        return True
+    async def merge_context_with_request(self, session_id, request):
+        return request
+    async def extract_and_save_context(self, session_id, semantic_plan, execution_plan):
+        from app.planner.context_manager import next_data_topic, next_scope_frame
+        semantic_plan = semantic_plan or {}
+        execution_plan = execution_plan or {}
+        _la_du_lieu = execution_plan.get("entity") != "catalogue"
+        filters = execution_plan.get("filters") or {}
+        updates = {}
+        if _la_du_lieu and filters.get("factoryCode"):
+            updates["factory_code"] = filters["factoryCode"]
+        else:
+            _params = execution_plan.get("params") if isinstance(execution_plan.get("params"), dict) else {}
+            if _la_du_lieu and _params.get("factoryCode"):
+                updates["factory_code"] = _params["factoryCode"]
+        _fcs = execution_plan.get("_pham_vi_nha_may")
+        if _la_du_lieu:
+            updates["factory_codes"] = [str(x) for x in _fcs] if isinstance(_fcs, (list, tuple)) and len(_fcs) > 1 else []
+        sem_tr = ((semantic_plan.get("params") or {}).get("time_range") or {})
+        time_from = execution_plan.get("from") or filters.get("from") or (sem_tr.get("from") if isinstance(sem_tr, dict) else None)
+        time_to = execution_plan.get("to") or filters.get("to") or (sem_tr.get("to") if isinstance(sem_tr, dict) else None)
+        if _la_du_lieu and time_from:
+            updates["last_time_from"] = str(time_from)
+        if _la_du_lieu and time_to:
+            updates["last_time_to"] = str(time_to)
+        if _la_du_lieu and execution_plan.get("entity"):
+            updates["last_entity"] = execution_plan["entity"]
+        if _la_du_lieu and execution_plan.get("metrics"):
+            updates["last_metrics"] = execution_plan["metrics"]
+        if _la_du_lieu and execution_plan.get("group_by"):
+            gb = execution_plan["group_by"]
+            updates["last_group_by"] = gb if isinstance(gb, list) else [gb]
+        try:
+            from app.planner.tool_selector import khung_luot
+            _khung = khung_luot()
+        except Exception:
+            _khung = None
+        _cur = Ctx.by_sid.get(session_id) or {}
+        if _la_du_lieu:
+            updates["last_scope_frame"] = next_scope_frame(_cur.get("last_scope_frame"), _khung, "data")
+        _lc = filters.get("lineCodes") or ([filters["lineCode"]] if filters.get("lineCode") else [])
+        if _la_du_lieu:
+            updates["line_codes"] = list(_lc) if isinstance(_lc, (list, tuple)) else [_lc]
+        if filters.get("modelCodes"):
+            updates["model_codes"] = filters["modelCodes"]
+        if filters.get("processTypes"):
+            updates["process_types"] = filters["processTypes"]
+        if _la_du_lieu:
+            updates["data_topic"] = next_data_topic(_cur.get("data_topic"), {
+                "loai": "data",
+                "last_entity": updates.get("last_entity"),
+                "factory_code": updates.get("factory_code"),
+                "factory_codes": updates.get("factory_codes"),
+                "last_time_from": updates.get("last_time_from"),
+                "last_time_to": updates.get("last_time_to"),
+                "last_group_by": updates.get("last_group_by"),
+                "line_codes": updates.get("line_codes"),
+                "model_codes": updates.get("model_codes"),
+                "process_types": updates.get("process_types"),
+                "last_metrics": updates.get("last_metrics"),
+                "pham_vi": (updates.get("last_scope_frame") or {}).get("pham_vi"),
+                "doi_tuong": (_khung or {}).get("doi_tuong") if isinstance(_khung, dict) else None,
+            })
+        if updates:
+            await self.update_context(session_id, updates)
+        return None
+class Groq:
+    plan = None
+    asked = []
+    @staticmethod
+    async def chat_async(payload, timeout):
+        msgs = payload.get("messages") or []
+        if msgs and fs.is_selector_call(payload) and Groq.plan is not None:
+            Groq.asked.append(str(msgs[-1].get("content")))
+            plan = Groq.plan(fs.question_of(payload)) if callable(Groq.plan) else Groq.plan
+            return {"choices": [{"message": {"content": json.dumps(plan)}}]}
+        raise RuntimeError("e201-5: no LLM call except tool selection")
+TODAY = gio_vn.hom_nay().isoformat()
+YESTERDAY = (gio_vn.hom_nay() - __import__("datetime").timedelta(days=1)).isoformat()
+MES_ROWS = [[]]
+async def fake_request(method, url, **kw):
+    if str(url).endswith(ss.TOKEN_CHECK_PATH):
+        return mes_gateway.CachedResponse(200, json.dumps({"data": [{"material": {"code": "M1", "name": "m1"}, "currentQty": 1}]}))
+    if "productionOrder" in str(url):
+        return mes_gateway.CachedResponse(200, json.dumps({"data": MES_ROWS[0], "totalElements": len(MES_ROWS[0])}))
+    return mes_gateway.CachedResponse(200, json.dumps({"data": []}))
+async def fake_intent(query):
+    return {"intent": "statistic", "source": "e2015"}
+async def fake_none(*a, **kw):
+    return None
+async def fake_analysis(**kw):
+    return "fake comment"
+def fake_route(messages, *a, **kw):
+    return "FAKE ANSWER"
+def run_gia(chi_so, mode="du"):
+    def run(sql, params):
+        if sql == hs.sql_cham_diem(chi_so):
+            rows = [("mau", None, None, True, 1000, 10, 1000), ("mau", None, None, False, 4000, 28, 4000)]
+            if chi_so == "loi":
+                rows += [("tu", "symptom", "S1", True, 50, 5, None), ("tu", "symptom", "S1", False, 40, 4, None),
+                         ("tu", "symptom", "S2", True, 5, 1, None), ("tu", "symptom", "S2", False, 40, 4, None)]
+            else:
+                rows += [("tu", "equipment", "E1", True, 120, 4, None), ("tu", "equipment", "E1", False, 60, 2, None)]
+            return rows
+        if sql == hs.sql_lich():
+            return [(date(2026, 9, 1), True, 480, "A,B", 30, 2, 3, 12, "A", 500)]
+        return []
+    return run
+class Kho:
+    calls = []
+    @staticmethod
+    async def snapshot_date(factory):
+        Kho.calls.append(("snap", factory))
+        return gio_vn.hom_nay()
+    @staticmethod
+    async def hoi_sau(factory, chi_so, line_code, model, d0, d1):
+        Kho.calls.append(("hoi_sau", factory, chi_so, line_code, model, d0, d1))
+        out = hs.phan_tich(factory, chi_so, 50, model, d0, d1, run_gia(chi_so))
+        out["line_code"] = line_code
+        return out
+    @staticmethod
+    async def truy_vet(factory, chieu, ma, ten="label_no", tran=None):
+        Kho.calls.append(("truy_vet", factory, chieu, ma, ten))
+        return {"trang_thai": "khong_tim_thay", "ly_do": "ma khong co trong kho gia"}
+FAKE_MACHINES = [{"factory": "TMS", "equipment_code": "TMS-023-0001", "equipment_name": "Plasma 1A", "equipment_class_name": "Plasma cleaning M/C", "state": "RUNNING"}]
+async def _fake_machines(factory):
+    return [dict(m) for m in FAKE_MACHINES]
+async def _fake_rights(factory):
+    return []
+FC = FakeCache()
+RC = redis_cache.cache
+REAL = {"get": RC.get, "set": RC.set, "delete": RC.delete, "has_keys": groq_keys.has_keys,
+ "chat_async": groq_keys.chat_async, "ENABLED": ts.ENABLED, "parse": appmod.intent_parser.parse,
+ "ctx": appmod.context_manager, "record": history.record_exchange, "route": llm_router.route_llm,
+ "analysis": synthesis.generate_analysis, "request": mes_gateway.request,
+ "machines": tt.nap_danh_muc_may, "rights": tt.nha_may_co_quyen,
+ "snap": dw_reader.snapshot_date, "hoi_sau": dw_reader.hoi_sau, "truy_vet": dw_reader.truy_vet}
+def install():
+    groq_keys.has_keys = lambda: True
+    fs.install(lambda q: Groq.plan(q) if callable(Groq.plan) else Groq.plan)
+    ts.ENABLED = True
+    appmod.intent_parser.parse = fake_intent
+    _ctx = Ctx()
+    appmod.context_manager = _ctx
+    cm_mod.context_manager = _ctx
+    history.record_exchange = fake_record_exchange
+    llm_router.route_llm = fake_route
+    synthesis.generate_analysis = fake_analysis
+    mes_gateway.request = fake_request
+    tt.nap_danh_muc_may = _fake_machines
+    tt.nha_may_co_quyen = _fake_rights
+    dw_reader.snapshot_date = Kho.snapshot_date
+    dw_reader.hoi_sau = Kho.hoi_sau
+    dw_reader.truy_vet = Kho.truy_vet
+    RC.get, RC.set, RC.delete = FC.get, FC.set, FC.delete
+def restore():
+    RC.get, RC.set, RC.delete = REAL["get"], REAL["set"], REAL["delete"]
+    groq_keys.has_keys = REAL["has_keys"]
+    groq_keys.chat_async = REAL["chat_async"]
+    ts.ENABLED = REAL["ENABLED"]
+    appmod.intent_parser.parse = REAL["parse"]
+    appmod.context_manager = REAL["ctx"]
+    cm_mod.context_manager = REAL["ctx"]
+    history.record_exchange = REAL["record"]
+    llm_router.route_llm = REAL["route"]
+    synthesis.generate_analysis = REAL["analysis"]
+    mes_gateway.request = REAL["request"]
+    tt.nap_danh_muc_may = REAL["machines"]
+    tt.nha_may_co_quyen = REAL["rights"]
+    dw_reader.snapshot_date = REAL["snap"]
+    dw_reader.hoi_sau = REAL["hoi_sau"]
+    dw_reader.truy_vet = REAL["truy_vet"]
+    for k, v in SAVED.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+client = TestClient(appmod.app, raise_server_exceptions=False)
+def ask(text, plan, sid, factory="TMS", locale="vi"):
+    Groq.plan, Groq.asked = plan, []
+    fs.CALLS.clear()
+    for k in [k for k in FC.store if k.startswith("toolsel:")]:
+        FC.store.pop(k, None)
+    ctx = {"locale": locale, "session_id": sid}
+    if factory:
+        ctx["factoryCode"] = factory
+    r = goi_analyze(client, "/analyze", json={"input": text, "context": {"mesToken": "token-test-e2015", **ctx}}, headers={"Authorization": "Bearer " + API_KEY})
+    try:
+        return r.status_code, r.json()
+    except Exception:
+        return r.status_code, {}
+def _reset(sid):
+    EXCH.pop(sid, None)
+    Ctx.by_sid.pop(sid, None)
+    Ctx.luu.pop(sid, None)
+    FC.store.clear()
+    MES_ROWS[0] = []
+    Kho.calls = []
+def _rec(sid, idx):
+    ex = EXCH.get(sid, [])
+    return (ex[idx].get("turn_record") or {}) if len(ex) > idx else {}
+def _filters(body):
+    return ((body.get("decision") or {}).get("filters") or {})
+def _prod_rows():
+    return [{"planDate": TODAY, "line": {"code": "BA01", "name": "BA01"}, "planQty": 100,
+             "actualQty": 90, "defectQty": 0, "prodStatus": {"code": "DONE"},
+             "process": {"code": "P"}, "tactTime": 1}]
+_YDAY = fs.calendar("hôm qua", "ngay", "truoc")
+def _tv_ticket(ma=None):
+    # Ticket-shaped reply, as prod's selector answers a trace (ticket_adapter
+    # fills args.ma from the ticket's own object; a plan-shaped reply never
+    # reaches the adapter). L1 carries yesterday; the code answer carries none.
+    tg = {"kieu": "ky_lich", "nguyen_van": "hôm qua", "don_vi": "ngay", "vi_tri": "truoc",
+          "so_nguyen_van": "", "ngay_nguyen_van": "", "thang_nguyen_van": "", "nam_nguyen_van": "",
+          "bat_dau": "", "ket_thuc": "", "gio_bat_dau_nguyen_van": "", "gio_ket_thuc_nguyen_van": "",
+          "ca_nguyen_van": "", "tu_nguyen_van": "", "den_nguyen_van": ""}
+    if ma:
+        tg = dict(tg, kieu="khong_co", nguyen_van="", don_vi="", vi_tri="")
+    t = {"loai_cau": "du_lieu", "cong_cu": "truy_vet", "chi_so": [], "y_dinh": "",
+         "nha_may": "TMS", "nha_may_nguyen_van": "TMS", "thoi_gian": tg,
+         "doi_tuong": [], "pham_vi": [], "chia_theo": [],
+         "sap_xep": {"chieu": "", "so_luong_nguyen_van": ""},
+         "phep_tinh": {"loai": "", "muc_tieu_nguyen_van": ""},
+         "hien_thi": {"ten_ma": "", "bieu_do": "", "an_cot": []},
+         "tham_chieu": "cau_truoc" if ma else "khong", "thieu": [],
+         "nguong": {"che_do": "", "nguyen_van": []}, "chua_hieu": []}
+    if ma:
+        t["doi_tuong"] = [{"loai": "nhan", "nguyen_van": ma}]
+    return t
+def _no_period(code_text):
+    return {"kieu": "khong_co", "nguyen_van": code_text}
+TICKETS = {
+    "vì sao lỗi hôm qua tăng?": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi"}, period=_YDAY),
+    "RA01": fs.data("hoi_sau", {"factory": "TMS", "chi_so": "loi", "line": "RA01"}, period=_no_period("RA01"), tham_chieu_cau_truoc=True),
+    "sản lượng main box hôm qua": fs.data("san_luong", {"factory": "TMS"}, period=_YDAY, doi_tuong=[{"nguyen_van": "main box", "loai": "vat_tu"}]),
+    "10106-PB1-A": fs.data("san_luong", {"factory": "TMS"}, period=_no_period("10106-PB1-A"), tham_chieu_cau_truoc=True, doi_tuong=[{"nguyen_van": "10106-PB1-A", "loai": "vat_tu"}]),
+    "truy vết nhãn hôm qua": _tv_ticket(),
+    "LBL-FAKE-001": _tv_ticket(ma="LBL-FAKE-001"),
+    "sản lượng tms": fs.data("san_luong", {"factory": "TMS"}),
+}
+def reply_for(q):
+    return TICKETS.get(q)
+def sc_hoi_sau_line():
+    sid = "e2015-hs"
+    _reset(sid)
+    c1, b1 = ask("vì sao lỗi hôm qua tăng?", reply_for, sid)
+    check("HS L1 clarify hoi_sau_line (%s %s)" % (c1, (b1.get("intent") or {})),
+          c1 == 200 and (b1.get("intent") or {}).get("source") == "hoi_sau_line")
+    check("HS L1 payload missing == [line] (%s)" % (b1.get("missing"),), b1.get("missing") == ["line"])
+    check("HS L1 record asked_back_missing == [line] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
+          _rec(sid, 0).get("asked_back_missing") == ["line"])
+    # L2 execution is not asserted here: on the root the deep-dive rule path
+    # never records a symbolic period frame and its plan builder reads only
+    # the raw text / session period, so an answering turn cannot inherit
+    # yesterday within this package's owned files (see XONG / CAN-S2).
+def sc_ten_goi():
+    sid = "e2015-tg"
+    _reset(sid)
+    MES_ROWS[0] = _prod_rows()
+    c1, b1 = ask("sản lượng main box hôm qua", reply_for, sid)
+    check("TG L1 clarify needs_name (%s %s %s)" % (c1, (b1.get("intent") or {}), b1.get("needs_name")),
+          c1 == 200 and b1.get("needs_name") is True and (b1.get("decision") or {}).get("mode") == "clarify")
+    check("TG L1 payload missing == [ma] (%s)" % (b1.get("missing"),), b1.get("missing") == ["ma"])
+    check("TG L1 record asked_back_missing == [ma] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
+          _rec(sid, 0).get("asked_back_missing") == ["ma"])
+    c2, b2 = ask("10106-PB1-A", reply_for, sid)
+    f2 = _filters(b2)
+    check("TG L2 runs with yesterday period (%s %s %s)" % (c2, (b2.get("intent") or {}), f2),
+          c2 == 200 and not b2.get("needs_period") and str(f2.get("from") or "")[:10] == YESTERDAY and str(f2.get("to") or "")[:10] == YESTERDAY)
+def sc_truy_vet():
+    sid = "e2015-tv"
+    _reset(sid)
+    c1, b1 = ask("truy vết nhãn hôm qua", reply_for, sid)
+    check("TV L1 clarify truy_vet_ma (%s %s)" % (c1, (b1.get("intent") or {})),
+          c1 == 200 and (b1.get("intent") or {}).get("source") == "truy_vet_ma")
+    check("TV L1 payload missing == [ma] (%s)" % (b1.get("missing"),), b1.get("missing") == ["ma"])
+    check("TV L1 record asked_back_missing == [ma] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
+          _rec(sid, 0).get("asked_back_missing") == ["ma"])
+    c2, b2 = ask("LBL-FAKE-001", reply_for, sid)
+    tv_calls = [c for c in Kho.calls if c[0] == "truy_vet"]
+    check("TV L2 traces the given code, no ask-back (%s %s %s)" % (c2, (b2.get("intent") or {}), tv_calls),
+          c2 == 200 and (b2.get("intent") or {}).get("source") == "truy_vet" and any(c[3] == "LBL-FAKE-001" for c in tv_calls))
+def sc_period_control():
+    sid = "e2015-per"
+    _reset(sid)
+    c1, b1 = ask("sản lượng tms", reply_for, sid)
+    check("PER L1 clarify needs_period (%s %s)" % (c1, b1.get("needs_period")), c1 == 200 and b1.get("needs_period") is True)
+    check("PER L1 record asked_back_missing == [period] (%s)" % (_rec(sid, 0).get("asked_back_missing"),),
+          _rec(sid, 0).get("asked_back_missing") == ["period"])
+try:
+    logging.getLogger().setLevel(logging.WARNING)
+    install()
+    sc_hoi_sau_line()
+    sc_ten_goi()
+    sc_truy_vet()
+    sc_period_control()
+finally:
+    restore()
+print("%s — %d loi / %d ca" % ("CO LOI" if fails else "DAT", fails, total))
+sys.exit(1 if fails else 0)
