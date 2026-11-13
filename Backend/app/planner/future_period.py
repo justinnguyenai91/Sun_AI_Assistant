@@ -64,3 +64,33 @@ def future_start_hour(tool_plan, today):
         return None
     from .kieu_thoi_gian import _gio_khung
     return _hhmm(_gio_khung(tg.get("gio_bat_dau_nguyen_van"), tg.get("nguyen_van")))
+
+
+def future_start(tool_plan, today):
+    """(normalized 'HH:MM', ISO day) of the ticket's future hour frame,
+    else None (E216b). Today's intraday frame -> (hour, today); a single
+    FUTURE day carrying a start hour -> (hour, that day from the ticket's
+    from/to); anything else (no hour, a multi-day period) -> None."""
+    if not isinstance(tool_plan, dict):
+        return None
+    today_s = str(today or "")[:10]
+    if not today_s:
+        return None
+    hour = future_start_hour(tool_plan, today_s)
+    if hour:
+        return (hour, today_s)
+    khung = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else {}
+    tg = khung.get("thoi_gian") if isinstance(khung.get("thoi_gian"), dict) else {}
+    tr = tool_plan.get("time_result") if isinstance(tool_plan.get("time_result"), dict) else {}
+    args = tool_plan.get("args") if isinstance(tool_plan.get("args"), dict) else {}
+    frm = str(args.get("from") or tr.get("from") or "")[:10]
+    to = str(args.get("to") or tr.get("to") or "")[:10]
+    if not frm or frm != to or frm <= today_s:
+        return None  # only a single future day; month/year spans keep the old sentence
+    hour = _hhmm(tr.get("gio_tu")) or _hhmm(args.get("gio_tu")) or _hhmm(tg.get("gio_tu"))
+    if not hour:
+        if str(tg.get("kieu") or "") != "trong_ngay" or str(tg.get("bat_dau") or "") not in ("", "gio"):
+            return None
+        from .kieu_thoi_gian import _gio_khung
+        hour = _hhmm(_gio_khung(tg.get("gio_bat_dau_nguyen_van"), tg.get("nguyen_van")))
+    return (hour, frm) if hour else None

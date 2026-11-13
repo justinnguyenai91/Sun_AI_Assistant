@@ -94,13 +94,19 @@ def unit_part():
          "time_result": {"from": "2026-12-01", "to": "2026-12-31", "phrase": "tháng sau", "gio_tu": "19:00"}}
     r = _cau_ky_tuong_lai("vi", DAY, p) or ""
     check("unit month frame keeps old sentence", "tháng sau" in r and "hôm qua" not in r, r)
-    # A future day with an hour is not 'today': the old sentence stays.
+    # E216b: a future DAY with an hour names the normalized hour + the day
+    # from the ticket (14/11), never the raw phrase, never 'yesterday'.
     p = intraday_plan("7h toi", "7h toi ngay mai",
                       args={"from": "2026-11-14", "to": "2026-11-14"},
                       time_result={"from": "2026-11-14", "to": "2026-11-14", "phrase": "7h toi ngay mai"})
     p["khung"]["thoi_gian"]["ngay"]["vi_tri"] = "sau"
     r = _cau_ky_tuong_lai("vi", DAY, p) or ""
-    check("unit tomorrow frame keeps old sentence", "hôm qua" not in r, r)
+    check("unit tomorrow names hour + ticket day", "19:00" in r and "14/11" in r, r)
+    check("unit tomorrow no yesterday / raw / year tip", "hôm qua" not in r and "7h toi" not in r and "năm nay" not in r, r)
+    r = _cau_ky_tuong_lai("en", DAY, p) or ""
+    check("unit tomorrow en names hour + day", "19:00" in r and "14/11" in r and "yesterday" not in r, r)
+    r = _cau_ky_tuong_lai("ko", DAY, p) or ""
+    check("unit tomorrow ko names hour + day", "19:00" in r and "14/11" in r and "어제" not in r, r)
 
 
 # --- end to end through POST /analyze -------------------------------------
