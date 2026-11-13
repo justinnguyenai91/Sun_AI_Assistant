@@ -120,7 +120,7 @@ sections:
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.2
         source: "B-hỏi lại"
-        text: "After an ask-back, a message giving only the asked value, a period, factory or filter continues the asked question: `du_lieu`, same tool, factory and filters, plus the new value, even if the asked value is still missing. A new question or chat (another metric, object or topic) ignores the ask-back."
+        text: "After an ask-back, a message giving only a period, factory or filter continues the asked question: `du_lieu`, same tool, factory and filters, plus the new value, even if the asked value is still missing. A new question or chat (another metric, object or topic) ignores the ask-back."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
       - id: R4.3
         source: "GS E112; GS E121"
