@@ -189,7 +189,7 @@ VIET_NGOAI_LE = {
     ('app/dw/bat_thuong.py', 'kiem_ky'): (4, 'LOG'),
     ('app/dw/bat_thuong.py', 'kiem_rows'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', 'main'): (2, 'LOG'),
-    ('app/dw/build_core.py', '<module>'): (43, 'LOG'),  # 4.4: + SQL date expr of fact_scan_all_process; KHOAN-412: + GO_LIVE_OWN fact_shift_workforce
+    ('app/dw/build_core.py', '<module>'): (44, 'LOG'),  # 4.4: + SQL date expr of fact_scan_all_process; KHOAN-412: + GO_LIVE_OWN fact_shift_workforce; KHOAN-76: + GO_LIVE_OWN fact_serial_lot
     ('app/dw/build_core.py', '_cal_fix_check'): (3, 'LOG'),
     ('app/dw/build_core.py', '_cal_fix_keys_sql'): (1, 'LOG'),
     ('app/dw/build_core.py', '_check_calendar'): (1, 'LOG'),
@@ -387,6 +387,8 @@ VIET_NGOAI_LE = {
     ('app/dw/truy_vet.py', 'nguoc'): (4, 'LOG'),
     ('app/dw/truy_vet.py', 'xuoi'): (6, 'LOG'),
     ('app/dw/truy_vet_serial.py', 'serial_chain'): (2, 'LOG'),  # KHOAN-412: status reason, not shown to the user
+    ('app/dw/truy_vet_lot.py', '<module>'): (1, 'LOG'),  # KHOAN-76: DEFECT_UNKNOWN_NOTE, data-layer note, not shown to the user
+    ('app/dw/truy_vet_lot.py', 'seq_gaps'): (1, 'LOG'),  # KHOAN-76: LotError message for a caller bug
     ('app/dw/xem_graph.py', '<module>'): (3, 'LOG'),
     ('app/dw/xem_graph.py', '_doc_json'): (1, 'LOG'),
     ('app/dw/xem_graph.py', 'dung_html'): (7, 'LOG'),
