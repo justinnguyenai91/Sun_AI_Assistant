@@ -96,7 +96,8 @@ def _cau_hinh_gio() -> Dict[str, Any]:
            "dau_truoc_nua": doc.get("dau_truoc_nua") or [], "don_vi_dem": doc.get("don_vi_dem") or {},
            "ngay_tuong_doi": doc.get("ngay_tuong_doi") or {}, "buoi_khac": doc.get("buoi_khac") or [],
            "dau_moc_keo_dai": doc.get("dau_moc_keo_dai") or [], "dau_ca_cum": doc.get("dau_ca_cum") or [],
-           "dau_khoang_gio": doc.get("dau_khoang_gio") or []}
+           "dau_khoang_gio": doc.get("dau_khoang_gio") or [],
+           "buoi_khong_doc": doc.get("buoi_khong_doc") or []}
     _CFG_CACHE["stamp"], _CFG_CACHE["cfg"] = _TG_CACHE.get("stamp"), cfg
     return cfg
 
@@ -642,7 +643,34 @@ def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
     hour unit and minutes (config don_vi_gio), an optional am/pm suffix or
     day-part suffix (config). Returns (HH:MM, end, marked) where marked says
     the hour carried a unit / colon / suffix (a bare number is unmarked), or
-    None when the shared hour parser cannot read it with certainty."""
+    None when the shared hour parser cannot read it with certainty, including
+    an hour standing next to a day-part word it cannot read."""
+    got = _gio_tai_chi_tiet(t, pos)
+    return None if got == _BUOI_KHONG_DOC else got
+
+
+# Marker from _gio_tai_chi_tiet: the hour stands next to a day-part word the
+# parser cannot read (config buoi_khong_doc), so it must not be read without it.
+_BUOI_KHONG_DOC = "buoi_khong_doc"
+
+
+def _ke_buoi_khong_doc(t: str, start: int, end: int) -> bool:
+    """True when a day-part word the parser cannot read (config
+    buoi_khong_doc: '10h dem', '12h trua', Korean evening / night words
+    before the hour) sits right after end or right before start."""
+    words = _cau_hinh_gio().get("buoi_khong_doc") or []
+    for _w, s, e in _cac_khop(t, words):
+        if s >= end and not t[end:s].strip():
+            return True
+        if e <= start and not t[e:start].strip():
+            return True
+    return False
+
+
+def _gio_tai_chi_tiet(t: str, pos: int) -> Any:
+    """_gio_tai, but an hour next to an unreadable day-part word returns
+    _BUOI_KHONG_DOC instead of None, so callers can tell 'ask back' apart
+    from 'no hour here'."""
     cfg = _cau_hinh_gio()
     m = re.match(r"\d{1,2}(?::\d{2})?", t[pos:])
     if not m:
@@ -682,6 +710,8 @@ def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
             end += (len(seg) - len(body)) + len(v)
             marked = True
             break
+    if _ke_buoi_khong_doc(t, pos, end):
+        return _BUOI_KHONG_DOC
     raw = t[pos:end]
     for w in sorted((str(x).strip().lower() for x in (cfg.get("dau_moc_keo_dai") or []) if str(x).strip()),
                     key=len, reverse=True):
@@ -691,6 +721,30 @@ def _gio_tai(t: str, pos: int) -> Optional[Tuple[str, int, bool]]:
     if gio is None:
         return None
     return gio, end, marked
+
+
+def _gio_khung(span: Any, cum: Any) -> Optional[str]:
+    """Hour of an intraday frame's start/end span (_parse_gio), or None when
+    the span's hour stands in the frame's own phrase (nguyen_van) next to a
+    day-part word the parser cannot read ('10h' inside '10h dem', '7시' after
+    the Korean evening word): the caller then asks back instead of reading
+    the hour without its word. Readable day-part words are NOT re-read from
+    the phrase: unaccented 'toi' is both 'toi' (evening) and 'toi' (until),
+    and only the model's span tells which one the user meant."""
+    gio = _parse_gio(span)
+    s, t = _van_ban(span), _van_ban(cum)
+    if gio is None or not s or not t:
+        return gio
+    m = re.search(r"\d", s)
+    if not m:
+        return gio
+    i = t.find(s)
+    while i >= 0:
+        pos = i + m.start()
+        if (pos == 0 or not t[pos - 1].isdigit()) and _gio_tai_chi_tiet(t, pos) == _BUOI_KHONG_DOC:
+            return None
+        i = t.find(s, i + 1)
+    return gio
 
 
 def _tien_to_buoi(t: str, pos: int) -> int:
@@ -715,8 +769,10 @@ def has_clock_hour(texts: List[str]) -> bool:
         if not t:
             continue
         for m in re.finditer(num_re, t):
-            got = _gio_tai(t, m.start())
-            if got is not None and got[2]:
+            got = _gio_tai_chi_tiet(t, m.start())
+            # An hour next to an unreadable day-part word is still a clock
+            # hour (the word marks it); it just cannot be read, so ask back.
+            if got == _BUOI_KHONG_DOC or (got is not None and got[2]):
                 return True
     return False
 
@@ -738,7 +794,10 @@ def hour_range_in_text(text: Any) -> Optional[Dict[str, Any]]:
     num_re = r"(?<![\d/])\d{1,2}(?::\d{2})?(?![\d/])"
     hours = []
     for m in re.finditer(num_re, t):
-        got = _gio_tai(t, m.start())
+        got = _gio_tai_chi_tiet(t, m.start())
+        if got == _BUOI_KHONG_DOC:
+            # Never pair the hours around an unreadable one: ask back.
+            return None
         if got is not None:
             hours.append((m.start(), got))
     for (p1, g1), (p2, g2) in zip(hours, hours[1:]):
@@ -1069,7 +1128,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
                 raise HoiLai("khung_dao")
             return _ket_qua(ngay, ngay, "trong_ngay:dau_ca-het_ca", moc["nguon"], moc["gio_tu"], het[0])
         if kt == "gio":
-            gio_den = _parse_gio(tg.get("gio_ket_thuc_nguyen_van"))
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
             if gio_den is None:
                 raise HoiLai("gio_la")
             ket_dt = datetime(ngay.year, ngay.month, ngay.day, int(gio_den[:2]), int(gio_den[3:5]), tzinfo=VN)
@@ -1100,14 +1159,14 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
             if gio_den <= gio_tu:
                 raise HoiLai("chua_vao_ca")
         elif kt == "gio":
-            gio_den = _parse_gio(tg.get("gio_ket_thuc_nguyen_van"))
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
             if gio_den is None or gio_den <= gio_tu:
                 raise HoiLai("khung_dao" if gio_den else "gio_la")
         else:
             raise HoiLai("ket_thuc_la")
         return _ket_qua(ngay, ngay, "trong_ngay:dau_ngay_lam_viec", "mac_dinh", gio_tu, gio_den)
     if bd == "gio":
-        gio_tu = _parse_gio(tg.get("gio_bat_dau_nguyen_van"))
+        gio_tu = _gio_khung(tg.get("gio_bat_dau_nguyen_van"), tg.get("nguyen_van"))
         if gio_tu is None:
             raise HoiLai("gio_la")
         if kt in ("", "bay_gio"):
@@ -1115,7 +1174,7 @@ def _doi_trong_ngay(tg: Dict[str, Any], hom_nay: date, bay_gio: datetime, lich: 
                 raise HoiLai("khung_nhieu_ngay")
             gio_den = gio_bay_gio
         elif kt == "gio":
-            gio_den = _parse_gio(tg.get("gio_ket_thuc_nguyen_van"))
+            gio_den = _gio_khung(tg.get("gio_ket_thuc_nguyen_van"), tg.get("nguyen_van"))
             if gio_den is None:
                 raise HoiLai("gio_la")
         elif kt == "het_ca":

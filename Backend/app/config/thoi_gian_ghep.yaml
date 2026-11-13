@@ -33,6 +33,13 @@ hau_to_buoi:
   am: ['sáng', 'sang', 'in the morning']
   pm: ['chiều', 'chieu', 'tối', 'toi', 'in the afternoon', 'in the evening']
 
+# buoi_khong_doc (GS E192): day-part words next to an hour that the hour parser
+# cannot turn into AM/PM with certainty ('10h dem' = 22:00 but '2h dem' = 02:00;
+# '12h trua' vs '11h trua'). An hour standing right before or after one of these
+# words is not read at all: the turn asks back, the word is never dropped.
+# Read by kieu_thoi_gian._gio_tai / _gio_khung only.
+buoi_khong_doc: ['đêm', 'dem', 'khuya', 'trưa', 'trua', 'at night', 'night', 'noon', 'midnight', '저녁', '밤']
+
 # 3.2-R v4: cac cum tu dung cho CHUAN HOA TAT DINH khung LLM that o
 # kieu_thoi_gian.doi_moc (LLM dao dong giua cac nhanh; doi_moc chuan ve mot ket qua).
 # buoi_sang: cum chi buoi sang (moc dau dau_ca theo CHO-Q2). tu_bay_gio / tu_hom_nay:
