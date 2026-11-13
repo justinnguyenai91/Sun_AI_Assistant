@@ -50,8 +50,8 @@ def docker_part():
         E = Env(tmp)
         q = E.q
         E.seed_base()
-        q("CREATE TABLE public.t_hr_employee (i_user_last_name text)")
-        q("INSERT INTO public.t_hr_employee VALUES ('Nguyen')")
+        # t_hr_employee is part of raw_dim_schema.sql since KHOAN-412: insert a person, do not recreate the table
+        E.ins("t_hr_employee", i_hr_employee_id=1, i_user_last_name="Nguyen")
         # Diem xuat phat nhu cuoi nua dau: da dung mot lan (role co, quyen dung). Khong them ca kiem o day de tong
         # so ca hai file = so ca cua bo goc
         bc.build_db(DB, "FAC01")
@@ -62,7 +62,7 @@ def docker_part():
             return r.returncode, r.stdout.strip(), r.stderr.strip()
 
         # ---- vong 3: quyen theo COT va doi tuong do sun_reader so huu (ca L6, L6b, L4b cua tester)
-        q("ALTER TABLE public.t_hr_employee ADD COLUMN i_user_sex text")
+        q("ALTER TABLE public.t_hr_employee ADD COLUMN i_user_note text")
         read_hr = "SELECT i_user_last_name FROM public.t_hr_employee LIMIT 1;"
         drop_raw = ("SET default_transaction_read_only = off; BEGIN; DROP TABLE public.t_hr_employee; "
                     "SELECT 'xoa_duoc'; ROLLBACK;")

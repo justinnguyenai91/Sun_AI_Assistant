@@ -35,8 +35,7 @@ Business rules (spec 4.12, GS E167/E168/E169, kho-du-lieu-MES section 1.I — no
 import datetime
 import os
 
-import yaml
-
+from app import yaml_chat
 from app.dw import build_core as bc
 from app.dw import truy_vet as tv
 from app.planner import shift_frame
@@ -48,7 +47,7 @@ _CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "truy_vet_s
 
 def _load_djvn_supported_lines():
     with open(_CFG_PATH, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
+        cfg = yaml_chat.nap_chat(f) or {}
     return tuple(str(x).strip() for x in (cfg.get("djvn_supported_lines") or []) if str(x).strip())
 
 

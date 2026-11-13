@@ -422,7 +422,7 @@ def docker_part():
         check("sau loi ban cu nguyen", snapshot(tms) == before)
         check("sau loi van du %d bang" % len(bc.ALL_TABLES),
               len(lr.psql("SELECT table_name FROM information_schema.tables WHERE table_schema='mes_core'", tms))
-              == len(bc.ALL_TABLES) == 35)  # B10b-0c: + fact_serial_verification (31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34); LEAD-44: + fact_scan_all_process (-> 35)
+              == len(bc.ALL_TABLES) == 38)  # B10b-0c: + fact_serial_verification (31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34); LEAD-44: + fact_scan_all_process (-> 35); KHOAN-412 / KHOAN-76: + fact_shift_workforce, fact_serial_lot, fact_serial_defect (-> 38)
         check("DJVN van dung duoc khi TMS hong", bc.main(["--dest", tmp, "--source", "DJVN"]) == 0)
         check("main ca hai: TMS hong -> 1", bc.main(["--dest", tmp]) == 1)
     finally:

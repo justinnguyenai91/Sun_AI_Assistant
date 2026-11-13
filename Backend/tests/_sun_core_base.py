@@ -53,7 +53,8 @@ def start(cname, tmp, check):
     T.seed_base()
     D.seed_base()
     D.scan(1004)  # DJVN 4 luot quet, TMS 3 -> dem phan biet duoc hai nha may
-    T.q("CREATE TABLE public.t_hr_employee (i_user_last_name text); INSERT INTO public.t_hr_employee VALUES ('Nguyen')")
+    # t_hr_employee is part of raw_dim_schema.sql since KHOAN-412: insert a person, do not recreate the table
+    T.ins("t_hr_employee", i_hr_employee_id=1, i_user_last_name="Nguyen")
     bc.build_db(DB, "FAC01")
     bc.build_db(DJVN, "DJVN1")
     return T, D

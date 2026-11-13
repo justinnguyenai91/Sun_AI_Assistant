@@ -1139,7 +1139,7 @@ def docker_part():
         # B10b-0c: + fact_serial_verification (bang moi, 31 -> 32); B10b-1a: + kg_tt_node, kg_tt_edge (-> 34)
         check("34 view core.* (B08 + 6 facts_daily_*, B09a + dim_period, B09c2a + fact_stock_period, B10b-0c + "
               "fact_serial_verification)", H.core("SELECT count(*) FROM pg_class WHERE relkind = 'v' AND relnamespace = "
-                                       "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["35"])  # LEAD-44: + fact_scan_all_process (34 -> 35 view)
+                                       "'core'::regnamespace") == [str(len(bc.ALL_TABLES))] == ["38"])  # LEAD-44: + fact_scan_all_process (34 -> 35 view); KHOAN-412 / KHOAN-76: + fact_shift_workforce, fact_serial_lot, fact_serial_defect (-> 38)
         check("view core.kg_edge theo factory %s" % sst.get("kg_edge"),
               # B40b: + 2 / + 1 canh ncc_giao_vat_tu
               sst.get("kg_edge") == {"FAC01": 55, "DJVN1": 16})

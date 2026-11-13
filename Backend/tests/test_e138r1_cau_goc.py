@@ -258,6 +258,16 @@ def _note(body):
     return str(body.get("rerun_note") or "") + " " + str(body.get("chat_text") or "")
 
 
+def _names_previous(body, question):
+    """The rerun turn names the previous question. E214: an ask-back payload
+    carries it only as the chat_text prefix (no rerun_note / rerun_question);
+    any other payload keeps rerun_question plus the note."""
+    if (body.get("intent") or {}).get("intent") == "clarify":
+        return (str(body.get("chat_text") or "").startswith("Câu trước: %s —" % question)
+                and not body.get("rerun_question") and not body.get("rerun_note"))
+    return body.get("rerun_question") == question and question in _note(body)
+
+
 def _reset(sid):
     Ctx.by_sid.pop(sid, None)
     Ctx.turns.pop(sid, None)
@@ -279,7 +289,7 @@ def sc_retry_phrases():
     check("A1 polite retry: selector asked verbatim", SEEN[-1] == "thử lại nhé")
     check("A2 polite retry: HISTORY has previous question", Q1 in (LAST_PROMPT[0] or ""))
     check("A4 polite retry with ticket flag: note names previous question",
-          b.get("rerun_question") == Q1 and Q1 in _note(b))
+          _names_previous(b, Q1))
     record_turn(sid, "thử lại nhé")
     code, b = ask("thu lai", plan_q1(flag=True), sid)
     check("A5 no-diacritics retry: selector asked verbatim", SEEN[-1] == "thu lai")
@@ -288,7 +298,7 @@ def sc_retry_phrases():
     check("A6 misspelled retry: selector asked verbatim", SEEN[-1] == "thử lịa")
     record_turn(sid, "thử lịa")
     code, b = ask("thử lại", plan_q1(), sid)
-    check("A7 exact retry without ticket flag: note still present", b.get("rerun_question") == Q1)
+    check("A7 exact retry without ticket flag: note still present", _names_previous(b, Q1))
     check("A8 retry never stores the retry phrase as previous question",
           (Ctx.by_sid.get(sid, {}).get("previous_question") or {}).get("question") == Q1)
 
@@ -300,7 +310,7 @@ def sc_supplement():
     record_turn(sid, Q1)
     code, b = ask("của nhà máy DJVN", plan_q1_djvn(flag=True), sid)
     check("B1 supplement: selector asked verbatim, nothing joined", SEEN[-1] == "của nhà máy DJVN")
-    check("B3 supplement with ticket flag: note names previous question", b.get("rerun_question") == Q1)
+    check("B3 supplement with ticket flag: note names previous question", _names_previous(b, Q1))
 
 
 def sc_ordinary():
