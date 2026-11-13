@@ -1533,6 +1533,22 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
     return out
 
 
+# E201-5: the ask-back slot a clarify reply actually asks for, keyed by its source
+# (or the profile field it asks for), in the turn_record / ask_back_reply slot
+# vocabulary. The reply carries it as "missing" so the turn record names that slot
+# instead of the ['period'] fallback. An unlisted key: no missing, old fallback.
+_CLARIFY_MISSING = {
+    "truy_vet_ma": "ma", "ten_goi": "ma", "ten_nhieu_loai": "ma", "model": "ma",
+    "ma_go_mo_ho": "ma", "ma_go_khong_danh_muc": "ma", "ma_go_khong_kiem_duoc": "ma", "ma_go_nha_may_khac": "ma",
+    "may_mo_ho": "may", "may_khong_thay": "may", "may": "may", "nhieu_line_hoi_lai": "line", "hoi_sau_line": "line", "line": "line",
+    "period": "period", "period_future": "period", "factory": "factory"}
+
+
+def _clarify_missing(source=None, field=None):
+    slot = _CLARIFY_MISSING.get(str(field or source or "").strip().lower())
+    return [slot] if slot else None
+
+
 async def _nha_may_co_quyen(fac_api: str, tool_plan) -> list:
     """Ma API cac nha may KHAC fac_api ma token nguoi hoi co quyen — mot cho duy nhat: thuc_the.nha_may_co_quyen
     (ca_nhan dung chung). Giu ten nay de test thay duoc o tang app. BAI 54 v5: nguoi hoi = khai bao, khong tham so."""
@@ -3881,6 +3897,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify" if _kq.get("clarify") else "profile", "source": "ca_nhan"},
                 "decision": {"mode": "clarify" if _kq.get("clarify") else "chat", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(field=_kb.get("loai")) if _kq.get("clarify") else None,
                 "chat_text": _kq["text"],
                 "session_id": session_id,
             })
@@ -4806,6 +4823,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "intent": {"intent": "clarify", "source": "truy_vet_ma"},
                     "decision": {"mode": "clarify", "viz": None, "target": None},
                     "planner_result": {"data": [], "count": 0},
+                    "missing": _clarify_missing("truy_vet_ma"),
                     "chat_text": ask_tv,
                     "session_id": session_id,
                 })
@@ -5122,6 +5140,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ca_nhan"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(field=_ho_so.get("truong")),
                 "needs_profile": True,
                 "profile_field": _ho_so.get("truong"),
                 "chat_text": _ho_so["hoi_lai"],
@@ -5197,6 +5216,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "chat" if _chua_ht else "clarify", "source": _nguon_mg},
                 "decision": _dec_mg,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(_nguon_mg),
                 "chat_text": _cau_mg,
                 "session_id": session_id,
             }
@@ -5249,6 +5269,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ten_goi"},
                 "decision": _dec_tg,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("ten_goi"),
                 "needs_name": bool(_opts),   # khong co ung vien (sai_loai rong) -> chi la cau bao, khong nut
                 "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
                                  for o in _opts],
@@ -5290,6 +5311,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "period_future"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("period_future"),
                 "chat_text": _tl,
                 "session_id": session_id,
             })
@@ -5305,6 +5327,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "period"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("period"),
                 "needs_period": True,
                 "chat_text": ask_p,
                 "session_id": session_id,
@@ -5331,6 +5354,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "intent": {"intent": "clarify", "source": "hoi_sau_line"},
                     "decision": {"mode": "clarify", "viz": None, "target": None},
                     "planner_result": {"data": [], "count": 0},
+                    "missing": _clarify_missing("hoi_sau_line"),
                     "chat_text": ask_l,
                     "session_id": session_id,
                 })
@@ -5484,7 +5508,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     elif _mm_plan.get("clarify"):
                         _mm_clarify = str(_mm_plan["clarify"])
                         _mm_key = {"no_period": "multi_clarify_no_period", "mixed_periods": "multi_clarify_mixed_periods", "too_many_metrics": "multi_clarify_too_many_metrics"}.get(_mm_clarify, "multi_clarify_no_period")
-                        return JSONResponse(content={"user_input": user_input, "intent": {"intent": "clarify", "source": "multi_metric"}, "decision": {"mode": "clarify", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "needs_period": _mm_clarify == "no_period", "chat_text": ktl.cau(_mm_key, locale), "session_id": session_id})
+                        return JSONResponse(content={"user_input": user_input, "intent": {"intent": "clarify", "source": "multi_metric"}, "decision": {"mode": "clarify", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "needs_period": _mm_clarify == "no_period", "missing": _clarify_missing("period") if _mm_clarify in ("no_period", "mixed_periods") else None, "chat_text": ktl.cau(_mm_key, locale), "session_id": session_id})
                     else:
                         _mm_runs = _mm_plan.get("runs") or []
                         _mm_unsup = _mm_plan.get("unsupported") or []
