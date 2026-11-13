@@ -504,6 +504,7 @@ _CAU: Dict[str, tuple] = {
     "dm_process_empty": _cau_chung("dm_process_empty"),
     # MUSE-B108: rerun / corrected-question note, via the shared text source.
     "rerun_previous": _cau_chung("rerun_previous"),
+    "rerun_clarify_prefix": _cau_chung("rerun_clarify_prefix"),
     "multi_unsupported": ("Chưa trả được: %(names)s.",
                           "Not covered yet: %(names)s.",
                           "아직 답변할 수 없습니다: %(names)s."),
