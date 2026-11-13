@@ -4978,6 +4978,32 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
             _ds_missing = None
+            # E201-1: a follow-up that only supplies a new period for a
+            # pending machine ask-back (the previous turn asked 'may' for
+            # this same tool) carries no object phrase of its own, so the
+            # asked question's phrase is restored from that turn's record
+            # into the plan frame (in place: the turn record of THIS turn
+            # is built from the same frame). The service then raises its
+            # own HoiLai for this turn (nhieu_may: the machine list and
+            # missing 'may'), instead of the generic hoi_may raised when
+            # the follow-up text alone names no machine.
+            _kh_ds0 = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
+            if isinstance(_kh_ds0, dict) and not (_kh_ds0.get("doi_tuong") or []):
+                try:
+                    _hist_ds = await context_manager.recent_turns(
+                        session_id, user_id, limit=tool_selector.context_turns())
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception:  # noqa: BLE001 - history unreadable: run the plan as-is
+                    _hist_ds = []
+                if _hist_ds:
+                    from app.planner import turn_record as _tr_ds
+                    _rec_ds = _tr_ds.record_of(_hist_ds[-1])
+                    if isinstance(_rec_ds, dict) and _rec_ds.get("question_type") == "ask_back" \
+                            and "may" in [str(_m) for _m in (_rec_ds.get("asked_back_missing") or [])] \
+                            and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
+                            and _rec_ds.get("doi_tuong"):
+                        _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
