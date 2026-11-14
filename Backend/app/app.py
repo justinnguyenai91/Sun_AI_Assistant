@@ -4828,14 +4828,22 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "session_id": session_id,
                 })
             # Factory (E138-R2 v3): args.factory (trusted) > session > UI. None -> ask back (hard rule 6), never guess.
-            _fc_tv = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
-            if not _fc_tv or not _is_fc(_fc_tv):
+            # KHOAN-412-DOC-V1 (b): for a serial trace (chain / same lot) the session
+            # factory is NOT an explicit factory: only the ticket span of THIS turn
+            # and this turn's UI factory count. Without either, the service searches
+            # BOTH production factories instead of asking back. Label / lot traces
+            # keep the old rule (session counts, else ask back).
+            if _tv_args.get("ten") == "serial_no":
+                _fc_tv = _resolve_turn_factory(tool_plan, factory_code)
+            else:
+                _fc_tv = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
+            if (not _fc_tv or not _is_fc(_fc_tv)) and _tv_args.get("ten") != "serial_no":
                 ask = _hoi_nha_may(locale)
                 await context_manager.save_message(session_id=session_id, role="assistant", content=ask)
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
             # BAI 54 v4: khong chep token vao plan; truy_vet lay token nguoi hoi tu khai bao (_analyze_chinh)
-            _plan_tv = {"filters": {"factoryCode": _fc_tv}, "args": dict(_tv_args), "locale": locale}
+            _plan_tv = {"filters": ({"factoryCode": _fc_tv} if _fc_tv else {}), "args": dict(_tv_args), "locale": locale}
             try:
                 _kq_tv = await _tvs.chay(_plan_tv)
             except _tvs.TruyVetVeDuongCu as e:
