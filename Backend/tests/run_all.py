@@ -1954,6 +1954,7 @@ UNIT = [
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
      ["tests/test_43_g3_noi.py"], ""),
+    ("KHOAN-DANHMUC-TEN — G3 catalogue sentences name the typed element (not-found via MES / no endpoint)", ["tests/test_g3_catalog_named.py"], ""),
     # MUSE-51-G2 (02/11): design 5.1 sections 3.3/3.4 - organisation frame kinds (plant/team/group/part)
     # resolve through node_resolver, frame nha_may resolved to API codes / B headquarters, flags off byte-identical
     ("MUSE-51-G2 — 5.1 frame organisation kinds + resolved factory (A11-A15)",

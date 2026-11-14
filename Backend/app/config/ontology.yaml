@@ -1405,6 +1405,8 @@ khung:
   # source; khung_tra_loi loads them from here instead of holding literals (BAI 59 ratchet).
   cau_chung:
     kg_not_in_catalog: {vi: "Phần tử này chưa có trong danh mục tới tối qua.", en: "This item was not in the catalogue as of last night.", ko: "이 항목은 어젯밤 기준으로 목록에 없었습니다."}
+    kg_catalog_not_found: {vi: "Không thấy %(typed)s trong danh mục MES của nhà máy.", en: "Could not find %(typed)s in the factory MES catalogue.", ko: "공장 MES 목록에서 %(typed)s을(를) 찾을 수 없습니다."}
+    kg_catalog_unchecked: {vi: "Sun chưa kiểm tra được %(typed)s trong danh mục MES.", en: "Sun has not been able to check %(typed)s in the MES catalogue.", ko: "Sun이 아직 MES 목록에서 %(typed)s을(를) 확인하지 못했습니다."}
     # E50: near-name suggestion and multi-match choice for the shared KG resolver (kg_station_resolver).
     kg_station_suggest: {vi: "Không có trạm %(typed)s. Có phải bạn muốn: %(suggestion)s?", en: "There is no station %(typed)s. Did you mean: %(suggestion)s?", ko: "%(typed)s 스테이션이 없습니다. 혹시 %(suggestion)s을(를) 말씀하시는 건가요?"}
     kg_ask_choose: {vi: "%(typed)s khớp nhiều trạm/máy. Bạn chọn một trong các tên sau: %(options)s", en: "%(typed)s matches several stations/machines. Please pick one: %(options)s", ko: "%(typed)s이(가) 여러 스테이션/설비와 일치합니다. 다음 중 하나를 선택해 주세요: %(options)s"}
