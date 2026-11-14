@@ -1541,9 +1541,6 @@ UNIT = [
      ["tests/test_b67_danh_muc.py"], ""),
     ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
      ["tests/test_b67_danh_muc_tester.py"], ""),
-    # ~1 s, fake logs: an out-of-dictionary segment is kept only when >= 10 distinct users name it (KHOAN-71B, E235)
-    ("7.1-B — giữ đoạn đường dẫn khi ≥ 10 người khác nhau gọi (log giả)",
-     ["tests/test_71b_segment_rule.py"], ""),
     # ~ vai s, Python thuan, 0 kho: lich su ky dong (ky truoc / 3 thang) Σ/Σ, ky so bien, 6 dot bien trong mkdtemp
     ("B65-3c lượt 3a — mốc lịch sử kỳ đóng: kỳ mở không so, kỳ trước cùng độ dài/tháng lịch, 3 tháng lịch trước "
      "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "

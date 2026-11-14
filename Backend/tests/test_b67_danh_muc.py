@@ -466,10 +466,7 @@ def chay(mod, in_ra=True) -> tuple:
         check("sql khong cot cam", not any(c in low for c in ("remote", "additional", "i_description", "i_request_id",
                                                              "select *", ".*", "mac_", "i_mac"))
               and not re.search(r"\bmac\b", low))
-        # KHOAN-71B: the segment CTE counts distinct users, so i_user_id appears twice, never outside count(DISTINCT)
-        check("sql i_user_id hai lan: dem nguoi cua doan + dat ten nguoi", low.count("i_user_id") == 2
-              and "i_user_id as nguoi" in low
-              and low.count("count(distinct case when nullif(i_page_id::text, '') is not null then i_user_id end)") == 1)
+        check("sql i_user_id mot lan, chi dat ten nguoi", low.count("i_user_id") == 1 and "i_user_id as nguoi" in low)
         bo_dem = re.sub(r"count\(distinct y\.nguoi\)|so_nguoi", "", low)
         check("sql nguoi chi trong count(DISTINCT) sau buoc agg", "nguoi" not in bo_dem.split("agg as (")[1]
               and low.count("count(distinct y.nguoi)") == 1)
@@ -481,8 +478,7 @@ def chay(mod, in_ra=True) -> tuple:
               and "SELECT coalesce(page, '(khong_trang)'), method, api, k, d, n, so_nguoi" in cuoi
               and not any(x in cuoi for x in ("duong", " q", " p,", "m[2]", "j.value", "nguoi,")))
         check("sql nguong trang / nguoi / do dai / dang ngoai tu dien trong DB",
-              "count(DISTINCT CASE WHEN nullif(i_page_id::text, '') IS NOT NULL THEN i_user_id END) >= 10" in s
-              and "agg.so_trang >= 10" in s
+              "count(DISTINCT nullif(i_page_id::text, '')) >= 10" in s and "agg.so_trang >= 10" in s
               and "agg.so_nguoi >= 10" in s and "length(g.s) <= 30" in s and "length(kv.k) <= 20" in s
               and "'^(?:%s)$'" % dm.SEG_NGOAI in s and "'^(?:%s)$'" % dm.KEY_NGOAI in s)
         check("sql luat '=' dem / gia tri rong", s.count("m[2] !~ '^='") == 2 and s.count("m[2] <> '' OR m[1] IN (") == 2)

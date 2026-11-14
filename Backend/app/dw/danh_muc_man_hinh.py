@@ -12,20 +12,18 @@ MAC, may, IP; file nay khong dua vao cau tra loi cua chatbot.
     count(DISTINCT ...).
   * Doan duong dan / ten khoa chi duoc GIU khi la "ten chung" (tester B67 L1: "/user/nguyenvana", {"nguyenvana": 1}
     trong dang ten API van la gia tri): nam trong tu dien (TU_DIEN_DOAN / TU_DIEN_KHOA, rut tu templates.yaml, adapters,
-    docs/api-mes-da-cung-cap.md) HOAC duoc >= SEGMENT_MIN_DISTINCT_USERS nguoi dung KHAC NHAU dung tren cac dong co
-    trang (KHOAN-71B, GS E235: doan dem NGUOI KHAC NHAU, khong dem man hinh / luot; khoa: xuat hien o >= NGUONG_TRANG
-    ma man hinh khac nhau hoac >= NGUONG_NGUOI nguoi). Doan duoi nguong bi bo thanh {x} (khong gop vao doan khac) va
-    duoc dem so doan bi bo. Doan dai > DOAN_MAX, khoa dai > KHOA_DAI ngoai tu dien -> bo. Con lai: doan -> {x}, khoa -> bo.
+    docs/api-mes-da-cung-cap.md) HOAC xuat hien o >= NGUONG_TRANG ma man hinh khac nhau (khoa: hoac >= NGUONG_NGUOI
+    nguoi). Doan dai > DOAN_MAX, khoa dai > KHOA_DAI ngoai tu dien -> bo. Con lai: doan -> {x}, khoa -> bo.
     Ngoai tu dien con siet dang (tester vong 2): doan khong co chu so (SEG_NGOAI — loai serial "tms-029-0001"), khoa
     khong co dau cham (KEY_NGOAI). Dong co doan / khoa giu nho nguong -> cot ngoai_tu_dien = Y: dieu phoi ra tay o L2
     truoc khi commit CSV.
-  * gop() la lop chan thu hai (dem lai so nguoi cua tung doan tren chinh ket qua SQL); kiem_file() la lop thu ba
-    tren file da ghi (--kiem chay ca tren file sua tay, cung luat dem nguoi). Lop 2/3 chi thay so nguoi TOI DA tung
-    dong (can duoi cua so nguoi rieng biet cua doan) nen co the bo bot doan SQL da giu (an toan, mat it thong tin).
+  * gop() la lop chan thu hai (dem lai so trang tren chinh ket qua SQL); kiem_file() la lop thu ba tren file da ghi
+    (--kiem chay ca tren file sua tay, cung luat dem trang). Lop 2/3 chi thay so trang / so nguoi TOI DA tung dong
+    nen co the bo bot khoa SQL da giu (an toan, mat it thong tin).
   * so_nguoi (dong va trong tham_so ten=dang:luot:nguoi) la CAN DUOI: hai nhom SQL gop lai sau chuan hoa lay max,
     khong cong duoc so nguoi rieng biet. Ghi chu nay chep vao tai lieu L2 (kho-du-lieu-MES.md).
   * Dong khong co i_page_id: nhom "(khong_trang)" theo method + api (chi dem, cung luat doan / khoa; khong tinh vao
-    nguong nguoi cua doan — nhu nguong so trang truoc day).
+    nguong so trang).
   * Luot cua chinh tai khoan Sun KHONG loai (dieu phoi 17/10): cot so_nguoi cho thay API chi mot nguoi goi.
 tach() / gop_tho() la ban Python cua CUNG luat SQL (dung chung hang so) — de test khong can Postgres.
 """
@@ -54,10 +52,6 @@ URL_MAX = 2000
 # nguong cho ten NGOAI tu dien (tester vong 2: 3 qua thap — ten nguoi dung chung vai man hinh van lot)
 NGUONG_TRANG = 10
 NGUONG_NGUOI = 10
-# KHOAN-71B (GS E235): an out-of-dictionary path segment is kept only when at least this many DISTINCT
-# users name it (hits and screens do not count). Single source for the Python rule, the SQL text and
-# the file check.
-SEGMENT_MIN_DISTINCT_USERS = 10
 DOAN_MAX = 30
 KHOA_DAI = 20
 
@@ -125,9 +119,8 @@ def doan_ten(s: str) -> bool:
     return len(s) <= DOAN_MAX and bool(re.fullmatch("(?:%s)" % SEG, s))
 
 
-def doan_giu(s: str, so_nguoi: int = 0) -> bool:
-    """Giu doan khi trong tu dien, hoac duoc >= SEGMENT_MIN_DISTINCT_USERS nguoi dung khac nhau dung."""
-    return doan_ten(s) and (s in TU_DIEN_DOAN or (so_nguoi >= SEGMENT_MIN_DISTINCT_USERS and bool(re.fullmatch(SEG_NGOAI, s))))
+def doan_giu(s: str, so_trang: int = 0) -> bool:
+    return doan_ten(s) and (s in TU_DIEN_DOAN or (so_trang >= NGUONG_TRANG and bool(re.fullmatch(SEG_NGOAI, s))))
 
 
 def khoa_dang_ten(k) -> bool:
@@ -252,25 +245,19 @@ def tach(url, param) -> tuple:
 def gop_tho(rows: list) -> list:
     """[(page, method, url, param, user)] -> dong cung dang SQL tra (tong + dem theo khoa). Ban Python cua SQL."""
     rows = [(str(p) if p else None, str(m or "").upper(), duong_tho(u), u, prm, us) for p, m, u, prm, us in rows]
-    seen_segments, segment_users, trang_khoa, nguoi_khoa = set(), {}, {}, {}
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
     caps = []
     for page, _m, duong, u, prm, us in rows:
         for s in set(duong.split("/")):
             if doan_ten(s) and page:
-                seen_segments.add(s)
-                if us is not None:
-                    segment_users.setdefault(s, set()).add(us)
+                trang_doan.setdefault(s, set()).add(page)
         c = _cap(u, prm)
         caps.append(c)
         for k, _d in c:
             if page:
                 trang_khoa.setdefault(k, set()).add(page)
             nguoi_khoa.setdefault(k, set()).add(us)
-    giu = {s for s in seen_segments if doan_giu(s, len(segment_users.get(s, ())))}
-    dropped_segments = {s for s in seen_segments if s not in giu and s not in TU_DIEN_DOAN}
-    if dropped_segments:
-        log.warning("gop_tho: bo %d doan duoi nguong %d nguoi dung khac nhau", len(dropped_segments),
-                    SEGMENT_MIN_DISTINCT_USERS)
+    giu = {s for s, ps in trang_doan.items() if doan_giu(s, len(ps))}
     kgiu = {k for k in nguoi_khoa if khoa_giu(k, len(trang_khoa.get(k, ())), len(nguoi_khoa[k]))}
     tot, keys = {}, {}
     for (page, method, duong, _u, _p, us), c in zip(rows, caps):
@@ -312,8 +299,7 @@ def _sql_dang(v: str) -> str:
 
 
 def sql_danh_muc(moc: str, rel: str = "t_user_action_log", ngay: int = NGAY, timeout: int = TIMEOUT) -> str:
-    """Mot cau, gop dem ngay trong DB, doc rel HAI lan: (1) dem so nguoi dung khac nhau cua tung doan duong dan
-    (chi i_url; nguoi chi qua count(DISTINCT ...) tren cac dong co i_page_id, nhu (2) dem so trang / nguoi cua khoa),
+    """Mot cau, gop dem ngay trong DB, doc rel HAI lan: (1) dem so trang cua tung doan duong dan (chi i_url, i_page_id),
     (2) mot lan quet tinh api + tach khoa cho tung dong, gop hai buoc (bo dem nguoi trung truoc) bang GROUPING SETS.
     Khong MATERIALIZED dong tho (tester vong 2: i_param 11,6 trieu dong -> hang chuc GB dia tam tren server dung
     chung); chi doan (vai nghin dong) va agg (da gop) duoc giu tam. Nguoi dung chi di qua count(DISTINCT): khong co cot
@@ -330,8 +316,7 @@ WITH doan AS MATERIALIZED (
   WHERE @DK@ AND g.s ~ '^(?:@SEG@)$' AND length(g.s) <= @DMAX@
   GROUP BY g.s
   HAVING g.s IN (@TD_DOAN@)
-      OR (count(DISTINCT CASE WHEN nullif(i_page_id::text, '') IS NOT NULL THEN i_user_id END) >= @SEG_MIN_USERS@
-          AND g.s ~ '^(?:@SEG_NGOAI@)$')),
+      OR (count(DISTINCT nullif(i_page_id::text, '')) >= @NTRANG@ AND g.s ~ '^(?:@SEG_NGOAI@)$')),
 x AS NOT MATERIALIZED (
   SELECT u.page, u.method, u.api, u.nguoi, kv.k, kv.d
   FROM (
@@ -390,8 +375,7 @@ ROLLBACK;
                  ("@DUONG@", _sql_duong("i_url")), ("@DANG_M@", _sql_dang("m[2]")),
                  ("@DANG_J@", _sql_dang("(j.value #>> '{}')")), ("@SEG@", SEG), ("@KEY@", KEY),
                  ("@DMAX@", str(DOAN_MAX)), ("@KDAI@", str(KHOA_DAI)), ("@NTRANG@", str(NGUONG_TRANG)),
-                 ("@NNGUOI@", str(NGUONG_NGUOI)), ("@SEG_MIN_USERS@", str(SEGMENT_MIN_DISTINCT_USERS)),
-                 ("@TD_DOAN@", _sql_list(TU_DIEN_DOAN)),
+                 ("@NNGUOI@", str(NGUONG_NGUOI)), ("@TD_DOAN@", _sql_list(TU_DIEN_DOAN)),
                  ("@TD_KHOA@", _sql_list(TU_DIEN_KHOA)), ("@KT@", KHONG_TRANG), ("@REL@", rel),
                  ("@SEG_NGOAI@", SEG_NGOAI), ("@KEY_NGOAI@", KEY_NGOAI), ("@DK@", dk)):
         s = s.replace(a, b)
@@ -440,9 +424,8 @@ def ma_trang(p, menu: dict) -> str:
 
 
 def gop(rows: list, menu: dict) -> list:
-    """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so nguoi
-    cua tung doan (so_nguoi TOI DA tung dong — can duoi) va so trang cua khoa tren chinh ket qua SQL (khong tin
-    SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
+    """Dong SQL (fac, page, method, api, khoa, dang, n, so_nguoi) -> dong CSV. Lop chan thu hai: dem LAI so trang
+    cua tung doan / khoa tren chinh ket qua SQL (khong tin SQL), khoa duoi KHOA_MIN_LUOT luot (ca nha may) bi bo.
     Khoa da giu thi ghi o MOI dong co no (ca dong 1 luot): kiem_file dem lai so trang tren file phai ra cung so."""
     sach, bo = [], 0
     for r in rows:
@@ -457,14 +440,13 @@ def gop(rows: list, menu: dict) -> list:
         method = str(r.get("method") or "")
         method = method if re.fullmatch(METHOD, method) else METHOD_LA
         sach.append((fac, page, method, duong_tho(r.get("api")), k, d, n, _dem(r.get("so_nguoi")) or 0))
-    segment_users, trang_khoa, nguoi_khoa = {}, {}, {}
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
     for fac, page, _m, duong, k, _d, _n, ng in sach:
         if not _trang_that(page):
             continue
         if k is None:
             for s in set(duong.split("/")):
-                if ng > segment_users.get((fac, s), 0):
-                    segment_users[(fac, s)] = ng
+                trang_doan.setdefault((fac, s), set()).add(page)
         else:
             trang_khoa.setdefault((fac, k), set()).add(page)
     luot_khoa = {}
@@ -473,11 +455,8 @@ def gop(rows: list, menu: dict) -> list:
             nguoi_khoa[(fac, k)] = max(nguoi_khoa.get((fac, k), 0), ng)
             luot_khoa[(fac, k)] = luot_khoa.get((fac, k), 0) + n
     tong, khoa = {}, {}
-    dropped_segments = set()
     for fac, page, method, duong, k, d, n, ng in sach:
-        giu = {s for s in duong.split("/") if doan_giu(s, segment_users.get((fac, s), 0))}
-        dropped_segments.update((fac, s) for s in set(duong.split("/"))
-                                if s not in giu and s not in TU_DIEN_DOAN and doan_ten(s))
+        giu = {s for s in duong.split("/") if doan_giu(s, len(trang_doan.get((fac, s), ())))}
         g = (fac, page, method, chuan_api(duong, giu))
         if k is None:
             t = tong.setdefault(g, [0, 0])
@@ -505,9 +484,6 @@ def gop(rows: list, menu: dict) -> list:
     mo_coi = sum(1 for g in khoa if g not in tong)
     if bo or mo_coi:
         log.warning("gop: bo %d dong SQL sai dang / khoa khong du dieu kien, %d nhom khoa khong co dong tong", bo, mo_coi)
-    if dropped_segments:
-        log.warning("gop: bo %d doan duoi nguong %d nguoi dung khac nhau", len(dropped_segments),
-                    SEGMENT_MIN_DISTINCT_USERS)
     out.sort(key=lambda x: (x["nha_may"], -x["so_luot"], x["ma_man_hinh"], x["method"], x["api"]))
     return out
 
@@ -569,10 +545,9 @@ def kiem_dong(r: dict, i: int, menu: dict = None) -> list:
 
 
 def kiem_bang(rows: list) -> list:
-    """Luat dem tren ca file: doan ngoai tu dien phai duoc >= SEGMENT_MIN_DISTINCT_USERS nguoi dung khac nhau dung
-    (so_nguoi TOI DA cua mot dong chua doan, cung nha may — can duoi); khoa ngoai tu dien phai co o >= NGUONG_TRANG
-    ma man hinh hoac >= NGUONG_NGUOI nguoi (mot muc). Loi khong chep ten doan/khoa."""
-    segment_users, trang_khoa, nguoi_khoa = {}, {}, {}
+    """Luat dem tren ca file: doan ngoai tu dien phai co o >= NGUONG_TRANG ma man hinh (cung nha may); khoa ngoai tu
+    dien phai co o >= NGUONG_TRANG ma man hinh hoac >= NGUONG_NGUOI nguoi (mot muc). Loi khong chep ten doan/khoa."""
+    trang_doan, trang_khoa, nguoi_khoa = {}, {}, {}
     for r in rows:
         fac, p = r.get("nha_may"), r.get("ma_man_hinh", "")
         items = [re.fullmatch(_ITEM, it) for it in (r.get("tham_so") or "").split(";") if it]
@@ -581,11 +556,8 @@ def kiem_bang(rows: list) -> list:
                 nguoi_khoa[(fac, m.group(1))] = max(nguoi_khoa.get((fac, m.group(1)), 0), int(m.group(4)))
         if not _trang_that(p):
             continue
-        ng = r.get("so_nguoi") or ""
-        ng = int(ng) if re.fullmatch(r"[0-9]+", ng) else 0
         for s in set(r.get("api", "").split("/")):
-            if ng > segment_users.get((fac, s), 0):
-                segment_users[(fac, s)] = ng
+            trang_doan.setdefault((fac, s), set()).add(p)
         for m in items:
             if m:
                 trang_khoa.setdefault((fac, m.group(1)), set()).add(p)
@@ -593,9 +565,8 @@ def kiem_bang(rows: list) -> list:
     for i, r in enumerate(rows, 2):
         fac = r.get("nha_may")
         for s in r.get("api", "").split("/"):
-            if s not in ("", "{x}") and not doan_giu(s, segment_users.get((fac, s), 0)):
-                e.append("dong %d: api co doan ngoai tu dien, it hon %d nguoi dung khac nhau"
-                         % (i, SEGMENT_MIN_DISTINCT_USERS))
+            if s not in ("", "{x}") and not doan_giu(s, len(trang_doan.get((fac, s), ()))):
+                e.append("dong %d: api co doan ngoai tu dien, it hon %d man hinh" % (i, NGUONG_TRANG))
         for it in (r.get("tham_so") or "").split(";"):
             m = re.fullmatch(_ITEM, it) if it else None
             if m and not khoa_giu(m.group(1), len(trang_khoa.get((fac, m.group(1)), ())),
