@@ -124,5 +124,5 @@ check("helper_one_code",
 check("helper_no_phrases",
       hieu_cau._phrase_scope_value("x", None, {"a"}) is None)
 
-print("DAT - 0 loi / %d ca" % total if not errors else "HONG - %d loi / %d ca" % (len(errors), total))
+print("DAT — 0 loi / %d ca" % total if not errors else "HONG — %d loi / %d ca" % (len(errors), total))
 sys.exit(1 if errors else 0)
