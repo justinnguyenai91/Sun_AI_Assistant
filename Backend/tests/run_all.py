@@ -1108,6 +1108,7 @@ UNIT = [
     ("E138-KHE19-V1 — a generic object phrase the data topic cannot fill asks back in every language (GS E131/E156): the validator's phrase-name check recomposes Hangul and drops determiner tokens from the shared ontology reference words, and a topic-filled slot drops the args derived from the generic phrase", ["tests/test_e138_khe19_generic_slot.py"], ""),
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
+    ("KHOAN-XACNHAN-NGAN-V3 — brief go-ahead confirmation after a data turn is du_lieu (R4.4, spec mode), plain acknowledgement stays chao_hoi, legacy hash + describe_turn unchanged", ["tests/test_xacnhan_ngan.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),
     ("1B-G6b-v2/v3 — last_scope_frame wiring: previous validated frame stored at the single save point under its own key (multi-metric last_frame untouched), passed to kiem_khung, frame cache keyed by it, pham_vi catalogue rule in the frame prompt", ["tests/test_g6b_v2_inherit_wire.py"], ""),
