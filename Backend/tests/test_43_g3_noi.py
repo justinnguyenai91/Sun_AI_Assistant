@@ -25,6 +25,7 @@ os.environ.update({
     "DATABASE_URL": "postgresql://x:x@127.0.0.1:1/khong_co"})
 
 from app import app as appmod  # noqa: E402
+from app.ai import khung_tra_loi as ktl  # noqa: E402
 from app.adapters import mes_catalog as mc  # noqa: E402
 from app.adapters import mes_gateway as gw  # noqa: E402
 from app.adapters import supply_service as ss  # noqa: E402
@@ -299,7 +300,7 @@ def kiem_cases():
         set_frame([{"nguyen_van": "FC99", "loai": "line"}])
         r = call("san luong FC99")
         check("other factory not permitted -> catalogue sentence", r.get("hoi", (None,))[0] == "ma_go_khong_danh_muc"
-              and "ch\u01b0a c\u00f3 trong danh m\u1ee5c t\u1edbi t\u1ed1i qua" in (r.get("hoi") or (None, ""))[1], str(r))
+              and ktl.cau("kg_catalog_not_found", "vi", typed="FC99") == (r.get("hoi") or (None, ""))[1], str(r))
         # Catalogue found / unavailable / invariant.
         set_indexes({"FAC01": index([node("line", 1, "FC01", "FC01")])})
 
