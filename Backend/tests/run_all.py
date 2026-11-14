@@ -1109,6 +1109,8 @@ UNIT = [
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
+    ("KHOAN-PHAMVI-PHRASE-V1 — LLM scope value written as a phrase resolves to its own key's code; unknown value is dropped with a warning", ["tests/test_pham_vi_phrase.py"], ""),
+
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),
     ("1B-G6b-v2/v3 — last_scope_frame wiring: previous validated frame stored at the single save point under its own key (multi-metric last_frame untouched), passed to kiem_khung, frame cache keyed by it, pham_vi catalogue rule in the frame prompt", ["tests/test_g6b_v2_inherit_wire.py"], ""),
     ("M3G-VONG-14 — next_scope_frame: one shared scope-frame law for data/about_result/chat/ask_back, display preference kept across turns, scope only from data turns (supervisor 06/11)", ["tests/test_next_scope_frame.py"], ""),

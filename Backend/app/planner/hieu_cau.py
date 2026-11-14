@@ -639,6 +639,48 @@ def _doi_tuong(v: Any, loai_ok: Set[str], cau_chuan: str, cau_bo_dau: str, toan_
     return out
 
 
+def _phrase_scope_value(gia_tri: str, phrases: Any, allowed: Any) -> Optional[str]:
+    """A scope value the LLM wrote as a phrase instead of a catalogue code: it resolves to the code of the
+    ONE phrase it equals (after _chuan / _bo_dau normalisation, the same accent handling _la_chuoi_con uses),
+    looking only at the phrases of this key. A phrase of another key, or a phrase shared by two codes of this
+    key, resolves to nothing — the caller drops the value instead of guessing."""
+    if not isinstance(gia_tri, str) or not isinstance(phrases, dict):
+        return None
+    g_chuan = _chuan(gia_tri)
+    if not g_chuan:
+        return None
+    g_bo_dau = _bo_dau(gia_tri)
+    found = {}
+    for ma, cums in phrases.items():
+        if str(ma) not in {str(x) for x in (allowed or {})}:
+            continue
+        for cum in _chuoi_list(cums):
+            if _chuan(cum) == g_chuan or _bo_dau(cum) == g_bo_dau:
+                found.setdefault(str(ma), cum)
+                break
+    if len(found) == 1:
+        return next(iter(found))
+    return None
+
+
+def _warn_scope_value_dropped(khoa: str) -> None:
+    """(B): a scope value that is neither a catalogue code nor a phrase of its own key is dropped. Record it on
+    the planner warning channel the answer already renders (data_notes, as planner.py / scope_filters.py do;
+    app.py renders those notes and puts only truncated pages in the data_warnings field), and log the key only —
+    never the question or the value. No request state makes mark_note a no-op; a failure here never breaks the
+    validation."""
+    logger.info("[HieuCau] bo pham_vi %s: gia_tri khong co trong danh muc / khong khop phrase", khoa)
+    try:
+        from app.adapters import data_notes
+        data_notes.mark_note(
+            "Phạm vi câu hỏi có giá trị không nằm trong danh mục nên đã bỏ qua.",
+            "A scope value in the question is not in the catalogue, so it was ignored.",
+            "질문의 범위 값이 목록에 없어 무시했습니다.")
+    except Exception:
+        logger.exception("[HieuCau] khong ghi duoc canh bao pham_vi %s", khoa)
+
+
+
 def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,
              cau_bo_dau: str, ca_cfg: Any = None, follow_up: bool = False) -> Dict[str, dict]:
     """Moi khoa: co trong ontology, cong cu dang chon nam trong cong_cu cua khoa, gia_tri co trong danh muc, va
@@ -663,7 +705,15 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             nv_ca = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
             g = _ca_from_phrase(nv_ca, cau_chuan, ca_cfg, muc.get("gia_tri")) if nv_ca else None
         if not isinstance(g, str) or g.strip().lower() not in {str(x) for x in (muc.get("gia_tri") or {})}:
-            continue
+            # KHOAN-PHAMVI-PHRASE-V1 (A): the value is a phrase, not a code ("mua hàng" for mua). Resolve it
+            # against this key's own phrases only; anything else is dropped with a warning (B), never guessed.
+            # The shift key keeps its own branch (C) and is never resolved or warned here.
+            if khoa == "ca" or not isinstance(g, str):
+                continue
+            g = _phrase_scope_value(g, muc.get("phrases"), {str(x) for x in (muc.get("gia_tri") or {})})
+            if g is None:
+                _warn_scope_value_dropped(khoa)
+                continue
         g = g.strip().lower()
         nv = _la_chuoi_con(gt.get("nguyen_van"), cau_chuan, cau_bo_dau)
         if nv and not _so_khop(g, nv, muc.get("gia_tri")):
