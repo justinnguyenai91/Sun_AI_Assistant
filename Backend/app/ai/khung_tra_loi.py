@@ -2499,6 +2499,12 @@ _CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["p
 _CAU["pi_window_no_calendar"] = (_CAU["pi_window_no_calendar"][0], _CAU["pi_window_no_calendar"][1], _CAU["ds_khung_factory_config"][2] + " %(tong)s")
 _CAU["pi_window_no_calendar_default"] = (_CAU["pi_window_no_calendar_default"][0], _CAU["pi_window_no_calendar_default"][1], _CAU["ds_khung_mac_dinh"][2] + " %(tong)s")
 _CAU["pi_line_starts"] = (_CAU["pi_line_starts"][0], _CAU["pi_line_starts"][1], _CAU["ds_khung_theo_line"][2])
+# KHOAN-PHAMVI-PHRASE (GS E240): a scope value that is neither a catalogue code nor a phrase of its own key
+# is dropped; hieu_cau records this note (data_notes.ghi_cau) instead of guessing.
+_CAU["scope_value_dropped"] = (
+    "Phạm vi câu hỏi có giá trị không nằm trong danh mục nên đã bỏ qua.",
+    "A scope value in the question is not in the catalogue, so it was ignored.",
+    "질문의 범위 값이 목록에 없어 무시했습니다.")
 # Tier-4 het_ca ask-back renders through dem_serial_service HoiLai,
 # which looks up "ds_" + reason, so reuse the existing tier-2
 # question text here. No new Korean literal is added (bai59 ratchet).
