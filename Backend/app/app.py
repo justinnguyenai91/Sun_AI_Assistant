@@ -3626,13 +3626,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "Answer in the same language the user wrote in."
             )
             # B65-4d (tang 6, H1859): "thế còn TMS ?" -> LLM giai nghia TMS = Transportation Management System. Ten
-            # nha may lay tu env (MES_FACTORY_BASE_URLS) qua factory_registry.display_name, khong viet cung.
+            # nha may song lay tu LIVE_MAP qua factory_registry.user_facing_factories(live_factories()), khong viet cung.
             try:
                 from app.ai.synthesis import _LUAT_TANG_6_EN
-                from app.planner.factory_registry import display_name as _ten_nm
-                from app.planner.scope_filters import known_factory_codes as _kfc
+                from app.planner.factory_registry import live_factories as _nm_song
+                from app.planner.factory_registry import user_facing_factories as _ten_nm
 
-                _ds_nm = sorted({_ten_nm(x) for x in _kfc() if str(x or "").strip()})
+                _ds_nm = sorted(_ten_nm(_nm_song()))
                 tang_6 = _LUAT_TANG_6_EN + (
                     ("- Valid factory names of this company: %s. When the user names one of them, it is that "
                      "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")

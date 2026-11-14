@@ -335,6 +335,8 @@ UNIT = [
     ("B65-4d — H1859: E5 chat + đổi nhà máy/kỳ -> dự phòng, E4 'lỗi gì' -> lỗi theo symptom giữ nhà máy/kỳ, "
      "nhãn gop_y theo lớp, 1 câu người dùng = 1 dòng messages, tầng 6 prompt + nhãn cột, kiem_ky_thuat",
      ["tests/test_b65_4d.py"], ""),
+    ("KHOAN-CHAT-NHAMAY-V1 — chat factory names from LIVE_MAP via user_facing_factories(live_factories()): no internal codes in the prompt, empty env still lists live factories, third live factory appears",
+     ["tests/test_chat_factory_names.py"], ""),
     # ~1 s, ham thuan + ket noi kho gia (0 DB): ten may tu danh muc, may khong so = so 1, nha may tu factory_registry
     ("B65-7 lượt 1 — thuc_the: nhà máy / máy một cửa (viết liền/tách, máy anh em -> hỏi lại, khác nhà máy -> gợi ý)",
      ["tests/test_b65_7_thuc_the.py"], ""),
