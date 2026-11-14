@@ -160,5 +160,5 @@ check("describe_turn legacy entity",
 check("describe_turn non-dict", describe_turn("x") == "no_answer")
 check("describe_turn empty", describe_turn({}) == "type=chat_or_ask_back")
 
-print("DAT - 0 loi / %d ca" % cases if not fails else "HONG - %d loi / %d ca" % (fails, cases))
+print("DAT — 0 loi / %d ca" % cases if not fails else "HONG — %d loi / %d ca" % (fails, cases))
 sys.exit(1 if fails else 0)
