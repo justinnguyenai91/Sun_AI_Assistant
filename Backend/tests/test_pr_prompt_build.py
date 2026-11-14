@@ -148,8 +148,8 @@ check("parameters budget is 2420 (GS E106, supersedes 2270)",
 # KHOAN-B12-VET-V3 (GS E112): R4.3 fits inside the existing history_askback
 # budget (525 -> 698 chars); the budget number itself is unchanged — this
 # round raises no ceiling.
-check("history_askback budget stays 700 (GS E112, R4.3 fits inside)",
-      stats["history_askback"]["budget_chars"] == 700, str(stats["history_askback"]))
+check("history_askback budget 856 (GS E112 700, raised by GS E239 for R4.4)",
+      stats["history_askback"]["budget_chars"] == 856, str(stats["history_askback"]))
 
 # --- legacy / spec switch -----------------------------------------------------
 check("prompt_build_mode defaults to legacy", pb.prompt_build_mode() == "legacy")

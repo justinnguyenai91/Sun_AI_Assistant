@@ -30,7 +30,7 @@ sections:
         text: "Two mistakes cost the user most. A tool that does not describe what was asked returns wrong figures. Asking back when the message, NGU CANH or HISTORY already holds the answer wastes the user's time."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: sentence_kind
-    budget_chars: 3176
+    budget_chars: 3245
     rules:
       - id: R2.1
         source: "GS-QUYET C, G2"
@@ -112,7 +112,7 @@ sections:
         text: "Take time only from the current message; HISTORY dates belong to earlier answers. Copy the period phrase and classify it in `thoi_gian` with the time grammar. A question about the current state, what is running or how many are running right now, means today (owner Q2). A question about a figure over time (output, OEE, defects, stock movements) with no period phrase lacks its period and is asked back (hard rule 6), even in the present tense."
         tests: [test_pr_prompt_build, test_pr_prompt_lint]
   - name: history_askback
-    budget_chars: 700
+    budget_chars: 856
     rules:
       - id: R4.1
         source: "thiết kế 1B C3"
