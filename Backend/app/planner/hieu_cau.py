@@ -669,16 +669,12 @@ def _warn_scope_value_dropped(khoa: str) -> None:
     app.py renders those notes and puts only truncated pages in the data_warnings field), and log the key only —
     never the question or the value. No request state makes mark_note a no-op; a failure here never breaks the
     validation."""
-    logger.info("[HieuCau] bo pham_vi %s: gia_tri khong co trong danh muc / khong khop phrase", khoa)
+    logger.info("[HieuCau] scope %s dropped: value is not a catalogue code nor a phrase of the key", khoa)
     try:
         from app.adapters import data_notes
-        data_notes.mark_note(
-            "Phạm vi câu hỏi có giá trị không nằm trong danh mục nên đã bỏ qua.",
-            "A scope value in the question is not in the catalogue, so it was ignored.",
-            "질문의 범위 값이 목록에 없어 무시했습니다.")
+        data_notes.ghi_cau("scope_value_dropped")
     except Exception:
-        logger.exception("[HieuCau] khong ghi duoc canh bao pham_vi %s", khoa)
-
+        logger.exception("[HieuCau] could not record the dropped-scope note for %s", khoa)
 
 
 def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_chuan: str,

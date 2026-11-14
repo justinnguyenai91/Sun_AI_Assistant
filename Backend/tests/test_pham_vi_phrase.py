@@ -47,7 +47,9 @@ def notes():
     return [vi for vi, _en in data_notes.snapshot().get("notes") or []]
 
 
-WARN_VI = "Phạm vi câu hỏi có giá trị không nằm trong danh mục nên đã bỏ qua."
+from app.ai import khung_tra_loi as ktl  # noqa: E402
+
+WARN_VI = ktl.cau("scope_value_dropped", "vi")
 
 # (A) the reported bug: bct-KH07-B112 "Thế còn tháng này tình hình mua hàng và nhập hàng thế nào?"
 k = frame("Thế còn tháng này tình hình mua hàng và nhập hàng thế nào?",
