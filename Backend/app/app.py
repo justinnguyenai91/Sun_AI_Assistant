@@ -1924,6 +1924,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 if not isinstance(_nf_e, dict):
                     continue
                 _g3_van = str(_nf_e.get("nguyen_van") or "")
+                _g3_typed = ktl._sach_ten(_g3_van)
                 _g3_loai = _g3_theo_van.get(_g3_van)
                 _g3_cap = _g3_ban_do.get(_g3_loai) if _g3_loai is not None else None
                 _g3_khoa = _g3_filter_keys.get(_g3_cap) if _g3_cap else None
@@ -1935,14 +1936,14 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     _g3_ve_cu = True
                     break
                 if not _mc_g3.has_endpoint(_g3_cap):
-                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_catalog_unchecked", locale, typed=_g3_typed), None)}
                     break
                 _g3_cat = await _dw_g3.lookup_catalog_element(_g3_fc_api, _g3_van, adapter=_mc_g3.adapter_for(_g3_cap))
                 if _g3_cat.get("available") and _g3_cat.get("found"):
                     _g3_ket_qua.setdefault("ma_go", {})[str(_g3_cat.get("code") or _g3_van)] = _g3_khoa
                     _g3_nguon[str(_g3_cat.get("code") or _g3_van)] = "mes_api"
                 elif _g3_cat.get("available"):
-                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_catalog_not_found", locale, typed=_g3_typed), None)}
                     break
                 else:
                     _g3_ket_qua = {"hoi": ("ma_go_khong_kiem_duoc", ktl.cau_loi_mes_unreachable(locale), None)}
