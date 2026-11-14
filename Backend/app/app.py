@@ -5482,7 +5482,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_bong
                         _runnable_bong = {str(t.get("entity")).strip() for t in _qb_bong()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong)
+                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                         logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
@@ -5513,7 +5513,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_mm
                         _runnable_mm = {str(t.get("entity")).strip() for t in _qb_mm()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm)
+                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                     except Exception as _e_mm:
                         logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
                         _mm_plan = None
