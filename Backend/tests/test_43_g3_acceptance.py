@@ -509,7 +509,7 @@ try:
     _txt = text_of(res)
     check("e2e: node only in another factory, NO right -> other factory never loaded nor mentioned, no silent whole-factory numbers",
           res["status"] == 200 and PLANS == [] and "DJVN" not in _txt
-          and not any("DJVN" in c for c in KG_CALLS) and ktl.cau("kg_not_in_catalog", "vi") in _txt,
+          and not any("DJVN" in c for c in KG_CALLS) and ktl.cau("kg_catalog_not_found", "vi", typed="Solder Printer") in _txt,
           {"status": res["status"], "plans": plan_filters(), "kg": KG_CALLS, "text": _txt[:300]})
 except Exception as ex:  # noqa: BLE001
     check("e2e: other factory without right", False, "%s: %s" % (type(ex).__name__, ex))
@@ -532,8 +532,8 @@ finally:
 try:
     res = ask("sản lượng FC99 hôm nay", [{"loai": "line", "nguyen_van": "FC99"}], "hôm nay")
     _txt = text_of(res)
-    check("e2e: not_found, catalog returns empty -> 'not in the catalogue as of last night' sentence, 0 data plans",
-          res["status"] == 200 and PLANS == [] and ktl.cau("kg_not_in_catalog", "vi") in _txt,
+    check("e2e: not_found, catalog returns empty -> named 'not found in the MES catalogue' sentence, 0 data plans",
+          res["status"] == 200 and PLANS == [] and ktl.cau("kg_catalog_not_found", "vi", typed="FC99") in _txt,
           {"status": res["status"], "plans": plan_filters(), "text": _txt[:300]})
 except Exception as ex:  # noqa: BLE001
     check("e2e: not_found catalog empty", False, "%s: %s" % (type(ex).__name__, ex))
