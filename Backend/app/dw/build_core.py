@@ -7019,10 +7019,14 @@ def _kg_tt_ctes(factory: str) -> str:
     thang) — sua mot ben thi lech."""
     fac = lr._lit(factory)
     return (
+        # E241: the batch lot comes through a LEFT JOIN, not a per-label scalar subquery — raw t_label_detail has
+        # no index, so the subquery re-scanned it for each of ~2M labels and ran past CHECK_STATEMENT_TIMEOUT
+        # (raw 13/11: > 120 s; join 6.4 s TMS / 1.8 s DJVN). (label_detail_id, i_factory_code) is the row key, so
+        # the join yields the same rows.
         "spn AS MATERIALIZED (SELECT x.label_id, x.label_no, x.i_state, x.i_dte_log_i, x.i_factory_code, "
-        "x.lot_no, (SELECT yd.lot_no FROM public.t_label_detail yd WHERE yd.label_detail_id = x.label_detail_id "
-        "AND yd.i_factory_code = x.label_detail_factory_code) AS d_lot_no "
-        "FROM public.t_label x WHERE x.i_factory_code = {fac} "
+        "x.lot_no, yd.lot_no AS d_lot_no "
+        "FROM public.t_label x LEFT JOIN public.t_label_detail yd ON yd.label_detail_id = x.label_detail_id "
+        "AND yd.i_factory_code = x.label_detail_factory_code WHERE x.i_factory_code = {fac} "
         "AND EXISTS (SELECT 1 FROM public.t_serial_label s WHERE s.label_id = x.label_id "
         "AND s.i_factory_code = x.i_factory_code) "
         "AND coalesce(x.i_state, '') <> 'DELETED' "
