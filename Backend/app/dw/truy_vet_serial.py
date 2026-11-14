@@ -31,6 +31,11 @@ Business rules (spec 4.12, GS E167/E168/E169, kho-du-lieu-MES section 1.I — no
     (S2 12/11).
   * E178: fact_scan_all_process keeps only scan_id + the new columns (serial_label_id, lot_no);
     po / station / process / line come through the scan_id join to fact_production_scan.
+  * KHOAN-412-DOC-V1 (a): that join is a LEFT JOIN — fact_production_scan keeps only the
+    final step, so a mid-station scan has no row there. Its workstation / process /
+    line codes still come from fact_scan_all_process itself, while workstation_id /
+    process_id / line_id / po_id are NULL for that scan; later steps say so instead
+    of guessing, and the scan itself is never dropped.
 """
 import datetime
 import os
@@ -69,7 +74,7 @@ def sql_scans(v=V):
     process_code, line_id, line_code, po_id, lot_no, scan_type), in ascending VN scan time."""
     return ("SELECT s.scan_time_vn, p.workstation_id, s.workstation_code, p.process_id, s.process_code, "
             "p.line_id, s.line_code, p.po_id, s.lot_no, s.scan_type FROM {v}.fact_scan_all_process s "
-            "JOIN {v}.fact_production_scan p ON p.factory = s.factory AND p.scan_id = s.scan_id "
+            "LEFT JOIN {v}.fact_production_scan p ON p.factory = s.factory AND p.scan_id = s.scan_id "
             "WHERE s.factory = $1::text AND s.serial_no = $2::text ORDER BY s.scan_time_vn, s.scan_id").format(v=v)
 
 
@@ -184,20 +189,28 @@ def serial_chain(factory, run, ma, v=V):
         out["reason"] = "no scan of serial '%s' at %s" % (ma, factory)
         return out
     first = scans[0]
+    # KHOAN-412-DOC-V1 (a): the PO comes from the first scan (in time order) that
+    # has one — a mid-station scan has no fact_production_scan row, so its po_id
+    # is NULL and must not hide the PO of a later scan. No scan with a PO -> no PO.
     po = None
-    if first["po_id"] is not None:
-        got = run(sql_po_core(v), [factory, first["po_id"]])
-        if got:
-            r = got[0]
-            po = {"id": _int(r[0]), "code": _txt(r[1]), "model_code": _txt(r[2]), "line_code": _txt(r[3])}
+    for _s in scans:
+        if _s["po_id"] is not None:
+            got = run(sql_po_core(v), [factory, _s["po_id"]])
+            if got:
+                r = got[0]
+                po = {"id": _int(r[0]), "code": _txt(r[1]), "model_code": _txt(r[2]), "line_code": _txt(r[3])}
+            break
     line_code = (po or {}).get("line_code") or first["line_code"]
+    # The chain line id is the first non-NULL one: the calendar is fetched once
+    # for the chain's line, and a leading mid-station scan must not lose the shift.
+    chain_line_id = next((s["line_id"] for s in scans if s["line_id"] is not None), None)
     lot = first["lot_no"]
     lot_day, lot_seq = _lot_seq(lot)
     po_count = None
     if lot_seq is not None and po and po.get("model_code"):
         got = run(sql_po_count(v), [factory, po["model_code"], lot_day])
         po_count = _int(got[0][0]) if got else None
-    out["header"] = {"line_code": line_code, "line_id": first["line_id"],
+    out["header"] = {"line_code": line_code, "line_id": chain_line_id,
                   "po_code": (po or {}).get("code"), "model_code": (po or {}).get("model_code"),
                   "lot_no": lot, "lot_seq": lot_seq, "po_count": po_count,
                   "lot_mismatch": bool(lot_seq is not None and po_count is not None and lot_seq > po_count)}
@@ -217,14 +230,14 @@ def serial_chain(factory, run, ma, v=V):
                  "fixed_start_at": _dt(r[2]), "fixed_end_at": _dt(r[3]), "fixed_is_valid": bool(r[4]),
                  "is_valid": bool(r[5]), "excluded": bool(r[6]), "line_id": _int(r[7]),
                  "process_id": _int(r[8])}
-                for r in run(sql_calendar(v), [factory, first["line_id"], d0, d1])]
+                for r in run(sql_calendar(v), [factory, chain_line_id, d0, d1])]
     proc_ids = sorted({s["process_id"] for s in scans if s["process_id"] is not None})
     wf_rows = [{"process_id": _int(r[0]), "work_date": _date(r[1]), "shift_code": _txt(r[2]),
                 "worker_code": _txt(r[3]), "worker_name": _txt(r[4])}
                for r in run(sql_workforce(v), [factory, proc_ids, min(days) - datetime.timedelta(days=1),
                                                max(days)])] if proc_ids else []
     for s in scans:
-        shift_info = shift_and_workers(cal_rows, wf_rows, s["scan_time_vn"], line_id=first["line_id"],
+        shift_info = shift_and_workers(cal_rows, wf_rows, s["scan_time_vn"], line_id=chain_line_id,
                          process_id=s["process_id"])
         out["steps"].append({"scan_time_vn": s["scan_time_vn"], "workstation_id": s["workstation_id"],
                             "workstation_code": s["workstation_code"], "process_id": s["process_id"],
