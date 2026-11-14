@@ -110,6 +110,11 @@ check("wrong_tool_no_warning", WARN_VI not in notes())
 k = frame("sản lượng ca 2 hôm qua", tool="san_luong",
           pham_vi={"ca": {"gia_tri": "ca_2", "nguyen_van": "ca 2"}})
 check("ca_kept", ((k.get("pham_vi") or {}).get("ca") or {}).get("gia_tri") == "ca_2")
+# (C) ca given as a non-code value stays on its own branch: no phrase lookup, no dropped-scope warning
+data_notes.begin()
+k = frame("sản lượng ca 2 hôm qua", tool="san_luong",
+          pham_vi={"ca": {"gia_tri": "ca hai", "nguyen_van": "ca 2"}})
+check("ca_non_code_no_warning", WARN_VI not in notes())
 # (A) >1 code: no real ontology key shares one phrase between two codes (checked against ontology.yaml),
 # so the rule is checked on the helper with a hand-written phrases table, not product data.
 check("two_codes_unresolved",
