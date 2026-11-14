@@ -1303,6 +1303,9 @@ UNIT = [
      ["tests/test_412_data_layer.py"], ""),
     ("KHOAN-412 V3 (7.5) - serial production-chain trace in chat: ticket serial -> ten serial_no / chieu serial, service + dw_reader serial path, tvs_* answers vi/en/ko, every acceptance edge, BAI 54 user Bearer on every MES turn",
      ["tests/test_412_serial_trace.py"], ""),
+     ("KHOAN-412-DOC-V1 — serial trace: mid-station scans without a production row (LEFT JOIN, PO from the first scan with one, no-PO sentence) + both-factory search when no factory is explicit (ask back when in both, not found naming both, 4-turn chain ignores the session factory)",
+      ["tests/test_412_doc_v1.py"], ""),
+
     ("KHOAN-76 V2 (7.6) - lot layer: thin fact_serial_lot from the label -> detail lot rule, truy_vet_lot reader (lot of a serial, serials in a lot, seq gaps), 5 mutants",
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",

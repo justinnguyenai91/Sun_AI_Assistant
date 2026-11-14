@@ -1005,6 +1005,16 @@ _CAU: Dict[str, tuple] = {
     "tvs_not_found": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở %(factory)s.",
                            "No scan of serial '%(serial)s' was found at %(factory)s.",
                            "%(factory)s에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+    "tvs_no_po": ("Chưa có PO cho serial này trong MES.",
+                   "No PO for this serial in MES yet.",
+                   "이 시리얼에 대한 PO가 MES에 아직 없습니다."),
+    "tvs_nhieu_nha_may": ("Serial '%(serial)s' có ở các nhà máy %(factories)s. Bạn muốn xem nhà máy nào?",
+                   "Serial '%(serial)s' is in factories %(factories)s. Which factory do you want to see?",
+                   "시리얼 '%(serial)s'은(는) %(factories)s 공장에 있습니다. 어느 공장을 보시겠습니까?"),
+    "tvs_not_found_both": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở nhà máy %(factories)s.",
+                   "No scan of serial '%(serial)s' was found at factories %(factories)s.",
+                   "%(factories)s 공장에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+
     # ---- KHOAN-76 V4 (7.6): serials of the same lot (tvl_*, own block) ----
     "tvl_title": ("Các serial cùng lô với **%(serial)s** — lô %(lot)s · mã hàng %(model)s · %(factory)s:",
                   "Serials in the same lot as **%(serial)s** — lot %(lot)s · model %(model)s · %(factory)s:",

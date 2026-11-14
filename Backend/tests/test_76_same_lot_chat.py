@@ -339,6 +339,11 @@ async def fake_same_lot(factory, ma, limit=None):
 
 async def fake_serial(factory, ma):
     DW_CALLS.append(("serial", factory, ma))
+    # KHOAN-412-DOC-V1: the serial lives in ONE fake warehouse (the lot library's),
+    # so a both-factory search finds it in one place, like the real reader.
+    if lot.lot_of(factory, _run, ma) is None:
+        return {"status": "not_found", "factory": factory, "serial_no": ma, "code_kind": "serial_no",
+                "header": None, "steps": [], "notes": []}
     return {"status": "ok", "factory": factory, "serial_no": ma, "code_kind": "serial_no",
             "header": {"line_code": "L01", "line_id": 11, "po_code": "PO-A",
                        "model_code": "MOD-A", "lot_no": "26090501", "lot_seq": 1,
@@ -486,8 +491,10 @@ def chat_part():
     t = str(body.get("chat_text") or "")
     check("e2e: HTTP 200 + same-lot answer", code == 200 and "cùng lô" in t
           and "26090501" in t and "Tổng 5 serial trong lô" in t, (code, t[:200]))
-    check("e2e: same-lot reader called with the routing factory",
-          DW_CALLS == [("same_lot", "FAC01", "S-T1")], DW_CALLS)
+    # GS E244 / KHOAN-412-DOC-V1: no explicit factory in the ticket -> both warehouses
+    # are searched (the request factoryCode is resent session state, not explicit).
+    check("e2e: same-lot reader searched in both factories",
+          DW_CALLS == [("same_lot", "FAC01", "S-T1"), ("same_lot", "DJVN1", "S-T1")], DW_CALLS)
     check("e2e: rows are the lot section",
           [r.get("section") for r in (body.get("planner_result") or {}).get("data") or []]
           == [tvs.SEC_LOT] * 5, body.get("planner_result"))
@@ -508,11 +515,14 @@ def chat_part():
     t = str(body.get("chat_text") or "")
     check("e2e: no cung_lo -> the 4.12 chain as before", code == 200
           and "Truy vết serial" in t and "ST-A" in t
-          and DW_CALLS == [("serial", "FAC01", "S-T1")], (code, DW_CALLS, t[:200]))
+          # GS E244 / KHOAN-412-DOC-V1: both warehouses searched, found in FAC01 only.
+          and DW_CALLS == [("serial", "FAC01", "S-T1"), ("serial", "DJVN1", "S-T1")], (code, DW_CALLS, t[:200]))
     code, body = ask("cùng lô với serial S-T1 còn serial nào", factory="DJVN")
     t = str(body.get("chat_text") or "")
-    check("e2e: wrong factory -> not found", code == 200 and "Không tìm thấy" in t
-          and "S-T1" in t and "DJVN1" in t, (code, t[:200]))
+    # GS E244 / KHOAN-412-DOC-V1: a request factoryCode DJVN (resent by the frontend,
+    # not named in this question) is not explicit -> the serial's own factory is used.
+    check("e2e: request factoryCode not explicit -> serial's factory", code == 200
+          and "26090501" in t and "FAC01" in t and "Không tìm thấy" not in t, (code, t[:200]))
 
 
 
