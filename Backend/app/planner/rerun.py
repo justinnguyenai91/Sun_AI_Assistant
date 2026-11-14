@@ -6,6 +6,9 @@ The previous question is stored by the caller in the session context under the k
 "previous_question" as record() returns it: {"question": "<verbatim question>", "recorded_at": "<ISO8601>"}.
 KHOAN-31B: record() also stores the question's tool, when the caller passes it, so the
 rerun note can require this turn to run the same tool as the question it names.
+KHOAN-RERUN-THAM-SO (GS E237): record() also stores the plan_parameters snapshot of
+the turn's validated plan, and plan_changes_parameter compares the next turn's plan
+against that whole snapshot, not only its period.
 
 Recognition:
 - Retry is the single closed set in config/rerun.yaml (de B108 item 3 exception:
@@ -97,8 +100,8 @@ def _parse_time(raw: Any) -> Optional[datetime]:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=VN)
 
 
-def record(question: str, recorded_at: Any = None, tool: Any = None) -> Dict[str, Any]:
-    """Stored previous-question entry {question, recorded_at}, plus "tool" when given."""
+def record(question: str, recorded_at: Any = None, tool: Any = None, params: Any = None) -> Dict[str, Any]:
+    """Stored previous-question entry {question, recorded_at}, plus "tool" when given and "params" (a plan_parameters snapshot of the turn's validated plan) when given."""
     if recorded_at is None:
         time_iso = _default_now().isoformat()
     elif isinstance(recorded_at, datetime):
@@ -109,6 +112,8 @@ def record(question: str, recorded_at: Any = None, tool: Any = None) -> Dict[str
     tool_name = str(tool or "").strip()
     if tool_name:
         entry["tool"] = tool_name
+    if isinstance(params, dict) and params:
+        entry["params"] = params
     return entry
 
 
@@ -174,12 +179,151 @@ def plan_same_tool(plan: Any, context: Any, pending: Any = None) -> bool:
     return mine.lower() == target.lower()
 
 
-def plan_changes_parameter(plan: Any, saved_ctx: Any) -> bool:
-    """True when the validated plan carries a period different from the stored previous turn: a follow-up that moves the question to another period is not a retry (E138-R1 V4).
+_FILL_PATHS = ("args/from", "args/to", "args/factory")
+_FRAME_SKIP = ("tham_chieu_cau_truoc", "loai_cau", "thoi_gian", "hien_thi")
 
-    Only a period difference suppresses the rerun note. A factory or group-by change alone keeps it: the established supplement case (E138-R1 B3) re-runs the previous question under a new factory and the note names that question, so the general law is narrowed to the period here — whether a factory / dimension change should also suppress is a CAN-S2 decision, not this round's. A slot the previous turn never stored (a supplement answering an ask-back, E138-R1 B3) keeps the note, and a turn that names no new period keeps it too.
+
+def _param_value(value: Any) -> Any:
+    """Normalised copy of one plan parameter value, or None when it carries nothing: mappings and lists keep only their filled entries, strings are stripped, and any other scalar is kept as-is. The result is plain data, so a snapshot built from it can be stored in the session context."""
+    if isinstance(value, dict):
+        out: Dict[str, Any] = {}
+        for key in sorted(value, key=str):
+            item = _param_value(value[key])
+            if item is not None:
+                out[str(key)] = item
+        return out or None
+    if isinstance(value, (list, tuple)):
+        items = []
+        for entry in value:
+            item = _param_value(entry)
+            if item is not None:
+                items.append(item)
+        return items or None
+    if isinstance(value, str):
+        text = value.strip()
+        return text or None
+    if isinstance(value, bool) or isinstance(value, (int, float)):
+        return value
+    if value is None:
+        return None
+    return str(value)
+
+
+def _flat_into(out: Dict[str, Any], prefix: str, value: Any) -> None:
+    item = _param_value(value)
+    if item is None:
+        return
+    if isinstance(item, dict):
+        for key in sorted(item, key=str):
+            _flat_into(out, "%s/%s" % (prefix, key), item[key])
+        return
+    if isinstance(item, list) and item and all(isinstance(entry, dict) for entry in item):
+        item = sorted(item, key=lambda entry: str(sorted(entry.items())))
+    out[prefix] = item
+
+
+def plan_parameters(plan: Any) -> Dict[str, Any]:
+    """Snapshot of every parameter a validated plan carries, as one flat dict of path -> value: tool, kind, entity and metrics, every leaf of args under "args/...", every leaf of the frame under "frame/..." (without its reference / type / display entries), and the period as "period/from" and "period/to". This is the single place that reads a plan for the rerun comparison; the caller stores the snapshot with the previous question (record) so the next turn compares plans, never question text.
+
+    A turn whose factory was never resolved (the turn that then asked the factory back) snapshots no factory at all, which is what lets a later supplement fill it without counting as a change.
+    """
+    if not isinstance(plan, dict):
+        return {}
+    frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
+    args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
+    out: Dict[str, Any] = {}
+    for key in ("tool", "kind", "entity"):
+        text = str(plan.get(key) or "").strip().lower()
+        if text:
+            out[key] = text
+    metrics = _param_value(plan.get("chi_so") or plan.get("metrics"))
+    if isinstance(metrics, list) and metrics:
+        out["metrics"] = sorted(metrics, key=str)
+    norm_args = _param_value(args)
+    if isinstance(norm_args, dict) and norm_args:
+        if isinstance(norm_args.get("group_by"), list):
+            norm_args["group_by"] = sorted(norm_args["group_by"], key=str)
+        _flat_into(out, "args", norm_args)
+    frame_part = {key: value for key, value in frame.items() if key not in _FRAME_SKIP}
+    norm_frame = _param_value(frame_part)
+    if isinstance(norm_frame, dict) and norm_frame:
+        _flat_into(out, "frame", norm_frame)
+    period = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
+    start = period.get("from") or args.get("from")
+    end = period.get("to") or args.get("to")
+    if start:
+        out["period/from"] = str(start)[:10]
+    if end:
+        out["period/to"] = str(end)[:10]
+    return out
+
+
+def _scalar_differs(new_params: Dict[str, Any], old_params: Dict[str, Any]) -> bool:
+    for key in ("tool", "kind", "entity", "metrics"):
+        if key in new_params and key in old_params and new_params[key] != old_params[key]:
+            return True
+    return False
+
+
+def _period_differs(new_params: Dict[str, Any], old_params: Dict[str, Any]) -> bool:
+    for key in ("period/from", "period/to"):
+        if key in new_params and key in old_params and new_params[key] != old_params[key]:
+            return True
+    return False
+
+
+def _args_differ(new_params: Dict[str, Any], old_params: Dict[str, Any]) -> bool:
+    for path in set(new_params) | set(old_params):
+        if not path.startswith("args/") or path == "args/group_by":
+            continue
+        in_new, in_old = path in new_params, path in old_params
+        if in_new and in_old:
+            if new_params[path] != old_params[path]:
+                return True
+        elif path not in _FILL_PATHS:
+            return True
+    return False
+
+
+def _group_by_differs(new_params: Dict[str, Any], old_params: Dict[str, Any]) -> bool:
+    in_new, in_old = "args/group_by" in new_params, "args/group_by" in old_params
+    if in_new and in_old:
+        return new_params["args/group_by"] != old_params["args/group_by"]
+    return in_new != in_old
+
+
+def _frame_differs(new_params: Dict[str, Any], old_params: Dict[str, Any]) -> bool:
+    for path in set(new_params) & set(old_params):
+        if path.startswith("frame/") and new_params[path] != old_params[path]:
+            return True
+    return False
+
+
+def plan_changes_parameter(plan: Any, saved_ctx: Any) -> bool:
+    """True when this turn is a new question rather than a rerun of the stored previous turn (GS E237, completing E138-R1 V4): the validated plan is compared with the full parameter snapshot stored with that previous question (plan_parameters, kept by record).
+
+    Every parameter counts: tool, kind (a switch to a chat, about-the-result or ask-back kind is a new question), entity, metrics, period, group_by, and every filter or object in args and in the frame — line, serial, lot, model, station, machine and any other key, because the two mappings are walked whole and no filter key is named beyond the structural ones. A value held by both turns with a different value settles it, and so does a filter that appears in, or disappears from, args.
+
+    Supplement exception (E138-R1 B3): when the previous turn asked back, this turn only fills the slot that was missing, so a slot the stored turn never held never counts on its own — a period or a factory filled in args, and anything that only appears in the frame (the object the ask-back asked for included), keeps the turn a rerun of the original question. A turn that names no new period keeps the note too.
+
+    A stored entry with no snapshot (saved before snapshots existed) keeps the original period-only comparison against the session period, the only parameters such an entry reliably holds.
     """
     if not isinstance(plan, dict) or not isinstance(saved_ctx, dict):
+        return False
+    stored = saved_ctx.get("previous_question")
+    old_params = stored.get("params") if isinstance(stored, dict) else None
+    if isinstance(old_params, dict) and old_params:
+        new_params = plan_parameters(plan)
+        if _scalar_differs(new_params, old_params):
+            return True
+        if _period_differs(new_params, old_params):
+            return True
+        if _args_differ(new_params, old_params):
+            return True
+        if _group_by_differs(new_params, old_params):
+            return True
+        if _frame_differs(new_params, old_params):
+            return True
         return False
     frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else {}
     period = frame.get("thoi_gian") if isinstance(frame.get("thoi_gian"), dict) else {}
