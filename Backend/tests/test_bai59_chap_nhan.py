@@ -1169,6 +1169,21 @@ for _f, _cnt in BASELINE_BO_SUNG_DOT4.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# Dot 5 chain (KHOAN-PHAMVI-PHRASE 363e0d7b, KHOAN-412-DOC bd47785d; S2 gate 14/11): ko text in
+# the shared source ai/khung_tra_loi.py only. Same documented exception as BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_DOT5 = {
+    'ai/khung_tra_loi.py': {
+        'a7ce4d3f0023': 1,  # dropped scope value note
+        'ae8e2da1b235': 1,  # serial trace: no PO in MES yet
+        '1dc5b3d075cf': 1,  # serial trace: serial found in several factories, which one
+        '3b442a0c3d0c': 1,  # serial trace: no scan in the listed factories
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_DOT5.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()

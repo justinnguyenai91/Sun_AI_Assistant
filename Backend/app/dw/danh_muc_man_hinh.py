@@ -694,7 +694,7 @@ def kiem_dong(r: dict, i: int, menu: dict = None) -> list:
         k_h, sep, v_h = it.partition("=")
         if (not sep or not khoa_dang_ten(k_h) or k_h in seen_hang
                 or constant_value(v_h, SEGMENT_MIN_DISTINCT_USERS) is None):
-            e.append("dong %d: hang sai dang khoa=gia_tri hoac gia tri khong qua bo loc hang" % i)
+            e.append("row %d: hang is not key=value or the value fails the constant filter" % i)
         seen_hang.add(k_h)
     if not re.fullmatch(r"[1-9][0-9]{0,12}", r.get("so_luot", "")):
         e.append("dong %d: so_luot phai nguyen >= 1" % i)
@@ -729,7 +729,7 @@ def kiem_bang(rows: list) -> list:
         fac = r.get("nha_may")
         for s in r.get("api", "").split("/"):
             if s not in ("", "{x}") and not doan_giu(s, segment_users.get((fac, s), 0)):
-                e.append("dong %d: api co doan ngoai tu dien, it hon %d nguoi dung khac nhau"
+                e.append("row %d: api has an out-of-dictionary segment used by fewer than %d distinct users"
                          % (i, SEGMENT_MIN_DISTINCT_USERS))
         for it in (r.get("tham_so") or "").split(";"):
             m = re.fullmatch(_ITEM, it) if it else None
@@ -749,7 +749,7 @@ def kiem_bang(rows: list) -> list:
                     and v_h.lower() not in ("true", "false")
                     and not re.fullmatch(r"[0-9]{1,%d}" % CONSTANT_NUMBER_DIGITS_MAX, v_h)
                     and ng_r < SEGMENT_MIN_DISTINCT_USERS):
-                e.append("dong %d: hang co tu dang ten nhung dong it hon %d nguoi" % (i, SEGMENT_MIN_DISTINCT_USERS))
+                e.append("row %d: hang holds a name-like word but the row has fewer than %d users" % (i, SEGMENT_MIN_DISTINCT_USERS))
     return e
 
 
