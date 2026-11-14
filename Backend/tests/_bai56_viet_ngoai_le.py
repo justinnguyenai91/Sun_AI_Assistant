@@ -21,15 +21,16 @@ LOAI = {
 }
 VIET_NGOAI_LE = {
     ('app/adapters/dw_reader.py', '__init__'): (1, 'LOG'),
-    ('app/adapters/dw_reader.py', '_fetch'): (2, 'LOG'),
+    ('app/adapters/dw_reader.py', '_fetch'): (4, 'LOG'),  # KHOAN-412: + serial trace connection; KHOAN-76 V4: + same-lot
     ('app/adapters/dw_reader.py', '_ket_noi'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', '_run'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'hoi_sau'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'loss_range'): (7, 'LOG'),
     ('app/adapters/dw_reader.py', 'po_range'): (1, 'LOG'),
     ('app/adapters/dw_reader.py', 'product_defect_span'): (1, 'LOG'),
-    ('app/adapters/dw_reader.py', 'run'): (4, 'LOG'),
+    ('app/adapters/dw_reader.py', 'run'): (8, 'LOG'),  # KHOAN-412: + serial trace whitelist / connection; KHOAN-76 V4: + same-lot
     ('app/adapters/dw_reader.py', 'truy_vet'): (1, 'LOG'),
+    ('app/adapters/dw_reader.py', 'truy_vet_same_lot'): (1, 'LOG'),  # KHOAN-76 V4
     # v5: thong diep Exception (ThieuNhaMay, MesChuaCoApi) chi vao log — app.py bat roi tra cau CAU_THEO_MA / hoi lai
     ('app/adapters/errors.py', '__init__'): (2, 'LOG'),
     # v5 (theo luat): thong diep RuntimeError (vao log); nguoi dung nhan cau theo ma mes_missing_access_token (ktl.CAU_THEO_MA)
@@ -110,7 +111,7 @@ VIET_NGOAI_LE = {
     ('app/ai/kiem_so.py', '<module>'): (2, 'RE'),
     ('app/ai/lich_ca.py', 'dau_ca_ngay_lich'): (4, 'KEY'),
     ('app/ai/lich_ca.py', 'doan_tu_api'): (12, 'KEY'),
-    ('app/ai/lich_ca.py', 'phut_lam'): (7, 'KEY'),
+    ('app/ai/lich_ca.py', 'phut_lam'): (8, 'KEY'),  # E201-2: + factory-level-calendar-only note
     ('app/ai/llm_router.py', '<module>'): (2, 'RE'),
     ('app/ai/moc_noi_tai.py', '<module>'): (22, 'PR'),
     ('app/ai/moc_noi_tai.py', '_dong_lich_su'): (4, 'PR'),
@@ -189,7 +190,7 @@ VIET_NGOAI_LE = {
     ('app/dw/bat_thuong.py', 'kiem_ky'): (4, 'LOG'),
     ('app/dw/bat_thuong.py', 'kiem_rows'): (8, 'LOG'),
     ('app/dw/bat_thuong.py', 'main'): (2, 'LOG'),
-    ('app/dw/build_core.py', '<module>'): (42, 'LOG'),  # 4.4: + SQL date expr of fact_scan_all_process
+    ('app/dw/build_core.py', '<module>'): (45, 'LOG'),  # 4.4: + SQL date expr of fact_scan_all_process; KHOAN-412: + GO_LIVE_OWN fact_shift_workforce; KHOAN-76: + GO_LIVE_OWN fact_serial_lot; KHOAN-76 V3: + GO_LIVE_OWN fact_serial_defect
     ('app/dw/build_core.py', '_cal_fix_check'): (3, 'LOG'),
     ('app/dw/build_core.py', '_cal_fix_keys_sql'): (1, 'LOG'),
     ('app/dw/build_core.py', '_check_calendar'): (1, 'LOG'),
@@ -225,6 +226,7 @@ VIET_NGOAI_LE = {
     ('app/dw/build_core.py', '_check_reader_acl'): (3, 'LOG'),
     ('app/dw/build_core.py', '_check_scan_reflect'): (1, 'LOG'),
     ('app/dw/build_core.py', '_check_serial_verif'): (2, 'LOG'),
+    ('app/dw/build_core.py', '_check_shift_workforce'): (3, 'LOG'),  # KHOAN-412
     ('app/dw/build_core.py', '_check_stock'): (6, 'LOG'),
     ('app/dw/build_core.py', '_check_stock_keys'): (1, 'LOG'),
     ('app/dw/build_core.py', '_check_stock_period'): (4, 'LOG'),
@@ -252,6 +254,8 @@ VIET_NGOAI_LE = {
     ('app/dw/build_core.py', '_psql_script'): (1, 'LOG'),
     ('app/dw/build_core.py', '_raw_stock_sql'): (1, 'LOG'),
     ('app/dw/build_core.py', '_stock_keys_sql'): (5, 'LOG'),
+    # KHOAN-412: SQL alias list passed to _show_cols, not a sentence
+    ('app/dw/build_core.py', '_sw_keys_sql'): (1, 'KEY'),
     ('app/dw/build_core.py', '_ua_keys_sql'): (1, 'LOG'),
     ('app/dw/build_core.py', 'as_of_date'): (1, 'LOG'),
     ('app/dw/build_core.py', 'claim_filter'): (1, 'LOG'),
@@ -383,6 +387,9 @@ VIET_NGOAI_LE = {
     ('app/dw/truy_vet.py', 'kiem'): (2, 'LOG'),
     ('app/dw/truy_vet.py', 'nguoc'): (4, 'LOG'),
     ('app/dw/truy_vet.py', 'xuoi'): (6, 'LOG'),
+    ('app/dw/truy_vet_serial.py', 'serial_chain'): (2, 'LOG'),  # KHOAN-412: status reason, not shown to the user
+    ('app/dw/truy_vet_lot.py', '<module>'): (2, 'LOG'),  # KHOAN-76 V3: DEFECT_UNSUPPORTED_NOTE + MODEL_DEFECT_NOTE, data-layer notes
+    ('app/dw/truy_vet_lot.py', 'seq_gaps'): (1, 'LOG'),  # KHOAN-76: LotError message for a caller bug
     ('app/dw/xem_graph.py', '<module>'): (3, 'LOG'),
     ('app/dw/xem_graph.py', '_doc_json'): (1, 'LOG'),
     ('app/dw/xem_graph.py', 'dung_html'): (7, 'LOG'),
@@ -410,6 +417,7 @@ VIET_NGOAI_LE = {
     ('app/planner/dau_hieu_ca.py', '<module>'): (5, 'RE'),
     ('app/planner/dinh_tuyen.py', '<module>'): (19, 'RE'),
     ('app/planner/domain_registry.py', 'parse_group_by'): (1, 'RE'),
+    ('app/planner/shift_frame.py', 'current_shift_frame'): (1, 'LOG'),  # S2 chain fix: ValueError for a caller bug instead of the host clock
     ('app/planner/hieu_cau.py', '<module>'): (1, 'RE'),
     ('app/planner/khung_vat_ngay.py', '<module>'): (6, 'RE'),
     ('app/planner/scope_filters.py', '<module>'): (7, 'RE'),
@@ -433,7 +441,7 @@ VIET_NGOAI_LE = {
     # STT 9 (supervisor 04/11): routing prompt factory list and the khung.thoi_gian placement line
     ('app/planner/tool_selector.py', '_factory_rule'): (1, 'PR'),
     ('app/planner/tool_selector.py', '_khoi_thoi_gian_prompt'): (1, 'PR'),
-    ('app/ra_soat.py', '<module>'): (24, 'PR'),
+    ('app/ra_soat.py', '<module>'): (25, 'PR'),
     ('app/ra_soat.py', '_hoi_cau'): (2, 'PR'),
     ('app/ra_soat.py', '_md'): (13, 'LOG'),
     ('app/ra_soat.py', '_md_pham_vi'): (9, 'LOG'),

@@ -150,7 +150,8 @@ def part_b(dsn, t):
     d = rep["dem"]
     check("tong cau trong cua so = 9 (r1 A, r1 B, r2..r7, r9) (%d)" % rep["tong_cau"], rep["tong_cau"] == 9)
     check("dem tung nhom (%s)" % d, d == {"down": 1, "loi": 1, "hoi_lai_cung_y": 1, "cham": 1, "rong": 1,
-                                         "clarify_bo": 1, "ngoai_pham_vi": 2, "gop_y": 1})
+                                         "clarify_bo": 1, "ngoai_pham_vi": 2, "gop_y": 1,
+                                         "chua_co_tri_thuc": 0})
     by = {(c["request_id"], tuple(c["nhom"])): c for c in rep["cau"]}
     r1 = [c for c in rep["cau"] if c["request_id"] == "r1"]
     check("r1: chi cau cua A bi danh dau (phieu khong lan sang B)", len(r1) == 1

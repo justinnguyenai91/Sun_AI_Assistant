@@ -1573,15 +1573,18 @@ def _validate(obj: dict, ctx: dict, khung: Optional[dict] = None, question: str 
     cs = str(args.get("chi_so") or "").strip().lower()
     if cs in HOI_SAU_CHI_SO and "chi_so" in (t.get("extra") or {}):
         out["args"]["chi_so"] = cs
-    # E138-R5B (C5): trace keys, produced by ticket_adapter for the
-    # truy_vet tool only (its code / direction / code-kind args).
+    # E138-R5B (C5) + KHOAN-412 (7.5, CAN-S2 A): trace keys, produced by ticket_adapter for the
+    # truy_vet tool only (its code / direction / code-kind args; the serial chain adds 'serial' / 'serial_no').
     if t.get("name") == "truy_vet":
         _ma = str(args.get("ma") or "").strip()
         if _ma: out["args"]["ma"] = _ma[:200]
         _ch = str(args.get("chieu") or "").strip().lower()
-        if _ch in ("nguoc", "xuoi"): out["args"]["chieu"] = _ch
+        if _ch in ("nguoc", "xuoi", "serial"): out["args"]["chieu"] = _ch
         _tn = str(args.get("ten") or "").strip().lower()
-        if _tn in ("label_no", "lot_no"): out["args"]["ten"] = _tn
+        if _tn in ("label_no", "lot_no", "serial_no"): out["args"]["ten"] = _tn
+        # KHOAN-76 V4 (7.6): same-lot scope from the ticket (ticket_adapter 'cung_lo').
+        _cl = str(args.get("cung_lo") or "").strip()
+        if _cl: out["args"]["cung_lo"] = _cl[:40]
     # E138-R3: catalogue listing keys, produced by ticket_adapter for the
     # danh_muc tool only (its listing level / parent node args).
     if t.get("name") == "danh_muc":
@@ -3238,6 +3241,39 @@ async def select(user_input: str, saved_context: dict, locale: str = "vi",
         elif "missing" in rule_plan:
             del rule_plan["missing"]
         logger.info("[Schema] %s params from the question: %s", rule_plan.get("tool"), rule_plan.get("missing") or "ok")
+        # E201-5B: rule plans return before reconcile_with_text, which is
+        # where the turn's time frame is noted for the turn record; note
+        # it here when nobody did, so an ask-back rule turn's record
+        # carries its period frame (frame_from_pending reads it).
+        _tg_r = _frame.get("thoi_gian") if isinstance(_frame, dict) else None
+        if isinstance(_tg_r, dict) and _tg_r.get("kieu") and not _tg_r.get("loi"):
+            from . import turn_record as _trn
+            _h_r = _trn._holder()
+            if isinstance(_h_r, dict) and not _h_r.get("frame"):
+                _trn.note_frame(_tg_r)
+        # E201-5B: a rule plan answering an ask-back for a slot other than
+        # the period keeps the asked turn's period. frame_from_pending is
+        # the gate (it refuses a period / time-window ask-back, whose
+        # answer must state its own period); the dates are the ones that
+        # turn's record resolved. Rule plans return before
+        # reconcile_with_text, so without this the asked question's
+        # period was lost and asked again (deep-dive L2).
+        if rule_plan.get("kind") == "data":
+            _pa = rule_plan.get("args") if isinstance(rule_plan.get("args"), dict) else {}
+            _ptr = rule_plan.get("time_result") if isinstance(rule_plan.get("time_result"), dict) else {}
+            if not _pa.get("from") and not _pa.get("to") and not _pa.get("time_window") \
+                    and not (_ptr.get("from") and _ptr.get("to")):
+                from . import turn_record as _trp
+                _hist_p = ctx.get("history")
+                if _trp.frame_from_pending(_hist_p):
+                    _rec_p = _trp.record_of(_hist_p[-1])
+                    _per_p = _rec_p.get("period") if isinstance(_rec_p, dict) else None
+                    if isinstance(_per_p, dict) and _per_p.get("from") and _per_p.get("to"):
+                        rule_plan = dict(rule_plan)
+                        _na = dict(_pa)
+                        _na["from"], _na["to"] = str(_per_p["from"])[:10], str(_per_p["to"])[:10]
+                        rule_plan["args"] = _na
+                        logger.info("[Schema] rule plan keeps the asked turn period %s..%s", _na["from"], _na["to"])
         # KHOAN-NHOM-0811-V7: no ask-back gate in select() — the one gate
         # is app._needs_period_question (B69), reading time_result.hoi_lai.
         if rule_plan.get("kind") == "data":

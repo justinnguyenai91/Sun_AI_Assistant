@@ -34,6 +34,8 @@ import asyncpg
 from app.dw import gio_vn
 from app.dw import hoi_sau as hs
 from app.dw import truy_vet as tv
+from app.dw import truy_vet_lot as tvlot
+from app.dw import truy_vet_serial as tvse
 from app.planner.factory_registry import validate_factory_mapping  # MUSE-BAI57: kiem khoa anh xa
 
 logger = logging.getLogger(__name__)
@@ -816,7 +818,18 @@ TRUY_VET_SQL = frozenset((
     tv.sql_tim_nhan("code"), tv.sql_tim_nhan("lot_no"), tv.sql_po_cua_nhan_sp(), tv.sql_po_cua_nhan_vt(),
     tv.sql_po_info(), tv.sql_po_dm(), tv.sql_nhan_vt_cua_po(), tv.sql_vat_tu_cua_po(), tv.sql_ncc_cua_vat_tu(),
     tv.sql_nhan_sp_cua_po()))
-TRUY_VET_CHIEU = {("nguoc", "label_no"), ("xuoi", "label_no"), ("xuoi", "lot_no")}
+TRUY_VET_CHIEU = {("nguoc", "label_no"), ("xuoi", "label_no"), ("xuoi", "lot_no"), ("serial", "serial_no")}
+
+# KHOAN-412 (7.5): the serial production-chain path has its OWN SQL whitelist, built only
+# from app/dw/truy_vet_serial's SQL builders; the label/lot whitelist above stays untouched.
+TRUY_VET_SERIAL_SQL = frozenset((
+    tvse.sql_scans(), tvse.sql_po_core(), tvse.sql_equipment(), tvse.sql_calendar(),
+    tvse.sql_workforce(), tvse.sql_po_count()))
+
+# KHOAN-76 V4 (7.6): the same-lot path has its OWN SQL whitelist, built only
+# from app/dw/truy_vet_lot's SQL builders; the serial-chain whitelist above stays untouched.
+TRUY_VET_SAME_LOT_SQL = frozenset((
+    tvlot.sql_lot_of(), tvlot.sql_serials_in_lot(), tvlot.sql_count_serials_in_lot()))
 
 
 def _sql_truy_vet_ok(sql: Any) -> bool:
@@ -879,6 +892,137 @@ async def truy_vet(factory_goc: str, chieu: str, ma: str, ten: str = "label_no",
             dong.set()
             with khoa:
                 for f in list(cho):
+                    f.cancel()
+    return out
+
+
+def _serial_trace_sql_ok(sql: Any) -> bool:
+    return isinstance(sql, str) and ";" not in sql and sql in TRUY_VET_SERIAL_SQL
+
+
+async def truy_vet_serial(factory_goc: str, ma: str) -> Dict[str, Any]:
+    """KHOAN-412 (7.5): the production chain of one serial (app/dw/truy_vet_serial.serial_chain) on one
+    sun_reader connection, under the serial path's own SQL whitelist. Any failure (bad input,
+    warehouse, timeout, SQL outside the whitelist) -> DwUnavailable."""
+    try:
+        tv.kiem(factory_goc, ma, "serial_no")
+    except tv.TruyVetError as e:
+        raise DwUnavailable("truy_vet_serial input: %s" % _scrub(str(e))) from None
+    loop = asyncio.get_running_loop()
+    closed = threading.Event()
+    pending: set = set()
+    lock = threading.Lock()
+
+    def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
+        if not _serial_trace_sql_ok(sql):
+            raise DwUnavailable("SQL not built by truy_vet_serial")
+
+        async def _fetch():
+            if closed.is_set():
+                raise DwUnavailable("truy_vet_serial connection closed")
+            return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
+
+        with lock:
+            if closed.is_set():
+                raise DwUnavailable("truy_vet_serial connection closed")
+            fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
+            pending.add(fut)
+        try:
+            return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
+        except TimeoutError:
+            fut.cancel()
+            raise
+        finally:
+            with lock:
+                pending.discard(fut)
+
+    async with _ket_noi() as conn:
+        try:
+            out = await asyncio.to_thread(tvse.serial_chain, factory_goc, run, ma)
+        except (tv.TruyVetError, tvse.TruyVetSerialError) as e:
+            raise DwUnavailable("truy_vet_serial: %s" % _scrub(str(e))) from None
+        finally:
+            closed.set()
+            with lock:
+                for f in list(pending):
+                    f.cancel()
+    return out
+
+
+def _same_lot_sql_ok(sql: Any) -> bool:
+    return isinstance(sql, str) and ";" not in sql and sql in TRUY_VET_SAME_LOT_SQL
+
+
+def _same_lot(factory_goc: str, run: Any, ma: str, limit: int = tvlot.DEFAULT_LIMIT) -> Dict[str, Any]:
+    """One serial -> the serials of its lot (sync, over the caller's run). No lot
+    row at all means the serial has no product label in this factory ('not_found');
+    a row with an empty lot means the serial has no lot ('no_lot'); a malformed lot
+    is reported, never parsed ('malformed'). 'ok' carries the real total alongside
+    the (possibly limit-cut) serial list."""
+    rec = tvlot.lot_of(factory_goc, run, ma)
+    if rec is None:
+        return {"status": "not_found", "factory": factory_goc, "serial_no": ma}
+    if not rec.get("lot_no"):
+        return {"status": "no_lot", "factory": factory_goc, "serial_no": ma, "lot": rec}
+    if not rec.get("well_formed"):
+        return {"status": "malformed", "factory": factory_goc, "serial_no": ma, "lot": rec}
+    model = rec.get("model_code")
+    if not model:
+        return {"status": "no_lot", "factory": factory_goc, "serial_no": ma, "lot": rec}
+    data = tvlot.serials_in_lot(factory_goc, run, rec["lot_no"], model, limit)
+    total = tvlot.count_serials_in_lot(factory_goc, run, rec["lot_no"], model)
+    return {"status": "ok", "factory": factory_goc, "serial_no": ma, "lot": rec,
+            "total": total, "serials": data["serials"], "notes": data["notes"],
+            "limit": data["limit"], "count": data["count"]}
+
+
+async def truy_vet_same_lot(factory_goc: str, ma: str, limit: int = tvlot.DEFAULT_LIMIT) -> Dict[str, Any]:
+    """KHOAN-76 V4 (7.6): the serials of one serial's lot (app/dw/truy_vet_lot.lot_of
+    -> serials_in_lot + count_serials_in_lot) on one sun_reader connection, under
+    the same-lot path's own SQL whitelist, same connection / timeout / failure
+    shape as truy_vet_serial (4.12). Any failure (bad input, warehouse, timeout,
+    SQL outside the whitelist) -> DwUnavailable."""
+    try:
+        tv.kiem(factory_goc, ma, "serial_no")
+    except tv.TruyVetError as e:
+        raise DwUnavailable("truy_vet_same_lot input: %s" % _scrub(str(e))) from None
+    loop = asyncio.get_running_loop()
+    closed = threading.Event()
+    pending: set = set()
+    lock = threading.Lock()
+
+    def run(sql: str, params: List[Any]) -> List[Tuple[Any, ...]]:
+        if not _same_lot_sql_ok(sql):
+            raise DwUnavailable("SQL not built by truy_vet_lot")
+
+        async def _fetch():
+            if closed.is_set():
+                raise DwUnavailable("truy_vet_same_lot connection closed")
+            return await asyncio.wait_for(conn.fetch(sql, *params), COMMAND_TIMEOUT_S + 1)
+
+        with lock:
+            if closed.is_set():
+                raise DwUnavailable("truy_vet_same_lot connection closed")
+            fut = asyncio.run_coroutine_threadsafe(_fetch(), loop)
+            pending.add(fut)
+        try:
+            return [tuple(r) for r in fut.result(HOI_SAU_CHO_THREAD_S)]
+        except TimeoutError:
+            fut.cancel()
+            raise
+        finally:
+            with lock:
+                pending.discard(fut)
+
+    async with _ket_noi() as conn:
+        try:
+            out = await asyncio.to_thread(_same_lot, factory_goc, run, ma, limit)
+        except (tv.TruyVetError, tvse.TruyVetSerialError, tvlot.LotError) as e:
+            raise DwUnavailable("truy_vet_same_lot: %s" % _scrub(str(e))) from None
+        finally:
+            closed.set()
+            with lock:
+                for f in list(pending):
                     f.cancel()
     return out
 

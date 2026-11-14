@@ -85,8 +85,9 @@ _t = ta.to_legacy_obj(ticket(
     doi_tuong=[{"loai": "serial", "nguyen_van": "SN-FAKE-3"}],
     pham_vi=[{"khoa": "huong_truy_vet", "gia_tri": "nguoc", "nguyen_van": "back"}]))
 _a = _t.get("args") or {}
-check("serial ticket: ma + label_no + scope direction",
-      _a.get("ma") == "SN-FAKE-3" and _a.get("ten") == "label_no" and _a.get("chieu") == "nguoc", _a)
+# KHOAN-412 V4 (GS E207): a serial object maps to the serial contract (ten serial_no, chieu serial).
+check("serial ticket: ma + serial_no + serial chain",
+      _a.get("ma") == "SN-FAKE-3" and _a.get("ten") == "serial_no" and _a.get("chieu") == "serial", _a)
 
 _t = ta.to_legacy_obj(ticket(cong_cu="truy_vet", nha_may="TMS"))
 check("trace ticket without an object: no ma", "ma" not in (_t.get("args") or {}), _t.get("args"))

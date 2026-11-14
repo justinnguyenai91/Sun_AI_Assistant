@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 LIET_KE_TOI_DA = 10
 SEC_NHAN_SP, SEC_PO, SEC_LINE_MODEL, SEC_NHAN_VT, SEC_VAT_TU, SEC_NCC = (
     "truy_vet_nhan_sp", "truy_vet_po", "truy_vet_line_model", "truy_vet_nhan_vt", "truy_vet_vat_tu", "truy_vet_ncc")
+SEC_SERIAL = "truy_vet_serial"  # KHOAN-412 (7.5): one row per scan step of the serial chain
+SEC_LOT = "truy_vet_lot"  # KHOAN-76 V4 (7.6): one row per serial of the same lot
 
 # Do chac (cau o khung_tra_loi: tv_dc_<khoa>); hai bang vi / en giu lai de test cu doc
 DO_CHAC_VI = {k: ktl.cau("tv_dc_" + k, "vi") for k in ("thang", "qua_po", "theo_vat_tu")}
@@ -230,6 +232,168 @@ def cau_tra_loi(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = 
     return "\n".join(L)
 
 
+# ----------------------------------------------------------------------------- KHOAN-412 (7.5): serial chain
+def flatten_serial_chain(out: Dict[str, Any], vi: Any = True) -> List[Dict[str, Any]]:
+    """Serial-chain result -> flat rows (section 'truy_vet_serial'), one row per scan step.
+    Pure; every value comes from `out` (app/dw/truy_vet_serial.serial_chain)."""
+    header = out.get("header") or {}
+    rows: List[Dict[str, Any]] = []
+    for step in out.get("steps") or []:
+        shift = step.get("shift") or {}
+        eq = step.get("equipment") or {}
+        rows.append({
+            "section": SEC_SERIAL, "serial_no": out.get("serial_no"),
+            "line_code": header.get("line_code"), "po_code": header.get("po_code"),
+            "model_code": header.get("model_code"), "lot_no": header.get("lot_no"),
+            "scan_time_vn": step["scan_time_vn"].strftime("%Y-%m-%d %H:%M") if isinstance(step.get("scan_time_vn"), datetime) else None,
+            "workstation_code": step.get("workstation_code"), "process_code": step.get("process_code"),
+            "equipment_code": eq.get("code"), "equipment_name": eq.get("name"),
+            "shift": shift.get("shift"), "work_date": shift.get("work_date"),
+            "workers": ", ".join("%s (%s)" % (w.get("worker_name"), w.get("worker_code"))
+                                   for w in shift.get("workers") or []),
+            "worker_status": shift.get("worker_status"),
+        })
+    return rows
+
+
+def serial_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = True) -> str:
+    """Answer text for a serial chain (status 'ok'), built only from `out`; sentences in
+    khung_tra_loi (tvs_*). `vi` is the request locale. Pure, for tests."""
+    def T(key: str, /, **kw: Any) -> str:
+        return ktl.cau(key, vi, **kw)
+
+    header = out.get("header") or {}
+    L: List[str] = [T("tvs_title", serial=out.get("serial_no"), code=code),
+                    T("tvs_header", line=header.get("line_code") or "-", po=header.get("po_code") or "-",
+                      model=header.get("model_code") or "-", lot=header.get("lot_no") or "-")]
+    if header.get("lot_mismatch"):
+        L.append(T("tvs_lot_mismatch", lot=header.get("lot_no"), seq=header.get("lot_seq") or 0,
+                   n=header.get("po_count") or 0))
+    for step in out.get("steps") or []:
+        shift = step.get("shift") or {}
+        eq = step.get("equipment")
+        equipment_text = T("tvs_equipment", equipment=_ten(eq)) if eq else T("tvs_no_equipment")
+        if shift.get("worker_status") == "no_calendar" or not shift.get("shift"):
+            shift_text = T("tvs_no_calendar", line=step.get("line_code") or header.get("line_code") or "-")
+            workers_text = ""
+        else:
+            wd = shift.get("work_date")
+            try:
+                work_date_text = date.fromisoformat(str(wd)).strftime("%d/%m/%Y")
+            except ValueError:
+                work_date_text = str(wd or "")
+            shift_text = T("tvs_shift", shift=shift.get("shift"), date=work_date_text)
+            ws = shift.get("worker_status")
+            if ws == "ok" and shift.get("workers"):
+                workers_text = T("tvs_workers", names=_liet_ke(
+                    ["%s (%s)" % (w.get("worker_name"), w.get("worker_code")) for w in shift["workers"]], vi))
+            elif ws == "code_mismatch":
+                workers_text = T("tvs_workers_code_mismatch")
+            else:
+                workers_text = T("tvs_no_workers")
+        scan_time_text = step["scan_time_vn"].strftime("%d/%m/%Y %H:%M") if isinstance(step.get("scan_time_vn"), datetime) else "-"
+        L.append(T("tvs_step", time=scan_time_text, station=step.get("workstation_code") or "-",
+                   process=step.get("process_code") or "-", equipment=equipment_text, shift=shift_text, workers=workers_text))
+    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=code))
+    return "\n".join(L)
+
+
+# ----------------------------------------------------------------------------- KHOAN-76 V4 (7.6): same lot
+def flatten_same_lot(out: Dict[str, Any], vi: Any = True) -> List[Dict[str, Any]]:
+    """Same-lot result -> flat rows (section 'truy_vet_lot'), one row per serial.
+    Pure; every value comes from `out` (dw_reader.truy_vet_same_lot)."""
+    lot_rec = out.get("lot") or {}
+    rows: List[Dict[str, Any]] = []
+    for s in out.get("serials") or []:
+        when = s.get("last_scan_time_vn")
+        rows.append({
+            "section": SEC_LOT, "serial_no": s.get("serial"),
+            "lot_no": lot_rec.get("lot_no"), "model_code": lot_rec.get("model_code"),
+            "last_workstation_code": s.get("last_workstation_code"),
+            "last_scan_time_vn": when.strftime("%Y-%m-%d %H:%M") if isinstance(when, datetime) else None,
+            "has_defect": s.get("has_defect"),
+        })
+    return rows
+
+
+def _translate_note(note: Any, vi: Any) -> str:
+    """One note of app/dw/truy_vet_lot (its two fixed English templates) -> the
+    matching tvl_* sentence in the request locale, numbers kept verbatim. An
+    unrecognised note passes through unchanged rather than being dropped."""
+    s = str(note or "")
+    if s.startswith("line ") and "does not support" in s:
+        return ktl.cau("tvl_note_unsupported", vi, line=s[5:].split(" does not support", 1)[0])
+    if s.startswith("PO ") and "model-registered defects" in s:
+        parts = s.split()
+        try:
+            qty = s.split("qty ", 1)[1].split(")", 1)[0]
+            return ktl.cau("tvl_note_model", vi, po=parts[1], n=int(parts[3]), qty=qty)
+        except (IndexError, ValueError):
+            return s
+    return s
+
+
+def same_lot_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = True) -> str:
+    """Answer text for a same-lot result (status 'ok'), built only from `out`;
+    sentences in khung_tra_loi (tvl_*). Defect counts are counted here in code
+    from the returned serial list (True / None / False); the shown/total line
+    uses the real total from `out` (count_serials_in_lot), never the cut rows."""
+    def T(key: str, /, **kw: Any) -> str:
+        return ktl.cau(key, vi, **kw)
+
+    lot_rec = out.get("lot") or {}
+    serials = out.get("serials") or []
+    total = out.get("total")
+    if total is None:
+        total = len(serials)
+    n_true = sum(1 for s in serials if s.get("has_defect") is True)
+    n_none = sum(1 for s in serials if s.get("has_defect") is None)
+    n_false = sum(1 for s in serials if s.get("has_defect") is False)
+    L: List[str] = [T("tvl_title", serial=out.get("serial_no"), lot=lot_rec.get("lot_no") or "-",
+                    model=lot_rec.get("model_code") or "-", factory=code),
+                    T("tvl_counts", total=total, defect=n_true, unknown=n_none, clean=n_false)]
+    if len(serials) < total:
+        L.append(T("tvl_shown", shown=len(serials), total=total))
+    for s in serials:
+        defect = s.get("has_defect")
+        dkey = "tvl_defect_true" if defect is True else ("tvl_defect_unknown" if defect is None else "tvl_defect_false")
+        when = s.get("last_scan_time_vn")
+        when_text = when.strftime("%d/%m/%Y %H:%M") if isinstance(when, datetime) else "-"
+        L.append(T("tvl_item", serial=s.get("serial") or "-", station=s.get("last_workstation_code") or "-",
+                   time=when_text, defect=T(dkey)))
+    for note in out.get("notes") or []:
+        L.append(_translate_note(note, vi))
+    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=code))
+    return "\n".join(L)
+
+
+def _same_lot_error_reply(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
+    """not_found / no_lot / malformed of the same-lot path -> fixed sentences, no LLM.
+    not_found reuses the serial-chain sentence (tvs_not_found)."""
+    status = out.get("status")
+    _code_kind, asked_serial = vi_ma
+
+    def gh(loc: str) -> str:
+        if status == "not_found":
+            return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=out.get("factory") or "")
+        if status == "malformed":
+            return ktl.cau("tvl_malformed", loc, lot=(out.get("lot") or {}).get("lot_no") or "?", serial=asked_serial)
+        return ktl.cau("tvl_no_lot", loc, serial=asked_serial, factory=out.get("factory") or "")
+    return TruyVetTraLoi(gh("vi"), gh("en"), status or "loi", gh("ko"))
+
+
+def _serial_error_reply(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
+    """not_found / unsupported of the serial chain -> fixed sentences (tvs_*), no LLM."""
+    status = out.get("status")
+    _code_kind, asked_serial = vi_ma
+
+    def gh(loc: str) -> str:
+        if status == "unsupported":
+            return ktl.cau("tvs_unsupported", loc, line=(out.get("header") or {}).get("line_code") or "?")
+        return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=out.get("factory") or "")
+    return TruyVetTraLoi(gh("vi"), gh("en"), status or "loi", gh("ko"))
+
+
 def _tra_loi_loi(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
     """khong_tim_thay / khong_noi_duoc -> cau co dinh kem ly_do NGUYEN VAN cua thu vien + goi y chieu kia (khong tu
     doi chieu: ma vua la nhan SP vua la nhan VT thi nguoi hoi chon). vi_ma = (ten, ma): ten "lot_no" hay nhan."""
@@ -308,6 +472,10 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
 
     async def read(code: str, _month: str):
         # code = ma goc cua routing (TMS -> FAC01): thu vien chi tra nha may do -> nhan nha may kia khong lot ra
+        if ten == "serial_no":  # KHOAN-412 (7.5): serial -> production chain (own DW path)
+            if args.get("cung_lo"):  # KHOAN-76 V4 (7.6): same lot instead of the chain
+                return await dw_reader.truy_vet_same_lot(code, ma)
+            return await dw_reader.truy_vet_serial(code, ma)
         return await dw_reader.truy_vet(code, chieu, ma, ten)
 
     try:
@@ -321,14 +489,31 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     if res is None:
         raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
     code, _rng, got = res
-    if not isinstance(got, dict) or got.get("trang_thai") not in ("ok", "khong_tim_thay", "khong_noi_duoc"):
+    _cung_lo = ten == "serial_no" and bool(args.get("cung_lo"))  # KHOAN-76 V4 (7.6)
+    if ten == "serial_no":  # KHOAN-412 (7.5): the serial chain payload names its state 'status'
+        _tt_ok = ("ok", "not_found", "no_lot", "malformed") if _cung_lo else ("ok", "not_found", "unsupported")
+        _status = got.get("status") if isinstance(got, dict) else None
+    else:
+        _tt_ok = ("ok", "khong_tim_thay", "khong_noi_duoc")
+        _status = got.get("trang_thai") if isinstance(got, dict) else None
+    if not isinstance(got, dict) or _status not in _tt_ok:
         raise TruyVetVeDuongCu.tu_ma("tv_ket_qua_la", "ket_qua_la")
-    if got["trang_thai"] != "ok":
-        logger.info("[DW] truy vet %s %s %s: %s", chieu, ten, code, got["trang_thai"])
+    if _status != "ok":
+        logger.info("[DW] truy vet %s %s %s: %s", chieu, ten, code, _status)
+        if ten == "serial_no":
+            raise _same_lot_error_reply(got, vi_ma) if _cung_lo else _serial_error_reply(got, vi_ma)
         raise _tra_loi_loi(got, vi_ma)
     snap = st.get("snap")
-    rows = phang_hoa(got, vi)
-    text = cau_tra_loi(got, code, snap, vi)
+    if ten == "serial_no":
+        if _cung_lo:  # KHOAN-76 V4 (7.6): same-lot answer instead of the chain
+            rows = flatten_same_lot(got, vi)
+            text = same_lot_answer_text(got, code, snap, vi)
+        else:
+            rows = flatten_serial_chain(got, vi)
+            text = serial_answer_text(got, code, snap, vi)
+    else:
+        rows = phang_hoa(got, vi)
+        text = cau_tra_loi(got, code, snap, vi)
     logger.info("[DW] truy vet %s %s %s (%s): %d dong", chieu, ten, code, routing, len(rows))
     return {"chat_text": text, "rows": rows, "factory": code, "snapshot": _d(snap)}
 

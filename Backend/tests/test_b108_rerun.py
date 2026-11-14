@@ -389,7 +389,10 @@ def sc_round2():
     q = "sản lượng line BA01"
     ask(q, P_SL_LINE, sid)
     code, b = ask("thử lại", P_SL_LINE, sid)
-    check("V1 rerun -> missing-period clarification has note (%s)" % _note(b)[:120], q in _note(b) and b.get("rerun_question") == q)
+    # E214: an ask-back ending drops the rerun title / rerun_* keys; the rerun question prefixes the ask-back.
+    check("V1 rerun -> missing-period clarification: understood prefix, no rerun title (%s)" % _note(b)[:120],
+          str(b.get("chat_text") or "").startswith("Câu trước: %s —" % q) and not b.get("rerun_note")
+          and "rerun_question" not in b and "Chạy lại câu trước" not in _note(b))
     check("V2 rerun -> missing-period clarification has note in blocks (%s)" % _blocks_text(b)[:120], q in _blocks_text(b))
     sid = "b108-v2-khongdulieu"
     _reset(sid)
@@ -415,12 +418,14 @@ def sc_round2():
     q = "sản lượng line BA01"
     ask(q, P_SL_LINE, sid, locale="en")
     code, b = ask("try again", P_SL_LINE, sid, locale="en")
-    check("V7 rerun en has English note (%s)" % _note(b)[:120], "Re-running" in str(b.get("rerun_note") or "") and q in _note(b))
+    check("V7 rerun en ask-back has English prefix (%s)" % _note(b)[:120],
+          str(b.get("chat_text") or "").startswith("Previous question: %s —" % q) and not b.get("rerun_note"))
     sid = "b108-v2-ko"
     _reset(sid)
     ask(q, P_SL_LINE, sid, locale="ko")
     code, b = ask("다시 해줘", P_SL_LINE, sid, locale="ko")
-    check("V8 rerun ko has Korean note (%s)" % _note(b)[:120], "다시 실행" in str(b.get("rerun_note") or "") and q in _note(b))
+    check("V8 rerun ko ask-back has Korean prefix (%s)" % _note(b)[:120],
+          str(b.get("chat_text") or "").startswith("이전 질문: %s —" % q) and not b.get("rerun_note"))
 try:
     logging.getLogger().setLevel(logging.WARNING)
     install()

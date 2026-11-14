@@ -382,6 +382,10 @@ UNIT = [
      "the query plan, unresolved keeps the B70a block with a specific note, non-shift "
      "questions never touch the calendar loader)",
      ["tests/test_45_g3_shift_gate.py"], ""),
+    ("KHOAN-410A — how-to question with no knowledge source yet: fixed sentence vi/en/ko "
+     "and answer_kind chua_co_tri_thuc when the flag is on, base chat when off; the other "
+     "8 turn kinds unchanged; ra_soat groups the kind (flag-gated, 0 Groq / MES)",
+     ["tests/test_410a_knowledge_gap.py"], ""),
     ("MUSE-45-ACC — 4.5 independent acceptance: section-1 invariants in vi/en/ko "
      "(specific-shift frame only, no_calendar never whole-day, H69 night of yesterday "
      "workday, factory key FAC01/DJVN1, trace not blocked, comparisons not exempt)",
@@ -1293,6 +1297,16 @@ UNIT = [
      "điều khiển / > 100 ký tự, SQL ngoài danh sách trắng bị chặn, 'có thể đã dùng' + NCC theo vật tư, bị cắt / "
      "không tìm thấy / không nối được, FAC01 không thấy DJVN1, cổng kho hỏng → đường cũ, 0 lượt LLM",
      ["tests/test_truy_vet_chat.py"], ""),
+    ("KHOAN-412 V2 (A) — tang du lieu truy vet serial goi thang ham: E178 noi scan_id sang fact_production_scan, DJVN danh sach khai bao [ASSB, ARMB], dem PO theo ngay quet gio VN khong plan_date",
+     ["tests/test_412_data_layer.py"], ""),
+    ("KHOAN-412 V3 (7.5) - serial production-chain trace in chat: ticket serial -> ten serial_no / chieu serial, service + dw_reader serial path, tvs_* answers vi/en/ko, every acceptance edge, BAI 54 user Bearer on every MES turn",
+     ["tests/test_412_serial_trace.py"], ""),
+    ("KHOAN-76 V2 (7.6) - lot layer: thin fact_serial_lot from the label -> detail lot rule, truy_vet_lot reader (lot of a serial, serials in a lot, seq gaps), 5 mutants",
+     ["tests/test_76_lot_layer.py"], ""),
+    ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
+     ["tests/test_76_serial_defect.py"], ""),
+    ("KHOAN-76 V4 (7.6) - same-lot answer in chat: ticket cung_lo -> _validate -> truy_vet_service same_lot (counts True / None / False, k/N cut, notes, factory), 5 mutants",
+     ["tests/test_76_same_lot_chat.py"], ""),
     # ~5 s, tester B10b-2c: ca co tinh lam hong (cau thuong co lo / nhan / trace, ma SQL / dau nhay, do chac, nha may, 0 LLM, index)
     ("B10b-2c tester — truy vết trong chat: câu thường 'lô' 'nhãn' 'trace' không bị bắt nhầm, mã có dấu nháy / SQL / rỗng / dài, "
      "không 'đã dùng' trần cho cạnh qua_po, NCC theo vật tư không biết lô, FAC01 không lộ DJVN1 (lô trùng tên), 0 lượt LLM, "
@@ -1674,12 +1688,32 @@ UNIT = [
     ("E159-B1: dem_serial reads args.time_window, H-2 on resolved from/to of a frame naming no day", ["tests/test_e159_b1.py"], ""),
     ("3.1e: machine choice list names each machine's station (catalogue workstation_name)", ["tests/test_31e_station_in_choice.py"], ""),
     ("31C: named station/machine phrase neither KG nor catalogue resolves -> ask-back names it + lists real stations, vi/en/ko, 97 cases", ["tests/test_31c_station_not_found.py"], ""),
+    ("E201-4: station phrase minus ontology type names, word match -> one station runs / several asked, "
+     "none -> difflib suggestions capped at 10; 4 mutants (0 Groq / MES)",
+     ["tests/test_e201_station_suggest.py"], ""),
+    ("E201-2: one current-shift frame (line calendar -> factory calendar -> K1 -> default) for san_luong intraday, dem_serial dau_ca and lich_ca; same source sentence; 3 mutants (0 Groq / MES)",
+     ["tests/test_e201_shift_frame.py"], ""),
+    ("E201-1: period-only follow-up after a machine ask-back keeps the asked machine phrase -> dem_serial's own HoiLai (machine list, missing 'may'); "
+     "L4 choice counts with the L3 window; 4 mutants (0 Groq / MES)",
+     ["tests/test_e201_ask_back_context.py"], ""),
+    ("E201-3: future window reply names the normalized hour (+ ticket day for a future day, E216b), never the raw phrase, "
+     "'yesterday' tip only for today; 5 mutants (0 Groq / MES)",
+     ["tests/test_e201_future_hour.py"], ""),
+    ("E201-5: clarify replies carry the asked slot as missing (line / ma / may / period), turn record names it, "
+     "code / name answer keeps the asked period; 3 mutants (0 Groq / MES)",
+     ["tests/test_e201_5_ask_back_slot.py"], ""),
+    ("E201-5B: rule plans answering a non-period ask-back keep the asked period (deep-dive L2), "
+     "DmClarify / ScanClarify / intraday HoiLai carry missing; 3 mutants (0 Groq / MES)",
+     ["tests/test_e201_5b_ask_back_period.py"], ""),
+    ("E214 - rerun title only on answers with numbers; a rerun ending in an ask-back drops the title and prefixes the understood question (vi/en/ko); 3 mutants (0 Groq / MES)",
+     ["tests/test_e214_rerun_header.py"], ""),
     ("E163: replay prod tickets #2769/#2770/#2771/#2919 through /analyze (fake selector ticket, no window question, counted window), 44 checks", ["tests/test_e163_b1_replay.py"], ""),
     ("3.1a: named start hour still ahead today -> future reason, not 'shift not started' (unit + /analyze), 23 checks", ["tests/test_31a_hour_ahead.py"], ""),
     ("3.1a (GS E192): hour next to an unreadable day-part word (dem/trua/Korean evening+night) asks back, never read without it, 26 checks", ["tests/test_31a_day_part_unreadable.py"], ""),
     ("3.1a (GS E192 DO): trong_ngay ticket with an hour verbatim but an empty mark reads the hour or asks back, never drops the period, 8 checks", ["tests/test_31a_empty_hour_mark.py"], ""),
     ("3.1a (GS E195 DO): period phrase joined across a separating word keeps the period, digit gap refuses, hour spans stay one substring, 11 checks", ["tests/test_31a_joined_period_phrase.py"], ""),
     ("E168: HR person columns — only worker_name/worker_code, only in an HR person table; other HR columns stay forbidden, no core SQL reads raw HR", ["tests/test_e168_hr_columns.py"], ""),
+    ("KHOAN-412 (A): khoa kho cho bang fact_shift_workforce — tap cot dung phep, moi cot cam them vao la bi forbidden_column bat, worker_name/worker_code khong o bang khac, _check tinh lai doc lap EXCEPT ALL hai chieu", ["tests/test_412_warehouse_locks.py"], ""),
     # MUSE NEN-N3v2-L2: test nguoi cham R-NEN-N3v2 (khoa group_by rot chieu + ghi chu). test_nen_n3_chap_nhan (2 ca do, can N2v2) va test_nen_n3_review (5 ca do ngoai pham vi) KHONG dang ky.
     ("MUSE NEN-N3v2 người chấm: nhieu_line theo group_by, rớt chiều giữ line + ghi chú, 15 ca", ["tests/test_rv_NEN-N3v2-L2.py"], ""),
     ("MUSE NEN-N3v3: ghi chú cắt chiều group_by qua khung_tra_loi vi/en/ko", ["tests/test_nen_n3v3.py"], ""),

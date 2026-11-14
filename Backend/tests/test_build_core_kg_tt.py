@@ -39,6 +39,8 @@ logging.basicConfig(level=logging.CRITICAL, stream=sys.stdout, format="  log %(l
 fails = 0
 n = 0
 TT = "core_98_kg_tt.sql"
+# KHOAN-76: these read kg_tt_node, so a build without core_98_kg_tt drops them too.
+TT_DEPENDENTS = ("core_98_lot.sql", "core_98_serial_defect.sql")
 T, D = "raw_tms_20260918", "raw_djvn_20260918"
 
 
@@ -202,7 +204,7 @@ def mutated(pairs, drop=False):
     """Thu muc SQL tam (mkdtemp) = ban sao SQL_DIR, core_98_kg_tt bi thay chuoi (hoac bo han). Nguoi goi xoa."""
     t = tempfile.mkdtemp(prefix="b10b1a_sql_")
     for f in bc.sql_files():
-        if not (drop and os.path.basename(f) == TT):
+        if not (drop and os.path.basename(f) in (TT,) + TT_DEPENDENTS):
             shutil.copy(f, t)
     if drop:
         return t

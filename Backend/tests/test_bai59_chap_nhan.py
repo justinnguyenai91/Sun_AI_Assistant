@@ -1099,6 +1099,76 @@ for _f, _cnt in BASELINE_BO_SUNG_31C.items():
     for _h, _n in _cnt.items():
         _b[_h] = _b.get(_h, 0) + _n
 
+# E201-3 (M3, graded by S2): ko text of the future-window sentences in the
+# shared source ai/khung_tra_loi.py. Same documented exception as
+# BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_E2013 = {
+    'ai/khung_tra_loi.py': {
+        '369af24cb0da': 1,  # ky_tuong_lai_hour
+        '911de39734cb': 1,  # ky_tuong_lai_day (E216b)
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_E2013.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
+# Dot 4 chain (R4 / C-4, 4.10a, 4.12, KHOAN-76, E201-*; S2 merge 13/11): ko text that
+# reached the chain without a baseline entry. All in shared sources (ai/khung_tra_loi.py,
+# columns.py label table) except two prod docstrings with ko examples. Same documented
+# exception as BASELINE_BO_SUNG_1BG1.
+BASELINE_BO_SUNG_DOT4 = {
+    'ai/khung_tra_loi.py': {  # R4 ticket summary, 4.12 serial trace, station pick / unknown-line notes
+        '84f06846e87d': 1,
+        'e7010abf6bab': 1,
+        '930ca4497239': 1,
+        'ff6c00c418b4': 1,
+        '0503a8f3ac05': 1,
+        'c410b0668ec5': 1,
+        'bdae81544e77': 1,
+        'a6b564278f89': 1,
+        '4fba0522f68e': 1,
+        '18980144423f': 1,
+        'd3f4047e5ec2': 1,
+        '5bda60aac535': 1,
+        '56803fe83633': 1,
+        '47626b6525d0': 1,
+        '8617e47d4ba5': 1,
+        '2bdc4663b401': 1,
+        '86749ee27eb5': 1,
+        '30ff30357a8b': 1,
+        'a938d8481278': 1,
+        'e41127044c80': 1,
+        '89fece0544ba': 1,
+        # KHOAN-76 V4 (7.6): same-lot answer tvl_* (title, counts, shown, item, 3 defect labels, 4 notes)
+        '1eec6a721d3f': 1,
+        '83c3496ea4d9': 1,
+        '148dfc00e566': 1,
+        '23d7bf8b13fa': 1,
+        '3a58f816cf2d': 1,
+        'e17ac63f1224': 1,
+        '35688a85f0be': 1,
+        'ea4309edc1c8': 1,
+        '18c5870cb2f6': 1,
+        '796fd6ad0be6': 1,
+        '05a57801578e': 1,
+    },
+    'columns.py': {  # defect code / name labels
+        '9931d5bc7dab': 1,
+        '330b5277da0e': 1,
+    },
+    'planner/hieu_cau.py': {  # docstring with a ko period example (already on prod)
+        '9f93961ee6fe': 1,
+    },
+    'planner/kieu_thoi_gian.py': {  # docstring with a ko hour example (already on prod)
+        'a2822c823d73': 1,
+    },
+}
+for _f, _cnt in BASELINE_BO_SUNG_DOT4.items():
+    _b = BASELINE_RATCHET.setdefault(_f, {})
+    for _h, _n in _cnt.items():
+        _b[_h] = _b.get(_h, 0) + _n
+
 
 
 _hien, _chuoi = _quet_ratchet()

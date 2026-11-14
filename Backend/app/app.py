@@ -24,6 +24,7 @@ from app.adapters.tra_kho_service import TraKhoTraLoi, TraKhoVeDuongCu
 from app.ai import kiem_so  # B65-2 tang 7: nguon so + kiem so (chi ghi log)
 from app.ai import khung_tra_loi as ktl  # BAI 56: MOT noi dung cau cho nguoi dung (vi/en/ko)
 from app.planner import planner
+from app.planner import knowledge_gap
 from app.planner.chi_so import so as _so_chung
 from app.planner.chart_spec import _build_chart_spec  # noqa: E402
 from app.planner import dau_hieu_ca  # B70a: cau neu ca ma chua loc duoc theo khung ca -> hoi lai, khong tra so
@@ -1530,6 +1531,22 @@ def _bo_loc_quyet_dinh(factory, d_from, d_to) -> dict:
     except (TypeError, ValueError):
         pass
     return out
+
+
+# E201-5: the ask-back slot a clarify reply actually asks for, keyed by its source
+# (or the profile field it asks for), in the turn_record / ask_back_reply slot
+# vocabulary. The reply carries it as "missing" so the turn record names that slot
+# instead of the ['period'] fallback. An unlisted key: no missing, old fallback.
+_CLARIFY_MISSING = {
+    "truy_vet_ma": "ma", "ten_goi": "ma", "ten_nhieu_loai": "ma", "model": "ma",
+    "ma_go_mo_ho": "ma", "ma_go_khong_danh_muc": "ma", "ma_go_khong_kiem_duoc": "ma", "ma_go_nha_may_khac": "ma",
+    "may_mo_ho": "may", "may_khong_thay": "may", "may": "may", "nhieu_line_hoi_lai": "line", "hoi_sau_line": "line", "line": "line",
+    "period": "period", "period_future": "period", "factory": "factory", "missing_period": "period", "missing_factory": "factory", "khung_gio": "khung_gio"}
+
+
+def _clarify_missing(source=None, field=None):
+    slot = _CLARIFY_MISSING.get(str(field or source or "").strip().lower())
+    return [slot] if slot else None
 
 
 async def _nha_may_co_quyen(fac_api: str, tool_plan) -> list:
@@ -3130,6 +3147,14 @@ def _cau_ky_tuong_lai(locale=None, today=None, tool_plan=None, text=None) -> str
         # vi giu cum ky cua phieu (vd "năm sau"); en/ko dung nhan dich tu from/to
         nhan = (str(phrase).strip() if k_ng == 0 else "") or (_nhan_ky(frm, to, ma_ng) if frm and to else "")
         ky = ("%s(%s)" if k_ng == 2 else "%s (%s)") % (nhan, khoang) if nhan and khoang and nhan != khoang else (nhan or khoang)
+        from app.planner.future_period import future_start
+        st = future_start(tool_plan, str(today or gio_vn.hom_nay())[:10])
+        if st:
+            hour, day_iso = st
+            if day_iso == str(today or gio_vn.hom_nay())[:10]:
+                return ktl.cau("ky_tuong_lai_hour", ma_ng, hour=hour)
+            day = "/".join(reversed(day_iso.split("-")))[:5]
+            return ktl.cau("ky_tuong_lai_day", ma_ng, hour=hour, day=day)
         return ktl.cau("ky_tuong_lai", ma_ng, ky=ky) if ky else None
     except Exception as e:  # noqa: BLE001 — bo gac khong duoc lam hong cau tra loi
         logger.warning("[ThoiGian] _cau_ky_tuong_lai loi (bo qua): %s", type(e).__name__)
@@ -3872,6 +3897,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify" if _kq.get("clarify") else "profile", "source": "ca_nhan"},
                 "decision": {"mode": "clarify" if _kq.get("clarify") else "chat", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(field=_kb.get("loai")) if _kq.get("clarify") else None,
                 "chat_text": _kq["text"],
                 "session_id": session_id,
             })
@@ -4465,6 +4491,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             logger.info("[GopY] %s", str(user_input)[:200])
 
         if _tuyen == "chat":
+            # KHOAN-410A: how-to turn with no knowledge source -> fixed sentence, no LLM chat call
+            gap_body = knowledge_gap.gap_response(tool_plan, _khung_dt, locale, user_input, session_id)
+            if gap_body is not None:
+                await context_manager.save_message(session_id=session_id, role="assistant", content=gap_body["chat_text"])
+                return JSONResponse(content=gap_body)
             # Bo chon tra chat: nguon giu nhu cu de cham diem / giao dien khong doi ("gate" khi tin hieu yeu)
             _nguon_chat = _dt.get("nguon") or ("gate" if _needs_rewriter_ok else "rewriter")
             if _nguon_chat == "gate" and not rewrite_meta:
@@ -4792,6 +4823,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "intent": {"intent": "clarify", "source": "truy_vet_ma"},
                     "decision": {"mode": "clarify", "viz": None, "target": None},
                     "planner_result": {"data": [], "count": 0},
+                    "missing": _clarify_missing("truy_vet_ma"),
                     "chat_text": ask_tv,
                     "session_id": session_id,
                 })
@@ -4870,9 +4902,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_dm = await _dms.chay({"filters": {"factoryCode": _fc_dm}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
                                           **({"khung": tool_plan["khung"]} if isinstance(tool_plan.get("khung"), dict) else {})})
-                _dm_txt, _dm_rows, _dm_int = _kq_dm["chat_text"], _kq_dm["rows"], "query"
+                _dm_txt, _dm_rows, _dm_int, _dm_missing = _kq_dm["chat_text"], _kq_dm["rows"], "query", None
             except _dms.DmClarify as e:
-                _dm_txt, _dm_rows, _dm_int = e.text(locale), [], "clarify"
+                _dm_txt, _dm_rows, _dm_int, _dm_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_dm_txt[:4000])
             _dec_dm = {"mode": "table" if _dm_rows else _dm_int, "viz": "table" if _dm_rows else None,
                        "target": None, "entity": "catalogue", "filters": {"factoryCode": _fc_dm}}
@@ -4881,6 +4913,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _dm_int, "source": "danh_muc"},
                 "decision": _dec_dm,
                 "planner_result": {"data": _dm_rows, "count": len(_dm_rows)},
+                "missing": _dm_missing,
                 "chat_text": _dm_txt,
                 "session_id": session_id,
             })
@@ -4900,9 +4933,9 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             try:
                 _kq_sc = await _scs.chay({"filters": {"factoryCode": _fc_sc}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale})
-                _sc_txt, _sc_rows, _sc_int = _kq_sc["chat_text"], _kq_sc["rows"], "query"
+                _sc_txt, _sc_rows, _sc_int, _sc_missing = _kq_sc["chat_text"], _kq_sc["rows"], "query", None
             except _scs.ScanClarify as e:
-                _sc_txt, _sc_rows, _sc_int = e.text(locale), [], "clarify"
+                _sc_txt, _sc_rows, _sc_int, _sc_missing = e.text(locale), [], "clarify", _clarify_missing(e.reason)
             await context_manager.save_message(session_id=session_id, role="assistant", content=_sc_txt[:4000])
             _dec_sc = {"mode": "table" if _sc_rows else _sc_int, "viz": "table" if _sc_rows else None,
                        "target": None, "entity": "scan_count", "filters": {"factoryCode": _fc_sc}}
@@ -4911,6 +4944,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": _sc_int, "source": "scan_count"},
                 "decision": _dec_sc,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _sc_missing,
                 "chat_text": _sc_txt,
                 "session_id": session_id,
             })
@@ -4935,7 +4969,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _kq_pi = await _pi.run({"filters": {"factoryCode": _fc_pi}, "args": _args_pi,
                                         "group_by": tool_plan.get("group_by"),
                                         "text": user_input, "locale": locale})
-                _pi_txt, _pi_rows, _pi_int = _kq_pi["chat_text"], _kq_pi["rows"], "query"
+                _pi_txt, _pi_rows, _pi_int, _pi_missing = _kq_pi["chat_text"], _kq_pi["rows"], "query", None
             except _auth_plan.LOI_KHAI_BAO:
                 raise
             except MesAuthError as e:
@@ -4943,6 +4977,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             except (_pi_dss.HoiLai, _pi_dss.KhongThay) as e:
                 _pi_txt, _pi_rows = e.text(locale), []
                 _pi_int = "clarify" if isinstance(e, _pi_dss.HoiLai) else "chat"
+                _pi_missing = _clarify_missing(getattr(e, "missing", None)) if isinstance(e, _pi_dss.HoiLai) else None
             await context_manager.save_message(session_id=session_id, role="assistant", content=_pi_txt[:4000])
             _dec_pi = {"mode": "table" if _pi_rows else _pi_int, "viz": "table" if _pi_rows else None,
                        "target": None, "entity": "production", "filters": {"factoryCode": _fc_pi}}
@@ -4955,6 +4990,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 # 1B-E32: the decision carries the period the service used (log, replay, next-turn context)
                 "decision": _ke_pi,
                 "planner_result": {"data": _pi_rows, "count": len(_pi_rows)},
+                "missing": _pi_missing,
                 "chat_text": _pi_txt,
                 "session_id": session_id,
                 **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),
@@ -4972,6 +5008,32 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 return {"session_id": session_id, "chat_text": ask, "planner_result": {"data": [], "count": 0},
                         "needs_factory": True}
             _ds_missing = None
+            # E201-1: a follow-up that only supplies a new period for a
+            # pending machine ask-back (the previous turn asked 'may' for
+            # this same tool) carries no object phrase of its own, so the
+            # asked question's phrase is restored from that turn's record
+            # into the plan frame (in place: the turn record of THIS turn
+            # is built from the same frame). The service then raises its
+            # own HoiLai for this turn (nhieu_may: the machine list and
+            # missing 'may'), instead of the generic hoi_may raised when
+            # the follow-up text alone names no machine.
+            _kh_ds0 = tool_plan.get("khung") if isinstance(tool_plan.get("khung"), dict) else None
+            if isinstance(_kh_ds0, dict) and not (_kh_ds0.get("doi_tuong") or []):
+                try:
+                    _hist_ds = await context_manager.recent_turns(
+                        session_id, user_id, limit=tool_selector.context_turns())
+                except _auth_plan.LOI_KHAI_BAO:
+                    raise
+                except Exception:  # noqa: BLE001 - history unreadable: run the plan as-is
+                    _hist_ds = []
+                if _hist_ds:
+                    from app.planner import turn_record as _tr_ds
+                    _rec_ds = _tr_ds.record_of(_hist_ds[-1])
+                    if isinstance(_rec_ds, dict) and _rec_ds.get("question_type") == "ask_back" \
+                            and "may" in [str(_m) for _m in (_rec_ds.get("asked_back_missing") or [])] \
+                            and str(_rec_ds.get("tool") or "") == str(tool_plan.get("tool") or "") \
+                            and _rec_ds.get("doi_tuong"):
+                        _kh_ds0["doi_tuong"] = [dict(_d) for _d in _rec_ds["doi_tuong"] if isinstance(_d, dict)]
             try:
                 _kq_ds = await _dss.chay({"filters": {"factoryCode": _fc_ds}, "args": tool_plan.get("args") or {},
                                           "text": user_input, "locale": locale,
@@ -5082,6 +5144,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ca_nhan"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(field=_ho_so.get("truong")),
                 "needs_profile": True,
                 "profile_field": _ho_so.get("truong"),
                 "chat_text": _ho_so["hoi_lai"],
@@ -5157,6 +5220,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "chat" if _chua_ht else "clarify", "source": _nguon_mg},
                 "decision": _dec_mg,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing(_nguon_mg),
                 "chat_text": _cau_mg,
                 "session_id": session_id,
             }
@@ -5209,6 +5273,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "ten_goi"},
                 "decision": _dec_tg,
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("ten_goi"),
                 "needs_name": bool(_opts),   # khong co ung vien (sai_loai rong) -> chi la cau bao, khong nut
                 "name_options": [{"value": o["ma"], "label": _tgm.nhan_lua_chon(o), "group": o.get("loai")}
                                  for o in _opts],
@@ -5250,6 +5315,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "period_future"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("period_future"),
                 "chat_text": _tl,
                 "session_id": session_id,
             })
@@ -5265,6 +5331,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "intent": {"intent": "clarify", "source": "period"},
                 "decision": {"mode": "clarify", "viz": None, "target": None},
                 "planner_result": {"data": [], "count": 0},
+                "missing": _clarify_missing("period"),
                 "needs_period": True,
                 "chat_text": ask_p,
                 "session_id": session_id,
@@ -5291,6 +5358,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     "intent": {"intent": "clarify", "source": "hoi_sau_line"},
                     "decision": {"mode": "clarify", "viz": None, "target": None},
                     "planner_result": {"data": [], "count": 0},
+                    "missing": _clarify_missing("hoi_sau_line"),
                     "chat_text": ask_l,
                     "session_id": session_id,
                 })
@@ -5444,7 +5512,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     elif _mm_plan.get("clarify"):
                         _mm_clarify = str(_mm_plan["clarify"])
                         _mm_key = {"no_period": "multi_clarify_no_period", "mixed_periods": "multi_clarify_mixed_periods", "too_many_metrics": "multi_clarify_too_many_metrics"}.get(_mm_clarify, "multi_clarify_no_period")
-                        return JSONResponse(content={"user_input": user_input, "intent": {"intent": "clarify", "source": "multi_metric"}, "decision": {"mode": "clarify", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "needs_period": _mm_clarify == "no_period", "chat_text": ktl.cau(_mm_key, locale), "session_id": session_id})
+                        return JSONResponse(content={"user_input": user_input, "intent": {"intent": "clarify", "source": "multi_metric"}, "decision": {"mode": "clarify", "viz": None, "target": None}, "planner_result": {"data": [], "count": 0}, "needs_period": _mm_clarify == "no_period", "missing": _clarify_missing("period") if _mm_clarify in ("no_period", "mixed_periods") else None, "chat_text": ktl.cau(_mm_key, locale), "session_id": session_id})
                     else:
                         _mm_runs = _mm_plan.get("runs") or []
                         _mm_unsup = _mm_plan.get("unsupported") or []
@@ -6638,6 +6706,25 @@ async def analyze(request: Request, authorization: str | None = Header(None)):
     return await chay_chong_dup(sid, user, cau, loc, lambda: _analyze_chinh(request, authorization), ngu_canh=vt)
 
 
+def _payload_is_clarify(payload) -> bool:
+    # E214: True when the payload is an ask-back answer, from the signals the
+    # payload already carries: intent clarify (ask_back, DmClarify, ScanClarify,
+    # dem_serial HoiLai, ca_nhan, multi_metric...), decision mode clarify, a
+    # non-empty missing slot, or a needs_period / needs_factory flag (the
+    # factory ask-back dict carries neither intent nor missing).
+    if not isinstance(payload, dict):
+        return False
+    _intent = payload.get("intent")
+    if isinstance(_intent, dict) and str(_intent.get("intent") or "") == "clarify":
+        return True
+    _decision = payload.get("decision")
+    if isinstance(_decision, dict) and str(_decision.get("mode") or "") == "clarify":
+        return True
+    if payload.get("missing"):
+        return True
+    return bool(payload.get("needs_period") or payload.get("needs_factory"))
+
+
 async def _analyze_chinh(request: Request, authorization: str | None = Header(None)):
     import json as _json
     from app.usage import meter
@@ -6841,18 +6928,26 @@ async def _analyze_chinh(request: Request, authorization: str | None = Header(No
     except Exception:
         _attach_note = _attach_question = None
     if isinstance(_attach_note, str) and _attach_note and isinstance(_attach_question, str) and _attach_question and not payload.get("rerun_note"):
-        payload["rerun_note"] = _attach_note
-        payload["rerun_question"] = _attach_question
+        # E214: an ask-back ending carries NO rerun title and no rerun_note /
+        # rerun_question keys; the understood part (the rerun question,
+        # verbatim) prefixes the ask-back text instead. Any other ending
+        # (data, chat without numbers...) keeps the B108 v2 title as before.
+        if _payload_is_clarify(payload):
+            _attach_head = ktl.cau("rerun_clarify_prefix", locale, cau=_attach_question)
+        else:
+            payload["rerun_note"] = _attach_note
+            payload["rerun_question"] = _attach_question
+            _attach_head = _attach_note
         _attach_chat = str(payload.get("chat_text") or "")
-        payload["chat_text"] = (_attach_note + "\n\n" + _attach_chat) if _attach_chat else _attach_note
+        payload["chat_text"] = (_attach_head + "\n\n" + _attach_chat) if _attach_chat else _attach_head
         _attach_blocks = payload.get("blocks")
         if isinstance(_attach_blocks, list):
             for _attach_block in _attach_blocks:
                 if isinstance(_attach_block, dict) and _attach_block.get("type") == "text" and isinstance(_attach_block.get("content"), str):
-                    _attach_block["content"] = (_attach_note + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_note
+                    _attach_block["content"] = (_attach_head + "\n\n" + _attach_block["content"]) if _attach_block["content"] else _attach_head
                     break
             else:
-                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_note})
+                _attach_blocks.insert(0, {"type": "text", "format": "markdown", "content": _attach_head})
     # B54s: che bi mat TRUOC khi luu lich su va tra ve — decision.auth.mes_token, token trong URL loi httpx...
     # Che o day (moi nhanh tra ve cua _analyze_impl deu di qua) thay vi va tung cho tao response.
     payload = _scrub_response(payload, request, authorization, body_ctx, locale)
