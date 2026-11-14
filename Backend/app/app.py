@@ -4199,7 +4199,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                     try:
                         from app.planner import rerun as _rerun_save
                         await context_manager.update_context(
-                            session_id, {"previous_question": _rerun_save.record(_rerun_question or user_input, tool=tool_plan.get("tool"))})
+                            session_id, {"previous_question": _rerun_save.record(_rerun_question or user_input, tool=tool_plan.get("tool"), params=_rerun_save.plan_parameters(tool_plan))})
                     except _auth_plan.LOI_KHAI_BAO:
                         raise
                     except Exception as _rerun_save_error:
