@@ -476,6 +476,21 @@ def _only_echoes_question_markers(reply: str, question: Any) -> bool:
 _NUMERIC_REASONS = ("ky", "so_chu", "nam", "nam_dinh_chu", "ngay", "so")
 
 
+def _echoes_in(question: str, text: str) -> bool:
+    """text occurs in the question with no digit glued on either side, so "thang 1"
+    is not an echo of "thang 11" and "3 dot" is not an echo of "13 dot"."""
+    return re.search(r"(?<!\d)" + re.escape(text) + r"(?!\d)", question) is not None
+
+
+def _widen_digits(src: str, start: int, end: int) -> str:
+    """The match widened over digits glued to it ("1월" inside "11월" -> "11월")."""
+    while start > 0 and src[start - 1].isdigit():
+        start -= 1
+    while end < len(src) and src[end].isdigit():
+        end += 1
+    return src[start:end]
+
+
 def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
     """True when every date / period / year / bare-number occurrence in the reply
     is a verbatim echo of the CURRENT question (after accent folding, Cf stripped),
@@ -499,8 +514,8 @@ def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
                     (_OUT_YEAR_GLUED, t), (_OUT_DATE, stripped)):
         for m in rx.finditer(src):
             found_any = True
-            matched = m.group(0).strip()
-            if not matched or _REL_FUTURE_RX.search(matched) or matched not in q:
+            matched = _widen_digits(src, m.start(), m.end()).strip()
+            if not matched or _REL_FUTURE_RX.search(matched) or not _echoes_in(q, matched):
                 return False
     covered = []
     for rx, src in ((_OUT_YEAR, stripped), (_OUT_DATE, stripped)):
@@ -537,7 +552,7 @@ def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
             candidates.append(digit + next_word)
         if not candidates:
             candidates.append(digit)
-        if not any(c in q for c in candidates):
+        if not any(_echoes_in(q, c) for c in candidates):
             return False
     if not found_any:
         return False
