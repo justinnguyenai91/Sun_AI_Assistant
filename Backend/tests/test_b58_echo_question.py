@@ -69,6 +69,10 @@ THAY = [
     ("Tuần sau có dữ liệu không?", "Dữ liệu sẽ được cập nhật vào tuần sau.", "vi"),
     ("Nội dung bảo trì tháng 11 là gì?",
      "Mình chưa hỗ trợ xem nội dung bảo trì tháng 11, dữ liệu sẽ cập nhật vào ngày mai.", "vi"),
+    # S2 review: a new number that is a substring of a question number is not an echo.
+    (Q3256, "Hiện mình chưa hỗ trợ xem nội dung các đợt bảo trì của Core pressing B trong tháng 1.", "vi"),
+    ("Có 13 đợt bảo trì của Core pressing B không?", "Có 3 đợt bảo trì.", "vi"),
+    ("11월 Core pressing B 보전 작업 내용은 뭐예요?", "1월 Core pressing B 보전 작업 내용은 아직 지원하지 않습니다.", "ko"),
 ]
 for q, s, loc in THAY:
     check("thay %r / %r" % (q, s), thay(q, s, loc), fr.guard_chat_reply(s, loc, q))

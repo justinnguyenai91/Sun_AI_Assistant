@@ -122,7 +122,7 @@ try:
     ok("log khong chua gia tri", not leak, leak)
     logging.getLogger().removeHandler(lh); logging.getLogger().setLevel(lv)
     # --kiem bat file cai gia tri (moi kieu mot file)
-    base = ["FAC01", "PP04070202", "", "N", "GET", "/api/rest/v1/search", "from=ngay:2:1", "2", "1", "N"]
+    base = ["FAC01", "PP04070202", "", "N", "GET", "/api/rest/v1/search", "from=ngay:2:1", "2", "1", "N", ""]  # last = hang (KHOAN-71B-COT-HANG)
     def kiem_voi(**kw):
         row = dict(zip(dm.COLUMNS, base)); row.update(kw)
         pth = os.path.join(d, "k.csv")
@@ -149,6 +149,10 @@ try:
         "ma_man_hinh email": dict(ma_man_hinh="a@b.com"),
         "ngoai_tu_dien giau": dict(api="/api/nguyenvana", ngoai_tu_dien="N"),
         "so_luot am": dict(so_luot="-3"),
+        # KHOAN-71B-COT-HANG: the constant column only ever holds allow-listed values.
+        "email trong hang": dict(hang="user=a@b.com"),
+        "serial trong hang": dict(hang="code=TMS-029-0001"),
+        "so 4 chu so trong hang": dict(hang="size=1234"),
         "them cot": None,
     }
     for ten, kw in plants.items():

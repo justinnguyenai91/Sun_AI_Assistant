@@ -1108,7 +1108,10 @@ UNIT = [
     ("E138-KHE19-V1 — a generic object phrase the data topic cannot fill asks back in every language (GS E131/E156): the validator's phrase-name check recomposes Hangul and drops determiner tokens from the shared ontology reference words, and a topic-filled slot drops the args derived from the generic phrase", ["tests/test_e138_khe19_generic_slot.py"], ""),
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
+    ("KHOAN-XACNHAN-NGAN-V3 — brief go-ahead confirmation after a data turn is du_lieu (R4.4, spec mode), plain acknowledgement stays chao_hoi, legacy hash + describe_turn unchanged", ["tests/test_xacnhan_ngan.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
+    ("KHOAN-PHAMVI-PHRASE-V1 — LLM scope value written as a phrase resolves to its own key's code; unknown value is dropped with a warning", ["tests/test_pham_vi_phrase.py"], ""),
+
     ("PR-SCOPE — every khung.pham_vi key a tool can fill has an adapter branch reading it (_scope, never wording regex), shift note or filter", ["tests/test_pr_scope_routing.py"], ""),
     ("1B-G6b-v2/v3 — last_scope_frame wiring: previous validated frame stored at the single save point under its own key (multi-metric last_frame untouched), passed to kiem_khung, frame cache keyed by it, pham_vi catalogue rule in the frame prompt", ["tests/test_g6b_v2_inherit_wire.py"], ""),
     ("M3G-VONG-14 — next_scope_frame: one shared scope-frame law for data/about_result/chat/ask_back, display preference kept across turns, scope only from data turns (supervisor 06/11)", ["tests/test_next_scope_frame.py"], ""),
@@ -1305,6 +1308,9 @@ UNIT = [
      ["tests/test_412_data_layer.py"], ""),
     ("KHOAN-412 V3 (7.5) - serial production-chain trace in chat: ticket serial -> ten serial_no / chieu serial, service + dw_reader serial path, tvs_* answers vi/en/ko, every acceptance edge, BAI 54 user Bearer on every MES turn",
      ["tests/test_412_serial_trace.py"], ""),
+     ("KHOAN-412-DOC-V1 — serial trace: mid-station scans without a production row (LEFT JOIN, PO from the first scan with one, no-PO sentence) + both-factory search when no factory is explicit (ask back when in both, not found naming both, 4-turn chain ignores the session factory)",
+      ["tests/test_412_doc_v1.py"], ""),
+
     ("KHOAN-76 V2 (7.6) - lot layer: thin fact_serial_lot from the label -> detail lot rule, truy_vet_lot reader (lot of a serial, serials in a lot, seq gaps), 5 mutants",
      ["tests/test_76_lot_layer.py"], ""),
     ("KHOAN-76 V3 (7.6) - thin fact_serial_defect (label factory key) + has_defect True / None (PO model-registered defects, DJVN line outside [ASSB, ARMB]) / False, 7 mutants",
@@ -1545,6 +1551,12 @@ UNIT = [
      ["tests/test_b67_danh_muc.py"], ""),
     ("B67 lượt 1 tester — path/khoá chữ thường là giá trị, base64 '=', JSON lồng sâu, nhãn menu % @",
      ["tests/test_b67_danh_muc_tester.py"], ""),
+    # ~1 s, fake logs: an out-of-dictionary segment is kept only when >= 10 distinct users name it (KHOAN-71B, E235)
+    ("7.1-B — giữ đoạn đường dẫn khi ≥ 10 người khác nhau gọi (log giả)",
+     ["tests/test_71b_segment_rule.py"], ""),
+    # ~1 s, fake logs: constant column keeps an allow-listed value sent by >= 95% of a row's calls (KHOAN-71B-COT-HANG, E236)
+    ("7.1-B — cột hang: giá trị cố định qua allow-list, ≥ 95% lượt (log giả)",
+     ["tests/test_71b_constant_column.py"], ""),
     # ~ vai s, Python thuan, 0 kho: lich su ky dong (ky truoc / 3 thang) Σ/Σ, ky so bien, 6 dot bien trong mkdtemp
     ("B65-3c lượt 3a — mốc lịch sử kỳ đóng: kỳ mở không so, kỳ trước cùng độ dài/tháng lịch, 3 tháng lịch trước "
      "(nhuận, 29/02, 31/x), phía thiếu/0 dòng bỏ + ghi chú (không lấp 0), khoá line kho↔MES, chiều thap_tot, "
@@ -1685,6 +1697,7 @@ UNIT = [
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),
     ("E138-R1 V3: hai cong hoi lai (nha may / ky) o ca hai thu tu, vi/en/ko; luot hoi lai chi ghi o co span; ca hai cong dung chung mot ham quyet dinh; 3 dot bien, 29 ca", ["tests/test_e138r1v3.py"], ""),
     ("E138-R1 V4: extract chi ghi factory_code khi phieu co span; _factory_from_llm ve scope_filters; cau noi tiep chi doi ky khong gan note chay lai; 4 dot bien, 42 ca", ["tests/test_e138r1v4.py"], ""),
+    ("RERUN-THAM-SO: rerun note only when the whole plan snapshot matches (serial/line/group_by/factory/kind change -> no note; ask-back supplement, retry phrase, identical ticket keep it), /analyze e2e, 4 dot bien, 45 ca", ["tests/test_rerun_full_params.py"], ""),
     ("KHOAN-E138-R4-C4: resolved ticket summary in analysis prompt (R4) + turn-level MES error merge (C-4); 58 ca", ["tests/test_e138r4c4.py"], ""),
     ("KHOAN-E138-R4C4-V2: MES errors stay per factory across >1 factory (P4); resolved ticket summary text from khung_tra_loi vi/en/ko, 34 checks", ["tests/test_e138r4c4_fix.py"], ""),
     ("MUSE E138-R3: danh_muc/dem_serial parameters from the LLM frame (list/parent args, phrase-only matching, listing mode, ticket chia_theo mapping), 35 cases", ["tests/test_e138r3_tham_so.py"], ""),

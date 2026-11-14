@@ -23,6 +23,13 @@
 -- print batch (t_label_detail) when the label row leaves it empty (DO-4-1). E178: do NOT store
 -- again what fact_production_scan already has — po_id / workstation_id / process_id / line_id
 -- are NOT columns here; readers join fact_production_scan on scan_id to get them.
+-- Plan hint for this statement only (E237, DJVN raw 13/11): with the default 4MB work_mem the
+-- planner picks a Parallel Hash Right Join on t_label (1.8M rows) whose worker spilled > 11 GB of
+-- temp files and ran past DW_BUILD_TIMEOUT (> 30 min, the leader stuck in BgWorkerShutdown).
+-- Serial with 256MB work_mem: 2.7 s, same 400463 rows. Reset right after, so the rest of the
+-- build transaction keeps the server defaults. Only how it runs, never what it returns.
+SET LOCAL max_parallel_workers_per_gather = 0;
+SET LOCAL work_mem = '256MB';
 CREATE TABLE mes_core_new.fact_scan_all_process AS
 SELECT :'factory'::text               AS factory,
        s.i_scan_id                     AS scan_id,
@@ -49,6 +56,8 @@ LEFT JOIN public.t_md_process p
 LEFT JOIN public.t_md_line l
        ON l.line_id = p.line_id AND l.i_factory_code = p.line_i_factory_code
 WHERE :scan_all_filter;
+SET LOCAL max_parallel_workers_per_gather TO DEFAULT;
+SET LOCAL work_mem TO DEFAULT;
 CREATE INDEX ON mes_core_new.fact_scan_all_process (factory, scan_time_vn);
 CREATE INDEX ON mes_core_new.fact_scan_all_process (workstation_code, scan_time_vn);
 CREATE INDEX ON mes_core_new.fact_scan_all_process (serial_no);
