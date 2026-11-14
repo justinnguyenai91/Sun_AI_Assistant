@@ -55,12 +55,3 @@
 - Rang buoc: chi 5 file doi (3 code + test + TIEN-DO.md); app.py khong doi; khong prompt/tools.yaml/schema (van tay 05642b2306a5 giu nguyen); comment 1B.5 con nguyen (tool_selector.py:272-281); tool_selector 3620 <= 3782.
 
 
-
-# TIEN-DO KHOAN-71B-COT-HANG-V1 (M3, 14/11)
-- De (GS E236): them cot `hang` (cuoi COLUMNS) vao danh_muc_man_hinh.py: ghi khoa=gia_tri khi >=95% luot cua dong gui cung MOT gia tri VA qua allow-list constant_value() (true/false; so nguyen khong dau <=3 chu so; tu dang ten SEG_NGOAI do >=10 nguoi khac nhau gui — tai dung SEGMENT_MIN_DISTINCT_USERS). Hang so moi: CONSTANT_SHARE_MIN=0.95, CONSTANT_NUMBER_DIGITS_MAX=3.
-- Thiet ke 3 lop nhu luat doan: SQL them nhanh hang (kv.v -> y dem theo gia tri; CTE hang chi tra ung vien qua dang loc, dem nguoi bang so dong y (moi dong y = 1 nguoi rieng biet); cot const_value o SELECT cuoi) — gop_tho la ban Python (_cap_values) — gop() nhan dong ung vien const_value, kiem lai ti le/bo loc, chi ghi cho khoa con trong tham_so — kiem_dong kiem dang tung gia tri, kiem_bang buoc dong co >=10 nguoi neu hang chua tu dang ten, kiem_file nhan ca header cu thieu cot hang.
-- Test moi test_71b_constant_column.py: HONG tren goc (thieu CONSTANT_SHARE_MIN) -> DAT 0/36 tren patch; 4 dot bien do (0.95->0.94: 2 ca; 3->4 chu so: 5; bo dieu kien >=10 nguoi: 3; dem luot thay nguoi o gop_tho: 2).
-- Hoi quy cung goc (python3 he thong, goi khong co .venv): test_b67_danh_muc DAT 0/227 -> DAT 0/227; test_71b_segment_rule DAT 0/20 -> 0/20; test_71_catalog DAT 0/54 -> 0/54; test_b67_danh_muc_tester DAT 0/98 -> CRASH KeyError 'hang' o chinh fixture cua tester (base 10 gia tri zip voi COLUMNS 11 cot, dong 127-130) — CAN-S2: S2 them 1 gia tri rong cho hang vao base khi gop (file khong thuoc so huu).
-- Probe tay: dong ung vien dang SQL (const_value='20') -> hang='size=20', tham_so khong dem trung; ung vien '9999' bi gop loai; SQL giu nguyen so ';'=4, doc rel 2 lan.
-- Chua chay kho that / khong xuat CSV that (de muc E; S2 xuat lai 433 man sau gop). SQL chua chay tren Postgres that — S2 kiem o tang 1.
-
