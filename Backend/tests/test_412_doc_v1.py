@@ -521,6 +521,22 @@ def chat_part():
     check("chain turn 4: same lot searched in both factories",
           DW_CALLS == [("same_lot", "FAC01", "DOC-A"), ("same_lot", "DJVN1", "DOC-A")], DW_CALLS)
     check("chain: 0 LLM beyond the selector", Dem.groq == 0 and Dem.analysis == 0, (Dem.groq, Dem.analysis))
+    # The real frontend resends the factory named in turn 2 as request factoryCode
+    # (App.jsx factoryCodes): that is not an explicit factory of this turn either.
+    code, body = ask("trace serial DOC-A", factory="DJVN", session_factory="DJVN1")
+    t = str(body.get("chat_text") or "")
+    check("chain turn 3 UI-resent DJVN: serial A found in FAC01", code == 200
+          and "PO-S-900" in t and "Không tìm thấy" not in t, (code, t[:200]))
+    check("chain turn 3 UI-resent DJVN: both factories searched",
+          DW_CALLS == [("FAC01", "DOC-A"), ("DJVN1", "DOC-A")], DW_CALLS)
+    code, body = ask("serial nao cung lo voi serial DOC-A", factory="DJVN", session_factory="DJVN1")
+    t = str(body.get("chat_text") or "")
+    check("chain turn 4 UI-resent DJVN: same lot is the FAC01 lot", code == 200
+          and "26090502" in t and "DOC-A2" in t, (code, t[:200]))
+    code, body = ask("trace serial DOC-B", factory="TMS")
+    t = str(body.get("chat_text") or "")
+    check("UI-resent TMS: DJVN-only serial B still found in DJVN1", code == 200
+          and "ST-MID2" in t, (code, t[:200]))
     code, body = ask("trace nhan LB-X")
     check("label without factory: still asks back for a factory", code == 200
           and body.get("needs_factory") is True, (code, body))

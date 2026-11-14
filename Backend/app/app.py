@@ -4829,12 +4829,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 })
             # Factory (E138-R2 v3): args.factory (trusted) > session > UI. None -> ask back (hard rule 6), never guess.
             # KHOAN-412-DOC-V1 (b): for a serial trace (chain / same lot) the session
-            # factory is NOT an explicit factory: only the ticket span of THIS turn
-            # and this turn's UI factory count. Without either, the service searches
-            # BOTH production factories instead of asking back. Label / lot traces
-            # keep the old rule (session counts, else ask back).
+            # factory is NOT an explicit factory, and neither is the request
+            # factoryCode: the frontend resends every factory named earlier in the
+            # session (App.jsx factoryCodes). Only the ticket span of THIS turn
+            # counts. Without it, the service searches BOTH production factories
+            # instead of asking back. Label / lot traces keep the old rule
+            # (session counts, else ask back).
             if _tv_args.get("ten") == "serial_no":
-                _fc_tv = _resolve_turn_factory(tool_plan, factory_code)
+                _fc_tv = _resolve_turn_factory(tool_plan)
             else:
                 _fc_tv = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), factory_code)
             if (not _fc_tv or not _is_fc(_fc_tv)) and _tv_args.get("ten") != "serial_no":
