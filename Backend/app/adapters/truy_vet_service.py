@@ -266,6 +266,9 @@ def serial_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], vi:
     L: List[str] = [T("tvs_title", serial=out.get("serial_no"), code=code),
                     T("tvs_header", line=header.get("line_code") or "-", po=header.get("po_code") or "-",
                       model=header.get("model_code") or "-", lot=header.get("lot_no") or "-")]
+    if not header.get("po_code"):
+        L.append(T("tvs_no_po"))
+
     if header.get("lot_mismatch"):
         L.append(T("tvs_lot_mismatch", lot=header.get("lot_no"), seq=header.get("lot_seq") or 0,
                    n=header.get("po_count") or 0))
@@ -410,6 +413,68 @@ def _tra_loi_loi(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
     return TruyVetTraLoi(gh("vi"), gh("en"), tt or "loi", gh("ko"))
 
 
+async def _tim_serial_ca_hai_nha_may(svc, plan, thang, read, period, ten, ma, token):
+    """KHOAN-412-DOC-V1 (b): search one serial in BOTH production factories (LIVE_MAP
+    order), each with its own token / rights check exactly as the single-factory
+    path does. A factory whose token is not confirmed is not searched. Returns
+    (api code, snapshot date, result) of the ONE factory where the serial was
+    found (chain: 'ok' / 'unsupported'; same lot: 'ok' / 'no_lot' / 'malformed').
+    Found in both -> ask back which factory (tvs_nhieu_nha_may); found in none
+    and both read -> not found naming both factories (tvs_not_found_both). A
+    factory that could not be read at all is never claimed as searched."""
+    from app.planner.factory_registry import LIVE_MAP, user_facing_factories
+
+    _cung_lo = ten == "serial_no" and bool((plan.get("args") or {}).get("cung_lo"))
+    _tim_thay = ("ok", "no_lot", "malformed") if _cung_lo else ("ok", "unsupported")
+    found = []  # (code, snap, got), in LIVE_MAP order
+    token_loi = False
+    token_none = False
+    doc_duoc = 0
+    for routing_key in LIVE_MAP:
+        try:
+            ok = await svc._token_ok(routing_key, token, thang)
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
+            raise
+        except MesAuthError as e:
+            if la_loi_token(e):
+                raise
+            ok = None
+        if not ok:
+            token_loi = True
+            if ok is None:
+                token_none = True
+            continue
+        try:
+            res = await svc._dw_checked(plan, routing_key, thang, read, period)
+        except _ap_kb.LOI_KHAI_BAO:
+            raise
+        except MesAuthError as e:
+            if la_loi_token(e):
+                raise
+            res = None
+        if res is None:
+            continue
+        doc_duoc += 1
+        code, rng, got = res
+        if isinstance(got, dict) and got.get("status") in _tim_thay:
+            found.append((code, (rng or {}).get("start_vn"), got))
+    if len(found) == 1:
+        return found[0]
+    _ten_hien = ", ".join(user_facing_factories(list(LIVE_MAP.values())))
+    if len(found) >= 2:
+        def _gh(loc):
+            return ktl.cau("tvs_nhieu_nha_may", loc, serial=ma, factories=_ten_hien)
+        raise TruyVetTraLoi(_gh("vi"), _gh("en"), "nhieu_nha_may", _gh("ko"))
+    if token_loi and doc_duoc == 0:
+        raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if token_none else "token_chua_xac_nhan")
+    if doc_duoc < len(LIVE_MAP):
+        raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
+    def _gh2(loc):
+        return ktl.cau("tvs_not_found_both", loc, serial=ma, factories=_ten_hien)
+    raise TruyVetTraLoi(_gh2("vi"), _gh2("en"), "not_found", _gh2("ko"))
+
+
+
 # ----------------------------------------------------------------------------- chay
 async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     """plan {'filters': {'factoryCode': routing}, 'locale', 'args': {chieu, ten, ma}} (token = khai bao nguoi hoi) ->
@@ -425,11 +490,20 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     f = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
     args = plan.get("args") if isinstance(plan.get("args"), dict) else {}
     vi = plan.get("locale") or "vi"  # locale cua nguoi hoi; ngon ngu quyet o khung_tra_loi
-    routing = f.get("factoryCode")
-    if not isinstance(routing, str) or not routing.strip():
-        raise TruyVetVeDuongCu.tu_ma("tv_thieu_nha_may", "thieu_nha_may")
-    routing = routing.strip().upper()
     chieu, ten, ma = args.get("chieu"), args.get("ten"), args.get("ma")
+    # KHOAN-412-DOC-V1 (b): a serial question (chain or same lot) with NO factory
+    # on this turn is searched in BOTH production factories — a factory inherited
+    # from a previous turn is not an explicit factory. A label / lot trace still
+    # asks back for a factory, as before.
+    routing = f.get("factoryCode")
+    _ca_hai = False
+    if not isinstance(routing, str) or not routing.strip():
+        if ten != "serial_no":
+            raise TruyVetVeDuongCu.tu_ma("tv_thieu_nha_may", "thieu_nha_may")
+        _ca_hai = True
+        routing = None
+    else:
+        routing = routing.strip().upper()
     if (chieu, ten) not in dw_reader.TRUY_VET_CHIEU:
         raise TruyVetVeDuongCu.tu_ma("tv_tham_so", "tham_so")
     try:
@@ -443,23 +517,24 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
     token = auth_plan.token_nguoi_hoi()
     if not dw_reader.enabled():
         raise TruyVetVeDuongCu.tu_ma("tv_kho_tat", "kho_tat")
-    if not is_production(routing):
+    if not _ca_hai and not is_production(routing):
         raise TruyVetVeDuongCu.tu_ma("tv_routing_test", "routing_test", routing=routing)
     if not token:
         raise TruyVetVeDuongCu.tu_ma("tv_khong_token", "khong_token")
     svc = get_supply_service()
     thang = gio_vn.hom_nay().strftime("%Y-%m")
-    # Kiem token TRUOC khi doc kho (nhu hoi_sau): token bi tu choi thi 0 cau SQL kho
-    try:
-        ok = await svc._token_ok(routing, token, thang)
-    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-        raise
-    except MesAuthError as e:
-        if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
+    if not _ca_hai:
+        # Kiem token TRUOC khi doc kho (nhu hoi_sau): token bi tu choi thi 0 cau SQL kho
+        try:
+            ok = await svc._token_ok(routing, token, thang)
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
-        ok = None
-    if not ok:
-        raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
+        except MesAuthError as e:
+            if la_loi_token(e):  # B62d: token het han/hong thi nem lai de app.py gan nhan (403 thieu quyen that giu cach cu)
+                raise
+            ok = None
+        if not ok:
+            raise TruyVetVeDuongCu.tu_ma("tv_token_tu_choi", "token_tu_choi" if ok is None else "token_chua_xac_nhan")
 
     st: Dict[str, Any] = {}
 
@@ -478,17 +553,22 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
             return await dw_reader.truy_vet_serial(code, ma)
         return await dw_reader.truy_vet(code, chieu, ma, ten)
 
-    try:
-        res = await svc._dw_checked(plan, routing, thang, read, period)
-    except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
-        raise
-    except MesAuthError as e:
-        if la_loi_token(e):
+    _snap_ca_hai = None
+    if _ca_hai:
+        code, _snap_ca_hai, got = await _tim_serial_ca_hai_nha_may(
+            svc, plan, thang, read, period, ten, ma, token)
+    else:
+        try:
+            res = await svc._dw_checked(plan, routing, thang, read, period)
+        except _ap_kb.LOI_KHAI_BAO:  # BAI 54 v5b (R4): loi khai bao noi len, khong nuot
             raise
-        res = None
-    if res is None:
-        raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
-    code, _rng, got = res
+        except MesAuthError as e:
+            if la_loi_token(e):
+                raise
+            res = None
+        if res is None:
+            raise TruyVetVeDuongCu.tu_ma("tv_kho_loi", "kho_loi")
+        code, _rng, got = res
     _cung_lo = ten == "serial_no" and bool(args.get("cung_lo"))  # KHOAN-76 V4 (7.6)
     if ten == "serial_no":  # KHOAN-412 (7.5): the serial chain payload names its state 'status'
         _tt_ok = ("ok", "not_found", "no_lot", "malformed") if _cung_lo else ("ok", "not_found", "unsupported")
@@ -503,7 +583,7 @@ async def chay(plan: Dict[str, Any]) -> Dict[str, Any]:
         if ten == "serial_no":
             raise _same_lot_error_reply(got, vi_ma) if _cung_lo else _serial_error_reply(got, vi_ma)
         raise _tra_loi_loi(got, vi_ma)
-    snap = st.get("snap")
+    snap = _snap_ca_hai if _ca_hai else st.get("snap")
     if ten == "serial_no":
         if _cung_lo:  # KHOAN-76 V4 (7.6): same-lot answer instead of the chain
             rows = flatten_same_lot(got, vi)

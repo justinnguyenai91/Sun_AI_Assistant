@@ -2196,31 +2196,12 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
                         DEM_THOI_GIAN_BAT["khong_moc"] += 1
     # 1B.5: the LLM said the question names no period -> no regex search for one (inherit or ask below)
     _llm_no_period = isinstance(time_result, dict) and time_result.get("kieu") == "khong_co"
-    # KHOAN-DANH-MUC-V3 guard: the catalogue tool must never eat a figures question (period in the text, a metric in the frame, a real time frame, or a bare follow-up of a production table); a genuine catalogue turn (SR12) is untouched.
-    if str(plan.get("tool") or "") == "danh_muc":
-        _dm_frame = plan.get("khung") if isinstance(plan.get("khung"), dict) else None
-        if _dm_frame is None:
-            _dm_frame = khung_luot()
-        _dm_frame = _dm_frame if isinstance(_dm_frame, dict) else {}
-        _dm_metrics = [str(x).strip() for x in (_dm_frame.get("chi_so") or []) if str(x).strip()]
-        _dm_period = None if moc_bat else time_expressions.find(str(text))
-        _dm_follow = (
-            _dm_frame.get("tham_chieu_cau_truoc") is True
-            and not (_dm_frame.get("doi_tuong") or [])
-            and str(ctx.get("last_entity") or "") == "production"
-            and bool(ctx.get("last_time_from")) and bool(ctx.get("last_time_to"))
-        )
-        if moc_bat is not None or _dm_period is not None or _dm_metrics or _dm_follow:
-            _san = tool_by_name("san_luong") or {}
-            plan["tool"] = "san_luong"
-            plan["entity"] = str(_san.get("entity") or "production")
-            tool = _san
-            allowed = [str(x) for x in (_san.get("group_by") or [])]
-            if _dm_period is not None:
-                # The LLM said no period, but the text names one: the khong_co verdict is wrong.
-                time_result = None
-                _llm_no_period = False
-            logger.info("[Schema] danh_muc -> san_luong (figures question)")
+    # KHOAN-DANHMUC-GUARD-V1 (GS E243 1B.5): the LLM's tool stands — the old
+    # guard that rewrote danh_muc -> san_luong on a period in the text, a
+    # metric in the frame, or a production follow-up is removed. A catalogue
+    # turn has no period (B): no period from the text, the frame, or the
+    # previous turn is ever written into its args below.
+    _dm_no_period = str(plan.get("tool") or "") == "danh_muc"
     # KHOAN-NHOM-0811 group 2: present tense IS a period — the "now" key of time_expressions means today; find() returns it only when no clearer marker is present. A bare status verb alone ("chay" / "running" with no "now" marker) is NOT a period and stays period-less. A continuation turn mints no today basis from the "now" key either (GS E105, same rule as the adapter and the frame check): its period comes from the conversation, or the period gate asks.
     _hieu_la_hom_nay = False
     if moc_bat:
@@ -2233,7 +2214,12 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         period = time_expressions.find(str(text))
     if period is not None and period.get("key") == "now" and isinstance(khung_luot(), dict) and khung_luot().get("tham_chieu_cau_truoc") is True:
         time_result = time_result or {"hoi_lai": "khong_ro", "nguyen_van": period.get("text", ""), "phrase": period.get("text", "")}; period, _hieu_la_hom_nay = None, False
-    if moc_bat:
+    if _dm_no_period:
+        # (B) 'dang' / 'now' is the catalogue's present-tense existence, not a
+        # data period: it never becomes from/to for a danh_muc turn.
+        period = None
+        _hieu_la_hom_nay = False
+    if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
         period = _cut_open_period(period, plan, tool, reg)
@@ -2260,7 +2246,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _khong_ky = time_result is None or (isinstance(time_result, dict)
                                             and time_result.get("kieu") == "khong_co"
                                             and not time_result.get("loi"))
-        if c_from and c_to and tg is None and _khong_ky:
+        if c_from and c_to and tg is None and _khong_ky and not _dm_no_period:
             logger.info("[Schema] giu ky cua cau truoc: %s..%s", c_from, c_to)
             # H67: the saved period may come from a planned-figures turn (full month); actual figures end today
             inherited = _cut_open_period({"from": str(c_from)[:10], "to": str(c_to)[:10]}, plan, tool, reg)
@@ -2273,7 +2259,7 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         plan["time_result"] = time_result
     # 3.2-R v3: a symbolic window (schedule-dependent reason, see above)
     # overrides the old find / inherited dates: its day IS the day asked.
-    if symbolic_time is not None:
+    if symbolic_time is not None and not _dm_no_period:
         args["from"], args["to"] = symbolic_time["day"], symbolic_time["day"]
         args["time_window"] = symbolic_time
     # 3.2-R v2: a single state — when doi_moc failed with a USER reason

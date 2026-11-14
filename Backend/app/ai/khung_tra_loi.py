@@ -1005,6 +1005,16 @@ _CAU: Dict[str, tuple] = {
     "tvs_not_found": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở %(factory)s.",
                            "No scan of serial '%(serial)s' was found at %(factory)s.",
                            "%(factory)s에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+    "tvs_no_po": ("Chưa có PO cho serial này trong MES.",
+                   "No PO for this serial in MES yet.",
+                   "이 시리얼에 대한 PO가 MES에 아직 없습니다."),
+    "tvs_nhieu_nha_may": ("Serial '%(serial)s' có ở các nhà máy %(factories)s. Bạn muốn xem nhà máy nào?",
+                   "Serial '%(serial)s' is in factories %(factories)s. Which factory do you want to see?",
+                   "시리얼 '%(serial)s'은(는) %(factories)s 공장에 있습니다. 어느 공장을 보시겠습니까?"),
+    "tvs_not_found_both": ("Không tìm thấy lượt quét nào của serial '%(serial)s' ở nhà máy %(factories)s.",
+                   "No scan of serial '%(serial)s' was found at factories %(factories)s.",
+                   "%(factories)s 공장에서 시리얼 '%(serial)s'의 스캔을 찾을 수 없습니다."),
+
     # ---- KHOAN-76 V4 (7.6): serials of the same lot (tvl_*, own block) ----
     "tvl_title": ("Các serial cùng lô với **%(serial)s** — lô %(lot)s · mã hàng %(model)s · %(factory)s:",
                   "Serials in the same lot as **%(serial)s** — lot %(lot)s · model %(model)s · %(factory)s:",
@@ -2499,6 +2509,12 @@ _CAU["pi_window_calendar_error"] = (_CAU["pi_window_calendar_error"][0], _CAU["p
 _CAU["pi_window_no_calendar"] = (_CAU["pi_window_no_calendar"][0], _CAU["pi_window_no_calendar"][1], _CAU["ds_khung_factory_config"][2] + " %(tong)s")
 _CAU["pi_window_no_calendar_default"] = (_CAU["pi_window_no_calendar_default"][0], _CAU["pi_window_no_calendar_default"][1], _CAU["ds_khung_mac_dinh"][2] + " %(tong)s")
 _CAU["pi_line_starts"] = (_CAU["pi_line_starts"][0], _CAU["pi_line_starts"][1], _CAU["ds_khung_theo_line"][2])
+# KHOAN-PHAMVI-PHRASE (GS E240): a scope value that is neither a catalogue code nor a phrase of its own key
+# is dropped; hieu_cau records this note (data_notes.ghi_cau) instead of guessing.
+_CAU["scope_value_dropped"] = (
+    "Phạm vi câu hỏi có giá trị không nằm trong danh mục nên đã bỏ qua.",
+    "A scope value in the question is not in the catalogue, so it was ignored.",
+    "질문의 범위 값이 목록에 없어 무시했습니다.")
 # Tier-4 het_ca ask-back renders through dem_serial_service HoiLai,
 # which looks up "ds_" + reason, so reuse the existing tier-2
 # question text here. No new Korean literal is added (bai59 ratchet).
