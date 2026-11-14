@@ -19,7 +19,6 @@ to the code arg the same way. Any other scope key missing from ontology
 khung.pham_vi is dropped with a warning, never silently.
 """
 import logging
-from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -285,122 +284,6 @@ def _khoang_moc_subframe(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
         return None
 
 
-def _is_read_hour_window(x: Any, hour_from: str, hour_to: str,
-                       full_len: Optional[int] = None) -> bool:
-    """True when the engine element is the hour window (hour_from, hour_to):
-    a moc on one day, or a hoi_lai the engine read the same way but
-    flagged chua_toi (the window's start has not come yet today — the
-    hours ARE read; whether a future window asks back is the trong_ngay
-    path's job, not this reader's). A hoi_lai for any other reason
-    (overnight, reversed, unreadable hours) is not a read window. When
-    full_len is given the element must cover the whole string."""
-    if not isinstance(x, dict) or x.get("key") != "time_window":
-        return False
-    if x.get("gio_tu") != hour_from or x.get("gio_den") != hour_to:
-        return False
-    if full_len is not None and tuple(x.get("span") or ()) != (0, full_len):
-        return False
-    if x.get("loai") == "moc":
-        return bool(x.get("from")) and x.get("from") == x.get("to")
-    if x.get("loai") == "hoi_lai":
-        return x.get("chua_toi") is True
-    return False
-
-
-def _range_as_intraday_hours(flat: Dict[str, str]) -> Optional[Dict[str, Any]]:
-    """Rebuild a khoang ticket as a trong_ngay frame when its endpoints
-    are intraday hours. The endpoints on their own do not read (the time
-    engine only reads a whole hour window), so the proof is the engine
-    reading the joined phrase "tu <tu> den <den>" as exactly ONE
-    time_window element covering the whole joined string, whose two hours
-    are the shared hour parser's reading of the two endpoint verbatims
-    (_parse_gio, the same parser _doi_trong_ngay reads the marks with)
-    on a single day, end after start. The element is a moc, or a hoi_lai
-    flagged chua_toi: the engine read the hours, only the start has not
-    come yet today, and whether a future window asks back is the
-    trong_ngay path's own decision (_doi_trong_ngay), not this reader's.
-    The day comes from the ticket's
-    own nguyen_van when the engine reads it there too: exactly one
-    matching time_window element and every other element a moc on the same
-    day (a day word next to the window, e.g. "hom qua"); a phrase the
-    engine reads nothing from, or reads with a hoi_lai or a moc on
-    another day, is not converted, so nothing in the user's own words
-    is silently dropped. With no phrase, the ticket's vi_tri (nay /
-    truoc) names the day when present, else the joined window's own
-    day. Only today / yesterday convert: trong_ngay names no other day.
-    The returned frame keeps the ticket's own nguyen_van (or the joined
-    phrase when there is none) and the two endpoint verbatims, so the
-    existing trong_ngay path (_hour_marks, _gio_khung, the future guard)
-    handles it exactly as a trong_ngay ticket written that way. An
-    overnight window, a reversed one, an endpoint the hour parser
-    cannot read ("tu gio", "cuoi thang"), and a window the engine only
-    reads as hoi_lai (a day-part on both hours, "7h toi" .. "8h toi")
-    all return None: the khoang stays as sent and asks back."""
-    tu_text = flat.get("tu_nguyen_van", "")
-    den_text = flat.get("den_nguyen_van", "")
-    phrase = flat.get("nguyen_van", "")
-    today = _today()
-    if not tu_text or not den_text or today is None:
-        return None
-    try:
-        from .kieu_thoi_gian import _parse_gio
-        from .time_expressions import hieu_thoi_gian
-        hour_from = _parse_gio(tu_text)
-        hour_to = _parse_gio(den_text)
-        if hour_from is None or hour_to is None or hour_to <= hour_from:
-            return None
-        joined = "tu %s den %s" % (tu_text, den_text)
-        joined_windows = [x for x in hieu_thoi_gian(joined, today)
-                    if _is_read_hour_window(x, hour_from, hour_to, len(joined))]
-        if len(joined_windows) != 1:
-            return None
-        day = joined_windows[0].get("from") or today.isoformat()
-        if phrase:
-            els = [x for x in hieu_thoi_gian(phrase, today)
-                   if isinstance(x, dict)]
-            win = [x for x in els
-                   if _is_read_hour_window(x, hour_from, hour_to)]
-            if len(win) != 1:
-                return None
-            w = win[0]
-            rest = [x for x in els if x is not w]
-            if w.get("loai") == "moc":
-                day = w["from"]
-                if not all(x.get("loai") == "moc" and x.get("from") == day
-                           and x.get("to") == day for x in rest):
-                    return None
-            else:
-                # chua_toi: the window stands on today unless a day moc
-                # in the same phrase names it; a day moc naming another
-                # day contradicts a not-yet window, so no conversion.
-                if not all(x.get("loai") == "moc" for x in rest):
-                    return None
-                days = {x["from"] for x in rest
-                        if x.get("from") and x.get("from") == x.get("to")}
-                if len(days) > 1:
-                    return None
-                day = days.pop() if days else today.isoformat()
-                if day != today.isoformat():
-                    return None
-        elif flat.get("vi_tri") in ("nay", "truoc"):
-            day = today.isoformat() if flat["vi_tri"] == "nay" else \
-                (today - timedelta(days=1)).isoformat()
-        if day == today.isoformat():
-            vi_tri = "nay"
-        elif day == (today - timedelta(days=1)).isoformat():
-            vi_tri = "truoc"
-        else:
-            return None
-        return {"kieu": "trong_ngay", "nguyen_van": phrase or joined,
-                "ngay": {"vi_tri": vi_tri}, "bat_dau": "gio",
-                "gio_bat_dau_nguyen_van": tu_text, "ket_thuc": "gio",
-                "gio_ket_thuc_nguyen_van": den_text}
-    except Exception as exc:
-        logger.warning("[TicketAdapter] loi dung khung gio tu khoang %r: %s", phrase, exc)
-        return None
-
-
-
 def _kind_owned_fields(bang: dict, kieu: str) -> set:
     """Flat ticket fields the legacy kind owns, from ontology
     khung.thoi_gian_kieu: the kind's enum fields plus its allowed
@@ -535,10 +418,7 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
     tu_moc_den_nay carries a moc sub-frame whose verbatim comes from
     the time engine (_moc_subframe); khoang carries tu/den sub-frames
     parsed from each endpoint's own verbatim by the same engine
-    (_parse_time_span) — never guessed from the text's characters. A
-    khoang whose endpoints are intraday hours the engine cannot read
-    singly becomes a trong_ngay frame instead (_range_as_intraday_hours)
-    when the engine reads the joined window as one time_window moc."""
+    (_parse_time_span) — never guessed from the text's characters."""
     flat = {k: v.strip() for k, v in thoi_gian.items() if isinstance(v, str) and v.strip()}
     kieu = flat.get("kieu", "")
     if not kieu:
@@ -576,9 +456,6 @@ def _legacy_thoi_gian(thoi_gian: dict, ontology_doc: Optional[dict] = None,
             moc = _khoang_moc_subframe(flat)
             if moc:
                 return {"kieu": "tu_moc_den_nay", "nguyen_van": out.get("nguyen_van", ""), "moc": moc}
-            hours = _range_as_intraday_hours(flat)
-            if hours:
-                return hours
     return out
 
 
