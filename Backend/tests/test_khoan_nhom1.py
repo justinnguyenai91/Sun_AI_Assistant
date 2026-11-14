@@ -231,13 +231,17 @@ def _plan(tool, chi=None, follow=False, objs=None):
                       "tham_chieu_cau_truoc": follow}}
 
 
-check("DM guard metric -> san_luong", ts.reconcile_with_text(
-    _plan("danh_muc", chi=["actual_production_qty"]), "san luong theo line", {}).get("tool") == "san_luong")
-check("DM guard period in text -> san_luong", ts.reconcile_with_text(
-    _plan("danh_muc"), "san luong hom nay theo line", {}).get("tool") == "san_luong")
-check("DM guard production follow-up -> san_luong", ts.reconcile_with_text(
+# GS E243 1B.5, guard removed per KHOAN-DANHMUC-GUARD: a metric in the frame does not rewrite the LLM's danh_muc tool.
+check("DM guard metric keeps danh_muc", ts.reconcile_with_text(
+    _plan("danh_muc", chi=["actual_production_qty"]), "san luong theo line", {}).get("tool") == "danh_muc")
+_r = ts.reconcile_with_text(_plan("danh_muc"), "san luong hom nay theo line", {})
+# GS E243 1B.5, guard removed per KHOAN-DANHMUC-GUARD: a period in the text does not rewrite the LLM's danh_muc tool, and no period is written into a catalogue turn's args.
+check("DM guard period keeps danh_muc without from/to", _r.get("tool") == "danh_muc" and "from" not in _r.get("args", {}) and "to" not in _r.get("args", {}), _r)
+_r = ts.reconcile_with_text(
     _plan("danh_muc", follow=True), "con theo line thi sao",
-    {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-18", "last_time_to": "2026-09-18"}).get("tool") == "san_luong")
+    {"factory_code": "TMS", "last_entity": "production", "last_time_from": "2026-09-18", "last_time_to": "2026-09-18"})
+# GS E243 1B.5, guard removed per KHOAN-DANHMUC-GUARD: a bare follow-up of a production table does not rewrite the LLM's danh_muc tool, and no period is inherited into a catalogue turn's args.
+check("DM guard production follow-up keeps danh_muc without from/to", _r.get("tool") == "danh_muc" and "from" not in _r.get("args", {}) and "to" not in _r.get("args", {}), _r)
 check("DM guard genuine catalogue stays", ts.reconcile_with_text(
     _plan("danh_muc"), "tram Dong Goi thuoc line nao", {}).get("tool") == "danh_muc")
 check("DM guard follow-up naming a station stays", ts.reconcile_with_text(

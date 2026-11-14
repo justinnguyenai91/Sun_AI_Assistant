@@ -1954,6 +1954,10 @@ UNIT = [
     # session factory (gio_vn), danh_muc catalogue service + guard (fake KG).
     ("KHOAN-NHOM-0811-V1 — group 1 harvest: C1 dates + B2 day/factory + danh_muc",
      ["tests/test_khoan_nhom1.py"], ""),
+    # KHOAN-DANHMUC-GUARD-V1 (14/11): the LLM's danh_muc tool is kept, no
+    # period is written into a catalogue turn (vi/en/ko + follow-up).
+    ("KHOAN-DANHMUC-GUARD-V1 — catalogue tool kept, no period on catalogue turns",
+     ["tests/test_danh_muc_tool_kept.py"], ""),
     # KHOAN-NHOM-0811 group 2 (08/11): ask back when a required piece is
     # missing — factory nowhere named, unresolvable frame period never
     # inherits, present-tense "now" resolves to today (fake LLM).
