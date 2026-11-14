@@ -5,9 +5,11 @@ Synthetic questions written for this test (no real chat sentences):
 - (a) a retry phrase, polite / without diacritics / misspelled: the fake selector
   is asked the exact typed sentence, with the previous question in HISTORY;
   MES is called again and the rerun note names the previous question.
-- (b) a supplementary factory phrase after a data question: the selector is
+- (b) a factory phrase after an answered data question: the selector is
   asked the exact typed phrase (nothing joined onto the previous question);
-  the answer carries the new factory and the rerun note.
+  the factory changed, so it is a new question with no rerun note (GS E237,
+  like a period change in E138-R1 V4). A true ask-back supplement keeps the
+  note: covered by tests/test_rerun_full_params.py.
 - (c) an ordinary question: unchanged, no note.
 - the rerun note follows the ticket (khung.tham_chieu_cau_truoc), not only the
   retry closed set: a polite retry with the ticket flag gets the note, and an
@@ -310,7 +312,7 @@ def sc_supplement():
     record_turn(sid, Q1)
     code, b = ask("của nhà máy DJVN", plan_q1_djvn(flag=True), sid)
     check("B1 supplement: selector asked verbatim, nothing joined", SEEN[-1] == "của nhà máy DJVN")
-    check("B3 supplement with ticket flag: note names previous question", _names_previous(b, Q1))
+    check("B3 factory change after an answered turn: no rerun note (GS E237)", not _names_previous(b, Q1))
 
 
 def sc_ordinary():

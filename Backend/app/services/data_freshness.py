@@ -473,6 +473,94 @@ def _only_echoes_question_markers(reply: str, question: Any) -> bool:
     return True
 
 
+_NUMERIC_REASONS = ("ky", "so_chu", "nam", "nam_dinh_chu", "ngay", "so")
+
+
+def _echoes_in(question: str, text: str) -> bool:
+    """text occurs in the question with no digit glued on either side, so "thang 1"
+    is not an echo of "thang 11" and "3 dot" is not an echo of "13 dot"."""
+    return re.search(r"(?<!\d)" + re.escape(text) + r"(?!\d)", question) is not None
+
+
+def _widen_digits(src: str, start: int, end: int) -> str:
+    """The match widened over digits glued to it ("1월" inside "11월" -> "11월")."""
+    while start > 0 and src[start - 1].isdigit():
+        start -= 1
+    while end < len(src) and src[end].isdigit():
+        end += 1
+    return src[start:end]
+
+
+def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
+    """True when every date / period / year / bare-number occurrence in the reply
+    is a verbatim echo of the CURRENT question (after accent folding, Cf stripped),
+    checked occurrence by occurrence on the same regexes _has_unsourced_fact uses.
+    A bare digit counts only with the word right before it or right after it
+    ("thang 11" echoes, "11 dot" does not unless the question has "11 dot").
+    A soft future marker with a future auxiliary is never exempt (owner rule H-1 = a).
+    History is never consulted: only the current question can echo a number."""
+    if not isinstance(question, str) or not question.strip():
+        return False
+    t = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(reply))
+    q = "".join(" " if unicodedata.category(ch) == "Cf" else ch for ch in _fold(question))
+    if not q.strip():
+        return False
+    if _FUTURE_SOFT.search(t) and _FUTURE_AUX.search(t):
+        return False
+    stripped = _CODE_TOKEN.sub(" ", t)
+    stripped = _LIST_NUM.sub(" ", stripped)
+    found_any = False
+    for rx, src in (( _OUT_PERIOD, t), (_OUT_WORDNUM, t), (_OUT_YEAR, stripped),
+                    (_OUT_YEAR_GLUED, t), (_OUT_DATE, stripped)):
+        for m in rx.finditer(src):
+            found_any = True
+            matched = _widen_digits(src, m.start(), m.end()).strip()
+            if not matched or _REL_FUTURE_RX.search(matched) or not _echoes_in(q, matched):
+                return False
+    covered = []
+    for rx, src in ((_OUT_YEAR, stripped), (_OUT_DATE, stripped)):
+        for m in rx.finditer(src):
+            covered.append((m.start(), m.end()))
+    for rx, src in ((_OUT_PERIOD, t), (_OUT_WORDNUM, t), (_OUT_YEAR_GLUED, t)):
+        for m in rx.finditer(src):
+            start = 0
+            while True:
+                idx = stripped.find(m.group(0), start)
+                if idx < 0:
+                    break
+                covered.append((idx, idx + len(m.group(0))))
+                start = idx + 1
+    tokens = [(m.group(0), m.start(), m.end()) for m in re.finditer(r"[^\W\d_]+", stripped)]
+    for dm in re.finditer(r"\d+", stripped):
+        if any(dm.start() >= cs and dm.end() <= ce for cs, ce in covered):
+            continue
+        found_any = True
+        digit = dm.group(0)
+        prev_word = None
+        next_word = None
+        for word, ws, we in tokens:
+            if we <= dm.start():
+                prev_word = word
+            if ws >= dm.end() and next_word is None:
+                next_word = word
+        candidates = []
+        if prev_word:
+            candidates.append(prev_word + " " + digit)
+            candidates.append(prev_word + digit)
+        if next_word:
+            candidates.append(digit + " " + next_word)
+            candidates.append(digit + next_word)
+        if not candidates:
+            candidates.append(digit)
+        if not any(_echoes_in(q, c) for c in candidates):
+            return False
+    if not found_any:
+        return False
+    if _relative_freshness(t) and _REL_STRONG_RX.search(t) and not _only_echoes_question_markers(reply, question):
+        return False
+    return True
+
+
 def _has_unsourced_fact(reply: str) -> Optional[str]:
     """Ly do (de ghi log) neu cau chat co ngay / nam / ky / con so khong co nguon; None neu sach."""
     # Bo ky tu vo hinh (Cf: ZWSP, WJ, SHY...) — "hom​qua" khong duoc lach bo loc; o day thien ve chan.
@@ -501,6 +589,8 @@ def guard_chat_reply(reply: Any, locale: Any, question: Any = None) -> Any:
     if not why:
         return reply
     if why == "moc_tuong_doi" and _only_echoes_question_markers(reply, question):
+        return reply
+    if why in _NUMERIC_REASONS and _only_echoes_question_numbers(reply, question):
         return reply
     logger.info("[B58] chat tu neu %s -> thay cau co dinh: %r", why, reply[:160])
     return ktl.cau("df_co_dinh", locale)
