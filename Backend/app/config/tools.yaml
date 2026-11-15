@@ -82,9 +82,9 @@ tools:
 
   - name: nhap_kho
     entity: goods_receipt
-    metrics: [plan_qty, unreceived_docs]
+    metrics: [plan_qty]
     desc: "Nhap kho: ke hoach vs thuc te, theo vat tu / doi tac / ngay (mac dinh nhap mua)"
-    contract: "It returns planned and actual goods receipt quantities for purchases and counts the planned receipt documents that have not been received even once, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock. The group_by splits the quantities by material, partner, partner_type, month, date or status."
+    contract: "It returns planned and actual goods receipt quantities for purchases, summed over the period. Use it when the question asks what was received into stock, from which partner, or against which plan. Do not use it for goods still on the way, because hang_dang_ve reports expected deliveries with their arrival time instead, or for stock on hand at a point in time, because ton_kho reports the stock quantity per material instead, or for the nightly batch job that loads MES data into the data warehouse, whatever name that data load goes by, because that job moves system data, not goods into stock. The group_by splits the quantities by material, partner, partner_type, month, date or status."
     group_by: [material, partner, partner_type, month, date, status]
 
   - name: xuat_kho

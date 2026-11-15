@@ -518,9 +518,6 @@ _CAU: Dict[str, tuple] = {
     "multi_reason_no_tool": ("chưa có công cụ", "no tool yet", "도구 없음"),
     "multi_reason_not_recognized": ("chưa nhận ra chỉ số này", "metric not recognised", "지표를 인식하지 못함"),
     "multi_reason_ask_separately": ("cần hỏi riêng", "ask separately", "별도 질문 필요"),
-    "wh_unreceived_docs": ("Có %(n)s kế hoạch chưa nhập kho lần nào.",
-                           "There are %(n)s planned documents not yet received even once.",
-                           "아직 한 번도 입고되지 않은 계획 문서가 %(n)s건 있습니다."),
     "multi_clarify_no_period": (
         "Bạn cho mình mốc thời gian của câu này nhé (ví dụ hôm nay, tuần này, ngày 20/10).",
         "Please tell me the period for this question (for example today, this week, 20/10).",

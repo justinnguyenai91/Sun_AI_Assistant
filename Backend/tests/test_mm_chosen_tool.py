@@ -25,17 +25,6 @@ keep the old rerouting in multi-object frames, and ask_separately applies only i
 active single-object case - #3258's variance_qty lands there.
 
 Mutations this suite must catch:
-  U2 change (KHOAN-3258-CHUANHAP-V1, GS E264): the old #3258 frame
-  [plan_qty, variance_qty] keeps its old expectation below (plan_qty runs on
-  nhap_kho, variance_qty ask_separately) because no metric of the chosen
-  tool's own entity runs. The NEW #3258 frame, where the LLM picks the new
-  unreceived_docs metric (entity goods_receipt = the chosen tool's entity,
-  served only by nhap_kho), changes law: unreceived_docs runs on nhap_kho
-  and the mistagged variance_qty companion is dropped instead of reported
-  ask_separately (U2b); a foreign BASE key (defect_count, no formula) is
-  not absorbed, so the frame stays multi-object and keeps the old entity
-  routing (U2c).
-
   M1 drop the chosen-tool priority (ignore chosen_tool): U1, U2, E2E-3258 go red.
   M2 honour the chosen tool even for keys it does not list: U2 goes red.
   M3 drop the chosen_tool argument at the app.py call sites: E2E-3258 goes red.
@@ -111,11 +100,6 @@ if plan_metrics is not None:
     p = plan(["plan_qty", "variance_qty"], chosen="nhap_kho")
     check("U2 #3258 runs: only plan_qty, on nhap_kho", runs_of(p) == [("plan_qty", "nhap_kho")], p)
     check("U2 #3258 unsupported: variance_qty ask_separately", unsup_of(p) == [("variance_qty", "ask_separately")], p)
-    p = plan(["unreceived_docs", "variance_qty"], chosen="nhap_kho")
-    check("U2b #3258 new law runs: unreceived_docs on nhap_kho only", runs_of(p) == [("unreceived_docs", "nhap_kho")], p)
-    check("U2b #3258 new law: variance_qty dropped, no ask_separately", unsup_of(p) == [], p)
-    p = plan(["unreceived_docs", "defect_count"], chosen="nhap_kho")
-    check("U2c unreceived + foreign base key: multi-object routing as before", runs_of(p) == [("unreceived_docs", "nhap_kho"), ("defect_count", "loi")] and unsup_of(p) == [], p)
     p = plan(["actual_production_qty", "defect_count"], chosen="san_luong")
     check("U3 {san_luong,[actual,defect]} -> as before (san_luong + loi)", runs_of(p) == [("actual_production_qty", "san_luong"), ("defect_count", "loi")] and unsup_of(p) == [], p)
     p = plan(["plan_qty"])
@@ -172,5 +156,5 @@ if _E2E_ERR is None:
     check("E2E-SL status 200", r2["status"] == 200, r2["status"])
     check("E2E-SL runs as before: production + defect", sorted(PLANS) == ["defect", "production"], PLANS)
 
-print("%s - %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
+print("%s — %d loi / %d ca" % ("DAT" if fails == 0 else "HONG", fails, total))
 sys.exit(1 if fails else 0)
