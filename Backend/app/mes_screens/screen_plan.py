@@ -36,10 +36,12 @@ API ranks only when its own row takes a period (any date group: the
 provided period maps into): a masked path hides its identity, so a
 row of the same template at another factory is not provably the same
 API and its period proves nothing here; only a period proves the
-masked path is a list rather than a detail endpoint. A masked path
-ranks on its own factory's calls only, for the same reason; an
-unmasked API ranks on its calls for that screen across its
-factories. An exact tie is
+masked path is a list rather than a detail endpoint. Every API
+ranks on the calls of its own row for the factory being asked,
+masked or not: a row of the same template at another factory is a
+different row, and its calls say nothing about how often this
+factory's row is called, so no other factory's calls are ever added
+to any candidate. An exact tie is
 asked as "pick_api"
 instead of guessed. When the top API itself is blocked (masked, not
 a GET, a write path), the screen is checked against it first for a
@@ -138,30 +140,19 @@ def _is_lookup(api):
     return bool(usual) and usual <= _LOOKUP_SCOPE
 
 
-def _screen_path_calls(catalog, code, path):
-    """Total calls of one path template for one screen, all factories."""
-    total = 0
-    for (_fac, c), scr in catalog.screens.items():
-        if c != code:
-            continue
-        for api in scr.apis:
-            if api.path_template == path:
-                total += api.calls
-    return total
-
-
 def _rank_calls(catalog, code, api):
-    """Calls that rank one API: its own factory's calls when its path
-    is masked, else the path's calls for the screen across factories.
+    """Calls that rank one API: its own row's calls for this factory.
 
-    A masked path hides its identity, so a row of the same template
-    at another factory is not provably the same API and its calls
-    prove nothing here. An unmasked path is the same API everywhere,
-    so its calls sum across the screen's factories.
+    One rule for every candidate, masked or not: the rank is the
+    calls of the API's own row (api.calls). A row of the same path
+    template at another factory is a different row: for a masked
+    path it is not provably the same API at all, and for an
+    unmasked path its calls still say nothing about how often this
+    factory's row is called, so no other factory's calls are ever
+    added. catalog and code stay in the signature for the call
+    sites; the rule itself uses neither.
     """
-    if api.blocked_reason == "masked_path":
-        return api.calls
-    return _screen_path_calls(catalog, code, api.path_template)
+    return api.calls
 
 
 def _rank_apis(screen, catalog):
@@ -171,11 +162,19 @@ def _rank_apis(screen, catalog):
     API ranks only when its own row takes a period (any date group):
     a masked path hides its identity, so a row of the same template
     at another factory is not provably the same API and neither its
-    period nor its calls count here; an unmasked API ranks on its
-    own. Among the rest, the most-called path wins: a masked path on
-    its own factory's calls, an unmasked path on its calls for this
-    screen across its factories. The ranking includes masked APIs:
-    the top one drives the blocked reason when it cannot be called.
+    period nor its calls count here. Among the rest, the most-called
+    row wins: every candidate ranks on its own row's calls for this
+    factory, so no other factory's calls are ever added. The ranking
+    includes masked APIs: the top one drives the blocked reason when
+    it cannot be called.
+
+    Excluded masked rows (blocked_reason values, catalog.Api): None
+    means the API is callable and ranks; "not_get" means the method
+    is not GET, already excluded by the method filter above, so it
+    never reaches the masked check; "masked_path" is the only other
+    value that can reach it, and it ranks only with a period of its
+    own. "write_path" is not a blocked_reason value at all (write
+    paths are excluded separately by write_path_token).
     """
     cands = []
     seen = set()

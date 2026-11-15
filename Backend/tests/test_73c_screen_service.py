@@ -168,8 +168,9 @@ ROWS_29 = [
      {"factoryCode": "DJVN1", "factoryPks": "2",
       "from": FROM, "to": TO}, []),
     (18, "PP01020103", "FAC01", {},
-     "ask", "missing_params", GR,
-     {"factoryCode": "FAC01", "factoryPks": "1"}, ["from", "to"]),
+     "ask", "missing_params", "/api/rest/v1/gr/{x}/search-v2",
+     {"factoryCode": "FAC01", "factoryPks": "1",
+      "page": "1", "size": "20"}, ["from", "to"]),
     (19, "PP02010201", "DJVN1", {"from": FROM, "to": TO},
      "ready", "ok", "/api/rest/v1/gi/recovered",
      dict({"factoryCode": "DJVN1", "factoryPks": "2",
@@ -237,10 +238,10 @@ OLD_29 = {
     16: ("ask", "missing_params", "/api/rest/v1/gr/{x}/search",
         ["from", "to"]),
     17: ("blocked", "data_api_masked", "/api/rest/v1/gr/{x}/search", []),
-    18: ("ask", "missing_params", "/api/rest/v1/productionOrder/search",
+    18: ("ask", "missing_params", "/api/rest/v1/gr/{x}/search-v2",
         ["from", "to"]),
     19: ("blocked", "data_api_masked", "/api/rest/v1/gi/{x}", []),
-    20: ("ready", "ok", "/api/rest/v1/stock-movement/search-adjustment", []),
+    20: ("ask", "missing_params", "/api/rest/v1/gi/{x}", ["from", "to"]),
     21: ("blocked", "data_api_masked", "/api/rest/v1/{x}/{x}/search-v2",
         []),
     22: ("ask", "missing_params", "/api/rest/v1/{x}/{x}/search-v2",
@@ -554,12 +555,15 @@ def chay(svc_mod, rc_mod):
             else:
                 os.environ[k] = v
     # Supplementary table on the old catalog (comparison only): the
-    # same 29 questions, no recoveries and no hang. Masked paths rank
-    # on their own factory's calls only, so #9 answers ready on
-    # purchase-order/search, #18 still asks but on
-    # productionOrder/search, and #20 answers ready on
-    # stock-movement/search-adjustment; the other masked ones block
-    # when the period is provided and ask first when it is missing.
+    # same 29 questions, no recoveries and no hang. Every API ranks
+    # on its own factory row's calls only, so #9 answers ready on
+    # purchase-order/search, #18 still asks but on gr/{x}/search-v2
+    # (5837 FAC01 calls against 5318 for gr/recovered/search),
+    # and #20 asks for from/to on gi/{x}:
+    # its FAC01 row has 97 calls with from/to against 5 for
+    # stock-movement/search-adjustment, and no other factory's calls
+    # are ever added; the other masked ones block when the period is
+    # provided and ask first when it is missing.
     from collections import Counter
     from app.mes_screens.screen_plan import plan_screen_read
     old = cat.load_catalog()
@@ -576,10 +580,10 @@ def chay(svc_mod, rc_mod):
         ck("old catalog row %d" % n, ok, str(p))
         print("old %2d %s/%s %s" % (n, p.kind, p.reason, p.api))
     print("old-catalog table: %s" % dict(counts))
-    ck("old catalog: ready 9, ask/missing_params 11, "
+    ck("old catalog: ready 8, ask/missing_params 12, "
        "blocked/data_api_masked 9",
-       counts[("ready", "ok")] == 9
-       and counts[("ask", "missing_params")] == 11
+       counts[("ready", "ok")] == 8
+       and counts[("ask", "missing_params")] == 12
        and counts[("blocked", "data_api_masked")] == 9, str(dict(counts)))
     return st["f"], st["n"]
 
