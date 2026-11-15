@@ -441,6 +441,14 @@ NGOAI = {"vi": ("The MES", "MES가"), "en": ("MES đã", "MES가"), "ko": ("MES 
 # Cua ma dong gia (_rows) du de ra so; OEE (can lich + san luong + dung may) va loi (schema process-defect) ra 0 dong
 # voi dong gia -> chi kiem khong loi + y het ban goc, khong doi count > 0.
 CO_SO = ("sl", "dung", "nhap", "xuat")
+# V6 (C): the ONLY ok cases exempt from the old-tree (16eff9e) comparison below, matched by
+# exact case name, never by prefix. Law: 16eff9e missed the nested processDefect.* rows of
+# /process-defect/search-v2 (evidence item 1 in the V6 report: the fixture rows carry every
+# defect field under processDefect.* with a null top-level pk/factoryPk, and S2 measured the
+# old tree at count 0 with the no-defects sentence on those rows, and at count 1 on the empty
+# ko dataset through its legacy path). These cases are pinned absolutely instead (count,
+# no-defects sentence, frame head). Every other ok case keeps the old-vs-new comparison.
+OLD_TREE_SKIP = ("ok_loi_vi", "ok_loi_en", "ok_loi0_ko")
 TB = re.compile(r"Traceback|JSONDecodeError|MesKhongDocDuoc|HTTPStatusError")
 
 
@@ -475,6 +483,9 @@ def kiem_log(ten, log, la_ok=False):
 
 
 def kiem(kq, goc_kq=None, ds=None):
+    # V6 guard: widening OLD_TREE_SKIP by even one more case name must turn this check red.
+    check("old-tree exception set is exactly (ok_loi_vi, ok_loi_en, ok_loi0_ko)",
+          OLD_TREE_SKIP == ("ok_loi_vi", "ok_loi_en", "ok_loi0_ko"), OLD_TREE_SKIP)
     for ten, cua, loc, kich_ban, cd in danh_sach_ca():
         if ds is not None and ten not in ds:
             continue
@@ -519,9 +530,26 @@ def kiem(kq, goc_kq=None, ds=None):
             if cua in CO_SO:
                 check("%s: co du lieu (count %s)" % (ten, v["count"]), (v["count"] or 0) > 0, v["chat_text"][:200])
             if ten in ("ok_loi_vi", "ok_loi_en", "ok_loi_ko"):
-                # V5 dataset (b): the three nested defect rows (P0/P1/P2) must be counted;
-                # the old-vs-new tuple + frame comparison below stays as for every ok case.
+                # V5 dataset (b): the three nested defect rows (P0/P1/P2) must be counted.
+                # V6: ok_loi_vi / ok_loi_en are exempt from the old-vs-new comparison below
+                # (OLD_TREE_SKIP); ok_loi_ko keeps it through the vi proxy in the ko branch.
                 check("%s: 3 nested defect rows counted (got %s)" % (ten, v["count"]), v["count"] == 3,
+                      v["chat_text"][:200])
+            if ten in ("ok_loi_vi", "ok_loi_en"):
+                # V6 absolute pins replacing the old-tree comparison for these two cases:
+                # with 3 defect rows counted, neither no-defects sentence may appear, and the
+                # new frame line keeps its head (door, factory, period wording).
+                check("%s: no no-defects sentence with 3 defect rows" % ten,
+                      not any(x in v["chat_text"] for x in ("Không có lỗi nào", "No defects")),
+                      v["chat_text"][:200])
+                _head = "**Lỗi** · TMS · tháng trước" if ten == "ok_loi_vi" else "**Defects** · TMS · last month"
+                check("%s: frame head kept (%s)" % (ten, _head), v["chat_text"].startswith(_head),
+                      v["chat_text"][:120])
+            if ten == "ok_loi0_ko":
+                # V6 absolute pin replacing the old-tree comparison for this case (the V5
+                # count 0 pin below stays): the empty defect dataset answers with the ko no-defects
+                # sentence the new tree produces, not the old tree's legacy-path count 1.
+                check("%s: no-defects sentence (ko)" % ten, "**defects 기록이 없습니다**" in v["chat_text"],
                       v["chat_text"][:200])
             if ten in ("ok_loi0_vi", "ok_loi0_en", "ok_loi0_ko"):
                 # V5 dataset (a): zero defect rows -> count 0 on both trees (compared below).
@@ -533,7 +561,7 @@ def kiem(kq, goc_kq=None, ds=None):
             if ten == "ok_loi0_en":
                 check("%s: no-defects sentence (en)" % ten, "**No defects**" in v["chat_text"],
                       v["chat_text"][:200])
-            if goc_kq is not None:
+            if goc_kq is not None and ten not in OLD_TREE_SKIP:
                 g = (goc_kq.get(ten) or [{}])[-1]
                 # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau 16eff9e (quet ngoai ky, lenh thieu KH, dung khong HL);
                 # bo dung cac dong do o ca hai ben truoc khi so, cac dong ℹ️ khac van so y het.
