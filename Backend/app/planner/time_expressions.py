@@ -32,7 +32,8 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": []}
+                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": [],
+                          "cau_hinh_thoi_gian": {}}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -150,8 +151,34 @@ def _load() -> Dict[str, Any]:
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
                   buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
                   don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
-                  don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"))
+                  don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"),
+                  cau_hinh_thoi_gian=doc.get("cau_hinh_thoi_gian") or {})
     return _CACHE
+
+
+def _so_ngay_tim_lui_ngay_gan_nhat() -> int:
+    """So ngay tim lui toi da cho "ngay gan nhat co du lieu" (GS E249).
+
+    Doc tu time_expressions.yaml (cau_hinh_thoi_gian.latest_day_tim_lui_ngay).
+    YAML thieu / sai -> 90 (gia tri GS E249) de khong doi hanh vi.
+    """
+    try:
+        n = int((_load().get("cau_hinh_thoi_gian") or {}).get("latest_day_tim_lui_ngay") or 0)
+    except (TypeError, ValueError):
+        n = 0
+    return n if n > 0 else 90
+
+
+def cua_so_ngay_gan_nhat_co_du_lieu(today):
+    """Cua so tim lui cho "ngay gan nhat co du lieu" (GS E249).
+
+    NOI DUY NHAT tinh cua so nay (B64-1 phan 4: so ngay khong duoc viet cung
+    trong code o bat ky cho nao khac): (today - N ngay, today), N lay tu cau
+    hinh. Ngay cu the chi biet SAU khi co du lieu (planner loc ve ngay lon
+    nhat co ban ghi).
+    """
+    return today - timedelta(days=_so_ngay_tim_lui_ngay_gan_nhat()), today
+
 
 
 def gioi_tu_moc() -> frozenset:
@@ -446,9 +473,10 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         return last_n_range(int(g.get("n") or 1), params.get("unit"), today)
 
     if rule == "latest_day_with_data":
-        # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
-        # ngay cu the chi biet sau khi co du lieu (planner loc ve ngay lon nhat co ban ghi).
-        return today - timedelta(days=90), today
+        # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da N ngay
+        # (N tu cau hinh, xem cua_so_ngay_gan_nhat_co_du_lieu); ngay cu the chi biet sau khi
+        # co du lieu (planner loc ve ngay lon nhat co ban ghi).
+        return cua_so_ngay_gan_nhat_co_du_lieu(today)
 
     if rule == "year":
         y = int(g.get("year") or 0)

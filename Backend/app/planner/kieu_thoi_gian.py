@@ -1341,7 +1341,7 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                                     _read.get("gio_tu"), _read.get("gio_den"))
                     _out["latest_within"] = str(_read.get("key") or "ky_lich")
                     return _out
-            return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
+            return _ket_qua(*time_expressions.cua_so_ngay_gan_nhat_co_du_lieu(hom_nay), "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)
             if rg is None:

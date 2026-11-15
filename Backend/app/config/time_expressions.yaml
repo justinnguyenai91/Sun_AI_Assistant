@@ -1268,3 +1268,9 @@ time_window_vat_ngay:
     - {mau: 'yesterday@KT1@evening(?![a-z])', lech_ngay: -1, buoi: 't'}
     - {mau: '오늘@KT1@아침', lech_ngay: 0, buoi: 'a'}
     - {mau: '어제@KT1@저녁', lech_ngay: -1, buoi: 't'}
+
+# KHOAN-GANNHAT-TANG1-V1: so ngay tim lui toi da cho "ngay gan nhat co du lieu" (GS E249).
+# Khoa RIENG, khong phai mau ngay: mot noi duy nhat doc so nay la
+# time_expressions._so_ngay_tim_lui_ngay_gan_nhat (qua _load).
+cau_hinh_thoi_gian:
+  latest_day_tim_lui_ngay: 90
