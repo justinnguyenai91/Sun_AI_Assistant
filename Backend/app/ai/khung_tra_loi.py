@@ -468,6 +468,11 @@ _CAU: Dict[str, tuple] = {
     "screen_call_limit": _cau_chung("screen_call_limit"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
+    # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
+    "nearest_day_with_data": _cau_chung("nearest_day_with_data"),
+    "no_matching_data_in_90_days": _cau_chung("no_matching_data_in_90_days"),
+    # KHOAN-GAN-NHAT-V4 (GS E266): latest trong ky ghi ro ma trong ky rong (text in ontology.yaml)
+    "no_matching_data_in_period": _cau_chung("no_matching_data_in_period"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
@@ -518,6 +523,9 @@ _CAU: Dict[str, tuple] = {
     "multi_reason_no_tool": ("chưa có công cụ", "no tool yet", "도구 없음"),
     "multi_reason_not_recognized": ("chưa nhận ra chỉ số này", "metric not recognised", "지표를 인식하지 못함"),
     "multi_reason_ask_separately": ("cần hỏi riêng", "ask separately", "별도 질문 필요"),
+    "wh_unreceived_docs": ("Có %(n)s kế hoạch chưa nhập kho lần nào.",
+                           "There are %(n)s planned documents not yet received even once.",
+                           "아직 한 번도 입고되지 않은 계획 문서가 %(n)s건 있습니다."),
     "multi_clarify_no_period": (
         "Bạn cho mình mốc thời gian của câu này nhé (ví dụ hôm nay, tuần này, ngày 20/10).",
         "Please tell me the period for this question (for example today, this week, 20/10).",
