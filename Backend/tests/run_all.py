@@ -1839,6 +1839,7 @@ UNIT = [
     ("HOTFIX messToken — nhận messToken như mesToken (một nguồn USER_TOKEN_KEYS), che messtoken (tập đóng _SECRET_KEYS), "
      "vân tay/chống gửi dup, người hỏi, mesToken đứng trước khi có cả hai",
      ["tests/test_hotfix_messtoken_chap_nhan.py"], ""),
+    ("KHOAN-TOKEN-PHANLOAI — endpoint_auth catalog ratchet: every MES search path from templates/mes_catalog/adapters is classified, exactly 3 public_by_design (E255)", ["tests/test_mes_endpoint_auth_catalog.py"], ""),
     ("CT5 — canh goi_analyze: helper doc khoa token tu nguon chung USER_TOKEN_KEYS, moi file test goi /analyze "
      "qua helper, ca khoa gia monkeypatch",
      ["tests/test_canh_goi_analyze.py"], ""),
