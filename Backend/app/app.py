@@ -3064,41 +3064,6 @@ def _empty_result_message(execution_plan: dict, locale: str) -> str:
     return _empty_result_core(plan, locale) + _dong_bo_loc(plan, locale)
 
 
-async def _holiday_check_for_empty(plan: dict) -> Optional[str]:
-    """Q13: "holiday" if an empty single-day answer is a non-working day, else None.
-
-    Only a plan whose filters ask exactly ONE past-or-today day at one factory
-    is checked, and only when no adapter note already explains the empty
-    answer. Any MES / permission failure means None: an unverified day is
-    never called a holiday. A declaration error (LOI_KHAI_BAO) propagates:
-    it is the caller's fault, not a MES answer.
-    """
-    from datetime import date as _date
-
-    if not isinstance(plan, dict) or plan.get("_empty_note"):
-        return None
-    fs = plan.get("filters") if isinstance(plan.get("filters"), dict) else {}
-    factory = str(fs.get("factoryCode") or "")
-    d_from, d_to = str(fs.get("from") or ""), str(fs.get("to") or "")
-    if not factory or not d_from or d_from != d_to:
-        return None
-    try:
-        day = _date.fromisoformat(d_from[:10])
-    except (TypeError, ValueError):
-        return None
-    if day > gio_vn.hom_nay():
-        return None
-    try:
-        from app.adapters.oee_service import get_oee_service
-        from app.ai import lich_ca as _lc_q13
-        status = await get_oee_service().day_status(factory, day)
-    except _auth_plan.LOI_KHAI_BAO:
-        raise  # BAI 54 v5: declaration error is not "not a holiday" -> propagate
-    except Exception:  # noqa: BLE001 - any MES failure is "not a proven holiday"
-        return None
-    return "holiday" if status == _lc_q13.DAY_HOLIDAY else None
-
-
 def _empty_result_core(execution_plan: dict, locale: str) -> str:
     plan = execution_plan if isinstance(execution_plan, dict) else {}
     # Adapter biet ro VI SAO rong (vd: ban nhu cau thang nay chua duyet) thi
@@ -6384,48 +6349,32 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khoang thoi gian. Dung bien cuc bo da giu duoc.
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
-            # Q13: an empty one-day answer at one factory asks the work
-            # calendar FIRST: a non-working day answers as a holiday, never
-            # as "no data" — even when the P7 marker says the period is
-            # empty. Without a holiday, the P7 chain below runs unchanged.
-            if await _holiday_check_for_empty(_plan_for_msg) == "holiday":
-                from app.planner.factory_registry import display_name as _ten_nm_q13
-                _fs_h = _plan_for_msg.get("filters") if isinstance(_plan_for_msg.get("filters"), dict) else {}
-                _plan_for_msg = dict(_plan_for_msg)
-                try:
-                    _nm_h = _ten_nm_q13(str(_fs_h.get("factoryCode")))
-                except Exception:
-                    _nm_h = str(_fs_h.get("factoryCode"))
-                _plan_for_msg["_empty_note"] = {"ma": "non_working_day", "factory": _nm_h,
-                                                "day": str(_fs_h.get("to") or "")[:10]}
-                analysis_text = _empty_result_core(_plan_for_msg, locale)
+            # KHOAN-GAN-NHAT (GS E249): da tim het cua so 90 ngay, khong co ban ghi nao khop
+            # -> cau tra loi LA cau co dinh, khong them ly do / ma go (khong so, khong khung).
+            _latest_day_marker = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
+            _empty_in_90_days = isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
+                and not _latest_day_marker.get("no_date_column")
+            # KHOAN-GAN-NHAT-V4 (GS E266): latest TRONG ky ghi ro ma trong ky rong -> noi ro
+            # ky do (ten ky theo nhan_ky san co), khong lay ngay ngoai ky. Marker mang
+            # latest_within + cua so da chay; thieu thi lui ve cau 90 ngay nhu cu.
+            _ky_trong = None
+            if _empty_in_90_days and isinstance(_latest_day_marker, dict) \
+                    and _latest_day_marker.get("latest_within"):
+                _ky_f = str(_latest_day_marker.get("from") or "")[:10]
+                _ky_t = str(_latest_day_marker.get("to") or "")[:10]
+                if not _ky_f or not _ky_t:
+                    _fs_ep = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
+                              .get("filters") or {})
+                    _fs_ep = _fs_ep if isinstance(_fs_ep, dict) else {}
+                    _ky_f = str(_fs_ep.get("from") or "")[:10]
+                    _ky_t = str(_fs_ep.get("to") or "")[:10]
+                _ky_trong = ktl.nhan_ky(_ky_f, _ky_t, locale) if _ky_f and _ky_t else None
+            if _ky_trong:
+                analysis_text = ktl.cau("no_matching_data_in_period", locale, ky=_ky_trong)
+            elif _empty_in_90_days:
+                analysis_text = ktl.cau("no_matching_data_in_90_days", locale)
             else:
-                # KHOAN-GAN-NHAT (GS E249): da tim het cua so 90 ngay, khong co ban ghi nao khop
-                # -> cau tra loi LA cau co dinh, khong them ly do / ma go (khong so, khong khung).
-                _latest_day_marker = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
-                _empty_in_90_days = isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
-                    and not _latest_day_marker.get("no_date_column")
-                # KHOAN-GAN-NHAT-V4 (GS E266): latest TRONG ky ghi ro ma trong ky rong -> noi ro
-                # ky do (ten ky theo nhan_ky san co), khong lay ngay ngoai ky. Marker mang
-                # latest_within + cua so da chay; thieu thi lui ve cau 90 ngay nhu cu.
-                _ky_trong = None
-                if _empty_in_90_days and isinstance(_latest_day_marker, dict) \
-                        and _latest_day_marker.get("latest_within"):
-                    _ky_f = str(_latest_day_marker.get("from") or "")[:10]
-                    _ky_t = str(_latest_day_marker.get("to") or "")[:10]
-                    if not _ky_f or not _ky_t:
-                        _fs_ep = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
-                                  .get("filters") or {})
-                        _fs_ep = _fs_ep if isinstance(_fs_ep, dict) else {}
-                        _ky_f = str(_fs_ep.get("from") or "")[:10]
-                        _ky_t = str(_fs_ep.get("to") or "")[:10]
-                    _ky_trong = ktl.nhan_ky(_ky_f, _ky_t, locale) if _ky_f and _ky_t else None
-                if _ky_trong:
-                    analysis_text = ktl.cau("no_matching_data_in_period", locale, ky=_ky_trong)
-                elif _empty_in_90_days:
-                    analysis_text = ktl.cau("no_matching_data_in_90_days", locale)
-                else:
-                    analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
+                analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
             # B65-7 (chu SP 16/10, hoi thoai 1861): ma nguoi dung go khong co trong danh muc nao -> noi ro da tim
             # o danh muc nao, nha may nao. KHONG con cau "co the chua duoc cap quyen": chua kiem duoc thi khong doan.
             _kq_mg = locals().get("_ma_go_kq")

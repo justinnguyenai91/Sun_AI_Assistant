@@ -466,8 +466,6 @@ _CAU: Dict[str, tuple] = {
     "token_het_han": _cau_chung("token_het_han"),
     # 7.2 slice C: per-question MES call limit reached -> screen read stopped (text in ontology.yaml)
     "screen_call_limit": _cau_chung("screen_call_limit"),
-    # Q13: one asked day is a non-working day per the factory work calendar (text in ontology.yaml)
-    "non_working_day": _cau_chung("non_working_day"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
