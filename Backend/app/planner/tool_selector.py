@@ -2021,6 +2021,19 @@ def frame_scope_params(khung: Any, tool: Any) -> Dict[str, Any]:
             if not isinstance(values, dict):
                 continue
             raw_value = entry.get("gia_tri")
+            if isinstance(raw_value, list) and spec.get("da_tri"):
+                # Declared multi-value key: map every stated value to its API code.
+                codes = []
+                for _item in raw_value:
+                    if not isinstance(_item, str):
+                        continue
+                    _code = values.get(_item.strip().lower())
+                    if _code is not None and _code not in codes:
+                        codes.append(_code)
+                if not codes:
+                    continue
+                scope[key] = codes[0] if len(codes) == 1 else codes
+                continue
             if not isinstance(raw_value, str):
                 continue
             api_code = values.get(raw_value.strip().lower())

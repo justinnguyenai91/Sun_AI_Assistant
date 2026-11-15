@@ -115,12 +115,12 @@ SUPPLY_PLAN = {
 # PR-SCOPE (KHOAN-BAI56-NO-CU-V1): scope comes from the frame only, never from raw. The 'giao cho khach'
 # question matches exactly one pham_vi.nguon_nhu_cau value, giao_hang (API code 'shipping',
 # ontology.yaml:1570-1577), so the planner passes this scope — without it coverage answers the approved
-# demand question instead of the shipping question. The 'tren line va NCC' question matches 2 nguon_ton
-# values, so the scope is empty per the _pham_vi rule (hieu_cau.py: take exactly one, drop when more than
-# one matches), and stock_line_ncc carries no scope here. NOTE (KHOAN-BAI56-NO-CU-V2, type L): the empty
-# scope makes the service return all 5 rows, including warehouse-only and empty rows the question did not
-# ask for; no approved rule blesses that answer — see CAN-S2-TRA-LOI, do not re-pin B3/B4/B5 here.
-SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"}}
+# demand question instead of the shipping question. The 'tren line va NCC' question states 2 nguon_ton
+# values, so (KHOAN-TON-DA-NGUON-V1) the scope carries the SET of both API codes: nguon_ton is declared
+# multi-value (ontology.yaml da_tri), and the view then shows only the line + supplier columns of the
+# 2 rows that have a non-zero asked source (M1, M3) — no warehouse column, no factory total column.
+SUPPLY_SCOPE = {"coverage_giao": {"nguon_nhu_cau": "shipping"},
+                  "stock_line_ncc": {"nguon_ton": ["line-stock-report", "supplier-stock-report"]}}
 
 
 def du_lieu_oee():
