@@ -602,6 +602,115 @@ def _bo_doc_co_khung_gio(text) -> bool:
 _WINDOW_TOOLS = ("san_luong",)
 
 
+# KHOAN-NGUON-LECH (S2 14/11, SP owner rule E237 (B)): every production-number answer states its source
+# in one short sentence from khung_tra_loi; the next production-number turn in the same factory + same
+# production day + a DIFFERENT source adds one diff note. The source follows the turn's ACTUAL run path
+# (intraday branch / productionOrder template), never the question wording, never the LLM. The previous
+# turn's snapshot lives under the session's OWN cache key (never last_result: a serial-count turn in
+# between overwrites last_result).
+_SOURCE_FINAL_SCAN = "final_scan"
+_SOURCE_PRODUCTION_ORDER = "production_order"
+_SOURCE_NAME_KEY = {_SOURCE_FINAL_SCAN: "production_source_name_final_scan", _SOURCE_PRODUCTION_ORDER: "production_source_name_order"}
+_SOURCE_SENTENCE_KEY = {_SOURCE_FINAL_SCAN: "production_source_final_scan", _SOURCE_PRODUCTION_ORDER: "production_source_order"}
+
+
+def _as_number(value):
+    """Numeric value or None (bool and unreadable values are skipped)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            parsed = float(value.strip())
+        except ValueError:
+            return None
+        return parsed if math.isfinite(parsed) else None
+    return None
+
+
+def _format_number(value):
+    """Plain digits, no thousands separator (the acceptance parser strips separators)."""
+    num = _as_number(value)
+    if num is None:
+        return "0"
+    return str(int(num)) if num.is_integer() else ("%g" % num)
+
+
+def _lines_by_code(rows, value_keys=("totalActualQty", "actualQty", "qty")):
+    """Per-line production numbers from result rows: {line_code: number}, summed when a line has several
+    rows (e.g. line+model). Intraday rows carry a groups dict; productionOrder rows carry one line and one
+    actual quantity per row. Rows without a readable line or number are skipped."""
+    lines = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        groups = row.get("groups")
+        if isinstance(groups, dict):
+            for line, val in groups.items():
+                num = _as_number(val)
+                if isinstance(line, str) and line.strip() and num is not None:
+                    lines[line.strip()] = lines.get(line.strip(), 0.0) + num
+            continue
+        line = row.get("lineCode") or row.get("line_code") or row.get("line")
+        if isinstance(line, dict):
+            line = line.get("code") or line.get("name")
+        if not isinstance(line, str) or not line.strip():
+            continue
+        num = None
+        for key in value_keys:
+            num = _as_number(row.get(key))
+            if num is not None:
+                break
+        if num is not None:
+            lines[line.strip()] = lines.get(line.strip(), 0.0) + num
+    return {k: (int(v) if float(v).is_integer() else v) for k, v in lines.items()}
+
+
+async def _production_source_note(session_id, factory, day, source, lines, locale):
+    """Source sentence + cross-source diff note for one production-number turn.
+
+    Returns (source_sentence, diff_note_or_None). The diff note compares this turn's per-line numbers
+    with the previous production-number turn's snapshot (same factory + same production day, different
+    source, a line present in both with a different number); the numbers in the note are only the two
+    turns' own numbers — nothing is recomputed and MES is not called again. The snapshot of this turn is
+    then stored for the next turn. Cache disabled / cache error -> source sentence only, never an error.
+    The factory is normalized through factory_registry.api_code() first (TMS and FAC01 are the same
+    factory), so the two branches compare and store under one code."""
+    from app.ai import khung_tra_loi as _ktl
+    if source not in _SOURCE_SENTENCE_KEY:
+        return None, None
+    # Single place: both branches reach this helper with the factory in different
+    # forms (intraday: routing key such as TMS; productionOrder: factoryCode such
+    # as FAC01), so normalize here, before comparing with / storing the snapshot.
+    from app.planner.factory_registry import api_code
+    factory = api_code(factory)
+    source_sentence = _ktl.cau(_SOURCE_SENTENCE_KEY[source], locale)
+    diff_note = None
+    if not session_id or not factory or not day or not lines:
+        return source_sentence, None
+    try:
+        from app.cache.redis_cache import cache as _rc
+        prev = await _rc.get_production_source(session_id)
+        if isinstance(prev, dict) and prev.get("factory") == factory and prev.get("day") == day \
+                and prev.get("source") in _SOURCE_SENTENCE_KEY and prev.get("source") != source:
+            prev_lines = prev.get("lines") or {}
+            changed = sorted({ln for ln in lines if ln in prev_lines
+                              and _as_number(prev_lines.get(ln)) != _as_number(lines.get(ln))})
+            if changed:
+                diff_note = _ktl.cau("production_source_diff", locale,
+                                        prev_source=_ktl.cau(_SOURCE_NAME_KEY[prev["source"]], locale),
+                                        prev=", ".join("%s: %s" % (ln, _format_number(prev_lines[ln])) for ln in changed),
+                                        this_source=_ktl.cau(_SOURCE_NAME_KEY[source], locale),
+                                        this=", ".join("%s: %s" % (ln, _format_number(lines[ln])) for ln in changed))
+        await _rc.set_production_source(session_id, {"factory": factory, "day": day, "source": source,
+                                                       "lines": lines})
+    except Exception as _exc:  # noqa: BLE001 — a cache failure must not break the answer: only the diff note is lost
+        logger.warning("[ProductionSource] cache skipped: %s", type(_exc).__name__)
+    return source_sentence, diff_note
+
+
+
 def _plan_window_served(tool_plan) -> bool:
     """STT 9 gate F (replay 7545 / 7549): the final plan is a layer-4 tool carrying a complete clock window
     (start, end, day) built by the selector from the understanding frame -> the data path filters by that
@@ -3681,13 +3790,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "Answer in the same language the user wrote in."
             )
             # B65-4d (tang 6, H1859): "thế còn TMS ?" -> LLM giai nghia TMS = Transportation Management System. Ten
-            # nha may lay tu env (MES_FACTORY_BASE_URLS) qua factory_registry.display_name, khong viet cung.
+            # nha may song lay tu LIVE_MAP qua factory_registry.user_facing_factories(live_factories()), khong viet cung.
             try:
                 from app.ai.synthesis import _LUAT_TANG_6_EN
-                from app.planner.factory_registry import display_name as _ten_nm
-                from app.planner.scope_filters import known_factory_codes as _kfc
+                from app.planner.factory_registry import live_factories as _nm_song
+                from app.planner.factory_registry import user_facing_factories as _ten_nm
 
-                _ds_nm = sorted({_ten_nm(x) for x in _kfc() if str(x or "").strip()})
+                _ds_nm = sorted(_ten_nm(_nm_song()))
                 tang_6 = _LUAT_TANG_6_EN + (
                     ("- Valid factory names of this company: %s. When the user names one of them, it is that "
                      "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")
@@ -5049,6 +5158,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ngay_pi = str((_pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}).get("day") or "")[:10]
             _ke_pi = dict(_dec_pi, filters=dict(_dec_pi["filters"], **({"from": _ngay_pi, "to": _ngay_pi}
                                                                          if _ngay_pi else {})))
+            # KHOAN-NGUON-LECH (A)+(B): the actual run path is intraday -> source "final-scan counting";
+            # per-line numbers go into the session's own cache key, so a later turn from another source
+            # adds a diff note.
+            _source_pi, _diff_pi = None, None
+            if _pi_rows:
+                _source_pi, _diff_pi = await _production_source_note(
+                    session_id, _fc_pi, _ngay_pi, _SOURCE_FINAL_SCAN, _lines_by_code(_pi_rows), locale)
+            _section_pi = {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}
+            if _source_pi:
+                _section_pi["truoc_chinh"] = [_source_pi]
+            if _diff_pi:
+                _section_pi["ghi_chu"] = [_diff_pi]
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _pi_int, "source": "san_luong"},
@@ -5058,7 +5179,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "missing": _pi_missing,
                 "chat_text": _pi_txt,
                 "session_id": session_id,
-                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),
+                **({"_phan_tl": _section_pi} if _pi_rows else {}),
             })
 
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
@@ -5547,7 +5668,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_bong
                         _runnable_bong = {str(t.get("entity")).strip() for t in _qb_bong()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong)
+                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                         logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
@@ -5578,7 +5699,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_mm
                         _runnable_mm = {str(t.get("entity")).strip() for t in _qb_mm()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm)
+                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                     except Exception as _e_mm:
                         logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
                         _mm_plan = None
@@ -6511,6 +6632,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 }
             except Exception as e:
                 logger.warning("Ghi nguon du lieu that bai: %s", _safe_err(e, request, authorization, context))
+
+        # KHOAN-NGUON-LECH (A)+(B): the actual run path is template prod.stat.* (/productionOrder/search)
+        # for tool san_luong -> source "actuals per production order". The snapshot is stored only when
+        # the period is ONE day (from == to), so the diff note only compares the same production day;
+        # a multi-day period still states its source.
+        if (isinstance(result, list) and result and isinstance(tool_plan, dict)
+                and tool_plan.get("tool") == "san_luong"
+                and isinstance(decision, dict) and str(decision.get("template_id") or "").startswith("prod.stat.")):
+            _filters_order = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
+            _from_order = str(_filters_order.get("from") or "")[:10]
+            _to_order = str(_filters_order.get("to") or "")[:10]
+            _source_order, _diff_order = await _production_source_note(
+                session_id, str(_filters_order.get("factoryCode") or ""), _from_order if _from_order and _from_order == _to_order else "",
+                _SOURCE_PRODUCTION_ORDER, _lines_by_code(result), locale)
+            if _source_order:
+                _truoc_chinh.append(_source_order)
+            if _diff_order:
+                _ghi_chu_tl.append(_diff_order)
 
         # Cau chinh giu trong chat_text; cac phan khac lap o MOT cho (khung_tra_loi.lap_payload trong _analyze_chinh,
         # SAU tang chan so — chan / viet lai chi ap len cau chinh, khung + ghi chu khong bao gio bi thay mat).
