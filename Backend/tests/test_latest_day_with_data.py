@@ -557,9 +557,8 @@ phan_b()
 
 # LOI 4 (V3): dong ket qua theo mau run_all _SCORE_RES "DAT — 0 loi / N ca" /
 # "HONG — n loi / m ca" (em-dash U+2014); dang cu "DAT 76/76" run_all khong doc duoc.
-if fails:
-    print("HONG — %d loi / %d ca" % (fails, total))
-else:
-    print("DAT — 0 loi / %d ca" % total)
+# KHOAN-GANNHAT-TANG1-V1: mot dong hai nhanh — _co_mau_ket_qua (test_run_all ca 17) chi nhan
+# dong in co ca hai nhanh DAT/HONG; noi dung in ra khong doi.
+print("%s — %d loi / %d ca" % ("DAT" if not fails else "HONG", fails, total))
 sys.exit(1 if fails else 0)
 

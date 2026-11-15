@@ -1268,3 +1268,9 @@ time_window_vat_ngay:
     - {mau: 'yesterday@KT1@evening(?![a-z])', lech_ngay: -1, buoi: 't'}
     - {mau: '오늘@KT1@아침', lech_ngay: 0, buoi: 'a'}
     - {mau: '어제@KT1@저녁', lech_ngay: -1, buoi: 't'}
+
+# KHOAN-GANNHAT-TANG1: how many days back "the latest day with data" may look
+# (GS E249). A setting, not a date pattern; read only by
+# time_expressions.latest_data_lookback_days (via _load).
+time_settings:
+  latest_day_lookback_days: 90
