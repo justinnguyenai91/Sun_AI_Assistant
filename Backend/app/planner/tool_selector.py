@@ -3393,6 +3393,28 @@ def _top_order_by(plan: dict) -> Optional[Dict[str, str]]:
         return None
     return {"field": metric, "direction": "asc" if chieu == "tang" else "desc"}
 
+_EQUIPMENT_CODE_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+
+
+def _equipment_code_value(value) -> Optional[str]:
+    """The equipment value as a machine CODE, or None when it is a name phrase.
+
+    A real equipment code is one token of letters/digits/hyphens carrying at
+    least one letter and one digit (TMS-022-0001, STA0101). A name phrase has
+    whitespace or non-code characters ("MAY PLASMA 1", "MÁY PLASMA 1",
+    "machine plasma 1", Korean name phrases) and must never become the exact
+    equipmentCode row filter: it would match no row and read as "no data".
+    Name phrases stay in params["equipment"] / the frame objects for the
+    machine resolver, exactly as before. When unsure, return None (no filter).
+    """
+    v = str(value or "").strip()
+    if not v or any(ch.isspace() for ch in v) or not _EQUIPMENT_CODE_RE.match(v):
+        return None
+    if not any(ch.isalpha() for ch in v) or not any(ch.isdigit() for ch in v):
+        return None
+    return v.upper()
+
+
 # ------------------------------------------------- doi sang ke hoach cua planner
 def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi).
@@ -3418,7 +3440,9 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
         params["equipment"] = args["equipment"]
         # B53e2: bo loc dong (apply_scope_filters) chi doc khoa equipmentCode -> "equipment" mot minh khong loc gi.
         # Chi khi ma co nguyen trong cau (nguoi dung go / app.py thay "may do"): ma LLM tu bia loc ra 0 dong.
-        _eq = str(args["equipment"]).strip().upper()
+        # KHOAN-PLASMA-MA: chi MA MAY that (token chu+so+gach, khong khoang trang) moi thanh equipmentCode;
+        # cum ten ("MAY PLASMA 1" khi LLM bo dau) giu o params["equipment"] cho bo phan giai may, khong loc dong.
+        _eq = _equipment_code_value(args["equipment"])
         if _eq and re.search(r"(?<![\w\-])" + re.escape(_eq) + r"(?![\w\-])", str(user_input or ""), re.IGNORECASE):
             params["equipmentCode"] = _eq
     if args.get("top"):
