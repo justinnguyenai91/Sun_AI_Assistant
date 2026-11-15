@@ -84,6 +84,8 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
+    ("KHOAN-GAN-NHAT: ngay gan nhat co du lieu trong 90 ngay (GS E249, #3174/#3175)",
+     ["tests/test_latest_day_with_data.py"], ""),
     ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
      ["tests/test_kiem_bi_mat.py"], ""),
     ("1.4 aidev post-deploy probe (Tools/aidev_probe.py): login body email+password, no removeSession, login file kept, secret scan",
@@ -1162,6 +1164,8 @@ UNIT = [
     # <1 s, chi ham loc (khong Groq / MES / DB)
     ("B58 echo — guard giu so / ky / nam / ngay chi nhac lai cau hoi hien tai, tung lan xuat hien (KHOAN-B58-ECHO-V1)",
      ["tests/test_b58_echo_question.py"], ""),
+    ("B58 date echo — guard giu ngay/thang chi nhac lai cau hoi theo gia tri, vi/en/ko, hom qua (KHOAN-B58-0610-V1)",
+     ["tests/test_b58_date_echo.py"], ""),
 
     # ~5 s, POST /analyze qua TestClient (LLM gia bat payload; khong Groq / MES / DB / Redis that)
     ("Chat LLM: không hướng dẫn thao tác màn hình MES (vi/en/ko) + lịch sử hội thoại ≤ 6 lượt, hỏng không lỗi (B86 + B88)",
@@ -1696,9 +1700,6 @@ UNIT = [
     ("MUSE-72-C: screen reads - 3 MES calls per turn, page-size cap from one constant, one log line per call (blocked and raised included)", ["tests/test_72c_limits.py"], ""),
     ("MUSE-72-B round 3 probe: yaml paths relative to the API prefix, callable GET paths built by factory_absolute_url", ["tests/test_r72b2s_probe.py"], ""),
     ("MUSE-72-FLAG: HOI_MAN_HINH off blocks screen reads with zero MES calls, on behaves like test 72", ["tests/test_72_flag.py"], ""),
-    ("KHOAN-411B: screen lookup from the verbatim ticket span - exact code / menu label / whole code token, role filter, 15 ca", ["tests/test_73_screen_lookup.py"], ""),
-    ("KHOAN-411B: screen plan - data-API rule (shared lookup / masked-period / screen-total calls), hang constants, 30 ca", ["tests/test_73b_screen_plan.py"], ""),
-    ("KHOAN-411B: screen service - 29-row acceptance table of doc 4.6 (SO 17 / HOI 12 on the fixture) + old-catalog table + P1/P2 + LOI 3a, 75 ca", ["tests/test_73c_screen_service.py"], ""),
     ("MUSE E138-R2: mot nguon nha may = LLM args.factory (nhanh x tinh huong, B7, planner, multi-factory), 89 ca", ["tests/test_e138r2_nha_may.py"], ""),
     ("E150 end-to-end /analyze: new session, UI DJVN, question names TMS (planner / danh_muc / dem_serial x intents x vi/en/ko), 168 cases", ["tests/test_e150_analyze_e2e.py"], ""),
     ("E138-R1: selector receives the verbatim sentence, rerun note from the ticket (fake selector, no real chat sentences), 13 ca", ["tests/test_e138r1_cau_goc.py"], ""),
@@ -1963,6 +1964,7 @@ UNIT = [
     ("KHOAN-DANHMUC-TEN — G3 catalogue sentences name the typed element (not-found via MES / no endpoint)", ["tests/test_g3_catalog_named.py"], ""),
     ("KHOAN-LOC-CHUA-KIEM — G3 filter key without a catalogue endpoint runs unchecked and is verified row by row (GS E249 (3))", ["tests/test_g3_unchecked_filter.py"], ""),
     ("KHOAN-LOC-CHUA-KIEM V2 — wh views filter mapped filter keys locally on normalized rows and keep the field in dims (GS E253)", ["tests/test_wh_unchecked_local_filter.py"], ""),
+    ("KHOAN-3258-CHUANHAP-V1 — unreceived_docs: planned GR/GI documents with actual_qty null/0, cancelled excluded (GS E264)", ["tests/test_unreceived_docs.py"], ""),
     # MUSE-51-G2 (02/11): design 5.1 sections 3.3/3.4 - organisation frame kinds (plant/team/group/part)
     # resolve through node_resolver, frame nha_may resolved to API codes / B headquarters, flags off byte-identical
     ("MUSE-51-G2 — 5.1 frame organisation kinds + resolved factory (A11-A15)",

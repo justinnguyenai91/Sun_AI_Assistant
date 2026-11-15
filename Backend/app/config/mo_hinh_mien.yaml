@@ -111,7 +111,9 @@ chi_so:
 # takt_time have no level-specific source in tools.yaml / services, and
 # so_luot_quet spans two B items (both scan sources), so none is assigned
 # to exactly one item. frame_scope reports them as unknown/no_level_info.
-unmapped: [avg_cycle_time, takt_time, so_luot_quet]
+# unreceived_docs has no chi_so in the approved doc (table 2.3), so it is
+# unmapped too; it stays covered by ontology.metrics (3.6-2).
+unmapped: [avg_cycle_time, takt_time, so_luot_quet, unreceived_docs]
 
 # Cach gop len cha (tai lieu 2.3): so dem thi cong; ti le thi tinh lai tu tu / mau.
 gop_len_cha:
