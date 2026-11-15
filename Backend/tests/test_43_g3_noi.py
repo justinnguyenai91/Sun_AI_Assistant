@@ -335,16 +335,19 @@ def kiem_cases():
         set_frame([{"nguyen_van": "FC01", "loai": "line"}])
         r = call("san luong FC01")
         check("warehouse down -> old path", r == {}, str(r))
-        # Shadow mode answers with the old path and never rewrites dimensions.
+        # 1B.5 (commit fdaecb82): HIEU_CAU_KHUNG is no longer read, so "bong" behaves exactly
+        # like "bat": the new path runs, both codes resolve and the plan dimensions are
+        # rewritten (the pre-1B.5 shadow pin was replaced under KHOAN-MHM-P1-NO-V2, S2 (C)).
         os.environ["HIEU_CAU_KHUNG"] = "bong"
         nf.load_indexes = old_indexes
         set_indexes({"FAC01": fac_index})
         set_frame([{"nguyen_van": "FC01", "loai": "line"}, {"nguyen_van": "FC02", "loai": "line"}])
         plan = {"kind": "data", "tool": "san_luong", "args": {"group_by": ["model"]}}
-        before = nf.DEM_G3["bong"]
         r = call("san luong FC01 va FC02", plan)
-        check("shadow -> old answer, dimensions untouched", r == {} and plan["args"]["group_by"] == ["model"]
-              and nf.DEM_G3["bong"] > before, str(r))
+        check("1B.5: flag bong -> same as bat, new path runs and dimensions are rewritten",
+              r.get("ma_go") == {"FC01": "lineCode", "FC02": "lineCode"}
+              and r.get("nhieu_line", {}).get("lines") == ["FC01", "FC02"]
+              and plan["args"]["group_by"] == ["line", "model"], str(r))
     finally:
         ts.khung_luot = old_frame
         nf.load_indexes = old_indexes

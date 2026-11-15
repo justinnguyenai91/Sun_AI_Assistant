@@ -63,6 +63,116 @@ def a_canh(d, cha, con, nms=None):
 # MHM-P2a-v3 (S2 chot (a) 24/10): cot cay KG (cot fk, cot nha may cha, id) lay tu A; B KHONG giu. Cac khoa nap_b tu dung tu A:
 KHOA_SINH = {"_cot_fk", "_cot_nha_may_cha", "_id", "_nha_may", "_a"}
 
+# KHOAN-MHM-P1-NO-V2: extra MES calls the current san_luong service makes on a dc_ok turn,
+# beyond the single /productionOrder/search call the b10e6904 tree made. S2 classified the
+# growth (C): the san_luong contract in tools.yaml now returns planned and actual quantities,
+# yield, attainment, productivity, cycle time, takt time and defect counts, and each figure
+# has its own MES source below. Every path is required: dropping one is a diff, and a call
+# outside this set (plus the old set) is a diff too.
+_DC_OK_EXTRA_CALLS = {
+    "/api/rest/v1/work-calendar/search": "working calendar behind attainment and shift bounds",
+    "/api/rest/v1/production/search-v2": "actual production quantities",
+    "/api/rest/v1/loss-time/machine/search-v2": "machine loss time behind productivity and cycle time",
+    "/api/rest/v1/equipment-id/search-v2": "equipment dimension for the loss-time join",
+    "/api/rest/v1/productionOrder/search": "planned orders through the catalogue gateway",
+    "/api/rest/v1/process-defect/search-v2": "defect counts",
+    "/api/rest/v1/production-result/details/search": "production result details behind actual quantities",
+}
+
+
+def probe_diffs(kq_moi, kq_cu):
+    """Per-field diffs between the current-tree /analyze probe result and the b10e6904 one.
+
+    chat_text law (KHOAN-MHM-P1-NO-V2 item 1): neither side is assumed to carry the B98+B101
+    frame line. Each side is split through the shared helpers (co_khung / bo_khung in
+    tests/_khung_chung.py); a frame line that is present must verify against the common
+    source (khung_tra_loi.nhan_ky for the turn period, any locale), and the bodies must
+    match byte for byte. The legacy additive-field rules stay: hop_le / chu and a None
+    last_group_by on the old side are ignored.
+    """
+    sys.path.insert(0, HERE)
+    from _khung_chung import bo_khung as _bo_khung, co_khung as _co_khung, drop_new_info_lines as _bo_scan
+    from app.ai import khung_tra_loi as _ktl
+    _pre, _post = _ktl.cau("rerun_previous", "vi", cau="@@Q@@").split("@@Q@@")
+
+    def _than(text, ctx):
+        t = _bo_scan(re.sub("^" + re.escape(_pre) + "[^\n]*" + re.escape(_post) + "\n\n", "", text))
+        if not _co_khung(t):
+            return t, None
+        khung = t.partition("\n\n")[0]
+        nhan = [_ktl.nhan_ky(ctx.get("last_time_from"), ctx.get("last_time_to"), loc)
+                for loc in ("vi", "en", "ko")] if isinstance(ctx, dict) else []
+        dung = [n for n in nhan if n]
+        return _bo_khung(t), (any(n in khung for n in dung) if dung else None)
+
+    diffs = []
+    for chuoi, ds_cu in kq_cu.items():
+        ds_moi = kq_moi.get(chuoi, [])
+        if len(ds_moi) != len(ds_cu):
+            diffs.append("%s: turn count new=%d old=%d" % (chuoi, len(ds_moi), len(ds_cu)))
+        for i, y in enumerate(ds_cu):
+            x = ds_moi[i] if i < len(ds_moi) else {}
+            tag = "%s.%d" % (chuoi, i)
+            for k in ("http", "error"):
+                if x.get(k) != y.get(k):
+                    diffs.append("%s.%s: new=%r old=%r" % (tag, k, x.get(k), y.get(k)))
+            for k in ("hop_le", "chu"):
+                if y.get(k) is not None and x.get(k) != y.get(k):
+                    diffs.append("%s.%s: new=%r old=%r" % (tag, k, x.get(k), y.get(k)))
+            if isinstance(x.get("chat_text"), str) and isinstance(y.get("chat_text"), str):
+                than_m, khung_m = _than(x["chat_text"], x.get("ctx"))
+                than_c, khung_c = _than(y["chat_text"], y.get("ctx"))
+                if than_m != than_c:
+                    diffs.append("%s.chat_text body: new=%r old=%r" % (tag, than_m[:120], than_c[:120]))
+                for phia, ok_khung in (("new", khung_m), ("old", khung_c)):
+                    if ok_khung is False:
+                        diffs.append("%s.chat_text frame (%s) fails khung_tra_loi.nhan_ky" % (tag, phia))
+            elif x.get("chat_text") != y.get("chat_text"):
+                diffs.append("%s.chat_text: new=%r old=%r" % (tag, x.get("chat_text"), y.get("chat_text")))
+            xc, yc = x.get("ctx"), y.get("ctx")
+            if isinstance(xc, dict) and isinstance(yc, dict):
+                for k in sorted(set(xc) | set(yc)):
+                    xv, yv = xc.get(k), yc.get(k)
+                    if k == "last_group_by":
+                        if yv is None:
+                            continue
+                        # (C) H64 (GS-QUYET-0411 section B: an aggregate question naming no
+                        # object is answered for the whole factory split by line) as applied
+                        # by the 1B one-brain path: tool_selector.default_dimensions rule (5)
+                        # returns ['line'] when the question names no dimension, while the
+                        # b10e6904 semantic path defaulted a month question to ['month'].
+                        # Only this field, only on dc_ok, only this value pair is normalized.
+                        if chuoi == "dc_ok" and yv == ["month"] and xv == ["line"]:
+                            continue
+                    if xv != yv:
+                        diffs.append("%s.ctx.%s: new=%r old=%r" % (tag, k, xv, yv))
+            elif xc != yc:
+                diffs.append("%s.ctx: new=%r old=%r" % (tag, xc, yc))
+            if chuoi == "dc_ok":
+                tap_m = set(tuple(g) for g in (x.get("goi") or []))
+                tap_c = set(tuple(g) for g in (y.get("goi") or []))
+                if not tap_c <= tap_m:
+                    diffs.append("%s.goi: old calls missing in new: %r" % (tag, sorted(tap_c - tap_m)))
+                duong_m = set(g[1] for g in tap_m if len(g) > 1)
+                duong_c = set(g[1] for g in tap_c if len(g) > 1)
+                for p in sorted(duong_m - duong_c):
+                    if p not in _DC_OK_EXTRA_CALLS:
+                        diffs.append("%s.goi: extra call without an approved reason: %s" % (tag, p))
+                for p in sorted(_DC_OK_EXTRA_CALLS):
+                    if p not in duong_m:
+                        diffs.append("%s.goi: approved extra call missing: %s (%s)"
+                                     % (tag, p, _DC_OK_EXTRA_CALLS[p]))
+            elif x.get("goi") != y.get("goi"):
+                diffs.append("%s.goi: new=%r old=%r" % (tag, x.get("goi"), y.get("goi")))
+            for k in sorted(set(x) | set(y)):
+                if k not in ("http", "error", "hop_le", "chu", "chat_text", "ctx", "goi") and x.get(k) != y.get(k):
+                    diffs.append("%s.%s: new=%r old=%r" % (tag, k, x.get(k), y.get(k)))
+    for chuoi in kq_moi:
+        if chuoi not in kq_cu:
+            diffs.append("%s: chain only in new" % chuoi)
+    return diffs
+
+
 tmp = tempfile.mkdtemp(prefix="sun_test_mhm_p1_t_")
 try:
     # ---- 1. build_core cu ------------------------------------------------------------------------------------
@@ -570,41 +680,13 @@ try:
         luot = kq_moi.get("dc_ok", [])
         check("chat -> /analyze dc_ok: 2 luot, HTTP 200, goi MES gia (toi dung nhanh MES, khong loi)",
               len(luot) == 2 and all(x["http"] == 200 and not x["error"] and x["goi"] for x in luot), luot)
-        def _norm_1b(kq, kq_ref):
-            # 1B: the probe records two additive fields the old tree never sets (hop_le / chu -> None there), and B108
-            # prefixes a rewritten follow-up with one "rerun previous question" line; the body after it must be equal.
-            # B10 phan B V2 (DEM5-V2): dong ℹ️ moi sau b10e6904 (quet ngoai ky, lenh thieu KH, dung khong HL);
-            # bo dung cac dong do o ban moi truoc khi so, cac dong ℹ️ khac van so y het.
-            import sys as _sys
-            _sys.path.insert(0, HERE)
-            from _khung_chung import drop_new_info_lines as _bo_scan
-            from app.ai import khung_tra_loi as _ktl
-            pre, post = _ktl.cau("rerun_previous", "vi", cau="@@Q@@").split("@@Q@@")
-            out = {}
-            for chuoi, ds in kq.items():
-                ref = kq_ref.get(chuoi, [])
-                moi_ds = []
-                for i, x in enumerate(ds):
-                    y = ref[i] if i < len(ref) else {}
-                    x = dict(x)
-                    for k in ("hop_le", "chu"):
-                        if y.get(k) is None:
-                            x[k] = None
-                    # B10 phan B V2 (DEM5-V2): ctx moi ghi last_group_by ['line'] sau b10e6904; ban cu de None
-                    # -> dat ban moi ve gia tri cu khi cu la None (cung mau hop_le / chu o tren).
-                    if isinstance(x.get("ctx"), dict) and isinstance(y.get("ctx"), dict):
-                        if y["ctx"].get("last_group_by") is None:
-                            x["ctx"] = dict(x["ctx"], last_group_by=None)
-                    if isinstance(x.get("chat_text"), str):
-                        x["chat_text"] = _bo_scan(re.sub("^" + re.escape(pre) + "[^\n]*" + re.escape(post) + "\n\n", "",
-                                                x["chat_text"]))
-                    moi_ds.append(x)
-                out[chuoi] = moi_ds
-            return out
-
+        # KHOAN-MHM-P1-NO-V2: symmetric per-field comparison (probe_diffs above). V1 only
+        # normalized the new side and stripped its frame line, which manufactured a diff
+        # when the frame sat on the old side instead (S2 .venv run: old has the frame,
+        # new does not).
+        _diffs = probe_diffs(kq_moi, kq_cu)
         check("chat -> /analyze: ket qua (http, chat_text, cac cuoc goi MES, ngu canh) giong het b10e6904",
-              _norm_1b(kq_moi, kq_cu) == kq_cu, "moi=%s\ncu=%s" % (json.dumps(kq_moi, ensure_ascii=False)[:300],
-                                                  json.dumps(kq_cu, ensure_ascii=False)[:300]))
+              not _diffs, "; ".join(_diffs[:12]))
         print("INFO build_core trong tien trinh /analyze: moi %s | cu %s" % (bc_moi, bc_cu))
         if bc_moi and "True" in bc_moi:  # neu duong chat keo build_core thi phai KEO CA mo_hinh_mien (nap_b chay luc import)
             check("neu build_core nap trong server thi nap_b da chay OK (mo_hinh_mien trong tien trinh)", True)
