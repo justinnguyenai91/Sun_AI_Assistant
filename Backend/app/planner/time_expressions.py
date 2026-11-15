@@ -445,6 +445,11 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
             return _HOI_LAI
         return last_n_range(int(g.get("n") or 1), params.get("unit"), today)
 
+    if rule == "latest_day_with_data":
+        # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
+        # ngay cu the chi biet sau khi co du lieu (planner loc ve ngay lon nhat co ban ghi).
+        return today - timedelta(days=90), today
+
     if rule == "year":
         y = int(g.get("year") or 0)
         return (date(y, 1, 1), date(y, 12, 31)) if 1900 <= y <= 2100 else None
@@ -1336,7 +1341,7 @@ def is_open(period: Optional[Dict[str, Any]], today: Optional[date] = None) -> b
 # quy doi nhung cum nay ra thang ("tu dau nam" -> "tu thang 1 den thang 10" = lo 18 ngay), nen
 # app.py can biet cum nao phai giu nguyen van. "month"/"day"/"quarter" thieu nam chi dung hom nay
 # de chon nam (ke thua ngu canh, chu SP giu) -> khong tinh.
-_RULE_THEO_HOM_NAY = frozenset({"to_date", "last_n", "since_month", "fixed", "weekday", "after_day"})
+_RULE_THEO_HOM_NAY = frozenset({"to_date", "last_n", "since_month", "fixed", "weekday", "after_day", "latest_day_with_data"})
 
 
 def ky_theo_hom_nay(key: Optional[str]) -> bool:

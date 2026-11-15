@@ -472,6 +472,18 @@ expressions:
         - '\b(?:last|latest|most@KT1@recent)@KT1@(?:full|complete|completed)@KT1@week\b'
         - '\b(?:latest|most@KT1@recent)@KT1@week\b'
 
+  # KHOAN-GAN-NHAT (GS E249): bare "latest / most recent" with NO number = the nearest DAY WITH
+  # DATA (search back at most 90 days; the day itself is picked only after data is fetched).
+  # AFTER last_n_* (so "3 ngay gan nhat" / "recent 7 days" keep their N-day meaning) and after
+  # last_week (so "tuan gan nhat" / "latest week" keep their meaning). Patterns need "nhat"
+  # right after gan/moi, so "gan day nhat" (traceability, B65-4b) does NOT match.
+  - key: latest_day_with_data
+    rule: latest_day_with_data
+    patterns:
+      vi: ['g[aầ]n@KT@nh[aấ]t', 'm[oớ]i@KT@nh[aấ]t']
+      en: ['\blatest\b', '\bmost@KT1@recent\b']
+      ko: ['최근(?:\s*(?:결과|데이터|검사)|\s*$)']
+
   # Nua nam (B65-8 L1, dieu phoi 16/10): truoc khong co muc -> "nua dau nam nay" ra CA nam nay (so sai lang le).
   # Nua 1 = 01/01..30/06, nua 2 = 01/07..31/12. Chi nam so di kem o day; nam tuong doi ("nam nay", "last year",
   # "올해") ghep o _ky_nam_tuong_doi (dung chung voi quy/thang). Khong co nam nao -> hoi lai (khong doan nam).

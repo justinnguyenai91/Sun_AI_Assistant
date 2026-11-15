@@ -1305,6 +1305,11 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             return _doi_ca(thoi_gian, ngay, lich[ngay], bg)
         if kieu == "gan_day":
             return _doi_gan_day(thoi_gian, hom_nay, bg)
+        if kieu == "latest_day_with_data":
+            # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
+            # ngay cu the chi biet SAU khi co du lieu (planner loc ve ngay lon nhat co ban ghi),
+            # o day chi tra cua so + danh dau do_chi_tiet de luong sau biet phai loc.
+            return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)
             if rg is None:
