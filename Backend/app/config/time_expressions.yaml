@@ -197,8 +197,13 @@ expressions:
         # "16:11 den 31/07/2026" khong phai ngay 11).
         - '(?<![\w/.,:])(?<![a-z0-9]@GACH@)(?:t[uừ]@KT@)?(?:ng[aà]y@KT@)?(?P<d1>3[01]|[12]\d|0?[1-9])(?:@GACH@|@KT1@(?:[dđ][eế]n|t[oớ]i)@KT1@)(?P<d2>3[01]|[12]\d|0?[1-9])/(?P<m2>1[0-2]|0?[1-9])/(?P<y2>\d{4})(?![\d/])(?!@GACH@?[a-z0-9])'
       en:
-        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
-        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december)@KT1@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn1>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y1>\d{4})(?!\d))?@KT@(?:\b(?:to|until|through|thru)\b|-+>|→|@GACH@)@KT@(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        # KHOAN-B58-THOIGIAN-V4: shared-month ranges (the month is written once, for full and
+        # abbreviated names alike). The single month is captured as mn2; _compute range reuses
+        # it for the first day when no m1/mn1 group exists (same rule as the numeric compact form).
+        - '(?:\b(?:from|between)@KT1@)?\b(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?@KT1@(?P<d1>\d{1,2})(?:st|nd|rd|th)?\b@KT@(?:-+>|→|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?\b(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
+        - '(?:\b(?:from|between)@KT1@)?(?<![\d/.,])(?P<d1>\d{1,2})(?:st|nd|rd|th)?@KT@(?:\bto\b|@GACH@)@KT@(?P<d2>\d{1,2})(?:st|nd|rd|th)?@KT1@(?:of@KT1@)?(?P<mn2>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:(?:@KT@,)?@KT@(?P<y2>\d{4})(?!\d))?'
 
   # NAM dung TRUOC khoang thang (tester B64-5c): "nam 2025 thang 9 den thang 12" — muc month_span duoi chi
   # thay "thang 9 den thang 12" va bo mat nam 2025 (ra nam khac lang le). Dat TRUOC muc do. Nam do ap cho
@@ -525,15 +530,20 @@ expressions:
     patterns:
       vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?',
            'th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
-      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
-           '\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4}))?\b',
-           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+      # KHOAN-B58-THOIGIAN-V4 (all en day patterns below): a day right after "since" is not a
+      # single day (the full-name form already reads as None), and the day digits must not be
+      # the integer part of a decimal number ((?![.,]\d) right after the day group). Pattern 2
+      # also rejects the JS Date.toString shape (day + year + hh:mm:ss + GMT): a data value,
+      # not a spoken period (same rule as the ISO-T form in V2/V3).
+      en: ['(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4})(?!\s+\d{1,2}:\d{2}:\d{2}\s+GMT))?\b(?!\s+\d{4}\s+\d{1,2}:\d{2}:\d{2}\s+GMT)',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b',
            # "may" is NOT in the two year-less patterns above: folded Vietnamese
            # "may" = "may" (machine), so a bare "N may" / "may N" is a machine
            # count, not May (KHOAN-B58-THOIGIAN-V3). "may" names the month only
            # with an explicit year, like the original full-name pattern.
-           '\b(?P<month_name>may)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,?\s*(?P<year>\d{4})\b',
-           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>may)\.?\s*,?\s*(?P<year>\d{4})\b']
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<month_name>may)\s+(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s*,?\s*(?P<year>\d{4})\b',
+           '(?<!\bsince\s)(?<!\bsince\s\s)\b(?P<day>\d{1,2})(?![.,]\d)(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>may)\.?\s*,?\s*(?P<year>\d{4})\b']
 
   # ------------------------------------------------------ thang / quy / ngay
   # NAM dung TRUOC thang / quy (B64-5c): "nam 2026 thang 12", "cua 2025 quy 3", "in 2026 September".

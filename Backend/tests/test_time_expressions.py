@@ -188,6 +188,29 @@ CASES = [
     ("output for 6/10", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
     ("배치잡 6/10 적재", ("2026-10-06", "2026-10-06"), date(2026, 11, 15)),
     ("output for 3/4 of the lines", NONE, REF),
+    # KHOAN-B58-THOIGIAN-V4: a single-day pattern must not eat one end of a
+    # range. Abbreviated month names take the same range patterns as full
+    # names, including the shared-month forms (month written once).
+    ("Period Nov 1 \u2013 Nov 7, 2026: 5.", ("2026-11-01", "2026-11-07"), date(2026, 10, 11)),
+    ("Period: Oct 1 \u2013 Oct 7, 2026 \u2014 5 defects.", ("2026-10-01", "2026-10-07"), date(2026, 10, 11)),
+    ("Week Oct 19\u201325, 2026 (period still open)", ("2026-10-19", "2026-10-25"), date(2026, 10, 11)),
+    ("Week October 19\u201325, 2026", ("2026-10-19", "2026-10-25"), date(2026, 10, 11)),
+    ("production of line CA01 from 7 to 9 Oct", ("2026-10-07", "2026-10-09"), date(2026, 10, 11)),
+    ("production of line CA01 from 7 to 9 October", ("2026-10-07", "2026-10-09"), date(2026, 10, 11)),
+    # "since <day>" is not a single day (the full-name form reads as None too).
+    ("since Oct 15", NONE, date(2026, 10, 11)),
+    ("since Oct 5th", NONE, date(2026, 10, 11)),
+    ("since October 15", NONE, date(2026, 10, 11)),
+    # A decimal fraction is not a day: "14.5" must not read as day 14. The
+    # full-name form keeps only its month reading, like any bare month name.
+    ("Oct 14.5 hours", NONE, date(2026, 10, 11)),
+    ("October 14.5 hours", ("2026-10-01", "2026-10-31"), date(2026, 10, 11)),
+    # A JS Date.toString value is a data value, not a spoken period.
+    ("Mon Jun 30 2025 00:00:00 GMT+0700 (GMT+07:00)", NONE, date(2026, 10, 11)),
+    # Abbreviated month names still read as their exact single day.
+    ("Oct 14, 2026", ("2026-10-14", "2026-10-14"), date(2026, 10, 11)),
+    ("Sept. 9th", ("2026-09-09", "2026-09-09"), date(2026, 10, 11)),
+    ("on Dec 1 2026", ("2026-12-01", "2026-12-01"), date(2026, 10, 11)),
 ]
 
 
