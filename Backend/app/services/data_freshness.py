@@ -17,7 +17,7 @@ import os
 import re
 import time
 import unicodedata
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import dw_reader
@@ -491,7 +491,153 @@ def _widen_digits(src: str, start: int, end: int) -> str:
     return src[start:end]
 
 
-def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
+# ------------------------------------------------------------------ date-value echo (KHOAN-B58-0610)
+# A date/month in the reply echoes the question when it denotes the same
+# calendar day/month, whatever its surface form ("6/10", "06/10", "6/10/2026",
+# "ngay 6 thang 10", "2026-10-06", "October 6", "10wol 6il"). A missing year is
+# resolved to the most recent past occurrence, the convention the planner
+# already uses for a year-less date (nam_thieu = "qua_khu_gan_nhat"). A date
+# value is (day, month, year) with day None for a bare month. A reply day only
+# echoes a question day; a reply month echoes a question month or the month of
+# a question day. Bare years and bare numbers keep the verbatim rule.
+_DateValue = Tuple[Optional[int], int, Optional[int]]
+
+_MONTH_EN = {name: i + 1 for i, name in enumerate(
+    ("january", "february", "march", "april", "may", "june", "july",
+     "august", "september", "october", "november", "december"))}
+_MONTH_EN_ABBR = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
+                  "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12}
+_MONTH_WORD = "|".join(sorted(set(_MONTH_EN) | set(_MONTH_EN_ABBR), key=len, reverse=True))
+_DATE_ISO = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
+_DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*/\s*((?:19|20)\d{2})(?!\d)")
+_DATE_DM = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?!\d)")
+_DATE_VI = re.compile(r"(?:ngay\s+)?(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
+_DATE_VI_REV = re.compile(r"thang\s+(\d{1,2})\s+ngay\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
+_DATE_EN = re.compile(r"\b(" + _MONTH_WORD + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*((?:19|20)\d{2}))?")
+_DATE_EN_REV = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MONTH_WORD + r")(?:\s*,?\s*((?:19|20)\d{2}))?")
+_DATE_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c")
+_MONTH_VI = re.compile(r"\bthang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
+_MONTH_EN_RX = re.compile(r"\b(" + _MONTH_WORD + r")\b(?:\s+((?:19|20)\d{2}))?")
+_MONTH_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4")
+
+
+def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
+    """Date/month values in folded text, each with its span. Day forms first so
+    a month-only form inside a full date does not add a second value."""
+    out: List[Tuple[_DateValue, int, int]] = []
+    covered: List[Tuple[int, int]] = []
+
+    def _add(value: _DateValue, start: int, end: int) -> None:
+        if value[0] is not None:
+            clock = re.match(r"[tT ]\d{1,2}:\d{2}(?::\d{2})?(?!\d)", text[end:])
+            if clock:
+                end += clock.end()
+        if value[1] is None or not 1 <= value[1] <= 12:
+            return
+        if value[0] is not None and not 1 <= value[0] <= 31:
+            return
+        if any(start < ce and cs < end for cs, ce in covered):
+            return
+        covered.append((start, end))
+        out.append((value, start, end))
+
+    def _num(group: Any) -> Optional[int]:
+        return int(group) if group is not None else None
+
+    for m in _DATE_ISO.finditer(text):
+        _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
+    for m in _DATE_DMY.finditer(text):
+        _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
+    for m in _DATE_DM.finditer(text):
+        _add((_num(m.group(1)), _num(m.group(2)), None), m.start(), m.end())
+    for m in _DATE_VI.finditer(text):
+        _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
+    for m in _DATE_VI_REV.finditer(text):
+        _add((_num(m.group(2)), _num(m.group(1)), _num(m.group(3))), m.start(), m.end())
+    for m in _DATE_EN.finditer(text):
+        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
+        _add((_num(m.group(2)), month, _num(m.group(3))), m.start(), m.end())
+    for m in _DATE_EN_REV.finditer(text):
+        month = _MONTH_EN.get(m.group(2), _MONTH_EN_ABBR.get(m.group(2)))
+        _add((_num(m.group(1)), month, _num(m.group(3))), m.start(), m.end())
+    for m in _DATE_KO.finditer(text):
+        _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
+    for m in _MONTH_VI.finditer(text):
+        _add((None, _num(m.group(1)), _num(m.group(2))), m.start(), m.end())
+    for m in _MONTH_EN_RX.finditer(text):
+        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
+        _add((None, month, _num(m.group(2))), m.start(), m.end())
+    for m in _MONTH_KO.finditer(text):
+        _add((None, _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
+    return out
+
+
+_REL_DAY_OFFSET = {"hom qua": -1, "bua qua": -1, "yesterday": -1, "\uc5b4\uc81dc": -1,
+                   "hom nay": 0, "bua nay": 0, "today": 0, "\uc624\ub298": 0,
+                   "hom kia": -2, "bua truoc": -2, "\uadf8\uc81dc": -2, "\uadf8\uc800\uaed8": -2}
+
+
+def _today_vn() -> date:
+    """Today in Vietnam time, the reference for a year-less date and for a
+    relative marker in the question."""
+    try:
+        return datetime.now(dw_reader.VN_TZ).date()
+    except Exception:
+        return date.today()
+
+
+def _relative_day_values(text: str, today: date) -> List[Tuple[_DateValue, int, int]]:
+    """Day values for relative markers the code already extracts
+    (_REL_STRONG_RX): 'hom qua' / 'yesterday' / 'eoje' is today - 1, and so on."""
+    out: List[Tuple[_DateValue, int, int]] = []
+    for m in _REL_STRONG_RX.finditer(text):
+        offset = _REL_DAY_OFFSET.get(m.group(0).strip())
+        if offset is None:
+            continue
+        day = today + timedelta(days=offset)
+        out.append(((day.day, day.month, day.year), m.start(), m.end()))
+    return out
+
+
+def _resolved_year(day: int, month: int, today: date) -> Optional[int]:
+    """Year of the most recent past occurrence of day/month (planner convention)."""
+    try:
+        candidate = date(today.year, month, day)
+    except ValueError:
+        return None
+    return candidate.year if candidate <= today else candidate.year - 1
+
+
+def _same_day(a: _DateValue, b: _DateValue, today: date) -> bool:
+    if a[0] != b[0] or a[1] != b[1]:
+        return False
+    if a[2] is not None and b[2] is not None:
+        return a[2] == b[2]
+    if a[2] is None and b[2] is None:
+        return True
+    known = a[2] if a[2] is not None else b[2]
+    return _resolved_year(a[0], a[1], today) == known
+
+
+def _date_echoes(reply_value: _DateValue, question_values: List[Tuple[_DateValue, int, int]],
+                 today: date) -> bool:
+    """True when the reply value only repeats a date/month the question states."""
+    if reply_value[0] is None:
+        return any(qv[1] == reply_value[1]
+                   and (reply_value[2] is None or qv[2] is None or reply_value[2] == qv[2])
+                   for qv, _, _ in question_values)
+    return any(qv[0] is not None and _same_day(reply_value, qv, today)
+               for qv, _, _ in question_values)
+
+
+def _value_at(values: List[Tuple[_DateValue, int, int]], start: int, end: int) -> Optional[_DateValue]:
+    for value, vs, ve in values:
+        if vs < end and start < ve:
+            return value
+    return None
+
+
+def _only_echoes_question_numbers(reply: str, question: Any, today: Any = None) -> bool:
     """True when every date / period / year / bare-number occurrence in the reply
     is a verbatim echo of the CURRENT question (after accent folding, Cf stripped),
     checked occurrence by occurrence on the same regexes _has_unsourced_fact uses.
@@ -509,13 +655,22 @@ def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
         return False
     stripped = _CODE_TOKEN.sub(" ", t)
     stripped = _LIST_NUM.sub(" ", stripped)
+    today = today or _today_vn()
+    q_values = _date_values(q) + _relative_day_values(q, today)
+    reply_values = _date_values(t)
+    stripped_values = _date_values(stripped)
     found_any = False
     for rx, src in (( _OUT_PERIOD, t), (_OUT_WORDNUM, t), (_OUT_YEAR, stripped),
                     (_OUT_YEAR_GLUED, t), (_OUT_DATE, stripped)):
         for m in rx.finditer(src):
             found_any = True
             matched = _widen_digits(src, m.start(), m.end()).strip()
-            if not matched or _REL_FUTURE_RX.search(matched) or not _echoes_in(q, matched):
+            if not matched or _REL_FUTURE_RX.search(matched):
+                return False
+            if _echoes_in(q, matched):
+                continue
+            value = _value_at(reply_values if src is t else stripped_values, m.start(), m.end())
+            if value is None or not _date_echoes(value, q_values, today):
                 return False
     covered = []
     for rx, src in ((_OUT_YEAR, stripped), (_OUT_DATE, stripped)):
@@ -535,6 +690,9 @@ def _only_echoes_question_numbers(reply: str, question: Any) -> bool:
         if any(dm.start() >= cs and dm.end() <= ce for cs, ce in covered):
             continue
         found_any = True
+        value = _value_at(stripped_values, dm.start(), dm.end())
+        if value is not None and _date_echoes(value, q_values, today):
+            continue
         digit = dm.group(0)
         prev_word = None
         next_word = None
@@ -580,7 +738,7 @@ def _has_unsourced_fact(reply: str) -> Optional[str]:
     return None
 
 
-def guard_chat_reply(reply: Any, locale: Any, question: Any = None) -> Any:
+def guard_chat_reply(reply: Any, locale: Any, question: Any = None, today: Any = None) -> Any:
     """Cau chat xa giao (LLM) co ngay / nam / con so -> thay bang cau co dinh. Luat 5: so chi tu du lieu.
     The LLM reply is kept when its only finding is relative markers that echo the question (H-1)."""
     if not isinstance(reply, str) or not reply.strip():
@@ -590,7 +748,10 @@ def guard_chat_reply(reply: Any, locale: Any, question: Any = None) -> Any:
         return reply
     if why == "moc_tuong_doi" and _only_echoes_question_markers(reply, question):
         return reply
-    if why in _NUMERIC_REASONS and _only_echoes_question_numbers(reply, question):
-        return reply
+    if why in _NUMERIC_REASONS:
+        echoes = (_only_echoes_question_numbers(reply, question, today)
+                  if today is not None else _only_echoes_question_numbers(reply, question))
+        if echoes:
+            return reply
     logger.info("[B58] chat tu neu %s -> thay cau co dinh: %r", why, reply[:160])
     return ktl.cau("df_co_dinh", locale)

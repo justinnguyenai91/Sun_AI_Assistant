@@ -32,7 +32,8 @@ _LANGS = ("vi", "en", "ko")
 
 _CACHE: Dict[str, Any] = {"stamp": None, "entries": [], "anchors": [], "hints": [], "guard": {}, "groups": {},
                           "khung": [], "khung_tu_ngay": [], "khung_gio_le": [], "buoi_sau": [], "buoi_truoc": [],
-                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": []}
+                          "don_vi_sau": [], "don_vi_moc": [], "buoi_le": [], "gioi_tu_moc": [],
+                          "time_settings": {}}
 
 # B65-8 L1 vong 2: cung mot cau thuong bi quet nhieu lan (find roi hieu_thoi_gian; kiem_so goi hieu_thoi_gian 3
 # lan tren cung van ban) va moi lan chay lai ~200 mau tren ca chuoi -> chuoi rac 20 KB mat 0,2 s moi lan. Nho cac
@@ -150,8 +151,29 @@ def _load() -> Dict[str, Any]:
                   buoi_sau=_theo_ngon_ngu("time_window_buoi_sau"), buoi_truoc=_theo_ngon_ngu("time_window_buoi_truoc"),
                   buoi_le=_theo_ngon_ngu("time_window_buoi_le"),
                   don_vi_sau=_theo_ngon_ngu("time_window_don_vi_sau"),
-                  don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"))
+                  don_vi_moc=_theo_ngon_ngu("time_window_don_vi_moc"),
+                  time_settings=doc.get("time_settings") or {})
     return _CACHE
+
+
+def latest_data_lookback_days() -> int:
+    """How many days back "the latest day with data" may look (GS E249).
+
+    Read from time_expressions.yaml (time_settings.latest_day_lookback_days),
+    the only source of the number; a missing or invalid value is a config
+    error, not a silent default."""
+    n = int((_load().get("time_settings") or {}).get("latest_day_lookback_days") or 0)
+    if n <= 0:
+        raise ValueError("time_settings_latest_day_lookback_days_invalid")
+    return n
+
+
+def latest_data_lookback_window(today):
+    """The search window (today - N days, today) for "the latest day with
+    data" (GS E249). The ONLY place this window is computed (B64-1 part 4:
+    no period length is hard-coded anywhere else). The actual day is known
+    only once data arrives (the planner narrows to the latest day with rows)."""
+    return today - timedelta(days=latest_data_lookback_days()), today
 
 
 def gioi_tu_moc() -> frozenset:
@@ -444,6 +466,12 @@ def _compute(rule: str, params: dict, g: dict, today: date) -> Optional[tuple]:
         if g.get("n") is not None and int(g["n"]) == 0:
             return _HOI_LAI
         return last_n_range(int(g.get("n") or 1), params.get("unit"), today)
+
+    if rule == "latest_day_with_data":
+        # KHOAN-GAN-NHAT (GS E249): "the latest day with data" = a look-back window of at
+        # most N days (N from config, see latest_data_lookback_window); the actual day is
+        # known only once data arrives (the planner narrows to the latest day with rows).
+        return latest_data_lookback_window(today)
 
     if rule == "year":
         y = int(g.get("year") or 0)
@@ -1336,7 +1364,7 @@ def is_open(period: Optional[Dict[str, Any]], today: Optional[date] = None) -> b
 # quy doi nhung cum nay ra thang ("tu dau nam" -> "tu thang 1 den thang 10" = lo 18 ngay), nen
 # app.py can biet cum nao phai giu nguyen van. "month"/"day"/"quarter" thieu nam chi dung hom nay
 # de chon nam (ke thua ngu canh, chu SP giu) -> khong tinh.
-_RULE_THEO_HOM_NAY = frozenset({"to_date", "last_n", "since_month", "fixed", "weekday", "after_day"})
+_RULE_THEO_HOM_NAY = frozenset({"to_date", "last_n", "since_month", "fixed", "weekday", "after_day", "latest_day_with_data"})
 
 
 def ky_theo_hom_nay(key: Optional[str]) -> bool:
