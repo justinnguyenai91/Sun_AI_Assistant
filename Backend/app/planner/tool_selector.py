@@ -2227,8 +2227,14 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         _p_ro = time_expressions.find(str(text))
         if (isinstance(_p_ro, dict) and _p_ro.get("key") not in (None, "latest_day_with_data", "time_window")
                 and _p_ro.get("from") and _p_ro.get("to")):
-            moc_bat = {"from": _p_ro["from"], "to": _p_ro["to"],
-                       "do_chi_tiet": str(_p_ro["key"]), "nguon": "moc"}
+            # KHOAN-GAN-NHAT-V4 (GS E266): cau co ky ghi ro + "gan nhat" -> ngay gan nhat
+            # co du lieu TRONG KY DO. Giu do_chi_tiet latest_day_with_data (de planner loc
+            # ve ngay lon nhat), cua so = ky ghi ro cat toi hom nay bang _cut_open_period
+            # (cung luat cat ky mo nhu duong period); latest_within giu key cua ky.
+            _cat_ro = _cut_open_period({"from": _p_ro["from"], "to": _p_ro["to"]}, plan, tool, reg)
+            moc_bat = {"from": str(_cat_ro["from"])[:10], "to": str(_cat_ro["to"])[:10],
+                       "do_chi_tiet": "latest_day_with_data", "nguon": "moc",
+                       "latest_within": str(_p_ro["key"])}
             time_result = dict(moc_bat)
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]

@@ -471,6 +471,8 @@ _CAU: Dict[str, tuple] = {
     # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
     "nearest_day_with_data": _cau_chung("nearest_day_with_data"),
     "no_matching_data_in_90_days": _cau_chung("no_matching_data_in_90_days"),
+    # KHOAN-GAN-NHAT-V4 (GS E266): latest trong ky ghi ro ma trong ky rong (text in ontology.yaml)
+    "no_matching_data_in_period": _cau_chung("no_matching_data_in_period"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",

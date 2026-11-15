@@ -21,6 +21,10 @@ month/quarter/year; 주/달/월/분기/년) -> find None (bang goc), doi_moc hoi
 V3 (LOI 3): A24 — cau co MOT ky ghi ro + "gan nhat" -> ky ghi ro thang (find, doi_moc,
 reconcile_with_text), chi khi khong co ky nao khac thi "gan nhat" = latest_day; bien the
 en/ko + khong dau. LOI 4: dong ket qua cuoi "DAT — 0 loi / N ca" / "HONG — n loi / m ca".
+V4 (GS E266): A24 doi lai — ky ghi ro + "gan nhat" -> latest_day, cua so = ky ghi ro cat toi
+hom nay (find GIU key/cua so tho cua ky); rong trong ky -> cau moi no_matching_data_in_period.
+B5 (moi): e2e MES gia — 2 ngay trong ky -> ngay lon hon; chi ngoai ky -> cau rong-trong-ky;
+khong marker -> ca ky nhu goc (khong loc latest).
 
 Chay:  python tests/test_latest_day_with_data.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -137,6 +141,10 @@ def phan_a():
     check("A17 cau rong vi", _cau_safe("no_matching_data_in_90_days", "vi") == "Không có dữ liệu khớp trong 90 ngày gần nhất.")
     check("A18 cau rong en", _cau_safe("no_matching_data_in_90_days", "en") == "No matching data in the last 90 days.")
     check("A19 cau rong ko", _cau_safe("no_matching_data_in_90_days", "ko") == "최근 90일 동안 일치하는 데이터가 없습니다.")
+    # V4 (GS E266): cau rong TRONG ky ghi ro, %(ky)s = ten ky theo nhan_ky san co.
+    check("A24 cau rong trong ky vi", _cau_safe("no_matching_data_in_period", "vi", ky="tháng 10") == "Không có dữ liệu khớp trong tháng 10.")
+    check("A24 cau rong trong ky en", _cau_safe("no_matching_data_in_period", "en", ky="October 2026") == "No matching data in October 2026.")
+    check("A24 cau rong trong ky ko", _cau_safe("no_matching_data_in_period", "ko", ky="2026년 10월") == "2026년 10월 안에 일치하는 데이터가 없습니다.")
     # KHOAN-GAN-NHAT-V2 (LOI 1): marker lien sau don vi ky -> KHONG latest_day, bang goc (None).
     for _cau_dv in ("tháng gần nhất", "thang gan nhat", "năm gần nhất", "quý gần nhất",
                     "ca gần nhất", "nửa năm gần nhất", "sản lượng tháng gần nhất của TMS",
@@ -162,8 +170,9 @@ def phan_a():
                         _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
         check("A23 doi_moc ngay van latest_day: %s" % _nv,
               isinstance(_r_ng, dict) and _r_ng.get("do_chi_tiet") == "latest_day_with_data", str(_r_ng))
-    # KHOAN-GAN-NHAT-V3 (LOI 3): cau co MOT ky ghi ro + "gan nhat" -> ky ghi ro
-    # thang, bang goc (hom nay ghim 2026-10-21: tuan truoc = 12..18/10).
+    # KHOAN-GAN-NHAT-V3 (LOI 3) + V4: find GIU nguyen — cau co MOT ky ghi ro + "gan nhat"
+    # -> ky ghi ro thang, bang goc (hom nay ghim 2026-10-21: tuan truoc = 12..18/10).
+    # Chi doi_moc / reconcile doi sang latest_day o V4 (xem duoi).
     for _cau_ky, _key_ky, _ky in (
             ("kết quả kiểm tra gần nhất trong tháng 10", "month", ("2026-10-01", "2026-10-31")),
             ("latest result in October 2026", "month_year", ("2026-10-01", "2026-10-31")),
@@ -178,27 +187,40 @@ def phan_a():
         check("A24 find ky ghi ro thang: %s" % _cau_ky,
               _f_ky is not None and _f_ky.get("key") == _key_ky
               and (_f_ky.get("from"), _f_ky.get("to")) == _ky, str(_f_ky))
-    # Duong frame LLM: nguyen_van la ca cau co ky ghi ro -> doi_moc tra ky do.
+    # Duong frame LLM (V4, GS E266): nguyen_van la ca cau co ky ghi ro + "gan nhat" ->
+    # doi_moc tra latest_day, cua so = ky ghi ro CAT TOI HOM NAY (goc 774275bd cua ky do:
+    # thang 10 ghim 21/10 dang do nen 01..21/10; tuan truoc / nam 2025 / thang 9 da qua giu
+    # nguyen; nam 2027 hoan toan tuong lai giu nguyen nhu _cat_mo cho ky thuong).
     for _nv_ky, _key_ky, _ky in (
-            ("kết quả kiểm tra gần nhất trong tháng 10", "month", ("2026-10-01", "2026-10-31")),
-            ("latest result in October 2026", "month_year", ("2026-10-01", "2026-10-31")),
-            ("lỗi gần nhất tuần trước", "last_week", ("2026-10-12", "2026-10-18"))):
+            ("kết quả kiểm tra gần nhất trong tháng 10", "month", ("2026-10-01", "2026-10-21")),
+            ("latest result in October 2026", "month_year", ("2026-10-01", "2026-10-21")),
+            ("lỗi gần nhất tuần trước", "last_week", ("2026-10-12", "2026-10-18")),
+            ("sản lượng gần nhất năm 2025", "year", ("2025-01-01", "2025-12-31")),
+            ("kết quả PQC gần nhất từ 01/09 đến 30/09", "date_range", ("2026-09-01", "2026-09-30")),
+            ("latest production in October 2026", "month_year", ("2026-10-01", "2026-10-21")),
+            ("최근 결과 2026년 10월", "month_year", ("2026-10-01", "2026-10-21")),
+            ("ket qua kiem tra gan nhat trong thang 10", "month", ("2026-10-01", "2026-10-21")),
+            ("loi gan nhat tuan truoc", "last_week", ("2026-10-12", "2026-10-18")),
+            ("sản lượng gần nhất năm 2027", "year", ("2027-01-01", "2027-12-31"))):
         _r_ky = doi_moc({"kieu": "latest_day_with_data", "nguyen_van": _nv_ky},
                         _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
-        check("A24 doi_moc ky ghi ro thang: %s" % _nv_ky,
-              isinstance(_r_ky, dict) and _r_ky.get("do_chi_tiet") == _key_ky
+        check("A24 doi_moc latest trong ky: %s" % _nv_ky,
+              isinstance(_r_ky, dict) and _r_ky.get("do_chi_tiet") == "latest_day_with_data"
+              and _r_ky.get("latest_within") == _key_ky
               and (str(_r_ky.get("from"))[:10], str(_r_ky.get("to"))[:10]) == _ky, str(_r_ky))
-    # Duong reconcile: khung latest chi trich cum ngan "gan nhat", ca cau co ky
-    # ghi ro -> ky ghi ro thang; khong co ky khac thi van cua so 90 ngay.
+    # Duong reconcile (V4, GS E266): khung latest chi trich cum ngan "gan nhat", ca cau co ky
+    # ghi ro -> latest_day, cua so = ky ghi ro cat toi hom nay (thang 10 -> 01..21/10);
+    # khong co ky khac thi van cua so 90 ngay.
     try:
         ts._thoi_gian_luot.set({"kieu": "latest_day_with_data", "nguyen_van": "gần nhất"})
         ts._khung_luot.set(None)
         _out = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
                                       "kết quả kiểm tra gần nhất trong tháng 10", {})
         _a = _out.get("args") or {}
-        check("A24 reconcile ky ghi ro thang",
-              (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31")
-              and (_out.get("time_result") or {}).get("do_chi_tiet") == "month", str(_out))
+        check("A24 reconcile latest trong ky",
+              (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-21")
+              and (_out.get("time_result") or {}).get("do_chi_tiet") == "latest_day_with_data"
+              and (_out.get("time_result") or {}).get("latest_within") == "month", str(_out))
         _out2 = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
                                        "kết quả kiểm tra gần nhất", {})
         _a2 = _out2.get("args") or {}
@@ -478,6 +500,53 @@ def phan_b():
             check("B4-%s giu ky N ngay" % ten, st == 200 and len(gi) == 1 and _ky_mes(gi[0]) == ky,
                   "%s %s %s" % (st, str(gi), str(b)[:200]))
             check("B4-%s khong cau latest_day" % ten, "Ngày gần nhất có dữ liệu" not in chat, chat[:300])
+        # B5 (V4, GS E266): latest TRONG thang 10 — MES gia 2 ngay trong ky (05/10, 18/10)
+        # + 1 ngay ngoai ky (11/09, trong 90 ngay nhung ngoai thang 10).
+        rows_oct = [_row("2026-10-05", qty=80, ng=0, gr="GR-O05"),
+                    _row(D3, qty=100, ng=2, gr="GR-D3a"),
+                    _row(D3, qty=50, ng=1, gr="GR-D3b", plan_type="PURCHASE"),
+                    _row(D40, qty=70, ng=0, gr="GR-D40")]
+        st, b = ask("kết quả kiểm tra gần nhất trong tháng 10 của nhà máy TMS",
+                    P({"kieu": "latest_day_with_data",
+                       "nguyen_van": "kết quả kiểm tra gần nhất trong tháng 10"}),
+                    saved={}, rows=rows_oct)
+        chat = b.get("chat_text") or ""
+        data = (b.get("planner_result") or {}).get("data") or []
+        gi = _goi_inspection()
+        check("B5a latest trong thang 10 chay", st == 200, "%s %s" % (st, str(b)[:300]))
+        check("B5b MES goi thang 10 cat toi hom nay", len(gi) == 1 and _ky_mes(gi[0]) == ("2026-10-01", "2026-10-21"),
+              str(gi))
+        check("B5c chi ban ghi D-3 (18/10)", len(data) == 2 and all(r.get("date") == D3 for r in data)
+              and {r.get("qc_type") for r in data} == {"PQC", "IQC"}, str(data))
+        check("B5d khong con 05/10 hay 11/09", all(r.get("date") not in ("2026-10-05", D40) for r in data), str(data))
+        check("B5e cau neu ngay D-3", "Ngày gần nhất có dữ liệu: %s." % D3 in chat, chat[:500])
+        # B5f: chi co ban ghi NGOAI ky (11/09 trong 90 ngay nhung truoc thang 10, va 02/11
+        # sau thang 10) -> rong trong ky, khong lay ngay ngoai ky (ca 2 phai bi loai).
+        st, b = ask("kết quả kiểm tra gần nhất trong tháng 10 của nhà máy TMS",
+                    P({"kieu": "latest_day_with_data",
+                       "nguyen_van": "kết quả kiểm tra gần nhất trong tháng 10"}),
+                    saved={}, rows=[_row(D40, qty=70, ng=0, gr="GR-D40"),
+                                   _row("2026-11-02", qty=60, ng=0, gr="GR-N02")])
+        chat = b.get("chat_text") or ""
+        data = (b.get("planner_result") or {}).get("data") or []
+        check("B5f rong trong ky chay", st == 200, "%s %s" % (st, str(b)[:300]))
+        check("B5g cau rong trong ky", chat.strip() == "Không có dữ liệu khớp trong 01/10/2026 – 21/10/2026.",
+              repr(chat))
+        check("B5h bang rong", data == [], str(data))
+        # B5i: khong marker — "ket qua kiem tra thang 10" -> ca thang nhu goc, khong loc latest
+        st, b = ask("kết quả kiểm tra tháng 10 của nhà máy TMS",
+                    P({"kieu": "ky_lich", "don_vi": "thang", "vi_tri": "nay", "nguyen_van": "tháng 10"}),
+                    saved={}, rows=rows_oct)
+        chat = b.get("chat_text") or ""
+        data = (b.get("planner_result") or {}).get("data") or []
+        gi = _goi_inspection()
+        check("B5i khong marker chay", st == 200, "%s %s" % (st, str(b)[:300]))
+        check("B5j khong marker giu ca thang", len(gi) == 1 and _ky_mes(gi[0]) == ("2026-10-01", "2026-10-21"),
+              str(gi))
+        check("B5k khong marker giu ca 2 ngay trong thang",
+              len(data) >= 2 and all((r.get("date") in ("2026-10-05", D3)) for r in data if r.get("date")),
+              str(data))
+        check("B5l khong marker khong cau latest_day", "Ngày gần nhất có dữ liệu" not in chat, chat[:500])
     finally:
         restore()
 

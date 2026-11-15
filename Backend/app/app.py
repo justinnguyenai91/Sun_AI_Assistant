@@ -6349,7 +6349,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _latest_day_marker = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
             _empty_in_90_days = isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
                 and not _latest_day_marker.get("no_date_column")
-            if _empty_in_90_days:
+            # KHOAN-GAN-NHAT-V4 (GS E266): latest TRONG ky ghi ro ma trong ky rong -> noi ro
+            # ky do (ten ky theo nhan_ky san co), khong lay ngay ngoai ky. Marker mang
+            # latest_within + cua so da chay; thieu thi lui ve cau 90 ngay nhu cu.
+            _ky_trong = None
+            if _empty_in_90_days and isinstance(_latest_day_marker, dict) \
+                    and _latest_day_marker.get("latest_within"):
+                _ky_f = str(_latest_day_marker.get("from") or "")[:10]
+                _ky_t = str(_latest_day_marker.get("to") or "")[:10]
+                if not _ky_f or not _ky_t:
+                    _fs_ep = ((execution_plan if isinstance(locals().get("execution_plan"), dict) else {})
+                              .get("filters") or {})
+                    _fs_ep = _fs_ep if isinstance(_fs_ep, dict) else {}
+                    _ky_f = str(_fs_ep.get("from") or "")[:10]
+                    _ky_t = str(_fs_ep.get("to") or "")[:10]
+                _ky_trong = ktl.nhan_ky(_ky_f, _ky_t, locale) if _ky_f and _ky_t else None
+            if _ky_trong:
+                analysis_text = ktl.cau("no_matching_data_in_period", locale, ky=_ky_trong)
+            elif _empty_in_90_days:
                 analysis_text = ktl.cau("no_matching_data_in_90_days", locale)
             else:
                 analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi

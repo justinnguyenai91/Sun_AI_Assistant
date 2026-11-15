@@ -866,6 +866,18 @@ class Planner:
         _latest_day_marker = None
         if _latest_day:
             response, _latest_day_marker = self._filter_latest_day(response)
+            # KHOAN-GAN-NHAT-V4 (GS E266): latest TRONG ky ghi ro ma trong ky rong -> app.py
+            # phai noi ro ky nao. Mang latest_within + cua so da chay theo marker (chi khi
+            # rong that; khong cot ngay thi giu hanh vi cu, khong phai rong-trong-ky).
+            if isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
+                    and not _latest_day_marker.get("no_date_column"):
+                _within = self._latest_within_flag(request)
+                if _within:
+                    _latest_day_marker["latest_within"] = _within
+                    _fs_m = execution_plan.get("filters") if isinstance(execution_plan, dict) else None
+                    if isinstance(_fs_m, dict) and _fs_m.get("from") and _fs_m.get("to"):
+                        _latest_day_marker["from"] = str(_fs_m["from"])[:10]
+                        _latest_day_marker["to"] = str(_fs_m["to"])[:10]
         # 4.5 Fill missing periods in time range queries
         if not _latest_day:
             response = self._fill_missing_periods(response, execution_plan)
@@ -929,6 +941,21 @@ class Planner:
             return isinstance(_tr, dict) and _tr.get("do_chi_tiet") == "latest_day_with_data"
         except Exception:
             return False
+
+    @staticmethod
+    def _latest_within_flag(request: Dict[str, Any]):
+        """KHOAN-GAN-NHAT-V4 (GS E266): key cua ky ghi ro ma 'gan nhat' bi gioi han trong do
+        (time_result.latest_within, dat boi doi_moc / reconcile_with_text); None khi 'gan
+        nhat' tran (lui 90 ngay)."""
+        try:
+            _tp = request.get("_tool_plan") if isinstance(request, dict) else None
+            _tr = _tp.get("time_result") if isinstance(_tp, dict) else None
+            if isinstance(_tr, dict) and _tr.get("do_chi_tiet") == "latest_day_with_data":
+                _w = _tr.get("latest_within")
+                return str(_w) if isinstance(_w, str) and _w.strip() else None
+            return None
+        except Exception:
+            return None
 
     @staticmethod
     def _filter_latest_day(response: Dict[str, Any]):

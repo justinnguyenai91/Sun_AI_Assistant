@@ -1320,14 +1320,27 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
                 if _read is None:
                     raise HoiLai("kieu_la")
                 if _read.get("key") != "latest_day_with_data":
-                    # KHOAN-GAN-NHAT-V3 (LOI 3): cum LLM trich co ky ghi ro ("gan nhat
-                    # trong thang 10") -> ky ghi ro thang, khong phai cua so 90 ngay.
-                    # find() da dat latest_day CUOI nen _read khac latest nghia la cau
-                    # that su co mot ky khac; chi _read None (vd "thang gan nhat") moi hoi lai.
-                    return _ket_qua(date.fromisoformat(str(_read["from"])[:10]),
-                                    date.fromisoformat(str(_read["to"])[:10]),
-                                    str(_read.get("key") or "ky_lich"), "khung",
+                    # KHOAN-GAN-NHAT-V3 (LOI 3): find() da dat latest_day CUOI nen _read khac
+                    # latest nghia la cau that su co mot ky khac; chi _read None (vd "thang gan
+                    # nhat") moi hoi lai.
+                    # KHOAN-GAN-NHAT-V4 (GS E266): ky ghi ro + "gan nhat" -> NGAY gan nhat co du
+                    # lieu TRONG KY DO, khong lay ca ky. Ket qua mang ca hai: cua so = ky ghi ro
+                    # (cat toi hom nay nhu moi ky mo cua so thuc, _cat_mo), kieu =
+                    # latest_day_with_data de luong sau loc ve ngay lon nhat co ban ghi;
+                    # latest_within giu key cua ky de app.py noi ro ky nao khi trong ky rong.
+                    # Khung gio (time_window) giu nhu V3: khong phai ky lich, khong ap luat nay.
+                    if _read.get("key") == "time_window":
+                        return _ket_qua(date.fromisoformat(str(_read["from"])[:10]),
+                                        date.fromisoformat(str(_read["to"])[:10]),
+                                        str(_read.get("key") or "ky_lich"), "khung",
+                                        _read.get("gio_tu"), _read.get("gio_den"))
+                    _frm, _to = _cat_mo(date.fromisoformat(str(_read["from"])[:10]),
+                                        date.fromisoformat(str(_read["to"])[:10]),
+                                        hom_nay, cat)
+                    _out = _ket_qua(_frm, _to, "latest_day_with_data", "khung",
                                     _read.get("gio_tu"), _read.get("gio_den"))
+                    _out["latest_within"] = str(_read.get("key") or "ky_lich")
+                    return _out
             return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)

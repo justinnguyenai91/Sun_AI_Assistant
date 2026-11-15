@@ -1439,6 +1439,8 @@ khung:
     # and the empty case. %(ngay)s = ISO date of that day.
     nearest_day_with_data: {vi: "Ngày gần nhất có dữ liệu: %(day)s.", en: "Nearest day with data: %(day)s.", ko: "데이터가 있는 가장 최근 날짜: %(day)s."}
     no_matching_data_in_90_days: {vi: "Không có dữ liệu khớp trong 90 ngày gần nhất.", en: "No matching data in the last 90 days.", ko: "최근 90일 동안 일치하는 데이터가 없습니다."}
+    # KHOAN-GAN-NHAT-V4 (GS E266): latest trong ky ghi ro ma trong ky rong. %(ky)s = ten ky theo nhan_ky.
+    no_matching_data_in_period: {vi: "Không có dữ liệu khớp trong %(ky)s.", en: "No matching data in %(ky)s.", ko: "%(ky)s 안에 일치하는 데이터가 없습니다."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
     # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
     # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =
