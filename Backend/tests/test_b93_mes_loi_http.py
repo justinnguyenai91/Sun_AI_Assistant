@@ -184,9 +184,14 @@ import _b93_mes_loi_http_hanh_vi as P  # noqa: E402  (chi doc danh sach ca; env 
 CA = P.tat_ca_ca()
 check("probe tra du %d ca (duoc %d)" % (len(CA), len(kq)), len(kq) == len(CA))
 
+# KHOAN-KO-NHAN-CON-V2: the Korean entries are FIXED absolute pins of the new Korean endpoint
+# labels (khung_tra_loi endpoint_label_purchase_goods_receipt / endpoint_label_goods_issue, ko).
+# They are deliberately NOT read back from khung_tra_loi: an expectation derived from the product
+# would move with a label slip and stay green, while these fixed strings turn the nhap_ko_*/
+# xuat_ko_* checks red if the product label falls back to English. vi/en entries are unchanged.
 NHAN = {("nhap", "vi"): "nhập kho mua hàng", ("nhap", "en"): "purchase goods receipt",
-        ("nhap", "ko"): "purchase goods receipt",
-        ("xuat", "vi"): "xuất kho", ("xuat", "en"): "goods issue", ("xuat", "ko"): "goods issue"}
+        ("nhap", "ko"): "구매 입고",
+        ("xuat", "vi"): "xuất kho", ("xuat", "en"): "goods issue", ("xuat", "ko"): "출고"}
 DAU = {"vi": "MES chưa trả được dữ liệu", "en": "The MES did not return", "ko": "잠시 후 다시 시도해 주세요"}
 PATH = {"nhap": "/gr/", "xuat": "/gi/shipping/search"}
 

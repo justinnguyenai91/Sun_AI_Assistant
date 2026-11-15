@@ -79,6 +79,12 @@ TEN_CHUOI = [c[0] for c in CHUOI]
 # new absolute Korean string and the new text is pinned absolutely at each use. A guard check in
 # section F/G pins this set exactly (same pattern as OLD_TREE_SKIP in test_b93c_tester.py).
 KO_FRAME_CASES = ("g_ok_ko", "h_ko_def_ok")
+# KHOAN-KO-NHAN-CON-V2: the only error chain whose old-tree (16eff9e) MES-error sentence is
+# re-labelled to the new Korean endpoint label before comparison in section F. The old tree
+# printed the English label "production orders" inside the Korean sentence; the new tree prints
+# the Korean label of /process-defect/search-v2. A guard check in section F pins this set exactly
+# (same pattern as KO_FRAME_CASES above).
+KO_ERROR_LABEL_CASES = ("h_ko_def",)
 CTX_KHOA = ("factory_code", "last_time_from", "last_time_to", "last_entity", "last_group_by", "last_metrics",
             "line_codes", "model_codes", "process_types")
 
@@ -744,6 +750,8 @@ CHUOI_SO_LOI = ["h_vi_oee", "h_en_dt", "h_ko_def", "h_vi_401", "h_vi_ct", "b_nho
 CHUOI_SO_OK = ["g_rong", "g_ok_en", "g_ok_ko", "h_vi_oee_ok", "h_en_dt_ok", "h_ko_def_ok", "h_vi_401_ok", "b_nhom_ok"]
 check("KO_FRAME_CASES is exactly the two Korean frame chains (guard)",
       KO_FRAME_CASES == ("g_ok_ko", "h_ko_def_ok"), KO_FRAME_CASES)
+check("KO_ERROR_LABEL_CASES is exactly the one Korean error chain (guard)",
+      KO_ERROR_LABEL_CASES == ("h_ko_def",), KO_ERROR_LABEL_CASES)
 tmp = tempfile.mkdtemp(prefix="b102t_goc_")
 try:
     g = subprocess.run(["true"]) if TINH else subprocess.run(["git", "-C", os.path.dirname(BACKEND), "archive", GOC, "Backend"], capture_output=True,
@@ -768,13 +776,24 @@ try:
                 if mes == Q401:
                     from app.ai import khung_tra_loi as _ktl
                     _want_txt = _ktl.cau("token_het_han", _loc_c)
-                if ten == "h_ko_def" and isinstance(_want_txt, str):
+                if ten in KO_ERROR_LABEL_CASES and isinstance(_want_txt, str):
                     # B10 phan B V2 (DEM5-V2): cau loi MES dung nhan endpoint dinh tuyen defect moi
                     # (/process-defect/search-v2 -> "quality defects") thay nhan cu "production orders".
-                    _want_txt = swap_sentence(_want_txt, "production orders", "quality defects")
+                    # KHOAN-KO-NHAN-CON-V2 (narrow exception, KO_ERROR_LABEL_CASES): this chain is Korean,
+                    # so the label it swaps to is the Korean label of /process-defect/search-v2, as a FIXED
+                    # string (not read from khung_tra_loi, so a product label slip turns this red instead of
+                    # moving the expectation with it); the new sentence start is pinned absolutely below.
+                    _want_txt = swap_sentence(_want_txt, "production orders", "품질 불량")
                     _want_txt = swap_sentence(_want_txt, "sản lượng / lệnh sản xuất", "lỗi chất lượng")
                 # 1B: the ko defect-rate question reads production orders again (rate join, like vi), as GOC named it
                 _txt_moi = _strip_rerun_note(a.get("chat_text"), _loc_c)
+                if ten in KO_ERROR_LABEL_CASES:
+                    # KHOAN-KO-NHAN-CON-V2: absolute pin of the new Korean error sentence start
+                    # (fixed string; a product slip back to an English label turns this red even
+                    # if the old-tree comparison above were loosened).
+                    check("F %s.%d: new error sentence starts with the absolute Korean defect label" % (ten, i),
+                          isinstance(_txt_moi, str) and _txt_moi.startswith("MES에서 품질 불량 데이터를"),
+                          (_txt_moi or "")[:80])
                 check("F %s.%d: cau tra loi loi y het %s (moi %r / cu %r)" % (
                     ten, i, GOC, (a.get("error"), a.get("chat_text")[:80] if a.get("chat_text") else ""),
                     (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
