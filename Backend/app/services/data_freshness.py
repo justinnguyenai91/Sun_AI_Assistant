@@ -360,10 +360,10 @@ _OUT_WORDNUM = re.compile(
 
 # Nam dinh chu ("june2024", "FY2024", "2024Q3"): _CODE_TOKEN coi la ma va xoa ca nam -> bat rieng tren cau goc.
 # Chi nhan tien to la ten thang / fy / cy / q / h, va khong dinh "-": ma may "TMS-2024-01", "LOT2024" van giu.
-_MONTH_EN = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
+_TEN_THANG_EN = (r"january|february|march|april|may|june|july|august|september|october|november|december|"
              r"jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec")
 _OUT_YEAR_GLUED = re.compile(
-    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _MONTH_EN + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
+    r"(?<![a-z0-9_\-])(?:(?:fy|cy|q[1-4]|h[12]|" + _TEN_THANG_EN + r")[\-']?)?(?:19|20)\d{2}(?:q[1-4]|h[12])?(?![0-9_\-])"
     r"|\b(?:fy|cy)\s*'?\d{2}\b")
 
 # Moc thoi gian TUONG DOI chi la loi khi gan voi do moi / pham vi du lieu ("cap nhat den hom qua", "data up to
@@ -413,7 +413,7 @@ _FUTURE_SOFT = re.compile(r"\bmai\b(?!\s+mai)|\bsom\b(?!\s+(?:nhat|hon))|(?<!as\
 _FUTURE_AUX = re.compile(r"\bse\b|\bsap\b|du\s+kien|\bwill\b|'ll\b|\bgoing\s+to\b|\bshall\b|\bexpected\b|"
                          r"\bscheduled\b|예정|겠|될\s*것|할\s*것")
 _REL_WEAK = (r"\bnay\b|\bhien\s+(?:tai|nay)\b|\bbay\s+gio\b|\bluc\s+nay\b|\bnow\b|\bpresent\b|현재|지금|"
-             r"\b(?:" + _MONTH_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
+             r"\b(?:" + _TEN_THANG_EN + r")\b|\bthang\s+(?:gieng|hai|ba|tu|nam|sau|bay|tam|chin|muoi|chap)\b")
 # Chu the do moi: thieu no thi cau co "hom nay"/"today" la chao hoi, khong phai noi ve du lieu.
 _FRESH_SUBJ = re.compile(
     r"du\s+lieu|so\s+lieu|\bdl\b|kien\s+thuc|thong\s+tin|cap\s+nhat|dong\s+bo|\bdata\b|\bdataset|\bdatabase|"
@@ -502,73 +502,52 @@ def _widen_digits(src: str, start: int, end: int) -> str:
 # a question day. Bare years and bare numbers keep the verbatim rule.
 _DateValue = Tuple[Optional[int], int, Optional[int]]
 
-_MONTH_EN = {name: i + 1 for i, name in enumerate(
-    ("january", "february", "march", "april", "may", "june", "july",
-     "august", "september", "october", "november", "december"))}
-_MONTH_EN_ABBR = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "jun": 6, "jul": 7,
-                  "aug": 8, "sep": 9, "sept": 9, "oct": 10, "nov": 11, "dec": 12}
-_MONTH_WORD = "|".join(sorted(set(_MONTH_EN) | set(_MONTH_EN_ABBR), key=len, reverse=True))
-_DATE_ISO = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
-_DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*/\s*((?:19|20)\d{2})(?!\d)")
-_DATE_DM = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?!\d)")
-_DATE_VI = re.compile(r"(?:ngay\s+)?(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
-_DATE_VI_REV = re.compile(r"thang\s+(\d{1,2})\s+ngay\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
-_DATE_EN = re.compile(r"\b(" + _MONTH_WORD + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*((?:19|20)\d{2}))?")
-_DATE_EN_REV = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MONTH_WORD + r")(?:\s*,?\s*((?:19|20)\d{2}))?")
-_DATE_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c")
-_MONTH_VI = re.compile(r"\bthang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
-_MONTH_EN_RX = re.compile(r"\b(" + _MONTH_WORD + r")\b(?:\s+((?:19|20)\d{2}))?")
-_MONTH_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4")
 
+def _date_values(text: str, today: Optional[date] = None) -> List[Tuple[_DateValue, int, int]]:
+    """Date/month values in folded text, each with its span, read from the shared
+    time centre (time_expressions.hieu_thoi_gian) — this module keeps no date
+    pattern of its own (B64-0). A value is (day, month, year): day None for a
+    bare month, year None when the surface form names no year (the centre
+    resolves a year-less form to its most recent past occurrence; the echo law
+    in _same_day re-derives that year, so only a written year is kept here).
+    Weekday and time-window elements are not date values, and relative markers
+    are added separately by _relative_day_values."""
+    from app.planner import time_expressions as _time_expr
 
-def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
-    """Date/month values in folded text, each with its span. Day forms first so
-    a month-only form inside a full date does not add a second value."""
+    today = today or _today_vn()
     out: List[Tuple[_DateValue, int, int]] = []
-    covered: List[Tuple[int, int]] = []
-
-    def _add(value: _DateValue, start: int, end: int) -> None:
-        if value[0] is not None:
+    for el in _time_expr.hieu_thoi_gian(text, today):
+        if el.get("loai") != "moc" or not el.get("from") or not el.get("to"):
+            continue
+        key = str(el.get("key") or "")
+        if key == "time_window" or key == "ghep" or key.startswith("weekday"):
+            continue
+        detail = el.get("do_chi_tiet")
+        if detail not in ("ngay", "thang", "khoang"):
+            continue
+        start, end = el["span"]
+        named = re.search(r"(?:19|20)\d{2}", el.get("text") or "")
+        year = int(named.group(0)) if named else None
+        try:
+            first = date.fromisoformat(str(el["from"])[:10])
+            last = date.fromisoformat(str(el["to"])[:10])
+        except ValueError:
+            continue
+        if detail == "ngay":
             clock = re.match(r"[tT ]\d{1,2}:\d{2}(?::\d{2})?(?!\d)", text[end:])
             if clock:
                 end += clock.end()
-        if value[1] is None or not 1 <= value[1] <= 12:
-            return
-        if value[0] is not None and not 1 <= value[0] <= 31:
-            return
-        if any(start < ce and cs < end for cs, ce in covered):
-            return
-        covered.append((start, end))
-        out.append((value, start, end))
-
-    def _num(group: Any) -> Optional[int]:
-        return int(group) if group is not None else None
-
-    for m in _DATE_ISO.finditer(text):
-        _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
-    for m in _DATE_DMY.finditer(text):
-        _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_DM.finditer(text):
-        _add((_num(m.group(1)), _num(m.group(2)), None), m.start(), m.end())
-    for m in _DATE_VI.finditer(text):
-        _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_VI_REV.finditer(text):
-        _add((_num(m.group(2)), _num(m.group(1)), _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_EN.finditer(text):
-        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
-        _add((_num(m.group(2)), month, _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_EN_REV.finditer(text):
-        month = _MONTH_EN.get(m.group(2), _MONTH_EN_ABBR.get(m.group(2)))
-        _add((_num(m.group(1)), month, _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_KO.finditer(text):
-        _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
-    for m in _MONTH_VI.finditer(text):
-        _add((None, _num(m.group(1)), _num(m.group(2))), m.start(), m.end())
-    for m in _MONTH_EN_RX.finditer(text):
-        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
-        _add((None, month, _num(m.group(2))), m.start(), m.end())
-    for m in _MONTH_KO.finditer(text):
-        _add((None, _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
+            out.append(((first.day, first.month, year), start, end))
+        elif detail == "thang":
+            out.append(((None, first.month, year), start, end))
+        elif key == "date_range":
+            out.append(((first.day, first.month, year), start, end))
+            if last != first:
+                out.append(((last.day, last.month, year), start, end))
+        elif key in ("month_span", "since_month"):
+            out.append(((None, first.month, year), start, end))
+            if key == "month_span" and last != first:
+                out.append(((None, last.month, year), start, end))
     return out
 
 
@@ -655,9 +634,9 @@ def _only_echoes_question_numbers(reply: str, question: Any, today: Any = None) 
     stripped = _CODE_TOKEN.sub(" ", t)
     stripped = _LIST_NUM.sub(" ", stripped)
     today = today or _today_vn()
-    q_values = _date_values(q) + _relative_day_values(q, today)
-    reply_values = _date_values(t)
-    stripped_values = _date_values(stripped)
+    q_values = _date_values(q, today) + _relative_day_values(q, today)
+    reply_values = _date_values(t, today)
+    stripped_values = _date_values(stripped, today)
     found_any = False
     for rx, src in (( _OUT_PERIOD, t), (_OUT_WORDNUM, t), (_OUT_YEAR, stripped),
                     (_OUT_YEAR_GLUED, t), (_OUT_DATE, stripped)):

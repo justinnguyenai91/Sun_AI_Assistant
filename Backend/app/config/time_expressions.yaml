@@ -523,8 +523,11 @@ expressions:
   - key: day_text
     rule: day
     patterns:
-      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
-      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b']
+      vi: ['ng[aà]y\s*(?P<day>\d{1,2})\s*th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?',
+           'th[aá]ng\s*(?P<month>1[0-2]|0?[1-9])\s*ng[aà]y\s*(?P<day>\d{1,2})(?:\s*(?:n[aă]m\s*)?(?P<year>\d{4}))?']
+      en: ['\b(?P<month_name>january|february|march|april|june|july|august|september|october|november|december)\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*,\s*(?P<year>\d{4})\b',
+           '\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{4}))?\b',
+           '\b(?P<day>\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?(?:\s*,?\s*(?P<year>\d{4}))?\b']
 
   # ------------------------------------------------------ thang / quy / ngay
   # NAM dung TRUOC thang / quy (B64-5c): "nam 2026 thang 12", "cua 2025 quy 3", "in 2026 September".
@@ -570,7 +573,7 @@ expressions:
            # "T8/2026", "T08/2026" (B53b2); ranh gioi chu de ma line "LT8/2026" khong khop
            '(?<![a-z0-9])t(?P<month>1[0-2]|0?[1-9])\s*(?:[/-]\s*|(?<=\s)n[aă]m\s+)(?P<year>\d{4})\b']
       en: ['\b(?P<month_name>january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\.?\s*(?:,\s*)?(?P<year>\d{4})\b']
-      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월']
+      ko: ['(?P<year>\d{4})\s*년\s*(?P<month>1[0-2]|0?[1-9])\s*월(?!\s*\d{1,2}\s*일)']
   - key: month_last_year
     rule: month
     params: {year_offset: -1}
@@ -608,7 +611,9 @@ expressions:
       # ("3/9/2026 - 5 loi") van la ngay.
       vi: ['(?:ng[aà]y\s*)?(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})\s*/\s*(?P<month>\d{1,2})\s*/\s*(?P<year>\d{4})\b(?!@GACH@[a-z0-9])']
       en: ['(?<![a-z0-9]@GACH@)\b(?P<day>\d{1,2})/(?P<month>\d{1,2})/(?P<year>\d{4})\b(?!@GACH@[a-z0-9])',
-           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])']
+           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])',
+           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})/(?P<month>\d{1,2})/(?P<day>\d{1,2})\b(?!@GACH@[a-z0-9])',
+           '(?<![a-z0-9]@GACH@)\b(?P<year>\d{4})-(?P<month>\d{1,2})-(?P<day>\d{1,2})[Tt]\d{1,2}:\d{2}(?::\d{2})?(?!\d)']
       ko: ['(?P<year>\d{4})\s*년\s*(?P<month>\d{1,2})\s*월\s*(?P<day>\d{1,2})\s*일']
   # Thang KHONG TON TAI kem nam ("thang 13 nam 2026", "T0/2026", "2026-13") (B64-5 v5): neu khong
   # chan, muc nam ngay duoi lay "nam 2026" / "of 2026" va ra CA NAM — nguoi dung noi mot thang
@@ -786,8 +791,9 @@ expressions:
            # B65-8b S2: ngay tran DAU CAU ('15.10 ...') chi doc khi liền sau la het cau / dau cau / tu chi doi tuong MES /
            # ma co chu+so (CA01) — moi tu khac ('3.5 tan', '12.5 ngay', '7.5 kW') mo ho -> khong doc ngay (khong doan).
            '^(?<![\w./-])(?P<day>3[01]|[12]\d|0?[1-9])[/.](?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\.\d)(?=\s*(?:$|[,;:.?!)]|\d{1,2}[.:h]\d{2}\s*@GACH@\s*\d{1,2}[.:h]\d{2}(?![\w:.])|(?:line|ca|s[aả]n\s*l[uư][oơớờởỡợ]ng|l[oỗ]i|oee|po|stator|arm[a-z]|ass[a-z]|nh[iì]u|bao|c[oó]|ko|kh[oô]ng|th[eế]|n[aà]o|ch[aạ]y|d[uừ]ng|ok|v[aà]|h[oô]m)(?![^\W\d_])|[a-z]+\d\w*))(?!\s*(?:%|(?:ca(?!\s*(?:s[aá]ng|chi[eề]u|t[oố]i|[dđ][eê]m|[1-3](?!\d))(?![^\W\d_]))|kg|g|mg|mm|cm|m|km|ml|l|v|a|h|s|pcs|ea|rpm|hz|ohm|ver|version|rev|model|tri[eệ]u|ngh[iì]n|ng[aà]n|t[yỷ]|usd|vnd|[dđ][oồ]ng|l[aầ]n|gi[oờ]|ph[uú]t|gi[aâ]y|ng[uư][oờ]i|c[aá]i|chi[eế]c|m[eé]t)(?![^\W\d_])))(?!\s*(?:->|→|@GACH@|[dđ][eế]n|t[oớ]i|to)(?![^\W\d_])\s*(?:ng[aà]y\s*)?\d)']
-      en: ['\bon\s+(?P<day>\d{1,2})/(?P<month>\d{1,2})\b']
-      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일']
+      en: ['\b(?:on|for|by|before|after|since|until|from)\s+(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])(?!\s+of\b)']
+      ko: ['(?P<month>1[0-2]|0?[1-9])\s*월\s*(?P<day>\d{1,2})\s*일',
+           '(?<=[가-힣])\s*(?P<day>3[01]|[12]\d|0?[1-9])/(?P<month>1[0-2]|0?[1-9])(?![\w/-])']
   # "ngay 15-10": gach CHI sau chu "ngay" va chi khi ngay > thang (rule day, params gach: D <= M -> hoi lai, vi
   # "ngay 5-9" co the la ngay 5 den ngay 9; chu SP S2 chot hoi lai). Khong dinh "-so" ("ngay 15-10-2026") hay "/".
   - key: day_month_gach

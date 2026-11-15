@@ -114,6 +114,27 @@ for q, s, loc in GIU[:3]:
     check("khong cau hoi thi thay %r" % s, fr.guard_chat_reply(s, loc) == fr._FIXED[loc])
 
 
+# Dang bo sung o trung tam thoi gian (KHOAN-B58-THOIGIAN-V1): viet tat / dao EN,
+# dao VI, YYYY/MM/DD, KO co nam, va cau tra loi CO DAU tieng Viet (guard gap dau
+# ca cau hoi lan cau tra loi roi moi doc gia tri bang cung mot ham trung tam).
+GIU2 = [
+    (QEN, "Batch job support for Oct 6 is not available yet.", "en"),
+    (QEN, "Batch job support for 6 Oct is not available yet.", "en"),
+    (QEN, "Batch job support for October 6th is not available yet.", "en"),
+    (Q, "Minh chua ho tro xem batchjob hom qua khong nap kho ngay 2026/10/06.", "vi"),
+    (Q, "Minh chua ho tro xem batchjob thang 10 ngay 6.", "vi"),
+    (Q, "Mình chưa hỗ trợ xem batchjob hôm qua không nạp kho ngày 6 tháng 10.", "vi"),
+    (QKO, "2026\ub144 10\uc6d4 6\uc77c \ubc30\uce58\uc7a1 \uc801\uc7ac\ub294 \uc544\uc9c1 \uc9c0\uc6d0\ud558\uc9c0 \uc54a\uc2b5\ub2c8\ub2e4.", "ko"),
+]
+for q, s, loc in GIU2:
+    check("giu2 %r / %r" % (q, s), giu(q, s, loc), fr.guard_chat_reply(s, loc, q))
+THAY2 = [
+    (QEN, "Batch job support for Oct 7 is not available yet.", "en"),
+    (Q, "Minh chua ho tro xem batchjob ngay 2026/10/07.", "vi"),
+]
+for q, s, loc in THAY2:
+    check("thay2 %r / %r" % (q, s), thay(q, s, loc), fr.guard_chat_reply(s, loc, q))
+
 # ------------------------------------------------------------------ dot bien
 def mutant_detected(name, apply, undo, probe):
     apply()
