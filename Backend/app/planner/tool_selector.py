@@ -2227,6 +2227,15 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
+        if period.get("key") == "latest_day_with_data":
+            # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
+            # "latest" / "최근" read from the text. The 90-day window is already in
+            # args from/to above; mark time_result so the period gate (app.py
+            # _needs_period_question) does not ask back on a stale hoi_lai, and so
+            # the planner knows to filter the fetched rows to the nearest day with
+            # data (do_chi_tiet). Same overwrite precedent as _hieu_la_hom_nay below.
+            time_result = {"from": args["from"], "to": args["to"],
+                           "do_chi_tiet": "latest_day_with_data", "nguon": "moc"}
     else:
         args.pop("from", None)
         args.pop("to", None)

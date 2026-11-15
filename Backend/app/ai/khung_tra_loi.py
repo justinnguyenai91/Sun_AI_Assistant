@@ -468,6 +468,9 @@ _CAU: Dict[str, tuple] = {
     "screen_call_limit": _cau_chung("screen_call_limit"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
+    # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
+    "ngay_gan_nhat_co_du_lieu": _cau_chung("ngay_gan_nhat_co_du_lieu"),
+    "khong_co_du_lieu_90_ngay": _cau_chung("khong_co_du_lieu_90_ngay"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",

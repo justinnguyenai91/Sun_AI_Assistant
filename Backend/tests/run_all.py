@@ -84,6 +84,8 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
+    ("KHOAN-GAN-NHAT: ngay gan nhat co du lieu trong 90 ngay (GS E249, #3174/#3175)",
+     ["tests/test_latest_day_with_data.py"], ""),
     ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
      ["tests/test_kiem_bi_mat.py"], ""),
     ("1.4 aidev post-deploy probe (Tools/aidev_probe.py): login body email+password, no removeSession, login file kept, secret scan",
