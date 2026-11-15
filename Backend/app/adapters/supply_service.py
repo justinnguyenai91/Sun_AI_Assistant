@@ -550,11 +550,16 @@ class SupplyService:
                     factory: str, raw: str = "", scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Ton theo vat tu: trong kho / tren line / o nha cung cap.
 
-        The source comes from the frame scope only (ontology nguon_ton):
-        tren_line keeps the line column, ncc the supplier column, nxt keeps
-        only the warehouse column; no scope keeps every column. A scope set
-        keeps only the asked sources' columns. raw is kept for callers that
-        pass the question along, it never decides the source.
+        The source comes from the frame scope only (ontology nguon_ton).
+        A scope set keeps the union of the asked sources' columns
+        (nxt -> stock_qty, tren_line -> line_stock_qty, ncc ->
+        supplier_stock_qty) and keeps a row when at least one asked source
+        is non-zero; it never carries factory_stock_qty. One source, or no
+        source stated, keeps the current behaviour byte for byte (a single
+        tren_line still keeps stock_qty beside line_stock_qty). Rows sort by
+        the asked columns in ontology order: line, supplier, warehouse.
+        raw is kept for callers that pass the question along, it never
+        decides the source.
         """
         wh = self._stock_by_material(wh_rows)
         line = self._stock_by_material(line_rows)
@@ -568,52 +573,54 @@ class SupplyService:
         rows = []
         for m in mats:
             w, l, s = round(wh.get(m, 0.0), 2), round(line.get(m, 0.0), 2), round(sup.get(m, 0.0), 2)
-            if only_wh:
-                if not w:
-                    continue
-            elif not self._stock_keep(only_line, only_sup, l, s):
+            if not self._stock_keep(only_line, only_sup, l, s, only_wh, w):
                 continue
             row = {"material_code": m, "material_name": names.get(m, "")}
-            if only_wh:
+            if not sources:
+                # No source asked: every column, including the factory total.
                 row["stock_qty"] = w
+                row["line_stock_qty"] = l
+                row["supplier_stock_qty"] = s
+                # Factory total (warehouse + line); supplier stock stays separate.
+                row["factory_stock_qty"] = round(w + l, 2)
             else:
-                if not only_sup:
+                # Asked sources only, union of their columns; never factory_stock_qty.
+                if only_wh or (only_line and not only_sup):
                     row["stock_qty"] = w
-                if only_line or not only_sup:
+                if only_line:
                     row["line_stock_qty"] = l
-                if only_sup or not only_line:
+                if only_sup:
                     row["supplier_stock_qty"] = s
-                if not (only_line or only_sup):
-                    # Tong ton TAI NHA MAY; hang o NCC de rieng, khong cong vao.
-                    row["factory_stock_qty"] = round(w + l, 2)
             row["factoryCode"] = factory
             rows.append(row)
-        if only_wh:
-            keys: Tuple[str, ...] = ("stock_qty",)
-        elif not (only_line or only_sup):
-            keys = ("factory_stock_qty",)
+        if not sources:
+            keys: Tuple[str, ...] = ("factory_stock_qty",)
         else:
-            keys = self._stock_sort_keys(only_line, only_sup)
+            keys = self._stock_sort_keys(only_line, only_sup, only_wh)
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys))
         logger.info("[SUPPLY] ton kho %s: %d ma vat tu", factory, len(rows))
         return rows
 
     @staticmethod
-    def _stock_keep(only_line: bool, only_sup: bool, line_qty: float, sup_qty: float) -> bool:
-        """Giu dong khong: hoi ca line lan NCC -> can MOT trong hai khac 0, khong phai ca hai."""
-        if only_line and only_sup:
-            return bool(line_qty or sup_qty)
-        if only_line:
-            return bool(line_qty)
-        if only_sup:
-            return bool(sup_qty)
-        return True
+    def _stock_keep(only_line: bool, only_sup: bool, line_qty: float, sup_qty: float,
+                    only_wh: bool = False, wh_qty: float = 0.0) -> bool:
+        """Keep a row when at least one asked source is non-zero; no source asked keeps every row."""
+        if not (only_line or only_sup or only_wh):
+            return True
+        return bool((line_qty if only_line else 0.0) or (sup_qty if only_sup else 0.0)
+                    or (wh_qty if only_wh else 0.0))
 
     @staticmethod
-    def _stock_sort_keys(only_line: bool, only_sup: bool) -> Tuple[str, ...]:
-        if only_line and only_sup:
-            return ("line_stock_qty", "supplier_stock_qty")
-        return ("line_stock_qty",) if only_line else ("supplier_stock_qty",)
+    def _stock_sort_keys(only_line: bool, only_sup: bool, only_wh: bool = False) -> Tuple[str, ...]:
+        """Sort keys in ontology order of the asked sources: line, supplier, warehouse."""
+        keys = []
+        if only_line:
+            keys.append("line_stock_qty")
+        if only_sup:
+            keys.append("supplier_stock_qty")
+        if only_wh:
+            keys.append("stock_qty")
+        return tuple(keys) if keys else ("supplier_stock_qty",)
 
     def _view_stock_dw(self, dw_rows: List[Dict[str, Any]], factory: str, raw: str = "",
                        scope: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
@@ -644,27 +651,24 @@ class SupplyService:
             row[c] = round(row[c] + r["closing_qty"], 2)
         rows = []
         for row in grouped.values():
-            if only_wh:
-                if not row["stock_qty"]:
-                    continue
-                row.pop("line_stock_qty")
-                row.pop("supplier_stock_qty")
-            else:
-                if not self._stock_keep(only_line, only_sup, row["line_stock_qty"], row["supplier_stock_qty"]):
-                    continue
-                if only_sup:
+            if not self._stock_keep(only_line, only_sup, row["line_stock_qty"],
+                                    row["supplier_stock_qty"], only_wh, row["stock_qty"]):
+                continue
+            if sources:
+                # Asked sources only, union of their columns (a single line
+                # keeps the warehouse column as before; no factory_stock_qty here).
+                if not (only_wh or (only_line and not only_sup)):
                     row.pop("stock_qty")
-                    if not only_line:
-                        row.pop("line_stock_qty")
-                if only_line and not only_sup:
+                if not only_line:
+                    row.pop("line_stock_qty")
+                if not only_sup:
                     row.pop("supplier_stock_qty")
             row["factoryCode"] = factory
             rows.append(row)
-        if only_wh:
-            keys: Tuple[str, ...] = ("stock_qty",)
+        if sources:
+            keys: Tuple[str, ...] = self._stock_sort_keys(only_line, only_sup, only_wh)
         else:
-            keys = (self._stock_sort_keys(only_line, only_sup) if (only_line or only_sup)
-                    else ("stock_qty", "line_stock_qty"))
+            keys = ("stock_qty", "line_stock_qty")
         rows.sort(key=lambda r: tuple(-(r.get(k) or 0) for k in keys) + (r["material_code"], r["unit"]))
         return rows
 

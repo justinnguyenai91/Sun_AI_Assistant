@@ -2075,7 +2075,7 @@ def frame_scope_params(khung: Any, tool: Any) -> Dict[str, Any]:
             if not isinstance(values, dict):
                 continue
             raw_value = entry.get("gia_tri")
-            if isinstance(raw_value, list) and spec.get("da_tri"):
+            if isinstance(raw_value, list) and spec.get("multi_value"):
                 # Declared multi-value key: map every stated value to its API code.
                 codes = []
                 for _item in raw_value:

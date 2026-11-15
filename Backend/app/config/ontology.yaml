@@ -1570,7 +1570,7 @@ khung:
                               tang_ca: D001008, ca_ngay: null, ca_dem: null}}
     dang_chay:     {cong_cu: [lich_san_xuat], gia_tri: {da_bat_dau: actualStartTime},
                     phrases: {da_bat_dau: [đang chạy, dang chay, running, in process, in-process, "진행 중", "진행중"]}}
-    nguon_ton:     {cong_cu: [ton_kho], da_tri: true, gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
+    nguon_ton:     {cong_cu: [ton_kho], multi_value: true, gia_tri: {tren_line: line-stock-report, ncc: supplier-stock-report,
                                                   nxt: stock-closing-report},
                     phrases: {tren_line: [trên line, tren line, tồn line, ton line, line stock, "라인 재고"],
                               ncc: [nhà cung cấp, nha cung cap, ncc, supplier, "협력사 재고", "공급사 재고"],

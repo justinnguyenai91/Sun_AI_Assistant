@@ -677,12 +677,12 @@ def _warn_scope_value_dropped(khoa: str) -> None:
         logger.exception("[HieuCau] could not record the dropped-scope note for %s", khoa)
 
 
-def _la_da_tri(muc: Any) -> bool:
-    """A scope key declared multi-value in ontology (da_tri: true) may hold a set of values."""
-    return isinstance(muc, dict) and bool(muc.get("da_tri"))
+def _is_multi_value(muc: Any) -> bool:
+    """A scope key declared multi-value in ontology (multi_value: true) may hold a set of values."""
+    return isinstance(muc, dict) and bool(muc.get("multi_value"))
 
 
-def _tim_gia_tri_phrases(muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
+def _match_phrase_values(muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str, str]:
     """Phrase matches of one scope key on the question: {value: span}, ontology order."""
     found: Dict[str, str] = {}
     if not isinstance(muc, dict) or not isinstance(muc.get("phrases"), dict):
@@ -699,7 +699,7 @@ def _tim_gia_tri_phrases(muc: Any, cau_chuan: str, cau_bo_dau: str) -> Dict[str,
     return found
 
 
-def _chuan_hoa_tap(gia_tri: Any, muc: Any) -> Optional[Any]:
+def _normalize_value_set(gia_tri: Any, muc: Any) -> Optional[Any]:
     """A multi-value entry as one value or a set: a single valid value stays a string."""
     if not isinstance(muc, dict):
         return None
@@ -732,7 +732,7 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
         if tool not in _chuoi_list(muc.get("cong_cu")):
             continue
         g = gt.get("gia_tri")
-        if isinstance(g, list) and _la_da_tri(muc):
+        if isinstance(g, list) and _is_multi_value(muc):
             # Multi-value key, the model stated a set: keep every catalogue value it names.
             vals = []
             for item in g:
@@ -742,7 +742,7 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
                     resolved = _phrase_scope_value(item, muc.get("phrases"), {str(x) for x in (muc.get("gia_tri") or {})})
                     if resolved is not None:
                         vals.append(resolved)
-            g = _chuan_hoa_tap(vals, muc)
+            g = _normalize_value_set(vals, muc)
             if g is None:
                 _warn_scope_value_dropped(khoa)
                 continue
@@ -791,25 +791,25 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             continue
         if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
             continue
-        found = _tim_gia_tri_phrases(muc, cau_chuan, cau_bo_dau)
+        found = _match_phrase_values(muc, cau_chuan, cau_bo_dau)
         if len(found) == 1:
             g, nv = next(iter(found.items()))
             out[khoa] = {"gia_tri": g, "nguyen_van": nv}
-        elif len(found) > 1 and _la_da_tri(muc):
+        elif len(found) > 1 and _is_multi_value(muc):
             # Multi-value key: the question states a set, keep every matched value.
             ordered = [str(x) for x in (muc.get("gia_tri") or {}) if str(x) in found]
             out[khoa] = {"gia_tri": ordered, "nguyen_van": [found[x] for x in ordered]}
     # Multi-value keys: the question may state a second value the model did not
     # (the model stated one). The stated set wins over the single model value.
     for khoa, muc in danh_muc.items():
-        if not isinstance(khoa, str) or not _la_da_tri(muc) or khoa not in out:
+        if not isinstance(khoa, str) or not _is_multi_value(muc) or khoa not in out:
             continue
         if tool not in _chuoi_list(muc.get("cong_cu")) or not isinstance(muc.get("phrases"), dict):
             continue
         entry = out[khoa]
         if not isinstance(entry, dict) or not isinstance(entry.get("gia_tri"), str):
             continue
-        found = _tim_gia_tri_phrases(muc, cau_chuan, cau_bo_dau)
+        found = _match_phrase_values(muc, cau_chuan, cau_bo_dau)
         stated = {str(x) for x in (muc.get("gia_tri") or {}) if str(x) in found}
         stated.add(entry["gia_tri"])
         if len(stated) > 1:
@@ -835,8 +835,8 @@ def _pham_vi(v: Any, danh_muc: dict, tool: Optional[str], khung_truoc: Any, cau_
             if tool not in _chuoi_list(muc.get("cong_cu")):
                 continue
             g_truoc = muc_truoc.get("gia_tri")
-            if isinstance(g_truoc, list) and _la_da_tri(muc):
-                g_tap = _chuan_hoa_tap(g_truoc, muc)
+            if isinstance(g_truoc, list) and _is_multi_value(muc):
+                g_tap = _normalize_value_set(g_truoc, muc)
                 if g_tap is not None:
                     out[khoa] = {"gia_tri": g_tap}
                 continue
