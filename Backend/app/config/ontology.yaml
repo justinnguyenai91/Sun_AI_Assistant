@@ -805,6 +805,24 @@ metrics:
     # B09d2h: totalPlanQty = cot cua dong da gom (prod.stat.line/...): order_by plan_qty ghep vao day.
     source_fields: [planQty, plan_qty, targetQty, target_qty, totalPlanQty]
 
+  unreceived_docs:
+    canonical: unreceived_docs
+    synonyms:
+      - chưa nhập
+      - chua nhap
+      - chưa nhập kho lần nào
+      - chua nhap kho lan nao
+      - not yet received
+      - not received yet
+      - unreceived documents
+      - 미입고
+    unit: docs
+    rollup: count
+    entity: goods_receipt
+    precision: 0
+    missing_as_zero: true
+    source_fields: [docs_not_received]
+
   actual_production_qty:
     canonical: actual_production_qty
     synonyms:
@@ -1435,6 +1453,12 @@ khung:
     screen_call_limit: {vi: "Sun đã dừng đọc thêm dữ liệu vì câu hỏi này đã dùng hết giới hạn 3 lượt gọi MES; phần chưa đọc được không được bỏ qua lặng lẽ — bạn hỏi tiếp phần còn lại trong câu mới giúp Sun.", en: "Sun stopped reading more data because this question already used its limit of 3 MES calls; the unread part was not silently skipped — please ask for the rest in a new question.", ko: "이 질문은 MES 호출 한도인 3회를 이미 사용했기 때문에 Sun은 데이터 읽기를 중단했습니다. 읽지 못한 부분을 조용히 건너뛰지 않았으니, 나머지는 새 질문으로 물어봐 주세요."}
     # KHOAN-410A (4.10a): how-to question with no knowledge source yet -> one fixed sentence, never an LLM guess.
     chua_co_tri_thuc: {vi: "Nội dung này đang được cập nhật, Sun sẽ trả lời bạn sau.", en: "This content is being updated. Sun will answer you later.", ko: "이 내용은 현재 업데이트 중입니다. Sun이 나중에 답변해 드리겠습니다."}
+    # KHOAN-GAN-NHAT (GS E249): the nearest day WITH DATA (searched back at most 90 days),
+    # and the empty case. %(ngay)s = ISO date of that day.
+    nearest_day_with_data: {vi: "Ngày gần nhất có dữ liệu: %(day)s.", en: "Nearest day with data: %(day)s.", ko: "데이터가 있는 가장 최근 날짜: %(day)s."}
+    no_matching_data_in_90_days: {vi: "Không có dữ liệu khớp trong 90 ngày gần nhất.", en: "No matching data in the last 90 days.", ko: "최근 90일 동안 일치하는 데이터가 없습니다."}
+    # KHOAN-GAN-NHAT-V4 (GS E266): latest trong ky ghi ro ma trong ky rong. %(ky)s = ten ky theo nhan_ky.
+    no_matching_data_in_period: {vi: "Không có dữ liệu khớp trong %(ky)s.", en: "No matching data in %(ky)s.", ko: "%(ky)s 안에 일치하는 데이터가 없습니다."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
     # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
     # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =
@@ -1625,6 +1649,7 @@ khung:
     - "start of week/month/quarter/year: ky_lich with vi_tri=nay"
     - "weekday name (Monday, Tuesday): ky_lich don_vi=tuan vi_tri=nay"
     - "counted past span (last 2 weeks, last 1 month): gan_day, so_nguyen_van keeps its unit"
+    - "bare latest with no number (gan nhat, latest, choegeun gyeolgwa): latest_day_with_data"
     - "morning until now (sang gio, this morning): trong_ngay bat_dau=dau_ca ket_thuc=bay_gio"
     - "hour with day-part (6h sang, 7am, 8am): bat_dau=gio, copy the whole hour phrase"
     - "before last (the month before last, hom kia): vi_tri=truoc_nua"
@@ -1719,6 +1744,15 @@ khung:
         - {text: "sản lượng từ 3/11 đến 9/11 của nhà máy", frame: {kieu: khoang, nguyen_van: "từ 3/11 đến 9/11", tu: {kieu: ngay_ten, nguyen_van: "3/11", ngay_nguyen_van: "3/11"}, den: {kieu: ngay_ten, nguyen_van: "9/11", ngay_nguyen_van: "9/11"}}}
         - {text: "output from March to May at the factory", frame: {kieu: khoang, nguyen_van: "from March to May", tu: {kieu: ngay_ten, nguyen_van: "March", thang_nguyen_van: "March"}, den: {kieu: ngay_ten, nguyen_van: "May", thang_nguyen_van: "May"}}}
         - {text: "3월부터 5월까지 생산량", frame: {kieu: khoang, nguyen_van: "3월부터 5월까지", tu: {kieu: ngay_ten, nguyen_van: "3월", thang_nguyen_van: "3월"}, den: {kieu: ngay_ten, nguyen_van: "5월", thang_nguyen_van: "5월"}}}
+    # KHOAN-GAN-NHAT (GS E249): bare latest with no number = the nearest DAY WITH DATA
+    # (search back at most 90 days; the day is picked only after data is fetched). Not a
+    # counted span (gan_day needs a number) and not a calendar unit (ky_lich).
+    latest_day_with_data:
+      nguyen_van_cho_phep: [nguyen_van]
+      examples:
+        - {text: "kết quả kiểm tra PQC gần nhất của nhà máy TMS", frame: {kieu: latest_day_with_data, nguyen_van: "gần nhất"}}
+        - {text: "latest PQC inspection results at TMS", frame: {kieu: latest_day_with_data, nguyen_van: "latest"}}
+        - {text: "TMS 공장 최근 PQC 검사 결과", frame: {kieu: latest_day_with_data, nguyen_van: "최근"}}
     khong_co: {nguyen_van_cho_phep: [nguyen_van]}
     khong_ro: {nguyen_van_cho_phep: [nguyen_van]}
   # 3.2-G2v2: entity cua cong cu da chon -> loai_so cho tang 2 doi_moc. Chi cac entity chac chan thuoc

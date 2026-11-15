@@ -84,7 +84,7 @@ def sach(s):
 
 # ============================================================================ K. ky_theo_hom_nay
 def phan_k():
-    theo = {"to_date", "last_n", "since_month", "fixed", "weekday", "after_day"}
+    theo = {"to_date", "last_n", "since_month", "fixed", "weekday", "after_day", "latest_day_with_data"}
     rules = {}
     for e in te._load()["entries"]:
         rules.setdefault(e["key"], set()).add(e["rule"])
