@@ -130,44 +130,6 @@ def _code_name(obj: Any) -> str:
     return str(obj or "")
 
 
-def _cancelled_statuses() -> set:
-    """Status values that mark a cancelled GR/GI document, from lookup.yaml.
-
-    lookup.yaml prod_status is the single source of the code -> name map;
-    both the code and the name are returned because a normalized row's
-    status may carry either one. GR_GI_STATUSES does not request the
-    cancelled code from MES, so cancelled documents normally never reach
-    this service; the set is a guard for when MES returns one anyway.
-    """
-    try:
-        from app.yaml_chat import nap_chat
-
-        path = os.path.join(os.path.dirname(__file__), "..", "config", "lookup.yaml")
-        with open(path, encoding="utf-8") as handle:
-            doc = nap_chat(handle) or {}
-    except OSError:
-        return set()
-    prod = doc.get("prod_status") if isinstance(doc, dict) else None
-    out = set()
-    if isinstance(prod, dict):
-        for code, name in prod.items():
-            if str(name).strip().upper() == "CANCELLED":
-                out.add(str(code).strip().upper())
-                out.add(str(name).strip().upper())
-    return out
-
-
-def _not_received(row: dict, cancelled: set) -> bool:
-    """GS E264 (warehouse law I.Q14): a planned GR/GI document that has not
-    been received/issued even once has actual_qty None or 0; the PLANNED
-    status is NOT a criterion (it is unreliable), and cancelled documents
-    are excluded by their status."""
-    actual = row.get("actual_qty")
-    if actual is not None and actual != 0:
-        return False
-    return str(row.get("status") or "").strip().upper() not in cancelled
-
-
 def _safe_name(v: Any) -> str:
     """B89: ten doi tac (chuoi, strip hai dau); so/dict/None/... -> ''."""
     if isinstance(v, str):
@@ -392,7 +354,6 @@ class WhService:
         dims = [d for d in dims if d in allowed] or [d for d in ("type", "partner_type") if d in allowed][:1] or ["month"]
         if "month" not in dims and "date" not in dims:
             dims = dims + ["month"]
-        cancelled = _cancelled_statuses()
         out = []
         for k, g in sorted(self._bucket(rows, dims).items()):
             plan, act = _tong(g, "plan_qty"), _tong(g, "actual_qty")
@@ -402,7 +363,6 @@ class WhService:
             row = dict(zip(dims, k))
             row.update({
                 "docs": len(g),
-                "docs_not_received": sum(1 for x in g if _not_received(x, cancelled)),
                 "plan_qty": None if plan is None else round(plan, 1),
                 "actual_qty": None if act is None else round(act, 1),
                 "fulfillment_pct": round(ba / bp * 100, 2) if bp else None,
@@ -571,16 +531,6 @@ class WhService:
 
         for r in result:
             r.setdefault("factoryCode", factory)
-        # GS E264: when the plan asked for the unreceived-documents metric,
-        # state its total as one answer sentence (key wh_unreceived_docs in
-        # khung_tra_loi); the figure comes from the docs_not_received column.
-        # KHOAN-3258 V3: the asked metric is read from "metrics" OR from the
-        # plan's own "frame_metrics" field (DecisionEngine carries the
-        # frame's asked metrics there, since a metric the default template
-        # already provides never enters "metrics", R-1BF Q3).
-        _asked = [str(m) for m in (plan.get("metrics") or [])] + [str(m) for m in (plan.get("frame_metrics") or [])]
-        if view in ("gr", "gi") and "unreceived_docs" in _asked:
-            data_notes.ghi_cau("wh_unreceived_docs", n=sum(int(r.get("docs_not_received") or 0) for r in result))
         return result
 
 

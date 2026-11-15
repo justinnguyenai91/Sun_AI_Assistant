@@ -369,16 +369,6 @@ _LD_KHUNG_GIO_HOM_NAY = ("B65-8 L2: khung gio 'tu luc 19h04 den 20h04' khong kem
                          "khong thay ky -> coi nhu khong co thoi gian / xa giao); co ky thi la tin hieu YEU 'followup' "
                          "nhu cac cau co ngay ro (_LD_HOI_TIEP).")
 
-_LD_LATEST_DATE = ("'What is the latest date in the data?' hoi ve do moi du lieu: 'latest' khop muc "
-                   "latest_day_with_data cua bo doc trung tam (GAN-NHAT, GS E249) nen co_tg=True (regex cu "
-                   "khong biet 'latest' nen coi nhu khong co ky). Cung cum do lam _dau_hieu_hoi_tiep tra True "
-                   "(tin hieu YEU: moi cau co cum thoi gian trung tam deu la 'followup', khong chi cau co "
-                   "dau hieu hoi tiep 'the con / what about') -> cuong_do='followup', nghia la 'co the la cau "
-                   "du lieu, rewriter phai xac nhan truoc khi goi planner', khong phai 'cau nay phu thuoc "
-                   "ngu canh luot truoc' (cung lop _LD_HOI_TIEP).")
-
-
-
 _LD_THANG_SAU = ("B65-8b: 'thang sau' / 'tuan sau' / 'ngay mai' nay la ky TUONG LAI doc duoc (next_month...), regex cu khong "
                  "biet nen coi cau goc la KHONG co ky. Co ky thi cong cu chon theo ky va bao 'chua toi' (khong goi MES).")
 LECH_CO_LY_DO = {
@@ -409,8 +399,6 @@ LECH_CO_LY_DO = {
         _LD_KHUNG_GIO_HOM_NAY,
     "hoi_tiep|kiểm tra giúp a máy airleak test 1 từ lúc 19h04 đến 20h04 có bao nhiêu số serial lên hệ thống|-":
         _LD_KHUNG_GIO_HOM_NAY,
-    "co_tg|What is the latest date in the data?|-": _LD_LATEST_DATE,
-    "hoi_tiep|What is the latest date in the data?|-": _LD_LATEST_DATE,
 }
 
 

@@ -2219,23 +2219,6 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
         # data period: it never becomes from/to for a danh_muc turn.
         period = None
         _hieu_la_hom_nay = False
-    # KHOAN-GAN-NHAT-V3 (LOI 3): khung LLM noi latest nhung CAU HOI co ky ghi ro
-    # (nguyen_van cua khung chi la cum ngan "gan nhat") -> ky ghi ro thang.
-    # doi_moc chi thay nguyen_van, reconcile moi thay ca cau; sua o mot cho nay.
-    if (isinstance(moc_bat, dict) and moc_bat.get("do_chi_tiet") == "latest_day_with_data"
-            and not _dm_no_period):
-        _p_ro = time_expressions.find(str(text))
-        if (isinstance(_p_ro, dict) and _p_ro.get("key") not in (None, "latest_day_with_data", "time_window")
-                and _p_ro.get("from") and _p_ro.get("to")):
-            # KHOAN-GAN-NHAT-V4 (GS E266): cau co ky ghi ro + "gan nhat" -> ngay gan nhat
-            # co du lieu TRONG KY DO. Giu do_chi_tiet latest_day_with_data (de planner loc
-            # ve ngay lon nhat), cua so = ky ghi ro cat toi hom nay bang _cut_open_period
-            # (cung luat cat ky mo nhu duong period); latest_within giu key cua ky.
-            _cat_ro = _cut_open_period({"from": _p_ro["from"], "to": _p_ro["to"]}, plan, tool, reg)
-            moc_bat = {"from": str(_cat_ro["from"])[:10], "to": str(_cat_ro["to"])[:10],
-                       "do_chi_tiet": "latest_day_with_data", "nguon": "moc",
-                       "latest_within": str(_p_ro["key"])}
-            time_result = dict(moc_bat)
     if moc_bat and not _dm_no_period:
         args["from"], args["to"] = str(moc_bat["from"])[:10], str(moc_bat["to"])[:10]
     elif period:
@@ -2244,15 +2227,6 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
-        if period.get("key") == "latest_day_with_data":
-            # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
-            # "latest" / "최근" read from the text. The 90-day window is already in
-            # args from/to above; mark time_result so the period gate (app.py
-            # _needs_period_question) does not ask back on a stale hoi_lai, and so
-            # the planner knows to filter the fetched rows to the nearest day with
-            # data (do_chi_tiet). Same overwrite precedent as _hieu_la_hom_nay below.
-            time_result = {"from": args["from"], "to": args["to"],
-                           "do_chi_tiet": "latest_day_with_data", "nguon": "moc"}
     else:
         args.pop("from", None)
         args.pop("to", None)
@@ -3419,6 +3393,28 @@ def _top_order_by(plan: dict) -> Optional[Dict[str, str]]:
         return None
     return {"field": metric, "direction": "asc" if chieu == "tang" else "desc"}
 
+_EQUIPMENT_CODE_RE = re.compile(r"^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*$")
+
+
+def _equipment_code_value(value) -> Optional[str]:
+    """The equipment value as a machine CODE, or None when it is a name phrase.
+
+    A real equipment code is one token of letters/digits/hyphens carrying at
+    least one letter and one digit (TMS-022-0001, STA0101). A name phrase has
+    whitespace or non-code characters ("MAY PLASMA 1", "MÁY PLASMA 1",
+    "machine plasma 1", Korean name phrases) and must never become the exact
+    equipmentCode row filter: it would match no row and read as "no data".
+    Name phrases stay in params["equipment"] / the frame objects for the
+    machine resolver, exactly as before. When unsure, return None (no filter).
+    """
+    v = str(value or "").strip()
+    if not v or any(ch.isspace() for ch in v) or not _EQUIPMENT_CODE_RE.match(v):
+        return None
+    if not any(ch.isalpha() for ch in v) or not any(ch.isdigit() for ch in v):
+        return None
+    return v.upper()
+
+
 # ------------------------------------------------- doi sang ke hoach cua planner
 def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
     """Ghep thanh dung dinh dang ma DecisionEngine dang nhan (khong doi phia duoi).
@@ -3444,7 +3440,9 @@ def to_semantic_plan(plan: dict, user_input: str) -> Dict[str, Any]:
         params["equipment"] = args["equipment"]
         # B53e2: bo loc dong (apply_scope_filters) chi doc khoa equipmentCode -> "equipment" mot minh khong loc gi.
         # Chi khi ma co nguyen trong cau (nguoi dung go / app.py thay "may do"): ma LLM tu bia loc ra 0 dong.
-        _eq = str(args["equipment"]).strip().upper()
+        # KHOAN-PLASMA-MA: chi MA MAY that (token chu+so+gach, khong khoang trang) moi thanh equipmentCode;
+        # cum ten ("MAY PLASMA 1" khi LLM bo dau) giu o params["equipment"] cho bo phan giai may, khong loc dong.
+        _eq = _equipment_code_value(args["equipment"])
         if _eq and re.search(r"(?<![\w\-])" + re.escape(_eq) + r"(?![\w\-])", str(user_input or ""), re.IGNORECASE):
             params["equipmentCode"] = _eq
     if args.get("top"):
