@@ -165,15 +165,17 @@ def named_cases():
             check("catalog miss sentence in %s names CMP and uses the new key" % loc,
                   "CMP" in s_loc and s_loc == cau_or("kg_catalog_not_found", loc, typed="CMP"), s_loc)
 
-        # 2) No-endpoint type (model): unchecked sentence, lookup never called.
+        # 2) No-endpoint type (model) with a filter key: GS E249 (3) runs the query with the
+        # filter unchecked instead of asking back (answer-side checks: test_g3_unchecked_filter).
         state["calls"] = 0
         set_frame([{"nguyen_van": "CMP", "loai": "model"}])
         r = call("san luong model CMP")
         s = sentence_of(r)
-        check("no-endpoint type keeps the ask-back code", code_of(r) == "ma_go_khong_danh_muc", str(r))
-        check("no-endpoint sentence names the typed element", "CMP" in s, s)
-        check("no-endpoint sentence says Sun could not check it",
-              s == cau_or("kg_catalog_unchecked", "vi", typed="CMP") and "ch\u01b0a ki\u1ec3m tra \u0111\u01b0\u1ee3c" in s, s)
+        check("no-endpoint type with a filter key no longer asks back", code_of(r) != "ma_go_khong_danh_muc", str(r))
+        check("no-endpoint type carries CMP as an unchecked filter",
+              (r.get("ma_go") or {}).get("CMP") == "modelCode" and (r.get("ma_go_nguon") or {}).get("CMP") == "unchecked", str(r))
+        check("no-endpoint sentence is not the old unchecked ask-back",
+              s != cau_or("kg_catalog_unchecked", "vi", typed="CMP"), s)
         check("no-endpoint sentence differs from the not-found sentence",
               s != cau_or("kg_catalog_not_found", "vi", typed="CMP"), s)
         check("no-endpoint branch never calls the live lookup", state["calls"] == 0, str(state))
