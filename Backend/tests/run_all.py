@@ -1964,6 +1964,7 @@ UNIT = [
     ("KHOAN-DANHMUC-TEN — G3 catalogue sentences name the typed element (not-found via MES / no endpoint)", ["tests/test_g3_catalog_named.py"], ""),
     ("KHOAN-LOC-CHUA-KIEM — G3 filter key without a catalogue endpoint runs unchecked and is verified row by row (GS E249 (3))", ["tests/test_g3_unchecked_filter.py"], ""),
     ("KHOAN-LOC-CHUA-KIEM V2 — wh views filter mapped filter keys locally on normalized rows and keep the field in dims (GS E253)", ["tests/test_wh_unchecked_local_filter.py"], ""),
+    ("KHOAN-3258-CHUANHAP-V1 — unreceived_docs: planned GR/GI documents with actual_qty null/0, cancelled excluded (GS E264)", ["tests/test_unreceived_docs.py"], ""),
     # MUSE-51-G2 (02/11): design 5.1 sections 3.3/3.4 - organisation frame kinds (plant/team/group/part)
     # resolve through node_resolver, frame nha_may resolved to API codes / B headquarters, flags off byte-identical
     ("MUSE-51-G2 — 5.1 frame organisation kinds + resolved factory (A11-A15)",

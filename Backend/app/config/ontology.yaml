@@ -805,6 +805,24 @@ metrics:
     # B09d2h: totalPlanQty = cot cua dong da gom (prod.stat.line/...): order_by plan_qty ghep vao day.
     source_fields: [planQty, plan_qty, targetQty, target_qty, totalPlanQty]
 
+  unreceived_docs:
+    canonical: unreceived_docs
+    synonyms:
+      - chưa nhập
+      - chua nhap
+      - chưa nhập kho lần nào
+      - chua nhap kho lan nao
+      - not yet received
+      - not received yet
+      - unreceived documents
+      - 미입고
+    unit: docs
+    rollup: count
+    entity: goods_receipt
+    precision: 0
+    missing_as_zero: true
+    source_fields: [docs_not_received]
+
   actual_production_qty:
     canonical: actual_production_qty
     synonyms:
