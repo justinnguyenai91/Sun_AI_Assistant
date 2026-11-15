@@ -439,6 +439,14 @@ def _b64_5_doi_co_chu_dich(s, d, a, b):
         # tha moi hoi_lai nen che dung loi nay.
         ds = te.hieu_thoi_gian(s, d)
         return any(x["loai"] == "hoi_lai" and not _chia_cua_moc_ro(x, ds) for x in ds)
+    # Q11/GAN-NHAT (P7 brief, 15/11/2026): a bare "moi nhat / gan nhat / latest /
+    # most recent" cluster with no other explicit period is the most recent day
+    # with matching records, at most 90 days back. The old find (7c7fb58) has no
+    # latest_day_with_data entry so it returns None; the new find returns the Q11
+    # period. Exempt only when the old result is None (so no old period is hidden)
+    # and the new one is latest_day_with_data.
+    if a is None and b is not None and b["key"] == "latest_day_with_data":
+        return True
     k, t = b["key"], b["text"]
     if k in ("week_iso", "week_iso_range"):
         return True

@@ -743,6 +743,31 @@ def _bo_khop(e: dict, t: str, m, co_dau: Optional[bool]) -> bool:
     return not co_dau or _bo_nay_rieng(t, m)
 
 
+def _moi_nhat_la_thu_tu(t: str, m) -> bool:
+    """Is this "moi nhat / gan nhat / latest / most recent" cluster an ordering or
+    a pick of the N most recent items, rather than a time period (Q11)?
+
+    Structural context around the cluster only, no sentence list: the cluster
+    starts mid-word ("ngan nhat" = shortest step, not "gan nhat"); an ordering
+    word follows it right away ("truoc", "theo", "first", "call last"); a count
+    follows it right away ("most recent 3 lines"); a bare count stands in the two
+    words before it ("12 tin moi nhat", "2 lan gan nhat"); or an ordering word
+    sits near it ("sap xep", "thu tu", "sort", "order", "top"). A bare cluster on
+    its own ("du lieu moi nhat ngay nao", "What is the latest date in the data?")
+    stays a Q11 period."""
+    s, en = m.start(), m.end()
+    if s > 0 and t[s - 1].isalpha():
+        return True
+    sau = t[en:en + 12].strip().lower()
+    if sau.startswith(("truoc", "theo", "first", "call last")) or (sau[:1] and sau[0].isdigit()):
+        return True
+    truoc = t[max(0, s - 16):s].strip().lower()
+    if any(w.isdigit() for w in truoc.split()[-2:]):
+        return True
+    vung = " " + t[max(0, s - 40):en + 40].lower() + " "
+    return any(k in vung for k in (" sap xep ", " thu tu ", " sort ", " order ", " top "))
+
+
 # ------------------------------------------------------------------ khung gio (B65-8 L2)
 def _gio_phut(h, mi, ap, b) -> Optional[tuple]:
     """(gio, phut) 24h tu nhom regex; sai (25h, 19:75, 13pm) -> None."""
@@ -1283,6 +1308,8 @@ def _find(text: str, today: date) -> Optional[Dict[str, Any]]:
                 continue
             if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                 return None                       # cau dang khoang ma khong doc duoc -> hoi lai
+            if e["key"] == "latest_day_with_data" and _moi_nhat_la_thu_tu(t, m):
+                continue                          # latest cluster only orders / picks N items: not a Q11 period
             r = _tinh(e, m, today)
             if r is _HOI_LAI:
                 # B65-8: cum hoi lai co the bi hieu_thoi_gian bo sau khi xet ca cau ("ma Q1-Q2" kem ngay ro) -> khi
@@ -1543,8 +1570,9 @@ def hieu_thoi_gian(cau: str, today: Optional[date] = None) -> List[Dict[str, Any
             for m in pat.finditer(t):
                 khop = True
                 s, en = m.span()
-                if en <= s or any(phu[s:en]) or _bo_khop(e, t, m, co_dau):
-                    continue
+                if en <= s or any(phu[s:en]) or _bo_khop(e, t, m, co_dau) or \
+                        (e["key"] == "latest_day_with_data" and _moi_nhat_la_thu_tu(t, m)):
+                    continue                          # latest cluster only orders / picks N items: not a Q11 period
                 if e["rule"] == "month" and _la_mot_dau_khoang(guard, t, m):
                     r = _HOI_LAI
                 else:

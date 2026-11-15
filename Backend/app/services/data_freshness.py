@@ -21,6 +21,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 
 from app.adapters import dw_reader
+from app.dw import gio_vn  # B64-2: the one VN clock source (hom_nay / bay_gio)
 from app.adapters import auth_plan as _ap_kb  # BAI 54 v5b (R4): LOI_KHAI_BAO noi len
 from app.planner.factory_registry import live_display_map, live_factories, validate_factory_mapping  # MUSE-BAI57: nguon duy nhat
 from app.ai import khung_tra_loi as ktl
@@ -511,14 +512,149 @@ _MONTH_WORD = "|".join(sorted(set(_MONTH_EN) | set(_MONTH_EN_ABBR), key=len, rev
 _DATE_ISO = re.compile(r"(?<!\d)((?:19|20)\d{2})[-/](\d{1,2})[-/](\d{1,2})(?!\d)")
 _DATE_DMY = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})\s*/\s*((?:19|20)\d{2})(?!\d)")
 _DATE_DM = re.compile(r"(?<!\d)(\d{1,2})\s*[/.\-]\s*(\d{1,2})(?!\d)")
-_DATE_VI = re.compile(r"(?:ngay\s+)?(\d{1,2})\s+thang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
-_DATE_VI_REV = re.compile(r"thang\s+(\d{1,2})\s+ngay\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
 _DATE_EN = re.compile(r"\b(" + _MONTH_WORD + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s*,?\s*((?:19|20)\d{2}))?")
 _DATE_EN_REV = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(" + _MONTH_WORD + r")(?:\s*,?\s*((?:19|20)\d{2}))?")
 _DATE_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4\s*(\d{1,2})\s*\uc77c")
-_MONTH_VI = re.compile(r"\bthang\s+(\d{1,2})(?:\s+nam\s+((?:19|20)\d{2}))?")
-_MONTH_EN_RX = re.compile(r"\b(" + _MONTH_WORD + r")\b(?:\s+((?:19|20)\d{2}))?")
-_MONTH_KO = re.compile(r"(?:((?:19|20)\d{2})\s*\ub144\s*)?(\d{1,2})\s*\uc6d4")
+# Word-form dates and bare periods above are read through the shared time
+# centre (time_expressions.hieu_thoi_gian) in _values_from_time_expressions
+# below; only the digit-only forms keep a local pattern here.
+
+
+_Y4_RX = re.compile(r"(?:19|20)\d{2}")
+_DAY_KEYS = ("day_text", "day_full", "day_month")
+_MONTH_KEYS = ("month", "month_year")
+
+
+def _digit_runs(txt: str) -> List[Tuple[int, int, int]]:
+    """(start, end, value) of each digit run in txt, in order."""
+    runs: List[Tuple[int, int, int]] = []
+    i = 0
+    while i < len(txt):
+        if txt[i].isdigit():
+            j = i
+            while j < len(txt) and txt[j].isdigit():
+                j += 1
+            runs.append((i, j, int(txt[i:j])))
+            i = j
+        else:
+            i += 1
+    return runs
+
+
+def _day_next_to(text: str, start: int, end: int) -> Optional[Tuple[int, int, int]]:
+    """Day number written right before a span ("6 thang 10") or right after
+    it ("thang 10 ngay 6", "october 6"): a plain digit run, 1..31."""
+    i = start
+    while i > 0 and text[i - 1] == " ":
+        i -= 1
+    j = i
+    while j > 0 and text[j - 1].isdigit():
+        j -= 1
+    if j < i and (j == 0 or text[j - 1] == " "):
+        v = int(text[j:i])
+        if 1 <= v <= 31:
+            return (v, j, i)
+    i = end
+    while i < len(text) and text[i] == " ":
+        i += 1
+    if text[i:i + 4] == "ngay":
+        i += 4
+        while i < len(text) and text[i] == " ":
+            i += 1
+    j = i
+    while j < len(text) and text[j].isdigit():
+        j += 1
+    if j > i:
+        v = int(text[i:j])
+        if 1 <= v <= 31:
+            return (v, i, j)
+    return None
+
+
+def _values_from_time_expressions(text: str, _add: Any) -> None:
+    """Word-form day/period values via the shared time centre.
+
+    Digit-only forms are already covered by the local patterns in
+    _date_values; this only adds what those cannot read: a full day or a
+    bare period written with words ("ngay 6 thang 10", "thang 10",
+    "october 2026", "10-wol"). A value keeps the old convention: the
+    year stays empty when the matched text names no year, so the caller
+    still resolves it to the most recent past occurrence. A period the
+    centre cannot pin down ("thang 9 den ngay nao") still names its unit,
+    recovered from the digits or the name inside the matched text.
+    """
+    from app.planner import time_expressions as _te
+
+    try:
+        elems = _te.hieu_thoi_gian(text)
+    except Exception as e:  # noqa: BLE001 - centre unreadable: keep the digit-only values
+        logger.warning("B58: time_expressions unreadable (%s)", type(e).__name__)
+        return
+    for x in elems:
+        key = x.get("key")
+        loai = x.get("loai")
+        s, e = x.get("span") or (0, 0)
+        txt = x.get("text") or ""
+        if key in _MONTH_KEYS and loai == "hoi_lai":
+            runs = _digit_runs(txt)
+            y4 = None
+            mon = None
+            for (_a, _b, v) in runs:
+                if 1900 <= v <= 2099:
+                    y4 = v
+                elif mon is None and 1 <= v <= 12:
+                    mon = v
+            if mon is None:
+                mon = _MONTH_EN.get(txt.strip(), _MONTH_EN_ABBR.get(txt.strip()))
+            if mon is not None:
+                _add((None, mon, y4), s, e)
+            continue
+        if loai != "moc" or not x.get("from") or not x.get("to"):
+            continue
+        has_y4 = _Y4_RX.search(txt) is not None
+        f = date.fromisoformat(x["from"])
+        t = date.fromisoformat(x["to"])
+        y = f.year if has_y4 else None
+        if key in _DAY_KEYS:
+            _add((f.day, f.month, y), s, e)
+        elif key in _MONTH_KEYS:
+            d = _day_next_to(text, s, e)
+            if d is not None:
+                _add((d[0], f.month, y), d[1], d[2])
+            _add((None, f.month, y), s, e)
+        elif key == "date_range":
+            runs = _digit_runs(txt)
+            used = -1
+            for dt, want in ((f, f.day), (t, t.day)):
+                for (_a, _b, v) in runs:
+                    if v == want and _a > used:
+                        _add((dt.day, dt.month, y), s + _a, s + _b)
+                        used = _b
+                        break
+        elif key == "month_span":
+            cands: List[Tuple[int, int, int]] = []
+            for (_a, _b, v) in _digit_runs(txt):
+                if 1 <= v <= 12:
+                    cands.append((v, s + _a, s + _b))
+            pos = 0
+            for w in txt.split(" "):
+                if not w:
+                    continue
+                at = txt.find(w, pos)
+                if at < 0:
+                    break
+                pos = at + len(w)
+                mon = _MONTH_EN.get(w, _MONTH_EN_ABBR.get(w))
+                if mon is not None:
+                    cands.append((mon, s + at, s + at + len(w)))
+            cands.sort(key=lambda c: c[1])
+            used = -1
+            for dt, want in ((f, f.month), (t, t.month)):
+                for (v, cs, ce) in cands:
+                    if v == want and cs > used:
+                        _add((None, dt.month, y), cs, ce)
+                        used = ce
+                        break
 
 
 def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
@@ -550,10 +686,6 @@ def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
         _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
     for m in _DATE_DM.finditer(text):
         _add((_num(m.group(1)), _num(m.group(2)), None), m.start(), m.end())
-    for m in _DATE_VI.finditer(text):
-        _add((_num(m.group(1)), _num(m.group(2)), _num(m.group(3))), m.start(), m.end())
-    for m in _DATE_VI_REV.finditer(text):
-        _add((_num(m.group(2)), _num(m.group(1)), _num(m.group(3))), m.start(), m.end())
     for m in _DATE_EN.finditer(text):
         month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
         _add((_num(m.group(2)), month, _num(m.group(3))), m.start(), m.end())
@@ -562,13 +694,7 @@ def _date_values(text: str) -> List[Tuple[_DateValue, int, int]]:
         _add((_num(m.group(1)), month, _num(m.group(3))), m.start(), m.end())
     for m in _DATE_KO.finditer(text):
         _add((_num(m.group(3)), _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
-    for m in _MONTH_VI.finditer(text):
-        _add((None, _num(m.group(1)), _num(m.group(2))), m.start(), m.end())
-    for m in _MONTH_EN_RX.finditer(text):
-        month = _MONTH_EN.get(m.group(1), _MONTH_EN_ABBR.get(m.group(1)))
-        _add((None, month, _num(m.group(2))), m.start(), m.end())
-    for m in _MONTH_KO.finditer(text):
-        _add((None, _num(m.group(2)), _num(m.group(1))), m.start(), m.end())
+    _values_from_time_expressions(text, _add)
     return out
 
 
@@ -579,11 +705,9 @@ _REL_DAY_OFFSET = {"hom qua": -1, "bua qua": -1, "yesterday": -1, "\uc5b4\uc81dc
 
 def _today_vn() -> date:
     """Today in Vietnam time, the reference for a year-less date and for a
-    relative marker in the question."""
-    try:
-        return datetime.now(dw_reader.VN_TZ).date()
-    except Exception:
-        return date.today()
+    relative marker in the question. From gio_vn, the one VN clock, so a
+    faked clock in tests reaches this function too."""
+    return gio_vn.hom_nay()
 
 
 def _relative_day_values(text: str, today: date) -> List[Tuple[_DateValue, int, int]]:
