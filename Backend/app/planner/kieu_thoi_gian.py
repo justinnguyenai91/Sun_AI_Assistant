@@ -1309,6 +1309,16 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
             # ngay cu the chi biet SAU khi co du lieu (planner loc ve ngay lon nhat co ban ghi),
             # o day chi tra cua so + danh dau do_chi_tiet de luong sau biet phai loc.
+            # KHOAN-GAN-NHAT-V2 (LOI 1): frame LLM thang duong find (moc_bat) nen chi guard o
+            # find thi chua du: neu chinh cum LLM trich (nguyen_van) la don vi ky + "gan nhat"
+            # ("thang gan nhat", "latest month") thi hoi lai nhu goc thay vi tra cua so 90 ngay.
+            # Tai dung bo doc xac dinh (find) thay vi danh sach don vi thu hai; nguyen_van rong
+            # hoac vang thi khong phan biet duoc, giu hanh vi V1 (ghi ro trong XONG.txt).
+            _quoted = thoi_gian.get("nguyen_van") if isinstance(thoi_gian, dict) else None
+            if isinstance(_quoted, str) and _quoted.strip():
+                _read = time_expressions.find(_quoted, hom_nay)
+                if _read is None or _read.get("key") != "latest_day_with_data":
+                    raise HoiLai("kieu_la")
             return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)

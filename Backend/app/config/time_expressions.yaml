@@ -472,6 +472,23 @@ expressions:
         - '\b(?:last|latest|most@KT1@recent)@KT1@(?:full|complete|completed)@KT1@week\b'
         - '\b(?:latest|most@KT1@recent)@KT1@week\b'
 
+  # KHOAN-GAN-NHAT-V2 (LOI 1): "gan nhat / moi nhat / latest / most recent / 최근" di LIEN SAU
+  # mot danh tu don vi ky (ca, tuan, thang, quy, nam, nua nam; shift/week/month/quarter/year;
+  # 주/달/월/분기/년) -> KHONG phai ngay gan nhat co du lieu. Dat TRUOC latest_day_with_data
+  # (va SAU last_week, last_n_*) nen "tuan gan nhat" van ra last_week, "3 ngay gan nhat" van
+  # ra last_n_days. Chua co muc rieng cho don vi do -> hoi_lai (find tra None, dung hanh vi
+  # goc; KHONG tu dat nghia "thang truoc"). "ngay gan nhat" / "latest day" khong vao day
+  # (don vi la ngay). Mau dung cach viet san co cua cac muc ke ben, khong danh sach moi.
+  - key: period_unit_latest
+    rule: hoi_lai
+    patterns:
+      vi:
+        - '(?:n[uửứ]a@KT@n[aă]m|\bca|tu[aầ]n|th[aá]ng|qu[yý]|n[aă]m)@KT@(?:g[aầ]n|m[oớ]i)@KT@nh[aấ]t'
+      en:
+        - '\b(?:latest|most@KT1@recent)@KT1@(?:shift|week|month|quarter|year)s?\b'
+      ko:
+        - '(?:주|달|월|분기|년)@KT@최근'
+
   # KHOAN-GAN-NHAT (GS E249): bare "latest / most recent" with NO number = the nearest DAY WITH
   # DATA (search back at most 90 days; the day itself is picked only after data is fetched).
   # AFTER last_n_* (so "3 ngay gan nhat" / "recent 7 days" keep their N-day meaning) and after

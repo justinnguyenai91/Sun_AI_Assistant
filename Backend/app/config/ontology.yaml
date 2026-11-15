@@ -1432,8 +1432,8 @@ khung:
     chua_co_tri_thuc: {vi: "Nội dung này đang được cập nhật, Sun sẽ trả lời bạn sau.", en: "This content is being updated. Sun will answer you later.", ko: "이 내용은 현재 업데이트 중입니다. Sun이 나중에 답변해 드리겠습니다."}
     # KHOAN-GAN-NHAT (GS E249): the nearest day WITH DATA (searched back at most 90 days),
     # and the empty case. %(ngay)s = ISO date of that day.
-    ngay_gan_nhat_co_du_lieu: {vi: "Ngày gần nhất có dữ liệu: %(ngay)s.", en: "Nearest day with data: %(ngay)s.", ko: "데이터가 있는 가장 최근 날짜: %(ngay)s."}
-    khong_co_du_lieu_90_ngay: {vi: "Không có dữ liệu khớp trong 90 ngày gần nhất.", en: "No matching data in the last 90 days.", ko: "최근 90일 동안 일치하는 데이터가 없습니다."}
+    nearest_day_with_data: {vi: "Ngày gần nhất có dữ liệu: %(day)s.", en: "Nearest day with data: %(day)s.", ko: "데이터가 있는 가장 최근 날짜: %(day)s."}
+    no_matching_data_in_90_days: {vi: "Không có dữ liệu khớp trong 90 ngày gần nhất.", en: "No matching data in the last 90 days.", ko: "최근 90일 동안 일치하는 데이터가 없습니다."}
     # B105: unsupported sentence for a plan with no route (app/planner/unsupported_reason.py
     # only reads the mismatch recorded by QueryBuilder.diagnose). %(name)s = metric label,
     # %(dimensions)s = dimension labels, %(available)s = viewable breakdowns, %(examples)s =
