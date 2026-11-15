@@ -74,10 +74,98 @@ def _tong(g: List[dict], k: str) -> Optional[float]:
     return sum(xs) if xs else (None if g else 0.0)
 
 
+def _local_filter_fields(view: str) -> Dict[str, str]:
+    """Filter key -> normalized row field for one wh view, from configuration.
+
+    The mapping lives in mes_catalog.yaml under ``wh_local_filter_fields``
+    (next to ``filter_response_columns``); a view or filter key with no
+    entry has no row field to filter on locally.
+    """
+    try:
+        from app.yaml_chat import nap_chat
+
+        path = os.path.join(os.path.dirname(__file__), "..", "config", "mes_catalog.yaml")
+        with open(path, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+    except OSError:
+        return {}
+    raw = doc.get("wh_local_filter_fields") if isinstance(doc, dict) else None
+    fields = raw.get(view) if isinstance(raw, dict) else None
+    if not isinstance(fields, dict):
+        return {}
+    return {key: field for key, field in fields.items()
+            if isinstance(key, str) and isinstance(field, str) and key and field}
+
+
+def _apply_local_filters(rows: List[dict], filters: Any, view: str) -> tuple:
+    """Filter normalized rows locally on the plan's filter keys (GS E253).
+
+    For each filter key that configuration maps to a row field of this
+    view, only rows whose field value equals the filter value survive
+    (strip / upper-case, the unchecked-filter normalisation); a row with
+    an empty field value is not a match and is dropped. Returns the kept
+    rows plus the mapped fields, so the caller can keep those fields in
+    the output dimensions. No mapped filter key -> rows unchanged.
+    """
+    if not isinstance(filters, dict):
+        return rows, []
+    extra_fields: List[str] = []
+    for key, field in _local_filter_fields(view).items():
+        value = filters.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        wanted = {str(item).strip().upper() for item in (value if isinstance(value, list) else [value])
+                  if str(item).strip()}
+        if not wanted:
+            continue
+        rows = [row for row in rows if str(row.get(field) or "").strip().upper() in wanted]
+        if field not in extra_fields:
+            extra_fields.append(field)
+    return rows, extra_fields
+
+
 def _code_name(obj: Any) -> str:
     if isinstance(obj, dict):
         return str(obj.get("name") or obj.get("code") or "")
     return str(obj or "")
+
+
+def _cancelled_statuses() -> set:
+    """Status values that mark a cancelled GR/GI document, from lookup.yaml.
+
+    lookup.yaml prod_status is the single source of the code -> name map;
+    both the code and the name are returned because a normalized row's
+    status may carry either one. GR_GI_STATUSES does not request the
+    cancelled code from MES, so cancelled documents normally never reach
+    this service; the set is a guard for when MES returns one anyway.
+    """
+    try:
+        from app.yaml_chat import nap_chat
+
+        path = os.path.join(os.path.dirname(__file__), "..", "config", "lookup.yaml")
+        with open(path, encoding="utf-8") as handle:
+            doc = nap_chat(handle) or {}
+    except OSError:
+        return set()
+    prod = doc.get("prod_status") if isinstance(doc, dict) else None
+    out = set()
+    if isinstance(prod, dict):
+        for code, name in prod.items():
+            if str(name).strip().upper() == "CANCELLED":
+                out.add(str(code).strip().upper())
+                out.add(str(name).strip().upper())
+    return out
+
+
+def _not_received(row: dict, cancelled: set) -> bool:
+    """GS E264 (warehouse law I.Q14): a planned GR/GI document that has not
+    been received/issued even once has actual_qty None or 0; the PLANNED
+    status is NOT a criterion (it is unreliable), and cancelled documents
+    are excluded by their status."""
+    actual = row.get("actual_qty")
+    if actual is not None and actual != 0:
+        return False
+    return str(row.get("status") or "").strip().upper() not in cancelled
 
 
 def _safe_name(v: Any) -> str:
@@ -304,6 +392,7 @@ class WhService:
         dims = [d for d in dims if d in allowed] or [d for d in ("type", "partner_type") if d in allowed][:1] or ["month"]
         if "month" not in dims and "date" not in dims:
             dims = dims + ["month"]
+        cancelled = _cancelled_statuses()
         out = []
         for k, g in sorted(self._bucket(rows, dims).items()):
             plan, act = _tong(g, "plan_qty"), _tong(g, "actual_qty")
@@ -313,6 +402,7 @@ class WhService:
             row = dict(zip(dims, k))
             row.update({
                 "docs": len(g),
+                "docs_not_received": sum(1 for x in g if _not_received(x, cancelled)),
                 "plan_qty": None if plan is None else round(plan, 1),
                 "actual_qty": None if act is None else round(act, 1),
                 "fulfillment_pct": round(ba / bp * 100, 2) if bp else None,
@@ -429,6 +519,8 @@ class WhService:
                 rows = [r for r in rows if r["type"] == "PURCHASE"]
             elif re.search(r"s[ảa]n\s*xu[ấa]t|production|inhouse", raw):
                 rows = [r for r in rows if r["type"] == "PRODUCTION"]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["type", "month", "date", "material", "partner", "partner_type", "status"])
         elif view == "gi":
             raw_gi = await self._fetch(factory, "/gi/shipping/search", {**common, "giStatuses": GR_GI_STATUSES})
@@ -443,6 +535,8 @@ class WhService:
                 rows = [r for r in rows if r["partner_type"] == "CUSTOMER"]
             elif re.search(r"n[ộo]i\s*b[ộo]|internal", raw):
                 rows = [r for r in rows if r["partner_type"] == "INTERNAL"]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_grgi(rows, dims, ["partner_type", "partner", "month", "date", "material", "status"])
         elif view == "inspection":
             raw_ins = await self._fetch(factory, "/inspection/search", common)
@@ -455,6 +549,8 @@ class WhService:
                 m = re.search(r"\b(iqc|pqc|oqc)\b", raw)
                 if m:
                     rows = [r for r in rows if r["qc_type"] == m.group(1).upper()]
+            rows, _local_fields = _apply_local_filters(rows, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_inspection(rows, dims)
         elif view == "pm":
             raw_pm = await self._fetch(factory, "/pm-result/search", {**common, "approvalStatuses": PM_APPROVAL_STATUSES})
@@ -467,12 +563,24 @@ class WhService:
             if isinstance(_eq, list) and _eq:
                 _keep = {str(c).strip().upper() for c in _eq if str(c).strip()}
                 rows_pm = [r for r in rows_pm if str(r.get("equipment") or "").strip().upper() in _keep]
+            rows_pm, _local_fields = _apply_local_filters(rows_pm, filters, view)
+            dims = dims + [f for f in _local_fields if f not in dims]
             result = self._view_pm(rows_pm, dims)
         else:
             raise ValueError(f"unknown wh view: {view}")
 
         for r in result:
             r.setdefault("factoryCode", factory)
+        # GS E264: when the plan asked for the unreceived-documents metric,
+        # state its total as one answer sentence (key wh_unreceived_docs in
+        # khung_tra_loi); the figure comes from the docs_not_received column.
+        # KHOAN-3258 V3: the asked metric is read from "metrics" OR from the
+        # plan's own "frame_metrics" field (DecisionEngine carries the
+        # frame's asked metrics there, since a metric the default template
+        # already provides never enters "metrics", R-1BF Q3).
+        _asked = [str(m) for m in (plan.get("metrics") or [])] + [str(m) for m in (plan.get("frame_metrics") or [])]
+        if view in ("gr", "gi") and "unreceived_docs" in _asked:
+            data_notes.ghi_cau("wh_unreceived_docs", n=sum(int(r.get("docs_not_received") or 0) for r in result))
         return result
 
 

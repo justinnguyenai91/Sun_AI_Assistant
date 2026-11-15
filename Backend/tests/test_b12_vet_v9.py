@@ -66,12 +66,12 @@ check("mat 2: khong co chu de du lieu thi khong phai cau du lieu",
 check("R4.3 ngan (<= 200 ky tu, vua tran san co)", 0 < len(rule_text) <= 200, len(rule_text))
 
 # --- 2. Khong nang tran nao; chi mot cau doi ------------------------------------
-check("history_askback budget giu 700", stats["history_askback"]["budget_chars"] == 700,
+check("history_askback budget 1027 (GS E257, XACNHAN-V4 R4.4)", stats["history_askback"]["budget_chars"] == 1027,
       stats["history_askback"])
 check("history_askback khong vuot budget", not stats["history_askback"]["over_budget"],
       stats["history_askback"])
-check("sentence_kind 3168/3176 (GS E126: R2.6 cua V11)", stats["sentence_kind"]["chars"] == 3168
-      and stats["sentence_kind"]["budget_chars"] == 3176, stats["sentence_kind"])
+check("sentence_kind 3245/3245 (GS E126 R2.6 + GS E239 R2.10)", stats["sentence_kind"]["chars"] == 3245
+      and stats["sentence_kind"]["budget_chars"] == 3245, stats["sentence_kind"])
 check("khong muc nao vuot budget", not any(s["over_budget"] for s in stats.values()),
       {k: v for k, v in stats.items() if v["over_budget"]})
 # 3.1(b): R4.2 was rewritten on purpose (an ask-back follow-up carrying only a

@@ -78,6 +78,25 @@ def _dd(v: Any, vi: Any = True) -> str:
     return ktl.cau("tv_ngay_khong_ro", vi)
 
 
+def _factory_display_name(code: Any) -> str:
+    """User-facing factory name for SENTENCES: a routing / API code (FAC01,
+    DJVN1, FAC01_PROD, TMS) -> its display name (TMS / DJVN) via
+    factory_registry (single source: LIVE_MAP). Unknown or test-env keys
+    pass through unchanged. Only sentence text uses this; rows, logs and
+    the payload 'factory' keep the raw code."""
+    raw = str(code or "")
+    if not raw:
+        return raw
+    from app.planner.factory_registry import display_name, user_facing_factories
+    disp = user_facing_factories([raw])
+    if disp and disp[0] != raw:
+        return disp[0]
+    name = display_name(raw)
+    if name != raw and "(" not in name:
+        return name
+    return raw
+
+
 def _ten(x: Dict[str, Any]) -> str:
     """'MA (ten)' cho liet ke; nut khong co ma trong danh muc -> 'id <so>' (khong bia ten)."""
     code, name = x.get("code"), x.get("name")
@@ -192,11 +211,12 @@ def cau_tra_loi(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = 
         return ktl.cau(khoa, vi, **kw)
 
     ma = out.get("label_no") or out.get("lot_no")
-    nguon = T("tv_nguon", ngay=_dd(snap, vi), code=code)
+    disp = _factory_display_name(code)
+    nguon = T("tv_nguon", ngay=_dd(snap, vi), code=disp)
     L: List[str] = []
     po, vt, sp = out.get("po"), out.get("nhan_vt"), out.get("nhan_sp")
     if out.get("chieu") == "nguoc":
-        L.append(T("tv_nguoc_tieu_de", ma=ma, code=code))
+        L.append(T("tv_nguoc_tieu_de", ma=ma, code=disp))
         L.append(T("tv_nguoc_nhan_sp", n=len(_nut(sp)), cat=_cat(sp, vi)))
         L.append(T("tv_nguoc_po", ds=_liet_ke([_ten(x) for x in _nut(po)], vi), dc=_dc(po, vi), cat=_cat(po, vi)))
         L += _dong_dm(out, vi)
@@ -218,7 +238,7 @@ def cau_tra_loi(out: Dict[str, Any], code: str, snap: Optional[date], vi: Any = 
             L.append(T("tv_nguoc_ncc_khong"))
     else:
         loai = T("tv_loai_lo" if out.get("lot_no") is not None else "tv_loai_nhan_vt")
-        L.append(T("tv_xuoi_tieu_de", loai=loai, ma=ma, code=code))
+        L.append(T("tv_xuoi_tieu_de", loai=loai, ma=ma, code=disp))
         L.append(T("tv_xuoi_nhan_vt", n=len(_nut(vt)), ds=_liet_ke([str(x.get("code")) for x in _nut(vt)], vi),
                    cat=_cat(vt, vi)))
         L.append(T("tv_xuoi_po", ds=_liet_ke([_ten(x) for x in _nut(po)], vi), dc=_dc(po, vi), cat=_cat(po, vi)))
@@ -263,7 +283,8 @@ def serial_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], vi:
         return ktl.cau(key, vi, **kw)
 
     header = out.get("header") or {}
-    L: List[str] = [T("tvs_title", serial=out.get("serial_no"), code=code),
+    disp = _factory_display_name(code)
+    L: List[str] = [T("tvs_title", serial=out.get("serial_no"), code=disp),
                     T("tvs_header", line=header.get("line_code") or "-", po=header.get("po_code") or "-",
                       model=header.get("model_code") or "-", lot=header.get("lot_no") or "-")]
     if not header.get("po_code"):
@@ -297,7 +318,7 @@ def serial_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], vi:
         scan_time_text = step["scan_time_vn"].strftime("%d/%m/%Y %H:%M") if isinstance(step.get("scan_time_vn"), datetime) else "-"
         L.append(T("tvs_step", time=scan_time_text, station=step.get("workstation_code") or "-",
                    process=step.get("process_code") or "-", equipment=equipment_text, shift=shift_text, workers=workers_text))
-    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=code))
+    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=disp))
     return "\n".join(L)
 
 
@@ -352,8 +373,9 @@ def same_lot_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], v
     n_true = sum(1 for s in serials if s.get("has_defect") is True)
     n_none = sum(1 for s in serials if s.get("has_defect") is None)
     n_false = sum(1 for s in serials if s.get("has_defect") is False)
+    disp = _factory_display_name(code)
     L: List[str] = [T("tvl_title", serial=out.get("serial_no"), lot=lot_rec.get("lot_no") or "-",
-                    model=lot_rec.get("model_code") or "-", factory=code),
+                    model=lot_rec.get("model_code") or "-", factory=disp),
                     T("tvl_counts", total=total, defect=n_true, unknown=n_none, clean=n_false)]
     if len(serials) < total:
         L.append(T("tvl_shown", shown=len(serials), total=total))
@@ -366,7 +388,7 @@ def same_lot_answer_text(out: Dict[str, Any], code: str, snap: Optional[date], v
                    time=when_text, defect=T(dkey)))
     for note in out.get("notes") or []:
         L.append(_translate_note(note, vi))
-    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=code))
+    L.append(T("tv_nguon", ngay=_dd(snap, vi), code=disp))
     return "\n".join(L)
 
 
@@ -378,10 +400,10 @@ def _same_lot_error_reply(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
 
     def gh(loc: str) -> str:
         if status == "not_found":
-            return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=out.get("factory") or "")
+            return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=_factory_display_name(out.get("factory") or ""))
         if status == "malformed":
             return ktl.cau("tvl_malformed", loc, lot=(out.get("lot") or {}).get("lot_no") or "?", serial=asked_serial)
-        return ktl.cau("tvl_no_lot", loc, serial=asked_serial, factory=out.get("factory") or "")
+        return ktl.cau("tvl_no_lot", loc, serial=asked_serial, factory=_factory_display_name(out.get("factory") or ""))
     return TruyVetTraLoi(gh("vi"), gh("en"), status or "loi", gh("ko"))
 
 
@@ -393,7 +415,7 @@ def _serial_error_reply(out: Dict[str, Any], vi_ma: Any) -> TruyVetTraLoi:
     def gh(loc: str) -> str:
         if status == "unsupported":
             return ktl.cau("tvs_unsupported", loc, line=(out.get("header") or {}).get("line_code") or "?")
-        return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=out.get("factory") or "")
+        return ktl.cau("tvs_not_found", loc, serial=asked_serial, factory=_factory_display_name(out.get("factory") or ""))
     return TruyVetTraLoi(gh("vi"), gh("en"), status or "loi", gh("ko"))
 
 

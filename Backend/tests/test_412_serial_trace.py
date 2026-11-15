@@ -286,7 +286,7 @@ def service_part():
     # 9. Unknown serial -> not-found sentence naming the serial and factory
     out, t = _txt_serial("FAC01", "ST-UNKNOWN-1")
     check("9: unknown serial sentence", out["status"] == "not_found"
-          and "ST-UNKNOWN-1" in t and "FAC01" in t, t)
+          and "ST-UNKNOWN-1" in t and "TMS" in t and "FAC01" not in t, t)
     # 10. en / ko renderings carry the same facts
     out, te = _txt_serial("FAC01", "ST-TMS-1", "en")
     check("10: en has assigned-workers phrase + names", "workers assigned to the process in the shift" in te

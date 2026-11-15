@@ -69,12 +69,12 @@ check("mat 2: khong co chu de du lieu thi khong phai cau du lieu",
 check("luat ngan theo E114 (<= 200 ky tu)", 0 < len(rule_text) <= 200, len(rule_text))
 
 # --- 3. Khong nang tran nao; cac muc lien quan giu nguyen ----------------------
-check("history_askback budget giu 700", stats["history_askback"]["budget_chars"] == 700,
+check("history_askback budget 1027 (GS E257, XACNHAN-V4 R4.4)", stats["history_askback"]["budget_chars"] == 1027,
       stats["history_askback"])
 check("history_askback khong vuot budget sau khi them luat",
       not stats["history_askback"]["over_budget"], stats["history_askback"])
-check("sentence_kind 3168/3176 (GS E126: R2.6 cua V11, khong them luat V3 vao day)",
-      stats["sentence_kind"]["chars"] == 3168 and stats["sentence_kind"]["budget_chars"] == 3176,
+check("sentence_kind 3245/3245 (GS E126 R2.6 + GS E239 R2.10 acknowledgement)",
+      stats["sentence_kind"]["chars"] == 3245 and stats["sentence_kind"]["budget_chars"] == 3245,
       stats["sentence_kind"])
 check("priority_terms KH05-V2 giu nguyen 1751/1801",
       stats["priority_terms"]["chars"] == 1751 and stats["priority_terms"]["budget_chars"] == 1801,
