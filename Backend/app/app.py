@@ -2326,7 +2326,8 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
         elif tr.get("hoi") and not may:
             from app.planner.ten_goi_map import _TEN_KHOA
             o0 = tr["hoi"][0]
-            l0 = ktl.chon_cap(*_TEN_KHOA.get(o0["khoa"], (o0["loai"],) * 2)[:2], locale)
+            _khoa_key = _TEN_KHOA.get(o0["khoa"])
+            l0 = ktl.cau(_khoa_key, locale) if _khoa_key else o0["loai"]
             cau = ktl.cau("ten_nhieu_loai", locale, ten=o0["ten_goi"], loai=l0, nm=nm)
             cau += "\n" + _tgm_rg(["• **%s** — %s" % (o["ma"], o["ten"]) for o in tr["hoi"]], locale)
             out["hoi"] = ("ten_nhieu_loai", cau, [{"value": o["ma"], "label": "%s — %s" % (o["ma"], o["ten"]), "group": o["loai"]} for o in tr["hoi"]])
@@ -2533,27 +2534,30 @@ def _period_phrase(d_from: str, d_to: str, locale) -> str:
     return ktl.cau("ky_tu_ngay", locale, d1=f.strftime('%d/%m/%Y'), d2=t.strftime('%d/%m/%Y'))
 
 
-_ENDPOINT_LABELS = {
-    "/productionOrder/search": ("sản lượng / lệnh sản xuất", "production orders"),
-    "/production-result/details/search": ("kết quả sản xuất", "production results"),
-    "/process-defect/search-v2": ("lỗi chất lượng", "quality defects"),
-    "/production/search-v2": ("thời gian dừng theo line", "line downtime"),
-    "/loss-time/machine/search-v2": ("thời gian dừng theo máy", "machine downtime"),
-    "/work-calendar/search": ("lịch làm việc", "work calendar"),
-    "/equipment-id/search-v2": ("danh mục thiết bị", "equipment master"),
-    "/gr/purchase/search": ("nhập kho mua hàng", "purchase goods receipt"),
-    "/gr/production/search": ("nhập kho sản xuất", "production goods receipt"),
-    "/gi/shipping/search": ("xuất kho", "goods issue"),
-    "/inspection/search": ("kiểm tra chất lượng", "inspection"),
-    "/pm-result/search": ("bảo trì", "maintenance"),
-    "/stock-closing-report/search": ("tồn kho", "warehouse stock"),
-    "/line-stock-report/search": ("tồn trên line", "line stock"),
-    "/supplier-stock-report/search": ("tồn ở nhà cung cấp", "supplier stock"),
-    "/stock-movement/search-adjustment": ("chi tiết tồn kho", "stock detail"),
-    "/demand/detail/search-v2": ("nhu cầu dự báo", "demand forecast"),
-    "/shipping/search-v2": ("kế hoạch giao hàng", "shipping plan"),
-    "/bom/flatting-bom/search": ("định mức BOM", "BOM"),
-    "/inbound-delivery/search": ("hàng đang về", "inbound delivery"),
+# Endpoint business labels live in khung_tra_loi as (vi, en, ko) triples under
+# endpoint_label_* keys; this map only names the key per endpoint, so no locale
+# falls back to English (the old local (vi, en) pairs made ko print the English label).
+_ENDPOINT_LABEL_KEYS = {
+    "/productionOrder/search": "endpoint_label_production_order",
+    "/production-result/details/search": "endpoint_label_production_result",
+    "/process-defect/search-v2": "endpoint_label_process_defect",
+    "/production/search-v2": "endpoint_label_line_downtime",
+    "/loss-time/machine/search-v2": "endpoint_label_machine_downtime",
+    "/work-calendar/search": "endpoint_label_work_calendar",
+    "/equipment-id/search-v2": "endpoint_label_equipment_master",
+    "/gr/purchase/search": "endpoint_label_purchase_goods_receipt",
+    "/gr/production/search": "endpoint_label_production_goods_receipt",
+    "/gi/shipping/search": "endpoint_label_goods_issue",
+    "/inspection/search": "endpoint_label_inspection",
+    "/pm-result/search": "endpoint_label_maintenance",
+    "/stock-closing-report/search": "endpoint_label_warehouse_stock",
+    "/line-stock-report/search": "endpoint_label_line_stock",
+    "/supplier-stock-report/search": "endpoint_label_supplier_stock",
+    "/stock-movement/search-adjustment": "endpoint_label_stock_detail",
+    "/demand/detail/search-v2": "endpoint_label_demand_forecast",
+    "/shipping/search-v2": "endpoint_label_shipping_plan",
+    "/bom/flatting-bom/search": "endpoint_label_bom",
+    "/inbound-delivery/search": "endpoint_label_inbound_delivery",
 }
 
 
@@ -2633,11 +2637,13 @@ def _hoi_ky(locale: str, time_result=None) -> str:
 
 
 def _endpoint_label(endpoint: str, locale: str) -> str:
-    """Ten nghiep vu cua endpoint: nguoi dung khong can biet duong dan API. Bang nhan chi co vi/en -> ko dung nhan en."""
-    pair = _ENDPOINT_LABELS.get(str(endpoint or "").strip())
-    if not pair:
+    """Business name of an endpoint in the user's locale (the user never sees the API path).
+    The label is a (vi, en, ko) triple in khung_tra_loi; an endpoint missing from the
+    table keeps the old behaviour and returns the raw path."""
+    key = _ENDPOINT_LABEL_KEYS.get(str(endpoint or "").strip())
+    if not key:
         return str(endpoint or "")
-    return ktl.chon_cap(pair[0], pair[1], locale)
+    return ktl.cau(key, locale)
 
 
 def _gio_hien_tai():
@@ -4805,7 +4811,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 _path = str(e.request.url.path or "")
             except RuntimeError:  # HTTPStatusError khong gan request (gia lap cu) -> httpx nem RuntimeError
                 _path = ""
-            _ep = next((k for k in _ENDPOINT_LABELS if _path.endswith(k)), "")
+            _ep = next((k for k in _ENDPOINT_LABEL_KEYS if _path.endswith(k)), "")
             _nhan = _endpoint_label(_ep, locale) if _ep else ""
             # B93c: MES tra 200 nhung than khong doc duoc -> cau rieng (khong "loi 200", khong "chua co du lieu")
             _hong = isinstance(e, mes_gateway.MesKhongDocDuoc)

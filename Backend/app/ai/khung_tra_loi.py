@@ -774,6 +774,42 @@ _CAU: Dict[str, tuple] = {
     "frame_label_oee": ("OEE", "OEE", "OEE"),
     "frame_label_serial_count": ("số serial", "serial count", "시리얼 수"),
     "frame_label_trace": ("truy vết", "trace", "추적"),
+    # Endpoint labels (app._endpoint_label): the business name of each MES endpoint, one
+    # (vi, en, ko) triple per endpoint, so the MES error sentences name the data in the
+    # user's language and ko never falls back to the English label. vi/en keep the exact
+    # wording the local pairs in app.py had before this move.
+    "endpoint_label_production_order": ("sản lượng / lệnh sản xuất", "production orders", "생산 주문"),
+    "endpoint_label_production_result": ("kết quả sản xuất", "production results", "생산 결과"),
+    "endpoint_label_process_defect": ("lỗi chất lượng", "quality defects", "품질 불량"),
+    "endpoint_label_line_downtime": ("thời gian dừng theo line", "line downtime", "라인 정지 시간"),
+    "endpoint_label_machine_downtime": ("thời gian dừng theo máy", "machine downtime", "설비 정지 시간"),
+    "endpoint_label_work_calendar": ("lịch làm việc", "work calendar", "근무 달력"),
+    "endpoint_label_equipment_master": ("danh mục thiết bị", "equipment master", "설비 목록"),
+    "endpoint_label_purchase_goods_receipt": ("nhập kho mua hàng", "purchase goods receipt", "구매 입고"),
+    "endpoint_label_production_goods_receipt": ("nhập kho sản xuất", "production goods receipt", "생산 입고"),
+    "endpoint_label_goods_issue": ("xuất kho", "goods issue", "출고"),
+    "endpoint_label_inspection": ("kiểm tra chất lượng", "inspection", "품질 검사"),
+    "endpoint_label_maintenance": ("bảo trì", "maintenance", "보전"),
+    "endpoint_label_warehouse_stock": ("tồn kho", "warehouse stock", "창고 재고"),
+    "endpoint_label_line_stock": ("tồn trên line", "line stock", "라인 재고"),
+    "endpoint_label_supplier_stock": ("tồn ở nhà cung cấp", "supplier stock", "공급사 재고"),
+    "endpoint_label_stock_detail": ("chi tiết tồn kho", "stock detail", "재고 상세"),
+    "endpoint_label_demand_forecast": ("nhu cầu dự báo", "demand forecast", "수요 예측"),
+    "endpoint_label_shipping_plan": ("kế hoạch giao hàng", "shipping plan", "출하 계획"),
+    "endpoint_label_bom": ("định mức BOM", "BOM", "BOM"),
+    "endpoint_label_inbound_delivery": ("hàng đang về", "inbound delivery", "입고 예정"),
+    # Name-kind labels (planner.ten_goi_map): the kind word of each filter key, one
+    # (vi, en, ko) triple per kind, so the clarify sentences name the kind in the
+    # user's language. vi/en keep the exact wording the local table had before this
+    # move; the English plural stays in ten_goi_map because only English sentences
+    # use it. name_kind_code is the generic fallback kind of cau_hoi_sai_loai.
+    "name_kind_line": ("line", "line", "라인"),
+    "name_kind_equipment": ("máy", "machine", "설비"),
+    "name_kind_model": ("model", "model", "모델"),
+    "name_kind_material": ("vật tư", "material", "자재"),
+    "name_kind_process": ("công đoạn", "process", "공정"),
+    "name_kind_partner": ("nhà cung cấp", "supplier", "공급사"),
+    "name_kind_code": ("mã", "code", "코드"),
     "ky_ngay": ("ngày %(d)s", "on %(d)s", "%(d)s"),
     "ky_thang": ("tháng %(m)d/%(y)d", "in %(m02)s/%(y)d", "%(y)d년 %(m)d월"),
     "ky_nam": ("năm %(y)d", "in %(y)d", "%(y)d년"),

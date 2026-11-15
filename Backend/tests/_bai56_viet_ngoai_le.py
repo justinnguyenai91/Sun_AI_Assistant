@@ -144,7 +144,7 @@ VIET_NGOAI_LE = {
     # v5 (theo luat): RuntimeError cau hinh DI (loi lap trinh)
     ('app/api/analysis.py', 'get_planner'): (1, 'LOG'),
     # v5 (theo luat): RE: 17 regex nhan dang cau hoi (:568, :854, :1270, :1710, :1740, :2045-2047 x11, :2113); NO: nhan thuc the / endpoint vi/en thieu ko (:1337-1395) — chua lam vong nay (doi dong khung moi cau ko, can vong rieng soat fixture)
-    ('app/app.py', '<module>'): (34, {'RE': 17, 'NO': 17}),
+    ('app/app.py', '<module>'): (17, 'RE'),  # KHOAN-KO-NHAN-CON-V1: 17 nhan endpoint NO da ve khung_tra_loi (endpoint_label_*)
     ('app/app.py', '_analyze_impl'): (3, 'RE'),
     # KHOAN-NHOM-0811 (C2): _build_chart_spec moved from app.py to planner/chart_spec.py — same 1 RE string
     ('app/planner/chart_spec.py', '_build_chart_spec'): (1, 'RE'),
@@ -425,7 +425,7 @@ VIET_NGOAI_LE = {
     ('app/planner/semantic_resolver.py', '_map_sort_dir'): (2, 'RE'),
     ('app/planner/semantic_resolver.py', '_map_sort_field'): (15, 'RE'),
     ('app/planner/semantic_resolver.py', 'resolve'): (23, 'RE'),
-    ('app/planner/ten_goi_map.py', '<module>'): (8, 'RE'),
+    ('app/planner/ten_goi_map.py', '<module>'): (7, 'RE'),  # KHOAN-KO-NHAN-CON-V1: 'nha cung cap' cua _TEN_KHOA da ve khung_tra_loi (name_kind_*)
     ('app/planner/thuc_the.py', '<module>'): (1, 'NO'),
     # BAI 56 I1 (GS E113/E136, KHOAN-DEM5-B10B-V1): thong diep TicketConfigError (vao log); nguoi dung nhan cau theo ma
     ('app/planner/ticket_adapter.py', '_tools_doc'): (1, 'LOG'),

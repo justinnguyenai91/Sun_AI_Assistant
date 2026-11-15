@@ -651,14 +651,25 @@ def _con_ten_bi_cat(full: str, names) -> bool:
     return any(k in tail and any(True for _ in _tim_ten(tail, k)) for k, _ in names)
 
 
-# khoa bo loc -> (tieng Viet, tieng Anh so it, tieng Anh so nhieu) cho ghi chu
+# Filter key -> khung_tra_loi key of its name-kind label: the (vi, en, ko) triple
+# lives in khung_tra_loi under name_kind_* (one shared source for user-visible
+# words); this map only names the key per filter key. The English plural is used
+# only inside English sentences, so it stays here as an English-only table.
 _TEN_KHOA = {
-    "lineCode": ("line", "line", "lines"),
-    "equipmentCode": ("máy", "machine", "machines"),
-    "modelCode": ("model", "model", "models"),
-    "materialCode": ("vật tư", "material", "materials"),
-    "processCode": ("công đoạn", "process", "processes"),
-    "partnerCode": ("nhà cung cấp", "supplier", "suppliers"),
+    "lineCode": "name_kind_line",
+    "equipmentCode": "name_kind_equipment",
+    "modelCode": "name_kind_model",
+    "materialCode": "name_kind_material",
+    "processCode": "name_kind_process",
+    "partnerCode": "name_kind_partner",
+}
+_TEN_KHOA_EN_PLURAL = {
+    "lineCode": "lines",
+    "equipmentCode": "machines",
+    "modelCode": "models",
+    "materialCode": "materials",
+    "processCode": "processes",
+    "partnerCode": "suppliers",
 }
 
 # Khoa ten goi bo (>= 2 ma) -> moi khoa cung chieu ma resolver / lop schema co the tu dat tu cau
@@ -670,11 +681,6 @@ KHOA_ANH_EM = {
     "processCode": ("processCode",),
     "partnerCode": ("partnerCode",),
 }
-
-
-# ten khoa tieng Han cho ghi chu ko (chu SP 19/10 H74: vi / en / ko)
-_TEN_KHOA_KO = {"lineCode": "라인", "equipmentCode": "설비", "modelCode": "모델", "materialCode": "자재",
-                "processCode": "공정", "partnerCode": "공급사"}
 
 
 def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory: Any, co_ko: bool = False) -> List[tuple]:
@@ -695,8 +701,12 @@ def ghi_chu_nhieu_ma(bo: Dict[str, List[str]], filters: Dict[str, Any], factory:
     pv_k = "nhm_pv_line" if lines else "nhm_pv_nm"
     pv = [ktl.cau(pv_k, lg, ds=ds) for lg in ("vi", "en", "ko")]
     for khoa, codes in bo.items():
-        vi, en, ens = _TEN_KHOA.get(khoa, (khoa, khoa, khoa))
-        ko = _TEN_KHOA_KO.get(khoa, khoa)
+        _khoa_key = _TEN_KHOA.get(khoa)
+        if _khoa_key:
+            vi, en, ko = ktl.cau(_khoa_key, "vi"), ktl.cau(_khoa_key, "en"), ktl.cau(_khoa_key, "ko")
+            ens = _TEN_KHOA_EN_PLURAL[khoa]
+        else:
+            vi = en = ens = ko = khoa
         ma = ", ".join(codes)
         g = tuple(ktl.cau("nhm_ghi", lg, pv=pv[i], ma=ma, n=len(codes), tp=tp, t=t)
                   for i, (lg, tp, t) in enumerate((("vi", vi, vi), ("en", ens, en))))
@@ -802,17 +812,17 @@ def cau_hoi_sai_loai(sl: Dict[str, Any], nha_may: Any, lang: Any = "vi") -> str:
     nm = str(nha_may or "")
     khoa = sl.get("khoa") or ""
     opts = [o for o in (sl.get("lua_chon") or []) if isinstance(o, dict) and o.get("ma")]
-    l_vi, l_en, _ = _TEN_KHOA.get(khoa, (khoa,) * 3)
-    l = {"vi": l_vi, "en": l_en, "ko": _TEN_KHOA_KO.get(khoa, khoa)}[ngon]
+    _l_key = _TEN_KHOA.get(khoa)
+    l = ktl.cau(_l_key, ngon) if _l_key else khoa
     if not opts:
         return ktl.cau("tsl_khong_tim", ngon, l=l, ten=ten, nm=nm)
     khoa_c = {o.get("khoa") for o in opts}
     k_c = next(iter(khoa_c)) if len(khoa_c) == 1 else ""
-    c_vi, c_en, c_ens = _TEN_KHOA.get(k_c, ("mã", "code", "codes"))
+    _c_key = _TEN_KHOA.get(k_c) or "name_kind_code"
     if len(opts) == 1:
-        c = {"vi": c_vi, "en": c_en, "ko": _TEN_KHOA_KO.get(k_c, "코드")}[ngon]
+        c = ktl.cau(_c_key, ngon)
         cau = ktl.cau("tsl_mot", ngon, l=l, ten=ten, nm=nm, c=c, ma=opts[0]["ma"])
     else:
-        c = {"vi": c_vi, "en": c_ens, "ko": _TEN_KHOA_KO.get(k_c, "코드")}[ngon]
+        c = _TEN_KHOA_EN_PLURAL.get(k_c, "codes") if ngon == "en" else ktl.cau(_c_key, ngon)
         cau = ktl.cau("tsl_nhieu", ngon, l=l, ten=ten, nm=nm, c=c, n=len(opts))
     return cau + "\n" + rut_gon_dong(["• **%s** (%s)" % (nhan_lua_chon(o), nhan_loai(o.get("loai"), ngon)) for o in opts], ngon)
