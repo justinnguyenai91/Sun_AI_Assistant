@@ -483,7 +483,7 @@ def _echoes_in(question: str, text: str) -> bool:
 
 
 def _widen_digits(src: str, start: int, end: int) -> str:
-    """The match widened over digits glued to it ("1월" inside "11월" -> "11월")."""
+    """The match widened over digits glued to it ("1" inside "11" -> "11")."""
     while start > 0 and src[start - 1].isdigit():
         start -= 1
     while end < len(src) and src[end].isdigit():
