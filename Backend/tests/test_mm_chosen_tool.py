@@ -25,16 +25,17 @@ keep the old rerouting in multi-object frames, and ask_separately applies only i
 active single-object case - #3258's variance_qty lands there.
 
 Mutations this suite must catch:
-  U2 change (KHOAN-3258-CHUANHAP-V1, GS E264): the old #3258 frame
-  [plan_qty, variance_qty] keeps its old expectation below (plan_qty runs on
-  nhap_kho, variance_qty ask_separately) because no metric of the chosen
-  tool's own entity runs. The NEW #3258 frame, where the LLM picks the new
+  U2 change (KHOAN-MM-VARIANCE-SUA-V1, GS E282 L2 extends E264): the old #3258 frame
+  [plan_qty, variance_qty] now follows L2: plan_qty is listed by nhap_kho
+  and runs on nhap_kho, so it counts as running on the chosen tool and the
+  absorbed variance_qty companion is dropped instead of reported
+  ask_separately. The NEW #3258 frame, where the LLM picks the new
   unreceived_docs metric (entity goods_receipt = the chosen tool's entity,
-  served only by nhap_kho), changes law: unreceived_docs runs on nhap_kho
+  served only by nhap_kho), keeps the E264 law: unreceived_docs runs on nhap_kho
   and the mistagged variance_qty companion is dropped instead of reported
   ask_separately (U2b); a foreign BASE key (defect_count, no formula) is
   not absorbed, so the frame stays multi-object and keeps the old entity
-  routing (U2c).
+  routing (U2c). (GS E282 mo rong E264.)
 
   M1 drop the chosen-tool priority (ignore chosen_tool): U1, U2, E2E-3258 go red.
   M2 honour the chosen tool even for keys it does not list: U2 goes red.
@@ -109,8 +110,8 @@ if plan_metrics is not None:
     p = plan(["plan_qty"], chosen="nhap_kho")
     check("U1 {nhap_kho,[plan_qty]} -> 1 run on nhap_kho", runs_of(p) == [("plan_qty", "nhap_kho")] and unsup_of(p) == [] and p.get("clarify") is None, p)
     p = plan(["plan_qty", "variance_qty"], chosen="nhap_kho")
-    check("U2 #3258 runs: only plan_qty, on nhap_kho", runs_of(p) == [("plan_qty", "nhap_kho")], p)
-    check("U2 #3258 unsupported: variance_qty ask_separately", unsup_of(p) == [("variance_qty", "ask_separately")], p)
+    check("U2 #3258 runs: only plan_qty, on nhap_kho (GS E282 L2)", runs_of(p) == [("plan_qty", "nhap_kho")], p)
+    check("U2 #3258 unsupported: variance_qty dropped, no ask_separately (GS E282 extends E264)", unsup_of(p) == [], p)
     p = plan(["unreceived_docs", "variance_qty"], chosen="nhap_kho")
     check("U2b #3258 new law runs: unreceived_docs on nhap_kho only", runs_of(p) == [("unreceived_docs", "nhap_kho")], p)
     check("U2b #3258 new law: variance_qty dropped, no ask_separately", unsup_of(p) == [], p)
