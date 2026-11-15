@@ -2244,6 +2244,25 @@ def reconcile_with_text(plan: dict, text: str, ctx: dict | None = None) -> dict:
             logger.info("[Schema] moc thoi gian '%s' -> %s..%s",
                         period["text"], period["from"], period["to"])
         args["from"], args["to"] = period["from"], period["to"]
+        if period.get("key") == "time_window" and str(plan.get("tool") or "") in ("dem_serial", "san_luong"):
+            # KHOAN-KHUNG-GIO-SERIAL-V1 (proposal A, one source): find() read the
+            # explicit hours (gio_tu / gio_den) from the same phrase as the dates
+            # above, but only the dates were copied, so an hour-window question
+            # whose LLM frame carries no hours fell back to the whole day-so-far
+            # frame. Carry the hours in args["time_window"], the existing HH:MM
+            # carrier read by the shared time layer (thoi_gian_ghep.khung_tu_args
+            # for dem_serial, production_intraday for san_luong), built from this
+            # same find() result. With a time_window present, the E159-B1 guard in
+            # day_so_far_from_args returns None by itself, so that fallback stays
+            # off without touching it. Tools that never read a time_window keep
+            # their args byte-identical: no key is added for them.
+            _gt, _gd = period.get("gio_tu"), period.get("gio_den")
+            if isinstance(_gt, str) and isinstance(_gd, str) and _gt and _gd:
+                args["time_window"] = {"start": "%sT%s+07:00" % (str(period["from"])[:10], _gt),
+                                       "end": "%sT%s+07:00" % (str(period["to"])[:10], _gd),
+                                       "day": str(period["from"])[:10],
+                                       "detail": "time_window",
+                                       "phrase": str(period.get("text") or "")}
         if period.get("key") == "latest_day_with_data":
             # KHOAN-GAN-NHAT (GS E249): deterministic fallback for bare "gan nhat" /
             # "latest" / "최근" read from the text. The 90-day window is already in
