@@ -1317,8 +1317,17 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             _quoted = thoi_gian.get("nguyen_van") if isinstance(thoi_gian, dict) else None
             if isinstance(_quoted, str) and _quoted.strip():
                 _read = time_expressions.find(_quoted, hom_nay)
-                if _read is None or _read.get("key") != "latest_day_with_data":
+                if _read is None:
                     raise HoiLai("kieu_la")
+                if _read.get("key") != "latest_day_with_data":
+                    # KHOAN-GAN-NHAT-V3 (LOI 3): cum LLM trich co ky ghi ro ("gan nhat
+                    # trong thang 10") -> ky ghi ro thang, khong phai cua so 90 ngay.
+                    # find() da dat latest_day CUOI nen _read khac latest nghia la cau
+                    # that su co mot ky khac; chi _read None (vd "thang gan nhat") moi hoi lai.
+                    return _ket_qua(date.fromisoformat(str(_read["from"])[:10]),
+                                    date.fromisoformat(str(_read["to"])[:10]),
+                                    str(_read.get("key") or "ky_lich"), "khung",
+                                    _read.get("gio_tu"), _read.get("gio_den"))
             return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)

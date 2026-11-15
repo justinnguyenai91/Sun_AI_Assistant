@@ -18,6 +18,10 @@ V2 (LOI 1): A20-A23 — marker lien sau don vi ky (ca/tuan/thang/quy/nam/nua nam
 month/quarter/year; 주/달/월/분기/년) -> find None (bang goc), doi_moc hoi lai; "ngay gan nhat" /
 "latest day" / "cho ket qua co gan nhat" (#3175) / "latest PQC result" van latest_day.
 
+V3 (LOI 3): A24 — cau co MOT ky ghi ro + "gan nhat" -> ky ghi ro thang (find, doi_moc,
+reconcile_with_text), chi khi khong co ky nao khac thi "gan nhat" = latest_day; bien the
+en/ko + khong dau. LOI 4: dong ket qua cuoi "DAT — 0 loi / N ca" / "HONG — n loi / m ca".
+
 Chay:  python tests/test_latest_day_with_data.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
 import os as _os_ga, sys as _sys_ga
@@ -158,6 +162,52 @@ def phan_a():
                         _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
         check("A23 doi_moc ngay van latest_day: %s" % _nv,
               isinstance(_r_ng, dict) and _r_ng.get("do_chi_tiet") == "latest_day_with_data", str(_r_ng))
+    # KHOAN-GAN-NHAT-V3 (LOI 3): cau co MOT ky ghi ro + "gan nhat" -> ky ghi ro
+    # thang, bang goc (hom nay ghim 2026-10-21: tuan truoc = 12..18/10).
+    for _cau_ky, _key_ky, _ky in (
+            ("kết quả kiểm tra gần nhất trong tháng 10", "month", ("2026-10-01", "2026-10-31")),
+            ("latest result in October 2026", "month_year", ("2026-10-01", "2026-10-31")),
+            ("lỗi gần nhất tuần trước", "last_week", ("2026-10-12", "2026-10-18")),
+            ("sản lượng gần nhất năm 2025", "year", ("2025-01-01", "2025-12-31")),
+            ("kết quả PQC gần nhất từ 01/09 đến 30/09", "date_range", ("2026-09-01", "2026-09-30")),
+            ("latest production in October 2026", "month_year", ("2026-10-01", "2026-10-31")),
+            ("최근 결과 2026년 10월", "month_year", ("2026-10-01", "2026-10-31")),
+            ("ket qua kiem tra gan nhat trong thang 10", "month", ("2026-10-01", "2026-10-31")),
+            ("loi gan nhat tuan truoc", "last_week", ("2026-10-12", "2026-10-18"))):
+        _f_ky = time_expressions.find(_cau_ky)
+        check("A24 find ky ghi ro thang: %s" % _cau_ky,
+              _f_ky is not None and _f_ky.get("key") == _key_ky
+              and (_f_ky.get("from"), _f_ky.get("to")) == _ky, str(_f_ky))
+    # Duong frame LLM: nguyen_van la ca cau co ky ghi ro -> doi_moc tra ky do.
+    for _nv_ky, _key_ky, _ky in (
+            ("kết quả kiểm tra gần nhất trong tháng 10", "month", ("2026-10-01", "2026-10-31")),
+            ("latest result in October 2026", "month_year", ("2026-10-01", "2026-10-31")),
+            ("lỗi gần nhất tuần trước", "last_week", ("2026-10-12", "2026-10-18"))):
+        _r_ky = doi_moc({"kieu": "latest_day_with_data", "nguyen_van": _nv_ky},
+                        _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
+        check("A24 doi_moc ky ghi ro thang: %s" % _nv_ky,
+              isinstance(_r_ky, dict) and _r_ky.get("do_chi_tiet") == _key_ky
+              and (str(_r_ky.get("from"))[:10], str(_r_ky.get("to"))[:10]) == _ky, str(_r_ky))
+    # Duong reconcile: khung latest chi trich cum ngan "gan nhat", ca cau co ky
+    # ghi ro -> ky ghi ro thang; khong co ky khac thi van cua so 90 ngay.
+    try:
+        ts._thoi_gian_luot.set({"kieu": "latest_day_with_data", "nguyen_van": "gần nhất"})
+        ts._khung_luot.set(None)
+        _out = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
+                                      "kết quả kiểm tra gần nhất trong tháng 10", {})
+        _a = _out.get("args") or {}
+        check("A24 reconcile ky ghi ro thang",
+              (_a.get("from"), _a.get("to")) == ("2026-10-01", "2026-10-31")
+              and (_out.get("time_result") or {}).get("do_chi_tiet") == "month", str(_out))
+        _out2 = ts.reconcile_with_text({"kind": "data", "tool": "san_luong", "args": {}},
+                                       "kết quả kiểm tra gần nhất", {})
+        _a2 = _out2.get("args") or {}
+        check("A24 reconcile khong ky khac van latest_day",
+              (_a2.get("from"), _a2.get("to")) == WINDOW
+              and (_out2.get("time_result") or {}).get("do_chi_tiet") == "latest_day_with_data", str(_out2))
+    finally:
+        ts._thoi_gian_luot.set(None)
+        ts._khung_luot.set(None)
 
 
 # ============================================================================ C. loc (don vi)
@@ -436,8 +486,11 @@ phan_a()
 phan_c()
 phan_b()
 
-print("DAT %d/%d" % (total - fails, total))
+# LOI 4 (V3): dong ket qua theo mau run_all _SCORE_RES "DAT — 0 loi / N ca" /
+# "HONG — n loi / m ca" (em-dash U+2014); dang cu "DAT 76/76" run_all khong doc duoc.
 if fails:
-    print("HONG %d" % fails)
+    print("HONG — %d loi / %d ca" % (fails, total))
+else:
+    print("DAT — 0 loi / %d ca" % total)
 sys.exit(1 if fails else 0)
 
