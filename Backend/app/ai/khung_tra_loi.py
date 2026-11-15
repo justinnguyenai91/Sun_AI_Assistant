@@ -468,9 +468,6 @@ _CAU: Dict[str, tuple] = {
     "screen_call_limit": _cau_chung("screen_call_limit"),
     # KHOAN-410A (4.10a): how-to question, no knowledge source yet (text in ontology.yaml khung.cau_chung)
     "chua_co_tri_thuc": _cau_chung("chua_co_tri_thuc"),
-    # KHOAN-GAN-NHAT (GS E249): nearest day with data / empty over 90 days (text in ontology.yaml)
-    "nearest_day_with_data": _cau_chung("nearest_day_with_data"),
-    "no_matching_data_in_90_days": _cau_chung("no_matching_data_in_90_days"),
     # BAI 54 (gop sun/job e4f9f174): ghi chu luot OEE phu bi MES tu choi token / quyen nguoi hoi (planner ghep OEE)
     "oee_ghep_token": (
         "Không ghép được OEE: token MES của bạn hết hạn hoặc không hợp lệ; bảng chỉ có sản lượng.",
@@ -487,6 +484,13 @@ _CAU: Dict[str, tuple] = {
     # Design 4.3 law 6: an element missing from the warehouse and not found in
     # the MES catalogue (or with no catalogue endpoint available at all).
     "kg_not_in_catalog": _cau_chung("kg_not_in_catalog"),
+    # KHOAN-DANHMUC-TEN: named variants for the G3 catalogue step only (text in ontology.yaml).
+    "kg_catalog_not_found": _cau_chung("kg_catalog_not_found"),
+    "kg_catalog_unchecked": _cau_chung("kg_catalog_unchecked"),
+    # GS E249 (3): unchecked-filter answer sentences (text in ontology.yaml, next to kg_catalog_unchecked).
+    "unchecked_filter_no_data": _cau_chung("unchecked_filter_no_data"),
+    "unchecked_filter_unverified": _cau_chung("unchecked_filter_unverified"),
+    "unchecked_filter_direct_note": _cau_chung("unchecked_filter_direct_note"),
     # E50: shared KG resolver sentences (text lives in ontology.yaml khung.cau_chung).
     "kg_station_suggest": _cau_chung("kg_station_suggest"),
     "kg_ask_choose": _cau_chung("kg_ask_choose"),
@@ -2310,6 +2314,29 @@ _CAU: Dict[str, tuple] = {
     'pi_window_truncated': ('Dữ liệu bị cắt nên số có thể chưa đủ.',
           'The data was truncated, so the figure may be incomplete.',
           '데이터가 잘려서 수치가 부족할 수 있습니다.'),
+    # KHOAN-NGUON-LECH: source of the production numbers, following the ACTUAL run path (never the question wording).
+    'production_source_final_scan': ('Số liệu đếm lượt quét final.',
+          'Figures count final scans.',
+          '수치는 최종 스캔 집계입니다.'),
+    'production_source_order': ('Số liệu thực tế theo lệnh sản xuất.',
+          'Figures are actuals per production order.',
+          '수치는 생산 지시 기준 실적입니다.'),
+    'production_source_name_final_scan': ('đếm lượt quét final',
+          'final-scan counting',
+          '최종 스캔 집계'),
+    'production_source_name_order': ('thực tế theo lệnh sản xuất',
+          'actuals per production order',
+          '생산 지시 기준 실적'),
+    'production_source_diff': ('Số lượt trước (%(prev_source)s: %(prev)s) khác số lượt này (%(this_source)s: %(this)s) vì hai nguồn '
+          'đếm khác nhau: đếm lượt quét final tính mỗi lần in/quét tem, còn thực tế theo lệnh sản xuất chỉ tính '
+          'khi lệnh được báo cáo/ghi nhận nên có thể trễ hoặc bằng 0.',
+          'The previous turn (%(prev_source)s: %(prev)s) differs from this turn (%(this_source)s: %(this)s) because '
+          'the two sources count differently: final-scan counting counts each label print/scan, while actuals per '
+          'production order only count when an order is reported/recorded, so they can lag or be 0.',
+          '이전 차례(%(prev_source)s: %(prev)s)와 이번 차례(%(this_source)s: %(this)s)의 수치가 다릅니다. 두 출처의 집계 방식이 '
+          '다르기 때문입니다. 최종 스캔 집계는 라벨을 인쇄/스캔할 때마다 세고, 생산 지시 기준 실적은 지시가 보고/기록될 때만 '
+          '세므로 늦어지거나 0이 될 수 있습니다.'),
+
     'ds_pi_chi_line_model': ('Trong ngày chỉ tách theo line hoặc model, bạn muốn tách theo line hay model?',
           'Within a day I can only split by line or model — line or model?',
           '하루 내에서는 라인 또는 모델로만 나눌 수 있습니다. 라인으로 나눌까요, 모델로 나눌까요?'),

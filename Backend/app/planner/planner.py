@@ -838,20 +838,6 @@ class Planner:
         # B65-7b (P1): ghi nho cau nhieu line de _data_phase chia dong theo tung line (sau khi ke hoach da chot)
         if isinstance(execution_plan, dict) and isinstance(request.get("_nhieu_line"), dict):
             execution_plan["_nhieu_line"] = request["_nhieu_line"]
-        # KHOAN-GAN-NHAT (GS E249): force day grain BEFORE the MES call so the fetched
-        # rows carry a date column (wh adapter chi tra "date" khi dims co date; mes
-        # adapter rows da co "date"). Computed plans (type=computed) giu nguyen grain.
-        _latest_day = self._latest_day_flag(request)
-        if _latest_day and isinstance(execution_plan, dict) \
-                and str(execution_plan.get("type") or "").lower() != "computed":
-            _gb = execution_plan.get("group_by")
-            if isinstance(_gb, list):
-                if "date" not in _gb:
-                    execution_plan["group_by"] = [*_gb, "date"]
-            elif isinstance(_gb, str):
-                execution_plan["group_by"] = [_gb, "date"] if _gb else ["date"]
-            elif _gb is None:
-                execution_plan["group_by"] = ["date"]
         _ghi_ke_hoach_luot(semantic_plan, execution_plan)
 
         # 3. Data access phase
@@ -860,15 +846,8 @@ class Planner:
         # 4. Response (pass execution_plan so we can perform aggregations)
         response = self._response_phase(data, execution_plan)
 
-        # KHOAN-GAN-NHAT (GS E249): loc ve ngay gan nhat co du lieu NGAY SAU _response_phase,
-        # TRUOC _fill_missing_periods (dien thang trong se them lai cac ky khac; dong 0 dien
-        # them co the mang ngay lon hon ngay that). Luot 1 ngay khong co ky trong de dien.
-        _latest_day_marker = None
-        if _latest_day:
-            response, _latest_day_marker = self._filter_latest_day(response)
         # 4.5 Fill missing periods in time range queries
-        if not _latest_day:
-            response = self._fill_missing_periods(response, execution_plan)
+        response = self._fill_missing_periods(response, execution_plan)
 
         # 4.55 An common code (D019002, D014006...) khi da co nhan de doc.
         # Dat o day chu khong trong _sanitize_rows vi nhanh gom theo line tra ve
@@ -892,8 +871,6 @@ class Planner:
             response["range_clamped"] = execution_plan["range_clamped"]
         if isinstance(execution_plan, dict) and execution_plan.get("time_defaulted"):
             response["time_defaulted"] = execution_plan["time_defaulted"]
-        if _latest_day_marker is not None:
-            response["latest_day_with_data"] = _latest_day_marker
 
         # If a factoryCode is provided via context, surface it as a column for UI grouping.
         try:
@@ -917,53 +894,6 @@ class Planner:
         logger.info("Planner.done", extra={"row_count": rc})
 
         return response
-
-    @staticmethod
-    def _latest_day_flag(request: Dict[str, Any]) -> bool:
-        """KHOAN-GAN-NHAT: the turn asks for the nearest day WITH data (GS E249).
-        Flag rides on _tool_plan.time_result.do_chi_tiet, set by doi_moc (frame path)
-        or by tool_selector.reconcile_with_text (deterministic find() path)."""
-        try:
-            _tp = request.get("_tool_plan") if isinstance(request, dict) else None
-            _tr = _tp.get("time_result") if isinstance(_tp, dict) else None
-            return isinstance(_tr, dict) and _tr.get("do_chi_tiet") == "latest_day_with_data"
-        except Exception:
-            return False
-
-    @staticmethod
-    def _filter_latest_day(response: Dict[str, Any]):
-        """KHOAN-GAN-NHAT: keep only the rows of the largest day that has records.
-        Date column is "date" (wh/mes/views adapters), fallback "plan_date".
-        Returns (response, marker). No row has a parseable date -> rows untouched,
-        marker {"day": None, "no_date_column": True}; empty data -> {"day": None}."""
-        _marker = {"day": None}
-        try:
-            _rows = response.get("data") if isinstance(response, dict) else None
-            if not isinstance(_rows, list) or not _rows:
-                return response, _marker
-            _row_days = {}
-            for _i, _r in enumerate(_rows):
-                if not isinstance(_r, dict):
-                    continue
-                _v = _r.get("date") or _r.get("plan_date")
-                if _v is None:
-                    continue
-                try:
-                    _d = datetime.fromisoformat(str(_v)[:10]).date()
-                except (ValueError, TypeError):
-                    continue
-                _row_days[_i] = _d
-            if not _row_days:
-                _marker["no_date_column"] = True
-                return response, _marker
-            _max = max(_row_days.values())
-            response["data"] = [_r for _i, _r in enumerate(_rows) if _row_days.get(_i) == _max]
-            response["count"] = len(response["data"])
-            _marker["day"] = _max.isoformat()
-            return response, _marker
-        except Exception as e:
-            logger.warning("Khong loc duoc ngay gan nhat: %s", e)
-            return response, _marker
 
     async def _attach_real_oee(self, response: Dict[str, Any], execution_plan: Dict[str, Any]) -> Dict[str, Any]:
         """Ghep OA/OP/OQ/OEE thuc te vao bang san luong da gom theo line.

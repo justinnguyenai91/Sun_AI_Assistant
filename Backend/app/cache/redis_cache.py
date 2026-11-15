@@ -30,7 +30,12 @@ def khoa_phien(session_id: str) -> list:
     """B68: MOI khoa Redis gan voi mot sid, liet ke mot cho. Them khoa theo sid moi -> them vao day,
     neu khong xoa phien se bo sot va nguoi dung lai sid doc duoc du lieu cu."""
     return [f"session:{session_id}", f"session:{session_id}:last_result",
-            f"session:{session_id}:last_result_cat", khoa_chua_co_so(session_id), khoa_chu_phien(session_id)]
+            f"session:{session_id}:last_result_cat", khoa_chua_co_so(session_id), khoa_chu_phien(session_id),
+            production_source_key(session_id)]
+
+
+def production_source_key(session_id: str) -> str:
+    return f"session:{session_id}:production_source"
 
 
 def khoa_chua_co_so(session_id: str) -> str:
@@ -196,6 +201,26 @@ class RedisCache:
     async def set_data_topic(self, session_id: str, topic: dict):
         """Store the latest data topic under its own key (see get_data_topic)."""
         await self.set(f"session:{session_id}:data_topic", topic, ttl=SESSION_TTL)
+
+    async def get_production_source(self, session_id: str) -> Optional[dict]:
+        """KHOAN-NGUON-LECH: the previous production-number turn of this session:
+        {"factory": str, "day": "YYYY-MM-DD", "source": "final_scan" | "production_order",
+        "lines": {line_code: number}}. Its OWN key (never last_result: a serial-count
+        turn in between overwrites last_result). Written only by production-number turns."""
+        result = await self.get(production_source_key(session_id))
+        if not isinstance(result, dict):
+            return None
+        lines = result.get("lines")
+        if not isinstance(result.get("factory"), str) or not result.get("factory").strip() \
+                or not isinstance(result.get("day"), str) or not result.get("day").strip() \
+                or result.get("source") not in ("final_scan", "production_order") \
+                or not isinstance(lines, dict):
+            return None
+        return result
+
+    async def set_production_source(self, session_id: str, snapshot: dict):
+        """Store the production-number snapshot of this turn (see get_production_source)."""
+        await self.set(production_source_key(session_id), snapshot, ttl=SESSION_TTL)
 
     async def danh_dau_chua_co_so(self, session_id: str, ky: dict):
         """B102: ngu canh vua ghi o nhanh MES loi (ky, nha may, chu de trong `ky`) CHUA CO SO; bang dang giu la cua

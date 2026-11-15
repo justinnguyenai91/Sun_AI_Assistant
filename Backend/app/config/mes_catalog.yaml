@@ -18,3 +18,27 @@ mes_catalog:
   material_master: {path: /material/search-v2}
   material_group: {path: /material-group/search-v2}
   partner: {path: /partner/code/search-v2}
+# Response columns that carry the value of each MES filter key, in check
+# order (GS E249 (3): an unchecked filter is verified row by row against
+# these columns of the turn's own response). Column names mirror the
+# dimension_fields lists in templates.yaml; a filter key with no entry
+# here has no column to verify against.
+filter_response_columns:
+  lineCode: [lineCode, line, line_code, lineName, line_name]
+  equipmentCode: [equipmentCode, equipment, equipment_code, equipmentName, equipment_name]
+  processCode: [processCode, process, process_code, processTypeCode, processName, process_name]
+  modelCode: [modelCode, model, model_code, modelName, model_name]
+  materialCode: [materialCode, material, material_code, materialName, material_name]
+  partnerCode: [partnerCode, partner, partner_code, partnerName, partner_name]
+# Normalized row field that carries each MES filter key, per wh view
+# (KHOAN-LOC-CHUA-KIEM-V2, GS E253): when a wh view's normalized rows carry
+# the field for a filter key present in the plan, wh_service filters the
+# rows locally on that field before grouping and keeps the field in the
+# output dimensions, so the answer phase verifies the filter against a
+# real column of the result. A view or filter key with no entry has no
+# row field to filter on locally and keeps the unchecked path.
+wh_local_filter_fields:
+  gr: {materialCode: material, partnerCode: partner}
+  gi: {materialCode: material, partnerCode: partner}
+  inspection: {modelCode: model, materialCode: material}
+  pm: {equipmentCode: equipment}

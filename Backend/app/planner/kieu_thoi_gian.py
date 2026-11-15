@@ -1305,30 +1305,6 @@ def doi_moc(thoi_gian: Any, hom_nay: Any, bay_gio: Any, loai_so: Any, *, lich: A
             return _doi_ca(thoi_gian, ngay, lich[ngay], bg)
         if kieu == "gan_day":
             return _doi_gan_day(thoi_gian, hom_nay, bg)
-        if kieu == "latest_day_with_data":
-            # KHOAN-GAN-NHAT (GS E249): "ngay gan nhat co du lieu" = cua so tim lui toi da 90 ngay;
-            # ngay cu the chi biet SAU khi co du lieu (planner loc ve ngay lon nhat co ban ghi),
-            # o day chi tra cua so + danh dau do_chi_tiet de luong sau biet phai loc.
-            # KHOAN-GAN-NHAT-V2 (LOI 1): frame LLM thang duong find (moc_bat) nen chi guard o
-            # find thi chua du: neu chinh cum LLM trich (nguyen_van) la don vi ky + "gan nhat"
-            # ("thang gan nhat", "latest month") thi hoi lai nhu goc thay vi tra cua so 90 ngay.
-            # Tai dung bo doc xac dinh (find) thay vi danh sach don vi thu hai; nguyen_van rong
-            # hoac vang thi khong phan biet duoc, giu hanh vi V1 (ghi ro trong XONG.txt).
-            _quoted = thoi_gian.get("nguyen_van") if isinstance(thoi_gian, dict) else None
-            if isinstance(_quoted, str) and _quoted.strip():
-                _read = time_expressions.find(_quoted, hom_nay)
-                if _read is None:
-                    raise HoiLai("kieu_la")
-                if _read.get("key") != "latest_day_with_data":
-                    # KHOAN-GAN-NHAT-V3 (LOI 3): cum LLM trich co ky ghi ro ("gan nhat
-                    # trong thang 10") -> ky ghi ro thang, khong phai cua so 90 ngay.
-                    # find() da dat latest_day CUOI nen _read khac latest nghia la cau
-                    # that su co mot ky khac; chi _read None (vd "thang gan nhat") moi hoi lai.
-                    return _ket_qua(date.fromisoformat(str(_read["from"])[:10]),
-                                    date.fromisoformat(str(_read["to"])[:10]),
-                                    str(_read.get("key") or "ky_lich"), "khung",
-                                    _read.get("gio_tu"), _read.get("gio_den"))
-            return _ket_qua(hom_nay - timedelta(days=90), hom_nay, "latest_day_with_data", "khung")
         if kieu == "tu_moc_den_nay":
             rg = _range_cua_khung(thoi_gian.get("moc"), hom_nay, cat, nam_thieu)
             if rg is None:

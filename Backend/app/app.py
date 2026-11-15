@@ -602,6 +602,115 @@ def _bo_doc_co_khung_gio(text) -> bool:
 _WINDOW_TOOLS = ("san_luong",)
 
 
+# KHOAN-NGUON-LECH (S2 14/11, SP owner rule E237 (B)): every production-number answer states its source
+# in one short sentence from khung_tra_loi; the next production-number turn in the same factory + same
+# production day + a DIFFERENT source adds one diff note. The source follows the turn's ACTUAL run path
+# (intraday branch / productionOrder template), never the question wording, never the LLM. The previous
+# turn's snapshot lives under the session's OWN cache key (never last_result: a serial-count turn in
+# between overwrites last_result).
+_SOURCE_FINAL_SCAN = "final_scan"
+_SOURCE_PRODUCTION_ORDER = "production_order"
+_SOURCE_NAME_KEY = {_SOURCE_FINAL_SCAN: "production_source_name_final_scan", _SOURCE_PRODUCTION_ORDER: "production_source_name_order"}
+_SOURCE_SENTENCE_KEY = {_SOURCE_FINAL_SCAN: "production_source_final_scan", _SOURCE_PRODUCTION_ORDER: "production_source_order"}
+
+
+def _as_number(value):
+    """Numeric value or None (bool and unreadable values are skipped)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            parsed = float(value.strip())
+        except ValueError:
+            return None
+        return parsed if math.isfinite(parsed) else None
+    return None
+
+
+def _format_number(value):
+    """Plain digits, no thousands separator (the acceptance parser strips separators)."""
+    num = _as_number(value)
+    if num is None:
+        return "0"
+    return str(int(num)) if num.is_integer() else ("%g" % num)
+
+
+def _lines_by_code(rows, value_keys=("totalActualQty", "actualQty", "qty")):
+    """Per-line production numbers from result rows: {line_code: number}, summed when a line has several
+    rows (e.g. line+model). Intraday rows carry a groups dict; productionOrder rows carry one line and one
+    actual quantity per row. Rows without a readable line or number are skipped."""
+    lines = {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        groups = row.get("groups")
+        if isinstance(groups, dict):
+            for line, val in groups.items():
+                num = _as_number(val)
+                if isinstance(line, str) and line.strip() and num is not None:
+                    lines[line.strip()] = lines.get(line.strip(), 0.0) + num
+            continue
+        line = row.get("lineCode") or row.get("line_code") or row.get("line")
+        if isinstance(line, dict):
+            line = line.get("code") or line.get("name")
+        if not isinstance(line, str) or not line.strip():
+            continue
+        num = None
+        for key in value_keys:
+            num = _as_number(row.get(key))
+            if num is not None:
+                break
+        if num is not None:
+            lines[line.strip()] = lines.get(line.strip(), 0.0) + num
+    return {k: (int(v) if float(v).is_integer() else v) for k, v in lines.items()}
+
+
+async def _production_source_note(session_id, factory, day, source, lines, locale):
+    """Source sentence + cross-source diff note for one production-number turn.
+
+    Returns (source_sentence, diff_note_or_None). The diff note compares this turn's per-line numbers
+    with the previous production-number turn's snapshot (same factory + same production day, different
+    source, a line present in both with a different number); the numbers in the note are only the two
+    turns' own numbers — nothing is recomputed and MES is not called again. The snapshot of this turn is
+    then stored for the next turn. Cache disabled / cache error -> source sentence only, never an error.
+    The factory is normalized through factory_registry.api_code() first (TMS and FAC01 are the same
+    factory), so the two branches compare and store under one code."""
+    from app.ai import khung_tra_loi as _ktl
+    if source not in _SOURCE_SENTENCE_KEY:
+        return None, None
+    # Single place: both branches reach this helper with the factory in different
+    # forms (intraday: routing key such as TMS; productionOrder: factoryCode such
+    # as FAC01), so normalize here, before comparing with / storing the snapshot.
+    from app.planner.factory_registry import api_code
+    factory = api_code(factory)
+    source_sentence = _ktl.cau(_SOURCE_SENTENCE_KEY[source], locale)
+    diff_note = None
+    if not session_id or not factory or not day or not lines:
+        return source_sentence, None
+    try:
+        from app.cache.redis_cache import cache as _rc
+        prev = await _rc.get_production_source(session_id)
+        if isinstance(prev, dict) and prev.get("factory") == factory and prev.get("day") == day \
+                and prev.get("source") in _SOURCE_SENTENCE_KEY and prev.get("source") != source:
+            prev_lines = prev.get("lines") or {}
+            changed = sorted({ln for ln in lines if ln in prev_lines
+                              and _as_number(prev_lines.get(ln)) != _as_number(lines.get(ln))})
+            if changed:
+                diff_note = _ktl.cau("production_source_diff", locale,
+                                        prev_source=_ktl.cau(_SOURCE_NAME_KEY[prev["source"]], locale),
+                                        prev=", ".join("%s: %s" % (ln, _format_number(prev_lines[ln])) for ln in changed),
+                                        this_source=_ktl.cau(_SOURCE_NAME_KEY[source], locale),
+                                        this=", ".join("%s: %s" % (ln, _format_number(lines[ln])) for ln in changed))
+        await _rc.set_production_source(session_id, {"factory": factory, "day": day, "source": source,
+                                                       "lines": lines})
+    except Exception as _exc:  # noqa: BLE001 — a cache failure must not break the answer: only the diff note is lost
+        logger.warning("[ProductionSource] cache skipped: %s", type(_exc).__name__)
+    return source_sentence, diff_note
+
+
+
 def _plan_window_served(tool_plan) -> bool:
     """STT 9 gate F (replay 7545 / 7549): the final plan is a layer-4 tool carrying a complete clock window
     (start, end, day) built by the selector from the understanding frame -> the data path filters by that
@@ -1787,6 +1896,56 @@ async def _frame_51_plan(frame, resolved, indexes, b, loc, sentence_factory, too
     return {"runs": scope.get("runs") or [], "blocked": blocked, "unknown": scope.get("unknown") or [], "factories": factories, "denied": denied, "metrics": metrics}
 
 
+def _filter_value_candidates(value) -> list:
+    """Text candidates of one response cell for a filter-value check.
+
+    A cell may be a plain code, an object carrying its own code / name, or
+    a list of those; anything else yields no candidate.
+    """
+    if isinstance(value, dict):
+        out = []
+        for field in ("code", "name"):
+            inner = value.get(field)
+            if isinstance(inner, (str, int)) and str(inner).strip():
+                out.append(str(inner))
+        return out
+    if isinstance(value, (list, tuple)):
+        out = []
+        for item in value:
+            out.extend(_filter_value_candidates(item))
+        return out
+    if isinstance(value, (str, int)) and str(value).strip():
+        return [str(value)]
+    return []
+
+
+def _unchecked_filter_status(rows, code, columns) -> str:
+    """GS E249 (3): verify one unchecked filter against the turn's own rows.
+
+    Returns "no_column" when a row carries none of the configured columns
+    (or a column without a readable value), "mismatch" when a checked row
+    value differs from the typed code, and "matched" when every row
+    matches. A row is read through the first configured column that
+    carries a value. Comparison uses the code normalisation the catalogue
+    code already applies elsewhere: strip, then upper-case.
+    """
+    wanted = str(code or "").strip().upper()
+    for row in rows:
+        if not isinstance(row, dict):
+            return "no_column"
+        candidates = []
+        for column in columns:
+            if column in row:
+                candidates = _filter_value_candidates(row.get(column))
+                if candidates:
+                    break
+        if not candidates:
+            return "no_column"
+        if not any(candidate.strip().upper() == wanted for candidate in candidates):
+            return "mismatch"
+    return "matched"
+
+
 async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, locale) -> dict:
     """B65-7 luot 2 (hoi thoai 1860 / 1861; luat chu SP 16/10 "Ma nguoi dung go va cau tra loi rong").
 
@@ -1924,6 +2083,7 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                 if not isinstance(_nf_e, dict):
                     continue
                 _g3_van = str(_nf_e.get("nguyen_van") or "")
+                _g3_typed = ktl._sach_ten(_g3_van)
                 _g3_loai = _g3_theo_van.get(_g3_van)
                 _g3_cap = _g3_ban_do.get(_g3_loai) if _g3_loai is not None else None
                 _g3_khoa = _g3_filter_keys.get(_g3_cap) if _g3_cap else None
@@ -1935,14 +2095,18 @@ async def _kiem_ma_go(user_input: str, factory: str | None, tool_plan, chon, loc
                     _g3_ve_cu = True
                     break
                 if not _mc_g3.has_endpoint(_g3_cap):
-                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
-                    break
+                    # GS E249 (3): a filter key with no catalogue endpoint no longer
+                    # stops the turn; the typed value runs as an unchecked filter
+                    # and the answer phase verifies it against the turn's rows.
+                    _g3_ket_qua.setdefault("ma_go", {})[_g3_van] = _g3_khoa
+                    _g3_nguon[_g3_van] = "unchecked"
+                    continue
                 _g3_cat = await _dw_g3.lookup_catalog_element(_g3_fc_api, _g3_van, adapter=_mc_g3.adapter_for(_g3_cap))
                 if _g3_cat.get("available") and _g3_cat.get("found"):
                     _g3_ket_qua.setdefault("ma_go", {})[str(_g3_cat.get("code") or _g3_van)] = _g3_khoa
                     _g3_nguon[str(_g3_cat.get("code") or _g3_van)] = "mes_api"
                 elif _g3_cat.get("available"):
-                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_not_in_catalog", locale), None)}
+                    _g3_ket_qua = {"hoi": ("ma_go_khong_danh_muc", ktl.cau("kg_catalog_not_found", locale, typed=_g3_typed), None)}
                     break
                 else:
                     _g3_ket_qua = {"hoi": ("ma_go_khong_kiem_duoc", ktl.cau_loi_mes_unreachable(locale), None)}
@@ -3626,13 +3790,13 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "Answer in the same language the user wrote in."
             )
             # B65-4d (tang 6, H1859): "thế còn TMS ?" -> LLM giai nghia TMS = Transportation Management System. Ten
-            # nha may lay tu env (MES_FACTORY_BASE_URLS) qua factory_registry.display_name, khong viet cung.
+            # nha may song lay tu LIVE_MAP qua factory_registry.user_facing_factories(live_factories()), khong viet cung.
             try:
                 from app.ai.synthesis import _LUAT_TANG_6_EN
-                from app.planner.factory_registry import display_name as _ten_nm
-                from app.planner.scope_filters import known_factory_codes as _kfc
+                from app.planner.factory_registry import live_factories as _nm_song
+                from app.planner.factory_registry import user_facing_factories as _ten_nm
 
-                _ds_nm = sorted({_ten_nm(x) for x in _kfc() if str(x or "").strip()})
+                _ds_nm = sorted(_ten_nm(_nm_song()))
                 tang_6 = _LUAT_TANG_6_EN + (
                     ("- Valid factory names of this company: %s. When the user names one of them, it is that "
                      "factory — never an acronym of something else.\n" % ", ".join(_ds_nm)) if _ds_nm else "")
@@ -4994,6 +5158,18 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             _ngay_pi = str((_pi_rows[0] if _pi_rows and isinstance(_pi_rows[0], dict) else {}).get("day") or "")[:10]
             _ke_pi = dict(_dec_pi, filters=dict(_dec_pi["filters"], **({"from": _ngay_pi, "to": _ngay_pi}
                                                                          if _ngay_pi else {})))
+            # KHOAN-NGUON-LECH (A)+(B): the actual run path is intraday -> source "final-scan counting";
+            # per-line numbers go into the session's own cache key, so a later turn from another source
+            # adds a diff note.
+            _source_pi, _diff_pi = None, None
+            if _pi_rows:
+                _source_pi, _diff_pi = await _production_source_note(
+                    session_id, _fc_pi, _ngay_pi, _SOURCE_FINAL_SCAN, _lines_by_code(_pi_rows), locale)
+            _section_pi = {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}
+            if _source_pi:
+                _section_pi["truoc_chinh"] = [_source_pi]
+            if _diff_pi:
+                _section_pi["ghi_chu"] = [_diff_pi]
             return JSONResponse(content={
                 "user_input": str(user_input).encode("utf-8", "replace").decode("utf-8"),
                 "intent": {"intent": _pi_int, "source": "san_luong"},
@@ -5003,7 +5179,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 "missing": _pi_missing,
                 "chat_text": _pi_txt,
                 "session_id": session_id,
-                **({"_phan_tl": {"khung": _khung_tu_ke_hoach(_ke_pi, locale)}} if _pi_rows else {}),
+                **({"_phan_tl": _section_pi} if _pi_rows else {}),
             })
 
         # B66 (chu SP H73 = c): dem so serial cua mot may trong khung gio, theo ket qua san xuat, 0 LLM. Thieu khung
@@ -5197,6 +5373,8 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
         # B65-7 turn 2 (1860/1861): machine code/name -> CHECK in the warehouse catalogue of the turn factory (E138-R2: args.factory, never raw text); ambiguous / off -> ask back, error -> old path.
         _ma_go_kq = None
+        _unchecked_filters: list = []
+        _unchecked_note = ""
         try:
             _mc_mg = planner_request.get("context") if isinstance(planner_request.get("context"), dict) else {}
             _fc_mg = _resolve_turn_factory(tool_plan, (saved_ctx or {}).get("factory_code"), _mc_mg.get("factoryCode"), _mc_mg.get("factory"))
@@ -5212,6 +5390,14 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         if _r_mg.get("ma_go"):
             planner_request["_ma_go"] = dict(_r_mg["ma_go"])
             logger.info("[MaGo] %s", _r_mg["ma_go"])
+        # GS E249 (3): unchecked filters of this turn (typed value + filter key +
+        # cleaned display value); the answer phase verifies them against the rows.
+        _mg_sources = _r_mg.get("ma_go_nguon") if isinstance(_r_mg.get("ma_go_nguon"), dict) else {}
+        for _code_u, _source_u in _mg_sources.items():
+            _key_u = _r_mg["ma_go"].get(_code_u) if isinstance(_r_mg.get("ma_go"), dict) else None
+            if _source_u == "unchecked" and _key_u:
+                _unchecked_filters.append({"code": str(_code_u), "filter_key": str(_key_u),
+                                           "typed": ktl._sach_ten(_code_u)})
         if _r_mg.get("khung_51"):
             planner_request["_khung_51"] = _r_mg["khung_51"]
         if _r_mg.get("hoi"):
@@ -5482,7 +5668,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_bong
                         _runnable_bong = {str(t.get("entity")).strip() for t in _qb_bong()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong)
+                        _plan_bong_result = _plan_bong(_mm_frame, getattr(_greg_bong(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=None, runnable_entities=_runnable_bong, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                         logger.info("[MultiMetric] bong plan runs=%s unsupported=%s clarify=%s", _plan_bong_result.get("runs"), _plan_bong_result.get("unsupported"), _plan_bong_result.get("clarify"))
                     except Exception as _e_bong:
                         logger.warning("[MultiMetric] bong plan failed: %s", type(_e_bong).__name__)
@@ -5513,7 +5699,7 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
 
                         from app.planner.query_builder import QueryBuilder as _qb_mm
                         _runnable_mm = {str(t.get("entity")).strip() for t in _qb_mm()._mau() if isinstance(t, dict) and str(t.get("entity") or "").strip()}
-                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm)
+                        _mm_plan = _plan_metrics_mm(_mm_frame, getattr(_greg_mm(), "_doc", None) or {}, _ts_mm.tools(), prior_frame=_mm_prior, runnable_entities=_runnable_mm, chosen_tool=(tool_plan.get("tool") if isinstance(tool_plan, dict) else None))
                     except Exception as _e_mm:
                         logger.warning("[MultiMetric] plan failed %s -> single-metric path", type(_e_mm).__name__)
                         _mm_plan = None
@@ -6000,6 +6186,43 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         except Exception:
             result_count = None
 
+        # GS E249 (3): verify this turn's unchecked filters against its own rows
+        # (no extra MES call). Empty -> the no-data sentence for the typed value;
+        # a row that differs, or no column to check -> the unverified sentence
+        # and no figures at all; every row matching -> figures plus a short note.
+        if _unchecked_filters and isinstance(result, list):
+            from app.adapters import mes_catalog as _mc_check
+
+            _plan_check = planner_response.get("_execution_plan") if isinstance(planner_response, dict) else None
+            _fs_check = (_plan_check.get("filters") if isinstance(_plan_check, dict)
+                         and isinstance(_plan_check.get("filters"), dict) else {})
+            _period_check = _period_phrase(str(_fs_check.get("from") or ""), str(_fs_check.get("to") or ""), locale)
+            _block_sentence = ""
+            _notes_check: list = []
+            for _item_check in _unchecked_filters:
+                if not result:
+                    _block_sentence = ktl.cau("unchecked_filter_no_data", locale,
+                                              typed=_item_check["typed"], period=_period_check)
+                    break
+                _status_check = _unchecked_filter_status(
+                    result, _item_check["code"], _mc_check.response_columns(_item_check["filter_key"]))
+                if _status_check != "matched":
+                    _block_sentence = ktl.cau("unchecked_filter_unverified", locale, typed=_item_check["typed"])
+                    break
+                _notes_check.append(ktl.cau("unchecked_filter_direct_note", locale, typed=_item_check["typed"]))
+            if _block_sentence:
+                kiem_so.ghi_nguon(van_ban=_block_sentence)
+                await _persist_exchange(_block_sentence)
+                return JSONResponse(content={
+                    "user_input": user_input,
+                    "intent": {"intent": "data", "source": "unchecked_filter"},
+                    "decision": {"mode": "data", "viz": None, "target": None},
+                    "planner_result": {"data": [], "count": 0},
+                    "chat_text": _block_sentence,
+                    "session_id": session_id,
+                })
+            _unchecked_note = "\n".join(_notes_check)
+
         # Extract and save context for future queries
         try:
             # Ngu canh da luu o diem chot (finally ben tren, luu_ngu_canh_luot); o day chi don ban nhan.
@@ -6108,7 +6331,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         # 2.6️⃣ LLM Synthesis — analytical narrative over the fetched data
         # -----------------------
         analysis_text = None
-        _empty_in_90_days = False  # KHOAN-GAN-NHAT: rong ca 90 ngay -> chi cau co dinh, khong khung
         _pt_qua_llm = False  # B65-3: khoi phep tinh da vao prompt LLM va LLM tra loi
         _top_luot = None  # B53e2: doi tuong tra loi tat dinh vua chi ra (de nho cho luot sau)
         if isinstance(result, list) and len(result) == 0:
@@ -6121,19 +6343,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             # khoang thoi gian. Dung bien cuc bo da giu duoc.
             _plan_for_msg = execution_plan if isinstance(locals().get("execution_plan"), dict) else (
                 decision if isinstance(decision, dict) else {})
-            # KHOAN-GAN-NHAT (GS E249): da tim het cua so 90 ngay, khong co ban ghi nao khop
-            # -> cau tra loi LA cau co dinh, khong them ly do / ma go (khong so, khong khung).
-            _latest_day_marker = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
-            _empty_in_90_days = isinstance(_latest_day_marker, dict) and _latest_day_marker.get("day") is None \
-                and not _latest_day_marker.get("no_date_column")
-            if _empty_in_90_days:
-                analysis_text = ktl.cau("no_matching_data_in_90_days", locale)
-            else:
-                analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
+            analysis_text = _empty_result_core(_plan_for_msg, locale)  # B101: bo loc do khung_tra_loi.lap gan cuoi
             # B65-7 (chu SP 16/10, hoi thoai 1861): ma nguoi dung go khong co trong danh muc nao -> noi ro da tim
             # o danh muc nao, nha may nao. KHONG con cau "co the chua duoc cap quyen": chua kiem duoc thi khong doan.
             _kq_mg = locals().get("_ma_go_kq")
-            if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay") and not _empty_in_90_days:
+            if isinstance(_kq_mg, dict) and _kq_mg.get("khong_thay"):
                 from app.planner import thuc_the as _tt_r
                 _ct = _tt_r.cau_khong_thay_ma(_kq_mg, locale)
                 if _ct:
@@ -6258,6 +6472,10 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 logger.warning("[NguongGiaDinh] khong noi duoc phan dem: %s", type(e).__name__)
 
 
+        if _unchecked_note and isinstance(result, list) and result:
+            kiem_so.ghi_nguon(van_ban=_unchecked_note)
+            analysis_text = ((analysis_text or "").rstrip() + "\n\n" + _unchecked_note).strip()
+
         debug_payload = None
         if isinstance(context, dict) and context.get("debug") is True:
             try:
@@ -6356,15 +6574,6 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
             kiem_so.ghi_nguon(van_ban=note)  # B65-2: so thang toi da / ngay do ma gan
             _truoc_chinh.append(note)  # doi pham vi cua con so -> dat truoc cau tra loi chinh
 
-        # KHOAN-GAN-NHAT (GS E249): the turn asked for the nearest day WITH DATA —
-        # name that day before the main answer, in the same slot as the range notes.
-        _latest_day = planner_response.get("latest_day_with_data") if isinstance(planner_response, dict) else None
-        if isinstance(_latest_day, dict) and _latest_day.get("day"):
-            _latest_day_note = ktl.cau("nearest_day_with_data", locale, day=_latest_day["day"])
-            kiem_so.ghi_nguon(van_ban=_latest_day_note)
-            _truoc_chinh.append(_latest_day_note)
-            response_content["latest_day_with_data"] = {"day": _latest_day["day"]}
-
         # 4.5 G3: a resolved shift frame narrows the figures, so the frame
         # note goes before the main answer, in the same slot as range notes.
         _note_ca = (tool_plan or {}).get("shift_frame_note") if isinstance(tool_plan, dict) else None
@@ -6384,21 +6593,11 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
         _fs_tl = _plan_tl.get("filters") if isinstance(_plan_tl.get("filters"), dict) else {}
         if isinstance(result, list):
             # Dong KHUNG cho MOI cau tra loi co du lieu (ke ca bang rong): ky = nhan tu from/to da chay, khong LLM
-            if _empty_in_90_days:
-                _khung_tl = None  # rong ca 90 ngay: chi cau co dinh, khong khung (khung in ngay cua so)
-            elif isinstance(_latest_day, dict) and _latest_day.get("day"):
-                # KHOAN-GAN-NHAT: bang chi co 1 ngay -> khung hep ve ngay do thay vi cua so 90 ngay da tim.
-                _latest_day_plan = dict(_plan_tl)
-                _latest_day_filters = dict(_fs_tl)
-                _latest_day_filters["from"] = _latest_day_filters["to"] = _latest_day["day"]
-                _latest_day_plan["filters"] = _latest_day_filters
-                _khung_tl = _khung_tu_ke_hoach(_latest_day_plan, locale)
-            else:
-                _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
+            _khung_tl = _khung_tu_ke_hoach(_plan_tl, locale)
             # "Bộ lọc đã dùng" giu dung pham vi cu (chi cau bang rong — B09d2d); cau co so da co khoi nguon (source
             # block: nha may / ky / pham vi) nen khong them dong trung. Co thi luon o CUOI.
             _bl_tl = _dong_bo_loc(_plan_tl, locale).strip() if not result else ""
-            if _bl_tl and not _empty_in_90_days:
+            if _bl_tl:
                 _cuoi_tl.append(_bl_tl)
 
         # G3.4 / G3.5: bang bi cat vi cham tran trang, so lay tu cache da cu.
@@ -6433,6 +6632,24 @@ async def _analyze_impl(request: Request, authorization: str | None = Header(Non
                 }
             except Exception as e:
                 logger.warning("Ghi nguon du lieu that bai: %s", _safe_err(e, request, authorization, context))
+
+        # KHOAN-NGUON-LECH (A)+(B): the actual run path is template prod.stat.* (/productionOrder/search)
+        # for tool san_luong -> source "actuals per production order". The snapshot is stored only when
+        # the period is ONE day (from == to), so the diff note only compares the same production day;
+        # a multi-day period still states its source.
+        if (isinstance(result, list) and result and isinstance(tool_plan, dict)
+                and tool_plan.get("tool") == "san_luong"
+                and isinstance(decision, dict) and str(decision.get("template_id") or "").startswith("prod.stat.")):
+            _filters_order = decision.get("filters") if isinstance(decision.get("filters"), dict) else {}
+            _from_order = str(_filters_order.get("from") or "")[:10]
+            _to_order = str(_filters_order.get("to") or "")[:10]
+            _source_order, _diff_order = await _production_source_note(
+                session_id, str(_filters_order.get("factoryCode") or ""), _from_order if _from_order and _from_order == _to_order else "",
+                _SOURCE_PRODUCTION_ORDER, _lines_by_code(result), locale)
+            if _source_order:
+                _truoc_chinh.append(_source_order)
+            if _diff_order:
+                _ghi_chu_tl.append(_diff_order)
 
         # Cau chinh giu trong chat_text; cac phan khac lap o MOT cho (khung_tra_loi.lap_payload trong _analyze_chinh,
         # SAU tang chan so — chan / viet lai chi ap len cau chinh, khung + ghi chu khong bao gio bi thay mat).

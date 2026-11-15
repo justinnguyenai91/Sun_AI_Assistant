@@ -84,8 +84,6 @@ for _stream in (sys.stdout, sys.stderr):
 UNIT = [
     ("Ghim gói: requirements.txt ghim ==bản prod, .venv test khớp (lệch → HONG)", ["tests/test_ghim_goi.py"], ""),
     ("Mốc thời gian (vi/en/ko)", ["tests/test_time_expressions.py"], ""),
-    ("KHOAN-GAN-NHAT: ngay gan nhat co du lieu trong 90 ngay (GS E249, #3174/#3175)",
-     ["tests/test_latest_day_with_data.py"], ""),
     ("Quét bí mật trước push (Tools/kiem_bi_mat.py): gsk/JWT/AIza/sk-ant/ghp/PRIVATE KEY/password, file .env*, che giá trị",
      ["tests/test_kiem_bi_mat.py"], ""),
     ("1.4 aidev post-deploy probe (Tools/aidev_probe.py): login body email+password, no removeSession, login file kept, secret scan",
@@ -132,6 +130,7 @@ UNIT = [
     ("CORS-DEL: preflight DELETE /history/conversations/<sid> cho phép (RequestIDMiddleware + CORSMiddleware), GET/POST giữ, PUT/PATCH/* không, origin lạ không allow-origin",
      ["tests/test_cors_delete.py"], ""),
     ("Ngôn ngữ trả lời", ["tests/test_locale.py"], ""),
+    ("KHOAN-TRACE-LOCALE: cau truy vet khong dau co ma serial/lo/tem giu tieng Viet (ma la token trung tinh), tieu de truy vet dung ten hien thi TMS/DJVN thay ma FAC01/DJVN1", ["tests/test_trace_locale.py"], ""),
     ("B112 fix: dedup wrapper khong doc ngu canh truoc kiem chu phien, target la tu vay, guard May+nam khong regex thoi gian, FE gan request_id", ["tests/test_b112_fix_security_locale.py"], ""),
     ("B112 fix người chấm", ["tests/test_rv_B112_FIX.py"], ""),
     ("Cảnh báo dữ liệu", ["tests/test_data_notes.py"], ""),
@@ -337,6 +336,8 @@ UNIT = [
     ("B65-4d — H1859: E5 chat + đổi nhà máy/kỳ -> dự phòng, E4 'lỗi gì' -> lỗi theo symptom giữ nhà máy/kỳ, "
      "nhãn gop_y theo lớp, 1 câu người dùng = 1 dòng messages, tầng 6 prompt + nhãn cột, kiem_ky_thuat",
      ["tests/test_b65_4d.py"], ""),
+    ("KHOAN-CHAT-NHAMAY-V1 — chat factory names from LIVE_MAP via user_facing_factories(live_factories()): no internal codes in the prompt, empty env still lists live factories, third live factory appears",
+     ["tests/test_chat_factory_names.py"], ""),
     # ~1 s, ham thuan + ket noi kho gia (0 DB): ten may tu danh muc, may khong so = so 1, nha may tu factory_registry
     ("B65-7 lượt 1 — thuc_the: nhà máy / máy một cửa (viết liền/tách, máy anh em -> hỏi lại, khác nhà máy -> gợi ý)",
      ["tests/test_b65_7_thuc_the.py"], ""),
@@ -1110,6 +1111,7 @@ UNIT = [
     ("E138-KHE19-V1 — a generic object phrase the data topic cannot fill asks back in every language (GS E131/E156): the validator's phrase-name check recomposes Hangul and drops determiner tokens from the shared ontology reference words, and a topic-filled slot drops the args derived from the generic phrase", ["tests/test_e138_khe19_generic_slot.py"], ""),
 
     ("PR-BUILD — prompt lint: L0/405 overlap, uppercase allowlist, rule sources, budgets, spec match, --report, self-tests", ["tests/test_pr_prompt_lint.py"], ""),
+    ("KHOAN-XACNHAN-NGAN-V3 — brief go-ahead confirmation after a data turn is du_lieu (R4.4, spec mode), plain acknowledgement stays chao_hoi, legacy hash + describe_turn unchanged", ["tests/test_xacnhan_ngan.py"], ""),
     ("1B-G6b — frame scope/display: khung.pham_vi -> _scope, ten_ma -> _display, wh scope beats wording, follow-up inheritance", ["tests/test_g6b_frame_scope_display.py"], ""),
     ("KHOAN-PHAMVI-PHRASE-V1 — LLM scope value written as a phrase resolves to its own key's code; unknown value is dropped with a warning", ["tests/test_pham_vi_phrase.py"], ""),
 
@@ -1123,6 +1125,7 @@ UNIT = [
     ("1B-G1 ambiguous phrase — ontology.ambiguous_phrases asks which tool, pins and how-to excluded", ["tests/test_g1_ambiguous_phrase.py"], ""),
     ("1B.5/1B.6 one brain — no gate overrides the LLM, 429 -> overloaded (never a period menu), one retry in cap", ["tests/test_1b56_one_brain_busy.py"], ""),
     ("1B-E32 intraday production decision carries the service period (from/to) next to factoryCode", ["tests/test_e32_intraday_decision.py"], ""),
+    ("KHOAN-NGUON-LECH — production-number answers state their source (final-scan counting vs actuals per production order) and a next turn from the other source, same session/factory/day, adds one note with both turns' numbers, both sources and the shared reason", ["tests/test_nguon_lech_3228.py"], ""),
     ("1B gate F — named month/date from the selector frame -> right period ('tháng 9/2026' = whole month, vi/en/ko), mutations",
      ["tests/test_1b_named_period.py"], ""),
     ("1B gate F — multi-metric run asks again only when no period source exists (args fallback), mutation", ["tests/test_1b_period_in_args.py"], ""),
@@ -1159,6 +1162,8 @@ UNIT = [
     # <1 s, chi ham loc (khong Groq / MES / DB)
     ("B58 echo — guard giu so / ky / nam / ngay chi nhac lai cau hoi hien tai, tung lan xuat hien (KHOAN-B58-ECHO-V1)",
      ["tests/test_b58_echo_question.py"], ""),
+    ("B58 date echo — guard giu ngay/thang chi nhac lai cau hoi theo gia tri, vi/en/ko, hom qua (KHOAN-B58-0610-V1)",
+     ["tests/test_b58_date_echo.py"], ""),
 
     # ~5 s, POST /analyze qua TestClient (LLM gia bat payload; khong Groq / MES / DB / Redis that)
     ("Chat LLM: không hướng dẫn thao tác màn hình MES (vi/en/ko) + lịch sử hội thoại ≤ 6 lượt, hỏng không lỗi (B86 + B88)",
@@ -1769,6 +1774,7 @@ UNIT = [
     ("MUSE 3.5 nhieu chi so: ratchet multi_metric.py khong kien thuc ngon ngu", ["tests/test_multi_metric_ratchet.py"], ""),
     ("MUSE 3.5 nhieu chi so: e2e app.py N luot cong cu + co bong/bat + khung luot truoc", ["tests/test_multi_metric_e2e.py"], ""),
     ("MUSE 3.5 nhieu chi so G2: prompt tang 1 sinh tu ontology, loi cau hinh khoi dong, ten hien thi no_tool", ["tests/test_multi_metric_g2.py"], ""),
+    ("KHOAN-MM-TOOL-V1: plan_metrics honours the LLM-chosen tool (1B.5, #3258)", ["tests/test_mm_chosen_tool.py"], ""),
     ("MUSE-1B-G4: metric-to-tool alignment (tools.yaml metrics, frame align, multi-metric ask_separately, giai_may hoi_may)", ["tests/test_g4_metric_tool_align.py"], ""),
     ("PR-TOOLS: tool contracts in tools.yaml (returns, use when, do not use when naming a close tool, parameters), "
      "tool_contract_block, no L0 4-gram leak, prompt _build_messages byte-identical",
@@ -1953,6 +1959,9 @@ UNIT = [
     # khung -> loc, nhieu line mot plan, catalogue MES khi kho thieu, hoi lai thay vi tra toan nha may
     ("MUSE-43-G3 — nối node_resolver vào _kiem_ma_go: khung → lọc, nhiều line một plan, catalogue MES, cờ tat/bong/bat",
      ["tests/test_43_g3_noi.py"], ""),
+    ("KHOAN-DANHMUC-TEN — G3 catalogue sentences name the typed element (not-found via MES / no endpoint)", ["tests/test_g3_catalog_named.py"], ""),
+    ("KHOAN-LOC-CHUA-KIEM — G3 filter key without a catalogue endpoint runs unchecked and is verified row by row (GS E249 (3))", ["tests/test_g3_unchecked_filter.py"], ""),
+    ("KHOAN-LOC-CHUA-KIEM V2 — wh views filter mapped filter keys locally on normalized rows and keep the field in dims (GS E253)", ["tests/test_wh_unchecked_local_filter.py"], ""),
     # MUSE-51-G2 (02/11): design 5.1 sections 3.3/3.4 - organisation frame kinds (plant/team/group/part)
     # resolve through node_resolver, frame nha_may resolved to API codes / B headquarters, flags off byte-identical
     ("MUSE-51-G2 — 5.1 frame organisation kinds + resolved factory (A11-A15)",
