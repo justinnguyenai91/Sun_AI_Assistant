@@ -863,9 +863,9 @@ class Planner:
         # KHOAN-GAN-NHAT (GS E249): loc ve ngay gan nhat co du lieu NGAY SAU _response_phase,
         # TRUOC _fill_missing_periods (dien thang trong se them lai cac ky khac; dong 0 dien
         # them co the mang ngay lon hon ngay that). Luot 1 ngay khong co ky trong de dien.
-        _ld_marker = None
+        _latest_day_marker = None
         if _latest_day:
-            response, _ld_marker = self._loc_ngay_gan_nhat(response)
+            response, _latest_day_marker = self._filter_latest_day(response)
         # 4.5 Fill missing periods in time range queries
         if not _latest_day:
             response = self._fill_missing_periods(response, execution_plan)
@@ -892,8 +892,8 @@ class Planner:
             response["range_clamped"] = execution_plan["range_clamped"]
         if isinstance(execution_plan, dict) and execution_plan.get("time_defaulted"):
             response["time_defaulted"] = execution_plan["time_defaulted"]
-        if _ld_marker is not None:
-            response["latest_day_with_data"] = _ld_marker
+        if _latest_day_marker is not None:
+            response["latest_day_with_data"] = _latest_day_marker
 
         # If a factoryCode is provided via context, surface it as a column for UI grouping.
         try:
@@ -931,17 +931,17 @@ class Planner:
             return False
 
     @staticmethod
-    def _loc_ngay_gan_nhat(response: Dict[str, Any]):
+    def _filter_latest_day(response: Dict[str, Any]):
         """KHOAN-GAN-NHAT: keep only the rows of the largest day that has records.
         Date column is "date" (wh/mes/views adapters), fallback "plan_date".
         Returns (response, marker). No row has a parseable date -> rows untouched,
-        marker {"ngay": None, "khong_co_cot_ngay": True}; empty data -> {"ngay": None}."""
-        _marker = {"ngay": None}
+        marker {"day": None, "no_date_column": True}; empty data -> {"day": None}."""
+        _marker = {"day": None}
         try:
             _rows = response.get("data") if isinstance(response, dict) else None
             if not isinstance(_rows, list) or not _rows:
                 return response, _marker
-            _ngay = {}
+            _row_days = {}
             for _i, _r in enumerate(_rows):
                 if not isinstance(_r, dict):
                     continue
@@ -952,14 +952,14 @@ class Planner:
                     _d = datetime.fromisoformat(str(_v)[:10]).date()
                 except (ValueError, TypeError):
                     continue
-                _ngay[_i] = _d
-            if not _ngay:
-                _marker["khong_co_cot_ngay"] = True
+                _row_days[_i] = _d
+            if not _row_days:
+                _marker["no_date_column"] = True
                 return response, _marker
-            _max = max(_ngay.values())
-            response["data"] = [_r for _i, _r in enumerate(_rows) if _ngay.get(_i) == _max]
+            _max = max(_row_days.values())
+            response["data"] = [_r for _i, _r in enumerate(_rows) if _row_days.get(_i) == _max]
             response["count"] = len(response["data"])
-            _marker["ngay"] = _max.isoformat()
+            _marker["day"] = _max.isoformat()
             return response, _marker
         except Exception as e:
             logger.warning("Khong loc duoc ngay gan nhat: %s", e)

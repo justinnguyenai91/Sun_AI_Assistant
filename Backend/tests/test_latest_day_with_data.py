@@ -12,7 +12,11 @@ B. /analyze (TestClient, MES gia, fake selector — mau test_b69_ke_thua_ky.py):
    B2 doc lap vi/en/ko: cung hanh vi.
    B3 rong 90 ngay (chi co ban ghi D-120) -> cau co dinh, 0 so (ngoai "90" trong chinh cau do).
    B4 "3 ngay gan nhat" / "last 30 days" / "최근 7일" -> giu nguyen ky N ngay, KHONG doi thanh latest_day.
-C. Don vi loc: Planner._loc_ngay_gan_nhat (ngay lon nhat, fallback plan_date, khong cot ngay).
+C. Don vi loc: Planner._filter_latest_day (ngay lon nhat, fallback plan_date, khong cot ngay).
+
+V2 (LOI 1): A20-A23 — marker lien sau don vi ky (ca/tuan/thang/quy/nam/nua nam; shift/week/
+month/quarter/year; 주/달/월/분기/년) -> find None (bang goc), doi_moc hoi lai; "ngay gan nhat" /
+"latest day" / "cho ket qua co gan nhat" (#3175) / "latest PQC result" van latest_day.
 
 Chay:  python tests/test_latest_day_with_data.py   (tu thu muc Backend). Khong goi Groq / MES / Redis / DB that.
 """
@@ -123,31 +127,56 @@ def phan_a():
             return ktl.cau(ma, locale, **kw)
         except KeyError:
             return None
-    check("A14 cau ngay vi", _cau_safe("ngay_gan_nhat_co_du_lieu", "vi", ngay=D3) == "Ngày gần nhất có dữ liệu: %s." % D3)
-    check("A15 cau ngay en", _cau_safe("ngay_gan_nhat_co_du_lieu", "en", ngay=D3) == "Nearest day with data: %s." % D3)
-    check("A16 cau ngay ko", "데이터가 있는 가장 최근 날짜: %s." % D3 == _cau_safe("ngay_gan_nhat_co_du_lieu", "ko", ngay=D3))
-    check("A17 cau rong vi", _cau_safe("khong_co_du_lieu_90_ngay", "vi") == "Không có dữ liệu khớp trong 90 ngày gần nhất.")
-    check("A18 cau rong en", _cau_safe("khong_co_du_lieu_90_ngay", "en") == "No matching data in the last 90 days.")
-    check("A19 cau rong ko", _cau_safe("khong_co_du_lieu_90_ngay", "ko") == "최근 90일 동안 일치하는 데이터가 없습니다.")
+    check("A14 cau ngay vi", _cau_safe("nearest_day_with_data", "vi", day=D3) == "Ngày gần nhất có dữ liệu: %s." % D3)
+    check("A15 cau ngay en", _cau_safe("nearest_day_with_data", "en", day=D3) == "Nearest day with data: %s." % D3)
+    check("A16 cau ngay ko", "데이터가 있는 가장 최근 날짜: %s." % D3 == _cau_safe("nearest_day_with_data", "ko", day=D3))
+    check("A17 cau rong vi", _cau_safe("no_matching_data_in_90_days", "vi") == "Không có dữ liệu khớp trong 90 ngày gần nhất.")
+    check("A18 cau rong en", _cau_safe("no_matching_data_in_90_days", "en") == "No matching data in the last 90 days.")
+    check("A19 cau rong ko", _cau_safe("no_matching_data_in_90_days", "ko") == "최근 90일 동안 일치하는 데이터가 없습니다.")
+    # KHOAN-GAN-NHAT-V2 (LOI 1): marker lien sau don vi ky -> KHONG latest_day, bang goc (None).
+    for _cau_dv in ("tháng gần nhất", "thang gan nhat", "năm gần nhất", "quý gần nhất",
+                    "ca gần nhất", "nửa năm gần nhất", "sản lượng tháng gần nhất của TMS",
+                    "sản lượng tháng mới nhất của TMS", "latest month", "latest year",
+                    "latest quarter", "latest shift", "most recent month", "most recent quarter",
+                    "달 최근"):
+        _f_dv = time_expressions.find(_cau_dv)
+        check("A20 find don vi ky None: %s" % _cau_dv, _f_dv is None, str(_f_dv))
+    # Doi chung duong: don vi la NGAY van la latest_day (ke ca #3175 va en).
+    for _cau_ng in ("ngày gần nhất", "ngay gan nhat", "latest day", "cho kết quả có gần nhất",
+                    "latest PQC result"):
+        _f_ng = time_expressions.find(_cau_ng)
+        check("A21 find ngay van latest_day: %s" % _cau_ng,
+              _f_ng is not None and _f_ng.get("key") == "latest_day_with_data", str(_f_ng))
+    # Duong frame LLM: doi_moc tu choi khung latest khi chinh nguyen_van la don vi ky + marker.
+    from app.planner.kieu_thoi_gian import HoiLai as _HoiLai
+    for _nv in ("tháng gần nhất", "latest month", "ca gần nhất"):
+        _r_dv = doi_moc({"kieu": "latest_day_with_data", "nguyen_van": _nv},
+                        _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
+        check("A22 doi_moc don vi ky hoi lai: %s" % _nv, isinstance(_r_dv, _HoiLai), str(_r_dv))
+    for _nv in ("gần nhất", "ngày gần nhất", "latest"):
+        _r_ng = doi_moc({"kieu": "latest_day_with_data", "nguyen_van": _nv},
+                        _date(2026, 10, 21), _PINNED_NOW, "san_xuat")
+        check("A23 doi_moc ngay van latest_day: %s" % _nv,
+              isinstance(_r_ng, dict) and _r_ng.get("do_chi_tiet") == "latest_day_with_data", str(_r_ng))
 
 
 # ============================================================================ C. loc (don vi)
 def phan_c():
-    if not hasattr(Planner, "_loc_ngay_gan_nhat"):  # base: chua co ham loc -> ca 4 check SAI, van chay tiep phan B
+    if not hasattr(Planner, "_filter_latest_day"):  # base: chua co ham loc -> ca 4 check SAI, van chay tiep phan B
         for _n in ("C1 loc ve ngay lon nhat", "C2 fallback plan_date", "C3 khong cot ngay giu nguyen", "C4 rong -> ngay None"):
-            check(_n, False, "khong co Planner._loc_ngay_gan_nhat")
+            check(_n, False, "khong co Planner._filter_latest_day")
         return
-    rows, m = Planner._loc_ngay_gan_nhat({"data": [{"date": D40, "qty": 1}, {"date": D3, "qty": 2},
+    rows, m = Planner._filter_latest_day({"data": [{"date": D40, "qty": 1}, {"date": D3, "qty": 2},
                                                    {"date": D3, "qty": 3}, {"date": D40, "qty": 4}], "count": 4})
-    check("C1 loc ve ngay lon nhat", m.get("ngay") == D3 and len(rows["data"]) == 2
+    check("C1 loc ve ngay lon nhat", m.get("day") == D3 and len(rows["data"]) == 2
           and all(r["date"] == D3 for r in rows["data"]) and rows["count"] == 2, str(m))
-    rows, m = Planner._loc_ngay_gan_nhat({"data": [{"plan_date": D40}, {"plan_date": D3}], "count": 2})
-    check("C2 fallback plan_date", m.get("ngay") == D3 and len(rows["data"]) == 1, str(m))
-    rows, m = Planner._loc_ngay_gan_nhat({"data": [{"qty": 1}, {"qty": 2}], "count": 2})
-    check("C3 khong cot ngay giu nguyen", m.get("ngay") is None and m.get("khong_co_cot_ngay") is True
+    rows, m = Planner._filter_latest_day({"data": [{"plan_date": D40}, {"plan_date": D3}], "count": 2})
+    check("C2 fallback plan_date", m.get("day") == D3 and len(rows["data"]) == 1, str(m))
+    rows, m = Planner._filter_latest_day({"data": [{"qty": 1}, {"qty": 2}], "count": 2})
+    check("C3 khong cot ngay giu nguyen", m.get("day") is None and m.get("no_date_column") is True
           and len(rows["data"]) == 2, str(m))
-    rows, m = Planner._loc_ngay_gan_nhat({"data": [], "count": 0})
-    check("C4 rong -> ngay None", m.get("ngay") is None and not m.get("khong_co_cot_ngay"), str(m))
+    rows, m = Planner._filter_latest_day({"data": [], "count": 0})
+    check("C4 rong -> ngay None", m.get("day") is None and not m.get("no_date_column"), str(m))
 
 
 # ============================================================================ B. /analyze
