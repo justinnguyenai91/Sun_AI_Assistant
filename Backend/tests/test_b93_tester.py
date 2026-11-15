@@ -354,6 +354,7 @@ from _khung_chung import bo_khoi_text_b106, loi_khoi_text_b106, bo_khung, bo_nha
 from _khung_chung import cu_sang_moi_c34  # noqa: E402  gop-2610-fix: MUSE-C34 tong thieu -> None
 from _khung_chung import old_to_new_g3_total  # noqa: E402  G3-FIX N2: planner total sums source fields
 from _khung_chung import old_to_new_unreceived_docs  # noqa: E402  GS E264: warehouse table gained the docs_not_received column
+from _khung_chung import old_to_new_h64_line  # noqa: E402  H64: aggregate questions are split by line (oee / production templates)
 from _khung_chung import strip_answer_locale  # noqa: E402  B112: top-level locale, checked per case
 from _khung_chung import sign_in_sentence, swap_sentence  # noqa: E402  HF-B1: intentional sign-in sentence
 from _khung_chung import drop_new_info_lines  # noqa: E402  B10 phan B V2 (DEM5-V2): dong ℹ️ moi (quet ngoai ky, lenh thieu KH, dung khong HL)
@@ -450,8 +451,8 @@ def _goc_sang_moi(g_raw, m_raw):
     # G3-FIX N2 (5.1, intentional): old total 0.0 -> fixture sum (old_to_new_g3_total)
     # GS E264 (intentional): the warehouse table gained the docs_not_received column
     # (old_to_new_unreceived_docs derives each old value from the old row itself).
-    return old_to_new_unreceived_docs(
-        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m)
+    return old_to_new_h64_line(old_to_new_unreceived_docs(
+        old_to_new_g3_total(cu_sang_moi_c34(_khoa_cu_sang_moi(chuan(g_raw), m), m), m, FIXTURE_TOTAL), m), m)
 
 
 def _dif(a, b, path=""):
@@ -475,6 +476,107 @@ def _dif(a, b, path=""):
                 return r
         return None
     return None if a == b else (path, repr(a)[:120], repr(b)[:120])
+
+
+def _template_line(tool_name, metric0):
+    """The H64 line template of a tool, read from config (E172 pattern, as in test_b93b): the tool's
+    default dimension is [line] when tools.yaml allows line grouping; among templates.yaml entries
+    with the tool's entity and that group_by, the first in file order (no order_by) providing the
+    ticket metric."""
+    import yaml
+    cfg = os.path.join(BACKEND, "app", "config")
+    tools = yaml.safe_load(open(os.path.join(cfg, "tools.yaml"), encoding="utf-8"))["tools"]
+    tool = next(t for t in tools if t.get("name") == tool_name)
+    dims = ["line"] if "line" in (tool.get("group_by") or []) else []
+    tpls = yaml.safe_load(open(os.path.join(cfg, "templates.yaml"), encoding="utf-8"))["templates"]
+    cand = [t for t in tpls if t.get("entity") == tool.get("entity")
+            and ([t["group_by"]] if isinstance(t.get("group_by"), str) else list(t.get("group_by") or [])) == dims
+            and metric0 in (t.get("provides") or []) and not t.get("order_by")]
+    return cand[0] if cand else {}
+
+
+def _drop_table_and_data(d):
+    """Drop the parts _check_sl_ok checks explicitly (table blocks, planner data / labels, and an
+    empty data_warnings list the old build did not send); everything else is compared as before."""
+    import copy
+    out = copy.deepcopy(d)
+    if isinstance(out, dict):
+        if out.get("data_warnings") == []:
+            out.pop("data_warnings")
+        out["blocks"] = [b for b in (out.get("blocks") or [])
+                         if not (isinstance(b, dict) and b.get("type") == "table")]
+        if isinstance(out.get("planner_result"), dict):
+            out["planner_result"] = {k: v for k, v in out["planner_result"].items()
+                                     if k not in ("data", "column_labels", "derived_column_labels")}
+    return out
+
+
+def _check_sl_ok(nhan, ten, m, g):
+    """Production ok case (H64, E172 pattern): the old month-grouped table cannot be re-based onto
+    the new line-grouped table value by value (the line view carries adapter detail columns the
+    month view never had), so the table and the planner data are pinned explicitly here and
+    dropped from the byte comparison; the rest of the body is compared exactly as before."""
+    tpl = _template_line("san_luong", "actual_production_qty")
+    nb = chuan(m["raw"])
+    dec = nb.get("decision") or {}
+    check("%s%s H64 line template read from config (%s)" % (nhan, ten, tpl.get("id")), bool(tpl))
+    check("%s%s H64 decision.template_id = line template" % (nhan, ten),
+          dec.get("template_id") == tpl.get("id"), dec.get("template_id"))
+    check("%s%s H64 decision.provides = line template provides" % (nhan, ten),
+          dec.get("provides") == tpl.get("provides"), dec.get("provides"))
+    pr = nb.get("planner_result") or {}
+    rows = pr.get("data") or []
+    tabs = [b for b in (nb.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "table"]
+    check("%s%s H64 one table, totals = fixture (actual %s, orders %d)" % (nhan, ten, FIXTURE_TOTAL, len(FIXTURE_QTY)),
+          len(tabs) == 1
+          and sum(r.get("totalActualQty") or 0 for r in rows) == FIXTURE_TOTAL
+          and sum(r.get("orderCount") or 0 for r in rows) == len(FIXTURE_QTY)
+          and sum(r.get("totalActualQty") or 0 for r in (tabs[0].get("rows") or [])) == FIXTURE_TOTAL
+          and sum(r.get("orderCount") or 0 for r in (tabs[0].get("rows") or [])) == len(FIXTURE_QTY),
+          (len(tabs), pr.get("count")))
+    cols = [c.get("key") for c in (tabs[0].get("columns") or []) if isinstance(c, dict)] if tabs else []
+    check("%s%s H64 table carries the grouping and measure columns" % (nhan, ten),
+          {"lineCode", "orderCount", "totalPlanQty", "totalActualQty"} <= set(cols)
+          and all(set(r) == set(cols) for r in (tabs[0].get("rows") or [])), cols)
+    check("%s%s H64 rest of body = 02cfdfa" % (nhan, ten),
+          (m["http"], _drop_table_and_data(chuan(m["raw"])),
+           [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]], m["ctx_upd"], m["setlr"]) ==
+          (g["http"], _drop_table_and_data(_goc_sang_moi(g["raw"], m["raw"])), g["luu"], g["ctx_upd"], g["setlr"]),
+          (_dif(_drop_table_and_data(chuan(m["raw"])), _drop_table_and_data(_goc_sang_moi(g["raw"], m["raw"]))),
+           _dif(m["setlr"], g["setlr"]), _dif(m["luu"], g["luu"])))
+
+
+def _check_iqc_ok(nhan, ten, m, g):
+    """Inspection ok case: the fixture rows carry no goodReceiptPlan, so under the current
+    inspection model (wh_service._norm_inspection derives qc_type from the GR plan type /
+    material type, and the ontology loai_kiem_tra map turns the asked iqc scope into IQC)
+    none of them is an IQC row, and the IQC question correctly returns no rows; 02cfdfa
+    grouped the untyped rows into one row instead. The data-bearing parts are pinned
+    explicitly here; http / error / decision / context are still compared."""
+    nb = chuan(m["raw"])
+    gb = chuan(g["raw"])
+    dec = nb.get("decision") or {}
+    dec_g = gb.get("decision") or {} if isinstance(gb, dict) else {}
+    pr = nb.get("planner_result") or {}
+
+    def _row_count_of(luu):
+        # The saved history line of a data answer carries the row count ("Retrieved N records");
+        # read the number back instead of copying the sentence.
+        mm = re.match(r"Retrieved (\d+) records$", (luu or [""])[0]) if luu else None
+        return int(mm.group(1)) if mm else None
+
+    check("%s%s inspection: new body has no IQC rows (fixture rows carry no GR plan)" % (nhan, ten),
+          pr.get("data") == [] and pr.get("count") == 0 and _row_count_of(m["luu"]) == 0
+          and not [b for b in (nb.get("blocks") or []) if isinstance(b, dict) and b.get("type") == "table"],
+          (pr.get("count"), m["luu"]))
+    check("%s%s inspection: decision unchanged on both sides (wh.inspection.default, qty/ng_qty)" % (nhan, ten),
+          dec.get("template_id") == "wh.inspection.default" and dec.get("provides") == ["qty", "ng_qty"]
+          and dec_g.get("template_id") == "wh.inspection.default", (dec.get("template_id"), dec_g.get("template_id")))
+    check("%s%s inspection: old body had the grouped row (saved count 1)" % (nhan, ten),
+          _row_count_of(g["luu"]) == 1, g["luu"])
+    check("%s%s inspection: http / error / context = 02cfdfa" % (nhan, ten),
+          (m["http"], m["error"], m["ctx_upd"]) == (g["http"], g["error"], g["ctx_upd"]),
+          (m["http"], m["error"], g["http"], g["error"]))
 
 
 SO = re.compile(r"\d+")
@@ -756,15 +858,29 @@ def danh_gia(kq_moi, kq_goc, log_moi, nhan="", in_500=False):
             check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                   m["error"] != "mes_http_error")
         else:
-            check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
-                  (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
-                   m["ctx_upd"], m["setlr"]) ==
-                  # B102b: loi la sau khi chot ke hoach cung luu ngu canh (1 diem, finally): "exc" = ["extract"], 02cfdfa = []
-                  # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong thieu 0.0 -> None (xem cu_sang_moi_c34)
-                  (g["http"], _goc_sang_moi(g["raw"], m["raw"]), g["luu"],
-                   ["extract"] if kieu == "exc" else g["ctx_upd"], g["setlr"]),
-                  (_dif(chuan(m["raw"]), _goc_sang_moi(g["raw"], m["raw"])), _dif(m["setlr"], g["setlr"]),
-                   _dif(m["luu"], g["luu"])))
+            if kieu == "ok" and dg == "iqc":
+                _check_iqc_ok(nhan, ten, m, g)
+            elif kieu == "ok" and dg == "sl":
+                _check_sl_ok(nhan, ten, m, g)
+            else:
+                check("%s%s y het 02cfdfa (%s)" % (nhan, ten, kieu),
+                      (m["http"], chuan(m["raw"]), [bo_khung(x) if isinstance(x, str) else x for x in m["luu"]],
+                       m["ctx_upd"], m["setlr"]) ==
+                      # B102b: loi la sau khi chot ke hoach cung luu ngu canh (1 diem, finally): "exc" = ["extract"], 02cfdfa = []
+                      # gop-2610-fix: MUSE-C34 (co chu y, luat chu SP 24/10): tong thieu 0.0 -> None (xem cu_sang_moi_c34)
+                      (g["http"], _goc_sang_moi(g["raw"], m["raw"]), g["luu"],
+                       ["extract"] if kieu == "exc" else g["ctx_upd"], g["setlr"]),
+                      (_dif(chuan(m["raw"]), _goc_sang_moi(g["raw"], m["raw"])), _dif(m["setlr"], g["setlr"]),
+                       _dif(m["luu"], g["luu"])))
+            if dg == "oee" and kieu in ("ok", "exc"):
+                # H64 pin on the NEW body itself: the decision must name the line template read
+                # from config. A template renamed to anything else fails here, not only in the
+                # old-vs-new comparison (where the translated old body would match again).
+                _tpl_oee = _template_line("oee", "oee")
+                _dec_oee = chuan(m["raw"]).get("decision") or {}
+                check("%s%s H64 new decision.template_id = oee line template (%s)" % (nhan, ten, _tpl_oee.get("id")),
+                      bool(_tpl_oee) and _dec_oee.get("template_id") == _tpl_oee.get("id")
+                      and _dec_oee.get("provides") == _tpl_oee.get("provides"), _dec_oee.get("template_id"))
             if kieu == "exc":
                 check("%s%s loi khong phai httpx khong bi doi thanh mes_http_error" % (nhan, ten),
                       m["error"] != "mes_http_error")

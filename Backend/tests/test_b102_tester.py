@@ -420,6 +420,21 @@ def b112_en_fix(ten, new_text, old_text):
             and not _VI_LETTERS.search(new_text))
 
 
+def _mes_unreachable_ok(txt, loc, ctx, err_new, err_old):
+    """mes_unreachable sentence, new vs 16eff9e (intentional change): the transport-error path in
+    app.py now passes the session factory to khung_tra_loi.cau_loi_mes_unreachable, so the user
+    gets the sentence naming their factory (with the production guidance) where 16eff9e sent the
+    generic sentence. Accept exactly the builder's two outputs for this turn: the generic
+    sentence, or the one naming THIS turn's own session factory. A different error code, or a
+    sentence naming another factory, still fails."""
+    if not (err_new == err_old == "mes_unreachable") or not isinstance(txt, str):
+        return False
+    from app.ai import khung_tra_loi as _ktl
+    fc = (ctx or {}).get("factory_code")
+    return txt in (_ktl.cau_loi_mes_unreachable(loc),
+                   _ktl.cau_loi_mes_unreachable(loc, fc) if fc else None)
+
+
 def _strip_rerun_note(text, loc):
     """B108 rewrites a short follow-up ("còn DJVN thì sao?") into the previous question and prefixes the answer with a
     one-line note ("Chạy lại câu trước: ..."); the body that follows must equal the answer of the old tree."""
@@ -696,6 +711,27 @@ check("D: moi cho doc co last_result_cat deu sau get_last_result (%s)" % _cat, b
 check("D: get_last_result duoc dung o app.py va export (%s)" % sorted(set(goi_glr)),
       os.path.join("app", "app.py") in goi_glr)
 
+# Self-check of the F mes_unreachable acceptance (_mes_unreachable_ok) on hand-made turns; runs
+# without the old tree: the sentence naming the turn's own factory passes, another factory's
+# sentence fails, the generic sentence passes, an unrelated sentence fails, and the same sentence
+# under a different error code fails (mutation: error code swapped).
+from app.ai import khung_tra_loi as _ktl_sc  # noqa: E402
+_sc_ctx = {"factory_code": "DJVN"}
+check("F self-check: mes_unreachable sentence naming the turn factory passes",
+      _mes_unreachable_ok(_ktl_sc.cau_loi_mes_unreachable("vi", "DJVN"), "vi", _sc_ctx,
+                          "mes_unreachable", "mes_unreachable"))
+check("F self-check: mes_unreachable sentence naming another factory fails",
+      not _mes_unreachable_ok(_ktl_sc.cau_loi_mes_unreachable("vi", "TMS"), "vi", _sc_ctx,
+                              "mes_unreachable", "mes_unreachable"))
+check("F self-check: generic mes_unreachable sentence passes",
+      _mes_unreachable_ok(_ktl_sc.cau_loi_mes_unreachable("vi"), "vi", _sc_ctx,
+                          "mes_unreachable", "mes_unreachable"))
+check("F self-check: unrelated sentence fails",
+      not _mes_unreachable_ok("MES is down, sorry", "vi", _sc_ctx, "mes_unreachable", "mes_unreachable"))
+check("F self-check: same sentence under another error code fails",
+      not _mes_unreachable_ok(_ktl_sc.cau_loi_mes_unreachable("vi", "DJVN"), "vi", _sc_ctx,
+                              "mes_http_error", "mes_unreachable"))
+
 # ---------------------------------------------------------------- F/G. so voi 16eff9e (git archive)
 CHUOI_SO_LOI = ["h_vi_oee", "h_en_dt", "h_ko_def", "h_vi_401", "h_vi_ct", "b_nhom_vi", "a_truoc_vi", "a_truoc_en"]
 CHUOI_SO_OK = ["g_rong", "g_ok_en", "g_ok_ko", "h_vi_oee_ok", "h_en_dt_ok", "h_ko_def_ok", "h_vi_401_ok", "b_nhom_ok"]
@@ -735,7 +771,8 @@ try:
                     (b.get("error"), b.get("chat_text")[:80] if b.get("chat_text") else "")),
                       bool(b) and (a.get("http"), a.get("error")) == (b.get("http"), b.get("error")) and
                       (_txt_moi == _want_txt
-                       or b112_en_fix(ten, _txt_moi, _want_txt)))
+                       or b112_en_fix(ten, _txt_moi, _want_txt)
+                       or _mes_unreachable_ok(_txt_moi, _loc_c, a.get("ctx"), a.get("error"), b.get("error"))))
                 check("F %s.%d: luot loi khong ghi bang (nhu %s)" % (ten, i, GOC), a.get("bang") == b.get("bang"))
         # G. chuoi chi co luot thanh cong: y het tung luot (ngu canh, goi MES, cau tra loi, bang, bieu do)
         for ten in CHUOI_SO_OK:

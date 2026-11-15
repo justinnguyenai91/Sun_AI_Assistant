@@ -44,7 +44,7 @@ QTOK = "QTOKb93ctBiMatTrongQuery7a6b5c"
 BODY_MARK = "BODYMARK-b93ct-than-mes"  # chuoi chi co trong THAN MES (ca hong lan ca ok) -> khong duoc vao log
 
 CAU = {
-    "sl": {"vi": "sản lượng TMS tháng 9/2026", "en": "show the production output at TMS for September 2026",
+    "sl": {"vi": "sản lượng TMS từ 01/09/2026 đến 30/09/2026", "en": "show the production output at TMS for September 2026",
            "ko": "TMS 2026년 9월 생산량 보여줘"},
     "oee": {"vi": "OEE TMS tháng 9/2026", "en": "show OEE at TMS for September 2026",
             "ko": "TMS 2026년 9월 OEE 보여줘"},
@@ -61,6 +61,11 @@ CAU = {
              "ko": "TMS 2026년 9월 goods issue 보여줘"},
 }
 CUA = tuple(CAU)
+# Pin case for hard rule 6 (ask back when a required fact is missing): a question naming the
+# factory but no time anchor must be asked the period back and must not call MES at all.
+# Deliberately added AFTER CUA is frozen: it runs only the single "hoiky" turn appended in
+# danh_sach_ca, not the whole broken-MES matrix.
+CAU["slhk"] = {"vi": "sản lượng TMS"}
 LOC = ("vi", "en", "ko")
 HONG = ("html", "cut", "rong", "text")
 
@@ -78,6 +83,7 @@ def danh_sach_ca():
         # che do "tokurl": base URL co token trong query (do log)
         for k in ("h404", "h503", "html", "ok"):
             ca.append(("log_%s_%s" % (k, c), c, "vi", [k], "tokurl"))
+    ca.append(("hoiky_sl_vi", "slhk", "vi", ["ok"], ""))
     return ca
 
 
@@ -420,6 +426,20 @@ def kiem(kq, goc_kq=None, ds=None):
             check("%s: log khong traceback cua loi than hong" % ten,
                   "Traceback" not in v["log"] or not re.search(r"JSONDecodeError|MesKhongDocDuoc", v["log"]),
                   v["log"][-300:])
+        elif k == "hoiky":
+            # Hard rule 6 pin: the question names the factory but no period, so Sun must ask the
+            # period back (needs_period, intent source "period") and must not call MES at all.
+            try:
+                _b = json.loads(v["raw"])
+            except Exception:  # noqa: BLE001
+                _b = {}
+            check("%s: HTTP 200 khong loi (duoc %s / %s)" % (ten, v["http"], v["error"]),
+                  v["http"] == 200 and v["error"] is None, v["chat_text"][:200])
+            check("%s: hoi lai ky (needs_period, intent period), khong so lieu" % ten,
+                  _b.get("needs_period") is True and (_b.get("intent") or {}).get("source") == "period"
+                  and (v["count"] or 0) == 0, v["raw"][:300])
+            check("%s: khong goi MES (goi %s)" % (ten, v["goi"]), v["goi"] == [], v["goi"])
+            check("%s: co cau hoi lai" % ten, bool(v["chat_text"].strip()), v["chat_text"][:200])
         elif k == "cache":
             a, b = lk
             kiem_hong(ten + "#1", "vi", a)

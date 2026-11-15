@@ -412,3 +412,40 @@ def old_to_new_unreceived_docs(old, new):
             prov_g.insert(prov_m.index(PROVIDES_KEY), PROVIDES_KEY)
             dec_g["provides"] = prov_g
     return g
+
+
+# ---------------------------------------------------------------- H64 line grouping (GS-QUYET-0411 section B
+# line 17 and line 133; LUAT-TOM-TAT line 13): an aggregate question that names no line / model /
+# machine is answered for the whole factory SPLIT BY LINE. The 1B-G3 note (GS-QUYET-0411 line 133)
+# records the change as intentional for oee / loss / defect questions that name no dimension. Two
+# B93-era pins predate that rule, in the decision only:
+#   - oee: old template oee.default (ungrouped) -> new template oee.line (same entity, same metric);
+#   - production: old template prod.po.actual.month -> new template prod.achievement.line.
+# The translation fires ONLY on one of those exact old -> new template pairs, read from the two
+# bodies' own decisions (never from the case name). Fields that a decision copies verbatim from its
+# template entry (provides / measure / query_params / dimension_fields / params, see the same
+# reasoning in test_b93b E172) are aligned from the new decision. Rows, numbers, sentences and
+# error codes stay untouched, so any other difference still fails the comparison; a template
+# renamed to anything else does not fire the translation and still fails.
+_H64_TEMPLATE_PAIRS = (("oee.default", "oee.line"),
+                       ("prod.po.actual.month", "prod.achievement.line"))
+_TEMPLATE_COPIED_KEYS = ("provides", "measure", "query_params", "dimension_fields", "params")
+
+
+def old_to_new_h64_line(old, new):
+    """Old body with its decision re-based on the H64 line template of the new body (see above)."""
+    import copy
+    g = copy.deepcopy(old)
+    if not (isinstance(g, dict) and isinstance(new, dict)):
+        return g
+    dec_g, dec_m = g.get("decision"), new.get("decision")
+    if not (isinstance(dec_g, dict) and isinstance(dec_m, dict)):
+        return g
+    if (dec_g.get("template_id"), dec_m.get("template_id")) not in _H64_TEMPLATE_PAIRS:
+        return g
+    dec_g["template_id"] = dec_m["template_id"]
+    for k in _TEMPLATE_COPIED_KEYS:
+        if k in dec_g and k in dec_m:
+            dec_g[k] = copy.deepcopy(dec_m[k])
+    return g
+
