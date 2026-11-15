@@ -88,7 +88,8 @@ _VAN = _sinh_van()
 _MOT_AM_TIET_RE = re.compile(
     "(?:" + "|".join(_ONSET) + ")?(?:" + "|".join(_VAN) + ")")
 # Shared factory loanwords, like line: target is used in Vietnamese threshold commands.
-_TU_VAY_CHUNG = {"line", "target"}
+# serial / trace / model are the same class: one loanword alone never decides "en".
+_TU_VAY_CHUNG = {"line", "target", "serial", "trace", "model"}
 # Token TRUNG TINH (khong phai tu cua cau, khong duoc tinh vao luat en-cut).
 # Vong 3 liet ke tung dang (co dau gach cheo dau, co chu cai o dia, co
 # www., co scheme) nen dang nao chua nghi toi lai rot. Vong 4 thay bang
@@ -149,6 +150,9 @@ def _khoi_trung_tinh(khoi):
         while tien and not _la_chu_so(tien[-1]):
             tien = tien[:-1]
         return tien
+    # (d) code block (see _la_khoi_ma): not a word of the sentence.
+    if _la_khoi_ma(khoi):
+        return ''
     gach = chr(92)
     if '/' in khoi or gach in khoi:
         doan = khoi.replace(gach, '/').split('/')
@@ -181,6 +185,26 @@ def _khoi_trung_tinh(khoi):
                     return khoi
         return ''
     return khoi
+def _la_khoi_ma(khoi):
+    """A code block: letters mixed with digits (serial / lot / label codes,
+    hyphenated or not), or a hyphenated block of length >= 6 carrying an
+    uppercase letter. A code is neutral: it counts neither as an English
+    word nor as a Vietnamese syllable."""
+    dau, cuoi = 0, len(khoi)
+    while dau < cuoi and not (_la_chu_so(khoi[dau]) or khoi[dau] == '-'):
+        dau += 1
+    while cuoi > dau and not (_la_chu_so(khoi[cuoi - 1]) or khoi[cuoi - 1] == '-'):
+        cuoi -= 1
+    loi = khoi[dau:cuoi]
+    if loi and any('0' <= c <= '9' for c in loi) and any(_la_chu(c) for c in loi):
+        return True
+    if '-' in loi and len(loi) >= 6 and any('A' <= c <= 'Z' for c in loi):
+        doan_loi = loi.split('-')
+        if all(d and all(_la_chu_so(c) for c in d) for d in doan_loi):
+            return True
+    return False
+
+
 def _loai_token_trung_tinh(t):
     giu = []
     for k in t.split():
@@ -231,6 +255,30 @@ def _la_cau_tieng_anh_cut(tokens) -> bool:
     return khong_tach_chu >= 1 and khong_tach >= viet and khong_tach + viet >= 2
 
 
+def _da_so_am_tiet_viet(tokens) -> bool:
+    """Unaccented sentence whose remaining words are mostly valid Vietnamese
+    syllables (the _ONSET / rhyme tables above) -> Vietnamese, even when the
+    previous turn was English. The caller applies this only to sentences
+    carrying a code token: an unaccented Vietnamese sentence WITHOUT a code
+    keeps the older law (it follows the previous turn's locale, B112).
+    English function words and shared loanwords
+    are skipped (they are not Vietnamese evidence); code tokens never reach
+    this list (neutral class in _khoi_trung_tinh). A single loanword does
+    not decide "en"; a short / ambiguous sentence (fewer than 2 syllables,
+    or no majority) returns False and keeps the old fallback law."""
+    viet = other = 0
+    for tok in tokens:
+        if not tok.isalpha():
+            continue
+        if tok in _EN_FUNCTION_WORDS or tok in _TU_VAY_CHUNG:
+            continue
+        if _MOT_AM_TIET_RE.fullmatch(tok):
+            viet += 1
+        elif len(tok) >= 2:
+            other += 1
+    return viet >= 2 and viet > other
+
+
 def effective_locale(text: str, client_locale: str, locale_truoc: str | None = None) -> str:
     """Tra loi theo NGON NGU CAU HOI, khong theo ngon ngu giao dien.
 
@@ -256,6 +304,8 @@ def effective_locale(text: str, client_locale: str, locale_truoc: str | None = N
     tokens = [w.lower() for w in re.findall(r"[A-Za-z0-9]+", t_sach)]
     if _la_cau_tieng_anh_cut(tokens):
         return "en"
+    if _da_so_am_tiet_viet(tokens) and any(_la_khoi_ma(k) for k in t.split()):
+        return "vi"
     lt = str(locale_truoc or "").strip().lower()
     if lt in _LOCALE_HOP_LE:
         return lt
